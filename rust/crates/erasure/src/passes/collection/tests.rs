@@ -109,7 +109,7 @@ struct Fixture {
     world: Arc<Mutex<MemoryLogWorld>>,
     store: Arc<UnitStore>,
     raw: Raw,
-    roots: Arc<rtdb_fold_persisted::placed_roots::ParentRoots>,
+    roots: Arc<rtdb_fold_persisted::durable_roots::ParentRoots>,
     erasure: crate::ErasureStorage,
 }
 
@@ -133,8 +133,8 @@ impl Fixture {
     }
 
     async fn create(&self, db: Uuid) {
-        let cold = rtdb_fold_persisted::placed_roots::ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).unwrap();
-        rtdb_fold_persisted::placed_roots::put_birth_root(self.store.as_ref(), db, &cold, None).await.unwrap();
+        let cold = rtdb_fold_persisted::durable_roots::ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).unwrap();
+        rtdb_fold_persisted::durable_roots::put_birth_root(self.store.as_ref(), db, &cold, None).await.unwrap();
         self.observer(db).create(cold.root).await.unwrap();
     }
 }
@@ -177,7 +177,7 @@ fn fixture_with_keyrings(keyrings: Arc<rtdb_keys::keyrings::UnitKeyrings>) -> (F
         Arc::new(NoopParkedFloor),
         ObjectRetirement::new(Arc::new(retirement)),
     );
-    let roots = Arc::new(rtdb_fold_persisted::placed_roots::ParentRoots::cached());
+    let roots = Arc::new(rtdb_fold_persisted::durable_roots::ParentRoots::cached());
     roots.read_objects(unit_store);
     let world = MemoryLog::world(Duration::from_millis(100));
     world.lock().unwrap().set_time(10);
@@ -444,7 +444,7 @@ async fn collection_does_not_open_an_unshared_siblings_catalog() {
     let birth = lineage::Birth::Fork { at: 1, as_of: None };
     lineage::record_child(store.as_ref(), DATABASE, CHILD, birth, None).await.unwrap();
     lineage::record_child(store.as_ref(), DATABASE, sibling, birth, None).await.unwrap();
-    let corrupt = rtdb_fold_persisted::placed_roots::root_key(sibling, logkeeper_contract::Lsn(1)).unwrap();
+    let corrupt = rtdb_fold_persisted::durable_roots::root_key(sibling, logkeeper_contract::Lsn(1)).unwrap();
     store.put(&corrupt, Bytes::from_static(b"bad root")).await.unwrap();
 
     let collection = CollectionRecords::new(store.as_ref());
@@ -571,7 +571,7 @@ async fn settle_retired_objects_refuses_foreign_database_records_and_objects() {
     cell.create(DATABASE).await;
     cell.create(CHILD).await;
     let store_ref = store.as_ref();
-    let foreign_root = rtdb_fold_persisted::placed_roots::root_key(DATABASE, logkeeper_contract::Lsn(1)).unwrap();
+    let foreign_root = rtdb_fold_persisted::durable_roots::root_key(DATABASE, logkeeper_contract::Lsn(1)).unwrap();
     store_ref.put(&foreign_root, Bytes::from_static(b"parent-root")).await.unwrap();
 
     let reclamation = Reclamation::over(&cell.erasure, cell.keeper_time(DATABASE));

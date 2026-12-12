@@ -143,7 +143,7 @@ pub struct WriterOptions {
     /// The node's reclaim incident counters.
     pub incidents: Arc<dyn rtdb_observe::IncidentSink>,
     /// The domain's roots, which the writer remembers fork parents' roots in for Logkeeper's `RootFetch`.
-    pub parent_roots: Arc<rtdb_fold_persisted::placed_roots::ParentRoots>,
+    pub parent_roots: Arc<rtdb_fold_persisted::durable_roots::ParentRoots>,
     /// The domain's objects across every fork family, unconfined: lineage birth records and the erase ledgers of the
     /// database's lineage chain are read from them.
     pub domain_objects: Arc<UnitStore>,

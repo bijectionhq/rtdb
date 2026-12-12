@@ -1,4 +1,4 @@
-use rtdb_fold_persisted::{census::Aggregate, placed_roots::{ColdImage, ColdRoot}};
+use rtdb_fold_persisted::{census::Aggregate, durable_roots::{ColdImage, ColdRoot}};
 use rtdb_format::census::CensusRegister;
 use rtdb_log::scoped_head::HeadObservation;
 pub use crate::records::HeldSuspension;

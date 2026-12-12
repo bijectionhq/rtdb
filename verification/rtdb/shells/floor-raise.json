@@ -29,7 +29,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/placed_roots/retained.rs"
+        "rust/crates/fold-persisted/src/durable_roots/retained.rs"
       ],
       "note": "SHARD-v2 \u00a71 and R104 RC-K11 G1. The selected frontier is read through the exact registered position and digest.",
       "require": {

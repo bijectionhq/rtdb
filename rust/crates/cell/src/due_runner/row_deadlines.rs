@@ -792,7 +792,7 @@ mod tests {
         let monotonic = Arc::clone(effects.monotonic());
         let wall = Arc::clone(effects.wall());
         det.block_on(async move {
-        use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, placed_roots::{ColdImage, put_birth_root}};
+        use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, durable_roots::{ColdImage, put_birth_root}};
         use rtdb_store::register::Cell;
         use crate::test_support::hosted_cell::HostedCell;
         use rtdb_typed::submit::{Mutation, PutRow, Submit, Term};
@@ -1127,7 +1127,7 @@ mod tests {
         let monotonic = Arc::clone(effects.monotonic());
         let wall = Arc::clone(effects.wall());
         det.block_on(async move {
-        use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, placed_roots::{ColdImage, put_birth_root}};
+        use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, durable_roots::{ColdImage, put_birth_root}};
         use crate::records::{Resume, ScopeRef, Suspension, SuspensionRecord};
         use rtdb_value::coord::TerminalCut;
         use crate::test_support::hosted_cell::HostedCell;
@@ -1340,7 +1340,7 @@ mod tests {
         use std::sync::atomic::AtomicI64;
         use rtdb_fold_persisted::{
             meta::DEFAULT_HISTORY_WINDOW,
-            placed_roots::{ColdImage, put_birth_root},
+            durable_roots::{ColdImage, put_birth_root},
         };
         use rtdb_history::row_deadline::{Armed, Slot, restored_deadline_event_id};
         use crate::test_support::hosted_cell::HostedCell;

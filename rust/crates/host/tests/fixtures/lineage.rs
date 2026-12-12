@@ -9,7 +9,7 @@ use rtdb_fold_persisted::{
     head::HeadState,
     meta::DEFAULT_HISTORY_WINDOW,
     persisted::history::ForkFrom,
-    placed_roots::{ColdImage, ForkCut, put_birth_root},
+    durable_roots::{ColdImage, ForkCut, put_birth_root},
 };
 use rtdb_format::census::CensusRegister;
 use rtdb_history::fork_filter::ForkFilter;

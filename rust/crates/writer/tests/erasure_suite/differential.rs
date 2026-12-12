@@ -101,7 +101,7 @@ async fn the_same_workload_answers_the_same_before_and_after_reopen() {
         units: units.clone(),
         keys,
         settings: settings.clone(),
-        parent_roots: Arc::new(rtdb_fold_persisted::placed_roots::ParentRoots::cached()),
+        parent_roots: Arc::new(rtdb_fold_persisted::durable_roots::ParentRoots::cached()),
         incidents: Arc::new(rtdb_observe::recording::IncidentRecorder::default()),
         reclaim: collection.clone(),
         ports: PoolPorts::default(),

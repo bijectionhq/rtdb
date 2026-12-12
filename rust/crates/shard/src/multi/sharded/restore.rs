@@ -40,7 +40,7 @@ use rtdb_value::{coord::Version, error::{Anomaly, Result}, schema::Framed, times
 
 use super::{Sharded, invalid};
 use crate::multi::registered_roots::{RegisteredHomeRoot, require_home, retired as retired_root};
-use rtdb_fold_persisted::placed_roots::retained::RegisteredRetainedRoot;
+use rtdb_fold_persisted::durable_roots::retained::RegisteredRetainedRoot;
 use crate::ShardDatabases as _;
 use crate::multi::failover::driver::DETECTION_INTERVAL;
 use rtdb_fold_persisted::catalog::ShardRoot;

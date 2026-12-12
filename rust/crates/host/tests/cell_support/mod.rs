@@ -45,7 +45,7 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_fold_persisted::placed_roots::ColdImage;
+use rtdb_fold_persisted::durable_roots::ColdImage;
 use rtdb_writer::{DatabaseOpener, DatabaseSettings, OpenerParts, WriterHandle};
 use rtdb_unit_store::crypt::lineage_secrets::KeyHomeLineageSecrets;
 use rtdb_erasure::ByReachability;
@@ -376,7 +376,7 @@ impl Cell {
         });
         // The roots the log's checkpoints name are fetched from the root cache the node's databases share; the tier
         // takes it at construction (API-v1: no `set_root_fetch`).
-        let parent_roots = Arc::new(rtdb_fold_persisted::placed_roots::ParentRoots::cached());
+        let parent_roots = Arc::new(rtdb_fold_persisted::durable_roots::ParentRoots::cached());
         let tier = LogTier::new(port, self.head_registers(), rtdb_log::keeper::Placement::Static(self.keepers.members()), cell.clone(), DomainId::new(DOMAIN).unwrap(), pool, LIMITS.quiet_ms(), config,
             self.keepers.identities(), segment_keys, Arc::clone(&parent_roots) as Arc<dyn logkeeper_contract::RootFetch>)
             .map_err(|error| Anomaly::from_code(LOG_TIER_2, error.to_string()))?;
@@ -564,7 +564,7 @@ impl Cell {
     /// `pool`'s registers as `node`, as `rtdb_host::process::node_domain` opens it over S3, the key buckets and KMS.
     async fn domain(
         &self, memory: &Arc<MemoryBudget>, pool: &Pool, node: &rtdb_store::register::NodeId,
-        parent_roots: Arc<rtdb_fold_persisted::placed_roots::ParentRoots>,
+        parent_roots: Arc<rtdb_fold_persisted::durable_roots::ParentRoots>,
         incidents: Arc<dyn rtdb_observe::IncidentSink>,
     ) -> Result<(DatabaseOpener, Arc<rtdb_cell::erasure_bridge::DomainCollection>, Arc<rtdb_maintenance::jobs::DomainJobs>, Arc<UnitKeyrings>)> {
         let domain = rtdb_keys::StorageDomain::new(DOMAIN)?;

@@ -11,7 +11,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/placed_roots/retained.rs"
+        "rust/crates/fold-persisted/src/durable_roots/retained.rs"
       ],
       "note": "R104 BF0 (scale limits rev 3 §7.2, corrected fork floor).",
       "require": {

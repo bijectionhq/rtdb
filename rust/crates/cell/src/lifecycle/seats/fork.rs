@@ -9,8 +9,8 @@ use std::time::Duration;
 use bytes::Bytes;
 use logkeeper_contract::{CheckpointEvidence, Head, Lsn, Refusal, RootBasis, WriteError};
 use rtdb_fold_persisted::persisted::history::ForkFrom;
-use rtdb_fold_persisted::placed_roots::{ColdImage as RootImage, ColdRoot};
-use rtdb_fold_persisted::placed_roots::retained::{RegisteredForkBirth, RegisteredRetainedRoot};
+use rtdb_fold_persisted::durable_roots::{ColdImage as RootImage, ColdRoot};
+use rtdb_fold_persisted::durable_roots::retained::{RegisteredForkBirth, RegisteredRetainedRoot};
 use rtdb_history::fork_filter::ForkFilter;
 use rtdb_history::frame_header::FrameCoordinates;
 use rtdb_log::restorable_floor::RestorableFloor;
@@ -316,7 +316,7 @@ impl Seats {
         &self, registered: &RegisteredForkBirth, folded: &rtdb_fold_persisted::history::DbHead,
         successor: Option<&rtdb_writer::plane::SuccessorSources>,
     ) -> Result<rtdb_log::deadline::RowDeadlineRoots> {
-        use rtdb_fold_persisted::{placed_roots::ForkCut, row_deadlines::RowDeadlineIndex};
+        use rtdb_fold_persisted::{durable_roots::ForkCut, row_deadlines::RowDeadlineIndex};
         use rtdb_log::deadline::RowDeadlineRoots;
         use rtdb_store::register::Pool;
 
@@ -374,9 +374,9 @@ impl Seats {
     ///   `rtdb.shard/fork-unflushed`, retryably: the D′ procedure flushes its survivors to `C` and passes its own listings to
     ///   [`Seats::compose_birth_deadlines`].
     async fn birth_deadline_sources(
-        &self, child: Db, fork: &rtdb_fold_persisted::placed_roots::ForkRoot, successor: Option<&rtdb_writer::plane::SuccessorSources>,
+        &self, child: Db, fork: &rtdb_fold_persisted::durable_roots::ForkRoot, successor: Option<&rtdb_writer::plane::SuccessorSources>,
     ) -> Result<Option<rtdb_shard::BirthDeadlineSources>> {
-        use rtdb_fold_persisted::placed_roots::ForkCut;
+        use rtdb_fold_persisted::durable_roots::ForkCut;
         match fork.cut {
             ForkCut::Exact { position, time, .. }
                 if fork.shared.as_ref().is_some_and(|shared| shared.owner == child.0) || fork.filtered_child(fork.parent, child.0).is_some() =>
@@ -429,7 +429,7 @@ impl Seats {
     /// chain. The child is born at N = 1, where RE5(a) is not adopted, so its rewrite awaits no root of its own. Idempotent;
     /// while it fails the child is not adopted, and a retry runs it again.
     async fn repurge_composed_birth(
-        &self, child: Db, fork: &rtdb_fold_persisted::placed_roots::ForkRoot, sources: &rtdb_shard::BirthDeadlineSources,
+        &self, child: Db, fork: &rtdb_fold_persisted::durable_roots::ForkRoot, sources: &rtdb_shard::BirthDeadlineSources,
     ) -> Result<()> {
         use rtdb_writer::reclaim::{InheritedRoot, WriterReclaim};
 
@@ -563,7 +563,7 @@ impl Seats {
         }
         if let Some(cold) = RootImage::of_cold_head(head)
             && let ColdRoot::Fork(fork) = cold.decode()?
-            && let rtdb_fold_persisted::placed_roots::ForkCut::Exact { position, time, .. } = fork.cut
+            && let rtdb_fold_persisted::durable_roots::ForkCut::Exact { position, time, .. } = fork.cut
         {
             return Ok(
                 fork.parent == parent.0
@@ -590,7 +590,7 @@ impl Seats {
     ) -> Result<Option<(Bytes, RootBasis)>> {
         let storage = self.databases.opener();
         let buffers = storage.buffers();
-        let Some(cold) = rtdb_fold_persisted::placed_roots::birth_object(buffers.object_store().as_ref(), child.0).await? else {
+        let Some(cold) = rtdb_fold_persisted::durable_roots::birth_object(buffers.object_store().as_ref(), child.0).await? else {
             return Ok(None);
         };
         if let ColdRoot::Fork(fork) = cold.decode()?
@@ -616,7 +616,7 @@ impl Seats {
         selection: Option<&(ForkFilter, u64, i64)>,
         staging: Option<WritingForkStaging>,
     ) -> Result<(Bytes, RootBasis)> {
-        use rtdb_fold_persisted::placed_roots::BirthEvidence;
+        use rtdb_fold_persisted::durable_roots::BirthEvidence;
 
         let storage = self.databases.opener();
         let buffers = storage.buffers();
@@ -626,7 +626,7 @@ impl Seats {
         };
         let witnessed = rtdb_log::KeeperTime::new(&self.own.database(parent.0))
             .witness(rtdb_log::time::fresh_nonce()).await?;
-        match rtdb_fold_persisted::placed_roots::put_birth_root(objects.as_ref(), child.0, &cold, Some(BirthEvidence::Witnessed(witnessed))).await {
+        match rtdb_fold_persisted::durable_roots::put_birth_root(objects.as_ref(), child.0, &cold, Some(BirthEvidence::Witnessed(witnessed))).await {
             Ok(()) => Ok((cold.root, cold.basis)),
             Err(error) => {
                 if let Some((filter, position, time_micros)) = selection

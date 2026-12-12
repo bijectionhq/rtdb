@@ -3,7 +3,7 @@
 //! history below the raised floor is refused to every read and left to collection.
 
 use futures::StreamExt;
-use rtdb_fold_persisted::{placed_roots::retained::RegisteredRetainedRoot, sections::{HistoryFloorRaised, RootPublish}};
+use rtdb_fold_persisted::{durable_roots::retained::RegisteredRetainedRoot, sections::{HistoryFloorRaised, RootPublish}};
 use rtdb_log::segment_log::next;
 use rtdb_tx::log_entry::RecordLog;
 use rtdb_log::restorable_floor::RestorableFloor;

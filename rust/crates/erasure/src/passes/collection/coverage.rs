@@ -17,7 +17,7 @@
 use rtdb_unit_store::unit_store::UnitStore;
 use std::collections::BTreeSet;
 
-use rtdb_fold_persisted::placed_roots::{self, ColdRoot};
+use rtdb_fold_persisted::durable_roots::{self, ColdRoot};
 use rtdb_reclaim::{CertifiedGenerations, Coverage};
 use rtdb_unit_store::seal_archive::Archive;
 use rtdb_value::error::Result;
@@ -33,7 +33,7 @@ pub(crate) struct StoredGenerations {
 impl StoredGenerations {
     /// Reads `database`'s newest stored root object and its seal archive manifest.
     pub(crate) async fn read(store: &UnitStore, domain: &str, database: Uuid) -> Result<Self> {
-        let rooted = match placed_roots::newest_cold(store, database).await? {
+        let rooted = match durable_roots::newest_cold(store, database).await? {
             Some(ColdRoot::Root(root)) => Some(root.through.0),
             Some(ColdRoot::Fork(fork)) => Some(fork.at),
             Some(ColdRoot::Empty { .. }) => Some(0),

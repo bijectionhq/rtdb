@@ -103,7 +103,7 @@ impl HostedCell {
             units: units.clone(),
             keys,
             settings: settings.clone(),
-            parent_roots: Arc::new(rtdb_fold_persisted::placed_roots::ParentRoots::cached()),
+            parent_roots: Arc::new(rtdb_fold_persisted::durable_roots::ParentRoots::cached()),
             incidents,
             reclaim: collection.clone(),
             ports: PoolPorts { masking_marks: Some(masking_marks), ..PoolPorts::default() },

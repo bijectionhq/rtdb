@@ -15,7 +15,7 @@
         "rust/crates/shard/src/multi/plane.rs"
       ],
       "require": {
-        "the retired-database pass judges P2′ against home's newest checkpoint, and an unread checkpoint keeps every giver (SHARD-v2 R60 P1 §4)": "let\\s*checkpoint\\s*=\\s*rtdb_fold_persisted::placed_roots::newest_checkpointed_frontier\\(core\\.unit_store\\(\\)\\.as_ref\\(\\),\\s*core\\.options\\(\\)\\.database\\)\\s*\\.await\\.unwrap_or_else\\(\\|error\\|\\s*\\{[^}]*None\\s*\\}\\);"
+        "the retired-database pass judges P2′ against home's newest checkpoint, and an unread checkpoint keeps every giver (SHARD-v2 R60 P1 §4)": "let\\s*checkpoint\\s*=\\s*rtdb_fold_persisted::durable_roots::newest_checkpointed_frontier\\(core\\.unit_store\\(\\)\\.as_ref\\(\\),\\s*core\\.options\\(\\)\\.database\\)\\s*\\.await\\.unwrap_or_else\\(\\|error\\|\\s*\\{[^}]*None\\s*\\}\\);"
       }
     },
     {

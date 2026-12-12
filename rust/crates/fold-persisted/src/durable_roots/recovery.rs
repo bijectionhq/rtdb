@@ -180,7 +180,7 @@ mod tests {
 
     #[tokio::test]
     async fn offset_head_and_loss_births_record_the_checkpoint_version() {
-        use crate::placed_roots::{ColdRoot, ForkCut, ForkRoot, RootBasis, RootRef, publication, put_birth_root};
+        use crate::durable_roots::{ColdRoot, ForkCut, ForkRoot, RootBasis, RootRef, publication, put_birth_root};
         use rtdb_unit_store::{crypt::lineage, reclaim_ledger::CollectionRecords};
         use rtdb_value::{coord::Version, timestamp::Timestamp};
 
@@ -239,7 +239,7 @@ mod tests {
         let log = PoolLog::over(handle, world.lock().unwrap().segment_keys(), verifier, CellLimits::TEST_DEFAULT, scope).database(db);
         let store = rtdb_unit_store::memory::writer();
         let birth = ColdImage::empty(crate::meta::DEFAULT_HISTORY_WINDOW).unwrap();
-        crate::placed_roots::put_birth_root(store.as_ref(), db, &birth, None).await.unwrap();
+        crate::durable_roots::put_birth_root(store.as_ref(), db, &birth, None).await.unwrap();
         let created = log.heads.birth(&log.db, logkeeper_contract::Birth::empty(log.db.db, birth.root.clone())).await.unwrap();
         let (previous, writer) = wake_as(&log, created.version).await;
         writer.send(Lsn(1), vec![Record::plain(Bytes::from_static(b"record"), [0; 32])]).unwrap().await.unwrap();

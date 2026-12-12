@@ -32,7 +32,7 @@ use rtdb_value::{
 
 use crate::{Bound, Home, ShardFlush, ShardWriter};
 use crate::multi::registered_roots::RegisteredHomeRoot;
-use rtdb_fold_persisted::placed_roots::retained::RegisteredRetainedRoot;
+use rtdb_fold_persisted::durable_roots::retained::RegisteredRetainedRoot;
 
 /// The code of the refusal of a fork at a version some shard's newest root does not reach, where no writer of that
 /// shard was given to flush it.

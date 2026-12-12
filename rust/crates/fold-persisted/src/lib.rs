@@ -18,7 +18,7 @@ pub mod live;
 pub mod meta;
 mod partition;
 pub mod persisted;
-pub mod placed_roots;
+pub mod durable_roots;
 pub mod read;
 pub mod row_deadlines;
 #[cfg(test)]

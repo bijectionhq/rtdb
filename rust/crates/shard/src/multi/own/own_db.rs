@@ -30,7 +30,7 @@ use logkeeper_contract::{
 };
 use rtdb_fold_persisted::catalog::publish::RootPublish;
 use rtdb_fold_persisted::catalog::ShardRoot;
-use rtdb_fold_persisted::placed_roots::{
+use rtdb_fold_persisted::durable_roots::{
     ColdImage, ColdRoot, RootRef, birth_object, publication, put_birth_root, recovery::{Won, walk},
     retained::RegisteredRetainedRoot,
 };
@@ -306,7 +306,7 @@ impl LogShardDatabases {
         }
         let segment = log.segment_holding_from(&observed.value, end).await.map_err(log_anomaly)?
             .ok_or_else(missing)?;
-        let (_, tail) = rtdb_fold_persisted::placed_roots::recovery::walk_through(
+        let (_, tail) = rtdb_fold_persisted::durable_roots::recovery::walk_through(
             &log, self.store.as_ref(), &segment, Some(end),
         ).await?;
         let now = Arc::clone(&self.runtime_now);
@@ -389,7 +389,7 @@ impl LogShardDatabases {
         let segment = log.segment_holding_from(&observed.value, end).await.map_err(log_anomaly)?
             .ok_or_else(|| Anomaly::from_code(rtdb_log::errors::LOG_UNAVAILABLE,
                 "The Xact cutover cannot open the selected retained prefix"))?;
-        let (_, tail) = rtdb_fold_persisted::placed_roots::recovery::walk_through(
+        let (_, tail) = rtdb_fold_persisted::durable_roots::recovery::walk_through(
             &log, self.store.as_ref(), &segment, Some(end),
         ).await?;
         let now = Arc::clone(&self.runtime_now);
@@ -463,7 +463,7 @@ impl LogShardDatabases {
     }
 
     pub(crate) async fn idle_time_checkpoint(&self, database: Uuid) -> Result<Option<Lsn>> {
-        Ok(rtdb_fold_persisted::placed_roots::newest_checkpoint(self.store.as_ref(), database).await?
+        Ok(rtdb_fold_persisted::durable_roots::newest_checkpoint(self.store.as_ref(), database).await?
             .map(|checkpoint| checkpoint.through))
     }
 

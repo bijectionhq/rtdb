@@ -153,7 +153,7 @@ pub struct OpenerParts {
     pub keys: Arc<dyn KeyService>,
     pub settings: DatabaseSettings,
     /// The domain's roots, which a node shares with the `RootFetch` it verifies history proofs with.
-    pub parent_roots: Arc<rtdb_fold_persisted::placed_roots::ParentRoots>,
+    pub parent_roots: Arc<rtdb_fold_persisted::durable_roots::ParentRoots>,
     /// The node's reclaim incident counters.
     pub incidents: Arc<dyn rtdb_observe::IncidentSink>,
     /// The domain's collection and erase passes, and the successors its erase jobs recorded.
@@ -175,7 +175,7 @@ pub struct DatabaseOpener {
     reservation_limits: Option<rtdb_typed::reservation::ChargingLimits>,
     buffers: Arc<BufferPool>,
     page_cache: Arc<rtdb_fold_persisted::catalog::PageCache>,
-    parent_roots: Arc<rtdb_fold_persisted::placed_roots::ParentRoots>,
+    parent_roots: Arc<rtdb_fold_persisted::durable_roots::ParentRoots>,
     incidents: Arc<dyn rtdb_observe::IncidentSink>,
     reclaim: Arc<dyn DomainReclaim>,
     ports: PoolPorts,
@@ -223,7 +223,7 @@ impl DatabaseOpener {
 
     /// The domain's roots, as Logkeeper's `RootFetch` reads them: from the domain's units, and those its databases
     /// remembered.
-    pub fn parent_roots(&self) -> Arc<rtdb_fold_persisted::placed_roots::ParentRoots> {
+    pub fn parent_roots(&self) -> Arc<rtdb_fold_persisted::durable_roots::ParentRoots> {
         Arc::clone(&self.parent_roots)
     }
 
@@ -422,14 +422,14 @@ impl DatabaseOpener {
     /// Opens a database for reads from the supplied head, with an optional retained root for replay.
     pub async fn reader_at_head(
         &self, log: rtdb_log::DatabaseLog, head: logkeeper_contract::Versioned<logkeeper_contract::Head>,
-        root_store: &UnitStore, opening: Option<rtdb_fold_persisted::placed_roots::ColdRoot>,
+        root_store: &UnitStore, opening: Option<rtdb_fold_persisted::durable_roots::ColdRoot>,
     ) -> Result<WriterHandle> {
         self.reader_state_at_head(log, head, root_store, opening).await.map(WriterHandle::new)
     }
 
     pub(crate) async fn reader_state_at_head(
         &self, log: rtdb_log::DatabaseLog, head: logkeeper_contract::Versioned<logkeeper_contract::Head>,
-        root_store: &UnitStore, opening: Option<rtdb_fold_persisted::placed_roots::ColdRoot>,
+        root_store: &UnitStore, opening: Option<rtdb_fold_persisted::durable_roots::ColdRoot>,
     ) -> Result<WriterCore> {
         rtdb_log::checked_head(&log, &head.value)?;
         let mut database = self.reader_state(log.database()).await?;
@@ -440,7 +440,7 @@ impl DatabaseOpener {
     #[cfg(feature = "test-support")]
     pub async fn fixture_reader_at_head(
         &self, log: rtdb_log::DatabaseLog, head: logkeeper_contract::Versioned<logkeeper_contract::Head>,
-        root_store: &UnitStore, opening: Option<rtdb_fold_persisted::placed_roots::ColdRoot>,
+        root_store: &UnitStore, opening: Option<rtdb_fold_persisted::durable_roots::ColdRoot>,
     ) -> Result<WriterCore> {
         self.reader_state_at_head(log, head, root_store, opening).await
     }
@@ -488,8 +488,8 @@ impl DatabaseOpener {
     }
 
     /// The newest root object of `db` in this domain's units: a root it cut, or the birth root it was created with.
-    pub async fn newest_root(&self, db: Uuid) -> Result<Option<rtdb_fold_persisted::placed_roots::ColdImage>> {
-        rtdb_fold_persisted::placed_roots::newest_object(self.store.as_ref(), db).await
+    pub async fn newest_root(&self, db: Uuid) -> Result<Option<rtdb_fold_persisted::durable_roots::ColdImage>> {
+        rtdb_fold_persisted::durable_roots::newest_object(self.store.as_ref(), db).await
     }
 
     /// The declared losses a lineage seeded with `seeds` crosses, by [`rtdb_unit_store::crypt::lineage::loss_links`].
@@ -539,17 +539,17 @@ impl crate::reclaim::WriterReclaim for DatabaseOpener {
     }
 }
 
-fn attach_root_objects(roots: &rtdb_fold_persisted::placed_roots::ParentRoots, store: Arc<UnitStore>) {
+fn attach_root_objects(roots: &rtdb_fold_persisted::durable_roots::ParentRoots, store: Arc<UnitStore>) {
     roots.read_objects(Arc::clone(&store));
     roots.set_sync_fallback_if_absent(Arc::new(move |parent, digest| {
         let runtime = tokio::runtime::Handle::try_current().ok()?;
         let (store, db, digest) = (Arc::clone(&store), parent.clone(), *digest);
         let (sent, received) = std::sync::mpsc::sync_channel(1);
         std::thread::Builder::new().name("rtdb-root-fetch".into()).spawn(move || {
-            let _ = sent.send(runtime.block_on(rtdb_fold_persisted::placed_roots::fetch_from_store(store.as_ref(), &db, &digest)));
+            let _ = sent.send(runtime.block_on(rtdb_fold_persisted::durable_roots::fetch_from_store(store.as_ref(), &db, &digest)));
         }).ok()?;
-        match received.recv_timeout(rtdb_fold_persisted::placed_roots::STORE_BOUND) {
-            Ok(rtdb_fold_persisted::placed_roots::RootFetchOutcome::Found(root)) => Some(root),
+        match received.recv_timeout(rtdb_fold_persisted::durable_roots::STORE_BOUND) {
+            Ok(rtdb_fold_persisted::durable_roots::RootFetchOutcome::Found(root)) => Some(root),
             _ => None,
         }
     }));

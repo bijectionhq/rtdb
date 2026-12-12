@@ -3,7 +3,7 @@ use bytes::Bytes;
 use rtdb_index::total::Overflow;
 use logkeeper_contract::{HeadVersion, Heads, Next, SegmentReads, Sealed};
 use rtdb_fold_persisted::census::Totals;
-use rtdb_fold_persisted::placed_roots::recovery::Won;
+use rtdb_fold_persisted::durable_roots::recovery::Won;
 use rtdb_format::census::COUNTER_FIELD;
 use rtdb_typed::submit::{self as adapter, AddResult, Branch, Evidence, Guard, Key, Refusal};
 use rtdb_tx::transact::Receipt;
@@ -130,7 +130,7 @@ fn adapter_entry(selector: rtdb_value::place::Selector, ids: Option<(&[u8], Opti
 
 fn assert_filtered_genesis(
     log: &rtdb_log::segment_log::SegmentLog, at: logkeeper_contract::Lsn, opened: &[u8],
-    fork: &rtdb_fold_persisted::placed_roots::ForkRoot, filter: rtdb_history::fork_filter::ForkFilter,
+    fork: &rtdb_fold_persisted::durable_roots::ForkRoot, filter: rtdb_history::fork_filter::ForkFilter,
 ) {
     use rtdb_value::schema::Schema;
     use rtdb_history::{Entry, lineage::{ForkCatalog, ForkFilterOpening}};
@@ -328,7 +328,7 @@ fn refused_erased(receipt: &Receipt) -> Option<Vec<u8>> {
 
 /// A writer of `child`, a fork of `parent` taken from `from` and born now, with its adapter epoch.
 async fn forked_writer(cell: &Cell, parent: &mut WriterCore, child: Uuid, from: rtdb_fold_persisted::persisted::history::ForkFrom) -> (WriterCore, u64) {
-    use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, placed_roots::put_birth_root};
+    use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, durable_roots::put_birth_root};
     let origin = parent.forks().fork_root(child, from).await.unwrap();
     let birth = parent.forks().shared_birth(child, &origin, DEFAULT_HISTORY_WINDOW, None).await.unwrap();
     put_birth_root(cell.store.as_ref(), child, &birth, None).await.unwrap();

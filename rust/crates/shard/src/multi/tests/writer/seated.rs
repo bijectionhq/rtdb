@@ -1,6 +1,6 @@
 //! The writer on the head register: `open_writer`, `park_cold`, the cold restore and the fork root.
 
-use rtdb_fold_persisted::placed_roots::{ColdImage, ColdRoot};
+use rtdb_fold_persisted::durable_roots::{ColdImage, ColdRoot};
 use rtdb_store::ObjectRead;
 use rtdb_tx::log_entry::RecordLog as _;
 use std::sync::MutexGuard;
@@ -20,7 +20,7 @@ use rtdb_value::id::RowIids;
 use super::*;
 use crate::OwnerPort as _;
 use crate::{owner::flush::ShardFlush as _, ShardPort as _};
-use rtdb_fold_persisted::placed_roots::recovery::Won;
+use rtdb_fold_persisted::durable_roots::recovery::Won;
 use rtdb_fold_persisted::persisted::history::ForkFrom;
 use rtdb_writer::ColdParked;
 
@@ -116,7 +116,7 @@ impl Mem {
 async fn born(cell: &Cell, log: &Mem) -> (DatabaseLog, Versioned<Head>) {
     let handle = log.log(cell, KEY, DATABASE);
     let empty = ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).unwrap();
-    rtdb_fold_persisted::placed_roots::put_birth_root(cell.store.as_ref(), DATABASE, &empty, None).await.unwrap();
+    rtdb_fold_persisted::durable_roots::put_birth_root(cell.store.as_ref(), DATABASE, &empty, None).await.unwrap();
     let head = handle.heads.birth(&handle.db, logkeeper_contract::Birth::empty(handle.db.db, empty.root)).await.unwrap();
     (handle, head)
 }
@@ -236,7 +236,7 @@ fn parent_ref(db: Uuid) -> DbRef {
 async fn fork_parked(cell: &Cell, handle: &DatabaseLog, parent: Uuid, child: Uuid) -> (ColdImage, Versioned<Head>) {
     let (forked, basis) = cell.storage.reader_state(parent).await.unwrap()
         .forks().fork_cold(child, ForkFrom::Head, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
-    rtdb_fold_persisted::placed_roots::put_birth_root(cell.store.as_ref(), child, &forked, None).await.unwrap();
+    rtdb_fold_persisted::durable_roots::put_birth_root(cell.store.as_ref(), child, &forked, None).await.unwrap();
     let born = handle.sibling(child).adopt_fork(forked.root.clone(), basis).await.unwrap();
     (forked, born)
 }
@@ -301,7 +301,7 @@ async fn fork_racing_a_pass(cell: &Cell, handle: &DatabaseLog) -> WriterCore {
     cell.at(10 + 60_000_005);
     super::collect_all(cell).await;
 
-    rtdb_fold_persisted::placed_roots::put_birth_root(cell.store.as_ref(), CHILD, &forked, None).await.unwrap();
+    rtdb_fold_persisted::durable_roots::put_birth_root(cell.store.as_ref(), CHILD, &forked, None).await.unwrap();
     handle.sibling(CHILD).adopt_fork(forked.root.clone(), basis).await.unwrap();
     wake_db(cell, handle, CHILD).await
 }
@@ -439,7 +439,7 @@ async fn s1_undropped_under_a_covering_root(cell: &Cell, log: &Mem) -> (Database
     second.seat_lifecycle().open_writer(won).await.unwrap();
     second.apply_transaction(&put(2, 2, "on S2")).await.unwrap();
     assert!(second.flush_writer().flush().await.is_err(), "the log refused the drop of S1");
-    let newest = rtdb_fold_persisted::placed_roots::newest_object(cell.store.as_ref(), DATABASE).await.unwrap().unwrap();
+    let newest = rtdb_fold_persisted::durable_roots::newest_object(cell.store.as_ref(), DATABASE).await.unwrap().unwrap();
     assert!(newest.through >= segment(&handle).await.genesis.predecessor_end(), "S2's root covers E(S1)");
     assert!(log.holds_key(s1.id), "S1 was not dropped");
     (handle, s1, second)
@@ -927,7 +927,7 @@ async fn birth_root_listed_fork_accepts_a_cut_above_the_parked_root_position() {
     drop(writer);
     assert!(!parked.meta.shard_placement().ranges_of(ShardId(1)).is_empty());
     assert!(owned_version > point.at.0);
-    let registered = rtdb_fold_persisted::placed_roots::retained::RegisteredRetainedRoot::require(
+    let registered = rtdb_fold_persisted::durable_roots::retained::RegisteredRetainedRoot::require(
         cell.store.as_ref(), DATABASE, Lsn(point.at.0), point.root,
     ).await.unwrap();
     let birth = crate::multi::fork::compose_listed(
@@ -985,7 +985,7 @@ async fn registered_roots_cold_fork_refuses_a_checkpoint_removed_from_inventory(
     let log = Mem::new();
     let (mut writer, _) = placed_birth_with_unaligned_home(&cell, &log).await;
     let point = writer.shard_fork_point(ForkFrom::Head).await.unwrap();
-    let checkpoint = rtdb_fold_persisted::placed_roots::newest_checkpoint(cell.store.as_ref(), DATABASE).await.unwrap().unwrap();
+    let checkpoint = rtdb_fold_persisted::durable_roots::newest_checkpoint(cell.store.as_ref(), DATABASE).await.unwrap().unwrap();
     assert_eq!(checkpoint.through, Lsn(point.at.0 + 1));
     rtdb_unit_store::reclaim_ledger::CollectionRecords::new(cell.store.as_ref()).delete_root_register(DATABASE).await.unwrap();
     let error = writer.shard_listed_cut(ForkFrom::Head).await.unwrap_err();

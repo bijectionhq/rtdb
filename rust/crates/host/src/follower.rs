@@ -160,7 +160,7 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
     let opened = async {
         let own_log = logs.lifecycle_logs().pools.of(&pool)?;
         let parent_roots = logs.lifecycle_logs().parent_roots
-            .unwrap_or_else(|| Arc::new(rtdb_fold_persisted::placed_roots::ParentRoots::cached()));
+            .unwrap_or_else(|| Arc::new(rtdb_fold_persisted::durable_roots::ParentRoots::cached()));
         let opener = follower_opener(
             &storage_configuration, storage, &memory, server.disk_cache(), &effects,
             PoolSeat { registers: &registers, pool: &pool, node: &node, cell: cell.clone() },

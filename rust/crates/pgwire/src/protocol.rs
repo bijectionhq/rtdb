@@ -1860,7 +1860,7 @@ mod tests {
             units,
             keys: Arc::new(rtdb_keys::memory::LocalKeyService::default()),
             settings,
-            parent_roots: Arc::new(rtdb_fold_persisted::placed_roots::ParentRoots::cached()),
+            parent_roots: Arc::new(rtdb_fold_persisted::durable_roots::ParentRoots::cached()),
             incidents: Arc::new(rtdb_observe::recording::IncidentRecorder::default()),
             reclaim: Arc::new(NoopCollection),
             ports: rtdb_writer::PoolPorts { masking_marks: Some(masking_marks), ..Default::default() },
@@ -1885,13 +1885,13 @@ mod tests {
             &world, [1; 32], logkeeper_contract::NodeId(1), scope.cell.clone(), scope.pool.clone(), storage.parent_roots(),
         ));
         let log = rtdb_log::DatabaseLog::over(handle, world.lock().unwrap().segment_keys(), verifier, limits, &scope, database);
-        let cold = rtdb_fold_persisted::placed_roots::ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).unwrap();
-        rtdb_fold_persisted::placed_roots::put_birth_root(store.as_ref(), database, &cold, None).await.unwrap();
+        let cold = rtdb_fold_persisted::durable_roots::ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).unwrap();
+        rtdb_fold_persisted::durable_roots::put_birth_root(store.as_ref(), database, &cold, None).await.unwrap();
         let created = log.create(cold.root.clone()).await.unwrap();
         let logkeeper_contract::Sealed::Hot { head, writer } = log.heads
             .seal(&log.db, created.version, logkeeper_contract::Next::Hot { checkpoint: None }).await.unwrap()
         else { panic!("expected Hot seal") };
-        let won = rtdb_fold_persisted::placed_roots::recovery::Won { log, writer, version: head.version, root: cold, tail: Vec::new() };
+        let won = rtdb_fold_persisted::durable_roots::recovery::Won { log, writer, version: head.version, root: cold, tail: Vec::new() };
         let writer_handle = storage.writer_database(database).await.unwrap();
         writer_handle.open_writer(won).await.unwrap();
 

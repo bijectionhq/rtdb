@@ -5,7 +5,7 @@ use rtdb_fold_core::erasure::EraseInflight;
 use rtdb_fold_persisted::{
     census::Aggregate,
     persisted::history::{ForkFrom, RestorableRange},
-    placed_roots::{ColdImage, recovery::{Withdrawn, Won}},
+    durable_roots::{ColdImage, recovery::{Withdrawn, Won}},
     catalog::Decision,
 };
 use rtdb_history::lineage::restore::RestoreScopeChange;

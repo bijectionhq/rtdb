@@ -464,7 +464,7 @@ async fn placed_fork_deadlines_use_the_pinned_placement_version() -> Result<()> 
 
     let latest = parent_meta.fold_shard_record(&place(ShardId::HOME, places), 60)?;
     let home = home.with_meta(Arc::new(latest));
-    let refused = rtdb_fold_persisted::placed_roots::retained::RegisteredRetainedRoot::require(
+    let refused = rtdb_fold_persisted::durable_roots::retained::RegisteredRetainedRoot::require(
         &database.store, parent, Lsn(at.0), pinned.digest,
     ).await.unwrap_err();
     assert_eq!(refused.code, rtdb_fold_persisted::errors::BASIS_RETIRED);

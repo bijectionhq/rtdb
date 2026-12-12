@@ -812,7 +812,7 @@ class ShellTests(unittest.TestCase):
         self.check_forbidden_replacements(
             shell, "select a root from a storage listing",
             "let own = newest.map(checked).transpose()?.flatten()",
-            ("let own = rtdb_fold_persisted::placed_roots::newest_object(store, survivor.database).await?",),
+            ("let own = rtdb_fold_persisted::durable_roots::newest_object(store, survivor.database).await?",),
         )
         for law, original, mutant in (
             ("Home registers its root before publication and promotes it after append",
@@ -7180,7 +7180,7 @@ class ShellTests(unittest.TestCase):
         self.check_forbidden_replacements(
             shell, "fork and restore selection do not use a root object listing",
             "let registered = RegisteredRetainedRoot::newest_published(self.database.store.as_ref(), self.database.options.database)",
-            ("let registered = rtdb_fold_persisted::placed_roots::newest_object(self.database.store.as_ref(), self.database.options.database)",),
+            ("let registered = rtdb_fold_persisted::durable_roots::newest_object(self.database.store.as_ref(), self.database.options.database)",),
         )
         for law, original, mutant in (
             ("the capability requires an exact root in the K11 register or a fork edge",
@@ -25521,8 +25521,8 @@ class ShellTests(unittest.TestCase):
     def test_collection_aborts_on_missing_evidence_and_requires_reach_before_delete(self):
         root_law = "root object retirement aborts on missing or unreadable evidence and keeps protected roots"
         for original, replacement in (
-            ("let objects = placed_roots::root_objects(store.as_ref(), db).await?;",
-             "let objects = placed_roots::root_objects(store.as_ref(), db).await.unwrap_or_default();"),
+            ("let objects = durable_roots::root_objects(store.as_ref(), db).await?;",
+             "let objects = durable_roots::root_objects(store.as_ref(), db).await.unwrap_or_default();"),
             ("let protected = protected_roots(store.as_ref(), db).await?;",
              "let protected = protected_roots(store.as_ref(), db).await.unwrap_or_default();"),
             ("if let ColdRoot::Root(root) = root && protected.contains(&(root.root_publish.through.0, root.root_publish.root)) {\n            continue;\n        }",

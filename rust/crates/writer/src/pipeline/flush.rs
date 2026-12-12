@@ -35,7 +35,7 @@ use {
 
 use crate::due::{Disposition, DueSet};
 use super::{AppendAuthority, WriterCore};
-use rtdb_fold_persisted::placed_roots::RootRef;
+use rtdb_fold_persisted::durable_roots::RootRef;
 use rtdb_log::segment_log::next;
 
 /// The window a root cut's `Collect` due item is rounded up to.
@@ -301,7 +301,7 @@ impl FlushWriter<'_> {
             return Ok(());
         }
         let end = Lsn(stand.tail.get(1).unwrap_or(&stand.segment).genesis.base.0.saturating_sub(1));
-        let covered = rtdb_fold_persisted::placed_roots::newest_checkpoint(self.database.store.as_ref(), self.database.options.database).await?
+        let covered = rtdb_fold_persisted::durable_roots::newest_checkpoint(self.database.store.as_ref(), self.database.options.database).await?
             .is_some_and(|checkpoint| checkpoint.through >= end);
         if !covered {
             if !self.database.flush_read().settled_for_flush(writer_epoch)? {
@@ -744,7 +744,7 @@ impl FlushWriter<'_> {
     pub async fn drop_covered_segments(&mut self, writer_epoch: AppendAuthority) -> Result<()> {
         self.database.require_authority(writer_epoch)?;
         let seat = self.database.db_log.seat().ok_or_else(no_writer)?;
-        let coverage = rtdb_fold_persisted::placed_roots::newest_checkpoint(self.database.store.as_ref(), self.database.options.database).await?;
+        let coverage = rtdb_fold_persisted::durable_roots::newest_checkpoint(self.database.store.as_ref(), self.database.options.database).await?;
         // A resumed drop asks the keepers to drop the segment's bytes under the newest checkpoint, not only its key.
         let dropped = CollectionRecords::new(self.database.store.as_ref()).resume_segment_drops(&seat.log, coverage.as_ref()).await?;
         let dropped: Vec<_> = dropped.into_iter().map(|id| logkeeper_contract::SegmentId(id.as_u128())).collect();
@@ -779,7 +779,7 @@ impl FlushWriter<'_> {
     }
 
     /// Cuts a root of the head exact at `end`, with nothing appended, and returns it; its object is written once the
-    /// seal that installs it gives it a basis ([`rtdb_fold_persisted::placed_roots::publication::put_cold`]). `chain` is the log's frame chain at `end`, which the root's `RootPublish` names; the log's
+    /// seal that installs it gives it a basis ([`rtdb_fold_persisted::durable_roots::publication::put_cold`]). `chain` is the log's frame chain at `end`, which the root's `RootPublish` names; the log's
     /// record chain there is the `Cold` head's, not the root's. Every row must already be in files.
     /// `writer_history_floor` is the restorable floor in force on the head the root is cut under, which the root records.
     /// A parked restore supplies the reopened checkpoint's lane hold, and a park supplies the current lane hold.
@@ -982,7 +982,7 @@ impl FlushRead<'_> {
         let names = self.database.options.lineage_keys.object_names();
         let changes = rtdb_fold_persisted::catalog::retirement::root_changes(since, catalog, previous, &root, names, self.database.store.as_ref()).await?;
         let (retired, mut added) = (changes.retired, changes.added);
-        added.insert(rtdb_fold_persisted::placed_roots::root_key(self.database.options.database, Lsn(root_publish.through.0))?);
+        added.insert(rtdb_fold_persisted::durable_roots::root_key(self.database.options.database, Lsn(root_publish.through.0))?);
         let retires = !retired.is_empty();
         let retirement = Retirement::from_keys(root_publish.through.0, root.digest, retired, added)?;
         CollectionRecords::new(self.database.store.as_ref()).write_retirement(self.database.options.database, &retirement).await?;
@@ -1012,7 +1012,7 @@ impl FlushRead<'_> {
         let (frontier, through) = (root_publish.frontier, Lsn(root_publish.through.0));
         let last_masking = self.last_masking().await?.min(through);
         let root = RootRef { root_publish, through, last_masking, depth };
-        let digest = logkeeper_contract::root_digest(&rtdb_fold_persisted::placed_roots::ColdRoot::Root(root.clone()).encode()?);
+        let digest = logkeeper_contract::root_digest(&rtdb_fold_persisted::durable_roots::ColdRoot::Root(root.clone()).encode()?);
         let seat = self.database.db_log.seat().ok_or_else(no_writer)?;
         // A cut another writer froze carries that writer's seal over the tip; this writer cannot seal a segment it did not write.
         let sealed = self.database.state().cut.as_ref().filter(|cut| cut.through() == frontier.0).map(|cut| cut.seal);
@@ -1024,7 +1024,7 @@ impl FlushRead<'_> {
             _ => seat.writer.checkpoint(through, digest, last_masking).await
                 .map_err(|error| rtdb_log::segment_log::segment_log_error(rtdb_log::segment_log::log_error(error)))?,
         };
-        rtdb_fold_persisted::placed_roots::publication::put_root(self.database.store.as_ref(), self.database.options.database, writer_epoch.epoch.0, &root, checkpoint).await
+        rtdb_fold_persisted::durable_roots::publication::put_root(self.database.store.as_ref(), self.database.options.database, writer_epoch.epoch.0, &root, checkpoint).await
     }
 
     /// [`Self::put_root_object`] for a root home's shard-path flush appended in one group: the group's frames after the
@@ -1036,11 +1036,11 @@ impl FlushRead<'_> {
         debug_assert!(end.0 == through.0 + 1, "only the `RootPublish` follows the beacon the root names, and it folds no state");
         let last_masking = self.last_masking().await?.min(through);
         let root = RootRef { root_publish, through: end, last_masking, depth };
-        let digest = logkeeper_contract::root_digest(&rtdb_fold_persisted::placed_roots::ColdRoot::Root(root.clone()).encode()?);
+        let digest = logkeeper_contract::root_digest(&rtdb_fold_persisted::durable_roots::ColdRoot::Root(root.clone()).encode()?);
         let seat = self.database.db_log.seat().ok_or_else(no_writer)?;
         let checkpoint = seat.writer.checkpoint(end, digest, last_masking).await
             .map_err(|error| rtdb_log::segment_log::segment_log_error(rtdb_log::segment_log::log_error(error)))?;
-        rtdb_fold_persisted::placed_roots::publication::put_root(self.database.store.as_ref(), self.database.options.database, writer_epoch.epoch.0, &root, checkpoint).await
+        rtdb_fold_persisted::durable_roots::publication::put_root(self.database.store.as_ref(), self.database.options.database, writer_epoch.epoch.0, &root, checkpoint).await
     }
 
     /// Where this writer's publications seal their objects: in the database's fork family, tagged with its writer epoch.

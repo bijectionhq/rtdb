@@ -220,12 +220,12 @@ pub struct BirthDeadlineSources {
 
 /// The placement version recorded in the parent root of roots a fork pins.
 #[derive(Clone, Copy)]
-pub struct BirthPlacementVersion(Version, rtdb_fold_persisted::placed_roots::retained::RegisteredRetainedRoot);
+pub struct BirthPlacementVersion(Version, rtdb_fold_persisted::durable_roots::retained::RegisteredRetainedRoot);
 
 impl BirthPlacementVersion {
     /// Opens the digest-pinned root by its physical address and reads its folded placement.
     pub async fn from_root(
-        catalog: &BoundedCatalog, registered: rtdb_fold_persisted::placed_roots::retained::RegisteredRetainedRoot,
+        catalog: &BoundedCatalog, registered: rtdb_fold_persisted::durable_roots::retained::RegisteredRetainedRoot,
     ) -> Result<Self> {
         let root = crate::multi::registered_roots::RegisteredHomeRoot::open(catalog, registered).await?;
         let head = root.catalog().head_image()?.ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::ROOT_MISMATCH,

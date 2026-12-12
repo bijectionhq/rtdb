@@ -235,7 +235,7 @@ impl Plane for ShardPlane {
         match core.sharded() {
             Some(sharded) => {
                 // Home's newest checkpoint, which a merged giver's disposal waits on (SHARD-v2 R60 P1 §4 P2′); unknown keeps every giver.
-                let checkpoint = rtdb_fold_persisted::placed_roots::newest_checkpointed_frontier(core.unit_store().as_ref(), core.options().database)
+                let checkpoint = rtdb_fold_persisted::durable_roots::newest_checkpointed_frontier(core.unit_store().as_ref(), core.options().database)
                     .await.unwrap_or_else(|error| {
                         tracing::warn!(code = %error.code.name, "Home's newest checkpoint was not read; merged givers are kept this pass");
                         None

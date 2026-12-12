@@ -14,8 +14,8 @@ use rtdb_cell::{
         ReplaySpan,
     },
 };
-use rtdb_fold_persisted::placed_roots::cold_root_time;
-use rtdb_fold_persisted::placed_roots::{ParentLogs, ParentRoots};
+use rtdb_fold_persisted::durable_roots::cold_root_time;
+use rtdb_fold_persisted::durable_roots::{ParentLogs, ParentRoots};
 use logkeeper::LogConfig;
 use logkeeper_contract::{
     AdvanceReplayPoint, AdvanceStream, AdvanceVector, CellId, DbRef, DomainId, FeedKey, FeedKeyRange, HeadReads,
@@ -143,10 +143,10 @@ impl LogkeeperLogs {
                     let rt = runtime.clone();
                     let (sent, received) = std::sync::mpsc::sync_channel(1);
                     if std::thread::Builder::new().name("rtdb-root-fetch".into()).spawn(move || {
-                        let _ = sent.send(rt.block_on(rtdb_fold_persisted::placed_roots::fetch_from_store(store.as_ref(), &db, &digest)));
+                        let _ = sent.send(rt.block_on(rtdb_fold_persisted::durable_roots::fetch_from_store(store.as_ref(), &db, &digest)));
                     }).is_ok()
-                        && let Ok(rtdb_fold_persisted::placed_roots::RootFetchOutcome::Found(root)) =
-                            received.recv_timeout(rtdb_fold_persisted::placed_roots::STORE_BOUND)
+                        && let Ok(rtdb_fold_persisted::durable_roots::RootFetchOutcome::Found(root)) =
+                            received.recv_timeout(rtdb_fold_persisted::durable_roots::STORE_BOUND)
                     {
                         return Some(root);
                     }
@@ -160,7 +160,7 @@ impl LogkeeperLogs {
                 let (sent, received) = std::sync::mpsc::sync_channel(1);
                 runtime.spawn(async move {
                     let head = log.head(&parent).await.ok().flatten().map(|versioned| versioned.value);
-                    let root = head.and_then(|head| rtdb_fold_persisted::placed_roots::fetched_cold_head(&parent, &head, verifier.as_ref()));
+                    let root = head.and_then(|head| rtdb_fold_persisted::durable_roots::fetched_cold_head(&parent, &head, verifier.as_ref()));
                     let _ = sent.send(root);
                 });
                 let (found, root) = received.recv_timeout(ROOT_HEAD_BOUND).ok()??;

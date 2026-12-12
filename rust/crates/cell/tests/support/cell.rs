@@ -53,7 +53,7 @@ pub(crate) use rtdb_cell::registers::Registers;
 pub(crate) use rtdb_cell::residency::Residency;
 pub(crate) use rtdb_erasure::ByReachability;
 pub(crate) use rtdb_fold_persisted::catalog::Limits;
-pub(crate) use rtdb_fold_persisted::placed_roots::ColdImage;
+pub(crate) use rtdb_fold_persisted::durable_roots::ColdImage;
 pub(crate) use rtdb_format::census::CensusRegister;
 pub(crate) use rtdb_keys::memory::{LocalKeyService, ManualLeaseClock};
 pub(crate) use rtdb_log::{DatabaseLog, PoolLog};
@@ -198,7 +198,7 @@ impl FakeStorage {
                 units: units.clone(),
                 keys,
                 settings: settings.clone(),
-                parent_roots: Arc::new(rtdb_fold_persisted::placed_roots::ParentRoots::cached()),
+                parent_roots: Arc::new(rtdb_fold_persisted::durable_roots::ParentRoots::cached()),
                 incidents,
                 reclaim: collection.clone(),
                 ports: PoolPorts { masking_marks: Some(masking_marks), ..PoolPorts::default() },

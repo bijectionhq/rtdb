@@ -12,7 +12,7 @@ use rtdb_unit_store::{retirement::ObjectRetirement, unit_store::{PlaintextTier, 
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp};
 use uuid::Uuid;
 
-use rtdb_fold_persisted::placed_roots::ForkCut;
+use rtdb_fold_persisted::durable_roots::ForkCut;
 use rtdb_writer::{DatabaseOpener, DatabaseSettings, OpenerParts, PoolPorts, WriterHandle};
 
 use super::cell_logs::CellLogs;
@@ -385,7 +385,7 @@ impl Cell {
             units: units.clone(),
             keys: keys.clone(),
             settings: settings.clone(),
-            parent_roots: Arc::new(rtdb_fold_persisted::placed_roots::ParentRoots::cached()),
+            parent_roots: Arc::new(rtdb_fold_persisted::durable_roots::ParentRoots::cached()),
             incidents: incidents.clone(),
             reclaim: collection.clone(),
             ports: PoolPorts {
@@ -431,7 +431,7 @@ impl Cell {
 
     /// Creates `child` parked on `parent`'s root read as of `cap`.
     pub async fn capped_child(&self, child: Uuid, parent: Uuid, at: u64, root: [u8; 32], cap: Timestamp) {
-        use rtdb_fold_persisted::placed_roots::{object_at, put_birth_root};
+        use rtdb_fold_persisted::durable_roots::{object_at, put_birth_root};
         use rtdb_writer::{ChildBasis, PinnedRoot};
         use logkeeper_contract::RootBasis;
 

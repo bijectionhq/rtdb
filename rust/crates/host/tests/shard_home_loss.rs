@@ -7,7 +7,7 @@ mod fixtures;
 
 use std::{num::NonZeroU32, sync::{Arc, atomic::{AtomicI64, Ordering}}};
 
-use rtdb_fold_persisted::placed_roots::{ColdRoot, ForkCut};
+use rtdb_fold_persisted::durable_roots::{ColdRoot, ForkCut};
 use rtdb_format::log_record::shard::{PlaceRange, ShardId};
 use rtdb_shard::WriterShards as _;
 use rtdb_typed::{submit as adapter, model::{ColumnDef, ColumnType, PlaceBy, TableDef, TableName}};
@@ -64,7 +64,7 @@ async fn split_and_flushed_over(clock: &Arc<AtomicI64>, places: Vec<PlaceRange>)
 async fn a_lost_home_of_two_shards_is_succeeded_by_one_composed_at_its_cut() {
     let clock = Arc::new(AtomicI64::new(100));
     let (cell, writer) = split_and_flushed(&clock).await;
-    let durable = rtdb_fold_persisted::placed_roots::newest_checkpoint(cell.store().as_ref(), DATABASE).await.unwrap()
+    let durable = rtdb_fold_persisted::durable_roots::newest_checkpoint(cell.store().as_ref(), DATABASE).await.unwrap()
         .expect("the flush checkpointed home's root of roots");
     // Home is lost: its writer is gone and its keepers are replaced (guess: as the owner-loss test replaces them).
     drop(writer);
@@ -97,7 +97,7 @@ async fn a_lost_home_of_two_shards_is_succeeded_by_one_composed_at_its_cut() {
 async fn a_restore_of_the_loss_successor_names_the_first_version_its_signed_birth_places() {
     let clock = Arc::new(AtomicI64::new(100));
     let (cell, writer) = split_and_flushed(&clock).await;
-    let durable = rtdb_fold_persisted::placed_roots::newest_checkpoint(cell.store().as_ref(), DATABASE).await.unwrap().unwrap();
+    let durable = rtdb_fold_persisted::durable_roots::newest_checkpoint(cell.store().as_ref(), DATABASE).await.unwrap().unwrap();
     drop(writer);
     cell.logs().replace_keepers(200);
     let log = cell.logs().observer(DATABASE);
@@ -136,7 +136,7 @@ async fn a_restore_of_the_loss_successor_names_the_first_version_its_signed_birt
 async fn a_transient_seat_fences_the_survivors_orphaned_writer() {
     let clock = Arc::new(AtomicI64::new(100));
     let (cell, writer) = split_and_flushed(&clock).await;
-    let durable = rtdb_fold_persisted::placed_roots::newest_checkpoint(cell.store().as_ref(), DATABASE).await.unwrap().unwrap();
+    let durable = rtdb_fold_persisted::durable_roots::newest_checkpoint(cell.store().as_ref(), DATABASE).await.unwrap().unwrap();
     let log = cell.logs().observer(DATABASE);
     let reader = cell.reader(DATABASE).await;
     reader.fork_lost(&log, &durable, SUCCESSOR, Timestamp(300), None).await.unwrap();
@@ -152,7 +152,7 @@ async fn a_place_split_across_home_and_a_survivor_names_both_as_custodians_at_d_
     let clock = Arc::new(AtomicI64::new(100));
     let upper_half = vec![PlaceRange::Cells { start: ((0x50u64 << 56) | 0x8000_0000).to_be_bytes(), end: Some((0x51u64 << 56).to_be_bytes()) }];
     let (cell, writer) = split_and_flushed_over(&clock, upper_half).await;
-    let durable = rtdb_fold_persisted::placed_roots::newest_checkpoint(cell.store().as_ref(), DATABASE).await.unwrap()
+    let durable = rtdb_fold_persisted::durable_roots::newest_checkpoint(cell.store().as_ref(), DATABASE).await.unwrap()
         .expect("the flush checkpointed home's root of roots");
     drop(writer);
     cell.logs().replace_keepers(200);
@@ -177,7 +177,7 @@ async fn a_place_split_across_home_and_a_survivor_names_both_as_custodians_at_d_
 async fn a_giver_merged_above_the_cut_is_listed_from_its_retired_database_at_d_prime() {
     let clock = Arc::new(AtomicI64::new(100));
     let (cell, writer) = split_and_flushed(&clock).await;
-    let durable = rtdb_fold_persisted::placed_roots::newest_checkpoint(cell.store().as_ref(), DATABASE).await.unwrap()
+    let durable = rtdb_fold_persisted::durable_roots::newest_checkpoint(cell.store().as_ref(), DATABASE).await.unwrap()
         .expect("the flush checkpointed home's root of roots");
     let giver = writer.shard_reads().await.unwrap().expect("the database runs shards").placement
         .stream_of(ShardId(1)).expect("shard 1 writes a database of its own").database();

@@ -26,7 +26,7 @@ use logkeeper_contract::{
     SegmentRef, Sealed, Versioned, WriteError, Writer as LogWriter,
 };
 use rtdb_fold_persisted::persisted::history::ForkFrom;
-use rtdb_fold_persisted::placed_roots::{ColdImage as RootImage, ColdRoot, recovery::{ResealRefused, Won}};
+use rtdb_fold_persisted::durable_roots::{ColdImage as RootImage, ColdRoot, recovery::{ResealRefused, Won}};
 use rtdb_history::fork_filter::ForkFilter;
 use rtdb_history::lineage::restore::RestoreScopeChange;
 use rtdb_log::fence_backed::FenceBacked;
@@ -649,7 +649,7 @@ impl Seats {
     }
 
     async fn checked_restore_root(&self, db: Db, head: &Head) -> Result<Option<ColdRoot>> {
-        use rtdb_fold_persisted::placed_roots::retained::RegisteredRetainedRoot;
+        use rtdb_fold_persisted::durable_roots::retained::RegisteredRetainedRoot;
 
         let Some(image) = RootImage::of_cold_head(head) else { return Ok(None); };
         let cold = image.decode()?;
@@ -826,7 +826,7 @@ impl Seats {
         }
         let storage = self.databases.opener();
         let buffers = storage.buffers();
-        let registered = rtdb_fold_persisted::placed_roots::retained::RegisteredForkBirth::current(
+        let registered = rtdb_fold_persisted::durable_roots::retained::RegisteredForkBirth::current(
             buffers.object_store().as_ref(), child.0,
         ).await?.ok_or_else(conflict)?;
         let image = registered.image();
@@ -842,7 +842,7 @@ impl Seats {
             _ => return Err(conflict()),
         };
         let fork = registered.fork();
-        use rtdb_fold_persisted::placed_roots::ForkCut;
+        use rtdb_fold_persisted::durable_roots::ForkCut;
         if basis != &image.basis || fork.parent != target.parent.0 || matches!(fork.cut, ForkCut::DeclaredLoss { .. }) {
             return Err(conflict());
         }
@@ -1143,7 +1143,7 @@ impl Seats {
     /// What survives `db`: its newest checkpoint, else its birth basis (Logkeeper's ruling 5).
     async fn durable(&self, db: Db) -> Result<Option<(DurablePoint, Bytes)>> {
         let buffers = self.databases.opener().buffers();
-        rtdb_fold_persisted::placed_roots::durable_point(buffers.object_store().as_ref(), db.0).await
+        rtdb_fold_persisted::durable_roots::durable_point(buffers.object_store().as_ref(), db.0).await
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -1184,7 +1184,7 @@ impl Seats {
                 let cold = RootImage::empty_birth(*window, census.clone())?.with_birth_edep_cover(edep_cover.clone())?;
                 // Before the head: a failover finds the birth window only in this object.
                 let buffers = self.databases.opener().buffers();
-                rtdb_fold_persisted::placed_roots::put_birth_root(buffers.object_store().as_ref(), db.0, &cold, None).await?;
+                rtdb_fold_persisted::durable_roots::put_birth_root(buffers.object_store().as_ref(), db.0, &cold, None).await?;
                 (cold.root, RootBasis::Empty, None)
             }
             BirthPlan::Forked { parent, cut_position, filter, window, edep_cover } => {
@@ -1302,17 +1302,17 @@ impl Seats {
 
     /// Writes `child`'s birth root object. A retry that finds the object a fork of `parent` published answers it.
     async fn publish_birth_root(&self, parent: Db, child: Db, cold: RootImage) -> Result<(Bytes, RootBasis)> {
-        use rtdb_fold_persisted::placed_roots::BirthEvidence;
+        use rtdb_fold_persisted::durable_roots::BirthEvidence;
 
         let storage = self.databases.opener();
         let buffers = storage.buffers();
         let store = buffers.object_store();
         let witnessed = rtdb_log::KeeperTime::new(&self.own.database(parent.0))
             .witness(rtdb_log::time::fresh_nonce()).await?;
-        match rtdb_fold_persisted::placed_roots::put_birth_root(store.as_ref(), child.0, &cold, Some(BirthEvidence::Witnessed(witnessed))).await {
+        match rtdb_fold_persisted::durable_roots::put_birth_root(store.as_ref(), child.0, &cold, Some(BirthEvidence::Witnessed(witnessed))).await {
             Ok(()) => Ok((cold.root, cold.basis)),
             Err(error) => {
-                let Some(published) = rtdb_fold_persisted::placed_roots::birth_object(store.as_ref(), child.0).await? else {
+                let Some(published) = rtdb_fold_persisted::durable_roots::birth_object(store.as_ref(), child.0).await? else {
                     return Err(error);
                 };
                 match published.decode()? {
@@ -1387,7 +1387,7 @@ impl Seats {
                 let born_at = match &durable { DurablePoint::Fork { cap, .. } => logkeeper_contract::Lsn(cap.0), _ => logkeeper_contract::Lsn(0) };
                 self.databases.reader_database(DatabaseId::from(lost.0)).await?.require_unplaced_since(&lost_log, born_at).await?;
                 let buffers = self.databases.opener().buffers();
-                rtdb_fold_persisted::placed_roots::put_unflushed_loss_successor(buffers.object_store().as_ref(), lost.0, successor.0, witnessed, edep_cover).await
+                rtdb_fold_persisted::durable_roots::put_unflushed_loss_successor(buffers.object_store().as_ref(), lost.0, successor.0, witnessed, edep_cover).await
                     .map(|(cold, basis)| (cold, basis, None))?
             }
         };
@@ -1569,7 +1569,7 @@ pub fn standing_floor(standing: &Standing) -> u64 {
 
 /// The lost database named by a declared-loss cold birth.
 fn loss_predecessor(image: &logkeeper_contract::ColdImage) -> Result<Option<DatabaseId>> {
-    use rtdb_fold_persisted::placed_roots::ForkCut;
+    use rtdb_fold_persisted::durable_roots::ForkCut;
 
     let lost = match ColdRoot::decode(&image.root)? {
         ColdRoot::Empty { lost, .. } => lost,

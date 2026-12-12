@@ -4,8 +4,8 @@
 //! history after the restore's time reads as never written from the `Restored` record on.
 //! A restore cannot be undone; a fork of the head before it, which `keep_undone` takes, can be read afterwards.
 
-use rtdb_fold_persisted::placed_roots::{ColdImage, ColdRoot};
-use rtdb_fold_persisted::placed_roots::retained::RegisteredRetainedRoot;
+use rtdb_fold_persisted::durable_roots::{ColdImage, ColdRoot};
+use rtdb_fold_persisted::durable_roots::retained::RegisteredRetainedRoot;
 use rtdb_log::{checked_head, fenced_end, log_anomaly, restorable_floor::RestorableFloor, write_anomaly};
 use rtdb_format::log_record::Record;
 use rtdb_fold_persisted::history::Restore;
@@ -591,7 +591,7 @@ impl Forks<'_> {
     #[allow(clippy::too_many_arguments)]
     async fn append_stamped_head(
         &mut self, log: &DatabaseLog, base: &Versioned<Head>, working: Versioned<Head>,
-        parked: Option<&rtdb_fold_persisted::placed_roots::RootRef>, scope: &RestoreScopeChange,
+        parked: Option<&rtdb_fold_persisted::durable_roots::RootRef>, scope: &RestoreScopeChange,
         cut: Version, time: Option<Timestamp>, cover: rtdb_history::edep::EdepCoverStamp,
     ) -> Result<Versioned<Head>> {
         use rtdb_fold_persisted::history::edep_cover::EdepHeadRestore;
@@ -716,7 +716,7 @@ impl Forks<'_> {
             return Err(invalid_restore());
         }
         let image = ColdImage::of_cold_head(&head.value).ok_or_else(invalid_restore)?;
-        rtdb_fold_persisted::placed_roots::publication::put_cold_if_missing(
+        rtdb_fold_persisted::durable_roots::publication::put_cold_if_missing(
             self.database.store.as_ref(), log.database(), recorded.publication_epoch, &image,
         ).await?;
         let ColdRoot::Root(root) = image.decode()? else { return Err(invalid_restore()); };
@@ -825,7 +825,7 @@ impl Forks<'_> {
         Ok(())
     }
 
-    async fn open_restore_base(&mut self, log: &DatabaseLog, head: &Versioned<Head>) -> Result<Option<rtdb_fold_persisted::placed_roots::RootRef>> {
+    async fn open_restore_base(&mut self, log: &DatabaseLog, head: &Versioned<Head>) -> Result<Option<rtdb_fold_persisted::durable_roots::RootRef>> {
         checked_head(log, &head.value)?;
         let image = ColdImage::of_cold_head(&head.value)
             .ok_or_else(|| Anomaly::from_code(crate::errors::RESTORE_AWAKE, "The restore needs a parked head"))?;
@@ -849,7 +849,7 @@ impl Forks<'_> {
         let database = &mut self.database;
         let Some(parked) = parked else { return Ok(None); };
         database.options.parent_roots.remember(log.db.clone(), &head.value, log.verifier.as_ref());
-        rtdb_fold_persisted::placed_roots::publication::put_cold_if_missing(database.store.as_ref(), log.database(), head.version.0, &image).await?;
+        rtdb_fold_persisted::durable_roots::publication::put_cold_if_missing(database.store.as_ref(), log.database(), head.version.0, &image).await?;
         Ok(Some(parked))
     }
 
@@ -911,7 +911,7 @@ impl Forks<'_> {
         rtdb_unit_store::held_answers::HeldAnswers::new(std::sync::Arc::clone(&self.database.store), self.database.options.database)
             .retire_before(recorded.restore.at).await?;
         let image = ColdImage::of_cold_head(&head.value).ok_or_else(invalid_restore)?;
-        rtdb_fold_persisted::placed_roots::publication::put_cold_if_missing(self.database.store.as_ref(), log.database(), scope.successor_epoch, &image).await?;
+        rtdb_fold_persisted::durable_roots::publication::put_cold_if_missing(self.database.store.as_ref(), log.database(), scope.successor_epoch, &image).await?;
         let ColdRoot::Root(root) = image.decode()? else { return Err(invalid_restore()); };
         let epoch = AppendAuthority { epoch: WriterEpoch(scope.successor_epoch) };
         self.database.flush_read().register_parked_root(epoch, (root.root_publish.through.0, root.root_publish.root), head).await?;
@@ -937,7 +937,7 @@ impl Forks<'_> {
     /// [`Forks::load_newest_root`] for the birth root this database was created with.
     pub async fn load_birth_root(&mut self) -> Result<()> {
         self.database.require_locally_clear()?;
-        let image = rtdb_fold_persisted::placed_roots::birth_object(self.database.store.as_ref(), self.database.options.database).await?
+        let image = rtdb_fold_persisted::durable_roots::birth_object(self.database.store.as_ref(), self.database.options.database).await?
             .ok_or_else(|| Anomaly::from_code(crate::errors::NO_ROOT, "The database has no registered birth root"))?;
         let birth = image.decode()?;
         if matches!(birth, ColdRoot::Root(_)) {
@@ -948,7 +948,7 @@ impl Forks<'_> {
 
     async fn install_registered_root(
         &mut self, registered: RegisteredRetainedRoot, image: &ColdImage,
-    ) -> Result<rtdb_fold_persisted::placed_roots::RootRef> {
+    ) -> Result<rtdb_fold_persisted::durable_roots::RootRef> {
         let root = registered.bind(image)?;
         self.install_cold(&ColdRoot::Root(root.clone())).await?;
         Ok(root)
@@ -1148,7 +1148,7 @@ impl ForkHistory<'_> {
     }
 
     async fn unwoken_fork_floor(&self, version: Version) -> Result<(RestorableFloor, Option<RestoreCutProof>)> {
-        use rtdb_fold_persisted::placed_roots::{ForkCut, birth_object};
+        use rtdb_fold_persisted::durable_roots::{ForkCut, birth_object};
         let birth = birth_object(self.database.store.as_ref(), self.database.options.database).await?
             .ok_or_else(invalid_restore)?;
         let ColdRoot::Fork(fork) = birth.decode()? else { return Err(invalid_restore()); };

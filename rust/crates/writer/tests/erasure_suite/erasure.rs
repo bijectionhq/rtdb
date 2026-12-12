@@ -76,7 +76,7 @@ async fn physical_erasure_prunes_a_sibling_without_a_sharing_edge() {
     cell.child(DATABASE, at, root).await;
 
     lineage::record_child(cell.store.as_ref(), DATABASE, SIBLING, lineage::Birth::Fork { at, as_of: None }, None).await.unwrap();
-    let key = rtdb_fold_persisted::placed_roots::root_key(SIBLING, logkeeper_contract::Lsn(at)).unwrap();
+    let key = rtdb_fold_persisted::durable_roots::root_key(SIBLING, logkeeper_contract::Lsn(at)).unwrap();
     cell.plant(&key, bytes::Bytes::from_static(b"bad independent root")).await;
 
     let mut child = cell.writer(CHILD, 1).await;
@@ -266,7 +266,7 @@ async fn an_erase_pass_reads_only_its_issuers_lineage_tree() {
     drop(parent);
     // A root object no node could read, for each database outside the family: a domain-wide pass would refuse on it.
     for n in 0..32u128 {
-        let root = rtdb_fold_persisted::placed_roots::root_key(Uuid::from_u128(0x9000 + n), logkeeper_contract::Lsn(1)).unwrap();
+        let root = rtdb_fold_persisted::durable_roots::root_key(Uuid::from_u128(0x9000 + n), logkeeper_contract::Lsn(1)).unwrap();
         cell.plant(&root, bytes::Bytes::from_static(b"not a root")).await;
     }
 
@@ -2194,7 +2194,7 @@ async fn a_disposed_issuers_erase_reaches_the_fork_child_that_still_reads_its_fi
 #[tokio::test]
 async fn an_erase_of_a_disposed_issuer_with_no_root_left_that_a_fork_child_still_reads_is_refused_as_an_incident() {
     let cell = a_disposed_issuer_with_a_fork_child().await;
-    let prefix = rtdb_fold_persisted::placed_roots::roots_prefix_key(DATABASE).unwrap();
+    let prefix = rtdb_fold_persisted::durable_roots::roots_prefix_key(DATABASE).unwrap();
     for object in cell.store.list(Some(&prefix)).await.unwrap() {
         cell.lose(&object.key).await;
     }
@@ -2429,7 +2429,7 @@ async fn an_erase_pass_keeps_a_put_ordered_after_the_erase_at_its_time_and_patch
 /// until that generation is certified.
 #[tokio::test]
 async fn a_dropped_databases_uncertified_generation_gap_is_kept_until_it_is_certified() {
-    use rtdb_fold_persisted::placed_roots::{self, ColdRoot};
+    use rtdb_fold_persisted::durable_roots::{self, ColdRoot};
     use rtdb_unit_store::reclaim_ledger::CollectionRecords;
 
     let cell = Cell::new();
@@ -2446,12 +2446,12 @@ async fn a_dropped_databases_uncertified_generation_gap_is_kept_until_it_is_cert
 
     // The root object folding the generations through the end is gone, and the archive seals nothing past the newest
     // root left, so the dropped range has an uncertified gap.
-    for (key, root) in placed_roots::root_objects(store, DATABASE).await.unwrap() {
+    for (key, root) in durable_roots::root_objects(store, DATABASE).await.unwrap() {
         if matches!(root, ColdRoot::Root(root) if root.through.0 == end) {
             cell.lose(&key).await;
         }
     }
-    let rooted = match placed_roots::newest_cold(store, DATABASE).await.unwrap() {
+    let rooted = match durable_roots::newest_cold(store, DATABASE).await.unwrap() {
         Some(ColdRoot::Root(root)) => root.through.0,
         Some(ColdRoot::Fork(fork)) => fork.at,
         Some(ColdRoot::Empty { .. }) | None => 0,
@@ -2487,7 +2487,7 @@ async fn a_dropped_databases_uncertified_generation_gap_is_kept_until_it_is_cert
     cell.plant(&manifest, sealing(&[(rooted + 1, end)])).await;
     collector.dispose(&cell.logs.observer(ended.db()), ended).await.unwrap();
     assert!(
-        cell.storage.disposed(DATABASE).await.unwrap() || placed_roots::newest_cold(store, DATABASE).await.unwrap().is_none(),
+        cell.storage.disposed(DATABASE).await.unwrap() || durable_roots::newest_cold(store, DATABASE).await.unwrap().is_none(),
         "the certified drop is tombstoned, or already swept whole",
     );
 }

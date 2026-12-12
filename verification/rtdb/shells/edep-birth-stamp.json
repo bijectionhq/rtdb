@@ -34,7 +34,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/placed_roots.rs"
+        "rust/crates/fold-persisted/src/durable_roots.rs"
       ],
       "require": {
         "PO-1 the client-cover birth envelope is omitted when unenrolled": "let\\s*Some\\(cover\\)\\s*=\\s*cover\\s*else\\s*\\{\\s*return\\s*Ok\\(bytes\\)\\s*\\};"

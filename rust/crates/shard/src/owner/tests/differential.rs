@@ -307,7 +307,7 @@ impl DifferentialCell {
             units: units.clone(),
             keys: Arc::new(rtdb_keys::memory::LocalKeyService::default()),
             settings: settings.clone(),
-            parent_roots: Arc::new(rtdb_fold_persisted::placed_roots::ParentRoots::cached()),
+            parent_roots: Arc::new(rtdb_fold_persisted::durable_roots::ParentRoots::cached()),
             incidents: Arc::new(IncidentRecorder::default()),
             reclaim: Arc::new(NoopCollection),
             ports: rtdb_writer::PoolPorts { masking_marks: Some(masking_marks), ..rtdb_writer::PoolPorts::default() },

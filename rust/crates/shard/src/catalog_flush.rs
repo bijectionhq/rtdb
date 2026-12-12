@@ -37,7 +37,7 @@ use rtdb_fold_core::erasure::{LedgerMark, LineageErasures};
 use rtdb_unit_store::keyrings::PublicationKeys;
 use rtdb_unit_store::reclaim_ledger::{CollectionRecords, Retirement};
 use rtdb_value::object::ObjectRef;
-use rtdb_fold_persisted::{catalog::retirement::root_changes, placed_roots};
+use rtdb_fold_persisted::{catalog::retirement::root_changes, durable_roots};
 use rtdb_value::{error::{Anomaly, Result}, id::TableRef, coord::{Lsn, Version}, timestamp::Timestamp};
 
 use rtdb_writer::flush_cut::{PublicationStores, flush_cut};
@@ -358,7 +358,7 @@ impl CatalogFlush {
             // collection reclaims a shard's superseded pages and the compacted files of its catalog (SHARD-v2 §2, K11).
             let changes = root_changes(&since, &image, previous, &root, image.names(), &publication.store).await?;
             let mut added = changes.added;
-            added.insert(placed_roots::root_key(database, logkeeper_contract::Lsn(through.0 + 1))?);
+            added.insert(durable_roots::root_key(database, logkeeper_contract::Lsn(through.0 + 1))?);
             let retirement = Retirement::from_keys(through.0, root.digest, changes.retired, added)?;
             let inventory = CollectionRecords::new(&publication.store);
             inventory.write_retirement(database, &retirement).await?;

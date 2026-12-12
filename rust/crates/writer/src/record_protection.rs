@@ -49,7 +49,7 @@ impl DomainRecordKeys {
     /// The staged filter `fork` records for its filtered child `database`, checked against its digest; `None` when the
     /// fork filters no child of that id or the staged ciphertext no longer opens.
     pub async fn open_staged_fork_filter(
-        &self, database: uuid::Uuid, fork: &rtdb_fold_persisted::placed_roots::ForkRoot,
+        &self, database: uuid::Uuid, fork: &rtdb_fold_persisted::durable_roots::ForkRoot,
     ) -> Result<Option<rtdb_history::lineage::ForkFilterOpening>> {
         let Some(image) = fork.filtered_child(fork.parent, database) else { return Ok(None); };
         let founder = lineage_secrets::lineage_of(self.store.as_ref(), database).await?;

@@ -15,7 +15,7 @@ use uuid::Uuid;
 
 use rtdb_writer::*;
 use rtdb_erasure::{Audit, Collected, Collector, DisposalProgress, LossReleaseRefusal, Reclamation};
-use rtdb_fold_persisted::placed_roots::ForkCut;
+use rtdb_fold_persisted::durable_roots::ForkCut;
 use crate::{RuntimeCore, ShardPlane, Sharded, ShardedCore, WriterShards, multi::own::own_db::OwnDbCore, multi::remote::stream_merge::MergeCore};
 use rtdb_writer::plane::Plane as _;
 use crate::test_support::{Cell, CHILD, DATABASE, OTHER, SIBLING, collect_all, open_leaf};

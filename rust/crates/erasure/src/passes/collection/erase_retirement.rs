@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use logkeeper_contract::{DbId, RootBasis};
 use rtdb_fold_persisted::{
     ledger::{erase_ledger, retirement},
-    placed_roots::{self, ColdRoot},
+    durable_roots::{self, ColdRoot},
 };
 use rtdb_log::DatabaseLog;
 use rtdb_unit_store::{crypt::lineage, reclaim_ledger::CollectionRecords, unit_store::UnitStore};
@@ -54,7 +54,7 @@ impl Reclamation<'_> {
             if member != issuer && records.disposal_settled(member).await?.is_some() {
                 continue;
             }
-            let Some(image) = placed_roots::newest_object(store, member).await? else {
+            let Some(image) = durable_roots::newest_object(store, member).await? else {
                 return Ok(SignedLineageFloor::Waiting);
             };
             let ColdRoot::Root(root) = image.decode()? else {

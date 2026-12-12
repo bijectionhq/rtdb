@@ -78,7 +78,7 @@ pub fn node_domain(
     configuration: &NodeConfiguration, media: StorageMedia, memory: &Arc<MemoryBudget>,
     cache: Option<&Arc<DiskCache>>, effects: &rtdb_effects::Effects,
     seat: PoolSeat<'_>,
-    parent_roots: Arc<rtdb_fold_persisted::placed_roots::ParentRoots>,
+    parent_roots: Arc<rtdb_fold_persisted::durable_roots::ParentRoots>,
     incidents: Arc<dyn rtdb_observe::IncidentSink>,
     erasure_time: Arc<dyn rtdb_maintenance::jobs::ErasureTime>,
 ) -> Result<NodeDomain> {
@@ -191,7 +191,7 @@ pub(crate) fn worker_jobs(
 pub(crate) fn follower_opener(
     configuration: &NodeConfiguration, media: StorageMedia, memory: &Arc<MemoryBudget>,
     cache: Option<&Arc<DiskCache>>, effects: &rtdb_effects::Effects, seat: PoolSeat<'_>,
-    parent_roots: Arc<rtdb_fold_persisted::placed_roots::ParentRoots>,
+    parent_roots: Arc<rtdb_fold_persisted::durable_roots::ParentRoots>,
     incidents: Arc<dyn rtdb_observe::IncidentSink>,
 ) -> Result<DatabaseOpener> {
     let StorageMedia { domain, objects, keys, keyrings, .. } = media;
@@ -668,7 +668,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
         let DomainMedia { storage, due_keys, session_state: _ } = domain;
         let node_id = rtdb_store::register::NodeId::new(settings.identity.node().to_string());
         let parent_roots = settings.logs.parent_roots.clone()
-            .unwrap_or_else(|| Arc::new(rtdb_fold_persisted::placed_roots::ParentRoots::cached()));
+            .unwrap_or_else(|| Arc::new(rtdb_fold_persisted::durable_roots::ParentRoots::cached()));
         let NodeDomain { opener, collection, jobs } = node_domain(
             &storage_configuration, storage, &settings.memory, server.disk_cache(), &effects,
             PoolSeat {

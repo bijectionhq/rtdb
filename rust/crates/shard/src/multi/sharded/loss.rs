@@ -53,7 +53,7 @@ use crate::multi::{
     loss::xacts::{check_fixed_loss_floor, preflight_owner_loss},
     xacts::held::UnsettledHold,
 };
-use rtdb_fold_persisted::placed_roots::retained::RegisteredRetainedRoot;
+use rtdb_fold_persisted::durable_roots::retained::RegisteredRetainedRoot;
 
 /// Where a lost owner's successor continues from (R60 L4, L8).
 #[derive(Clone, Debug)]

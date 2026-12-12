@@ -25,7 +25,7 @@ use rtdb_value::coord::{Lsn, Version};
 
 use super::*;
 use super::history_floor::{root_identity, root_serves_pruned_floor};
-use rtdb_fold_persisted::placed_roots::{self, ColdRoot};
+use rtdb_fold_persisted::durable_roots::{self, ColdRoot};
 
 /// Retires `db`'s superseded root objects; returns how many it deleted. A disposed `db`'s go with its prefixes; `names`
 /// is the key of `db`'s lineage.
@@ -38,7 +38,7 @@ pub(super) async fn retire_root_objects(
     let records = CollectionRecords::new(store.as_ref());
     let Some(registry) = records.read_root_register(db).await? else { return Ok(0) };
     let root_published: BTreeSet<(u64, [u8; 32])> = registry.root_published().collect();
-    let objects = placed_roots::root_objects(store.as_ref(), db).await?;
+    let objects = durable_roots::root_objects(store.as_ref(), db).await?;
     let Some(newest) = objects.iter().rev().find_map(|(_, root)| match root {
         ColdRoot::Root(root) if root_published.contains(&(root.root_publish.through.0, root.root_publish.root)) => Some(root),
         _ => None,
@@ -148,7 +148,7 @@ pub(super) async fn retire_root_objects(
 }
 
 /// The pruned root must have become a checked recovery basis before it can replace an older one.
-fn present_recovery_basis(head: &Versioned<Head>, newest: &placed_roots::RootRef) -> Result<bool> {
+fn present_recovery_basis(head: &Versioned<Head>, newest: &durable_roots::RootRef) -> Result<bool> {
     let matches_checkpoint = |checkpoint: &logkeeper_contract::Checkpoint| -> Result<bool> {
         let body = ColdRoot::Root(newest.clone()).encode()?;
         Ok(checkpoint.through == newest.through && checkpoint.root == logkeeper_contract::root_digest(&body))

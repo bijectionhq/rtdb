@@ -11,7 +11,7 @@ use sha2::{Digest, Sha256};
 
 use super::*;
 use rtdb_erasure::{Audit, Collected, Collector, DisposalProgress, LossReleaseRefusal, Reclamation};
-use rtdb_fold_persisted::placed_roots::ForkCut;
+use rtdb_fold_persisted::durable_roots::ForkCut;
 use crate::test_support::{Cell, CHILD, DATABASE, OTHER, SIBLING, collect_all, open_leaf};
 
 crate::pipeline::test_support::cases::writer_case_helpers!();
@@ -485,7 +485,7 @@ async fn a_birth_window_out_of_bounds_is_refused_and_nothing_is_created() {
         let refused = cell.logs.create_windowed(DATABASE, window).await.unwrap_err();
         assert_eq!(refused.code.name, "rtdb.multi/history-window");
         assert!(cell.logs.head(DATABASE).await.is_err(), "no head was created");
-        assert!(rtdb_fold_persisted::placed_roots::newest_cold(cell.store.as_ref(), DATABASE).await.unwrap().is_none(), "no root object was written");
+        assert!(rtdb_fold_persisted::durable_roots::newest_cold(cell.store.as_ref(), DATABASE).await.unwrap().is_none(), "no root object was written");
     }
 }
 
@@ -1565,7 +1565,7 @@ async fn a_read_of_an_expired_pins_collected_files_refuses_missing_object() {
     let (_, expires) = parked_with_a_pin(&cell).await;
     let pinned = root_objects(&cell, DATABASE).await;
     let (_, at, _) = pinned[0].clone();
-    let oldest = rtdb_fold_persisted::placed_roots::object_at(cell.store.as_ref(), DATABASE, Lsn(at)).await.unwrap().decode().unwrap();
+    let oldest = rtdb_fold_persisted::durable_roots::object_at(cell.store.as_ref(), DATABASE, Lsn(at)).await.unwrap().decode().unwrap();
     // A head at the pinned root itself: a reader opened from it would fold the log up to the newest root.
     let scratch = cell.storage.reader_state(DATABASE).await.unwrap();
     let head = rtdb_tx::replay::Committed::from_cold(DATABASE, &scratch.catalogs, scratch.options.adapter_receipt_retention, &oldest).await.unwrap().transactions.head().clone();
@@ -3769,12 +3769,12 @@ async fn a_stale_newest_root_object_makes_collection_retire_less_never_more() {
     writer.flush_writer().flush().await.unwrap();
     let current = current_files(&writer).await;
 
-    let newest = rtdb_fold_persisted::placed_roots::newest_root(cell.store.as_ref(), DATABASE).await.unwrap().unwrap();
-    cell.lose(&rtdb_fold_persisted::placed_roots::root_key(DATABASE, newest.through).unwrap()).await;
+    let newest = rtdb_fold_persisted::durable_roots::newest_root(cell.store.as_ref(), DATABASE).await.unwrap().unwrap();
+    cell.lose(&rtdb_fold_persisted::durable_roots::root_key(DATABASE, newest.through).unwrap()).await;
     let epoch = writer.authority().unwrap().epoch;
     rtdb_unit_store::reclaim_ledger::CollectionRecords::new(cell.store.as_ref())
         .write_root_register(DATABASE, epoch.0, [], None).await.unwrap();
-    assert!(rtdb_fold_persisted::placed_roots::newest_root(cell.store.as_ref(), DATABASE).await.unwrap().is_some_and(|root| root.through < newest.through));
+    assert!(rtdb_fold_persisted::durable_roots::newest_root(cell.store.as_ref(), DATABASE).await.unwrap().is_some_and(|root| root.through < newest.through));
     collect_all(&cell).await;
 
     for key in current {
@@ -3882,8 +3882,8 @@ mod suspension;
 
 /// `db_id`'s root objects, oldest first, with the published position and top digest each names.
 async fn root_objects(cell: &Cell, db_id: Uuid) -> Vec<(rtdb_blob::key::ObjectKey, u64, [u8; 32])> {
-    rtdb_fold_persisted::placed_roots::root_objects(cell.store.as_ref(), db_id).await.unwrap().into_iter().filter_map(|(key, root)| match root {
-        rtdb_fold_persisted::placed_roots::ColdRoot::Root(root) => Some((key, root.root_publish.through.0, root.root_publish.root)),
+    rtdb_fold_persisted::durable_roots::root_objects(cell.store.as_ref(), db_id).await.unwrap().into_iter().filter_map(|(key, root)| match root {
+        rtdb_fold_persisted::durable_roots::ColdRoot::Root(root) => Some((key, root.root_publish.through.0, root.root_publish.root)),
         _ => None,
     }).collect()
 }
@@ -3995,7 +3995,7 @@ async fn a_root_no_later_cut_supersedes_keeps_its_tags_below_the_newest_root() {
     publish_root(&mut writer, 1).await;
     let landed = writer.state().root_publishes.clone().unwrap().1.root_publish.through.0;
     // A cut whose `RootPublish` never landed: its record and its tagged root object are written, then nothing names it.
-    let unlanded = rtdb_fold_persisted::placed_roots::root_key(DATABASE, Lsn(landed + 1)).unwrap();
+    let unlanded = rtdb_fold_persisted::durable_roots::root_key(DATABASE, Lsn(landed + 1)).unwrap();
     let collection = rtdb_unit_store::reclaim_ledger::CollectionRecords::new(cell.store.as_ref());
     collection.claim(DATABASE, rtdb_unit_store::reclaim_ledger::Claimant::WriterEpoch(writer.authority().unwrap().epoch.0), None, unlanded.clone()).await.unwrap();
     let record = rtdb_unit_store::reclaim_ledger::Retirement::from_keys(landed + 1, [9; 32], [], [unlanded.clone()]).unwrap();
@@ -4006,7 +4006,7 @@ async fn a_root_no_later_cut_supersedes_keeps_its_tags_below_the_newest_root() {
     collect_all(&cell).await;
     let tags = collection.claims(DATABASE).await.unwrap();
     assert!(tags.contains_key(&unlanded), "the unlanded root's object leaves through its writer epoch's claim");
-    assert!(!tags.contains_key(&rtdb_fold_persisted::placed_roots::root_key(DATABASE, Lsn(landed)).unwrap()),
+    assert!(!tags.contains_key(&rtdb_fold_persisted::durable_roots::root_key(DATABASE, Lsn(landed)).unwrap()),
         "the landed root a later cut superseded is governed by reachability");
 }
 
@@ -4039,7 +4039,7 @@ async fn a_pass_and_an_audit_over_one_database_read_none_of_the_idle_ones() {
         let idle = Uuid::from_u128(0x9000 + n);
         let record = rtdb_blob::key::ObjectKey::new(format!("collection/retired/{}/{:020}-00", idle.simple(), 1)).unwrap();
         cell.plant(&record, bytes::Bytes::from_static(b"not a record")).await;
-        let root = rtdb_fold_persisted::placed_roots::root_key(idle, Lsn(1)).unwrap();
+        let root = rtdb_fold_persisted::durable_roots::root_key(idle, Lsn(1)).unwrap();
         cell.plant(&root, bytes::Bytes::from_static(b"not a root")).await;
     }
 
@@ -4296,7 +4296,7 @@ async fn a_renewed_feed_hold_survives_floor_advancement_past_its_original_expiry
 async fn writer_handle_exposes_metadata_progress_callback_and_lifecycle_controls() {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use logkeeper_contract::{Head, Heads as _, Next, Sealed};
-    use rtdb_fold_persisted::placed_roots::{ColdImage, recovery::Won};
+    use rtdb_fold_persisted::durable_roots::{ColdImage, recovery::Won};
 
     let cell = Cell::new();
     cell.create(DATABASE).await;

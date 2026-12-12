@@ -212,7 +212,7 @@ pub(super) async fn shard_flush(core: &mut WriterCore) -> Result<Option<logkeepe
     trim_home(core).await;
     // SHARD-v2 R60 P1 K-a: once P2′ holds past a `Place`, every owner folds its carries. A failure folds nothing and the next flush
     // round tries again.
-    let checkpoint = rtdb_fold_persisted::placed_roots::newest_checkpointed_frontier(core.unit_store().as_ref(), core.options().database).await;
+    let checkpoint = rtdb_fold_persisted::durable_roots::newest_checkpointed_frontier(core.unit_store().as_ref(), core.options().database).await;
     let folded = match checkpoint {
         Ok(checkpoint) => core.sharded_or_refuse()?.fold_settled_carries(checkpoint).await,
         Err(error) => Err(error),

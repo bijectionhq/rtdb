@@ -34,7 +34,7 @@ use rtdb_cell::{
     registers::Registers,
     records::NamedRecord,
 };
-use rtdb_fold_persisted::{meta::{DEFAULT_HISTORY_WINDOW}, placed_roots::ForkCut};
+use rtdb_fold_persisted::{meta::{DEFAULT_HISTORY_WINDOW}, durable_roots::ForkCut};
 use rtdb_history::writer_evidence::VerifiedSeal;
 use rtdb_log::{PoolLog, restorable_floor::RestorableFloor};
 use rtdb_value::coord::TerminalCut;

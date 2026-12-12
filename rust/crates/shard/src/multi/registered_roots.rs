@@ -4,7 +4,7 @@ use logkeeper_contract::Lsn;
 use rtdb_fold_persisted::{
     catalog::{BoundedCatalog, ShardRoot},
     head::HeadState,
-    placed_roots::retained::RegisteredRetainedRoot,
+    durable_roots::retained::RegisteredRetainedRoot,
 };
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;

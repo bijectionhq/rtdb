@@ -6,7 +6,7 @@
 
 use std::{sync::Arc, time::Duration};
 
-use rtdb_fold_persisted::placed_roots::{ColdImage};
+use rtdb_fold_persisted::durable_roots::{ColdImage};
 use rtdb_maintenance::jobs::{DomainJobs, JobReply, JobRequest, JobWorkers, request_job};
 use rtdb_net::{Network, dial_name, timeout};
 use rtdb_writer::{DatabaseOpener, PoolPorts, WriterHandle};
@@ -27,7 +27,7 @@ pub trait WriterDatabases: Send + Sync {
     async fn writer_database(&self, db_id: DatabaseId) -> Result<WriterHandle>;
     /// A database over `db_id` that never writes: a cold restore's, a cold fork's and the drill's.
     async fn reader_database(&self, db_id: DatabaseId) -> Result<WriterHandle>;
-    /// The newest root object of `db_id` (`rtdb_fold_persisted::placed_roots::newest_root`), from which a failover or a move opens.
+    /// The newest root object of `db_id` (`rtdb_fold_persisted::durable_roots::newest_root`), from which a failover or a move opens.
     async fn newest_root(&self, db_id: DatabaseId) -> Result<Option<ColdImage>>;
     /// The domain's opener, through which the node opens readers at a head.
     fn opener(&self) -> &DatabaseOpener;

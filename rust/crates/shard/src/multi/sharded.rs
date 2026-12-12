@@ -37,7 +37,7 @@ use rtdb_value::schema::Framed;
 use rtdb_tx::transact::{Receipt, GuardedWrite, TransactState};
 use rtdb_value::{error::{Anomaly, Result}, coord::{DatabaseId, Lsn, Version}, timestamp::Timestamp};
 
-use rtdb_fold_persisted::{persisted::history::ForkFrom, placed_roots::retained::RegisteredRetainedRoot};
+use rtdb_fold_persisted::{persisted::history::ForkFrom, durable_roots::retained::RegisteredRetainedRoot};
 use crate::multi::fork::birth_listings;
 use crate::multi::registered_roots::{RegisteredHomeRoot, require_home, retired as retired_root};
 use rtdb_writer::{ComposedChild, ShardedPoint, WriterCore, flush::Publications};

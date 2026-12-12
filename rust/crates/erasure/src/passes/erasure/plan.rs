@@ -1,6 +1,6 @@
 use super::super::{collection::Disposal, reach::BranchWalk};
-use rtdb_fold_persisted::placed_roots::{ColdRoot, newest_cold};
-use rtdb_fold_persisted::placed_roots::retained::RegisteredForkBirth;
+use rtdb_fold_persisted::durable_roots::{ColdRoot, newest_cold};
+use rtdb_fold_persisted::durable_roots::retained::RegisteredForkBirth;
 use rtdb_unit_store::reclaim_ledger::{CollectionRecords, RegisteredRoot};
 use rtdb_fold_persisted::catalog::root_ref;
 use std::{collections::{BTreeMap, BTreeSet}, sync::{Arc, Mutex}};

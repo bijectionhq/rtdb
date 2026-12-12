@@ -323,8 +323,8 @@ impl Committed {
 
     /// The state a `Cold` head's root opens to, with no record of the log applied yet: the database's position is the
     /// root's `through`, and replay continues above it.
-    pub async fn from_cold(database: Uuid, catalogs: &Catalogs, receipt_retention: std::time::Duration, cold: &rtdb_fold_persisted::placed_roots::ColdRoot) -> Result<Self> {
-        use rtdb_fold_persisted::placed_roots::ColdRoot;
+    pub async fn from_cold(database: Uuid, catalogs: &Catalogs, receipt_retention: std::time::Duration, cold: &rtdb_fold_persisted::durable_roots::ColdRoot) -> Result<Self> {
+        use rtdb_fold_persisted::durable_roots::ColdRoot;
         match cold {
             ColdRoot::Empty { window, lost, census, edep_cover } => {
                 let mut head = rtdb_fold_persisted::catalog::roots::empty(database, catalogs);
@@ -352,11 +352,11 @@ impl Committed {
                 Ok(state)
             }
             ColdRoot::Fork(fork) => {
-                let birth = rtdb_fold_persisted::placed_roots::retained::RegisteredForkBirth::require(
+                let birth = rtdb_fold_persisted::durable_roots::retained::RegisteredForkBirth::require(
                     catalogs.store.as_ref(), database, fork,
                 ).await?;
                 let mut head = rtdb_fold_persisted::catalog::roots::open_fork_birth(&birth, catalogs).await?;
-                if let rtdb_fold_persisted::placed_roots::ForkCut::DeclaredLoss { lost } = fork.cut {
+                if let rtdb_fold_persisted::durable_roots::ForkCut::DeclaredLoss { lost } = fork.cut {
                     head.meta = Arc::new(DbHead::clone(&head.meta).succeeding_loss(*lost.as_bytes()));
                 }
                 let succession = head.meta.birth_succession();
@@ -390,7 +390,7 @@ impl Committed {
     }
 
     /// The root and fold agree on the depth of shared ancestry.
-    fn require_depth(&self, cold: &rtdb_fold_persisted::placed_roots::ColdRoot) -> Result<()> {
+    fn require_depth(&self, cold: &rtdb_fold_persisted::durable_roots::ColdRoot) -> Result<()> {
         if self.transactions.head().meta.fork_depth() != cold.depth() {
             return Err(Anomaly::from_code(crate::errors::FORK_DEPTH_MISMATCH, "A root's fork depth is not the one its fold carries"));
         }
@@ -522,9 +522,9 @@ impl Committed {
             (Some(root), _) => (rtdb_fold_persisted::catalog::roots::open(root.root, &root.root_publish, catalogs).await
                 .map_err(|error| ReplayError::failed(error, None))?, None),
             (None, Some((parent, pin))) => {
-                let cold = rtdb_fold_persisted::placed_roots::object_at(catalogs.store.as_ref(), db_log.database, Lsn(0)).await
+                let cold = rtdb_fold_persisted::durable_roots::object_at(catalogs.store.as_ref(), db_log.database, Lsn(0)).await
                     .and_then(|image| image.decode()).map_err(|error| ReplayError::failed(error, None))?;
-                if !matches!(&cold, rtdb_fold_persisted::placed_roots::ColdRoot::Fork(fork)
+                if !matches!(&cold, rtdb_fold_persisted::durable_roots::ColdRoot::Fork(fork)
                     if fork.parent == parent && rtdb_value::coord::Lsn(fork.at) == pin.root_lsn && fork.root == pin.root && fork.as_of() == pin.cap)
                 {
                     return Err(ReplayError::failed(invalid("The first fork record names another birth root"), None));
@@ -1623,7 +1623,7 @@ mod stream_index_tests {
         };
         use rtdb_fold_persisted::{
             catalog::roots,
-            placed_roots::{ColdImage, ColdRoot, ForkCut, ForkRoot, RootRef, publication, put_birth_root},
+            durable_roots::{ColdImage, ColdRoot, ForkCut, ForkRoot, RootRef, publication, put_birth_root},
         };
         use rtdb_history::lineage::{ForkCatalog, ForkGenesis, ForkOrigin, ForkPoint, ForkedBirth};
         use rtdb_value::coord::{Cut, Lsn as RootLsn, TimedCut};

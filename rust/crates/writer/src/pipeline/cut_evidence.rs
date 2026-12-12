@@ -267,7 +267,7 @@ impl WriteView<'_> {
     pub(super) async fn puncture_segment_records(
         &self, log: &DatabaseLog, segment: &SegmentRef, through: Lsn, coverage: &logkeeper_contract::Checkpoint,
     ) -> Result<()> {
-        use rtdb_fold_persisted::placed_roots::{ColdRoot, object_at};
+        use rtdb_fold_persisted::durable_roots::{ColdRoot, object_at};
         use rtdb_value::schema::Schema;
         use rtdb_tx::log_entry::RecordLog;
 

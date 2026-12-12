@@ -36,7 +36,7 @@ use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroU32, sync::Arc};
 
 use logkeeper_contract::Lsn;
 use rtdb_fold_persisted::{catalog::ShardRoot, head::HeadState, history::{DbHead, ShardPlacement}, meta::HeadLimits};
-use rtdb_fold_persisted::placed_roots::retained::RegisteredRetainedRoot;
+use rtdb_fold_persisted::durable_roots::retained::RegisteredRetainedRoot;
 use crate::multi::registered_roots::{RegisteredHomeRoot, RegisteredOwnerRoot};
 use crate::multi::xacts::cutover::floor::CutoverFloor;
 use rtdb_format::log_record::{Record, shard::{CopyKind, Share, ShardId, ShardRecord, XactOutcome}};
@@ -755,7 +755,7 @@ mod tests {
     #[tokio::test]
     async fn registered_roots_dprime_ignores_a_newer_owner_object_in_storage() {
         use crate::{ShardedCore, test_support::{Cell, DATABASE}};
-        use rtdb_fold_persisted::placed_roots::{ColdRoot, RootObject, RootRef, object_at, root_object};
+        use rtdb_fold_persisted::durable_roots::{ColdRoot, RootObject, RootRef, object_at, root_object};
         use rtdb_writer::plane::Plane;
 
         let cell = Cell::new();

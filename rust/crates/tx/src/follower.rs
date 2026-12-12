@@ -11,7 +11,7 @@ use logkeeper_contract::Lsn;
 use rtdb_fold_persisted::{
     catalog::roots::Catalogs,
     head::HeadState,
-    placed_roots::ColdRoot,
+    durable_roots::ColdRoot,
 };
 use rtdb_log::segment_log::SegmentLog;
 use rtdb_value::{

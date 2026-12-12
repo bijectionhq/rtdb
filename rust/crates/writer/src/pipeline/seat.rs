@@ -2,7 +2,7 @@
 //! CAS it won, and appends only to that head's segment.
 
 use rtdb_unit_store::unit_store::UnitStore;
-use rtdb_fold_persisted::placed_roots::{ColdImage, ColdRoot, recovery::{Withdrawn, Won, walk, walk_recorded}};
+use rtdb_fold_persisted::durable_roots::{ColdImage, ColdRoot, recovery::{Withdrawn, Won, walk, walk_recorded}};
 use std::sync::Arc;
 
 use logkeeper_contract::{
@@ -201,8 +201,8 @@ impl WriterCore {
             ColdRoot::Fork(fork) => {
                 let version = cold_birth_version.ok_or_else(|| Anomaly::from_code(crate::errors::FORK_PARENT, "The fork birth has no inherited version"))?;
                 let time_micros = match fork.cut {
-                    rtdb_fold_persisted::placed_roots::ForkCut::Exact { time, .. } => Some(time.0),
-                    rtdb_fold_persisted::placed_roots::ForkCut::DeclaredLoss { .. } =>
+                    rtdb_fold_persisted::durable_roots::ForkCut::Exact { time, .. } => Some(time.0),
+                    rtdb_fold_persisted::durable_roots::ForkCut::DeclaredLoss { .. } =>
                         fork.as_of().or(cold_cut_time).map(|time| time.0),
                     _ => fork.as_of().map(|time| time.0),
                 };
@@ -219,7 +219,7 @@ impl WriterCore {
                     filter: selected.map(|image| image.filter_digest.into()),
                 };
                 let origin = match fork.cut {
-                    rtdb_fold_persisted::placed_roots::ForkCut::DeclaredLoss { lost } =>
+                    rtdb_fold_persisted::durable_roots::ForkCut::DeclaredLoss { lost } =>
                         ForkOrigin::SucceedsLoss { lost: lost.into(), start: LossStart::At(point) },
                     _ => ForkOrigin::Branch { from: point },
                 };
@@ -348,7 +348,7 @@ impl SeatLifecycle<'_> {
         let incomplete = || Anomaly::from_code(crate::errors::INCOMPLETE, "The ended member has no settled readable suffix");
         let segment = log.segment_holding_from(&head.value, through).await.map_err(rtdb_log::log_error)?
             .ok_or_else(incomplete)?;
-        let (image, tail) = rtdb_fold_persisted::placed_roots::recovery::walk_through(&log, store, &segment, Some(through)).await?;
+        let (image, tail) = rtdb_fold_persisted::durable_roots::recovery::walk_through(&log, store, &segment, Some(through)).await?;
         let database = &mut *self.database;
         let root = image.decode()?;
         let state = Committed::from_cold(log.database(), &database.catalogs, database.options.adapter_receipt_retention, &root).await?;
@@ -508,10 +508,10 @@ impl SeatLifecycle<'_> {
         let unwritten = self.database.state().head == opened;
         if matches!(cold, ColdRoot::Empty { .. }) && unwritten {
             // An empty birth has no inherited catalog to register before it opens.
-            rtdb_fold_persisted::placed_roots::put_birth_root(self.database.store.as_ref(), self.database.options.database, &root, None).await?;
+            rtdb_fold_persisted::durable_roots::put_birth_root(self.database.store.as_ref(), self.database.options.database, &root, None).await?;
         }
         if matches!(cold, ColdRoot::Root(_)) && matches!(root.basis, RootBasis::Checkpoint(_)) {
-            rtdb_fold_persisted::placed_roots::publication::put_cold_if_missing(self.database.store.as_ref(), self.database.options.database, writer_epoch.epoch.0, &root).await?;
+            rtdb_fold_persisted::durable_roots::publication::put_cold_if_missing(self.database.store.as_ref(), self.database.options.database, writer_epoch.epoch.0, &root).await?;
         }
         let is_birth = !matches!(cold, ColdRoot::Root(_));
         let first = self.database.prepare_birth_append(&cold, cold_birth_version, cold_cut_time, unwritten).await?;
@@ -593,7 +593,7 @@ impl SeatLifecycle<'_> {
                 }
                 let image = match fork.checkpoint_image(parent)? {
                     Some(image) => image,
-                    None => rtdb_fold_persisted::placed_roots::object_at(self.database.store.as_ref(), fork.parent, parent.through).await?,
+                    None => rtdb_fold_persisted::durable_roots::object_at(self.database.store.as_ref(), fork.parent, parent.through).await?,
                 };
                 let inherited = matches!(image.decode()?, ColdRoot::Root(root)
                     if root.root_publish.through.0 == fork.at && root.root_publish.root == fork.root);
@@ -632,7 +632,7 @@ impl SeatLifecycle<'_> {
             if !seat.writer.unfenced(seat.log.segments.as_ref()).await {
                 return Ok(Roll::Fenced);
             }
-            let checkpoint = rtdb_fold_persisted::placed_roots::newest_checkpoint_in(self.database.store.as_ref(), self.database.options.database, segment.id).await?;
+            let checkpoint = rtdb_fold_persisted::durable_roots::newest_checkpoint_in(self.database.store.as_ref(), self.database.options.database, segment.id).await?;
             match seat.writer.roll(segment.id, checkpoint).await {
                 Err(WriteError::Unknown(_)) if seat.stand().unknown_seen() => {
                     seat.writer.recover_append(&seat.log, segment.id, seat.epoch.0).await

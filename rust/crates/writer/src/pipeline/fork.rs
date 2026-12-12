@@ -25,8 +25,8 @@ use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_fold_per
 use uuid::Uuid;
 
 use super::{Lsn, WriterCore, AppendAuthority, flush::Trigger};
-use rtdb_fold_persisted::placed_roots::{BirthEvidence, CappedFork, ColdImage, ColdRoot, FilteredFork, ForkCut, ForkRoot};
-use rtdb_fold_persisted::placed_roots::retained::{RegisteredForkBirth, RegisteredRetainedRoot};
+use rtdb_fold_persisted::durable_roots::{BirthEvidence, CappedFork, ColdImage, ColdRoot, FilteredFork, ForkCut, ForkRoot};
+use rtdb_fold_persisted::durable_roots::retained::{RegisteredForkBirth, RegisteredRetainedRoot};
 
 mod census;
 pub(crate) mod placed;
@@ -119,7 +119,7 @@ impl Forks<'_> {
         if let Some(composed) = self.compose_basis(child, origin).await? {
             return self.filtered_composed(child, composed, Some(window), window, origin.birth_time, filter, cut, staging).await;
         }
-        let window = rtdb_fold_persisted::placed_roots::birth_window(window)?;
+        let window = rtdb_fold_persisted::durable_roots::birth_window(window)?;
         let fork = origin.fork(origin.cut(), window);
         let (parent_root, _) = registered.image(self.database.store.as_ref()).await?;
         self.database.erasure_work().refresh_ledgers_now().await?;
@@ -223,7 +223,7 @@ impl Forks<'_> {
         if let Some(composed) = self.compose_basis(child, origin).await? {
             return self.composed_root(child, composed, window, origin.birth_time, staging).await;
         }
-        let window = rtdb_fold_persisted::placed_roots::birth_window(window)?;
+        let window = rtdb_fold_persisted::durable_roots::birth_window(window)?;
         let mut fork = origin.fork(origin.cut(), window);
         // SHARD-v2 R60 P1 §6, §8: a parked database that ran shards holds files of owner databases its merges composed by
         // reference, so its child references each before any catalog naming them is durable. A database never placed names none.
@@ -596,11 +596,11 @@ impl Forks<'_> {
     /// writer, inheriting this database's newest root. The edge goes into this database's lineage manifest first,
     /// naming the root, and only then is the root read (IDEAL §7): a parked database's root reaches every cut at or
     /// below its head, so nothing is flushed.
-    /// Its creator writes the result as the child's root object with [`rtdb_fold_persisted::placed_roots::put_birth_root`] before
+    /// Its creator writes the result as the child's root object with [`rtdb_fold_persisted::durable_roots::put_birth_root`] before
     /// [`rtdb_log::DatabaseLog::adopt_fork`] creates the child's head.
     /// The child's `window` is checked before the edge opens.
     pub async fn fork_cold(&mut self, child: Uuid, from: ForkFrom, window: Duration) -> Result<(ColdImage, RootBasis)> {
-        let window = rtdb_fold_persisted::placed_roots::birth_window(window)?;
+        let window = rtdb_fold_persisted::durable_roots::birth_window(window)?;
         let basis = self.cold_fork_point(child, from).await?;
         Ok((self.shared_birth(child, &basis, window, None).await?, basis.basis()))
     }
@@ -624,7 +624,7 @@ impl Forks<'_> {
             if Uuid::from_u128(durable.db.db.0) != self.database.options.database || lost.database() != self.database.options.database {
                 return Err(Anomaly::from_code(crate::errors::FORK_PARENT, "A loss successor inherits another database's root"));
             }
-            let image = rtdb_fold_persisted::placed_roots::object_at(self.database.store.as_ref(), self.database.options.database, durable.through).await?;
+            let image = rtdb_fold_persisted::durable_roots::object_at(self.database.store.as_ref(), self.database.options.database, durable.through).await?;
             if root_digest(&image.root) != durable.root {
                 return Err(Anomaly::from_code(rtdb_fold_persisted::errors::ROOT_MISMATCH, "The lost database's root object is not the root its checkpoint names"));
             }
@@ -650,7 +650,7 @@ impl Forks<'_> {
             // The successor continues the lost database's history, so it keeps its window.
             let cold = basis.child_root(ForkCut::DeclaredLoss { lost: self.database.options.database }, point.window)?.with_birth_edep_cover(edep_cover)?;
             let witnessed = rtdb_log::KeeperTime::new(lost).witness(rtdb_log::time::fresh_nonce()).await?;
-            rtdb_fold_persisted::placed_roots::put_birth_root(
+            rtdb_fold_persisted::durable_roots::put_birth_root(
                 self.database.store.as_ref(), child, &cold, Some(BirthEvidence::Witnessed(witnessed)),
             ).await?;
             Ok((cold, basis.basis(), None))

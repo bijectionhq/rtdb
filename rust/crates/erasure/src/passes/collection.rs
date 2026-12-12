@@ -151,7 +151,7 @@ pub(crate) async fn disposal(store: &UnitStore, db_id: Uuid) -> Result<Disposal>
     if records.is_disposed(db_id).await? {
         return Ok(Disposal::Disposing);
     }
-    let rooted = !store.list(Some(&rtdb_fold_persisted::placed_roots::roots_prefix_key(db_id)?)).await?.is_empty();
+    let rooted = !store.list(Some(&rtdb_fold_persisted::durable_roots::roots_prefix_key(db_id)?)).await?.is_empty();
     Ok(if rooted || records.has_final_retirement(db_id).await? { Disposal::Undisposed } else { Disposal::Absent })
 }
 
@@ -679,14 +679,14 @@ async fn current_roots(store: &UnitStore, member: Uuid, disposed: bool) -> Resul
         admit_reach_entries(0, roots.len())?;
     }
     if !disposed && !records.has_final_retirement(member).await? {
-        match rtdb_fold_persisted::placed_roots::newest_cold(store, member).await? {
-            Some(rtdb_fold_persisted::placed_roots::ColdRoot::Fork(fork)) => {
+        match rtdb_fold_persisted::durable_roots::newest_cold(store, member).await? {
+            Some(rtdb_fold_persisted::durable_roots::ColdRoot::Fork(fork)) => {
                 roots.insert((fork.catalog_owner(), fork.at, fork.catalog_root().digest));
             }
-            Some(rtdb_fold_persisted::placed_roots::ColdRoot::Root(root)) => {
+            Some(rtdb_fold_persisted::durable_roots::ColdRoot::Root(root)) => {
                 roots.insert((member, root.root_publish.through.0, root.root_publish.root));
             }
-            Some(rtdb_fold_persisted::placed_roots::ColdRoot::Empty { .. }) | None => {}
+            Some(rtdb_fold_persisted::durable_roots::ColdRoot::Empty { .. }) | None => {}
         }
     }
     admit_reach_entries(0, roots.len())?;
@@ -732,7 +732,7 @@ impl Reclamation<'_> {
         let db = log.database();
         log.check_head(&observed.head.value).map_err(rtdb_log::log_error)?;
         let floor = RestorableFloor::from_head(&observed.head).map_err(rtdb_log::log_error)?;
-        if rtdb_fold_persisted::placed_roots::ColdImage::of_cold_head(&observed.head.value).is_some()
+        if rtdb_fold_persisted::durable_roots::ColdImage::of_cold_head(&observed.head.value).is_some()
             && let Some(witnessed) = self.witnessed_lower(db).await
         {
             let candidate = self.storage.parked_retention_floor(log, &observed.head, witnessed).await?;
@@ -1012,7 +1012,7 @@ impl Reclamation<'_> {
         if CollectionRecords::new(store).has_final_retirement(db).await? {
             return Ok(false);
         }
-        let Some(root) = rtdb_fold_persisted::placed_roots::newest_root(store, db).await? else { return Ok(false) };
+        let Some(root) = rtdb_fold_persisted::durable_roots::newest_root(store, db).await? else { return Ok(false) };
         let catalog = self.collection_catalog(db, &root).await?;
         let placed = catalog.head_image()?.is_some_and(|meta| {
             meta.shard_placement().shards().any(|shard| shard != rtdb_format::log_record::shard::ShardId::HOME)
@@ -1269,9 +1269,9 @@ impl Reclamation<'_> {
             Err(rtdb_blob::error::Error::MissingObject(_)) => return Ok(false),
             Err(error) => return Err(error.into()),
         };
-        Ok(match rtdb_fold_persisted::placed_roots::RootObject::decode(&bytes)?.image()?.decode()? {
-            rtdb_fold_persisted::placed_roots::ColdRoot::Root(root) => family.roots.contains(&(db, root.root_publish.through.0, root.root_publish.root)),
-            rtdb_fold_persisted::placed_roots::ColdRoot::Fork(_) | rtdb_fold_persisted::placed_roots::ColdRoot::Empty { .. } => true,
+        Ok(match rtdb_fold_persisted::durable_roots::RootObject::decode(&bytes)?.image()?.decode()? {
+            rtdb_fold_persisted::durable_roots::ColdRoot::Root(root) => family.roots.contains(&(db, root.root_publish.through.0, root.root_publish.root)),
+            rtdb_fold_persisted::durable_roots::ColdRoot::Fork(_) | rtdb_fold_persisted::durable_roots::ColdRoot::Empty { .. } => true,
         })
     }
 
@@ -1281,7 +1281,7 @@ impl Reclamation<'_> {
         let collection = CollectionRecords::new(store);
         let registered = collection.read_root_register(db).await?
             .and_then(|register| register.live.iter().map(|(through, _)| *through).max());
-        let cut = rtdb_fold_persisted::placed_roots::newest_root(store, db).await?.map(|root| root.root_publish.through.0);
+        let cut = rtdb_fold_persisted::durable_roots::newest_root(store, db).await?.map(|root| root.root_publish.through.0);
         let newest = registered.max(cut);
         let entries = collection.log_tail_claims(db).await?;
         if let Some(through) = newest
@@ -1486,7 +1486,7 @@ impl Reclamation<'_> {
         if let Some(register) = collection.read_root_register(db_id).await? {
             roots.extend(register.live.iter().copied());
         }
-        if let Some(root) = rtdb_fold_persisted::placed_roots::newest_root(store, db_id).await? {
+        if let Some(root) = rtdb_fold_persisted::durable_roots::newest_root(store, db_id).await? {
             roots.insert((root.root_publish.through.0, root.root_publish.root));
         }
         let mut retired = BTreeSet::new();
@@ -1541,7 +1541,7 @@ impl Reclamation<'_> {
         let collection = CollectionRecords::new(store);
         if !collection.has_final_retirement(db_id).await? {
             let mut retired = self.ended_reach(db_id).await?;
-            retired.extend(rtdb_fold_persisted::placed_roots::root_objects(store, db_id).await?.into_iter().map(|(key, _)| key));
+            retired.extend(rtdb_fold_persisted::durable_roots::root_objects(store, db_id).await?.into_iter().map(|(key, _)| key));
             let record = FinalRetirement::from_keys(db_id, DisposalEnd::DeclaredLoss, retired)?;
             collection.write_final_retirement(&record).await?;
         }

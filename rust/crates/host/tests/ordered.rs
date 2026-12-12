@@ -149,7 +149,7 @@ async fn a_fork_child_reads_its_parents_ordered_index() {
         parent.maintenance().fork_at(rtdb_value::coord::DatabaseId::from(child_id), at).await.unwrap();
         (at, root)
     };
-    placed.cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_fold_persisted::placed_roots::ForkCut::Head, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
+    placed.cell.logs().bear_fork(child_id, parent_id, at, root, rtdb_fold_persisted::durable_roots::ForkCut::Head, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).await.unwrap();
     let seat = Seat::new(placed.cell.writer(child_id, 1).await);
     let serving = Arc::new(Attachment::new(rtdb_database::serving::HostedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&placed.cell.memory))));
     let permit = placed.node.try_reserve_attachment_open().unwrap().expect("a placed open slot is free");

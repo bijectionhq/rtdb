@@ -1,5 +1,5 @@
 use logkeeper_contract::{Head, Versioned};
-use rtdb_fold_persisted::placed_roots::{self, ColdRoot, RootRef};
+use rtdb_fold_persisted::durable_roots::{self, ColdRoot, RootRef};
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_log::{DatabaseLog, restorable_floor::RetainedHistory};
 use rtdb_unit_store::reclaim_ledger::segment_collection_frontier;
@@ -31,7 +31,7 @@ impl ByReachability {
         }
         let store = storage.store().as_ref();
         let db = log.database();
-        let Some(ColdRoot::Root(root)) = placed_roots::newest_cold(store, db).await? else { return Ok(false) };
+        let Some(ColdRoot::Root(root)) = durable_roots::newest_cold(store, db).await? else { return Ok(false) };
         let reader = Reclamation::over(storage, KeeperTime::new(log));
         let catalog = reader.collection_catalog(db, &root).await?;
         let Some(meta) = catalog.head_image()? else { return Ok(false) };
@@ -65,7 +65,7 @@ impl Reclamation<'_> {
         let store = self.storage.store().as_ref();
         let records = CollectionRecords::new(store);
         let Some(registry) = records.read_root_register(db).await? else { return Ok(false) };
-        let objects = placed_roots::root_objects(store, db).await?;
+        let objects = durable_roots::root_objects(store, db).await?;
         let Some(newest) = objects.iter().rev().find_map(|(_, root)| match root {
             ColdRoot::Root(root) if registry.root_published().any(|at| at == root_identity(root)) => Some(root),
             _ => None,

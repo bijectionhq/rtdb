@@ -5,7 +5,7 @@ use std::{collections::BTreeSet, sync::Arc};
 use rtdb_fold_persisted::{
     catalog::{ShardRoot, catalog_id, root_name},
     head::HeadState, history::{DbHead, RaisedFloor},
-    placed_roots::retained::RegisteredRetainedRoot,
+    durable_roots::retained::RegisteredRetainedRoot,
     persisted::{batch_at, batch_written_at, recorded_batch},
 };
 use rtdb_format::log_record::shard::ShardId;

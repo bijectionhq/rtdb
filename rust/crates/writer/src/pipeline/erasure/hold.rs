@@ -6,7 +6,7 @@ use logkeeper_contract::{EndCause, Head, Lsn, Refusal};
 use rtdb_fold_persisted::{
     catalog::{Admission, roots::Catalogs},
     ledger::erase_ledger::{AncestorMarks, ErasureReader, MaskingMarks},
-    placed_roots::{ColdImage, ColdRoot, object_at, recovery::walk, retained::RegisteredRetainedRoot},
+    durable_roots::{ColdImage, ColdRoot, object_at, recovery::walk, retained::RegisteredRetainedRoot},
 };
 use rtdb_log::{
     DatabaseLog, FreshCut, FreshProbe,

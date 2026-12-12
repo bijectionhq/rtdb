@@ -14,7 +14,7 @@ use rtdb_log::{CellLimits, DatabaseLog, checked_head, log_anomaly, memory::Keepe
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
-use rtdb_fold_persisted::placed_roots::{ColdImage, ColdRoot, ForkCut, ForkRoot, recovery::Won};
+use rtdb_fold_persisted::durable_roots::{ColdImage, ColdRoot, ForkCut, ForkRoot, recovery::Won};
 use rtdb_writer::{DatabaseOpener, WriterHandle};
 
 /// The node that only reads the register: it seals nothing, so its key is never a segment's writer.
@@ -154,7 +154,7 @@ impl CellLogs {
 
     /// Creates `child` parked on its empty birth root `cold`, as its creator does: its root object first, then its head.
     pub async fn bear(&self, child: Uuid, cold: &ColdImage) -> Result<Versioned<Head>> {
-        rtdb_fold_persisted::placed_roots::put_birth_root(self.store.as_ref(), child, cold, None).await?;
+        rtdb_fold_persisted::durable_roots::put_birth_root(self.store.as_ref(), child, cold, None).await?;
         let log = self.observer(child);
         log.create(cold.root.clone()).await.map_err(write_anomaly)
     }
@@ -163,15 +163,15 @@ impl CellLogs {
     /// fork deeper than `parent`, keeping `window` from its first cut: its root object first, then its head, adopted on
     /// `RootBasis::Fork` over the checkpoint `parent`'s root object at `at` carries, capped there.
     pub async fn bear_fork(&self, child: Uuid, parent: Uuid, at: u64, root: [u8; 32], cut: ForkCut, window: std::time::Duration) -> Result<ColdImage> {
-        let inherited = rtdb_fold_persisted::placed_roots::object_at(self.store.as_ref(), parent, Lsn(at)).await?;
+        let inherited = rtdb_fold_persisted::durable_roots::object_at(self.store.as_ref(), parent, Lsn(at)).await?;
         let RootBasis::Checkpoint(checkpoint) = inherited.basis.clone() else {
             return Err(Anomaly::from_code(rtdb_cell::errors::FORK_AT, "A fork inherits a root its flush checkpointed"));
         };
         let depth = inherited.depth()? + 1;
         let basis = RootBasis::Fork { cap: checkpoint.through, parent: checkpoint };
-        let fork = ForkRoot { parent, at, root, cut, depth, window: rtdb_fold_persisted::placed_roots::birth_window(window)?, birth_time: rtdb_value::timestamp::Timestamp(0), filtered: None, shared: None, edep_cover: None };
+        let fork = ForkRoot { parent, at, root, cut, depth, window: rtdb_fold_persisted::durable_roots::birth_window(window)?, birth_time: rtdb_value::timestamp::Timestamp(0), filtered: None, shared: None, edep_cover: None };
         let cold = ColdImage::of(&ColdRoot::Fork(fork), basis.clone())?;
-        rtdb_fold_persisted::placed_roots::put_birth_root(self.store.as_ref(), child, &cold, None).await?;
+        rtdb_fold_persisted::durable_roots::put_birth_root(self.store.as_ref(), child, &cold, None).await?;
         self.observer(child).adopt_fork(cold.root.clone(), basis).await.map_err(write_anomaly)?;
         Ok(cold)
     }
@@ -263,7 +263,7 @@ impl CellLogs {
                 if writer != Self::key(node) {
                     self.keepers.silence(segment, writer).await;
                 }
-                let checkpoint = rtdb_fold_persisted::placed_roots::newest_checkpoint_in(self.store.as_ref(), db_id, segment).await?;
+                let checkpoint = rtdb_fold_persisted::durable_roots::newest_checkpoint_in(self.store.as_ref(), db_id, segment).await?;
                 let sealed = log.heads.seal(&log.db, current.version, Next::Hot { checkpoint }).await.map_err(write_anomaly)?;
                 let Sealed::Hot { head, writer } = sealed else { return Err(no_writer()) };
                 Won::failover(log, writer, self.store.as_ref(), head).await?

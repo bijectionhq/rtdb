@@ -392,7 +392,7 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
     use logkeeper::LogConfig;
     use logkeeper_contract::{CellId, NodeId, PoolId, Scope};
     use logkeeper_testkit::{MemoryKeepers, MemorySegmentKeys};
-    use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, placed_roots::{ColdImage, ColdRoot, put_birth_root}};
+    use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, durable_roots::{ColdImage, ColdRoot, put_birth_root}};
     use rtdb_format::census::{CensusGroup, CensusRegister};
     use rtdb_log::keeper::{LogTier, Placement};
     use crate::{
@@ -599,7 +599,7 @@ async fn logical_census_preserves_suspension_identity_totals_and_census_register
 
 #[tokio::test]
 async fn parent_erase_masking_a_suspended_child_advances_version_and_census_gives_head_changed_with_same_identity() {
-    use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, placed_roots::ForkCut};
+    use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, durable_roots::ForkCut};
     use crate::records::WriterAdmission;
 
     let fixture = Fixture::new().await;

@@ -9,7 +9,7 @@ mod fixtures;
 
 use std::{num::NonZeroU32, sync::{Arc, atomic::{AtomicI64, Ordering}}};
 
-use rtdb_fold_persisted::{persisted::history::ForkFrom, placed_roots::{ColdRoot, ForkCut}};
+use rtdb_fold_persisted::{persisted::history::ForkFrom, durable_roots::{ColdRoot, ForkCut}};
 use rtdb_format::log_record::shard::{PlaceRange, ShardId};
 use rtdb_shard::WriterShards as _;
 use rtdb_typed::{submit as adapter, model::{ColumnDef, ColumnType, PlaceBy, TableDef, TableName}};
@@ -29,7 +29,7 @@ fn second_quarter() -> Vec<PlaceRange> {
 
 /// The child's birth root of a fork of a database of shards (SHARD-v2 R60 P1 §4): a capped shared fork at an exact cut, naming a
 /// catalog the child owns, so the child never reads home's root of roots.
-fn assert_composed(image: &rtdb_fold_persisted::placed_roots::ColdImage, child: Uuid) {
+fn assert_composed(image: &rtdb_fold_persisted::durable_roots::ColdImage, child: Uuid) {
     let ColdRoot::Fork(fork) = image.decode().unwrap() else { panic!("a fork's birth root is a fork root") };
     assert_eq!(fork.parent, DATABASE);
     assert!(matches!(fork.cut, ForkCut::Exact { .. }), "a composed birth reads its parent at one exact cut");

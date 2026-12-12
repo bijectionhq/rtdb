@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 
 use futures::StreamExt;
 use logkeeper_contract::{Lsn, RootBasis};
-use rtdb_fold_persisted::{catalog, placed_roots::{self, ColdImage, ColdRoot}};
+use rtdb_fold_persisted::{catalog, durable_roots::{self, ColdImage, ColdRoot}};
 use rtdb_blob::{error::Error as StoreError};
 use rtdb_store::ObjectRead;
 
@@ -89,7 +89,7 @@ impl FootprintInventory {
 }
 
 async fn root_bytes(store: &UnitStore, database: Uuid, position: Lsn, image: &ColdImage) -> Result<Option<u64>> {
-    let key = placed_roots::root_key(database, position)?;
+    let key = durable_roots::root_key(database, position)?;
     let expected = image.object().encode()?;
     let size = match store.head_fresh(&key).await {
         Ok(object) => object.size,

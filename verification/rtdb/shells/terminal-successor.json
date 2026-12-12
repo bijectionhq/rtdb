@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/fold-persisted/src/placed_roots.rs"
+        "rust/crates/fold-persisted/src/durable_roots.rs"
       ],
       "note": "SHARD-v2 \u00a71 and R60 L4/H3 keep the selected version separate from the source checkpoint.",
       "require": {
@@ -29,7 +29,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/placed_roots.rs"
+        "rust/crates/fold-persisted/src/durable_roots.rs"
       ],
       "require": {
         "the manifest records the birth cut before publishing the birth root": "\\(None, ColdRoot::Fork\\(fork\\)\\) => Some\\(fork_selected_version\\(store, cold, fork\\)\\.await\\?\\),[\\s\\S]*?Birth::Fork \\{ at: version\\.0, as_of: as_of\\.map\\(\\|time\\| time\\.0\\) \\};\\s*rtdb_unit_store::crypt::lineage::record_child\\(store, fork\\.parent, child, birth, t_birth_hi\\)\\.await\\?;[\\s\\S]*?if\\s+let\\s+ColdRoot::Fork\\(fork\\)\\s+=\\s+\\&root\\s+\\&\\&\\s+fork\\.catalog_owner\\(\\)\\s+!=\\s+child\\s+\\{\\s+rtdb_unit_store::crypt::lineage::reference_birth_root\\(\\s+store,\\s+fork\\.catalog_owner\\(\\),\\s+child,\\s+fork\\.at,\\s+fork\\.catalog_root\\(\\)\\.digest,\\s+\\)\\.await\\?;\\s+\\}\\s*root_object\\(child,\\s+Lsn\\(0\\)\\)\\?\\.write\\(store,\\s+cold\\.object\\(\\)\\.encode\\(\\)\\?\\)\\.await\\?;",

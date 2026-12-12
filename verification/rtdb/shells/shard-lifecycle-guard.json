@@ -34,7 +34,7 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/placed_roots.rs"
+        "rust/crates/fold-persisted/src/durable_roots.rs"
       ],
       "require": {
         "a birth root is Empty without any placement field or a Fork root, and the loss successor of any other birth is refused": "Empty\\s+\\{\\s+window:\\s+Duration,\\s+lost:\\s+Option<Uuid>,\\s+census:\\s+CensusRegister,\\s+edep_cover:\\s+Option<EdepCoverStamp>\\s+\\},\\s+Root\\(RootRef\\),\\s+Fork\\(ForkRoot\\),[\\s\\S]*?_\\s+=>\\s+return\\s+Err\\(malformed\\(\"a\\s+birth\\s+root\\s+object\\s+is\\s+not\\s+on\\s+its\\s+birth\\s+basis\"\\)\\),"
@@ -72,7 +72,7 @@
         "rust/crates/cell/src/lifecycle/seats.rs"
       ],
       "require": {
-        "a loss successor of a Fork or Empty durable point passes the lost log through the unplaced proof before its successor root is written (SHARD-v2 R60 H3)": "DurablePoint::Fork\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+DurablePoint::Empty\\s+=>\\s+\\{[\\s\\S]*?\\.require_unplaced_since\\(&lost_log,\\s+born_at\\)\\.await\\?;\\s+let\\s+buffers\\s+=[^;]*;\\s+rtdb_fold_persisted::placed_roots::put_unflushed_loss_successor\\("
+        "a loss successor of a Fork or Empty durable point passes the lost log through the unplaced proof before its successor root is written (SHARD-v2 R60 H3)": "DurablePoint::Fork\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+DurablePoint::Empty\\s+=>\\s+\\{[\\s\\S]*?\\.require_unplaced_since\\(&lost_log,\\s+born_at\\)\\.await\\?;\\s+let\\s+buffers\\s+=[^;]*;\\s+rtdb_fold_persisted::durable_roots::put_unflushed_loss_successor\\("
       }
     }
   ]

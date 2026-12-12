@@ -105,7 +105,7 @@ mod tests {
     use std::{collections::BTreeMap, time::Duration};
 
     use logkeeper_contract::{PoolId, Refusal};
-    use rtdb_fold_persisted::placed_roots::ParentRoots;
+    use rtdb_fold_persisted::durable_roots::ParentRoots;
     use rtdb_log::{CellLimits, WitnessedDeadline, log_error, memory::KeeperCell};
     use rtdb_unit_store::reclaim_ledger::{DisposalEnd, SegmentExtent};
 

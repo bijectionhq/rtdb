@@ -8,7 +8,7 @@ use crate::head::HeadState;
 use crate::live::LiveIndex;
 use rtdb_value::coord::TimedCut as Cut;
 use crate::history::{BirthRoot, DbHead};
-use crate::placed_roots::retained::{RegisteredForkBirth, RegisteredRetainedRoot};
+use crate::durable_roots::retained::{RegisteredForkBirth, RegisteredRetainedRoot};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_format::trie::TrieConfig;
 use {
@@ -250,7 +250,7 @@ pub async fn open_fork_birth(registered: &RegisteredForkBirth, catalogs: &Catalo
     open_projected_birth(database, fork, catalogs).await
 }
 
-async fn open_projected_birth(database: Uuid, fork: &crate::placed_roots::ForkRoot, catalogs: &Catalogs) -> Result<HeadState> {
+async fn open_projected_birth(database: Uuid, fork: &crate::durable_roots::ForkRoot, catalogs: &Catalogs) -> Result<HeadState> {
     let refused = |detail: &str| install_refused(detail);
     let tx_id = i64::try_from(fork.at).map(TxId).map_err(|_| refused("the fork position exceeds the transaction id range"))?;
     let owner = fork.catalog_owner();
@@ -267,7 +267,7 @@ async fn open_projected_birth(database: Uuid, fork: &crate::placed_roots::ForkRo
         return Err(refused("the catalog does not match the fork it belongs to"));
     }
     let inherited = meta.inherited_birth_version();
-    if let crate::placed_roots::ForkCut::Exact { position, .. } = fork.cut
+    if let crate::durable_roots::ForkCut::Exact { position, .. } = fork.cut
         && inherited != Some(Version(position))
     {
         return Err(refused("the catalog does not record the fork's exact inherited version"));
@@ -284,7 +284,7 @@ async fn open_projected_birth(database: Uuid, fork: &crate::placed_roots::ForkRo
         return Err(refused("the shared root has no census at its cap"));
     }
     if owner != database {
-        if !matches!(fork.cut, crate::placed_roots::ForkCut::DeclaredLoss { .. }) {
+        if !matches!(fork.cut, crate::durable_roots::ForkCut::DeclaredLoss { .. }) {
             return Err(refused("the catalog belongs to another database"));
         }
         meta = meta.rebase_fork_birth(*database.as_bytes())?;
@@ -521,7 +521,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_projected_birth_root_opens_only_its_folded_version_above_the_lsn() {
-        use crate::placed_roots::{CappedFork, ColdRoot, ForkCut, ForkRoot};
+        use crate::durable_roots::{CappedFork, ColdRoot, ForkCut, ForkRoot};
 
         let catalogs = catalogs();
         let parent = parent_meta();

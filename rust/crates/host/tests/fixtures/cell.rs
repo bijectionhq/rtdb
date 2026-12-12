@@ -53,7 +53,7 @@ use rtdb_cell::registers::Registers;
 use rtdb_cell::residency::Residency;
 use rtdb_erasure::ByReachability;
 use rtdb_fold_persisted::catalog::Limits;
-use rtdb_fold_persisted::placed_roots::ColdImage;
+use rtdb_fold_persisted::durable_roots::ColdImage;
 use rtdb_format::census::CensusRegister;
 use rtdb_keys::memory::{LocalKeyService, ManualLeaseClock};
 use rtdb_log::{DatabaseLog, PoolLog};
@@ -194,7 +194,7 @@ impl FakeStorage {
                 units: units.clone(),
                 keys,
                 settings: settings.clone(),
-                parent_roots: Arc::new(rtdb_fold_persisted::placed_roots::ParentRoots::cached()),
+                parent_roots: Arc::new(rtdb_fold_persisted::durable_roots::ParentRoots::cached()),
                 incidents,
                 reclaim: collection.clone(),
                 ports: PoolPorts { masking_marks: Some(masking_marks), ..PoolPorts::default() },

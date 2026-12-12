@@ -2,7 +2,7 @@ use rtdb_value::labels::DecisionVisibility;
 use bytes::Bytes;
 use logkeeper_contract::{HeadVersion, Heads, Next, SegmentReads, Sealed};
 use rtdb_fold_persisted::census::Totals;
-use rtdb_fold_persisted::placed_roots::recovery::Won;
+use rtdb_fold_persisted::durable_roots::recovery::Won;
 use rtdb_format::census::COUNTER_FIELD;
 use rtdb_typed::submit::{self as adapter, AddResult, Branch, Evidence, Guard, Key, Refusal};
 use rtdb_index::total::Overflow;
@@ -613,7 +613,7 @@ async fn row_expiry_sweep_does_not_repeat_a_validated_deadline_after_restart() {
 
 #[tokio::test]
 async fn row_expiry_sweep_seeds_a_fork_at_its_capped_prefix() {
-    use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, persisted::history::ForkFrom, placed_roots::put_birth_root};
+    use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, persisted::history::ForkFrom, durable_roots::put_birth_root};
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -753,7 +753,7 @@ fn adapter_entry(selector: rtdb_value::place::Selector, ids: Option<(&[u8], Opti
 /// definition and index entries, which these tests do not recount.
 #[tokio::test]
 async fn census_fold_recounts_put_overwrite_delete_and_erase_before_and_after_parking() {
-    use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, placed_roots::ColdImage};
+    use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, durable_roots::ColdImage};
     use rtdb_format::census::{CensusGroup, CensusRegister};
 
     let cell = Cell::new();
@@ -793,7 +793,7 @@ async fn census_fold_recounts_put_overwrite_delete_and_erase_before_and_after_pa
 
 #[tokio::test]
 async fn census_counts_the_signed_bounded_add_value_through_park_and_reopen() {
-    use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, placed_roots::ColdImage};
+    use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, durable_roots::ColdImage};
     use rtdb_format::census::{CensusCounter, CensusRegister};
 
     let cell = Cell::new();
@@ -831,7 +831,7 @@ async fn census_counts_the_signed_bounded_add_value_through_park_and_reopen() {
 
 #[tokio::test]
 async fn census_moment_equals_brute_force_integral_over_scripted_history_with_restore_and_erase() {
-    use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, placed_roots::ColdImage};
+    use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, durable_roots::ColdImage};
     use rtdb_format::census::{CensusCounter, CensusRegister};
 
     let cell = Cell::new();
@@ -1083,7 +1083,7 @@ async fn census_register_edit_recounts_the_same_rows_under_the_new_selectors() {
 
 fn assert_filtered_genesis(
     log: &rtdb_log::segment_log::SegmentLog, at: logkeeper_contract::Lsn, opened: &[u8],
-    fork: &rtdb_fold_persisted::placed_roots::ForkRoot, filter: rtdb_history::fork_filter::ForkFilter,
+    fork: &rtdb_fold_persisted::durable_roots::ForkRoot, filter: rtdb_history::fork_filter::ForkFilter,
 ) {
     use rtdb_value::schema::Schema;
     use rtdb_history::{Entry, lineage::{ForkCatalog, ForkFilterOpening}};
@@ -1108,7 +1108,7 @@ async fn a_filtered_fork_re_roots_and_keeps_its_cut_rows_through_parent_collecti
     use rtdb_value::coord::TimedCut as Cut;
     use rtdb_fold_persisted::meta::{DEFAULT_HISTORY_WINDOW};
     use rtdb_fold_persisted::persisted::history::ForkFrom;
-    use rtdb_fold_persisted::placed_roots::{ColdImage, ColdRoot, put_birth_root};
+    use rtdb_fold_persisted::durable_roots::{ColdImage, ColdRoot, put_birth_root};
     use rtdb_format::census::CensusRegister;
     use rtdb_tx::log_entry::RecordLog;
     use rtdb_history::fork_filter::ForkFilter;
@@ -1207,7 +1207,7 @@ async fn a_filtered_fork_re_roots_and_keeps_its_cut_rows_through_parent_collecti
 async fn a_multi_entry_filtered_fork_holds_exactly_the_union_of_its_entries() {
     use rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW;
     use rtdb_fold_persisted::persisted::history::ForkFrom;
-    use rtdb_fold_persisted::placed_roots::{ColdRoot, put_birth_root};
+    use rtdb_fold_persisted::durable_roots::{ColdRoot, put_birth_root};
     use rtdb_value::coord::TimedCut as Cut;
     use rtdb_tx::log_entry::RecordLog;
     use rtdb_history::fork_filter::ForkFilter;
@@ -3090,7 +3090,7 @@ async fn fork_birth_starts_moments_at_independent_birth_time_and_register_edit_r
         census::Aggregate,
         meta::DEFAULT_HISTORY_WINDOW,
         persisted::history::ForkFrom,
-        placed_roots::{ColdImage, put_birth_root},
+        durable_roots::{ColdImage, put_birth_root},
     };
     use rtdb_format::census::{CensusCounter, CensusRegister};
     use rtdb_value::coord::TimedCut as Cut;
@@ -3489,7 +3489,7 @@ async fn a_submit_never_puts_a_unit_its_own_erase_closes() {
 
 /// A writer of `child`, a fork of `parent` taken from `from` and born now, with its adapter epoch.
 async fn forked_writer(cell: &Cell, parent: &mut WriterCore, child: Uuid, from: rtdb_fold_persisted::persisted::history::ForkFrom) -> (WriterCore, u64) {
-    use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, placed_roots::put_birth_root};
+    use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, durable_roots::put_birth_root};
     let origin = parent.forks().fork_root(child, from).await.unwrap();
     let birth = parent.forks().shared_birth(child, &origin, DEFAULT_HISTORY_WINDOW, None).await.unwrap();
     put_birth_root(cell.store.as_ref(), child, &birth, None).await.unwrap();
@@ -4073,7 +4073,7 @@ fn hold_unit_erase() -> adapter::Mutation {
 /// capture is never refused; the post-create scan or the birth's own ancestry covers it.
 #[tokio::test]
 async fn an_open_legal_hold_instance_gates_descendant_writes_and_never_refuses_a_birth() {
-    use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, persisted::history::ForkFrom, placed_roots::put_birth_root};
+    use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, persisted::history::ForkFrom, durable_roots::put_birth_root};
     use rtdb_format::log_record::shard::{FreezeAttempt, ShardId};
     use rtdb_unit_store::crypt::lineage::hold_fence::HoldFence;
     use rtdb_value::{error::{BusyKind, Kind}, unit_digest::UnitDigest};

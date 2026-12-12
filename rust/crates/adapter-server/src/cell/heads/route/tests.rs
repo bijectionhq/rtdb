@@ -328,7 +328,7 @@ async fn a_parent_read_grant_cannot_open_the_childs_fork_filter() {
 
 #[tokio::test]
 async fn the_fork_filter_exchange_opens_a_signed_birth_then_refuses_after_erasure() {
-    use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, persisted::history::ForkFrom, placed_roots::{ColdImage, put_birth_root, recovery::Won}};
+    use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, persisted::history::ForkFrom, durable_roots::{ColdImage, put_birth_root, recovery::Won}};
     use crate::test_support::hosted_cell::HostedCell;
     use {rtdb_history::fork_filter::ForkFilter, rtdb_value::{coord::TimedCut as Cut, timestamp::Timestamp}};
 
@@ -545,7 +545,7 @@ async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
     let allowed = fixture.bind("orders", 1).await;
     let denied = fixture.bind("other", 2).await;
     for db in [allowed, denied] {
-        let image = rtdb_fold_persisted::placed_roots::ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).unwrap();
+        let image = rtdb_fold_persisted::durable_roots::ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).unwrap();
         fixture.log.birth(&address(db), logkeeper_contract::Birth::empty(address(db).db, image.root)).await.unwrap();
     }
     let birth_key = rtdb_log::feed_key::at_birth(&[], allowed.0);
@@ -654,7 +654,7 @@ async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
 async fn a_crash_after_recording_the_restore_releases_only_the_saved_successor_on_retry() {
     use logkeeper::{Condition, RegisterError, Objects, Tag};
     use logkeeper_contract::{BoxFuture, Refusal};
-    use rtdb_fold_persisted::placed_roots::{ColdImage, recovery::Won};
+    use rtdb_fold_persisted::durable_roots::{ColdImage, recovery::Won};
     use rtdb_log::{DatabaseLog, scoped_head::decode_head_record};
     use rtdb_value::coord::TerminalCut;
     use crate::test_support::hosted_cell::HostedCell;
@@ -2003,7 +2003,7 @@ async fn heads_returns_fence_backed_evidence_that_cannot_anchor_a_batch() {
 async fn footprint_counts_the_birth_root_and_preserves_a_quarantined_entry() {
     use proto::{retained_footprint::BoundReason, retained_footprint_entry::Outcome, work_bound::Bound};
     use rtdb_cell::head_access::FootprintInventory;
-    use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, placed_roots::{ColdImage, put_birth_root}};
+    use rtdb_fold_persisted::{meta::DEFAULT_HISTORY_WINDOW, durable_roots::{ColdImage, put_birth_root}};
     use rtdb_cell::records::{QuarantineRecord, QuarantineStatus};
 
     let fixture = Fixture::new();
@@ -2038,7 +2038,7 @@ async fn footprint_counts_the_birth_root_and_preserves_a_quarantined_entry() {
 async fn footprint_counts_only_confirmed_catalog_storage_at_a_parked_cut() {
     use proto::{retained_footprint::BoundReason, retained_footprint_entry::Outcome, work_bound::Bound};
     use rtdb_cell::head_access::FootprintInventory;
-    use rtdb_fold_persisted::placed_roots::{ColdImage, ColdRoot, RootRef, root_object};
+    use rtdb_fold_persisted::durable_roots::{ColdImage, ColdRoot, RootRef, root_object};
     use rtdb_log::restorable_floor::RestorableFloor;
 
     let fixture = Fixture::new();
@@ -2404,7 +2404,7 @@ async fn moved_at_admission_returns_gone_moved_for_covered_credentials_and_unaut
     fixture.registers.control_records().put_name(&dest_pool, "born-dest", None, &NameRecord::bound(born_in_dest)).await.unwrap();
 
     for db in [moved, other] {
-        let image = rtdb_fold_persisted::placed_roots::ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).unwrap();
+        let image = rtdb_fold_persisted::durable_roots::ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).unwrap();
         fixture.log.birth(&address(db), logkeeper_contract::Birth::empty(address(db).db, image.root)).await.unwrap();
     }
     let cold = fixture.log.head(&address(moved)).await.unwrap().unwrap();

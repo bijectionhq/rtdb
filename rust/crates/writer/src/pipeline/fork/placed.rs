@@ -4,7 +4,7 @@ use std::{sync::Arc, time::Duration};
 
 use logkeeper_contract::{Checkpoint, RootBasis};
 use rtdb_fold_persisted::persisted::history::ForkFrom;
-use rtdb_fold_persisted::placed_roots::{BirthEvidence, CappedFork, ColdImage, ColdRoot, ForkCut, ForkRoot};
+use rtdb_fold_persisted::durable_roots::{BirthEvidence, CappedFork, ColdImage, ColdRoot, ForkCut, ForkRoot};
 use rtdb_history::fork_filter::ForkFilter;
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::{coord::{Lsn as RootLsn, TimedCut as Cut}, error::{Anomaly, Result}, timestamp::Timestamp};
@@ -100,7 +100,7 @@ impl Forks<'_> {
         rtdb_unit_store::crypt::lineage::open_edge(self.database.store.as_ref(), database, child, self.database.options.wall.now().as_micros(), Some((at.0, root))).await?;
         rtdb_unit_store::crypt::lineage::root_edge(self.database.store.as_ref(), database, child, at.0, root).await?;
         let parent = self.root_checkpoint(registered).await?;
-        let window = rtdb_fold_persisted::placed_roots::birth_window(window.unwrap_or(head.meta.readable_window()).min(window_cap))?;
+        let window = rtdb_fold_persisted::durable_roots::birth_window(window.unwrap_or(head.meta.readable_window()).min(window_cap))?;
         let (position, time) = (composed_cut.basis.position(), composed_cut.system_time);
         let fork = ForkRoot {
             parent: database, at: at.0, root, cut: ForkCut::Exact { position, time, cap: Some(time) }, depth: head.meta.fork_depth(), window,
@@ -162,7 +162,7 @@ impl Forks<'_> {
         rtdb_unit_store::crypt::lineage::root_edge(store.as_ref(), database, child, at.0, root).await?;
         rtdb_unit_store::crypt::lineage::reference_owners(store.as_ref(), child, owners).await?;
         let parent = self.root_checkpoint(registered).await?;
-        let window = rtdb_fold_persisted::placed_roots::birth_window(window)?;
+        let window = rtdb_fold_persisted::durable_roots::birth_window(window)?;
         let depth = head.meta.fork_depth();
         let (position, time) = (cut.basis.position(), cut.system_time);
         self.database.erasure_work().refresh_ledgers_now().await?;
@@ -263,7 +263,7 @@ impl Forks<'_> {
         let cold = ColdImage::of(&ColdRoot::Fork(fork), basis.clone())?;
         let witnessed = rtdb_log::KeeperTime::new(lost).witness(rtdb_log::time::fresh_nonce()).await?;
         let evidence = BirthEvidence::ComposedLoss { witnessed, root: written.clone(), version: cut.basis.version() };
-        rtdb_fold_persisted::placed_roots::put_birth_root(store.as_ref(), child, &cold, Some(evidence)).await?;
+        rtdb_fold_persisted::durable_roots::put_birth_root(store.as_ref(), child, &cold, Some(evidence)).await?;
         // RE5(b): before `D′` serves anything, every listing's inherited files are re-purged at the lowest purge frontier any listing
         // records, against each predecessor's K11 completions. `D′` is born at N = 1, where RE5(a) is not adopted.
         let time = rtdb_log::KeeperTime::new(lost);
