@@ -5851,6 +5851,8 @@ class ShellTests(unittest.TestCase):
              "let found = frame.version()?;", "let found = Version(frame.position()?.0);"),
             ("archived Exact evidence requires an LSN for physical reads",
              "pub async fn cut(&self, at: Lsn)", "pub async fn cut(&self, at: u64)"),
+            ("floor projection compares the requested version against the applied version frontier",
+             "if Version(position) > head_version {", "if position > state.head.0 {"),
             ("SealsAfter checks undone intervals in the signed endpoint version",
              "observed.undone_restore(&log.db, frame.version()?)",
              "observed.undone_restore(&log.db, Version(boundary.0))"),

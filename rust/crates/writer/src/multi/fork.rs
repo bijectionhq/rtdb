@@ -19,7 +19,7 @@ use rtdb_value::coord::TimedCut as Cut;
 use rtdb_fold_persisted::persisted::history::{ForkFrom, RestorableRange, basis_retired, before_history};
 use rtdb_log::restorable_floor::RestorableFloor;
 use rtdb_history::fork_filter::ForkFilter;
-use rtdb_value::coord::DatabaseId;
+use rtdb_value::coord::{DatabaseId, Version};
 use logkeeper_contract::{Checkpoint, RootBasis, root_digest};
 use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_fold_persisted::catalog::publish::RootPublish};
 use uuid::Uuid;
@@ -219,7 +219,6 @@ impl Forks<'_> {
     ) -> Result<ColdImage> {
         use rtdb_fold_persisted::catalog::roots::write_root;
         use rtdb_fold_persisted::catalog::CatalogEvent;
-        use rtdb_value::coord::Version;
 
         let store = Arc::clone(&self.database.store);
         let head = self.database.erasure().masked(&head);
@@ -642,7 +641,13 @@ impl<'a> ForkHistory<'a> {
         for restore in head.meta.restores() {
             if restore.position < position && position < restore.at { position = restore.at; }
         }
-        if position > state.head.0 {
+        let head_version = if state.sharded() {
+            state.stream_top().into_iter().chain(state.newest_root().map(|root| root.root_publish.frontier))
+                .max().unwrap_or_else(|| head.cut().basis.version())
+        } else {
+            state.stream.version(state.head)?
+        };
+        if Version(position) > head_version {
             return Ok(RestorableFloor::default());
         }
         let time_micros = self.restore_cap_time(position).await?.map(|time| time.0);

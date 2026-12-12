@@ -452,6 +452,7 @@ rule RecordInPlaceRestore {
 -- A fork starts its own change line.
 
 rule RaiseFloor {
+    -- A projected restorable floor is bounded by the applied database version, including when Home's LSN differs.
     -- A raise folds at the head as a control entry: the head's cut stays, the raised floor rises in the retention register, and the head catalog's read floor rises to its time in the same fold (FoldImage fold_raise), on the writer and in replay alike.
     -- The writer clamps the requested cut to the lowest held cut (RaisedFloor clamping rule) before it logs the record; the fold refuses a raise that does not lie above the one before it.
     when: FloorRaiseFolded(raised, held_cut)

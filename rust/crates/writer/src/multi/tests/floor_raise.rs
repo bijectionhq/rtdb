@@ -27,6 +27,28 @@ fn refused_below_the_floor(writer: &WriterCore, receipt: &Receipt) -> bool {
 }
 
 #[tokio::test]
+async fn the_projected_floor_is_bounded_by_the_offset_heads_version() {
+    use rtdb_fold_persisted::sections::HistoryFloorRaised;
+    use rtdb_history::frame_header::FrameCoordinates;
+    use rtdb_value::{coord::Cut, schema::Framed};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let state = writer.seat.health.ready_mut().unwrap();
+    let version = Version(state.head.0 + 40);
+    state.stream = FrameCoordinates::aligned_at(state.head, version).unwrap();
+    let head = state.transactions.head().clone();
+    let time = Timestamp(1_000_000);
+    let meta = head.meta.advance(TimedCut { basis: Cut::new(*DATABASE.as_bytes(), version.0), system_time: time }).unwrap();
+    let raise = Framed::encode(&HistoryFloorRaised { position: version, time: time.0 }).unwrap().into_untyped();
+    let meta = meta.fold_control(&raise, version.0).unwrap();
+    state.transactions.rebase(head.with_meta(Arc::new(meta))).unwrap();
+
+    assert_eq!(writer.fork_history().retention_floor(None).await.unwrap().position, version.0);
+}
+
+#[tokio::test]
 async fn a_raise_refuses_reads_below_it_on_the_writer_its_followers_and_its_next_writer() {
     let cell = Cell::new();
     cell.create(DATABASE).await;

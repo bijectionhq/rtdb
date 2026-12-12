@@ -2,6 +2,14 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/writer/src/multi/fork.rs"
+      ],
+      "require": {
+        "floor projection compares the requested version against the applied version frontier": "let\\s+head_version\\s*=\\s*if\\s+state\\.sharded\\(\\)\\s*\\{\\s*state\\.stream_top\\(\\)\\.into_iter\\(\\)\\.chain\\(state\\.newest_root\\(\\)\\.map\\(\\|root\\|\\s*root\\.root_publish\\.frontier\\)\\)\\s*\\.max\\(\\)\\.unwrap_or_else\\(\\|\\|\\s*head\\.cut\\(\\)\\.basis\\.version\\(\\)\\)\\s*\\}\\s*else\\s*\\{\\s*state\\.stream\\.version\\(state\\.head\\)\\?\\s*\\};\\s*if\\s+Version\\(position\\)\\s*>\\s*head_version\\s*\\{\\s*return\\s+Ok\\(RestorableFloor::default\\(\\)\\);"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/unit-store/src/receipt_seals.rs"
       ],
       "require": {
