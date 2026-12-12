@@ -576,6 +576,13 @@ class ShellTests(unittest.TestCase):
             'let carried = composed.meta.with_flushed_tenancy_shares(place, &moved, &tenancies)?;',
             ('let carried = composed.meta.as_ref().clone();',))
 
+        self.check_rejected_replacements(shell, 'R5.5 a root before Adopted cannot release a closing Place',
+            '|| (!progress.flushed_handoffs.contains(place) && progress.rooted > *place)',
+            ('|| progress.rooted > *place',))
+        self.check_rejected_replacements(shell, 'R5.5 a restarted writer restores its pending handoff barrier',
+            'progress.flushed_handoff_pending(place);',
+            ('progress.handoff_pending(place);',))
+
     def test_tenancy_colocation_mutants(self):
         shell = 'tenancy-colocation'
         for law, original, mutant in (
@@ -16124,8 +16131,10 @@ class ShellTests(unittest.TestCase):
             'owner': "a deadline holder is answered for a moved cell only once its owner's stream holds the Adopted of the Place that gave it the cell, else retryably (SHARD-v2 R63)", 'custody': 'the custody Place of a cell is the newest Place that moved it to its current owner and epoch (SHARD-v2 R63)', 'snap': "a handoff's slot snapshot is read again once the receiver holds it, and only a snapshot the giver still shows is the handoff's (SHARD-v2 R63)", 'note_writer': "every Adopted a shard's stream shows is told to its readers, which answer the deadline holder from it (SHARD-v2 R63) (the writer)", 'note_replay': "every Adopted a shard's stream shows is told to its readers, which answer the deadline holder from it (SHARD-v2 R63) (a replayed stream)", 'note_frames': "every Adopted a shard's stream shows is told to its readers, which answer the deadline holder from it (SHARD-v2 R63) (a forwarded or reopened frame)", 'remote': "a follower's participant head carries the adoptions its stream tail and listed root show (SHARD-v2 R63)", 'seated': "a root of the receiver's own listed above a Place is an adoption done, told to its readers (SHARD-v2 R63) (a seated start)", 'restart': "a root of the receiver's own listed above a Place is an adoption done, told to its readers (SHARD-v2 R63) (a restart)"}
         for law, original, replacement in (
             ("owner", "if !live(owner.shard, Version(place)) {", "if false {"),
-            ("owner", "owner.shard != ShardId::HOME && !custody.adopted", "owner.shard != ShardId::HOME"),
-            ("owner", "owner.shard != ShardId::HOME && !custody.adopted", "false"),
+            ("owner", "if let Some(place) = custody.place.filter(|_| !custody.adopted) {",
+             "if let Some(place) = custody.place.filter(|_| owner.shard != ShardId::HOME && !custody.adopted) {"),
+            ("owner", "if let Some(place) = custody.place.filter(|_| !custody.adopted) {",
+             "if let Some(place) = custody.place.filter(|_| false) {"),
             ("owner", "return Err(Anomaly::from_code(crate::errors::DEADLINE_HOLDER_UNADOPTED,", "return Ok(DeadlineOwner { shard: owner.shard, database: home, place: custody.place.map(Version), epoch: owner.epoch }); Err(Anomaly::from_code(crate::errors::DEADLINE_HOLDER_UNADOPTED,"),
             ("seat_rule", "|shard, place| {\n            self.readers.get(&shard).is_some_and(|reader| reader.adopted(place))", "|shard, place| {\n            self.readers.get(&shard).is_none_or(|reader| reader.adopted(place))"),
             ("seat_rule", "deadline_owner_in(&self.placement, roots, home, cell,", "deadline_owner_in(&self.placement, &[], home, cell,"),

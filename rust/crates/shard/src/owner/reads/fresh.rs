@@ -56,6 +56,8 @@ struct Progress {
     /// it has not yet appended (SHARD-v2 R57 §3.1): until it does, the partials of those cells are not yet the shard's, and a
     /// read of a place it owns waits.
     handoffs: BTreeSet<Version>,
+    /// A checkpoint can persist a closing Place and its side state before it contains the durable adoption.
+    flushed_handoffs: BTreeSet<Version>,
     /// The number of grant requests issued so far; each request is numbered by the count before it.
     issued: u64,
     /// The requests issued and not yet settled: committed, released, refused or voided.
@@ -160,7 +162,10 @@ impl ShardProgress {
 
     /// Records that the shard's durable stream holds the `Adopted` of the `Place` at `place` (SHARD-v2 R63).
     pub fn note_adopted(&self, place: Version) {
-        self.progress.send_if_modified(|progress| progress.adopted.insert(place));
+        self.progress.send_if_modified(|progress| {
+            let removed = progress.flushed_handoffs.remove(&place);
+            progress.adopted.insert(place) || removed
+        });
     }
 
     /// Records the frontier of the newest root of the shard's own that home lists: every `Place` below it was adopted.
@@ -176,7 +181,7 @@ impl ShardProgress {
     /// own above it is listed (the one rule a start's adoption judges, `adopt_received`).
     pub fn adopted(&self, place: Version) -> bool {
         let progress = self.progress.borrow();
-        progress.adopted.contains(&place) || progress.rooted > place
+        progress.adopted.contains(&place) || (!progress.flushed_handoffs.contains(&place) && progress.rooted > place)
     }
 
     /// Waits until the writer's acknowledged head moves above `seen`.
@@ -207,12 +212,20 @@ impl ShardProgress {
         self.progress.send_modify(|progress| { progress.handoffs.insert(place); });
     }
 
+    pub(crate) fn flushed_handoff_pending(&self, place: Version) {
+        self.progress.send_modify(|progress| {
+            progress.handoffs.insert(place);
+            progress.flushed_handoffs.insert(place);
+        });
+    }
+
     /// Waits until no handoff at or below `through` is pending: every partial a `Place` at or below the cut moved here is held.
     pub async fn adopted_through(&self, through: Version) {
         let mut progress = self.progress.subscribe();
         // The sender lives as long as `self`, so the wait ends only once the predicate holds.
         drop(progress.wait_for(|progress| progress.handoffs.iter().all(|place| {
-            *place > through || progress.adopted.contains(place) || progress.rooted > *place
+            *place > through || progress.adopted.contains(place)
+                || (!progress.flushed_handoffs.contains(place) && progress.rooted > *place)
         })).await);
     }
 
@@ -610,15 +623,14 @@ pub fn reaction_holders_in(
 /// receiver's `Adopted`, or `roots`, the shard roots home lists, hold a root of the receiver's own above the `Place`. `live`
 /// is the one further piece of the same evidence a caller may hold, that the owner's own stream shows the `Adopted` before
 /// home's record of it landed. The interval after a committed `Place` is refused retryably
-/// ([`DEADLINE_HOLDER_UNADOPTED`](crate::errors::DEADLINE_HOLDER_UNADOPTED)); a cell no `Place` ever moved, or one home owns, is
-/// answered at once. [`ShardReads::deadline_owner_of`] and the cell's hot-home replay of a head both answer through it.
+/// ([`DEADLINE_HOLDER_UNADOPTED`](crate::errors::DEADLINE_HOLDER_UNADOPTED)); a cell with no pending handoff is answered at once. [`ShardReads::deadline_owner_of`] and the cell's hot-home replay of a head both answer through it.
 pub fn deadline_owner_in(
     placement: &rtdb_fold_persisted::history::ShardPlacement, roots: &[rtdb_fold_persisted::catalog::ShardRoot], home: uuid::Uuid,
     cell: rtdb_value::cell::Cell, live: impl Fn(ShardId, Version) -> bool,
 ) -> Result<DeadlineOwner> {
     let custody = placement.custody_at(cell, placement.version(), roots)?;
     let owner = custody.owner;
-    if let Some(place) = custody.place.filter(|_| owner.shard != ShardId::HOME && !custody.adopted) {
+    if let Some(place) = custody.place.filter(|_| !custody.adopted) {
         if !live(owner.shard, Version(place)) {
             return Err(Anomaly::from_code(crate::errors::DEADLINE_HOLDER_UNADOPTED,
                 "The shard that owns the row's place has not adopted the Place that gave it the place, so its slots are not yet its own")
@@ -666,7 +678,7 @@ pub fn deadline_owner_in_at(
     loop {
         let custody = birth_custody(placement, cell, at, u, &at_u, unadopted)?;
         let owner = custody.owner;
-        let Some(place) = custody.place.filter(|_| !custody.adopted && owner.shard != ShardId::HOME) else {
+        let Some(place) = custody.place.filter(|_| !custody.adopted) else {
             let database = placement.database_at(owner.shard, u.0).unwrap_or(home);
             return Ok(DeadlineOwner { shard: owner.shard, database, place: custody.place.map(Version), epoch: owner.epoch });
         };
@@ -975,6 +987,19 @@ pub(crate) fn not_running(shard: ShardId) -> Anomaly {
 
 #[cfg(test)]
 mod tests {
+    #[tokio::test]
+    async fn a_flushed_receivers_checkpoint_does_not_count_as_its_adoption() {
+        let progress = super::ShardProgress::new(super::Version(2), 1);
+        let place = super::Version(3);
+        progress.flushed_handoff_pending(place);
+        progress.note_rooted(super::Version(4));
+        assert!(!progress.adopted(place));
+        assert!(tokio::time::timeout(std::time::Duration::from_millis(1), progress.adopted_through(place)).await.is_err());
+        progress.note_adopted(place);
+        assert!(progress.adopted(place));
+        progress.adopted_through(place).await;
+    }
+
     use super::*;
 
     #[test]

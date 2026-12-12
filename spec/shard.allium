@@ -1782,6 +1782,8 @@ entity PlacedFamilyMemberPage {
 -- The retained root references protect the giver images while the receiver's adoption is being recovered.
 -- An already live receiver adopts the full recorded tenure of each affected family span, preserving claims_required and the old decision.
 -- Vacancy in any giver's selected cells replaces the receiver's stale tenancy in those cells.
+-- A receiver opening from a checkpoint with the closing Place restores its pending handoff barrier before it serves.
+-- Neither fresh reads nor deadline routing treat a checkpoint written before the closing Place's Adopted as evidence of adoption.
 -- The receiver's one Adopted repeats the Place's complete root list and replay refuses a different list.
 -- Existing Place and Adopted encodings remain readable and databases that never place emit neither new operation.
 -- With fair drain service, a straddle closes within two co-location passes unless its component changes or its target becomes unavailable.

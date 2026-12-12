@@ -72,6 +72,22 @@
       "require": {
         "R5.5 the live receiver installs the recorded tenancy without reissuing tenure": "if owner != ShardId::HOME \\{[\\s\\S]*?let carried = composed\\.meta\\.with_flushed_tenancy_shares\\(place, &moved, &tenancies\\)\\?;\\s*return Ok\\(composed\\.with_meta\\(Arc::new\\(carried\\)\\)\\);"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/owner/reads/fresh.rs"
+      ],
+      "require": {
+        "R5.5 a root before Adopted cannot release a closing Place": "adopted_through\\(.*?[\\s\\S]*?progress\\.adopted\\.contains\\(place\\)\\s*\\|\\| \\(!progress\\.flushed_handoffs\\.contains\\(place\\) && progress\\.rooted > \\*place\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/owner/writer.rs"
+      ],
+      "require": {
+        "R5.5 a restarted writer restores its pending handoff barrier": "for \\(place, receiver, _\\) in durable\\.head\\(\\)\\.meta\\.shard_placement\\(\\)\\.flushed_places\\(\\) \\{\\s*if receiver == shard && !durable\\.head\\(\\)\\.catalog\\(\\)\\.merge_composed\\(place\\) \\{\\s*progress\\.flushed_handoff_pending\\(place\\);"
+      }
     }
   ]
 }

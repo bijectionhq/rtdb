@@ -5,7 +5,7 @@
         "rust/crates/shard/src/owner/reads/fresh.rs"
       ],
       "require": {
-        "a deadline holder is answered for a moved cell only once its owner's stream holds the Adopted of the Place that gave it the cell, else retryably (SHARD-v2 R63)": "if\\s+let\\s+Some\\(place\\)\\s*=\\s*custody\\.place\\.filter\\(\\|_\\|\\s*owner\\.shard\\s*!=\\s*ShardId::HOME\\s*&&\\s*!custody\\.adopted\\)\\s*\\{\\s*if\\s+!live\\(owner\\.shard,\\s*Version\\(place\\)\\)\\s*\\{\\s*return\\s+Err\\(Anomaly::from_code\\(crate::errors::DEADLINE_HOLDER_UNADOPTED",
+        "a deadline holder is answered for a moved cell only once its owner's stream holds the Adopted of the Place that gave it the cell, else retryably (SHARD-v2 R63)": "if\\s+let\\s+Some\\(place\\)\\s*=\\s*custody\\.place\\.filter\\(\\|_\\|\\s*!custody\\.adopted\\)\\s*\\{\\s*if\\s+!live\\(owner\\.shard,\\s*Version\\(place\\)\\)\\s*\\{\\s*return\\s+Err\\(Anomaly::from_code\\(crate::errors::DEADLINE_HOLDER_UNADOPTED",
         "the seat's deadline holder is judged by the one placement rule the cell's hot-home replay judges by, with its owner's own stream as the only further evidence (SHARD-v2 R63)": "deadline_owner_in\\(&self\\.placement,\\s*roots,\\s*home,\\s*cell,\\s*\\|shard,\\s*place\\|\\s*\\{\\s*self\\.readers\\.get\\(&shard\\)\\.is_some_and\\(\\|reader\\|\\s*reader\\.adopted\\(place\\)\\)"
       }
     },

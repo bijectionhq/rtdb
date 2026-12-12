@@ -245,6 +245,11 @@ impl ShardWriter {
         let ShardWriterParts { shard, epoch, home_epoch, durable, unpublished, buffers, port, claims, clock, globals_through, family } = parts;
         let applied = durable.cut().basis.version();
         let progress = ShardProgress::new(applied, epoch);
+        for (place, receiver, _) in durable.head().meta.shard_placement().flushed_places() {
+            if receiver == shard && !durable.head().catalog().merge_composed(place) {
+                progress.flushed_handoff_pending(place);
+            }
+        }
         progress.publish(durable.head(), applied);
         let mut pipeline = SpeculativeHead::new(durable, BATCH)?;
         let erasures = family.current();
@@ -1513,7 +1518,11 @@ impl ShardWriter {
                         && (self.shard == ShardId::HOME || matches!(place, ShardRecord::FlushedPlace { .. })
                             || change.places.iter().filter_map(rtdb_fold_persisted::history::PlacedRange::cells).any(|range| !range.is_place_aligned())));
                 if receives {
-                    self.progress.handoff_pending(global.version);
+                    if matches!(place, ShardRecord::FlushedPlace { .. }) {
+                        self.progress.flushed_handoff_pending(global.version);
+                    } else {
+                        self.progress.handoff_pending(global.version);
+                    }
                 }
             }
             Record::Shard(adopted @ ShardRecord::AdoptedRoots { .. }) if self.shard != ShardId::HOME => {
