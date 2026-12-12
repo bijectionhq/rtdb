@@ -197,7 +197,8 @@ impl Home {
             {
                 let state = self.lock();
                 if !state.appending {
-                    if !state.lost_globals.is_empty() {
+                    // R87 X.37.3: an append made on a holder's behalf whose outcome is unsettled leaves the end unknown too.
+                    if !state.lost_globals.is_empty() || !state.unknown_behalf.is_empty() {
                         return Err(rebuilt());
                     }
                     return Ok(Lsn(self.log.next().0.saturating_sub(1)));

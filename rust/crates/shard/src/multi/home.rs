@@ -174,6 +174,10 @@ struct HomeState {
     /// Home's own armed frames whose append's outcome was lost, by version: each stays armed (the gate stays shut) until
     /// home reads its stream back and learns whether the frame landed ([`Home::recover_lost`], V6).
     lost_globals: BTreeMap<Version, LostGlobal>,
+    /// R87 X.37.3, SL′: the batches home appended on holders' behalf whose append's outcome its SL′ recovery has not answered.
+    /// Their slots stay outstanding and their holders held; the appender appends nothing more until its own `recover_append`
+    /// settles them ([`Home::settle_unknown`]), or its successor relearns them (X.37.2). Never read back from a holder's stream.
+    unknown_behalf: Vec<UnknownBehalf>,
     /// Committed global records, in version order, until every shard has applied them.
     globals: Vec<GlobalRecord>,
     /// The highest global record each shard has applied, as its last grant ask said.
@@ -282,7 +286,7 @@ impl HomeState {
         let mut retry = false;
         let mut reslotted: Option<Version> = None;
         for frame in &batch.frames {
-            retry |= self.xacts.refused(batch.shard, &frame.record, None);
+            retry |= self.xacts.refused(batch.shard, &frame.record);
             match current.then(|| self.xacts.reslot(batch.shard, batch.epoch, frame.version, &frame.record)).flatten() {
                 Some(again) => {
                     retry |= again;
@@ -393,26 +397,50 @@ impl HomeState {
         }
     }
 
-    fn apply_reconciliation(&mut self, outcome: super::lost_xact::Reconciliation) -> bool {
+    fn apply_reconciliation(&mut self, outcome: super::lost_xact::Reconciliation) {
         use super::lost_xact::Reconciliation;
         match outcome {
-            Reconciliation::Copy { shard, landed: Some(frame), .. } => {
-                self.land_xact(shard, &frame.record);
+            Reconciliation::Global { version, landed } => self.recovered_global(version, landed),
+            Reconciliation::Unresolved => {}
+        }
+    }
+
+    /// R87 X.37.3, SL′: settles the frames home appended on holders' behalf whose append's outcome was unknown, against `end`,
+    /// the installed end its own SL′ recovery answered after fencing the stand that appended them. A frame at or below `end`
+    /// landed: it is folded as an appended one is, and the holder's terminal or `Held` is reported. One above `end` never will
+    /// land: it is owed again as a refused one is ([`Self::refuse_owed`]), at its reserved slot while the seat keeps the epoch
+    /// the take reserved under. Home never reads the holder's stream back for either. Returns whether a landed frame is
+    /// pushed to its holder; the caller drains what is owed again with its next group.
+    fn settle_unknown_behalf(&mut self, end: Lsn) -> bool {
+        let mut pushed = false;
+        for UnknownBehalf { batch, lsns } in std::mem::take(&mut self.unknown_behalf) {
+            let shard = batch.shard;
+            let mut unlanded = Vec::new();
+            for (frame, lsn) in batch.frames.iter().zip(lsns) {
+                if lsn > end {
+                    unlanded.push(frame.clone());
+                    continue;
+                }
+                self.appended = self.appended.max(frame.version);
                 let head = self.streams.entry(shard).or_insert(frame.version);
                 *head = (*head).max(frame.version);
-                self.forwarded.entry(shard).or_default().push(frame);
-                true
+                self.passed(shard, frame.version);
+                self.land_xact(shard, &frame.record);
+                self.forwarded.entry(shard).or_default().push(CommittedFrame {
+                    version: frame.version, lsn, record: frame.record.clone(), sections: frame.sections.clone(),
+                });
+                pushed = true;
             }
-            Reconciliation::Copy { shard, v, landed: None } => {
-                self.xacts.not_landed(shard, v);
-                false
+            if !unlanded.is_empty() {
+                let (released, _) = self.refuse_owed(&FrameBatch { frames: unlanded, released: Vec::new(), ..batch });
+                if let Some(outstanding) = self.outstanding.get_mut(&shard) {
+                    for version in &released {
+                        outstanding.remove(version);
+                    }
+                }
             }
-            Reconciliation::Global { version, landed } => {
-                self.recovered_global(version, landed);
-                false
-            }
-            Reconciliation::Unresolved => false,
         }
+        pushed
     }
 
     /// Home learned the outcome of its lost frame at `version` ([`Home::recover_lost`]): `landed` is the frame read
@@ -460,6 +488,13 @@ struct LostGlobal {
     /// The head of home's stream before the group that held the frame: the read back starts above it.
     after: Version,
     placed_tables: Option<BTreeSet<u32>>,
+}
+
+/// R87 X.37.3: a batch home appended on its holder's behalf in a group whose append's outcome is unknown, with the log position
+/// each of its frames took in that group, in frame order.
+struct UnknownBehalf {
+    batch: FrameBatch,
+    lsns: Vec<Lsn>,
 }
 
 struct Queued {
@@ -754,6 +789,7 @@ impl Home {
                 drains: drains::Drains::default(),
                 begun: BTreeSet::new(),
                 lost_globals,
+                unknown_behalf: Vec::new(),
                 globals,
                 globals_applied: BTreeMap::new(),
                 forwarded: BTreeMap::new(),
@@ -1226,47 +1262,82 @@ impl Home {
         Ok(())
     }
 
-    /// Reconciles lost endings against the final log prefix. Same-seat unknown outcomes are settled by the
-    /// appender before releasing its slot. A resumed home already reads from the successor's installed end.
+    /// Reconciles home's own lost gating frames against the final log prefix (V6). A frame home appended on a holder's
+    /// behalf is not among them (R87 X.37.3): the appender settles it by its own SL′ recovery before it appends again
+    /// ([`Home::settle_unknown`]), so a lead is all this asks for while one is unknown. A resumed home already reads from the
+    /// successor's installed end.
     pub(crate) async fn recover_lost(self: Arc<Self>) {
-        let nothing_lost = {
+        let (nothing_lost, unknown) = {
             let state = self.lock();
-            state.xacts.lost().is_empty() && state.lost_globals.is_empty()
+            (state.lost_globals.is_empty(), !state.unknown_behalf.is_empty())
         };
-        if nothing_lost {
+        if nothing_lost && !unknown {
             return;
         }
         use super::lost_xact::{Pending, SettledLog, reconcile};
 
-        let settled = match SettledLog::read(self.log.as_ref()).await {
-            Ok(settled) => settled,
-            Err(error) => {
-                tracing::warn!(%error, "Home could not read its settled end");
-                return;
+        if !nothing_lost {
+            let settled = match SettledLog::read(self.log.as_ref()).await {
+                Ok(settled) => Some(settled),
+                Err(error) => {
+                    tracing::warn!(%error, "Home could not read its settled end");
+                    None
+                }
+            };
+            if let Some(settled) = settled {
+                let lost_globals: Vec<_> = self.lock().lost_globals.iter().map(|(version, lost)| (*version, lost.after)).collect();
+                for (version, after) in lost_globals {
+                    let outcome = reconcile(&settled, Pending { version, after }).await;
+                    self.lock().apply_reconciliation(outcome);
+                }
             }
-        };
-        let mut pushed = false;
-        let lost = self.lock().xacts.lost();
-        for (shard, v, after) in lost {
-            let outcome = reconcile(&settled, Pending::Copy { shard, v, after }).await;
-            pushed |= self.lock().apply_reconciliation(outcome);
-        }
-        let lost_globals: Vec<_> = self.lock().lost_globals.iter().map(|(version, lost)| (*version, lost.after)).collect();
-        for (version, after) in lost_globals {
-            let outcome = reconcile(&settled, Pending::Global { version, after }).await;
-            self.lock().apply_reconciliation(outcome);
         }
         let lead = {
             let mut state = self.lock();
-            (self.queue_due(&mut state) || state.control_ready()) && !std::mem::replace(&mut state.appending, true)
+            (self.queue_due(&mut state) || state.control_ready() || !state.unknown_behalf.is_empty())
+                && !std::mem::replace(&mut state.appending, true)
+        };
+        self.globals_committed.send_modify(|count| *count = count.wrapping_add(1));
+        if lead {
+            self.lead().await;
+        }
+    }
+
+    /// R87 X.37.3, SL′: the appending seat settles the frames it appended on holders' behalf whose append's outcome is unknown,
+    /// before it appends anything more: `recover_append` fences the stand that appended them and answers the installed end, and
+    /// each frame landed exactly when its log position lies at or below it ([`HomeState::settle_unknown_behalf`]). Nothing
+    /// above that end is appended meanwhile, so the answer is the frames' own. Returns `false`, keeping every slot outstanding
+    /// and every holder held, while the recovery does not answer: the next lead tries again, and a successor home relearns
+    /// the slots from its data stream (X.37.2). Home never reads a holder's stream back on its behalf.
+    pub(super) async fn settle_unknown(&self) -> bool {
+        let first = {
+            let state = self.lock();
+            state.unknown_behalf.iter().flat_map(|unknown| unknown.lsns.iter().copied()).min()
+        };
+        let Some(first) = first else { return true };
+        let end = match self.log.recover_append(first).await {
+            Ok(Some(recovered)) => recovered.end,
+            Ok(None) => {
+                tracing::warn!(first = first.0, "Home's log cannot settle an unknown append it made on a holder's behalf");
+                return false;
+            }
+            Err(error) => {
+                tracing::warn!(%error, first = first.0, "Home could not settle an unknown append it made on a holder's behalf");
+                return false;
+            }
+        };
+        let pushed = {
+            let mut state = self.lock();
+            // What landed may be what an owed frame waited on, and what did not is owed again: the leader drains both.
+            let pushed = state.settle_unknown_behalf(end);
+            self.queue_due(&mut state);
+            pushed
         };
         self.globals_committed.send_modify(|count| *count = count.wrapping_add(1));
         if pushed {
             self.pushed.send_modify(|count| *count = count.wrapping_add(1));
         }
-        if lead {
-            self.lead().await;
-        }
+        true
     }
 
     /// The restorable floor in force on home's own database, which the root home publishes records

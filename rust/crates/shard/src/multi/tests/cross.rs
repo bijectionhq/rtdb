@@ -427,11 +427,13 @@ async fn an_unreadable_coordinator_keeps_its_xact_pending_until_its_decision_is_
 }
 
 /// Home's log that loses the answer of its first append holding a participant's copy: the append lands (`lands`) or
-/// not, and home learns neither.
+/// not, and home learns neither at the append. Its SL′ recovery does not answer the append's own attempt either
+/// (`unanswered`); the appender's next one fences and answers the installed end (R87 X.37.3).
 struct LosesCopy {
     inner: Arc<MemoryHomeLog>,
     lands: bool,
     armed: std::sync::atomic::AtomicBool,
+    unanswered: std::sync::atomic::AtomicBool,
 }
 
 #[async_trait::async_trait]
@@ -454,13 +456,24 @@ impl HomeLog for LosesCopy {
     }
 
     async fn stream_end(&self, shard: ShardId, after: Version) -> Result<Vec<CommittedFrame>> { self.inner.stream_end(shard, after).await }
+
+    async fn recover_append(&self, _first: logkeeper_contract::Lsn) -> Result<Option<crate::owner::home::log::RecoveredAppend>> {
+        if self.unanswered.swap(false, std::sync::atomic::Ordering::SeqCst) {
+            return Err(Anomaly::from_code(super::TEST_LOST_APPEND, "The recovery's answer was lost too"));
+        }
+        let end = logkeeper_contract::Lsn(self.inner.next().0.saturating_sub(1));
+        Ok(Some(crate::owner::home::log::RecoveredAppend { end, appended: None }))
+    }
 }
 
 /// A database whose home log loses its first copy's answer, and the transaction shard 1 coordinates over itself and
 /// home, committed with home's share.
 async fn lost_copy(lands: bool) -> (Database, ShardGrant) {
     let inner = Arc::new(MemoryHomeLog::starting_at(logkeeper_contract::Lsn(1)));
-    let log = Arc::new(LosesCopy { inner: Arc::clone(&inner), lands, armed: std::sync::atomic::AtomicBool::new(true) });
+    let log = Arc::new(LosesCopy {
+        inner: Arc::clone(&inner), lands, armed: std::sync::atomic::AtomicBool::new(true),
+        unanswered: std::sync::atomic::AtomicBool::new(true),
+    });
     let home = Home::new(log as Arc<dyn HomeLog>, rtdb_history::frame_header::FrameCoordinates::default(), HOME_EPOCH, Version(0), DbHead::genesis([1; 16]));
     let database = Database::over(home, inner);
     database.home.place(vec![quarter(0x40)], PARTICIPANT, 1).await.unwrap();
@@ -479,10 +492,10 @@ async fn copied(database: &Database, v: Version) {
     }).await.expect("every participant copies its transaction without a reseat");
 }
 
-/// A copy whose append's answer was lost but which landed is read back, once home's own Mark made the log's end
-/// final, and is never appended twice.
+/// A copy whose append's answer was lost but which landed is settled by home's own SL′ recovery at the installed end,
+/// never by reading the participant's stream back, and is never appended twice (R87 X.37.3).
 #[tokio::test]
-async fn a_lost_copy_that_landed_is_read_back_without_a_reseat() {
+async fn a_lost_copy_that_landed_is_settled_by_the_seat_s_recovery_without_a_reseat() {
     let (database, grant) = lost_copy(true).await;
     copied(&database, grant.version).await;
     let copies: Vec<u32> = cross_frames(&database).into_iter()
@@ -494,9 +507,10 @@ async fn a_lost_copy_that_landed_is_read_back_without_a_reseat() {
         "the participant folds the copy home read back");
 }
 
-/// A copy whose append's answer was lost and which did not land is owed again and lands once.
+/// A copy whose append's answer was lost and which did not land is owed again at its slot once home's own SL′ recovery
+/// answers, and lands once (R87 X.37.3).
 #[tokio::test]
-async fn a_lost_copy_that_did_not_land_is_appended_again_without_a_reseat() {
+async fn a_lost_copy_that_did_not_land_is_appended_again_once_the_seat_s_recovery_answers() {
     let (database, grant) = lost_copy(false).await;
     copied(&database, grant.version).await;
     let copies = cross_frames(&database).into_iter()

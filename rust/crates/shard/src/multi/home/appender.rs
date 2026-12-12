@@ -29,6 +29,15 @@ impl Home {
         }
         let mut control_just_ran = false;
         loop {
+            // R87 X.37.3, SL′: an append made on a holder's behalf whose outcome is unknown is settled by this seat's own
+            // recovery before anything more is appended, so the installed end it answers is that append's own.
+            let unknown = !self.lock().unknown_behalf.is_empty();
+            if unknown && !self.settle_unknown().await {
+                let mut state = self.lock();
+                state.appending = false;
+                self.idle.notify_waiters();
+                return;
+            }
             let round = {
                 let mut state = self.lock();
                 if (!control_just_ran || state.queue.is_empty()) && state.control_ready() {
@@ -231,15 +240,22 @@ impl Home {
                 let mut lost = false;
                 {
                     let mut state = self.lock();
-                    // Each stream's head before the group: where home reads a lost ending back from.
+                    // Each stream's head before the group: where home reads its own lost frame back from.
                     let before: BTreeMap<ShardId, Version> = accepted.iter()
                         .map(|(batch, _)| (batch.shard, state.streams.get(&batch.shard).copied().unwrap_or(Version(0)))).collect();
+                    // R87 X.37.3, SL′: a frame appended on a holder's behalf keeps its slot outstanding and its holder
+                    // held, owed nothing again, until this seat's own recovery settles it ([`Home::settle_unknown`]), at
+                    // the lead's next turn. Home never reads the holder's stream back.
+                    for (index, (batch, _)) in accepted.iter().enumerate().filter(|(index, _)| behalf[*index]) {
+                        let lsns = frames.iter().enumerate().filter(|(_, frame)| frame.1 == index)
+                            .map(|(offset, _)| Lsn(first.0 + offset as u64)).collect();
+                        state.unknown_behalf.push(UnknownBehalf { batch: batch.clone(), lsns });
+                    }
                     for (version, index, record, sections, _, _, placed_tables, _, _) in &frames {
-                        let shard = accepted[*index].0.shard;
                         if behalf[*index] {
-                            state.xacts.refused(shard, record, before.get(&shard).copied());
-                            lost |= matches!(record, Record::Shard(ShardRecord::Copy { .. }));
+                            continue;
                         }
+                        let shard = accepted[*index].0.shard;
                         let last = state.streams.entry(shard).or_insert(*version);
                         *last = (*last).max(*version);
                         state.appended = state.appended.max(*version);

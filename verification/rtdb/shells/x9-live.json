@@ -13,7 +13,7 @@
         "rust/crates/shard/src/multi/home/failover.rs"
       ],
       "require": {
-        "a successor's registration owes again, under its own epoch, the copies its dead seat was owed, so the X9 floor advances within the failover (SHARD-v2 §4 X6, X9)": "Record::Beacon\\s*\\|\\s*Record::Shard\\(rtdb_format::log_record::shard::ShardRecord::Copy\\s*\\{\\s*\\.\\.\\s*\\}\\)\\)\\);[\\s\\S]*?copies\\.extend\\([\\s\\S]*?state\\.xacts\\.refused\\(shard,\\s*record,\\s*None\\);\\s*\\}\\s*released\\s*\\};[\\s\\S]*?self\\.release\\(shard,\\s*&released\\);",
+        "a successor's registration owes again, under its own epoch, the copies its dead seat was owed, so the X9 floor advances within the failover (SHARD-v2 §4 X6, X9)": "Record::Beacon\\s*\\|\\s*Record::Shard\\(rtdb_format::log_record::shard::ShardRecord::Copy\\s*\\{\\s*\\.\\.\\s*\\}\\)\\)\\);[\\s\\S]*?copies\\.extend\\([\\s\\S]*?state\\.xacts\\.refused\\(shard,\\s*record\\);\\s*\\}\\s*released\\s*\\};[\\s\\S]*?self\\.release\\(shard,\\s*&released\\);",
         "the stall detector answers only the shards an open transaction waited on throughout a whole detection interval (SHARD-v2 §4 X9, §7)": "let\\s+before\\s*=\\s*self\\.waited_on\\(\\);[\\s\\S]*?tokio::time::sleep\\(detection\\)\\.await;\\s*let\\s+after\\s*=\\s*self\\.waited_on\\(\\);\\s*let\\s+stalled:\\s*BTreeSet<ShardId>\\s*=\\s*before\\.intersection\\(&after\\)"
       }
     },

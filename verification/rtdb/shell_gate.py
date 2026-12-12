@@ -14367,29 +14367,36 @@ class ShellTests(unittest.TestCase):
             ("self.stream_log(coordinator)",))
 
     def test_a_lost_or_refused_cross_shard_copy(self):
+        # R87 X.37.3: a refused copy is owed again; an on-behalf frame whose append's outcome is unknown is settled by the
+        # appending seat's own SL′ recovery at the installed end, never by reading the holder's stream back.
         shell = "lost-copy"
-        refused = "a refused copy is owed again at once at most IMMEDIATE_RETRIES times in a row, and a lost one waits for the read back"
-        recover = "a lost copy is read above its previous frontier and through the settled end (R87 SL′)"
+        refused = "a refused copy is owed again at once at most IMMEDIATE_RETRIES times in a row"
+        unknown = ("an on-behalf frame whose append's outcome is unknown keeps its slot outstanding and is owed nothing again "
+                   "until the seat's own settlement (R87 X.37.3)")
+        recovery = ("the seat's own SL′ recovery answers the installed end from the lowest unknown position, and settles nothing "
+                    "while it does not (R87 X.37.3)")
+        settles = ("an unknown on-behalf frame landed exactly at or below the installed end; one above it is owed again as a "
+                   "refused one, at its reserved slot (R87 X.37.3)")
         for law, original, replacement in (
             (refused, "*refusals <= IMMEDIATE_RETRIES", "true"),
-            (refused, "self.lost.insert((shard, Version(*v)), after);\n                false",
-             "self.owe(Owed { shard, v: Version(*v) });\n                false"),
+            (refused, "self.owe(Owed { shard, v });\n                self.retry_at_once(shard, v)", "self.retry_at_once(shard, v)"),
             ("an immediate retry budget of four", "const IMMEDIATE_RETRIES: u32 = 4;", "const IMMEDIATE_RETRIES: u32 = u32::MAX;"),
-            ("a lost copy is owed again only once the read back holds none and the participant has not copied the transaction",
-             "self.open.get(&v).is_some_and(|open| !open.copied.contains(&shard))", "true"),
             ("a participant takes no version until its copy landed",
              "(open.participants.contains(&shard) && !open.copied.contains(&shard)).then_some(v)",
-             "(open.participants.contains(&shard) && !self.lost.keys().any(|(lost, _)| *lost == shard)).then_some(v)"),
-            ("only a landed copy ends the transaction on its participant, clearing its lost and refused marks",
+             "(open.participants.contains(&shard) && false).then_some(v)"),
+            ("only a landed copy ends the transaction on its participant, clearing its refused mark",
              "self.refusals.remove(&(shard, v));\n                if let Some(open)", "if let Some(open)"),
-            (recover, "end: log.settled_end().await?,", "end: Lsn(u64::MAX),"),
-            (recover, ".stream_end_at(shard, after, settled_log.end)", ".stream_end_at(shard, state_head, settled_log.end)"),
-            ("home reconciles each lost copy with its own saved frontier and the settled prefix (R87 SL′)",
-             "reconcile(&settled, Pending::Copy { shard, v, after })", "reconcile(&settled, Pending::Copy { shard, v, after: v })"),
-            ("a copy whose append's outcome is lost is recorded with its stream's head before the group, and recovered",
-             "state.xacts.refused(shard, record, before.get(&shard).copied());", "state.xacts.refused(shard, record, Some(*version));"),
-            ("a copy whose append's outcome is lost is recorded with its stream's head before the group, and recovered",
-             "drop(runtime.spawn(async move { home.recover_lost().await }));", "drop(runtime);"),
+            (unknown, "                        if behalf[*index] {\n                            continue;\n                        }\n",
+             "                        if behalf[*index] {\n                            state.xacts.refused(accepted[*index].0.shard, record);\n                        }\n"),
+            (unknown, "state.unknown_behalf.push(UnknownBehalf { batch: batch.clone(), lsns });", "drop((batch, lsns));"),
+            ("the appender settles an unknown on-behalf append by its own recovery before it appends again (R87 X.37.3)",
+             "if unknown && !self.settle_unknown().await {", "if false {"),
+            (recovery, "unknown.lsns.iter().copied()).min()", "unknown.lsns.iter().copied()).max()"),
+            (recovery, "            Ok(None) => {\n                tracing::warn!(first = first.0,",
+             "            Ok(None) => Lsn(u64::MAX),\n            Ok(None) if false => {\n                tracing::warn!(first = first.0,"),
+            (settles, "if lsn > end {", "if lsn >= end {"),
+            (settles, "self.refuse_owed(&FrameBatch { frames: unlanded,", "self.refuse_owed(&FrameBatch { frames: Vec::new(),"),
+            (settles, "                self.land_xact(shard, &frame.record);\n                self.forwarded", "                self.forwarded"),
             ("a copy owed again takes a fresh version under the participant's epoch then",
              "self.take(state, seat, GlobalGate::Owner, &ask, false, &[])?[0].version", "behalf.v"),
         ):
@@ -14915,21 +14922,23 @@ class ShellTests(unittest.TestCase):
              "state.lost_globals.insert(*version, LostGlobal { after, placed_tables: placed_tables.clone() });\n                                lost = true;",
              "lost = true;"),
             ("home reads back each lost global of its own above its stream's head before the lost group, and recovers it",
-             ".stream_end_at(shard, after, settled_log.end)", ".stream_end_at(shard, Version(u64::MAX), settled_log.end)"),
+             ".stream_end_at(ShardId::HOME, after, settled_log.end)", ".stream_end_at(ShardId::HOME, Version(u64::MAX), settled_log.end)"),
             ("home reads back each lost global of its own above its stream's head before the lost group, and recovers it",
              "landed: frames.into_iter().find(|frame| frame.version == version),", "landed: None,"),
             ("home reconciles every lost global using its saved pre-append frontier",
              "(*version, lost.after)", "(*version, *version)"),
             ("home applies the reconciled global under the version it recovered",
-             "self.recovered_global(version, landed);", "self.recovered_global(version, None);"),
+             "self.recovered_global(version, landed),", "self.recovered_global(version, None),"),
             ("a recovered home global leaves the gate, and a landed one that ships joins the shipped list in version order",
              "if ships_to_shards(&frame.record, &frame.sections) && !self.globals", "if false && !self.globals"),
             ("a recovered home global leaves the gate, and a landed one that ships joins the shipped list in version order",
              "        self.settle_home([version]);\n    }\n\n    /// Records that `shard`'s stream holds", "    }\n\n    /// Records that `shard`'s stream holds"),
             ("a recovered home global leaves the gate, and a landed one that ships joins the shipped list in version order",
              "let at = self.globals.partition_point(|global| global.version < version);", "let at = self.globals.len();"),
-            ("home recovers its lost globals as it recovers its lost copies",
-             "state.xacts.lost().is_empty() && state.lost_globals.is_empty()", "state.xacts.lost().is_empty()"),
+            ("home recovers its lost globals, and leads its own SL′ settlement of an unknown on-behalf append (R87 X.37.3)",
+             "(state.lost_globals.is_empty(), !state.unknown_behalf.is_empty())", "(true, !state.unknown_behalf.is_empty())"),
+            ("home recovers its lost globals, and leads its own SL′ settlement of an unknown on-behalf append (R87 X.37.3)",
+             "state.control_ready() || !state.unknown_behalf.is_empty())", "state.control_ready())"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -15029,7 +15038,7 @@ class ShellTests(unittest.TestCase):
             ("Ok(RunningShard::spawn(writer, home, seat.database, Some(Flushing {",))
         reowed = "a successor's registration owes again, under its own epoch, the copies its dead seat was owed, so the X9 floor advances within the failover (SHARD-v2 §4 X6, X9)"
         for original, mutant in (
-            ("state.xacts.refused(shard, record, None);", "let _ = record;"),
+            ("state.xacts.refused(shard, record);", "let _ = record;"),
             ("Record::Beacon | Record::Shard(rtdb_format::log_record::shard::ShardRecord::Copy { .. })", "Record::Beacon"),
             ("copies.extend(batch.frames.iter().map(|frame| frame.record.clone()));", ""),
         ):
@@ -15632,8 +15641,8 @@ class ShellTests(unittest.TestCase):
              'if coordinates.stream == FrameStream::Home {',
              'if coordinates.stream != FrameStream::Home {'),
             ('lost globals read back only from the Home stream',
-             'Pending::Global { after, .. } => (ShardId::HOME, after),',
-             'Pending::Global { after, .. } => (ShardId(FrameStream::CONTROL_ORDINAL), after),'),
+             '.stream_end_at(ShardId::HOME, after, settled_log.end)',
+             '.stream_end_at(ShardId(FrameStream::CONTROL_ORDINAL), after, settled_log.end)'),
             ('a stream round reports only the requested shard frontier',
              'Ok(StreamRound { head: state.streams.get(&shard).copied() })',
              'Ok(StreamRound { head: Some(state.sequencer.last()) })'),

@@ -1,10 +1,10 @@
-//! Reconciles a lost append against the authoritative settled log prefix.
+//! Reconciles a lost append of home's own stream against the authoritative settled log prefix.
+//!
+//! Only home's own gating frames are read back here (V6). A frame home appended on a holder's behalf is never read back from
+//! the holder's stream: its outcome is the appending seat's SL′ settlement (R87 X.37.3, `Home::settle_unknown_behalf`).
 
 use logkeeper_contract::Lsn;
-use rtdb_format::log_record::{
-    Record,
-    shard::{ShardId, ShardRecord},
-};
+use rtdb_format::log_record::shard::ShardId;
 use rtdb_value::{coord::Version, error::Result};
 
 use crate::{CommittedFrame, owner::home::log::HomeLog};
@@ -23,24 +23,13 @@ impl<'a> SettledLog<'a> {
     }
 }
 
-pub(super) enum Pending {
-    Copy {
-        shard: ShardId,
-        v: Version,
-        after: Version,
-    },
-    Global {
-        version: Version,
-        after: Version,
-    },
+/// Home's own frame at `version` whose append's outcome was lost, with home's stream head before its group.
+pub(super) struct Pending {
+    pub(super) version: Version,
+    pub(super) after: Version,
 }
 
 pub(super) enum Reconciliation {
-    Copy {
-        shard: ShardId,
-        v: Version,
-        landed: Option<CommittedFrame>,
-    },
     Global {
         version: Version,
         landed: Option<CommittedFrame>,
@@ -49,35 +38,22 @@ pub(super) enum Reconciliation {
 }
 
 pub(super) async fn reconcile(settled_log: &SettledLog<'_>, pending: Pending) -> Reconciliation {
-    let (shard, after) = match pending {
-        Pending::Copy { shard, after, .. } => (shard, after),
-        Pending::Global { after, .. } => (ShardId::HOME, after),
-    };
+    let Pending { version, after } = pending;
     let frames = match settled_log
         .log
-        .stream_end_at(shard, after, settled_log.end)
+        .stream_end_at(ShardId::HOME, after, settled_log.end)
         .await
     {
         Ok(frames) => frames,
         // A log that reads no stream back holds only what its appends answered.
         Err(error) if crate::is_unsupported(&error) => Vec::new(),
         Err(error) => {
-            tracing::warn!(%error, shard = shard.0, "Home could not read back a lost append");
+            tracing::warn!(%error, "Home could not read back a lost append of its own stream");
             return Reconciliation::Unresolved;
         }
     };
-    match pending {
-        Pending::Copy { shard, v, .. } => Reconciliation::Copy {
-            shard,
-            v,
-            landed: frames.into_iter().find(|frame| {
-                matches!(&frame.record,
-                Record::Shard(ShardRecord::Copy { v: at, .. }) if *at == v.0)
-            }),
-        },
-        Pending::Global { version, .. } => Reconciliation::Global {
-            version,
-            landed: frames.into_iter().find(|frame| frame.version == version),
-        },
+    Reconciliation::Global {
+        version,
+        landed: frames.into_iter().find(|frame| frame.version == version),
     }
 }

@@ -150,9 +150,6 @@ pub(crate) struct XactLedger {
     held_due: Vec<Owed>,
     /// The ends of transactions every participant copied, newest last.
     finished: BTreeMap<Version, XactEnd>,
-    /// The copies whose append's outcome home lost, each with its participant's stream head before that append: home
-    /// reads the stream back once a later append of its own made the log's end final ([`XactLedger::lost`]).
-    lost: BTreeMap<(ShardId, Version), Version>,
     /// How many times in a row home's check refused each owed copy.
     refusals: BTreeMap<(ShardId, Version), u32>,
     /// The scoped erases' `Xact`s that landed or were voided and whose ledger entries the masking mark has not passed (SHARD-v2
@@ -804,7 +801,6 @@ impl XactLedger {
             }
             ShardRecord::Copy { v, .. } => {
                 let v = Version(*v);
-                self.lost.remove(&(shard, v));
                 self.refusals.remove(&(shard, v));
                 if let Some(open) = self.open.get_mut(&v) {
                     open.copied.insert(shard);
@@ -876,21 +872,18 @@ impl XactLedger {
         }
     }
 
-    /// Records that home refused `record`, which it appended on `shard`'s behalf, or lost its append's outcome (`lost`,
-    /// with `after` the participant's stream head before that append): a refused copy is owed again, under the
-    /// participant's epoch then. A lost copy is not owed again, as it may have landed: it waits for home to read the
-    /// participant's stream back ([`XactLedger::lost`]). Returns whether a refused copy is retried at once, in home's
-    /// next group, rather than at the next landing, release or grant.
-    pub(crate) fn refused(&mut self, shard: ShardId, record: &Record, lost: Option<Version>) -> bool {
-        match (record, lost) {
-            (Record::Shard(ShardRecord::Copy { v, .. }), None) => {
+    /// Records that home refused `record`, which it appended on `shard`'s behalf, or that the holder's own SL′ settlement
+    /// answered it did not land: a refused copy is owed again, under the participant's epoch then. Returns whether it is
+    /// retried at once, in home's next group, rather than at the next landing, release or grant. A terminal whose append's
+    /// outcome is unknown never comes here: home does not read the holder's stream back on its behalf (R87 X.37.3); it stays
+    /// owed at its outstanding slot until the appending seat's SL′ recovery, or its successor's, answers
+    /// (`Home::settle_unknown_behalf`).
+    pub(crate) fn refused(&mut self, shard: ShardId, record: &Record) -> bool {
+        match record {
+            Record::Shard(ShardRecord::Copy { v, .. }) => {
                 let v = Version(*v);
                 self.owe(Owed { shard, v });
                 self.retry_at_once(shard, v)
-            }
-            (Record::Shard(ShardRecord::Copy { v, .. }), Some(after)) => {
-                self.lost.insert((shard, Version(*v)), after);
-                false
             }
             _ => false,
         }
@@ -902,22 +895,6 @@ impl XactLedger {
         let refusals = self.refusals.entry((shard, v)).or_default();
         *refusals = refusals.saturating_add(1);
         *refusals <= IMMEDIATE_RETRIES
-    }
-
-    /// The copies whose append's outcome home lost, as `(participant, v, stream head before the append)`: once a later
-    /// append of home's commits, the log's end is final for them, and home reads each participant's stream back above
-    /// that head.
-    pub(crate) fn lost(&self) -> Vec<(ShardId, Version, Version)> {
-        self.lost.iter().map(|(&(shard, v), &after)| (shard, v, after)).collect()
-    }
-
-    /// Records that `shard`'s stream, read back once its end was final, holds no copy of `v`: the lost append did not
-    /// land, and never will, so the copy is owed again. A copy that did land is recorded by [`XactLedger::landed`]
-    /// instead.
-    pub(crate) fn not_landed(&mut self, shard: ShardId, v: Version) {
-        if self.lost.remove(&(shard, v)).is_some() && self.open.get(&v).is_some_and(|open| !open.copied.contains(&shard)) {
-            self.owe(Owed { shard, v });
-        }
     }
 
     /// Opens the scoped erase at `v` (SHARD-v2 §5.1 K5) as [`Self::open`] opens a transaction, carrying `scope`: unlike any other
@@ -1595,42 +1572,21 @@ mod tests {
     }
 
     #[test]
-    fn a_refused_copy_is_owed_again_and_a_lost_one_waits_for_the_stream() {
+    fn a_refused_copy_is_owed_again_at_once_a_bounded_number_of_times() {
         let mut ledger = XactLedger::default();
         open(&mut ledger, 10, 1, &[0, 1]);
         ledger.landed(ShardId(1), &xact(10, XactOutcome::Refuse, &[(0, &[]), (1, &[])]));
         ledger.take_waiting();
         let refuse = Record::Shard(ShardRecord::Copy { v: 10, kind: CopyKind::Refuse });
-        assert!(!ledger.refused(ShardId(0), &refuse, Some(Version(12))));
-        assert!(ledger.take_waiting().is_empty(), "a lost copy may have landed");
-        assert_eq!(ledger.lost(), vec![(ShardId(0), Version(10), Version(12))]);
         for _ in 0..IMMEDIATE_RETRIES {
-            assert!(ledger.refused(ShardId(0), &refuse, None), "a refused copy is retried at once");
+            assert!(ledger.refused(ShardId(0), &refuse), "a refused copy is retried at once");
             assert_eq!(ledger.take_waiting(), vec![Owed { shard: ShardId(0), v: Version(10) }]);
         }
-        assert!(!ledger.refused(ShardId(0), &refuse, None), "a refusal that keeps recurring waits for the next landing");
+        assert!(!ledger.refused(ShardId(0), &refuse), "a refusal that keeps recurring waits for the next landing");
         assert_eq!(ledger.take_waiting(), vec![Owed { shard: ShardId(0), v: Version(10) }], "it stays owed");
-    }
-
-    /// A lost copy is decided by reading its participant's stream back once the log's end is final: one that landed
-    /// ends the transaction there, one that did not is owed again, and neither is appended twice.
-    #[test]
-    fn a_lost_copy_is_owed_again_only_once_the_stream_shows_it_did_not_land() {
-        let mut ledger = XactLedger::default();
-        open(&mut ledger, 10, 1, &[0, 1, 2]);
-        ledger.landed(ShardId(1), &xact(10, XactOutcome::Refuse, &[(0, &[]), (1, &[]), (2, &[])]));
-        ledger.take_waiting();
-        let refuse = Record::Shard(ShardRecord::Copy { v: 10, kind: CopyKind::Refuse });
-        ledger.refused(ShardId(0), &refuse, Some(Version(10)));
-        ledger.refused(ShardId(2), &refuse, Some(Version(11)));
-        assert!(ledger.holds(ShardId(0)) && ledger.holds(ShardId(2)), "a lost copy holds its participant");
-
+        assert!(ledger.holds(ShardId(0)), "a refused copy holds its participant until one lands");
         ledger.landed(ShardId(0), &refuse);
-        ledger.not_landed(ShardId(0), Version(10));
-        assert!(ledger.take_waiting().is_empty(), "the stream held it: it is not appended again");
-        ledger.not_landed(ShardId(2), Version(10));
-        assert_eq!(ledger.take_waiting(), vec![Owed { shard: ShardId(2), v: Version(10) }]);
-        assert!(ledger.lost().is_empty());
+        assert!(!ledger.holds(ShardId(0)), "the landed copy releases it");
     }
 
     fn unsettled(v: u64, held_at: u64, terminal_at: u64) -> held::UnsettledHold {

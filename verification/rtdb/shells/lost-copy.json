@@ -5,11 +5,13 @@
         "rust/crates/shard/src/multi/xacts.rs"
       ],
       "require": {
-        "a refused copy is owed again at once at most IMMEDIATE_RETRIES times in a row, and a lost one waits for the read back": "\\(Record::Shard\\(ShardRecord::Copy\\s*\\{\\s*v,\\s*\\.\\.\\s*\\}\\),\\s*None\\)\\s*=>\\s*\\{\\s*let\\s*v\\s*=\\s*Version\\(\\*v\\);\\s*self\\.owe\\(Owed\\s*\\{\\s*shard,\\s*v\\s*\\}\\);\\s*self\\.retry_at_once\\(shard,\\s*v\\)\\s*\\}\\s*\\(Record::Shard\\(ShardRecord::Copy\\s*\\{\\s*v,\\s*\\.\\.\\s*\\}\\),\\s*Some\\(after\\)\\)\\s*=>\\s*\\{\\s*self\\.lost\\.insert\\(\\(shard,\\s*Version\\(\\*v\\)\\),\\s*after\\);\\s*false\\s*\\}[\\s\\S]*?fn retry_at_once\\(&mut self, shard: ShardId, v: Version\\) -> bool \\{\\s*let\\s*refusals\\s*=\\s*self\\.refusals\\.entry\\(\\(shard,\\s*v\\)\\)\\.or_default\\(\\);\\s*\\*refusals\\s*=\\s*refusals\\.saturating_add\\(1\\);\\s*\\*refusals\\s*<=\\s*IMMEDIATE_RETRIES\\s*\\}",
+        "a refused copy is owed again at once at most IMMEDIATE_RETRIES times in a row": "pub\\(crate\\) fn refused\\(&mut self, shard: ShardId, record: &Record\\) -> bool \\{\\s*match record \\{\\s*Record::Shard\\(ShardRecord::Copy\\s*\\{\\s*v,\\s*\\.\\.\\s*\\}\\)\\s*=>\\s*\\{\\s*let\\s*v\\s*=\\s*Version\\(\\*v\\);\\s*self\\.owe\\(Owed\\s*\\{\\s*shard,\\s*v\\s*\\}\\);\\s*self\\.retry_at_once\\(shard,\\s*v\\)\\s*\\}\\s*_\\s*=>\\s*false,\\s*\\}\\s*\\}[\\s\\S]*?fn retry_at_once\\(&mut self, shard: ShardId, v: Version\\) -> bool \\{\\s*let\\s*refusals\\s*=\\s*self\\.refusals\\.entry\\(\\(shard,\\s*v\\)\\)\\.or_default\\(\\);\\s*\\*refusals\\s*=\\s*refusals\\.saturating_add\\(1\\);\\s*\\*refusals\\s*<=\\s*IMMEDIATE_RETRIES\\s*\\}",
         "an immediate retry budget of four": "const\\s*IMMEDIATE_RETRIES:\\s*u32\\s*=\\s*4;",
-        "a lost copy is owed again only once the read back holds none and the participant has not copied the transaction": "if\\s*self\\.lost\\.remove\\(\\&\\(shard,\\s*v\\)\\)\\.is_some\\(\\)\\s*\\&\\&\\s*self\\.open\\.get\\(\\&v\\)\\.is_some_and\\(\\|open\\|\\s*!open\\.copied\\.contains\\(\\&shard\\)\\)\\s*\\{\\s*self\\.owe\\(Owed\\s*\\{\\s*shard,\\s*v\\s*\\}\\);\\s*\\}",
         "a participant takes no version until its copy landed": "pub\\(crate\\) fn held_behind\\([\\s\\S]*?self\\.open\\.iter\\(\\)\\.find_map\\(\\|\\(&v, open\\)\\| \\{\\s*\\(open\\.participants\\.contains\\(&shard\\) && !open\\.copied\\.contains\\(&shard\\)\\)\\.then_some\\(v\\)",
-        "only a landed copy ends the transaction on its participant, clearing its lost and refused marks": "ShardRecord::Copy\\s*\\{\\s*v,\\s*\\.\\.\\s*\\}\\s*=>\\s*\\{\\s*let\\s*v\\s*=\\s*Version\\(\\*v\\);\\s*self\\.lost\\.remove\\(\\&\\(shard,\\s*v\\)\\);\\s*self\\.refusals\\.remove\\(\\&\\(shard,\\s*v\\)\\);\\s*if\\s*let\\s*Some\\(open\\)\\s*=\\s*self\\.open\\.get_mut\\(\\&v\\)\\s*\\{\\s*open\\.copied\\.insert\\(shard\\);\\s*\\}\\s*self\\.close\\(v\\);\\s*true\\s*\\}"
+        "only a landed copy ends the transaction on its participant, clearing its refused mark": "ShardRecord::Copy\\s*\\{\\s*v,\\s*\\.\\.\\s*\\}\\s*=>\\s*\\{\\s*let\\s*v\\s*=\\s*Version\\(\\*v\\);\\s*self\\.refusals\\.remove\\(\\&\\(shard,\\s*v\\)\\);\\s*if\\s*let\\s*Some\\(open\\)\\s*=\\s*self\\.open\\.get_mut\\(\\&v\\)\\s*\\{\\s*open\\.copied\\.insert\\(shard\\);\\s*\\}\\s*self\\.close\\(v\\);\\s*true\\s*\\}"
+      },
+      "forbid": {
+        "home never records a lost copy to read its holder's stream back (R87 X.37.3)": "fn\\s+not_landed\\b|\\blost:\\s*BTreeMap<\\(ShardId,\\s*Version\\),\\s*Version>"
       }
     },
     {
@@ -17,7 +19,9 @@
         "rust/crates/shard/src/multi/home.rs"
       ],
       "require": {
-        "a copy owed again takes a fresh version under the participant's epoch then": "Some\\(epoch\\)\\s*=>\\s*epoch,[\\s\\S]*?let\\s*seat\\s*=\\s*Seat\\s*\\{\\s*shard,\\s*epoch\\s*\\};\\s*let\\s*ask\\s*=\\s*\\[GrantRequest::observed\\(state\\.previous\\.unwrap_or\\(Timestamp::MIN\\),\\s*false\\)\\];\\s*let\\s*version\\s*=\\s*self\\.take\\(state,\\s*seat,\\s*GlobalGate::Owner,\\s*\\&ask,\\s*false,\\s*\\&\\[\\]\\)\\?\\[0\\]\\.version;"
+        "a copy owed again takes a fresh version under the participant's epoch then": "Some\\(epoch\\)\\s*=>\\s*epoch,[\\s\\S]*?let\\s*seat\\s*=\\s*Seat\\s*\\{\\s*shard,\\s*epoch\\s*\\};\\s*let\\s*ask\\s*=\\s*\\[GrantRequest::observed\\(state\\.previous\\.unwrap_or\\(Timestamp::MIN\\),\\s*false\\)\\];\\s*let\\s*version\\s*=\\s*self\\.take\\(state,\\s*seat,\\s*GlobalGate::Owner,\\s*\\&ask,\\s*false,\\s*\\&\\[\\]\\)\\?\\[0\\]\\.version;",
+        "the seat's own SL′ recovery answers the installed end from the lowest unknown position, and settles nothing while it does not (R87 X.37.3)": "state\\.unknown_behalf\\.iter\\(\\)\\.flat_map\\(\\|unknown\\|\\s*unknown\\.lsns\\.iter\\(\\)\\.copied\\(\\)\\)\\.min\\(\\)[\\s\\S]*?let\\s*end\\s*=\\s*match\\s*self\\.log\\.recover_append\\(first\\)\\.await\\s*\\{\\s*Ok\\(Some\\(recovered\\)\\)\\s*=>\\s*recovered\\.end,\\s*Ok\\(None\\)\\s*=>\\s*\\{[^{}]*?return\\s*false;\\s*\\}\\s*Err\\(error\\)\\s*=>\\s*\\{[^{}]*?return\\s*false;\\s*\\}\\s*\\};",
+        "an unknown on-behalf frame landed exactly at or below the installed end; one above it is owed again as a refused one, at its reserved slot (R87 X.37.3)": "for\\s*UnknownBehalf\\s*\\{\\s*batch,\\s*lsns\\s*\\}\\s*in\\s*std::mem::take\\(&mut\\s*self\\.unknown_behalf\\)\\s*\\{[\\s\\S]*?if\\s*lsn\\s*>\\s*end\\s*\\{\\s*unlanded\\.push\\(frame\\.clone\\(\\)\\);\\s*continue;\\s*\\}[\\s\\S]*?self\\.passed\\(shard,\\s*frame\\.version\\);\\s*self\\.land_xact\\(shard,\\s*&frame\\.record\\);[\\s\\S]*?let\\s*\\(released,\\s*_\\)\\s*=\\s*self\\.refuse_owed\\(&FrameBatch\\s*\\{\\s*frames:\\s*unlanded,"
       }
     },
     {
@@ -25,23 +29,16 @@
         "rust/crates/shard/src/multi/home/appender.rs"
       ],
       "require": {
-        "a copy whose append's outcome is lost is recorded with its stream's head before the group, and recovered": "let\\s+before:\\s*BTreeMap<ShardId,\\s*Version>\\s*=\\s*accepted\\.iter\\(\\)\\s*\\.map\\(\\|\\(batch,\\s*_\\)\\|\\s*\\(batch\\.shard,\\s*state\\.streams\\.get\\(\\&batch\\.shard\\)\\.copied\\(\\)\\.unwrap_or\\(Version\\(0\\)\\)\\)\\)\\.collect\\(\\);[\\s\\S]*?state\\.xacts\\.refused\\(shard,\\s*record,\\s*before\\.get\\(\\&shard\\)\\.copied\\(\\)\\);[\\s\\S]*?drop\\(runtime\\.spawn\\(async\\s+move\\s*\\{\\s*home\\.recover_lost\\(\\)\\.await\\s*\\}\\)\\);"
+        "an on-behalf frame whose append's outcome is unknown keeps its slot outstanding and is owed nothing again until the seat's own settlement (R87 X.37.3)": "for\\s*\\(index,\\s*\\(batch,\\s*_\\)\\)\\s*in\\s*accepted\\.iter\\(\\)\\.enumerate\\(\\)\\.filter\\(\\|\\(index,\\s*_\\)\\|\\s*behalf\\[\\*index\\]\\)\\s*\\{[\\s\\S]*?state\\.unknown_behalf\\.push\\(UnknownBehalf\\s*\\{\\s*batch:\\s*batch\\.clone\\(\\),\\s*lsns\\s*\\}\\);\\s*\\}\\s*for\\s*\\([^)]*\\)\\s*in\\s*&frames\\s*\\{\\s*if\\s*behalf\\[\\*index\\]\\s*\\{\\s*continue;\\s*\\}",
+        "the appender settles an unknown on-behalf append by its own recovery before it appends again (R87 X.37.3)": "loop\\s*\\{[^{}]*?let\\s*unknown\\s*=\\s*!self\\.lock\\(\\)\\.unknown_behalf\\.is_empty\\(\\);\\s*if\\s*unknown\\s*&&\\s*!self\\.settle_unknown\\(\\)\\.await\\s*\\{\\s*let\\s*mut\\s*state\\s*=\\s*self\\.lock\\(\\);\\s*state\\.appending\\s*=\\s*false;\\s*self\\.idle\\.notify_waiters\\(\\);\\s*return;\\s*\\}"
       }
     },
     {
       "paths": [
         "rust/crates/shard/src/multi/lost_xact.rs"
       ],
-      "require": {
-        "a lost copy is read above its previous frontier and through the settled end (R87 SL\u2032)": "end:\\s+log\\.settled_end\\(\\)\\.await\\?,[\\s\\S]*?Pending::Copy\\s+\\{\\s+shard,\\s+after,\\s+\\.\\.\\s+\\}\\s+=>\\s+\\(shard,\\s+after\\),[\\s\\S]*?\\.stream_end_at\\(shard,\\s+after,\\s+settled_log\\.end\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/home.rs"
-      ],
-      "require": {
-        "home reconciles each lost copy with its own saved frontier and the settled prefix (R87 SL\u2032)": "let\\s+settled\\s+=\\s+match\\s+SettledLog::read\\(self\\.log\\.as_ref\\(\\)\\)\\.await\\s+\\{[\\s\\S]*?let\\s+lost\\s+=\\s+self\\.lock\\(\\)\\.xacts\\.lost\\(\\);\\s+for\\s+\\(shard,\\s+v,\\s+after\\)\\s+in\\s+lost\\s+\\{\\s+let\\s+outcome\\s+=\\s+reconcile\\(\\&settled,\\s+Pending::Copy\\s+\\{\\s+shard,\\s+v,\\s+after\\s+\\}\\)\\.await;\\s+pushed\\s+\\|=\\s+self\\.lock\\(\\)\\.apply_reconciliation\\(outcome\\);"
+      "forbid": {
+        "home reads back only its own stream, never a holder's (R87 X.37.3)": "ShardRecord::Copy|Pending::Copy"
       }
     }
   ]

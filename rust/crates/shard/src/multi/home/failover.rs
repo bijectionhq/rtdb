@@ -548,7 +548,7 @@ impl Home {
                 });
             }
             for record in &copies {
-                state.xacts.refused(shard, record, None);
+                state.xacts.refused(shard, record);
             }
             released
         };
