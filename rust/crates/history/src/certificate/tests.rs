@@ -781,7 +781,7 @@ fn a_placement_mark_authenticates_the_boundary_from_its_own_home() {
 
 fn span(world: &World, cells: CellRange) -> TenancyLeaf {
     TenancyLeaf {
-        cells, participant: [1; 32], tenure: 40, decision: [2; 32],
+        cells, family: FamilyId([1; 32]), participant: [1; 32], tenure: 40, decision: [2; 32],
         seated_database: world.rows[0].database, seated_marker: 0, claims_required: true,
     }
 }
@@ -789,7 +789,10 @@ fn span(world: &World, cells: CellRange) -> TenancyLeaf {
 #[test]
 fn tenancy_certificate_clips_one_span_to_two_owners_and_checks_the_incarnation() {
     let mut world = World::new();
-    let cells = CellRange { start: TOP - 10, end: Some(TOP + 10) };
+    let split = TOP + 5;
+    world.tiling[0].end = Some(split);
+    world.tiling[1].start = split;
+    let cells = CellRange { start: TOP, end: Some(TOP + 10) };
     let span = span(&world, cells);
     let inherited = TenancyLeaf {
         cells: CellRange { start: TOP + 11, end: Some(TOP + 20) },
@@ -804,8 +807,8 @@ fn tenancy_certificate_clips_one_span_to_two_owners_and_checks_the_incarnation()
     let mut cert = world.certificate(55);
     cert.at_version.leaves.remove(0);
     cert.at_version.proof = prove(&world.trail(), 1, 1);
-    let selected = Selection { tables: vec![7], windows: vec![CellRange { start: TOP - 1, end: Some(TOP + 15) }] };
-    let check = |cert: &Certificate| verify(cert, database(HOME), 55, &selected, &ReadKind::Tenancy, &mut ClientState::default());
+    let selected = Selection { tables: vec![7], windows: vec![CellRange { start: TOP + 4, end: Some(TOP + 15) }] };
+    let check = |cert: &Certificate| verify(cert, database(HOME), 55, &selected, &ReadKind::Tenancy { family: span.family }, &mut ClientState::default());
     assert_eq!(check(&cert), Err(Invalid::Tenancy));
 
     cert.tenancy = Some(TenancyProof { proof: prove(&leaves, 0, 1), leaves: vec![span] });
@@ -815,13 +818,41 @@ fn tenancy_certificate_clips_one_span_to_two_owners_and_checks_the_incarnation()
     let verified = check(&cert).unwrap();
     assert_eq!(verified.tenancy, vec![
         VerifiedTenancy { span, seated: true, owners: vec![
-            TenancyOwner { shard: 0, epoch: 0, cells: vec![CellRange { start: TOP - 1, end: Some(TOP) }] },
-            TenancyOwner { shard: 2, epoch: 3, cells: vec![CellRange { start: TOP, end: Some(TOP + 10) }] },
+            TenancyOwner { shard: 0, epoch: 0, cells: vec![CellRange { start: TOP + 4, end: Some(split) }] },
+            TenancyOwner { shard: 2, epoch: 3, cells: vec![CellRange { start: split, end: Some(TOP + 10) }] },
         ] },
         VerifiedTenancy { span: inherited, seated: false, owners: vec![
             TenancyOwner { shard: 2, epoch: 3, cells: vec![CellRange { start: TOP + 11, end: Some(TOP + 15) }] },
         ] },
     ]);
+}
+
+#[test]
+fn tenancy_proofs_accept_overlapping_neighbours_and_return_only_the_requested_family() {
+    let world = World::new();
+    let window = CellRange { start: 5, end: Some(12) };
+    let seat = span(&world, CellRange { start: 4, end: Some(15) });
+    let earlier = TenancyLeaf { family: FamilyId([0; 32]), cells: CellRange { start: 7, end: Some(20) }, ..seat };
+    let later = TenancyLeaf { family: FamilyId([2; 32]), cells: CellRange { start: 0, end: Some(18) }, ..seat };
+    let leaves = [earlier, seat, later];
+    let encoded = seat.encode();
+    assert_eq!(encoded.len(), 146);
+    assert_eq!(&encoded[17..49], &seat.family.0);
+    assert_eq!(TenancyLeaf::decode(&encoded), Some(seat));
+    let old: Vec<_> = encoded[..17].iter().chain(&encoded[49..]).copied().collect();
+    assert!(TenancyLeaf::decode(&old).is_none());
+    let placement = PlacementProof { proof: prove(&world.tiling, 0, 1), leaves: world.tiling[..1].to_vec() };
+    let epochs = [(0, 0)].into();
+    let check = |leaves: &[TenancyLeaf], first, count, family| {
+        let run = TenancyProof { proof: prove(leaves, first, count), leaves: leaves[first..first + count].to_vec() };
+        tenancy_at(Some(&run), Some(tree_of(leaves)), &placement, &epochs, &[window], family, 55, database(HOME), 0)
+    };
+    assert_eq!(check(&leaves, 0, 3, seat.family).unwrap()[0].span, seat);
+    assert_eq!(check(&leaves, 0, 3, seat.family).unwrap().len(), 1);
+    assert!(check(&leaves, 0, 1, seat.family).is_none());
+    assert!(check(&[earlier, later], 0, 2, seat.family).unwrap().is_empty());
+    assert!(check(&[seat, earlier, later], 0, 3, seat.family).is_none());
+    assert!(check(&[seat, TenancyLeaf { family: seat.family, ..earlier }], 0, 2, seat.family).is_none());
 }
 
 #[test]
@@ -852,7 +883,7 @@ fn tenancy_feed_proves_all_crossed_steps_before_ignoring_nonintersecting_edits()
 fn owner_tenancy_pages_prove_a_clipped_seat_across_only_unrelated_edits() {
     let mut world = World::new();
     let other = CellRange { start: 5, end: Some(10) };
-    let seated = span(&world, CellRange { start: TOP - 1, end: Some(TOP + 10) });
+    let seated = span(&world, CellRange { start: TOP, end: Some(TOP + 10) });
     let spans = [span(&world, other), seated];
     let root = tree_of(&spans);
     let base = world.trail()[0];
@@ -861,7 +892,7 @@ fn owner_tenancy_pages_prove_a_clipped_seat_across_only_unrelated_edits() {
         TrailLeaf { version: 45, kind: TrailKind::Tenancy { changed: other }, tenancy: Some(root), ..base },
     ]);
     let select = |end| Selection { tables: vec![7], windows: vec![CellRange { start: TOP, end: Some(end) }] };
-    let expected = OwnerTenancy { participant: seated.participant, tenure: seated.tenure };
+    let expected = OwnerTenancy { family: seated.family, participant: seated.participant, tenure: seated.tenure };
     let check = |proof: &Certificate, after, end, tenancy| verify(
         proof, database(HOME), 55, &select(end), &ReadKind::OwnerPage { after, owner: 2, witness: None, tenancy: Some(tenancy) },
         &mut ClientState::default(),

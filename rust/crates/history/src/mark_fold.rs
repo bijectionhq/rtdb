@@ -17,7 +17,7 @@
 //! - `tables`: the placed tables, by oid.
 //! - `undone`: the retained undone version intervals `(cap_version, marker_version]`, by `cap_version`.
 
-use rtdb_value::{cell::CellRange, coord::Lsn};
+use rtdb_value::{cell::CellRange, coord::Lsn, place::{FamilyId, FamilyKey}};
 
 use crate::frame_header::mark_fold_digest;
 use crate::merkle::{Hash, Peaks, TreeRoot, leaf_hash};
@@ -297,10 +297,11 @@ impl FoldLeaf for TrailLeaf {
     }
 }
 
-/// A tenancy span in the authenticated cell order, with only server-computed participant and decision digests.
+/// A tenancy span in family-major order, with identities represented by digests.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct TenancyLeaf {
     pub cells: CellRange,
+    pub family: FamilyId,
     pub participant: Hash,
     pub tenure: u64,
     pub decision: Hash,
@@ -310,12 +311,19 @@ pub struct TenancyLeaf {
     pub claims_required: bool,
 }
 
+impl TenancyLeaf {
+    pub fn family_key(&self) -> FamilyKey {
+        FamilyKey { prefix: ((self.cells.start >> 32) as u32).to_be_bytes(), family: self.family }
+    }
+}
+
 impl FoldLeaf for TenancyLeaf {
-    const DOMAIN: &'static [u8] = b"rtdb/mark-fold/tenancy/v1\0";
+    const DOMAIN: &'static [u8] = b"rtdb/mark-fold/tenancy/v2\0";
 
     fn encode(&self) -> Vec<u8> {
-        let mut bytes = Vec::with_capacity(114);
+        let mut bytes = Vec::with_capacity(146);
         encode_cell_range(&mut bytes, self.cells);
+        bytes.extend(self.family.0);
         bytes.extend(self.participant);
         bytes.extend(self.tenure.to_be_bytes());
         bytes.extend(self.decision);
@@ -327,6 +335,7 @@ impl FoldLeaf for TenancyLeaf {
 
     fn decode(mut bytes: &[u8]) -> Option<Self> {
         let cells = decode_cell_range(&mut bytes)?;
+        let family = FamilyId(take(&mut bytes)?);
         let participant = take(&mut bytes)?;
         let tenure = u64::from_be_bytes(take(&mut bytes)?);
         let decision = take(&mut bytes)?;
@@ -338,7 +347,7 @@ impl FoldLeaf for TenancyLeaf {
             _ => return None,
         };
         (bytes.is_empty() && tenure > 0).then_some(Self {
-            cells, participant, tenure, decision, seated_database, seated_marker, claims_required,
+            cells, family, participant, tenure, decision, seated_database, seated_marker, claims_required,
         })
     }
 }

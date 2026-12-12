@@ -4402,10 +4402,10 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - files: `rust/crates/fold-persisted/src/history/tenancy.rs`, `rust/crates/history/src/{certificate.rs,mark_fold.rs}`, `rust/crates/typed/src/tenancy.rs`.
 - obligation: Two distinct sliced families that map to the same physical cell prefix cannot observe or replace one another's tenancy.
   Their authenticated span evidence must admit the same retile operations as distinct families whose prefixes differ.
-- maps-to: NOTE-rev3 §A.1 scope, SL2, SP1′ and step 3′.
-- mutation-controls: Key tenancy only by the four-byte prefix or accept the other family's tenancy proof.
-- activation dependency: The current register keys editions by the physical prefix, and the verifier treats overlapping cell intervals as invalid.
-  The tenancy identity and its proof must preserve family scope before the writer can admit the colliding case.
+- maps-to: NOTE-rev3 §R5.2 and §R5.4 (SL2′, SP2″, SP7″ and SP9‴).
+- mutation-controls: Key tenancy by prefix only, omit the namespace from either derivation, CAS a family outside the authorized namespace, order the proof cell-major, return a neighbour as tenancy, or reject overlap across keys.
+- activation dependency: Check the family-keyed CAS and authenticated proof before activating sliced declarations or ordered tenancy writes.
+
 
 ### R87 X.21 fenced Xact digest recovery
 

@@ -315,20 +315,19 @@ impl DbHead {
         })
     }
 
-    /// The retained home register in authenticated cell order at the selected version.
+    /// The retained home register in prefix, family and span-start order at the selected version.
     pub fn tenancy_leaves_at(&self, at: Version) -> Result<Vec<TenancyLeaf>> {
         let mut leaves = Vec::new();
         for &key in self.index.tenancy.0.keys() {
             let Some(state) = self.tenancy_at(key, at) else { continue };
             for span in state.spans() {
                 leaves.push(TenancyLeaf {
-                    cells: tenancy_cells(key.prefix, span.range), participant: span.participant, tenure: span.tenure.get(), decision: span.decision,
+                    cells: tenancy_cells(key.prefix, span.range), family: key.family, participant: span.participant, tenure: span.tenure.get(), decision: span.decision,
                     seated_database: span.seated_in.database.0, seated_marker: span.seated_in.marker.0,
                     claims_required: span.claims_required,
                 });
             }
         }
-        leaves.sort_by_key(|leaf| leaf.cells.start);
         Ok(leaves)
     }
 

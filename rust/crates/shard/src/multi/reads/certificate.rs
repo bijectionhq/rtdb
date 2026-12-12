@@ -102,11 +102,14 @@ fn selection_at(opening: &TrailOpening, selection: &Selection, kind: &ReadKind) 
 }
 
 /// The two neighbours of the selected hull establish vacant gaps as well as occupied cells.
-fn tenancy_proof(leaves: &[TenancyLeaf], root: TreeRoot, windows: &[CellRange]) -> Option<TenancyProof> {
-    let left = windows.iter().map(|window| window.start).min()?;
-    let right = windows.iter().map(CellRange::end_wide).max()?;
-    let first = leaves.partition_point(|leaf| leaf.cells.end_wide() <= u128::from(left)).saturating_sub(1);
-    let end = (leaves.partition_point(|leaf| u128::from(leaf.cells.start) < right) + 1).min(leaves.len());
+fn tenancy_proof(
+    leaves: &[TenancyLeaf], root: TreeRoot, windows: &[CellRange], family: rtdb_value::place::FamilyId,
+) -> Option<TenancyProof> {
+    let (key, hull) = certificate::tenancy_window(windows, family)?;
+    let first = leaves.partition_point(|leaf| (leaf.family_key(), leaf.cells.end_wide()) <= (key, u128::from(hull.start)))
+        .saturating_sub(1);
+    let end = (leaves.partition_point(|leaf| (leaf.family_key(), u128::from(leaf.cells.start)) < (key, hull.end_wide())) + 1)
+        .min(leaves.len());
     let run = leaves.get(first..end)?;
     let proof = proof(leaves, first, run.len())?;
     let hashes = run.iter().map(FoldLeaf::leaf).collect::<Vec<_>>();
@@ -455,12 +458,12 @@ pub(crate) async fn build(
     };
     let (opening, at_version) = trail_at(state, judge, version, feed_after).ok_or_else(missing)?;
     let (tables, placement_proof, selected) = selection_at(opening, selection, kind).ok_or_else(missing)?;
-    let tenancy = if matches!(kind, ReadKind::Tenancy | ReadKind::OwnerPage { tenancy: Some(_), .. }) {
+    let tenancy = if let Some(family) = kind.tenancy_family() {
         let entry = at_version.leaves.iter().rev().find(|entry| entry.version <= version.0).ok_or_else(missing)?;
         match entry.tenancy.filter(|root| root.size != 0) {
             Some(root) => {
                 let leaves = home.ok_or_else(missing)?.meta.tenancy_leaves_at(version)?;
-                Some(tenancy_proof(&leaves, root, &selection.windows).ok_or_else(missing)?)
+                Some(tenancy_proof(&leaves, root, &selection.windows, family).ok_or_else(missing)?)
             }
             None => None,
         }
@@ -624,20 +627,22 @@ mod tests {
         use rtdb_history::mark_fold::tree_of;
 
         let cell = |start, end| CellRange { start, end: Some(end) };
+        let family = rtdb_value::place::FamilyId([1; 32]);
         let leaf = |start, end, tenure| TenancyLeaf {
+            family,
             cells: cell(start, end), participant: [1; 32], tenure, decision: [2; 32],
             seated_database: [3; 16], seated_marker: 0, claims_required: true,
         };
         let leaves = [leaf(0, 10, 4), leaf(20, 40, 4), leaf(50, 60, 4), leaf(70, 90, 4)];
         let root = tree_of(&leaves);
-        let vacant = tenancy_proof(&leaves, root, &[cell(43, 45)]).unwrap();
+        let vacant = tenancy_proof(&leaves, root, &[cell(43, 45)], family).unwrap();
         assert_eq!(vacant.proof.first, 1);
         assert_eq!(vacant.leaves, leaves[1..3]);
-        let clipped = tenancy_proof(&leaves, root, &[cell(54, 57)]).unwrap();
+        let clipped = tenancy_proof(&leaves, root, &[cell(54, 57)], family).unwrap();
         assert!(clipped.leaves.contains(&leaves[2]));
         let mut changed = leaves;
         changed[2].tenure = 5;
-        assert!(tenancy_proof(&changed, root, &[cell(54, 57)]).is_none());
+        assert!(tenancy_proof(&changed, root, &[cell(54, 57)], family).is_none());
     }
 
     #[tokio::test]

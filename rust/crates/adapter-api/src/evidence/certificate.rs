@@ -494,11 +494,9 @@ pub fn verify_change_page(
     judge(&evidence, database, cut.position, selection, &kind, state).map(Some)
 }
 
-pub fn decode_owner_tenancy(wire: &proto::TenancyRef) -> Result<core::OwnerTenancy> {
-    let invalid = || Invalid::Malformed.anomaly();
-    let participant = wire.participant.as_ref().try_into().map_err(|_| invalid())?;
-    if wire.tenure == 0 { return Err(invalid()); }
-    Ok(core::OwnerTenancy { participant, tenure: wire.tenure })
+pub fn decode_owner_tenancy(_wire: &proto::TenancyRef) -> Result<core::OwnerTenancy> {
+    // The existing wire shape cannot represent a family-bound request.
+    Err(Invalid::Malformed.anomaly())
 }
 
 pub fn encode_owner_tenancy(tenancy: core::OwnerTenancy) -> proto::TenancyRef {

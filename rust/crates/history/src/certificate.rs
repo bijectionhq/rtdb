@@ -31,7 +31,7 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use logkeeper_contract::{BatchSeal, Lsn, PlainCommitmentPath, SegmentGenesis, SegmentId};
-use rtdb_value::{cell::CellRange, coord::{Lsn as HomeLsn, Version}, error::Anomaly, timestamp::Timestamp};
+use rtdb_value::{cell::CellRange, coord::{Lsn as HomeLsn, Version}, error::Anomaly, place::{FamilyId, FamilyKey}, timestamp::Timestamp};
 
 use crate::frame_header::{ControlKind, FrameHeader, FrameOpening, FrameStream, xact_control_digest};
 use crate::mark_fold::{
@@ -531,7 +531,7 @@ pub enum ReadKind {
     /// A strict scan page whose start must equal the end of the preceding page, or the requested start.
     ScanPage { covered_from: u64 },
     /// A placed tenancy read. The selection names the table and the cell windows whose seats are requested.
-    Tenancy,
+    Tenancy { family: FamilyId },
     /// A dedicated one-version feed page at a roster change.
     FeedBoundary { after: u64 },
     /// A one-version notification at an intersecting edit of the selected tenancy.
@@ -543,9 +543,20 @@ pub enum ReadKind {
     Ack(AckCommit),
 }
 
+impl ReadKind {
+    pub fn tenancy_family(&self) -> Option<FamilyId> {
+        match self {
+            Self::Tenancy { family } => Some(*family),
+            Self::OwnerPage { tenancy, .. } => tenancy.map(|seat| seat.family),
+            _ => None,
+        }
+    }
+}
+
 /// The seat an owner page's clipped cell window must prove.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct OwnerTenancy {
+    pub family: FamilyId,
     pub participant: [u8; 32],
     pub tenure: u64,
 }
@@ -765,7 +776,7 @@ pub fn judge(
 ) -> Result<Verdict, Invalid> {
     match evidence {
         CutEvidence::Certified(certificate) => verify(certificate, database, v, selection, kind, state).map(Verdict::Certified),
-        _ if matches!(kind, ReadKind::OwnerPage { .. } | ReadKind::TenancyBoundary { .. } | ReadKind::ScanPage { .. }) => Err(Invalid::Downgrade),
+        _ if matches!(kind, ReadKind::OwnerPage { .. } | ReadKind::TenancyBoundary { .. } | ReadKind::ScanPage { .. } | ReadKind::Tenancy { .. }) => Err(Invalid::Downgrade),
         CutEvidence::SingleLog(frame) => single_log(frame, database, v).map(|at| Verdict::SingleLog { at }),
         CutEvidence::Embedded => Ok(Verdict::Embedded),
     }
@@ -866,15 +877,15 @@ pub fn verify(
     }
 
     // 3′. Tenancy, using the placement and epochs just authenticated under E_v.
-    let tenancy = if certificate.tenancy.is_some()
-        || matches!(kind, ReadKind::Tenancy | ReadKind::OwnerPage { tenancy: Some(_), .. })
-    {
+    let tenancy = if let Some(family) = kind.tenancy_family() {
         let placement = certificate.placement.as_ref().ok_or(Invalid::Tenancy)?;
         let rows = certificate.owners.iter().map(|owner| (owner.at_v.row.shard, owner.at_v.row.epoch)).collect();
         tenancy_at(
             certificate.tenancy.as_ref(), e_v.tenancy, placement, &rows, &selection.windows,
-            v, database, fold.incarnation.marker_version,
+            family, v, database, fold.incarnation.marker_version,
         ).ok_or(Invalid::Tenancy)?
+    } else if certificate.tenancy.is_some() {
+        return Err(Invalid::Tenancy);
     } else {
         Vec::new()
     };
@@ -938,7 +949,7 @@ pub fn verify(
                 return Err(Invalid::Ack);
             }
         }
-        ReadKind::Head | ReadKind::Pinned | ReadKind::Exact | ReadKind::Coverage | ReadKind::Tenancy | ReadKind::ScanPage { .. } | ReadKind::Feed { .. } | ReadKind::FeedBoundary { .. } | ReadKind::TenancyBoundary { .. }
+        ReadKind::Head | ReadKind::Pinned | ReadKind::Exact | ReadKind::Coverage | ReadKind::Tenancy { .. } | ReadKind::ScanPage { .. } | ReadKind::Feed { .. } | ReadKind::FeedBoundary { .. } | ReadKind::TenancyBoundary { .. }
             | ReadKind::Ack(AckCommit::Single { .. }) => {}
     }
 
@@ -981,7 +992,8 @@ fn tenancy_covers_owner(
 ) -> bool {
     let [seat] = spans else { return false; };
     matches!(seat.owners.as_slice(), [owned] if owned.shard == owner && owned.epoch == epoch && owned.cells == [*window])
-        && seat.seated && seat.span.tenure == expected.tenure && seat.span.participant == expected.participant
+        && seat.seated && seat.span.family == expected.family
+        && seat.span.tenure == expected.tenure && seat.span.participant == expected.participant
 }
 
 fn verify_time_witness(
@@ -1052,12 +1064,22 @@ pub fn affects_selection(entry: &TrailLeaf, windows: &[CellRange]) -> bool {
     }
 }
 
-/// Step 3′ uses a non-overlapping run of occupied cells with the left and right neighbours of the requested cells.
-/// The neighbours authenticate vacant gaps. Step 3 has already tiled every requested window with placement leaves.
+/// A tenancy selection lies within one physical prefix. Its hull bounds the consecutive proof run.
+pub fn tenancy_window(windows: &[CellRange], family: FamilyId) -> Option<(FamilyKey, CellRange)> {
+    if windows.iter().any(|window| u128::from(window.start) >= window.end_wide()) { return None; }
+    let start = windows.iter().map(|window| window.start).min()?;
+    let end = windows.iter().map(CellRange::end_wide).max()?;
+    if u128::from(start >> 32) != (end.checked_sub(1)? >> 32) { return None; }
+    let key = FamilyKey { prefix: ((start >> 32) as u32).to_be_bytes(), family };
+    Some((key, CellRange { start, end: u64::try_from(end).ok() }))
+}
+
+/// Step 3′ authenticates a family-major run, including the neighbours that establish vacancy at either edge.
 fn tenancy_at(
     proof: Option<&TenancyProof>, root: Option<TreeRoot>, placement: &PlacementProof, epochs: &BTreeMap<u32, u64>,
-    windows: &[CellRange], at: u64, database: [u8; 16], marker: u64,
+    windows: &[CellRange], family: FamilyId, at: u64, database: [u8; 16], marker: u64,
 ) -> Option<Vec<VerifiedTenancy>> {
+    let (key, hull) = tenancy_window(windows, family)?;
     let root = root.unwrap_or_else(TreeRoot::empty);
     if root == TreeRoot::empty() {
         return proof.is_none().then(Vec::new);
@@ -1065,23 +1087,31 @@ fn tenancy_at(
     let proof = proof?;
     let hashes: Vec<_> = proof.leaves.iter().map(FoldLeaf::leaf).collect();
     if !proof.proof.verifies(&hashes, &root)
-        || proof.leaves.windows(2).any(|pair| pair[0].cells.end_wide() > u128::from(pair[1].cells.start))
-        || proof.leaves.iter().any(|span| span.tenure == 0 || span.tenure > at || span.cells.end_wide() <= u128::from(span.cells.start))
+        || proof.leaves.windows(2).any(|pair| {
+            let [left, right] = [pair[0], pair[1]];
+            let (left_key, right_key) = (left.family_key(), right.family_key());
+            (left_key, left.cells.start) >= (right_key, right.cells.start)
+                || (left_key == right_key && left.cells.end_wide() > u128::from(right.cells.start))
+        })
+        || proof.leaves.iter().any(|span| {
+            let prefix_end = (u128::from(span.cells.start >> 32) + 1) << 32;
+            span.tenure == 0 || span.tenure > at
+                || span.cells.end_wide() <= u128::from(span.cells.start) || span.cells.end_wide() > prefix_end
+        })
     {
         return None;
     }
     let first = proof.leaves.first()?;
     let last = proof.leaves.last()?;
-    for window in windows {
-        if (proof.proof.first != 0 && first.cells.start > window.start)
-            || (proof.proof.end(proof.leaves.len()) != Some(root.size) && last.cells.end_wide() < window.end_wide())
-        {
-            return None;
-        }
+    if (proof.proof.first != 0 && (first.family_key(), first.cells.start) > (key, hull.start))
+        || (proof.proof.end(proof.leaves.len()) != Some(root.size)
+            && (last.family_key(), u128::from(last.cells.start)) < (key, hull.end_wide()))
+    {
+        return None;
     }
 
     let mut verified = Vec::new();
-    for span in &proof.leaves {
+    for span in proof.leaves.iter().filter(|span| span.family_key() == key) {
         let mut owners = BTreeMap::<u32, Vec<CellRange>>::new();
         for window in windows {
             let Some(clipped) = span.cells.intersect(window) else { continue };

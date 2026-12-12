@@ -15,7 +15,7 @@
       "require": {
         "SP8′ the shared verifier checks the seat before returning owner progress": "!tenancy_covers_owner\\(&tenancy, \\*expected, window, \\*owner, proof\\.at_v\\.row\\.epoch\\) \\{\\s*return Err\\(Invalid::Tenancy\\);",
         "SP8′ the boundary authenticates an intersecting edit at its own version": "ReadKind::TenancyBoundary \\{ after \\} if after\\.checked_add\\(1\\) != Some\\(v\\) \\|\\| e_v\\.version != v\\s*\\|\\| !matches!\\(e_v\\.kind, TrailKind::Tenancy \\{ \\.\\. \\}\\) \\|\\| !affects_selection\\(&e_v, &selection\\.windows\\) => return Err\\(Invalid::Tenancy\\),",
-        "SP8′ step 3′ must prove one seated span across the whole clipped window at the certified owner and epoch": "let \\[seat\\] = spans else \\{ return false; \\};\\s*matches!\\(seat\\.owners\\.as_slice\\(\\), \\[owned\\] if owned\\.shard == owner && owned\\.epoch == epoch && owned\\.cells == \\[\\*window\\]\\)\\s*&& seat\\.seated && seat\\.span\\.tenure == expected\\.tenure && seat\\.span\\.participant == expected\\.participant"
+        "SP8′ step 3′ must prove one seated span across the whole clipped window at the certified owner and epoch": "let \\[seat\\] = spans else \\{ return false; \\};\\s*matches!\\(seat\\.owners\\.as_slice\\(\\), \\[owned\\] if owned\\.shard == owner && owned\\.epoch == epoch && owned\\.cells == \\[\\*window\\]\\)\\s*&& seat\\.seated && seat\\.span\\.family == expected\\.family\\s*&& seat\\.span\\.tenure == expected\\.tenure && seat\\.span\\.participant == expected\\.participant"
       }
     },
     {
@@ -23,7 +23,7 @@
         "rust/crates/shard/src/multi/reads/certificate.rs"
       ],
       "require": {
-        "SP8′ archive certificates open tenancy for a requested owner seat": "let tenancy = if matches!\\(kind, ReadKind::Tenancy \\| ReadKind::OwnerPage \\{ tenancy: Some\\(_\\), \\.\\. \\}\\) \\{[\\s\\S]*?tenancy_proof\\(&leaves, root, &selection\\.windows\\)",
+        "SP8′ archive certificates open tenancy for a requested owner seat": "let tenancy = if let Some\\(family\\) = kind\\.tenancy_family\\(\\) \\{[\\s\\S]*?tenancy_proof\\(&leaves, root, &selection\\.windows, family\\)",
         "SP8′ the archive clips the page before a relevant tenure boundary": "let next = next_owner_boundary[\\s\\S]*?owner_page_end\\(after, through\\.min\\(top\\), next\\.map\\(\\|leaf\\| Version\\(leaf\\.version\\)\\)\\)[\\s\\S]*?return Ok\\(ArchiveOwnerCut::TenancyBoundary\\(proof\\)\\);"
       }
     },

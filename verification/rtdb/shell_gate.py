@@ -522,6 +522,13 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements('tenancy-family-scope', law, original, ('',))
         for law, original, mutant in (
+            ('R5.2 SP7″ the verifier orders by family then cell',
+             '(left_key, left.cells.start) >= (right_key, right.cells.start)',
+             'left.cells.start >= right.cells.start'),
+            ('R5.2 SP7″ only spans of the requested family key are returned',
+             'proof.leaves.iter().filter(|span| span.family_key() == key)', 'proof.leaves.iter()'),
+            ('R5.2 SP7″ overlap is rejected only within a family key',
+             'left_key == right_key && left.cells.end_wide()', 'left.cells.end_wide()'),
             ('R5.2 SP2″ the register is keyed by FamilyKey',
              'struct TenancySnapshot(BTreeMap<FamilyKey, Arc<FamilyHistory>>);',
              'struct TenancySnapshot(BTreeMap<[u8; 4], Arc<FamilyHistory>>);'),
@@ -17155,10 +17162,10 @@ class ShellTests(unittest.TestCase):
              "owned.shard == owner && owned.epoch == epoch && owned.cells == [*window]",
              ("owned.cells == [*window]", "owned.shard == owner && owned.epoch == epoch",)),
             ("SP8′ step 3′ must prove one seated span across the whole clipped window at the certified owner and epoch",
-             "seat.seated && seat.span.tenure == expected.tenure", ("seat.span.tenure == expected.tenure",)),
+             "seat.seated && seat.span.family == expected.family", ("seat.span.family == expected.family", "seat.seated",)),
             ("SP8′ archive certificates open tenancy for a requested owner seat",
-             "if matches!(kind, ReadKind::Tenancy | ReadKind::OwnerPage { tenancy: Some(_), .. })",
-             ("if matches!(kind, ReadKind::Tenancy)",)),
+             "if let Some(family) = kind.tenancy_family()",
+             ("if let ReadKind::Tenancy { family } = kind",)),
             ("SP8′ the archive clips the page before a relevant tenure boundary",
              "next.map(|leaf| Version(leaf.version))", ("None",)),
             ("SP8′ the boundary authenticates an intersecting edit at its own version",
@@ -17177,8 +17184,8 @@ class ShellTests(unittest.TestCase):
     def test_tenancy_proof_builder_opens_the_retained_edition_and_its_neighbours(self):
         for law, original, mutant in (
             ("step 3′ the proof builder opens vacant neighbours against the committed root",
-             "partition_point(|leaf| leaf.cells.end_wide() <= u128::from(left)).saturating_sub(1)",
-             "partition_point(|leaf| leaf.cells.end_wide() <= u128::from(left))"),
+             "partition_point(|leaf| (leaf.family_key(), leaf.cells.end_wide()) <= (key, u128::from(hull.start)))\n        .saturating_sub(1)",
+             "partition_point(|leaf| (leaf.family_key(), leaf.cells.end_wide()) <= (key, u128::from(hull.start)))"),
             ("step 3′ the proof builder opens vacant neighbours against the committed root",
              "proof.verifies(&hashes, &root).then", "true.then"),
             ("step 3′ the proof builder uses the retained edition at the requested version",
@@ -17193,7 +17200,7 @@ class ShellTests(unittest.TestCase):
             ('kind 7 opens the changed hull only after its committed tenancy root (SP7′)',
              '57 if tag == 7 => Some(TreeRoot::take(&mut cursor)?),', ('40 if tag == 7 => Some(TreeRoot::take(&mut cursor)?),',)),
             ('step 3′ authenticates the tenancy run and vacant neighbours',
-             'proof.proof.first != 0 && first.cells.start > window.start', ('false',)),
+             'proof.proof.first != 0 && (first.family_key(), first.cells.start) > (key, hull.start)', ('false',)),
             ('step 3′ tiles the clipped span with authenticated owner epochs',
              'CellRange::tiles(&tiled, &clipped).ok()?;', ('CellRange::tiles(&tiled, &span.cells).ok()?;',)),
             ('step 3′ seats spans in the authenticated database and marker version (SP6′)',

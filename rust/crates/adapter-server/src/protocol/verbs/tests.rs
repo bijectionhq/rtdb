@@ -3520,16 +3520,13 @@ fn owner_archive_tenancy_requires_the_echo_and_proof_and_uses_its_own_boundary()
         })) }],
         ..Default::default()
     };
-    let decoded = DecodedSealedChanges::try_from(request.clone()).unwrap();
-    assert_eq!(decoded.range.owner_tenancy.unwrap().tenure, tenancy.tenure);
-    for bad in [
-        proto::TenancyRef { tenure: 0, ..tenancy.clone() },
-        proto::TenancyRef { participant: vec![6; 31].into(), ..tenancy.clone() },
-    ] {
-        let mut invalid = request.clone();
-        invalid.owner_scope.as_mut().unwrap().tenancy = Some(bad);
-        assert!(DecodedSealedChanges::try_from(invalid).is_err());
-    }
+    assert!(DecodedSealedChanges::try_from(request.clone()).is_err());
+    let mut unscoped = request;
+    unscoped.owner_scope.as_mut().unwrap().tenancy = None;
+    let mut decoded = DecodedSealedChanges::try_from(unscoped).unwrap();
+    decoded.range.owner_tenancy = Some(rtdb_history::certificate::OwnerTenancy {
+        family: rtdb_value::place::FamilyId([1; 32]), participant: [6; 32], tenure: tenancy.tenure,
+    });
 
     let (interests, _) = decoded.interests.admit(ReaderScope::Unrestricted);
     let mut page = proto::RowChangePage {

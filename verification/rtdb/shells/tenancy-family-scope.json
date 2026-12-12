@@ -25,6 +25,32 @@
         "R5.2 SP9‴ the authorized namespace supplies the CAS key": "SeatPredecessor \\{ namespace, incarnation, fences: self\\.meta\\.fence_floors\\(\\) \\}\\s*\\.authorize\\(principal, expected, issued_under\\)\\?;\\s*let key = FamilyKey \\{\\s*prefix: self\\.snapshot\\(\\)\\.lineage_keys\\(\\)\\.slice_place\\(class\\.group\\(\\), &namespace\\.0, &family\\),\\s*family: FamilyId::derive\\(class\\.group\\(\\), &namespace\\.0, &family\\),\\s*\\};[\\s\\S]*?tenancy_at\\(key, before\\.version\\(\\)\\)",
         "R5.2 PO-2 replay requires the family digest and canonical key order": "family: FamilyId\\(fixed\\(change\\.family\\)\\?\\) \\};\\s*if changes\\.last_key_value\\(\\)\\.is_some_and\\(\\|\\(&held, _\\)\\| held >= key\\)[\\s\\S]*?family: FamilyId\\(fixed\\(edition\\.family\\)\\?\\) \\};\\s*let version = Version\\(tenure\\(edition\\.version\\)\\?\\.get\\(\\)\\);\\s*if last\\.is_some_and\\(\\|previous\\| previous >= \\(key, version\\)\\)"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/tenancy.rs"
+      ],
+      "require": {
+        "R5.2 SP7″ openings follow register key order and include the digest": "for &key in self\\.index\\.tenancy\\.0\\.keys\\(\\) \\{\\s*let Some\\(state\\) = self\\.tenancy_at\\(key, at\\)[^\\n]*\\n\\s*for span in state\\.spans\\(\\) \\{\\s*leaves\\.push\\(TenancyLeaf \\{\\s*cells: tenancy_cells\\(key\\.prefix, span\\.range\\), family: key\\.family,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/history/src/certificate.rs"
+      ],
+      "require": {
+        "R5.2 SP7″ the verifier orders by family then cell": "\\(left_key, left\\.cells\\.start\\) >= \\(right_key, right\\.cells\\.start\\)",
+        "R5.2 SP7″ only spans of the requested family key are returned": "for span in proof\\.leaves\\.iter\\(\\)\\.filter\\(\\|span\\| span\\.family_key\\(\\) == key\\) \\{",
+        "R5.2 SP7″ overlap is rejected only within a family key": "left_key == right_key && left\\.cells\\.end_wide\\(\\) > u128::from\\(right\\.cells\\.start\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/history/src/mark_fold.rs"
+      ],
+      "require": {
+        "R5.2 SP7″ tenancy leaf v2 commits the family after cells": "impl FoldLeaf for TenancyLeaf \\{\\s*const DOMAIN: &\\x27static \\[u8\\] = b\"rtdb/mark-fold/tenancy/v2\\\\0\";[\\s\\S]*?encode_cell_range\\(&mut bytes, self\\.cells\\);\\s*bytes\\.extend\\(self\\.family\\.0\\);"
+      }
     }
   ]
 }

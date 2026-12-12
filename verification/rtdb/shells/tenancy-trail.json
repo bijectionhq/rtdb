@@ -55,7 +55,7 @@
         "rust/crates/history/src/certificate.rs"
       ],
       "require": {
-        "step 3′ authenticates the tenancy run and vacant neighbours": "proof\\.proof\\.verifies\\(&hashes, &root\\)[\\s\\S]*?proof\\.proof\\.first != 0 && first\\.cells\\.start > window\\.start[\\s\\S]*?proof\\.proof\\.end\\(proof\\.leaves\\.len\\(\\)\\) != Some\\(root\\.size\\) && last\\.cells\\.end_wide\\(\\) < window\\.end_wide\\(\\)",
+        "step 3′ authenticates the tenancy run and vacant neighbours": "proof\\.proof\\.verifies\\(&hashes, &root\\)[\\s\\S]*?proof\\.proof\\.first != 0 && \\(first\\.family_key\\(\\), first\\.cells\\.start\\) > \\(key, hull\\.start\\)[\\s\\S]*?proof\\.proof\\.end\\(proof\\.leaves\\.len\\(\\)\\) != Some\\(root\\.size\\)\\s*&& \\(last\\.family_key\\(\\), u128::from\\(last\\.cells\\.start\\)\\) < \\(key, hull\\.end_wide\\(\\)\\)",
         "step 3′ tiles the clipped span with authenticated owner epochs": "span\\.cells\\.intersect\\(window\\)[\\s\\S]*?\\.intersect\\(&clipped\\)[\\s\\S]*?CellRange::tiles\\(&tiled, &clipped\\)\\.ok\\(\\)\\?;[\\s\\S]*?shard, epoch: \\*epochs\\.get\\(&shard\\)\\?",
         "step 3′ seats spans in the authenticated database and marker version (SP6′)": "v, database, fold\\.incarnation\\.marker_version,[\\s\\S]*?span\\.seated_database == database && span\\.seated_marker == marker",
         "step 5′ ignores a tenancy edit only outside every selected window": "entry\\.version > after && affects_selection\\(entry, windows\\)[\\s\\S]*?TrailKind::Tenancy \\{ changed \\} => windows\\.iter\\(\\)\\.any\\(\\|window\\| changed\\.overlaps\\(window\\)\\)",
@@ -67,8 +67,8 @@
         "rust/crates/shard/src/multi/reads/certificate.rs"
       ],
       "require": {
-        "step 3′ the proof builder opens vacant neighbours against the committed root": "partition_point\\(\\|leaf\\| leaf\\.cells\\.end_wide\\(\\) <= u128::from\\(left\\)\\)\\.saturating_sub\\(1\\)[\\s\\S]*?partition_point\\(\\|leaf\\| u128::from\\(leaf\\.cells\\.start\\) < right\\) \\+ 1[\\s\\S]*?proof\\.verifies\\(&hashes, &root\\)",
-        "step 3′ the proof builder uses the retained edition at the requested version": "find\\(\\|entry\\| entry\\.version <= version\\.0\\)\\.ok_or_else\\(missing\\)\\?;[\\s\\S]*?entry\\.tenancy[\\s\\S]*?\\.meta\\.tenancy_leaves_at\\(version\\)\\?;[\\s\\S]*?tenancy_proof\\(&leaves, root, &selection\\.windows\\)"
+        "step 3′ the proof builder opens vacant neighbours against the committed root": "leaves\\.partition_point\\(\\|leaf\\| \\(leaf\\.family_key\\(\\), leaf\\.cells\\.end_wide\\(\\)\\) <= \\(key, u128::from\\(hull\\.start\\)\\)\\)\\s*\\.saturating_sub\\(1\\);\\s*let end = \\(leaves\\.partition_point\\(\\|leaf\\| \\(leaf\\.family_key\\(\\), u128::from\\(leaf\\.cells\\.start\\)\\) < \\(key, hull\\.end_wide\\(\\)\\)\\) \\+ 1\\)\\s*\\.min\\(leaves\\.len\\(\\)\\);[\\s\\S]*?proof\\.verifies\\(&hashes, &root\\)\\.then",
+        "step 3′ the proof builder uses the retained edition at the requested version": "find\\(\\|entry\\| entry\\.version <= version\\.0\\)\\.ok_or_else\\(missing\\)\\?;[\\s\\S]*?entry\\.tenancy[\\s\\S]*?\\.meta\\.tenancy_leaves_at\\(version\\)\\?;[\\s\\S]*?tenancy_proof\\(&leaves, root, &selection\\.windows, family\\)"
       }
     }
   ]
