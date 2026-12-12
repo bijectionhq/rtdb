@@ -17,7 +17,7 @@ use {
     rtdb_tx::{adapter::SubmitFrame, transact::TransactionRecord},
 };
 use rtdb_typed::{changes::{KeySelector, WriterChangeCursor, lanes::{Lane, LaneCommit, LaneGuard}}, submit::reaction::{EnrollmentEdit, ReactionAddress, ReactionDecision, ReactionMutation, ReactionRegistry}};
-use rtdb_value::{coord::Version, error::{Anomaly, ConflictKind, ForbiddenKind, Kind, Result}, hash::Digest, id::Iid, timestamp::Timestamp};
+use rtdb_value::{coord::Version, error::{Anomaly, ConflictKind, ForbiddenKind, Kind, Result}, hash::Digest, id::{Iid, TableRef}, timestamp::Timestamp};
 use uuid::Uuid;
 
 use super::{Append, AttemptError, Authority, WriterCore};
@@ -613,6 +613,28 @@ impl WriterCore {
     pub(super) async fn open_reaction_lane(
         &self, address: &ReactionAddress, principal: Digest, guard: LaneGuard,
     ) -> Result<(KeySelector, Lane<WriterChangeCursor>)> {
+        let (log, roots, at) = self.keyed_read_head().await?;
+        let objects = self.options().row_deadline_store.as_ref().ok_or_else(timer_unavailable)?;
+        let pool = Pool::new(log.db.pool.as_str());
+        let index = RowDeadlineIndex::new(objects, &self.options().memory, &pool, Db(log.database()));
+        index.open_reaction_lane(roots, address, principal, at, guard).await
+    }
+
+    pub(super) async fn require_declared_key_history(
+        &self, table: &TableRef, key: &KeySelector, predecessor: Version,
+    ) -> Result<()> {
+        let (log, roots, _) = self.keyed_read_head().await?;
+        let objects = self.options().row_deadline_store.as_ref().ok_or_else(timer_unavailable)?;
+        let pool = Pool::new(log.db.pool.as_str());
+        let index = RowDeadlineIndex::new(objects, &self.options().memory, &pool, Db(log.database()));
+        if !index.covers_declared_key(roots, table, key, predecessor).await? {
+            return Err(Anomaly::from_code(Kind::Incorrect(rtdb_value::error::IncorrectKind::UnindexedTx).code(),
+                "The declared key was not indexed from the requested cursor"));
+        }
+        Ok(())
+    }
+
+    async fn keyed_read_head(&self) -> Result<(&DatabaseLog, RowDeadlineRoots, Version)> {
         self.require_reaction_index()?;
         let authority = self.authority()?;
         let head = self.head();
@@ -627,10 +649,7 @@ impl WriterCore {
         }
         let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&observed.head).await.map_err(rtdb_log::log_error)?
             else { return Err(rtdb_log::no_writer()); };
-        let objects = self.options().row_deadline_store.as_ref().ok_or_else(timer_unavailable)?;
-        let pool = Pool::new(log.db.pool.as_str());
-        let index = RowDeadlineIndex::new(objects, &self.options().memory, &pool, Db(log.database()));
-        index.open_reaction_lane(roots, address, principal, head.cut().basis.version(), guard).await
+        Ok((log, roots, head.cut().basis.version()))
     }
 }
 

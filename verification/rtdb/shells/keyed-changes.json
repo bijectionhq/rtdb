@@ -76,6 +76,22 @@
     },
     {
       "paths": [
+        "rust/crates/fold-persisted/src/row_deadlines/enrollments.rs"
+      ],
+      "require": {
+        "an active declared key covers Changes only since its enrollment (R74)": "(?s)pub async fn covers_declared_key.*?self\\.reaction_interests\\(roots, table\\)\\.await\\?\\.iter\\(\\)\\.any\\(\\|entry\\| \\{\\s*entry\\.enrolled_at\\.0\\.saturating_sub\\(1\\) <= predecessor\\.0\\s*&& entry\\.interest\\.keyed\\(\\)\\.is_some_and\\(\\|keyed\\| keyed\\.key\\(\\) == key\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/data/adapter/change_feed.rs"
+      ],
+      "require": {
+        "standalone declared interests recheck their original index coverage on both sides of each page (R74)": "(?s)self\\.keyed_lapsed\\(request\\.interests\\)\\.await;.*?let page = self\\.opened\\.poll_changes\\(request, head\\.as_ref\\(\\)\\)\\.await;.*?self\\.keyed_lapsed\\(request\\.interests\\)\\.await;.*?call\\.require_standalone_key\\(&keyed\\.rows, keyed\\.lane\\.retained_after\\(\\)\\.version\\(\\)\\)\\.await.*?self\\.attachment\\(\\)\\.require_declared_key_history\\(rows\\.selection\\.table\\.table_ref\\(\\), rows\\.key\\.clone\\(\\), predecessor\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/embedded/src/memory/deadlines.rs"
       ],
       "require": {

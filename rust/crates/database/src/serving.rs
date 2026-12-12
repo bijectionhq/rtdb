@@ -942,6 +942,13 @@ impl PlacedDatabase {
         self.serve(self.handle.writes.open_reaction_lane(address, principal, guard)).await
     }
 
+    /// Checks the current signed-history enrollment for a standalone declared-column filter.
+    pub async fn require_declared_key_history(
+        &self, table: rtdb_value::id::TableRef, key: rtdb_typed::changes::KeySelector, predecessor: rtdb_value::coord::Version,
+    ) -> Result<()> {
+        self.serve(self.handle.writes.require_declared_key_history(table, key, predecessor)).await
+    }
+
     /// Admits the signed receipt history needed by a never-placed keyed interest.
     pub async fn require_keyed_history(&self) -> Result<()> {
         use rtdb_fold_persisted::sections::RowAddresses;

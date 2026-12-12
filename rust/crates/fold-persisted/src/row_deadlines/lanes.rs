@@ -167,6 +167,26 @@ mod tests {
     use rtdb_typed::{changes::lanes::LaneGuard, model::TableName, submit::reaction::ReactionInterest};
 
     #[tokio::test]
+    async fn declared_key_coverage_starts_at_enrollment_and_ends_on_withdrawal() {
+        let store = RegisterStore::in_memory();
+        let memory = MemoryBudget::new(1 << 22);
+        let pool = Pool::new("pool");
+        let index = RowDeadlineIndex::new(&store, &memory, &pool, Db(Uuid::from_u128(1)));
+        let table = TableName::new("app", "jobs").unwrap();
+        let name = table.table_ref();
+        let key = KeySelector::DeclaredColumn("tenant".into());
+        let id = Uuid::from_u128(2);
+        let owner = [3; 32];
+        let enrollment = ReactionInterest::new_keyed(id, table, None, key.clone(), KeyHashRange::new(0, 100).unwrap()).unwrap();
+        let roots = index.stage_reaction_enroll(RowDeadlineRoots::default(), owner, enrollment, Version(5)).await.unwrap();
+        assert!(!index.covers_declared_key(roots, &name, &key, Version(3)).await.unwrap());
+        assert!(index.covers_declared_key(roots, &name, &key, Version(4)).await.unwrap());
+        assert!(!index.covers_declared_key(roots, &name, &KeySelector::DeclaredColumn("other".into()), Version(4)).await.unwrap());
+        let (withdrawn, _) = index.stage_reaction_withdraw(roots, owner, id).await.unwrap();
+        assert!(!index.covers_declared_key(withdrawn, &name, &key, Version(5)).await.unwrap());
+    }
+
+    #[tokio::test]
     async fn a_reaction_lane_checkpoint_publishes_guards_and_due_replacements_together() {
         let store = RegisterStore::in_memory();
         let memory = MemoryBudget::new(1 << 22);

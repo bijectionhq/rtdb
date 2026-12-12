@@ -85,6 +85,7 @@ pub(super) enum WriterControl {
         address: ReactionAddress, principal: rtdb_value::hash::Digest, guard: LaneGuard,
         reply: Reply<(KeySelector, Lane<WriterChangeCursor>)>,
     },
+    RequireDeclaredKeyHistory { table: rtdb_value::id::TableRef, key: KeySelector, predecessor: Version, reply: Reply<()> },
     EraseSite(Reply<crate::EraseSite>),
     ReadMasks(Reply<std::sync::Arc<rtdb_fold_core::erasure::LineageErasures>>),
     ObserveHead(Reply<()>),
@@ -364,6 +365,10 @@ impl WriterControl {
             }
             Self::OpenReactionLane { address, principal, guard, reply } => {
                 let result = db.open_reaction_lane(&address, principal, guard).await;
+                let _ = reply.send(result);
+            }
+            Self::RequireDeclaredKeyHistory { table, key, predecessor, reply } => {
+                let result = db.require_declared_key_history(&table, &key, predecessor).await;
                 let _ = reply.send(result);
             }
             Self::EraseSite(reply) => {
@@ -892,6 +897,13 @@ impl WriterHandle {
         &self, address: ReactionAddress, principal: rtdb_value::hash::Digest, guard: LaneGuard,
     ) -> Result<(KeySelector, Lane<WriterChangeCursor>)> {
         self.call_control(|reply| WriterControl::OpenReactionLane { address, principal, guard, reply }).await
+    }
+
+    /// Certifies the registered column's coverage from a standalone Changes interest's lower cut.
+    pub async fn require_declared_key_history(
+        &self, table: rtdb_value::id::TableRef, key: KeySelector, predecessor: Version,
+    ) -> Result<()> {
+        self.call_control(|reply| WriterControl::RequireDeclaredKeyHistory { table, key, predecessor, reply }).await
     }
 
     pub async fn erase_site(&self) -> Result<crate::EraseSite> {

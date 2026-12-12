@@ -4,7 +4,7 @@ use rtdb_format::cow_page::RootRef;
 use rtdb_history::row_deadline::{RowAddress, RowRange, Slots, table_prefix};
 use rtdb_log::deadline::RowDeadlineRoots;
 use rtdb_store::register::{decode_envelope, encode_envelope};
-use rtdb_typed::submit::reaction::{MAX_DATABASE_INTERESTS, ReactionAddress, ReactionInterest, require_stock};
+use rtdb_typed::{changes::KeySelector, submit::reaction::{MAX_DATABASE_INTERESTS, ReactionAddress, ReactionInterest, require_stock}};
 use rtdb_value::{
     coord::Version,
     error::Result,
@@ -58,6 +58,16 @@ impl RowDeadlineIndex<'_> {
             Ok(true)
         }).await?;
         Ok(enrollments)
+    }
+
+    /// An active enrollment indexes its selected column across the table from its deciding frame.
+    pub async fn covers_declared_key(
+        &self, roots: RowDeadlineRoots, table: &TableRef, key: &KeySelector, predecessor: Version,
+    ) -> Result<bool> {
+        Ok(self.reaction_interests(roots, table).await?.iter().any(|entry| {
+            entry.enrolled_at.0.saturating_sub(1) <= predecessor.0
+                && entry.interest.keyed().is_some_and(|keyed| keyed.key() == key)
+        }))
     }
 
     /// The bounded active registry, opened once per ordered writer burst.

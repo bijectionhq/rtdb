@@ -24639,6 +24639,11 @@ class ShellTests(unittest.TestCase):
         self.check_rejected_replacements(shell, ordered, "if self.delivered != Some(position) {", ("if true {",))
         self.check_rejected_replacements(shell, projection,
             "stored.select(rows, valid, scope, &erased, time)", ("Some(stored.change.clone())",))
+        self.check_rejected_replacements(shell, "an active declared key covers Changes only since its enrollment (R74)",
+            "entry.enrolled_at.0.saturating_sub(1) <= predecessor.0", ("true",))
+        self.check_rejected_replacements(shell,
+            "standalone declared interests recheck their original index coverage on both sides of each page (R74)",
+            "call.require_standalone_key(&keyed.rows, keyed.lane.retained_after().version()).await", ("Ok(())",))
         embedded_decision = "the embedded decision replaces predecessor cursor and dues in one state (R74)"
         self.check_rejected_replacements(shell, embedded_decision,
             "self.reaction_lanes.insert(address.clone(), staged.partition);", ("drop(staged.partition);",))

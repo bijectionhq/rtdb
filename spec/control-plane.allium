@@ -1377,6 +1377,8 @@ value ReactionSlotTransition {
     -- Reads and lane edits derive the key and initial range from that enrollment and open the stored partition at the same deadline root.
     -- A never-placed hosted lane open reads the keeper deadline root under the current writer epoch.
     -- The open requires the enroller and the exact current revision before returning the selected cursor.
+    -- Standalone Changes on a declared column requires an active enrollment indexing that key from the request's lower cut.
+    -- The hosted subscription lapses if it can no longer certify that same coverage before and after a page.
     -- An ordinary enrollment cannot supply a keyed lane, and its unkeyed advance cannot settle a keyed lane.
     -- A client may negotiate keyed reactions only when the serving path admits the opt-in enrollment and lane edits.
     -- An advance requires the pending firing of the guarded lane even when an older firing named the same range.

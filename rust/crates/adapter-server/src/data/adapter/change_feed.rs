@@ -121,9 +121,13 @@ impl FeedPort {
     async fn keyed_lapsed(&self, interests: &InterestIndex<ReadCall>) -> Vec<(InterestId, Reason)> {
         let mut ended = Vec::new();
         for (id, keyed, admission) in interests.keyed() {
-            if keyed.rows.binding.is_some()
-                && let Err(reason) = admission.authority.open_bound_lane(&keyed.rows).await
-            {
+            let call = &admission.authority;
+            let current = if keyed.rows.binding.is_some() {
+                call.open_bound_lane(&keyed.rows).await.map(|_| ())
+            } else {
+                call.require_standalone_key(&keyed.rows, keyed.lane.retained_after().version()).await
+            };
+            if let Err(reason) = current {
                 ended.push((id, reason));
             }
         }
@@ -191,6 +195,14 @@ async fn interests_lapsed(interests: &InterestIndex<ReadCall>, snapshot: Option<
 }
 
 impl ReadCall {
+    async fn require_standalone_key(&self, rows: &KeyedRows, predecessor: Version) -> Outcome<()> {
+        if matches!(rows.key, KeySelector::DeclaredColumn(_)) {
+            self.attachment().require_declared_key_history(rows.selection.table.table_ref(), rows.key.clone(), predecessor)
+                .await.map_err(|error| refusal_of(&error))?;
+        }
+        Ok(())
+    }
+
     async fn open_bound_lane(&self, rows: &KeyedRows) -> Outcome<Lane<WriterChangeCursor>> {
         let invalid = || Reason::InvalidRequest(proto::Empty {});
         let (reaction, guard) = rows.binding.ok_or_else(invalid)?;
@@ -265,11 +277,9 @@ impl ChangeFeedPort for FeedPort {
             if after > lane.retained_after() { return Err(Reason::IncompleteHistory(proto::Empty {})); }
             lane
         } else {
-            if rows.key != KeySelector::RowId {
-                return Err(Reason::Unindexed(proto::Empty {}));
-            }
-            let before = after.version().0.saturating_sub(u64::from(after.receipt().is_some()));
-            let baseline = WriterChangeCursor::commit(Version(before));
+            let before = Version(after.version().0.saturating_sub(u64::from(after.receipt().is_some())));
+            call.require_standalone_key(rows, before).await?;
+            let baseline = WriterChangeCursor::commit(before);
             LanePartition::new(rows.lane_range, baseline, Version(0)).lane(rows.lane_range.start())
                 .expect("an initial lane covers the request range").clone()
         };

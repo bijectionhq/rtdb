@@ -475,6 +475,8 @@ The never-placed append stages the selected arm's lane edits with the handler's 
 The embedded writer applies the same lane decision to the passive transaction snapshot before publishing it.
 Embedded cursors resolve the original receipt to its ordinal, and a fork binds the inherited lane ranges to the child birth position.
 The `typed.keyed-reactions` capability requires live enrollment, delivery and cursor settlement.
+A standalone declared-key interest can start at a retained cursor covered by an active enrollment of that table's key.
+The serving path checks that original lower cut before and after each page and lapses the interest if coverage ends.
 Its split clips the parent cursor windows to the two disjoint successor ranges.
 A merge keeps the unequal predecessor windows in one successor cursor until a later advance aligns them.
 The shared lane decision stages one immutable successor partition and the replacements for its affected R73 slots.
