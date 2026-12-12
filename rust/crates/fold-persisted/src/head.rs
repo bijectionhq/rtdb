@@ -572,6 +572,65 @@ impl HeadState {
         Ok(Self::new(snapshot, Arc::new(catalog), Arc::new(meta)))
     }
 
+    /// Adopts all the flushed shares of one Place, at the version of its one Adopted.
+    pub async fn composed_flushed_handoff(
+        &self, place: Version, at: Version, givers: &[(&HeadState, rtdb_value::cell::CellMask)],
+    ) -> Result<Self> {
+        use rtdb_value::cell::{Cell, CellMask};
+
+        if self.catalog().merge_composed(place) { return Ok(self.clone()); }
+        let refuse = |message| Anomaly::from_code(crate::errors::MERGE_COMPOSE, message);
+        let mut moved = CellMask::default();
+        for (_, cells) in givers {
+            if cells.is_empty() || !moved.intersect(cells).is_empty() {
+                return Err(refuse("The Adopted giver shares must be nonempty and disjoint"));
+            }
+            moved = moved.union(cells);
+        }
+        if self.catalog().pending_merges().get(&place) != Some(&moved) {
+            return Err(refuse("The Adopted giver shares must tile the pending Place"));
+        }
+
+        let tables: Vec<_> = self.catalog().tables()
+            .chain(givers.iter().flat_map(|(giver, _)| giver.catalog().tables()))
+            .cloned().collect::<BTreeSet<_>>().into_iter().collect();
+        let own = self.make_resident(&tables).await?;
+        let mut catalog = own.with_staged_allocations()?;
+        let mut snapshot = own.snapshot().clone();
+        let missing: Vec<_> = tables.into_iter().filter(|table| catalog.table_catalog().entry(table).is_none()).collect();
+        if !missing.is_empty() {
+            let schema = Arc::new(snapshot.table_catalog().with_entries_for(missing)?);
+            snapshot = snapshot.with_table_catalog(Arc::clone(&schema));
+            catalog = catalog.with_allocations_of(&schema)?;
+        }
+
+        let mut meta = own.meta.as_ref().clone();
+        let mut census = meta.census_fold().clone();
+        let mut resident = Vec::with_capacity(givers.len());
+        for (giver, cells) in givers {
+            let tables: Vec<_> = giver.catalog().tables().cloned().collect();
+            let giver = giver.make_resident(&tables).await?;
+            let share = giver.census_for_split_receiver(|cell| matches!(cell, Cell::At(cell) if cells.holds(Cell::At(cell))))?;
+            census.readmit(share.meta.census_fold())?;
+            meta = meta.with_generation_floors(giver.meta.generation_floors())
+                .with_merged_row_addresses(&giver.meta, cells, place)?;
+            resident.push((giver, cells.clone()));
+        }
+        let shares: Vec<_> = resident.iter().map(|(giver, cells)| (giver.catalog().as_ref(), cells.clone())).collect();
+        let catalog = catalog.compose_flushed_handoff(at, place, &shares).map_err(|CatalogRefusal(decision)| Anomaly::from_code(
+            crate::errors::MERGE_COMPOSE, format!("The catalog cannot compose flushed shares for Place {}: {decision:?}", place.0),
+        ))?;
+        let mut view = TrieCatalog::default().with_cataloged_retirements(catalog.retired_tables());
+        for table in catalog.tables() {
+            if let Some(tries) = catalog.resident_tries(table) {
+                view = view.with_live_tries(table.clone(), scan_tries(&tries, &meta)?, meta.head().system_time)?;
+            }
+        }
+        let snapshot = snapshot.with_trie_catalog(Arc::new(view));
+        let meta = meta.with_census_fold(census);
+        Ok(Self::new(snapshot, Arc::new(catalog), Arc::new(meta)))
+    }
+
     /// This head with the merge whose `Place` at `place` moves `moved` into it pending in its catalog (SHARD-v2 R60 P1 §3,
     /// [`BoundedCatalog::with_pending_merge`]): what home folds beside the `Place` in its placement map.
     pub fn with_pending_merge(&self, place: Version, moved: rtdb_value::cell::CellMask) -> Self {

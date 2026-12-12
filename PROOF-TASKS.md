@@ -4955,3 +4955,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: A sole coordinator's durable terminal closes its framed grant and creates no copy obligation. A never-placed seat does not use framed grants.
 - maps-to: custody tenancy §A.3, SHARD-v2 §4 X3–X5, §9.
 - mutation-controls: require two owners for every grant, or leave the coordinator's own copy outstanding.
+
+### Custody tenancy by-reference composition
+
+- status: todo
+- files: rust/crates/fold-persisted/src/catalog/pages/compose.rs, rust/crates/fold-persisted/src/head.rs, spec/shard.allium
+- obligation: Installing a complete disjoint partition of giver shares produces the same files, visible rows, and retained address evidence as reading the corresponding predecessor cells, and a repeated Adopted leaves the result unchanged.
+- maps-to: custody tenancy §R5.5 and R60 P1 §3.
+- mutation-controls: skip a giver, compose it outside its partition, settle the Place after the first giver, or admit the live giver's escrow blocks.

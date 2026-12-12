@@ -840,6 +840,36 @@ async fn a_merge_composes_once_at_its_adopted_and_its_masks_and_merges_survive_a
 }
 
 #[tokio::test]
+async fn flushed_handoff_composes_two_giver_shares_at_one_adopted() {
+    use rtdb_value::cell::CellRange;
+
+    let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
+    let cache = PageCache::new(MemoryBudget::new(1 << 20));
+    let names = rtdb_keys::memory::object_name_key();
+    let empty = |shard| BoundedCatalog::empty(
+        shard_catalog_id(database_id(), ShardId(shard)), placed_registry(), store.clone(),
+        names.clone(), Arc::clone(&cache),
+    );
+    let left = CellMask::of([CellRange::new(0, Some(1 << 62)).unwrap()]);
+    let right = CellMask::of([CellRange::new(1 << 62, Some(1 << 63)).unwrap()]);
+    let one = empty(1).step(Version(2), &flush(0, 1, 100)).unwrap();
+    let two = empty(2).step(Version(3), &flush(0, 1, 101)).unwrap();
+    let receiver = empty(3).step(Version(4), &flush(0, 1, 102)).unwrap();
+    let pending = receiver.with_pending_merge(Version(5), left.union(&right));
+    let shares = [(&one, left.clone()), (&two, right.clone())];
+    let adopted = pending.compose_flushed_handoff(Version(6), Version(5), &shares).unwrap();
+    let files = adopted.tries(&table()).await.unwrap();
+    let owned: BTreeMap<_, _> = files.files().iter().map(|file| (file.meta.object.name.seq, file.serving_cells.clone())).collect();
+    assert_eq!(owned, BTreeMap::from([(100, Some(left)), (101, Some(right)), (102, Some(upper_cells()))]));
+    assert_eq!(adopted.composed_merges(), &BTreeMap::from([(Version(5), Version(6))]));
+    assert!(adopted.pending_merges().is_empty());
+    assert_eq!(
+        adopted.compose_flushed_handoff(Version(7), Version(5), &shares).unwrap().top_digest().unwrap(),
+        adopted.top_digest().unwrap(),
+    );
+}
+
+#[tokio::test]
 async fn a_birth_composes_home_and_each_owner_at_their_shares_and_lists_no_shard_root() {
     let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
     let cache = PageCache::new(MemoryBudget::new(1 << 20));

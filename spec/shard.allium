@@ -1742,6 +1742,8 @@ entity CertifiedOwnerPage {
 -- The plan partitions the moved cells by their predecessor givers.
 -- Home rechecks the component, target and giver partitions after the drain, and re-derives the plan after tenancy folds, placement and stream commits, and resume.
 -- A copy from a single giver refuses a handoff containing cells of different predecessor owners.
+-- Custody tenancy §R5.5: the receiver replaces the moved cells with the disjoint shares of the flushed giver catalogs in one composition.
+-- The composition admits existing files by reference and carries their retained row addresses and censuses without replaying transactions below the receiver head.
 -- With fair drain service, a straddle closes within two co-location passes unless its component changes or its target becomes unavailable.
 -- The pass re-targets an unavailable owner and persists no intent.
 -- A boundary in a vacant range or at a span edge may move, and a move may eliminate an existing boundary.

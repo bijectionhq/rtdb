@@ -1,0 +1,20 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/head.rs"
+      ],
+      "require": {
+        "R5.5 giver shares exactly tile the pending Place": "if cells\\.is_empty\\(\\) \\|\\| !moved\\.intersect\\(cells\\)\\.is_empty\\(\\)[\\s\\S]*?moved = moved\\.union\\(cells\\);\\s*\\}\\s*if self\\.catalog\\(\\)\\.pending_merges\\(\\)\\.get\\(&place\\) != Some\\(&moved\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/catalog/pages/compose.rs"
+      ],
+      "require": {
+        "R5.5 one composition installs every giver share": "pub\\(crate\\) fn compose_flushed_handoff[\\s\\S]*?for \\(giver, cells\\) in givers[\\s\\S]*?composed = composed\\.compose_merge\\(at, place, self\\.root\\.database_id, cells,[\\s\\S]*?next\\.root\\.merges\\.pending\\.remove\\(&place\\);\\s*next\\.root\\.merges\\.composed\\.insert\\(place, at\\);"
+      }
+    }
+  ]
+}

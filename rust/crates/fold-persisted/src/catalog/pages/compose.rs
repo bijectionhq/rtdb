@@ -66,6 +66,46 @@ impl BoundedCatalog {
         Ok(next)
     }
 
+    /// Atomically replaces a live owner's pending cells with the corresponding shares of flushed giver catalogs.
+    /// The caller validates that the shares tile the pending Place before opening their roots.
+    pub(crate) fn compose_flushed_handoff(
+        &self, at: Version, place: Version, givers: &[(&BoundedCatalog, CellMask)],
+    ) -> std::result::Result<Self, CatalogRefusal> {
+        if self.merge_composed(place) { return Ok(self.clone()); }
+        if !self.root.merges.pending.contains_key(&place) {
+            return Err(CatalogRefusal(Decision::MergeNotPending(place)));
+        }
+        let mut next = self.clone();
+        next.root.at = at;
+        let tables: BTreeSet<_> = self.tables.keys()
+            .chain(givers.iter().flat_map(|(giver, _)| giver.tables.keys())).cloned().collect();
+        next.require_registered(tables.iter())?;
+        let blocks = rtdb_typed::bound::bound_blocks_table().table.table_ref();
+        for table in &tables {
+            if self.retirement(table).is_some() || next.schema.placement(table).is_home() || *table == blocks {
+                continue;
+            }
+            let own = self.tables.table_cat(table, &self.store, &self.cache)?;
+            let mut composed = own.clone();
+            for (giver, cells) in givers {
+                let given = match giver.tables.get(table) {
+                    Some(slot) if slot.scalars.retired.is_none() =>
+                        Some(giver.tables.table_cat(table, &giver.store, &giver.cache)?),
+                    _ => None,
+                };
+                composed = composed.compose_merge(at, place, self.root.database_id, cells,
+                    given.as_ref().map(|cat| (cat, giver.root.database_id)));
+            }
+            if composed != own {
+                next.tables.put_table(table, composed, &mut next.root, &next.store, &next.cache);
+                next.tables.edit_scalars(table, |scalars| Scalars { pruned_through: None, ..scalars });
+            }
+        }
+        next.root.merges.pending.remove(&place);
+        next.root.merges.composed.insert(place, at);
+        Ok(next)
+    }
+
     /// A birth's catalog (SHARD-v2 R60 P1 §4, `compose(Birth)`): a fork child or D′, born at one shard at `basis` under the
     /// database id `child`, from this catalog, home's image at the birth's one `u`, and `owners`, the root of every `P*`
     /// owner at `u` with its share, the cells it owns at `u`. Home's share is every cell no owner's share holds, and every

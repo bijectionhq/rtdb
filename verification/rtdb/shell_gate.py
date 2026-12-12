@@ -550,6 +550,15 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements('sliced-places', law, original, (mutant,))
 
+    def test_colocation_adopts_flushed_roots_mutants(self):
+        shell = 'colocation-adopts-flushed-roots'
+        self.check_rejected_replacements(shell, 'R5.5 giver shares exactly tile the pending Place',
+            'if self.catalog().pending_merges().get(&place) != Some(&moved) {',
+            ('if moved.is_empty() {',))
+        self.check_rejected_replacements(shell, 'R5.5 one composition installs every giver share',
+            'for (giver, cells) in givers {',
+            ('for (giver, cells) in givers.iter().take(1) {',))
+
     def test_tenancy_colocation_mutants(self):
         shell = 'tenancy-colocation'
         for law, original, mutant in (
