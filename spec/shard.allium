@@ -2286,3 +2286,25 @@ entity CheckedCutoverFloor {
 -- A trim checkpoint also stops strictly below the Held slot of any unresolved holder.
 -- Home's durable issued bounds recover from the lease and placement checkpoint, including when a Mark never reported the Xact.
 -- If both parties are lost, their roots keep every share of a transaction at the common cut, or the cut undoes every share.
+
+-- R87 R90: covered Xact holders pin the cut before acknowledging a Hold.
+-- A reopened owner restores an open Hold's pin before it admits retention work.
+-- A covered Hold's terminal replaces the provisional pin with its folded retention state.
+-- At a Place above the hold's cut, the giver keeps its old history and the receiver acquires the hold for the moved cells.
+entity PendingOwnerHistoryHold {
+    cut: Integer
+    owner: ShardId
+    covered: Set<ShardId>
+    memory_pin: Boolean
+    acknowledged: Boolean
+    terminal_folded: Boolean
+    admitting_retention: Boolean
+
+    invariant UncoveredOwnerLacksPin {
+        memory_pin implies covered.contains(owner)
+    }
+
+    invariant AcknowledgedHoldPreservesHistory {
+        (acknowledged and admitting_retention and not terminal_folded) implies memory_pin
+    }
+}

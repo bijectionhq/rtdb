@@ -27668,6 +27668,26 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 
+    def test_r90_history_hold_requires_coverage_and_fold_before_unpin(self):
+        shell = "scoped-history-hold-pin"
+        for law, original, mutant in (
+            ("Only a covered holder pins after both floor checks",
+             "|| !covered.contains(&owner)", "|| false"),
+            ("Only a covered holder pins after both floor checks",
+             "retired_below(local.raised, cut)?;", ""),
+            ("Only a covered holder pins after both floor checks",
+             "|floor| time < floor.time", "|_| false"),
+            ("One matching terminal at or above the reserved slot must fold before the pin releases",
+             "if *v == self.hold.v.0 && terminal.version >= self.hold.slots.terminal_at", "if *v == self.hold.v.0"),
+            ("One matching terminal at or above the reserved slot must fold before the pin releases",
+             "terminal.lsn > folded_through", "terminal.lsn > Lsn(0)"),
+            ("Commit replaces the memory pin only after the requested durable pin exists",
+             "&& !installed(&self.requested.name).is_some_and", "&& installed(&self.requested.name).is_some_and"),
+            ("Commit replaces the memory pin only after the requested durable pin exists",
+             "&& pin.after == self.requested.after.map(|at| at.0)", ""),
+        ):
+            self.check_rejected_replacements(shell, law, original, (mutant,))
+
     def test_r87_xact_take_layout_uses_ordered_holder_slots(self):
         shell = "xact-take-layout"
         for law, original, mutants in (

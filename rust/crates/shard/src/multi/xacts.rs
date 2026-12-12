@@ -55,6 +55,10 @@ pub(super) mod resume_void;
 #[allow(dead_code)]
 pub(super) mod cutover;
 
+// R90 connects the provisional retention pin to owner-side Held admission and recovery.
+#[allow(dead_code)]
+pub(super) mod history_hold;
+
 /// How many ended transactions the ledger remembers the end of, for a coordinator that asks after its participants ended.
 const REMEMBERED: usize = 4096;
 

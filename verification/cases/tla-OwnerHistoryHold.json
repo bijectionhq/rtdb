@@ -1,0 +1,32 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "source": "verification/tla/OwnerHistoryHold.tla"
+  },
+  "cases": [
+    {
+      "name": "tlc-owner-history-hold",
+      "config": "verification/tla/OwnerHistoryHold.cfg"
+    },
+    {
+      "name": "tlc-owner-history-hold-pin-outside-selection",
+      "config": "verification/tla/OwnerHistoryHoldPinOutsideSelection.cfg",
+      "violation": "HScope"
+    },
+    {
+      "name": "tlc-owner-history-hold-drop-on-commit",
+      "config": "verification/tla/OwnerHistoryHoldDropOnCommit.cfg",
+      "violation": "NoGapAtLiveSeat"
+    },
+    {
+      "name": "tlc-owner-history-hold-raise-while-recovering",
+      "config": "verification/tla/OwnerHistoryHoldRaiseWhileRecovering.cfg",
+      "violation": "PinBeforeTrim"
+    },
+    {
+      "name": "tlc-owner-history-hold-move-at-place",
+      "config": "verification/tla/OwnerHistoryHoldMoveAtPlace.cfg",
+      "violation": "HandoffKeepsGiver"
+    }
+  ]
+}

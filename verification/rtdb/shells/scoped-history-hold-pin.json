@@ -1,0 +1,14 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/xacts/history_hold.rs"
+      ],
+      "require": {
+        "Only a covered holder pins after both floor checks": "if owner == hold\\.coordinator \\|\\| !covered\\.contains\\(&owner\\) \\{\\s*return Ok\\(None\\);[\\s\\S]*?require_retained\\(cut, local\\.retained\\)\\?;\\s*retired_below\\(local\\.raised, cut\\)\\?;[\\s\\S]*?time < floor\\.time[\\s\\S]*?local\\.pins\\.pin\\(cut, time\\)",
+        "One matching terminal at or above the reserved slot must fold before the pin releases": "if \\*v == self\\.hold\\.v\\.0 && terminal\\.version >= self\\.hold\\.slots\\.terminal_at[\\s\\S]*?if terminal\\.lsn > folded_through \\{\\s*return Err\\([\\s\\S]*?drop\\(self\\.pin\\);",
+        "Commit replaces the memory pin only after the requested durable pin exists": "if matches!\\(kind, CopyKind::Xact \\{ \\.\\. \\}\\) && !installed\\(&self\\.requested\\.name\\)\\.is_some_and\\(\\|pin\\| \\{\\s*pin\\.time == Timestamp\\(self\\.requested\\.time\\)\\s*&& pin\\.expires\\.0 >= self\\.requested\\.expires\\s*&& pin\\.at == self\\.requested\\.original_at\\.map\\(\\|at\\| at\\.0\\)\\s*&& pin\\.after == self\\.requested\\.after\\.map\\(\\|at\\| at\\.0\\)\\s*&& pin\\.cursor_started == self\\.requested\\.cursor_started\\.map\\(Timestamp\\)[\\s\\S]*?return Err\\([\\s\\S]*?drop\\(self\\.pin\\);"
+      }
+    }
+  ]
+}

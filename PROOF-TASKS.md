@@ -5527,3 +5527,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: R87 §2.5 and §4 H-scope, R107, `owner-read-lease-pins`, `OnlyCoveredOwnerPins`, `TrimRespectsPin`, `LeaseBelongsToSeat`.
 - mutation-controls: PinOutsideSelection, TrimPastPin, RenewOnSuccessor, renew without capping, release by a bare id.
 - shell classifications: MOVED — none. LOST — none.
+
+### R87 R90 provisional retention on a covered holder
+
+- status: todo
+- files: `rust/crates/shard/src/multi/xacts/history_hold.rs`, `verification/tla/OwnerHistoryHold.tla`.
+- obligation: Show that the covered owner pins before acknowledgement and maintains retention until its terminal folds. A successor must re-pin an open hold or fold its installed terminal before admitting retention work. The runtime correspondence needs the X.19 owner admission and replay gate.
+- maps-to: R87 §4 H-scope and X6′, `scoped-history-hold-pin`, `HScope`, `PinBeforeTrim`, `NoGapAtLiveSeat`, `HandoffKeepsGiver`.
+- mutation-controls: PinOutsideSelection, DropOnCommit, RaiseWhileRecovering, MoveAtPlace, accept a terminal before its slot, drop before folding, ignore missing durable hold or wrong cursor cut.
+- shell classifications: MOVED — none. LOST — none.
