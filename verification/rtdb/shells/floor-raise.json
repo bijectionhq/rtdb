@@ -32,7 +32,7 @@
       ],
       "require": {
         "home takes a shard's forwarded call as its acknowledgement of the globals through globals_after, never the reader's none (SHARD-v2 A13)": "if\\s+shard\\s+!=\\s+ShardId::HOME\\s+&&\\s+globals_after\\.0\\s+!=\\s+u64::MAX\\s+\\{",
-        "a raise's wait for the shards' acknowledgements is bounded by the detection interval and refused FLOOR_UNACKED (SHARD-v2 A13, §7)": "wait_for_owner_globals\\(through,\\s*patience,\\s*\\|shard\\|\\s*\\{\\s*Anomaly::from_code\\(rtdb_writer::errors::FLOOR_UNACKED,[\\s\\S]*?tokio::time::timeout\\(patience,\\s*wait\\)\\.await\\s*\\{[\\s\\S]*?Err\\(missed\\(silent\\[0\\]\\)\\)"
+        "a raise's wait for the shards' acknowledgements is bounded by the detection interval and refused FLOOR_UNACKED (SHARD-v2 A13, \u00a77)": "wait_for_owner_globals\\(through,\\s*patience,\\s*\\|shard\\|\\s*\\{\\s*Anomaly::from_code\\(rtdb_writer::errors::FLOOR_UNACKED,[\\s\\S]*?tokio::time::timeout\\(patience,\\s*wait\\)\\.await\\s*\\{[\\s\\S]*?Err\\(missed\\(silent\\[0\\]\\)\\)"
       }
     },
     {
@@ -93,6 +93,22 @@
       },
       "forbid": {
         "no raise logs the global through a bare control append that waits for nobody (SHARD-v2 A13)": "FLOOR_RAISE_SHARDED|append_home_sections|append_control_sections"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/sharded.rs"
+      ],
+      "require": {
+        "an owner floor passes both coordinates of the first frame kept (SHARD-v2 R1, A21)": "let Some\\(first\\) = frames\\.iter\\(\\)\\.find\\(\\|frame\\| frame\\.version >= keep_from\\) else \\{ continue \\};\\s*if log\\.raise_restorable_floor\\(first\\.version, first\\.lsn\\)\\.await\\? \\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/owner/home/log.rs"
+      ],
+      "require": {
+        "the owner annex records a version and the keeper judges an LSN (SHARD-v2 R1, A21)": "async fn raise_restorable_floor\\(&self, version: Version, at: Lsn\\) -> Result<bool> \\{\\s*let seat = self\\.db_log\\.seat\\(\\)\\.ok_or_else\\(rtdb_log::no_writer\\)\\?;\\s*let floor = rtdb_log::restorable_floor::RestorableFloor \\{ position: version\\.0, time_micros: None \\};\\s*rtdb_writer::flush::raise_log_floor\\(&seat\\.log, floor, at\\)\\.await"
       }
     }
   ]

@@ -8957,6 +8957,19 @@ class ShellTests(unittest.TestCase):
             ("let time = cut.system_time;",
              "let time = if cut.basis.position() <= at.0 { cut.system_time } else { Timestamp::MIN };"))
 
+    def test_an_owner_floor_uses_the_kept_frame_version_and_lsn(self):
+        for law, original, mutant in (
+            ("an owner floor passes both coordinates of the first frame kept (SHARD-v2 R1, A21)",
+             "raise_restorable_floor(first.version, first.lsn)", "raise_restorable_floor(Version(first.lsn.0), first.lsn)"),
+            ("an owner floor passes both coordinates of the first frame kept (SHARD-v2 R1, A21)",
+             "raise_restorable_floor(first.version, first.lsn)", "raise_restorable_floor(keep_from, first.lsn)"),
+            ("the owner annex records a version and the keeper judges an LSN (SHARD-v2 R1, A21)",
+             "RestorableFloor { position: version.0, time_micros: None }", "RestorableFloor { position: at.0, time_micros: None }"),
+            ("the owner annex records a version and the keeper judges an LSN (SHARD-v2 R1, A21)",
+             "raise_log_floor(&seat.log, floor, at)", "raise_log_floor(&seat.log, floor, Lsn(version.0))"),
+        ):
+            self.check_rejected_replacements("floor-raise", law, original, (mutant,))
+
     def test_a_history_floor_raise_gates_and_waits_for_every_shard(self):
         shell = "floor-raise"
         self.check_rejected_replacements(

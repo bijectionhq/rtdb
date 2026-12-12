@@ -251,6 +251,7 @@ entity ShardedRead {
 -- Home's latest committed history floor applies to every owner in the selection, including after Home resumes.
 -- An owner restart takes its local log position from a listed root only when the root's frontier is above the version that registered the current stream.
 -- A placed floor raise records the time of its selected version over the whole line and installs that exact version in Home's head annex, including when batches tie in time.
+-- Each owner's annex records the first kept frame's signed version, and the keeper judges the raise at that frame's LSN in the owner's log.
 -- Each selected own-log owner also contributes its newest trim checkpoint frontier and any higher registered trim frontier.
 -- Home serialises lease admission and trim registration under one lock.
 -- A cut below any applicable floor receives CutRetired and acquires no lease.

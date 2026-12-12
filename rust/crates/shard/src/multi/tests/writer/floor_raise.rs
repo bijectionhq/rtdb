@@ -82,6 +82,32 @@ async fn a_placed_floor_keeps_the_owner_batch_version_and_time() {
     assert_eq!(raised.floor.time_micros, Some(owner.system_time.0));
 }
 
+#[tokio::test]
+async fn an_offset_owner_records_the_kept_frame_version_in_its_floor() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    ShardPlane::default().start(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    let shard = rtdb_format::log_record::shard::ShardId(1);
+    writer.split_shard(rtdb_format::log_record::shard::ShardId::HOME, shard, two_places(), None).await.unwrap();
+    cell.at(1_000_000);
+    writer.shard_transact(&put(1, 1, "home")).await.unwrap();
+    cell.at(2_000_000);
+    let owner = writer.shard_transact(&rtdb_tx::transact::GuardedWrite {
+        anchor: rtdb_value::id::Place::At([0x50, 0, 0, 0]), ..put(2, 2, "owner")
+    }).await.unwrap();
+    writer.shard_flush().await.unwrap();
+
+    let version = owner.basis.version();
+    let sharded = writer.sharded_or_refuse().unwrap();
+    let log = sharded.own_port(shard).unwrap().log();
+    let frames = log.stream_end(shard, rtdb_value::coord::Version(version.0 - 1)).await.unwrap();
+    let frame = frames.iter().find(|frame| frame.version == version).unwrap();
+    assert_ne!(frame.lsn.0, version.0);
+    assert!(sharded.raise_shard_floors(version).await.unwrap());
+    assert_eq!(log.restorable_version().await.unwrap(), version);
+}
+
 /// SHARD-v2 R1 at N > 1, end to end at the erasure level (unrun): a floor raised across a merge certifies
 /// `collected_before` only once home and every shard, the retired giver's database included, has settled. Home's own
 /// collection drives the retired database to its disposal receipt (every segment dropped through the drop-intent journal,

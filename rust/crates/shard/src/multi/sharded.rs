@@ -374,7 +374,7 @@ impl Sharded {
             let log = port.log();
             let frames = log.stream_end(*shard, Version(keep_from.0.saturating_sub(1))).await?;
             let Some(first) = frames.iter().find(|frame| frame.version >= keep_from) else { continue };
-            if log.raise_restorable_floor(first.lsn).await? {
+            if log.raise_restorable_floor(first.version, first.lsn).await? {
                 rose = true;
                 self.trimmed.remove(shard);
             }
