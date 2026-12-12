@@ -885,7 +885,7 @@ fn an_expiry_nomination_ends_only_the_lease_it_names() {
 
     let mut held = staged_owner(&["owner"]);
     held.expires_at_micros = 120;
-    let nomination = Submit::expire_index_stage(DATABASE_ID.bytes(), held.expiry(&table()).unwrap());
+    let nomination = Submit::expire_index_stage(DATABASE_ID.bytes(), held.expiry(&table()).unwrap(), [0; 32]);
     let mut view = defined();
     view.definitions.get_mut(&table()).unwrap().staged = vec![held.clone()];
 
@@ -899,7 +899,7 @@ fn an_expiry_nomination_ends_only_the_lease_it_names() {
     held.expires_at_micros = 200;
     view.definitions.get_mut(&table()).unwrap().staged = vec![held.clone()];
     assert!(matches!(decide_with_principal(&view, SWEEP_PRINCIPAL, &nomination).unwrap(), Resolution::Validated { .. }));
-    let early = Submit::expire_index_stage(DATABASE_ID.bytes(), held.expiry(&table()).unwrap());
+    let early = Submit::expire_index_stage(DATABASE_ID.bytes(), held.expiry(&table()).unwrap(), [0; 32]);
     assert_eq!(decide_with_principal(&view, SWEEP_PRINCIPAL, &early).unwrap_err(), Refusal::OutsideWindow(WindowSide::Early));
 }
 

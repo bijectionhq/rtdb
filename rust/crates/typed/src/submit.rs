@@ -1019,9 +1019,11 @@ impl Submit {
             .then_some(deadline)
     }
 
-    pub fn expire_index_stage(database_id: [u8; 32], expiry: crate::model::IndexStageExpiry) -> Self {
+    pub fn expire_index_stage(database_id: [u8; 32], expiry: crate::model::IndexStageExpiry, attempt: [u8; 32]) -> Self {
+        // The exact stage check makes retries idempotent even after the first receipt has retired.
+        let retry_key = [expiry.stamp, attempt].concat();
         Self {
-            database_id, retry_key: expiry.stamp.to_vec(), guards: Vec::new(), alternative: None, within: None,
+            database_id, retry_key, guards: Vec::new(), alternative: None, within: None,
             ops: vec![Mutation::ExpireIndexStage(expiry)],
         }
     }
@@ -1029,7 +1031,7 @@ impl Submit {
     pub fn index_stage_expiry(&self) -> Option<&crate::model::IndexStageExpiry> {
         let [Mutation::ExpireIndexStage(expiry)] = self.ops.as_slice() else { return None; };
         (self.guards.is_empty() && self.alternative.is_none() && self.within.is_none()
-            && self.retry_key.as_slice() == expiry.stamp).then_some(expiry)
+            && self.retry_key.len() == 64 && self.retry_key.starts_with(&expiry.stamp)).then_some(expiry)
     }
 
     pub fn names_index_expiry(&self) -> Option<usize> {

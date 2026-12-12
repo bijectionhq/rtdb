@@ -1571,8 +1571,10 @@ pub(super) fn check_record(tx: &ResolvedTransact, view: &rtdb_fold_persisted::he
         *principal != adapter::SWEEP_PRINCIPAL
         || !submit.index_stage_expiry().is_some_and(|expiry| expiry.expires_at_micros <= receipt.system_time.0)
         || !matches!(frame.outcome(), BatchOutcome::Writes { branch: adapter::Branch::Primary, writes, .. }
-            if writes.iter().all(|write| matches!(write, adapter::Write::Define { def, .. }
-                if submit.index_stage_expiry().is_some_and(|expiry| expiry.table == def.table))))
+            if matches!(writes.as_slice(), [adapter::Write::Define {
+                def, lineage: adapter::Lineage::Evolves { adds, staged, .. }, visibility: None, ..
+            }] if adds.is_empty() && submit.index_stage_expiry().is_some_and(|expiry|
+                expiry.table == def.table && staged.iter().all(|stage| stage.index.name != expiry.name))))
     ) {
         return Err(invalid_record());
     }

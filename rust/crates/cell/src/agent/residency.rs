@@ -613,8 +613,10 @@ impl Residency {
         let seat = hold.attachment.upgrade().ok_or_else(not_held)?;
         if let MaintenanceWork::ExpireIndex(expiry) = work {
             let writer = seat.handle().adapter_writer().await?;
+            let attempt = rtdb_log::time::fresh_nonce();
+            let submit = Submit::expire_index_stage(writer.db_log.bytes(), expiry.clone(), attempt);
             let (receipt, _) = seat.handle().adapter_submit(
-                writer.epoch, SWEEP_PRINCIPAL, Submit::expire_index_stage(writer.db_log.bytes(), expiry.clone()),
+                writer.epoch, SWEEP_PRINCIPAL, submit,
                 SubmitSeal::ReceiptOnly, None, rtdb_value::labels::DecisionVisibility::unrestricted(),
             ).await?;
             return match receipt.adapter {
