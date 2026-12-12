@@ -215,8 +215,10 @@ entity EraseStatusAnswer {
     -- An erasure id naming a batch whose ledger holds no entry names no erase, and is answered no decision.
     -- A purged answer carries a receipt built only from what the erase job recorded.
     -- Hosted status archives the first complete, durable receipt under the issuer and exact erase cut.
-    -- Startup and database open refuse enabled erase-record retirement with FormatUnsupported until both safety conditions hold.
-    -- Landing adoption must require a live-unit witness instead of a plain Propose, and root erase-by-name must include bindings issued in descendant databases.
+    -- Startup and database open refuse enabled erase-record retirement with FormatUnsupported until CU0 and CU1 have landed.
+    -- CU0 makes root erase-by-name scan bindings issued in descendant databases through authorized member reads.
+    -- CU1 supplies the dated-unit horizon and both adoption routes, with the witnessed t_birth_hi field in Parent and the durable RetirementWindows on the retirement head.
+    -- The configured producer list must include typed.family-subject-scan and typed.unit-binding-adoption before the predicate can be true.
     -- In a single-owner domain with retirement policy, the archive write precedes a request for the existing collection due.
     -- An occupied archive from a retry still requests collection, and the due remains live while an eligibility boundary holds the entry.
     -- Later observations cannot overwrite it, and an answer with a pending surface supplies no archive evidence.

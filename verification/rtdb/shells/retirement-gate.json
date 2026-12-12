@@ -1,0 +1,11 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/fold-persisted/src/ledger/retirement.rs"],
+      "note": "Child-only units rev 2 §2.4. Bind the closed predicate while CU0, CU1, the witnessed Parent.t_birth_hi, durable RetirementWindows, or the producer contract are absent. Rebind the predicate with the landed law shells, their mutation controls, and the check of both producer capabilities before enabling retirement.",
+      "require": {
+        "retirement stays closed pending CU0, CU1, t_birth_hi, RetirementWindows and both producers": "^fn erase_retirement_safe\\(\\) -> bool \\{\\s*let landing_adoption_checks_unit_liveness = false;\\s*let erase_by_name_scans_descendant_bindings = false;\\s*landing_adoption_checks_unit_liveness && erase_by_name_scans_descendant_bindings\\s*\\}"
+      }
+    }
+  ]
+}

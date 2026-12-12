@@ -27811,6 +27811,26 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_retirement_gate(self):
+        law = "retirement stays closed pending CU0, CU1, t_birth_hi, RetirementWindows and both producers"
+        adoption = "landing_adoption_checks_unit_liveness"
+        scan = "erase_by_name_scans_descendant_bindings"
+
+        def predicate(adoption_ready, scan_ready, result):
+            return ("fn erase_retirement_safe() -> bool {\n"
+                    f"    let {adoption} = {adoption_ready};\n"
+                    f"    let {scan} = {scan_ready};\n"
+                    f"    {result}\n"
+                    "}")
+
+        both = f"{adoption} && {scan}"
+        self.check_rejected_replacements("retirement-gate", law, predicate("false", "false", both), (
+            "fn erase_retirement_safe() -> bool { true }",
+            predicate("true", "false", adoption),
+            predicate("false", "true", scan),
+            predicate("true", "true", both),
+        ))
+
     def test_erase_retirement_refused_until_safe(self):
         shell = "erase-retirement-refused-until-safe"
         for law, original, mutant in (
