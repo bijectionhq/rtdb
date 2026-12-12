@@ -239,16 +239,18 @@ mod tests {
         let query = QueryTrace::start(&context, None).unwrap();
         let mut writer = context.spill.create().unwrap();
         writer.write_frame(b"spill").unwrap();
-        let bytes = writer.position().unwrap();
-        drop(writer.finish().unwrap());
+        let framed_bytes = writer.position().unwrap();
+        let file = writer.finish().unwrap();
+        let stored_bytes = context.spill_bytes();
+        assert!(stored_bytes > framed_bytes);
+        drop(file);
         assert_eq!(context.spill_bytes(), 0);
         drop(query);
         tracer.close();
 
         let span = receiver.next().await.unwrap();
         let attributes: BTreeMap<_, _> = span.attributes().collect();
-        assert!(bytes > 0);
-        assert_eq!(attributes["query.spill_region_peak_bytes"].parse::<u64>().unwrap(), bytes);
+        assert_eq!(attributes["query.spill_region_peak_bytes"].parse::<u64>().unwrap(), stored_bytes);
     }
 
     #[tokio::test]
