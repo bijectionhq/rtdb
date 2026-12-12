@@ -275,7 +275,7 @@ fn cast_to_logical(value: &Value, ty: &LogicalType, ctx: &EvalContext<'_>) -> Re
         LogicalType::Null | LogicalType::Nothing => Ok(Value::Null),
         LogicalType::Maybe(inner) => cast_to_logical(value, inner, ctx),
         LogicalType::Scalar(scalar) => cast_to_scalar(value, scalar, ctx),
-        LogicalType::List { element, .. } => {
+        LogicalType::List { kind: rtdb_value::logical::ListKind::List, element } => {
             let Some(view) = value.list_view() else {
                 return Err(cast_err("Expected list value for list cast"));
             };
@@ -285,6 +285,8 @@ fn cast_to_logical(value: &Value, ty: &LogicalType, ctx: &EvalContext<'_>) -> Re
             }
             Ok(Value::list(items))
         }
+        // Composite identities preserve the value and its concrete representation.
+        LogicalType::Struct(_) | LogicalType::List { .. } if value.logical_type() == *ty => Ok(value.clone()),
         other => Err(cast_err(format!("Unsupported cast target {other:?}"))),
     }
 }
