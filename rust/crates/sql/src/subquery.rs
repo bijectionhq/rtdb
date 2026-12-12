@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use rtdb_plan::{
     AggregateExpr, AggregateFunction, ApplyKind, BinaryOp, Expr, Field, Identifier, JoinKind, NamedExpr, Relation,
-    RelationNode, Schema, UnaryOp,
+    RelationNode, Schema, SetOperator, UnaryOp,
 };
 use rtdb_sql_syntax::ast;
 use rtdb_value::{
@@ -300,21 +300,41 @@ impl ExpressionBinder<'_, '_> {
         }
         let needle = self.materialize(needle, input)?;
         self.state.columns.push_correlated(input.relational_schema()?.clone(), input.group_source().cloned());
+        let unit = Arc::new(Relation::unit());
         let rows = values
             .iter()
             .zip(constructors)
             .map(|(value, constructor)| {
                 let value = constructor.unwrap_or(value);
-                self.expr(value, &Schema::default(), &Replacements::new()).map(|expr| vec![expr])
+                let mut row = Arc::clone(&unit);
+                let mut source = ExpressionInput::Relational(&mut row);
+                let expr = self.projected_expr(value, &mut source, &Replacements::new())?;
+                Ok((row, expr))
             })
             .collect::<Result<Vec<_>>>();
         let arguments = self.state.columns.take_captures("IN correlation scope is unavailable")?;
         let rows = rows?;
         let candidate = self.hidden_field(LogicalType::join_all(
-            &rows.iter().map(|row| row[0].data_type()).collect::<Vec<_>>(),
+            &rows.iter().map(|(_, expr)| expr.data_type()).collect::<Vec<_>>(),
         ))?;
         let comparison = Expr::binary(BinaryOp::Eq, needle.expression(), candidate.expression());
-        let dependent = Arc::new(Relation::new(Schema::new(vec![candidate])?, RelationNode::Values { rows })?);
+        let schema = Schema::new(vec![candidate.clone()])?;
+        let dependent = if rows.iter().all(|(input, _)| Arc::ptr_eq(input, &unit)) {
+            let rows = rows.into_iter().map(|(_, expr)| vec![expr]).collect();
+            Arc::new(Relation::new(schema, RelationNode::Values { rows })?)
+        } else {
+            // Construct each candidate in input order, including its owned effects.
+            let mut rows = rows.into_iter();
+            let project = |(input, expr): (Arc<Relation>, Expr)| {
+                input.project(vec![NamedExpr { field: candidate.clone(), expr }]).map(Arc::new)
+            };
+            let first = project(rows.next().expect("an IN list has at least one candidate"))?;
+            rows.try_fold(first, |left, row| {
+                let right = project(row)?;
+                Relation::new(schema.clone(), RelationNode::Set { left, right, operator: SetOperator::Union, all: true })
+                    .map(Arc::new)
+            })?
+        };
         let output = self.hidden_field(LogicalType::Scalar(ScalarType::Bool).maybe())?;
         let expression = output.expression();
         input.attach(ExpressionAttachment::Mark { dependent, arguments, comparison, output })?;
