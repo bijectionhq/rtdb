@@ -5960,11 +5960,11 @@ class ShellTests(unittest.TestCase):
             ("c_s is the line's head where the issued bound is at or below the durable frontier, else that frontier (SHARD-v2 R60 §1, F1)",
              "Some(issued) if issued <= frontier => Ok(None),", ("Some(issued) if issued >= frontier => Ok(None),",)),
             ("every lost head is sealed and every successor born before home declares the loss (SHARD-v2 R60 L1)",
-             "            self.own.declare_lost(*lost, loss.successor, loss.evidence.clone()).await?;\n", ("",)),
+             "if let Err(error) = self.own.declare_lost(lost, loss.successor, loss.evidence).await {", ("if let Err(error) = Ok::<(), Anomaly>(()) {",)),
             ("c0 is the lowest bound, snapped below the ties home's ledger holds (SHARD-v2 R60 L1, RC6)",
              "self.home.snap_ties(c0)", ("c0",)),
             ("c0 is the lowest bound, snapped below the ties home's ledger holds (SHARD-v2 R60 L1, RC6)",
-             "filter_map(|(_, _, bound)| *bound).min()", ("filter_map(|(_, _, bound)| *bound).max()",)),
+             "bounded.map_or(bound, |previous| previous.min(bound))", ("bounded.map_or(bound, |previous| previous.max(bound))",)),
             ("The loss checks the snapped bound and joined time before the irreversible Keeper seal",
              "check_loss_floors(&home_head, bounded.map(|_| c0), time)?;",
              ("", "check_loss_floors(&home_head, bounded.map(|_| c0), None)?;")),
@@ -27806,6 +27806,25 @@ class ShellTests(unittest.TestCase):
         ))
         self.check_rejected_replacements(shell, "Park waits on the Mark's own settlement predicate within its bound",
                                          "match tokio::time::timeout(patience, wait).await {", ("match wait.await {",))
+
+    def test_r87_loss_prepares_and_declares_while_lanes_run(self):
+        shell = "loss-settles-before-rest"
+        pause = "self.home.enter_restoring(Version(u64::MAX));\n        self.resume();"
+        self.check_forbidden_replacements(shell, "Loss does not rest before the declarations",
+                                          pause, ("self.rest().await?;\n        " + pause,))
+        for law, original, mutant in (
+            ("Loss pauses new grants and starts lanes before preflight", pause, "self.resume();"),
+            ("Loss bars each epoch before waiting for survivors and checking the retained floor",
+             "let lost = self.home.bar_owner_epoch(loss.shard, epoch).await?;",
+             "let lost = placement.stream_of(loss.shard).unwrap().database();"),
+            ("Loss bars each epoch before waiting for survivors and checking the retained floor",
+             "self.home.await_loss_registration(&accounted, DETECTION_INTERVAL).await?;",
+             "let _ = accounted;"),
+            ("A failed preflight releases only its own pause", "if !already_paused {", "if true {"),
+            ("A sealed owner can no longer block a surviving lane's rest",
+             "self.lanes.remove(shard);", "let _ = shard;"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (mutant,))
 
     def test_r87_loss_excludes_grants_that_wait_for_the_cut(self):
         shell = "loss-quiesce-excludes-condemned"

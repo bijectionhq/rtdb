@@ -1,0 +1,19 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/sharded/loss.rs"
+      ],
+      "note": "R87 X.28 Z1/Z4, X.31: the seal follows a paused and registered preflight. Lost lanes are discarded only after declaration.",
+      "require": {
+        "Loss pauses new grants and starts lanes before preflight": "self\\.home\\.enter_restoring\\(Version\\(u64::MAX\\)\\);\\s*self\\.resume\\(\\);\\s*let planned = self\\.plan_owner_losses\\(",
+        "Loss bars each epoch before waiting for survivors and checking the retained floor": "for \\(loss, epoch\\) in owners \\{\\s*let lost = self\\.home\\.bar_owner_epoch\\(loss\\.shard, epoch\\)\\.await\\?;[\\s\\S]*?self\\.home\\.await_loss_registration\\(&accounted, DETECTION_INTERVAL\\)\\.await\\?;[\\s\\S]*?check_loss_floors\\(&home_head, bounded\\.map\\(\\|_\\| c0\\), time\\)\\?;",
+        "A failed preflight releases only its own pause": "let already_paused = self\\.home\\.restoring_cut\\(\\)\\.is_some\\(\\);[\\s\\S]*?let \\(planned, c0\\) = match planned \\{[\\s\\S]*?Err\\(error\\) => \\{\\s*if !already_paused \\{\\s*self\\.home\\.leave_restoring\\(\\);",
+        "A sealed owner can no longer block a surviving lane's rest": "self\\.home\\.declare_owner_lost\\([\\s\\S]*?self\\.lose_declared\\(&context, time\\)\\.await[\\s\\S]*?for shard in &lost \\{\\s*self\\.writers\\.remove\\(shard\\);\\s*self\\.own_ports\\.remove\\(shard\\);\\s*self\\.lanes\\.remove\\(shard\\);[\\s\\S]*?self\\.home\\.await_owners_settled_through\\("
+      },
+      "forbid": {
+        "Loss does not rest before the declarations": "(?m)^    pub\\(crate\\) async fn lose_owners\\((?:(?!^    \\})[\\s\\S])*?self\\.rest\\(\\)\\.await"
+      }
+    }
+  ]
+}

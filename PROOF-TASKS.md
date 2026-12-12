@@ -5273,3 +5273,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
   Prove that Live names the requested unit, its post-birth issuance and only lineage marks applied by the held read.
 - maps-to: Child-only units rev 2 §§1.1 and 2.3, CU1 AD1 and AD2, R79 §3.3, SHARD-v2 §3, placed-family-member-point.
 - mutation-controls: Skip signed Write delegation re-admission, skip the member audience or label, return NotLive before any exact read, or replay an anchor change above the ceiling.
+
+### R87 X.31 and Z4 pre-declaration owner loss
+
+- status: todo
+- files: `rust/crates/shard/src/multi/{sharded/loss.rs,home/failover.rs}`, `verification/tla/XactLossQuiesce.tla`.
+- obligation: Preserve survivor registration evidence and the ability to settle obligations across a barrier, preflight, Keeper seal and Home declaration. A rejected preflight drops only the pause it acquired. An already sealed owner's lane cannot reach the surviving rest.
+- maps-to: R87 X.28 Z1 and Z4, X.31, R60 L1, `loss-settles-before-rest`, `SealRequiresPreflight`, `RestHasNoCutWait`.
+- mutation-controls: RestBeforeDeclaration, SealBeforePreflight, skip the surviving registration round, or keep the lost lane.
+- shell classifications: MOVED — `shard-owner-loss` binds the preflight through the extracted planning call and the seal before its owner's declaration. LOST — none.

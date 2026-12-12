@@ -117,38 +117,77 @@ impl Sharded {
         &mut self, context: RestoreContext, losses: Vec<OwnerLoss>, time: Option<Timestamp>,
     ) -> Result<RestoredShards> {
         self.invalidate_first_split_scan().await;
-        self.rest().await?;
-        let home_head = self.home_head().ok_or_else(|| invalid("Home's writer runs while shards do"))?;
+        let already_paused = self.home.restoring_cut().is_some();
+        self.home.enter_restoring(Version(u64::MAX));
+        self.resume();
+        let planned = self.plan_owner_losses(&losses, time).await;
+        let (planned, c0) = match planned {
+            Ok(planned) => planned,
+            Err(error) => {
+                if !already_paused {
+                    self.home.leave_restoring();
+                }
+                return Err(error);
+            }
+        };
+
+        for (loss, lost) in planned {
+            if let Err(error) = self.own.declare_lost(lost, loss.successor, loss.evidence).await {
+                if error.code.kind == rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::LossRefuted)
+                    && !already_paused && self.home.declared_losses().is_empty()
+                {
+                    self.home.leave_restoring();
+                }
+                return Err(error);
+            }
+            self.home.declare_owner_lost(loss.shard, lost, loss.successor, c0).await?;
+        }
+        self.lose_declared(&context, time).await
+    }
+
+    async fn plan_owner_losses(
+        &self, losses: &[OwnerLoss], time: Option<Timestamp>,
+    ) -> Result<(Vec<(OwnerLoss, uuid::Uuid)>, Version)> {
+        if losses.is_empty() && self.home.declared_losses().is_empty() {
+            return Err(Anomaly::from_code(crate::errors::TOPOLOGY_INVALID, "No owner is declared lost"));
+        }
         let placement = self.home.placement();
-        // Every check first: nothing is sealed or written for a loss this build refuses.
-        let mut planned = Vec::with_capacity(losses.len());
-        for loss in &losses {
+        let mut owners = Vec::with_capacity(losses.len());
+        for loss in losses {
             // Home's own loss is no owner's (R60 §2 "Home lost"): it is the database's, declared on the database itself (the desk's
             // `DeclareLost`), and its successor D′ is a new database born at one shard (H1–H5), never a successor seat of home here.
             if loss.shard == ShardId::HOME {
                 return Err(Anomaly::from_code(crate::errors::TOPOLOGY_INVALID,
                     "Home's loss is the database's own: declare the database lost (DeclareLost), and its successor is born at one shard"));
             }
-            let lost = placement.stream_of(loss.shard).map(|stream| stream.database())
+            let epoch = placement.epoch(loss.shard).filter(|_| placement.stream_of(loss.shard).is_some())
                 .ok_or_else(|| Anomaly::from_code(crate::errors::TOPOLOGY_INVALID, "Only an owner writing a database of its own is declared lost"))?;
+            owners.push((loss, epoch));
+        }
+        let mut barred = Vec::with_capacity(owners.len());
+        for (loss, epoch) in owners {
+            let lost = self.home.bar_owner_epoch(loss.shard, epoch).await?;
+            barred.push((loss, lost));
+        }
+        let accounted: BTreeSet<_> = barred.iter().map(|(loss, _)| loss.shard)
+            .chain(self.home.declared_losses().into_iter().map(|(shard, ..)| shard)).collect();
+        self.home.await_loss_registration(&accounted, DETECTION_INTERVAL).await?;
+
+        let home_head = self.home_head().ok_or_else(|| invalid("Home's writer runs while shards do"))?;
+        let mut bounded = None::<Version>;
+        for (loss, _) in &barred {
             let durable = self.durable_state(&home_head, loss.shard).await?;
             let bound = self.loss_bound(loss.shard, durable.frontier())?;
-            planned.push((loss.clone(), lost, bound));
+            if let Some(bound) = bound {
+                bounded = Some(bounded.map_or(bound, |previous| previous.min(bound)));
+            }
         }
         // L1 step 4: `c0`, the lowest bound, snapped below the ties home's ledger of timed grants holds (RC6), so the hold covers them.
         // Where no lost owner bounds anything the line's head bounds it: nothing is held, and the cut is fixed at the head.
-        let bounded = planned.iter().filter_map(|(_, _, bound)| *bound).min();
         let c0 = bounded.map_or(Version(u64::MAX), |c0| self.home.snap_ties(c0));
         check_loss_floors(&home_head, bounded.map(|_| c0), time)?;
 
-        // L1 steps 2 and 3: sealing is irreversible. Check the proposed version and any joined time first.
-        for (loss, lost, _) in &planned {
-            self.own.declare_lost(*lost, loss.successor, loss.evidence.clone()).await?;
-        }
-        for (loss, lost, _) in &planned {
-            self.home.declare_owner_lost(loss.shard, *lost, loss.successor, c0).await?;
-        }
-        self.lose_declared(&context, time).await
+        Ok((barred.into_iter().map(|(loss, lost)| (loss.clone(), lost)).collect(), c0))
     }
 
     /// The procedure after the declarations (R60 L1 step 5 to L6), over every owner home holds declared lost.
@@ -166,6 +205,9 @@ impl Sharded {
         for shard in &lost {
             self.writers.remove(shard);
             self.own_ports.remove(shard);
+            self.lanes.remove(shard);
+            self.queues.remove(shard);
+            self.routes.close(*shard);
             self.trimmed.remove(shard);
             self.gates().remove(shard);
         }
@@ -540,6 +582,10 @@ mod tenure_fences {
         let error = core.sharded_or_refuse().unwrap().lose_owners(context, vec![OwnerLoss { shard, successor, evidence }], Some(before))
             .await.unwrap_err();
         assert_eq!(error.code, rtdb_fold_persisted::persisted::history::before_history(read_floor).code);
+        let sharded = core.sharded().unwrap();
+        let placement = sharded.home.placement();
+        assert!(placement.has_fence_intent(shard, placement.epoch(shard).unwrap()));
+        assert_eq!(sharded.home.restoring_cut(), None);
         assert_eq!(database.sealed_loss_successor(owner).await.unwrap(), None);
     }
 

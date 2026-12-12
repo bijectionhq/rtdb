@@ -249,7 +249,6 @@ impl Home {
 
     /// R87 Z4. Before a loss reads the CUT-C inputs, every surviving seat must have reported to this Home.
     /// Ordinary grants still wait on the entire registration round.
-    #[allow(dead_code)] // Bound to the live CUT-C preflight with the hold reports.
     pub(in crate::multi) async fn await_loss_registration(&self, lost: &BTreeSet<ShardId>, detection: Duration) -> Result<()> {
         let awaiting = || {
             let state = self.lock();

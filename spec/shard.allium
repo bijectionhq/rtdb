@@ -2204,3 +2204,8 @@ entity CheckedCutoverFloor {
 -- Home fixes the declared bound to answer admissions above c0 before taking back the surviving writers.
 -- The in-place restore still settles its whole granted range.
 -- MOVED (shard-owner-loss, shard-restore-in-place): keyed settlement still covers every required outstanding grant and names an unresponsive owner.
+
+-- R87 X.28 Z1 and Z4, X.31 before declaration.
+-- Home pauses grants while lanes keep running, then records each lost owner's current epoch barrier on Control.
+-- Preflight waits for the surviving owners' registration and checks retained history before a Keeper seals a loss.
+-- Home records a declaration for the sealed owner while surviving lanes can still settle their obligations.

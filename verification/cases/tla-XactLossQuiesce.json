@@ -17,6 +17,16 @@
       "name": "tlc-xact-loss-quiesce-restbeforefix",
       "config": "verification/tla/XactLossQuiesceRestBeforeFix.cfg",
       "violation": "RestHasNoCutWait"
+    },
+    {
+      "name": "tlc-xact-loss-quiesce-seal-before-preflight",
+      "config": "verification/tla/XactLossQuiesceSealBeforePreflight.cfg",
+      "violation": "SealRequiresPreflight"
+    },
+    {
+      "name": "tlc-xact-loss-quiesce-rest-before-declaration",
+      "config": "verification/tla/XactLossQuiesceRestBeforeDeclaration.cfg",
+      "violation": "RestRequiresDeclaration"
     }
   ]
 }
