@@ -113,7 +113,7 @@ impl HomeResume {
                     if let Record::Shard(placement @ (ShardRecord::Place { .. } | ShardRecord::FlushedPlace { .. } | ShardRecord::AdoptedRoots { .. } | ShardRecord::Prepare { .. } | ShardRecord::Stream { .. }
                         | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. } | ShardRecord::Reservation { .. } | ShardRecord::ScopedGrant { .. }
                         | ShardRecord::ShardSuccession { .. } | ShardRecord::ShardLossDeclared { .. } | ShardRecord::OwnerSegment { .. }
-                        | ShardRecord::Lease { .. } | ShardRecord::ScanCovered { .. })) = &frame.record
+                        | ShardRecord::Lease { .. } | ShardRecord::ScanCovered { .. } | ShardRecord::CutoverChecked { .. })) = &frame.record
                     {
                         meta = meta.fold_shard_record(placement, version.0)?;
                     }

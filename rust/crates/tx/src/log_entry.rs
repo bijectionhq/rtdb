@@ -172,6 +172,11 @@ async fn encode_placed_entry(
     coordinates.version(lsn)?;
     // A frame of an owner's own database is placed, as is a home frame following a Place.
     let placed = coordinates.stream != rtdb_history::frame_header::FrameStream::Home || log.placed();
+    if matches!(&entry.record, Record::Shard(ShardRecord::CutoverChecked { .. }))
+        && (coordinates.stream != FrameStream::Home || !entry.sections.is_empty())
+    {
+        return Err(Anomaly::from_code(crate::errors::SHARD_FRAME_UNSUPPORTED, "A CutoverChecked belongs to Home data"));
+    }
     let timed_xact = placed_xact_time(&entry.record, placed, coordinates, lsn, grant_time)?;
     let payload = encode_continuing(&entry.record, &entry.sections)?;
     let folds_witness = entry.sections.section(<rtdb_fold_persisted::sections::RootPublish as Schema>::NAME).is_none();
@@ -204,6 +209,9 @@ async fn encode_placed_entry(
 fn placed_xact_time(
     record: &Record, placed: bool, coordinates: FrameCoordinates, at: Lsn, grant_time: Option<Timestamp>,
 ) -> Result<Option<ContinuingTime>> {
+    if let Record::Shard(ShardRecord::CutoverChecked { time }) = record {
+        return Ok(Some(ContinuingTime::Committed(*time)));
+    }
     let Some(time) = grant_time else {
         return if matches!(record, Record::Shard(ShardRecord::Held { .. })) {
             Err(Anomaly::from_code(crate::errors::SHARD_FRAME_UNSUPPORTED, "A Held requires its reserved time"))
@@ -245,6 +253,10 @@ fn terminal_after_decision(v: u64, coordinates: FrameCoordinates, at: Lsn) -> bo
 }
 
 fn agrees_with_shard_header(operation: &ShardRecord, next: &ContinuingHeader, at: Lsn) -> bool {
+    if let ShardRecord::CutoverChecked { time } = operation {
+        return next.coordinates.stream == FrameStream::Home
+            && next.time == ContinuingTime::Committed(*time) && next.commitment.is_none();
+    }
     if let ShardRecord::Held { v, .. } = operation {
         return next.placed && next.coordinates.stream != FrameStream::Control
             && matches!(next.time, ContinuingTime::Committed(_)) && next.commitment.is_none()
@@ -302,6 +314,12 @@ fn decode_body(bytes: &[u8], header: &FrameHeader, at: Lsn) -> Result<OpenedBody
                     if !matches!(header, FrameHeader::Continuing(next) if agrees_with_shard_header(operation, next, at)) {
                         return Err(Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED,
                             "A Held requires a timed, placed data frame below its transaction version"));
+                    }
+                }
+                Record::Shard(operation @ ShardRecord::CutoverChecked { .. }) => {
+                    if !matches!(header, FrameHeader::Continuing(next) if agrees_with_shard_header(operation, next, at)) {
+                        return Err(Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED,
+                            "A CutoverChecked requires its signed time on Home data"));
                     }
                 }
                 Record::Shard(operation @ ShardRecord::Copy { .. })
@@ -491,7 +509,7 @@ pub(crate) fn masking(record: &Record) -> Result<bool> {
         Record::Shard(ShardRecord::ShardLossDeclared { .. } | ShardRecord::ShardSuccession { .. }) => false,
         // An owner segment's registration (R79 §3.2) names where a stream's frames lie: no row.
         Record::Shard(ShardRecord::OwnerSegment { .. }) => false,
-        Record::Shard(ShardRecord::ScanCovered { .. } | ShardRecord::Held { .. }) => false,
+        Record::Shard(ShardRecord::ScanCovered { .. } | ShardRecord::Held { .. } | ShardRecord::CutoverChecked { .. }) => false,
         // The cross-shard protocol (SHARD-v2 §4): a refused or voided decision folds no row; an `Xact` or a copy of it
         // masks as a share it folds does.
         Record::Shard(record @ (ShardRecord::Xact { .. } | ShardRecord::Copy { .. })) => {
@@ -805,7 +823,7 @@ pub fn commits_beyond_erasure(entry: &Entry<Record>) -> Result<bool> {
         Record::Shard(ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. } | ShardRecord::Reservation { .. }) => true,
         Record::Shard(ShardRecord::ScopedGrant { .. } | ShardRecord::Lease { .. } | ShardRecord::FenceIntent { .. }) => true,
         Record::Shard(ShardRecord::ShardLossDeclared { .. } | ShardRecord::ShardSuccession { .. } | ShardRecord::OwnerSegment { .. }) => true,
-        Record::Shard(ShardRecord::ScanCovered { .. }) => true,
+        Record::Shard(ShardRecord::ScanCovered { .. } | ShardRecord::CutoverChecked { .. }) => true,
         Record::Shard(record @ (ShardRecord::Xact { .. } | ShardRecord::Copy { .. })) => {
             let mut beyond = false;
             for share in carried_shares(record) {
@@ -1326,6 +1344,31 @@ mod tests {
             (FrameStream::Control, true, ContinuingTime::Committed(Timestamp(42))),
         ] {
             assert!(matches!(decode(stream, placed, time), Err(error) if error.code == rtdb_log::errors::LOG_CORRUPTED));
+        }
+    }
+
+    #[test]
+    fn checked_cutover_opens_only_with_its_signed_time_on_home_data() {
+        let time = Timestamp(42);
+        let record = Record::Shard(ShardRecord::CutoverChecked { time });
+        let bytes = encode_continuing(&record, &HistoryEntry::default()).unwrap();
+        let decode = |stream, placed, time| {
+            let header = FrameHeader::Continuing(ContinuingHeader {
+                time, coordinates: FrameCoordinates { stream, ..FrameCoordinates::default() },
+                digest: [0; 32], placed, commitment: None,
+            });
+            decode_body(&bytes, &header, Lsn(1))
+        };
+        for placed in [true, false] {
+            assert!(matches!(decode(FrameStream::Home, placed, ContinuingTime::Committed(time)).unwrap(),
+                OpenedBody::Shard(ShardRecord::CutoverChecked { time: observed }) if observed == time));
+        }
+        for (stream, placed, header_time) in [
+            (FrameStream::Home, true, ContinuingTime::Untimed),
+            (FrameStream::Home, true, ContinuingTime::Committed(Timestamp(41))),
+            (FrameStream::Control, true, ContinuingTime::Committed(time)),
+        ] {
+            assert!(matches!(decode(stream, placed, header_time), Err(error) if error.code == rtdb_log::errors::LOG_CORRUPTED));
         }
     }
 

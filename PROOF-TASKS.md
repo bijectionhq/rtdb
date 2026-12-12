@@ -4998,3 +4998,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: A closing Place binds exactly its predecessor owner partitions. A checkpoint keeps the whole manifest pending and replay accepts a by-reference Adopted only for that manifest on its receiver.
 - maps-to: custody tenancy §R5.5; PO-1 and PO-2.
 - mutation-controls: omit a giver, accept the latest instead of the bound root, remove the checkpoint evidence, or replay a giver's transactions.
+
+### R87 X.28 Z8 cutover marker coordinate
+
+- status: todo
+- files: `rust/crates/format/src/log_record/`, `rust/crates/tx/src/log_entry.rs`, `rust/crates/tx/src/replay.rs`, `rust/crates/fold-persisted/src/history/shard_placement.rs`, `verification/tla/XactCutoverMarker.tla`.
+- obligation: The checked marker folds after Prepare only from an authenticated Home data frame carrying the same committed time. The checkpoint preserves the immutable positive marker version and time with or without a fence intent, using the existing placed-only family identities. A prepared Home before its first Place is still logically eligible even if its own frame header has no placed flag. No writer emits the marker in this commit.
+- maps-to: R87 X.11, X.24, X.28 Z8, PO-1, `cutover-marker-home-data`, `cutover-checked-snapshot`, `cutover-scan-gates-every-unmarked-open`.
+- mutation-controls: BeforePrepare, FromControl, IgnoreTime, MoveMarker, strip the time from the checkpoint, or let a reader propose the marker.
+- shell classifications: MOVED — cutover-checked-snapshot and cutover-scan-gates-every-unmarked-open bind the marker's authenticated coordinate instead of a Boolean. The adoption, first-split coverage and Mark time floor shells follow the same checkpoint encoding. LOST — none.

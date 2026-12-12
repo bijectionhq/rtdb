@@ -194,6 +194,7 @@ fn shard_records() -> Vec<shard::ShardRecord> {
         ShardRecord::ShardSuccession { shard: ShardId(2), database: Uuid::from_u128(13), epoch: 6, cut: 38 },
         ShardRecord::OwnerSegment { shard: ShardId(2), epoch: 6, segment: [5; 16], genesis_digest: [6; 32], base_lsn: 40 },
         ShardRecord::FenceIntent { shard: ShardId(2), epoch: 6 },
+        ShardRecord::CutoverChecked { time: rtdb_value::timestamp::Timestamp(0) },
         ShardRecord::ScanCovered { places: vec![PlaceRange::of_cells(1, 5)] },
         ShardRecord::Reservation { sequence: 7, event: ReservationEvent::Reserved {
             principal: [3; 32], requirement: rtdb_value::reservation::Requirement::clauses(&[[[4; 32]]], |set| set).unwrap(), lapse: 900, footprint: vec![1, 2, 3],
@@ -262,7 +263,7 @@ fn the_reserved_shard_record_kinds_round_trip_at_their_own_tags() {
     records.push(ShardRecord::Copy { v: 9, kind: CopyKind::Refuse });
     records.push(ShardRecord::Adopted { place: 11, from: ShardId(2), root: None, tail: AdoptedTail::Copied(vec![vec![1], vec![]]) });
     records.extend(scoped_records());
-    let fields = [52u32, 56, 67, 56, 47, 47, 48, 49, 50, 57, 57, 65, 58, 62, 63, 64, 68, 66, 59, 59, 59, 59, 52, 56, 48, 52, 60, 60];
+    let fields = [52u32, 56, 67, 56, 47, 47, 48, 49, 50, 57, 57, 65, 58, 62, 63, 64, 68, 71, 66, 59, 59, 59, 59, 52, 56, 48, 52, 60, 60];
     assert_eq!(records.len(), fields.len());
     for (field, record) in fields.into_iter().zip(records) {
         let record = Record::Shard(record);
@@ -409,7 +410,8 @@ fn a_records_scope_is_derived_from_its_kind() {
             ShardRecord::Place { .. } | ShardRecord::FlushedPlace { .. } | ShardRecord::Prepare { .. } | ShardRecord::Stream { .. }
             | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. } | ShardRecord::Reservation { .. }
             | ShardRecord::ScopedGrant { .. } | ShardRecord::ShardLossDeclared { .. } | ShardRecord::ShardSuccession { .. }
-            | ShardRecord::OwnerSegment { .. } | ShardRecord::Lease { .. } | ShardRecord::FenceIntent { .. } | ShardRecord::ScanCovered { .. } => Global,
+            | ShardRecord::OwnerSegment { .. } | ShardRecord::Lease { .. } | ShardRecord::FenceIntent { .. } | ShardRecord::ScanCovered { .. }
+            | ShardRecord::CutoverChecked { .. } => Global,
             ShardRecord::Xact { .. } | ShardRecord::Held { .. } | ShardRecord::Copy { .. } | ShardRecord::Adopted { .. } | ShardRecord::AdoptedRoots { .. } => Stream,
         };
         assert_eq!(Record::Shard(record.clone()).scope(), scope, "{record:?}");

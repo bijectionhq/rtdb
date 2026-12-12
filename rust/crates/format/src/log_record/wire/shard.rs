@@ -625,6 +625,7 @@ pub(super) fn encode(record: &ShardRecord) -> Kind {
             shard: shard.0, epoch: *epoch,
         }),
         ShardRecord::ScanCovered { places } => Kind::ScanCovered(ScanCovered { places: places.iter().map(wire_place_range).collect() }),
+        ShardRecord::CutoverChecked { time } => Kind::CutoverChecked(CutoverChecked { time: Some(time.0) }),
         ShardRecord::Prepare { shard, database } => Kind::Prepare(ShardDatabase { shard: shard.0, database: database.as_bytes().to_vec() }),
         ShardRecord::Stream { shard, database } => Kind::Stream(ShardDatabase { shard: shard.0, database: database.as_bytes().to_vec() }),
         ShardRecord::Mark { w, lease_v, lease_t, lease_r, last_grant, issued, home_epoch, fold, time_floor, tenure_from } => Kind::Mark(Mark {
@@ -708,6 +709,17 @@ pub(super) fn fence_intent(intent: FenceIntent) -> Result<ShardRecord> {
         return Err(invalid("A FenceIntent requires an independent shard and a positive placement epoch"));
     }
     Ok(ShardRecord::FenceIntent { shard: ShardId(intent.shard), epoch: intent.epoch })
+}
+
+#[derive(Message)]
+pub(super) struct CutoverChecked {
+    #[prost(sint64, optional, tag = "1")]
+    time: Option<i64>,
+}
+
+pub(super) fn cutover_checked(checked: CutoverChecked) -> Result<ShardRecord> {
+    let time = checked.time.ok_or_else(|| invalid("A CutoverChecked names its signed time"))?;
+    Ok(ShardRecord::CutoverChecked { time: Timestamp(time) })
 }
 
 pub(super) fn owner_segment(registered: OwnerSegment) -> Result<ShardRecord> {

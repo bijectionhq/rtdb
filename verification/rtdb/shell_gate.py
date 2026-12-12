@@ -27527,15 +27527,20 @@ class ShellTests(unittest.TestCase):
         shell = "cutover-checked-snapshot"
         for law, original, mutants in (
             ("Only prepared snapshots can acquire the checked marker",
-             "pub fn with_xact_cutover_checked(mut self) -> Result<Self> {\n        if !self.registers_units() {",
-             ("pub fn with_xact_cutover_checked(mut self) -> Result<Self> {\n        if false {",)),
+             "if !self.registers_units() || version == Version(0) {",
+             ("if version == Version(0) {",)),
             ("A checked placement wraps exactly the same Mark-fold bytes",
-             "if self.xact_cutover_checked {", ("if true {",)),
+             "if !self.fence_intents.is_empty() || self.xact_cutover.is_some() {",
+             ("if !self.fence_intents.is_empty() {",)),
             ("An unchecked snapshot stays readable with the same schema identity",
-             "let mark_bytes = control.as_ref().map(|control| control.mark.as_slice()).or(checked).unwrap_or(&bytes);",
-             ("let mark_bytes = checked.unwrap();", "let mark_bytes = control.as_ref().unwrap().mark.as_slice();",)),
+             "let mark_bytes = control.as_ref().map_or(bytes, |control| control.mark.as_slice());",
+             ("let mark_bytes = control.as_ref().unwrap().mark.as_slice();",)),
             ("Opening a marked never-prepared snapshot is refused",
-             "if xact_cutover_checked && !scopes.registers() {", ("if false {",)),
+             "if xact_cutover.is_some() && !scopes.registers() {", ("if false {",)),
+            ("A durable marker retains its original signed coordinate and cannot move",
+             "if self.xact_cutover.is_some_and(|checked| checked != (version, time)) {", ("if false {",)),
+            ("A durable marker retains its original signed coordinate and cannot move",
+             "Some((Version(at), Timestamp(time)))", ("Some((Version(at), Timestamp(0)))",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
@@ -27727,14 +27732,27 @@ class ShellTests(unittest.TestCase):
         shell = "cutover-scan-gates-every-unmarked-open"
         for law, original, mutants in (
             ("Only never-placed or already marked opens bypass the scan",
-             "if !placement.registers_units() || placement.xact_cutover_checked() {",
-             ("if mode == OpenMode::ReadOnly || !placement.registers_units() || placement.xact_cutover_checked() {",)),
+             "if !placement.registers_units() || placement.xact_cutover().is_some() {",
+             ("if mode == OpenMode::ReadOnly || !placement.registers_units() || placement.xact_cutover().is_some() {",)),
             ("The retained scan must pass before any unmarked placed open is admitted",
              "scan().await?;", ("drop(scan().await);",)),
             ("A clean reader proceeds without a marker and only a writable open proposes it",
              "OpenMode::ReadOnly => Ok(OpenAdmission::Proceed),",
              ("OpenMode::ReadOnly => Err(in_flight(\"The reader needs a checked marker\")),",
-              "OpenMode::ReadOnly => Ok(OpenAdmission::PublishMarker(placement.clone().with_xact_cutover_checked()?)),")),
+              "OpenMode::ReadOnly => Ok(OpenAdmission::PublishMarker),")),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_r87_checked_marker_authenticates_home_data_time(self):
+        shell = "cutover-marker-home-data"
+        for law, original, mutants in (
+            ("A cutover marker has its exact signed time on Home data",
+             "return next.coordinates.stream == FrameStream::Home\n            && next.time == ContinuingTime::Committed(*time) && next.commitment.is_none();",
+             ("return next.time == ContinuingTime::Committed(*time) && next.commitment.is_none();",
+              "return next.coordinates.stream == FrameStream::Home && next.commitment.is_none();")),
+            ("The decoder requires the checked marker envelope",
+             "Record::Shard(operation @ ShardRecord::CutoverChecked { .. }) => {\n                    if !matches!(header, FrameHeader::Continuing(next) if agrees_with_shard_header(operation, next, at))",
+             ("Record::Shard(ShardRecord::CutoverChecked { .. }) => {\n                    if false",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 

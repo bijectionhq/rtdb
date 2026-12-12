@@ -340,6 +340,8 @@ pub enum ShardRecord {
     OwnerSegment { shard: ShardId, epoch: u64, segment: [u8; 16], genesis_digest: [u8; 32], base_lsn: u64 },
     /// R87 X.26: Home bars the named owner epoch before asking Keeper to seal.
     FenceIntent { shard: ShardId, epoch: u64 },
+    /// X.28 Z8's checked marker, at this Home data frame's version and signed time.
+    CutoverChecked { time: Timestamp },
     /// R87 §8(b): the first-split scan completed these ranges, and the staged-parts pass has settled.
     ScanCovered { places: Vec<PlaceRange> },
 }
@@ -363,6 +365,7 @@ impl ShardRecord {
             Self::ShardSuccession { .. } => "ShardSuccession",
             Self::OwnerSegment { .. } => "OwnerSegment",
             Self::FenceIntent { .. } => "FenceIntent",
+            Self::CutoverChecked { .. } => "CutoverChecked",
             Self::ScanCovered { .. } => "ScanCovered",
         }
     }
@@ -373,6 +376,7 @@ impl ShardRecord {
         match self {
             Self::Place { .. } | Self::FlushedPlace { .. } | Self::Prepare { .. } | Self::Stream { .. } | Self::Mark { .. } | Self::Adoption { .. } | Self::Reservation { .. }
             | Self::Lease { .. } | Self::ScopedGrant { .. } | Self::ShardLossDeclared { .. } | Self::ShardSuccession { .. } | Self::OwnerSegment { .. } | Self::FenceIntent { .. } | Self::ScanCovered { .. } => RecordScope::Global,
+            Self::CutoverChecked { .. } => RecordScope::Global,
             Self::Xact { .. } | Self::Held { .. } | Self::Copy { .. } | Self::Adopted { .. } | Self::AdoptedRoots { .. } => RecordScope::Stream,
         }
     }

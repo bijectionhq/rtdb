@@ -248,7 +248,7 @@ pub struct ShardPlacement {
     owner_index: mark_fold::OwnerIndex,
     /// X.11's first-open check. The snapshot carries it beside the Mark fold.
     #[serde(skip)]
-    xact_cutover_checked: bool,
+    xact_cutover: Option<(Version, Timestamp)>,
     /// Every state of the map since this one began, for [`ShardPlacement::owner_at`]; not persisted.
     #[serde(skip)]
     trail: PlacementTrail,
@@ -479,15 +479,17 @@ impl ShardPlacement {
     pub fn registers_units(&self) -> bool { self.scopes.registers() }
 
     /// Whether a placed checkpoint records the completed Xact cutover check.
-    pub fn xact_cutover_checked(&self) -> bool { self.xact_cutover_checked }
+    pub fn xact_cutover(&self) -> Option<(Version, Timestamp)> { self.xact_cutover }
 
-    /// Record the completed check in the placement image for publication by Home.
-    pub fn with_xact_cutover_checked(mut self) -> Result<Self> {
-        if !self.registers_units() {
-            return Err(invalid_snapshot("Only a prepared database records an Xact cutover check"));
+    fn fold_xact_cutover(&mut self, version: Version, time: Timestamp) -> Result<()> {
+        if !self.registers_units() || version == Version(0) {
+            return Err(invalid_snapshot("An Xact cutover check needs a placed database and a positive version"));
         }
-        self.xact_cutover_checked = true;
-        Ok(self)
+        if self.xact_cutover.is_some_and(|checked| checked != (version, time)) {
+            return Err(invalid_snapshot("The checked Xact cutover cannot move"));
+        }
+        self.xact_cutover = Some((version, time));
+        Ok(())
     }
 
     /// Whether an erase by unit is a scoped `Xact` that gates nobody (SHARD-v2 §5.1 K1): the database folded its first
@@ -1558,6 +1560,7 @@ impl ShardPlacement {
     fn fold_frame(&self, record: &ShardRecord, at: u64, control: bool) -> Result<Self> {
         let mut next = self.clone();
         match record {
+            ShardRecord::CutoverChecked { time } => next.fold_xact_cutover(Version(at), *time)?,
             ShardRecord::Place { places, shard, epoch, seat } => {
                 next.place(&places.iter().map(PlacedRange::from).collect::<Vec<_>>(), *shard, *epoch, at)?;
                 if let Some(seat) = seat {
@@ -1706,9 +1709,8 @@ impl Register<crate::history::IndexHead> for ShardPlacement {
     }
 }
 
-// A checked snapshot wraps its existing Mark bytes without changing the placement descriptor.
+// Home Controls wrap the existing Mark bytes without changing the placement descriptor.
 // The leading zero is outside the Mark fold's state version.
-const XACT_CUTOVER_CHECKED_PREFIX: &[u8] = b"\0xact-cutover-checked\0";
 const FENCE_INTENTS_PREFIX: &[u8] = b"\0fence-intents\0";
 const FLUSHED_PLACES_PREFIX: &[u8] = b"\0flushed-places\0";
 
@@ -1720,6 +1722,10 @@ struct ControlSnapshot {
     cutover_checked: bool,
     #[prost(message, repeated, tag = "3")]
     fence_intents: Vec<proto::ShardEpochEntry>,
+    #[prost(uint64, optional, tag = "4")]
+    cutover_at: Option<u64>,
+    #[prost(sint64, optional, tag = "5")]
+    cutover_time: Option<i64>,
 }
 
 #[derive(Message)]
@@ -1807,17 +1813,17 @@ impl Schema for ShardPlacement {
             }).collect(),
             mark_fold: (self.registers_units() || !self.mark_fold.is_empty()).then(|| {
                 let mark = self.mark_fold.encode();
-                if !self.fence_intents.is_empty() {
+                if !self.fence_intents.is_empty() || self.xact_cutover.is_some() {
                     let control = ControlSnapshot {
                         mark,
-                        cutover_checked: self.xact_cutover_checked,
+                        cutover_checked: self.xact_cutover.is_some(),
                         fence_intents: self.fence_intents.iter().map(|(&shard, &epoch)| proto::ShardEpochEntry {
                             shard: Some(shard), epoch: Some(epoch),
                         }).collect(),
+                        cutover_at: self.xact_cutover.map(|(at, _)| at.0),
+                        cutover_time: self.xact_cutover.map(|(_, time)| time.0),
                     };
                     [FENCE_INTENTS_PREFIX, control.encode_to_vec().as_slice()].concat()
-                } else if self.xact_cutover_checked {
-                    [XACT_CUTOVER_CHECKED_PREFIX, mark.as_slice()].concat()
                 } else {
                     mark
                 }
@@ -1968,7 +1974,7 @@ impl ShardPlacement {
         let own_streams = streams(snapshot.streams)?;
         let mut fence_intents = BTreeMap::new();
         let mut flushed_places = BTreeMap::new();
-        let (mark_fold, xact_cutover_checked) = match snapshot.mark_fold {
+        let (mark_fold, xact_cutover) = match snapshot.mark_fold {
             Some(bytes) => {
                 let extended = bytes.strip_prefix(FLUSHED_PLACES_PREFIX).map(FlushedPlacesSnapshot::decode)
                     .transpose().map_err(|error| invalid_snapshot(error.to_string()))?;
@@ -1987,12 +1993,17 @@ impl ShardPlacement {
                     }
                 }
                 let bytes = extended.as_ref().map_or(bytes.as_slice(), |extended| extended.placement_control.as_slice());
-                let checked = bytes.strip_prefix(XACT_CUTOVER_CHECKED_PREFIX);
                 let control = bytes.strip_prefix(FENCE_INTENTS_PREFIX).map(ControlSnapshot::decode)
                     .transpose().map_err(|error| invalid_snapshot(error.to_string()))?;
+                let mut cutover = None;
                 if let Some(control) = &control {
-                    if snapshot.registration.is_none() || control.fence_intents.is_empty() {
-                        return Err(invalid_snapshot("A fence-intent snapshot requires a prepared database and an intent"));
+                    cutover = match (control.cutover_checked, control.cutover_at, control.cutover_time) {
+                        (false, None, None) => None,
+                        (true, Some(at), Some(time)) if at > 0 => Some((Version(at), Timestamp(time))),
+                        _ => return Err(invalid_snapshot("A checked Xact cutover needs its version and time")),
+                    };
+                    if snapshot.registration.is_none() || (control.fence_intents.is_empty() && cutover.is_none()) {
+                        return Err(invalid_snapshot("A Home Control snapshot needs a prepared database and a control"));
                     }
                     for entry in &control.fence_intents {
                         let shard = not_home(entry.shard.ok_or_else(|| field("a fence intent's shard"))?)?;
@@ -2004,13 +2015,13 @@ impl ShardPlacement {
                         }
                     }
                 }
-                let mark_bytes = control.as_ref().map(|control| control.mark.as_slice()).or(checked).unwrap_or(&bytes);
+                let mark_bytes = control.as_ref().map_or(bytes, |control| control.mark.as_slice());
                 let mark = MarkFoldState::decode(mark_bytes)
                     .ok_or_else(|| invalid_snapshot("The placement snapshot's Mark fold does not decode"))?;
-                (mark, checked.is_some() || control.is_some_and(|control| control.cutover_checked))
+                (mark, cutover)
             }
             None if snapshot.registration.is_some() => return Err(invalid_snapshot("A prepared placement requires its Mark fold")),
-            None => (MarkFoldState::default(), false),
+            None => (MarkFoldState::default(), None),
         };
         if *mark_fold.first_split_coverage != FirstSplitCoverage::default() && snapshot.registration.is_none() {
             return Err(invalid_snapshot("Only a prepared database has first-split coverage"));
@@ -2020,7 +2031,7 @@ impl ShardPlacement {
         }
         let erased_units = erased_units(snapshot.erased_units)?;
         let scopes = unit_scopes(snapshot.registration, snapshot.markers, snapshot.scoped_grants, snapshot.binding_premises, &erased_units)?;
-        if xact_cutover_checked && !scopes.registers() {
+        if xact_cutover.is_some() && !scopes.registers() {
             return Err(invalid_snapshot("Only a prepared database records an Xact cutover check"));
         }
         Ok(Self {
@@ -2050,7 +2061,7 @@ impl ShardPlacement {
             adoptions: Arc::new(adoptions),
             mark_fold,
             owner_index: mark_fold::OwnerIndex::default(),
-            xact_cutover_checked,
+            xact_cutover,
             flushed_places: Arc::new(flushed_places),
             trail: PlacementTrail::default(),
         })
@@ -2732,15 +2743,15 @@ mod tests {
             .fold_record(&ShardRecord::Prepare { shard, database }, 1).unwrap()
             .fold_record(&ShardRecord::Stream { shard, database }, 2).unwrap()
             .fold_record(&place(1), 3).unwrap()
-            .with_xact_cutover_checked().unwrap();
+            .fold_record(&ShardRecord::CutoverChecked { time: Timestamp(24) }, 4).unwrap();
         let intent = ShardRecord::FenceIntent { shard, epoch: 1 };
         assert_eq!(open.fold_record(&intent, 3).unwrap_err().code, crate::errors::PLACEMENT_INVALID);
 
-        let pending = open.fold_control_frame(&intent, 3).unwrap();
-        assert_eq!(pending.fold_control_frame(&intent, 3).unwrap(), pending);
+        let pending = open.fold_control_frame(&intent, 4).unwrap();
+        assert_eq!(pending.fold_control_frame(&intent, 4).unwrap(), pending);
         let projected = open.clone().with_home_controls(&pending);
         let recovered = ShardPlacement::try_decode(&projected.encode().unwrap()).unwrap();
-        assert!(recovered.xact_cutover_checked());
+        assert_eq!(recovered.xact_cutover(), Some((Version(4), Timestamp(24))));
         assert_eq!(recovered.mark_fold_state(), open.mark_fold_state());
         assert!(recovered.has_fence_intent(shard, 1));
         assert!(!recovered.accepts_segment(shard, 1, Some("writer")));
@@ -2748,9 +2759,9 @@ mod tests {
         let zombie = ShardRecord::OwnerSegment {
             shard, epoch: 1, segment: [5; 16], genesis_digest: [6; 32], base_lsn: 1,
         };
-        assert_eq!(recovered.fold_control_frame(&zombie, 3).unwrap(), recovered);
+        assert_eq!(recovered.fold_control_frame(&zombie, 4).unwrap(), recovered);
 
-        let successor = recovered.fold_record(&place(2), 4).unwrap();
+        let successor = recovered.fold_record(&place(2), 5).unwrap();
         assert!(!successor.has_fence_intent(shard, 1));
         assert!(successor.accepts_segment(shard, 2, Some("writer")));
     }
@@ -2758,7 +2769,8 @@ mod tests {
     #[test]
     fn cutover_checked_is_a_placed_snapshot_field_with_the_same_mark_bytes() {
         let never = ShardPlacement::default();
-        assert_eq!(never.clone().with_xact_cutover_checked().unwrap_err().code, crate::errors::INVALID_PLACEMENT_SNAPSHOT);
+        let marker = ShardRecord::CutoverChecked { time: Timestamp(0) };
+        assert_eq!(never.fold_record(&marker, 2).unwrap_err().code, crate::errors::INVALID_PLACEMENT_SNAPSHOT);
         let never_wire = proto::ShardPlacementSnapshot::decode(never.encode().unwrap().as_slice()).unwrap();
         assert!(never_wire.mark_fold.is_none());
 
@@ -2769,16 +2781,24 @@ mod tests {
         let wire_before = proto::ShardPlacementSnapshot::decode(before.as_slice()).unwrap();
         let mark = prepared.mark_fold_state().encode();
         assert_eq!(wire_before.mark_fold.as_deref(), Some(mark.as_slice()));
-        assert!(!ShardPlacement::try_decode(&before).unwrap().xact_cutover_checked());
+        assert_eq!(ShardPlacement::try_decode(&before).unwrap().xact_cutover(), None);
 
-        let checked = prepared.with_xact_cutover_checked().unwrap();
+        let checked = prepared.fold_record(&marker, 2).unwrap();
         let after = checked.encode().unwrap();
         let opened = ShardPlacement::try_decode(&after).unwrap();
-        assert!(opened.xact_cutover_checked());
+        assert_eq!(opened.xact_cutover(), Some((Version(2), Timestamp(0))));
         assert_eq!(opened.mark_fold_state(), checked.mark_fold_state());
-        assert_eq!(opened.with_xact_cutover_checked().unwrap().encode().unwrap(), after);
+        assert_eq!(opened.fold_record(&marker, 2).unwrap().encode().unwrap(), after);
+        assert!(opened.fold_record(&marker, 3).is_err());
 
         let mut forged = proto::ShardPlacementSnapshot::decode(after.as_slice()).unwrap();
+        let mut incomplete = forged.clone();
+        let bytes = incomplete.mark_fold.as_deref().unwrap().strip_prefix(FENCE_INTENTS_PREFIX).unwrap();
+        let mut control = ControlSnapshot::decode(bytes).unwrap();
+        control.cutover_time = None;
+        incomplete.mark_fold = Some([FENCE_INTENTS_PREFIX, control.encode_to_vec().as_slice()].concat());
+        assert_eq!(ShardPlacement::try_decode(&incomplete.encode_to_vec()).unwrap_err().code,
+            crate::errors::INVALID_PLACEMENT_SNAPSHOT);
         forged.registration = None;
         assert_eq!(ShardPlacement::try_decode(&forged.encode_to_vec()).unwrap_err().code,
             crate::errors::INVALID_PLACEMENT_SNAPSHOT);

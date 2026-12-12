@@ -304,7 +304,8 @@ impl HomeState {
         // Stage 2's versioned placement records (SHARD-v1 §9).
         let mut stage_2_record = tenancy_folded;
         if let Record::Shard(stage_2 @ (ShardRecord::Prepare { .. } | ShardRecord::Stream { .. }
-            | ShardRecord::Adoption { .. } | ShardRecord::AdoptedRoots { .. } | ShardRecord::Reservation { .. } | ShardRecord::ScanCovered { .. })) = record {
+            | ShardRecord::Adoption { .. } | ShardRecord::AdoptedRoots { .. } | ShardRecord::Reservation { .. } | ShardRecord::ScanCovered { .. }
+            | ShardRecord::CutoverChecked { .. })) = record {
             match self.meta.fold_shard_record(stage_2, version.0) {
                 Ok(meta) => self.meta = meta,
                 Err(error) => tracing::error!(%error, "Home's log holds a stage-2 record its placement map refuses"),

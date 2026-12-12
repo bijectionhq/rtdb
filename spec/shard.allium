@@ -2018,6 +2018,8 @@ entity PlacedHistoryFloorCandidate {
 }
 
 -- R87 X.28 Z8. After the checked marker, every placed owner publishes an exact listed root covering that marker.
+-- The marker is a timed Home data frame after Prepare.
+-- The placement checkpoint preserves the marker's version and signed time, even while a fence intent is pending.
 -- The first writable open resumes unfinished root publication and the floor raise before admitting a client write.
 -- An interrupted read-only or sealed open serves at or above the cutover floor.
 -- A D′ birth refuses if a required owner root predates the marker.

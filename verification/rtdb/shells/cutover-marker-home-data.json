@@ -1,0 +1,13 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/tx/src/log_entry.rs"
+      ],
+      "require": {
+        "A cutover marker has its exact signed time on Home data": "if let ShardRecord::CutoverChecked \\{ time \\} = operation \\{\\s*return next\\.coordinates\\.stream == FrameStream::Home\\s*&& next\\.time == ContinuingTime::Committed\\(\\*time\\) && next\\.commitment\\.is_none\\(\\);",
+        "The decoder requires the checked marker envelope": "Record::Shard\\(operation @ ShardRecord::CutoverChecked \\{ \\.\\. \\}\\) => \\{\\s*if !matches!\\(header, FrameHeader::Continuing\\(next\\) if agrees_with_shard_header\\(operation, next, at\\)\\)"
+      }
+    }
+  ]
+}

@@ -21,8 +21,8 @@ pub(crate) enum OpenMode {
 
 pub(crate) enum OpenAdmission {
     Proceed,
-    /// The writable opener must append this checked placement before its first other frame.
-    PublishMarker(ShardPlacement),
+    /// The writable opener must reserve and append the checked marker.
+    PublishMarker,
 }
 
 /// R87 X.24. The marker caches a complete scan of the selected Home prefix and owner roster.
@@ -33,13 +33,13 @@ pub(crate) async fn admit_open<Scan>(
 where
     Scan: Future<Output = Result<()>>,
 {
-    if !placement.registers_units() || placement.xact_cutover_checked() {
+    if !placement.registers_units() || placement.xact_cutover().is_some() {
         return Ok(OpenAdmission::Proceed);
     }
     scan().await?;
     match mode {
         OpenMode::ReadOnly => Ok(OpenAdmission::Proceed),
-        OpenMode::Writable => Ok(OpenAdmission::PublishMarker(placement.clone().with_xact_cutover_checked()?)),
+        OpenMode::Writable => Ok(OpenAdmission::PublishMarker),
     }
 }
 
@@ -319,7 +319,7 @@ mod tests {
         }).await.unwrap();
         assert!(scanned.get());
         assert!(matches!(admitted, OpenAdmission::Proceed));
-        assert!(!placement.xact_cutover_checked());
+        assert_eq!(placement.xact_cutover(), None);
     }
 
     #[tokio::test]
@@ -328,9 +328,11 @@ mod tests {
         let admitted = admit_open(&placement, OpenMode::Writable, || async {
             check_retained([], BTreeSet::new())
         }).await.unwrap();
-        let OpenAdmission::PublishMarker(checked) = admitted else { panic!("The first writable open must publish a marker") };
-        assert!(checked.xact_cutover_checked());
-        assert!(!placement.xact_cutover_checked());
+        assert!(matches!(admitted, OpenAdmission::PublishMarker));
+        assert_eq!(placement.xact_cutover(), None);
+        let time = rtdb_value::timestamp::Timestamp(29);
+        let checked = placement.fold_record(&ShardRecord::CutoverChecked { time }, 4).unwrap();
+        assert_eq!(checked.xact_cutover(), Some((Version(4), time)));
         for mode in [OpenMode::ReadOnly, OpenMode::Writable] {
             for bypass in [&checked, &ShardPlacement::default()] {
                 let admitted = admit_open(bypass, mode, || async {
