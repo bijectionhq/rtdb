@@ -693,7 +693,7 @@ pub struct Verified {
     pub database: [u8; 16],
     pub version: u64,
     pub placed_from: u64,
-    pub incarnation_lsn: Lsn,
+    pub incarnation_lsn: HomeLsn,
     pub undone: Vec<UndoneLeaf>,
     /// The exclusive cursor authenticated for a feed reply.
     pub feed_after: Option<u64>,
