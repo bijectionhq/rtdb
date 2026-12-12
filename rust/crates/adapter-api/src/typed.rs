@@ -972,7 +972,7 @@ pub fn typed_read_cursor_cut(request: &proto::ReadRequest) -> Result<Option<Cut>
             Some(Shape::Vector(vector)) => vector.after.as_ref(),
             Some(Shape::Spatial(spatial)) => spatial.after.as_ref(),
             Some(Shape::Fuse(fuse)) => fuse.after.as_ref(),
-            Some(Shape::Rows(_) | Shape::UnitRows(_) | Shape::PrimaryRows(_) | Shape::StrictScan(_) | Shape::Count(_) | Shape::CompleteCount(_) | Shape::CountContributors(_) | Shape::Aggregate(_) | Shape::CompleteGroups(_) | Shape::LiveMin(_) | Shape::EmptyRange(_) | Shape::Total(_) | Shape::Describe(_)) | None => None,
+            Some(Shape::Rows(_) | Shape::UnitRows(_) | Shape::PrimaryRows(_) | Shape::StrictScan(_) | Shape::FamilySubjects(_) | Shape::Count(_) | Shape::CompleteCount(_) | Shape::CountContributors(_) | Shape::Aggregate(_) | Shape::CompleteGroups(_) | Shape::LiveMin(_) | Shape::EmptyRange(_) | Shape::Total(_) | Shape::Describe(_)) | None => None,
         };
         let cut = match (ranked, &query.section_after) {
             (Some(after), None) => {
