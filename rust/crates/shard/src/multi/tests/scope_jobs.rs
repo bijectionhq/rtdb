@@ -653,3 +653,77 @@ async fn r56_scoped_erase_batches_local_writes_and_consumes_joined_only_reply_on
         assert_eq!(*port.scoped_appends.lock().unwrap(), vec![if refreeze_first { 1 } else { 2 }]);
     }
 }
+
+struct ParkedAtHome {
+    inner: Arc<dyn ShardPort>,
+    parked: tokio::sync::Notify,
+    withdrew: tokio::sync::Notify,
+}
+
+#[async_trait]
+impl crate::OwnerPort for ParkedAtHome {
+    async fn grant(&self, ask: GrantAsk) -> Result<Granted> { self.inner.grant(ask).await }
+    async fn submit(&self, batch: FrameBatch) -> Result<Option<Bound>> { self.inner.submit(batch).await }
+
+    async fn forwarded(&self, shard: ShardId, after: Version, globals_after: Version) -> Result<Forwarded> {
+        self.inner.forwarded(shard, after, globals_after).await
+    }
+
+    async fn stream_round(&self, shard: ShardId, epoch: u64, home_epoch: WriterEpoch) -> Result<StreamRound> {
+        self.inner.stream_round(shard, epoch, home_epoch).await
+    }
+}
+
+#[async_trait]
+impl ShardPort for ParkedAtHome {
+    async fn ask_erase_turn(&self, ask: crate::AskEraseTurn) -> Result<crate::EraseTurnAnswer> {
+        self.parked.notify_one();
+        Ok(crate::EraseTurnAnswer::Parked(crate::EraseTicket { home_epoch: ask.home_epoch, seq: 1 }))
+    }
+
+    async fn await_erase_turn(&self, ask: crate::AwaitEraseTurn) -> Result<crate::EraseTurnAnswer> {
+        assert!(ask.k_seen.is_none());
+        Ok(crate::EraseTurnAnswer::Parked(ask.ticket))
+    }
+
+    async fn withdraw_erase_turn(&self, ask: crate::AwaitEraseTurn) -> Result<()> {
+        assert_eq!(ask.ticket.seq, 1);
+        self.withdrew.notify_one();
+        Ok(())
+    }
+
+    async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool> {
+        self.inner.completeness(shard, through).await
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn seated_writer_answers_an_unrelated_batch_and_withdraws_when_the_parked_caller_leaves() {
+    use crate::{LocalHome, RunningShard};
+    use std::time::Duration;
+
+    let (database, mut home, mut two) = defined().await;
+    register_units(&mut home, &mut two).await;
+    let port = Arc::new(ParkedAtHome { inner: database.port(home.shard()).await, parked: Default::default(), withdrew: Default::default() });
+    home.submit_through(port.clone());
+    let erase = rtdb_tx::adapter::Mutation::Erase(rtdb_tx::adapter::EraseUnits {
+        units: BTreeSet::from([unit_anchored_at(&two, ShardId(2))]), permit: [1; 32], hold: None,
+    });
+    let erase = typed(&home, 13, vec![], vec![erase]).transact().clone();
+    let local = name_in(home.head().snapshot().lineage_keys(), 0x00);
+    let write = anchored(&home, typed(&home, 14, vec![], vec![put_with(&local, b"still-running", &[], None)]));
+    let seat = RunningShard::spawn(home, Arc::new(LocalHome(Arc::clone(&database.home))), uuid::Uuid::from_u128(8));
+    let handle = seat.handle();
+    let caller = tokio::spawn({
+        let handle = handle.clone();
+        async move { handle.transact(vec![erase]).await }
+    });
+    let bound = Duration::from_secs(3);
+    tokio::time::timeout(bound, port.parked.notified()).await.unwrap();
+    let answers = tokio::time::timeout(bound, handle.transact(vec![write.transact().clone()])).await.unwrap().unwrap();
+    assert!(matches!(answers[0].as_ref().unwrap().outcome, rtdb_tx::transaction_api::settlement::Outcome::Then));
+    assert!(!caller.is_finished());
+    caller.abort();
+    assert!(caller.await.unwrap_err().is_cancelled());
+    tokio::time::timeout(bound, port.withdrew.notified()).await.unwrap();
+}

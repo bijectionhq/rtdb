@@ -1,0 +1,32 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "source": "verification/tla/ScopedEraseWriterYield.tla"
+  },
+  "cases": [
+    {
+      "name": "tlc-scoped-erase-writer-yield",
+      "config": "verification/tla/ScopedEraseWriterYield.cfg"
+    },
+    {
+      "name": "tlc-scoped-erase-holds-writer",
+      "config": "verification/tla/ScopedEraseWriterYieldHoldWriter.cfg",
+      "violation": "ParkYieldsWriter"
+    },
+    {
+      "name": "tlc-scoped-erase-keeps-cancelled-ticket",
+      "config": "verification/tla/ScopedEraseWriterYieldKeepTicket.cfg",
+      "violation": "CancelReleasesReservation"
+    },
+    {
+      "name": "tlc-scoped-erase-withdraws-exact-sequence",
+      "config": "verification/tla/ScopedEraseWriterYieldExactSequence.cfg",
+      "violation": "CancelReleasesReservation"
+    },
+    {
+      "name": "tlc-scoped-erase-ignores-joined-caller",
+      "config": "verification/tla/ScopedEraseWriterYieldIgnoreJoiner.cfg",
+      "violation": "RemainingCallerKeepsRun"
+    }
+  ]
+}

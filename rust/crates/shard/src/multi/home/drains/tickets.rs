@@ -15,6 +15,7 @@ const TURNS_PER_SEQUENCE: u8 = 3;
 
 pub(super) struct Ticket {
     id: EraseTicket,
+    first_sequence: u64,
     epoch: u64,
     units: Vec<UnitAnchorKey>,
     places: BTreeSet<Place>,
@@ -155,9 +156,13 @@ impl Drains {
     pub(in crate::multi) fn ask_erase(&mut self, ask: AskEraseTurn, placement: &ShardPlacement, now: Instant) -> EraseTurnAnswer {
         self.refresh(placement, now);
         let sequence = &mut self.seq;
-        let ticket = self.tickets.entry(ask.run).or_insert_with(|| Ticket {
-            id: EraseTicket { home_epoch: ask.home_epoch, seq: super::next_sequence(sequence) }, epoch: ask.coordinator_epoch, units: ask.units.clone(), places: BTreeSet::new(),
-            reserved: BTreeSet::from([ask.run.coordinator]), turns: 0, k: 0, state: TicketState::Parked,
+        let ticket = self.tickets.entry(ask.run).or_insert_with(|| {
+            let seq = super::next_sequence(sequence);
+            Ticket {
+                id: EraseTicket { home_epoch: ask.home_epoch, seq }, first_sequence: seq,
+                epoch: ask.coordinator_epoch, units: ask.units.clone(), places: BTreeSet::new(),
+                reserved: BTreeSet::from([ask.run.coordinator]), turns: 0, k: 0, state: TicketState::Parked,
+            }
         });
         if ticket.epoch != ask.coordinator_epoch || ticket.units != ask.units {
             return EraseTurnAnswer::AskAgain;
@@ -182,7 +187,10 @@ impl Drains {
     }
 
     pub(in crate::multi) fn withdraw_erase(&mut self, ask: AwaitEraseTurn) {
-        if self.tickets.get(&ask.run).is_some_and(|ticket| ticket.epoch == ask.coordinator_epoch && ticket.id == ask.ticket) {
+        if self.tickets.get(&ask.run).is_some_and(|ticket| {
+            ticket.epoch == ask.coordinator_epoch && ticket.id.home_epoch == ask.ticket.home_epoch
+                && (ticket.first_sequence..=ticket.id.seq).contains(&ask.ticket.seq)
+        }) {
             self.tickets.remove(&ask.run);
         }
     }
@@ -322,4 +330,26 @@ mod tests {
         assert_eq!(drains.poll_erase(wrong, &placement, later + RENEWAL / 2), EraseTurnAnswer::Turn(turn));
         assert_eq!(drains.poll_erase(request, &placement, later + RENEWAL), EraseTurnAnswer::AskAgain);
     }
+    #[test]
+    fn cancellation_of_a_requeued_ticket_cannot_withdraw_a_later_run() {
+        let placement = placement();
+        let now = Instant::now();
+        let mut drains = Drains::default();
+        let first = turned(drains.ask_erase(ask(), &placement, now));
+        let arm = drains.request(RECEIVER, vec![PlacedRange::of_cells(1, 100)], &placement);
+        for version in [8, 12, 16] {
+            drains.grant_erase(ask().run, Version(version));
+            drains.observe_erase_ends(|_| Some(XactEnd::Void));
+            drains.refresh(&placement, now);
+        }
+        let EraseTurnAnswer::Parked(requeued) = drains.poll_erase(awaiting(first), &placement, now) else { panic!("ticket moved behind the arm"); };
+        assert!(requeued.seq > arm);
+        drains.withdraw_erase(awaiting(first));
+        assert_eq!(drains.poll_erase(awaiting(first), &placement, now), EraseTurnAnswer::AskAgain);
+        drains.arms.remove(&arm);
+        let later = turned(drains.ask_erase(ask(), &placement, now));
+        drains.withdraw_erase(awaiting(first));
+        assert_eq!(drains.poll_erase(awaiting(later), &placement, now), EraseTurnAnswer::Turn(later));
+    }
+
 }

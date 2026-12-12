@@ -102,6 +102,17 @@ impl RunLeader {
     }
 }
 
+impl crate::owner::reply::TrackedReply for RunLeader {
+    fn is_closed(&self) -> bool {
+        let runs = self.runs.runs.lock().unwrap_or_else(|error| error.into_inner());
+        runs.get(&self.key).is_none_or(|run| run.reply.is_closed() && run.waiters.iter().all(|(_, reply)| reply.is_closed()))
+    }
+
+    fn send(self: Box<Self>, answer: Result<Receipt>) {
+        (*self).finish(answer);
+    }
+}
+
 impl Drop for RunLeader {
     fn drop(&mut self) {
         if !self.ended {

@@ -17,6 +17,10 @@ impl ShardWriter {
     /// Resolves the family erase `resolution` names by this member's derived erase (SHARD-v2 §5.1 K12), coordinated by home, and
     /// answers its receipt; refused where the member was never placed, which is not scoped and resolves nothing (R52).
     pub async fn resolve_family(&mut self, resolution: &FamilyResolution) -> Result<Receipt> {
+        self.derive_erase(resolution).await
+    }
+
+    pub(super) fn check_resolution_owner(&self) -> Result<()> {
         if self.shard != ShardId::HOME {
             return Err(Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED, "Only home coordinates a member's derived erase"));
         }
@@ -26,7 +30,7 @@ impl ShardWriter {
             return Err(Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED,
                 "A member never placed is not scoped and resolves no family erase"));
         }
-        self.derive_erase(resolution).await
+        Ok(())
     }
 
     /// Releases the versions of a grant that wrote nothing, so home's gate does not wait on them. A release that does

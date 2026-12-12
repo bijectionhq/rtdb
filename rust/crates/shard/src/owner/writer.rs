@@ -57,7 +57,7 @@ use crate::claims::{ClaimOpener, SHARD_CROSS_SHARD, placed};
 mod adoption;
 mod carries;
 mod cross;
-pub(in crate::owner) use cross::binding_incomplete;
+pub(crate) use cross::binding_incomplete;
 #[cfg(test)]
 pub(in crate) use cross::{owners_owed, require_every_owner, require_peers_for, split_keys};
 mod entry;
@@ -77,6 +77,7 @@ mod row_expiry;
 mod scope_jobs;
 #[path = "../multi/writer/scoped.rs"]
 mod scoped;
+pub(crate) use scoped::{ParkedWrite, RENEW_EVERY, WriteOutcome};
 mod system;
 mod turns;
 
@@ -206,6 +207,7 @@ pub struct ShardWriter {
     cascaded: BTreeSet<usize>,
     /// Where this writer arms the dues of the scoped-erase jobs it owes or orders (SHARD-v2 §5.1 R56). `None` arms none.
     scope_dues: Option<scope_jobs::ScopeDues>,
+    scoped_runs: scoped::CoordinatorRuns,
 }
 
 /// The answers of a batch: each request's planned reply, or the receipt its landed frame produced. A request committed
@@ -258,6 +260,7 @@ impl ShardWriter {
             system_nonce: *uuid::Uuid::new_v4().as_bytes(), system_sequence: 0, staging: None, attaching: BTreeMap::new(),
             cascaded: BTreeSet::new(),
             scope_dues: None,
+            scoped_runs: Default::default(),
         })
     }
 
@@ -422,6 +425,27 @@ impl ShardWriter {
     /// and the batch is one grant and one append. A cross-shard transaction shares its append with the writes queued ahead
     /// of it (SHARD-v2 §4 X4, R56): they are granted with it, decided before it, and land in the same append as its `Xact`.
     pub async fn run(&mut self, requests: &[ShardRequest]) -> Vec<Result<Receipt>> {
+        let queued = self.run_queued(requests).await;
+        let mut replies = Vec::with_capacity(requests.len());
+        for (request, mut outcome) in requests.iter().zip(queued) {
+            loop {
+                match outcome {
+                    WriteOutcome::Answered(answer) => {
+                        replies.push(answer);
+                        break;
+                    }
+                    WriteOutcome::Parked(pending) => {
+                        tokio::time::sleep(RENEW_EVERY).await;
+                        outcome = self.resume_scoped(request, pending).await;
+                    }
+                }
+            }
+        }
+        replies
+    }
+
+    /// Runs a queue batch up to each erase's next safe yield point.
+    pub(crate) async fn run_queued(&mut self, requests: &[ShardRequest]) -> Vec<WriteOutcome> {
         let mut replies = Vec::with_capacity(requests.len());
         let mut batch = Vec::new();
         for request in requests {
@@ -431,10 +455,14 @@ impl ShardWriter {
             if let Some(units) = self.scoped_erase_of(&ready) {
                 let neighbours = std::mem::take(&mut batch);
                 match units {
-                    Ok(units) => replies.extend(self.transact_scoped_after(&ready, units, &neighbours).await),
+                    Ok(units) => {
+                        let (prefix, erase) = self.transact_scoped_after(&ready, units, &neighbours).await;
+                        replies.extend(prefix.into_iter().map(WriteOutcome::Answered));
+                        replies.push(erase);
+                    }
                     Err(error) => {
-                        replies.extend(self.transact_batch(&neighbours).await);
-                        replies.push(Err(error));
+                        replies.extend(self.transact_batch(&neighbours).await.into_iter().map(WriteOutcome::Answered));
+                        replies.push(WriteOutcome::Answered(Err(error)));
                     }
                 }
                 continue;
@@ -442,9 +470,9 @@ impl ShardWriter {
             if self.head().meta.shard_placement().registers_units() && cross::has_bindings(&ready.transact) {
                 let neighbours = std::mem::take(&mut batch);
                 if !neighbours.is_empty() {
-                    replies.extend(self.transact_batch(&neighbours).await);
+                    replies.extend(self.transact_batch(&neighbours).await.into_iter().map(WriteOutcome::Answered));
                 }
-                replies.push(self.transact_binding(&ready, &claimed).await);
+                replies.push(WriteOutcome::Answered(self.transact_binding(&ready, &claimed).await));
                 continue;
             }
             // SHARD-v2 R73: a reaction edit is an ordering barrier, as at N = 1: the writes queued before it run as their own
@@ -452,11 +480,11 @@ impl ShardWriter {
             if reacts(&ready.transact) {
                 let neighbours = std::mem::take(&mut batch);
                 if !neighbours.is_empty() {
-                    replies.extend(self.transact_batch(&neighbours).await);
+                    replies.extend(self.transact_batch(&neighbours).await.into_iter().map(WriteOutcome::Answered));
                 }
                 match self.cross_participants(&ready, &claimed) {
-                    Some(participants) => replies.extend(self.transact_cross_after(&[], &ready, participants).await),
-                    None => replies.extend(self.transact_batch(std::slice::from_ref(&ready)).await),
+                    Some(participants) => replies.extend(self.transact_cross_after(&[], &ready, participants).await.into_iter().map(WriteOutcome::Answered)),
+                    None => replies.extend(self.transact_batch(std::slice::from_ref(&ready)).await.into_iter().map(WriteOutcome::Answered)),
                 }
                 continue;
             }
@@ -465,19 +493,23 @@ impl ShardWriter {
                 // head it reads and share its append.
                 Some(participants) => {
                     let neighbours = std::mem::take(&mut batch);
-                    replies.extend(self.transact_cross_after(&neighbours, &ready, participants).await);
+                    replies.extend(self.transact_cross_after(&neighbours, &ready, participants).await.into_iter().map(WriteOutcome::Answered));
                 }
                 None => batch.push(ready),
             }
             if batch.len() == BATCH {
-                replies.extend(self.transact_batch(&std::mem::take(&mut batch)).await);
+                replies.extend(self.transact_batch(&std::mem::take(&mut batch)).await.into_iter().map(WriteOutcome::Answered));
             }
         }
         if !batch.is_empty() {
-            replies.extend(self.transact_batch(&batch).await);
+            replies.extend(self.transact_batch(&batch).await.into_iter().map(WriteOutcome::Answered));
         }
         // SHARD-v2 R40: an attempt answered with a receipt settled, and its reservation's turn ends.
-        self.finish_turns(requests, &replies).await;
+        for (request, reply) in requests.iter().zip(&replies) {
+            if let WriteOutcome::Answered(answer) = reply {
+                self.finish_turns(std::slice::from_ref(request), std::slice::from_ref(answer)).await;
+            }
+        }
         replies
     }
 

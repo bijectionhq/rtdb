@@ -5,7 +5,7 @@
         "rust/crates/shard/src/multi/home/drains/tickets.rs"
       ],
       "require": {
-        "E1 Home inserts at most one ticket for a coordinator and plan": "self\\.tickets\\.entry\\(ask\\.run\\)\\.or_insert_with\\(\\|\\|\\s+Ticket\\s+\\{"
+        "E1 Home inserts at most one ticket for a coordinator and plan": "self\\.tickets\\.entry\\(ask\\.run\\)\\.or_insert_with\\(\\|\\|\\s*\\{\\s*let seq = super::next_sequence\\(sequence\\);\\s*Ticket\\s*\\{"
       }
     },
     {
@@ -21,7 +21,7 @@
         "rust/crates/shard/src/multi/sharded.rs"
       ],
       "require": {
-        "E1 an in-process retry that joined does not send a second writer job": "Admission::Join\\s+=>\\s+return,\\s+Admission::Start\\(run\\)\\s+=>\\s+Reply::Callback\\(Box::new\\(move\\s+\\|answer\\|\\s+run\\.finish\\(answer\\)\\)\\),"
+        "E1 an in-process retry that joined does not send a second writer job": "Admission::Join\\s+=>\\s+return,\\s+Admission::Start\\(run\\)\\s+=>\\s+Reply::Tracked\\(Box::new\\(run\\)\\),"
       }
     },
     {
@@ -29,7 +29,7 @@
         "rust/crates/shard/src/multi/remote/seated.rs"
       ],
       "require": {
-        "E1 a seated retry that joined does not send a second writer job": "Admission::Join\\s+=>\\s+continue,\\s+Admission::Start\\(run\\)\\s+=>\\s+WriteReply::Callback\\(Box::new\\(move\\s+\\|answer\\|\\s+run\\.finish\\(answer\\)\\)\\),"
+        "E1 a seated retry that joined does not send a second writer job": "Admission::Join\\s+=>\\s+continue,\\s+Admission::Start\\(run\\)\\s+=>\\s+WriteReply::Tracked\\(Box::new\\(run\\)\\),"
       }
     }
   ]

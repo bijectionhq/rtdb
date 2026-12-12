@@ -10,6 +10,7 @@ pub(crate) mod erase_turn;
 pub(crate) mod gate;
 mod grant_vector;
 pub(crate) mod home;
+pub(crate) mod lane;
 pub(crate) mod loss;
 pub(crate) mod marks;
 pub(crate) mod own;

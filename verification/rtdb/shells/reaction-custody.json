@@ -77,7 +77,7 @@
         "rust/crates/shard/src/owner/writer.rs"
       ],
       "require": {
-        "a reaction edit is an ordering barrier, decided and appended alone (SHARD-v2 R73)": "if reacts\\(&ready\\.transact\\) \\{\\s*let neighbours = std::mem::take\\(&mut batch\\);[\\s\\S]*?Some\\(participants\\) => replies\\.extend\\(self\\.transact_cross_after\\(&\\[\\], &ready, participants\\)\\.await\\),\\s*None => replies\\.extend\\(self\\.transact_batch\\(std::slice::from_ref\\(&ready\\)\\)\\.await\\),"
+        "a reaction edit is an ordering barrier, decided and appended alone (SHARD-v2 R73)": "if reacts\\(&ready\\.transact\\) \\{\\s*let neighbours = std::mem::take\\(&mut batch\\);[\\s\\S]*?Some\\(participants\\) => replies\\.extend\\(self\\.transact_cross_after\\(&\\[\\], &ready, participants\\)\\.await\\.into_iter\\(\\)\\.map\\(WriteOutcome::Answered\\)\\),\\s*None => replies\\.extend\\(self\\.transact_batch\\(std::slice::from_ref\\(&ready\\)\\)\\.await\\.into_iter\\(\\)\\.map\\(WriteOutcome::Answered\\)\\),"
       }
     },
     {

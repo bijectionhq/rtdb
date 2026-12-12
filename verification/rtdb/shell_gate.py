@@ -614,8 +614,8 @@ class ShellTests(unittest.TestCase):
              '.map(|(unit, cell)| Attach { unit: *unit, cell: *cell })',
              ('.map(|(unit, cell)| Attach { unit: *unit, cell: unit.cell() })',)),
             ('R97 a derived erase freezes the issuer ledger bindings (K12)',
-             'let units = resolution.erase.anchor_keys()?.collect();\n            let resolves = Some((resolution.erase.issuer, resolution.erase.position));\n            let kernel = Request::Resolve(resolution.clone());\n            let mut joined = cross::Joined { writes: &[], replies: Vec::new() };\n            self.run_scoped(ScopedWork::Derived(&kernel), units, scoped_plan(&key.key), resolves, &mut joined).await',
-             ('let units = Vec::new();\n            let resolves = Some((resolution.erase.issuer, resolution.erase.position));\n            let kernel = Request::Resolve(resolution.clone());\n            let mut joined = cross::Joined { writes: &[], replies: Vec::new() };\n            self.run_scoped(ScopedWork::Derived(&kernel), units, scoped_plan(&key.key), resolves, &mut joined).await',)),
+             'let units = resolution.erase.anchor_keys()?.collect();\n        let resolves = Some((resolution.erase.issuer, resolution.erase.position));\n        let plan = scoped_plan(&key.key);\n        Ok(self.scoped_runs.0.insert(plan).then(|| self.scoped_run(units, plan, resolves)))',
+             ('let units = Vec::new();\n        let resolves = Some((resolution.erase.issuer, resolution.erase.position));\n        let plan = scoped_plan(&key.key);\n        Ok(self.scoped_runs.0.insert(plan).then(|| self.scoped_run(units, plan, resolves)))',)),
             ("every transaction batch is framed under the current descriptor",
              "entry.push(Framed::encode(&batch)?.into_untyped());",
              ("entry.push(Framed::from_parts(TxBatch::NAME.into(), SchemaId([0; 32]), batch.encode()?));",)),
@@ -778,24 +778,24 @@ class ShellTests(unittest.TestCase):
              'Entry::Occupied(mut entry) if entry.get().authority == authority && entry.get().request_identity == request_identity => {\n                entry.get_mut().waiters.push((request.clone(), reply));',
              ('Entry::Occupied(mut entry) if entry.get().request_identity == request_identity => {\n                entry.get_mut().waiters.push((request.clone(), reply));', 'Entry::Occupied(mut entry) if entry.get().authority == authority => {\n                entry.get_mut().waiters.push((request.clone(), reply));', 'Entry::Occupied(mut entry) if entry.get().authority == authority && entry.get().request_identity == request_identity => {')),
             ('E1 an in-process retry that joined does not send a second writer job',
-             'Admission::Join => return,\n                Admission::Start(run) => Reply::Callback(Box::new(move |answer| run.finish(answer))),',
-             ('Admission::Join => (),\n                Admission::Start(run) => Reply::Callback(Box::new(move |answer| run.finish(answer))),',)),
+             'Admission::Join => return,\n                Admission::Start(run) => Reply::Tracked(Box::new(run)),',
+             ('Admission::Join => (),\n                Admission::Start(run) => Reply::Tracked(Box::new(run)),',)),
             ('E1 a seated retry that joined does not send a second writer job',
-             'Admission::Join => continue,\n                    Admission::Start(run) => WriteReply::Callback(Box::new(move |answer| run.finish(answer))),',
-             ('Admission::Join => (),\n                    Admission::Start(run) => WriteReply::Callback(Box::new(move |answer| run.finish(answer))),',)),
+             'Admission::Join => continue,\n                    Admission::Start(run) => WriteReply::Tracked(Box::new(run)),',
+             ('Admission::Join => (),\n                    Admission::Start(run) => WriteReply::Tracked(Box::new(run)),',)),
         ):
             self.check_rejected_replacements("erase-run-joins", law, original, mutants)
 
     def test_erase_snapshot_retry_mutants(self):
         for law, original, mutant in (
             ('E6 a stale allocation can reuse the standing attempt under a current turn',
-             'if !crate::is_stale(&error) {\n                        snapshot = None;',
+             'if !crate::is_stale(&error) {\n                    *snapshot = None;',
              'snapshot = None;'),
             ('E4 Refreeze invalidates the previously retained snapshot',
-             'EraseDeferred::Refreeze(current) => {\n                        *ticket = Some(current.ticket);\n                        snapshot = None;',
+             'EraseDeferred::Refreeze(current) => {\n                    *ticket = Some(current.ticket);\n                    *snapshot = None;',
              'EraseDeferred::Refreeze(current) => {\n                        *ticket = Some(current.ticket);'),
             ('E5 a parked turn invalidates the previously retained snapshot',
-             'EraseDeferred::Current(EraseTurnAnswer::Parked(current)) => {\n                        *ticket = Some(current);\n                        snapshot = None;',
+             'EraseDeferred::Current(EraseTurnAnswer::Parked(current)) => {\n                    *ticket = Some(current);\n                    *snapshot = None;',
              'EraseDeferred::Current(EraseTurnAnswer::Parked(current)) => {\n                        *ticket = Some(current);'),
         ):
             self.check_rejected_replacements("snapshot-under-attempt", law, original, (mutant,))
@@ -803,7 +803,7 @@ class ShellTests(unittest.TestCase):
     def test_scoped_erase_grant_mutants(self):
         for shell, law, original, mutants in (
             ('freeze-durable-before-v', 'E2 the coordinator obtains a turn before it freezes',
-             'let turn = match self.take_erase_turn(&work, units, run, resolves, ticket, &extra, &mut snapshot, joined).await {',
+             'let turn = match self.take_erase_turn(work, units, *run, *resolves, ticket, extra, snapshot).await {',
              ('let turn = prior_turn;',)),
             ('freeze-durable-before-v', 'E2 the snapshot reads every anchor owner through the durable freeze',
              'let places = self.family_of(units, frozen.basis.version()).await?;',
@@ -857,12 +857,42 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements('erase-joined-writes', law, original, mutants)
 
+    def test_erase_writer_yield_mutants(self):
+        for law, original, mutants in (
+            ('E5 a parked attempt returns ownership to the writer loop',
+             'Ok(None) => return WriteOutcome::Parked(ParkedWrite::Owner(run)),',
+             ('Ok(None) => loop {},',)),
+            ('E1 a non-equivalent request cannot start a second ticket while the first is parked',
+             'if !self.scoped_runs.0.insert(plan) {',
+             ('if false {',)),
+            ('E1 a remaining joined caller keeps the run alive',
+             'run.reply.is_closed() && run.waiters.iter().all(|(_, reply)| reply.is_closed())',
+             ('run.reply.is_closed()',)),
+            ('E5 status takes no parked writer wait',
+             'if ask.k_seen.is_none() || !matches!(answer, EraseTurnAnswer::Parked(_))',
+             ('if !matches!(answer, EraseTurnAnswer::Parked(_))',)),
+            ('E9 cancellation names the same ticket lifetime across resequencing',
+             '(ticket.first_sequence..=ticket.id.seq).contains(&ask.ticket.seq)',
+             ('ticket.id.seq == ask.ticket.seq', 'ask.ticket.seq <= ticket.id.seq')),
+            ('K12 resolutions run on the live Home lane',
+             'self.routes.dispatch(Job { request: Work::Resolve(resolution.clone()), hops: 0, reply: Reply::Receipt(reply) });',
+             ('self.rest().await?;',)),
+        ):
+            self.check_rejected_replacements('erase-writer-yield', law, original, mutants)
+        for pop in (
+            'let (request, hops, reply, pending) = parked.pop_front().expect("a queued erase");',
+            'let (request, reply, pending) = parked.pop_front().expect("a queued erase");',
+        ):
+            original = pop + '\n                    if reply.is_closed() {\n                        writer.abandon_scoped(pending).await;'
+            mutant = pop + '\n                    if reply.is_closed() {'
+            self.check_rejected_replacements('erase-writer-yield', 'E9 the writer withdraws once the parked reply is closed', original, (mutant,))
+
     def test_scoped_erase_attempt_mutants(self):
         for shell, law, original, mutants in (
             ('refreeze-after-clear', 'E.9 each freeze retry key covers its attempt', 'Self::Freeze { plan, attempt, .. } => {\n                digest.update(b"freeze\\0");\n                digest.update(plan);\n                hash_attempt(&mut digest, *attempt);', ('Self::Freeze { plan, attempt, .. } => {\n                digest.update(b"freeze\\0");\n                digest.update(plan);',)),
-            ('refreeze-after-clear', 'E.9 a client decision losing its freeze takes a new attempt', 'Ok(EraseCross::Done(receipt)) if refused_retry(&receipt) => snapshot = None,', ('Ok(EraseCross::Done(receipt)) if refused_retry(&receipt) => return Ok(receipt),', 'Ok(EraseCross::Done(receipt)) if refused_retry(&receipt) => {},')),
+            ('refreeze-after-clear', 'E.9 a client decision losing its freeze takes a new attempt', 'Ok(EraseCross::Done(receipt)) if refused_retry(&receipt) => *snapshot = None,', ('Ok(EraseCross::Done(receipt)) if refused_retry(&receipt) => return Ok(receipt),', 'Ok(EraseCross::Done(receipt)) if refused_retry(&receipt) => {},')),
             ('refreeze-after-clear', 'E.9 the coordinator starts the attempt at its durable head', 'let attempt = FreezeAttempt {\n            coordinator: self.shard, epoch: self.epoch,\n            h: self.pipeline.durable().cut().basis.position(),\n        };', ('let attempt = FreezeAttempt { coordinator: self.shard, epoch: self.epoch, h: 0 };',)),
-            ('k12-refreeze-after-clear', "E.9 K12 re-freezes after the member's own decision refuses", 'Ok(EraseCross::Done(receipt)) if refused_retry(&receipt) => snapshot = None,', ('Ok(EraseCross::Done(receipt)) if refused_retry(&receipt) => return Ok(receipt),', 'Ok(EraseCross::Done(receipt)) if refused_retry(&receipt) => {},')),
+            ('k12-refreeze-after-clear', "E.9 K12 re-freezes after the member's own decision refuses", 'Ok(EraseCross::Done(receipt)) if refused_retry(&receipt) => *snapshot = None,', ('Ok(EraseCross::Done(receipt)) if refused_retry(&receipt) => return Ok(receipt),', 'Ok(EraseCross::Done(receipt)) if refused_retry(&receipt) => {},')),
             ('k12-refreeze-after-clear', "E.9 K12 flush requires the member's resolution", 'erasure.resolve_family_erasures().await?;\n        erasure.require_family_resolved()', ('erasure.resolve_family_erasures().await?;\n        Ok(())',)),
             ('k12-refreeze-after-clear', "E.9 a pending lineage mask does not substitute for the member's closure", 'self.closes(unit) && !self.family.iter().any(|(key, erase)| {\n            !self.resolved.contains(key) && erase.units.contains(unit)\n        })', ('self.closes(unit)',)),
             ('same-plan-other-coordinator-refused', 'E.9 only the same coordinator may replace its old attempt', 'self.coordinator == old.coordinator && self > old', ('self > old',)),
@@ -884,7 +914,7 @@ class ShellTests(unittest.TestCase):
         shell = "scoped-erase"
         for law, original, mutants in (
             ('an erase by unit in a database that scopes its erases is one scoped Xact, never a gating global (SHARD-v2 §5.1 K1)',
-             'Ok(units) => replies.extend(self.transact_scoped_after(&ready, units, &neighbours).await),',
+             'let (prefix, erase) = self.transact_scoped_after(&ready, units, &neighbours).await;',
              ('let _ = &units;',)),
             ("a scoped erase freezes its units' anchors under its plan before it reads its family or asks its grant (SHARD-v2 §5.1 K4)",
              'let places = self.family_of(units, frozen.basis.version()).await?;',
@@ -7164,7 +7194,7 @@ class ShellTests(unittest.TestCase):
         take = "a group is a prefix of the queue in arrival order: the first batch always, then batches within GROUP_FRAMES"
         run = ("every request that reaches one shard joins the batch in arrival order, an adapter submission included; "
                "a cross-shard request shares its append with the batch before it")
-        head = "            let ready = self.ready(request);\n            let claimed = self.claim_owners(&ready).await;\n            // SHARD-v2 §5.1 K1 and R56: an erase by unit is the framed tail of a placed batch.\n            if let Some(units) = self.scoped_erase_of(&ready) {\n                let neighbours = std::mem::take(&mut batch);\n                match units {\n                    Ok(units) => replies.extend(self.transact_scoped_after(&ready, units, &neighbours).await),\n                    Err(error) => {\n                        replies.extend(self.transact_batch(&neighbours).await);\n                        replies.push(Err(error));\n                    }\n                }\n                continue;\n            }\n            if self.head().meta.shard_placement().registers_units() && cross::has_bindings(&ready.transact) {\n                let neighbours = std::mem::take(&mut batch);\n                if !neighbours.is_empty() {\n                    replies.extend(self.transact_batch(&neighbours).await);\n                }\n                replies.push(self.transact_binding(&ready, &claimed).await);\n                continue;\n            }\n            // SHARD-v2 R73: a reaction edit is an ordering barrier, as at N = 1: the writes queued before it run as their own\n            // batch and it runs as its own, so a stale cursor guard its owner's append refuses refuses no other write.\n            if reacts(&ready.transact) {\n                let neighbours = std::mem::take(&mut batch);\n                if !neighbours.is_empty() {\n                    replies.extend(self.transact_batch(&neighbours).await);\n                }\n                match self.cross_participants(&ready, &claimed) {\n                    Some(participants) => replies.extend(self.transact_cross_after(&[], &ready, participants).await),\n                    None => replies.extend(self.transact_batch(std::slice::from_ref(&ready)).await),\n                }\n                continue;\n            }\n            match self.cross_participants(&ready, &claimed) {"
+        head = "            let ready = self.ready(request);\n            let claimed = self.claim_owners(&ready).await;\n            // SHARD-v2 §5.1 K1 and R56: an erase by unit is the framed tail of a placed batch.\n            if let Some(units) = self.scoped_erase_of(&ready) {\n                let neighbours = std::mem::take(&mut batch);\n                match units {\n                    Ok(units) => {\n                        let (prefix, erase) = self.transact_scoped_after(&ready, units, &neighbours).await;\n                        replies.extend(prefix.into_iter().map(WriteOutcome::Answered));\n                        replies.push(erase);\n                    }\n                    Err(error) => {\n                        replies.extend(self.transact_batch(&neighbours).await.into_iter().map(WriteOutcome::Answered));\n                        replies.push(WriteOutcome::Answered(Err(error)));\n                    }\n                }\n                continue;\n            }\n            if self.head().meta.shard_placement().registers_units() && cross::has_bindings(&ready.transact) {\n                let neighbours = std::mem::take(&mut batch);\n                if !neighbours.is_empty() {\n                    replies.extend(self.transact_batch(&neighbours).await.into_iter().map(WriteOutcome::Answered));\n                }\n                replies.push(WriteOutcome::Answered(self.transact_binding(&ready, &claimed).await));\n                continue;\n            }\n            // SHARD-v2 R73: a reaction edit is an ordering barrier, as at N = 1: the writes queued before it run as their own\n            // batch and it runs as its own, so a stale cursor guard its owner's append refuses refuses no other write.\n            if reacts(&ready.transact) {\n                let neighbours = std::mem::take(&mut batch);\n                if !neighbours.is_empty() {\n                    replies.extend(self.transact_batch(&neighbours).await.into_iter().map(WriteOutcome::Answered));\n                }\n                match self.cross_participants(&ready, &claimed) {\n                    Some(participants) => replies.extend(self.transact_cross_after(&[], &ready, participants).await.into_iter().map(WriteOutcome::Answered)),\n                    None => replies.extend(self.transact_batch(std::slice::from_ref(&ready)).await.into_iter().map(WriteOutcome::Answered)),\n                }\n                continue;\n            }\n            match self.cross_participants(&ready, &claimed) {"
         for law, original, replacement in (
             (take, "if taken > 0 && frames + queued.batch.frames.len() > GROUP_FRAMES {", "if taken > 0 {"),
             (take, "        taken += 1;\n        frames += queued.batch.frames.len();\n", "        taken += 1;\n        break;\n"),
@@ -12346,7 +12376,7 @@ class ShellTests(unittest.TestCase):
              "cross::resolve_across(&mut self.pipeline, &buffers, peers, self.shard, request, &mut admission,",
              "cross::resolve_across(&mut self.pipeline, &buffers, None, self.shard, request, &mut admission,"),
             ("a write on several shards is a cross-shard transaction that the writes queued before it share the append of",
-             "replies.extend(self.transact_cross_after(&neighbours, &ready, participants).await);", "batch.push(ready);"),
+             "replies.extend(self.transact_cross_after(&neighbours, &ready, participants).await.into_iter().map(WriteOutcome::Answered));", "batch.push(ready);"),
             ("a coordinator reads each peer through that shard's running writer's read side",
              "fn local_peer(&self, shard: ShardId) -> Option<ShardReader> {\n        self.readers.lock().unwrap_or_else(|error| error.into_inner()).get(&shard).cloned()",
              "fn local_peer(&self, shard: ShardId) -> Option<ShardReader> {\n        self.readers.lock().unwrap_or_else(|error| error.into_inner()).values().next().cloned()"),
@@ -17681,8 +17711,8 @@ class ShellTests(unittest.TestCase):
             ("a writer here runs its restore fold right after the restore (SHARD-v2 R60 §3, R59)",
              "        writer.fold_after_restore().await?;\n", ("",)),
             ("a seat on another node runs its restore fold once home's shipped Restored is applied, after a push and after a batch (SHARD-v2 R60 §3, S2)",
-             "                    // SHARD-v2 R60 §3: the grant of this batch may have shipped a `Restored`.\n                    if let Err(error) = writer.fold_after_restore().await {",
-             ("                    if false {",)),
+             "                    let _ = answered.send(());\n                    after_writer_batch(&mut writer, flushing.as_ref()).await;",
+             ("                    let _ = answered.send(());",)),
             ("a seat on another node runs its restore fold once home's shipped Restored is applied, after a push and after a batch (SHARD-v2 R60 §3, S2)",
              "                    // SHARD-v2 R60 §3: a `Restored` home shipped leaves this owner's escrow fold due; a failure leaves it due.\n                    if let Err(error) = writer.fold_after_restore().await {",
              ("                    if false {",)),
@@ -22613,9 +22643,9 @@ class ShellTests(unittest.TestCase):
              ("let place = rtdb_value::id::Place::Home;",)),
             (reaches, "(reacts && participants.contains(&shard))", ("false",)),
             (reaches, "shards.extend(super::custody_owners(placement));", ("",)),
-            (barrier, "Some(participants) => replies.extend(self.transact_cross_after(&[], &ready, participants).await),",
-             ("Some(participants) => replies.extend(self.transact_cross_after(&neighbours, &ready, participants).await),",)),
-            (barrier, "None => replies.extend(self.transact_batch(std::slice::from_ref(&ready)).await),", ("None => batch.push(ready),",)),
+            (barrier, "Some(participants) => replies.extend(self.transact_cross_after(&[], &ready, participants).await.into_iter().map(WriteOutcome::Answered)),",
+             ("Some(participants) => replies.extend(self.transact_cross_after(&neighbours, &ready, participants).await.into_iter().map(WriteOutcome::Answered)),",)),
+            (barrier, "None => replies.extend(self.transact_batch(std::slice::from_ref(&ready)).await.into_iter().map(WriteOutcome::Answered)),", ("None => batch.push(ready),",)),
             (admitted, "if request.read_scope() != Some(&rtdb_value::labels::ReaderScope::Unrestricted) {", ("if false {",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)

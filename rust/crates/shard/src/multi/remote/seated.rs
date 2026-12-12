@@ -17,7 +17,7 @@
 //! process: a node starts exactly the shards seated on it, and an unseated shard starts on no node but home's, which seats
 //! it first. At N = 1 no placement exists, so nothing is assigned and nothing runs.
 
-use std::{collections::BTreeMap, future::Future, pin::Pin, sync::Arc, time::Duration};
+use std::{collections::{BTreeMap, VecDeque}, future::Future, pin::Pin, sync::Arc, time::Duration};
 
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_persisted::{
@@ -30,7 +30,7 @@ use rtdb_tx::transact::{GuardedWrite, Receipt, TransactState};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{coord::{Lsn, Version}, error::{Anomaly, ConflictKind, Kind, Result}, timestamp::Timestamp};
 use tokio::sync::{mpsc, oneshot};
-use tokio_util::{sync::CancellationToken, task::AbortOnDropHandle};
+use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use crate::catalog_flush::CatalogFlush;
@@ -87,7 +87,7 @@ pub fn plan(assigned: &BTreeMap<ShardId, Assigned>, running: &BTreeMap<ShardId, 
     Plan { start, stop }
 }
 
-use crate::{multi::erase_runs::{self, Admission, Authority, EraseRuns}, owner::lane::Reply as WriteReply};
+use crate::{multi::erase_runs::{self, Admission, Authority, EraseRuns}, owner::{reply::Reply as WriteReply, writer::{ParkedWrite, RENEW_EVERY, ShardRequest, WriteOutcome}}};
 
 type WriterJob = Box<dyn for<'a> FnOnce(&'a mut ShardWriter) -> Pin<Box<dyn Future<Output = ()> + Send + 'a>> + Send>;
 
@@ -128,7 +128,7 @@ impl ShardHandle {
             let reply = match erase_runs::scoped_run(self.coordinator, &request) {
                 Some(key) => match self.erase_runs.admit(key, &request, Authority::Plain, reply) {
                     Admission::Join => continue,
-                    Admission::Start(run) => WriteReply::Callback(Box::new(move |answer| run.finish(answer))),
+                    Admission::Start(run) => WriteReply::Tracked(Box::new(run)),
                     Admission::Separate(reply) => WriteReply::Receipt(reply),
                 },
                 None => WriteReply::Receipt(reply),
@@ -158,13 +158,13 @@ impl ShardHandle {
 }
 
 /// A shard writer running on its seat: its own task, which folds what home forwards and answers the requests sent to it.
-/// Dropping it aborts the task; the new seat's takeover is what fences it.
+/// Dropping it stops intake and withdraws parked erases; the new seat's takeover fences it.
 pub struct RunningShard {
     epoch: u64,
     database: Uuid,
     handle: ShardHandle,
     stop: CancellationToken,
-    _task: AbortOnDropHandle<()>,
+    _task: tokio::task::JoinHandle<()>,
 }
 
 impl RunningShard {
@@ -180,7 +180,7 @@ impl RunningShard {
         let stop = CancellationToken::new();
         let epoch = writer.epoch();
         let coordinator = writer.shard();
-        let task = AbortOnDropHandle::new(tokio::spawn(drive(writer, home, queue, stop.clone(), flushing, scope)));
+        let task = tokio::spawn(drive(writer, home, queue, stop.clone(), flushing, scope));
         Self { epoch, database, handle: ShardHandle { commands, coordinator, erase_runs: Arc::new(EraseRuns::default()) }, stop, _task: task }
     }
 
@@ -200,6 +200,10 @@ impl RunningShard {
     pub fn ended(&self) -> bool { self.handle.commands.is_closed() }
 }
 
+impl Drop for RunningShard {
+    fn drop(&mut self) { self.halt(); }
+}
+
 /// The task of a seated writer: it takes what home pushes it (the global records and the frames home appends on its
 /// behalf) as the lane of an in-process shard does, and runs the requests it is sent, one batch at a time.
 async fn drive(
@@ -214,6 +218,9 @@ async fn drive(
     // The named history holds home's floor mail hands every owner (R76), pulled on start, so a seat that took over keeps what its
     // predecessor's stream holds and takes what it missed, and at every wake; a pull that failed is asked again after `HOME_RETRY`.
     let mut floors_due = true;
+    let mut parked: VecDeque<(ShardRequest, WriteReply, ParkedWrite)> = VecDeque::new();
+    let erase_wake = tokio::time::sleep(RENEW_EVERY);
+    tokio::pin!(erase_wake);
     let mut quota_restatements = crate::owner::writer::quota_restatement_timer();
     // What home owes the seat is pulled on start (an edit a predecessor appended and never acknowledged is redelivered) and at
     // every wake; one that failed is asked again after `HOME_RETRY`.
@@ -233,6 +240,21 @@ async fn drive(
         tokio::select! {
             biased;
             () = stop.cancelled() => break,
+            () = &mut erase_wake, if !parked.is_empty() => {
+                erase_wake.set(tokio::time::sleep(RENEW_EVERY));
+                for _ in 0..parked.len() {
+                    let (request, reply, pending) = parked.pop_front().expect("a queued erase");
+                    if reply.is_closed() {
+                        writer.abandon_scoped(pending).await;
+                        continue;
+                    }
+                    match writer.resume_scoped(&request, pending).await {
+                        WriteOutcome::Parked(pending) => parked.push_back((request, reply, pending)),
+                        WriteOutcome::Answered(result) => reply.send(result),
+                    }
+                }
+                after_writer_batch(&mut writer, flushing.as_ref()).await;
+            }
             _ = quota_restatements.tick(), if quota_parent.is_some() => {
                 if let Some(parent) = quota_parent {
                     match writer.restate_requested_quota(parent).await {
@@ -271,19 +293,16 @@ async fn drive(
             }
             command = queue.recv() => match command {
                 Some(Command::Transact { work, answered }) => {
-                    let (requests, replies): (Vec<_>, Vec<_>) = work.into_iter().unzip();
-                    for (reply, answer) in replies.into_iter().zip(writer.transact(&requests).await) {
-                        reply.send(answer);
+                    let (requests, replies): (Vec<_>, Vec<_>) = work.into_iter().map(|(request, reply)| (ShardRequest::Plain(request), reply)).unzip();
+                    let outcomes = writer.run_queued(&requests).await;
+                    for ((request, reply), outcome) in requests.into_iter().zip(replies).zip(outcomes) {
+                        match outcome {
+                            WriteOutcome::Parked(pending) => parked.push_back((request, reply, pending)),
+                            WriteOutcome::Answered(answer) => reply.send(answer),
+                        }
                     }
                     let _ = answered.send(());
-                    // SHARD-v2 R60 §3: the grant of this batch may have shipped a `Restored`.
-                    if let Err(error) = writer.fold_after_restore().await {
-                        tracing::warn!(code = %error.code, shard = writer.shard().0, "A seated shard writer did not fold its headroom after a restore");
-                    }
-                    if let Some(flushing) = &flushing {
-                        flushing.enforce(&mut writer).await;
-                    }
-                    calibrate(&mut writer).await;
+                    after_writer_batch(&mut writer, flushing.as_ref()).await;
                 }
                 Some(Command::With(job)) => {
                     job(&mut writer).await;
@@ -320,6 +339,20 @@ async fn drive(
             },
         }
     }
+    for (_, reply, pending) in parked {
+        writer.abandon_scoped(pending).await;
+        reply.send(Err(gone()));
+    }
+}
+
+async fn after_writer_batch(writer: &mut ShardWriter, flushing: Option<&Flushing>) {
+    if let Err(error) = writer.fold_after_restore().await {
+        tracing::warn!(code = %error.code, shard = writer.shard().0, "A seated shard writer did not fold its headroom after a restore");
+    }
+    if let Some(flushing) = flushing {
+        flushing.enforce(writer).await;
+    }
+    calibrate(writer).await;
 }
 
 /// Appends to `writer`'s own stream the staging-root edits home owes its seat and acknowledges them (SHARD-v2 R37, R57 §7).

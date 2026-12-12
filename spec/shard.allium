@@ -1549,3 +1549,8 @@ entity CertifiedOwnerPage {
 -- R87 CUT-C and CUT-L. Lower the loss bound to strictly below each unsettled transaction of a lost coordinator and each unresolved Held on a lost holder's stream.
 -- Include the open ledger and owed Marks so an in-flight Hold cannot move the cut up.
 -- Snap tied versions before comparing the cut with the retained floor, and refuse with loss-cut-below-floor if the required cut has retired.
+
+-- R87 E5/E9. A parked erase leaves the writer available for ordinary batches, peer delivery and owner maintenance.
+-- A client run retains its ticket while any equivalent caller awaits the receipt.
+-- An abandoned parked run withdraws its ticket across resequencing, within its coordinator and Home epochs.
+-- K12 uses the running Home lane for the same turn protocol.

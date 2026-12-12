@@ -717,7 +717,7 @@ impl ShardPort for Together {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn four_shard_writers_run_as_their_own_tasks_each_appending_to_its_own_log() {
-    use crate::owner::lane::{Job, Lane, Reply, Routes};
+    use crate::{multi::lane::{Job, Lane, Routes}, owner::reply::Reply};
     use crate::ShardRequest;
     use rtdb_value::id::PlacementClass;
 

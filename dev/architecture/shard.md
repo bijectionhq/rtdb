@@ -183,3 +183,19 @@ The shared escrow judge persists Closed when a reclaim of the volatile quota fai
 Existing holders settle by restating their actual admitted usage before returning any unspent credit.
 Until those restatements settle, every request for a new block is held at the closed parent.
 Lending resumes after the parent has zero debt and more than one eighth of its maximum free.
+
+## Scoped-erase kept laws (R87 §2.10-E)
+
+| Law | Runtime binding |
+| --- | --- |
+| E1 and E-NR | One live coordinator run per plan and Home ticket per coordinator and plan; equivalent authorized requests share the receipt and placement deferrals stay internal. |
+| A20-P, m-b, m-c and SPAN | Place and Stream share the Home FIFO with tickets; Home belongs to every arm, and SPAN checks Draining and Armed. The guard-only distinction awaits X22. |
+| E2, E3, E7, K4 and K6 | The coordinator freezes after a Turn, reads anchors through every durable freeze copy, and closes only under that attempt. |
+| E4, E5, E11 and K5 | Home grows the reservation before eligibility checks; allocation rechecks TC and the freeze age. A sequence admits at most three turns, including turns ending in a park or void. |
+| E6, V1-H, HC1/HC2, SL′ and R79 | Home makes the versionless Control record durable before sending any hold or framed reply. |
+| E8, K13 and SJ1–SJ3 | Carry preserves the freeze attempt; the current owner arms its exact clear at adoption and at seat open. |
+| E9, E10, V9′ and T1 | A queued run yields its writer when parked; cancellation withdraws the ticket, fencing sweeps it, and owner registration releases unreceived ranges. |
+| T2, T4 and R56 | Turn requests are memoized outside the grant chain. A deferred framed ask settles its joined plain writes without another grant. |
+| X1–X10, V5′, K7–K11 and R97 | Copies and the erase ledger stay ordered by grant version; a void or refusal supplies no entry and retired units stay closed. |
+| K12 | Derived erases use the Home lane and the same turn and attempt protocol. |
+| PO-1, PO-2, PO-3 and N = 1 | Placed-only freeze qualifiers use their lazy admission family. The path requires scoped registration. |

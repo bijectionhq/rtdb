@@ -12,17 +12,20 @@
 //!   taken, and the next lane over it answers them.
 //! - An idle lane writes no completeness frame. Completeness reaches a follower through home's Mark (SHARD-v2 §3).
 
-use std::{collections::BTreeMap, sync::{Arc, Mutex, OnceLock, Weak}};
+use std::{collections::{BTreeMap, VecDeque}, sync::{Arc, Mutex, OnceLock, Weak}};
 
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_tx::transact::Receipt;
 use rtdb_value::error::{Anomaly, Result};
-use tokio::sync::{Notify, mpsc, oneshot};
+use tokio::sync::{Notify, mpsc};
 use tokio_util::{sync::CancellationToken, task::AbortOnDropHandle};
 
-use super::writer::{BATCH, ShardRequest, home_only};
+use crate::owner::{
+    reply::{Reply, TrackedReply},
+    writer::{BATCH, ParkedWrite, RENEW_EVERY, ShardRequest, WriteOutcome, binding_incomplete, home_only, quota_restatement_timer},
+};
 use crate::{DatabaseHeads, Home, HomeView, PeerReads, RemotePeers, ShardReader, ShardWriter, UnpublishedGate};
-use crate::multi::{own::own_log::ShardDatabases, topology::StreamTail};
+use crate::multi::{home::span::SpanTurn, own::own_log::ShardDatabases, topology::StreamTail};
 
 /// How many times a request a writer answered `Moved` is routed again: once for the move it raced, once more for a
 /// second move landing meanwhile.
@@ -40,6 +43,8 @@ pub(crate) struct Job {
 pub(crate) enum Work {
     /// A transaction, batched with the others its lane takes.
     Request(ShardRequest),
+    /// K12, coordinated by home.
+    Resolve(rtdb_tx::request::FamilyResolution),
     /// A change of the anchor table a protected Stage orders before its part lands (SHARD-v2 §5.1 K2, K3, R37): the writer of
     /// the shard owning `at`, the part's custodian cell, coordinates it alone or as one `Xact` with the anchors' and the
     /// cells' owners ([`ShardWriter::commit_anchors`]). It runs while every other lane runs, so each participant answers its
@@ -51,26 +56,15 @@ impl From<ShardRequest> for Work {
     fn from(request: ShardRequest) -> Self { Self::Request(request) }
 }
 
-/// Where a request's answer goes: a transaction's receipt.
-pub(crate) enum Reply {
-    Receipt(oneshot::Sender<Result<Receipt>>),
-    Callback(Box<dyn FnOnce(Result<Receipt>) + Send>),
+/// Keeps the background SPAN admission alive while the writer owns the reply.
+struct SpanReply {
+    reply: Reply,
+    _turn: Arc<SpanTurn>,
 }
 
-impl Reply {
-    fn is_closed(&self) -> bool {
-        match self {
-            Self::Receipt(sender) => sender.is_closed(),
-            Self::Callback(_) => false,
-        }
-    }
-
-    pub(crate) fn send(self, answer: Result<Receipt>) {
-        match self {
-            Self::Receipt(sender) => drop(sender.send(answer)),
-            Self::Callback(send) => send(answer),
-        }
-    }
+impl TrackedReply for SpanReply {
+    fn is_closed(&self) -> bool { self.reply.is_closed() }
+    fn send(self: Box<Self>, answer: Result<Receipt>) { self.reply.send(answer); }
 }
 
 /// The requests routed to one shard and not yet taken by its writer.
@@ -93,7 +87,7 @@ impl PeerReads for Routes {
 
     async fn refresh_binding_peer(&self, shard: ShardId) -> Result<()> {
         if self.local_peer(shard).is_none() {
-            let remote = self.remote.get().ok_or_else(super::writer::binding_incomplete)?;
+            let remote = self.remote.get().ok_or_else(binding_incomplete)?;
             remote.refresh(shard).await?;
         }
         Ok(())
@@ -110,7 +104,7 @@ struct RunningHome {
 impl HomeView for RunningHome {
     async fn view(&self) -> Result<(rtdb_fold_persisted::head::HeadState, Arc<dyn StreamTail>)> {
         let home = self.routes.upgrade().and_then(|routes| routes.local_peer(ShardId::HOME)).and_then(|reader| reader.head())
-            .ok_or_else(super::writer::binding_incomplete)?;
+            .ok_or_else(binding_incomplete)?;
         Ok((home, Arc::clone(&self.tail)))
     }
 }
@@ -149,6 +143,7 @@ impl Routes {
                 let transact = request.transact();
                 if home_only(transact) { ShardId::HOME } else { self.home.route(transact.anchor).shard }
             }
+            Work::Resolve(_) => ShardId::HOME,
             Work::Anchors { at, .. } => self.home.placement().owner(*at).shard,
         }
     }
@@ -178,11 +173,8 @@ impl Routes {
                 Err(error) => return reply.send(Err(error)),
             };
             request.admit_span(turn.grant());
-            let (send, receive) = oneshot::channel();
-            routes.dispatch(Job { request: Work::Request(request), hops, reply: Reply::Receipt(send) });
-            let result = receive.await.unwrap_or_else(|_| Err(rtdb_writer::writer::pipeline_closed()));
-            drop(turn);
-            reply.send(result);
+            let reply = Reply::Tracked(Box::new(SpanReply { reply, _turn: turn }));
+            routes.dispatch(Job { request: Work::Request(request), hops, reply });
         });
     }
 
@@ -248,7 +240,10 @@ async fn drive(
     // Home appends a cross-shard copy on a participant's behalf (SHARD-v2 §4 X4); an idle writer folds
     // them at once, so its fresh reads and the coordinators reading it see its stream's head.
     let mut pushed = routes.home().pushed();
-    let mut quota_restatements = super::writer::quota_restatement_timer();
+    let mut parked: VecDeque<(Work, usize, Reply, ParkedWrite)> = VecDeque::new();
+    let erase_wake = tokio::time::sleep(RENEW_EVERY);
+    tokio::pin!(erase_wake);
+    let mut quota_restatements = quota_restatement_timer();
     loop {
         let quota_parent = writer.quota_parent_owner();
         // This owner's next automatic expiry, armed from its own index's minimum (SHARD-v2 R11, R69): a timer, never a decision input.
@@ -256,6 +251,35 @@ async fn drive(
         let first = tokio::select! {
             biased;
             () = stop.cancelled() => break,
+            () = &mut erase_wake, if !parked.is_empty() => {
+                erase_wake.set(tokio::time::sleep(RENEW_EVERY));
+                for _ in 0..parked.len() {
+                    let (request, hops, reply, pending) = parked.pop_front().expect("a queued erase");
+                    if reply.is_closed() {
+                        writer.abandon_scoped(pending).await;
+                        continue;
+                    }
+                    let outcome = match &request {
+                        Work::Request(request) => writer.resume_scoped(request, pending).await,
+                        Work::Resolve(resolution) => writer.poll_derived(resolution, Some(pending)).await,
+                        Work::Anchors { .. } => unreachable!("anchor maintenance never parks a turn"),
+                    };
+                    match outcome {
+                        WriteOutcome::Parked(pending) => parked.push_back((request, hops, reply, pending)),
+                        WriteOutcome::Answered(Err(error)) if error.code == crate::errors::SHARD_MOVED && hops < REROUTES => {
+                            match writer.catch_up().await {
+                                Ok(()) => routes.dispatch(Job { request, hops: hops + 1, reply }),
+                                Err(error) => reply.send(Err(error)),
+                            }
+                        }
+                        WriteOutcome::Answered(result) => reply.send(result),
+                    }
+                }
+                if trim.must_flush() {
+                    due.notify_one();
+                }
+                continue;
+            }
             _ = quota_restatements.tick(), if quota_parent.is_some() => {
                 if let Some(parent) = quota_parent {
                     match writer.restate_requested_quota(parent).await {
@@ -310,6 +334,7 @@ async fn drive(
         let mut requests = Vec::with_capacity(jobs.len());
         let mut waiting = Vec::with_capacity(jobs.len());
         let mut anchors = Vec::new();
+        let mut resolutions = Vec::new();
         for Job { request, hops, reply } in jobs {
             match request {
                 Work::Request(request) => {
@@ -317,16 +342,27 @@ async fn drive(
                     waiting.push((hops, reply));
                 }
                 Work::Anchors { at, commit } => anchors.push((at, commit, hops, reply)),
+                Work::Resolve(resolution) => resolutions.push((resolution, reply)),
             }
         }
-        let replies = if requests.is_empty() { Vec::new() } else { writer.run(&requests).await };
+        let replies = if requests.is_empty() { Vec::new() } else { writer.run_queued(&requests).await };
         let mut moved = Vec::new();
         for ((request, (hops, reply)), result) in requests.into_iter().zip(waiting).zip(replies) {
             match result {
-                Err(error) if error.code == crate::errors::SHARD_MOVED && hops < REROUTES => {
+                WriteOutcome::Answered(Err(error)) if error.code == crate::errors::SHARD_MOVED && hops < REROUTES => {
                     moved.push(Job { request: Work::Request(request), hops: hops + 1, reply });
                 }
-                result => reply.send(result),
+                WriteOutcome::Answered(result) => reply.send(result),
+                WriteOutcome::Parked(pending) => parked.push_back((Work::Request(request), hops, reply, pending)),
+            }
+        }
+        for (resolution, reply) in resolutions {
+            if reply.is_closed() {
+                continue;
+            }
+            match writer.poll_derived(&resolution, None).await {
+                WriteOutcome::Parked(pending) => parked.push_back((Work::Resolve(resolution), 0, reply, pending)),
+                WriteOutcome::Answered(answer) => reply.send(answer),
             }
         }
         // A protected Stage's anchor change runs after the batch, as its own `Xact` (SHARD-v2 §5.1 K3, R37).
@@ -351,6 +387,12 @@ async fn drive(
         }
         if trim.must_flush() {
             due.notify_one();
+        }
+    }
+    for (request, hops, reply, pending) in parked {
+        writer.abandon_scoped(pending).await;
+        if !reply.is_closed() {
+            routes.dispatch(Job { request, hops, reply });
         }
     }
     (writer, queue)

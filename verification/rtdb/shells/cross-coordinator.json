@@ -61,12 +61,12 @@
       ],
       "require": {
         "a single-shard decision with peers reads every other shard at v − 1 too": "let\\s+peers\\s*=\\s*peer_context\\(self\\.peers\\.as_ref\\(\\),\\s*\\&self\\.port,\\s*self\\.shard,\\s*grant\\.version,\\s*memory,\\s*BTreeSet::from\\(\\[self\\.shard\\]\\)\\);[\\s\\S]*?let\\s+decided\\s*=\\s*cross::resolve_across\\(\\&mut\\s+self\\.pipeline,\\s*\\&buffers,\\s*peers,\\s*self\\.shard,\\s*request,\\s*\\&mut\\s+admission,",
-        "a write on several shards is a cross-shard transaction that the writes queued before it share the append of": "match\\s+self\\.cross_participants\\(\\&ready,\\s*\\&claimed\\)\\s*\\{(?:\\s*//[^\\n]*)*\\s*Some\\(participants\\)\\s*=>\\s*\\{\\s*let\\s*neighbours\\s*=\\s*std::mem::take\\(\\&mut\\s+batch\\);\\s*replies\\.extend\\(self\\.transact_cross_after\\(\\&neighbours,\\s*\\&ready,\\s*participants\\)\\.await\\);\\s*\\}"
+        "a write on several shards is a cross-shard transaction that the writes queued before it share the append of": "match\\s+self\\.cross_participants\\(\\&ready,\\s*\\&claimed\\)\\s*\\{(?:\\s*//[^\\n]*)*\\s*Some\\(participants\\)\\s*=>\\s*\\{\\s*let\\s*neighbours\\s*=\\s*std::mem::take\\(\\&mut\\s+batch\\);\\s*replies\\.extend\\(self\\.transact_cross_after\\(\\&neighbours,\\s*\\&ready,\\s*participants\\)\\.await\\.into_iter\\(\\)\\.map\\(WriteOutcome::Answered\\)\\);\\s*\\}"
       }
     },
     {
       "paths": [
-        "rust/crates/shard/src/owner/lane.rs"
+        "rust/crates/shard/src/multi/lane.rs"
       ],
       "require": {
         "a coordinator reads each peer through that shard's running writer's read side": "impl\\s+PeerReads\\s+for\\s+Routes\\s+\\{\\s+fn\\s+peer\\(\\&self,\\s+shard:\\s+ShardId\\)\\s+\\->\\s+Option<ShardReader>\\s+\\{\\s+self\\.local_peer\\(shard\\)\\.or_else\\(\\|\\|\\s+self\\.remote\\.get\\(\\)\\?\\.peer\\(shard\\)\\)\\s+\\}[\\s\\S]*?fn\\s+local_peer\\(\\&self,\\s+shard:\\s+ShardId\\)\\s+\\->\\s+Option<ShardReader>\\s+\\{\\s+self\\.readers\\.lock\\(\\)\\.unwrap_or_else\\(\\|error\\|\\s+error\\.into_inner\\(\\)\\)\\.get\\(\\&shard\\)\\.cloned\\(\\)\\s+\\}"

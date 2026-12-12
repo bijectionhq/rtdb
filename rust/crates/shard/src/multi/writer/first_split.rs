@@ -41,7 +41,7 @@ use rtdb_writer::publication::StagingGround;
 use tokio::sync::{Notify, OnceCell, oneshot, watch};
 use tokio_util::{sync::CancellationToken, task::AbortOnDropHandle};
 
-use crate::owner::lane::{Job, Reply, Routes, Work};
+use crate::{multi::lane::{Job, Routes, Work}, owner::reply::Reply};
 use crate::owner::reads::peers::PeerReads;
 #[cfg(test)]
 use crate::ShardWriter;

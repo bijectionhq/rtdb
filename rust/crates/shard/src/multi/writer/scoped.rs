@@ -31,7 +31,7 @@ use crate::{AskEraseTurn, AwaitEraseTurn, EraseDeferred, ErasePlan, EraseTicket,
 use crate::multi::erase_turn::{EraseCross, EraseWork};
 use super::{ShardWriter, cross, entry::Ready, row_cells};
 
-const RENEW_EVERY: Duration = Duration::from_millis(100);
+pub(crate) const RENEW_EVERY: Duration = Duration::from_millis(100);
 
 enum ScopedWork<'s, 'a> {
     Client(&'s Ready<'a>),
@@ -71,6 +71,40 @@ struct Snapshot {
     freeze: FrozenErase,
 }
 
+/// A coordinator run suspended between Home attempts, with no writer borrow or speculative decisions.
+pub(crate) struct ScopedRun {
+    units: Vec<UnitAnchorKey>,
+    run: ErasePlan,
+    coordinator_epoch: u64,
+    resolves: Option<([u8; 16], u64)>,
+    ticket: Option<EraseTicket>,
+    extra: BTreeSet<ShardId>,
+    snapshot: Option<Snapshot>,
+}
+
+#[derive(Default)]
+pub(super) struct CoordinatorRuns(BTreeSet<[u8; 32]>);
+
+pub(crate) enum ParkedWrite {
+    Owner(ScopedRun),
+    Waiting(BTreeSet<UnitAnchorKey>),
+    WaitingForDerived,
+}
+
+pub(crate) enum WriteOutcome {
+    Answered(Result<Receipt>),
+    Parked(ParkedWrite),
+}
+
+impl ScopedRun {
+    pub(crate) async fn withdraw(self, writer: &ShardWriter) {
+        if let Some(ticket) = self.ticket {
+            let watch = AwaitEraseTurn { run: self.run, coordinator_epoch: self.coordinator_epoch, ticket, k_seen: None };
+            let _ = writer.port.withdraw_erase_turn(watch).await;
+        }
+    }
+}
+
 impl ShardWriter {
     /// The units `ready` erases where this writer coordinates scoped erases (SHARD-v2 §5.1 K1): a typed submission that erases
     /// by unit in a database that scopes erasure, including after a merge back to one owner.
@@ -88,18 +122,55 @@ impl ShardWriter {
     /// R56: share the eligible prefix's grant and append with the scoped allocation.
     pub(super) async fn transact_scoped_after(
         &mut self, ready: &Ready<'_>, units: BTreeSet<UnitAnchorKey>, neighbours: &[Ready<'_>],
-    ) -> Vec<Result<Receipt>> {
-        let units: Vec<_> = units.into_iter().collect();
+    ) -> (Vec<Result<Receipt>>, WriteOutcome) {
         let plan = scoped_plan(&ready.transact.key);
+        if !self.scoped_runs.0.insert(plan) {
+            let prefix = self.transact_batch(neighbours).await;
+            return (prefix, WriteOutcome::Parked(ParkedWrite::Waiting(units)));
+        }
+        let run = self.scoped_run(units.into_iter().collect(), plan, None);
         let gates = neighbours.iter().any(|write| self.shard == ShardId::HOME && super::may_gate(&write.transact));
         let mut joined = cross::Joined { writes: neighbours, replies: Vec::new() };
         if gates || self.uncertain || super::reacts(&ready.transact) {
             self.settle_erase_neighbours(&mut joined).await;
         }
-        let answer = self.run_scoped(ScopedWork::Client(ready), units, plan, None, &mut joined).await;
+        let answer = self.run_scoped(ScopedWork::Client(ready), run, &mut joined).await;
         self.settle_erase_neighbours(&mut joined).await;
-        joined.replies.push(answer);
-        joined.replies
+        (joined.replies, answer)
+    }
+
+    pub(crate) async fn resume_scoped(&mut self, request: &super::ShardRequest, pending: ParkedWrite) -> WriteOutcome {
+        let ready = self.ready(request);
+        let outcome = match pending {
+            ParkedWrite::Owner(run) => {
+                let mut joined = cross::Joined { writes: &[], replies: Vec::new() };
+                self.run_scoped(ScopedWork::Client(&ready), run, &mut joined).await
+            }
+            ParkedWrite::Waiting(units) => self.transact_scoped_after(&ready, units, &[]).await.1,
+            ParkedWrite::WaitingForDerived => unreachable!("a client run cannot wait for the derived slot"),
+        };
+        if let WriteOutcome::Answered(answer) = &outcome {
+            self.finish_turns(std::slice::from_ref(request), std::slice::from_ref(answer)).await;
+        }
+        outcome
+    }
+
+    pub(crate) async fn abandon_scoped(&mut self, pending: ParkedWrite) {
+        if let ParkedWrite::Owner(run) = pending {
+            self.finish_scoped(run).await;
+        }
+    }
+
+    async fn finish_scoped(&mut self, run: ScopedRun) {
+        self.scoped_runs.0.remove(&run.run.plan);
+        run.withdraw(self).await;
+    }
+
+    fn scoped_run(&self, units: Vec<UnitAnchorKey>, plan: [u8; 32], resolves: Option<([u8; 16], u64)>) -> ScopedRun {
+        ScopedRun {
+            units, run: ErasePlan { coordinator: self.shard, plan }, coordinator_epoch: self.epoch, resolves,
+            ticket: None, extra: BTreeSet::new(), snapshot: None,
+        }
     }
 
     async fn settle_erase_neighbours(&mut self, joined: &mut cross::Joined<'_, '_>) {
@@ -112,82 +183,100 @@ impl ShardWriter {
     /// The fork member's write-free scoped erase uses the same ticket lifecycle as a client request.
     pub(crate) fn derive_erase<'a>(&'a mut self, resolution: &'a FamilyResolution) -> futures::future::BoxFuture<'a, Result<Receipt>> {
         Box::pin(async move {
-            let (key, _) = resolution.retry();
-            let units = resolution.erase.anchor_keys()?.collect();
-            let resolves = Some((resolution.erase.issuer, resolution.erase.position));
-            let kernel = Request::Resolve(resolution.clone());
-            let mut joined = cross::Joined { writes: &[], replies: Vec::new() };
-            self.run_scoped(ScopedWork::Derived(&kernel), units, scoped_plan(&key.key), resolves, &mut joined).await
+            let mut outcome = self.poll_derived(resolution, None).await;
+            loop {
+                match outcome {
+                    WriteOutcome::Answered(answer) => return answer,
+                    WriteOutcome::Parked(pending) => {
+                        tokio::time::sleep(RENEW_EVERY).await;
+                        outcome = self.poll_derived(resolution, Some(pending)).await;
+                    }
+                }
+            }
         })
     }
 
-    async fn run_scoped(
-        &mut self, work: ScopedWork<'_, '_>, units: Vec<UnitAnchorKey>, plan: [u8; 32],
-        resolves: Option<([u8; 16], u64)>, joined: &mut cross::Joined<'_, '_>,
-    ) -> Result<Receipt> {
-        let run = ErasePlan { coordinator: self.shard, plan };
-        let mut ticket = None;
-        let result = self.scoped_turns(work, &units, run, resolves, &mut ticket, joined).await;
-        if let Some(ticket) = ticket {
-            let _ = self.port.withdraw_erase_turn(self.watch_turn(run, ticket, None)).await;
-        }
-        result
+    pub(crate) async fn poll_derived(&mut self, resolution: &FamilyResolution, pending: Option<ParkedWrite>) -> WriteOutcome {
+        let run = match pending {
+            Some(ParkedWrite::Owner(run)) => run,
+            Some(ParkedWrite::WaitingForDerived) | None => match self.start_derived(resolution) {
+                Ok(Some(run)) => run,
+                Ok(None) => return WriteOutcome::Parked(ParkedWrite::WaitingForDerived),
+                Err(error) => return WriteOutcome::Answered(Err(error)),
+            },
+            Some(ParkedWrite::Waiting(_)) => unreachable!("a derived erase cannot wait with a client footprint"),
+        };
+        let kernel = Request::Resolve(resolution.clone());
+        let mut joined = cross::Joined { writes: &[], replies: Vec::new() };
+        self.run_scoped(ScopedWork::Derived(&kernel), run, &mut joined).await
     }
 
-    async fn scoped_turns(
-        &mut self, work: ScopedWork<'_, '_>, units: &[UnitAnchorKey], run: ErasePlan,
-        resolves: Option<([u8; 16], u64)>, ticket: &mut Option<EraseTicket>, joined: &mut cross::Joined<'_, '_>,
-    ) -> Result<Receipt> {
-        let mut extra = BTreeSet::new();
-        let mut snapshot = None;
-        loop {
-            self.catch_up().await?;
-            if let ScopedWork::Client(ready) = &work {
-                self.route(&ready.transact)?;
-            }
-            let turn = match self.take_erase_turn(&work, units, run, resolves, ticket, &extra, &mut snapshot, joined).await {
-                Ok(turn) => turn,
-                Err(error) if retry_erase(&error) && !self.fenced() => {
-                    tokio::time::sleep(RENEW_EVERY).await;
-                    continue;
-                }
-                Err(error) => return Err(error),
-            };
-            let watch = self.watch_turn(run, turn.ticket, Some(turn.k));
-            let port = Arc::clone(&self.port);
-            let result = renew_while(port, watch, self.erase_in_turn(&work, units, watch, turn, resolves, &extra, &mut snapshot, joined)).await;
-            match result {
-                Ok(EraseCross::Done(receipt)) if refused_retry(&receipt) => snapshot = None,
-                Ok(EraseCross::Done(receipt)) => return Ok(receipt),
-                Ok(EraseCross::Replan(owners)) => {
-                    extra.extend(owners);
-                    snapshot = None;
-                }
-                Ok(EraseCross::Deferred(deferred)) => match deferred {
-                    EraseDeferred::Current(EraseTurnAnswer::Turn(current)) => *ticket = Some(current.ticket),
-                    EraseDeferred::Current(EraseTurnAnswer::Granted(current)) => *ticket = Some(current),
-                    EraseDeferred::Current(EraseTurnAnswer::Parked(current)) => {
-                        *ticket = Some(current);
-                        snapshot = None;
-                        self.settle_erase_neighbours(joined).await;
-                    }
-                    EraseDeferred::Refreeze(current) => {
-                        *ticket = Some(current.ticket);
-                        snapshot = None;
-                    }
-                    EraseDeferred::Current(EraseTurnAnswer::AskAgain) => *ticket = None,
-                },
-                Err(error) if retry_erase(&error) && !self.fenced() => {
-                    if !crate::is_stale(&error) {
-                        snapshot = None;
-                    }
-                    // A standing freeze belongs to its exact attempt. An older different coordinator can
-                    // continue to own it until the owner's clear due runs.
-                    tokio::time::sleep(RENEW_EVERY).await;
-                }
-                Err(error) => return Err(error),
-            }
+    fn start_derived(&mut self, resolution: &FamilyResolution) -> Result<Option<ScopedRun>> {
+        self.check_resolution_owner()?;
+        let (key, _) = resolution.retry();
+        let units = resolution.erase.anchor_keys()?.collect();
+        let resolves = Some((resolution.erase.issuer, resolution.erase.position));
+        let plan = scoped_plan(&key.key);
+        Ok(self.scoped_runs.0.insert(plan).then(|| self.scoped_run(units, plan, resolves)))
+    }
+
+    async fn run_scoped(
+        &mut self, work: ScopedWork<'_, '_>, mut run: ScopedRun, joined: &mut cross::Joined<'_, '_>,
+    ) -> WriteOutcome {
+        let answer = match self.scoped_turn(&work, &mut run, joined).await {
+            Ok(None) => return WriteOutcome::Parked(ParkedWrite::Owner(run)),
+            Ok(Some(receipt)) => Ok(receipt),
+            Err(error) => Err(error),
+        };
+        self.finish_scoped(run).await;
+        WriteOutcome::Answered(answer)
+    }
+
+    async fn scoped_turn(
+        &mut self, work: &ScopedWork<'_, '_>, pending: &mut ScopedRun, joined: &mut cross::Joined<'_, '_>,
+    ) -> Result<Option<Receipt>> {
+        self.catch_up().await?;
+        if let ScopedWork::Client(ready) = work {
+            self.route(&ready.transact)?;
         }
+        let ScopedRun { units, run, resolves, ticket, extra, snapshot, .. } = pending;
+        let turn = match self.take_erase_turn(work, units, *run, *resolves, ticket, extra, snapshot).await {
+            Ok(Some(turn)) => turn,
+            Ok(None) => return Ok(None),
+            Err(error) if retry_erase(&error) && !self.fenced() => return Ok(None),
+            Err(error) => return Err(error),
+        };
+        let watch = self.watch_turn(*run, turn.ticket, Some(turn.k));
+        let port = Arc::clone(&self.port);
+        let result = renew_while(port, watch, self.erase_in_turn(work, units, watch, turn, *resolves, extra, snapshot, joined)).await;
+        match result {
+            Ok(EraseCross::Done(receipt)) if refused_retry(&receipt) => *snapshot = None,
+            Ok(EraseCross::Done(receipt)) => return Ok(Some(receipt)),
+            Ok(EraseCross::Replan(owners)) => {
+                extra.extend(owners);
+                *snapshot = None;
+            }
+            Ok(EraseCross::Deferred(deferred)) => match deferred {
+                EraseDeferred::Current(EraseTurnAnswer::Turn(current)) => *ticket = Some(current.ticket),
+                EraseDeferred::Current(EraseTurnAnswer::Granted(current)) => *ticket = Some(current),
+                EraseDeferred::Current(EraseTurnAnswer::Parked(current)) => {
+                    *ticket = Some(current);
+                    *snapshot = None;
+                }
+                EraseDeferred::Refreeze(current) => {
+                    *ticket = Some(current.ticket);
+                    *snapshot = None;
+                }
+                EraseDeferred::Current(EraseTurnAnswer::AskAgain) => *ticket = None,
+            },
+            Err(error) if retry_erase(&error) && !self.fenced() => {
+                if !crate::is_stale(&error) {
+                    *snapshot = None;
+                }
+            }
+            Err(error) => return Err(error),
+        }
+        Ok(None)
     }
 
     fn watch_turn(&self, run: ErasePlan, ticket: EraseTicket, k_seen: Option<u64>) -> AwaitEraseTurn {
@@ -197,47 +286,39 @@ impl ShardWriter {
     async fn take_erase_turn(
         &mut self, work: &ScopedWork<'_, '_>, units: &[UnitAnchorKey], run: ErasePlan,
         resolves: Option<([u8; 16], u64)>, ticket: &mut Option<EraseTicket>, extra: &BTreeSet<ShardId>, snapshot: &mut Option<Snapshot>,
-        joined: &mut cross::Joined<'_, '_>,
-    ) -> Result<EraseTurn> {
-        loop {
-            let answer = match *ticket {
-                Some(current) => self.port.await_erase_turn(self.watch_turn(run, current, None)).await?,
-                None => {
-                    let before = Version(self.pipeline.durable().cut().basis.position());
-                    let places = self.family_of(units, before).await?;
-                    let scope = ScopedAsk { scope: ScopedErase { units: units.to_vec(), plan: run.plan, resolves }, places };
-                    let mut participants = self.work_owners(work, &scope).await;
-                    participants.extend(extra);
-                    self.port.ask_erase_turn(AskEraseTurn {
-                        run, coordinator_epoch: self.epoch, home_epoch: self.home_epoch, units: units.to_vec(),
-                        places_hint: scope.places, participants,
-                    }).await?
-                }
-            };
-            match answer {
-                EraseTurnAnswer::Turn(turn) => {
-                    self.register_home(turn.ticket.home_epoch);
-                    *ticket = Some(turn.ticket);
-                    return Ok(turn);
-                }
-                EraseTurnAnswer::Parked(current) => {
-                    snapshot.take();
-                    *ticket = Some(current);
-                    self.settle_erase_neighbours(joined).await;
-                    self.catch_up().await?;
-                    tokio::time::sleep(RENEW_EVERY).await;
-                }
-                EraseTurnAnswer::Granted(current) => {
-                    *ticket = Some(current);
-                    self.settle_erase_neighbours(joined).await;
-                    self.catch_up().await?;
-                    tokio::time::sleep(RENEW_EVERY).await;
-                }
-                EraseTurnAnswer::AskAgain => {
-                    *ticket = None;
-                    self.catch_up().await?;
-                    tokio::time::sleep(RENEW_EVERY).await;
-                }
+    ) -> Result<Option<EraseTurn>> {
+        let answer = match *ticket {
+            Some(current) => self.port.await_erase_turn(self.watch_turn(run, current, None)).await?,
+            None => {
+                let before = Version(self.pipeline.durable().cut().basis.position());
+                let places = self.family_of(units, before).await?;
+                let scope = ScopedAsk { scope: ScopedErase { units: units.to_vec(), plan: run.plan, resolves }, places };
+                let mut participants = self.work_owners(work, &scope).await;
+                participants.extend(extra);
+                self.port.ask_erase_turn(AskEraseTurn {
+                    run, coordinator_epoch: self.epoch, home_epoch: self.home_epoch, units: units.to_vec(),
+                    places_hint: scope.places, participants,
+                }).await?
+            }
+        };
+        match answer {
+            EraseTurnAnswer::Turn(turn) => {
+                self.register_home(turn.ticket.home_epoch);
+                *ticket = Some(turn.ticket);
+                Ok(Some(turn))
+            }
+            EraseTurnAnswer::Parked(current) => {
+                snapshot.take();
+                *ticket = Some(current);
+                Ok(None)
+            }
+            EraseTurnAnswer::Granted(current) => {
+                *ticket = Some(current);
+                Ok(None)
+            }
+            EraseTurnAnswer::AskAgain => {
+                *ticket = None;
+                Ok(None)
             }
         }
     }

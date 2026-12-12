@@ -229,7 +229,8 @@ impl Home {
         Ok(answer)
     }
 
-    /// Waits briefly for a parked ticket and renews only the exact turn the caller saw.
+    /// A status call without a turn is immediate so the coordinator can take its next writer job.
+    /// A renewal waits briefly when that exact turn has since parked.
     pub async fn await_erase_turn(&self, ask: AwaitEraseTurn) -> EraseTurnAnswer {
         let mut committed = self.globals_committed.subscribe();
         let poll_until = Instant::now() + tickets::RENEWAL / 3;
@@ -240,7 +241,7 @@ impl Home {
                 let placement = state.meta.shard_placement().clone();
                 state.drains.poll_erase(ask, &placement, Instant::now())
             };
-            if !matches!(answer, EraseTurnAnswer::Parked(_)) || Instant::now() >= poll_until {
+            if ask.k_seen.is_none() || !matches!(answer, EraseTurnAnswer::Parked(_)) || Instant::now() >= poll_until {
                 return answer;
             }
             tokio::select! {

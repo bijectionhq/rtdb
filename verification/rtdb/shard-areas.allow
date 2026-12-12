@@ -12,7 +12,6 @@ owner/home/log.rs	StreamTail	4
 owner/home/log.rs	multi	1
 owner/home/log.rs	stream_shard	1
 owner/home/turns.rs	Home	1
-owner/lane.rs	Home	1
 owner/owner_jobs.rs	Sharded	2
 owner/owner_jobs.rs	ShardedCore	1
 owner/owner_jobs.rs	multi	2

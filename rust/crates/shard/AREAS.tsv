@@ -60,7 +60,8 @@ rust/crates/shard/src/index_read.rs	rust/crates/shard/src/owner/reads/index_read
 rust/crates/shard/src/kept_owner.rs	rust/crates/shard/src/placement/cell_owner.rs	placement
 rust/crates/shard/src/kept_owner.rs	rust/crates/shard/src/owner/kept.rs	owner
 rust/crates/shard/src/key_frontier.rs	rust/crates/shard/src/owner/reads/key_frontier.rs	owner
-rust/crates/shard/src/lane.rs	rust/crates/shard/src/owner/lane.rs	owner
+rust/crates/shard/src/lane.rs	rust/crates/shard/src/multi/lane.rs	multi
+rust/crates/shard/src/lane.rs	rust/crates/shard/src/owner/reply.rs	owner
 rust/crates/shard/src/lib.rs	rust/crates/shard/src/lib.rs	root
 rust/crates/shard/src/marks.rs	rust/crates/shard/src/multi/marks.rs	multi
 rust/crates/shard/src/model.rs	rust/crates/shard/src/multi/tests/model.rs	multi

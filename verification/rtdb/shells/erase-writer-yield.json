@@ -1,0 +1,42 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/shard/src/multi/writer/scoped.rs"],
+      "require": {
+        "E5 a parked attempt returns ownership to the writer loop": "Ok\\(None\\) => return WriteOutcome::Parked\\(ParkedWrite::Owner\\(run\\)\\),",
+        "E1 a non-equivalent request cannot start a second ticket while the first is parked": "if !self\\.scoped_runs\\.0\\.insert\\(plan\\) \\{[\\s\\S]*?return \\(prefix, WriteOutcome::Parked\\(ParkedWrite::Waiting\\(units\\)\\)\\);"
+      }
+    },
+    {
+      "paths": ["rust/crates/shard/src/multi/lane.rs", "rust/crates/shard/src/multi/remote/seated.rs"],
+      "require": {
+        "E5 the writer retries parked erases as an independent event": "\\(\\) = &mut erase_wake, if !parked\\.is_empty\\(\\) => \\{\\s*erase_wake\\.set\\(tokio::time::sleep\\(RENEW_EVERY\\)\\);",
+        "E9 the writer withdraws once the parked reply is closed": "if reply\\.is_closed\\(\\) \\{\\s*writer\\.abandon_scoped\\(pending\\)\\.await;\\s*continue;"
+      }
+    },
+    {
+      "paths": ["rust/crates/shard/src/multi/erase_runs.rs"],
+      "require": {
+        "E1 a remaining joined caller keeps the run alive": "run\\.reply\\.is_closed\\(\\) && run\\.waiters\\.iter\\(\\)\\.all\\(\\|\\(_, reply\\)\\| reply\\.is_closed\\(\\)\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/shard/src/multi/home/drains.rs"],
+      "require": {
+        "E5 status takes no parked writer wait": "if ask\\.k_seen\\.is_none\\(\\) \\|\\| !matches!\\(answer, EraseTurnAnswer::Parked\\(_\\)\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/shard/src/multi/home/drains/tickets.rs"],
+      "require": {
+        "E9 cancellation names the same ticket lifetime across resequencing": "ticket\\.epoch == ask\\.coordinator_epoch && ticket\\.id\\.home_epoch == ask\\.ticket\\.home_epoch\\s*&& \\(ticket\\.first_sequence\\.\\.=ticket\\.id\\.seq\\)\\.contains\\(&ask\\.ticket\\.seq\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/shard/src/multi/sharded.rs"],
+      "require": {
+        "K12 resolutions run on the live Home lane": "self\\.resume\\(\\);\\s*let \\(reply, answer\\) = oneshot::channel\\(\\);\\s*self\\.routes\\.dispatch\\(Job \\{ request: Work::Resolve\\(resolution\\.clone\\(\\)\\),"
+      }
+    }
+  ]
+}

@@ -3,7 +3,7 @@
     {
       "paths": ["rust/crates/shard/src/owner/writer.rs"],
       "require": {
-        "R56 the ordered prefix reaches the scoped erase coordinator": "Ok\\(units\\) => replies\\.extend\\(self\\.transact_scoped_after\\(&ready, units, &neighbours\\)\\.await\\)"
+        "R56 the ordered prefix reaches the scoped erase coordinator": "let \\(prefix, erase\\) = self\\.transact_scoped_after\\(&ready, units, &neighbours\\)\\.await;\\s*replies\\.extend\\(prefix\\.into_iter\\(\\)\\.map\\(WriteOutcome::Answered\\)\\);\\s*replies\\.push\\(erase\\);"
       }
     },
     {

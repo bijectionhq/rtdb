@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/owner/lane.rs"
+        "rust/crates/shard/src/multi/lane.rs"
       ],
       "require": {
         "a lane checks its stop first, at the top of each iteration, between two batches": "let\\s*first\\s*=\\s*tokio::select!\\s*\\{\\s*biased;\\s*\\(\\)\\s*=\\s*stop\\.cancelled\\(\\)\\s*=>\\s*break,",

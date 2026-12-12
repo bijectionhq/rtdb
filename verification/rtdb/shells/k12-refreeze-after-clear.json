@@ -5,7 +5,7 @@
         "rust/crates/shard/src/multi/writer/scoped.rs"
       ],
       "require": {
-        "E.9 K12 re-freezes after the member's own decision refuses": "self\\.run_scoped\\(ScopedWork::Derived\\(\\&kernel\\),\\s+units,\\s+scoped_plan\\(\\&key\\.key\\),\\s+resolves,\\s+&mut joined\\)\\.await[\\s\\S]*?Ok\\(EraseCross::Done\\(receipt\\)\\)\\s+if\\s+refused_retry\\(\\&receipt\\)\\s+=>\\s+snapshot\\s+=\\s+None,"
+        "E.9 K12 re-freezes after the member's own decision refuses": "self\\.run_scoped\\(ScopedWork::Derived\\(&kernel\\), run, &mut joined\\)\\.await[\\s\\S]*?Ok\\(EraseCross::Done\\(receipt\\)\\) if refused_retry\\(&receipt\\) => \\*snapshot = None,"
       }
     },
     {

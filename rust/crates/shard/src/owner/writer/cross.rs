@@ -85,7 +85,7 @@ pub(super) fn has_bindings(request: &GuardedWrite) -> bool {
     request.adapter_submit().is_some_and(|(_, submit)| submit.binding_points().next().is_some())
 }
 
-pub(in crate::owner) fn binding_incomplete() -> Anomaly {
+pub(crate) fn binding_incomplete() -> Anomaly {
     Anomaly::from_code(rtdb_writer::errors::INCOMPLETE, "The ordered predecessor is incomplete")
 }
 

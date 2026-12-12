@@ -61,13 +61,13 @@
       ],
       "require": {
         "a Stage's attach holds the owner of every cell it marks (SHARD-v2 R56 K3, R37)": "if let AnchorCommit::Stage \\{ attaches \\} = &commit \\{\\s*owners\\.extend\\(attaches\\.iter\\(\\)\\.map\\(\\|attach\\| placement\\.owner\\(attach\\.cell\\)\\.shard\\)\\);\\s*\\}",
-        "a scoped Publish holds every owner that settles a part or a discard (SHARD-v2 R56 K5, K6, R37)": "async\\s+fn\\s+allocate_scoped\\([\\s\\S]*?let\\s+mut\\s+participants\\s+=\\s+self\\.work_owners\\(work,\\s+\\&scoped\\.ask\\)\\.await;[\\s\\S]*?self\\.transact_erase_cross\\(work,\\s+participants,\\s+auth,\\s+joined\\)\\.await[\\s\\S]*?participants\\.extend\\(ready\\.transact\\.owner_settlements\\(\\)\\.into_iter\\(\\)\\.flat_map\\(\\|settlements\\|\\s+settlements\\.keys\\(\\)\\.copied\\(\\)\\)\\);",
+        "a scoped Publish holds every owner that settles a part or a discard (SHARD-v2 R56 K5, K6, R37)": "async\\s+fn\\s+allocate_scoped\\([\\s\\S]*?let\\s+mut\\s+participants\\s+=\\s+self\\.work_owners\\(work,\\s+\\&scoped\\.ask\\)\\.await;[\\s\\S]*?self\\.transact_erase_cross\\(work,\\s+participants,\\s+auth,\\s*joined\\)\\.await[\\s\\S]*?participants\\.extend\\(ready\\.transact\\.owner_settlements\\(\\)\\.into_iter\\(\\)\\.flat_map\\(\\|settlements\\|\\s+settlements\\.keys\\(\\)\\.copied\\(\\)\\)\\);",
         "a scoped erase's participant with no share of its own settles no staged part (SHARD-v2 R56 K6, R37)": "None => base\\.retaining_places_and_routers\\(self\\.head\\(\\), &OwnedBy \\{ placement: &placement, shard \\}, self\\.typed_places\\)\\?\\s*\\.with_owner_staging\\(None\\),"
       }
     },
     {
       "paths": [
-        "rust/crates/shard/src/owner/lane.rs"
+        "rust/crates/shard/src/multi/lane.rs"
       ],
       "require": {
         "a Stage's attach runs at its custodian's lane while every lane runs (SHARD-v2 R56 K3, R37)": "Work::Anchors \\{ at, \\.\\. \\} => self\\.home\\.placement\\(\\)\\.owner\\(\\*at\\)\\.shard,[\\s\\S]*?Work::Anchors \\{ at, commit \\} => anchors\\.push\\(\\(at, commit, hops, reply\\)\\),[\\s\\S]*?for \\(at, commit, hops, reply\\) in anchors \\{\\s*if commit\\.is_first_split_scan\\(\\) && reply\\.is_closed\\(\\) \\{\\s*continue;\\s*\\}\\s*match writer\\.commit_anchors\\(commit\\.clone\\(\\)\\)\\.await \\{"

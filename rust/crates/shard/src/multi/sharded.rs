@@ -38,7 +38,7 @@ use rtdb_value::{error::{Anomaly, Result}, coord::{DatabaseId, Lsn, Version}, ti
 
 use rtdb_fold_persisted::persisted::history::ForkFrom;
 use rtdb_writer::{ComposedChild, ShardedPoint, WriterCore, flush::Publications};
-use crate::owner::lane::{Job, Lane, Queue, Reply, Routes, Work};
+use crate::{multi::lane::{Job, Lane, Queue, Routes, Work}, owner::reply::Reply};
 use crate::multi::first_split::{HeldScanRoot, RunningScan, ScanWait, ScanWork};
 use crate::multi::own::own_log::stage_adoption;
 use crate::owner::runtime::{RuntimeCore as _, ShardFactory};
@@ -776,7 +776,7 @@ impl Sharded {
         {
             job.reply = match self.erase_runs.admit(key, request.transact(), request.into(), reply) {
                 Admission::Join => return,
-                Admission::Start(run) => Reply::Callback(Box::new(move |answer| run.finish(answer))),
+                Admission::Start(run) => Reply::Tracked(Box::new(run)),
                 Admission::Separate(reply) => Reply::Receipt(reply),
             };
         }
@@ -865,18 +865,12 @@ impl Sharded {
         Ok(sampled)
     }
 
-    /// Resolves a fork family member's erase on home's writer, with every writer at rest, then has every shard fold the
-    /// record (SHARD-v2 R5c). The lanes run once first so each shard's read side is registered, which the decision's unit
-    /// seek reads every shard through ([`PeerReads`](crate::PeerReads)).
+    /// Routes a K12 resolution to the running Home lane so the other lanes remain available during its turn.
     pub(crate) async fn resolve_family(&mut self, resolution: &rtdb_tx::request::FamilyResolution) -> Result<Receipt> {
         self.resume();
-        self.rest().await?;
-        let home = self.writers.get_mut(&ShardId::HOME).ok_or_else(|| invalid("Home's writer runs while shards do"))?;
-        let receipt = home.resolve_family(resolution).await?;
-        for writer in self.writers.values_mut() {
-            writer.catch_up().await?;
-        }
-        Ok(receipt)
+        let (reply, answer) = oneshot::channel();
+        self.routes.dispatch(Job { request: Work::Resolve(resolution.clone()), hops: 0, reply: Reply::Receipt(reply) });
+        answer.await.unwrap_or_else(|_| Err(rtdb_writer::writer::pipeline_closed()))
     }
 
     /// One calibration pass of every shard writer that runs here, home's included (SHARD-v2 ix-routers): each owner calibrates the

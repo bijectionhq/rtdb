@@ -3,7 +3,7 @@
     {
       "paths": [
         "rust/crates/shard/src/owner/writer.rs",
-        "rust/crates/shard/src/owner/lane.rs",
+        "rust/crates/shard/src/multi/lane.rs",
         "rust/crates/shard/src/multi/home.rs",
         "rust/crates/shard/src/multi/home/own.rs",
         "rust/crates/shard/src/multi/home/mark.rs",
@@ -18,7 +18,7 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/owner/lane.rs",
+        "rust/crates/shard/src/multi/lane.rs",
         "rust/crates/shard/src/owner/writer.rs",
         "rust/crates/shard/src/multi/home/mark.rs",
         "rust/crates/shard/src/multi/home/own.rs"
