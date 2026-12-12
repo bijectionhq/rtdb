@@ -14904,10 +14904,8 @@ class ShellTests(unittest.TestCase):
             ("the staged body passes through the shared submit envelope before lowering",
              "append::framing(request, wire_bytes, AppendMode::PublicationPart)?.bytes", "wire_bytes"),
             ("the staged body passes through the shared submit envelope before lowering",
-             "    let append_bytes = append::framing(request, wire_bytes, AppendMode::PublicationPart)?.bytes;\n"
-             "    let part = match &request.alternative {",
-             "    let append_bytes = append::framing(request, wire_bytes, AppendMode::Submission)?.bytes;\n"
-             "    let part = match &request.alternative {"),
+             "    let append_bytes = append::framing(request, wire_bytes, AppendMode::PublicationPart)?.bytes;",
+             "    let append_bytes = append::framing(request, wire_bytes, AppendMode::Submission)?.bytes;"),
             ("hosted Stage refuses erasure before queueing",
              "if part.carries_erasure() {", "if false {"),
             ("Submit ingress selects the submission envelope",
@@ -20274,8 +20272,9 @@ class ShellTests(unittest.TestCase):
             "        if !lapsed.is_empty() { return Ok(FeedPage::Lapsed(lapsed)); }\n"
             "        if !invalid.is_empty() { return Ok(FeedPage::Lapsed(invalid)); }\n"
             "        self.require_feed_family().await?;\n"
+            "        self.require_history_pin(request.after).await?;\n"
             "        page.map(|page| FeedPage::Read(page, advances))",
-            ("self.require_feed_family().await?;\n        page.map(|page| FeedPage::Read(page, advances))",),
+            ("self.require_feed_family().await?;\n        self.require_history_pin(request.after).await?;\n        page.map(|page| FeedPage::Read(page, advances))",),
         )
         self.check_rejected_replacements(
             "change-feed", law,
