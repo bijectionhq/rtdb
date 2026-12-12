@@ -291,19 +291,31 @@ pub fn defs() -> Vec<FunctionDef> {
             id: ScalarId::IdEqAny,
             names: Nameable::named("_id_eq_any"),
             body: Body::Compute(vec![ComputeOverload {
-                params: Params::Variadic { min: 1, pattern: TypePattern::Any },
-                result: bool_nullable(),
+                params: Params::fixed([TypePattern::Any, TypePattern::Any]),
+                result: ResultRule::Fixed(LogicalType::Scalar(ScalarType::Bool).maybe()),
                 kernel: Kernel::Elementwise(|args, ctx| {
-                    let Some((first, rest)) = args.split_first() else { return Ok(Value::Bool(false)); };
-                    if matches!(first, Value::Null | Value::Undefined) { return Ok(Value::Null); }
-                    let mut saw_null = false;
-                    for cand in rest {
-                        if matches!(cand, Value::Null | Value::Undefined) { saw_null = true; continue; }
-                        let ka = OrderKey::from_value(first, ctx.timezone.clone())?;
-                        let kb = OrderKey::from_value(cand, ctx.timezone.clone())?;
-                        if ka.sql_eq(&kb) == Some(true) { return Ok(Value::Bool(true)); }
+                    let [needle, array] = args else { unreachable!("Fixed-arity ID comparison") };
+                    if is_null(array) { return Ok(Value::Null); }
+                    let (Value::List(items) | Value::FixedSizeList(items)) = array else {
+                        return Err(Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH,
+                            "Quantified comparison requires an array"));
+                    };
+                    if items.is_empty() { return Ok(Value::Bool(false)); }
+                    if is_null(needle) { return Ok(Value::Null); }
+                    let key = OrderKey::from_value(needle, ctx.timezone)?;
+                    let mut saw_unknown = false;
+                    for item in items.iter() {
+                        if is_null(&item) {
+                            saw_unknown = true;
+                            continue;
+                        }
+                        match key.sql_eq(&OrderKey::from_value(&item, ctx.timezone)?) {
+                            Some(true) => return Ok(Value::Bool(true)),
+                            Some(false) => {},
+                            None => saw_unknown = true,
+                        }
                     }
-                    Ok(if saw_null { Value::Null } else { Value::Bool(false) })
+                    Ok(if saw_unknown { Value::Null } else { Value::Bool(false) })
                 }),
                 volatility: Volatility::Immutable,
             }]),
