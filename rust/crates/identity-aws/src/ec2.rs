@@ -52,8 +52,9 @@ struct DescribeInstances {
 }
 
 #[derive(serde::Deserialize)]
+#[serde(bound(deserialize = "T: serde::Deserialize<'de>"))]
 struct Items<T> {
-    #[serde(rename = "item", default, bound(deserialize = "T: serde::Deserialize<'de>"))]
+    #[serde(rename = "item", default)]
     values: Vec<T>,
 }
 
