@@ -16,6 +16,7 @@ use crate::{expression_execution::ExpressionExecution, invalid};
 pub struct BatchPatchGaps {
     input: BoxBatchCursor,
     layout: PatchLayout,
+    timeline: PatchTimeline,
 }
 
 struct PatchLayout {
@@ -85,41 +86,41 @@ impl PatchLayout {
 
 #[derive(Clone, Copy)]
 struct PatchSpan {
-    source: usize,
+    iid: Iid,
     from: Timestamp,
     to: Timestamp,
-    copy_document: bool,
+    document: Option<usize>,
 }
 
 struct PatchTimeline {
     from: Timestamp,
     to: Timestamp,
-    current: Option<(usize, Iid, Timestamp)>,
+    current: Option<(Iid, Timestamp)>,
 }
 
 impl PatchTimeline {
     fn advance(&mut self, source: usize, iid: Iid, from: Timestamp, to: Timestamp) -> [Option<PatchSpan>; 3] {
         let mut cursor = self.from;
         let mut tail = None;
-        if let Some((previous_row, previous, previous_to)) = self.current {
+        if let Some((previous, previous_to)) = self.current {
             if iid == previous { cursor = previous_to; }
-            else if previous_to < self.to { tail = Some(Self::gap(previous_row, previous_to, self.to)); }
+            else if previous_to < self.to { tail = Some(Self::gap(previous, previous_to, self.to)); }
         }
-        self.current = Some((source, iid, to));
+        self.current = Some((iid, to));
         [
             tail,
-            (from > cursor).then(|| Self::gap(source, cursor, from.min(self.to))),
-            Some(PatchSpan { source, from: from.max(self.from), to: to.min(self.to), copy_document: true }),
+            (from > cursor).then(|| Self::gap(iid, cursor, from.min(self.to))),
+            Some(PatchSpan { iid, from: from.max(self.from), to: to.min(self.to), document: Some(source) }),
         ]
     }
 
-    fn finish(self) -> Option<PatchSpan> {
-        let (source, _, from) = self.current?;
-        (from < self.to).then(|| Self::gap(source, from, self.to))
+    fn finish(&mut self) -> Option<PatchSpan> {
+        let (iid, from) = self.current.take()?;
+        (from < self.to).then(|| Self::gap(iid, from, self.to))
     }
 
-    fn gap(source: usize, from: Timestamp, to: Timestamp) -> PatchSpan {
-        PatchSpan { source, from, to, copy_document: false }
+    fn gap(iid: Iid, from: Timestamp, to: Timestamp) -> PatchSpan {
+        PatchSpan { iid, from, to, document: None }
     }
 }
 
@@ -141,66 +142,81 @@ impl BatchPatchGaps {
         to: PatchEndpoint,
         execution: ExpressionExecution,
     ) -> Result<Self> {
-        Ok(Self { input, layout: PatchLayout::new(schema, columns, from, to, execution)? })
+        let layout = PatchLayout::new(schema, columns, from, to, execution)?;
+        let timeline = layout.timeline();
+        Ok(Self { input, layout, timeline })
     }
 }
 
 #[async_trait]
 impl BatchCursor for BatchPatchGaps {
     async fn next_batch(&mut self) -> Result<Option<ColumnBatch>> {
-        use arrow_array::TimestampMicrosecondArray;
+        use arrow_array::{TimestampMicrosecondArray, builder::FixedSizeBinaryBuilder};
         use rtdb_value::logical::{LogicalType, ScalarType};
 
         let layout = &self.layout;
         let context = &layout.execution.context;
         let memory = context.memory();
         context.check_cancelled()?;
-        let Some(batch) = rtdb_columnar::poll_nested_batch(self.input.as_mut()).await? else { return Ok(None); };
+        let batch = rtdb_columnar::poll_nested_batch(self.input.as_mut()).await?;
         let [iid, valid_from, valid_to, document] = layout.columns;
-        let capacity = batch.len.checked_mul(3).ok_or_else(size_error)?;
+        let capacity = batch.as_ref().map_or(Ok(1), |batch| batch.len.checked_mul(3).ok_or_else(size_error))?;
         let span_bytes = capacity.checked_mul(size_of::<PatchSpan>()).and_then(|bytes| bytes.checked_add(4096)).ok_or_else(size_error)?;
         let _spans = memory.reserve(span_bytes)?;
         let mut spans = Vec::with_capacity(capacity);
-        let mut timeline = layout.timeline();
-        let read_time = |position, row, upper| -> Result<Timestamp> {
-            let column: &Column = &batch.columns[position];
-            if let Some(Some((array, _, _, offset))) = column.arrow_cell(row)
-                && let Some(times) = array.as_any().downcast_ref::<TimestampMicrosecondArray>() {
-                use arrow_array::Array;
-                if times.is_valid(offset) && times.timezone().is_some() { return Ok(Timestamp(times.value(offset))); }
+        if let Some(batch) = &batch {
+            let read_time = |position, row, upper| -> Result<Timestamp> {
+                let column: &Column = &batch.columns[position];
+                if let Some(Some((array, _, _, offset))) = column.arrow_cell(row)
+                    && let Some(times) = array.as_any().downcast_ref::<TimestampMicrosecondArray>() {
+                    use arrow_array::Array;
+                    if times.is_valid(offset) && times.timezone().is_some() { return Ok(Timestamp(times.value(offset))); }
+                }
+                layout.read_time(&column.value(row)?, upper)
+            };
+            let read_iid = |row| {
+                if let Some(Some((array, _, Some(LogicalType::Scalar(ScalarType::FixedSizeBinary(16))), offset))) = batch.columns[iid].arrow_cell(row)
+                    && let Some(ids) = array.as_any().downcast_ref::<arrow_array::FixedSizeBinaryArray>() {
+                    use arrow_array::Array;
+                    if ids.is_valid(offset) { return Iid::from_slice(ids.value(offset)); }
+                }
+                read_iid(&batch.columns[iid].value(row)?)
+            };
+            for row in 0..batch.len {
+                context.check_cancelled_at(row)?;
+                let id = read_iid(row)?;
+                let from = read_time(valid_from, row, false)?;
+                let to = read_time(valid_to, row, true)?;
+                spans.extend(self.timeline.advance(row, id, from, to).into_iter().flatten());
             }
-            layout.read_time(&column.value(row)?, upper)
-        };
-        let read_iid = |row| {
-            if let Some(Some((array, _, Some(LogicalType::Scalar(ScalarType::FixedSizeBinary(16))), offset))) = batch.columns[iid].arrow_cell(row)
-                && let Some(ids) = array.as_any().downcast_ref::<arrow_array::FixedSizeBinaryArray>() {
-                use arrow_array::Array;
-                if ids.is_valid(offset) { return Iid::from_slice(ids.value(offset)); }
-            }
-            read_iid(&batch.columns[iid].value(row)?)
-        };
-        for row in 0..batch.len {
-            context.check_cancelled_at(row)?;
-            let id = read_iid(row)?;
-            let from = read_time(valid_from, row, false)?;
-            let to = read_time(valid_to, row, true)?;
-            spans.extend(timeline.advance(row, id, from, to).into_iter().flatten());
+        } else {
+            spans.extend(self.timeline.finish());
         }
-        spans.extend(timeline.finish());
-        let timestamp_bytes = spans.len().checked_mul(4 * size_of::<i64>()).ok_or_else(size_error)?;
+        if batch.is_none() && spans.is_empty() { return Ok(None); }
+        let fixed_bytes = spans.len().checked_mul(16 + 4 * size_of::<i64>()).ok_or_else(size_error)?;
         let output_bound = layout.width.checked_mul(size_of::<Column>() + 512)
-            .and_then(|bytes| bytes.checked_add(timestamp_bytes))
+            .and_then(|bytes| bytes.checked_add(fixed_bytes))
             .and_then(|bytes| bytes.checked_add(1024)).ok_or_else(size_error)?;
         let mut reservation = memory.reserve(output_bound)?;
         let mut output = Vec::with_capacity(layout.width);
         for position in 0..layout.width {
             context.check_cancelled()?;
             let column = match position {
-                index if index == iid || index == document => {
-                    let rows = spans.iter().map(|span| {
-                        (index == iid || span.copy_document).then_some((0, span.source))
-                    });
-                    let (column, mut charge) = gather_nullable_column_iter(|_| &batch, rows, position, memory)?;
+                index if index == iid => {
+                    let mut values = FixedSizeBinaryBuilder::with_capacity(spans.len(), 16);
+                    for span in &spans {
+                        values.append_value(span.iid.0).map_err(|error| invalid(crate::errors::PATCH_IID, error))?;
+                    }
+                    Column::Arrow {
+                        array: Arc::new(values.finish()),
+                        field: Arc::new(arrow_schema::Field::new("_iid", arrow_schema::DataType::FixedSizeBinary(16), false)),
+                        logical: Some(LogicalType::Scalar(ScalarType::FixedSizeBinary(16))),
+                    }
+                }
+                index if index == document && batch.is_some() => {
+                    let input = batch.as_ref().expect("Patch document rows come from the current input page");
+                    let rows = spans.iter().map(|span| span.document.map(|source| (0, source)));
+                    let (column, mut charge) = gather_nullable_column_iter(|_| input, rows, position, memory)?;
                     let lease = Arc::get_mut(&mut reservation).expect("Patch output owns its reservation");
                     lease.absorb(Arc::get_mut(&mut charge).expect("A gap gather owns its reservation"))?;
                     column
