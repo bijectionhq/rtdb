@@ -64,6 +64,17 @@ impl LineageStamp {
         self.sealed_below
     }
 
+    /// Check an issuance against this linearizable observation of the cell register.
+    pub fn admit_issuer(&self, issuer: FenceIssuer) -> Result<(), FenceAuthorityRefusal> {
+        if issuer.edition() > self.issuer.edition() {
+            return Err(FenceAuthorityRefusal::RegisterBehind);
+        }
+        if issuer != self.issuer {
+            return Err(issuer.superseded_by(self.issuer));
+        }
+        Ok(())
+    }
+
     /// Check equality and the requested range against the same linearizable observation.
     pub fn admit(&self, write: &FenceWrite, enrolling: bool) -> Result<(), FenceAuthorityRefusal> {
         let issuer = match (write, write.issuer()) {
@@ -71,12 +82,7 @@ impl LineageStamp {
             (_, Some(issuer)) => issuer,
             (_, None) => return Err(FenceAuthorityRefusal::MissingIssuer),
         };
-        if issuer.edition() > self.issuer.edition() {
-            return Err(FenceAuthorityRefusal::RegisterBehind);
-        }
-        if issuer != self.issuer {
-            return Err(issuer.superseded_by(self.issuer));
-        }
+        self.admit_issuer(issuer)?;
         let admitted = match write {
             FenceWrite::Raise { key, .. } => {
                 !enrolling || key.lineage.ledger == issuer.lineage.ledger

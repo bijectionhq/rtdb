@@ -8,7 +8,7 @@ use rtdb_value::{
 };
 use sha2::{Digest as _, Sha256};
 
-use crate::fence::{FenceIncarnation, FenceIssuer, FenceNamespace, FenceRegister};
+use crate::fence::{FenceAuthorityRefusal, FenceIncarnation, FenceIssuer, FenceNamespace, FenceRegister, LineageStamp};
 
 pub use rtdb_value::place::{FamilyId, FamilyKey};
 
@@ -93,6 +93,8 @@ pub enum TenancyRefusal {
     IncarnationChanged,
     LineageRequired,
     LineageSuperseded,
+    Authority(FenceAuthorityRefusal),
+    MalformedMember,
     ExpectMismatch,
     InvalidRanges,
     SpanLimit,
@@ -110,9 +112,9 @@ pub struct SeatPredecessor<'a> {
 }
 
 impl SeatPredecessor<'_> {
-    /// R84 P1 uses the folded stamp floor. The request names both an incarnation and an issuance.
+    /// D1 compares issuance with the linearizable observation and P1 checks the ordered stamp floor.
     pub fn authorize(
-        &self, principal: FenceNamespace, expected: Option<FenceIncarnation>, issued_under: Option<FenceIssuer>,
+        &self, principal: FenceNamespace, expected: Option<FenceIncarnation>, issued_under: Option<FenceIssuer>, current: &LineageStamp,
     ) -> Result<(), TenancyRefusal> {
         if self.namespace != principal {
             return Err(TenancyRefusal::Forbidden);
@@ -122,6 +124,7 @@ impl SeatPredecessor<'_> {
             return Err(TenancyRefusal::IncarnationChanged);
         }
         let issued_under = issued_under.ok_or(TenancyRefusal::LineageRequired)?;
+        current.admit_issuer(issued_under).map_err(TenancyRefusal::Authority)?;
         if self.fences.authority(self.namespace).is_some_and(|floor| floor.admit_floor(issued_under).is_err()) {
             return Err(TenancyRefusal::LineageSuperseded);
         }
@@ -321,25 +324,28 @@ mod tests {
     }
 
     #[test]
-    fn tenancy_uses_the_local_stamp_floor_without_cell_register_authority() {
-        use crate::fence::{FenceAuthority, LineageStamp};
+    fn tenancy_requires_the_cell_issuance_and_the_ordered_stamp_floor() {
+        use crate::fence::FenceAuthority;
 
         let namespace = FenceNamespace([4; 32]);
         let current = incarnation(1, 0);
         let lineage = FenceLineage::first(current.database);
         let issuer = |generation, epoch| FenceIssuer { generation: version(generation), store_epoch: 0, lineage: FenceLineage { epoch, ..lineage } };
-        let newest = issuer(2, 1);
+        let stamp = |issuer: FenceIssuer| LineageStamp::new(issuer, Default::default(), issuer.lineage).unwrap();
+        let (old, newest, ahead) = (issuer(1, 0), issuer(2, 1), issuer(3, 2));
         let mut fences = FenceRegister::default();
-        let stamp = LineageStamp::new(newest, Default::default(), newest.lineage).unwrap();
-        fences.restore_authority(namespace, FenceAuthority::new(newest, Some(stamp)).unwrap()).unwrap();
+        fences.restore_authority(namespace, FenceAuthority::new(newest, Some(stamp(newest))).unwrap()).unwrap();
         let predecessor = SeatPredecessor { namespace, incarnation: current, fences: &fences };
+        let authorize = |principal, incarnation, issued| predecessor.authorize(principal, incarnation, issued, &stamp(newest));
 
-        assert_eq!(predecessor.authorize(namespace, None, Some(newest)), Err(TenancyRefusal::IncarnationRequired));
-        assert_eq!(predecessor.authorize(namespace, Some(incarnation(2, 0)), Some(newest)), Err(TenancyRefusal::IncarnationChanged));
-        assert_eq!(predecessor.authorize(namespace, Some(current), None), Err(TenancyRefusal::LineageRequired));
-        assert_eq!(predecessor.authorize(FenceNamespace([7; 32]), Some(current), Some(newest)), Err(TenancyRefusal::Forbidden));
-        assert_eq!(predecessor.authorize(namespace, Some(current), Some(issuer(1, 0))), Err(TenancyRefusal::LineageSuperseded));
-        assert!(predecessor.authorize(namespace, Some(current), Some(newest)).is_ok());
-        assert!(predecessor.authorize(namespace, Some(current), Some(issuer(3, 2))).is_ok());
+        assert_eq!(authorize(namespace, None, Some(newest)), Err(TenancyRefusal::IncarnationRequired));
+        assert_eq!(authorize(namespace, Some(incarnation(2, 0)), Some(newest)), Err(TenancyRefusal::IncarnationChanged));
+        assert_eq!(authorize(namespace, Some(current), None), Err(TenancyRefusal::LineageRequired));
+        assert_eq!(authorize(FenceNamespace([7; 32]), Some(current), Some(newest)), Err(TenancyRefusal::Forbidden));
+        assert_eq!(authorize(namespace, Some(current), Some(old)), Err(TenancyRefusal::Authority(FenceAuthorityRefusal::Superseded)));
+        assert_eq!(authorize(namespace, Some(current), Some(ahead)), Err(TenancyRefusal::Authority(FenceAuthorityRefusal::RegisterBehind)));
+        assert_eq!(predecessor.authorize(namespace, Some(current), Some(old), &stamp(old)), Err(TenancyRefusal::LineageSuperseded));
+        assert!(authorize(namespace, Some(current), Some(newest)).is_ok());
+        assert!(predecessor.authorize(namespace, Some(current), Some(ahead), &stamp(ahead)).is_ok());
     }
 }

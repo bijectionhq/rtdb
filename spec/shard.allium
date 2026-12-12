@@ -1662,6 +1662,8 @@ entity CertifiedOwnerPage {
 -- A claim names the exact span at the predecessor and the span must belong to this incarnation.
 -- Every write in a claimed family is covered by some claim, and a span requiring claims refuses an uncovered write.
 -- Data submit and publication-part claims name a sliced table and family, an exact range, the participant and a positive tenure.
+-- The owner groups claims and selected row keys by the family derived from the table's placement group and declared namespace.
+-- Each group uses its own tenancy edition at the predecessor and the owner's current incarnation.
 -- Framing charges each claim and hashes its participant before ordered admission.
 -- A path whose tenancy judge is unavailable refuses the entire request carrying claims before ordering.
 
@@ -1692,7 +1694,8 @@ entity CertifiedOwnerPage {
 -- TenancyCut is a definite conflict with its own public refusal and error kind.
 
 -- The additive SetTenancy mutation carries the existing R84 lineage issuance and derives the retained participant and decision digests from the received bytes.
--- At the ordered home predecessor, the tenancy edit reads its immutable declared namespace, incarnation and folded stamp floor before checking the exact affected spans.
+-- At the ordered home predecessor, the tenancy edit reads its immutable declared namespace and incarnation.
+-- The issued lineage must equal the observed cell register's issuance and meet the ordered stamp floor before the edit checks the exact affected spans.
 -- The seat edit does not consult the cell register store.
 -- An accepted edit becomes an owner section carrying the predecessor incarnation, and the same CAS is checked when the section folds.
 -- The coordinator assigns a decided tenancy edit to Home and to the owners of its changed cell ranges at the predecessor.

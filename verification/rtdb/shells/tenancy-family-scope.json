@@ -22,7 +22,7 @@
       ],
       "require": {
         "R5.2 SP2″ the register is keyed by FamilyKey": "pub\\(crate\\) struct TenancySnapshot\\(BTreeMap<FamilyKey, Arc<FamilyHistory>>\\);[\\s\\S]*?Self::edition_at\\(self\\.0\\.get\\(&key\\)\\?, at\\)",
-        "R5.2 SP9‴ the authorized namespace supplies the CAS key": "SeatPredecessor \\{ namespace, incarnation, fences: self\\.meta\\.fence_floors\\(\\) \\}\\s*\\.authorize\\(principal, expected, issued_under\\)\\?;\\s*let key = FamilyKey \\{\\s*prefix: self\\.snapshot\\(\\)\\.lineage_keys\\(\\)\\.slice_place\\(class\\.group\\(\\), &namespace\\.0, &family\\),\\s*family: FamilyId::derive\\(class\\.group\\(\\), &namespace\\.0, &family\\),\\s*\\};[\\s\\S]*?tenancy_at\\(key, before\\.version\\(\\)\\)",
+        "R5.2 SP9‴ the authorized namespace supplies the CAS key": "fn tenancy_family\\([^\\n]*[\\s\\S]*?prefix: snapshot\\.lineage_keys\\(\\)\\.slice_place\\(group, &namespace\\.0, family\\),\\s*family: FamilyId::derive\\(group, &namespace\\.0, family\\),[\\s\\S]*?\\.authorize\\(principal, expected, issued_under, current\\)\\?;\\s*let key = self\\.tenancy_family\\(&table, namespace, &family\\);[\\s\\S]*?tenancy_at\\(key, before\\.version\\(\\)\\)",
         "R5.2 PO-2 replay requires the family digest and canonical key order": "family: FamilyId\\(fixed\\(change\\.family\\)\\?\\) \\};\\s*if changes\\.last_key_value\\(\\)\\.is_some_and\\(\\|\\(&held, _\\)\\| held >= key\\)[\\s\\S]*?family: FamilyId\\(fixed\\(edition\\.family\\)\\?\\) \\};\\s*let version = Version\\(tenure\\(edition\\.version\\)\\?\\.get\\(\\)\\);\\s*if last\\.is_some_and\\(\\|previous\\| previous >= \\(key, version\\)\\)"
       }
     },

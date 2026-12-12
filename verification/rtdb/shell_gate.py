@@ -575,7 +575,7 @@ class ShellTests(unittest.TestCase):
              'struct TenancySnapshot(BTreeMap<FamilyKey, Arc<FamilyHistory>>);',
              'struct TenancySnapshot(BTreeMap<[u8; 4], Arc<FamilyHistory>>);'),
             ('R5.2 SP9‴ the authorized namespace supplies the CAS key',
-             'family: FamilyId::derive(class.group(), &namespace.0, &family),',
+             'family: FamilyId::derive(group, &namespace.0, family),',
              'family: requested_family,'),
             ('R5.2 PO-2 replay requires the family digest and canonical key order',
              'family: FamilyId(fixed(change.family)?)',
@@ -17223,8 +17223,21 @@ class ShellTests(unittest.TestCase):
         law = "the ordered seat edit reads the declared namespace and home stamp before an exact CAS"
         for original, mutant in (
             (".tenancy_namespace(&table, before)", ".namespace_from_principal(principal)"),
-            (".authorize(principal, expected, issued_under)?;", ".authorize(namespace, expected, issued_under)?;"),
+            (".authorize(principal, expected, issued_under, current)?;", ".authorize(namespace, expected, issued_under, current)?;"),
             ("held.replace(&edit, version, incarnation, self.meta.limits().tenancy_spans_per_place)?;", "let _ = held;"),
+        ):
+            self.check_rejected_replacements("tenancy", law, original, (mutant,))
+
+    def test_tenancy_binds_the_cell_issuance_and_claim_family(self):
+        for law, original, mutant in (
+            ('SP9″ compares the issuer with the linearizable cell stamp before P1',
+             'current.admit_issuer(issued_under).map_err(TenancyRefusal::Authority)?;', 'let _ = current;'),
+            ('SP9″ a cell observation admits only its complete issuer',
+             'if issuer != self.issuer {', 'if issuer.generation != self.issuer.generation {'),
+            ('SL2′ claims and covered rows share the declared family key',
+             'let key = self.tenancy_family(table, declared, family_of(place));', 'let key = self.tenancy_family(table, FenceNamespace([0; 32]), family_of(place));'),
+            ('SP5′ claim comparison uses the owner register at the predecessor',
+             'held.judge_claims(incarnation, &claims, writes)?;', 'held.judge_claims(incarnation, &[], writes)?;'),
         ):
             self.check_rejected_replacements("tenancy", law, original, (mutant,))
 
@@ -22083,6 +22096,8 @@ class ShellTests(unittest.TestCase):
              "if issuer != self.issuer {", ("if false {", "if issuer.edition() < self.issuer.edition() {")),
             ("a lineage-carrying mutation must name the observed issuer exactly (R84 D1)",
              "return Err(FenceAuthorityRefusal::RegisterBehind);", ("return Ok(());",)),
+            ("a lineage-carrying mutation must name the observed issuer exactly (R84 D1)",
+             "self.admit_issuer(issuer)?;", ("let _ = issuer;",)),
             ("the issuer edition orders the store epoch before generation (R84 Appendix F)",
              "(self.store_epoch, self.generation)", ("(0, self.generation)",)),
             ("an ordered issuer is checked against its namespace stamp floor (R84 D2)",

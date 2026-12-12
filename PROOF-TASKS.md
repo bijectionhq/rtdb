@@ -4737,6 +4737,14 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: custody tenancy §A.1 SL1, §R5.2 SL2′, SHARD-v2 §4 X1–X2.
 - mutation-controls: Omit the namespace from Submit reach, attach a staged unit at an ordinary row coordinate, or ignore the exact part scope.
 
+## Custody tenancy claim and lineage judgement
+
+- status: todo
+- files: `rust/crates/typed/src/{fence/authority,tenancy}.rs`, `rust/crates/fold-persisted/src/history/tenancy.rs`, `spec/shard.allium`.
+- obligation: The exact issued lineage must satisfy both current-cell equality and the ordered stamp floor before CAS, and an owner's claim and write judgement can use only its exact family and predecessor edition.
+- maps-to: custody tenancy §A.3 SP9″, §A.5 SP5′–SP6′, §R5.2 SL2′, R84 D1 and P1.
+- mutation-controls: Omit D1, compare only its generation, ignore a writing table's namespace, or omit the supplied claims.
+
 ## Custody tenancy co-location
 
 - status: todo

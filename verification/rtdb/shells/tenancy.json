@@ -149,7 +149,39 @@
         "rust/crates/fold-persisted/src/history/tenancy.rs"
       ],
       "require": {
-        "the ordered seat edit reads the declared namespace and home stamp before an exact CAS": "\\.tenancy_namespace\\(&table, before\\)[\\s\\S]*?SeatPredecessor \\{ namespace, incarnation, fences: self\\.meta\\.fence_floors\\(\\) \\}\\s*\\.authorize\\(principal, expected, issued_under\\)\\?;[\\s\\S]*?tenancy_at\\(key, before\\.version\\(\\)\\)[\\s\\S]*?held\\.replace\\(&edit, version, incarnation, self\\.meta\\.limits\\(\\)\\.tenancy_spans_per_place\\)\\?;"
+        "the ordered seat edit reads the declared namespace and home stamp before an exact CAS": "\\.tenancy_namespace\\(&table, before\\)[\\s\\S]*?SeatPredecessor \\{ namespace, incarnation, fences: self\\.meta\\.fence_floors\\(\\) \\}\\s*\\.authorize\\(principal, expected, issued_under, current\\)\\?;[\\s\\S]*?tenancy_at\\(key, before\\.version\\(\\)\\)[\\s\\S]*?held\\.replace\\(&edit, version, incarnation, self\\.meta\\.limits\\(\\)\\.tenancy_spans_per_place\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/tenancy.rs"
+      ],
+      "require": {
+        "SP9″ compares the issuer with the linearizable cell stamp before P1": "current\\.admit_issuer\\(issued_under\\)\\.map_err\\(TenancyRefusal::Authority\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/fence/authority.rs"
+      ],
+      "require": {
+        "SP9″ a cell observation admits only its complete issuer": "if issuer != self\\.issuer \\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/tenancy.rs"
+      ],
+      "require": {
+        "SL2′ claims and covered rows share the declared family key": "let key = self\\.tenancy_family\\(table, declared, family_of\\(place\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/tenancy.rs"
+      ],
+      "require": {
+        "SP5′ claim comparison uses the owner register at the predecessor": "held\\.judge_claims\\(incarnation, \\&claims, writes\\)\\?;"
       }
     }
   ]

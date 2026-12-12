@@ -78,7 +78,7 @@
     {
       "paths": ["rust/crates/typed/src/fence/authority.rs"],
       "require": {
-        "a lineage-carrying mutation must name the observed issuer exactly (R84 D1)": "if issuer\\.edition\\(\\) > self\\.issuer\\.edition\\(\\) \\{\\s*return Err\\(FenceAuthorityRefusal::RegisterBehind\\);\\s*\\}\\s*if issuer != self\\.issuer \\{\\s*return Err\\(issuer\\.superseded_by\\(self\\.issuer\\)\\);\\s*\\}",
+        "a lineage-carrying mutation must name the observed issuer exactly (R84 D1)": "if issuer\\.edition\\(\\) > self\\.issuer\\.edition\\(\\) \\{\\s*return Err\\(FenceAuthorityRefusal::RegisterBehind\\);\\s*\\}\\s*if issuer != self\\.issuer \\{\\s*return Err\\(issuer\\.superseded_by\\(self\\.issuer\\)\\);\\s*\\}[\\s\\S]*?self\\.admit_issuer\\(issuer\\)\\?;",
         "the issuer edition orders the store epoch before generation (R84 Appendix F)": "pub fn edition\\(self\\) -> \\(u64, NonZeroU64\\) \\{\\s*\\(self\\.store_epoch, self\\.generation\\)\\s*\\}"
       }
     },
