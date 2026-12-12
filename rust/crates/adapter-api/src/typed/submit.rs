@@ -263,12 +263,7 @@ fn mutations_to_wire<'a>(
                 match mutation {
                     Mutation::PutBound { bindings, .. } => Op::PutBound(proto::PutBound {
                         carrier: Some(put),
-                        bindings: bindings.iter().map(|binding| proto::UnitBindingRef {
-                            place: Bytes::copy_from_slice(&binding.place),
-                            subject: Bytes::copy_from_slice(&binding.subject),
-                            proposed_unit: binding.intent.unit().bytes().into(),
-                            must_exist: matches!(binding.intent, rtdb_typed::erase::binding::BindingIntent::Existing(_)),
-                        }).collect(),
+                        bindings: bindings.iter().map(super::append::binding_ref_to_wire).collect(),
                     }),
                     _ => Op::Put(put),
                 }

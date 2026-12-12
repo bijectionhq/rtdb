@@ -2,9 +2,14 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use bytes::Bytes;
 use prost::Message;
 use rtdb_index::read_token::READ_ENVELOPE_BYTES;
-use rtdb_typed::{model::TableName, submit::SUBMIT_ENVELOPE};
+use rtdb_typed::{
+    erase::binding::{BindingIntent, BindingRef, BoundUnit},
+    model::{MAX_KEY_BYTES, MAX_ROW_UNITS, TableName},
+    submit::SUBMIT_ENVELOPE,
+};
 use tonic::Status;
 
 use super::{rows::SubmitRow, submit_rows};
@@ -497,31 +502,33 @@ fn charge_named_rows(
     Ok(charged)
 }
 
-pub fn binding_refs(
-    bindings: &[proto::UnitBindingRef],
-) -> Result<Vec<rtdb_typed::erase::binding::BindingRef>, Status> {
-    use rtdb_typed::{
-        erase::binding::{BindingIntent, BindingRef, BoundUnit},
-        model::{MAX_KEY_BYTES, MAX_ROW_UNITS},
-    };
+pub fn binding_ref_from_wire(binding: &proto::UnitBindingRef) -> Result<BindingRef, Status> {
     let invalid = || invalid_request_status("invalid ordered unit binding");
-    if bindings.is_empty() || bindings.len() > MAX_ROW_UNITS {
+    if binding.place.is_empty() || binding.place.len() > MAX_KEY_BYTES {
         return Err(invalid());
     }
-    bindings
-        .iter()
-        .map(|binding| {
-            if binding.place.is_empty() || binding.place.len() > MAX_KEY_BYTES {
-                return Err(invalid());
-            }
-            Ok(BindingRef {
-                place: binding.place.to_vec(),
-                subject: binding.subject.as_ref().try_into().map_err(|_| invalid())?,
-                intent: BindingIntent::from_unit(
-                    BoundUnit::from_bytes(&binding.proposed_unit).ok_or_else(invalid)?,
-                    binding.must_exist,
-                ),
-            })
-        })
-        .collect()
+    Ok(BindingRef {
+        place: binding.place.to_vec(),
+        subject: binding.subject.as_ref().try_into().map_err(|_| invalid())?,
+        intent: BindingIntent::from_unit(
+            BoundUnit::from_bytes(&binding.proposed_unit).ok_or_else(invalid)?,
+            binding.must_exist,
+        ),
+    })
+}
+
+pub fn binding_ref_to_wire(binding: &BindingRef) -> proto::UnitBindingRef {
+    proto::UnitBindingRef {
+        place: Bytes::copy_from_slice(&binding.place),
+        subject: Bytes::copy_from_slice(&binding.subject),
+        proposed_unit: binding.intent.unit().bytes().into(),
+        must_exist: matches!(binding.intent, BindingIntent::Existing(_)),
+    }
+}
+
+pub fn binding_refs(bindings: &[proto::UnitBindingRef]) -> Result<Vec<BindingRef>, Status> {
+    if bindings.is_empty() || bindings.len() > MAX_ROW_UNITS {
+        return Err(invalid_request_status("invalid ordered unit binding"));
+    }
+    bindings.iter().map(binding_ref_from_wire).collect()
 }
