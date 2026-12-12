@@ -5180,3 +5180,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: R87 X.28 Z6, X.29, Logkeeper API-v1 §3.2 and §5.3, `loss-seal-requires-checked-head`.
 - mutation-controls: AcceptOtherSuccessor, InferFromFence, skip verification of the read head or reuse the pre-seal head for an unknown reply.
 - shell classifications: MOVED — none. LOST — none.
+
+### R87 X.30 Z2 prepare the barrier for an owner hosted on Home
+
+- status: todo
+- files: `rust/crates/shard/src/multi/home/control.rs`, `rust/crates/fold-persisted/src/history/shard_placement.rs`, `rust/crates/fold-persisted/src/history/shard_placement/mark_fold.rs`, `verification/tla/XactFenceIntentReplay.tla`.
+- obligation: A placed owner hosted on Home retains its exact epoch barrier through checkpoint and resume. A retired owner no longer has a barrier. A request aimed at one physical location cannot bar an owner that moved to another. Connect the prepared call to the no-seal reopen path with X.30 Z2.
+- maps-to: R87 X.26, X.30(2), Z2, `home-log-owner-fence-intent`.
+- mutation-controls: LoseHomeLogIntent, omit the physical stream check, refuse every owner hosted on Home or retain the barrier after its merge.
+- shell classifications: MOVED — `fence-intent-before-keeper-seal` binds the same independent target and durable write after the control target gained a Home-hosted case. LOST — none.

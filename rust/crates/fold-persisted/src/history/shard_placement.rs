@@ -33,6 +33,10 @@ pub const PLACEMENT_INVALID: &str = "rtdb.shard/placement-invalid";
 /// trail's steps share structure and a `Place` costs the ranges it changes, not a clone of the map (SHARD-v2 R57 §7).
 type RangeMap = imbl::OrdMap<u64, (u128, u32)>;
 
+fn fenceable_stream(shard: ShardId, independent: bool, ranges: &RangeMap) -> bool {
+    shard != ShardId::HOME && (independent || ranges.iter().any(|(_, (_, owner))| *owner == shard.0))
+}
+
 /// Each shard's epoch, shared across the trail's steps as the ranges are.
 type EpochMap = imbl::OrdMap<u32, u64>;
 
@@ -633,7 +637,7 @@ impl ShardPlacement {
             && !self.has_fence_intent(shard, epoch)
     }
 
-    /// Whether Home has durably barred this owner epoch before a Keeper seal.
+    /// Whether Home has durably barred this owner epoch before its fence.
     pub fn has_fence_intent(&self, shard: ShardId, epoch: u64) -> bool {
         self.fence_intents.get(&shard.0) == Some(&epoch)
     }
@@ -1671,10 +1675,11 @@ impl ShardPlacement {
             }
             ShardRecord::FenceIntent { shard, epoch } => {
                 if !control || !next.registers_units() || *epoch == 0
-                    || next.epoch(*shard) != Some(*epoch) || next.stream_of(*shard).is_none()
+                    || next.epoch(*shard) != Some(*epoch)
+                    || !fenceable_stream(*shard, next.stream_of(*shard).is_some(), &next.ranges)
                 {
                     return Err(Anomaly::from_code(crate::errors::PLACEMENT_INVALID,
-                        "A FenceIntent belongs to the current epoch of an independent owner on Home Control"));
+                        "A FenceIntent belongs to the current epoch of a placed owner on Home Control"));
                 }
                 Arc::make_mut(&mut next.fence_intents).insert(shard.0, *epoch);
             }
@@ -2043,10 +2048,11 @@ impl ShardPlacement {
                     for entry in &control.fence_intents {
                         let shard = not_home(entry.shard.ok_or_else(|| field("a fence intent's shard"))?)?;
                         let epoch = entry.epoch.filter(|epoch| *epoch > 0).ok_or_else(|| field("a fence intent's positive epoch"))?;
-                        if epochs.get(&shard) != Some(&epoch) || !own_streams.contains_key(&shard)
+                        if epochs.get(&shard) != Some(&epoch)
+                            || !fenceable_stream(ShardId(shard), own_streams.contains_key(&shard), &ranges)
                             || fence_intents.insert(shard, epoch).is_some()
                         {
-                            return Err(invalid_snapshot("A fence intent names one current independent owner epoch"));
+                            return Err(invalid_snapshot("A fence intent names one current placed owner epoch"));
                         }
                     }
                 }
@@ -2799,6 +2805,27 @@ mod tests {
         let successor = recovered.fold_record(&place(2), 5).unwrap();
         assert!(!successor.has_fence_intent(shard, 1));
         assert!(successor.accepts_segment(shard, 2, Some("writer")));
+    }
+
+    #[test]
+    fn a_home_log_owner_fence_intent_round_trips_until_its_new_place() {
+        let shard = ShardId(1);
+        let place = |shard, epoch| ShardRecord::Place { shard, epoch, places: vec![PlaceRange::of_cells(1, 5)], seat: None };
+        let open = ShardPlacement::default()
+            .fold_record(&ShardRecord::Prepare { shard, database: uuid::Uuid::from_u128(2) }, 1).unwrap()
+            .fold_record(&place(shard, 1), 2).unwrap();
+        assert!(open.stream_of(shard).is_none());
+        let intent = ShardRecord::FenceIntent { shard, epoch: 1 };
+        assert!(open.fold_control_frame(&ShardRecord::FenceIntent { shard: ShardId::HOME, epoch: 1 }, 2).is_err());
+        let pending = open.fold_control_frame(&intent, 2).unwrap();
+        let recovered = ShardPlacement::try_decode(&pending.encode().unwrap()).unwrap();
+        assert!(recovered.has_fence_intent(shard, 1));
+        assert!(!recovered.fold_record(&place(shard, 2), 3).unwrap().has_fence_intent(shard, 1));
+        let merged = open.fold_record(&place(ShardId::HOME, 0), 3).unwrap();
+        assert!(merged.fold_control_frame(&intent, 3).is_err());
+        let merged = recovered.fold_record(&place(ShardId::HOME, 0), 3).unwrap();
+        let reopened = ShardPlacement::try_decode(&merged.encode().unwrap()).unwrap();
+        assert!(!reopened.has_fence_intent(shard, 1));
     }
 
     #[test]

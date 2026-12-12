@@ -27478,8 +27478,8 @@ class ShellTests(unittest.TestCase):
         shell = "fence-intent-before-keeper-seal"
         for law, original, mutants in (
             ("Keeper takeover follows successful durable intent and the same placed database",
-             "self.append_control(Control::FenceIntent { shard, epoch, database }).await?;",
-             ("drop(self.append_control(Control::FenceIntent { shard, epoch, database }));",)),
+             "self.append_control(Control::FenceIntent { shard, epoch, database: Some(database) }).await?;",
+             ("drop(self.append_control(Control::FenceIntent { shard, epoch, database: Some(database) }));",)),
             ("Keeper takeover follows successful durable intent and the same placed database",
              "|| placement.stream_of(shard).map(|stream| stream.database()) != Some(database)",
              ("|| false",)),
@@ -27495,6 +27495,23 @@ class ShellTests(unittest.TestCase):
             ("An Xact cannot take versions for a barred participant",
              "if placement.epoch(participant).is_some_and(|epoch| placement.has_fence_intent(participant, epoch)) {",
              ("if false {",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_r87_home_log_fence_intent_stays_with_its_placed_owner(self):
+        shell = "home-log-owner-fence-intent"
+        for law, original, mutants in (
+            ("The home-log intent carries no independent target and checks the physical stream after durability",
+             "self.append_control(Control::FenceIntent { shard, epoch, database: None }).await?;",
+             ("let _ = (shard, epoch);",)),
+            ("The home-log intent carries no independent target and checks the physical stream after durability",
+             "if !placement.has_fence_intent(shard, epoch) || placement.stream_of(shard).is_some() {",
+             ("if !placement.has_fence_intent(shard, epoch) {",)),
+            ("Control and snapshot opening both restrict an intent to one fenceable current owner",
+             "shard != ShardId::HOME && (independent || ranges.iter().any(|(_, (_, owner))| *owner == shard.0))",
+             ("shard != ShardId::HOME && independent", "independent || ranges.iter().any(|(_, (_, owner))| *owner == shard.0)")),
+            ("A merge retires the intent of a giver hosted on Home",
+             "if self.stream_of(giver).is_none() {", ("if false {",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 

@@ -195,7 +195,9 @@ entity ControlSlot {
 }
 
 -- X.26 adds the placed-only FenceIntent to that slot.
--- On replay a FenceIntent names the current epoch of an independent owner and bars its segment registration.
+-- On replay a FenceIntent names the current epoch of a placed owner and bars its segment registration.
+-- X.30 Z2 includes the owner hosted on Home, which must keep its barrier through checkpoint and resume before the replacement Place.
+-- The independent owner additionally seals through Keeper.
 -- The barrier survives Home checkpoints and ends with the old placement epoch.
 entity FenceIntentReplay {
     intent_in_prefix: Boolean

@@ -18,7 +18,7 @@ pub(super) enum Control {
     Lease(Lease),
     ScopedGrant { version: Version, coordinator: ShardId, participants: Vec<ShardId>, scope: ScopedErase },
     OwnerSegment { entry: SegmentEntry, seat: Option<String> },
-    FenceIntent { shard: ShardId, epoch: u64, database: uuid::Uuid },
+    FenceIntent { shard: ShardId, epoch: u64, database: Option<uuid::Uuid> },
     Mark { purpose: MarkPurpose, witnessed: Timestamp },
 }
 
@@ -139,10 +139,10 @@ impl HomeState {
                 }
             }
             Control::FenceIntent { shard, epoch, database } => {
-                if placement.epoch(*shard) != Some(*epoch)
-                    || placement.stream_of(*shard).map(|stream| stream.database()) != Some(*database) {
+                if *shard == ShardId::HOME || placement.epoch(*shard) != Some(*epoch)
+                    || placement.stream_of(*shard).map(|stream| stream.database()) != *database {
                     return Err(Anomaly::from_code(rtdb_log::errors::WRITER_FENCED,
-                        "A placement fence intent must name the current epoch of an independent owner"));
+                        "A placement fence intent must name the current owner epoch and physical stream"));
                 }
                 if placement.has_fence_intent(*shard, *epoch) {
                     return Ok(None);
@@ -228,7 +228,7 @@ impl Home {
     pub(in crate::multi) async fn bar_owner_epoch(self: &Arc<Self>, shard: ShardId, epoch: u64) -> Result<uuid::Uuid> {
         let database = self.placement().stream_of(shard).map(|stream| stream.database())
             .ok_or_else(|| Anomaly::from_code(rtdb_log::errors::WRITER_FENCED, "The fenced owner has no independent database"))?;
-        self.append_control(Control::FenceIntent { shard, epoch, database }).await?;
+        self.append_control(Control::FenceIntent { shard, epoch, database: Some(database) }).await?;
         // A concurrent topology operation can replace the stream while the Control request waits.
         let placement = self.placement();
         if !placement.has_fence_intent(shard, epoch)
@@ -238,6 +238,19 @@ impl Home {
                 "The pending owner fence no longer names the current independent stream"));
         }
         Ok(database)
+    }
+
+    /// X.30 Z2: an owner hosted on Home has no Keeper seal.
+    /// Its epoch is still barred before the reopen path can replace the Place.
+    #[allow(dead_code)]
+    pub(in crate::multi) async fn bar_home_log_owner_epoch(self: &Arc<Self>, shard: ShardId, epoch: u64) -> Result<()> {
+        self.append_control(Control::FenceIntent { shard, epoch, database: None }).await?;
+        let placement = self.placement();
+        if !placement.has_fence_intent(shard, epoch) || placement.stream_of(shard).is_some() {
+            return Err(Anomaly::from_code(rtdb_log::errors::WRITER_FENCED,
+                "The pending owner fence no longer names a current stream on Home"));
+        }
+        Ok(())
     }
 
     pub(in crate::multi) async fn arm_owner_fence(
@@ -416,6 +429,30 @@ mod tests {
         let mut state = home.lock();
         assert_eq!(home.take(&mut state, seat, GlobalGate::Owner, &[ask], true, &[]).unwrap_err().code, WRITER_FENCED);
         assert_eq!(state.sequencer.last(), Version(3));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn home_log_owner_fence_intent_lands_on_control_and_checks_the_stream() -> Result<()> {
+        use rtdb_format::log_record::shard::PlaceRange;
+
+        let shard = ShardId(1);
+        let database = uuid::Uuid::from_u128(2);
+        let meta = DbHead::genesis([1; 16])
+            .fold_shard_record(&ShardRecord::Prepare { shard, database }, 1)?
+            .fold_shard_record(&ShardRecord::Place {
+                places: vec![PlaceRange::of_cells(1, 5)], shard, epoch: 1, seat: None,
+            }, 2)?;
+        let log = Arc::new(crate::MemoryHomeLog::starting_at(Lsn(3)));
+        let home = Home::new(log.clone(), FrameCoordinates::default(), WriterEpoch(7), Version(2), meta);
+        home.bar_home_log_owner_epoch(shard, 1).await?;
+        home.bar_home_log_owner_epoch(shard, 1).await?;
+        assert_eq!(home.bar_owner_epoch(shard, 1).await.unwrap_err().code, rtdb_log::errors::WRITER_FENCED);
+        assert!(home.placement().has_fence_intent(shard, 1));
+        let frames = log.frames();
+        let [(at, intent)] = frames.as_slice() else { panic!("One Control entry") };
+        assert_eq!(intent.coordinates.stream, FrameStream::Control);
+        assert_eq!(intent.version(*at)?, Version(2));
         Ok(())
     }
 

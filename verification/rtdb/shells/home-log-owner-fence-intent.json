@@ -1,0 +1,28 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home/control.rs"
+      ],
+      "require": {
+        "The home-log intent carries no independent target and checks the physical stream after durability": "fn bar_home_log_owner_epoch[^\\n]*\\n\\s*self\\.append_control\\(Control::FenceIntent \\{ shard, epoch, database: None \\}\\)\\.await\\?;\\s*let placement = self\\.placement\\(\\);\\s*if !placement\\.has_fence_intent\\(shard, epoch\\) \\|\\| placement\\.stream_of\\(shard\\)\\.is_some\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/shard_placement.rs"
+      ],
+      "require": {
+        "Control and snapshot opening both restrict an intent to one fenceable current owner": "fn fenceable_stream[^\\n]*\\n\\s*shard != ShardId::HOME && \\(independent \\|\\| ranges\\.iter\\(\\)\\.any\\(\\|\\(_, \\(_, owner\\)\\)\\| \\*owner == shard\\.0\\)\\)[\\s\\S]*?next\\.epoch\\(\\*shard\\) != Some\\(\\*epoch\\)\\s*\\|\\| !fenceable_stream\\(\\*shard, next\\.stream_of\\(\\*shard\\)\\.is_some\\(\\), &next\\.ranges\\)[\\s\\S]*?epochs\\.get\\(&shard\\) != Some\\(&epoch\\)\\s*\\|\\| !fenceable_stream\\(ShardId\\(shard\\), own_streams\\.contains_key\\(&shard\\), &ranges\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/shard_placement/mark_fold.rs"
+      ],
+      "require": {
+        "A merge retires the intent of a giver hosted on Home": "fn merge_fence[^\\n]*\\n[^\\n]*\\n\\s*if self\\.stream_of\\(giver\\)\\.is_none\\(\\) \\{\\s*Arc::make_mut\\(&mut self\\.fence_intents\\)\\.remove\\(&giver\\.0\\);"
+      }
+    }
+  ]
+}

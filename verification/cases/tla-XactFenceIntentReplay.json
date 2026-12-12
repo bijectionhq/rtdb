@@ -17,6 +17,11 @@
       "name": "tlc-xact-fence-intent-replay-ignoreintent",
       "config": "verification/tla/XactFenceIntentReplayIgnoreIntent.cfg",
       "violation": "OldEpochRegistrationBarred"
+    },
+    {
+      "name": "tlc-xact-fence-intent-replay-lose-home-log-intent",
+      "config": "verification/tla/XactFenceIntentReplayLoseHomeLogIntent.cfg",
+      "violation": "OldEpochRegistrationBarred"
     }
   ]
 }

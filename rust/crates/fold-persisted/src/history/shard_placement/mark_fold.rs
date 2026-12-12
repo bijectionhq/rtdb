@@ -589,6 +589,9 @@ impl ShardPlacement {
     /// R79 §3.1: a merge `Place` at `at` that empties `giver` fences it at its final version, the version below the merge.
     pub(super) fn merge_fence(&mut self, giver: ShardId, at: u64) {
         self.mark_fold.merge_fences.insert(giver.0, at.saturating_sub(1));
+        if self.stream_of(giver).is_none() {
+            Arc::make_mut(&mut self.fence_intents).remove(&giver.0);
+        }
         self.refresh_owner(giver.0);
     }
 
