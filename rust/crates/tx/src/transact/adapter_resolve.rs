@@ -1993,9 +1993,11 @@ pub(super) fn check_record(tx: &ResolvedTransact, view: &rtdb_fold_persisted::he
     let applied = frame.head();
     let db_log = LogId::of(head.basis.database);
     let predecessor = receipt.basis.position().checked_sub(1).ok_or_else(invalid_record)?;
-    let binding_share = receipt.xact_opening.as_ref().filter(|_| submit.binding_points().next().is_some());
-    let partial = binding_share.is_some();
-    let local_predecessor = binding_share.is_none_or(|opening| tx.kept_owner.is_some_and(|owner| owner.0 == opening.coordinator));
+    let escrow_order = submit.external_escrow();
+    let escrow_share = receipt.xact_opening.is_some() && escrow_order.is_some();
+    let routed = receipt.xact_opening.as_ref().filter(|_| escrow_share || submit.binding_points().next().is_some());
+    let partial = routed.is_some();
+    let local_predecessor = routed.is_none_or(|opening| tx.kept_owner.is_some_and(|owner| owner.0 == opening.coordinator));
 
     if predecessor < head.basis.position()
         || request.key != crate::adapter::submission_key(principal, &submit.retry_key, manifest) || receipt.key != request.key
@@ -2040,9 +2042,10 @@ pub(super) fn check_record(tx: &ResolvedTransact, view: &rtdb_fold_persisted::he
     match frame.outcome() {
         BatchOutcome::Writes { branch, writes, adds: added, condition_adds, row_deadlines, cancelled, erasures, fit_denials, .. } => {
             let cut = Cut { basis: receipt.basis, system_time: receipt.system_time };
-            match (submit.external_escrow(), frame.escrow()) {
+            let escrow = escrow_order.is_some();
+            match (escrow_order, frame.escrow()) {
                 (Some(order), Some(result)) if *branch == adapter::Branch::Primary
-                    && escrow_matches(order, result, writes, &tx.effects, cut, principal) => {}
+                    && escrow_matches(order, result, writes, cut, principal) => {}
                 (Some(rtdb_typed::escrow::Order::Reservation { fit, .. }), None)
                     if *branch == adapter::Branch::Alternative && fit_denials.as_slice() == std::slice::from_ref(&fit.bound)
                         && writes.iter().all(|write| bound_write(write, &fit.bound.bound_key().id())) => {}
@@ -2214,13 +2217,37 @@ pub(super) fn check_record(tx: &ResolvedTransact, view: &rtdb_fold_persisted::he
             // Match deletes over their exact valid-time interval as well as their keys.
             let from_commit = rtdb_value::time::Interval::new(receipt.system_time, Timestamp::MAX)?;
             let closed = closed_units(&submit, *branch)?;
+            let escrow_blocks = escrow_share.then(|| rtdb_typed::bound::bound_blocks_table().table.table_ref());
             let owns = |table: &TableRef, id: &EntityId, cells: Option<&StructFields<Value>>| -> Result<bool> {
                 let Some(owner) = tx.kept_owner.filter(|_| partial) else { return Ok(true); };
                 let snapshot = view.snapshot();
                 let class = snapshot.placement(table);
-                let cell = super::row_cell(snapshot.lineage_keys(), table, class, id, cells)?;
-                Ok(meta.shard_placement().owner(cell).shard == owner)
+                let placement = meta.shard_placement();
+                if escrow_blocks.as_ref() == Some(table) {
+                    use rtdb_format::log_record::shard::ShardId;
+                    let EntityId::Binary(key) = id else { return Err(invalid_record()); };
+                    let holder = rtdb_typed::bound::block_owner_of_key(key).and_then(|owner| u32::try_from(owner).ok())
+                        .ok_or_else(invalid_record)?;
+                    return Ok(crate::typed::bound_places::block_holder(placement, ShardId(holder)) == owner);
+                }
+                let cell = if escrow_share && meta.index().tenancy_namespace(table, head.basis).is_some() {
+                    let EntityId::Binary(key) = id else { return Err(invalid_record()); };
+                    let (iid, _) = crate::typed::placer::sliced_address(snapshot.lineage_keys(), class, table, key)?;
+                    rtdb_value::cell::Cell::At(iid.cell())
+                } else {
+                    super::row_cell(snapshot.lineage_keys(), table, class, id, cells)?
+                };
+                Ok(placement.owner(cell).shard == owner)
             };
+            if escrow {
+                for write in writes {
+                    let adapter::Write::Put { table, row } = write else { continue; };
+                    let cells = cells::cells(row)?;
+                    let id = entity_id(&row.key());
+                    let required = !(escrow_share && tx.kept_owner.is_none()) && owns(&table.table_ref(), &id, Some(&cells))?;
+                    check_escrow_put(table, row, cells, &tx.effects, cut, required)?;
+                }
+            }
             let placed = |table: &TableRef| partial && view.snapshot().placement(table).placed_by_key_place();
             let lowered = lower(writes, &closed, applied.cut.through.0, receipt.system_time, &placed)?;
             let mut written = BTreeSet::new();
@@ -2294,14 +2321,29 @@ pub(super) fn check_record(tx: &ResolvedTransact, view: &rtdb_fold_persisted::he
                 }
                 _ => Err(invalid_record()),
             }).collect::<Result<BTreeSet<_>>>()?;
-            let folded = writes.iter().filter_map(|write| match write {
-                adapter::Write::FoldExpired { table, place, projection, events } => Some((table, place, projection, events)),
-                _ => None,
+            let folded = writes.iter().filter_map(|write| {
+                let adapter::Write::FoldExpired { table, place, projection, events } = write else { return None; };
+                let events: BTreeSet<_> = events.iter().filter(|event| {
+                    let Some(owner) = tx.kept_owner.filter(|_| escrow_share) else { return true; };
+                    let cell = if view.snapshot().placement(&table.table_ref()).is_home() {
+                        rtdb_value::cell::Cell::Home
+                    } else {
+                        rtdb_value::cell::Cell::At(rtdb_value::id::Iid(event.version.iid).cell())
+                    };
+                    meta.shard_placement().owner(cell).shard == owner
+                }).cloned().collect();
+                (!events.is_empty()).then_some((table, place, projection, events))
             }).collect::<Vec<_>>();
             let applied_folds = tx.effects.iter().filter_map(|effect| match effect {
-                Effect::FoldExpired { table, place, projection, events } => Some((table, place, projection, events)),
+                Effect::FoldExpired { table, place, projection, events } => Some((table, place, projection, events.clone())),
                 _ => None,
             }).collect::<Vec<_>>();
+            let folds_match = if escrow_share && tx.kept_owner.is_none() {
+                applied_folds.iter().all(|(table, place, projection, events)| folded.iter().any(|(t, p, k, allowed)|
+                    (t, p, k) == (table, place, projection) && events.is_subset(allowed)))
+            } else {
+                folded == applied_folds
+            };
             // The placements a record declares are the frame's defines': a table placed by its key's place, and each of its
             // index tables, and no other.
             let declared: BTreeMap<TableRef, rtdb_value::id::PlacementClass> = writes.iter().filter_map(|write| match write {
@@ -2317,7 +2359,7 @@ pub(super) fn check_record(tx: &ResolvedTransact, view: &rtdb_fold_persisted::he
             } else {
                 written == effected
             };
-            if receipt.outcome != Outcome::Then || !effects_match || folded != applied_folds
+            if receipt.outcome != Outcome::Then || !effects_match || !folds_match
                 || tx.declared_placements().iter().any(|(table, class)| declared.get(table) != Some(class))
             {
                 return Err(invalid_record());
@@ -2445,7 +2487,7 @@ fn check_binding_writes(
 
 fn escrow_matches(
     order: rtdb_typed::escrow::Order<'_>, result: rtdb_typed::escrow::Receipt,
-    writes: &[adapter::Write], effects: &[Effect], cut: Cut, principal: &[u8; 32],
+    writes: &[adapter::Write], cut: Cut, principal: &[u8; 32],
 ) -> bool {
     use rtdb_typed::{bound, escrow::{Action, Order, Receipt}};
     let movement = order.movement();
@@ -2459,7 +2501,6 @@ fn escrow_matches(
     if *table != bound::bounds_table().table || row.key() != key.parent_key()
         || bound::read_parent_key(row).as_ref() != Some(&key)
         || !parent.accounts().conserved()
-        || !escrow_put_matches(table, row, effects, cut)
     {
         return false;
     }
@@ -2468,8 +2509,7 @@ fn escrow_matches(
             if !other.iter().all(|write| match write {
                 adapter::Write::Put { table, row } => *table == bound::bound_blocks_table().table
                     && bound_write(write, &key.id())
-                    && bound::read_block(row).is_some_and(|block| block.headroom == 0 && block.lease_until == i64::MIN)
-                    && escrow_put_matches(table, row, effects, cut),
+                    && bound::read_block(row).is_some_and(|block| block.headroom == 0 && block.lease_until == i64::MIN),
                 adapter::Write::Delete { .. } => bound_write(write, &key.id()),
                 _ => false,
             }) {
@@ -2484,7 +2524,6 @@ fn escrow_matches(
             };
             let expected = rtdb_typed::judge::escrow_reservation_row(row, cut.system_time, cut.basis.version());
             if actual_table != table || actual != &expected || !actual.live_at(cut.system_time.0)
-                || !escrow_put_matches(table, actual, effects, cut)
                 || !fit_writes.iter().all(|write| bound_write(write, &fit.bound.bound_key().id()))
             {
                 return false;
@@ -2546,13 +2585,22 @@ fn escrow_matches(
     }
 }
 
-fn escrow_put_matches(table: &typed::TableName, row: &typed::Row, effects: &[Effect], cut: Cut) -> bool {
-    let Ok(mut expected) = cells::cells(row) else { return false };
-    expected.insert("_id".to_owned(), entity_id(&row.key()).as_value());
+/// Checks the payload of a frame put where its owner keeps it, including a subset carried by adoption.
+fn check_escrow_put(
+    table: &TableName, row: &typed::Row, mut expected: StructFields<Value>, effects: &[Effect], cut: Cut, required: bool,
+) -> Result<()> {
+    let id = entity_id(&row.key()).as_value();
+    expected.insert("_id".to_owned(), id.clone());
     expected.insert(SystemColumn::WrittenBasis.name().into(), Value::Binary(cut.basis.to_bytes().to_vec()));
     let table = table.table_ref();
-    effects.iter().any(|effect| matches!(effect, Effect::Put { table: target, valid, cells }
-        if *target == table && valid.lower() == cut.system_time && valid.upper() == Timestamp::MAX && *cells == expected))
+    let mut puts = effects.iter().filter(|effect| matches!(effect, Effect::Put { table: target, cells, .. }
+        if *target == table && cells.get("_id") == Some(&id)));
+    match (puts.next(), puts.next()) {
+        (None, None) if !required => Ok(()),
+        (Some(Effect::Put { valid, cells, .. }), None)
+            if valid.lower() == cut.system_time && valid.upper() == Timestamp::MAX && *cells == expected => Ok(()),
+        _ => Err(invalid_record()),
+    }
 }
 
 fn bound_write(write: &adapter::Write, id: &[u8; 32]) -> bool {

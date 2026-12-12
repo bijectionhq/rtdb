@@ -612,6 +612,11 @@ invariant ABoundHeldInRowsConservesAndRefusesExactly {
 -- The giver alone can state its spent-in-memory headroom, and it may borrow again before the drain; that borrow commits below the Place and stays counted in its block.
 -- An unplaced fork child folds the blocks of the owners it inherited into home's in its open, before any write is admitted.
 -- An unplaced writer awaits the inherited fold after installing its writer and before starting fence enrollment or returning from open.
+-- R59 external movements retain the complete ordered Submit frame in each nonempty Xact share.
+-- The frame binds the selected arm, reservation terms, installation accounting and role debit at one deciding predecessor.
+-- Each owner's copy checks the complete frame and applies exactly its own effects.
+-- The reservation and parent follow their row cells and block effects follow the durable block holder.
+-- A carried subset authenticates every retained expiry event and put payload against the same frame.
 invariant ASystemXactMovesOnlyTheEscrow {
     for xact in SystemXactAtCut:
         xact.writes_outside_escrow = 0

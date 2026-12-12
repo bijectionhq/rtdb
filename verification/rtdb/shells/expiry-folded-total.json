@@ -75,7 +75,8 @@
         "rust/crates/tx/src/transact/adapter_resolve.rs"
       ],
       "require": {
-        "a logged folded count exactly matches its submit frame": "written != effected \\|\\| folded != applied_folds"
+        "a logged folded count exactly matches its submit frame": "(?s)let folds_match = if escrow_share && tx\\.kept_owner\\.is_none\\(\\) \\{.*?events\\.is_subset\\(allowed\\).*?\\} else \\{\\s*folded == applied_folds\\s*\\};.*?\\|\\| !effects_match \\|\\| !folds_match",
+        "an escrow release projects expiry evidence to the event's owner": "(?s)let Some\\(owner\\) = tx\\.kept_owner\\.filter\\(\\|_\\| escrow_share\\).*?Iid\\(event\\.version\\.iid\\)\\.cell\\(\\).*?meta\\.shard_placement\\(\\)\\.owner\\(cell\\)\\.shard == owner"
       }
     },
     {

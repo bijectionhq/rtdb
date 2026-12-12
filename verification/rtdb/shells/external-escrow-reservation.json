@@ -16,7 +16,9 @@
     {
       "paths": ["rust/crates/tx/src/transact/adapter_resolve.rs"],
       "require": {
-        "replay binds the successful debit to the exact reservation and its committed effect": "(?s)if actual_table != table \\|\\| actual != &expected \\|\\| !actual\\.live_at\\(cut\\.system_time\\.0\\)\\s*\\|\\| !escrow_put_matches\\(table, actual, effects, cut\\)",
+        "replay binds the successful debit to the exact reservation in the shared frame": "(?s)if actual_table != table \\|\\| actual != &expected \\|\\| !actual\\.live_at\\(cut\\.system_time\\.0\\).*?parent\\.external\\.reservation",
+        "each escrow share checks the payload of every local put against the full frame": "(?s)let escrow_share = receipt\\.xact_opening\\.is_some\\(\\) && escrow_order\\.is_some\\(\\);.*?if escrow \\{\\s*for write in writes .*?let required = !\\(escrow_share && tx\\.kept_owner\\.is_none\\(\\)\\) && owns\\(.*?check_escrow_put\\(table, row, cells, &tx\\.effects, cut, required\\)\\?;.*?fn check_escrow_put\\(.*?\\(None, None\\) if !required => Ok\\(\\(\\)\\),.*?&& \\*cells == expected",
+        "escrow block effects follow their durable block holder": "(?s)if escrow_blocks\\.as_ref\\(\\) == Some\\(table\\) \\{.*?block_owner_of_key\\(key\\).*?block_holder\\(placement, ShardId\\(holder\\)\\) == owner",
         "the hosted resolver supplies the append position to the same judge": "SubmitJudge::judge_at_with_fences\\(&predecessor, visibility, \\*principal, submit, now, fingerprint, assign,\\s*Some\\(Version\\(position\\)\\), adapter\\.work\\.as_ref\\(\\),"
       }
     }

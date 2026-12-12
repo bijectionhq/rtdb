@@ -3,6 +3,34 @@ use super::*;
 fn table() -> TableName { TableName::new("app", "accounts").unwrap() }
 
 #[test]
+fn escrow_put_checks_its_exact_payload_on_the_owner_and_in_a_carried_subset() -> Result<()> {
+    let table = table();
+    let row = typed::Row {
+        id: b"reservation".to_vec(),
+        place: b"site".to_vec(),
+        units: BTreeSet::new(),
+        columns: [("units".to_owned(), typed::Value::Int64(2))].into(),
+        valid: typed::ValidTime::ALWAYS,
+        expires: Some(200),
+    };
+    let cut = Cut { basis: Basis::new([1; 16], 7), system_time: Timestamp(100) };
+    let cells = cells::cells(&row)?;
+    let mut stored = cells.clone();
+    stored.insert("_id".to_owned(), entity_id(&row.key()).as_value());
+    stored.insert(SystemColumn::WrittenBasis.name().into(), Value::Binary(cut.basis.to_bytes().to_vec()));
+    let valid = rtdb_value::time::Interval::new(cut.system_time, Timestamp::MAX)?;
+    let put = |cells| Effect::Put { table: table.table_ref(), valid, cells };
+    let exact = put(stored.clone());
+    assert!(check_escrow_put(&table, &row, cells.clone(), std::slice::from_ref(&exact), cut, true).is_ok());
+    assert!(check_escrow_put(&table, &row, cells.clone(), &[], cut, true).is_err());
+    assert!(check_escrow_put(&table, &row, cells.clone(), &[], cut, false).is_ok());
+    stored.insert("units".to_owned(), Value::Int64(3));
+    assert!(check_escrow_put(&table, &row, cells.clone(), &[put(stored)], cut, false).is_err());
+    assert!(check_escrow_put(&table, &row, cells, &[exact.clone(), exact], cut, true).is_err());
+    Ok(())
+}
+
+#[test]
 fn typed_erase_guard_uses_the_receiving_reflection_for_an_issuer_beyond_the_fork() {
     use rtdb_fold_core::erasure::{LedgerBoundary, LedgerTarget};
     use rtdb_fold_persisted::history::DbHead;
