@@ -275,6 +275,8 @@ pub enum CastTarget {
     RegClass,
     RegProc,
     Oid,
+    /// A written logical target whose nullability or run-end layout can refuse an identity cast.
+    ExplicitLogical(LogicalType),
 }
 
 impl CastTarget {
@@ -369,6 +371,7 @@ impl CastTarget {
     pub fn logical_type(&self) -> LogicalType {
         match self {
             Self::Logical(ty) => ty.clone(),
+            Self::ExplicitLogical(ty) => ty.unencoded(),
             Self::DecimalDefault(_) => default_decimal_type(),
             Self::Decimal {
                 precision,
@@ -512,6 +515,15 @@ impl CastTarget {
                 Ok(())
             }
             Self::Interval(q) => q.validate_source(source),
+            Self::ExplicitLogical(written) => {
+                let target = written.unencoded();
+                for leg in source.legs().into_iter().filter(|leg| *leg != LogicalType::Null) {
+                    if matches!(target, LogicalType::Maybe(_)) || leg == target {
+                        return Err(Anomaly::from_code(crate::errors::CAST_ERROR, format!("Unsupported cast: {leg:?} -> {written:?}")));
+                    }
+                }
+                Ok(())
+            }
             Self::List(element) => {
                 for leg in source.legs() {
                     match leg {
@@ -537,7 +549,7 @@ impl CastTarget {
     pub fn retained_bytes(&self) -> Result<usize> {
         let base = std::mem::size_of::<Self>();
         let extra = match self {
-            Self::Logical(ty) => ty.retained_bytes()?,
+            Self::Logical(ty) | Self::ExplicitLogical(ty) => ty.retained_bytes()?,
             Self::Timestamp {
                 timezone: CastTimezone::Explicit(z),
                 ..

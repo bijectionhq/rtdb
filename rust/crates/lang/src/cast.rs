@@ -279,6 +279,10 @@ fn apply_cast_value(value: &Value, target: &CastTarget, ctx: &EvalContext<'_>) -
             Ok(Value::list(items))
         }
         CastTarget::Logical(ty) => cast_to_logical(value, ty, ctx),
+        CastTarget::ExplicitLogical(ty) => {
+            target.validate_source(&value.logical_type())?;
+            cast_to_logical(value, &ty.unencoded(), ctx)
+        }
     }
 }
 

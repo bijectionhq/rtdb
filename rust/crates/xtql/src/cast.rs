@@ -6,18 +6,21 @@ pub(crate) fn target(form: &Edn, options: Option<&Edn>) -> Result<CastTarget> {
     let EdnKind::Tagged { tag, value } = &form.kind else { return Err(error(crate::errors::RTDB_VALUE_INVALID_TYPE, "Cast target requires #xt/type")); };
     if tag != "xt/type" { return Err(error(crate::errors::RTDB_VALUE_INVALID_TYPE, "Cast target requires #xt/type")); }
     if options.is_some_and(|options| options.map().is_none() && !matches!(options.kind, EdnKind::Nil)) { return Err(error(crate::errors::MALFORMED_CAST, "Cast options must be a map")); }
-    expression_target(data_type(value)?, options)
+    expression_target(data_type(value)?, options, false)
 }
 
-fn expression_target(data_type: LogicalType, options: Option<&Edn>) -> Result<CastTarget> {
-    let dispatch = match data_type { LogicalType::RunEndEncoded { value, .. } => *value, value => value };
+fn expression_target(data_type: LogicalType, options: Option<&Edn>, list_element: bool) -> Result<CastTarget> {
+    let (dispatch, encoding) = match data_type {
+        LogicalType::RunEndEncoded { value, width } => (*value, Some(width)),
+        value => (value, None),
+    };
     let target = match dispatch {
         LogicalType::Scalar(S::Decimal { .. }) => {
             let precision = options.and_then(|options| options.option("precision")).filter(|value| !matches!(value.kind, EdnKind::Nil)).map(integer).transpose()?;
             let scale = if precision.is_some() { options.and_then(|options| options.option("scale")).filter(|value| !matches!(value.kind, EdnKind::Nil)).map(integer).transpose()? } else { None };
             CastTarget::decimal_with_rounding(precision, scale, rtdb_lang::DecimalRounding::HalfEven)?
         }
-        LogicalType::List { kind: ListKind::List, element } => CastTarget::List(Box::new(expression_target(*element, options)?)),
+        LogicalType::List { kind: ListKind::List, element } => CastTarget::List(Box::new(expression_target(*element, options, true)?)),
         LogicalType::Scalar(scalar @ (S::Time { .. } | S::Timestamp { .. } | S::Duration(_))) => {
             use rtdb_plan::CastTimezone;
             let precision = options.and_then(|options| options.option("precision")).filter(|v| !matches!(v.kind, EdnKind::Nil | EdnKind::Bool(false))).map(option_long).transpose()?;
@@ -30,7 +33,14 @@ fn expression_target(data_type: LogicalType, options: Option<&Edn>) -> Result<Ca
             }
         }
         LogicalType::Scalar(S::Interval(_) | S::IntervalMonthDayMicro) => interval_options(options)?,
-        data_type => CastTarget::fixed(data_type),
+        nullable @ LogicalType::Maybe(_) if list_element => CastTarget::fixed(nullable),
+        logical => match encoding {
+            Some(width) => CastTarget::ExplicitLogical(logical.run_end_encoded(width)?),
+            None if matches!(logical, LogicalType::Maybe(_)) || logical.unencoded() != logical => {
+                CastTarget::ExplicitLogical(logical)
+            },
+            None => CastTarget::fixed(logical),
+        },
     };
     Ok(target)
 }
