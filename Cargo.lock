@@ -5677,7 +5677,6 @@ dependencies = [
  "bincode",
  "bytes",
  "rtdb-budget",
- "rtdb-geometry",
  "rtdb-history",
  "rtdb-index",
  "rtdb-text",
