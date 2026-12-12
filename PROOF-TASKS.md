@@ -4147,6 +4147,16 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: NOTE-rev3 B.1–B.9, UB1′–UB12, RM2, PO-1, `binding-cross-owner`, `erased-units`, and `spec/erasure.allium`.
 - mutation-controls: read a newer or wrong-tenure prefix, trust absence as a carrier premise, omit Home for the reserved anchor prefix, let an unselected binding demand a role, bypass the closure replan cap, and return a participant-specific outage.
 
+## Binding Part B owner tenure and replan
+
+- status: todo
+- files: `rust/crates/shard/src/owner/{reads/peers.rs,writer/cross.rs}`.
+- obligation: A binding prefix and its reader's tenure are taken together.
+  At the deciding predecessor its owner and tenure match the coordinator's map, or verified placement progress permits a replan within the request cap.
+  The closure replan keeps its granted participants while placement stays unchanged.
+- maps-to: NOTE-rev3 B.1, B.2, B.8, UB1′, UB7″, RM2 and `spec/shard.allium`.
+- mutation-controls: read on a different reader from the tenure witness, accept a raced reader or unknown cut, replan without placement progress, discard the closure retry's roles, or route a Home anchor as the numeric cell.
+
 ## R87 X.11 scan-only Xact classification
 
 - status: todo

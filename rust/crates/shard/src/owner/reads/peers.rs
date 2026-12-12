@@ -61,6 +61,12 @@ impl PeerContext<'_> {
     /// [`rtdb_writer::errors::CUT_RETIRED`] (SHARD-v2 R1): never answered from retired history, before or after the wait.
     pub(in crate) async fn state_at(&self, shard: ShardId, buffers: &Arc<BufferPool>) -> Result<(TransactState, Cut)> {
         let reader = self.peers.peer(shard).ok_or_else(|| not_running(shard))?;
+        self.state_at_from(&reader, buffers).await
+    }
+
+    /// Reads through the same reader the caller selected for tenure authentication.
+    pub(in crate) async fn state_at_from(&self, reader: &ShardReader, buffers: &Arc<BufferPool>) -> Result<(TransactState, Cut)> {
+        let shard = reader.shard();
         reader.require_not_retired(self.before)?;
         let complete = async {
             let mut pause = FIRST_PAUSE;

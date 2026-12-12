@@ -52,6 +52,9 @@ entity ShardedWriter {
 -- An ordered binding with a carrier-local premise reads it with the matching marker before consulting the binding owner.
 -- On a miss the binding owner and the decoded anchor owner are participants of the attach Xact, including Home for the reserved unit prefix.
 -- Its copy and the carrier share fold any binding row, registration, marker and premise at the same version.
+-- Binding evidence comes from one complete peer prefix whose reader tenure and owner at the deciding cut match the grant.
+-- A newer peer tenure or owner triggers a bounded replan only after the coordinator folds placement progress.
+-- A closure replan retains the roles of the current placement.
 entity OrderedAlternativeEvidence {
     selection_guard_ordinals: Set<Integer>
     selected_observation_ordinals: Set<Integer>

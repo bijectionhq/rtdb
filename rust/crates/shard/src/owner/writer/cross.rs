@@ -51,7 +51,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
 
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_format::log_record::{Record, shard::{Share, ShardId, ShardRecord, XactOutcome}};
-use rtdb_fold_persisted::{catalog::Admission, head::HeadState, persisted::{ReadKey, ReadSet, prefetch}};
+use rtdb_fold_persisted::{catalog::Admission, head::HeadState, history::PlaceOwner, persisted::{ReadKey, ReadSet, prefetch}};
 use rtdb_keys::claims::{Claim, ClaimVerifier};
 use rtdb_value::coord::TimedCut as Cut;
 use rtdb_tx::request::Request;
@@ -104,12 +104,25 @@ fn binding_read_cell(key: &ReadKey) -> Option<rtdb_value::cell::Cell> {
 
     match key {
         ReadKey::Point { table, iid } if *table == rtdb_typed::erase::binding::table().table_ref() => Some(Cell::At(iid.cell())),
-        ReadKey::BindingPremise { carrier, .. } => Some(*carrier),
+        ReadKey::BindingPremise { carrier, .. } | ReadKey::Marker { cell: carrier, .. } => Some(*carrier),
         ReadKey::Anchor { unit } => Some(unit.cell()),
         _ => None,
     }
 }
 
+fn binding_moved() -> Anomaly {
+    Anomaly::from_code(crate::errors::BINDING_MOVED, "The binding predecessor needs the current owner tenure")
+}
+
+fn require_binding_owner(expected: PlaceOwner, source: PlaceOwner, shard: ShardId, epoch: u64, newer_map: bool) -> Result<()> {
+    if (newer_map && source != expected) || expected.epoch.is_some_and(|expected| epoch > expected) {
+        return Err(binding_moved());
+    }
+    if expected.shard != shard || source != expected || expected.epoch.is_some_and(|expected| epoch != expected) {
+        return Err(binding_incomplete());
+    }
+    Ok(())
+}
 
 /// The shard each key of `keys` is read on by `head`'s placement map (§6.3 step 3): a point at its row's place, a
 /// receipt at its anchor's, a range, a seek or a count of a placed table on every shard, since its `_id` keys lie at every
@@ -621,7 +634,7 @@ async fn resolve_keys_across(
     let cut = head.cut();
     let binding = ordered.as_ref().is_some_and(|ordered| has_bindings(&ordered.request));
     let mut reads: Option<ReadSet> = None;
-    let mut foreign: BTreeMap<ShardId, (TransactState, Cut)> = BTreeMap::new();
+    let mut foreign: BTreeMap<ShardId, (TransactState, Cut, Option<u64>)> = BTreeMap::new();
     loop {
         let round = if let Some(peers) = peers {
             let mut split = split_keys(&head, keys, peers.own, &peers.local);
@@ -632,28 +645,32 @@ async fn resolve_keys_across(
             round.read_across(peers.before.0);
             for (shard, keys) in split {
                 if !foreign.contains_key(&shard) {
-                    let state = if binding {
+                    let prefix = if binding {
                         tokio::time::timeout(SLOT_WINDOW_MAX, async {
-                            peers.peers.refresh_binding_peer(shard).await?;
-                            peers.state_at(shard, buffers).await
-                        }).await.map_err(|_| binding_incomplete())?.map_err(|_| binding_incomplete())?
+                            peers.peers.refresh_binding_peer(shard).await.map_err(|_| binding_incomplete())?;
+                            let reader = peers.peers.peer(shard).ok_or_else(binding_incomplete)?;
+                            let epoch = reader.epoch();
+                            let (state, at) = peers.state_at_from(&reader, buffers).await.map_err(|_| binding_incomplete())?;
+                            if reader.epoch() != epoch {
+                                return Err(binding_moved());
+                            }
+                            Ok((state, at, Some(epoch)))
+                        }).await.map_err(|_| binding_incomplete())??
                     } else {
-                        peers.state_at(shard, buffers).await?
+                        let (state, at) = peers.state_at(shard, buffers).await?;
+                        (state, at, None)
                     };
-                    foreign.insert(shard, state);
+                    foreign.insert(shard, prefix);
                 }
-                if let Some((state, at)) = foreign.get(&shard) {
-                    if binding {
+                if let Some((state, at, epoch)) = foreign.get(&shard) {
+                    if let Some(epoch) = *epoch {
                         let map = head.meta.shard_placement();
                         let source = state.head().meta.shard_placement();
-                        let reader = peers.peers.peer(shard).ok_or_else(binding_incomplete)?;
                         for cell in keys.iter().filter_map(binding_read_cell) {
                             let expected = map.owner_at(cell, peers.before.0).map_err(|_| binding_incomplete())?;
                             let actual = source.owner_at(cell, peers.before.0).map_err(|_| binding_incomplete())?;
-                            if expected.shard != shard || actual != expected
-                                || expected.epoch.is_some_and(|epoch| epoch != reader.epoch())
-                                || state.cut().basis.position() > peers.before.0
-                            {
+                            require_binding_owner(expected, actual, shard, epoch, source.version() > map.version())?;
+                            if state.cut().basis.position() > peers.before.0 {
                                 return Err(binding_incomplete());
                             }
                         }
@@ -671,7 +688,7 @@ async fn resolve_keys_across(
                     let named = if *shard == peers.own {
                         head.meta.shard_placement()
                     } else {
-                        foreign.get(shard).map(|(state, _)| state.head().meta.shard_placement()).ok_or_else(|| not_running(*shard))?
+                        foreign.get(shard).map(|(state, _, _)| state.head().meta.shard_placement()).ok_or_else(|| not_running(*shard))?
                     };
                     answers.push(crate::placement::tiling::Answer::named_by(named, *shard, peers.before)?);
                 }
@@ -916,6 +933,13 @@ impl ShardWriter {
                     }
                     extra = owners;
                 }
+                Err(error) if error.code == crate::errors::BINDING_MOVED => {
+                    self.catch_up().await.map_err(binding_error)?;
+                    if self.head().meta.shard_placement().version() <= placement {
+                        return Err(binding_incomplete());
+                    }
+                    extra.clear();
+                }
                 Err(error) if error.code == rtdb_tx::errors::BINDING_CLOSURE => {
                     let Some(digest) = error.context.get("unit-digest").and_then(|digest| digest.as_str()) else {
                         return Err(binding_incomplete());
@@ -923,8 +947,10 @@ impl ShardWriter {
                     if !closures.insert(digest.to_owned()) {
                         return Err(binding_incomplete());
                     }
-                    extra.clear();
                     self.catch_up().await.map_err(binding_error)?;
+                    if self.head().meta.shard_placement().version() > placement {
+                        extra.clear();
+                    }
                 }
                 result => return result.map_err(binding_error),
             }
@@ -1525,4 +1551,30 @@ fn transaction_id(request: &GuardedWrite) -> [u8; 32] {
     digest.update(b"rtdb/shard/xact/v2");
     digest.update(&request.key);
     digest.finalize().into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn binding_partb_replans_only_with_newer_owner_or_tenure_evidence() {
+        let owner = PlaceOwner { shard: ShardId(2), epoch: Some(5) };
+        let newer = PlaceOwner { shard: ShardId(3), epoch: Some(1) };
+        require_binding_owner(owner, owner, owner.shard, 5, false).unwrap();
+        assert_eq!(require_binding_owner(owner, owner, owner.shard, 4, false).unwrap_err().code, rtdb_writer::errors::INCOMPLETE);
+        assert_eq!(require_binding_owner(owner, owner, owner.shard, 6, false).unwrap_err().code, crate::errors::BINDING_MOVED);
+        assert_eq!(require_binding_owner(owner, newer, owner.shard, 5, false).unwrap_err().code, rtdb_writer::errors::INCOMPLETE);
+        assert_eq!(require_binding_owner(owner, newer, owner.shard, 5, true).unwrap_err().code, crate::errors::BINDING_MOVED);
+    }
+
+    #[test]
+    fn binding_partb_decodes_the_home_anchor_separately_from_the_numeric_cell() {
+        use rtdb_value::{cell::Cell, unit_digest::HOME_UNIT_PREFIX};
+
+        let unit = rtdb_typed::erase::binding::BoundUnit::new(HOME_UNIT_PREFIX, [1; 16]);
+        let point = rtdb_typed::erase::binding::BindingPoint { cell: HOME_UNIT_PREFIX, subject: [2; 32] };
+        assert_eq!(binding_read_cell(&ReadKey::Anchor { unit: unit.anchor() }), Some(Cell::Home));
+        assert_eq!(binding_read_cell(&ReadKey::BindingPremise { point, carrier: Cell::At(point.cell) }), Some(Cell::At(HOME_UNIT_PREFIX)));
+    }
 }

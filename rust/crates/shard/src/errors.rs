@@ -68,6 +68,9 @@ pub const RESTORING: Code = Code::new("rtdb.shard/restoring", Kind::Busy(BusyKin
 /// An owner that did not answer within the detection interval (SHARD-v2 R60 M2): a restore's keyed completion, or a gating global
 /// that would wait on an undecided `Xact` naming it, is refused until it answers or is declared lost. The context names the shard.
 pub const OWNER_UNREACHABLE: Code = Code::new("rtdb.shard/owner-unreachable", Kind::Busy(BusyKind::Busy));
+/// Internal evidence of a newer binding owner or tenure than the attempted grant.
+pub(crate) const BINDING_MOVED: Code = Code::new("rtdb.shard/binding-moved", Kind::Busy(BusyKind::Busy));
+
 /// A system `Xact` (SHARD-v2 R59) answered what the escrow's judge never answers a movement of bounds: neither applied, validated
 /// nor refused for capacity.
 pub const SYSTEM_XACT_ANSWER: Code = Code::new("rtdb.shard/system-xact-answer", Kind::Fault(FaultKind::Internal));

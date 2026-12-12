@@ -886,3 +886,20 @@ async fn binding_partb_remote_freeze_parks_then_conflict_and_closure_keep_typed_
     let closed = anchored(&home, typed(&home, 214, vec![], vec![put_bound(&carrier, b"closed", vec![incumbent])]));
     assert!(matches!(judged(&mut home, closed).await, Evidence::Unrecorded(Refusal::BindingClosed { mutation: 0 })));
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn binding_partb_non_home_carrier_reuses_its_binding_without_an_xact() {
+    let (database, mut home, mut two, _, bindings) = binding_fixture().await;
+    let carrier = name_in(two.head().snapshot().lineage_keys(), 0x80);
+    let binding = bindings[1].clone();
+    let attach = anchored(&two, typed(&two, 215, vec![], vec![put_bound(&carrier, b"attach", vec![binding.clone()])]));
+    let receipt = two.run(&[attach]).await.remove(0).unwrap();
+    assert!(applied(receipt.adapter.as_ref().unwrap()));
+    assert_eq!(streams_of(&database, receipt.basis.position()), (vec![2], vec![0], vec![]));
+    home.catch_up().await.unwrap();
+
+    let before = cross_frames(&database).len();
+    let steady = anchored(&two, typed(&two, 216, vec![], vec![put_bound(&carrier, b"steady", vec![binding])]));
+    assert!(applied(&judged(&mut two, steady).await));
+    assert_eq!(cross_frames(&database).len(), before);
+}
