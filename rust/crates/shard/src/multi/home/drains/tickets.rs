@@ -107,6 +107,11 @@ fn requeue(ticket: &mut Ticket, sequence: &mut u64) {
 }
 
 impl Drains {
+    #[cfg(test)]
+    pub(in crate::multi) fn erase_turn_status(&self, run: ErasePlan) -> Option<EraseTurnAnswer> {
+        self.tickets.get(&run).map(Ticket::answer)
+    }
+
     pub(super) fn refresh(&mut self, placement: &ShardPlacement, now: Instant) {
         let sequence = &mut self.seq;
         self.tickets.retain(|plan, ticket| {

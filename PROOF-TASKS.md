@@ -4605,3 +4605,13 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: a marked bulk entry masks all of its digest pages including held exclusions across log rewinds, refuses later attachments, and remains live under ordinary retirement.
 - maps-to: `spec/erasure.allium` family read, BK1 and BK2, SHARD-v2 R52 and K2/K3.
 - mutation-controls: advance before publishing page keys, omit the bulk set at the marker check, skip held units in admission, and retire against the empty ordinary unit list.
+
+### R87 E.14 placement arm before lane rest
+
+- status: todo
+- files: `rust/crates/shard/src/multi/{sharded.rs,sharded/topology_control.rs,home/drains.rs,home/drains/tickets.rs}`, `verification/tla/ShardEraseTurnFIFO.tla`.
+- obligation: Extend the FIFO model with the local lane boundary and a versionless topology admission that persists across handoff records.
+  Requested local moves leave lanes available, including for a parked predecessor.
+  Only admission permits rest, and dropping the admitted request releases its position once any armed version has settled.
+- maps-to: NOTE-final §2.10-E E5, E11 and E.14, `split-arms-before-rest`, and `spec/shard.allium`.
+- mutation-controls: rest before asking, rest while waiting, grant over an older parked ticket, or lose the position between stream preparation and Place.

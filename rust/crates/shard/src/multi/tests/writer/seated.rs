@@ -2813,3 +2813,71 @@ async fn an_owner_writer_archives_its_full_packs_in_its_own_database_before_it_a
     assert_eq!(served.frame, kept.frame);
 
 }
+
+#[tokio::test]
+async fn a_parked_erase_is_served_before_a_local_split() {
+    use crate::{EraseTurnAnswer, multi::erase_runs::scoped_run};
+    use rtdb_format::log_record::shard::{PlaceRange, ShardId};
+    use rtdb_tx::adapter::{EraseUnits, Mutation, Submit};
+    use rtdb_tx::transaction_api::settlement::Outcome;
+    use rtdb_value::{coord::{DatabaseId, LogId}, id::Place};
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    ShardPlane::default().start(&mut writer, std::num::NonZeroU32::new(3).unwrap()).await.unwrap();
+    let unit: &[u8] = b"Enter-r87/parked-erase";
+    writer.shard_transact(&placed_put_carrying(1, 1, Place::Home, &[unit])).await.unwrap();
+    writer.split_shard(ShardId::HOME, ShardId(1), shard_one_places(), None).await.unwrap();
+    writer.shard_enforce_flush().await.unwrap();
+    if let Some(scan) = writer.sharded().unwrap().scan_wait() {
+        scan.finished().await.unwrap();
+    }
+    writer.shard_flush().await.unwrap();
+
+    let home = Arc::clone(writer.sharded().unwrap().home());
+    let blocker = home.request_placement(ShardId(1), Vec::new()).admit().await.unwrap();
+    let erase = GuardedWrite::adapter([4; 32], Submit {
+        database_id: LogId::of(DatabaseId(writer.database_id())).bytes(), retry_key: vec![2; 16],
+        guards: Vec::new(), alternative: None, within: None,
+        ops: vec![Mutation::Erase(EraseUnits { units: [unit.to_vec()].into(), permit: [5; 32], hold: None })],
+    });
+    let run = scoped_run(ShardId::HOME, &erase).unwrap();
+    let handle = WriterHandle::fixture(writer);
+    let mut erasing = Box::pin(handle.transact(erase));
+    let bound = Duration::from_secs(10);
+    tokio::time::timeout(bound, async {
+        tokio::select! {
+            result = erasing.as_mut() => panic!("erase answered before parking: {result:?}"),
+            () = async {
+                while !matches!(home.erase_turn_status(run), Some(EraseTurnAnswer::Parked(_))) {
+                    tokio::task::yield_now().await;
+                }
+            } => {}
+        }
+    }).await.unwrap();
+
+    let mut splitting = Box::pin(handle.split_shard(ShardId::HOME, ShardId(2), vec![PlaceRange::Prefixes {
+        start: [0x80, 0, 0, 0], end: Some([0xc0, 0, 0, 0]),
+    }]));
+    tokio::time::timeout(bound, async {
+        tokio::select! {
+            result = splitting.as_mut() => panic!("split answered while the erase was parked: {result:?}"),
+            () = async {
+                while home.placement_request_count() != 2 {
+                    tokio::task::yield_now().await;
+                }
+            } => {}
+        }
+    }).await.unwrap();
+
+    let write = tokio::time::timeout(bound, handle.transact(placed_put(3, 3, "while the split waits", Place::Home)))
+        .await.unwrap().unwrap();
+    assert!(matches!(home.erase_turn_status(run), Some(EraseTurnAnswer::Parked(_))));
+    drop(blocker);
+    let (erase, split) = tokio::time::timeout(bound, async { tokio::try_join!(erasing, splitting) }).await.unwrap().unwrap();
+    assert!(matches!(erase.outcome, Outcome::Then));
+    assert!(write.basis.version() < split.place);
+    assert!(erase.basis.version() < split.place);
+}

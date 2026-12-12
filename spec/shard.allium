@@ -828,6 +828,9 @@ entity UnitFamilyAtCut {
 -- An equivalent retry at the same authority joins the live coordinator run and receives its durable receipt.
 -- A call with a different body or authority retains its own ordered admission.
 -- A Requested arm waits while an earlier ticket reserves one of its parties.
+-- R87 E.14: a local split or merge requests its Place arm in the same FIFO as scoped erases before resting any lane.
+-- While the request waits for Home to grant the arm, every local lane remains available to serve earlier erase tickets and ordinary writes.
+-- The granted position covers the handoff's preparatory and final topology records, which each drain before taking a version.
 -- A ticket may take a turn only when its reservation meets neither a Draining or Armed arm nor an earlier Requested arm.
 -- A reservation grows to include current family and anchor owners and receivers of ranges covering those places or cells.
 -- A Parked ticket holds no version and survives time.

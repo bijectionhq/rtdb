@@ -123,7 +123,7 @@
         "rust/crates/shard/src/multi/remote/topology.rs"
       ],
       "require": {
-        "a remote split records the seat intent before its Place and stops if the append fails": "seating\\.record\\(receiver,\\s*named,\\s*seat,\\s*epoch\\)\\.await\\?;\\s*\\}\\s*let\\s+Bound\\s*\\{\\s*through,\\s*\\.\\.\\s*\\}\\s*=\\s*home\\.place_seated\\(",
+        "a remote split records the seat intent before its Place and stops if the append fails": "seating\\.record\\(receiver,\\s*named,\\s*seat,\\s*epoch\\)\\.await\\?;\\s*\\}\\s*let\\s+Bound\\s*\\{\\s*through,\\s*\\.\\.\\s*\\}\\s*=\\s*arm\\.place\\(",
         "a remote failover records the successor's seat intent under the next epoch before the takeover and fence": "seating\\.record\\(shard,\\s*placement\\.ranges_of\\(shard\\),\\s*successor,\\s*next\\)\\.await\\?;\\s*\\}\\s*let\\s+log\\s*=\\s*databases\\.take_over\\(database\\)"
       }
     },
@@ -132,7 +132,7 @@
         "rust/crates/shard/src/multi/sharded.rs"
       ],
       "require": {
-        "a split to another node goes through the seat journal when the node has one": "split_remote\\(&self\\.home,\\s*self\\.log\\.as_ref\\(\\),\\s*giving,\\s*receiver,\\s*places,\\s*node,\\s*seating\\)"
+        "a split to another node goes through the seat journal when the node has one": "split_remote_armed\\(&self\\.home,\\s*self\\.log\\.as_ref\\(\\),\\s*giving,\\s*receiver,\\s*node,\\s*seating,\\s*arm\\)"
       }
     },
     {

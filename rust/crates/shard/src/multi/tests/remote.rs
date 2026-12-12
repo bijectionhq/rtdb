@@ -49,7 +49,7 @@ async fn staged_remote_over(shards: u32, databases: Arc<MemoryShardDatabases>) -
         remote.database.home.place(vec![quarter(first)], ShardId(shard), 1).await.unwrap();
         // Home creates the shard's database; the shard's node then takes its seat over and speaks to home across the seam.
         crate::multi::own::own_log::stream_to_own(
-            &remote.database.home, ShardId(shard), Arc::clone(&remote.databases) as Arc<dyn ShardDatabases>, database_of(shard),
+            &remote.database.home, ShardId(shard), Arc::clone(&remote.databases) as Arc<dyn ShardDatabases>, database_of(shard), None,
         ).await.unwrap();
         let log = remote.databases.take_over(database_of(shard)).await.unwrap();
         let port = OwnLogPort::over(

@@ -99,7 +99,7 @@
       "require": {
         "a split's giver hands its head, not its log tail, to the receiver's adoption (SHARD-v2 ix-guard, R28, V8)": "\\.head\\(\\)\\.clone\\(\\);\\s*let complete = self\\.home\\.complete_through\\(handoff\\.giver, handoff\\.place\\);\\s*let \\(tail, carried\\) = stage_adoption\\(\\s*complete, self\\.log\\.as_ref\\(\\), giver_log\\.as_ref\\(\\), &giver_head,",
         "a split's receiver root, listed in the root of roots, holds the carries before its Adopted is appended (SHARD-v2 ix-guard, R28, V8)": "if carried \\{\\s*(?://[^\\n]*\\s*)*self\\.flush_shard\\(receiver\\)\\.await\\?;\\s*self\\.publish\\(\\)\\.await\\?;\\s*\\}\\s*let writer = self\\.writers\\.get_mut\\(&receiver\\)[^;]*;\\s*writer\\.append_adopted\\(",
-        "a merge into home flushes through the catalog flush before it appends its Adopted (SHARD-v2 ix-guard, R28, V8)": "merge_own_into_home\\(&self\\.home, &port, self\\.own\\.as_ref\\(\\), giver, home_writer, root, unpublished, Some\\(&self\\.flush\\)\\)",
+        "a merge into home flushes through the catalog flush before it appends its Adopted (SHARD-v2 ix-guard, R28, V8)": "merge_own_armed\\(&self\\.home, &port, self\\.own\\.as_ref\\(\\), giver, home_writer, root, unpublished, Some\\(&self\\.flush\\), arm\\)",
         "a merge driven from home flushes through the catalog flush before it appends its Adopted (SHARD-v2 ix-guard, R28, V8)": "merge_remote\\(&home, log\\.as_ref\\(\\), home_writer, own\\.as_ref\\(\\), &heads, shard, database, unpublished, Some\\(&sharded\\.flush\\)\\)"
       },
       "forbid": {

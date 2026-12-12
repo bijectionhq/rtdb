@@ -133,23 +133,29 @@ pub async fn split(home: &Arc<Home>, giver: &mut ShardWriter, receiver: ShardId,
 pub async fn split_seated(
     home: &Arc<Home>, giver: &mut ShardWriter, receiver: ShardId, places: Vec<PlaceRange>, seat: Option<String>,
 ) -> Result<Handoff> {
+    let arm = home.request_placement(receiver, places).admit().await?;
+    split_armed(home, giver, receiver, seat, &arm).await
+}
+
+pub(super) async fn split_armed(
+    home: &Arc<Home>, giver: &mut ShardWriter, receiver: ShardId, seat: Option<String>,
+    arm: &super::home::PlacementArm,
+) -> Result<Handoff> {
+    let places = arm.places();
     let placement = home.placement();
     if receiver == ShardId::HOME || placement.epoch(receiver).is_some() {
         return Err(invalid("A split gives places to a new shard"));
     }
-    require_split_interval(&placement, &places, giver.applied_through())?;
+    require_split_interval(&placement, places, giver.applied_through())?;
     if places.is_empty() || !places.iter().all(|range| owns(&placement, giver.shard(), range)) {
         return Err(invalid("A split gives only cell ranges its giver owns"));
     }
     let epoch = 1;
     // R87 §2.7.3: fold using the pre-Place owners, before a parent in the moving range changes owners.
     giver.fold_own_headroom().await?;
-    let Bound { through, .. } = match seat {
-        Some(seat) => home.place_seated(places.clone(), receiver, epoch, seat).await?,
-        None => home.place(places.clone(), receiver, epoch).await?,
-    };
+    let Bound { through, .. } = arm.place(epoch, seat).await?;
     giver.catch_up().await?;
-    Ok(Handoff { giver: giver.shard(), receiver, places, epoch, place: through })
+    Ok(Handoff { giver: giver.shard(), receiver, places: places.to_vec(), epoch, place: through })
 }
 
 /// Gives every place `giver` owns back to `receiver` under the receiver's epoch (SHARD-v1 §8 step 1): home appends

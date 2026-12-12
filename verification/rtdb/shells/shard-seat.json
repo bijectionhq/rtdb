@@ -14,7 +14,7 @@
         "rust/crates/shard/src/multi/remote/topology.rs"
       ],
       "require": {
-        "a split seats the receiver's writer in the Place that gives it its ranges": "home\\.place_seated\\(places\\.clone\\(\\),\\s*receiver,\\s*epoch,\\s*seat\\.to_owned\\(\\)\\)",
+        "a split seats the receiver's writer in the Place that gives it its ranges": "arm\\.place\\(epoch,\\s*Some\\(seat\\.to_owned\\(\\)\\)\\)",
         "a failover seats the successor's node in the Place that bumps the epoch": "home\\.fence\\(shard,\\s*node\\.clone\\(\\)\\)"
       }
     },
@@ -33,12 +33,12 @@
         "rust/crates/shard/src/multi/sharded.rs"
       ],
       "require": {
-        "a split that runs here seats its receiver on this node in its Place": "split_seated\\(&self\\.home,\\s*giving,\\s*receiver,\\s*places\\.clone\\(\\),\\s*self\\.node\\.clone\\(\\)\\)",
-        "a split to another node is home's side of the receiver's birth, then the seating Place": "scan\\.finished\\(\\)\\.await\\?;[\\s\\S]*?let\\s+database\\s*=\\s*prepare_own\\(&self\\.home,\\s*receiver,\\s*self\\.own\\.as_ref\\(\\),\\s*self\\.database\\)\\.await\\?;\\s*(?://[^\\n]*\\n\\s*)*crate::multi::own::own_log::refer_to_giver\\(&self\\.home,\\s*self\\.own\\.as_ref\\(\\),\\s*giver,\\s*Some\\(database\\)\\)\\.await\\?;\\s*let\\s+seating\\s*=[^;]*;\\s*let\\s+giving\\s*=\\s*self\\.writers\\.get_mut\\(\\&giver\\)[^;]+;\\s*let\\s+handoff\\s*=\\s*split_remote\\(&self\\.home,\\s*self\\.log\\.as_ref\\(\\),\\s*giving,\\s*receiver,\\s*places,\\s*node,\\s*seating\\)\\.await\\?;",
+        "a split that runs here seats its receiver on this node in its Place": "split_armed\\(&self\\.home,\\s*giving,\\s*receiver,\\s*self\\.node\\.clone\\(\\),\\s*arm\\)",
+        "a split to another node is home's side of the receiver's birth, then the seating Place": "scan\\.finished\\(\\)\\.await\\?;[\\s\\S]*?let\\s+database\\s*=\\s*prepare_own_stream\\(&self\\.home,\\s*receiver,\\s*self\\.own\\.as_ref\\(\\),\\s*self\\.database,\\s*Some\\(arm\\)\\)\\.await\\?;\\s*(?://[^\\n]*\\n\\s*)*crate::multi::own::own_log::refer_to_giver\\(&self\\.home,\\s*self\\.own\\.as_ref\\(\\),\\s*giver,\\s*Some\\(database\\)\\)\\.await\\?;\\s*let\\s+seating\\s*=[^;]*;\\s*let\\s+giving\\s*=\\s*self\\.writers\\.get_mut\\(\\&giver\\)[^;]+;\\s*let\\s+handoff\\s*=\\s*split_remote_armed\\(&self\\.home,\\s*self\\.log\\.as_ref\\(\\),\\s*giving,\\s*receiver,\\s*node,\\s*seating,\\s*arm\\)\\.await\\?;",
         "a node starts exactly the shards placement seats on it: a wake skips the ones seated elsewhere": "if\\s+sharded\\.runs_elsewhere\\(&placement,\\s*shard\\)\\s*\\{\\s*continue;\\s*\\}",
         "an unseated shard starts on no production node, only in process where no node is named": "\\(Some\\(_\\),\\s*None\\)\\s*=>\\s*false,\\s*\\(None,\\s*_\\)\\s*=>\\s*true,",
         "a wake seats every unseated shard on its own node before it starts any": "let\\s+placement\\s*=\\s*sharded\\.seat_unseated\\(\\)\\.await\\?;",
-        "a merge of a shard seated on another node is driven from home, not folded in process": "if\\s+pending\\s*\\|\\|\\s*self\\.sharded_or_refuse\\(\\)\\?\\.seated_elsewhere\\(shard\\)\\s*\\{\\s*return\\s+self\\.merge_shard_remote\\(shard\\)\\.await;\\s*\\}",
+        "a merge of a shard seated on another node is driven from home, not folded in process": "if\\s+sharded\\.needs_remote_merge\\(shard,\\s*&placement\\)\\s*\\{\\s*drop\\(arm\\);\\s*return\\s+core\\.merge_shard_remote\\(shard\\)\\.await;\\s*\\}",
         "a merge driven from home runs the one remote merge over home's log and writer": "merge_remote\\(&home,\\s*log\\.as_ref\\(\\),\\s*home_writer,\\s*own\\.as_ref\\(\\)"
       }
     },

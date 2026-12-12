@@ -617,7 +617,7 @@ impl Runtime {
     async fn own_database(&mut self, shard: ShardId) -> Result<()> {
         let database = uuid::Uuid::from_u128(SHARD_DATABASES + u128::from(shard.0));
         let port = crate::multi::own::own_log::stream_to_own(
-            &self.home, shard, Arc::clone(&self.databases) as Arc<dyn ShardDatabases>, database,
+            &self.home, shard, Arc::clone(&self.databases) as Arc<dyn ShardDatabases>, database, None,
         ).await?;
         self.ports.insert(shard, Arc::new(port));
         self.own_dbs.insert(shard, database);

@@ -57,8 +57,7 @@ pub(crate) enum Request {
     FollowerShardHeads(Arc<()>),
     CertificateLogs,
     Start(NonZeroU32),
-    Split { giver: ShardId, receiver: ShardId, places: Vec<PlaceRange>, node: Option<String> },
-    Merge(ShardId),
+    Placement(PlaneRequest),
     /// Runs the scoped-erase job a due names on its owner's writer (SHARD-v2 §5.1 R56).
     ScopeJob { due: rtdb_writer::due::ScopeJobDue, jobs: super::ScopeJobs },
     /// Declares owners lost while home survives and restores the database in place to their cut (SHARD-v2 R60 §2, S4).
@@ -73,15 +72,13 @@ pub(crate) enum Answer {
     FollowerShardHeads((Vec<(ShardId, HeadState, Version)>, Marks)),
     CertificateLogs(Arc<dyn crate::CertificateFrames>),
     Started,
-    Split(Handoff),
-    SplitScanning(std::pin::Pin<Box<dyn std::future::Future<Output = Result<()>> + Send>>),
-    Merged(Version),
+    Placement(PlaneAnswer),
     ScopeJob(super::JobsReport),
     OwnersLost(super::RestoredShards),
     RestoredToVersion(super::RestoredShards),
 }
 
-fn no_runtime() -> Anomaly {
+pub(crate) fn no_runtime() -> Anomaly {
     Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED, "The database runs one shard: no shard runtime is running")
 }
 
@@ -99,7 +96,7 @@ impl Plane for ShardPlane {
         core.start_shards(self).await
     }
 
-    fn home_head(&self, core: &WriterCore) -> Option<HeadState> { core.sharded().and_then(Sharded::home_head) }
+    fn home_head(&self, core: &WriterCore) -> Option<HeadState> { core.sharded().and_then(|sharded| sharded.home_head()) }
 
     fn home_epoch(&self, core: &WriterCore) -> Option<u64> { core.sharded().map(|sharded| sharded.home().home_epoch().0) }
 
@@ -244,7 +241,7 @@ impl Plane for ShardPlane {
     }
 
     async fn tx_status_at(&self, core: &mut WriterCore, key: &[u8], anchor: rtdb_value::id::Place) -> Result<Option<Receipt>> {
-        let owner = core.sharded().map(Sharded::reads)
+        let owner = core.sharded().map(|sharded| sharded.reads())
             .map(|reads| (reads.placement.owner(anchor.anchor_cell()).shard, reads))
             .filter(|(shard, _)| *shard != ShardId::HOME);
         let Some((shard, reads)) = owner else { return Ok(None) };
@@ -408,20 +405,14 @@ impl Plane for ShardPlane {
     async fn call(&self, core: &mut WriterCore, request: PlaneRequest) -> Result<PlaneAnswer> {
         let request = request.downcast::<Request>().map_err(|_| no_runtime())?;
         let answer = match *request {
-            Request::ShardReads => Answer::ShardReads(core.sharded().map(Sharded::reads)),
+            Request::ShardReads => Answer::ShardReads(core.sharded().map(|sharded| sharded.reads())),
             Request::FollowerShardHeads(owner) => Answer::FollowerShardHeads(follower_shard_heads(core, &owner).await?),
             Request::CertificateLogs => Answer::CertificateLogs(core.shard_databases()?),
             Request::Start(shards) => {
                 self.start(core, shards).await?;
                 Answer::Started
             }
-            Request::Split { giver, receiver, places, node } => {
-                match core.split_scan_wait(giver, receiver, &places).await? {
-                    Some(scan) => Answer::SplitScanning(scan),
-                    None => Answer::Split(core.split_shard(giver, receiver, places, node).await?),
-                }
-            }
-            Request::Merge(shard) => Answer::Merged(core.merge_shard_back(shard).await?),
+            Request::Placement(request) => Answer::Placement(Sharded::placement_control(core, request).await?),
             Request::DeclareOwnersLost(losses) => Answer::OwnersLost(core.declare_owners_lost(losses).await?),
             Request::RestoreToVersion(version) => Answer::RestoredToVersion(core.restore_shards_to(version).await?),
             Request::ScopeJob { due, jobs } => {
@@ -485,6 +476,13 @@ async fn ask(writer: &WriterHandle, request: Request) -> Result<Answer> {
     answer.downcast::<Answer>().map(|answer| *answer).map_err(|_| no_runtime())
 }
 
+pub(crate) async fn ask_placement(writer: &WriterHandle, request: PlaneRequest) -> Result<PlaneAnswer> {
+    match ask(writer, Request::Placement(request)).await? {
+        Answer::Placement(answer) => Ok(answer),
+        _ => Err(no_runtime()),
+    }
+}
+
 #[async_trait]
 impl WriterShards for WriterHandle {
     async fn shard_reads(&self) -> Result<Option<ShardReads>> {
@@ -524,21 +522,11 @@ impl WriterShards for WriterHandle {
     }
 
     async fn split_shard_to(&self, giver: ShardId, receiver: ShardId, places: Vec<PlaceRange>, node: Option<String>) -> Result<Handoff> {
-        loop {
-            let request = Request::Split { giver, receiver, places: places.clone(), node: node.clone() };
-            match ask(self, request).await? {
-                Answer::Split(handoff) => return Ok(handoff),
-                Answer::SplitScanning(scan) => scan.await?,
-                _ => return Err(no_runtime()),
-            }
-        }
+        Sharded::split_control(self, giver, receiver, places, node).await
     }
 
     async fn merge_shard(&self, shard: ShardId) -> Result<Version> {
-        match ask(self, Request::Merge(shard)).await? {
-            Answer::Merged(version) => Ok(version),
-            _ => Err(no_runtime()),
-        }
+        Sharded::merge_control(self, shard).await
     }
 
     async fn declare_owners_lost(&self, losses: Vec<super::OwnerLoss>) -> Result<super::RestoredShards> {
@@ -604,7 +592,7 @@ pub async fn shard_databases(opener: &DatabaseOpener, db_id: Uuid, home: rtdb_lo
 pub(crate) async fn raise_floor_sharded(core: &mut WriterCore, requested: Version) -> Result<FloorRaise> {
     let writer_epoch = core.authority()?;
     core.sharded_or_refuse()?.rest().await?;
-    let head = core.sharded().and_then(Sharded::home_head).ok_or_else(no_writer)?;
+    let head = core.sharded().and_then(|sharded| sharded.home_head()).ok_or_else(no_writer)?;
     if requested > head.cut().basis.version() {
         return Err(Anomaly::from_code(rtdb_writer::errors::FLOOR_PAST_HEAD, "A history floor is raised to a batch at or below the head"));
     }
@@ -639,7 +627,7 @@ pub(crate) async fn raise_floor_sharded(core: &mut WriterCore, requested: Versio
         // A repeat after an interrupted raise: the record is logged, so it is acknowledged and published again.
         core.sharded_or_refuse()?.acknowledge_globals().await?;
     }
-    let head = core.sharded().and_then(Sharded::home_head).ok_or_else(no_writer)?;
+    let head = core.sharded().and_then(|sharded| sharded.home_head()).ok_or_else(no_writer)?;
     if let Some(raised) = head.meta.raised_floor() {
         let version = Version(raised.position);
         let floor = RestorableFloor { position: version.0, time_micros: Some(raised.time.0) };

@@ -55,7 +55,7 @@
         "rust/crates/shard/src/multi/home/drains.rs"
       ],
       "require": {
-        "SP4′ Home judges the prospective boundary after draining before allocating a Place": "if state\\.xacts\\.holds_drain\\(&parties\\) \\{\\s*break 'arm None;\\s*\\}\\s*require_tenancy_boundaries\\(&state\\.meta, state\\.sequencer\\.last\\(\\), &record\\)\\?;[\\s\\S]*?self\\.take_global\\(",
+        "SP4′ Home judges the prospective boundary after draining before allocating a Place": "if state\\.xacts\\.holds_drain\\(&parties\\) \\{\\s*break 'arm None;\\s*\\}\\s*require_tenancy_boundaries\\(&state\\.meta, state\\.sequencer\\.last\\(\\), &record\\)\\?;[\\s\\S]*?home\\.take_global\\(",
         "SP4′ only the interior of a seated span restricts a changed owner boundary": "span\\.range\\.start\\(\\) < coordinate && span\\.is_seated\\(incarnation\\)[\\s\\S]*?after\\(left\\) != after\\(right\\) && \\(before\\(left\\) != after\\(left\\) \\|\\| before\\(right\\) != after\\(right\\)\\)[\\s\\S]*?Anomaly::from_code\\(crate::errors::TENANCY_CUT,"
       }
     },

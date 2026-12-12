@@ -61,7 +61,7 @@ async fn a_split_into_stage_2_adopts_the_giver_s_tail_into_the_receiver_s_own_lo
 
         let receiver = ShardId(shards);
         let target = database_of(shards);
-        let port = Arc::new(crate::multi::own::own_log::stream_to_own(&database.home, receiver, Arc::clone(&databases), target).await.unwrap());
+        let port = Arc::new(crate::multi::own::own_log::stream_to_own(&database.home, receiver, Arc::clone(&databases), target, None).await.unwrap());
         let handoff = split(&database.home, &mut one, receiver, vec![prefixes(0x40, 0x60)]).await.unwrap();
         let since = database.home.placement().stream_of(receiver).unwrap().since;
         assert!(since < handoff.place.0, "Prepare and Stream precede the Place (§9 step 1, N = {shards})");
@@ -256,7 +256,7 @@ async fn all_own(shards: u32, databases: &Arc<dyn ShardDatabases>) -> (Database,
     for shard in 1..shards {
         let first = 0x40 * u8::try_from(shard).unwrap();
         database.home.place(vec![quarter(first)], ShardId(shard), 1).await.unwrap();
-        let port = crate::multi::own::own_log::stream_to_own(&database.home, ShardId(shard), Arc::clone(databases), database_of(shard)).await.unwrap();
+        let port = crate::multi::own::own_log::stream_to_own(&database.home, ShardId(shard), Arc::clone(databases), database_of(shard), None).await.unwrap();
         ports.insert(ShardId(shard), Arc::new(port));
     }
     (database, ports)

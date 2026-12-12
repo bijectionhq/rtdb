@@ -73,6 +73,7 @@ mod control;
 mod commit;
 mod grants;
 mod drains;
+pub(crate) use drains::{PlacementArm, PlacementRequest};
 mod failover;
 mod flush_mail;
 mod handed;

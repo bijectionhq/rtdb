@@ -27,7 +27,7 @@ use crate::owner::home::log::{HomeAppended, HomeLog, LoggedFrame, MemoryHomeLog}
 use crate::multi::remote::home_side::{BatchGranted, CallKey, HomeSide, LocalHome, Report, SubmitAnswer, is_peer_lost};
 use crate::{Bound, CommittedFrame, FrameBatch, Forwarded, GrantAsk, Granted, Registration, Reopened, ShardPort, StreamRound, XactAsk};
 use crate::multi::xacts::XactEnd;
-use crate::{FailedOver, Home, Merged, ShardFlush, ShardWriter, StreamTail, give_back, retire, successor_node};
+use crate::{FailedOver, Home, Merged, ShardFlush, ShardWriter, StreamTail, retire, successor_node};
 use crate::owner::writer::MergeRoot;
 
 /// Creates, takes over and disposes of the shards' own Logkeeper databases (SHARD-v1 §9 stage 2).
@@ -763,7 +763,10 @@ pub(crate) async fn refer_to_giver(home: &Home, databases: &dyn ShardDatabases, 
 
 /// Home's side of the birth of `shard`'s database, the receiver of a split (SHARD-v1 §9 split step 1, SHARD-v2 §2):
 /// `Prepare`, the database created born empty, a version lease (V7), and `Stream`. Answers its port.
-pub(crate) async fn stream_to_own(home: &Arc<Home>, shard: ShardId, databases: Arc<dyn ShardDatabases>, database: Uuid) -> Result<OwnLogPort> {
+pub(crate) async fn stream_to_own(
+    home: &Arc<Home>, shard: ShardId, databases: Arc<dyn ShardDatabases>, database: Uuid,
+    arm: Option<&crate::multi::home::PlacementArm>,
+) -> Result<OwnLogPort> {
     use rtdb_format::log_record::{Record, shard::ShardRecord};
     if shard == ShardId::HOME {
         return Err(Anomaly::from_code(crate::errors::TOPOLOGY_INVALID, "Home's stream is its own database's log"));
@@ -774,7 +777,7 @@ pub(crate) async fn stream_to_own(home: &Arc<Home>, shard: ShardId, databases: A
     home.begin_global(Record::Shard(ShardRecord::Prepare { shard, database }))?.commit().await?;
     let log = databases.create(database).await?;
     home.ensure_lease().await?;
-    home.change_stream(shard, database).await?;
+    change_stream(home, shard, database, arm).await?;
     Ok(OwnLogPort::new(shard, Arc::clone(home), databases, database, log))
 }
 
@@ -978,9 +981,20 @@ pub async fn own_tail(log: &dyn HomeLog, shard: ShardId, after: Version, through
 /// The giver flushes first where its tail is long: a copied tail carries at most `unpublished` bytes, `U`, past which it
 /// is refused [`SHARD_TAIL_OVER_U`] before anything is adopted, and a tail transaction at or below home's head is refused [`SHARD_TAIL_BELOW_HEAD`](crate::SHARD_TAIL_BELOW_HEAD).
 pub async fn merge_own_into_home(
-    home: &Arc<Home>, port: &OwnLogPort, databases: &dyn ShardDatabases, mut giver: ShardWriter,
+    home: &Arc<Home>, port: &OwnLogPort, databases: &dyn ShardDatabases, giver: ShardWriter,
     home_writer: &mut ShardWriter, giver_root: Option<rtdb_fold_persisted::catalog::ShardRoot>, unpublished: u64,
     flush: Option<&dyn ShardFlush>,
+) -> Result<Merged> {
+    let places = home.placement().ranges_of(giver.shard()).iter().map(crate::multi::topology::place_range).collect();
+    let arm = home.request_placement(ShardId::HOME, places).admit().await?;
+    merge_own_armed(home, port, databases, giver, home_writer, giver_root, unpublished, flush, &arm).await
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn merge_own_armed(
+    home: &Arc<Home>, port: &OwnLogPort, databases: &dyn ShardDatabases, mut giver: ShardWriter,
+    home_writer: &mut ShardWriter, giver_root: Option<ShardRoot>, unpublished: u64,
+    flush: Option<&dyn ShardFlush>, arm: &crate::multi::home::PlacementArm,
 ) -> Result<Merged> {
     let shard = giver.shard();
     let own = home.placement().stream_of(shard)
@@ -991,8 +1005,17 @@ pub async fn merge_own_into_home(
     let giver_root = merge_root(home, shard, giver_root.as_ref())?.clone();
     // Home's catalog composes the giver's files at the `Adopted`: its reference to the giver's database stands first (R60 P1 §6).
     refer_to_giver(home, databases, shard, None).await?;
-    let handoff = give_back(home, &mut giver, home_writer).await?;
-    finish_merge_own(home, port, giver, home_writer, giver_root, unpublished, handoff, flush).await
+    let places = arm.places().to_vec();
+    if places.is_empty() || home.placement().ranges_of(shard).iter().map(crate::multi::topology::place_range).ne(places.iter().cloned()) {
+        return Err(Anomaly::from_code(crate::errors::TOPOLOGY_INVALID, "A merge moves the giver's current places"));
+    }
+    giver.catch_up().await?;
+    let epoch = home.home_epoch().0;
+    let place = arm.place(epoch, None).await?.through;
+    giver.catch_up().await?;
+    home_writer.catch_up().await?;
+    let handoff = crate::Handoff { giver: shard, receiver: ShardId::HOME, places, epoch, place };
+    finish_merge_own(home, port, giver, home_writer, giver_root, unpublished, handoff, flush, Some(arm)).await
 }
 
 /// The giver's root a merge of `shard` composes from (SHARD-v2 R60 P1 §3, M0): `listed`, the root home's root of roots
@@ -1022,9 +1045,8 @@ pub(crate) fn merge_root<'a>(home: &Home, shard: ShardId, listed: Option<&'a Sha
 pub(crate) async fn finish_merge_own(
     home: &Arc<Home>, port: &OwnLogPort, giver: ShardWriter, home_writer: &mut ShardWriter,
     giver_root: ShardRoot, unpublished: u64, handoff: crate::Handoff,
-    flush: Option<&dyn ShardFlush>,
+    flush: Option<&dyn ShardFlush>, arm: Option<&crate::multi::home::PlacementArm>,
 ) -> Result<Merged> {
-    use rtdb_format::log_record::{Record, shard::ShardRecord};
     let shard = giver.shard();
     if !home.complete_through(shard, handoff.place) {
         return Err(Anomaly::from_code(crate::errors::GIVER_INCOMPLETE,
@@ -1066,8 +1088,17 @@ pub(crate) async fn finish_merge_own(
         home_writer.fold_merged_blocks(handoff.place, shard).await?;
     }
     let ended = retire(giver, home_writer)?;
-    home.change_stream(shard, uuid::Uuid::nil()).await?;
+    change_stream(home, shard, uuid::Uuid::nil(), arm).await?;
     Ok(Merged { handoff, adopted, ended })
+}
+
+pub(crate) async fn change_stream(
+    home: &Arc<Home>, shard: ShardId, database: Uuid, arm: Option<&crate::multi::home::PlacementArm>,
+) -> Result<crate::Bound> {
+    match arm {
+        Some(arm) => arm.change_stream(shard, database).await,
+        None => home.change_stream(shard, database).await,
+    }
 }
 
 /// Disposes of every database home prepared and never named in a `Stream` (SHARD-v1 §9 split step 1): a home that

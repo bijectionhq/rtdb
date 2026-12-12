@@ -23,7 +23,7 @@ async fn staged(shards: u32) -> (Database, Arc<MemoryShardDatabases>, BTreeMap<S
         let first = 0x40 * u8::try_from(shard).unwrap();
         database.home.place(vec![quarter(first)], ShardId(shard), 1).await.unwrap();
         let port = crate::multi::own::own_log::stream_to_own(
-            &database.home, ShardId(shard), Arc::clone(&databases) as Arc<dyn ShardDatabases>, database_of(shard),
+            &database.home, ShardId(shard), Arc::clone(&databases) as Arc<dyn ShardDatabases>, database_of(shard), None,
         ).await.unwrap();
         ports.insert(ShardId(shard), Arc::new(port));
     }
@@ -361,7 +361,7 @@ async fn a_receiver_prepared_and_never_placed_holds_nothing_and_is_selected_for_
 
     // Streamed, and still unplaced: the receiver's writer refuses to carry slots, append `Adopted` or re-admit files.
     let port = Arc::new(crate::multi::own::own_log::stream_to_own(
-        &database.home, ShardId(3), Arc::clone(&databases) as Arc<dyn ShardDatabases>, database_of(3),
+        &database.home, ShardId(3), Arc::clone(&databases) as Arc<dyn ShardDatabases>, database_of(3), None,
     ).await.unwrap());
     let mut three = database.writer_on(ShardId(3), 1, Arc::clone(&port) as Arc<dyn ShardPort>).await;
     let giver = ports[&ShardId(1)].log();

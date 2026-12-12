@@ -859,6 +859,31 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_split_arms_before_rest_mutants(self):
+        for law, original, mutant in (
+            ("E14 a local split asks and waits for its Place arm before resting",
+             "pub async fn split(&mut self, giver: ShardId, receiver: ShardId, places: Vec<PlaceRange>) -> Result<Handoff> {\n"
+             "        let arm = self.request_split_arm(receiver, places).admit().await?;",
+             "pub async fn split(&mut self, giver: ShardId, receiver: ShardId, places: Vec<PlaceRange>) -> Result<Handoff> {\n"
+             "        self.rest().await?;\n        let arm = self.request_split_arm(receiver, places).admit().await?;"),
+            ("E14 a local merge asks and waits for its Place arm before resting",
+             "pub async fn merge(&mut self, shard: ShardId) -> Result<Merged> {\n"
+             "        let arm = self.request_merge_arm(shard)?.admit().await?;",
+             "pub async fn merge(&mut self, shard: ShardId) -> Result<Merged> {\n"
+             "        self.rest().await?;\n        let arm = self.request_merge_arm(shard)?.admit().await?;"),
+            ("E14 the writer returns the FIFO request to the caller before it waits",
+             "Request::Split { receiver, places } => {\n"
+             "                Answer::PlacementWaiting(core.sharded_or_refuse()?.request_split_arm(receiver, places))",
+             "Request::Split { receiver, places } => {\n"
+             "                core.sharded_or_refuse()?.rest().await?;\n"
+             "                Answer::PlacementWaiting(core.sharded_or_refuse()?.request_split_arm(receiver, places))"),
+            ("E14 Home admits the FIFO head only after checking earlier erase tickets",
+             "if state.drains.arms.first_key_value().is_some_and(|(first, _)| first == seq)\n"
+             "                    && state.drains.can_drain(*seq)",
+             "if state.drains.arms.first_key_value().is_some_and(|(first, _)| first == seq)"),
+        ):
+            self.check_rejected_replacements("split-arms-before-rest", law, original, (mutant,))
+
     def test_scoped_erase_run_join_mutants(self):
         for law, original, mutants in (
             ('E1 a matching retry joins the live coordinator run with the same authority and body',
@@ -9360,7 +9385,7 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements(shell, law, original, (replacement,))
         self.check_rejected_replacements(
             shell, "a split's receiver is built and adopts only after the Place is appended (SHARD-v2 §2)",
-            "        let handoff = split_seated(&self.home, giving, receiver, places.clone(), self.node.clone()).await?;\n",
+            "        let handoff = split_armed(&self.home, giving, receiver, self.node.clone(), arm).await?;\n",
             ("",))
         self.check_rejected_replacements(
             shell, "a split's receiver database is created empty after its Prepare and holds nothing till its Place (SHARD-v2 §2)",
@@ -9852,7 +9877,7 @@ class ShellTests(unittest.TestCase):
             ("home resumes its lanes after Prepare and holds the catalog before launching the scan (R87 §8(b))",
              "records.hold_first_split_root(self.database, epoch, root).await?;", ("",)),
             ("the split caller waits outside the writer control handler while the scan runs (R87 §8(b))",
-             "Some(scan) => Answer::SplitScanning(scan),", ("Some(scan) => { scan.await?; Answer::Started },",)),
+             "Some(scan) => Answer::SplitScanning(arm, scan),", ("Some(scan) => { scan.await?; Answer::Started },",)),
             ("the scan releases the catalog only after the snapshot work stops (R87 §8(b))",
              "let release = records.release_first_split_root(held.database, held.epoch, held.root).await;",
              ("let release = Ok(());",)),
@@ -9929,12 +9954,12 @@ class ShellTests(unittest.TestCase):
         for law, original, mutants in (
             ("the first Place of a database never appends before its registration scan completes (SHARD-v2 §5.1 X12, R56)",
              "pub async fn split(&mut self, giver: ShardId, receiver: ShardId, places: Vec<PlaceRange>) -> Result<Handoff> {\n"
-             "        while let Some(scan) = self.first_split_scan(giver, receiver, &places).await? {\n            scan.finished().await?;\n        }",
+             "        let arm = self.request_split_arm(receiver, places).admit().await?;\n        while let Some(scan) = self.first_split_scan(giver, receiver, arm.places()).await? {\n            scan.finished().await?;\n        }",
              ("pub async fn split(&mut self, giver: ShardId, receiver: ShardId, places: Vec<PlaceRange>) -> Result<Handoff> {",)),
             ("a first split to another node registers home's rows between its Prepare and its seating Place (SHARD-v2 §5.1 X12, R56)",
-             "pool: Option<&rtdb_store::register::Pool>,\n    ) -> Result<Handoff> {\n"
-             "        while let Some(scan) = self.first_split_scan(giver, receiver, &places).await? {\n            scan.finished().await?;\n        }",
-             ("pool: Option<&rtdb_store::register::Pool>,\n    ) -> Result<Handoff> {",)),
+             "&mut self, giver: ShardId, receiver: ShardId, places: Vec<PlaceRange>, node: &str,\n    ) -> Result<Handoff> {\n"
+             "        let arm = self.request_split_arm(receiver, places).admit().await?;\n        while let Some(scan) = self.first_split_scan(giver, receiver, arm.places()).await? {\n            scan.finished().await?;\n        }",
+             ("&mut self, giver: ShardId, receiver: ShardId, places: Vec<PlaceRange>, node: &str,\n    ) -> Result<Handoff> {",)),
             ("the first split and every outstanding scan range come from home (R87 §8(b), R56 X12)",
              "if giver != ShardId::HOME || receiver == ShardId::HOME || receiver.0 >= self.factory.shards().get() {",
              ("if receiver == ShardId::HOME || receiver.0 >= self.factory.shards().get() {",)),
@@ -11275,16 +11300,16 @@ class ShellTests(unittest.TestCase):
              "if shard == ShardId::HOME || node.is_empty() || !self.epochs.contains_key(&shard.0) {",
              "if node.is_empty() {"),
             ("a split seats the receiver's writer in the Place that gives it its ranges",
-             "home.place_seated(places.clone(), receiver, epoch, seat.to_owned())", "home.place(places.clone(), receiver, epoch)"),
+             "arm.place(epoch, Some(seat.to_owned()))", "arm.place(epoch, None)"),
             ("a failover seats the successor's node in the Place that bumps the epoch",
              "home.fence(shard, node.clone())", "home.fence(shard, None)"),
             ("a seated Place is the one record that carries the seat",
              "self.place_record(places, shard, epoch, Some(seat), true).await", "self.place_record(places, shard, epoch, None, true).await"),
             ("a split that runs here seats its receiver on this node in its Place",
-             "split_seated(&self.home, giving, receiver, places.clone(), self.node.clone())",
-             "split_seated(&self.home, giving, receiver, places.clone(), None)"),
+             "split_armed(&self.home, giving, receiver, self.node.clone(), arm)",
+             "split_armed(&self.home, giving, receiver, None, arm)"),
             ("a split to another node is home's side of the receiver's birth, then the seating Place",
-             "prepare_own(&self.home, receiver, self.own.as_ref(), self.database).await?;\n",
+             "prepare_own_stream(&self.home, receiver, self.own.as_ref(), self.database, Some(arm)).await?;\n",
              ""),
             ("a node starts exactly the shards placement seats on it: a wake skips the ones seated elsewhere",
              "if sharded.runs_elsewhere(&placement, shard) {\n                continue;\n            }\n", ""),
@@ -11293,7 +11318,7 @@ class ShellTests(unittest.TestCase):
             ("a wake seats every unseated shard on its own node before it starts any",
              "let placement = sharded.seat_unseated().await?;", "let placement = home.placement();"),
             ("a merge of a shard seated on another node is driven from home, not folded in process",
-             "if pending || self.sharded_or_refuse()?.seated_elsewhere(shard) {\n            return self.merge_shard_remote(shard).await;\n        }\n", ""),
+             "if sharded.needs_remote_merge(shard, &placement) {\n        drop(arm);\n        return core.merge_shard_remote(shard).await;\n    }\n", ""),
             ("a merge driven from home runs the one remote merge over home's log and writer",
              "merge_remote(&home, log.as_ref(), home_writer, own.as_ref()", "merge_own_remote(&home, log.as_ref(), home_writer, own.as_ref()"),
             ("seating an unseated shard moves nothing: its own places and epoch with the seat, once",
@@ -11423,16 +11448,16 @@ class ShellTests(unittest.TestCase):
         shell = "shard-remote-run"
         self.check_rejected_replacements(
             shell, "a remote split records the seat intent before its Place and stops if the append fails",
-            "seating.record(receiver, named, seat, epoch).await?;\n    }\n    let Bound { through, .. } = home.place_seated(places.clone(), receiver, epoch, seat.to_owned()).await?;",
-            ("let Bound { through, .. } = home.place_seated(places.clone(), receiver, epoch, seat.to_owned()).await?;\n    if let Some(seating) = seating {\n        seating.record(receiver, named, seat, epoch).await?;\n    }",
-             "let _ = seating.record(receiver, named, seat, epoch).await;\n    }\n    let Bound { through, .. } = home.place_seated(places.clone(), receiver, epoch, seat.to_owned()).await?;"))
+            "seating.record(receiver, named, seat, epoch).await?;\n    }\n    let Bound { through, .. } = arm.place(epoch, Some(seat.to_owned())).await?;",
+            ("let Bound { through, .. } = arm.place(epoch, Some(seat.to_owned())).await?;\n    if let Some(seating) = seating {\n        seating.record(receiver, named, seat, epoch).await?;\n    }",
+             "let _ = seating.record(receiver, named, seat, epoch).await;\n    }\n    let Bound { through, .. } = arm.place(epoch, Some(seat.to_owned())).await?;"))
         self.check_rejected_replacements(
             shell, "a remote failover records the successor's seat intent under the next epoch before the takeover and fence",
             "seating.record(shard, placement.ranges_of(shard), successor, next).await?;\n    }\n    let log = databases.take_over(database).await?;",
             ("let log = databases.take_over(database).await?;\n    if let (Some(seating), Some(successor)) = (seating, node.as_deref()) {\n        seating.record(shard, placement.ranges_of(shard), successor, next).await?;\n    }",))
         for law, path, original, replacement in (
             ("a split to another node goes through the seat journal when the node has one",
-             "rust/crates/shard/src/multi/sharded.rs", "places, node, seating).await?", "places, node, None).await?"),
+             "rust/crates/shard/src/multi/sharded.rs", "node, seating, arm).await?", "node, None, arm).await?"),
             ("a writer opened by the node carries the node's seat journal",
              "rust/crates/writer/src/opener.rs", "plane: self.ports.plane.clone().unwrap_or_else(|| Arc::new(crate::multi::plane::NoPlane)),", "plane: Arc::new(crate::multi::plane::NoPlane),"),
             ("the node's writers record remote seat intents in the pool's private journal",
@@ -12057,8 +12082,8 @@ class ShellTests(unittest.TestCase):
             (law5, 'let anchor = request.anchor.anchor_cell();', 'let anchor = request.anchor.cells().first();'),
             (law6, '{ self.flush_shard(giver).await?.frontier };\n        let database',
              '{ Version(0) };\n        let database'),
-            (law7, '        let giving = self.writers.get_mut(&giver).ok_or_else(|| invalid("No writer of that shard runs here"))?;\n        let base = giving.head().clone();\n        let handoff = split_seated(&self.home, giving, receiver, places.clone(), self.node.clone()).await?;',
-             '        let giving = self.writers.get_mut(&giver).ok_or_else(|| invalid("No writer of that shard runs here"))?;\n        let handoff = split_seated(&self.home, giving, receiver, places.clone(), self.node.clone()).await?;\n        let base = self.writers.get(&giver).ok_or_else(|| invalid("giver"))?.head().clone();'),
+            (law7, '        let giving = self.writers.get_mut(&giver).ok_or_else(|| invalid("No writer of that shard runs here"))?;\n        let base = giving.head().clone();\n        let handoff = split_armed(&self.home, giving, receiver, self.node.clone(), arm).await?;',
+             '        let giving = self.writers.get_mut(&giver).ok_or_else(|| invalid("No writer of that shard runs here"))?;\n        let handoff = split_armed(&self.home, giving, receiver, self.node.clone(), arm).await?;\n        let base = self.writers.get(&giver).ok_or_else(|| invalid("giver"))?.head().clone();'),
             (law8, 'split_receiver_base(&base, catalog_id(self.database, receiver), places)?;\n        let durable = TransactState::new(base, Arc::clone(&self.memory));\n        let parts = self.own_parts(',
              'split_receiver_base(&base, catalog_id(self.database, giver), places)?;\n        let durable = TransactState::new(base, Arc::clone(&self.memory));\n        let mut writer = ShardWriter::new(self.parts('),
             (law9, '&handoff, &mut writer, frontier, self.limits.unpublished_bytes,',
@@ -13138,8 +13163,8 @@ class ShellTests(unittest.TestCase):
             (merge, "giver_root.frontier, handoff.place",
              "Version(0), handoff.place"),
             ("the merge ends the giver after its Adopted and appends Stream nil, and disposes of no database: P2′ keeps the giver (SHARD-v2 R60 P1 §4)",
-             "    home.change_stream(shard, uuid::Uuid::nil()).await?;\n    Ok(Merged { handoff, adopted, ended })",
-             "    home.change_stream(shard, uuid::Uuid::nil()).await?;\n    port.database();\n    Ok(Merged { handoff, adopted, ended })"),
+             "    change_stream(home, shard, uuid::Uuid::nil(), arm).await?;\n    Ok(Merged { handoff, adopted, ended })",
+             "    change_stream(home, shard, uuid::Uuid::nil(), arm).await?;\n    port.database();\n    Ok(Merged { handoff, adopted, ended })"),
             ("a failover takes the own database over before home's fence",
              "let log = databases.take_over(database).await?;", "let log = databases.open(database).await?;"),
             ("only a prepared database no Stream names is disposed of",
@@ -14143,7 +14168,7 @@ class ShellTests(unittest.TestCase):
              '    if home.restoring_cut().is_none() {\n'
              '        home_writer.fold_merged_blocks(handoff.place, shard).await?;\n    }\n',
              '    let ended = retire(giver, home_writer)?;\n'
-             '    home.change_stream(shard, uuid::Uuid::nil()).await?;\n'),
+             '    change_stream(home, shard, uuid::Uuid::nil(), arm).await?;\n'),
             (remote,
              '        if !home_writer.composed(handoff.place) {\n'
              '            return Err(invalid("The giver\'s root leaves the root of roots only once home\'s catalog composed the merge"));\n        }\n',
@@ -16186,7 +16211,7 @@ class ShellTests(unittest.TestCase):
             ("a split's receiver root, listed in the root of roots, holds the carries before its Adopted is appended (SHARD-v2 ix-guard, R28, V8)",
              "        if carried {\n", ("        if false {\n",)),
             ("a merge into home flushes through the catalog flush before it appends its Adopted (SHARD-v2 ix-guard, R28, V8)",
-             "root, unpublished, Some(&self.flush))", ("root, unpublished, None)",)),
+             "root, unpublished, Some(&self.flush), arm)", ("root, unpublished, None, arm)",)),
             ("a merge driven from home flushes through the catalog flush before it appends its Adopted (SHARD-v2 ix-guard, R28, V8)",
              "unpublished, Some(&sharded.flush))", ("unpublished, None)",)),
         ):
@@ -26016,10 +26041,7 @@ class ShellTests(unittest.TestCase):
     def test_r87_escrow_folds_before_split_place(self):
         fold = "    giver.fold_own_headroom().await?;\n"
         place = (
-            "    let Bound { through, .. } = match seat {\n"
-            "        Some(seat) => home.place_seated(places.clone(), receiver, epoch, seat).await?,\n"
-            "        None => home.place(places.clone(), receiver, epoch).await?,\n"
-            "    };\n"
+            "    let Bound { through, .. } = arm.place(epoch, seat).await?;\n"
             "    giver.catch_up().await?;\n"
         )
         self.check_rejected_replacements(
@@ -26034,7 +26056,7 @@ class ShellTests(unittest.TestCase):
             "    if let Some(seating) = seating {\n"
             "        seating.record(receiver, named, seat, epoch).await?;\n"
             "    }\n"
-            "    let Bound { through, .. } = home.place_seated(places.clone(), receiver, epoch, seat.to_owned()).await?;\n"
+            "    let Bound { through, .. } = arm.place(epoch, Some(seat.to_owned())).await?;\n"
         )
         self.check_rejected_replacements(
             "escrow-fold-split-before-place",
@@ -26128,7 +26150,9 @@ class ShellTests(unittest.TestCase):
             ("a successful merge reply requires durable stream retirement (R60 P1, R87 §2.7.3)",
              "merged.shard() == shard && merged.ended().is_some()", ("merged.shard() == shard",)),
             ("a pending merge reopens its giver's durable stream even if its old writer ran locally (R87 §2.7.3)",
-             "if pending || self.sharded_or_refuse()?.seated_elsewhere(shard) {", ("if self.sharded_or_refuse()?.seated_elsewhere(shard) {",)),
+             "self.seated_elsewhere(shard) || placement.stream_of(shard).and_then(|stream| placement.merged_stream(stream.database()))\n"
+             "            .is_some_and(|merge| merge.ended().is_none())",
+             ("self.seated_elsewhere(shard)",)),
             ("a replayed pending merge does not require the initial root listing again (R60 P1, R87 §2.7.3)",
              "if placement.stream_of(giver).is_some() && placement.merged_stream(database).is_none() {",
              ("if placement.stream_of(giver).is_some() {",)),

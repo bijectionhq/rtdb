@@ -20,7 +20,7 @@ async fn staged(shards: u32) -> (Database, Arc<MemoryShardDatabases>, BTreeMap<S
         let first = 0x40 * u8::try_from(shard).unwrap();
         database.home.place(vec![quarter(first)], ShardId(shard), 1).await.unwrap();
         let port = crate::multi::own::own_log::stream_to_own(
-            &database.home, ShardId(shard), Arc::clone(&databases) as Arc<dyn ShardDatabases>, database_of(shard),
+            &database.home, ShardId(shard), Arc::clone(&databases) as Arc<dyn ShardDatabases>, database_of(shard), None,
         ).await.unwrap();
         ports.insert(ShardId(shard), Arc::new(port));
     }

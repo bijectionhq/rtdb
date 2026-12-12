@@ -281,6 +281,8 @@ Rebound in place (same law, new code): `first-split.json` (the node's and each s
 | A20-P intake | MOVED | Requested arms share their sequence source with erase tickets and test AC before draining. An admitted drain still completes independently of later reservation growth. |
 | T2 and T4 | MOVED | AskEraseTurn answers a repeated independent key out of its own memo. The range-grant call chain is separate. |
 | E1, E5, E9, E11 and E13 | Added | `erase-run-joins`, `erase-park-fifo`, `ticket-lapse` and `turn-budget-survives-park` bind the Home ticket transitions. |
+| E.14 | Added | `split-arms-before-rest` binds shared FIFO admission before lane rest and the writer's continuation. |
+| SHARD-v2 §2 and §5.1, R4, R28, R59 and R60 P1 | MOVED by R87 E.14 | `receiver-placed`, `first-split`, `db-references`, `shard-runtime`, `shard-kept-totals`, `shard-seat`, `shard-remote-run`, `r88-split-seat` and `escrow-fold-split-before-place` follow the admitted handoff. The existing scan, merge retirement, park, loss and tenancy bindings follow the same record sites. |
 
 ## Scoped erase allocation (R87 step 1, §2.10-E)
 

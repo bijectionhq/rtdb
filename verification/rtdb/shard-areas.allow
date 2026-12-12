@@ -17,13 +17,12 @@ owner/owner_jobs.rs	ShardedCore	1
 owner/owner_jobs.rs	multi	2
 owner/owner_jobs.rs	owner_horizon	2
 owner/plane.rs	GuardKeys	1
-owner/plane.rs	Handoff	6
+owner/plane.rs	Handoff	5
 owner/plane.rs	JobsReport	4
 owner/plane.rs	LogShardDatabases	3
 owner/plane.rs	MarkVector	2
 owner/plane.rs	Marks	6
 owner/plane.rs	MergeCore	1
-owner/plane.rs	Merged	3
 owner/plane.rs	OwnDbCore	1
 owner/plane.rs	OwnerLoss	3
 owner/plane.rs	RestoredShards	6
@@ -34,7 +33,7 @@ owner/plane.rs	SeatIntents	2
 owner/plane.rs	SeatedCore	1
 owner/plane.rs	SeatedFactory	2
 owner/plane.rs	ShardServing	2
-owner/plane.rs	Sharded	8
+owner/plane.rs	Sharded	6
 owner/plane.rs	ShardedCore	1
 owner/plane.rs	WriterShards	2
 owner/plane.rs	compose_successor	1

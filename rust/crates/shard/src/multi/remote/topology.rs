@@ -94,6 +94,13 @@ pub(crate) async fn refuse_disposed(home: &Home, databases: &dyn ShardDatabases,
 /// the placement and answers its database, as long as that database still exists; one disposed of, or never created, is
 /// left to its disposal and a new `Prepare` names a new database. Answers the receiver's database.
 pub async fn prepare_own(home: &Arc<Home>, shard: ShardId, databases: &dyn ShardDatabases, home_database: Uuid) -> Result<Uuid> {
+    prepare_own_stream(home, shard, databases, home_database, None).await
+}
+
+pub(crate) async fn prepare_own_stream(
+    home: &Arc<Home>, shard: ShardId, databases: &dyn ShardDatabases, home_database: Uuid,
+    arm: Option<&crate::multi::home::PlacementArm>,
+) -> Result<Uuid> {
     if shard == ShardId::HOME {
         return Err(invalid("Home's stream is its own database's log"));
     }
@@ -116,7 +123,7 @@ pub async fn prepare_own(home: &Arc<Home>, shard: ShardId, databases: &dyn Shard
         databases.create(database).await?;
     }
     home.ensure_lease().await?;
-    home.change_stream(shard, database).await?;
+    crate::multi::own::own_log::change_stream(home, shard, database, arm).await?;
     Ok(database)
 }
 
@@ -203,6 +210,15 @@ pub async fn split_remote(
     home: &Arc<Home>, home_log: &dyn StreamTail, giving: &mut ShardWriter, receiver: ShardId, places: Vec<PlaceRange>, seat: &str,
     seating: Option<Seating<'_>>,
 ) -> Result<Handoff> {
+    let arm = home.request_placement(receiver, places).admit().await?;
+    split_remote_armed(home, home_log, giving, receiver, seat, seating, &arm).await
+}
+
+pub(crate) async fn split_remote_armed(
+    home: &Arc<Home>, home_log: &dyn StreamTail, giving: &mut ShardWriter, receiver: ShardId, seat: &str,
+    seating: Option<Seating<'_>>, arm: &crate::multi::home::PlacementArm,
+) -> Result<Handoff> {
+    let places = arm.places().to_vec();
     let giver = giving.shard();
     let placement = home.placement();
     let named: Vec<PlacedRange> = places.iter().map(PlacedRange::from).collect();
@@ -223,7 +239,7 @@ pub async fn split_remote(
     if let Some(seating) = seating {
         seating.record(receiver, named, seat, epoch).await?;
     }
-    let Bound { through, .. } = home.place_seated(places.clone(), receiver, epoch, seat.to_owned()).await?;
+    let Bound { through, .. } = arm.place(epoch, Some(seat.to_owned())).await?;
     Ok(Handoff { giver, receiver, places, epoch, place: through })
 }
 

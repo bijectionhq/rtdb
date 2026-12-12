@@ -12,9 +12,9 @@
 //!   most [`REROUTES`](crate::REROUTES) times.
 //! - A flush flushes every shard into its own catalog and home publishes the root of roots listing them; the trim
 //!   gate of each shard records its roots, and a shard whose own frames exceed `U` is flushed once a lane signals it.
-//! - Split, merge, failover, park, fork and restore run the topology's functions over the writers at rest: each first
-//!   stops every lane between two batches ([`Sharded::rest`]), and the next dispatch, or the pipeline's next turn,
-//!   starts them again over the queues they left ([`Sharded::resume`]).
+//! - Split and local merge wait for their Home placement arm with the lanes running.
+//!   The handoff runs over writers at rest ([`Sharded::rest`]), and the next dispatch or pipeline turn starts them
+//!   again over the queues they left ([`Sharded::resume`]).
 //!
 //! A shard's grant waits on home, never on the pipeline or on another shard's task, so nothing here waits on itself. At
 //! N = 1 nothing here is built.
@@ -40,15 +40,18 @@ use rtdb_fold_persisted::persisted::history::ForkFrom;
 use rtdb_writer::{ComposedChild, ShardedPoint, WriterCore, flush::Publications};
 use crate::{multi::lane::{Job, Lane, Queue, Routes, Work}, owner::reply::Reply};
 use crate::multi::first_split::{HeldScanRoot, RunningScan, ScanWait, ScanWork};
-use crate::multi::own::own_log::stage_adoption;
+use crate::multi::home::{PlacementArm, PlacementRequest};
+use crate::multi::own::own_log::{merge_own_armed, stage_adoption};
+use crate::multi::remote::topology::{prepare_own_stream, split_remote_armed};
+use crate::multi::topology::{place_range, split_armed};
 use crate::owner::runtime::{RuntimeCore as _, ShardFactory};
 use crate::multi::own::own_db::OwnDbCore as _;
 use crate::{
     Bound, CatalogFlush, FailedOver, Handoff, Home, HomeLog, Merged, OwnLogPort, SegmentHomeLog, ShardDatabases, ShardFlush,
     ShardPort, ShardReads, ShardRequest, ShardWriter, ShardWriterParts, UnpublishedGate, birth_head, birth_listings,
     birth_owner_databases, child_catalog,
-    appended_split, merged_at, dispose_prepared, fail_over_own, merge_own_into_home, own_tail, parks_as_one, prepare_own,
-    roots_for_fork, split_remote, split_seated, merge_remote, DatabaseHeads, HomeView, StreamTail,
+    appended_split, merged_at, dispose_prepared, fail_over_own, own_tail, parks_as_one,
+    roots_for_fork, merge_remote, DatabaseHeads, HomeView, StreamTail,
 };
 
 #[path = "../owner/owner_jobs.rs"]
@@ -59,6 +62,7 @@ mod text_sampling;
 pub(crate) use publication::GuardKeys;
 pub(crate) mod restore;
 mod retention;
+mod topology_control;
 mod roots;
 mod custody;
 mod loss;
@@ -543,9 +547,20 @@ impl Sharded {
     /// and flushes; the giver flushes again, and home publishes the root of roots listing both. Answers the handoff;
     /// the receiver's database is its port's ([`Sharded::own_port`]).
     pub async fn split(&mut self, giver: ShardId, receiver: ShardId, places: Vec<PlaceRange>) -> Result<Handoff> {
-        while let Some(scan) = self.first_split_scan(giver, receiver, &places).await? {
+        let arm = self.request_split_arm(receiver, places).admit().await?;
+        while let Some(scan) = self.first_split_scan(giver, receiver, arm.places()).await? {
             scan.finished().await?;
         }
+        self.finish_split(giver, receiver, &arm).await
+    }
+
+    pub(crate) fn request_split_arm(&mut self, receiver: ShardId, places: Vec<PlaceRange>) -> PlacementRequest {
+        self.resume();
+        self.home.request_placement(receiver, places)
+    }
+
+    async fn finish_split(&mut self, giver: ShardId, receiver: ShardId, arm: &PlacementArm) -> Result<Handoff> {
+        let places = arm.places().to_vec();
         let databases = Arc::clone(&self.own);
         self.rest().await?;
         // A repeat of a split that ran answers the handoff its `Place` made (an act is repeated after a lost reply).
@@ -567,16 +582,15 @@ impl Sharded {
         // gives the stream back, which retires the database for its disposal to be driven (SHARD-v2 §2), and this split
         // starts over with a database of its own.
         if self.home.placement().epoch(receiver).is_none() && self.home.placement().stream_of(receiver).is_some() {
-            use rtdb_format::log_record::{Record, shard::ShardRecord};
-            self.home.change_stream(receiver, uuid::Uuid::nil()).await?;
+            arm.change_stream(receiver, uuid::Uuid::nil()).await?;
         }
-        let port = Arc::new(crate::multi::own::own_log::stream_to_own(&self.home, receiver, databases, database).await?);
+        let port = Arc::new(crate::multi::own::own_log::stream_to_own(&self.home, receiver, databases, database, Some(arm)).await?);
         // The receiver's base lists the giver's files by reference: its reference to the giver's own database stands before the
         // `Place` (SHARD-v2 R60 P1 §6).
         crate::multi::own::own_log::refer_to_giver(&self.home, self.own.as_ref(), giver, Some(database)).await?;
         let giving = self.writers.get_mut(&giver).ok_or_else(|| invalid("No writer of that shard runs here"))?;
         let base = giving.head().clone();
-        let handoff = split_seated(&self.home, giving, receiver, places.clone(), self.node.clone()).await?;
+        let handoff = split_armed(&self.home, giving, receiver, self.node.clone(), arm).await?;
         let base = super::topology::split_receiver_base(&base, catalog_id(self.database, receiver), places)?;
         let durable = TransactState::new(base, Arc::clone(&self.memory));
         let parts = self.own_parts(receiver, handoff.epoch, durable, frontier, &port)?;
@@ -729,16 +743,17 @@ impl Sharded {
     pub async fn split_to_node(
         &mut self, giver: ShardId, receiver: ShardId, places: Vec<PlaceRange>, node: &str,
     ) -> Result<Handoff> {
-        self.split_to_pool(giver, receiver, places, node, None).await
+        let arm = self.request_split_arm(receiver, places).admit().await?;
+        while let Some(scan) = self.first_split_scan(giver, receiver, arm.places()).await? {
+            scan.finished().await?;
+        }
+        self.split_to_pool(giver, receiver, node, None, &arm).await
     }
 
     async fn split_to_pool(
-        &mut self, giver: ShardId, receiver: ShardId, places: Vec<PlaceRange>, node: &str,
-        pool: Option<&rtdb_store::register::Pool>,
+        &mut self, giver: ShardId, receiver: ShardId, node: &str,
+        pool: Option<&rtdb_store::register::Pool>, arm: &PlacementArm,
     ) -> Result<Handoff> {
-        while let Some(scan) = self.first_split_scan(giver, receiver, &places).await? {
-            scan.finished().await?;
-        }
         self.rest().await?;
         if receiver.0 >= self.factory.shards().get() || self.writers.contains_key(&receiver) {
             return Err(invalid("A split gives places to a configured shard that runs no writer here"));
@@ -748,13 +763,13 @@ impl Sharded {
         }
         // The giver's tail the receiver adopts stays at most `U`: it flushes first, as a split here does.
         if giver == ShardId::HOME { self.publish().await?; } else { self.flush_shard(giver).await?; }
-        let database = prepare_own(&self.home, receiver, self.own.as_ref(), self.database).await?;
+        let database = prepare_own_stream(&self.home, receiver, self.own.as_ref(), self.database, Some(arm)).await?;
         // The receiver's base lists the giver's files by reference: its reference to the giver's own database stands before the
         // `Place` (SHARD-v2 R60 P1 §6).
         crate::multi::own::own_log::refer_to_giver(&self.home, self.own.as_ref(), giver, Some(database)).await?;
         let seating = self.seat_intents.as_deref().map(|intents| crate::Seating { intents, database: self.database, pool });
         let giving = self.writers.get_mut(&giver).ok_or_else(|| invalid("No writer of that shard runs here"))?;
-        let handoff = split_remote(&self.home, self.log.as_ref(), giving, receiver, places, node, seating).await?;
+        let handoff = split_remote_armed(&self.home, self.log.as_ref(), giving, receiver, node, seating, arm).await?;
         giving.catch_up().await?;
         self.publish().await?;
         self.serve_seated_elsewhere();
@@ -1091,8 +1106,31 @@ impl Sharded {
     /// refused partway after its `Place` ends the giver's writer here; its committed frames stay in its own database, and a
     /// failover reopens it, and the merge asked again rolls forward.
     pub async fn merge(&mut self, shard: ShardId) -> Result<Merged> {
+        let arm = self.request_merge_arm(shard)?.admit().await?;
+        self.finish_merge(shard, &arm).await
+    }
+
+    pub(crate) fn needs_remote_merge(&self, shard: ShardId, placement: &ShardPlacement) -> bool {
+        self.seated_elsewhere(shard) || placement.stream_of(shard).and_then(|stream| placement.merged_stream(stream.database()))
+            .is_some_and(|merge| merge.ended().is_none())
+    }
+
+    pub(crate) fn request_merge_arm(&mut self, shard: ShardId) -> Result<PlacementRequest> {
         if shard == ShardId::HOME {
             return Err(invalid("Home never merges into another shard"));
+        }
+        if !self.writers.contains_key(&shard) && !self.lanes.contains_key(&shard) {
+            return Err(invalid("No writer of that shard runs here"));
+        }
+        let places = self.home.placement().ranges_of(shard).iter().map(place_range).collect();
+        self.resume();
+        Ok(self.home.request_placement(ShardId::HOME, places))
+    }
+
+    async fn finish_merge(&mut self, shard: ShardId, arm: &PlacementArm) -> Result<Merged> {
+        let placement = self.home.placement();
+        if placement.ranges_of(shard).iter().map(place_range).ne(arm.places().iter().cloned()) {
+            return Err(invalid("A merge moves the giver's current places"));
         }
         self.rest().await?;
         self.root_for_merge(shard).await?;
@@ -1107,7 +1145,7 @@ impl Sharded {
         // The giver's places fold into home's by `Place`, its tail copied, and its database is retired, disposed of once P2′ holds.
         let port = self.own_ports.remove(&shard).ok_or_else(|| invalid("No database of its own holds the shard's stream"))?;
         let unpublished = self.limits.unpublished_bytes;
-        let merged = merge_own_into_home(&self.home, &port, self.own.as_ref(), giver, home_writer, root, unpublished, Some(&self.flush)).await?;
+        let merged = merge_own_armed(&self.home, &port, self.own.as_ref(), giver, home_writer, root, unpublished, Some(&self.flush), arm).await?;
         self.publish().await?;
         Ok(merged)
     }
@@ -1147,12 +1185,12 @@ impl Sharded {
     /// its `Place` and is retired, disposed of once P2′ holds ([`merge_own_into_home`]).
     pub async fn merge_for_park(&mut self) -> Result<Vec<Merged>> {
         self.invalidate_first_split_scan().await;
-        self.rest().await?;
         let shards: Vec<ShardId> = self.own_ports.keys().copied().collect();
         let mut merged = Vec::with_capacity(shards.len());
         for shard in shards {
             merged.push(self.merge(shard).await?);
         }
+        self.rest().await?;
         let home_writer = self.writers.get(&ShardId::HOME).ok_or_else(|| invalid("Home's writer runs while shards do"))?;
         parks_as_one(&self.home, home_writer)?;
         if !self.home.placement().is_absent() {
@@ -2126,47 +2164,11 @@ impl ShardedCore for WriterCore {
     async fn split_shard(
         &mut self, giver: ShardId, receiver: ShardId, places: Vec<PlaceRange>, node: Option<String>,
     ) -> Result<Handoff> {
-        // A split carries the staged parts of the cells it moves on a ground this writer supplies for it (SHARD-v2 R57 §7).
-        let ground = self.staging_ground().ok();
-        let sharded = self.sharded_or_refuse()?;
-        sharded.staging = ground;
-        if let Some(recorded) = sharded.placement().seat_of(receiver).map(str::to_owned) {
-            if node.as_ref().is_some_and(|requested| *requested != recorded) {
-                return Err(invalid("A repeated split names the seat its Place recorded"));
-            }
-            if sharded.node.as_deref() == Some(recorded.as_str()) {
-                return sharded.split(giver, receiver, places).await;
-            }
-            return sharded.split_to_node(giver, receiver, places, &recorded).await;
+        let arm = self.sharded_or_refuse()?.request_split_arm(receiver, places).admit().await?;
+        while let Some(scan) = self.split_scan_wait(giver, receiver, arm.places()).await? {
+            scan.await?;
         }
-        if let Some(intents) = &sharded.seat_intents
-            && let Some(pending) = intents.split_receiver(sharded.database, receiver).await?
-        {
-            if node.as_deref().is_some_and(|requested| requested != pending.node) {
-                return Err(invalid("The split already recorded another receiver seat"));
-            }
-            return sharded.split_to_pool(giver, receiver, places, &pending.node, Some(&pending.pool)).await;
-        }
-        if let Some(candidates_port) = &sharded.seat_candidates {
-            let mut candidates = candidates_port.split_receivers().await?;
-            candidates.retain(|candidate| node.as_deref().is_none_or(|requested| candidate.node == requested));
-            let key = format!("{}/{}", sharded.database, receiver.0);
-            let selected = rtdb_value::rendezvous::rank(b"rtdb.shard.split-seat.v1", &key, &candidates, |candidate| candidate.node.as_str()).into_iter().next()
-                .ok_or_else(|| match node {
-                    Some(_) => Anomaly::from_code(rtdb_log::errors::LOG_SCOPE,
-                        "The requested seat is not a live node in an open pool of the source class and storage domain"),
-                    None => Anomaly::from_code(crate::errors::SEAT_NO_CANDIDATE,
-                        "No live node in an open pool of the source class and storage domain can seat the split receiver"),
-                })?;
-            if selected.pool == candidates_port.source_pool() && sharded.node.as_deref() == Some(selected.node.as_str()) {
-                return sharded.split(giver, receiver, places).await;
-            }
-            return sharded.split_to_pool(giver, receiver, places, &selected.node, Some(&selected.pool)).await;
-        }
-        match node.filter(|node| sharded.node.as_deref() != Some(node.as_str())) {
-            Some(node) => sharded.split_to_node(giver, receiver, places, &node).await,
-            None => sharded.split(giver, receiver, places).await,
-        }
+        finish_split_shard(self, giver, receiver, node, arm).await
     }
 
     async fn merge_shard(&mut self, shard: ShardId) -> Result<Merged> {
@@ -2174,20 +2176,14 @@ impl ShardedCore for WriterCore {
     }
 
     async fn merge_shard_back(&mut self, shard: ShardId) -> Result<Version> {
-        let placement = self.sharded_or_refuse()?.placement();
-        if let Some(done) = merged_at(&placement, shard) {
-            return Ok(done);
-        }
-        let pending = placement.stream_of(shard).and_then(|stream| placement.merged_stream(stream.database()))
-            .is_some_and(|merge| merge.ended().is_none());
-        // A merge brings the giver's staged parts back to home on a ground this writer supplies for it (SHARD-v2 R57 §7).
-        let ground = self.staging_ground().ok();
-        self.sharded_or_refuse()?.staging = ground;
-        // A pending merge reopens the giver's durable stream even when its old writer used to run here.
-        if pending || self.sharded_or_refuse()?.seated_elsewhere(shard) {
-            return self.merge_shard_remote(shard).await;
-        }
-        self.merge_shard(shard).await.map(|merged| merged.handoff.place)
+        let sharded = self.sharded_or_refuse()?;
+        let placement = sharded.placement();
+        let arm = if merged_at(&placement, shard).is_some() || sharded.needs_remote_merge(shard, &placement) {
+            None
+        } else {
+            Some(sharded.request_merge_arm(shard)?.admit().await?)
+        };
+        finish_merge_shard(self, shard, arm).await
     }
 
     async fn merge_shard_remote(&mut self, shard: ShardId) -> Result<Version> {
@@ -2196,6 +2192,9 @@ impl ShardedCore for WriterCore {
         let sharded = self.sharded_or_refuse()?;
         if shard == ShardId::HOME || sharded.writers.contains_key(&shard) || sharded.lanes.contains_key(&shard) {
             return Err(invalid("A merge driven from home is of a shard whose writer runs on another node"));
+        }
+        if sharded.home.placement_requested() {
+            return Err(Anomaly::from_code(crate::errors::PLACE_DRAINING, "A remote merge waits for the pending placement"));
         }
         sharded.rest().await?;
         let database = sharded.home.placement().stream_of(shard).map(|own| own.database())
@@ -2282,6 +2281,9 @@ impl ShardedCore for WriterCore {
     }
 
     async fn merge_shards_for_park(&mut self) -> Result<()> {
+        if self.sharded_or_refuse()?.home.placement_requested() {
+            return Err(Anomaly::from_code(rtdb_writer::errors::PARK_UNSETTLED, "Parking waits for the pending placement"));
+        }
         let writer_epoch = self.seated_authority().ok_or_else(rtdb_log::no_writer)?;
         // Once the runtime is dropped, the single writer cannot resolve an owed shard erasure.
         self.erasure_work().refresh_ledgers_now().await?;
@@ -2302,6 +2304,75 @@ impl ShardedCore for WriterCore {
         self.refresh().await?;
         self.writes().install_writer(writer_epoch)
     }
+}
+
+pub(crate) async fn finish_split_shard(
+    core: &mut WriterCore, giver: ShardId, receiver: ShardId, node: Option<String>, arm: PlacementArm,
+) -> Result<Handoff> {
+    let ground = core.staging_ground().ok();
+    let sharded = core.sharded_or_refuse()?;
+    if !arm.belongs_to(sharded.home()) {
+        return Err(crate::stale("The split arm belongs to an earlier Home"));
+    }
+    sharded.staging = ground;
+    if let Some(recorded) = sharded.placement().seat_of(receiver).map(str::to_owned) {
+        if node.as_ref().is_some_and(|requested| *requested != recorded) {
+            return Err(invalid("A repeated split names the seat its Place recorded"));
+        }
+        if sharded.node.as_deref() == Some(recorded.as_str()) {
+            return sharded.finish_split(giver, receiver, &arm).await;
+        }
+        return sharded.split_to_pool(giver, receiver, &recorded, None, &arm).await;
+    }
+    if let Some(intents) = &sharded.seat_intents
+        && let Some(pending) = intents.split_receiver(sharded.database, receiver).await?
+    {
+        if node.as_deref().is_some_and(|requested| requested != pending.node) {
+            return Err(invalid("The split already recorded another receiver seat"));
+        }
+        return sharded.split_to_pool(giver, receiver, &pending.node, Some(&pending.pool), &arm).await;
+    }
+    if let Some(candidates_port) = &sharded.seat_candidates {
+        let mut candidates = candidates_port.split_receivers().await?;
+        candidates.retain(|candidate| node.as_deref().is_none_or(|requested| candidate.node == requested));
+        let key = format!("{}/{}", sharded.database, receiver.0);
+        let selected = rtdb_value::rendezvous::rank(b"rtdb.shard.split-seat.v1", &key, &candidates, |candidate| candidate.node.as_str()).into_iter().next()
+            .ok_or_else(|| match node {
+                Some(_) => Anomaly::from_code(rtdb_log::errors::LOG_SCOPE,
+                    "The requested seat is not a live node in an open pool of the source class and storage domain"),
+                None => Anomaly::from_code(crate::errors::SEAT_NO_CANDIDATE,
+                    "No live node in an open pool of the source class and storage domain can seat the split receiver"),
+            })?;
+        if selected.pool == candidates_port.source_pool() && sharded.node.as_deref() == Some(selected.node.as_str()) {
+            return sharded.finish_split(giver, receiver, &arm).await;
+        }
+        return sharded.split_to_pool(giver, receiver, &selected.node, Some(&selected.pool), &arm).await;
+    }
+    match node.filter(|node| sharded.node.as_deref() != Some(node.as_str())) {
+        Some(node) => sharded.split_to_pool(giver, receiver, &node, None, &arm).await,
+        None => sharded.finish_split(giver, receiver, &arm).await,
+    }
+}
+
+pub(crate) async fn finish_merge_shard(core: &mut WriterCore, shard: ShardId, arm: Option<PlacementArm>) -> Result<Version> {
+    let placement = core.sharded_or_refuse()?.placement();
+    if let Some(done) = merged_at(&placement, shard) {
+        return Ok(done);
+    }
+    // A merge brings the giver's staged parts back to home on a ground this writer supplies for it (SHARD-v2 R57 §7).
+    let ground = core.staging_ground().ok();
+    core.sharded_or_refuse()?.staging = ground;
+    // A pending merge reopens the giver's durable stream even when its old writer used to run here.
+    let sharded = core.sharded_or_refuse()?;
+    if sharded.needs_remote_merge(shard, &placement) {
+        drop(arm);
+        return core.merge_shard_remote(shard).await;
+    }
+    let arm = arm.ok_or_else(|| invalid("A local merge requires its Home placement arm"))?;
+    if !arm.belongs_to(sharded.home()) {
+        return Err(crate::stale("The merge arm belongs to an earlier Home"));
+    }
+    sharded.finish_merge(shard, &arm).await.map(|merged| merged.handoff.place)
 }
 
 /// Whether the own log of a shard is due a trim below `root` (SHARD-v1 §8 "Trim, stage 2"), the one floor computation home's

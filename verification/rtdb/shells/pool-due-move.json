@@ -147,7 +147,7 @@
         "rust/crates/shard/src/multi/sharded.rs"
       ],
       "require": {
-        "a sharded database parks only through merge_for_park, which checks it parks as one": "merged\\.push\\(self\\.merge\\(shard\\)\\.await\\?\\);\\s*\\}\\s*let home_writer = [^\\n]*;\\s*parks_as_one\\(&self\\.home, home_writer\\)\\?;"
+        "a sharded database parks only through merge_for_park, which checks it parks as one": "merged\\.push\\(self\\.merge\\(shard\\)\\.await\\?\\);\\s*\\}\\s*self\\.rest\\(\\)\\.await\\?;\\s*let home_writer = [^\\n]*;\\s*parks_as_one\\(&self\\.home, home_writer\\)\\?;"
       }
     }
   ]

@@ -200,6 +200,7 @@ Lending resumes after the parent has zero debt and more than one eighth of its m
 | K12 | Derived erases use the Home lane and the same turn and attempt protocol. |
 | PO-1, PO-2, PO-3 and N = 1 | Placed-only freeze qualifiers use their lazy admission family. The path requires scoped registration. |
 
-The local split, split-to-pool and merge entry points still rest their lanes before requesting the topology arm.
-That rest withdraws a parked ticket and requeues the caller, so a topology operation at that boundary can overtake an earlier parked erase.
-Enforcing turn priority there requires requesting the arm while the lanes can still finish its predecessors, before the operation borrows the writers for the handoff.
+Local split, split-to-pool and merge request their Place arm from Home before borrowing any lane (R87 E.14).
+The control request returns the FIFO wait to its caller, so the writer continues dispatching writes and earlier parked erases can complete.
+Home grants a versionless position for the handoff.
+Stream preparation, the Place, and any merge detachment drain and settle their own records under that position.

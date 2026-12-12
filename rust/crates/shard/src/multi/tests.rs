@@ -169,7 +169,7 @@ impl Database {
             return Arc::clone(port) as Arc<dyn ShardPort>;
         }
         let port = Arc::new(crate::multi::own::own_log::stream_to_own(
-            &self.home, shard, Arc::clone(&self.databases) as Arc<dyn ShardDatabases>, shard_database(shard),
+            &self.home, shard, Arc::clone(&self.databases) as Arc<dyn ShardDatabases>, shard_database(shard), None,
         ).await.unwrap());
         self.ports.lock().unwrap_or_else(|error| error.into_inner()).insert(shard, Arc::clone(&port));
         port as Arc<dyn ShardPort>

@@ -1,0 +1,26 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/shard/src/multi/sharded.rs"],
+      "require": {
+        "E14 a local split asks and waits for its Place arm before resting": "pub async fn split\\([^\\n]*\\n\\s*let arm = self\\.request_split_arm\\(receiver, places\\)\\.admit\\(\\)\\.await\\?;[\\s\\S]*?self\\.finish_split\\(giver, receiver, &arm\\)\\.await",
+        "E14 a split to another node asks and waits for its Place arm before resting": "pub async fn split_to_node\\([^{}]*\\{\\s*let arm = self\\.request_split_arm\\(receiver, places\\)\\.admit\\(\\)\\.await\\?;[\\s\\S]*?self\\.split_to_pool\\(giver, receiver, node, None, &arm\\)\\.await",
+        "E14 a local merge asks and waits for its Place arm before resting": "pub async fn merge\\([^\\n]*\\n\\s*let arm = self\\.request_merge_arm\\(shard\\)\\?\\.admit\\(\\)\\.await\\?;\\s*self\\.finish_merge\\(shard, &arm\\)\\.await"
+      }
+    },
+    {
+      "paths": ["rust/crates/shard/src/multi/sharded/topology_control.rs"],
+      "require": {
+        "E14 the writer returns the FIFO request to the caller before it waits": "Request::Split \\{ receiver, places \\} => \\{\\s*Answer::PlacementWaiting\\(core\\.sharded_or_refuse\\(\\)\\?\\.request_split_arm\\(receiver, places\\)\\)\\s*\\}",
+        "E14 a split continuation carries the granted Place arm back to the writer": "let mut arm = request\\.admit\\(\\)\\.await\\?;\\s*loop \\{\\s*let request = Request::FinishSplit \\{ giver, receiver, node: node\\.clone\\(\\), arm \\};",
+        "E14 a local merge continuation carries the granted Place arm back to the writer": "Answer::PlacementWaiting\\(request\\) => \\{\\s*let arm = request\\.admit\\(\\)\\.await\\?;\\s*match ask\\(writer, Request::FinishMerge \\{ shard, arm \\}\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/shard/src/multi/home/drains.rs"],
+      "require": {
+        "E14 Home admits the FIFO head only after checking earlier erase tickets": "if state\\.drains\\.arms\\.first_key_value\\(\\)\\.is_some_and\\(\\|\\(first, _\\)\\| first == seq\\)\\s*&& state\\.drains\\.can_drain\\(\\*seq\\)\\s*\\{\\s*state\\.drains\\.arms\\.get_mut\\(seq\\)\\.expect\\(\"the FIFO head is registered\"\\)\\.stage = Stage::Admitted;"
+      }
+    }
+  ]
+}

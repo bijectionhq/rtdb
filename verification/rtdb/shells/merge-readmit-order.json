@@ -5,7 +5,7 @@
         "rust/crates/shard/src/multi/own/own_log.rs"
       ],
       "require": {
-        "the own merge ends the giver only once home's catalog composed the merge (SHARD-v2 R60 P1)": "^[ \\t]*if\\s*!home_writer\\.composed\\(handoff\\.place\\)\\s*\\{\\s*return\\s+Err\\(Anomaly::from_code\\(crate::errors::TOPOLOGY_INVALID,[^;]*;\\s*\\}\\s*if\\s+home\\.restoring_cut\\(\\)\\.is_none\\(\\)\\s*\\{\\s*home_writer\\.fold_merged_blocks\\(handoff\\.place,\\s*shard\\)\\.await\\?;\\s*\\}\\s*let\\s+ended\\s*=\\s*retire\\(giver,\\s*home_writer\\)\\?;\\s*home\\.change_stream\\(shard,\\s*uuid::Uuid::nil\\(\\)\\)\\.await\\?;"
+        "the own merge ends the giver only once home's catalog composed the merge (SHARD-v2 R60 P1)": "^[ \\t]*if\\s*!home_writer\\.composed\\(handoff\\.place\\)\\s*\\{\\s*return\\s+Err\\(Anomaly::from_code\\(crate::errors::TOPOLOGY_INVALID,[^;]*;\\s*\\}\\s*if\\s+home\\.restoring_cut\\(\\)\\.is_none\\(\\)\\s*\\{\\s*home_writer\\.fold_merged_blocks\\(handoff\\.place,\\s*shard\\)\\.await\\?;\\s*\\}\\s*let\\s+ended\\s*=\\s*retire\\(giver,\\s*home_writer\\)\\?;\\s*change_stream\\(home,\\s*shard,\\s*uuid::Uuid::nil\\(\\),\\s*arm\\)\\.await\\?;"
       }
     },
     {

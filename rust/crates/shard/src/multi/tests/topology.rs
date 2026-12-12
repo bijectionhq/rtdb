@@ -788,7 +788,7 @@ async fn an_own_merge_crashed_between_its_place_and_its_adopted_rolls_forward_wh
     assert!(database.databases.live(shard_database(ShardId(1))));
 
     let merged = crate::multi::own::own_log::finish_merge_own(
-        &database.home, &port, one, &mut home, giver_root, u64::MAX, handoff.clone(), None).await.unwrap();
+        &database.home, &port, one, &mut home, giver_root, u64::MAX, handoff.clone(), None, None).await.unwrap();
     assert!(home.composed(handoff.place), "the repeat composes the giver's root at its Adopted");
     assert!(home.head().catalog().pending_merges().is_empty());
     assert!(merged.adopted.is_some(), "and appends the one Adopted");

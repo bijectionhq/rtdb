@@ -294,7 +294,7 @@ impl Sharded {
         let home_writer = self.writers.get_mut(&ShardId::HOME).ok_or_else(|| invalid("Home's writer runs while shards do"))?;
         // The giver's staged parts come back to home on the ground the writer supplied for this operation (SHARD-v2 R57 §7).
         home_writer.supply_staging(self.staging.clone());
-        crate::multi::own::own_log::finish_merge_own(&self.home, &port, giver, home_writer, root, unpublished, handoff, Some(&self.flush)).await?;
+        crate::multi::own::own_log::finish_merge_own(&self.home, &port, giver, home_writer, root, unpublished, handoff, Some(&self.flush), None).await?;
         self.publish().await?;
         Ok(())
     }

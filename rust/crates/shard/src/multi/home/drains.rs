@@ -7,7 +7,7 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_fold_persisted::history::{DbHead, PlacedRange, ShardPlacement};
-use rtdb_format::log_record::{Record, shard::{ShardId, ShardRecord}};
+use rtdb_format::log_record::{Record, shard::{PlaceRange, ShardId, ShardRecord}};
 use rtdb_typed::fence::FenceIncarnation;
 use rtdb_value::{cell::{Cell, CellMask}, coord::Version, error::{Anomaly, Result}};
 
@@ -40,8 +40,15 @@ struct Arm {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Stage {
     Requested,
+    Admitted,
     Draining,
-    Armed(Version),
+    Armed { version: Version, retained: bool },
+}
+
+impl Stage {
+    fn blocks_xact(self) -> bool {
+        matches!(self, Self::Draining | Self::Armed { .. })
+    }
 }
 
 impl Drains {
@@ -55,15 +62,21 @@ impl Drains {
     }
 
     pub(super) fn any_draining_or_armed(&self) -> bool {
-        self.arms.values().any(|arm| arm.stage != Stage::Requested)
+        self.arms.values().any(|arm| arm.stage.blocks_xact())
     }
 
     pub(super) fn blocks_xact(&self, participants: &BTreeSet<ShardId>) -> bool {
-        self.arms.values().any(|arm| arm.stage != Stage::Requested && !arm.parties.is_disjoint(participants))
+        self.arms.values().any(|arm| arm.stage.blocks_xact() && !arm.parties.is_disjoint(participants))
     }
 
     pub(super) fn settle(&mut self, version: Version) {
-        self.arms.retain(|_, arm| arm.stage != Stage::Armed(version));
+        self.arms.retain(|_, arm| match arm.stage {
+            Stage::Armed { version: armed, retained } if armed == version => {
+                arm.stage = Stage::Admitted;
+                retained
+            }
+            _ => true,
+        });
     }
 
 }
@@ -83,7 +96,11 @@ struct PendingArm {
 impl Drop for PendingArm {
     fn drop(&mut self) {
         let mut state = self.home.lock();
-        if state.drains.arms.get(&self.seq).is_some_and(|arm| !matches!(arm.stage, Stage::Armed(_))) {
+        if let Some(arm) = state.drains.arms.get_mut(&self.seq) {
+            if let Stage::Armed { retained, .. } = &mut arm.stage {
+                *retained = false;
+                return;
+            }
             state.drains.arms.remove(&self.seq);
             state.refresh_erase_turns();
             self.home.globals_committed.send_modify(|count| *count = count.wrapping_add(1));
@@ -129,43 +146,119 @@ impl Home {
         self.begin_placement(Record::Shard(ShardRecord::Stream { shard, database })).await?.commit().await
     }
 
+    /// Takes a ticket from the same sequence as scoped erases, before borrowing a writer.
+    pub(crate) fn request_placement(self: &Arc<Self>, receiver: ShardId, places: Vec<PlaceRange>) -> PlacementRequest {
+        let mut state = self.lock();
+        let placement = state.meta.shard_placement().clone();
+        let seq = state.drains.request(receiver, places.iter().map(PlacedRange::from).collect(), &placement);
+        self.globals_committed.send_modify(|count| *count = count.wrapping_add(1));
+        PlacementRequest { pending: PendingArm { home: Arc::clone(self), seq }, receiver, places }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn placement_request_count(&self) -> usize {
+        self.lock().drains.arms.len()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn erase_turn_status(&self, run: ErasePlan) -> Option<EraseTurnAnswer> {
+        self.lock().drains.erase_turn_status(run)
+    }
+
+    pub(crate) fn placement_requested(&self) -> bool {
+        !self.lock().drains.arms.is_empty()
+    }
+
     /// Requests a versionless drain and takes the version only after its parties are quiescent.
     pub(in crate::multi) async fn begin_placement(self: &Arc<Self>, record: Record) -> Result<PendingGlobal> {
-        let mut committed = self.globals_committed.subscribe();
-        let pending = {
-            let mut state = self.lock();
-            let placement = state.meta.shard_placement().clone();
-            let (receiver, ranges) = match &record {
-                Record::Shard(ShardRecord::Place { places, shard, .. }) => {
-                    (*shard, places.iter().map(PlacedRange::from).collect())
-                }
-                Record::Shard(ShardRecord::Stream { shard, .. }) => (*shard, Vec::new()),
-                _ => return Err(Anomaly::from_code(crate::errors::TOPOLOGY_INVALID, "A placement arm requires Place or Stream")),
-            };
-            let seq = state.drains.request(receiver, ranges, &placement);
-            PendingArm { home: Arc::clone(self), seq }
+        let (receiver, places) = match &record {
+            Record::Shard(ShardRecord::Place { places, shard, .. }) => (*shard, places.clone()),
+            Record::Shard(ShardRecord::Stream { shard, .. }) => (*shard, Vec::new()),
+            _ => return Err(Anomaly::from_code(crate::errors::TOPOLOGY_INVALID, "A placement arm requires Place or Stream")),
         };
+        let arm = self.request_placement(receiver, places).admit().await?;
+        arm.begin(record).await
+    }
+}
+
+pub(crate) struct PlacementRequest {
+    pending: PendingArm,
+    receiver: ShardId,
+    places: Vec<PlaceRange>,
+}
+
+impl PlacementRequest {
+    pub(crate) async fn admit(self) -> Result<PlacementArm> {
+        let PendingArm { home, seq } = &self.pending;
+        let mut committed = home.globals_committed.subscribe();
+        loop {
+            let expiry = {
+                let mut state = home.lock();
+                state.refresh_erase_turns();
+                if state.drains.arms.first_key_value().is_some_and(|(first, _)| first == seq)
+                    && state.drains.can_drain(*seq)
+                {
+                    state.drains.arms.get_mut(seq).expect("the FIFO head is registered").stage = Stage::Admitted;
+                    break;
+                }
+                state.drains.next_expiry()
+            };
+            tokio::select! {
+                changed = committed.changed() => if changed.is_err() { return Err(home_slot_held()); },
+                () = async { tokio::time::sleep_until(expiry.expect("erase turn has an expiry")).await }, if expiry.is_some() => {},
+            }
+        }
+        Ok(PlacementArm { request: self })
+    }
+}
+
+/// A granted FIFO position. It keeps its priority across stream preparation and
+/// adoption, while each topology record drains and takes a version separately.
+pub(crate) struct PlacementArm {
+    request: PlacementRequest,
+}
+
+impl PlacementArm {
+    pub(crate) fn belongs_to(&self, home: &Arc<Home>) -> bool {
+        Arc::ptr_eq(&self.request.pending.home, home)
+    }
+
+    pub(crate) fn places(&self) -> &[PlaceRange] {
+        &self.request.places
+    }
+
+    pub(crate) async fn place(&self, epoch: u64, seat: Option<String>) -> Result<crate::Bound> {
+        let home = &self.request.pending.home;
+        home.admit_shard_schemas().await?;
+        self.begin(Record::Shard(ShardRecord::Place {
+            places: self.request.places.clone(), shard: self.request.receiver, epoch, seat,
+        })).await?.commit().await
+    }
+
+    pub(crate) async fn change_stream(&self, shard: ShardId, database: uuid::Uuid) -> Result<crate::Bound> {
+        let PendingArm { home, seq } = &self.request.pending;
+        if !home.lock().drains.arms[seq].parties.contains(&shard) {
+            return Err(Anomaly::from_code(crate::errors::TOPOLOGY_INVALID, "A stream change must belong to its placement arm"));
+        }
+        self.begin(Record::Shard(ShardRecord::Stream { shard, database })).await?.commit().await
+    }
+
+    async fn begin(&self, record: Record) -> Result<PendingGlobal> {
+        let PendingArm { home, seq } = &self.request.pending;
+        let mut committed = home.globals_committed.subscribe();
         loop {
             let begun = 'arm: {
-                let mut state = self.lock();
-                state.refresh_erase_turns();
-                if state.drains.arms.first_key_value().is_none_or(|(seq, _)| *seq != pending.seq)
-                    || !state.drains.can_drain(pending.seq)
-                {
-                    break 'arm None;
-                }
-                let placement = state.meta.shard_placement().clone();
-                let arm = state.drains.arms.get_mut(&pending.seq).expect("the pending arm is registered");
-                let starting = arm.stage == Stage::Requested;
-                if starting {
-                    arm.update_parties(&placement);
-                    arm.stage = Stage::Draining;
+                let mut state = home.lock();
+                let arm = state.drains.arms.get_mut(seq).expect("the placement arm is registered");
+                match arm.stage {
+                    Stage::Admitted => arm.stage = Stage::Draining,
+                    Stage::Draining => {}
+                    Stage::Requested | Stage::Armed { .. } => {
+                        return Err(Anomaly::from_code(crate::errors::TOPOLOGY_INVALID,
+                            "A topology record requires the admitted arm and a settled previous record"));
+                    }
                 }
                 let parties = arm.parties.clone();
-                if starting {
-                    state.refresh_erase_turns();
-                    self.globals_committed.send_modify(|count| *count = count.wrapping_add(1));
-                }
                 if let Some(shard) = state.xacts.unreachable_for_drain(&parties, &state.unreachable) {
                     return Err(loss::unreachable(shard));
                 }
@@ -176,11 +269,11 @@ impl Home {
                 // V6′ gates the moving owners after allocation. Home stays a drain party
                 // through settlement while its plain stream may continue taking grants.
                 let reach = Reach::Shards(parties.into_iter().filter(|party| *party != ShardId::HOME).collect());
-                let begun = self.take_global(&mut state, record.clone(), rtdb_history::Entry::default(), Some(reach));
+                let begun = home.take_global(&mut state, record.clone(), rtdb_history::Entry::default(), Some(reach));
                 match begun {
                     Ok(pending_global) => {
-                        state.drains.arms.get_mut(&pending.seq).expect("the pending arm is registered").stage =
-                            Stage::Armed(pending_global.version());
+                        state.drains.arms.get_mut(seq).expect("the placement arm is registered").stage =
+                            Stage::Armed { version: pending_global.version(), retained: true };
                         Some(Ok(pending_global))
                     }
                     Err(error) if own::is_lease_due(&error) => None,
@@ -190,10 +283,8 @@ impl Home {
             if let Some(begun) = begun {
                 return begun;
             }
-            let expiry = self.lock().drains.next_expiry();
-            tokio::select! {
-                changed = committed.changed() => if changed.is_err() { return Err(home_slot_held()); },
-                () = async { tokio::time::sleep_until(expiry.expect("erase turn has an expiry")).await }, if expiry.is_some() => {},
+            if committed.changed().await.is_err() {
+                return Err(home_slot_held());
             }
         }
     }

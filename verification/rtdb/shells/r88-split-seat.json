@@ -11,8 +11,8 @@
     {
       "paths": ["rust/crates/shard/src/multi/sharded.rs"],
       "require": {
-        "an interrupted split recovers its recorded receiver before it chooses one": "intents\\.split_receiver\\(sharded\\.database, receiver\\)\\.await\\?[\\s\\S]*?sharded\\.split_to_pool\\(giver, receiver, places, &pending\\.node, Some\\(&pending\\.pool\\)\\)",
-        "the split ranks eligible nodes before recording the receiver pool": "candidates_port\\.split_receivers\\(\\)\\.await\\?[\\s\\S]*?rtdb_value::rendezvous::rank\\(b\"rtdb\\.shard\\.split-seat\\.v1\", &key, &candidates, \\|candidate\\| candidate\\.node\\.as_str\\(\\)\\)[\\s\\S]*?sharded\\.split_to_pool\\(giver, receiver, places, &selected\\.node, Some\\(&selected\\.pool\\)\\)"
+        "an interrupted split recovers its recorded receiver before it chooses one": "intents\\.split_receiver\\(sharded\\.database, receiver\\)\\.await\\?[\\s\\S]*?sharded\\.split_to_pool\\(giver, receiver, &pending\\.node, Some\\(&pending\\.pool\\), &arm\\)",
+        "the split ranks eligible nodes before recording the receiver pool": "candidates_port\\.split_receivers\\(\\)\\.await\\?[\\s\\S]*?rtdb_value::rendezvous::rank\\(b\"rtdb\\.shard\\.split-seat\\.v1\", &key, &candidates, \\|candidate\\| candidate\\.node\\.as_str\\(\\)\\)[\\s\\S]*?sharded\\.split_to_pool\\(giver, receiver, &selected\\.node, Some\\(&selected\\.pool\\), &arm\\)"
       }
     },
     {

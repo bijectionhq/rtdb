@@ -10,10 +10,10 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/plane.rs"
+        "rust/crates/shard/src/multi/sharded/topology_control.rs"
       ],
       "require": {
-        "the split caller waits outside the writer control handler while the scan runs (R87 §8(b))": "core\\.split_scan_wait\\(giver, receiver, &places\\)\\.await\\? \\{\\s*Some\\(scan\\) => Answer::SplitScanning\\(scan\\),[\\s\\S]*?match ask\\(self, request\\)\\.await\\? \\{\\s*Answer::Split\\(handoff\\) => return Ok\\(handoff\\),\\s*Answer::SplitScanning\\(scan\\) => scan\\.await\\?"
+        "the split caller waits outside the writer control handler while the scan runs (R87 §8(b))": "core\\.split_scan_wait\\(giver, receiver, arm\\.places\\(\\)\\)\\.await\\? \\{\\s*Some\\(scan\\) => Answer::SplitScanning\\(arm, scan\\),[\\s\\S]*?match ask\\(writer, request\\)\\.await\\? \\{\\s*Answer::Split\\(handoff\\) => return Ok\\(handoff\\),\\s*Answer::SplitScanning\\(admitted, scan\\) => \\{\\s*scan\\.await\\?;\\s*arm = admitted;"
       }
     },
     {
