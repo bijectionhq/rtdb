@@ -34,7 +34,7 @@
         "rust/crates/shard/src/owner/writer/cross.rs"
       ],
       "require": {
-        "SP1′ the scoped writer requires even metadata-only tenancy participants": "let before = Version\\(tx\\.receipt\\(\\)\\.basis\\.position\\(\\)\\.saturating_sub\\(1\\)\\);\\s*let mut tenancy = tx\\.metadata\\(\\)\\.tenancy_edits\\(\\)\\.map\\(\\|edits\\| edits\\.owner_copies\\(&placement, before\\)\\)[\\s\\S]*?\\|\\| edits\\.is_some\\(\\) \\|\\| share\\.effects\\(\\)[\\s\\S]*?if !participants\\.contains\\(&shard\\) \\{\\s*missed\\.insert\\(shard\\);[\\s\\S]*?shares\\.push\\(\\(shard, share\\.with_owner_tenancy\\(edits\\)\\)\\);"
+        "SP1′ the scoped writer requires even metadata-only tenancy participants": "let before = Version\\(tx\\.receipt\\(\\)\\.basis\\.position\\(\\)\\.saturating_sub\\(1\\)\\);\\s*let mut tenancy = tx\\.metadata\\(\\)\\.tenancy_edits\\(\\)\\.map\\(\\|edits\\| edits\\.owner_copies\\(&placement, before\\)\\)[\\s\\S]*?\\|\\| edits\\.is_some\\(\\) \\|\\| share\\.effects\\(\\)[\\s\\S]*?if !participants\\.contains\\(&shard\\) \\{\\s*missed\\.insert\\(shard\\);[\\s\\S]*?shares\\.push\\(\\(shard, share\\.with_owner_tenancy\\(edits\\)\\.retain_owner_counter_edit\\(shard\\)\\)\\);"
       }
     },
     {

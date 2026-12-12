@@ -63,7 +63,7 @@
         "rust/crates/shard/src/owner/writer.rs"
       ],
       "forbid": {
-        "no static share of U: the even split is deleted, one mechanism remains (SHARD-v2 R59, from R60 item 6)": "owner_count|admit_within|fn\\s+share_of\\(u:|share:\\s+AtomicU64"
+        "no static share of U: the even split is deleted, one mechanism remains (SHARD-v2 R59, from R60 item 6)": "owner_count(?!er_(?:settlement|edit)\\b)|admit_within|fn\\s+share_of\\(u:|share:\\s+AtomicU64"
       }
     },
     {

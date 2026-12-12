@@ -9046,11 +9046,11 @@ class ShellTests(unittest.TestCase):
             (admitted, "Self::Restricted { visibility, .. } => Some(visibility),", "Self::Restricted { .. } => None,"),
             (ready, "let visibility = request.visibility();", "let visibility = None;"),
             ("a shard writer's batch decision reads under the caller's visibility (SHARD-v2 §4)",
-             "WriteContext::new(FEATURES, claims, None)\n                        .with_visibility(ready.visibility).with_typed_places(typed_places).with_single_shard(self.shard);",
-             "WriteContext::new(FEATURES, claims, None).with_typed_places(typed_places).with_single_shard(self.shard);"),
+             "WriteContext::new(FEATURES, claims, None)\n                        .with_visibility(ready.visibility).with_typed_places(typed_places).with_single_shard(self.shard)",
+             "WriteContext::new(FEATURES, claims, None).with_typed_places(typed_places).with_single_shard(self.shard)"),
             ("a cross-shard coordinator's decision, which reads every other shard at v - 1, reads under the caller's visibility (SHARD-v2 §4)",
-             "WriteContext::new(FEATURES, claims, None)\n                    .with_visibility(ready.visibility).with_typed_places(typed_places).with_binding_xact(self.shard, participants);",
-             "WriteContext::new(FEATURES, claims, None).with_typed_places(typed_places).with_binding_xact(self.shard, participants);"),
+             "WriteContext::new(FEATURES, claims, None)\n                    .with_visibility(ready.visibility).with_typed_places(typed_places).with_binding_xact(self.shard, participants)\n                    .with_counter_epoch(rtdb_value::coord::WriterEpoch(self.epoch));",
+             "WriteContext::new(FEATURES, claims, None).with_typed_places(typed_places).with_binding_xact(self.shard, participants)\n                    .with_counter_epoch(rtdb_value::coord::WriterEpoch(self.epoch));"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -14004,7 +14004,8 @@ class ShellTests(unittest.TestCase):
             ("the shares partition the decision's effects by owner, the coordinator always keeps one, and a share outside the participants is a miss",
              "|| edits.is_some() || share.effects()", "|| share.effects()"),
             ("the shares partition the decision's effects by owner, the coordinator always keeps one, and a share outside the participants is a miss",
-             "shares.push((shard, share.with_owner_tenancy(edits)));", "shares.push((shard, share));"),
+             "shares.push((shard, share.with_owner_tenancy(edits).retain_owner_counter_edit(shard)));",
+             "shares.push((shard, share.retain_owner_counter_edit(shard)));"),
             (outcome, "(Ok(()), Ok(())) => (XactOutcome::Commit,", "(Ok(()), _) => (XactOutcome::Commit,"),
             (outcome, "Ok(Decided::Writes { shares, receipt }) => match (answered, timed) {",
              "Ok(Decided::Writes { shares, receipt }) => match (Ok::<(), Anomaly>(()), timed) {"),
