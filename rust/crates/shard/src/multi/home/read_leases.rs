@@ -21,30 +21,13 @@
 //! Leases are home's memory: a resumed home holds none, and a reader's next renewal is refused, so a reader never
 //! trusts a lease home lost. The clock is an argument everywhere, so a test ticks it without sleeping.
 
-use std::{collections::{BTreeMap, BTreeSet}, time::{Duration, Instant}};
+use std::{collections::{BTreeMap, BTreeSet}, time::Instant};
 
 use rtdb_fold_persisted::history::RaisedFloor;
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_value::{coord::Version, error::{Anomaly, Result}};
 
-use crate::ReadLeaseGrant;
-
-/// How long a lease lives past the last call that named it.
-pub const READ_LEASE_TTL: Duration = Duration::from_secs(30);
-
-/// Operational assumption for elapsed monotonic time on a predecessor seat (1000 ppm).
-const MAX_CLOCK_RATE_DRIFT: u128 = 1_000;
-/// Scheduling margin for the successor's retention wait.
-const RESEAT_TRIM_MARGIN: Duration = Duration::from_millis(50);
-
-pub(crate) const RESEAT_TRIM_WAIT: Duration = Duration::from_nanos(
-    (READ_LEASE_TTL.as_nanos()
-        + (READ_LEASE_TTL.as_nanos() * MAX_CLOCK_RATE_DRIFT).div_ceil(1_000_000)
-        + RESEAT_TRIM_MARGIN.as_nanos()) as u64,
-);
-
-/// The longest a lease lives from the call that took it, whatever renews it.
-pub const READ_LEASE_MAX: Duration = Duration::from_secs(600);
+use crate::{ReadLeaseGrant, multi::reads::owner_leases::{READ_LEASE_MAX, READ_LEASE_TTL}};
 
 #[derive(Debug)]
 struct Lease {
@@ -135,6 +118,8 @@ fn lapsed(id: u64) -> Anomaly {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use super::*;
 
     fn shards(ids: &[u32]) -> BTreeSet<ShardId> { ids.iter().map(|id| ShardId(*id)).collect() }

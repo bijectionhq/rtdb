@@ -45,7 +45,7 @@ mod test_support;
 
 use std::sync::Arc;
 
-pub use multi::home::{ATTACH_TTL, Attached, FLOOR_WAIT, FenceRead, Home, HomeResume, LEASE_MICROS, LEASE_VERSIONS, MARK_BACKSTOP, MARK_FULL_EVERY, PendingGlobal, READ_LEASE_MAX, READ_LEASE_TTL, SHARD_LEASE_DUE, STAGING_WAIT, ScopedOwed, Standing, StagingWork, TENANCY_COLOCATE_ROUNDS, TurnOrder};
+pub use multi::home::{ATTACH_TTL, Attached, FLOOR_WAIT, FenceRead, Home, HomeResume, LEASE_MICROS, LEASE_VERSIONS, MARK_BACKSTOP, MARK_FULL_EVERY, PendingGlobal, SHARD_LEASE_DUE, STAGING_WAIT, ScopedOwed, Standing, StagingWork, TENANCY_COLOCATE_ROUNDS, TurnOrder};
 pub use multi::own::own_log::{
     MemoryShardDatabases, OwnLogPort, OwnStorage, SHARD_TAIL_OVER_U, ShardDatabases, adopt_own, copied, copied_within, dispose_prepared, fail_over_own,
     merge_own_into_home, own_tail,
@@ -121,6 +121,7 @@ pub use owner::reads::change_scan::{Access, AddressEvents, Marker, address_event
 pub use owner::reads::peers::PeerReads;
 pub use owner::reads::pinned::{PinnedCut, PinnedShard, RegistryAdmission};
 pub use owner::reads::ranked::{OwnerStatistics, RankedCut, observed_epochs};
+pub use multi::reads::owner_leases::{READ_LEASE_MAX, READ_LEASE_TTL};
 pub use multi::reads::read_lease::ReadLease;
 pub use owner::reads::index_read::{IndexSections, SectionSource};
 pub use owner::reads::key_frontier::{MergedKeys, OwnerKeys, merge_key_frontiers};

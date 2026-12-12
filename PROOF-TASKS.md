@@ -5757,7 +5757,7 @@ Model reseal as replacement by an injective generation unit and prove that closi
 ### R87 X.35.3 monotonic owner lease timing
 
 - status: todo
-- files: `rust/crates/shard/src/multi/{home/read_leases.rs,reads/{owner_leases,read_lease}.rs}`, `verification/tla/OwnerReadLeaseReseat.tla`.
+- files: `rust/crates/shard/src/multi/reads/{owner_leases,read_lease}.rs`, `verification/tla/OwnerReadLeaseReseat.tla`.
 - obligation: The successor retention guard waits for the full predecessor TTL with monotonic clock-rate drift and the scheduling margin. The reader bounds the lease by request-send time even if a reply is delayed.
 - maps-to: R87 §2.5 and X.35.3, `reseat-lease-wait`, `NoRetentionWhilePredecessorMayRead`, `ReaderMeasuresFromSend`.
 - mutation-controls: trim at install, omit the rate factor or scheduling margin, count validity from receipt, renew a predecessor lease in a new epoch.

@@ -5,16 +5,10 @@
         "rust/crates/shard/src/multi/reads/owner_leases.rs"
       ],
       "require": {
+        "The predecessor TTL is thirty seconds": "const READ_LEASE_TTL: Duration = Duration::from_secs\\(30\\);",
         "A successor gives predecessor leases the full TTL and skew": "retention_after: Some\\(installed \\+ RESEAT_TRIM_WAIT\\)",
         "Retention admission refuses before the end of the wait": "if self\\.retention_after\\.is_some_and\\(\\|after\\| now < after\\) \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_writer::errors::INCOMPLETE",
-        "Trim consults the reseat wait before moving the retained frontier": "fn begin_trim\\([^\\n]*\\n\\s*self\\.require_retention_ready\\(now\\)\\?;[\\s\\S]*?self\\.retained = self\\.retained\\.max\\(frontier\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/shard/src/multi/home/read_leases.rs"
-      ],
-      "require": {
+        "Trim consults the reseat wait before moving the retained frontier": "fn begin_trim\\([^\\n]*\\n\\s*self\\.require_retention_ready\\(now\\)\\?;[\\s\\S]*?self\\.retained = self\\.retained\\.max\\(frontier\\)",
         "The reseat wait includes the full TTL, maximum clock-rate drift and scheduling margin": "const MAX_CLOCK_RATE_DRIFT: u128 = 1_000;\\s*[\\s\\S]*?const RESEAT_TRIM_MARGIN: Duration = Duration::from_millis\\(50\\);[\\s\\S]*?const RESEAT_TRIM_WAIT: Duration = Duration::from_nanos\\(\\s*\\(READ_LEASE_TTL.as_nanos\\(\\)\\s*\\+ \\(READ_LEASE_TTL.as_nanos\\(\\) \\* MAX_CLOCK_RATE_DRIFT\\).div_ceil\\(1_000_000\\)\\s*\\+ RESEAT_TRIM_MARGIN.as_nanos\\(\\)"
       }
     },

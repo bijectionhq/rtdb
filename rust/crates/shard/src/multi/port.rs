@@ -56,7 +56,7 @@ pub struct Registration {
 
 /// A pinned cut's lease on retention at home (SHARD-v2 ix-interface 2): the lease a reader holds for a shard it cannot pin in
 /// memory, which a follower or a node other than the shard's seat is. It is keyed by `id`, renewed by naming it, and expires `ttl`
-/// after the last call that named it, and never lives past the maximum from its first ([`READ_LEASE_MAX`](crate::multi::home::READ_LEASE_MAX)).
+/// after the last call that named it, and never lives past the maximum from its first ([`READ_LEASE_MAX`](crate::READ_LEASE_MAX)).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ReadLeaseGrant {
     /// What a renewal and the release name.

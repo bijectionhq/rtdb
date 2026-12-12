@@ -5,8 +5,24 @@ use std::{collections::BTreeMap, sync::Arc, time::{Duration, Instant}};
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, timestamp::Timestamp};
 use rtdb_writer::read_pins::{ReadPin, ReadPins};
 
-use crate::multi::home::{READ_LEASE_MAX, READ_LEASE_TTL, RESEAT_TRIM_WAIT};
 use crate::owner::reads::fresh::require_retained;
+
+/// How long a lease lives past the last call that named it.
+pub const READ_LEASE_TTL: Duration = Duration::from_secs(30);
+
+/// Operational assumption for elapsed monotonic time on a predecessor seat (1000 ppm).
+const MAX_CLOCK_RATE_DRIFT: u128 = 1_000;
+/// Scheduling margin for the successor's retention wait.
+const RESEAT_TRIM_MARGIN: Duration = Duration::from_millis(50);
+
+pub(crate) const RESEAT_TRIM_WAIT: Duration = Duration::from_nanos(
+    (READ_LEASE_TTL.as_nanos()
+        + (READ_LEASE_TTL.as_nanos() * MAX_CLOCK_RATE_DRIFT).div_ceil(1_000_000)
+        + RESEAT_TRIM_MARGIN.as_nanos()) as u64,
+);
+
+/// The longest a lease lives from the call that took it, whatever renews it.
+pub const READ_LEASE_MAX: Duration = Duration::from_secs(600);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct OwnerLeaseKey {

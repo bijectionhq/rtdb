@@ -106,8 +106,6 @@ pub use named_floors::FLOOR_WAIT;
 pub use mark::{ATTACH_TTL, Attached, MARK_BACKSTOP, MARK_FULL_EVERY};
 pub use own::{LEASE_MICROS, LEASE_VERSIONS, SHARD_LEASE_DUE};
 pub use cursor_holds::Standing;
-pub use read_leases::{READ_LEASE_MAX, READ_LEASE_TTL};
-pub(crate) use read_leases::RESEAT_TRIM_WAIT;
 pub use reservations::TurnOrder;
 pub use staging_mail::{STAGING_WAIT, StagingWork};
 

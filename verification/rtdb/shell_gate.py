@@ -29141,6 +29141,9 @@ class ShellTests(unittest.TestCase):
 
     def test_r87_reseated_lease_wait_counts_ttl_and_skew(self):
         for law, original, mutant in (
+            ("The predecessor TTL is thirty seconds",
+             "const READ_LEASE_TTL: Duration = Duration::from_secs(30);",
+             "const READ_LEASE_TTL: Duration = Duration::from_secs(1);"),
             ("A successor gives predecessor leases the full TTL and skew",
              "installed + RESEAT_TRIM_WAIT", "installed + READ_LEASE_TTL"),
             ("The reseat wait includes the full TTL, maximum clock-rate drift and scheduling margin",
