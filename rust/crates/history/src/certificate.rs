@@ -692,6 +692,9 @@ pub struct VerifiedTenancy {
 pub struct Verified {
     pub database: [u8; 16],
     pub version: u64,
+    pub placed_from: u64,
+    pub incarnation_lsn: Lsn,
+    pub undone: Vec<UndoneLeaf>,
     /// The exclusive cursor authenticated for a feed reply.
     pub feed_after: Option<u64>,
     pub boundary: Option<VerifiedBoundary>,
@@ -715,6 +718,7 @@ pub struct Verified {
 pub struct VerifiedBoundary {
     pub version: u64,
     pub kind: TrailKind,
+    pub first_placement: bool,
 }
 
 /// An owner's identity at the certified cut, under the trail leaf in force there.
@@ -878,7 +882,7 @@ pub fn verify_single_log_owner_cut(
     state.single_log_high = state.single_log_high.max(v);
     state.page_certificate = None;
     Ok(Verified {
-        database, version: v, feed_after, boundary: None,
+        database, version: v, placed_from: 0, incarnation_lsn: state.incarnation_lsn, undone: Vec::new(), feed_after, boundary: None,
         rows: vec![OwnerIdentity { shard: SINGLE_LOG_TILE.shard, database, epoch: 0, epoch_from: 0, fenced_through: 0 }],
         w: v, home_epoch: 0, judge_time: line_time, owners: vec![SINGLE_LOG_TILE.shard],
         owner_windows, owner_leaves: vec![SINGLE_LOG_TILE], owner_page, tenancy: Vec::new(),
@@ -1027,6 +1031,8 @@ pub fn verify(
     match kind {
         ReadKind::Head if v < state.head_watermark => return Err(Invalid::Head),
         ReadKind::FeedBoundary { after } if after.checked_add(1) != Some(v) || e_v.version != v => return Err(Invalid::Feed),
+        ReadKind::FeedBoundary { after } if v == fold.placed_from && certificate.undone.iter().any(|interval| interval.holds(*after)) =>
+            return Err(Invalid::Undone),
         ReadKind::FeedBoundary { .. } if !affects_selection(&e_v, &selection.windows) => return Err(Invalid::Feed),
         ReadKind::TenancyBoundary { after } if after.checked_add(1) != Some(v) || e_v.version != v
             || !matches!(e_v.kind, TrailKind::Tenancy { .. }) || !affects_selection(&e_v, &selection.windows) => return Err(Invalid::Tenancy),
@@ -1070,7 +1076,11 @@ pub fn verify(
     state.placed_from = Some(fold.placed_from);
     let (feed_after, boundary) = match kind {
         ReadKind::FeedBoundary { after } | ReadKind::TenancyBoundary { after } =>
-            (Some(*after), Some(VerifiedBoundary { version: e_v.version, kind: e_v.kind })),
+            (Some(*after), Some(VerifiedBoundary {
+                version: e_v.version,
+                kind: e_v.kind,
+                first_placement: e_v.version == fold.placed_from && e_v.kind == TrailKind::Place,
+            })),
         ReadKind::Feed { after } | ReadKind::OwnerPage { after, .. } => (Some(*after), None),
         _ => (None, None),
     };
@@ -1089,7 +1099,8 @@ pub fn verify(
         selection.windows.iter().any(|window| cells.overlaps(window))
     }).collect();
     Ok(Verified {
-        database, version: v, feed_after, boundary, rows,
+        database, version: v, placed_from: fold.placed_from, incarnation_lsn: fold.incarnation.marker_position(),
+        undone: certificate.undone.clone(), feed_after, boundary, rows,
         w: fold.w, home_epoch: fold.home_epoch, judge_time, owners: owners.into_iter().collect(), owner_windows, owner_leaves, owner_page, tenancy,
     })
 }

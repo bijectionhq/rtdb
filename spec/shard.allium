@@ -239,7 +239,7 @@ entity FenceIntentSeal {
 -- Due inventories verify the complete placement tiling before accepting their coverage or advancing client state.
 entity ShardedRead {
     waited_owners: Set<ShardId>
-    owners_of_named_places: Set<ShardId>
+    owners_of_read_footprint: Set<ShardId>
     certificate_verifies: Boolean
     mark_reaches_cut: Boolean
     one_authentic_seal_per_owner: Boolean
@@ -247,10 +247,11 @@ entity ShardedRead {
     fenced_evidence_owners: Set<ShardId>
 
     invariant OwnerScopedReadsWaitOnTheirOwnersOnly {
-        -- SHARD-v2 R58: a typed read of a placed table, and a change feed over whole places, wait on the owners of the places they name.
-        -- The cut is bounded by those owners' complete-through, so a stalled shard that owns none of the places holds nothing back.
+        -- SHARD-v2 R58 and recovery boundary RF1: a placed typed read waits on Home and the owners of the cells or whole places it names.
+        -- A feed over whole places waits on the owners of its named places.
+        -- The cut is bounded by the selected owners' completeness.
         -- A read that follows every place or a place family waits on every shard.
-        waited_owners == owners_of_named_places
+        waited_owners == owners_of_read_footprint
     }
 
     invariant ACutAcrossOwnersCarriesACertificate {
@@ -2105,3 +2106,10 @@ entity CheckedCutoverFloor {
 -- A Stream or Restored trail leaf before the first Place does not start a placed page.
 -- The single-log restore and retained-history admission rules still apply below the first Place.
 -- A reader at the predecessor receives only the dedicated adjacent first Place page before switching to placed owner scopes.
+-- Recovery boundary §2, MB1, MB4 and MB7.
+-- The first reader boundary is the authenticated first Place at P, immediately after the retained single-log Home frame at P minus one.
+-- The predecessor and boundary name the same database and the boundary authenticates the reader's incarnation.
+-- Neither version of the junction may be undone.
+-- The authenticated predecessor owners are exactly Home at epoch zero over the requested cells.
+-- The after owners come from the placed certificate's row identities and cell tiling.
+-- Single-log pages, the adjacent first Place boundary and subsequent placed pages form one line without a new baseline.

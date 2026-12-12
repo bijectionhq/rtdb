@@ -273,3 +273,40 @@ async fn exact_point_footprint_excludes_the_other_half_of_the_same_place() {
         std::collections::BTreeSet::from([ShardId::HOME, ShardId(2), ShardId(3)]),
     );
 }
+
+#[tokio::test]
+async fn exact_point_footprint_pins_without_the_sibling_reader_even_at_its_commit() {
+    use std::collections::BTreeSet;
+
+    let (database, registry, mut home, mut two) = quarter_owner().await;
+    let keys = two.head().snapshot().lineage_keys().clone();
+    let far = name_in(&keys, 0x80);
+    let id = id_in_half(two.head(), &far, false, 0);
+    let cell = declared_cell(two.head(), &placed().table_ref(), &rtdb_value::place::row_key(&far, &id)).number().unwrap();
+    let (handoff, mut three) = split_upper(&database, &registry, &mut two, &far).await;
+    let giver_log = own_log_of(&database, ShardId(2)).await;
+    adopt_own(&database.home, database.log.as_ref(), giver_log.as_ref(), two.head(), &handoff, &mut three, Version(0), ROOMY, None)
+        .await.unwrap().unwrap();
+    three.catch_up().await.unwrap();
+
+    let local = anchored(&two, typed(&two, 20, Vec::new(), vec![put(&far, &id)]));
+    assert!(applied(&judged(&mut two, local).await));
+    let local_at = two.head().cut().basis.version();
+    let remote = anchored(&three, typed(&three, 21, Vec::new(), vec![put(&far, &id_in_half(two.head(), &far, true, 0))]));
+    assert!(applied(&judged(&mut three, remote).await));
+    let sibling_at = three.head().cut().basis.version();
+    assert!(sibling_at > local_at);
+    drop(three);
+    home.catch_up().await.unwrap();
+    two.catch_up().await.unwrap();
+
+    let buffers = Arc::new(rtdb_unit_store::cache::BufferPool::new(Arc::clone(&database.store), 1 << 20, rtdb_effects::system::monotonic()));
+    let source = crate::SectionSource::new(buffers, rtdb_budget::memory::MemoryBudget::new(1 << 24));
+    let reads = super::reads::reads_of(&database, [home.reader(), two.reader()]);
+    for at in [local_at, sibling_at] {
+        let owners = reads.owners_of_footprint(&BTreeSet::new(), &BTreeSet::from([cell]), at).unwrap();
+        let held = reads.pin_point_cut(&owners, at, &source).await.unwrap();
+        assert_eq!(held.shards().collect::<Vec<_>>(), [ShardId::HOME, ShardId(2)]);
+        assert_eq!(Some(held.time(&source).await.unwrap()), database.home.cut_time(at));
+    }
+}

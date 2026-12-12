@@ -5089,3 +5089,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: R87 X.28 Z1, Z7, SHARD-v2 R60 A1, A2, M1, `restore-settles-holders-before-rest`.
 - mutation-controls: RestBeforeSettle, forget Home's grants, leave the lanes at rest during settlement, or leave blocked grants asleep.
 - shell classifications: MOVED — shard-restore-in-place binds the existing keyed answer and pause on both sides of the lane transition. LOST — none.
+
+### Recovery boundary first placement junction
+
+- status: todo
+- files: rust/crates/history/src/certificate.rs, rust/crates/adapter-api/src/evidence/certificate.rs, rust/crates/shard/src/multi/reads/certificate.rs
+- obligation: Show that the Home single-log prefix and the adjacent first Place certificate refine one authenticated reader line, also across an earlier in-place restore.
+  Prove the single-log watermark prevents crossing the first Place with the unplaced frame at that version.
+- maps-to: recovery boundary §2 MB1–MB7, SHARD-v2 §2 and §9, R79, R112 SF1, and the N = 1 bytes oracle.
+- mutation-controls: late single-log admission, omitted watermark, advisory placement hint, a later handoff, an undone predecessor, blanket historical refusal, ALL-only scope, an early Stream boundary, and a single-log page crossing the first Place.

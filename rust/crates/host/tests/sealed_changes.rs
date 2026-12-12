@@ -1751,3 +1751,63 @@ async fn family_subject_scan_finds_a_parked_child_binding_for_root_erasure() {
     assert!(read_parked(Some(hot.ceiling)).await.units.is_empty());
     assert!(matches!(logs.database(child_id).head().await.unwrap().value, Head::Cold(_)));
 }
+
+#[tokio::test]
+async fn first_placement_junction_opens_the_live_home_predecessor_and_the_split_window() {
+    use rtdb_adapter_api::evidence::certificate;
+    use rtdb_database::DatabaseHandle;
+    use rtdb_history::{certificate::{ClientState, ReadKind, Selection}, mark_fold::{PlacementLeaf, UndoneLeaf}};
+    use rtdb_shard::ArchiveOwnerCut;
+    use rtdb_value::{cell::CellRange, coord::Version};
+
+    let fixture = LiveOwnerFixture::new().await;
+    let archive = fixture.access.open_owner_feed_archive(&fixture.reader, "pool", fixture.database.0).await.unwrap();
+    let database = fixture.database.0.into_bytes();
+    let after = fixture.after - 1;
+    let window = CellRange { end: fixture.cells.end.map(|end| end + 1), ..fixture.cells };
+    let oid = archive.home().state().snapshot().table_entry(&table().table_ref()).unwrap().oid;
+    let selection = Selection { tables: vec![oid], windows: vec![window] };
+    let home = archive.live_owner(Version(after), &window).await.unwrap();
+    assert_eq!((home.shard.0, home.database), (0, fixture.database.0));
+    assert!(archive.live_owner(Version(fixture.after), &window).await.is_err());
+    let ArchiveOwnerCut::Boundary(edge) = archive.certify(
+        Version(after), Version(fixture.through), &selection, Some(home.shard), None, false,
+    ).await.unwrap() else { panic!("expected the first placement boundary") };
+    let mut state = ClientState::default();
+    let boundary = certificate::verify(&edge, database, fixture.after, &selection, &ReadKind::FeedBoundary { after }, &mut state).unwrap();
+    assert!(boundary.boundary.unwrap().first_placement);
+
+    let driver = rtdb_database::serving::PlacedDatabase::new(Arc::new(DatabaseHandle::open(Arc::clone(&fixture.writer))),
+        Arc::clone(&fixture.cell.memory));
+    let frame = driver.adapter_cut_frame(after).await.unwrap().unwrap();
+    let proof = rtdb_history::certificate::SealedFrame {
+        genesis: frame.witness.genesis, seal: frame.witness.seal.unwrap(),
+        opening: frame.frame.opening, path: frame.frame.path,
+    };
+    let (sealed, frame) = certificate::encode_frame(&proof).unwrap();
+    let page = proto::ReadPage {
+        cut: Some(proto::Cut {
+            database_id: database.to_vec().into(), position: after,
+            time_micros: proof.opening.header.system_time().map(|time| time.0),
+        }),
+        placed_from: Some(after),
+        evidence: Some(proto::ReadCutEvidence {
+            anchor: Some(proto::read_cut_evidence::Anchor::Record(proto::read_cut_evidence::Record {
+                frame_digest: proof.opening.header.digest().to_vec().into(),
+            })),
+            sealed: Some(sealed), frame: Some(frame), ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let before = certificate::verify_handoff_predecessor(&page, database, after, &boundary, window, &mut state).unwrap();
+    assert_eq!(before.owner_windows, [PlacementLeaf { shard: 0, start: window.start, end: window.end }]);
+    assert_eq!(before.rows.iter().map(|row| (row.shard, row.database, row.epoch)).collect::<Vec<_>>(), [(0, database, 0)]);
+    assert_eq!(state.single_log_high, after);
+    assert!(certificate::verify_handoff_predecessor(&page, database, after - 1, &boundary, window, &mut state).is_err());
+    let mut later = boundary.clone();
+    later.boundary.as_mut().unwrap().first_placement = false;
+    assert!(certificate::verify_handoff_predecessor(&page, database, after, &later, window, &mut state).is_err());
+    let mut undone = boundary;
+    undone.undone.push(UndoneLeaf { cap_version: after - 1, marker_version: after });
+    assert!(certificate::verify_handoff_predecessor(&page, database, after, &undone, window, &mut state).is_err());
+}

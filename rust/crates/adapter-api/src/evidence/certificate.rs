@@ -553,6 +553,56 @@ pub fn verify_owner_pass_cut(
     core::verify_single_log_owner_cut(&frame, database, cut.position, selection, &kind, state).map_err(Invalid::anomaly)
 }
 
+/// The owner rows and placement authenticated immediately before a handoff.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Predecessor {
+    pub rows: Vec<OwnerIdentity>,
+    pub owner_windows: Vec<rtdb_history::mark_fold::PlacementLeaf>,
+}
+
+/// Opens the predecessor read for an already verified handoff.
+pub fn verify_handoff_predecessor(
+    page: &proto::ReadPage, database: [u8; 16], after: u64, boundary: &Verified,
+    window: CellRange, state: &mut ClientState,
+) -> Result<Predecessor> {
+    let downgrade = || Invalid::Downgrade.anomaly();
+    let edge = boundary.boundary.as_ref().ok_or_else(downgrade)?;
+    if boundary.database != database || boundary.feed_after != Some(after) || edge.version != boundary.version
+        || after.checked_add(1) != Some(boundary.version)
+    {
+        return Err(downgrade());
+    }
+    if boundary.incarnation_lsn != state.incarnation_lsn {
+        return Err(Invalid::Incarnation.anomaly());
+    }
+    let cut = required(&page.cut)?;
+    if cut.database_id.as_ref() != database || cut.position != after {
+        return Err(Invalid::Malformed.anomaly());
+    }
+    let evidence = required(&page.evidence)?;
+    let verified = if evidence.certificate.is_some() {
+        let Some(Verdict::Certified(verified)) = verify_read_page(page, database, &coverage(), &ReadKind::Coverage, state)? else {
+            return Err(downgrade());
+        };
+        verified
+    } else {
+        if !edge.first_placement || after.checked_add(1) != Some(boundary.placed_from) {
+            return Err(downgrade());
+        }
+        if boundary.undone.iter().any(|interval| interval.holds(after)) {
+            return Err(Invalid::Undone.anomaly());
+        }
+        let frame = read_cut_frame(evidence)?;
+        if frame.opening.header.system_time().is_some_and(|time| Some(time.0) != cut.time_micros) {
+            return Err(Invalid::Judge.anomaly());
+        }
+        let selection = Selection { tables: Vec::new(), windows: vec![window] };
+        core::verify_single_log_owner_cut(&frame, database, after, &selection, &ReadKind::Coverage, state)
+            .map_err(Invalid::anomaly)?
+    };
+    Ok(Predecessor { rows: verified.rows, owner_windows: verified.owner_windows })
+}
+
 /// Verifies a requested change page and its exact resume position.
 pub fn verify_change_page(
     page: &proto::RowChangePage, database: [u8; 16], after: u64, selection: &Selection, state: &mut ClientState,

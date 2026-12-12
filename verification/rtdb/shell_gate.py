@@ -28255,6 +28255,21 @@ class ShellTests(unittest.TestCase):
 
     def test_first_placement_junction_mutants(self):
         self.check_rejected_replacements(
+            'first-placement-junction', 'MB1 the first placement predecessor must survive the boundary’s undo set',
+            'if boundary.undone.iter().any(|interval| interval.holds(after)) {',
+            ('if false {',),
+        )
+        self.check_rejected_replacements(
+            'first-placement-junction', 'MB1 a single-log predecessor is admitted only at the adjacent first placement',
+            'if !edge.first_placement || after.checked_add(1) != Some(boundary.placed_from) {',
+            ('if false {',),
+        )
+        self.check_rejected_replacements(
+            'first-placement-junction', 'MB4 the predecessor placement comes from the authenticated boundary and the Home opening',
+            'after.checked_add(1) != Some(boundary.placed_from)',
+            ('after.checked_add(1) != page.placed_from',),
+        )
+        self.check_rejected_replacements(
             'first-placement-junction', 'MB6 a placed database caps a single-log owner page at the predecessor',
             'return Some(through.min(durable).min(Version(placed_from - 1)));',
             ('return Some(through.min(durable));',),

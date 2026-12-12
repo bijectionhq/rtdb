@@ -42,7 +42,7 @@ pub fn stream_events(previous: &Verified, current: &Verified) -> Result<Vec<Stre
         return Err(Invalid::Feed.anomaly());
     }
     let mut events = Vec::new();
-    if let Some(VerifiedBoundary { version, kind }) = current.boundary {
+    if let Some(VerifiedBoundary { version, kind, .. }) = current.boundary {
         events.push(StreamEvent::PlacementChanged {
             version, kind, owners_before: previous.rows.clone(), owners_after: current.rows.clone(),
         });
@@ -105,7 +105,8 @@ mod tests {
 
     fn page(version: u64, feed_after: Option<u64>, row: OwnerIdentity, boundary: Option<VerifiedBoundary>) -> Verified {
         Verified {
-            database: [1; 16], version, feed_after, rows: vec![row], boundary,
+            database: [1; 16], version, placed_from: 1, incarnation_lsn: Default::default(), undone: Vec::new(),
+            feed_after, rows: vec![row], boundary,
             w: 13, home_epoch: 4, judge_time: None, owners: vec![row.shard], owner_windows: Vec::new(), owner_leaves: Vec::new(), owner_page: None, tenancy: Vec::new(),
         }
     }
@@ -141,7 +142,7 @@ mod tests {
         let giver = OwnerIdentity { shard: 2, database: [2; 16], epoch: 3, epoch_from: 8, fenced_through: 0 };
         let receiver = OwnerIdentity { database: [3; 16], epoch: 4, epoch_from: 12, fenced_through: 11, ..giver };
         let before = page(11, Some(9), giver, None);
-        let boundary = Some(VerifiedBoundary { version: 12, kind: TrailKind::ShardSuccession });
+        let boundary = Some(VerifiedBoundary { version: 12, kind: TrailKind::ShardSuccession, first_placement: false });
         let after = page(12, Some(11), receiver, boundary);
         assert_eq!(stream_events(&before, &after).unwrap(), [
             StreamEvent::PlacementChanged {

@@ -47,6 +47,30 @@
       "require": {
         "MB6 a placed database caps a single-log owner page at the predecessor": "if after\\.0\\.saturating_add\\(1\\) < placed_from \\|\\| \\(partial && after\\.0 < placed_from\\) \\{\\s*return Some\\(through\\.min\\(durable\\)\\.min\\(Version\\(placed_from - 1\\)\\)\\);"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-api/src/evidence/certificate.rs"
+      ],
+      "require": {
+        "MB4 the predecessor placement comes from the authenticated boundary and the Home opening": "if !edge\\.first_placement \\|\\| after\\.checked_add\\(1\\) != Some\\(boundary\\.placed_from\\)[\\s\\S]*?core::verify_single_log_owner_cut\\(&frame, database, after, &selection, &ReadKind::Coverage, state\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-api/src/evidence/certificate.rs"
+      ],
+      "require": {
+        "MB1 a single-log predecessor is admitted only at the adjacent first placement": "pub fn verify_handoff_predecessor\\([\\s\\S]*?after\\.checked_add\\(1\\) != Some\\(boundary\\.version\\)[\\s\\S]*?if !edge\\.first_placement \\|\\| after\\.checked_add\\(1\\) != Some\\(boundary\\.placed_from\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-api/src/evidence/certificate.rs"
+      ],
+      "require": {
+        "MB1 the first placement predecessor must survive the boundary’s undo set": "if boundary\\.undone\\.iter\\(\\)\\.any\\(\\|interval\\| interval\\.holds\\(after\\)\\) \\{\\s*return Err\\(Invalid::Undone\\.anomaly\\(\\)\\);"
+      }
     }
   ]
 }

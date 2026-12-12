@@ -246,7 +246,7 @@ fn the_feed_crosses_a_roster_leaf_only_as_a_single_version_boundary_page() {
     assert_eq!(at(ReadKind::Feed { after: version - 1 }), Err(Invalid::Feed));
     assert_eq!(at(ReadKind::FeedBoundary { after: version - 2 }), Err(Invalid::Feed));
     let verified = at(ReadKind::FeedBoundary { after: version - 1 }).unwrap();
-    assert_eq!(verified.boundary, Some(VerifiedBoundary { version, kind: TrailKind::Place }));
+    assert_eq!(verified.boundary, Some(VerifiedBoundary { version, kind: TrailKind::Place, first_placement: true }));
     assert_eq!(verified.feed_after, Some(version - 1));
     assert_eq!(verified.rows[1], OwnerIdentity {
         shard: 2, database: database(2), epoch: 3, epoch_from: 20, fenced_through: 0,
@@ -926,7 +926,7 @@ fn a_tenancy_boundary_proves_the_intersecting_edit_at_its_version() {
     let check = |page, at, after, window| verify(page, database(HOME), at, &Selection { tables: vec![7], windows: vec![window] },
         &ReadKind::TenancyBoundary { after }, &mut ClientState::default());
     assert_eq!(check(&proof, 40, 39, near).unwrap().boundary,
-        Some(VerifiedBoundary { version: 40, kind: TrailKind::Tenancy { changed: near } }));
+        Some(VerifiedBoundary { version: 40, kind: TrailKind::Tenancy { changed: near }, first_placement: false }));
     assert_eq!(check(&proof, 40, 39, far), Err(Invalid::Tenancy));
     assert_eq!(check(&proof, 40, 38, near), Err(Invalid::Tenancy));
 
@@ -971,4 +971,33 @@ fn first_placement_junction_accepts_a_home_subwindow_below_the_boundary() {
     assert_eq!(verified.owner_windows, [PlacementLeaf { start: 5, end: Some(12), shard: 0 }]);
     assert_eq!(verified.owner_leaves, [SINGLE_LOG_TILE]);
     assert_eq!(state.single_log_high, 9);
+}
+
+#[test]
+fn first_placement_junction_refuses_an_undone_predecessor() {
+    let mut world = World::new();
+    let version = world.trail()[0].version;
+    world.undone = vec![UndoneLeaf { cap_version: version - 2, marker_version: version - 1 }];
+    let proof = world.certificate(version);
+    let mut state = ClientState::default();
+    assert_eq!(check(&proof, version, &ReadKind::FeedBoundary { after: version - 1 }, &mut state), Err(Invalid::Undone));
+    assert_eq!(state, ClientState::default());
+}
+
+#[test]
+fn first_placement_junction_accepts_the_incarnation_of_an_earlier_single_log_restore() {
+    let mut world = World::new();
+    let version = world.trail()[0].version;
+    world.undone = vec![UndoneLeaf { cap_version: 2, marker_version: 5 }];
+    let mut proof = world.certificate(version);
+    proof.judge.fold.incarnation = Incarnation { marker_lsn: 7, cap_version: 2, marker_version: 5 };
+    let commitment = HeaderCommitment::Control(ControlCommitment { kind: ControlKind::Mark, digest: proof.judge.fold.digest() });
+    proof.judge.frame = sealed(&world.home, HOME, world.w, header(world.w, world.w, FrameStream::Home, true, Some(commitment)));
+    let kind = ReadKind::FeedBoundary { after: version - 1 };
+    assert_eq!(check(&proof, version, &kind, &mut ClientState::default()), Err(Invalid::Incarnation));
+    let mut state = ClientState { incarnation_lsn: HomeLsn(7), ..ClientState::default() };
+    let boundary = check(&proof, version, &kind, &mut state).unwrap();
+    assert!(boundary.boundary.unwrap().first_placement);
+    assert_eq!(boundary.incarnation_lsn, HomeLsn(7));
+    assert_eq!(boundary.undone, world.undone);
 }
