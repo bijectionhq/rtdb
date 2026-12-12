@@ -2087,3 +2087,9 @@ entity CheckedCutoverFloor {
 -- Other named cuts still require Exact evidence.
 -- Recovery admits an image only when the authenticated cell tiling names the fired owner at that cut.
 -- The whole authenticated leaves that meet the selected cells are available to derive the next owner scopes.
+
+-- Recovery boundary §2, MB2 and MB3.
+-- Once the client knows the first Place, a single-log frame opens only at a version strictly below it.
+-- Every successful single-log admission raises the greatest admitted single-log version.
+-- A placed certificate refuses a first Place at or below that watermark.
+-- A certified feed page starting below the first Place must be the adjacent first Place boundary.

@@ -60,9 +60,8 @@ pub fn verify_applied(
     if frame.header.placed() {
         return core::verify_placed_ack(database, version, &frame, cache, state).map_err(Invalid::anomaly);
     }
-    if state.placed_from.is_some_and(|first| version >= first) {
-        return Err(Invalid::Downgrade.anomaly());
-    }
+    state.require_single_log(version).map_err(Invalid::anomaly)?;
+    state.single_log_high = state.single_log_high.max(version);
     state.head_watermark = state.head_watermark.max(version);
     Ok(AckVerdict::Verified)
 }
@@ -133,6 +132,9 @@ pub fn verify_head_placement(
                 || state.placed_from.is_some_and(|known| first != known)
             {
                 return Err(Invalid::Membership.anomaly());
+            }
+            if state.single_log_high >= first {
+                return Err(Invalid::Downgrade.anomaly());
             }
             state.placed_from = Some(first);
             Ok(())
@@ -460,9 +462,6 @@ pub fn verify_read_page(
             }
         }
         if let (ReadKind::ScanPage { .. }, Some(frame)) = (kind, &wire.single_log) {
-            if page.placed_from.is_some_and(|from| cut.position >= from) {
-                return Err(Invalid::Downgrade.anomaly());
-            }
             let frame = decode_single_log_frame(wire, frame)?.open().map_err(Invalid::anomaly)?;
             if frame.header.system_time().is_some_and(|time| Some(time.0) != cut.time_micros) {
                 return Err(Invalid::Judge.anomaly());
@@ -475,9 +474,7 @@ pub fn verify_read_page(
     if matches!(kind, ReadKind::ScanPage { .. }) {
         return Err(Invalid::ScanWindow.anomaly());
     }
-    if page.placed_from.is_some_and(|placed_from| cut.position >= placed_from) {
-        return Err(Invalid::Downgrade.anomaly());
-    }
+    state.require_single_log(cut.position).map_err(Invalid::anomaly)?;
     match &evidence.anchor {
         Some(proto::read_cut_evidence::Anchor::Genesis(_)) if cut.position == 0
             && evidence.frame.is_none() && evidence.sealed.is_none() && evidence.frame_sealed.is_none() => Ok(None),
@@ -548,9 +545,6 @@ pub fn verify_owner_pass_cut(
         }
         *state = next;
         return Ok(verified);
-    }
-    if page.placed_from.is_some() {
-        return Err(Invalid::Downgrade.anomaly());
     }
     let frame = read_cut_frame(evidence)?;
     if frame.opening.header.system_time().is_some_and(|time| Some(time.0) != cut.time_micros) {

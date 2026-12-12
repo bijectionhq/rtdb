@@ -28223,6 +28223,23 @@ class ShellTests(unittest.TestCase):
             ('vec![iids.place(&EntityId::Binary(row_cells[0].place.clone())).cells().unwrap()]',),
         )
 
+    def test_first_placement_junction_mutants(self):
+        self.check_rejected_replacements(
+            'first-placement-junction', 'MB2 history below a known first Place remains admissible',
+            'if self.placed_from.is_some_and(|p| v >= p) {',
+            ('if self.placed_from.is_some() {',),
+        )
+        self.check_rejected_replacements(
+            'first-placement-junction', 'MB3 a new certificate cannot put the first Place at or below admitted single-log evidence',
+            'if state.single_log_high >= fold.placed_from {',
+            ('if false {',),
+        )
+        self.check_rejected_replacements(
+            'first-placement-junction', 'MB2 every opened single-log cut is below the known first Place',
+            'CutEvidence::SingleLog(frame) => {\n            state.require_single_log(v)?;',
+            ('CutEvidence::SingleLog(frame) => {',),
+        )
+
     def test_owner_single_log_evidence_mutants(self):
         for law, original, mutant in (
             ("SHARD-v2 §9 Home completeness is capped at the captured durable head and opens its Exact frame",

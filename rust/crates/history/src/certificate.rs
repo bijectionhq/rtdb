@@ -579,6 +579,8 @@ pub struct ClientState {
     /// The `w` of the newest verified judge (R79 §3.5): acknowledgements above it are provisional.
     pub w_cache: u64,
     pub placed_from: Option<u64>,
+    /// Greatest version admitted as single-log evidence.
+    pub single_log_high: u64,
     /// The last verified page certificate of this cursor, discarded at a boundary.
     pub page_certificate: Option<Arc<CachedPageCertificate>>,
 }
@@ -600,6 +602,13 @@ pub struct CachedPageCertificate {
 }
 
 impl ClientState {
+    pub fn require_single_log(&self, v: u64) -> Result<(), Invalid> {
+        if self.placed_from.is_some_and(|p| v >= p) {
+            return Err(Invalid::Downgrade);
+        }
+        Ok(())
+    }
+
     pub fn reuse_page(
         &self, digest: [u8; 32], database: [u8; 16], version: u64, kind: &ReadKind,
     ) -> Result<&Certificate, Invalid> {
@@ -778,8 +787,14 @@ pub fn judge(
 ) -> Result<Verdict, Invalid> {
     match evidence {
         CutEvidence::Certified(certificate) => verify(certificate, database, v, selection, kind, state).map(Verdict::Certified),
-        _ if matches!(kind, ReadKind::OwnerPage { .. } | ReadKind::TenancyBoundary { .. } | ReadKind::ScanPage { .. } | ReadKind::Tenancy { .. }) => Err(Invalid::Downgrade),
-        CutEvidence::SingleLog(frame) => single_log(frame, database, v).map(|at| Verdict::SingleLog { at }),
+        _ if matches!(kind, ReadKind::OwnerPage { .. } | ReadKind::FeedBoundary { .. } | ReadKind::TenancyBoundary { .. } | ReadKind::ScanPage { .. } | ReadKind::Tenancy { .. }) => Err(Invalid::Downgrade),
+        CutEvidence::SingleLog(frame) => {
+            state.require_single_log(v)?;
+            let at = single_log(frame, database, v)?;
+            state.single_log_high = state.single_log_high.max(v);
+            state.page_certificate = None;
+            Ok(Verdict::SingleLog { at })
+        }
         CutEvidence::Embedded => Ok(Verdict::Embedded),
     }
 }
@@ -808,11 +823,9 @@ pub const SINGLE_LOG_TILE: PlacementLeaf = PlacementLeaf { start: 0, end: None, 
 pub fn verify_single_log_owner_cut(
     frame: &SealedFrame, database: [u8; 16], v: u64, selection: &Selection, kind: &ReadKind, state: &mut ClientState,
 ) -> Result<Verified, Invalid> {
+    state.require_single_log(v)?;
     let opened = open_single_log(frame, database, v)?;
-    let previously_placed = state.placed_from.is_some_and(|placed_from| {
-        !matches!(kind, ReadKind::ScanPage { .. }) || v >= placed_from
-    });
-    if previously_placed || state.known_loss.is_some() {
+    if state.known_loss.is_some() {
         return Err(Invalid::Downgrade);
     }
     let line_time = opened.header.system_time();
@@ -854,6 +867,7 @@ pub fn verify_single_log_owner_cut(
             PlacementLeaf { start: window.start, end: window.end, shard: SINGLE_LOG_TILE.shard }).collect(),
         _ => vec![SINGLE_LOG_TILE],
     };
+    state.single_log_high = state.single_log_high.max(v);
     state.page_certificate = None;
     Ok(Verified {
         database, version: v, feed_after, boundary: None,
@@ -875,6 +889,9 @@ pub fn verify(
     }
 
     // 2. Tenure, incarnation, undone intervals and a known loss.
+    if state.single_log_high >= fold.placed_from {
+        return Err(Invalid::Downgrade);
+    }
     if state.placed_from.is_some_and(|first| first != fold.placed_from) {
         return Err(Invalid::Membership);
     }
@@ -901,6 +918,13 @@ pub fn verify(
             feed_entry(&certificate.at_version, &trail, v, *after, &selection.windows)?,
         _ => in_force(&certificate.at_version, &trail, v).ok_or(Invalid::Membership)?,
     };
+    match kind {
+        ReadKind::Feed { after } | ReadKind::OwnerPage { after, .. } | ReadKind::TenancyBoundary { after }
+            if *after < fold.placed_from => return Err(Invalid::Feed),
+        ReadKind::FeedBoundary { after } if *after < fold.placed_from
+            && (v != fold.placed_from || e_v.kind != TrailKind::Place) => return Err(Invalid::Feed),
+        _ => {}
+    }
     let selected = selection.tables.iter().copied().collect::<BTreeSet<_>>();
     if certificate.tables.len() != selected.len() {
         return Err(Invalid::Tables);

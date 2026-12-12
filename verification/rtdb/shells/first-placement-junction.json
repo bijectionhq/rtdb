@@ -1,0 +1,28 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/history/src/certificate.rs"
+      ],
+      "require": {
+        "MB2 every opened single-log cut is below the known first Place": "fn require_single_log\\([\\s\\S]*?self\\.placed_from\\.is_some_and\\(\\|p\\| v >= p\\)[\\s\\S]*?CutEvidence::SingleLog\\(frame\\) => \\{\\s*state\\.require_single_log\\(v\\)\\?;[\\s\\S]*?pub fn verify_single_log_owner_cut\\([\\s\\S]*?state\\.require_single_log\\(v\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/history/src/certificate.rs"
+      ],
+      "require": {
+        "MB3 a new certificate cannot put the first Place at or below admitted single-log evidence": "if state\\.single_log_high >= fold\\.placed_from \\{\\s*return Err\\(Invalid::Downgrade\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/history/src/certificate.rs"
+      ],
+      "require": {
+        "MB2 history below a known first Place remains admissible": "fn require_single_log\\([\\s\\S]*?if self\\.placed_from\\.is_some_and\\(\\|p\\| v >= p\\) \\{"
+      }
+    }
+  ]
+}

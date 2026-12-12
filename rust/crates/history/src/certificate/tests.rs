@@ -934,3 +934,27 @@ fn a_tenancy_boundary_proves_the_intersecting_edit_at_its_version() {
     placement.at_version = TrailProof { leaves: trail.clone(), proof: prove(&trail, 0, 2) };
     assert_eq!(check(&placement, base.version, base.version - 1, near), Err(Invalid::Tenancy));
 }
+
+#[test]
+fn first_placement_junction_refuses_a_previously_admitted_single_log_cut_at_place() {
+    let world = World::new();
+    let database = database(HOME);
+    let at = |v| sealed(&world.home, HOME, v, header(v, v, FrameStream::Home, false, None));
+    let cut = |v| CutEvidence::SingleLog(Box::new(at(v)));
+    let mut state = ClientState::default();
+    let selection = Selection { tables: vec![], windows: vec![CellRange::ALL] };
+    assert!(matches!(judge(&cut(9), database, 9, &selection, &ReadKind::Exact, &mut state),
+        Ok(Verdict::SingleLog { .. })));
+    assert_eq!(state.single_log_high, 9);
+    check(&world.certificate(58), 58, &ReadKind::Pinned, &mut state).unwrap();
+    assert_eq!(judge(&cut(10), database, 10, &selection, &ReadKind::Exact, &mut state), Err(Invalid::Downgrade));
+    assert!(verify_single_log_owner_cut(&at(9), database, 9, &selection, &ReadKind::Coverage, &mut state).is_ok());
+
+    let mut unknown = ClientState::default();
+    judge(&cut(10), database, 10, &selection, &ReadKind::Exact, &mut unknown).unwrap();
+    let before = unknown.clone();
+    assert_eq!(check(&world.certificate(58), 58, &ReadKind::Pinned, &mut unknown), Err(Invalid::Downgrade));
+    assert_eq!(unknown, before);
+    assert!(judge(&cut(9), database, 8, &selection, &ReadKind::Exact, &mut unknown).is_err());
+    assert_eq!(unknown, before);
+}
