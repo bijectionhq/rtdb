@@ -92,7 +92,7 @@ struct Replica {
     erasure: (Arc<ErasureReader>, u64),
     monotonic: Arc<dyn Monotonic>,
     applied: watch::Sender<AppliedHead>,
-    positions: watch::Sender<u64>,
+    positions: watch::Sender<Lsn>,
     commands: mpsc::Receiver<ReplicaCommand>,
     ended: bool,
 }
@@ -100,7 +100,7 @@ struct Replica {
 impl Replica {
     fn publish(&self) {
         let snapshot = AppliedHead::of(&self.follower, &self.erasure, self.ended);
-        let applied = snapshot.position.0;
+        let applied = snapshot.position;
         self.positions.send_if_modified(|position| {
             let moved = *position != applied;
             *position = applied;
@@ -180,7 +180,7 @@ impl Replica {
 pub struct ReplicaHandle {
     commands: mpsc::Sender<ReplicaCommand>,
     applied: watch::Receiver<AppliedHead>,
-    positions: watch::Receiver<u64>,
+    positions: watch::Receiver<Lsn>,
     db_log: SegmentLog,
     monotonic: Arc<dyn Monotonic>,
     _task: Arc<AbortOnDropHandle<()>>,
@@ -195,7 +195,7 @@ impl ReplicaHandle {
         let ended = follower.db_log().seat().is_none();
         let initial = AppliedHead::of(&follower, &erasure, ended);
         let db_log = follower.db_log().clone();
-        let (positions_tx, positions_rx) = watch::channel(initial.position.0);
+        let (positions_tx, positions_rx) = watch::channel(initial.position);
         let (applied_tx, applied_rx) = watch::channel(initial);
         let (commands_tx, commands_rx) = mpsc::channel(REPLICA_CAPACITY);
         let replica = Replica {

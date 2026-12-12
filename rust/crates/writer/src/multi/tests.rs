@@ -3679,11 +3679,11 @@ async fn a_node_that_cached_a_unit_reads_it_as_erased_within_a_key_lease_of_its_
 #[test]
 fn a_committed_head_agrees_with_the_log_until_a_masking_record_passes_it() {
     use rtdb_log::segment_log::QuorumHead;
-    let committed = 7;
-    assert!(QuorumHead { head: 7, last_masking: 3 }.agrees_through(committed).unwrap());
-    assert!(QuorumHead { head: 12, last_masking: 7 }.agrees_through(committed).unwrap(), "rows written past it");
-    assert!(!QuorumHead { head: 12, last_masking: 8 }.agrees_through(committed).unwrap());
-    let regressed = QuorumHead { head: 6, last_masking: 0 }.agrees_through(committed).unwrap_err();
+    let committed = Lsn(7);
+    assert!(QuorumHead { head: Lsn(7), last_masking: Lsn(3) }.agrees_through(committed).unwrap());
+    assert!(QuorumHead { head: Lsn(12), last_masking: Lsn(7) }.agrees_through(committed).unwrap(), "rows written past it");
+    assert!(!QuorumHead { head: Lsn(12), last_masking: Lsn(8) }.agrees_through(committed).unwrap());
+    let regressed = QuorumHead { head: Lsn(6), last_masking: Lsn(0) }.agrees_through(committed).unwrap_err();
     assert_eq!(regressed.code.name, "rtdb/log-regressed");
 }
 

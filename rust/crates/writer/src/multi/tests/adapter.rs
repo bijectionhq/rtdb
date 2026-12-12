@@ -654,7 +654,7 @@ async fn row_expiry_sweep_fires_on_an_idle_serving_writer() {
         adapter::Mutation::Define(definition), expiring_put(ADAPTER_PLACE, b"row", 2_000),
     ]);
     assert!(matches!(submit(&mut writer, epoch, write).await.adapter, Some(Evidence::Applied { .. })));
-    let due_position = writer.state().head.0 + 1;
+    let due_position = rtdb_log::segment_log::next(writer.state().head).unwrap();
     let pipeline = crate::WriterHandle::new(writer);
     let mut applied = pipeline.watch_applied();
     cell.at(2_000);

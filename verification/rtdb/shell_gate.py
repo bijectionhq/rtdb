@@ -18992,6 +18992,21 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("terminal-successor", law, original, changes)
 
+    def test_log_progress_ports_carry_physical_positions(self):
+        for law, original, mutant in (
+            ("log waiters take the applied and target LSN",
+             "fn wait_local_at_least(&mut self, target: Lsn)", "fn wait_local_at_least(&mut self, target: u64)"),
+            ("log freshness checks physical committed and masking positions",
+             "fn agrees_through(self, committed: Lsn)", "fn agrees_through(self, committed: u64)"),
+            ("writer publishes the applied LSN from the installed state",
+             "let head = state.head;\n        let advanced = self.applied", "let head = state.head.0;\n        let advanced = self.applied"),
+            ("replica publishes the applied LSN from the installed snapshot",
+             "let applied = snapshot.position;", "let applied = snapshot.position.0;"),
+            ("the mirror stores the confirmed LSN beside the versioned head",
+             "committed_lsn: Lsn,\n    pub probe:", "committed_lsn: u64,\n    pub probe:"),
+        ):
+            self.check_rejected_replacements("log-progress-coordinates", law, original, (mutant,))
+
     def test_cold_restore_outcomes_keep_the_authenticated_marker_lsn(self):
         for law, original, mutant in (
             ("persisted restore evidence binds the checkpoint LSN to the signed marker's predecessor",
@@ -20642,7 +20657,7 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
     def test_mirror_rejects_ignoring_either_source_of_drift(self):
-        journal = "!live.agrees_through(mirrored.committed_head)?"
+        journal = "!live.agrees_through(mirrored.committed_lsn)?"
         ledger = "!mirrored.ledgers_unchanged().await?"
         self.check_rejected_replacements(
             "view-cache", "a mirrored head takes the confirmed path if the journal cannot agree through it",

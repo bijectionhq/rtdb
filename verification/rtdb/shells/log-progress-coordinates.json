@@ -1,0 +1,29 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/log/src/segment_log.rs"],
+      "require": {
+        "log waiters take the applied and target LSN": "struct AppliedWatch \\{\\s*applied: tokio::sync::watch::Receiver<Lsn>,[\\s\\S]*?fn wait_local_at_least\\(&mut self, target: Lsn\\)[\\s\\S]*?wait_for\\(\\|&applied\\| applied >= target\\)",
+        "log freshness checks physical committed and masking positions": "struct QuorumHead \\{\\s*pub head: Lsn,\\s*pub last_masking: Lsn,\\s*\\}[\\s\\S]*?fn agrees_through\\(self, committed: Lsn\\)[\\s\\S]*?self\\.head < committed[\\s\\S]*?self\\.last_masking <= committed"
+      }
+    },
+    {
+      "paths": ["rust/crates/writer/src/multi.rs"],
+      "require": {
+        "writer publishes the applied LSN from the installed state": "applied: tokio::sync::watch::Sender<Lsn>,[\\s\\S]*?let head = state\\.head;\\s*let advanced = self\\.applied\\.send_if_modified"
+      }
+    },
+    {
+      "paths": ["rust/crates/database/src/replica.rs"],
+      "require": {
+        "replica publishes the applied LSN from the installed snapshot": "positions: watch::Sender<Lsn>,[\\s\\S]*?let applied = snapshot\\.position;\\s*self\\.positions\\.send_if_modified"
+      }
+    },
+    {
+      "paths": ["rust/crates/fold-persisted/src/exact_mirror.rs"],
+      "require": {
+        "the mirror stores the confirmed LSN beside the versioned head": "pub struct VerifiedExactState \\{[\\s\\S]*?committed_lsn: Lsn,[\\s\\S]*?pub struct ExactMirrorView \\{\\s*pub head: HeadState,\\s*pub committed_lsn: Lsn,"
+      }
+    }
+  ]
+}

@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use logkeeper_contract::Lsn;
 use rtdb_fold_persisted::{HeadState};
 use rtdb_fold_core::{erasure::LineageErasures};
 use rtdb_fold_core::erasure::{EraseBasis, EraseHead, EraseInflight, require_within};
@@ -62,7 +63,7 @@ impl MirrorEvidence {
         source.quorum_head().await.map(Self)
     }
 
-    pub(crate) fn agrees_through(self, position: u64) -> Result<bool> {
+    pub(crate) fn agrees_through(self, position: Lsn) -> Result<bool> {
         self.0.agrees_through(position)
     }
 }
@@ -162,10 +163,10 @@ pub(crate) async fn check_erased_since(
 #[cfg(test)]
 #[test]
 fn mirror_evidence_rejects_a_regressed_head_and_reports_new_masking() {
-    let evidence = MirrorEvidence(QuorumHead { head: 12, last_masking: 10 });
-    assert!(evidence.agrees_through(10).unwrap());
-    assert!(!evidence.agrees_through(9).unwrap());
-    assert_eq!(evidence.agrees_through(13).unwrap_err().code.name, "rtdb/log-regressed");
+    let evidence = MirrorEvidence(QuorumHead { head: Lsn(12), last_masking: Lsn(10) });
+    assert!(evidence.agrees_through(Lsn(10)).unwrap());
+    assert!(!evidence.agrees_through(Lsn(9)).unwrap());
+    assert_eq!(evidence.agrees_through(Lsn(13)).unwrap_err().code.name, "rtdb/log-regressed");
 }
 
 #[cfg(test)]

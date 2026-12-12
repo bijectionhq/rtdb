@@ -234,7 +234,7 @@ impl DatabaseHandle {
             let probe = mirrored.probe.clone();
             async move { MirrorEvidence::probe(&probe).await }
         }).await?;
-        if !live.agrees_through(mirrored.committed_head)? || !mirrored.ledgers_unchanged().await? {
+        if !live.agrees_through(mirrored.committed_lsn)? || !mirrored.ledgers_unchanged().await? {
             return Ok(None);
         }
         Ok(Some(mirrored.head.into()))

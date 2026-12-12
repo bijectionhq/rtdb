@@ -313,7 +313,7 @@ pub struct WriterCore {
     exact_mirror: Arc<std::sync::RwLock<Option<VerifiedExactState>>>,
     /// The erase ledgers of this database's lineage chain as last read, which every head it hands out reads under.
     erasure_reader: Arc<rtdb_fold_persisted::ledger::erase_ledger::ErasureReader>,
-    applied: tokio::sync::watch::Sender<u64>,
+    applied: tokio::sync::watch::Sender<Lsn>,
     /// The highest restorable floor position this writer raised its head to, which a change feed waits on (wave 46
     /// R6): every floor raise of an awake database is this writer's.
     restorable_floor: tokio::sync::watch::Sender<u64>,
@@ -411,7 +411,7 @@ impl WriterCore {
             apply_fault: None,
             exact_mirror: Arc::new(std::sync::RwLock::new(None)),
             erasure_reader,
-            applied: tokio::sync::watch::channel(0).0,
+            applied: tokio::sync::watch::channel(Lsn(0)).0,
             restorable_floor: tokio::sync::watch::channel(0).0,
             on_progress: Arc::new(std::sync::Mutex::new(None)),
             plane_state: None,
@@ -600,7 +600,7 @@ impl WriterCore {
         let next = self.seat.health.ready().map(|state| VerifiedExactState {
             database_id: self.database_id(),
             head: self.erasure().masked(self.durable_transactions().head()),
-            committed_head: state.head.0,
+            committed_lsn: state.head,
             masking: self.exact_masking(),
         });
         *self.exact_mirror.write().unwrap_or_else(|e| e.into_inner()) = next;
@@ -775,7 +775,7 @@ impl WriterCore {
         if state.transactions.head().meta.shard_placement().mark_fold_state().placed_from() > 0 {
             self.db_log.mark_placed();
         }
-        let head = state.head.0;
+        let head = state.head;
         let advanced = self.applied.send_if_modified(|applied| std::mem::replace(applied, head) != head);
         self.write_state.unpublished.set_live(state.transactions.head().live().live_batch_bytes());
         self.seat.health = seat::Health::Ready(state);

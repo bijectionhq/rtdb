@@ -138,8 +138,8 @@ impl FreshProbe {
     /// The head an exact-cut mirror is checked against: the cut, with the last masking position at or below it.
     pub async fn quorum_head(&self) -> Result<QuorumHead> {
         Ok(match self.cut().await? {
-            FreshCut::Hot { target, last_masking, .. } => QuorumHead { head: target.0, last_masking: last_masking.0 },
-            FreshCut::Cold { through, last_masking } => QuorumHead { head: through.0, last_masking: last_masking.0 },
+            FreshCut::Hot { target, last_masking, .. } => QuorumHead { head: target, last_masking },
+            FreshCut::Cold { through, last_masking } => QuorumHead { head: through, last_masking },
         })
     }
 }

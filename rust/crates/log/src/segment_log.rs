@@ -21,12 +21,12 @@ use crate::append_capacity::AppendKind;
 /// It never holds the database, so the waiter reads afresh after each wake.
 #[derive(Clone)]
 pub struct AppliedWatch {
-    applied: tokio::sync::watch::Receiver<u64>,
+    applied: tokio::sync::watch::Receiver<Lsn>,
     db_log: SegmentLog,
 }
 
 impl AppliedWatch {
-    pub fn position(&self) -> u64 { *self.applied.borrow() }
+    pub fn position(&self) -> Lsn { *self.applied.borrow() }
 
     /// Marks the database's current applied position seen.
     pub fn mark_seen(&mut self) {
@@ -35,7 +35,7 @@ impl AppliedWatch {
 
     /// Returns at `until`, or once the database applies a position not marked seen, or once the log holds an entry past the database's applied position.
     pub async fn changed(&mut self, until: tokio::time::Instant) -> Result<()> {
-        let applied = Lsn(*self.applied.borrow());
+        let applied = *self.applied.borrow();
         tokio::select! {
             changed = self.applied.changed() => changed.map_err(|_| Anomaly::from_code(crate::errors::DATABASE_CLOSED, "The database closed")),
             held = self.db_log.wait_after(applied, until) => held,
@@ -50,7 +50,7 @@ impl AppliedWatch {
     }
 
     /// Waits until this database's applied position reaches at least `target`.
-    pub async fn wait_local_at_least(&mut self, target: u64) -> Result<()> {
+    pub async fn wait_local_at_least(&mut self, target: Lsn) -> Result<()> {
         self.applied
             .wait_for(|&applied| applied >= target)
             .await
@@ -451,7 +451,7 @@ impl SegmentLog {
         Err(SegmentLogError::Trimmed { base: floor })
     }
 
-    pub fn watch_applied(&self, applied: tokio::sync::watch::Receiver<u64>) -> AppliedWatch {
+    pub fn watch_applied(&self, applied: tokio::sync::watch::Receiver<Lsn>) -> AppliedWatch {
         AppliedWatch { applied, db_log: self.clone() }
     }
 
@@ -1089,15 +1089,15 @@ pub fn segment_log_error(error: SegmentLogError) -> Anomaly {
 /// The log's linearizable head and the last masking record at or below it, from one probe.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct QuorumHead {
-    pub head: u64,
-    pub last_masking: u64,
+    pub head: Lsn,
+    pub last_masking: Lsn,
 }
 
 impl QuorumHead {
     /// Whether a head committed through `committed` reads every cut at or below it as this one does.
-    pub fn agrees_through(self, committed: u64) -> Result<bool> {
+    pub fn agrees_through(self, committed: Lsn) -> Result<bool> {
         if self.head < committed {
-            return Err(log_head_regressed(Lsn(self.head), Lsn(committed)));
+            return Err(log_head_regressed(self.head, committed));
         }
         Ok(self.last_masking <= committed)
     }

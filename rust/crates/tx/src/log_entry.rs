@@ -1418,8 +1418,8 @@ mod tests {
             section_entry(&rtdb_fold_persisted::sections::FlushCut { through_tx: Version(11), seal: [0; BATCH_SEAL_BYTES] }),
             section_entry(&root_publish()),
         ];
-        let head = QuorumHead { head: committed + 3, last_masking: last_masking(&floor_raises) };
-        assert!(head.agrees_through(committed).unwrap());
+        let head = QuorumHead { head: Lsn(committed + 3), last_masking: Lsn(last_masking(&floor_raises)) };
+        assert!(head.agrees_through(Lsn(committed)).unwrap());
 
         let tail = [
             section_entry(&rtdb_fold_persisted::sections::HistoryWindow { micros: 1 }),
@@ -1428,8 +1428,8 @@ mod tests {
                 previous_marker: None,
             }),
         ];
-        let head = QuorumHead { head: committed + 2, last_masking: last_masking(&tail) };
-        assert!(!head.agrees_through(committed).unwrap());
+        let head = QuorumHead { head: Lsn(committed + 2), last_masking: Lsn(last_masking(&tail)) };
+        assert!(!head.agrees_through(Lsn(committed)).unwrap());
     }
 
     /// R79 §6: the Mark fold's incarnation is the `Restored` marker's home log position with its cap and its own version,
