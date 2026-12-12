@@ -237,10 +237,10 @@ impl<'a> Candidate<'a> {
             path.push(anchor);
         }
         // §2.10-H.19 U10: the run's own freeze admits the run's own write; a closed anchor, or another freeze, still refuses it.
-        let own = |anchor: &&rtdb_fold_persisted::history::UnitAnchor| {
+        let frozen_by_this_run = |anchor: &rtdb_fold_persisted::history::UnitAnchor| {
             self.own_freeze.is_some_and(|(plan, attempt)| anchor.frozen_under(&plan, attempt))
         };
-        match path_refusal(path.iter().map(Option::as_ref).filter(|anchor| anchor.is_none_or(|anchor| !own(&anchor)))) {
+        match path_refusal(path.iter().map(Option::as_ref).filter(|anchor| !anchor.is_some_and(frozen_by_this_run))) {
             Some(AnchorRefusal::Erasing) if self.judged_bindings.contains(&key.digest().0) =>
                 Err(crate::errors::binding_replan()),
             Some(AnchorRefusal::Closed) => Err(Anomaly::erased(unit.to_vec())),
