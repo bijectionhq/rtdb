@@ -110,7 +110,7 @@ pub use owner::reads::fresh::{
     BirthCellOf, Unadopted, birth_cell_of, deadline_owner_in, deadline_owner_in_at, fresh_across, reaction_holders_in, reaction_holders_in_at, retired_below,
 };
 pub use multi::reads::certified::CertifiedRounds;
-pub use placement::custody::{EventAddress, EventPosition, admits_historical, historical_owners};
+pub use placement::custody::{EventAddress, EventPosition, admits_historical, authenticate_carried_predecessor, historical_owners};
 pub use owner::reads::change_scan::{Access, AddressEvents, Marker, address_events, admits_reader, MergedPage, OwnerPage, PageLimits, ScanEvent, merge as merge_change_pages, scan_historical_owner as scan_historical_change_owner, scan_owner as scan_change_owner};
 pub use owner::reads::peers::PeerReads;
 pub use owner::reads::pinned::{PinnedCut, PinnedShard, RegistryAdmission};

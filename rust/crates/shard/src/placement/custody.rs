@@ -2,10 +2,10 @@
 
 use std::collections::BTreeSet;
 
-use rtdb_fold_persisted::{head::HeadState, history::ShardPlacement};
+use rtdb_fold_persisted::{head::HeadState, history::{DbHead, IndexHead, ShardPlacement}};
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_index::section::{Section, SignedEntry};
-use rtdb_value::{cell::{Cell, CellRange}, coord::Version, error::Result, id::Iid};
+use rtdb_value::{cell::{Cell, CellRange}, coord::Version, error::{Anomaly, Result}, id::{Iid, TableRef}};
 
 use super::tiling::{Answer, require_tiling};
 
@@ -35,6 +35,36 @@ pub(crate) fn admits(placement: &ShardPlacement, shard: ShardId, cut: Version, a
 /// still holds the history is one; the copies an adoption made carry the one position, which the feed merge keeps once.
 pub fn admits_historical(placement: &ShardPlacement, shard: ShardId, cut: Version, address: &EventAddress) -> Result<bool> {
     Ok(placement.cell_owners_between(address.cell, address.position.at.0, cut.0)?.contains(&shard))
+}
+
+/// Authenticate carried row history at a placed delete's original receipt (R113).
+/// The caller reads the durable owner fold: adoption restricts the giver's files and tail to received cells and carries
+/// their original R61 addresses. An older live image can outlast its address register.
+pub fn authenticate_carried_predecessor(
+    home: &DbHead, holder: &IndexHead, table: &TableRef, cell: Cell, delete: EventPosition, previous: EventPosition,
+) -> Result<()> {
+    let placement = home.shard_placement();
+    let delete_owner = placement.owner_at(cell, delete.at.0)?.shard;
+    let previous_owner = (previous.at.0 >= placement.trail_floor())
+        .then(|| placement.owner_at(cell, previous.at.0)).transpose()?.map(|owner| owner.shard);
+    if previous_owner != Some(delete_owner) {
+        let custody = placement.custody_judged(cell, delete.at.0, u64::MAX, home.index().catalog().shard_roots())?;
+        if !custody.adopted {
+            return Err(Anomaly::from_code(rtdb_writer::errors::INCOMPLETE, "The delete owner has not adopted the row history"));
+        }
+    }
+    for (event, owner) in [(delete, Some(delete_owner)), (previous, previous_owner)] {
+        for addresses in holder.row_addresses(event.at..=event.at) {
+            let Some(mut rows) = addresses.positioned_rows_from(Some(event.key)) else { continue; };
+            if let Some((row, receipt)) = rows.next()
+                && receipt == event.key
+                && (&row.table != table || row.cell != cell || owner.is_some_and(|owner| row.owner != owner.0))
+            {
+                return Err(Anomaly::from_code(rtdb_writer::errors::INCOMPLETE, "The retained row address disagrees with the delete history"));
+            }
+        }
+    }
+    Ok(())
 }
 
 /// The shards a page of `events` must be read from at the pinned `cut`: every historical owner of each event's cell, from its commit

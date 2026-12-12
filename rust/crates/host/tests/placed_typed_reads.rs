@@ -80,6 +80,10 @@ async fn two_owners() -> (PlacedDatabase, PlacedCell) {
 /// [`two_owners`] before its writer is wrapped, with the clock the cell reads and the epoch its submissions carry, for a test
 /// that goes on writing, merging or erasing after the read it holds.
 async fn seeded() -> (Arc<rtdb_writer::WriterHandle>, PlacedCell, Arc<AtomicI64>, u64) {
+    seeded_with_shards(2).await
+}
+
+async fn seeded_with_shards(shards: u32) -> (Arc<rtdb_writer::WriterHandle>, PlacedCell, Arc<AtomicI64>, u64) {
     let clock = Arc::new(AtomicI64::new(100));
     let cell = PlacedCell::new({
         let clock = Arc::clone(&clock);
@@ -88,7 +92,7 @@ async fn seeded() -> (Arc<rtdb_writer::WriterHandle>, PlacedCell, Arc<AtomicI64>
     let id = Uuid::from_u128(0x504c_4143_4544_0002);
     cell.create(id).await;
     let writer = cell.writer(id, 1).await;
-    writer.start_shards_with(std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    writer.start_shards_with(std::num::NonZeroU32::new(shards).unwrap()).await.unwrap();
     let epoch = writer.adapter_writer().await.unwrap().epoch;
     let database_id = rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes();
     let send = |retry: u8, ops| writer.adapter_submit(
@@ -385,6 +389,78 @@ async fn a_held_typed_feed_delivers_a_retired_owners_touch_at_its_original_posit
             assert!(matches!(adopted.change, AdapterChange::Put { .. }));
             assert!(markers.is_empty());
         }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn placed_delete_before_image_survives_a_handoff() {
+    placed_delete_before_image(ShardId(2)).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn placed_delete_before_image_survives_a_merge() {
+    placed_delete_before_image(ShardId::HOME).await;
+}
+
+// Unrun fixture assumes this one-cell handoff carries the put in the receiver's tail.
+async fn placed_delete_before_image(receiver: ShardId) {
+    use rtdb_value::{cell::Cell, coord::Version, place::{place_key_range, row_key}};
+
+    let (writer, cell, clock, epoch) = seeded_with_shards(3).await;
+    let table = placed().table_ref();
+    let prior = writer.confirmed_head().await.unwrap();
+    let reads = writer.shard_reads().await.unwrap().unwrap();
+    let (index, key, moved_cell) = (0..ROWS).find_map(|index| {
+        let place = format!("place-{index}");
+        let id = format!("n-{index:02}");
+        let key = row_key(place.as_bytes(), id.as_bytes());
+        let (Cell::At(number), _) = rtdb_tx::typed::placer::place_row(&prior, &placed(), &key).ok()? else { return None };
+        (reads.placement.owner(Cell::At(number)).shard == ShardId(1)).then_some((index, key, number))
+    }).unwrap();
+    let database_id = rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes();
+    let submit = |retry, op| writer.adapter_submit(
+        epoch, [4; 32],
+        adapter::Submit { database_id, retry_key: vec![retry; 16], guards: vec![], ops: vec![op], alternative: None, within: None },
+        adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted(),
+    );
+    clock.fetch_add(10, Ordering::SeqCst);
+    let mut latest = put(index);
+    let Mutation::Put { row, .. } = &mut latest else { unreachable!() };
+    row.columns.insert("text".into(), Term::Value(Value::Utf8("on former owner".into())));
+    let (written, _) = submit(200, latest).await.unwrap();
+    let predecessor = written.basis.position();
+    writer.pin_feed("before-image", predecessor, Timestamp(2_000_000_000)).await.unwrap();
+    if receiver == ShardId::HOME {
+        writer.merge_shard(ShardId(1)).await.unwrap();
+    } else {
+        writer.split_shard(ShardId(1), receiver,
+            vec![PlaceRange::of_cells(moved_cell, u128::from(moved_cell) + 1)]).await.unwrap();
+    }
+
+    clock.fetch_add(10, Ordering::SeqCst);
+    let place = format!("place-{index}").into_bytes();
+    let (deleted, _) = submit(201, Mutation::Delete { table: placed(), place: place.clone(),
+        id: format!("n-{index:02}").into_bytes() }).await.unwrap();
+    let at = deleted.basis.version();
+    writer.flush().await.unwrap();
+    let reads = writer.shard_reads().await.unwrap().unwrap();
+    assert_eq!(reads.owner_at(Cell::At(moved_cell), Version(predecessor)).unwrap().shard, ShardId(1));
+    assert_eq!(reads.owner_at(Cell::At(moved_cell), at).unwrap().shard, receiver);
+    let head = reads.readers[&receiver].head().unwrap();
+    let expected_receipt = head.meta.index().row_addresses(at..=at).filter_map(|commit| commit.positioned_rows())
+        .flatten().find(|(row, _)| row.table == table && row.cell == Cell::At(moved_cell)).unwrap().1;
+    let driver = PlacedDatabase::new(DatabaseHandle::open(Arc::clone(&writer)), Arc::clone(&cell.memory));
+    for (after, after_event) in [(at.0 - 1, None), (at.0, Some(expected_receipt))] {
+        let page = driver.adapter_changes(AdapterChangesRequest {
+            table: table.clone(), ranges: vec![place_key_range(&place).unwrap()], after, after_event,
+            scan_events: after_event.map(|_| 1), through: Some(at.0), scope: ReaderScope::Unrestricted,
+        }, &CancellationToken::new()).await.unwrap();
+        let AdapterChanges::Touches { touches, .. } = page else { panic!("expected the delete page"); };
+        let [delete] = touches.as_slice() else { panic!("expected just the delete: {touches:?}"); };
+        assert_eq!((delete.at, delete.event_key, &delete.key), (at.0, expected_receipt, &key));
+        assert_eq!(delete.change, AdapterChange::Delete);
+        assert_eq!(delete.before.len(), 1);
+        assert_eq!(delete.before[0].1.get("text"), Some(&Value::Utf8("on former owner".into())));
     }
 }
 

@@ -1,0 +1,21 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/placement/custody.rs"
+      ],
+      "require": {
+        "R113 binds both original cell owners and requires adoption for carried history": "(?s)pub fn authenticate_carried_predecessor\\(.*?placement\\.owner_at\\(cell, delete\\.at\\.0\\)\\?.*?placement\\.owner_at\\(cell, previous\\.at\\.0\\).*?if previous_owner != Some\\(delete_owner\\).*?custody_judged\\(cell, delete\\.at\\.0,.*?if !custody\\.adopted",
+        "R113 checks both retained addresses at their original receipts": "(?s)for \\(event, owner\\) in \\[\\(delete, Some\\(delete_owner\\)\\), \\(previous, previous_owner\\)\\].*?positioned_rows_from\\(Some\\(event\\.key\\)\\).*?receipt == event\\.key.*?row\\.cell != cell.*?row\\.owner != owner\\.0"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/feeds/adapter_changes.rs"
+      ],
+      "require": {
+        "R113 masks the carried predecessor and admits it at its own version for the original delete receipt": "(?s)StoredOperation::Put\\(_\\) \\| StoredOperation::Delete\\s*if erasures\\.hides\\(previous\\) \\|\\| erased_from\\.covers\\(previous\\) => Some\\(PriorImage::Masked\\).*?Some\\(home\\) => readable_carried_predecessor\\(\\s*home, head, table, event\\.iid, EventPosition \\{ at: Version\\(at\\), key: receipt \\}.*?touches\\.push\\(AdapterTouch \\{ at, event_key: receipt,.*?authenticate_carried_predecessor\\(home, head\\.fold\\(\\)\\.meta\\.index\\(\\),.*?definition_at_version\\(table, at\\)"
+      }
+    }
+  ]
+}

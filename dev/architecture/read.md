@@ -639,7 +639,8 @@ The hosted range and keyed paths use the retained history already loaded for the
 A delete with a masked predecessor delivers the R61 address-only shape under marker admission, including on whole-commit pages.
 Embedded range and keyed lane readers apply this same predecessor projection and preserve the original ordinal after family masking and purge.
 The Data API advertises `typed.delete-before-image` through `Capabilities.features` and uses `RowEvent.before` and `RowEvent.erased_address` on Changes and SealedChanges.
-For a predecessor retained only on a former cell owner, SHARD must supply the authenticated replaced slices at the original delete receipt under the same retained cut and family mask.
+After a cell handoff or merge, the receiving fold supplies the former owner's carried predecessor at the original delete receipt.
+The placement trail and retained writer addresses authenticate that history, and R18 uses the global definition at the recorded predecessor version.
 
 ## The masking mark
 

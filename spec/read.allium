@@ -609,7 +609,9 @@ entity TypedFeedPage {
     -- When the erased family mask covers a replaced image, the delete is address-only under R61 marker admission, on both whole-commit and event pages.
     -- The range and keyed readers take predecessors from the row history already loaded for the delete's receipt.
     -- The public capability typed.delete-before-image advertises this behavior for locally retained predecessors.
-    -- A predecessor held on the former owner of a moved cell requires an authenticated predecessor from the SHARD historical routing path at the delete's original receipt.
+    -- For a placed delete, the original receipt and predecessor version bind their respective cell owners against the placement trail.
+    -- Adopted history carries the former owner's predecessor and preserves its original writer address where retained.
+    -- R18 uses the predecessor's recorded version and R52 uses the current committed family mask.
     -- The writer signs address slots with the same event identities as the corresponding images.
     -- When no key survives, whole-commit pages can use a signed address slot under the same interest admission as an event page.
     -- A single-owner slot carries only its commit, table and writer receipt.

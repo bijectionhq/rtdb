@@ -26244,6 +26244,20 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_r113_carried_delete_uses_the_predecessor_at_the_original_receipt(self):
+        shell = "carried-delete-before-image"
+        for law, original, mutant in (
+            ("R113 binds both original cell owners and requires adoption for carried history",
+             "if !custody.adopted {", "if false {"),
+            ("R113 checks both retained addresses at their original receipts",
+             "row.cell != cell || owner.is_some_and(|owner| row.owner != owner.0)", "row.cell != cell"),
+            ("R113 masks the carried predecessor and admits it at its own version for the original delete receipt",
+             "home.definition_at_version(table, at)", "home.definition_at_version(table, delete.at)"),
+            ("R113 masks the carried predecessor and admits it at its own version for the original delete receipt",
+             "erasures.hides(previous) || erased_from.covers(previous)", "erased_from.covers(previous)"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (mutant,))
+
     def test_r87_cutover_refuses_orphan_mark_debt(self):
         shell = "cutover-refuses-orphan-mark-debt"
         for law, original, mutants in (

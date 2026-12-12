@@ -19,7 +19,7 @@ use rtdb_value::id::RowIids;
 use rtdb_fold_persisted::{history::{IndexHead, ShardPlacement}, sections::{KeyedRowAddress, RowAddresses}};
 use rtdb_shard::{
     Access, EventAddress, EventPosition, Marker, MergedPage, PageLimits, PlacementChange, ScanEvent,
-    SectionSource as ShardSections, admits_reader, merge_change_pages, scan_historical_change_owner,
+    SectionSource as ShardSections, admits_reader, authenticate_carried_predecessor, merge_change_pages, scan_historical_change_owner,
 };
 use rtdb_value::coord::Version;
 use rtdb_typed::{changes::{CHANGE_WINDOW, KeySelector, PriorImage, WriterChangeCursor, change_before_images, lanes::Lane}, interest::{IndexedChangeWindow, IndexedSelection, RegistryHistory, RegistrySnapshot, indexed_change_window}, model::ValidTime};
@@ -208,7 +208,7 @@ pub async fn read_keyed_owner_touches<Fut: Future<Output = Result<Timestamp>> + 
         let selected_receipt = |at, key| selected.contains(&EventPosition { at: Version(at), key });
         project_row_touches(
             head, storage, request, budget, key, events, &erasures, &mut positions, &mut erase_times,
-            through, &includes, &includes_time, &selected_receipt, time_at, &mut touches,
+            through, &includes, &includes_time, &selected_receipt, time_at, &mut touches, None,
         ).await?;
     }
     touches.sort_by_key(|touch| (touch.at, touch.event_key));
@@ -715,6 +715,7 @@ async fn collect_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
     let mut seen_keys = BTreeSet::new();
     let erasures = RangeErasures::new(head, order, table);
     let row_iids = head.row_iids(table);
+    let placed_history = (!order.shard_placement().is_absent() && !row_iids.class().is_home()).then_some(order);
     let withheld = false;
     for (lo, hi, held) in ranges {
         let mut latest_erasures = BTreeMap::<&[u8], Option<u64>>::new();
@@ -725,7 +726,7 @@ async fn collect_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
             if !seen_keys.insert(key.clone()) { continue; }
             let latest = project_row_touches(
                 head, storage, request, budget, key, events, &erasures, &mut positions, &mut erase_times,
-                through, &includes, &includes_time, &within_frontier, time_at, &mut touches,
+                through, &includes, &includes_time, &within_frontier, time_at, &mut touches, placed_history,
             ).await?;
             if !events.is_empty() { latest_erasures.insert(key.as_slice(), latest); }
         }
@@ -792,6 +793,7 @@ async fn project_row_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
     erase_times: &mut BTreeMap<u64, Timestamp>, through: u64, includes: &(impl Fn(u64) -> bool + Sync),
     includes_time: &(impl Fn(Timestamp) -> bool + Sync), within_frontier: &(impl Fn(u64, [u8; 32]) -> bool + Sync),
     time_at: &(impl Fn(u64) -> Fut + Sync), touches: &mut Vec<AdapterTouch>,
+    placed_history: Option<&rtdb_fold_persisted::history::DbHead>,
 ) -> Result<Option<u64>> {
     let (table, scope) = (&request.table, &request.scope);
     let withheld = false;
@@ -903,19 +905,28 @@ async fn project_row_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
         };
         let mut before = Vec::new();
         if matches!(change, AdapterChange::Put { .. } | AdapterChange::Delete) {
+            let deleting = matches!(change, AdapterChange::Delete);
             let edits = events[index + 1..].iter().map(|previous| {
                 let image = match &previous.operation {
                     StoredOperation::Redacted => Some(PriorImage::Masked),
                     StoredOperation::Put(_) | StoredOperation::Delete
                         if erasures.hides(previous) || erased_from.covers(previous) => Some(PriorImage::Masked),
-                    StoredOperation::Put(cells) if readable(head, table, previous, scope) => Some(PriorImage::Readable(cells)),
+                    StoredOperation::Put(cells) => {
+                        let admits = match placed_history.filter(|_| deleting) {
+                            Some(home) => readable_carried_predecessor(
+                                home, head, table, event.iid, EventPosition { at: Version(at), key: receipt }, previous, cells, scope,
+                            ),
+                            None => Ok(readable(head, table, previous, scope)),
+                        };
+                        Some(PriorImage::Readable(admits.map(|admits| admits.then_some(cells))))
+                    }
                     _ => None,
                 };
                 (valid_slice(previous.valid_time), image)
             });
-            let deleting = matches!(change, AdapterChange::Delete);
             if let Some(images) = change_before_images(edits, valid_slice(event.valid_time), deleting) {
-                for (valid, cells) in images {
+                for (valid, image) in images {
+                    let Some(cells) = image? else { continue; };
                     budget.charge(Value::document_retained_bytes(cells)? as u64)?;
                     before.push((Interval::from_micros(valid.from, valid.to.unwrap_or(i64::MAX))?, cells.clone()));
                 }
@@ -928,6 +939,28 @@ async fn project_row_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
         touches.push(AdapterTouch { at, event_key: receipt, key: key.to_vec(), change, before, visible, withheld, latest_erasure });
     }
     Ok(latest_erasure)
+}
+
+/// R18 uses the global definition at the predecessor's recorded version.
+/// The current R52 mask has already classified the candidate slice at this delete's receipt.
+fn readable_carried_predecessor(
+    home: &rtdb_fold_persisted::history::DbHead, head: &CapturedHead, table: &TableRef, iid: Iid,
+    delete: EventPosition, previous: &StoredEvent, cells: &StructFields<Value>, scope: &ReaderScope,
+) -> Result<bool> {
+    let Some(at) = recorded_position(previous).map(Version) else { return Ok(false); };
+    if previous.iid != iid || at > delete.at {
+        return Err(Anomaly::from_code(rtdb_writer::errors::INCOMPLETE, "A delete's predecessor has an inconsistent row or version"));
+    }
+    authenticate_carried_predecessor(home, head.fold().meta.index(), table, rtdb_value::cell::Cell::At(iid.cell()), delete,
+        EventPosition { at, key: writer_change_key(table, previous.header()) })?;
+    let visibility = match rtdb_value::labels::Visibility::builtin(table) {
+        Some(visibility) => Some(visibility),
+        None => match home.definition_at_version(table, at).filter(|definition| !definition.dropped) {
+            Some(definition) => definition.visibility.as_ref(),
+            None => return Ok(false),
+        },
+    };
+    Ok(readable_cells(cells, scope, visibility))
 }
 
 /// A point names one IID, and a range contained in a key-placed table's place is confined to that place's IID prefix.
@@ -1073,7 +1106,10 @@ fn readable(head: &CapturedHead, table: &TableRef, event: &StoredEvent, scope: &
 
 fn readable_at(head: &CapturedHead, table: &TableRef, event: &StoredEvent, time: Timestamp, position: Option<u64>, scope: &ReaderScope) -> bool {
     let StoredOperation::Put(cells) = &event.operation else { return false };
-    let visibility = visibility_at_change(head, table, time, position);
+    readable_cells(cells, scope, visibility_at_change(head, table, time, position))
+}
+
+fn readable_cells(cells: &StructFields<Value>, scope: &ReaderScope, visibility: Option<&rtdb_value::labels::Visibility>) -> bool {
     if visibility.is_none() && matches!(scope, ReaderScope::Scoped { .. }) {
         return false;
     }
@@ -1281,7 +1317,7 @@ mod tests {
             let mut touches = Vec::new();
             project_row_touches(&head, &storage, &request, &mut storage.read_budget().unwrap(), &key,
                 &[delete.clone(), row(2, latest), row(1, put(7))], &erasures, &mut BTreeMap::new(), &mut BTreeMap::new(),
-                3, &|at| at == 3, &|_| false, &|_, _| true, &|_| async { Ok(Timestamp(50)) }, &mut touches,
+                3, &|at| at == 3, &|_| false, &|_, _| true, &|_| async { Ok(Timestamp(50)) }, &mut touches, None,
             ).await.unwrap();
             let [touch] = touches.as_slice() else { panic!("the delete receipt") };
             assert_eq!(touch.event_key, receipt);
