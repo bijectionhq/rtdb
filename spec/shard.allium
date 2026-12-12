@@ -1470,6 +1470,9 @@ entity CertifiedOwnerPage {
 -- The local authority judgement requires the declared namespace, the expected incarnation, and the issued lineage passing the ordered R84 P1 floor.
 -- A claim names the exact span at the predecessor and the span must belong to this incarnation.
 -- Every write in a claimed family is covered by some claim, and a span requiring claims refuses an uncovered write.
+-- Data submit and publication-part claims name a sliced table and family, an exact range, the participant and a positive tenure.
+-- Framing charges each claim and hashes its participant before ordered admission.
+-- A path whose tenancy judge is unavailable refuses the entire request carrying claims before ordering.
 
 -- R87 C.11 D2 SJ5. Each durable settlement input rechecks the issuer's purge receipt after publication.
 -- A later discharge can satisfy an earlier erase and re-arms any earlier compaction dues whose receipts land.

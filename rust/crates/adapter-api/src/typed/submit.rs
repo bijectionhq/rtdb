@@ -223,6 +223,7 @@ pub fn submit_to_wire(
         reader_scope_token: reader_scope_token.map(|token| Bytes::copy_from_slice(&token.0)),
         report_work: false,
         fence_claims: Vec::new(),
+        tenancy_claims: Vec::new(),
         expected_incarnation: None,
         external_tenure: None,
     })

@@ -56,6 +56,14 @@ pub struct TenancySeat {
     pub claims_required: bool,
 }
 
+/// A claim names the sliced family under its declared table and an exact seat in that family.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct TenancyClaim {
+    pub table: crate::model::TableName,
+    pub family: Vec<u8>,
+    pub expected: TenancyMatch,
+}
+
 /// A submit operand before its ordered incarnation, namespace, lineage and compare-and-replace checks.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SetTenancy {

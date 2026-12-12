@@ -82,6 +82,7 @@ fn lower_part(verb: Verb, target: &PublicationTarget, part: proto::PublicationPa
         alternative: part.alternative,
         rows: part.rows,
         fence_claims: part.fence_claims,
+        tenancy_claims: part.tenancy_claims,
         expect_global: part.expect_global,
         expected_incarnation: target.expected_incarnation.map(|incarnation| Bytes::copy_from_slice(&incarnation.bytes())),
         ..Default::default()

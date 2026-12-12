@@ -294,6 +294,7 @@ pub fn framing(
         .saturating_add(condition_guards)
         .saturating_add(observed)
         .saturating_add(request.fence_claims.len())
+        .saturating_add(request.tenancy_claims.len())
         .saturating_add(request.expect_global.len());
     let mutation_count = request
         .mutations
@@ -332,6 +333,10 @@ pub fn framing(
     }
     for claim in &request.fence_claims {
         budget.operation(claim)?;
+    }
+    for claim in &request.tenancy_claims {
+        budget.operation(claim)?;
+        super::tenancy::claim(claim)?;
     }
     for predicate in &request.guards {
         guard(predicate, &mut budget)?;

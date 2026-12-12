@@ -2,7 +2,7 @@
 
 use std::num::NonZeroU64;
 
-use rtdb_typed::{model::MAX_KEY_BYTES, tenancy::{SeatEdit, SetTenancy, TenancyMatch, TenancySeat, digest}};
+use rtdb_typed::{model::MAX_KEY_BYTES, tenancy::{SeatEdit, SetTenancy, TenancyClaim, TenancyMatch, TenancySeat, digest}};
 use rtdb_value::cell::KeyHashRange;
 use tonic::Status;
 
@@ -23,18 +23,39 @@ fn participant(value: &[u8]) -> Result<[u8; 32], Status> {
     Ok(digest(value))
 }
 
-pub fn set_tenancy(wire: &proto::SetTenancy) -> Result<SetTenancy, Status> {
-    let table = super::table(wire.table.as_ref())?;
-    if !(1..=MAX_KEY_BYTES).contains(&wire.family.len()) || wire.family.contains(&0) {
+fn family(value: &[u8]) -> Result<Vec<u8>, Status> {
+    if !(1..=MAX_KEY_BYTES).contains(&value.len()) || value.contains(&0) {
         return Err(invalid("a tenancy family requires a bounded nonempty family name"));
     }
+    Ok(value.to_vec())
+}
+
+fn tenure(value: u64) -> Result<NonZeroU64, Status> {
+    NonZeroU64::new(value).ok_or_else(|| invalid("a tenancy tenure must be a positive version"))
+}
+
+pub fn claim(wire: &proto::TenancyClaim) -> Result<TenancyClaim, Status> {
+    Ok(TenancyClaim {
+        table: super::table(wire.table.as_ref())?,
+        family: family(&wire.family)?,
+        expected: TenancyMatch {
+            range: span_range(wire.range.as_ref())?,
+            participant: participant(&wire.participant)?,
+            tenure: tenure(wire.tenure)?,
+        },
+    })
+}
+
+pub fn set_tenancy(wire: &proto::SetTenancy) -> Result<SetTenancy, Status> {
+    let table = super::table(wire.table.as_ref())?;
+    let family = family(&wire.family)?;
     if wire.decision.len() != 32 {
         return Err(invalid("a tenancy decision requires 32 bytes"));
     }
     let replaced = wire.replaced.iter().map(|old| Ok(TenancyMatch {
         range: span_range(old.range.as_ref())?,
         participant: participant(&old.participant)?,
-        tenure: NonZeroU64::new(old.tenure).ok_or_else(|| invalid("a tenancy tenure must be a positive version"))?,
+        tenure: tenure(old.tenure)?,
     })).collect::<Result<_, Status>>()?;
     let seats = wire.seats.iter().map(|seat| Ok(TenancySeat {
         range: span_range(seat.range.as_ref())?,
@@ -44,7 +65,7 @@ pub fn set_tenancy(wire: &proto::SetTenancy) -> Result<SetTenancy, Status> {
     let vacate = wire.vacate.iter().map(range).collect::<Result<_, _>>()?;
     let issued_under = wire.issued_under.as_ref().map(|issuer| fences::issuer(Some(issuer))).transpose()?;
     Ok(SetTenancy {
-        table, family: wire.family.to_vec(), issued_under,
+        table, family, issued_under,
         edit: SeatEdit { replaced, seats, vacate, decision: digest(&wire.decision) },
     })
 }
@@ -56,6 +77,27 @@ mod tests {
     use rtdb_value::coord::DatabaseId;
 
     use super::*;
+
+    #[test]
+    fn tenancy_claims_keep_the_reserved_tags_and_hash_the_participant() {
+        let wire = proto::TenancyClaim {
+            table: Some(proto::Table { schema: "app".into(), name: "custody".into() }),
+            family: b"custody".as_slice().into(),
+            range: Some(proto::CoordinateRange { start: u32::MAX, end: 1 << 32 }),
+            participant: b"participant".as_slice().into(),
+            tenure: 9,
+        };
+        let submit = proto::SubmitRequest { tenancy_claims: vec![wire.clone()], ..Default::default() };
+        let part = proto::PublicationPart { tenancy_claims: vec![wire.clone()], ..Default::default() };
+        assert_eq!(submit.encode_to_vec()[..2], [0xc2, 0x01]);
+        assert_eq!(part.encode_to_vec()[0], 0x3a);
+        let decoded = claim(&wire).unwrap();
+        assert_eq!(decoded.family.as_slice(), b"custody");
+        assert_eq!(decoded.expected.participant, digest(b"participant"));
+        assert_eq!(decoded.expected.range.start(), u32::MAX);
+        assert!(claim(&proto::TenancyClaim { tenure: 0, ..wire.clone() }).is_err());
+        assert!(claim(&proto::TenancyClaim { family: b"custody\0member".as_slice().into(), ..wire }).is_err());
+    }
 
     #[test]
     fn set_tenancy_decodes_its_own_mutation_and_hashes_client_bytes() {

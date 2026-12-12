@@ -1168,6 +1168,14 @@ message Mutation {
   }
 }
 
+message TenancyClaim {
+  Table table = 1;
+  bytes family = 2;
+  CoordinateRange range = 3;
+  bytes participant = 4;
+  uint64 tenure = 5;
+}
+
 message SetTenancy {
   Table table = 1;
   bytes family = 2;
@@ -1383,6 +1391,8 @@ message SubmitRequest {
   // Required for hosted external escrow. Binds the operation to an
   // authenticated workload and a specific account generation.
   ExternalTenureAttestation external_tenure = 23;
+  // Common to both arms, judged at the ordered predecessor.
+  repeated TenancyClaim tenancy_claims = 24;
 }
 
 message PublicationTarget {
@@ -1419,6 +1429,8 @@ message PublicationPart {
   repeated FenceClaim fence_claims = 5;
   // Common guards, judged only at Publish against the deciding owner's predecessor.
   repeated ExpectGlobal expect_global = 6;
+  // Claims are judged at Stage and at Publish install.
+  repeated TenancyClaim tenancy_claims = 7;
 }
 
 message AdmitPublicationPartRequest {

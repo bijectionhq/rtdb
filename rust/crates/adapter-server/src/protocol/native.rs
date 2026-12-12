@@ -356,6 +356,7 @@ pub fn lower_data_submit(
 /// Decode a part under a publication target that admission has already decoded.
 pub(crate) fn lower_publication_part(request: &proto::SubmitRequest, wire_bytes: usize) -> Result<Part, DataSubmitError> {
     let append_bytes = append::framing(request, wire_bytes, AppendMode::PublicationPart)?.bytes;
+    if !request.tenancy_claims.is_empty() { return Err(DataSubmitError::TenancyUnavailable); }
     let part = match &request.alternative {
         Some(continuation) if continuation.condition.is_none() => {
             let rows = bounded_rows(request, append_bytes)?;
@@ -480,6 +481,7 @@ fn lower_common_guards(request: &proto::SubmitRequest) -> Result<Vec<tx::Guard>,
 fn decode_transaction(
     request: &proto::SubmitRequest, within: Option<tx::HistoryWindow>, append_bytes: usize,
 ) -> Result<SubmitTransaction, DataSubmitError> {
+    if !request.tenancy_claims.is_empty() { return Err(DataSubmitError::TenancyUnavailable); }
     let rows = bounded_rows(request, append_bytes)?;
     let (ops, alternative) = lower_branches(request, &rows)?;
     Ok(SubmitTransaction {
@@ -526,6 +528,7 @@ pub fn lower_submit_branches(
     request: &proto::SubmitRequest,
 ) -> Result<(Vec<tx::Mutation>, Option<tx::Alternative>), DataSubmitError> {
     let append_bytes = append::framing(request, request.encoded_len(), AppendMode::Submission)?.bytes;
+    if !request.tenancy_claims.is_empty() { return Err(DataSubmitError::TenancyUnavailable); }
     let rows = bounded_rows(request, append_bytes)?;
     lower_branches(request, &rows)
 }
@@ -795,6 +798,20 @@ mod tests {
     fn an_inactive_set_tenancy_refuses_the_whole_arm() {
         let mutations = [proto::Mutation { op: Some(proto::mutation::Op::SetTenancy(proto::SetTenancy::default())) }];
         assert!(matches!(lower_mutations(&mutations, &Default::default()), Err(DataSubmitError::TenancyUnavailable)));
+    }
+
+    #[test]
+    fn an_inactive_tenancy_claim_refuses_submit_and_publication_before_ordering() {
+        let claim = proto::TenancyClaim {
+            table: Some(proto::Table { schema: "app".into(), name: "custody".into() }),
+            family: Bytes::from_static(b"custody"),
+            range: Some(proto::CoordinateRange { start: 5, end: 10 }),
+            participant: Bytes::from_static(b"participant"),
+            tenure: 7,
+        };
+        let request = proto::SubmitRequest { tenancy_claims: vec![claim], ..Default::default() };
+        assert!(matches!(lower_submit_branches(&request), Err(DataSubmitError::TenancyUnavailable)));
+        assert!(matches!(lower_publication_part(&request, 0), Err(DataSubmitError::TenancyUnavailable)));
     }
 
     #[test]

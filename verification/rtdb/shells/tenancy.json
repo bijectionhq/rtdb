@@ -2,6 +2,26 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/adapter-api/src/typed/append.rs",
+        "rust/crates/adapter-api/src/typed/tenancy.rs"
+      ],
+      "require": {
+        "SP5′ claim framing charges and validates every claim": "for claim in &request\\.tenancy_claims \\{\\s*budget\\.operation\\(claim\\)\\?;\\s*super::tenancy::claim\\(claim\\)\\?;",
+        "SP5′ claim admission hashes the participant and checks the exact range and tenure": "pub fn claim\\(wire: &proto::TenancyClaim\\)[\\s\\S]*?range: span_range\\(wire\\.range\\.as_ref\\(\\)\\)\\?,\\s*participant: participant\\(&wire\\.participant\\)\\?,\\s*tenure: tenure\\(wire\\.tenure\\)\\?,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/data/adapter/publication.rs",
+        "rust/crates/adapter-server/src/protocol/native.rs"
+      ],
+      "require": {
+        "SP5′ publication and submit ingress refuse when ordered claim admission is unavailable": "pub\\(crate\\) fn lower_publication_part[\\s\\S]*?!request\\.tenancy_claims\\.is_empty\\(\\) \\{ return Err\\(DataSubmitError::TenancyUnavailable\\); \\}[\\s\\S]*?fn decode_transaction[\\s\\S]*?!request\\.tenancy_claims\\.is_empty\\(\\) \\{ return Err\\(DataSubmitError::TenancyUnavailable\\); \\}[\\s\\S]*?pub fn lower_submit_branches[\\s\\S]*?!request\\.tenancy_claims\\.is_empty\\(\\) \\{ return Err\\(DataSubmitError::TenancyUnavailable\\); \\}",
+        "SP5′ a publication part forwards its claims to admission": "tenancy_claims: part\\.tenancy_claims,"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/fold-persisted/src/history/tenancy.rs"
       ],
       "require": {

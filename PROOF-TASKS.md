@@ -4385,6 +4385,17 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: NOTE §8.2 R105, R79 §3.3, scan-page-window-proof and certificate-reuse-across-leaf.
 - mutation-controls: skip the page start comparison, allow different trail leaves, or return the decoded certificate without verifying its new scope.
 
+## Custody tenancy identity under a physical prefix collision
+
+- status: todo
+- files: `rust/crates/fold-persisted/src/history/tenancy.rs`, `rust/crates/history/src/{certificate.rs,mark_fold.rs}`, `rust/crates/typed/src/tenancy.rs`.
+- obligation: Two distinct sliced families that map to the same physical cell prefix cannot observe or replace one another's tenancy.
+  Their authenticated span evidence must admit the same retile operations as distinct families whose prefixes differ.
+- maps-to: NOTE-rev3 §A.1 scope, SL2, SP1′ and step 3′.
+- mutation-controls: Key tenancy only by the four-byte prefix or accept the other family's tenancy proof.
+- activation dependency: The current register keys editions by the physical prefix, and the verifier treats overlapping cell intervals as invalid.
+  The tenancy identity and its proof must preserve family scope before the writer can admit the colliding case.
+
 ### R87 X.21 fenced Xact digest recovery
 
 - status: todo

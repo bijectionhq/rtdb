@@ -17089,6 +17089,23 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("tenancy", law, original, mutants)
 
+    def test_tenancy_claim_readers_cannot_discard_claims(self):
+        for law, original, mutants in (
+            ("SP5′ claim framing charges and validates every claim",
+             "budget.operation(claim)?;\n        super::tenancy::claim(claim)?;", ("super::tenancy::claim(claim)?;",)),
+            ("SP5′ claim admission hashes the participant and checks the exact range and tenure",
+             "participant: participant(&wire.participant)?,", ("participant: [0; 32],",)),
+            ("SP5′ publication and submit ingress refuse when ordered claim admission is unavailable",
+             "if !request.tenancy_claims.is_empty() { return Err(DataSubmitError::TenancyUnavailable); }",
+             ("",)),
+            ("SP5′ a publication part forwards its claims to admission",
+             "tenancy_claims: part.tenancy_claims,", ("tenancy_claims: Vec::new(),",)),
+        ):
+            if law == "SP5′ publication and submit ingress refuse when ordered claim admission is unavailable":
+                self.check_rejected_replacements("tenancy", law, original, mutants, occurrences=3)
+            else:
+                self.check_rejected_replacements("tenancy", law, original, mutants)
+
     def test_a_cut_across_owners_carries_a_certificate_that_checks_the_mark_and_every_owner_s_seal(self):
         shell = "cut-certificate"
         for law, original, mutants in (
