@@ -172,7 +172,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/pipeline/fork.rs"
+        "rust/crates/writer/src/pipeline/fork/placed.rs"
       ],
       "require": {
         "D′ references every owner database and retires every prepared one before its catalog is durable (SHARD-v2 R60 §6, H5)": "reference_owners\\(store\\.as_ref\\(\\),\\s+child,\\s+owners\\.iter\\(\\)\\.copied\\(\\)\\)\\.await\\?;\\s+rtdb_unit_store::crypt::lineage::retire_lost_owners\\([^;]*;[\\s\\S]*?let\\s+\\(written,\\s+_\\)\\s+=\\s+write_root\\(",

@@ -120,7 +120,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/pool_reads.rs"
+        "rust/crates/cell/src/pool_reads/placed.rs"
       ],
       "require": {
         "a database whose placement places no shard gets no port to home (SHARD-v2 ix-interface 2)": "if\\s+!head\\.shard_placement\\(\\)\\.has_placed_owners\\(\\)\\s+\\{\\s+return\\s+false;\\s+\\}"
@@ -128,7 +128,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/pool_reads.rs"
+        "rust/crates/cell/src/pool_reads/placed.rs"
       ],
       "require": {
         "a follower of a database with placed shards holds the port to home of its database (SHARD-v2 ix-interface 2)": "followed\\.attach_home_port\\(home\\.port_of\\(db_id\\)\\)"
@@ -160,7 +160,7 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/pool_reads.rs"
+        "rust/crates/cell/src/pool_reads/placed.rs"
       ],
       "require": {
         "a handle that holds its port to home asks for no second (SHARD-v2 ix-interface 2)": "if\\s+!followed\\.follows\\(\\)\\s+\\|\\|\\s+followed\\.home_port\\(\\)\\.is_some\\(\\)\\s+\\{\\s+return\\s+false;\\s+\\}"

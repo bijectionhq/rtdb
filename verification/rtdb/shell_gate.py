@@ -7286,7 +7286,7 @@ class ShellTests(unittest.TestCase):
              "            kept: kept.as_ref().map(|kept| rtdb_fold_persisted::history::KeptFork { child: kept.child.0, name: kept.name.clone() }),\n",
              ("            kept: None,\n",)),
             ("a parked root home holds whole restores cold as one shard's, and one still placing owners restores awake through its shard runtime (SHARD-v2 R60 P1 §8)",
-             "        if super::fork::places_owners(self.database.state().transactions.head()) {\n            return Err(Anomaly::from_code(crate::errors::RESTORE_AWAKE,",
+             "        if super::fork::placed::places_owners(self.database.state().transactions.head()) {\n            return Err(Anomaly::from_code(crate::errors::RESTORE_AWAKE,",
              ("        if false {\n            return Err(Anomaly::from_code(crate::errors::RESTORE_AWAKE,",)),
             ("home's own lineage record is folded into home's head at the version it landed at (SHARD-v2 R60 S1)",
              "            self.pipeline.fold_control(|meta| meta.fold_control(section, version.0))?;\n        }\n        Ok(version)\n    }\n\n    async fn append_control_frame(",

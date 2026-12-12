@@ -10,7 +10,8 @@
         "rust/crates/shard/src/owner/reads/fresh.rs",
         "rust/crates/shard/src/multi/own/own_log.rs",
         "rust/crates/fold-persisted/src/sections.rs",
-        "rust/crates/tx/src/replay.rs"
+        "rust/crates/tx/src/replay.rs",
+        "rust/crates/tx/src/replay/placed.rs"
       ],
       "forbid": {
         "no shard writer or home appends an idle marker, and no replay or read knows one (SHARD-v2 \u00a73)": "\\b(?:mark_idle|close_holes|append_idle_marker|idle_marker|is_idle_marker|is_marker_with_data|append_marker|IdleMarker|MarkerMap|MARKERS_KEPT)\\b"

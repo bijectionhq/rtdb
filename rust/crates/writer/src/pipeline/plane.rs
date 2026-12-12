@@ -113,7 +113,7 @@ pub struct LostHome {
 /// - `predecessors`: the databases whose roots `D′`'s files are inherited from, home's and each listing's, each of whose K11
 ///   completions `D′`'s re-purge reads before it serves (RE5(b)).
 pub struct ComposedSuccessor {
-    pub composed: super::fork::ComposedChild,
+    pub composed: super::fork::placed::ComposedChild,
     pub first: Version,
     pub retired: BTreeSet<Uuid>,
     pub predecessors: BTreeSet<Uuid>,
@@ -364,14 +364,14 @@ pub trait Plane: Send + Sync + 'static {
     /// [`crate::Forks::composed_birth`] writes as the child's own root. Never called at N = 1, where the writer forks its own root.
     async fn compose_fork(
         &self, core: &mut WriterCore, child: Uuid, from: rtdb_fold_persisted::persisted::history::ForkFrom,
-    ) -> Result<crate::pipeline::fork::ComposedChild>;
+    ) -> Result<crate::pipeline::fork::placed::ComposedChild>;
 
     /// Composes a placed fork over the writer's live owners or the retained root-of-roots listings.
     /// Before composing, authenticate the certificate's judging Mark in the parent's Control log, check the
     /// current incarnation and every owner's floor, and resolve the time at the certified version.
     async fn compose_certified_fork(
         &self, _: &mut WriterCore, _: Uuid, _: &rtdb_history::certificate::CertifiedVersionCut,
-    ) -> Result<crate::pipeline::fork::ComposedChild> {
+    ) -> Result<crate::pipeline::fork::placed::ComposedChild> {
         Err(Anomaly::from_code(crate::errors::SHARD_UNSUPPORTED, "The shard plane does not serve certified fork composition"))
     }
 
@@ -381,7 +381,7 @@ pub trait Plane: Send + Sync + 'static {
     /// log's one appender. Never called at N = 1, where the writer flushes and publishes its own root.
     async fn fork_point(
         &self, core: &mut WriterCore, from: rtdb_fold_persisted::persisted::history::ForkFrom,
-    ) -> Result<crate::pipeline::fork::ShardedPoint>;
+    ) -> Result<crate::pipeline::fork::placed::ShardedPoint>;
 
     /// The cut on the version line at `from` of the root `core` holds, a root of roots no shard runtime here runs that still places
     /// owners other than home (SHARD-v2 R60 P1 §8): resolved over home's image and every owner's root it lists.
@@ -395,7 +395,7 @@ pub trait Plane: Send + Sync + 'static {
     /// and its owner's last adopted `Place`, or the fork is refused `rtdb.shard/fork-unflushed`: wake the database and fork again.
     async fn compose_listed(
         &self, core: &mut WriterCore, child: Uuid, from: rtdb_fold_persisted::persisted::history::ForkFrom, root: (rtdb_value::coord::Lsn, [u8; 32]),
-    ) -> Result<crate::pipeline::fork::ComposedChild>;
+    ) -> Result<crate::pipeline::fork::placed::ComposedChild>;
 
     /// Pins `pinned`, a root of roots home published, for its child (SHARD-v2 R60 S1, P1 §6): the child's edge on that root of
     /// roots in this database's lineage, home's reference to every owner database, then `ForkPinned` appended on home's stream by
@@ -512,16 +512,16 @@ impl Plane for NoPlane {
     async fn restore(&self, _: &mut WriterCore, _: Timestamp, _: Option<String>) -> Result<super::restore::Restored> { Err(unsupported()) }
     async fn compose_fork(
         &self, _: &mut WriterCore, _: Uuid, _: rtdb_fold_persisted::persisted::history::ForkFrom,
-    ) -> Result<crate::pipeline::fork::ComposedChild> { Err(unsupported()) }
+    ) -> Result<crate::pipeline::fork::placed::ComposedChild> { Err(unsupported()) }
     async fn fork_point(
         &self, _: &mut WriterCore, _: rtdb_fold_persisted::persisted::history::ForkFrom,
-    ) -> Result<crate::pipeline::fork::ShardedPoint> { Err(unsupported()) }
+    ) -> Result<crate::pipeline::fork::placed::ShardedPoint> { Err(unsupported()) }
     async fn listed_cut(
         &self, _: &WriterCore, _: rtdb_fold_persisted::persisted::history::ForkFrom,
     ) -> Result<rtdb_value::coord::TimedCut> { Err(unsupported()) }
     async fn compose_listed(
         &self, _: &mut WriterCore, _: Uuid, _: rtdb_fold_persisted::persisted::history::ForkFrom, _: (rtdb_value::coord::Lsn, [u8; 32]),
-    ) -> Result<crate::pipeline::fork::ComposedChild> { Err(unsupported()) }
+    ) -> Result<crate::pipeline::fork::placed::ComposedChild> { Err(unsupported()) }
     async fn pin_fork(&self, _: &mut WriterCore, _: rtdb_history::lineage::ForkPinned) -> Result<()> { Err(unsupported()) }
 
     /// A writer with no shard runtime configured never ran shards: a lost root with no placement succeeds at N = 1, and one that

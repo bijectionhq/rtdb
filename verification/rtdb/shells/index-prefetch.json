@@ -50,7 +50,8 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/replay.rs"
+        "rust/crates/tx/src/replay.rs",
+        "rust/crates/tx/src/replay/placed.rs"
       ],
       "require": {
         "an adopted tail's frames each apply after prefetching their index reads at the head the frame applies to": "self\\.transactions\\.apply_prefetched\\(&self\\.buffers,\\s*at\\.0,\\s*TransactionRecord::Tx\\(retained\\)\\)\\.await\\?;"

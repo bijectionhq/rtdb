@@ -43,7 +43,7 @@ use imbl::OrdMap;
 use rtdb_fold_core::intake::Watermarks;
 use crate::catalog::{PublishRecord, proto::publication};
 use rtdb_blob::key::ObjectKey;
-use rtdb_format::log_record::shard::{PlaceRange, ShardId};
+use rtdb_format::log_record::shard::ShardId;
 use rtdb_format::trie::FileMeta;
 use {
     rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, ordered::StructFields, id::TableRef, timestamp::Timestamp, coord::{Lsn, Version}},
@@ -524,50 +524,6 @@ impl BoundedCatalog {
         next
     }
 
-    /// The places this catalog's shard owns, `None` for all of them, as the catalog of a database of one shard owns.
-    pub fn places(&self) -> Option<&[PlaceRange]> { self.root.places.as_deref() }
-
-    /// The catalog recording that its shard owns `places`, `None` for all of them. A shard owns some place, so an
-    /// empty list is refused.
-    pub fn with_places(&self, places: Option<Vec<PlaceRange>>) -> Result<Self> {
-        if places.as_ref().is_some_and(Vec::is_empty) {
-            return Err(Anomaly::from_code(crate::errors::SHARD_PLACES, "A shard's catalog owns some place"));
-        }
-        let mut next = self.clone();
-        next.root.places = places;
-        Ok(next)
-    }
-
-    /// On home's catalog, the root of roots: every other shard's newest root, in shard order; none for a database of
-    /// one shard.
-    pub fn shard_roots(&self) -> &[ShardRoot] { &self.root.shards }
-
-    /// Home's catalog listing `roots` as the other shards' newest roots: each of a shard other than home, owning some
-    /// place, named at its covered position, at most one per shard; they are kept in shard order.
-    pub fn with_shard_roots(&self, mut roots: Vec<ShardRoot>) -> Result<Self> {
-        let refuse = |message: &str| -> Result<Self> { Err(Anomaly::from_code(crate::errors::SHARD_ROOTS, message.to_owned())) };
-        roots.sort_by_key(|root| root.shard);
-        if roots.windows(2).any(|pair| pair[0].shard == pair[1].shard) {
-            return refuse("The root of roots lists one shard twice");
-        }
-        if roots.iter().any(|root| {
-            root.shard == ShardId::HOME || root.places.is_empty() || !is_top(&root.root.name)
-                || root.root.name.seq & !TOP_PAGE_SEQ != root.through.0
-        }) {
-            return refuse("The root of roots lists home, a shard owning no place, or a root not named at its position");
-        }
-        let mut next = self.clone();
-        next.root.shards = roots;
-        Ok(next)
-    }
-
-    /// For an exact read at `v` on home's catalog, each other shard with the root the read starts from: its listed
-    /// root where that covers no version above `v`, otherwise `None`, and the reader takes an older root of the shard
-    /// ([`exact_read_root`]). Home's own image serves the read where its frontier is at or below `v`.
-    pub fn shard_roots_at(&self, v: Version) -> impl Iterator<Item = (ShardId, Option<&ShardRoot>)> + '_ {
-        self.root.shards.iter().map(move |root| (root.shard, root.serves_exact_read(v).then_some(root)))
-    }
-
     /// The catalog recording that the root it is published as covers the version `frontier` at the log position
     /// `through`; at N = 1 the two are equal and nothing is recorded.
     pub fn with_frontier(&self, frontier: Version, through: Lsn) -> Self { self.with_fold(self.root.fold.with_frontier(frontier, through)) }
@@ -575,13 +531,6 @@ impl BoundedCatalog {
     /// The version this catalog's image covers, what image completeness compares against: the frontier its image
     /// records, or else the version of the position it folded through, which at N = 1 is that position.
     pub fn frontier(&self) -> Version { self.root.fold.frontier(Lsn(self.root.at.0)) }
-
-    /// Installs `root`, another catalog of this one's database (a shard's root its root of roots lists, SHARD-v1 §8),
-    /// through this catalog's store, lineage key and page cache, following the successors this one follows.
-    pub async fn install_listed(&self, root: ObjectRef) -> Result<Self> {
-        let installed = Self::install(root, Arc::clone(&self.store.objects), self.store.names.clone(), Arc::clone(&self.cache)).await?;
-        Ok(installed.with_successors(Arc::clone(&self.successors)))
-    }
 
     /// This image named under the catalog id `database_id`: the same tables, files and fold metadata, whose next root is
     /// written under that id. A shard split off another takes over the giver's files under its own catalog id
@@ -594,13 +543,6 @@ impl BoundedCatalog {
             next.root.merges = masks::MergeImage::default();
         }
         next.root.database_id = database_id;
-        next
-    }
-
-    /// Excludes an owner-local table's files from a split receiver's copy of this catalog.
-    pub(crate) fn without_split_table(&self, table: &TableRef) -> Self {
-        let mut next = self.clone();
-        next.tables.remove(table);
         next
     }
 
