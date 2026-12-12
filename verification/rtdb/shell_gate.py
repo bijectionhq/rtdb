@@ -11580,6 +11580,7 @@ class ShellTests(unittest.TestCase):
             (law5, 'index.definitions.restore_replica(restore.position, changed);\n',
              'let _ = changed;\n'),
             (law5, 'index.row_addresses.rewind(rtdb_value::coord::Version(restore.position));\n', ''),
+            (law5, 'index.tenancy.rewind(rtdb_value::coord::Version(restore.position));\n', ''),
             (law6, '.filter(|defined| defined.basis.position() <= cap)',
              ''),
             (law7, '|| (cap, position) >= (head.system_time, head.basis.position())',
@@ -14377,6 +14378,8 @@ class ShellTests(unittest.TestCase):
         ranges = "each range of a Place is skipped for home, refused as Home for another shard or empty, carved out and given to the shard"
         for law, original, replacement in (
             (ranges, "            carve(&mut next, start, end);\n", ""),
+            (ranges, "changed |= giver != shard;", "changed |= false;"),
+            (ranges, "self.scopes.displace_binding_premises(&changed_owners);", ""),
             ("place refuses a version at or below the map's and a lower epoch before it changes anything",
              "self.epochs.get(&shard.0).is_some_and(|current| epoch < *current)", "self.epochs.get(&shard.0).is_some_and(|_| false)"),
         ):
@@ -24660,6 +24663,11 @@ class ShellTests(unittest.TestCase):
 
     def test_generation_floor_mutants(self):
         shell = "generation-floor"
+        self.check_rejected_replacements(
+            shell, "a fork starts with the birth root's generation floors",
+            ".map(|child| child.with_generation_floors(&generation_floors.0))",
+            (".map(|child| child)",),
+        )
         self.check_rejected_replacements(
             shell, "a write below its current generation floor never commits",
             "if !floor.admits(unit.generation) {",
