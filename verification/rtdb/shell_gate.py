@@ -5633,7 +5633,8 @@ class ShellTests(unittest.TestCase):
             (undone, "self.open.range(Version(cut.0.saturating_add(1))..)", ("self.open.range(..)",)),
             (undone, "            self.waiting.retain(|owed| owed.v != v);\n", ("",)),
             ("a succession raises the lost shard's epoch, fences it and moves its stream to the successor (SHARD-v2 R60 L2)",
-             "        self.fences.insert(shard.0, at);\n        Ok(())\n    }\n\n    /// Folds a `Mark`", ("        Ok(())\n    }\n\n    /// Folds a `Mark`",)),
+             "        Arc::make_mut(&mut self.fences).insert(shard.0, at);\n        self.placed_epoch(shard, current, epoch, at);",
+             ("        self.placed_epoch(shard, current, epoch, at);",)),
         ):
             self.check_rejected_replacements(shell, law, original, replacements)
 
@@ -9282,7 +9283,7 @@ class ShellTests(unittest.TestCase):
             ("if let Err(error) = self.own.dispose(prepared.database()).await {",))
         self.check_rejected_replacements(
             shell, "a Prepare that orphans an earlier prepared database retires it, so its disposal is driven and never forgotten (SHARD-v2 §2)",
-            "            self.retired.entry(shard.0).or_default().insert(orphan);\n        }\n        Ok(())",
+            "            Arc::make_mut(&mut self.retired).entry(shard.0).or_default().insert(orphan);\n        }\n        Ok(())",
             ("        }\n        Ok(())",))
         self.check_rejected_replacements(
             shell, "a split that crashed after its Stream and before its Place gives the empty receiver's stream back before starting over (SHARD-v2 §2)",
@@ -14378,7 +14379,7 @@ class ShellTests(unittest.TestCase):
              "since: stream.since, place: at, ended: None", "since: stream.since, place: self.version, ended: None"),
             ("the merged giver's Stream{-> nil} ends its merge (SHARD-v2 R60 P1 §4)", "                merged.ended = Some(at);\n", ""),
             ("a giver lost mid-merge hands its merge to its successor, whose database the merge retires (SHARD-v2 R60 P1 §3 L-a)",
-             "            self.merged.insert(database, merging);\n", ""),
+             "            Arc::make_mut(&mut self.merged).insert(database, merging);\n", ""),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -14669,7 +14670,7 @@ class ShellTests(unittest.TestCase):
         for law, original, replacement in (
             (ranges, "            carve(&mut next, start, end);\n", ""),
             (ranges, "changed |= giver != shard;", "changed |= false;"),
-            (ranges, "self.scopes.displace_binding_premises(&changed_owners);", ""),
+            (ranges, "Arc::make_mut(&mut self.scopes).displace_binding_premises(&changed_owners);", ""),
             ("place refuses a version at or below the map's and a lower epoch before it changes anything",
              "self.epochs.get(&shard.0).is_some_and(|current| epoch < *current)", "self.epochs.get(&shard.0).is_some_and(|_| false)"),
         ):
@@ -15658,7 +15659,7 @@ class ShellTests(unittest.TestCase):
             ("fold_fn", "|| place > self.version", ""),
             ("fold_fn", ".entry(place).or_insert(at);", ".insert(place, at);"),
             ("encode", "adoptions: self.adoptions.iter().flat_map(", "adoptions: Vec::<proto::AdoptionEntry>::new().into_iter().chain(self.adoptions.iter().flat_map("),
-            ("decode", "            retired,\n            merged,\n            adoptions,\n            mark_fold,", "            retired,\n            merged,\n            adoptions: BTreeMap::new(),\n            mark_fold,"),
+            ("decode", "adoptions: Arc::new(adoptions),", "adoptions: Arc::new(BTreeMap::new()),"),
             ("hot", "head.shard_roots(), home, cell, |_, _| false)?", "&[], home, cell, |_, _| false)?"),
             ("hot", "|_, _| false)?", "|_, _| true)?"),
             ("record", "if shard == ShardId::HOME || self.placement().adopted(shard, place.0) {", "if shard == ShardId::HOME {"),
