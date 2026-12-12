@@ -119,6 +119,23 @@ async fn r71_a_scoped_erase_beside_guarded_writes_on_two_owners_and_a_guard_only
     }
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn scoped_erase_span_holds_owners_outside_its_family_and_writes() {
+    let (database, mut writers) = four_owners().await;
+    let [low, one, _, _] = places(&writers[0]);
+    let (unit, digest) = family_at_home(&mut writers, &low).await;
+    let turn = database.home.admit_span(super::expiring::PRINCIPAL).await.unwrap();
+    let mut request = anchored(&writers[1], typed(&writers[1], 6, Vec::new(), vec![
+        put(&one, b"span-erase"), erase(&unit),
+    ]));
+    request.admit_span(turn.grant());
+
+    assert!(applied(&judged(&mut writers[1], request).await));
+    let (v, outcome) = scoped_xact(&database, digest);
+    assert!(matches!(outcome, XactOutcome::Commit));
+    assert_eq!(streams_of(&database, v), (vec![1], vec![0, 2, 3], Vec::new()));
+}
+
 /// R71, X3/X7: the guard on shard 2's seat row fails, so the whole transaction is one `Refuse`: no write lands on any owner,
 /// the unit stays open at its anchor, and every participant still copies the `Refuse`.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

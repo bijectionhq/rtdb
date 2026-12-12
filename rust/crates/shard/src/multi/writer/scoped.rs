@@ -281,7 +281,7 @@ impl ShardWriter {
             participants.extend(row_cells(&ready.transact, self.head()).into_iter().map(|cell| placement.owner(cell).shard));
             participants.extend(self.scoped_read_owners(ready).await);
             participants.extend(ready.transact.owner_settlements().into_iter().flat_map(|settlements| settlements.keys().copied()));
-            if super::reacts(&ready.transact) {
+            if super::reacts(&ready.transact) || ready.transact.span_grant().is_some() {
                 participants.extend(super::custody_owners(placement));
             }
         }

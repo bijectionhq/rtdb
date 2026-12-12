@@ -943,6 +943,7 @@ entity AnchorAtCut {
 entity SpanAdmission {
     -- R79 S4: background turns wait at home before their requests reach an owner or the sequencer.
     -- The turn names one admitted principal and one database.
+    -- A scoped erase with an admitted SPAN turn includes all current owners when asking for its erase turn and again after reading its frozen family.
     -- A granted all-owner transaction holds a slot until home learns its decision.
     span_in_flight: Integer
     span_limit: Integer
