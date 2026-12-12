@@ -30,8 +30,8 @@ fn nth_ordinary_lists_have_element_types_and_other_registered_kinds_are_null() {
     let fixed = L::List { kind: ListKind::FixedSizeList(1),element: Box::new(L::Scalar(S::Utf8)) };
     assert!(nth_sig(&[fixed.clone(),L::Scalar(S::I64)]).is_err());
     assert_eq!(nth_sig(&[fixed,L::Null]).unwrap(),L::Null);
-    let subscript = Expr::Subscript { expr: Box::new(Expr::Literal(V::I64(1))),index: Box::new(Expr::Literal(V::I64(0))),base: SubscriptBase::Zero,data_type: L::Scalar(S::Utf8).maybe() };
+    let subscript = Expr::subscript(Expr::Literal(V::I64(1)), Expr::Literal(V::I64(0)), SubscriptBase::Zero).unwrap();
     assert_eq!(subscript.data_type(),L::Null);
-    let invalid = Expr::Subscript { expr: Box::new(Expr::List(vec![])),index: Box::new(Expr::Literal(V::F64(0.0))),base: SubscriptBase::Zero,data_type: L::Null };
+    let invalid = Expr::Subscript { expr: Box::new(Expr::List(vec![])),index: Box::new(Expr::Literal(V::F64(0.0))),base: SubscriptBase::Zero };
     assert_eq!(invalid.validate_columns(&Default::default()).unwrap_err().code.name,"rtdb.lang/function-type-mismatch");
 }

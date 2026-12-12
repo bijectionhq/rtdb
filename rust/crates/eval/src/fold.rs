@@ -148,14 +148,13 @@ fn fold_node(
             Ok(Expr::Field { expr: Box::new(inner), name: name.clone(), data_type: data_type.clone() })
         }
 
-        Expr::Subscript { expr: inner, index, base, data_type } => {
+        Expr::Subscript { expr: inner, index, base } => {
             let inner = fold_node(inner, catalog, ctx, unconditional)?;
             let index = fold_node(index, catalog, ctx, unconditional)?;
             Ok(Expr::Subscript {
                 expr: Box::new(inner),
                 index: Box::new(index),
                 base: *base,
-                data_type: data_type.clone(),
             })
         }
 

@@ -41,7 +41,7 @@ pub enum Expr {
     Between { operand: Box<Expr>,low: Box<Expr>,high: Box<Expr>,symmetric: bool },
     Coalesce(Vec<Expr>),
     Field { expr: Box<Expr>, name: String, data_type: LogicalType },
-    Subscript { expr: Box<Expr>, index: Box<Expr>, base: SubscriptBase, data_type: LogicalType },
+    Subscript { expr: Box<Expr>, index: Box<Expr>, base: SubscriptBase },
     List(Vec<Expr>),
     Struct(Vec<(String, Expr)>),
     /// Packs selected input columns without evaluating or rewriting their cells.
@@ -150,6 +150,12 @@ impl Expr {
     pub fn binary(op: BinaryOp, left: Self, right: Self) -> Self { Self::Binary { op, left: Box::new(left), right: Box::new(right) } }
     pub fn unary(op: UnaryOp, expr: Self) -> Self { Self::Unary { op, expr: Box::new(expr) } }
 
+    /// Admit list access under the same argument rules as NTH.
+    pub fn subscript(expr: Self, index: Self, base: SubscriptBase) -> Result<Self> {
+        select_subscript(FunctionCatalog::shared_builtins(), &expr, &index)?;
+        Ok(Self::Subscript { expr: Box::new(expr), index: Box::new(index), base })
+    }
+
     /// Lowers BETWEEN, retaining inline comparisons for literal and input references used by pruning.
     /// Other operands are bound exactly once, including null-producing operands.
     pub fn between(operand: Self,low: Self,high: Self,symmetric: bool) -> Self {
@@ -173,7 +179,12 @@ impl Expr {
             Self::Column { data_type, .. } | Self::Parameter { data_type, .. }
             | Self::Correlated { data_type, .. }
             | Self::Field { data_type, .. } => data_type.clone(),
-            Self::Subscript { data_type, .. } => data_type.clone(),
+            Self::Subscript { expr, index, .. } => {
+                match select_subscript(FunctionCatalog::shared_builtins(), expr, index) {
+                    Ok(Selected::Compute { result_type, .. }) => result_type,
+                    _ => LogicalType::Nothing,
+                }
+            }
             Self::Cast { plan, .. } => plan.result_type().clone(),
             Self::Call { return_type, .. } => return_type.clone(),
             Self::Unary { op: U::IsNull | U::IsNotNull | U::IsTrue | U::IsFalse | U::IsUnknown, .. } => LogicalType::Scalar(ScalarType::Bool),
@@ -399,7 +410,7 @@ impl Expr {
                 }
             }
             if let Self::Subscript { expr, index, .. } = expr {
-                if let Err(error) = catalog.select_scalar(ScalarId::Nth, &[expr.data_type(), index.data_type()]) {
+                if let Err(error) = select_subscript(catalog, expr, index) {
                     failure = Some(error);
                 }
             }
@@ -407,6 +418,10 @@ impl Expr {
         if let Some(error) = failure { return Err(error); }
         Ok(())
     }
+}
+
+fn select_subscript(catalog: &FunctionCatalog, source: &Expr, index: &Expr) -> Result<Selected> {
+    catalog.select_scalar(ScalarId::Nth, &[source.data_type(), index.data_type()])
 }
 
 /// Validates equality operand types across every equality operator in `expr`.

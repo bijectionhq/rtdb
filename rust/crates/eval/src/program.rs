@@ -807,7 +807,7 @@ impl<'a> ProgramBinder<'a> {
                 Ok(self.wrap_run_const(node, facts))
             }
 
-            Expr::Subscript { expr: inner, index, base, data_type } => {
+            Expr::Subscript { expr: inner, index, base } => {
                 let (input, inf) = self.bind_node(inner)?;
                 let (idx, idxf) = self.bind_node(index)?;
                 let facts = inf.combine(idxf);
@@ -815,7 +815,7 @@ impl<'a> ProgramBinder<'a> {
                     input: Box::new(input),
                     index: Box::new(idx),
                     base: *base,
-                    data_type: data_type.clone(),
+                    data_type: expr.data_type(),
                 });
                 Ok(self.wrap_run_const(node, facts))
             }

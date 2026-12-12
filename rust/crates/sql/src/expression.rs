@@ -558,8 +558,7 @@ impl ExpressionBinder<'_, '_> {
             ast::ExprKind::Subscript { expr, index } => {
                 let target = self.expr_bound(expr, input, replacements)?;
                 let index = self.expr_bound(index, input, replacements)?;
-                let data_type = Expr::call(B::Nth, vec![target.clone(), index.clone()])?.data_type();
-                Expr::Subscript { expr: Box::new(target), index: Box::new(index), base: SubscriptBase::One, data_type }
+                Expr::subscript(target, index, SubscriptBase::One)?
             }
             ast::ExprKind::Position { needle, haystack, units } => {
                 let func = match units {
