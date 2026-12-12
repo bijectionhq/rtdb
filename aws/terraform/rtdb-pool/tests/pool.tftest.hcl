@@ -12,7 +12,13 @@ mock_provider "aws" {
     defaults = { names = ["eu-north-1a", "eu-north-1b"], zone_ids = ["eun1-az1", "eun1-az2"] }
   }
   mock_data "aws_subnet" {
-    defaults = { owner_id = "234567890123", vpc_id = "vpc-22222222", map_public_ip_on_launch = false }
+    defaults = {
+      owner_id                        = "234567890123"
+      vpc_id                          = "vpc-22222222"
+      map_public_ip_on_launch         = false
+      assign_ipv6_address_on_creation = true
+      ipv6_cidr_block                 = "fd00:2:1::/64"
+    }
   }
   mock_data "aws_security_group" {
     defaults = { vpc_id = "vpc-22222222" }
@@ -22,7 +28,7 @@ mock_provider "aws" {
       vpc_id                             = "vpc-22222222"
       vpc_owner_id                       = "234567890123"
       transit_gateway_id                 = "tgw-11111111"
-      security_group_referencing_support = "enable"
+      ipv6_support                       = "enable"
     }
   }
 }
@@ -38,7 +44,7 @@ variables {
     region          = "eu-north-1"
     home_account    = "123456789012"
     cell_account_pools_enabled = true
-    member_transit  = { gateway_id = "tgw-11111111" }
+    member_transit  = { gateways = { home = { gateway_id = "tgw-aaaaaaa" }, next = { gateway_id = "tgw-11111111" } } }
     home_zones      = { eun1-az1 = "eu-north-1b", eun1-az2 = "eu-north-1a" }
     vpc_id          = "vpc-11111111"
     cluster_arn     = "arn:aws:ecs:eu-north-1:123456789012:cluster/rtdb-test"
@@ -77,6 +83,7 @@ run "a_member_pool_runs_locally_and_points_to_home_storage" {
     cell_account_network = {
       account                       = "234567890123"
       region                        = "eu-north-1"
+      gateway                       = "next"
       vpc_id                        = "vpc-22222222"
       transit_gateway_attachment_id = "tgw-attach-22222222"
       private_subnet_ids            = { eun1-az1 = "subnet-33333333", eun1-az2 = "subnet-44444444" }

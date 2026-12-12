@@ -270,17 +270,18 @@ resource "aws_ecs_task_definition" "unit" {
       condition = var.cell_account_network == null ? true : (
         data.aws_ec2_transit_gateway_vpc_attachment.member[0].vpc_id == var.cell_account_network.vpc_id &&
         data.aws_ec2_transit_gateway_vpc_attachment.member[0].vpc_owner_id == local.account &&
-        data.aws_ec2_transit_gateway_vpc_attachment.member[0].transit_gateway_id == var.cell.member_transit.gateway_id &&
-        data.aws_ec2_transit_gateway_vpc_attachment.member[0].security_group_referencing_support == "enable" &&
+        data.aws_ec2_transit_gateway_vpc_attachment.member[0].transit_gateway_id == var.cell.member_transit.gateways[var.cell_account_network.gateway].gateway_id &&
+        data.aws_ec2_transit_gateway_vpc_attachment.member[0].ipv6_support == "enable" &&
         alltrue([for zone, subnet in data.aws_subnet.member :
           subnet.vpc_id == var.cell_account_network.vpc_id && subnet.owner_id == local.account &&
-          subnet.availability_zone_id == zone && !subnet.map_public_ip_on_launch
+          subnet.availability_zone_id == zone && !subnet.map_public_ip_on_launch &&
+          subnet.assign_ipv6_address_on_creation && can(cidrhost(subnet.ipv6_cidr_block, 0))
         ]) &&
         alltrue([for group in data.aws_security_group.member :
           group.vpc_id == var.cell_account_network.vpc_id
         ])
       )
-      error_message = "Use private subnets in their declared AZs and role groups owned by the member VPC, attached to the cell gateway with security group referencing enabled."
+      error_message = "Use private subnets in their declared AZs and role groups owned by the member VPC, attached to the cell gateway with IPv6 enabled."
     }
     precondition {
       condition = !local.member || (

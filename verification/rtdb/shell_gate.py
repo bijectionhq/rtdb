@@ -3641,8 +3641,13 @@ class ShellTests(unittest.TestCase):
                 "principal          = \"arn:${local.partition}:organizations::${var.cell_accounts.organization_management_account_id}:organization/${local.member_org}\"",
             ),
             (
-                "the member RAM resource is the cell Transit Gateway",
-                "resource_arn       = data.aws_ec2_transit_gateway.members[0].arn",
+                "the member RAM resources are the Cell Transit Gateways",
+                "resource_arn       = data.aws_ec2_transit_gateway.members[each.key].arn",
+                'resource_arn       = aws_security_group.role["node"].arn',
+            ),
+            (
+                "the member RAM trust lists are the Cell managed prefix lists",
+                "resource_arn       = data.aws_ec2_managed_prefix_list.trusted[each.key].arn",
                 'resource_arn       = aws_security_group.role["node"].arn',
             ),
             (

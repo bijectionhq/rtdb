@@ -66,7 +66,7 @@ STOPSIGNAL SIGTERM
 
 FROM runtime-environment AS multi
 RUN apt-get update \
-    && apt-get install --no-install-recommends -y curl jq netcat-openbsd \
+    && apt-get install --no-install-recommends -y curl iproute2 jq netcat-openbsd \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=multi-build /source/target/release/rtdb /usr/local/bin/rtdb
 COPY --chmod=0555 rust/release/multi-entrypoint.sh /usr/local/bin/rtdb-entrypoint

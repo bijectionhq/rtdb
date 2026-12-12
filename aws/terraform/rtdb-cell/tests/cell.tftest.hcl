@@ -28,6 +28,17 @@ mock_provider "aws" {
   mock_data "aws_availability_zones" {
     defaults = { names = ["eu-north-1a", "eu-north-1b"], zone_ids = ["eun1-az1", "eun1-az2"] }
   }
+  mock_data "aws_ec2_managed_prefix_list" {
+    defaults = { owner_id = "123456789012" }
+  }
+  mock_data "aws_ec2_transit_gateway_peering_attachment" {
+    defaults = {
+      transit_gateway_id      = "tgw-11111111"
+      peer_transit_gateway_id = "tgw-22222222"
+      peer_account_id         = "123456789012"
+      peer_region             = "eu-north-1"
+    }
+  }
   mock_data "aws_ec2_transit_gateway" {
     defaults = {
       arn                                = "arn:aws:ec2:eu-north-1:123456789012:transit-gateway/tgw-11111111"
@@ -43,7 +54,7 @@ mock_provider "aws" {
       transit_gateway_id                 = "tgw-11111111"
       vpc_id                             = "vpc-11111111"
       vpc_owner_id                       = "123456789012"
-      security_group_referencing_support = "enable"
+      ipv6_support                       = "enable"
     }
   }
   mock_resource "aws_ram_resource_share" {
@@ -74,6 +85,28 @@ mock_provider "aws" {
   }
 }
 
+override_data {
+  target = data.aws_ec2_managed_prefix_list.trusted["ipv4"]
+  values = {
+    id             = "pl-11111111"
+    arn            = "arn:aws:ec2:eu-north-1:123456789012:prefix-list/pl-11111111"
+    address_family = "IPv4"
+    owner_id       = "123456789012"
+    entries        = [{ cidr = "10.0.0.0/8", description = "trusted" }]
+  }
+}
+
+override_data {
+  target = data.aws_ec2_managed_prefix_list.trusted["ipv6"]
+  values = {
+    id             = "pl-22222222"
+    arn            = "arn:aws:ec2:eu-north-1:123456789012:prefix-list/pl-22222222"
+    address_family = "IPv6"
+    owner_id       = "123456789012"
+    entries        = [{ cidr = "fd00::/8", description = "trusted" }]
+  }
+}
+
 run "member_accounts_share_one_domain_but_cannot_administer_its_keys" {
   command = apply
   variables {
@@ -82,9 +115,16 @@ run "member_accounts_share_one_domain_but_cannot_administer_its_keys" {
       organization_management_account_id = "456789012345"
     }
     member_transit = {
-      gateway_id         = "tgw-11111111"
+      home_gateway       = "home"
       home_attachment_id = "tgw-attach-11111111"
-      peer_ipv4_cidrs    = ["10.64.0.0/12"]
+      gateways = {
+        home = {
+          gateway_id     = "tgw-11111111"
+          route_table_id = "tgw-rtb-11111111"
+          peer_cidrs     = ["10.64.0.0/12", "fd00:1::/40"]
+        }
+      }
+      peerings = {}
     }
   }
   assert {
@@ -98,10 +138,10 @@ run "member_accounts_share_one_domain_but_cannot_administer_its_keys" {
       one(aws_ram_principal_association.member_ou).principal == "arn:aws:organizations::456789012345:ou/o-abcdefghij/ou-abcd-efghijkl" &&
       yamldecode(local.control_process).process.control.homeAccount == local.account &&
       yamldecode(local.control_process).process.control.legalErasureBound == var.storage.legal_erasure_bound &&
-      one(aws_ram_resource_association.member_transit).resource_arn == "arn:aws:ec2:eu-north-1:123456789012:transit-gateway/tgw-11111111" &&
+      aws_ram_resource_association.member_transit["home"].resource_arn == "arn:aws:ec2:eu-north-1:123456789012:transit-gateway/tgw-11111111" &&
       !one(aws_ram_resource_share.members).allow_external_principals &&
-      output.pool_contract.member_transit.security_groups.ingress == aws_security_group.role["ingress"].id &&
-      output.pool_contract.member_transit.security_groups.keeper == module.keepers.keeper_security_group_id
+      output.pool_contract.trusted_prefix_lists == var.trusted_prefix_lists &&
+      toset(keys(aws_ram_resource_association.trusted_prefix_list)) == toset(["ipv4", "ipv6"])
     )
     error_message = "The dedicated member OU may attach to the cell gateway and the organization can reach the signed URL."
   }
@@ -124,6 +164,51 @@ run "member_accounts_share_one_domain_but_cannot_administer_its_keys" {
   }
 }
 
+run "a_peered_cell_routes_both_families_to_the_gateway_that_owns_them" {
+  command = apply
+  variables {
+    cell_accounts = {
+      organization_path                  = "o-abcdefghij/r-abcd/ou-abcd-efghijkl/"
+      organization_management_account_id = "456789012345"
+    }
+    member_transit = {
+      home_gateway       = "home"
+      home_attachment_id = "tgw-attach-11111111"
+      gateways = {
+        home = {
+          gateway_id     = "tgw-11111111"
+          route_table_id = "tgw-rtb-11111111"
+          peer_cidrs     = ["10.64.0.0/12", "fd00:1::/40"]
+        }
+        next = {
+          gateway_id     = "tgw-22222222"
+          route_table_id = "tgw-rtb-22222222"
+          peer_cidrs     = ["10.80.0.0/12", "fd00:2::/40"]
+        }
+      }
+      peerings = {
+        home-next = { requester = "home", accepter = "next", attachment_id = "tgw-attach-33333333" }
+      }
+    }
+  }
+  override_data {
+    target = data.aws_ec2_transit_gateway.members["next"]
+    values = { arn = "arn:aws:ec2:eu-north-1:123456789012:transit-gateway/tgw-22222222" }
+  }
+  assert {
+    condition = (
+      toset(keys(aws_ram_resource_association.member_transit)) == toset(["home", "next"]) &&
+      toset(output.pool_contract.member_transit.peer_cidrs) == toset(["10.64.0.0/12", "fd00:1::/40", "10.80.0.0/12", "fd00:2::/40"]) &&
+      output.pool_contract.member_transit.gateways.next.gateway_id == "tgw-22222222" &&
+      toset([for route in values(aws_ec2_transit_gateway_route.peer) : "${route.transit_gateway_route_table_id}/${route.destination_cidr_block}"]) == toset([
+        "tgw-rtb-11111111/10.80.0.0/12", "tgw-rtb-11111111/fd00:2::/40",
+        "tgw-rtb-22222222/10.64.0.0/12", "tgw-rtb-22222222/fd00:1::/40",
+      ])
+    )
+    error_message = "Each gateway sends the other gateway's IPv4 and IPv6 ranges to its regional peering."
+  }
+}
+
 run "a_member_ou_requires_private_cell_transit" {
   command = plan
   variables {
@@ -143,9 +228,16 @@ run "member_head_swaps_bind_both_the_caller_and_target_to_the_same_domain" {
       organization_management_account_id = "456789012345"
     }
     member_transit = {
-      gateway_id         = "tgw-11111111"
+      home_gateway       = "home"
       home_attachment_id = "tgw-attach-11111111"
-      peer_ipv4_cidrs    = ["10.64.0.0/12"]
+      gateways = {
+        home = {
+          gateway_id     = "tgw-11111111"
+          route_table_id = "tgw-rtb-11111111"
+          peer_cidrs     = ["10.64.0.0/12", "fd00:1::/40"]
+        }
+      }
+      peerings = {}
     }
     node_pools = {
       app = "main", m-234567890123-app = "main", m-234567890124-app = "elsewhere"
@@ -184,6 +276,7 @@ override_module {
 }
 
 variables {
+  trusted_prefix_lists = { ipv4 = "pl-11111111", ipv6 = "pl-22222222" }
   name               = "rtdb-test"
   cell               = "cell-a"
   image              = "123456789012.dkr.ecr.eu-north-1.amazonaws.com/rtdb@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
@@ -203,7 +296,6 @@ variables {
   storage = { domain = "main", legal_erasure_bound = "P30D" }
   ingress = {
     subnet_ids                     = ["subnet-11111111", "subnet-22222222"]
-    store_client_security_group_id = "sg-44444444"
     dns                            = { zone_id = "Z1111111111111", hostname = "cell-a.example.com" }
   }
 }
@@ -438,31 +530,30 @@ run "the_edge_serves_every_pool_under_one_wildcard_name" {
   }
 }
 
-run "the_edge_admits_only_the_store_client_security_group" {
+run "the_edge_admits_one_trusted_prefix_list_per_address_family_and_port" {
   command = apply
   assert {
     condition = (
       aws_lb.ingress.internal &&
       toset(aws_lb.ingress.security_groups) == toset([output.ingress_endpoint.security_group_id]) &&
-      length(aws_vpc_security_group_ingress_rule.nlb) == length(aws_lb_listener.ingress) &&
+      length(aws_vpc_security_group_ingress_rule.nlb) == 2 * length(aws_lb_listener.ingress) &&
+      toset([for rule in values(aws_vpc_security_group_ingress_rule.nlb) : "${rule.from_port}/${rule.prefix_list_id}"]) == toset([
+        "5432/pl-11111111", "5432/pl-22222222", "443/pl-11111111", "443/pl-22222222",
+      ]) &&
       alltrue([for rule in values(aws_vpc_security_group_ingress_rule.nlb) :
-        rule.referenced_security_group_id == "sg-44444444" && rule.cidr_ipv4 == null && rule.cidr_ipv6 == null
+        rule.referenced_security_group_id == null && rule.cidr_ipv4 == null && rule.cidr_ipv6 == null
       ])
     )
-    error_message = "The internal load balancer admits the store client security group on each listener, and no address range."
+    error_message = "The internal NLB admits the Cell's trusted IPv4 and IPv6 lists once on each listener."
   }
-}
-
-run "the_edge_refuses_an_address_range_for_admission" {
-  command = plan
-  variables {
-    ingress = {
-      subnet_ids                     = ["subnet-11111111", "subnet-22222222"]
-      store_client_security_group_id = "10.0.0.0/16"
-      dns                            = { zone_id = "Z1111111111111", hostname = "cell-a.example.com" }
-    }
+  assert {
+    condition = (
+      toset([for rule in values(aws_vpc_security_group_ingress_rule.peer) : rule.prefix_list_id]) == toset(values(var.trusted_prefix_lists)) &&
+      toset([for rule in values(aws_vpc_security_group_ingress_rule.control_trusted) : rule.prefix_list_id]) == toset(values(var.trusted_prefix_lists)) &&
+      toset([for rule in values(aws_vpc_security_group_ingress_rule.keeper_trusted) : rule.prefix_list_id]) == toset(values(var.trusted_prefix_lists))
+    )
+    error_message = "Home peer, control and keeper listeners admit the same trusted ranges."
   }
-  expect_failures = [var.ingress]
 }
 
 run "the_control_process_registers_the_deployments_assignment_root_at_genesis" {

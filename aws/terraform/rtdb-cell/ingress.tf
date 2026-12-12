@@ -1,5 +1,5 @@
 # The cell's reachability (SPEC §1, §5.1, OD-SP16):
-#   store clients ─► internal network load balancer, admitting the `store_client` security group only (TCP
+#   store clients ─► internal network load balancer, admitting the Cell trusted prefix lists (TCP
 #                    pass-through, no TLS termination) ─► ingress
 #   ingress ─► node client listener (6432)                       pgwire TLS spliced by SNI
 #   ingress ─► node peer listener (3001)                         HTTP/2 RPCs over a shared authenticated relay
@@ -56,12 +56,12 @@ resource "aws_vpc_security_group_egress_rule" "role_ipv6" {
 
 # Workers and ingress use node membership on the peer listener. The ingress also routes HTTP/2 requests to it.
 resource "aws_vpc_security_group_ingress_rule" "peer" {
-  for_each                     = local.role_kinds
-  security_group_id            = aws_security_group.role["node"].id
-  referenced_security_group_id = aws_security_group.role[each.key].id
-  ip_protocol                  = "tcp"
-  from_port                    = local.peer_port
-  to_port                      = local.peer_port
+  for_each          = local.trusted_prefix_lists
+  security_group_id = aws_security_group.role["node"].id
+  prefix_list_id    = data.aws_ec2_managed_prefix_list.trusted[each.key].id
+  ip_protocol       = "tcp"
+  from_port         = local.peer_port
+  to_port           = local.peer_port
 }
 
 # The node's client listener: the edge's spliced client connections, and nothing else.
@@ -108,16 +108,18 @@ resource "aws_security_group" "nlb" {
   tags        = var.tags
 }
 
-# Network admission (round 28 item 7): the load balancer admits the one `store_client` security group on each
-# listener, and nothing else. There is no CIDR rule: an address range would admit every workload in it, the guest-code
-# sandbox subnets included.
+# Round 60 E3/G6: customer workloads live in a separate sandbox VPC per member.
+# That VPC has no transit attachment, and its address pool is absent from both trusted prefix lists.
 resource "aws_vpc_security_group_ingress_rule" "nlb" {
-  for_each                     = local.ingress_listeners
-  security_group_id            = aws_security_group.nlb.id
-  referenced_security_group_id = var.ingress.store_client_security_group_id
-  ip_protocol                  = "tcp"
-  from_port                    = each.value.port
-  to_port                      = each.value.port
+  for_each = {
+    for pair in setproduct(keys(local.ingress_listeners), keys(local.trusted_prefix_lists)) :
+    "${pair[0]}/${pair[1]}" => { port = local.ingress_listeners[pair[0]].port, family = pair[1] }
+  }
+  security_group_id = aws_security_group.nlb.id
+  prefix_list_id    = data.aws_ec2_managed_prefix_list.trusted[each.value.family].id
+  ip_protocol       = "tcp"
+  from_port         = each.value.port
+  to_port           = each.value.port
 }
 
 resource "aws_vpc_security_group_egress_rule" "nlb" {

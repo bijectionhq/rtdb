@@ -13,7 +13,7 @@ variable "cell" {
     subnet_ids                = list(string)
     security_groups           = object({ node = string, worker = string, follower = string })
     execution_roles           = object({ node = string, worker = string, follower = string })
-    member_transit            = optional(object({ gateway_id = string }))
+    member_transit            = optional(object({ gateways = map(object({ gateway_id = string })) }))
     registers_arn             = string
     node_roles                = string
     domain                    = string
@@ -47,6 +47,7 @@ variable "cell_account_network" {
   type = object({
     account                       = string
     region                        = string
+    gateway                       = string
     vpc_id                        = string
     transit_gateway_attachment_id = string
     private_subnet_ids            = map(string)
@@ -60,7 +61,7 @@ variable "cell_account_network" {
   }
   validation {
     condition = var.cell_account_network == null ? true : try(
-      var.cell.cell_account_pools_enabled && var.cell.member_transit.gateway_id != "" &&
+      var.cell.cell_account_pools_enabled && contains(keys(var.cell.member_transit.gateways), var.cell_account_network.gateway) &&
       can(regex("^[0-9]{12}$", var.cell_account_network.account)) &&
       var.cell_account_network.account != var.cell.home_account &&
       var.cell_account_network.region == var.cell.region &&

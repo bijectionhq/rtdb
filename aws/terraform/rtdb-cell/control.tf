@@ -46,12 +46,21 @@ locals {
 # Nodes relay lifecycle requests, register disposals and in-band rotations to the control listener; an operator's
 # security group may reach it too.
 resource "aws_vpc_security_group_ingress_rule" "control" {
-  for_each                     = merge({ node = aws_security_group.role["node"].id }, { for group in var.control_tasks.operator_security_group_ids : group => group })
+  for_each                     = var.control_tasks.operator_security_group_ids
   security_group_id            = aws_security_group.role["control"].id
   referenced_security_group_id = each.value
   ip_protocol                  = "tcp"
   from_port                    = local.peer_port
   to_port                      = local.peer_port
+}
+
+resource "aws_vpc_security_group_ingress_rule" "control_trusted" {
+  for_each          = local.trusted_prefix_lists
+  security_group_id = aws_security_group.role["control"].id
+  prefix_list_id    = data.aws_ec2_managed_prefix_list.trusted[each.key].id
+  ip_protocol       = "tcp"
+  from_port         = local.peer_port
+  to_port           = local.peer_port
 }
 
 resource "aws_cloudwatch_log_group" "control" {
@@ -123,6 +132,8 @@ resource "aws_ecs_service" "control" {
     aws_iam_role_policy.control_due_signing,
     aws_iam_role_policy_attachment.execution,
     aws_vpc_security_group_egress_rule.role,
+    aws_vpc_security_group_egress_rule.role_ipv6,
+    aws_vpc_security_group_ingress_rule.control_trusted,
   ]
   tags = var.tags
 }

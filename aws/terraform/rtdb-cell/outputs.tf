@@ -3,7 +3,7 @@ output "pool_contract" {
     Everything a pool root of this cell takes (rtdb-pool `cell`): Control passes it
     unchanged to every `rtdb-pool` root it applies over this cell. `name`, `cell`, `region` and `vpc_id` place the
     home resources; `cluster_arn`, `cluster_name`, `subnet_ids`, `security_groups` and `execution_roles` are for
-    home pools; `member_transit` identifies the gateway and the home endpoints a member network joins; `registers_arn` the
+    home pools; `member_transit` identifies the gateway set and the routes a member network joins; `registers_arn` the
     registers bucket its roles' statements name; `node_roles` the pattern every pool's node role matches; `domain` the
     storage domain; `node_pools` the PoolDomain bindings used for head swaps; `key_homes` the key home in each key bucket (a pool's due signing keys live under
     `due-signing/v1/<cell>/<pool>/`); `deployment`, `trust` and `launcher` the configuration every process runs on;
@@ -24,11 +24,16 @@ output "pool_contract" {
     subnet_ids                = var.private_subnet_ids
     security_groups           = { for role in ["node", "worker", "follower"] : role => aws_security_group.role[role].id }
     execution_roles           = { for role in ["node", "worker", "follower"] : role => aws_iam_role.execution[role].arn }
+    trusted_prefix_lists = var.trusted_prefix_lists
     member_transit = var.member_transit == null ? null : {
-      gateway_id        = var.member_transit.gateway_id
-      peer_ipv4_cidrs   = var.member_transit.peer_ipv4_cidrs
-      security_groups   = merge({ for role, group in aws_security_group.role : role => group.id }, { keeper = module.keepers.keeper_security_group_id })
-      ports             = { peer = local.peer_port, client = local.client_port, jobs = local.jobs_port, cache = local.cache_port, keeper = local.keeper_client_port }
+      gateways = {
+        for key, gateway in local.member_gateways : key => {
+          gateway_id = gateway.gateway_id
+          peer_cidrs = gateway.peer_cidrs
+        }
+      }
+      peer_cidrs = local.member_peer_cidrs
+      ports      = { peer = local.peer_port, client = local.client_port, jobs = local.jobs_port, cache = local.cache_port }
     }
     registers_arn             = local.registers_arn
     node_roles                = local.node_pattern
@@ -51,6 +56,8 @@ output "pool_contract" {
   depends_on = [
     aws_ram_principal_association.member_ou,
     aws_ram_resource_association.member_transit,
+    aws_ram_resource_association.trusted_prefix_list,
+    aws_ec2_transit_gateway_route.peer,
     aws_lambda_permission.member_url,
     aws_lambda_permission.member_invoke,
     aws_s3_bucket_policy.registers,

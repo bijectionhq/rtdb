@@ -31,24 +31,21 @@ The deployment translates node, worker and follower zone names to the home cell'
 [[member-network]]
 == Member network
 
-Apply `rtdb-pool/modules/member-network` once per member VPC, using `aws` in the member account and `aws.home` in the home account, both in the cell region.
-Pass the cell's `pool_contract` as `cell` and pass the retained member VPC, accepted Transit Gateway attachment, private subnets keyed by physical AZ ID, and distinct private route tables as `network`.
-The network owner associates each private route table with the supplied subnets, routes home VPC ranges through transit, and provides egress for AWS APIs.
-The home network owner associates and propagates the attachment on the cell transit table.
-One attachment subnet in each task AZ supplies transit to that AZ.
-The module owns the member role groups, the private route tables' routes to the cell's member ranges, and the associated role rules at both ends.
-Retain the module's `network` output with the member account and pass it to every member pool before starting tasks.
+Apply `rtdb-pool/modules/member-network` once per trusted member VPC using the member account's provider in the cell region.
+Pass the cell's `pool_contract` as `cell` and the member VPC, its selected gateway key and accepted attachment, private dual-stack subnets keyed by physical AZ ID, and distinct private route tables as `network`.
+The network owner associates each private route table with the supplied subnets and provides egress for AWS APIs.
+The home network owner associates and propagates the attachment on the selected Cell gateway's transit table.
+Use one IPv6-enabled attachment subnet in each task AZ.
+The module routes both families of trusted home and member ranges through that member's own gateway and owns the VPC's RTDB role groups.
+Retain its `network` output with the member account and pass it to every member pool before starting tasks.
 Drain and remove its pools before removing the member network.
 
-The home ingress group can splice clients to member nodes on TCP 6432.
-Home and member role groups admit the peer and lifecycle paths between home and the member on TCP 3001.
-Member node and follower groups can reach the home keeper listener on TCP 5448.
+Member nodes admit the Cell's two managed prefix lists on their TCP 6432 client listener and TCP 3001 peer listener.
+Home listeners reachable across transit use the same lists.
 Within the member VPC, node-to-follower traffic uses TCP 3001, node-to-worker jobs use TCP 3002, and node and worker cache traffic uses TCP 3003.
-Between member VPCs, only the node peer listener admits the cell's private member address ranges.
-Each node's peer protocols retain their certificate-based cell, pool and role checks.
-Membership gossip authenticates the serving node and returns its published membership view.
-Keep guest and untrusted networks off this transit table.
-The home role and keeper groups consume a fixed number of rules per member account, and the member node group consumes one peer rule per cell IPAM range.
+The peer protocols authenticate the cell, pool and role; membership gossip authenticates the serving node.
+Run customer code in the member's separate sandbox VPC, outside the trusted lists and transit.
+Adding a member requires no admission changes in home or other members.
 
 [[classes]]
 == Pool classes

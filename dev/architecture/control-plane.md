@@ -566,15 +566,17 @@ The home bucket policy renders one member swap grant per storage domain, matchin
 `rtdb_deploy::iam::Root` renders the home register bucket's member grants and the pool roles from the same register declarations.
 Member-side role policies and home-side resource policies both apply to cross-account use.
 Control opens cell accounts in one cell-specific Organizations OU as quota headroom requires, in the serving region and regime.
-The home cell root shares the regional Transit Gateway with the exact OU and publishes the ready share in `pool_contract`.
-Each member account retains its private VPC, attachment, subnets by physical Availability Zone ID, and node, worker and follower security groups before placing pools there.
+The home cell root shares the regional Transit Gateway set and the Cell-managed IPv4 and IPv6 trusted prefix lists with the exact OU.
+Each member account retains its private VPC, IPv6-enabled attachment to its own selected regional gateway, dual-stack subnets by physical Availability Zone ID, and node, worker and follower security groups before placing pools there.
 Every member pool binds that network and its account-local ECS cluster in the cell region.
 RTDB's AWS listeners use dual-stack wildcard sockets for nodes, workers, followers, control and ingress.
+Advertised RTDB task addresses use the private subnet's IPv6 assignment.
 The ingress NLB is dual-stack and the wildcard CNAME lets Route 53 resolve either address family from the NLB.
-The member network module admits the home ingress group to the node's client splice, and admits lifecycle, keeper, worker, follower and cache traffic on their named role paths.
-The cached topology for other members consists of the cell's dedicated private IPAM ranges routed to the shared gateway and admitted only to the node peer listener, so joining one member requires no rule in every other member VPC.
+The gateways route the other gateways' trusted aggregates over regional peering.
+Home and member ingress rules reference the trusted list once per transit-reachable role, TCP port and address family.
+Jobs, follower reads and peer cache use same-VPC role groups.
 Peer operations still use their existing cell, pool and role authentication, and gossip authenticates the serving node whose published membership it reads.
-Guest networks do not join the cell transit table, and the NLB admits clients by their security group.
+Customer code runs in each member's separate sandbox VPC, from an address pool absent from the trusted lists and transit.
 The process deployment still names the home cell's registers, storage domain, issuer and keepers.
 The launcher translates the task's local Availability Zone name to the home cell's name for the same physical zone.
 Control records account openings and closures through `rtdb.cell.v1.Cell/SetCellAccount` on its same-cell mTLS operator listener.

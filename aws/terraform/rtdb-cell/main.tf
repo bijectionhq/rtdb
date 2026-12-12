@@ -103,7 +103,7 @@ locals {
     address=127.0.0.1
     zone=local
     if [ "$${RTDB_ADVERTISE:-0}" = 1 ]; then
-      address=$(curl --fail --silent --max-time 5 "$ECS_CONTAINER_METADATA_URI_V4" | jq -er '[.Networks[] | select(.NetworkMode == "awsvpc") | .IPv4Addresses[]] | if length == 1 then .[0] else error("Expected one task IPv4 address") end')
+      address=$(ip -j -6 address show scope global | jq -er '[.[].addr_info[] | select(.family == "inet6" and .scope == "global") | .local] | if length == 1 then .[0] else error("Expected one task IPv6 address") end')
       zone=$(curl --fail --silent --max-time 5 "$ECS_CONTAINER_METADATA_URI_V4/task" | jq -er '.AvailabilityZone')
       if [ -n "$${RTDB_ZONES:-}" ]; then
         zone=$(printf '%s' "$RTDB_ZONES" | jq -er --arg zone "$zone" '.[$zone]')

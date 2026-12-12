@@ -325,16 +325,13 @@ variable "storage" {
 
 variable "ingress" {
   description = <<-EOT
-    The cell's ingress: the internal network load balancer's private `subnet_ids`; `store_client_security_group_id`,
-    the one security group whose members may connect, which the caller creates and attaches to its Store clients;
-    whether it serves HTTP/2 on 443 (`flight`); the PEM anchors for workload pool certificates (`client_ca_pem`, defaulting to the cell CA); and `dns`, the cell's client hostname and the Route53 zone that holds it.
-    Clients name pool `p` as `p.<hostname>`; one wildcard record points every such name at the load balancer, so adding a
-    pool changes nothing here. No CIDR is admitted: an address range would also admit every other workload in it, such as
-    a guest-code sandbox subnet.
+    The cell's ingress: the internal network load balancer's private dual-stack subnet_ids,
+    optional HTTP/2 on 443 (flight), the PEM anchors for workload pool certificates
+    (client_ca_pem defaults to the cell CA), and the private DNS zone and Store suffix.
+    Clients name pool p as p.<hostname> through a single wildcard record.
   EOT
   type = object({
     subnet_ids                     = list(string)
-    store_client_security_group_id = string
     flight                         = optional(bool, true)
     client_ca_pem                  = optional(string)
     dns = object({
@@ -345,11 +342,10 @@ variable "ingress" {
   validation {
     condition = (
       length(distinct(var.ingress.subnet_ids)) >= 2 &&
-      can(regex("^sg-[0-9a-f]{8,17}$", var.ingress.store_client_security_group_id)) &&
       length(var.ingress.dns.hostname) <= 189 &&
       can(regex("^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$", var.ingress.dns.hostname))
     )
-    error_message = "Supply ingress subnets in at least two availability zones, the store client security group's ID, and the cell's client hostname as two or more lowercase DNS labels with room for a pool label."
+    error_message = "Supply ingress subnets in at least two availability zones, and the cell's client hostname as two or more lowercase DNS labels with room for a pool label."
   }
 }
 

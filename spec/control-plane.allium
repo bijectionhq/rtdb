@@ -514,14 +514,15 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 
 -- Control opens cell accounts in the cell's region and residency regime as quota headroom requires.
 -- A member pool shares the cell's storage domain and runs in its own account's private VPC and ECS cluster in the cell region.
--- The cell module shares only its Transit Gateway for network attachment, scoped to the exact cell OU.
+-- The cell module shares the regional Transit Gateway set and Cell-managed trusted IPv4 and IPv6 prefix lists with the exact cell OU.
 -- A member pool requires the account-local network contract before it starts tasks.
 -- The AWS ingress NLB accepts IPv4 and IPv6, and the RTDB node, worker, follower, control and ingress socket binds accept both families.
--- The contract binds its private subnets by physical Availability Zone ID, its node, worker and follower security groups, and the member VPC attachment to the same gateway as home.
--- Client splices cross transit from the home ingress group to the node's client listener.
--- Home lifecycle and keeper listeners admit the member process groups that use them.
+-- Each member contract binds its dual-stack private subnets by physical Availability Zone ID, its node, worker and follower security groups, and the attachment to its selected regional gateway.
+-- Gateways peer within the cell region and route the other gateways' trusted ranges over those peerings.
+-- Member VPCs route the trusted home and peer ranges through their own gateway.
+-- Each transit-reachable role listener admits the Cell's trusted prefixes once per port and address family.
 -- Jobs, follower reads and peer cache use the member's local role groups.
--- Cross-member ingress admits only the node peer listener from the cell's dedicated member ranges.
+-- Customer workloads use separate per-member sandbox VPCs outside both trusted lists and transit.
 -- Routed reachability gives no lifecycle or peer authority: the existing protocol checks still authenticate process, cell and pool where required.
 -- On AWS the home control role creates each deployed pool's PoolDomain binding before the pool starts.
 -- The cell and pool IAM policies use the same pool-to-domain map read from these create-only records.
