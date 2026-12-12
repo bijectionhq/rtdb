@@ -2143,8 +2143,8 @@ class ShellTests(unittest.TestCase):
     def test_member_resolution_requires_an_exact_attachment_digest(self):
         law = "a member's resolution erases exactly its versions carrying a unit the family erase names, by digest (R5c)"
         for original, mutants in (
-            ("units.iter().map(index::digest_entries).collect();\n    carrying_versions",
-             ("Vec::new();\n    carrying_versions",)),
+            ("units.iter().map(index::digest_entries).collect();\n    Ok(carrying_versions",
+             ("Vec::new();\n    Ok(carrying_versions",)),
             ("|row| row.units.iter().any(|unit| units.contains(&rtdb_value::unit_digest::UnitDigest::of(unit).0))",
              ("|_| true", "|row| row.units.iter().all(|unit| units.contains(&rtdb_value::unit_digest::UnitDigest::of(unit).0))")),
         ):
@@ -6568,8 +6568,8 @@ class ShellTests(unittest.TestCase):
             ("a grouped decision holds the family closure before any of its writes (R5b)",
              "closure.as_ref().map_err(Clone::clone)?;", "let _ = &closure;"),
             ("a grouped decision holds the family closure before any of its writes (R5b)",
-             "let closure = self.database.erasure_work().hold_family_closure().await;\n        let mut group_commit_time",
-             "let closure = Ok::<_, Anomaly>(());\n        let mut group_commit_time"),
+             "Ok(()) => self.database.erasure_work().hold_family_closure().await,",
+             "Ok(()) => Ok(()),"),
             ("an erase by unit is a global record of the visible class, so no shard is granted above it before it committed (SHARD-v2 A13, §5 V6')",
              "            || !crate::erased_units::closed_by(tx.effects()).is_empty())", "            || false)"),
             ("an erase's units travel and rest as digests of the unit, one shape for the marker row, the global record and the ledger",
