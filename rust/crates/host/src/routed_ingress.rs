@@ -2,6 +2,7 @@
 
 use std::{collections::BTreeMap, convert::Infallible, net::SocketAddr, sync::Arc, time::SystemTime};
 
+use futures::future::BoxFuture;
 use hyper::{body::Incoming, server::conn::http2, service::service_fn};
 use hyper_util::rt::{TokioExecutor, TokioIo};
 use parking_lot::Mutex;
@@ -75,24 +76,26 @@ impl RoutedIngress {
         let stream = stream.with_peer_expiry(WallTime::from_system_time(client.not_after()), self.effects.wall().clone())?;
         let fence = Arc::new(ConnectionEgress::default());
         let socket = TokioIo::new(EgressIo::new(stream, fence.clone()));
-        let service = service_fn(move |request| {
+        // HTTP/2 can poll each forwarding path on a separate task.
+        let service = service_fn(move |request| -> BoxFuture<'static, std::result::Result<http::Response<Body>, Infallible>> {
             let (ingress, client, hint, fence) = (self.clone(), client.clone(), hint.clone(), fence.clone());
-            async move {
-                let response = ingress.forward(request, &client, &hint, remote, &fence).await;
-                Ok::<_, Infallible>(response.unwrap_or_else(|status| rtdb_grpc::status::map_status(status).into_http()))
-            }
+            Box::pin(async move {
+                let response = ingress.forward(request, client, hint, remote, fence).await;
+                Ok(response.unwrap_or_else(|status| rtdb_grpc::status::map_status(status).into_http()))
+            })
         });
         http2::Builder::new(TokioExecutor::new()).max_concurrent_streams(MAX_STREAMS_PER_CLIENT)
             .max_header_list_size(8192).serve_connection(socket, service).await
             .map_err(|error| Anomaly::from_code(rtdb_edge::errors::INGRESS_IO, error.to_string()))
     }
 
-    async fn forward(
-        &self, mut request: http::Request<Incoming>, client: &IngressClient, hint: &str,
-        remote: Option<SocketAddr>, fence: &ConnectionEgress,
-    ) -> std::result::Result<http::Response<Body>, Status> {
+    fn forward(
+        self: Arc<Self>, mut request: http::Request<Incoming>, client: Arc<IngressClient>, hint: Arc<str>,
+        remote: Option<SocketAddr>, fence: Arc<ConnectionEgress>,
+    ) -> BoxFuture<'static, std::result::Result<http::Response<Body>, Status>> {
+        Box::pin(async move {
         let now = self.effects.wall().now().to_system_time().ok_or_else(|| Status::unavailable("The cell clock is outside the certificate time range"))?;
-        let pool = admit_route(&mut request, client, now, remote)?;
+        let pool = admit_route(&mut request, &client, now, remote)?;
         let watch = request.uri().path() == WATCH_SESSION;
         let read = request.uri().path() == DATA_READ;
         let family = read && family::requires_family_hits(request.headers());
@@ -102,20 +105,26 @@ impl RoutedIngress {
             request.headers_mut().insert(GATEWAY_ANSWER_DEADLINE_HEADER, http::HeaderValue::from_static("forward"));
         }
         if family {
-            return Ok(self.forward_family(request.map(Body::new), client, hint, remote, &pool, fence, report_deadline).await);
+            return Ok(self.forward_family(request.map(Body::new), client, hint, remote, pool, fence, report_deadline).await);
         }
         if authorized_pool_feature(request.uri().path()) == Some(FAMILY_RELAY_FEATURE) {
-            return Ok(self.forward_member_exchange(request.map(Body::new), &pool, hint, fence, report_deadline).await);
+            return Ok(self.forward_member_exchange(request.map(Body::new), pool, hint, fence, report_deadline).await);
         }
-        let mut channel = self.channel(&pool, hint, watch).await?;
-        let ready = channel.ready().await.map_err(|_| Status::unavailable("The target pool connection is unavailable"))?;
-        let mut response = ready.call(request.map(Body::new)).await
-            .map_err(|_| Status::unknown("The routed RPC lost its pool connection"))?;
-        self.admit_answer(&response, read, fence)?;
+        let mut channel = Arc::clone(&self).channel(pool, hint, watch).await?;
+        let mut response = Self::send(&mut channel, request.map(Body::new)).await?;
+        self.admit_answer(&response, read, &fence)?;
         if !report_deadline {
             response.headers_mut().remove(GATEWAY_ANSWER_DEADLINE_HEADER);
         }
         Ok(response)
+        })
+    }
+
+    fn send(channel: &mut Channel, request: http::Request<Body>) -> BoxFuture<'_, std::result::Result<http::Response<Body>, Status>> {
+        Box::pin(async move {
+            let ready = channel.ready().await.map_err(|_| Status::unavailable("The target pool connection is unavailable"))?;
+            ready.call(request).await.map_err(|_| Status::unknown("The routed RPC lost its pool connection"))
+        })
     }
 
     fn admit_answer(&self, response: &http::Response<Body>, read: bool, fence: &ConnectionEgress) -> std::result::Result<(), Status> {
@@ -132,8 +141,9 @@ impl RoutedIngress {
         fence.restrict(cutoff).map_err(|_| refused())
     }
 
-    async fn channel(&self, pool: &PoolName, hint: &str, watch: bool) -> std::result::Result<Channel, Status> {
-        let candidates = self.router.ranked_members(pool.as_str(), hint).take(self.candidates).collect::<Vec<_>>();
+    fn channel(self: Arc<Self>, pool: PoolName, hint: Arc<str>, watch: bool) -> BoxFuture<'static, std::result::Result<Channel, Status>> {
+        Box::pin(async move {
+        let candidates = self.router.ranked_members(pool.as_str(), &hint).take(self.candidates).collect::<Vec<_>>();
         for member in candidates {
             let Some(key) = member.record.writer_key() else { continue };
             let upstream = Upstream {
@@ -141,12 +151,17 @@ impl RoutedIngress {
                 node: member.record.node.as_str().to_owned(), key, watch,
             };
             let cached = self.slot(&upstream);
-            let result = cached.get_or_try_init(|| self.connect(pool.clone(), member)).await;
+            let expected = pool.clone();
+            let dialer = self.dialer.clone();
+            let result = cached.get_or_try_init(move || -> BoxFuture<'static, _> {
+                Box::pin(Self::connect(dialer, expected, member))
+            }).await;
             if let Ok(channel) = result {
                 return Ok(channel.clone());
             }
         }
         Err(anomaly(Anomaly::from_code(rtdb_edge::errors::NO_NODE, "The target pool has no reachable serving node")))
+        })
     }
 
     fn slot(&self, upstream: &Upstream) -> Arc<OnceCell<Channel>> {
@@ -166,8 +181,7 @@ impl RoutedIngress {
         channel
     }
 
-    async fn connect(&self, pool: PoolName, member: Candidate) -> std::result::Result<Channel, tonic::transport::Error> {
-        let dialer = self.dialer.clone();
+    async fn connect(dialer: Dialer, pool: PoolName, member: Candidate) -> std::result::Result<Channel, tonic::transport::Error> {
         Endpoint::from_static("http://rtdb-pool")
             .connect_with_connector(tower::service_fn(move |_: http::Uri| {
                 let (dialer, pool, member) = (dialer.clone(), pool.clone(), member.clone());

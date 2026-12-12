@@ -57,19 +57,20 @@ fn answer_deadline(metadata: &MetadataMap) -> Option<u64> {
 }
 
 impl RoutedIngress {
-    pub(super) async fn forward_family(
-        &self,
+    pub(super) fn forward_family(
+        self: Arc<Self>,
         request: http::Request<Body>,
-        client: &IngressClient,
-        hint: &str,
+        client: Arc<IngressClient>,
+        hint: Arc<str>,
         remote: Option<SocketAddr>,
-        home: &PoolName,
-        fence: &ConnectionEgress,
+        home: PoolName,
+        fence: Arc<ConnectionEgress>,
         report_deadline: bool,
-    ) -> http::Response<Body> {
-        serve_forwarded_read(request, |request: Request<proto::ReadRequest>| async move {
-            type Replies = BoxStream<'static, Result<proto::ReadReply, Status>>;
-            let channel = self.channel(home, hint, false).await?;
+    ) -> BoxFuture<'static, http::Response<Body>> {
+        type Replies = BoxStream<'static, Result<proto::ReadReply, Status>>;
+        Box::pin(serve_forwarded_read(request, move |request: Request<proto::ReadRequest>| -> BoxFuture<'static, Result<Response<Replies>, Status>> {
+            Box::pin(async move {
+            let channel = Arc::clone(&self).channel(home.clone(), Arc::clone(&hint), false).await?;
             let mut root = data_client(channel);
             if !request
                 .get_ref()
@@ -82,7 +83,7 @@ impl RoutedIngress {
                     .await?
                     .map(|stream| Box::pin(stream) as Replies);
                 let deadline = answer_deadline(reply.metadata()).ok_or_else(unavailable)?;
-                self.fence_family_answer(fence, deadline)?;
+                self.fence_family_answer(&fence, deadline)?;
                 if !report_deadline {
                     reply.metadata_mut().remove(GATEWAY_ANSWER_DEADLINE_HEADER);
                 }
@@ -115,8 +116,8 @@ impl RoutedIngress {
                 {
                     Some(Step::Member(member)) => {
                         let result = self
-                            .forward_family_member(
-                                client, hint, remote, home, &metadata, &body, member,
+                            .clone().forward_family_member(
+                                &client, Arc::clone(&hint), remote, &home, &metadata, &body, member,
                             )
                             .await?;
                         commands
@@ -131,7 +132,7 @@ impl RoutedIngress {
                         let mut response =
                             Response::new(Box::pin(stream::iter([Ok(reply)])) as Replies);
                         if let Some(deadline) = finished.answer_deadline_nanos {
-                            self.fence_family_answer(fence, deadline)?;
+                            self.fence_family_answer(&fence, deadline)?;
                             if report_deadline {
                                 let header =
                                     deadline.to_string().parse().map_err(|_| unavailable())?;
@@ -147,32 +148,35 @@ impl RoutedIngress {
                     None => return Err(unavailable()),
                 }
             }
-        })
-        .await
+            })
+        }))
     }
 
-    pub(super) async fn forward_member_exchange(
-        &self,
+    pub(super) fn forward_member_exchange(
+        self: Arc<Self>,
         request: http::Request<Body>,
-        target: &PoolName,
-        hint: &str,
-        fence: &ConnectionEgress,
+        target: PoolName,
+        hint: Arc<str>,
+        fence: Arc<ConnectionEgress>,
         report_deadline: bool,
-    ) -> http::Response<Body> {
+    ) -> BoxFuture<'static, http::Response<Body>> {
+        Box::pin(async move {
         match request.uri().path() {
             data_paths::FAMILY_MEMBER_PAGE => {
                 serve_forwarded_member(
                     request,
-                    |call: Request<proto::FamilyMemberPageRequest>| async move {
+                    move |call: Request<proto::FamilyMemberPageRequest>| -> BoxFuture<'static, Result<Response<proto::FamilyMemberPageReply>, Status>> {
+                        Box::pin(async move {
                         require_client_member(
                             call.get_ref().delegation.as_ref(),
                             call.get_ref().routed.as_ref(),
                         )?;
-                        let channel = self.channel(target, hint, false).await?;
+                        let channel = Arc::clone(&self).channel(target, hint, false).await?;
                         let mut peer = data_client(channel);
                         require_family_relay(&mut peer, call.metadata()).await?;
                         let reply = peer.family_member_page(call).await.map_err(negotiated)?;
-                        self.forward_member_answer(reply, fence, report_deadline)
+                        self.forward_member_answer(reply, &fence, report_deadline)
+                        })
                     },
                 )
                 .await
@@ -180,25 +184,28 @@ impl RoutedIngress {
             data_paths::DESCENDANT_BINDING_PROBE => {
                 serve_forwarded_member(
                     request,
-                    |call: Request<proto::DescendantBindingProbeRequest>| async move {
+                    move |call: Request<proto::DescendantBindingProbeRequest>| -> BoxFuture<'static, Result<Response<proto::DescendantBindingProbeReply>, Status>> {
+                        Box::pin(async move {
                         require_client_member(
                             call.get_ref().delegation.as_ref(),
                             call.get_ref().routed.as_ref(),
                         )?;
-                        let channel = self.channel(target, hint, false).await?;
+                        let channel = Arc::clone(&self).channel(target, hint, false).await?;
                         let mut peer = data_client(channel);
                         require_family_relay(&mut peer, call.metadata()).await?;
                         let reply = peer
                             .descendant_binding_probe(call)
                             .await
                             .map_err(negotiated)?;
-                        self.forward_member_answer(reply, fence, report_deadline)
+                        self.forward_member_answer(reply, &fence, report_deadline)
+                        })
                     },
                 )
                 .await
             }
             _ => unreachable!("only a family member exchange reaches this dispatcher"),
         }
+        })
     }
 
     fn forward_member_answer<T>(
@@ -218,9 +225,9 @@ impl RoutedIngress {
     }
 
     async fn forward_family_member(
-        &self,
+        self: Arc<Self>,
         client: &IngressClient,
-        hint: &str,
+        hint: Arc<str>,
         remote: Option<SocketAddr>,
         home: &PoolName,
         metadata: &MetadataMap,
@@ -262,7 +269,7 @@ impl RoutedIngress {
             Default::default(),
             body,
         );
-        let channel = self.channel(&target, hint, false).await?;
+        let channel = Arc::clone(&self).channel(target, hint, false).await?;
         let mut peer = data_client(channel);
         require_family_relay(&mut peer, call.metadata()).await?;
         let response = peer.family_member_page(call).await.map_err(negotiated)?;
