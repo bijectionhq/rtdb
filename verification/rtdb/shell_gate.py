@@ -11499,8 +11499,11 @@ class ShellTests(unittest.TestCase):
              "Some((name, _)) => cell_in(self.head.snapshot().lineage_keys(), table, self.place(table, name), key),",
              ("Some((name, _)) => cell_in(self.head.snapshot().lineage_keys(), table, Place::Home, key),",)),
             ("a declared row's cell is the placer's cell of its declared place",
-             "Some((name, _)) => cell_in(head.snapshot().lineage_keys(), table, declared_place(head, table, name), key),",
-             ("Some((name, _)) => cell_in(head.snapshot().lineage_keys(), table, Place::Home, key),",)),
+             "Some((name, _)) => cell_in(snapshot.lineage_keys(), table, declared_place(head, table, name), key),",
+             ("Some((name, _)) => cell_in(snapshot.lineage_keys(), table, Place::Home, key),",)),
+            ("a declared row's cell is the placer's cell of its declared place",
+             "cell_for_key(snapshot.lineage_keys(), snapshot.placement(table), Some(namespace), table, key)",
+             ("cell_for_key(snapshot.lineage_keys(), snapshot.placement(table), None, table, key)",)),
             ("a derived row's iid is its base row's first eight iid bytes then eight bytes of its own digest, so its cell is its base row's",
              "bytes[..8].copy_from_slice(&base.0[..8]);\n        bytes[8..].copy_from_slice(&digest[..8]);",
              ("bytes[..8].copy_from_slice(&digest[..8]);\n        bytes[8..].copy_from_slice(&base.0[..8]);",
@@ -11512,8 +11515,10 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements(shell, law, original, mutants)
         self.check_forbidden_replacements(
             shell, "the coordinate of a row is derived in the one placer alone: no other site hashes a cell of its own",
-            "reach.cells.insert(cell_in(keys, &table.table_ref(), located, &key));",
-            ("reach.cells.insert(Cell::in_place(located, coordinate_of(keys, &table.table_ref(), &key)));",))
+            "match cell_for_key(keys, &class(&table), namespace(&table), &table.table_ref(), &key) {",
+            ("let located = family_place(keys, &class(&table), namespace(&table), place);\n"
+             "                match Ok::<_, rtdb_value::error::Anomaly>(Cell::in_place(located, "
+             "super::placer::coordinate_of(keys, &table.table_ref(), &key, false).unwrap())) {",))
 
     def test_a_shard_s_writer_seat_is_recorded_in_the_same_record_as_its_place(self):
         shell = "shard-seat"
@@ -26983,12 +26988,12 @@ class ShellTests(unittest.TestCase):
             ("X1-S reads the terminal slot only after the decision slot",
              "held.terminal_at <= decision", ("held.terminal_at < decision",)),
             ("X.11 and XT-TIME open Held only on a timed placed data frame",
-             "return next.placed && next.coordinates.stream != FrameStream::Control",
-             ("return true && next.coordinates.stream != FrameStream::Control",
-              "return next.placed")),
+             "if let ShardRecord::Held { v, .. } = operation {\n        return next.placed && next.coordinates.stream != FrameStream::Control",
+             ("if let ShardRecord::Held { v, .. } = operation {\n        return true && next.coordinates.stream != FrameStream::Control",
+              "if let ShardRecord::Held { v, .. } = operation {\n        return next.placed")),
             ("X.11 and XT-TIME open Held only on a timed placed data frame",
-             "matches!(next.time, ContinuingTime::Committed(_)) && next.commitment.is_none()",
-             ("true && next.commitment.is_none()",)),
+             "matches!(next.time, ContinuingTime::Committed(_)) && next.commitment.is_none()\n            && next.coordinates.version(at).is_ok_and(|held_at| held_at.0 < *v)",
+             ("true && next.commitment.is_none()\n            && next.coordinates.version(at).is_ok_and(|held_at| held_at.0 < *v)",)),
             ("X.11 and XT-TIME open Held only on a timed placed data frame",
              "next.coordinates.version(at).is_ok_and(|held_at| held_at.0 < *v)",
              ("at.0 < *v", "next.coordinates.version(at).is_ok_and(|held_at| held_at.0 <= *v)")),
@@ -27675,8 +27680,8 @@ class ShellTests(unittest.TestCase):
              "if !placed || coordinates.stream == FrameStream::Control || !valid {",
              ("if !placed || !valid {", "if coordinates.stream == FrameStream::Control || !valid {")),
             ("The terminal frame is above the transaction decision",
-             "coordinates.version(at).is_ok_and(|version| version.0 > decision)",
-             ("coordinates.version(at).is_ok_and(|version| version.0 >= decision)",)),
+             "v.checked_add(1).is_some_and(|decision| coordinates.version(at).is_ok_and(|version| version.0 > decision))",
+             ("v.checked_add(1).is_some_and(|decision| coordinates.version(at).is_ok_and(|version| version.0 >= decision))",)),
             ("Replay authenticates timed terminals and keeps the untimed legacy layout readable",
              "&& next.time != ContinuingTime::Untimed",
              ("&& true",)),
