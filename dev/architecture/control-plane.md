@@ -265,6 +265,7 @@ A lifecycle pool move publishes MoveReserved in the source partition while reads
 It then publishes MoveAdmitted in the destination partition before dispatching the source seal.
 If the destination has closed, the source publishes MoveCancelled and a later operation can use the source route.
 The source seal fences new writer work and stops the source runner from dispatching database dues.
+Pool adoption retains the source's checked cut time and frame digest from the same head observation.
 An in-flight due keeps its claim until it returns or the claim expires.
 The destination scans the sealed database's exact due subjects, including its row-deadline subjects and the independent database IDs in its committed shard placement.
 It stages the pending invitations under their original identities and deadlines, copies the fired projection, and preserves the committed deadline roots before adopting the home head.

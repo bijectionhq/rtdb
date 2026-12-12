@@ -18937,8 +18937,12 @@ class ShellTests(unittest.TestCase):
             ("a positive moved end keeps its source cut",
              "logkeeper_contract::EndCause::Split { .. } | logkeeper_contract::EndCause::Moved { .. }",
              "logkeeper_contract::EndCause::Split { .. }"),
-            ("pool adoption resolves the moved position through the terminal cut time lookup",
-             "RecordedCut::adopted(time, old.cut.frame_digest)", "RecordedCut::adopted(time, None)"),
+            ("pool adoption passes its checked source head for cut evidence",
+             "log.adopt_moved(moved, &old, origin, floor_frame)", "log.adopt_moved(moved, &other, origin, floor_frame)"),
+            ("a moved cut retains its time and digest from the checked source observation",
+             "RecordedCut::adopted(self.cut.time_micros, self.cut.frame_digest)", "RecordedCut::adopted(Some(through.0 as i64), self.cut.frame_digest)"),
+            ("a moved cut retains its time and digest from the checked source observation",
+             "RecordedCut::adopted(self.cut.time_micros, self.cut.frame_digest)", "RecordedCut::adopted(self.cut.time_micros, None)"),
         ):
             self.check_rejected_replacements("terminal-successor", law, original, (replacement,))
 

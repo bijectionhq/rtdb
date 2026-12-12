@@ -244,7 +244,7 @@ impl HeadObservation {
     }
 
     pub(crate) fn for_adoption(
-        &self, db: &DbRef, through: Lsn, version: HeadVersion, cut: RecordedCut, origin: Option<BirthOrigin>,
+        &self, db: &DbRef, through: Lsn, version: HeadVersion, origin: Option<BirthOrigin>,
         floor_frame: Option<SealedFrame>,
     ) -> ReadResult<AdoptedHead> {
         if !matches!(&self.head.value, Head::End { end, cause: logkeeper_contract::EndCause::Moved { to, .. }, .. }
@@ -253,6 +253,7 @@ impl HeadObservation {
             return Err(Refusal::InvalidBasis);
         }
         let register = self.register.as_ref().ok_or(Refusal::InvalidBasis)?;
+        let cut = RecordedCut::adopted(self.cut.time_micros, self.cut.frame_digest);
         Ok(AdoptedHead {
             db: db.clone(), through, version, cut, annex: self.head.annex.clone(), origin, floor_frame,
             birth: register.birth.clone(), restores: register.restores.clone(),
@@ -1358,6 +1359,31 @@ mod tests {
         let mut legacy_restore = b"rtdb/head-restore/v6\0".to_vec();
         legacy_restore.extend_from_slice(&pending[RESTORE_TAG.len()..]);
         assert!(PendingRestore::decode(&legacy_restore).is_none());
+    }
+
+    #[tokio::test]
+    async fn an_adopted_head_keeps_the_source_cut_time_and_digest() {
+        let store = MemoryRegisters::new();
+        let db = DbRef { cell: CellId::new("c").unwrap(), pool: PoolId::new("destination").unwrap(), db: DbId(2) };
+        let key = head_key(&db);
+        let tag = store.put_if(&key, Bytes::new(), Condition::Absent).await.unwrap();
+        let through = Lsn(7);
+        let cut = RecordedCut::parked(Some(113), [5; 32]);
+        let source = HeadObservation {
+            head: Versioned { version: HeadVersion(3), annex: Bytes::new(), value: Head::End {
+                end: through, root: Some(Bytes::new()), chain: EMPTY_CHAIN, basis: RootBasis::Empty,
+                last_masking: Lsn(0), cause: EndCause::Moved { to: (db.pool.clone(), db.db), last: None },
+            } },
+            writer_epoch: 2, last_seal: HeadVersion(3), cut,
+            register: Some(ObservedRegister {
+                key, raw: Bytes::new(), tag, birth: Bytes::new(), restores: Bytes::new(),
+                placement_mark: Bytes::new(), parent_certificate: Bytes::new(),
+            }),
+        };
+
+        let adoption = source.for_adoption(&db, through, HeadVersion(4), None, None).unwrap();
+        assert_eq!(adoption.through, Lsn(7));
+        assert_eq!(adoption.cut, cut);
     }
 
     #[tokio::test]

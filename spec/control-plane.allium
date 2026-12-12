@@ -782,6 +782,7 @@ rule RestoreDatabaseAdvancesWriterEpoch {
 
 rule PoolMoveWithinSameDomain {
     -- Pool moves stay within one storage domain, preserve Standing and SuspensionId if suspended, and stage destination-only row deadline firing before adopting the destination head.
+    -- The adopted head retains the cut time and frame digest from the source's checked moved head.
     -- LifecycleDesk reserves the destination through the route journal before sealing MovePool in the source pool.
     -- It drives Adopt in the destination, publishes the route move and releases the reservation in one journal step, then drives MarkMoved in the source.
     -- The move's receipt (`LifecycleOutcome::PoolMoved`, admin reply `Routed`) stamps the route generation that names dest_pool.

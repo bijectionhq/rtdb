@@ -360,7 +360,7 @@ impl DatabaseLog {
     }
 
     pub async fn adopt_moved(
-        &self, image: ColdImage, source: &HeadObservation, cut: RecordedCut, origin: Option<BirthOrigin>,
+        &self, image: ColdImage, source: &HeadObservation, origin: Option<BirthOrigin>,
         floor_frame: Option<crate::sealed_frame::SealedFrame>,
     ) -> WriteResult<Versioned<Head>> {
         let after = source.head.version;
@@ -371,10 +371,10 @@ impl DatabaseLog {
             // The source head held the floor over the image it moved, whose whole log lies at or below its cut.
             let floor = RestorableFloor::from_head(&source.head)?;
             let head = birth.await?;
-            return self.raise_restorable_floor(HeadObservation::from_parts(head, 0, after, cut), floor, through).await;
+            return self.raise_restorable_floor(HeadObservation::from_parts(head, 0, after, source.cut), floor, through).await;
         };
         let version = HeadVersion(after.0.checked_add(1).ok_or(Refusal::Corrupted)?);
-        let adoption = source.for_adoption(&self.db, through, version, cut, origin, floor_frame)?;
+        let adoption = source.for_adoption(&self.db, through, version, origin, floor_frame)?;
         let _adoption = registers.scope_adoption(adoption);
         let mut head = birth.await?;
         head.annex = source.head.annex.clone();

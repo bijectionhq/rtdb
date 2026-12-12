@@ -857,9 +857,6 @@ impl Seats {
             });
         }
         let log = self.log(db);
-        let through = moved.cut.through.0;
-        let time = if through == 0 { None } else { self.cold_cut_time(db, through).await? };
-        let cut = rtdb_log::scoped_head::RecordedCut::adopted(time, old.cut.frame_digest);
         let rtdb_log::deadline::RowDeadlineHead::Moving(roots) =
             rtdb_log::deadline::RowDeadlineHead::from_head(&old.head).map_err(log_error)?
         else {
@@ -898,7 +895,7 @@ impl Seats {
         for member in members {
             self.registers.fired_dues().stage_database_move(from, &self.pool, member).await?;
         }
-        match log.adopt_moved(moved, &old, cut, origin, floor_frame).await {
+        match log.adopt_moved(moved, &old, origin, floor_frame).await {
             Ok(_) | Err(WriteError::Definite(Refusal::Exists)) => {}
             // The create-only put may have landed: a head there now is this adoption's, or a repeat's.
             Err(error @ WriteError::Unknown(_)) => if self.observe(db).await?.is_none() { return Err(write_error(error)) },
@@ -991,12 +988,6 @@ impl Seats {
             self.registers.fired_dues().forget_database(&self.pool, member).await?;
         }
         Ok(())
-    }
-
-    async fn cold_cut_time(&self, db: Db, position: u64) -> Result<Option<i64>> {
-        let reader = self.databases.reader_database(DatabaseId::from(db.0)).await?;
-        reader.load_newest_root().await?;
-        Ok(reader.restore_cap_time(position).await?.map(|time| time.0))
     }
 
     async fn birth_origin(&self, db: Db) -> Result<Option<rtdb_log::scoped_head::BirthOrigin>> {
