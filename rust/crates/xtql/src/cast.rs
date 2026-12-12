@@ -20,7 +20,7 @@ fn expression_target(data_type: LogicalType, options: Option<&Edn>) -> Result<Ca
         LogicalType::List { kind: ListKind::List, element } => CastTarget::List(Box::new(expression_target(*element, options)?)),
         LogicalType::Scalar(scalar @ (S::Time { .. } | S::Timestamp { .. } | S::Duration(_))) => {
             use rtdb_plan::CastTimezone;
-            let precision = options.and_then(|options| options.option("precision")).filter(|v| !matches!(v.kind, EdnKind::Nil)).map(option_long).transpose()?;
+            let precision = options.and_then(|options| options.option("precision")).filter(|v| !matches!(v.kind, EdnKind::Nil | EdnKind::Bool(false))).map(option_long).transpose()?;
             match scalar {
                 S::Time { unit, .. } => CastTarget::Time { unit, precision },
                 S::Timestamp { unit, timezone: None } => CastTarget::Timestamp { unit, timezone: CastTimezone::Local, precision },
@@ -65,7 +65,7 @@ pub(crate) fn session_timestamp(options: Option<&Edn>) -> Result<CastTarget> {
     use rtdb_plan::CastTimezone;
     if options.is_some_and(|options| options.map().is_none() && !matches!(options.kind, EdnKind::Nil)) { return Err(error(crate::errors::MALFORMED_CAST, "Cast options must be a map")); }
     let unit = options.and_then(|options| options.option("unit")).map(unit).transpose()?.unwrap_or(TimeUnit::Microsecond);
-    let precision = options.and_then(|options| options.option("precision")).filter(|v| !matches!(v.kind, EdnKind::Nil)).map(option_long).transpose()?;
+    let precision = options.and_then(|options| options.option("precision")).filter(|v| !matches!(v.kind, EdnKind::Nil | EdnKind::Bool(false))).map(option_long).transpose()?;
     Ok(CastTarget::Timestamp { unit, timezone: CastTimezone::Session, precision })
 }
 

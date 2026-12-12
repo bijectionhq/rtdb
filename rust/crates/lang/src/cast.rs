@@ -213,24 +213,26 @@ fn apply_cast_value(value: &Value, target: &CastTarget, ctx: &EvalContext<'_>) -
         CastTarget::Decimal { precision, scale, bit_width } => {
             cast_to_decimal(value, *precision, *scale, *bit_width)
         }
-        CastTarget::Timestamp { unit, timezone, .. } => {
+        CastTarget::Timestamp { unit, timezone, precision } => {
             let zone_owned: Option<String> = match timezone {
                 CastTimezone::Local => None,
                 CastTimezone::Session => Some(ctx.timezone.to_string()),
                 CastTimezone::Explicit(z) => Some(z.clone()),
             };
-            cast_to_timestamp(value, *unit, zone_owned.as_deref(), ctx)
+            cast_to_timestamp(value, *unit, zone_owned.as_deref(), *precision, ctx)
         }
-        CastTarget::Time { unit, .. } => cast_to_time(value, *unit, ctx),
+        CastTarget::Time { unit, precision } => cast_to_time(value, *unit, *precision, ctx),
         CastTarget::Duration { unit, precision } => {
-            let nanos = match value {
-                Value::Duration { value, unit } => temporal_text::nanos(*value, *unit),
-                Value::Utf8(text) => temporal_text::DurationLiteral::parse(text)
-                    .map_err(cast_err)?.nanoseconds(),
+            let (nanos, precision) = match value {
+                Value::Duration { value, unit } => (temporal_text::nanos(*value, *unit), None),
+                Value::Utf8(text) => (
+                    temporal_text::DurationLiteral::parse(text).map_err(cast_err)?.nanoseconds(),
+                    *precision,
+                ),
                 _ => return Err(cast_err("Cannot cast this value to a duration")),
             };
             let quantum = match precision {
-                Some(precision) => 10i128.pow(9 - crate::fractional_precision(*precision, false)?),
+                Some(precision) => 10i128.pow(9 - crate::fractional_precision(precision, false)?),
                 None => 1,
             };
             let nanos_per_tick = 1_000_000_000 / i128::from(unit.units_per_second());
@@ -314,8 +316,8 @@ fn cast_to_scalar(value: &Value, scalar: &ScalarType, ctx: &EvalContext<'_>) -> 
             _ => Err(cast_err("Cannot cast value to binary")),
         },
         S::DateDay | S::DateMilli => cast_to_date(value, matches!(scalar, S::DateMilli), ctx),
-        S::Timestamp { unit, timezone } => cast_to_timestamp(value, *unit, timezone.as_deref(), ctx),
-        S::Time { unit, .. } => cast_to_time(value, *unit, ctx),
+        S::Timestamp { unit, timezone } => cast_to_timestamp(value, *unit, timezone.as_deref(), None, ctx),
+        S::Time { unit, .. } => cast_to_time(value, *unit, None, ctx),
         S::Uuid => match value {
             Value::Uuid(u) => Ok(Value::Uuid(*u)),
             Value::Utf8(s) => uuid::Uuid::parse_str(s.trim())
@@ -532,6 +534,7 @@ fn cast_to_timestamp(
     value: &Value,
     unit: TimeUnit,
     target_tz: Option<&str>,
+    precision: Option<i64>,
     ctx: &EvalContext<'_>,
 ) -> Result<Value> {
     let per_sec = unit.units_per_second();
@@ -562,7 +565,7 @@ fn cast_to_timestamp(
             let days = value.date_days().ok_or_else(|| cast_err("Invalid date"))?;
             date_timestamp_ticks(days, unit, zone)?
         }
-        Value::Utf8(s) => text_timestamp_ticks(s, unit, zone)?,
+        Value::Utf8(s) => truncate_fraction(text_timestamp_ticks(s, unit, zone)?, unit, precision)?,
         _ => return Err(cast_err("Cannot cast value to timestamp")),
     };
     Ok(Value::Timestamp {
@@ -572,7 +575,14 @@ fn cast_to_timestamp(
     })
 }
 
-fn cast_to_time(value: &Value, unit: TimeUnit, ctx: &EvalContext<'_>) -> Result<Value> {
+fn truncate_fraction(ticks: i64, unit: TimeUnit, precision: Option<i64>) -> Result<i64> {
+    let Some(precision) = precision else { return Ok(ticks) };
+    let precision = crate::fractional_precision(precision, false)?;
+    let quantum = (unit.units_per_second() / 10i64.pow(precision)).max(1);
+    ticks.div_euclid(quantum).checked_mul(quantum).ok_or_else(overflow)
+}
+
+fn cast_to_time(value: &Value, unit: TimeUnit, precision: Option<i64>, ctx: &EvalContext<'_>) -> Result<Value> {
     let bit_width = if matches!(unit, TimeUnit::Second | TimeUnit::Millisecond) { 32 } else { 64 };
     let ticks = match value {
         Value::Time { value: v, unit: src_unit, .. } => src_unit.rescale_ticks(*v, unit)?,
@@ -588,6 +598,11 @@ fn cast_to_time(value: &Value, unit: TimeUnit, ctx: &EvalContext<'_>) -> Result<
             let day_secs = local.epoch_second().rem_euclid(86_400);
             let per_sec = unit.units_per_second();
             day_secs * per_sec + i64::from(local.nano()) / (1_000_000_000 / per_sec)
+        }
+        Value::Utf8(text) => {
+            let nanos = rtdb_value::calendar::parse_iso_local_time(text.trim())?;
+            let per_tick = (1_000_000_000 / unit.units_per_second()) as u64;
+            truncate_fraction((nanos / per_tick) as i64, unit, precision)?
         }
         _ => return Err(cast_err("Cannot cast value to time")),
     };
