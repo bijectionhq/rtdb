@@ -239,6 +239,90 @@ fn assert_exact_seal(page: &proto::RowChangePage, expected_cut: u64) {
     assert!(seal.holds(Lsn(expected_cut)), "Exact seal holds the page cut");
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn parked_owner_archive_certifies_the_giver_before_returning_its_merge_boundary() {
+    use rtdb_format::log_record::shard::{PlaceRange, ShardId};
+    use rtdb_shard::WriterShards as _;
+    use rtdb_typed::model::PlaceBy;
+
+    let clock = Arc::new(AtomicI64::new(100));
+    let cell = PlacedCell::new({
+        let clock = Arc::clone(&clock);
+        Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
+    });
+    let registers = Registers::in_memory();
+    let db = Db(Uuid::from_u128(0x4152_4348_4956_4501));
+    register_database(&registers, "orders", db).await;
+    cell.create(db.0).await;
+    let writer = cell.writer(db.0, 1).await;
+    let epoch = writer.adapter_writer().await.unwrap().epoch;
+    let database_id = rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(writer.database_id())).bytes();
+    let submit = |retry, ops| writer.adapter_submit(
+        epoch, [4; 32],
+        adapter::Submit { database_id, retry_key: vec![retry; 16], guards: vec![], ops, alternative: None, within: None },
+        adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted(),
+    );
+    let adapter::Mutation::Define(mut definition) = define() else { unreachable!() };
+    definition.place_by = Some(PlaceBy::place());
+    clock.store(105, Ordering::SeqCst);
+    submit(1, vec![adapter::Mutation::Define(definition)]).await.unwrap();
+
+    let head = writer.confirmed_head().await.unwrap();
+    let table_ref = table().table_ref();
+    let cell_of = |id: &[u8]| rtdb_tx::typed::placer::declared_cell(&head, &table_ref, &rtdb_value::place::row_key(PLACE, id));
+    let id = b"receiver";
+    let low = cell_of(id).number().unwrap();
+    let high = low.checked_add(1).unwrap();
+    assert_ne!(cell_of(b"home-row"), cell_of(id));
+    clock.store(110, Ordering::SeqCst);
+    writer.start_shards_with(std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    let split = writer.split_shard(ShardId::HOME, ShardId(1), vec![PlaceRange::of_cells(low, u128::from(high))]).await.unwrap();
+
+    clock.store(120, Ordering::SeqCst);
+    let remote_at = submit(2, vec![put(id, b"remote", b"unit-remote")]).await.unwrap().0.basis.position();
+    clock.store(130, Ordering::SeqCst);
+    submit(3, vec![put(b"home-row", b"local", b"unit-local")]).await.unwrap();
+    let parked = writer.park_cold().await.unwrap();
+    let parked = writer.seal_parked(parked).await.unwrap();
+    assert!(matches!(parked.value, Head::Cold(_)));
+    drop(writer);
+
+    // The test node has the durable logs and storage but no writer or owner attachment.
+    let route = NodeHeads::new(HeadAccess::new(registers, Arc::new(CellLogs(cell.logs().clone())), None, Cell::new("cell")));
+    route.attach_sealed_changes_reader(SealedChangesReader::new(Pool::new("pool"), cell.storage().clone()));
+    let authorized = route.bind(reader(&["orders"]).await, None);
+    let request = |after| {
+        let mut request = sealed_request(db, after, None, 10);
+        request.owner_scope = Some(proto::OwnerScope {
+            table: Some(proto::Table { schema: "app".into(), name: "rows".into() }),
+            cells: Some(proto::CellWindow { start: low, end: Some(high) }),
+            owner_hint: Some(1),
+        });
+        request
+    };
+
+    let last = sealed_changes(&authorized, request(split.place.0)).await.unwrap();
+    assert_eq!(events(&last), [(remote_at, id.to_vec(), "put")]);
+    let through = last.through.unwrap().position;
+    let complete = last.owner_complete_through.unwrap();
+    assert_eq!(complete.owner, 1);
+    assert_eq!(complete.version, through);
+    assert!(complete.version >= remote_at);
+    assert_eq!(complete.certificate.unwrap().version, through);
+    assert_eq!(complete.time_micros.is_some(), complete.time_witness.is_some());
+
+    let boundary = sealed_changes(&authorized, request(through)).await.unwrap();
+    assert!(boundary.placement_boundary);
+    assert!(boundary.groups.is_empty());
+    let moved_at = boundary.through.unwrap().position;
+    assert_eq!(moved_at, through + 1);
+    assert_eq!(boundary.certificate.unwrap().version, moved_at);
+    assert!(matches!(sealed_changes(&authorized, request(moved_at)).await, Err(Reason::ShardMoved(_))));
+    let current = cell.logs().observer(db.0).head().await.unwrap();
+    assert_eq!(current.version, parked.version);
+    assert!(matches!(current.value, Head::Cold(_)));
+}
+
 #[tokio::test]
 async fn sealed_changes_pages_exact_writes_within_hold_including_after_drop_and_refuses_outside_hold_or_floor() {
     let clock = Arc::new(AtomicI64::new(100));

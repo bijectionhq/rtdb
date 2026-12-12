@@ -4108,6 +4108,7 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: R87 C.1 P1–P5, OP1–OP6 and C.11 D1, `owner-archive-passive`, `owner-page-routing`, `owner-page-ct`.
 - mutation-controls: read the writer's unsealed head, admit a writer epoch, take the idle cut for an owed copy, admit a foreign cell, or omit the leaf check on a boundary.
 - shell classifications: MOVED — none. LOST — none.
+- regression: `rust/crates/host/tests/sealed_changes.rs` parks both writers, then uses a passive node to request the retired giver's last page, the merge boundary, and a stale-hint refusal. The sealed Home head is unchanged by the requests.
 
 ## R87 C.3 live closure arming (SJ2)
 
