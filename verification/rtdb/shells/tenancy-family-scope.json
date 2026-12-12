@@ -51,6 +51,30 @@
       "require": {
         "R5.2 SP7″ tenancy leaf v2 commits the family after cells": "impl FoldLeaf for TenancyLeaf \\{\\s*const DOMAIN: &\\x27static \\[u8\\] = b\"rtdb/mark-fold/tenancy/v2\\\\0\";[\\s\\S]*?encode_cell_range\\(&mut bytes, self\\.cells\\);\\s*bytes\\.extend\\(self\\.family\\.0\\);"
       }
+    },
+    {
+      "paths": [
+        "rust/proto/rtdb.data.v1.proto"
+      ],
+      "require": {
+        "R5.2 owner tenure wire reserves field 3 for family": "message TenancyRef \\{[^}]*bytes family = 3;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-api/src/evidence/certificate.rs"
+      ],
+      "require": {
+        "R5.2 owner tenure decodes and echoes the requested family": "let family = FamilyId\\(wire\\.family\\.as_ref\\(\\)\\.try_into\\(\\)\\.map_err\\(\\|_\\| invalid\\(\\)\\)\\?\\);[\\s\\S]*?family: Bytes::copy_from_slice\\(&tenancy\\.family\\.0\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/reads/certificate.rs"
+      ],
+      "require": {
+        "R5.2 archive seat matching includes the expected family": "leaf\\.family == expected\\.family && leaf\\.cells\\.covers\\(window\\)"
+      }
     }
   ]
 }

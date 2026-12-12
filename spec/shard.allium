@@ -1605,6 +1605,8 @@ entity CertifiedOwnerPage {
 -- R5.2 (SP7″): The v2 tenancy leaf includes its family digest and the tree orders by prefix, family digest and span start.
 -- A tenancy proof opens consecutive spans and the neighbours that establish vacancy at the selected window edges.
 -- The verifier checks disjointness within one family key and returns only the named family, excluding neighbours of other keys.
+-- An owner scope requests a seat with the 32-byte family digest, its participant digest and its tenure.
+-- Owner progress echoes those three values and authenticates a seat of the requested family in the scoped window.
 -- The verifier clips spans to the requested windows, tiles each clipped span with authenticated placement, and derives its owners and epochs from the same trail entry.
 -- A span is seated when its database and restore marker version match the authenticated incarnation.
 -- A certified feed opens the trail through its cut and crosses a tenancy edit only if its changed cell hull misses every selected window.

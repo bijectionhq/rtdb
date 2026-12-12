@@ -13,7 +13,7 @@ use rtdb_history::{
     mark_fold::{FoldLeaf, MarkFold, UndoneLeaf},
     merkle::RangeProof,
 };
-use rtdb_value::{cell::CellRange, coord::{Lsn, Version}, error::Result};
+use rtdb_value::{cell::CellRange, coord::{Lsn, Version}, error::Result, place::FamilyId};
 
 use crate::data::v1 as proto;
 
@@ -494,13 +494,20 @@ pub fn verify_change_page(
     judge(&evidence, database, cut.position, selection, &kind, state).map(Some)
 }
 
-pub fn decode_owner_tenancy(_wire: &proto::TenancyRef) -> Result<core::OwnerTenancy> {
-    // The existing wire shape cannot represent a family-bound request.
-    Err(Invalid::Malformed.anomaly())
+pub fn decode_owner_tenancy(wire: &proto::TenancyRef) -> Result<core::OwnerTenancy> {
+    let invalid = || Invalid::Malformed.anomaly();
+    let participant = wire.participant.as_ref().try_into().map_err(|_| invalid())?;
+    let family = FamilyId(wire.family.as_ref().try_into().map_err(|_| invalid())?);
+    if wire.tenure == 0 { return Err(invalid()); }
+    Ok(core::OwnerTenancy { family, participant, tenure: wire.tenure })
 }
 
 pub fn encode_owner_tenancy(tenancy: core::OwnerTenancy) -> proto::TenancyRef {
-    proto::TenancyRef { participant: Bytes::copy_from_slice(&tenancy.participant), tenure: tenancy.tenure }
+    proto::TenancyRef {
+        participant: Bytes::copy_from_slice(&tenancy.participant),
+        tenure: tenancy.tenure,
+        family: Bytes::copy_from_slice(&tenancy.family.0),
+    }
 }
 
 /// Encodes the three-valued time proof attached to a certified owner page.

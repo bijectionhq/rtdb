@@ -588,7 +588,12 @@ impl TryFrom<&proto::OwnerScope> for DecodedOwnerScope {
         let cells = rtdb_value::cell::CellRange::new(cells.start, cells.end)
             .map_err(|_| invalid_request_status("an owner scope names a nonempty cell window"))?;
         let tenancy = scope.tenancy.as_ref().map(rtdb_adapter_api::evidence::certificate::decode_owner_tenancy)
-            .transpose().map_err(|_| invalid_request_status("an owner tenancy names a 32-byte participant digest and a positive tenure"))?;
+            .transpose().map_err(|_| invalid_request_status("an owner tenancy names 32-byte family and participant digests and a positive tenure"))?;
+        if let Some(seat) = tenancy
+            && rtdb_history::certificate::tenancy_window(&[cells], seat.family).is_none()
+        {
+            return Err(invalid_request_status("an owner tenancy window lies within one physical prefix"));
+        }
         Ok(Self { table, cells, hint: scope.owner_hint.map(rtdb_format::log_record::shard::ShardId), tenancy })
     }
 }

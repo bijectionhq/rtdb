@@ -4628,6 +4628,7 @@
    "rtdb.data.v1.TenancyClaim.range=3",
    "rtdb.data.v1.TenancyClaim.table=1",
    "rtdb.data.v1.TenancyClaim.tenure=5",
+   "rtdb.data.v1.TenancyRef.family=3",
    "rtdb.data.v1.TenancyRef.participant=1",
    "rtdb.data.v1.TenancyRef.tenure=2",
    "rtdb.data.v1.TenancySeat.claims_required=3",

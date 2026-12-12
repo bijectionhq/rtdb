@@ -281,7 +281,8 @@ impl crate::LogShardDatabases {
             }
             let marker = judge.fold.incarnation.marker_version;
             if !home.meta.tenancy_leaves_at(after)?.iter().any(|leaf| {
-                leaf.cells.covers(window) && leaf.participant == expected.participant && leaf.tenure == expected.tenure
+                leaf.family == expected.family && leaf.cells.covers(window)
+                    && leaf.participant == expected.participant && leaf.tenure == expected.tenure
                     && leaf.seated_database == database.into_bytes() && leaf.seated_marker == marker
             }) {
                 return Err(certificate::Invalid::Tenancy.anomaly());

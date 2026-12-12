@@ -3506,7 +3506,7 @@ fn an_owner_archive_requires_epochless_scope_and_nested_certificate() {
 #[test]
 fn owner_archive_tenancy_requires_the_echo_and_proof_and_uses_its_own_boundary() {
     let table = proto::Table { schema: "app".into(), name: "bytes".into() };
-    let tenancy = proto::TenancyRef { participant: vec![6; 32].into(), tenure: 2 };
+    let tenancy = proto::TenancyRef { participant: vec![6; 32].into(), tenure: 2, family: vec![7; 32].into() };
     let request = proto::SealedChangesRequest {
         database_id: to_wire(BOUND),
         after: 2,
@@ -3520,13 +3520,24 @@ fn owner_archive_tenancy_requires_the_echo_and_proof_and_uses_its_own_boundary()
         })) }],
         ..Default::default()
     };
-    assert!(DecodedSealedChanges::try_from(request.clone()).is_err());
-    let mut unscoped = request;
-    unscoped.owner_scope.as_mut().unwrap().tenancy = None;
-    let mut decoded = DecodedSealedChanges::try_from(unscoped).unwrap();
-    decoded.range.owner_tenancy = Some(rtdb_history::certificate::OwnerTenancy {
-        family: rtdb_value::place::FamilyId([1; 32]), participant: [6; 32], tenure: tenancy.tenure,
-    });
+    let decoded = DecodedSealedChanges::try_from(request.clone()).unwrap();
+    let expected = decoded.range.owner_tenancy.unwrap();
+    assert_eq!(expected.tenure, tenancy.tenure);
+    assert_eq!(expected.family.0, [7; 32]);
+    for bad in [
+        proto::TenancyRef { tenure: 0, ..tenancy.clone() },
+        proto::TenancyRef { participant: vec![6; 31].into(), ..tenancy.clone() },
+        proto::TenancyRef { family: Bytes::new(), ..tenancy.clone() },
+        proto::TenancyRef { family: vec![7; 31].into(), ..tenancy.clone() },
+        proto::TenancyRef { family: vec![7; 33].into(), ..tenancy.clone() },
+    ] {
+        let mut invalid = request.clone();
+        invalid.owner_scope.as_mut().unwrap().tenancy = Some(bad);
+        assert!(DecodedSealedChanges::try_from(invalid).is_err());
+    }
+    let mut wrong_window = request;
+    wrong_window.owner_scope.as_mut().unwrap().cells.as_mut().unwrap().end = Some((1 << 32) + 1);
+    assert!(DecodedSealedChanges::try_from(wrong_window).is_err());
 
     let (interests, _) = decoded.interests.admit(ReaderScope::Unrestricted);
     let mut page = proto::RowChangePage {
@@ -3543,7 +3554,7 @@ fn owner_archive_tenancy_requires_the_echo_and_proof_and_uses_its_own_boundary()
     let progress = page.owner_complete_through.as_mut().unwrap();
     progress.certificate.as_mut().unwrap().tenancy = Some(proto::RangeProof::default());
     assert!(check(&page).is_ok());
-    page.owner_complete_through.as_mut().unwrap().tenancy.as_mut().unwrap().tenure += 1;
+    page.owner_complete_through.as_mut().unwrap().tenancy.as_mut().unwrap().family = vec![8; 32].into();
     assert!(check(&page).is_err());
     page.owner_complete_through = None;
     page.through = Some(cut(3));

@@ -2870,6 +2870,8 @@ message TenancyRef {
   // The 32-byte RTDB digest of the participant.
   bytes participant = 1;
   uint64 tenure = 2;
+  // Required 32-byte FamilyId of the sliced family.
+  bytes family = 3;
 }
 
 message TimeWitness {
