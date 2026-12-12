@@ -5227,3 +5227,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
   Show that routing uses every active custodian, the oldest returned constituent is still held over the R74 trail, and carried partitions reach the receiver before adoption or resume after restore.
 - maps-to: `spec/shard.allium` R74 receipt custody and firing lookup, `spec/control-plane.allium` LookupReactionLane, SHARD-v2 §3 V5′, R73 and R79 §3.5.
 - mutation-controls: omit a certified owner, use another owner's deadline root, accept a changed head, accept a duplicated firing, discard a neighbor's work, pin at the ceiling, or leave the partition behind during handoff.
+
+### R87 X.27 check retained history before the first irreversible loss seal
+
+- status: todo
+- files: `rust/crates/shard/src/multi/sharded/loss.rs`, `verification/tla/XactLossFloorBeforeSeal.tla`.
+- obligation: If the proposed bound or joined time precedes retained history, no new owner head ends and no successor is created. Carry the currently checked premises across the move to version-only preflight with survivor registration and the unsettled Xact cap.
+- maps-to: R87 X.27, X.28 Z3 and Z4, R60 RC5, `SealRequiresPreflight`, `SealRespectsJoinedTime` and `shard-owner-loss`.
+- mutation-controls: SealBeforePreflight, SkipFloor, SkipJoinedTime.
+- shell classifications: MOVED — none. LOST — none.

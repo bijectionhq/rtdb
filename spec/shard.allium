@@ -2172,3 +2172,6 @@ entity CheckedCutoverFloor {
 -- The read yields the sealed successor identity.
 -- A readable non-loss head yields no loss.
 -- An unavailable read provides no evidence of either outcome.
+
+-- R87 X.27 checks the proposed owner-loss bound and a joined restore time against retained history before any Keeper seal.
+-- The fixed-point and unsettled-holder inputs refine this same preflight.

@@ -135,16 +135,15 @@ impl Sharded {
             let bound = self.loss_bound(loss.shard, durable.frontier())?;
             planned.push((loss.clone(), lost, bound));
         }
-        // L1 steps 2 and 3: each successor born, each lost head sealed `End{Lost{successor}}`. Idempotent.
-        for (loss, lost, _) in &planned {
-            self.own.declare_lost(*lost, loss.successor, loss.evidence.clone()).await?;
-        }
         // L1 step 4: `c0`, the lowest bound, snapped below the ties home's ledger of timed grants holds (RC6), so the hold covers them.
         // Where no lost owner bounds anything the line's head bounds it: nothing is held, and the cut is fixed at the head.
         let bounded = planned.iter().filter_map(|(_, _, bound)| *bound).min();
         let c0 = bounded.map_or(Version(u64::MAX), |c0| self.home.snap_ties(c0));
-        if bounded.is_some() {
-            home_head.meta.check_retained_version(c0)?;
+        check_loss_floors(&home_head, bounded.map(|_| c0), time)?;
+
+        // L1 steps 2 and 3: sealing is irreversible. Check the proposed version and any joined time first.
+        for (loss, lost, _) in &planned {
+            self.own.declare_lost(*lost, loss.successor, loss.evidence.clone()).await?;
         }
         for (loss, lost, _) in &planned {
             self.home.declare_owner_lost(loss.shard, *lost, loss.successor, c0).await?;
@@ -157,12 +156,6 @@ impl Sharded {
         let declared = self.home.declared_losses();
         if declared.is_empty() {
             return Err(Anomaly::from_code(crate::errors::TOPOLOGY_INVALID, "No owner is declared lost"));
-        }
-        if let Some(time) = time {
-            let floor = self.home_head().ok_or_else(|| invalid("Home's writer runs while shards do"))?.catalog().fold().read_floor();
-            if time < floor {
-                return Err(rtdb_fold_persisted::persisted::history::before_history(floor));
-            }
         }
         let lost: BTreeSet<ShardId> = declared.iter().map(|(shard, ..)| *shard).collect();
         let placement = self.home.placement();
@@ -452,6 +445,17 @@ impl Sharded {
     }
 }
 
+fn check_loss_floors(home: &HeadState, bound: Option<Version>, joined_time: Option<Timestamp>) -> Result<()> {
+    if let Some(bound) = bound {
+        home.meta.check_retained_version(bound)?;
+    }
+    let floor = home.catalog().fold().read_floor();
+    if joined_time.is_some_and(|time| time < floor) {
+        return Err(rtdb_fold_persisted::persisted::history::before_history(floor));
+    }
+    Ok(())
+}
+
 /// RC7: the surviving home supplies the logical database's enrollment map and the cut-independent register.
 /// The owner's durable head can contribute higher floor evidence, including evidence from above the row cut.
 fn succession_fences(owner: &DbHead, home: &DbHead) -> Result<DbHead> {
@@ -494,6 +498,44 @@ mod tenure_fences {
             .delete_root_register(DATABASE).await.unwrap();
         let error = runtime.durable_state(&home, shard).await.unwrap_err();
         assert_eq!(error.code, rtdb_fold_persisted::errors::BASIS_RETIRED);
+    }
+
+    #[tokio::test]
+    async fn a_joined_time_below_the_floor_refuses_before_sealing_the_owner() {
+        use crate::{OwnDbCore, ShardDatabases, ShardedCore, test_support::{Cell, DATABASE}};
+        use rtdb_format::log_record::shard::PlaceRange;
+        use rtdb_history::Entry;
+        use rtdb_value::schema::Framed;
+        use rtdb_writer::plane::Plane;
+
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut core = cell.writer(DATABASE, 1).await;
+        crate::ShardPlane::default().start(&mut core, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+        cell.at(1_000_000);
+        let shard = ShardId(1);
+        core.split_shard(ShardId::HOME, shard, vec![PlaceRange::of_cells(1, 5)], None).await.unwrap();
+        core.shard_flush().await.unwrap();
+
+        let sharded = core.sharded_or_refuse().unwrap();
+        let owner = sharded.home.placement().stream_of(shard).unwrap().database();
+        let floor = sharded.home_head().unwrap().cut();
+        let section = Framed::encode(&rtdb_fold_persisted::sections::HistoryFloorRaised {
+            position: floor.basis.version(), time: 1_000,
+        }).unwrap().into_untyped();
+        sharded.raise_floor_global(Entry::new(vec![section]).unwrap()).await.unwrap();
+        let head = sharded.home_head().unwrap();
+        let read_floor = head.catalog().fold().read_floor();
+        assert!(read_floor >= Timestamp(1_000));
+        let before = Timestamp(999);
+        let database = core.shard_databases().unwrap();
+        let context = super::super::restore_context(&mut core).await.unwrap();
+        let successor = uuid::Uuid::from_u128(123);
+        let evidence = logkeeper_contract::LossEvidence { keepers: Vec::new(), statement: Default::default() };
+        let error = core.sharded_or_refuse().unwrap().lose_owners(context, vec![OwnerLoss { shard, successor, evidence }], Some(before))
+            .await.unwrap_err();
+        assert_eq!(error.code, rtdb_fold_persisted::persisted::history::before_history(read_floor).code);
+        assert_eq!(database.sealed_loss_successor(owner).await.unwrap(), None);
     }
 
     #[test]
