@@ -46,6 +46,32 @@
       "require": {
         "X.19 Home resumes at or above the checked marker time": "\\.chain\\(meta\\.shard_placement\\(\\)\\.xact_cutover\\(\\)\\.map\\(\\|\\(_,\\s+time\\)\\|\\s+time\\)\\)"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/time.rs"
+      ],
+      "require": {
+        "a seated decision is seeded only by a nonce-bound round of its segment": "let stamps = self\\.log\\.fresh_stamps\\(&seat\\.segment\\(\\)\\)\\.await\\?;\\s*let time = TimeWitness::of\\(stamps\\.stamps\\.iter\\(\\)\\.map\\(\\|stamp\\| stamp\\.at_us\\)\\)[\\s\\S]*?self\\.segments\\.stamp\\(segment\\)\\.await\\.map_err\\(unwitnessed\\)\\?[\\s\\S]*?stamps\\.nonce\\.as_ref\\(\\)\\.filter\\(\\|nonce\\| \\*\\*nonce != \\[0; 32\\]\\)[\\s\\S]*?!stamps\\.check\\(&segment\\.genesis\\.header\\(\\), Some\\(nonce\\), self\\.verifier\\.as_ref\\(\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline.rs"
+      ],
+      "require": {
+        "the grant takes the maximum of the seed upper bound and its admitted floors": "let after = Predecessor \\{ next_lsn: self\\.next, time: self\\.pipeline\\.grant_predecessor_time\\(\\) \\};\\s*let floor = commit_ts\\.max\\(witnessed\\.upper\\(\\)\\)\\.max\\(witnessed\\.lower\\(\\)\\);\\s*let request = GrantRequest \\{ window, \\.\\.GrantRequest::observed\\(floor, false\\) \\};\\s*self\\.sequencer\\.grant\\(stream, after, GlobalGate::Owner, &\\[request\\]\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/decide.rs",
+        "rust/crates/shard/src/multi/home/grants.rs",
+        "rust/crates/writer/src/pipeline/writer/decisions.rs"
+      ],
+      "forbid": {
+        "a decision cannot judge post-append position evidence": "\\.durable_by(?:_tolerating)?\\(|\\bAppended\\s*\\{|\\.appended\\.stamps"
+      }
     }
   ]
 }

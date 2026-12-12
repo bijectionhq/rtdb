@@ -219,7 +219,7 @@ impl Seats {
                         None => {
                             let database = self.databases.reader_database(DatabaseId::from(parent.0)).await?;
                             let birth_time = rtdb_log::KeeperTime::new(&self.own.database(parent.0))
-                                .witness(rtdb_log::time::fresh_nonce())
+                                .witness()
                                 .await?
                                 .upper();
                             let origin = database.cold_fork_point(child.0, from).await?.with_birth_time(birth_time);
@@ -489,7 +489,7 @@ impl Seats {
             folded.extend(listed.into_iter().filter(|(row, _)| share.selects(row) && selected(row)));
         }
 
-        let witnessed_upper = rtdb_log::KeeperTime::new(&self.log(child)).witness(rtdb_log::time::fresh_nonce()).await?.upper();
+        let witnessed_upper = rtdb_log::KeeperTime::new(&self.log(child)).witness().await?.upper();
         let target = RowDeadlineIndex::new(objects, memory, &self.pool, child);
         let birth = logkeeper_contract::root_digest(root);
         let mut acc = RowDeadlineRoots::default();
@@ -625,7 +625,7 @@ impl Seats {
             None => Arc::clone(buffers.object_store()),
         };
         let witnessed = rtdb_log::KeeperTime::new(&self.own.database(parent.0))
-            .witness(rtdb_log::time::fresh_nonce()).await?;
+            .witness().await?;
         match rtdb_fold_persisted::durable_roots::put_birth_root(objects.as_ref(), child.0, &cold, Some(BirthEvidence::Witnessed(witnessed))).await {
             Ok(()) => Ok((cold.root, cold.basis)),
             Err(error) => {

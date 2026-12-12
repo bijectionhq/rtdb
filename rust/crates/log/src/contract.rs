@@ -123,10 +123,9 @@ mod tests {
             )
             .unwrap();
             let log = tier.log().unwrap();
-            let nonce = [7; 32];
             // Even with one keeper witness refused, quorum succeeds.
-            let signed = log.witness(&scope, nonce).await.unwrap();
-            let interval = signed.check(&cell, &nonce, keepers.verifier().as_ref()).unwrap();
+            let signed = log.witness(&scope).await.unwrap();
+            let interval = signed.check(&cell, keepers.verifier().as_ref()).unwrap();
             assert!(interval.lo <= interval.hi);
 
             // Stop two zones -> witness loses quorum.
@@ -135,7 +134,7 @@ mod tests {
             for m in members.iter().filter(|m| &m.zone != first_zone) {
                 assert!(keepers.stop(m.keeper));
             }
-            assert_eq!(log.witness(&scope, [8; 32]).await, Err(Refusal::Unreachable));
+            assert_eq!(log.witness(&scope).await, Err(Refusal::Unreachable));
 
             // Restart with Retained media and explicit constant Skew.
             let skew = Skew {
@@ -145,8 +144,8 @@ mod tests {
             for m in members.iter().filter(|m| &m.zone != first_zone) {
                 keepers.start(m.keeper, KeeperMedia::Retained, skew).unwrap();
             }
-            let signed_after = log.witness(&scope, [9; 32]).await.unwrap();
-            assert!(signed_after.check(&cell, &[9; 32], keepers.verifier().as_ref()).is_ok());
+            let signed_after = log.witness(&scope).await.unwrap();
+            assert!(signed_after.check(&cell, keepers.verifier().as_ref()).is_ok());
         });
 
         assert!(det.trace().iter().any(|e| {

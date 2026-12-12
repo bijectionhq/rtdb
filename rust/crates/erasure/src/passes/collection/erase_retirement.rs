@@ -117,7 +117,7 @@ impl Reclamation<'_> {
             SignedLineageFloor::Signed { floor, members } => (floor, members),
         };
         let records = CollectionRecords::new(store);
-        let now = self.time.bounded().await?;
+        let now = self.time.witness_scope().await?;
         for position in positions {
             let (entry, subjects) = erase_ledger::subjects(store, domain, issuer, position).await?;
             if !entry.shards.is_empty() {

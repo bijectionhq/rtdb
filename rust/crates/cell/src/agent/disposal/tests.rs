@@ -241,10 +241,7 @@ mod drop_record_tests {
     struct UnreachableClock;
 
     impl Clock for UnreachableClock {
-        fn witness<'a>(&'a self, _scope: &'a Scope, _challenge: [u8; 32]) -> BoxFuture<'a, ReadResult<KeeperWitnessed>> {
-            Box::pin(async { Err(Refusal::Unreachable) })
-        }
-        fn bounded_time<'a>(&'a self, _scope: &'a Scope) -> BoxFuture<'a, ReadResult<KeeperWitnessed>> {
+        fn witness<'a>(&'a self, _scope: &'a Scope) -> BoxFuture<'a, ReadResult<KeeperWitnessed>> {
             Box::pin(async { Err(Refusal::Unreachable) })
         }
     }

@@ -9,8 +9,7 @@ use std::{
     time::Duration,
 };
 
-use logkeeper_contract::{Clock, IdentityVerifier, Scope, TimeWitness};
-use rtdb_effects::Entropy;
+use logkeeper_contract::{QUORUM, SegmentRef, Stamps, TimeWitness};
 use rtdb_value::{
     error::{Anomaly, Result},
     timestamp::Timestamp,
@@ -116,51 +115,33 @@ pub enum Due {
 /// there. Clones share the monotone retained lower bound.
 #[derive(Clone)]
 pub struct KeeperTime {
-    clock: Arc<dyn Clock>,
-    scope: Scope,
-    verifier: Arc<dyn IdentityVerifier>,
+    log: crate::DatabaseLog,
+    seat: Option<Arc<crate::seat::Seat>>,
     lower: Arc<AtomicI64>,
 }
 
 impl KeeperTime {
     pub fn new(log: &crate::DatabaseLog) -> Self {
-        Self {
-            clock: Arc::clone(&log.clock),
-            scope: log.scope(),
-            verifier: Arc::clone(&log.verifier),
-            lower: Arc::new(AtomicI64::new(i64::MIN)),
-        }
+        Self { log: log.clone(), seat: None, lower: Arc::new(AtomicI64::new(i64::MIN)) }
     }
 
-    /// Asks the keepers for a verified witness over `challenge`.
-    /// Updates and enforces the monotone retained lower bound.
-    pub async fn witness(&self, challenge: [u8; 32]) -> Result<Witnessed> {
-        let time = self.checked_round(challenge).await?;
+    pub fn seated(seat: &crate::segment_log::SeatedLog) -> Self {
+        Self { seat: Some(Arc::clone(&seat.writer)), ..Self::new(&seat.log) }
+    }
+
+    /// Joins a fresh, unsent round through the shared Logkeeper client.
+    pub async fn witness(&self) -> Result<Witnessed> {
+        let Some(seat) = &self.seat else { return self.witness_scope().await };
+        let stamps = self.log.fresh_stamps(&seat.segment()).await?;
+        let time = TimeWitness::of(stamps.stamps.iter().map(|stamp| stamp.at_us));
         self.advance(time.lo, time.hi)
     }
 
-    pub(crate) async fn checked_round(&self, challenge: [u8; 32]) -> Result<TimeWitness> {
-        self.clock.witness(&self.scope, challenge).await.map_err(unwitnessed)?
-            .check(&self.scope.cell, &challenge, self.verifier.as_ref())
-            .map_err(unwitnessed)
-    }
-
-    /// Draws a fresh 32-byte challenge from `entropy` and asks the keepers for a verified witness over it.
-    pub async fn fresh(&self, entropy: &dyn Entropy) -> Result<Witnessed> {
-        let mut challenge = [0u8; 32];
-        entropy.fill_bytes(&mut challenge)?;
-        self.witness(challenge).await
-    }
-
-    /// Asks the log for a bounded time interval, which may reuse a recently verified keeper round within the
-    /// provider's reuse window. Updates and enforces the monotone retained lower bound.
-    pub async fn bounded(&self) -> Result<Witnessed> {
-        let witnessed = self.clock.bounded_time(&self.scope).await.map_err(unwitnessed)?;
-        let lower = self.lower.fetch_max(witnessed.time.lo, Ordering::Relaxed).max(witnessed.time.lo);
-        if lower > witnessed.time.hi {
-            return Err(unwitnessed("the interval precedes an already witnessed lower bound"));
-        }
-        Witnessed::from_verified(Timestamp(lower), Timestamp(witnessed.time.hi))
+    /// Asks the cell clock for a fresh deadline sample, independent of any writer's segment.
+    pub async fn witness_scope(&self) -> Result<Witnessed> {
+        let time = self.log.clock.witness(&self.log.scope()).await.map_err(unwitnessed)?
+            .check(&self.log.db.cell, self.log.verifier.as_ref()).map_err(unwitnessed)?;
+        self.advance(time.lo, time.hi)
     }
 
     fn advance(&self, lo: i64, hi: i64) -> Result<Witnessed> {
@@ -176,26 +157,36 @@ pub(crate) fn unwitnessed(error: impl std::fmt::Debug) -> Anomaly {
     Anomaly::from_code(crate::errors::UNWITNESSED, format!("The keepers' time witness does not check ({error:?})"))
 }
 
-/// 32 random bytes: a witness nonce, fresh for each ask, so no keeper answer is replayed into it.
-pub fn fresh_nonce() -> [u8; 32] {
-    let mut nonce = [0u8; 32];
-    nonce[..16].copy_from_slice(uuid::Uuid::new_v4().as_bytes());
-    nonce[16..].copy_from_slice(uuid::Uuid::new_v4().as_bytes());
-    nonce
+impl crate::DatabaseLog {
+    /// Signed copies of a checkpoint's exact chain point, when its segment can still be stamped.
+    /// The checkpoint's own Sealed evidence also carries a time floor after its keepers are gone.
+    pub async fn checkpoint_stamps(&self, checkpoint: &logkeeper_contract::Checkpoint) -> Stamps {
+        let header = checkpoint.genesis();
+        let id = header.id();
+        let Ok(segment) = self.segments.genesis(id, &header.members).await else { return Stamps::empty(id) };
+        let Ok(mut stamps) = self.fresh_stamps(&segment).await else { return Stamps::empty(id) };
+        stamps.stamps.retain(|stamp| stamp.accepted == checkpoint.through && stamp.chain == checkpoint.chain);
+        stamps
+    }
+
+    /// A nonce-bound round of this segment's members, verified by the shared client and at the log boundary.
+    pub(crate) async fn fresh_stamps(&self, segment: &SegmentRef) -> Result<Stamps> {
+        let stamps = self.segments.stamp(segment).await.map_err(unwitnessed)?;
+        let distinct = stamps.keepers();
+        let nonce = stamps.nonce.as_ref().filter(|nonce| **nonce != [0; 32])
+            .ok_or_else(|| unwitnessed("a fresh stamp round has no challenge"))?;
+        if distinct < QUORUM || distinct != stamps.stamps.len()
+            || !stamps.check(&segment.genesis.header(), Some(nonce), self.verifier.as_ref())
+        {
+            return Err(unwitnessed("the stamp round does not name a quorum of this segment"));
+        }
+        Ok(stamps)
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn two_fresh_nonces_differ_and_are_32_bytes() {
-        let first = fresh_nonce();
-        let second = fresh_nonce();
-        assert_eq!(first.len(), 32);
-        assert_eq!(second.len(), 32);
-        assert_ne!(first, second);
-    }
 
     #[test]
     fn witnessed_deadline_judges_past_not_yet_and_undetermined() {
@@ -226,7 +217,7 @@ mod tests {
 
     #[test]
     fn keeper_time_shares_monotone_lower_bound_across_clones() {
-        use logkeeper_contract::{CellId, NodeId, NoRoots, PoolId};
+        use logkeeper_contract::{CellId, NodeId, NoRoots, PoolId, Scope};
         use logkeeper_testkit::{MemoryKeepers, MemorySegmentKeys};
 
         let det = rtdb_effects::deterministic::DeterministicEffects::new(
@@ -234,7 +225,6 @@ mod tests {
             rtdb_effects::deterministic::FaultPlan::empty(),
         )
         .unwrap();
-        let effects = det.effects();
         det.block_on(async {
             let cell = CellId::new("cell").unwrap();
             let keepers = MemoryKeepers::new(3, 3, 1_000).in_cell(cell.clone()).unwrap();
@@ -263,9 +253,9 @@ mod tests {
             .database(uuid::Uuid::from_u128(1));
             let kt = KeeperTime::new(&db_log);
             let clone = kt.clone();
-            let first = kt.fresh(effects.entropy().as_ref()).await.unwrap();
+            let first = kt.witness().await.unwrap();
             assert!(first.lower() <= first.upper());
-            let second = clone.bounded().await.unwrap();
+            let second = clone.witness().await.unwrap();
             assert!(second.lower() >= first.lower());
             assert!(second.lower() <= second.upper());
         });

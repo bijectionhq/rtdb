@@ -493,6 +493,14 @@ impl HeadReads for Hooked {
 }
 
 impl SegmentReads for Hooked {
+    fn stamp<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, ReadResult<logkeeper_contract::Stamps>> {
+        Box::pin(async move {
+            if let Some(refusal) = self.hooks.refusal(LogCall::Witness) {
+                return Err(refusal);
+            }
+            SegmentReads::stamp(&*self.inner, segment).await
+        })
+    }
     fn query<'a>(&'a self, segment: &'a SegmentRef) -> BoxFuture<'a, ReadResult<Query>> {
         SegmentReads::query(&*self.inner, segment)
     }
@@ -540,23 +548,15 @@ impl Maintenance for Hooked {
 }
 
 impl Clock for Hooked {
-    fn witness<'a>(&'a self, scope: &'a Scope, nonce: [u8; 32]) -> BoxFuture<'a, ReadResult<Witnessed>> {
+    fn witness<'a>(&'a self, scope: &'a Scope) -> BoxFuture<'a, ReadResult<Witnessed>> {
         Box::pin(async move {
             if let Some(refusal) = self.hooks.refusal(LogCall::Witness) {
                 return Err(refusal);
             }
-            Clock::witness(&*self.inner, scope, nonce).await
+            Clock::witness(&*self.inner, scope).await
         })
     }
 
-    fn bounded_time<'a>(&'a self, scope: &'a Scope) -> BoxFuture<'a, ReadResult<Witnessed>> {
-        Box::pin(async move {
-            if let Some(refusal) = self.hooks.refusal(LogCall::Witness) {
-                return Err(refusal);
-            }
-            Clock::bounded_time(&*self.inner, scope).await
-        })
-    }
 }
 
 pub fn sealed_certificate(head: &mut Head) -> Option<&mut FenceCertificate> {
@@ -777,7 +777,7 @@ pub fn evidence() -> LossEvidence {
 
 /// `log`'s seal of `db` to `Hot` from `expected`: the installed head and the capability to write its segment.
 pub async fn wake_as(log: &DatabaseLog, expected: HeadVersion) -> (Versioned<Head>, Box<dyn LogWriter>) {
-    match log.heads.seal(&log.db, expected, Next::Hot { checkpoint: None }).await.unwrap() {
+    match log.heads.seal(&log.db, expected, Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap() {
         Sealed::Hot { head, writer } => (head, writer),
         Sealed::Settled(head) => panic!("a wake returns the writer, not {head:?}"),
     }

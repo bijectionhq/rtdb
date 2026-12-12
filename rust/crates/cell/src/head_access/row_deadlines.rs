@@ -637,7 +637,7 @@ impl HeadAccess {
         rows.sort_by_key(|due| due.row.key());
         rows.truncate(limit + 1);
         if suspended && sources.iter().any(|(_, _, roots)| roots.slots.is_some()) {
-            let now_micros = KeeperTime::new(&read.log).bounded().await?.lower().0;
+            let now_micros = KeeperTime::new(&read.log).witness().await?.lower().0;
             let mut deferred = Vec::new();
             for &(shard, db, roots) in &sources {
                 if roots.slots.is_none() { continue; }

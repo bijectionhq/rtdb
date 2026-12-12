@@ -190,7 +190,7 @@ mod tests {
     use rtdb_log::segment_log::{SegmentLog, commitment::StoredFrame};
     use rtdb_keys::names::LineageId;
     use rtdb_format::log_record::Record;
-    use rtdb_history::frame_header::{FrameCoordinates, HeaderInput, RestoredControlFields};
+    use rtdb_history::frame_header::{FrameCoordinates, RestoredControlFields};
     use rtdb_value::coord::{Lsn as PosLsn, Version, WriterEpoch};
     use std::sync::Arc;
     use uuid::Uuid;
@@ -198,16 +198,18 @@ mod tests {
     async fn restore_frame(
         log: &SegmentLog, at: Lsn, fields: RestoredControlFields, record: &[u8],
     ) -> (FrameOpening, Bytes, Option<RestoredRecordOpening>) {
-        let frame = log.frame(
-            at, FrameCoordinates::default(), WriterEpoch(1), record, false, false,
-            HeaderInput::Restored { fields, placed: false, tenancy: None },
-        ).await.unwrap();
-        let stored = StoredFrame::decode(&frame.record.bytes).unwrap();
-        assert_eq!(frame.record.plain_commit, stored.opening.commitment().unwrap());
-        assert_eq!(frame.digest, stored.opening.header.digest());
-        assert_eq!(rtdb_log::segment_log::opened_charge(&frame.accepted).unwrap(),
-            rtdb_log::segment_log::retained_charge(frame.record.bytes.len()));
-        (stored.opening, Bytes::copy_from_slice(stored.ciphertext), frame.restore_opening)
+        let plain = log.prepare_plain(at, WriterEpoch(1), record, false).unwrap();
+        let address = FrameCoordinates::default().address(at).unwrap();
+        let encode = |digest, restore| Ok(rtdb_history::frame_header::FrameHeader::Continuing(
+            rtdb_history::frame_header::ContinuingHeader {
+                segment: logkeeper_contract::SegmentId(1), idle_rounds: Vec::new(), tenancy: None,
+                time: rtdb_history::frame_header::ContinuingTime::Untimed, coordinates: FrameCoordinates::default(),
+                digest, placed: false,
+                commitment: Some(rtdb_history::frame_header::HeaderCommitment::Restore(restore)),
+            },
+        ));
+        let protection = log.protection().unwrap();
+        protection.seal(at, address, SealHeader::Restored { fields, encode: &encode }, plain.bytes()).await.unwrap()
     }
 
     #[tokio::test]
@@ -293,7 +295,7 @@ mod tests {
             previous_marker: None,
             restore_time_micros: None,
         };
-        let (opening, sealed, _) = restore_frame(&log, Lsn(1), claimed, &encoded_record).await;
+        let (mut opening, sealed, _) = restore_frame(&log, Lsn(1), claimed, &encoded_record).await;
         assert!(opening.header.restore_digest().is_some());
         let commit = opening.commitment().unwrap();
         assert!(matches!(
@@ -323,7 +325,11 @@ mod tests {
             }).collect(),
             masking_base: Lsn(0),
             nonce: 1,
+            last_allowed: Lsn(logkeeper_contract::MAX_SEGMENT_RECORDS), time_floor: 0,
         };
+        let rtdb_history::frame_header::FrameHeader::Continuing(next) = &mut opening.header else { unreachable!() };
+        next.segment = genesis.id();
+        let commit = opening.commitment().unwrap();
         let commits = vec![commit];
         let root = plain_root(Lsn(1), commits.iter().copied()).unwrap();
         let seal = BatchSeal::sign_batch(

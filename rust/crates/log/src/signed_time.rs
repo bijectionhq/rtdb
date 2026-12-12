@@ -1,4 +1,4 @@
-use logkeeper_contract::{Lsn, TimeWitness};
+use logkeeper_contract::{Lsn, Stamps, TimeWitness};
 
 /// The interval the keepers witnessed at one database's newest append: the least and greatest of its acking quorum's
 /// clocks. It answers no challenge: a fresh judgement asks a [`crate::KeeperTime`].
@@ -13,7 +13,13 @@ pub struct WitnessedTime {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FoldedWitness {
     pub through: Lsn,
-    pub witness: TimeWitness,
+    pub stamps: Stamps,
+}
+
+impl FoldedWitness {
+    pub fn interval(&self) -> TimeWitness {
+        TimeWitness::of(self.stamps.stamps.iter().map(|stamp| stamp.at_us))
+    }
 }
 
 #[derive(Default)]
@@ -37,11 +43,13 @@ impl WitnessedTime {
 
     /// Takes `witness` from the append its quorum acknowledged through `through`. The lower bound never falls: a keeper
     /// whose clock lags a later quorum's cannot take back an instant an earlier quorum already witnessed.
-    pub fn witnessed(&self, through: Lsn, witness: TimeWitness) {
+    pub fn witnessed(&self, through: Lsn, stamps: Stamps) {
+        let folded = FoldedWitness { through, stamps };
+        let witness = folded.interval();
         let mut state = self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let lo = state.latest.as_ref().map_or(witness.lo, |latest| latest.lo.max(witness.lo));
         state.latest = Some(TimeWitness { lo, ..witness.clone() });
-        state.unfolded.push(Unfolded { folded: FoldedWitness { through, witness }, carried_at: None });
+        state.unfolded.push(Unfolded { folded: folded, carried_at: None });
     }
 
     /// The entries at `from..=through` committed: the witnesses one of them carried are folded.
@@ -71,7 +79,7 @@ impl WitnessedTime {
     /// entry sealed carries.
     pub fn pending_lower(&self) -> Option<i64> {
         let state = self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        state.unfolded.iter().map(|unfolded| unfolded.folded.witness.lo).max()
+        state.unfolded.iter().map(|unfolded| unfolded.folded.interval().lo).max()
     }
 
     pub fn latest(&self) -> Option<TimeWitness> {
@@ -81,19 +89,13 @@ impl WitnessedTime {
 
 #[cfg(test)]
 mod tests {
-    use logkeeper_contract::KeeperId;
-
     use super::*;
-
-    fn witness(lo: i64, hi: i64) -> TimeWitness {
-        TimeWitness { lo, hi, acks: vec![(KeeperId(1), lo), (KeeperId(2), hi)] }
-    }
 
     #[test]
     fn a_witness_whose_entry_was_withdrawn_folds_into_the_next_and_the_lower_bound_never_falls() {
         let time = WitnessedTime::new();
-        let first = FoldedWitness { through: Lsn(4), witness: witness(1_000, 1_200) };
-        time.witnessed(Lsn(4), witness(1_000, 1_200));
+        let first = FoldedWitness { through: Lsn(4), stamps: test_stamps(Lsn(4), 1_000, 1_200) };
+        time.witnessed(Lsn(4), test_stamps(Lsn(4), 1_000, 1_200));
         assert_eq!(time.unfolded(Lsn(5)), vec![first.clone()]);
 
         // The entry at 5 was withdrawn: the one sealed in its place still carries the witness.
@@ -101,19 +103,33 @@ mod tests {
         time.committed(Lsn(5), Lsn(5));
         assert_eq!(time.unfolded(Lsn(6)), Vec::new(), "a committed entry folded it");
 
-        time.witnessed(Lsn(5), witness(900, 1_300));
+        time.witnessed(Lsn(5), test_stamps(Lsn(5), 900, 1_300));
         assert_eq!(time.latest().map(|latest| (latest.lo, latest.hi)), Some((1_000, 1_300)));
     }
 
     #[test]
     fn witnesses_of_appends_that_committed_back_to_back_all_fold_each_naming_its_own_position() {
         let time = WitnessedTime::new();
-        time.witnessed(Lsn(4), witness(1_000, 1_200));
-        time.witnessed(Lsn(6), witness(1_500, 1_900));
+        time.witnessed(Lsn(4), test_stamps(Lsn(4), 1_000, 1_200));
+        time.witnessed(Lsn(6), test_stamps(Lsn(6), 1_500, 1_900));
         let folded = time.unfolded(Lsn(7));
-        assert_eq!(folded.iter().map(|folded| (folded.through, folded.witness.hi)).collect::<Vec<_>>(),
+        assert_eq!(folded.iter().map(|folded| (folded.through, folded.interval().hi)).collect::<Vec<_>>(),
             vec![(Lsn(4), 1_200), (Lsn(6), 1_900)]);
         time.committed(Lsn(7), Lsn(7));
         assert_eq!(time.unfolded(Lsn(8)), Vec::new());
     }
+}
+
+#[cfg(test)]
+pub(crate) fn test_stamps(through: Lsn, lo: i64, hi: i64) -> Stamps {
+    use logkeeper_contract::{KeeperId, PositionState, SegmentId, SignedPosition, Zone};
+    let segment = SegmentId(1);
+    let identities = logkeeper_testkit::TestIdentities::new();
+    let stamps = [lo, hi].into_iter().enumerate().map(|(i, time)| {
+        let keeper = KeeperId(i as u128 + 1);
+        let zone = Zone::new(format!("az{i}")).unwrap();
+        SignedPosition::sign(&identities.issue(keeper, zone), segment, PositionState::Open,
+            through, [7; 32], time, [0; 32]).unwrap()
+    }).collect();
+    Stamps { segment, nonce: None, stamps }
 }

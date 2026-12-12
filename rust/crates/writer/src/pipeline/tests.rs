@@ -49,7 +49,7 @@ async fn a_physical_erase_assigns_its_time_from_keepers_and_the_predecessor() {
     let predecessor = writer.apply_transaction(&erasable(2)).await.unwrap();
     cell.at(1_000);
     writer.options.wall = rtdb_effects::manual::FixedWall::at_micros(900_000_000);
-    let time = writer.write_state.writer.as_ref().unwrap().keeper_time.bounded().await.unwrap();
+    let time = writer.write_state.writer.as_ref().unwrap().keeper_time.witness().await.unwrap();
 
     let receipt = writer.apply_transaction(&erase(3, 1)).await.unwrap();
     assert_eq!(receipt.system_time, time.upper().max(predecessor.system_time.next().unwrap()));
@@ -85,7 +85,7 @@ async fn placed_untimed_row_writes_assign_time_from_keepers_and_the_predecessor(
     cell.at(1_000);
     writer.options.wall = rtdb_effects::manual::FixedWall::at_micros(900_000_000);
     let predecessor = writer.durable_transactions().cut();
-    let time = writer.write_state.writer.as_ref().unwrap().keeper_time.bounded().await.unwrap();
+    let time = writer.write_state.writer.as_ref().unwrap().keeper_time.witness().await.unwrap();
     let expected = if predecessor.basis.position() == 0 {
         time.upper()
     } else {
@@ -108,7 +108,7 @@ async fn a_resolved_intent_uses_keeper_time_and_replays_before_parking_refuses_a
     cell.at(1_000);
     writer.options.wall = rtdb_effects::manual::FixedWall::at_micros(900_000_000);
     let predecessor = writer.durable_transactions().cut();
-    let time = writer.write_state.writer.as_ref().unwrap().keeper_time.bounded().await.unwrap();
+    let time = writer.write_state.writer.as_ref().unwrap().keeper_time.witness().await.unwrap();
     let expected = if predecessor.basis.position() == 0 {
         time.upper()
     } else {
@@ -317,7 +317,7 @@ async fn a_fresh_challenge_is_answered_by_the_keepers_now_never_by_the_last_appe
 
     cell.logs.set_time(5_000);
     let keepers = writer.write_state.writer.as_ref().unwrap().keeper_time.clone();
-    let signed = keepers.witness([7; 32]).await.unwrap();
+    let signed = keepers.witness().await.unwrap();
     assert_eq!((signed.lower(), signed.upper()), (Timestamp(5_000), Timestamp(5_000)));
 }
 
@@ -4314,7 +4314,7 @@ async fn writer_handle_exposes_metadata_progress_callback_and_lifecycle_controls
     let log = cell.logs.database_log(Arc::new(cell.logs.handle(1)), DATABASE);
     let current = log.head().await.unwrap();
     let Head::Cold(..) = current.value else { panic!("expected cold head"); };
-    let Sealed::Hot { head, writer } = log.heads.seal(&log.db, current.version, Next::Hot { checkpoint: None }).await.unwrap() else {
+    let Sealed::Hot { head, writer } = log.heads.seal(&log.db, current.version, Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap() else {
         panic!("expected hot seal");
     };
     let root = ColdImage::of_cold_head(&current.value).unwrap();
@@ -4462,7 +4462,7 @@ async fn witnessed_write_grant_tracks_last_version_and_does_not_advance_on_non_a
     let mut db = cell.writer(DATABASE, 1).await;
     let stream = db.state().stream;
     let spec = db.write_state.writer.as_mut().expect("installed writer");
-    let witnessed = spec.keeper_time.bounded().await.unwrap();
+    let witnessed = spec.keeper_time.witness().await.unwrap();
     let before_next = spec.next;
     let before_last = spec.sequencer.last();
 

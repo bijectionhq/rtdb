@@ -124,7 +124,7 @@ mod tests {
 
     fn timed_opening(payload: &RecordPayload, time: i64, coordinates: FrameCoordinates) -> FrameOpening {
         FrameOpening {
-            header: FrameHeader::Continuing(ContinuingHeader {
+            header: FrameHeader::Continuing(ContinuingHeader { segment: logkeeper_contract::SegmentId(0), idle_rounds: Vec::new(),
                 tenancy: None,
                 time: ContinuingTime::Committed(Timestamp(time)), coordinates, digest: payload.digest(), placed: false, commitment: None,
             }),
@@ -136,7 +136,7 @@ mod tests {
         let point = ForkPoint { cut, filter: Some(payload.fork_filter_digest(filter).unwrap().into()) };
         let birth = Birth::Forked(ForkedBirth::new(child, ForkOrigin::Branch { from: point }).unwrap());
         FrameOpening {
-            header: FrameHeader::Genesis { tenancy: None, birth, coordinates: FrameCoordinates::default(), digest: payload.digest() },
+            header: FrameHeader::Genesis { segment: logkeeper_contract::SegmentId(0), tenancy: None, birth, coordinates: FrameCoordinates::default(), digest: payload.digest() },
             record_leaf: payload.leaf(),
         }
     }
@@ -263,6 +263,7 @@ mod tests {
             segment_key: signer.public_key(), base: Lsn(1), predecessor: Predecessor::Empty,
             members: (1..=3).map(|id| Member { keeper: KeeperId(id), zone: logkeeper_contract::Zone::new(format!("euw1-az{id}")).unwrap() }).collect(),
             masking_base: Lsn(0), nonce: 1,
+            last_allowed: Lsn(logkeeper_contract::MAX_SEGMENT_RECORDS), time_floor: 0,
         };
         let commits = batch.iter().map(|(_, _, _, _, commit, _)| *commit).collect::<Vec<_>>();
         let root = plain_root(Lsn(1), commits.iter().copied()).unwrap();
@@ -313,7 +314,7 @@ mod tests {
         let payload = RecordPayload::new(plain).unwrap();
         let restored = payload.restored_opening(fields).unwrap();
         let frame_opening = FrameOpening {
-            header: FrameHeader::Continuing(ContinuingHeader {
+            header: FrameHeader::Continuing(ContinuingHeader { segment: logkeeper_contract::SegmentId(0), idle_rounds: Vec::new(),
                 tenancy: None,
                 time: ContinuingTime::Untimed,
                 coordinates: FrameCoordinates::default(),

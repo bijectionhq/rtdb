@@ -88,9 +88,6 @@ pub struct NodeProcess {
     /// How many hint leaves the node reads per keeper zone; Logkeeper's default when absent.
     #[serde(default)]
     pub node_buckets: Option<usize>,
-    /// How long a bound on now reuses keeper-witnessed time; Logkeeper's default when absent.
-    #[serde(default)]
-    pub witness_reuse_ms: Option<u64>,
     /// How many appends each of the node's writers keeps in flight (Logkeeper API-v1 §5.4), from 1 to 1024;
     /// Logkeeper's default (16) when absent.
     #[serde(default)]
@@ -168,9 +165,6 @@ pub struct FollowerProcess {
     /// How many hint leaves the follower reads per keeper zone; Logkeeper's default when absent.
     #[serde(default)]
     pub node_buckets: Option<usize>,
-    /// How long a bound on now reuses keeper-witnessed time; Logkeeper's default when absent.
-    #[serde(default)]
-    pub witness_reuse_ms: Option<u64>,
     #[serde(default)]
     pub member_ttl_secs: Option<u64>,
     /// How many databases the follower follows at once; sized from its memory when absent.
@@ -314,7 +308,6 @@ impl NodeProcess {
         };
         Ok(Scale {
             node_buckets,
-            witness_reuse: self.witness_reuse_ms.map_or(defaults.witness_reuse, Duration::from_millis),
             pipeline_depth,
             burst_capacity,
         })
@@ -387,7 +380,6 @@ impl FollowerProcess {
         };
         Ok(Scale {
             node_buckets,
-            witness_reuse: self.witness_reuse_ms.map_or(defaults.witness_reuse, Duration::from_millis),
             pipeline_depth: defaults.pipeline_depth,
             burst_capacity: defaults.burst_capacity,
         })

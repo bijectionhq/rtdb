@@ -421,7 +421,7 @@ impl Forks<'_> {
                         .map_or(Timestamp::MIN, Timestamp),
                     None => Timestamp::MIN,
                 };
-                let time = rtdb_log::KeeperTime::new(log).witness(rtdb_log::time::fresh_nonce()).await?.upper().max(fence);
+                let time = rtdb_log::KeeperTime::new(log).witness().await?.upper().max(fence);
                 let census = self.database.state().transactions.head().census_at_restore(
                     &restore, time, &self.database.buffers, &self.database.options.memory,
                 ).await?;
@@ -762,7 +762,7 @@ impl Forks<'_> {
         if pre_roots == RowDeadlineRoots::default() && folded.is_empty() && !super::expiry::has_expiry_indexes(head, restored_cut) {
             return Ok(None);
         }
-        let witnessed_upper = rtdb_log::KeeperTime::new(log).witness(rtdb_log::time::fresh_nonce()).await?.upper();
+        let witnessed_upper = rtdb_log::KeeperTime::new(log).witness().await?.upper();
         let (next, _) = index.stage_rewind(pre_roots, folded, restored_cut, restore_at, witnessed_upper).await?;
         let next = self.database.seed_automatic_expiry(head, &index, next, restored_cut, restore_at).await?;
         Ok(Some(next))
@@ -874,7 +874,7 @@ impl Forks<'_> {
         log: &DatabaseLog, working: Versioned<Head>, at: Lsn, frame: logkeeper_contract::Record,
         hold_gate: Option<&rtdb_unit_store::crypt::lineage::hold_fence::HoldGate>, retry: [u8; 32],
     ) -> Result<(Versioned<Head>, SegmentRef, [u8; 32])> {
-        let Sealed::Hot { head, writer } = log.seal(working.version, Next::Hot { checkpoint: None })
+        let Sealed::Hot { head, writer } = log.seal(working.version, Next::Hot { checkpoint: None, last_allowed: None })
             .await.map_err(write_anomaly)? else { return Err(invalid_restore()) };
         let segment = writer.segment().clone();
         if segment.genesis.base != at { return Err(invalid_restore()); }

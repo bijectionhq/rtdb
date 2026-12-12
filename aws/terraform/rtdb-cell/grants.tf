@@ -55,7 +55,7 @@
 #             key under the birth pool's lineage KEK. The writer already created both keys before publication.
 #             Workers use kms:Decrypt for the lineage KEK.
 #             Workers read no Logkeeper log (no keeper hints or `--log`) and open no custody group: they read only
-#             lineage keys (and each lineage's `destroyed` marker), lineage KEKs, keyrings and token keys, and are denied
+#             lineage keys, lineage KEKs, keyrings and token keys, and are denied
 #             `db/*/seg/*`, `kek/*` and `lineage/*/custody/*`.
 #   follower  a read follower (sc-follower-2): reads what a node reads to serve its pool's relayed reads, the domain's
 #             objects, the key home's lineage keys, keyrings, segment keys, KEKs and token keys, and unwraps them
@@ -225,8 +225,7 @@ locals {
       local.key_posture,
       local.key_list,
       # GetObject: what its jobs read (rtdb-maintenance jobs/domain.rs): the lineage keys of its jobs' inputs and
-      # outputs, with each lineage's `destroyed` marker, which keyhome reads beside every lineage key; their keyrings;
-      # token keys.
+      # outputs, lineage KEKs, keyrings and token keys.
       {
         Sid      = "KeyObjectsRead"
         Effect   = "Allow"
@@ -275,15 +274,8 @@ locals {
       { Sid = "DomainKeyUnwrap", Effect = "Allow", Action = "kms:Decrypt", Resource = local.domain_keys, Condition = local.key_context },
     ], local.bucket_encryption)
 
-    # The node's removals: disposal of dropped databases and the domain's collection, scoped to the domain's data
-    # objects. Workers and ingress have no data-bucket delete (R5, OD-SP14). keyhome retires keyrings and custody keys
-    # by an If-Match tombstone, never a delete. Two key-bucket deletes: disposing the last member of a fork family
-    # destroys its lineage key `lineage/<lineage>` (plain DeleteObject in both buckets, so the grant cannot replace a
-    # live family's key); and the dropper of a Logkeeper segment S deletes its key `db/<db>/seg/<S>` before keepers drop
-    # its bytes (IDEAL §0.1), which erases every copy of S. A KEK is never deleted. The key buckets are never versioned,
-    # replicated or locked (storage.tf), so the delete leaves no readable copy. Everything below a lineage
-    # (`lineage/<lineage>/…`: custody keys and the create-only marker that forbids re-creating a destroyed lineage)
-    # stays undeletable by an explicit deny.
+    # Disposal deletes data objects and retires keys with conditional puts.
+    # The key buckets are unversioned, so a settled tombstone leaves no readable key object.
     node_disposal = [
       {
         Sid      = "DisposalAndDestroy"
@@ -291,23 +283,13 @@ locals {
         Action   = ["s3:DeleteObject", "s3:DeleteObjectVersion"]
         Resource = local.data_objects
       },
+      { Sid = "LineageTombstone", Effect = "Allow", Action = "s3:PutObject", Resource = local.key_paths.lineage, Condition = local.key_if_match },
+      { Sid = "SegmentKeyTombstone", Effect = "Allow", Action = "s3:PutObject", Resource = local.key_paths.segments, Condition = local.key_if_match },
       {
-        Sid      = "LineageKeyDestroy"
-        Effect   = "Allow"
-        Action   = "s3:DeleteObject"
-        Resource = local.key_paths.lineage
-      },
-      {
-        Sid      = "SegmentKeyDrop"
-        Effect   = "Allow"
-        Action   = "s3:DeleteObject"
-        Resource = local.key_paths.segments
-      },
-      {
-        Sid      = "LineageChildrenNeverDeleted"
+        Sid      = "KeyHomesNeverDelete"
         Effect   = "Deny"
         Action   = ["s3:DeleteObject", "s3:DeleteObjectVersion"]
-        Resource = [for home in local.key_homes : "${home}/lineage/*/*"]
+        Resource = [for home in local.key_homes : "${home}/*"]
       },
     ]
   }

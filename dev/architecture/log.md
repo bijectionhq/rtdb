@@ -9,7 +9,7 @@ Spec: [log.allium](../../spec/log.allium) · Lean namespace: `RTDB.Log` · Crate
 The history checkpoint binder checks the database, epoch, cut and chain, while native fence evidence verifies the bound checkpoint against trusted keeper identities.
 Seal pack headers, archive ranges and page cursors carry `Lsn` across the log, unit store, writer and lifecycle ports.
 The pack decoder derives object byte ranges from those LSNs and the encoded opening index.
-The Logkeeper R88 pin admits only log format 22 and segment wire version `0xDB`.
+The Logkeeper pin admits log format 23, segment wire version `0xDA`, and keeper store version 3.
 Every genesis and segment header commits to its storage domain.
 Each node holds one Logkeeper client for its certificate's pool and the domain bound by the pool's `PoolDomain` record.
 Nodes and followers share a `KeeperDirectory` with their Logkeeper mTLS transport.
@@ -45,7 +45,11 @@ The adapter admits the decoded database and optional predecessor for Handoff, th
 Keeper equivocation withdraws the writer, fences its seat, and durably quarantines the database until resolved through a verified held seal chain or explicit drop.
 Logkeeper's `NotInScope` maps to the typed `rtdb/log-scope` permission denial, and the writer withdraws its seat when an append returns that refusal.
 The seat pipelines appends (Logkeeper API-v1 §5.4): `Seat::send` claims and sends without waiting, refusing `Busy` while a roll or withdrawal holds the capability or the pipeline is full, and each `Pending` shares the capability until its outcome returns, so a roll or withdrawal waits for every append in flight.
-`Seat::append` rolls and resends the same batch at the same position at most once, only on definite `Expired` from the send or its `Pending` (Logkeeper API-v1 §5.2).
+A definite `Expired` may roll and retry an unframed Logkeeper record at the same position.
+A sealed RTDB frame binds its segment, so an expired frame requires a new decision and commitment.
+Positioned grants and idle Beacons take fresh coalesced signed positions from the seated segment.
+Cold and erasure time reads use the coalesced Witness verb.
+The application folds the maximum of the per-group minimum signed times into HeadWitness.
 An unknown outcome goes to the caller for recovery and keyed retry.
 A node samples one append round per acknowledged nonempty Logkeeper send on a seat in its own pool, from just before `Writer::send` to when the caller observes the successful `Pending`, including ordered delivery.
 The passive `AppendCapacity` shares a fixed one-minute ring of one-second completion buckets across those seats and ignores zero-duration rounds, refusals and unobserved outcomes.

@@ -438,10 +438,20 @@ run "member_head_swaps_bind_both_the_caller_and_target_to_the_same_domain" {
   }
   assert {
     condition = (
-      local.keeper_advance_directory.pools == toset(keys(var.node_pools)) &&
-      local.keeper_advance_directory.drift_ms == 25
+      local.keeper_advance_directory.pools == toset(keys(var.node_pools))
     )
-    error_message = "The keeper advance directory uses the registered data pools and the configured drift bound."
+    error_message = "The keeper advance directory uses the registered data pools."
+  }
+  assert {
+    condition = (
+      length([for statement in local.grants.node_disposal : statement
+        if contains(["SegmentKeyTombstone", "LineageTombstone"], statement.Sid) &&
+        statement.Action == "s3:PutObject" && try(statement.Condition == local.key_if_match, false)]) == 2 &&
+      one([for statement in local.grants.node_disposal : statement.Effect if statement.Sid == "KeyHomesNeverDelete"]) == "Deny" &&
+      toset(one([for statement in local.grants.node_disposal : statement.Resource if statement.Sid == "KeyHomesNeverDelete"])) ==
+      toset([for home in local.key_homes : "${home}/*"])
+    )
+    error_message = "Node disposal can only retire key-home objects by conditional tombstone and cannot delete their paths."
   }
   assert {
     condition = length(local.member_head_swaps) == 2 && alltrue([
@@ -489,7 +499,6 @@ variables {
     ami_id                     = "ami-11111111"
     image_repository_name      = "logkeeper"
     image_digest               = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
-    advance_directory_drift_ms = 25
   }
   storage = { domain = "main", legal_erasure_bound = "P30D" }
   ingress = { dns = { zone_id = "Z1111111111111", hostname = "cell-a.example.com" } }

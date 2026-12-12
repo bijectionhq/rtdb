@@ -115,6 +115,36 @@ fn a_tier_on_keepers_reuses_the_nodes_logkeeper_client() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn fresh_positions_seed_a_grant_and_a_cutoff_refuses_before_install() {
+    use logkeeper_contract::{Birth, Lsn, Record, WriteError};
+
+    let cell = CellId::new("cell").unwrap();
+    let pool = PoolId::new("pool").unwrap();
+    let keepers = MemoryKeepers::new(3, 3, 1_000).in_cell(cell.clone()).unwrap();
+    let log = tier(&keepers, &cell, &pool, &cell).log().unwrap();
+    let db = DbRef { cell, pool, db: DbId(51) };
+    let cold = log.birth(&db, Birth::empty(db.db, Bytes::new())).await.unwrap();
+    let Sealed::Hot { head, writer } = log.seal(
+        &db, cold.version, Next::Hot { checkpoint: None, last_allowed: Some(Lsn(1)) },
+    ).await.unwrap() else { panic!("expected a writer at birth") };
+
+    let seed = writer.stamps().await.unwrap();
+    let position = Lsn(1);
+    let time = seed.time_floor().unwrap();
+    assert!(seed.nonce.is_some_and(|nonce| nonce != [0; 32]));
+    assert!(time >= seed.not_durable_before(position).unwrap());
+    let record = Record::plain(Bytes::from_static(b"record"), [0; 32]);
+    let appended = writer.send(position, vec![record.clone()]).unwrap().await.unwrap();
+    assert_eq!(appended.end, position);
+    assert!(appended.stamps.stamps.iter().all(|stamp| stamp.chain == appended.chain));
+    assert!(matches!(writer.send(Lsn(2), vec![record]),
+        Err(WriteError::Definite(Refusal::PastEnd { last_allowed: Lsn(1), end: None }))));
+    assert!(matches!(log.seal(&db, head.version, Next::Hot { checkpoint: None, last_allowed: Some(Lsn(0)) }).await,
+        Err(WriteError::Definite(Refusal::PastEnd { last_allowed: Lsn(0), end: Some(Lsn(1)) }))));
+    assert_eq!(log.head(&db).await.unwrap().unwrap().version, head.version);
+}
+
+#[tokio::test(start_paused = true)]
 async fn head_publication_keeps_the_fenced_predecessors_exact_cut() {
     use crate::{scoped_head::RecordedCut, segment_log::commitment::StoredFrame};
     use logkeeper_contract::{Birth, Ending, Lsn, Record};
@@ -135,10 +165,10 @@ async fn head_publication_keeps_the_fenced_predecessors_exact_cut() {
     let log = tier.log().unwrap();
     let db = DbRef { cell: cell.clone(), pool, db: DbId(51) };
     let created = log.birth(&db, Birth::empty(db.db, Bytes::new())).await.unwrap();
-    let Sealed::Hot { head, writer } = log.seal(&db, created.version, Next::Hot { checkpoint: None }).await.unwrap()
+    let Sealed::Hot { head, writer } = log.seal(&db, created.version, Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap()
         else { panic!("expected a writer at birth"); };
     let append = async |writer: &dyn logkeeper_contract::Writer, position, time| {
-        let header = FrameHeader::Continuing(ContinuingHeader {
+        let header = FrameHeader::Continuing(ContinuingHeader { segment: writer.segment().id, idle_rounds: Vec::new(),
             tenancy: None,
             time: ContinuingTime::Committed(Timestamp(time)), coordinates: FrameCoordinates::aligned(0),
             digest: [3; 32], placed: false, commitment: None,
@@ -151,7 +181,7 @@ async fn head_publication_keeps_the_fenced_predecessors_exact_cut() {
         cut
     };
     let cut = append(writer.as_ref(), 1, 29).await;
-    let Sealed::Hot { head, writer } = log.seal(&db, head.version, Next::Hot { checkpoint: None }).await.unwrap()
+    let Sealed::Hot { head, writer } = log.seal(&db, head.version, Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap()
         else { panic!("expected a successor after the roll"); };
     assert_eq!(tier.scoped_heads().read(&db, None).await.unwrap().cut, cut);
     assert_eq!(head.value.recorded(), Lsn(1));
@@ -191,7 +221,7 @@ async fn live_takeover_resumes_a_recorded_move_and_carries_its_admission_evidenc
     let feed_key = FeedKey::new(b"orders-cut".to_vec()).unwrap();
     let birth = Birth { feed_key: feed_key.clone(), ..Birth::empty(source.db.db, Bytes::new()) };
     let created = source.heads.birth(&source.db, birth).await.unwrap();
-    let Sealed::Hot { head, writer } = source.seal(created.version, Next::Hot { checkpoint: None }).await.unwrap()
+    let Sealed::Hot { head, writer } = source.seal(created.version, Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap()
         else { panic!("the source has a writer"); };
     keepers.drop_beacons(3);
     writer.send(Lsn(1), vec![Record::plain(Bytes::from_static(b"source"), [1; 32])]).unwrap().await.unwrap();
@@ -250,15 +280,16 @@ fn a_keeper_witness_binds_the_cell_nonce_and_zone_quorum() {
     let scope = Scope { cell: cell.clone(), pool: pool.clone() };
     let log = tier(&keepers, &cell, &pool, &cell).log().unwrap();
     let verifier = keepers.identities();
-    let nonce = [11; 32];
-    let signed = log.witness(&scope, nonce).await.unwrap();
-    let time = signed.check(&cell, &nonce, verifier.as_ref()).unwrap();
+    let signed = log.witness(&scope).await.unwrap();
+    let time = signed.check(&cell, verifier.as_ref()).unwrap();
     assert!(time.lo <= time.hi);
-    assert_eq!(signed.check(&cell, &[12; 32], verifier.as_ref()), Err(Refusal::Corrupted));
+    let mut tampered = signed.clone();
+    tampered.nonce[0] ^= 1;
+    assert_eq!(tampered.check(&cell, verifier.as_ref()), Err(Refusal::Corrupted));
     let other_cell = CellId::new("another-cell").unwrap();
-    assert_eq!(signed.check(&other_cell, &nonce, verifier.as_ref()), Err(Refusal::Corrupted));
+    assert_eq!(signed.check(&other_cell, verifier.as_ref()), Err(Refusal::Corrupted));
     let other = tier(&keepers, &cell, &pool, &other_cell).log().unwrap();
-    assert_eq!(other.witness(&scope, nonce).await, Err(Refusal::NotInScope));
+    assert_eq!(other.witness(&scope).await, Err(Refusal::NotInScope));
     assert!(keepers.all().is_empty());
 
     let members = keepers.members();
@@ -269,7 +300,7 @@ fn a_keeper_witness_binds_the_cell_nonce_and_zone_quorum() {
     for member in members.iter().filter(|member| &member.zone != remaining_zone) {
         keepers.stop(member.keeper);
     }
-    assert_eq!(log.witness(&scope, [13; 32]).await, Err(Refusal::Unreachable));
+    assert_eq!(log.witness(&scope).await, Err(Refusal::Unreachable));
     });
 }
 
@@ -283,7 +314,7 @@ fn a_lost_cas_is_head_moved_with_the_head_it_lost_to() {
     let db = DbRef { cell, pool, db: DbId(7) };
     let created = log.birth(&db, logkeeper_contract::Birth::empty(db.db, Bytes::from_static(b"root"))).await.unwrap();
     let stale = HeadVersion(created.version.0 + 1);
-    match log.seal(&db, stale, Next::Hot { checkpoint: None }).await {
+    match log.seal(&db, stale, Next::Hot { checkpoint: None, last_allowed: None }).await {
         Err(WriteError::Definite(Refusal::HeadMoved { current })) => assert_eq!(*current, created),
         other => panic!("a CAS over a stale version is HeadMoved with the current head, not {other:?}"),
     }
@@ -302,7 +333,7 @@ fn a_seal_retries_across_an_annex_raise_and_a_raise_retries_across_a_roll() {
     let log = PoolLog::new(tier.log().unwrap(), keepers.identities(), crate::CellLimits::TEST_DEFAULT, Scope { cell, pool })
         .with_scoped_heads(tier.scoped_heads()).database(uuid::Uuid::from_u128(7));
     let cold = log.create(Bytes::from_static(b"root")).await.unwrap();
-    let hot = log.seal(cold.version, Next::Hot { checkpoint: None }).await.unwrap().into_head();
+    let hot = log.seal(cold.version, Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap().into_head();
     let before_raise = log.observe_head().await.unwrap();
     let floor = RestorableFloor { position: 1, time_micros: Some(5) };
     log.raise_restorable_floor(before_raise, floor, logkeeper_contract::Lsn(floor.position)).await.unwrap();
@@ -314,7 +345,7 @@ fn a_seal_retries_across_an_annex_raise_and_a_raise_retries_across_a_roll() {
     let writer = hot.value.segment().unwrap().genesis.writer;
     let before_roll = log.observe_head().await.unwrap();
     let _roll = log.scoped_heads.as_ref().unwrap().scope_roll(from, writer);
-    let rolled = log.seal(hot.version, Next::Hot { checkpoint: None }).await.unwrap().into_head();
+    let rolled = log.seal(hot.version, Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap().into_head();
     drop(_roll);
     assert_eq!(rolled.annex, before_roll.head.annex);
     assert!(rolled.version > before_roll.head.version);
@@ -452,7 +483,7 @@ fn a_crash_after_append_recovers_only_the_roots_bound_to_the_exact_frame() {
     for (db, actual) in [(7, [3; 32]), (8, [4; 32])] {
         let log = logs.database(uuid::Uuid::from_u128(db));
         let born = log.create(Bytes::from_static(b"root")).await.unwrap();
-        let Sealed::Hot { head, writer } = log.seal(born.version, Next::Hot { checkpoint: None }).await.unwrap() else {
+        let Sealed::Hot { head, writer } = log.seal(born.version, Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap() else {
             panic!("expected a writer");
         };
         let before = RowDeadlineRoots { slots: Some([1; 32]), fired: Some([2; 32]) };
@@ -495,7 +526,7 @@ fn a_row_deadline_reservation_accepts_only_the_entire_exact_keeper_group() {
         for (database, cuts, first_commit, expected) in [(7, false, [1; 32], true), (8, false, [9; 32], false), (9, true, [1; 32], false)] {
             let log = logs.database(uuid::Uuid::from_u128(database));
             let born = log.create(Bytes::from_static(b"root")).await.unwrap();
-            let Sealed::Hot { head, writer } = log.seal(born.version, Next::Hot { checkpoint: None }).await.unwrap()
+            let Sealed::Hot { head, writer } = log.seal(born.version, Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap()
                 else { panic!("expected a writer"); };
             let before = RowDeadlineRoots { slots: Some([10; 32]), fired: Some([11; 32]) };
             let head = log.compare_row_deadline_roots(head, before).await.unwrap();
@@ -569,13 +600,13 @@ async fn a_keeper_outside_the_nodes_leaves_is_resolved_by_gets_alone_then_cached
     for keeper in 1..=600u128 {
         let signer = identities.issue_node(KeeperId(keeper), cell.clone(), keeper_pool.clone());
         let presence = KeeperPresence::publish(
-            &store, &cell, hint(keeper, names[(keeper % 3) as usize], far), keeper, 1, now, 0, &signer, &identities,
+            &store, &cell, hint(keeper, names[(keeper % 3) as usize], far), keeper, 1, now, &signer, &identities,
         ).await.unwrap();
         index_hint(&store, cell.as_str(), presence.hint(), now, &mut 0).await.unwrap();
     }
     let unindexed = KeeperId(601);
     let signer = identities.issue_node(unindexed, cell.clone(), keeper_pool);
-    KeeperPresence::publish(&store, &cell, hint(unindexed.0, names[0], far), unindexed.0, 1, now, 0, &signer, &identities)
+    KeeperPresence::publish(&store, &cell, hint(unindexed.0, names[0], far), unindexed.0, 1, now, &signer, &identities)
         .await.unwrap();
     let counted = CountingRegisters::new(Arc::new(store));
     let hints = Arc::clone(&counted) as Arc<dyn Objects>;
@@ -680,7 +711,7 @@ fn a_draining_keepers_refusal_excludes_it_and_the_seal_retries_on_another_keeper
     for n in 1..=24 {
         let db = DbRef { cell: cell.clone(), pool: pool.clone(), db: DbId(n) };
         let created = log.birth(&db, logkeeper_contract::Birth::empty(db.db, Bytes::from_static(b"root"))).await.unwrap();
-        let Sealed::Hot { head, writer } = log.seal(&db, created.version, Next::Hot { checkpoint: None }).await.unwrap() else {
+        let Sealed::Hot { head, writer } = log.seal(&db, created.version, Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap() else {
             panic!("a wake returns the writer");
         };
         let members: HashSet<KeeperId> = head.value.segment().unwrap().genesis.members.iter().map(|member| member.keeper).collect();
@@ -730,7 +761,7 @@ async fn wake_cost(others: u64) -> [BTreeMap<&'static str, usize>; 4] {
     let mut writers = Vec::new();
     for other in 0..others {
         let (log, db, version) = wake(1_000 + u128::from(other)).await;
-        match log.seal(&db, version, Next::Hot { checkpoint: None }).await.unwrap() {
+        match log.seal(&db, version, Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap() {
             Sealed::Hot { writer, .. } => writers.push(writer),
             Sealed::Settled(head) => panic!("a wake returns the writer, not {head:?}"),
         }
@@ -741,7 +772,7 @@ async fn wake_cost(others: u64) -> [BTreeMap<&'static str, usize>; 4] {
     }
 
     tier.refresh_keepers().await.unwrap();
-    let Sealed::Hot { writer, .. } = log.seal(&db, version, Next::Hot { checkpoint: None }).await.unwrap() else {
+    let Sealed::Hot { writer, .. } = log.seal(&db, version, Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap() else {
         panic!("a wake returns the writer");
     };
     drop((writer, writers));

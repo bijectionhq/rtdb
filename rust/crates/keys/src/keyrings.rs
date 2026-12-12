@@ -36,10 +36,10 @@ use rtdb_blob::{error::Error, key::ObjectKey, error::Result};
 pub fn key_error(object: &ObjectKey, error: keyhome::Error) -> Error {
     let key = object.to_string();
     match error {
-        keyhome::Error::Punctured | keyhome::Error::Destroyed => Error::KeyPunctured { key },
-        keyhome::Error::Unavailable(message) | keyhome::Error::Busy(message) => Error::Remote { key, message },
+        keyhome::Error::Punctured => Error::KeyPunctured { key },
+        keyhome::Error::Unavailable(message) | keyhome::Error::Unsettled(message) | keyhome::Error::Busy(message) => Error::Remote { key, message },
         keyhome::Error::Conflict => Error::Remote { key, message: "the key home changed under a write".into() },
-        keyhome::Error::Corrupt(reason) | keyhome::Error::Unsupported(reason) => Error::CorruptUnit { key, reason },
+        keyhome::Error::Corrupt(reason) | keyhome::Error::Diverged(reason) | keyhome::Error::Unsupported(reason) => Error::CorruptUnit { key, reason },
         error @ (keyhome::Error::Versioned(_) | keyhome::Error::Invalid(_) | keyhome::Error::NotFound(_)) => Error::Task(format!("{key}: {error}")),
     }
 }
@@ -96,7 +96,7 @@ impl UnitKeyrings {
             Ok(Settled::Retired) => Ok(KeyringRegions::Retired),
             // The serving region out of reach, the recovery region refusing the copy, or contention: either may still
             // lag, and only a later settle tells.
-            Err(keyhome::Error::Unavailable(_) | keyhome::Error::Busy(_)) => Ok(KeyringRegions::Behind),
+            Err(keyhome::Error::Unavailable(_) | keyhome::Error::Unsettled(_) | keyhome::Error::Busy(_)) => Ok(KeyringRegions::Behind),
             // The serving region holds no such keyring, and the key home follows only what the serving region holds.
             Err(keyhome::Error::NotFound(_)) => Ok(KeyringRegions::Absent),
             Err(error) => Err(Error::Task(format!("Keyring {} does not settle: {error}", hex(&ring.keyring)))),
@@ -586,23 +586,9 @@ impl PublicationKeys {
             let failed = |error| key_error(object, error);
             self.keyrings.ensure_lineage(self.lineage).await.map_err(failed)?;
             let keyring = Keyring::new().map_err(failed)?;
-            let created = match self.keyrings.keyrings.create(self.lineage, &keyring_name(self.id), &keyring).await {
-                Ok(()) => (Arc::new(keyring), until),
-                // An earlier attempt stored the keyring and failed before the recovery region acknowledged it: settle
-                // brings it there, and the publication seals under the keyring stored, never the one just drawn.
-                Err(keyhome::Error::Conflict) => match self.keyrings.settle(self.ring()).await? {
-                    KeyringRegions::Live => self.keyrings.lease(object, self.seal(ordinal)).await?,
-                    KeyringRegions::Retired => return Err(Error::KeyPunctured { key: object.to_string() }),
-                    KeyringRegions::Behind => return Err(Error::Remote {
-                        key: object.to_string(),
-                        message: "the key home's recovery region does not yet hold this publication's keyring".into(),
-                    }),
-                    KeyringRegions::Absent => return Err(Error::UnitKeyMissing { key: object.to_string() }),
-                },
-                Err(error) => return Err(failed(error)),
-            };
+            let held = self.keyrings.keyrings.create(self.lineage, &keyring_name(self.id), keyring).await.map_err(failed)?;
             objects.created = true;
-            created
+            (Arc::new(held), until)
         };
         objects.ordinals.insert(name.to_owned(), ordinal);
         Ok(AssignedKeyring { seal: self.seal(ordinal), keyring, until, clock: Arc::clone(self.keyrings.clock()) })

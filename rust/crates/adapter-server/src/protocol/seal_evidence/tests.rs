@@ -1,6 +1,6 @@
 use logkeeper_contract::{
     BatchSeal, CellId, DbId, DbRef, Digest32, FenceCertificate, KeeperId, LOG_FORMAT, Lsn, Member, NodeId, PoolId,
-    Predecessor, SegmentGenesis, SignedFenced, Signer, chain_base, chain_link,
+    Predecessor, SegmentGenesis, SignedPosition, Signer, chain_base, chain_link,
 };
 
 use logkeeper_testkit::TestIdentities;
@@ -14,6 +14,7 @@ fn members() -> Vec<Member> {
 }
 
 pub(crate) fn genesis(signer: &Signer, base: u64, predecessor: Predecessor) -> SegmentGenesis {
+    let time_floor = predecessor.time_floor();
     SegmentGenesis {
         domain: logkeeper_contract::DomainId::new("domain").unwrap(),
         format: LOG_FORMAT,
@@ -27,6 +28,7 @@ pub(crate) fn genesis(signer: &Signer, base: u64, predecessor: Predecessor) -> S
         members: members(),
         masking_base: Lsn(0),
         nonce: 1,
+            last_allowed: Lsn(base - 1 + logkeeper_contract::MAX_SEGMENT_RECORDS), time_floor,
     }
 }
 
@@ -50,7 +52,7 @@ pub(crate) fn sealed_frame(
     use rtdb_log::{sealed_frame::SealedFrames, writer_seal::WriterSeal};
 
     let openings = (previous_last + 1..=last).map(|lsn| FrameOpening {
-        header: FrameHeader::Continuing(ContinuingHeader {
+        header: FrameHeader::Continuing(ContinuingHeader { segment: genesis.id(), idle_rounds: Vec::new(),
             tenancy: None,
             time: ContinuingTime::Committed(rtdb_value::timestamp::Timestamp(lsn as i64 + offset)),
             coordinates: FrameCoordinates::aligned(offset),
@@ -101,7 +103,7 @@ fn a_client_verifies_a_chain_of_seals_across_two_batches_and_a_segment_roll() {
 
     let identities = TestIdentities::new();
     let replies = first.members.iter().take(2).map(|member| {
-        SignedFenced::sign(&identities.issue(member.keeper, member.zone.clone()), first.id(), Lsn(3), three, 0).unwrap()
+        SignedPosition::sign(&identities.issue(member.keeper, member.zone.clone()), first.id(), logkeeper_contract::PositionState::Fenced, Lsn(3), three, 0, [0; 32]).unwrap()
     }).collect();
     let second_writer = Signer::generate().unwrap();
     let second = genesis(&second_writer, 4, Predecessor::Segment {
@@ -215,7 +217,7 @@ pub(crate) fn created_birth_evidence(
     };
     genesis.feed_key = logkeeper_contract::FeedKey::for_database(genesis.db.db);
     let opening = FrameOpening {
-        header: FrameHeader::Genesis {
+        header: FrameHeader::Genesis { segment: genesis.id(),
             tenancy: None, coordinates: Default::default(), digest: [3; 32],
             birth: Birth::Created { database: DatabaseId(database), writer_epoch: WriterEpoch(writer_epoch) },
         },
@@ -240,7 +242,7 @@ pub(crate) fn birth_evidence(
     genesis.db.db = DbId(u128::from_be_bytes(child));
     genesis.feed_key = logkeeper_contract::FeedKey::for_database(genesis.db.db);
     let opening = FrameOpening {
-        header: FrameHeader::Genesis {
+        header: FrameHeader::Genesis { segment: genesis.id(),
             tenancy: None, coordinates: Default::default(), digest: [3; 32],
             birth: Birth::Forked(ForkedBirth::new(DatabaseId(child), ForkOrigin::Branch {
                 from: ForkPoint {
@@ -343,7 +345,7 @@ fn succession_birth_evidence(child: [u8; 16], first: u64) -> proto::ForkBirthEvi
     genesis.feed_key = logkeeper_contract::FeedKey::for_database(genesis.db.db);
     let point = ForkPoint { cut: TimedCut { basis: Cut::new([1; 16], 2), system_time: Timestamp(20) }, filter: None };
     let opening = FrameOpening {
-        header: FrameHeader::Genesis {
+        header: FrameHeader::Genesis { segment: genesis.id(),
             tenancy: None,
             coordinates: FrameCoordinates::aligned_at(Lsn(1), Version(first)).unwrap(), digest: [3; 32],
             birth: Birth::Forked(ForkedBirth::new(DatabaseId(child), ForkOrigin::SucceedsLoss {
@@ -419,7 +421,7 @@ pub(crate) fn sealed_restore_entry(
 
     let opening = RestoredRecordOpening { fields, salt: restore_open_salt(&record_salt) };
     let frame_opening = FrameOpening {
-        header: FrameHeader::Continuing(ContinuingHeader {
+        header: FrameHeader::Continuing(ContinuingHeader { segment: seg.id(), idle_rounds: Vec::new(),
             tenancy: None,
             time: ContinuingTime::Untimed,
             coordinates: rtdb_history::frame_header::FrameCoordinates::aligned(
@@ -454,7 +456,7 @@ fn exact_floor_evidence(signer: &Signer, seg: &SegmentGenesis, floor_pos: u64) -
     use rtdb_log::{sealed_frame::SealedFrames, writer_seal::WriterSeal};
     let database_id = Bytes::copy_from_slice(&seg.db.db.0.to_be_bytes());
     let opening = FrameOpening {
-        header: FrameHeader::Continuing(ContinuingHeader {
+        header: FrameHeader::Continuing(ContinuingHeader { segment: seg.id(), idle_rounds: Vec::new(),
             tenancy: None,
             time: ContinuingTime::Untimed, coordinates: Default::default(), digest: [3; 32], placed: false, commitment: None,
         }),
@@ -711,7 +713,7 @@ pub(crate) fn placed_cut_certificate(
     };
     let mark_lsn = Lsn(21);
     let opening = FrameOpening {
-        header: FrameHeader::Continuing(ContinuingHeader {
+        header: FrameHeader::Continuing(ContinuingHeader { segment: seg.id(), idle_rounds: Vec::new(),
             tenancy: None,
             time: ContinuingTime::Untimed,
             coordinates: FrameCoordinates::aligned(39),
@@ -772,7 +774,7 @@ fn read_tenancy_wire_authenticates_the_single_log_page_and_cursor() {
     let leaves = vec![seat, later];
     let proof = RangeProof::prove(&[seat.leaf(), later.leaf()], 0, 2).unwrap();
     let opening = FrameOpening {
-        header: FrameHeader::Continuing(ContinuingHeader {
+        header: FrameHeader::Continuing(ContinuingHeader { segment: genesis.id(), idle_rounds: Vec::new(),
             time: ContinuingTime::Untimed, coordinates: Default::default(), digest: [7; 32], placed: false,
             commitment: None, tenancy: Some(TenancyCommitment { tree: tree_of(&leaves), incarnation_marker: Version(0) }),
         }),

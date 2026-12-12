@@ -1580,7 +1580,7 @@ mod tests {
             } },
         ).unwrap());
         let opening = FrameOpening {
-            header: FrameHeader::Genesis { tenancy: None, birth, coordinates: FrameCoordinates::aligned(40), digest: hiding_digest(&[8; 32], b"birth") },
+            header: FrameHeader::Genesis { segment: genesis.id(), tenancy: None, birth, coordinates: FrameCoordinates::aligned(40), digest: hiding_digest(&[8; 32], b"birth") },
             record_leaf: record_leaf(&[8; 32], b"birth"),
         };
         let root = plain_root(genesis.base, [opening.commitment().unwrap()].into_iter()).unwrap();

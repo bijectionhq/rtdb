@@ -30,6 +30,8 @@
 
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
+pub use logkeeper_contract::IdentityVerifier;
+
 use logkeeper_contract::{BatchSeal, Lsn, PlainCommitmentPath, SegmentGenesis, SegmentId};
 use rtdb_value::{cell::CellRange, coord::{Lsn as HomeLsn, Version}, error::Anomaly, place::{FamilyId, FamilyKey}, timestamp::Timestamp};
 
@@ -824,13 +826,14 @@ pub enum Verdict {
 /// Judges a reply's cut evidence for database `database` at `v`. The one entry every path takes.
 pub fn judge(
     evidence: &CutEvidence, database: [u8; 16], v: u64, selection: &Selection, kind: &ReadKind, state: &mut ClientState,
+    keepers: Option<&dyn IdentityVerifier>,
 ) -> Result<Verdict, Invalid> {
     match evidence {
         CutEvidence::Certified(certificate) => verify(certificate, database, v, selection, kind, state).map(Verdict::Certified),
         CutEvidence::SingleLog { frame, tenancy } => {
             state.require_single_log(v)?;
             if matches!(kind, ReadKind::Tenancy { .. } | ReadKind::OwnerPage { .. } | ReadKind::PlacedOwnerPage { .. }) {
-                return verify_single_log_owner_cut(frame, tenancy.as_ref(), database, v, selection, kind, state)
+                return verify_single_log_owner_cut(frame, tenancy.as_ref(), database, v, selection, kind, state, keepers)
                     .map(Verdict::Certified);
             }
             if matches!(kind, ReadKind::FeedBoundary { .. } | ReadKind::TenancyBoundary { .. } | ReadKind::ScanPage { .. }) {
@@ -874,6 +877,7 @@ pub const SINGLE_LOG_TILE: PlacementLeaf = PlacementLeaf { start: 0, end: None, 
 /// Admits the single-log instance of a tenancy read, an owner page or a pass's opening cut.
 pub fn verify_single_log_owner_cut(
     frame: &SealedFrame, proof: Option<&TenancyProof>, database: [u8; 16], v: u64, selection: &Selection, kind: &ReadKind, state: &mut ClientState,
+    keepers: Option<&dyn IdentityVerifier>,
 ) -> Result<Verified, Invalid> {
     state.require_single_log(v)?;
     let opened = open_single_log(frame, database, v)?;
@@ -910,7 +914,7 @@ pub fn verify_single_log_owner_cut(
                     return Err(Invalid::Tenancy);
                 }
             }
-            let time = verify_single_log_time_witness(&opened, state.incarnation_lsn, database, v, witness.as_ref())?;
+            let time = verify_single_log_time_witness(frame, &opened, state.incarnation_lsn, database, v, witness.as_ref(), keepers)?;
             (Some(*after), Some(VerifiedOwnerPage { owner: *owner, epoch: 0, time }))
         }
         ReadKind::ScanPage { covered_from } => {
@@ -1171,11 +1175,16 @@ fn tenancy_covers_owner(
 }
 
 fn verify_single_log_time_witness(
-    judge: &OpenedFrame, incarnation: HomeLsn, database: [u8; 16], through: u64, witness: Option<&SingleLogTimeWitness>,
+    frame: &SealedFrame, judge: &OpenedFrame, incarnation: HomeLsn, database: [u8; 16], through: u64,
+    witness: Option<&SingleLogTimeWitness>, keepers: Option<&dyn IdentityVerifier>,
 ) -> Result<Option<Timestamp>, Invalid> {
+    let checked_idle = |sealed: &SealedFrame, opened: &OpenedFrame| {
+        let keepers = keepers.ok_or(Invalid::Judge)?;
+        opened.header.checked_idle_witness(&sealed.genesis.header(), Lsn(opened.at), keepers).map(Some).ok_or(Invalid::Judge)
+    };
     match (judge.header.system_time(), witness) {
         (Some(time), Some(SingleLogTimeWitness::Judge)) => Ok(Some(time)),
-        (None, Some(SingleLogTimeWitness::Judge)) => judge.header.idle_witness().map(Some).ok_or(Invalid::Judge),
+        (None, Some(SingleLogTimeWitness::Judge)) => checked_idle(frame, judge),
         (None, None) => Ok(None),
         (None, Some(SingleLogTimeWitness::OwnerFrame(owner))) => {
             let opened = owner.open()?;
@@ -1183,7 +1192,10 @@ fn verify_single_log_time_witness(
                 return Err(Invalid::Feed);
             }
             let timed = open_single_log(owner, database, opened.version)?;
-            timed.header.system_time().or_else(|| timed.header.idle_witness()).map(Some).ok_or(Invalid::Judge)
+            match timed.header.system_time() {
+                Some(time) => Ok(Some(time)),
+                None => checked_idle(owner, &timed),
+            }
         }
         _ => Err(Invalid::Judge),
     }

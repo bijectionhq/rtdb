@@ -125,8 +125,7 @@ impl KeeperCell {
             inner: boundary.port,
             silenced: Arc::clone(&self.shared.silenced),
         });
-        let mut config = logkeeper::LogConfig::new(self.shared.quiet);
-        config.witness_reuse = std::time::Duration::ZERO;
+        let config = logkeeper::LogConfig::new(self.shared.quiet);
         let wall = Arc::clone(&self.shared.wall);
         logkeeper::Log::new(
             port,
@@ -279,7 +278,7 @@ mod keeper_cell_tests {
             cell.set_time(micros);
             let db = DbRef { cell: name.clone(), pool: pool.clone(), db: DbId(database) };
             let born = log.birth(&db, Birth::empty(db.db, bytes::Bytes::from_static(b"empty"))).await.unwrap();
-            let head = log.seal(&db, born.version, Next::Hot { checkpoint: None }).await.unwrap().into_head();
+            let head = log.seal(&db, born.version, Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap().into_head();
             let Head::Hot { genesis, .. } = head.value else { panic!("expected a hot head") };
             assert_eq!(genesis.nonce >> 64, issued_ms);
         }
@@ -290,10 +289,10 @@ mod keeper_cell_tests {
         let cell = cell();
         let log = cell.handle(1, Arc::new(NoRoots));
         cell.set_interval(5_000, 9_000);
-        let witnessed = log.bounded_time(&cell.scope()).await.unwrap();
+        let witnessed = log.witness(&cell.scope()).await.unwrap();
         assert_eq!((witnessed.time.lo, witnessed.time.hi), (5_000, 9_000));
         cell.set_time(20 * 60 * 1_000_000);
-        let witnessed = log.bounded_time(&cell.scope()).await.unwrap();
+        let witnessed = log.witness(&cell.scope()).await.unwrap();
         assert_eq!((witnessed.time.lo, witnessed.time.hi), (20 * 60 * 1_000_000, 20 * 60 * 1_000_000), "a jump past the witness step restarts the keepers");
     }
 
@@ -303,10 +302,10 @@ mod keeper_cell_tests {
         let log = cell.handle(1, Arc::new(NoRoots));
         cell.set_time(50_000);
         cell.replace_keeper(KeeperId(1), 20_000);
-        let witnessed = log.bounded_time(&cell.scope()).await.unwrap();
+        let witnessed = log.witness(&cell.scope()).await.unwrap();
         assert_eq!((witnessed.time.lo, witnessed.time.hi), (20_000, 50_000));
         cell.set_time(60_000);
-        let witnessed = log.bounded_time(&cell.scope()).await.unwrap();
+        let witnessed = log.witness(&cell.scope()).await.unwrap();
         assert_eq!((witnessed.time.lo, witnessed.time.hi), (60_000, 60_000));
     }
 

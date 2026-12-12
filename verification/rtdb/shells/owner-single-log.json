@@ -25,7 +25,7 @@
       ],
       "require": {
         "SHARD-v2 §9 the verified Home tiling derives from an authenticated single-log frame": "pub fn verify_single_log_owner_cut\\([\\s\\S]*?state\\.require_single_log\\(v\\)\\?;\\s*let opened = open_single_log\\(frame, database, v\\)\\?;[\\s\\S]*?PlacementLeaf \\{ start: window\\.start, end: window\\.end, shard: SINGLE_LOG_TILE\\.shard \\}[\\s\\S]*?owner_windows, owner_leaves: vec!\\[SINGLE_LOG_TILE\\], owner_page",
-        "SHARD-v2 §9 the single-log frame witnesses its own signed time": "verify_single_log_time_witness\\(&opened, state\\.incarnation_lsn, database, v, witness\\.as_ref\\(\\)\\)\\?;[\\s\\S]*?fn verify_single_log_time_witness\\([\\s\\S]*?match \\(judge\\.header\\.system_time\\(\\), witness\\) \\{\\s*\\(Some\\(time\\), Some\\(SingleLogTimeWitness::Judge\\)\\) => Ok\\(Some\\(time\\)\\),"
+        "SHARD-v2 §9 the single-log frame witnesses its own signed time": "verify_single_log_time_witness\\(frame, &opened, state\\.incarnation_lsn, database, v, witness\\.as_ref\\(\\), keepers\\)\\?;[\\s\\S]*?fn verify_single_log_time_witness\\([\\s\\S]*?match \\(judge\\.header\\.system_time\\(\\), witness\\) \\{\\s*\\(Some\\(time\\), Some\\(SingleLogTimeWitness::Judge\\)\\) => Ok\\(Some\\(time\\)\\),"
       }
     },
     {
@@ -33,7 +33,7 @@
         "rust/crates/adapter-api/src/evidence/certificate.rs"
       ],
       "require": {
-        "SHARD-v2 §9 a pass with a single-log opening verifies the existing read frame": "pub fn verify_owner_pass_cut[\\s\\S]*?let frame = read_cut_frame\\(evidence\\)\\?;[\\s\\S]*?core::verify_single_log_owner_cut\\(&frame, None, database, cut\\.position, selection, &kind, &mut state\\.history\\)"
+        "SHARD-v2 §9 a pass with a single-log opening verifies the existing read frame": "pub fn verify_owner_pass_cut[\\s\\S]*?let frame = read_cut_frame\\(evidence\\)\\?;[\\s\\S]*?core::verify_single_log_owner_cut\\(&frame, None, database, cut\\.position, selection, &kind, &mut state\\.history, state\\.keepers\\.as_deref\\(\\)\\)"
       }
     }
   ]

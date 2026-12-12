@@ -132,7 +132,7 @@ fn a_scoped_read_uses_held_admission_without_register_reads_and_skips_the_head_u
         assert_eq!(cell.marks.suspension_reads.load(Relaxed), suspensions);
 
         let quiet_ms = writer.db_log.quiet_micros() / 1_000;
-        let rate_drift_ms = (quiet_ms * 2 * logkeeper_contract::WITNESS_DRIFT_PPM).div_ceil(1_000_000);
+        let rate_drift_ms = (quiet_ms * 2 * rtdb_log::seat::CLOCK_RATE_DRIFT_PPM).div_ceil(1_000_000);
         monotonic.sleep(Duration::from_millis(quiet_ms - rate_drift_ms - 1)).await;
         writer.require_scope(epoch.0).await.unwrap();
         assert_eq!(heads.load(Relaxed), before + 1);

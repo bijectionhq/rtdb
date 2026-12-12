@@ -60,7 +60,7 @@ impl Collector {
         let witness = if tombstone_present || lineage_destroyed {
             None
         } else {
-            self.time.bounded().await.ok().map(|now| Witness { lower: now.lower(), upper: now.upper() })
+            self.time.witness_scope().await.ok().map(|now| Witness { lower: now.lower(), upper: now.upper() })
         };
         (lineage_destroyed, witness)
     }

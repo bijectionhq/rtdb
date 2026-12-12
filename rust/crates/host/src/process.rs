@@ -144,7 +144,7 @@ impl KeeperErasureTime {
 impl rtdb_maintenance::jobs::ErasureTime for KeeperErasureTime {
     async fn witnessed_lower(&self, db: uuid::Uuid) -> Option<rtdb_value::timestamp::Timestamp> {
         let witness = self.witnesses.lock().entry(db).or_insert_with(|| rtdb_log::KeeperTime::new(&self.pool.database(db))).clone();
-        match witness.bounded().await {
+        match witness.witness().await {
             Ok(witnessed) => Some(witnessed.lower()),
             Err(error) => {
                 tracing::debug!(database = %db, code = %error.code.name, "No keeper witness for the physical removal; it judges nothing this pass");

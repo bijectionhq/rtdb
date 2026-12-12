@@ -131,7 +131,7 @@
         "rust/crates/log/src/time.rs"
       ],
       "require": {
-        "keeper bounds used by disposal retain the greatest witnessed lower bound": "let witnessed = self\\.clock\\.bounded_time\\(&self\\.scope\\)\\.await\\.map_err\\(unwitnessed\\)\\?;\\s*let lower = self\\.lower\\.fetch_max\\(witnessed\\.time\\.lo, Ordering::Relaxed\\)\\.max\\(witnessed\\.time\\.lo\\);\\s*if lower > witnessed\\.time\\.hi \\{\\s*return Err\\(unwitnessed\\(\"the interval precedes an already witnessed lower bound\"\\)\\);\\s*\\}\\s*Witnessed::from_verified\\(Timestamp\\(lower\\), Timestamp\\(witnessed\\.time\\.hi\\)\\)"
+        "keeper bounds used by disposal retain the greatest witnessed lower bound": "self\\.log\\.clock\\.witness\\(&self\\.log\\.scope\\(\\)\\)\\.await\\.map_err\\(unwitnessed\\)\\?\\s*\\.check\\(&self\\.log\\.db\\.cell, self\\.log\\.verifier\\.as_ref\\(\\)\\)\\.map_err\\(unwitnessed\\)\\?[\\s\\S]*?self\\.advance\\(time\\.lo, time\\.hi\\)[\\s\\S]*?let lower = self\\.lower\\.fetch_max\\(lo, Ordering::Relaxed\\)\\.max\\(lo\\);\\s*if lower > hi \\{\\s*return Err\\(unwitnessed\\(\"the interval precedes an already witnessed lower bound\"\\)\\);\\s*\\}\\s*Witnessed::from_verified\\(Timestamp\\(lower\\), Timestamp\\(hi\\)\\)"
       }
     },
     {
@@ -139,7 +139,7 @@
         "rust/crates/erasure/src/passes/collector.rs"
       ],
       "require": {
-        "only a committed disposal or whole-database destroy releases the hold before the time check": "pub\\(super\\)\\s+async\\s+fn\\s+retained_disposal_until\\(\\&self,\\s+ended:\\s+LogEnded\\)\\s+\\->\\s+Option<Timestamp>\\s+\\{\\s+let\\s+ending\\s+=\\s+Self::checked_ending\\(ended\\)\\.ok\\(\\)\\?;\\s+let\\s+tombstone_present\\s+=\\s+matches!\\(self\\.storage\\.disposed\\(ended\\.db\\(\\)\\)\\.await,\\s+Ok\\(true\\)\\);\\s+let\\s+\\(lineage_destroyed,\\s+witness\\)\\s+=\\s+self\\.hold_evidence\\(ended,\\s+tombstone_present\\)\\.await;\\s+retention_hold_active\\(\\&ending,\\s+tombstone_present,\\s+lineage_destroyed,\\s+witness\\)\\s+\\}[\\s\\S]*?async\\s+fn\\s+hold_evidence\\(\\&self,\\s+ended:\\s+LogEnded,\\s+tombstone_present:\\s+bool\\)\\s+\\->\\s+\\(bool,\\s+Option<Witness>\\)\\s+\\{\\s+if\\s+ended\\.retain_until\\(\\)\\.is_none\\(\\)\\s+\\{\\s+return\\s+\\(false,\\s+None\\);\\s+\\}\\s+let\\s+lineage_destroyed\\s+=\\s+matches!\\(self\\.storage\\.families\\(\\)\\.database_destroyed\\(ended\\.db\\(\\)\\)\\.await,\\s+Ok\\(true\\)\\);\\s+let\\s+witness\\s+=\\s+if\\s+tombstone_present\\s+\\|\\|\\s+lineage_destroyed\\s+\\{\\s+None\\s+\\}\\s+else\\s+\\{\\s+self\\.time\\.bounded\\(\\)\\.await\\.ok\\(\\)\\.map\\(\\|now\\|\\s+Witness\\s+\\{\\s+lower:\\s+now\\.lower\\(\\),\\s+upper:\\s+now\\.upper\\(\\)\\s+\\}\\)\\s+\\};\\s+\\(lineage_destroyed,\\s+witness\\)\\s+\\}",
+        "only a committed disposal or whole-database destroy releases the hold before the time check": "pub\\(super\\)\\s+async\\s+fn\\s+retained_disposal_until\\(\\&self,\\s+ended:\\s+LogEnded\\)\\s+\\->\\s+Option<Timestamp>\\s+\\{\\s+let\\s+ending\\s+=\\s+Self::checked_ending\\(ended\\)\\.ok\\(\\)\\?;\\s+let\\s+tombstone_present\\s+=\\s+matches!\\(self\\.storage\\.disposed\\(ended\\.db\\(\\)\\)\\.await,\\s+Ok\\(true\\)\\);\\s+let\\s+\\(lineage_destroyed,\\s+witness\\)\\s+=\\s+self\\.hold_evidence\\(ended,\\s+tombstone_present\\)\\.await;\\s+retention_hold_active\\(\\&ending,\\s+tombstone_present,\\s+lineage_destroyed,\\s+witness\\)\\s+\\}[\\s\\S]*?async\\s+fn\\s+hold_evidence\\(\\&self,\\s+ended:\\s+LogEnded,\\s+tombstone_present:\\s+bool\\)\\s+\\->\\s+\\(bool,\\s+Option<Witness>\\)\\s+\\{\\s+if\\s+ended\\.retain_until\\(\\)\\.is_none\\(\\)\\s+\\{\\s+return\\s+\\(false,\\s+None\\);\\s+\\}\\s+let\\s+lineage_destroyed\\s+=\\s+matches!\\(self\\.storage\\.families\\(\\)\\.database_destroyed\\(ended\\.db\\(\\)\\)\\.await,\\s+Ok\\(true\\)\\);\\s+let\\s+witness\\s+=\\s+if\\s+tombstone_present\\s+\\|\\|\\s+lineage_destroyed\\s+\\{\\s+None\\s+\\}\\s+else\\s+\\{\\s+self\\.time\\.witness_scope\\(\\)\\.await\\.ok\\(\\)\\.map\\(\\|now\\|\\s+Witness\\s+\\{\\s+lower:\\s+now\\.lower\\(\\),\\s+upper:\\s+now\\.upper\\(\\)\\s+\\}\\)\\s+\\};\\s+\\(lineage_destroyed,\\s+witness\\)\\s+\\}",
         "the retention gate precedes disposal authorization and the retirement effects": "(?s)let stored = super::collection::disposal\\(self\\.storage\\.store\\(\\)\\.as_ref\\(\\), ended\\.db\\(\\)\\)\\.await\\?;\\s*self\\.drive_disposal\\(log, ended, stored, None\\)\\.await[\\s\\S]*?match disposal_verdict\\(&evidence\\)"
       }
     },
@@ -148,7 +148,7 @@
         "rust/crates/unit-store/src/crypt/lineage_secrets.rs"
       ],
       "require": {
-        "only the key home's whole-lineage destruction witnesses a database destroy": "let Some\\(founder\\) = birth_founder\\(self\\.0\\.store\\.as_ref\\(\\), database\\)\\.await\\? else \\{ return Ok\\(false\\); \\};\\s*match self\\.0\\.keys\\.lineage_secret\\(LineageId\\(founder\\.into_bytes\\(\\)\\)\\)\\.await \\{\\s*Err\\(keyhome::Error::Destroyed\\) => Ok\\(true\\),\\s*Err\\(keyhome::Error::NotFound\\(_\\)\\) \\| Ok\\(_\\) => Ok\\(false\\),\\s*Err\\(error\\) => Err\\(key_home_error\\(founder, error\\)\\),\\s*\\}"
+        "only the key home's whole-lineage destruction witnesses a database destroy": "let Some\\(founder\\) = birth_founder\\(self\\.0\\.store\\.as_ref\\(\\), database\\)\\.await\\? else \\{ return Ok\\(false\\); \\};\\s*self\\.0\\.keys\\.retired\\(LineageId\\(founder\\.into_bytes\\(\\)\\)\\)\\.await\\s*\\.map_err\\(\\|error\\| key_home_error\\(founder, error\\)\\)"
       }
     },
     {
@@ -208,6 +208,14 @@
       "require": {
         "DISPOSED_MARK_LOST is declared rtdb.erasure/disposed-mark-lost with kind Kind::Fault(FaultKind::DisposedMarkLost)": "pub\\s+const\\s+DISPOSED_MARK_LOST:\\s*Code\\s*=\\s*Code::new\\(\\s*\"rtdb\\.erasure/disposed\\-mark\\-lost\",\\s*Kind::Fault\\(FaultKind::DisposedMarkLost\\),?\\s*\\);",
         "DISPOSAL_RETAINED is declared rtdb.multi/disposal-retained with kind Kind::Busy(BusyKind::Busy)": "pub\\s+const\\s+DISPOSAL_RETAINED:\\s*Code\\s*=\\s*Code::new\\(\\s*\"rtdb\\.multi/disposal\\-retained\",\\s*Kind::Busy\\(BusyKind::Busy\\),?\\s*\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/keys/src/keyrings/lineage_secrets.rs"
+      ],
+      "require": {
+        "only a settled key-home tombstone confirms a lineage retirement": "pub async fn retired\\(&self, lineage: LineageId\\) -> Result<bool> \\{\\s*Ok\\(matches!\\(self\\.home\\(\\)\\.commit\\(&path\\(lineage\\), Change::Keep\\)\\.await\\?\\.held, Held::Retired\\)\\)\\s*\\}[\\s\\S]*?pub async fn delete\\(&self, lineage: LineageId\\) -> Result<\\(\\)> \\{\\s*let slot = self\\.leases\\.slot\\(lineage\\);\\s*let _guard = slot\\.lock\\(\\)\\.await;\\s*slot\\.clear\\(\\);\\s*self\\.home\\(\\)\\.commit\\(&path\\(lineage\\), Change::Retire\\)\\.await\\.map\\(drop\\)"
       }
     }
   ]

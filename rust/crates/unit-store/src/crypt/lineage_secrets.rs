@@ -108,11 +108,8 @@ impl KeyHomeLineageSecrets {
     /// Checks for a key-home destruction of the entire lineage of `database`.
     pub async fn database_destroyed(&self, database: Uuid) -> Result<bool> {
         let Some(founder) = birth_founder(self.0.store.as_ref(), database).await? else { return Ok(false); };
-        match self.0.keys.lineage_secret(LineageId(founder.into_bytes())).await {
-            Err(keyhome::Error::Destroyed) => Ok(true),
-            Err(keyhome::Error::NotFound(_)) | Ok(_) => Ok(false),
-            Err(error) => Err(key_home_error(founder, error)),
-        }
+        self.0.keys.retired(LineageId(founder.into_bytes())).await
+            .map_err(|error| key_home_error(founder, error))
     }
 
     /// Records `database` as the founder of its own fork family, for a database born with no birth root: the native
@@ -152,10 +149,9 @@ impl Families {
 
 fn key_home_error(founder: Uuid, error: keyhome::Error) -> Anomaly {
     match error {
-        keyhome::Error::Punctured => Anomaly::from_code(crate::errors::LINEAGE_DELETED, format!("The fork family of {founder} was deleted")),
-        keyhome::Error::Destroyed => Anomaly::from_code(crate::errors::LINEAGE_DESTROYED,
+        keyhome::Error::Punctured => Anomaly::from_code(crate::errors::LINEAGE_DESTROYED,
             format!("The fork family of {founder} was destroyed with its last member")),
-        keyhome::Error::Unavailable(_) | keyhome::Error::Busy(_) | keyhome::Error::Conflict => Anomaly::from_code(rtdb_keys::errors::KEY_HOME, format!("The key home gives no lineage secret for the fork family of {founder}: {error}")),
+        keyhome::Error::Unavailable(_) | keyhome::Error::Unsettled(_) | keyhome::Error::Busy(_) | keyhome::Error::Conflict => Anomaly::from_code(rtdb_keys::errors::KEY_HOME, format!("The key home gives no lineage secret for the fork family of {founder}: {error}")),
         error => Anomaly::from_code(rtdb_keys::errors::KEY_HOME_FAULT, format!("The key home gives no lineage secret for the fork family of {founder}: {error}")),
     }
 }

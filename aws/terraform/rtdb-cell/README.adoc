@@ -187,7 +187,6 @@ Those IDs are the deployment's `keepers.zones` and select the hint prefixes the 
 Each keeper asks the RTDB issuer to certify its local key on first boot and at renewal, using its IMDSv2 credentials and AZ ID.
 An external `identity` provider must implement the same keeper issuance contract.
 The fleet grants the keepers access to the owner-feed directory prefixes of the data pools registered in `node_pools`.
-Supply the deployment's keeper clock drift bound through `keepers.advance_directory_drift_ms` when defining those pools.
 Keepers hold no keys and store ciphertext only.
 The keeper groups require private IPv6-enabled subnets in `serving_network.vpc_id`, in the home VPC at bootstrap or the shared member VPC after transit is configured.
 Each keeper listens on IPv6 TCP port 5448 and publishes its IPv6 endpoint in its `hints.advertise` list.
@@ -243,3 +242,18 @@ Nodes and workers serve their disk caches to each other on port 3003.
 
 `aws/terraform/rtdb-cluster` is deleted: its default mode ran the Classic Kafka node, which the binary no longer has, and its multi mode is this root and one `rtdb-pool` root per pool.
 Preview cells are rebuilt at the cutover with no data carried over, so apply this root and its pool roots on a fresh state.
+
+== Key-home settlement incidents
+
+Install the key-home IAM grants with the Logkeeper 0.11.0 contract cutover before serving traffic.
+A retirement can finish only when both regions acknowledge the tombstone.
+
+* For `Unsettled`, check the primary and secondary bucket identities, regional access and the conditional-write grants for the affected path.
+  Correct transient access failures and retry the original operation.
+  If `keyhome_secondary_repair_stuck_total` rises and the secondary blocks a revision-1 follow, keep the affected key path out of service and escalate to the storage operator.
+  Preserve the secondary's object bytes and tag for investigation.
+  A revision-1 follow uses create-only semantics, so retries alone cannot repair a corrupt secondary object already at that path.
+* For `Diverged`, suspend operations on the affected key home and identify the authoritative regional pair.
+  Compare envelope revisions and bytes, and investigate bucket replacement, reversed roles, or a stale restore.
+  Preserve both objects and escalate to the storage operator for reconciliation before restoring service.
+  Preserve every confirmed tombstone and puncture during reconciliation.

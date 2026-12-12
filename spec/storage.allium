@@ -1,4 +1,8 @@
 -- allium: 3
+-- The key home's commit follows the primary revision to the secondary before a create, replace, keep or retire succeeds.
+-- A lost replacement supplies the current keyring as the next base and settles that revision first.
+-- A lineage tombstone survives in both regions and prevents a delayed create from exposing its key there again.
+-- A secondary whose contents disagree with the observed primary fails closed with Diverged.
 
 -- S3 conditional reads, create-only puts, tag replacement and tagged deletion use Logkeeper's S3 object adapter.
 -- S3 blob and register inventories use Logkeeper's bounded object page before projecting keys and metadata.

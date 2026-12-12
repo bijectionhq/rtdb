@@ -2246,6 +2246,7 @@
    "keeper/",
    "keyrings/",
    "keys/",
+   "lineage-kek/",
    "lineage/",
    "log-records/",
    "masking-mark/",

@@ -203,7 +203,7 @@ fn an_unknown_seal_is_settled_by_the_head_read_after_it() {
     assert_eq!(after_unknown_seal(&drop, HeadVersion(4), &cold(4)), AfterUnknown::Retry);
     assert_eq!(after_unknown_seal(&drop, HeadVersion(4), &ended(None, false)), AfterUnknown::Landed);
     assert_eq!(after_unknown_seal(&drop, HeadVersion(4), &cold(5)), AfterUnknown::Moved, "another act moved the head");
-    let wake = Next::Hot { checkpoint: None };
+    let wake = Next::Hot { checkpoint: None, last_allowed: None };
     assert_eq!(after_unknown_seal(&wake, HeadVersion(4), &cold(4)), AfterUnknown::Retry);
     assert_eq!(after_unknown_seal(&wake, HeadVersion(4), &cold(5)), AfterUnknown::Moved);
 }

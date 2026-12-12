@@ -1231,9 +1231,10 @@ mod pool_desk {
             members,
             masking_base: Lsn(0),
             nonce: 1,
+            last_allowed: Lsn(logkeeper_contract::MAX_SEGMENT_RECORDS), time_floor: 0,
         };
         let opening = FrameOpening {
-            header: FrameHeader::Genesis {
+            header: FrameHeader::Genesis { segment: genesis.id(),
                 tenancy: None,
                 coordinates: Default::default(),
                 digest: [3; 32],

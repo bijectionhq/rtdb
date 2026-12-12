@@ -33,6 +33,11 @@
 -- An erase names its versions by unit, or by the rows a SQL ERASE resolves to at resolve time; no erase names rows by an
 -- entity-id predicate, and no record carries one (owner ruling 2026-12-10: the predicate-erase family is deleted).
 
+-- Each key-home change commits through the primary and settles at least the observed revision in the secondary.
+-- Retiring a lineage, segment, keyring or custody key installs a terminal tombstone that a late create cannot replace.
+-- A primary-only retirement settles before any caller confirms regional destruction.
+-- Unsettled leaves retirement pending and Diverged refuses it as corrupt.
+
 use "./history.allium" as history
 use "./transaction.allium" as transaction
 

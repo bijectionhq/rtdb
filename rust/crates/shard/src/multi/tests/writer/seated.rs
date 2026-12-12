@@ -123,7 +123,7 @@ async fn born(cell: &Cell, log: &Mem) -> (DatabaseLog, Versioned<Head>) {
 
 /// Seals `log`'s head `Hot` from `version`, returning the head it installed and the capability to write its segment.
 async fn seal_hot(log: &DatabaseLog, version: HeadVersion) -> (Versioned<Head>, Box<dyn Writer>) {
-    match log.heads.seal(&log.db, version, Next::Hot { checkpoint: None }).await.unwrap() {
+    match log.heads.seal(&log.db, version, Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap() {
         Sealed::Hot { head, writer } => (head, writer),
         Sealed::Settled(head) => panic!("a seal to Hot installs a writer, not {head:?}"),
     }

@@ -53,7 +53,7 @@ fn durable_position(durable: &DurablePoint) -> u64 {
     match durable {
         DurablePoint::Empty => 0,
         DurablePoint::Fork { cap, .. } => cap.0,
-        DurablePoint::Checkpoint(checkpoint) => checkpoint.through.0,
+        DurablePoint::Checkpoint { checkpoint, .. } => checkpoint.through.0,
     }
 }
 

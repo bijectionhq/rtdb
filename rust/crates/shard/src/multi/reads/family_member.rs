@@ -128,7 +128,7 @@ async fn certify_coverage(
         let witness = frame.opening.header.system_time().map(|_| SingleLogTimeWitness::Judge);
         let kind = ReadKind::OwnerPage { after: at.0, owner: ShardId::HOME.0, witness: witness.clone(), tenancy: None };
         let whole = Selection { tables: vec![*table], windows: vec![CellRange::ALL] };
-        certificate::verify_single_log_owner_cut(&frame, None, ceiling.database_id(), at.0, &whole, &kind, &mut client)
+        certificate::verify_single_log_owner_cut(&frame, None, ceiling.database_id(), at.0, &whole, &kind, &mut client, None)
             .map_err(certificate::Invalid::anomaly)?;
         return Ok(MemberCoverage::Single(ArchiveOwnerCertificate::SingleLog { version: at.0, frame: Box::new(frame), witness }));
     }

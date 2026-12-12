@@ -32,7 +32,6 @@ use crate::lifecycle::seats::SeatKind;
 use crate::registers::Registers;
 use crate::residency::TenancyState;
 use crate::standing::{Service, Standing, TerminalDecision};
-use rtdb_log::time::fresh_nonce;
 
 /// The database whose head holds a row deadline's slot, resolved when the due fires (SHARD-v2 R4, R12).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -618,7 +617,7 @@ impl PoolDueWork for NodePoolDueWork {
     }
 
     async fn scope_now(&self, issuer: Db) -> Result<rtdb_value::timestamp::Timestamp> {
-        Ok(KeeperTime::new(&self.log.database(issuer.0)).bounded().await?.lower())
+        Ok(KeeperTime::new(&self.log.database(issuer.0)).witness().await?.lower())
     }
 
     async fn scope_purge_ready(&self, issuer: Db, due: &ScopeJobDue) -> Result<bool> {
@@ -727,7 +726,7 @@ impl PoolDueWork for NodePoolDueWork {
         }
         if observed.value.deadline().is_some() {
             let log = self.log.database(child.0);
-            let time = KeeperTime::new(&log).witness(fresh_nonce()).await?;
+            let time = KeeperTime::new(&log).witness().await?;
             stages.close_expired(attempt, time.lower().0.div_euclid(1_000)).await?;
         }
         if !matches!(observed.value, ForkStagingPhase::Finished) {

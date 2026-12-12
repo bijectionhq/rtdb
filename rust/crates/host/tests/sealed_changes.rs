@@ -510,7 +510,7 @@ async fn never_placed_sealed_changes_certifies_home_from_the_retained_single_log
     let page = sealed_changes(&authorized, request).await.unwrap();
     assert_eq!(events(&page), [(through, b"one".to_vec(), "put")]);
     let selection = Selection { tables: vec![oid], windows: vec![CellRange::ALL] };
-    let mut state = ClientState::default();
+    let mut state = ClientState::default().with_keeper_verifier(cell.logs().observer(db.0).verifier.clone());
     let verified = verify_owner_change_page(&page, database, after, &selection, 0, &mut state).unwrap();
     assert_eq!(verified.owner_windows, [SINGLE_LOG_TILE]);
     let progress = verified.owner_page.unwrap();

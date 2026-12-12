@@ -48,8 +48,8 @@ fn loss_undeclared(db: uuid::Uuid) -> Anomaly {
     Anomaly::from_code(crate::errors::LOSS_UNDECLARED, format!("{db}'s declared loss has not been sealed on its predecessor"))
 }
 
-/// Bound on either monotonic clock's rate error, using Logkeeper's witness drift allowance.
-const CLOCK_RATE_DRIFT_PPM: u64 = logkeeper_contract::WITNESS_DRIFT_PPM;
+/// Rate-error premise for comparing keeper silence with the writer's monotonic clock.
+pub const CLOCK_RATE_DRIFT_PPM: u64 = 1_000;
 
 /// The one `Box<dyn Writer>` a seal returned for a database's segment, held for the seat's appender and flusher: a
 /// Monitor, whose roll and withdrawal wait until every call in flight on the capability has returned.
@@ -153,7 +153,7 @@ impl Seat {
             };
             verify_loss_link(log, lost, &image.basis).await?;
         }
-        Ok(log.seal(expected, Next::Hot { checkpoint: None }).await)
+        Ok(log.seal(expected, Next::Hot { checkpoint: None, last_allowed: None }).await)
     }
 
     /// The seat of `writer`, above the fenced segments `tail`, oldest first.
@@ -356,8 +356,9 @@ impl Seat {
 
     /// One append with nothing of the caller's in flight: [`Self::send`] once the capability is free and has room, then
     /// its outcome. A definite `Expired`, from the send or its pending outcome, means no keeper holds the batch
-    /// (API-v1 §5.2). The seat rolls in place and resends the same batch at `at` once. Every other outcome is the
-    /// caller's: an `Unknown` is settled by the recovered end and the caller's keyed retry, never sent again here.
+    /// (API-v1 §5.2). Only an unframed Logkeeper record can be retried on a successor.
+    /// A sealed RTDB frame requires a new decision and a new seal.
+    /// An unknown outcome is settled by the recovered end and the caller's keyed retry.
     pub async fn append(&self, at: Lsn, records: Vec<Record>, kind: AppendKind) -> WriteResult<Appended> {
         let (segment, outcome) = self.send_waiting(at, &records, kind).await;
         let outcome = match outcome {
@@ -365,7 +366,8 @@ impl Seat {
             Err(error) => Err(error),
         };
         match outcome {
-            Err(WriteError::Definite(Refusal::Expired)) => {}
+            Err(WriteError::Definite(Refusal::Expired))
+                if records.iter().all(|record| crate::segment_log::commitment::StoredFrame::bound_segment(&record.bytes).is_none()) => {}
             outcome => return outcome,
         }
         if self.roll(segment, None).await.is_err() {
@@ -390,6 +392,14 @@ impl Seat {
     /// Sends on the capability `held` shares; the [`Pending`] keeps it shared until the outcome returns.
     fn send_on(&self, held: OwnedRwLockReadGuard<Option<Box<dyn Writer>>>, at: Lsn, records: Vec<Record>, kind: AppendKind) -> WriteResult<Pending> {
         let writer = held.as_ref().ok_or(WriteError::Definite(Refusal::Fenced))?;
+        for record in &records {
+            if let Some(segment) = crate::segment_log::commitment::StoredFrame::bound_segment(&record.bytes) {
+                let segment = segment.map_err(|_| WriteError::Definite(Refusal::Corrupted))?;
+                if segment != writer.segment().id {
+                    return Err(WriteError::Definite(Refusal::Expired));
+                }
+            }
+        }
         if self.archive_limit.is_some_and(|limit| {
             at.0.saturating_sub(writer.segment().genesis.base.0).saturating_add(records.len() as u64) > limit
         }) {
@@ -598,7 +608,7 @@ impl Seat {
                 sealed_without_capability.push(SegmentRef::new(genesis.clone()));
             }
             let _roll = registers.scope_roll(*segment, *writer);
-            match log.seal(observed.head.version, Next::Hot { checkpoint: None }).await {
+            match log.seal(observed.head.version, Next::Hot { checkpoint: None, last_allowed: None }).await {
                 Ok(Sealed::Hot { writer, .. }) => {
                     return self.install_rolled(&mut held, &stand, writer, sealed_without_capability).await.map(Some);
                 }
@@ -699,7 +709,7 @@ async fn verify_loss_link(log: &DatabaseLog, lost: DatabaseId, child_basis: &Roo
 fn matches_loss_basis(lost: DatabaseId, durable: &DurablePoint, child_basis: &RootBasis) -> bool {
     match (durable, child_basis) {
         (DurablePoint::Empty, RootBasis::Empty) => true,
-        (DurablePoint::Checkpoint(checkpoint), RootBasis::Fork { parent, cap }) => {
+        (DurablePoint::Checkpoint { checkpoint, .. }, RootBasis::Fork { parent, cap }) => {
             DatabaseId::from(crate::log_address::database(&checkpoint.db)) == lost
                 && checkpoint == parent && *cap == checkpoint.through
         }
@@ -749,7 +759,7 @@ mod tests {
         let log = MemoryLog::handle(&world, [1; 32], NodeId(1), cell.clone(), pool.clone(), Arc::new(NoRoots));
         let db = logkeeper_contract::DbRef { cell, pool, db: DbId(7) };
         let born = log.birth(&db, logkeeper_contract::Birth::empty(db.db, bytes::Bytes::from_static(b"root"))).await.unwrap();
-        match log.seal(&db, born.version, logkeeper_contract::Next::Hot { checkpoint: None }).await.unwrap() {
+        match log.seal(&db, born.version, logkeeper_contract::Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap() {
             Sealed::Hot { writer, .. } => (world, log, writer),
             Sealed::Settled(head) => panic!("a wake returns the writer, not {head:?}"),
         }
@@ -761,6 +771,7 @@ mod tests {
 
     impl Writer for DelayedAck {
         fn segment(&self) -> &SegmentRef { self.0.segment() }
+        fn stamps(&self) -> logkeeper_contract::BoxFuture<'_, ReadResult<logkeeper_contract::Stamps>> { self.0.stamps() }
         fn send(&self, at: Lsn, records: Vec<Record>) -> WriteResult<Pending> {
             let pending = self.0.send(at, records)?;
             let (at, last) = (pending.at(), pending.last());
@@ -908,6 +919,7 @@ mod tests {
 
     impl Writer for RefusingReseal {
         fn segment(&self) -> &SegmentRef { self.0.segment() }
+        fn stamps(&self) -> logkeeper_contract::BoxFuture<'_, ReadResult<logkeeper_contract::Stamps>> { self.0.stamps() }
         fn send(&self, at: Lsn, records: Vec<Record>) -> WriteResult<Pending> { self.0.send(at, records) }
         fn ready(&self) -> BoxFuture<'_, ()> { self.0.ready() }
         fn checkpoint(&self, through: Lsn, root: Digest32, last_masking: Lsn) -> ReadResult<Checkpoint> {
@@ -932,6 +944,7 @@ mod tests {
 
     impl Writer for FencerSealsFirst {
         fn segment(&self) -> &SegmentRef { self.inner.segment() }
+        fn stamps(&self) -> logkeeper_contract::BoxFuture<'_, ReadResult<logkeeper_contract::Stamps>> { self.inner.stamps() }
         fn send(&self, at: Lsn, records: Vec<Record>) -> WriteResult<Pending> { self.inner.send(at, records) }
         fn ready(&self) -> BoxFuture<'_, ()> { self.inner.ready() }
         fn checkpoint(&self, through: Lsn, root: Digest32, last_masking: Lsn) -> ReadResult<Checkpoint> {
@@ -944,7 +957,7 @@ mod tests {
             Box::pin(async move {
                 let db = self.inner.segment().db().clone();
                 let head = logkeeper_contract::HeadReads::head(&self.fencer, &db).await.unwrap().expect("a head");
-                match self.fencer.seal(&db, head.version, Next::Hot { checkpoint: None }).await.expect("the fencer's seal wins") {
+                match self.fencer.seal(&db, head.version, Next::Hot { checkpoint: None, last_allowed: None }).await.expect("the fencer's seal wins") {
                     Sealed::Hot { .. } => {}
                     Sealed::Settled(head) => panic!("a failover installs a segment, not {head:?}"),
                 }
@@ -998,7 +1011,7 @@ mod tests {
         let faults = Arc::new(logkeeper_testkit::FaultLog::new(log));
         let db = logkeeper_contract::DbRef { cell, pool, db: DbId(7) };
         let born = faults.birth(&db, logkeeper_contract::Birth::empty(db.db, bytes::Bytes::from_static(b"root"))).await.unwrap();
-        match faults.seal(&db, born.version, Next::Hot { checkpoint: None }).await.unwrap() {
+        match faults.seal(&db, born.version, Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap() {
             Sealed::Hot { writer, .. } => (faults, writer),
             Sealed::Settled(head) => panic!("a wake returns the writer, not {head:?}"),
         }
@@ -1369,7 +1382,7 @@ mod tests {
 
         // 1. Empty loss successor: refused while predecessor is not ended as lost naming child.
         let lost_born = lost_log.create(Bytes::from_static(b"empty")).await.unwrap();
-        let Sealed::Hot { head: lost_hot, writer: lost_writer } = lost_log.seal(lost_born.version, Next::Hot { checkpoint: None }).await.unwrap() else {
+        let Sealed::Hot { head: lost_hot, writer: lost_writer } = lost_log.seal(lost_born.version, Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap() else {
             panic!("expected hot predecessor");
         };
         let child_born = child_log.create(Bytes::from_static(b"loss-empty")).await.unwrap();
@@ -1410,7 +1423,7 @@ mod tests {
         let cp_lost_log = lost_log.sibling(cp_lost_id);
         let cp_child_log = lost_log.sibling(cp_child_id);
         let cp_born = cp_lost_log.create(Bytes::from_static(b"cp-init")).await.unwrap();
-        let Sealed::Hot { head: cp_hot, writer: cp_writer } = cp_lost_log.seal(cp_born.version, Next::Hot { checkpoint: None }).await.unwrap() else {
+        let Sealed::Hot { head: cp_hot, writer: cp_writer } = cp_lost_log.seal(cp_born.version, Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap() else {
             panic!("expected hot");
         };
         cp_writer.send(Lsn(1), record()).unwrap().await.unwrap();
@@ -1426,12 +1439,12 @@ mod tests {
         world.lock().unwrap().lose_quorum(cp_writer.segment().id);
         cp_lost_log.seal(cp_hot.version, Next::End(Ending::Lost {
             evidence: LossEvidence { keepers: cp_keepers, statement: Bytes::from_static(b"lost-cp") },
-            durable: Some(cp.clone()),
+            durable: Some((cp.clone(), logkeeper_contract::Stamps::empty(cp.genesis().id()))),
             successor: Some((scope.pool.clone(), cp_child_log.db.db)),
         })).await.unwrap();
 
         let cp_predecessor = DatabaseId::from(cp_lost_id);
-        let durable = DurablePoint::Checkpoint(Box::new(cp.clone()));
+        let durable = DurablePoint::Checkpoint { checkpoint: Box::new(cp.clone()), stamps: logkeeper_contract::Stamps::empty(cp.genesis().id()) };
         let same_lsn_other_root = Checkpoint { root: root_digest(b"other catalog"), ..cp.clone() };
         assert!(!matches_loss_basis(cp_predecessor, &durable, &RootBasis::Empty));
         assert!(!matches_loss_basis(predecessor, &durable, &basis));

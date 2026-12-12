@@ -821,7 +821,7 @@ impl HomeLog for SegmentHomeLog {
                 None if folded.is_empty() => Timestamp::MIN,
                 Some(upper) => upper,
                 None => {
-                    let upper = rtdb_log::KeeperTime::new(&seat.log).witness(rtdb_log::time::fresh_nonce()).await?.upper();
+                    let upper = rtdb_log::KeeperTime::seated(seat).witness().await?.upper();
                     witnessed_upper = Some(upper);
                     upper
                 }
@@ -946,7 +946,7 @@ impl HomeLog for SegmentHomeLog {
 
     async fn commit_window(&self, _fallback: Timestamp) -> Result<(Timestamp, Timestamp)> {
         let seat = self.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
-        let fresh = rtdb_log::KeeperTime::new(&seat.log).bounded().await?;
+        let fresh = rtdb_log::KeeperTime::seated(seat).witness().await?;
         let fence = self.census_fence().await?.unwrap_or(Timestamp::MIN);
         // The lower bound only rises: never below what an earlier append witnessed.
         let lower = fresh.lower().max(self.witnessed_lower());
@@ -1100,7 +1100,7 @@ impl HomeLog for SegmentHomeLog {
                 Some(time) => self.db_log.encode_timed_xact(at, frame.coordinates, &mut entry, time).await?,
                 None => self.db_log.encode_placed(at, frame.coordinates, &mut entry, frame.tenancy).await?,
             };
-            carried = entry.witnessed.iter().map(|folded| Timestamp(folded.witness.lo)).chain(carried).max();
+            carried = entry.witnessed.iter().map(|folded| Timestamp(folded.interval().lo)).chain(carried).max();
             records.push((at, prepared.record));
             at = next(at)?;
         }
@@ -1155,7 +1155,7 @@ impl HomeLog for SegmentHomeLog {
                 // §2.10-H.19 U8: an unknown outcome goes to every caller's SL′ `recover_append` at once, which
                 // republishes the lease's sent extent as the recovered end.
                 pending.await.map_err(AppendFailure::into_error)
-                    .map(|(head, witnessed)| (head, witnessed.map_or(Timestamp::MAX, |witness| Timestamp(witness.hi))))
+                    .map(|(head, witnessed)| (head, witnessed.map_or(Timestamp::MAX, |witness| witness.time_floor().map_or(Timestamp::MAX, Timestamp))))
                     .map_err(segment_log_error)
             }
         };

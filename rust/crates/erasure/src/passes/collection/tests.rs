@@ -30,7 +30,7 @@ async fn history_collection_stops_at_unproved_gaps_and_overlapping_keys() {
     let crossing = Uuid::from_u128(2);
     let tail = Uuid::from_u128(3);
     let expired = WitnessedDeadline::from_micros(0);
-    let now = cell.keeper_time(DATABASE).bounded().await.unwrap();
+    let now = cell.keeper_time(DATABASE).witness().await.unwrap();
     let extents = || async {
         records.segment_retirements(DATABASE).await.unwrap().into_iter().map(|(_, record)| record).collect()
     };
@@ -361,7 +361,7 @@ async fn collection_of_a_checked_loss_waits_for_the_named_successor_to_root() {
     cell.create(CHILD).await;
     let log = cell.observer(CHILD);
     let born = log.head().await.unwrap();
-    let Sealed::Hot { head, writer } = log.seal(born.version, Next::Hot { checkpoint: None }).await.unwrap() else {
+    let Sealed::Hot { head, writer } = log.seal(born.version, Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap() else {
         panic!("expected a hot predecessor");
     };
     let segment = writer.segment();

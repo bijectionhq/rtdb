@@ -8,7 +8,17 @@
 -- In-process memory media pin keeper signing keys generated for that cell and reuse them across keeper restarts within the cell.
 -- In-process memory media supply regional AWS Availability Zone IDs for keeper placement and segment genesis members.
 -- A keeper scope refusal maps to permission denied, and a writer that observes it withdraws its seat.
--- Logkeeper admits log format 22 and keeper segment wire version 0xDB exclusively.
+-- Logkeeper admits log format 23, keeper segment wire version 0xDA, and keeper store version 3 exclusively.
+-- Segment genesis binds the append cutoff and the keeper time floor from its predecessor evidence.
+-- Keepers refuse append and repair past the cutoff definitively and store no part of the refused batch.
+-- A cutoff below the recovered predecessor end installs nothing and returns that end.
+-- ClockAhead is a member fault on append and install and grants no evidence of acceptance.
+-- The append seal commits the frame header's segment identifier and fold refuses a header from any other segment.
+-- A sealed frame cannot be resent into a successor segment.
+-- Fence, Park and Sealed evidence uses Fenced SignedPosition replies.
+-- A durable loss checkpoint carries the available signed positions at its checkpoint cut and uses them to floor the successor's keeper time.
+-- Each append group folds its own signed positions and the batch reports the final group's stamps.
+-- A folded lower bound is the smallest signed time of its group and the retained bound is the maximum of those lower bounds.
 -- In a cloud cell, Logkeeper reads keeper hints and conditionally updates heads through its S3 object port at the bucket root.
 -- The fence-recovery census lists and reads those same head objects.
 -- Keeper advertisements use Logkeeper keeper-hint/v9 and carry one to sixteen distinct literal IPv6 endpoints in canonical order.
@@ -22,7 +32,7 @@
 -- An owner restores its known bindings before serving and refuses cross-pool reads when the binding is unknown or conflicting.
 -- The client checks every advance page entry's genesis domain.
 -- Read, Tail, held Tail, Replay, ReplayCursor and Routes preserve the keeper's typed refusal.
--- The shipped cell passes every registered data pool and the deployment's keeper clock drift bound to the keeper advance directory.
+-- The shipped cell passes every registered data pool to the keeper advance directory.
 -- The keeper role may read and conditionally write those pool directory prefixes.
 -- An owner-feed Malformed is a definite, non-retryable refusal of the request.
 -- A keeper's Malformed on quorum and segment paths counts as unavailable.
@@ -41,7 +51,7 @@
 -- A nonempty annex without a version ceiling or stamp namespaces uses v4.
 -- A version ceiling uses v5, with the big-endian ceiling before the unchanged v4 body.
 -- Stamp namespaces add a single v6 prefix with a nonzero big-endian count and strictly ascending 32-byte names before the complete v4 or v5 encoding.
--- Every stored log frame is bounded by the size of its ciphertext plus FRAME_OVERHEAD_MAX, including genesis with its signed birth.
+-- Every stored log frame is bounded by the size of its ciphertext plus FRAME_OVERHEAD_MAX, including genesis with its signed birth, except an idle Beacon whose signed position evidence is bounded by the append limit.
 -- Continuing frames have a smaller overhead bound because their headers carry no birth.
 -- HC3 seals a Control Mark's line time in its continuing header.
 -- Head publication opens the predecessor records and their commitments through the cut certified by the quorum fence.

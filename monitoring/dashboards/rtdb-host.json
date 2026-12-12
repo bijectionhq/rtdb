@@ -42,6 +42,26 @@
         {"refId": "A", "expr": "rate(query_error_total{job=\"rtdb\"}[5m])", "legendFormat": "{{node_id}} query"},
         {"refId": "B", "expr": "rate(tx_error_total{job=\"rtdb\"}[5m])", "legendFormat": "{{node_id}} transaction"}
       ]
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Logkeeper directory failures per second",
+      "datasource": {"type": "prometheus", "uid": "${prometheus}"},
+      "gridPos": {"x": 0, "y": 16, "w": 12, "h": 8},
+      "targets": [
+        {"refId": "A", "expr": "rate(logkeeper_keeper_directory_failures_total[5m])", "legendFormat": "{{instance}}"}
+      ]
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Logkeeper pending owner handoffs",
+      "datasource": {"type": "prometheus", "uid": "${prometheus}"},
+      "gridPos": {"x": 12, "y": 16, "w": 12, "h": 8},
+      "targets": [
+        {"refId": "A", "expr": "logkeeper_owner_pending_handoffs", "legendFormat": "{{instance}}"}
+      ]
     }
   ]
 }

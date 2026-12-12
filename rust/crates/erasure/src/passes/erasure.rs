@@ -511,13 +511,12 @@ fn still_owed(settled: &[(u64, Timestamp)], rest: &[u64]) -> Vec<(u64, Option<Ti
     settled.iter().map(|(position, erase_by)| (*position, Some(*erase_by))).chain(rest.iter().map(|position| (*position, None))).collect()
 }
 
-/// Whether `erase_by` is within [`DEADLINE_MARGIN`] by the upper bound of a keeper-witnessed bound on now, reused
-/// within Logkeeper's `witness_reuse`. Unwitnessed, it cannot tell it is clear of the margin, so it pages rather than
-/// wait silently.
+/// Whether a fresh keeper upper bound puts `erase_by` within [`DEADLINE_MARGIN`].
+/// An unavailable round pages because the deadline may be near.
 pub(super) async fn within_margin(time: &KeeperTime, erase_by: Timestamp) -> bool {
     let margin = i64::try_from(DEADLINE_MARGIN.as_micros()).unwrap_or(i64::MAX);
     let paging_from = Timestamp(erase_by.0.saturating_sub(margin));
-    time.bounded().await.map_or(true, |now| now.upper() >= paging_from)
+    time.witness_scope().await.map_or(true, |now| now.upper() >= paging_from)
 }
 
 /// Raises [`ErasureIncident::SuspendedSegmentUnread`] where the suspended `database`'s segment ending at `end`, still
@@ -792,7 +791,7 @@ impl Collector {
                             }).await?;
                     }
                     // The purge receipt dates each settled surface from this record.
-                    let at_micros = self.time.bounded().await.ok().map(|now| now.upper().0);
+                    let at_micros = self.time.witness_scope().await.ok().map(|now| now.upper().0);
                     let attested = audited_mask || outcome.audit.as_ref().is_some_and(EraseAudit::passed);
                     crate::progress::EraseProgressRecords::new(marking.as_ref(), &domain)
                         .write(issuer, position, &crate::progress::EraseProgress::Settled {
@@ -962,7 +961,7 @@ impl Collector {
             receipts.push((database, receipt));
         }
         if receipts.is_empty() { return Ok(Some(BTreeMap::new())) }
-        let now = self.time.bounded().await?;
+        let now = self.time.witness_scope().await?;
         Ok(receipts.into_iter().map(|(database, receipt)| {
             (receipt.lease_deadline.judge(now) == Verdict::Past).then_some((database, receipt.end))
         }).collect())

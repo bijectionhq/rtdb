@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use keyhome::{BootClock, Error, Key32, KeyHome, Kms, L_KEY, LeaseClock, Result};
+use keyhome::{BootClock, Change, Error, Held, Key32, KeyHome, Kms, L_KEY, LeaseClock, Result};
 use logkeeper_proto::Bucket;
 
 use super::{LineageId, custody, hex, leases::Leases, page};
@@ -11,8 +11,6 @@ use super::{LineageId, custody, hex, leases::Leases, page};
 /// The two-region key home. Only lineage-key destruction uses the raw bucket deletes.
 pub struct PublicationKeyHome {
     home: Arc<KeyHome>,
-    primary: Arc<dyn Bucket>,
-    replica: Arc<dyn Bucket>,
 }
 
 impl PublicationKeyHome {
@@ -21,42 +19,16 @@ impl PublicationKeyHome {
         primary: Arc<dyn Bucket>,
         replica: Arc<dyn Bucket>,
     ) -> Result<Self> {
-        let home =
-            Arc::new(KeyHome::open(domain, Arc::clone(&primary), Arc::clone(&replica)).await?);
-        Ok(Self {
-            home,
-            primary,
-            replica,
-        })
+        Ok(Self { home: Arc::new(KeyHome::open(domain, primary, replica).await?) })
     }
 
     pub fn storage(&self) -> &Arc<KeyHome> {
         &self.home
     }
-
-    pub(crate) fn primary(&self) -> &Arc<dyn Bucket> {
-        &self.primary
-    }
-
-    pub(crate) fn replica(&self) -> &Arc<dyn Bucket> {
-        &self.replica
-    }
-
-    async fn delete_lineage(&self, lineage: LineageId) -> Result<()> {
-        let path = format!("keys/{}/{}", self.home.domain(), path(lineage));
-        self.primary.delete(&path).await?;
-        self.replica.delete(&path).await?;
-        Ok(())
-    }
 }
 
 fn path(lineage: LineageId) -> String {
     format!("lineage/{}", hex(&lineage.0))
-}
-
-/// A create-only marker under the key's path, where IAM denies deletion.
-fn destroyed(lineage: LineageId) -> String {
-    format!("{}/destroyed", path(lineage))
 }
 
 fn context(lineage: LineageId) -> Vec<u8> {
@@ -90,49 +62,30 @@ impl LineageSecrets {
         self.home.storage()
     }
 
-    /// Creates `lineage`'s key, or keeps the one a concurrent creator stored first; refuses [`Error::Destroyed`] for a
-    /// lineage whose destruction has begun, checking the marker before and after its write, a key already stored
-    /// included. Every refusal on the marker deletes the key from both buckets before it returns: a destruction that
-    /// began while it wrote may have deleted before the write landed, and one that stopped between its marker and its
-    /// delete left the key behind, so no refused create leaves a key in either bucket. A key already stored, by this
-    /// create's earlier attempt or a concurrent creator, is brought into the secondary before this succeeds.
+    /// Creates the lineage key or settles the existing key in both buckets.
     pub async fn create(&self, lineage: LineageId) -> Result<()> {
-        if let Err(refused) = self.require_live(lineage).await {
-            return self.refuse(lineage, refused).await;
+        let path = path(lineage);
+        match self.home().commit(&path, Change::Keep).await?.held {
+            Held::Live(_) => return Ok(()),
+            Held::Retired => return Err(Error::Punctured),
+            Held::Absent => {}
         }
-        if self.home().settle(&path(lineage)).await?.is_none() {
-            let key = Key32::random()?;
-            let wrapped = self.kms.wrap(&context(lineage), &key).await?;
-            match self.home().write(&path(lineage), None, &wrapped).await {
-                Ok(()) => {}
-                // A concurrent creator stored its key first, and may have failed to follow it; a destruction may since
-                // have deleted it, which the marker check below refuses.
-                Err(Error::Conflict) => {
-                    self.home().settle(&path(lineage)).await?;
-                }
-                Err(error) => return Err(error),
-            }
-        }
-        if let Err(refused) = self.require_live(lineage).await {
-            return self.refuse(lineage, refused).await;
-        }
-        Ok(())
+        let key = Key32::random()?;
+        let wrapped = self.kms.wrap(&context(lineage), &key).await?;
+        self.create_key(&path, &wrapped).await
     }
 
-    /// Refuses a create with `refused`, first deleting the key of a destroyed lineage from both buckets.
-    async fn refuse(&self, lineage: LineageId, refused: Error) -> Result<()> {
-        if refused == Error::Destroyed {
-            self.home.delete_lineage(lineage).await?;
+    async fn create_key(&self, path: &str, payload: &[u8]) -> Result<()> {
+        match self.home().commit(path, Change::Create(payload)).await?.held {
+            Held::Live(_) => Ok(()),
+            Held::Retired => Err(Error::Punctured),
+            Held::Absent => Err(Error::NotFound(path.to_owned())),
         }
-        Err(refused)
     }
 
-    async fn require_live(&self, lineage: LineageId) -> Result<()> {
-        match self.home().read(&destroyed(lineage)).await {
-            Ok(None) => Ok(()),
-            Ok(Some(_)) | Err(Error::Punctured) => Err(Error::Destroyed),
-            Err(error) => Err(error),
-        }
+    /// Confirms destruction in both buckets before reporting retirement.
+    pub async fn retired(&self, lineage: LineageId) -> Result<bool> {
+        Ok(matches!(self.home().commit(&path(lineage), Change::Keep).await?.held, Held::Retired))
     }
 
     /// `lineage`'s key, unwrapped at most [`L_KEY`] ago on the lease clock; concurrent callers share one unwrap. It
@@ -145,11 +98,8 @@ impl LineageSecrets {
         }
         let started = self.leases.now();
         let Some(stored) = self.home().read(&path(lineage)).await? else {
-            self.require_live(lineage).await?;
             return Err(Error::NotFound(path(lineage)));
         };
-        // A key a racing create wrote after a destruction's marker is not served while it waits to be deleted.
-        self.require_live(lineage).await?;
         let key = self.kms.unwrap(&context(lineage), stored.payload()).await?;
         slot.store(key.clone(), started + L_KEY)
             .ok_or_else(|| Error::Busy("lineage key lease elapsed during unwrap".into()))?;
@@ -166,30 +116,12 @@ impl LineageSecrets {
         ))
     }
 
-    /// Destroys `lineage`'s key once nothing of the family remains, which crypto-erases every keyring and keyed iid of
-    /// the family. It writes the create-only `destroyed` marker first, so the lineage is never created again, then
-    /// deletes the key from both buckets by a plain delete: an overwrite would need If-Match on the key, which would
-    /// let the disposing role replace a live family's key. A create that read no marker before this wrote it may land
-    /// its key after the delete, so the key is read again and deleted again; that create itself refuses and deletes
-    /// the key on reading the marker after its write. A repeat is a completed retry.
+    /// Retires the family key in both buckets once the last member is disposed.
     pub async fn delete(&self, lineage: LineageId) -> Result<()> {
         let slot = self.leases.slot(lineage);
         let _guard = slot.lock().await;
         slot.clear();
-        match self.home().write(&destroyed(lineage), None, b"").await {
-            Ok(()) => {}
-            // An earlier attempt, or a concurrent destruction, wrote the marker and may have failed to follow it.
-            Err(Error::Conflict) => match self.home().settle(&destroyed(lineage)).await {
-                Ok(_) | Err(Error::Punctured) => {}
-                Err(error) => return Err(error),
-            },
-            Err(error) => return Err(error),
-        }
-        self.home.delete_lineage(lineage).await?;
-        if self.home().read(&path(lineage)).await?.is_some() {
-            self.home.delete_lineage(lineage).await?;
-        }
-        Ok(())
+        self.home().commit(&path(lineage), Change::Retire).await.map(drop)
     }
 
     /// Creates `group`'s key, or keeps the one a concurrent creator stored first; refuses [`Error::Punctured`] for a
@@ -201,8 +133,10 @@ impl LineageSecrets {
         group: [u8; 16],
     ) -> Result<()> {
         let path = custody::path(&hex(&lineage.0), origin, group);
-        if self.home().settle(&path).await?.is_some() {
-            return Ok(());
+        match self.home().commit(&path, Change::Keep).await?.held {
+            Held::Live(_) => return Ok(()),
+            Held::Retired => return Err(Error::Punctured),
+            Held::Absent => {}
         }
         let lineage_key = self.key(lineage).await?;
         let sealed = keyhome::seal(
@@ -210,13 +144,7 @@ impl LineageSecrets {
             &custody::context(lineage.0, origin, group),
             Key32::random()?.as_bytes(),
         )?;
-        match self.home().write(&path, None, &sealed).await {
-            Ok(()) => Ok(()),
-            Err(Error::Conflict) => self.home().settle(&path).await?.map(drop).ok_or_else(|| {
-                Error::Busy(format!("custody key {path} vanished as it was created"))
-            }),
-            Err(error) => Err(error),
-        }
+        self.create_key(&path, &sealed).await
     }
 
     /// `group`'s key; [`Error::Punctured`] once it was revoked, and `None` where it was never created.
@@ -253,7 +181,84 @@ impl LineageSecrets {
         group: [u8; 16],
     ) -> Result<()> {
         self.home()
-            .tombstone(&custody::path(&hex(&lineage.0), origin, group))
-            .await
+            .commit(&custody::path(&hex(&lineage.0), origin, group), Change::Retire)
+            .await.map(drop)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use bytes::Bytes;
+    use futures::future::BoxFuture;
+    use keyhome::{MemoryKeyBucket, MemoryKms};
+    use logkeeper_proto::{Condition, Objects, RegisterError, Tag, Versioning};
+    use tokio::sync::Notify;
+
+    use super::*;
+
+    struct DelayedCreateFollow {
+        bucket: MemoryKeyBucket,
+        started: Notify,
+        resume: Notify,
+    }
+
+    impl Objects for DelayedCreateFollow {
+        fn get<'a>(&'a self, path: &'a str) -> BoxFuture<'a, std::result::Result<Option<(Bytes, Tag)>, RegisterError>> {
+            self.bucket.get(path)
+        }
+
+        fn put_if<'a>(&'a self, path: &'a str, bytes: Bytes, condition: Condition) -> BoxFuture<'a, std::result::Result<Tag, RegisterError>> {
+            Box::pin(async move {
+                if bytes.starts_with(b"RKH1") {
+                    self.started.notify_one();
+                    self.resume.notified().await;
+                }
+                self.bucket.put_if(path, bytes, condition).await
+            })
+        }
+    }
+
+    impl Bucket for DelayedCreateFollow {
+        fn name(&self) -> &str { self.bucket.name() }
+
+        fn versioning(&self) -> BoxFuture<'_, std::result::Result<Versioning, RegisterError>> {
+            self.bucket.versioning()
+        }
+
+        fn list<'a>(&'a self, prefix: &'a str) -> BoxFuture<'a, std::result::Result<Vec<String>, RegisterError>> {
+            self.bucket.list(prefix)
+        }
+
+        fn delete<'a>(&'a self, path: &'a str) -> BoxFuture<'a, std::result::Result<(), RegisterError>> {
+            self.bucket.delete(path)
+        }
+    }
+
+    #[tokio::test]
+    async fn a_late_create_follow_cannot_overwrite_a_lineage_tombstone() {
+        let primary = Arc::new(MemoryKeyBucket::new("primary"));
+        let secondary = Arc::new(DelayedCreateFollow {
+            bucket: MemoryKeyBucket::new("secondary"), started: Notify::new(), resume: Notify::new(),
+        });
+        let home = Arc::new(PublicationKeyHome::open("test", primary.clone(), secondary.clone()).await.unwrap());
+        let keys = Arc::new(LineageSecrets::new(home, Arc::new(MemoryKms::new(Key32::new([1; 32])))));
+        let lineage = LineageId([2; 16]);
+        let create = {
+            let keys = Arc::clone(&keys);
+            tokio::spawn(async move { keys.create(lineage).await })
+        };
+        secondary.started.notified().await;
+        assert!(keys.lineage_secret(lineage).await.is_ok());
+        keys.delete(lineage).await.unwrap();
+        secondary.resume.notify_one();
+        create.await.unwrap().unwrap();
+
+        let path = format!("keys/test/{}", path(lineage));
+        let primary = primary.get(&path).await.unwrap().unwrap().0;
+        let secondary = secondary.get(&path).await.unwrap().unwrap().0;
+        assert_eq!(primary.as_ref(), b"RKX1\xff\xff\xff\xff\xff\xff\xff\xff");
+        assert_eq!(secondary, primary);
+        assert!(keys.retired(lineage).await.unwrap());
+        assert_eq!(keys.create(lineage).await.unwrap_err(), Error::Punctured);
     }
 }

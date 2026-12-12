@@ -127,7 +127,7 @@ pub(super) async fn collect_drop_record(
     let retain_through = crate::due_runner::drop_deadline_retained_through(&record);
     let next = crate::due_runner::drop_expiry_at(&record);
     if now < next { return Ok(Some(next)); }
-    let witnessed = time.bounded().await?;
+    let witnessed = time.witness().await?;
     if !matches!(WitnessedDeadline::from_micros(retain_through.saturating_add(1)).judge(witnessed), Verdict::Past) {
         return Ok(Some(now + DISPOSAL_RETRY_MS));
     }

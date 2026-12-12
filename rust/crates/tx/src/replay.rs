@@ -209,9 +209,6 @@ pub struct Committed {
     /// The newest keeper-witnessed interval an applied entry's header folded, from which a writer seated on this
     /// state resumes its time.
     pub witnessed: Option<logkeeper_contract::TimeWitness>,
-    /// The folded witnesses by the last position of the append each witnessed, kept while a before-T write is pending
-    /// so its record is judged by its own append's witness; otherwise only the newest.
-    witnesses: std::collections::BTreeMap<Lsn, logkeeper_contract::TimeWitness>,
     /// The digest of the log bytes at `head`, when this state read them.
     tail: Option<[u8; 32]>,
     archived_frames: BTreeMap<Lsn, bytes::BytesMut>,
@@ -317,7 +314,6 @@ impl Committed {
             root_catalog,
             opened_before_publish: false,
             witnessed: None,
-            witnesses: std::collections::BTreeMap::new(),
             tail: None,
             archived_frames: BTreeMap::new(),
         })
@@ -1072,19 +1068,14 @@ impl Committed {
             return Err(record.unsupported());
         }
         let frame_version = resolve_version(self, lsn, &entry)?;
-        for rtdb_log::FoldedWitness { through, witness } in &entry.witnessed {
+        for folded in &entry.witnessed {
+            let witness = folded.interval();
             // The lower bound never falls, as the writer that folded it kept it.
             let lo = self.witnessed.as_ref().map_or(witness.lo, |folded| folded.lo.max(witness.lo));
-            self.witnessed = Some(logkeeper_contract::TimeWitness { lo, ..witness.clone() });
-            self.witnesses.insert(*through, witness.clone());
+            self.witnessed = Some(logkeeper_contract::TimeWitness { lo, ..witness });
             // Keeper witnesses are physical facts about the log. Each shard's witnesses belong to its own database's log,
             // and home's log holds home's frames alone, so home folds only its own log's, as the single writer does.
             self.transactions.fold_control(|meta| Ok(meta.witnessed(Timestamp(witness.lo))))?;
-        }
-        if self.witnesses.len() > 1 {
-            let newest = self.witnesses.pop_last();
-            self.witnesses.clear();
-            self.witnesses.extend(newest);
         }
         if let Some(record) = control_record {
             let covered = self.root.as_ref().is_some_and(|root| lsn.0 <= root.root_publish.through.0);
@@ -1715,6 +1706,7 @@ mod stream_index_tests {
             domain: DomainId::new("test").unwrap(), format: LOG_FORMAT, feed_key: FeedKey::for_database(db.db),
             db: db.clone(), writer: [1; 32], writer_node: NodeId(1), segment_key: signer.public_key(),
             base: Lsn(1), predecessor: Predecessor::Empty, masking_base: last_masking, nonce: 1,
+            last_allowed: Lsn(logkeeper_contract::MAX_SEGMENT_RECORDS), time_floor: 0,
             members: (1..=3).map(|id| Member { keeper: KeeperId(id), zone: Zone::new(format!("euw1-az{id}")).unwrap() }).collect(),
         };
         let batch_seal = BatchSeal::sign_batch(&signer, genesis.id(), through, Lsn(0), chain_base(genesis.id()), [2; 32], [3; 32], through);

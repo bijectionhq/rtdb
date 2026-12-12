@@ -187,7 +187,7 @@ impl DatabaseLog {
 
     /// Bounds the end of leases that might have been obtained before a regional deletion acknowledged.
     pub async fn segment_key_lease_deadline(&self) -> Result<crate::WitnessedDeadline> {
-        let observed = crate::KeeperTime::new(self).bounded().await?;
+        let observed = crate::KeeperTime::new(self).witness().await?;
         crate::WitnessedDeadline::after(observed, logkeeper_contract::L_KEY)
     }
 

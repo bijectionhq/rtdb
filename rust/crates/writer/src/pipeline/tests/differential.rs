@@ -345,6 +345,22 @@ impl DifferentialCell {
     }
 }
 
+/// Captures writer epoch, per-group positions and bounds, and the exact application bytes.
+/// Keeper signatures and the segment or nonce from a particular run are verified by the log.
+fn fixture_plaintext(bytes: &[u8]) -> Result<String> {
+    let entry = rtdb_log::segment_log::unframe_payload(bytes)?;
+    let mut stable = entry.epoch.0.to_be_bytes().to_vec();
+    stable.extend((entry.witnessed.len() as u32).to_be_bytes());
+    for folded in &entry.witnessed {
+        let interval = folded.interval();
+        stable.extend(folded.through.0.to_be_bytes());
+        stable.extend(interval.lo.to_be_bytes());
+        stable.extend(interval.hi.to_be_bytes());
+    }
+    stable.extend(entry.record);
+    Ok(hex(&stable))
+}
+
 /// Runs `workload` at N = 1 through today's writer on a fresh [`DifferentialCell`], its clock and its keepers'
 /// pinned to the workload's readings, and answers the cell and the request stream it ran.
 async fn run(workload: &Workload) -> Result<(DifferentialCell, Vec<Json>)> {
@@ -396,7 +412,8 @@ pub async fn capture(workload: &Workload) -> Result<Json> {
         let stored = rtdb_log::segment_log::commitment::StoredFrame::decode(&record.bytes)?;
         let header = &stored.opening.header;
         let mut golden = stored.opening.record_leaf.to_vec();
-        golden.extend([8, u8::from(header.birth().is_none())]);
+        golden.extend([9, u8::from(header.birth().is_none())]);
+        golden.extend(header.segment().0.to_be_bytes());
         golden.extend(header.digest());
         match header {
             FrameHeader::Genesis { birth, .. } => {
@@ -412,7 +429,7 @@ pub async fn capture(workload: &Workload) -> Result<Json> {
                 _ => panic!("{}: unexpected timed frame at {position}", workload.name),
             },
         }
-        let mut envelope = b"RTDB-RECORD\x01".to_vec();
+        let mut envelope = b"RTDB-RECORD\x02".to_vec();
         envelope.extend((golden.len() as u32).to_be_bytes());
         envelope.extend(golden);
         assert_eq!(&record.bytes[..record.bytes.len() - stored.ciphertext.len()], envelope.as_slice(),
@@ -424,7 +441,7 @@ pub async fn capture(workload: &Workload) -> Result<Json> {
             "lsn": position,
             "kind": kind_name(header),
             "recorded_micros": recorded_micros(header),
-            "plaintext": opened.map(|payload| hex(payload.plaintext())),
+            "plaintext": opened.map(|payload| fixture_plaintext(payload.plaintext())).transpose()?,
             "unit": record_object(DATABASE, address)?.as_str(),
             "stream": coordinates.stream.ordinal(),
             "offset": coordinates.offset,

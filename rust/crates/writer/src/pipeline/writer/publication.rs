@@ -247,7 +247,7 @@ impl WriterCore {
         let part = if let Some(lease) = part.stage_lease() {
             const MAX_LEASE_MICROS: i64 = 30_000_000;
             let until = match lease { StageLease::Requested { until } | StageLease::Admitted { until, .. } => until };
-            let witnessed = self.write_state.writer.as_ref().ok_or_else(no_writer)?.keeper_time.bounded().await?;
+            let witnessed = self.write_state.writer.as_ref().ok_or_else(no_writer)?.keeper_time.witness().await?;
             if until <= witnessed.upper() || until.0 > witnessed.lower().0.saturating_add(MAX_LEASE_MICROS) {
                 return Err(Anomaly::from_code(Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid).code(),
                     "A stage lease must expire after the keeper witness and within thirty seconds"));
@@ -340,7 +340,7 @@ impl WriterCore {
         self.begin_publication(admission, id).await?;
         let pages = self.publication_pages()?;
         let directory = crate::publication::Directory::new(&pages, &self.options.memory);
-        let witnessed = self.write_state.writer.as_ref().ok_or_else(no_writer)?.keeper_time.bounded().await?;
+        let witnessed = self.write_state.writer.as_ref().ok_or_else(no_writer)?.keeper_time.witness().await?;
         let meta = &self.state().transactions.head().meta;
         let retention = rtdb_tx::transact::adapter_receipt_retention(self.options.adapter_receipt_retention, meta.readable_window());
         let micros = i64::try_from(retention.as_micros()).unwrap_or(i64::MAX);
@@ -516,7 +516,7 @@ impl WriterCore {
         }
         let sections = rtdb_history::Entry::single(&edit)?;
         if let Some(cutoff) = lease_cutoff {
-            let witnessed = self.write_state.writer.as_ref().ok_or_else(no_writer)?.keeper_time.bounded().await?;
+            let witnessed = self.write_state.writer.as_ref().ok_or_else(no_writer)?.keeper_time.witness().await?;
             if witnessed.upper() >= cutoff {
                 return Err(Anomaly::from_code(Kind::Conflict(ConflictKind::PublicationMoved).code(),
                     "The stage owner's append no longer admits the lease"));

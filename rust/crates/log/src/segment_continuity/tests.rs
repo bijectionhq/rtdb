@@ -1,6 +1,6 @@
 use logkeeper_contract::{
     CellId, Checkpoint, DbId, DbRef, FeedKey, FenceCertificate, KeeperId, LOG_FORMAT, Lsn, Member, NodeId, PoolId,
-    SegmentRef, SignedFenced, Signer, chain_base,
+    SegmentRef, SignedPosition, Signer, chain_base,
 };
 use logkeeper_testkit::TestIdentities;
 
@@ -31,6 +31,7 @@ impl Roll {
             members: (1..=3).map(|id| Member { keeper: KeeperId(id), zone: logkeeper_contract::Zone::new(format!("euw1-az{id}")).unwrap() }).collect(),
             masking_base: Lsn(0),
             nonce: 1,
+            last_allowed: Lsn(logkeeper_contract::MAX_SEGMENT_RECORDS), time_floor: 0,
         };
         let held = BatchSeal::sign_batch(&writer, prior.id(), Lsn(2), Lsn(1), [2; 32], [3; 32], [4; 32], Lsn(1));
         let final_seal = BatchSeal::sign_batch(&writer, prior.id(), held.last, held.previous_last,
@@ -51,6 +52,7 @@ impl Roll {
             },
             segment_key: Signer::from_seed(&[5; 32]).public_key(),
             nonce: 2,
+            time_floor: 1_000,
             ..prior.clone()
         };
         Self { prior, next, writer, held, identities }
@@ -62,19 +64,19 @@ impl Roll {
 }
 
 #[test]
-fn genesis_authenticates_the_domain_and_refuses_format_21() {
+fn genesis_authenticates_the_domain_and_refuses_format_22() {
     let genesis = Roll::new().prior;
-    assert_eq!(genesis.format, 22);
+    assert_eq!(genesis.format, 23);
     assert_eq!(SegmentGenesis::decode(&genesis.bytes()), Some(genesis.clone()));
     let foreign = SegmentGenesis { domain: logkeeper_contract::DomainId::new("foreign").unwrap(), ..genesis.clone() };
     assert_ne!(genesis.id(), foreign.id());
-    let previous = SegmentGenesis { format: 21, ..genesis };
+    let previous = SegmentGenesis { format: 22, ..genesis };
     assert!(SegmentGenesis::decode(&previous.bytes()).is_none());
 }
 
 fn fence(identities: &TestIdentities, prior: &SegmentGenesis, end: BatchEnd) -> FenceCertificate {
     let replies = prior.members.iter().take(2).map(|member| {
-        SignedFenced::sign(&identities.issue(member.keeper, member.zone.clone()), end.segment, end.last, end.chain, 1).unwrap()
+        SignedPosition::sign(&identities.issue(member.keeper, member.zone.clone()), end.segment, logkeeper_contract::PositionState::Fenced, end.last, end.chain, 1_000, [0; 32]).unwrap()
     }).collect();
     FenceCertificate { replies }
 }
@@ -117,7 +119,7 @@ fn segment_continuity_does_not_count_a_fence_reply_certified_in_another_zone() {
     let zone = logkeeper_contract::Zone::new("euw1-az9").unwrap();
     let signer = roll.identities.renew(member.keeper, zone.clone(), 1);
     let reply = &mut fence.replies[0];
-    *reply = SignedFenced::sign(&signer, roll.prior.id(), reply.accepted, reply.chain, 1).unwrap();
+    *reply = SignedPosition::sign(&signer, roll.prior.id(), logkeeper_contract::PositionState::Fenced, reply.accepted, reply.chain, 1_000, [0; 32]).unwrap();
     assert_eq!(reply.certified(roll.prior.id(), &roll.identities), Some(zone));
     assert_eq!(roll.check(), Err(ContinuityRefusal::Unfenced));
 }

@@ -238,7 +238,7 @@ impl CellLogs {
         checked_head(&log, &current.value)?;
         let won = match current.value.clone() {
             Head::Cold(..) => {
-                let sealed = log.heads.seal(&log.db, current.version, Next::Hot { checkpoint: None }).await.map_err(write_anomaly)?;
+                let sealed = log.heads.seal(&log.db, current.version, Next::Hot { checkpoint: None, last_allowed: None }).await.map_err(write_anomaly)?;
                 let Sealed::Hot { head, writer } = sealed else { return Err(no_writer()) };
                 let root = ColdImage::of_cold_head(&current.value).ok_or_else(no_writer)?;
                 Won { log, writer, version: head.version, root, tail: Vec::new() }
@@ -248,7 +248,7 @@ impl CellLogs {
                     self.keepers.silence(segment, writer).await;
                 }
                 let checkpoint = rtdb_fold_persisted::durable_roots::newest_checkpoint_in(self.store.as_ref(), db_id, segment).await?;
-                let sealed = log.heads.seal(&log.db, current.version, Next::Hot { checkpoint }).await.map_err(write_anomaly)?;
+                let sealed = log.heads.seal(&log.db, current.version, Next::Hot { checkpoint, last_allowed: None }).await.map_err(write_anomaly)?;
                 let Sealed::Hot { head, writer } = sealed else { return Err(no_writer()) };
                 Won::failover(log, writer, self.store.as_ref(), head).await?
             }

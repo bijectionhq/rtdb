@@ -77,7 +77,7 @@
         "rust/crates/log/src/lost_end.rs"
       ],
       "require": {
-        "a loss durable point comes only from the checked head RootBasis::Lost": "let\\s+durable\\s+=\\s+match\\s+basis\\s+\\{\\s+RootBasis::Lost\\s+\\{\\s+durable,\\s+\\.\\.\\s+\\}\\s+=>\\s+Some\\(durable_position\\(durable\\)\\),\\s+_\\s+=>\\s+None,\\s+\\};[\\s\\S]*?fn\\s+durable_position\\(durable:\\s+\\&DurablePoint\\)\\s+\\->\\s+u64\\s+\\{\\s+match\\s+durable\\s+\\{\\s+DurablePoint::Empty\\s+=>\\s+0,\\s+DurablePoint::Fork\\s+\\{\\s+cap,\\s+\\.\\.\\s+\\}\\s+=>\\s+cap\\.0,\\s+DurablePoint::Checkpoint\\(checkpoint\\)\\s+=>\\s+checkpoint\\.through\\.0,\\s+\\}\\s+\\}"
+        "a loss durable point comes only from the checked head RootBasis::Lost": "let\\s+durable\\s+=\\s+match\\s+basis\\s+\\{\\s+RootBasis::Lost\\s+\\{\\s+durable,\\s+\\.\\.\\s+\\}\\s+=>\\s+Some\\(durable_position\\(durable\\)\\),\\s+_\\s+=>\\s+None,\\s+\\};[\\s\\S]*?fn\\s+durable_position\\(durable:\\s+\\&DurablePoint\\)\\s+\\->\\s+u64\\s+\\{\\s+match\\s+durable\\s+\\{\\s+DurablePoint::Empty\\s+=>\\s+0,\\s+DurablePoint::Fork\\s+\\{\\s+cap,\\s+\\.\\.\\s+\\}\\s+=>\\s+cap\\.0,\\s+DurablePoint::Checkpoint\\s*\\{\\s*checkpoint,\\s*\\.\\.\\s*\\}\\s+=>\\s+checkpoint\\.through\\.0,\\s+\\}\\s+\\}"
       }
     },
     {

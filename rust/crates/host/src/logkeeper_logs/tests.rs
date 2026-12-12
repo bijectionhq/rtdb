@@ -11,7 +11,7 @@ async fn wake_as(
     log: &rtdb_log::DatabaseLog,
     expected: logkeeper_contract::HeadVersion,
 ) -> (logkeeper_contract::Versioned<Head>, Box<dyn logkeeper_contract::Writer>) {
-    match log.heads.seal(&log.db, expected, Next::Hot { checkpoint: None }).await.unwrap() {
+    match log.heads.seal(&log.db, expected, Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap() {
         logkeeper_contract::Sealed::Hot { head, writer } => (head, writer),
         logkeeper_contract::Sealed::Settled(head) => panic!("a wake returns the writer, not {head:?}"),
     }

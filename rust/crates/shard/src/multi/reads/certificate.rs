@@ -373,7 +373,9 @@ impl crate::LogShardDatabases {
             };
             let kind = ReadKind::OwnerPage { after: after.0, owner: owner.0, witness: witness.clone(), tenancy };
             let mut client = ClientState::default();
-            let verified = certificate::verify_single_log_owner_cut(&frame, None, database.into_bytes(), cut.0, selection, &kind, &mut client)
+            let log = self.own.database_log(database).await?.ok_or_else(missing)?;
+            let verified = certificate::verify_single_log_owner_cut(&frame, None, database.into_bytes(), cut.0, selection, &kind,
+                &mut client, Some(log.verifier.as_ref()))
                 .map_err(certificate::Invalid::anomaly)?;
             let owner = verified.owner_page.ok_or_else(missing)?;
             let certificate = ArchiveOwnerCertificate::SingleLog { version: cut.0, frame: Box::new(frame), witness };
@@ -786,9 +788,10 @@ mod tests {
             members: (1..=3).map(|n| Member { keeper: KeeperId(n), zone: Zone::new(format!("zone-{n}")).unwrap() }).collect(),
             masking_base: Lsn(0),
             nonce: 1,
+            last_allowed: Lsn(logkeeper_contract::MAX_SEGMENT_RECORDS), time_floor: 0,
         };
         let opening = FrameOpening {
-            header: FrameHeader::Continuing(ContinuingHeader {
+            header: FrameHeader::Continuing(ContinuingHeader { segment: genesis.id(), idle_rounds: Vec::new(),
                 time: ContinuingTime::Untimed,
                 coordinates: FrameCoordinates { stream, ..FrameCoordinates::aligned_at(at, version).unwrap() },
                 digest: [0; 32], placed: true, commitment, tenancy: None,

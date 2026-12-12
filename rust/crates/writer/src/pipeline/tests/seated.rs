@@ -119,7 +119,7 @@ async fn born(cell: &Cell, log: &Mem) -> (DatabaseLog, Versioned<Head>) {
 
 /// Seals `log`'s head `Hot` from `version`, returning the head it installed and the capability to write its segment.
 async fn seal_hot(log: &DatabaseLog, version: HeadVersion) -> (Versioned<Head>, Box<dyn Writer>) {
-    match log.heads.seal(&log.db, version, Next::Hot { checkpoint: None }).await.unwrap() {
+    match log.heads.seal(&log.db, version, Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap() {
         Sealed::Hot { head, writer } => (head, writer),
         Sealed::Settled(head) => panic!("a seal to Hot installs a writer, not {head:?}"),
     }
@@ -1580,7 +1580,7 @@ async fn fork_birth_open_and_unflushed_loss_require_the_registered_birth() {
     let reader = cell.storage.recorded_reader_state_at_head(child, head).await.unwrap();
     assert_eq!(super::visible_docs(&reader).await, 1);
     rtdb_unit_store::crypt::lineage::release_birth_root(cell.store.as_ref(), DATABASE, CHILD).await.unwrap();
-    let witnessed = rtdb_log::KeeperTime::new(&parent.sibling(CHILD)).witness(rtdb_log::time::fresh_nonce()).await.unwrap();
+    let witnessed = rtdb_log::KeeperTime::new(&parent.sibling(CHILD)).witness().await.unwrap();
     let refused = put_unflushed_loss_successor(cell.store.as_ref(), CHILD, COPY, witnessed, None).await;
     assert!(matches!(refused, Err(error) if error.code.name == retired));
     assert!(rtdb_fold_persisted::durable_roots::birth_object(cell.store.as_ref(), COPY).await.unwrap().is_none());
@@ -2267,7 +2267,7 @@ async fn a_flushed_databases_durable_point_is_its_newest_checkpoint_and_the_root
     writer.flush_writer().flush().await.unwrap().expect("live rows are due");
 
     let (point, root) = rtdb_fold_persisted::durable_roots::durable_point(cell.store.as_ref(), DATABASE).await.unwrap().expect("a birth root was written");
-    let logkeeper_contract::DurablePoint::Checkpoint(checkpoint) = point else { panic!("a flushed database's point is a checkpoint") };
+    let logkeeper_contract::DurablePoint::Checkpoint { checkpoint, .. } = point else { panic!("a flushed database's point is a checkpoint") };
     assert_eq!(checkpoint.root, root_digest(&root), "the root bytes are the ones its checkpoint names");
     assert_eq!(Some(*checkpoint), rtdb_fold_persisted::durable_roots::newest_checkpoint(cell.store.as_ref(), DATABASE).await.unwrap());
 }
@@ -2290,7 +2290,7 @@ async fn a_never_flushed_fork_childs_loss_successor_adopts_its_fork_root_basis_a
     assert_eq!(RootBasis::Fork { parent, cap }, child_root_basis);
 
     let successor = Uuid::from_u128(0x3002);
-    let witnessed = rtdb_log::KeeperTime::new(&handle.sibling(CHILD)).witness(rtdb_log::time::fresh_nonce()).await.unwrap();
+    let witnessed = rtdb_log::KeeperTime::new(&handle.sibling(CHILD)).witness().await.unwrap();
     let (cold, basis) = rtdb_fold_persisted::durable_roots::put_unflushed_loss_successor(cell.store.as_ref(), CHILD, successor, witnessed, None).await.unwrap();
     assert_eq!(basis, child_root_basis, "the successor adopts the lost child's own `RootBasis::Fork`");
     let ColdRoot::Fork(fork) = cold.decode().unwrap() else { panic!("a fork child's successor is born on a fork root") };
@@ -2337,7 +2337,7 @@ async fn a_never_flushed_empty_databases_loss_successor_is_created_empty_and_bor
     assert_eq!(ColdRoot::decode(&root).unwrap(), ColdRoot::Empty { window: rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, lost: None, census: rtdb_format::census::CensusRegister::ungrouped(), edep_cover: None });
 
     let successor = Uuid::from_u128(0x3003);
-    let witnessed = rtdb_log::KeeperTime::new(&handle).witness(rtdb_log::time::fresh_nonce()).await.unwrap();
+    let witnessed = rtdb_log::KeeperTime::new(&handle).witness().await.unwrap();
     let (cold, basis) = rtdb_fold_persisted::durable_roots::put_unflushed_loss_successor(cell.store.as_ref(), DATABASE, successor, witnessed, None).await.unwrap();
     assert_eq!(basis, RootBasis::Empty);
     assert_eq!(cold.decode().unwrap(), ColdRoot::Empty { window: rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, lost: Some(DATABASE), census: rtdb_format::census::CensusRegister::ungrouped(), edep_cover: None },
@@ -2766,7 +2766,7 @@ async fn n1_idle_floor_read(writer: &crate::WriterHandle, handle: &DatabaseLog, 
     let selection = Selection { tables: vec![1], windows: vec![rtdb_value::cell::CellRange::ALL] };
     let kind = ReadKind::OwnerPage { after, owner: 0, witness: Some(SingleLogTimeWitness::Judge), tenancy: None };
     let verified = verify_single_log_owner_cut(&frame, None, handle.database().into_bytes(), at.0, &selection, &kind,
-        &mut ClientState::default()).unwrap();
+        &mut ClientState::default(), Some(handle.verifier.as_ref())).unwrap();
     let time = verified.owner_page.unwrap().time.unwrap();
     assert_eq!(frame.opening.header.idle_witness(), Some(time));
     assert!(writer.applied_head().await.unwrap().meta.witnessed_lo().unwrap() >= time);

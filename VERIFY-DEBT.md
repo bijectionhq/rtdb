@@ -5355,3 +5355,11 @@ Each row names a commit whose `Verify:` trailer cites removed crates or tests; t
   Decision 10 extends `FirstSplitLiveScan`; after the proof task is implemented, run `java -cp "$TLA2TOOLS_JAR" tlc2.TLC -config verification/tla/FirstSplitLiveScan.cfg verification/tla/FirstSplitLiveScan.tla` and the halt, collection, and capacity mutants.
 
 - seam-f1 decision 11.1 restore opening by the topology at the cut (unrun): `cargo check --locked --workspace --all-targets`; `cargo test --locked -p rtdb-adapter-api --lib a_single_log_restore_opening_is_refused_at_or_after_the_first_place`; `cargo test --locked -p rtdb-host --features shard,hosted --test shard_lifecycle_guard a_rewind_across_the_first_place_certifies_its_pre_place_cut_with_homes_frame` and the rest of that file (the placed rewind still carries R79); `cargo test --locked -p rtdb-cell --lib records`; `python3 -B verification/rtdb/shell_gate.py r79-restore-certificate` and `--selftest`. GUESSED fixture: the flushed definition stays retained below the first Place on the same awake writer. Placed restore receipts now persist their certificate under the `CriticalPlaced` tag (zero placed deployments); never-placed receipts keep their bytes.
+## Logkeeper 0.11.0 hard cutover
+
+- Run `cargo test --locked -p rtdb-keys a_late_create_follow_cannot_overwrite_a_lineage_tombstone` and the existing keyring regional settlement and lineage KEK suites.
+- Run `cargo test --locked -p rtdb-log segment_log::tests`, `cargo test --locked -p rtdb-log keeper::tier::tests`, and the focused rtdb-log seat and segment continuity regressions.
+- Run the rtdb-history frame and certificate regressions, rtdb-writer exact-before and single-log idle Beacon regressions, the never-placed differential suite, and the rtdb-shard Home grants and loss regressions.
+- Run the pinned Logkeeper proof and shell bindings for quorum signatures, append and seal cutoffs, and key-home commits.
+- Verify the signed-stamp payload growth with a hosted keeper certificate chain and confirm the key-home policy assertions in the Terraform test environment before deployment.
+- No Cargo, proof, mutation, or Terraform tests were run in this implementation lane.

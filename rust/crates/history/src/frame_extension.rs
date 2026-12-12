@@ -89,7 +89,7 @@ mod tests {
 
     #[test]
     fn aligned_frame_decoder_preserves_offsets_and_refuses_an_extension() {
-        let base = ContinuingHeader {
+        let base = ContinuingHeader { segment: logkeeper_contract::SegmentId(0), idle_rounds: Vec::new(),
             time: ContinuingTime::Untimed,
             coordinates: FrameCoordinates::aligned(17),
             digest: [3; 32],

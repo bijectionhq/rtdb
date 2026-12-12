@@ -40,18 +40,25 @@ pub trait CutExtension: Send + Sync {
 pub struct ClientState {
     pub history: HistoryState,
     frames: &'static dyn FrameExtension,
+    keepers: Option<std::sync::Arc<dyn core::IdentityVerifier>>,
     extension: Option<&'static dyn CutExtension>,
 }
 
 impl Default for ClientState {
     fn default() -> Self {
-        Self { history: HistoryState::default(), frames: &AlignedFrames, extension: None }
+        Self { history: HistoryState::default(), frames: &AlignedFrames, keepers: None, extension: None }
     }
 }
 
 impl ClientState {
     pub fn with_frames(mut self, frames: &'static dyn FrameExtension) -> Self {
         self.frames = frames;
+        self
+    }
+
+    /// Installs the cell keeper verifier required to admit signed idle Beacon evidence.
+    pub fn with_keeper_verifier(mut self, verifier: std::sync::Arc<dyn core::IdentityVerifier>) -> Self {
+        self.keepers = Some(verifier);
         self
     }
 
@@ -529,7 +536,7 @@ pub fn verify_wire(
                 _ => return Err(Invalid::Malformed.anomaly()),
             };
             let tenancy = decode_tenancy_proof(wire)?;
-            core::verify_single_log_owner_cut(&frame, tenancy.as_ref(), database, v, selection, kind, &mut state.history)
+            core::verify_single_log_owner_cut(&frame, tenancy.as_ref(), database, v, selection, kind, &mut state.history, state.keepers.as_deref())
                 .map_err(Invalid::anomaly)
         }
         Opening::CriticalPlaced(_) => {
@@ -662,7 +669,7 @@ pub fn verify_owner_pass_cut(
     if frame.opening.header.system_time().is_some_and(|time| Some(time.0) != cut.time_micros) {
         return Err(Invalid::Judge.anomaly());
     }
-    core::verify_single_log_owner_cut(&frame, None, database, cut.position, selection, &kind, &mut state.history).map_err(Invalid::anomaly)
+    core::verify_single_log_owner_cut(&frame, None, database, cut.position, selection, &kind, &mut state.history, state.keepers.as_deref()).map_err(Invalid::anomaly)
 }
 
 /// The owner rows and placement authenticated immediately before a handoff.
@@ -709,7 +716,7 @@ pub fn verify_handoff_predecessor(
             return Err(Invalid::Judge.anomaly());
         }
         let selection = Selection { tables: Vec::new(), windows: vec![window] };
-        core::verify_single_log_owner_cut(&frame, None, database, after, &selection, &ReadKind::Coverage, &mut state.history)
+        core::verify_single_log_owner_cut(&frame, None, database, after, &selection, &ReadKind::Coverage, &mut state.history, state.keepers.as_deref())
             .map_err(Invalid::anomaly)?
     };
     Ok(Predecessor { rows: verified.rows, owner_windows: verified.owner_windows })
@@ -1110,7 +1117,7 @@ pub fn verify(
 pub fn judge(
     evidence: &CutEvidence, database: [u8; 16], v: u64, selection: &Selection, kind: &ReadKind, state: &mut HistoryState,
 ) -> Result<Verdict> {
-    core::judge(evidence, database, v, selection, kind, state).map_err(Invalid::anomaly)
+    core::judge(evidence, database, v, selection, kind, state, None).map_err(Invalid::anomaly)
 }
 
 #[cfg(test)]

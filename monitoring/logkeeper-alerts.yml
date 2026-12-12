@@ -1,0 +1,12 @@
+groups:
+  - name: rtdb-logkeeper
+    rules:
+      - alert: LogkeeperDirectoryFailures
+        expr: increase(logkeeper_keeper_directory_failures_total[10m]) > 0
+        annotations:
+          summary: Logkeeper could not advance its keeper directory
+      - alert: LogkeeperOwnerHandoffsPending
+        expr: logkeeper_owner_pending_handoffs > 0
+        for: 15m
+        annotations:
+          summary: Logkeeper owner handoffs have remained pending

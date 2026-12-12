@@ -650,6 +650,27 @@ class ShellTests(unittest.TestCase):
              "        } else if work.stage_install().is_some() && grant.fit != WindowFit::Inside {",),
         )
 
+    def test_signed_position_cutover_mutants(self):
+        self.check_rejected_replacements(
+            "exact-before-fence", "a seated decision is seeded only by a nonce-bound round of its segment",
+            "let stamps = self.log.fresh_stamps(&seat.segment()).await?;",
+            ("let stamps = seat.last_append_stamps()?;",),
+        )
+        self.check_rejected_replacements(
+            "n1-idle-floor", "append lower bounds are group minima and fold monotonically",
+            "latest.lo.max(witness.lo)", ("witness.lo",),
+        )
+        self.check_forbidden_replacements(
+            "exact-before-fence", "a decision cannot judge post-append position evidence",
+            "let commit_ts = witnessed.max(witnessed_lo).max(state.commit_ts);",
+            ("let commit_ts = stamps.durable_by(p).map(Timestamp).unwrap_or(witnessed);",),
+        )
+        self.check_rejected_replacements(
+            "terminal-disposal", "only a settled key-home tombstone confirms a lineage retirement",
+            "commit(&path(lineage), Change::Keep).await?.held, Held::Retired",
+            ("read(&path(lineage)).await, Err(Error::Punctured)",),
+        )
+
     def test_r100_ledger_partition_mutants(self):
         for shell, law, original, mutant in (
             ('ledger-partition-follows-place', 'K7 the scoped publisher is the owner of the anchor at the grant predecessor',
@@ -6357,7 +6378,7 @@ class ShellTests(unittest.TestCase):
             ("a decision takes its grant only at the granted position, aligned with the next log position",
              "if *position != grant.version.0 {", "if false {"),
             ("every seated write is witnessed by the keepers",
-             "writer.keeper_time.bounded().await.map(Some)", "Ok(None)"),
+             "writer.keeper_time.witness().await.map(Some)", "Ok(None)"),
             ("a single witnessed write decides at its witnessed grant's frame",
              one, one.replace("grant.frame()", "Frame::at(grant.version)")),
             ("a single witnessed write decides at its witnessed grant's frame",
@@ -6406,7 +6427,7 @@ class ShellTests(unittest.TestCase):
             ("only an appended decision takes the next log position",
              took, took.replace("        Ok(())", "        if let Decision::NotYet { .. } = decision { self.next = next(self.next)?; }\n        Ok(())")),
             ("every write is witnessed by the keepers",
-             "writer.keeper_time.bounded().await.map(Some)",
+             "writer.keeper_time.witness().await.map(Some)",
              "Ok(None)"),
             (one, one_now, one_now.replace("witnessed.lower()", "(self.database.clock)()")),
             (one, one_now, one_now.replace("witnessed.lower()", "witnessed.upper()")),
@@ -23256,7 +23277,7 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements("terminal-disposal", law, original, changes)
 
     def test_terminal_disposal_cannot_substitute_the_local_clock_for_keeper_time(self):
-        witnessed = "self.time.bounded().await.ok().map(|now| Witness { lower: now.lower(), upper: now.upper() })"
+        witnessed = "self.time.witness_scope().await.ok().map(|now| Witness { lower: now.lower(), upper: now.upper() })"
         self.check_rejected_replacements(
             "terminal-disposal", "only a committed disposal or whole-database destroy releases the hold before the time check",
             witnessed, ("Some(Witness { lower: (self.storage.options().clock)(), upper: (self.storage.options().clock)() })",),
@@ -23338,15 +23359,10 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements(shell, law, original, mutants)
 
     def test_terminal_disposal_cannot_treat_a_group_destroy_as_a_database_destroy(self):
-        proof = "Err(keyhome::Error::Destroyed) => Ok(true),"
         self.check_rejected_replacements(
             "terminal-disposal", "only the key home's whole-lineage destruction witnesses a database destroy",
-            proof, ("Err(keyhome::Error::Destroyed | keyhome::Error::Punctured) => Ok(true),",),
-        )
-        self.check_rejected_replacements(
-            "terminal-disposal", "only the key home's whole-lineage destruction witnesses a database destroy",
-            "self.0.keys.lineage_secret(LineageId(founder.into_bytes())).await",
-            ("self.0.keys.lineage_secret(LineageId(database.into_bytes())).await",),
+            "self.0.keys.retired(LineageId(founder.into_bytes())).await",
+            ("self.0.keys.retired(LineageId(database.into_bytes())).await",),
         )
 
     def test_collection_keeps_registered_open_edge_and_cold_birth_roots(self):
@@ -23617,7 +23633,8 @@ class ShellTests(unittest.TestCase):
         law = "only a definite expiry gets a single resend at the same position"
         expired = "Err(WriteError::Definite(Refusal::Expired))"
         self.check_rejected_replacements(
-            shell, law, f"{expired} => {{}}", (f"{expired} | Err(WriteError::Unknown(_)) => {{}}",),
+            shell, law, "if records.iter().all(|record| crate::segment_log::commitment::StoredFrame::bound_segment(&record.bytes).is_none()) => {}",
+            ("=> {}",),
         )
         self.check_rejected_replacements(
             shell, law, "Ok(pending) => pending.await,", ("Ok(pending) => return pending.await,",),
@@ -23796,7 +23813,7 @@ class ShellTests(unittest.TestCase):
 
     def test_disposal_paging_uses_the_keeper_interval_upper_bound(self):
         law = "the disposal incident uses the keeper interval upper bound or pages unwitnessed"
-        comparison = "time.bounded().await.map_or(true, |now| now.upper() >= paging_from)"
+        comparison = "time.witness_scope().await.map_or(true, |now| now.upper() >= paging_from)"
         self.check_rejected_replacements(
             "predicate-erasure", law, comparison,
             (comparison.replace("now.upper()", "now.lower()"), comparison.replace("map_or(true", "map_or(false")),

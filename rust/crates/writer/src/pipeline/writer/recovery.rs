@@ -16,7 +16,7 @@ impl Writes<'_> {
     pub(in crate::pipeline) fn begin_write_recovery(&mut self, error: AttemptError) -> Anomaly {
         // Logkeeper's contract: "Expired: nothing of this batch was appended; retry on a new segment at the same
         // position."
-        let definite = matches!(error, AttemptError::SegmentLog(SegmentLogError::Expired | SegmentLogError::Ended { split: true, .. }) | AttemptError::BeforeAppend(_));
+        let definite = matches!(error, AttemptError::SegmentLog(SegmentLogError::Expired | SegmentLogError::PastEnd { .. } | SegmentLogError::Ended { split: true, .. }) | AttemptError::BeforeAppend(_));
         let expired = matches!(error, AttemptError::SegmentLog(SegmentLogError::Expired));
         let anomaly = match error {
             AttemptError::SegmentLog(

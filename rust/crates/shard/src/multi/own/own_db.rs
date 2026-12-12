@@ -58,7 +58,7 @@ fn archive_source(core: &rtdb_writer::WriterCore) -> rtdb_writer::cut_evidence::
 
 /// The first owner LSN that can still have a retained segment or an archived opening.
 async fn owner_collected_before(source: &rtdb_writer::cut_evidence::ArchiveSource, log: &DatabaseLog) -> Result<Lsn> {
-    let now = rtdb_log::KeeperTime::new(log).bounded().await?;
+    let now = rtdb_log::KeeperTime::new(log).witness().await?;
     let records = CollectionRecords::new(source.store.as_ref());
     let retirements = records.segment_retirements(log.database()).await?
         .into_iter().map(|(_, record)| record).collect();
@@ -162,7 +162,7 @@ impl LogShardDatabases {
     pub(in crate::multi) async fn disposal_settled(&self, log: &DatabaseLog, database: Uuid) -> Result<bool> {
         let records = CollectionRecords::new(self.store.as_ref());
         let Some(settled) = records.disposal_settled(database).await? else { return Ok(false) };
-        let now = rtdb_log::KeeperTime::new(log).bounded().await?;
+        let now = rtdb_log::KeeperTime::new(log).witness().await?;
         Ok(settled.lease_deadline.judge(now) == rtdb_log::Verdict::Past)
     }
 
@@ -586,7 +586,7 @@ impl LogShardDatabases {
 
     /// A `Hot` seal over `log`'s head at `expected`, and the writer it installs, with the fenced segments below it.
     async fn seal_hot(&self, log: DatabaseLog, expected: HeadVersion) -> Result<Won> {
-        let sealed = log.seal(expected, Next::Hot { checkpoint: None }).await.map_err(write_anomaly)?;
+        let sealed = log.seal(expected, Next::Hot { checkpoint: None, last_allowed: None }).await.map_err(write_anomaly)?;
         self.won(log, sealed).await
     }
 
@@ -732,7 +732,11 @@ impl ShardDatabases for LogShardDatabases {
             Head::Hot { .. } => {}
         }
         let durable = match RegisteredRetainedRoot::newest_published(self.store.as_ref(), lost).await? {
-            Some(registered) => Some(self.owner_checkpoint(registered).await?.0),
+            Some(registered) => {
+                let checkpoint = self.owner_checkpoint(registered).await?.0;
+                let stamps = log.checkpoint_stamps(&checkpoint).await;
+                Some((checkpoint, stamps))
+            }
             None => {
                 self.require_empty_owner(&log, &current).await?;
                 None

@@ -242,7 +242,7 @@ impl Authority {
                 return Sending::Busy(batch);
             }
             Err(error) => {
-                if matches!(error, SegmentLogError::Expired | SegmentLogError::TooLarge { .. } | SegmentLogError::Full) {
+                if matches!(error, SegmentLogError::Expired | SegmentLogError::PastEnd { .. } | SegmentLogError::TooLarge { .. } | SegmentLogError::Full) {
                     if let Some(ticket) = ticket { ticket.unsent(); }
                 }
                 return Sending::Refused(AttemptError::SegmentLog(error), batch);
@@ -258,7 +258,7 @@ impl Authority {
                 }
                 Err(AppendFailure::Unknown(error)) => return Err(AppendFailed::Unknown(AttemptError::SegmentLog(error))),
             };
-            let upper = witnessed.map_or(Timestamp::MAX, |witness| Timestamp(witness.hi));
+            let upper = witnessed.map_or(Timestamp::MAX, |witness| witness.time_floor().map_or(Timestamp::MAX, Timestamp));
             batch.acknowledge(head, upper)
         };
         Sending::Sent(Sent { holds, landed: Box::pin(landed) })
@@ -359,7 +359,7 @@ impl Writes<'_> {
         let stream = self.database.state().stream;
         let mut anchors = Vec::new();
         for write in &writes {
-            anchors.extend(write.entry.witnessed.iter().map(|folded| Anchor::Witnessed(Timestamp(folded.witness.lo))));
+            anchors.extend(write.entry.witnessed.iter().map(|folded| Anchor::Witnessed(Timestamp(folded.interval().lo))));
             let version = stream.version(write.at)?.0;
             anchors.extend(control_anchors(&write.entry.record, &write.entry.sections, version));
         }

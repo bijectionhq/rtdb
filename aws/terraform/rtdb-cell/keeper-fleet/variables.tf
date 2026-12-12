@@ -163,22 +163,19 @@ variable "registers_bucket_name" {
 }
 
 variable "advance_directory" {
-  description = "Application pools served by the signed owner-feed directory and the cell clock drift bound in milliseconds."
+  description = "Application pools served by the signed owner-feed directory."
   type = object({
-    pools    = set(string)
-    drift_ms = number
+    pools = set(string)
   })
   default = null
 
   validation {
     condition = var.advance_directory == null ? true : (
       length(var.advance_directory.pools) > 0 &&
-      var.advance_directory.drift_ms >= 0 &&
-      floor(var.advance_directory.drift_ms) == var.advance_directory.drift_ms &&
       alltrue([for pool in var.advance_directory.pools :
         can(regex("^[A-Za-z0-9._-]{1,63}$", pool)) && !contains([".", "..", "keepers", "control"], pool)
       ])
     )
-    error_message = "Use configured application pool names and a whole, nonnegative drift_ms."
+    error_message = "Use configured application pool names."
   }
 }

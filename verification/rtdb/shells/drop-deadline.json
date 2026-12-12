@@ -88,7 +88,7 @@
         "rust/crates/erasure/src/passes/erasure.rs"
       ],
       "require": {
-        "the paging margin uses the widened upper bound and pages without a witness": "let\\s+margin\\s+=\\s+i64::try_from\\(DEADLINE_MARGIN\\.as_micros\\(\\)\\)\\.unwrap_or\\(i64::MAX\\);\\s+let\\s+paging_from\\s+=\\s+Timestamp\\(erase_by\\.0\\.saturating_sub\\(margin\\)\\);\\s+time\\.bounded\\(\\)\\.await\\.map_or\\(true,\\s+\\|now\\|\\s+now\\.upper\\(\\)\\s+>=\\s+paging_from\\)"
+        "the paging margin uses the widened upper bound and pages without a witness": "let\\s+margin\\s+=\\s+i64::try_from\\(DEADLINE_MARGIN\\.as_micros\\(\\)\\)\\.unwrap_or\\(i64::MAX\\);\\s+let\\s+paging_from\\s+=\\s+Timestamp\\(erase_by\\.0\\.saturating_sub\\(margin\\)\\);\\s+time\\.witness_scope\\(\\)\\.await\\.map_or\\(true,\\s+\\|now\\|\\s+now\\.upper\\(\\)\\s+>=\\s+paging_from\\)"
       }
     },
     {

@@ -6,6 +6,9 @@
 -- A text sample without corrections omits the corrections field and restores an empty list.
 -- History subsystem: positions, cuts, log fold, recovery (image capture, install, cursor, base selection),
 -- restore chains, derived-salt openings, signed births, and intra-database shard stream coordinates.
+-- A log opening binds the segment identifier as part of the signed frame header.
+-- A single-log owner page that presents an idle Beacon as its time evidence verifies the signed keeper positions against their segment headers and the trusted cell identities.
+-- The Beacon time is the maximum of the minimum keeper times of its signed rounds.
 -- The shard records that fold into the head (global metadata, placement) are specified in shard.allium.
 -- Imports neither log nor storage; restorable_floor and head enter selection as parameters.
 -- The history kernel supplies fork selection, feed pin policy and physical erasure time bounds to both the durable fold and the portable typed engine.

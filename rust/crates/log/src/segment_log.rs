@@ -9,7 +9,7 @@ use std::{fmt, future::Future};
 
 use bytes::Bytes;
 use logkeeper_contract::{
-    BatchSeal, Fresh, Lsn, Record as KeeperRecord, Refusal, SegmentRef, TimeWitness, Unknown, UnknownCause,
+    BatchSeal, Fresh, Lsn, Record as KeeperRecord, Refusal, SegmentRef, Stamps, Unknown, UnknownCause,
     WriteError, WriteResult,
 };
 use rtdb_history::frame_header::{
@@ -99,6 +99,8 @@ pub enum SegmentLogError {
     Trimmed { base: Lsn },
     TooLarge { max: usize },
     Full,
+    /// A definite cutoff refusal. A seal includes the recovered end.
+    PastEnd { last_allowed: Lsn, end: Option<Lsn> },
     /// Definite: nothing was accepted.
     Unauthorized,
     /// The caller's authenticated scope does not admit the requested log operation.
@@ -265,12 +267,12 @@ pub struct Entry<R> {
 /// A fresh checked keeper round for one database's idle Beacon.
 pub struct IdleTimeSample {
     database: uuid::Uuid,
-    witness: TimeWitness,
+    stamps: Stamps,
 }
 
 impl IdleTimeSample {
     pub fn lower(&self) -> rtdb_value::timestamp::Timestamp {
-        rtdb_value::timestamp::Timestamp(self.witness.lo)
+        rtdb_value::timestamp::Timestamp(self.stamps.stamps.iter().map(|stamp| stamp.at_us).min().expect("a checked stamp quorum"))
     }
 }
 
@@ -292,7 +294,7 @@ pub struct PreparedPlain {
 impl PreparedPlain {
     fn new(epoch: WriterEpoch, record: &[u8], witnessed: Vec<crate::FoldedWitness>) -> Result<Self> {
         let record = pack_record(record)?;
-        let bytes = encode_entry(epoch.0, &witnessed, &record);
+        let bytes = encode_entry(epoch.0, &witnessed, &record)?;
         Ok(Self { bytes, witnessed })
     }
 
@@ -612,8 +614,27 @@ impl SegmentLog {
     /// Samples the seated log's keepers for an on-demand Beacon.
     pub async fn sample_idle_time(&self) -> Result<IdleTimeSample> {
         let seat = self.seated_on().map_err(segment_log_error)?;
-        let witness = crate::KeeperTime::new(&seat.log).checked_round(crate::time::fresh_nonce()).await?;
-        Ok(IdleTimeSample { database: self.database, witness })
+        let segment = seat.segment();
+        let stamps = seat.log.fresh_stamps(&segment).await?;
+        let mut chains = std::collections::BTreeMap::new();
+        chains.insert(segment.genesis.predecessor_end(), logkeeper_contract::chain_base(segment.id));
+        for stamp in &stamps.stamps {
+            let chain = match chains.get(&stamp.accepted) {
+                Some(chain) => *chain,
+                None => {
+                    let seal = seat.writer.committed_seal(stamp.accepted).await.map_err(crate::time::unwitnessed)?;
+                    if seal.last != stamp.accepted || !seal.verifies_batch(&segment.genesis.header()) {
+                        return Err(invalid_entry());
+                    }
+                    chains.insert(stamp.accepted, seal.chain);
+                    seal.chain
+                }
+            };
+            if chain != stamp.chain {
+                return Err(invalid_entry());
+            }
+        }
+        Ok(IdleTimeSample { database: self.database, stamps })
     }
 
     /// Seals a Beacon's checked time together with every unabsorbed append witness.
@@ -622,14 +643,21 @@ impl SegmentLog {
         record: &[u8], tenancy: Option<rtdb_history::frame_header::TenancyCommitment>, sample: IdleTimeSample,
     ) -> Result<PreparedFrame> {
         let seat = self.seated_on().map_err(segment_log_error)?;
-        if sample.database != self.database || self.placed() {
+        if sample.database != self.database || sample.stamps.segment != seat.segment().id || self.placed() {
             return Err(crate::no_writer());
         }
         let mut witnessed = seat.witnessed.unfolded(at);
-        witnessed.push(crate::FoldedWitness { through: at, witness: sample.witness });
-        let lo = witnessed.iter().map(|folded| folded.witness.lo).max().expect("the Beacon carries its sample");
-        let header = HeaderInput::Continuing { time: ContinuingTime::Idle(rtdb_value::timestamp::Timestamp(lo)), placed: false,
-            control: None, tenancy };
+        witnessed.push(crate::FoldedWitness { through: at, stamps: sample.stamps });
+        let lo = witnessed.iter().map(|folded| folded.interval().lo).max().expect("the Beacon carries its sample");
+        let stand = seat.stand();
+        let rounds = witnessed.iter().map(|folded| {
+            let segment = std::iter::once(&stand.segment).chain(stand.tail.iter())
+                .find(|segment| segment.id == folded.stamps.segment).ok_or_else(crate::no_writer)?;
+            Ok(rtdb_history::frame_header::IdleRound {
+                through: folded.through, segment: segment.genesis.header(), stamps: folded.stamps.clone(),
+            })
+        }).collect::<Result<Vec<_>>>()?;
+        let header = HeaderInput::Idle { time: rtdb_value::timestamp::Timestamp(lo), rounds, tenancy };
         let plain = PreparedPlain::new(epoch, record, witnessed)?;
         self.seal_plain(at, coordinates, plain, false, header).await
     }
@@ -662,6 +690,9 @@ impl SegmentLog {
         use commitment::SealHeader;
 
         let protection = self.protection.as_ref().ok_or_else(crate::no_writer)?;
+        let seat = self.seated_on().map_err(segment_log_error)?;
+        let genesis = seat.segment().genesis;
+        let segment = genesis.id();
         let address = coordinates.address(lsn)?;
         let (opening, ciphertext, restore_opening) = match header {
             HeaderInput::Genesis { birth, filter, tenancy } => {
@@ -677,18 +708,27 @@ impl SegmentLog {
                     if birth.filter_digest() != derived {
                         return Err(crate::seal_pack::malformed());
                     }
-                    Ok(FrameHeader::Genesis { tenancy, birth, coordinates, digest })
+                    Ok(FrameHeader::Genesis { segment, tenancy, birth, coordinates, digest })
                 };
                 protection.seal(lsn, address, SealHeader::Genesis { filter, encode: &encode }, plain.bytes()).await?
             }
+            HeaderInput::Idle { time, rounds, tenancy } => {
+                let encode = |digest| {
+                    let header = FrameHeader::Continuing(ContinuingHeader { segment, idle_rounds: rounds.clone(),
+                        time: ContinuingTime::Idle(time), coordinates, digest, placed: false, commitment: None, tenancy });
+                    header.checked_idle_witness(&genesis.header(), lsn, seat.log.verifier.as_ref()).ok_or_else(invalid_entry)?;
+                    Ok(header)
+                };
+                protection.seal(lsn, address, SealHeader::Continuing(&encode), plain.bytes()).await?
+            }
             HeaderInput::Continuing { time, placed, control, tenancy } => {
-                let encode = |digest| Ok(FrameHeader::Continuing(ContinuingHeader {
+                let encode = |digest| Ok(FrameHeader::Continuing(ContinuingHeader { segment, idle_rounds: Vec::new(),
                     tenancy, time, coordinates, digest, placed, commitment: control.map(HeaderCommitment::Control),
                 }));
                 protection.seal(lsn, address, SealHeader::Continuing(&encode), plain.bytes()).await?
             }
             HeaderInput::Restored { fields, placed, tenancy } => {
-                let encode = |digest, restore| Ok(FrameHeader::Continuing(ContinuingHeader {
+                let encode = |digest, restore| Ok(FrameHeader::Continuing(ContinuingHeader { segment, idle_rounds: Vec::new(),
                     tenancy, time: ContinuingTime::Untimed, coordinates, digest, placed,
                     commitment: Some(HeaderCommitment::Restore(restore)),
                 }));
@@ -722,6 +762,12 @@ impl SegmentLog {
         let fault = || self.commitment_fault(segment, at, batch.seal);
         let Ok(frame) = commitment::StoredFrame::decode(&record.bytes) else { return Err(fault().await); };
         if commitment::verify_opening(segment, at, record, batch).is_err() { return Err(fault().await); }
+        if frame.opening.header.idle_witness().is_some() {
+            let seat = self.seated_on()?;
+            if frame.opening.header.checked_idle_witness(&segment.genesis.header(), at, seat.log.verifier.as_ref()).is_none() {
+                return Err(SegmentLogError::Corrupted);
+            }
+        }
         let protection = self.protection.as_ref().ok_or(SegmentLogError::Corrupted)?;
         let plain = match protection.open(at, &frame.opening, &record.plain_commit, frame.ciphertext).await {
             Ok(Some(plain)) => plain,
@@ -766,11 +812,10 @@ impl SegmentLog {
         self.append_witnessed(records).await.map(|(head, _)| head)
     }
 
-    /// As `append`, with the interval the keepers witnessed at it: across its groups, the least `lo` and the greatest
-    /// `hi`, so `hi` bounds the instant the last of them was acknowledged.
+    /// As `append`, with the signed positions of its final group.
     pub async fn append_witnessed(
         &self, records: Vec<(Lsn, KeeperRecord)>,
-    ) -> SegmentLogResult<(Lsn, Option<TimeWitness>)> {
+    ) -> SegmentLogResult<(Lsn, Option<Stamps>)> {
         loop {
             match self.send(records.clone(), AppendKind::Other).await? {
                 Claim::Sent(pending) => return pending.await.map_err(AppendFailure::into_error),
@@ -874,7 +919,7 @@ pub enum Claim {
 pub struct SegmentPending {
     last: Lsn,
     holds: bool,
-    outcome: std::pin::Pin<Box<dyn Future<Output = std::result::Result<(Lsn, Option<TimeWitness>), AppendFailure>> + Send>>,
+    outcome: std::pin::Pin<Box<dyn Future<Output = std::result::Result<(Lsn, Option<Stamps>), AppendFailure>> + Send>>,
 }
 
 impl SegmentPending {
@@ -887,7 +932,7 @@ impl SegmentPending {
 }
 
 impl Future for SegmentPending {
-    type Output = std::result::Result<(Lsn, Option<TimeWitness>), AppendFailure>;
+    type Output = std::result::Result<(Lsn, Option<Stamps>), AppendFailure>;
 
     fn poll(mut self: std::pin::Pin<&mut Self>, cx: &mut std::task::Context<'_>) -> std::task::Poll<Self::Output> {
         self.outcome.as_mut().poll(cx)
@@ -933,7 +978,7 @@ impl AppendFailure {
 #[derive(Default)]
 struct Landed {
     head: Option<Lsn>,
-    witnessed: Option<TimeWitness>,
+    witnessed: Option<Stamps>,
 }
 
 impl Landed {
@@ -948,16 +993,14 @@ impl Landed {
             Err(error) => return Err(AppendFailure::Unknown(write_error(error))),
         };
         time.committed(at, appended.end);
-        time.witnessed(appended.end, appended.witnessed.clone());
-        self.witnessed = Some(match self.witnessed.take() {
-            None => appended.witnessed,
-            Some(mut across) => {
-                across.lo = across.lo.min(appended.witnessed.lo);
-                across.hi = across.hi.max(appended.witnessed.hi);
-                across.acks.extend(appended.witnessed.acks);
-                across
-            }
-        });
+        let through = appended.end;
+        if appended.stamps.stamps.iter().any(|stamp| stamp.accepted < through || stamp.accepted == through && stamp.chain != appended.chain)
+            || appended.stamps.keepers() < logkeeper_contract::QUORUM
+        {
+            return Err(AppendFailure::Unknown(SegmentLogError::Corrupted));
+        }
+        time.witnessed(through, appended.stamps.clone());
+        self.witnessed = Some(appended.stamps);
         self.head = Some(appended.end);
         if appended.end != expected {
             return Err(AppendFailure::Unknown(SegmentLogError::Unavailable));
@@ -965,7 +1008,7 @@ impl Landed {
         Ok(())
     }
 
-    fn into_head(self) -> std::result::Result<(Lsn, Option<TimeWitness>), AppendFailure> {
+    fn into_head(self) -> std::result::Result<(Lsn, Option<Stamps>), AppendFailure> {
         let head = self.head.ok_or(AppendFailure::Unknown(SegmentLogError::Unavailable))?;
         Ok((head, self.witnessed))
     }
@@ -1015,6 +1058,7 @@ pub fn log_error(error: Refusal) -> SegmentLogError {
         Refusal::TooLarge { max } => SegmentLogError::TooLarge { max },
         Refusal::MemoTooLarge { .. } => SegmentLogError::TooLarge { max: logkeeper_contract::MAX_TERMINAL_MEMO },
         Refusal::Full => SegmentLogError::Full,
+        Refusal::PastEnd { last_allowed, end } => SegmentLogError::PastEnd { last_allowed, end },
         Refusal::Malformed => SegmentLogError::Malformed,
         Refusal::Corrupted | Refusal::InvalidSegmentKey => SegmentLogError::Corrupted,
         Refusal::Equivocated { held, sent } => SegmentLogError::Equivocated { held: held.map(|held| *held), sent: *sent },
@@ -1059,59 +1103,54 @@ pub fn write_error(error: WriteError) -> SegmentLogError {
     }
 }
 
-/// The plaintext of a log entry: the writer epoch, the count of folded witnesses and each one's `through`, `lo`, `hi`, ack count and each ack's
-/// keeper and time, then the record.
-fn encode_entry(epoch: u64, witnessed: &[crate::FoldedWitness], record: &[u8]) -> Vec<u8> {
-    let witnessed = &witnessed[..witnessed.len().min(usize::from(u8::MAX))];
-    let header: usize = witnessed.iter().map(|folded| 25 + 24 * folded.witness.acks.len().min(usize::from(u8::MAX))).sum();
-    let mut bytes = Vec::with_capacity(9 + header + record.len());
+/// Entry framing v2 carries each signed stamp group at its original position.
+const ENTRY_FORMAT: &[u8] = b"RTE\x02";
+
+fn encode_entry(epoch: u64, witnessed: &[crate::FoldedWitness], record: &[u8]) -> Result<Vec<u8>> {
+    let count = u32::try_from(witnessed.len()).map_err(|_| invalid_entry())?;
+    let mut bytes = ENTRY_FORMAT.to_vec();
     bytes.extend_from_slice(&epoch.to_be_bytes());
-    bytes.push(witnessed.len() as u8);
-    for crate::FoldedWitness { through, witness } in witnessed {
-        bytes.extend_from_slice(&through.0.to_be_bytes());
-        bytes.extend_from_slice(&witness.lo.to_be_bytes());
-        bytes.extend_from_slice(&witness.hi.to_be_bytes());
-        let acks = &witness.acks[..witness.acks.len().min(usize::from(u8::MAX))];
-        bytes.push(acks.len() as u8);
-        for (keeper, at) in acks {
-            bytes.extend_from_slice(&keeper.0.to_be_bytes());
-            bytes.extend_from_slice(&at.to_be_bytes());
-        }
+    bytes.extend_from_slice(&count.to_be_bytes());
+    for folded in witnessed {
+        bytes.extend_from_slice(&folded.through.0.to_be_bytes());
+        let mut stamps = Vec::new();
+        folded.stamps.put(&mut stamps);
+        let len = u32::try_from(stamps.len()).map_err(|_| invalid_entry())?;
+        bytes.extend_from_slice(&len.to_be_bytes());
+        bytes.extend_from_slice(&stamps);
     }
     bytes.extend_from_slice(record);
-    bytes
+    Ok(bytes)
+}
+
+fn invalid_entry() -> Anomaly {
+    Anomaly::from_code(crate::errors::LOG_ENTRY, "A log entry's header is malformed")
 }
 
 fn decode_entry(bytes: &[u8]) -> Result<(u64, Vec<crate::FoldedWitness>, &[u8])> {
-    use logkeeper_contract::{KeeperId, TimeWitness};
-    let malformed = || Anomaly::from_code(crate::errors::LOG_ENTRY, "A log entry's header is malformed");
-    let (epoch, rest) = bytes.split_first_chunk::<8>()
-        .ok_or_else(|| Anomaly::from_code(crate::errors::LOG_ENTRY, "A log entry has no writer epoch"))?;
-    let (count, mut rest) = rest.split_first().ok_or_else(malformed)?;
-    let chunk8 = |rest: &mut &[u8]| -> Result<[u8; 8]> {
-        let (value, tail) = rest.split_first_chunk::<8>().ok_or_else(malformed)?;
-        *rest = tail;
+    fn take<const N: usize>(bytes: &mut &[u8]) -> Result<[u8; N]> {
+        let (value, rest) = bytes.split_first_chunk().ok_or_else(invalid_entry)?;
+        *bytes = rest;
         Ok(*value)
-    };
-    let mut witnessed = Vec::with_capacity(usize::from(*count));
-    for _ in 0..*count {
-        let through = Lsn(u64::from_be_bytes(chunk8(&mut rest)?));
-        let lo = i64::from_be_bytes(chunk8(&mut rest)?);
-        let hi = i64::from_be_bytes(chunk8(&mut rest)?);
-        let (acks_count, tail) = rest.split_first().ok_or_else(malformed)?;
-        rest = tail;
-        let mut acks = Vec::with_capacity(usize::from(*acks_count));
-        for _ in 0..*acks_count {
-            let (keeper, tail) = rest.split_first_chunk::<16>().ok_or_else(malformed)?;
-            rest = tail;
-            acks.push((KeeperId(u128::from_be_bytes(*keeper)), i64::from_be_bytes(chunk8(&mut rest)?)));
-        }
-        if lo > hi {
-            return Err(malformed());
-        }
-        witnessed.push(crate::FoldedWitness { through, witness: TimeWitness { lo, hi, acks } });
     }
-    Ok((u64::from_be_bytes(*epoch), witnessed, rest))
+
+    let mut rest = bytes.strip_prefix(ENTRY_FORMAT).ok_or_else(invalid_entry)?;
+    let epoch = u64::from_be_bytes(take(&mut rest)?);
+    let count = u32::from_be_bytes(take(&mut rest)?) as usize;
+    if count > rest.len() / 12 {
+        return Err(invalid_entry());
+    }
+    let mut witnessed = Vec::with_capacity(count);
+    for _ in 0..count {
+        let through = Lsn(u64::from_be_bytes(take(&mut rest)?));
+        let length = u32::from_be_bytes(take(&mut rest)?) as usize;
+        let (stamps, tail) = rest.split_at_checked(length).ok_or_else(invalid_entry)?;
+        let stamps = Stamps::decode(stamps).filter(|stamps| stamps.keepers() >= logkeeper_contract::QUORUM)
+            .ok_or_else(invalid_entry)?;
+        witnessed.push(crate::FoldedWitness { through, stamps });
+        rest = tail;
+    }
+    Ok((epoch, witnessed, rest))
 }
 
 /// The entry `bytes` as [`SegmentLog::frame`] laid it out.
@@ -1192,6 +1231,7 @@ pub fn segment_log_error(error: SegmentLogError) -> Anomaly {
     let code = match error {
         SegmentLogError::Fenced | SegmentLogError::Unauthorized => crate::errors::WRITER_FENCED,
         SegmentLogError::NotInScope => crate::errors::LOG_SCOPE,
+        SegmentLogError::PastEnd { .. } => crate::errors::REFUSED_CONFLICT,
         SegmentLogError::Expired => crate::errors::SEGMENT_EXPIRED,
         SegmentLogError::Ended { split: true, .. } => return Anomaly::ended(),
         SegmentLogError::Ended { split: false, .. } => crate::errors::DATABASE_ENDED,
@@ -1271,20 +1311,28 @@ mod tests {
 
     #[test]
     fn an_entry_carries_its_writer_epoch_ahead_of_the_record() {
-        let encoded = encode_entry(7, &[], b"record");
+        let encoded = encode_entry(7, &[], b"record").unwrap();
         assert_eq!(decode_entry(&encoded).unwrap(), (7, Vec::new(), &b"record"[..]));
         assert!(decode_entry(&encoded[..7]).is_err());
     }
 
     #[test]
-    fn an_entry_folds_each_witnessed_interval_with_its_position_and_acks_into_its_header() {
-        use logkeeper_contract::{KeeperId, TimeWitness};
+    fn an_entry_folds_signed_positions_without_merging_append_groups() {
+        use crate::signed_time::test_stamps;
         let witnessed = vec![
-            crate::FoldedWitness { through: Lsn(3), witness: TimeWitness { lo: 700, hi: 1_000, acks: vec![(KeeperId(1), 1_000), (KeeperId(2), 700)] } },
-            crate::FoldedWitness { through: Lsn(5), witness: TimeWitness { lo: 1_100, hi: 1_100, acks: vec![(KeeperId(3), 1_100)] } },
+            crate::FoldedWitness { through: Lsn(3), stamps: test_stamps(Lsn(3), 700, 1_000) },
+            crate::FoldedWitness { through: Lsn(5), stamps: test_stamps(Lsn(5), 1_100, 1_550) },
         ];
-        let encoded = encode_entry(7, &witnessed, b"record");
+        let encoded = encode_entry(7, &witnessed, b"record").unwrap();
         assert_eq!(decode_entry(&encoded).unwrap(), (7, witnessed, &b"record"[..]));
+        let mut stamp_bytes = Vec::new();
+        test_stamps(Lsn(3), 700, 1_000).put(&mut stamp_bytes);
+        let mut second_stamp_bytes = Vec::new();
+        test_stamps(Lsn(5), 1_100, 1_550).put(&mut second_stamp_bytes);
+        let empty = encode_entry(7, &[], b"record").unwrap();
+        assert_eq!(encoded.len() - empty.len(), 2 * (8 + 4) + stamp_bytes.len() + second_stamp_bytes.len());
+        let old_ack_entry_bytes = 9 + 2 * (8 + 8 + 8 + 1 + 2 * (16 + 8)) + b"record".len();
+        assert!(encoded.len() > old_ack_entry_bytes);
         assert!(decode_entry(&encoded[..20]).is_err());
     }
 }

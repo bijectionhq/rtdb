@@ -779,7 +779,6 @@ impl DeadlineWriter {
             let frames = &records[group];
             let (at, upper) = self.append_group(frame_edits, frames, kind).await
                 .map_err(|error| if landed.is_some() { error.after_prefix() } else { error })?;
-            let upper = landed.map_or(upper, |(_, previous): (Lsn, Timestamp)| previous.max(upper));
             landed = Some((at, upper));
         }
         landed.ok_or_else(|| DeadlineAppendFailure::Unsent(AttemptError::BeforeAppend(invalid_frame())))
@@ -790,7 +789,6 @@ impl DeadlineWriter {
     ) -> std::result::Result<(Lsn, Timestamp), DeadlineAppendFailure> {
         let at = records[0].0;
         let expected = records[records.len() - 1].0;
-        let mut rolled = false;
         loop {
             self.seat.writer.ready().await;
             let segment = self.seat.segment().id;
@@ -805,8 +803,8 @@ impl DeadlineWriter {
             match outcome {
                 Ok(ack) => {
                     self.seat.witnessed.committed(at, ack.end);
-                    let upper = Timestamp(ack.witnessed.hi);
-                    self.seat.witnessed.witnessed(ack.end, ack.witnessed);
+                    let upper = ack.stamps.time_floor().map_or(Timestamp::MAX, Timestamp);
+                    self.seat.witnessed.witnessed(ack.end, ack.stamps);
                     if ack.end != expected {
                         return Err(DeadlineAppendFailure::Unknown(AttemptError::SegmentLog(SegmentLogError::Unavailable)));
                     }
@@ -823,11 +821,6 @@ impl DeadlineWriter {
                         }
                         match error {
                             WriteError::Definite(Refusal::Busy) => continue,
-                            WriteError::Definite(Refusal::Expired) if !rolled => {
-                                self.seat.writer.roll(segment, None).await.map_err(DeadlineAppendFailure::from_write)?;
-                                rolled = true;
-                                continue;
-                            }
                             _ => {}
                         }
                     }

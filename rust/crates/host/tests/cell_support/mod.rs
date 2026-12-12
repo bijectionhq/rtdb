@@ -556,7 +556,7 @@ impl Cell {
             logkeeper::KeeperSet::new(self.keepers.members()), cell.clone(), DomainId::new(DOMAIN).unwrap(), pool.clone(), LogConfig::new(Q),
             self.keepers.identities(), Arc::new(logkeeper_contract::NoRoots),
         ).map_err(|error| Anomaly::from_code(WITNESS_2, error))?;
-        let witnessed = log.witness(&logkeeper_contract::Scope { cell, pool }, nonce()).await
+        let witnessed = log.witness(&logkeeper_contract::Scope { cell, pool }).await
             .map_err(|error| Anomaly::from_code(WITNESS, format!("{error:?}")))?;
         Ok(witnessed.time)
     }
@@ -1353,12 +1353,6 @@ pub fn rfc3339(micros: i64) -> String {
 }
 
 /// A fresh 32-byte nonce.
-fn nonce() -> [u8; 32] {
-    let mut nonce = [0; 32];
-    nonce[..16].copy_from_slice(uuid::Uuid::new_v4().as_bytes());
-    nonce[16..].copy_from_slice(uuid::Uuid::new_v4().as_bytes());
-    nonce
-}
 
 /// The wall clock in microseconds: the clock the databases stamp system time with.
 pub fn now_micros() -> i64 { chrono::Utc::now().timestamp_micros() }

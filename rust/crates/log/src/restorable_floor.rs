@@ -47,7 +47,7 @@ impl DatabaseLog {
             return Err(Refusal::Ended { current: Box::new(head.clone()) }.into());
         }
         let mut annex = HeadAnnex::decode(&head.annex).ok_or(Refusal::Corrupted)?;
-        let now = crate::KeeperTime::new(self).bounded().await.map_err(|_| Refusal::Unreachable)?;
+        let now = crate::KeeperTime::new(self).witness().await.map_err(|_| Refusal::Unreachable)?;
         if record_release(&mut annex, candidate, now)? {
             let committed = self.heads.set_annex(&self.db, head.version, annex.encode()).await?;
             return Ok(RetainedHistory::from_head(&committed)?);

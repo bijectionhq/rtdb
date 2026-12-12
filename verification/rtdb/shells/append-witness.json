@@ -5,7 +5,7 @@
         "rust/crates/log/src/segment_log.rs"
       ],
       "require": {
-        "the placed append updates the witness at the acknowledged end and checks that end": "let expected = pending\\.last\\(\\);\\s*let at = pending\\.at\\(\\);\\s*landed\\.group\\(&witnessed, at, expected, pending\\.await\\)\\?;(?s:.*?)let expected = Lsn\\(at\\.0 \\+ group\\.len\\(\\) as u64 - 1\\);\\s*landed\\.group\\(&witnessed, at, expected, writer\\.append\\(at, group, kind\\)\\.await\\)\\?;(?s:.*?)fn group\\((?s:.*?)time\\.committed\\(at,\\s*appended\\.end\\);\\s*time\\.witnessed\\(appended\\.end,\\s*appended\\.witnessed\\.clone\\(\\)\\);(?s:.*?)self\\.head\\s*=\\s*Some\\(appended\\.end\\);\\s*if\\s+appended\\.end\\s*!=\\s*expected\\s*\\{\\s*return\\s+Err\\(AppendFailure::Unknown\\(SegmentLogError::Unavailable\\)\\);\\s*\\}"
+        "the placed append updates the witness at the acknowledged end and checks that end": "let expected = pending\\.last\\(\\);\\s*let at = pending\\.at\\(\\);\\s*landed\\.group\\(&witnessed, at, expected, pending\\.await\\)\\?;(?s:.*?)let expected = Lsn\\(at\\.0 \\+ group\\.len\\(\\) as u64 - 1\\);\\s*landed\\.group\\(&witnessed, at, expected, writer\\.append\\(at, group, kind\\)\\.await\\)\\?;(?s:.*?)fn group\\((?s:.*?)time\\.committed\\(at,\\s*appended\\.end\\);\\s*[\\s\\S]*?time\\.witnessed\\(through,\\s*appended\\.stamps\\.clone\\(\\)\\);\\s*self\\.witnessed = Some\\(appended\\.stamps\\);(?s:.*?)self\\.head\\s*=\\s*Some\\(appended\\.end\\);\\s*if\\s+appended\\.end\\s*!=\\s*expected\\s*\\{\\s*return\\s+Err\\(AppendFailure::Unknown\\(SegmentLogError::Unavailable\\)\\);\\s*\\}"
       }
     },
     {
@@ -13,7 +13,7 @@
         "rust/crates/writer/src/pipeline/writer/append.rs"
       ],
       "require": {
-        "the append upper bound comes from the keepers or fails closed": "let\\s+\\(head,\\s*witnessed\\)\\s+=\\s+match\\s+pending\\.await\\s*\\{\\s*Ok\\(landed\\)\\s*=>\\s*landed,(?s:.*?)\\};\\s*let\\ upper\\ =\\ witnessed\\.map_or\\(Timestamp::MAX,\\ \\|witness\\|\\ Timestamp\\(witness\\.hi\\)\\);\\s*batch\\.acknowledge\\(head,\\ upper\\)"
+        "the append upper bound comes from the keepers or fails closed": "let\\s+\\(head,\\s*witnessed\\)\\s+=\\s+match\\s+pending\\.await\\s*\\{\\s*Ok\\(landed\\)\\s*=>\\s*landed,(?s:.*?)\\};\\s*let\\ upper\\ =\\ witnessed\\.map_or\\(Timestamp::MAX,\\ \\|witness\\|\\ witness\\.time_floor\\(\\)\\.map_or\\(Timestamp::MAX, Timestamp\\)\\);\\s*batch\\.acknowledge\\(head,\\ upper\\)"
       }
     },
     {
@@ -21,8 +21,8 @@
         "rust/crates/writer/src/pipeline/writer/row_deadlines.rs"
       ],
       "require": {
-        "a reserved keeper group updates its own acknowledged witness and checks the end": "Ok\\(ack\\)\\ =>\\ \\{\\s*self\\.seat\\.witnessed\\.committed\\(at,\\ ack\\.end\\);\\s*let\\ upper\\ =\\ Timestamp\\(ack\\.witnessed\\.hi\\);\\s*self\\.seat\\.witnessed\\.witnessed\\(ack\\.end,\\ ack\\.witnessed\\);\\s*if\\ ack\\.end\\ !=\\ expected\\ \\{\\s*return\\ Err\\(DeadlineAppendFailure::Unknown\\(AttemptError::SegmentLog\\(SegmentLogError::Unavailable\\)\\)\\);\\s*\\}",
-        "the upper bound of a reserved writer group covers every acknowledged keeper group": "let\\ upper\\ =\\ landed\\.map_or\\(upper,\\ \\|\\(_,\\ previous\\):\\ \\(Lsn,\\ Timestamp\\)\\|\\ previous\\.max\\(upper\\)\\);"
+        "a reserved keeper group updates its own acknowledged witness and checks the end": "Ok\\(ack\\)\\ =>\\ \\{\\s*self\\.seat\\.witnessed\\.committed\\(at,\\ ack\\.end\\);\\s*let\\ upper\\ =\\ ack\\.stamps\\.time_floor\\(\\)\\.map_or\\(Timestamp::MAX, Timestamp\\);\\s*self\\.seat\\.witnessed\\.witnessed\\(ack\\.end,\\ ack\\.stamps\\);\\s*if\\ ack\\.end\\ !=\\ expected\\ \\{\\s*return\\ Err\\(DeadlineAppendFailure::Unknown\\(AttemptError::SegmentLog\\(SegmentLogError::Unavailable\\)\\)\\);\\s*\\}",
+        "the upper bound of a reserved writer group covers every acknowledged keeper group": "let \\(at, upper\\) = self\\.append_group\\(frame_edits, frames, kind\\)\\.await\\s*\\.map_err\\(\\|error\\| if landed\\.is_some\\(\\) \\{ error\\.after_prefix\\(\\) \\} else \\{ error \\}\\)\\?;\\s*landed = Some\\(\\(at, upper\\)\\);"
       }
     }
   ]

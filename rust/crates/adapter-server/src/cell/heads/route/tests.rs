@@ -138,15 +138,16 @@ impl rtdb_cell::pool_feed::KeeperAdvanceSource for EmptyAdvanceSource {
     }
 }
 
-fn evidence_record(bytes: &[u8]) -> Record {
-    evidence_record_with_birth(bytes, None)
+fn evidence_record(segment: logkeeper_contract::SegmentId, bytes: &[u8]) -> Record {
+    evidence_record_with_birth(segment, bytes, None)
 }
 
-fn evidence_record_with_birth(bytes: &[u8], birth: Option<rtdb_history::lineage::Birth>) -> Record {
-    evidence_record_at(bytes, birth, Default::default())
+fn evidence_record_with_birth(segment: logkeeper_contract::SegmentId, bytes: &[u8], birth: Option<rtdb_history::lineage::Birth>) -> Record {
+    evidence_record_at(segment, bytes, birth, Default::default())
 }
 
 fn evidence_record_at(
+    segment: logkeeper_contract::SegmentId,
     bytes: &[u8], birth: Option<rtdb_history::lineage::Birth>, coordinates: rtdb_history::frame_header::FrameCoordinates,
 ) -> Record {
     use rtdb_history::frame_header::{ContinuingHeader, FrameHeader, ContinuingTime, FrameOpening, hiding_digest, record_leaf};
@@ -156,8 +157,8 @@ fn evidence_record_at(
     let salt = [6; 32];
     let digest = hiding_digest(&salt, bytes);
     let header = match birth {
-        Some(birth) => FrameHeader::Genesis { tenancy: None, birth, coordinates, digest },
-        None => FrameHeader::Continuing(ContinuingHeader { tenancy: None, time, coordinates, digest, placed: false, commitment: None }),
+        Some(birth) => FrameHeader::Genesis { segment, tenancy: None, birth, coordinates, digest },
+        None => FrameHeader::Continuing(ContinuingHeader { segment, idle_rounds: Vec::new(), tenancy: None, time, coordinates, digest, placed: false, commitment: None }),
     };
     let opening = FrameOpening { header, record_leaf: record_leaf(&salt, bytes) };
     let commit = opening.commitment().unwrap();
@@ -166,6 +167,7 @@ fn evidence_record_at(
 }
 
 fn restored_evidence_record(
+    segment: logkeeper_contract::SegmentId,
     fields: rtdb_history::frame_header::RestoredControlFields,
     record_salt: [u8; 32],
     plaintext: &[u8],
@@ -175,7 +177,7 @@ fn restored_evidence_record(
         fields,
         salt: restore_open_salt(&record_salt),
     };
-    let header = FrameHeader::Continuing(ContinuingHeader {
+    let header = FrameHeader::Continuing(ContinuingHeader { segment, idle_rounds: Vec::new(),
         tenancy: None,
         time: ContinuingTime::Untimed,
         coordinates: rtdb_history::frame_header::FrameCoordinates::aligned_at(fields.marker_position, fields.marker_version).unwrap(),
@@ -345,7 +347,7 @@ async fn the_fork_filter_exchange_opens_a_signed_birth_then_refuses_after_erasur
     let root = ColdImage::empty(DEFAULT_HISTORY_WINDOW).unwrap();
     put_birth_root(storage.buffers().object_store().as_ref(), parent, &root, None).await.unwrap();
     let created = log.heads.birth(&log.db, logkeeper_contract::Birth::empty(log.db.db, root.root.clone())).await.unwrap();
-    let (head, writer) = log.heads.seal(&log.db, created.version, Next::Hot { checkpoint: None }).await.unwrap().into_parts();
+    let (head, writer) = log.heads.seal(&log.db, created.version, Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap().into_parts();
     let database = storage.writer_database(parent).await.unwrap();
     database.open_writer(Won {
         log, writer: writer.unwrap(), version: head.version, root, tail: Vec::new(),
@@ -391,7 +393,7 @@ async fn the_fork_filter_exchange_opens_a_signed_birth_then_refuses_after_erasur
     put_birth_root(storage.buffers().object_store().as_ref(), child, &root, None).await.unwrap();
     let log = pool.database(child);
     let created = log.adopt_fork(root.root.clone(), root.basis.clone()).await.unwrap();
-    let (head, writer) = log.heads.seal(&log.db, created.version, Next::Hot { checkpoint: None }).await.unwrap().into_parts();
+    let (head, writer) = log.heads.seal(&log.db, created.version, Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap().into_parts();
     let database = storage.writer_database(child).await.unwrap();
     database.open_writer(Won {
         log: log.clone(), writer: writer.unwrap(), version: head.version, root, tail: Vec::new(),
@@ -451,7 +453,7 @@ async fn pool_watch_round_trips_the_live_move_source_genesis() {
     let fixture = Fixture::new();
     let database = fixture.create("orders", 1).await;
     let db = address(database);
-    let head = fixture.log.seal(&db, HeadVersion(1), Next::Hot { checkpoint: None }).await.unwrap().into_head();
+    let head = fixture.log.seal(&db, HeadVersion(1), Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap().into_head();
     let end = Next::End(Ending::Terminal { expected_end: Lsn(0), memo: Bytes::new() });
     let ended = fixture.log.seal(&db, head.version, end).await.unwrap().into_head();
     let Head::End { end, root, chain, basis, cause: EndCause::Terminal { last: Some(last), .. }, last_masking } = ended.value
@@ -705,7 +707,7 @@ async fn a_crash_after_recording_the_restore_releases_only_the_saved_successor_o
     let log: DatabaseLog = connect(1);
     let birth = ColdImage::empty(rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW).unwrap();
     let cold = log.heads.birth(&log.db, logkeeper_contract::Birth::empty(log.db.db, birth.root.clone())).await.unwrap();
-    let (hot, writer) = log.heads.seal(&log.db, cold.version, Next::Hot { checkpoint: None }).await.unwrap().into_parts();
+    let (hot, writer) = log.heads.seal(&log.db, cold.version, Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap().into_parts();
     let database = storage.writer_database(db).await.unwrap();
     database.open_writer(Won {
         log: log.clone(), writer: writer.unwrap(), version: hot.version, root: birth, tail: Vec::new(),
@@ -778,12 +780,12 @@ async fn pool_watch_checks_each_entries_signature_against_the_returned_genesis()
     let fixture = Fixture::new();
     let db = fixture.create("orders", 1).await;
     let address = address(db);
-    let sealed = fixture.log.seal(&address, logkeeper_contract::HeadVersion(1), Next::Hot { checkpoint: None })
+    let sealed = fixture.log.seal(&address, logkeeper_contract::HeadVersion(1), Next::Hot { checkpoint: None, last_allowed: None })
         .await.unwrap();
     let (versioned, writer) = sealed.into_parts();
     let genesis = Arc::new(versioned.value.segment().unwrap().genesis);
     let writer = writer.unwrap();
-    writer.send(Lsn(1), vec![evidence_record(&35i64.to_be_bytes())]).unwrap().await.unwrap();
+    writer.send(Lsn(1), vec![evidence_record(writer.segment().id, &35i64.to_be_bytes())]).unwrap().await.unwrap();
     let segment = logkeeper_contract::SegmentRef::new(genesis.as_ref().clone());
     let seal = fixture.log.seal_holding(&segment, Lsn(1)).await.unwrap();
     let pool = Pool::new("pool");
@@ -811,16 +813,16 @@ async fn pool_watch_waits_for_the_fenced_end_of_a_roll() {
     let fixture = Fixture::new();
     let db = fixture.create("orders", 1).await;
     let address = address(db);
-    let (previous, writer) = fixture.log.seal(&address, logkeeper_contract::HeadVersion(1), Next::Hot { checkpoint: None })
+    let (previous, writer) = fixture.log.seal(&address, logkeeper_contract::HeadVersion(1), Next::Hot { checkpoint: None, last_allowed: None })
         .await.unwrap().into_parts();
     let segment = previous.value.segment().unwrap();
     let writer = writer.unwrap();
     for at in 1_u64..=2 {
-        writer.send(Lsn(at), vec![evidence_record(&at.to_be_bytes())]).unwrap().await.unwrap();
+        writer.send(Lsn(at), vec![evidence_record(writer.segment().id, &at.to_be_bytes())]).unwrap().await.unwrap();
     }
     let before = fixture.log.seal_holding(&segment, Lsn(1)).await.unwrap();
     let final_seal = fixture.log.seal_holding(&segment, Lsn(2)).await.unwrap();
-    let (next, _) = fixture.log.seal(&address, previous.version, Next::Hot { checkpoint: None })
+    let (next, _) = fixture.log.seal(&address, previous.version, Next::Hot { checkpoint: None, last_allowed: None })
         .await.unwrap().into_parts();
 
     let verifier = fixture.heads.access.feed_verifier("pool").unwrap().unwrap();
@@ -844,23 +846,23 @@ async fn seals_after_pages_from_the_archive_into_the_live_segment_and_refuses_a_
     fixture.heads.attach_seal_history(SealHistory::new(store.clone(), "domain".into()));
     let archive = Archive::new(store.as_ref(), "domain", db.0);
 
-    let (hot, writer) = fixture.log.seal(&db_address, logkeeper_contract::HeadVersion(1), Next::Hot { checkpoint: None })
+    let (hot, writer) = fixture.log.seal(&db_address, logkeeper_contract::HeadVersion(1), Next::Hot { checkpoint: None, last_allowed: None })
         .await.unwrap().into_parts();
     let first = hot.value.segment().unwrap();
     let writer = writer.unwrap();
     for at in 1..=2 {
-        writer.send(Lsn(at), vec![evidence_record(&at.to_be_bytes())]).unwrap().await.unwrap();
+        writer.send(Lsn(at), vec![evidence_record(writer.segment().id, &at.to_be_bytes())]).unwrap().await.unwrap();
     }
     let old = fixture.log.seals_after(&first, Lsn(0), 2).await.unwrap();
-    let (hot, writer) = fixture.log.seal(&db_address, hot.version, Next::Hot { checkpoint: None }).await.unwrap().into_parts();
+    let (hot, writer) = fixture.log.seal(&db_address, hot.version, Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap().into_parts();
     let second = hot.value.segment().unwrap();
     let writer = writer.unwrap();
     for at in 3_u64..=4 {
-        writer.send(Lsn(at), vec![evidence_record(&at.to_be_bytes())]).unwrap().await.unwrap();
+        writer.send(Lsn(at), vec![evidence_record(writer.segment().id, &at.to_be_bytes())]).unwrap().await.unwrap();
     }
 
     let openings = (1_u64..=2).map(|at| {
-        let record = evidence_record(&at.to_be_bytes());
+        let record = evidence_record(writer.segment().id, &at.to_be_bytes());
         rtdb_log::segment_log::commitment::StoredFrame::decode(&record.bytes).unwrap().opening
     }).collect::<Vec<_>>();
     let packed = rtdb_log::seal_pack::encode(&first.genesis, &old, &openings).unwrap();
@@ -923,7 +925,7 @@ async fn seals_after_pages_from_the_archive_into_the_live_segment_and_refuses_a_
     }
 
     let foreign = fixture.create("foreign", 8).await;
-    let (other, _) = fixture.log.seal(&address(foreign), logkeeper_contract::HeadVersion(1), Next::Hot { checkpoint: None })
+    let (other, _) = fixture.log.seal(&address(foreign), logkeeper_contract::HeadVersion(1), Next::Hot { checkpoint: None, last_allowed: None })
         .await.unwrap().into_parts();
     let foreign = other.value.segment().unwrap().genesis;
     assert_eq!(reader.seals_after(from_genesis(&foreign).try_into().unwrap()).await, Err(Reason::IncompleteHistory(Empty {})));
@@ -1214,12 +1216,12 @@ async fn pool_feed_repairs_expired_keeper_range_inline_and_reports_refused_gap_a
     let fixture = Fixture::with_advance_source(Registers::new(store.clone()), None, source.clone());
     let db = fixture.create("orders", u128::from(b'a') << 120).await;
     let db_address = address(db);
-    let (hot, writer) = fixture.log.seal(&db_address, logkeeper_contract::HeadVersion(1), Next::Hot { checkpoint: None })
+    let (hot, writer) = fixture.log.seal(&db_address, logkeeper_contract::HeadVersion(1), Next::Hot { checkpoint: None, last_allowed: None })
         .await.unwrap().into_parts();
     let segment = hot.value.segment().unwrap();
     let writer = writer.unwrap();
     for at in 1_u64..=4 {
-        writer.send(Lsn(at), vec![evidence_record(&at.to_be_bytes())]).unwrap().await.unwrap();
+        writer.send(Lsn(at), vec![evidence_record(writer.segment().id, &at.to_be_bytes())]).unwrap().await.unwrap();
     }
     let held_seal = fixture.log.seal_holding(&segment, Lsn(1)).await.unwrap();
     let live_seal = fixture.log.seal_holding(&segment, Lsn(4)).await.unwrap();
@@ -1569,7 +1571,7 @@ async fn serving_scope_tracks_a_wake_without_waking_the_parked_database() {
     assert!(matches!(fixture.log.head(&address(db)).await.unwrap().unwrap().value, Head::Cold(..)));
     assert!(route.bind(other, None).serving_scope(DatabaseId::from_slice(&id).unwrap()).await.is_err());
 
-    let (_, writer) = fixture.log.seal(&address(db), before.version, Next::Hot { checkpoint: None }).await.unwrap().into_parts();
+    let (_, writer) = fixture.log.seal(&address(db), before.version, Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap().into_parts();
     let _writer = writer.expect("the wake installed a writer");
     let awake = route.bind(principal, None).serving_scope(DatabaseId::from_slice(&id).unwrap()).await.unwrap();
     assert!(awake.r#ref.unwrap().writer_epoch > parked_ref.writer_epoch);
@@ -1601,9 +1603,9 @@ async fn heads_refuses_a_retired_head_without_refusing_other_databases() {
     let fixture = Fixture::new();
     let awake = fixture.create("awake", 1).await;
     let cold = fixture.log.head(&address(awake)).await.unwrap().unwrap();
-    let (_, writer) = fixture.log.seal(&address(awake), cold.version, Next::Hot { checkpoint: None }).await.unwrap().into_parts();
+    let (_, writer) = fixture.log.seal(&address(awake), cold.version, Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap().into_parts();
     let writer = writer.expect("a hot seal");
-    writer.send(Lsn(1), vec![evidence_record(b"one")]).unwrap().await.unwrap();
+    writer.send(Lsn(1), vec![evidence_record(writer.segment().id, b"one")]).unwrap().await.unwrap();
     let parked = fixture.create("parked", 2).await;
     let ended = fixture.create("ended", 3).await;
     let cold = fixture.log.head(&address(ended)).await.unwrap().unwrap();
@@ -1638,17 +1640,17 @@ async fn heads_uses_one_observation_across_concurrent_head_replacement() {
     let db = fixture.create("awake", 1).await;
     let address = address(db);
     let cold = fixture.log.head(&address).await.unwrap().unwrap();
-    let (hot, writer) = fixture.log.seal(&address, cold.version, Next::Hot { checkpoint: None }).await.unwrap().into_parts();
+    let (hot, writer) = fixture.log.seal(&address, cold.version, Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap().into_parts();
     let writer = Seat::new(writer.unwrap(), Vec::new(), std::time::Instant::now)
         .with_scoped_heads(Some(Arc::clone(&fixture.scoped_heads)));
     let first = 9i64.to_be_bytes();
-    writer.append(Lsn(1), vec![evidence_record(&first)], AppendKind::Other).await.unwrap();
+    writer.append(Lsn(1), vec![evidence_record(writer.segment().id, &first)], AppendKind::Other).await.unwrap();
     writer.roll(writer.segment().id, None).await.unwrap();
     let first_roll = fixture.log.head(&address).await.unwrap().unwrap();
     let key = head_key(&address);
     let (old, _) = fixture.changing.inner.get(&key).await.unwrap().unwrap();
-    writer.append(Lsn(2), vec![evidence_record(&19i64.to_be_bytes())], AppendKind::Other).await.unwrap();
-    let replacement = fixture.log.seal(&address, first_roll.version, Next::Hot { checkpoint: None }).await.unwrap().into_head();
+    writer.append(Lsn(2), vec![evidence_record(writer.segment().id, &19i64.to_be_bytes())], AppendKind::Other).await.unwrap();
+    let replacement = fixture.log.seal(&address, first_roll.version, Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap().into_head();
     let (new, tag) = fixture.changing.inner.get(&key).await.unwrap().unwrap();
     fixture.changing.inner.put_if(&key, old, Condition::Matches(tag)).await.unwrap();
     *fixture.changing.after_get.lock().unwrap() = Some(new);
@@ -1661,7 +1663,7 @@ async fn heads_uses_one_observation_across_concurrent_head_replacement() {
     assert_eq!(answer.version, first_roll.version.0);
     assert_eq!(answer.scope.as_ref().unwrap().r#ref.as_ref().unwrap().writer_epoch, hot.version.0);
     assert_eq!(answer.cut, Some(proto::Cut { database_id: query.database_id, position: 1, time_micros: Some(9) }));
-    assert_eq!(answer.frame_digest, Some(Bytes::copy_from_slice(&rtdb_log::segment_log::commitment::frame_evidence(&evidence_record(&first).bytes).unwrap().0)));
+    assert_eq!(answer.frame_digest, Some(Bytes::copy_from_slice(&rtdb_log::segment_log::commitment::frame_evidence(&evidence_record(writer.segment().id, &first).bytes).unwrap().0)));
     let Some(Kind::Awake(awake)) = &answer.head else { panic!("expected an awake answer: {answer:?}") };
     assert_eq!(decode(awake.sealed.as_ref().unwrap(), None).unwrap().0.id(), first_roll.value.segment().unwrap().id);
     assert_eq!(fixture.take().1, BTreeMap::from([("get", 1)]));
@@ -1678,9 +1680,9 @@ async fn heads_reads_the_awake_restorable_floor_from_one_register_version() {
     let address = address(db);
     let log = fixture.logs.of(&Pool::new("pool")).unwrap().database(db.0);
     let cold = log.head().await.unwrap();
-    let (hot, writer) = log.seal(cold.version, Next::Hot { checkpoint: None }).await.unwrap().into_parts();
+    let (hot, writer) = log.seal(cold.version, Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap().into_parts();
     let writer = writer.unwrap();
-    writer.send(Lsn(1), vec![evidence_record(&9i64.to_be_bytes())]).unwrap().await.unwrap();
+    writer.send(Lsn(1), vec![evidence_record(writer.segment().id, &9i64.to_be_bytes())]).unwrap().await.unwrap();
     let seal = writer.committed_seal(Lsn(1)).unwrap();
     let key = head_key(&address);
     let (old, _) = fixture.changing.inner.get(&key).await.unwrap().unwrap();
@@ -1728,9 +1730,9 @@ async fn heads_reports_the_fork_cut_until_the_first_own_raise() {
     let parent_log = pool.database(parent.0);
     let child_log = pool.database(child.0);
     let cold = parent_log.head().await.unwrap();
-    let (_, writer) = parent_log.seal(cold.version, Next::Hot { checkpoint: None }).await.unwrap().into_parts();
+    let (_, writer) = parent_log.seal(cold.version, Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap().into_parts();
     let writer = writer.unwrap();
-    writer.send(Lsn(1), vec![evidence_record(&5i64.to_be_bytes())]).unwrap().await.unwrap();
+    writer.send(Lsn(1), vec![evidence_record(writer.segment().id, &5i64.to_be_bytes())]).unwrap().await.unwrap();
     let root = Bytes::from_static(b"parent catalog");
     let checkpoint = writer.checkpoint(Lsn(1), root_digest(&root), Lsn(0)).unwrap();
     fixture.roots.0.lock().unwrap().push(FetchedRoot {
@@ -1744,7 +1746,7 @@ async fn heads_reports_the_fork_cut_until_the_first_own_raise() {
     assert!(matches!(pending.head, Some(Kind::Refusal(proto::Refusal { reason: Some(Reason::Unavailable(_)), .. }))));
     assert_eq!(child_log.head().await.unwrap(), cold);
 
-    let (hot, writer) = child_log.seal(cold.version, Next::Hot { checkpoint: None }).await.unwrap().into_parts();
+    let (hot, writer) = child_log.seal(cold.version, Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap().into_parts();
     let writer = writer.unwrap();
     let at = Lsn(hot.value.recorded().0 + 1);
     let fork = ForkedBirth::new(child.0.into(), ForkOrigin::Branch {
@@ -1753,7 +1755,7 @@ async fn heads_reports_the_fork_cut_until_the_first_own_raise() {
             filter: None,
         },
     }).unwrap();
-    writer.send(at, vec![evidence_record_with_birth(b"birth", Some(Birth::Forked(fork)))]).unwrap().await.unwrap();
+    writer.send(at, vec![evidence_record_with_birth(writer.segment().id, b"birth", Some(Birth::Forked(fork)))]).unwrap().await.unwrap();
     let birth = SealedBirth::from_batch(child_log.frame_batch(writer.segment(), at).await.unwrap()).unwrap();
     child_log.scoped_heads.as_ref().unwrap().publish_fork_birth(&birth).await.unwrap();
     let awake = fixture.read(principal.clone(), &[query(child)]).await.pop().unwrap();
@@ -1765,7 +1767,7 @@ async fn heads_reports_the_fork_cut_until_the_first_own_raise() {
     assert_eq!(awake.birth, Some(proto::BirthEvidence { birth: Some(proto::birth_evidence::Birth::Forked(proof.clone())) }));
 
     let at = Lsn(at.0 + 1);
-    writer.send(at, vec![evidence_record(&9i64.to_be_bytes())]).unwrap().await.unwrap();
+    writer.send(at, vec![evidence_record(writer.segment().id, &9i64.to_be_bytes())]).unwrap().await.unwrap();
     let raised = child_log.raise_restorable_floor(child_log.observe_head().await.unwrap(),
         RestorableFloor { position: at.0, time_micros: Some(9) }, logkeeper_contract::Lsn(at.0)).await.unwrap();
     let own = fixture.read(principal, &[query(child)]).await.pop().unwrap();
@@ -1789,10 +1791,10 @@ async fn heads_reports_created_birth_before_and_after_restorable_floor_advances(
     let pool = fixture.logs.of(&Pool::new("pool")).unwrap();
     let log = pool.database(db.0);
     let cold = log.head().await.unwrap();
-    let (hot, writer) = log.seal(cold.version, Next::Hot { checkpoint: None }).await.unwrap().into_parts();
+    let (hot, writer) = log.seal(cold.version, Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap().into_parts();
     let writer = writer.unwrap();
     let created = Birth::Created { database: db.0.into(), writer_epoch: WriterEpoch(hot.version.0) };
-    writer.send(Lsn(1), vec![evidence_record_with_birth(b"birth", Some(created))]).unwrap().await.unwrap();
+    writer.send(Lsn(1), vec![evidence_record_with_birth(writer.segment().id, b"birth", Some(created))]).unwrap().await.unwrap();
     let birth = SealedBirth::from_batch(log.frame_batch(writer.segment(), Lsn(1)).await.unwrap()).unwrap();
     log.scoped_heads.as_ref().unwrap().publish_birth(&birth).await.unwrap();
 
@@ -1807,7 +1809,7 @@ async fn heads_reports_created_birth_before_and_after_restorable_floor_advances(
     let Some(Evidence::Genesis(start)) = initial.restorable_floor.unwrap().evidence else { panic!("expected Genesis floor") };
     assert_eq!(start.segment_id.as_ref(), writer.segment().id.0.to_be_bytes().as_slice());
 
-    writer.send(Lsn(2), vec![evidence_record(&15i64.to_be_bytes())]).unwrap().await.unwrap();
+    writer.send(Lsn(2), vec![evidence_record(writer.segment().id, &15i64.to_be_bytes())]).unwrap().await.unwrap();
     log.raise_restorable_floor(log.observe_head().await.unwrap(),
         RestorableFloor { position: 2, time_micros: Some(15) }, logkeeper_contract::Lsn(2)).await.unwrap();
     let after = fixture.read(principal, &[query(db)]).await.pop().unwrap();
@@ -1838,9 +1840,9 @@ fn heads_reports_the_declared_loss_successors_surviving_basis() {
     let lost = fixture.create("orders", 1).await;
     let successor = Db(Uuid::from_u128(2));
     let log = fixture.logs.of(&pool).unwrap().database(lost.0);
-    let (hot, writer) = log.seal(log.head().await.unwrap().version, Next::Hot { checkpoint: None }).await.unwrap().into_parts();
+    let (hot, writer) = log.seal(log.head().await.unwrap().version, Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap().into_parts();
     let writer = writer.unwrap();
-    writer.send(Lsn(1), vec![evidence_record(&5i64.to_be_bytes())]).unwrap().await.unwrap();
+    writer.send(Lsn(1), vec![evidence_record(writer.segment().id, &5i64.to_be_bytes())]).unwrap().await.unwrap();
     let root = Bytes::from_static(b"surviving catalog");
     let checkpoint = writer.checkpoint(Lsn(1), root_digest(&root), Lsn(0)).unwrap();
     fixture.roots.0.lock().unwrap().push(FetchedRoot {
@@ -1862,7 +1864,7 @@ fn heads_reports_the_declared_loss_successors_surviving_basis() {
     for keeper in &keepers { fixture.memory.stop(*keeper); }
     log.seal(hot.version, Next::End(Ending::Lost {
         evidence: LossEvidence { keepers, statement: Bytes::from_static(b"terminated") },
-        durable: Some(checkpoint),
+        durable: Some((checkpoint.clone(), logkeeper_contract::Stamps::empty(checkpoint.genesis().id()))),
         successor: Some((pool_id(), address(successor).db)),
     })).await.unwrap();
     let observed = fixture.registers.control_records().name(&pool, "orders").await.unwrap().unwrap();
@@ -1878,7 +1880,7 @@ fn heads_reports_the_declared_loss_successors_surviving_basis() {
     let (succ_hot, succ_writer) = Seat::seal_hot(&successor_log, cold.version, Some(lost.0.into())).await.unwrap().unwrap().into_parts();
     let succ_writer = succ_writer.unwrap();
     let at = Lsn(succ_hot.value.recorded().0 + 1);
-    succ_writer.send(at, vec![evidence_record_with_birth(b"loss-birth", Some(Birth::Forked(loss_birth)))]).unwrap().await.unwrap();
+    succ_writer.send(at, vec![evidence_record_with_birth(succ_writer.segment().id, b"loss-birth", Some(Birth::Forked(loss_birth)))]).unwrap().await.unwrap();
     let birth = SealedBirth::from_batch(successor_log.frame_batch(succ_writer.segment(), at).await.unwrap()).unwrap();
     successor_log.scoped_heads.as_ref().unwrap().publish_fork_birth(&birth).await.unwrap();
 
@@ -1901,15 +1903,15 @@ async fn heads_reads_the_retained_exact_parked_seal_after_segment_drop() {
     let db = fixture.create("parked", 1).await;
     let address = address(db);
     let cold = fixture.log.head(&address).await.unwrap().unwrap();
-    let (hot, writer) = fixture.log.seal(&address, cold.version, Next::Hot { checkpoint: None }).await.unwrap().into_parts();
+    let (hot, writer) = fixture.log.seal(&address, cold.version, Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap().into_parts();
     let writer = writer.unwrap();
     let segment = writer.segment().clone();
     let bytes = 9i64.to_be_bytes();
-    let end = writer.send(Lsn(1), vec![evidence_record(&bytes)]).unwrap().await.unwrap();
+    let end = writer.send(Lsn(1), vec![evidence_record(writer.segment().id, &bytes)]).unwrap().await.unwrap();
     let seal = writer.committed_seal(Lsn(1)).unwrap();
     let root = Bytes::from_static(b"root at 1");
     let log = fixture.logs.of(&Pool::new("pool")).unwrap().database(db.0);
-    let digest = rtdb_log::segment_log::commitment::frame_evidence(&evidence_record(&bytes).bytes).unwrap().0;
+    let digest = rtdb_log::segment_log::commitment::frame_evidence(&evidence_record(writer.segment().id, &bytes).bytes).unwrap().0;
     let parked = log.seal_parked(hot.version, Next::Park { root: root.clone(), through: Lsn(1), chain: end.chain, last_masking: Lsn(0) },
         RecordedCut::parked(Some(9), digest)).await.unwrap();
     let checkpoint = parked.value.checkpoint().unwrap();
@@ -1923,7 +1925,7 @@ async fn heads_reads_the_retained_exact_parked_seal_after_segment_drop() {
     fixture.log.drop_segment(&segment, checkpoint).await.unwrap();
     let store = rtdb_unit_store::memory::writer_for(db.0);
     fixture.heads.attach_seal_history(SealHistory::new(store.clone(), "domain".into()));
-    let record = evidence_record(&bytes);
+    let record = evidence_record(writer.segment().id, &bytes);
     let opening = rtdb_log::segment_log::commitment::StoredFrame::decode(&record.bytes).unwrap().opening;
     let pack = rtdb_log::seal_pack::encode(&segment.genesis, &[seal], &[opening]).unwrap();
     let archive = Archive::new(store.as_ref(), "domain", db.0);
@@ -1973,9 +1975,9 @@ async fn heads_returns_fence_backed_evidence_that_cannot_anchor_a_batch() {
     let db = fixture.create("parked", 1).await;
     let address = address(db);
     let cold = fixture.log.head(&address).await.unwrap().unwrap();
-    let (hot, writer) = fixture.log.seal(&address, cold.version, Next::Hot { checkpoint: None }).await.unwrap().into_parts();
-    let at = writer.unwrap().send(Lsn(1), vec![evidence_record(&9i64.to_be_bytes())]).unwrap().await.unwrap().end;
-    let continuation = fixture.log.seal(&address, hot.version, Next::Hot { checkpoint: None }).await.unwrap().into_head();
+    let (hot, writer) = fixture.log.seal(&address, cold.version, Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap().into_parts();
+    let at = writer.as_ref().unwrap().send(Lsn(1), vec![evidence_record(writer.as_ref().unwrap().segment().id, &9i64.to_be_bytes())]).unwrap().await.unwrap().end;
+    let continuation = fixture.log.seal(&address, hot.version, Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap().into_head();
     let segment = continuation.value.segment().unwrap();
     let parked = fixture.log.seal(&address, continuation.version, Next::Park {
         root: Bytes::from_static(b"empty checkpoint"), through: at, chain: chain_base(segment.id), last_masking: Lsn(0),
@@ -2052,8 +2054,8 @@ async fn footprint_counts_only_confirmed_catalog_storage_at_a_parked_cut() {
     let db = fixture.create("parked", 1).await;
     let address = address(db);
     let cold = fixture.log.head(&address).await.unwrap().unwrap();
-    let (hot, writer) = fixture.log.seal(&address, cold.version, Next::Hot { checkpoint: None }).await.unwrap().into_parts();
-    let end = writer.unwrap().send(Lsn(1), vec![evidence_record(&9i64.to_be_bytes())]).unwrap().await.unwrap();
+    let (hot, writer) = fixture.log.seal(&address, cold.version, Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap().into_parts();
+    let end = writer.as_ref().unwrap().send(Lsn(1), vec![evidence_record(writer.as_ref().unwrap().segment().id, &9i64.to_be_bytes())]).unwrap().await.unwrap();
     let root = ColdRoot::Root(RootRef {
         through: end.end, last_masking: Lsn(0), depth: 0,
         root_publish: rtdb_fold_persisted::catalog::publish::RootPublish {
@@ -2100,7 +2102,7 @@ async fn scoped_head_confirmation_checks_the_writer_epoch() {
     let fixture = Fixture::new();
     let db = fixture.create("awake", 1).await;
     let cold = fixture.log.head(&address(db)).await.unwrap().unwrap();
-    let (hot, _) = fixture.log.seal(&address(db), cold.version, Next::Hot { checkpoint: None }).await.unwrap().into_parts();
+    let (hot, _) = fixture.log.seal(&address(db), cold.version, Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap().into_parts();
     let epoch = hot.version.0;
     let principal = reader(&["awake"]).await;
     let route = Arc::clone(&fixture.heads);
@@ -2117,10 +2119,10 @@ async fn serving_scope_survives_an_in_place_roll_and_changes_at_the_next_install
     let database = address(db);
     let query = query(db);
     let cold = fixture.log.head(&database).await.unwrap().unwrap();
-    let (hot, writer) = fixture.log.seal(&database, cold.version, Next::Hot { checkpoint: None }).await.unwrap().into_parts();
+    let (hot, writer) = fixture.log.seal(&database, cold.version, Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap().into_parts();
     let writer = Seat::new(writer.unwrap(), Vec::new(), std::time::Instant::now)
         .with_scoped_heads(Some(Arc::clone(&fixture.scoped_heads)));
-    writer.append(Lsn(1), vec![evidence_record(b"before roll")], AppendKind::Other).await.unwrap();
+    writer.append(Lsn(1), vec![evidence_record(writer.segment().id, b"before roll")], AppendKind::Other).await.unwrap();
     let principal = reader(&["orders"]).await;
     let route = Arc::clone(&fixture.heads);
     let before = route.bind(Arc::clone(&principal), None).serving_scope(DatabaseId::from_slice(&query.database_id).unwrap()).await.unwrap();
@@ -2139,7 +2141,7 @@ async fn serving_scope_survives_an_in_place_roll_and_changes_at_the_next_install
     let current = route.bind(Arc::clone(&principal), Some(before.r#ref.as_ref().unwrap().writer_epoch)).heads(vec![DatabaseId::from_slice(&query.database_id).unwrap().into()]).await.unwrap();
     assert!(matches!(current[0].head, Some(Kind::Awake(_))));
 
-    let successor = fixture.log.seal(&database, rolled.version, Next::Hot { checkpoint: None }).await.unwrap().into_head();
+    let successor = fixture.log.seal(&database, rolled.version, Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap().into_head();
     let new_scope = route.bind(Arc::clone(&principal), None).serving_scope(DatabaseId::from_slice(&query.database_id).unwrap()).await.unwrap();
     assert_eq!(new_scope.r#ref.as_ref().unwrap().writer_epoch, successor.version.0);
     assert!(new_scope.r#ref.as_ref().unwrap().writer_epoch > before.r#ref.as_ref().unwrap().writer_epoch);
@@ -2249,12 +2251,12 @@ async fn head_evidence_exposes_last_restore_and_seals_after_refuses_undone_inter
     let store = rtdb_unit_store::memory::writer_for(db.0);
     fixture.heads.attach_seal_history(SealHistory::new(store, "domain".into()));
 
-    let (hot, writer) = fixture.log.seal(&db_address, logkeeper_contract::HeadVersion(1), Next::Hot { checkpoint: None })
+    let (hot, writer) = fixture.log.seal(&db_address, logkeeper_contract::HeadVersion(1), Next::Hot { checkpoint: None, last_allowed: None })
         .await.unwrap().into_parts();
     let segment = hot.value.segment().unwrap();
     let writer = writer.unwrap();
     for at in 1_u64..=4 {
-        writer.send(Lsn(at), vec![evidence_record(&at.to_be_bytes())]).unwrap().await.unwrap();
+        writer.send(Lsn(at), vec![evidence_record(writer.segment().id, &at.to_be_bytes())]).unwrap().await.unwrap();
     }
     let first_fields = RestoredControlFields {
         marker_position: Lsn(5),
@@ -2264,7 +2266,7 @@ async fn head_evidence_exposes_last_restore_and_seals_after_refuses_undone_inter
         previous_marker: None,
         restore_time_micros: Some(2),
     };
-    let (first_record, first_frame, first_opening) = restored_evidence_record(
+    let (first_record, first_frame, first_opening) = restored_evidence_record(writer.segment().id,
         first_fields,
         [0xa1; 32],
         b"first restore plaintext",
@@ -2335,7 +2337,7 @@ async fn head_evidence_exposes_last_restore_and_seals_after_refuses_undone_inter
     assert_eq!(route.seals_after(start_undone.try_into().unwrap()).await, Err(expected_first_undone));
 
     // Nested second restore: append 6 and Restored at 7, publish marker=7, cap=1, previous_marker=5.
-    writer.send(Lsn(6), vec![evidence_record(&6_u64.to_be_bytes())]).unwrap().await.unwrap();
+    writer.send(Lsn(6), vec![evidence_record(writer.segment().id, &6_u64.to_be_bytes())]).unwrap().await.unwrap();
     let second_fields = RestoredControlFields {
         marker_position: Lsn(7),
         marker_version: rtdb_value::coord::Version(7),
@@ -2344,7 +2346,7 @@ async fn head_evidence_exposes_last_restore_and_seals_after_refuses_undone_inter
         previous_marker: Some(rtdb_value::coord::Version(5)),
         restore_time_micros: Some(1),
     };
-    let (second_record, second_frame, second_opening) = restored_evidence_record(
+    let (second_record, second_frame, second_opening) = restored_evidence_record(writer.segment().id,
         second_fields,
         [0xa2; 32],
         b"second restore plaintext",
@@ -2542,12 +2544,12 @@ async fn seals_after_refuses_starts_inside_undone_or_retired_history() {
     let store = rtdb_unit_store::memory::writer_for(db.0);
     fixture.heads.attach_seal_history(SealHistory::new(store, "domain".into()));
 
-    let (hot, writer) = fixture.log.seal(&db_address, logkeeper_contract::HeadVersion(1), Next::Hot { checkpoint: None })
+    let (hot, writer) = fixture.log.seal(&db_address, logkeeper_contract::HeadVersion(1), Next::Hot { checkpoint: None, last_allowed: None })
         .await.unwrap().into_parts();
     let segment = hot.value.segment().unwrap();
     let writer = writer.unwrap();
     for at in 1_u64..=4 {
-        writer.send(Lsn(at), vec![evidence_record(&at.to_be_bytes())]).unwrap().await.unwrap();
+        writer.send(Lsn(at), vec![evidence_record(writer.segment().id, &at.to_be_bytes())]).unwrap().await.unwrap();
     }
     let fields = RestoredControlFields {
         marker_position: Lsn(5),
@@ -2557,7 +2559,7 @@ async fn seals_after_refuses_starts_inside_undone_or_retired_history() {
         previous_marker: None,
         restore_time_micros: Some(2),
     };
-    let (restore_record, restore_frame, restore_opening) = restored_evidence_record(
+    let (restore_record, restore_frame, restore_opening) = restored_evidence_record(writer.segment().id,
         fields,
         [0xb1; 32],
         b"restore payload",
@@ -2632,13 +2634,13 @@ async fn two_restore_chain_verifies_back_to_birth_or_floor_and_rejects_tampering
     let store = rtdb_unit_store::memory::writer_for(db.0);
     fixture.heads.attach_seal_history(SealHistory::new(store.clone(), "domain".into()));
 
-    let (hot, writer) = fixture.log.seal(&db_address, logkeeper_contract::HeadVersion(1), Next::Hot { checkpoint: None })
+    let (hot, writer) = fixture.log.seal(&db_address, logkeeper_contract::HeadVersion(1), Next::Hot { checkpoint: None, last_allowed: None })
         .await.unwrap().into_parts();
     let segment = hot.value.segment().unwrap();
     let writer = writer.unwrap();
 
     for at in 1_u64..=3 {
-        writer.send(Lsn(at), vec![evidence_record(&at.to_be_bytes())]).unwrap().await.unwrap();
+        writer.send(Lsn(at), vec![evidence_record(writer.segment().id, &at.to_be_bytes())]).unwrap().await.unwrap();
     }
     let first_record_salt = [0xc1; 32];
     let first_fields = RestoredControlFields {
@@ -2649,7 +2651,7 @@ async fn two_restore_chain_verifies_back_to_birth_or_floor_and_rejects_tampering
         previous_marker: None,
         restore_time_micros: Some(2),
     };
-    let (first_record, first_frame, first_opening) = restored_evidence_record(
+    let (first_record, first_frame, first_opening) = restored_evidence_record(writer.segment().id,
         first_fields,
         first_record_salt,
         b"kept_name=secret-first-fork;row=tenant-secret-1",
@@ -2657,7 +2659,7 @@ async fn two_restore_chain_verifies_back_to_birth_or_floor_and_rejects_tampering
     writer.send(Lsn(4), vec![first_record]).unwrap().await.unwrap();
 
     for at in 5_u64..=6 {
-        writer.send(Lsn(at), vec![evidence_record(&at.to_be_bytes())]).unwrap().await.unwrap();
+        writer.send(Lsn(at), vec![evidence_record(writer.segment().id, &at.to_be_bytes())]).unwrap().await.unwrap();
     }
     let second_record_salt = [0xc2; 32];
     let second_fields = RestoredControlFields {
@@ -2668,7 +2670,7 @@ async fn two_restore_chain_verifies_back_to_birth_or_floor_and_rejects_tampering
         previous_marker: Some(rtdb_value::coord::Version(4)),
         restore_time_micros: Some(1),
     };
-    let (second_record, second_frame, second_opening) = restored_evidence_record(
+    let (second_record, second_frame, second_opening) = restored_evidence_record(writer.segment().id,
         second_fields,
         second_record_salt,
         b"kept_name=secret-second-fork;row=tenant-secret-2",
@@ -2812,9 +2814,9 @@ async fn retained_floor_answers_the_live_floor_and_pending_collection() {
     let fixture = Fixture::new();
     let db = fixture.create("orders", 45).await;
     let address = address(db);
-    let (_, writer) = fixture.log.seal(&address, logkeeper_contract::HeadVersion(1), Next::Hot { checkpoint: None })
+    let (_, writer) = fixture.log.seal(&address, logkeeper_contract::HeadVersion(1), Next::Hot { checkpoint: None, last_allowed: None })
         .await.unwrap().into_parts();
-    writer.unwrap().send(Lsn(1), vec![evidence_record(b"at floor")]).unwrap().await.unwrap();
+    writer.as_ref().unwrap().send(Lsn(1), vec![evidence_record(writer.as_ref().unwrap().segment().id, b"at floor")]).unwrap().await.unwrap();
     let log = fixture.logs.of(&Pool::new("pool")).unwrap().database(db.0);
     let floor = rtdb_log::restorable_floor::RestorableFloor { position: 1, time_micros: Some(5) };
     log.raise_restorable_floor(log.observe_head().await.unwrap(), floor, logkeeper_contract::Lsn(floor.position)).await.unwrap();
@@ -2845,12 +2847,12 @@ async fn restorable_floors_key_every_incarnation_of_the_restore_chain_and_are_lo
     let store = rtdb_unit_store::memory::writer_for(db.0);
     fixture.heads.attach_seal_history(SealHistory::new(store.clone(), "domain".into()));
 
-    let (hot, writer) = fixture.log.seal(&db_address, logkeeper_contract::HeadVersion(1), Next::Hot { checkpoint: None })
+    let (hot, writer) = fixture.log.seal(&db_address, logkeeper_contract::HeadVersion(1), Next::Hot { checkpoint: None, last_allowed: None })
         .await.unwrap().into_parts();
     let segment = hot.value.segment().unwrap();
     let writer = writer.unwrap();
     for at in 1_u64..=3 {
-        let frame = evidence_record_at(&(at + 1).to_be_bytes(), None, FrameCoordinates::aligned(1));
+        let frame = evidence_record_at(writer.segment().id, &(at + 1).to_be_bytes(), None, FrameCoordinates::aligned(1));
         writer.send(Lsn(at), vec![frame]).unwrap().await.unwrap();
     }
     let first_fields = RestoredControlFields {
@@ -2861,10 +2863,10 @@ async fn restorable_floors_key_every_incarnation_of_the_restore_chain_and_are_lo
         previous_marker: None,
         restore_time_micros: Some(4),
     };
-    let (first_record, first_frame, first_opening) = restored_evidence_record(first_fields, [0xd1; 32], b"first");
+    let (first_record, first_frame, first_opening) = restored_evidence_record(writer.segment().id, first_fields, [0xd1; 32], b"first");
     writer.send(Lsn(4), vec![first_record]).unwrap().await.unwrap();
     for at in 5_u64..=6 {
-        let frame = evidence_record_at(&(at + 1).to_be_bytes(), None, FrameCoordinates::aligned(1));
+        let frame = evidence_record_at(writer.segment().id, &(at + 1).to_be_bytes(), None, FrameCoordinates::aligned(1));
         writer.send(Lsn(at), vec![frame]).unwrap().await.unwrap();
     }
     let second_fields = RestoredControlFields {
@@ -2875,7 +2877,7 @@ async fn restorable_floors_key_every_incarnation_of_the_restore_chain_and_are_lo
         previous_marker: Some(rtdb_value::coord::Version(5)),
         restore_time_micros: Some(1),
     };
-    let (second_record, second_frame, second_opening) = restored_evidence_record(second_fields, [0xd2; 32], b"second");
+    let (second_record, second_frame, second_opening) = restored_evidence_record(writer.segment().id, second_fields, [0xd2; 32], b"second");
     writer.send(Lsn(7), vec![second_record]).unwrap().await.unwrap();
     let seals = fixture.log.seals_after(&segment, Lsn(0), 7).await.unwrap();
     let log = fixture.logs.of(&pool).unwrap().database(db.0);
@@ -3250,12 +3252,12 @@ async fn pool_head_replay_repairs_only_the_expired_keeper_range_and_the_watch_re
     let fixture = Fixture::with_advance_source(Registers::new(store.clone()), None, source.clone());
     let db = fixture.create("orders", u128::from(b'a') << 120).await;
     let db_address = address(db);
-    let (hot, writer) = fixture.log.seal(&db_address, logkeeper_contract::HeadVersion(1), Next::Hot { checkpoint: None })
+    let (hot, writer) = fixture.log.seal(&db_address, logkeeper_contract::HeadVersion(1), Next::Hot { checkpoint: None, last_allowed: None })
         .await.unwrap().into_parts();
     let segment = hot.value.segment().unwrap();
     let writer = writer.unwrap();
     for at in 1_u64..=5 {
-        writer.send(Lsn(at), vec![evidence_record(&at.to_be_bytes())]).unwrap().await.unwrap();
+        writer.send(Lsn(at), vec![evidence_record(writer.segment().id, &at.to_be_bytes())]).unwrap().await.unwrap();
     }
     let (repaired, repaired_seal) = hot_advance(&fixture, &db_address, &segment, 4).await;
     assert_eq!(repaired_seal.previous_last, Lsn(3));
@@ -3338,11 +3340,11 @@ async fn pool_head_replay_delivers_the_changes_before_a_gap_as_more_then_refuses
     let fixture = Fixture::with_advance_source(Registers::new(store.clone()), None, source.clone());
     let db = fixture.create("orders", u128::from(b'a') << 120).await;
     let db_address = address(db);
-    let (hot, writer) = fixture.log.seal(&db_address, logkeeper_contract::HeadVersion(1), Next::Hot { checkpoint: None })
+    let (hot, writer) = fixture.log.seal(&db_address, logkeeper_contract::HeadVersion(1), Next::Hot { checkpoint: None, last_allowed: None })
         .await.unwrap().into_parts();
     let segment = hot.value.segment().unwrap();
     let writer = writer.unwrap();
-    writer.send(Lsn(1), vec![evidence_record(&1u64.to_be_bytes())]).unwrap().await.unwrap();
+    writer.send(Lsn(1), vec![evidence_record(writer.segment().id, &1u64.to_be_bytes())]).unwrap().await.unwrap();
     let (first, first_seal) = hot_advance(&fixture, &db_address, &segment, 1).await;
     source.live.lock().unwrap().insert(1, first);
 

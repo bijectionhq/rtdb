@@ -12,8 +12,8 @@ use rtdb_history::{
 use {rtdb_value::error::{Anomaly, Result}, rtdb_history::frame_header::{ContinuingTime, FrameCoordinates, FrameHeader, FrameOpening, RestoredRecordOpening}, crate::sealed_frame::FrameProof};
 use uuid::Uuid;
 
-const MAGIC: &[u8] = b"RTDB-RECORD\x01";
-const OPENED: &[u8] = b"RTDB-OPENED\x01";
+const MAGIC: &[u8] = b"RTDB-RECORD\x02";
+const OPENED: &[u8] = b"RTDB-OPENED\x02";
 
 type EncodeContinuing<'a> = &'a (dyn Fn([u8; 32]) -> Result<FrameHeader> + Sync);
 type EncodeGenesis<'a> = &'a (dyn Fn([u8; 32], Option<FilterDigest>) -> Result<FrameHeader> + Sync);
@@ -57,6 +57,10 @@ pub struct StoredFrame<'a> {
 }
 
 impl<'a> StoredFrame<'a> {
+    pub(crate) fn bound_segment(bytes: &'a [u8]) -> Option<Result<logkeeper_contract::SegmentId>> {
+        bytes.starts_with(b"RTDB-RECORD").then(|| Self::decode(bytes).map(|stored| stored.opening.header.segment()))
+    }
+
     pub fn decode(bytes: &'a [u8]) -> Result<Self> {
         Self::decode_as(bytes, MAGIC, FrameHeader::decode)
     }
@@ -108,6 +112,7 @@ impl<'a> StoredFrame<'a> {
         let overhead = magic.len() + 4 + opening.len();
         let max_overhead = match &self.opening.header {
             FrameHeader::Genesis { .. } => FRAME_OVERHEAD_MAX,
+            FrameHeader::Continuing(_) if self.opening.header.idle_witness().is_some() => super::APPEND_BYTES,
             FrameHeader::Continuing(_) => CONTINUING_FRAME_OVERHEAD_MAX,
         };
         if overhead > max_overhead {
@@ -156,7 +161,7 @@ pub fn verify_opening(segment: &SegmentRef, at: Lsn, record: &Record, batch: &Pl
     let opening = StoredFrame::decode(&record.bytes)?.opening;
     let path = batch.path(at).ok_or_else(invalid)?;
     let commit = opening.commitment()?;
-    if commit != record.plain_commit
+    if opening.header.segment() != segment.id || commit != record.plain_commit
         || !batch.seal.verifies_plain_commitment(&segment.genesis.header(), at, &commit, &path)
         || opening.header.birth().is_some_and(|birth| {
             birth.database().0 != segment.genesis.db.db.0.to_be_bytes() || path.index != 0
@@ -305,8 +310,8 @@ mod tests {
             DatabaseId([3; 16]),
             ForkOrigin::SucceedsLoss { lost: DatabaseId([4; 16]), start: LossStart::At(point) },
         ).unwrap());
-        let genesis = FrameHeader::Genesis { tenancy: None, birth, coordinates, digest: [5; 32] };
-        let continuing = FrameHeader::Continuing(ContinuingHeader {
+        let genesis = FrameHeader::Genesis { segment: logkeeper_contract::SegmentId(0), tenancy: None, birth, coordinates, digest: [5; 32] };
+        let continuing = FrameHeader::Continuing(ContinuingHeader { segment: logkeeper_contract::SegmentId(0), idle_rounds: Vec::new(),
             tenancy: None,
             time: ContinuingTime::Committed(Timestamp(1)),
             coordinates,
@@ -334,12 +339,12 @@ mod tests {
     fn a_terminal_names_its_original_by_version_and_its_evidence_maps_it_through_the_frames_offset() {
         let time = ContinuingTime::Terminal(Version(14));
         for (offset, original) in [(0, Lsn(14)), (10, Lsn(4))] {
-            let header = FrameHeader::Continuing(ContinuingHeader { tenancy: None, time, coordinates: FrameCoordinates::aligned(offset), digest: [3; 32], placed: false, commitment: None });
+            let header = FrameHeader::Continuing(ContinuingHeader { segment: logkeeper_contract::SegmentId(0), idle_rounds: Vec::new(), tenancy: None, time, coordinates: FrameCoordinates::aligned(offset), digest: [3; 32], placed: false, commitment: None });
             let frame = StoredFrame { opening: FrameOpening { header, record_leaf: [7; 32] }, ciphertext: b"ciphertext" }.encode().unwrap();
             let (_, time) = frame_evidence(&frame).unwrap();
             assert!(matches!(time, FrameTime::Terminal(at) if at == original), "offset {offset}");
         }
-        let header = FrameHeader::Continuing(ContinuingHeader { tenancy: None, time, coordinates: FrameCoordinates::aligned(15), digest: [3; 32], placed: false, commitment: None });
+        let header = FrameHeader::Continuing(ContinuingHeader { segment: logkeeper_contract::SegmentId(0), idle_rounds: Vec::new(), tenancy: None, time, coordinates: FrameCoordinates::aligned(15), digest: [3; 32], placed: false, commitment: None });
         let frame = StoredFrame { opening: FrameOpening { header, record_leaf: [7; 32] }, ciphertext: b"ciphertext" }.encode().unwrap();
         assert_eq!(frame_evidence(&frame).unwrap_err().code.name, "rtdb/version-unmapped");
     }

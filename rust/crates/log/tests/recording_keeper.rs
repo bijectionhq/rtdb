@@ -94,7 +94,7 @@ fn witnessing_sends_no_append_and_appends_are_sealed_ciphertext() {
         let log = tier.log().unwrap();
 
         // Witnessing sends only Witness RPCs, never Append.
-        let _ = log.witness(&scope, [42; 32]).await.unwrap();
+        let _ = log.witness(&scope).await.unwrap();
         let witness_requests = recorder.take_requests();
         assert!(!witness_requests.is_empty());
         assert!(
@@ -111,7 +111,7 @@ fn witnessing_sends_no_append_and_appends_are_sealed_ciphertext() {
             .await
             .unwrap();
         let Sealed::Hot { writer, .. } = log
-            .seal(&db, head.version, Next::Hot { checkpoint: None })
+            .seal(&db, head.version, Next::Hot { checkpoint: None, last_allowed: None })
             .await
             .unwrap()
         else {

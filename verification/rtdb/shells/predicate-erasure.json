@@ -101,7 +101,7 @@
         "rust/crates/database/src/read_progress.rs"
       ],
       "require": {
-        "delivery judges the recorded deadline on a fresh keeper lower bound": "let positions = head\\.erases_above\\(basis\\.position\\)\\.into_iter\\(\\)\\.map\\(\\|\\(position, _\\)\\| position\\)\\.collect\\(\\);\\s+let \\(current, bounds, keeper_time\\) = writes\\.erase_inflight\\(positions\\)\\.await\\?;\\s+let Some\\(missed\\) = basis\\.missed\\(head, current\\) else \\{ return Ok\\(\\(\\)\\) \\};\\s+let deadline = missed\\.deadline\\(\\|position\\| Ok\\(bounds\\[&position\\]\\)\\)\\?;\\s+let witnessed = match keeper_time \\{\\s+Some\\(time\\) => time\\.witness\\(rtdb_log::time::fresh_nonce\\(\\)\\)\\.await,\\s+None => Err\\(Anomaly::from_code\\(rtdb_log::errors::UNWITNESSED, \"no seat\"\\)\\),\\s+\\};\\s+match\\s+witnessed\\s+\\{\\s+Ok\\(now\\)\\s+=>\\s+require_within\\(deadline,\\s+now\\.lower\\(\\)\\),\\s+Err\\(error\\)\\s+=>\\s+Err\\(Anomaly::from_code\\(rtdb_fold_core::errors::ERASED_SINCE_BASIS,"
+        "delivery judges the recorded deadline on a fresh keeper lower bound": "let positions = head\\.erases_above\\(basis\\.position\\)\\.into_iter\\(\\)\\.map\\(\\|\\(position, _\\)\\| position\\)\\.collect\\(\\);\\s+let \\(current, bounds, keeper_time\\) = writes\\.erase_inflight\\(positions\\)\\.await\\?;\\s+let Some\\(missed\\) = basis\\.missed\\(head, current\\) else \\{ return Ok\\(\\(\\)\\) \\};\\s+let deadline = missed\\.deadline\\(\\|position\\| Ok\\(bounds\\[&position\\]\\)\\)\\?;\\s+let witnessed = match keeper_time \\{\\s+Some\\(time\\) => time\\.witness_scope\\(\\)\\.await,\\s+None => Err\\(Anomaly::from_code\\(rtdb_log::errors::UNWITNESSED, \"no seat\"\\)\\),\\s+\\};\\s+match\\s+witnessed\\s+\\{\\s+Ok\\(now\\)\\s+=>\\s+require_within\\(deadline,\\s+now\\.lower\\(\\)\\),\\s+Err\\(error\\)\\s+=>\\s+Err\\(Anomaly::from_code\\(rtdb_fold_core::errors::ERASED_SINCE_BASIS,"
       }
     },
     {
@@ -109,7 +109,7 @@
         "rust/crates/erasure/src/passes/erasure.rs"
       ],
       "require": {
-        "the disposal incident uses the keeper interval upper bound or pages unwitnessed": "let\\s+paging_from\\s+=\\s+Timestamp\\(erase_by\\.0\\.saturating_sub\\(margin\\)\\);\\s+time\\.bounded\\(\\)\\.await\\.map_or\\(true,\\s+\\|now\\|\\s+now\\.upper\\(\\)\\s+>=\\s+paging_from\\)"
+        "the disposal incident uses the keeper interval upper bound or pages unwitnessed": "let\\s+paging_from\\s+=\\s+Timestamp\\(erase_by\\.0\\.saturating_sub\\(margin\\)\\);\\s+time\\.witness_scope\\(\\)\\.await\\.map_or\\(true,\\s+\\|now\\|\\s+now\\.upper\\(\\)\\s+>=\\s+paging_from\\)"
       }
     },
     {

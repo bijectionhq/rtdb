@@ -172,7 +172,7 @@ mod tests {
     use super::*;
 
     async fn wake_as(log: &DatabaseLog, expected: HeadVersion) -> (Versioned<Head>, Box<dyn LogWriter>) {
-        match log.heads.seal(&log.db, expected, Next::Hot { checkpoint: None }).await.unwrap() {
+        match log.heads.seal(&log.db, expected, Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap() {
             Sealed::Hot { head, writer } => (head, writer),
             Sealed::Settled(head) => panic!("a wake returns the writer, not {head:?}"),
         }

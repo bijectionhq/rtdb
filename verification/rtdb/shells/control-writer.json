@@ -61,7 +61,7 @@
         "rust/crates/log/src/seat.rs"
       ],
       "require": {
-        "An Unknown reseals the capability before a retry (R87 SL′)": "pub\\s+async\\s+fn\\s+recover_append\\(\\&self,\\s+log:\\s+\\&DatabaseLog,\\s+from:\\s+SegmentId,\\s+epoch:\\s+u64\\)[\\s\\S]*?if\\s+stand\\.fence_seen\\(\\)\\s+\\{\\s+return\\s+Err\\(Refusal::Fenced\\.into\\(\\)\\);\\s+\\}[\\s\\S]*?let\\s+resealed\\s+=\\s+writer\\.reseal\\(None\\)\\.await;[\\s\\S]*?if\\s+observed\\.writer_epoch\\s+!=\\s+epoch\\s+\\|\\|\\s+\\*writer\\s+!=\\s+stand\\.segment\\.genesis\\.writer\\s+\\{[\\s\\S]*?match\\s+log\\.seal\\(observed\\.head\\.version,\\s+Next::Hot\\s+\\{\\s+checkpoint:\\s+None\\s+\\}\\)\\.await\\s+\\{"
+        "An Unknown reseals the capability before a retry (R87 SL′)": "pub\\s+async\\s+fn\\s+recover_append\\(\\&self,\\s+log:\\s+\\&DatabaseLog,\\s+from:\\s+SegmentId,\\s+epoch:\\s+u64\\)[\\s\\S]*?if\\s+stand\\.fence_seen\\(\\)\\s+\\{\\s+return\\s+Err\\(Refusal::Fenced\\.into\\(\\)\\);\\s+\\}[\\s\\S]*?let\\s+resealed\\s+=\\s+writer\\.reseal\\(None\\)\\.await;[\\s\\S]*?if\\s+observed\\.writer_epoch\\s+!=\\s+epoch\\s+\\|\\|\\s+\\*writer\\s+!=\\s+stand\\.segment\\.genesis\\.writer\\s+\\{[\\s\\S]*?match\\s+log\\.seal\\(observed\\.head\\.version,\\s+Next::Hot\\s+\\{\\s+checkpoint:\\s+None,\\s+last_allowed:\\s+None\\s+\\}\\)\\.await\\s+\\{"
       }
     },
     {

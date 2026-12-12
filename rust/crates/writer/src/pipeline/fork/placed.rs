@@ -261,7 +261,7 @@ impl Forks<'_> {
         };
         let basis = RootBasis::Fork { parent: Box::new(durable.clone()), cap: durable.through };
         let cold = ColdImage::of(&ColdRoot::Fork(fork), basis.clone())?;
-        let witnessed = rtdb_log::KeeperTime::new(lost).witness(rtdb_log::time::fresh_nonce()).await?;
+        let witnessed = rtdb_log::KeeperTime::new(lost).witness().await?;
         let evidence = BirthEvidence::ComposedLoss { witnessed, root: written.clone(), version: cut.basis.version() };
         rtdb_fold_persisted::durable_roots::put_birth_root(store.as_ref(), child, &cold, Some(evidence)).await?;
         // RE5(b): before `D′` serves anything, every listing's inherited files are re-purged at the lowest purge frontier any listing

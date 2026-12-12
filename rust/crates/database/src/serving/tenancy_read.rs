@@ -74,7 +74,7 @@ impl HostedDatabase {
                 incarnation_lsn: placement.incarnation().marker_position(),
                 ..ClientState::default()
             };
-            let Verdict::Certified(verified) = certificate::judge(&evidence, database, version.0, &selection, &kind, &mut client)
+            let Verdict::Certified(verified) = certificate::judge(&evidence, database, version.0, &selection, &kind, &mut client, None)
                 .map_err(Invalid::anomaly)? else { return Err(missing()) };
             if verified.tenancy.len() != count {
                 return Err(missing());

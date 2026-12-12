@@ -11,7 +11,7 @@ use std::{
     time::Duration,
 };
 
-use keyhome::{Error, Key32, Result};
+use keyhome::{Change, Error, Held, Key32, Result};
 use rtdb_crypto::symmetric::fill_random;
 
 use super::{
@@ -162,20 +162,21 @@ impl Keyrings {
         format::open(&key, &path(lineage, name), sealed)
     }
 
-    /// Stores `keyring` as `name`'s in both buckets, refusing [`Error::Conflict`] where one is already stored and
-    /// [`Error::Punctured`] where the name was retired. A conflict confirms nothing about the stored keyring's
-    /// secondary copy, which an earlier create may have failed to follow: [`Self::settle`] brings it there.
+    /// Creates the keyring or returns the concurrently stored keyring after settling it in both buckets.
     pub async fn create(
         &self,
         lineage: LineageId,
         name: &KeyringName,
-        keyring: &Keyring,
-    ) -> Result<()> {
-        let sealed = self.seal(lineage, name, keyring).await?;
-        self.lineages
-            .home()
-            .write(&path(lineage, name), None, &sealed)
-            .await
+        keyring: Keyring,
+    ) -> Result<Keyring> {
+        let sealed = self.seal(lineage, name, &keyring).await?;
+        let settled = self.lineages.home().commit(&path(lineage, name), Change::Create(&sealed)).await?;
+        match settled.held {
+            Held::Live(_) if settled.won => Ok(keyring),
+            Held::Live(stored) => self.open(lineage, name, stored.payload()).await,
+            Held::Retired => Err(Error::Punctured),
+            Held::Absent => Err(Error::NotFound(name.as_str().to_owned())),
+        }
     }
 
     pub async fn read(&self, lineage: LineageId, name: &KeyringName) -> Result<Option<Keyring>> {
@@ -185,11 +186,8 @@ impl Keyrings {
         }
     }
 
-    /// Applies `change` to `name`'s keyring as freshly read, and writes it by compare-and-swap, re-reading on every
-    /// conflict; refuses [`Error::Busy`] after [`RETRIES`] conflicts. Returns the keyring as written. Success means both
-    /// buckets hold the change: where it is already made, as when a retry finds the primary holding the puncture an
-    /// earlier attempt wrote before its follow failed, nothing is written but the secondary is still brought up to the
-    /// primary's revision.
+    /// Applies `change` to the current keyring and settles the resulting revision in both buckets.
+    /// A lost compare-and-swap supplies the next base and a retry reapplies the change to it.
     pub async fn update(
         &self,
         lineage: LineageId,
@@ -198,38 +196,40 @@ impl Keyrings {
     ) -> Result<Keyring> {
         let home = self.lineages.home();
         let path = path(lineage, name);
+        let missing = || Error::NotFound(name.as_str().to_owned());
+        let mut stored = home.read(&path).await?.ok_or_else(missing)?;
         for attempt in 0..RETRIES {
-            let stored = home
-                .read(&path)
-                .await?
-                .ok_or_else(|| Error::NotFound(name.as_str().to_owned()))?;
             let current = self.open(lineage, name, stored.payload()).await?;
             let mut next = current.clone();
             change(&mut next)?;
-            if next == current {
-                let settled = home
-                    .settle(&path)
-                    .await?
-                    .ok_or_else(|| Error::NotFound(name.as_str().to_owned()))?;
-                return self.open(lineage, name, settled.payload()).await;
-            }
-            let sealed = self.seal(lineage, name, &next).await?;
-            match home.write(&path, Some(&stored), &sealed).await {
-                Ok(()) => return Ok(next),
-                Err(Error::Conflict) => tokio::time::sleep(jitter(attempt)).await,
-                Err(error) => return Err(error),
-            }
+            let settled = if next == current {
+                let settled = home.commit(&path, Change::Keep).await?;
+                if matches!(&settled.held, Held::Live(latest) if latest.payload() == stored.payload()) {
+                    return Ok(current);
+                }
+                settled
+            } else {
+                let sealed = self.seal(lineage, name, &next).await?;
+                let settled = home.commit(&path, Change::Replace { base: &stored, payload: &sealed }).await?;
+                if settled.won {
+                    return Ok(next);
+                }
+                settled
+            };
+            stored = match settled.held {
+                Held::Live(latest) => latest,
+                Held::Retired => return Err(Error::Punctured),
+                Held::Absent => return Err(missing()),
+            };
+            tokio::time::sleep(jitter(attempt)).await;
         }
-        Err(Error::Busy(format!(
-            "keyring {} kept changing",
-            name.as_str()
-        )))
+        Err(Error::Busy(format!("keyring {} kept changing", name.as_str())))
     }
 
     /// Retires `name`'s keyring in both buckets, once every object it covers is gone: its seeds are overwritten, and
     /// the name is never created again. Retiring a retired keyring succeeds once the secondary holds the tombstone too.
     pub async fn retire(&self, lineage: LineageId, name: &KeyringName) -> Result<()> {
-        self.lineages.home().tombstone(&path(lineage, name)).await
+        self.lineages.home().commit(&path(lineage, name), Change::Retire).await.map(drop)
     }
 
     /// Brings the secondary bucket's copy of `name`'s keyring up to the primary's, and answers once it holds the
@@ -238,14 +238,13 @@ impl Keyrings {
     /// once its punctures are read in the keyring and this succeeds afterwards. It reads no key material.
     ///
     /// It needs the primary: while the primary is unreachable, or the secondary refuses the copy, it refuses
-    /// [`Error::Unavailable`] (or [`Error::Busy`] under contention), and the keyring may still be behind in the
+    /// [`Error::Unavailable`], [`Error::Unsettled`], or [`Error::Busy`] under contention, and the keyring may still be behind in the
     /// secondary. A keyring the key home does not hold refuses [`Error::NotFound`].
     pub async fn settle(&self, lineage: LineageId, name: &KeyringName) -> Result<Settled> {
-        match self.lineages.home().settle(&path(lineage, name)).await {
-            Ok(Some(_)) => Ok(Settled::Live),
-            Ok(None) => Err(Error::NotFound(name.as_str().to_owned())),
-            Err(Error::Punctured) => Ok(Settled::Retired),
-            Err(error) => Err(error),
+        match self.lineages.home().commit(&path(lineage, name), Change::Keep).await?.held {
+            Held::Live(_) => Ok(Settled::Live),
+            Held::Retired => Ok(Settled::Retired),
+            Held::Absent => Err(Error::NotFound(name.as_str().to_owned())),
         }
     }
 }

@@ -1582,9 +1582,9 @@ async fn terminal_retention_uses_a_monotone_keeper_lower_bound() {
     let log = cell.logs.database_log(Arc::new(cell.logs.handle(1)), DATABASE);
     let clock = KeeperTime::new(&log);
     cell.at(10_000);
-    let first = clock.bounded().await.unwrap();
+    let first = clock.witness().await.unwrap();
     cell.logs.replace_keeper(logkeeper_contract::KeeperId(1), 9_000);
-    let second = clock.clone().bounded().await;
+    let second = clock.clone().witness().await;
     assert!(second.is_err() || second.unwrap().lower() >= first.lower());
 }
 

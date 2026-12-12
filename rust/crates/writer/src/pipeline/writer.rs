@@ -1559,7 +1559,7 @@ impl WriteView<'_> {
             }
             return Err(no_writer());
         };
-        writer.keeper_time.bounded().await.map(Some)
+        writer.keeper_time.witness().await.map(Some)
     }
 }
 
@@ -1742,7 +1742,7 @@ impl Writes<'_> {
         let mut admission = view.reserve_unpublished(kernel.tables().iter(), kernel.admission_bytes()?, Throttle::Never)?;
         let authority = self.database.authority()?;
         let writer = self.database.write_state.writer.as_ref().ok_or_else(no_writer)?;
-        let witnessed = writer.keeper_time.bounded().await?;
+        let witnessed = writer.keeper_time.witness().await?;
         let commit_ts = self.database.commit_time_at(witnessed.upper()).await?;
         let stream = self.database.state().stream;
         let writer = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?;
@@ -1839,7 +1839,7 @@ impl Writes<'_> {
         self.database.write_state.writer = Some(Speculation {
             writer_epoch,
             pipeline: self.database.write_view().new_pipeline()?,
-            keeper_time: rtdb_log::KeeperTime::new(&seat.log),
+            keeper_time: rtdb_log::KeeperTime::seated(&seat),
             idle_since: self.database.options.monotonic.now(),
             hold_gate: self.database.family_hold_gate(self.database.options.database, writer_epoch.epoch.0, state.head),
             next,
@@ -1942,7 +1942,7 @@ impl Writes<'_> {
             return Ok(None);
         }
         let sample = self.database.db_log.sample_idle_time().await?;
-        if sample.lower() <= head.meta.witnessed_lo().unwrap_or(Timestamp::MIN).max(head.cut().system_time)
+        if sample.lower() <= head.meta.witnessed_lo().unwrap_or(Timestamp::MIN)
             || sample.lower() >= Timestamp(i64::MAX - 1)
         {
             return Ok(None);
@@ -3378,7 +3378,7 @@ mod waiting_tests {
         cell.at(10_000);
         let speculation = writer.write_state.writer.as_ref().unwrap();
         let first = speculation.next;
-        let upper = speculation.keeper_time.bounded().await.unwrap().upper();
+        let upper = speculation.keeper_time.witness().await.unwrap().upper();
         let time = upper.max(predecessor.system_time.next().unwrap());
         let stream = writer.state().stream;
         let requests = vec![(put(2, 2, "first"), None, None, None), (put(3, 3, "second"), None, None, None)];

@@ -59,7 +59,7 @@ impl Writes<'_> {
         let mut admission = self.database.write_view().admit_resolution()?;
         let authority = self.database.authority()?;
         let writer = self.database.write_state.writer.as_ref().ok_or_else(no_writer)?;
-        let witnessed = writer.keeper_time.bounded().await?;
+        let witnessed = writer.keeper_time.witness().await?;
         let commit_ts = self.database.commit_time_at(witnessed.upper()).await?;
         let stream = self.database.state().stream;
         let family_mask_read = self.database.family_hold_mask_read();

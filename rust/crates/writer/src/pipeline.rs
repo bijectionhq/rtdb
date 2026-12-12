@@ -834,7 +834,7 @@ impl WriterCore {
             return Some(writer.keeper_time.clone());
         }
         if let Some(seat) = self.db_log.seat() {
-            return Some(rtdb_log::KeeperTime::new(&seat.log));
+            return Some(rtdb_log::KeeperTime::seated(seat));
         }
         self.seat.fresh.as_ref().map(|fresh| rtdb_log::KeeperTime::new(fresh.log()))
     }
@@ -843,7 +843,7 @@ impl WriterCore {
     /// `upper() < T`.
     pub async fn keeper_time(&self) -> Result<rtdb_log::Witnessed> {
         let keepers = self.keeper_time_source().ok_or_else(no_writer)?;
-        keepers.witness(rtdb_log::time::fresh_nonce()).await
+        keepers.witness().await
     }
 
     /// The database followed by its lineage chain through `ancestors`, nearest first, declared losses included, read

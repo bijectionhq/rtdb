@@ -73,7 +73,7 @@ impl OwnerPools {
     async fn disposal_settled(&self, owner: Uuid) -> Result<bool> {
         let records = CollectionRecords::new(&self.store);
         let Some(receipt) = records.disposal_settled(owner).await? else { return Ok(false) };
-        let now = KeeperTime::new(&self.home.database(owner)).bounded().await?;
+        let now = KeeperTime::new(&self.home.database(owner)).witness().await?;
         Ok(receipt.lease_deadline.judge(now) == Verdict::Past)
     }
 }

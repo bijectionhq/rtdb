@@ -242,7 +242,7 @@ mod tests {
 
     async fn awake(log: &DatabaseLog) -> (Box<dyn Writer>, HeadVersion) {
         let born = log.heads.birth(&log.db, logkeeper_contract::Birth::empty(log.db.db, Bytes::from_static(b"empty"))).await.unwrap();
-        match log.heads.seal(&log.db, born.version, Next::Hot { checkpoint: None }).await.unwrap() {
+        match log.heads.seal(&log.db, born.version, Next::Hot { checkpoint: None, last_allowed: None }).await.unwrap() {
             Sealed::Hot { head, writer } => (writer, head.version),
             Sealed::Settled(head) => panic!("a wake installs a Hot head, not {head:?}"),
         }

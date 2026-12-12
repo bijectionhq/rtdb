@@ -418,6 +418,7 @@ pub(crate) mod tests {
             members,
             masking_base: Lsn(0),
             nonce: 1,
+            last_allowed: Lsn(base.0 - 1 + logkeeper_contract::MAX_SEGMENT_RECORDS), time_floor: 0,
         }
     }
 
@@ -427,7 +428,7 @@ pub(crate) mod tests {
         let genesis = test_genesis(&signer, Lsn(1));
 
         let prior_opening = FrameOpening {
-            header: FrameHeader::Continuing(ContinuingHeader {
+            header: FrameHeader::Continuing(ContinuingHeader { segment: genesis.id(), idle_rounds: Vec::new(),
                 tenancy: None,
                 time: ContinuingTime::Untimed,
                 coordinates: FrameCoordinates::default(),
@@ -449,7 +450,7 @@ pub(crate) mod tests {
         };
         let restore_opening = RestoredRecordOpening { fields, salt: salt_r };
         let restore_frame_opening = FrameOpening {
-            header: FrameHeader::Continuing(ContinuingHeader {
+            header: FrameHeader::Continuing(ContinuingHeader { segment: genesis.id(), idle_rounds: Vec::new(),
                 tenancy: None,
                 time: ContinuingTime::Untimed,
                 coordinates: FrameCoordinates::default(),
@@ -504,7 +505,7 @@ pub(crate) mod tests {
         let signer = Signer::generate().unwrap();
         let genesis = test_genesis(&signer, Lsn(1));
         let opening = |text: &[u8]| FrameOpening {
-            header: FrameHeader::Continuing(ContinuingHeader {
+            header: FrameHeader::Continuing(ContinuingHeader { segment: genesis.id(), idle_rounds: Vec::new(),
                 tenancy: None,
                 time: ContinuingTime::Untimed,
                 coordinates: FrameCoordinates::aligned(20),

@@ -13,7 +13,7 @@
         "rust/crates/history/src/certificate.rs"
       ],
       "require": {
-        "The owner time verifier opens the single-log Beacon seal": "\\(None, Some\\(SingleLogTimeWitness::Judge\\)\\) => judge\\.header\\.idle_witness\\(\\)\\.map\\(Some\\)\\.ok_or\\(Invalid::Judge\\)"
+        "The owner time verifier opens the single-log Beacon seal": "let checked_idle = \\|sealed: &SealedFrame, opened: &OpenedFrame\\| \\{\\s*let keepers = keepers\\.ok_or\\(Invalid::Judge\\)\\?;\\s*opened\\.header\\.checked_idle_witness\\(&sealed\\.genesis\\.header\\(\\), Lsn\\(opened\\.at\\), keepers\\)\\.map\\(Some\\)\\.ok_or\\(Invalid::Judge\\)\\s*\\};[\\s\\S]*?\\(None, Some\\(SingleLogTimeWitness::Judge\\)\\) => checked_idle\\(frame, judge\\)"
       }
     },
     {
@@ -42,6 +42,22 @@
       },
       "forbid": {
         "A timer cannot append an idle Beacon while nobody reads": "tokio::select!\\s*\\{(?:(?!match &submission)[\\s\\S])*?database\\.writes\\(\\)\\.advance_idle_owner_time\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/signed_time.rs"
+      ],
+      "require": {
+        "append lower bounds are group minima and fold monotonically": "TimeWitness::of\\(self\\.stamps\\.stamps\\.iter\\(\\)\\.map\\(\\|stamp\\| stamp\\.at_us\\)\\)[\\s\\S]*?let lo = state\\.latest\\.as_ref\\(\\)\\.map_or\\(witness\\.lo, \\|latest\\| latest\\.lo\\.max\\(witness\\.lo\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/history/src/frame_header.rs"
+      ],
+      "require": {
+        "the Beacon verifies its fresh segment round and the maximum of the signed minima": "self\\.segment\\(\\) == genesis\\.id\\(\\)\\s*&& fresh\\.check\\(genesis, at, true, verifier\\)[\\s\\S]*?appends\\.iter\\(\\)\\.all\\(\\|round\\| round\\.check\\(genesis, at, false, verifier\\)\\)[\\s\\S]*?filter_map\\(\\|round\\| round\\.stamps\\.earliest\\(\\)\\)\\.max\\(\\) == Some\\(lo\\.0\\)"
       }
     }
   ]

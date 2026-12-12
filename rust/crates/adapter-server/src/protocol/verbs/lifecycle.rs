@@ -696,7 +696,7 @@ mod seal_terminal_tests {
         use crate::protocol::seal_evidence::{self, tests::genesis};
         use logkeeper_contract::{
             Checkpoint, CheckpointEvidence, ED25519, FenceCertificate, IdentitySignature, IdentityVerifier,
-            KeeperId, Predecessor, SignKind, SignedFenced, Signer, Zone, chain_base, verify_signature,
+            KeeperId, Predecessor, SignKind, SignedPosition, Signer, Zone, chain_base, verify_signature,
         };
         use prost::Message as _;
 
@@ -727,11 +727,11 @@ mod seal_terminal_tests {
         segment.db.db = logkeeper_contract::DbId(u128::from_be_bytes(asked.database_id.as_ref().try_into().unwrap()));
         let at = Lsn(4);
         let chain = chain_base(segment.id());
-        let reply = |keeper, signer: &Signer| SignedFenced {
-            keeper, accepted: at, chain, at_ms: 100,
+        let reply = |keeper, signer: &Signer| SignedPosition {
+            keeper, state: logkeeper_contract::PositionState::Fenced, accepted: at, chain, at_us: 100_000, nonce: [0; 32],
             signature: IdentitySignature::new(
                 vec![signer.public_key().to_vec()], ED25519,
-                signer.sign(SignKind::Fenced, &SignedFenced::message(segment.id(), keeper, at, &chain, 100)).to_vec(),
+                signer.sign(SignKind::Position, &SignedPosition::message(segment.id(), keeper, logkeeper_contract::PositionState::Fenced, at, &chain, 100_000, &[0; 32])).to_vec(),
             ).unwrap(),
         };
         let checkpoint = Checkpoint {

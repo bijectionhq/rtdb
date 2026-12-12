@@ -269,6 +269,7 @@ mod tests {
             members,
             masking_base: Lsn(0),
             nonce: 1,
+            last_allowed: Lsn(base.0 - 1 + logkeeper_contract::MAX_SEGMENT_RECORDS), time_floor: 0,
         }
     }
 
@@ -336,7 +337,7 @@ mod tests {
         let signer = Signer::generate().unwrap();
         let genesis = test_genesis(&signer, Lsn(1));
         let birth_opening = FrameOpening {
-            header: FrameHeader::Genesis {
+            header: FrameHeader::Genesis { segment: genesis.id(),
                 tenancy: None,
                 birth: Birth::Created {
                     database: DatabaseId(crate::log_address::database(&genesis.db).into_bytes()),
@@ -348,7 +349,7 @@ mod tests {
             record_leaf: record_leaf(&[1; 32], b""),
         };
         let untimed_opening = FrameOpening {
-            header: FrameHeader::Continuing(ContinuingHeader {
+            header: FrameHeader::Continuing(ContinuingHeader { segment: genesis.id(), idle_rounds: Vec::new(),
                 tenancy: None,
                 time: ContinuingTime::Untimed,
                 coordinates: FrameCoordinates::default(),
@@ -417,7 +418,7 @@ mod tests {
         let signer = Signer::generate().unwrap();
         let genesis = test_genesis(&signer, Lsn(1));
         let mark = FrameOpening {
-            header: FrameHeader::Continuing(ContinuingHeader {
+            header: FrameHeader::Continuing(ContinuingHeader { segment: genesis.id(), idle_rounds: Vec::new(),
                 tenancy: None,
                 time: ContinuingTime::Committed(Timestamp(20)),
                 coordinates: FrameCoordinates { stream: FrameStream::Control, offset: 3, ordinal: 0 },
@@ -427,7 +428,7 @@ mod tests {
             record_leaf: [3; 32],
         };
         let home = FrameOpening {
-            header: FrameHeader::Continuing(ContinuingHeader {
+            header: FrameHeader::Continuing(ContinuingHeader { segment: genesis.id(), idle_rounds: Vec::new(),
                 tenancy: None,
                 time: ContinuingTime::Committed(Timestamp(10)),
                 coordinates: FrameCoordinates::aligned(1),

@@ -267,7 +267,7 @@ impl<'a> EraseSwap<'a> {
     ) -> Result<()> {
         let unjudged = EraseProgressRecords::new(self.storage.store().as_ref(), domain).unjudged(issuer, position).await?;
         if outcome.punctured == 0 && unjudged.is_empty() { return Ok(()); }
-        let witnessed = self.time.bounded().await;
+        let witnessed = self.time.witness_scope().await;
         let progress = EraseProgressRecords::new(marking, domain);
         match witnessed {
             Ok(witnessed) => {

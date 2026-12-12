@@ -148,7 +148,7 @@ async fn fire_timer(
             }
             Err(error) => return Err(rtdb_log::log_error(error)),
         };
-        let now = KeeperTime::new(&log).bounded().await?.lower().0;
+        let now = KeeperTime::new(&log).witness().await?.lower().0;
         if now < due.at_micros {
             return Err(Anomaly::from_code(crate::errors::ROW_DEADLINE_EARLY, "The witnessed lower bound has not reached the row deadline"));
         }

@@ -123,7 +123,7 @@ impl Reclamation<'_> {
             };
             candidate = candidate.min(evidence.collected_before);
         }
-        let now = self.time.bounded().await?;
+        let now = self.time.witness_scope().await?;
         let retirements = records.segment_retirements(db).await?.into_iter().map(|(_, record)| record).collect();
         let settled_lsn = segment_collection_frontier(logkeeper_contract::Lsn(0), now, retirements);
         let Some(candidate) = certified_collection_version(
@@ -143,7 +143,7 @@ impl Reclamation<'_> {
             return Ok(true);
         }
         let records = CollectionRecords::new(store);
-        let now = self.time.bounded().await?;
+        let now = self.time.witness_scope().await?;
         for (owner, _) in retired {
             match records.disposal_settled(owner).await? {
                 Some(settled) if settled.lease_deadline.judge(now) == rtdb_log::Verdict::Past => {}

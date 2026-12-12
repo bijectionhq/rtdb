@@ -371,7 +371,7 @@ impl Seats {
         &self, db: Db, expected: HeadVersion, loss_predecessor: Option<DatabaseId>,
     ) -> Result<std::result::Result<Sealed, Refusal>> {
         let log = self.log(db);
-        let next = Next::Hot { checkpoint: None };
+        let next = Next::Hot { checkpoint: None, last_allowed: None };
         for _ in 0..SEAL_ATTEMPTS {
             match rtdb_log::seat::Seat::seal_hot(&log, expected, loss_predecessor).await? {
                 Ok(sealed) => return Ok(Ok(sealed)),
@@ -1100,7 +1100,10 @@ impl Seats {
         let continued = Continued {
             successor: log_address::successor_ref(crate::pool_id(&self.pool)?, successor.0),
             root: durable.1,
-            durable: durable.0.checkpoint().cloned(),
+            durable: match &durable.0 {
+                DurablePoint::Checkpoint { checkpoint, stamps } => Some(((**checkpoint).clone(), stamps.clone())),
+                DurablePoint::Empty | DurablePoint::Fork { .. } => None,
+            },
         };
         let sealed = self.seal_end(db, current.head.version, decide::lost(evidence, Some(continued))).await?;
         self.release(db).await;
@@ -1143,7 +1146,11 @@ impl Seats {
     /// What survives `db`: its newest checkpoint, else its birth basis (Logkeeper's ruling 5).
     async fn durable(&self, db: Db) -> Result<Option<(DurablePoint, Bytes)>> {
         let buffers = self.databases.opener().buffers();
-        rtdb_fold_persisted::durable_roots::durable_point(buffers.object_store().as_ref(), db.0).await
+        let mut point = rtdb_fold_persisted::durable_roots::durable_point(buffers.object_store().as_ref(), db.0).await?;
+        if let Some((DurablePoint::Checkpoint { checkpoint, stamps }, _)) = &mut point {
+            *stamps = self.own.database(db.0).checkpoint_stamps(checkpoint).await;
+        }
+        Ok(point)
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -1288,7 +1295,7 @@ impl Seats {
                 None => {
                     let database = self.databases.reader_database(DatabaseId::from(parent.0)).await?;
                     let birth_time = rtdb_log::KeeperTime::new(&self.own.database(parent.0))
-                        .witness(rtdb_log::time::fresh_nonce()).await?.upper();
+                        .witness().await?.upper();
                     let origin = database.cold_fork_point(child.0, from).await?.with_birth_time(birth_time);
                     match &selection {
                         Some((filter, cut)) => database.filtered_birth(child.0, &origin, window, filter, *cut, Some(staging)).await,
@@ -1308,7 +1315,7 @@ impl Seats {
         let buffers = storage.buffers();
         let store = buffers.object_store();
         let witnessed = rtdb_log::KeeperTime::new(&self.own.database(parent.0))
-            .witness(rtdb_log::time::fresh_nonce()).await?;
+            .witness().await?;
         match rtdb_fold_persisted::durable_roots::put_birth_root(store.as_ref(), child.0, &cold, Some(BirthEvidence::Witnessed(witnessed))).await {
             Ok(()) => Ok((cold.root, cold.basis)),
             Err(error) => {
@@ -1374,9 +1381,9 @@ impl Seats {
         let (durable, _) = self.durable(lost).await?
             .ok_or_else(|| Anomaly::from_code(crate::errors::LOSS_DURABLE_PENDING, format!("{lost} has no durable point a successor can continue; retry")))?;
         let lost_log = self.own.database(lost.0);
-        let witnessed = rtdb_log::KeeperTime::new(&lost_log).witness(rtdb_log::time::fresh_nonce()).await?;
+        let witnessed = rtdb_log::KeeperTime::new(&lost_log).witness().await?;
         let (cold, basis, sources) = match &durable {
-            DurablePoint::Checkpoint(checkpoint) => {
+            DurablePoint::Checkpoint { checkpoint, .. } => {
                 self.databases.reader_database(DatabaseId::from(lost.0)).await?.fork_lost(&lost_log, checkpoint, successor.0, witnessed.upper(), edep_cover).await?
             }
             DurablePoint::Fork { .. } | DurablePoint::Empty => {
@@ -1502,9 +1509,8 @@ impl Seats {
 
     /// The keepers' witnessed time, checked against this cell: a fork's evidence expires by it.
     pub async fn fork_time(&self) -> Result<(i64, i64)> {
-        let nonce = rtdb_log::time::fresh_nonce();
-        let witness = self.own.clock.witness(&self.own.scope, nonce).await.map_err(log_error)?;
-        let time = witness.check(&self.own.scope.cell, &nonce, self.own.verifier.as_ref()).map_err(|error| {
+        let witness = self.own.clock.witness(&self.own.scope).await.map_err(log_error)?;
+        let time = witness.check(&self.own.scope.cell, self.own.verifier.as_ref()).map_err(|error| {
             Anomaly::from_code(crate::errors::WITNESS_UNCHECKED, format!("The keepers' time witness for fork expiry does not check ({error}); retry"))
         })?;
         Ok((time.lo, time.hi))

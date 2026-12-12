@@ -613,7 +613,9 @@ impl Residency {
         let seat = hold.attachment.upgrade().ok_or_else(not_held)?;
         if let MaintenanceWork::ExpireIndex(expiry) = work {
             let writer = seat.handle().adapter_writer().await?;
-            let attempt = rtdb_log::time::fresh_nonce();
+            let mut attempt = [0; 32];
+            attempt[..16].copy_from_slice(uuid::Uuid::new_v4().as_bytes());
+            attempt[16..].copy_from_slice(uuid::Uuid::new_v4().as_bytes());
             let submit = Submit::expire_index_stage(writer.db_log.bytes(), expiry.clone(), attempt);
             let (receipt, _) = seat.handle().adapter_submit(
                 writer.epoch, SWEEP_PRINCIPAL, submit,
@@ -1026,7 +1028,7 @@ mod handoff_tests {
         let db = Db(uuid::Uuid::new_v4());
         let (old_db, successor_db) = (old.database(db.0), successor.database(db.0));
         let created = old_db.create(Bytes::from_static(b"empty")).await.expect("create");
-        let woken = old.heads.seal(&old_db.db, created.version, Next::Hot { checkpoint: None }).await.expect("wake");
+        let woken = old.heads.seal(&old_db.db, created.version, Next::Hot { checkpoint: None, last_allowed: None }).await.expect("wake");
         let segment = woken.head().value.segment().expect("hot");
         // The old node keeps its capability until its handoff withdrew it; dropping it here fences nothing.
         let (woken, _old_writer) = woken.into_parts();
@@ -1034,7 +1036,7 @@ mod handoff_tests {
         old.maintenance.fence(&segment).await.expect("fence");
         assert_eq!(handed_off_writer(&old, db, old_key).await.expect("head"), None, "not held: retry");
         // The successor seals over the handed-off version.
-        successor.heads.seal(&successor_db.db, woken.version, Next::Hot { checkpoint: None }).await.expect("seal");
+        successor.heads.seal(&successor_db.db, woken.version, Next::Hot { checkpoint: None, last_allowed: None }).await.expect("seal");
         assert_eq!(handed_off_writer(&old, db, old_key).await.expect("head"), Some(new_key), "redirected to the successor");
     }
 }

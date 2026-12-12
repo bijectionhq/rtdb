@@ -833,11 +833,10 @@ impl Reclamation<'_> {
         Ok(collected)
     }
 
-    /// A keeper-witnessed lower bound on now, reused within Logkeeper's `witness_reuse` and widened down for the time
-    /// since, which judges whether `db`'s history pins have expired without waking it. `None` where the round fails:
+    /// A fresh keeper lower bound judges pin expiry without waking the database. `None` where the round fails:
     /// only the database's folded witness judges its pins then, which retires late, never early.
     async fn witnessed_lower(&self, db: Uuid) -> Option<Timestamp> {
-        match self.time.bounded().await {
+        match self.time.witness_scope().await {
             Ok(witnessed) => Some(witnessed.lower()),
             Err(error) => {
                 tracing::debug!(database = %db, code = %error.code.name, "No keeper witness for collection; pins are judged by the folded one");
@@ -1316,7 +1315,7 @@ impl Reclamation<'_> {
         let Some(settled) = collection.finish_disposal(db_id).await? else {
             return Ok(DisposalProgress::Remaining { until: self.next_disposal_pass() });
         };
-        let now = self.time.bounded().await?;
+        let now = self.time.witness_scope().await?;
         if settled.lease_deadline.judge(now) == rtdb_log::Verdict::Past {
             Ok(DisposalProgress::Gone(settled))
         } else {

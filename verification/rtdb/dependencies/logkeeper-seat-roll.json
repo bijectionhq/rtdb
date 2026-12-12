@@ -5,7 +5,7 @@
         "src/log/segment_io.rs"
       ],
       "require": {
-        "reseal returns a fresh writer only from the seal of its own head version": "(?s)async fn reseal_segment\\b(?:(?!\\n    \\}).)*?Head::Hot \\{ segment: current, \\.\\. \\} if \\*current == segment\\.id => \\{\\s*let mut sent = false;\\s*match self\\s*\\.seal_steps\\(db, head\\.version, Some\\(&head\\.value\\), Next::Hot \\{ checkpoint \\}, &mut sent\\)\\s*\\.await\\s*\\{\\s*Ok\\(Sealed::Hot \\{ writer, \\.\\. \\}\\) => Ok\\(writer\\),"
+        "reseal returns a fresh writer only from the seal of its own head version": "(?s)async fn reseal_segment\\b(?:(?!\\n    \\}).)*?Head::Hot \\{ segment: current, \\.\\. \\} if \\*current == segment\\.id => \\{\\s*let mut sent = false;\\s*match self\\s*\\.seal_steps\\(db, head\\.version, Some\\(&head\\.value\\), Next::Hot \\{ checkpoint, last_allowed: None \\}, &mut sent\\)\\s*\\.await\\s*\\{\\s*Ok\\(Sealed::Hot \\{ writer, \\.\\. \\}\\) => Ok\\(writer\\),"
       }
     },
     {
@@ -13,7 +13,7 @@
         "src/log/heads/seal.rs"
       ],
       "require": {
-        "the hot seal prepares its fresh segment and key before the register CAS": "(?s)if current\\.version != expected\\s*&& !annex_only\\s*&& current\\.head\\.end_kind\\(\\) != Some\\(law::EndKind::Split\\)\\s*\\{\\s*return Err\\(seal_conflict\\(current\\)\\.into\\(\\)\\);\\s*\\}.*?async fn seal_attempt\\b.*?Planned::Install \\{ base, predecessor, masking \\} => \\{(?:(?!\\.(?:put_head|cas_head)).)*?self\\s*\\.prepare\\(db, &current\\.feed_key, current\\.version, base, \\*predecessor, masking\\)\\s*\\.await\\?;(?:(?!\\.(?:put_head|cas_head)).)*?self\\.heads\\.cas_head\\(&record, Condition::Matches\\(tag\\)\\)\\.await",
+        "the hot seal prepares its fresh segment and key before the register CAS": "(?s)if current\\.version != expected\\s*&& !annex_only\\s*&& current\\.head\\.end_kind\\(\\) != Some\\(law::EndKind::Split\\)\\s*\\{\\s*return Err\\(seal_conflict\\(current\\)\\.into\\(\\)\\);\\s*\\}.*?async fn seal_attempt\\b.*?Planned::Install \\{ base, last_allowed, predecessor, masking \\} => \\{(?:(?!\\.(?:put_head|cas_head)).)*?self\\s*\\.prepare\\(db, &current\\.feed_key, current\\.version, base, last_allowed, \\*predecessor, masking\\)\\s*\\.await\\?;(?:(?!\\.(?:put_head|cas_head)).)*?self\\.heads\\.cas_head\\(&record, Condition::Matches\\(tag\\)\\)\\.await",
         "a successful writer install follows the won CAS": "(?s)let won = after\\.install;\\s*if !won \\{.*?if let Some\\(\\(segment, signer, data_key\\)\\) = prepared\\s*&& law::installs\\(true, won\\)\\s*\\{.*?let writer = self\\.install\\(segment, signer, data_key, predecessors\\);",
         "the losing CAS records the prepared orphan and returns head moved": "(?s)let Some\\(sealed\\) = self\\.seal_attempt\\(db, &current, tag, next\\.clone\\(\\), sent\\)\\.await\\? \\{\\s*return Ok\\(sealed\\);\\s*\\}\\s*let Ok\\(Some\\(\\(now, now_tag\\)\\)\\) = self\\.heads\\.read_head\\(db\\)\\.await else \\{\\s*return Err\\(seal_conflict\\(current\\)\\.into\\(\\)\\);\\s*\\};\\s*if now\\.version <= current\\.version \\|\\| now\\.nonce != current\\.nonce \\|\\| now\\.head != current\\.head \\{\\s*return Err\\(seal_conflict\\(now\\)\\.into\\(\\)\\);\\s*\\}.*?let after = law::after_cas\\(outcome\\);\\s*if let Some\\(\\(segment, _, _\\)\\) = &prepared \\{\\s*if after\\.record_orphan \\{\\s*self\\.record_orphan\\(db, segment\\.id, segment\\.genesis\\.base\\);\\s*\\}\\s*if after\\.fence_unused \\{\\s*self\\.fence_unused\\(segment\\)\\.await;\\s*\\}\\s*\\}.*?let won = after\\.install;\\s*if !won \\{\\s*return Ok\\(None\\);\\s*\\}"
       }
@@ -23,7 +23,7 @@
         "src/seal_plan.rs"
       ],
       "require": {
-        "the hot successor carries this attempt's certificate for its predecessor": "(?s)fn fenced_successor\\b.*?\\(law::Transition::Install \\{ base \\}, Next::Hot \\{ checkpoint \\}\\) => \\{\\s*return Ok\\(Planned::Install \\{\\s*base: Lsn\\(base\\),\\s*masking: r\\.cut\\.last_masking,\\s*predecessor: Box::new\\(Predecessor::Segment \\{\\s*id: segment\\.id,\\s*base: segment\\.genesis\\.base,\\s*end: r\\.cut\\.through,\\s*members: segment\\.genesis\\.members,\\s*chain: r\\.cut\\.chain,\\s*seal: r\\.seal,\\s*fence: r\\.certificate,"
+        "the hot successor carries this attempt's certificate for its predecessor": "(?s)fn fenced_successor\\b.*?\\(law::Transition::Install \\{ base \\}, Next::Hot \\{ checkpoint, last_allowed \\}\\) => \\{\\s*return Ok\\(Planned::Install \\{\\s*base: Lsn\\(base\\),\\s*last_allowed: seal_cutoff\\(r\\.cut\\.through, last_allowed\\)\\?,\\s*masking: r\\.cut\\.last_masking,\\s*predecessor: Box::new\\(Predecessor::Segment \\{\\s*id: segment\\.id,\\s*base: segment\\.genesis\\.base,\\s*end: r\\.cut\\.through,\\s*members: segment\\.genesis\\.members,\\s*chain: r\\.cut\\.chain,\\s*seal: r\\.seal,\\s*fence: r\\.certificate,"
       }
     },
     {
@@ -49,7 +49,7 @@
         "keyhome/src/segment.rs"
       ],
       "require": {
-        "the segment key write is create only": "(?s)pub async fn create_segment_key\\b.*?let aad = seg_aad\\(pool, db, segment, expected\\);\\s*let sealed = crate::seal\\(&kek, &aad, key\\.as_bytes\\(\\)\\)\\?;\\s*let payload = seg_payload\\(pool, expected, &sealed\\)\\?;(?:(?!\\n    \\}).)*?self\\.home\\s*\\.write\\(&seg_path\\(db, segment\\), None, &payload\\)\\s*\\.await\\?;",
+        "the segment key write is create only": "(?s)pub async fn create_segment_key\\b.*?let aad = seg_aad\\(pool, db, segment, expected\\);\\s*let sealed = crate::seal\\(&kek, &aad, key\\.as_bytes\\(\\)\\)\\?;\\s*let payload = seg_payload\\(pool, expected, &sealed\\)\\?;(?:(?!\\n    \\}).)*?self\\s*\\.home\\s*\\.commit\\(&seg_path\\(db, segment\\), Change::Create\\(&payload\\)\\)\\s*\\.await\\?;\\s*if !created\\.won",
         "the segment key envelope retains the expected head version": "fn seg_payload\\b[^\\{]+\\{(?s:.*?)payload\\.push\\(SEG_PAYLOAD_TAG\\);\\s*payload\\.extend_from_slice\\(&expected\\.to_be_bytes\\(\\)\\);"
       }
     },
@@ -67,7 +67,7 @@
         "src/writer/pipeline.rs"
       ],
       "require": {
-        "an append acknowledges only after a quorum has accepted its batch": "Stage::Sent\\(Some\\(sent\\)\\)\\s+if\\s+sent\\.acks\\.len\\(\\)\\s*>=\\s*QUORUM\\s*=>\\s*\\{\\s*(?://[^\\n]*\\n\\s*)*(?s:.*?)io\\.note_acks\\(&sent\\.acks,\\s*sent\\.sent_at\\);(?s:.*?)Ok\\(appended\\(front\\.last,\\s*front\\.chain,\\s*sent\\.acks\\.clone\\(\\)\\)\\)"
+        "an append acknowledges only after a quorum has accepted its batch": "(?s)Stage::Sent\\(Some\\(sent\\)\\) if sent\\.acks\\.len\\(\\) >= QUORUM => \\{.*?\\*commit = \\(\\*commit\\)\\.max\\(front\\.last\\);\\s*Ok\\(appended\\(self\\.segment\\.id, front\\.last, front\\.chain, sent\\.acks\\.clone\\(\\)\\)\\)"
       }
     },
     {
@@ -75,7 +75,31 @@
         "keeper/src/core/fence.rs"
       ],
       "require": {
-        "each fence response signs the keeper's accepted prefix for this segment": "identity\\.and_then\\(\\|signer\\| SignedFenced::sign\\(signer,\\s*id,\\s*state\\.accepted,\\s*chain,\\s*at_ms\\)\\.ok\\(\\)\\);(?s:.*?)let\\s+state\\s*=\\s*live\\.state\\(\\);\\s*let\\s+chain\\s*=\\s*live\\.chain_at\\(state\\.accepted\\)\\.expect\\(\"chain held\"\\);\\s*\\(\\s*Self::fenced\\(identity,\\s*live\\.id,\\s*state,\\s*chain,\\s*wall_us\\),\\s*events,"
+        "each fence response signs the keeper's accepted prefix for this segment": "(?s)let mut state = live\\.state\\(\\);\\s*state\\.fencing = Fencing::Fenced;\\s*let chain = live\\.chain_at\\(state\\.accepted\\)\\.expect\\(\"chain held\"\\);\\s*let stamp = match stamper\\.sign\\(live\\.id, live\\.genesis\\.time_floor, &state, chain, ZERO_NONCE\\) \\{\\s*Ok\\(stamp\\) => stamp,\\s*Err\\(refusal\\) => return refused\\(refusal\\),\\s*\\};\\s*let was = live\\.fenced;\\s*live\\.fenced = law::fenced_after\\(was, true\\);.*?state\\.stamp = Some\\(stamp\\);\\s*\\(SegReply::State\\(state\\), events\\)"
+      }
+    },
+    {
+      "paths": [
+        "src/seal_plan.rs"
+      ],
+      "require": {
+        "a cutoff below the recovered end refuses the install with that end": "law::seal_cutoff\\(end\\.0, requested\\.map\\(\\|position\\| position\\.0\\), MAX_SEGMENT_RECORDS\\)\\s*\\.map\\(Lsn\\)\\s*\\.ok_or\\(Refusal::PastEnd \\{ last_allowed: requested\\.unwrap_or\\(end\\), end: Some\\(end\\) \\}\\)"
+      }
+    },
+    {
+      "paths": [
+        "src/writer/pipeline.rs"
+      ],
+      "require": {
+        "an append position matches the writer chain before the keeper can count toward its quorum": "if let Ok\\(SegReply::Accepted \\{ accepted, stamp \\}\\) = &answer\\s*&& \\(stamp\\.keeper != keeper \\|\\| stamp\\.accepted != \\*accepted \\|\\| stamp\\.nonce != \\[0; 32\\]\\s*\\|\\| stamp\\.state != logkeeper_contract::PositionState::Open\\s*\\|\\| !ends\\.binary_search_by_key\\(accepted, \\|end\\| end\\.last\\)\\.ok\\(\\)\\.is_some_and\\(\\|index\\| ends\\[index\\]\\.chain == stamp\\.chain\\)\\s*\\|\\| !stamp\\.verifies_member\\(self\\.segment\\.id, &self\\.segment\\.genesis\\.members, verifier\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "src/log/fresh.rs"
+      ],
+      "require": {
+        "a fresh caller can join only a round whose send has not started": "let joinable = rounds\\.get\\(&key\\)\\.is_some_and\\(\\|round\\| law::may_join\\(round\\.sent\\)\\);\\s*if joinable \\{\\s*if let Some\\(round\\) = rounds\\.get_mut\\(&key\\) \\{\\s*round\\.replies\\.push\\(reply\\);"
       }
     }
   ]
