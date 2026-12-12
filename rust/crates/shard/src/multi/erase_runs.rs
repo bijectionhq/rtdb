@@ -1,6 +1,6 @@
 //! Receipt waiters for one live scoped erase at a coordinator (R87 E1).
 
-use std::{collections::{BTreeMap, btree_map::Entry}, sync::{Arc, Mutex}};
+use std::{collections::{BTreeMap, btree_map::Entry}, sync::{Arc, Mutex}, task::{Context, Poll}};
 
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_tx::{anchors::scoped_plan, transact::{GuardedWrite, Receipt}};
@@ -41,6 +41,7 @@ pub(crate) struct EraseRuns {
 }
 
 struct Run {
+    accepting: bool,
     original: GuardedWrite,
     authority: Authority,
     request_identity: ([u8; 32], Option<[u8; 32]>, Option<[u8; 32]>),
@@ -62,13 +63,13 @@ impl EraseRuns {
         let request_identity = (body, request.request_digest, request.receipt_namespace(None));
         let mut runs = self.runs.lock().unwrap_or_else(|error| error.into_inner());
         match runs.entry(key) {
-            Entry::Occupied(mut entry) if entry.get().authority == authority && entry.get().request_identity == request_identity => {
+            Entry::Occupied(mut entry) if entry.get().accepting && entry.get().authority == authority && entry.get().request_identity == request_identity => {
                 entry.get_mut().waiters.push((request.clone(), reply));
                 Admission::Join
             }
             Entry::Occupied(_) => Admission::Separate(reply),
             Entry::Vacant(entry) => {
-                entry.insert(Run { original: request.clone(), authority, request_identity, reply, waiters: Vec::new() });
+                entry.insert(Run { accepting: true, original: request.clone(), authority, request_identity, reply, waiters: Vec::new() });
                 Admission::Start(RunLeader { key, runs: Arc::clone(self), ended: false })
             }
         }
@@ -104,8 +105,23 @@ impl RunLeader {
 
 impl crate::owner::reply::TrackedReply for RunLeader {
     fn is_closed(&self) -> bool {
-        let runs = self.runs.runs.lock().unwrap_or_else(|error| error.into_inner());
-        runs.get(&self.key).is_none_or(|run| run.reply.is_closed() && run.waiters.iter().all(|(_, reply)| reply.is_closed()))
+        let mut runs = self.runs.runs.lock().unwrap_or_else(|error| error.into_inner());
+        runs.get_mut(&self.key).is_none_or(|run| {
+            let closed = run.reply.is_closed() && run.waiters.iter().all(|(_, reply)| reply.is_closed());
+            run.accepting &= !closed;
+            closed
+        })
+    }
+
+    fn poll_closed(&mut self, cx: &mut Context<'_>) -> Poll<()> {
+        let mut runs = self.runs.runs.lock().unwrap_or_else(|error| error.into_inner());
+        let Some(run) = runs.get_mut(&self.key) else { return Poll::Ready(()) };
+        let mut closed = run.reply.poll_closed(cx).is_ready();
+        for (_, reply) in &mut run.waiters {
+            closed &= reply.poll_closed(cx).is_ready();
+        }
+        run.accepting &= !closed;
+        if closed { Poll::Ready(()) } else { Poll::Pending }
     }
 
     fn send(self: Box<Self>, answer: Result<Receipt>) {
@@ -156,4 +172,25 @@ mod tests {
         let (next, _) = oneshot::channel();
         assert!(matches!(runs.admit(key, &request, Authority::Plain, next), Admission::Start(_)));
     }
+    #[tokio::test]
+    async fn cancellation_waits_for_the_last_joiner_and_seals_the_run() {
+        use crate::owner::reply::TrackedReply;
+
+        let runs = Arc::new(EraseRuns::default());
+        let key = ErasePlan { coordinator: ShardId(1), plan: [7; 32] };
+        let request = request();
+        let (first, original) = oneshot::channel();
+        let Admission::Start(mut leader) = runs.admit(key, &request, Authority::Plain, first) else { panic!("first caller leads"); };
+        let (second, retry) = oneshot::channel();
+        assert!(matches!(runs.admit(key, &request, Authority::Plain, second), Admission::Join));
+        drop(original);
+        let wait = futures::future::poll_fn(|cx| leader.poll_closed(cx));
+        tokio::pin!(wait);
+        assert!(futures::poll!(&mut wait).is_pending());
+        drop(retry);
+        wait.await;
+        let (later, _answer) = oneshot::channel();
+        assert!(matches!(runs.admit(key, &request, Authority::Plain, later), Admission::Separate(_)));
+    }
+
 }

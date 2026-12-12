@@ -40,12 +40,14 @@ Allocate ==
     /\ state' = "Granted"
     /\ UNCHANGED <<ticket, arm, drain, grown, turns, cycle, ended, joint>>
 
-NonCommit ==
+NonCommit(outcome) ==
     /\ state = "Granted"
     /\ ended' = ended + 1
-    /\ IF turns >= 3
-       THEN /\ ticket' = arm + 1 /\ turns' = 0 /\ cycle' = 1 /\ state' = "Parked"
-       ELSE /\ ticket' = ticket /\ turns' = turns + 1 /\ cycle' = cycle /\ state' = "Turn"
+    /\ IF outcome = "Void" /\ Bug = "IgnoreVoid"
+       THEN /\ state' = "Turn" /\ UNCHANGED <<ticket, turns, cycle>>
+       ELSE IF turns >= 3
+            THEN /\ ticket' = arm + 1 /\ turns' = 0 /\ cycle' = 1 /\ state' = "Parked"
+            ELSE /\ ticket' = ticket /\ turns' = turns + 1 /\ cycle' = cycle /\ state' = "Turn"
     /\ UNCHANGED <<arm, drain, grown, joint>>
 
 StartRequested ==
@@ -60,7 +62,7 @@ Done ==
     /\ state = "Turn" /\ ended = 2
     /\ UNCHANGED vars
 
-Next == StartResidual \/ Grow \/ LandResidual \/ Wake \/ Allocate \/ NonCommit \/ StartRequested \/ Done
+Next == StartResidual \/ Grow \/ LandResidual \/ Wake \/ Allocate \/ (\E end \in {"Refuse", "Void"}: NonCommit(end)) \/ StartRequested \/ Done
 Spec == Init /\ [][Next]_vars
 
 TurnClearOfDrain == ~(state = "Turn" /\ grown /\ drain = "Draining")

@@ -64,6 +64,7 @@ struct SpanReply {
 
 impl TrackedReply for SpanReply {
     fn is_closed(&self) -> bool { self.reply.is_closed() }
+    fn poll_closed(&mut self, cx: &mut std::task::Context<'_>) -> std::task::Poll<()> { self.reply.poll_closed(cx) }
     fn send(self: Box<Self>, answer: Result<Receipt>) { self.reply.send(answer); }
 }
 
@@ -248,10 +249,19 @@ async fn drive(
         let quota_parent = writer.quota_parent_owner();
         // This owner's next automatic expiry, armed from its own index's minimum (SHARD-v2 R11, R69): a timer, never a decision input.
         let expiry = writer.row_expiry_delay();
+        let has_parked = !parked.is_empty();
         let first = tokio::select! {
             biased;
             () = stop.cancelled() => break,
-            () = &mut erase_wake, if !parked.is_empty() => {
+            closed = futures::future::poll_fn(|cx| {
+                parked.iter_mut().position(|(_, _, reply, _)| reply.poll_closed(cx).is_ready())
+                    .map_or(std::task::Poll::Pending, std::task::Poll::Ready)
+            }), if has_parked => {
+                let (_, _, _, pending) = parked.remove(closed).expect("a cancelled erase");
+                writer.abandon_scoped(pending).await;
+                continue;
+            }
+            () = &mut erase_wake, if has_parked => {
                 erase_wake.set(tokio::time::sleep(RENEW_EVERY));
                 for _ in 0..parked.len() {
                     let (request, hops, reply, pending) = parked.pop_front().expect("a queued erase");

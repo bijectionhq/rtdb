@@ -29,7 +29,7 @@ Cancel ==
     /\ phase = "park" /\ callers > 0
     /\ callers' = callers - 1
     /\ phase' = IF callers = 1 \/ Bug = "IgnoreJoiner" THEN "cancelled" ELSE phase
-    /\ retained' = phase' = "cancelled" /\ (Bug = "KeepTicket" \/ (Bug = "ExactSequence" /\ sequence # delivered))
+    /\ retained' = (phase' = "cancelled" /\ (Bug = "KeepTicket" \/ (Bug = "ExactSequence" /\ sequence # delivered)))
     /\ UNCHANGED <<sequence, delivered, requested, blocked>>
 
 Next == Park \/ Resequence \/ IndependentWrite \/ Cancel

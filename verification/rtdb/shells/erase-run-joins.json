@@ -13,7 +13,7 @@
         "rust/crates/shard/src/multi/erase_runs.rs"
       ],
       "require": {
-        "E1 a matching retry joins the live coordinator run with the same authority and body": "Entry::Occupied\\(mut\\s+entry\\)\\s+if\\s+entry\\.get\\(\\)\\.authority\\s+==\\s+authority\\s+\\&\\&\\s+entry\\.get\\(\\)\\.request_identity\\s+==\\s+request_identity\\s+=>\\s+\\{\\s+entry\\.get_mut\\(\\)\\.waiters\\.push\\(\\(request\\.clone\\(\\),\\s+reply\\)\\);"
+        "E1 a matching retry joins the live coordinator run with the same authority and body": "Entry::Occupied\\(mut\\s+entry\\)\\s+if\\s+entry\\.get\\(\\)\\.accepting\\s+&&\\s+entry\\.get\\(\\)\\.authority\\s+==\\s+authority\\s+\\&\\&\\s+entry\\.get\\(\\)\\.request_identity\\s+==\\s+request_identity\\s+=>\\s+\\{\\s+entry\\.get_mut\\(\\)\\.waiters\\.push\\(\\(request\\.clone\\(\\),\\s+reply\\)\\);"
       }
     },
     {

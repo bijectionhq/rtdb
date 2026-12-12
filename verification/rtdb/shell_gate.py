@@ -768,6 +768,9 @@ class ShellTests(unittest.TestCase):
             ('turn-budget-survives-park', 'E13 both a refusal and a void end the current turn',
              'Some(XactEnd::Refuse | XactEnd::Void) => ticket.stop_turn(sequence),',
              ('Some(XactEnd::Refuse) => ticket.stop_turn(sequence),\n                    Some(XactEnd::Void) => {}',)),
+            ('e11-budget-counts-voids', 'E12 a same-Home void ends a budgeted turn',
+             'Some(XactEnd::Refuse | XactEnd::Void) => ticket.stop_turn(sequence),',
+             ('Some(XactEnd::Refuse) => ticket.stop_turn(sequence),\n                    Some(XactEnd::Void) => {}',)),
             ('ticket-lapse', 'E9 and E11 a turn lapses on silence and has a cap under renewal',
              'Some((started + TURN_CAP).min(renewed + RENEWAL))',
              ('Some(started + TURN_CAP)', 'Some(renewed + RENEWAL)')),
@@ -775,7 +778,7 @@ class ShellTests(unittest.TestCase):
              'TicketState::Parked | TicketState::Granted(_) => None,',
              ('TicketState::Parked => Some(Instant::now()),\n            TicketState::Granted(_) => None,',)),
             ('erase-run-joins', 'E1 Home inserts at most one ticket for a coordinator and plan',
-             'self.tickets.entry(ask.run).or_insert_with(|| Ticket {',
+             'self.tickets.entry(ask.run).or_insert_with(|| {\n            let seq = super::next_sequence(sequence);\n            Ticket {',
              ('{ self.tickets.remove(&ask.run); self.tickets.entry(ask.run) }.or_insert_with(|| Ticket {',)),
             ('erase-turn-calls', 'T2 AskEraseTurn repeats its first answer under its own independent key',
              'Ok(*cell.get_or_try_init(|| self.local.ask_erase_turn(key, ask)).await?)',
@@ -789,8 +792,8 @@ class ShellTests(unittest.TestCase):
     def test_scoped_erase_run_join_mutants(self):
         for law, original, mutants in (
             ('E1 a matching retry joins the live coordinator run with the same authority and body',
-             'Entry::Occupied(mut entry) if entry.get().authority == authority && entry.get().request_identity == request_identity => {\n                entry.get_mut().waiters.push((request.clone(), reply));',
-             ('Entry::Occupied(mut entry) if entry.get().request_identity == request_identity => {\n                entry.get_mut().waiters.push((request.clone(), reply));', 'Entry::Occupied(mut entry) if entry.get().authority == authority => {\n                entry.get_mut().waiters.push((request.clone(), reply));', 'Entry::Occupied(mut entry) if entry.get().authority == authority && entry.get().request_identity == request_identity => {')),
+             'Entry::Occupied(mut entry) if entry.get().accepting && entry.get().authority == authority && entry.get().request_identity == request_identity => {\n                entry.get_mut().waiters.push((request.clone(), reply));',
+             ('Entry::Occupied(mut entry) if entry.get().accepting && entry.get().request_identity == request_identity => {\n                entry.get_mut().waiters.push((request.clone(), reply));', 'Entry::Occupied(mut entry) if entry.get().accepting && entry.get().authority == authority => {\n                entry.get_mut().waiters.push((request.clone(), reply));', 'Entry::Occupied(mut entry) if entry.get().accepting && entry.get().authority == authority && entry.get().request_identity == request_identity => {')),
             ('E1 an in-process retry that joined does not send a second writer job',
              'Admission::Join => return,\n                Admission::Start(run) => Reply::Tracked(Box::new(run)),',
              ('Admission::Join => (),\n                Admission::Start(run) => Reply::Tracked(Box::new(run)),',)),
@@ -882,6 +885,9 @@ class ShellTests(unittest.TestCase):
             ('E1 a remaining joined caller keeps the run alive',
              'run.reply.is_closed() && run.waiters.iter().all(|(_, reply)| reply.is_closed())',
              ('run.reply.is_closed()',)),
+            ('E1 cancellation registers wakeups from the original caller and every joiner before sealing the run',
+             'closed &= reply.poll_closed(cx).is_ready();\n        }\n        run.accepting &= !closed;',
+             ('let _ = reply;\n        }\n        run.accepting &= !closed;', 'closed &= reply.poll_closed(cx).is_ready();\n        }')),
             ('E5 status takes no parked writer wait',
              'if ask.k_seen.is_none() || !matches!(answer, EraseTurnAnswer::Parked(_))',
              ('if !matches!(answer, EraseTurnAnswer::Parked(_))',)),
@@ -893,6 +899,12 @@ class ShellTests(unittest.TestCase):
              ('self.rest().await?;',)),
         ):
             self.check_rejected_replacements('erase-writer-yield', law, original, mutants)
+        for tuple in ('(_, _, reply, _)', '(_, reply, _)'):
+            self.check_rejected_replacements(
+                'erase-writer-yield', 'E9 the writer wakes on cancellation and withdraws without waiting for a turn retry',
+                f'parked.iter_mut().position(|{tuple}| reply.poll_closed(cx).is_ready())',
+                ('None::<usize>',),
+            )
         for pop in (
             'let (request, hops, reply, pending) = parked.pop_front().expect("a queued erase");',
             'let (request, reply, pending) = parked.pop_front().expect("a queued erase");',

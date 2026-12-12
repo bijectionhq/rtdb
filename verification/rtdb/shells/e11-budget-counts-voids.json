@@ -1,0 +1,10 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/shard/src/multi/home/drains/tickets.rs"],
+      "require": {
+        "E12 a same-Home void ends a budgeted turn": "Some\\(XactEnd::Refuse \\| XactEnd::Void\\) => ticket\\.stop_turn\\(sequence\\),"
+      }
+    }
+  ]
+}

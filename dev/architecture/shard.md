@@ -199,3 +199,7 @@ Lending resumes after the parent has zero debt and more than one eighth of its m
 | X1–X10, V5′, K7–K11 and R97 | Copies and the erase ledger stay ordered by grant version; a void or refusal supplies no entry and retired units stay closed. |
 | K12 | Derived erases use the Home lane and the same turn and attempt protocol. |
 | PO-1, PO-2, PO-3 and N = 1 | Placed-only freeze qualifiers use their lazy admission family. The path requires scoped registration. |
+
+The local split, split-to-pool and merge entry points still rest their lanes before requesting the topology arm.
+That rest withdraws a parked ticket and requeues the caller, so a topology operation at that boundary can overtake an earlier parked erase.
+Enforcing turn priority there requires requesting the arm while the lanes can still finish its predecessors, before the operation borrows the writers for the handoff.

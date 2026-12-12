@@ -4472,3 +4472,13 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: Each reported feed boundary opens an authenticated leaf at its own version; consecutive cuts report births and completions only for their authenticated owner identities, including when a newer judge fences the giver.
 - maps-to: R112 SF1–SF2, SHARD-v2 §3 V5′, R87 C.11 D1, `feed-stream-markers`.
 - mutation-controls: Boundary kind omitted; marker sourced from a later judge row; owner row authentication bypassed; marker inferred across a skipped boundary.
+
+### R87 E9 cancellation wake and E.12 void control
+
+- status: todo
+- files: `rust/crates/shard/src/{owner/reply.rs,multi/{erase_runs,lane,remote/seated}.rs}`, `verification/tla/{ScopedEraseWriterYield,ShardEraseTurnFIFO}.tla`.
+- obligation: Dropping the last waiting receiver wakes the parked writer and seals that run against racing joins before the ticket is withdrawn.
+  Voiding any framed attempt consumes its turn from the same sequence even when an earlier turn parked.
+- maps-to: NOTE-final §2.10-E E1, E5, E9, E.12 and E.13, `erase-writer-yield`, `e11-budget-counts-voids`.
+- mutation-controls: wait only for the turn timer, skip one joined receiver, accept joins into a sealed run or leave the budget unchanged on Void.
+- shell classifications: MOVED — E1 run joining binds the acceptance seal and the cancellation branch binds the parked event. LOST — none.

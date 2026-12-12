@@ -10,13 +10,15 @@
     {
       "paths": ["rust/crates/shard/src/multi/lane.rs", "rust/crates/shard/src/multi/remote/seated.rs"],
       "require": {
-        "E5 the writer retries parked erases as an independent event": "\\(\\) = &mut erase_wake, if !parked\\.is_empty\\(\\) => \\{\\s*erase_wake\\.set\\(tokio::time::sleep\\(RENEW_EVERY\\)\\);",
+        "E5 the writer retries parked erases as an independent event": "\\(\\) = &mut erase_wake, if has_parked => \\{\\s*erase_wake\\.set\\(tokio::time::sleep\\(RENEW_EVERY\\)\\);",
+        "E9 the writer wakes on cancellation and withdraws without waiting for a turn retry": "closed = futures::future::poll_fn\\(\\|cx\\| \\{[\\s\\S]*?reply\\.poll_closed\\(cx\\)\\.is_ready\\(\\)[\\s\\S]*?if has_parked => \\{[\\s\\S]*?parked\\.remove\\(closed\\)[^;]+;\\s*writer\\.abandon_scoped\\(pending\\)\\.await;",
         "E9 the writer withdraws once the parked reply is closed": "if reply\\.is_closed\\(\\) \\{\\s*writer\\.abandon_scoped\\(pending\\)\\.await;\\s*continue;"
       }
     },
     {
       "paths": ["rust/crates/shard/src/multi/erase_runs.rs"],
       "require": {
+        "E1 cancellation registers wakeups from the original caller and every joiner before sealing the run": "let mut closed = run\\.reply\\.poll_closed\\(cx\\)\\.is_ready\\(\\);\\s*for \\(_, reply\\) in &mut run\\.waiters \\{\\s*closed &= reply\\.poll_closed\\(cx\\)\\.is_ready\\(\\);\\s*\\}\\s*run\\.accepting &= !closed;",
         "E1 a remaining joined caller keeps the run alive": "run\\.reply\\.is_closed\\(\\) && run\\.waiters\\.iter\\(\\)\\.all\\(\\|\\(_, reply\\)\\| reply\\.is_closed\\(\\)\\)"
       }
     },

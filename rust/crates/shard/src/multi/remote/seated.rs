@@ -237,10 +237,18 @@ async fn drive(
         }
         let quota_parent = writer.quota_parent_owner();
         let expiry = writer.row_expiry_delay();
+        let has_parked = !parked.is_empty();
         tokio::select! {
             biased;
             () = stop.cancelled() => break,
-            () = &mut erase_wake, if !parked.is_empty() => {
+            closed = futures::future::poll_fn(|cx| {
+                parked.iter_mut().position(|(_, reply, _)| reply.poll_closed(cx).is_ready())
+                    .map_or(std::task::Poll::Pending, std::task::Poll::Ready)
+            }), if has_parked => {
+                let (_, _, pending) = parked.remove(closed).expect("a cancelled erase");
+                writer.abandon_scoped(pending).await;
+            }
+            () = &mut erase_wake, if has_parked => {
                 erase_wake.set(tokio::time::sleep(RENEW_EVERY));
                 for _ in 0..parked.len() {
                     let (request, reply, pending) = parked.pop_front().expect("a queued erase");

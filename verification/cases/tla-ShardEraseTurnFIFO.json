@@ -19,6 +19,11 @@
       "violation": "TurnClearOfDrain"
     },
     {
+      "name": "tlc-shard-erase-turn-fifo-ignorevoid",
+      "config": "verification/tla/ShardEraseTurnFIFOIgnoreVoid.cfg",
+      "violation": "TurnBudgetSurvivesPark"
+    },
+    {
       "name": "tlc-shard-erase-turn-fifo-ignoregranted",
       "config": "verification/tla/ShardEraseTurnFIFOIgnoreGranted.cfg",
       "violation": "GrantedBlocksArm"
