@@ -477,7 +477,9 @@ impl<'a> Candidate<'a> {
         local: Option<rtdb_format::log_record::shard::ShardId>,
     ) -> Result<()> {
         let placement = self.meta.shard_placement();
-        if verdicts.is_empty() || !placement.registers_units() { return Ok(()); }
+        let placed = placement.registers_units();
+        let verdicts: Vec<_> = verdicts.iter().filter(|verdict| placed || verdict.adopted_from.is_some()).collect();
+        if verdicts.is_empty() { return Ok(()); }
         let carriers: BTreeSet<_> = verdicts.iter().map(|verdict| &verdict.carrier).collect();
         let mut cells_by_key = BTreeMap::new();
         for effect in &self.effects {
@@ -494,13 +496,16 @@ impl<'a> Candidate<'a> {
             let carrier = *cells_by_key.get(&verdict.carrier).ok_or_else(super::invalid_record)?;
             let point = verdict.point;
             let decision = verdict.decision;
-            let premise = if local.is_some_and(|local| placement.owner(carrier).shard == local) {
+            let adopted_from = verdict.adopted_from;
+            let premise = if !placed || adopted_from.is_some() {
+                None
+            } else if local.is_some_and(|local| placement.owner(carrier).shard == local) {
                 placement.unit_scopes().binding_at(&point, carrier.place())
             } else {
                 self.view.reads.binding_premise(point, carrier)?
             };
-            if premise != Some(decision.unit()) && recorded.insert((carrier, point)) {
-                self.effects.push(Effect::BindingPremise { carrier, point, decision });
+            if premise != Some(decision.unit()) && recorded.insert((carrier, point, adopted_from)) {
+                self.effects.push(Effect::BindingPremise { carrier, point, decision, adopted_from });
             }
         }
         Ok(())
@@ -1280,6 +1285,7 @@ mod registration_tests {
             carrier: rtdb_typed::submit::Key { table: TableRef::new("app", "carrier"), bytes: vec![1].into() },
             point: BindingPoint { cell: unit.anchor().cell_number(), subject: [2; 32] },
             decision: BindingDecision::Existing(unit),
+            adopted_from: None,
         };
         for placed in [false, true] {
             let head = head(placed, &[], false);

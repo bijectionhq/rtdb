@@ -540,6 +540,8 @@ message UnitBindingRef {
   bytes proposed_unit = 4;
   // Require a live match even on vacancy.
   bool must_exist = 5;
+  // Adopt the exact unit from this 16-byte descendant database ID. Mutually exclusive with must_exist.
+  optional bytes descendant = 6;
 }
 
 // An exact generation of a caller-assigned protection identity.

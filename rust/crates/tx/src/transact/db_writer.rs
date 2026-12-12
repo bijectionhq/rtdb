@@ -493,6 +493,7 @@ pub enum Effect {
         carrier: rtdb_value::cell::Cell,
         point: rtdb_typed::erase::binding::BindingPoint,
         decision: rtdb_typed::erase::binding::BindingDecision,
+        adopted_from: Option<rtdb_value::coord::DatabaseId>,
     },
     /// SHARD-v2 §5.1 K6 (R56): the closure of `units` a scoped erase's `Xact` carries to each of its participants, in that
     /// participant's share alone, folded at the `Xact`'s version atomically with the share's writes: every later write of
@@ -929,8 +930,12 @@ fn stage_over(
             // state of the owner that keeps the effect, which no event carries.
             Effect::Anchor { unit, change } => meta = meta.fold_anchor(unit, change)?,
             Effect::Marker { unit, cell } => meta = meta.fold_marker(unit, rtdb_fold_persisted::history::registered_place(*cell)),
-            Effect::BindingPremise { carrier, point, decision } => {
-                meta = meta.with_shard_placement(meta.shard_placement().fold_binding_premise(*point, decision.unit(), carrier.place())?);
+            Effect::BindingPremise { carrier, point, decision, adopted_from } => {
+                if meta.shard_placement().registers_units() {
+                    meta = meta.with_shard_placement(meta.shard_placement().fold_binding_premise(*point, decision.unit(), carrier.place())?);
+                } else if adopted_from.is_none() {
+                    return Err(super::invalid_record());
+                }
             }
             // A scoped erase's closure at this participant, at the `Xact`'s version (SHARD-v2 §5.1 K6).
             Effect::Closure { units } => meta = meta.close_units(units, cut.basis.position()),

@@ -1,9 +1,9 @@
 //! Resolve a unit at its binding owner's ordered predecessor.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
-use rtdb_value::{coord::Version, hash::Digest, timestamp::Timestamp, unit_digest::{UnitAnchorKey, UnitDigest}};
+use rtdb_value::{coord::{DatabaseId, Version}, hash::Digest, timestamp::Timestamp, unit_digest::{UnitAnchorKey, UnitDigest}};
 use sha2::{Digest as _, Sha256};
 
 use crate::{
@@ -164,15 +164,78 @@ pub struct BindingPoint {
 pub enum BindingIntent {
     Propose(BoundUnit),
     Existing(BoundUnit),
+    Adopt { unit: BoundUnit, descendant: DatabaseId },
 }
 
 impl BindingIntent {
     pub fn unit(self) -> BoundUnit {
-        match self { Self::Propose(unit) | Self::Existing(unit) => unit }
+        match self { Self::Propose(unit) | Self::Existing(unit) | Self::Adopt { unit, .. } => unit }
     }
 
-    pub fn from_unit(unit: BoundUnit, must_exist: bool) -> Self {
-        if must_exist { Self::Existing(unit) } else { Self::Propose(unit) }
+    pub fn from_unit(unit: BoundUnit, must_exist: bool, descendant: Option<DatabaseId>) -> Option<Self> {
+        match (must_exist, descendant) {
+            (true, Some(_)) => None,
+            (true, None) => Some(Self::Existing(unit)),
+            (false, None) => Some(Self::Propose(unit)),
+            (false, Some(descendant)) => Some(Self::Adopt { unit, descendant }),
+        }
+    }
+
+    pub fn descendant(self) -> Option<DatabaseId> {
+        match self {
+            Self::Adopt { descendant, .. } => Some(descendant),
+            Self::Propose(_) | Self::Existing(_) => None,
+        }
+    }
+}
+
+/// Retirement positions on the deciding database's lineage chain and the evidence for the named descendant.
+#[derive(Clone, Debug, Default)]
+pub struct AdoptionEvidence {
+    pub frontiers: BTreeMap<DatabaseId, Version>,
+    pub births: BTreeMap<DatabaseId, AdoptionBirth>,
+    pub probes: BTreeMap<BindingRef, DescendantBindingProbe>,
+}
+
+#[derive(Clone, Debug)]
+pub struct AdoptionBirth {
+    pub through: Version,
+    pub t_birth_hi: Option<Timestamp>,
+    pub basis: BTreeMap<DatabaseId, Version>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum DescendantBindingProbe {
+    Live { unit: BoundUnit, issued: Version, basis: BTreeMap<DatabaseId, Version> },
+    Freezing,
+    NotLive,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AdoptionRefusal {
+    InvalidDescendant,
+    ProbeRequired,
+    Retired,
+    Closed,
+    Freezing,
+}
+
+impl AdoptionEvidence {
+    pub fn admits(&self, binding: &BindingRef, unit: BoundUnit, descendant: DatabaseId) -> Result<(), AdoptionRefusal> {
+        let birth = self.births.get(&descendant).ok_or(AdoptionRefusal::InvalidDescendant)?;
+        let covers_frontiers = |basis: &BTreeMap<DatabaseId, Version>| {
+            self.frontiers.iter().all(|(issuer, frontier)| basis.get(issuer).is_some_and(|mark| frontier <= mark))
+        };
+        if birth.t_birth_hi.is_some_and(|upper| unit.minted_after(upper)) && covers_frontiers(&birth.basis) {
+            return Ok(());
+        }
+        match self.probes.get(binding).ok_or(AdoptionRefusal::ProbeRequired)? {
+            DescendantBindingProbe::Live { unit: live, issued, basis } if *live == unit && *issued > birth.through => {
+                if covers_frontiers(basis) { Ok(()) } else { Err(AdoptionRefusal::Retired) }
+            }
+            DescendantBindingProbe::Live { .. } | DescendantBindingProbe::NotLive => Err(AdoptionRefusal::Closed),
+            DescendantBindingProbe::Freezing => Err(AdoptionRefusal::Freezing),
+        }
     }
 }
 
@@ -304,6 +367,10 @@ impl BoundUnit {
 
     fn mint_micros(self) -> Option<i128> { self.mint_ms().map(|millis| i128::from(millis) * 1_000) }
 
+    pub fn minted_after(self, birth_upper: Timestamp) -> bool {
+        self.mint_micros().is_some_and(|mint| mint > i128::from(birth_upper.0) + MINT_SKEW.as_micros() as i128)
+    }
+
     pub fn anchor(self) -> UnitAnchorKey {
         UnitAnchorKey::from_parts(self.cell, UnitDigest::of(&self.encoded()))
     }
@@ -349,10 +416,12 @@ pub struct CarrierBinding {
     pub carrier: crate::submit::Key,
     pub point: BindingPoint,
     pub decision: BindingDecision,
+    pub adopted_from: Option<DatabaseId>,
 }
 
 impl BindingPoint {
     pub fn decide(self, intent: BindingIntent, state: BindingState) -> Result<BindingDecision, BindingRefusal> {
+        if matches!(intent, BindingIntent::Adopt { .. }) { return Err(BindingRefusal::Closed); }
         let proposed = intent.unit();
         match (intent, state) {
             (_, BindingState::Freezing) => Err(BindingRefusal::Park),
@@ -362,7 +431,7 @@ impl BindingPoint {
             (_, BindingState::Live(unit)) if unit == proposed => Ok(BindingDecision::Existing(unit)),
             (_, BindingState::Live(current)) => Err(BindingRefusal::Conflict { current }),
             (BindingIntent::Propose(unit), BindingState::Vacant) => Ok(BindingDecision::Create(unit)),
-            (BindingIntent::Existing(_), BindingState::Vacant) => Err(BindingRefusal::Closed),
+            (BindingIntent::Existing(_) | BindingIntent::Adopt { .. }, BindingState::Vacant) => Err(BindingRefusal::Closed),
         }
     }
 }

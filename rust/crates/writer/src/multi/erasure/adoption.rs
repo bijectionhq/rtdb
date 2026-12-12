@@ -1,0 +1,92 @@
+use std::collections::{BTreeMap, BTreeSet};
+
+use rtdb_fold_persisted::ledger::retirement::{self, RetirementWindows};
+use rtdb_tx::transact::GuardedWrite;
+use rtdb_typed::{erase::binding::{AdoptionBirth, AdoptionEvidence}, submit::Mutation};
+use rtdb_unit_store::{crypt::lineage, unit_store::UnitStore};
+use rtdb_value::{coord::{DatabaseId, Version}, error::{Anomaly, Result}};
+
+use super::ErasureView;
+
+impl ErasureView<'_> {
+    /// Reads the retirement heads after obtaining this attempt's family mask.
+    pub(super) async fn admit_unit_bindings(&self, request: GuardedWrite) -> Result<GuardedWrite> {
+        let Some((_, submit)) = request.adapter_submit() else { return Ok(request); };
+        let mut carriers = submit.all_ops().filter_map(|op| match op {
+            Mutation::PutBound { bindings, .. } => Some(bindings),
+            _ => None,
+        }).peekable();
+        if carriers.peek().is_none() { return Ok(request); }
+        let descendants: BTreeSet<_> = carriers.flatten().filter_map(|binding| binding.intent.descendant()).collect();
+        let options = &self.database.options;
+        let database = DatabaseId::from_uuid(options.database);
+        let store = options.domain_objects.as_ref();
+        let ancestors = self.database.state().transactions.head().meta.ancestors().iter()
+            .map(|ancestor| uuid::Uuid::from_bytes(ancestor.database_id)).collect();
+        let mut windows = options.reclaim.erase_retirement_windows().map(RetirementWindows::from_config);
+        let mut adoption = AdoptionEvidence::default();
+        for issuer in self.database.chain_of(ancestors).await? {
+            if let Some((frontier, durable)) = retirement::frontier_with_windows(store, &options.domain, issuer).await? {
+                windows = Some(windows.map_or(durable, |current| current.join(durable)));
+                adoption.frontiers.insert(DatabaseId::from_uuid(issuer), Version(frontier.through));
+            }
+        }
+        let request = request.with_binding_retirement(windows);
+        if descendants.is_empty() { return Ok(request); }
+        if let Some(previous) = request.binding_adoption() {
+            adoption.probes.clone_from(&previous.probes);
+        }
+        for descendant in descendants {
+            if let Some(birth) = adoption_birth(store, database, descendant, adoption.frontiers.keys().copied()).await? {
+                adoption.births.insert(descendant, birth);
+            }
+        }
+        Ok(request.with_binding_adoption(adoption))
+    }
+}
+
+async fn adoption_birth(
+    store: &UnitStore, database: DatabaseId, descendant: DatabaseId,
+    issuers: impl Iterator<Item = DatabaseId>,
+) -> Result<Option<AdoptionBirth>> {
+    if descendant == database { return Ok(None); }
+    let Some(parent) = lineage::lineage(store, descendant.uuid()).await?.born_of else { return Ok(None); };
+    let through = Version(parent.source_through);
+    let path = source_path(store, descendant, through, Some(database)).await?;
+    let Some(path) = path else { return Ok(None); };
+    let mut basis = BTreeMap::new();
+    for issuer in issuers {
+        let mark = match path.get(&issuer) {
+            Some(&mark) => Some(mark),
+            None => {
+                let source = source_path(store, issuer, Version(u64::MAX), None).await?.expect("a path without a required ancestor");
+                source.iter().filter_map(|(ancestor, cut)| path.get(ancestor).map(|bound| (*cut).min(*bound))).max()
+            }
+        };
+        if let Some(mark) = mark { basis.insert(issuer, mark); }
+    }
+    Ok(Some(AdoptionBirth { through, t_birth_hi: parent.t_birth_hi, basis }))
+}
+
+/// Projects a cut through the manifest's inherited prefixes.
+/// A required ancestor must be reached through live indexed child links.
+async fn source_path(
+    store: &UnitStore, mut database: DatabaseId, mut through: Version, required: Option<DatabaseId>,
+) -> Result<Option<BTreeMap<DatabaseId, Version>>> {
+    let mut path = BTreeMap::new();
+    let mut linked = required.is_none();
+    loop {
+        if path.insert(database, through).is_some() {
+            return Err(Anomaly::from_code(rtdb_unit_store::errors::LINEAGE_CYCLE, "A database's lineage contains a parent cycle"));
+        }
+        linked |= required == Some(database);
+        let Some(parent) = lineage::lineage(store, database.uuid()).await?.born_of else {
+            return Ok(linked.then_some(path));
+        };
+        if !linked && !lineage::has_child(store, parent.database, database.uuid()).await? {
+            return Ok(None);
+        }
+        through = through.min(Version(parent.source_through));
+        database = DatabaseId::from_uuid(parent.database);
+    }
+}

@@ -7,6 +7,7 @@ use uuid::Uuid;
 use super::{HeadState, WriterCore};
 
 pub mod scoped;
+mod adoption;
 mod hold;
 pub use hold::settled_family_cut;
 
@@ -225,22 +226,6 @@ impl ErasureWork<'_> {
 }
 
 impl ErasureView<'_> {
-    /// Reads the proposal horizon from every issuer the writer holds erasure evidence from.
-    async fn binding_retirement(&self) -> Result<Option<rtdb_fold_persisted::ledger::retirement::RetirementWindows>> {
-        use rtdb_fold_persisted::ledger::retirement::{self, RetirementWindows};
-
-        let options = &self.database.options;
-        let ancestors = self.database.state().transactions.head().meta.ancestors().iter()
-            .map(|ancestor| Uuid::from_bytes(ancestor.database_id)).collect();
-        let mut windows = options.reclaim.erase_retirement_windows().map(RetirementWindows::from_config);
-        for issuer in self.database.chain_of(ancestors).await? {
-            if let Some((_, durable)) = retirement::frontier_with_windows(options.domain_objects.as_ref(), &options.domain, issuer).await? {
-                windows = Some(windows.map_or(durable, |current| current.join(durable)));
-            }
-        }
-        Ok(windows)
-    }
-
     pub async fn admit_erase_ancestry(
         &self, request: &rtdb_tx::transact::GuardedWrite,
     ) -> Result<rtdb_tx::transact::GuardedWrite> {
@@ -248,11 +233,7 @@ impl ErasureView<'_> {
         use rtdb_unit_store::reclaim_ledger::CollectionRecords;
 
         let mut request = request.clone();
-        if request.adapter_submit().is_some_and(|(_, submit)| submit.all_ops().any(|op| {
-            matches!(op, rtdb_typed::submit::Mutation::PutBound { .. })
-        })) {
-            request = request.with_binding_retirement(self.binding_retirement().await?);
-        }
+        request = self.admit_unit_bindings(request).await?;
         let ancestors = self.database.state().transactions.head().meta.ancestors();
         if ancestors.is_empty() || !request.adapter_submit().is_some_and(|(_, submit)| submit.erases()) {
             return Ok(request);

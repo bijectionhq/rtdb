@@ -323,6 +323,8 @@ fn submit_refusal(database: DatabaseId, refusal: &tx::Refusal) -> proto::refusal
                 binding_ref_index: index(binding_ref_index),
             })
         }
+        tx::Refusal::BindingProbeRetired => Reason::EraseRetired(Empty {}),
+        tx::Refusal::DescendantBindingUnread { .. } => Reason::Busy(refusal::Busy::default()),
         tx::Refusal::BindingConflict { mutation, current, binding_ref_index, ref binding_ref } => {
             Reason::BindingConflict(proto::refusal::BindingConflict {
                 mutation_ordinal: index(mutation),
@@ -863,6 +865,7 @@ mod tests {
             subject: vec![4; 32].into(),
             proposed_unit: unit.bytes().into(),
             must_exist: true,
+            descendant: None,
         };
         let decoded = binding_refs(std::slice::from_ref(&binding)).unwrap();
         assert_eq!(decoded[0].subject, [4; 32]);

@@ -518,7 +518,8 @@ pub fn binding_ref_from_wire(binding: &proto::UnitBindingRef) -> Result<BindingR
         intent: BindingIntent::from_unit(
             BoundUnit::from_bytes(&binding.proposed_unit).ok_or_else(invalid)?,
             binding.must_exist,
-        ),
+            binding.descendant.as_deref().map(|id| rtdb_value::coord::DatabaseId::from_slice(id).ok_or_else(invalid)).transpose()?,
+        ).ok_or_else(invalid)?,
     })
 }
 
@@ -528,6 +529,7 @@ pub fn binding_ref_to_wire(binding: &BindingRef) -> proto::UnitBindingRef {
         subject: Bytes::copy_from_slice(&binding.subject),
         proposed_unit: binding.intent.unit().bytes().into(),
         must_exist: matches!(binding.intent, BindingIntent::Existing(_)),
+        descendant: binding.intent.descendant().map(|id| Bytes::copy_from_slice(&id.0)),
     }
 }
 

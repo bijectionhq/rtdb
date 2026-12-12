@@ -241,6 +241,7 @@ fn cause(reason: Reason) -> Result<Refusal> {
                 reason.binding_ref.as_ref().ok_or("missing closed binding reference")?,
             )?,
         },
+        Reason::EraseRetired(_) => Refusal::BindingProbeRetired,
         Reason::BindingProposalExpired(reason) => Refusal::BindingProposalExpired {
             mutation: ordinal(reason.mutation_ordinal)?,
             binding_ref_index: ordinal(reason.binding_ref_index)?,

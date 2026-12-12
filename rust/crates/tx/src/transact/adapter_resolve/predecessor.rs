@@ -152,6 +152,7 @@ pub(super) struct ViewPredecessor<'view, 'reads> {
     rows: BTreeMap<(TableName, Vec<u8>), Vec<typed::Row>>,
     bindings: BTreeMap<(rtdb_typed::erase::binding::BindingRef, adapter::Key), rtdb_typed::erase::binding::BindingEvidence>,
     pub(super) binding_time: rtdb_typed::erase::binding::BindingTime,
+    binding_adoption: Option<std::sync::Arc<rtdb_typed::erase::binding::AdoptionEvidence>>,
     expiry_versions: BTreeMap<(TableName, Vec<u8>), rtdb_index::projection::VersionId>,
     pub(super) unique_counts: BTreeMap<UniqueRead, u64>,
     sought: BTreeMap<Predicate, Vec<typed::Row>>,
@@ -202,6 +203,7 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
             definitions: BTreeMap::new(), reaction_keys: BTreeMap::new(), label_columns: BTreeMap::new(), rows: BTreeMap::new(), expiry_versions: BTreeMap::new(),
             bindings: BTreeMap::new(),
             binding_time: Default::default(),
+            binding_adoption: request.binding_adoption.clone(),
             unique_counts: BTreeMap::new(), sought: BTreeMap::new(),
             changes: BTreeMap::new(), indexed_guards: BTreeMap::new(), witnesses: BTreeMap::new(), answers: BTreeMap::new(), unit_versions: Vec::new(), erased: BTreeMap::new(),
             hold_family: request.hold_family.clone(),
@@ -583,6 +585,7 @@ impl Predecessor for ViewPredecessor<'_, '_> {
     fn arm_observations_loaded(&self, branch: adapter::Branch) -> bool { self.observed_arm == Some(branch) }
 
     fn binding_time(&self) -> rtdb_typed::erase::binding::BindingTime { self.binding_time }
+    fn binding_adoption(&self) -> Option<&rtdb_typed::erase::binding::AdoptionEvidence> { self.binding_adoption.as_deref() }
 
     fn unit_binding(&self, binding: &rtdb_typed::erase::binding::BindingRef, carrier: &adapter::Key)
         -> std::result::Result<rtdb_typed::erase::binding::BindingEvidence, Refusal>

@@ -51,6 +51,7 @@ pub enum RefusalKind {
     BindingClosed,
     BindingConflict,
     BindingProposalExpired,
+    BindingProbeRetired,
     Reaction,
     At,
 }
@@ -103,6 +104,8 @@ impl From<&Refusal> for RefusalKind {
             Refusal::BindingClosed { .. } => Self::BindingClosed,
             Refusal::BindingConflict { .. } => Self::BindingConflict,
             Refusal::BindingProposalExpired { .. } => Self::BindingProposalExpired,
+            Refusal::BindingProbeRetired => Self::BindingProbeRetired,
+            Refusal::DescendantBindingUnread { .. } => Self::EvidenceUnavailable,
             Refusal::IncarnationChanged => Self::IncarnationChanged,
             Refusal::At { .. } => Self::At,
         }

@@ -339,7 +339,7 @@ pub(crate) fn adapter_refusal(refusal: &Refusal) -> Result<proto::AdapterRefusal
         Refusal::HistoryRegressed { .. } | Refusal::ProtectedRowUnreadable | Refusal::InvalidReadWitness | Refusal::ErasedAggregateField
         | Refusal::BoundUnread { .. } | Refusal::UniqueUnread(_) | Refusal::ArmObservationsUnread(_) | Refusal::ConstraintAboveWriter | Refusal::Reaction(_) | Refusal::IncarnationChanged | Refusal::GlobalChanged | Refusal::GlobalChangedAt { .. }
         | Refusal::ExternalEscrow(_) | Refusal::BindingClosed { .. } | Refusal::BindingConflict { .. } | Refusal::BindingProposalExpired { .. }
-        | Refusal::BindingUnread { .. } | Refusal::BindingParked
+        | Refusal::BindingUnread { .. } | Refusal::BindingParked | Refusal::DescendantBindingUnread { .. } | Refusal::BindingProbeRetired
         | Refusal::UnitIdTooShort => {
             return Err(Anomaly::from_code(crate::errors::RECORD_ENCODING, "An admission refusal is answered without a record"));
         }
@@ -598,12 +598,13 @@ pub(super) fn effect(effect: &Effect) -> proto::Effect {
             unit: Some(unit.to_vec()),
             cell: match cell { rtdb_value::cell::Cell::Home => None, rtdb_value::cell::Cell::At(cell) => Some(*cell) },
         }),
-        Effect::BindingPremise { carrier, point, decision } => Kind::BindingPremise(message::BindingPremise {
+        Effect::BindingPremise { carrier, point, decision, adopted_from } => Kind::BindingPremise(message::BindingPremise {
             binding_cell: Some(point.cell),
             subject: Some(point.subject.to_vec()),
             unit: Some(decision.unit().bytes()),
             created: Some(matches!(decision, rtdb_typed::erase::binding::BindingDecision::Create(_))),
             carrier_cell: match carrier { rtdb_value::cell::Cell::Home => None, rtdb_value::cell::Cell::At(cell) => Some(*cell) },
+            adopted_from: adopted_from.map(|id| id.0.to_vec()),
         }),
         Effect::Closure { units } => Kind::Closure(message::Closure { units: units.iter().map(|unit| unit.to_vec()).collect() }),
         Effect::FoldExpired { table, place, projection, events } =>
@@ -688,7 +689,9 @@ pub(super) fn effect_of(effect: proto::Effect) -> Result<Effect> {
             } else {
                 BindingDecision::Existing(unit)
             };
-            Effect::BindingPremise { carrier: premise.carrier_cell.map_or(Cell::Home, Cell::At), point, decision }
+            let adopted_from = premise.adopted_from.map(|id| array(id, "a binding premise's descendant")
+                .map(rtdb_value::coord::DatabaseId)).transpose()?;
+            Effect::BindingPremise { carrier: premise.carrier_cell.map_or(Cell::Home, Cell::At), point, decision, adopted_from }
         }
         Kind::Closure(closure) => Effect::Closure {
             units: closure.units.into_iter().map(|unit| array(unit, "closed unit")).collect::<Result<_>>()?,
@@ -784,8 +787,9 @@ mod tests {
         let point = BindingPoint { cell: 0x3000_0000_0000_0000, subject: [42; 32] };
         let created = BindingDecision::Create(BoundUnit::new(point.cell, [3; 16]));
         let effects = vec![
-            Effect::BindingPremise { carrier: Cell::At(0x4000_0000_0000_0002), point, decision: created },
-            Effect::BindingPremise { carrier: Cell::Home, point, decision: BindingDecision::Existing(created.unit()) },
+            Effect::BindingPremise { carrier: Cell::At(0x4000_0000_0000_0002), point, decision: created, adopted_from: None },
+            Effect::BindingPremise { carrier: Cell::Home, point, decision: BindingDecision::Existing(created.unit()),
+                adopted_from: Some(rtdb_value::coord::DatabaseId([19; 16])) },
         ];
         let tx = record(effects.clone(), Metadata::default());
         let bytes = TransactionRecord::Tx(tx).encode().unwrap();

@@ -346,6 +346,7 @@ message Effect {
     optional bytes unit = 3;
     optional bool created = 4;
     optional uint64 carrier_cell = 5;
+    optional bytes adopted_from = 6;
   }
   oneof kind {
     Put put = 1;
@@ -1209,6 +1210,7 @@ message Mutation {
     reserved "expected_unit_digest";
     optional bytes proposed_unit = 4;
     optional bool must_exist = 5;
+    optional bytes descendant = 6;
   }
   message PutBound {
     optional Put carrier = 1;

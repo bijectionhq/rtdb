@@ -888,7 +888,7 @@ fn bind_carrier(
     mutation: usize,
     position: Version,
 ) -> Result<(), Refusal> {
-    use crate::erase::binding::{self, BindingDecision, BindingIntent, BindingRefusal};
+    use crate::erase::binding::{self, AdoptionRefusal, BindingDecision, BindingIntent, BindingRefusal};
     let invalid = || Refusal::InvalidMutation { mutation };
     if bindings.is_empty() || bindings.len() > crate::model::MAX_ROW_UNITS { return Err(invalid()); }
     let table = binding::table();
@@ -913,14 +913,28 @@ fn bind_carrier(
         }
     }
     for (binding_ref_index, binding) in bindings.iter().enumerate() {
-        let evidence = overlay.view.view.unit_binding(binding, &carrier_key)?;
-        let key = binding.key();
         let closed = || Refusal::BindingClosed {
             mutation,
             binding_ref_index,
             binding_ref: binding.clone(),
         };
-        let decision = evidence.decide(binding.intent, issued.get(&key).copied()).map_err(|refusal| match refusal {
+        let intent = match binding.intent {
+            BindingIntent::Adopt { unit, descendant } => {
+                overlay.view.view.binding_adoption().ok_or_else(invalid)?.admits(binding, unit, descendant)
+                    .map_err(|refusal| match refusal {
+                        AdoptionRefusal::InvalidDescendant => invalid(),
+                        AdoptionRefusal::Closed => closed(),
+                        AdoptionRefusal::Freezing => Refusal::BindingParked,
+                        AdoptionRefusal::Retired => Refusal::BindingProbeRetired,
+                        AdoptionRefusal::ProbeRequired => Refusal::DescendantBindingUnread { binding: binding.clone() },
+                    })?;
+                BindingIntent::Propose(unit)
+            }
+            BindingIntent::Propose(_) | BindingIntent::Existing(_) => binding.intent,
+        };
+        let evidence = overlay.view.view.unit_binding(binding, &carrier_key)?;
+        let key = binding.key();
+        let decision = evidence.decide(intent, issued.get(&key).copied()).map_err(|refusal| match refusal {
             BindingRefusal::Closed => closed(),
             BindingRefusal::Conflict { current } => Refusal::BindingConflict {
                 mutation,
@@ -947,7 +961,7 @@ fn bind_carrier(
         if closing.contains(&bytes) { return Err(closed()); }
         carrier.units.insert(bytes);
         let point = evidence.point().ok_or(Refusal::EvidenceUnavailable)?;
-        verdicts.push(binding::CarrierBinding { carrier: carrier_key.clone(), point, decision });
+        verdicts.push(binding::CarrierBinding { carrier: carrier_key.clone(), point, decision, adopted_from: binding.intent.descendant() });
     }
     if !crate::model::admitted_row_units(&carrier.units) { return Err(invalid()); }
     Ok(())

@@ -996,6 +996,7 @@ fn mutation(mutation: &Mutation) -> Option<proto::Mutation> {
                 place: Some(binding.place.clone()), subject: Some(binding.subject.to_vec()),
                 proposed_unit: Some(binding.intent.unit().bytes()),
                 must_exist: matches!(binding.intent, rtdb_typed::erase::binding::BindingIntent::Existing(_)).then_some(true),
+                descendant: binding.intent.descendant().map(|id| id.0.to_vec()),
             }).collect(),
         }),
         Mutation::Delete { table: deleted, place, id } => Kind::Delete(Delete {
@@ -1080,7 +1081,9 @@ fn mutation_of(mutation: proto::Mutation) -> Result<Mutation> {
                 Ok::<_, rtdb_value::error::Anomaly>(BindingRef {
                     place: required(binding.place, "a binding place")?,
                     subject: array(required(binding.subject, "a binding subject")?, "binding subject")?,
-                    intent: BindingIntent::from_unit(unit, binding.must_exist.unwrap_or(false)),
+                    intent: BindingIntent::from_unit(unit, binding.must_exist.unwrap_or(false),
+                        binding.descendant.map(|id| array(id, "a binding descendant").map(rtdb_value::coord::DatabaseId)).transpose()?,
+                    ).ok_or_else(|| invalid("a binding reference cannot require and adopt the same unit"))?,
                 })
             }).collect::<Result<_>>()?;
             Mutation::PutBound { table: table_name_of(carrier.table)?, row: put_row_of(carrier.row)?, bindings }

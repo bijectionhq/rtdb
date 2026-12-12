@@ -498,7 +498,7 @@ fn check_binding_writes(
         let key = row.key();
         let named = ops.iter().find_map(|op| match op {
             adapter::Mutation::PutBound { bindings, .. } =>
-                bindings.iter().find(|binding| matches!(binding.intent, binding::BindingIntent::Propose(proposed) if proposed == unit)
+                bindings.iter().find(|binding| !matches!(binding.intent, binding::BindingIntent::Existing(_)) && binding.intent.unit() == unit
                     && binding.key() == key),
             _ => None,
         }).ok_or_else(invalid_record)?;
@@ -544,7 +544,7 @@ fn check_binding_writes(
         if !has_attachment { return Err(invalid_record()); }
     }
     for effect in effects {
-        let Effect::BindingPremise { carrier, point, decision } = effect else { continue; };
+        let Effect::BindingPremise { carrier, point, decision, adopted_from } = effect else { continue; };
         let unit = decision.unit();
         let named = ops.iter().any(|op| {
             let adapter::Mutation::PutBound { table, row, bindings } = op else { return false; };
@@ -553,6 +553,7 @@ fn check_binding_writes(
             crate::typed::placer::declared_cell(head, &table, &key) == *carrier
                 && bindings.iter().any(|binding| {
                     binding.point(unit.anchor().cell_number()) == *point && binding.intent.unit() == unit
+                        && binding.intent.descendant() == *adopted_from
                         && (!matches!(decision, BindingDecision::Create(_)) || created.get(&binding.key()) == Some(&unit))
                 })
                 && effects.iter().any(|effect| matches!(effect, Effect::Put { table: target, cells, .. }
