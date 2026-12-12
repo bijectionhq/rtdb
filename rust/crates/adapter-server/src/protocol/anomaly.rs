@@ -116,6 +116,7 @@ pub(super) fn non_busy_anomaly_refusal(error: &Anomaly) -> Option<Reason> {
             ..Default::default()
         }),
         Kind::Conflict(ConflictKind::GlobalChanged) => Reason::GlobalChanged(Empty {}),
+        Kind::Conflict(ConflictKind::IidCollision) => Reason::IidCollision(Empty {}),
         Kind::Conflict(ConflictKind::RankedContinuationStale) => Reason::RankedContinuationStale(Empty {}),
         Kind::Conflict(ConflictKind::IncarnationChanged) => Reason::IncarnationChanged(Empty {}),
         Kind::Conflict(ConflictKind::FenceLineageSuperseded) => Reason::FenceLineageSuperseded(proto::refusal::FenceLineageSuperseded {
@@ -174,6 +175,7 @@ pub(super) fn non_busy_anomaly_refusal(error: &Anomaly) -> Option<Reason> {
         Kind::NotFound(NotFoundKind::KeyExpired) => Reason::KeyExpired(Empty {}),
         Kind::NotFound(NotFoundKind::IncompleteHistory) => Reason::IncompleteHistory(Empty {}),
         Kind::Incorrect(IncorrectKind::InvalidReservationDescriptor) => Reason::InvalidReservationDescriptor(Empty {}),
+        Kind::Incorrect(IncorrectKind::SliceCoordinateMalformed) => Reason::SliceCoordinateMalformed(Empty {}),
         Kind::Incorrect(IncorrectKind::UnitIdTooShort) => Reason::UnitIdTooShort(Empty {}),
         Kind::Incorrect(IncorrectKind::InvalidPredicate) => Reason::InvalidPredicate(Empty {}),
         Kind::Incorrect(IncorrectKind::InvalidReadWitness) => Reason::InvalidReadWitness(Empty {}),
@@ -537,6 +539,8 @@ mod tests {
             (Kind::Conflict(ConflictKind::AssertFailed), Reason::AssertFailed(Default::default())),
             (Kind::Unsupported(UnsupportedKind::ReservationDisabled), Reason::ReservationDisabled(Empty {})),
             (Kind::Incorrect(IncorrectKind::InvalidPredicate), Reason::InvalidPredicate(Empty {})),
+            (Kind::Incorrect(IncorrectKind::SliceCoordinateMalformed), Reason::SliceCoordinateMalformed(Empty {})),
+            (Kind::Conflict(ConflictKind::IidCollision), Reason::IidCollision(Empty {})),
             (Kind::Incorrect(IncorrectKind::UnitIdTooShort), Reason::UnitIdTooShort(Empty {})),
             (Kind::Incorrect(IncorrectKind::InvalidReadWitness), Reason::InvalidReadWitness(Empty {})),
             (Kind::Incorrect(IncorrectKind::ErasedAggregateField), Reason::ErasedAggregateField(Empty {})),

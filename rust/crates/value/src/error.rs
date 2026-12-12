@@ -162,6 +162,7 @@ pub enum IncorrectKind {
     NotEnded,
     /// An erasure unit id must contain the eight bytes of its anchor cell.
     UnitIdTooShort,
+    SliceCoordinateMalformed,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -222,6 +223,7 @@ pub enum ConflictKind {
     AssertFailed,
     PreparedQueryOutOfDate,
     RankedContinuationStale,
+    IidCollision,
     ReadExpired,
     KeyConflict,
     PublicationMoved,
@@ -500,6 +502,7 @@ impl Kind {
                 | ConflictKind::AssertFailed
                 | ConflictKind::PreparedQueryOutOfDate
                 | ConflictKind::RankedContinuationStale
+                | ConflictKind::IidCollision
                 | ConflictKind::KeyConflict
                 | ConflictKind::PublicationMoved
                 | ConflictKind::Suspended
@@ -624,6 +627,7 @@ impl Kind {
             Self::Incorrect(IncorrectKind::InvalidArgBinary) => "rtdb.error/incorrect-invalid-arg-binary",
             Self::Incorrect(IncorrectKind::UnknownBasis) => "rtdb.error/incorrect-unknown-basis",
             Self::Incorrect(IncorrectKind::InvalidReservationDescriptor) => "rtdb.error/incorrect-invalid-reservation-descriptor",
+            Self::Incorrect(IncorrectKind::SliceCoordinateMalformed) => "rtdb.place/slice-coordinate-malformed",
             Self::Incorrect(IncorrectKind::UnitIdTooShort) => "rtdb.error/incorrect-unit-id-too-short",
             Self::Incorrect(IncorrectKind::InvalidPredicate) => "rtdb.error/incorrect-invalid-predicate",
             Self::Incorrect(IncorrectKind::InvalidReadWitness) => "rtdb.error/incorrect-invalid-read-witness",
@@ -668,6 +672,7 @@ impl Kind {
             Self::Conflict(ConflictKind::SerializationFailure) => "rtdb.error/conflict-serialization-failure",
             Self::Conflict(ConflictKind::AssertFailed) => "rtdb.error/conflict-assert-failed",
             Self::Conflict(ConflictKind::PreparedQueryOutOfDate) => "rtdb.error/conflict-prepared-query-out-of-date",
+            Self::Conflict(ConflictKind::IidCollision) => "rtdb.place/iid-collision",
             Self::Conflict(ConflictKind::RankedContinuationStale) => "rtdb.error/conflict-ranked-continuation-stale",
             Self::Conflict(ConflictKind::ReadExpired) => "rtdb.error/conflict-read-expired",
             Self::Conflict(ConflictKind::KeyConflict) => "rtdb.error/conflict-key-conflict",

@@ -171,6 +171,15 @@
       "require": {
         "SL3 staged sliced events retain the digest remainder": "fn checked_event\\([\\s\\S]*?key_check: Some\\(check\\), entity_key: None"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/protocol/anomaly.rs"
+      ],
+      "require": {
+        "SL1 malformed member coordinates keep their public typed refusal": "Kind::Incorrect\\(IncorrectKind::SliceCoordinateMalformed\\) => Reason::SliceCoordinateMalformed\\(Empty \\{\\}\\),",
+        "SL3 IID collisions keep their public typed refusal": "Kind::Conflict\\(ConflictKind::IidCollision\\) => Reason::IidCollision\\(Empty \\{\\}\\),"
+      }
     }
   ]
 }

@@ -34,6 +34,7 @@ pub fn wire_kind(kind: &Kind) -> ErrorKind {
         Kind::Incorrect(IncorrectKind::UnknownBasis) => ErrorKind::IncorrectUnknownBasis,
         Kind::Incorrect(IncorrectKind::LimitExceeded(_)) => ErrorKind::IncorrectLimitExceeded,
         Kind::Incorrect(IncorrectKind::InvalidReservationDescriptor) => ErrorKind::IncorrectInvalidReservationDescriptor,
+        Kind::Incorrect(IncorrectKind::SliceCoordinateMalformed) => ErrorKind::IncorrectSliceCoordinateMalformed,
         Kind::Incorrect(IncorrectKind::UnitIdTooShort) => ErrorKind::IncorrectUnitIdTooShort,
         Kind::Incorrect(IncorrectKind::InvalidPredicate) => ErrorKind::IncorrectInvalidPredicate,
         Kind::Incorrect(IncorrectKind::InvalidReadWitness) => ErrorKind::IncorrectInvalidReadWitness,
@@ -71,6 +72,7 @@ pub fn wire_kind(kind: &Kind) -> ErrorKind {
         Kind::Conflict(ConflictKind::PreparedQueryOutOfDate) => {
             ErrorKind::ConflictPreparedQueryOutOfDate
         }
+        Kind::Conflict(ConflictKind::IidCollision) => ErrorKind::ConflictIidCollision,
         Kind::Conflict(ConflictKind::RankedContinuationStale) => ErrorKind::ConflictRankedContinuationStale,
         Kind::Conflict(ConflictKind::ReadExpired) => ErrorKind::ConflictReadExpired,
         Kind::Conflict(ConflictKind::KeyConflict) => ErrorKind::ConflictKeyConflict,
@@ -376,6 +378,7 @@ pub fn decode_anomaly(wire: &Error) -> Anomaly {
             Kind::Incorrect(IncorrectKind::LimitExceeded(limit.unwrap_or(NativeLimit::Program)))
         }
         ErrorKind::IncorrectInvalidReservationDescriptor => Kind::Incorrect(IncorrectKind::InvalidReservationDescriptor),
+        ErrorKind::IncorrectSliceCoordinateMalformed => Kind::Incorrect(IncorrectKind::SliceCoordinateMalformed),
         ErrorKind::IncorrectUnitIdTooShort => Kind::Incorrect(IncorrectKind::UnitIdTooShort),
         ErrorKind::IncorrectInvalidPredicate => Kind::Incorrect(IncorrectKind::InvalidPredicate),
         ErrorKind::IncorrectInvalidReadWitness => Kind::Incorrect(IncorrectKind::InvalidReadWitness),
@@ -413,6 +416,7 @@ pub fn decode_anomaly(wire: &Error) -> Anomaly {
         ErrorKind::ConflictPreparedQueryOutOfDate => {
             Kind::Conflict(ConflictKind::PreparedQueryOutOfDate)
         }
+        ErrorKind::ConflictIidCollision => Kind::Conflict(ConflictKind::IidCollision),
         ErrorKind::ConflictRankedContinuationStale => Kind::Conflict(ConflictKind::RankedContinuationStale),
         ErrorKind::ConflictReadExpired => Kind::Conflict(ConflictKind::ReadExpired),
         ErrorKind::ConflictKeyConflict => Kind::Conflict(ConflictKind::KeyConflict),
@@ -720,6 +724,7 @@ mod tests {
     fn every_decision_leaf_round_trips_on_its_own_error_kind() {
         let leaves = [
             (Kind::Incorrect(IncorrectKind::InvalidReservationDescriptor), ErrorKind::IncorrectInvalidReservationDescriptor),
+            (Kind::Incorrect(IncorrectKind::SliceCoordinateMalformed), ErrorKind::IncorrectSliceCoordinateMalformed),
             (Kind::Incorrect(IncorrectKind::UnitIdTooShort), ErrorKind::IncorrectUnitIdTooShort),
             (Kind::Incorrect(IncorrectKind::InvalidPredicate), ErrorKind::IncorrectInvalidPredicate),
             (Kind::Incorrect(IncorrectKind::InvalidReadWitness), ErrorKind::IncorrectInvalidReadWitness),
@@ -766,6 +771,7 @@ mod tests {
             (Kind::Conflict(ConflictKind::StandingState), ErrorKind::ConflictStandingState),
             (Kind::Conflict(ConflictKind::Expired), ErrorKind::ConflictExpired),
             (Kind::Conflict(ConflictKind::RowAbsent), ErrorKind::ConflictRowAbsent),
+            (Kind::Conflict(ConflictKind::IidCollision), ErrorKind::ConflictIidCollision),
             (Kind::Conflict(ConflictKind::RankedContinuationStale), ErrorKind::ConflictRankedContinuationStale),
             (Kind::Conflict(ConflictKind::Duplicate), ErrorKind::ConflictDuplicate),
             (Kind::Conflict(ConflictKind::CapacityExceeded), ErrorKind::ConflictCapacityExceeded),

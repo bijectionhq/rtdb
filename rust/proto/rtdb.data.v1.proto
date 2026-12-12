@@ -4213,6 +4213,8 @@ message Refusal {
     BindingConflict binding_conflict = 123;
     // NOT_APPLIED: an open family legal-hold fence prevents the commit.
     Empty erasure_fenced = 124;
+    Empty slice_coordinate_malformed = 125;
+    Empty iid_collision = 126;
   }
   // A retained change feed masks a group an admitted erase covers; it never
   // refuses it.

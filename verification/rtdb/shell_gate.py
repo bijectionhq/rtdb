@@ -16464,6 +16464,15 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("sliced-places", law, original, (mutant,))
 
+    def test_sliced_failures_keep_their_public_kinds(self):
+        for law, original, mutant in (
+            ("SL1 malformed member coordinates keep their public typed refusal",
+             "Reason::SliceCoordinateMalformed(Empty {}),", "Reason::InvalidRequest(Empty {}),"),
+            ("SL3 IID collisions keep their public typed refusal",
+             "Reason::IidCollision(Empty {}),", "Reason::Unavailable(Empty {}),"),
+        ):
+            self.check_rejected_replacements("sliced-places", law, original, (mutant,))
+
     def test_sliced_writes_check_the_ordered_identity_and_replay_checked_deletes(self):
         for law, original, mutant in (
             ("SL3 a selected write checks both the retained and in-arm key identities",

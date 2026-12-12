@@ -1325,6 +1325,7 @@ entity CertifiedOwnerPage {
 -- Two writes at the same sliced IID in one arm must also agree on the digest remainder.
 -- Staging and replay reconstruct the digest remainder for every whole-row put, delete and erase from the recorded typed storage key.
 -- A recorded sliced tombstone or erase must name the IID derived from its recorded key.
+-- A malformed member coordinate or a retained IID collision has its own typed data refusal and error kind.
 
 -- R87 C.11 D3 SJ6. A compaction answers done after a passive read proves both a clean owner head and a clean root listed at Home for its current epoch.
 -- An unlisted owner root cannot settle the job.

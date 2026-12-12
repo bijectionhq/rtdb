@@ -28,6 +28,7 @@ pub const fn sqlstate(kind: &Kind) -> SqlState {
             | IncorrectKind::UnknownBasis
             | IncorrectKind::InvalidReservationDescriptor
             | IncorrectKind::UnitIdTooShort
+            | IncorrectKind::SliceCoordinateMalformed
             | IncorrectKind::InvalidPredicate
             | IncorrectKind::InvalidReadWitness
             | IncorrectKind::ErasedAggregateField
@@ -85,7 +86,7 @@ pub const fn sqlstate(kind: &Kind) -> SqlState {
             | ConflictKind::KeyConflict => SqlState("40001"),
             ConflictKind::AssertFailed => SqlState("P0004"),
             ConflictKind::GenerationEnded => SqlState("40001"),
-            ConflictKind::Duplicate => SqlState("23505"),
+            ConflictKind::Duplicate | ConflictKind::IidCollision => SqlState("23505"),
             ConflictKind::CapacityExceeded | ConflictKind::GenerationBelowFloor => SqlState("23514"),
             ConflictKind::ReservationStockExhausted(_) => SqlState("53400"),
             ConflictKind::PreparedQueryOutOfDate => SqlState("0A000"),
