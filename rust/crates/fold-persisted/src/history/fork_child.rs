@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use {rtdb_value::{error::{Anomaly, Result}, coord::Cut as Basis}, crate::catalog::publish::ForkEdge};
 
-use rtdb_value::{coord::TimedCut as Cut, timestamp::Timestamp};
+use rtdb_value::{coord::{TimedCut as Cut, Version}, timestamp::Timestamp};
 
 use crate::{census::{CensusHostRegister, LiveRows}, history::DbHead, meta::{CensusRegisterAt, Defined, HeadLimits, ForkCap, Map}};
 
@@ -15,6 +15,11 @@ pub struct BirthRoot {
 }
 
 impl DbHead {
+    /// The version selected on the immediate parent's history line when this database was born.
+    pub fn inherited_birth_version(&self) -> Option<Version> {
+        self.index.lineage.ancestors().first().map(|parent| Version(parent.forked_at))
+    }
+
     /// Re-identifies a filtered birth image for an unflushed child's declared-loss successor.
     pub(crate) fn rebase_fork_birth(&self, database: [u8; 16]) -> Result<Self> {
         let rebase = |basis: Basis| Basis::new(database, basis.position());
@@ -159,7 +164,8 @@ impl DbHead {
             }).collect::<Vec<_>>();
             (!history.is_empty()).then(|| (table.clone(), Arc::new(history)))
         }).collect::<Map<_, _>>();
-        let census_cutoff = cut.map_or(at, |cut| cut.basis.position());
+        let selected = cut.unwrap_or(*head);
+        let census_cutoff = selected.basis.position();
         let mut census_registers: Vec<_> = census_registers.iter()
             .filter(|entry| entry.at <= census_cutoff)
             .cloned()
@@ -180,7 +186,6 @@ impl DbHead {
         let Head { index: fresh, rest: (fresh_census, fresh_placement) } = fresh;
         let fresh = Arc::unwrap_or_clone(fresh);
         let mut erasure_at_birth = super::Erasure::default();
-        let selected = cut.unwrap_or(*head);
         let through = (selected.system_time, selected.basis.position());
         erasure_at_birth.applied_lineage_erases = erasure.applied_lineage_erases.iter()
             .filter(|(_, reflected)| **reflected <= selected.basis.version())

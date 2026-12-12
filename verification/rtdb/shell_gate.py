@@ -5958,6 +5958,17 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("restore-scales", law, original, (replacement,))
 
+    def test_a_single_stream_fork_uses_its_signed_root_image_version(self):
+        for shell, law, original, mutant in (
+            ("restore-scales", "a single-stream fork bounds the inherited cut by the authenticated image's version",
+             "version: parent_head.basis.version().0,", "version: pin.root_lsn.0,"),
+            ("restore-scales", "an as-of fork stages the exact version the opened birth inherited",
+             "head.meta.inherited_birth_version().zip(fork.as_of())", "Some(Version(fork.at)).zip(fork.as_of())"),
+            ("fold-subfolds", "fork carries shared state and Home anchors and starts database local subfolds fresh (HP-2)",
+             "let census_cutoff = selected.basis.position();", "let census_cutoff = at;"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (mutant,))
+
     def test_a_sharded_restore_names_its_authenticated_predecessor_by_version(self):
         """SHARD-v2 R60 §4, L6, engine audit A9: a restore of shards names the newest restore home folded, by its version, only once it
         resolves through the restore index to its signed opening or is the successor's birth mark."""

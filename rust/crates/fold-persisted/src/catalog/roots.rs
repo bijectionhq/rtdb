@@ -7,7 +7,7 @@ use crate::catalog::{BoundedCatalog, CatalogEvent, root_name};
 use crate::head::HeadState;
 use crate::live::LiveIndex;
 use rtdb_value::coord::TimedCut as Cut;
-use crate::history::DbHead;
+use crate::history::{BirthRoot, DbHead};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_format::trie::TrieConfig;
 use {
@@ -183,7 +183,7 @@ pub async fn open(root: ObjectRef, root_publish: &RootPublish, catalogs: &Catalo
 
 /// A fork child's head: `parent`'s root at `pin.root_lsn`, read in place, checked against the pinned digest, and
 /// re-incarnated so the child's cuts name new pages under its own database id while unchanged pages keep the parent's.
-/// The child's fold metadata is `DbHead::fork_child` of the parent's at the pinned root, as of the parent's last batch
+/// The child's fold metadata is `DbHead::fork_child_at_root` of the parent's at the pinned root, as of the parent's last batch
 /// at or before `pin.cap` when the fork is capped, with the parent cut as its lineage.
 /// A cap below the root's history floor is refused `basis-retired`: the root's files no longer hold every version there.
 /// Its history floor is the parent's once the pinned root's `RootPublish` is folded.
@@ -213,7 +213,9 @@ pub async fn open_fork(database: Uuid, parent: Uuid, pin: ForkPin, birth_time: T
         .with_published(parent_meta.head().system_time, parent_meta.retention().readable_window(), None);
     let tx_id = i64::try_from(pin.root_lsn.0).map(TxId).map_err(|_| refused(&"the fork position exceeds the transaction id range"))?;
     let edge = ForkEdge { predecessor: database_id(parent), through: Version(pin.root_lsn.0), evidence: pin.root };
-    let mut meta = DbHead::fork_child(&parent_meta, *parent.as_bytes(), *database.as_bytes(), pin.root_lsn.0, cut, edge, catalogs.fold_meta_limits)
+    let parent_head = parent_meta.head();
+    let root = BirthRoot { version: parent_head.basis.version().0, time: parent_head.system_time };
+    let mut meta = DbHead::fork_child_at_root(&parent_meta, *parent.as_bytes(), *database.as_bytes(), pin.root_lsn.0, root, cut, edge, catalogs.fold_meta_limits)
         .map_err(|error| refused(&error))?;
     let system_time = meta.head().system_time;
     meta.census_fold_mut().start_moments(birth_time);
@@ -430,10 +432,31 @@ mod tests {
 
     /// The parent's root at its fold's head, as a flush publishes it.
     async fn pinned(catalogs: &Catalogs, meta: &DbHead) -> ForkPin {
-        let at = meta.head().basis.position();
+        pinned_at(catalogs, meta, Lsn(meta.head().basis.position())).await
+    }
+
+    async fn pinned_at(catalogs: &Catalogs, meta: &DbHead, root_lsn: Lsn) -> ForkPin {
         let empty = BoundedCatalog::empty(database_id(PARENT), Default::default(), catalogs.store.clone(), catalogs.lineage_keys.object_names().clone(), Arc::clone(&catalogs.cache));
-        let (root, _) = write_root(&empty.with_head_image(meta).unwrap(), &empty, rtdb_value::coord::Lsn(at), &catalogs.store).await.unwrap();
-        ForkPin { root_lsn: Lsn(at), root: root.digest, cap: None, exact: None }
+        let (root, _) = write_root(&empty.with_head_image(meta).unwrap(), &empty, root_lsn, &catalogs.store).await.unwrap();
+        ForkPin { root_lsn, root: root.digest, cap: None, exact: None }
+    }
+
+    #[tokio::test]
+    async fn a_single_stream_birth_inherits_versions_above_its_pinned_lsn() {
+        use crate::placed_roots::{ForkCut, ForkRoot};
+
+        let catalogs = catalogs();
+        let parent = parent_meta();
+        let pin = pinned_at(&catalogs, &parent, Lsn(1)).await;
+        let fork = ForkRoot {
+            parent: PARENT, at: pin.root_lsn.0, root: pin.root, cut: ForkCut::Head,
+            depth: 1, window: parent.readable_window(), birth_time: Timestamp(900), filtered: None, shared: None,
+        };
+
+        let child = open_fork_birth(CHILD, &fork, &catalogs).await.unwrap();
+        assert_eq!(child.meta.head().basis.version(), Version(1));
+        assert_eq!(child.meta.inherited_birth_version(), Some(Version(2)));
+        assert_eq!(child.meta.table(&table()).map(|definition| definition.generation), Some(2));
     }
 
     #[tokio::test]

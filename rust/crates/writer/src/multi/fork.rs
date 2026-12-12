@@ -317,8 +317,7 @@ impl Forks<'_> {
         let pin = ForkPin { root_lsn: rtdb_value::coord::Lsn(fork.at), root: fork.root, cap: fork.as_of(), exact: origin.exact };
         let head = open_fork(child, fork.parent, pin, fork.birth_time, &self.database.catalogs).await?;
         let head = self.database.erasure().masked(&head);
-        let stage_cut = origin.exact.or_else(|| head.meta.fork_caps().iter().find(|cap| cap.at == fork.at)
-            .map(|cap| (Version(cap.position), cap.system_time)));
+        let stage_cut = origin.exact.or_else(|| head.meta.inherited_birth_version().zip(fork.as_of()));
         let (version, time) = stage_cut.ok_or_else(|| {
             Anomaly::from_code(crate::errors::FORK_CAP_UNCUT, "The shared fork cap has no retained cut")
         })?;
