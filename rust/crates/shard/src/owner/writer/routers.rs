@@ -275,6 +275,7 @@ impl ShardWriter {
         let floor = (self.clock)();
         let _requested = self.progress.request();
         let ask = GrantAsk {
+            adopt_place: None,
             vector_seen: 0,
             shard: self.shard, epoch: self.epoch, home_epoch: self.home_epoch, globals_through: self.globals_through,
             applied_through: self.stream_applied(),

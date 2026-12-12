@@ -568,11 +568,19 @@ class ShellTests(unittest.TestCase):
             'let composed = self.transactions.head().adopt_flushed_roots(',
             ('let composed = self.transactions.head().replay_giver_tails(',))
 
+        self.check_rejected_replacements(shell, 'R5.5 Home takes the Place only after the drain and durable roots',
+            '|| (giver.shard != ShardId::HOME && !state.root_covers(giver.shard, through))', ('',))
+        self.check_rejected_replacements(shell, 'R5.5 one Adopted carries all givers',
+            'let record = Record::Shard(ShardRecord::AdoptedRoots { place: place.0, givers });',
+            ('for giver in givers { self.submit_adoption(Record::Shard(ShardRecord::AdoptedRoots { place: place.0, givers: vec![giver] }), Some(place)).await?; }',))
+        self.check_rejected_replacements(shell, 'R5.5 the durable listing precedes the closing Place',
+            'let home_root = self.publish().await?;', ('let home_root = self.planned_root()?;',))
+
     def test_tenancy_colocation_mutants(self):
         shell = 'tenancy-colocation'
         for law, original, mutant in (
-            ('R5.3 SP4″ Home commits the closing Place through its ordered drain',
-             'Ok(pending) => pending.commit().await.map(|_| ())', 'Ok(_pending) => Ok(())'),
+            ('R5.3 SP4″ Home issues the Place after the ordinary ordered drain',
+             'arm.close_colocation(&movement, givers).await?;', 'drop(givers);'),
             ('R5.3 SP4″ the closing plan retains the predecessor giver partitions',
              'let givers = meta.shard_placement().partition_cells_at(&moved, at.0)?;',
              'let givers = BTreeMap::new();'),

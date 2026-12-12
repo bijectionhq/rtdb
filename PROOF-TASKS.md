@@ -4761,6 +4761,14 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: custody tenancy §A.3 SP9″, §A.5 SP5′–SP6′, §R5.2 SL2′, R84 D1 and P1.
 - mutation-controls: Omit D1, compare only its generation, ignore a writing table's namespace, or omit the supplied claims.
 
+### Custody tenancy drain-time flushing
+
+- status: todo
+- files: rust/crates/shard/src/multi/home/drains.rs, rust/crates/shard/src/multi/sharded/colocation.rs, rust/crates/shard/src/multi/writer/adoption.rs, rust/crates/shard/src/multi/remote/seated.rs, spec/shard.allium
+- obligation: The A20-P drain stabilizes every giver prefix before Home selects its durable roots. Exactly one receiver append commits the matched manifest, and restart or re-seat composes it without replaying transactions or changing the receiver's unrelated cells. Prove the by-reference objects remain reachable between flushing, adoption and receiver checkpointing.
+- maps-to: custody tenancy §R5.3 SP4″ and §R5.5, SHARD-v2 §1 A20 and §4 X2.
+- mutation-controls: authorize a Place before a giver's root covers the drain, emit one Adopted per giver, grant a receiver write before its adoption, or trim the only root protecting a pending handoff.
+
 ## Custody tenancy co-location
 
 - status: todo

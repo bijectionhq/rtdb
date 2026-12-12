@@ -215,6 +215,7 @@ async fn drive(
     scope_timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     // The flush home owes the seat (SHARD-v2 R60 S3) is pulled likewise, where the seat flushes its own root.
     let mut flush_due = flushing.is_some();
+    let mut adoption_due = flushing.is_some();
     // The named history holds home's floor mail hands every owner (R76), pulled on start, so a seat that took over keeps what its
     // predecessor's stream holds and takes what it missed, and at every wake; a pull that failed is asked again after `HOME_RETRY`.
     let mut floors_due = true;
@@ -226,6 +227,15 @@ async fn drive(
     // every wake; one that failed is asked again after `HOME_RETRY`.
     let mut staging_due = true;
     loop {
+        if let (true, Some(flushing)) = (adoption_due, flushing.as_ref()) {
+            adoption_due = match flushing.finish_flushed_adoption(&mut writer).await {
+                Ok(()) => false,
+                Err(error) => {
+                    tracing::warn!(code = %error.code, "The seated receiver will retry its flushed adoption");
+                    true
+                }
+            };
+        }
         if staging_due {
             staging_due = deliver_staging(&mut writer, home.as_ref()).await.is_err();
         }
@@ -283,7 +293,7 @@ async fn drive(
                     tracing::debug!(code = %error.code, shard = writer.shard().0, "The seated owner will retry its scope jobs");
                 }
             }
-            () = tokio::time::sleep(HOME_RETRY), if staging_due || flush_due => {}
+            () = tokio::time::sleep(HOME_RETRY), if staging_due || flush_due || adoption_due => {}
             () = tokio::time::sleep(HOME_RETRY), if floors_due => {}
             () = async { tokio::time::sleep(expiry.expect("an armed expiry")).await }, if expiry.is_some() => {
                 match writer.sweep_row_expiry_page().await {
@@ -330,6 +340,7 @@ async fn drive(
                     seen = next;
                     staging_due = true;
                     flush_due = flushing.is_some();
+                    adoption_due = flushing.is_some();
                     floors_due = true;
                     if let Err(error) = writer.catch_up().await {
                         tracing::warn!(code = %error.code, shard = writer.shard().0, "A seated shard writer did not fold what home forwarded");
@@ -499,6 +510,21 @@ pub(crate) struct Flushing {
 }
 
 impl Flushing {
+    async fn finish_flushed_adoption(&self, writer: &mut ShardWriter) -> Result<()> {
+        writer.catch_up().await?;
+        let Some((place, givers)) = writer.pending_flushed_adoption() else { return Ok(()) };
+        let home_log = self.trim.databases.reader(self.flush.database).await?;
+        let epoch = self.flush.home.home_epoch().await?;
+        writer.supply_staging(Some((self.flush.staging)(epoch, Lsn(home_log.next().0))));
+        let carried = writer.stage_flushed_adoption(self.trim.databases.as_ref(), self.flush.database, place, &givers).await;
+        writer.supply_staging(None);
+        if carried? {
+            self.publish(writer).await?;
+        }
+        writer.append_flushed_adoption(place, givers).await?;
+        self.publish(writer).await
+    }
+
     /// Flushes `writer` and publishes its root when its own frames above its root exceed `U`. A flush that fails is asked
     /// again after the next batch, as a shard of home's process asks it again.
     async fn enforce(&self, writer: &mut ShardWriter) {
@@ -637,9 +663,12 @@ const LISTED_ATTEMPTS: usize = 40;
 /// accepted only at the shard's current seat epoch, and returns once home's root of roots, durable, lists it. A root that is
 /// not listed after [`LISTED_ATTEMPTS`] asks is refused [`SHARD_ROOT_UNLISTED`](crate::errors::SHARD_ROOT_UNLISTED), Busy, and
 /// the flush is repeated: the publication is idempotent.
+type HandoffStaging = dyn Fn(rtdb_value::coord::WriterEpoch, Lsn) -> rtdb_writer::publication::StagingGround + Send + Sync;
+
 pub(crate) struct SeatedFlush {
     database: Uuid,
     factory: Arc<dyn Fn(rtdb_value::coord::WriterEpoch) -> Publications + Send + Sync>,
+    staging: Arc<HandoffStaging>,
     memory: Arc<MemoryBudget>,
     erasures: Arc<rtdb_fold_persisted::ledger::erase_ledger::ErasureReader>,
     /// The family whose committed mask every flush of the shard is fenced against (SHARD-v2 R52, R53).
@@ -656,7 +685,7 @@ pub(crate) struct SeatedFlush {
 impl SeatedFlush {
     fn new(factory: &SeatedFactory, home: Arc<dyn HomeSide>, shard: ShardId, epoch: u64) -> Self {
         Self {
-            database: factory.database, factory: Arc::clone(&factory.publications), memory: Arc::clone(&factory.memory),
+            database: factory.database, factory: Arc::clone(&factory.publications), staging: Arc::clone(&factory.staging), memory: Arc::clone(&factory.memory),
             erasures: Arc::clone(&factory.erasure_reader), family: Arc::clone(&factory.family), home, shard, epoch, listed: ListedRoot::default(),
             current: tokio::sync::Mutex::new(None),
         }
@@ -713,6 +742,7 @@ pub struct SeatedFactory {
     arming: rtdb_writer::expiry::ArmingClock,
     /// Where the publications of a shard's flush seal their objects, under the home epoch they are asked for.
     publications: Arc<dyn Fn(rtdb_value::coord::WriterEpoch) -> Publications + Send + Sync>,
+    staging: Arc<HandoffStaging>,
     /// The lineage chain's erase ledgers, which every flush masks its files under.
     erasure_reader: Arc<rtdb_fold_persisted::ledger::erase_ledger::ErasureReader>,
     /// `domainStorage.legalErasureBound`, which every shard writer's decisions stamp an erase's deadline with.
@@ -731,6 +761,20 @@ pub trait SeatedCore: Send + Sync {
 impl SeatedCore for WriterCore {
     fn seated_factory(&self) -> SeatedFactory {
         let (units, store, database) = (self.options().units.clone(), Arc::clone(self.unit_store()), self.options().database);
+        let publisher_units = units.clone();
+        let publisher_store = Arc::clone(&store);
+        let publications = Arc::new(move |epoch: rtdb_value::coord::WriterEpoch| Publications::sealed(
+            publisher_units.clone(), rtdb_unit_store::publication::UploadTag::writer(
+                Arc::clone(&publisher_store), database, rtdb_unit_store::publication::WriterEpoch::new(epoch.0),
+            ),
+        ));
+        let staging_publications = Arc::clone(&publications);
+        let staging_memory = Arc::clone(&self.options().memory);
+        let staging_limit = self.options().staging_stock_bytes;
+        let staging = Arc::new(move |epoch: rtdb_value::coord::WriterEpoch, next: Lsn| WriterCore::handoff_staging_ground(
+            Arc::clone(&store), staging_publications(epoch).publication(), database, epoch.0, units.lineage(), logkeeper_contract::Lsn(next.0),
+            Arc::clone(&staging_memory), staging_limit,
+        ));
         SeatedFactory {
             database: self.options().database,
             buffers: self.buffers(),
@@ -742,12 +786,8 @@ impl SeatedCore for WriterCore {
             memory: Arc::clone(&self.options().memory),
             limits: self.options().limits,
             arming: self.arming_clock(),
-            publications: Arc::new(move |epoch| Publications::sealed(
-                units.clone(),
-                rtdb_unit_store::publication::UploadTag::writer(
-                    Arc::clone(&store), database, rtdb_unit_store::publication::WriterEpoch::new(epoch.0),
-                ),
-            )),
+            publications,
+            staging,
             erasure_reader: Arc::clone(self.erasure_reader()),
             legal_erasure_bound: self.options().legal_erasure_bound,
             scope_dues: self.options().due_reporter.clone().map(|reporter| crate::ScopeDues::new(reporter, database)),

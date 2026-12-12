@@ -109,6 +109,7 @@ pub fn ask_from(wire: &pb::Ask) -> Result<Ask> {
 
 pub fn grant_ask(ask_: &GrantAsk) -> pb::GrantAsk {
     pb::GrantAsk {
+        adopt_place: ask_.adopt_place.map(|place| place.0),
         shard: ask_.shard.0, epoch: ask_.epoch, home_epoch: ask_.home_epoch.0, globals_through: ask_.globals_through.0,
         applied_through: ask_.applied_through.0, vector_seen: ask_.vector_seen, asks: ask_.asks.iter().map(ask).collect(),
     }
@@ -116,6 +117,7 @@ pub fn grant_ask(ask_: &GrantAsk) -> pb::GrantAsk {
 
 pub fn grant_ask_from(wire: &pb::GrantAsk) -> Result<GrantAsk> {
     Ok(GrantAsk {
+        adopt_place: wire.adopt_place.map(Version),
         shard: ShardId(wire.shard), epoch: wire.epoch, home_epoch: WriterEpoch(wire.home_epoch),
         globals_through: Version(wire.globals_through), applied_through: Version(wire.applied_through), vector_seen: wire.vector_seen,
         asks: wire.asks.iter().map(ask_from).collect::<Result<_>>()?,

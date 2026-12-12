@@ -407,6 +407,7 @@ mod tests {
         let epoch = WriterEpoch(7);
         let (home, _) = crate::in_memory_home(epoch, DbHead::genesis([1; 16]));
         let ask = GrantAsk {
+            adopt_place: None,
             vector_seen: 0,
             shard: ShardId::HOME, epoch: epoch.0, home_epoch: epoch,
             globals_through: Version(0), applied_through: Version(0),

@@ -166,6 +166,9 @@ impl ShardWriter {
             } else {
                 self.note_frame(frame.version, frame.lsn);
             }
+            if self.fold_flushed_adoption(frame).await? {
+                continue;
+            }
             if let Record::Shard(ShardRecord::Adopted { place, from, root, tail }) = &frame.record {
                 self.note_adopted(Version(*place));
                 // The cells it holds changed: its expiry timer reads its index's minimum again (SHARD-v2 R69).
@@ -252,6 +255,69 @@ impl ShardWriter {
         Ok(())
     }
 
+    pub(crate) async fn fold_flushed_adoption(&mut self, frame: &CommittedFrame) -> Result<bool> {
+        let Record::Shard(ShardRecord::AdoptedRoots { place, givers }) = &frame.record else { return Ok(false) };
+        let place = Version(*place);
+        let head = self.head().adopt_flushed_roots(place, frame.version, self.shard, givers).await?;
+        let head = rtdb_tx::typed::derive::TypedProjections.restore_adopted_total_clearance(
+            &head, &self.buffers, self.pipeline.durable().memory(), self.shard, place,
+        ).await?;
+        self.rebase(head)?;
+        self.note_adopted(place);
+        self.calibration_due = true;
+        self.reopen_row_expiry();
+        Ok(true)
+    }
+
+    pub(crate) fn pending_flushed_adoption(&self) -> Option<(Version, Vec<rtdb_format::log_record::shard::FlushedGiver>)> {
+        self.head().meta.shard_placement().flushed_places()
+            .find(|(place, receiver, _)| *receiver == self.shard && !self.adopted(*place) && !self.composed(*place))
+            .map(|(place, _, givers)| (place, givers.to_vec()))
+    }
+
+    /// Carries the existing range-scoped side state before the receiver seals its one adoption.
+    pub(crate) async fn stage_flushed_adoption(
+        &mut self, databases: &dyn crate::ShardDatabases, database: uuid::Uuid,
+        place: Version, givers: &[rtdb_format::log_record::shard::FlushedGiver],
+    ) -> Result<bool> {
+        let head = self.head().clone();
+        let placement = head.meta.shard_placement().with_flushed_predecessor(place)?;
+        placement.require_flushed_place(place, self.shard, givers)?;
+        let meta = head.meta.with_shard_placement(placement);
+        self.rebase(head.with_meta(Arc::new(meta)))?;
+        let mut carried = false;
+        for giver in givers {
+            let giver_head = self.head().flushed_giver_head(giver).await?;
+            let database = if giver.shard == ShardId::HOME { database } else {
+                self.head().meta.shard_placement().database_at(giver.shard, place.0.saturating_sub(1))
+                    .ok_or_else(|| Anomaly::from_code(crate::errors::TOPOLOGY_INVALID, "A flushed giver must have its own stream"))?
+            };
+            let log = databases.reader(database).await?;
+            self.carry_slots(log.as_ref(), place, &giver.places).await?;
+            carried |= self.carry_kept_totals(&giver_head, place, &giver.places)?;
+            carried |= self.carry_staged_parts(&giver_head, place, &giver.places).await?;
+        }
+        Ok(carried)
+    }
+
+    /// The one durable receiver record. A retry first catches up so an uncertain append can be folded, not repeated.
+    pub(crate) async fn append_flushed_adoption(
+        &mut self, place: Version, givers: Vec<rtdb_format::log_record::shard::FlushedGiver>,
+    ) -> Result<()> {
+        self.catch_up().await?;
+        if self.adopted(place) || self.composed(place) {
+            return Ok(());
+        }
+        let record = Record::Shard(ShardRecord::AdoptedRoots { place: place.0, givers });
+        let Some(bound) = self.submit_adoption(record.clone(), Some(place)).await? else {
+            return Err(Anomaly::from_code(crate::errors::PLACE_DRAINING, "The closing Place is still awaiting its durable Adopted"));
+        };
+        let landed = CommittedFrame::record(bound.through, bound.lsn, record);
+        self.fold_flushed_adoption(&landed).await?;
+        self.note_frame(bound.through, bound.lsn);
+        Ok(())
+    }
+
     /// Appends `Adopted{place, from, root, tail}` at a version home grants this shard (SHARD-v1 §8 step 2, §9 step 5),
     /// unless this shard has adopted the `Place` at `place` already: the record is idempotent, keyed by `place`, and a
     /// second call appends nothing and answers `None`.
@@ -290,27 +356,8 @@ impl ShardWriter {
         if self.adopted(place) {
             return Ok(None);
         }
-        self.require_placed()?;
-        self.arm_folded_scope_jobs().await?;
-        let floor = (self.clock)();
-        let ask = GrantAsk {
-            vector_seen: 0,
-            shard: self.shard, epoch: self.epoch, home_epoch: self.home_epoch, globals_through: self.globals_through,
-            applied_through: self.stream_applied(),
-            asks: vec![Ask { floor, time: TimeReq::Observed(floor.0), window: rtdb_tx::time_window::TimeWindow::OPEN, global: false }],
-        };
-        let _requested = self.progress.request();
-        let granted = self.port.grant(ask).await?;
-        self.take_granted(&granted).await?;
-        let grant = granted.grants.first().copied()
-            .ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A grant answers every ask"))?;
-        self.check_grant(&grant)?;
         let record = Record::Shard(ShardRecord::Adopted { place: place.0, from, root, tail });
-        let batch = FrameBatch { terms: Default::default(),
-            shard: self.shard, epoch: self.epoch, home_epoch: self.home_epoch,
-            frames: vec![ShardFrame::record(grant.version, record)], released: Vec::new(),
-        };
-        let bound = self.port.submit(batch).await?;
+        let bound = self.submit_adoption(record, None).await?;
         if let Some(bound) = &bound {
             self.note_frame(bound.through, bound.lsn);
             match merge {
@@ -326,6 +373,30 @@ impl ShardWriter {
             self.reopen_row_expiry();
         }
         Ok(bound)
+    }
+
+    async fn submit_adoption(&mut self, record: Record, adopt_place: Option<Version>) -> Result<Option<Bound>> {
+        self.require_placed()?;
+        self.arm_folded_scope_jobs().await?;
+        let floor = (self.clock)();
+        let ask = GrantAsk {
+            adopt_place,
+            vector_seen: 0,
+            shard: self.shard, epoch: self.epoch, home_epoch: self.home_epoch, globals_through: self.globals_through,
+            applied_through: self.stream_applied(),
+            asks: vec![Ask { floor, time: TimeReq::Observed(floor.0), window: rtdb_tx::time_window::TimeWindow::OPEN, global: false }],
+        };
+        let _requested = self.progress.request();
+        let granted = self.port.grant(ask).await?;
+        self.take_granted(&granted).await?;
+        let grant = granted.grants.first().copied()
+            .ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A grant answers every ask"))?;
+        self.check_grant(&grant)?;
+        let batch = FrameBatch { terms: Default::default(),
+            shard: self.shard, epoch: self.epoch, home_epoch: self.home_epoch,
+            frames: vec![ShardFrame::record(grant.version, record)], released: Vec::new(),
+        };
+        self.port.submit(batch).await
     }
 
     /// Carries the deadline slots of the `places` a handoff moves to this shard from the giver's database, read through

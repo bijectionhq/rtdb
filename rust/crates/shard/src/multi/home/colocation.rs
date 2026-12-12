@@ -1,38 +1,30 @@
 //! Home closes seated tenancy components using the same ordered drain as other placement moves.
 
-use std::{cmp::Reverse, collections::BTreeMap};
-#[cfg(test)]
-use std::{sync::Arc, time::Duration};
+use std::{cmp::Reverse, collections::BTreeMap, time::Duration};
 
 use rtdb_fold_persisted::history::DbHead;
-use rtdb_format::log_record::{Record, shard::{PlaceRange, ShardId, ShardRecord}};
+use rtdb_format::log_record::{Record, shard::{FlushedGiver, PlaceRange, ShardId, ShardRecord}};
 use rtdb_value::{cell::{CellMask, CellRange}, coord::Version, error::{Anomaly, Result}, id::Place};
-#[cfg(test)]
-use tokio_util::task::AbortOnDropHandle;
-
-use super::{HomeState, drains::tenancy_incarnation};
-#[cfg(test)]
-use super::{Home, drains::PlacementOrder};
+use super::{Home, HomeState, drains::tenancy_incarnation};
 
 /// Maximum consecutive co-location passes before waiting for a change or retry backoff (R5.3 SP4″).
 pub const TENANCY_COLOCATE_ROUNDS: usize = 2;
-#[cfg(test)]
-const RETRY_BACKOFF: Duration = Duration::from_millis(250);
+pub(in crate::multi) const RETRY_BACKOFF: Duration = Duration::from_millis(250);
 
 /// An in-memory move derived from the current register and placement.
 #[derive(Debug, PartialEq, Eq)]
 pub(in crate::multi) struct ColocationMove {
     hull: CellRange,
-    receiver: ShardId,
+    pub(in crate::multi) receiver: ShardId,
     epoch: u64,
-    places: Vec<PlaceRange>,
-    givers: BTreeMap<ShardId, CellMask>,
+    pub(in crate::multi) places: Vec<PlaceRange>,
+    pub(in crate::multi) givers: BTreeMap<ShardId, CellMask>,
 }
 
 impl ColocationMove {
-    pub(super) fn record(&self) -> Record {
-        Record::Shard(ShardRecord::Place {
-            places: self.places.clone(), shard: self.receiver, epoch: self.epoch, seat: None,
+    pub(super) fn record(&self, givers: Vec<FlushedGiver>) -> Record {
+        Record::Shard(ShardRecord::FlushedPlace {
+            places: self.places.clone(), shard: self.receiver, epoch: self.epoch, givers,
         })
     }
 }
@@ -130,63 +122,20 @@ fn components(mut spans: Vec<CellRange>) -> Vec<CellRange> {
     hulls
 }
 
-#[cfg(test)]
 impl Home {
-    /// The caller needs a receiver handoff before a closing Place can be published.
-    pub(in crate::multi) fn spawn_tenancy_colocation(self: &Arc<Self>) -> AbortOnDropHandle<()> {
-        let home = Arc::clone(self);
-        let mut committed = home.globals_committed.subscribe();
-        AbortOnDropHandle::new(tokio::spawn(async move {
-            loop {
-                committed.borrow_and_update();
-                let retry = match home.colocate_tenancy().await {
-                    Ok(retry) => retry,
-                    Err(error) => {
-                        tracing::warn!(code = %error.code.name, "Home will retry tenancy co-location");
-                        true
-                    }
-                };
-                if retry {
-                    // Ignore the notifications from this pass's own arm attempts.
-                    committed.borrow_and_update();
-                }
-                tokio::select! {
-                    changed = committed.changed() => if changed.is_err() { break; },
-                    () = tokio::time::sleep(RETRY_BACKOFF), if retry => {}
-                }
-            }
-        }))
-    }
-
-    async fn colocate_tenancy(self: &Arc<Self>) -> Result<bool> {
-        for _ in 0..TENANCY_COLOCATE_ROUNDS {
-            let pass = {
-                let state = self.lock();
-                state.check_not_restoring()?;
-                state.colocation_pass(state.meta.tenancy_prefixes())?
-            };
-            let mut retry = pass.waiting_for_owner;
-            for movement in pass.moves {
-                let result = match self.begin_placement(PlacementOrder::Colocate(movement)).await {
-                    Ok(pending) => pending.commit().await.map(|_| ()),
-                    Err(error) => Err(error),
-                };
-                if let Err(error) = result {
-                    retry = true;
-                    tracing::debug!(code = %error.code.name, "A tenancy co-location move will be derived again");
-                }
-            }
-            if !retry {
-                return Ok(false);
-            }
-        }
-        Ok(true)
+    /// Each pass starts from the committed Home fold, including after a takeover or a restored incarnation.
+    pub(in crate::multi) fn tenancy_colocation(&self) -> Result<(Vec<ColocationMove>, bool)> {
+        let state = self.lock();
+        state.check_not_restoring()?;
+        let pass = state.colocation_pass(state.meta.tenancy_prefixes())?;
+        Ok((pass.moves, pass.waiting_for_owner))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Arc;
     use rtdb_fold_persisted::{catalog::roots::host_inventory, history::{Restore, TenancyEdits}};
     use rtdb_history::frame_header::FrameCoordinates;
     use rtdb_typed::tenancy::{FamilyId, FamilyKey, SeatEdit, TenancySeat};
@@ -216,7 +165,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn tenancy_colocation_closes_the_component_and_leaves_an_abutting_family_alone() -> Result<()> {
+    async fn tenancy_colocation_plans_its_component_and_leaves_an_abutting_family_alone() -> Result<()> {
         let meta = seated(&[(10, 30), (25, 60), (60, 80)], vec![cells(27, 40), cells(50, 80)])?;
         let log = Arc::new(crate::MemoryHomeLog::starting_at(logkeeper_contract::Lsn(1)));
         let home = Home::new(log, FrameCoordinates::default(), WriterEpoch(7), Version(2), meta);
@@ -224,14 +173,7 @@ mod tests {
         assert_eq!(plan.hull, CellRange::new(10, Some(60))?);
         assert_eq!(plan.receiver, ShardId::HOME);
         assert_eq!(plan.places, [cells(27, 40), cells(50, 60)]);
-        assert!(!home.colocate_tenancy().await?);
-        let placement = home.placement();
-        assert!(placement.version() > 2);
-        for cell in 10..60 {
-            assert_eq!(placement.owner(Cell::At(cell)).shard, ShardId::HOME);
-        }
-        assert_eq!(placement.owner(Cell::At(60)).shard, ShardId(1));
-        assert!(home.lock().colocation_pass([PREFIX])?.moves.is_empty());
+        assert!(!plan.givers[&ShardId(1)].holds(Cell::At(60)));
         Ok(())
     }
 

@@ -1774,6 +1774,10 @@ entity PlacedFamilyMemberPage {
 -- Custody tenancy §R5.5: the receiver replaces the moved cells with the disjoint shares of the flushed giver catalogs in one composition.
 -- The composition admits existing files by reference and carries their retained row addresses and censuses without replaying transactions below the receiver head.
 -- The closing Place binds the exact predecessors' ranges and catalog roots and a checkpoint retains this evidence until adoption.
+-- Home stops new transaction grants to the givers while their outstanding versions settle under the placement drain.
+-- Before the Place, Home verifies durable roots cover each drained giver and publishes their root listing.
+-- The live receiver copies the moved side state through the existing handoff and takes only an adoption grant until the handoff is durable.
+-- The retained root references protect the giver images while the receiver's adoption is being recovered.
 -- The receiver's one Adopted repeats the Place's complete root list and replay refuses a different list.
 -- Existing Place and Adopted encodings remain readable and databases that never place emit neither new operation.
 -- With fair drain service, a straddle closes within two co-location passes unless its component changes or its target becomes unavailable.

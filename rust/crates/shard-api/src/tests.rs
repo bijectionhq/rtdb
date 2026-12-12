@@ -39,6 +39,7 @@ fn client(endpoint: &Arc<HomeEndpoint>, role: CallerRole) -> GrpcHome { GrpcHome
 
 fn grant_ask(shard: u32) -> GrantAsk {
     GrantAsk {
+        adopt_place: None,
         vector_seen: 0,
         shard: ShardId(shard), epoch: 9, home_epoch: WriterEpoch(1), globals_through: Version(0), applied_through: Version(0),
         asks: vec![Ask {
@@ -46,6 +47,14 @@ fn grant_ask(shard: u32) -> GrantAsk {
             window: TimeWindow { not_before: Some(Timestamp(3)), before: Some(Timestamp(90)) },
         }],
     }
+}
+
+#[test]
+fn an_adoption_grant_names_the_closing_place_and_plain_grants_omit_it() {
+    let ask = grant_ask(3);
+    assert_eq!(codec::grant_ask(&ask).adopt_place, None);
+    let adoption = GrantAsk { adopt_place: Some(Version(81)), ..ask };
+    assert_eq!(codec::grant_ask_from(&codec::grant_ask(&adoption)).unwrap(), adoption);
 }
 
 #[test]

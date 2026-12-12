@@ -155,6 +155,9 @@ impl Home {
         if placement.epoch(shard) != Some(epoch) || placement.seat_of(shard).is_none() {
             return Err(crate::stale("Home's placement no longer seats the shard's writer under this epoch"));
         }
+        if placement.flushed_places().any(|(_, _, givers)| givers.iter().any(|giver| giver.shard == shard && giver.root != root.root)) {
+            return Err(Anomaly::from_code(crate::errors::PLACE_DRAINING, "The closing Place still references the listed giver root"));
+        }
         let key = (root.frontier, root.through);
         let newer = state.own.published.get(&shard).is_none_or(|held| (held.frontier, held.through) < key);
         let listed = state.own.listed.get(&shard).is_some_and(|listed| *listed >= key);

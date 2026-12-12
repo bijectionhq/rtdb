@@ -192,6 +192,17 @@ impl WriterCore {
         crate::publication::StagingGround { pages: Arc::new(pages), memory: Arc::clone(&self.options.memory), limit }
     }
 
+    /// Allocates staging directory pages for a seated owner's handoff, under Home's current publication authority.
+    #[allow(clippy::too_many_arguments)]
+    pub fn handoff_staging_ground(
+        reader: Arc<UnitStore>, output: Publication, database: Uuid, epoch: u64,
+        lineage: rtdb_keys::names::LineageId, next: Lsn,
+        memory: Arc<rtdb_budget::memory::MemoryBudget>, limit: u64,
+    ) -> crate::publication::StagingGround {
+        let pages = PublicationPages { reader, output, allocator: ObjectAllocator::fresh(), database, epoch, lineage, next };
+        crate::publication::StagingGround { pages: Arc::new(pages), memory, limit }
+    }
+
     /// A staging ground over this writer's allocated-page port, for one operation of the shard runtime that edits a shard's
     /// staging root (a handoff that carries staged parts with their cells, SHARD-v2 R57 §7): it serves that operation only.
     pub fn staging_ground(&self) -> Result<crate::publication::StagingGround> {

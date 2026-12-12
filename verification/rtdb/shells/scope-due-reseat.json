@@ -5,7 +5,7 @@
         "rust/crates/shard/src/multi/writer/adoption.rs"
       ],
       "require": {
-        "SJ2 the receiver arms its folded scope jobs before Adopted": "self\\.require_placed\\(\\)\\?;\\s*self\\.arm_folded_scope_jobs\\(\\)\\.await\\?;\\s*let floor = \\(self\\.clock\\)\\(\\);[\\s\\S]*?let record = Record::Shard\\(ShardRecord::Adopted"
+        "SJ2 the receiver arms its folded scope jobs before Adopted": "async fn submit_adoption\\([\\s\\S]*?self\\.require_placed\\(\\)\\?;\\s*self\\.arm_folded_scope_jobs\\(\\)\\.await\\?;\\s*let floor = \\(self\\.clock\\)\\(\\);[\\s\\S]*?self\\.port\\.submit\\(batch\\)\\.await"
       }
     },
     {

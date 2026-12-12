@@ -270,7 +270,8 @@ impl Home {
                         state.globals.push(GlobalRecord { version, record: record.clone(), sections: sections.clone() });
                     }
                     // SHARD-v2 A13: a raise is pushed to every shard at once, so an idle shard folds it and acknowledges.
-                    pushed |= ships && floor_raised(&sections);
+                    pushed |= ships && (floor_raised(&sections)
+                        || matches!(&record, Record::Shard(ShardRecord::FlushedPlace { .. } | ShardRecord::AdoptedRoots { .. })));
                 }
                 // A cross-shard record (SHARD-v2 §4) wakes whoever waits on its transaction: a participant's grant on
                 // its copy, a gating global on every `Xact` below it.
@@ -292,6 +293,7 @@ impl Home {
         }
         if committed_globals {
             self.globals_committed.send_modify(|count| *count = count.wrapping_add(1));
+            self.roots_due.notify_one();
         }
         if pushed {
             self.pushed.send_modify(|count| *count = count.wrapping_add(1));
@@ -346,6 +348,19 @@ impl Home {
         }
         if !Self::current(state, meta, batch.shard, batch.epoch, batch.home_epoch) {
             return Err(stale("The frame's shard epoch or home epoch is no longer current"));
+        }
+        let pending = meta.shard_placement().flushed_places().find(|(_, receiver, _)| *receiver == batch.shard);
+        for frame in &batch.frames {
+            if let Record::Shard(ShardRecord::AdoptedRoots { place, givers }) = &frame.record {
+                meta.shard_placement().require_flushed_place(Version(*place), batch.shard, givers)?;
+                if batch.frames.len() != 1 || frame.version.0 <= *place {
+                    return Err(Anomaly::from_code(crate::errors::PLACE_DRAINING, "A closing Place takes one Adopted above it"));
+                }
+            } else if pending.is_some() && (batch.shard != ShardId::HOME
+                || !matches!(&frame.record, Record::Shard(ShardRecord::Adoption { .. })))
+            {
+                return Err(Anomaly::from_code(crate::errors::PLACE_DRAINING, "The receiving owner must append its adoption first"));
+            }
         }
         let outstanding = state.outstanding.get(&batch.shard);
         let mut previous = state.streams.get(&batch.shard).copied();

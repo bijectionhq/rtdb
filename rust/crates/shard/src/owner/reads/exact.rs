@@ -112,6 +112,11 @@ pub async fn fold_exact(
     for global in globals {
         fold_global(state, buffers, global, own).await?;
     }
+    if state.head().meta.shard_placement().flushed_places().any(|(place, receiver, _)| {
+        receiver == own && place <= v && !state.head().catalog().merge_composed(place)
+    }) {
+        return Err(Anomaly::from_code(crate::errors::PLACE_DRAINING, "The exact owner cut still awaits the closing Place's adoption"));
+    }
     Ok(())
 }
 

@@ -19,7 +19,7 @@
       "require": {
         "a seat acknowledges a staging edit only after it appended it to its own stream, and an edit that no longer applies is settled without an append (SHARD-v2 R37)": "Ok\\(edit\\) => writer\\.commit_staging_edit\\(edit, delivery\\.lease_cutoff\\)\\.await,\\s*Err\\(error\\) => Err\\(error\\),\\s*\\};\\s*match outcome \\{\\s*Ok\\(\\(\\)\\) => settled\\.push\\(delivery\\.id\\),\\s*Err\\(error\\) if error\\.is\\(&Kind::Conflict\\(ConflictKind::PublicationMoved\\)\\) => settled\\.push\\(delivery\\.id\\),\\s*Err\\(error\\) => \\{\\s*failure = Some\\(error\\);\\s*break;",
         "a seat acknowledges what it settled before it reports a failure, so a delivery that landed is never owed twice (SHARD-v2 R37)": "if !settled\\.is_empty\\(\\) \\{\\s*home\\.staging_done\\(shard, epoch, settled\\)\\.await\\?;\\s*\\}",
-        "a seat pulls what home owes it on start and at every wake, and asks again after a failed delivery (SHARD-v2 R37)": "let mut staging_due = true;\\s*loop \\{\\s*if staging_due \\{\\s*staging_due = deliver_staging\\(&mut writer, home\\.as_ref\\(\\)\\)\\.await\\.is_err\\(\\);\\s*\\}"
+        "a seat pulls what home owes it on start and at every wake, and asks again after a failed delivery (SHARD-v2 R37)": "let mut staging_due = true;\\s*loop \\{[\\s\\S]*?if staging_due \\{\\s*staging_due = deliver_staging\\(&mut writer, home\\.as_ref\\(\\)\\)\\.await\\.is_err\\(\\);\\s*\\}"
       }
     },
     {

@@ -29,7 +29,7 @@
         "rust/crates/shard/src/multi/home.rs"
       ],
       "require": {
-        "a Place's version names its receiver (SHARD-v2 R60 §1 F1)": "Record::Shard\\(ShardRecord::Place\\s*\\{\\s*shard,\\s*\\.\\.\\s*\\}\\)\\s*=>\\s*vec!\\[\\*shard\\],"
+        "a Place's version names its receiver (SHARD-v2 R60 §1 F1)": "Record::Shard\\(ShardRecord::Place\\s*\\{\\s*shard,\\s*\\.\\.\\s*\\}\\s*\\|\\s*ShardRecord::FlushedPlace\\s*\\{\\s*shard,\\s*\\.\\.\\s*\\}\\)\\s*=>\\s*vec!\\[\\*shard\\],"
       }
     },
     {

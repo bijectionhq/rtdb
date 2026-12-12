@@ -79,7 +79,7 @@
         "rust/crates/shard/src/owner/writer.rs"
       ],
       "require": {
-        "a read of the cells a merge gives home waits for the merge's composition (SHARD-v2 R60 P1 M4)": "&&\\s*\\(self\\.shard\\s*==\\s*ShardId::HOME\\s*\\|\\|\\s*change\\.places"
+        "a read of the cells a merge gives home waits for the merge's composition (SHARD-v2 R60 P1 M4)": "&&\\s*\\(self\\.shard\\s*==\\s*ShardId::HOME\\s*\\|\\|\\s*matches!\\(place, ShardRecord::FlushedPlace \\{ \\.\\. \\}\\)\\s*\\|\\|\\s*change\\.places"
       }
     },
     {

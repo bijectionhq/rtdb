@@ -32,6 +32,30 @@
       "require": {
         "R5.5 Home replay folds roots without replaying a giver tail": "Record::Shard\\(ShardRecord::AdoptedRoots \\{ place, givers \\}\\) => \\{\\s*if !self\\.rooted\\(frame_version\\) \\{\\s*let composed = self\\.transactions\\.head\\(\\)\\.adopt_flushed_roots\\(\\s*Version\\(\\*place\\), frame_version, ShardId::HOME, givers,"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home/drains.rs"
+      ],
+      "require": {
+        "R5.5 Home takes the Place only after the drain and durable roots": "if let Record::Shard\\(ShardRecord::FlushedPlace \\{ givers, \\.\\. \\}\\) = &record \\{[\\s\\S]*?for giver in givers \\{[\\s\\S]*?head > published \\|\\| !Home::complete_in\\(&state, giver\\.shard, through\\)\\s*\\|\\| \\(giver\\.shard != ShardId::HOME && !state\\.root_covers\\(giver\\.shard, through\\)\\)[\\s\\S]*?home\\.take_global\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/writer/adoption.rs"
+      ],
+      "require": {
+        "R5.5 one Adopted carries all givers": "async fn append_flushed_adoption\\([\\s\\S]*?if self\\.adopted\\(place\\) \\|\\| self\\.composed\\(place\\) \\{\\s*return Ok\\(\\(\\)\\);\\s*\\}\\s*let record = Record::Shard\\(ShardRecord::AdoptedRoots \\{ place: place\\.0, givers \\}\\);\\s*let Some\\(bound\\) = self\\.submit_adoption\\(record\\.clone\\(\\), Some\\(place\\)\\)\\.await\\?"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/sharded/colocation.rs"
+      ],
+      "require": {
+        "R5.5 the durable listing precedes the closing Place": "let home_root = self\\.publish\\(\\)\\.await\\?;[\\s\\S]*?arm\\.close_colocation\\(&movement, givers\\)\\.await\\?;"
+      }
     }
   ]
 }

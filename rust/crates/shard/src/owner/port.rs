@@ -115,6 +115,7 @@ pub struct GrantAsk {
     pub applied_through: Version,
     pub asks: Vec<Ask>,
     pub vector_seen: u64,
+    pub adopt_place: Option<Version>,
 }
 
 /// Home's enrollment at the point it issued a grant (R84 Appendix F).

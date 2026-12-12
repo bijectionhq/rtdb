@@ -200,6 +200,7 @@ async fn r114_a_home_part_and_placed_publish_share_one_version_and_gate_an_idle_
     assert!(forwarded.frames.iter().any(|frame| matches!(frame.record,
         Record::Shard(ShardRecord::Copy { v, kind: CopyKind::Xact { .. } }) if v == at.0)));
     let ask = GrantAsk {
+        adopt_place: None,
         shard: ShardId(1), epoch: 1, home_epoch: HOME_EPOCH, globals_through: Version(0), applied_through: before,
         asks: vec![Ask::of(request.transact(), Timestamp::MIN, false)], vector_seen: 0,
     };

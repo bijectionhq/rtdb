@@ -162,6 +162,20 @@ impl Home {
                 if state.registry.holds() {
                     break 'step false;
                 }
+                if state.drains.flushing_giver(ask.shard)
+                    || state.meta.shard_placement().flushed_places().any(|(_, _, givers)| givers.iter().any(|giver| giver.shard == ask.shard))
+                {
+                    return Err(Anomaly::from_code(crate::errors::PLACE_DRAINING, "The giver is flushing its closing Place"));
+                }
+                let handoff = state.meta.shard_placement().flushed_places()
+                    .find(|(_, receiver, _)| *receiver == ask.shard).map(|(place, _, _)| place);
+                if handoff != ask.adopt_place
+                    || ask.adopt_place.is_some_and(|place| ask.globals_through < place
+                        || ask.asks.len() != 1 || ask.asks[0].global)
+                {
+                    return Err(Anomaly::from_code(crate::errors::PLACE_DRAINING,
+                        "The pending closing Place only grants its receiver's adoption"));
+                }
                 let gate = if ask.shard == ShardId::HOME {
                     GlobalGate::Owner
                 } else {
@@ -332,6 +346,9 @@ impl Home {
                 }
                 if erase.is_none() && state.drains.blocks_xact(&ask.participants) {
                     return Err(Anomaly::from_code(crate::errors::PLACE_DRAINING, "A placement drain holds a copy participant"));
+                }
+                if state.meta.shard_placement().flushed_places().any(|(_, receiver, givers)| ask.participants.contains(&receiver) || givers.iter().any(|giver| ask.participants.contains(&giver.shard))) {
+                    return Err(Anomaly::from_code(crate::errors::PLACE_DRAINING, "A participant is adopting its closing Place"));
                 }
                 // SHARD-v2 R60 §1 F1: the transaction's versions name every participant, each held within its issued bound.
                 let participants: Vec<ShardId> = ask.participants.iter().copied().collect();

@@ -291,6 +291,7 @@ fn version(receipt: &Result<Receipt>) -> u64 { receipt.as_ref().unwrap().basis.p
 
 fn ask(shard: ShardId, epoch: u64, home_epoch: WriterEpoch) -> GrantAsk {
     GrantAsk {
+        adopt_place: None,
         vector_seen: 0,
         shard, epoch, home_epoch, globals_through: Version(0), applied_through: Version(0),
         asks: vec![Ask { floor: Timestamp(1_000), time: TimeReq::Observed(1_000), window: rtdb_tx::time_window::TimeWindow::OPEN, global: false }],

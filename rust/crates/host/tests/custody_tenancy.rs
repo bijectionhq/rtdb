@@ -121,6 +121,69 @@ async fn send(
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn hosted_tenancy_colocation_adopts_both_live_givers() {
+    use rtdb_database::{DatabaseHandle, feeds::AdapterReadEvidence::None as NoEvidence, serving::PlacedDatabase};
+    use rtdb_typed::{filter::{Predicate, ValidSelect}, query::{Answer, Projection, Query, Shape}};
+    use rtdb_value::labels::ReaderScope;
+
+    let fixture = open().await;
+    let writer = &fixture.writer;
+    let table = table("moving");
+    send(&fixture, writer, LEFT, 1, vec![define(&table, LEFT)], vec![]).await.unwrap();
+    let head = writer.confirmed_head().await.unwrap();
+    let members: [&[u8]; 2] = [b"custody\0deadbe40", b"custody\0deadbf40"];
+    let cells = members.map(|member| {
+        let key = rtdb_value::place::row_key(member, &[1]);
+        let (Cell::At(cell), _) = rtdb_tx::typed::placer::place_row(&head, &table, &key).unwrap() else { panic!("sliced member") };
+        cell
+    });
+    let base = cells[0] & 0xffff_ffff_0000_0000;
+    writer.start_shards_with(std::num::NonZeroU32::new(3).unwrap()).await.unwrap();
+    for (index, cell) in cells.into_iter().enumerate() {
+        let outside = base + 0x1000 * (index as u64 + 1);
+        writer.split_shard(ShardId::HOME, ShardId(index as u32 + 1), vec![
+            PlaceRange::of_cells(outside, u128::from(outside + 1)),
+            PlaceRange::of_cells(cell, u128::from(cell + 1)),
+        ]).await.unwrap();
+        let Mutation::Put { table: target, mut row } = put(&table, 1) else { unreachable!() };
+        row.place = members[index].to_vec();
+        send(&fixture, writer, LEFT, 2 + index as u8, vec![Mutation::Put { table: target, row }], vec![]).await.unwrap();
+    }
+    let seat = send(&fixture, writer, LEFT, 4, vec![edit(&table, fixture.issuer, None, Some(b"keeper"))], vec![]).await.unwrap();
+    let place = tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let reads = writer.shard_reads().await.unwrap().unwrap();
+            let placement = &reads.placement;
+            if placement.version() > seat.basis.position()
+                && cells.iter().all(|cell| placement.owner(Cell::At(*cell)).shard == ShardId::HOME)
+                && placement.flushed_places().next().is_none()
+            {
+                return placement.version();
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }).await.unwrap();
+    writer.flush().await.unwrap();
+    let head = writer.confirmed_head().await.unwrap();
+    assert!(head.catalog().merge_composed(rtdb_value::coord::Version(place)));
+    let driver = PlacedDatabase::new(DatabaseHandle::open(Arc::new(fixture.writer)), Arc::clone(&fixture.cell.memory));
+    let query = Query {
+        predicate: Predicate {
+            table, places: members.into_iter().map(<[u8]>::to_vec).collect(), families: Default::default(),
+            valid: ValidSelect::All, filter: None,
+        },
+        shape: Shape::PrimaryRows { project: Projection::All, limit: 3, after: None },
+        staged: Default::default(), section_after: None,
+    };
+    let (mut read, _) = driver.adapter_read(
+        vec![query], None, NoEvidence, &ReaderScope::Unrestricted, &tokio_util::sync::CancellationToken::new(), false,
+    ).await.unwrap();
+    let Answer::Rows { rows, resume } = read.answers.remove(0).answer else { panic!("rows from both giver roots") };
+    assert!(resume.is_none());
+    assert_eq!(rows.len(), 2);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn equal_family_names_stay_isolated_across_hosted_namespaces() {
     let fixture = open().await;
     let writer = &fixture.writer;

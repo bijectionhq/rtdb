@@ -5,7 +5,7 @@
         "rust/crates/shard/src/multi/writer/adoption.rs"
       ],
       "require": {
-        "E.9 carries arm a freeze clear before the receiver submits Adopted": "self\\.require_placed\\(\\)\\?;\\s*self\\.arm_folded_scope_jobs\\(\\)\\.await\\?;[\\s\\S]*?let record = Record::Shard\\(ShardRecord::Adopted \\{ place: place\\.0, from, root, tail \\}\\);"
+        "E.9 carries arm a freeze clear before the receiver submits Adopted": "async fn submit_adoption\\([\\s\\S]*?self\\.require_placed\\(\\)\\?;\\s*self\\.arm_folded_scope_jobs\\(\\)\\.await\\?;[\\s\\S]*?self\\.port\\.submit\\(batch\\)\\.await"
       }
     },
     {

@@ -906,6 +906,33 @@ impl ShardPlacement {
         })
     }
 
+    /// Reconstructs an untrimmed-in-meaning predecessor for carries after opening a checkpoint at the pending Place.
+    pub fn with_flushed_predecessor(&self, place: Version) -> Result<Self> {
+        let predecessor = place.0.saturating_sub(1);
+        if predecessor >= self.trail_floor() { return Ok(self.clone()); }
+        let Some(ShardRecord::FlushedPlace { givers, .. }) = self.flushed_places.get(&place) else {
+            return Err(Anomaly::from_code(crate::errors::PLACEMENT_INVALID, "No flushed Place supplies the carry predecessor"));
+        };
+        let mut ranges = self.ranges.clone();
+        for giver in givers {
+            for range in &giver.places {
+                let Some((start, end)) = range.cell_bounds() else { continue };
+                carve(&mut ranges, start, end);
+                if giver.shard != ShardId::HOME {
+                    ranges.insert(start, (end, giver.shard.0));
+                    join(&mut ranges, start);
+                }
+            }
+        }
+        let mut next = self.clone();
+        let trail = Arc::make_mut(&mut next.trail.0);
+        if trail.is_empty() {
+            trail.push(PlacementStep { version: self.version, ranges: self.ranges.clone(), epochs: self.epochs.clone(), change: None });
+        }
+        trail.insert(0, PlacementStep { version: predecessor, ranges, epochs: self.epochs.clone(), change: None });
+        Ok(next)
+    }
+
     /// Refuses a durable adoption that differs from the giver roots or share of its closing Place.
     pub fn require_flushed_place(&self, place: Version, receiver: ShardId, givers: &[FlushedGiver]) -> Result<()> {
         if matches!(self.flushed_places.get(&place), Some(ShardRecord::FlushedPlace { shard, givers: expected, .. })
@@ -1170,6 +1197,14 @@ impl ShardPlacement {
     /// after it gave the cell on.
     pub fn custody_judged(&self, cell: Cell, at: u64, judged: u64, roots: &[crate::catalog::ShardRoot]) -> Result<Custody> {
         let owner = self.owner_at(cell, at)?;
+        let closing = self.flushed_places.iter().find_map(|(&place, record)| match record {
+            ShardRecord::FlushedPlace { places, shard, .. } if place.0 <= at && *shard == owner.shard
+                && places.iter().any(|range| PlacedRange::from(range).holds(cell)) => Some(place.0),
+            _ => None,
+        });
+        if let Some(place) = closing {
+            return Ok(Custody { owner, place: Some(place), adopted: false });
+        }
         if owner.shard == ShardId::HOME {
             return Ok(Custody { owner, place: None, adopted: true });
         }

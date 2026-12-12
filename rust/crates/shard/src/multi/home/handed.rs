@@ -22,7 +22,7 @@ impl HomeState {
     /// `Place`, which its own receivers' checkpoints answer for.
     pub(super) fn handed_uncovered(&self) -> bool {
         let placement = self.meta.shard_placement();
-        placement.shards()
+        placement.flushed_places().next().is_some() || placement.shards()
             .filter(|shard| *shard != ShardId::HOME && !placement.ranges_of(*shard).is_empty())
             .any(|receiver| {
                 let listed = self.own.listed.get(&receiver).map(|(frontier, _)| *frontier);

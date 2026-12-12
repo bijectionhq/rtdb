@@ -7,7 +7,7 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_fold_persisted::history::{DbHead, PlacedRange, ShardPlacement};
-use rtdb_format::log_record::{Record, shard::{PlaceRange, ShardId, ShardRecord}};
+use rtdb_format::log_record::{Record, shard::{FlushedGiver, PlaceRange, ShardId, ShardRecord}};
 use rtdb_typed::fence::FenceIncarnation;
 use rtdb_value::{cell::{Cell, CellMask}, coord::Version, error::{Anomaly, Result}};
 
@@ -35,6 +35,7 @@ struct Arm {
     ranges: Vec<PlacedRange>,
     parties: BTreeSet<ShardId>,
     stage: Stage,
+    flushing: BTreeSet<ShardId>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -54,7 +55,7 @@ impl Stage {
 impl Drains {
     fn request(&mut self, receiver: ShardId, ranges: Vec<PlacedRange>, placement: &ShardPlacement) -> u64 {
         let seq = next_sequence(&mut self.seq);
-        let mut arm = Arm { receiver, ranges, parties: BTreeSet::new(), stage: Stage::Requested };
+        let mut arm = Arm { receiver, ranges, parties: BTreeSet::new(), stage: Stage::Requested, flushing: BTreeSet::new() };
         arm.update_parties(placement);
         self.arms.insert(seq, arm);
         self.refresh(placement, Instant::now());
@@ -63,6 +64,10 @@ impl Drains {
 
     pub(super) fn any_draining_or_armed(&self) -> bool {
         self.arms.values().any(|arm| arm.stage.blocks_xact())
+    }
+
+    pub(super) fn flushing_giver(&self, shard: ShardId) -> bool {
+        self.arms.values().any(|arm| arm.stage.blocks_xact() && arm.flushing.contains(&shard))
     }
 
     pub(super) fn blocks_xact(&self, participants: &BTreeSet<ShardId>) -> bool {
@@ -109,7 +114,7 @@ impl Drop for PendingArm {
 }
 
 pub(super) fn is_topology_record(record: &Record) -> bool {
-    matches!(record, Record::Shard(ShardRecord::Place { .. } | ShardRecord::Stream { .. }))
+    matches!(record, Record::Shard(ShardRecord::Place { .. } | ShardRecord::FlushedPlace { .. } | ShardRecord::Stream { .. }))
 }
 
 pub(super) fn tenancy_incarnation(meta: &DbHead) -> FenceIncarnation {
@@ -120,7 +125,7 @@ pub(super) fn tenancy_incarnation(meta: &DbHead) -> FenceIncarnation {
 }
 
 fn require_tenancy_boundaries(meta: &DbHead, cut: Version, record: &Record) -> Result<()> {
-    let Record::Shard(ShardRecord::Place { places, shard, .. }) = record else { return Ok(()) };
+    let Record::Shard(ShardRecord::Place { places, shard, .. } | ShardRecord::FlushedPlace { places, shard, .. }) = record else { return Ok(()) };
     let placement = meta.shard_placement();
     let incarnation = tenancy_incarnation(meta);
     let moved = CellMask::of(places.iter().filter_map(|range| PlacedRange::from(range).cells()));
@@ -144,15 +149,6 @@ fn require_tenancy_boundaries(meta: &DbHead, cut: Version, record: &Record) -> R
         }
     }
     Ok(())
-}
-
-pub(in crate::multi) enum PlacementOrder {
-    Topology(Record),
-    Colocate(ColocationMove),
-}
-
-impl From<Record> for PlacementOrder {
-    fn from(record: Record) -> Self { Self::Topology(record) }
 }
 
 impl Home {
@@ -181,22 +177,19 @@ impl Home {
     }
 
     pub(crate) fn placement_requested(&self) -> bool {
-        !self.lock().drains.arms.is_empty()
+        let state = self.lock();
+        !state.drains.arms.is_empty() || state.meta.shard_placement().flushed_places().next().is_some()
     }
 
     /// Requests a versionless drain and takes the version only after its parties are quiescent.
-    pub(in crate::multi) async fn begin_placement(self: &Arc<Self>, order: impl Into<PlacementOrder>) -> Result<PendingGlobal> {
-        let (record, colocation) = match order.into() {
-            PlacementOrder::Topology(record) => (record, None),
-            PlacementOrder::Colocate(movement) => (movement.record(), Some(movement)),
-        };
+    pub(in crate::multi) async fn begin_placement(self: &Arc<Self>, record: Record) -> Result<PendingGlobal> {
         let (receiver, places) = match &record {
             Record::Shard(ShardRecord::Place { places, shard, .. }) => (*shard, places.clone()),
             Record::Shard(ShardRecord::Stream { shard, .. }) => (*shard, Vec::new()),
             _ => return Err(Anomaly::from_code(crate::errors::TOPOLOGY_INVALID, "A placement arm requires Place or Stream")),
         };
         let arm = self.request_placement(receiver, places).admit().await?;
-        arm.begin(record, colocation.as_ref()).await
+        arm.begin(record, None).await
     }
 }
 
@@ -213,6 +206,9 @@ impl PlacementRequest {
         loop {
             let expiry = {
                 let mut state = home.lock();
+                if state.meta.shard_placement().flushed_places().next().is_some() {
+                    return Err(Anomaly::from_code(crate::errors::PLACE_DRAINING, "The preceding closing Place is awaiting adoption"));
+                }
                 state.refresh_erase_turns();
                 if state.drains.arms.first_key_value().is_some_and(|(first, _)| first == seq)
                     && state.drains.can_drain(*seq)
@@ -271,6 +267,33 @@ impl PlacementArm {
         self.begin(Record::Shard(ShardRecord::Stream { shard, database }), None).await?.commit().await
     }
 
+    /// Starts the versionless drain with lanes running so their previously granted work can settle.
+    pub(in crate::multi) async fn drain_for_colocation(&self, movement: &ColocationMove) -> Result<Version> {
+        let PendingArm { home, seq } = &self.request.pending;
+        let mut committed = home.globals_committed.subscribe();
+        loop {
+            {
+                let mut state = home.lock();
+                state.require_current_colocation(movement)?;
+                let arm = state.drains.arms.get_mut(seq).expect("the colocation arm is registered");
+                arm.flushing = movement.givers.keys().copied().collect();
+                arm.stage = Stage::Draining;
+                let parties = arm.parties.clone();
+                let through = state.sequencer.last();
+                if !state.xacts.holds_drain(&parties)
+                    && parties.iter().all(|&party| Home::complete_in(&state, party, through))
+                {
+                    return Ok(through);
+                }
+            }
+            if committed.changed().await.is_err() { return Err(home_slot_held()); }
+        }
+    }
+
+    pub(in crate::multi) async fn close_colocation(&self, movement: &ColocationMove, givers: Vec<FlushedGiver>) -> Result<crate::Bound> {
+        self.begin(movement.record(givers), Some(movement)).await?.commit().await
+    }
+
     async fn begin(&self, record: Record, colocation: Option<&ColocationMove>) -> Result<PendingGlobal> {
         let PendingArm { home, seq } = &self.request.pending;
         let mut committed = home.globals_committed.subscribe();
@@ -296,6 +319,20 @@ impl PlacementArm {
                 require_tenancy_boundaries(&state.meta, state.sequencer.last(), &record)?;
                 if let Some(movement) = colocation {
                     state.require_current_colocation(movement)?;
+                }
+
+                if let Record::Shard(ShardRecord::FlushedPlace { givers, .. }) = &record {
+                    let through = state.sequencer.last();
+                    for giver in givers {
+                        let head = state.streams.get(&giver.shard).copied().unwrap_or(Version(0));
+                        let published = if giver.shard == ShardId::HOME { Version(giver.frontier.0.saturating_add(1)) } else { giver.frontier };
+                        if head > published || !Home::complete_in(&state, giver.shard, through)
+                            || (giver.shard != ShardId::HOME && !state.root_covers(giver.shard, through))
+                        {
+                            return Err(Anomaly::from_code(crate::errors::GIVER_INCOMPLETE,
+                                "The closing Place needs a durable root covering each drained giver"));
+                        }
+                    }
                 }
 
                 // V6′ gates the moving owners after allocation. Home stays a drain party

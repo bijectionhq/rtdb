@@ -51,7 +51,9 @@ impl Sharded {
                 due.push(shard);
             }
         }
-        for shard in due.into_iter().filter(|shard| *shard != ShardId::HOME) {
+        let placement = self.home.placement();
+        for shard in due.into_iter().filter(|shard| *shard != ShardId::HOME
+            && !placement.flushed_places().any(|(_, _, givers)| givers.iter().any(|giver| giver.shard == *shard))) {
             self.flush_shard(shard).await?;
         }
         let root = self.publish().await?;

@@ -52,6 +52,8 @@ message GrantAsk {
   uint64 applied_through = 5;
   repeated Ask asks = 6;
   uint64 vector_seen = 12;
+  // The pending closing Place whose single Adopted this grant will append.
+  optional uint64 adopt_place = 13;
 }
 
 message XactAsk {

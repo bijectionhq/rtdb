@@ -69,7 +69,7 @@ mod tenure;
 pub use tenure::FenceRead;
 pub(crate) use tenure::FenceOpener;
 mod cursor_holds;
-mod colocation;
+pub(in crate::multi) mod colocation;
 mod control;
 mod commit;
 mod grants;
@@ -505,7 +505,7 @@ pub(crate) fn ships_to_shards(record: &Record, sections: &rtdb_history::Entry) -
     if matches!(record, Record::Shard(ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. } | ShardRecord::Reservation { .. })) {
         return true;
     }
-    if matches!(record, Record::Shard(ShardRecord::ScanCovered { .. })) {
+    if matches!(record, Record::Shard(ShardRecord::ScanCovered { .. } | ShardRecord::AdoptedRoots { .. })) {
         return true;
     }
     // A `ScopedGrant` is home's own: no shard folds the entries home owes (SHARD-v2 §5.1 K7). So is a declared loss (SHARD-v2 R60

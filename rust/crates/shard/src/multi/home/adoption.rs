@@ -23,11 +23,16 @@ impl Home {
     /// Appends the `Adoption` of the `Place` at `place` by `shard`, unless the placement map holds it: answers where it
     /// landed, `None` where there was nothing to write.
     pub async fn record_adoption(self: &Arc<Self>, shard: ShardId, place: Version) -> Result<Option<Bound>> {
+        let flushed = self.placement().flushed_places().any(|(held, receiver, _)| held == place && receiver == shard);
         if shard == ShardId::HOME || self.placement().adopted(shard, place.0) {
             return Ok(None);
         }
         let pending = self.begin_global(Record::Shard(ShardRecord::Adoption { place: place.0, shard }))?;
-        Ok(Some(pending.commit().await?))
+        let bound = pending.commit().await?;
+        if flushed {
+            self.flush_through(shard, Version(place.0.saturating_add(1)));
+        }
+        Ok(Some(bound))
     }
 
     /// Tells home that `records`, landed on `shard`'s stream, hold `Adopted` records: home records each in the background,

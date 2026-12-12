@@ -369,6 +369,10 @@ impl ShardWriter {
             while let Some(global) = globals.next_if(|global| global.version < frame.fold_version()) {
                 self.apply_global(&global).await?;
             }
+            if self.fold_flushed_adoption(&frame).await? {
+                self.note_frame(frame.version, frame.lsn);
+                continue;
+            }
             if let Record::Shard(ShardRecord::Adopted { place, .. }) = &frame.record {
                 self.note_adopted(Version(*place));
                 // The cells it holds changed: its expiry timer reads its index's minimum again (SHARD-v2 R69).
@@ -703,7 +707,7 @@ impl ShardWriter {
             Ask::of(&ready.transact, admitted.floor, self.shard == ShardId::HOME && may_gate(&ready.transact))
         }).collect();
         let ask = GrantAsk {
-            vector_seen: 0,
+            adopt_place: None, vector_seen: 0,
             shard: self.shard, epoch: self.epoch, home_epoch: self.home_epoch, globals_through: self.globals_through,
             applied_through: self.stream_applied(), asks,
         };
@@ -1012,6 +1016,7 @@ impl ShardWriter {
         let floor = (self.clock)();
         let window = rtdb_tx::time_window::TimeWindow { not_before: None, before: strictly_before };
         let ask = GrantAsk {
+            adopt_place: None,
             vector_seen: 0,
             shard: self.shard, epoch: self.epoch, home_epoch: self.home_epoch, globals_through: self.globals_through,
             applied_through: self.stream_applied(),
@@ -1076,6 +1081,10 @@ impl ShardWriter {
                 self.pipeline.withdraw();
                 folded = true;
             }
+            if self.fold_flushed_adoption(frame).await? {
+                self.note_frame(frame.version, frame.lsn);
+                continue;
+            }
             if let Some((at, record)) = stream_record(frame.version, &frame.record, &frame.sections, self.head(), self.shard)? {
                 self.note_router_copy(&record);
                 self.note_closure(at, &record).await?;
@@ -1121,6 +1130,10 @@ impl ShardWriter {
         self.uncertain = true;
         let mut receipts = Vec::new();
         for frame in reopened.landed {
+            if self.fold_flushed_adoption(&frame).await? {
+                self.note_frame(frame.version, frame.lsn);
+                continue;
+            }
             if let Record::Shard(ShardRecord::Adopted { place, .. }) = &frame.record {
                 self.note_adopted(Version(*place));
                 // The cells it holds changed: its expiry timer reads its index's minimum again (SHARD-v2 R69).
@@ -1497,11 +1510,14 @@ impl ShardWriter {
                 let receives = !self.adopted.contains(&version) && self.pipeline.durable().head().meta.shard_placement()
                     .changes(version.0.saturating_sub(1), version.0).iter()
                     .any(|change| change.to.shard == self.shard && change.from.iter().any(|from| *from != self.shard)
-                        && (self.shard == ShardId::HOME
+                        && (self.shard == ShardId::HOME || matches!(place, ShardRecord::FlushedPlace { .. })
                             || change.places.iter().filter_map(rtdb_fold_persisted::history::PlacedRange::cells).any(|range| !range.is_place_aligned())));
                 if receives {
                     self.progress.handoff_pending(global.version);
                 }
+            }
+            Record::Shard(adopted @ ShardRecord::AdoptedRoots { .. }) if self.shard != ShardId::HOME => {
+                self.pipeline.fold_control(|meta| meta.fold_shard_record(adopted, global.version.0))?;
             }
             // Stage 2: the prepared database, where a shard's stream lives and the version lease (SHARD-v1 §9, V7), which
             // every shard's placement map holds, as every replay of home's log folds them.

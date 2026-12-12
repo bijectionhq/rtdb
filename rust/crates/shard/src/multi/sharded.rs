@@ -68,6 +68,7 @@ mod floor_cut;
 mod retention;
 mod topology_control;
 mod roots;
+mod colocation;
 mod custody;
 mod loss;
 
@@ -152,6 +153,7 @@ pub struct Sharded {
     routes: Arc<Routes>,
     /// Signalled by a lane after a batch that left its shard over `U`.
     due: Arc<Notify>,
+    colocation_retry: Option<tokio_util::task::AbortOnDropHandle<()>>,
     /// The newest root of each shard other than home, which home's next root lists.
     roots: BTreeMap<ShardId, ShardRoot>,
     /// The `Place` version of each receiver split off here: the change feed takes from it only the versions above.
@@ -1714,7 +1716,7 @@ impl ShardedCore for WriterCore {
             database: self.options().database, home: Arc::clone(&home), log, factory, gates: Mutex::new(BTreeMap::from([(ShardId::HOME, home_gate)])), flush,
             writers: BTreeMap::from([(ShardId::HOME, home_writer)]), staging: None, first_split_scan: None, first_split_catalog: None,
             queues: BTreeMap::new(), lanes: BTreeMap::new(),
-            erase_runs: Arc::default(), routes, due: home.roots_due(),
+            erase_runs: Arc::default(), routes, due: home.roots_due(), colocation_retry: None,
             roots: BTreeMap::new(), born: BTreeMap::new(), policy: None,
             memory: Arc::clone(&self.options().memory), arming: self.arming_clock(), limits: self.options().limits,
             reclaim: Arc::clone(&self.options().reclaim),
@@ -1755,6 +1757,7 @@ impl ShardedCore for WriterCore {
         });
         // SHARD-v2 R4: a wake with a shard seated on another node serves it at once; the writer owns the front.
         sharded.serve_seated_elsewhere();
+        sharded.flush_due().notify_one();
         self.install_plane(Box::new(sharded));
         if placement.scopes_erasure() && let Err(error) = self.recover_scoped_hold().await {
             tracing::warn!(code = %error.code.name, "The preceding writer's family hold has unsettled scoped evidence");
@@ -2061,12 +2064,19 @@ impl ShardedCore for WriterCore {
 
     async fn shard_enforce_flush(&mut self) -> Result<()> {
         self.sharded_or_refuse()?.scan_unmoved_cells().await?;
-        if !self.sharded_or_refuse()?.flush_pending() {
+        let flush_pending = self.sharded_or_refuse()?.flush_pending();
+        let colocating = self.sharded_or_refuse()?.colocation_due();
+        if !flush_pending && !colocating {
             return Ok(());
         }
         self.erasure_work().refresh_ledgers_now().await?;
         self.resolve_family_before_flush().await?;
-        if let Some(root) = self.sharded_or_refuse()?.enforce_flush().await? {
+        let staging = if colocating { self.staging_ground().ok() } else { None };
+        let sharded = self.sharded_or_refuse()?;
+        if colocating {
+            sharded.run_colocation(staging).await;
+        }
+        if let Some(root) = sharded.enforce_flush().await? {
             self.cut_overtaken_roots(root).await?;
             self.shards_rooted().await;
             self.trim_home().await;
@@ -2076,7 +2086,7 @@ impl ShardedCore for WriterCore {
 
     async fn trim_home(&mut self) {
         // A reader pinned on home (SHARD-v2 ix-interface 2) holds its log: the next flush round trims it.
-        if self.sharded().is_some_and(|sharded| sharded.pinned(ShardId::HOME)) {
+        if self.sharded().is_some_and(|sharded| sharded.pinned(ShardId::HOME) || sharded.home.handoff_trim_blocked()) {
             return;
         }
         // X9 (SHARD-v2 §4): home's log holds the `Xact` of every transaction home coordinates, kept until every
