@@ -4998,6 +4998,7 @@ dependencies = [
  "rtdb-value",
  "rustls",
  "rustls-pki-types",
+ "socket2",
  "tokio",
  "tokio-rustls",
  "tokio-util",

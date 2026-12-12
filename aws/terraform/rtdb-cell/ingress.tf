@@ -27,10 +27,10 @@ locals {
     process:
       ingress:
         cell: ${var.cell}
-        listen: 0.0.0.0:${local.pgwire_port}
+        listen: '[::]:${local.pgwire_port}'
         nodeClientPort: ${local.client_port}
         shutdownGraceSecs: 20
-        %{if local.flight}flightListen: 0.0.0.0:${local.flight_port}
+        %{if local.flight}flightListen: '[::]:${local.flight_port}'
         clientCaPem: ${jsonencode(var.ingress.client_ca_pem)}
         %{endif}
   YAML
@@ -43,6 +43,15 @@ resource "aws_vpc_security_group_egress_rule" "role" {
   from_port         = 1
   to_port           = 65535
   cidr_ipv4         = "0.0.0.0/0"
+}
+
+resource "aws_vpc_security_group_egress_rule" "role_ipv6" {
+  for_each          = local.role_kinds
+  security_group_id = aws_security_group.role[each.key].id
+  ip_protocol       = "tcp"
+  from_port         = 1
+  to_port           = 65535
+  cidr_ipv6         = "::/0"
 }
 
 # Workers and ingress use node membership on the peer listener. The ingress also routes HTTP/2 requests to it.
@@ -134,6 +143,7 @@ resource "aws_lb" "ingress" {
   name                             = "${var.name}-edge"
   internal                         = true
   load_balancer_type               = "network"
+  ip_address_type                  = "dualstack"
   security_groups                  = [aws_security_group.nlb.id]
   subnets                          = var.ingress.subnet_ids
   enable_cross_zone_load_balancing = true
@@ -172,12 +182,9 @@ resource "aws_lb_listener" "ingress" {
 resource "aws_route53_record" "ingress" {
   zone_id = var.ingress.dns.zone_id
   name    = "*.${var.ingress.dns.hostname}"
-  type    = "A"
-  alias {
-    name                   = aws_lb.ingress.dns_name
-    zone_id                = aws_lb.ingress.zone_id
-    evaluate_target_health = true
-  }
+  type    = "CNAME"
+  ttl     = 60
+  records = [aws_lb.ingress.dns_name]
 }
 
 # The ingress reads pool membership and the cell's routes. Its dedicated identity terminates HTTP/2 client TLS and
@@ -281,6 +288,7 @@ resource "aws_ecs_service" "ingress" {
     aws_lb_listener.ingress,
     aws_vpc_security_group_ingress_rule.ingress,
     aws_vpc_security_group_egress_rule.role,
+    aws_vpc_security_group_egress_rule.role_ipv6,
   ]
   tags = var.tags
 }

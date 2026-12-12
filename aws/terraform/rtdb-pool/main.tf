@@ -137,7 +137,7 @@ locals {
     node   = <<-YAML
       process:
         node:
-          peer: 0.0.0.0:${local.peer_port}
+          peer: '[::]:${local.peer_port}'
           advertiseHost: '@ADVERTISE_HOST@'
           zone: '@ZONE@'
           clientPort: ${local.client_port}
@@ -155,7 +155,7 @@ locals {
     worker = <<-YAML
       process:
         worker:
-          listen: 0.0.0.0:${local.jobs_port}
+          listen: '[::]:${local.jobs_port}'
           advertiseHost: '@ADVERTISE_HOST@'
           zone: '@ZONE@'
           cache: ${local.cache}
@@ -165,7 +165,7 @@ locals {
     follower = <<-YAML
       process:
         follower:
-          peer: 0.0.0.0:${local.peer_port}
+          peer: '[::]:${local.peer_port}'
           advertiseHost: '@ADVERTISE_HOST@'
           zone: '@ZONE@'
           cache: ${local.cache}

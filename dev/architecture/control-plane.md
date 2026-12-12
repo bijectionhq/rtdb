@@ -567,6 +567,8 @@ Control opens cell accounts in one cell-specific Organizations OU as quota headr
 The home cell root shares the regional Transit Gateway with the exact OU and publishes the ready share in `pool_contract`.
 Each member account retains its private VPC, attachment, subnets by physical Availability Zone ID, and node, worker and follower security groups before placing pools there.
 Every member pool binds that network and its account-local ECS cluster in the cell region.
+RTDB's AWS listeners use dual-stack wildcard sockets for nodes, workers, followers, control and ingress.
+The ingress NLB is dual-stack and the wildcard CNAME lets Route 53 resolve either address family from the NLB.
 The member network module admits the home ingress group to the node's client splice, and admits lifecycle, keeper, worker, follower and cache traffic on their named role paths.
 The cached topology for other members consists of the cell's dedicated private IPAM ranges routed to the shared gateway and admitted only to the node peer listener, so joining one member requires no rule in every other member VPC.
 Peer operations still use their existing cell, pool and role authentication, and gossip authenticates the serving node whose published membership it reads.

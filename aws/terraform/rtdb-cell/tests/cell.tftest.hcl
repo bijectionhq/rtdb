@@ -421,6 +421,9 @@ run "the_edge_serves_every_pool_under_one_wildcard_name" {
   assert {
     condition = (
       aws_route53_record.ingress.name == "*.cell-a.example.com" &&
+      aws_route53_record.ingress.type == "CNAME" &&
+      aws_route53_record.ingress.records == toset([aws_lb.ingress.dns_name]) &&
+      aws_lb.ingress.ip_address_type == "dualstack" &&
       output.ingress_endpoint.host == "cell-a.example.com" &&
       output.pool_contract.client_hostname == "cell-a.example.com"
     )

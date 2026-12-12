@@ -20,7 +20,7 @@ deployment:
     metrics: {namespace: rtdb.test.metrics}
 process:
   node:
-    peer: 0.0.0.0:3001
+    peer: '[::]:3001'
     cache: /var/lib/rtdb/cache
     quotaBytes: 1073741824
     maxRecordBytes: 1048576
@@ -62,7 +62,8 @@ fn a_cloud_document_names_its_media_and_its_node() {
         panic!("expected Role::Node");
     };
     assert_eq!(sections.limits, CellLimits::from_quiet_ms(10_000, 1 << 30, 1 << 20), "q is the keepers' own");
-    assert_eq!(sections.client, "0.0.0.0:6432".parse().unwrap());
+    assert_eq!(sections.peer, "[::]:3001".parse().unwrap());
+    assert_eq!(sections.client, "[::]:6432".parse().unwrap());
     assert_eq!(sections.peer_cache, Some(SocketAddr::new(sections.peer.ip(), zone_peers::PEER_CACHE_PORT)));
     assert_eq!(sections.max_nodes, std::num::NonZeroU32::new(12), "the pool envelope's node bound is the pool root's");
     assert!(matches!(

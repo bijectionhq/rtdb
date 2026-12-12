@@ -211,6 +211,7 @@ It renders the read follower's statements too: a node's reads, `kms:Decrypt` onl
 == Network
 
 The load balancer admits exactly one source: the `store_client` security group, `ingress.store_client_security_group_id`, which the caller creates and attaches to its Store clients.
+The internal NLB uses dual-stack subnets and advertises both address families through one wildcard CNAME.
 No address range is admitted, because a CIDR would also admit every other workload in it, such as a guest-code sandbox subnet.
 The load balancer is internal, so only clients in the cell's VPC (or a peered one that references the group) reach it.
 Nodes accept the edge's spliced client connections on port 6432, from the ingress security group only.

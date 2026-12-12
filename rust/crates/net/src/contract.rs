@@ -426,6 +426,18 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn an_ipv6_wildcard_accepts_both_families_and_reports_native_peer_addresses() {
+        let network = crate::TcpNetwork::new(rtdb_effects::system::monotonic());
+        let mut listener = network.bind("[::]:0".parse().unwrap()).await.unwrap();
+        let port = listener.local_addr().as_tcp().unwrap().port();
+        for loopback in [std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST), std::net::IpAddr::V6(std::net::Ipv6Addr::LOCALHOST)] {
+            let _client = network.dial(&std::net::SocketAddr::new(loopback, port).into(), WITHIN).await.unwrap();
+            let accepted = listener.accept().await.unwrap();
+            assert_eq!(accepted.peer_addr().as_tcp().unwrap().ip(), loopback);
+        }
+    }
+
+    #[tokio::test]
     async fn an_rsa_peer_is_usable_without_deriving_a_connection_proof() {
         let key = KeyPair::generate_for(&rcgen::PKCS_RSA_SHA256).unwrap();
         let cert = CertificateParams::new(vec!["rsa.test".into()]).unwrap().self_signed(&key).unwrap();
