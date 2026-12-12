@@ -434,6 +434,11 @@ impl<'a> ProgramRun<'a> {
             }
 
             LoweredNode::Binary { op, left, right, .. } => {
+                if crate::program::binary_op_to_scalar(*op).is_some_and(rtdb_lang::ScalarId::is_bitwise)
+                    && (is_null_literal(left) || is_null_literal(right))
+                {
+                    return Ok(vec![Value::Null; mask.len()]);
+                }
                 let lvals = self.eval_node_masked(left, batch, mask, ctx)?;
                 let rvals = self.eval_node_masked(right, batch, mask, ctx)?;
                 let mut out = Vec::with_capacity(lvals.len());
@@ -596,6 +601,9 @@ impl<'a> ProgramRun<'a> {
         mask: &RowMask,
         ctx: &EvalContext<'_>,
     ) -> Result<Vec<Value>> {
+        if dispatch.scalar_id().is_bitwise() && args.iter().any(is_null_literal) {
+            return Ok(vec![Value::Null; mask.len()]);
+        }
         if dispatch.scalar_id() == rtdb_lang::ScalarId::EntitySortKey
             && let [ProgramNode::Lowered(LoweredNode::Parameter { index, .. })] = args
             && let Some((cell, _)) = self.parameters.parameter_arrow_cell(*index)
@@ -963,6 +971,10 @@ impl<'a> ProgramRun<'a> {
             }
         }
     }
+}
+
+fn is_null_literal(node: &ProgramNode) -> bool {
+    matches!(node, ProgramNode::Lowered(LoweredNode::Literal { value: Value::Null | Value::Undefined, .. }))
 }
 
 fn is_null(v: &Value) -> bool {

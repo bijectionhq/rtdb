@@ -98,6 +98,11 @@ pub enum ScalarId {
 }
 
 impl ScalarId {
+    pub fn is_bitwise(self) -> bool {
+        matches!(self, Self::BitAnd | Self::BitOr | Self::BitXor | Self::BitNot
+            | Self::BitShiftLeft | Self::BitShiftRight)
+    }
+
     /// Canonical spelling used by EXPLAIN and diagnostics (no stored spelling on plans, Pass I M9).
     pub fn canonical_name(self) -> &'static str {
         use ScalarId as S;
