@@ -266,6 +266,7 @@ It then publishes MoveAdmitted in the destination partition before dispatching t
 If the destination has closed, the source publishes MoveCancelled and a later operation can use the source route.
 The source seal fences new writer work and stops the source runner from dispatching database dues.
 Pool adoption retains the source's checked cut time and frame digest from the same head observation.
+It checks the signed inherited version against the ancestry folded at that head and bounds the birth frame by the recorded LSN.
 An in-flight due keeps its claim until it returns or the claim expires.
 The destination scans the sealed database's exact due subjects, including its row-deadline subjects and the independent database IDs in its committed shard placement.
 It stages the pending invitations under their original identities and deadlines, copies the fired projection, and preserves the committed deadline roots before adopting the home head.

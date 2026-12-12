@@ -379,7 +379,7 @@ impl SealedRestore {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use logkeeper_contract::{
         BatchSeal, CellId, DbId, DbRef, FeedKey, KeeperId, LOG_FORMAT, Lsn, Member, NodeId,
         PoolId, Predecessor, SegmentGenesis, Signer, Zone, chain_base, plain_root,
@@ -394,7 +394,7 @@ mod tests {
 
     use super::{SealedFrame, SealedFrames, SealedRestore};
 
-    fn test_genesis(signer: &Signer, base: Lsn) -> SegmentGenesis {
+    pub(crate) fn test_genesis(signer: &Signer, base: Lsn) -> SegmentGenesis {
         let members = (1..=3)
             .map(|id| Member {
                 keeper: KeeperId(id),

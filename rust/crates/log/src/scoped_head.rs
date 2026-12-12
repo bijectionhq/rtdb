@@ -5,6 +5,7 @@ use logkeeper::{Condition, FencedPrefix, Log, RegisterError, Objects, Tag, head_
 use logkeeper_contract::{BatchSeal, BoxFuture, CheckpointEvidence, DbRef, Digest32, EndCause, Head, HeadRecord, HeadSlot, HeadVersion, Lsn, Predecessor, ReadResult, RootBasis, Scope, Sealed, SegmentGenesis, SegmentReads, Refusal, SegmentId, SegmentRef, UnbornFenceReceipt, Versioned, WriteResult};
 use rtdb_history::lineage::RestoreMark;
 use rtdb_history::frame_header::FrameStream;
+use rtdb_value::coord::Version;
 use crate::{sealed_frame::{SealedBirth, SealedFrame, SealedRestore}, writer_seal::WriterSeal};
 use uuid::Uuid;
 
@@ -188,6 +189,7 @@ pub(crate) struct AdoptedHead {
     pub(crate) cut: RecordedCut,
     pub(crate) annex: Bytes,
     pub(crate) origin: Option<BirthOrigin>,
+    inherited_version: Option<Version>,
     floor_frame: Option<SealedFrame>,
     birth: Bytes,
     restores: Bytes,
@@ -244,8 +246,8 @@ impl HeadObservation {
     }
 
     pub(crate) fn for_adoption(
-        &self, db: &DbRef, through: Lsn, version: HeadVersion, origin: Option<BirthOrigin>,
-        floor_frame: Option<SealedFrame>,
+        &self, db: &DbRef, through: Lsn, version: HeadVersion, inherited_version: Option<Version>,
+        origin: Option<BirthOrigin>, floor_frame: Option<SealedFrame>,
     ) -> ReadResult<AdoptedHead> {
         if !matches!(&self.head.value, Head::End { end, cause: logkeeper_contract::EndCause::Moved { to, .. }, .. }
             if *end == through && to.0 == db.pool && to.1 == db.db)
@@ -255,7 +257,7 @@ impl HeadObservation {
         let register = self.register.as_ref().ok_or(Refusal::InvalidBasis)?;
         let cut = RecordedCut::adopted(self.cut.time_micros, self.cut.frame_digest);
         Ok(AdoptedHead {
-            db: db.clone(), through, version, cut, annex: self.head.annex.clone(), origin, floor_frame,
+            db: db.clone(), through, version, cut, annex: self.head.annex.clone(), origin, inherited_version, floor_frame,
             birth: register.birth.clone(), restores: register.restores.clone(),
             placement_mark: register.placement_mark.clone(), parent_certificate: register.parent_certificate.clone(),
         })
@@ -295,10 +297,11 @@ impl AdoptedHead {
             _ => return Err(Refusal::InvalidBasis),
         }
         let birth = decode_birth(&self.db, &self.birth)?;
-        if let Some(birth) = &birth
-            && (birth.witness.genesis.base > self.through
-                || birth.forked().and_then(rtdb_history::lineage::ForkedBirth::point)
-                    .is_some_and(|point| point.cut.basis.version.0 > birth.witness.genesis.predecessor_end().0))
+        let signed_version = birth.as_ref().and_then(SealedBirth::forked)
+            .and_then(rtdb_history::lineage::ForkedBirth::point)
+            .map(|point| point.cut.basis.version());
+        if signed_version != self.inherited_version
+            || birth.as_ref().is_some_and(|birth| birth.witness.genesis.base > self.through)
         {
             return Err(Refusal::InvalidBasis);
         }
@@ -1381,9 +1384,69 @@ mod tests {
             }),
         };
 
-        let adoption = source.for_adoption(&db, through, HeadVersion(4), None, None).unwrap();
+        let adoption = source.for_adoption(&db, through, HeadVersion(4), None, None, None).unwrap();
         assert_eq!(adoption.through, Lsn(7));
         assert_eq!(adoption.cut, cut);
+    }
+
+    #[test]
+    fn adoption_authenticates_an_inherited_version_above_the_predecessor_lsn() {
+        use crate::sealed_frame::{SealedFrames, tests::test_genesis};
+        use logkeeper_contract::{Checkpoint, Signer, chain_base, fork_chain, plain_root};
+        use rtdb_history::{
+            frame_header::{FrameCoordinates, FrameHeader, FrameOpening, hiding_digest, record_leaf},
+            lineage::{Birth, ForkOrigin, ForkPoint, ForkedBirth},
+        };
+        use rtdb_value::{coord::{Cut, DatabaseId, TimedCut}, timestamp::Timestamp};
+
+        let signer = Signer::generate().unwrap();
+        let mut genesis = test_genesis(&signer, Lsn(8));
+        let mut parent = test_genesis(&signer, Lsn(1));
+        parent.db.db = DbId(1);
+        let cap = Lsn(7);
+        let parent_seal = BatchSeal::sign_batch(&signer, parent.id(), cap, Lsn(0), chain_base(parent.id()), [4; 32], [5; 32], cap);
+        let checkpoint = Checkpoint {
+            db: parent.db.clone(), through: cap, chain: parent_seal.chain, root: [6; 32], last_masking: Lsn(0),
+            evidence: CheckpointEvidence::Committed { genesis: parent.header(), batch_seal: parent_seal },
+        };
+        let chain = fork_chain(&checkpoint, cap);
+        genesis.predecessor = Predecessor::Root {
+            digest: [7; 32], through: cap, chain, basis: RootBasis::Fork { parent: Box::new(checkpoint), cap },
+        };
+        let birth = Birth::Forked(ForkedBirth::new(
+            DatabaseId(genesis.db.db.0.to_be_bytes()),
+            ForkOrigin::Branch { from: ForkPoint {
+                cut: TimedCut { basis: Cut::new(parent.db.db.0.to_be_bytes(), 47), system_time: Timestamp(113) },
+                filter: None,
+            } },
+        ).unwrap());
+        let opening = FrameOpening {
+            header: FrameHeader::Genesis { birth, coordinates: FrameCoordinates::aligned(40), digest: hiding_digest(&[8; 32], b"birth") },
+            record_leaf: record_leaf(&[8; 32], b"birth"),
+        };
+        let root = plain_root(genesis.base, [opening.commitment().unwrap()].into_iter()).unwrap();
+        let seal = BatchSeal::sign_batch(&signer, genesis.id(), genesis.base, cap, chain, [9; 32], root, genesis.base);
+        let db = DbRef { pool: PoolId::new("destination").unwrap(), ..genesis.db.clone() };
+        let batch = SealedFrames::open(WriterSeal { genesis, seal: Some(seal) }, vec![opening]).unwrap();
+        let birth = SealedBirth::from_batch(batch).unwrap().encode().unwrap();
+        let through = Lsn(8);
+        let next = HeadRecord {
+            feed_key: logkeeper_contract::FeedKey::for_database(db.db), db: db.clone(),
+            version: HeadVersion(4), nonce: 0, annex: Bytes::new(),
+            head: Head::Cold(logkeeper_contract::ColdImage {
+                cut: logkeeper_contract::Cut { through, chain: seal.chain, last_masking: Lsn(0) },
+                root: Bytes::new(), basis: RootBasis::Empty,
+            }),
+        };
+        let mut adoption = AdoptedHead {
+            db, through, version: next.version, cut: RecordedCut::default(), annex: Bytes::new(),
+            origin: Some(BirthOrigin::Fork(Uuid::from_u128(1))), inherited_version: Some(Version(47)),
+            floor_frame: None, birth: birth.into(), restores: Bytes::new(),
+            placement_mark: Bytes::new(), parent_certificate: Bytes::new(),
+        };
+        assert!(adoption.verify(&next).is_ok());
+        adoption.inherited_version = Some(Version(7));
+        assert!(matches!(adoption.verify(&next), Err(Refusal::InvalidBasis)));
     }
 
     #[tokio::test]
@@ -1398,7 +1461,8 @@ mod tests {
         };
         let adoption = AdoptedHead {
             db: db.clone(), through: Lsn(3), version: record.version, cut: RecordedCut::default(),
-            annex: Bytes::new(), origin: Some(BirthOrigin::Fork(Uuid::from_u128(1))), floor_frame: None, birth: Bytes::new(), restores: Bytes::new(), placement_mark: Bytes::new(), parent_certificate: Bytes::new(),
+            annex: Bytes::new(), origin: Some(BirthOrigin::Fork(Uuid::from_u128(1))), inherited_version: None,
+            floor_frame: None, birth: Bytes::new(), restores: Bytes::new(), placement_mark: Bytes::new(), parent_certificate: Bytes::new(),
         };
         let key = head_key(&db);
         let _adoption = registers.scope_adoption(adoption);

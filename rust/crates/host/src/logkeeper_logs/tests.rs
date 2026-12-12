@@ -275,7 +275,7 @@ async fn pool_adoption_keeps_the_feed_key_and_advances_the_source_version() {
 
     let source = from.observe_head().await.unwrap();
     let image = rtdb_cell::decide::moved_in(source.head.value.clone(), rtdb_store::register::Db(database), &Pool::new("pool"), &Pool::new("other")).unwrap();
-    let adopted = to.adopt_moved(image, &source, None, None).await.unwrap();
+    let adopted = to.adopt_moved(image, &source, None, None, None).await.unwrap();
     assert_eq!(adopted.version.0, source.head.version.0 + 1);
 
     let raw = logkeeper::Objects::get(

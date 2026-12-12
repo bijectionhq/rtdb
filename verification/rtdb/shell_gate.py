@@ -3367,7 +3367,7 @@ class ShellTests(unittest.TestCase):
     def test_a_move_carries_every_undisposed_owners_pool(self):
         for law, original, mutants in (
             ("a move carries every undisposed owner's pool",
-             "self.owner_pools(pools).carry(db, from, owners).await?;",
+             "self.owner_pools(pools).carry(db, from, ended_owners).await?;",
              ("let _ = owners;", "self.owner_pools(pools).carry(db, &self.pool, owners).await?;",
               "self.owner_pools(pools).carry(db, from, Vec::new()).await?;")),
             ("an owner retains its first physical pool across moves",
@@ -18961,13 +18961,30 @@ class ShellTests(unittest.TestCase):
              "logkeeper_contract::EndCause::Split { .. } | logkeeper_contract::EndCause::Moved { .. }",
              "logkeeper_contract::EndCause::Split { .. }"),
             ("pool adoption passes its checked source head for cut evidence",
-             "log.adopt_moved(moved, &old, origin, floor_frame)", "log.adopt_moved(moved, &other, origin, floor_frame)"),
+             "log.adopt_moved(moved, &old, inherited_version, origin, floor_frame)", "log.adopt_moved(moved, &other, inherited_version, origin, floor_frame)"),
             ("a moved cut retains its time and digest from the checked source observation",
              "RecordedCut::adopted(self.cut.time_micros, self.cut.frame_digest)", "RecordedCut::adopted(Some(through.0 as i64), self.cut.frame_digest)"),
             ("a moved cut retains its time and digest from the checked source observation",
              "RecordedCut::adopted(self.cut.time_micros, self.cut.frame_digest)", "RecordedCut::adopted(self.cut.time_micros, None)"),
         ):
             self.check_rejected_replacements("terminal-successor", law, original, (replacement,))
+
+    def test_pool_adoption_keeps_inherited_versions_distinct_from_positions(self):
+        for law, original, mutant in (
+            ("pool adoption reads the logical birth version from the checked source fold",
+             "inherited_version: folded.meta.inherited_birth_version(),",
+             "inherited_version: folded.meta.birth_root_lsn().map(|lsn| Version(lsn.0)),"),
+            ("the adoption port carries a typed inherited version alongside the recorded position",
+             "source: &HeadObservation, inherited_version: Option<Version>, origin: Option<BirthOrigin>",
+             "source: &HeadObservation, inherited_version: Option<u64>, origin: Option<BirthOrigin>"),
+            ("adoption checks the inherited version against the folded version",
+             "if signed_version != self.inherited_version",
+             "if signed_version.is_some_and(|version| version.0 > self.through.0)"),
+            ("adoption bounds carried floor evidence by the moved cut",
+             "|birth| birth.witness.genesis.base > self.through",
+             "|birth| birth.witness.genesis.predecessor_end() > self.through"),
+        ):
+            self.check_rejected_replacements("terminal-successor", law, original, (mutant,))
 
     def test_scoped_loss_and_fork_floors_read_the_destination_observation(self):
         for law, original, replacement in (
