@@ -107,11 +107,11 @@ impl DatabaseSnapshot {
         Self::new(vec![read], storage, scan_factory)
     }
 
-    /// This database narrowed to `partition`, one of its own snapshots, so still under the reads that built it;
-    /// `None` where `partition` is not one of them.
-    pub fn narrowed_to(&self, partition: &Snapshot) -> Option<Self> {
-        let index = self.snapshots().position(|held| std::ptr::eq(held, partition))?;
-        Some(Self { partitions: vec![self.partitions[index].clone()],
+    /// Narrows to one of this database's admitted partitions, preserving its share.
+    /// Two shares can borrow the same snapshot, so name the partition itself.
+    pub fn narrowed_to(&self, partition: &Partition) -> Option<Self> {
+        let partition = self.partitions.iter().find(|held| std::ptr::eq(*held, partition))?;
+        Some(Self { partitions: vec![partition.clone()],
             basis: self.basis, storage: Arc::clone(&self.storage), scan_factory: self.scan_factory, scan_source: Arc::clone(&self.scan_source),
             system_time_cap: self.system_time_cap, admitted: None })
     }
@@ -1514,7 +1514,7 @@ mod accelerator_tests {
         assert_eq!(sharded.partitions()[0].read().cut(), read(&home).cut());
         assert_eq!(sharded.partitions()[0].share(), &share(true, false));
         assert_eq!(sharded.partitions()[1].share(), &share(false, true));
-        let narrowed = sharded.narrowed_to(sharded.partitions()[1].snapshot()).unwrap();
+        let narrowed = sharded.narrowed_to(&sharded.partitions()[1]).unwrap();
         assert_eq!(narrowed.partitions()[0].read().cut(), sharded.partitions()[1].read().cut());
         assert_eq!(narrowed.partitions()[0].share(), &share(false, true));
         let listed = sharded.listed_partitions();

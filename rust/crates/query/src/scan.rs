@@ -501,11 +501,14 @@ use rtdb_query_operators::expression_execution::OuterRows;
         let snapshot = state.value().snapshot();
         let (scan, mut execution, _) = descriptor_scan(snapshot.clone(), table, Arc::clone(&storage));
         Arc::make_mut(&mut execution.context).options.bypass_temporal_pruning = true;
-        let bounds = TemporalBounds { valid_time: Interval::ALL, system_time: Interval::ALL };
+        let cut = snapshot.tx_basis().unwrap().system_time;
+        let bounds = TemporalBounds { valid_time: Interval::ALL, system_time: Interval::at(cut).unwrap() };
 
         let read = bind_partition(snapshot, storage, scan, execution, bounds).unwrap();
         assert!(read.policy.bypass_temporal_pruning);
-        assert!(read.policy.basis.is_none());
+        let basis = read.policy.basis.unwrap();
+        assert_eq!(basis.cut(), Some(cut));
+        assert_eq!(basis.cap(), cut.next().unwrap());
     }
 
     fn fixture_l0(live: &rtdb_fold_persisted::live::LiveIndex) -> TrieKey {
@@ -1347,11 +1350,14 @@ use rtdb_query_operators::expression_execution::OuterRows;
         let (scan, execution, memory) = descriptor_scan(snapshot.clone(), table, storage.clone());
         let verifier = PointGatherer { scan: &scan, execution: &execution, pushdowns: None,
             partition: &snapshot, storage: &storage, observation: execution.scan_observation() };
-        let at = Interval::at(Timestamp(150)).unwrap();
+        let window = TemporalBounds {
+            valid_time: Interval::at(Timestamp(150)).unwrap(),
+            system_time: Interval::at(snapshot.tx_basis().unwrap().system_time).unwrap(),
+        };
         let keys = [events[1].iid].into();
         let slug = &snapshot.table_entry(&scan.table.name.table).unwrap().slug;
         let request = crate::point_read::ScanRequest { scan: &scan, snapshot: &snapshot,
-            storage: &storage, bounds: TemporalBounds { valid_time: at, system_time: at }, memory: &memory,
+            storage: &storage, bounds: window, memory: &memory,
             cancellation: &execution.context.cancellation,
             basis: &verifier, read: execution.context.catalog.database("xtdb").unwrap() };
         assert_eq!(primary_point_events(&request, slug, record, Some(IidScope::Set(&keys)), 0, false, None,
@@ -1381,11 +1387,14 @@ use rtdb_query_operators::expression_execution::OuterRows;
         let (scan, execution, _) = descriptor_scan(snapshot.clone(), table, storage.clone());
         let verifier = PointGatherer { scan: &scan, execution: &execution, pushdowns: None,
             partition: &snapshot, storage: &storage, observation: execution.scan_observation() };
-        let at = Interval::at(Timestamp(150)).unwrap();
+        let window = TemporalBounds {
+            valid_time: Interval::at(Timestamp(150)).unwrap(),
+            system_time: Interval::at(snapshot.tx_basis().unwrap().system_time).unwrap(),
+        };
         let keys = [events[1].iid].into();
         let read = PointRead { gatherer: &verifier, database: execution.context.catalog.database("xtdb").unwrap() };
         for reads in 1..=2 {
-            let PointOutcome::Batch(batch) = read.read(TemporalBounds { valid_time: at, system_time: at }, &keys).await.unwrap()
+            let PointOutcome::Batch(batch) = read.read(window, &keys).await.unwrap()
                 else { panic!("Expected an admitted point batch"); };
             assert_eq!(batch.columns[0].value(0).unwrap(), Value::I64(2));
             assert_eq!(page_reads(&inner, &probe, &data).await.len(), reads);
