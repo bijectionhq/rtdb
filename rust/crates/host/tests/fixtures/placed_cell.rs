@@ -111,6 +111,7 @@ impl PlacedCell {
             ports: PoolPorts {
                 masking_marks: Some(masking_marks),
                 row_deadline_store: Some(registers.objects().clone()),
+                plane: Some(Arc::new(rtdb_shard::ShardPlane::default())),
                 ..PoolPorts::default()
             },
         });
