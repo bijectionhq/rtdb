@@ -11396,8 +11396,10 @@ class ShellTests(unittest.TestCase):
              'let row = |_: [u8; 16]| true;'),
             (law11, 'Effect::CountGroup { .. } | Effect::FamilyErase { .. } => owns.cell(RowCell::Home),',
              'Effect::CountGroup { .. } | Effect::FamilyErase { .. } => true,'),
-            (law12, 'owns.cell(row_cell(keys, table, &class(table), &id, Some(cells))?)',
+            (law12, 'owns.cell(row_cell(keys, table, &class, &id, Some(cells))?)',
              'true'),
+            (law12, 'owns.cell(RowCell::At(iid.cell()))\n                    } else {',
+             'true\n                    } else {'),
             (law13, 'owns.cell(row_cell(keys, table, &class(table), id, None)?)',
              'true'),
             (law14, 'declared.insert(table.clone(), placement.clone());',
@@ -16432,6 +16434,18 @@ class ShellTests(unittest.TestCase):
              'if self.admits(&event) {\n                note_key_check(&mut latest, event.header(), event.key_check)?;', 'if self.admits(&event) && matches!(event.operation, StoredOperation::Put(_)) {\n                note_key_check(&mut latest, event.header(), event.key_check)?;'),
             ('SL3 the retained check rejects a different digest and distinguishes an unchecked row from vacancy',
              'Self::Checked(held) if held == proposed => Ok(()),', 'Self::Checked(_) => Ok(()),'),
+        ):
+            self.check_rejected_replacements("sliced-places", law, original, (mutant,))
+
+    def test_sliced_writes_check_the_ordered_identity_and_replay_checked_deletes(self):
+        for law, original, mutant in (
+            ("SL3 a selected write checks both the retained and in-arm key identities",
+             "None => self.view.reads.retained_key_check(table, iid)?,", "None => RetainedKeyCheck::Vacant,"),
+            ("SL3 replay authenticates and preserves the key check on tombstones",
+             "buffer.append_to(table, checked_event(address, cut.system_time, *valid, StoredOperation::Delete))?;",
+             "buffer.delete_iid(table, *iid, *valid)?;"),
+            ("SL3 staged sliced events retain the digest remainder",
+             "key_check: Some(check), entity_key: None", "key_check: None, entity_key: None"),
         ):
             self.check_rejected_replacements("sliced-places", law, original, (mutant,))
 
@@ -25284,7 +25298,10 @@ class ShellTests(unittest.TestCase):
             ("SL1 Place uses the sliced definition before choosing the base row cell",
              "head.meta.index().tenancy_namespace(&table, head.meta.head().basis).is_some()", ("false",)),
             ("SL1 Place uses the sliced definition before choosing the base row cell",
-             "sliced_row_address(class.group(), &table, key)", ("sliced_row_address(\"\", &table, key)",)),
+             "sliced_address(snapshot.lineage_keys(), class, &table, key)",
+             ("sliced_address(snapshot.lineage_keys(), &PlacementClass::Home, &table, key)",)),
+            ("SL2 Place uses the sliced HMAC of the retained placement group",
+             "sliced_row_address(class.group(), table, key)", ("sliced_row_address(\"\", table, key)",)),
             ("the place hint rechecks the caller around the catalog capture (R87 R91)",
              "self.bound_scope().await?;\n        Ok((cell, owner.0))", ("Ok((cell, owner.0))",)),
             ("the Place call checks the database binding before returning a hint (R87 R91)",

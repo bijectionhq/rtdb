@@ -1395,7 +1395,14 @@ impl ResolvedTransact {
                 Effect::Put { table, cells, .. } => {
                     let id = cells.get("_id")
                         .ok_or_else(|| Anomaly::from_code(crate::errors::TRANSACTION_ROW, "A put has no _id"))?.owned_entity_id()?;
-                    owns.cell(row_cell(keys, table, &class(table), &id, Some(cells))?)
+                    let class = class(table);
+                    if head.meta.index().tenancy_namespace(table, head.cut().basis).is_some() {
+                        let EntityId::Binary(key) = &id else { return Err(invalid_record()); };
+                        let (iid, _) = crate::typed::placer::sliced_address(keys, &class, table, key)?;
+                        owns.cell(RowCell::At(iid.cell()))
+                    } else {
+                        owns.cell(row_cell(keys, table, &class, &id, Some(cells))?)
+                    }
                 }
                 Effect::Delete { table, id, .. } | Effect::Erase { table, id } => {
                     owns.cell(row_cell(keys, table, &class(table), id, None)?)

@@ -37,6 +37,8 @@ pub(super) struct Candidate<'a> {
     census_indexes: BTreeMap<TableRef, Vec<(rtdb_value::id::Iid, Vec<(Interval, u64)>)>>,
     /// The placement class each table this arm declared placed holds (SHARD-v1 §7).
     placements: BTreeMap<TableRef, rtdb_value::id::PlacementClass>,
+    /// Checked addresses this arm has already written, including its tombstones.
+    checked: BTreeMap<(TableRef, rtdb_value::id::Iid), [u8; rtdb_format::event::KEY_CHECK_WIDTH]>,
     /// The places this arm registered a unit at its anchor (SHARD-v2 §5.1 K3): one registration per `(unit, place)`.
     registered: BTreeSet<([u8; 32], rtdb_value::id::Place)>,
     /// The writing cells this arm checked or marked a unit at (K3): one marker read and one marker per `(unit, cell)`.
@@ -144,7 +146,7 @@ impl<'a> Candidate<'a> {
             touched: BTreeSet::new(), declared: BTreeSet::new(), scope,
             affected_labels: BTreeSet::new(), single_label: false, before: BTreeMap::new(), counts: BTreeMap::new(),
             census_indexes: BTreeMap::new(), placements: BTreeMap::new(), registered: BTreeSet::new(), marked: BTreeSet::new(),
-            closing: BTreeSet::new(),
+            closing: BTreeSet::new(), checked: BTreeMap::new(),
         })
     }
 
@@ -190,6 +192,9 @@ impl<'a> Candidate<'a> {
         {
             return Ok(crate::typed::placer::declared_cell(self.view.head, &source, &key));
         }
+        if self.is_sliced(table) {
+            return Ok(RowCell::At(self.view.reads.entity_iid(table, id)?.cell()));
+        }
         row_cell(self.view.head.snapshot().lineage_keys(), table, &self.placement(table), id, Some(cells))
     }
 
@@ -226,19 +231,46 @@ impl<'a> Candidate<'a> {
         self.placements.get(table).cloned().unwrap_or_else(|| self.view.head.snapshot().placement(table).clone())
     }
 
+    fn is_sliced(&self, table: &TableRef) -> bool {
+        self.meta.index().tenancy_namespace(table, self.cut.basis).is_some()
+    }
+
+    fn check_sliced_address(
+        &mut self, table: &TableRef, id: &EntityId, class: &rtdb_value::id::PlacementClass,
+    ) -> Result<rtdb_value::id::Iid> {
+        use rtdb_fold_persisted::persisted::RetainedKeyCheck;
+
+        let EntityId::Binary(key) = id else {
+            return Err(Anomaly::from_code(crate::errors::SLICE_COORDINATE_MALFORMED, "A sliced row requires a binary key"));
+        };
+        let (iid, check) = crate::typed::placer::sliced_address(self.view.head.snapshot().lineage_keys(), class, table, key)?;
+        let address = (table.clone(), iid);
+        let retained = match self.checked.get(&address) {
+            Some(held) => RetainedKeyCheck::Checked(*held),
+            None => self.view.reads.retained_key_check(table, iid)?,
+        };
+        retained.require(check)?;
+        self.checked.insert(address, check);
+        Ok(iid)
+    }
+
     /// Keys `id`'s row of a placed `table` at the place of its locality value, which `cells` holds for a put, so that
     /// every read and write of the row in this decision names that iid; a put after a delete at another place moves the
     /// row there ([`Reads::note_keyed`]). A row of a home table needs nothing.
     /// Refuses [`rtdb_value::id::PLACEMENT_LOCALITY`] for a delete or erase by id alone of a table placed by another
     /// column: its effect names the row by `_id`, from which staging cannot take the row's place.
-    fn key_placed(&self, table: &TableRef, id: &EntityId, cells: Option<&StructFields<Value>>) -> Result<()> {
+    fn key_placed(&mut self, table: &TableRef, id: &EntityId, cells: Option<&StructFields<Value>>) -> Result<()> {
         let class = self.placement(table);
         if class.is_home() { return Ok(()); }
         if cells.is_none() && !class.placed_by_id() {
             return Err(Anomaly::from_code(rtdb_fold_persisted::errors::PLACEMENT_LOCALITY,
                 format!("A delete or erase of {table} by _id alone names no locality value")));
         }
-        let iid = rtdb_fold_persisted::live::row_iid(self.view.head.snapshot().lineage_keys(), table, &class, id, cells)?;
+        let iid = if self.is_sliced(table) {
+            self.check_sliced_address(table, id, &class)?
+        } else {
+            rtdb_fold_persisted::live::row_iid(self.view.head.snapshot().lineage_keys(), table, &class, id, cells)?
+        };
         let write = if cells.is_some() { PlacedWrite::Put } else { PlacedWrite::Other };
         self.view.reads.note_keyed(table, id, iid, write)
     }
@@ -248,8 +280,13 @@ impl<'a> Candidate<'a> {
     /// one, the iid an earlier write of this decision keyed the row at, and otherwise refused
     /// [`rtdb_value::id::PLACEMENT_LOCALITY`]. A home table's row, and one of a table placed by id, are keyed as
     /// [`Self::key_placed`] keys them, and deleted by `_id`.
-    fn key_placed_delete(&self, table: &TableRef, id: &EntityId, locality: Option<&EntityId>) -> Result<Option<rtdb_value::id::Iid>> {
+    fn key_placed_delete(&mut self, table: &TableRef, id: &EntityId, locality: Option<&EntityId>) -> Result<Option<rtdb_value::id::Iid>> {
         let class = self.placement(table);
+        if self.is_sliced(table) {
+            let iid = self.check_sliced_address(table, id, &class)?;
+            self.view.reads.note_keyed(table, id, iid, PlacedWrite::Delete)?;
+            return Ok(Some(iid));
+        }
         if class.column().is_none_or(|column| column == "_id") {
             return self.key_placed(table, id, None).map(|()| None);
         }
@@ -267,8 +304,12 @@ impl<'a> Candidate<'a> {
     /// place of `locality`, the locality value its [`RowEffect::ErasePlaced`] names; without one it is keyed only where an
     /// earlier write of this decision keyed it, and otherwise refused [`rtdb_value::id::PLACEMENT_LOCALITY`]. A home
     /// table's row, and one of a table placed by id, are keyed as [`Self::key_placed`] keys them.
-    fn key_placed_erase(&self, table: &TableRef, id: &EntityId, locality: Option<&EntityId>) -> Result<()> {
+    fn key_placed_erase(&mut self, table: &TableRef, id: &EntityId, locality: Option<&EntityId>) -> Result<()> {
         let class = self.placement(table);
+        if self.is_sliced(table) {
+            let iid = self.check_sliced_address(table, id, &class)?;
+            return self.view.reads.note_placed(table, id, iid);
+        }
         if class.column().is_none_or(|column| column == "_id") { return self.key_placed(table, id, None); }
         let keys = self.view.head.snapshot().lineage_keys();
         match locality.and_then(|locality| rtdb_value::id::RowIids::new(keys.table(table), class).of(id, Some(locality))) {
@@ -1184,6 +1225,50 @@ mod registration_tests {
                 assert!(reads.misses().is_empty());
             }
         }
+    }
+
+    #[tokio::test]
+    async fn a_sliced_candidate_refuses_an_iid_already_held_by_a_different_tombstone() -> Result<()> {
+        use rtdb_fold_persisted::{catalog::roots::host_inventory, history::SlicedDefinitions, live::TransactionBuffer};
+        use rtdb_format::event::{StoredEvent, StoredOperation};
+        use rtdb_typed::fence::FenceNamespace;
+        use rtdb_value::id::{KEY_PLACE_COLUMN, PlacementClass};
+
+        let head = head(false, &[], false);
+        let table = TableRef::new("app", "custody");
+        let class = PlacementClass::PlaceBy { column: KEY_PLACE_COLUMN.into() };
+        let key = rtdb_value::place::row_key(b"custody\0deadbeef", b"row");
+        let id = EntityId::Binary(key.clone());
+        let basis = rtdb_value::coord::Cut::new([1; 16], 1);
+        let cut = Cut { basis, system_time: Timestamp(10) };
+        let inventory = host_inventory();
+        let admissions = head.meta.admitted_schemas().lazy_admissions(&inventory)?.unwrap();
+        let sliced = SlicedDefinitions::new([(0, FenceNamespace([5; 32]))].into()).unwrap();
+        let meta = head.meta.admit_schemas(admissions, &inventory)?.advance(cut)?
+            .with_table_definitions(&[(table.clone(), BranchTable::default())], Some(&sliced), Timestamp::MIN)?;
+        let head = head.with_meta(Arc::new(meta)).with_declared_placements(&[(table.clone(), class.clone())].into())?;
+        let (iid, mut check) = crate::typed::placer::sliced_address(head.snapshot().lineage_keys(), &class, &table, &key)?;
+        check[0] ^= 1;
+        let budget = rtdb_budget::memory::MemoryBudget::new(1 << 20);
+        let mut buffer = TransactionBuffer::new(head.snapshot().clone(), super::super::db_writer::tx_key(cut)?, Arc::clone(&budget))?;
+        buffer.append_to(&table, StoredEvent {
+            position: None, origin: None, commit_position: 0, key_check: Some(check), entity_key: None,
+            iid, system_from: cut.system_time, valid_time: Interval::ALL, operation: StoredOperation::Delete, recency: None,
+        })?;
+        let head = head.with_snapshot(buffer.snapshot()?);
+        let storage = Arc::new(rtdb_unit_store::cache::BufferPool::new(
+            rtdb_unit_store::memory::writer(), 1 << 20, rtdb_effects::system::monotonic(),
+        ));
+        let mut admission = rtdb_fold_persisted::catalog::Admission::read(&budget).unwrap();
+        let read = ReadKey::PointKeyCheck { table: table.clone(), iid };
+        let set = prefetch(&head, &storage, &[read].into(), cut, &mut admission).await?;
+        let reads = Reads::new(&set, &head);
+        let view = View { head: &head, cut, reads: &reads };
+        let mut candidate = Candidate::new(&view, cut, None)?;
+        let error = candidate.check_sliced_address(&table, &id, &class).unwrap_err();
+        assert_eq!(error.code, rtdb_fold_persisted::errors::IID_COLLISION);
+        assert!(candidate.effects.is_empty());
+        Ok(())
     }
 
     /// The effects `head`'s registration of the unit at [`CELL`] decides, its reads fetched at the head first.

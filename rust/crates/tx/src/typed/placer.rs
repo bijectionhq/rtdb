@@ -88,14 +88,22 @@ pub fn place_row(head: &HeadState, table: &rtdb_typed::model::TableName, key: &[
     let cell = if head.meta.index().tenancy_namespace(&table, head.meta.head().basis).is_some() {
         let snapshot = head.snapshot();
         let class = snapshot.placement(&table);
-        let (iid, _) = snapshot.lineage_keys().sliced_row_address(class.group(), &table, key)
-            .ok_or_else(|| Anomaly::from_code(crate::errors::SLICE_COORDINATE_MALFORMED,
-                "A sliced place requires a member beginning with eight lowercase hexadecimal digits"))?;
+        let (iid, _) = sliced_address(snapshot.lineage_keys(), class, &table, key)?;
         Cell::At(iid.cell())
     } else {
         declared_cell(head, &table, key)
     };
     Ok((cell, head.meta.shard_placement().owner(cell).shard))
+}
+
+/// The checked physical address of a sliced typed row. The placement declaration remains separate from the TxBatch class.
+pub(crate) fn sliced_address(
+    keys: &LineageKeys, class: &PlacementClass, table: &TableRef, key: &[u8],
+) -> Result<(Iid, [u8; rtdb_format::event::KEY_CHECK_WIDTH])> {
+    keys.sliced_row_address(class.group(), table, key).ok_or_else(|| Anomaly::from_code(
+        crate::errors::SLICE_COORDINATE_MALFORMED,
+        "A sliced place requires a member beginning with eight lowercase hexadecimal digits",
+    ))
 }
 
 /// The iid of the typed row stored at `key` of `table`, whose placement class is `class`: its 16-byte iid at `Home`, and

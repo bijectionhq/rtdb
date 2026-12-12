@@ -90,10 +90,18 @@ pub(super) fn receipt_expired(time: Timestamp, retention: std::time::Duration, w
 /// erase reaches) the next round reads.
 pub(super) fn read_keys(
     lineage_keys: &rtdb_keys::lineage::LineageKeys, class: &dyn Fn(&TableRef) -> rtdb_value::id::PlacementClass, request: &super::AdapterSubmission,
-    keys: &mut BTreeSet<ReadKey>,
+    meta: &rtdb_fold_persisted::history::DbHead, keys: &mut BTreeSet<ReadKey>,
 ) {
     let submit = &request.submit;
-    let typed_point = |table: &TableRef, key: &[u8]| typed_point(lineage_keys, &class(table), table, key);
+    let typed_point = |table: &TableRef, key: &[u8]| {
+        let placement = class(table);
+        if meta.index().tenancy_namespace(table, meta.head().basis).is_some()
+            && let Ok((iid, _)) = crate::typed::placer::sliced_address(lineage_keys, &placement, table, key)
+        {
+            return ReadKey::Point { table: table.clone(), iid };
+        }
+        typed_point(lineage_keys, &placement, table, key)
+    };
     keys.insert(whole_table(&cells::definitions()));
     for (table, key) in submit.rows() {
         keys.insert(typed_point(&table.table_ref(), &key));

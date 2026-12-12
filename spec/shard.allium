@@ -1296,6 +1296,10 @@ entity CertifiedOwnerPage {
 -- Custody tenancy §R4.2 (SL3): a retained identity lookup goes through the sliced IID's owner at the ordered cut.
 -- It takes the greatest event precedence among retained puts, tombstones and erases regardless of the visibility projection.
 -- A different digest remainder is an IID collision, and only the absence of every retained event establishes vacancy.
+-- An ordered write checks that retained identity before it can create a sliced version, including a tombstone.
+-- Two writes at the same sliced IID in one arm must also agree on the digest remainder.
+-- Staging and replay reconstruct the digest remainder for every whole-row put, delete and erase from the recorded typed storage key.
+-- A recorded sliced tombstone or erase must name the IID derived from its recorded key.
 
 -- R87 C.11 D3 SJ6. A compaction answers done after a passive read proves both a clean owner head and a clean root listed at Home for its current epoch.
 -- An unlisted owner root cannot settle the job.

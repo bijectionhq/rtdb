@@ -440,7 +440,7 @@ fn a_guard_reads_only_its_places_and_never_a_whole_table() {
     let mut keys = BTreeSet::new();
     let request = GuardedWrite::adapter([1; 32], submit);
     read_keys(&rtdb_keys::lineage::LineageKeys::derive(&[0x5a; 32]).unwrap(), &|_| rtdb_value::id::PlacementClass::Home,
-        request.adapter.as_ref().unwrap(), &mut keys);
+        request.adapter.as_ref().unwrap(), &DbHead::genesis([1; 16]), &mut keys);
     let seek = |table: TableRef, (lo, hi): KeyRange| ReadKey::Seek { table, lo, hi };
     assert!(keys.contains(&seek(table().table_ref(), index::place_rows(b"solo"))));
     assert!(keys.contains(&seek(Index::Places.of(&table()), index::family_entries(b"tenant"))));
@@ -462,7 +462,7 @@ fn guarded(guards: Vec<adapter::Guard>) -> BTreeSet<ReadKey> {
     let mut keys = BTreeSet::new();
     let request = GuardedWrite::adapter([1; 32], submit);
     read_keys(&rtdb_keys::lineage::LineageKeys::derive(&[0x5a; 32]).unwrap(), &|_| rtdb_value::id::PlacementClass::Home,
-        request.adapter.as_ref().unwrap(), &mut keys);
+        request.adapter.as_ref().unwrap(), &DbHead::genesis([1; 16]), &mut keys);
     keys
 }
 
@@ -488,7 +488,7 @@ fn arm_observations_are_absent_from_the_initial_read_set() {
     let request = GuardedWrite::adapter([1; 32], submit);
     let mut keys = BTreeSet::new();
     read_keys(&rtdb_keys::lineage::LineageKeys::derive(&[0x5a; 32]).unwrap(), &|_| rtdb_value::id::PlacementClass::Home,
-        request.adapter.as_ref().unwrap(), &mut keys);
+        request.adapter.as_ref().unwrap(), &DbHead::genesis([1; 16]), &mut keys);
     assert!(keys.contains(&ReadKey::BatchTime { pos: 1 }));
     assert!(change_keys(selection.predicate().unwrap(), 1).iter().all(|key| keys.contains(key)));
     for (observation, since) in [(&primary, 2), (&fallback, 3)] {
@@ -513,7 +513,7 @@ fn a_staged_guard_prefetches_only_the_change_suffix_and_keeps_its_original_basis
         .reuse_staged_guards([(&part, &prefix)]).unwrap();
     let mut keys = BTreeSet::new();
     read_keys(&rtdb_keys::lineage::LineageKeys::derive(&[0x5a; 32]).unwrap(), &|_| rtdb_value::id::PlacementClass::Home,
-        request.adapter.as_ref().unwrap(), &mut keys);
+        request.adapter.as_ref().unwrap(), &DbHead::genesis([1; 16]), &mut keys);
     assert!(keys.contains(&ReadKey::BatchTime { pos: 3 }));
     assert!(change_keys(&predicate, 7).iter().all(|key| keys.contains(key)));
     assert!(change_keys(&predicate, 3).iter().all(|key| !keys.contains(key)));
@@ -535,7 +535,7 @@ fn a_staged_absence_prefetches_changes_instead_of_rescanning_its_places() {
         .reuse_staged_guards([(&part, &prefix)]).unwrap();
     let mut keys = BTreeSet::new();
     read_keys(&rtdb_keys::lineage::LineageKeys::derive(&[0x5a; 32]).unwrap(), &|_| rtdb_value::id::PlacementClass::Home,
-        request.adapter.as_ref().unwrap(), &mut keys);
+        request.adapter.as_ref().unwrap(), &DbHead::genesis([1; 16]), &mut keys);
     assert!(keys.contains(&ReadKey::BatchTime { pos: 7 }));
     assert!(change_keys(&predicate, 7).iter().all(|key| keys.contains(key)));
     assert!(sought_keys(&predicate).iter().all(|key| !keys.contains(key)));

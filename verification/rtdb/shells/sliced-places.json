@@ -147,6 +147,30 @@
       "require": {
         "SL3 the retained check rejects a different digest and distinguishes an unchecked row from vacancy": "Self::Vacant => Ok\\(\\(\\)\\),\\s*Self::Checked\\(held\\) if held == proposed => Ok\\(\\(\\)\\),\\s*Self::Checked\\(_\\) => Err\\(Anomaly::from_code\\(crate::errors::IID_COLLISION,[\\s\\S]*?Self::Unchecked => Err\\("
       }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/candidate.rs"
+      ],
+      "require": {
+        "SL3 a selected write checks both the retained and in-arm key identities": "let retained = match self\\.checked\\.get\\(&address\\) \\{\\s*Some\\(held\\) => RetainedKeyCheck::Checked\\(\\*held\\),\\s*None => self\\.view\\.reads\\.retained_key_check\\(table, iid\\)\\?,\\s*\\};\\s*retained\\.require\\(check\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/db_writer.rs"
+      ],
+      "require": {
+        "SL3 replay authenticates and preserves the key check on tombstones": "Effect::DeletePlaced \\{ table, id, iid, valid \\} => \\{\\s*if sliced\\.is_some\\(\\) \\{[\\s\\S]*?if address\\.0 != \\*iid \\{ return Err\\(super::invalid_record\\(\\)\\); \\}\\s*buffer\\.append_to\\(table, checked_event\\(address, cut\\.system_time, \\*valid, StoredOperation::Delete\\)\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/db_writer.rs"
+      ],
+      "require": {
+        "SL3 staged sliced events retain the digest remainder": "fn checked_event\\([\\s\\S]*?key_check: Some\\(check\\), entity_key: None"
+      }
     }
   ]
 }

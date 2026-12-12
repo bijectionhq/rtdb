@@ -4008,6 +4008,14 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: NOTE-rev3 §A.1 and §R4.2, SL3.
 - mutation-controls: check puts only, or accept a digest different from the one at the retained IID.
 
+## Custody tenancy SL3 through ordered writes and replay
+
+- status: todo
+- files: `rust/crates/tx/src/transact/{candidate,db_writer}.rs`, `rust/crates/tx/src/transact.rs`, `spec/shard.allium`.
+- obligation: Preserve retained sliced IID identity across each selected arm, persisted event replay and shard filtering.
+- maps-to: custody tenancy §R4.2 (SL3), SHARD-v2 R57 and X4.
+- mutation-controls: skip the retained check, treat the arm's own earlier write as vacant, write an unchecked tombstone, and accept a sliced put on a shard that does not own its cell.
+
 ## Custody tenancy lazy sections and retained editions
 
 - status: todo
