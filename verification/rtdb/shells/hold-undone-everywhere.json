@@ -25,8 +25,8 @@
         "rust/crates/unit-store/src/crypt/lineage/hold_fence.rs"
       ],
       "require": {
-        "G10 an issuer restore requested during a hold turn waits in the FIFO: it heads the hold queue only while no hold instance stands (\u00a72.10-H.19 G10, U13)": "let\\s*busy\\s*=\\s*match\\s*slot\\.instances\\.iter\\(\\)\\.find\\(\\|instance\\|\\s*instance\\.is_hold\\(\\)\\)\\s*\\{\\s*Some\\(standing\\)\\s*=>\\s*Some\\(RestoreParty::Busy\\s*\\{\\s*issuer:\\s*standing\\.identity\\.issuer\\s*\\}\\),\\s*None\\s*=>\\s*slot\\.hold_queue\\.first\\(\\)\\s*\\.filter\\(\\|head\\|\\s*head\\.issuer\\s*!=\\s*issuer\\s*\\|\\|\\s*head\\.request_id\\s*!=\\s*request\\)\\s*\\.map\\(\\|head\\|\\s*RestoreParty::Busy\\s*\\{\\s*issuer:\\s*head\\.issuer\\s*\\}\\),\\s*\\};",
-        "G10 a restore's party is never dropped by age, only by its issuer's own actor (\u00a72.10-H.19 G10, U6)": "if\\s*slot\\.hold_queue\\.first\\(\\)\\s*!=\\s*Some\\(waiter\\)\\s*\\|\\|\\s*waiter\\.is_restore\\(\\)\\s*\\{"
+        "G10 an issuer restore requested during a hold turn waits in the FIFO: it heads the hold queue only while no hold instance stands (\u00a72.10-H.19 G10, U13)": "let\\s*busy\\s*=\\s*match\\s*slot\\.instances\\.iter\\(\\)\\.find\\(\\|instance\\|\\s*instance\\.is_hold\\(\\)\\)\\s*\\{\\s*Some\\(standing\\)\\s*=>\\s*Some\\(RestoreParty::Busy\\s*\\{\\s*issuer:\\s*standing\\.identity\\.issuer\\s*\\}\\),\\s*None\\s*=>\\s*\\{\\s*progressed\\s*=\\s*slot\\.advance_hold_queue\\(now_micros\\(\\),\\s*None\\);\\s*slot\\.hold_queue\\.first\\(\\)\\s*\\.filter\\(\\|head\\|\\s*!head\\.is_restore\\(issuer\\)\\)\\s*\\.map\\(\\|head\\|\\s*RestoreParty::Busy\\s*\\{\\s*issuer:\\s*head\\.issuer\\s*\\}\\)\\s*\\}\\s*\\};",
+        "G10 a restore's party is never dropped by age, only by its issuer's own actor (\u00a72.10-H.19 G10, U6)": "let HoldParty::Create \\{ eligibility, \\.\\. \\} = &mut head\\.party else \\{ return false \\};"
       }
     },
     {

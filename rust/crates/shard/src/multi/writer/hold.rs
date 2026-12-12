@@ -175,7 +175,10 @@ impl ShardWriter {
         let mut pause = None;
         let (fence, instance) = loop {
             let fence = HoldFence::hold(slot.family, slot.issuer, hold.id, attempt, hold.captures.clone());
-            match fence.open_hold(&slot.store, Vec::new(), Some((self.shard, self.epoch)), ticket).await? {
+            match fence
+                .open_hold(&slot.store, Vec::new(), Some((self.shard, self.epoch)), ticket, || slot.wall.now().as_micros())
+                .await?
+            {
                 HoldOpen::Opened(instance) => {
                     // H.2.2: the instance's owed close is its issuer's due, armed with the create, so a parked Home is woken for it.
                     self.wake_hold_issuer(slot.issuer).await;
@@ -196,7 +199,6 @@ impl ShardWriter {
                         // its own due removes.
                         self.wake_hold_issuer(port.hold_slot().issuer).await;
                     }
-                    self.expire_hold_queue_head(&slot, hold).await?;
                 }
             }
             if Instant::now() >= until {
@@ -317,29 +319,6 @@ impl ShardWriter {
             pause = Some(next);
             tokio::time::sleep(next).await;
         }
-    }
-
-    /// H.19 U6: a queue head that has not created within `TURN_CAP` + X8 of this coordinator's first sight of it (its local
-    /// monotonic time; liveness only) is removed by CAS. Admission stays the slot's CAS, so a removed head that comes back queues
-    /// again.
-    async fn expire_hold_queue_head(&mut self, slot: &HoldSlot, hold: &HoldRequest) -> Result<()> {
-        let record = SlotRecord::current(&slot.store, slot.family).await?;
-        // H.19 G10: a restore's party is never dropped by age; only its issuer's own actor removes it.
-        let Some(head) = record.hold_queue.first()
-            .filter(|head| (head.issuer != slot.issuer || head.request_id != hold.id) && !head.is_restore()).cloned() else {
-            self.hold_head_seen = None;
-            return Ok(());
-        };
-        match &self.hold_head_seen {
-            Some((seen, since)) if *seen == head => {
-                if since.elapsed() >= TURN_CAP + SLOT_WINDOW_MAX {
-                    HoldFence::drop_stale_head(&slot.store, slot.family, &head).await?;
-                    self.hold_head_seen = None;
-                }
-            }
-            _ => self.hold_head_seen = Some((head, Instant::now())),
-        }
-        Ok(())
     }
 
     /// Arms `issuer`'s `HoldFenceClose` due (§2.10-H.2.2, H.19 U6): with this coordinator's own create, and for another issuer whose

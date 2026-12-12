@@ -47,6 +47,7 @@ pub struct FamilyCapture {
     domain_objects: Arc<UnitStore>,
     catalogs: Catalogs,
     monotonic: Arc<dyn rtdb_effects::Monotonic>,
+    wall: Arc<dyn rtdb_effects::WallClock>,
     record_keys: crate::DomainRecordKeys,
     domain: String,
     units: LineageStore,
@@ -78,6 +79,7 @@ impl WriterCore {
             domain_objects: Arc::clone(&self.options.domain_objects),
             catalogs: self.catalogs.clone(),
             monotonic: Arc::clone(&self.options.monotonic),
+            wall: Arc::clone(&self.options.wall),
             record_keys: self.options.record_keys.clone(),
             domain: self.options.domain.clone(),
             units: self.options.units.clone(),
@@ -142,14 +144,21 @@ impl WriterCore {
         let until = tokio::time::Instant::now() + self.options.hold_lease.saturating_mul(2);
         let mut pause = None;
         loop {
-            match HoldFence::take_restore_party(store.as_ref(), family, issuer).await? {
-                RestoreParty::Taken => return Ok(RestoreHoldParty { store, family, issuer }),
-                RestoreParty::Busy { issuer: standing } => {
+            match HoldFence::take_restore_party(store.as_ref(), family, issuer, || self.options.wall.now().as_micros()).await {
+                Ok(RestoreParty::Taken) => return Ok(RestoreHoldParty { store, family, issuer }),
+                Ok(RestoreParty::Busy { issuer: standing }) => {
                     if let Some(dues) = &self.options.due_reporter
                         && let Err(error) = dues.arm_scope_job(standing, crate::due::ScopeJobDue::hold_fence_close(standing), 0).await
                     {
                         tracing::warn!(code = %error.code, issuer = %standing, "A restore did not wake the standing hold's issuer");
                     }
+                }
+                Err(error) if error.code == rtdb_store::errors::CONTENDED => {}
+                Err(error) => {
+                    if let Err(release) = HoldFence::release_restore_party(store.as_ref(), family, issuer).await {
+                        tracing::warn!(code = %release.code, %issuer, "Could not release a failed restore's family party");
+                    }
+                    return Err(error);
                 }
             }
             if tokio::time::Instant::now() >= until {
@@ -265,7 +274,10 @@ impl WriterCore {
         let fence = HoldFence::hold(self.family_lineage(), self.options.database, request.logical_sha256()?, attempt, captures);
         // H.8: the instance is written before any member's lease is read, and the walk below is the one
         // post-create re-scan of the registry (H.19 G7). Another hold of the family is an ordinary retry (H.19 U6).
-        let instance = match fence.open_hold(self.store.as_ref(), Vec::new(), None, None).await? {
+        let instance = match fence
+            .open_hold(self.store.as_ref(), Vec::new(), None, None, || self.options.wall.now().as_micros())
+            .await?
+        {
             HoldOpen::Opened(instance) => instance,
             HoldOpen::Wait { .. } | HoldOpen::Busy { .. } => return Err(hold_fence::hold_busy()),
         };
@@ -308,6 +320,8 @@ impl RestoreHoldParty {
 }
 
 impl FamilyCapture {
+    pub fn wall(&self) -> &Arc<dyn rtdb_effects::WallClock> { &self.wall }
+
     pub fn store(&self) -> &Arc<UnitStore> { &self.store }
 
     /// The largest record the issuer's log names (`SegmentLog::max_record_bytes`), which bounds a legal hold's inline copies and

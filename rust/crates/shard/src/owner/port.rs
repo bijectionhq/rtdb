@@ -44,12 +44,18 @@ pub struct HoldSlot {
     pub store: std::sync::Arc<rtdb_unit_store::unit_store::UnitStore>,
     pub family: uuid::Uuid,
     pub issuer: uuid::Uuid,
+    pub wall: std::sync::Arc<dyn rtdb_effects::WallClock>,
 }
 
 #[async_trait::async_trait]
 impl HoldCapturePort for rtdb_writer::erasure::FamilyCapture {
     fn hold_slot(&self) -> HoldSlot {
-        HoldSlot { store: std::sync::Arc::clone(self.store()), family: self.family(), issuer: self.database() }
+        HoldSlot {
+            store: std::sync::Arc::clone(self.store()),
+            family: self.family(),
+            issuer: self.database(),
+            wall: std::sync::Arc::clone(self.wall()),
+        }
     }
 
     async fn settle_and_capture_descendants(

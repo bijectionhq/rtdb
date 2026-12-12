@@ -365,7 +365,14 @@ rule EraseByUnit {
     -- The eraser walks the registry once after adding its instance and settles and captures the members it finds; a birth it misses reads the slot after the add, is gated by its ancestry, and its inherited versions lie in its parent's capture.
     -- In a placed issuer, the erase's coordinator adds the hold instance only inside its turn, after its freeze landed, naming itself and the ticket; the front never opens one (HC1).
     -- Hold erases of one issuer hold a turn one at a time in Home's FIFO, the virtual party HOLD(lineage).
-    -- Across issuers a hold create is admitted only while no hold instance stands and the slot's hold queue is empty or headed by the request; a request behind another issuer's hold queues once and wakes that issuer's due, and a queue head that does not create within TURN_CAP plus X8 of its first sight is removed.
+    -- Across issuers a hold create is admitted only while no hold instance stands and the slot's hold queue is empty or headed by the request.
+    -- A request behind another issuer's hold queues once, and a placed coordinator wakes the standing hold issuer's due.
+    -- A demand observing an ordinary head that blocks it records a civil deadline of TURN_CAP plus X8 from that observation on the head.
+    -- A later demand at or after the deadline removes the exact expired head in the slot CAS, for placed and unsharded families alike.
+    -- A demand observes or expires at most one head per successful admission CAS, and no deadline is armed for a restore party.
+    -- Admission whose CAS budget is exhausted answers retryably.
+    -- A restore waiting for admission may retry contention within its turn and releases its party on exit.
+    -- Settlement of an existing party or instance retries a CAS conflict.
     -- A restore or rewind of a database takes HOLD(lineage) too: it heads the slot's hold queue while no hold instance stands and keeps it until it ends, so no restore lands between a hold's snapshot and its decision.
     -- Only the restoring database's own actor (its Home's due, its N = 1 hold or seat open) removes the place a restorer that died left; it is never dropped by age.
     -- A new turn of the same run updates the instance's ticket by CAS, or re-opens a new instance and captures again; captures never outlive their instance.

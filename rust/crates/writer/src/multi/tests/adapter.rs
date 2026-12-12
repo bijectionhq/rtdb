@@ -4050,7 +4050,7 @@ async fn a_fork_issuers_own_instance_gates_only_its_descendants() {
     let (mut grandchild, grandchild_epoch) = forked_writer(&cell, &mut child, OTHER, ForkFrom::Head).await;
     let attempt = FreezeAttempt { coordinator: ShardId::HOME, epoch: child_epoch, h: 0 };
     let fence = HoldFence::hold(DATABASE, CHILD, [4; 32], attempt, [(b"legal-hold".to_vec(), [UnitDigest::of(UNIT).0].into())].into());
-    let HoldOpen::Opened(_) = fence.open_hold(cell.store.as_ref(), Vec::new(), None, None).await.unwrap() else { panic!("the slot is empty") };
+    let HoldOpen::Opened(_) = fence.open_hold(cell.store.as_ref(), Vec::new(), None, None, || 0).await.unwrap() else { panic!("the slot is empty") };
     tokio::time::sleep(child.options().hold_lease).await;
 
     assert!(!put_refused(&cell, &mut child, child_epoch, 1, b"issuer-own", UNIT).await,
@@ -4086,7 +4086,7 @@ async fn an_open_legal_hold_instance_gates_descendant_writes_and_never_refuses_a
     let birth = root.forks().shared_birth(OTHER, &point, DEFAULT_HISTORY_WINDOW, None).await.unwrap();
     let attempt = FreezeAttempt { coordinator: ShardId::HOME, epoch, h: 0 };
     let fence = HoldFence::hold(DATABASE, DATABASE, [1; 32], attempt, [(b"legal-hold".to_vec(), [UnitDigest::of(UNIT).0].into())].into());
-    fence.open_hold(cell.store.as_ref(), Vec::new(), None, None).await.unwrap();
+    fence.open_hold(cell.store.as_ref(), Vec::new(), None, None, || 0).await.unwrap();
 
     let put = submission(&cell, &child, 1, vec![], vec![put_unit(b"racing", b"row", UNIT)]);
     let write = child.writes().adapter_submit(child_epoch, PRINCIPAL, put.clone(), rtdb_value::labels::DecisionVisibility::unrestricted()).await;

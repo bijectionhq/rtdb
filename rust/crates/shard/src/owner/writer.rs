@@ -214,8 +214,6 @@ pub struct ShardWriter {
     hold_capture: Option<Arc<dyn crate::HoldCapturePort>>,
     /// The consecutive turns whose hold capture could not complete (§2.10-H.2.6): the third raises `hold-capture-blocked`.
     hold_blocked: u32,
-    /// The foreign head of the family's hold queue this writer last saw and since when, on its own monotonic clock (H.19 U6).
-    hold_head_seen: Option<(rtdb_unit_store::crypt::lineage::hold_fence::HoldWaiter, tokio::time::Instant)>,
     /// The consecutive rounds a hold's inline copies exceeded `HOLD_INLINE_BYTES` (§2.10-H.15.7): the third raises
     /// `hold-capture-blocked` with cause `CaptureTooLarge`.
     hold_inline_rounds: std::sync::atomic::AtomicU32,
@@ -282,7 +280,6 @@ impl ShardWriter {
             scoped_runs: Default::default(),
             hold_capture: None,
             hold_blocked: 0,
-            hold_head_seen: None,
             hold_inline_rounds: std::sync::atomic::AtomicU32::new(0),
             hold_overflow: None,
         })

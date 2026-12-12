@@ -207,7 +207,7 @@ async fn a_drop_waits_while_an_instance_its_database_issued_stands() {
     let store = storage.unit_store();
     let attempt = FreezeAttempt { coordinator: ShardId::HOME, epoch: 1, h: 0 };
     let hold = HoldFence::hold(db.0, db.0, [2; 32], attempt, Default::default());
-    let HoldOpen::Opened(_) = hold.open_hold(&store, Vec::new(), None, None).await.unwrap() else { panic!("the instance opens") };
+    let HoldOpen::Opened(_) = hold.open_hold(&store, Vec::new(), None, None, || 0).await.unwrap() else { panic!("the instance opens") };
 
     let name = DatabaseName::parse("n").unwrap();
     let record = || DropRecord { unreadable_by_micros: wall_millis() * 1_000 + 60_000_000, origin: Default::default() };

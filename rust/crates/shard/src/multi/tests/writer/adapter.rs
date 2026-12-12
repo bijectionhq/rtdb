@@ -493,7 +493,7 @@ async fn home_due_closes_only_its_own_dead_hold_instances() {
     let store = std::sync::Arc::clone(root.unit_store());
     let attempt = FreezeAttempt { coordinator: ShardId(1), epoch: 1, h: 0 };
     let dead = HoldFence::hold(DATABASE, DATABASE, [1; 32], attempt, BTreeSet::new());
-    let HoldOpen::Opened(_) = dead.open_hold(&store, Vec::new(), Some((ShardId(1), 1)), Some((1, 99))).await.unwrap() else {
+    let HoldOpen::Opened(_) = dead.open_hold(&store, Vec::new(), Some((ShardId(1), 1)), Some((1, 99)), || 0).await.unwrap() else {
         panic!("the slot is empty");
     };
     let mut foreign = HoldFence::publication(DATABASE, CHILD, 7);
@@ -519,7 +519,7 @@ async fn the_first_split_waits_for_this_databases_hold_instance() {
     plane.start(&mut root, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
     let store = std::sync::Arc::clone(root.unit_store());
     let n1 = HoldFence::hold(DATABASE, DATABASE, [3; 32], FreezeAttempt { coordinator: ShardId::HOME, epoch: 1, h: 0 }, BTreeSet::new());
-    let HoldOpen::Opened(_) = n1.open_hold(&store, Vec::new(), None, None).await.unwrap() else { panic!("the slot is empty") };
+    let HoldOpen::Opened(_) = n1.open_hold(&store, Vec::new(), None, None, || 0).await.unwrap() else { panic!("the slot is empty") };
     let places = || vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }];
     let refused = root.split_shard(ShardId::HOME, ShardId(1), places(), None).await.unwrap_err();
     assert_eq!(refused.code, crate::errors::PLACE_DRAINING, "never placed with an N = 1 hold open (H.15.8)");
