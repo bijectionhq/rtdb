@@ -277,16 +277,6 @@ impl OwnerFeedPort {
         binding.admit_reader(principal, self.wall.now())
     }
 
-    async fn lapsed(&self, interests: &InterestIndex<Arc<Principal>>) -> Vec<(InterestId, Reason)> {
-        let mut lapsed = Vec::new();
-        for (id, principal) in interests.authorities() {
-            if let Err(reason) = self.check_interest(principal).await {
-                lapsed.push((id, reason));
-            }
-        }
-        lapsed
-    }
-
     async fn read_page(&self, read: FeedRead<'_, Arc<Principal>>, snapshot: &OwnerSnapshot) -> Reply<FeedPage> {
         let target = Version(read.open.through.unwrap_or(u64::MAX));
         let certificate = snapshot.archive.certify(
@@ -298,7 +288,7 @@ impl OwnerFeedPort {
             Err(error) if rtdb_database::errors::needs_cut_certificate(&error) => {
                 if snapshot.archive.home().shard_placement().mark_fold_state().placed_from() != 0
                     && let Some(home) = self.heads.owner_feed_home.as_ref()
-                    && let Some((_, principal)) = read.interests.authorities().next()
+                    && let Some((_, principal, _)) = read.interests.active_authorities().next()
                 {
                     let principal = principal.user_id().map_or_else(
                         || principal.receipt_namespace().into_bytes(), |user| rtdb_typed::submit::principal_digest(user),
@@ -347,55 +337,58 @@ impl ChangeFeedPort for OwnerFeedPort {
         Err(invalid_owner_feed())
     }
 
-    async fn admit(&self, authority: &proto::InterestAuthority, selection: &Rows) -> Reply<Admission<Self::Authority>> {
-        if selection.table != self.scope.table {
-            return Err(invalid_owner_feed());
-        }
-        let principal = owner_interest_principal(authority, &self.opener, self.chains.as_ref(), &self.origin, self.wall.now()).await?;
+    async fn admit_authority(&self, credential: &proto::InterestAuthority) -> Reply<Admission<Self::Authority>> {
+        let principal = owner_interest_principal(credential, &self.opener, self.chains.as_ref(), &self.origin, self.wall.now()).await?;
         self.check_interest(&principal).await?;
         let scope = principal.reader_scope(self.authority.name());
-        if selection.every_place() && scope != rtdb_value::labels::ReaderScope::Unrestricted {
-            return Err(Reason::Unauthorized(Default::default()));
-        }
         let lapses_at = principal.capability().map(|capability| capability.expires_at());
         Ok(Admission { authority: principal, scope, lapses_at })
     }
 
+    fn same_authority(&self, previous: &Self::Authority, next: &Self::Authority) -> bool {
+        previous.user_id() == next.user_id() && previous.receipt_namespace() == next.receipt_namespace()
+    }
+
+    async fn admit(&self, admission: &Admission<Self::Authority>, selection: &Rows) -> Reply<()> {
+        if selection.table != self.scope.table {
+            return Err(invalid_owner_feed());
+        }
+        self.check_interest(&admission.authority).await?;
+        if selection.every_place() && admission.scope != rtdb_value::labels::ReaderScope::Unrestricted {
+            return Err(Reason::Unauthorized(Default::default()));
+        }
+        Ok(())
+    }
+
     async fn admit_keyed(
-        &self, _: &proto::InterestAuthority, _: &KeyedRows, _: WriterChangeCursor,
-    ) -> Reply<(Admission<Self::Authority>, Lane<WriterChangeCursor>)> {
+        &self, _: &Admission<Self::Authority>, _: &KeyedRows, _: WriterChangeCursor,
+    ) -> Reply<Lane<WriterChangeCursor>> {
         Err(invalid_owner_feed())
     }
 
     async fn admit_witness(
-        &self, _: &proto::InterestAuthority, _: &[u8], _: &rtdb_typed::read::ReadReport,
-    ) -> Reply<(Admission<Self::Authority>, WitnessEvidence<WitnessSelection, SummaryWitness>)> {
+        &self, _: &Admission<Self::Authority>, _: &[u8], _: &rtdb_typed::read::ReadReport,
+    ) -> Reply<WitnessEvidence<WitnessSelection, SummaryWitness>> {
         Err(invalid_owner_feed())
     }
 
     async fn admit_indexed_selection(
-        &self, _: &proto::InterestAuthority, _: IndexedSelection, _: u64, _: bool, _: &mut rtdb_budget::memory::MemoryReservation,
+        &self, _: &Admission<Self::Authority>, _: IndexedSelection, _: u64, _: bool, _: &mut rtdb_budget::memory::MemoryReservation,
         _: &rtdb_typed::read::ReadReport,
-    ) -> Reply<(Admission<Self::Authority>, WitnessInterest)> {
+    ) -> Reply<WitnessInterest> {
         Err(invalid_owner_feed())
     }
 
     async fn admit_held_witness(
-        &self, _: &proto::InterestAuthority, _: &[u8], _: Option<&[u8]>, _: bool, _: &mut rtdb_budget::memory::MemoryReservation,
+        &self, _: &Admission<Self::Authority>, _: &[u8], _: Option<&[u8]>, _: bool, _: &mut rtdb_budget::memory::MemoryReservation,
         _: &rtdb_typed::read::ReadReport,
-    ) -> Reply<(Admission<Self::Authority>, WitnessInterest)> {
-        Err(invalid_owner_feed())
-    }
-
-    async fn renew_witness(
-        &self, _: &proto::InterestAuthority, _: &WitnessEvidence<WitnessSelection, SummaryWitness>, _: &rtdb_typed::read::ReadReport,
-    ) -> Reply<Admission<Self::Authority>> {
+    ) -> Reply<WitnessInterest> {
         Err(invalid_owner_feed())
     }
 
     async fn page(&self, read: FeedRead<'_, Self::Authority>) -> Reply<FeedPage> {
-        let lapsed = self.lapsed(read.interests).await;
-        if !lapsed.is_empty() { return Ok(FeedPage::lapsed(lapsed)); }
+        let lapsed = read.interests.authorities_lapsed(async |principal| self.check_interest(principal).await).await;
+        if !lapsed.is_empty() { return Ok(FeedPage::AuthorityLapsed(lapsed)); }
         let snapshot = self.capture_for_time(read.after, read.open.through, read.after_event.is_some()).await?;
         if snapshot.archive.home().shard_placement().mark_fold_state().placed_from() > 0
             && let Some(home) = self.heads.owner_feed_home.as_ref()
@@ -406,8 +399,8 @@ impl ChangeFeedPort for OwnerFeedPort {
             tracing::debug!(%error, "The owner feed could not register with Home");
         }
         let page = self.read_page(read, &snapshot).await;
-        let lapsed = self.lapsed(read.interests).await;
-        if !lapsed.is_empty() { return Ok(FeedPage::lapsed(lapsed)); }
+        let lapsed = read.interests.authorities_lapsed(async |principal| self.check_interest(principal).await).await;
+        if !lapsed.is_empty() { return Ok(FeedPage::AuthorityLapsed(lapsed)); }
         snapshot.archive.check_family_closure().await.map_err(|error| refusal(&error))?;
         self.check_snapshot(read.after, &snapshot.seat).await?;
         page
@@ -597,10 +590,13 @@ mod tests {
         owner_row_interest(Some(&Target::LatestRows(Default::default()))).unwrap();
 
         let mut interests = InterestIndex::default();
+        assert!(interests.register_authority(1, Admission {
+            scope: admitted.reader_scope("orders"), lapses_at: Some(WallTime::from_micros(expires_at.0)), authority: admitted,
+        }, None));
         interests.register(1, Rows {
             table: rtdb_typed::model::TableName::new("app", "rows").unwrap(), places: [b"orders".to_vec()].into(),
             families: Default::default(), filter: None, ids_only: true,
-        }, Admission { scope: admitted.reader_scope("orders"), lapses_at: Some(WallTime::from_micros(expires_at.0)), authority: admitted }, None).unwrap();
+        }, 1, None).unwrap();
         assert!(interests.lapsed(WallTime::from_micros(expires_at.0 - 1)).is_empty());
         assert_eq!(interests.lapsed(WallTime::from_micros(expires_at.0)), [1]);
     }

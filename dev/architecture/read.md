@@ -325,13 +325,12 @@ The feed charges the captured destinations and registry dependencies, and positi
 Data changes can deliver events while the interest stays live.
 The existing witnessed feed drains through the complete commit that invalidates a registry dependency.
 After a registration or an applied advance the feed reads each interested table's touches after its own position under the table's definition at the head, only at the key ranges of its interests' explicit places (`InterestIndex::table_read`; the whole table only when an interest on it follows every place or a place family), finds the interests reading each touched row by table and place through the index, matches their filters, and pushes one page by batch, each event naming its interest's id.
-Authority is per interest.
-The stream's own credentials admit the open under Read and cursor-pin controls under Write.
-The stream binds no writer epoch, and interest delivery follows only the interest's authority.
-Each `RegisterInterest` carries its own `InterestAuthority` (a capability chain admitted against the stream's SPKI-bound client key by the listener's `ChainAdmission::subscription`, and an optional writer epoch).
-`rtdb_adapter_server::data::adapter::FeedPort` admits it as the interest's own read call, bound to the same database: Read and coverage on the database, its writer epoch current, every place under the current writer epoch or unrestricted Read, and the label scope its events are read under.
-An empty chain reads under the stream's credentials only when those are configured credentials rather than a chain.
-The index holds each interest's `Admission` (its authority, label scope and lapse time); a page reads each table once per distinct scope and gives each interest only the touches its own scope reads.
+The stream's credentials admit opening under Read and cursor-pin controls under Write.
+A feed registers each credential with `RegisterAuthority` before using its handle in `RegisterInterest`.
+The port admits the capability chain against the stream's SPKI-bound client key and binds any writer epoch to the database.
+An empty chain uses the stream's credentials only when those credentials are configured credentials.
+The authority entry holds its read call, label scope and lapse time, while each interest holds its handle.
+A page reads each table once per distinct scope and gives each interest only the touches its scope reads.
 On a positioned page an erased image that passes the interest's place and visibility checks is `RowEvent.erased_address`.
 It carries the original writer receipt and table without a place, row identifier or image.
 For a database of shards, the writer records the same opaque receipt beside each signed row address, deriving it from the event header assigned during staging.
@@ -345,8 +344,10 @@ The adapter applies the encoded byte and delivery count limits after expanding r
 An internal partial scan with no authorized delivery resumes on the server.
 The public intra-commit continuation comes from the last delivered writer receipt and interest.
 Filtering those addresses to an owner preserves each receipt even when the owner receives only some events from the commit.
-Before each page read and again after its snapshot the port checks every interest's own scope; an interest whose authority failed is ended alone (`InterestEnded`) and the page is read again without it.
-`RenewInterest` re-admits a fresh authority for a live id for the interest's own selection, keeping its id, selection and the feed's position; the feed's Active Object waits on the earliest lapse and ends an unrenewed interest `InterestEnded{Unauthorized}` at its leaf's expiry.
+The port checks each active authority once before a page and once after its snapshot.
+A failed check or expiry ends the handle and all its interests before further delivery.
+`RenewAuthority` refreshes a live handle under the same admitted scope and target admission constraints, preserving its interests and the feed cursor.
+`UnregisterAuthority` releases an unused handle.
 A single-owner feed can enroll its starting cursor with `ChangesOpen.cursor_pin_id`.
 `CursorPinned` reports the acknowledged cursor and fixed keeper deadline before the feed reads any interests.
 `AcknowledgeCursor` moves the retained commit only through delivered coverage and receives `CursorAcknowledged` after the writer's decision.

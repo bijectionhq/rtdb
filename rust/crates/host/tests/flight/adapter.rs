@@ -264,31 +264,36 @@ async fn changes_admits_signed_interests_over_tls_and_uses_their_own_read_rights
     }]).await;
 
     let authority = |capability_chain: String| proto::InterestAuthority { capability_chain: capability_chain.into_bytes().into(), writer_epoch: None };
-    let register = |id, capability_chain| Command::RegisterInterest(proto::RegisterInterest {
+    let register = |id, handle| Command::RegisterInterest(proto::RegisterInterest {
         interest: Some(proto::Interest { id, target: Some(proto::interest::Target::Selection(proto::Selection {
             table: Some(proto::Table { schema: "public".into(), name: "private_rows".into() }),
             places: vec![Bytes::from_static(b"private")], ids_only: true, ..Default::default()
         })) }),
-        authority: Some(authority(capability_chain)),
+        authority_handle: Some(handle),
     });
     let (commands, received) = futures::channel::mpsc::unbounded();
     let send = |command| commands.unbounded_send(proto::ChangesCommand { command: Some(command) }).unwrap();
     send(Command::Open(proto::ChangesOpen {
         database: "tenant".into(), database_id: Bytes::copy_from_slice(&database.0), after, ..Default::default()
     }));
-    send(register(1, chain(read)));
-    send(register(2, chain(protected)));
-    send(register(3, String::new()));
+    for (handle, credential) in [(1, authority(chain(read.clone()))), (2, authority(chain(protected.clone()))), (3, authority(String::new()))] {
+        send(Command::RegisterAuthority(proto::RegisterAuthority { handle, credential: Some(credential) }));
+    }
+    send(register(1, 1));
+    send(register(2, 2));
     let mut request = Request::new(received);
     request.metadata_mut().insert(rtdb_auth::CAPABILITY_CHAIN_HEADER, chain(protected).parse().unwrap());
     let mut replies = tokio::time::timeout(Duration::from_secs(5), client.changes(request)).await.unwrap().unwrap().into_inner();
+    for handle in [1, 2] {
+        assert!(matches!(next(&mut replies).await, Outcome::AuthorityRegistered(registered)
+            if registered.handle == handle && registered.lapses_at_micros == Some(expires_at.0)));
+    }
+    assert!(matches!(next(&mut replies).await, Outcome::AuthorityRefused(refused)
+        if refused.handle == 3 && matches!(refused.refusal.as_ref().and_then(|refusal| refusal.reason.as_ref()), Some(Reason::Unauthorized(_)))));
     for id in [1, 2] {
         assert!(matches!(next(&mut replies).await, Outcome::Registered(registration)
             if registration.id == id && registration.after == after && registration.lapses_at_micros == Some(expires_at.0)));
     }
-    assert!(matches!(next(&mut replies).await, Outcome::InterestRefused(refused)
-        if refused.id == 3 && matches!(refused.refusal.as_ref().and_then(|refusal| refusal.reason.as_ref()), Some(Reason::Unauthorized(_)))));
-
     let put = |id: u8| Mutation::Put {
         table: table.clone(),
         row: PutRow {
@@ -304,8 +309,11 @@ async fn changes_admits_signed_interests_over_tls_and_uses_their_own_read_rights
         .map(|event| (event.interest, event.id.as_ref())).collect();
     assert_eq!(events, [(2, &[1u8][..])]);
 
-    send(Command::RenewInterest(proto::RenewInterest { id: 1, authority: Some(authority(chain(protected))) }));
-    assert!(matches!(next(&mut replies).await, Outcome::Renewed(renewed) if renewed.id == 1));
+    send(Command::RenewAuthority(proto::RenewAuthority { handle: 1, credential: Some(authority(chain(read))) }));
+    assert!(matches!(next(&mut replies).await, Outcome::AuthorityRenewed(renewed) if renewed.handle == 1));
+    send(Command::RenewAuthority(proto::RenewAuthority { handle: 1, credential: Some(authority(chain(protected))) }));
+    assert!(matches!(next(&mut replies).await, Outcome::AuthorityRefused(refused)
+        if refused.handle == 1 && matches!(refused.refusal.as_ref().and_then(|refusal| refusal.reason.as_ref()), Some(Reason::Forbidden(_)))));
     let second = submit(3, vec![put(2)]).await;
     let Outcome::Page(page) = next(&mut replies).await else { panic!("the write after renewal produces a page") };
     assert_eq!(page.after, first);
@@ -313,7 +321,7 @@ async fn changes_admits_signed_interests_over_tls_and_uses_their_own_read_rights
     let mut events: Vec<_> = page.groups.iter().flat_map(|group| &group.events)
         .map(|event| (event.interest, event.id.as_ref())).collect();
     events.sort_unstable();
-    assert_eq!(events, [(1, &[2u8][..]), (2, &[2u8][..])]);
+    assert_eq!(events, [(2, &[2u8][..])]);
     drop(replies);
     drop(client);
     running.stop().await;
@@ -642,11 +650,12 @@ async fn never_placed_changes_opens_an_owner_pass_and_reads_it_from_home() {
                 owner_hint: Some(tile.shard), tenancy: None,
             }), ..Default::default()
         }),
+        Command::RegisterAuthority(proto::RegisterAuthority { handle: 1, credential: Some(proto::InterestAuthority::default()) }),
         Command::RegisterInterest(proto::RegisterInterest {
             interest: Some(proto::Interest { id: 1, target: Some(proto::interest::Target::Selection(proto::Selection {
                 table: Some(table), places: vec![Bytes::from_static(b"orders")], ..Default::default()
             })) }),
-            authority: Some(proto::InterestAuthority::default()),
+            authority_handle: Some(1),
         }),
     ];
     let (send, received) = futures::channel::mpsc::unbounded();
@@ -655,9 +664,10 @@ async fn never_placed_changes_opens_an_owner_pass_and_reads_it_from_home() {
     }
     let request = client.request(received);
     let mut replies = client.client.changes(request).await.unwrap().into_inner();
-    let (registered, page) = tokio::time::timeout(std::time::Duration::from_secs(5), async {
-        (replies.message().await.unwrap().unwrap(), replies.message().await.unwrap().unwrap())
+    let (authority, registered, page) = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        (replies.message().await.unwrap().unwrap(), replies.message().await.unwrap().unwrap(), replies.message().await.unwrap().unwrap())
     }).await.unwrap();
+    assert!(matches!(authority.outcome, Some(Outcome::AuthorityRegistered(_))));
     assert!(matches!(registered.outcome, Some(Outcome::Registered(_))));
     let Some(Outcome::Page(page)) = page.outcome else { panic!("expected an owner page") };
     let verified = verify_owner_change_page(&page, database.0, opening.version, &selection, tile.shard, &mut state).unwrap();
@@ -1701,15 +1711,18 @@ mod writer_scope {
         let open = proto::ChangesOpen { database: "tenant".into(), ..open };
         let interest = proto::Interest { id: 1, target: Some(proto::interest::Target::Selection(proto::Selection { table: Some(table()), ..Default::default() })) };
         let authority = proto::InterestAuthority { writer_epoch: Some(epoch), ..Default::default() };
-        let registration = proto::RegisterInterest { interest: Some(interest), authority: Some(authority) };
+        let registration = proto::RegisterInterest { interest: Some(interest), authority_handle: Some(1) };
         let (commands, received) = futures::channel::mpsc::unbounded();
         commands.unbounded_send(proto::ChangesCommand { command: Some(Command::Open(open)) }).unwrap();
+        commands.unbounded_send(proto::ChangesCommand { command: Some(Command::RegisterAuthority(
+            proto::RegisterAuthority { handle: 1, credential: Some(authority) },
+        )) }).unwrap();
         commands.unbounded_send(proto::ChangesCommand { command: Some(Command::RegisterInterest(registration)) }).unwrap();
         let request = client.request(received);
         let mut replies = client.client.changes(request).await.unwrap().into_inner();
         loop {
             let outcome = replies.message().await.unwrap().expect("the feed answers").outcome.unwrap();
-            if !matches!(outcome, changes_reply::Outcome::Registered(_)) {
+            if !matches!(outcome, changes_reply::Outcome::Registered(_) | changes_reply::Outcome::AuthorityRegistered(_)) {
                 drop(commands);
                 return outcome;
             }
@@ -1753,7 +1766,7 @@ mod writer_scope {
         }
 
         let reply = scoped_changes(&mut client, epoch + 1, typed_changes()).await;
-        assert!(matches!(reply, changes_reply::Outcome::InterestRefused(proto::InterestRefused { id: 1, refusal: Some(refused) })
+        assert!(matches!(reply, changes_reply::Outcome::AuthorityRefused(proto::AuthorityRefused { handle: 1, refusal: Some(refused) })
             if refused.reason == Some(stale)), "the stale epoch refuses the interest, not the feed");
         let matching = scoped_read(&mut client, "tenant", epoch, typed_read()).await;
         assert!(matches!(matching, read_reply::Outcome::Page(page) if page.answers.len() == 1));
@@ -1801,7 +1814,7 @@ mod writer_scope {
         let reply = scoped_read(&mut client, "tenant", epoch, typed_read()).await;
         assert!(matches!(reply, read_reply::Outcome::Refusal(refused) if matches!(refused.reason, Some(Reason::Suspended(_)))));
         let reply = scoped_changes(&mut client, epoch, typed_changes()).await;
-        assert!(matches!(reply, changes_reply::Outcome::InterestRefused(proto::InterestRefused { id: 1, refusal: Some(refused) })
+        assert!(matches!(reply, changes_reply::Outcome::AuthorityRefused(proto::AuthorityRefused { handle: 1, refusal: Some(refused) })
             if matches!(refused.reason, Some(Reason::Suspended(_)))));
         running.stop().await;
     }

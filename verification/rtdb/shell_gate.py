@@ -22537,7 +22537,7 @@ class ShellTests(unittest.TestCase):
         self.check_rejected_replacements(
             "change-feed", law,
             "let lapsed = interests_lapsed(request.interests, Some(snapshot)).await;\n"
-            "        if !lapsed.is_empty() { return Ok(FeedPage::lapsed(lapsed)); }\n"
+            "        if !lapsed.is_empty() { return Ok(FeedPage::AuthorityLapsed(lapsed)); }\n"
             "        if !invalid.is_empty() { return Ok(FeedPage::Lapsed(invalid)); }\n"
             "        self.require_feed_family().await?;\n"
             "        self.require_history_pin(request.after).await?;\n"
@@ -22545,8 +22545,8 @@ class ShellTests(unittest.TestCase):
             ("self.require_feed_family().await?;\n        self.require_history_pin(request.after).await?;\n        page.map(|page| FeedPage::Read(page, advances))",),
         )
         self.check_rejected_replacements(
-            "change-feed", law,
-            "lapsed.push((id, reason));",
+            "change-feed", "failed authority checks are collected by handle",
+            "lapsed.push((handle, reason));",
             ("",),
         )
 

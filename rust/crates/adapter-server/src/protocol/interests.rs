@@ -3,7 +3,7 @@
 //! a touched row finds the interests that read it without visiting the others.
 //!
 //! The index is a passive value. A live feed ([`super::verbs::change_feed`]) amends it one registration or renewal at a
-//! time, charges each interest to the feed's memory and holds each interest's own authority; a sealed read builds one
+//! time, charges interests and their shared authorities to feed memory; a sealed read builds one
 //! for its request alone, every interest under the request's authority.
 
 use rtdb_typed::summary_witness::SummaryWitness;
@@ -27,6 +27,9 @@ use rtdb_adapter_api::typed as typed_wire;
 /// The id a client gives an interest, distinct among its feed's live interests.
 pub type InterestId = u64;
 
+/// The identity of one registered authority on a feed.
+pub type AuthorityHandle = u64;
+
 /// What one interest reads under: the authority `A` that admitted it, the label scope that authority reads (absent,
 /// every label), and when that authority lapses unless it is renewed (absent, never).
 pub struct Admission<A> {
@@ -41,25 +44,30 @@ impl Admission<()> {
     pub fn request(scope: ReaderScope) -> Self { Self { authority: (), scope, lapses_at: None } }
 }
 
-/// The interests of one feed, each under its own [`Admission`].
+/// The interests and authority entries of one feed, owned by its command loop.
 pub struct InterestIndex<A = ()> {
-    interests: BTreeMap<InterestId, Registered<A>>,
+    interests: BTreeMap<InterestId, Registered>,
     tables: BTreeMap<TableName, TableInterests>,
-    /// Each lapsing interest by the time its authority lapses.
-    lapses: BTreeSet<(WallTime, InterestId)>,
+    authorities: BTreeMap<AuthorityHandle, AuthorityEntry<A>>,
+    lapses: BTreeSet<(WallTime, AuthorityHandle)>,
 }
 
 impl<A> Default for InterestIndex<A> {
-    fn default() -> Self { Self { interests: BTreeMap::new(), tables: BTreeMap::new(), lapses: BTreeSet::new() } }
+    fn default() -> Self {
+        Self { interests: BTreeMap::new(), tables: BTreeMap::new(), authorities: BTreeMap::new(), lapses: BTreeSet::new() }
+    }
 }
 
-/// One live interest, with its admission and the memory it is charged, released when it is unregistered: its
-/// registration's charge, and its latest renewal's.
-struct Registered<A> {
-    target: Target,
+struct AuthorityEntry<A> {
     admission: Admission<A>,
+    interests: BTreeSet<InterestId>,
     _charge: Option<Arc<MemoryReservation>>,
-    _renewal: Option<Arc<MemoryReservation>>,
+}
+
+struct Registered {
+    target: Target,
+    handle: AuthorityHandle,
+    _charge: Option<Arc<MemoryReservation>>,
 }
 
 pub enum Target {
@@ -171,29 +179,102 @@ impl SealedInterests {
     pub(crate) fn is_indexed(&self) -> bool { !self.indexed.is_empty() }
 
     pub(crate) fn admit(self, scope: ReaderScope) -> (InterestIndex, BTreeMap<InterestId, IndexedSelection>) {
-        let mut index = InterestIndex::default();
+        let mut index = InterestIndex::with_scope(scope);
         for (id, selection) in self.rows {
-            index.register(id, selection, Admission::request(scope.clone()), None)
+            index.register(id, selection, 0, None)
                 .expect("decoded sealed interest ids are distinct");
         }
         (index, self.indexed)
     }
 }
 
-impl<A> InterestIndex<A> {
-    /// Adds `selection` under `id` and `admission`, holding `charge` while it is live.
-    pub fn register(
-        &mut self, id: InterestId, selection: Selection, admission: Admission<A>, charge: Option<Arc<MemoryReservation>>,
+impl InterestIndex {
+    pub(crate) fn with_scope(scope: ReaderScope) -> Self {
+        let mut index = Self::default();
+        assert!(index.register_authority(0, Admission::request(scope), None));
+        index
+    }
+
+    #[cfg(test)]
+    pub(crate) fn register_scoped(
+        &mut self, id: InterestId, selection: Selection, scope: ReaderScope, charge: Option<Arc<MemoryReservation>>,
     ) -> Result<(), DuplicateInterest> {
-        self.register_target(id, Target::Selection(selection), admission, charge)
+        if self.admission(id).is_none() {
+            assert!(self.register_authority(id, Admission::request(scope), None));
+        }
+        self.register(id, selection, id, charge)
+    }
+}
+
+impl<A> InterestIndex<A> {
+    pub fn register_authority(
+        &mut self, handle: AuthorityHandle, admission: Admission<A>, charge: Option<Arc<MemoryReservation>>,
+    ) -> bool {
+        let std::collections::btree_map::Entry::Vacant(entry) = self.authorities.entry(handle) else { return false };
+        if let Some(at) = admission.lapses_at {
+            self.lapses.insert((at, handle));
+        }
+        entry.insert(AuthorityEntry { admission, interests: BTreeSet::new(), _charge: charge });
+        true
+    }
+
+    pub fn admission(&self, handle: AuthorityHandle) -> Option<&Admission<A>> {
+        self.authorities.get(&handle).map(|entry| &entry.admission)
+    }
+
+    pub fn renew_authority(
+        &mut self, handle: AuthorityHandle, admission: Admission<A>, charge: Option<Arc<MemoryReservation>>,
+    ) -> bool {
+        let Some(entry) = self.authorities.get_mut(&handle) else { return false };
+        if entry.admission.scope != admission.scope {
+            return false;
+        }
+        if let Some(at) = entry.admission.lapses_at {
+            self.lapses.remove(&(at, handle));
+        }
+        if let Some(at) = admission.lapses_at {
+            self.lapses.insert((at, handle));
+        }
+        entry.admission = admission;
+        entry._charge = charge;
+        true
+    }
+
+    pub fn unregister_authority(&mut self, handle: AuthorityHandle) -> bool {
+        if self.authorities.get(&handle).is_some_and(|entry| !entry.interests.is_empty()) {
+            return false;
+        }
+        self.end_authority(handle);
+        true
+    }
+
+    pub fn end_authority(&mut self, handle: AuthorityHandle) -> BTreeSet<InterestId> {
+        let Some(entry) = self.authorities.get_mut(&handle) else { return BTreeSet::new() };
+        let ids = std::mem::take(&mut entry.interests);
+        for &id in &ids {
+            self.unregister(id);
+        }
+        let entry = self.authorities.remove(&handle).expect("the authority owns the removed interests");
+        if let Some(at) = entry.admission.lapses_at {
+            self.lapses.remove(&(at, handle));
+        }
+        ids
+    }
+
+    /// Adds `selection` under an admitted authority, holding `charge` while the interest is live.
+    pub fn register(
+        &mut self, id: InterestId, selection: Selection, handle: AuthorityHandle, charge: Option<Arc<MemoryReservation>>,
+    ) -> Result<(), DuplicateInterest> {
+        self.register_target(id, Target::Selection(selection), handle, charge)
     }
 
     pub fn register_target(
-        &mut self, id: InterestId, target: Target, admission: Admission<A>, charge: Option<Arc<MemoryReservation>>,
+        &mut self, id: InterestId, target: Target, handle: AuthorityHandle, charge: Option<Arc<MemoryReservation>>,
     ) -> Result<(), DuplicateInterest> {
         if self.interests.contains_key(&id) {
             return Err(DuplicateInterest(id));
         }
+        let entry = self.authorities.get_mut(&handle).expect("the interest authority was admitted");
         if let Some(selection) = target.selection() {
             let table = self.tables.entry(selection.table.clone()).or_default();
             if selection.every_place() {
@@ -205,40 +286,18 @@ impl<A> InterestIndex<A> {
             for family in &selection.families {
                 table.families.entry(family.clone()).or_default().insert(id);
             }
-            table.add_scope(&admission.scope);
+            table.add_scope(&entry.admission.scope);
         }
-        if let Some(at) = admission.lapses_at {
-            self.lapses.insert((at, id));
-        }
-        self.interests.insert(id, Registered { target, admission, _charge: charge, _renewal: None });
+        entry.interests.insert(id);
+        self.interests.insert(id, Registered { target, handle, _charge: charge });
         Ok(())
-    }
-
-    /// Puts the live interest `id` under `admission`, holding `charge` in place of its former renewal's, and keeps its
-    /// selection and its registration's charge; whether it was live. An interest not live is left unregistered.
-    pub fn renew(&mut self, id: InterestId, admission: Admission<A>, charge: Option<Arc<MemoryReservation>>) -> bool {
-        let Some(registered) = self.interests.get_mut(&id) else { return false };
-        if let Some(at) = registered.admission.lapses_at {
-            self.lapses.remove(&(at, id));
-        }
-        if let Some(at) = admission.lapses_at {
-            self.lapses.insert((at, id));
-        }
-        if let Some(table) = registered.target.selection().and_then(|selection| self.tables.get_mut(&selection.table)) {
-            table.drop_scope(&registered.admission.scope);
-            table.add_scope(&admission.scope);
-        }
-        registered.admission = admission;
-        registered._renewal = charge;
-        true
     }
 
     /// Drops the interest `id`, releasing its charge; whether it was live.
     pub fn unregister(&mut self, id: InterestId) -> bool {
-        let Some(Registered { target, admission, .. }) = self.interests.remove(&id) else { return false };
-        if let Some(at) = admission.lapses_at {
-            self.lapses.remove(&(at, id));
-        }
+        let Some(Registered { target, handle, .. }) = self.interests.remove(&id) else { return false };
+        let entry = self.authorities.get_mut(&handle).expect("a live interest has an authority");
+        entry.interests.remove(&id);
         let Some(selection) = target.selection() else { return true };
         let Some(table) = self.tables.get_mut(&selection.table) else { return true };
         table.every_place.remove(&id);
@@ -252,7 +311,7 @@ impl<A> InterestIndex<A> {
         };
         drop_from(&mut table.places, &selection.places);
         drop_from(&mut table.families, &selection.families);
-        table.drop_scope(&admission.scope);
+        table.drop_scope(&entry.admission.scope);
         if table.is_empty() {
             self.tables.remove(&selection.table);
         }
@@ -278,16 +337,16 @@ impl<A> InterestIndex<A> {
     }
 
     pub fn keyed(&self) -> impl Iterator<Item = (InterestId, &KeyedInterest, &Admission<A>)> {
-        self.interests.iter().filter_map(|(&id, registered)| match &registered.target {
-            Target::Keyed(keyed) => Some((id, keyed, &registered.admission)),
+        self.interests.iter().filter_map(move |(&id, registered)| match &registered.target {
+            Target::Keyed(keyed) => Some((id, keyed, self.held_admission(registered))),
             Target::Selection(_) | Target::LatestRows(_) | Target::Witnessed(_) => None,
         })
     }
 
     pub fn witnesses(&self) -> impl Iterator<Item = (InterestId, &rtdb_index::witness::WitnessEvidence<WitnessSelection, SummaryWitness>, &ReaderScope)> {
-        self.interests.iter().filter_map(|(&id, registered)| match &registered.target {
+        self.interests.iter().filter_map(move |(&id, registered)| match &registered.target {
             Target::Selection(_) | Target::LatestRows(_) | Target::Keyed(_) => None,
-            Target::Witnessed(witness) => Some((id, &witness.evidence, &registered.admission.scope)),
+            Target::Witnessed(witness) => Some((id, &witness.evidence, &self.held_admission(registered).scope)),
         })
     }
 
@@ -298,17 +357,36 @@ impl<A> InterestIndex<A> {
         }
     }
 
-    /// Each live interest's authority, ascending by id.
-    pub fn authorities(&self) -> impl Iterator<Item = (InterestId, &A)> {
-        self.interests.iter().map(|(id, registered)| (*id, &registered.admission.authority))
+    fn held_admission(&self, registered: &Registered) -> &Admission<A> {
+        &self.authorities[&registered.handle].admission
     }
 
-    /// The earliest time a live interest's authority lapses, if any does.
+    pub(crate) fn active_authorities(&self) -> impl Iterator<Item = (AuthorityHandle, &A, &BTreeSet<InterestId>)> {
+        self.authorities.iter().filter(|(_, entry)| !entry.interests.is_empty())
+            .map(|(&handle, entry)| (handle, &entry.admission.authority, &entry.interests))
+    }
+
+    pub(crate) fn interest_authority(&self, id: InterestId) -> Option<&A> {
+        self.interests.get(&id).map(|entry| &self.held_admission(entry).authority)
+    }
+
+    /// Checks each authority used by a live interest once at this authorization boundary.
+    pub(crate) async fn authorities_lapsed<R>(
+        &self, mut check: impl AsyncFnMut(&A) -> Result<(), R>,
+    ) -> Vec<(AuthorityHandle, R)> {
+        let mut lapsed = Vec::new();
+        for (handle, authority, _) in self.active_authorities() {
+            if let Err(reason) = check(authority).await {
+                lapsed.push((handle, reason));
+            }
+        }
+        lapsed
+    }
+
     pub fn next_lapse(&self) -> Option<WallTime> { self.lapses.first().map(|(at, _)| *at) }
 
-    /// The live interests whose authority lapses at or before `at`, ascending by lapse.
-    pub fn lapsed(&self, at: WallTime) -> Vec<InterestId> {
-        self.lapses.iter().take_while(|(lapses, _)| *lapses <= at).map(|(_, id)| *id).collect()
+    pub fn lapsed(&self, at: WallTime) -> Vec<AuthorityHandle> {
+        self.lapses.iter().take_while(|(lapses, _)| *lapses <= at).map(|(_, handle)| *handle).collect()
     }
 
     /// Whether any interest follows every place of its table.
@@ -342,7 +420,7 @@ impl<A> InterestIndex<A> {
             .filter_map(|id| {
                 let registered = self.interests.get(&id)?;
                 let selection = registered.target.selection()?;
-                selection.filter.is_none().then_some((id, &registered.admission.scope))
+                selection.filter.is_none().then_some((id, &self.held_admission(registered).scope))
             })
     }
 
@@ -370,7 +448,7 @@ impl<A> InterestIndex<A> {
         }).unwrap_or_default();
         ids.into_iter().filter_map(move |id| {
             let registered = self.interests.get(&id)?;
-            Some((id, registered.target.selection()?, &registered.admission.scope))
+            Some((id, registered.target.selection()?, &self.held_admission(registered).scope))
         })
     }
 }
@@ -402,11 +480,11 @@ mod tests {
     #[test]
     fn a_touched_place_finds_only_the_interests_that_read_it() {
         let mut index = InterestIndex::default();
-        index.register(1, selection("items", &[b"home"], &[]), Admission::request(ReaderScope::Unrestricted), None).unwrap();
-        index.register(2, selection("items", &[b"away"], &[]), Admission::request(ReaderScope::Unrestricted), None).unwrap();
-        index.register(3, selection("items", &[], &[b"tenant"]), Admission::request(ReaderScope::Unrestricted), None).unwrap();
-        index.register(4, selection("items", &[], &[]), Admission::request(ReaderScope::Unrestricted), None).unwrap();
-        index.register(5, selection("other", &[b"home"], &[]), Admission::request(ReaderScope::Unrestricted), None).unwrap();
+        index.register_scoped(1, selection("items", &[b"home"], &[]), ReaderScope::Unrestricted, None).unwrap();
+        index.register_scoped(2, selection("items", &[b"away"], &[]), ReaderScope::Unrestricted, None).unwrap();
+        index.register_scoped(3, selection("items", &[], &[b"tenant"]), ReaderScope::Unrestricted, None).unwrap();
+        index.register_scoped(4, selection("items", &[], &[]), ReaderScope::Unrestricted, None).unwrap();
+        index.register_scoped(5, selection("other", &[b"home"], &[]), ReaderScope::Unrestricted, None).unwrap();
         assert_eq!(reading(&index, "items", b"home"), [1, 4]);
         assert_eq!(reading(&index, "items", b"tenant\0member"), [3, 4]);
         assert_eq!(reading(&index, "items", b"elsewhere"), [4]);
@@ -418,21 +496,21 @@ mod tests {
     #[test]
     fn an_interest_reading_a_place_twice_is_found_once() {
         let mut index = InterestIndex::default();
-        index.register(7, selection("items", &[b"tenant\0member"], &[b"tenant"]), Admission::request(ReaderScope::Unrestricted), None).unwrap();
+        index.register_scoped(7, selection("items", &[b"tenant\0member"], &[b"tenant"]), ReaderScope::Unrestricted, None).unwrap();
         assert_eq!(reading(&index, "items", b"tenant\0member"), [7]);
     }
 
     #[test]
     fn a_live_id_is_registered_once_and_an_unregistered_interest_matches_nothing() {
         let mut index = InterestIndex::default();
-        index.register(1, selection("items", &[b"home"], &[]), Admission::request(ReaderScope::Unrestricted), None).unwrap();
-        assert_eq!(index.register(1, selection("items", &[b"away"], &[]), Admission::request(ReaderScope::Unrestricted), None), Err(DuplicateInterest(1)));
+        index.register_scoped(1, selection("items", &[b"home"], &[]), ReaderScope::Unrestricted, None).unwrap();
+        assert_eq!(index.register_scoped(1, selection("items", &[b"away"], &[]), ReaderScope::Unrestricted, None), Err(DuplicateInterest(1)));
         assert_eq!(reading(&index, "items", b"away"), Vec::<InterestId>::new(), "the refused registration left no trace");
         assert!(index.unregister(1));
         assert!(!index.unregister(1));
         assert!(index.is_empty());
         assert_eq!(index.tables().count(), 0, "a table no interest reads leaves the index");
-        index.register(1, selection("items", &[b"away"], &[]), Admission::request(ReaderScope::Unrestricted), None).unwrap();
+        index.register_scoped(1, selection("items", &[b"away"], &[]), ReaderScope::Unrestricted, None).unwrap();
         assert_eq!(reading(&index, "items", b"away"), [1], "an unregistered id may be registered again");
     }
 
@@ -441,7 +519,7 @@ mod tests {
         let mut index = InterestIndex::default();
         for id in 0..1000u64 {
             let place = id.to_be_bytes();
-            index.register(id, selection("items", &[&place], &[]), Admission::request(ReaderScope::Unrestricted), None).unwrap();
+            index.register_scoped(id, selection("items", &[&place], &[]), ReaderScope::Unrestricted, None).unwrap();
         }
         assert_eq!(index.len(), 1000);
         assert_eq!(reading(&index, "items", &999u64.to_be_bytes()), [999]);
@@ -451,7 +529,7 @@ mod tests {
     fn an_interest_charge_is_released_when_it_is_unregistered() {
         let budget = rtdb_budget::memory::MemoryBudget::new(1024);
         let mut index = InterestIndex::default();
-        index.register(1, selection("items", &[b"home"], &[]), Admission::request(ReaderScope::Unrestricted), Some(budget.reserve(512).unwrap())).unwrap();
+        index.register_scoped(1, selection("items", &[b"home"], &[]), ReaderScope::Unrestricted, Some(budget.reserve(512).unwrap())).unwrap();
         assert_eq!(budget.used_bytes(), 512);
         index.unregister(1);
         assert_eq!(budget.used_bytes(), 0);
@@ -460,8 +538,8 @@ mod tests {
     #[test]
     fn a_table_of_placed_interests_is_read_only_at_their_places() {
         let mut index = InterestIndex::default();
-        index.register(1, selection("items", &[b"home"], &[]), Admission::request(ReaderScope::Unrestricted), None).unwrap();
-        index.register(2, selection("items", &[b"away", b"home"], &[]), Admission::request(ReaderScope::Unrestricted), None).unwrap();
+        index.register_scoped(1, selection("items", &[b"home"], &[]), ReaderScope::Unrestricted, None).unwrap();
+        index.register_scoped(2, selection("items", &[b"away", b"home"], &[]), ReaderScope::Unrestricted, None).unwrap();
         let range = |place: &[u8]| {
             let start = rtdb_value::place::row_key(place, &[]);
             let mut end = start.clone();
@@ -480,10 +558,10 @@ mod tests {
     #[test]
     fn an_every_place_or_family_interest_widens_its_table_to_the_whole_table() {
         let mut index = InterestIndex::default();
-        index.register(1, selection("items", &[b"home"], &[]), Admission::request(ReaderScope::Unrestricted), None).unwrap();
-        index.register(2, selection("items", &[], &[]), Admission::request(ReaderScope::Unrestricted), None).unwrap();
-        index.register(3, selection("other", &[b"home"], &[]), Admission::request(ReaderScope::Unrestricted), None).unwrap();
-        index.register(4, selection("other", &[], &[b"tenant"]), Admission::request(ReaderScope::Unrestricted), None).unwrap();
+        index.register_scoped(1, selection("items", &[b"home"], &[]), ReaderScope::Unrestricted, None).unwrap();
+        index.register_scoped(2, selection("items", &[], &[]), ReaderScope::Unrestricted, None).unwrap();
+        index.register_scoped(3, selection("other", &[b"home"], &[]), ReaderScope::Unrestricted, None).unwrap();
+        index.register_scoped(4, selection("other", &[], &[b"tenant"]), ReaderScope::Unrestricted, None).unwrap();
         assert_eq!(index.table_read(&table("items")), TableRead::Whole);
         assert_eq!(index.table_read(&table("other")), TableRead::Whole);
         index.unregister(2);
@@ -509,47 +587,59 @@ mod tests {
     #[test]
     fn each_interest_reads_under_its_own_scope_and_a_table_lists_each_scope_once() {
         let mut index = InterestIndex::default();
-        index.register(1, selection("items", &[b"home"], &[]), admitted("reader", scoped(b"red"), None), None).unwrap();
-        index.register(2, selection("items", &[], &[]), admitted("writer", ReaderScope::Unrestricted, None), None).unwrap();
-        index.register(3, selection("items", &[b"home"], &[]), admitted("other", scoped(b"red"), None), None).unwrap();
+        assert!(index.register_authority(1, admitted("reader", scoped(b"red"), None), None));
+        assert!(index.register_authority(2, admitted("writer", ReaderScope::Unrestricted, None), None));
+        index.register(1, selection("items", &[b"home"], &[]), 1, None).unwrap();
+        index.register(2, selection("items", &[], &[]), 2, None).unwrap();
+        index.register(3, selection("items", &[b"home"], &[]), 1, None).unwrap();
         assert_eq!(index.scopes(&table("items")).collect::<Vec<_>>(), [&scoped(b"red"), &ReaderScope::Unrestricted]);
         let read = index.reading(&table("items"), b"home").map(|(id, _, scope)| (id, scope.clone())).collect::<Vec<_>>();
         assert_eq!(read, [(1, scoped(b"red")), (2, ReaderScope::Unrestricted), (3, scoped(b"red"))]);
-        assert_eq!(index.authorities().collect::<Vec<_>>(), [(1, &"reader"), (2, &"writer"), (3, &"other")]);
+        assert_eq!(index.active_authorities().map(|(id, authority, _)| (id, authority)).collect::<Vec<_>>(), [(1, &"reader"), (2, &"writer")]);
         index.unregister(2);
         assert_eq!(index.scopes(&table("items")).collect::<Vec<_>>(), [&scoped(b"red")]);
     }
 
-    #[test]
-    fn a_renewal_replaces_the_authority_scope_and_lapse_and_keeps_the_selection() {
+    #[tokio::test]
+    async fn ten_thousand_interests_cost_one_authority_check_at_each_page_boundary() {
         let mut index = InterestIndex::default();
-        index.register(1, selection("items", &[b"home"], &[]), admitted("first", ReaderScope::PublicOnly, Some(100)), None).unwrap();
-        index.register(2, selection("items", &[b"away"], &[]), admitted("second", ReaderScope::PublicOnly, Some(200)), None).unwrap();
-        assert_eq!(index.next_lapse(), Some(WallTime::from_micros(100)));
-        assert_eq!(index.lapsed(WallTime::from_micros(150)), [1]);
-        assert!(index.renew(1, admitted("renewed", scoped(b"red"), Some(400)), None));
-        assert_eq!(index.next_lapse(), Some(WallTime::from_micros(200)), "the former lapse is gone");
-        assert_eq!(index.lapsed(WallTime::from_micros(400)), [2, 1]);
-        assert_eq!(index.get(1), Some(&selection("items", &[b"home"], &[])));
-        assert_eq!(index.authorities().next(), Some((1, &"renewed")));
-        assert_eq!(index.scopes(&table("items")).collect::<Vec<_>>(), [&ReaderScope::PublicOnly, &scoped(b"red")]);
-        assert!(!index.renew(9, admitted("absent", ReaderScope::PublicOnly, None), None), "an id not live is not renewed");
-        assert!(index.get(9).is_none());
-        index.unregister(2);
-        index.unregister(1);
-        assert_eq!(index.next_lapse(), None, "an unregistered interest lapses no more");
+        assert!(index.register_authority(7, admitted("reader", ReaderScope::PublicOnly, None), None));
+        for id in 0..10_000 {
+            index.register(id, selection("items", &[b"home"], &[]), 7, None).unwrap();
+        }
+        let checks = std::cell::Cell::new(0);
+        for expected in [1, 2] {
+            let lapsed = index.authorities_lapsed(async |principal| {
+                assert_eq!(*principal, "reader");
+                checks.set(checks.get() + 1);
+                Ok::<_, ()>(())
+            }).await;
+            assert!(lapsed.is_empty());
+            assert_eq!(checks.get(), expected);
+        }
     }
 
     #[test]
-    fn a_renewal_charge_replaces_the_former_renewal_charge_beside_the_registration_charge() {
+    fn one_renewal_replaces_the_authority_for_all_its_interests_and_keeps_their_admission() {
         let budget = rtdb_budget::memory::MemoryBudget::new(1024);
         let mut index = InterestIndex::default();
-        index.register(1, selection("items", &[b"home"], &[]), Admission::request(ReaderScope::Unrestricted), Some(budget.reserve(512).unwrap())).unwrap();
-        assert!(index.renew(1, Admission::request(ReaderScope::Unrestricted), Some(budget.reserve(256).unwrap())));
-        assert_eq!(budget.used_bytes(), 768);
-        assert!(index.renew(1, Admission::request(ReaderScope::Unrestricted), Some(budget.reserve(128).unwrap())));
-        assert_eq!(budget.used_bytes(), 640, "renewing again holds only the latest renewal's charge");
-        index.unregister(1);
+        assert!(index.register_authority(7, admitted("first", ReaderScope::PublicOnly, Some(100)), Some(budget.reserve(256).unwrap())));
+        assert!(index.register_authority(8, admitted("other", ReaderScope::PublicOnly, Some(200)), None));
+        index.register(1, selection("items", &[b"home"], &[]), 7, None).unwrap();
+        index.register(2, selection("items", &[b"away"], &[]), 7, None).unwrap();
+        index.register(3, selection("items", &[b"home"], &[]), 8, None).unwrap();
+        assert_eq!(index.lapsed(WallTime::from_micros(150)), [7]);
+        assert!(!index.renew_authority(7, admitted("changed scope", scoped(b"red"), Some(400)), None));
+        assert!(index.renew_authority(7, admitted("renewed", ReaderScope::PublicOnly, Some(400)), Some(budget.reserve(128).unwrap())));
+        assert_eq!(budget.used_bytes(), 128);
+        assert_eq!(index.next_lapse(), Some(WallTime::from_micros(200)));
+        assert_eq!(index.lapsed(WallTime::from_micros(400)), [8, 7]);
+        assert_eq!(index.interest_authority(1), Some(&"renewed"));
+        assert_eq!(index.interest_authority(2), Some(&"renewed"));
+        assert_eq!(index.interest_authority(3), Some(&"other"));
+        assert!(!index.unregister_authority(7));
+        assert_eq!(index.end_authority(7), BTreeSet::from([1, 2]));
+        assert_eq!(index.reading(&table("items"), b"home").map(|(id, ..)| id).collect::<Vec<_>>(), [3]);
         assert_eq!(budget.used_bytes(), 0);
     }
 

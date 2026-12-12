@@ -231,7 +231,7 @@ impl Runner for Adapter {
         selection: &Selection,
     ) -> Result<Vec<Change>> {
         use wire::{changes_command::Command, changes_reply::Outcome};
-        let (send, receive) = tokio::sync::mpsc::channel(2);
+        let (send, receive) = tokio::sync::mpsc::channel(3);
         send.send(wire::ChangesCommand {
             command: Some(Command::Open(wire::ChangesOpen {
                 database_id: Bytes::copy_from_slice(&self.target.id),
@@ -249,27 +249,21 @@ impl Runner for Adapter {
             })),
         })
         .await?;
+        send.send(typed::changes::register_authority(1, wire::InterestAuthority {
+            capability_chain: self.metadata.capability_chain.as_ref().map_or_else(Bytes::new, |value| {
+                Bytes::copy_from_slice(value.as_encoded_bytes())
+            }),
+            writer_epoch: self.target.writer_epoch,
+        })).await?;
         send.send(wire::ChangesCommand {
             command: Some(Command::RegisterInterest(wire::RegisterInterest {
                 interest: Some(wire::Interest {
                     id: 1,
-                    target: Some(wire::interest::Target::Selection(typed::selection_to_wire(
-                        selection,
-                    ))),
+                    target: Some(wire::interest::Target::Selection(typed::selection_to_wire(selection))),
                 }),
-                authority: Some(wire::InterestAuthority {
-                    capability_chain: self
-                        .metadata
-                        .capability_chain
-                        .as_ref()
-                        .map_or_else(Bytes::new, |value| {
-                            Bytes::copy_from_slice(value.as_encoded_bytes())
-                        }),
-                    writer_epoch: self.target.writer_epoch,
-                }),
+                authority_handle: Some(1),
             })),
-        })
-        .await?;
+        }).await?;
         let request = self.request(ReceiverStream::new(receive));
         let mut feed = self.data.changes(request).await?.into_inner();
         let mut rows = Vec::new();
@@ -279,6 +273,7 @@ impl Runner for Adapter {
                 .await?
                 .ok_or("adapter changes ended before its bound")?;
             match reply.outcome.ok_or("missing changes outcome")? {
+                Outcome::AuthorityRegistered(registered) if registered.handle == 1 => {}
                 Outcome::Registered(registered)
                     if registered.id == 1 && registered.after == after => {}
                 Outcome::Page(page) => {

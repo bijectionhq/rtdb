@@ -14,7 +14,7 @@ use rtdb_value::timestamp::Timestamp;
 use crate::data::{adapter::{feed_certificate_selection, next_feed_boundary, principal_pin_name}, decode::SealedChangeRange};
 use crate::protocol::pages::{TypedChangeSource, TypedChangesRead, cursor_expired, feed_pin_refusal, feed_pin_replaced,
     frame_sealed_exactly, project_typed_changes, sealed_exactly};
-use crate::protocol::{RowChangeResponse, SealedChangeResponse, interests::{Admission, InterestIndex}};
+use crate::protocol::{RowChangeResponse, SealedChangeResponse, interests::InterestIndex};
 
 use super::*;
 
@@ -114,7 +114,7 @@ impl BoundHeads {
             Some(Ok((window, memory))) => {
                 for &id in indexed.keys() {
                     if let Some(rows) = window.opening.rows(id) {
-                        interests.register(id, rows.clone(), Admission::request(scope.clone()), None)
+                        interests.register(id, rows.clone(), 0, None)
                             .expect("decoded sealed interest ids are distinct");
                     }
                 }

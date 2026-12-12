@@ -14,6 +14,15 @@ use tonic::Status;
 
 use crate::{data::v1 as proto, status::invalid_request_status};
 
+/// Register a credential on a feed before registering interests under its handle.
+pub fn register_authority(handle: u64, credential: proto::InterestAuthority) -> proto::ChangesCommand {
+    proto::ChangesCommand {
+        command: Some(proto::changes_command::Command::RegisterAuthority(proto::RegisterAuthority {
+            handle, credential: Some(credential),
+        })),
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct InterestChange {
     pub interest: u64,

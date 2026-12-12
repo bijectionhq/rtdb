@@ -3052,29 +3052,19 @@ message Interest {
 // interest registered when the page was read. A feed with no interest reads
 // nothing and waits for a registration.
 //
-// Authority is per interest. The stream's own credentials (its
-// x-rtdb-capability-chain) authorise opening the feed under Read and cursor
-// controls under Write. Each interest is admitted, read and
-// delivered under its own InterestAuthority alone, whatever the opener's or
-// any other interest's authority: its chain must grant Read on the database,
-// its writer epoch (when it names one) must be current, and a selection of
-// every place requires that epoch or unrestricted Read. Its events are read as
-// its own label scope reads them. Before each page is read, and again after
-// the snapshot it answers from, every live interest's authority is checked;
-// an interest whose authority no longer holds is ended alone (InterestEnded,
-// with the refusal) and the page is read again without it, so no event is
-// delivered under authority that lapsed before its page was delivered.
+// A feed registers each authority under a stream-local handle. The opener's
+// credentials authorise opening the feed under Read and cursor controls
+// under Write. Each interest names its authority handle. Its selection must
+// be admitted under that authority and its events use that authority's reader
+// scope. Each active authority is checked before the page and again after
+// the snapshot it answers from. Failure ends that authority and each of its
+// interests before delivery can continue.
 //
-// A leaf lives at most five minutes while a feed lives long, so an interest
-// is renewed in place: RenewInterest presents a fresh InterestAuthority for a
-// live id, admitted as a registration of the interest's selection would be.
-// A renewed interest keeps its id, its selection and the feed's position: no
-// batch is skipped or read twice for it, and its events after the renewal
-// are read under the new authority. A refused renewal is answered
-// InterestRefused and leaves the interest live under its current authority.
-// An interest whose authority lapses (its leaf's expiry) without a renewal is
-// ended InterestEnded{Unauthorized} at that time; the feed and its other
-// interests go on.
+// RenewAuthority re-admits a credential for a live handle. The admitted
+// reader scope and target admission constraints are fixed for the handle.
+// Renewal keeps the interests and the feed's position. A refused renewal
+// leaves the current credential in place. UnregisterAuthority releases an
+// unused handle and its memory. Expiry ends the handle and its interests.
 //
 // The feed is served where the database's writer applies, on this node or
 // relayed to the writer's node, and holds the database awake while it is open.
@@ -3146,40 +3136,37 @@ message ChangeCursorPin {
   sint64 expires_at_micros = 2;
 }
 
-// The authority one interest is admitted, read and delivered under, apart
-// from the stream's opener and from the feed's other interests.
+// The credential a feed authority is admitted, read and delivered under.
 message InterestAuthority {
-  // The interest's own capability chain, encoded as x-rtdb-capability-chain
-  // is, admitted against the key the stream's TLS client proved (the SHA-256
-  // of its DER SubjectPublicKeyInfo) under the cell's grant roots, with the
-  // stream's account, if any, as its bearer. At most 7168 bytes, else
-  // LimitExceeded{CAPABILITY_CHAIN_BYTES}. Empty only on a stream whose own
-  // credentials are not a capability chain, where the interest reads under
-  // those credentials; on a stream opened under a chain, an empty chain is
-  // refused Unauthorized.
+  // A capability chain encoded as x-rtdb-capability-chain is, admitted
+  // against the TLS client's proved key and any account of the opener.
+  // At most 7168 bytes. An empty chain uses the opener's own credentials
+  // only when the opener is not authenticated by a capability chain.
   bytes capability_chain = 1;
-  // The writer epoch the interest is bound to; absent for an interest under
-  // the database's own authority. It must match the current writer epoch: a
-  // retired epoch is refused Gone and any other mismatch WriterEpochStale.
+  // When present, the chain reads under this current writer epoch.
   optional uint64 writer_epoch = 2;
 }
 
-// Registers an interest under its own authority.
 message RegisterInterest {
+  reserved 2;
+  reserved "authority";
   Interest interest = 1;
-  InterestAuthority authority = 2;
+  optional uint64 authority_handle = 3;
 }
 
-// Renews the live interest `id` under a fresh authority, keeping its
-// selection and the feed's position.
-message RenewInterest {
-  uint64 id = 1;
-  InterestAuthority authority = 2;
+message RegisterAuthority {
+  uint64 handle = 1;
+  InterestAuthority credential = 2;
+}
+
+message RenewAuthority {
+  uint64 handle = 1;
+  InterestAuthority credential = 2;
 }
 
 message ChangesCommand {
-  reserved 2;
-  reserved "register";
+  reserved 2, 5;
+  reserved "register", "renew_interest";
   oneof command {
     // The first command, and only the first.
     ChangesOpen open = 1;
@@ -3187,15 +3174,15 @@ message ChangesCommand {
     // after the position its InterestRegistered names. An id already live is
     // refused InvalidRequest in InterestRefused.
     RegisterInterest register_interest = 4;
-    // Puts a live interest under a fresh authority: answered InterestRenewed,
-    // or InterestRefused leaving it under its current authority. An id not
-    // live is refused InvalidRequest.
-    RenewInterest renew_interest = 5;
     // Drops the live interest with this id; an id not live is acknowledged
     // alike.
     uint64 unregister = 3;
     // Acknowledge a cursor through the last page delivered. The pin advances only on this command.
     ChangeCursor acknowledge_cursor = 6;
+    RegisterAuthority register_authority = 7;
+    RenewAuthority renew_authority = 8;
+    // Unused or absent handles are acknowledged. A handle with interests is refused.
+    uint64 unregister_authority = 9;
   }
 }
 
@@ -3213,16 +3200,28 @@ message InterestRegistered {
   ReactionLaneCursor lane_cursor = 5;
 }
 
-// A live interest was renewed: its events after this reply are read under the
-// new authority, which lapses at lapses_at_micros (absent, never).
-message InterestRenewed {
-  uint64 id = 1;
+// A handle accepts interest registrations until it is unregistered or ends.
+message AuthorityRegistered {
+  uint64 handle = 1;
   optional sint64 lapses_at_micros = 2;
 }
 
-// A registration or renewal was refused; the feed and its other interests go
-// on, and an interest whose renewal was refused stays live under its current
-// authority.
+message AuthorityRenewed {
+  uint64 handle = 1;
+  optional sint64 lapses_at_micros = 2;
+}
+
+message AuthorityRefused {
+  uint64 handle = 1;
+  Refusal refusal = 2;
+}
+
+message AuthorityEnded {
+  uint64 handle = 1;
+  Refusal refusal = 2;
+}
+
+// An interest registration was refused. The feed and its interests go on.
 message InterestRefused {
   uint64 id = 1;
   Refusal refusal = 2;
@@ -3356,6 +3355,8 @@ message ChangeRangeCompleteness {
 }
 
 message ChangesReply {
+  reserved 7;
+  reserved "renewed";
   bytes database_id = 100;
   oneof outcome {
     // The next page starts at the previous page's complete or partial cursor,
@@ -3369,7 +3370,6 @@ message ChangesReply {
     InterestRefused interest_refused = 5;
     // The interest with this id is no longer live.
     uint64 unregistered = 6;
-    InterestRenewed renewed = 7;
     InterestEnded ended = 8;
     // The database's restorable floors rose. The feed goes on.
     RestorableFloorsAdvanced floors_advanced = 9;
@@ -3381,6 +3381,11 @@ message ChangesReply {
     // Sent once before the pin expires, including on an idle feed.
     ChangeCursorPin cursor_pin_lapsing = 13;
     ChangeCursor cursor_acknowledged = 14;
+    AuthorityRegistered authority_registered = 15;
+    AuthorityRenewed authority_renewed = 16;
+    AuthorityRefused authority_refused = 17;
+    uint64 authority_unregistered = 18;
+    AuthorityEnded authority_ended = 19;
   }
 }
 

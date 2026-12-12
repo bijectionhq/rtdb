@@ -80,14 +80,17 @@ impl FeedPort {
         let (heads, database_id) = self.floors.as_ref()?;
         let mut admitted = Vec::new();
         let mut sealer = None::<crate::cell::heads::route::FloorsSealer>;
-        for (id, call) in interests.authorities() {
-            if registered.is_some_and(|registered| registered != id) {
+        for (_, call, members) in interests.active_authorities() {
+            if registered.is_some_and(|id| !members.contains(&id)) {
                 continue;
             }
             let Ok(admission) = heads.bind(Arc::clone(&call.principal), None).floors_sealer(database_id).await else {
                 continue;
             };
-            admitted.push(id);
+            match registered {
+                Some(id) => admitted.push(id),
+                None => admitted.extend(members.iter().copied()),
+            }
             if sealer.as_ref().is_none_or(|sealer| !sealer.signs() && admission.signs()) {
                 sealer = Some(admission);
             }
@@ -118,7 +121,7 @@ impl FeedPort {
     /// snapshot it answers from; the interests whose scope failed either check lapse in place of the page.
     pub(crate) async fn change_page(&self, request: FeedRead<'_, ReadCall>) -> Outcome<FeedPage> {
         let lapsed = interests_lapsed(request.interests, None).await;
-        if !lapsed.is_empty() { return Ok(FeedPage::lapsed(lapsed)); }
+        if !lapsed.is_empty() { return Ok(FeedPage::AuthorityLapsed(lapsed)); }
         let lapsed = self.keyed_lapsed(request.interests).await;
         if !lapsed.is_empty() { return Ok(FeedPage::lapsed(lapsed)); }
         self.require_feed_family().await?;
@@ -136,7 +139,7 @@ impl FeedPort {
         let (advances, invalid) = self.witness_advances(request.interests, witness_head).await;
         let snapshot = self.opened.monotonic.now();
         let lapsed = interests_lapsed(request.interests, Some(snapshot)).await;
-        if !lapsed.is_empty() { return Ok(FeedPage::lapsed(lapsed)); }
+        if !lapsed.is_empty() { return Ok(FeedPage::AuthorityLapsed(lapsed)); }
         if !invalid.is_empty() { return Ok(FeedPage::Lapsed(invalid)); }
         self.require_feed_family().await?;
         self.require_history_pin(request.after).await?;
@@ -191,33 +194,17 @@ impl FeedPort {
         (advances, invalid)
     }
 
-    async fn admit_authority(&self, authority: &proto::InterestAuthority) -> Outcome<Admission<ReadCall>> {
-        let opened = &self.opened;
-        let principal = self.interest_principal(&authority.capability_chain).await?;
-        let call = Call::unbound(
-            Arc::clone(&opened.monotonic), Arc::clone(&opened.wall), principal, opened.cancellation.clone(), authority.writer_epoch,
-        ).bind(opened.database.clone(), Right::Read).map_err(|error| refusal_of(&error))?;
-        call.interest_scope().await?;
-        let scope = call.principal.reader_scope(call.database.name());
-        let lapses_at = call.principal.capability().map(|capability| capability.expires_at());
-        Ok(Admission { authority: call, scope, lapses_at })
-    }
+
 }
 
-/// The live interests whose own call's scope no longer holds, each with its refusal: checked after `snapshot` when it
-/// is named.
-async fn interests_lapsed(interests: &InterestIndex<ReadCall>, snapshot: Option<rtdb_effects::Tick>) -> Vec<(InterestId, Reason)> {
-    let mut lapsed = Vec::new();
-    for (id, call) in interests.authorities() {
-        let held = match snapshot {
-            Some(snapshot) => call.interest_scope_after_snapshot(snapshot).await,
-            None => call.interest_scope().await,
-        };
-        if let Err(reason) = held {
-            lapsed.push((id, reason));
-        }
-    }
-    lapsed
+/// Check each live handle at the pre-read or post-snapshot authorization boundary.
+async fn interests_lapsed(
+    interests: &InterestIndex<ReadCall>, snapshot: Option<rtdb_effects::Tick>,
+) -> Vec<(crate::protocol::interests::AuthorityHandle, Reason)> {
+    interests.authorities_lapsed(async |call| match snapshot {
+        Some(snapshot) => call.interest_scope_after_snapshot(snapshot).await,
+        None => call.interest_scope().await,
+    }).await
 }
 
 impl ReadCall {
@@ -283,19 +270,37 @@ impl ChangeFeedPort for FeedPort {
 
     type Authority = ReadCall;
 
-    async fn admit(&self, authority: &proto::InterestAuthority, selection: &rtdb_typed::interest::Selection) -> Outcome<Admission<ReadCall>> {
+    async fn admit_authority(&self, authority: &proto::InterestAuthority) -> Outcome<Admission<ReadCall>> {
         let opened = &self.opened;
-        let admission = self.admit_authority(authority).await?;
+        let principal = self.interest_principal(&authority.capability_chain).await?;
+        let call = Call::unbound(
+            Arc::clone(&opened.monotonic), Arc::clone(&opened.wall), principal, opened.cancellation.clone(), authority.writer_epoch,
+        ).bind(opened.database.clone(), Right::Read).map_err(|error| refusal_of(&error))?;
+        call.interest_scope().await?;
+        let scope = call.principal.reader_scope(call.database.name());
+        let lapses_at = call.principal.capability().map(|capability| capability.expires_at());
+        Ok(Admission { authority: call, scope, lapses_at })
+    }
+
+    fn same_authority(&self, previous: &ReadCall, next: &ReadCall) -> bool {
+        previous.writer_epoch == next.writer_epoch
+            && submit_principal(&previous.principal) == submit_principal(&next.principal)
+            && previous.admit_every_place(true).is_ok() == next.admit_every_place(true).is_ok()
+    }
+
+    async fn admit(&self, admission: &Admission<ReadCall>, selection: &rtdb_typed::interest::Selection) -> Outcome<()> {
+        let opened = &self.opened;
+        admission.authority.interest_scope().await?;
         admission.authority.admit_every_place(selection.every_place())?;
         opened.attachment().adapter_definition(&selection.table, &opened.cancellation).await
             .map_err(|error| read_cut_refusal(opened.database_id(), None, &error))?;
-        Ok(admission)
+        Ok(())
     }
 
     async fn admit_keyed(
-        &self, authority: &proto::InterestAuthority, rows: &KeyedRows, after: WriterChangeCursor,
-    ) -> Outcome<(Admission<ReadCall>, Lane<WriterChangeCursor>)> {
-        let admission = self.admit(authority, &rows.selection).await?;
+        &self, admission: &Admission<ReadCall>, rows: &KeyedRows, after: WriterChangeCursor,
+    ) -> Outcome<Lane<WriterChangeCursor>> {
+        self.admit(admission, &rows.selection).await?;
         let call = &admission.authority;
         call.attachment().require_keyed_history().await.map_err(|error| refusal_of(&error))?;
         let lane = if rows.binding.is_some() {
@@ -310,13 +315,13 @@ impl ChangeFeedPort for FeedPort {
                 .expect("an initial lane covers the request range").clone()
         };
         call.interest_scope_after_snapshot(self.opened.monotonic.now()).await?;
-        Ok((admission, lane))
+        Ok(lane)
     }
 
     async fn admit_witness(
-        &self, authority: &proto::InterestAuthority, sealed: &[u8], report: &ReadReport,
-    ) -> Outcome<(Admission<ReadCall>, WitnessEvidence<WitnessSelection, SummaryWitness>)> {
-        let admission = self.admit_authority(authority).await?;
+        &self, admission: &Admission<ReadCall>, sealed: &[u8], report: &ReadReport,
+    ) -> Outcome<WitnessEvidence<WitnessSelection, SummaryWitness>> {
+        admission.authority.interest_scope().await?;
         let attachment = self.opened.attachment();
         let head = attachment.adapter_witness_head().await.map_err(|error| refusal_of(&error))?;
         let now = Timestamp(self.opened.wall.now().as_micros());
@@ -329,14 +334,14 @@ impl ChangeFeedPort for FeedPort {
         attachment.adapter_live_witness(&head, &witness, &admission.scope, now, report).await
             .map_err(|error| refusal_of(&error))?;
         admission.authority.interest_scope_after_snapshot(self.opened.monotonic.now()).await?;
-        Ok((admission, witness))
+        Ok(witness)
     }
 
     async fn admit_held_witness(
-        &self, authority: &proto::InterestAuthority, sealed: &[u8], recipe: Option<&[u8]>, positioned: bool,
+        &self, admission: &Admission<ReadCall>, sealed: &[u8], recipe: Option<&[u8]>, positioned: bool,
         charge: &mut rtdb_budget::memory::MemoryReservation, report: &ReadReport,
-    ) -> Outcome<(Admission<ReadCall>, WitnessInterest)> {
-        let admission = self.admit_authority(authority).await?;
+    ) -> Outcome<WitnessInterest> {
+        admission.authority.interest_scope().await?;
         let attachment = self.opened.attachment();
         let head = attachment.adapter_witness_head().await.map_err(|error| refusal_of(&error))?;
         let now = Timestamp(self.opened.wall.now().as_micros());
@@ -352,14 +357,14 @@ impl ChangeFeedPort for FeedPort {
         attachment.adapter_live_witness(&head, &witness, &admission.scope, now, report).await
             .map_err(|error| refusal_of(&error))?;
         admission.authority.interest_scope_after_snapshot(self.opened.monotonic.now()).await?;
-        Ok((admission, WitnessInterest::new(witness, filter, positioned)))
+        Ok(WitnessInterest::new(witness, filter, positioned))
     }
 
     async fn admit_indexed_selection(
-        &self, authority: &proto::InterestAuthority, selection: IndexedSelection, basis: u64, positioned: bool,
+        &self, admission: &Admission<ReadCall>, selection: IndexedSelection, basis: u64, positioned: bool,
         charge: &mut rtdb_budget::memory::MemoryReservation, report: &ReadReport,
-    ) -> Outcome<(Admission<ReadCall>, WitnessInterest)> {
-        let admission = self.admit_authority(authority).await?;
+    ) -> Outcome<WitnessInterest> {
+        admission.authority.interest_scope().await?;
         let attachment = self.opened.attachment();
         let now = Timestamp(self.opened.wall.now().as_micros());
         let interest = attachment.adapter_indexed_interest(selection, basis, positioned, now, &admission.scope, &self.opened.cancellation, report)
@@ -371,24 +376,7 @@ impl ChangeFeedPort for FeedPort {
         attachment.adapter_live_witness(&head, &interest.evidence, &admission.scope, now, report).await
             .map_err(|error| refusal_of(&error))?;
         admission.authority.interest_scope_after_snapshot(self.opened.monotonic.now()).await?;
-        Ok((admission, interest))
-    }
-
-    async fn renew_witness(
-        &self, authority: &proto::InterestAuthority, witness: &WitnessEvidence<WitnessSelection, SummaryWitness>,
-        report: &ReadReport,
-    ) -> Outcome<Admission<ReadCall>> {
-        let admission = self.admit_authority(authority).await?;
-        admission.authority.admit_every_place(
-            witness.selection().places.is_empty() && witness.selection().families.is_empty(),
-        )?;
-        let attachment = self.opened.attachment();
-        let head = attachment.adapter_witness_head().await.map_err(|error| refusal_of(&error))?;
-        let now = Timestamp(self.opened.wall.now().as_micros());
-        attachment.adapter_live_witness(&head, witness, &admission.scope, now, report).await
-            .map_err(|error| refusal_of(&error))?;
-        admission.authority.interest_scope_after_snapshot(self.opened.monotonic.now()).await?;
-        Ok(admission)
+        Ok(interest)
     }
 
     async fn page(&self, read: FeedRead<'_, ReadCall>) -> Outcome<FeedPage> { self.change_page(read).await }

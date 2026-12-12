@@ -2225,36 +2225,39 @@ mod tests {
             let recipe = &page.answers[1].answer_recipe;
             let before = page.cut.unwrap().position;
             let port = feed(&writer).await;
-            let (admission, witness) = port.admit_witness(&proto::InterestAuthority::default(), &sealed, &Default::default()).await.unwrap();
+            let admission = port.admit_authority(&proto::InterestAuthority::default()).await.unwrap();
             let mut interests = InterestIndex::default();
-            interests.register_target(10, Target::Witnessed(WitnessInterest::new(witness, None, true)), admission, None).unwrap();
-            let (admission, witness) = port.admit_witness(&proto::InterestAuthority::default(), &home_seal, &Default::default()).await.unwrap();
-            interests.register_target(9, Target::Witnessed(WitnessInterest::new(witness, None, true)), admission, None).unwrap();
+            assert!(interests.register_authority(1, admission, None));
+            let admission = interests.admission(1).unwrap();
+            let witness = port.admit_witness(admission, &sealed, &Default::default()).await.unwrap();
+            interests.register_target(10, Target::Witnessed(WitnessInterest::new(witness, None, true)), 1, None).unwrap();
+            let witness = port.admit_witness(interests.admission(1).unwrap(), &home_seal, &Default::default()).await.unwrap();
+            interests.register_target(9, Target::Witnessed(WitnessInterest::new(witness, None, true)), 1, None).unwrap();
             let mut charge = cell.memory.try_reserve(0).unwrap();
-            let (admission, witness) = port.admit_held_witness(
-                &proto::InterestAuthority::default(), &held_answer, Some(recipe), true, Arc::get_mut(&mut charge).unwrap(), &Default::default(),
+            let witness = port.admit_held_witness(
+                interests.admission(1).unwrap(), &held_answer, Some(recipe), true, Arc::get_mut(&mut charge).unwrap(), &Default::default(),
             ).await.unwrap();
             assert!(charge.bytes() > held_answer.len());
-            interests.register_target(11, Target::Witnessed(witness), admission, Some(charge)).unwrap();
+            interests.register_target(11, Target::Witnessed(witness), 1, Some(charge)).unwrap();
             let selection = IndexedSelection::new(rtdb_typed::interest::Selection {
                 table: table.clone(), places: Default::default(), families: Default::default(),
                 filter: union.predicate.filter, ids_only: true,
             }).unwrap();
             let mut capture_charge = cell.memory.try_reserve(0).unwrap();
-            let (admission, witness) = port.admit_indexed_selection(
-                &proto::InterestAuthority::default(), selection, before, true, Arc::get_mut(&mut capture_charge).unwrap(), &Default::default(),
+            let witness = port.admit_indexed_selection(
+                interests.admission(1).unwrap(), selection, before, true, Arc::get_mut(&mut capture_charge).unwrap(), &Default::default(),
             ).await.unwrap();
             assert!(capture_charge.bytes() > 0);
             assert!(witness.rows().unwrap().ids_only);
-            interests.register_target(12, Target::Witnessed(witness), admission, Some(capture_charge)).unwrap();
+            interests.register_target(12, Target::Witnessed(witness), 1, Some(capture_charge)).unwrap();
             let mut mismatch = cell.memory.try_reserve(0).unwrap();
             assert!(matches!(port.admit_held_witness(
-                &proto::InterestAuthority::default(), &held_answer, Some(&page.answers[0].answer_recipe), true,
+                interests.admission(1).unwrap(), &held_answer, Some(&page.answers[0].answer_recipe), true,
                 Arc::get_mut(&mut mismatch).unwrap(), &Default::default(),
             ).await, Err(Reason::InvalidReadWitness(_))));
             let mut exhausted = rtdb_budget::memory::MemoryBudget::new(0).try_reserve(0).unwrap();
             assert_eq!(port.admit_held_witness(
-                &proto::InterestAuthority::default(), &held_answer, Some(recipe), true, Arc::get_mut(&mut exhausted).unwrap(), &Default::default(),
+                interests.admission(1).unwrap(), &held_answer, Some(recipe), true, Arc::get_mut(&mut exhausted).unwrap(), &Default::default(),
             ).await.err().unwrap(), crate::protocol::verbs::change_feed_bytes_refusal());
             let grant = typed::Mutation::Put {
                 table: registry,
@@ -2325,7 +2328,7 @@ mod tests {
             assert!(matches!(admitted.adapter, Some(typed::Evidence::Validated { .. })));
             let mut memory = cell.memory.try_reserve(0).unwrap();
             port.admit_held_witness(
-                &proto::InterestAuthority::default(), current_handle, Some(current_recipe), true, Arc::get_mut(&mut memory).unwrap(), &Default::default(),
+                interests.admission(1).unwrap(), current_handle, Some(current_recipe), true, Arc::get_mut(&mut memory).unwrap(), &Default::default(),
             ).await.unwrap();
 
             let (inside, _) = send(8, vec![erase(1)], Vec::new()).await.unwrap();
@@ -2333,11 +2336,11 @@ mod tests {
             let (lapsed, _) = send(9, Vec::new(), vec![guard()]).await.unwrap();
             assert!(matches!(lapsed.adapter, Some(typed::Evidence::Unrecorded(typed::Refusal::InvalidReadWitness))));
             assert!(matches!(port.admit_held_witness(
-                &proto::InterestAuthority::default(), current_handle, Some(current_recipe), true, Arc::get_mut(&mut memory).unwrap(), &Default::default(),
+                interests.admission(1).unwrap(), current_handle, Some(current_recipe), true, Arc::get_mut(&mut memory).unwrap(), &Default::default(),
             ).await, Err(Reason::InvalidReadWitness(_))));
             rtdb_unit_store::held_answers::HeldAnswers::new(Arc::clone(cell.store()), DATABASE).purge().await.unwrap();
             assert!(matches!(port.admit_held_witness(
-                &proto::InterestAuthority::default(), &held_answer, Some(recipe), true, Arc::get_mut(&mut exhausted).unwrap(), &Default::default(),
+                interests.admission(1).unwrap(), &held_answer, Some(recipe), true, Arc::get_mut(&mut exhausted).unwrap(), &Default::default(),
             ).await, Err(Reason::InvalidReadWitness(_))));
         }
 
@@ -2400,10 +2403,11 @@ mod tests {
                 page.answers[1].summary_footprint.as_ref().and_then(|footprint| footprint.dependency.clone())
             else { panic!("expected an authenticated footprint for the empty family"); };
             let port = feed(&writer).await;
-            let authority = proto::InterestAuthority::default();
-            let (admission, witness) = port.admit_witness(&authority, &sealed, &Default::default()).await.unwrap();
+            let admission = port.admit_authority(&proto::InterestAuthority::default()).await.unwrap();
             let mut interests = InterestIndex::default();
-            interests.register_target(10, Target::Witnessed(WitnessInterest::new(witness, None, false)), admission, None).unwrap();
+            assert!(interests.register_authority(1, admission, None));
+            let witness = port.admit_witness(interests.admission(1).unwrap(), &sealed, &Default::default()).await.unwrap();
+            interests.register_target(10, Target::Witnessed(WitnessInterest::new(witness, None, false)), 1, None).unwrap();
             let open = typed_changes();
             let read_feed = FeedRead { interests: &interests, after: page.cut.as_ref().unwrap().position, after_event: None, open: &open };
 
@@ -2432,7 +2436,7 @@ mod tests {
             assert!(matches!(stale.adapter, Some(typed::Evidence::Unrecorded(typed::Refusal::AssertFailed { guard: 0 }))));
             let mut tampered = sealed.to_vec();
             *tampered.last_mut().unwrap() ^= 1;
-            assert!(matches!(port.admit_witness(&authority, &tampered, &Default::default()).await, Err(Reason::InvalidReadWitness(_))));
+            assert!(matches!(port.admit_witness(interests.admission(1).unwrap(), &tampered, &Default::default()).await, Err(Reason::InvalidReadWitness(_))));
             let invalid = decide(6, None, Some(typed::Guard::Witnessed { sealed: tampered })).await;
             assert_eq!(invalid.adapter, Some(typed::Evidence::Unrecorded(typed::Refusal::InvalidReadWitness)));
             let family_guard = || Some(typed::Guard::Witnessed { sealed: family_seal.to_vec() });
@@ -2460,10 +2464,7 @@ mod tests {
         /// The one interest a lapsed page names, and the refusal it met.
         fn lapsed(polled: Outcome<FeedPage>) -> (InterestId, Reason) {
             match polled {
-                Ok(FeedPage::Lapsed(mut lapsed)) if lapsed.len() == 1 => {
-                    let (id, refusal) = lapsed.remove(0);
-                    (id, refusal.reason.unwrap())
-                }
+                Ok(FeedPage::AuthorityLapsed(mut lapsed)) if lapsed.len() == 1 => lapsed.remove(0),
                 Ok(_) => panic!("expected one lapsed interest"),
                 Err(reason) => panic!("expected one lapsed interest, the feed was refused {reason:?}"),
             }
@@ -2641,7 +2642,8 @@ mod tests {
             let port = FeedPort::new(opened, None, RequestOrigin::default(), None, None);
             let mut pending = tokio::spawn(async move {
                 let mut interests = InterestIndex::default();
-                interests.register(1, every_row(), Admission { authority: interest, scope: ReaderScope::Unrestricted, lapses_at: None }, None).unwrap();
+                assert!(interests.register_authority(1, Admission { authority: interest, scope: ReaderScope::Unrestricted, lapses_at: None }, None));
+                interests.register(1, every_row(), 1, None).unwrap();
                 let open = typed_changes();
                 port.change_page(FeedRead { interests: &interests, after, after_event: None, open: &open }).await
             });
@@ -2663,14 +2665,16 @@ mod tests {
             define(&writer).await;
             let port = feed(&writer).await;
             let unbound = proto::InterestAuthority::default();
+            let unbound = port.admit_authority(&unbound).await.unwrap();
             let refused = port.admit(&unbound, &every_row()).await.err();
             assert!(matches!(refused, Some(Reason::Unauthorized(_))), "every place needs the interest's own writer epoch");
             let bound = proto::InterestAuthority { writer_epoch: Some(epoch), ..Default::default() };
-            let admitted = port.admit(&bound, &every_row()).await.unwrap();
+            let admitted = port.admit_authority(&bound).await.unwrap();
+            port.admit(&admitted, &every_row()).await.unwrap();
             assert_eq!(admitted.authority.writer_epoch, Some(epoch));
             assert_eq!(admitted.lapses_at, None, "configured credentials do not lapse");
             let stale = proto::InterestAuthority { writer_epoch: Some(epoch + 1), ..Default::default() };
-            assert!(matches!(port.admit(&stale, &every_row()).await.err(), Some(Reason::WriterEpochStale(_))));
+            assert!(matches!(port.admit_authority(&stale).await.err(), Some(Reason::WriterEpochStale(_))));
         }
 
         #[tokio::test]
@@ -2680,8 +2684,7 @@ mod tests {
             let (writer, _, _) = writer(&cell, &registers).await;
             define(&writer).await;
             let chained = proto::InterestAuthority { capability_chain: bytes::Bytes::from_static(b"chain"), writer_epoch: None };
-            let place = rtdb_typed::interest::Selection { places: [b"home".to_vec()].into(), ..every_row() };
-            assert!(matches!(feed(&writer).await.admit(&chained, &place).await.err(), Some(Reason::Unauthorized(_))));
+            assert!(matches!(feed(&writer).await.admit_authority(&chained).await.err(), Some(Reason::Unauthorized(_))));
         }
 
         #[tokio::test]
@@ -2818,8 +2821,11 @@ mod tests {
                 }
                 let bound = make_call(rights).bind(replica(Arc::clone(&writer), &request), Right::Read).unwrap();
                 let port = FeedPort::new(bound, None, RequestOrigin::default(), None, None);
-                let admission = port.admit(&proto::InterestAuthority::default(), &selection).await.unwrap();
-                interests.register(id as u64 + 1, selection.clone(), admission, None).unwrap();
+                let admission = port.admit_authority(&proto::InterestAuthority::default()).await.unwrap();
+                port.admit(&admission, &selection).await.unwrap();
+                let id = id as u64 + 1;
+                assert!(interests.register_authority(id, admission, None));
+                interests.register(id, selection.clone(), id, None).unwrap();
             }
             let bound = make_call(read).bind(replica(writer, &request), Right::Read).unwrap();
             let port = FeedPort::new(bound, None, RequestOrigin::default(), None, None);
