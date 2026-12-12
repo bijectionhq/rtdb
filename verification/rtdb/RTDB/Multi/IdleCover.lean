@@ -24,14 +24,9 @@ since a marker is a grant.
 covered shard covered (`a_marker_raises_no_content`, `a_marked_shard_no_longer_lags`,
 `marking_keeps_a_covered_shard_covered`); after one round no stream lags.
 
-Production correspondence (`shells/idle-cover.json`; the marker section's writers and readers in
-`shells/idle-marker.json`):
-- `rust/crates/shard/src/multi/home.rs`: `HomeState::content` (raised only by a non-marker frame, on the append
-  and on the lost-append path), `<Home as ShardPort>::lags`.
-- `rust/crates/shard/src/owner/writer.rs`: `ShardWriter::{mark_idle, append_control_frame}`.
-- `rust/crates/shard/src/owner/lane.rs`: `drive`, `cover`, `IDLE_MARK`.
-- `rust/crates/writer/src/multi.rs`: `MultiDatabase::follower_shard_heads`.
-- `rust/crates/database/src/sharded_read.rs`: `FollowerPart::complete_through`, `complete_cuts`.
+This historical SHARD-v1 model records the retired idle-marker protocol.
+Current coverage is SHARD-v2 V5′, implemented by `Marks::at`, `Marks::complete_through`, and `Marks::frontier` in
+`rust/crates/shard/src/multi/marks.rs` and bound by `shells/home-mark.json`.
 -/
 
 namespace RTDB.Multi.IdleCover

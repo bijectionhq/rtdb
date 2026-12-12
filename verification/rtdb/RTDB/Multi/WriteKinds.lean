@@ -46,7 +46,7 @@ Production correspondence (`shells/write-kinds.json`):
 - `rust/crates/shard/src/owner/writer/cross.rs`: `peer_context`, `ShardWriter::{admit_cross, decide_cross}`.
 - `rust/crates/shard/src/owner/port.rs`: `Ask::of`; `rust/crates/shard/src/multi/home.rs`:
   `Home::grant_for` (`Slots::One`).
-- `rust/crates/shard/src/owner/lane.rs`: `Routes::owner`, the `REROUTES` reroute of a `Moved`.
+- `rust/crates/shard/src/multi/lane.rs`: `Routes::owner`, the `REROUTES` reroute of a `Moved`.
 - `rust/crates/shard/src/owner/port.rs`: `SHARD_HOME_ONLY_ANCHOR_ELSEWHERE`, `home_only_anchor_elsewhere`,
   `is_definite` (rules `a home-only write anchored at another shard's place is refused definitely at home, without a
   reroute` in `shells/write-kinds.json` and `only a stale, overloaded or late refusal is definite` in

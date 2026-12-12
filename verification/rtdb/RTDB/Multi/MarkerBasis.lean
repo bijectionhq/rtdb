@@ -35,32 +35,9 @@ touched shard complete through it (`the_reported_version_is_provable_on_every_to
 (e) N = 1 writes no `IdleMarker` section: its producers are the shard runtime's alone; this is test-bound
 (`n1_writes_nothing_of_the_multi_shard_protocol`) and not modelled.
 
-Production correspondence (`shells/idle-marker.json`):
-- `fold-persisted/src/sections.rs`: `IdleMarker`, `idle_marker`, `is_idle_marker`, `is_marker_with_data`.
-- `shard/src/owner/writer.rs`: `append_idle_marker`, `mark_idle`, `close_holes`, `append_control_frame`,
-  `note_stream_frame`, `real_applied`, `settle_live`; `home.rs`: `append_marker`, `recover_lost`, the reopen branch,
-  `HomeState::mark`, `is_marker`, the `admit_batch` refusal.
-- `shard/src/owner/reads/fresh.rs`: `ShardProgress::{publish, real}`, `ShardReader::fresh`, `fresh_across`,
-  `ShardReads::{real_below, provable_through}`. `fresh_across`'s wait and its clamp are bound in
-  `shells/fresh-read.json` (rules `a read of one shard is fresh, and across shards waits until every touched shard is
-  complete through v_r`, whose `checked` is the model's `checked`, and `a fresh read across shards answers at or below
-  the version every touched shard was checked complete through`, whose "post-wait maximum" mutant is
-  `Controls.freshAcrossUnclamped`).
-- `tx/src/replay.rs`: `StreamIndexes::{mark, marker_map}`, `StreamIndex::real_below`, `MarkerMap::real`.
-- `database/src/sharded_read.rs`: `select`, `complete_cuts`, `real_selector`, `cuts_at`.
-
-Premises: version 0 is no marker's (a marker is a fresh grant above genesis); the durable cut a writer folds is a frame
-that folds a record, never a marker's (`stream_record` folds nothing for a marker); `real_applied ≤ applied` as
-`note_frame` raises `last_frame` with `last_real`; an `AsOf` read's latest surviving batch is a real version; the
-change feed and a session's basis take their positions from these cuts. The marker sets are the remembered ones
-(`MARKERS_KEPT`) and, since 704d2bdc5e and 12499056c1, each stream's last marker: a marker at a touched stream's end, as
-a follower's `complete` is when it is a marker, is always remembered (`no_stream_s_last_marker_is_ever_evicted`,
-`a_marker_at_a_stream_s_end_is_remembered`; the shell rules `no stream's last marker is ever evicted` and `no stream's
-last marker is ever evicted: home's marker set keeps each stream's last` in `shells/idle-marker.json`), so no marker a
-follower answers at maps to itself; versions increase along a stream and name one frame of one stream. `provableThrough` is `provable_through` over shards
-every one of which a writer serves here; over a set holding a shard no writer serves it is 0 (9218f27e40), which
-`RTDB.Multi.ShardedServing` proves (`nothing_is_provable_through_an_unserved_shard`). Completeness through a version
-holding through every lower one is V5's (`RTDB.Multi.Completeness`).
+This historical SHARD-v1 model records the retired idle-marker protocol.
+Current coverage is SHARD-v2 V5′, implemented by `Marks::at`, `Marks::complete_through`, and `Marks::frontier` in
+`rust/crates/shard/src/multi/marks.rs` and bound by `shells/home-mark.json`.
 -/
 
 namespace RTDB.Multi.MarkerBasis

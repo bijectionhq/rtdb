@@ -32,7 +32,7 @@ Production correspondence (`shells/cross-coordinator.json`):
   granted decision's `peer_context` and `resolve_across`.
 - `shard/src/owner/reads/exact.rs`: `fold_exact`, `folds_at`; `tx/src/replay.rs`: the `Apply` fold;
   `tx/src/log_entry.rs`: `share_for`; `shard/src/multi/xacts.rs`: `SlotLedger::admit`;
-  `shard/src/owner/lane.rs`: `Routes` as `PeerReads`.
+  `shard/src/multi/lane.rs`: `Routes` as `PeerReads`.
 -/
 
 namespace RTDB.Multi.CrossCoordinator
