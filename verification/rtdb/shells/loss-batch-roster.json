@@ -1,0 +1,27 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/sharded/loss.rs"
+      ],
+      "note": "R87 X.34 through X.34.3",
+      "require": {
+        "Live loss appends the roster before its gate bars any owner": "self\\.home\\.append_loss_roster\\(uuid::Uuid::new_v4\\(\\), planned\\)\\.await[\\s\\S]*?self\\.complete_loss_roster\\(roster, time, &mut owners\\)\\.await[\\s\\S]*?self\\.home\\.bar_loss_owner\\(request\\.shard, request\\.epoch, roster\\.batch\\)\\.await\\?;",
+        "Retry feeds the retained roster to the same loss gate": "let recovered = self\\.home\\.recover_loss_roster\\(\\)\\.await\\?;[\\s\\S]*?if let Some\\(roster\\) = recovered \\{\\s*if let Err\\(error\\) = self\\.complete_loss_roster\\(roster, time, &mut owners\\)\\.await",
+        "The seal uses the stored keepers and statement": "let evidence = logkeeper_contract::LossEvidence \\{\\s*keepers: keepers\\.iter\\(\\)\\.copied\\(\\)\\.map\\(logkeeper_contract::KeeperId\\)\\.collect\\(\\),\\s*statement: statement\\.clone\\(\\)\\.into\\(\\),\\s*\\};\\s*let outcome = match self\\.own\\.declare_lost\\(database, successor, evidence\\)\\.await",
+        "Home records the result before completing a refuted fence": "self\\.home\\.record_loss_decision\\(roster\\.batch, shard, decision\\)\\.await[\\s\\S]*?for \\(shard, epoch, database, log\\) in fenced \\{\\s*self\\.reseat_loss_survivor\\(roster\\.batch, shard, epoch, database, log\\)\\.await\\?;",
+        "Retry uses recorded decisions and sends only undecided owners to Keeper": "LossPhase::Decided\\(decision\\) => decision,\\s*LossPhase::Proposed \\| LossPhase::Barred => \\{[\\s\\S]*?self\\.own\\.declare_lost\\(database, successor, evidence\\)\\.await",
+        "UnprovenLoss decides the owner as refuted with stale evidence": "if error\\.code == rtdb_log::errors::UNPROVEN_LOSS \\{\\s*return Self::Refuted \\{ cause: LossRefutation::EvidenceStale, error \\};"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home/loss_batch.rs"
+      ],
+      "note": "R87 X.34 through X.34.3",
+      "require": {
+        "Replay refuses a declaration before all roster outcomes are recorded": "ShardRecord::ShardLossDeclared \\{ batch: Some\\(batch\\), shard, successor, \\.\\. \\} => \\{\\s*if !self\\.decided\\(\\) \\{\\s*return Err\\(corrupt\\("
+      }
+    }
+  ]
+}

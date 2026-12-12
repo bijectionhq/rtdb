@@ -587,7 +587,7 @@ async fn past_x8_a_gating_global_waiting_on_the_silent_owner_is_refused_and_an_a
     assert_eq!(refused.context.get("shard").and_then(|shard| shard.as_u64()), Some(u64::from(PARTICIPANT.0)));
 
     let c0 = database.home.stream_head(ShardId::HOME).unwrap_or(Version(0));
-    database.home.declare_owner_lost(PARTICIPANT, uuid::Uuid::from_u128(0x10), uuid::Uuid::from_u128(0x11), c0).await
+    database.home.declare_owner_lost(PARTICIPANT, uuid::Uuid::from_u128(0x10), uuid::Uuid::from_u128(0x11), c0, None).await
         .expect("a declaration is never refused by M2");
 }
 

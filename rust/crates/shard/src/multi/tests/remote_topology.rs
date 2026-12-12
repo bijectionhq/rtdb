@@ -194,7 +194,7 @@ async fn a_receiver_whose_giver_was_lost_after_the_place_adopts_with_a_lost_tail
     let lost = home.placement().stream_of(giver).expect("the giver writes a database of its own").database();
     let successor = Uuid::from_u128(0x4c38);
     let cut = Version(handoff.place.0 - 1);
-    home.declare_owner_lost(giver, lost, successor, cut).await.unwrap();
+    home.declare_owner_lost(giver, lost, successor, cut, None).await.unwrap();
     let epoch = home.placement().epoch(giver).unwrap() + 1;
     home.succeed_owner(giver, successor, epoch, cut).await.unwrap();
     // GUESS: the procedure's `Restored` committed, so home is no longer *Restoring* and grants the receiver's `Adopted`.

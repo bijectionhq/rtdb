@@ -1,0 +1,34 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home/failover.rs"
+      ],
+      "note": "R87 X.32 LP-2",
+      "require": {
+        "The bar admits Held evidence without registering an owner seat": "if self\\.register_barred_owner_evidence\\(shard\\)\\.await\\? \\{\\s*return Ok\\(\\(\\)\\);\\s*\\}[\\s\\S]*?state\\.registry\\.loss_evidence\\.insert\\(shard, \\(epoch, held\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/sharded/loss.rs"
+      ],
+      "note": "R87 X.32 LP-2",
+      "require": {
+        "A declaration waits for all Keeper outcomes and evidence": "if let Some\\(error\\) = unfinished \\{\\s*return Err\\(error\\);\\s*\\}[\\s\\S]*?for \\(shard, epoch, database\\) in refuted \\{[\\s\\S]*?fenced\\.push\\([\\s\\S]*?for \\(seal, c0\\) in declarations \\{\\s*self\\.home\\.declare_owner_lost\\(",
+        "Only sealed owners enter the new loss set": "LossDecision::Sealed => \\{[\\s\\S]*?lost\\.insert\\(shard\\);[\\s\\S]*?LossDecision::Refuted\\(cause\\) => \\{\\s*receipts\\.entry\\(shard\\)\\.or_insert_with\\(\\|\\| recovered_refutation\\(cause\\)\\);\\s*refuted\\.push\\(\\(shard, epoch, database\\)\\);\\s*\\}",
+        "Only a sealed owner contributes a c0": "for seal in sealed \\{\\s*let recovery = self\\.preflight_owner_bound\\(&home_head, seal\\.shard, time\\)\\.await\\?;[\\s\\S]*?&lost, recovery, time, home_head\\.meta\\.raised_floor\\(\\), evidence\\.iter\\(\\)\\.copied\\(\\), self\\.home\\.loss_holder_debt\\(\\),[\\s\\S]*?declarations\\.push\\(\\(seal, c0\\)\\);",
+        "A missing report is recovered through the installed fenced end": "self\\.own\\.take_over\\(database\\)\\.await[\\s\\S]*?None => self\\.read_fenced_loss_evidence\\(shard, log\\.as_ref\\(\\)\\)\\.await[\\s\\S]*?let end = log\\.settled_end\\(\\)\\.await\\?;\\s*let frames = log\\.stream_end_at\\(shard, Version\\(0\\), end\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/sharded.rs"
+      ],
+      "note": "R87 X.32 LP-2",
+      "require": {
+        "Wake completes the roster through the live loss gate": "if let Some\\(roster\\) = roster \\{\\s*match sharded\\.complete_loss_roster\\(roster, None, &mut BTreeMap::new\\(\\)\\)\\.await \\{[\\s\\S]*?let roster_pending = home\\.loss_roster_is_open\\(\\);[\\s\\S]*?let resume_loss = !roster_pending && !home\\.declared_losses\\(\\)\\.is_empty\\(\\);"
+      }
+    }
+  ]
+}

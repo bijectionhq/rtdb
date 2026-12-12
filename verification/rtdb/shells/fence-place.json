@@ -5,11 +5,11 @@
         "rust/crates/shard/src/**/*.rs"
       ],
       "require": {
-        "the fence places without waiting on home's open slot": "\\bfn\\s+fence\\b(?:(?!\\bfn\\s)[\\s\\S])*?\\.place_record\\(places, shard, next, seat, false\\)",
+        "the fence places without waiting on home's open slot": "\\bfn\\s+fence_owner\\b(?:(?!\\bfn\\s)[\\s\\S])*?\\.place_record\\(places, shard, next, seat, false\\)",
         "a placement waits on home's open slot": "\\bfn\\s+place\\b(?:(?!\\bfn\\s)[\\s\\S])*?\\.place_record\\(places, shard, epoch, None, true\\)"
       },
       "forbid": {
-        "only the fence places without waiting on home's slot: a place_record outside fn fence passes false": "\\bfn\\s+(?!fence\\b)\\w+[^{;]*\\{(?:(?!\\bfn\\s)[\\s\\S])*?\\.place_record\\([^;]*\\bfalse\\s*\\)",
+        "only the fence places without waiting on home's slot: a place_record outside fn fence passes false": "\\bfn\\s+(?!fence_owner\\b)\\w+[^{;]*\\{(?:(?!\\bfn\\s)[\\s\\S])*?\\.place_record\\([^;]*\\bfalse\\s*\\)",
         "place_record's wait flag is the literal true or false": "\\.place_record\\((?:[^;()]|\\([^;()]*\\))*,(?!\\s*(?:true|false)\\s*\\))[^,;()]+\\)"
       }
     }

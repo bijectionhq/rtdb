@@ -55,7 +55,7 @@
         "rust/crates/shard/src/multi/sharded.rs"
       ],
       "require": {
-        "an owner's clearance image is installed from its root before its tail replays (R85)": "let head = rtdb_tx::typed::derive::TypedProjections\\.restore_owner_total_clearance\\(&head, &self\\.buffers\\(\\), &self\\.options\\(\\)\\.memory, shard\\)\\.await\\?;[\\s\\S]*?writer\\.replay_stream\\(&frames, globals, globals_through\\)\\.await\\?;",
+        "an owner's clearance image is installed from its root before its tail replays (R85)": "let head = rtdb_tx::typed::derive::TypedProjections\\.restore_owner_total_clearance\\(&head, self\\.factory\\.buffers\\(\\), &self\\.memory, shard\\)\\.await\\?;[\\s\\S]*?writer\\.replay_stream\\(&frames, globals, globals_through\\)\\.await\\?;",
         "the split lists the receiver checkpoint for its carries before recording Adopted (R85)": "if carried \\{\\s*(?://[^\\n]*\\n\\s*)*self\\.flush_shard\\(receiver\\)\\.await\\?;\\s*self\\.publish\\(\\)\\.await\\?;\\s*\\}[\\s\\S]*?writer\\.append_adopted\\(handoff\\.place, handoff\\.giver, None, tail\\)\\.await\\?;"
       }
     },

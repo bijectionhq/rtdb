@@ -83,6 +83,7 @@ pub(super) mod global;
 use global::GlobalPlan;
 mod issued;
 mod loss;
+pub(super) mod loss_batch;
 mod mark;
 mod named_floors;
 mod own;
@@ -223,6 +224,9 @@ struct HomeState {
     restoring: Option<restoring::Restoring>,
     /// The owners declared lost whose `Restored` has not committed (SHARD-v2 R60 L1, L2), by shard.
     declared: BTreeMap<ShardId, loss::Declared>,
+    /// An owner in this roster can be barred or unbarred only by the loss procedure.
+    loss_epochs: BTreeMap<ShardId, (u64, uuid::Uuid)>,
+    loss_refuted_fences: BTreeSet<ShardId>,
     /// The owners past X8 (SHARD-v2 R60 M2): an open cross-shard transaction waited on each past `slot_window_max`. Home begins
     /// no gating global that would wait on an undecided `Xact` naming one, and withdraws one already armed. Cleared by the
     /// owner's failover or its succession.
@@ -747,6 +751,8 @@ impl Home {
                 erased_through,
                 restoring: None,
                 declared: BTreeMap::new(),
+                loss_epochs: BTreeMap::new(),
+                loss_refuted_fences: BTreeSet::new(),
                 unreachable: BTreeSet::new(),
                 held: BTreeSet::new(),
                 fences,
@@ -984,6 +990,11 @@ impl Home {
             return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A Home Control record requires the Control slot"));
         }
         let mut state = self.lock();
+        if let Record::Shard(ShardRecord::Place { shard, .. }) = &record
+            && state.loss_epochs.contains_key(shard) && !state.loss_refuted_fences.contains(shard)
+        {
+            return Err(Anomaly::from_code(crate::errors::RESTORING, "Owner placement waits for its loss roster"));
+        }
         if matches!(&record, Record::Shard(ShardRecord::ScanCovered { .. }))
             && (state.xacts.holds(ShardId::HOME) || state.outstanding.get(&ShardId::HOME).is_some_and(|versions| !versions.is_empty()))
         {
@@ -1076,9 +1087,23 @@ impl Home {
     /// A shard whose writer runs on another node names the successor's node as `seat`: the same `Place` that bumps the
     /// epoch records it (SHARD-v2 R4). A shard in home's process has none.
     pub(in crate::multi) async fn fence(self: &Arc<Self>, shard: ShardId, epoch: u64, seat: Option<String>) -> Result<u64> {
+        self.fence_owner(shard, epoch, seat, None).await
+    }
+
+    pub(in crate::multi) async fn fence_loss_survivor(
+        self: &Arc<Self>, shard: ShardId, epoch: u64, seat: Option<String>, batch: uuid::Uuid,
+    ) -> Result<u64> {
+        self.fence_owner(shard, epoch, seat, Some(batch)).await
+    }
+
+    async fn fence_owner(self: &Arc<Self>, shard: ShardId, epoch: u64, seat: Option<String>, batch: Option<uuid::Uuid>) -> Result<u64> {
         let places = {
             let state = self.lock();
             let placement = state.meta.shard_placement();
+            if state.loss_epochs.get(&shard).filter(|(at, _)| *at == epoch).map(|(_, batch)| *batch) != batch {
+                return Err(Anomaly::from_code(crate::errors::RESTORING,
+                    "An open loss roster owns this epoch's fence"));
+            }
             if placement.epoch(shard) != Some(epoch) || !placement.has_fence_intent(shard, epoch) {
                 return Err(Anomaly::from_code(rtdb_log::errors::WRITER_FENCED,
                     "The placement fence requires a durable intent for the current owner epoch"));
@@ -1087,6 +1112,10 @@ impl Home {
         };
         let next = epoch.checked_add(1).ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A shard's epoch is exhausted"))?;
         let places = places.iter().map(place_range).collect();
+        if batch.is_some() {
+            self.install_end(shard, next).await?;
+            self.lock().loss_refuted_fences.insert(shard);
+        }
         // Not held behind a slot: a slot its dead coordinator never settled is voided by this very fence
         // ([`Self::install_end`]), and the fence moves no place, only the epoch.
         let fenced = self.place_record(places, shard, next, seat, false).await?;
@@ -1095,7 +1124,9 @@ impl Home {
         if let Some(outstanding) = self.lock().outstanding.get_mut(&shard) {
             outstanding.retain(|version| *version > fenced.through);
         }
-        self.install_end(shard, next).await?;
+        if batch.is_none() {
+            self.install_end(shard, next).await?;
+        }
         // R60 M2: a successor seat answers for the shard again.
         self.lock().unreachable.remove(&shard);
         Ok(next)

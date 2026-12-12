@@ -896,6 +896,9 @@ pub async fn start_seated(
     if home_head.meta.shard_placement().epoch(shard) != Some(seat.epoch) {
         return Err(crate::stale("Home's placement no longer seats the shard under this epoch"));
     }
+    if home_head.meta.shard_placement().has_fence_intent(shard, seat.epoch) {
+        return Err(Anomaly::from_code(rtdb_log::errors::WRITER_FENCED, "Home has barred this owner epoch"));
+    }
     let (durable, listed) = factory.durable(&home_head, shard).await?;
     let mut frontier = listed.as_ref().map_or(Version(0), |root| root.frontier);
     // A shard whose own root home lists starts from it, which holds the base it adopted. One that has none starts from the

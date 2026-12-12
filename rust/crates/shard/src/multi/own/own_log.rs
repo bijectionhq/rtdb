@@ -229,6 +229,7 @@ impl OwnLogPort {
     /// The shard registers the new home's epoch with it (SHARD-v2 §7): home grants nothing until every shard did.
     pub async fn follow(&self, home: Arc<Home>) -> Result<()> {
         let _appending = self.appending.lock().await;
+        self.log().settled_end().await?;
         home.attach_trim_storage(Arc::clone(&self.databases));
         home.read_own_log(self.shard, self.log());
         let received_through = self.follow_home(Arc::new(LocalHome(Arc::clone(&home))));
@@ -238,9 +239,16 @@ impl OwnLogPort {
     /// [`OwnLogPort::follow`] for a home across the network.
     pub async fn follow_remote(&self, home: Arc<dyn HomeSide>) -> Result<()> {
         let _appending = self.appending.lock().await;
+        self.log().settled_end().await?;
         home.attach(self.shard, self.database, self.log()).await?;
         let received_through = self.follow_home(Arc::clone(&home));
         home.registered(self.shard, Some(received_through)).await
+    }
+
+    pub(in crate::multi) async fn report_barred_loss_evidence(&self, home: &Arc<Home>) -> Result<()> {
+        let _appending = self.appending.lock().await;
+        self.log().settled_end().await?;
+        home.register_barred_owner_evidence(self.shard).await.map(drop)
     }
 
     fn follow_home(&self, endpoint: Arc<dyn HomeSide>) -> Version {

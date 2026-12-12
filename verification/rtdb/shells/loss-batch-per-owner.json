@@ -6,8 +6,8 @@
       ],
       "note": "R87 X.29",
       "require": {
-        "An owner refusal is collected and the remaining seals are attempted": "Err\\(error\\) => OwnerLossOutcome::refused\\(loss\\.shard, error\\),\\s*\\};\\s*owners\\.insert\\(loss\\.shard, outcome\\);\\s*\\}",
-        "A sealed owner is reported even if Home has to retry the declaration": "if let Err\\(error\\) = self\\.home\\.declare_owner_lost\\(loss\\.shard, lost, loss\\.successor, c0\\)\\.await \\{\\s*unfinished\\.get_or_insert\\(error\\);\\s*\\}\\s*OwnerLossOutcome::Declared \\{ successor: loss\\.successor \\}",
+        "An owner refusal is collected and the remaining seals are attempted": "for owner in roster\\.owners\\.values\\(\\) \\{[\\s\\S]*?Err\\(error\\) => OwnerLossOutcome::refused\\(shard, error\\),[\\s\\S]*?receipts\\.insert\\(shard, outcome\\);\\s*let Some\\(decision\\) = decision else \\{ continue \\};",
+        "A sealed owner is reported even if Home has to retry the declaration": "receipts\\.insert\\(shard, outcome\\);\\s*let Some\\(decision\\) = decision else \\{ continue \\};\\s*if let Err\\(error\\) = self\\.home\\.record_loss_decision\\([\\s\\S]*?LossDecision::Sealed => \\{\\s*receipts\\.entry\\(shard\\)\\.or_insert\\(OwnerLossOutcome::Declared \\{ successor \\}\\);[\\s\\S]*?self\\.home\\.declare_owner_lost\\(seal\\.shard, seal\\.lost, seal\\.successor, c0, Some\\(roster\\.batch\\)\\)\\.await\\?;",
         "The receipt carries the sealed owners even while restore is incomplete": "Ok\\(OwnerLossBatch \\{ owners, restoration \\}\\)",
         "Single-owner success requires the named owner's sealed successor": "match self\\.owners\\.remove\\(&shard\\) \\{\\s*Some\\(OwnerLossOutcome::Declared \\{ successor \\}\\) if successor == requested_successor => self\\.into_restore\\(\\),\\s*Some\\(OwnerLossOutcome::Declared \\{ \\.\\. \\}\\) => Err\\(Anomaly::from_code\\(rtdb_log::errors::DATABASE_ENDED,"
       }
@@ -17,8 +17,8 @@
         "rust/crates/shard/src/multi/sharded.rs"
       ],
       "require": {
-        "Home resumes loss declarations and checks barred heads before taking over owners": "sharded\\.recover_recorded_losses\\(\\)\\.await\\?;\\s*let sealed = sharded\\.scan_undeclared_owner_losses\\(\\)\\.await\\?;[\\s\\S]*?self\\.wake_own_shards\\(&mut sharded, &home_head, &lost\\)\\.await\\?;",
-        "Home completes sealed losses before installing the client runtime": "sharded\\.complete_owner_loss_seals\\(sealed\\)\\.await\\?;\\s*let resume_loss = !home\\.declared_losses\\(\\)\\.is_empty\\(\\);[\\s\\S]*?self\\.install_plane\\(Box::new\\(sharded\\)\\);",
+        "Home resumes loss declarations and checks barred heads before taking over owners": "sharded\\.recover_recorded_losses\\(\\)\\.await\\?;\\s*let roster = home\\.recover_loss_roster\\(\\)\\.await\\?;\\s*let sealed = sharded\\.scan_undeclared_owner_losses\\(\\)\\.await\\?;[\\s\\S]*?self\\.wake_own_shards\\(&mut sharded, &home_head, &lost\\)\\.await\\?;",
+        "Home completes sealed losses before installing the client runtime": "sharded\\.complete_loss_roster\\(roster, None, &mut BTreeMap::new\\(\\)\\)\\.await[\\s\\S]*?sharded\\.complete_owner_loss_seals\\(sealed\\)\\.await\\?;[\\s\\S]*?let resume_loss = !roster_pending && !home\\.declared_losses\\(\\)\\.is_empty\\(\\);[\\s\\S]*?self\\.install_plane\\(Box::new\\(sharded\\)\\);",
         "The owner opener does not take over a checked lost database": "if lost\\.contains\\(&database\\) \\{\\s*continue;\\s*\\}"
       }
     },
@@ -27,7 +27,7 @@
         "rust/crates/shard/src/multi/sharded/loss.rs"
       ],
       "require": {
-        "A retry examines sealed heads before attempting another seal": "let sealed = self\\.scan_undeclared_owner_losses\\(\\)\\.await\\?;\\s*self\\.complete_owner_loss_seals\\(sealed\\)\\.await\\?;[\\s\\S]*?let planned = self\\.plan_owner_losses\\(&losses, time\\)\\.await;",
+        "A retry examines sealed heads before attempting another seal": "let recovered = self\\.home\\.recover_loss_roster\\(\\)\\.await\\?;[\\s\\S]*?self\\.complete_loss_roster\\(roster, time, &mut owners\\)\\.await[\\s\\S]*?let sealed = self\\.scan_undeclared_owner_losses\\(\\)\\.await\\?;\\s*self\\.complete_owner_loss_seals\\(sealed\\)\\.await\\?;[\\s\\S]*?let planned = self\\.plan_owner_losses\\(&losses, &home_head, time\\)\\.await;[\\s\\S]*?self\\.own\\.declare_lost\\(database, successor, evidence\\)\\.await",
         "Only a checked End Lost provides the successor used to complete its declaration": "if let Some\\(successor\\) = self\\.own\\.sealed_loss_successor\\(lost\\)\\.await\\? \\{\\s*sealed\\.push\\(SealedOwnerLoss \\{ shard, lost, successor \\}\\);"
       }
     },
@@ -36,7 +36,7 @@
         "rust/crates/shard/src/multi/sharded/roots.rs"
       ],
       "require": {
-        "Home cannot trim the source declarations of the pending restore": "async fn trim_home\\(core: &mut WriterCore\\) \\{\\s*//[^\\n]*\\n\\s*if core\\.sharded\\(\\)\\.is_some_and\\(\\|sharded\\| !sharded\\.home\\.declared_losses\\(\\)\\.is_empty\\(\\)\\) \\{\\s*return;"
+        "Home cannot trim the source declarations of the pending restore": "async fn trim_home\\(core: &mut WriterCore\\) \\{\\s*//[^\\n]*\\n\\s*if core\\.sharded\\(\\)\\.is_some_and\\(\\|sharded\\| \\{\\s*sharded\\.home\\.loss_roster_is_open\\(\\) \\|\\| !sharded\\.home\\.declared_losses\\(\\)\\.is_empty\\(\\)\\s*\\}\\) \\{\\s*return;"
       }
     }
   ]

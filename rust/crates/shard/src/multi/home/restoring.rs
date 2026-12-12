@@ -69,6 +69,9 @@ impl HomeState {
             return Ok(Vec::new());
         }
         let client = |record: &Record| !matches!(record, Record::Shard(_));
+        if !self.loss_epochs.is_empty() {
+            return Ok(batch.frames.iter().filter(|frame| client(&frame.record)).map(|frame| frame.version).collect());
+        }
         let held: Vec<Version> = batch.frames.iter()
             .filter(|frame| frame.version > pause.held_above && client(&frame.record)).map(|frame| frame.version).collect();
         match pause.cut {
@@ -147,6 +150,9 @@ impl Home {
         let answer = loop {
             let decided = {
                 let mut state = self.lock();
+                if state.meta.shard_placement().has_fence_intent(batch.shard, batch.epoch) {
+                    break Err(Anomaly::from_code(rtdb_log::errors::WRITER_FENCED, "Home has barred this owner epoch"));
+                }
                 match state.check_admission_held(batch, on_behalf) {
                     Err(refused) => Some(Err(refused)),
                     Ok(held) if held.is_empty() => Some(Ok(())),

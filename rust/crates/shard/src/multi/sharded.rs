@@ -133,6 +133,7 @@ pub struct Sharded {
     home: Arc<Home>,
     log: Arc<SegmentHomeLog>,
     factory: ShardFactory,
+    catalogs: rtdb_fold_persisted::catalog::roots::Catalogs,
     /// Each running shard's `U` account over its own log, which its writer submits through.
     gates: Mutex<BTreeMap<ShardId, Arc<UnpublishedGate>>>,
     flush: CatalogFlush,
@@ -233,11 +234,66 @@ impl Sharded {
         if let Some(node) = &self.node {
             let placement = self.home.placement();
             for shard in placement.shards().filter(|shard| placement.seat_of(*shard).is_none() && !placement.ranges_of(*shard).is_empty()
-                && placement.epoch(*shard).is_none_or(|epoch| !placement.has_fence_intent(*shard, epoch))) {
+                && placement.epoch(*shard).is_none_or(|epoch| {
+                    !placement.has_fence_intent(*shard, epoch) && !self.home.loss_roster_owns(*shard, epoch)
+                })) {
                 self.home.seat_unseated(shard, node).await?;
             }
         }
         Ok(self.home.placement())
+    }
+
+    /// Reopens one local independent owner from its listed root and the installed physical prefix.
+    async fn open_independent_owner(
+        &mut self, home_head: &HeadState, shard: ShardId, database: uuid::Uuid, epoch: u64,
+        since: Version, log: Arc<dyn HomeLog>,
+    ) -> Result<()> {
+        let home = Arc::clone(&self.home);
+        let listed = home_head.catalog().shard_roots().iter().find(|root| root.shard == shard).cloned();
+        let head = match &listed {
+            Some(root) => home_head.shard_root_head(root).await?,
+            None => {
+                let empty = rtdb_fold_persisted::catalog::roots::empty(self.database, &self.catalogs);
+                let catalog = empty.catalog().with_catalog_id(shard_catalog_id(home_head.catalog().database_id(), shard));
+                empty.with_catalog(Arc::new(catalog))
+            }
+        };
+        let image = Arc::clone(head.catalog());
+        // SHARD-v2 R85: the owner's Total clearance image is installed from its admitted root before its tail replays, so
+        // every owner edit the replay folds advances the exact image at the root's placement, which each `Place` of the
+        // tail then re-seats (`TransactState::fold_place`).
+        let head = rtdb_tx::typed::derive::TypedProjections.restore_owner_total_clearance(&head, self.factory.buffers(), &self.memory, shard).await?;
+        let frontier = listed.as_ref().map_or(Version(0), |root| root.frontier);
+        let trim_floor = self.own.retained_floor(database).await?;
+        let frames = own_tail(log.as_ref(), shard, frontier, Version(u64::MAX)).await?;
+        let globals_through = home.stream_head(ShardId::HOME).unwrap_or(Version(0));
+        let globals = super::topology::global_records(self.log.as_ref(), frontier, globals_through).await?;
+        let port = Arc::new(OwnLogPort::new(shard, Arc::clone(&home), Arc::clone(&self.own), database, log));
+        let durable = TransactState::new(head, Arc::clone(&self.memory));
+        let parts = self.own_parts(shard, epoch, durable, frontier, &port)?;
+        let mut writer = ShardWriter::new(parts)?.with_scope_dues(self.scope_dues.clone());
+        *writer.reader().lock_trim().await = trim_floor;
+        let covers_own_log = listed.as_ref().is_some_and(|root| writer.note_listed_root(root, since));
+        writer.replay_stream(&frames, globals, globals_through).await?;
+        home.raise_time(writer.head().cut().system_time);
+        home.raise_commit_ts(writer.head().meta.census_fold().moment_time());
+        home.resumed_own(shard, writer.stream_through());
+        writer.arm_folded_scope_jobs().await?;
+        // A root above the shard's `Stream` covers frames of its own log, through a position of that log; one at or below
+        // it names a position of home's log, which the own log's account does not count.
+        if let Some(root) = listed {
+            if covers_own_log {
+                self.gate_of(shard).rooted(&root);
+            }
+            // The root's own image, exactly: the base its next root's page delta is written against.
+            self.flush.rooted(shard, root.root, image);
+            self.roots.insert(shard, root);
+        }
+        // The shard's database was taken over and its writer opened under this home's epoch: it registered (SHARD-v2 §7).
+        home.registered(shard);
+        self.writers.insert(shard, writer);
+        self.own_ports.insert(shard, port);
+        Ok(())
     }
 
     /// Whether placement seats the writer of any shard that owns places on a node other than this one.
@@ -1742,7 +1798,7 @@ impl ShardedCore for WriterCore {
             routes.read_seated(Arc::clone(&databases), log.clone(), Arc::clone(&self.options().memory), self.buffers());
         }
         let mut sharded = Sharded {
-            database: self.options().database, home: Arc::clone(&home), log, factory, gates: Mutex::new(BTreeMap::from([(ShardId::HOME, home_gate)])), flush,
+            database: self.options().database, home: Arc::clone(&home), log, factory, catalogs: self.catalogs().clone(), gates: Mutex::new(BTreeMap::from([(ShardId::HOME, home_gate)])), flush,
             writers: BTreeMap::from([(ShardId::HOME, home_writer)]), staging: None, first_split_scan: None, first_split_catalog: None,
             queues: BTreeMap::new(), lanes: BTreeMap::new(),
             erase_runs: Arc::default(), routes, due: home.roots_due(), colocation_retry: None,
@@ -1765,9 +1821,17 @@ impl ShardedCore for WriterCore {
         }
         let placement = home.placement();
         sharded.recover_recorded_losses().await?;
+        let roster = home.recover_loss_roster().await?;
         let sealed = sharded.scan_undeclared_owner_losses().await?;
-        let lost: BTreeSet<_> = sealed.iter().map(|seal| seal.lost)
+        let mut lost: BTreeSet<_> = sealed.iter().map(|seal| seal.lost)
             .chain(home.declared_losses().into_iter().map(|(_, database, ..)| database)).collect();
+        if let Some(roster) = &roster {
+            lost.extend(roster.owners.values().filter_map(|owner| {
+                let request = &owner.request;
+                placement.stream_of(request.shard).filter(|_| placement.epoch(request.shard) == Some(request.epoch))
+                    .map(|stream| stream.database())
+            }));
+        }
         if !lost.is_empty() {
             home.enter_restoring(Version(u64::MAX));
         }
@@ -1798,14 +1862,32 @@ impl ShardedCore for WriterCore {
         });
         // SHARD-v2 R4: a wake with a shard seated on another node serves it at once; the writer owns the front.
         sharded.serve_seated_elsewhere();
-        sharded.complete_owner_loss_seals(sealed).await?;
-        let resume_loss = !home.declared_losses().is_empty();
+        if let Some(roster) = roster {
+            match sharded.complete_loss_roster(roster, None, &mut BTreeMap::new()).await {
+                Ok(()) => {
+                    let declared = home.declared_losses().into_iter().map(|(_, database, ..)| database).collect();
+                    self.wake_own_shards(&mut sharded, &home_head, &declared).await?;
+                    if home.declared_losses().is_empty() {
+                        home.leave_restoring();
+                    }
+                }
+                Err(error) if error.code == crate::errors::OWNER_UNREACHABLE => {
+                    tracing::warn!(code = %error.code.name, "The retained loss roster still needs an operator retry");
+                }
+                Err(error) => return Err(error),
+            }
+        }
+        let roster_pending = home.loss_roster_is_open();
+        if !roster_pending {
+            sharded.complete_owner_loss_seals(sealed).await?;
+        }
+        let resume_loss = !roster_pending && !home.declared_losses().is_empty();
         if resume_loss && let Some((marker, _)) = placement.xact_cutover()
             && home_head.meta.raised_floor().is_none_or(|floor| floor.position < marker.0)
         {
             return Err(crate::multi::xacts::cutover::in_flight("A pending loss predates completion of the Xact cutover floor"));
         }
-        if checked_cutover && !resume_loss {
+        if checked_cutover && !resume_loss && !roster_pending {
             let pin = self.floor_clamp(&home_head).await?.map(|clamp| Version(clamp.at));
             let pins = sharded.shard_pins().into_iter().map(|(_, at)| at);
             let oldest = pin.into_iter().chain(pins).min();
@@ -1844,6 +1926,9 @@ impl ShardedCore for WriterCore {
             if lost.contains(&database) {
                 continue;
             }
+            if sharded.own_ports.contains_key(&shard) {
+                continue;
+            }
             let sealed = if placement.has_fence_intent(shard, epoch) {
                 let log = databases.take_over(database).await?;
                 home.read_own_log(shard, Arc::clone(&log));
@@ -1858,54 +1943,11 @@ impl ShardedCore for WriterCore {
             if sharded.runs_elsewhere(&placement, shard) {
                 continue;
             }
-            let listed = home_head.catalog().shard_roots().iter().find(|root| root.shard == shard).cloned();
-            let head = match &listed {
-                Some(root) => home_head.shard_root_head(root).await?,
-                None => {
-                    let empty = rtdb_fold_persisted::catalog::roots::empty(self.options().database, self.catalogs());
-                    let catalog = empty.catalog().with_catalog_id(shard_catalog_id(home_head.catalog().database_id(), shard));
-                    empty.with_catalog(Arc::new(catalog))
-                }
-            };
-            let image = Arc::clone(head.catalog());
-            // SHARD-v2 R85: the owner's Total clearance image is installed from its admitted root before its tail replays, so
-            // every owner edit the replay folds advances the exact image at the root's placement, which each `Place` of the
-            // tail then re-seats (`TransactState::fold_place`).
-            let head = rtdb_tx::typed::derive::TypedProjections.restore_owner_total_clearance(&head, &self.buffers(), &self.options().memory, shard).await?;
-            let frontier = listed.as_ref().map_or(Version(0), |root| root.frontier);
             let log = match sealed {
                 Some(log) => log,
                 None => databases.take_over(database).await?,
             };
-            let trim_floor = databases.retained_floor(database).await?;
-            let frames = own_tail(log.as_ref(), shard, frontier, Version(u64::MAX)).await?;
-            let globals_through = home.stream_head(ShardId::HOME).unwrap_or(Version(0));
-            let globals = super::topology::global_records(sharded.log.as_ref(), frontier, globals_through).await?;
-            let port = Arc::new(OwnLogPort::new(shard, Arc::clone(&home), Arc::clone(&databases), database, log));
-            let durable = TransactState::new(head, Arc::clone(&self.options().memory));
-            let parts = sharded.own_parts(shard, epoch, durable, frontier, &port)?;
-            let mut writer = ShardWriter::new(parts)?.with_scope_dues(sharded.scope_dues.clone());
-            *writer.reader().lock_trim().await = trim_floor;
-            let covers_own_log = listed.as_ref().is_some_and(|root| writer.note_listed_root(root, since));
-            writer.replay_stream(&frames, globals, globals_through).await?;
-            home.raise_time(writer.head().cut().system_time);
-            home.raise_commit_ts(writer.head().meta.census_fold().moment_time());
-            home.resumed_own(shard, writer.stream_through());
-            writer.arm_folded_scope_jobs().await?;
-            // A root above the shard's `Stream` covers frames of its own log, through a position of that log; one at or below
-            // it names a position of home's log, which the own log's account does not count.
-            if let Some(root) = listed {
-                if covers_own_log {
-                    sharded.gate_of(shard).rooted(&root);
-                }
-                // The root's own image, exactly: the base its next root's page delta is written against.
-                sharded.flush.rooted(shard, root.root, image);
-                sharded.roots.insert(shard, root);
-            }
-            // The shard's database was taken over and its writer opened under this home's epoch: it registered (SHARD-v2 §7).
-            home.registered(shard);
-            sharded.writers.insert(shard, writer);
-            sharded.own_ports.insert(shard, port);
+            sharded.open_independent_owner(home_head, shard, database, epoch, since, log).await?;
         }
         if let Err(error) = dispose_prepared(&home, databases.as_ref()).await {
             tracing::warn!(code = %error.code, database = %self.options().database,

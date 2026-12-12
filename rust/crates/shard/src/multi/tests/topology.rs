@@ -2397,7 +2397,7 @@ async fn a_declared_loss_pauses_writes_and_its_succession_moves_the_shard_to_its
     let (lost, successor) = (uuid::Uuid::from_u128(0x10), uuid::Uuid::from_u128(0x11));
     let c0 = database.home.stream_head(ShardId::HOME).unwrap_or(Version(0));
 
-    database.home.declare_owner_lost(ShardId(1), lost, successor, c0).await.expect("a declaration waits on no A20");
+    database.home.declare_owner_lost(ShardId(1), lost, successor, c0, None).await.expect("a declaration waits on no A20");
     assert_eq!(database.home.restoring_cut(), Some(c0), "a declared loss pauses writes above its bound");
     assert_eq!(own_port(&database, ShardId(1)).await.grant(ask(ShardId(1), 1, HOME_EPOCH)).await.map(drop).unwrap_err().code,
         crate::errors::RESTORING, "no grant during the pause");

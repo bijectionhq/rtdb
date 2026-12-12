@@ -33,7 +33,7 @@
       ],
       "note": "R87 X.26 and X.30 Z2",
       "require": {
-        "Home refuses to place a fence without the current epoch's durable intent": "fn fence\\([^\\n]*\\n[^}]*if placement\\.epoch\\(shard\\) != Some\\(epoch\\) \\|\\| !placement\\.has_fence_intent\\(shard, epoch\\) \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_log::errors::WRITER_FENCED,"
+        "Home refuses to place a fence without the current epoch's durable intent": "fn fence_owner\\([^\\n]*\\n[\\s\\S]*?if placement\\.epoch\\(shard\\) != Some\\(epoch\\) \\|\\| !placement\\.has_fence_intent\\(shard, epoch\\) \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_log::errors::WRITER_FENCED,"
       }
     },
     {

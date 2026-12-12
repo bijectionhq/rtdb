@@ -6,7 +6,7 @@
       ],
       "note": "R87 X.34.1 evidence admission",
       "require": {
-        "The complete batch checks evidence before its first bar": "(?m)for loss in losses \\{(?:(?!^        \\})[\\s\\S])*?loss\\.check_evidence\\(\\)\\?;\\s*owners\\.push\\(\\(loss, epoch\\)\\);\\s*\\}\\s*let mut barred[^\\n]*\\n\\s*for \\(loss, epoch\\) in owners \\{\\s*let lost = self\\.home\\.bar_owner_epoch\\(",
+        "The complete batch checks evidence before its first bar": "let planned = self\\.plan_owner_losses\\(&losses, &home_head, time\\)\\.await;[\\s\\S]*?\\.append_loss_roster\\(uuid::Uuid::new_v4\\(\\), planned\\)\\.await[\\s\\S]*?self\\.complete_loss_roster\\(roster, time, &mut owners\\)\\.await[\\s\\S]*?for loss in losses \\{[\\s\\S]*?loss\\.check_evidence\\(\\)\\?;[\\s\\S]*?owners\\.push\\(LossBatchOwner \\{[\\s\\S]*?self\\.home\\.bar_loss_owner\\(",
         "Insufficient distinct keepers refuse with UnprovenLoss": "if !self\\.evidence\\.has_quorum_loss\\(\\) \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_log::errors::UNPROVEN_LOSS,",
         "A statement over 4096 bytes refuses with the typed size limit": "const MAX_LOSS_STATEMENT_BYTES: usize = 4 \\* 1024;[\\s\\S]*?if self\\.evidence\\.statement\\.len\\(\\) > MAX_LOSS_STATEMENT_BYTES \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_log::errors::RECORD_TOO_LARGE,"
       }

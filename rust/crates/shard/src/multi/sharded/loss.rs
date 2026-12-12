@@ -38,7 +38,7 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_fold_persisted::{head::HeadState, history::DbHead};
-use rtdb_format::log_record::shard::ShardId;
+use rtdb_format::log_record::shard::{LossBatchOwner, LossDecision, LossRefutation, ShardId};
 use rtdb_history::lineage::Cause;
 use rtdb_tx::transact::TransactState;
 use rtdb_value::{coord::Version, error::{Anomaly, ConflictKind, Kind, Result}, timestamp::Timestamp};
@@ -48,7 +48,11 @@ use super::{OwnLogPort, ShardWriter, Sharded, invalid};
 use crate::HomeLog as _;
 use crate::multi::failover::driver::DETECTION_INTERVAL;
 use crate::multi::registered_roots::{RegisteredHomeRoot, RegisteredOwnerRoot, retired as retired_root};
-use crate::multi::loss::xacts::check_fixed_loss_floor;
+use crate::multi::{
+    home::loss_batch::{LossPhase, LossRoster},
+    loss::xacts::{check_fixed_loss_floor, preflight_owner_loss},
+    xacts::held::UnsettledHold,
+};
 use rtdb_fold_persisted::placed_roots::retained::RegisteredRetainedRoot;
 
 /// Where a lost owner's successor continues from (R60 L4, L8).
@@ -102,14 +106,17 @@ impl OwnerLoss {
 #[derive(Debug)]
 pub enum OwnerLossOutcome {
     Declared { successor: uuid::Uuid },
-    Refuted(Anomaly),
+    Refuted { cause: LossRefutation, error: Anomaly },
     Unreachable(Anomaly),
 }
 
 impl OwnerLossOutcome {
     fn refused(shard: ShardId, error: Anomaly) -> Self {
         if error.code == rtdb_log::errors::NOT_LOST || error.code.kind == Kind::Conflict(ConflictKind::LossRefuted) {
-            return Self::Refuted(error);
+            return Self::Refuted { cause: LossRefutation::Quorum, error };
+        }
+        if error.code == rtdb_log::errors::UNPROVEN_LOSS {
+            return Self::Refuted { cause: LossRefutation::EvidenceStale, error };
         }
         Self::Unreachable(Anomaly::from_code(crate::errors::OWNER_UNREACHABLE,
             "The owner's Keeper loss attempt did not settle; retry its declaration")
@@ -131,7 +138,7 @@ impl OwnerLossBatch {
             Some(OwnerLossOutcome::Declared { successor }) if successor == requested_successor => self.into_restore(),
             Some(OwnerLossOutcome::Declared { .. }) => Err(Anomaly::from_code(rtdb_log::errors::DATABASE_ENDED,
                 "The owner's database has ended with a different loss successor").with_context("shard", shard.0.into())),
-            Some(OwnerLossOutcome::Refuted(error) | OwnerLossOutcome::Unreachable(error)) => Err(error),
+            Some(OwnerLossOutcome::Refuted { error, .. } | OwnerLossOutcome::Unreachable(error)) => Err(error),
             None => Err(Anomaly::from_code(crate::errors::TOPOLOGY_INVALID,
                 "The loss receipt has no outcome for the requested owner").with_context("shard", shard.0.into())),
         }
@@ -142,17 +149,12 @@ impl OwnerLossBatch {
             return Ok(restored);
         }
         Err(self.owners.into_values().find_map(|outcome| match outcome {
-            OwnerLossOutcome::Refuted(error) | OwnerLossOutcome::Unreachable(error) => Some(error),
+            OwnerLossOutcome::Refuted { error, .. } | OwnerLossOutcome::Unreachable(error) => Some(error),
             OwnerLossOutcome::Declared { .. } => None,
         }).unwrap_or_else(|| Anomaly::from_code(crate::errors::TOPOLOGY_INVALID, "No owner is declared lost")))
     }
 }
 
-struct PlannedOwnerLoss {
-    request: OwnerLoss,
-    lost: uuid::Uuid,
-    c0: Version,
-}
 
 /// A checked irreversible Keeper decision, whether or not Home recorded its declaration yet.
 pub(super) struct SealedOwnerLoss {
@@ -176,6 +178,9 @@ impl Sharded {
         let mut sealed = Vec::new();
         for (shard, stream) in placement.independent_streams() {
             let lost = stream.database();
+            if placement.epoch(shard).is_some_and(|epoch| self.home.loss_roster_owns(shard, epoch)) {
+                continue;
+            }
             if !placement.epoch(shard).is_some_and(|epoch| placement.has_fence_intent(shard, epoch))
                 || declared.iter().any(|&(owner, database, ..)| owner == shard && database == lost)
             {
@@ -202,7 +207,7 @@ impl Sharded {
         for SealedOwnerLoss { shard, lost, successor } in sealed {
             let result = async {
                 let c0 = self.preflight_owner_bound(&home_head, shard, None).await?;
-                self.home.declare_owner_lost(shard, lost, successor, c0).await
+                self.home.declare_owner_lost(shard, lost, successor, c0, None).await
             };
             if let Err(error) = result.await {
                 unfinished.get_or_insert(error);
@@ -249,22 +254,33 @@ impl Sharded {
         &mut self, context: RestoreContext, losses: Vec<OwnerLoss>, time: Option<Timestamp>,
     ) -> Result<OwnerLossBatch> {
         self.invalidate_first_split_scan().await;
+        let mut owners = BTreeMap::new();
+        let recovered = self.home.recover_loss_roster().await?;
         let already_paused = self.home.restoring_cut().is_some();
+        let home_head = self.home_head().ok_or_else(|| invalid("Home's writer runs while shards do"))?;
+        check_loss_floors(&home_head, None, None, time)?;
         self.home.enter_restoring(Version(u64::MAX));
         self.resume();
-        let sealed = self.scan_undeclared_owner_losses().await?;
-        self.complete_owner_loss_seals(sealed).await?;
-        let recovered: BTreeMap<_, _> = self.home.declared_losses().into_iter().map(|(shard, _, successor, ..)| (shard, successor)).collect();
-        let mut owners = BTreeMap::new();
-        let losses: Vec<_> = losses.into_iter().filter(|loss| {
-            if let Some(&successor) = recovered.get(&loss.shard) {
-                owners.insert(loss.shard, OwnerLossOutcome::Declared { successor });
-                false
-            } else {
-                true
+        if let Some(roster) = recovered {
+            if let Err(error) = self.complete_loss_roster(roster, time, &mut owners).await {
+                return Ok(OwnerLossBatch { owners, restoration: Err(error) });
             }
-        }).collect();
-        let planned = self.plan_owner_losses(&losses, time).await;
+        } else {
+            // Complete any legacy, unbatched Keeper seal before starting a new roster.
+            let sealed = self.scan_undeclared_owner_losses().await?;
+            self.complete_owner_loss_seals(sealed).await?;
+        }
+        for (shard, _, successor, ..) in self.home.declared_losses() {
+            owners.insert(shard, OwnerLossOutcome::Declared { successor });
+        }
+        let losses: Vec<_> = losses.into_iter().filter(|loss| !owners.contains_key(&loss.shard)).collect();
+        if losses.is_empty() && owners.is_empty() {
+            if !already_paused {
+                self.home.leave_restoring();
+            }
+            return Err(invalid("No owner is declared lost"));
+        }
+        let planned = self.plan_owner_losses(&losses, &home_head, time).await;
         let planned = match planned {
             Ok(planned) => planned,
             Err(error) => {
@@ -274,26 +290,24 @@ impl Sharded {
                 return Err(error);
             }
         };
-
-        let mut unfinished = None;
-        for PlannedOwnerLoss { request: loss, lost, c0 } in planned {
-            let outcome = match self.own.declare_lost(lost, loss.successor, loss.evidence).await {
-                Ok(()) => {
-                    if let Err(error) = self.home.declare_owner_lost(loss.shard, lost, loss.successor, c0).await {
-                        unfinished.get_or_insert(error);
+        if !planned.is_empty() {
+            let roster = match self.home.append_loss_roster(uuid::Uuid::new_v4(), planned).await {
+                Ok(roster) => roster,
+                Err(error) if error.code == rtdb_log::errors::WRITER_FENCED => {
+                    self.home.release_loss_roster();
+                    if !already_paused && self.home.declared_losses().is_empty() {
+                        self.home.leave_restoring();
                     }
-                    OwnerLossOutcome::Declared { successor: loss.successor }
+                    return Err(error);
                 }
-                Err(error) => OwnerLossOutcome::refused(loss.shard, error),
+                Err(error) => return Err(error),
             };
-            owners.insert(loss.shard, outcome);
-        }
-        let restoration = if let Some(error) = unfinished {
-            Err(error)
-        } else if self.home.declared_losses().is_empty() {
-            if !already_paused {
-                self.home.leave_restoring();
+            if let Err(error) = self.complete_loss_roster(roster, time, &mut owners).await {
+                return Ok(OwnerLossBatch { owners, restoration: Err(error) });
             }
+        }
+        let restoration = if self.home.declared_losses().is_empty() {
+            self.home.leave_restoring();
             Ok(None)
         } else {
             self.lose_declared(&context, time).await.map(Some)
@@ -302,11 +316,8 @@ impl Sharded {
     }
 
     async fn plan_owner_losses(
-        &self, losses: &[OwnerLoss], time: Option<Timestamp>,
-    ) -> Result<Vec<PlannedOwnerLoss>> {
-        if losses.is_empty() && self.home.declared_losses().is_empty() {
-            return Err(Anomaly::from_code(crate::errors::TOPOLOGY_INVALID, "No owner is declared lost"));
-        }
+        &self, losses: &[OwnerLoss], home: &HeadState, time: Option<Timestamp>,
+    ) -> Result<Vec<LossBatchOwner>> {
         let placement = self.home.placement();
         let mut owners = Vec::with_capacity(losses.len());
         let mut seen = BTreeSet::new();
@@ -327,25 +338,199 @@ impl Sharded {
                     .with_context("shard", loss.shard.0.into()));
             }
             loss.check_evidence()?;
-            owners.push((loss, epoch));
+            // Reject an inadmissible requested bound before it can create an open roster.
+            // After the bars, the same floor is checked again with the settled round.
+            self.preflight_owner_bound(home, loss.shard, time).await?;
+            owners.push(LossBatchOwner {
+                shard: loss.shard, epoch, successor: loss.successor,
+                keepers: loss.evidence.keepers.iter().map(|keeper| keeper.0).collect(),
+                statement: loss.evidence.statement.to_vec(),
+            });
         }
-        let mut barred = Vec::with_capacity(owners.len());
-        for (loss, epoch) in owners {
-            let lost = self.home.bar_owner_epoch(loss.shard, epoch).await?;
-            barred.push((loss, lost));
-        }
-        let accounted: BTreeSet<_> = barred.iter().map(|(loss, _)| loss.shard)
-            .chain(self.home.declared_losses().into_iter().map(|(shard, ..)| shard)).collect();
-        self.home.await_loss_registration(&accounted, DETECTION_INTERVAL).await?;
+        Ok(owners)
+    }
 
+    pub(super) async fn complete_loss_roster(
+        &mut self, roster: LossRoster, time: Option<Timestamp>, receipts: &mut BTreeMap<ShardId, OwnerLossOutcome>,
+    ) -> Result<()> {
         let home_head = self.home_head().ok_or_else(|| invalid("Home's writer runs while shards do"))?;
-        let mut planned = Vec::with_capacity(barred.len());
-        check_loss_floors(&home_head, None, None, time)?;
-        for (loss, lost) in barred {
-            let c0 = self.preflight_owner_bound(&home_head, loss.shard, time).await?;
-            planned.push(PlannedOwnerLoss { request: loss.clone(), lost, c0 });
+        let mut barred = BTreeMap::new();
+        for owner in roster.owners.values() {
+            let request = &owner.request;
+            if owner.phase == LossPhase::Proposed {
+                self.home.bar_loss_owner(request.shard, request.epoch, roster.batch).await?;
+            }
+            if matches!(owner.phase, LossPhase::Proposed | LossPhase::Barred) {
+                barred.insert(request.shard, request.epoch);
+            }
         }
-        Ok(planned)
+        let mut lost: BTreeSet<_> = self.home.declared_losses().into_iter().map(|(shard, ..)| shard).collect();
+        let excluded = roster.owners.iter().filter_map(|(&shard, owner)| {
+            (!matches!(owner.phase, LossPhase::Finished(LossDecision::Refuted(_)))).then_some(shard)
+        }).chain(lost.iter().copied()).collect();
+        let reports = futures::future::join_all(barred.keys().filter_map(|shard| self.own_ports.get(shard))
+            .map(|port| port.report_barred_loss_evidence(&self.home)));
+        let wait = self.home.await_loss_roster_registration(&excluded, &barred, DETECTION_INTERVAL);
+        let (ready, _) = tokio::join!(wait, tokio::time::timeout(DETECTION_INTERVAL, reports));
+        ready?;
+        check_loss_floors(&home_head, None, None, time)?;
+        let potential_losses = lost.iter().copied().chain(roster.owners.iter().filter_map(|(&shard, owner)| {
+            (!matches!(owner.phase, LossPhase::Decided(LossDecision::Refuted(_)) | LossPhase::Finished(LossDecision::Refuted(_))))
+                .then_some(shard)
+        })).collect();
+        for shard in barred.keys().copied() {
+            let recovery = self.preflight_owner_bound(&home_head, shard, time).await?;
+            preflight_owner_loss(&potential_losses, recovery, time, home_head.meta.raised_floor(),
+                [], self.home.loss_holder_debt())?;
+        }
+
+        let placement = self.home.placement();
+        let mut sealed = Vec::new();
+        let mut refuted = Vec::new();
+        let mut unfinished = None;
+        for owner in roster.owners.values() {
+            let LossBatchOwner { shard, epoch, successor, keepers, statement } = &owner.request;
+            let (shard, epoch, successor) = (*shard, *epoch, *successor);
+            let decision = match owner.phase {
+                LossPhase::Finished(LossDecision::Sealed) => {
+                    receipts.insert(shard, OwnerLossOutcome::Declared { successor });
+                    continue;
+                }
+                LossPhase::Finished(LossDecision::Refuted(cause)) => {
+                    receipts.insert(shard, recovered_refutation(cause));
+                    continue;
+                }
+                LossPhase::Decided(decision) => decision,
+                LossPhase::Proposed | LossPhase::Barred => {
+                    let database = roster_database(&placement, shard, epoch)?;
+                    let evidence = logkeeper_contract::LossEvidence {
+                        keepers: keepers.iter().copied().map(logkeeper_contract::KeeperId).collect(),
+                        statement: statement.clone().into(),
+                    };
+                    let outcome = match self.own.declare_lost(database, successor, evidence).await {
+                        Ok(()) => OwnerLossOutcome::Declared { successor },
+                        Err(error) => OwnerLossOutcome::refused(shard, error),
+                    };
+                    let decision = match &outcome {
+                        OwnerLossOutcome::Declared { .. } => Some(LossDecision::Sealed),
+                        OwnerLossOutcome::Refuted { cause, .. } => Some(LossDecision::Refuted(*cause)),
+                        OwnerLossOutcome::Unreachable(error) => {
+                            unfinished.get_or_insert_with(|| error.clone());
+                            None
+                        }
+                    };
+                    receipts.insert(shard, outcome);
+                    let Some(decision) = decision else { continue };
+                    if let Err(error) = self.home.record_loss_decision(roster.batch, shard, decision).await {
+                        unfinished.get_or_insert(error);
+                        continue;
+                    }
+                    decision
+                }
+            };
+            let database = roster_database(&placement, shard, epoch)?;
+            match decision {
+                LossDecision::Sealed => {
+                    receipts.entry(shard).or_insert(OwnerLossOutcome::Declared { successor });
+                    lost.insert(shard);
+                    sealed.push(SealedOwnerLoss { shard, lost: database, successor });
+                }
+                LossDecision::Refuted(cause) => {
+                    receipts.entry(shard).or_insert_with(|| recovered_refutation(cause));
+                    refuted.push((shard, epoch, database));
+                }
+            }
+        }
+        if let Some(error) = unfinished {
+            return Err(error);
+        }
+
+        let mut evidence = Vec::new();
+        let mut fenced = Vec::new();
+        for (shard, epoch, database) in refuted {
+            let log = self.own.take_over(database).await.map_err(|error| {
+                loss_evidence_unavailable(shard, error)
+            })?;
+            let held = match self.home.loss_registration_evidence(shard, epoch) {
+                Some(held) => held,
+                None => self.read_fenced_loss_evidence(shard, log.as_ref()).await
+                    .map_err(|error| loss_evidence_unavailable(shard, error))?,
+            };
+            evidence.extend(held.map(|hold| (shard, hold)));
+            fenced.push((shard, epoch, database, log));
+        }
+        if !sealed.is_empty() {
+            evidence.extend(self.read_surviving_loss_evidence(&placement, &lost, &fenced).await?);
+        }
+        let mut declarations = Vec::new();
+        for seal in sealed {
+            let recovery = self.preflight_owner_bound(&home_head, seal.shard, time).await?;
+            let c0 = preflight_owner_loss(
+                &lost, recovery, time, home_head.meta.raised_floor(), evidence.iter().copied(), self.home.loss_holder_debt(),
+            )?;
+            let c0 = self.home.snap_ties(c0);
+            check_loss_floors(&home_head, Some(c0), Some(c0), time)?;
+            declarations.push((seal, c0));
+        }
+        for (seal, c0) in declarations {
+            self.home.declare_owner_lost(seal.shard, seal.lost, seal.successor, c0, Some(roster.batch)).await?;
+        }
+        for (shard, epoch, database, log) in fenced {
+            self.reseat_loss_survivor(roster.batch, shard, epoch, database, log).await?;
+        }
+        self.home.release_loss_roster();
+        Ok(())
+    }
+
+    async fn read_fenced_loss_evidence(&self, shard: ShardId, log: &dyn crate::HomeLog) -> Result<Option<UnsettledHold>> {
+        let end = log.settled_end().await?;
+        let frames = log.stream_end_at(shard, Version(0), end).await?;
+        UnsettledHold::recover(shard, &frames, self.home.placement().mark_fold_state().undone())
+    }
+
+    async fn read_surviving_loss_evidence(
+        &self, placement: &rtdb_fold_persisted::history::ShardPlacement, lost: &BTreeSet<ShardId>,
+        refuted: &[(ShardId, u64, uuid::Uuid, Arc<dyn crate::HomeLog>)],
+    ) -> Result<Vec<(ShardId, UnsettledHold)>> {
+        let mut held = Vec::new();
+        let frames = self.log.stream_end(ShardId::HOME, Version(0)).await?;
+        let undone = placement.mark_fold_state().undone();
+        held.extend(UnsettledHold::recover(ShardId::HOME, &frames, undone)?.map(|hold| (ShardId::HOME, hold)));
+        for shard in placement.shards().filter(|shard| *shard != ShardId::HOME) {
+            if lost.contains(&shard) || refuted.iter().any(|(at, ..)| *at == shard) {
+                continue;
+            }
+            let reader: Arc<dyn crate::HomeLog> = match placement.stream_of(shard) {
+                Some(stream) => self.own.reader(stream.database()).await
+                    .map_err(|error| loss_evidence_unavailable(shard, error))?,
+                None => self.log.clone(),
+            };
+            let frames = reader.stream_end(shard, Version(0)).await
+                .map_err(|error| loss_evidence_unavailable(shard, error))?;
+            held.extend(UnsettledHold::recover(shard, &frames, undone)?.map(|hold| (shard, hold)));
+        }
+        Ok(held)
+    }
+
+    async fn reseat_loss_survivor(
+        &mut self, batch: uuid::Uuid, shard: ShardId, epoch: u64, database: uuid::Uuid, log: Arc<dyn crate::HomeLog>,
+    ) -> Result<()> {
+        let placement = self.home.placement();
+        self.home.read_own_log(shard, Arc::clone(&log));
+        let seat = placement.seat_of(shard).or(self.node.as_deref()).map(str::to_owned);
+        let next = self.home.fence_loss_survivor(shard, epoch, seat, batch).await?;
+        if !self.runs_elsewhere(&self.home.placement(), shard) {
+            if let Some(lane) = self.lanes.remove(&shard) {
+                let (_, queue) = lane.rest().await?;
+                self.queues.insert(shard, queue);
+            }
+            self.writers.remove(&shard);
+            self.own_ports.remove(&shard);
+            let home_head = self.home_head().ok_or_else(|| invalid("Home's writer runs while shards do"))?;
+            let since = placement.stream_of(shard).map_or(Version(0), |stream| Version(stream.since));
+            self.open_independent_owner(&home_head, shard, database, next, since, log).await?;
+        }
+        self.home.successor_registered(shard)
     }
 
     async fn preflight_owner_bound(&self, home_head: &HeadState, shard: ShardId, time: Option<Timestamp>) -> Result<Version> {
@@ -659,6 +844,31 @@ impl Sharded {
     }
 }
 
+fn roster_database(
+    placement: &rtdb_fold_persisted::history::ShardPlacement, shard: ShardId, epoch: u64,
+) -> Result<uuid::Uuid> {
+    placement.stream_of(shard).filter(|_| placement.epoch(shard) == Some(epoch)).map(|stream| stream.database())
+        .ok_or_else(|| Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED,
+            "An unfinished loss roster must name the current independent owner epoch"))
+}
+
+fn loss_evidence_unavailable(shard: ShardId, error: Anomaly) -> Anomaly {
+    if error.code == rtdb_log::errors::LOG_CORRUPTED {
+        return error;
+    }
+    Anomaly::from_code(crate::errors::OWNER_UNREACHABLE, "The loss is waiting for the owner's fenced evidence")
+        .with_context("shard", shard.0.into()).with_context("cause", error.code.name.into())
+}
+
+fn recovered_refutation(cause: LossRefutation) -> OwnerLossOutcome {
+    let error = match cause {
+        LossRefutation::Quorum => Anomaly::from_code(rtdb_log::errors::NOT_LOST, "A quorum refuted the owner loss"),
+        LossRefutation::EvidenceStale => Anomaly::from_code(rtdb_log::errors::UNPROVEN_LOSS,
+            "The roster evidence did not cover the current owner head"),
+    };
+    OwnerLossOutcome::Refuted { cause, error }
+}
+
 fn check_loss_floors(home: &HeadState, bound: Option<Version>, snapped: Option<Version>, joined_time: Option<Timestamp>) -> Result<()> {
     if let Some((marker, _)) = home.meta.shard_placement().xact_cutover() {
         let floor = home.meta.raised_floor().filter(|floor| floor.position >= marker.0)
@@ -711,7 +921,7 @@ mod tenure_fences {
             restoration: Err(Anomaly::from_code(crate::errors::OWNER_UNREACHABLE, "A surviving owner has not settled")),
         };
         assert!(matches!(batch.owners[&ShardId(1)], OwnerLossOutcome::Declared { successor: at } if at == successor));
-        assert!(matches!(&batch.owners[&refuted], OwnerLossOutcome::Refuted(error) if error.code == loss_refuted));
+        assert!(matches!(&batch.owners[&refuted], OwnerLossOutcome::Refuted { error, .. } if error.code == loss_refuted));
         assert!(matches!(&batch.owners[&unreachable], OwnerLossOutcome::Unreachable(error) if error.code == crate::errors::OWNER_UNREACHABLE));
         assert_eq!(batch.restoration.unwrap_err().code, crate::errors::OWNER_UNREACHABLE);
     }
@@ -721,9 +931,41 @@ mod tenure_fences {
         let shard = ShardId(2);
         let refusal = rtdb_log::write_anomaly(logkeeper_contract::WriteError::Definite(logkeeper_contract::Refusal::NotLost));
         assert!(matches!(OwnerLossOutcome::refused(shard, refusal),
-            OwnerLossOutcome::Refuted(error) if error.code == rtdb_log::errors::NOT_LOST));
+            OwnerLossOutcome::Refuted { error, .. } if error.code == rtdb_log::errors::NOT_LOST));
         let wrong_members = Anomaly::from_code(rtdb_log::errors::UNPROVEN_LOSS, "The evidence names other keepers");
-        assert!(matches!(OwnerLossOutcome::refused(shard, wrong_members), OwnerLossOutcome::Unreachable(_)));
+        assert!(matches!(OwnerLossOutcome::refused(shard, wrong_members),
+            OwnerLossOutcome::Refuted { cause: LossRefutation::EvidenceStale, .. }));
+    }
+
+    #[tokio::test]
+    async fn loss_roster_fenced_read_keeps_a_held_before_a_later_terminal() -> Result<()> {
+        use crate::{LoggedFrame, MemoryHomeLog, HomeLog};
+        use logkeeper_contract::Lsn;
+        use rtdb_format::log_record::{Record, shard::{CopyKind, ShardRecord}};
+        use rtdb_history::frame_header::{FrameCoordinates, FrameStream};
+
+        let holder = ShardId(2);
+        let coordinator = ShardId(1);
+        let stream = FrameStream::Shard { shard: std::num::NonZeroU32::new(holder.0).unwrap(), epoch: 1, home_epoch: 2 };
+        let log = MemoryHomeLog::starting_at(Lsn(10));
+        log.append(vec![
+            LoggedFrame::record(FrameCoordinates { stream, offset: 1, ordinal: 0 }, Record::Shard(ShardRecord::Held {
+                v: 12, coordinator, coordinator_epoch: 1, transaction: [6; 32], terminal_at: 14, terminal_time: Timestamp(20),
+            })),
+            LoggedFrame::record(FrameCoordinates { stream, offset: 3, ordinal: 0 }, Record::Shard(ShardRecord::Copy {
+                v: 12, kind: CopyKind::Refuse,
+            })),
+        ]).await?;
+        let fenced = log.stream_end_at(holder, Version(0), Lsn(10)).await?;
+        let all = log.stream_end(holder, Version(0)).await?;
+        let held = UnsettledHold::recover(holder, &fenced, &[])?.unwrap();
+        assert_eq!(UnsettledHold::recover(holder, &all, &[])?, None);
+        let lost = BTreeSet::from([coordinator]);
+        let c0 = preflight_owner_loss(&lost, Version(15), None, None, [(holder, held)], [])?;
+        assert_eq!(c0, Version(11));
+        let restored = rtdb_history::mark_fold::UndoneLeaf { cap_version: c0.0, marker_version: 16 };
+        assert_eq!(UnsettledHold::recover(holder, &fenced, &[restored])?, None);
+        Ok(())
     }
 
     #[test]
@@ -869,7 +1111,7 @@ mod tenure_fences {
         assert_eq!(error.code, expected);
         let sharded = core.sharded().unwrap();
         let placement = sharded.home.placement();
-        assert!(placement.has_fence_intent(shard, placement.epoch(shard).unwrap()));
+        assert!(!placement.has_fence_intent(shard, placement.epoch(shard).unwrap()));
         assert_eq!(sharded.home.restoring_cut(), None);
         assert_eq!(database.sealed_loss_successor(owner).await.unwrap(), None);
     }

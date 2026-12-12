@@ -1272,8 +1272,8 @@ class ShellTests(unittest.TestCase):
              'if !Arc::ptr_eq(&home.endpoint, endpoint) {',
              ('if false {',)),
             ('T1 local registration takes the owner append boundary before attaching its reader',
-             'let _appending = self.appending.lock().await;\n        home.attach_trim_storage(Arc::clone(&self.databases));',
-             ('home.attach_trim_storage(Arc::clone(&self.databases));',)),
+             'let _appending = self.appending.lock().await;\n        self.log().settled_end().await?;\n        home.attach_trim_storage(Arc::clone(&self.databases));',
+             ('self.log().settled_end().await?;\n        home.attach_trim_storage(Arc::clone(&self.databases));',)),
             ('T1 remote registration takes the owner append boundary before attaching its reader',
              'pub async fn follow_remote(&self, home: Arc<dyn HomeSide>) -> Result<()> {\n        let _appending = self.appending.lock().await;',
              ('pub async fn follow_remote(&self, home: Arc<dyn HomeSide>) -> Result<()> {',)),
@@ -6081,7 +6081,7 @@ class ShellTests(unittest.TestCase):
             ("c_s is the line's head where the issued bound is at or below the durable frontier, else that frontier (SHARD-v2 R60 §1, F1)",
              "Some(issued) if issued <= frontier => Ok(None),", ("Some(issued) if issued >= frontier => Ok(None),",)),
             ("every lost head is sealed and every successor born before home declares the loss (SHARD-v2 R60 L1)",
-             "let outcome = match self.own.declare_lost(lost, loss.successor, loss.evidence).await {", ("let outcome = match Ok::<(), Anomaly>(()) {",)),
+             "let outcome = match self.own.declare_lost(database, successor, evidence).await {", ("let outcome = match Ok::<(), Anomaly>(()) {",)),
             ("c0 is the lowest bound, snapped below the ties home's ledger holds (SHARD-v2 R60 L1, RC6)",
              "self.home.snap_ties(bound)", ("bound",)),
             ("c0 is the lowest bound, snapped below the ties home's ledger holds (SHARD-v2 R60 L1, RC6)",
@@ -6111,10 +6111,10 @@ class ShellTests(unittest.TestCase):
             ("every restore of shards writes its causes and the owners it undid beside its Restored (SHARD-v2 R60 S7)",
              "            Framed::encode(&cause)?.into_untyped(),\n", ("",)),
             ("a restore of shards and an owner's loss publish the restore marker of home's Restored, as one log's restore does (round 54)",
-             "                publish_marker(self, restored).await?;",
+             "                restore::publish_marker(self, restored).await?;",
              ("",)),
             ("a restore of shards and an owner's loss publish the restore marker of home's Restored, as one log's restore does (round 54)",
-             "        let restored = self.sharded_or_refuse()?.restore_to_time(context, time, keep_undone).await?;\n        publish_marker(self, &restored).await?;",
+             "        let restored = self.sharded_or_refuse()?.restore_to_time(context, time, keep_undone).await?;\n        restore::publish_marker(self, &restored).await?;",
              ("        let restored = self.sharded_or_refuse()?.restore_to_time(context, time, keep_undone).await?;",)),
         ):
             self.check_rejected_replacements(shell, law, original, replacements)
@@ -12784,7 +12784,7 @@ class ShellTests(unittest.TestCase):
              "frame.version <= through).collect()", "frame.version >= through).collect()"),
             (wake, "None => databases.take_over(database).await?,", "None => databases.reader(database).await?,"),
             ("the woken writer replays its stream with the global records, and home learns the replayed head",
-             "            home.resumed_own(shard, writer.stream_through());\n", ""),
+             "        home.resumed_own(shard, writer.stream_through());\n", ""),
             ("the woken writer replays its stream with the global records, and home learns the replayed head",
              "home.resumed_own(shard, writer.stream_through());", "home.resumed_own(shard, Version(u64::MAX));"),
             ("an own log is trimmed only after the root of roots listing its root is published", published,
@@ -13395,7 +13395,7 @@ class ShellTests(unittest.TestCase):
             ("a writer's own frames pass the ledger's admission; only home's frames on a participant's behalf skip it",
              "state.xacts.admit(batch.shard, batch.epoch, frame.version, &frame.record)", "{ let _ = frame; Ok(()) }"),
             ("a fence installs the fenced coordinator's end under the new epoch once its Place committed",
-             "self.install_end(shard, next).await?;", ""),
+             "if batch.is_none() {\n            self.install_end(shard, next).await?;\n        }", ""),
             ("a resumed home rebuilds its ledger from the log's cross-shard records in version order",
              "resume.xacts = XactLedger::resumed(&cross, &predicted, scoped);", "resume.xacts = XactLedger::default();"),
             ("an idle participant folds what home appended on its behalf",
@@ -13633,7 +13633,7 @@ class ShellTests(unittest.TestCase):
              "home.registered(self.shard, Some(received_through)).await", "Ok(())"),
             (fails_over, "home.successor_registered(shard)?;", ""),
             (lands_first, "if owing.owes && batch.home_epoch >= home.home_epoch().await? {", "if owing.owes {"),
-            (wakes, "home.registered(shard);\n            sharded.writers.insert(shard, writer);", "sharded.writers.insert(shard, writer);"),
+            (wakes, "home.registered(shard);\n        self.writers.insert(shard, writer);", "self.writers.insert(shard, writer);"),
             (arms, ".filter(|version| *version > installed) {", ".filter(|version| *version > Version(u64::MAX)) {"),
             (arms, "armed.insert(version, Reach::Visible);\n            lost_globals.insert(version, LostGlobal { after: installed, placed_tables: None });", "lost_globals.insert(version, LostGlobal { after: installed, placed_tables: None });"),
             (arms, "lost_globals.insert(version, LostGlobal { after: installed, placed_tables: None });\n        }\n        let takeover", "}\n        let takeover"),
@@ -26357,7 +26357,7 @@ class ShellTests(unittest.TestCase):
             ("an entry of a table placed at Home stays with home (R85)",
              "if snapshot.placement(&key.table).is_home() { RowCell::Home }", ("if false { RowCell::Home }",)),
             ("an owner's clearance image is installed from its root before its tail replays (R85)",
-             "let head = rtdb_tx::typed::derive::TypedProjections.restore_owner_total_clearance(&head, &self.buffers(), &self.options().memory, shard).await?;",
+             "let head = rtdb_tx::typed::derive::TypedProjections.restore_owner_total_clearance(&head, self.factory.buffers(), &self.memory, shard).await?;",
              ("",)),
             ("clearance-only adoptions require publishing the receiver's signed sections (R85)",
              "|| floors || clearance || edep)", ("|| floors || edep)",)),
@@ -27823,7 +27823,7 @@ class ShellTests(unittest.TestCase):
         shell = "fence-intent-before-keeper-seal"
         for law, original, mutants in (
             ("Keeper takeover follows successful durable intent and the same placed database",
-             "self.append_control(Control::FenceIntent { shard, epoch, database: Some(database) }).await?;",
+             "self.append_control(Control::FenceIntent { shard, epoch, database: Some(database), batch }).await?;",
              ("drop(self.append_control(Control::FenceIntent { shard, epoch, database: Some(database) }));",)),
             ("Keeper takeover follows successful durable intent and the same placed database",
              "|| placement.stream_of(shard).map(|stream| stream.database()) != Some(database)",
@@ -27847,7 +27847,7 @@ class ShellTests(unittest.TestCase):
         shell = "home-log-owner-fence-intent"
         for law, original, mutants in (
             ("The home-log intent carries no independent target and checks the physical stream after durability",
-             "self.append_control(Control::FenceIntent { shard, epoch, database: None }).await?;",
+             "self.append_control(Control::FenceIntent { shard, epoch, database: None, batch: None }).await?;",
              ("let _ = (shard, epoch);",)),
             ("The home-log intent carries no independent target and checks the physical stream after durability",
              "if !placement.has_fence_intent(shard, epoch) || placement.stream_of(shard).is_some() {",
@@ -28122,12 +28122,12 @@ class ShellTests(unittest.TestCase):
         for law, original, mutant in (
             ("Loss pauses new grants and starts lanes before preflight", pause, "self.resume();"),
             ("Loss bars each epoch before waiting for survivors and checking the retained floor",
-             "let lost = self.home.bar_owner_epoch(loss.shard, epoch).await?;",
-             "let lost = placement.stream_of(loss.shard).unwrap().database();"),
+             "self.home.bar_loss_owner(request.shard, request.epoch, roster.batch).await?;",
+             "let _ = request;"),
             ("Loss bars each epoch before waiting for survivors and checking the retained floor",
-             "self.home.await_loss_registration(&accounted, DETECTION_INTERVAL).await?;",
-             "let _ = accounted;"),
-            ("A failed preflight releases only its own pause", "if !already_paused {", "if true {"),
+             "self.home.await_loss_roster_registration(&excluded, &barred, DETECTION_INTERVAL);",
+             "async {};"),
+            ("A failed preflight releases only its own pause", "if !already_paused && self.home.declared_losses().is_empty() {\n                    self.home.leave_restoring();\n                }\n                return Err(error);\n            }\n        };", "return Err(error);\n            }\n        };"),
             ("A sealed owner can no longer block a surviving lane's rest",
              "self.lanes.remove(shard);", "let _ = shard;"),
         ):
@@ -28273,9 +28273,9 @@ class ShellTests(unittest.TestCase):
         shell = "loss-batch-per-owner"
         for law, original, mutant in (
             ("An owner refusal is collected and the remaining seals are attempted",
-             "Err(error) => OwnerLossOutcome::refused(loss.shard, error),", "Err(error) => return Err(error),"),
+             "Err(error) => OwnerLossOutcome::refused(shard, error),", "Err(error) => return Err(error),"),
             ("A sealed owner is reported even if Home has to retry the declaration",
-             "unfinished.get_or_insert(error);", "return Err(error);"),
+             "receipts.insert(shard, outcome);", "drop(outcome);"),
             ("The receipt carries the sealed owners even while restore is incomplete",
              "Ok(OwnerLossBatch { owners, restoration })", "restoration.map(drop)"),
             ("Home completes sealed losses before installing the client runtime",
@@ -28285,7 +28285,7 @@ class ShellTests(unittest.TestCase):
             ("The owner opener does not take over a checked lost database",
              "if lost.contains(&database) {", "if false {"),
             ("Home cannot trim the source declarations of the pending restore",
-             "|sharded| !sharded.home.declared_losses().is_empty()", "|_| false"),
+             "sharded.home.loss_roster_is_open() || !sharded.home.declared_losses().is_empty()", "false"),
             ("Single-owner success requires the named owner's sealed successor",
              "if successor == requested_successor => self.into_restore()", "if successor != requested_successor => self.into_restore()"),
         ):
@@ -28300,6 +28300,50 @@ class ShellTests(unittest.TestCase):
             "let restored = batch.into_owner_restore(owner, successor.0)?;",
             ("let restored = batch.into_restore()?;",),
         )
+
+    def test_r87_loss_refuted_owner_held_evidence(self):
+        shell = "loss-refuted-owner-held-evidence"
+        for law, original, mutant in (
+            ("The bar admits Held evidence without registering an owner seat",
+             "state.registry.loss_evidence.insert(shard, (epoch, held));", "return Err(crate::stale(\"Barred\"));"),
+            ("A declaration waits for all Keeper outcomes and evidence",
+             "if let Some(error) = unfinished {\n            return Err(error);\n        }",
+             "drop(unfinished);"),
+            ("Only sealed owners enter the new loss set",
+             "refuted.push((shard, epoch, database));", "lost.insert(shard);\n                    refuted.push((shard, epoch, database));"),
+            ("Only a sealed owner contributes a c0",
+             "for seal in sealed {", "for seal in sealed.into_iter().chain(refuted_plans) {"),
+            ("A missing report is recovered through the installed fenced end",
+             "log.stream_end_at(shard, Version(0), end).await?", "log.stream_end(shard, Version(0)).await?"),
+            ("Wake completes the roster through the live loss gate",
+             "sharded.complete_loss_roster(roster, None, &mut BTreeMap::new()).await",
+             "Ok::<(), Anomaly>(())"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (mutant,))
+
+    def test_r87_loss_batch_roster(self):
+        shell = "loss-batch-roster"
+        for law, original, mutant in (
+            ("Live loss appends the roster before its gate bars any owner",
+             "self.home.append_loss_roster(uuid::Uuid::new_v4(), planned).await",
+             "self.bar_before_appending_roster(planned).await"),
+            ("Retry feeds the retained roster to the same loss gate",
+             "let recovered = self.home.recover_loss_roster().await?;", "let recovered = None;"),
+            ("Replay refuses a declaration before all roster outcomes are recorded",
+             "if !self.decided() {", "if false {"),
+            ("The seal uses the stored keepers and statement",
+             "statement: statement.clone().into(),", "statement: Default::default(),"),
+            ("Home records the result before completing a refuted fence",
+             "self.home.record_loss_decision(roster.batch, shard, decision).await",
+             "Ok::<(), Anomaly>(())"),
+            ("Retry uses recorded decisions and sends only undecided owners to Keeper",
+             "LossPhase::Decided(decision) => decision,\n                LossPhase::Proposed | LossPhase::Barred => {",
+             "LossPhase::Decided(_) | LossPhase::Proposed | LossPhase::Barred => {"),
+            ("UnprovenLoss decides the owner as refuted with stale evidence",
+             "return Self::Refuted { cause: LossRefutation::EvidenceStale, error };",
+             "return Self::Unreachable(error);"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (mutant,))
 
     def test_r87_owner_loss_resume_reads_the_checked_successor(self):
         self.check_rejected_replacements(

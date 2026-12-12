@@ -18,10 +18,10 @@
 
 use std::sync::Arc;
 
-use rtdb_format::log_record::{Record, shard::{AdoptedTail, ShardId, ShardRecord, XactOutcome}};
+use rtdb_format::log_record::{Record, shard::{AdoptedTail, LossBatchOwner, LossDecision, ShardId, ShardRecord, XactOutcome}};
 use rtdb_value::{coord::Version, error::{Anomaly, Result}};
 
-use super::{Bound, Home, HomeState, PendingGlobal};
+use super::{Bound, Home, HomeState, PendingGlobal, control::Control, loss_batch::LossRoster};
 
 /// What home holds of one declared loss until the `Restored` that ends it commits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -98,6 +98,61 @@ impl Home {
         Ok(())
     }
 
+    pub(in crate::multi) fn hold_loss_roster(&self, batch: uuid::Uuid, owners: impl Iterator<Item = (ShardId, u64)>) {
+        self.lock().loss_epochs = owners.map(|(shard, epoch)| (shard, (epoch, batch))).collect();
+    }
+
+    pub(in crate::multi) fn release_loss_roster(&self) {
+        let mut state = self.lock();
+        state.loss_epochs.clear();
+        state.loss_refuted_fences.clear();
+        state.registry.clear_loss_evidence();
+        drop(state);
+        self.globals_committed.send_modify(|count| *count = count.wrapping_add(1));
+    }
+
+    pub(in crate::multi) fn loss_roster_is_open(&self) -> bool {
+        !self.lock().loss_epochs.is_empty()
+    }
+
+    pub(in crate::multi) fn loss_roster_owns(&self, shard: ShardId, epoch: u64) -> bool {
+        self.lock().loss_epochs.get(&shard).is_some_and(|(at, _)| *at == epoch)
+    }
+
+    pub(in crate::multi) async fn recover_loss_roster(&self) -> Result<Option<LossRoster>> {
+        if self.placement().is_absent() {
+            return Ok(None);
+        }
+        let roster = LossRoster::replay(self.log.loss_roster_records().await?)?;
+        if let Some(roster) = &roster {
+            self.enter_restoring(Version(u64::MAX));
+            self.hold_loss_roster(roster.batch, roster.owners.values().map(|owner| (owner.request.shard, owner.request.epoch)));
+        } else {
+            self.release_loss_roster();
+        }
+        Ok(roster)
+    }
+
+    pub(in crate::multi) async fn append_loss_roster(
+        self: &Arc<Self>, batch: uuid::Uuid, owners: Vec<LossBatchOwner>,
+    ) -> Result<LossRoster> {
+        self.hold_loss_roster(batch, owners.iter().map(|owner| (owner.shard, owner.epoch)));
+        let record = ShardRecord::LossBatch { batch, owners: owners.clone() };
+        self.append_control(Control::LossBatch { batch, owners }).await?;
+        LossRoster::replay(vec![record])?.ok_or_else(|| Anomaly::from_code(
+            rtdb_log::errors::LOG_CORRUPTED, "The new loss roster could not be opened"))
+    }
+
+    pub(in crate::multi) async fn record_loss_decision(
+        self: &Arc<Self>, batch: uuid::Uuid, shard: ShardId, outcome: LossDecision,
+    ) -> Result<()> {
+        self.append_control(Control::LossOwnerDecided { batch, shard, outcome }).await.map(drop)
+    }
+
+    pub(in crate::multi) fn loss_holder_debt(&self) -> Vec<crate::multi::xacts::HolderDebt> {
+        self.lock().xacts.unsettled_holders().collect()
+    }
+
     /// The ledger includes the unsettled holders recovered from a resumed Home's owed Marks.
     pub(crate) fn first_unsettled_xact(&self) -> Option<(Version, ShardId)> {
         self.lock().xacts.unsettled_holders().next().map(|debt| (debt.v, debt.coordinator))
@@ -105,11 +160,13 @@ impl Home {
 
     /// Appends `ShardLossDeclared` for `shard`, whose stream lived in `lost` and continues in `successor`, with the bound `c0`
     /// (R60 L1). Home is *Restoring* from its landing. A repeat for the same shard lowers `c0` (L7).
-    pub async fn declare_owner_lost(self: &Arc<Self>, shard: ShardId, lost: uuid::Uuid, successor: uuid::Uuid, c0: Version) -> Result<Bound> {
+    pub async fn declare_owner_lost(
+        self: &Arc<Self>, shard: ShardId, lost: uuid::Uuid, successor: uuid::Uuid, c0: Version, batch: Option<uuid::Uuid>,
+    ) -> Result<Bound> {
         if shard == ShardId::HOME {
             return Err(Anomaly::from_code(crate::errors::TOPOLOGY_INVALID, "Home's own loss is declared on its database, not as an owner's"));
         }
-        let record = Record::Shard(ShardRecord::ShardLossDeclared { shard, lost, successor, c0: c0.0, batch: None });
+        let record = Record::Shard(ShardRecord::ShardLossDeclared { shard, lost, successor, c0: c0.0, batch });
         self.begin_record(record, rtdb_history::Entry::default(), true, false)?.commit().await
     }
 

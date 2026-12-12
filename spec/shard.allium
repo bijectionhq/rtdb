@@ -2230,6 +2230,22 @@ entity CheckedCutoverFloor {
 -- A lease and its renewal name the owner seat epoch, and cannot extend beyond the maximum from admission.
 -- A trim cannot advance beyond a retained read pin, and its registered intent bounds later lease admission.
 
+-- R87 X.32 LP-2 and X.34 require the complete roster on Home Control before its first loss FenceIntent.
+-- The bar accepts settled Held evidence without turning the old epoch into a registered seat or releasing its slots.
+-- The pre-seal round waits for every survivor and waits up to the detection interval for each barred report.
+-- An unanswered bar is evidence-pending, and Home checks the retained floor before asking Keeper to seal.
+-- Home records each definitive Keeper outcome before it uses that outcome for a declaration or completes a refuted owner's fence.
+-- The recorded result for stale Keeper membership evidence is Refuted with cause EvidenceStale.
+-- Only undecided owners are asked again, using the original evidence recorded in the roster.
+-- Every roster owner must have a definitive outcome before any sealed owner can be declared.
+-- A refuted owner contributes Held evidence through the bar or through the installed fenced end, including when its old seat never answered.
+-- The loss set used for c0 contains only sealed owners and earlier declarations.
+-- A refuted owner's plan contributes no bound, and its Held evidence can lower a sealed owner's bound.
+-- Every declaration is tagged with the roster, and Home retains that roster through its last declaration and refuted epoch replacement.
+-- After the replacement, the old epoch's slots are fenced past, and the Held is undone by the durable Restored interval.
+-- When any result or required evidence is unresolved, Home remains Restoring and retries the same gate on wake or operator retry.
+-- MOVED (loss-refuted-owner-held-evidence, loss-batch-roster): live and resumed declarations use one completeness gate.
+
 -- R87 X.29 uses the checked physical owner head to recover a sealed but undeclared loss.
 -- The read yields the sealed successor identity.
 -- A readable non-loss head yields no loss.

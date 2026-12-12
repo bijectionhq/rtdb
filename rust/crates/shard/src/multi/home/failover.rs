@@ -32,13 +32,13 @@
 //! A frame that fails a condition is void: its batch is refused definitely, its versions are released, and its shard
 //! re-admits the work at fresh versions.
 
-use std::{collections::BTreeSet, sync::Arc, time::Duration};
+use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
 
 use rtdb_format::log_record::{Record, shard::ShardId};
 use rtdb_value::{error::{Anomaly, Result}, coord::Version, timestamp::Timestamp};
 
 use crate::{FrameBatch, ShardFrame};
-use super::super::xacts::XactEnd;
+use super::super::xacts::{XactEnd, held::UnsettledHold};
 use super::{Home, HomeResume, HomeState, ShardPlacement};
 
 #[derive(Clone, Copy)]
@@ -52,11 +52,12 @@ pub(super) enum OwnerIntake {
 #[derive(Default)]
 pub(super) struct Registry {
     awaiting: BTreeSet<ShardId>,
+    loss_evidence: BTreeMap<ShardId, (u64, Option<UnsettledHold>)>,
 }
 
 impl Registry {
     /// The registry of a home that resumed with `shards` writing their own logs: a fresh home awaits none.
-    pub(super) fn seeded(shards: BTreeSet<ShardId>) -> Self { Self { awaiting: shards } }
+    pub(super) fn seeded(shards: BTreeSet<ShardId>) -> Self { Self { awaiting: shards, loss_evidence: BTreeMap::new() } }
 
     /// Whether some shard has not registered: home grants nothing.
     pub(super) fn holds(&self) -> bool { !self.awaiting.is_empty() }
@@ -70,6 +71,8 @@ impl Registry {
             !lost.contains(shard) || !placement.epoch(*shard).is_some_and(|epoch| placement.has_fence_intent(*shard, epoch))
         })
     }
+
+    pub(super) fn clear_loss_evidence(&mut self) { self.loss_evidence.clear(); }
 
     /// Records that `shard` registered. Returns whether it was awaited.
     pub(super) fn register(&mut self, shard: ShardId) -> bool { self.awaiting.remove(&shard) }
@@ -177,6 +180,9 @@ impl Home {
     pub(crate) async fn register_owner_ranges(
         self: &Arc<Self>, shard: ShardId, received_through: Option<Version>,
     ) -> Result<()> {
+        if self.register_barred_owner_evidence(shard).await? {
+            return Ok(());
+        }
         let Some(received) = received_through else {
             self.registered(shard);
             return Ok(());
@@ -196,8 +202,15 @@ impl Home {
         } else {
             Vec::new()
         };
+        if self.register_barred_owner_evidence(shard).await? {
+            return Ok(());
+        }
         let lead = {
             let mut state = self.lock();
+            let placement = state.meta.shard_placement();
+            if placement.epoch(shard).is_some_and(|epoch| placement.has_fence_intent(shard, epoch)) {
+                return Err(Anomaly::from_code(rtdb_log::errors::WRITER_FENCED, "The registering owner epoch is barred"));
+            }
             if !state.registry.register(shard) {
                 return Ok(());
             }
@@ -215,6 +228,40 @@ impl Home {
         self.globals_committed.send_modify(|count| *count = count.wrapping_add(1));
         self.lead_detached(lead);
         Ok(())
+    }
+
+    /// The caller holds its append boundary while Home reads back its registration answer.
+    /// The barred path records only Held evidence and never opens the seat's registry entry.
+    pub(in crate::multi) async fn register_barred_owner_evidence(&self, shard: ShardId) -> Result<bool> {
+        let (epoch, log, placement) = {
+            let state = self.lock();
+            let placement = state.meta.shard_placement();
+            let Some(epoch) = placement.epoch(shard).filter(|epoch| placement.has_fence_intent(shard, *epoch)) else {
+                return Ok(false);
+            };
+            if !state.loss_epochs.get(&shard).is_some_and(|(at, _)| *at == epoch) {
+                return Err(Anomaly::from_code(rtdb_log::errors::WRITER_FENCED, "The registering owner epoch is barred"));
+            }
+            let log = state.own.readers.get(&shard).cloned().ok_or_else(|| Anomaly::from_code(
+                rtdb_log::errors::LOG_UNAVAILABLE, "The barred owner's registration has no settled stream reader",
+            ))?;
+            (epoch, log, placement.clone())
+        };
+        let frames = log.stream_end(shard, Version(0)).await?;
+        let held = UnsettledHold::recover(shard, &frames, placement.mark_fold_state().undone())?;
+        let mut state = self.lock();
+        if state.meta.shard_placement().epoch(shard) == Some(epoch)
+            && state.loss_epochs.get(&shard).is_some_and(|(at, _)| *at == epoch)
+        {
+            state.registry.loss_evidence.insert(shard, (epoch, held));
+        }
+        drop(state);
+        self.globals_committed.send_modify(|count| *count = count.wrapping_add(1));
+        Ok(true)
+    }
+
+    pub(in crate::multi) fn loss_registration_evidence(&self, shard: ShardId, epoch: u64) -> Option<Option<UnsettledHold>> {
+        self.lock().registry.loss_evidence.get(&shard).filter(|(at, _)| *at == epoch).map(|(_, held)| *held)
     }
 
     /// Records that `shard`, a shard that writes its own log, registered this home's epoch: its port turned to this home.
@@ -312,6 +359,30 @@ impl Home {
                     .with_context("shard", shard.0.into())),
             },
         }
+    }
+
+    /// Waits for survivors and for evidence through every bar whose Keeper outcome is still needed.
+    /// An unanswered bar is evidence-pending, while a missing ordinary survivor remains a refusal.
+    pub(in crate::multi) async fn await_loss_roster_registration(
+        &self, excluded: &BTreeSet<ShardId>, barred: &BTreeMap<ShardId, u64>, detection: Duration,
+    ) -> Result<()> {
+        let mut changed = self.globals_committed.subscribe();
+        let wait = async {
+            loop {
+                let ready = {
+                    let state = self.lock();
+                    state.registry.awaiting_loss(excluded, state.meta.shard_placement()).is_none()
+                        && barred.iter().all(|(shard, epoch)| {
+                            state.registry.loss_evidence.get(shard).is_some_and(|(at, _)| at == epoch)
+                        })
+                };
+                if ready || changed.changed().await.is_err() {
+                    break;
+                }
+            }
+        };
+        let _ = tokio::time::timeout(detection, wait).await;
+        self.await_loss_registration(excluded, Duration::ZERO).await
     }
 
     /// Waits at most `detection` for every shard to register this home's epoch (SHARD-v2 §7 step 4, after
@@ -417,6 +488,54 @@ mod tests {
         home.quiesce_owner_intake(std::iter::once(owner));
         assert!(detecting.await.is_empty());
         assert_eq!(home.await_stalled(interval).await, [owner]);
+        Ok(())
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn loss_roster_accepts_an_unmarked_held_through_the_bar_without_opening_the_seat() -> Result<()> {
+        use crate::{HomeLog, LoggedFrame, multi::loss::xacts::preflight_owner_loss};
+        use rtdb_format::log_record::shard::{LossBatchOwner, LossDecision, LossRefutation};
+        use rtdb_history::frame_header::FrameStream;
+
+        let holder = ShardId(2);
+        let lost = ShardId(1);
+        let database = uuid::Uuid::from_u128(2);
+        let successor = uuid::Uuid::from_u128(3);
+        let batch = uuid::Uuid::from_u128(4);
+        let meta = DbHead::genesis([1; 16])
+            .fold_shard_record(&ShardRecord::Prepare { shard: holder, database }, 1)?
+            .fold_shard_record(&ShardRecord::Stream { shard: holder, database }, 2)?
+            .fold_shard_record(&ShardRecord::Place {
+                shard: holder, epoch: 1, seat: None, places: vec![PlaceRange::of_cells(1, 5)],
+            }, 3)?;
+        let log = Arc::new(crate::MemoryHomeLog::starting_at(Lsn(4)));
+        let home = Home::new(log, FrameCoordinates::default(), WriterEpoch(7), Version(3), meta);
+        home.lock().registry = Registry::seeded(BTreeSet::from([holder]));
+        let owner_log = Arc::new(crate::MemoryHomeLog::starting_at(Lsn(10)));
+        owner_log.append(vec![LoggedFrame::record(
+            FrameCoordinates { offset: 9, ordinal: 0, stream: FrameStream::Shard {
+                shard: std::num::NonZeroU32::new(holder.0).unwrap(), epoch: 1, home_epoch: 6,
+            }},
+            Record::Shard(ShardRecord::Held {
+                v: 20, coordinator: lost, coordinator_epoch: 1, transaction: [6; 32],
+                terminal_at: 22, terminal_time: Timestamp(24),
+            }),
+        )]).await?;
+        home.read_own_log(holder, owner_log);
+        home.append_loss_roster(batch, vec![LossBatchOwner {
+            shard: holder, epoch: 1, successor, keepers: vec![1, 2], statement: Vec::new(),
+        }]).await?;
+        home.bar_loss_owner(holder, 1, batch).await?;
+        assert_eq!(home.loss_registration_evidence(holder, 1), None);
+
+        home.register_owner_ranges(holder, Some(Version(19))).await?;
+        assert_eq!(home.unregistered(), [holder]);
+        let held = home.loss_registration_evidence(holder, 1).flatten().unwrap();
+        assert_eq!(held.slots.held_at, Version(19));
+        assert_eq!(held.slots.terminal_at, Version(22));
+        home.record_loss_decision(batch, holder, LossDecision::Refuted(LossRefutation::Quorum)).await?;
+        let cut = preflight_owner_loss(&BTreeSet::from([lost]), Version(27), None, None, [(holder, held)], [])?;
+        assert_eq!(cut, Version(19));
         Ok(())
     }
 

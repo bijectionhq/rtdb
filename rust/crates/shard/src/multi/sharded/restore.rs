@@ -222,7 +222,7 @@ impl Sharded {
         &mut self, context: RestoreContext, time: Timestamp, keep_undone: Option<String>,
     ) -> Result<RestoredShards> {
         self.invalidate_first_split_scan().await;
-        if !self.home.declared_losses().is_empty() {
+        if self.home.loss_roster_is_open() || !self.home.declared_losses().is_empty() {
             return self.lose_owners(context, Vec::new(), Some(time)).await?.into_restore();
         }
         let home_head = self.home_head().ok_or_else(|| invalid("Home's writer runs while shards do"))?;
@@ -243,7 +243,7 @@ impl Sharded {
     /// made. A declared loss of an owner in progress refuses the rewind `rtdb.shard/restoring`: its procedure fixes its own cut.
     pub(crate) async fn restore_to_version(&mut self, context: RestoreContext, version: Version) -> Result<RestoredShards> {
         self.invalidate_first_split_scan().await;
-        if !self.home.declared_losses().is_empty() {
+        if self.home.loss_roster_is_open() || !self.home.declared_losses().is_empty() {
             return Err(Anomaly::from_code(crate::errors::RESTORING, "A declared loss of an owner fixes its own cut; rewind once it finished"));
         }
         self.restore_in_pause(&context, RestoreTo::Version(version)).await

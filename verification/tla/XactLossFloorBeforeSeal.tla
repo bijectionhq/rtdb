@@ -64,7 +64,7 @@ OriginalNext == InstallFloor \/ PublishIntent \/ SurvivorRegisters \/ Preflight 
 HeldVersion == 4
 RootCandidate == 7
 EvidenceReady ==
-    scenario.outcome # "Pending"
+    scenario.outcome \in {"Sealed", "Refuted"}
       /\ (scenario.barredReport \/ scenario.outcome = "Sealed" \/ scenario.fencedRead)
 
 OutcomeStep ==

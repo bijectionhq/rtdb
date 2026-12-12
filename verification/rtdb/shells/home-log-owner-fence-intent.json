@@ -5,7 +5,7 @@
         "rust/crates/shard/src/multi/home/control.rs"
       ],
       "require": {
-        "The home-log intent carries no independent target and checks the physical stream after durability": "fn bar_home_log_owner_epoch[^\\n]*\\n\\s*self\\.append_control\\(Control::FenceIntent \\{ shard, epoch, database: None \\}\\)\\.await\\?;\\s*let placement = self\\.placement\\(\\);\\s*if !placement\\.has_fence_intent\\(shard, epoch\\) \\|\\| placement\\.stream_of\\(shard\\)\\.is_some\\(\\)"
+        "The home-log intent carries no independent target and checks the physical stream after durability": "fn bar_home_log_owner_epoch[^\\n]*\\n\\s*self\\.append_control\\(Control::FenceIntent \\{ shard, epoch, database: None, batch: None \\}\\)\\.await\\?;\\s*let placement = self\\.placement\\(\\);\\s*if !placement\\.has_fence_intent\\(shard, epoch\\) \\|\\| placement\\.stream_of\\(shard\\)\\.is_some\\(\\)"
       }
     },
     {

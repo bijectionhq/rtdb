@@ -58,7 +58,7 @@
         "rust/crates/shard/src/multi/sharded.rs"
       ],
       "require": {
-        "V9': a woken shard registers its epoch once its database is taken over and its writer is open": "home\\.registered\\(shard\\);\\s*sharded\\.writers\\.insert\\(shard,\\s*writer\\);"
+        "V9': a woken shard registers its epoch once its database is taken over and its writer is open": "home\\.registered\\(shard\\);\\s*self\\.writers\\.insert\\(shard,\\s*writer\\);"
       }
     },
     {

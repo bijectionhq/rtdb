@@ -243,7 +243,9 @@ pub(super) async fn shard_enforce_flush(core: &mut WriterCore) -> Result<()> {
 
 pub(super) async fn trim_home(core: &mut WriterCore) {
     // Home's checkpoint stores the bound and first declaration version. Replay needs the owner records until Restored.
-    if core.sharded().is_some_and(|sharded| !sharded.home.declared_losses().is_empty()) {
+    if core.sharded().is_some_and(|sharded| {
+        sharded.home.loss_roster_is_open() || !sharded.home.declared_losses().is_empty()
+    }) {
         return;
     }
     // A reader pinned on home (SHARD-v2 ix-interface 2) holds its log: the next flush round trims it.

@@ -190,6 +190,11 @@ pub trait HomeLog: Send + Sync {
         Err(Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED, "This home log reads no stream back"))
     }
 
+    /// Reads the retained Home records that reconstruct an open owner-loss roster.
+    async fn loss_roster_records(&self) -> Result<Vec<ShardRecord>> {
+        Err(Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED, "This Home log cannot read loss roster records"))
+    }
+
     /// The restorable version in force on Home's log, which a root published now records as its
     /// `writer_history_floor` (as `flush::history_floor_in_force` reads it for a database of one shard). A log with no
     /// head annex to read it from is one no restore can reinstate a cut of, so none is in force: the floor is its first
@@ -939,6 +944,14 @@ impl HomeLog for SegmentHomeLog {
         StreamTail::tail(self, shard, after, Version(u64::MAX)).await
     }
 
+    async fn loss_roster_records(&self) -> Result<Vec<ShardRecord>> {
+        let end = self.db_log.head().await.map_err(segment_log_error)?;
+        let (_, retained) = self.db_log.read_retained(end, |at, bytes| self.db_log.decode(at, bytes)).await?;
+        Ok(retained.into_iter().filter_map(|frame| loss_roster_record(
+            frame.entry.coordinates.stream, frame.entry.record,
+        )).collect())
+    }
+
     async fn chain(&self, chain: [u8; 32], from: Lsn, through: Lsn) -> Result<[u8; 32]> {
         use futures::StreamExt as _;
 
@@ -1216,6 +1229,16 @@ impl SegmentHomeLog {
     }
 }
 
+fn loss_roster_record(stream: FrameStream, record: Record) -> Option<ShardRecord> {
+    match (stream, record) {
+        (FrameStream::Control, Record::Shard(record @ (ShardRecord::LossBatch { .. }
+            | ShardRecord::LossOwnerDecided { .. } | ShardRecord::FenceIntent { batch: Some(_), .. })))
+        | (FrameStream::Home, Record::Shard(record @ (ShardRecord::ShardLossDeclared { batch: Some(_), .. }
+            | ShardRecord::Place { .. }))) => Some(record),
+        _ => None,
+    }
+}
+
 /// Home's log held in memory, for one process and its tests: every appended frame at its log position, and a seal
 /// that chains each group's coordinates onto the previous seal.
 pub struct MemoryHomeLog {
@@ -1356,6 +1379,12 @@ impl HomeLog for MemoryHomeLog {
 
     async fn stream_end(&self, shard: ShardId, after: Version) -> Result<Vec<CommittedFrame>> {
         StreamTail::tail(self, shard, after, Version(u64::MAX)).await
+    }
+
+    async fn loss_roster_records(&self) -> Result<Vec<ShardRecord>> {
+        Ok(self.frames().into_iter().filter_map(|(_, frame)| loss_roster_record(
+            frame.coordinates.stream, frame.record,
+        )).collect())
     }
 
     async fn version_ceiling(&self) -> Result<Option<Version>> { Ok(*self.ceiling.lock().unwrap_or_else(|error| error.into_inner())) }

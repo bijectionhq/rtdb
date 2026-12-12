@@ -5552,3 +5552,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: A definitive Keeper NotLost outcome remains a refuted owner in the batch result. An UnprovenLoss refusal does not establish a refuting fence.
 - maps-to: R87 X.29, X.32 LP-2 and `loss-refutation-receipt`.
 - mutation-controls: Treat Keeper NotLost as an unavailable owner.
+
+### R87 X.32 and X.34 retained roster and loss evidence
+
+- status: todo
+- files: `rust/crates/shard/src/multi/{home/loss_batch.rs,home/failover.rs,sharded/loss.rs}`, `rust/crates/shard/src/owner/home/log.rs`, `verification/tla/XactLossFloorBeforeSeal.tla`
+- obligation: Start from each retained prefix of the roster, including a refutation with no new placement and a placement after a refutation. Only undecided owners can be asked again. A resumed declaration requires every roster outcome and each survivor's settled evidence, from the report or the exact fenced end.
+- maps-to: R87 X.32 LP-2 and X.34 through X.34.3, `DeclaredBoundCoversSurvivorHelds`.
+- mutation-controls: PresumeBarredLost and the `loss-refuted-owner-held-evidence` and `loss-batch-roster` shell controls.

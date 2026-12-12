@@ -3,7 +3,7 @@
 use std::{collections::VecDeque, sync::Arc};
 
 use logkeeper_contract::Lsn;
-use rtdb_format::log_record::shard::{CopyKind, ScopedErase, ShardRecord};
+use rtdb_format::log_record::shard::{CopyKind, LossBatchOwner, LossDecision, ScopedErase, ShardRecord};
 use rtdb_history::mark_fold::{SegmentEntry, UndoneLeaf};
 
 use crate::multi::xacts::{
@@ -18,7 +18,9 @@ pub(super) enum Control {
     Lease(Lease),
     ScopedGrant { version: Version, coordinator: ShardId, participants: Vec<ShardId>, scope: ScopedErase },
     OwnerSegment { entry: SegmentEntry, seat: Option<String> },
-    FenceIntent { shard: ShardId, epoch: u64, database: Option<uuid::Uuid> },
+    FenceIntent { shard: ShardId, epoch: u64, database: Option<uuid::Uuid>, batch: Option<uuid::Uuid> },
+    LossBatch { batch: uuid::Uuid, owners: Vec<LossBatchOwner> },
+    LossOwnerDecided { batch: uuid::Uuid, shard: ShardId, outcome: LossDecision },
     Mark { purpose: MarkPurpose, witnessed: Timestamp },
 }
 
@@ -138,16 +140,30 @@ impl HomeState {
                     marked: self.scoped_marked.0.min(version.0.saturating_sub(1)),
                 }
             }
-            Control::FenceIntent { shard, epoch, database } => {
+            Control::LossBatch { batch, owners } => {
+                if owners.iter().any(|owner| placement.epoch(owner.shard) != Some(owner.epoch)) {
+                    return Err(Anomaly::from_code(rtdb_log::errors::WRITER_FENCED,
+                        "A new loss roster requires its owners' current epochs"));
+                }
+                ShardRecord::LossBatch { batch: *batch, owners: owners.clone() }
+            }
+            Control::LossOwnerDecided { batch, shard, outcome } => ShardRecord::LossOwnerDecided {
+                batch: *batch, shard: *shard, outcome: *outcome,
+            },
+            Control::FenceIntent { shard, epoch, database, batch } => {
                 if *shard == ShardId::HOME || placement.epoch(*shard) != Some(*epoch)
                     || placement.stream_of(*shard).map(|stream| stream.database()) != *database {
                     return Err(Anomaly::from_code(rtdb_log::errors::WRITER_FENCED,
                         "A placement fence intent must name the current owner epoch and physical stream"));
                 }
-                if placement.has_fence_intent(*shard, *epoch) {
+                if self.loss_epochs.get(shard).filter(|(at, _)| at == epoch).map(|(_, batch)| *batch) != *batch {
+                    return Err(Anomaly::from_code(crate::errors::RESTORING,
+                        "An open loss roster owns this epoch's barrier"));
+                }
+                if placement.has_fence_intent(*shard, *epoch) && batch.is_none() {
                     return Ok(None);
                 }
-                ShardRecord::FenceIntent { shard: *shard, epoch: *epoch, batch: None }
+                ShardRecord::FenceIntent { shard: *shard, epoch: *epoch, batch: *batch }
             }
             Control::OwnerSegment { entry, seat } => {
                 let shard = ShardId(entry.shard);
@@ -233,9 +249,19 @@ impl Home {
 
     /// The same durable barrier precedes a quorum takeover and a read-only loss preflight.
     pub(in crate::multi) async fn bar_owner_epoch(self: &Arc<Self>, shard: ShardId, epoch: u64) -> Result<uuid::Uuid> {
+        self.bar_independent_owner(shard, epoch, None).await
+    }
+
+    pub(in crate::multi) async fn bar_loss_owner(
+        self: &Arc<Self>, shard: ShardId, epoch: u64, batch: uuid::Uuid,
+    ) -> Result<uuid::Uuid> {
+        self.bar_independent_owner(shard, epoch, Some(batch)).await
+    }
+
+    async fn bar_independent_owner(self: &Arc<Self>, shard: ShardId, epoch: u64, batch: Option<uuid::Uuid>) -> Result<uuid::Uuid> {
         let database = self.placement().stream_of(shard).map(|stream| stream.database())
             .ok_or_else(|| Anomaly::from_code(rtdb_log::errors::WRITER_FENCED, "The fenced owner has no independent database"))?;
-        self.append_control(Control::FenceIntent { shard, epoch, database: Some(database) }).await?;
+        self.append_control(Control::FenceIntent { shard, epoch, database: Some(database), batch }).await?;
         // A concurrent topology operation can replace the stream while the Control request waits.
         let placement = self.placement();
         if !placement.has_fence_intent(shard, epoch)
@@ -250,7 +276,7 @@ impl Home {
     /// X.30 Z2: an owner hosted on Home has no Keeper seal.
     /// Its epoch is still barred before the reopen path can replace the Place.
     pub(super) async fn bar_home_log_owner_epoch(self: &Arc<Self>, shard: ShardId, epoch: u64) -> Result<()> {
-        self.append_control(Control::FenceIntent { shard, epoch, database: None }).await?;
+        self.append_control(Control::FenceIntent { shard, epoch, database: None, batch: None }).await?;
         let placement = self.placement();
         if !placement.has_fence_intent(shard, epoch) || placement.stream_of(shard).is_some() {
             return Err(Anomaly::from_code(rtdb_log::errors::WRITER_FENCED,

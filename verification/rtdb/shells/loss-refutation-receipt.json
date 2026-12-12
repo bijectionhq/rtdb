@@ -1,9 +1,11 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/shard/src/multi/sharded/loss.rs"],
+      "paths": [
+        "rust/crates/shard/src/multi/sharded/loss.rs"
+      ],
       "require": {
-        "Keeper NotLost yields a refuted per-owner receipt": "fn refused\\(shard: ShardId, error: Anomaly\\) -> Self \\{\\s*if error\\.code == rtdb_log::errors::NOT_LOST \\|\\| error\\.code\\.kind == Kind::Conflict\\(ConflictKind::LossRefuted\\) \\{\\s*return Self::Refuted\\(error\\);"
+        "Keeper NotLost yields a refuted per-owner receipt": "fn refused\\(shard: ShardId, error: Anomaly\\) -> Self \\{\\s*if error\\.code == rtdb_log::errors::NOT_LOST \\|\\| error\\.code\\.kind == Kind::Conflict\\(ConflictKind::LossRefuted\\) \\{\\s*return Self::Refuted \\{ cause: LossRefutation::Quorum, error \\};"
       }
     }
   ]
