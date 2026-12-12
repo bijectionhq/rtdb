@@ -229,6 +229,7 @@ async fn drive(
             floors_due = deliver_floors(&mut writer, home.as_ref()).await.is_err();
         }
         let quota_parent = writer.quota_parent_owner();
+        let expiry = writer.row_expiry_delay();
         tokio::select! {
             biased;
             () = stop.cancelled() => break,
@@ -254,6 +255,20 @@ async fn drive(
             }
             () = tokio::time::sleep(HOME_RETRY), if staging_due || flush_due => {}
             () = tokio::time::sleep(HOME_RETRY), if floors_due => {}
+            () = async { tokio::time::sleep(expiry.expect("an armed expiry")).await }, if expiry.is_some() => {
+                match writer.sweep_row_expiry_page().await {
+                    Ok(true) => {
+                        if let Some(flushing) = &flushing {
+                            flushing.enforce(&mut writer).await;
+                        }
+                    }
+                    Ok(false) => {}
+                    Err(error) => {
+                        tracing::warn!(code = %error.code, shard = writer.shard().0, "The seated owner's row expiry sweep will retry");
+                        writer.defer_row_expiry();
+                    }
+                }
+            }
             command = queue.recv() => match command {
                 Some(Command::Transact { work, answered }) => {
                     let (requests, replies): (Vec<_>, Vec<_>) = work.into_iter().unzip();
@@ -655,6 +670,7 @@ pub struct SeatedFactory {
     catalogs: Catalogs,
     memory: Arc<MemoryBudget>,
     limits: Limits,
+    arming: rtdb_writer::expiry::ArmingClock,
     /// Where the publications of a shard's flush seal their objects, under the home epoch they are asked for.
     publications: Arc<dyn Fn(rtdb_value::coord::WriterEpoch) -> Publications + Send + Sync>,
     /// The lineage chain's erase ledgers, which every flush masks its files under.
@@ -685,6 +701,7 @@ impl SeatedCore for WriterCore {
             catalogs: self.catalogs().clone(),
             memory: Arc::clone(&self.options().memory),
             limits: self.options().limits,
+            arming: self.arming_clock(),
             publications: Arc::new(move |epoch| Publications::sealed(
                 units.clone(),
                 rtdb_unit_store::publication::UploadTag::writer(
@@ -813,7 +830,8 @@ pub async fn start_seated(
     let port = Arc::new(OwnLogPort::over(shard, Arc::clone(&home), databases, seat.database, log).await?.at_seat(recorded_seat));
     let home_epoch = home.home_epoch().await?;
     let (parts, gate) = factory.parts(shard, seat.epoch, home_epoch, durable, frontier, port as Arc<dyn ShardPort>)?;
-    let mut writer = ShardWriter::new(parts)?.with_scope_dues(factory.scope_dues.clone());
+    let mut writer = ShardWriter::new(parts)?
+        .with_scope_dues(factory.scope_dues.clone()).with_arming_clock(Arc::clone(&factory.arming));
     if base.is_some() {
         writer.adopt_base();
     }

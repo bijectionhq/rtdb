@@ -42,6 +42,15 @@
       "require": {
         "the granted append needs a keeper witness reaching the linked expiry": "(?s)row_expiry::linked_due\\(request\\)\\s*&& \\(grant\\.witnessed_lo < deadline \\|\\| grant\\.time\\.ok\\(\\)\\.is_none_or\\(\\|time\\| time < deadline\\)\\).*?rtdb_tx::decide::window_pending"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/remote/seated.rs"
+      ],
+      "require": {
+        "a remotely seated owner wakes for its own deadlines even without a client submission": "(?s)let expiry = writer\\.row_expiry_delay\\(\\);.*?if expiry\\.is_some\\(\\) => \\{\\s*match writer\\.sweep_row_expiry_page\\(\\)\\.await",
+        "the production remote writer arms from its own clock": "ShardWriter::new\\(parts\\)\\?\\s*\\.with_scope_dues\\(factory\\.scope_dues\\.clone\\(\\)\\)\\.with_arming_clock\\(Arc::clone\\(&factory\\.arming\\)\\)"
+      }
     }
   ]
 }

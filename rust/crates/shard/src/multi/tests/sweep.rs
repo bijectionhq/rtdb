@@ -124,3 +124,19 @@ async fn an_owner_nominates_through_the_keepers_witnessed_lower_bound_never_the_
     assert_eq!(home.row_expiry_due(), Some(Timestamp(deadline)));
     assert!(home.row_expiry_delay().is_some_and(|delay| delay > std::time::Duration::ZERO), "the timer waits a clock retry");
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_seated_writer_sweeps_due_rows_without_a_client_request() {
+    let (database, mut writer) = sweeping(Arc::new(AtomicI64::new(LOWER))).await;
+    let put = typed(&writer, 2, Vec::new(), put_expiring(b"home", b"idle", Some(Instant::CommitTime { plus_micros: 1 })));
+    assert!(applied(&judged(&mut writer, put).await));
+    assert_eq!(indexed_rows(&database.log), [row(b"home", b"idle")]);
+
+    let running = RunningShard::spawn(writer, database.home.clone(), uuid::Uuid::from_bytes([1; 16]));
+    tokio::time::timeout(std::time::Duration::from_secs(2), async {
+        while !indexed_rows(&database.log).is_empty() {
+            tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+        }
+    }).await.unwrap();
+    running.halt();
+}

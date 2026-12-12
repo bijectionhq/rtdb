@@ -16607,6 +16607,11 @@ class ShellTests(unittest.TestCase):
              "if reservation == escrow.reservation =>", "if true =>"),
             ("the granted append needs a keeper witness reaching the linked expiry",
              "grant.witnessed_lo < deadline", "(self.clock)() < deadline"),
+            ("a remotely seated owner wakes for its own deadlines even without a client submission",
+             'if expiry.is_some() => {\n                match writer.sweep_row_expiry_page().await',
+             'if false => {\n                match writer.sweep_row_expiry_page().await'),
+            ("the production remote writer arms from its own clock",
+             '.with_arming_clock(Arc::clone(&factory.arming))', ''),
         ):
             self.check_rejected_replacements("escrow-linked-due", law, original, (mutated,))
 

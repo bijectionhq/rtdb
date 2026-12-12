@@ -640,6 +640,7 @@ invariant ABoundHeldInRowsConservesAndRefusesExactly {
 -- A carried subset authenticates every retained expiry event and put payload against the same frame.
 -- A placed linked redemption arms deadline work from its committed frame and the reservation put in the applying owner's share.
 -- The work follows the reservation row cell through handoff and remains pending when ordinary row expiry evidence is removed.
+-- A seated owner drives its own due index even while its client queue is idle.
 -- The cell owner reopens the charge at the ordered predecessor after keeper time reaches its exact exclusive expiry.
 -- Colocated refunds close the charge and the exact reservation row in one owner decision.
 -- Split-owner work remains pending until R87 X.19 can order both effects in one Xact.
