@@ -296,7 +296,8 @@ impl OwnerFeedPort {
                     );
                     // A read already admitted at this owner can ask Home for a Mark via the follower port.
                     // A transient refusal leaves the cursor still and the driver polls again.
-                    let _ = home.port_of(self.authority.database()).mark(target, Some(principal)).await;
+                    let through = target.min(snapshot.archive.home().cut().basis.version());
+                    let _ = home.port_of(self.authority.database()).mark(through, Some(principal)).await;
                 }
                 return Ok(FeedPage::Waiting);
             }

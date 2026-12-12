@@ -126,6 +126,11 @@ impl SealedDatabase {
         self.handle.adapter_frame_digest(position).await
     }
 
+    /// The frame and its Exact seal at a retained single-log version.
+    pub async fn exact_cut_frame(&self, position: u64) -> Result<Option<rtdb_log::sealed_frame::SealedFrame>> {
+        self.handle.adapter_cut_evidence(position).await
+    }
+
     /// Exact writer batch seal holding `position` (inline genesis), checked against `self.log`.
     pub async fn exact_seal(&self, position: u64) -> Result<Option<WriterSeal>> {
         if position == 0 { return Ok(None); }
@@ -189,6 +194,13 @@ impl OwnerArchive {
         tenancy: Option<rtdb_history::certificate::OwnerTenancy>, partial: bool,
     ) -> Result<rtdb_shard::ArchiveOwnerCut> {
         self.databases.certify_archive_owner_page(self.home.state(), after, through, selection, hint, tenancy, partial).await
+    }
+
+    pub async fn certify_feed(
+        &self, version: rtdb_value::coord::Version, selection: &rtdb_history::certificate::Selection,
+        kind: &rtdb_history::certificate::ReadKind,
+    ) -> Result<rtdb_history::certificate::Certificate> {
+        self.databases.certify_archive_feed(self.home.state(), version, selection, kind).await
     }
 
     pub async fn owner_head(

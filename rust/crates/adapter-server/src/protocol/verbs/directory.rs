@@ -34,7 +34,7 @@ pub(crate) fn sealed_read_page(page: &proto::ReadPage, database_id: &[u8], at: u
     }
 }
 
-/// A sealed page is a typed change page whose positive cut carries its Exact seal.
+/// A sealed page carries its historical Exact seal or its placed feed certificate.
 pub(crate) fn sealed_change_page(
     page: &proto::RowChangePage, request: crate::data::decode::SealedChangeRange, interests: &InterestIndex,
 ) -> Result<(), Status> {
@@ -60,7 +60,15 @@ pub(crate) fn sealed_change_page(
         return change_groups(page, interests, through, false);
     }
     if page.owner_complete_through.is_some() || page.tenancy_boundary { return Err(invalid()); }
-    if through > 0 {
+    if let Some(certificate) = &page.certificate {
+        if certificate.version != through || page.sealed.is_some() || page.frame.is_some() || page.frame_sealed.is_some()
+            || page.placement_boundary && page.after.checked_add(1) != Some(through)
+        {
+            return Err(invalid());
+        }
+    } else if page.placement_boundary {
+        return Err(invalid());
+    } else if through > 0 {
         sealed(page.sealed.as_ref(), through)?;
         seal_kind(page.sealed.as_ref(), proto::SealKind::Exact)?;
     } else if page.sealed.is_some() {

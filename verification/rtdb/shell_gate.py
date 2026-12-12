@@ -17646,7 +17646,7 @@ class ShellTests(unittest.TestCase):
         shell = "cut-certificate"
         for law, original, mutants in (
             ("a placed read reply that asked for evidence encodes its authenticated certificate (R79 §3.5)",
-             "certified_cut_evidence(certificate, asked == AdapterReadEvidence::Exact && at.exact().is_some())", ("todo!()",)),
+             "certified_cut_evidence(certificate, exact)", ("todo!()",)),
             ("a placed feed caps each page before the next trail leaf or serves that leaf on a single-version boundary page (R79 §3.3)",
              "interests: request.interests, after: request.after, through: cap,", ("interests: request.interests, after: request.after, through: None,",)),
             ("a feed boundary proof covers one version and the trail leaf at that version (R79 §3.3)",
@@ -23166,7 +23166,7 @@ class ShellTests(unittest.TestCase):
              "if request.after > terminal {",
              "if request.after > terminal && false {"),
             ("sealed changes read refuses above terminal, enforces the pinned floor, attaches Exact seals, and re-confirms hold and auth before replying",
-             "if self.sealed_read_scope(id).await? != (pool, scope) {",
+             "if current_pool != pool || current_scope != scope {",
              "if false {"),
             ("sealed changes read refuses above terminal, enforces the pinned floor, attaches Exact seals, and re-confirms hold and auth before replying",
              "page.sealed = Some(exact_at(&sealed, &cut).await?);",
@@ -28233,6 +28233,21 @@ class ShellTests(unittest.TestCase):
 
     def test_first_placement_junction_mutants(self):
         self.check_rejected_replacements(
+            'first-placement-junction', 'MB6 a placed database caps a single-log owner page at the predecessor',
+            'return Some(through.min(durable).min(Version(placed_from - 1)));',
+            ('return Some(through.min(durable));',),
+        )
+        self.check_rejected_replacements(
+            'first-placement-junction', 'MB6 pre-placement trail entries stay on the Home single-log line',
+            'if placed_from == 0 || after.0 < placed_from {',
+            ('if placed_from == 0 {',),
+        )
+        self.check_rejected_replacements(
+            'first-placement-junction', 'MB5 Home authenticates any one nonempty single-log owner window',
+            '|| !matches!(selection.windows.as_slice(), [window] if window.end_wide() > u128::from(window.start))',
+            ('|| selection.windows != [CellRange::ALL]',),
+        )
+        self.check_rejected_replacements(
             'first-placement-junction', 'MB2 history below a known first Place remains admissible',
             'if self.placed_from.is_some_and(|p| v >= p) {',
             ('if self.placed_from.is_some() {',),
@@ -28251,11 +28266,11 @@ class ShellTests(unittest.TestCase):
     def test_owner_single_log_evidence_mutants(self):
         for law, original, mutant in (
             ("SHARD-v2 §9 Home completeness is capped at the captured durable head and opens its Exact frame",
-             "through.min(home.cut().basis.version())", "through"),
-            ("SHARD-v2 §9 a solitary Home owns the whole keyspace",
+             "return Some(through.min(durable));", "return Some(through);"),
+            ("MB5 Home owns every window below the first Place",
              "archive_scope_owner(&[certificate::SINGLE_LOG_TILE], window, hint)", "Ok(ShardId::HOME)"),
             ("SHARD-v2 §9 the verified Home tiling derives from an authenticated single-log frame",
-             "_ => vec![SINGLE_LOG_TILE],", "_ => Vec::new(),"),
+             "owner_windows, owner_leaves: vec![SINGLE_LOG_TILE], owner_page", "owner_windows: Vec::new(), owner_leaves: Vec::new(), owner_page"),
             ("SHARD-v2 §9 the single-log frame witnesses its own signed time",
              "(Some(time), Some(TimeWitness::Judge)) => Some(time),", "(Some(_), Some(TimeWitness::Judge)) => Some(Timestamp(0)),"),
             ("SHARD-v2 §9 a pass with a single-log opening verifies the existing read frame",

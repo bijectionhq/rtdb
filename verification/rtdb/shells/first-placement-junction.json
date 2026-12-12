@@ -23,6 +23,30 @@
       "require": {
         "MB2 history below a known first Place remains admissible": "fn require_single_log\\([\\s\\S]*?if self\\.placed_from\\.is_some_and\\(\\|p\\| v >= p\\) \\{"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/history/src/certificate.rs"
+      ],
+      "require": {
+        "MB5 Home authenticates any one nonempty single-log owner window": "if \\*owner != SINGLE_LOG_TILE\\.shard \\|\\| selection\\.tables\\.len\\(\\) != 1\\s*\\|\\| !matches!\\(selection\\.windows\\.as_slice\\(\\), \\[window\\] if window\\.end_wide\\(\\) > u128::from\\(window\\.start\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/reads/certificate.rs"
+      ],
+      "require": {
+        "MB6 pre-placement trail entries stay on the Home single-log line": "pub async fn certify_archive_owner_page\\([\\s\\S]*?single_log_page_limit\\(after, through, home\\.cut\\(\\)\\.basis\\.version\\(\\), placed_from, partial\\)[\\s\\S]*?let kind = ReadKind::FeedBoundary \\{ after: after\\.0 \\};[\\s\\S]*?let next = next_owner_boundary[\\s\\S]*?pub fn live_owner_stream\\([\\s\\S]*?if placed_from == 0 \\|\\| after\\.0 < placed_from[\\s\\S]*?trail_at\\(state, judge, after, None\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/reads/certificate.rs"
+      ],
+      "require": {
+        "MB6 a placed database caps a single-log owner page at the predecessor": "if after\\.0\\.saturating_add\\(1\\) < placed_from \\|\\| \\(partial && after\\.0 < placed_from\\) \\{\\s*return Some\\(through\\.min\\(durable\\)\\.min\\(Version\\(placed_from - 1\\)\\)\\);"
+      }
     }
   ]
 }

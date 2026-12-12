@@ -4,7 +4,7 @@ use rtdb_database::feeds::{AdapterChanges, AdapterChangesRequest, LineClock, Own
     read_definition, read_sealed_registry_window};
 use rtdb_database::read_capture::CapturedHead;
 use rtdb_format::log_record::shard::ShardId;
-use rtdb_history::certificate::Selection;
+use rtdb_history::certificate::{ReadKind, Selection};
 use rtdb_shard::{ArchiveOwnerCertificate, ArchiveOwnerCut};
 use rtdb_value::cell::CellRange;
 use rtdb_typed::interest::RegistryPin;
@@ -12,9 +12,9 @@ use rtdb_typed::model::{Defined, TableName};
 use rtdb_value::coord::{Cut, TimedCut, Version};
 use rtdb_value::timestamp::Timestamp;
 
-use crate::data::{adapter::principal_pin_name, decode::SealedChangeRange};
+use crate::data::{adapter::{feed_certificate_selection, next_feed_boundary, principal_pin_name}, decode::SealedChangeRange};
 use crate::protocol::pages::{TypedChangeSource, TypedChangesRead, cursor_expired, feed_pin_refusal, feed_pin_replaced,
-    project_typed_changes, sealed_exactly};
+    frame_sealed_exactly, project_typed_changes, sealed_exactly};
 use crate::protocol::{RowChangeResponse, SealedChangeResponse, interests::{Admission, InterestIndex}};
 
 use super::*;
@@ -88,7 +88,22 @@ impl BoundHeads {
         if let Some(requested) = request.through {
             sealed.head().check_not_undone(requested).map_err(|error| refusal(&error))?;
         }
-        let target = request.through.unwrap_or(terminal);
+        let state = sealed.head().shard_placement().mark_fold_state();
+        let placed_from = state.placed_from();
+        let mut target = request.through.unwrap_or(terminal);
+        let boundary = if placed_from != 0 {
+            let selection = feed_certificate_selection(sealed.head(), &interests)?;
+            next_feed_boundary(state.trail().values(), request.after, placed_from, &selection)
+        } else {
+            None
+        };
+        if placed_from != 0 && request.after.saturating_add(1) < placed_from {
+            target = target.min(placed_from - 1);
+        }
+        if let Some(at) = boundary {
+            let cap = if request.after.checked_add(1) == Some(at) { at } else { at - 1 };
+            target = target.min(cap);
+        }
         let source = SealedChanges { sealed: &sealed };
         let registry = if indexed.is_empty() {
             None
@@ -140,7 +155,23 @@ impl BoundHeads {
         let response = match rows {
             RowChangeResponse::Page(mut page) => {
                 let cut = page.through.clone().ok_or(Reason::IncompleteHistory(Empty {}))?;
-                if cut.position > 0 {
+                if placed_from != 0 && cut.position >= placed_from {
+                    let archive = self.heads.access.open_owner_archive(reader, &pool, id).await.map_err(sealed_error)?;
+                    let selection = feed_certificate_selection(sealed.head(), &interests)?;
+                    page.placement_boundary = boundary == Some(cut.position) && request.after.checked_add(1) == Some(cut.position);
+                    let kind = if page.placement_boundary {
+                        ReadKind::FeedBoundary { after: request.after }
+                    } else {
+                        ReadKind::Feed { after: request.after }
+                    };
+                    let certificate = archive.certify_feed(Version(cut.position), &selection, &kind).await.map_err(archive_refusal)?;
+                    page.certificate = Some(rtdb_adapter_api::evidence::certificate::encode(&certificate).map_err(archive_refusal)?);
+                } else if placed_from != 0 && cut.position > 0 {
+                    let exact = sealed.exact_cut_frame(cut.position).await.map_err(archive_refusal)?;
+                    let (seal, frame) = frame_sealed_exactly(exact, &cut)?;
+                    page.sealed = Some(seal);
+                    page.frame = Some(frame);
+                } else if cut.position > 0 {
                     page.sealed = Some(exact_at(&sealed, &cut).await?);
                 }
                 if let Some((window, _memory)) = &registry {
@@ -257,7 +288,7 @@ pub(super) async fn render_owner_page<A: Sync>(
             let edep = Some(edep.unwrap_or_default());
             let catalog = if live.is_some() { &head } else { archive.home() };
             let cells = match &certificate {
-                ArchiveOwnerCertificate::SingleLog { .. } => None,
+                ArchiveOwnerCertificate::SingleLog { .. } => (owner.cells != CellRange::ALL).then_some(owner.cells),
                 ArchiveOwnerCertificate::Placed(_) => Some(owner.cells),
             };
             let source = OwnerChanges { archive, head: &head, catalog, owner: owner_id, cells, certificate: &certificate };

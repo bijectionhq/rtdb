@@ -832,7 +832,9 @@ pub fn verify_single_log_owner_cut(
     let (feed_after, owner_page) = match kind {
         ReadKind::OwnerPage { after, owner, witness, tenancy } => {
             if *after > v { return Err(Invalid::Feed); }
-            if *owner != SINGLE_LOG_TILE.shard || selection.tables.len() != 1 || selection.windows != [CellRange::ALL] {
+            if *owner != SINGLE_LOG_TILE.shard || selection.tables.len() != 1
+                || !matches!(selection.windows.as_slice(), [window] if window.end_wide() > u128::from(window.start))
+            {
                 return Err(Invalid::Owners);
             }
             if tenancy.is_some() { return Err(Invalid::Tenancy); }
@@ -863,9 +865,15 @@ pub fn verify_single_log_owner_cut(
         _ => return Err(Invalid::Downgrade),
     };
     let owner_windows = match kind {
-        ReadKind::ScanPage { .. } => selection.windows.iter().map(|window|
+        ReadKind::OwnerPage { .. } | ReadKind::ScanPage { .. } =>
+            selection.windows.iter().map(|window|
             PlacementLeaf { start: window.start, end: window.end, shard: SINGLE_LOG_TILE.shard }).collect(),
-        _ => vec![SINGLE_LOG_TILE],
+        ReadKind::Pinned | ReadKind::Coverage => match selection.windows.as_slice() {
+            [window] if window.end_wide() > u128::from(window.start) =>
+                vec![PlacementLeaf { start: window.start, end: window.end, shard: SINGLE_LOG_TILE.shard }],
+            _ => return Err(Invalid::Placement),
+        },
+        _ => return Err(Invalid::Downgrade),
     };
     state.single_log_high = state.single_log_high.max(v);
     state.page_certificate = None;

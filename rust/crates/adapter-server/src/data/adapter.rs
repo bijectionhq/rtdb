@@ -853,8 +853,8 @@ impl ReadCall {
 
 }
 
-fn feed_certificate_selection(
-    head: &rtdb_database::read_capture::CapturedHead, interests: &InterestIndex<ReadCall>,
+pub(crate) fn feed_certificate_selection<A>(
+    head: &rtdb_database::read_capture::CapturedHead, interests: &InterestIndex<A>,
 ) -> Outcome<rtdb_history::certificate::Selection> {
     use crate::protocol::interests::TableRead;
     use rtdb_history::certificate::Selection;
@@ -882,7 +882,7 @@ fn feed_certificate_selection(
     Ok(selection)
 }
 
-fn next_feed_boundary<'a>(
+pub(crate) fn next_feed_boundary<'a>(
     leaves: impl Iterator<Item = &'a rtdb_history::mark_fold::TrailLeaf>, after: u64, placed_from: u64,
     selection: &rtdb_history::certificate::Selection,
 ) -> Option<u64> {

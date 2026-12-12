@@ -11,21 +11,27 @@
       }
     },
     {
-      "paths": ["rust/crates/shard/src/multi/reads/certificate.rs"],
+      "paths": [
+        "rust/crates/shard/src/multi/reads/certificate.rs"
+      ],
       "require": {
-        "SHARD-v2 §9 Home completeness is capped at the captured durable head and opens its Exact frame": "plan_owner_page\\(after, through\\.min\\(home\\.cut\\(\\)\\.basis\\.version\\(\\)\\), None, partial\\)[\\s\\S]*?CertificateFrames::certificate_frame\\(self, database, owner, cut, cut, None\\)",
-        "SHARD-v2 §9 a solitary Home owns the whole keyspace": "if \\*window != CellRange::ALL \\{[\\s\\S]*?archive_scope_owner\\(&\\[certificate::SINGLE_LOG_TILE\\], window, hint\\)"
+        "SHARD-v2 §9 Home completeness is capped at the captured durable head and opens its Exact frame": "single_log_page_limit\\(after, through, home\\.cut\\(\\)\\.basis\\.version\\(\\), placed_from, partial\\)[\\s\\S]*?plan_owner_page\\(after, limit, None, partial\\)[\\s\\S]*?CertificateFrames::certificate_frame\\(self, database, owner, cut, cut, None\\)[\\s\\S]*?fn single_log_page_limit\\([\\s\\S]*?through\\.min\\(durable\\)",
+        "MB5 Home owns every window below the first Place": "fn single_log_scope_owner\\([^\\n]*\\{\\s*archive_scope_owner\\(&\\[certificate::SINGLE_LOG_TILE\\], window, hint\\)"
       }
     },
     {
-      "paths": ["rust/crates/history/src/certificate.rs"],
+      "paths": [
+        "rust/crates/history/src/certificate.rs"
+      ],
       "require": {
-        "SHARD-v2 §9 the verified Home tiling derives from an authenticated single-log frame": "pub fn verify_single_log_owner_cut\\([\\s\\S]*?state\\.require_single_log\\(v\\)\\?;\\s*let opened = open_single_log\\(frame, database, v\\)\\?;[\\s\\S]*?_ => vec!\\[SINGLE_LOG_TILE\\],[\\s\\S]*?owner_windows, owner_leaves: vec!\\[SINGLE_LOG_TILE\\], owner_page",
+        "SHARD-v2 §9 the verified Home tiling derives from an authenticated single-log frame": "pub fn verify_single_log_owner_cut\\([\\s\\S]*?state\\.require_single_log\\(v\\)\\?;\\s*let opened = open_single_log\\(frame, database, v\\)\\?;[\\s\\S]*?PlacementLeaf \\{ start: window\\.start, end: window\\.end, shard: SINGLE_LOG_TILE\\.shard \\}[\\s\\S]*?owner_windows, owner_leaves: vec!\\[SINGLE_LOG_TILE\\], owner_page",
         "SHARD-v2 §9 the single-log frame witnesses its own signed time": "let line_time = opened\\.header\\.system_time\\(\\);[\\s\\S]*?\\(Some\\(time\\), Some\\(TimeWitness::Judge\\)\\) => Some\\(time\\),"
       }
     },
     {
-      "paths": ["rust/crates/adapter-api/src/evidence/certificate.rs"],
+      "paths": [
+        "rust/crates/adapter-api/src/evidence/certificate.rs"
+      ],
       "require": {
         "SHARD-v2 §9 a pass with a single-log opening verifies the existing read frame": "pub fn verify_owner_pass_cut[\\s\\S]*?let frame = read_cut_frame\\(evidence\\)\\?;[\\s\\S]*?core::verify_single_log_owner_cut\\(&frame, database, cut\\.position, selection, &kind, state\\)"
       }

@@ -289,9 +289,10 @@ impl crate::LogShardDatabases {
         let database = Uuid::from_bytes(home.cut().basis.database_id());
         let placement = home.meta.shard_placement();
         let state = placement.mark_fold_state();
-        if state.placed_from() == 0 {
+        let placed_from = state.placed_from();
+        if let Some(limit) = single_log_page_limit(after, through, home.cut().basis.version(), placed_from, partial) {
             let owner = single_log_scope_owner(window, owner_hint)?;
-            let (cut, _) = plan_owner_page(after, through.min(home.cut().basis.version()), None, partial).ok_or_else(missing)?;
+            let (cut, _) = plan_owner_page(after, limit, None, partial).ok_or_else(missing)?;
             home.check_not_undone(cut.0)?;
             let frame = CertificateFrames::certificate_frame(self, database, owner, cut, cut, None).await?.ok_or_else(missing)?;
             let witness = if frame.opening.header.system_time().is_some() {
@@ -313,6 +314,17 @@ impl crate::LogShardDatabases {
         }
         let judge = state.judge().ok_or_else(missing)?;
         let top = Version(judge.fold.w);
+        if after.0.checked_add(1) == Some(placed_from) {
+            single_log_scope_owner(window, owner_hint)?;
+            if tenancy.is_some() { return Err(certificate::Invalid::Tenancy.anomaly()); }
+            let at = Version(placed_from);
+            if through.min(top) < at { return Err(missing()); }
+            home.check_not_undone(after.0)?;
+            let kind = ReadKind::FeedBoundary { after: after.0 };
+            let proof = build(self, database, placement, Some(home), at, selection, &kind,
+                judge.fold.incarnation.marker_position()).await?;
+            return Ok(ArchiveOwnerCut::Boundary(proof));
+        }
         let next = next_owner_boundary(state.trail().range(..judge.fold.trail.size()).map(|(_, leaf)| leaf), after, window);
         let limit = through.min(top);
         let (limit, boundary) = if after == top && limit == top {
@@ -378,6 +390,16 @@ impl crate::LogShardDatabases {
         Ok(ArchiveOwnerCut::Page { certificate, owner, witness })
     }
 
+    /// Authenticates a merged sealed feed page from the retained Home Mark and owner seals.
+    pub async fn certify_archive_feed(
+        &self, home: &HeadState, version: Version, selection: &Selection, kind: &ReadKind,
+    ) -> Result<Certificate> {
+        let database = Uuid::from_bytes(home.cut().basis.database_id());
+        let placement = home.meta.shard_placement();
+        let incarnation = placement.mark_fold_state().incarnation().marker_position();
+        build(self, database, placement, Some(home), version, selection, kind, incarnation).await
+    }
+
     /// Resolves the stream selected at the cursor from Home's durable placement opening.
     /// The stream must still belong to the same logical database.
     pub fn live_owner_stream(
@@ -386,7 +408,8 @@ impl crate::LogShardDatabases {
         let missing = || required(after);
         let placement = home.meta.shard_placement();
         let state = placement.mark_fold_state();
-        if state.placed_from() == 0 {
+        let placed_from = state.placed_from();
+        if placed_from == 0 || after.0 < placed_from {
             return Ok((single_log_scope_owner(window, None)?, Uuid::from_bytes(home.cut().basis.database_id())));
         }
         let judge = state.judge().ok_or_else(missing)?;
@@ -478,10 +501,17 @@ fn archive_scope_owner(placement: &[PlacementLeaf], window: &CellRange, hint: Op
 }
 
 fn single_log_scope_owner(window: &CellRange, hint: Option<ShardId>) -> Result<ShardId> {
-    if *window != CellRange::ALL {
-        return Err(certificate::Invalid::Placement.anomaly());
-    }
     archive_scope_owner(&[certificate::SINGLE_LOG_TILE], window, hint)
+}
+
+fn single_log_page_limit(after: Version, through: Version, durable: Version, placed_from: u64, partial: bool) -> Option<Version> {
+    if placed_from == 0 {
+        return Some(through.min(durable));
+    }
+    if after.0.saturating_add(1) < placed_from || (partial && after.0 < placed_from) {
+        return Some(through.min(durable).min(Version(placed_from - 1)));
+    }
+    None
 }
 
 fn plan_owner_page(after: Version, limit: Version, next: Option<Version>, partial: bool) -> Option<(Version, bool)> {
@@ -496,6 +526,24 @@ fn owner_page_end(after: Version, limit: Version, next_leaf: Option<Version>) ->
         Some(at) => Some((Version(at.0 - 1), false)),
         None => Some((limit, false)),
     }
+}
+
+#[cfg(test)]
+#[test]
+fn first_placement_junction_caps_single_log_owner_pages_before_the_first_place() {
+    let limit = |after, through, durable, first, partial| {
+        single_log_page_limit(Version(after), Version(through), Version(durable), first, partial)
+    };
+    assert_eq!(limit(4, 15, 13, 10, false), Some(Version(9)));
+    assert_eq!(limit(4, 15, 8, 10, false), Some(Version(8)));
+    assert_eq!(limit(4, 7, 13, 10, false), Some(Version(7)));
+    assert_eq!(limit(9, 15, 13, 10, false), None);
+    assert_eq!(limit(9, 15, 13, 10, true), Some(Version(9)));
+    assert_eq!(limit(10, 15, 13, 10, false), None);
+    assert_eq!(limit(9, 15, 13, 0, false), Some(Version(13)));
+    let window = CellRange { start: 5, end: Some(12) };
+    assert_eq!(single_log_scope_owner(&window, Some(ShardId::HOME)).unwrap(), ShardId::HOME);
+    assert_eq!(single_log_scope_owner(&window, Some(ShardId(1))).unwrap_err().code, crate::errors::SHARD_MOVED);
 }
 
 #[cfg(test)]

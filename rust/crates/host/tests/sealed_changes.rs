@@ -541,7 +541,7 @@ async fn parked_owner_archive_certifies_the_giver_before_returning_its_merge_bou
     let adapter::Mutation::Define(mut definition) = define() else { unreachable!() };
     definition.place_by = Some(PlaceBy::place());
     clock.store(105, Ordering::SeqCst);
-    submit(1, vec![adapter::Mutation::Define(definition)]).await.unwrap();
+    let before_split = submit(1, vec![adapter::Mutation::Define(definition)]).await.unwrap().0.basis.position();
 
     let head = writer.confirmed_head().await.unwrap();
     let table_ref = table().table_ref();
@@ -552,6 +552,7 @@ async fn parked_owner_archive_certifies_the_giver_before_returning_its_merge_bou
     assert_ne!(cell_of(b"home-row"), cell_of(id));
     clock.store(110, Ordering::SeqCst);
     writer.start_shards_with(std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    submit(4, vec![put(id, b"before placement", b"unit-old")]).await.unwrap();
     let split = writer.split_shard(ShardId::HOME, ShardId(1), vec![PlaceRange::of_cells(low, u128::from(high))]).await.unwrap();
 
     clock.store(120, Ordering::SeqCst);
@@ -582,6 +583,26 @@ async fn parked_owner_archive_certifies_the_giver_before_returning_its_merge_bou
         });
         request
     };
+
+    let home_request = |after| {
+        let mut request = request(after);
+        let scope = request.owner_scope.as_mut().unwrap();
+        scope.owner_hint = Some(0);
+        // Include the moved row cell and the adjacent Home gap.
+        scope.cells.as_mut().unwrap().end = Some(high + 1);
+        request
+    };
+    let prefix = sealed_changes(&authorized, home_request(before_split)).await.unwrap();
+    let predecessor = split.place.0 - 1;
+    assert_eq!(prefix.through.as_ref().unwrap().position, predecessor);
+    let home_proof = prefix.owner_complete_through.unwrap();
+    assert_eq!((home_proof.owner, home_proof.version), (0, predecessor));
+    assert!(home_proof.certificate.unwrap().single_log.is_some());
+    let first_boundary = sealed_changes(&authorized, home_request(predecessor)).await.unwrap();
+    assert!(first_boundary.placement_boundary && first_boundary.groups.is_empty());
+    assert_eq!(first_boundary.through.unwrap().position, split.place.0);
+    assert!(first_boundary.certificate.unwrap().single_log.is_none());
+    assert!(matches!(sealed_changes(&authorized, home_request(split.place.0)).await, Err(Reason::ShardMoved(_))));
 
     let mut pinned = request(split.place.0);
     pinned.pin_id = Some(pin_id);

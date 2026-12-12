@@ -958,3 +958,17 @@ fn first_placement_junction_refuses_a_previously_admitted_single_log_cut_at_plac
     assert!(judge(&cut(9), database, 8, &selection, &ReadKind::Exact, &mut unknown).is_err());
     assert_eq!(unknown, before);
 }
+
+#[test]
+fn first_placement_junction_accepts_a_home_subwindow_below_the_boundary() {
+    let world = World::new();
+    let frame = sealed(&world.home, HOME, 9, header(9, 9, FrameStream::Home, false, None));
+    let mut state = ClientState { placed_from: Some(10), ..ClientState::default() };
+    let window = CellRange { start: 5, end: Some(12) };
+    let selection = Selection { tables: vec![7], windows: vec![window] };
+    let kind = ReadKind::OwnerPage { after: 7, owner: 0, witness: None, tenancy: None };
+    let verified = verify_single_log_owner_cut(&frame, database(HOME), 9, &selection, &kind, &mut state).unwrap();
+    assert_eq!(verified.owner_windows, [PlacementLeaf { start: 5, end: Some(12), shard: 0 }]);
+    assert_eq!(verified.owner_leaves, [SINGLE_LOG_TILE]);
+    assert_eq!(state.single_log_high, 9);
+}

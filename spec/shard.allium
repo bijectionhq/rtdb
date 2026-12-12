@@ -2095,3 +2095,9 @@ entity CheckedCutoverFloor {
 -- Every successful single-log admission raises the greatest admitted single-log version.
 -- A placed certificate refuses a first Place at or below that watermark.
 -- A certified feed page starting below the first Place must be the adjacent first Place boundary.
+-- Recovery boundary §2, MB5 and MB6.
+-- Every one cell window belongs to Home before the first Place.
+-- An owner page that starts before the first Place predecessor stays single-log and ends by that predecessor and Home's durable head.
+-- A Stream or Restored trail leaf before the first Place does not start a placed page.
+-- The single-log restore and retained-history admission rules still apply below the first Place.
+-- A reader at the predecessor receives only the dedicated adjacent first Place page before switching to placed owner scopes.
