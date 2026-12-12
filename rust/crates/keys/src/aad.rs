@@ -79,18 +79,11 @@ pub(super) fn bind_log(bytes: &mut Vec<u8>, lsn: u64) {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(
-    ensures final(bytes)@ == old(bytes)@.push(domain) + big_endian(position),
-))]
-pub(super) fn bind_position(bytes: &mut Vec<u8>, domain: u8, position: u64) {
-    bytes.push(domain);
-    bytes.extend_from_slice(&encode(position));
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(
     ensures final(bytes)@ == old(bytes)@.push(domain) + big_endian(first) + big_endian(second),
 ))]
 pub(super) fn bind_coordinate(bytes: &mut Vec<u8>, domain: u8, first: u64, second: u64) {
-    bind_position(bytes, domain, first);
+    bytes.push(domain);
+    bytes.extend_from_slice(&encode(first));
     bytes.extend_from_slice(&encode(second));
 }
 

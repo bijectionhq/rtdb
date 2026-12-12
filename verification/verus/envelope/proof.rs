@@ -69,16 +69,16 @@ proof fn identical_service_prefixes_have_identical_domains_and_generations(
     word_bytes_injective(generation, other_generation);
 }
 
-fn source_aad_authenticates_the_position(database: &[u8; 16], generation: u64, position: u64) {
+fn log_aad_authenticates_the_lsn(database: &[u8; 16], generation: u64, lsn: u64) {
     let mut bytes = production::prefix(database, generation);
-    production::bind_position(&mut bytes, 7, position);
-    assert(bytes@ =~= bound(database@, generation, 7, big_endian(position)));
+    production::bind_log(&mut bytes, lsn);
+    assert(bytes@ =~= bound(database@, generation, 3, big_endian(lsn)));
 }
 
-fn kafka_aad_authenticates_term_and_sequence(database: &[u8; 16], generation: u64, term: u64, sequence: u64) {
+fn key_table_aad_authenticates_epoch_and_sequence(database: &[u8; 16], generation: u64, epoch: u64, sequence: u64) {
     let mut bytes = production::prefix(database, generation);
-    production::bind_coordinate(&mut bytes, 8, term, sequence);
-    assert(bytes@ =~= bound(database@, generation, 8, big_endian(term) + big_endian(sequence)));
+    production::bind_coordinate(&mut bytes, 6, epoch, sequence);
+    assert(bytes@ =~= bound(database@, generation, 6, big_endian(epoch) + big_endian(sequence)));
 }
 
 fn crash_aad_authenticates_the_complete_object_digest(database: &[u8; 16], generation: u64, digest: &[u8; 32]) {

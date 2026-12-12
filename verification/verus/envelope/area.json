@@ -5,14 +5,13 @@
     "proof::production::encode": "rust/crates/keys/src/aad.rs",
     "proof::production::prefix": "rust/crates/keys/src/aad.rs",
     "proof::production::bind_log": "rust/crates/keys/src/aad.rs",
-    "proof::production::bind_position": "rust/crates/keys/src/aad.rs",
     "proof::production::bind_coordinate": "rust/crates/keys/src/aad.rs",
     "proof::production::bind_identity": "rust/crates/keys/src/aad.rs",
     "proof::production::bind_name": "rust/crates/keys/src/aad.rs",
     "proof::word_bytes_injective": "verification/verus/envelope/proof.rs",
     "proof::identical_bindings_have_identical_coordinates": "verification/verus/envelope/proof.rs",
-    "proof::source_aad_authenticates_the_position": "verification/verus/envelope/proof.rs",
-    "proof::kafka_aad_authenticates_term_and_sequence": "verification/verus/envelope/proof.rs",
+    "proof::log_aad_authenticates_the_lsn": "verification/verus/envelope/proof.rs",
+    "proof::key_table_aad_authenticates_epoch_and_sequence": "verification/verus/envelope/proof.rs",
     "proof::crash_aad_authenticates_the_complete_object_digest": "verification/verus/envelope/proof.rs",
     "proof::production::service_prefix": "rust/crates/keys/src/aad.rs",
     "proof::identical_service_prefixes_have_identical_domains_and_generations": "verification/verus/envelope/proof.rs"
@@ -30,15 +29,15 @@
         "category": "postcondition not satisfied"
       }]
     },
-    "drop_the_source_position": {
+    "drop_the_log_lsn": {
       "mutate": [{
         "file": "rust/crates/keys/src/aad.rs",
-        "find": "    bytes.extend_from_slice(&encode(position));",
+        "find": "    bytes.extend_from_slice(&encode(lsn));",
         "replace": "    bytes.extend_from_slice(&encode(0));"
       }],
       "expect": [{
         "file": "rust/crates/keys/src/aad.rs",
-        "function": "bind_position",
+        "function": "bind_log",
         "category": "postcondition not satisfied"
       }]
     },

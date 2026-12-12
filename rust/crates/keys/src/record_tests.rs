@@ -21,20 +21,6 @@ async fn generation_envelopes_authenticate_the_record_kind_and_coordinate() {
         Context::KeyTable { epoch: 0, seq: 1 },
         Context::KeyTable { epoch: 1, seq: 1 },
         Context::KeyTable { epoch: 0, seq: 2 },
-        Context::Source { position: 1 },
-        Context::Source { position: 2 },
-        Context::Kafka {
-            term: 0,
-            sequence: 1,
-        },
-        Context::Kafka {
-            term: 1,
-            sequence: 1,
-        },
-        Context::Kafka {
-            term: 0,
-            sequence: 2,
-        },
         Context::Crash {
             object_digest: [1; 32],
         },
@@ -44,8 +30,6 @@ async fn generation_envelopes_authenticate_the_record_kind_and_coordinate() {
         Context::PortableBackup {
             header_digest: [1; 32],
         },
-        Context::SourceAdmission { id: [1; 16] },
-        Context::SourceAdmission { id: [2; 16] },
     ];
 
     assert_eq!(sealed_record_size_bound(&kms, usize::MAX), None);

@@ -27,11 +27,7 @@ pub enum Context {
     LogRecord { lsn: u64 },
     PortableBackup { header_digest: [u8; 32] },
     KeyTable { epoch: u64, seq: u64 },
-    Source { position: u64 },
-    Kafka { term: u64, sequence: u64 },
     Crash { object_digest: [u8; 32] },
-    /// The caller assigns this identity before the broker assigns an offset.
-    SourceAdmission { id: [u8; 16] },
     Object { producer: [u8; 32], sequence: u64 },
     ManifestKeyTable { producer: [u8; 32], sequence: u64 },
     FramedObject { producer: [u8; 32], sequence: u64 },
@@ -65,10 +61,7 @@ impl Context {
                 bytes.extend_from_slice(&header_digest);
             }
             Self::KeyTable { epoch, seq } => aad::bind_coordinate(&mut bytes, 6, epoch, seq),
-            Self::Source { position } => aad::bind_position(&mut bytes, 7, position),
-            Self::Kafka { term, sequence } => aad::bind_coordinate(&mut bytes, 8, term, sequence),
             Self::Crash { object_digest } => aad::bind_identity(&mut bytes, 9, &object_digest),
-            Self::SourceAdmission { id } => aad::bind_identity(&mut bytes, 10, &id),
             Self::Object { producer, sequence } => aad::bind_name(&mut bytes, 11, &producer, sequence),
             Self::ManifestKeyTable { producer, sequence } => {
                 aad::bind_name(&mut bytes, 12, &producer, sequence)
