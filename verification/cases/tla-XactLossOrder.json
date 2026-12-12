@@ -1,0 +1,17 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "source": "verification/tla/XactLossOrder.tla"
+  },
+  "cases": [
+    {
+      "name": "tlc-xact-restore-order",
+      "config": "verification/tla/XactLossOrder.cfg"
+    },
+    {
+      "name": "tlc-xact-restore-rest-before-settle",
+      "config": "verification/tla/XactLossOrderRestBeforeSettle.cfg",
+      "violation": "RestNeverAwaitsSettlement"
+    }
+  ]
+}

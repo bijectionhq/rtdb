@@ -2027,6 +2027,10 @@ entity HolderTerminalAfterReopen {
 -- The loss preflight needs no time observation from the lost owner.
 -- MOVED (holder-lost-mid-hold): the existing cut and post-snap refusal use the same unsettled bound extraction.
 
+-- R87 X.28 Z1. A restore in place and an exact rewind pause grants before waiting for keyed owner settlement.
+-- Home and every independent owner settle with the lanes running before the writer halts the lanes and flushes the roots.
+-- The restore releases its pause when it answers, including a refusal before settlement.
+
 -- R87 X.28 Z3. The next placed floor is prepared from the batch coordinates of all retained owner views, including merged givers.
 -- Cap the target below the first Xact with unsettled holders.
 -- Apply the time tie snap and then the restore cut projection until the version is unchanged.

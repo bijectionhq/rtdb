@@ -5080,3 +5080,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: R87 X.28 Z8, SHARD-v2 R60 H2, `dprime-after-cutover-reads-kinded-only`.
 - mutation-controls: DPrimeBeforeRoots, DPrimeForeignRoot, skip the selected base or move either check after replay.
 - shell classifications: MOVED — the existing D′ root prerequisite also checks the production call sites. LOST — none.
+
+### R87 X.28 Z1 settle restore and rewind before rest
+
+- status: todo
+- files: `rust/crates/shard/src/multi/sharded/restore.rs`, `rust/crates/shard/src/multi/home/restoring.rs`, `verification/tla/XactLossOrder.tla`.
+- obligation: Grant intake pauses and waiting askers wake before keyed settlement. Home and the independent owners can discharge granted work while their lanes run. Rest only follows settlement; a refused settle leaves the pause without halting the lane that could make progress. Add loss, fork and park schedules when their runtime order is wired.
+- maps-to: R87 X.28 Z1, Z7, SHARD-v2 R60 A1, A2, M1, `restore-settles-holders-before-rest`.
+- mutation-controls: RestBeforeSettle, forget Home's grants, leave the lanes at rest during settlement, or leave blocked grants asleep.
+- shell classifications: MOVED — shard-restore-in-place binds the existing keyed answer and pause on both sides of the lane transition. LOST — none.

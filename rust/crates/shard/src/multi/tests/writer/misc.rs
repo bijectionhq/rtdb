@@ -1,5 +1,43 @@
 use super::*;
 
+#[tokio::test]
+async fn r87_rewind_waits_for_homes_granted_work_before_resting() {
+    use crate::{Ask, FrameBatch, GrantAsk, OwnerPort as _};
+    use rtdb_format::log_record::shard::ShardId;
+    use rtdb_value::coord::Version;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    ShardPlane::default().start(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    let home = Arc::clone(writer.sharded().unwrap().home());
+    let home_epoch = home.home_epoch();
+    let granted = home.grant(GrantAsk {
+        shard: ShardId::HOME, epoch: home_epoch.0, home_epoch, globals_through: home.last_global(),
+        applied_through: home.stream_head(ShardId::HOME).unwrap_or(Version(0)),
+        asks: vec![Ask { floor: Timestamp(10), time: rtdb_tx::system_time::TimeReq::Observed(10),
+            window: rtdb_tx::time_window::TimeWindow::OPEN, global: false }],
+        vector_seen: 0, adopt_place: None,
+    }).await.unwrap();
+    let mut rewinding = Box::pin(writer.restore_shards_to(Version(u64::MAX)));
+    tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::select! {
+            result = rewinding.as_mut() => panic!("Rewind answered before Home settled: {result:?}"),
+            () = async {
+                while home.restoring_cut().is_none() { tokio::task::yield_now().await; }
+            } => {}
+        }
+    }).await.unwrap();
+    assert!(futures::poll!(rewinding.as_mut()).is_pending());
+    home.submit(FrameBatch {
+        terms: Default::default(), shard: ShardId::HOME, epoch: home_epoch.0, home_epoch,
+        frames: Vec::new(), released: vec![granted.grants[0].version],
+    }).await.unwrap();
+    let restored = tokio::time::timeout(Duration::from_secs(5), rewinding).await.unwrap().unwrap();
+    assert_eq!(restored.marker, None);
+    assert_eq!(home.restoring_cut(), None);
+}
+
 /// At N = 2 a scoped transaction is refused definitely before any shard decides it: its receipt is
 /// projected by counting the `rtdb$batches` rows that write a label the scope reads up to its cut, which at N > 1 are
 /// every shard's, so it is never inside one place, and §6, which reads rows rather than batches, does not count them

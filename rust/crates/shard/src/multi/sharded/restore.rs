@@ -1,11 +1,11 @@
 //! A restore in place of a database of more than one shard (SHARD-v2 R60 §1, §4): the whole database rolls back, in place, to one
 //! version `C` of home's version line, keeping its name, its id and its shards.
 //!
-//! The procedure, over writers at rest:
+//! The procedure:
 //!
 //! 1. **Pause (A1).** Home enters *Restoring* ([`Home::enter_restoring`]): no grant, home's own included, and no owner's client batch
 //!    above the held cut. Every owner then settles what it was granted before the pause ([`Home::await_owners_settled`], M1): its
-//!    keyed acknowledgement that it holds no further acknowledgement to give.
+//!    keyed acknowledgement that it holds no further acknowledgement to give. The lanes stay running until this settles.
 //! 2. **Flush (A2).** Every owner holding rows above its root flushes them: a writer here through its own flush, an owner seated on
 //!    another node through home's `FlushThrough` mail, answered by its `PublishShardRoot` ([`Home::flush_through`],
 //!    [`Home::await_shard_root`]). Home then publishes the root of roots listing every owner's root, so the root the record names
@@ -222,7 +222,6 @@ impl Sharded {
         &mut self, context: RestoreContext, time: Timestamp, keep_undone: Option<String>,
     ) -> Result<RestoredShards> {
         self.invalidate_first_split_scan().await;
-        self.rest().await?;
         if !self.home.declared_losses().is_empty() {
             return self.lose_owners(context, Vec::new(), Some(time)).await;
         }
@@ -244,7 +243,6 @@ impl Sharded {
     /// made. A declared loss of an owner in progress refuses the rewind `rtdb.shard/restoring`: its procedure fixes its own cut.
     pub(crate) async fn restore_to_version(&mut self, context: RestoreContext, version: Version) -> Result<RestoredShards> {
         self.invalidate_first_split_scan().await;
-        self.rest().await?;
         if !self.home.declared_losses().is_empty() {
             return Err(Anomaly::from_code(crate::errors::RESTORING, "A declared loss of an owner fixes its own cut; rewind once it finished"));
         }
@@ -255,10 +253,11 @@ impl Sharded {
     /// owner's rows in files under the root of roots listing each owner's root; then the restore `to` at its cut.
     async fn restore_in_pause(&mut self, context: &RestoreContext, to: RestoreTo) -> Result<RestoredShards> {
         let placement = self.home.placement();
-        let owners: BTreeSet<ShardId> = placement.shards()
-            .filter(|shard| *shard != ShardId::HOME && !placement.ranges_of(*shard).is_empty()).collect();
+        let owners: BTreeSet<ShardId> = std::iter::once(ShardId::HOME)
+            .chain(placement.independent_streams().map(|(shard, _)| shard)).collect();
         // 1. The pause: nothing is granted from here, so every owner's granted versions only settle.
         self.home.enter_restoring(Version(u64::MAX));
+        self.resume();
         let restored = self.restore_paused(context, to, &owners).await;
         self.home.leave_restoring();
         restored
@@ -266,6 +265,7 @@ impl Sharded {
 
     async fn restore_paused(&mut self, context: &RestoreContext, to: RestoreTo, owners: &BTreeSet<ShardId>) -> Result<RestoredShards> {
         self.home.await_owners_settled(owners, DETECTION_INTERVAL).await?;
+        self.rest().await?;
         // 2. Every owner's rows into files, and the root of roots listing each owner's root.
         let (home_root, heads) = self.flush_owners(owners).await?;
         match to {

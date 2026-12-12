@@ -94,6 +94,8 @@ impl Home {
     pub fn enter_restoring(&self, held_above: Version) {
         let mut state = self.lock();
         state.restoring = Some(Restoring::lowered(state.restoring, held_above));
+        drop(state);
+        self.globals_committed.send_modify(|count| *count = count.wrapping_add(1));
     }
 
     /// Fixes the cut `C` of the pause (R60 L1, L2, RC6): every acknowledgement held at admission is answered from here on,

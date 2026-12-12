@@ -27537,6 +27537,28 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,), occurrences=occurrences)
 
+    def test_r87_restore_settles_before_reclaiming_lanes(self):
+        shell = "restore-settles-holders-before-rest"
+        for law, original, mutant in (
+            ("Keyed settlement includes Home and every independent owner",
+             "std::iter::once(ShardId::HOME)\n            .chain(placement.independent_streams().map(|(shard, _)| shard)).collect();",
+             "placement.independent_streams().map(|(shard, _)| shard).collect();"),
+            ("Pausing the grant line leaves lanes running for the keyed round",
+             "self.home.enter_restoring(Version(u64::MAX));\n        self.resume();",
+             "self.home.enter_restoring(Version(u64::MAX));"),
+            ("Only keyed settlement allows the restore to halt the lanes",
+             "self.home.await_owners_settled(owners, DETECTION_INTERVAL).await?;\n        self.rest().await?;",
+             "self.rest().await?;\n        self.home.await_owners_settled(owners, DETECTION_INTERVAL).await?;"),
+            ("A pause wakes grants waiting on a different condition",
+             "state.restoring = Some(Restoring::lowered(state.restoring, held_above));\n        drop(state);\n        self.globals_committed.send_modify",
+             "state.restoring = Some(Restoring::lowered(state.restoring, held_above));\n        drop(state);\n        let _ = self.globals_committed.send_modify"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (mutant,))
+        entry = ("pub(crate) async fn restore_to_version(&mut self, context: RestoreContext, version: Version) -> Result<RestoredShards> {\n"
+                 "        self.invalidate_first_split_scan().await;")
+        self.check_forbidden_replacements(shell, "Neither restore entry point rests before starting its pause",
+                                          entry, (entry + "\n        self.rest().await?;",))
+
     def test_r87_checked_cutover_finishes_roots_and_floor(self):
         for shell, law, original, mutant in (
             ("cutover-is-a-floor", "The cutover floor is at or above the checked marker",

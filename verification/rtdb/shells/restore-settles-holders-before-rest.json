@@ -1,0 +1,22 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/shard/src/multi/sharded/restore.rs"],
+      "note": "R87 X.28 Z1: the restore and rewind share the same settle-then-rest sequence.",
+      "require": {
+        "Keyed settlement includes Home and every independent owner": "let owners: BTreeSet<ShardId> = std::iter::once\\(ShardId::HOME\\)\\s*\\.chain\\(placement\\.independent_streams\\(\\)\\.map\\(\\|\\(shard, _\\)\\| shard\\)\\)\\.collect\\(\\);",
+        "Pausing the grant line leaves lanes running for the keyed round": "self\\.home\\.enter_restoring\\(Version\\(u64::MAX\\)\\);\\s*self\\.resume\\(\\);\\s*let restored = self\\.restore_paused\\(context, to, &owners\\)\\.await;",
+        "Only keyed settlement allows the restore to halt the lanes": "async fn restore_paused\\([^\\n]*\\{\\s*self\\.home\\.await_owners_settled\\(owners, DETECTION_INTERVAL\\)\\.await\\?;\\s*self\\.rest\\(\\)\\.await\\?;"
+      },
+      "forbid": {
+        "Neither restore entry point rests before starting its pause": "(?m)^    pub\\(crate\\) async fn restore_to_(?:time|version)\\((?:(?!^    \\})[\\s\\S])*?self\\.rest\\(\\)\\.await"
+      }
+    },
+    {
+      "paths": ["rust/crates/shard/src/multi/home/restoring.rs"],
+      "require": {
+        "A pause wakes grants waiting on a different condition": "state\\.restoring = Some\\(Restoring::lowered\\(state\\.restoring, held_above\\)\\);\\s*drop\\(state\\);\\s*self\\.globals_committed\\.send_modify"
+      }
+    }
+  ]
+}
