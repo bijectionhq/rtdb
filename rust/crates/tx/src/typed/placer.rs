@@ -94,15 +94,18 @@ pub fn place_row(head: &HeadState, table: &rtdb_typed::model::TableName, key: &[
     if !head.snapshot().contains_table(&table) && !rtdb_typed::bound::is_parent_table(&table) {
         return Err(Anomaly::from_code(crate::errors::UNKNOWN_TABLE, format!("The catalog has no table {table}")));
     }
-    let cell = if head.meta.index().tenancy_namespace(&table, head.meta.head().basis).is_some() {
-        let snapshot = head.snapshot();
-        let class = snapshot.placement(&table);
-        let (iid, _) = sliced_address(snapshot.lineage_keys(), class, &table, key)?;
-        Cell::At(iid.cell())
-    } else {
-        declared_cell(head, &table, key)
-    };
+    let cell = sliced_cell(head, &table, key)?.unwrap_or_else(|| declared_cell(head, &table, key));
     Ok((cell, head.meta.shard_placement().owner(cell).shard))
+}
+
+/// A sliced row's cell at the captured head, or `None` for a table with ordinary placement.
+pub fn sliced_cell(head: &HeadState, table: &TableRef, key: &[u8]) -> Result<Option<Cell>> {
+    if head.meta.index().tenancy_namespace(table, head.meta.head().basis).is_none() {
+        return Ok(None);
+    }
+    let snapshot = head.snapshot();
+    let (iid, _) = sliced_address(snapshot.lineage_keys(), snapshot.placement(table), table, key)?;
+    Ok(Some(Cell::At(iid.cell())))
 }
 
 /// The checked physical address of a sliced typed row. The placement declaration remains separate from the TxBatch class.

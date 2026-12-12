@@ -9,8 +9,21 @@
         "a pending continuation binds the roots of the owners in its scope alone (R78)": "let\\ cursor_root\\ =\\ pending_cursor_root\\(home_roots,\\ \\&shard_roots,\\ suspended\\);",
         "only a continuation is bound to its cut and roots; a watermark resumes at any cut (R78)": "if\\ let\\ Some\\(PendingResume::Cursor\\(position\\)\\)\\ =\\ \\&resume",
         "a restore folded above a watermark's cut is reported, not resumed over (R78)": "if\\ let\\ Some\\(resumed_cut\\)\\ =\\ resumed_cut\\ \\&\\&\\ let\\ Some\\(mark\\)\\ =\\ last_restore\\ \\&\\&\\ mark\\.at\\ >\\ resumed_cut\\ \\{",
-        "a due outside the scope's coordinate window is skipped before it is judged (R78)": "if\\ !scope\\.admits_coordinate\\(due_coordinate\\(\\&head,\\ \\&row\\.row\\)\\)\\ \\{\\ continue;\\ \\}",
-        "a due fired by a suspended write's armed deadline obeys the same coordinate window (R78)": "\\&\\&\\ scope\\.admits_coordinate\\(due_coordinate\\(\\&head,\\ \\&row\\.row\\)\\)"
+        "a due outside the scope's coordinate window is skipped before it is judged (R78)": "if !scope\\.admits_coordinate\\(due_coordinate\\(&head, &row\\.row\\)\\?\\) \\{ continue; \\}",
+        "a due fired by a suspended write's armed deadline obeys the same coordinate window (R78)": "let selected = due_coordinate\\(&head, &row\\.row\\)\\.and_then\\(\\|coordinate\\| \\{\\s*if !scope\\.admits_coordinate\\(coordinate\\) \\{ return Ok\\(false\\); \\}\\s*Ok\\(holders_of\\(&head, database, &row\\.row\\)\\?\\.holds\\(shard\\)\\)\\s*\\}\\);\\s*match selected \\{\\s*Ok\\(true\\) => deferred\\.push\\(\\(shard, row\\)\\)",
+        "a pending sliced due shares its declared cell with deadline owner routing (M13)": "let cell = row_cell_at_head\\(head, table, row_key\\)\\?;[\\s\\S]*?if let Some\\(cell\\) = rtdb_tx::typed::placer::sliced_cell\\(head\\.state\\(\\), table, row_key\\)\\? \\{\\s*return Ok\\(cell\\);[\\s\\S]*?Ok\\(row_cell_at_head\\(head, &row\\.table, &row\\.row_key\\)\\?\\.coordinate\\(\\)\\.unwrap_or\\(0\\)\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/shard/src/owner/writer/row_expiry.rs"],
+      "require": {
+        "the owner's expiry sweep follows the sliced row cell (M13)": "Ok\\(sliced_cell\\(head, table, row_key\\)\\?\\.unwrap_or_else\\(\\|\\| Locator::new\\(head, places\\)\\.cell\\(table, row_key\\)\\)\\)[\\s\\S]*?None => row_cell_by\\(head, self\\.typed_places, &deadline\\.row\\.table, &deadline\\.row\\.row_key\\)\\?,\\s*\\};\\s*Ok\\(placement\\.owner\\(cell\\)\\.shard == self\\.shard\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/shard/src/owner/reads/fresh.rs"],
+      "require": {
+        "live deadline holders route the same declared cell as pending deadlines (M13)": "Some\\(head\\) => crate::owner::writer::row_cell\\(&head, table, row_key\\)\\?,\\s*None => rtdb_value::cell::Cell::Home,\\s*\\};\\s*self\\.deadline_owner_of\\(home, cell\\)\\.map\\(DeadlineHolders::One\\)"
       }
     },
     {

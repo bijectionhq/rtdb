@@ -33,7 +33,7 @@ use {
     rtdb_typed::{model::TableName, submit::{Evidence, ExpiryEntry, Refusal, SWEEP_PAGE_SIZE, SWEEP_PRINCIPAL, Submit, WindowSide}},
     rtdb_tx::transact::GuardedWrite,
 };
-use rtdb_tx::{transact::HeadState, typed::placer::{Locator, TypedPlaces}};
+use rtdb_tx::{transact::HeadState, typed::placer::{Locator, TypedPlaces, sliced_cell}};
 use rtdb_value::{cell::Cell, coord::Version, error::Result, id::{Place, TableRef}, timestamp::Timestamp};
 use rtdb_writer::expiry::{ArmingClock, CLOCK_RETRY_MICROS, sweep_error};
 use rtdb_writer::writer::row_deadlines::AutomaticExpiryEdits;
@@ -46,12 +46,14 @@ const PAGE: NonZeroUsize = NonZeroUsize::new(SWEEP_PAGE_SIZE).unwrap();
 /// the shard that owns the row (SHARD-v2 R4, R57 §1), and how a handoff tells which rows it moves (SHARD-v2 R12). `places`
 /// locates the key's place name under the table, [`declared_place`](rtdb_tx::typed::placer::declared_place) in every
 /// database. A key that names no place lies at `Home`.
-pub fn row_cell(head: &HeadState, table: &TableRef, row_key: &[u8]) -> Cell {
-    row_cell_by(&Locator::new(head, rtdb_tx::typed::placer::declared_place), table, row_key)
+pub fn row_cell(head: &HeadState, table: &TableRef, row_key: &[u8]) -> Result<Cell> {
+    row_cell_by(head, rtdb_tx::typed::placer::declared_place, table, row_key)
 }
 
-/// [`row_cell`] under `locator`, which the placer a writer holds may have replaced.
-pub fn row_cell_by(locator: &Locator, table: &TableRef, row_key: &[u8]) -> Cell { locator.cell(table, row_key) }
+/// [`row_cell`] under the ordinary placer the writer holds.
+pub fn row_cell_by(head: &HeadState, places: TypedPlaces, table: &TableRef, row_key: &[u8]) -> Result<Cell> {
+    Ok(sliced_cell(head, table, row_key)?.unwrap_or_else(|| Locator::new(head, places).cell(table, row_key)))
+}
 
 pub(super) fn linked_due(request: &GuardedWrite) -> Option<(Timestamp, Order<'_>)> {
     let (principal, submit) = request.adapter_submit()?;
@@ -222,13 +224,13 @@ impl ShardWriter {
     }
 
     /// Whether this owner owns the cell of `deadline`'s row at its cut.
-    fn owns_row(&self, head: &HeadState, deadline: &ExpiryDeadline) -> bool {
+    fn owns_row(&self, head: &HeadState, deadline: &ExpiryDeadline) -> Result<bool> {
         let placement = head.meta.shard_placement();
-        let cell = deadline.escrow.as_ref().map_or_else(
-            || row_cell_by(&Locator::new(head, self.typed_places), &deadline.row.table, &deadline.row.row_key),
-            |escrow| escrow.cell,
-        );
-        placement.owner(cell).shard == self.shard
+        let cell = match &deadline.escrow {
+            Some(escrow) => escrow.cell,
+            None => row_cell_by(head, self.typed_places, &deadline.row.table, &deadline.row.row_key)?,
+        };
+        Ok(placement.owner(cell).shard == self.shard)
     }
 
     /// Checks the current row cell and role parent at admission and again over the grant's placement.
@@ -319,7 +321,12 @@ impl ShardWriter {
         let through_page = fired.last().filter(|_| fired.len() == PAGE.get()).cloned();
         let head = self.head().clone();
         let fired_count = fired.len();
-        let owned: Vec<ExpiryDeadline> = fired.into_iter().filter(|deadline| self.owns_row(&head, deadline)).collect();
+        let mut owned = Vec::new();
+        for deadline in fired {
+            if self.owns_row(&head, &deadline)? {
+                owned.push(deadline);
+            }
+        }
         // An expiry of a row whose cell a handoff moved away and has not released yet is the receiver's to sweep.
         let mut skipped = owned.len() != fired_count;
         let (linked, owned): (Vec<_>, Vec<_>) = owned.into_iter().partition(|deadline| deadline.escrow.is_some());

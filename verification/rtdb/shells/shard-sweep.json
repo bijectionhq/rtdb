@@ -5,7 +5,7 @@
         "rust/crates/shard/src/owner/writer/row_expiry.rs"
       ],
       "require": {
-        "an owner nominates only rows whose cell it owns at its cut (SHARD-v2 R11, R57, R69)": "fired\\.into_iter\\(\\)\\.filter\\(\\|deadline\\|\\s*self\\.owns_row\\(&head,\\s*deadline\\)\\)\\.collect\\(\\)",
+        "an owner nominates only rows whose cell it owns at its cut (SHARD-v2 R11, R57, R69)": "for deadline in fired \\{\\s*if self\\.owns_row\\(&head, &deadline\\)\\? \\{\\s*owned\\.push\\(deadline\\);\\s*\\}\\s*\\}",
         "an owner judges a nominated row by the owner of its row's cell at its placement (SHARD-v2 R57 §1, R69)": "placement\\.owner\\(cell\\)\\.shard\\s*==\\s*self\\.shard",
         "an owner nominates one time page of its own index through the keepers' witnessed lower bound (SHARD-v2 R69, §6)": "let\\s+through\\s*=\\s*self\\.port\\.keeper_lower\\(\\)\\.await\\?;\\s*let\\s+fired\\s*=\\s*self\\.port\\.fired_automatic_expiries\\(through,\\s*PAGE,\\s*self\\.row_expiry\\.after\\.as_ref\\(\\)\\)\\.await\\?;",
         "a page is decided as an ordinary write at the grant the shard takes, never at a clock (SHARD-v2 R11, §6)": "self\\.run\\(&\\[ShardRequest::Plain\\(write\\)\\]\\)\\.await\\.remove\\(0\\)\\?",

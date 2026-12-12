@@ -777,7 +777,7 @@ impl ShardReads {
             });
         }
         let cell = match head {
-            Some(head) => crate::owner::writer::row_cell(&head, table, row_key),
+            Some(head) => crate::owner::writer::row_cell(&head, table, row_key)?,
             None => rtdb_value::cell::Cell::Home,
         };
         self.deadline_owner_of(home, cell).map(DeadlineHolders::One)

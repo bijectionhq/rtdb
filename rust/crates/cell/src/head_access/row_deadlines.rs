@@ -56,8 +56,8 @@ impl From<PendingWatermark> for PendingResume {
 
 /// The dues a pending read selects (SHARD-v2 R78): the rows of `rows`, at the one owner `owner` names (every owner when
 /// absent; a database of one shard has the one owner, [`ShardId::HOME`]), whose placement coordinate lies in `hashes`
-/// (every coordinate when absent). The coordinate of a row is its cell's, the keyed hash its placement gives the row at its
-/// place; a row at home, which names no cell, and a reaction custody address, which names a place and no row, lie at
+/// (every coordinate when absent). The coordinate of a row is its cell's, including the member coordinate of a sliced row.
+/// A row at home, which names no cell, and a reaction custody address, which names a place and no row, lie at
 /// coordinate 0. A scoped read reads only its owner's head, so one owner's pass neither waits for nor expires on another's.
 #[derive(Clone, Copy, Debug)]
 pub struct PendingScope<'a> {
@@ -196,30 +196,33 @@ pub(crate) fn deadline_holders_at_head(
         let holders = rtdb_shard::reaction_holders_in(head.shard_placement(), head.shard_roots(), home, place, |_shard, _place| false)?;
         return Ok(SlotHolders::of(&holders));
     }
-    let cell = row_cell_at_head(head, table, row_key);
+    let cell = row_cell_at_head(head, table, row_key)?;
     let holder = rtdb_shard::deadline_owner_in(head.shard_placement(), head.shard_roots(), home, cell, |_, _| false)?;
     Ok(SlotHolders::One(holder.shard, Db(holder.database)))
 }
 
 /// A typed row's cell, located by its table's placement in the head: `Home` for a table no placement declares.
-fn row_cell_at_head(head: &rtdb_database::read_capture::CapturedHead, table: &rtdb_value::id::TableRef, row_key: &[u8]) -> rtdb_value::cell::Cell {
-    match rtdb_value::place::split_key(row_key) {
+fn row_cell_at_head(head: &rtdb_database::read_capture::CapturedHead, table: &rtdb_value::id::TableRef, row_key: &[u8]) -> Result<rtdb_value::cell::Cell> {
+    if let Some(cell) = rtdb_tx::typed::placer::sliced_cell(head.state(), table, row_key)? {
+        return Ok(cell);
+    }
+    Ok(match rtdb_value::place::split_key(row_key) {
         Some((name, _)) => {
             let locality = rtdb_value::id::EntityId::Binary(name.to_vec());
             head.row_iids(table).cell(&rtdb_value::id::EntityId::Binary(row_key.to_vec()), Some(&locality))
                 .unwrap_or(rtdb_value::cell::Cell::Home)
         }
         None => rtdb_value::cell::Cell::Home,
-    }
+    })
 }
 
 /// The placement coordinate of a due's row (SHARD-v2 R78, [`PendingScope`]): its cell's, and 0 for a row at home and for a
 /// reaction custody address, which lies at its member place's anchor cell.
-fn due_coordinate(head: &rtdb_database::read_capture::CapturedHead, row: &RowAddress) -> u32 {
+fn due_coordinate(head: &rtdb_database::read_capture::CapturedHead, row: &RowAddress) -> Result<u32> {
     if rtdb_typed::submit::reaction::ReactionAddress::parts(&row.row_key).is_some() {
-        return 0;
+        return Ok(0);
     }
-    row_cell_at_head(head, &row.table, &row.row_key).coordinate().unwrap_or(0)
+    Ok(row_cell_at_head(head, &row.table, &row.row_key)?.coordinate().unwrap_or(0))
 }
 
 #[cfg(test)]
@@ -619,7 +622,7 @@ impl HeadAccess {
                 let complete = scanned.len() < 64;
                 for row in scanned {
                     fired_after = Some(row.key());
-                    if !scope.admits_coordinate(due_coordinate(&head, &row.row)) { continue; }
+                    if !scope.admits_coordinate(due_coordinate(&head, &row.row)?) { continue; }
                     if !holders_of(&head, database, &row.row)?.holds(shard) { continue; }
                     // A shard's removal of a row ends its slots in the same append (R12): a slot its database holds is a
                     // live row's. Home's rows are read at home's cut, as at one shard.
@@ -649,12 +652,14 @@ impl HeadAccess {
                                 fired_at_micros: timer.at_micros,
                             },
                         };
-                        if start_after.as_ref().is_none_or(|after| row.key() > *after) && selection.contains(&row.row)
-                            && scope.admits_coordinate(due_coordinate(&head, &row.row))
-                        {
-                            match holders_of(&head, database, &row.row) {
-                                Ok(holders) if holders.holds(shard) => deferred.push((shard, row)),
-                                Ok(_) => {}
+                        if start_after.as_ref().is_none_or(|after| row.key() > *after) && selection.contains(&row.row) {
+                            let selected = due_coordinate(&head, &row.row).and_then(|coordinate| {
+                                if !scope.admits_coordinate(coordinate) { return Ok(false); }
+                                Ok(holders_of(&head, database, &row.row)?.holds(shard))
+                            });
+                            match selected {
+                                Ok(true) => deferred.push((shard, row)),
+                                Ok(false) => {}
                                 Err(error) => return std::future::ready(Err(error)),
                             }
                         }
@@ -840,6 +845,40 @@ mod tests {
     }
 
     fn roots(fired: u8) -> RowDeadlineRoots { RowDeadlineRoots { slots: None, fired: Some([fired; 32]) } }
+
+    #[test]
+    fn sliced_due_windows_and_owner_routes_take_the_members_cell() -> Result<()> {
+        use rtdb_database::read_capture::CapturedHead;
+        use rtdb_fold_persisted::{catalog::roots::host_inventory, history::SlicedDefinitions, meta::BranchTable};
+        use rtdb_typed::fence::FenceNamespace;
+        use rtdb_value::{cell::Cell, coord::{Cut, TimedCut}, id::{KEY_PLACE_COLUMN, PlacementClass, TableRef}, place::row_key};
+
+        let empty = CapturedHead::empty_in_memory([1; 16]);
+        let table = TableRef::new("app", "jobs");
+        let inventory = host_inventory();
+        let before = &empty.state().meta;
+        let admission = before.admitted_schemas().lazy_admissions(&inventory)?.unwrap();
+        let definitions = SlicedDefinitions::new([(0, FenceNamespace([5; 32]))].into())?;
+        let meta = before.admit_schemas(admission, &inventory)?
+            .advance(TimedCut { basis: Cut::new([1; 16], 1), system_time: Timestamp(10) })?
+            .with_table_definitions(&[(table.clone(), BranchTable::default())], Some(&definitions), Timestamp::MIN)?;
+        let head = empty.state().clone().with_meta(std::sync::Arc::new(meta))
+            .with_declared_placements(&[(table.clone(), PlacementClass::PlaceBy { column: KEY_PLACE_COLUMN.into() })].into())?;
+        let captured = CapturedHead::from(head.clone());
+        let prefix = head.snapshot().lineage_keys().slice_place("", b"queue");
+        let expected = Cell::in_place(Place::At(prefix), 42);
+        for id in [b"first".as_slice(), b"second".as_slice()] {
+            let row = RowAddress { table: table.clone(), row_key: row_key(b"queue\x000000002a", id) };
+            assert_eq!(due_coordinate(&captured, &row)?, 42);
+            assert_eq!(row_cell_at_head(&captured, &row.table, &row.row_key)?, expected);
+            assert_eq!(rtdb_shard::row_cell(&head, &row.table, &row.row_key)?, expected);
+        }
+        let malformed = RowAddress { table, row_key: row_key(b"queue\x000000002A", b"first") };
+        let code = rtdb_tx::errors::SLICE_COORDINATE_MALFORMED;
+        assert_eq!(due_coordinate(&captured, &malformed).unwrap_err().code, code);
+        assert_eq!(rtdb_shard::row_cell(&head, &malformed.table, &malformed.row_key).unwrap_err().code, code);
+        Ok(())
+    }
 
     #[test]
     fn a_row_s_slots_are_read_at_the_database_of_the_shard_that_owns_its_place_now() {

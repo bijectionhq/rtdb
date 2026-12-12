@@ -5,8 +5,8 @@
         "rust/crates/tx/src/typed/placer.rs"
       ],
       "require": {
-        "the hint derives the base row cell and its owner from one catalog (R87 R91)": "let cell = if [^\\n]+ \\{[\\s\\S]*?\\} else \\{\\s*declared_cell\\(head,\\ \\&table,\\ key\\)\\s*\\};\\s*Ok\\(\\(cell,\\ head\\.meta\\.shard_placement\\(\\)\\.owner\\(cell\\)\\.shard\\)\\)",
-        "SL1 Place uses the sliced definition before choosing the base row cell": "let cell = if head\\.meta\\.index\\(\\)\\.tenancy_namespace\\(&table, head\\.meta\\.head\\(\\)\\.basis\\)\\.is_some\\(\\) \\{[\\s\\S]*?sliced_address\\(snapshot\\.lineage_keys\\(\\), class, &table, key\\)\\?;\\s*Cell::At\\(iid\\.cell\\(\\)\\)",
+        "the hint derives the base row cell and its owner from one catalog (R87 R91)": "let cell = sliced_cell\\(head, &table, key\\)\\?\\.unwrap_or_else\\(\\|\\| declared_cell\\(head, &table, key\\)\\);\\s*Ok\\(\\(cell, head\\.meta\\.shard_placement\\(\\)\\.owner\\(cell\\)\\.shard\\)\\)",
+        "SL1 Place uses the sliced definition before choosing the base row cell": "let cell = sliced_cell\\(head, &table, key\\)\\?\\.unwrap_or_else\\(\\|\\| declared_cell\\(head, &table, key\\)\\);[\\s\\S]*?pub fn sliced_cell[\\s\\S]*?if head\\.meta\\.index\\(\\)\\.tenancy_namespace\\(table, head\\.meta\\.head\\(\\)\\.basis\\)\\.is_none\\(\\) \\{\\s*return Ok\\(None\\);\\s*\\}[\\s\\S]*?sliced_address\\(snapshot\\.lineage_keys\\(\\), snapshot\\.placement\\(table\\), table, key\\)\\?;\\s*Ok\\(Some\\(Cell::At\\(iid\\.cell\\(\\)\\)\\)\\)",
         "SL2 Place uses the sliced HMAC of the retained placement group": "pub\\(crate\\) fn sliced_address\\([\\s\\S]*?keys\\.sliced_row_address\\(class\\.group\\(\\), table, key\\)"
       }
     },
