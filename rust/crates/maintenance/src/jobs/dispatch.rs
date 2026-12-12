@@ -72,11 +72,15 @@ impl JobDispatcher {
     }
 
     /// Settles the detached sections where each catalog is written.
-    pub async fn retire_index_stage(
+    pub async fn retire_index_stage<F, Sent>(
         &self, db_id: Uuid, writer: &dyn JobWriter, table: &rtdb_value::id::TableRef,
         cancellation: &CancellationToken,
-        mut send: impl AsyncFnMut(CatalogSeat, rtdb_value::id::TableRef) -> Result<bool>,
-    ) -> Result<bool> {
+        mut send: F,
+    ) -> Result<bool>
+    where
+        F: FnMut(CatalogSeat, rtdb_value::id::TableRef) -> Sent + Send,
+        Sent: std::future::Future<Output = Result<bool>> + Send,
+    {
         let mut owed = false;
         for owner in writer.retirement_owners().await? {
             if cancellation.is_cancelled() { return Ok(true); }

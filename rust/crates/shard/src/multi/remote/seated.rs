@@ -383,8 +383,13 @@ async fn drive(
                         if writer.epoch() != epoch {
                             return Err(crate::stale("A different tenure holds the catalog"));
                         }
-                        home.mark(through, None).await?;
+                        if home.mark(through, None).await? < through {
+                            return Err(crate::stale("Home's mark does not cover the ordered expiry"));
+                        }
                         writer.catch_up().await?;
+                        if writer.fenced() {
+                            return Err(crate::stale("Home fenced this catalog owner"));
+                        }
                         let owed = writer.retire_index_sections(&jobs, &table).await?;
                         flushing.publish(&mut writer).await?;
                         Ok(owed)

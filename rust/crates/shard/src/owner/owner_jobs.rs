@@ -29,14 +29,17 @@ use rtdb_value::{coord::Version, error::Result, timestamp::Timestamp};
 use super::{Sharded, invalid};
 
 impl Sharded {
-    pub(crate) fn retirement_owners(&self, home: JobRoot) -> Vec<RetirementOwner> {
+    pub(crate) fn retirement_owners(&self, home: Option<JobRoot>) -> Vec<RetirementOwner> {
         let placement = self.placement();
         placement.shards().filter(|&shard| shard != ShardId::HOME && !placement.ranges_of(shard).is_empty())
             .map(|shard| {
                 if self.writers.contains_key(&shard) || self.lanes.contains_key(&shard) {
-                    self.roots.get(&shard).map_or(RetirementOwner::Unavailable(shard), |root| {
-                        RetirementOwner::Local(JobRoot::of_owner(root, self.owner_horizon(shard, home.horizon), home.epoch))
-                    })
+                    match (self.roots.get(&shard), home) {
+                        (Some(root), Some(home)) => RetirementOwner::Local(
+                            JobRoot::of_owner(root, self.owner_horizon(shard, home.horizon), home.epoch),
+                        ),
+                        _ => RetirementOwner::Unavailable(shard),
+                    }
                 } else {
                     seated_catalog(&placement, shard)
                 }

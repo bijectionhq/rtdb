@@ -366,7 +366,7 @@ impl Plane for ShardPlane {
         use rtdb_maintenance::jobs::RetirementOwner;
         let home = core.flush_read().job_root();
         let mut owners = vec![home.map_or(RetirementOwner::Unavailable(ShardId::HOME), RetirementOwner::Local)];
-        if let (Some(sharded), Some(home)) = (core.sharded(), home) {
+        if let Some(sharded) = core.sharded() {
             owners.extend(sharded.retirement_owners(home));
         }
         Ok(owners)

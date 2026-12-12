@@ -480,7 +480,7 @@ impl Plane for NoPlane {
     ) -> Result<crate::publication::PublicationAnswer> { Err(unsupported()) }
     fn retirement_owners(&self, core: &WriterCore) -> Result<Vec<rtdb_maintenance::jobs::RetirementOwner>> {
         use rtdb_maintenance::jobs::RetirementOwner;
-        Ok(vec![core.flush_read().job_root().map_or(RetirementOwner::Unavailable(ShardId::HOME), RetirementOwner::Local)])
+        Ok(vec![core.flush_read().job_root().map_or(RetirementOwner::Unavailable(rtdb_format::log_record::shard::ShardId::HOME), RetirementOwner::Local)])
     }
 
     fn owner_job_roots(&self, _: &WriterCore, _: Timestamp, _: u64) -> Vec<rtdb_maintenance::jobs::JobRoot> { Vec::new() }
