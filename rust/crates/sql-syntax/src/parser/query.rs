@@ -133,6 +133,9 @@ impl Parser<'_> {
         let having = self.parse_optional_having()?;
         self.expect_kw("SELECT")?;
         let distinct = self.eat_kw("DISTINCT");
+        if distinct && self.is_kw("ON") {
+            return Err(self.detail_error(self.current().span, "DISTINCT ON is unsupported"));
+        }
         if !distinct {
             let _ = self.eat_kw("ALL");
         }
@@ -231,6 +234,11 @@ impl Parser<'_> {
     }
 
     fn parse_group_by_item(&mut self) -> Result<Expr, ParseError> {
+        if (self.is_word_ci("ROLLUP") || self.is_word_ci("CUBE"))
+            && self.peek(1).kind == TokenKind::Punct(Punct::LParen)
+        {
+            return Err(self.detail_error(self.current().span, "ROLLUP and CUBE grouping are unsupported"));
+        }
         if self.is_punct(Punct::LParen) && self.peek(1).kind == TokenKind::Punct(Punct::RParen) {
             let start = self.advance().span;
             let end = self.advance().span;
@@ -242,6 +250,9 @@ impl Parser<'_> {
     fn parse_select(&mut self) -> Result<Select, ParseError> {
         let start = self.expect_kw("SELECT")?;
         let distinct = self.eat_kw("DISTINCT");
+        if distinct && self.is_kw("ON") {
+            return Err(self.detail_error(self.current().span, "DISTINCT ON is unsupported"));
+        }
         if !distinct {
             let _ = self.eat_kw("ALL");
         }
@@ -733,6 +744,12 @@ impl Parser<'_> {
     fn parse_optional_table_alias(&mut self) -> Result<Option<TableAlias>, ParseError> {
         let start = self.current().span;
         let has_as = self.eat_kw("AS");
+        if !has_as && self.is_word_ci("GLOBAL")
+            && ["JOIN", "INNER", "LEFT", "RIGHT", "FULL", "CROSS", "NATURAL"]
+                .iter().any(|keyword| self.is_kw_at(1, keyword))
+        {
+            return Err(self.detail_error(start, "GLOBAL joins are unsupported"));
+        }
         if !has_as && !self.can_start_table_alias() {
             return Ok(None);
         }

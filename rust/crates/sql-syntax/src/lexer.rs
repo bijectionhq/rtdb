@@ -250,6 +250,14 @@ impl<'a> Lexer<'a> {
             return Ok(TokenKind::EscapedString(self.lex_escaped_string(start)?));
         }
 
+        if matches!(b, b'u' | b'U') && self.bytes.get(start + 1..start + 3) == Some(b"&'") {
+            return Err(SyntaxError::with_detail(
+                Span { start, end: start + 3 },
+                Found::InvalidLexeme("Unicode string prefix".into()),
+                "Unicode escape string literals are unsupported",
+            ).into());
+        }
+
         // Single-quoted string
         if b == b'\'' {
             return Ok(TokenKind::SingleQuotedString(self.lex_single_quoted_string(start)?));

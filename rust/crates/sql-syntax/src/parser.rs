@@ -2398,6 +2398,14 @@ impl<'b> Parser<'b> {
                 self.expect_kw("BY")?;
                 order_by = self.parse_order_by_list()?;
             } else if self.is_kw("USING") {
+                let [function] = name.parts.as_slice() else {
+                    return Err(self.detail_error(self.current().span, "USING requires an unqualified character-length function"));
+                };
+                if function.quoted || !["CHAR_LENGTH", "CHARACTER_LENGTH"]
+                    .iter().any(|name| function.value.eq_ignore_ascii_case(name))
+                {
+                    return Err(self.detail_error(self.current().span, "USING requires CHAR_LENGTH or CHARACTER_LENGTH"));
+                }
                 units = self.parse_optional_using_units()?;
             }
         }
