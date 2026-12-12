@@ -349,7 +349,10 @@ rule EraseByUnit {
     -- The durable writer traverses the family registry and derives each member's owners from its settled placement records.
     -- Each independent owner contributes its authenticated listed root and settled log suffix after accounting for its placement transfers.
     -- Capture fixes the owed holder terminals at the member cut and waits at most X8 plus one detection interval.
-    -- The placement trail floor stays at or below the history floor and the placed checkpoint carries that trail.
+    -- The placement trail floor stays at or below the history floor.
+    -- H.10.1: A placed checkpoint carries its nonempty trail in the lazy PlacementTrailSnapshot family.
+    -- Restoring a placed checkpoint without that family refuses rtdb/log-corrupted.
+    -- A database that has never placed emits no trail section and keeps its pre-H.10 placement schema and checkpoint identities (PO-1).
     -- In a placed issuer, Home protects the descendant cuts with the same fence before dispatch.
     -- The issuer's scoped erase turn holds its owners and captures their versions at the predecessor of the scoped grant.
     -- The scoped Xact carries the held copies and unit closures together, and Home publishes the family mask before releasing the fence.

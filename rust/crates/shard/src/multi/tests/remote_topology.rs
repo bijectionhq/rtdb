@@ -448,11 +448,9 @@ async fn a_split_repeated_after_a_home_restart_answers_the_same_place() {
     assert!(split_remote(&reseated, loopback.database.log.as_ref(), &mut one, receiver, vec![prefixes(0x40, 0x50)], "node-b", None).await.is_err());
 }
 
-/// The repeat rests on records, not on the trail: a placement map restored from a root holds none, and home's stream
-/// still names the `Place`; where a root trimmed the record too, the version is not known and the split is not made again.
+/// A repeat can use the retained trail after Home's log trims the split's Place.
 #[tokio::test]
-async fn a_split_repeated_over_a_restored_placement_map_is_answered_from_the_stream_or_refused_trimmed() {
-    use rtdb_value::schema::Schema;
+async fn a_split_repeated_over_a_restored_placement_map_is_answered_from_the_trail() {
     let loopback = Loopback::new();
     let ports = loopback.staged(2).await;
     let (giver, receiver) = (ShardId(1), ShardId(2));
@@ -460,15 +458,15 @@ async fn a_split_repeated_over_a_restored_placement_map_is_answered_from_the_str
     prepare_own(&loopback.database.home, receiver, &*loopback.shards(), HOME_DATABASE).await.unwrap();
     let handoff = split_remote(&loopback.database.home, loopback.database.log.as_ref(), &mut one, receiver, vec![prefixes(0x40, 0x60)], "node-b", None).await.unwrap();
 
-    let restored = rtdb_fold_persisted::history::ShardPlacement::try_decode(&loopback.database.home.placement().encode().unwrap()).unwrap();
-    assert!(restored.changes(0, restored.version()).is_empty(), "a restored map holds no placement trail");
+    let restored = rtdb_fold_persisted::history::ShardPlacement::decode_placement(&loopback.database.home.placement().encode_placement().unwrap()).unwrap();
+    assert!(restored.changes(0, restored.version()).iter().any(|change| change.version == handoff.place.0));
     let named = [rtdb_fold_persisted::history::PlacedRange::from(&prefixes(0x40, 0x60))];
     let found = crate::repeated_split_for_tests(&restored, loopback.database.log.as_ref(), giver, receiver, &named).await.unwrap();
     assert_eq!(found, Some(handoff.place), "home's stream names the Place");
 
     let trimmed = MemoryHomeLog::starting_at(logkeeper_contract::Lsn(1));
-    let refused = crate::repeated_split_for_tests(&restored, &trimmed, giver, receiver, &named).await.unwrap_err();
-    assert_eq!(refused.code.name, rtdb_fold_persisted::errors::PLACEMENT_TRIMMED.name, "a Place no record holds is never answered by a second one");
+    let found = crate::repeated_split_for_tests(&restored, &trimmed, giver, receiver, &named).await.unwrap();
+    assert_eq!(found, Some(handoff.place));
 }
 
 /// The Place back is made once: asked again, before or after the rest of the merge, home answers the `Place` it appended.

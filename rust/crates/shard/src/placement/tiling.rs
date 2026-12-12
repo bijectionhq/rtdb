@@ -76,7 +76,7 @@ fn incomplete(message: &str, shard: Option<ShardId>) -> Anomaly {
 #[cfg(test)]
 mod tests {
     use rtdb_format::log_record::shard::{PlaceRange, ShardRecord};
-    use rtdb_value::{id::Place, schema::Schema};
+    use rtdb_value::id::Place;
 
     use super::*;
 
@@ -136,16 +136,16 @@ mod tests {
     }
 
     #[test]
-    fn the_check_is_judged_at_the_pinned_cut_and_refuses_a_cut_below_the_trail_floor() {
+    fn the_check_is_judged_at_the_pinned_cut_even_after_restoring_placement() {
         let placement = placement();
         // Before the Place at version 10, home owned everything: an owner that already names its range answers for the future.
         let early = answers(&placement, Version(10), &[0, 1]);
         assert_eq!(require_tiling(&placement, Version(9), &CellRange::ALL, &early).unwrap_err().code, rtdb_writer::errors::INCOMPLETE,
             "owners that name the map of version 10 do not tile the map at 9");
         assert_eq!(require_tiling(&placement, Version(9), &CellRange::ALL, &answers(&placement, Version(9), &[0])), Ok(()));
-        let restored = <ShardPlacement as Schema>::try_decode(&<ShardPlacement as Schema>::encode(&placement).unwrap()).unwrap();
-        assert_eq!(require_tiling(&restored, Version(9), &CellRange::ALL, &early).unwrap_err().code, rtdb_fold_persisted::errors::PLACEMENT_TRIMMED,
-            "a cut below the version a restored map stands at is refused PLACEMENT_TRIMMED");
+        let restored = ShardPlacement::decode_placement(&placement.encode_placement().unwrap()).unwrap();
+        assert_eq!(require_tiling(&restored, Version(9), &CellRange::ALL, &early).unwrap_err().code, rtdb_writer::errors::INCOMPLETE);
+        assert_eq!(require_tiling(&restored, Version(9), &CellRange::ALL, &answers(&restored, Version(9), &[0])), Ok(()));
     }
 
     /// Shard 1 gives the upper half of its range back to home at version 20: a split of place 4 between shard 1 and home.

@@ -5483,3 +5483,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
   The runtime correspondence needs a durable source of the batch roster, proposed successors and authenticated loss evidence to retry the still-barred owners.
 - maps-to: R87 X.32 LP-2 and X.29 resume, `DeclaredBoundCoversSurvivorHelds`.
 - mutation-controls: PresumeBarredLost.
+
+### H.10.1 placed-only checkpoint trail
+
+- status: todo
+- files: `rust/crates/fold-persisted/{build.rs,src/history.rs,src/history/shard_placement.rs,proto/placement.proto,proto/placement_trail.proto}`
+- obligation: Encode every retained placement step needed across the history floor and authenticate it as a separate checkpoint section exactly for placed maps.
+  Opening a placed root with no trail refuses, and a never-placed reservation checkpoint retains its pre-H.10 schema and root identities.
+- maps-to: §2.10-H HT, H.10.1, PO-1, `hold-trail-floor`, and `spec/erasure.allium`.
+- mutation-controls: Put the trail field back inside placement.proto, publish the trail family for unplaced maps, accept an absent placed trail, or bypass the restored history floor check.

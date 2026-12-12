@@ -898,10 +898,9 @@ async fn an_own_merge_crashed_between_its_place_and_its_adopted_rolls_forward_wh
         "the giver's database is retired, not disposed of: it is kept seatable until P2′ holds (R60 P1 §4)");
     assert!(database.home.placement().merged_stream(shard_database(ShardId(1))).is_some_and(|merged| merged.ended().is_some()),
         "the placement records the finished merge that retired it");
-    use rtdb_value::schema::Schema;
     let placement = database.home.placement();
-    let reopened = rtdb_fold_persisted::history::ShardPlacement::try_decode(&placement.encode().unwrap()).unwrap();
-    assert!(reopened.changes(0, reopened.version()).is_empty());
+    let reopened = rtdb_fold_persisted::history::ShardPlacement::decode_placement(&placement.encode_placement().unwrap()).unwrap();
+    assert_eq!(reopened.changes(0, reopened.version()), placement.changes(0, placement.version()));
     assert_eq!(crate::merged_at(&reopened, ShardId(1)), Some(handoff.place));
 }
 

@@ -956,11 +956,10 @@ async fn a_write_on_a_shard_carrying_an_erased_unit_is_refused_and_its_batch_mat
 /// snapshot of the head's map round-trips it, so a restarted shard still refuses (SHARD-v2 A13).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_shard_s_erased_unit_ledger_survives_a_snapshot_of_its_placement_map() {
-    use rtdb_value::schema::Schema;
     let (_database, mut writers) = placed(2, plain, Arc::new(NoClaims)).await;
     fold_erase(&mut writers[1], &[b"unit/gone"], Version(5));
     let placement = writers[1].head().meta.shard_placement().clone();
-    let restored = rtdb_fold_persisted::history::ShardPlacement::try_decode(&placement.encode().unwrap()).unwrap();
+    let restored = rtdb_fold_persisted::history::ShardPlacement::decode_placement(&placement.encode_placement().unwrap()).unwrap();
     assert!(restored.is_unit_erased(&rtdb_value::unit_digest::UnitDigest::of(b"unit/gone").0));
     assert!(!restored.is_unit_erased(&rtdb_value::unit_digest::UnitDigest::of(b"unit/kept").0));
     assert_eq!(restored, placement);

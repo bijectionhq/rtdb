@@ -1,0 +1,31 @@
+syntax = "proto3";
+
+package rtdb.fold;
+
+import "placement.proto";
+
+// H.10.1: retained placement history, recorded after the first Place.
+message PlacementTrailSnapshot {
+  optional uint64 floor = 1;
+  repeated PlacementTrailStep steps = 2;
+}
+
+message PlacementTrailStep {
+  optional uint64 version = 1;
+  repeated PlacedCellEntry cells = 2;
+  repeated ShardEpochEntry epochs = 3;
+  PlacementTrailChange change = 4;
+}
+
+message PlacementTrailChange {
+  repeated PlacementTrailRange places = 1;
+  repeated uint32 givers = 2;
+  optional uint32 receiver = 3;
+  optional uint64 epoch = 4;
+}
+
+message PlacementTrailRange {
+  optional uint64 start = 1;
+  optional uint64 end = 2;
+  bool prefixes = 3;
+}

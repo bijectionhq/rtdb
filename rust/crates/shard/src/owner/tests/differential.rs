@@ -664,7 +664,7 @@ pub fn compare(golden: &Json, current: &Json) -> Vec<String> {
 ///
 /// Unlike [`compare`], it needs no golden bytes, so it holds across format changes.
 pub async fn n1_structure(workload: &Workload) -> Result<Vec<String>> {
-    use rtdb_fold_persisted::history::{AnchorAttempts, CarriesFolded, ShardPlacement, SlicedDefinitions};
+    use rtdb_fold_persisted::history::{AnchorAttempts, CarriesFolded, PlacementSnapshot, PlacementTrailSnapshot, SlicedDefinitions};
     use rtdb_format::log_record::shard::ShardRecord;
     use rtdb_history::frame_header::{FrameCoordinates, FrameStream};
     use rtdb_tx::log_entry::OpenedBody;
@@ -672,7 +672,7 @@ pub async fn n1_structure(workload: &Workload) -> Result<Vec<String>> {
     use rtdb_value::schema::Schema;
 
     const PLACED_ONLY: &[&str] = &[
-        ShardRecord::NAME, ShardPlacement::NAME, CarriesFolded::NAME, "rtdb.fold.VersionedCarries",
+        ShardRecord::NAME, PlacementSnapshot::NAME, PlacementTrailSnapshot::NAME, CarriesFolded::NAME, "rtdb.fold.VersionedCarries",
         AnchorAttempts::NAME, SlicedDefinitions::NAME, "rtdb.fold.SlicedDefinitionsSnapshot",
     ];
 

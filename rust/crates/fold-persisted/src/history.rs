@@ -86,7 +86,7 @@ pub use tenancy::TenancyEdits;
 pub(crate) use tenancy::TenancySnapshot;
 pub(crate) use sliced::SlicedDefinitionsSnapshot;
 pub use shard_placement::{
-    Custody, LiveReservation, MarkOpening, MarkFoldState, TrailOpening, MergedStream, OwnStream, OwnerDatabases, Owner as PlaceOwner, PLACEMENT_INVALID, PlacedRange, PlacementChange, RedemptionState, ReservationRedemption, ShardPlacement, Tenure,
+    Custody, LiveReservation, MarkOpening, MarkFoldState, TrailOpening, MergedStream, OwnStream, OwnerDatabases, Owner as PlaceOwner, PLACEMENT_INVALID, PlacedRange, PlacementChange, PlacementSnapshot, PlacementTrailSnapshot, RedemptionState, ReservationRedemption, ShardPlacement, Tenure,
     VersionLease,
 };
 
@@ -743,11 +743,12 @@ impl IndexHead {
             None => StagingRoot::EMPTY,
         };
         let retention: Retention = snapshot(snapshots)?;
+        let placement_version = Version(snapshots.decode_section::<PlacementSnapshot>()?
+            .and_then(|placement| placement.0.version).unwrap_or(0));
         let row_addresses = match snapshots.decode_section::<RowAddressHistory>()? {
             Some(addresses) => {
                 let floor = retention.raised.map_or(0, |raised| raised.position);
-                let placement = snapshots.decode_section::<ShardPlacement>()?.map_or(0, |map| map.version());
-                addresses.validate(cut.basis, Version(floor), Version(placement))?;
+                addresses.validate(cut.basis, Version(floor), placement_version)?;
                 addresses
             }
             None => RowAddressHistory::default(),
@@ -777,9 +778,7 @@ impl IndexHead {
             Some(tenancy) => {
                 require_admitted_family::<TenancySnapshot>(&admitted)?;
                 require_admitted_family::<TenancyEdits>(&admitted)?;
-                let placement = snapshots.decode_section::<ShardPlacement>()?;
-                let through = cut.basis.version().max(Version(placement.as_ref().map_or(0, ShardPlacement::version)));
-                tenancy.require_through(through)?;
+                tenancy.require_through(cut.basis.version().max(placement_version))?;
                 tenancy
             }
             None => TenancySnapshot::default(),
@@ -789,9 +788,7 @@ impl IndexHead {
             require_admitted_family::<Edep>(&admitted)?;
             require_admitted_family::<EdepStamp>(&admitted)?;
             // An adopted owner can checkpoint a Place ahead of its last local transaction.
-            let placement = snapshots.decode_section::<ShardPlacement>()?;
-            let through = cut.basis.version().max(Version(placement.as_ref().map_or(0, ShardPlacement::version)));
-            edep.require_through(through)?;
+            edep.require_through(cut.basis.version().max(placement_version))?;
         }
         let mut definitions: Definitions = snapshot(snapshots)?;
         if let Some(sliced) = snapshots.decode_section::<SlicedDefinitionsSnapshot>()? {
@@ -845,7 +842,48 @@ fn require_admitted_family<T: Schema>(admitted: &AdmittedSchemas) -> Result<()> 
 }
 
 /// The host-root tuple of control registers folded outside [`IndexHead`] (Pass B §3.4, TB-30): the census (pass D) and the SHARD-v1 placement map.
-pub type HostRegisters = (CensusHostRegister, ShardPlacement);
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct HostRegisters(CensusHostRegister, ShardPlacement);
+
+impl RegisterSet<IndexHead> for HostRegisters {
+    fn families() -> Result<std::collections::BTreeSet<&'static str>> {
+        <(CensusHostRegister,) as RegisterSet<IndexHead>>::families()
+    }
+
+    fn snapshot_families() -> Result<std::collections::BTreeSet<&'static str>> {
+        let mut families = <(CensusHostRegister,) as RegisterSet<IndexHead>>::snapshot_families()?;
+        families.extend([PlacementSnapshot::NAME, PlacementTrailSnapshot::NAME]);
+        Ok(families)
+    }
+
+    fn fold(&self, section: &Section, index: &IndexHead) -> Result<Option<Self>> {
+        if CensusHostRegister::FAMILIES.contains(&section.family()) {
+            Ok(Some(Self(self.0.fold(section, index)?, self.1.clone())))
+        } else {
+            Ok(None)
+        }
+    }
+
+    fn snapshots(&self, index: &IndexHead) -> Result<Vec<Section>> {
+        let mut sections = vec![self.0.snapshot(index)?];
+        if !self.1.snapshot_is_absent() {
+            let history_floor = index.retention.raised.map_or(0, |raised| raised.position);
+            sections.extend(self.1.snapshot_sections(history_floor)?);
+        }
+        Ok(sections)
+    }
+
+    fn restore(snapshots: &Entry, index: &IndexHead) -> Result<Self> {
+        let (census,) = <(CensusHostRegister,) as RegisterSet<IndexHead>>::restore(snapshots, index)?;
+        let placement = ShardPlacement::restore_sections(snapshots)?;
+        if placement.snapshot_is_absent() && snapshots.section(PlacementSnapshot::NAME).is_some() {
+            return Err(Anomaly::from_code(rtdb_history::errors::ABSENT_SNAPSHOT,
+                format!("The register snapshot {} records the absent state", PlacementSnapshot::NAME)));
+        }
+        placement.require_hold_trail(index.retention.raised.map_or(0, |raised| raised.position))?;
+        Ok(Self(census, placement))
+    }
+}
 
 /// The full folded head generation of a database (Pass B §3.4, TB-30).
 pub type DbHead = Head<HostRegisters>;
@@ -1567,10 +1605,11 @@ mod tests {
         let inventory = crate::catalog::roots::host_inventory();
         let head = DbHead::new(TimedCut { basis: Cut::new([1; 16], 0), system_time: Timestamp(10) }, HostRegisters::default()).unwrap();
         let snapshots = head.snapshots().unwrap();
-        assert!(snapshots.section(ShardPlacement::NAME).is_none(), "an empty ordering register records no placement snapshot");
+        assert!(snapshots.section(PlacementSnapshot::NAME).is_none(), "an empty ordering register records no placement snapshot");
         assert!(DbHead::restore(&snapshots, &inventory).unwrap().rest().1.is_absent());
+        let absent = PlacementSnapshot(crate::proto::ShardPlacementSnapshot { version: Some(0), ..Default::default() });
         let recorded_absent = Entry::new(snapshots.sections().iter().cloned()
-            .chain([Framed::encode(&ShardPlacement::default()).unwrap().into_untyped()]).collect()).unwrap();
+            .chain([Framed::encode(&absent).unwrap().into_untyped()]).collect()).unwrap();
         assert_eq!(DbHead::restore(&recorded_absent, &inventory).unwrap_err().code.name, "rtdb.history/absent-snapshot");
     }
 

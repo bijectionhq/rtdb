@@ -1396,6 +1396,54 @@ async fn fold_metadata_and_sigma_cat_are_restored_by_install() {
     assert_ne!(raised.fold_digest().unwrap(), first.fold_digest().unwrap());
 }
 
+#[test]
+fn never_placed_reservation_checkpoint_keeps_pre_h10_ids() {
+    use crate::history::{PlacementSnapshot, PlacementTrailSnapshot};
+    use rtdb_format::log_record::shard::{ReservationEvent, ShardRecord};
+    use rtdb_history::{Entry, Section};
+    use rtdb_value::{reservation::Requirement, schema::SchemaId};
+
+    // Descriptor and reservation payload emitted by placement.proto at ee06f10027, the parent of H.10.
+    const PRE_H10_SCHEMA: SchemaId = SchemaId([
+        0xa3, 0x4d, 0xfa, 0xd0, 0x3f, 0x38, 0x9d, 0xbc, 0xd5, 0xa8, 0x10, 0xcc, 0x6e, 0x6e, 0x10, 0xde,
+        0x22, 0x15, 0xc4, 0x95, 0x1a, 0xc8, 0x77, 0xa6, 0xb5, 0x2d, 0xe5, 0x2b, 0x45, 0xa7, 0x06, 0x59,
+    ]);
+    let pre_h10_reservation = [
+        b"\x08\x00\x7a\x34\x08\x0c\x12\x20".as_slice(),
+        &[b'1'; 32],
+        b"\x20\xb4\x01\x2a\x08\0\0\0\0\0\0\0\0\x32\x01\0",
+    ].concat();
+
+    let bare = DbHead::genesis([1; 16]);
+    let reserved = bare.fold_shard_record(&ShardRecord::Reservation {
+        sequence: 12,
+        event: ReservationEvent::Reserved {
+            principal: [b'1'; 32], requirement: Requirement::Public, lapse: 90,
+            footprint: rtdb_typed::reservation::Footprint::encode_all(&[]).unwrap(),
+        },
+    }, 1).unwrap();
+    let snapshots = reserved.snapshots().unwrap();
+    assert!(snapshots.section(PlacementTrailSnapshot::NAME).is_none());
+    let placement = snapshots.section(PlacementSnapshot::NAME).unwrap();
+    assert_eq!(PlacementSnapshot::ID, PRE_H10_SCHEMA);
+    assert_eq!(placement.schema(), PRE_H10_SCHEMA);
+
+    let mut pre_h10_sections = bare.snapshots().unwrap().sections().to_vec();
+    pre_h10_sections.push(Section::from_parts("rtdb.fold.ShardPlacementSnapshot".into(), PRE_H10_SCHEMA, pre_h10_reservation));
+    let pre_h10 = Entry::new(pre_h10_sections).unwrap();
+    assert_eq!(snapshots, pre_h10);
+
+    let empty = BoundedCatalog::empty(
+        database_id(), registry(), rtdb_unit_store::memory::writer(), rtdb_keys::memory::object_name_key(),
+        PageCache::new(MemoryBudget::new(1 << 20)),
+    );
+    let current = empty.with_head_image(&reserved).unwrap();
+    let mut historical = empty;
+    historical.root.record_head_snapshots(&bare, &historical.schema, pre_h10).unwrap();
+    assert_eq!(current.top_digest().unwrap(), historical.top_digest().unwrap());
+    assert_eq!(current.fold_digest().unwrap(), historical.fold_digest().unwrap());
+}
+
 #[tokio::test]
 async fn admitted_schemas_are_restored_by_install_and_covered_by_sigma_cat() {
     let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();

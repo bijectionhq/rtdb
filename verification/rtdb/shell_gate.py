@@ -1031,8 +1031,8 @@ class ShellTests(unittest.TestCase):
              'inventory.add::<crate::sections::TxBatch>().expect("unique schema family");',
              ('inventory.add_lazy::<crate::sections::TxBatch>().expect("unique schema family");', "")),
             ("the placement snapshot family is admitted lazily",
-             'inventory.add_lazy::<crate::history::ShardPlacement>().expect("unique schema family");',
-             ('inventory.add::<crate::history::ShardPlacement>().expect("unique schema family");', "")),
+             'inventory.add_lazy::<crate::history::PlacementSnapshot>().expect("unique schema family");',
+             ('inventory.add::<crate::history::PlacementSnapshot>().expect("unique schema family");', "")),
             ('home admits the lazy shard families before the first Prepare enables registration (X12)',
              'self.home.admit_shard_schemas().await?;\n            let (prepare, database) = self.home.begin_prepare(receiver, self.database)?;',
              ('let (prepare, database) = self.home.begin_prepare(receiver, self.database)?;',)),
@@ -1040,10 +1040,8 @@ class ShellTests(unittest.TestCase):
              'erased.bind_family_anchors(*issuer.as_bytes(), position, self.anchors.iter().copied());',
              ('', 'erased.bind_family_anchors(*issuer.as_bytes(), position, []);')),
             ("placement snapshots always use the current descriptor when written",
-             'Ok(Framed::encode(&self.trim_hold_trail(history_floor, history_floor))?.into_untyped())',
-             ('fn snapshot(&self, _: &crate::history::IndexHead) -> Result<Section> {\n'
-              '        let schema = if self.scopes.grants().is_empty() { SchemaId([0; 32]) } else { Self::ID };\n'
-              '        Ok(Framed::from_parts(Self::NAME.into(), schema, self.encode()?))\n    }',)),
+             'let mut sections = vec![Framed::encode(&self.placement_snapshot()?)?.into_untyped()];',
+             ('let mut sections = vec![Framed::from_parts(PlacementSnapshot::NAME.into(), SchemaId([0; 32]), self.placement_snapshot()?.encode()?)];',)),
             ("framed sections refuse a noncurrent descriptor before decoding",
              "if self.schema != T::ID {\n            return Err(behind_schema(&self.family, self.schema));\n        }",
              ("", "if self.schema != T::ID { return T::try_decode(&self.bytes); }")),
@@ -1377,12 +1375,34 @@ class ShellTests(unittest.TestCase):
              'return Err(hold_gated());', ('return Ok(());',)),
             ('hold-trail-floor', 'HT trail trimming clamps to the raised history floor',
              'let through = requested.min(history_floor);', ('let through = requested;',)),
-            ('hold-trail-floor', 'HT an emitted and restored checkpoint checks that the trail covers the history floor',
+            ('hold-trail-floor', 'HT an emitted checkpoint checks that the trail covers the history floor',
              'self.require_hold_trail(history_floor)?;', ('let _ = history_floor;',)),
+            ('hold-trail-floor', 'HT a restored checkpoint checks that the trail covers the history floor',
+             'placement.require_hold_trail(index.retention.raised.map_or(0, |raised| raised.position))?;', ('',)),
             ('hold-trail-floor', 'H.10 restore uses every retained placement step and requires the placed section',
-             'let trail = PlacementTrail::restore(snapshot.trail, version, &ranges, &epochs)?;', ('let trail = PlacementTrail::default();',)),
+             'let trail = PlacementTrail::restore(trail, version, &ranges, &epochs)?;', ('let trail = PlacementTrail::default();',)),
+            ('hold-trail-floor', 'H.10 restore uses every retained placement step and requires the placed section',
+             '(_, None) => return Err(broken_trail("A placed snapshot requires its placement trail")),',
+             ('(_, None) => return Ok(Self::default()),',)),
+            ('hold-trail-floor', 'H.10.1 checkpoints write the trail family only for a placed map with a nonempty trail',
+             'if self.version != 0 && !self.trail.0.is_empty() {', ('if self.version != 0 {', 'if true {')),
+            ('hold-trail-floor', 'H.10.1 the retired placement field number is reserved',
+             '  reserved 26;', ('  reserved 27;',)),
+            ('hold-trail-floor', 'H.10.1 the trail has a separate descriptor and the old placement schema skips only its new reservations',
+             'message.reserved_range.retain(|range| (range.start, range.end) != (Some(26), Some(27)));',
+             ('message.reserved_range.clear();', '')),
+            ('hold-trail-floor', 'H.10.1 the trail snapshot family is admitted lazily',
+             'inventory.add_lazy::<crate::history::PlacementTrailSnapshot>()',
+             ('inventory.add::<crate::history::PlacementTrailSnapshot>()',)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_trail_field_inside_placement_proto(self):
+        self.check_forbidden_replacements(
+            "hold-trail-floor", "H.10.1 trail field inside placement.proto",
+            '  reserved 26;\n  reserved "trail";',
+            ('  PlacementTrailSnapshot trail = 26;',),
+        )
 
     def test_scoped_erase_attempt_mutants(self):
         for shell, law, original, mutants in (
@@ -21520,9 +21540,16 @@ class ShellTests(unittest.TestCase):
         own = "an image records no placement snapshot of an absent placement map and restores a missing one absent"
         for original, replacement in (
             ("        ShardPlacement::is_absent(self) && self.reservations.is_empty() && self.reservation_redemptions.is_empty()", "    fn is_absent(&self) -> bool { false }"),
-            ("    fn absent() -> Option<Self> { Some(Self::default()) }", "    fn absent() -> Option<Self> { None }"),
+            ('Err(broken_trail("A placement trail requires its placement snapshot"))\n        } else {\n            Ok(Self::default())',
+             'Err(broken_trail("A placement trail requires its placement snapshot"))\n        } else {\n            Err(broken_trail("No placement"))'),
         ):
             self.check_rejected_replacements(shell, own, original, (replacement,))
+        host = "a host head omits an absent placement and refuses an explicitly absent snapshot"
+        for original, replacement in (
+            ("if !self.1.snapshot_is_absent() {", "if true {"),
+            ("if placement.snapshot_is_absent() && snapshots.section(PlacementSnapshot::NAME).is_some() {", "if false {"),
+        ):
+            self.check_rejected_replacements(shell, host, original, (replacement,))
         generic = ("a register at its absent state writes no snapshot, a missing snapshot restores it absent, "
                    "and a recorded absent state is refused")
         for original, replacement in (

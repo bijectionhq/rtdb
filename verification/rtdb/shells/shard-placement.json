@@ -18,7 +18,7 @@
         "rust/crates/fold-persisted/src/history/shard_placement.rs"
       ],
       "require": {
-        "an image records no placement snapshot of an absent placement map and restores a missing one absent": "impl\\s+Register<crate::history::IndexHead>\\s+for\\s+ShardPlacement\\s*\\{(?:(?!\\n\\}\\n)[\\s\\S])*?fn\\s+absent\\(\\)\\s*->\\s*Option<Self>\\s*\\{\\s*Some\\(Self::default\\(\\)\\)\\s*\\}(?:(?!\\n\\}\\n)[\\s\\S])*?fn\\s+is_absent\\(&self\\)\\s*->\\s*bool\\s*\\{\\s*ShardPlacement::is_absent\\(self\\)\\s*&&\\s*self\\.reservations\\.is_empty\\(\\)\\s*&&\\s*self\\.reservation_redemptions\\.is_empty\\(\\)\\s*&&\\s*self\\.reservation_fence\\.is_none\\(\\)\\s*\\}"
+        "an image records no placement snapshot of an absent placement map and restores a missing one absent": "fn restore_sections\\(sections: &Entry\\) -> Result<Self> \\{[\\s\\S]*?else if sections.section\\(PlacementTrailSnapshot::NAME\\).is_some\\(\\) \\{[^}]*\\} else \\{\\s*Ok\\(Self::default\\(\\)\\)\\s*\\}\\s*\\}[\\s\\S]*?fn snapshot_is_absent\\(&self\\) -> bool \\{\\s*ShardPlacement::is_absent\\(self\\) && self.reservations.is_empty\\(\\) && self.reservation_redemptions.is_empty\\(\\)\\s*&& self.reservation_fence.is_none\\(\\)\\s*\\}"
       }
     },
     {
@@ -42,6 +42,7 @@
         "rust/crates/fold-persisted/src/history.rs"
       ],
       "require": {
+        "a host head omits an absent placement and refuses an explicitly absent snapshot": "if !self.1.snapshot_is_absent\\(\\) \\{[\\s\\S]*?sections.extend\\(self.1.snapshot_sections\\(history_floor\\)\\?\\);[\\s\\S]*?if placement.snapshot_is_absent\\(\\) && snapshots.section\\(PlacementSnapshot::NAME\\).is_some\\(\\) \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_history::errors::ABSENT_SNAPSHOT,",
         "a database head folds a SHARD-v1 record into its placement register only, leaving its cut": "pub\\s+fn\\s+fold_shard_record\\(&self,\\s+record:\\s+&ShardRecord,\\s+version:\\s+u64\\)\\s+->\\s+Result<Self>\\s+\\{\\s+let\\s+mut\\s+next\\s+=\\s+self\\.clone\\(\\);(?:\\s*//[^\\n]*)*\\s*let\\s+placement\\s+=\\s+if\\s+matches!\\(record,\\s+ShardRecord::Place\\s+\\{\\s+\\.\\.\\s+\\}\\s*\\|\\s*ShardRecord::FlushedPlace\\s*\\{\\s*\\.\\.\\s*\\}\\)\\s+\\{\\s*self\\.rest\\.1\\.with_home_database\\(self\\.index\\.cut\\.basis\\.database_id\\(\\)\\)\\s*\\}\\s+else\\s+\\{\\s*self\\.rest\\.1\\.clone\\(\\)\\s*\\};\\s+next\\.rest\\.1\\s+=\\s+placement\\.fold_record\\(record,\\s+version\\)\\?;\\s+if\\s+matches!\\(record,\\s+ShardRecord::Place\\s+\\{\\s+\\.\\.\\s+\\}\\s*\\|\\s*ShardRecord::FlushedPlace\\s*\\{\\s*\\.\\.\\s*\\}\\)\\s+\\&\\&\\s+placement\\.mark_fold_state\\(\\)\\.placed_from\\(\\)\\s+==\\s+0\\s+\\{\\s+next\\.stamp_tenancy_trail_root\\(rtdb_history::mark_fold::TrailKind::Place,\\s+version,\\s+Version\\(version\\)\\)\\?;\\s+\\}\\s+Ok\\(next\\)\\s+\\}"
       }
     },

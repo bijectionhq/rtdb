@@ -111,7 +111,7 @@
       ],
       "require": {
         "the current transaction batch descriptor is admitted on open": "inventory\\.add::<crate::sections::TxBatch>\\(\\)\\.expect\\(\"unique schema family\"\\);",
-        "the placement snapshot family is admitted lazily": "inventory\\.add_lazy::<crate::history::ShardPlacement>\\(\\)\\.expect\\(\"unique schema family\"\\);"
+        "the placement snapshot family is admitted lazily": "inventory\\.add_lazy::<crate::history::PlacementSnapshot>\\(\\)\\.expect\\(\"unique schema family\"\\);"
       }
     },
     {
@@ -135,7 +135,7 @@
         "rust/crates/fold-persisted/src/history/shard_placement.rs"
       ],
       "require": {
-        "placement snapshots always use the current descriptor when written": "fn snapshot\\(&self, index: &crate::history::IndexHead\\) -> Result<Section> \\{\\s*let history_floor = index.retention.raised.map_or\\(0, \\|raised\\| raised.position\\);\\s*self.require_hold_trail\\(history_floor\\)\\?;\\s*Ok\\(Framed::encode\\(&self.trim_hold_trail\\(history_floor, history_floor\\)\\)\\?\\.into_untyped\\(\\)\\)\\s*\\}"
+        "placement snapshots always use the current descriptor when written": "fn encode_sections\\(&self\\) -> Result<Vec<Section>> \\{\\s*let mut sections = vec!\\[Framed::encode\\(&self.placement_snapshot\\(\\)\\?\\)\\?\\.into_untyped\\(\\)\\];"
       }
     },
     {

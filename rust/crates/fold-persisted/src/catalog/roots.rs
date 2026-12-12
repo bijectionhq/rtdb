@@ -148,7 +148,8 @@ pub fn host_inventory() -> rtdb_history::admission::SchemaInventory {
     inventory.add::<crate::history::CatalogHead>().expect("unique schema family");
     inventory.add::<crate::census::LiveRows>().expect("unique schema family");
     // The SHARD-v1 placement register's snapshot: read by every build, admitted only at a database's first shard.
-    inventory.add_lazy::<crate::history::ShardPlacement>().expect("unique schema family");
+    inventory.add_lazy::<crate::history::PlacementSnapshot>().expect("unique schema family");
+    inventory.add_lazy::<crate::history::PlacementTrailSnapshot>().expect("unique schema family");
     // Why a restore of a database of shards happened (SHARD-v2 R60 S7): read by every build, admitted only where home writes it,
     // so a database of one shard never admits it and keeps its bytes.
     inventory.add_lazy::<rtdb_history::lineage::RestoreCause>().expect("unique schema family");
@@ -397,7 +398,7 @@ mod tests {
 
     #[test]
     fn transaction_batch_admission_does_not_wait_for_placement() {
-        use crate::{history::ShardPlacement, sections::TxBatch};
+        use crate::{history::{PlacementSnapshot, PlacementTrailSnapshot}, sections::TxBatch};
         use rtdb_history::admission::AdmittedSchemas;
         use rtdb_value::schema::Schema;
 
@@ -405,10 +406,13 @@ mod tests {
         let empty = AdmittedSchemas::default();
         let opened = empty.apply(empty.admissions(&inventory).unwrap().unwrap(), &inventory).unwrap();
         assert!(opened.schemas().any(|entry| entry == (TxBatch::NAME, TxBatch::ID)));
-        assert!(!opened.schemas().any(|(family, _)| family == ShardPlacement::NAME));
+        assert!(!opened.schemas().any(|(family, _)| family == PlacementSnapshot::NAME));
+
+        assert!(!opened.schemas().any(|(family, _)| family == PlacementTrailSnapshot::NAME));
 
         let placement = opened.lazy_admissions(&inventory).unwrap().unwrap();
-        assert!(placement.schemas().any(|entry| entry == (ShardPlacement::NAME, ShardPlacement::ID)));
+        assert!(placement.schemas().any(|entry| entry == (PlacementSnapshot::NAME, PlacementSnapshot::ID)));
+        assert!(placement.schemas().any(|entry| entry == (PlacementTrailSnapshot::NAME, PlacementTrailSnapshot::ID)));
         assert!(!placement.schemas().any(|(family, _)| family == TxBatch::NAME));
     }
 

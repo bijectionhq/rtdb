@@ -6,9 +6,46 @@
       ],
       "require": {
         "HT trail trimming clamps to the raised history floor": "let through = requested.min\\(history_floor\\);\\s*let steps = &self.trail.0;\\s*let keep = steps.partition_point\\(\\|step\\| step.version <= through\\)",
-        "HT an emitted and restored checkpoint checks that the trail covers the history floor": "fn snapshot\\(&self, index: &crate::history::IndexHead\\) -> Result<Section> \\{[\\s\\S]*?self.require_hold_trail\\(history_floor\\)\\?[\\s\\S]*?fn restore\\(snapshot: &Section, index: &crate::history::IndexHead\\) -> Result<Self> \\{[\\s\\S]*?placement.require_hold_trail\\(index.retention.raised.map_or\\(0, \\|raised\\| raised.position\\)\\)\\?",
-        "H.10 restore uses every retained placement step and requires the placed section": "let trail = PlacementTrail::restore\\(snapshot.trail, version, &ranges, &epochs\\)\\?;[\\s\\S]*?flushed_places: Arc::new\\(flushed_places\\),\\s*trail,[\\s\\S]*?\\(_, None\\) => return Err\\(broken_trail\\(\"A placed snapshot requires its placement trail\"\\)\\),[\\s\\S]*?for step in wire.steps \\{"
+        "H.10 restore uses every retained placement step and requires the placed section": "let trail = sections.section\\(PlacementTrailSnapshot::NAME\\);[\\s\\S]*?let trail = trail.map\\(Section::decode::<PlacementTrailSnapshot>\\).transpose\\(\\)\\?\\.map\\(\\|trail\\| trail.0\\);\\s*Self::from_snapshot\\(snapshot, trail\\)[\\s\\S]*?let trail = PlacementTrail::restore\\(trail, version, &ranges, &epochs\\)\\?;[\\s\\S]*?flushed_places: Arc::new\\(flushed_places\\),\\s*trail,[\\s\\S]*?\\(0, None\\) => return Ok\\(Self::default\\(\\)\\),\\s*\\(0, Some\\(_\\)\\) => return Err\\(broken_trail\\(\"An unplaced snapshot carries a placement trail\"\\)\\),\\s*\\(_, None\\) => return Err\\(broken_trail\\(\"A placed snapshot requires its placement trail\"\\)\\),[\\s\\S]*?for step in wire.steps \\{",
+        "HT an emitted checkpoint checks that the trail covers the history floor": "fn snapshot_sections\\(&self, history_floor: u64\\) -> Result<Vec<Section>> \\{\\s*self.require_hold_trail\\(history_floor\\)\\?;\\s*self.trim_hold_trail\\(history_floor, history_floor\\).encode_sections\\(\\)",
+        "H.10.1 checkpoints write the trail family only for a placed map with a nonempty trail": "if self.version != 0 && !self.trail.0.is_empty\\(\\) \\{\\s*sections.push\\(Framed::encode\\(&PlacementTrailSnapshot\\(self.trail.snapshot\\(\\)\\)\\)\\?\\.into_untyped\\(\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history.rs"
+      ],
+      "require": {
+        "HT a restored checkpoint checks that the trail covers the history floor": "let placement = ShardPlacement::restore_sections\\(snapshots\\)\\?;[\\s\\S]*?placement.require_hold_trail\\(index.retention.raised.map_or\\(0, \\|raised\\| raised.position\\)\\)\\?;\\s*Ok\\(Self\\(census, placement\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/proto/placement.proto"
+      ],
+      "require": {
+        "H.10.1 the retired placement field number is reserved": "(?ms)^message ShardPlacementSnapshot \\{(?:(?!^\\}).)*?^  reserved 26;\\s*reserved \"trail\";"
+      },
+      "forbid": {
+        "H.10.1 trail field inside placement.proto": "\\bPlacementTrail\\w*\\b|\\btrail\\s*="
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/build.rs"
+      ],
+      "require": {
+        "H.10.1 the trail has a separate descriptor and the old placement schema skips only its new reservations": "\\(\"PLACEMENT_TRAIL\", \"placement_trail.proto\", \"PlacementTrailSnapshot\"\\)[\\s\\S]*?\"placement.proto\", \"placement_trail.proto\",[\\s\\S]*?if path == \"placement.proto\" \\{[\\s\\S]*?if message.name\\(\\) == \"ShardPlacementSnapshot\" \\{\\s*message.reserved_range.retain\\(\\|range\\| \\(range.start, range.end\\) != \\(Some\\(26\\), Some\\(27\\)\\)\\);\\s*message.reserved_name.retain\\(\\|name\\| name != \"trail\"\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/catalog/roots.rs"
+      ],
+      "require": {
+        "H.10.1 the trail snapshot family is admitted lazily": "inventory.add_lazy::<crate::history::PlacementTrailSnapshot>\\(\\).expect\\(\"unique schema family\"\\);"
       }
     }
-  ]
+  ],
+  "note": "H.10.1 moves the retained trail into a placed-only checkpoint family; the HT floor and H.10 fail-closed restore still apply."
 }

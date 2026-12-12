@@ -195,7 +195,10 @@ impl RootImage {
     /// A head awaiting its census recount takes no snapshot, so it is refused.
     fn record_head(&mut self, head: &DbHead, schema: &TableCatalog) -> Result<()> {
         self.record_anchors(head)?;
-        let snapshots = head.snapshots()?;
+        self.record_head_snapshots(head, schema, head.snapshots()?)
+    }
+
+    pub(super) fn record_head_snapshots(&mut self, head: &DbHead, schema: &TableCatalog, snapshots: Entry) -> Result<()> {
         let (named, valueless): (Vec<Section>, Vec<Section>) = snapshots.sections().iter().cloned()
             .partition(|section| IndexHead::is_named_snapshot(section.family()));
         let named = Entry::new(named)?.encode()?;

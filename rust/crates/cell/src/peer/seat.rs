@@ -13,7 +13,6 @@ use rtdb_value::{
     error::{Anomaly, Result},
     id::Place,
     labels::ReaderScope,
-    schema::Schema,
 };
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -90,7 +89,7 @@ impl Dialer {
             }
             SeatAnswer::Moved => {
                 let (bytes, _funded) = read_body(&mut stream, memory).await?;
-                Ok(SeatReply::Moved { placement: Box::new(rtdb_fold_persisted::history::ShardPlacement::try_decode(&bytes)?) })
+                Ok(SeatReply::Moved { placement: Box::new(rtdb_fold_persisted::history::ShardPlacement::decode_placement(&bytes)?) })
             }
             SeatAnswer::Refused(error) => Err(error),
             SeatAnswer::Ready => Err(unexpected()),
@@ -101,7 +100,7 @@ impl Dialer {
 pub(crate) async fn write_reply(stream: &mut NetStream, reply: Result<SeatReply<Receipt>>) -> Result<()> {
     let (answer, bytes) = match reply {
         Ok(SeatReply::Answered(receipt)) => (SeatAnswer::Receipt, codec::encode_receipt(&receipt)?),
-        Ok(SeatReply::Moved { placement }) => (SeatAnswer::Moved, placement.encode()?),
+        Ok(SeatReply::Moved { placement }) => (SeatAnswer::Moved, placement.encode_placement()?),
         Err(error) => return write_answer(stream, &SeatAnswer::Refused(error)).await,
     };
     check_body_len(bytes.len())?;

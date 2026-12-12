@@ -162,6 +162,12 @@
    "schema_id": "proto:9453c65dfa117483463115cbaf47bbe187053694bf3beee0cdba321e6daaf14e",
    "proto_scope": "rtdb.fold.LiveRowsSnapshot"
   },
+  "rtdb.fold.PlacementTrailSnapshot": {
+   "crate": "rtdb-fold-persisted",
+   "type": "PlacementTrailSnapshot",
+   "schema_id": "proto:10284a738b8c3b06b1273e64c40b70056af9fa6e5931829c583211c3e38ce527",
+   "proto_scope": "rtdb.fold.PlacementTrailSnapshot"
+  },
   "rtdb.fold.Punctured": {
    "crate": "rtdb-fold-persisted",
    "type": "Punctured",
@@ -224,8 +230,8 @@
   },
   "rtdb.fold.ShardPlacementSnapshot": {
    "crate": "rtdb-fold-persisted",
-   "type": "ShardPlacement",
-   "schema_id": "proto:124d315cc51054262a6eaad12a84afc2d15520b4e6995b6df23e5f8e47e42970",
+   "type": "PlacementSnapshot",
+   "schema_id": "proto:46773a23f453b57041aa1763eee9ee0971381c9dc31fd23149e80ecda18db459",
    "proto_scope": "rtdb.fold.ShardPlacementSnapshot"
   },
   "rtdb.fold.SketchesDropped": {
@@ -5205,6 +5211,19 @@
    "rtdb.fold.PlacedRangeEntry.end=2",
    "rtdb.fold.PlacedRangeEntry.shard=3",
    "rtdb.fold.PlacedRangeEntry.start=1",
+   "rtdb.fold.PlacementTrailChange.epoch=4",
+   "rtdb.fold.PlacementTrailChange.givers=2",
+   "rtdb.fold.PlacementTrailChange.places=1",
+   "rtdb.fold.PlacementTrailChange.receiver=3",
+   "rtdb.fold.PlacementTrailRange.end=2",
+   "rtdb.fold.PlacementTrailRange.prefixes=3",
+   "rtdb.fold.PlacementTrailRange.start=1",
+   "rtdb.fold.PlacementTrailSnapshot.floor=1",
+   "rtdb.fold.PlacementTrailSnapshot.steps=2",
+   "rtdb.fold.PlacementTrailStep.cells=2",
+   "rtdb.fold.PlacementTrailStep.change=4",
+   "rtdb.fold.PlacementTrailStep.epochs=3",
+   "rtdb.fold.PlacementTrailStep.version=1",
    "rtdb.fold.PublicationAddressEntry.iid=2",
    "rtdb.fold.PublicationAddressEntry.table=1",
    "rtdb.fold.Punctured.erase=2",
@@ -7880,6 +7899,10 @@
    "rtdb.fold.PinnedForkEntry",
    "rtdb.fold.PlacedCellEntry",
    "rtdb.fold.PlacedRangeEntry",
+   "rtdb.fold.PlacementTrailChange",
+   "rtdb.fold.PlacementTrailRange",
+   "rtdb.fold.PlacementTrailSnapshot",
+   "rtdb.fold.PlacementTrailStep",
    "rtdb.fold.PublicationAddressEntry",
    "rtdb.fold.Punctured",
    "rtdb.fold.PurgeFrontiers",
