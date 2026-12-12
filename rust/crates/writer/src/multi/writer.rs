@@ -291,6 +291,10 @@ impl WriterCore {
             match error {
                 PartError::WriterControl => Anomaly::from_code(rtdb_fold_persisted::errors::INVALID_SECTION, "A staged part cannot carry erasure"),
                 PartError::UnitIdTooShort => rtdb_value::unit_digest::unit_id_too_short(),
+                PartError::MissingIncarnation => Anomaly::from_code(
+                    Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid).code(),
+                    "A global expectation needs the database incarnation",
+                ),
                 _ => Anomaly::from_code(rtdb_fold_persisted::errors::PLACEMENT_LOCALITY, "The staged writes are outside their part's cell range"),
             }
         })?;
@@ -3890,6 +3894,65 @@ mod waiting_tests {
         assert_eq!(writer.head().meta.named_generation(register, version), Some(version));
         assert_eq!(writer.head().meta.named_generation(register, before), None);
         assert_eq!(writer.head().meta.staging_root().charged_bytes(), 0);
+    }
+
+    #[tokio::test]
+    async fn staged_global_expectations_follow_the_decider_and_bind_replay() {
+        use crate::test_support::{Cell, DATABASE};
+        use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
+        use rtdb_typed::submit::{Evidence, GlobalRef, Guard, Mutation, Refusal, Submit};
+        use rtdb_value::coord::Version;
+
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut writer = cell.writer(DATABASE, 1).await;
+        let binding = writer.writes().adapter_writer().await.unwrap();
+        let admission = PublicationAdmission { writer: binding, grant: None };
+        let id = PublicationId { database: binding.db_log, principal: [3; 32], key: vec![4; 16] };
+        let key = PartKey { cell: PartCell::HOME, name: b"selector".to_vec() };
+        let set = |byte| Mutation::SetGlobal { key: key.name.clone(), value_digest: [byte; 32] };
+        let change = |byte| GuardedWrite::adapter(id.principal, Submit {
+            database_id: binding.db_log.bytes(), retry_key: vec![byte; 16], guards: vec![],
+            ops: vec![set(byte)], alternative: None, within: None,
+        });
+        let incarnation = writer.head().meta.fence_incarnation();
+        let part = |generation, expected, ops| Part::new(vec![Guard::Global {
+            record: GlobalRef::Named(key.name.clone()), generation,
+        }], ops, None).unwrap().with_expected_incarnation(Some(expected)).unwrap();
+        let first = writer.apply_transaction(&change(1)).await.unwrap().basis.version();
+
+        let staged = writer.stage_publication_part(admission, &id, key.clone(), None,
+            part(first, incarnation, vec![set(4)]), 8192).await.unwrap();
+        let second = writer.apply_transaction(&change(2)).await.unwrap().basis.version();
+        let visibility = DecisionVisibility::unrestricted();
+        let refused = writer.publish_publication(admission, &id, staged.manifest, None,
+            None, visibility.clone()).await.unwrap();
+        assert!(matches!(refused.adapter, Some(Evidence::Unrecorded(Refusal::GlobalChanged))));
+        assert_eq!(writer.head().cut().basis.version(), second);
+
+        let other_incarnation = rtdb_typed::fence::FenceIncarnation { marker: Version(second.0 + 1), ..incarnation };
+        let fresh = writer.stage_publication_part(admission, &id, key.clone(), Some(staged.part),
+            part(second, other_incarnation, vec![set(4)]), 8192).await.unwrap();
+        let refused = writer.publish_publication(admission, &id, fresh.manifest, None,
+            None, visibility.clone()).await.unwrap();
+        assert!(matches!(refused.adapter, Some(Evidence::Unrecorded(Refusal::IncarnationChanged))));
+        assert_eq!(writer.head().cut().basis.version(), second);
+
+        let correct = writer.stage_publication_part(admission, &id, key.clone(), Some(fresh.part),
+            part(second, incarnation, vec![set(4)]), 8192).await.unwrap();
+        assert_ne!(fresh.manifest, correct.manifest);
+        let tail = part(second, incarnation, vec![]);
+        let receipt = writer.publish_publication(admission, &id, correct.manifest, Some(&tail),
+            None, visibility.clone()).await.unwrap();
+        assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })));
+        assert_eq!(writer.head().meta.named_generation(&key.name, receipt.basis.version()), Some(receipt.basis.version()));
+        let retry = writer.publish_publication(admission, &id, correct.manifest, Some(&tail),
+            None, visibility.clone()).await.unwrap();
+        assert_eq!(retry, Receipt { replayed: true, ..receipt });
+        let changed = part(first, incarnation, vec![]);
+        let refused = writer.publish_publication(admission, &id, correct.manifest, Some(&changed),
+            None, visibility).await.unwrap();
+        assert!(matches!(refused.adapter, Some(Evidence::Unrecorded(Refusal::KeyConflict))));
     }
 
     #[tokio::test]

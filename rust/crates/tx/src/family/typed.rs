@@ -1404,6 +1404,7 @@ pub(crate) fn publication_part(part: &crate::publication::Part) -> proto::Public
         reader_scope_token: part.reader_scope_token().map(|token| token.0.to_vec()),
         standing: if part.standing().sets().is_empty() { Vec::new() } else { part.standing().encode() },
         fence_claims: part.fence_claims().iter().map(super::fences::claim).collect(),
+        expected_incarnation: part.expected_incarnation().map(|incarnation| incarnation.bytes().to_vec()),
     }
 }
 
@@ -1427,8 +1428,10 @@ pub(crate) fn publication_part_of(wire: proto::PublicationPart) -> std::result::
     };
     let fence_claims = wire.fence_claims.into_iter().map(super::fences::claim_of)
         .collect::<Result<_>>().map_err(|_| PartError::InvalidEncoding)?;
-    Ok(Part::fragment(guards, ops, condition, on_false)?.with_reader_scope_token(token).with_standing(standing)
-        .with_fence_claims(fence_claims))
+    let incarnation = wire.expected_incarnation.map(|bytes| array(bytes, "publication incarnation")
+        .map(rtdb_typed::fence::FenceIncarnation::from_bytes)).transpose().map_err(|_| PartError::InvalidEncoding)?;
+    Part::fragment(guards, ops, condition, on_false)?.with_reader_scope_token(token).with_standing(standing)
+        .with_fence_claims(fence_claims).with_expected_incarnation(incarnation)
 }
 
 pub(crate) fn branch(branch: Branch) -> i32 {

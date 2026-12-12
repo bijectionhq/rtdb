@@ -17,13 +17,39 @@
       "paths": ["rust/crates/tx/src/transact/adapter_resolve.rs"],
       "require": {
         "the predecessor uses the line position immediately below the decision (R87 R94)": "predecessor\\.global_through = Version\\(position\\.saturating_sub\\(1\\)\\);",
+        "the shared judge refuses the wrong incarnation before the predecessor is judged (R94)": "(?s)if let Err\\(refusal\\) = fence_gate\\.require_incarnation\\(adapter\\.fences\\.expected_incarnation\\) \\{\\s*return Ok\\(Decision::Answer\\(answer\\(&request\\.key, view\\.cut, Evidence::Unrecorded\\(refusal\\)\\)\\)\\);.*?SubmitJudge::judge_at_with_fences",
         "the selected global shares the publication's transaction metadata and row effects (R94)": "(?s)let mut decided = then\\.into_decided\\(\\);.*?decided\\.metadata\\.set_globals\\(writes\\);.*?decided\\.metadata\\.settle_staging\\(settlement\\.clone\\(\\)\\);.*?\\(Outcome::Then, decided\\)"
       }
     },
     {
       "paths": ["rust/crates/tx/src/publication.rs"],
       "require": {
-        "a staged global mutation is restricted to the Home part (R94)": "(?s)if scope != PartCell::HOME && ops\\.iter\\(\\)\\.any\\(\\|op\\| matches!\\(op,.*?Mutation::Erase\\(_\\) \\| Mutation::SetGlobal \\{ \\.\\. \\}\\)\\) \\{\\s*return Err\\(PartError::CellMismatch\\);"
+        "a staged global mutation is restricted to the Home part (R94)": "(?s)if scope != PartCell::HOME && ops\\.iter\\(\\)\\.any\\(\\|op\\| matches!\\(op,.*?Mutation::Erase\\(_\\) \\| Mutation::SetGlobal \\{ \\.\\. \\}\\)\\) \\{\\s*return Err\\(PartError::CellMismatch\\);",
+        "only incarnation-bound common global guards join a publication (R94)": "(?s)if self\\.expected_incarnation\\.is_none\\(\\) && self\\.guards\\.iter\\(\\)\\.any\\(\\|guard\\| matches!\\(guard, Guard::Global \\{ \\.\\. \\}\\)\\) \\{\\s*return Err\\(PartError::MissingIncarnation\\);.*?for part in parts \\{\\s*part\\.require_expected_incarnation\\(\\)\\?;\\s*guards\\.extend_from_slice\\(&part\\.guards\\);"
+      }
+    },
+    {
+      "paths": ["rust/crates/tx/src/family/typed.rs"],
+      "require": {
+        "the canonical part authenticates its required incarnation (R94)": "(?s)expected_incarnation: part\\.expected_incarnation\\(\\)\\.map\\(\\|incarnation\\| incarnation\\.bytes\\(\\)\\.to_vec\\(\\)\\),.*?wire\\.expected_incarnation\\.map.*?\\.with_expected_incarnation\\(incarnation\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/tx/src/transact.rs"],
+      "require": {
+        "publication assembly carries one agreed incarnation to the deciding owner (R94)": "(?s)if let Some\\(expected\\) = part\\.expected_incarnation\\(\\) \\{\\s*if adapter\\.fences\\.expected_incarnation\\.is_some_and\\(\\|existing\\| existing != expected\\).*?INCARNATION_CHANGED.*?adapter\\.fences\\.expected_incarnation = Some\\(expected\\);"
+      }
+    },
+    {
+      "paths": ["rust/crates/adapter-server/src/data/adapter/publication.rs"],
+      "require": {
+        "stage and publish send global expectations through the shared append envelope (R94)": "(?s)expect_global: part\\.expect_global,\\s*expected_incarnation: target\\.expected_incarnation\\.map.*?terminal\\.get_or_insert_with\\(Default::default\\)\\.expect_global\\.extend\\(expectations\\);.*?publication_terminal\\(request\\.terminal, request\\.expect_global, target\\.expected_incarnation\\);"
+      }
+    },
+    {
+      "paths": ["rust/crates/adapter-server/src/protocol/native.rs"],
+      "require": {
+        "even a conditionless staged fragment lowers all common expectations (R94)": "(?s)Some\\(continuation\\) if continuation\\.condition\\.is_none\\(\\) => \\{.*?let guards = lower_common_guards\\(request\\)\\?;\\s*Part::fragment\\(guards, primary, None, on_false\\).*?request\\.expect_global\\.iter\\(\\)\\.map\\(typed_wire::expect_global_from_wire\\)"
       }
     }
   ]

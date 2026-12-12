@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_fold_persisted::{history::StagingPartRef, snapshot::Snapshot};
-use rtdb_typed::{erase::binding::BindingRef, model::TableName, submit::{Alternative, AssertionGroup, BoundedAdd, BoundedAddGroup, Branch, Condition, Guard, HistoryWindow, Mutation, Submit}};
+use rtdb_typed::{erase::binding::BindingRef, fence::FenceIncarnation, model::TableName, submit::{Alternative, AssertionGroup, BoundedAdd, BoundedAddGroup, Branch, Condition, Guard, HistoryWindow, Mutation, Submit}};
 use rtdb_value::{cell::{Cell, CellRange}, coord::LogId, hash::Digest, id::{KEY_PLACE_COLUMN, PlacementClass, TableRef}, unit_digest::{UnitAnchorKey, UnitDigest}};
 use rtdb_value::labels::ReaderScopeToken;
 use rtdb_value::timestamp::Timestamp;
@@ -96,6 +96,7 @@ pub struct Part {
     pub(crate) condition: Option<Condition>,
     pub(crate) on_false: Vec<Mutation>,
     fence_claims: Vec<rtdb_typed::fence::FenceClaim>,
+    expected_incarnation: Option<FenceIncarnation>,
     reader_scope_token: Option<ReaderScopeToken>,
     standing: rtdb_typed::reservation::Standing,
     stage_lease: Option<StageLease>,
@@ -116,6 +117,7 @@ pub enum PartError {
     MixedConditions,
     DuplicateAddCell,
     MissingCondition,
+    MissingIncarnation,
     CellMismatch,
 }
 
@@ -155,7 +157,7 @@ impl Part {
         for guard in &mut guards { guard.resolve_literal_union(); }
         for op in primary.iter_mut().chain(&mut on_false) { op.resolve_observation(); }
         if let Some(condition) = &mut condition { condition.resolve_literal_unions(); }
-        Ok(Self { guards, primary, condition, on_false, fence_claims: Vec::new(), reader_scope_token: None, standing: Default::default(), stage_lease: None })
+        Ok(Self { guards, primary, condition, on_false, fence_claims: Vec::new(), expected_incarnation: None, reader_scope_token: None, standing: Default::default(), stage_lease: None })
     }
 
     pub fn with_fence_claims(mut self, claims: Vec<rtdb_typed::fence::FenceClaim>) -> Self {
@@ -165,6 +167,21 @@ impl Part {
 
     pub fn fence_claims(&self) -> &[rtdb_typed::fence::FenceClaim] {
         &self.fence_claims
+    }
+
+    pub fn with_expected_incarnation(mut self, incarnation: Option<FenceIncarnation>) -> Result<Self, PartError> {
+        self.expected_incarnation = incarnation;
+        self.require_expected_incarnation()?;
+        Ok(self)
+    }
+
+    pub fn expected_incarnation(&self) -> Option<FenceIncarnation> { self.expected_incarnation }
+
+    fn require_expected_incarnation(&self) -> Result<(), PartError> {
+        if self.expected_incarnation.is_none() && self.guards.iter().any(|guard| matches!(guard, Guard::Global { .. })) {
+            return Err(PartError::MissingIncarnation);
+        }
+        Ok(())
     }
 
     pub fn with_stage_lease(mut self, lease: Option<StageLease>) -> Self {
@@ -259,6 +276,7 @@ impl Part {
 
     /// Validate a Stage and locate every unit it can carry in either arm or in a condition's counter creation.
     pub fn validate_stage(&self, snapshot: &Snapshot, scope: PartCell) -> Result<StageUnits, PartError> {
+        self.require_expected_incarnation()?;
         if self.carries_erasure() {
             return Err(PartError::WriterControl);
         }
@@ -447,6 +465,7 @@ pub fn join<'a>(
     let mut condition = ConditionParts::default();
     let mut on_false = Vec::new();
     for part in parts {
+        part.require_expected_incarnation()?;
         guards.extend_from_slice(&part.guards);
         ops.extend_from_slice(&part.primary);
         if let Some(member) = &part.condition {

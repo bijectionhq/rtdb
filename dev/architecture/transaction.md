@@ -388,7 +388,12 @@ Publish requires the current writer epoch and returns the ordinary Submit reply,
 `PublishPages` uses the same decision and retained receipt, and returns bounded slices of the canonical SubmitReply under one commitment.
 The commitment names the database, keyed receipt and manifest, and binds the full reply including its original frame and cut evidence.
 Capability calls carry the admission pool's signature, and each page is checked before delivery.
-Its inputs are the manifest and optional history window.
+The decision binds the manifest, optional terminal part, common global expectations and optional history window.
+Stage records its common global expectations in the part digest and defers judgment to Publish.
+Publish's own expectations enter the same ordered guard list through its terminal contribution.
+An expectation names the observed database incarnation using PublicationTarget.expected_incarnation.
+Publication assembly requires all supplied incarnations to agree, and the deciding writer checks the agreed incarnation and folded predecessor.
+The exact retained retry checks the manifest and terminal intent before reopening any staged body.
 Abandon returns the released bytes and preserves the visible row cut.
 Hosted single-log Stage accepts protected payloads under retirable staged keys.
 An erase belongs to the terminal transaction.

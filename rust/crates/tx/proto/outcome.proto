@@ -1341,6 +1341,7 @@ message PublicationPart {
   optional bytes reader_scope_token = 4;
   bytes standing = 5;
   repeated FenceClaim fence_claims = 6;
+  optional bytes expected_incarnation = 7;
 }
 
 // One edit admitted against the current manifest of a database-local publication.

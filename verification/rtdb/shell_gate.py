@@ -25395,12 +25395,40 @@ class ShellTests(unittest.TestCase):
         shell = "global-expectation"
         self.check_rejected_replacements(
             shell, "a staged global mutation is restricted to the Home part (R94)",
-            "Mutation::Erase(_) | Mutation::SetGlobal { .. })))",
+            "Mutation::Erase(_) | Mutation::SetGlobal { .. }))",
             ("Mutation::Erase(_)))",),
         )
         self.check_rejected_replacements(
             shell, "the selected global shares the publication's transaction metadata and row effects (R94)",
             "decided.metadata.set_globals(writes);", ("let _ = writes;",),
+        )
+
+    def test_r94_publication_global_premises(self):
+        shell = "global-expectation"
+        for law, original, mutants in (
+            ("the shared judge refuses the wrong incarnation before the predecessor is judged (R94)",
+             "fence_gate.require_incarnation(adapter.fences.expected_incarnation)", ("fence_gate.require_incarnation(None)",)),
+            ("only incarnation-bound common global guards join a publication (R94)",
+             "part.require_expected_incarnation()?;\n        guards.extend_from_slice(&part.guards);",
+             ("guards.extend_from_slice(&part.guards);", "part.require_expected_incarnation()?;")),
+            ("the canonical part authenticates its required incarnation (R94)",
+             "expected_incarnation: part.expected_incarnation().map(|incarnation| incarnation.bytes().to_vec()),",
+             ("expected_incarnation: None,",)),
+            ("publication assembly carries one agreed incarnation to the deciding owner (R94)",
+             "adapter.fences.expected_incarnation = Some(expected);", ("let _ = expected;",)),
+            ("stage and publish send global expectations through the shared append envelope (R94)",
+             "terminal.get_or_insert_with(Default::default).expect_global.extend(expectations);",
+             ("let _ = expectations;",)),
+            ("even a conditionless staged fragment lowers all common expectations (R94)",
+             "let guards = lower_common_guards(request)?;", ("let guards = Vec::new();",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_r94_top_level_publish_preserves_the_terminal_envelope(self):
+        self.check_rejected_replacements(
+            "staged-publication", "hosted Publish bounds and admits the terminal part before queueing it with the manifest",
+            "publication_terminal(request.terminal, request.expect_global, target.expected_incarnation)",
+            ("request.terminal",),
         )
 
     def test_r87_merge_completion_comes_from_durable_retirement(self):

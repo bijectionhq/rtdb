@@ -2,7 +2,7 @@ use rtdb_adapter_api::status::invalid_request_status;
 use rtdb_adapter_api::typed as typed_wire;
 use rtdb_adapter_api::typed::append::{self, AppendEnvelopeError, AppendMode, binding_refs};
 use rtdb_adapter_api::typed::rows::SubmitRow;
-use rtdb_tx::publication::Part;
+use rtdb_tx::publication::{Part, PartError};
 use rtdb_tx::transact::FencePremises;
 use crate::protocol::database::to_wire;
 use rtdb_value::coord::{DatabaseId, LogId, SpeculativeGeneration};
@@ -361,7 +361,7 @@ pub(crate) fn lower_publication_part(request: &proto::SubmitRequest, wire_bytes:
             let rows = bounded_rows(request, append_bytes)?;
             let primary = lower_mutations(&request.mutations, &rows)?;
             let on_false = lower_mutations(&continuation.on_false, &rows)?;
-            let guards = request.guards.iter().map(typed_wire::guard).collect::<Result<_, _>>()?;
+            let guards = lower_common_guards(request)?;
             Part::fragment(guards, primary, None, on_false)
         }
         _ => {
@@ -370,8 +370,16 @@ pub(crate) fn lower_publication_part(request: &proto::SubmitRequest, wire_bytes:
         }
     };
     let fence_claims = typed_wire::fences::claims(&request.fence_claims)?;
-    part.map(|part| part.with_fence_claims(fence_claims))
-        .map_err(|_| invalid_request_status("Publication parts must be transactional").into())
+    let incarnation = request.expected_incarnation.as_deref().map(typed_wire::fences::incarnation).transpose()?;
+    part.and_then(|part| part.with_fence_claims(fence_claims).with_expected_incarnation(incarnation))
+        .map_err(|error| {
+            let message = if error == PartError::MissingIncarnation {
+                "A global expectation needs the database incarnation"
+            } else {
+                "Publication parts must be transactional"
+            };
+            invalid_request_status(message).into()
+        })
 }
 
 pub(crate) struct DecodedSubmit {
@@ -464,6 +472,11 @@ impl SubmitTransaction {
     }
 }
 
+fn lower_common_guards(request: &proto::SubmitRequest) -> Result<Vec<tx::Guard>, Status> {
+    request.guards.iter().map(typed_wire::guard)
+        .chain(request.expect_global.iter().map(typed_wire::expect_global_from_wire)).collect()
+}
+
 fn decode_transaction(
     request: &proto::SubmitRequest, within: Option<tx::HistoryWindow>, append_bytes: usize,
 ) -> Result<SubmitTransaction, DataSubmitError> {
@@ -471,8 +484,7 @@ fn decode_transaction(
     let (ops, alternative) = lower_branches(request, &rows)?;
     Ok(SubmitTransaction {
         retry_key: request.retry_key.to_vec(),
-        guards: request.guards.iter().map(typed_wire::guard)
-            .chain(request.expect_global.iter().map(typed_wire::expect_global_from_wire)).collect::<Result<_, _>>()?,
+        guards: lower_common_guards(request)?,
         ops,
         alternative,
         within,

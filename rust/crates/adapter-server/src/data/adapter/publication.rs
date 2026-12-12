@@ -7,6 +7,7 @@ use prost::Message as _;
 use rtdb_adapter_api::status::invalid_request_status;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId, StageLease};
+use rtdb_typed::fence::FenceIncarnation;
 use rtdb_typed::submit::{AdapterWriter, HistoryWindow, SubmitSeal};
 use rtdb_value::{cell::CellRange, coord::DatabaseId, error::Anomaly, hash::Digest, timestamp::Timestamp};
 use sha2::{Digest as _, Sha256};
@@ -27,6 +28,7 @@ pub(in crate::data) struct PublicationTarget {
     pub(in crate::data) writer_epoch: Option<u64>,
     database: DatabaseId,
     key: Bytes,
+    expected_incarnation: Option<FenceIncarnation>,
 }
 
 pub(in crate::data) fn target(target: &Option<proto::PublicationTarget>) -> Result<PublicationTarget, Status> {
@@ -34,11 +36,14 @@ pub(in crate::data) fn target(target: &Option<proto::PublicationTarget>) -> Resu
     fields::require(!target.database.is_empty(), "A publication must name its database")?;
     let database = database(&target.database_id)?;
     fields::retry_key(&target.publication_key)?;
+    let expected_incarnation = target.expected_incarnation.as_deref()
+        .map(rtdb_adapter_api::typed::fences::incarnation).transpose()?;
     Ok(PublicationTarget {
         name: target.database.clone(),
         writer_epoch: target.writer_epoch,
         database,
         key: target.publication_key.clone(),
+        expected_incarnation,
     })
 }
 
@@ -77,6 +82,8 @@ fn lower_part(verb: Verb, target: &PublicationTarget, part: proto::PublicationPa
         alternative: part.alternative,
         rows: part.rows,
         fence_claims: part.fence_claims,
+        expect_global: part.expect_global,
+        expected_incarnation: target.expected_incarnation.map(|incarnation| Bytes::copy_from_slice(&incarnation.bytes())),
         ..Default::default()
     }, wire_bytes).map_err(|error| match error {
         DataSubmitError::EnvelopeExceeded => refusal(verb, Reason::AppendEnvelopeExceeded(proto::Empty {}), false),
@@ -93,6 +100,15 @@ fn stage_body(target: &PublicationTarget, part: proto::PublicationPart, wire_byt
         return Err(unsupported_status("publication-erase", "A staged part cannot carry erasure"));
     }
     Ok(part)
+}
+
+fn publication_terminal(
+    mut terminal: Option<proto::PublicationPart>, expectations: Vec<proto::ExpectGlobal>, incarnation: Option<FenceIncarnation>,
+) -> Option<proto::PublicationPart> {
+    if !expectations.is_empty() || incarnation.is_some() {
+        terminal.get_or_insert_with(Default::default).expect_global.extend(expectations);
+    }
+    terminal
 }
 
 impl WriteCall {
@@ -164,7 +180,8 @@ impl WriteCall {
         let asserted = request.reader_scope_token.as_deref().map(rtdb_adapter_api::typed::reader_scope_token).transpose()?;
         let visibility = self.principal.decision_visibility(self.database.name(), asserted);
         let wire_bytes = request.encoded_len();
-        let terminal = request.terminal.map(|part| {
+        let terminal = publication_terminal(request.terminal, request.expect_global, target.expected_incarnation);
+        let terminal = terminal.map(|part| {
             let part = lower_part(Verb::Publish, &target, part, wire_bytes)?
                 .with_reader_scope_token(visibility.reader_scope_token());
             self.admit_writer_guard(part.all_guards().filter_map(|guard| guard.predicate()).any(|predicate| predicate.every_place()))
@@ -290,6 +307,7 @@ mod tests {
         let key = Bytes::from_static(&[7; 16]);
         let mut wire = proto::PublicationTarget {
             database: "orders".into(), database_id: to_wire(database), writer_epoch: Some(12), publication_key: key.clone(),
+            expected_incarnation: None,
         };
         let decoded = target(&Some(wire.clone())).unwrap();
         assert_eq!(decoded.database, database);
@@ -313,6 +331,7 @@ mod tests {
     fn stage_accepts_an_add_with_local_fallback_and_a_false_arm_continuation() {
         let target = PublicationTarget {
             name: "orders".into(), database: DatabaseId([6; 16]), writer_epoch: Some(12), key: Bytes::from_static(&[7; 16]),
+            expected_incarnation: None,
         };
         let table = proto::Table { schema: "app".into(), name: "orders".into() };
         let row = || proto::BoundedAdd {
@@ -335,6 +354,46 @@ mod tests {
         assert!(rtdb_adapter_api::typed::append::framing(&proto::SubmitRequest {
             alternative: Some(continuation), ..Default::default()
         }, 256, rtdb_adapter_api::typed::append::AppendMode::Submission).is_err());
+    }
+
+    #[test]
+    fn stage_and_publish_lower_global_expectations_as_incarnation_bound_common_guards() {
+        use rtdb_typed::submit::{GlobalRef, Guard};
+        use rtdb_value::coord::Version;
+
+        let database = DatabaseId([6; 16]);
+        let incarnation = FenceIncarnation { database, marker: Version(2) };
+        let mut target = PublicationTarget {
+            name: "orders".into(), database, writer_epoch: Some(12), key: Bytes::from_static(&[7; 16]),
+            expected_incarnation: Some(incarnation),
+        };
+        let expectation = proto::ExpectGlobal {
+            record: Some(proto::GlobalRef { record: Some(proto::global_ref::Record::Named(proto::global_ref::Named {
+                key: Bytes::from_static(b"selector"),
+            })) }),
+            generation: 7,
+        };
+        let guard = Guard::Global { record: GlobalRef::Named(b"selector".to_vec()), generation: Version(7) };
+        let partial = proto::PublicationPart {
+            expect_global: vec![expectation.clone()],
+            alternative: Some(proto::Alternative {
+                condition: None,
+                on_false: vec![proto::Mutation { op: Some(proto::mutation::Op::SetGlobal(proto::SetGlobal {
+                    key: Bytes::from_static(b"selector"), value_digest: Bytes::from_static(&[3; 32]),
+                })) }],
+            }),
+            ..Default::default()
+        };
+        let staged = stage_body(&target, partial.clone(), 256).unwrap();
+        assert_eq!(staged.expected_incarnation(), Some(incarnation));
+        assert_eq!(staged.guards().cloned().collect::<Vec<_>>(), vec![guard.clone()]);
+
+        let terminal = publication_terminal(None, vec![expectation], target.expected_incarnation).unwrap();
+        let terminal = lower_part(Verb::Publish, &target, terminal, 256).unwrap();
+        assert_eq!(terminal.expected_incarnation(), Some(incarnation));
+        assert_eq!(terminal.guards().cloned().collect::<Vec<_>>(), vec![guard]);
+        target.expected_incarnation = None;
+        assert!(stage_body(&target, partial, 256).is_err());
     }
 
     #[test]

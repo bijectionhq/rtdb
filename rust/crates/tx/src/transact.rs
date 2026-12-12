@@ -454,9 +454,19 @@ impl GuardedWrite {
         self.adapter.as_ref().map(|adapter| &adapter.fences)
     }
 
-    pub fn with_publication_fence_claims<'a>(mut self, parts: impl IntoIterator<Item = &'a crate::publication::Part>) -> Result<Self> {
+    pub fn with_publication_premises<'a>(mut self, parts: impl IntoIterator<Item = &'a crate::publication::Part>) -> Result<Self> {
         let adapter = self.adapter.as_mut().filter(|adapter| adapter.publication_manifest.is_some()).ok_or_else(invalid_record)?;
-        adapter.fences.claims = parts.into_iter().flat_map(|part| part.fence_claims().iter().copied()).collect();
+        for part in parts {
+            if let Some(expected) = part.expected_incarnation() {
+                if adapter.fences.expected_incarnation.is_some_and(|existing| existing != expected) {
+                    return Err(rtdb_value::error::Anomaly::from_code(
+                        rtdb_typed::errors::INCARNATION_CHANGED, "Publication parts name different database incarnations",
+                    ));
+                }
+                adapter.fences.expected_incarnation = Some(expected);
+            }
+            adapter.fences.claims.extend_from_slice(part.fence_claims());
+        }
         Ok(self)
     }
     /// The reader-scope token the caller was admitted under (SHARD-v2 R64), `None` for the least clearance.

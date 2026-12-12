@@ -1363,6 +1363,8 @@ message PublicationTarget {
   optional uint64 writer_epoch = 3;
   // 16 to 64 bytes, scoped to the authenticated principal and database.
   bytes publication_key = 4;
+  // Required on any request that supplies expect_global. A staged part binds it into its digest.
+  optional bytes expected_incarnation = 5;
 }
 
 message PublicationCell {
@@ -1387,6 +1389,8 @@ message PublicationPart {
   Alternative alternative = 3;
   repeated TableRows rows = 4;
   repeated FenceClaim fence_claims = 5;
+  // Common guards, judged only at Publish against the deciding owner's predecessor.
+  repeated ExpectGlobal expect_global = 6;
 }
 
 message AdmitPublicationPartRequest {
@@ -1436,6 +1440,8 @@ message PublishRequest {
   ReserveOnConflict reserve_on_conflict = 9;
   // One opaque token set per writer clause. An empty list denotes public.
   repeated TokenSet standing = 10;
+  // Common guards on the whole publication, also allowed without a terminal part.
+  repeated ExpectGlobal expect_global = 11;
 }
 
 // Commitment to the canonical SubmitReply, including its original commit version,

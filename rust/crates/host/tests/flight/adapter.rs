@@ -1978,6 +1978,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
 
         let target = proto::PublicationTarget {
             database: "tenant".into(), database_id: DATABASE.as_bytes().to_vec().into(), writer_epoch: Some(epoch), publication_key: vec![7; 16].into(),
+            expected_incarnation: None,
         };
         let candidate = puts(7, &[row_at(b"b", b"staged")]);
         let request = client.request(proto::AdmitPublicationPartRequest {
@@ -2048,6 +2049,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let target = proto::PublicationTarget {
             database: "tenant".into(), database_id: DATABASE.as_bytes().to_vec().into(),
             writer_epoch: Some(epoch), publication_key: vec![81; 16].into(),
+            expected_incarnation: None,
         };
         let candidate = puts(13, &[row_at(b"0", b"already occupied by another row")]);
         let request = client.request(proto::AdmitPublicationPartRequest {
@@ -2110,6 +2112,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let target = |key| proto::PublicationTarget {
             database: "tenant".into(), database_id: DATABASE.as_bytes().to_vec().into(),
             writer_epoch: Some(epoch), publication_key: vec![key; 16].into(),
+            expected_incarnation: None,
         };
         let stage = |publication, name: &'static [u8], row: Row| proto::AdmitPublicationPartRequest {
             target: Some(target(publication)),

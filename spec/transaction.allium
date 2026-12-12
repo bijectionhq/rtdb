@@ -665,7 +665,7 @@ entity TypedSubmit {
 -- A page's commitment binds the manifest, principal-scoped receipt key, database and complete reply, including the original cut and frame digest.
 -- An admitted capability's pool signer signs the page commitment.
 -- Every page is covered by the serving writer binding and the request's delivery admission.
--- Data.Publish takes only the manifest and optional history-time window as decision inputs.
+-- Data.Publish takes the exact manifest, optional terminal part, optional common global expectations, and optional history-time window as decision inputs.
 -- Data.Abandon acknowledges the released stock for the exact manifest.
 -- Hosted single-log part admission accepts protected payloads under their staged allocation keys.
 -- Hosted part admission refuses a part that itself carries an erase.
@@ -988,3 +988,8 @@ rule RefuseIncompatibleDefinition {
 -- A refused or unselected SetGlobal installs no generation.
 -- A staged SetGlobal must belong to a Home part and Stage does not install it.
 -- Publish installs selected Home globals, selected rows, and its receipt at the same version under the ordinary SetGlobal authority.
+-- Global expectations on the staged parts, the terminal part, and Publish apply to both arms of the same decision.
+-- Each request carrying an expectation names the incarnation of the observed database cut.
+-- The staged part digest and the terminal intent bind the expectation and incarnation.
+-- All named incarnations must agree and the deciding owner checks that incarnation before using its folded predecessor.
+-- An exact retained retry returns the original receipt, while changing an expectation changes the committed intent.
