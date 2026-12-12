@@ -445,15 +445,14 @@ impl WriterCore {
             if tail.is_some_and(rtdb_tx::publication::Part::has_reaction_edits) {
                 self.require_reaction_index()?;
             }
-            if edep_stamp.is_some() {
-                return Err(Anomaly::from_code(crate::errors::SHARD_UNSUPPORTED, "A stamped publication requires owner erasure dependency routing"));
-            }
             let ground = self.ground_of(pages, self.options.staging_stock_bytes);
             let expiry = match order {
                 TransactionOrder::Granted { expiry, .. } => Some(expiry),
                 _ => None,
             };
-            let op = crate::publication::PublicationOp::Publish { id: id.clone(), manifest, tail: tail.cloned(), within, visibility, expiry, turn };
+            let op = crate::publication::PublicationOp::Publish {
+                id: id.clone(), manifest, tail: tail.cloned(), within, visibility, expiry, turn, edep_stamp,
+            };
             // A Publish whose terminal part erased by unit committed one scoped erase `Xact`: it is acknowledged only once its ledger
             // entry is written and the masking mark passed it, in version order (SHARD-v2 §5.1 K7, K8).
             return match self.plane().publication(self, ground, op).await? {

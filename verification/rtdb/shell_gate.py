@@ -551,6 +551,34 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 
+    def test_r103_placed_feed_edep_mutants(self):
+        for law, original, mutant in (
+            ('R103 a merged Changes page folds every admitted owner contribution',
+             'owner_evidence: owners.iter().map(|owner| owner.head.owner_read_evidence())\n            .reduce(crate::read_capture::OwnerReadEvidence::join),',
+             'owner_evidence: owners.first().map(|owner| owner.head.owner_read_evidence()),'),
+            ('R103 an invalidation joins the judging pin and its family mask',
+             'let edep = pin.owner_edep_max()?.max(pin.family().admitted_edep());',
+             'let edep = head.owner_read_evidence().edep_at(observed.cut.basis.version());'),
+            ('R103 the feed emits the stamp supplied by the invalidation judgment',
+             'id, observed: Some(reported_cut.clone()), edep_max,',
+             'id, observed: Some(reported_cut.clone()), edep_max: None,'),
+        ):
+            self.check_rejected_replacements('placed-feed-edep', law, original, (mutant,))
+
+    def test_r103_placed_publication_edep_mutants(self):
+        for law, original, mutant in (
+            ('R103 the writer sends the checked stamp with its placed publication',
+             'id: id.clone(), manifest, tail: tail.cloned(), within, visibility, expiry, turn, edep_stamp,',
+             'id: id.clone(), manifest, tail: tail.cloned(), within, visibility, expiry, turn, edep_stamp: None,'),
+            ('R103 the placed plane passes the stamp to the request builder',
+             '&ground, &buffers, &guards, &id, manifest, tail, within, visibility, expiry, turn, edep_stamp,',
+             '&ground, &buffers, &guards, &id, manifest, tail, within, visibility, expiry, turn, None,'),
+            ('R103 the ordered placed publication carries the stamp before owner shaping',
+             ').await?.with_edep_stamp(edep_stamp)?;',
+             ').await?;'),
+        ):
+            self.check_rejected_replacements('placed-publication-edep', law, original, (mutant,))
+
     def test_r103_edep_mask_mutants(self):
         for law, original, mutant in (
             ('R103 a scoped ledger entry carries its trusted stamp before raising the mark',

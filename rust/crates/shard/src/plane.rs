@@ -338,8 +338,10 @@ impl Plane for ShardPlane {
             PublicationOp::Abandon { id, manifest, witnessed_lo, expires_at } => {
                 sharded.abandon_across(&ground, &buffers, &id, manifest, witnessed_lo, expires_at).await.map(PublicationAnswer::Abandoned)
             }
-            PublicationOp::Publish { id, manifest, tail, within, visibility, expiry, turn } => {
-                let request = sharded.prepare_publish_across(&ground, &buffers, &guards, &id, manifest, tail, within, visibility, expiry, turn).await?;
+            PublicationOp::Publish { id, manifest, tail, within, visibility, expiry, turn, edep_stamp } => {
+                let request = sharded.prepare_publish_across(
+                    &ground, &buffers, &guards, &id, manifest, tail, within, visibility, expiry, turn, edep_stamp,
+                ).await?;
                 let receipt = match request.transact().hold_units() {
                     Some(units) => scoped_hold_write(core, request, units).await,
                     None => order_shard_request(core, request).await,

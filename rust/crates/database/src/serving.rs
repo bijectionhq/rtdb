@@ -156,10 +156,6 @@ impl PlacedWitnessCut {
 impl AdapterWitnessHead {
     pub fn cut(&self) -> Cut { self.cut }
 
-    pub fn edep_max(&self) -> Option<u64> {
-        self.placed.is_none().then(|| self.head.owner_read_evidence().edep_at(self.cut.basis.version())).flatten()
-    }
-
     pub fn incarnation(&self) -> u64 { self.head.incarnation_at(self.cut.basis.position()) }
 
     pub fn check_answer_erasure(&self, erasure: &rtdb_typed::recorded_answer::AnswerErasure) -> Result<()> {
@@ -1080,18 +1076,18 @@ impl PlacedDatabase {
     pub async fn adapter_live_witness(
         &self, observed: &AdapterWitnessHead, witness: &rtdb_index::witness::WitnessEvidence<WitnessSelection, SummaryWitness>,
         scope: &rtdb_value::labels::ReaderScope, now: Timestamp,
-    ) -> Result<rtdb_tx::transact::LiveWitness> {
+    ) -> Result<(rtdb_tx::transact::LiveWitness, Option<u64>)> {
         self.serve(async {
             let head = &observed.head;
             let mut memberships = witness.footprint().memberships().peekable();
-            let Some(placed) = &observed.placed else {
-                return head.live_witness(&self.storage, witness, scope, now).await;
+            // R86: named and dynamic places require every owner at the judged cut.
+            let requires_owners = memberships.peek().is_some() || !witness.selection().places.is_empty()
+                || !witness.selection().families.is_empty();
+            let Some(placed) = observed.placed.as_ref().filter(|_| requires_owners) else {
+                let judged = head.live_witness(&self.storage, witness, scope, now).await?;
+                let edep = head.owner_read_evidence().edep_at(observed.cut.basis.version());
+                return Ok((judged, edep));
             };
-            // R86: a selection that names a dynamic place family is judged over every owner of the family's window
-            // (`ShardReads::pin_cut_for_witness`), never at home's head alone.
-            if memberships.peek().is_none() && witness.selection().places.is_empty() && witness.selection().families.is_empty() {
-                return head.live_witness(&self.storage, witness, scope, now).await;
-            }
             witness.check_context(observed.cut.basis.database_id(), observed.incarnation(), scope)?;
             let tables: Vec<_> = std::iter::once(witness.selection().table.table_ref())
                 .chain(memberships.map(|membership| membership.section.table.clone())).collect();
@@ -1119,7 +1115,8 @@ impl PlacedDatabase {
             // pinned line past it.
             let judged = placed.reads.live_witness_at(&pin, &placed.source, witness, scope, &locate, now).await?;
             self.handle.require_current_family(&InflightBasis::of(head)).await?;
-            Ok(judged)
+            let edep = pin.owner_edep_max()?.max(pin.family().admitted_edep());
+            Ok((judged, edep))
         }).await
     }
 

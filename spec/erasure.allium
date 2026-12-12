@@ -560,6 +560,12 @@ rule FamilyEraseCompletesInTwoPhases {
         answer.purged = (answer.root_purged and answer.family_window_purged)
 }
 
+-- R103 binds an optional publication stamp to the ordered decision and to its retry fingerprint.
+-- A placed publication carries it through its owner dispatch before local settlement or shared transaction routing.
+-- Only shares carrying qualified writes or erasure effects advance the receiving owner's register.
+-- A merged change page uses the owner registers of its admitted window at the delivered position.
+-- A witness invalidation reports the registers and family mask of the owners it judged under the same held cut.
+
 -- R100 binds each scoped entry's digest pages to the historical owners of its anchor cells at the grant predecessor.
 -- Every publisher was a copy participant.
 -- Each publisher's partition has the complete digest set, and the common masking mark waits for the publication of all copies.

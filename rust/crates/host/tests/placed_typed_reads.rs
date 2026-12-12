@@ -540,7 +540,7 @@ async fn held_complete_group_values_match_over_both_owners() {
     let head = driver.adapter_witness_head().await.unwrap();
     let mut charge = cell.memory.reserve(0).unwrap();
     let (witness, _) = tokens.open_held_answer_witness(&held.sealed, Some(&held.recipe), &head, &scope, Arc::get_mut(&mut charge).unwrap()).await.unwrap();
-    assert!(matches!(driver.adapter_live_witness(&head, &witness, &scope, Timestamp(clock.load(Ordering::SeqCst))).await.unwrap(),
+    assert!(matches!(driver.adapter_live_witness(&head, &witness, &scope, Timestamp(clock.load(Ordering::SeqCst))).await.unwrap().0,
         LiveWitness::Stable { .. }));
     drop(head);
 
@@ -549,12 +549,14 @@ async fn held_complete_group_values_match_over_both_owners() {
     let mut replacement = put(0);
     let Mutation::Put { row, .. } = &mut replacement else { unreachable!() };
     row.units.insert(b"changed-contributor".to_vec());
-    writer.adapter_submit(epoch, [4; 32], adapter::Submit {
+    driver.adapter_submit_ordered(epoch, [4; 32], adapter::Submit {
         database_id, retry_key: vec![170; 16], guards: vec![], ops: vec![replacement], alternative: None, within: None,
-    }, adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
+    }, adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted(), Default::default(), None,
+        Default::default(), Default::default(), Some(83), &CancellationToken::new()).await.unwrap();
     let head = driver.adapter_witness_head().await.unwrap();
-    assert!(matches!(driver.adapter_live_witness(&head, &witness, &scope, Timestamp(clock.load(Ordering::SeqCst))).await.unwrap(),
-        LiveWitness::Invalidated));
+    let (judged, edep) = driver.adapter_live_witness(&head, &witness, &scope, Timestamp(clock.load(Ordering::SeqCst))).await.unwrap();
+    assert!(matches!(judged, LiveWitness::Invalidated));
+    assert_eq!(edep, Some(83));
 }
 
 /// ix-placeset: owner movement after the hold does not change what the held count redeems: the cut it was held at is read

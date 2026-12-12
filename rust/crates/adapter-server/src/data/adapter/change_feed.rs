@@ -174,10 +174,10 @@ impl FeedPort {
             let now = Timestamp(self.opened.wall.now().as_micros()).max(cut.system_time);
             for (id, witness, scope) in interests.witnesses() {
                 match self.opened.attachment().adapter_live_witness(head, witness, scope, now).await {
-                    Ok(LiveWitness::Invalidated) => advances.invalidated.push(proto::WitnessInvalidated {
-                        id, observed: Some(reported_cut.clone()), edep_max: head.edep_max(),
+                    Ok((LiveWitness::Invalidated, edep_max)) => advances.invalidated.push(proto::WitnessInvalidated {
+                        id, observed: Some(reported_cut.clone()), edep_max,
                     }),
-                    Ok(LiveWitness::Stable { expiry }) => {
+                    Ok((LiveWitness::Stable { expiry }, _)) => {
                         advances.next_expiry = advances.next_expiry.into_iter()
                             .chain(expiry.map(|expiry| WallTime::from_micros(expiry.0))).min();
                     }

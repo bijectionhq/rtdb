@@ -144,6 +144,26 @@ async fn parts_staged_at_two_owners_publish_atomically_and_each_owner_settles_it
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn stamped_publication_folds_at_each_owner_it_writes() {
+    let (_database, mut home, mut two) = defined().await;
+    let (ground, id) = (ground(), publication(&home));
+    let keys = two.head().snapshot().lineage_keys().clone();
+    stage(&mut two, &ground, &id, &name_in(&keys, 0x80), b"r1", 1).await;
+    stage(&mut home, &ground, &id, &name_in(&keys, 0xC0), b"r2", 2).await;
+
+    let request = prepared(&ground, &id, &home, &two).await.with_edep_stamp(Some(73)).unwrap();
+    let receipt = home.run(&[ShardRequest::Plain(request)]).await.remove(0).unwrap();
+    assert!(applied(receipt.adapter.as_ref().unwrap()));
+    home.catch_up().await.unwrap();
+    two.catch_up().await.unwrap();
+    let cut = receipt.basis.version();
+    for owner in [&home, &two] {
+        assert_eq!(owner.head().meta.index().edep_at(Version(cut.0 - 1)), None);
+        assert_eq!(owner.head().meta.index().edep_at(cut), Some(73));
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn r114_a_home_part_and_placed_publish_share_one_version_and_gate_an_idle_owner() {
     use crate::{Ask, GrantAsk, OwnerPort as _, is_stale};
     use rtdb_format::log_record::shard::{CopyKind, XactOutcome};

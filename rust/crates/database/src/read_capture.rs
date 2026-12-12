@@ -16,16 +16,22 @@ use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, logical::LogicalType
 #[derive(Clone, Debug)]
 pub struct CapturedHead(HeadState);
 
-/// An owner register and the family mask held by the same admission.
+/// The owner registers and family mask held by the same admission.
 #[derive(Clone, Debug)]
 pub struct OwnerReadEvidence {
-    index: Arc<rtdb_fold_persisted::history::IndexHead>,
+    owners: Vec<Arc<rtdb_fold_persisted::history::IndexHead>>,
     mask_edep: Option<u64>,
 }
 
 impl OwnerReadEvidence {
     pub fn edep_at(&self, cut: rtdb_value::coord::Version) -> Option<u64> {
-        self.index.edep_at(cut).max(self.mask_edep)
+        self.owners.iter().filter_map(|owner| owner.edep_at(cut)).max().max(self.mask_edep)
+    }
+
+    pub(crate) fn join(mut self, other: Self) -> Self {
+        self.owners.extend(other.owners);
+        self.mask_edep = self.mask_edep.max(other.mask_edep);
+        self
     }
 
     pub fn mask_edep(&self) -> Option<u64> { self.mask_edep }
@@ -84,7 +90,7 @@ impl CapturedHead {
 
     pub fn owner_read_evidence(&self) -> OwnerReadEvidence {
         OwnerReadEvidence {
-            index: Arc::clone(self.0.meta.index()),
+            owners: vec![Arc::clone(self.0.meta.index())],
             mask_edep: self.0.snapshot().lineage_erasures().admitted_edep(),
         }
     }
@@ -495,9 +501,28 @@ mod tests {
         let head = DbHead::genesis(database)
             .advance(cut(1))?.with_edep_stamp(EdepStamp(10))?
             .advance(cut(2))?.with_edep_stamp(EdepStamp(31))?;
-        let admitted = OwnerReadEvidence { index: Arc::clone(head.index()), mask_edep: Some(19) };
+        let admitted = OwnerReadEvidence { owners: vec![Arc::clone(head.index())], mask_edep: Some(19) };
         assert_eq!(admitted.edep_at(Version(1)), Some(19));
         assert_eq!(admitted.edep_at(Version(2)), Some(31));
+        Ok(())
+    }
+
+    #[test]
+    fn merged_change_evidence_uses_each_owners_register_at_the_delivered_position() -> Result<()> {
+        use rtdb_fold_persisted::history::{DbHead, EdepStamp};
+        use rtdb_value::{coord::Version, timestamp::Timestamp};
+
+        let owner = |database, position, stamp| {
+            let cut = Cut { basis: Basis::new(database, position), system_time: Timestamp(position as i64) };
+            DbHead::genesis(database).advance(cut)?.with_edep_stamp(EdepStamp(stamp))
+        };
+        let one = owner([1; 16], 4, 17)?;
+        let two = owner([2; 16], 6, 32)?;
+        let read = OwnerReadEvidence { owners: vec![Arc::clone(one.index())], mask_edep: None }
+            .join(OwnerReadEvidence { owners: vec![Arc::clone(two.index())], mask_edep: Some(13) });
+        assert_eq!(read.edep_at(Version(3)), Some(13));
+        assert_eq!(read.edep_at(Version(4)), Some(17));
+        assert_eq!(read.edep_at(Version(6)), Some(32));
         Ok(())
     }
 

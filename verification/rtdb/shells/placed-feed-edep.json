@@ -1,0 +1,28 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/database/src/feeds/adapter_changes.rs"
+      ],
+      "require": {
+        "R103 a merged Changes page folds every admitted owner contribution": "owner_evidence:\\s+owners\\.iter\\(\\)\\.map\\(\\|owner\\|\\s+owner\\.head\\.owner_read_evidence\\(\\)\\)\\s+\\.reduce\\(crate::read_capture::OwnerReadEvidence::join\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/serving.rs"
+      ],
+      "require": {
+        "R103 an invalidation joins the judging pin and its family mask": "let\\s+edep\\s+=\\s+pin\\.owner_edep_max\\(\\)\\?\\.max\\(pin\\.family\\(\\)\\.admitted_edep\\(\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/data/adapter/change_feed.rs"
+      ],
+      "require": {
+        "R103 the feed emits the stamp supplied by the invalidation judgment": "id,\\s+observed:\\s+Some\\(reported_cut\\.clone\\(\\)\\),\\s+edep_max,"
+      }
+    }
+  ]
+}

@@ -560,7 +560,8 @@ async fn read_adapter_change_window(
     }
     Ok(AdapterChanges::Touches {
         seen: complete, through, touches: unique, markers, times, memory: Arc::new(budget), placements: placement.changes(after, through),
-        owner_evidence: cells.and_then(|_| match owners { [owner] => Some(owner.head.owner_read_evidence()), _ => None }),
+        owner_evidence: owners.iter().map(|owner| owner.head.owner_read_evidence())
+            .reduce(crate::read_capture::OwnerReadEvidence::join),
         through_event: frontier.map(|position| position.key),
     })
 }

@@ -322,6 +322,7 @@ impl Sharded {
         &mut self, ground: &StagingGround, buffers: &Arc<BufferPool>, guards: &GuardKeys, id: &PublicationId, manifest: Digest,
         tail: Option<Part>,
         within: Option<HistoryWindow>, visibility: DecisionVisibility, expiry: Option<Timestamp>, turn: rtdb_typed::reservation::Turn,
+        edep_stamp: Option<u64>,
     ) -> Result<ShardRequest> {
         let heads = self.heads(buffers).await?;
         let holdings = Self::holdings(ground, &heads, id).await?;
@@ -329,7 +330,7 @@ impl Sharded {
             .ok_or_else(|| moved("Home's writer runs while shards do"))?;
         let request = ground.directory().prepare_publish_across(
             &holdings, id, manifest, tail.as_ref(), within, visibility.clone(), home.snapshot(),
-        ).await?;
+        ).await?.with_edep_stamp(edep_stamp)?;
         // A placed Publish opens its seals in the ordered guard rounds, using the custody and authenticated heads already
         // held at rest (SHARD-v2 R42, R52). An unplaced Publish keeps the single log's admission path.
         let resting = crate::owner::reads::held::RestingAnswers { custody: self.held_custody(guards.database), heads };

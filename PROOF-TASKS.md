@@ -4380,11 +4380,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
 ### R103 placed erasure dependencies
 
 - status: todo
-- files: rust/crates/fold-persisted/src/history/edep.rs, rust/crates/shard/src/multi/writer/adoption.rs, rust/crates/shard/src/owner/reads/pinned.rs, spec/history.allium and spec/shard.allium
+- files: rust/crates/fold-persisted/src/history/edep.rs, rust/crates/shard/src/multi/writer/adoption.rs, rust/crates/shard/src/owner/reads/pinned.rs, rust/crates/shard/src/multi/sharded/publication.rs, rust/crates/database/src/serving.rs, spec/history.allium and spec/shard.allium
 - obligation: Prove that the receiver's maximum over an owner trail dominates each inherited cell's dependency at a cut and rewinds with the retained cut.
   A composed birth joins its selected owner registers, and a read considers selected owners rather than all streams pinned as time sources.
+  A placed publication retains its stamp through settlement routing, a merged page uses its delivered cut, and a witness invalidation uses its judging owners.
 - maps-to: NOTE §6 R103, CO-EDEP and CO-CARRY, edep-cross-owner-max and edep-carried-on-place.
-- mutation-controls: choose only the coordinator, choose speculative head instead of cut, or omit the receiver's carry.
+- mutation-controls: choose only the coordinator, choose speculative head instead of cut, omit the receiver's carry, drop the publication stamp before shaping, or return the invalidation from Home alone.
 
 ### R105 scan continuity and reused page evidence
 
