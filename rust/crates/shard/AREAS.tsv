@@ -331,3 +331,10 @@ rtdb_shard::owner::reads::peers	rtdb_shard::owner::actor::peers	owner
 rtdb_shard::owner::reads::exact	rtdb_shard::owner::actor::exact	owner
 rtdb_shard::multi::reads::owner_lease_client	rtdb_shard::multi::actor::owner_lease_client	multi
 rtdb_shard::multi::reads::read_lease	rtdb_shard::multi::actor::read_lease	multi
+rtdb_shard::owner::actor::exact::fold_table_free_meta	rtdb_shard::owner::actor::exact::passive::fold_table_free_meta	owner
+rtdb_shard::multi::reads::certificate::next_owner_boundary	rtdb_shard::multi::reads::certificate::archive_plan::next_owner_boundary	multi
+rtdb_shard::multi::reads::certificate::archive_scope_owner	rtdb_shard::multi::reads::certificate::archive_plan::archive_scope_owner	multi
+rtdb_shard::multi::reads::certificate::single_log_scope_owner	rtdb_shard::multi::reads::certificate::archive_plan::single_log_scope_owner	multi
+rtdb_shard::multi::reads::certificate::single_log_page_limit	rtdb_shard::multi::reads::certificate::archive_plan::single_log_page_limit	multi
+rtdb_shard::multi::reads::certificate::plan_owner_page	rtdb_shard::multi::reads::certificate::archive_plan::plan_owner_page	multi
+rtdb_shard::multi::reads::certificate::owner_page_end	rtdb_shard::multi::reads::certificate::archive_plan::owner_page_end	multi

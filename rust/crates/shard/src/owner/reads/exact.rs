@@ -16,6 +16,8 @@ use rtdb_value::{error::{Anomaly, Result}, coord::Version, timestamp::Timestamp}
 
 use crate::{CommittedFrame, GlobalRecord};
 
+use self::passive::fold_table_free_meta;
+
 /// The code of the refusal of an exact read at a version below every root a shard has listed: an older root of roots
 /// names the root it starts from.
 pub const SHARD_EXACT_ROOT_MISSING: &str = "rtdb.shard/exact-root-missing";
@@ -216,14 +218,20 @@ async fn fold_bound_deletes(
     Ok(())
 }
 
-/// Folds the metadata of the transaction an entry's `sections` carry (its metadata sections and `TxBatch`) that names no
-/// row (definitions, a released hold, generation floors and fence edits), stamped at home's cut, the global record's `version` and the time
-/// the transaction took, and the placement classes it declares into the table catalog. An entry without a transaction
-/// folds nothing here.
-fn fold_table_free_meta(state: &mut TransactState, version: Version, sections: &rtdb_history::Entry) -> Result<()> {
-    let Some(TransactionRecord::Tx(tx)) = rtdb_tx::transact::TransactionRecord::from_entry(sections)? else { return Ok(()) };
-    state.fold_global(tx.metadata(), version.0, tx.receipt().system_time)?;
-    state.fold_declared_placements(&tx)?;
-    state.fold_erased_units(&tx, version.0)?;
-    Ok(())
+// Global-stamp and tenure-fence shells bind this fold and its replay caller together.
+mod passive {
+    use rtdb_tx::transact::{TransactState, TransactionRecord};
+    use rtdb_value::{coord::Version, error::Result};
+
+    /// Folds the metadata of the transaction an entry's `sections` carry (its metadata sections and `TxBatch`) that names no
+    /// row (definitions, a released hold, generation floors and fence edits), stamped at home's cut, the global record's `version` and the time
+    /// the transaction took, and the placement classes it declares into the table catalog. An entry without a transaction
+    /// folds nothing here.
+    pub(super) fn fold_table_free_meta(state: &mut TransactState, version: Version, sections: &rtdb_history::Entry) -> Result<()> {
+        let Some(TransactionRecord::Tx(tx)) = rtdb_tx::transact::TransactionRecord::from_entry(sections)? else { return Ok(()) };
+        state.fold_global(tx.metadata(), version.0, tx.receipt().system_time)?;
+        state.fold_declared_placements(&tx)?;
+        state.fold_erased_units(&tx, version.0)?;
+        Ok(())
+    }
 }

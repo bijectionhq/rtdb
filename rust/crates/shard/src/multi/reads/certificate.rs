@@ -7,7 +7,7 @@ use rtdb_format::log_record::shard::ShardId;
 use rtdb_history::{
     certificate::{self, Certificate, ClientState, HomeProof, OwnerEvidence, OwnerProof, OwnerTenancy, ReadKind,
         SealedOwner, Selection, TrailProof},
-    mark_fold::{PlacementLeaf, TrailKind, TrailLeaf},
+    mark_fold::TrailKind,
     merkle::RangeProof,
 };
 use rtdb_value::{cell::CellRange, coord::{Lsn, Version}, error::{Anomaly, Result}};
@@ -16,6 +16,9 @@ use uuid::Uuid;
 
 use crate::{CertificateFrames, ShardDatabases};
 
+use self::archive_plan::{
+    archive_scope_owner, next_owner_boundary, plan_owner_page, single_log_page_limit, single_log_scope_owner,
+};
 use self::passive::{judge_row, owner_opening, required, row, selection_at, tenancy_proof, trail_at};
 
 pub(crate) struct LogCertificateFrames(pub std::sync::Arc<dyn ShardDatabases>);
@@ -547,50 +550,57 @@ impl crate::LogShardDatabases {
 
 }
 
-fn next_owner_boundary<'a>(
-    trail: impl Iterator<Item = &'a TrailLeaf>, after: Version, window: &CellRange,
-) -> Option<&'a TrailLeaf> {
-    trail.filter(|leaf| leaf.version > after.0)
-        .find(|leaf| certificate::affects_selection(leaf, std::slice::from_ref(window)))
-}
+// The archive shells bind the plan and the frames it requests in this source file.
+mod archive_plan {
+    use rtdb_format::log_record::shard::ShardId;
+    use rtdb_history::{certificate, mark_fold::{PlacementLeaf, TrailLeaf}};
+    use rtdb_value::{cell::CellRange, coord::Version, error::{Anomaly, Result}};
 
-fn archive_scope_owner(placement: &[PlacementLeaf], window: &CellRange, hint: Option<ShardId>) -> Result<ShardId> {
-    let moved = || Anomaly::from_code(crate::errors::SHARD_MOVED, "The archive scope does not have one matching owner");
-    let mut owners = placement.iter().filter(|leaf| {
-        (CellRange { start: leaf.start, end: leaf.end }).overlaps(window)
-    }).map(|leaf| ShardId(leaf.shard));
-    let owner = owners.next().ok_or_else(moved)?;
-    if owners.any(|other| other != owner) || hint.is_some_and(|hint| hint != owner) {
-        return Err(moved());
+    pub(super) fn next_owner_boundary<'a>(
+        trail: impl Iterator<Item = &'a TrailLeaf>, after: Version, window: &CellRange,
+    ) -> Option<&'a TrailLeaf> {
+        trail.filter(|leaf| leaf.version > after.0)
+            .find(|leaf| certificate::affects_selection(leaf, std::slice::from_ref(window)))
     }
-    Ok(owner)
-}
 
-fn single_log_scope_owner(window: &CellRange, hint: Option<ShardId>) -> Result<ShardId> {
-    archive_scope_owner(&[certificate::SINGLE_LOG_TILE], window, hint)
-}
-
-fn single_log_page_limit(after: Version, through: Version, durable: Version, placed_from: u64, partial: bool) -> Option<Version> {
-    if placed_from == 0 {
-        return Some(through.min(durable));
+    pub(super) fn archive_scope_owner(placement: &[PlacementLeaf], window: &CellRange, hint: Option<ShardId>) -> Result<ShardId> {
+        let moved = || Anomaly::from_code(crate::errors::SHARD_MOVED, "The archive scope does not have one matching owner");
+        let mut owners = placement.iter().filter(|leaf| {
+            (CellRange { start: leaf.start, end: leaf.end }).overlaps(window)
+        }).map(|leaf| ShardId(leaf.shard));
+        let owner = owners.next().ok_or_else(moved)?;
+        if owners.any(|other| other != owner) || hint.is_some_and(|hint| hint != owner) {
+            return Err(moved());
+        }
+        Ok(owner)
     }
-    if after.0.saturating_add(1) < placed_from || (partial && after.0 < placed_from) {
-        return Some(through.min(durable).min(Version(placed_from - 1)));
+
+    pub(super) fn single_log_scope_owner(window: &CellRange, hint: Option<ShardId>) -> Result<ShardId> {
+        archive_scope_owner(&[certificate::SINGLE_LOG_TILE], window, hint)
     }
-    None
-}
 
-fn plan_owner_page(after: Version, limit: Version, next: Option<Version>, partial: bool) -> Option<(Version, bool)> {
-    // An event cursor still owes the rest of its commit before reporting any later handoff.
-    if partial && after <= limit { Some((after, false)) } else { owner_page_end(after, limit, next) }
-}
+    pub(super) fn single_log_page_limit(after: Version, through: Version, durable: Version, placed_from: u64, partial: bool) -> Option<Version> {
+        if placed_from == 0 {
+            return Some(through.min(durable));
+        }
+        if after.0.saturating_add(1) < placed_from || (partial && after.0 < placed_from) {
+            return Some(through.min(durable).min(Version(placed_from - 1)));
+        }
+        None
+    }
 
-fn owner_page_end(after: Version, limit: Version, next_leaf: Option<Version>) -> Option<(Version, bool)> {
-    if limit <= after { return None; }
-    match next_leaf.filter(|leaf| *leaf <= limit) {
-        Some(at) if after.0.checked_add(1) == Some(at.0) => Some((at, true)),
-        Some(at) => Some((Version(at.0 - 1), false)),
-        None => Some((limit, false)),
+    pub(super) fn plan_owner_page(after: Version, limit: Version, next: Option<Version>, partial: bool) -> Option<(Version, bool)> {
+        // An event cursor still owes the rest of its commit before reporting any later handoff.
+        if partial && after <= limit { Some((after, false)) } else { owner_page_end(after, limit, next) }
+    }
+
+    pub(super) fn owner_page_end(after: Version, limit: Version, next_leaf: Option<Version>) -> Option<(Version, bool)> {
+        if limit <= after { return None; }
+        match next_leaf.filter(|leaf| *leaf <= limit) {
+            Some(at) if after.0.checked_add(1) == Some(at.0) => Some((at, true)),
+            Some(at) => Some((Version(at.0 - 1), false)),
+            None => Some((limit, false)),
+        }
     }
 }
 
@@ -615,6 +625,8 @@ fn first_placement_junction_caps_single_log_owner_pages_before_the_first_place()
 #[cfg(test)]
 #[test]
 fn archive_owner_cut_stops_before_a_handoff_and_opens_the_boundary_on_the_next_page() {
+    use self::archive_plan::owner_page_end;
+
     let page = |after, through, leaf| owner_page_end(Version(after), Version(through), leaf);
     assert_eq!(page(53, 65, Some(Version(60))), Some((Version(59), false)));
     assert_eq!(page(59, 65, Some(Version(60))), Some((Version(60), true)));
@@ -627,6 +639,8 @@ fn archive_owner_cut_stops_before_a_handoff_and_opens_the_boundary_on_the_next_p
 #[test]
 fn archive_owner_cut_ignores_only_tenancy_edits_outside_the_window() {
     let window = CellRange { start: 20, end: Some(40) };
+    use rtdb_history::mark_fold::TrailLeaf;
+
     let root = rtdb_history::merkle::TreeRoot::empty();
     let leaf = |version, kind| TrailLeaf { version, kind, tenancy: Some(root), placement: root, tables: root, owners: root };
     let trail = [
@@ -644,6 +658,8 @@ fn archive_owner_cut_ignores_only_tenancy_edits_outside_the_window() {
 #[cfg(test)]
 #[test]
 fn archive_scope_refuses_straddling_or_stale_owner_hints() {
+    use rtdb_history::mark_fold::PlacementLeaf;
+
     let placement = [
         PlacementLeaf { start: 0, end: Some(50), shard: 1 },
         PlacementLeaf { start: 50, end: None, shard: 2 },
@@ -745,7 +761,7 @@ mod tests {
         certificate::SealedFrame,
         frame_header::{ContinuingHeader, ContinuingTime, ControlCommitment, ControlKind, FrameCoordinates, FrameHeader,
             FrameOpening, FrameStream, HeaderCommitment},
-        mark_fold::{FoldLeaf, SegmentEntry, TenancyLeaf, segment_genesis_digest},
+        mark_fold::{FoldLeaf, PlacementLeaf, SegmentEntry, TenancyLeaf, segment_genesis_digest},
     };
 
     use super::*;
