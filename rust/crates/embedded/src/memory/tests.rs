@@ -2611,6 +2611,27 @@ fn memory_delete_before_images_use_the_same_receipt_after_family_mask_and_purge(
 }
 
 #[test]
+fn embedded_keyed_postings_keep_declared_receipts_after_images_are_purged() {
+    let db = MemoryDatabase::create([1; 16], [2; 32]);
+    let mut history = KeyedHistory::default();
+    let mut feed = [StoredChange {
+        change: RowChange {
+            table: table(), place: b"one".to_vec(), id: b"a".to_vec(), before: Vec::new(), action: ChangeAction::Erased,
+        },
+        visibility: None,
+        column_coordinates: BTreeMap::from([("tenant".into(), 5)]),
+    }];
+    let range = rtdb_value::cell::KeyHashRange::new(5, 6).unwrap();
+    let selection = KeyedSelection::new(table(), b"one".to_vec(), range, KeySelector::DeclaredColumn("tenant".into()), true).unwrap();
+    let after = KeyedAfter::Page(ChangeCursor::Commit(Version(1)));
+    history.record(2, &feed, &db.row_iids);
+    feed[0].change.action = ChangeAction::ErasedAddress;
+    assert_eq!(history.read(&selection, after, 3).collect::<Vec<_>>(), [(2, 1)]);
+    history.forget(2, &feed, &db.row_iids);
+    assert_eq!(history.read(&selection, after, 3).next(), None);
+}
+
+#[test]
 fn keyed_changes_keep_original_receipts_and_page_only_matching_ids() {
     use rtdb_value::cell::KeyHashRange;
 

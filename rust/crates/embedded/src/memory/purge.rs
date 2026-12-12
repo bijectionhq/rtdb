@@ -22,7 +22,7 @@ use rtdb_typed::{
 };
 use rtdb_index::{derive::ProjectableImage, kept_total::KeptTotalIdentity, projection::{Kind as ProjectionKind, Ordered}};
 
-use super::{CarryBook, Effects, Event, EventOperation, MemoryDatabase, Result, State, StoredChange, Table, row_erased, version_at};
+use super::{CarryBook, Effects, Event, EventOperation, KeyedHistory, MemoryDatabase, Result, State, StoredChange, Table, row_erased, version_at};
 
 #[derive(Default)]
 pub(super) struct Family {
@@ -305,7 +305,8 @@ impl MemoryDatabase {
 
         let position = self.next_cut(observed)?;
         let units = pending.iter().flat_map(|key| family.erases[key].units.iter().copied()).collect();
-        let (changes, feed) = self.purge_changes(&units, Version(position));
+        let (changes, mut feed) = self.purge_changes(&units, Version(position));
+        KeyedHistory::capture(&mut feed, &self.state, &self.state, &self.row_iids, &BTreeSet::new())?;
         self.reflect_history(&family)?;
         for key in pending {
             let erase = family.erases.get_mut(&key).expect("a pending erase exists");
@@ -360,6 +361,7 @@ impl MemoryDatabase {
             let (place, id) = rtdb_value::place::split_key(key)?;
             Some(StoredChange {
                 visibility: visibility.clone(),
+                column_coordinates: Default::default(),
                 change: RowChange { table, place: place.to_vec(), id: id.to_vec(), before: Vec::new(), action: ChangeAction::Erased },
             })
         }).collect();

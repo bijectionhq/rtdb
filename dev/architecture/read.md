@@ -476,7 +476,8 @@ The embedded typed change feed accepts either a completed commit or an event rec
 It limits commit groups, selected events and charged bytes independently, and can stop inside a wide commit.
 The receipt binds the originating database, commit and pre-selection ordinal, so a client can persist it with its effects in one submit.
 Embedded purge removes images in place and leaves an address-only event at the original ordinal for readers authorized to see the address.
-An embedded R74 keyed selection reads one exact place and a half-open range of the lineage-keyed row-id coordinate R73 uses.
+An embedded R74 keyed selection reads one exact place and a half-open range in the selected key namespace.
+Declared-column positions retain their canonical lineage coordinate with the feed receipt so payload purge and history collection can remove the right postings.
 The hosted owner point projection uses the ledger receipt for an exact erase.
 A possible repair has its own receipt position and produces an event only when the ordinary mask and reader admission yield a surviving image.
 The owner's radix postings map each disjoint hash prefix to original feed positions, so the reader seeks into the requested history window and merges only matching postings in receipt order.

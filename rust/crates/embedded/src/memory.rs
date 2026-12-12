@@ -23,7 +23,7 @@ use rtdb_value::{
 use sha2::{Digest as _, Sha256};
 
 use rtdb_typed::{
-    changes::{CHANGE_WINDOW, ChangeAction, ChangeCursor, ChangeGroup, ChangeLimits, ChangeReceipt, Changes, FeedWindow, KeyedSelection, PriorImage, ReceiptedChange, RowChange, change_before_images, feed_window, group_limit, lanes::Lane, prior_images, range_completeness, retain_latest_rows},
+    changes::{CHANGE_WINDOW, ChangeAction, ChangeCursor, ChangeGroup, ChangeLimits, ChangeReceipt, Changes, FeedWindow, KeySelector, KeyedSelection, PriorImage, ReceiptedChange, RowChange, change_before_images, feed_window, group_limit, lanes::Lane, prior_images, range_completeness, retain_latest_rows},
     index_projection::{Image, index_targets, maintained_keys},
     erase::ErasedUnits,
     filter::{Predicate, ValidSelect, WitnessSelection},
@@ -179,21 +179,54 @@ struct Entry {
 struct StoredChange {
     change: RowChange,
     visibility: Option<Visibility>,
+    column_coordinates: BTreeMap<String, u32>,
 }
 
 type FeedPosition = (u64, u64);
 
 #[derive(Default)]
-struct KeyedHistory(BTreeMap<TableName, BTreeMap<Vec<u8>, HashRangeIndex<FeedPosition>>>);
+struct KeyedHistory(BTreeMap<(TableName, Vec<u8>, KeySelector), HashRangeIndex<FeedPosition>>);
 
 impl KeyedHistory {
+    fn capture(feed: &mut [StoredChange], before: &State, after: &State, keys: &RowIidKey, erased: &BTreeSet<UnitDigest>) -> Result<()> {
+        let declared = rtdb_typed::submit::reaction::DeclaredReactionKeys::from_interests(
+            before.reactions.enrollments().chain(after.reactions.enrollments()).map(|entry| &entry.interest),
+        ).bind(|table| after.tables.get(table).map(|stored| &stored.def.def))?;
+        if declared.is_empty() { return Ok(()); }
+        for event in feed {
+            let change = &event.change;
+            let Some(columns) = declared.get(&change.table) else { continue; };
+            let prior;
+            let row = match &change.action {
+                ChangeAction::Put(row) => Some(row),
+                _ => {
+                    prior = before.tables.get(&change.table).and_then(|table| {
+                        let key = rtdb_value::place::row_key(&change.place, &change.id);
+                        let history = table.rows.get(&key)?;
+                        history.iter().rev().filter(|event| !event.erased(erased)).find_map(|event| event.stored_row(&table.def))
+                    });
+                    change.before.first().or(prior.as_ref())
+                }
+            };
+            let Some(row) = row else { continue; };
+            let table = change.table.table_ref();
+            for column in columns {
+                let name = column.column();
+                let encoded = column.encode_row(row)?;
+                event.column_coordinates.insert(name.to_owned(), keys.change_column_coordinate(&table, name, &encoded));
+            }
+        }
+        Ok(())
+    }
+
     fn record(&mut self, version: u64, feed: &[StoredChange], keys: &RowIidKey) {
         for (index, event) in feed.iter().enumerate() {
             let change = &event.change;
             if matches!(change.action, ChangeAction::Schema) { continue; }
-            let hash = row_id_coordinate(keys, change);
-            self.0.entry(change.table.clone()).or_default().entry(change.place.clone()).or_default()
-                .insert(hash, (version, index as u64 + 1));
+            for (selector, hash) in event.coordinates(keys) {
+                self.0.entry((change.table.clone(), change.place.clone(), selector)).or_default()
+                    .insert(hash, (version, index as u64 + 1));
+            }
         }
     }
 
@@ -201,11 +234,13 @@ impl KeyedHistory {
         for (index, event) in feed.iter().enumerate() {
             let change = &event.change;
             if matches!(change.action, ChangeAction::Schema) { continue; }
-            let Some(places) = self.0.get_mut(&change.table) else { continue; };
-            let Some(postings) = places.get_mut(&change.place) else { continue; };
-            postings.remove(row_id_coordinate(keys, change), (version, index as u64 + 1));
-            if postings.is_empty() { places.remove(&change.place); }
-            if places.is_empty() { self.0.remove(&change.table); }
+            for (selector, hash) in event.coordinates(keys) {
+                let namespace = (change.table.clone(), change.place.clone(), selector);
+                if let std::collections::btree_map::Entry::Occupied(mut held) = self.0.entry(namespace) {
+                    held.get_mut().remove(hash, (version, index as u64 + 1));
+                    if held.get().is_empty() { held.remove(); }
+                }
+            }
         }
     }
 
@@ -218,7 +253,7 @@ impl KeyedHistory {
             let lower = (cursor.version().0, cursor.ordinal().map_or(u64::MAX, NonZeroU64::get));
             (range, Excluded(lower))
         });
-        self.0.get(&selection.rows().table).and_then(|places| places.get(selection.place()))
+        self.0.get(&(selection.rows().table.clone(), selection.place().to_vec(), selection.key().clone()))
             .map(|postings| postings.read_windows(windows, (through, u64::MAX))).into_iter().flatten()
     }
 }
@@ -453,10 +488,11 @@ impl MemoryDatabase {
         self.change_page(cursor, through, limits, Some(selection), ValidSelect::All, scope)
     }
 
-    /// The original receipts in a row-id hash range of one logical place.
+    /// The original receipts in a key hash range of one logical place.
     pub fn keyed_changes(
         &self, cursor: ChangeCursor, through: Option<u64>, limits: ChangeLimits, selection: &KeyedSelection, scope: &ReaderScope,
     ) -> Result<Changes> {
+        self.require_keyed_coverage(selection, cursor)?;
         self.read_change_page(cursor, through, limits,
             Some(FeedSelection::Keyed(selection, KeyedAfter::Page(cursor))), ValidSelect::All, scope)
     }
@@ -469,8 +505,23 @@ impl MemoryDatabase {
             return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(),
                 "The reaction lane is outside the keyed feed range"));
         }
+        self.require_keyed_coverage(selection, lane.retained_after())?;
         self.read_change_page(lane.retained_after(), through, limits,
             Some(FeedSelection::Keyed(selection, KeyedAfter::Lane(lane))), ValidSelect::All, scope)
+    }
+
+    fn require_keyed_coverage(&self, selection: &KeyedSelection, after: ChangeCursor) -> Result<()> {
+        if let KeySelector::DeclaredColumn(_) = selection.key()
+            && !self.state.reactions.enrollments().any(|entry| {
+                entry.interest.table == selection.rows().table
+                    && entry.interest.keyed().is_some_and(|keyed| keyed.key() == selection.key())
+                    && ChangeCursor::Commit(Version(entry.enrolled_at.0.saturating_sub(1))) <= after
+            })
+        {
+            return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::UnindexedTx).code(),
+                "The declared key was not indexed from the requested cursor"));
+        }
+        Ok(())
     }
 
     /// The latest whole-row updates in the covered interval, under the ordinary change feed's authority and mask.
@@ -889,6 +940,12 @@ fn change_bytes(change: &RowChange) -> usize {
 }
 
 impl StoredChange {
+    fn coordinates(&self, keys: &RowIidKey) -> impl Iterator<Item = (KeySelector, u32)> + '_ {
+        std::iter::once((KeySelector::RowId, row_id_coordinate(keys, &self.change))).chain(
+            self.column_coordinates.iter().map(|(column, hash)| (KeySelector::DeclaredColumn(column.clone()), *hash)),
+        )
+    }
+
     fn select(&self, selection: &Selection, valid: ValidSelect, scope: &ReaderScope, erased: &BTreeSet<UnitDigest>, time: Timestamp) -> Option<RowChange> {
         let visibility = self.visibility.as_ref();
         let access = scope.for_table(visibility.is_some());

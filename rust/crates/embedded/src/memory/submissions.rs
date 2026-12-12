@@ -176,6 +176,8 @@ impl MemoryDatabase {
             state.apply_reactions(prepared.position(), selected, writes, &self.row_iids)
                 .map_err(|error| Refusal::Reaction(Box::new(error)))?;
         }
+        KeyedHistory::capture(&mut effects.feed, &self.state, &state, &self.row_iids, &erased)
+            .map_err(|error| Refusal::Reaction(Box::new(error)))?;
         let erasing = if let Evidence::Applied { branch, erasures, .. } = &evidence && !erasures.is_empty() {
             self.reflect_history(&family).map_err(|_| Refusal::EvidenceUnavailable)?;
             let selected = request.selected_ops(*branch).expect("a judged branch was submitted");

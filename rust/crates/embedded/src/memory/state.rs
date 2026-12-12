@@ -137,7 +137,7 @@ impl State {
                         changed.images.extend(events.iter().filter(|event| versions.contains(&version_at(event.version)))
                             .filter_map(|event| event.row().cloned()).map(|row| (Version(at), row)));
                         if let Some((place, id)) = rtdb_value::place::split_key(key) {
-                            feed.push(StoredChange { visibility: table_state.visibility.clone(), change: RowChange {
+                            feed.push(StoredChange { visibility: table_state.visibility.clone(), column_coordinates: Default::default(), change: RowChange {
                                 table: table.clone(), place: place.to_vec(), id: id.to_vec(), before: Vec::new(), action: ChangeAction::Erased,
                             } });
                         }
@@ -226,7 +226,7 @@ impl State {
             Some(before) => (before, row.as_ref().map_or(ChangeAction::Delete, |row| ChangeAction::Put(row.clone()))),
             None => (Vec::new(), ChangeAction::ErasedAddress),
         };
-        feed.push(StoredChange { visibility: storage.visibility.clone(), change: RowChange {
+        feed.push(StoredChange { visibility: storage.visibility.clone(), column_coordinates: Default::default(), change: RowChange {
             table: table.clone(), place: place.to_vec(), id: id.to_vec(), before, action,
         } });
         let operation = row.map_or(EventOperation::Delete, EventOperation::Put);
