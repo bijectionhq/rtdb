@@ -108,7 +108,7 @@ pub enum TokenKind {
         tag: Option<String>,
         value: String,
     },
-    /// Positional parameter `$1`, `$2`, ... (1-based index as written).
+    /// One-based positional parameter, with zero representing an invalid or overflowing ordinal.
     PositionalParam(usize),
     Punct(Punct),
     Eof,
@@ -271,7 +271,7 @@ impl<'a> Lexer<'a> {
         // Dollar-quoted string or positional parameter ($1, $2, ...)
         if b == b'$' {
             if self.peek_at(1).is_some_and(|c| c.is_ascii_digit()) {
-                return self.lex_positional_param(start);
+                return Ok(self.lex_positional_param());
             }
             if let Some(tok) = self.try_lex_dollar_quoted_string(start)? {
                 return Ok(tok);
@@ -428,29 +428,13 @@ impl<'a> Lexer<'a> {
         .into())
     }
 
-    fn lex_positional_param(&mut self, start: usize) -> Result<TokenKind, ParseError> {
+    fn lex_positional_param(&mut self) -> TokenKind {
         self.pos += 1;
         let num_start = self.pos;
         while self.peek().is_some_and(|c| c.is_ascii_digit()) {
             self.pos += 1;
         }
-        let num_str = &self.source[num_start..self.pos];
-        let index: usize = num_str.parse().map_err(|_| {
-            SyntaxError::with_detail(
-                Span::new(start, self.pos),
-                Found::Token(format!("${num_str}")),
-                "Positional parameter index overflow",
-            )
-        })?;
-        if index == 0 {
-            return Err(SyntaxError::with_detail(
-                Span::new(start, self.pos),
-                Found::Token("$0".into()),
-                "Positional parameters are 1-based",
-            )
-            .into());
-        }
-        Ok(TokenKind::PositionalParam(index))
+        TokenKind::PositionalParam(self.source[num_start..self.pos].parse().unwrap_or(0))
     }
 
     fn try_lex_dollar_quoted_string(&mut self, start: usize) -> Result<Option<TokenKind>, ParseError> {

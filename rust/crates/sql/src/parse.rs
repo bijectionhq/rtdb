@@ -14,6 +14,7 @@ pub(crate) struct InlineXtql {
     pub span: Span,
     pub query: rtdb_xtql::Query,
     pub parameters: Vec<usize>,
+    _metadata: Arc<MemoryReservation>,
 }
 
 impl InlineXtql {
@@ -380,7 +381,7 @@ fn extract_snapshot_selector(settings: &[ast::Setting]) -> Result<QuerySettings>
     })
 }
 
-/// Parses statements while charging tokenization, AST construction, and reached inline XTQL to `memory`.
+/// Parses SQL syntax and charges reached inline XTQL metadata to `memory`.
 pub fn parse_in<'input>(sql: &'input str, memory: &Arc<MemoryBudget>) -> Result<Vec<ParsedStatement<'input>>> {
     parse_syntax_in(sql, memory)?.resolve()
 }
@@ -389,7 +390,11 @@ pub fn parse_in<'input>(sql: &'input str, memory: &Arc<MemoryBudget>) -> Result<
 /// Resolution interprets embedded XTQL text.
 pub fn parse_syntax_in<'input>(sql: &'input str, memory: &Arc<MemoryBudget>) -> Result<StatementSyntaxBatch<'input>> {
     let memory_owned = Arc::clone(memory);
-    let mut budget = ParseBudget::new(Arc::clone(memory));
+    // The syntax pass owns its bounded scratch before the caller's budget
+    // admits any operands retained by a reached statement.
+    let token_storage = std::mem::size_of::<Token>() * rtdb_sql_syntax::budget::DEFAULT_MAX_WORK;
+    let syntax_memory = MemoryBudget::new(sql.len().saturating_add(token_storage));
+    let mut budget = ParseBudget::new(Arc::clone(&syntax_memory));
     let mut tokens = Lexer::new(sql)
         .tokenize(&mut budget)
         .map_err(|err| parse_error_to_anomaly(err, sql))?;
@@ -417,7 +422,7 @@ pub fn parse_syntax_in<'input>(sql: &'input str, memory: &Arc<MemoryBudget>) -> 
                 return Err(sql_error("Expected an SQL statement between semicolons", sql, at));
             };
             let span = SourceSpan { start: first.span.start, end: last.span.end };
-            let syntax = parse_statement_syntax(source, span, slice, memory)?;
+            let syntax = parse_statement_syntax(source, span, slice, &syntax_memory)?;
             statements.push(StatementSyntax { syntax, memory: Arc::clone(&memory_owned) });
             start += slice.len() + 1;
         }
@@ -750,7 +755,11 @@ impl OperandResolver<'_> {
             }
         }
         let parameters = if arity.is_some() { parameters } else { Vec::new() };
-        self.inline.push(InlineXtql { span: xtql.span, query, parameters });
+        let bytes = std::mem::size_of::<InlineXtql>()
+            .saturating_add(xtql.text.len())
+            .saturating_add(std::mem::size_of_val(parameters.as_slice()));
+        let metadata = self.memory.reserve(bytes).map_err(|error| located(error, xtql.literal_span))?;
+        self.inline.push(InlineXtql { span: xtql.span, query, parameters, _metadata: metadata });
         Ok(())
     }
 

@@ -419,6 +419,7 @@ Quoted identifiers preserve doubled interior quote or backtick delimiters in que
 
 XTQL string queries enter the ordinary SQL query-expression path, including derived tables, CTEs, set operations, scalar and quantified subqueries, and INSERT sources.
 SQL syntax retains the embedded text and any explicit argument syntax.
+The bounded SQL syntax pass finishes before resolving argument ordinals, decoding embedded text, or admitting its metadata against the caller budget.
 Resolving that syntax reads XTQL and assigns SQL argument slots in source order under the originating raw metadata budget.
 Their parsed descriptors retain the original token span, and the binder recognizes each injected table reference by that span and its generated name together.
 User-written table and CTE names remain ordinary catalog or lexical references.
