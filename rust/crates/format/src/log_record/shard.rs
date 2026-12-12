@@ -91,12 +91,14 @@ pub fn places_part(places: &[PlaceRange]) -> Vec<u8> {
     common
 }
 
-/// The decision a coordinator's [`ShardRecord::Xact`] records (SHARD-v2 §4 X3). `Refuse` covers the timed window and the
-/// transaction's own refusals, and carries no writes.
+/// The decision recorded in the coordinator's lineage (SHARD-v2 §4 X3, R87 §2.4-X).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum XactOutcome {
     Commit,
+    /// The coordinator refused the transaction, including a timed-window refusal.
     Refuse,
+    /// The coordinator's predecessor was fenced without writing a decision.
+    Void,
 }
 
 /// A participant's writes in a coordinator's `Xact`: the encoded transaction record of its share, empty for a participant
@@ -229,7 +231,9 @@ pub enum ShardRecord {
     /// SHARD-v2 §4 X3: the coordinator's one record of the cross-shard transaction granted `(v, v + 1)`, appended at
     /// `v + 1`. It covers both versions and is the commit point: the record becoming durable decides the transaction
     /// (X7). `coordinator` is the shard whose stream holds it. `writes` names every participant, the coordinator included, with its share (an empty payload where it
-    /// writes nothing), so a successor learns the participants from the record. A `Refuse` carries empty payloads.
+    /// writes nothing), so a successor learns the participants from the record.
+    /// A `Refuse` carries empty payloads.
+    /// R87 §2.4-X places a successor's `Void` above `v + 1` and gives it only empty payloads.
     ///
     /// `scoped` is the erase by unit the transaction carries (SHARD-v2 §5.1, R56): every participant's copy folds its
     /// closure at `v`. `None` for every other transaction.

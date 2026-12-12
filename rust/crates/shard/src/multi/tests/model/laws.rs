@@ -463,7 +463,7 @@ pub fn v7_xact_atomic(history: &History) -> Checked {
             let expected = match decision {
                 Some(XactOutcome::Commit) => CopyOf::Xact,
                 Some(XactOutcome::Refuse) => CopyOf::Refuse,
-                None => CopyOf::Void,
+                Some(XactOutcome::Void) | None => CopyOf::Void,
             };
             if kind != expected {
                 return Err(Violation::new("V7'", format!(

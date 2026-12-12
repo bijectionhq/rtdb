@@ -25389,6 +25389,35 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_r87_xact_void_reader(self):
+        shell = "xact-void-reader"
+        for law, original, mutants in (
+            ("Void has its own placed Xact outcome code",
+             "VOID => XactOutcome::Void,", ("VOID => XactOutcome::Refuse,",)),
+            ("A Void can carry neither a share nor an erase scope",
+             "xact.scoped.is_some() || xact.writes.iter().any",
+             ("xact.writes.iter().any",)),
+            ("A Void opens on the coordinator data stream above the decision slot",
+             "next.coordinates.stream != FrameStream::Control\n            && next.coordinates.stream.ordinal() == coordinator.0",
+             ("next.coordinates.stream.ordinal() == coordinator.0",
+              "next.coordinates.stream != FrameStream::Control",)),
+            ("A Void opens on the coordinator data stream above the decision slot",
+             "next.coordinates.version(at).is_ok_and(|version| version.0 > decision)",
+             ("next.coordinates.version(at).is_ok_and(|version| version.0 >= decision)",)),
+            ("The protected and plain decoders both validate the Void header at the recorded position",
+             "Record::Shard(operation @ ShardRecord::Xact { outcome: XactOutcome::Void, .. }) => {",
+             ("Record::Shard(operation @ ShardRecord::Xact { outcome: XactOutcome::Refuse, .. }) => {",)),
+            ("Only a committed coordinator decision folds a share",
+             "Self::Xact { v, outcome: XactOutcome::Commit, coordinator, writes, .. } => writes.iter()",
+             ("Self::Xact { v, coordinator, writes, .. } => writes.iter()",)),
+            ("The existing live decision path cannot admit a Void",
+             'XactOutcome::Void => return Err(stale("Only successor recovery can write an Xact Void")),',
+             ("XactOutcome::Void => (),",)),
+            ("Home recovers the durable Void as a distinct outcome",
+             "XactOutcome::Void => XactEnd::Void,", ("XactOutcome::Void => XactEnd::Refuse,",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
     def test_r87_scope_root_settlement(self):
         shell = "scope-root-settlement"
         for law, original, mutants in (
@@ -25593,11 +25622,11 @@ class ShellTests(unittest.TestCase):
              "heads.get(shard).is_none_or(|head| head < *version)", ("heads.get(shard).is_some_and(|head| head < *version)",)),
             ("participant stream registration is no durable copy evidence (R87 X9)",
              ".map_or(Version(0), |root| root.frontier);", (".map_or(Version(stream.since), |root| root.frontier);",)),
-            ("X9 retains every writer and every refused share but skips empty committed shares",
+            ("X9 retains every writer and every refused or voided share but skips empty committed shares",
              "Record::Shard(ShardRecord::Xact { v, coordinator: owner, outcome, writes, .. }) if *owner == coordinator => Some(",
              ("Record::Shard(ShardRecord::Xact { v, coordinator: owner, writes, outcome: XactOutcome::Commit, .. }) if *owner == coordinator => Some(",)),
-            ("X9 retains every writer and every refused share but skips empty committed shares",
-             "*outcome == XactOutcome::Refuse || !share.payload.is_empty()",
+            ("X9 retains every writer and every refused or voided share but skips empty committed shares",
+             "matches!(outcome, XactOutcome::Refuse | XactOutcome::Void) || !share.payload.is_empty()",
              ("true", "!share.payload.is_empty()", "*outcome == XactOutcome::Refuse")),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)

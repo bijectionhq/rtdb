@@ -302,7 +302,7 @@ impl XactLedger {
                 // and no other carries one (SHARD-v2 §5.1 K5).
                 let carried = match outcome {
                     XactOutcome::Commit => scoped == &open.scope,
-                    XactOutcome::Refuse => scoped.is_none(),
+                    XactOutcome::Refuse | XactOutcome::Void => scoped.is_none(),
                 };
                 if !carried {
                     return Err(stale("A committed Xact carries the scope its grant recorded, and only a scoped grant's carries one"));
@@ -322,6 +322,7 @@ impl XactLedger {
                             return Err(stale("A refused Xact carries no writes"));
                         }
                     }
+                    XactOutcome::Void => return Err(stale("Only successor recovery can write an Xact Void")),
                 }
                 Ok(())
             }
@@ -340,6 +341,7 @@ impl XactLedger {
                 let end = match outcome {
                     XactOutcome::Commit => XactEnd::Commit,
                     XactOutcome::Refuse => XactEnd::Refuse,
+                    XactOutcome::Void => XactEnd::Void,
                 };
                 if let Some(open) = self.open.get_mut(&v) {
                     open.copied.insert(shard);
@@ -644,6 +646,24 @@ mod tests {
     fn scoped_xact(v: u64, outcome: XactOutcome, writes: &[(u32, &[u8])], scoped: Option<ScopedErase>) -> Record {
         let Record::Shard(ShardRecord::Xact { v, transaction, coordinator, outcome, writes, .. }) = xact(v, outcome, writes) else { unreachable!() };
         Record::Shard(ShardRecord::Xact { v, transaction, coordinator, outcome, writes, scoped })
+    }
+
+    #[test]
+    fn durable_xact_void_recovers_its_outcome_and_admission_rejects_live_voids() {
+        let coordinator = ShardId(1);
+        let holder = ShardId(2);
+        let void = xact(10, XactOutcome::Void, &[(1, b""), (2, b"")]);
+        let mut ledger = XactLedger::default();
+        open(&mut ledger, 10, 1, &[1, 2]);
+        for (epoch, at) in [(3, 11), (4, 18)] {
+            assert!(ledger.admit(coordinator, epoch, Version(at), &void).is_err());
+        }
+
+        let resumed = XactLedger::resumed(&[(Version(18), coordinator, void)], &BTreeMap::new());
+        assert_eq!(resumed.end(Version(10)), Some(XactEnd::Void));
+        assert!(!resumed.holds(coordinator));
+        assert_eq!(resumed.record(Owed { shard: holder, v: Version(10) }).unwrap(),
+            Record::Shard(ShardRecord::Copy { v: 10, kind: CopyKind::Void }));
     }
 
     /// SHARD-v2 §5.1 K5: a scoped erase's committed `Xact` carries exactly its grant's scope, its `Refuse` none, and no other

@@ -1,0 +1,32 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "source": "verification/tla/XactVoidReader.tla"
+  },
+  "cases": [
+    {
+      "name": "tlc-xact-void-reader",
+      "config": "verification/tla/XactVoidReader.cfg"
+    },
+    {
+      "name": "tlc-xact-void-reader-read-other-stream",
+      "config": "verification/tla/XactVoidReaderReadOtherStream.cfg",
+      "violation": "OpenedVoidUsesCoordinatorDataAfterDecision"
+    },
+    {
+      "name": "tlc-xact-void-reader-open-at-decision",
+      "config": "verification/tla/XactVoidReaderOpenAtDecision.cfg",
+      "violation": "OpenedVoidUsesCoordinatorDataAfterDecision"
+    },
+    {
+      "name": "tlc-xact-void-reader-accept-void-payload",
+      "config": "verification/tla/XactVoidReaderAcceptVoidPayload.cfg",
+      "violation": "OpenedVoidUsesCoordinatorDataAfterDecision"
+    },
+    {
+      "name": "tlc-xact-void-reader-fold-void-share",
+      "config": "verification/tla/XactVoidReaderFoldVoidShare.cfg",
+      "violation": "VoidFoldsNoShare"
+    }
+  ]
+}

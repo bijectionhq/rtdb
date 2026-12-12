@@ -6,7 +6,7 @@
         "the coordinator batches one durable observation per named participant (R87 X9)": "let participants: BTreeSet<_> = decisions\\.values\\(\\)\\.flatten\\(\\)\\.copied\\(\\)\\.collect\\(\\);[\\s\\S]*?try_join_all\\(participants\\.into_iter\\(\\)\\.map",
         "participant stream registration is no durable copy evidence (R87 X9)": "home\\.catalog\\(\\)\\.shard_roots\\(\\)\\.iter\\(\\)\\.find\\(\\|root\\| root.shard == shard\\)\\s*\\.map_or\\(Version\\(0\\), \\|root\\| root\\.frontier\\)",
         "every participant must have durable evidence through the decision version (R87 X9)": "participants\\.iter\\(\\)\\.any\\(\\|shard\\| heads\\.get\\(shard\\)\\.is_none_or\\(\\|head\\| head < \\*version\\)\\)",
-        "X9 retains every writer and every refused share but skips empty committed shares": "(?s)fn coordinator_decisions\\(.*?ShardRecord::Xact \\{ v, coordinator: owner, outcome, writes, \\.\\. \\}\\) if \\*owner == coordinator => Some\\(\\(\\s*Version\\(\\*v\\),\\s*writes\\.iter\\(\\)\\s*\\.filter\\(\\|share\\| share\\.shard != coordinator\\s*&& \\(\\*outcome == XactOutcome::Refuse \\|\\| !share\\.payload\\.is_empty\\(\\)\\)\\)\\s*\\.map\\(\\|share\\| share\\.shard\\)\\s*\\.collect\\(\\)"
+        "X9 retains every writer and every refused or voided share but skips empty committed shares": "(?s)fn coordinator_decisions\\(.*?ShardRecord::Xact \\{ v, coordinator: owner, outcome, writes, \\.\\. \\}\\) if \\*owner == coordinator => Some\\(\\(\\s*Version\\(\\*v\\),\\s*writes\\.iter\\(\\)\\s*\\.filter\\(\\|share\\| share\\.shard != coordinator\\s*&& \\(matches!\\(outcome, XactOutcome::Refuse \\| XactOutcome::Void\\) \\|\\| !share\\.payload\\.is_empty\\(\\)\\)\\)\\s*\\.map\\(\\|share\\| share\\.shard\\)\\s*\\.collect\\(\\)"
       }
     },
     {

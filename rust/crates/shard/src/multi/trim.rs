@@ -58,7 +58,7 @@ fn coordinator_decisions(coordinator: ShardId, frames: &[CommittedFrame]) -> BTr
             Version(*v),
             writes.iter()
                 .filter(|share| share.shard != coordinator
-                    && (*outcome == XactOutcome::Refuse || !share.payload.is_empty()))
+                    && (matches!(outcome, XactOutcome::Refuse | XactOutcome::Void) || !share.payload.is_empty()))
                 .map(|share| share.shard)
                 .collect(),
         )),
@@ -80,6 +80,20 @@ mod tests {
     use rtdb_format::log_record::shard::Share;
 
     use super::*;
+
+    #[test]
+    fn xact_void_keeps_each_named_participant_obligation() {
+        let coordinator = ShardId(1);
+        let holder = ShardId(2);
+        let frame = CommittedFrame::record(Version(18), Lsn(12), Record::Shard(ShardRecord::Xact {
+            v: 10, transaction: [0; 32], coordinator, outcome: XactOutcome::Void, scoped: None,
+            writes: [coordinator, holder].into_iter()
+                .map(|shard| Share { shard, payload: Vec::new(), sections: Vec::new() }).collect(),
+        }));
+        let obligations = coordinator_decisions(coordinator, &[frame]);
+        assert_eq!(obligations, BTreeMap::from([(Version(10), BTreeSet::from([holder]))]));
+        assert_eq!(oldest_uncovered(&obligations, &BTreeMap::new()), Some(Version(10)));
+    }
 
     #[test]
     fn local_xact_floor_skips_empty_commits_but_keeps_writers_and_refusals() {

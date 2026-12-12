@@ -984,6 +984,7 @@ entity GrantVectorCompleteness {
 -- R87 §2.4 X9: each coordinator finds the oldest retained Xact whose copy any participant still owes.
 -- The coordinator reads each participant that owes a copy once per trim and accepts only its durable stream or published root through the decision.
 -- A named non-coordinator owes a copy for a nonempty committed share or for any refused share.
+-- The preparatory Xact Void reader retains each named non-coordinator obligation of a Void decision.
 -- An empty committed share releases its hold at the decision, so its owner never holds the coordinator's trim.
 -- MOVED (coordinator-trim-x9): X9 uses the same durable decision and copy obligations as the Xact ledger.
 -- Naming a successor stream gives no evidence that the successor recovered the copy.
@@ -1172,6 +1173,29 @@ entity HeldFrameOpening {
     }
 
     invariant HeldFoldsNoShare {
+        opened implies not share_folded
+    }
+}
+
+-- R87 §2.4-X X.3 and X.11: a durable Void is a placed Xact decision with no payload or erase scope.
+-- Its sealed frame lies on its coordinator's data stream above the ordinary decision slot.
+-- Replay folds no share and restores the ledger's Void outcome.
+-- Successor writes and holder-slot trim protection activate together under X.19.
+entity XactVoidOpening {
+    opened: Boolean
+    placed: Boolean
+    coordinator_data_stream: Boolean
+    frame_version: Integer
+    transaction_version: Integer
+    has_payload_or_scope: Boolean
+    share_folded: Boolean
+
+    invariant OpenedVoidUsesCoordinatorDataAfterDecision {
+        opened implies placed and coordinator_data_stream
+            and frame_version > transaction_version + 1 and not has_payload_or_scope
+    }
+
+    invariant VoidFoldsNoShare {
         opened implies not share_folded
     }
 }

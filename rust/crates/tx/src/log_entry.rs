@@ -1,7 +1,7 @@
 //! The transaction's records as its log carries them: each [`Record`] encoded into a log entry, and classified masking or not.
 //! The log band frames the bytes (`SegmentLog::frame`); what a record means is the writer's.
 
-use rtdb_format::log_record::{Record, shard::{Share, ShareRef, ShardRecord}};
+use rtdb_format::log_record::{Record, shard::{Share, ShareRef, ShardRecord, XactOutcome}};
 use {rtdb_value::coord::WriterEpoch, rtdb_log::segment_log::{SegmentLog, Entry, PreparedFrame, commitment::StoredFrame, opened_charge, unframe}};
 use logkeeper_contract::Lsn;
 use rtdb_history::frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, FrameStream, HeaderInput};
@@ -202,6 +202,13 @@ fn agrees_with_shard_header(operation: &ShardRecord, next: &ContinuingHeader, at
             && matches!(next.time, ContinuingTime::Committed(_)) && next.commitment.is_none()
             && next.coordinates.version(at).is_ok_and(|held_at| held_at.0 < *v);
     }
+    if let ShardRecord::Xact { v, coordinator, outcome: XactOutcome::Void, .. } = operation
+        && !(next.placed && next.coordinates.stream != FrameStream::Control
+            && next.coordinates.stream.ordinal() == coordinator.0
+            && v.checked_add(1).is_some_and(|decision| next.coordinates.version(at).is_ok_and(|version| version.0 > decision)))
+    {
+        return false;
+    }
     // Marks written before HC3 remain valid, with no sealed time evidence.
     (next.time == ContinuingTime::Untimed || next.time == shard_header_time(operation, next.coordinates.stream))
         && next.commitment == shard_control(operation).map(rtdb_history::frame_header::HeaderCommitment::Control)
@@ -240,6 +247,12 @@ fn decode_body(bytes: &[u8], header: &FrameHeader, at: Lsn) -> Result<OpenedBody
                     if !matches!(header, FrameHeader::Continuing(next) if agrees_with_shard_header(operation, next, at)) {
                         return Err(Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED,
                             "A Held requires a timed, placed data frame below its transaction version"));
+                    }
+                }
+                Record::Shard(operation @ ShardRecord::Xact { outcome: XactOutcome::Void, .. }) => {
+                    if !matches!(header, FrameHeader::Continuing(next) if agrees_with_shard_header(operation, next, at)) {
+                        return Err(Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED,
+                            "An Xact Void requires its coordinator's placed data stream above the decision slot"));
                     }
                 }
                 Record::Shard(operation) if on_control && operation.is_control_entry() => {
@@ -480,7 +493,7 @@ pub fn share_transaction(share: ShareRef<'_>) -> Result<TransactionRecord> {
 /// Every non-empty cross-shard share `record` carries: a committed `Xact`'s, one per participant that writes, and a
 /// copy's own (SHARD-v2 §4). Nothing for a refused or voided decision.
 pub fn carried_shares(record: &ShardRecord) -> Vec<ShareRef<'_>> {
-    use rtdb_format::log_record::shard::{CopyKind, XactOutcome};
+    use rtdb_format::log_record::shard::CopyKind;
     match record {
         ShardRecord::Xact { outcome: XactOutcome::Commit, writes, .. } => {
             writes.iter().filter(|share| !share.payload.is_empty()).map(Share::as_ref).collect()
@@ -1223,6 +1236,39 @@ mod tests {
         }
         assert!(!masking(&record).unwrap());
         assert_eq!(held.share_of(), None);
+    }
+
+    #[test]
+    fn xact_void_opens_only_on_the_coordinator_data_stream_above_the_decision_slot() {
+        use rtdb_format::log_record::shard::{ShardId, XactOutcome};
+        use rtdb_history::frame_header::HeaderCommitment;
+
+        let owner = |id: u32| FrameStream::Shard { shard: id.try_into().unwrap(), epoch: 5, home_epoch: 3 };
+        for (coordinator, stream, wrong_stream) in [
+            (ShardId::HOME, FrameStream::Home, owner(1)),
+            (ShardId(1), owner(1), FrameStream::Home),
+        ] {
+            let record = Record::Shard(ShardRecord::Xact {
+                v: 10, transaction: [4; 32], coordinator, outcome: XactOutcome::Void,
+                writes: vec![Share { shard: coordinator, payload: vec![], sections: vec![] }], scoped: None,
+            });
+            let bytes = encode_continuing(&record, &HistoryEntry::default()).unwrap();
+            let commitment = control_of(&record).map(HeaderCommitment::Control);
+            let header = |stream, placed| FrameHeader::Continuing(ContinuingHeader {
+                time: ContinuingTime::Untimed, coordinates: FrameCoordinates { stream, offset: 4, ordinal: 0 },
+                digest: [0; 32], placed, commitment,
+            });
+            assert!(matches!(decode_body(&bytes, &header(stream, true), Lsn(8)).unwrap(),
+                OpenedBody::Shard(operation) if operation.share_of().is_none()));
+            for (header, lsn) in [
+                (header(stream, true), Lsn(7)),
+                (header(wrong_stream, true), Lsn(8)),
+                (header(FrameStream::Control, true), Lsn(8)),
+                (header(stream, false), Lsn(8)),
+            ] {
+                assert_eq!(decode_body(&bytes, &header, lsn).unwrap_err().code, rtdb_log::errors::LOG_CORRUPTED);
+            }
+        }
     }
 
     #[test]

@@ -322,11 +322,11 @@ fn malformed_shard_records_are_refused() {
         MarkGrant { shard: ShardId(1), version: 6, owed: None },
     ]), home_epoch: 1, fold: [0; 32] }), code, "a Mark lists no grant above its w");
 
-    // An xact's outcome other than commit (1) or refuse (2), and a transaction not of 32 bytes.
+    // An unknown Xact outcome and a transaction not of 32 bytes.
     let mut xact = Vec::new();
     prost::encoding::uint64::encode(1, &1, &mut xact);
     prost::encoding::bytes::encode(2, &vec![0u8; 32], &mut xact);
-    prost::encoding::uint32::encode(3, &3, &mut xact);
+    prost::encoding::uint32::encode(3, &4, &mut xact);
     let mut bytes = RECORD_HEADER.to_vec();
     prost::encoding::bytes::encode(52, &xact, &mut bytes);
     assert_eq!(Record::decode(&bytes).unwrap_err().code.name, code);
@@ -346,6 +346,29 @@ fn malformed_shard_records_are_refused() {
         v: 1, transaction: [0; 32], coordinator: ShardId::HOME, outcome: XactOutcome::Refuse, writes: vec![],
         scoped: None,
     }).encode().unwrap()).is_ok());
+}
+
+#[test]
+fn xact_void_is_a_non_folding_placed_decision() {
+    use shard::{Share, ShardId, ShardRecord, XactOutcome};
+    let make = |payload, scoped| Record::Shard(ShardRecord::Xact {
+        v: 8, transaction: [4; 32], coordinator: ShardId(1), outcome: XactOutcome::Void,
+        writes: vec![Share { shard: ShardId(1), payload, sections: Vec::new() }],
+        scoped,
+    });
+    let valid = make(Vec::new(), None);
+    let opened = Record::decode(&valid.encode().unwrap()).unwrap();
+    assert_eq!(opened, valid);
+    let Record::Shard(record) = opened else { panic!("expected Xact Void") };
+    assert_eq!(record.share_of(), None);
+    for invalid in [
+        make(vec![1], None),
+        make(Vec::new(), Some(shard::ScopedErase {
+            units: vec![rtdb_value::unit_digest::UnitAnchorKey::of(b"test-unit").unwrap()], plan: [5; 32], resolves: None,
+        })),
+    ] {
+        assert_eq!(Record::decode(&invalid.encode().unwrap()).unwrap_err().code, crate::errors::INVALID_LOG_ENVELOPE);
+    }
 }
 
 #[test]

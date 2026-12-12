@@ -11,6 +11,7 @@ use crate::log_record::shard::{
 
 const COMMIT: u32 = 1;
 const REFUSE: u32 = 2;
+const VOID: u32 = 3;
 
 /// SHARD-v2 §4 X3: the coordinator's one record of a cross-shard transaction at version `v`: its outcome and every
 /// participant's writes (an empty payload for a participant that writes nothing).
@@ -394,7 +395,11 @@ pub(super) fn encode(record: &ShardRecord) -> Kind {
     match record {
         ShardRecord::Xact { v, transaction, coordinator, outcome, writes, scoped } => Kind::Xact(Xact {
             v: *v, transaction: transaction.to_vec(), coordinator: coordinator.0,
-            outcome: match outcome { XactOutcome::Commit => COMMIT, XactOutcome::Refuse => REFUSE },
+            outcome: match outcome {
+                XactOutcome::Commit => COMMIT,
+                XactOutcome::Refuse => REFUSE,
+                XactOutcome::Void => VOID,
+            },
             writes: writes.iter().map(|share| WireShare { shard: share.shard.0, payload: share.payload.clone(), sections: wire_sections(&share.sections) }).collect(),
             scoped: scoped.as_ref().map(wire_scoped),
         }),
@@ -637,8 +642,14 @@ pub(super) fn xact(xact: Xact) -> Result<ShardRecord> {
     let outcome = match xact.outcome {
         COMMIT => XactOutcome::Commit,
         REFUSE => XactOutcome::Refuse,
-        _ => return Err(invalid("A cross-shard xact commits or refuses")),
+        VOID => XactOutcome::Void,
+        _ => return Err(invalid("A cross-shard Xact has an unknown outcome")),
     };
+    if outcome == XactOutcome::Void
+        && (xact.scoped.is_some() || xact.writes.iter().any(|share| !share.payload.is_empty() || !share.sections.is_empty()))
+    {
+        return Err(invalid("An Xact Void carries no writes or erase scope"));
+    }
     Ok(ShardRecord::Xact {
         v: xact.v, transaction: transaction(xact.transaction)?, coordinator: ShardId(xact.coordinator), outcome,
         writes: xact.writes.into_iter().map(|share| {

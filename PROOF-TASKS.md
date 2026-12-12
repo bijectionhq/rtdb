@@ -4077,3 +4077,14 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: R87 C.11 D1, OP4 and OP6, R79 CR3/CR4, `owner-page-handoff`.
 - mutation-controls: accept a time frame past the terminal fence or open an unauthenticated terminal.
 - shell classifications: MOVED — `cut-verifier` still binds the same identity, segment and tenure on a current owner or a proven historical owner. LOST — none.
+
+## R87 X.11 placed Void decision reader
+
+- status: todo
+- files: `rust/crates/format/src/log_record/{shard.rs,wire/shard.rs}`, `rust/crates/tx/src/log_entry.rs`, `rust/crates/shard/src/multi/{xacts,trim}.rs`, `verification/tla/XactVoidReader.tla`.
+- obligation: Every opened Void decision is placed, holds no transaction or scope payload, and is sealed on its coordinator's data stream at a version strictly above v+1.
+  It folds no share, recovers the Void ledger outcome, and keeps the listed participant trim obligations.
+  Successor-write authority and the terminal-at-slot trim bound belong to X.19 activation.
+- maps-to: R87 §2.4-X X.3, X.11, X.19, `spec/shard.allium` XactVoidOpening, `xact-void-reader`.
+- mutation-controls: map Void to Refuse, accept payload or scope, accept Control or another writer's stream, open at v+1, or fold a Void share.
+- shell classifications: MOVED — `xact-ledger` binds the distinct Void outcome alongside Commit and Refuse, and `coordinator-trim-x9` counts all listed non-coordinators for both refusals and voids. LOST — none.

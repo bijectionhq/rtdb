@@ -649,6 +649,7 @@ fn copy_of(outcome: XactOutcome) -> CopyOf {
     match outcome {
         XactOutcome::Commit => CopyOf::Xact,
         XactOutcome::Refuse => CopyOf::Refuse,
+        XactOutcome::Void => CopyOf::Void,
     }
 }
 

@@ -1,0 +1,39 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/format/src/log_record/wire/shard.rs"
+      ],
+      "require": {
+        "Void has its own placed Xact outcome code": "const VOID: u32 = 3;[\\s\\S]*XactOutcome::Void => VOID,[\\s\\S]*VOID => XactOutcome::Void,",
+        "A Void can carry neither a share nor an erase scope": "if outcome == XactOutcome::Void\\s*&& \\(xact\\.scoped\\.is_some\\(\\) \\|\\| xact\\.writes\\.iter\\(\\)\\.any\\(\\|share\\| !share\\.payload\\.is_empty\\(\\) \\|\\| !share\\.sections\\.is_empty\\(\\)\\)\\)\\s*\\{\\s*return Err\\(invalid"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/log_entry.rs"
+      ],
+      "require": {
+        "A Void opens on the coordinator data stream above the decision slot": "if let ShardRecord::Xact \\{ v, coordinator, outcome: XactOutcome::Void, \\.\\. \\} = operation\\s*&& !\\(next\\.placed && next\\.coordinates\\.stream != FrameStream::Control\\s*&& next\\.coordinates\\.stream\\.ordinal\\(\\) == coordinator\\.0\\s*&& v\\.checked_add\\(1\\)\\.is_some_and\\(\\|decision\\| next\\.coordinates\\.version\\(at\\)\\.is_ok_and\\(\\|version\\| version\\.0 > decision\\)\\)\\)\\s*\\{\\s*return false;",
+        "The protected and plain decoders both validate the Void header at the recorded position": "decode_body\\(\\&framed\\.record, \\&header, at\\)\\?[\\s\\S]*?decode_body\\(\\&framed\\.record, header, at\\)\\?[\\s\\S]*?Record::Shard\\(operation @ ShardRecord::Xact \\{ outcome: XactOutcome::Void, \\.\\. \\}\\) => \\{\\s*if !matches!\\(header, FrameHeader::Continuing\\(next\\) if agrees_with_shard_header\\(operation, next, at\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/format/src/log_record/shard.rs"
+      ],
+      "require": {
+        "Only a committed coordinator decision folds a share": "Self::Xact \\{ v, outcome: XactOutcome::Commit, coordinator, writes, \\.\\. \\} => writes\\.iter\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/xacts.rs"
+      ],
+      "require": {
+        "The existing live decision path cannot admit a Void": "XactOutcome::Void => return Err\\(stale\\(\\\"Only successor recovery can write an Xact Void\\\"\\)\\),",
+        "Home recovers the durable Void as a distinct outcome": "XactOutcome::Void => XactEnd::Void,"
+      }
+    }
+  ]
+}
