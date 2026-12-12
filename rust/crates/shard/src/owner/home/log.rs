@@ -5,7 +5,11 @@
 use std::sync::{Arc, Mutex};
 
 use logkeeper_contract::{Lsn, Refusal, WriteError};
-use rtdb_fold_persisted::row_deadlines::{RowDeadlineIndex, RowSelector, armed_timers, pending_timers};
+use rtdb_fold_persisted::{
+    ledger::erase_ledger::{AncestorMarks, ErasureReader},
+    row_deadlines::{RowDeadlineIndex, RowSelector, armed_timers, pending_timers},
+};
+use rtdb_unit_store::crypt::lineage::hold_fence::{self, AppendGate};
 use rtdb_log::deadline::RowDeadlineHead;
 use rtdb_format::log_record::{Record, shard::ShardId};
 use rtdb_history::frame_header::{FrameCoordinates, FrameStream};
@@ -316,6 +320,7 @@ pub struct SegmentHomeLog {
     db_log: SegmentLog,
     epoch: WriterEpoch,
     census_fence: Option<CensusFence>,
+    hold_admission: Option<HoldAdmission>,
     /// Where the row deadlines the frames edit settle (R12); `None` settles none.
     deadlines: Option<DeadlineSink>,
     /// Whether this database's custody root holds a reaction enrollment (SHARD-v2 R73), as last read: `None` until read,
@@ -337,11 +342,30 @@ struct CensusFence {
     database: rtdb_store::register::Db,
 }
 
+struct HoldAdmission {
+    gate: AppendGate,
+    masks: ErasureReader,
+    limit: u64,
+}
+
+impl HoldAdmission {
+    async fn check_units(&self, units: &std::collections::BTreeSet<[u8; 32]>) -> Result<()> {
+        if units.is_empty() {
+            return Ok(());
+        }
+        let masks = self.masks.refresh(&[self.gate.root()], self.limit, AncestorMarks::Fresh).await?;
+        if units.iter().any(|unit| masks.closes(unit)) {
+            return Err(hold_fence::fenced());
+        }
+        Ok(())
+    }
+}
+
 impl SegmentHomeLog {
     /// Home's log over `db_log`, seated under the writer epoch `epoch`, whose acknowledged head is `head`.
     pub fn new(db_log: SegmentLog, epoch: WriterEpoch, head: Lsn) -> Result<Self> {
         Ok(Self {
-            db_log, epoch, census_fence: None, deadlines: None, enrolled: Mutex::new(None), next: Mutex::new(next(head)?),
+            db_log, epoch, census_fence: None, hold_admission: None, deadlines: None, enrolled: Mutex::new(None), next: Mutex::new(next(head)?),
             carried: Mutex::new(None), archive: None, placement_mark_published: std::sync::atomic::AtomicBool::new(false),
         })
     }
@@ -350,6 +374,15 @@ impl SegmentHomeLog {
     /// before the append answers (R79 §3.2 "Sources of seals" 4).
     pub fn with_archive(self, archive: rtdb_writer::cut_evidence::ArchiveFeed) -> Self {
         Self { archive: Some(archive), ..self }
+    }
+
+    pub(crate) fn with_hold_admission(self, gate: Option<AppendGate>, domain: &str, limit: u64) -> Self {
+        let hold_admission = gate.map(|gate| HoldAdmission {
+            masks: ErasureReader::new(Arc::clone(gate.store()), domain.to_owned(), gate.root(), None),
+            gate,
+            limit,
+        });
+        Self { hold_admission, ..self }
     }
 
     /// Attaches the logical database's durable census read fence to this log.
@@ -948,6 +981,11 @@ impl HomeLog for SegmentHomeLog {
             edited.resize_with(frames.len(), || None);
         }
         let edits_registry = edited.iter().flatten().any(DeadlineEdits::edits_reaction_registry);
+        let units = if self.hold_admission.is_some() {
+            written_units(&frames)?
+        } else {
+            Default::default()
+        };
         for frame in frames {
             let mut entry = Entry {
                 epoch: self.epoch, record: frame.record, fork: None, sections: frame.sections, witnessed: Vec::new(),
@@ -962,6 +1000,17 @@ impl HomeLog for SegmentHomeLog {
             return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "Home appends no empty group"));
         }
         let last = Lsn(at.0 - 1);
+        let claim = match &self.hold_admission {
+            Some(admission) => {
+                let claim = admission.gate.admit(self.epoch.0, first.0, last.0).await?;
+                if let Err(error) = admission.check_units(&units).await {
+                    claim.settle().await;
+                    return Err(error);
+                }
+                Some(claim)
+            }
+            None => None,
+        };
         let landed = match (DeadlineBatch::from_frames(edited), &self.deadlines) {
             (Some(batch), Some(sink)) => {
                 let seat = self.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
@@ -971,12 +1020,23 @@ impl HomeLog for SegmentHomeLog {
                 let writer = DeadlineWriter::of_shard(
                     seat, rtdb_store::register::Db(self.db_log.database), sink.home, &sink.objects, &sink.memory, sink.reporter.as_ref(),
                 );
-                writer.append(&batch, &records, AppendKind::Other).await.map_err(|error| attempt_anomaly(error.into_attempt()))
+                match writer.append(&batch, &records, AppendKind::Other).await {
+                    Err(error @ rtdb_writer::writer::row_deadlines::DeadlineAppendFailure::Unsent(_)) => {
+                        if let Some(claim) = claim {
+                            claim.settle().await;
+                        }
+                        return Err(attempt_anomaly(error.into_attempt()));
+                    }
+                    result => result.map_err(|error| attempt_anomaly(error.into_attempt())),
+                }
             }
             _ => self.db_log.append_witnessed(records).await
                 .map(|(head, witnessed)| (head, witnessed.map_or(Timestamp::MAX, |witness| Timestamp(witness.hi))))
                 .map_err(segment_log_error),
         };
+        if landed.is_ok() && let Some(claim) = claim {
+            claim.settle().await;
+        }
         if edits_registry {
             self.forget_enrollments();
         }
@@ -1011,6 +1071,25 @@ impl HomeLog for SegmentHomeLog {
         let seal = seat.writer.committed_seal(last).await.map_err(|error| segment_log_error(log_error(error)))?;
         Ok(HomeAppended { seal: seal.chain, upper })
     }
+}
+
+fn written_units(frames: &[LoggedFrame]) -> Result<std::collections::BTreeSet<[u8; 32]>> {
+    use rtdb_format::log_record::shard::{ShardRecord, XactOutcome};
+    use rtdb_tx::transact::TransactionRecord;
+
+    let mut units = std::collections::BTreeSet::new();
+    for frame in frames {
+        if let Some(TransactionRecord::Tx(tx)) = TransactionRecord::from_entry(&frame.sections)? {
+            units.extend(crate::owner::writer::written_units(&tx));
+        }
+        if let Record::Shard(ShardRecord::Xact { outcome: XactOutcome::Commit, writes, .. }) = &frame.record {
+            for share in writes.iter().filter(|share| !share.payload.is_empty()) {
+                let TransactionRecord::Tx(tx) = rtdb_tx::log_entry::share_transaction(share.as_ref())?;
+                units.extend(crate::owner::writer::written_units(&tx));
+            }
+        }
+    }
+    Ok(units)
 }
 
 /// The pool's due of a reaction custody slot's wake at `row` (SHARD-v2 R73), as a handoff reconciling it ends it.

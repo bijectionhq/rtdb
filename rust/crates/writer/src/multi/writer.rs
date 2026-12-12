@@ -2739,6 +2739,7 @@ impl Writes<'_> {
             Request::RouterCalibration(request) => (request.retry()?, request.id.scope.table.clone()),
             _ => unreachable!("router submission only carries router requests"),
         };
+        let family_mask_read = self.database.family_hold_mask_read();
         self.database.require_admitted(kernel.kind())?;
         let mut admission = view.reserve_unpublished(kernel.tables().iter(), kernel.admission_bytes()?, Throttle::Never)?;
         let authority = self.database.authority()?;
@@ -2759,7 +2760,7 @@ impl Writes<'_> {
             |pipeline, reads| into_tx_decision(pipeline.decide_router_kernel(&kernel, reads, context, &resident)?),
         ).await?;
         writer.took(stream, grant, &decision)?;
-        let write = match plan(decision, authority, stream, writer.pipeline.newest_staged())?.holding(admission) {
+        let write = match plan(decision, authority, stream, writer.pipeline.newest_staged(), family_mask_read)?.holding(admission) {
             Planned::Answer(receipt) => return Ok(receipt),
             Planned::Append(write) => write,
         };
@@ -3101,6 +3102,8 @@ impl WriteView<'_> {
         let writer = self.database.write_state.writer.as_ref().ok_or_else(no_writer)?;
         Ok(Authority {
             db_log: self.database.db_log.clone(),
+            hold_admission: self.database.family_hold_append_gate(self.database.options.database),
+            domain: self.database.options.domain.clone(),
             row_deadline_store: self.database.options.row_deadline_store.clone(),
             reaction_head: (!self.database.is_sharded()).then(|| self.database.head()),
             owner_reactions: None,
@@ -3313,6 +3316,7 @@ impl Writes<'_> {
             version: self.database.state().stream.version(at)?,
             at,
             admit_before: None,
+            family_mask_read: None,
             _admission: None,
             head_removals: Default::default(),
             automatic_expiries: BTreeMap::new(),
@@ -3435,6 +3439,7 @@ pub fn into_tx_decision(decision: SpeculationDecision) -> Result<Decision> {
 fn plan(
     decision: Decision, writer_epoch: AppendAuthority, stream: FrameCoordinates,
     staged: Option<(u64, &rtdb_fold_persisted::live::StagedWrite)>,
+    family_mask_read: Option<u64>,
 ) -> Result<Planned> {
     Ok(match decision {
         Decision::Answer(receipt) => Planned::Answer(receipt),
@@ -3445,6 +3450,7 @@ fn plan(
             version: Version(position),
             at: stream.own_lsn(Version(position))?,
             admit_before: None,
+            family_mask_read,
             _admission: None,
             head_removals: Default::default(),
             automatic_expiries: staged.filter(|(staged, _)| *staged == position)
@@ -4511,7 +4517,7 @@ mod waiting_tests {
         for offset in [0, 9] {
             let stream = FrameCoordinates::aligned_at(Lsn(7), Version(7 + offset)).unwrap();
             let decided = Decision::Append { position: 7 + offset, entry: sample.entry.sections.clone() };
-            let Planned::Append(write) = plan(decided, epoch, stream, Some((7 + offset, staged))).unwrap()
+            let Planned::Append(write) = plan(decided, epoch, stream, Some((7 + offset, staged)), None).unwrap()
             else { panic!("an append decision plans an append") };
             assert_eq!(write.version, Version(7 + offset));
             assert_eq!(write.at, Lsn(7), "at N = 1 the position is the stream's position of the version");

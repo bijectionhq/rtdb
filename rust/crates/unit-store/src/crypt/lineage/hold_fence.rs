@@ -2,6 +2,7 @@
 
 use super::*;
 use rtdb_value::error::{BusyKind, Kind};
+use std::sync::Arc;
 
 const FORMAT: u8 = 1;
 
@@ -196,4 +197,119 @@ pub async fn require_unfenced(store: &UnitStore, root: Uuid) -> Result<()> {
         return Err(fenced());
     }
     Ok(())
+}
+
+/// Passive admission of a physical log belonging to a descendant. The claim is published
+/// before reading the fence so any batch that can still land is discoverable by the eraser.
+#[derive(Clone)]
+pub struct AppendGate {
+    store: Arc<UnitStore>,
+    root: Uuid,
+    stream: Uuid,
+}
+
+pub struct AppendClaim {
+    store: Arc<UnitStore>,
+    key: ObjectKey,
+    tag: Tag,
+}
+
+impl AppendClaim {
+    /// Only call after a definitive result. Unknown appends leave evidence for recovery.
+    pub async fn settle(self) {
+        let _ = self.store.delete_tagged(&self.key, &self.tag).await;
+    }
+}
+
+impl AppendGate {
+    pub fn descendant(
+        store: Arc<UnitStore>,
+        root: Uuid,
+        member: Uuid,
+        stream: Uuid,
+    ) -> Option<Self> {
+        (member != root).then_some(Self {
+            store,
+            root,
+            stream,
+        })
+    }
+
+    pub fn root(&self) -> Uuid {
+        self.root
+    }
+
+    pub fn store(&self) -> &Arc<UnitStore> {
+        &self.store
+    }
+
+    pub async fn admit(&self, epoch: u64, first: u64, last: u64) -> Result<AppendClaim> {
+        let name = format!(
+            "{}/hold-appends/{epoch:016x}-{first:016x}-{last:016x}-{}",
+            self.stream.simple(),
+            Uuid::new_v4().simple()
+        );
+        let key = Passthrough::register_entry(Register::Lineage, &name)?
+            .key()
+            .clone();
+        let CreateOutcome::Created(tag) = self.store.create(&key, framed(FORMAT, &[])).await?
+        else {
+            return Err(fenced());
+        };
+        let claim = AppendClaim {
+            store: Arc::clone(&self.store),
+            key,
+            tag,
+        };
+        if let Err(error) = require_unfenced(&self.store, self.root).await {
+            claim.settle().await;
+            return Err(error);
+        }
+        Ok(claim)
+    }
+}
+
+/// Read before sampling the physical log. A later registration must see the open fence.
+pub async fn append_claims(store: &UnitStore, stream: Uuid) -> Result<Vec<(u64, u64)>> {
+    let prefix = format!(
+        "{}/{}/hold-appends",
+        Register::Lineage.root(),
+        stream.simple()
+    );
+    let directory = ObjectKey::new(prefix)?;
+    let mut after = None;
+    let mut claims = Vec::new();
+    loop {
+        let page = store
+            .list_page(&directory, after.as_ref(), CHILD_PAGE_SIZE)
+            .await?;
+        for object in &page {
+            let name = object
+                .key
+                .as_str()
+                .rsplit('/')
+                .next()
+                .ok_or_else(malformed)?;
+            let mut fields = name.split('-');
+            let (Some(epoch), Some(first), Some(last), Some(nonce), None) = (
+                fields.next(),
+                fields.next(),
+                fields.next(),
+                fields.next(),
+                fields.next(),
+            ) else {
+                return Err(malformed());
+            };
+            let number = |field: &str| u64::from_str_radix(field, 16).map_err(|_| malformed());
+            let (epoch, first, last) = (number(epoch)?, number(first)?, number(last)?);
+            if first == 0 || last < first || Uuid::try_parse(nonce).is_err() {
+                return Err(malformed());
+            }
+            claims.push((epoch, last));
+        }
+        if page.len() < CHILD_PAGE_SIZE {
+            return Ok(claims);
+        }
+        after = page.into_iter().last().map(|object| object.key);
+    }
 }

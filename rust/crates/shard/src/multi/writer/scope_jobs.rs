@@ -133,7 +133,7 @@ pub async fn read_compaction_debt(
     let databases = crate::LogShardDatabases::new(
         log, resolver, Arc::clone(opener.store()), opener.record_protection(issuer).await?,
         Arc::new(move || monotonic.now().into_std()), opener.settings().limits.unpublished_bytes,
-        opener.archive_source(issuer).await?,
+        opener.archive_source(issuer).await?, opener.settings().erase_ledger_bytes,
     );
     let tail = ReadTail(databases.home_reader().await?);
     let owner_log = databases.log_of(stream.database()).await?;

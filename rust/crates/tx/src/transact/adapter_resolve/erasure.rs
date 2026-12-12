@@ -6,27 +6,77 @@ use super::*;
 /// rows each table's unit index names for them: the exact versions an erase by unit masks.
 pub(super) fn unit_versions(view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, units: &BTreeSet<Vec<u8>>) -> Result<Vec<UnitVersion>> {
     let ranges: Vec<KeyRange> = units.iter().map(|unit| index::unit_entries(unit)).collect();
-    Ok(carrying_versions(view, definitions, &ranges, |row| !row.units.is_disjoint(units))?
-        .into_iter().map(|(version, _)| version).collect())
+    carrying_versions(view, definitions, &ranges, |row| !row.units.is_disjoint(units))
 }
 
-impl super::super::TransactState {
-    /// Reads the selected stored versions of a protected member cut for a legal hold.
-    pub fn hold_versions(
-        &self, reads: &rtdb_fold_persisted::persisted::ReadSet, units: &BTreeSet<Vec<u8>>,
-    ) -> Result<super::super::Lookup<Vec<adapter::FamilyHoldVersion>>> {
-        super::super::receipts::lookup_view(reads, self.head(), |view| {
-            let mut definitions = definitions(view)?;
-            definitions.retain(|name, _| !name.is_legal_hold() && *name != typed::erase::binding::table());
-            let ranges: Vec<KeyRange> = units.iter().map(|unit| index::unit_entries(unit)).collect();
-            carrying_versions(view, &definitions, &ranges, |row| !row.units.is_disjoint(units))?
-                .into_iter().map(|(source, basis)| {
-                    let database = rtdb_value::coord::DatabaseId(basis.ok_or_else(invalid_record)?.database_id());
-                    let label_column = view.meta().visibility(&source.table.table_ref()).map(|rule| rule.column.clone());
-                    Ok(adapter::FamilyHoldVersion { source, database, label_column })
-                }).collect()
-        })
+/// Reads the protected cut's primary history using retained definitions from the typed registry.
+/// A retired unit index cannot establish that its table generation held no matching version.
+pub async fn retained_hold_versions(
+    head: &super::super::HeadState,
+    buffers: &std::sync::Arc<rtdb_unit_store::cache::BufferPool>,
+    admission: &mut rtdb_fold_persisted::catalog::Admission,
+    units: &BTreeSet<Vec<u8>>,
+) -> Result<Vec<adapter::FamilyHoldVersion>> {
+    use rtdb_fold_persisted::persisted::retained_table_history;
+    use rtdb_unit_store::crypt::lineage::hold_fence::fenced;
+    use rtdb_value::coord::DatabaseId;
+
+    if !head.meta.restores().is_empty() {
+        return Err(fenced());
     }
+    let registry = cells::definitions();
+    let mut definitions = BTreeMap::<_, BTreeMap<_, _>>::new();
+    for (_, events) in retained_table_history(head, buffers, &registry, admission, |_| Ok(true)).await? {
+        for event in unerased_puts(events) {
+            let StoredOperation::Put(stored) = &event.operation else { continue };
+            let defined = cells::decode_definition(stored)?;
+            let table = defined.def.table.table_ref();
+            let branch = head.meta.definition_at_version(&table, event.header().version().transaction_version())
+                .filter(|branch| !branch.dropped);
+            if let Some(branch) = branch {
+                definitions.entry(table).or_default().entry(branch.generation)
+                    .or_insert_with(|| (defined, branch.visibility.as_ref().map(|rule| rule.column.clone())));
+            }
+        }
+    }
+
+    let tables: BTreeSet<_> = head.catalog().tables().chain(head.snapshot().table_names()).chain(definitions.keys()).cloned().collect();
+    let mut versions = Vec::new();
+    for table in tables {
+        let Some(name) = TableName::new(&table.schema, &table.table) else { continue };
+        if name.is_legal_hold() || name == typed::erase::binding::table() || rtdb_typed::bound::is_bound_table(&name) {
+            continue;
+        }
+        if head.catalog().retirement(&table).is_some() && definitions.contains_key(&table) {
+            return Err(fenced());
+        }
+        let history = retained_table_history(head, buffers, &table, admission, |stored| {
+            Ok(!cells::attached_units(stored, &name)?.is_disjoint(units))
+        }).await?;
+        for (key, events) in history {
+            for event in unerased_puts(events) {
+                let StoredOperation::Put(stored) = &event.operation else { continue };
+                let version = event.header().version().transaction_version();
+                let branch = head.meta.definition_at_version(&table, version)
+                    .filter(|branch| !branch.dropped).ok_or_else(fenced)?;
+                let (defined, label_column) = definitions.get(&table)
+                    .and_then(|generations| generations.get(&branch.generation)).ok_or_else(fenced)?;
+                let basis = rtdb_format::event::written_basis(&event).ok_or_else(fenced)?;
+                let source = UnitVersion {
+                    table: name.clone(),
+                    version: VersionAt { system_from: event.system_from, version: version.0, ordinal: event.header().ordinal() },
+                    row: cells::row(defined, &key, event.valid_time, stored)?,
+                    origin: basis.position(),
+                };
+                versions.push(adapter::FamilyHoldVersion {
+                    database: DatabaseId(basis.database_id()),
+                    source,
+                    label_column: label_column.clone(),
+                });
+            }
+        }
+    }
+    Ok(versions)
 }
 
 /// Every stored version, in every typed table, that carries a unit whose digest is one of `units` and that no erase
@@ -35,15 +85,14 @@ impl super::super::TransactState {
 /// only those of its own history are found.
 fn digest_versions(view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, units: &BTreeSet<[u8; 32]>) -> Result<Vec<UnitVersion>> {
     let ranges: Vec<KeyRange> = units.iter().map(index::digest_entries).collect();
-    Ok(carrying_versions(view, definitions, &ranges, |row| row.units.iter().any(|unit| units.contains(&rtdb_value::unit_digest::UnitDigest::of(unit).0)))?
-        .into_iter().map(|(version, _)| version).collect())
+    carrying_versions(view, definitions, &ranges, |row| row.units.iter().any(|unit| units.contains(&rtdb_value::unit_digest::UnitDigest::of(unit).0)))
 }
 
 /// Every stored version, in every typed table, of the rows the `units` index entries in `ranges` name, that `carries`
 /// and that no erase already hides.
 fn carrying_versions(
     view: &View<'_>, definitions: &BTreeMap<TableName, Defined>, ranges: &[KeyRange], carries: impl Fn(&typed::Row) -> bool,
-) -> Result<Vec<(UnitVersion, Option<rtdb_value::coord::Cut>)>> {
+) -> Result<Vec<UnitVersion>> {
     let carrying = all_read(definitions.values().map(|defined| {
         let def = &defined.def;
         let entries = seeks(view, &Index::Units.of(&def.table), ranges.iter().cloned())?;
@@ -64,9 +113,8 @@ fn carrying_versions(
                 let row = cells::row(defined, id, event.valid_time, stored)?;
                 if carries(&row) {
                     let version = VersionAt { system_from: event.system_from, version: event.header().version().transaction_version().0, ordinal: event.header().ordinal() };
-                    let basis = rtdb_format::event::written_basis(&event);
-                    let origin = basis.map_or(0, |basis| basis.position());
-                    found.push((UnitVersion { table: defined.def.table.clone(), version, row, origin }, basis));
+                    let origin = rtdb_format::event::written_basis(&event).map_or(0, |basis| basis.position());
+                    found.push(UnitVersion { table: defined.def.table.clone(), version, row, origin });
                 }
             }
         }

@@ -852,9 +852,6 @@ impl Predecessor for ViewPredecessor<'_, '_> {
 
     fn family_hold_versions(&self, units: &BTreeSet<Vec<u8>>) -> std::result::Result<Vec<adapter::FamilyHoldVersion>, Refusal> {
         let versions = self.hold_family.as_deref().ok_or(Refusal::EvidenceUnavailable)?;
-        if !self.view.meta().hold_covered_by_current_definitions() {
-            return Err(Refusal::EvidenceUnavailable);
-        }
         let issuer = self.view.cut.basis.database_id();
         let local: BTreeMap<_, _> = self.unit_versions.iter().map(|version| {
             ((version.table.clone(), version.row.key(), version.version), &version.row)

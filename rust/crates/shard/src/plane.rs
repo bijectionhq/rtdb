@@ -268,6 +268,12 @@ impl Plane for ShardPlane {
         Ok(heads)
     }
 
+    async fn family_hold_owner_heads(
+        &self, core: &WriterCore, log: &rtdb_log::segment_log::SegmentLog, home: &HeadState, end: Lsn,
+    ) -> Result<Vec<HeadState>> {
+        crate::multi::family_hold::owner_heads(core, log, home, end).await
+    }
+
     async fn cursor_pin(&self, core: &WriterCore, name: &str, order: CursorPinOrder) -> Result<()> {
         let Some(sharded) = core.sharded() else { return Ok(()) };
         let home = sharded.home();
@@ -573,7 +579,7 @@ pub async fn shard_databases(opener: &DatabaseOpener, db_id: Uuid, home: rtdb_lo
     let archive = opener.archive_source(db_id).await?;
     Ok(Arc::new(LogShardDatabases::new(
         home, owners, Arc::clone(opener.store()), protection, Arc::new(move || monotonic.now().into_std()), settings.limits.unpublished_bytes,
-        archive,
+        archive, settings.erase_ledger_bytes,
     ).with_deadlines(deadlines)
         .with_census_fence_reader(opener.census_fence_reader().cloned())))
 }

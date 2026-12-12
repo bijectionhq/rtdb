@@ -61,6 +61,7 @@ impl Writes<'_> {
         let witnessed = writer.keeper_time.bounded().await?;
         let commit_ts = self.database.commit_time_at(witnessed.upper()).await?;
         let stream = self.database.state().stream;
+        let family_mask_read = self.database.family_hold_mask_read();
         let writer = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?;
         let grant = writer.grant_witnessed(stream, &witnessed)?;
         let kernel = Request::Resolve(resolution.clone());
@@ -78,7 +79,7 @@ impl Writes<'_> {
         ).await?;
         writer.took(stream, grant, &decision)?;
         let (key, _) = resolution.retry();
-        match plan(decision, authority, stream, writer.pipeline.newest_staged())?.holding(admission) {
+        match plan(decision, authority, stream, writer.pipeline.newest_staged(), family_mask_read)?.holding(admission) {
             Planned::Answer(receipt) => Ok(receipt),
             Planned::Append(write) => {
                 let position = stream.version(write.at)?.0;
@@ -188,6 +189,7 @@ impl Writes<'_> {
         let commit_ts = self.database.commit_time_at(witnessed.upper()).await?;
         let checked = self.database.check_local_turn(request, self.database.reservation_now().max(now))?;
         let stream = self.database.state().stream;
+        let family_mask_read = self.database.family_hold_mask_read();
         let writer = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?;
         let grant = writer.grant_witnessed(stream, &witnessed)?;
         let (head, keys) = writer.pipeline.read_keys_for(&kernel, scope)?;
@@ -205,7 +207,7 @@ impl Writes<'_> {
             |pipeline, reads| into_tx_decision(pipeline.decide_kernel(&kernel, reads, context)?),
         ).await?;
         writer.took(stream, grant, &decision)?;
-        let mut planned = plan(decision, writer_epoch, stream, writer.pipeline.newest_staged())?.holding(admission);
+        let mut planned = plan(decision, writer_epoch, stream, writer.pipeline.newest_staged(), family_mask_read)?.holding(admission);
         if let Planned::Append(write) = &mut planned {
             write.reaction_edits = reaction_edits;
             if reaction_edits {
@@ -237,6 +239,7 @@ impl Writes<'_> {
             Ok(()) => self.database.erasure_work().hold_family_closure().await,
             Err(error) => Err(error),
         };
+        let family_mask_read = self.database.family_hold_mask_read();
         let mut group_commit_time = None;
         for (request, prefetched, visibility, basis) in requests {
             let request = &request;
@@ -286,7 +289,7 @@ impl Writes<'_> {
                     |pipeline, reads| into_tx_decision(pipeline.decide_kernel(&kernel, reads, context)?),
                 ).await?;
                 writer.took(stream, grant, &decision)?;
-                plan(decision, writer_epoch, stream, writer.pipeline.newest_staged()).map(|planned| planned.holding(admission))
+                plan(decision, writer_epoch, stream, writer.pipeline.newest_staged(), family_mask_read).map(|planned| planned.holding(admission))
             }.await;
             decisions.push(decision);
         }

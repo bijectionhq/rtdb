@@ -8,6 +8,7 @@ use super::{HeadState, WriterCore};
 
 pub mod scoped;
 mod hold;
+pub use hold::settled_family_cut;
 
 pub struct ErasureView<'a> {
     pub(super) database: &'a WriterCore,

@@ -145,6 +145,7 @@ impl RuntimeCore for WriterCore {
             store: Arc::clone(self.unit_store()), domain: self.options().domain.clone(), units: self.options().units.clone(),
         };
         let mut segment = SegmentHomeLog::new(self.segment_log().clone(), epoch, head)?
+            .with_hold_admission(self.family_hold_append_gate(self.options().database), &self.options().domain, self.options().erase_ledger_bytes)
             .with_archive(archive.feed(self.options().database, epoch));
         if let Some(seat) = self.segment_log().seat() {
             segment = segment.with_census_fence_reader(&seat.log, self.options().census_fence_reader.clone());

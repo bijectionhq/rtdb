@@ -275,6 +275,11 @@ pub trait Plane: Send + Sync + 'static {
     /// head there; the census of the database sums them. Callable on a follower, with no runtime started.
     async fn shard_heads_through(&self, core: &WriterCore, home: &HeadState, end: Lsn, through: Version) -> Result<Vec<HeadState>>;
 
+    /// Opens every independent owner at its settled log position while the family fence blocks admission.
+    async fn family_hold_owner_heads(
+        &self, core: &WriterCore, log: &rtdb_log::segment_log::SegmentLog, home: &HeadState, end: Lsn,
+    ) -> Result<Vec<HeadState>>;
+
     /// Holds a change-feed cursor's retention on every owner of the database (SHARD-v2 R62), after the writer's ordered record
     /// admitted `order` under `name`. The record is the pin; this makes every shard keep the history it names, the owners the cursor's
     /// position has had and will have alike. Called for every database, N = 1 included, where no runtime runs and the pin register of
@@ -444,6 +449,12 @@ impl Plane for NoPlane {
     async fn commit_router(&self, _: &mut WriterCore, _: LedgerMark, _: RouterCommit) -> Result<Receipt> { Err(unsupported()) }
     async fn tx_status_at(&self, _: &mut WriterCore, _: &[u8], _: rtdb_value::id::Place) -> Result<Option<Receipt>> { Ok(None) }
     async fn shard_heads_through(&self, _: &WriterCore, _: &HeadState, _: Lsn, _: Version) -> Result<Vec<HeadState>> { Ok(Vec::new()) }
+
+    async fn family_hold_owner_heads(
+        &self, _: &WriterCore, _: &rtdb_log::segment_log::SegmentLog, _: &HeadState, _: Lsn,
+    ) -> Result<Vec<HeadState>> {
+        Err(rtdb_unit_store::crypt::lineage::hold_fence::fenced())
+    }
     async fn cursor_pin(&self, _: &WriterCore, _: &str, _: CursorPinOrder) -> Result<()> { Ok(()) }
     async fn cursor_cover(&self, _: &WriterCore, _: Version) -> Result<CursorCover> { Ok(CursorCover::local()) }
     async fn named_floors(&self, _: &mut WriterCore, _: NamedFloors) -> Result<()> { Ok(()) }

@@ -1,0 +1,152 @@
+//! Settled independent streams of a descendant under a family hold fence.
+
+use std::sync::Arc;
+
+use logkeeper_contract::Lsn;
+use rtdb_fold_persisted::head::HeadState;
+use rtdb_format::log_record::shard::ShardId;
+use rtdb_history::frame_header::FrameStream;
+use rtdb_log::segment_log::SegmentLog;
+use rtdb_tx::{log_entry::RecordLog, transact::TransactState};
+use rtdb_unit_store::crypt::lineage::hold_fence::fenced;
+use rtdb_value::{coord::Version, error::Result};
+use rtdb_writer::{WriterCore, erasure::settled_family_cut};
+
+use crate::{
+    CommittedFrame, GlobalRecord, HomeLog, LogShardDatabases, ShardDatabases,
+    multi::{home::ships_to_shards, xacts::held::UnsettledHold},
+};
+
+pub(crate) async fn owner_heads(
+    core: &WriterCore,
+    log: &SegmentLog,
+    home: &HeadState,
+    end: Lsn,
+) -> Result<Vec<HeadState>> {
+    let store = core.unit_store();
+    let home_log = &log.seat().ok_or_else(fenced)?.log;
+    let protection = log.protection().ok_or_else(fenced)?;
+    let owners = core
+        .owner_pool_resolver()
+        .cloned()
+        .unwrap_or_else(|| Arc::new(home_log.pool()));
+    let monotonic = core.monotonic();
+    let archives = rtdb_writer::cut_evidence::ArchiveSource {
+        store: Arc::clone(store),
+        domain: core.options().domain.clone(),
+        units: core.options().units.clone(),
+    };
+    let databases = LogShardDatabases::new(
+        home_log.clone(),
+        owners,
+        Arc::clone(store),
+        protection,
+        Arc::new(move || monotonic.now().into_std()),
+        core.options().limits.unpublished_bytes,
+        archives,
+        core.options().erase_ledger_bytes,
+    );
+    let (floor, home_tail) = log
+        .read_retained(end, |at, bytes| log.decode(at, bytes))
+        .await?;
+    let mut globals = Vec::new();
+    let mut home_frames = Vec::new();
+    for frame in home_tail {
+        if frame.entry.coordinates.stream != FrameStream::Home {
+            continue;
+        }
+        let version = frame.entry.coordinates.version(frame.at)?;
+        home_frames.push(CommittedFrame::record(
+            version,
+            frame.at,
+            frame.entry.record.clone(),
+        ));
+        if ships_to_shards(&frame.entry.record, &frame.entry.sections) {
+            globals.push(GlobalRecord {
+                version,
+                record: frame.entry.record,
+                sections: frame.entry.sections,
+            });
+        }
+    }
+    if UnsettledHold::recover(ShardId::HOME, &home_frames, &[])?.is_some() {
+        return Err(fenced());
+    }
+
+    let placement = home.meta.shard_placement();
+    if placement
+        .independent_streams()
+        .any(|(shard, _)| placement.ranges_of(shard).is_empty())
+    {
+        return Err(fenced());
+    }
+    let mut heads = Vec::new();
+    for shard in placement
+        .shards()
+        .filter(|shard| !placement.ranges_of(*shard).is_empty())
+    {
+        let stream = placement.stream_of(shard).ok_or_else(fenced)?;
+        let listed = home
+            .catalog()
+            .shard_roots()
+            .iter()
+            .find(|listed| listed.shard == shard)
+            .ok_or_else(fenced)?;
+        // A root covers the transferred history only once it has folded the placement changes.
+        if listed.frontier.0 < placement.trail_floor()
+            || placement
+                .changes(listed.frontier.0, placement.version())
+                .iter()
+                .any(|change| change.to.shard == shard || change.from.contains(&shard))
+            || (floor > Lsn(1) && listed.frontier < home.catalog().frontier())
+        {
+            return Err(fenced());
+        }
+        let physical = databases.log_of(stream.database()).await?;
+        let (_, _, through) = settled_family_cut(store, &physical).await?;
+        let observed = physical.observe_head().await.map_err(rtdb_log::log_error)?;
+        let retained = rtdb_log::restorable_floor::RetainedHistory::from_head(&observed.head)
+            .map_err(rtdb_log::log_error)?;
+        if listed.through > through
+            || retained.collected_before > listed.through.0.saturating_add(1)
+        {
+            return Err(fenced());
+        }
+        let reader = databases.reader(stream.database()).await?;
+        let mut frames = reader.stream_end_at(shard, Version(0), through).await?;
+        if UnsettledHold::recover(shard, &frames, &[])?.is_some() {
+            return Err(fenced());
+        }
+        frames.retain(|frame| frame.version > listed.frontier);
+        let reached = frames
+            .last()
+            .map_or(listed.frontier.0, |frame| frame.version.0);
+        if placement
+            .last_grant(shard)
+            .is_some_and(|grant| grant > reached.max(placement.fenced_through(shard)))
+        {
+            return Err(fenced());
+        }
+        let globals: Vec<_> = globals
+            .iter()
+            .filter(|global| global.version > listed.frontier)
+            .cloned()
+            .collect();
+        let head = home.shard_root_head(listed).await?;
+        let head = rtdb_tx::typed::derive::TypedProjections
+            .restore_owner_total_clearance(&head, &core.buffers(), &core.options().memory, shard)
+            .await?;
+        let mut state = TransactState::new(head, Arc::clone(&core.options().memory));
+        crate::fold_exact(
+            &mut state,
+            &core.buffers(),
+            &frames,
+            &globals,
+            Version(u64::MAX),
+            shard,
+        )
+        .await?;
+        heads.push(state.head().clone());
+    }
+    Ok(heads)
+}

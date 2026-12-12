@@ -311,12 +311,19 @@ rule EraseByUnit {
     -- An erase with a hold requires a complete family cut protected through the mask decision; the judge refuses when that evidence is unavailable.
     -- The embedded decision holds the family lock from reading those cuts through publishing the held rows and closing the units.
     -- The single-log durable writer publishes a family-root fence carrying the request digest, writer epoch, subject digests and hold identifiers before reading member cuts.
-    -- Descendant write admission reads the fence afresh and refuses ErasureFenced while capture is open.
+    -- Descendant append admission records the writer tenure and physical log extent before reading the fence afresh.
+    -- Admission that finds an open fence refuses ErasureFenced.
+    -- A definitive append result settles its admission, and an unknown result leaves it for a fresh keeper cut to cover.
+    -- An awake member's protected cut covers every admitted extent in its tenure or proves that the extent's tenure ended.
+    -- A parked member's seal settles the appends that preceded it.
+    -- A late append checks the issuer's published erasure evidence after admission so an erase completed since decision cannot be bypassed.
     -- A fork joins the registry before publishing its head and adds its capture obligation to any open fence.
     -- Sealing the fence requires every admitted birth to be in the protected family cut.
     -- The sealed fence refuses further births until the mask is published.
-    -- The durable writer requires parked heads and current typed indexes that cover all retained table generations under their source visibility rules.
-    -- It refuses before masking if any member's cut, registry membership or retained definition coverage cannot be established.
+    -- The durable writer traverses the family registry and derives each member's owners from its settled placement records.
+    -- Each independent owner contributes its authenticated listed root and settled log suffix after its placement transfers and cross-shard obligations are accounted for.
+    -- Capture scans retained primary history and opens matching versions under their retained table generation and source visibility rule.
+    -- It refuses before masking if any member's cut, owner coverage, registry membership or retained definition cannot be established.
     -- The writer closes the fence after publishing the committed mask, or after a definite refusal.
     -- The same request can resume at the same writer epoch, and a successor settles any owed mask from the committed prefix before releasing the predecessor's fence.
     -- An inherited version shared across several cuts or forks contributes one copy, and versions written independently on sibling forks retain distinct identities.

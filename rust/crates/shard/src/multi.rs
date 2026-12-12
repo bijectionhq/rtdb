@@ -20,6 +20,7 @@ pub(crate) mod row_restore;
 pub(crate) mod sharded;
 pub(crate) mod topology;
 pub(crate) mod xacts;
+pub(crate) mod family_hold;
 
 #[cfg(test)]
 pub(crate) mod tests;

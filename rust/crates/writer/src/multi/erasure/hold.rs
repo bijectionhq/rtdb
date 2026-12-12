@@ -2,14 +2,19 @@
 
 use std::{collections::BTreeSet, sync::Arc};
 
-use logkeeper_contract::Head;
+use logkeeper_contract::{EndCause, Head, Lsn};
 use rtdb_fold_persisted::{
     catalog::Admission,
     ledger::erase_ledger::{AncestorMarks, ErasureReader},
-    placed_roots::ColdImage,
+    placed_roots::{ColdImage, recovery::walk},
+};
+use rtdb_log::{
+    DatabaseLog, FreshCut, FreshProbe,
+    seat::Seat,
+    segment_log::{SeatedLog, SegmentLog},
 };
 use rtdb_tx::{
-    replay::Committed,
+    replay::{Committed, ReplayError},
     transact::{GuardedWrite, TransactState, read_until},
 };
 use rtdb_typed::submit::Mutation;
@@ -20,12 +25,27 @@ use rtdb_unit_store::crypt::{
     },
     lineage_secrets::lineage_of,
 };
-use rtdb_value::{error::Result, unit_digest::UnitDigest};
+use rtdb_value::{coord::WriterEpoch, error::Result, unit_digest::UnitDigest};
 use uuid::Uuid;
 
 use crate::multi::{AppendAuthority, WriterCore};
 
 impl WriterCore {
+    pub(in crate::multi) fn family_hold_mask_read(&self) -> Option<u64> {
+        self.erasure_reader
+            .mark()
+            .newest(self.options.units.lineage().0)
+    }
+
+    pub fn family_hold_append_gate(&self, stream: Uuid) -> Option<hold_fence::AppendGate> {
+        hold_fence::AppendGate::descendant(
+            Arc::clone(&self.store),
+            Uuid::from_bytes(self.options.units.lineage().0),
+            self.options.database,
+            stream,
+        )
+    }
+
     /// Also used by plain, SQL, grouped and placed writes, which need not name their units at admission.
     pub async fn require_family_hold_admission(&self) -> Result<()> {
         let store = self.store.as_ref();
@@ -54,26 +74,31 @@ impl WriterCore {
         let Some((_, submit)) = request.adapter_submit() else {
             return Ok(None);
         };
-        let captures: BTreeSet<_> = submit
+        let holds: Vec<_> = submit
             .all_ops()
             .filter_map(|op| {
                 let Mutation::Erase(erase) = op else {
                     return None;
                 };
-                let hold = erase.hold.as_ref()?;
-                Some((
-                    hold.id.clone(),
-                    erase
-                        .units
-                        .iter()
-                        .map(|unit| UnitDigest::of(unit).0)
-                        .collect(),
-                ))
+                Some((erase.hold.as_ref()?, &erase.units))
             })
             .collect();
-        if captures.is_empty() {
+        if holds.is_empty() {
             return Ok(None);
         }
+        let units = holds
+            .iter()
+            .flat_map(|(_, units)| units.iter().cloned())
+            .collect();
+        let captures = holds
+            .into_iter()
+            .map(|(hold, units)| {
+                (
+                    hold.id.clone(),
+                    units.iter().map(|unit| UnitDigest::of(unit).0).collect(),
+                )
+            })
+            .collect();
 
         let database = self.options.database;
         if self.is_sharded()
@@ -109,10 +134,7 @@ impl WriterCore {
         if retry {
             return Ok(Some((fence, request.clone(), admission)));
         }
-        match self
-            .capture_parked_family(&fence, &submit.erased_units(), &mut admission)
-            .await
-        {
+        match self.capture_family(&fence, &units, &mut admission).await {
             Ok(versions) => Ok(Some((
                 fence,
                 request.clone().with_hold_family(versions),
@@ -131,7 +153,7 @@ impl WriterCore {
             .await
     }
 
-    async fn capture_parked_family(
+    async fn capture_family(
         &self,
         fence: &HoldFence,
         units: &BTreeSet<Vec<u8>>,
@@ -158,36 +180,20 @@ impl WriterCore {
             }
             pending.extend(children);
             if member == database {
+                let head = with_capture_masks(
+                    self.durable_transactions().head(),
+                    &self.erasure_reader.current(),
+                );
+                self.capture_hold_head(&head, units, admission, &mut captured)
+                    .await?;
                 continue;
             }
             if lineage_of(store, member).await? != database {
                 return Err(hold_fence::fenced());
             }
-            let sibling = log.sibling(member);
-            let observed = sibling.head().await.map_err(rtdb_log::log_error)?;
-            sibling
-                .check_head(&observed.value)
-                .map_err(rtdb_log::log_error)?;
-            let Head::Cold(_) = &observed.value else {
-                return Err(hold_fence::fenced());
-            };
-            let root = ColdImage::of_cold_head(&observed.value)
-                .ok_or_else(hold_fence::fenced)?
-                .decode()?;
-            let mut state = Committed::from_cold(
-                member,
-                &self.catalogs,
-                self.options.adapter_receipt_retention,
-                &root,
-            )
-            .await?;
+            let sibling = family_member_address(log.sibling(member)).await?;
+            let (state, reader_log) = self.read_family_member(sibling, database).await?;
             let head = state.transactions.head();
-            if head.meta.shard_placement().registers_units()
-                || head.meta.shard_placement().has_placed_owners()
-                || !head.meta.hold_covered_by_current_definitions()
-            {
-                return Err(hold_fence::fenced());
-            }
             let ancestors = head
                 .meta
                 .ancestors()
@@ -213,23 +219,160 @@ impl WriterCore {
                     AncestorMarks::Fresh,
                 )
                 .await?;
-            let head = head.with_lineage_erasures(masks);
-            state.transactions.rebase(head)?;
-            let head = state.transactions.head();
-            let (versions, _) = read_until(
-                head,
-                &self.buffers,
-                admission,
-                TransactState::staged_guard_reads(),
-                |reads| state.transactions.hold_versions(reads, units),
-            )
-            .await?;
-            if sibling.head().await.map_err(rtdb_log::log_error)?.version != observed.version {
-                return Err(hold_fence::fenced());
+            let head = with_capture_masks(head, &masks);
+            if !head.meta.shard_placement().held_by_home() {
+                let reader_log = reader_log.as_ref().ok_or_else(hold_fence::fenced)?;
+                let owners = self
+                    .plane()
+                    .family_hold_owner_heads(self, reader_log, &head, state.head)
+                    .await?;
+                for owner in owners {
+                    self.capture_hold_head(
+                        &with_capture_masks(&owner, &masks),
+                        units,
+                        admission,
+                        &mut captured,
+                    )
+                    .await?;
+                }
             }
-            captured.extend(versions);
+            self.capture_hold_head(&head, units, admission, &mut captured)
+                .await?;
         }
         fence.seal_capture(store, database, &visited).await?;
         Ok(captured)
     }
+
+    async fn capture_hold_head(
+        &self,
+        head: &rtdb_tx::transact::HeadState,
+        units: &BTreeSet<Vec<u8>>,
+        admission: &mut Admission,
+        captured: &mut Vec<rtdb_typed::submit::FamilyHoldVersion>,
+    ) -> Result<()> {
+        captured.extend(
+            rtdb_tx::transact::retained_hold_versions(head, &self.buffers, admission, units)
+                .await?,
+        );
+        Ok(())
+    }
+
+    async fn read_family_member(
+        &self,
+        log: DatabaseLog,
+        founder: Uuid,
+    ) -> Result<(Committed, Option<SegmentLog>)> {
+        let (head, epoch, through) = settled_family_cut(self.store.as_ref(), &log).await?;
+        let member = log.database();
+        let (image, reader) = match &head {
+            Head::Cold(_) => (
+                ColdImage::of_cold_head(&head).ok_or_else(hold_fence::fenced)?,
+                None,
+            ),
+            Head::Hot { .. } => {
+                let segment = head.segment().ok_or_else(hold_fence::fenced)?;
+                let (image, tail) = walk(&log, self.store.as_ref(), &segment).await?;
+                let monotonic = Arc::clone(&self.options.monotonic);
+                let reader = SegmentLog::new(member)
+                    .with_record_protection(Arc::new(
+                        self.options.record_keys.protection(member, founder),
+                    ))
+                    .seated(SeatedLog {
+                        log,
+                        writer: Arc::new(Seat::reading(segment, tail, move || {
+                            monotonic.now().into_std()
+                        })),
+                        epoch: WriterEpoch(epoch),
+                        witnessed: Arc::new(rtdb_log::WitnessedTime::new()),
+                    });
+                (image, Some(reader))
+            }
+            Head::End { .. } => return Err(hold_fence::fenced()),
+        };
+        let mut state = Committed::from_cold(
+            member,
+            &self.catalogs,
+            self.options.adapter_receipt_retention,
+            &image.decode()?,
+        )
+        .await?;
+        if let Some(reader) = &reader {
+            state = Committed::read_through(
+                reader,
+                &self.catalogs,
+                self.options.adapter_receipt_retention,
+                through,
+                Some(state),
+            )
+            .await
+            .map_err(|error| match error {
+                ReplayError::Regressed(error) | ReplayError::Failed { error, .. } => error,
+            })?;
+        }
+        if state.head != through {
+            return Err(hold_fence::fenced());
+        }
+        Ok((state, reader))
+    }
+}
+
+fn with_capture_masks(
+    head: &rtdb_tx::transact::HeadState,
+    masks: &rtdb_fold_core::erasure::LineageErasures,
+) -> rtdb_tx::transact::HeadState {
+    let mut combined = masks.clone();
+    combined.extend(head.snapshot().lineage_erasures());
+    head.with_lineage_erasures(Arc::new(combined))
+}
+
+async fn family_member_address(mut log: DatabaseLog) -> Result<DatabaseLog> {
+    let mut previous = None;
+    loop {
+        let observed = log.head().await.map_err(rtdb_log::log_error)?;
+        log.check_head(&observed.value)
+            .map_err(rtdb_log::log_error)?;
+        if previous.is_some_and(|version| version >= observed.version) {
+            return Err(hold_fence::fenced());
+        }
+        let Head::End {
+            cause: EndCause::Moved { to, .. },
+            ..
+        } = observed.value
+        else {
+            return Ok(log);
+        };
+        if to.1 != log.db.db || to.0 == log.db.pool {
+            return Err(hold_fence::fenced());
+        }
+        previous = Some(observed.version);
+        log.db.pool = to.0;
+    }
+}
+
+/// A fresh quorum position covers any potentially admitted append in the current tenure.
+/// A newer installed tenure (or a parked cut) fixes the prefix of every preceding writer.
+pub async fn settled_family_cut(
+    store: &rtdb_unit_store::unit_store::UnitStore,
+    log: &DatabaseLog,
+) -> Result<(Head, u64, Lsn)> {
+    let claims = hold_fence::append_claims(store, log.database()).await?;
+    let (observed, epoch) = log.head_with_epoch().await.map_err(rtdb_log::log_error)?;
+    log.check_head(&observed.value)
+        .map_err(rtdb_log::log_error)?;
+    let fresh = FreshProbe::new(log.clone()).cut().await?;
+    let through = fresh.position();
+    let protected = match (&observed.value, fresh) {
+        (Head::Cold(image), FreshCut::Cold { .. }) => image.cut.through == through,
+        (head @ Head::Hot { .. }, FreshCut::Hot { segment, .. }) => {
+            head.segment().is_some_and(|own| own.id == segment)
+                && claims.into_iter().all(|(admitted, last)| {
+                    last <= through.0 || (log.scoped_heads.is_some() && admitted < epoch)
+                })
+        }
+        _ => false,
+    };
+    if !protected {
+        return Err(hold_fence::fenced());
+    }
+    Ok((observed.value, epoch, through))
 }

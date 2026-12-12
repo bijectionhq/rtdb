@@ -89,6 +89,7 @@ pub struct LogShardDatabases {
     census_fence_reader: Option<Arc<dyn rtdb_writer::CensusFenceReader>>,
     /// The database's unpublished-bytes bound U, which each shard database's Logkeeper quota backstops (SHARD-v2 R59).
     unpublished: u64,
+    erase_ledger_bytes: u64,
     /// The newest writer's seat on each shard database, which a trim drops that database's segments through.
     seats: Mutex<BTreeMap<Uuid, SegmentLog>>,
     /// Where the shard databases' seal archives lie (R79 §3.2): every owner seat feeds its own database's.
@@ -150,11 +151,11 @@ impl LogShardDatabases {
     pub fn new(
         home: DatabaseLog, owners: Arc<dyn OwnerPoolResolver>, store: Arc<UnitStore>, protection: Arc<dyn RecordProtection>,
         runtime_now: Arc<dyn Fn() -> std::time::Instant + Send + Sync>, unpublished: u64,
-        archive: rtdb_writer::cut_evidence::ArchiveSource,
+        archive: rtdb_writer::cut_evidence::ArchiveSource, erase_ledger_bytes: u64,
     ) -> Self {
         Self {
             home, owners, store, protection, runtime_now, deadlines: None, unpublished, seats: Mutex::new(BTreeMap::new()), registering: true,
-            archive, census_fence_reader: None,
+            archive, erase_ledger_bytes, census_fence_reader: None,
         }
     }
 
@@ -177,7 +178,7 @@ impl LogShardDatabases {
             registering: false,
             ..Self::new(
                 home, owners, Arc::clone(core.unit_store()), protection, Arc::new(move || monotonic.now().into_std()),
-                core.options().limits.unpublished_bytes, archive_source(core),
+                core.options().limits.unpublished_bytes, archive_source(core), core.options().erase_ledger_bytes,
             )
         })
     }
@@ -319,7 +320,11 @@ impl LogShardDatabases {
         let db_log = SegmentLog::new(database).with_record_protection(Arc::clone(&self.protection)).seated(seat);
         let mut segment = SegmentHomeLog::new(db_log.clone(), epoch, head)?;
         if writes && self.registering {
-            segment = segment.with_archive(self.archive.feed(database, epoch))
+            let hold_admission = rtdb_unit_store::crypt::lineage::hold_fence::AppendGate::descendant(
+                Arc::clone(&self.store), Uuid::from_bytes(self.archive.units.lineage().0), self.home.database(), database,
+            );
+            segment = segment.with_hold_admission(hold_admission, &self.archive.domain, self.erase_ledger_bytes)
+                .with_archive(self.archive.feed(database, epoch))
                 .with_census_fence_reader(&self.home, self.census_fence_reader.clone());
         }
         if let Some(deadlines) = &self.deadlines {
@@ -650,7 +655,7 @@ impl OwnDbCore for rtdb_writer::WriterCore {
         let owners = self.owner_pool_resolver().cloned().unwrap_or_else(|| Arc::new(seat.log.pool()));
         Ok(Arc::new(LogShardDatabases::new(
             seat.log.clone(), owners, Arc::clone(self.unit_store()), protection, Arc::new(move || monotonic.now().into_std()),
-            self.options().limits.unpublished_bytes, archive_source(self),
+            self.options().limits.unpublished_bytes, archive_source(self), self.options().erase_ledger_bytes,
         ).with_deadlines(self.shard_deadlines())
             .with_census_fence_reader(self.options().census_fence_reader.clone())))
     }
@@ -736,7 +741,7 @@ mod tests {
             let mut databases = LogShardDatabases::new(
                 source.database(DATABASE), Arc::new(Pools { birth: source.clone(), seat }), Arc::clone(core.unit_store()),
                 core.segment_log().protection().unwrap(), Arc::new(std::time::Instant::now),
-                core.options().limits.unpublished_bytes, archive_source(&core),
+                core.options().limits.unpublished_bytes, archive_source(&core), core.options().erase_ledger_bytes,
             );
             databases.registering = false;
             databases

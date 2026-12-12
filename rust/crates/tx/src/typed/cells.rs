@@ -137,6 +137,17 @@ pub fn written_position(cells: &StructFields<Stored>) -> Option<u64> {
     }
 }
 
+pub(crate) fn attached_units(cells: &StructFields<Stored>, table: &TableName) -> Result<BTreeSet<Vec<u8>>> {
+    Ok(match cells.get(UNITS) {
+        Some(Stored::List(units)) => units.iter().map(|unit| match unit.as_ref() {
+            Stored::Binary(unit) => Ok(unit.clone()),
+            _ => Err(invalid(format!("A row of {table} holds a unit that is not binary"))),
+        }).collect::<Result<BTreeSet<_>>>()?,
+        None => BTreeSet::new(),
+        Some(_) => return Err(invalid(format!("A row of {table} holds units that are not a list"))),
+    })
+}
+
 /// The typed row a stored version holds, read under `defined`, with its valid time from the stored `valid` interval: a
 /// column the version predates reads its backfill, and every other column the version's own cell.
 pub fn row(defined: &Defined, key: &[u8], valid: Interval, cells: &StructFields<Stored>) -> Result<Row> {
@@ -146,14 +157,7 @@ pub fn row(defined: &Defined, key: &[u8], valid: Interval, cells: &StructFields<
         Some(Stored::Binary(place)) if place.as_slice() == keyed => place.clone(),
         _ => return Err(invalid(format!("A row of {} has no place, or another than its key's", def.table))),
     };
-    let units = match cells.get(UNITS) {
-        Some(Stored::List(units)) => units.iter().map(|unit| match unit.as_ref() {
-            Stored::Binary(unit) => Ok(unit.clone()),
-            _ => Err(invalid(format!("A row of {} holds a unit that is not binary", def.table))),
-        }).collect::<Result<BTreeSet<_>>>()?,
-        None => BTreeSet::new(),
-        Some(_) => return Err(invalid(format!("A row of {} holds units that are not a list", def.table))),
-    };
+    let units = attached_units(cells, &def.table)?;
     let expires = expiry(cells)?;
     let valid = if def.valid_time {
         ValidTime { from: valid.lower().0, to: (valid.upper() != Timestamp::MAX).then_some(valid.upper().0) }

@@ -1,6 +1,7 @@
 //! Prepares and acknowledges log appends under a single writer authority.
 
 use super::*;
+use rtdb_unit_store::crypt::lineage::hold_fence::{self, AppendClaim, AppendGate};
 
 pub(in crate::multi) struct Append {
     pub(super) genesis: Option<rtdb_tx::log_entry::GenesisAppend>,
@@ -17,12 +18,15 @@ pub(in crate::multi) struct Append {
     /// An earlier automatic deadline armed by the exact acknowledged record.
     pub(super) armed_expiry_micros: Option<i64>,
     pub(in crate::multi) admit_before: Option<Timestamp>,
+    pub(super) family_mask_read: Option<u64>,
     /// The unpublished bytes this batch reserved at admission, released once it applies.
     pub(in crate::multi) _admission: Option<Admission>,
 }
 
 pub(in crate::multi) struct Authority {
     pub(super) db_log: SegmentLog,
+    pub(super) hold_admission: Option<AppendGate>,
+    pub(super) domain: String,
     pub(super) row_deadline_store: Option<RegisterStore>,
     pub(super) reaction_head: Option<rtdb_tx::transact::HeadState>,
     pub(super) owner_reactions: Option<row_deadlines::OwnerReactions>,
@@ -181,16 +185,48 @@ impl Authority {
     /// Claims the next unguarded group immediately (Logkeeper API-v1 §5.4).
     /// A group carrying deadline transitions holds the send queue while it reserves, appends and settles its packets.
     pub(in crate::multi) async fn send(&self, batch: Prepared, kind: AppendKind) -> Sending {
+        let admission = if let Some(gate) = &self.hold_admission {
+            let first = batch.records[0].0.0;
+            match gate.admit(batch.cut.epoch, first, batch.cut.through).await {
+                Ok(claim) => {
+                    if let Some(read) = batch.writes.iter().filter(|write| {
+                        write.entry.sections.section(<rtdb_fold_persisted::sections::TxBatch as rtdb_value::schema::Schema>::NAME).is_some()
+                    }).map(|write| write.family_mask_read).min() {
+                        let current = rtdb_fold_persisted::ledger::erase_ledger::mark(gate.store(), &self.domain, &[gate.root()]).await;
+                        let checked = current.and_then(|mark| {
+                            if mark.newest(gate.root().into_bytes()) > read {
+                                return Err(hold_fence::fenced());
+                            }
+                            Ok(())
+                        });
+                        if let Err(error) = checked {
+                            claim.settle().await;
+                            return Sending::Refused(AttemptError::BeforeAppend(error), batch);
+                        }
+                    }
+                    Some(claim)
+                }
+                Err(error) => return Sending::Refused(AttemptError::BeforeAppend(error), batch),
+            }
+        } else {
+            None
+        };
         if batch.row_deadlines.is_some() {
             let Some(writer) = self.deadline_writer() else {
+                settle_hold_append(admission).await;
                 return Sending::Refused(AttemptError::BeforeAppend(no_writer()), batch);
             };
             let landed = async move {
                 let deadlines = batch.row_deadlines.as_ref().expect("checked deadline group");
                 match writer.append(deadlines, &batch.records, kind).await {
-                    Ok((head, upper)) => batch.acknowledge(head, upper),
-                    Err(row_deadlines::DeadlineAppendFailure::Unsent(error)) =>
-                        Err(AppendFailed::Definite { error, batch: Box::new(batch) }),
+                    Ok((head, upper)) => {
+                        settle_hold_append(admission).await;
+                        batch.acknowledge(head, upper)
+                    }
+                    Err(row_deadlines::DeadlineAppendFailure::Unsent(error)) => {
+                        settle_hold_append(admission).await;
+                        Err(AppendFailed::Definite { error, batch: Box::new(batch) })
+                    }
                     Err(row_deadlines::DeadlineAppendFailure::Unknown(error)) => Err(AppendFailed::Unknown(error)),
                 }
             };
@@ -198,21 +234,38 @@ impl Authority {
         }
         let pending = match self.db_log.send(batch.records.clone(), kind).await {
             Ok(Claim::Sent(pending)) => pending,
-            Ok(Claim::Busy) => return Sending::Busy(batch),
-            Err(error) => return Sending::Refused(AttemptError::SegmentLog(error), batch),
+            Ok(Claim::Busy) => {
+                settle_hold_append(admission).await;
+                return Sending::Busy(batch);
+            }
+            Err(error) => {
+                if matches!(error, SegmentLogError::Expired | SegmentLogError::TooLarge { .. } | SegmentLogError::Full) {
+                    settle_hold_append(admission).await;
+                }
+                return Sending::Refused(AttemptError::SegmentLog(error), batch);
+            }
         };
         let holds = pending.holds();
         let landed = async move {
             let (head, witnessed) = match pending.await {
                 Ok(landed) => landed,
-                Err(AppendFailure::Definite(error)) =>
-                    return Err(AppendFailed::Definite { error: AttemptError::SegmentLog(error), batch: Box::new(batch) }),
+                Err(AppendFailure::Definite(error)) => {
+                    settle_hold_append(admission).await;
+                    return Err(AppendFailed::Definite { error: AttemptError::SegmentLog(error), batch: Box::new(batch) });
+                }
                 Err(AppendFailure::Unknown(error)) => return Err(AppendFailed::Unknown(AttemptError::SegmentLog(error))),
             };
+            settle_hold_append(admission).await;
             let upper = witnessed.map_or(Timestamp::MAX, |witness| Timestamp(witness.hi));
             batch.acknowledge(head, upper)
         };
         Sending::Sent(Sent { holds, landed: Box::pin(landed) })
+    }
+}
+
+async fn settle_hold_append(admission: Option<AppendClaim>) {
+    if let Some(claim) = admission {
+        claim.settle().await;
     }
 }
 
