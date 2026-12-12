@@ -16611,7 +16611,7 @@ class ShellTests(unittest.TestCase):
              'if expiry.is_some() => {\n                match writer.sweep_row_expiry_page().await',
              'if false => {\n                match writer.sweep_row_expiry_page().await'),
             ("the production remote writer arms from its own clock",
-             '.with_arming_clock(Arc::clone(&factory.arming))', ''),
+             'let writer = writer.with_arming_clock(Arc::clone(&factory.arming));', 'let writer = writer;'),
         ):
             self.check_rejected_replacements("escrow-linked-due", law, original, (mutated,))
 

@@ -830,8 +830,7 @@ pub async fn start_seated(
     let port = Arc::new(OwnLogPort::over(shard, Arc::clone(&home), databases, seat.database, log).await?.at_seat(recorded_seat));
     let home_epoch = home.home_epoch().await?;
     let (parts, gate) = factory.parts(shard, seat.epoch, home_epoch, durable, frontier, port as Arc<dyn ShardPort>)?;
-    let mut writer = ShardWriter::new(parts)?
-        .with_scope_dues(factory.scope_dues.clone()).with_arming_clock(Arc::clone(&factory.arming));
+    let mut writer = ShardWriter::new(parts)?.with_scope_dues(factory.scope_dues.clone());
     if base.is_some() {
         writer.adopt_base();
     }
@@ -868,6 +867,7 @@ pub async fn start_seated(
         let through = writer.applied_through();
         flush.flush(&mut writer, through).await?;
     }
+    let writer = writer.with_arming_clock(Arc::clone(&factory.arming));
     Ok(RunningShard::spawn_flushing(writer, home, seat.database, Some(Flushing {
         flush, gate, since, trim: SeatedTrim::new(Arc::clone(&readers), view, seat.database, since),
     }), scope))

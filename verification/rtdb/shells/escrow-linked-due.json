@@ -49,7 +49,7 @@
       ],
       "require": {
         "a remotely seated owner wakes for its own deadlines even without a client submission": "(?s)let expiry = writer\\.row_expiry_delay\\(\\);.*?if expiry\\.is_some\\(\\) => \\{\\s*match writer\\.sweep_row_expiry_page\\(\\)\\.await",
-        "the production remote writer arms from its own clock": "ShardWriter::new\\(parts\\)\\?\\s*\\.with_scope_dues\\(factory\\.scope_dues\\.clone\\(\\)\\)\\.with_arming_clock\\(Arc::clone\\(&factory\\.arming\\)\\)"
+        "the production remote writer arms from its own clock": "let writer = writer\\.with_arming_clock\\(Arc::clone\\(&factory\\.arming\\)\\);\\s*Ok\\(RunningShard::spawn_flushing\\(writer,"
       }
     }
   ]
