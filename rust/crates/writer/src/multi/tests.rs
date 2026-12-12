@@ -401,7 +401,7 @@ async fn a_fork_child_writes_from_the_pinned_parent_root_and_the_parent_is_unaff
 
     cell.child(DATABASE, at, root).await;
     let mut child = cell.writer(CHILD, 1).await;
-    assert_eq!(child.state().forked.map(|(parent, pin)| (parent, pin.root_lsn.0, pin.root)), Some((DATABASE, at, root)));
+    assert_eq!(child.state().forked.map(|(parent, pin)| (parent, pin.at.0, pin.root)), Some((DATABASE, at, root)));
     assert_eq!(child.head().cut().basis.position(), at);
     child.apply_transaction(&put(3, 3, "child only")).await.unwrap();
     child.flush_writer().park().await.unwrap();
@@ -634,7 +634,7 @@ async fn a_fork_child_opens_from_its_birth_root_alone() {
 
     cell.child(DATABASE, at, root).await;
     let mut child = cell.writer(CHILD, 1).await;
-    assert_eq!(child.state().forked.map(|(parent, pin)| (parent, pin.root_lsn.0, pin.root)), Some((DATABASE, at, root)));
+    assert_eq!(child.state().forked.map(|(parent, pin)| (parent, pin.at.0, pin.root)), Some((DATABASE, at, root)));
     assert!(child.writes().tx_status(&[1; 16]).await.is_ok(), "the child reads the parent's row through the basis its birth root names");
     cell.create(Uuid::from_u128(9)).await;
     assert!(cell.writer(Uuid::from_u128(9), 1).await.state().forked.is_none(), "a database born empty is no fork child");
@@ -671,7 +671,7 @@ async fn a_fork_pin_is_registered_and_keeps_the_parent_root_before_the_child_pub
     let (at, root) = parent.forks().retained_root(None).await.unwrap();
     parent.forks().fork(rtdb_value::coord::DatabaseId::from(CHILD), at).await.unwrap();
     let pin = parent.state().transactions.head().meta.fork_pin(CHILD.as_bytes());
-    assert_eq!(pin.map(|pin| (pin.at, pin.root)), Some((at, root)));
+    assert_eq!(pin.map(|pin| (pin.at.0, pin.root)), Some((at, root)));
     assert!(Reclamation::over(&cell.passes, cell.keeper_time(DATABASE)).root_registered(DATABASE, at, root).await.unwrap());
 
     parent.erasure_work().reclaim_keys().await.unwrap();
@@ -1177,8 +1177,8 @@ async fn keep_undone_forks_the_head_before_the_restore() {
     assert_eq!(writer.fork_history().last_restored(), Some(restored.clone()), "the record carries the kept fork and its name");
     let kept = Uuid::from_bytes(kept.child.0);
     let pin = writer.head().meta.fork_pin(kept.as_bytes()).expect("the restore record pins the undone head for the kept fork");
-    assert_eq!((pin.at, pin.root), (restored.at, restored.root));
-    cell.child_for(kept, DATABASE, pin.at, pin.root).await;
+    assert_eq!((pin.at.0, pin.root), (restored.at, restored.root));
+    cell.child_for(kept, DATABASE, pin.at.0, pin.root).await;
     let child = cell.writer(kept, 1).await;
     assert_eq!(visible_docs(&child).await, 2, "the kept fork reads the head the restore undid");
     assert_eq!(visible_docs(&writer).await, 1);

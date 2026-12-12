@@ -260,9 +260,9 @@ mod tests {
             .advance(timed(2, 200))?
             .define(table, BranchTable { generation: 2, ..BranchTable::default() }, Timestamp::MIN)?
             .fold_control(&crate::history::control_section(&crate::sections::HistoryWindow { micros: 5 }), 2)?
-            .fold_control(&crate::history::control_section(&rtdb_history::lineage::ForkPinned {
-                child: rtdb_value::coord::DatabaseId([9; 16]), at: rtdb_value::coord::Lsn(1), root: [3; 32],
-            }), 2)?
+            .fold_control(&crate::history::control_section(&rtdb_history::lineage::ForkPinned::new(
+                rtdb_value::coord::DatabaseId([9; 16]), rtdb_value::coord::Lsn(1), [3; 32],
+            )), 2)?
             .admit_schemas(admission, &inventory)?
             .advance(timed(3, 300))
     }

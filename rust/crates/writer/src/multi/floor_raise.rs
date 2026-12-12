@@ -2,7 +2,10 @@
 //! catalog's read floor, the head annex's restorable floor and the next root's `writer_history_floor` together, so the
 //! history below the raised floor is refused to every read and left to collection.
 
-use rtdb_fold_persisted::sections::HistoryFloorRaised;
+use futures::StreamExt;
+use rtdb_fold_persisted::{placed_roots::retained::RegisteredRetainedRoot, sections::{HistoryFloorRaised, RootPublish}};
+use rtdb_log::segment_log::next;
+use rtdb_tx::log_entry::RecordLog;
 use rtdb_log::restorable_floor::RestorableFloor;
 use rtdb_tx::floor::{FloorClamp, FloorHolder, FloorRaise};
 use rtdb_unit_store::crypt::lineage::{self, Birth, Parent};
@@ -137,7 +140,11 @@ impl WriterCore {
             hold(FloorHolder::PinnedCut, rtdb_fold_persisted::persisted::batch_at(head, &self.buffers, time).await?.0);
         }
         for (_, pinned) in head.meta.fork_pins() {
-            hold(FloorHolder::ForkBirth, pinned.at);
+            let registered = RegisteredRetainedRoot::require(
+                self.store.as_ref(), self.options.database, logkeeper_contract::Lsn(pinned.at.0), pinned.root,
+            ).await?;
+            let selected = self.fork_pin_version(registered).await?;
+            hold(FloorHolder::ForkBirth, selected.0);
         }
         for child in lineage::children(self.store.as_ref(), self.options.database).await? {
             if let Some(Parent { birth: Birth::Fork { at, .. }, .. }) = lineage::lineage(self.store.as_ref(), child).await?.born_of {
@@ -145,5 +152,28 @@ impl WriterCore {
             }
         }
         Ok(lowest)
+    }
+    /// The registered catalog's publication selects the pin's version.
+    /// A live placed Home publication can be pinned after the log append and before its checkpoint object is written.
+    async fn fork_pin_version(&self, registered: RegisteredRetainedRoot) -> Result<Version> {
+        match registered.image(self.store.as_ref()).await {
+            Ok((_, root)) => return Ok(root.root_publish.frontier),
+            Err(error) if self.is_sharded() && error.code == rtdb_blob::error::MISSING_OBJECT => {}
+            Err(error) => return Err(error),
+        }
+        let (root_lsn, digest) = registered.identity();
+        let publish_at = next(logkeeper_contract::Lsn(root_lsn.0))?;
+        let log = self.segment_log();
+        let mut records = log.records(publish_at..=publish_at);
+        if let Some(record) = records.next().await {
+            let (at, bytes) = record.map_err(super::flush::flush_chain_scan_error)?;
+            let entry = log.decode(at, &bytes)?;
+            if let Some(RootPublish(publish)) = entry.sections.decode_section::<RootPublish>()?
+                && (publish.through, publish.root) == (root_lsn, digest)
+            {
+                return Ok(publish.frontier);
+            }
+        }
+        Err(Anomaly::from_code(rtdb_fold_persisted::errors::BASIS_RETIRED, "The pinned catalog's exact publication is unavailable"))
     }
 }

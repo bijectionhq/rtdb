@@ -939,13 +939,38 @@ async fn registered_roots_awake_fork_pin_cannot_register_a_stray_digest() {
     let (mut writer, _) = placed_birth_with_unaligned_home(&cell, &log).await;
     let buffers = writer.buffers();
     let point = writer.sharded_or_refuse().unwrap().fork_point(ForkFrom::Head, &buffers).await.unwrap();
-    let pin = rtdb_history::lineage::ForkPinned {
-        child: rtdb_value::coord::DatabaseId::from(CHILD), at: point.at, root: [0xf1; 32],
-    };
+    let pin = rtdb_history::lineage::ForkPinned::new(rtdb_value::coord::DatabaseId::from(CHILD), point.at, [0xf1; 32]);
     let error = writer.shard_pin_fork(pin).await.unwrap_err();
     assert_eq!(error.code, rtdb_fold_persisted::errors::BASIS_RETIRED);
     let lineage = rtdb_unit_store::crypt::lineage::lineage(cell.store.as_ref(), DATABASE).await.unwrap();
     assert!(!lineage.edges.contains_key(&rtdb_unit_store::crypt::lineage::edge_key(CHILD)));
+}
+
+#[tokio::test]
+async fn an_awake_home_fork_pin_resolves_the_version_after_its_beacon() {
+    use futures::StreamExt;
+    use rtdb_fold_persisted::sections::RootPublish;
+    use rtdb_history::lineage::ForkPinned;
+    use rtdb_tx::floor::{FloorClamp, FloorHolder};
+    use rtdb_value::coord::DatabaseId;
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (mut writer, _) = placed_birth_with_unaligned_home(&cell, &log).await;
+    let buffers = writer.buffers();
+    let point = writer.sharded_or_refuse().unwrap().fork_point(ForkFrom::Head, &buffers).await.unwrap();
+    let publish_at = Lsn(point.at.0 + 1);
+    let publication = {
+        let log = writer.segment_log();
+        let (_, bytes) = log.records(publish_at..=publish_at).next().await.unwrap().unwrap();
+        log.decode(publish_at, &bytes).unwrap().sections.decode_section::<RootPublish>().unwrap().unwrap().0
+    };
+    assert_eq!((publication.through, publication.root), (point.at, point.root));
+    assert_ne!(publication.frontier.0, point.at.0);
+    writer.shard_pin_fork(ForkPinned::new(DatabaseId::from(CHILD), point.at, point.root)).await.unwrap();
+    let head = writer.sharded_or_refuse().unwrap().home_head().unwrap();
+    assert_eq!(writer.floor_clamp(&head).await.unwrap(),
+        Some(FloorClamp { holder: FloorHolder::ForkBirth, at: publication.frontier.0, shard: None }));
 }
 
 #[tokio::test]

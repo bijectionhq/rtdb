@@ -154,7 +154,7 @@ impl Schema for Lineage {
             }).collect(),
             fork_pins: self.fork_pins.fork_pins().map(|(child, pin)| proto::PinnedForkEntry {
                 child: Some(child.to_vec()),
-                at: Some(pin.at),
+                at: Some(pin.at.0),
                 root: Some(pin.root.to_vec()),
             }).collect(),
             restores: self.restores.iter().map(encode_restore).collect::<Result<_>>()?,
@@ -175,7 +175,7 @@ impl Schema for Lineage {
         let mut fork_pins = ForkPins::default();
         for pin in snapshot.fork_pins {
             let child = id16(pin.child, "a pinned fork's child")?;
-            fork_pins.pin_fork(child, PinnedRoot { at: required(pin.at, "a pinned fork's position")?, root: id32(pin.root, "a pinned fork's root")? })?;
+            fork_pins.pin_fork(child, PinnedRoot { at: Lsn(required(pin.at, "a pinned fork's position")?), root: id32(pin.root, "a pinned fork's root")? })?;
         }
         let mut kept_names = Map::new();
         for kept in snapshot.kept_names {

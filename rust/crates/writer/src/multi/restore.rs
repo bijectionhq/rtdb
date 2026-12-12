@@ -133,9 +133,8 @@ impl Forks<'_> {
             let (through, root) = point.registered.identity();
             let kept = keep_undone.map(|name| self.kept_fork(name, through.0)).transpose()?;
             if let Some(kept) = &kept {
-                let pinned = rtdb_value::schema::Framed::encode(&rtdb_history::lineage::ForkPinned {
-                    child: kept.child, at: through, root,
-                })?.into_untyped();
+                let pinned = rtdb_history::lineage::ForkPinned::new(kept.child, through, root);
+                let pinned = rtdb_value::schema::Framed::encode(&pinned)?.into_untyped();
                 point.head.meta.fold_control(&pinned, point.head.meta.head().basis.position())?;
                 let store = self.database.store.as_ref();
                 let parent = point.registered.database();

@@ -367,9 +367,7 @@ impl Sharded {
         &self, context: &RestoreContext, meta: &rtdb_fold_persisted::history::DbHead, name: String, home_root: &ShardRoot,
     ) -> Result<rtdb_history::lineage::KeptFork> {
         let kept = rtdb_writer::kept_fork_at(meta, context.database, name, home_root.through.0)?;
-        let pinned = rtdb_history::lineage::ForkPinned {
-            child: kept.child, at: rtdb_value::coord::Lsn(home_root.through.0), root: home_root.root.digest,
-        };
+        let pinned = rtdb_history::lineage::ForkPinned::new(kept.child, home_root.through, home_root.root.digest);
         meta.fold_control(&Framed::encode(&pinned)?.into_untyped(), meta.head().basis.position())?;
         let registered = require_home(&context.store, context.database, home_root).await?;
         self.protect_pin(context.store.as_ref(), context.commit_time, registered, &pinned).await?;
@@ -384,7 +382,7 @@ impl Sharded {
         &self, store: &UnitStore, now: Timestamp, registered: RegisteredRetainedRoot, pinned: &rtdb_history::lineage::ForkPinned,
     ) -> Result<()> {
         let (at, root) = registered.identity();
-        if registered.database() != self.database || (at, root) != (pinned.at, pinned.root) {
+        if registered.database() != self.database || (at, root) != (pinned.pin.at, pinned.pin.root) {
             return Err(retired_root());
         }
         let current = self.home_head().ok_or_else(|| invalid("Home's writer runs while shards do"))?;
@@ -404,7 +402,7 @@ impl Sharded {
     /// into home's head.
     pub(crate) async fn pin_fork(&mut self, store: &UnitStore, now: Timestamp, pinned: rtdb_history::lineage::ForkPinned) -> Result<()> {
         self.rest().await?;
-        let registered = RegisteredRetainedRoot::require(store, self.database, logkeeper_contract::Lsn(pinned.at.0), pinned.root).await?;
+        let registered = RegisteredRetainedRoot::require(store, self.database, logkeeper_contract::Lsn(pinned.pin.at.0), pinned.pin.root).await?;
         self.protect_pin(store, now, registered, &pinned).await?;
         let section = Framed::encode(&pinned)?.into_untyped();
         let home_writer = self.writers.get_mut(&ShardId::HOME).ok_or_else(|| invalid("Home's writer runs while shards do"))?;

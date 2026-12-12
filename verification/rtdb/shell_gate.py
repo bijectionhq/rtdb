@@ -689,7 +689,7 @@ class ShellTests(unittest.TestCase):
             ("installable owner listings come from the digest-bound Home catalog for their database",
              "if owner != Some(database) {", "if false {"),
             ("a kept or explicit fork pin must name a registered predecessor before opening its edge",
-             "(at, root) != (pinned.at, pinned.root)", "false"),
+             "(at, root) != (pinned.pin.at, pinned.pin.root)", "false"),
             ("a placed restore carries its checked predecessor to the ordered append",
              "restore_with(&self.home, &mut writers, registered, sections,", "restore_with(&self.home, &mut writers, sections,"),
             ("owner trim opens the registered Home listing and registers its checkpoint before dropping",
@@ -6085,12 +6085,12 @@ class ShellTests(unittest.TestCase):
             ("a cold composition references every owner database the root's trail names (SHARD-v2 R60 P1 §6)",
              "owners: birth_owner_databases(&placement) })", ("owners: Default::default() })",)),
             ("a fork pin of a database of shards is appended by home's writer through the shard runtime, after the checks a pin at N = 1 makes (SHARD-v2 R60 S1)",
-             "                plane.pin_fork(self.database, rtdb_history::lineage::ForkPinned { child, at: rtdb_value::coord::Lsn(through), root }).await?;\n                return Ok((through, root));",
+             "                plane.pin_fork(self.database, pinned).await?;\n                return Ok((through, root));",
              ("                return Ok((through, root));",)),
             ("a pin of a database of shards is protected before any record naming it: the child's edge on the root of roots and home's reference to every owner database (SHARD-v2 R60 S1, P1 §6)",
              "            self.own.reference(None, owner).await?;\n", ("",)),
             ("a pin of a database of shards is protected before any record naming it: the child's edge on the root of roots and home's reference to every owner database (SHARD-v2 R60 S1, P1 §6)",
-             "        rtdb_unit_store::crypt::lineage::root_edge(store, self.database, child, at, root).await?;\n", ("",)),
+             "        rtdb_unit_store::crypt::lineage::root_edge(store, self.database, child, at.0, root).await?;\n", ("",)),
             ("a pin of a database of shards is protected, then appended by home's writer (SHARD-v2 R60 S1)",
              "        self.protect_pin(store, now, registered, &pinned).await?;\n", ("",)),
             ("a restore of shards keeping its undone head pins A2's root of roots for the kept fork, protected before the Restored record names it (SHARD-v2 R60 §4)",
@@ -6413,7 +6413,7 @@ class ShellTests(unittest.TestCase):
     def test_a_single_stream_fork_uses_its_signed_root_image_version(self):
         for shell, law, original, mutant in (
             ("restore-scales", "a single-stream fork bounds the inherited cut by the authenticated image's version",
-             "version: parent_head.basis.version(),", "version: Version(pin.root_lsn.0),"),
+             "version: parent_head.basis.version(),", "version: Version(pin.at.0),"),
             ("restore-scales", "an as-of fork stages the exact version the opened birth inherited",
              "head.meta.inherited_birth_version().zip(fork.as_of())", "Some(Version(fork.at)).zip(fork.as_of())"),
             ("fold-subfolds", "fork carries shared state and Home anchors and starts database local subfolds fresh (HP-2)",
@@ -21510,6 +21510,23 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("lost-roots", law, original, (mutant,))
 
+    def test_pending_fork_retention_uses_the_admitted_catalog_version(self):
+        for law, original, mutants in (
+            ("a pending fork clamps the version floor at its exact registered catalog's frontier",
+             "hold(FloorHolder::ForkBirth, selected.0);",
+             ("hold(FloorHolder::ForkBirth, pinned.at.0);",)),
+            ("the selected fork version comes from the exact publication",
+             "(publish.through, publish.root) == (root_lsn, digest)",
+             ("publish.root == digest", "true")),
+            ("the pin record preserves the existing physical coordinate on disk",
+             "at: Some(self.pin.at.0),",
+             ("at: Some(0),",)),
+            ("a registered root opens its exact digest-bound catalog",
+             "root_ref(self.database(), through, digest)",
+             ("root_ref(self.database(), from.frontier().0, digest)",)),
+        ):
+            self.check_rejected_replacements("floor-raise", law, original, mutants)
+
     def test_registered_catalog_identity_and_restore_coverage_keep_their_coordinates(self):
         self.check_rejected_replacements(
             "registered-retained-roots", "registered catalog identity stays on the beacon's physical line",
@@ -22035,7 +22052,7 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             shell, "restoration folds the kept fork pin before reconstructing metadata",
-            "self.fork_pins.pin_fork(kept.child, PinnedRoot { at: restore.through, root: restore.root })?;",
+            "self.fork_pins.pin_fork(kept.child, PinnedRoot { at: rtdb_value::coord::Lsn(restore.through), root: restore.root })?;",
             ("let _ = kept;",),
         )
         self.check_rejected_replacements(

@@ -525,7 +525,7 @@ impl IndexHead {
         match record {
             IndexFamily::SchemaAdmitted(record) => self.admitted = self.admitted.apply(record, inventory)?,
             IndexFamily::ForkPinned(record) => {
-                self.lineage.fork_pins.pin_fork(record.child.0, PinnedRoot { at: record.at.0, root: record.root })?;
+                self.lineage.fork_pins.pin_fork(record.child.0, record.pin)?;
             }
             IndexFamily::ForkReleased(record) => self.lineage.fork_pins.release_fork(&record.child.0),
             IndexFamily::ForkMaterialized(record) => self.lineage.materialize(record.at.0),
@@ -1372,10 +1372,10 @@ mod tests {
         let inventory = crate::catalog::roots::host_inventory();
         let child = rtdb_value::coord::DatabaseId([2; 16]);
         let pinned = Entry::new(vec![
-            Framed::encode(&ForkPinned { child, at: rtdb_value::coord::Lsn(5), root: [3; 32] }).unwrap().into_untyped(),
+            Framed::encode(&ForkPinned::new(child, rtdb_value::coord::Lsn(5), [3; 32])).unwrap().into_untyped(),
         ]).unwrap();
         let after_pin = head.fold(Cut::new([1; 16], 1), None, None, &pinned, &inventory).unwrap();
-        assert_eq!(after_pin.index().fork_pins().fork_pin(&child.0), Some(PinnedRoot { at: 5, root: [3; 32] }));
+        assert_eq!(after_pin.index().fork_pins().fork_pin(&child.0), Some(PinnedRoot { at: rtdb_value::coord::Lsn(5), root: [3; 32] }));
 
         let released = Entry::new(vec![
             Framed::encode(&ForkReleased { child }).unwrap().into_untyped(),
@@ -1424,13 +1424,13 @@ mod tests {
         let entry = Entry::new(vec![
             Framed::encode(&admission).unwrap().into_untyped(),
             Framed::encode(&HistoryWindow { micros: 120_000_000 }).unwrap().into_untyped(),
-            Framed::encode(&ForkPinned { child: DatabaseId([2; 16]), at: rtdb_value::coord::Lsn(4), root: [9; 32] }).unwrap().into_untyped(),
+            Framed::encode(&ForkPinned::new(DatabaseId([2; 16]), rtdb_value::coord::Lsn(4), [9; 32])).unwrap().into_untyped(),
             Framed::encode(&edit).unwrap().into_untyped(),
             Framed::encode(&census).unwrap().into_untyped(),
         ]).unwrap();
         let folded = initial.fold(Cut::new([1; 16], 1), None, None, &entry, &inventory).unwrap();
         assert_eq!(folded.index().history_window(), std::time::Duration::from_micros(120_000_000));
-        assert_eq!(folded.index().fork_pins().fork_pin(&[2; 16]), Some(PinnedRoot { at: 4, root: [9; 32] }));
+        assert_eq!(folded.index().fork_pins().fork_pin(&[2; 16]), Some(PinnedRoot { at: rtdb_value::coord::Lsn(4), root: [9; 32] }));
         assert_eq!(folded.rest().0.register(), &edit.declaration);
         assert_eq!(folded.rest().0.register_at(0), &rtdb_format::census::CensusRegister::ungrouped());
         assert_eq!(folded.rest().0.persisted(), census.entries.as_slice());
@@ -1446,7 +1446,7 @@ mod tests {
         let snapshots = folded.snapshots().unwrap();
         let restored = DbHead::restore(&snapshots, &inventory).unwrap();
         assert_eq!(restored.index().history_window(), folded.index().history_window());
-        assert_eq!(restored.index().fork_pins().fork_pin(&[2; 16]), Some(PinnedRoot { at: 4, root: [9; 32] }));
+        assert_eq!(restored.index().fork_pins().fork_pin(&[2; 16]), Some(PinnedRoot { at: rtdb_value::coord::Lsn(4), root: [9; 32] }));
         assert_eq!(restored.index().live(), folded.index().live());
         assert_eq!(restored.rest(), folded.rest());
 

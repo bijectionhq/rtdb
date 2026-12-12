@@ -26,7 +26,7 @@
         "rust/crates/shard/src/multi/registered_roots.rs"
       ],
       "require": {
-        "installable owner listings come from the digest-bound Home catalog for their database": "home\\.install_listed\\(root_ref\\(registered\\.database\\(\\), through, digest\\)\\)\\.await\\?;[\\s\\S]*?self\\.catalog\\.shard_roots\\(\\)\\.iter\\(\\)\\.cloned\\(\\)\\.map\\(RegisteredOwnerRoot\\)[\\s\\S]*?if owner != Some\\(database\\) \\{\\s*return Ok\\(None\\);"
+        "installable owner listings come from the digest-bound Home catalog for their database": "registered\\.open_catalog\\(home\\)\\.await\\?;[\\s\\S]*?self\\.catalog\\.shard_roots\\(\\)\\.iter\\(\\)\\.cloned\\(\\)\\.map\\(RegisteredOwnerRoot\\)[\\s\\S]*?if owner != Some\\(database\\) \\{\\s*return Ok\\(None\\);"
       }
     },
     {
@@ -34,7 +34,7 @@
         "rust/crates/shard/src/multi/sharded/restore.rs"
       ],
       "require": {
-        "a kept or explicit fork pin must name a registered predecessor before opening its edge": "async fn protect_pin\\([\\s\\S]*?registered: RegisteredRetainedRoot,[\\s\\S]*?registered\\.database\\(\\) != self\\.database \\|\\| \\(at, root\\) != \\(pinned\\.at, pinned\\.root\\)[\\s\\S]*?RegisteredHomeRoot::open\\(current\\.catalog\\(\\), registered\\)\\.await\\?;[\\s\\S]*?lineage::open_edge",
+        "a kept or explicit fork pin must name a registered predecessor before opening its edge": "async fn protect_pin\\([\\s\\S]*?registered: RegisteredRetainedRoot,[\\s\\S]*?registered\\.database\\(\\) != self\\.database \\|\\| \\(at, root\\) != \\(pinned\\.pin\\.at, pinned\\.pin\\.root\\)[\\s\\S]*?RegisteredHomeRoot::open\\(current\\.catalog\\(\\), registered\\)\\.await\\?;[\\s\\S]*?lineage::open_edge",
         "a placed restore carries its checked predecessor to the ordered append": "let registered = require_home\\(&context\\.store, context\\.database, home_root\\)\\.await\\?;\\s*let \\(through, digest\\) = registered\\.identity\\(\\);[\\s\\S]*?restore_with\\(&self\\.home, &mut writers, registered, sections,"
       }
     },

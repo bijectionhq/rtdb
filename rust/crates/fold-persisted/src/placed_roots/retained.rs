@@ -5,6 +5,8 @@ use rtdb_unit_store::{crypt::{lineage, lineage_secrets}, reclaim_ledger::Collect
 use rtdb_value::{coord::Lsn as CatalogLsn, error::{Anomaly, Result}};
 use uuid::Uuid;
 
+use crate::catalog::{BoundedCatalog, root_ref};
+
 use super::{ColdImage, ColdRoot, ForkRoot, RootRef, birth_object, object_at};
 
 /// Evidence that this exact catalog can be selected for a fork or a restore.
@@ -41,6 +43,12 @@ impl RegisteredRetainedRoot {
     /// The catalog publication's physical position and digest.
     /// The checked root object may be stored at the following LSN in a placed Home batch.
     pub fn identity(self) -> (CatalogLsn, [u8; 32]) { (CatalogLsn(self.through.0), self.digest) }
+
+    /// Opens the digest-bound catalog, including the logical frontier selected by a pending fork pin.
+    pub async fn open_catalog(self, from: &BoundedCatalog) -> Result<BoundedCatalog> {
+        let (through, digest) = self.identity();
+        from.install_listed(root_ref(self.database(), through, digest)).await
+    }
 
     pub async fn image(self, store: &UnitStore) -> Result<(ColdImage, RootRef)> {
         let image = match object_at(store, self.database, self.through).await {

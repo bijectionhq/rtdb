@@ -3,7 +3,7 @@
 //! writer registers each pinned root with the domain's collector, and a `ForkReleased` drops the pin once the child
 //! has a registered root of its own or has been disposed.
 
-use rtdb_value::error::{Anomaly, AnomalyCategory, Result};
+use rtdb_value::{coord::Lsn, error::{Anomaly, AnomalyCategory, Result}};
 use serde::{Deserialize, Serialize};
 
 use imbl::OrdMap;
@@ -11,9 +11,8 @@ use imbl::OrdMap;
 /// The parent root a fork child starts from: the position its `RootPublish` covers, and its top-page digest.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PinnedRoot {
-    /// A log position, the root's object name, as a `Fork` record's `at` is; not the version a `ForkMaterialized` names
-    /// (engine audit A10, A11).
-    pub at: u64,
+    /// Physical location of the root whose authenticated frontier selects the logical cap.
+    pub at: Lsn,
     pub root: [u8; 32],
 }
 
@@ -54,12 +53,13 @@ mod tests {
     #[test]
     fn a_pin_is_held_until_released_and_a_repeat_at_another_root_faults() -> Result<()> {
         let child = [1; 16];
-        let pin = PinnedRoot { at: 5, root: [1; 32] };
+        let pin = PinnedRoot { at: Lsn(5), root: [1; 32] };
+        assert_eq!(serde_json::to_value(pin).unwrap()["at"], 5);
         let mut held = ForkPins::default();
         held.pin_fork(child, pin)?;
         assert_eq!(held.fork_pin(&child), Some(pin));
         held.pin_fork(child, pin)?;
-        assert_eq!(held.pin_fork(child, PinnedRoot { at: 6, ..pin }).unwrap_err().category(), AnomalyCategory::Fault);
+        assert_eq!(held.pin_fork(child, PinnedRoot { at: Lsn(6), ..pin }).unwrap_err().category(), AnomalyCategory::Fault);
         assert_eq!(held.fork_pin(&child), Some(pin));
         held.release_fork(&child);
         held.release_fork(&child);
@@ -71,7 +71,7 @@ mod tests {
     fn more_than_1024_children_can_hold_unflushed_fork_pins() -> Result<()> {
         let mut held = ForkPins::default();
         for id in 1_u128..=1_025 {
-            held.pin_fork(id.to_be_bytes(), PinnedRoot { at: 5, root: [1; 32] })?;
+            held.pin_fork(id.to_be_bytes(), PinnedRoot { at: Lsn(5), root: [1; 32] })?;
         }
         let pinned = held.clone();
         held.release_fork(&1_u128.to_be_bytes());

@@ -558,10 +558,10 @@ impl Forks<'_> {
                 return Err(Anomaly::from_code(crate::errors::FORK_CHILD_DISPOSED, "The fork child has been disposed"));
             }
             if let Some(pin) = self.database.state().transactions.head().meta.fork_pin(&child.0) {
-                if pin.at != at {
+                if pin.at != RootLsn(at) {
                     return Err(fork_conflict());
                 }
-                let (at, root) = self.registered_root(rtdb_value::coord::Lsn(pin.at), pin.root).await?.identity();
+                let (at, root) = self.registered_root(pin.at, pin.root).await?.identity();
                 return Ok((at.0, root));
             }
             let (through, root) = match self.database.fork_history().newest_retained_publish(Some(at)) {
@@ -569,14 +569,14 @@ impl Forks<'_> {
                 _ => return Err(basis_retired()),
             };
             let registered = self.registered_root(rtdb_value::coord::Lsn(through), root).await?;
-            let section = rtdb_value::schema::Framed::encode(&rtdb_history::lineage::ForkPinned {
-                child, at: rtdb_value::coord::Lsn(through), root,
-            })?.into_untyped();
+            let (root_lsn, digest) = registered.identity();
+            let pinned = rtdb_history::lineage::ForkPinned::new(child, root_lsn, digest);
+            let section = rtdb_value::schema::Framed::encode(&pinned)?.into_untyped();
             let meta = &self.database.state().transactions.head().meta;
             meta.fold_control(&section, meta.head().basis.position())?;
             if self.database.is_sharded() {
                 let plane = self.database.plane();
-                plane.pin_fork(self.database, rtdb_history::lineage::ForkPinned { child, at: rtdb_value::coord::Lsn(through), root }).await?;
+                plane.pin_fork(self.database, pinned).await?;
                 return Ok((through, root));
             }
             rtdb_unit_store::crypt::lineage::open_edge(

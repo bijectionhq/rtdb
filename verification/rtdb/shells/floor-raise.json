@@ -2,6 +2,42 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/writer/src/multi/floor_raise.rs"
+      ],
+      "note": "SHARD-v2 \u00a71 and R60 S1. Before its checkpoint is stored, a placed Home pin authenticates the RootPublish following its beacon.",
+      "require": {
+        "the selected fork version comes from the exact publication": "registered\\.image\\(self\\.store\\.as_ref\\(\\)\\)\\.await[\\s\\S]*?return Ok\\(root\\.root_publish\\.frontier\\)[\\s\\S]*?let publish_at = next\\(logkeeper_contract::Lsn\\(root_lsn\\.0\\)\\)\\?;[\\s\\S]*?log\\.records\\(publish_at\\.\\.=publish_at\\)[\\s\\S]*?\\(publish\\.through, publish\\.root\\) == \\(root_lsn, digest\\)[\\s\\S]*?return Ok\\(publish\\.frontier\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/floor_raise.rs"
+      ],
+      "note": "SHARD-v2 \u00a71 and R60 RC5. A pending fork clamps retention at the frontier of its admitted root.",
+      "require": {
+        "a pending fork clamps the version floor at its exact registered catalog's frontier": "for \\(_, pinned\\) in head\\.meta\\.fork_pins\\(\\) \\{\\s*let registered = RegisteredRetainedRoot::require\\(\\s*self\\.store\\.as_ref\\(\\), self\\.options\\.database, logkeeper_contract::Lsn\\(pinned\\.at\\.0\\), pinned\\.root,\\s*\\)\\.await\\?;\\s*let selected = self\\.fork_pin_version\\(registered\\)\\.await\\?;\\s*hold\\(FloorHolder::ForkBirth, selected\\.0\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/history/src/lineage.rs"
+      ],
+      "note": "SHARD-v2 \u00a71. The existing ForkPinned record stores the physical root LSN and digest.",
+      "require": {
+        "the pin record preserves the existing physical coordinate on disk": "pub struct ForkPinned \\{\\s*pub child: DatabaseId,\\s*pub pin: PinnedRoot,[\\s\\S]*?at: Some\\(self\\.pin\\.at\\.0\\),\\s*root: Some\\(self\\.pin\\.root\\.to_vec\\(\\)\\),[\\s\\S]*?Ok\\(Self::new\\(child, Lsn\\(at\\), root\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/placed_roots/retained.rs"
+      ],
+      "note": "SHARD-v2 \u00a71 and R104 RC-K11 G1. The selected frontier is read through the exact registered position and digest.",
+      "require": {
+        "a registered root opens its exact digest-bound catalog": "pub async fn open_catalog\\(self, from: &BoundedCatalog\\) -> Result<BoundedCatalog> \\{\\s*let \\(through, digest\\) = self\\.identity\\(\\);\\s*from\\.install_listed\\(root_ref\\(self\\.database\\(\\), through, digest\\)\\)\\.await"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/tx/src/log_entry.rs"
       ],
       "require": {

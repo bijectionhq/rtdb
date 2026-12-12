@@ -3,6 +3,7 @@ pub mod restore;
 pub mod restore_cause;
 
 use crate::fork_filter::ForkFilter;
+use fork_pins::PinnedRoot;
 pub use restore::{KeptFork, RestoreCutProof, RestoreScopeChange, Restored, RestoredCutSeal, restore_cap_time_micros};
 pub use restore_cause::{Cause, RestoreCause};
 
@@ -146,13 +147,17 @@ impl TryFrom<proto::ForkCatalog> for ForkCatalog {
     }
 }
 
-/// A sharing fork pin in the parent database: `child` starts from the catalog root published at `at`, whose top page
-/// digest is `root`.
+/// A sharing fork pin in the parent database.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ForkPinned {
     pub child: DatabaseId,
-    pub at: Lsn,
-    pub root: [u8; 32],
+    pub pin: PinnedRoot,
+}
+
+impl ForkPinned {
+    pub const fn new(child: DatabaseId, root_lsn: Lsn, root: [u8; 32]) -> Self {
+        Self { child, pin: PinnedRoot { at: root_lsn, root } }
+    }
 }
 
 impl Schema for ForkPinned {
@@ -162,8 +167,8 @@ impl Schema for ForkPinned {
     fn encode(&self) -> Result<Vec<u8>> {
         Ok(proto::ForkPinned {
             child: Some(self.child.0.to_vec()),
-            at: Some(self.at.0),
-            root: Some(self.root.to_vec()),
+            at: Some(self.pin.at.0),
+            root: Some(self.pin.root.to_vec()),
         }.encode_to_vec())
     }
 
@@ -182,7 +187,7 @@ impl TryFrom<proto::ForkPinned> for ForkPinned {
         let at = pin.at.ok_or_else(|| invalid("A fork pin requires the pinned root's log position"))?;
         let root = pin.root.and_then(|bytes| bytes.try_into().ok())
             .ok_or_else(|| invalid("A fork pin requires a 32-byte root digest"))?;
-        Ok(Self { child, at: Lsn(at), root })
+        Ok(Self::new(child, Lsn(at), root))
     }
 }
 
@@ -586,8 +591,10 @@ mod tests {
 
     #[test]
     fn lineage_section_codecs_round_trip_and_refuse_absent_fields() {
-        let pin = ForkPinned { child: DatabaseId([7; 16]), at: Lsn(42), root: [9; 32] };
-        assert_eq!(ForkPinned::try_decode(&pin.encode().unwrap()).unwrap(), pin);
+        let pin = ForkPinned::new(DatabaseId([7; 16]), Lsn(42), [9; 32]);
+        let encoded = proto::ForkPinned { child: Some(vec![7; 16]), at: Some(42), root: Some(vec![9; 32]) }.encode_to_vec();
+        assert_eq!(ForkPinned::try_decode(&encoded).unwrap(), pin);
+        assert_eq!(pin.encode().unwrap(), encoded);
         assert!(ForkPinned::try_decode(&proto::ForkPinned { child: None, at: Some(1), root: Some(vec![0; 32]) }.encode_to_vec()).is_err());
         assert!(ForkPinned::try_decode(&proto::ForkPinned { child: Some(vec![0; 16]), at: None, root: Some(vec![0; 32]) }.encode_to_vec()).is_err());
         assert!(ForkPinned::try_decode(&proto::ForkPinned { child: Some(vec![0; 16]), at: Some(1), root: Some(vec![0; 31]) }.encode_to_vec()).is_err());

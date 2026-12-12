@@ -2,7 +2,7 @@
 
 use logkeeper_contract::Lsn;
 use rtdb_fold_persisted::{
-    catalog::{BoundedCatalog, ShardRoot, root_ref},
+    catalog::{BoundedCatalog, ShardRoot},
     head::HeadState,
     placed_roots::retained::RegisteredRetainedRoot,
 };
@@ -21,8 +21,7 @@ pub(crate) struct RegisteredHomeRoot {
 
 impl RegisteredHomeRoot {
     pub(crate) async fn open(home: &BoundedCatalog, registered: RegisteredRetainedRoot) -> Result<Self> {
-        let (through, digest) = registered.identity();
-        let catalog = home.install_listed(root_ref(registered.database(), through, digest)).await?;
+        let catalog = registered.open_catalog(home).await?;
         Ok(Self { catalog })
     }
 
