@@ -235,12 +235,40 @@ impl<W: AggregateWork> AggregateCursor<W> {
                 values.push(value);
                 scope.reset()?;
             }
-            let (column, scratch) = rtdb_columnar::pack_evaluated_column(&values, context.memory())?;
+            let (column, scratch) = pack_scalar_results(&values, field, context.memory())?;
             drop((values, reservation));
             batch.append_column(column, scratch, context.memory())?;
         }
         Ok(Some(batch))
     }
+}
+
+fn pack_scalar_results(
+    values: &[Value], field: &rtdb_plan::Field, memory: &Arc<rtdb_budget::memory::MemoryBudget>,
+) -> Result<(Column, Arc<MemoryReservation>)> {
+    use ScalarType as S;
+
+    let declared = rtdb_columnar::plain_scalar(&field.data_type);
+    let nonnull = values.iter().filter(|value| !value.is_null());
+    let mut name = field.name.as_str();
+    let logical = match declared {
+        Some(S::Uri) if nonnull.clone().count() > 0 && nonnull.clone().all(|value| matches!(value, Value::Uri(_))) => {
+            name = "value";
+            let uri = LogicalType::Scalar(S::Uri);
+            if values.iter().any(Value::is_null) { uri.maybe() } else { uri }
+        }
+        Some(S::Bool | S::I8 | S::I16 | S::I32 | S::I64 | S::U8 | S::U16 | S::U32 | S::U64
+            | S::F32 | S::F64 | S::Time { .. } | S::Timestamp { .. } | S::Duration(_) | S::Decimal { .. }
+            | S::DateDay | S::DateMilli) if nonnull.clone().all(|value| {
+                rtdb_columnar::plain_scalar(&value.logical_type()) == declared && !value.has_calendar_object()
+            }) => {
+                if values.iter().any(Value::is_null) { field.data_type.clone().maybe() } else { field.data_type.clone() }
+            }
+        _ => return rtdb_columnar::pack_evaluated_column(values, memory),
+    };
+    let field = Arc::new(rtdb_columnar::to_field(name, &logical)?);
+    let array = rtdb_columnar::copy_funded_column(&logical, values, memory)?;
+    Ok((Column::Arrow { array: Arc::clone(array.array()), field, logical: Some(logical) }, memory.reserve(0)?))
 }
 
 struct AggregateColumn { accumulation: Accumulation, distinct: Option<DistinctSeen> }
