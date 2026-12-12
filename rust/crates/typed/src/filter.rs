@@ -494,6 +494,13 @@ impl Predicate {
         })
     }
 
+    /// All tables this selection depends on, including registry reads.
+    pub fn selected_tables(&self) -> BTreeSet<TableName> {
+        std::iter::once(self.table.clone())
+            .chain(self.memberships().map(|(_, index)| index.registry.table.clone()))
+            .collect()
+    }
+
     pub fn has_membership(&self) -> bool {
         matches!(&self.filter, Some(Filter::PlaceSet { .. } | Filter::PlaceSetUnion { .. }))
     }

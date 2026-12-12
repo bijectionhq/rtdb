@@ -860,6 +860,11 @@ entity PoolRead {
     -- A writer-only Describe read refuses a peer certificate because it cannot serve through the certified follower path.
     -- The ingress sends the read directly to a follower in the database's demand-sized placement.
     -- A head read with an exact or covering seal still follows the same protocol.
+    -- A certified typed read with queries binds the original wire queries, including their logical place and membership selections, to the cut and to one ordered query binding list.
+    -- Each binding names the selected table and every membership registry with its catalog OID, and the keyed windows that cover the query.
+    -- Membership discovery and place families use complete keyed coverage.
+    -- RTDB seals these bindings with the serving pool key and the cut certificate derived from the same captured catalog as the answer.
+    -- If that catalog does not establish a selected table's identity at the cut, or the pool cannot sign, the read refuses.
     -- Explicit cuts bound to a writer epoch stay writer-scoped.
     -- Catalog-only reads and SQL sessions run on the database's writer attachment.
     writer_epoch_bound: Boolean

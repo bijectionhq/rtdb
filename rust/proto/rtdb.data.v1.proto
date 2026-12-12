@@ -2159,6 +2159,24 @@ message CutCertificate {
   optional bytes reuse_of = 13;
   // Owners found unchanged in that certificate, in increasing shard order.
   repeated uint32 reused_owners = 14;
+  // The pool attests the original queries and these bindings at this cut.
+  // Required for a placed typed read with queries.
+  ReadSelectionBindings read_selection = 15;
+}
+
+message ReadSelectionBindings {
+  message TableBinding {
+    Table table = 1;
+    uint32 oid = 2;
+  }
+  message QueryBinding {
+    // All tables in the query, including membership registries, in name order.
+    repeated TableBinding tables = 1;
+    // The keyed windows covering this query's logical place selection.
+    repeated CellWindow windows = 2;
+  }
+  repeated QueryBinding queries = 1;
+  bytes seal = 2;
 }
 
 message HomeProof {

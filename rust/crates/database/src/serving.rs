@@ -798,7 +798,9 @@ impl PlacedDatabase {
                         let version = rows.cut.basis.version();
                         self.handle.mark_rounds.mark_for(reads, version, authority.mark_principal).await?;
                         let reads = self.handle.shard_reads_under(admission).await?.ok_or_else(required)?;
-                        let selection = crate::feeds::certificate_selection(&head, &queries);
+                        rows.read_bindings = crate::feeds::certificate_bindings(&head, &queries, rows.cut)?;
+                        let (tables, windows) = rtdb_typed::read::ReadBinding::coverage(&rows.read_bindings);
+                        let selection = rtdb_history::certificate::Selection { tables, windows };
                         let kind = match at {
                             TypedCut::Exact(_) | TypedCut::ExactApplied(_) => rtdb_history::certificate::ReadKind::Exact,
                             _ => rtdb_history::certificate::ReadKind::Head,

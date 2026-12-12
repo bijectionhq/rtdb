@@ -25,6 +25,7 @@ use rtdb_value::timestamp::Timestamp;
 use std::{cmp::Ordering, collections::{BTreeMap, BTreeSet, BinaryHeap}, future::Future};
 
 use rtdb_value::{
+    cell::CellRange,
     coord::{TimedCut as Cut, Version},
     error::{Anomaly, Result},
     id::TableRef,
@@ -68,6 +69,27 @@ impl From<Read> for Query {
                 section_after: None,
             },
         }
+    }
+}
+
+/// The catalog and keyed coverage selected by one typed query.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReadBinding {
+    pub tables: BTreeMap<TableName, u32>,
+    pub windows: Vec<CellRange>,
+}
+
+impl ReadBinding {
+    pub fn coverage(bindings: &[Self]) -> (Vec<u32>, Vec<CellRange>) {
+        let tables = bindings.iter().flat_map(|binding| binding.tables.values().copied())
+            .collect::<BTreeSet<_>>().into_iter().collect();
+        let windows = bindings.iter().flat_map(|binding| binding.windows.iter().copied()).collect::<BTreeSet<_>>();
+        let windows = if windows.is_empty() || windows.contains(&CellRange::ALL) {
+            vec![CellRange::ALL]
+        } else {
+            windows.into_iter().collect()
+        };
+        (tables, windows)
     }
 }
 

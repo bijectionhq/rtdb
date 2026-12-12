@@ -642,7 +642,7 @@ pub fn encode(certificate: &Certificate) -> Result<proto::CutCertificate> {
         version: certificate.version, judge: Some(judge), at_version: Some(encode_trail(&certificate.at_version)), rows, owners,
         placement: certificate.placement.as_ref().map(|at| encode_range(&at.leaves, &at.proof)), tables: Some(tables),
         tenancy: certificate.tenancy.as_ref().map(|at| encode_range(&at.leaves, &at.proof)),
-        scan_window: None, reuse_of: None, reused_owners: Vec::new(),
+        scan_window: None, reuse_of: None, reused_owners: Vec::new(), read_selection: None,
     })
 }
 

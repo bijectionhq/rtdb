@@ -457,6 +457,7 @@ pub(crate) struct DecodedRead {
     pub(crate) wait: Duration,
     pub(crate) work: rtdb_typed::read::ReadWork,
     pub(crate) query_count: usize,
+    pub(crate) query_digest: [u8; 32],
     pub(crate) queries: std::result::Result<Vec<DecodedQuery>, proto::refusal::Reason>,
 }
 
@@ -510,6 +511,7 @@ impl TryFrom<&proto::ReadRequest> for DecodedRead {
             wait: Duration::from_millis(u64::from(request.wait_millis)).min(crate::protocol::verbs::MAX_READ_WAIT),
             work: request.report_work.into(),
             query_count,
+            query_digest: rtdb_adapter_api::evidence::read_selection::query_digest(&request.queries),
             queries: typed_wire::queries(&request.queries).map_err(|_| proto::refusal::Reason::InvalidPredicate(proto::Empty {})),
         })
     }

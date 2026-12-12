@@ -60,6 +60,7 @@ pub struct AdapterRows {
     pub frame_digest: Option<[u8; 32]>,
     pub exact_seal: Option<rtdb_log::writer_seal::WriterSeal>,
     pub certificate: Option<rtdb_history::certificate::Certificate>,
+    pub read_bindings: Vec<rtdb_typed::read::ReadBinding>,
     pub frame: Option<rtdb_log::sealed_frame::FrameProof>,
     pub placed_from: Option<u64>,
     pub ack_roster: Option<rtdb_history::certificate::AckRoster>,
@@ -219,7 +220,7 @@ pub(crate) async fn read_typed_at(
     Ok(AdapterRows {
         cut, incarnation, local_sections, edep_max,
         register, answers: result.answers, recorded_answers, frame_digest: None, exact_seal: None, certificate: None, frame: None, placed_from: None, ack_roster: None, work: result.work,
-        global_generations: None,
+        global_generations: None, read_bindings: Vec::new(),
         owner_edep_max,
         memory: Arc::new(admission), _ranked_pins: source.ranked_pins,
         _placed_pin: source.placed.map(|placed| placed.pin),
@@ -228,9 +229,7 @@ pub(crate) async fn read_typed_at(
 }
 
 fn selection_tables<'p>(predicates: impl Iterator<Item = &'p Predicate>) -> BTreeSet<TableName> {
-    predicates.flat_map(|predicate| {
-        std::iter::once(predicate.table.clone()).chain(predicate.memberships().map(|(_, index)| index.registry.table.clone()))
-    }).collect()
+    predicates.flat_map(Predicate::selected_tables).collect()
 }
 
 async fn open_typed_sections<'a>(
@@ -316,22 +315,47 @@ fn read_roots(head: &CapturedHead, queries: &[Query], placed: &[TableRef]) -> Op
     (!roots.is_empty()).then_some(roots)
 }
 
-/// The table OIDs and placement windows addressed by a typed request.
-pub(crate) fn certificate_selection(head: &CapturedHead, queries: &[Query]) -> rtdb_history::certificate::Selection {
+/// Resolves each original query against the catalog held by the answer.
+pub(crate) fn certificate_bindings(
+    head: &CapturedHead, queries: &[Query], cut: Cut,
+) -> Result<Vec<rtdb_typed::read::ReadBinding>> {
+    use rtdb_typed::read::ReadBinding;
     use rtdb_value::cell::CellRange;
-    let names = selection_tables(queries.iter().map(|query| &query.predicate));
-    let tables: Vec<_> = names.iter().map(TableName::table_ref).collect();
-    let placed: Vec<_> = tables.iter().filter(|table| !head.row_iids(table).class().is_home()).cloned().collect();
-    let windows = if queries.iter().any(|query| query.predicate.has_membership() || !query.predicate.families.is_empty()) {
-        vec![CellRange::ALL]
-    } else {
-        read_roots(head, queries, &placed).map_or_else(
-            || vec![CellRange::ALL],
-            |places| places.into_iter().filter_map(Place::cells).collect(),
-        )
-    };
-    let tables = tables.iter().filter_map(|table| head.state().snapshot().table_entry(table).map(|entry| entry.oid)).collect();
-    rtdb_history::certificate::Selection { tables, windows }
+
+    let meta = &head.fold().meta;
+    let snapshot = head.state().snapshot();
+    let required = || Anomaly::from_code(rtdb_shard::CERTIFICATE_REQUIRED,
+        "The selected table identity is unavailable at the certified cut")
+        .with_context("cut", cut.basis.position().into());
+    queries.iter().map(|query| {
+        let predicate = &query.predicate;
+        let tables = predicate.selected_tables().into_iter().map(|name| {
+            let table = name.table_ref();
+            // The live catalog can reuse a name under a fresh OID after a drop.
+            // Certify its entry only where retained definitions establish it at this cut.
+            if meta.definition_changed_between(&table, cut.basis.version(), meta.head().basis) {
+                return Err(required());
+            }
+            let entry = snapshot.table_entry(&table).ok_or_else(required)?;
+            Ok((name, entry.oid))
+        }).collect::<Result<_>>()?;
+        let iids = head.row_iids(&predicate.table.table_ref());
+        let windows = if predicate.has_membership() || !predicate.families.is_empty() {
+            vec![CellRange::ALL]
+        } else if iids.class().is_home() {
+            if predicate.table.is_legal_hold() && read::query_unit(query).is_some() {
+                return Err(required());
+            }
+            Vec::new()
+        } else if predicate.every_place() {
+            vec![CellRange::ALL]
+        } else {
+            predicate.places.iter().map(|place| {
+                iids.place(&EntityId::Binary(place.clone())).cells().ok_or_else(required)
+            }).collect::<Result<BTreeSet<_>>>()?.into_iter().collect()
+        };
+        Ok(ReadBinding { tables, windows })
+    }).collect()
 }
 
 struct DurableSections<'a> {
