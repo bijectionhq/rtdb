@@ -4729,6 +4729,14 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: scale limits rev 3 §7.1 R104 RC-K11 G1/G2, SHARD-v2 §1 and R60 §2 H1–H5, §4 A2, P1 §4, R87 X0 CUT-T, `placed-registered-roots`.
 - mutation-controls: select a root from a storage listing; skip matching the owner database or catalog digest; publish a Home root or trim an owner before registering; admit a restore whose physical predecessor differs; reopen an unregistered replacement during successor deadline composition.
 
+## Custody tenancy owner routing
+
+- status: todo
+- files: `rust/crates/fold-persisted/src/snapshot/snapshot.rs`, `rust/crates/tx/src/typed/{placer,spread}.rs`, `rust/crates/tx/src/publication.rs`, `spec/shard.allium`.
+- obligation: Submit reach, Stage scope and protected attachments agree with the qualified Place cell at the deciding cut, and explicit guard places use the same family prefix.
+- maps-to: custody tenancy §A.1 SL1, §R5.2 SL2′, SHARD-v2 §4 X1–X2.
+- mutation-controls: Omit the namespace from Submit reach, attach a staged unit at an ordinary row coordinate, or ignore the exact part scope.
+
 ## Custody tenancy co-location
 
 - status: todo

@@ -22,7 +22,7 @@ use rtdb_fold_persisted::{history::ShardPlacement, snapshot::Snapshot};
 use rtdb_typed::{model::TableName, submit::{Guard, Mutation, Submit}};
 use rtdb_value::{cell::Cell, id::{KEY_PLACE_COLUMN, Place, PlacementClass}};
 
-use super::placer::{cell_in, place_in};
+use super::placer::{cell_for_key, cell_in, family_place, place_in};
 
 /// The places a typed submission reaches.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -144,6 +144,7 @@ pub fn reach(snapshot: &Snapshot, submit: &Submit) -> Reach {
         return Reach::default();
     }
     let keys = snapshot.lineage_keys();
+    let namespace = |table: &TableName| snapshot.tenancy_namespace(&table.table_ref());
     let gating = submit.all_ops().any(|op| matches!(op,
         Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::PrepareIndex { .. } | Mutation::ExpireIndexStage(_) | Mutation::DropTable { .. }));
     let erasing = submit.all_ops().any(|op| matches!(op, Mutation::Erase(_)));
@@ -153,7 +154,7 @@ pub fn reach(snapshot: &Snapshot, submit: &Submit) -> Reach {
         mixed_global: can_commit_global(submit), erasing,
     };
     let place_of = |places: &mut BTreeSet<Place>, table: &TableName, place: &[u8]| {
-        places.insert(place_in(keys, &class(table), place));
+        places.insert(family_place(keys, &class(table), namespace(table), place));
     };
     let bound_parent = |bound: &rtdb_typed::submit::BoundGroup| {
         let table = rtdb_typed::bound::bounds_table().table;
@@ -175,8 +176,10 @@ pub fn reach(snapshot: &Snapshot, submit: &Submit) -> Reach {
         match rtdb_value::place::split_key(&key) {
             Some((place, _)) => {
                 place_of(&mut reach.places, &table, place);
-                let located = place_in(keys, &class(&table), place);
-                reach.cells.insert(cell_in(keys, &table.table_ref(), located, &key));
+                match cell_for_key(keys, &class(&table), namespace(&table), &table.table_ref(), &key) {
+                    Ok(cell) => { reach.cells.insert(cell); }
+                    Err(_) => reach.open = true,
+                }
             }
             None => reach.open = true,
         }

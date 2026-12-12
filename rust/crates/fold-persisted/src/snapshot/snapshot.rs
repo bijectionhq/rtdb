@@ -161,6 +161,16 @@ impl Snapshot {
     /// `table`'s placement class (SHARD-v1 §7): `Home` unless a committed write declared it placed.
     pub fn placement(&self, table: &TableRef) -> &rtdb_value::id::PlacementClass { self.visible.table_catalog.placement(table) }
 
+    /// The member-coordinate qualifier at this snapshot's capped cut.
+    pub fn tenancy_namespace(&self, table: &TableRef) -> Option<rtdb_typed::fence::FenceNamespace> {
+        let history = self.mask_history.as_ref()?;
+        let head = history.head().basis;
+        let cut = self.visible.position_cap.map_or(head, |cap| {
+            rtdb_value::coord::Cut::new(head.database_id(), cap.min(head.version()).0)
+        });
+        history.index().tenancy_namespace(table, cut)
+    }
+
     /// Whether a committed write declared any table placed.
     pub fn has_placed_tables(&self) -> bool { self.visible.table_catalog.has_placed() }
 

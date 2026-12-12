@@ -15155,7 +15155,7 @@ class ShellTests(unittest.TestCase):
             ("a publication manifest binds the cell range independently of the part name",
              "        digest.update(key.cell.encode());\n", ""),
             ("each staged row address must lie within the claimed cell range",
-             "!scope.contains(crate::typed::placer::cell_in(keys, &table, place, &key))", "false"),
+             "!scope.contains(cell)", "false"),
             ("Publish rechecks every opened part's cell range before preparing settlement",
              "            part.validate_publish_cell(snapshot, address.cell, &placements).map_err(|_| moved())?;\n", ""),
             ("publication commands use the ordered after-cut actor queue",
@@ -15405,11 +15405,11 @@ class ShellTests(unittest.TestCase):
              "let anchor = UnitAnchorKey::of(&unit).map_err(|_| PartError::UnitIdTooShort)?;",
              "let anchor = UnitAnchorKey::of(b\"shared unit\").map_err(|_| PartError::UnitIdTooShort)?;"),
             ("Stage registrations are opaque digests at exact cells",
-             "let cell = crate::typed::placer::cell_in(keys, &table, place, &key);", "let cell = place.anchor_cell();"),
+             "let cell = crate::typed::placer::cell_for_key(keys, class, snapshot.tenancy_namespace(&table), &table, &key)", "let cell = crate::typed::placer::cell_for_key(keys, class, None, &table, &key)"),
             ("Stage registers newly carried units in both arms and condition creates",
              "self.primary.iter().chain(&self.on_false)", "self.primary.iter()"),
             ("Stage registers newly carried units in both arms and condition creates",
-             "Mutation::Put { table, row } => collect(table, &row.place, &row.id, &row.units),",
+             "Mutation::Put { table, row } => collect(table, &row.place, &row.id, &row.units)?,",
              "Mutation::Put { .. } => {},"),
             ("Stage registers newly carried units in both arms and condition creates",
              "let mut attached = row.units.clone();", "let mut attached = BTreeSet::new();"),
@@ -15421,7 +15421,7 @@ class ShellTests(unittest.TestCase):
              "bindings.iter().map(|binding| binding.intent.unit())",
              "bindings.iter().take(1).map(|binding| binding.intent.unit())"),
             ("Stage registers newly carried units in both arms and condition creates",
-             "        for add in self.condition_adds() {\n            collect(&add.table, &add.place, &add.id, &add.units_on_create);\n        }\n", ""),
+             "        for add in self.condition_adds() {\n            collect(&add.table, &add.place, &add.id, &add.units_on_create)?;\n        }\n", ""),
             ("Stage registers newly carried units in both arms and condition creates",
              "if self.carries_erasure() {", "if false {"),
         ):
@@ -16830,8 +16830,8 @@ class ShellTests(unittest.TestCase):
             (f"the one placer locates a logical place by the placement class of its table, as the lineage places a SQL locality value ({v})",
              "keys.place_of(class, &EntityId::Binary(name.to_vec()))", ("Place::Home", "keys.place_of(&PlacementClass::Home, &EntityId::Binary(name.to_vec()))")),
             (f"the declared placement of a table is read from the head's catalog ({v})",
-             "place_in(snapshot.lineage_keys(), snapshot.placement(table), name)",
-             ("place_in(snapshot.lineage_keys(), &PlacementClass::Home, name)",)),
+             "family_place(snapshot.lineage_keys(), snapshot.placement(table), snapshot.tenancy_namespace(table), name)",
+             ("family_place(snapshot.lineage_keys(), &PlacementClass::Home, None, name)",)),
             ("a SQL row's place key is empty at Home and otherwise the typed handle of the locality value its iid is keyed by (SHARD-v2 one SQL place key)",
              "locality_value(table, class, id, document)?.map_or_else(Vec::new, |locality| locality.handle_bytes())",
              ("locality_value(table, class, id, document)?.map_or_else(Vec::new, |_| Vec::new())",
@@ -26593,6 +26593,19 @@ class ShellTests(unittest.TestCase):
             "placement.slice != proto::table_def::place_by::Slice::Row as i32 || placement.tenancy_namespace.is_some()",
             ("false", "placement.slice != proto::table_def::place_by::Slice::Row as i32"),
         )
+
+    def test_sliced_routing_uses_the_qualified_cells(self):
+        for law, original, mutant in (
+            ('SL1 Submit predicts the qualified owner cell',
+             'cell_for_key(keys, &class(&table), namespace(&table), &table.table_ref(), &key)', 'cell_for_key(keys, &class(&table), None, &table.table_ref(), &key)'),
+            ('SL2 explicit guards use the namespace family prefix',
+             'places.insert(family_place(keys, &class(table), namespace(table), place));', 'places.insert(place_in(keys, &class(table), place));'),
+            ('SL1 Stage attaches at the same qualified cell its scope tests',
+             'cell_for_key(keys, class, snapshot.tenancy_namespace(&table), &table, &key)', 'cell_for_key(keys, class, None, &table, &key)'),
+            ('SL1 Stage requires the exact qualified cell to lie within its scope',
+             'if !scope.contains(cell) {', 'if false {'),
+        ):
+            self.check_rejected_replacements("sliced-places", law, original, (mutant,))
 
     def test_sliced_place_primitives(self):
         for law, original, mutants in (

@@ -28,7 +28,7 @@
       ],
       "require": {
         "the one placer locates a logical place by the placement class of its table, as the lineage places a SQL locality value (SHARD-v2 typed place_by)": "pub\\s+fn\\s+place_in\\(keys:\\s+&LineageKeys,\\s+class:\\s+&PlacementClass,\\s+name:\\s+&\\[u8\\]\\)\\s+->\\s+Place\\s+\\{\\s+keys\\.place_of\\(class,\\s+&EntityId::Binary\\(name\\.to_vec\\(\\)\\)\\)\\s+\\}",
-        "the declared placement of a table is read from the head's catalog (SHARD-v2 typed place_by)": "place_in\\(snapshot\\.lineage_keys\\(\\),\\s+snapshot\\.placement\\(table\\),\\s+name\\)"
+        "the declared placement of a table is read from the head's catalog (SHARD-v2 typed place_by)": "family_place\\(snapshot\\.lineage_keys\\(\\),\\s+snapshot\\.placement\\(table\\),\\s+snapshot\\.tenancy_namespace\\(table\\),\\s+name\\)"
       }
     },
     {

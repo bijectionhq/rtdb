@@ -307,28 +307,30 @@ impl Part {
         let mut units: BTreeMap<_, BTreeSet<_>> = BTreeMap::new();
         let mut binding_proposals = BTreeSet::new();
         let mut collect = |table: &TableName, name: &[u8], id: &[u8], attached: &BTreeSet<Vec<u8>>| {
-            if attached.is_empty() { return; }
+            if attached.is_empty() { return Ok(()); }
             let table = table.table_ref();
-            let place = crate::typed::placer::place_in(keys, stage_class(snapshot, scope, &table, &placed), name);
             let key = rtdb_value::place::row_key(name, id);
-            let cell = crate::typed::placer::cell_in(keys, &table, place, &key);
+            let class = stage_class(snapshot, scope, &table, &placed);
+            let cell = crate::typed::placer::cell_for_key(keys, class, snapshot.tenancy_namespace(&table), &table, &key)
+                .map_err(|_| PartError::InvalidEncoding)?;
             for unit in attached { units.entry(unit.clone()).or_default().insert(cell); }
+            Ok(())
         };
         for op in self.ops() {
             match op {
-                Mutation::Put { table, row } => collect(table, &row.place, &row.id, &row.units),
+                Mutation::Put { table, row } => collect(table, &row.place, &row.id, &row.units)?,
                 Mutation::PutBound { table, row, bindings } => {
                     let mut attached = row.units.clone();
                     attached.extend(sealed_proposals(bindings).map(BoundUnit::bytes));
                     binding_proposals.extend(sealed_proposals(bindings));
-                    collect(table, &row.place, &row.id, &attached);
+                    collect(table, &row.place, &row.id, &attached)?;
                 }
-                Mutation::Add(add) => collect(&add.table, &add.place, &add.id, &add.units_on_create),
+                Mutation::Add(add) => collect(&add.table, &add.place, &add.id, &add.units_on_create)?,
                 _ => {}
             }
         }
         for add in self.condition_adds() {
-            collect(&add.table, &add.place, &add.id, &add.units_on_create);
+            collect(&add.table, &add.place, &add.id, &add.units_on_create)?;
         }
         let attachments = units.into_iter().map(|(unit, cells)| {
             let anchor = UnitAnchorKey::of(&unit).map_err(|_| PartError::UnitIdTooShort)?;
@@ -360,9 +362,10 @@ impl Part {
         let keys = snapshot.lineage_keys();
         for (table, key) in rtdb_typed::submit::row_addresses(ops, adds) {
             let table = table.table_ref();
-            let (place, _) = rtdb_value::place::split_key(&key).ok_or(PartError::InvalidEncoding)?;
-            let place = crate::typed::placer::place_in(keys, class(&table), place);
-            if !scope.contains(crate::typed::placer::cell_in(keys, &table, place, &key)) {
+            rtdb_value::place::split_key(&key).ok_or(PartError::InvalidEncoding)?;
+            let cell = crate::typed::placer::cell_for_key(keys, class(&table), snapshot.tenancy_namespace(&table), &table, &key)
+                .map_err(|_| PartError::InvalidEncoding)?;
+            if !scope.contains(cell) {
                 return Err(PartError::CellMismatch);
             }
         }

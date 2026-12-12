@@ -43,10 +43,30 @@ pub fn place_in(keys: &LineageKeys, class: &PlacementClass, name: &[u8]) -> Plac
 pub fn declared_place(head: &HeadState, table: &TableRef, name: &[u8]) -> Place {
     let snapshot = head.snapshot();
     if rtdb_typed::model::typed_table(&table.schema, &table.table) {
-        place_in(snapshot.lineage_keys(), snapshot.placement(table), name)
+        family_place(snapshot.lineage_keys(), snapshot.placement(table), snapshot.tenancy_namespace(table), name)
     } else {
         sql_place(snapshot.lineage_keys(), snapshot.placement(table), name)
     }
+}
+
+/// The prefix of a declared typed place, including the namespace for a sliced family.
+pub(crate) fn family_place(keys: &LineageKeys, class: &PlacementClass, namespace: Option<FenceNamespace>, name: &[u8]) -> Place {
+    match namespace {
+        Some(namespace) => Place::At(keys.slice_place(class.group(), &namespace.0, rtdb_value::place::family_of(name))),
+        None => place_in(keys, class, name),
+    }
+}
+
+/// The cell of a typed storage key under an explicitly chosen placement declaration.
+pub(crate) fn cell_for_key(
+    keys: &LineageKeys, class: &PlacementClass, namespace: Option<FenceNamespace>, table: &TableRef, key: &[u8],
+) -> Result<Cell> {
+    if let Some(namespace) = namespace {
+        let (iid, _) = sliced_address(keys, class, namespace, table, key)?;
+        return Ok(Cell::At(iid.cell()));
+    }
+    let Some((name, _)) = rtdb_value::place::split_key(key) else { return Ok(Cell::Home); };
+    Ok(cell_in(keys, table, place_in(keys, class, name), key))
 }
 
 /// The declared row coordinate within its physical place.
@@ -76,8 +96,13 @@ pub fn cell_in(keys: &LineageKeys, table: &TableRef, place: Place, key: &[u8]) -
 /// The cell of the typed row stored at `key` of `table` under `head`'s catalog: [`declared_place`] of its key's place, and its
 /// coordinate. A key that names no place lies at `Home`. A derived entry of the row lies at this cell too.
 pub fn declared_cell(head: &HeadState, table: &TableRef, key: &[u8]) -> Cell {
+    let snapshot = head.snapshot();
+    if let Some(namespace) = snapshot.tenancy_namespace(table) {
+        return cell_for_key(snapshot.lineage_keys(), snapshot.placement(table), Some(namespace), table, key)
+            .unwrap_or(Cell::Home);
+    }
     match rtdb_value::place::split_key(key) {
-        Some((name, _)) => cell_in(head.snapshot().lineage_keys(), table, declared_place(head, table, name), key),
+        Some((name, _)) => cell_in(snapshot.lineage_keys(), table, declared_place(head, table, name), key),
         None => Cell::Home,
     }
 }
@@ -144,6 +169,9 @@ impl Locator {
     /// The cell of the row stored at `key` of `table`, at the place this placer gives its key's logical place: the cell its
     /// derived entries lie at too (SHARD-v2 R57 §1). A key that names no place lies at `Home`.
     pub fn cell(&self, table: &TableRef, key: &[u8]) -> Cell {
+        if self.head.snapshot().tenancy_namespace(table).is_some() {
+            return declared_cell(&self.head, table, key);
+        }
         match rtdb_value::place::split_key(key) {
             Some((name, _)) => cell_in(self.head.snapshot().lineage_keys(), table, self.place(table, name), key),
             None => Cell::Home,
@@ -312,6 +340,23 @@ mod tests {
         let expected = Cell::in_place(Place::At(keys.slice_place("", &[5; 32], b"custody")), 0xdead_beef);
         let Cell::At(cell) = expected else { unreachable!() };
         assert_eq!(place_row(&head, &table, &key)?, (expected, ShardId::HOME));
+        assert_eq!(declared_cell(&head, &table.table_ref(), &key), expected);
+        assert_eq!(Locator::new(head.clone(), declared_place).cell(&table.table_ref(), &key), expected);
+        assert_eq!(declared_place(&head, &table.table_ref(), b"custody\0deadbeef"), expected.place());
+        let put = rtdb_typed::submit::Mutation::Put {
+            table: table.clone(),
+            row: rtdb_typed::submit::PutRow {
+                place: b"custody\0deadbeef~member".to_vec(), id: b"unwritten".to_vec(),
+                columns: Default::default(), units: Default::default(), valid_from: None, valid_to: None, expires: None,
+            },
+        };
+        let submit = rtdb_typed::submit::Submit {
+            database_id: [0; 32], retry_key: vec![1; 16], guards: vec![], ops: vec![put.clone()], alternative: None, within: None,
+        };
+        assert_eq!(crate::typed::spread::reach(head.snapshot(), &submit).cells(), &std::collections::BTreeSet::from([expected]));
+        let part = crate::publication::Part::new(vec![], vec![put], None).unwrap();
+        assert!(part.validate_stage(head.snapshot(), crate::publication::PartCell::at(expected)).is_ok());
+        assert!(part.validate_stage(head.snapshot(), crate::publication::PartCell::at(Cell::At(cell - 1))).is_err());
         let moved = head.meta.fold_shard_record(&ShardRecord::Place {
             places: vec![PlaceRange::Cells { start: cell.to_be_bytes(), end: cell.checked_add(1).map(u64::to_be_bytes) }],
             shard: ShardId(1), epoch: 1, seat: None,

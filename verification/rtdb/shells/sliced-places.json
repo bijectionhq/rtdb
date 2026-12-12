@@ -180,6 +180,38 @@
         "SL1 malformed member coordinates keep their public typed refusal": "Kind::Incorrect\\(IncorrectKind::SliceCoordinateMalformed\\) => Reason::SliceCoordinateMalformed\\(Empty \\{\\}\\),",
         "SL3 IID collisions keep their public typed refusal": "Kind::Conflict\\(ConflictKind::IidCollision\\) => Reason::IidCollision\\(Empty \\{\\}\\),"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/typed/spread.rs"
+      ],
+      "require": {
+        "SL1 Submit predicts the qualified owner cell": "cell_for_key\\(keys, \\&class\\(\\&table\\), namespace\\(\\&table\\), \\&table\\.table_ref\\(\\), \\&key\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/typed/spread.rs"
+      ],
+      "require": {
+        "SL2 explicit guards use the namespace family prefix": "places\\.insert\\(family_place\\(keys, \\&class\\(table\\), namespace\\(table\\), place\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/publication.rs"
+      ],
+      "require": {
+        "SL1 Stage attaches at the same qualified cell its scope tests": "cell_for_key\\(keys, class, snapshot\\.tenancy_namespace\\(\\&table\\), \\&table, \\&key\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/publication.rs"
+      ],
+      "require": {
+        "SL1 Stage requires the exact qualified cell to lie within its scope": "if !scope\\.contains\\(cell\\) \\{"
+      }
     }
   ]
 }

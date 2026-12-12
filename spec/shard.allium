@@ -1248,6 +1248,9 @@ entity DPrimeCopyAppend {
 -- The sliced row IID uses that prefix, its member coordinate and the first eight bytes of its keyed row digest.
 -- The remaining 24 bytes of the same keyed row digest give its key check.
 -- The Place RPC locates a sliced row's cell from its retained declaration even when the row has no versions.
+-- Submit routing and Stage scope admission use the same qualified cell as the Place RPC.
+-- An explicit guard place uses its declared namespace's family prefix.
+-- Stage checks the cell of each part arm and records protected attachments at that cell.
 -- A keyed row change or exact-erase route of a sliced table signs its member coordinate from the declaration at the written cut.
 -- A placed exact row erasure carries both signed positions in the share for the erased row's cell at the decision version.
 -- Each position preserves the cell, original owner, and marker admission of its table.
