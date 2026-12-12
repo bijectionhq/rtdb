@@ -4,8 +4,8 @@ The native worker-stack witness consumes a prebuilt manifest from the artifact
 owner. Its fields are revision, target (rtdb-host:statement), case, system and
 machine (Python platform names), executable (beside or below the manifest),
 and sha256. The executable runs in a disposable directory.
-Named Cargo cases consume artifacts produced by verification/build_native.py.
-Use --native-cargo-case to run selected Cargo evidence without starting provers.
+Named Rust cases consume artifacts produced by verification/build_native.py.
+Use --native-cargo-case to replay a selected case without starting provers.
 """
 
 import argparse
@@ -21,7 +21,7 @@ import subprocess
 import tarfile
 import tempfile
 
-from native_cases import CASES as CARGO_CASES
+from native_cases import CASES as NATIVE_CASES
 from rtdb.gate import gate_result
 
 
@@ -736,10 +736,10 @@ def prepare_residence_projector(args, scratch):
     return [args.lean, "--run", str(source / launcher)]
 
 
-def replay_cargo_cases(args, scratch, names):
+def replay_native_cases(args, scratch, names):
     bundle = args.native_cargo_artifacts.resolve(strict=True)
     for name in names:
-        case = CARGO_CASES[name]
+        case = NATIVE_CASES[name]
         manifest_path = (bundle / f"{name}.json").resolve(strict=True)
         if not manifest_path.is_relative_to(bundle):
             raise ValueError(f"{name}: manifest must be within its artifact directory")
@@ -770,40 +770,6 @@ def replay_cargo_cases(args, scratch, names):
         print(f"{name}: observed the declared outcome")
 
 
-def replay_rank_witness(args, scratch):
-    test = "tests::a_rounded_frequency_reversal_still_has_a_conservative_window_bound"
-    path = Path("rust/crates/text/src/score/weights.rs")
-    for mutated in (False, True):
-        case = "rust-rank-unpadded" if mutated else "rust-rank-baseline"
-        directory = scratch / case
-        source = clone_file(path, directory)
-        executable = (directory / "rtdb-text-bm25-tests").resolve()
-        if mutated:
-            replace_once(source, " * (1.0 + 16.0 * f64::EPSILON)", "")
-        # The BM25 weights module uses only std, so the unchanged source compiles on its own.
-        built = run_case(
-            ["rustc", "--edition=2024", "--test", str(source), "-o", str(executable)],
-            directory, args.evidence, f"{case}-build",
-        )
-        if built.returncode:
-            raise ValueError(f"{case}: Rust witness failed to compile")
-        checked = run_case(
-            [str(executable), "--exact", test],
-            directory, args.evidence, case,
-        )
-        if mutated:
-            if (
-                checked.returncode != 101
-                or f"{test} ... FAILED" not in checked.stdout
-                or "rounded score exceeds its window bound" not in checked.stdout
-                or "0 passed; 1 failed" not in checked.stdout
-            ):
-                raise ValueError(f"{case}: expected one failed window bound assertion")
-        elif checked.returncode or "1 passed; 0 failed" not in checked.stdout:
-            raise ValueError(f"{case}: expected one passing window bound assertion")
-        print(f"{case}: {'negative control rejected' if mutated else 'production witness passes'}")
-
-
 def main():
     cases = registered_cases()
     tools = {case["tool"] for case in cases}
@@ -819,8 +785,8 @@ def main():
     parser.add_argument("--openjml")
     native = parser.add_mutually_exclusive_group()
     native.add_argument("--native-replay", action="store_true")
-    native.add_argument("--native-cargo-case", choices=CARGO_CASES, action="append")
-    parser.add_argument("--native-cargo-artifacts", type=Path, help="directory of pinned Cargo case manifests")
+    native.add_argument("--native-cargo-case", choices=NATIVE_CASES, action="append")
+    parser.add_argument("--native-cargo-artifacts", type=Path, help="directory of pinned Rust case manifests")
     parser.add_argument("--worker-stack-artifact", type=Path, help="pinned prebuilt statement test artifact manifest")
     parser.add_argument("--evidence", type=Path)
     listing = parser.add_mutually_exclusive_group()
@@ -841,7 +807,7 @@ def main():
     if args.worker_stack_artifact is not None and not args.native_replay:
         parser.error("--worker-stack-artifact requires --native-replay")
     if bool(args.native_replay or args.native_cargo_case) != (args.native_cargo_artifacts is not None):
-        parser.error("selecting native Cargo cases and supplying --native-cargo-artifacts are both required")
+        parser.error("selecting native Rust cases and supplying --native-cargo-artifacts are both required")
     args.revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     if args.native_cargo_case:
         if args.evidence is None:
@@ -851,7 +817,7 @@ def main():
         args.evidence = args.evidence.resolve()
         args.evidence.mkdir(parents=True, exist_ok=False)
         with tempfile.TemporaryDirectory(prefix="rtdb-native-evidence-") as scratch:
-            replay_cargo_cases(args, Path(scratch), dict.fromkeys(args.native_cargo_case))
+            replay_native_cases(args, Path(scratch), dict.fromkeys(args.native_cargo_case))
         return
     required = {"verus", "z3", "evidence"} | tools & {"lean", "tlc"}
     if "residence" in tools:
@@ -988,8 +954,7 @@ def main():
         verify_registered(args, directory, cases, "smt")
         verify_rank_cutoff_order(args, directory)
         if args.native_replay:
-            replay_rank_witness(args, directory)
-            replay_cargo_cases(args, directory, CARGO_CASES)
+            replay_native_cases(args, directory, NATIVE_CASES)
 
 
 if __name__ == "__main__":

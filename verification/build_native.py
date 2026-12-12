@@ -17,6 +17,28 @@ from native_cases import CASES
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def build_cargo(case, source, target):
+    selector = ["--lib"] if case.target == "lib" else ["--test", case.target]
+    features = ["--features", ",".join(case.features)] if case.features else []
+    completed = subprocess.run(
+        ["cargo", "test", "--locked", "--no-run", "--message-format=json",
+         "-p", case.package, *selector, *features],
+        cwd=source, text=True, stdout=subprocess.PIPE, check=True, timeout=3600,
+        env=os.environ | {
+            "CARGO_TARGET_DIR": str(target),
+            "CARGO_PROFILE_DEV_DEBUG": "0",
+            "CARGO_PROFILE_TEST_DEBUG": "0",
+            "CARGO_INCREMENTAL": "0",
+        },
+    )
+    artifacts = [json.loads(line) for line in completed.stdout.splitlines() if line.startswith("{")]
+    binaries = [artifact for artifact in artifacts if artifact.get("reason") == "compiler-artifact"
+                and artifact["profile"]["test"] and artifact.get("executable")]
+    if len(binaries) != 1:
+        raise ValueError(f"{case.name}: expected exactly one matching test executable")
+    return Path(binaries[0]["executable"])
+
+
 def build_case(case, revision, source, target, destination):
     mutation = case.mutation
     if mutation:
@@ -28,27 +50,17 @@ def build_case(case, revision, source, target, destination):
             raise ValueError(f"{case.name}: the mutation must bind one occurrence in {file}")
         path.write_text(content.replace(before, after, 1))
     try:
-        selector = ["--lib"] if case.target == "lib" else ["--test", case.target]
-        features = ["--features", ",".join(case.features)] if case.features else []
-        completed = subprocess.run(
-            ["cargo", "test", "--locked", "--no-run", "--message-format=json",
-             "-p", case.package, *selector, *features],
-            cwd=source, text=True, stdout=subprocess.PIPE, check=True, timeout=3600,
-            env=os.environ | {
-                "CARGO_TARGET_DIR": str(target),
-                "CARGO_PROFILE_DEV_DEBUG": "0",
-                "CARGO_PROFILE_TEST_DEBUG": "0",
-                "CARGO_INCREMENTAL": "0",
-            },
-        )
-        artifacts = [json.loads(line) for line in completed.stdout.splitlines() if line.startswith("{")]
-        binaries = [artifact for artifact in artifacts if artifact.get("reason") == "compiler-artifact"
-                    and artifact["profile"]["test"] and artifact.get("executable")]
-        if len(binaries) != 1:
-            raise ValueError(f"{case.name}: expected exactly one matching test executable")
-
+        if case.standalone is None:
+            built = build_cargo(case, source, target)
+        else:
+            target.mkdir(exist_ok=True)
+            built = target / case.name
+            subprocess.run(
+                ["rustc", "--edition=2024", "--test", str(source / case.standalone), "-o", str(built)],
+                cwd=source, check=True, timeout=3600,
+            )
         executable = destination / case.name
-        shutil.copyfile(binaries[0]["executable"], executable)
+        shutil.copyfile(built, executable)
         with executable.open("rb") as handle:
             digest = hashlib.file_digest(handle, "sha256").hexdigest()
         manifest = {

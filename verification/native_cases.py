@@ -1,4 +1,4 @@
-"""Named Cargo witnesses and the source controls their artifacts must bind."""
+"""Named Rust witnesses and the source controls their artifacts must bind."""
 
 from dataclasses import dataclass
 from hashlib import sha256
@@ -15,9 +15,11 @@ class Case:
     features: tuple[str, ...] = ()
     mutation: tuple[str, str, str] | None = None
     failure: str | None = None
+    standalone: str | None = None
 
     def identity(self, revision, system, machine):
-        recipe = json.dumps(vars(self), sort_keys=True, separators=(",", ":")).encode()
+        fields = {key: value for key, value in vars(self).items() if key != "standalone" or value is not None}
+        recipe = json.dumps(fields, sort_keys=True, separators=(",", ":")).encode()
         return {
             "revision": revision,
             "system": system,
@@ -53,6 +55,8 @@ COMPLETE = "four_iid_parts_promote_together_and_garbage_deletion_keeps_watermark
 CLOCK_PREDECESSOR = "(head.basis.position() > 0).then_some(head.system_time.0)"
 CLOCK_ASSIGNMENT = f"""                {CLOCK_PREDECESSOR},
                 crate::system_time::TimeReq::Observed(now.0),"""
+RANK_WITNESS = "rust/crates/text/src/score/weights.rs"
+RANK_TEST = "tests::a_rounded_frequency_reversal_still_has_a_conservative_window_bound"
 CASES = {case.name: case for case in (
     Case("rust-generated-trace", "rtdb-fold-core", "visibility",
          ("the_production_resolver_agrees_with_the_reference_trace",)),
@@ -97,9 +101,13 @@ CASES = {case.name: case for case in (
              "system_to > event.system_from && event.valid_time.lower() != valid_from",
              "same-time resolution changed the winning command"),
         )),
+    Case("rust-rank-baseline", "rtdb-text", "weights", (RANK_TEST,), standalone=RANK_WITNESS),
+    Case("rust-rank-unpadded", "rtdb-text", "weights", (RANK_TEST,), standalone=RANK_WITNESS,
+         mutation=(RANK_WITNESS, " * (1.0 + 16.0 * f64::EPSILON)", ""),
+         failure="rounded score exceeds its window bound"),
     Case("rust-azure-blob-baseline", "rtdb-azure", "lib"),
     Case("rust-azure-blocklist-precondition", "rtdb-azure", "lib",
-         ("azure_open_refuses_missing_container_and_handles_staged_blocklist_and_abort",),
+         ("blob_store::tests::azure_open_refuses_missing_container_and_handles_staged_blocklist_and_abort",),
          mutation=("rust/crates/azure/src/blob_store.rs",
                    '&[("if-none-match", "*"), ("content-type", "application/xml")]',
                    '&[("content-type", "application/xml")]'),
