@@ -108,6 +108,9 @@ fn mutations(
             Some(Op::ConfirmFences(wire)) => {
                 super::fences::confirm(wire)?;
             }
+            Some(Op::SetTenancy(wire)) => {
+                super::tenancy::set_tenancy(wire)?;
+            }
             Some(Op::SetGlobal(wire)) => {
                 super::global_key(&wire.key)?;
             }

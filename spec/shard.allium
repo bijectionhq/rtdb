@@ -1351,6 +1351,9 @@ entity CertifiedOwnerPage {
 -- The tenancy and its owner epoch come from the nested cut certificate and step 3′ before the page advances the verified state.
 -- The complete-through of a straddling span is the minimum over its certified owner windows.
 
+-- The additive SetTenancy mutation carries the existing R84 lineage issuance and derives the retained participant and decision digests from the received bytes.
+-- Until the ordered tenancy writer is available, a submit arm carrying this operation is refused without appending.
+
 -- Custody tenancy §R4.1 (PO-1 through PO-3): the lazy edit is part of an owner transaction and travels beside the record in its placed share.
 -- Checkpoints retain the ordered editions above the history floor and the edition in force at the floor.
 -- A fork or loss successor inherits the edition at the selected cut with its original seating identity and admits both lazy families in its own genesis.

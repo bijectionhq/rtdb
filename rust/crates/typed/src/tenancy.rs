@@ -56,6 +56,15 @@ pub struct TenancySeat {
     pub claims_required: bool,
 }
 
+/// A submit operand before its ordered incarnation, namespace, lineage and compare-and-replace checks.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SetTenancy {
+    pub table: crate::model::TableName,
+    pub family: Vec<u8>,
+    pub edit: SeatEdit,
+    pub issued_under: Option<FenceIssuer>,
+}
+
 /// An edit of one sliced family. The union of the seats and vacancies is the affected range set.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SeatEdit {

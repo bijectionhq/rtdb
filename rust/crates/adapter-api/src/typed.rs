@@ -24,6 +24,7 @@ pub mod duty;
 pub mod escrow;
 pub mod fences;
 pub mod purge;
+pub mod tenancy;
 mod retention;
 mod answer;
 mod encode;

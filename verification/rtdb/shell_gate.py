@@ -16481,6 +16481,17 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("tenancy", law, original, (mutant,))
 
+    def test_tenancy_mutation_reads_the_issuer_and_hashed_edit_before_activation(self):
+        for law, original, mutant in (
+            ("the seat edit operand hashes participant and decision bytes before retention",
+             "decision: digest(&wire.decision)", "decision: [0; 32]"),
+            ("the seat edit operand reuses the R84 issuer decoder",
+             "wire.issued_under.as_ref().map(|issuer| fences::issuer(Some(issuer))).transpose()?", "None"),
+            ("an inactive tenancy edit refuses the entire submit arm",
+             "Some(Op::SetTenancy(_)) => Err(DataSubmitError::TenancyUnavailable),", "Some(Op::SetTenancy(_)) => Ok(ignored),"),
+        ):
+            self.check_rejected_replacements("tenancy", law, original, (mutant,))
+
     def test_tenancy_decisions_bind_spans_claims_and_the_ordered_stamp_floor(self):
         for law, original, mutants in (
             ('SP1′ the seat change replaces the exact predecessor spans and takes its tenure from the commit',

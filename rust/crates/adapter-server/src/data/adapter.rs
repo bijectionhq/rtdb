@@ -757,6 +757,7 @@ impl WriteCall {
         let basis_generation = order.basis;
         let mut transaction = order.transaction.map_err(|error| match error {
             DataSubmitError::RequiresOrderedControl => Reason::Unsupported(proto::refusal::Unsupported { feature: "ordered-control".into() }),
+            DataSubmitError::TenancyUnavailable => Reason::Unsupported(proto::refusal::Unsupported { feature: "tenancy".into() }),
             DataSubmitError::EnvelopeExceeded => Reason::AppendEnvelopeExceeded(proto::Empty {}),
             DataSubmitError::UnitIdTooShort => Reason::UnitIdTooShort(proto::Empty {}),
             DataSubmitError::Malformed(_) => Reason::IncompleteHistory(proto::Empty {}),

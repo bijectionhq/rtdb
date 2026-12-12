@@ -24,6 +24,7 @@ pub enum DataSubmitError {
     Malformed(Status),
     EnvelopeExceeded,
     RequiresOrderedControl,
+    TenancyUnavailable,
     UnitIdTooShort,
 }
 
@@ -766,6 +767,7 @@ fn lower_mutations(
                 key: typed_wire::global_key(&change.key)?,
                 value_digest: change.value_digest.as_ref().try_into().map_err(|_| invalid_request_status("invalid global value digest"))?,
             }),
+            Some(Op::SetTenancy(_)) => Err(DataSubmitError::TenancyUnavailable),
             Some(Op::Floor(_)) => Err(DataSubmitError::RequiresOrderedControl),
             None => Err(invalid_request_status("missing adapter mutation").into()),
         })
@@ -776,6 +778,12 @@ fn lower_mutations(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_inactive_set_tenancy_refuses_the_whole_arm() {
+        let mutations = [proto::Mutation { op: Some(proto::mutation::Op::SetTenancy(proto::SetTenancy::default())) }];
+        assert!(matches!(lower_mutations(&mutations, &Default::default()), Err(DataSubmitError::TenancyUnavailable)));
+    }
 
     #[test]
     fn ordered_binding_wire_requires_exact_proposals_and_keeps_closed_opaque() {

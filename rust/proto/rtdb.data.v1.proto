@@ -1162,7 +1162,32 @@ message Mutation {
     Guard observe = 21;
     // Requires typed.ordered-unit-binding-proposals.
     PutBound put_bound = 22;
+    SetTenancy set_tenancy = 23;
   }
+}
+
+message SetTenancy {
+  Table table = 1;
+  bytes family = 2;
+  repeated TenancyCas replaced = 3;
+  repeated TenancySeat seats = 4;
+  repeated CoordinateRange vacate = 5;
+  // The 32-byte decision value, hashed again by RTDB before retention.
+  bytes decision = 6;
+  // Required at judgement against the ordered stamp floor. The request names its incarnation separately.
+  Lineage issued_under = 7;
+}
+
+message TenancyCas {
+  CoordinateRange range = 1;
+  bytes participant = 2;
+  uint64 tenure = 3;
+}
+
+message TenancySeat {
+  CoordinateRange range = 1;
+  bytes participant = 2;
+  bool claims_required = 3;
 }
 
 message BoundedAddGroup {

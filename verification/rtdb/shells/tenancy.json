@@ -59,6 +59,23 @@
       "require": {
         "SP6′ D prime rewinds tenancy at its preserved cut": "next\\.index_mut\\(\\)\\.tenancy\\.rewind\\(rtdb_value::coord::Version\\(cut\\)\\);\\s*next\\.index_mut\\(\\)\\.lineage\\.record_restore"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-api/src/typed/tenancy.rs"
+      ],
+      "require": {
+        "the seat edit operand hashes participant and decision bytes before retention": "participant: participant\\(&old\\.participant\\)\\?,[\\s\\S]*?participant: participant\\(&seat\\.participant\\)\\?,[\\s\\S]*?SeatEdit \\{ replaced, seats, vacate, decision: digest\\(&wire\\.decision\\) \\}",
+        "the seat edit operand reuses the R84 issuer decoder": "let issued_under = wire\\.issued_under\\.as_ref\\(\\)\\.map\\(\\|issuer\\| fences::issuer\\(Some\\(issuer\\)\\)\\)\\.transpose\\(\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/protocol/native.rs"
+      ],
+      "require": {
+        "an inactive tenancy edit refuses the entire submit arm": "Some\\(Op::SetTenancy\\(_\\)\\) => Err\\(DataSubmitError::TenancyUnavailable\\),"
+      }
     }
   ]
 }
