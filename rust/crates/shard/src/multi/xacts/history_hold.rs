@@ -3,10 +3,10 @@
 use std::{collections::BTreeSet, sync::Arc};
 
 use logkeeper_contract::Lsn;
-use rtdb_format::log_record::{Record, shard::{CopyKind, ShardId, ShardRecord}};
+use rtdb_format::log_record::{Record, shard::{CopyKind, HoldSpec, ShardId, ShardRecord}};
 use rtdb_fold_persisted::{history::RaisedFloor, sections::HistoryPin};
-use rtdb_history::history_pin::HistoryPinState;
-use rtdb_value::{coord::Version, error::{Anomaly, Result}, timestamp::Timestamp};
+use rtdb_history::{history_pin::HistoryPinState, mark_fold::UndoneLeaf};
+use rtdb_value::{coord::Version, error::{Anomaly, Result}, schema::{Framed, Schema}, timestamp::Timestamp};
 use rtdb_writer::read_pins::{ReadPin, ReadPins};
 
 use crate::{CommittedFrame, owner::reads::fresh::{require_retained, retired_below}};
@@ -25,7 +25,40 @@ pub(crate) struct HoldRetention<'a> {
 pub(crate) struct PendingHistoryHold {
     hold: UnsettledHold,
     pin: ReadPin,
-    requested: HistoryPin,
+    requested: HoldRequest,
+}
+
+enum HoldRequest {
+    Preparing(HistoryPin),
+    Recovered(HoldSpec),
+}
+
+impl HoldRetention<'_> {
+    fn pin(self, cut: Version, time: Timestamp) -> Result<ReadPin> {
+        require_retained(cut, self.retained)?;
+        retired_below(self.raised, cut)?;
+        if self.raised.is_some_and(|floor| time < floor.time) {
+            return Err(Anomaly::from_code(rtdb_writer::errors::CUT_RETIRED, "The owner retired the time named by the history hold"));
+        }
+        Ok(self.pins.pin(cut, time))
+    }
+}
+
+impl HoldRequest {
+    fn at_terminal(&self, sections: &[Framed]) -> Result<HistoryPin> {
+        let spec = match self {
+            Self::Preparing(requested) => return Ok(requested.clone()),
+            Self::Recovered(spec) => spec,
+        };
+        let mut history_pins = sections.iter().filter(|section| section.family() == HistoryPin::NAME);
+        let requested: Option<HistoryPin> = history_pins.next().map(|section| section.decode()).transpose()?;
+        requested.filter(|requested| {
+            history_pins.next().is_none()
+                && requested.name == spec.name && requested.time == spec.time.0
+                && requested.after.is_none_or(|cut| cut == spec.cut)
+        }).ok_or_else(|| Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED,
+            "The committed history-hold terminal must name the pin recovered from Held"))
+    }
 }
 
 impl PendingHistoryHold {
@@ -40,13 +73,19 @@ impl PendingHistoryHold {
             return Err(Anomaly::from_code(crate::errors::TOPOLOGY_INVALID,
                 "A provisional history hold must pin its requested cursor"));
         }
-        require_retained(cut, local.retained)?;
-        retired_below(local.raised, cut)?;
-        let time = Timestamp(requested.time);
-        if local.raised.is_some_and(|floor| time < floor.time) {
-            return Err(Anomaly::from_code(rtdb_writer::errors::CUT_RETIRED, "The owner retired the time named by the history hold"));
-        }
-        Ok(Some(Self { hold, pin: local.pins.pin(cut, time), requested }))
+        let pin = local.pin(cut, Timestamp(requested.time))?;
+        Ok(Some(Self { hold, pin, requested: HoldRequest::Preparing(requested) }))
+    }
+
+    /// Re-establishes the seat's provisional pin using only its own installed data prefix.
+    pub(crate) fn recover(
+        owner: ShardId, frames: &[CommittedFrame], undone: &[UndoneLeaf], local: HoldRetention<'_>,
+    ) -> Result<Option<Self>> {
+        let Some((hold, Some(spec))) = UnsettledHold::recover_with_spec(owner, frames, undone)? else {
+            return Ok(None);
+        };
+        let pin = local.pin(spec.cut, spec.time)?;
+        Ok(Some(Self { hold, pin, requested: HoldRequest::Recovered(spec.clone()) }))
     }
 
     /// The caller supplies the terminal on this owner's authenticated data stream and its folded prefix.
@@ -67,15 +106,21 @@ impl PendingHistoryHold {
             return Err((self, Anomaly::from_code(rtdb_writer::errors::INCOMPLETE,
                 "The owner must fold the history-hold terminal before releasing its provisional pin")));
         }
-        if matches!(kind, CopyKind::Xact { .. }) && !installed(&self.requested.name).is_some_and(|pin| {
-            pin.time == Timestamp(self.requested.time)
-                && pin.expires.0 >= self.requested.expires
-                && pin.at == Some(self.requested.original_at.unwrap_or(self.hold.v).0)
-                && pin.after == self.requested.after.map(|at| at.0)
-                && pin.cursor_started == self.requested.cursor_started.map(Timestamp)
-        }) {
-            return Err((self, Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED,
-                "The committed history-hold terminal must install its retention pin")));
+        if let CopyKind::Xact { sections, .. } = kind {
+            let requested = match self.requested.at_terminal(sections) {
+                Ok(requested) => requested,
+                Err(error) => return Err((self, error)),
+            };
+            if !installed(&requested.name).is_some_and(|pin| {
+                pin.time == Timestamp(requested.time)
+                    && pin.expires.0 >= requested.expires
+                    && pin.at == Some(requested.original_at.unwrap_or(self.hold.v).0)
+                    && pin.after == requested.after.map(|at| at.0)
+                    && pin.cursor_started == requested.cursor_started.map(Timestamp)
+            }) {
+                return Err((self, Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED,
+                    "The committed history-hold terminal must install its retention pin")));
+            }
         }
         drop(self.pin);
         Ok(())
@@ -105,6 +150,38 @@ mod tests {
 
     fn terminal(v: u64, at: u64, kind: CopyKind) -> CommittedFrame {
         CommittedFrame::record(Version(at), Lsn(3), Record::Shard(ShardRecord::Copy { v, kind }))
+    }
+
+    #[test]
+    fn r90_successor_pins_from_held_and_checks_its_terminal_before_releasing() -> Result<()> {
+        let pins = Arc::new(ReadPins::default());
+        let local = || HoldRetention { retained: CUT, raised: None, pins: &pins };
+        let held = hold();
+        let held = CommittedFrame::record(held.slots.held_at, Lsn(1), Record::Shard(ShardRecord::Held {
+            v: held.v.0, coordinator: held.coordinator, coordinator_epoch: held.coordinator_epoch,
+            transaction: held.transaction, terminal_at: held.slots.terminal_at.0, terminal_time: held.terminal_time,
+            hold: Some(HoldSpec { name: requested().name, cut: CUT, time: TIME, selection: vec![3] }),
+        }));
+        let pending = PendingHistoryHold::recover(OWNER, std::slice::from_ref(&held), &[], local())?.unwrap();
+        assert_eq!((pins.floor(), pins.floor_time()), (Some(CUT), Some(TIME)));
+
+        let mut wrong = requested();
+        wrong.after = Some(Version(CUT.0 + 1));
+        let copy = |pin: &HistoryPin| -> Result<_> {
+            Ok(terminal(9, 14, CopyKind::Xact { share: Vec::new(), sections: vec![Framed::encode(pin)?.into_untyped()] }))
+        };
+        let (pending, refused) = pending.finish_after_fold(&copy(&wrong)?, Lsn(3), |_| None).unwrap_err();
+        assert_eq!(refused.code, rtdb_log::errors::LOG_CORRUPTED);
+        assert_eq!(pins.floor(), Some(CUT));
+
+        let pin = requested();
+        let section = Framed::encode(&pin)?.into_untyped();
+        let folded = rtdb_fold_persisted::history::DbHead::genesis([1; 16]).fold_control(&section, hold().v.0)?;
+        let copy = copy(&pin)?;
+        assert!(pending.finish_after_fold(&copy, Lsn(3), |name| folded.pin(name)).is_ok());
+        assert_eq!(pins.floor(), None);
+        assert!(PendingHistoryHold::recover(OWNER, &[held, copy], &[], local())?.is_none());
+        Ok(())
     }
 
     #[test]

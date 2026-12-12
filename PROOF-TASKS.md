@@ -5751,3 +5751,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: The successor retention guard waits for the full predecessor TTL with monotonic clock-rate drift and the scheduling margin. The reader bounds the lease by request-send time even if a reply is delayed.
 - maps-to: R87 §2.5 and X.35.3, `reseat-lease-wait`, `NoRetentionWhilePredecessorMayRead`, `ReaderMeasuresFromSend`.
 - mutation-controls: trim at install, omit the rate factor or scheduling margin, count validity from receipt, renew a predecessor lease in a new epoch.
+
+### R90 X6′ restore the provisional pin from the owner's authenticated data
+
+- status: todo
+- files: `rust/crates/shard/src/multi/xacts/{held,history_hold}.rs`, `verification/tla/OwnerHoldSpec.tla`, `spec/shard.allium`.
+- obligation: Before admitting retention, recover the original time and cut from the Held kept on the owner's installed prefix. Release only after the authenticated terminal folds and a committed terminal installs the matching pin.
+- maps-to: R87 §4 H-scope, X6′ and X.35.2, `successor-repins-hold`, `RecoveryPreservesCut`.
+- mutation-controls: trim before re-pinning, recover only from the coordinator, re-pin at the decision slot, accept a different cursor or an ambiguous terminal, omit the held specification.

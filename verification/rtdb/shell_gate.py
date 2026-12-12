@@ -28613,26 +28613,41 @@ class ShellTests(unittest.TestCase):
     def test_r90_history_hold_requires_coverage_and_fold_before_unpin(self):
         shell = "scoped-history-hold-pin"
         for law, original, mutant in (
-            ("Only a covered holder pins after both floor checks",
+            ("Only a covered holder can prepare a pin",
              "|| !covered.contains(&owner)", "|| false"),
-            ("Only a covered holder pins after both floor checks",
-             "retired_below(local.raised, cut)?;", ""),
-            ("Only a covered holder pins after both floor checks",
+            ("Both preparation and recovery check retained version and time before pinning",
+             "retired_below(self.raised, cut)?;", ""),
+            ("Both preparation and recovery check retained version and time before pinning",
              "|floor| time < floor.time", "|_| false"),
             ("One matching terminal at or above the reserved slot must fold before the pin releases",
              "if *v == self.hold.v.0 && terminal.version >= self.hold.slots.terminal_at", "if *v == self.hold.v.0"),
             ("One matching terminal at or above the reserved slot must fold before the pin releases",
              "terminal.lsn > folded_through", "terminal.lsn > Lsn(0)"),
             ("Commit replaces the memory pin only after the requested durable pin exists",
-             "&& !installed(&self.requested.name).is_some_and", "&& installed(&self.requested.name).is_some_and"),
+             "if !installed(&requested.name).is_some_and", "if installed(&requested.name).is_some_and"),
             ("Commit replaces the memory pin only after the requested durable pin exists",
-             "&& pin.after == self.requested.after.map(|at| at.0)", ""),
+             "&& pin.after == requested.after.map(|at| at.0)", ""),
             ("Commit replaces the memory pin only after the requested durable pin exists",
-             "self.requested.original_at.unwrap_or(self.hold.v).0", "terminal.version.0"),
+             "requested.original_at.unwrap_or(self.hold.v).0", "terminal.version.0"),
             ("A provisional cursor hold pins the cut its terminal will retain",
              "requested.after.is_some_and(|after| after != cut)", "false"),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
+
+    def test_r90_successor_recovers_the_pin_before_admitting_retention(self):
+        for law, original, mutant in (
+            ("The successor re-pins the time and cut from its own installed Held before returning the token",
+             "UnsettledHold::recover_with_spec(owner, frames, undone)?", "recover_from_coordinator()?"),
+            ("The successor re-pins the time and cut from its own installed Held before returning the token",
+             "local.pin(spec.cut, spec.time)?", "local.pin(hold.v, hold.terminal_time)?"),
+            ("The recovered pin needs exactly one matching HistoryPin on a committed terminal",
+             "requested.after.is_none_or(|cut| cut == spec.cut)", "true"),
+            ("The recovered pin needs exactly one matching HistoryPin on a committed terminal",
+             "history_pins.next().is_none()", "true"),
+            ("The installed Held contributes its own specification",
+             "}, hold.as_ref()));", "}, None));"),
+        ):
+            self.check_rejected_replacements("successor-repins-hold", law, original, (mutant,))
 
     def test_r87_xact_take_layout_uses_ordered_holder_slots(self):
         shell = "xact-take-layout"
@@ -29438,7 +29453,7 @@ class ShellTests(unittest.TestCase):
             ("One owner stream holds at most one unresolved Held",
              "if open.is_some() {", ("if false {",)),
             ("Only a terminal of the same transaction at or above its slot clears the hold",
-             "open.filter(|hold| hold.v.0 == *v)", ("open",)),
+             "open.filter(|(hold, _)| hold.v.0 == *v)", ("open",)),
             ("Only a terminal of the same transaction at or above its slot clears the hold",
              "if frame.version < hold.slots.terminal_at {", ("if false {",)),
             ("Recovery consults durable undo by transaction version",

@@ -2420,3 +2420,9 @@ entity PendingOwnerHistoryHold {
 -- R87 R90 X.35.2 carries a history hold's exact name, cut and selection on the owner's Held and on its Xact share.
 -- An owner can recover the specification from its retained Held while the coordinator has no decision.
 -- MOVED (cutover-scan-classifies-kind-absent, xact-void-reader): guard and Void roles cannot carry a history hold specification.
+
+-- R90 X6' re-establishes the seat's provisional cut and time from its own outstanding Held before retention admission.
+-- A recovered pin remains until the matching terminal folds.
+-- A committed terminal carries the matching HistoryPin, including the same cursor for a cursor hold.
+-- MOVED (recovered-xact-hold): the authenticated recovery identity and terminal checks bind to the Held and HoldSpec pair.
+-- MOVED (scoped-history-hold-pin): fresh and recovered pins use the same floor checks.
