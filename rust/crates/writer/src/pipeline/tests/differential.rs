@@ -34,13 +34,18 @@ use std::sync::atomic::{AtomicI64, Ordering};
 use logkeeper_contract::Lsn;
 use rtdb_history::frame_header::{ContinuingTime, FrameHeader};
 use rtdb_tx::transact::{Cell, Effects, Row, RowEffect, GuardedWrite, Window};
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, Code, FaultKind, Kind, Result};
 use rtdb_value::id::{EntityId, TableRef};
 use rtdb_value::ordered::StructFields;
 use rtdb_value::timestamp::Timestamp;
 use rtdb_value::value::Value;
 use serde_json::{Value as Json, json};
 use uuid::Uuid;
+
+const FIXTURE_MALFORMED: Code = Code::new("rtdb.shard-testkit/fixture-malformed", Kind::Fault(FaultKind::Internal));
+const FIXTURE_MISSING: Code = Code::new("rtdb.shard-testkit/fixture-missing", Kind::Fault(FaultKind::Internal));
+const JSON: Code = Code::new("rtdb.shard-testkit/json", Kind::Fault(FaultKind::Internal));
+const UNSTABLE: Code = Code::new("rtdb.shard-testkit/unstable", Kind::Fault(FaultKind::Internal));
 
 /// The last build before the SHARD changes, the parent of `f5fd092042` (SHARD-v1 F1): golden fixtures are captured on a
 /// checkout of this commit.
@@ -205,7 +210,7 @@ pub fn normalize_unit(name: &str) -> String {
     }
 }
 
-/// Where the golden fixtures live: `rust/crates/shard/tests/fixtures/shard-n1`, one `<workload>.json` each.
+/// Where the golden fixtures live: `rust/crates/writer/tests/fixtures/shard-n1`, one `<workload>.json` each.
 pub fn fixture_dir() -> PathBuf {
     PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/shard-n1"))
 }
@@ -214,12 +219,12 @@ pub fn fixture_dir() -> PathBuf {
 pub fn load(workload: &str) -> Result<Json> {
     let path = fixture_dir().join(format!("{workload}.json"));
     let text = std::fs::read_to_string(&path)
-        .map_err(|error| Anomaly::from_code(crate::errors::testkit::FIXTURE_MISSING, format!("{}: {error}", path.display())))?;
-    serde_json::from_str(&text).map_err(|error| Anomaly::from_code(crate::errors::testkit::FIXTURE_MALFORMED, format!("{}: {error}", path.display())))
+        .map_err(|error| Anomaly::from_code(FIXTURE_MISSING, format!("{}: {error}", path.display())))?;
+    serde_json::from_str(&text).map_err(|error| Anomaly::from_code(FIXTURE_MALFORMED, format!("{}: {error}", path.display())))
 }
 
 fn json_error(error: serde_json::Error) -> Anomaly {
-    Anomaly::from_code(crate::errors::testkit::JSON, error.to_string())
+    Anomaly::from_code(JSON, error.to_string())
 }
 
 const CELL_LIMITS: rtdb_log::CellLimits = rtdb_log::CellLimits::from_quiet_ms(100, 64 << 20, 1 << 20);
@@ -336,7 +341,7 @@ impl DifferentialCell {
     }
 
     async fn writer(&self, db_id: Uuid, node: u8) -> rtdb_writer::WriterHandle {
-        rtdb_writer::WriterHandle::fixture(self.logs.writer(db_id, node).await.unwrap())
+        rtdb_writer::WriterHandle::new(self.logs.writer(db_id, node).await.unwrap())
     }
 }
 
@@ -553,7 +558,7 @@ pub async fn capture_stable(workload: &Workload) -> Result<Json> {
     for _ in 0..RUNS {
         runs.push(capture(workload).await?);
     }
-    stabilise(&runs).map_err(|error| Anomaly::from_code(crate::errors::testkit::UNSTABLE, format!("{}: {error}", workload.name)))
+    stabilise(&runs).map_err(|error| Anomaly::from_code(UNSTABLE, format!("{}: {error}", workload.name)))
 }
 
 fn field<'a>(value: &'a Json, name: &str) -> &'a Json {

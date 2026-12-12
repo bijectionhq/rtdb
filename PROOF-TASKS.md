@@ -3810,7 +3810,7 @@ Model reseal as replacement by an injective generation unit and prove that closi
 ## R87 step 1a placed-only descriptor boundary
 
 - status: todo
-- files: `verification/rtdb/shells/placed-only-descriptors-frozen.json`, `rust/crates/fold-persisted/src/catalog/roots.rs`, `rust/crates/shard/src/owner/tests/differential.rs`.
+- files: `verification/rtdb/shells/placed-only-descriptors-frozen.json`, `rust/crates/fold-persisted/src/catalog/roots.rs`, `rust/crates/writer/src/pipeline/tests/differential.rs`.
 - obligation: Preserve the admitted family set and generated SchemaIds of a never-placed open, including the full import closure of TxBatch.
   Every frame of a never-placed database is free of placed-only sections and their admissions.
 - maps-to: Placed-only encoding PO-1, NOTE-final §9, `spec/shard.allium`, the existing N=1 frame golden.

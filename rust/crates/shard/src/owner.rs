@@ -9,6 +9,3 @@ pub(crate) mod reply;
 pub(crate) mod port;
 pub(crate) mod reads;
 pub(crate) mod writer;
-
-#[cfg(test)]
-mod tests;

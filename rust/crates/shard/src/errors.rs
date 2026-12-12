@@ -161,10 +161,6 @@ pub mod testkit {
 
     pub const CLAIM: Code = Code::new("rtdb.shard-testkit/claim", Kind::Incorrect(IncorrectKind::Invalid));
     pub const DECLARE: Code = Code::new("rtdb.shard-testkit/declare", Kind::Fault(FaultKind::Internal));
-    pub const FIXTURE_MALFORMED: Code = Code::new("rtdb.shard-testkit/fixture-malformed", Kind::Fault(FaultKind::Internal));
-    pub const FIXTURE_MISSING: Code = Code::new("rtdb.shard-testkit/fixture-missing", Kind::Fault(FaultKind::Internal));
-    pub const JSON: Code = Code::new("rtdb.shard-testkit/json", Kind::Fault(FaultKind::Internal));
     pub const PORT: Code = Code::new("rtdb.shard-testkit/port", Kind::Fault(FaultKind::Internal));
-    pub const UNSTABLE: Code = Code::new("rtdb.shard-testkit/unstable", Kind::Fault(FaultKind::Internal));
     pub const VERSION_UNMAPPED: Code = Code::new("rtdb.shard-testkit/version-unmapped", Kind::Fault(FaultKind::Internal));
 }

@@ -35,7 +35,7 @@
 //!     cargo test -p rtdb-testkit --test capture_n1 -- --ignored --nocapture
 //! ```
 //!
-//! The workloads below are a copy of `rtdb_writer::multi::shard::model::differential::WORKLOADS`; the comparison checks that the
+//! The workloads below are a copy of `rtdb_writer::pipeline::tests::differential::WORKLOADS`; the comparison checks that the
 //! recorded request streams agree, so a drift between the copies fails it. Each fixture records, per workload: the
 //! request stream; every committed frame's log position, kind, recorded time, opened plaintext and keyring unit name
 //! (`log-records/{db}/{lsn:016x}` in this build); every store unit's name and opened plaintext; and the build's

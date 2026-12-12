@@ -65,8 +65,6 @@ rust/crates/shard/src/lane.rs	rust/crates/shard/src/owner/reply.rs	owner
 rust/crates/shard/src/lib.rs	rust/crates/shard/src/lib.rs	root
 rust/crates/shard/src/marks.rs	rust/crates/shard/src/multi/marks.rs	multi
 rust/crates/shard/src/model.rs	rust/crates/shard/src/multi/tests/model.rs	multi
-rust/crates/shard/src/model/differential.rs	rust/crates/shard/src/owner/tests/differential.rs	owner
-rust/crates/shard/src/model/differential_tests.rs	rust/crates/shard/src/owner/tests/differential/tests.rs	owner
 rust/crates/shard/src/model/history.rs	rust/crates/shard/src/multi/tests/model/history.rs	multi
 rust/crates/shard/src/model/laws.rs	rust/crates/shard/src/multi/tests/model/laws.rs	multi
 rust/crates/shard/src/model/matrix.rs	rust/crates/shard/src/multi/tests/model/matrix.rs	multi
