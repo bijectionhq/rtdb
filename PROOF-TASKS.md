@@ -5340,3 +5340,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: R87 X.28 Z8, `cutover-open-finishes-after-crash`, `WriteRequiresCompletedCutover`, `RootPublication`.
 - mutation-controls: IgnoreRoots, IgnoreFloor, IgnorePin, SkipIdleOwner, release the pause before completion.
 - shell classifications: MOVED — the checked-open completion law also binds the writer boot path. LOST — none.
+
+### R87 Z8 peer front precedes runtime installation
+
+- status: todo
+- files: `rust/crates/shard/src/multi/sharded.rs`, `verification/rtdb/shells/shard-remote-run.json`.
+- obligation: A resumed peer can send its root before the client runtime allows its first write.
+- maps-to: R87 X.28 Z8, SHARD-v2 R4, `shard-remote-run`.
+- mutation-controls: skip the eager front, install the runtime before finishing the checked cutover.
+- shell classifications: MOVED — `shard-remote-run` follows checked cutover completion between front startup and runtime installation. LOST — none.
