@@ -270,6 +270,26 @@ impl CompiledReplacement {
         Ok(Self { program, template })
     }
 
+    /// Compiles a replacement after admitting the optional call arguments.
+    pub fn for_call(
+        pattern: &str, replacement: &str, tail: &[&rtdb_value::value::Value], allocation: &AllocationScope,
+    ) -> Result<Self> {
+        let flags = match tail {
+            [] => "",
+            [rtdb_value::value::Value::Utf8(flags)] => flags,
+            _ => return Err(Anomaly::from_code(crate::errors::UNSUPPORTED_CALL_OPTION,
+                "REGEXP_REPLACE does not support a start position or occurrence")),
+        };
+        Self::compile(pattern, replacement, flags, Some(allocation)).map_err(|error| {
+            if error.code == crate::errors::INVALID_PATTERN {
+                Anomaly::from_code(crate::errors::ILLEGAL_ARGUMENT_EXCEPTION,
+                    error.message.as_deref().unwrap_or("Invalid REGEXP_REPLACE pattern"))
+            } else {
+                error
+            }
+        })
+    }
+
     pub fn replace(&self, text: &str, allocation: Option<&AllocationScope>) -> Result<String> {
         self.program.replace_all(text, &self.template, allocation)
     }

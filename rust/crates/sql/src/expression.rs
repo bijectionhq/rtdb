@@ -541,7 +541,9 @@ impl ExpressionBinder<'_, '_> {
                     .enumerate()
                     .map(|(index, arg)| match arg {
                         ast::CallArg::Expr(expr) => {
-                            if scalar.is(B::DateTrunc) && index == 0 {
+                            if scalar.is(B::RegexpReplace) && index > 0 {
+                                regexp_replace_literal(expr, index, args.len())
+                            } else if scalar.is(B::DateTrunc) && index == 0 {
                                 Ok(Expr::Literal(Value::Utf8(trunc_field(expr)?)))
                             } else {
                                 let demand = if !can_reach
@@ -1155,7 +1157,10 @@ impl ScalarName {
                         Err(error("RANGE_BINS requires a stride, period and optional origin"))
                     }
                 }
-                B::PeriodOverlaps | B::RegexpReplace => Ok(()),
+                B::RegexpReplace if !(3..=6).contains(&count) => {
+                    Err(grammar_rejected("REGEXP_REPLACE argument count"))
+                }
+                B::PeriodOverlaps => Ok(()),
                 B::Coalesce if count == 0 => Err(grammar_rejected("COALESCE with no arguments")),
                 B::Concat | B::Str | B::Least | B::Greatest if count == 0 => {
                     Err(error(format!("Function {name} arity mismatch: expected at least 1 argument")))
@@ -1457,6 +1462,28 @@ pub(crate) fn comparison(op: BinaryOp, left: Expr, right: Expr) -> Expr {
     Expr::binary(op,
         cast_comparison_literal(left, right_target.as_ref()),
         cast_comparison_literal(right, left_target.as_ref()))
+}
+
+fn regexp_replace_literal(expr: &ast::Expr, index: usize, arity: usize) -> Result<Expr> {
+    use ast::{ExprKind, Literal, UnaryOp};
+    let (expr, negative) = match &expr.kind {
+        ExprKind::Unary { op: UnaryOp::Minus, expr } => (expr.as_ref(), true),
+        _ => (expr, false),
+    };
+    if !negative && (index <= 2 || index + 1 == arity && arity != 5)
+        && let ExprKind::Literal(Literal::String(text)) = &expr.kind
+    {
+        return Ok(Expr::Literal(Value::Utf8(text.clone())));
+    }
+    if index > 2 && index < 5
+        && let ExprKind::Literal(Literal::Number(number)) = &expr.kind
+        && let Ok(value) = number.parse::<i128>()
+        && let Some(signed) = if negative { value.checked_neg() } else { Some(value) }
+        && let Ok(value) = i64::try_from(signed)
+    {
+        return Ok(Expr::Literal(Value::I64(value)));
+    }
+    Err(grammar_rejected("REGEXP_REPLACE requires literal pattern, replacement, position and flags"))
 }
 
 fn nullif(mut args: Vec<Expr>) -> Result<Expr> {

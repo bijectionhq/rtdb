@@ -84,7 +84,7 @@ fn fold_node(
         }
 
         Expr::Call { dispatch, .. }
-            if matches!(dispatch.scalar_id(), rtdb_lang::ScalarId::LikeRegex | rtdb_lang::ScalarId::Greatest | rtdb_lang::ScalarId::Least) =>
+            if matches!(dispatch.scalar_id(), rtdb_lang::ScalarId::LikeRegex | rtdb_lang::ScalarId::RegexpReplace | rtdb_lang::ScalarId::Greatest | rtdb_lang::ScalarId::Least) =>
         {
             Ok(expr.clone())
         }

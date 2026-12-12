@@ -63,6 +63,7 @@ struct Emitter<'a> {
     parameters: &'a BTreeMap<usize, L>,
     outer: &'a [Schema],
     reservation: &'a Arc<MemoryReservation>,
+    memory: &'a Arc<MemoryBudget>,
 }
 
 pub struct EmittedRelation {
@@ -111,7 +112,7 @@ impl EmittedRelation {
         })?;
         let reservation = memory.reserve(bound)?;
         let parameters = parameters.iter().enumerate().map(|(index, ty)| (index, ty.clone())).collect();
-        relation_types(&physical, &Emitter { mode, parameters: &parameters, outer: &[], reservation: &reservation })
+        relation_types(&physical, &Emitter { mode, parameters: &parameters, outer: &[], reservation: &reservation, memory })
     }
 }
 
@@ -354,6 +355,20 @@ fn expression_type_at(expr: &Expr, input: &Schema, emitter: &Emitter<'_>) -> Res
             use rtdb_plan::ScalarId::*;
             let id = dispatch.scalar_id();
             if id == Coalesce { return coalesce_type(args, input, emitter); }
+            if id == RegexpReplace && let [source, Expr::Literal(rtdb_value::value::Value::Utf8(pattern)),
+                Expr::Literal(rtdb_value::value::Value::Utf8(replacement)), tail @ ..] = args.as_slice()
+            {
+                let source = child(source)?;
+                if source == L::Null { return Ok(L::Null); }
+                if !rtdb_lang::TypePattern::Text.matches(&source) {
+                    return Err(invalid(rtdb_lang::errors::FUNCTION_TYPE_MISMATCH, "REGEXP_REPLACE requires text input"));
+                }
+                if let Some(tail) = tail.iter().map(|arg| match arg { Expr::Literal(value) => Some(value), _ => None }).collect::<Option<Vec<_>>>() {
+                    let allocation = rtdb_budget::allocation::AllocationScope::new(emitter.memory)?;
+                    rtdb_lang::regex::CompiledReplacement::for_call(pattern, replacement, &tail, &allocation)?;
+                }
+                return Ok(return_type.clone());
+            }
             let types = args.iter().map(child).collect::<Result<Vec<_>>>()?;
             if matches!(id, NullEq | DistinctFrom | Nullif) && types.len() == 2 {
                 rtdb_plan::validate_equality_types(&types[0], &types[1])?;

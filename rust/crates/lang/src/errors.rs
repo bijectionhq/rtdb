@@ -176,6 +176,10 @@ pub const ILLEGAL_ARGUMENT_EXCEPTION: Code = Code::new(
     "rtdb.lang/illegal-argument-exception",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
+pub const UNSUPPORTED_CALL_OPTION: Code = Code::new(
+    "rtdb.lang/unsupported",
+    Kind::Unsupported(UnsupportedKind::Unsupported),
+);
 pub const INVALID_FLAG: Code = Code::new(
     "rtdb.regex/invalid-flag",
     Kind::Incorrect(IncorrectKind::Invalid),

@@ -439,13 +439,8 @@ fn eval_regexp_replace(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
     else {
         return Err(str_err("REGEXP_REPLACE requires text arguments"));
     };
-    let flags = match args.get(3) {
-        Some(Value::Utf8(f)) => f.as_str(),
-        None => "",
-        _ => return Err(str_err("REGEXP_REPLACE flags must be text")),
-    };
-    let compiled =
-        crate::regex::CompiledReplacement::compile(pat, rep, flags, Some(ctx.allocation))?;
+    let tail: Vec<_> = args[3..].iter().collect();
+    let compiled = crate::regex::CompiledReplacement::for_call(pat, rep, &tail, ctx.allocation)?;
     compiled.replace(text, Some(ctx.allocation)).map(Value::Utf8)
 }
 
@@ -827,19 +822,16 @@ pub fn defs() -> Vec<FunctionDef> {
             id: ScalarId::RegexpReplace,
             names: Nameable::named("regexp_replace"),
             body: Body::Compute(vec![
-                ComputeOverload {
-                    params: Params::fixed([TypePattern::Text, TypePattern::Text, TypePattern::Text]),
-                    result: utf8_nullable(),
-                    kernel: Kernel::Elementwise(eval_regexp_replace),
-                    volatility: Volatility::Immutable,
-                },
-                ComputeOverload {
-                    params: Params::fixed([TypePattern::Text, TypePattern::Text, TypePattern::Text, TypePattern::Text]),
-                    result: utf8_nullable(),
-                    kernel: Kernel::Elementwise(eval_regexp_replace),
-                    volatility: Volatility::Immutable,
-                },
-            ]),
+                Params::fixed([TypePattern::Any, TypePattern::Text, TypePattern::Text]),
+                Params::fixed([TypePattern::Any, TypePattern::Text, TypePattern::Text, TypePattern::Any]),
+                Params::fixed([TypePattern::Any, TypePattern::Text, TypePattern::Text, TypePattern::Int, TypePattern::Int]),
+                Params::fixed([TypePattern::Any, TypePattern::Text, TypePattern::Text, TypePattern::Int, TypePattern::Int, TypePattern::Text]),
+            ].into_iter().map(|params| ComputeOverload {
+                params,
+                result: utf8_nullable(),
+                kernel: Kernel::Elementwise(eval_regexp_replace),
+                volatility: Volatility::Immutable,
+            }).collect()),
         },
         FunctionDef {
             id: ScalarId::DefaultOverlayLength,
