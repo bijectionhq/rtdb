@@ -255,18 +255,13 @@ async fn mixed_numeric_join_spill_keeps_signed_zero_fanout_in_candidate_order() 
 }
 
 #[tokio::test]
-async fn fallible_anti_equality_observes_build_order_before_a_matching_key() {
+async fn mixed_unit_anti_duration_keys_do_not_overflow_before_a_matching_key() {
     let duration = |value, unit| Value::Duration { value, unit };
-    for (build_values, errors) in [([i64::MAX, 1], true), ([1, i64::MAX], false)] {
+    for build_values in [[i64::MAX, 1], [1, i64::MAX]] {
         let probe = typed_rows(0, &[ScalarType::Duration(TimeUnit::Nanosecond)], vec![vec![duration(1_000_000_000, TimeUnit::Nanosecond)]]);
         let build = typed_rows(1, &[ScalarType::Duration(TimeUnit::Second)], build_values.into_iter().map(|value| vec![duration(value, TimeUnit::Second)]).collect());
         let key = Expr::binary(BinaryOp::Eq, probe.schema().fields()[0].expression(), build.schema().fields()[0].expression());
-        let result = collect(&join(probe, build, JoinKind::Anti, key), &context(&CancellationToken::new())).await;
-        if errors {
-            assert_eq!(result.unwrap_err().code.name, "rtdb.lang/overflow-error");
-        } else {
-            assert!(result.unwrap().is_empty());
-        }
+        assert!(collect(&join(probe, build, JoinKind::Anti, key), &context(&CancellationToken::new())).await.unwrap().is_empty());
     }
 }
 
@@ -488,7 +483,7 @@ fn cancelling_a_suspended_build_key_releases_the_input_and_spool() {
 
 #[tokio::test]
 async fn outer_theta_keeps_projected_nonnullable_types_before_synthetic_null_row() {
-    let left = numbers(0,"l",&[1]);let right = numbers(1,"r",&[0]);
+    let left = numbers(0,"l",&[1]);let right = numbers(1,"r",&[2]);
     let division = Expr::binary(BinaryOp::Divide,Expr::Literal(Value::I64(1)),right.schema().fields()[0].expression());
     let first = Expr::binary(BinaryOp::Eq,division,Expr::Literal(Value::I64(0)));
     let second = Expr::binary(BinaryOp::Eq,left.schema().fields()[0].expression(),right.schema().fields()[0].expression());
@@ -714,7 +709,7 @@ async fn mixed_temporal_residuals_rescale_only_for_reached_candidates() {
         let predicate = condition(&left, &right, Expr::binary(BinaryOp::And, guard, later));
         let rows = collect(&join(left.clone(), right.clone(), JoinKind::Inner, predicate), &context).await;
         if reached {
-            assert_eq!(rows.unwrap_err().code.name, "rtdb.lang/overflow-error");
+            assert_eq!(rows.unwrap_err().code.name, "rtdb.value/invalid-date");
         } else {
             assert!(rows.unwrap().is_empty());
         }

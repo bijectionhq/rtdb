@@ -895,9 +895,11 @@ fn join(left: Arc<Relation>, right: Arc<Relation>, kind: JoinKind, condition: Op
     }
     let (push_left, push_right) = match kind {
         JoinKind::Inner | JoinKind::Semi => (true, true),
-        JoinKind::Left | JoinKind::Anti | JoinKind::Single => (false, true),
+        JoinKind::Left | JoinKind::Anti => (false, true),
         JoinKind::Right => (true, false),
-        JoinKind::Full | JoinKind::Cross => (false, false),
+        // A single join stops at its second match. Pushing a predicate into
+        // the build would evaluate rows beyond that decision.
+        JoinKind::Full | JoinKind::Cross | JoinKind::Single => (false, false),
     };
     let (mut left, mut right) = (left, right);
     let mut kept = Vec::new();
