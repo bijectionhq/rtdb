@@ -207,7 +207,7 @@ impl LogShardDatabases {
         Ok(self.reading_logs(database, log).await?.1)
     }
 
-    async fn reading_logs(&self, database: Uuid, log: DatabaseLog) -> Result<(SegmentLog, Arc<dyn HomeLog>)> {
+    pub(in crate::multi) async fn reading_logs(&self, database: Uuid, log: DatabaseLog) -> Result<(SegmentLog, Arc<dyn HomeLog>)> {
         let current = log.head().await.map_err(log_anomaly)?;
         let segment = match &current.value {
             Head::Hot { .. } => current.value.segment().ok_or_else(rtdb_log::no_writer)?,

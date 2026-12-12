@@ -13,8 +13,9 @@ use rtdb_value::{coord::Version, error::Result};
 use rtdb_writer::{WriterCore, erasure::settled_family_cut};
 
 use crate::{
-    CommittedFrame, GlobalRecord, HomeLog, LogShardDatabases, ShardDatabases,
+    CommittedFrame, GlobalRecord, LogShardDatabases,
     multi::{home::ships_to_shards, xacts::held::UnsettledHold},
+    stream_shard,
 };
 
 pub(crate) async fn owner_heads(
@@ -103,17 +104,35 @@ pub(crate) async fn owner_heads(
             return Err(fenced());
         }
         let physical = databases.log_of(stream.database()).await?;
-        let (_, _, through) = settled_family_cut(store, &physical).await?;
-        let observed = physical.observe_head().await.map_err(rtdb_log::log_error)?;
-        let retained = rtdb_log::restorable_floor::RetainedHistory::from_head(&observed.head)
-            .map_err(rtdb_log::log_error)?;
-        if listed.through > through
-            || retained.collected_before > listed.through.0.saturating_add(1)
+        let (held, _, through) = settled_family_cut(store, &physical).await?;
+        let (reader, _) = databases.reading_logs(stream.database(), physical).await?;
+        let seat = reader.seat().ok_or_else(fenced)?;
+        if !held
+            .segment()
+            .is_some_and(|segment| segment.id == seat.segment().id)
+            || listed.through > through
         {
             return Err(fenced());
         }
-        let reader = databases.reader(stream.database()).await?;
-        let mut frames = reader.stream_end_at(shard, Version(0), through).await?;
+        let (floor, retained) = reader
+            .read_retained(through, |at, bytes| reader.decode(at, bytes))
+            .await?;
+        if floor.0 > listed.through.0.saturating_add(1)
+            || (listed.through < through && retained.last().is_none_or(|frame| frame.at != through))
+        {
+            return Err(fenced());
+        }
+        let mut frames = Vec::new();
+        for frame in retained {
+            if stream_shard(frame.entry.coordinates.stream) == Some(shard) {
+                frames.push(CommittedFrame {
+                    version: frame.entry.coordinates.version(frame.at)?,
+                    lsn: frame.at,
+                    record: frame.entry.record,
+                    sections: frame.entry.sections,
+                });
+            }
+        }
         if UnsettledHold::recover(shard, &frames, &[])?.is_some() {
             return Err(fenced());
         }
