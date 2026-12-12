@@ -13,7 +13,10 @@ use rtdb_value::{
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::{changes::{DeclaredReactionKey, KeySelector}, model::{MAX_KEY_BYTES, TableDef, TableName, declared_identifier}};
+use crate::{
+    changes::{DeclaredReactionKey, KeySelector, WriterChangeCursor, lanes::LaneCommit},
+    model::{MAX_KEY_BYTES, TableDef, TableName, declared_identifier},
+};
 
 mod decision;
 pub use decision::{EnrollmentEdit, InterestIndex, ReactionDecision, ReactionRegistry, ReactionSlotEdit};
@@ -254,6 +257,14 @@ pub enum ReactionMutation {
     Enroll(ReactionInterest),
     Withdraw(Uuid),
     Advance { interest: Uuid, place: Vec<u8>, event: Uuid, through: Version },
+    Lane(ReactionLaneMutation),
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub struct ReactionLaneMutation {
+    pub reaction: Uuid,
+    pub place: Vec<u8>,
+    pub commit: LaneCommit<WriterChangeCursor>,
 }
 
 impl ReactionMutation {
@@ -261,6 +272,7 @@ impl ReactionMutation {
         match self {
             Self::Enroll(interest) => interest.id,
             Self::Withdraw(id) | Self::Advance { interest: id, .. } => *id,
+            Self::Lane(lane) => lane.reaction,
         }
     }
 
@@ -270,6 +282,17 @@ impl ReactionMutation {
             Self::Withdraw(id) => !id.is_nil(),
             Self::Advance { interest, place, event, .. } =>
                 !interest.is_nil() && !event.is_nil() && !place.is_empty() && place.len() <= MAX_KEY_BYTES,
+            Self::Lane(edit) => {
+                let guarded = match edit.commit {
+                    LaneCommit::Advance { lane, firing, through } =>
+                        lane.revised_at != Version(0) && !firing.is_nil()
+                            && (through.version() != Version(0) || through.receipt().is_none()),
+                    LaneCommit::Split { lane, at_hash } => lane.revised_at != Version(0) && lane.start < at_hash,
+                    LaneCommit::Merge { left, right } =>
+                        left.start < right.start && left.revised_at != Version(0) && right.revised_at != Version(0),
+                };
+                !edit.reaction.is_nil() && !edit.place.is_empty() && edit.place.len() <= MAX_KEY_BYTES && guarded
+            }
         };
         if !valid {
             return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "Invalid reaction interest, place, or event id"));

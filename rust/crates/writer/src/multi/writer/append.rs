@@ -13,6 +13,7 @@ pub(in crate::multi) struct Append {
     pub(super) head_removals: rtdb_fold_persisted::row_deadlines::RowRemovals,
     pub(super) automatic_expiries: BTreeMap<rtdb_fold_persisted::row_deadlines::ExpiryDeadline, bool>,
     pub(super) reaction_edits: bool,
+    pub(super) reaction_receipts: Option<Arc<rtdb_fold_persisted::history::IndexHead>>,
     /// An earlier automatic deadline armed by the exact acknowledged record.
     pub(super) armed_expiry_micros: Option<i64>,
     pub(in crate::multi) admit_before: Option<Timestamp>,

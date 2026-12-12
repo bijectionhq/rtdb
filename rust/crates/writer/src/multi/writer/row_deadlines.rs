@@ -36,7 +36,7 @@ pub struct DeadlineEdits {
     /// root the append stages over, at the frame's exact record offset.
     owner: Option<OwnerProjection>,
     rewind: Option<ReactionRewind>,
-    lane: Option<OwnerLaneEdit>,
+    lanes: Vec<OwnerLaneEdit>,
     /// The shard whose frame decided them, which a deadline they arm names as its hint (SHARD-v2 R4); `Unsharded` for a
     /// database of one shard.
     target: DueTarget,
@@ -73,6 +73,16 @@ impl DeadlineEdits {
         if let Some(owner) = reactions {
             let decision = owner.decide(&tx, write.reaction_edits)?;
             let keyed = KeyedObservations::of(owner.registry.enrollments(), &decision, &tx, owner.head.snapshot().lineage_keys());
+            for (address, principal, edit) in decision.lane_edits() {
+                if !owner.head.meta.shard_placement().is_absent() { return Err(keyed_custody_unavailable()); }
+                if !owner.can_arm { return Err(timer_unavailable()); }
+                let receipts = write.reaction_receipts.as_ref().ok_or_else(invalid_frame)?;
+                let place_digest = owner.head.snapshot().lineage_keys().change_place(&address.row().table, &edit.place);
+                application = Some(Self::with_reaction_lane(application, OwnerLaneEdit {
+                    address: address.clone(), principal: *principal, commit: edit.commit, at: decision.version(),
+                    place_digest, receipts: Arc::clone(receipts),
+                }));
+            }
             application = Self::with_reactions(application, decision);
             if let Some(keyed) = keyed {
                 application = Some(Self {
@@ -94,7 +104,7 @@ impl DeadlineEdits {
     fn transaction(removals: RowRemovals, edits: Vec<(RowDeadlineEdit, RowDeadlineEdited)>) -> Self {
         Self {
             removals, edits, transition: DeadlineTransition::Transaction, automatic: AutomaticExpiryEdits::default(), reactions: None,
-            owner: None, rewind: None, lane: None, keyed: None, target: DueTarget::Unsharded,
+            owner: None, rewind: None, lanes: Vec::new(), keyed: None, target: DueTarget::Unsharded,
         }
     }
 
@@ -110,7 +120,9 @@ impl DeadlineEdits {
 
     /// Include the lane edit in the same reservation as the transaction's other effects.
     pub fn with_reaction_lane(edits: Option<Self>, lane: OwnerLaneEdit) -> Self {
-        Self { lane: Some(lane), ..edits.unwrap_or_else(|| Self::transaction(RowRemovals::default(), Vec::new())) }
+        let mut edits = edits.unwrap_or_else(|| Self::transaction(RowRemovals::default(), Vec::new()));
+        edits.lanes.push(lane);
+        edits
     }
 
     /// These edits as `shard`'s frame decided them: the deadlines they arm name it as their hint (SHARD-v2 R4).
@@ -164,7 +176,9 @@ impl DeadlineEdits {
             rtdb_format::log_record::Record::Shard(rtdb_format::log_record::shard::ShardRecord::Copy { .. }) => ReactionCustody::Copied,
             _ => ReactionCustody::Decided(guarded.clone()),
         };
-        let edits_registry = reaction_mutations(&tx)?.is_some_and(|(_, ops)| ops.iter().any(|edit| !matches!(edit, ReactionMutation::Advance { .. })));
+        let edits_registry = reaction_mutations(&tx)?.is_some_and(|(_, ops)| ops.iter().any(|edit| {
+            matches!(edit, ReactionMutation::Enroll(_) | ReactionMutation::Withdraw(_))
+        }));
         let owner = OwnerProjection { tx: tx.clone(), keys: keys.clone(), custody, can_arm, edits_registry };
         Ok(Some(Self {
             owner: Some(owner),
@@ -186,7 +200,7 @@ impl DeadlineEdits {
     pub fn without_projection(self) -> Option<Self> {
         let edits = Self { owner: None, ..self };
         (!edits.removals.is_empty() || !edits.edits.is_empty() || !edits.automatic.is_empty() || edits.reactions.is_some()
-            || edits.rewind.is_some() || edits.lane.is_some() || edits.keyed.is_some()).then_some(edits)
+            || edits.rewind.is_some() || !edits.lanes.is_empty() || edits.keyed.is_some()).then_some(edits)
     }
 
     /// The transaction a frame carries: its own, or the share of a cross-shard transaction it folds.
@@ -405,6 +419,7 @@ fn reaction_edits(
                     }
                 }
             }
+            ReactionMutation::Lane(_) => return Err(keyed_custody_unavailable()),
         }
     }
     Ok(())
@@ -570,7 +585,9 @@ impl DeadlineBatch {
     ) -> Result<Option<Self>> {
         let edits = writes.iter().map(|write| DeadlineEdits::from_append(write, restore, reactions, objects.is_some())).collect::<Result<Vec<_>>>()?;
         if objects.is_none() {
-            if edits.iter().flatten().any(|edits| !edits.edits.is_empty() || !edits.automatic.entries.is_empty() || edits.reactions.is_some() || edits.keyed.is_some()) {
+            if edits.iter().flatten().any(|edits| !edits.edits.is_empty() || !edits.automatic.entries.is_empty()
+                || edits.reactions.is_some() || edits.keyed.is_some() || !edits.lanes.is_empty())
+            {
                 return Err(timer_unavailable());
             }
             return Ok(None);
@@ -971,29 +988,31 @@ impl DeadlineEdits {
         } else {
             next
         };
-        let next = self.automatic.stage(index, next).await?;
-        let Some(lane) = &self.lane else { return Ok(next); };
-        let staged = index.stage_reaction_lane(next, &lane.address, lane.principal,
-            lane.commit, lane.at, self.target, |key, successor| {
-                let windows = successor.windows().map(|(range, after)| (range, after.unconsumed()));
-                let newest = lane.receipts.newest_keyed_lane_row_address(&lane.address.row().table, lane.place_digest, key, windows, lane.at);
-                newest.map(|(at, posting)| {
-                    let hash = posting.coordinate(key).ok_or_else(invalid_frame)?;
-                    Ok((hash, WriterChangeCursor::event(at, posting.writer_receipt)))
-                }).transpose()
-            },
-        ).await?;
-        for timer in staged.ended {
-            let row = RowAddress { table: timer.table.clone(), row_key: timer.row_key.clone() };
-            if timers.remove(&(row, timer.role.clone())).is_none() {
-                ended.push(RowDeadlineDue::from(&timer));
+        let mut next = self.automatic.stage(index, next).await?;
+        for lane in &self.lanes {
+            let staged = index.stage_reaction_lane(next, &lane.address, lane.principal,
+                lane.commit, lane.at, self.target, |key, successor| {
+                    let windows = successor.windows().map(|(range, after)| (range, after.unconsumed()));
+                    let newest = lane.receipts.newest_keyed_lane_row_address(&lane.address.row().table, lane.place_digest, key, windows, lane.at);
+                    newest.map(|(at, posting)| {
+                        let hash = posting.coordinate(key).ok_or_else(invalid_frame)?;
+                        Ok((hash, WriterChangeCursor::event(at, posting.writer_receipt)))
+                    }).transpose()
+                },
+            ).await?;
+            for timer in staged.ended {
+                let row = RowAddress { table: timer.table.clone(), row_key: timer.row_key.clone() };
+                if timers.remove(&(row, timer.role.clone())).is_none() {
+                    ended.push(RowDeadlineDue::from(&timer));
+                }
             }
+            for timer in staged.armed {
+                let row = RowAddress { table: timer.table.clone(), row_key: timer.row_key.clone() };
+                timers.insert((row, timer.role.clone()), RowDeadlineDue::from(&timer));
+            }
+            next = staged.roots;
         }
-        for timer in staged.armed {
-            let row = RowAddress { table: timer.table.clone(), row_key: timer.row_key.clone() };
-            timers.insert((row, timer.role.clone()), RowDeadlineDue::from(&timer));
-        }
-        Ok(staged.roots)
+        Ok(next)
     }
 }
 
@@ -1073,6 +1092,11 @@ fn reservation_failure(error: WriteError) -> DeadlineAppendFailure {
 fn invalid_frame() -> Anomaly { Anomaly::from_code(crate::errors::ROW_DEADLINE_FRAME, "The row deadline cannot be bound to this Submit") }
 
 fn timer_unavailable() -> Anomaly { Anomaly::from_code(crate::errors::ROW_DEADLINE_TIMER, "The pool has no row-deadline timer sink") }
+
+fn keyed_custody_unavailable() -> Anomaly {
+    Anomaly::from_code(Kind::Incorrect(rtdb_value::error::IncorrectKind::UnindexedTx).code(),
+        "Keyed reaction custody requires a never-placed owner")
+}
 
 /// The anomaly of a failed settlement attempt, as a shard's log reports it.
 pub fn attempt_anomaly(error: AttemptError) -> Anomaly {
@@ -1485,6 +1509,36 @@ mod tests {
         assert_eq!(second.target, DueTarget::Shard(ShardId(2)));
         assert!(matches!(index.slots(next, address.row()).await.unwrap().get(REACTION_PURPOSE), Some(Slot::Armed(_))));
         assert!(matches!(index.slots(roots, address.row()).await.unwrap().get(REACTION_PURPOSE), Some(Slot::FiredPending(_))));
+    }
+
+    #[tokio::test]
+    async fn a_never_placed_lane_reservation_rejects_a_stale_merge_guard() {
+        use rtdb_typed::{model::TableName, submit::reaction::ReactionInterest};
+        use rtdb_value::cell::KeyHashRange;
+
+        let objects = RegisterStore::in_memory();
+        let memory = MemoryBudget::new(1 << 20);
+        let pool = Pool::new("pool");
+        let index = RowDeadlineIndex::new(&objects, &memory, &pool, Db(Uuid::from_u128(1)));
+        let table = TableName::new("app", "jobs").unwrap();
+        let principal = [3; 32];
+        let id = Uuid::from_u128(2);
+        let selected = ReactionInterest::new_keyed(id, table.clone(), None, KeySelector::RowId, KeyHashRange::new(0, 100).unwrap()).unwrap();
+        let roots = index.stage_reaction_enroll(RowDeadlineRoots::default(), principal, selected, Version(1)).await.unwrap();
+        let address = ReactionAddress::new(table.table_ref(), b"place", id).unwrap();
+        let receipts = Arc::clone(rtdb_fold_persisted::history::DbHead::genesis([1; 16]).index());
+        let lane = |commit, at| OwnerLaneEdit {
+            address: address.clone(), principal, commit, at: Version(at), place_digest: Iid([4; 16]), receipts: Arc::clone(&receipts),
+        };
+        let parent = LaneGuard { start: 0, revised_at: Version(1) };
+        let split = DeadlineEdits::with_reaction_lane(None, lane(LaneCommit::Split { lane: parent, at_hash: 40 }, 3));
+        let (mut timers, mut ended) = (Timers::new(), Vec::new());
+        let split_roots = split.stage(&index, roots, &mut timers, &mut ended).await.unwrap();
+        let right = LaneGuard { start: 40, revised_at: Version(3) };
+        let stale = DeadlineEdits::with_reaction_lane(None, lane(LaneCommit::Merge { left: parent, right }, 4));
+        assert!(stale.stage(&index, split_roots, &mut timers, &mut ended).await.is_err());
+        let (_, partition) = index.reaction_lanes(split_roots, &address, principal, Version(4)).await.unwrap();
+        assert_eq!(partition.lane(40).unwrap().guard(), right);
     }
 
     /// SHARD-v2 R73: a logical cursor spanning two owners advances both custody slots under the one guard. The coordinator's own

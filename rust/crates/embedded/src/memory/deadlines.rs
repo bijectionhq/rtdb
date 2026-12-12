@@ -92,6 +92,12 @@ impl State {
             interests.observe(decision, rows.iter().map(|(table, key)| (table, key.as_slice())),
                 |table, key| keys.row_coordinate(table, key))
         })?;
+        if !decision.lane_edits().is_empty() {
+            return Err(rtdb_value::error::Anomaly::from_code(
+                rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::UnindexedTx).code(),
+                "The embedded deadline state does not hold signed lane cursors",
+            ));
+        }
         let withdrawn: BTreeSet<_> = decision.enrollments().iter().filter_map(|edit| match edit {
             EnrollmentEdit::Withdraw { id, .. } => Some(*id),
             EnrollmentEdit::Enroll { .. } => None,

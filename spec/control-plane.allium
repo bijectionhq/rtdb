@@ -1362,6 +1362,9 @@ value ReactionSlotTransition {
     -- One reserved deadline root authenticates the successor partition, slot projection and fired index at the deciding version.
     -- Rewind selects the partition and its slots from the same checkpoint.
     -- A public lane mutation addresses a reaction and exact place with every replaced lane's revision.
+    -- The signed request records these guards and the exact firing and consumed writer receipt of an advance.
+    -- A never-placed writer stages the selected arm's lane commands with its decided receipt index in the handler append reservation.
+    -- Each commit can replace a given reaction place's partition once.
     -- The durable enrollment binds its authenticated principal, key selector and initial range.
     -- Before the first lane edit, its cursor covers exactly the commits preceding enrollment, and enrollment is the initial guard revision.
     -- Reads and lane edits derive the key and initial range from that enrollment and open the stored partition at the same deadline root.

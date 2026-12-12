@@ -1081,11 +1081,42 @@ message ReactionEdit {
       string declared_column = 4;
     }
   }
+  message Lane {
+    message Guard {
+      optional uint32 start = 1;
+      optional uint64 revised_at = 2;
+    }
+    message Cursor {
+      optional uint64 version = 1;
+      optional bytes receipt = 2;
+    }
+    message Advance {
+      Guard lane = 1;
+      optional bytes event_id = 2;
+      Cursor through = 3;
+    }
+    message Split {
+      Guard lane = 1;
+      optional uint32 at_hash = 2;
+    }
+    message Merge {
+      Guard left = 1;
+      Guard right = 2;
+    }
+    optional bytes reaction = 1;
+    optional bytes place = 2;
+    oneof edit {
+      Advance advance = 3;
+      Split split = 4;
+      Merge merge = 5;
+    }
+  }
   oneof edit {
     Enroll enroll = 1;
     Withdraw withdraw = 2;
     Advance advance = 3;
     EnrollKeyed enroll_keyed = 4;
+    Lane lane = 5;
   }
 }
 

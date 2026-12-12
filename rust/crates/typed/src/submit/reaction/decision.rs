@@ -11,7 +11,7 @@ use rtdb_value::{
 };
 use uuid::Uuid;
 
-use super::{ReactionAddress, AdmittedInterest, ReactionInterest, ReactionMutation, require_stock};
+use super::{ReactionAddress, AdmittedInterest, ReactionInterest, ReactionLaneMutation, ReactionMutation, require_stock};
 use crate::submit::Mutation;
 
 /// The bounded enrollment view at the owner predecessor, with its matching index.
@@ -55,13 +55,16 @@ impl ReactionRegistry {
     fn select_edits(&self, principal: Digest, ops: &[Mutation], decision: &mut ReactionDecision) -> Result<()> {
         let mut registry_edits = BTreeSet::new();
         let mut advances = BTreeSet::new();
+        let mut lane_places = BTreeSet::new();
         for edit in ops.iter().filter_map(|op| match op {
             Mutation::Reaction(edit) => Some(edit),
             _ => None,
         }) {
             edit.check()?;
             let id = edit.id();
-            if !matches!(edit, ReactionMutation::Advance { .. }) && (advances.contains(&id) || !registry_edits.insert(id)) {
+            if matches!(edit, ReactionMutation::Enroll(_) | ReactionMutation::Withdraw(_))
+                && (advances.contains(&id) || !registry_edits.insert(id))
+            {
                 return Err(invalid("The submission edits the same reaction enrollment twice"));
             }
             match edit {
@@ -88,6 +91,22 @@ impl ReactionRegistry {
                     let address = ReactionAddress::new(entry.interest.table.table_ref(), place, *interest)
                         .ok_or_else(|| invalid("The cursor names an invalid custody address"))?;
                     decision.consume(address, *event, *through)?;
+                }
+                ReactionMutation::Lane(edit) => {
+                    if registry_edits.contains(&id) || !lane_places.insert((id, edit.place.as_slice())) {
+                        return Err(invalid("A commit edits a reaction place's lane partition once, under an existing enrollment"));
+                    }
+                    advances.insert(id);
+                    let entry = self.entries.get(&id).ok_or_else(|| stale("The reaction enrollment is absent"))?;
+                    entry.require_principal(principal)?;
+                    if entry.interest.keyed().is_none()
+                        || entry.interest.members.as_ref().is_some_and(|members| !members.admits(&edit.place))
+                    {
+                        return Err(invalid("The lane edit is outside its keyed enrollment"));
+                    }
+                    let address = ReactionAddress::new(entry.interest.table.table_ref(), &edit.place, id)
+                        .ok_or_else(|| invalid("The lane edit names an invalid custody address"))?;
+                    decision.lane_edits.push((address, principal, edit.clone()));
                 }
             }
         }
@@ -131,6 +150,7 @@ pub struct ReactionDecision {
     slots: BTreeMap<ReactionAddress, ReactionSlotEdit>,
     enrollments: Vec<EnrollmentEdit>,
     registry: Option<ReactionRegistry>,
+    lane_edits: Vec<(ReactionAddress, Digest, ReactionLaneMutation)>,
 }
 
 pub enum EnrollmentEdit {
@@ -147,12 +167,13 @@ pub struct ReactionSlotEdit {
 
 impl ReactionDecision {
     pub fn new(version: Version) -> Self {
-        Self { version, slots: BTreeMap::new(), enrollments: Vec::new(), registry: None }
+        Self { version, slots: BTreeMap::new(), enrollments: Vec::new(), registry: None, lane_edits: Vec::new() }
     }
 
     pub fn version(&self) -> Version { self.version }
     pub fn slots(&self) -> &BTreeMap<ReactionAddress, ReactionSlotEdit> { &self.slots }
     pub fn enrollments(&self) -> &[EnrollmentEdit] { &self.enrollments }
+    pub fn lane_edits(&self) -> &[(ReactionAddress, Digest, ReactionLaneMutation)] { &self.lane_edits }
     pub fn into_registry(self) -> Option<ReactionRegistry> { self.registry }
     pub fn edit_enrollment(&mut self, edit: EnrollmentEdit) { self.enrollments.push(edit); }
 

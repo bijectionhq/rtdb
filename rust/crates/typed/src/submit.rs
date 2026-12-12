@@ -823,7 +823,7 @@ impl Submit {
                 Mutation::SweepExpired(entries) => tables.extend(entries.iter().map(|entry| entry.table.clone())),
                 Mutation::RowDeadline(edit) => tables.extend(edit.address.key.typed_table()),
                 Mutation::Reaction(reaction::ReactionMutation::Enroll(interest)) => { tables.insert(interest.table.clone()); }
-                Mutation::Reaction(reaction::ReactionMutation::Withdraw(_) | reaction::ReactionMutation::Advance { .. }) => {}
+                Mutation::Reaction(reaction::ReactionMutation::Withdraw(_) | reaction::ReactionMutation::Advance { .. } | reaction::ReactionMutation::Lane(_)) => {}
                 Mutation::RequireUnique(condition) => { tables.insert(condition.table.clone()); }
                 Mutation::MoveBounds(_) => tables.extend([crate::bound::bounds_table().table, crate::bound::bound_blocks_table().table]),
                 Mutation::ExternalEscrow(movement) => tables.extend([movement.bound.table.clone(), crate::bound::bounds_table().table]),

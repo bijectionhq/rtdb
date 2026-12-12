@@ -24392,7 +24392,9 @@ class ShellTests(unittest.TestCase):
         self.check_rejected_replacements(shell, lane_roots, "record_reaction_cut(RowDeadlineRoots { slots, ..roots }, at)",
             ("record_reaction_cut(roots, at)",))
         self.check_rejected_replacements(shell, "the append reserves the deadline roots produced by its lane edit (R74)",
-            "Ok(staged.roots)", ("Ok(next)",))
+            "next = staged.roots;", ("drop(staged.roots);",))
+        settlement = "selected Submit lane commands carry their decided receipt index into the reserved append (R74)"
+        self.check_rejected_replacements(shell, settlement, "in decision.lane_edits()", ("in &[]",))
         self.check_rejected_replacements(shell,
             "the wire keyed selector cannot fall through to ordinary Changes without certified routing (R74)",
             "(Target::Keyed(KeyedInterest { rows, lane }), admission)",

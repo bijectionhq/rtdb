@@ -3317,6 +3317,7 @@ impl Writes<'_> {
             head_removals: Default::default(),
             automatic_expiries: BTreeMap::new(),
             reaction_edits: false,
+            reaction_receipts: None,
             armed_expiry_micros: None,
             entry: Entry {
                 epoch: writer_epoch.epoch,
@@ -3450,6 +3451,7 @@ fn plan(
                 .ok_or_else(|| order_error("The decided append has no staged write at its version"))?.1
                 .automatic_expiries().clone(),
             reaction_edits: false,
+            reaction_receipts: None,
             armed_expiry_micros: None,
             entry: Entry {
                 epoch: writer_epoch.epoch,

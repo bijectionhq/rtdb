@@ -13,7 +13,7 @@ use uuid::Uuid;
 use super::{ChangeCursor, WriterChangeCursor};
 
 /// One version of a live lane. Replacing the lane invalidates this guard even if it keeps the same start.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize)]
 pub struct LaneGuard {
     pub start: u32,
     pub revised_at: Version,
@@ -81,7 +81,7 @@ pub enum LaneEdit<C> {
 }
 
 /// A lane advance names the exact R73 firing under which its handler ran.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize)]
 pub enum LaneCommit<C> {
     Advance { lane: LaneGuard, firing: Uuid, through: C },
     Split { lane: LaneGuard, at_hash: u32 },

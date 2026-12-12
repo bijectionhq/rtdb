@@ -59,6 +59,7 @@ fn reaction_to_wire(edit: &ReactionMutation) -> Result<proto::ReactionEdit, Stat
             id: Bytes::copy_from_slice(interest.as_bytes()), place: Bytes::copy_from_slice(place),
             event_id: Bytes::copy_from_slice(event.as_bytes()), through: Some(through.0),
         }),
+        ReactionMutation::Lane(lane) => Edit::Lane(super::changes::keyed::lane_edit_to_wire(lane)),
     };
     Ok(proto::ReactionEdit { edit: Some(edit) })
 }
@@ -96,10 +97,7 @@ pub fn reaction_from_wire(wire: &proto::ReactionEdit) -> Result<ReactionMutation
             super::changes::keyed::hash_range(enroll.lane_range.as_ref())?;
             return Err(keyed_reactions_unindexed());
         }
-        Edit::Lane(lane) => {
-            super::changes::keyed::lane_edit(lane)?;
-            return Err(keyed_reactions_unindexed());
-        }
+        Edit::Lane(lane) => ReactionMutation::Lane(super::changes::keyed::lane_edit(lane)?),
     };
     edit.check().map_err(|_| invalid("invalid reaction edit"))?;
     Ok(edit)

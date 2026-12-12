@@ -118,7 +118,8 @@
         "rust/crates/writer/src/multi/writer/row_deadlines.rs"
       ],
       "require": {
-        "the append reserves the deadline roots produced by its lane edit (R74)": "(?s)for edits in decisions\\.clone\\(\\) \\{\\s*roots = edits\\.stage\\(&index, roots, &mut timers, &mut ended\\)\\.await.*?let append = bind\\(roots\\).*?reserve_row_deadline_append\\(observed, append\\)\\.await.*?let staged = index\\.stage_reaction_lane\\(next, &lane\\.address,.*?Ok\\(staged\\.roots\\)"
+        "selected Submit lane commands carry their decided receipt index into the reserved append (R74)": "(?s)for \\(address, principal, edit\\) in decision\\.lane_edits\\(\\).*?let receipts = write\\.reaction_receipts\\.as_ref\\(\\)\\.ok_or_else\\(invalid_frame\\)\\?;.*?application = Some\\(Self::with_reaction_lane\\(application, OwnerLaneEdit \\{.*?commit: edit\\.commit, at: decision\\.version\\(\\),.*?receipts: Arc::clone\\(receipts\\),",
+        "the append reserves the deadline roots produced by its lane edit (R74)": "(?s)for edits in decisions\\.clone\\(\\) \\{\\s*roots = edits\\.stage\\(&index, roots, &mut timers, &mut ended\\)\\.await.*?let append = bind\\(roots\\).*?reserve_row_deadline_append\\(observed, append\\)\\.await.*?let staged = index\\.stage_reaction_lane\\(next, &lane\\.address,.*?next = staged\\.roots;.*?Ok\\(next\\)"
       }
     },
     {

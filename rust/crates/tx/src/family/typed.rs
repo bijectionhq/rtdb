@@ -850,6 +850,7 @@ fn reaction(edit: &rtdb_typed::submit::reaction::ReactionMutation) -> proto::Rea
             id: Some(interest.as_bytes().to_vec()), place: Some(place.clone()),
             event_id: Some(event.as_bytes().to_vec()), through: Some(through.0),
         }),
+        ReactionMutation::Lane(edit) => Edit::Lane(reaction_lane(edit)),
     };
     proto::ReactionEdit { edit: Some(edit) }
 }
@@ -890,9 +891,74 @@ fn reaction_of(wire: proto::ReactionEdit) -> Result<rtdb_typed::submit::reaction
             interest: id(advance.id)?, place: required(advance.place, "a reaction member place")?,
             event: id(advance.event_id)?, through: Version(required(advance.through, "a reaction cursor position")?),
         },
+        Edit::Lane(lane) => ReactionMutation::Lane(reaction_lane_of(lane)?),
     };
     edit.check()?;
     Ok(edit)
+}
+
+fn reaction_lane(edit: &rtdb_typed::submit::reaction::ReactionLaneMutation) -> proto::reaction_edit::Lane {
+    use proto::reaction_edit::{Lane, lane::{Advance, Cursor, Edit, Guard, Merge, Split}};
+    use rtdb_typed::changes::lanes::{LaneCommit, LaneGuard};
+
+    let guard = |lane: LaneGuard| Some(Guard { start: Some(lane.start), revised_at: Some(lane.revised_at.0) });
+    let encoded = match edit.commit {
+        LaneCommit::Advance { lane, firing, through } => Edit::Advance(Advance {
+            lane: guard(lane), event_id: Some(firing.as_bytes().to_vec()), through: Some(Cursor {
+                version: Some(through.version().0), receipt: through.receipt().map(|receipt| receipt.to_vec()),
+            }),
+        }),
+        LaneCommit::Split { lane, at_hash } => Edit::Split(Split { lane: guard(lane), at_hash: Some(at_hash) }),
+        LaneCommit::Merge { left, right } => Edit::Merge(Merge { left: guard(left), right: guard(right) }),
+    };
+    Lane { reaction: Some(edit.reaction.as_bytes().to_vec()), place: Some(edit.place.clone()), edit: Some(encoded) }
+}
+
+fn reaction_lane_of(wire: proto::reaction_edit::Lane) -> Result<rtdb_typed::submit::reaction::ReactionLaneMutation> {
+    use proto::reaction_edit::lane::{Edit, Guard};
+    use rtdb_typed::{changes::{WriterChangeCursor, lanes::{LaneCommit, LaneGuard}}, submit::reaction::ReactionLaneMutation};
+    use rtdb_value::coord::Version;
+
+    let id = |bytes| Ok::<_, rtdb_value::error::Anomaly>(uuid::Uuid::from_bytes(array(required(bytes, "reaction id")?, "reaction id")?));
+    let guard = |wire: Option<Guard>| -> Result<LaneGuard> {
+        let wire = required(wire, "lane guard")?;
+        Ok(LaneGuard { start: required(wire.start, "lane start")?, revised_at: Version(required(wire.revised_at, "lane revision")?) })
+    };
+    let commit = match required(wire.edit, "lane edit")? {
+        Edit::Advance(advance) => {
+            let through = required(advance.through, "consumed lane cursor")?;
+            let version = Version(required(through.version, "lane cursor version")?);
+            let through = match through.receipt {
+                Some(receipt) => WriterChangeCursor::event(version, array(receipt, "lane cursor receipt")?),
+                None => WriterChangeCursor::commit(version),
+            };
+            LaneCommit::Advance { lane: guard(advance.lane)?, firing: id(advance.event_id)?, through }
+        }
+        Edit::Split(split) => LaneCommit::Split { lane: guard(split.lane)?, at_hash: required(split.at_hash, "lane split coordinate")? },
+        Edit::Merge(merge) => LaneCommit::Merge { left: guard(merge.left)?, right: guard(merge.right)? },
+    };
+    Ok(ReactionLaneMutation { reaction: id(wire.reaction)?, place: required(wire.place, "lane member place")?, commit })
+}
+
+#[cfg(test)]
+#[test]
+fn canonical_lane_advance_keeps_the_guard_firing_and_receipt() {
+    use rtdb_typed::{
+        changes::{WriterChangeCursor, lanes::{LaneCommit, LaneGuard}},
+        submit::reaction::{ReactionLaneMutation, ReactionMutation},
+    };
+    use rtdb_value::coord::Version;
+
+    let advance = ReactionMutation::Lane(ReactionLaneMutation {
+        reaction: uuid::Uuid::from_u128(1),
+        place: b"queue".to_vec(),
+        commit: LaneCommit::Advance {
+            lane: LaneGuard { start: 17, revised_at: Version(2) },
+            firing: uuid::Uuid::from_u128(3),
+            through: WriterChangeCursor::event(Version(4), [5; 32]),
+        },
+    });
+    assert_eq!(reaction_of(reaction(&advance)).unwrap(), advance);
 }
 
 fn valid_global_key(key: Vec<u8>) -> Result<Vec<u8>> {

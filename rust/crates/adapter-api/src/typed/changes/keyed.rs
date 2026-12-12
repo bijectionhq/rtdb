@@ -4,7 +4,7 @@ use rtdb_typed::{
     changes::{KeySelector, WriterChangeCursor, lanes::{Lane, LaneCommit, LaneGuard}},
     interest::Selection,
     model::{MAX_KEY_BYTES, declared_identifier},
-    submit::reaction::reaction_id,
+    submit::reaction::{ReactionLaneMutation, reaction_id},
 };
 use rtdb_value::{cell::KeyHashRange, coord::Version};
 use tonic::Status;
@@ -76,13 +76,7 @@ fn change_cursor(wire: Option<&proto::ChangeCursor>) -> Result<WriterChangeCurso
     }
 }
 
-pub struct LaneEdit {
-    pub reaction: Uuid,
-    pub place: Vec<u8>,
-    pub commit: LaneCommit<WriterChangeCursor>,
-}
-
-pub fn lane_edit(wire: &proto::ReactionLaneEdit) -> Result<LaneEdit, Status> {
+pub fn lane_edit(wire: &proto::ReactionLaneEdit) -> Result<ReactionLaneMutation, Status> {
     use proto::reaction_lane_edit::Edit;
     let reaction = reaction_id(&wire.reaction).ok_or_else(|| invalid("A lane edit requires its reaction id"))?;
     if wire.place.is_empty() || wire.place.len() > MAX_KEY_BYTES {
@@ -103,7 +97,24 @@ pub fn lane_edit(wire: &proto::ReactionLaneEdit) -> Result<LaneEdit, Status> {
             right: lane_guard(merge.right.as_ref())?,
         },
     };
-    Ok(LaneEdit { reaction, place: wire.place.to_vec(), commit })
+    Ok(ReactionLaneMutation { reaction, place: wire.place.to_vec(), commit })
+}
+
+pub fn lane_edit_to_wire(edit: &ReactionLaneMutation) -> proto::ReactionLaneEdit {
+    use proto::reaction_lane_edit::{Advance, Edit, Merge, Split};
+    let guard = |lane: LaneGuard| Some(proto::ReactionLaneGuard { start: Some(lane.start), revised_at: Some(lane.revised_at.0) });
+    let encoded = match edit.commit {
+        LaneCommit::Advance { lane, firing, through } => Edit::Advance(Advance {
+            lane: guard(lane), event_id: firing.as_bytes().to_vec().into(),
+            through: Some(proto::ChangeCursor {
+                position: through.version().0,
+                event: through.receipt().map(|receipt| proto::ChangeEventPosition { event_key: receipt.to_vec().into(), interest: 0 }),
+            }),
+        }),
+        LaneCommit::Split { lane, at_hash } => Edit::Split(Split { lane: guard(lane), at_hash: Some(at_hash) }),
+        LaneCommit::Merge { left, right } => Edit::Merge(Merge { left: guard(left), right: guard(right) }),
+    };
+    proto::ReactionLaneEdit { reaction: edit.reaction.as_bytes().to_vec().into(), place: edit.place.clone().into(), edit: Some(encoded) }
 }
 
 pub fn lane_cursor_to_wire(lane: &Lane<WriterChangeCursor>, interest: u64) -> proto::ReactionLaneCursor {
@@ -159,5 +170,6 @@ mod tests {
         let right = LaneGuard { start: 100, revised_at: Version(7) };
         let accepted = lane_edit(&edit(Some(proto::ReactionLaneGuard { start: Some(right.start), revised_at: Some(right.revised_at.0) }))).unwrap();
         assert_eq!(accepted.commit, LaneCommit::Merge { left: LaneGuard { start: 0, revised_at: Version(4) }, right });
+        assert_eq!(lane_edit(&lane_edit_to_wire(&accepted)).unwrap(), accepted);
     }
 }

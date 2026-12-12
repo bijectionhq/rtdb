@@ -208,6 +208,9 @@ impl Writes<'_> {
         let mut planned = plan(decision, writer_epoch, stream, writer.pipeline.newest_staged())?.holding(admission);
         if let Planned::Append(write) = &mut planned {
             write.reaction_edits = reaction_edits;
+            if reaction_edits {
+                write.reaction_receipts = Some(Arc::clone(writer.pipeline.meta().index()));
+            }
         }
         if let Planned::Append(write) = &mut planned
             && let Some(ticket) = request.turn().and_then(|turn| turn.attempt.as_ref())
