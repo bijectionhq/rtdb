@@ -224,6 +224,13 @@ impl SealedOwnerEnd {
 }
 
 impl Home {
+    /// The caller holds client admission and has proved the retained prefixes clean.
+    #[allow(dead_code)] // Called by the X.19 first-open switch.
+    pub(crate) async fn append_checked_cutover(self: &Arc<Self>, time: Timestamp) -> Result<Bound> {
+        let record = Record::Shard(ShardRecord::CutoverChecked { time });
+        self.begin_record(record, rtdb_history::Entry::default(), false, false)?.commit().await
+    }
+
     /// The same durable barrier precedes a quorum takeover and a read-only loss preflight.
     pub(in crate::multi) async fn bar_owner_epoch(self: &Arc<Self>, shard: ShardId, epoch: u64) -> Result<uuid::Uuid> {
         let database = self.placement().stream_of(shard).map(|stream| stream.database())

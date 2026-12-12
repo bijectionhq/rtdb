@@ -2119,6 +2119,8 @@ entity PlacedHistoryFloorCandidate {
 -- The marker is a timed Home data frame after Prepare.
 -- The placement checkpoint preserves the marker's version and signed time, even while a fence intent is pending.
 -- The first writable open resumes unfinished root publication and the floor raise before admitting a client write.
+-- An idle owner needing a new root first receives a beacon in its own stream, which gives its publication an exact frontier.
+-- Home keeps the client grant pause until those roots and any pending floor raise are published.
 -- An interrupted read-only or sealed open serves at or above the cutover floor.
 -- A D′ birth refuses if a required owner root predates the marker.
 -- A required listing matches the physical owner database in the lost Home checkpoint.

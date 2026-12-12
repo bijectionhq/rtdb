@@ -5331,3 +5331,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: R87 X.28 Z3 and X.30, `floor-raise-normalised-over-batch-times`, `LiveRaiseUsesSelection`.
 - mutation-controls: BypassLiveSelection, IgnoreMergedGiver, IgnoreOpenXact, ReportRequested, RefuseClamp.
 - shell classifications: MOVED — the checked `floor-raise` shared-line time obligation also binds the persisted owner views. LOST — none.
+
+### R87 Z8 finish a checked writable open
+
+- status: todo
+- files: `rust/crates/shard/src/multi/{sharded.rs,sharded/floor_cut.rs,home/control.rs,home/own.rs}`, `verification/tla/XactCutoverFloor.tla`.
+- obligation: The writable opener keeps new grants paused while closing an interrupted cutover, forces a real frontier on idle owners, and checks pins before publishing the chosen history floor.
+- maps-to: R87 X.28 Z8, `cutover-open-finishes-after-crash`, `WriteRequiresCompletedCutover`, `RootPublication`.
+- mutation-controls: IgnoreRoots, IgnoreFloor, IgnorePin, SkipIdleOwner, release the pause before completion.
+- shell classifications: MOVED — the checked-open completion law also binds the writer boot path. LOST — none.

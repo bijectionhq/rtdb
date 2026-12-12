@@ -1801,6 +1801,11 @@ impl ShardedCore for WriterCore {
             home_writer.fold_absent_owners().await?;
             home_writer.arm_folded_scope_jobs().await?;
         }
+        let checked_cutover = placement.xact_cutover().is_some();
+        let cutover_owns_pause = checked_cutover && home.restoring_cut().is_none();
+        if cutover_owns_pause {
+            home.enter_restoring(Version(u64::MAX));
+        }
         // SHARD-v2 §4 X9, §7: home's writer drives the failover of a seat that stays silent or unregistered. Only above one
         // shard, which is the only place a runtime exists, and only where a node is named and the pool's live nodes are known
         // to seat a successor on.
@@ -1811,6 +1816,15 @@ impl ShardedCore for WriterCore {
         });
         // SHARD-v2 R4: a wake with a shard seated on another node serves it at once; the writer owns the front.
         sharded.serve_seated_elsewhere();
+        if checked_cutover {
+            let pin = self.floor_clamp(&home_head).await?.map(|clamp| Version(clamp.at));
+            let pins = sharded.shard_pins().into_iter().map(|(_, at)| at);
+            let oldest = pin.into_iter().chain(pins).min();
+            sharded.finish_checked_cutover(&self.buffers(), oldest).await?;
+            if cutover_owns_pause {
+                home.leave_restoring();
+            }
+        }
         sharded.flush_due().notify_one();
         self.install_plane(Box::new(sharded));
         if placement.scopes_erasure() && let Err(error) = self.recover_scoped_hold().await {

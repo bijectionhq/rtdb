@@ -9,6 +9,23 @@
         "A previously checked open finishes every missing owner root and floor raise": "let needs_raise = floor\\.is_none_or\\(\\|floor\\| floor < self\\.minimum\\);\\s*if publish_roots\\.is_empty\\(\\) && !needs_raise \\{\\s*return Ok\\(FloorOpen::Complete\\);",
         "Exactly named listed roots cover the checked marker": "once\\(\\(ShardId::HOME, home\\)\\)\\s*\\.chain\\(placement\\.independent_streams\\(\\)\\.map\\(\\|\\(shard, stream\\)\\| \\(shard, stream\\.database\\(\\)\\)\\)\\)\\s*\\.filter\\(\\|&\\(shard, database\\)\\| listed\\(shard, database\\)\\.is_none_or\\(\\|frontier\\| frontier < self\\.marker\\)\\)"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/sharded.rs"
+      ],
+      "require": {
+        "Open pauses grants before serving owners and finishes the checked cutover before releasing that pause": "if cutover_owns_pause \\{\\s*home\\.enter_restoring\\(Version\\(u64::MAX\\)\\);\\s*\\}[\\s\\S]*?sharded\\.serve_seated_elsewhere\\(\\);[\\s\\S]*?sharded\\.finish_checked_cutover\\(&self\\.buffers\\(\\), oldest\\)\\.await\\?;\\s*if cutover_owns_pause \\{\\s*home\\.leave_restoring\\(\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/sharded/floor_cut.rs"
+      ],
+      "require": {
+        "An idle owner receives a real frame before publishing a root through the marker": "let through = self\\.home\\.cutover_root_beacon\\(shard, marker\\)\\.await\\?;[\\s\\S]*?root\\.frontier < marker[\\s\\S]*?self\\.await_published\\(&remote\\)\\.await\\?;",
+        "The floor raise is durably ordered after root publication": "self\\.publish_cutover_roots\\(marker, owners\\)\\.await\\?;[\\s\\S]*?self\\.home\\.begin_global_sections\\(sections\\)\\.await\\?\\.commit\\(\\)\\.await\\?;[\\s\\S]*?self\\.publish\\(\\)\\.await\\?;"
+      }
     }
   ]
 }

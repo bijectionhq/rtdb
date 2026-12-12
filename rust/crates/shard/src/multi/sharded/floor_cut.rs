@@ -15,6 +15,7 @@ use rtdb_value::{coord::Version, error::{Anomaly, Result}, object::ObjectRef, ti
 
 use super::{Sharded, invalid, restore::surviving};
 use crate::multi::registered_roots::RegisteredHomeRoot;
+use crate::multi::xacts::cutover::{OpenMode, floor::{CutoverFloor, FloorOpen}};
 
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum FloorAdvance {
@@ -32,6 +33,80 @@ impl FloorAdvance {
 }
 
 impl Sharded {
+    /// Finish an interrupted checked open before permitting any owner to receive a client grant.
+    pub(super) async fn finish_checked_cutover(
+        &mut self, buffers: &Arc<BufferPool>, oldest_pin: Option<Version>,
+    ) -> Result<()> {
+        let placement = self.home.placement();
+        let Some((marker, time)) = placement.xact_cutover() else { return Ok(()) };
+        let home = self.home_head().ok_or_else(|| invalid("Home's writer runs while shards do"))?;
+        let floor = home.meta.raised_floor().map(|floor| Version(floor.position));
+        let listed = |shard, _| if shard == ShardId::HOME {
+            Some(home.catalog().frontier())
+        } else {
+            self.home.listed_frontier(shard)
+        };
+        // A durable raise at or above the marker was made after it and is already a fixed point.
+        let pending = CutoverFloor::new(marker, marker)?
+            .plan_open(OpenMode::Writable, self.database, &placement, floor, listed, oldest_pin)?;
+        if pending == FloorOpen::Complete {
+            return Ok(());
+        }
+        if let FloorOpen::PublishRoots(owners) = pending {
+            self.publish_cutover_roots(marker, owners).await?;
+            if floor.is_some_and(|floor| floor >= marker) {
+                return Ok(());
+            }
+        }
+        let owners = placement.independent_streams().map(|(shard, _)| shard).collect();
+        let heads: Vec<_> = self.live_fork_heads(&owners, buffers).await?.into_iter().map(|(_, head)| head).collect();
+        let minimum = cutover_minimum(&home.meta, &heads, buffers, marker, time).await?;
+        let published_home = self.home_head().ok_or_else(|| invalid("Home's writer runs while shards do"))?;
+        let listed = |shard, _| if shard == ShardId::HOME {
+            Some(published_home.catalog().frontier())
+        } else {
+            self.home.listed_frontier(shard)
+        };
+        match CutoverFloor::new(marker, Version(minimum.position))?
+            .plan_open(OpenMode::Writable, self.database, &placement, floor, listed, oldest_pin)? {
+            FloorOpen::Complete => Ok(()),
+            FloorOpen::RaiseFloor(position) => {
+                let section = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryFloorRaised {
+                    position, time: minimum.time.0,
+                })?.into_untyped();
+                let sections = rtdb_history::Entry::new(vec![section])?;
+                self.home.begin_global_sections(sections).await?.commit().await?;
+                self.writers.get_mut(&ShardId::HOME).ok_or_else(|| invalid("Home's writer runs while shards do"))?.catch_up().await?;
+                self.acknowledge_globals().await?;
+                self.publish().await?;
+                Ok(())
+            }
+            FloorOpen::PublishRoots(_) | FloorOpen::ReadAtOrAbove(_) => Err(Anomaly::from_code(crate::errors::SHARD_ROOT_UNCOVERED,
+                "The writable cutover could not list every owner at the checked marker")),
+        }
+    }
+
+    async fn publish_cutover_roots(&mut self, marker: Version, owners: Vec<(ShardId, uuid::Uuid)>) -> Result<()> {
+        let mut remote = Vec::new();
+        for (shard, _) in owners.into_iter().filter(|(shard, _)| *shard != ShardId::HOME) {
+            let through = self.home.cutover_root_beacon(shard, marker).await?;
+            if let Some(writer) = self.writers.get_mut(&shard) {
+                writer.catch_up().await?;
+                let root = self.flush_shard(shard).await?;
+                if root.frontier < marker {
+                    return Err(Anomaly::from_code(crate::errors::SHARD_ROOT_UNCOVERED,
+                        "The owner's root does not cover the Xact cutover marker").with_context("shard", shard.0.into()));
+                }
+            } else {
+                self.home.flush_through(shard, through);
+                remote.push((shard, through));
+            }
+        }
+        self.await_published(&remote).await?;
+        self.publish().await?;
+        Ok(())
+    }
+
     /// Once the cutover starts, every ordinary raise computes the same normal form as loss recovery.
     pub(crate) async fn select_placed_floor(
         &self, requested: Version, clamp: Option<FloorClamp>, buffers: &Arc<BufferPool>,
@@ -269,5 +344,39 @@ mod tests {
             .await.unwrap();
         assert_eq!(advance, FloorAdvance::Unchanged(Version(7)));
         assert_eq!(clamp, Some(FloorClamp { holder: FloorHolder::OpenXact, at: 7, shard: Some(1) }));
+    }
+
+    #[tokio::test]
+    async fn a_checked_open_finishes_an_idle_owner_root_and_the_floor_together() {
+        use crate::{ShardPlane, ShardedCore, test_support::{Cell, DATABASE}};
+        use rtdb_format::log_record::shard::{PlaceRange, ShardRecord};
+        use rtdb_writer::plane::Plane;
+
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut core = cell.writer(DATABASE, 1).await;
+        ShardPlane::default().start(&mut core, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+        let shard = ShardId(1);
+        core.split_shard(ShardId::HOME, shard, vec![PlaceRange::of_cells(1, 5)], None).await.unwrap();
+        core.shard_flush().await.unwrap();
+        let buffers = core.buffers();
+        let sharded = core.sharded_or_refuse().unwrap();
+        let time = Timestamp(1_000_000);
+        sharded.home.enter_restoring(Version(u64::MAX));
+        let marker = sharded.home.append_checked_cutover(time).await.unwrap();
+        let writer = sharded.writers.get_mut(&ShardId::HOME).unwrap();
+        let head = writer.head().clone();
+        let meta = head.meta.fold_shard_record(&ShardRecord::CutoverChecked { time }, marker.through.0).unwrap();
+        writer.rebase(head.with_meta(Arc::new(meta))).unwrap();
+        writer.note_frame(marker.through, marker.lsn);
+
+        assert!(sharded.home.listed_frontier(shard).unwrap() < marker.through);
+        sharded.finish_checked_cutover(&buffers, None).await.unwrap();
+        assert!(sharded.home.listed_frontier(shard).unwrap() >= marker.through);
+        assert!(sharded.home_head().unwrap().meta.raised_floor().unwrap().position >= marker.through.0);
+        assert!(sharded.home.restoring_cut().is_some());
+        let head = sharded.home_head().unwrap().catalog().frontier();
+        sharded.finish_checked_cutover(&buffers, None).await.unwrap();
+        assert_eq!(sharded.home_head().unwrap().catalog().frontier(), head);
     }
 }

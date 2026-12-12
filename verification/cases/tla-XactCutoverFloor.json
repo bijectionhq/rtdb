@@ -1,0 +1,52 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "source": "verification/tla/XactCutoverFloor.tla"
+  },
+  "cases": [
+    {
+      "name": "tlc-xact-cutover-floor",
+      "config": "verification/tla/XactCutoverFloor.cfg"
+    },
+    {
+      "name": "tlc-xact-cutover-floor-dprimebeforeroots",
+      "config": "verification/tla/XactCutoverFloorDPrimeBeforeRoots.cfg",
+      "violation": "BirthRequiresRoots"
+    },
+    {
+      "name": "tlc-xact-cutover-floor-dprimeforeignroot",
+      "config": "verification/tla/XactCutoverFloorDPrimeForeignRoot.cfg",
+      "violation": "BirthRequiresRoots"
+    },
+    {
+      "name": "tlc-xact-cutover-floor-ignorefloor",
+      "config": "verification/tla/XactCutoverFloorIgnoreFloor.cfg",
+      "violation": "WriteRequiresCompletedCutover"
+    },
+    {
+      "name": "tlc-xact-cutover-floor-ignorepin",
+      "config": "verification/tla/XactCutoverFloorIgnorePin.cfg",
+      "violation": "RaiseRespectsPins"
+    },
+    {
+      "name": "tlc-xact-cutover-floor-ignoreroots",
+      "config": "verification/tla/XactCutoverFloorIgnoreRoots.cfg",
+      "violation": "WriteRequiresCompletedCutover"
+    },
+    {
+      "name": "tlc-xact-cutover-floor-raisebeforeroots",
+      "config": "verification/tla/XactCutoverFloorRaiseBeforeRoots.cfg",
+      "violation": "RaiseRequiresRoots"
+    },
+    {
+      "name": "tlc-xact-cutover-floor-readbelowminimum",
+      "config": "verification/tla/XactCutoverFloorReadBelowMinimum.cfg",
+      "violation": "ReadsRespectCutover"
+    },
+    {
+      "name": "tlc-xact-cutover-floor-skipidleowner",
+      "config": "verification/tla/XactCutoverFloorSkipIdleOwner.cfg",
+      "violation": "RootPublication"
+    }
+  ]
+}

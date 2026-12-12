@@ -27971,6 +27971,15 @@ class ShellTests(unittest.TestCase):
 
     def test_r87_checked_cutover_finishes_roots_and_floor(self):
         for shell, law, original, mutant in (
+            ("cutover-open-finishes-after-crash",
+             "Open pauses grants before serving owners and finishes the checked cutover before releasing that pause",
+             "sharded.finish_checked_cutover(&self.buffers(), oldest).await?;", ""),
+            ("cutover-open-finishes-after-crash",
+             "An idle owner receives a real frame before publishing a root through the marker",
+             "self.home.cutover_root_beacon(shard, marker).await?", "marker"),
+            ("cutover-open-finishes-after-crash",
+             "The floor raise is durably ordered after root publication",
+             "self.publish_cutover_roots(marker, owners).await?;", ""),
             ("cutover-is-a-floor", "The cutover floor is at or above the checked marker",
              "marker == Version(0) || minimum < marker", "marker == Version(0)"),
             ("cutover-is-a-floor", "Publish the marker roots before raising the floor",

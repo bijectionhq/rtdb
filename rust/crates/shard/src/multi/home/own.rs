@@ -373,6 +373,21 @@ impl Home {
         Ok(())
     }
 
+    /// An actual owner frame lets an idle owner publish an exact root above the checked marker.
+    pub(crate) async fn cutover_root_beacon(self: &Arc<Self>, shard: ShardId, marker: Version) -> Result<Version> {
+        self.ensure_lease().await?;
+        let version = {
+            let mut state = self.lock();
+            if let Some(head) = state.streams.get(&shard).copied().filter(|head| *head >= marker) {
+                return Ok(head);
+            }
+            self.owe_beacon(&mut state, shard)?;
+            state.sequencer.last()
+        };
+        self.pushed.send_modify(|count| *count = count.wrapping_add(1));
+        Ok(version)
+    }
+
     /// Records, at the wake of a database whose `shard` writes its own log, that the stream holds its frames through
     /// `last`, as the shard's replay of its own log found them (SHARD-v1 §8, V5): home's resume reads only its own log,
     /// so it learns the stream's head here. Its next frame lies above it (V1), and the stream is complete through it.

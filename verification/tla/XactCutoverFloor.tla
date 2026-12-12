@@ -24,7 +24,7 @@ PublishRoots ==
     /\ ~HasRoots
     /\ (SafeToRaise \/ floor >= Minimum)
     /\ homeRoot' = Marker
-    /\ ownerRoot' = Marker
+    /\ ownerRoot' = IF Mutation = "SkipIdleOwner" THEN ownerRoot ELSE Marker
     /\ ownerDatabaseMatches' = TRUE
     /\ UNCHANGED <<floor, pin, cut, admitted>>
 
@@ -47,6 +47,8 @@ Admit ==
                   \/ (RootVersionsCover /\ Mutation = "DPrimeForeignRoot"))
           /\ admitted' = "Birth"
     /\ UNCHANGED <<homeRoot, ownerRoot, ownerDatabaseMatches, floor, pin, cut>>
+
+RootPublication == [][((PublishRoots /\ ~HasRoots) => ownerRoot' >= Marker)]_vars
 
 Spec == Init /\ [][PublishRoots \/ Raise \/ Admit]_vars
 WriteRequiresCompletedCutover == admitted = "Write" => HasRoots /\ floor >= Minimum
