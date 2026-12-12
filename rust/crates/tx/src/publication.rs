@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_fold_persisted::{history::StagingPartRef, snapshot::Snapshot};
-use rtdb_typed::{model::TableName, submit::{Alternative, AssertionGroup, BoundedAdd, BoundedAddGroup, Branch, Condition, Guard, HistoryWindow, Mutation, Submit}};
+use rtdb_typed::{erase::binding::BindingRef, model::TableName, submit::{Alternative, AssertionGroup, BoundedAdd, BoundedAddGroup, Branch, Condition, Guard, HistoryWindow, Mutation, Submit}};
 use rtdb_value::{cell::{Cell, CellRange}, coord::LogId, hash::Digest, id::{KEY_PLACE_COLUMN, PlacementClass, TableRef}, unit_digest::{UnitAnchorKey, UnitDigest}};
 use rtdb_value::labels::ReaderScopeToken;
 use rtdb_value::timestamp::Timestamp;
@@ -218,7 +218,13 @@ impl Part {
 
     /// Units of data carried by rows this part can create, including the condition's counter creations.
     pub fn new_units(&self) -> BTreeSet<Vec<u8>> {
-        rtdb_typed::submit::new_units(self.ops(), self.condition_adds())
+        let mut units = rtdb_typed::submit::new_units(self.ops(), self.condition_adds());
+        for op in self.ops() {
+            if let Mutation::PutBound { bindings, .. } = op {
+                units.extend(sealed_proposals(bindings));
+            }
+        }
+        units
     }
 
     /// Stable custody keys for the newly staged row bytes.
@@ -271,7 +277,12 @@ impl Part {
         };
         for op in self.ops() {
             match op {
-                Mutation::Put { table, row } | Mutation::PutBound { table, row, .. } => collect(table, &row.place, &row.id, &row.units),
+                Mutation::Put { table, row } => collect(table, &row.place, &row.id, &row.units),
+                Mutation::PutBound { table, row, bindings } => {
+                    let mut attached = row.units.clone();
+                    attached.extend(sealed_proposals(bindings));
+                    collect(table, &row.place, &row.id, &attached);
+                }
                 Mutation::Add(add) => collect(&add.table, &add.place, &add.id, &add.units_on_create),
                 _ => {}
             }
@@ -316,6 +327,11 @@ impl Part {
         }
         Ok(())
     }
+}
+
+/// Stage protects the sealed bytes in either arm. Publish still judges the selected binding at its ordered predecessor.
+fn sealed_proposals(bindings: &[BindingRef]) -> impl Iterator<Item = Vec<u8>> + '_ {
+    bindings.iter().map(|binding| binding.intent.unit().bytes())
 }
 
 fn stage_class<'a>(
@@ -477,6 +493,8 @@ mod tests {
 
     #[test]
     fn a_publication_part_checks_condition_and_fallback_rows_against_its_cell() {
+        use rtdb_typed::erase::binding::{BindingIntent, BoundUnit};
+
         let store = rtdb_unit_store::memory::writer();
         let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
         let head = crate::transact::HeadState::empty(
@@ -501,30 +519,32 @@ mod tests {
             left.number().unwrap().max(right.number().unwrap()).checked_add(1)).unwrap();
         let common = b"shared unit".to_vec();
         let other = b"other unit".to_vec();
+        let binding = BoundUnit::new(37, [5; 16]);
         let part = Part::new(Vec::new(), Vec::new(), Some(Alternative {
             condition: Condition::Adds(BoundedAddGroup::new(vec![BoundedAdd {
                 table: table.clone(), place: place.to_vec(), id: b"left".to_vec(), column: "count".into(),
                 delta: 1, min: 0, max: 10, overflow: Overflow::Refuse, expires: None,
                 units_on_create: [common.clone()].into(),
             }]).unwrap()),
-            on_false: vec![Mutation::Put { table, row: rtdb_typed::submit::PutRow {
+            on_false: vec![Mutation::PutBound { table, row: rtdb_typed::submit::PutRow {
                 id: b"right".to_vec(), place: place.to_vec(), units: [common.clone(), other.clone()].into(),
                 valid_from: None, valid_to: None, expires: None, columns: Default::default(),
-            } }],
+            }, bindings: vec![BindingRef { place: place.to_vec(), subject: [7; 32], intent: BindingIntent::Existing(binding) }] }],
         })).unwrap();
         assert_eq!(part.validate_cell(&snapshot, PartCell::at(left)), Err(PartError::CellMismatch));
         assert_eq!(part.validate_cell(&snapshot, PartCell::at(right)), Err(PartError::CellMismatch));
         let units = part.validate_stage(&snapshot, PartCell::range(span).unwrap()).unwrap();
         assert_eq!(units.anchor_keys().collect::<BTreeSet<_>>(), BTreeSet::from([
-            UnitAnchorKey::of(&common).unwrap(), UnitAnchorKey::of(&other).unwrap(),
+            UnitAnchorKey::of(&common).unwrap(), UnitAnchorKey::of(&other).unwrap(), binding.anchor(),
         ]));
         assert_eq!(units.anchored_registrations().collect::<BTreeSet<_>>(), BTreeSet::from([
             (UnitAnchorKey::of(&common).unwrap(), left), (UnitAnchorKey::of(&common).unwrap(), right), (UnitAnchorKey::of(&other).unwrap(), right),
+            (binding.anchor(), right),
         ]));
         assert_eq!(units.into_units(), part.new_units());
 
         let mut malformed = part;
-        let Mutation::Put { row, .. } = &mut malformed.on_false[0] else { unreachable!() };
+        let Mutation::PutBound { row, .. } = &mut malformed.on_false[0] else { unreachable!() };
         row.units.insert(vec![0; 7]);
         assert!(matches!(malformed.validate_stage(&snapshot, PartCell::range(span).unwrap()), Err(PartError::UnitIdTooShort)));
     }

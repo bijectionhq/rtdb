@@ -4112,6 +4112,43 @@ mod waiting_tests {
     }
 
     #[tokio::test]
+    async fn stage_refuses_a_closed_binding_proposal_before_installing_a_part() {
+        use crate::test_support::{Cell, DATABASE};
+        use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
+        use rtdb_typed::{erase::binding::{BindingIntent, BindingRef, BoundUnit}, submit::{EraseUnits, PutRow, Submit}};
+
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut writer = cell.writer(DATABASE, 1).await;
+        let binding = writer.writes().adapter_writer().await.unwrap();
+        let admission = PublicationAdmission { writer: binding, grant: None };
+        let id = PublicationId { database: binding.db_log, principal: [1; 32], key: vec![2; 16] };
+        let key = PartKey { cell: PartCell::HOME, name: b"part".to_vec() };
+        let old = BoundUnit::new(37, [5; 16]);
+        let fresh = BoundUnit::new(37, [6; 16]);
+        let erase = GuardedWrite::adapter(id.principal, Submit {
+            database_id: id.database.bytes(), retry_key: vec![3; 16], guards: vec![], alternative: None, within: None,
+            ops: vec![adapter::Mutation::Erase(EraseUnits { units: [old.bytes()].into(), permit: [1; 32], hold: None })],
+        });
+        let receipt = writer.apply_transaction(&erase).await.unwrap();
+        assert!(receipt.erasure.is_some());
+
+        let part = |unit| Part::new(Vec::new(), vec![adapter::Mutation::PutBound {
+            table: table(), row: PutRow {
+                id: b"row".to_vec(), place: b"place".to_vec(), units: BTreeSet::new(),
+                valid_from: None, valid_to: None, expires: None, columns: Default::default(),
+            }, bindings: vec![BindingRef { place: b"place".to_vec(), subject: [7; 32], intent: BindingIntent::Propose(unit) }],
+        }], None).unwrap();
+        let refused = writer.stage_publication_part(admission, &id, key.clone(), None, part(old), 4096).await.unwrap_err();
+        assert_eq!(refused.erased_unit(), Some(old.bytes().as_slice()));
+        assert_eq!(writer.head().meta.staging_root().charged_bytes(), 0);
+        assert_eq!(writer.head().cut().basis, receipt.basis);
+
+        writer.stage_publication_part(admission, &id, key, None, part(fresh), 4096).await.unwrap();
+        assert!(writer.head().meta.staging_root().charged_bytes() > 0);
+    }
+
+    #[tokio::test]
     async fn a_unit_closed_after_stage_preparation_prevents_root_installation() {
         use crate::test_support::{Cell, DATABASE};
         use rtdb_fold_persisted::history::StagingRoot;

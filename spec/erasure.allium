@@ -378,6 +378,7 @@ rule ErasedUnitsStayClosed {
     -- A binding creation is create-only and commits together with the selected carrier's attachment.
     -- The binding owner's copy rechecks create-only vacancy against its predecessor and faults before applying a conflicting share.
     -- The live binding row carries its own unit, so a family erase masks it with its carriers.
+    -- A staged carrier's sealed proposal participates in Stage closure admission and staged-payload custody in either arm.
     -- The binding records its subject and original issuance position in the same commit that creates it.
     -- A subject scan fixes its admitted place selection and upper issuance position at intake.
     -- The exclusive row keyset remains a valid boundary if its row closes, and an incarnation issued later lies above the bound.

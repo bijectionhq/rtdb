@@ -183,6 +183,9 @@ The same staging root orders a reverse index from protected unit digests to the 
 Replacement and settlement change both trees and the charge in the same root edit.
 Condition adds that can create a protected counter contribute its unit digests before Stage.
 `Part::validate_stage` derives the unit and cell pairs from both arms and from condition counter creations.
+Each bound put adds its sealed proposals to its explicit attachments at the carrier cell for closure admission and registration.
+The directory indexes those same proposal digests for removal and key retirement.
+Publish judges the selected binding at its ordered predecessor.
 The R56 attach coordinator can use those cells at its grant to deduplicate markers by writing owner and place, including the two owners of a split place.
 `StageUnits::registrations` supplies digests to that coordinator and the original submitted unit names stay local to typed closure refusals.
 `Directory::discard_closed_units` prepares the staged-part removal for an R56 scoped-erase participant at its grant.

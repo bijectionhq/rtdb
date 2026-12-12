@@ -75,6 +75,8 @@ rule ReleaseAbandonedPublication {
 -- The charge includes the canonical cell address, part name and body.
 -- The charge includes each unit digest in the part descriptor and its unit-prefixed key in the custody tree.
 -- Stage indexes the protected units of row data contributed by either arm and by the condition's counter creations.
+-- A bound put contributes every sealed proposal as well as its explicit attachments, at its carrier's writing cell.
+-- Stage checks closure and registers custody for those bytes without judging or creating the binding; Publish judges the selected arm at its predecessor.
 -- Stage supplies the protected unit digests and their exact writing cells to the registration coordinator.
 -- A protected unit occurring in two cells of one place can require a marker at each cell's owner.
 -- Only Publish can carry an erase alongside staged writes.

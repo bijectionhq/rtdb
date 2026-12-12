@@ -55,6 +55,7 @@ Use any section continuation only at the cut that issued it.
 Only the selected arm can read or create this point internally, under the write grant for its binding label.
 The carrier receives the proposed bytes in its ordinary unit set alongside its exact wrapping generations.
 The live binding row carries its own unit, so the existing R97 anchor registration and erase paths include it.
+Stage checks and indexes the sealed proposal with the carrier's explicit attachments so a closure can refuse or retire those staged bytes.
 The closed refusal reports the mutation ordinal.
 An in-flight R97 freeze at the binding owner parks both intents in the writer, releasing the current ordering attempt.
 A parked binding stays an internal replan even when materialization follows a conditional arm selection.
