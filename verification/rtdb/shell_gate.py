@@ -26470,6 +26470,17 @@ class ShellTests(unittest.TestCase):
             (".find(|_| true)",),
         )
 
+    def test_r112_sub_readers_stop_at_the_certified_upper_cut(self):
+        for law, original, mutants in (
+            ("SR1 cap the read at through", "cap.into_iter().chain(request.open.through).min()",
+             ("cap", "cap.into_iter().chain(request.open.through).max()")),
+            ("SR1 validate the limit and its precise evidence", "is_some_and(|proof| proof.version == through)",
+             ("is_some_and(|proof| proof.version <= through)",)),
+            ("SR1 close after delivering the completed cut", "open.through == Some(through) && after_event.is_none()",
+             ("open.through == Some(through)",)),
+        ):
+            self.check_rejected_replacements("sub-reader-common-to", law, original, mutants)
+
     def test_r112_authenticated_stream_markers(self):
         for law, original, mutants in (
             ("SF1 exposes the authenticated boundary kind", "kind: e_v.kind",

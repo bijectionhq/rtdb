@@ -409,6 +409,7 @@ pub struct DecodedChangesOpen {
     pub(crate) event_limits: Option<ChangeLimits>,
     pub(crate) seal: Option<proto::SealKind>,
     pub(crate) cursor_pin_id: Option<u64>,
+    pub(crate) through: Option<u64>,
 }
 
 impl TryFrom<&proto::ChangesOpen> for DecodedChangesOpen {
@@ -420,8 +421,10 @@ impl TryFrom<&proto::ChangesOpen> for DecodedChangesOpen {
         if let Some(after) = &event {
             require(open.after != 0 && after.event_key.len() == 32, "invalid event cursor")?;
         }
+        require(open.through.is_none_or(|through| open.after < through), "a bounded change feed ends after its opening cursor")?;
+        let evidence = open.require_seal_evidence || open.through.is_some();
         let seal = open.seal_evidence();
-        require(seal == proto::SealKind::Covering || open.require_seal_evidence,
+        require(seal == proto::SealKind::Covering || evidence,
             "an exact adapter seal is asked for with the seal evidence")?;
         Ok(Self {
             name: open.database.clone(),
@@ -431,8 +434,9 @@ impl TryFrom<&proto::ChangesOpen> for DecodedChangesOpen {
             event_limits: open.event_pages.as_ref().map(|options| ChangeLimits {
                 groups: 0, events: options.limit_events, bytes: options.limit_bytes,
             }),
-            seal: open.require_seal_evidence.then_some(seal),
+            seal: evidence.then_some(seal),
             cursor_pin_id: open.cursor_pin_id,
+            through: open.through,
         })
     }
 }
@@ -876,6 +880,7 @@ mod tests {
                 after: Some(event.clone()), limit_events: 9, limit_bytes: 4096,
             }),
             cursor_pin_id: Some(0),
+            through: None,
             require_seal_evidence: true,
             seal_evidence: proto::SealKind::Exact.into(),
         };

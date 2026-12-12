@@ -1,0 +1,28 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/data/adapter.rs"
+      ],
+      "require": {
+        "SR1 cap the read at through": "let cap = cap\\.into_iter\\(\\)\\.chain\\(request\\.open\\.through\\)\\.min\\(\\);[\\s\\S]*?through: cap,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/protocol/verbs/data.rs"
+      ],
+      "require": {
+        "SR1 validate the limit and its precise evidence": "open\\.through\\.is_some_and\\(\\|target\\| through > target\\)[\\s\\S]*?open\\.through == Some\\(through\\) && !page\\.certificate\\.as_ref\\(\\)\\.is_some_and\\(\\|proof\\| proof\\.version == through\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/protocol/verbs.rs"
+      ],
+      "require": {
+        "SR1 close after delivering the completed cut": "yield reply\\(Reply::Page\\(page\\)\\);\\s*if open\\.through == Some\\(through\\) && after_event\\.is_none\\(\\) \\{\\s*break;"
+      }
+    }
+  ]
+}

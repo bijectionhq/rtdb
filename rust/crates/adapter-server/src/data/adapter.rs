@@ -640,6 +640,7 @@ impl ReadCall {
             next_feed_boundary(state.trail().values(), request.after, state.placed_from(), selection)
         });
         let cap = boundary.map(|at| if request.after.checked_add(1) == Some(at) { at } else { at - 1 });
+        let cap = cap.into_iter().chain(request.open.through).min();
         let polled = if request.interests.tables().next().is_none() && request.interests.keyed().next().is_none() {
             use rtdb_database::feeds::AdapterChanges;
             let head = witness_head.ok_or(Reason::IncompleteHistory(proto::Empty {}))?;

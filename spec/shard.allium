@@ -1529,6 +1529,8 @@ entity CertifiedOwnerPage {
 -- A dedicated boundary page opens the new placement at its own version.
 -- OP2 opens Home and the selected stream passively, with no writer epoch.
 -- R112 live feed page caps use the same test for a selected trail leaf as the certificate verifier.
+-- R112 SR1. A bounded live feed caps progress at the requested version and waits if that version cannot yet be certified.
+-- The feed ends after delivering a complete page with evidence at exactly the requested version.
 -- A finished merge's durable Home root may serve the retained rows it carried.
 -- Retained puts and deletes are clipped to the certified cell window before projection, masking and pagination.
 -- An archive checks the current family closure again before returning the page.

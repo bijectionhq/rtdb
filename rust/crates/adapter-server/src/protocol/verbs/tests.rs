@@ -1304,6 +1304,7 @@ impl verbs::ChangeFeedPort for FeedBackend {
             ));
         }
         let head = *self.head.borrow();
+        let head = read.open.through.map_or(head, |limit| head.min(limit));
         let table = rtdb_adapter_api::typed::selection(&items_selection()).unwrap().table;
         let events = read.interests.reading(&table, b"home").map(|(interest, ..)| proto::RowEvent {
             interest,
@@ -1323,7 +1324,8 @@ impl verbs::ChangeFeedPort for FeedBackend {
             vec![]
         };
         Ok(verbs::FeedPage::Read(RowChangeResponse::Page(proto::RowChangePage {
-            certificate: None, frame: None, frame_sealed: None, placement_boundary: false, owner_complete_through: None, tenancy_boundary: false,
+            certificate: read.open.through.map(|_| proto::CutCertificate { version: head, ..Default::default() }),
+            frame: None, frame_sealed: None, placement_boundary: false, owner_complete_through: None, tenancy_boundary: false,
             after: read.after, through: Some(cut(head)), groups, sealed: None,
             after_event: None, through_event: None,
             range_completeness: Vec::new(),
@@ -1619,6 +1621,38 @@ async fn a_feed_waits_for_an_advance_and_reads_only_after_its_position() {
     let Outcome::Page(page) = next_outcome(&mut replies).await else { panic!("expected a page") };
     assert_eq!((page.after, page.through), (5, Some(cut(8))), "each page starts where the last one ended");
     assert!(backend.reads().iter().all(|(after, _)| [3, 5, 8].contains(after)), "no read goes back to the open's cursor");
+}
+
+#[tokio::test]
+async fn a_bounded_feed_waits_then_certifies_the_exact_limit_and_closes() {
+    use proto::changes_reply::Outcome;
+
+    let backend = FeedBackend::at(3);
+    let open = proto::ChangesOpen { through: Some(5), ..feed_open(3) };
+    let (commands, mut replies) = open_feed(&backend, open, 1 << 20);
+    register(&commands, 1, at_home());
+    assert!(matches!(next_outcome(&mut replies).await, Outcome::Registered(_)));
+    assert!(poll!(replies.next()).is_pending());
+    backend.head.send_replace(8);
+    let Outcome::Page(page) = next_outcome(&mut replies).await else { panic!("expected the final page") };
+    assert_eq!((page.after, page.through), (3, Some(cut(5))));
+    assert_eq!(page.certificate.unwrap().version, 5);
+    assert!(matches!(poll!(replies.next()), std::task::Poll::Ready(None)));
+}
+
+#[test]
+fn a_bounded_feed_refuses_a_page_past_the_limit_or_certified_below_it() {
+    let open = DecodedChangesOpen::try_from(&proto::ChangesOpen { through: Some(5), ..feed_open(3) }).unwrap();
+    let interests = crate::protocol::interests::InterestIndex::<()>::default();
+    let mut page = proto::RowChangePage {
+        after: 3, through: Some(cut(5)),
+        certificate: Some(proto::CutCertificate { version: 4, ..Default::default() }),
+        ..Default::default()
+    };
+    assert!(super::data::change_page(&page, &open, 3, None, &interests).is_err());
+    page.through = Some(cut(6));
+    page.certificate.as_mut().unwrap().version = 6;
+    assert!(super::data::change_page(&page, &open, 3, None, &interests).is_err());
 }
 
 #[tokio::test]

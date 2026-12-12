@@ -166,6 +166,10 @@ pub(crate) fn change_page<A>(
         || page.after_event.as_ref() != after_event
         || cut.database_id.as_ref() != open.database.0
         || through < page.after
+        || open.through.is_some_and(|target| through > target)
+        || (open.through == Some(through) && !page.certificate.as_ref().is_some_and(|proof| proof.version == through)
+            && !(page.certificate.is_none() && page.frame.is_some()
+                && page.frame_sealed.as_ref().or(page.sealed.as_ref()).is_some_and(|seal| seal.kind() == proto::SealKind::Exact)))
         || (open.limit_groups != 0 && page.groups.len() > open.limit_groups as usize)
         || ((page.sealed.is_some() || page.certificate.is_some() || page.frame.is_some() || page.frame_sealed.is_some()) && open.seal.is_none())
         || (page.placement_boundary && (page.certificate.is_none() || page.after.checked_add(1) != Some(through)))

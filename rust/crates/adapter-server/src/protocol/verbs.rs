@@ -532,6 +532,7 @@ pub fn change_feed<P: ChangeFeedPort>(
         let mut witness_expiry = None;
         let mut witness_position = position;
         let mut pending_invalidations = BTreeMap::<InterestId, proto::WitnessInvalidated>::new();
+        let mut awaiting_certificate = false;
         loop {
             let reading = !interests.is_empty();
             let lapse = interests.next_lapse();
@@ -543,7 +544,8 @@ pub fn change_feed<P: ChangeFeedPort>(
                 () = port.lapse(lapse.unwrap_or(WallTime::MAX)), if lapse.is_some() => Step::Lapsed(lapse.unwrap_or(WallTime::MAX)),
                 () = port.lapse(witness_expiry.unwrap_or(WallTime::MAX)), if reading && !owed && witness_expiry.is_some() => Step::Read,
                 advanced = &mut collection_update, if reading && retained.is_some() => Step::RetainedFloorAdvanced(advanced),
-                () = std::future::ready(()), if reading && owed => Step::Read,
+                () = std::future::ready(()), if reading && owed && !awaiting_certificate => Step::Read,
+                () = monotonic.sleep(rtdb_shard::MARK_BACKSTOP), if reading && awaiting_certificate => Step::Read,
                 raised = port.floor_raised(floor_seen), if floors.is_some() => Step::FloorRaised(raised),
                 advanced = port.advanced(position, witnessed), if reading && !owed => Step::Advanced(advanced),
             };
@@ -682,12 +684,16 @@ pub fn change_feed<P: ChangeFeedPort>(
                     }
                     Ok(FeedPage::Read(RowChangeResponse::Page(page), advances)) => {
                         data::change_page(&page, &open, position, after_event.as_ref(), &interests)?;
+                        awaiting_certificate = false;
                         let through = page.through.as_ref().map_or(position, |cut| cut.position);
                         owed = through > position || page.through_event != after_event;
                         if owed {
                             position = through;
                             after_event = page.through_event.clone();
                             yield reply(Reply::Page(page));
+                            if open.through == Some(through) && after_event.is_none() {
+                                break;
+                            }
                         }
                         witness_expiry = advances.next_expiry;
                         if let Some(observed) = advances.observed { witness_position = witness_position.max(observed); }
@@ -716,6 +722,11 @@ pub fn change_feed<P: ChangeFeedPort>(
                         }
                         yield reply(Reply::Restored(proto::ChangesRestored { cap: Some(cap), at: Some(at), cap_time_micros }));
                         break;
+                    }
+                    Err(proto::refusal::Reason::CertificateRequired(required)) if open.through.is_some()
+                        && required.cut.as_ref().is_some_and(|cut| open.through == Some(cut.position)) =>
+                    {
+                        awaiting_certificate = true;
                     }
                     Err(reason) => {
                         yield reply(refused(reason));
