@@ -125,6 +125,9 @@ entity BatchGrant {
 -- SHARD decision 6: a placed family admission only above the surviving checkpoint, with no durable Prepare or other placed record, is discarded with the suffix.
 -- Its successor inherits the checkpoint and opens in the base runtime.
 -- A suffix Prepare or another placed record selects placed loss composition, including the retirement obligations of each Prepare.
+-- SHARD decision 7: every birth composed with placed state admits the placed families in its own catalog before the birth root is hashed.
+-- A composed loss successor records that admission even when the surviving checkpoint predates the first Prepare.
+-- The authenticated catalog admissions select the runtime independently of the successor's first version or present stream count.
 -- At N = 1 there is no home: no ceiling is written and the annex stays v4, byte for byte.
 entity LeaseUnderCeiling {
     lease_through: history/Version

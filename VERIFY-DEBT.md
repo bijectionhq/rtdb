@@ -76,6 +76,11 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Per commit
 
+- seam-f1 SHARD decision 7 placed birth admission (unrun).
+  Run `cargo test --locked -p rtdb-shard --lib multi::loss::home_loss::successor`, `cargo test --locked -p rtdb-shard --lib multi::tests::topology`, and `cargo test --locked -p rtdb-host --features shard,hosted --test shard_home_loss`.
+  Run `python3 -B verification/rtdb/shell_gate.py --selftest` for the placed-birth admission mutants and `dev/lint-vocabulary.sh` for the Cargo-backed checks.
+  The loss regression assumes the fixture's keeper replacement preserves the durable admission and Prepare in the lost log's readable prefix.
+
 - seam-f1 SHARD decision 6 loss during first admission (unrun).
   Run `cargo test --locked -p rtdb-shard --lib multi::loss::home_loss::successor`, `cargo test --locked -p rtdb-host --features shard,hosted --test shard_home_loss`, and `cargo test --locked -p rtdb-writer --lib n1_frames_keyring_names_and_units_equal_the_pre_shard_build`.
   Run `python3 -B verification/rtdb/shell_gate.py --selftest` for the lost-suffix admission and Prepare mutants and `dev/lint-vocabulary.sh` for the complete advisory checks.

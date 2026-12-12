@@ -212,7 +212,16 @@ pub fn birth_head(
     home: &HeadState, owners: &[OwnerListing], composed: ComposedBirth, placement: &ShardPlacement, locator: &Locator,
     point: BirthPoint, child: uuid::Uuid, limits: HeadLimits,
 ) -> Result<HeadState> {
-    birth_head_at(home, owners, composed, placement, locator, point, child, limits, Version(placement.version()))
+    let head = birth_head_at(home, owners, composed, placement, locator, point, child, limits, Version(placement.version()))?;
+    if placement.is_absent() && owners.is_empty() {
+        return Ok(head);
+    }
+    admit_placed_birth(head)
+}
+
+pub(super) fn admit_placed_birth(head: HeadState) -> Result<HeadState> {
+    let meta = rtdb_fold_persisted::catalog::roots::admit_placed_birth(&head.meta)?;
+    Ok(head.with_meta(Arc::new(meta)))
 }
 
 /// [`birth_head`] at the birth's one `u` (SHARD-v2 R60 P1 §4): `w`, the current placement version, for a fork; `C` for D′, the

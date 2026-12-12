@@ -57,6 +57,7 @@
 -- An idle Beacon's folded HeadWitness survives reopening, failover and a restore to an earlier data cut.
 -- A fork or checkpointed loss successor copies the witnessed floor from its registered predecessor root, including when its data selection is capped below that root.
 -- The projected catalog for a composed loss successor retains the Home witness from the adopted root.
+-- Its birth digest also binds the placed schema admissions recorded in the child's own catalog.
 -- A declared-loss successor that starts from an unflushed inherited birth retains the already registered birth floor.
 
 -- The database identity is encoded as exactly 16 bytes on the adapter wire.

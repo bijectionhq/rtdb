@@ -48,7 +48,7 @@
         "rust/crates/shard/src/multi/loss/home_loss.rs"
       ],
       "require": {
-        "D′ composes at the BirthPoint cut and addresses its catalog by the physical checkpoint (SHARD-v2 R60 P1 §4)": "let cut = point\\.cut\\.basis\\.version\\(\\);[\\s\\S]*?require_versioned_listings\\(&home\\.meta, &metas, placement, cut\\)\\?;\\s*let composed = crate::child_catalog\\(home\\.catalog\\(\\), listings, rtdb_fold_persisted::catalog::database_id\\(child\\), point\\.at\\)\\.await\\?;\\s*crate::birth_head_at\\(home, listings, composed, placement, locator, point, child, limits, cut\\)"
+        "D′ composes at the BirthPoint cut and addresses its catalog by the physical checkpoint (SHARD-v2 R60 P1 §4)": "let cut = point\\.cut\\.basis\\.version\\(\\);[\\s\\S]*?require_versioned_listings\\(&home\\.meta, &metas, placement, cut\\)\\?;\\s*let composed = crate::child_catalog\\(home\\.catalog\\(\\), listings, rtdb_fold_persisted::catalog::database_id\\(child\\), point\\.at\\)\\.await\\?;\\s*let head = crate::birth_head_at\\(home, listings, composed, placement, locator, point, child, limits, cut\\)"
       }
     }
   ]

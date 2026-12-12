@@ -190,7 +190,8 @@ pub async fn successor_head(
     let metas: Vec<(ShardId, &rtdb_fold_persisted::history::DbHead)> = listings.iter().map(|listing| (listing.shard, listing.head.meta.as_ref())).collect();
     require_versioned_listings(&home.meta, &metas, placement, cut)?;
     let composed = crate::child_catalog(home.catalog(), listings, rtdb_fold_persisted::catalog::database_id(child), point.at).await?;
-    crate::birth_head_at(home, listings, composed, placement, locator, point, child, limits, cut)
+    let head = crate::birth_head_at(home, listings, composed, placement, locator, point, child, limits, cut)?;
+    crate::multi::fork::admit_placed_birth(head)
 }
 
 /// `P*` at `cut` (R60 P1): the ranges each shard other than home held then, from the `Place` records `placement` folded.

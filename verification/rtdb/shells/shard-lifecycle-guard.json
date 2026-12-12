@@ -76,6 +76,38 @@
       "require": {
         "a loss successor of a Fork or Empty durable point passes the lost log through the unplaced proof before its successor root is written (SHARD-v2 R60 H3)": "DurablePoint::Fork\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+DurablePoint::Empty\\s+=>\\s+\\{[\\s\\S]*?\\.require_unplaced_since\\(&lost_log,\\s+born_at\\)\\.await\\?;\\s+let\\s+buffers\\s+=[^;]*;\\s+rtdb_fold_persisted::durable_roots::put_unflushed_loss_successor\\("
       }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/loss/home_loss.rs"
+      ],
+      "require": {
+        "a composed loss admits placed families in the child catalog (SHARD decision 7, R60 P1 §4)": "let head = crate::birth_head_at\\(home, listings, composed, placement, locator, point, child, limits, cut\\)\\?;\\s*crate::multi::fork::admit_placed_birth\\(head\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/fork.rs"
+      ],
+      "require": {
+        "a composed fork records placed families only when it has placed state or inherited admissions (SHARD decisions 5 and 7)": "let head = birth_head_at\\([^;]+\\)\\?;\\s*if placement\\.is_absent\\(\\) && owners\\.is_empty\\(\\) \\{\\s*return Ok\\(head\\);\\s*\\}\\s*admit_placed_birth\\(head\\)[\\s\\S]*?let meta = rtdb_fold_persisted::catalog::roots::admit_placed_birth\\(&head\\.meta\\)\\?;\\s*Ok\\(head\\.with_meta\\(Arc::new\\(meta\\)\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/catalog/roots.rs"
+      ],
+      "require": {
+        "a composed birth records the placed inventory in its own schema admissions (SHARD decision 7)": "register_placed_schemas\\(&mut placed\\)\\?;\\s*let inventory = host_inventory\\(\\);\\s*match head\\.admitted_schemas\\(\\)\\.lazy_admissions_for\\(&inventory, \\|family\\| \\{\\s*placed\\.lazy_write_schemas\\(\\)\\.any\\(\\|\\(name, _\\)\\| family == name\\)\\s*\\}\\)\\? \\{\\s*Some\\(admission\\) => head\\.admit_schemas\\(admission, &inventory\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/fork/placed.rs"
+      ],
+      "require": {
+        "the composed loss birth binds the projected head and its admissions in the fork digest (SHARD decision 7)": "async fn successor_birth\\([\\s\\S]*?let ComposedChild \\{ at, root, cut, head, owners \\} = composed;[\\s\\S]*?let \\(written, _\\) = write_root\\(&head\\.image\\(\\)\\?, head\\.catalog\\(\\), at, &output\\)\\.await\\?;[\\s\\S]*?cut: ForkCut::DeclaredLoss[^;]*digest: written\\.digest[\\s\\S]*?put_birth_root\\(store\\.as_ref\\(\\), child, &cold, Some\\(evidence\\)\\)\\.await\\?;"
+      }
     }
   ]
 }

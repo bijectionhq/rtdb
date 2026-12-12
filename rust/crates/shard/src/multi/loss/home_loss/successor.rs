@@ -1152,6 +1152,46 @@ mod tests {
         assert!(successor.head().meta.birth_succession().is_none());
     }
 
+    #[tokio::test]
+    async fn a_loss_after_prepare_reopens_with_placed_admissions_in_its_birth_catalog() {
+        use crate::test_support::{CHILD, Cell, DATABASE};
+
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut writer = cell.writer(DATABASE, 1).await;
+        let (at, _) = writer.forks().retained_root(None).await.unwrap();
+        let durable = rtdb_fold_persisted::durable_roots::newest_checkpoint(cell.store.as_ref(), DATABASE).await.unwrap().unwrap();
+        assert_eq!(durable.through, Lsn(at));
+        assert!(!writer.head().meta.admitted_schemas().schemas().any(|(name, _)| name == PlacementSnapshot::NAME));
+
+        cell.at(1_000_000);
+        writer.start_shards_with(NonZeroU32::new(2).unwrap()).await.unwrap();
+        let home = writer.sharded().unwrap().home();
+        home.admit_shard_schemas().await.unwrap();
+        let (prepare, prepared) = home.begin_prepare(ShardId(1), DATABASE).unwrap();
+        prepare.commit().await.unwrap();
+        assert!(cell.committed(DATABASE).await > durable.through);
+        drop(writer);
+        cell.logs.replace_keepers(2_000_000);
+
+        let log = cell.logs.observer(DATABASE);
+        let mut lost = cell.reader(DATABASE).await;
+        let (cold, _, sources) = lost.forks().fork_lost(&log, &durable, CHILD, Timestamp(3_000_000), None).await.unwrap();
+        assert!(sources.is_some());
+        cell.logs.observer(CHILD).adopt_fork(cold.root, cold.basis).await.unwrap();
+
+        let successor = cell.reader(CHILD).await;
+        let head = successor.head();
+        let admitted = head.meta.admitted_schemas();
+        assert!(admitted.schemas().any(|(name, id)| name == PlacementSnapshot::NAME && id == PlacementSnapshot::ID));
+        assert!(admitted.schemas().any(|(name, id)| name == ShardRecord::NAME && id == ShardRecord::ID));
+        assert!(head.meta.birth_succession().is_some());
+        assert!(head.meta.shard_placement().stream_of(ShardId(1)).is_none());
+        assert_eq!(head.meta.succeeds_loss(), Some(*DATABASE.as_bytes()));
+        let retired = rtdb_unit_store::crypt::lineage::retired_owners_of(cell.store.as_ref(), CHILD).await.unwrap();
+        assert!(retired.iter().any(|(owner, _)| *owner == prepared));
+    }
+
     /// SHARD-v2 R60 P1 §4, seam D, D-a (unrun; guessed fixture: shard 1 given `[100, 200)` at 10 with no `Adopted` folded): at
     /// D′'s `u = C`, an owner that had not adopted its `Place` by `C` gives its cells' slots to its giver, home, and the root its
     /// transient seat flushed at `C` is the evidence that makes it their holder; a fork at `u = w` refuses the same cells retryably.

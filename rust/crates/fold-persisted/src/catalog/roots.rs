@@ -105,6 +105,19 @@ pub fn host_inventory() -> rtdb_history::admission::SchemaInventory {
     inventory
 }
 
+/// Admits the placed families in a birth already judged to carry placed state.
+pub fn admit_placed_birth(head: &DbHead) -> Result<DbHead> {
+    let mut placed = rtdb_history::admission::SchemaInventory::default();
+    register_placed_schemas(&mut placed)?;
+    let inventory = host_inventory();
+    match head.admitted_schemas().lazy_admissions_for(&inventory, |family| {
+        placed.lazy_write_schemas().any(|(name, _)| family == name)
+    })? {
+        Some(admission) => head.admit_schemas(admission, &inventory),
+        None => Ok(head.clone()),
+    }
+}
+
 pub(crate) fn base_inventory() -> rtdb_history::admission::SchemaInventory {
     let mut inventory = rtdb_history::admission::SchemaInventory::default();
     inventory.add::<rtdb_history::Entry>().expect("unique schema family");
