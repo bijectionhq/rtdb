@@ -25277,8 +25277,9 @@ class ShellTests(unittest.TestCase):
         shell = "shard-generation-floor"
         self.check_rejected_replacements(
             shell, "a scoped erase's participant report carries the exact generations its authenticated copy purged (R80)",
-            "purged_generations: share.purged_generations()?, ..Default::default()",
-            ("..Default::default()", "purged_generations: Default::default(), ..Default::default()"),
+            "purged_generations: share.purged_generations()?, edep_stamp: share.edep_stamp(), ..Default::default()",
+            ("edep_stamp: share.edep_stamp(), ..Default::default()",
+             "purged_generations: Default::default(), edep_stamp: share.edep_stamp(), ..Default::default()"),
         )
         self.check_rejected_replacements(
             shell, "every committed scoped erase copy reports its evidence to the ledger (R80)",
