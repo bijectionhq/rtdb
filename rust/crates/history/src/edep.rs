@@ -181,6 +181,28 @@ impl EdepCoverStamp {
         ))
     }
 
+    /// Reduce raw contributions in their supplied order, preserving an absent enrollment.
+    pub fn join_all<'a>(mut stamps: impl Iterator<Item = &'a Self>) -> Result<Option<Self>> {
+        let Some(first) = stamps.next() else { return Ok(None) };
+        stamps.try_fold(first.clone(), |joined, stamp| joined.join(stamp)).map(Some)
+    }
+
+    /// A commitment to the canonical evidence and the exact floor witness backing it.
+    pub fn commitment(&self) -> [u8; 32] {
+        use sha2::{Digest, Sha256};
+        let mut digest = Sha256::new_with_prefix(b"rtdb.read/edep-cover/v1\0");
+        digest.update(self.c().to_be_bytes());
+        if let Some(floor) = self.witness() {
+            digest.update(floor.recorded().witness_digest);
+        }
+        for entry in self.entries() {
+            digest.update(entry.prefix.bits().to_be_bytes());
+            digest.update([entry.prefix.depth()]);
+            digest.update(entry.version.to_be_bytes());
+        }
+        digest.finalize().into()
+    }
+
     fn canonical(
         floor: Option<VerifiedCoverFloor>,
         entries: impl Iterator<Item = EdepEntry>,

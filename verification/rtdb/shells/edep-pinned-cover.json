@@ -1,0 +1,44 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/owner/reads/pinned.rs"
+      ],
+      "require": {
+        "CO-EDEP takes each selected owner at the read cut": "let\\s*owners\\s*=\\s*self\\.parts\\.values\\(\\)\\.filter_map\\(\\|part\\|\\s*part\\.head\\(\\)\\.meta\\.index\\(\\)\\.edep_cover_at\\(self\\.version\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/owner/reads/pinned.rs"
+      ],
+      "require": {
+        "CO-EDEP joins selected owner and admitted mask contributions": "EdepCoverStamp::join_all\\(owners\\.chain\\(masks\\)\\.chain\\(self\\.family\\.admitted_edep_covers\\(\\)\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/owner/reads/pinned.rs"
+      ],
+      "require": {
+        "CO-EDEP keeps refusing registry-owner evidence before resolving the section": "report\\.observe_registry_cover\\(part\\.shard\\(\\)\\.0,\\s*cover\\.as_ref\\(\\)\\)\\?;\\s*\\s*\\s*\\s*\\s*\\s*\\s*\\s*\\s*\\s*\\s*\\s*\\s*let\\s*sections\\s*=\\s*part\\.index\\(source,\\s*\\&membership\\.section,\\s*\\&membership\\.range\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-core/src/erasure/mask.rs"
+      ],
+      "require": {
+        "CO-EDEP inherited masks carry the original commitments": "self\\.edep_covers\\.extend\\(other\\.edep_covers\\.clone\\(\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/read/work.rs"
+      ],
+      "require": {
+        "CO-EDEP refusal exposes both the joined cover and each registry contribution": "ReadRefusal\\s*\\{\\s*reason,\\s*edep_max,\\s*registry_owners,\\s*cover,\\s*registry_covers\\s*\\}"
+      }
+    }
+  ]
+}

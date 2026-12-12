@@ -1,6 +1,7 @@
 use std::{collections::BTreeMap, sync::{Arc, Mutex}, time::{Duration, Instant}};
 
-use rtdb_value::error::Anomaly;
+use rtdb_history::edep::EdepCoverStamp;
+use rtdb_value::error::{Anomaly, Result};
 
 use super::AdapterRow;
 use crate::query::Answer;
@@ -57,6 +58,8 @@ struct ReadObservation {
 pub struct ReadEvidence {
     pub edep_max: u64,
     pub registry_owners: BTreeMap<u32, u64>,
+    pub cover: Option<EdepCoverStamp>,
+    pub registry_covers: BTreeMap<u32, Option<EdepCoverStamp>>,
 }
 
 /// A typed read refusal with the maximum observed before it refused.
@@ -65,6 +68,8 @@ pub struct ReadRefusal {
     pub reason: Anomaly,
     pub edep_max: u64,
     pub registry_owners: BTreeMap<u32, u64>,
+    pub cover: Option<EdepCoverStamp>,
+    pub registry_covers: BTreeMap<u32, Option<EdepCoverStamp>>,
 }
 
 impl std::fmt::Display for ReadRefusal {
@@ -101,13 +106,29 @@ impl ReadReport {
         evidence.edep_max = evidence.edep_max.max(edep);
     }
 
+    pub fn observe_cover(&self, stamp: Option<&EdepCoverStamp>) -> Result<()> {
+        let mut evidence = self.0.evidence.lock().expect("read evidence");
+        evidence.cover = EdepCoverStamp::join_all(evidence.cover.iter().chain(stamp))?;
+        Ok(())
+    }
+
+    pub fn observe_registry_cover(&self, owner: u32, stamp: Option<&EdepCoverStamp>) -> Result<()> {
+        let mut evidence = self.0.evidence.lock().expect("read evidence");
+        let joined = EdepCoverStamp::join_all(evidence.cover.iter().chain(stamp))?;
+        let previous = evidence.registry_covers.get(&owner).and_then(Option::as_ref);
+        let owner_join = EdepCoverStamp::join_all(previous.into_iter().chain(stamp))?;
+        evidence.cover = joined;
+        evidence.registry_covers.insert(owner, owner_join);
+        Ok(())
+    }
+
     pub fn edep_max(&self) -> u64 { self.0.evidence.lock().expect("read evidence").edep_max }
 
     pub fn evidence(&self) -> ReadEvidence { self.0.evidence.lock().expect("read evidence").clone() }
 
     pub fn refusal(&self, reason: Anomaly) -> ReadRefusal {
-        let ReadEvidence { edep_max, registry_owners } = self.evidence();
-        ReadRefusal { reason, edep_max, registry_owners }
+        let ReadEvidence { edep_max, registry_owners, cover, registry_covers } = self.evidence();
+        ReadRefusal { reason, edep_max, registry_owners, cover, registry_covers }
     }
 
     pub(super) fn record(&self, work: &[QueryWork]) {

@@ -45,6 +45,7 @@ pub(crate) fn observe_pinned_edep(
     let register = pin.owner_edep_max()?;
     let masks = pin.parts().filter_map(|part| part.head().snapshot().lineage_erasures().admitted_edep()).max();
     report.observe_edep(register.max(masks).max(pin.family().admitted_edep()).unwrap_or_default());
+    report.observe_cover(pin.erasure_dependency()?.as_ref())?;
     Ok(())
 }
 

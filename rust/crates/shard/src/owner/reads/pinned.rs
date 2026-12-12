@@ -21,7 +21,7 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_fold_core::erasure::LineageErasures;
-use rtdb_fold_persisted::{head::HeadState, history::ShardPlacement};
+use rtdb_fold_persisted::{head::HeadState, history::{ShardPlacement, edep_cover::EdepCoverStamp}};
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::Place, timestamp::Timestamp};
 
@@ -163,6 +163,14 @@ impl PinnedCut {
     pub fn owner_edep_max(&self) -> Result<Option<u64>> {
         self.require_held()?;
         Ok(self.parts.values().filter_map(|part| part.head().meta.index().edep_at(self.version)).max())
+    }
+
+    /// Join the selected owners at this cut and the masks admitted with their snapshots.
+    pub fn erasure_dependency(&self) -> Result<Option<EdepCoverStamp>> {
+        self.require_held()?;
+        let owners = self.parts.values().filter_map(|part| part.head().meta.index().edep_cover_at(self.version));
+        let masks = self.parts.values().flat_map(|part| part.head().snapshot().lineage_erasures().admitted_edep_covers());
+        EdepCoverStamp::join_all(owners.chain(masks).chain(self.family.admitted_edep_covers()))
     }
 
     /// The shards the cut holds, in shard order.
@@ -407,6 +415,10 @@ impl ShardReads {
             let register = part.head().meta.index().edep_at(part.version());
             let mask = part.head().snapshot().lineage_erasures().admitted_edep();
             report.observe_registry_owner(part.shard().0, register.max(mask).unwrap_or_default());
+            let owner = part.head().meta.index().edep_cover_at(part.version());
+            let masks = part.head().snapshot().lineage_erasures().admitted_edep_covers();
+            let cover = EdepCoverStamp::join_all(owner.into_iter().chain(masks).chain(discovery.family().admitted_edep_covers()))?;
+            report.observe_registry_cover(part.shard().0, cover.as_ref())?;
             let sections = part.index(source, &membership.section, &membership.range).await?;
             let read = sections.read();
             let rows: BTreeSet<Vec<u8>> = membership.registry_keys_at(&read, time).collect();

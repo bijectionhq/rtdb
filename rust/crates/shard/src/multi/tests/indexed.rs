@@ -995,7 +995,7 @@ fn member_places(table: &TableRef, name: &[u8]) -> Place {
 
 #[tokio::test]
 async fn a_discovery_section_refusal_keeps_the_examined_owners_edep() {
-    use rtdb_fold_persisted::history::EdepStamp;
+    use rtdb_fold_persisted::history::edep_cover::{EdepCoverSection, EdepCoverStamp, EdepEntry, SurvivorPrefix};
     use rtdb_typed::read::ReadReport;
 
     let database = Database::new();
@@ -1003,7 +1003,8 @@ async fn a_discovery_section_refusal_keeps_the_examined_owners_edep() {
     let mut home = database.writer(ShardId::HOME, HOME_EPOCH.0).await;
     let at = write_parts(&mut home).await;
     let head = home.head().clone();
-    let meta = head.meta.with_edep_stamp(EdepStamp(41)).unwrap();
+    let cover = EdepCoverStamp::from_client(0, &[EdepEntry { prefix: SurvivorPrefix::ROOT, version: 41 }], None).unwrap();
+    let meta = head.meta.with_edep_cover_stamp(&EdepCoverSection(cover.clone())).unwrap();
     home.rebase(head.with_meta(std::sync::Arc::new(meta))).unwrap();
     let mut one = database.writer(ShardId(1), 1).await;
     one.catch_up().await.unwrap();
@@ -1018,8 +1019,8 @@ async fn a_discovery_section_refusal_keeps_the_examined_owners_edep() {
     ).await.unwrap_err();
     let refusal = report.refusal(error);
     assert_eq!(refusal.reason.code, rtdb_budget::errors::MEMORY_BUDGET_EXCEEDED);
-    assert_eq!(refusal.edep_max, 41);
-    assert_eq!(refusal.registry_owners, std::collections::BTreeMap::from([(ShardId::HOME.0, 41)]));
+    assert_eq!(refusal.cover, Some(cover.clone()));
+    assert_eq!(refusal.registry_covers, std::collections::BTreeMap::from([(ShardId::HOME.0, Some(cover))]));
 }
 
 #[tokio::test]

@@ -28794,6 +28794,21 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("edep-merge-final-register", law, original, mutants)
 
+    def test_r123_pinned_cover_mutants(self):
+        for law, original, mutants in (
+            ('CO-EDEP takes each selected owner at the read cut',
+             'let owners = self.parts.values().filter_map(|part| part.head().meta.index().edep_cover_at(self.version));', ('let owners = self.parts.values().filter_map(|part| part.head().meta.index().edep_cover_at(Version(u64::MAX)));',)),
+            ('CO-EDEP joins selected owner and admitted mask contributions',
+             'EdepCoverStamp::join_all(owners.chain(masks).chain(self.family.admitted_edep_covers()))', ('EdepCoverStamp::join_all(owners)',)),
+            ('CO-EDEP keeps refusing registry-owner evidence before resolving the section',
+             'report.observe_registry_cover(part.shard().0, cover.as_ref())?;\n            let sections = part.index(source, &membership.section, &membership.range).await?;', ('let sections = part.index(source, &membership.section, &membership.range).await?;',)),
+            ('CO-EDEP inherited masks carry the original commitments',
+             'self.edep_covers.extend(other.edep_covers.clone());', ('',)),
+            ('CO-EDEP refusal exposes both the joined cover and each registry contribution',
+             'ReadRefusal { reason, edep_max, registry_owners, cover, registry_covers }', ('ReadRefusal { reason, edep_max, registry_owners, cover: None, registry_covers: Default::default() }',)),
+        ):
+            self.check_rejected_replacements("edep-pinned-cover", law, original, mutants)
+
     def test_owner_edep_binds_strict_increases_reads_and_restore(self):
         for law, original, mutant in (
             ("R103 only a strictly greater stamp raises the owner register",

@@ -5884,3 +5884,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: An ordinary split copies the giver's as-of-Place cover. An ordinary merge's Adopted joins the giver's final cover over the retained root and every stamp through the installed end. Checkpoint and replay preserve the same contribution and omit its section for an unenrolled owner.
 - maps-to: R123 §10.x.1, CO-CARRY, RG-merge, PO-1, `edep-merge-final-register`
 - mutation-controls: Use the giver's Place or root cut as the final end, skip the suffix, reapply copied write stamps to the receiver, or eagerly write the section in an unenrolled root.
+
+### R123 pinned cover and masks
+
+- status: todo
+- files: `rust/crates/shard/src/owner/reads/pinned.rs`, `rust/crates/fold-core/src/erasure/mask.rs`, `rust/crates/typed/src/read/work.rs`
+- obligation: A pinned answer or registry refusal covers its selected owners at the cut and each admitted mask, even when the owner history is capped before a mask entry.
+- maps-to: R123 §10.x, CO-EDEP, mask non-rewind, `edep-pinned-cover`
+- mutation-controls: Use the latest owner head, omit admitted masks, or open a refusing registry section before recording its owner.

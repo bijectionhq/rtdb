@@ -2475,3 +2475,8 @@ entity PendingOwnerHistoryHold {
 -- Adopted records the final giver cover only for an enrolled giver and joins it into the receiver exactly once at Adopted.
 -- Copied row frames remain capped at Place and do not replay the giver's stamp into the receiver at the original write version.
 -- The giver keeps its own register until its stream is retired.
+
+-- R123 CO-EDEP joins each selected owner's cover as of the pinned cut and the admitted mask evidence.
+-- A clock-only owner contributes no cover.
+-- Registry discovery records the owner's evidence before opening its section, including on refusal.
+-- A mask from after the cut keeps its cover when earlier owner history is selected.

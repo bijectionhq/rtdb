@@ -307,7 +307,7 @@ pub(crate) fn read_status(error: Status, report: &ReadReport) -> Status {
 }
 
 pub(crate) fn attach_read_evidence(refusal: &mut Refusal, evidence: ReadEvidence) {
-    let ReadEvidence { edep_max, mut registry_owners } = evidence;
+    let ReadEvidence { edep_max, mut registry_owners, .. } = evidence;
     refusal.edep_max = Some(refusal.edep_max.unwrap_or_default().max(edep_max));
     for crate::protocol::proto::refusal::RegistryOwnerEvidence { owner, edep } in refusal.registry_owners.drain(..) {
         let observed = registry_owners.entry(owner).or_default();
