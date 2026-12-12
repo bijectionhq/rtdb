@@ -165,7 +165,10 @@ impl BatchWindow {
                             for row in 0..batch.len {
                                 context.check_cancelled_at(row)?;
                             }
-                            let suffix = lend_column_span(source, position, rows, memory)?;
+                            let suffix = match lend_column_span(source, position, rows.clone(), memory)? {
+                                Some(lent) => Some(lent),
+                                None => pack_shifted_text_span(&source.columns[position], rows, memory)?,
+                            };
                             if let Some(suffix) = suffix {
                                 suffixes.push(suffix);
                                 continue;
@@ -201,6 +204,34 @@ impl BatchWindow {
         }
         Ok((batches.into(), inventory))
     }
+}
+
+fn pack_shifted_text_span(
+    column: &Column, rows: Range<usize>, memory: &Arc<rtdb_budget::memory::MemoryBudget>,
+) -> Result<Option<(Column, Arc<MemoryReservation>)>> {
+    let strings = rows.map(|row| match column.arrow_cell(row)? {
+        None => Some(None),
+        Some((array, field, logical, row)) => {
+            use arrow_schema::DataType;
+            if field.data_type() == &DataType::Null && field.is_nullable()
+                && logical != Some(&LogicalType::Nothing)
+            {
+                return Some(None);
+            }
+            if field.data_type() != &DataType::Utf8 || field.metadata().contains_key(rtdb_columnar::EXTENSION_NAME_KEY) {
+                return None;
+            }
+            let cell = rtdb_columnar::ArrowCell { array, field, row };
+            if array.is_null(row) { Some(None) } else { cell.utf8().map(Some) }
+        }
+    });
+    if strings.clone().any(|value| value.is_none()) || !strings.clone().any(|value| value.flatten().is_some()) {
+        return Ok(None);
+    }
+    let (array, owner) = rtdb_columnar::pack_utf8_cells(strings.map(Option::unwrap), memory)?;
+    let logical = LogicalType::Scalar(ScalarType::Utf8).maybe();
+    let field = Arc::new(rtdb_columnar::to_field("value", &logical)?);
+    Ok(Some((Column::Arrow { array, field, logical: Some(logical) }, owner)))
 }
 
 struct WindowSort {
