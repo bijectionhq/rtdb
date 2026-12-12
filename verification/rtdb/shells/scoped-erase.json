@@ -124,7 +124,15 @@
         "rust/crates/shard/src/multi/writer/resolve.rs"
       ],
       "require": {
-        "a member that scopes its erases resolves a family erase by its derived erase, a write-free scoped Xact (SHARD-v2 §5.1 K12)": "pub async fn resolve_family\\(&mut self, resolution: &FamilyResolution\\) -> Result<Receipt> \\{\\s*self\\.derive_erase\\(resolution\\)\\.await\\s*\\}[\\s\\S]*?fn check_resolution_owner\\(&self\\) -> Result<\\(\\)> \\{[\\s\\S]*?if !self\\.head\\(\\)\\.meta\\.shard_placement\\(\\)\\.scopes_erasure\\(\\) \\{\\s*return Err\\("
+        "a member that scopes its erases resolves a family erase by its derived erase, a write-free scoped Xact (SHARD-v2 §5.1 K12)": "pub async fn resolve_family\\(&mut self, resolution: &FamilyResolution\\) -> Result<Receipt> \\{\\s*self\\.derive_erase\\(resolution\\)\\.await\\s*\\}[\\s\\S]*?fn check_resolution_owner\\(&self\\) -> Result<\\(\\)> \\{\\s*if self\\.shard != ShardId::HOME \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_writer::errors::SHARD_UNSUPPORTED,[^;]*;\\s*\\}(?:\\s*//[^\\n]*)*\\s*if !self\\.head\\(\\)\\.meta\\.shard_placement\\(\\)\\.scopes_erasure\\(\\) \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_writer::errors::SHARD_UNSUPPORTED,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/writer/scoped.rs"
+      ],
+      "require": {
+        "a new derived erase run checks Home and scoped placement, then uses the write-free scoped work (R87 §2.10-E E5/E9, SHARD-v2 §5.1 K12)": "fn derive_erase[^{]+\\{\\s*Box::pin\\(async move \\{\\s*let mut outcome = self\\.poll_derived\\(resolution, None\\)\\.await;[\\s\\S]*?async fn poll_derived\\([\\s\\S]*?Some\\(ParkedWrite::WaitingForDerived\\) \\| None => match self\\.start_derived\\(resolution\\) \\{\\s*Ok\\(Some\\(run\\)\\) => run,\\s*Ok\\(None\\) => return WriteOutcome::Parked\\(ParkedWrite::WaitingForDerived\\),\\s*Err\\(error\\) => return WriteOutcome::Answered\\(Err\\(error\\)\\),[\\s\\S]*?let kernel = Request::Resolve\\(resolution\\.clone\\(\\)\\);\\s*let mut joined = cross::Joined \\{ writes: &\\[\\], replies: Vec::new\\(\\) \\};\\s*self\\.run_scoped\\(ScopedWork::Derived\\(&kernel\\), run, &mut joined\\)\\.await\\s*\\}\\s*fn start_derived\\([^\\n]*\\{\\s*self\\.check_resolution_owner\\(\\)\\?;"
       }
     },
     {
