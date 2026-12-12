@@ -5238,7 +5238,8 @@ class ShellTests(unittest.TestCase):
         shell = "shard-lifecycle-guard"
         for law, original, replacements in (
             ("a parked database's fork and loss successor are judged once its root is loaded, and a refusal closes the opened edge",
-             "        if let Err(refused) = admit(self) {", ("        if let Ok(()) = admit(self) {",)),
+             "        if result.is_err() {\n            rtdb_unit_store::crypt::lineage::close_edge",
+             ("        if result.is_ok() {\n            rtdb_unit_store::crypt::lineage::close_edge",)),
             ("an awake restore of a running database of shards goes through the shard runtime's restore before it reads the head (SHARD-v2 R60 §4)",
              "        if self.database.is_sharded() {\n            let plane = self.database.plane();\n            return plane.restore(",
              ("        if false {\n            let plane = self.database.plane();\n            return plane.restore(",)),
@@ -5623,6 +5624,26 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, replacements)
 
+    def test_retained_root_installation_cannot_use_an_unregistered_listing(self):
+        shell = "registered-retained-roots"
+        self.check_forbidden_replacements(
+            shell, "fork and restore selection do not use a root object listing",
+            "let registered = RegisteredRetainedRoot::newest_published(self.database.store.as_ref(), self.database.options.database)",
+            ("let registered = rtdb_fold_persisted::placed_roots::newest_object(self.database.store.as_ref(), self.database.options.database)",),
+        )
+        for law, original, mutant in (
+            ("the capability requires an exact root in the K11 register or a fork edge",
+             "register.walked().any(|root| *root == target)",
+             "register.walked().next().is_some()"),
+            ("an image must match the admitted physical position and catalog digest",
+             "&& (root.root_publish.through.0, root.root_publish.root) == self.identity()",
+             ""),
+            ("the cold fork admits a registered image before it opens a child's edge",
+             "let root = registered.bind(image)?;",
+             "let ColdRoot::Root(root) = image.decode()? else { return Err(unrooted()); };"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (mutant,))
+
     def test_the_fork_paths_of_a_database_of_shards_go_through_its_root_of_roots(self):
         """SHARD-v2 R60 S1, P1 §4, §8: fork root, fork point, retained root, filtered forks and cold forks of a root of roots."""
         shell = "r60-fork-paths"
@@ -5652,7 +5673,8 @@ class ShellTests(unittest.TestCase):
              "        check_filtered_cut(&fork, cut)?;\n        let parent_root = rtdb_fold_persisted::placed_roots::object_at(self.database.store.as_ref(), database, parent.through)",
              ("        let parent_root = rtdb_fold_persisted::placed_roots::object_at(self.database.store.as_ref(), database, parent.through)",)),
             ("a cold fork of a root placing owners resolves its cut exact on the version line over every root it lists (SHARD-v2 R60 P1 §8)",
-             "        let (cap, exact) = if places_owners(self.database.state().transactions.head()) {", ("        let (cap, exact) = if false {",)),
+             "            let (cap, exact) = if places_owners(self.database.state().transactions.head()) {",
+             ("            let (cap, exact) = if false {",)),
             ("a filtered fork of a database of shards composes first and selects over the composed head (SHARD-v2 R60 P1 §4)",
              "db.forks().filtered_composed(child, composed,", ("db.forks().composed_birth(child, composed,",)),
             ("a fork point flushes every owner, resolves the cut on the line and publishes home's root of roots with every P* owner at its fork frontier (SHARD-v2 R60 S1, P1 §4)",

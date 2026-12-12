@@ -13,7 +13,7 @@
         "rust/crates/writer/src/multi/fork.rs"
       ],
       "require": {
-        "a parked database's fork and loss successor are judged once its root is loaded, and a refusal closes the opened edge": "if\\s*let\\s*Err\\(refused\\)\\s*=\\s*admit\\(self\\)\\s*\\{\\s*rtdb_unit_store::crypt::lineage::close_edge\\(self\\.database\\.store\\.as_ref\\(\\),\\s*parent,\\s*child\\)\\.await\\?;\\s*return\\s*Err\\(refused\\);"
+        "a parked database's fork and loss successor are judged once its root is loaded, and a refusal closes the opened edge": "let result = async \\{\\s*self\\.database\\.install_committed\\(state\\?\\);[\\s\\S]*?\\}\\.await;\\s*if result\\.is_err\\(\\) \\{\\s*rtdb_unit_store::crypt::lineage::close_edge\\(self\\.database\\.store\\.as_ref\\(\\), parent, child\\)\\.await\\?;\\s*\\}\\s*result"
       }
     },
     {

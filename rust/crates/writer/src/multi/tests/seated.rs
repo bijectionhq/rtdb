@@ -1379,6 +1379,50 @@ async fn a_writer_reopened_on_a_new_segment_parks_before_its_first_write_there()
 }
 
 #[tokio::test]
+async fn awake_fork_and_restore_refuse_a_publication_missing_from_the_root_inventory() {
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    let first = writer.apply_transaction(&put(1, 1, "before the cut")).await.unwrap();
+    writer.apply_transaction(&put(2, 2, "after the cut")).await.unwrap();
+    let at = writer.forks().fork_point(first.system_time).await.unwrap().at;
+    rtdb_unit_store::reclaim_ledger::CollectionRecords::new(cell.store.as_ref()).delete_root_register(DATABASE).await.unwrap();
+
+    let retired = rtdb_fold_persisted::errors::BASIS_RETIRED.name;
+    assert_eq!(writer.forks().retained_root(Some(at)).await.unwrap_err().code.name, retired);
+    assert_eq!(writer.forks().fork(CHILD.into(), at).await.unwrap_err().code.name, retired);
+    assert_eq!(writer.forks().fork_root(CHILD, ForkFrom::AsOf(first.system_time)).await.unwrap_err().code.name, retired);
+    assert_eq!(writer.forks().fork_point(first.system_time).await.unwrap_err().code.name, retired);
+    assert_eq!(writer.forks().restore_to(first.system_time, None).await.unwrap_err().code.name, retired);
+    assert_eq!(super::visible_docs(&writer).await, 2);
+    assert!(rtdb_unit_store::crypt::lineage::edges(cell.store.as_ref(), DATABASE).await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn parked_fork_restore_and_loss_refuse_a_checkpoint_missing_from_the_root_inventory() {
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut writer = wake(&cell, &handle, cold).await;
+    let first = writer.apply_transaction(&put(1, 1, "before the cut")).await.unwrap();
+    writer.apply_transaction(&put(2, 2, "after the cut")).await.unwrap();
+    let parked = writer.seat_lifecycle().park_cold().await.unwrap();
+    let head = writer.seat_lifecycle().seal_parked(parked).await.unwrap();
+    let durable = head.value.checkpoint().unwrap();
+    rtdb_unit_store::reclaim_ledger::CollectionRecords::new(cell.store.as_ref()).delete_root_register(DATABASE).await.unwrap();
+
+    let mut reader = cell.storage.reader_state(DATABASE).await.unwrap();
+    let retired = rtdb_fold_persisted::errors::BASIS_RETIRED.name;
+    assert_eq!(reader.forks().cold_fork_point(CHILD, ForkFrom::Head).await.unwrap_err().code.name, crate::errors::FORK_UNROOTED.name);
+    assert_eq!(reader.forks().restore_cold(&handle, first.system_time, head.version).await.unwrap_err().code.name, retired);
+    let refused = reader.forks().fork_lost(&handle, durable, CHILD, Timestamp(1_000)).await;
+    assert!(matches!(refused, Err(error) if error.code.name == retired));
+    assert_eq!(handle.head().await.unwrap(), head);
+    assert!(rtdb_unit_store::crypt::lineage::edges(cell.store.as_ref(), DATABASE).await.unwrap().is_empty());
+}
+
+#[tokio::test]
 async fn a_fork_as_of_a_time_records_the_parked_root_on_its_edge_and_its_settlement_closes_the_edge() {
     let cell = Cell::new();
     let log = Mem::new();

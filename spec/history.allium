@@ -9,6 +9,9 @@
 -- The shard records that fold into the head (global metadata, placement) are specified in shard.allium.
 -- Imports neither log nor storage; restorable_floor and head enter selection as parameters.
 -- The history kernel supplies fork selection, feed pin policy and physical erasure time bounds to both the durable fold and the portable typed engine.
+-- Fork and restore admit an exact physical catalog identity from the retained-root inventory K11 walks: the root register or an open fork edge.
+-- A stored root object or checkpoint alone cannot authorize installing that catalog.
+-- A cold fork chooses from published inventory entries; a checked cold head may name a catalog still registered as pending.
 -- Exact evidence for a surviving restore cut opens a frame at its signed batch position.
 -- Its authenticated frame coordinates yield the cut version, and its hiding digest matches the receipt's digest.
 -- An Exact floor carries the same signed position-to-version binding for a home frame.

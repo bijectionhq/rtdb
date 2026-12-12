@@ -5,6 +5,7 @@
 //! A restore cannot be undone; a fork of the head before it, which `keep_undone` takes, can be read afterwards.
 
 use rtdb_fold_persisted::placed_roots::{ColdImage, ColdRoot};
+use rtdb_fold_persisted::placed_roots::retained::RegisteredRetainedRoot;
 use rtdb_log::{checked_head, fenced_end, log_anomaly, restorable_floor::RestorableFloor, write_anomaly};
 use rtdb_format::log_record::Record;
 use rtdb_fold_persisted::history::Restore;
@@ -128,18 +129,24 @@ impl Forks<'_> {
                 Undo::Nothing(unchanged) => return Ok(unchanged),
                 Undo::Above(point) => point,
             };
-            let kept = keep_undone.map(|name| self.kept_fork(name, point.at)).transpose()?;
+            let (through, root) = point.registered.identity();
+            let kept = keep_undone.map(|name| self.kept_fork(name, through)).transpose()?;
             if let Some(kept) = &kept {
                 let pinned = rtdb_value::schema::Framed::encode(&rtdb_history::lineage::ForkPinned {
-                    child: kept.child, at: rtdb_value::coord::Lsn(point.at), root: point.root,
+                    child: kept.child, at: rtdb_value::coord::Lsn(through), root,
                 })?.into_untyped();
                 point.head.meta.fold_control(&pinned, point.head.meta.head().basis.position())?;
+                let store = self.database.store.as_ref();
+                let parent = point.registered.database();
+                let child = kept.child.uuid();
+                rtdb_unit_store::crypt::lineage::open_edge(store, parent, child, self.database.options.wall.now().as_micros(), Some((through, root))).await?;
+                rtdb_unit_store::crypt::lineage::root_edge(store, parent, child, through, root).await?;
             }
             let previous_marker = point.head.meta.last_restore_marker();
             let at_lsn = self.database.write_state.writer.as_ref().ok_or_else(rtdb_log::no_writer)?.next;
             let at_version = self.database.state().stream.version(at_lsn)?;
             let restore = Restore {
-                position, cap: point.cap, at: at_version.0, through: point.at, root: point.root,
+                position, cap: point.cap, at: at_version.0, through, root,
                 kept: kept.as_ref().map(|kept| rtdb_fold_persisted::history::KeptFork { child: kept.child.0, name: kept.name.clone() }),
                 scope_change: None,
                 previous_marker: previous_marker.map(|marker| marker.0),
@@ -148,7 +155,7 @@ impl Forks<'_> {
             let census = point.head.census_at_restore(&restore, time, &self.database.buffers, &self.database.options.memory).await?;
             let digest = self.database.persist_census_snapshot(writer_epoch, at_lsn.0, &census).await?;
             let restored_section = rtdb_history::lineage::Restored {
-                cap: point.cap.0, position: rtdb_value::coord::Version(position), at: rtdb_value::coord::Lsn(point.at), root: point.root, kept: kept.clone(), scope_change: None,
+                cap: point.cap.0, position: rtdb_value::coord::Version(position), at: rtdb_value::coord::Lsn(through), root, kept: kept.clone(), scope_change: None,
                 previous_marker,
             };
             let census_section = rtdb_fold_persisted::sections::CensusSnapshot {
@@ -195,23 +202,24 @@ impl Forks<'_> {
             if let Err(error) = self.database.flush_writer().publish_catalog(writer_epoch).await {
                 tracing::warn!(code = %error.code.name, "The publish after a restore did not finish; the next flush publishes the caps");
             }
-            Ok(Restored { cap: point.cap, at: point.at, root: point.root, kept })
+            Ok(Restored { cap: point.cap, at: through, root, kept })
         }).await
     }
 
     /// The head a restore to `time` undoes, flushed and published as [`Forks::fork_point`] leaves it, with no
     /// row above its root: the only head a `Restored` is appended from.
     async fn flushed_point(&mut self, time: Timestamp) -> Result<Undo> {
-        let point = self.fork_point(time).await?;
-        let Some(cap) = point.cap else {
-            return Ok(Undo::Nothing(Restored { cap: time, at: point.at, root: point.root, kept: None }));
+        let (registered, cap) = self.local_fork_point(time).await?;
+        let (at, root) = registered.identity();
+        let Some(cap) = cap else {
+            return Ok(Undo::Nothing(Restored { cap: time, at, root, kept: None }));
         };
         let head = self.database.state().transactions.head().clone();
-        if head.cut().basis.position() > point.at || !head.live().last_writes().is_empty() {
+        if head.cut().basis.position() > at || !head.live().last_writes().is_empty() {
             return Err(Anomaly::from_code(crate::errors::RESTORE_UNFLUSHED,
                 "Rows remain above the restore's flush; restore again"));
         }
-        Ok(Undo::Above(FlushedPoint { head, at: point.at, root: point.root, cap }))
+        Ok(Undo::Above(FlushedPoint { head, registered, cap }))
     }
 
     /// The fork that keeps the head at `at` under `name`. Refuses `rtdb/name-taken` when an earlier restore's kept fork
@@ -608,9 +616,15 @@ impl Forks<'_> {
         let image = ColdImage::of_cold_head(&head.value)
             .ok_or_else(|| Anomaly::from_code(crate::errors::RESTORE_AWAKE, "The restore needs a parked head"))?;
         let cold = image.decode()?;
-        let database = &mut self.database;
-        let state = Committed::from_cold(database.options.database, &database.catalogs, database.options.adapter_receipt_retention, &cold).await?;
-        database.install_committed(state);
+        let parked = if let ColdRoot::Root(root) = &cold {
+            let registered = RegisteredRetainedRoot::require(
+                self.database.store.as_ref(), log.database(), root.through, root.root_publish.root,
+            ).await?;
+            Some(self.install_registered_root(registered, &image).await?)
+        } else {
+            self.install_cold(&cold).await?;
+            None
+        };
         // SHARD-v2 R60 P1 §8: a parked database merged every owner back into home (a database of shards parks only through its merges),
         // so its root restores as a database of one shard's, its masks admitted. A root still placing owners other than home holds
         // their rows only in the roots it lists, and a restore in place rewinds every owner: its runtime runs it, awake.
@@ -619,7 +633,7 @@ impl Forks<'_> {
                 "The parked root still places owners other than home; seat the database and restore it awake, through its shard runtime"));
         }
         let database = &mut self.database;
-        let ColdRoot::Root(parked) = cold else { return Ok(None); };
+        let Some(parked) = parked else { return Ok(None); };
         database.options.parent_roots.remember(log.db.clone(), &head.value, log.verifier.as_ref());
         rtdb_fold_persisted::placed_roots::publication::put_cold_if_missing(database.store.as_ref(), log.database(), head.version.0, &image).await?;
         Ok(Some(parked))
@@ -665,6 +679,9 @@ impl Forks<'_> {
             .retire_before(recorded.restore.at).await?;
         let image = ColdImage::of_cold_head(&head.value).ok_or_else(invalid_restore)?;
         rtdb_fold_persisted::placed_roots::publication::put_cold_if_missing(self.database.store.as_ref(), log.database(), scope.successor_epoch, &image).await?;
+        let ColdRoot::Root(root) = image.decode()? else { return Err(invalid_restore()); };
+        let epoch = AppendAuthority { epoch: WriterEpoch(scope.successor_epoch) };
+        self.database.flush_read().register_parked_root(epoch, (root.root_publish.through.0, root.root_publish.root), head).await?;
         if let Some(registers) = &log.scoped_heads {
             registers.expose_restore(&log.db, scope.retry_digest, head.version, evidence, &last_restore, &recorded.encode()?)
                 .await.map_err(log_anomaly)?;
@@ -672,23 +689,40 @@ impl Forks<'_> {
         Ok(())
     }
 
-    /// Installs this database's newest root object, a root it cut or the birth root it was created with, as the head a
+    /// Installs this database's newest registered publication or its birth root as the head a
     /// read of a parked database answers from. A database opened without a seat holds an empty head until then.
     pub async fn load_newest_root(&mut self) -> Result<()> {
-        let image = rtdb_fold_persisted::placed_roots::newest_object(self.database.store.as_ref(), self.database.options.database).await?
-            .ok_or_else(|| Anomaly::from_code(crate::errors::NO_ROOT, "The database has no root object"))?;
-        self.install_cold(&image).await
+        self.database.require_locally_clear()?;
+        let Some(registered) = RegisteredRetainedRoot::newest_published(
+            self.database.store.as_ref(), self.database.options.database,
+        ).await? else { return self.load_birth_root().await; };
+        let (image, _) = registered.image(self.database.store.as_ref()).await?;
+        self.install_registered_root(registered, &image).await?;
+        Ok(())
     }
 
     /// [`Forks::load_newest_root`] for the birth root this database was created with.
     pub async fn load_birth_root(&mut self) -> Result<()> {
-        let image = rtdb_fold_persisted::placed_roots::object_at(self.database.store.as_ref(), self.database.options.database, Lsn(0)).await?;
-        self.install_cold(&image).await
+        self.database.require_locally_clear()?;
+        let image = rtdb_fold_persisted::placed_roots::birth_object(self.database.store.as_ref(), self.database.options.database).await?
+            .ok_or_else(|| Anomaly::from_code(crate::errors::NO_ROOT, "The database has no registered birth root"))?;
+        let birth = image.decode()?;
+        if matches!(birth, ColdRoot::Root(_)) {
+            return Err(invalid_restore());
+        }
+        self.install_cold(&birth).await
     }
 
-    async fn install_cold(&mut self, image: &ColdImage) -> Result<()> {
-        self.database.require_locally_clear()?;
-        let state = Committed::from_cold(self.database.options.database, &self.database.catalogs, self.database.options.adapter_receipt_retention, &image.decode()?).await?;
+    async fn install_registered_root(
+        &mut self, registered: RegisteredRetainedRoot, image: &ColdImage,
+    ) -> Result<rtdb_fold_persisted::placed_roots::RootRef> {
+        let root = registered.bind(image)?;
+        self.install_cold(&ColdRoot::Root(root.clone())).await?;
+        Ok(root)
+    }
+
+    async fn install_cold(&mut self, cold: &ColdRoot) -> Result<()> {
+        let state = Committed::from_cold(self.database.options.database, &self.database.catalogs, self.database.options.adapter_receipt_retention, cold).await?;
         self.database.install_committed(state);
         Ok(())
     }
@@ -1078,12 +1112,10 @@ enum Undo {
     Above(FlushedPoint),
 }
 
-/// A head with every row flushed into the root published through `at`, whose top-page digest is `root`, and `cap`, the
-/// system time below it that a restore goes back to.
+/// A head flushed into a registered root and the system time below it that a restore goes back to.
 struct FlushedPoint {
     head: rtdb_fold_persisted::head::HeadState,
-    at: u64,
-    root: [u8; 32],
+    registered: RegisteredRetainedRoot,
     cap: Timestamp,
 }
 

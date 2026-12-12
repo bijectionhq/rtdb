@@ -25,7 +25,8 @@ use {rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp}, rtdb_fold_per
 use uuid::Uuid;
 
 use super::{Lsn, WriterCore, AppendAuthority, flush::Trigger};
-use rtdb_fold_persisted::placed_roots::{CappedFork, ColdImage, ColdRoot, FilteredFork, ForkCut, ForkRoot, RootRef};
+use rtdb_fold_persisted::placed_roots::{CappedFork, ColdImage, ColdRoot, FilteredFork, ForkCut, ForkRoot};
+use rtdb_fold_persisted::placed_roots::retained::RegisteredRetainedRoot;
 
 mod census;
 
@@ -437,19 +438,27 @@ impl Forks<'_> {
                 let point = plane.fork_point(self.database, ForkFrom::Head).await?;
                 return Ok((point.at, point.root));
             }
-            self.database.refresh().await?;
-            let writer_epoch = self.database.authority()?;
-            if at.is_none() {
-                while self.database.flush_writer().flush_as(writer_epoch, Trigger::Park).await?.is_some() {}
-                if !self.database.state().transactions.head().live().last_writes().is_empty() {
-                    return Err(Anomaly::from_code(crate::errors::RETAINED_ROOT, "Rows remain unflushed at the head"));
-                }
-                // A definition or control record since the newest root is in no root until one is cut through it.
-                self.database.flush_writer().publish_catalog(writer_epoch).await?;
-            }
-            let (_, through, root) = self.database.fork_history().newest_retained_publish(at).ok_or_else(basis_retired)?;
-            Ok((through, root))
+            Ok(self.local_retained_root(at).await?.identity())
         }).await
+    }
+
+    async fn local_retained_root(&mut self, at: Option<u64>) -> Result<RegisteredRetainedRoot> {
+        self.database.refresh().await?;
+        let writer_epoch = self.database.authority()?;
+        if at.is_none() {
+            while self.database.flush_writer().flush_as(writer_epoch, Trigger::Park).await?.is_some() {}
+            if !self.database.state().transactions.head().live().last_writes().is_empty() {
+                return Err(Anomaly::from_code(crate::errors::RETAINED_ROOT, "Rows remain unflushed at the head"));
+            }
+            // A definition or control record since the newest root is in no root until one is cut through it.
+            self.database.flush_writer().publish_catalog(writer_epoch).await?;
+        }
+        let (_, publish) = self.database.fork_history().newest_retained(at).ok_or_else(basis_retired)?;
+        self.registered_root(publish.through, publish.root).await
+    }
+
+    async fn registered_root(&self, through: rtdb_value::coord::Lsn, root: [u8; 32]) -> Result<RegisteredRetainedRoot> {
+        RegisteredRetainedRoot::require(self.database.store.as_ref(), self.database.options.database, Lsn(through.0), root).await
     }
 
     /// Where a fork or restore at system time `time` starts: the newest root, flushed and published through the head
@@ -469,20 +478,25 @@ impl Forks<'_> {
                 let point = plane.fork_point(self.database, ForkFrom::AsOf(time)).await?;
                 return point.pinned(time);
             }
-            let from = self.database.fork_history().restorable_range().await?.from;
-            if time < from {
-                return Err(before_history(from));
-            }
-            let (at, root) = self.retained_root(None).await?;
-            let head = self.database.state().transactions.head();
-            if head.cut().basis.position() > at {
-                return Err(Anomaly::from_code(crate::errors::FORK_ROOT_BEHIND, "The fork's root does not reach the head it was cut through"));
-            }
-            let through = head.meta.head().system_time;
-            let depth = head.meta.fork_depth().saturating_add(1);
-            let window = head.meta.readable_window();
-            Ok(PinnedRoot { at, root, cap: (time < through).then_some(time), depth, window })
+            let (registered, cap) = self.local_fork_point(time).await?;
+            let (at, root) = registered.identity();
+            let meta = &self.database.state().transactions.head().meta;
+            Ok(PinnedRoot { at, root, cap, depth: meta.fork_depth().saturating_add(1), window: meta.readable_window() })
         }).await
+    }
+
+    pub(super) async fn local_fork_point(&mut self, time: Timestamp) -> Result<(RegisteredRetainedRoot, Option<Timestamp>)> {
+        let from = self.database.fork_history().restorable_range().await?.from;
+        if time < from {
+            return Err(before_history(from));
+        }
+        let root = self.local_retained_root(None).await?;
+        let head = self.database.state().transactions.head();
+        if head.cut().basis.position() > root.identity().0 {
+            return Err(Anomaly::from_code(crate::errors::FORK_ROOT_BEHIND, "The fork's root does not reach the head it was cut through"));
+        }
+        let through = head.meta.head().system_time;
+        Ok((root, (time < through).then_some(time)))
     }
 
     /// Once no current file is a fork ancestor's under a cap any more, and none is read masked (SHARD-v2 R60 P1 §5: a child
@@ -525,12 +539,16 @@ impl Forks<'_> {
                 return Err(Anomaly::from_code(crate::errors::FORK_CHILD_DISPOSED, "The fork child has been disposed"));
             }
             if let Some(pin) = self.database.state().transactions.head().meta.fork_pin(&child.0) {
-                return if pin.at == at { Ok((pin.at, pin.root)) } else { Err(fork_conflict()) };
+                if pin.at != at {
+                    return Err(fork_conflict());
+                }
+                return Ok(self.registered_root(rtdb_value::coord::Lsn(pin.at), pin.root).await?.identity());
             }
             let (through, root) = match self.database.fork_history().newest_retained_publish(Some(at)) {
                 Some((_, through, root)) if through == at => (through, root),
                 _ => return Err(basis_retired()),
             };
+            let registered = self.registered_root(rtdb_value::coord::Lsn(through), root).await?;
             let section = rtdb_value::schema::Framed::encode(&rtdb_history::lineage::ForkPinned {
                 child, at: rtdb_value::coord::Lsn(through), root,
             })?.into_untyped();
@@ -541,6 +559,10 @@ impl Forks<'_> {
                 plane.pin_fork(self.database, rtdb_history::lineage::ForkPinned { child, at: rtdb_value::coord::Lsn(through), root }).await?;
                 return Ok((through, root));
             }
+            rtdb_unit_store::crypt::lineage::open_edge(
+                self.database.store.as_ref(), registered.database(), child.uuid(), self.database.options.wall.now().as_micros(), Some(registered.identity()),
+            ).await?;
+            rtdb_unit_store::crypt::lineage::root_edge(self.database.store.as_ref(), registered.database(), child.uuid(), through, root).await?;
             self.database.writes().append_sections(writer_epoch, rtdb_history::Entry::new(vec![section])?).await?;
             self.database.flush_read().register_roots(writer_epoch, None).await?;
             Ok((through, root))
@@ -557,6 +579,7 @@ impl Forks<'_> {
             let store = self.database.store.as_ref();
             let records = rtdb_unit_store::reclaim_ledger::CollectionRecords::new(store);
             if records.is_disposed(child).await? || records.has_registered_root(child).await? {
+                rtdb_unit_store::crypt::lineage::close_edge(store, self.database.options.database, child).await?;
                 let section = rtdb_value::schema::Framed::encode(&rtdb_history::lineage::ForkReleased {
                     child: child.into(),
                 })?.into_untyped();
@@ -687,24 +710,24 @@ impl Forks<'_> {
             };
             let depth = child_depth(&self.database.state().transactions.head().meta)?;
             let (cap, exact) = self.fork_cut(from).await?;
-            let newest = self.database.fork_history().newest_retained_publish(None).map(|(_, through, root)| (through, root));
-            rtdb_unit_store::crypt::lineage::open_edge(self.database.store.as_ref(), self.database.options.database, child, self.database.options.wall.now().as_micros(), newest).await?;
             let reaching = self.database.fork_history().newest_retained(None)
                 .filter(|(_, root_publish)| match exact {
                     Some((version, time)) => version <= root_publish.frontier && time <= root_publish.t_through,
                     None => cap.is_some_and(|cap| cap <= root_publish.t_through),
-                })
-                .map(|(_, root_publish)| (root_publish.through.0, root_publish.root));
-            let (at, root) = match reaching {
-                Some(reaching) => reaching,
-                None => self.retained_root(None).await?,
+                });
+            let registered = match reaching {
+                Some((_, publish)) => self.registered_root(publish.through, publish.root).await?,
+                None => self.local_retained_root(None).await?,
             };
+            let (at, root) = registered.identity();
             let (_, root_publish) = self.database.fork_history().newest_retained(Some(at))
                 .filter(|(_, root_publish)| (root_publish.through.0, root_publish.root) == (at, root))
                 .ok_or_else(basis_retired)?;
             let t_through = root_publish.t_through;
+            rtdb_unit_store::crypt::lineage::open_edge(self.database.store.as_ref(), registered.database(), child, self.database.options.wall.now().as_micros(), Some(registered.identity())).await?;
             rtdb_unit_store::crypt::lineage::root_edge(self.database.store.as_ref(), self.database.options.database, child, at, root).await?;
-            let parent = self.root_checkpoint(Lsn(at)).await?;
+            let (image, _) = registered.image(self.database.store.as_ref()).await?;
+            let parent = checkpoint(image)?;
             let birth_time = self.database.keeper_time().await?.upper();
             let window = self.database.state().transactions.head().meta.readable_window();
             Ok(ChildBasis { point: PinnedRoot { at, root, cap: cap.filter(|cap| *cap < t_through), depth, window }, parent, exact, birth_time })
@@ -728,12 +751,7 @@ impl Forks<'_> {
     /// The checkpoint this database's root object at `through` carries: the one its flush took there.
     async fn root_checkpoint(&self, through: Lsn) -> Result<Checkpoint> {
         let image = rtdb_fold_persisted::placed_roots::object_at(self.database.store.as_ref(), self.database.options.database, through).await?;
-        match image.basis {
-            RootBasis::Checkpoint(checkpoint) if checkpoint.root == root_digest(&image.root) => Ok(*checkpoint),
-            RootBasis::Checkpoint(_) => Err(Anomaly::from_code(rtdb_fold_persisted::errors::ROOT_MISMATCH, "A root object's checkpoint names other root bytes")),
-            _ => Err(Anomaly::from_code(crate::errors::FORK_UNCHECKED,
-                "A fork requires a checkpoint for the inherited root; wake the database and fork again")),
-        }
+        checkpoint(image)
     }
 
     /// The `Cold` head a fork child `child` of this parked database is born with, cut `from`, on a scratch database with no
@@ -774,7 +792,8 @@ impl Forks<'_> {
             }
             let ColdRoot::Root(root) = image.decode()? else { return Err(unrooted()) };
             let (at, digest, frontier) = (root.root_publish.through.0, root.root_publish.root, root.root_publish.frontier);
-            let (point, _) = self.fork_over(root, child, ForkFrom::Head, |_| Ok(())).await?;
+            let registered = self.registered_root(root.root_publish.through, digest).await?;
+            let (point, _) = self.fork_over(registered, &image, child, ForkFrom::Head).await?;
             // SHARD-v2 R60 §2 H1–H5, S5: the lost database's placement decides which successor it has. The edge is open and the root
             // read: a refusal closes the edge, as `fork_over`'s own does.
             let plane = self.database.plane();
@@ -867,20 +886,22 @@ impl Forks<'_> {
     /// uncheckpointed, and `rtdb/history-window` for a cut below its [`ForkHistory::restorable_range`].
     pub async fn cold_fork_point(&mut self, child: Uuid, from: ForkFrom) -> Result<ChildBasis> {
         Box::pin(async move {
-            let image = rtdb_fold_persisted::placed_roots::newest_object(self.database.store.as_ref(), self.database.options.database).await?.ok_or_else(unrooted)?;
-            let ColdRoot::Root(root) = image.decode()? else { return Err(unrooted()) };
-            let parent = self.root_checkpoint(root.through).await?;
-            let (point, exact) = self.fork_over(root, child, from, |_| Ok(())).await?;
+            let registered = RegisteredRetainedRoot::newest_published(self.database.store.as_ref(), self.database.options.database)
+                .await?.ok_or_else(unrooted)?;
+            let (image, _) = registered.image(self.database.store.as_ref()).await?;
+            let parent = checkpoint(image.clone())?;
+            let (point, exact) = self.fork_over(registered, &image, child, from).await?;
             let birth_time = Timestamp(self.database.options.wall.now().as_micros());
             Ok(ChildBasis { point, parent, exact, birth_time })
         }).await
     }
 
-    /// The edge to `child` naming `root`, then `root` installed, judged by `admit`, and the point cut `from` over it: over home's
+    /// The edge to `child` naming the registered root, then the root installed and the point cut `from` over it: over home's
     /// root, or, where the root places owners other than home, on the line over every root it lists.
     async fn fork_over(
-        &mut self, root: RootRef, child: Uuid, from: ForkFrom, admit: fn(&Forks<'_>) -> Result<()>,
+        &mut self, registered: RegisteredRetainedRoot, image: &ColdImage, child: Uuid, from: ForkFrom,
     ) -> Result<(PinnedRoot, Option<(Version, Timestamp)>)> {
+        let root = registered.bind(image)?;
         let depth = root.depth.checked_add(1)
             .ok_or_else(rtdb_fold_persisted::history::fork_depth_overflow)?;
         let point = (root.root_publish.through.0, root.root_publish.root);
@@ -896,24 +917,24 @@ impl Forks<'_> {
             rtdb_unit_store::crypt::lineage::close_edge(store, parent, child).await?;
             return Err(Anomaly::gone("The fork parent has been disposed"));
         }
-        let state = rtdb_tx::replay::Committed::from_cold(self.database.options.database, &self.database.catalogs, self.database.options.adapter_receipt_retention, &ColdRoot::Root(root)).await?;
-        self.database.install_committed(state);
-        // The edge is open and the parked root is read: a refusal closes the edge, as a disposed parent's does.
-        if let Err(refused) = admit(self) {
+        let state = rtdb_tx::replay::Committed::from_cold(self.database.options.database, &self.database.catalogs, self.database.options.adapter_receipt_retention, &ColdRoot::Root(root)).await;
+        let result = async {
+            self.database.install_committed(state?);
+            // SHARD-v2 R60 P1 §8: a root placing other owners resolves on the version line over every listed root.
+            let (cap, exact) = if places_owners(self.database.state().transactions.head()) {
+                let plane = self.database.plane();
+                let cut = plane.listed_cut(self.database, from).await?;
+                (Some(cut.system_time), Some((cut.basis.version(), cut.system_time)))
+            } else {
+                self.fork_cut(from).await?
+            };
+            let window = self.database.state().transactions.head().meta.readable_window();
+            Ok((PinnedRoot { at: point.0, root: point.1, cap, depth, window }, exact))
+        }.await;
+        if result.is_err() {
             rtdb_unit_store::crypt::lineage::close_edge(self.database.store.as_ref(), parent, child).await?;
-            return Err(refused);
         }
-        // SHARD-v2 R60 P1 §8: a root that still places owners other than home holds their rows only in the roots it lists, so the
-        // cut is resolved on the version line over every listed root, exact, and the child's birth composes them.
-        let (cap, exact) = if places_owners(self.database.state().transactions.head()) {
-            let plane = self.database.plane();
-            let cut = plane.listed_cut(self.database, from).await?;
-            (Some(cut.system_time), Some((cut.basis.version(), cut.system_time)))
-        } else {
-            self.fork_cut(from).await?
-        };
-        let window = self.database.state().transactions.head().meta.readable_window();
-        Ok((PinnedRoot { at: point.0, root: point.1, cap, depth, window }, exact))
+        result
     }
 
     /// Resolve a past position to an exact cut even when it shares its timestamp with the head.
@@ -946,6 +967,15 @@ impl Forks<'_> {
             self.database.store.as_ref(), &self.database.options.domain, self.database.options.database, basis,
         ).await?;
         Ok((cap, exact))
+    }
+}
+
+fn checkpoint(image: ColdImage) -> Result<Checkpoint> {
+    match image.basis {
+        RootBasis::Checkpoint(checkpoint) if checkpoint.root == root_digest(&image.root) => Ok(*checkpoint),
+        RootBasis::Checkpoint(_) => Err(Anomaly::from_code(rtdb_fold_persisted::errors::ROOT_MISMATCH, "A root object's checkpoint names other root bytes")),
+        _ => Err(Anomaly::from_code(crate::errors::FORK_UNCHECKED,
+            "A fork requires a checkpoint for the inherited root; wake the database and fork again")),
     }
 }
 
