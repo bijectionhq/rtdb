@@ -13,7 +13,7 @@ use rtdb_value::{cell::{Cell, CellMask}, coord::Version, error::{Anomaly, Result
 
 use tokio::time::Instant;
 
-use super::{Home, PendingGlobal, Reach, home_slot_held, loss, own};
+use super::{Home, PendingGlobal, Reach, colocation::ColocationMove, home_slot_held, loss, own};
 use crate::{AskEraseTurn, AwaitEraseTurn, ErasePlan, EraseTurnAnswer};
 
 mod tickets;
@@ -112,13 +112,17 @@ pub(super) fn is_topology_record(record: &Record) -> bool {
     matches!(record, Record::Shard(ShardRecord::Place { .. } | ShardRecord::Stream { .. }))
 }
 
+pub(super) fn tenancy_incarnation(meta: &DbHead) -> FenceIncarnation {
+    FenceIncarnation {
+        marker: Version(meta.shard_placement().mark_fold_state().incarnation().marker_version),
+        ..meta.fence_incarnation()
+    }
+}
+
 fn require_tenancy_boundaries(meta: &DbHead, cut: Version, record: &Record) -> Result<()> {
     let Record::Shard(ShardRecord::Place { places, shard, .. }) = record else { return Ok(()) };
     let placement = meta.shard_placement();
-    let incarnation = FenceIncarnation {
-        marker: Version(placement.mark_fold_state().incarnation().marker_version),
-        ..meta.fence_incarnation()
-    };
+    let incarnation = tenancy_incarnation(meta);
     let moved = CellMask::of(places.iter().filter_map(|range| PlacedRange::from(range).cells()));
     for boundary in moved.runs().iter().flat_map(|run| std::iter::once(run.start).chain(run.end)) {
         let coordinate = boundary as u32;
@@ -140,6 +144,15 @@ fn require_tenancy_boundaries(meta: &DbHead, cut: Version, record: &Record) -> R
         }
     }
     Ok(())
+}
+
+pub(in crate::multi) enum PlacementOrder {
+    Topology(Record),
+    Colocate(ColocationMove),
+}
+
+impl From<Record> for PlacementOrder {
+    fn from(record: Record) -> Self { Self::Topology(record) }
 }
 
 impl Home {
@@ -172,14 +185,18 @@ impl Home {
     }
 
     /// Requests a versionless drain and takes the version only after its parties are quiescent.
-    pub(in crate::multi) async fn begin_placement(self: &Arc<Self>, record: Record) -> Result<PendingGlobal> {
+    pub(in crate::multi) async fn begin_placement(self: &Arc<Self>, order: impl Into<PlacementOrder>) -> Result<PendingGlobal> {
+        let (record, colocation) = match order.into() {
+            PlacementOrder::Topology(record) => (record, None),
+            PlacementOrder::Colocate(movement) => (movement.record(), Some(movement)),
+        };
         let (receiver, places) = match &record {
             Record::Shard(ShardRecord::Place { places, shard, .. }) => (*shard, places.clone()),
             Record::Shard(ShardRecord::Stream { shard, .. }) => (*shard, Vec::new()),
             _ => return Err(Anomaly::from_code(crate::errors::TOPOLOGY_INVALID, "A placement arm requires Place or Stream")),
         };
         let arm = self.request_placement(receiver, places).admit().await?;
-        arm.begin(record).await
+        arm.begin(record, colocation.as_ref()).await
     }
 }
 
@@ -243,7 +260,7 @@ impl PlacementArm {
         home.admit_shard_schemas().await?;
         self.begin(Record::Shard(ShardRecord::Place {
             places: self.request.places.clone(), shard: self.request.receiver, epoch, seat,
-        })).await?.commit().await
+        }), None).await?.commit().await
     }
 
     pub(crate) async fn change_stream(&self, shard: ShardId, database: uuid::Uuid) -> Result<crate::Bound> {
@@ -251,10 +268,10 @@ impl PlacementArm {
         if !home.lock().drains.arms[seq].parties.contains(&shard) {
             return Err(Anomaly::from_code(crate::errors::TOPOLOGY_INVALID, "A stream change must belong to its placement arm"));
         }
-        self.begin(Record::Shard(ShardRecord::Stream { shard, database })).await?.commit().await
+        self.begin(Record::Shard(ShardRecord::Stream { shard, database }), None).await?.commit().await
     }
 
-    async fn begin(&self, record: Record) -> Result<PendingGlobal> {
+    async fn begin(&self, record: Record, colocation: Option<&ColocationMove>) -> Result<PendingGlobal> {
         let PendingArm { home, seq } = &self.request.pending;
         let mut committed = home.globals_committed.subscribe();
         loop {
@@ -277,6 +294,10 @@ impl PlacementArm {
                     break 'arm None;
                 }
                 require_tenancy_boundaries(&state.meta, state.sequencer.last(), &record)?;
+                if let Some(movement) = colocation {
+                    state.require_current_colocation(movement)?;
+                }
+
                 // V6′ gates the moving owners after allocation. Home stays a drain party
                 // through settlement while its plain stream may continue taking grants.
                 let reach = Reach::Shards(parties.into_iter().filter(|party| *party != ShardId::HOME).collect());

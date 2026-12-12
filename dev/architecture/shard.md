@@ -212,3 +212,11 @@ For cross-pool Changes and SealedChanges, the target compares the ingress-author
 The opener and each live interest derive their rights and label scope from capability chains admitted against the same client key under the cell roots.
 An owner page uses the owner's folded catalog and checks a requested named hold against its own keeper witness before and after projection.
 Home's retained Mark judges completeness, and a placement or tenancy boundary is emitted on its own page.
+
+## Tenancy co-location
+
+The placed runtime runs a Home pass after resume and wakes it on committed placement, stream and tenancy changes.
+The pass merges overlapping seated spans at a physical prefix, including spans of different family keys, and leaves abutting spans in separate components.
+It sends one Place per straddling hull through A20-P, moving the cells outside the majority owner and breaking ties by the lowest shard id.
+The drain checks every family's boundaries and validates the derived move again before taking its version.
+The runtime tries up to two passes before waiting for a change or a retry backoff and records no separate intent.

@@ -1,0 +1,40 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home/colocation.rs"
+      ],
+      "require": {
+        "R5.3 SP4″ Home commits the closing Place through its ordered drain": "fn record\\(&self\\) -> Record \\{\\s*Record::Shard\\(ShardRecord::Place \\{\\s*places: self\\.places\\.clone\\(\\), shard: self\\.receiver, epoch: self\\.epoch, seat: None,[\\s\\S]*?self\\.begin_placement\\(PlacementOrder::Colocate\\(movement\\)\\)\\.await \\{\\s*Ok\\(pending\\) => pending\\.commit\\(\\)\\.await",
+        "R5.3 SP4″ target the owner with most cells and break ties by shard id": "\\.min_by_key\\(\\|\\(shard, count, _\\)\\| \\(Reverse\\(\\*count\\), \\*shard\\)\\)",
+        "R5.3 SP4″ move only the unowned part of the complete overlap component": "let hulls = components\\(spans\\);[\\s\\S]*?for hull in hulls[\\s\\S]*?cells\\.intersect\\(&hull\\)[\\s\\S]*?\\(shard != receiver\\)\\.then_some\\(cells\\)",
+        "R5.3 SP4″ strict overlap joins components and adjacency is separate": "last_mut\\(\\)\\.filter\\(\\|hull\\| u128::from\\(span\\.start\\) < hull\\.end_wide\\(\\)\\)",
+        "R5.3 SP4″ every family participates only through its currently seated spans": "meta\\.tenancies_at\\(prefix, at\\)\\.flat_map\\(\\|\\(_, tenancy\\)\\| tenancy\\.spans\\(\\)\\)\\s*\\.filter\\(\\|span\\| span\\.is_seated\\(incarnation\\)\\)",
+        "R5.3 SP4″ Home re-derives a pass on resume and bounds retries before backoff": "pub const TENANCY_COLOCATE_ROUNDS: usize = 2;[\\s\\S]*?let mut committed = home\\.globals_committed\\.subscribe\\(\\);[\\s\\S]*?match home\\.colocate_tenancy\\(\\)\\.await[\\s\\S]*?tokio::time::sleep\\(RETRY_BACKOFF\\), if retry[\\s\\S]*?for _ in 0\\.\\.TENANCY_COLOCATE_ROUNDS"
+      },
+      "forbid": {
+        "R5.3 SP4″ intentions are derived from the fold and never persisted": "persist_colocation_intent|Framed::encode|ShardRecord::(?:Prepare|Reservation)|Record::Beacon"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home/drains.rs"
+      ],
+      "require": {
+        "R5.3 SP4″ co-location rechecks the component after the drain": "if state\\.xacts\\.holds_drain\\(&parties\\) \\{\\s*break .arm None;\\s*\\}\\s*require_tenancy_boundaries\\(&state\\.meta, state\\.sequencer\\.last\\(\\), &record\\)\\?;\\s*if let Some\\(movement\\) = colocation \\{\\s*state\\.require_current_colocation\\(movement\\)\\?;\\s*\\}[\\s\\S]*?home\\.take_global\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home.rs",
+        "rust/crates/shard/src/multi/home/appender.rs",
+        "rust/crates/shard/src/multi/sharded.rs"
+      ],
+      "require": {
+        "R5.3 SP4″ folding a Home copy wakes the co-location pass": "let tenancy_folded = match home_tenancy_edits[\\s\\S]*?Ok\\(Some\\(meta\\)\\) => \\{\\s*self\\.meta = meta;\\s*true\\s*\\}[\\s\\S]*?let mut stage_2_record = tenancy_folded;",
+        "R5.3 SP4″ committed topology and seat edits notify the runtime": "committed_globals \\|= state\\.fold_home_meta\\(version, lsn, &record, &sections\\);\\s*let ships = ships_to_shards\\(&record, &sections\\);\\s*committed_globals \\|= armed \\|\\| ships;[\\s\\S]*?if committed_globals \\{\\s*self\\.globals_committed\\.send_modify",
+        "R5.3 SP4″ the placed runtime owns the Home co-location task": "if sharded\\.shard_count\\(\\)\\.get\\(\\) > 1 \\{\\s*sharded\\._tenancy_colocation = Some\\(sharded\\.home\\.spawn_tenancy_colocation\\(\\)\\);"
+      }
+    }
+  ]
+}

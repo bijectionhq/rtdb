@@ -306,6 +306,14 @@ impl DbHead {
         self.index.tenancy.at(key, at)
     }
 
+    /// The physical prefixes with retained tenancy histories.
+    pub fn tenancy_prefixes(&self) -> impl Iterator<Item = [u8; 4]> + '_ {
+        let mut last = None;
+        self.index.tenancy.0.keys().filter_map(move |key| {
+            (last.replace(key.prefix) != Some(key.prefix)).then_some(key.prefix)
+        })
+    }
+
     /// The editions of every family at one physical cell prefix.
     pub fn tenancies_at(&self, prefix: [u8; 4], at: Version) -> impl Iterator<Item = (FamilyId, &Tenancy)> {
         let first = FamilyKey { prefix, family: FamilyId([0; 32]) };

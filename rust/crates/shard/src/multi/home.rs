@@ -69,6 +69,7 @@ mod tenure;
 pub use tenure::FenceRead;
 pub(crate) use tenure::FenceOpener;
 mod cursor_holds;
+mod colocation;
 mod control;
 mod commit;
 mod grants;
@@ -97,6 +98,7 @@ mod times;
 pub use scoped::ScopedOwed;
 pub(crate) use scoped::scoped_owners;
 
+pub use colocation::TENANCY_COLOCATE_ROUNDS;
 pub use flush_mail::FLUSH_RECHECK;
 pub use named_floors::FLOOR_WAIT;
 pub use mark::{ATTACH_TTL, Attached, MARK_BACKSTOP, MARK_FULL_EVERY};
@@ -280,13 +282,19 @@ impl HomeState {
             Ok(meta) => self.meta = meta,
             Err(error) => tracing::error!(%error, "Home's log holds a schema admission its inventory refuses"),
         }
-        match home_tenancy_edits(version, record, sections).and_then(|edit| {
+        let tenancy_folded = match home_tenancy_edits(version, record, sections).and_then(|edit| {
             edit.map(|(at, edits)| self.meta.fold_home_tenancy_at(at, &edits)).transpose()
         }) {
-            Ok(Some(meta)) => self.meta = meta,
-            Ok(None) => {}
-            Err(error) => tracing::error!(%error, "Home's log holds a tenancy edit its metadata refuses"),
-        }
+            Ok(Some(meta)) => {
+                self.meta = meta;
+                true
+            }
+            Ok(None) => false,
+            Err(error) => {
+                tracing::error!(%error, "Home's log holds a tenancy edit its metadata refuses");
+                false
+            }
+        };
         if let Record::Shard(place @ ShardRecord::Place { .. }) = record {
             match self.meta.fold_shard_record(place, version.0) {
                 Ok(meta) => self.meta = meta,
@@ -294,7 +302,7 @@ impl HomeState {
             }
         }
         // Stage 2's versioned placement records (SHARD-v1 §9).
-        let mut stage_2_record = false;
+        let mut stage_2_record = tenancy_folded;
         if let Record::Shard(stage_2 @ (ShardRecord::Prepare { .. } | ShardRecord::Stream { .. }
             | ShardRecord::Adoption { .. } | ShardRecord::Reservation { .. } | ShardRecord::ScanCovered { .. })) = record {
             match self.meta.fold_shard_record(stage_2, version.0) {

@@ -515,6 +515,27 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 
+    def test_tenancy_colocation_mutants(self):
+        shell = 'tenancy-colocation'
+        for law, original, mutant in (
+            ('R5.3 SP4″ Home commits the closing Place through its ordered drain',
+             'Ok(pending) => pending.commit().await.map(|_| ())', 'Ok(_pending) => Ok(())'),
+            ('R5.3 SP4″ target the owner with most cells and break ties by shard id',
+             '(Reverse(*count), *shard)', '(*count, *shard)'),
+            ('R5.3 SP4″ move only the unowned part of the complete overlap component',
+             'let hulls = components(spans);', 'let hulls = spans;'),
+            ('R5.3 SP4″ every family participates only through its currently seated spans',
+             '.filter(|span| span.is_seated(incarnation))', '.filter(|_| true)'),
+            ('R5.3 SP4″ co-location rechecks the component after the drain',
+             'state.require_current_colocation(movement)?;', ''),
+        ):
+            self.check_rejected_replacements(shell, law, original, (mutant,))
+        self.check_forbidden_replacements(
+            shell, 'R5.3 SP4″ intentions are derived from the fold and never persisted',
+            'pass.moves.push(ColocationMove { hull, receiver, epoch, places });',
+            ('persist_colocation_intent(meta, hull, receiver)?;\n        pass.moves.push(ColocationMove { hull, receiver, epoch, places });',),
+        )
+
     def test_tenancy_family_scope_mutants(self):
         for law, original in (
             ('R5.2 SL2′ binds family identity to group, namespace and family', 'digest.update(namespace);'),

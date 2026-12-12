@@ -1659,6 +1659,11 @@ entity CertifiedOwnerPage {
 
 -- Custody tenancy §R5.3 (SP4′): after the Home drain, an ordinary Place refuses a move that would leave a changed owner boundary inside a seated span of any family at that prefix.
 -- Local and remote split planners pre-check the same rule before preparing the receiver.
+-- SP4″: Home derives components from all currently seated spans at a prefix and joins spans only when they overlap.
+-- Home moves the component's cells outside its majority owner through the placement drain, breaking ties by the lowest shard id.
+-- Home rechecks the current plan after the drain, and re-derives it after tenancy folds, placement and stream commits, and resume.
+-- With fair drain service, a straddle closes within two co-location passes unless its component changes or its target becomes unavailable.
+-- The pass re-targets an unavailable owner and persists no intent.
 -- A boundary in a vacant range or at a span edge may move, and a move may eliminate an existing boundary.
 -- TenancyCut is a definite conflict with its own public refusal and error kind.
 
