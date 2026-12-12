@@ -363,13 +363,12 @@ impl ShardWriter {
         self.pipeline.withdraw();
         let forwarded = self.port.forwarded(self.shard, self.stream_applied(), self.globals_through).await?;
         // Whatever the last submission's outcome, this writer now takes what home appended of it.
-        self.uncertain = false;
+        self.uncertain = true;
         let mut globals = forwarded.globals.into_iter().peekable();
         for frame in forwarded.frames {
-            while let Some(global) = globals.next_if(|global| global.version < frame.version) {
+            while let Some(global) = globals.next_if(|global| global.version < frame.fold_version()) {
                 self.apply_global(&global).await?;
             }
-            self.note_frame(frame.version, frame.lsn);
             if let Record::Shard(ShardRecord::Adopted { place, .. }) = &frame.record {
                 self.note_adopted(Version(*place));
                 // The cells it holds changed: its expiry timer reads its index's minimum again (SHARD-v2 R69).
@@ -377,6 +376,7 @@ impl ShardWriter {
             }
             let Some((at, record)) = stream_record(frame.version, &frame.record, &frame.sections, self.head(), self.shard)? else {
                 self.fold_own_controls(frame.version, &frame.sections)?;
+                self.note_frame(frame.version, frame.lsn);
                 continue;
             };
             self.note_router_copy(&record);
@@ -385,7 +385,9 @@ impl ShardWriter {
             let applied = self.pipeline.durable_mut().apply_prefetched_staged(&self.buffers, at.0, record).await?;
             self.note_folded(&applied);
             self.arm_applied_scope_jobs(&applied).await;
+            self.note_frame(frame.version, frame.lsn);
         }
+        self.uncertain = false;
         let mut applied_globals = false;
         for global in globals {
             self.apply_global(&global).await?;
@@ -703,7 +705,7 @@ impl ShardWriter {
         let ask = GrantAsk {
             vector_seen: 0,
             shard: self.shard, epoch: self.epoch, home_epoch: self.home_epoch, globals_through: self.globals_through,
-            applied_through: Version(self.pipeline.durable().cut().basis.position()), asks,
+            applied_through: self.stream_applied(), asks,
         };
         let granted = self.port.grant(ask).await?;
         self.finish_plain_grant(requests, admitted, granted, &*opened, planned, &decided_under).await
@@ -1012,7 +1014,7 @@ impl ShardWriter {
         let ask = GrantAsk {
             vector_seen: 0,
             shard: self.shard, epoch: self.epoch, home_epoch: self.home_epoch, globals_through: self.globals_through,
-            applied_through: Version(self.pipeline.durable().cut().basis.position()),
+            applied_through: self.stream_applied(),
             asks: vec![Ask { floor, time: rtdb_tx::system_time::TimeReq::Observed(floor.0), window, global }],
         };
         let _requested = self.progress.request();
@@ -1067,14 +1069,13 @@ impl ShardWriter {
             if frame.version <= self.stream_applied() {
                 continue;
             }
-            while let Some(global) = globals.next_if(|global| global.version < frame.version) {
+            while let Some(global) = globals.next_if(|global| global.version < frame.fold_version()) {
                 self.apply_global(global).await?;
             }
             if !folded {
                 self.pipeline.withdraw();
                 folded = true;
             }
-            self.note_frame(frame.version, frame.lsn);
             if let Some((at, record)) = stream_record(frame.version, &frame.record, &frame.sections, self.head(), self.shard)? {
                 self.note_router_copy(&record);
                 self.note_closure(at, &record).await?;
@@ -1085,6 +1086,7 @@ impl ShardWriter {
             } else {
                 self.fold_own_controls(frame.version, &frame.sections)?;
             }
+            self.note_frame(frame.version, frame.lsn);
         }
         for global in globals {
             self.apply_global(global).await?;
@@ -1116,10 +1118,9 @@ impl ShardWriter {
         self.pipeline.withdraw();
         let reopened = self.port.reopen(self.shard, self.epoch, self.home_epoch, before, Vec::new()).await?;
         self.hold_epoch(reopened.epoch);
-        self.uncertain = false;
+        self.uncertain = true;
         let mut receipts = Vec::new();
         for frame in reopened.landed {
-            self.note_frame(frame.version, frame.lsn);
             if let Record::Shard(ShardRecord::Adopted { place, .. }) = &frame.record {
                 self.note_adopted(Version(*place));
                 // The cells it holds changed: its expiry timer reads its index's minimum again (SHARD-v2 R69).
@@ -1136,6 +1137,7 @@ impl ShardWriter {
             } else {
                 self.fold_own_controls(frame.version, &frame.sections)?;
             }
+            self.note_frame(frame.version, frame.lsn);
         }
         // The fence's `Place`, which names this writer's new epoch, and whatever else home forwards.
         self.catch_up().await?;
@@ -1610,7 +1612,17 @@ pub(crate) fn stream_record(
     }
     Ok(match record {
         Record::Shard(record) => match record.share_of() {
-            Some((v, share)) => Some((Version(v), rtdb_tx::log_entry::share_for(share, head, own)?)),
+            Some((v, share)) => {
+                let transaction = rtdb_tx::log_entry::share_for(share, head, own)?;
+                let TransactionRecord::Tx(tx) = &transaction;
+                // A resumed Home can re-mail a copy already covered by this owner's installed state.
+                if matches!(record, ShardRecord::Copy { .. }) && tx.carries_r114_global()
+                    && Version(v) <= head.cut().basis.version()
+                {
+                    return Ok(None);
+                }
+                Some((Version(v), transaction))
+            }
             None => None,
         },
         _ => None,
@@ -1730,19 +1742,23 @@ pub(crate) fn erases(request: &GuardedWrite) -> bool {
     request.adapter_submit().is_some_and(|(_, submit)| submit.erases())
 }
 
-/// The refusal of a typed submission that defines, stages or drops a table, or erases by unit in a database that does not
-/// scope its erases, and writes a place another shard owns: a global record (V6') mixed with placed writes, which stays
-/// refused in a cross-shard transaction (SHARD-v2 §5). A scoped erase is no global and writes beside it anywhere (§5.1, R71).
+/// The refusal for an operation outside R114 whose global effect cannot carry remote writes.
+/// Erase by unit uses scoped admission first (SHARD-v2 §5.1, R71).
 /// Definite: nothing of it was granted.
 pub(crate) fn typed_global_mixed() -> Anomaly {
     Anomaly::from_code(rtdb_tx::errors::GLOBAL_MIXED,
-        "A definition, a drop or an unscoped erase by unit is a global record, which writes no place another shard owns")
+        "This global write cannot be combined with effects at another owner")
 }
 
 /// The refusal of a read that reaches the places of more than one shard where only one owner can serve it: a typed read
 /// over a placed table's index sections or change feed (SHARD-v2 §4). Unsupported, retryable by no one: it is never admitted.
 pub fn cross_shard(message: &'static str) -> Anomaly {
     Anomaly::from_code(crate::errors::SHARD_CROSS_SHARD, message)
+}
+
+/// Whether a framed request must be ordered as a Home global (R114).
+fn global_xact(request: &GuardedWrite) -> bool {
+    request.adapter_submit().is_some_and(|(_, submit)| rtdb_tx::typed::spread::can_commit_global(submit))
 }
 
 /// Whether home's own `request` may write a global record of the visible class (V6): anything but puts and deletes,

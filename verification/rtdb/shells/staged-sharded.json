@@ -6,9 +6,9 @@
       ],
       "require": {
         "a publication across owners holds every owner that settles a part as a participant (SHARD-v2 R37, R57 §7)": "if let Some\\(settlements\\) = ready\\.transact\\.owner_settlements\\(\\) \\{\\s*shards\\.extend\\(settlements\\.keys\\(\\)\\.copied\\(\\)\\);\\s*\\}",
-        "every owner's settlement is judged at its own v - 1 before any share exists, and a refusal refuses the whole decision (SHARD-v2 R37, R56 K9)": "if let Err\\(error\\) = self\\.judge_settlements\\(&settlements, request, owners\\.as_ref\\(\\), &buffers\\)\\.await \\{\\s*return Ok\\(Decided::Answered\\(Err\\(error\\)\\)\\);\\s*\\}\\s*\\}\\s*let mut settling:[\\s\\S]*?let shares = match self\\.owner_shares\\(&head, &tx, stage, participants, &settling\\)\\?",
+        "every owner's settlement is judged at its own v - 1 before any share exists, and a refusal refuses the whole decision (SHARD-v2 R37, R56 K9)": "if let Err\\(error\\) = self\\.judge_settlements\\(&settlements, request, owners\\.as_ref\\(\\), &buffers\\)\\.await \\{\\s*return Ok\\(Decided::Answered\\(Err\\(error\\)\\)\\);\\s*\\}\\s*\\}\\s*let mut settling:[\\s\\S]*?let shares = match self\\.owner_shares\\(&head, &tx, index_metadata, global, participants, &settling\\)\\?",
         "each owner's share installs that owner's own settlement and no other's (SHARD-v2 R37)": "share\\.with_owner_staging\\(settlements\\.get\\(&shard\\)\\.map\\(\\|settlement\\| settlement\\.edit\\.clone\\(\\)\\)\\)",
-        "an owner that settles has a share though it writes no row (SHARD-v2 R37)": "let writes = stage \\|\\| settling\\.contains\\(&shard\\) \\|\\|"
+        "an owner that settles has a share though it writes no row (SHARD-v2 R37)": "let writes = index_metadata \\|\\| \\(global && participants\\.contains\\(&shard\\)\\) \\|\\| settling\\.contains\\(&shard\\)\\s*\\|\\|"
       }
     },
     {

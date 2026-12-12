@@ -26,7 +26,7 @@
       ],
       "require": {
         "owner replay folds the global fence edits at home's version (R84 F3)": "fold_table_free_meta\\(state, global\\.version, &global\\.sections\\)\\?;[\\s\\S]*?state\\.fold_global\\(tx\\.metadata\\(\\), version\\.0, tx\\.receipt\\(\\)\\.system_time\\)\\?;",
-        "replay folds enrollment even when row effects at the version are undone (R84 RC7 and Appendix F)": "if reads_unwritten\\(frame\\.version\\) \\{\\s*if let Some\\(section\\) = frame\\.sections\\.section\\(<rtdb_fold_persisted::history::FencesEnrolled as Schema>::NAME\\) \\{\\s*state\\.fold_control\\(\\|meta\\| meta\\.fold_control\\(section, frame\\.version\\.0\\)\\)\\?;"
+        "replay folds enrollment even when row effects at the version are undone (R84 RC7 and Appendix F)": "if reads_unwritten\\(frame\\.fold_version\\(\\)\\) \\{\\s*if let Some\\(section\\) = frame\\.sections\\.section\\(<rtdb_fold_persisted::history::FencesEnrolled as Schema>::NAME\\) \\{\\s*state\\.fold_control\\(\\|meta\\| meta\\.fold_control\\(section, frame\\.version\\.0\\)\\)\\?;"
       }
     },
     {

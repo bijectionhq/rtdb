@@ -144,6 +144,115 @@ async fn parts_staged_at_two_owners_publish_atomically_and_each_owner_settles_it
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn r114_a_home_part_and_placed_publish_share_one_version_and_gate_an_idle_owner() {
+    use crate::{Ask, GrantAsk, OwnerPort as _, is_stale};
+    use rtdb_format::log_record::shard::{CopyKind, XactOutcome};
+
+    let database = Database::new();
+    database.home.place(vec![quarter(0x80)], ShardId(2), 1).await.unwrap();
+    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+    let (mut home, mut two) = super::placed::defined_over(&database, None).await;
+    let mut idle = database.writer(ShardId(1), 1).await;
+    home.catch_up().await.unwrap();
+    let (ground, id) = (ground(), publication(&home));
+    let far = name_in(two.head().snapshot().lineage_keys(), 0x80);
+    let record = adapter::GlobalRef::Named(b"custody/dispatch-epoch".to_vec());
+    let edit = adapter::Mutation::SetGlobal { key: b"custody/dispatch-epoch".to_vec(), value_digest: [8; 32] };
+    let part = Part::new(Vec::new(), vec![edit], None).unwrap();
+    let address = PartKey { cell: PartCell::HOME, name: vec![1] };
+    let root = home.head().meta.staging_root().clone();
+    let (_, edit) = ground.directory().stage(&root, &id, address, None, part, ground.limit, None).await.unwrap();
+    ground.pages.finish().await.unwrap();
+    home.commit_staging_edit(edit.unwrap(), None).await.unwrap();
+    stage(&mut two, &ground, &id, &far, b"r114", 2).await;
+
+    let request = ShardRequest::Plain(prepared(&ground, &id, &home, &two).await);
+    let receipt = run_r114(&database, &mut home, &request, &[ShardId(1), ShardId(2)]).await;
+    assert!(applied(receipt.adapter.as_ref().unwrap()));
+    let at = receipt.basis.version();
+    assert_eq!(at.0, first_xact(&database));
+    assert_eq!(home.head().meta.global_generation_at(&record, at), Some(at));
+    assert_eq!(home.head().meta.staging_root(), &StagingRoot::EMPTY);
+
+    let port = database.port(ShardId(1)).await;
+    let before = idle.stream_through();
+    let forwarded = port.forwarded(ShardId(1), before, Version(0)).await.unwrap();
+    assert!(forwarded.frames.iter().any(|frame| matches!(frame.record,
+        Record::Shard(ShardRecord::Copy { v, kind: CopyKind::Xact { .. } }) if v == at.0)));
+    let ask = GrantAsk {
+        shard: ShardId(1), epoch: 1, home_epoch: HOME_EPOCH, globals_through: Version(0), applied_through: before,
+        asks: vec![Ask::of(request.transact(), Timestamp::MIN, false)], vector_seen: 0,
+    };
+    assert!(database.home.grant_for(ask, true).await.is_err_and(|error| is_stale(&error)));
+    assert_eq!(idle.head().meta.global_generation_at(&record, at), None);
+    idle.catch_up().await.unwrap();
+    two.catch_up().await.unwrap();
+    assert_eq!(idle.head().meta.global_generation_at(&record, at), Some(at));
+    assert_eq!(two.head().meta.global_generation_at(&record, at), Some(at));
+    assert_eq!(two.head().meta.global_generation_at(&record, Version(at.0 - 1)), None);
+    assert!(written_at(&two, &far, b"r114").await);
+    assert_eq!(two.head().meta.staging_root(), &StagingRoot::EMPTY);
+
+    let (_, _, copy) = super::executor::cross_frames(&database).into_iter().find(|(owner, _, frame)| {
+        *owner == 2 && matches!(frame, ShardRecord::Copy { v, kind: CopyKind::Xact { .. } } if *v == at.0)
+    }).unwrap();
+    let repeated = Version(two.stream_through().0 + 1);
+    assert!(crate::owner::writer::stream_record(repeated, &Record::Shard(copy), &rtdb_history::Entry::default(),
+        two.head(), ShardId(2)).unwrap().is_none());
+
+    let replay = run_r114(&database, &mut home, &request, &[ShardId(1), ShardId(2)]).await;
+    assert_eq!(replay.basis, receipt.basis);
+    assert!(replay.replayed);
+    assert_eq!(super::executor::cross_frames(&database).iter().filter(|(_, _, frame)| {
+        matches!(frame, ShardRecord::Xact { outcome: XactOutcome::Commit, .. })
+    }).count(), 1);
+}
+
+pub(super) async fn run_r114(
+    database: &Database, home: &mut ShardWriter, request: &ShardRequest, owners: &[ShardId],
+) -> Receipt {
+    let mut pushed = database.home.pushed();
+    let acknowledge = async {
+        loop {
+            for &owner in owners {
+                database.home.ack_holds(owner);
+            }
+            pushed.changed().await.unwrap();
+        }
+    };
+    tokio::select! {
+        mut replies = home.run(std::slice::from_ref(request)) => replies.remove(0).unwrap(),
+        _ = acknowledge => unreachable!(),
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn r114_a_failed_generation_guard_leaves_globals_rows_and_staged_parts_untouched() {
+    let (database, mut home, mut two) = defined().await;
+    let (ground, id) = (ground(), publication(&home));
+    let far = name_in(two.head().snapshot().lineage_keys(), 0x80);
+    stage(&mut two, &ground, &id, &far, b"r114", 1).await;
+
+    let key = b"custody/dispatch-epoch".to_vec();
+    let record = adapter::GlobalRef::Named(key.clone());
+    let tail = Part::new(
+        vec![adapter::Guard::Global { record: record.clone(), generation: Version(999) }],
+        vec![adapter::Mutation::SetGlobal { key, value_digest: [8; 32] }],
+        None,
+    ).unwrap();
+    let request = prepared_with(&ground, &id, &home, &two, Some(&tail), DecisionVisibility::unrestricted()).await.unwrap();
+    let receipt = run_r114(&database, &mut home, &ShardRequest::Plain(request), &[ShardId(2)]).await;
+    let at = Version(first_xact(&database));
+    assert_eq!(receipt.adapter, Some(adapter::Evidence::Unrecorded(adapter::Refusal::GlobalChanged)));
+    assert_eq!(database.home.xact_end(at).await.unwrap(), XactEnd::Refuse);
+    two.catch_up().await.unwrap();
+    assert_eq!(home.head().meta.global_generation_at(&record, at), None);
+    assert_eq!(two.head().meta.global_generation_at(&record, at), None);
+    assert!(!written_at(&two, &far, b"r114").await);
+    assert_ne!(two.head().meta.staging_root(), &StagingRoot::EMPTY);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_settlement_prepared_over_a_root_that_moved_refuses_the_whole_publication_on_every_owner() {
     let (database, mut home, mut two) = defined().await;
     let (ground, id) = (ground(), publication(&home));

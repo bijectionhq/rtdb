@@ -3,6 +3,7 @@
 use super::*;
 
 impl Home {
+    /// Whether `(shard, epoch)` and `home_epoch` are current (V9) under the placement map of `meta`.
     pub(super) fn current(state: &HomeState, meta: &DbHead, shard: ShardId, epoch: u64, home_epoch: WriterEpoch) -> bool {
         let home = state.sequencer.home_epoch();
         home_epoch == home && if shard == ShardId::HOME {
@@ -147,6 +148,7 @@ impl Home {
                 if let Some(frames) = state.forwarded.get_mut(&ask.shard) {
                     frames.retain(|frame| frame.version > ask.applied_through);
                 }
+                state.require_global_copy_folded(ask.shard, ask.applied_through)?;
                 if own && Self::owes_frames(&state, ask.shard) {
                     return Ok(None);
                 }
@@ -223,6 +225,9 @@ impl Home {
     /// each predicted participant is held until it acknowledges, and anything it is granted above `v` waits for its
     /// copy. `own` as for [`Home::grant_for`].
     pub(crate) async fn grant_xact_for(&self, ask: XactAsk, own: bool) -> Result<Option<Granted>> {
+        if ask.ask.global {
+            return self.commit_global(GlobalPlan::new(ask)?).await.map(Some);
+        }
         match self.grant_xact_progress(ask, own, None).await? {
             Some(crate::EraseGrant::Framed(granted)) => Ok(Some(granted)),
             None => Ok(None),
@@ -234,7 +239,7 @@ impl Home {
         self.grant_xact_progress(ask.xact.clone(), own, Some(ask)).await
     }
 
-    async fn grant_xact_progress(
+    pub(super) async fn grant_xact_progress(
         &self, ask: XactAsk, own: bool, erase: Option<crate::EraseXactAsk>,
     ) -> Result<Option<crate::EraseGrant>> {
         use crate::{EraseDeferred, EraseGrant, EraseTurnAnswer};
@@ -248,6 +253,9 @@ impl Home {
             }
         } else if ask.scoped.is_some() {
             return Err(Anomaly::from_code(crate::errors::TOPOLOGY_INVALID, "A scoped erase needs a Home turn"));
+        }
+        if erase.is_some() && ask.ask.global {
+            return Err(Anomaly::from_code(crate::errors::TOPOLOGY_INVALID, "An erase stays on its scoped ordering path"));
         }
         // R79 §3.1: a cross-shard transaction names owners other than home, so the tenure opens before it.
         self.open_tenure(true).await?;
@@ -297,8 +305,15 @@ impl Home {
                 if let Some(frames) = state.forwarded.get_mut(&ask.shard) {
                     frames.retain(|frame| frame.version > ask.applied_through);
                 }
+                state.require_global_copy_folded(ask.shard, ask.applied_through)?;
                 if own && Self::owes_frames(&state, ask.shard) {
                     return Ok(None);
+                }
+                if ask.ask.global {
+                    GlobalPlan::check_owners(&ask, state.meta.shard_placement())?;
+                    if !state.window_may_open() {
+                        break 'step (None, false);
+                    }
                 }
                 // SHARD-v2 R60 A1, L1: as in `grant_for`.
                 state.check_not_restoring()?;
@@ -407,6 +422,9 @@ impl Home {
                             }
                         }
                         return Err(error);
+                    }
+                    if ask.ask.global {
+                        state.xacts.mark_global(grant.version);
                     }
                     if let Some(erase) = &erase && erase.frozen.is_some() {
                         state.drains.grant_erase(erase.run, grant.version);

@@ -1,0 +1,37 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home/global.rs"
+      ],
+      "require": {
+        "the full gate requires every active owner regardless of footprint (R114 GX2-A)": "if !crate::owner::writer::custody_owners\\(placement\\)\\.all\\(\\|owner\\| ask\\.participants\\.contains\\(&owner\\)\\)",
+        "a durable but unfolded copy stops grants to its owner (R114 GX2-A)": "if self\\.unfolded_global_copy\\(shard, after\\)\\?\\.is_some\\(\\) \\{\\s*return Err\\(stale\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home.rs"
+      ],
+      "require": {
+        "a later global waits to ship past a mixed global copy (R114 GX2-A)": "let ceiling = state\\.global_copy_ceiling\\(shard, after\\)\\?;\\s*let globals = state\\.globals\\.iter\\(\\)\\s*\\.filter\\(\\|global\\| global\\.version > globals_after && ceiling\\.is_none_or\\(\\|v\\| global\\.version < v\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/owner/writer.rs"
+      ],
+      "require": {
+        "the owner reports its copy only after applying the decision (R114 GX2-A)": "pub async fn catch_up\\((?:(?!\\n    \\})[\\s\\S])*?self\\.note_router_copy\\(&record\\);[\\s\\S]*?apply_prefetched_staged\\(&self\\.buffers, at\\.0, record\\)\\.await\\?;\\s*self\\.note_folded\\(&applied\\);\\s*self\\.arm_applied_scope_jobs\\(&applied\\)\\.await;\\s*self\\.note_frame\\(frame\\.version, frame\\.lsn\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home/grants.rs"
+      ],
+      "require": {
+        "plain and framed grants both check for an unfolded mixed global (R114 GX2-A)": "async fn grant_for\\([\\s\\S]*?state\\.require_global_copy_folded\\(ask\\.shard, ask\\.applied_through\\)\\?;[\\s\\S]*?async fn grant_xact_progress\\([\\s\\S]*?state\\.require_global_copy_folded\\(ask\\.shard, ask\\.applied_through\\)\\?;"
+      }
+    }
+  ]
+}

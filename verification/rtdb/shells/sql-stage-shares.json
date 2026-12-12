@@ -6,7 +6,7 @@
       ],
       "require": {
         "a validated SQL stage-only record is the one refusal a cross decision still turns into shares (SHARD-v2 ix-stage)": "let\\s+stage\\s+=\\s+refused\\s+&&\\s+tx\\.is_sql_stage\\(&head\\.meta\\)\\?;(?:\\s*//[^\\n]*)*\\s+let\\s+recorded\\s+=\\s+refused\\s+&&\\s+tx\\.is_recorded_total_bound_refusal\\(\\);\\s+if\\s+refused\\s+&&\\s+!stage\\s+&&\\s+!recorded\\s+\\{",
-        "a stage is a share of every shard, though it writes no row (SHARD-v2 ix-stage)": "let\\s+writes\\s+=\\s+stage\\s+\\|\\|\\s+settling\\.contains\\(&shard\\)\\s+\\|\\|\\s+(?:\\(reacts\\s+&&\\s+participants\\.contains\\(&shard\\)\\)\\s+\\|\\|\\s+)?edits\\.is_some\\(\\)\\s*\\|\\|\\s*share\\.effects\\(\\)\\.iter\\(\\)\\.any\\(\\|effect\\|\\s+!matches!\\(effect,\\s+Effect::Place\\s+\\{\\s+\\.\\.\\s+\\}\\)\\);"
+        "a stage is a share of every shard, though it writes no row (SHARD-v2 ix-stage)": "let\\s+writes\\s+=\\s+index_metadata\\s+\\|\\|\\s+\\(global && participants\\.contains\\(&shard\\)\\)\\s+\\|\\|\\s+settling\\.contains\\(&shard\\)\\s+\\|\\|\\s+(?:\\(reacts\\s+&&\\s+participants\\.contains\\(&shard\\)\\)\\s+\\|\\|\\s+)?edits\\.is_some\\(\\)\\s*\\|\\|\\s*share\\.effects\\(\\)\\.iter\\(\\)\\.any\\(\\|effect\\|\\s+!matches!\\(effect,\\s+Effect::Place\\s+\\{\\s+\\.\\.\\s+\\}\\)\\);"
       }
     },
     {

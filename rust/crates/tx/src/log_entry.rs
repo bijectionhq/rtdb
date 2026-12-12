@@ -589,10 +589,19 @@ fn foreign_deadlines(
     let frame = crate::adapter::SubmitFrame::decode(bytes)?;
     let BatchOutcome::Writes { row_deadlines, .. } = frame.outcome() else { return Ok(Default::default()) };
     let placement = head.meta.shard_placement();
+    let declared = tx.declared_placements();
     Ok(row_deadlines.iter().map(|edit| rtdb_history::row_deadline::RowAddress {
         table: edit.address.key.table.clone(), row_key: edit.address.key.bytes.to_vec(),
     }).filter(|row| {
-        placement.owner(crate::typed::placer::declared_cell(head, &row.table, &row.row_key)).shard != own
+        let cell = match (declared.get(&row.table), rtdb_value::place::split_key(&row.row_key)) {
+            (Some(class), Some((name, _))) => {
+                let keys = head.snapshot().lineage_keys();
+                let place = crate::typed::placer::place_in(keys, class, name);
+                crate::typed::placer::cell_in(keys, &row.table, place, &row.row_key)
+            }
+            _ => crate::typed::placer::declared_cell(head, &row.table, &row.row_key),
+        };
+        placement.owner(cell).shard != own
     }).collect())
 }
 

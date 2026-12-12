@@ -34,11 +34,8 @@
 //! the reads of every owner at `v − 1`. Every refusal of the decision (`Expired`, `ProtectedRowUnreadable`, `Erased`, an
 //! immutability or an index refusal) is the answer of a `Refuse` `Xact`, copied by every participant.
 //!
-//! A definition, a custody change or any other operation only home runs is a global record (V6), never a cross-shard
-//! transaction, and neither is a scoped write nor a global mixed with placed writes: they stay refused, a typed global
-//! (a definition, a drop, an erase by unit in a database that does not scope its erases)
-//! [`GLOBAL_MIXED`](rtdb_tx::errors::GLOBAL_MIXED), the rest [`SHARD_CROSS_SHARD`](crate::SHARD_CROSS_SHARD), where
-//! they reach another shard. An erase by unit in a database that scopes its erases is no global: it is one scoped `Xact`
+//! A mixed R114 definition, drop or named global is an ordered Xact at Home.
+//! An erase by unit in a database that scopes its erases is one scoped `Xact`
 //! carrying every leg beside it (SHARD-v2 §5.1, R71; [`super::scoped`]). At N = 1 no writer has peers, every key is its own,
 //! and none of this runs.
 
@@ -68,7 +65,7 @@ use crate::{Ask, FrameBatch, Granted, ScopedAsk, is_definite, is_stale, moved, s
 use crate::multi::erase_turn::EraseWork;
 use crate::owner::reads::{fresh::retired_below, peers::{PeerContext, PeerReads, not_running, peer_context}};
 use super::entry::{Kind, Ready};
-use super::{READMISSIONS, ShardWriter, home_only, may_gate, row_cells, stream_record};
+use super::{READMISSIONS, ShardWriter, global_xact, home_only, may_gate, row_cells, stream_record};
 
 /// `slot_window_max` (SHARD-v2 §4 X8): how long a coordinator waits for every participant to answer before it appends
 /// `Refuse`. It drives liveness only: no outcome is ever decided by it, which only the `Xact`'s durability or the
@@ -791,7 +788,8 @@ impl CrossWork<'_, '_> {
     /// The ask of its framed grant.
     fn ask(&self, floor: Timestamp) -> Ask {
         match self {
-            Self::Write(ready) | Self::Scoped { ready, .. } => Ask::of(&ready.transact, floor, false),
+            Self::Write(ready) => Ask::of(&ready.transact, floor, global_xact(&ready.transact)),
+            Self::Scoped { ready, .. } => Ask::of(&ready.transact, floor, false),
             Self::Router { .. } => Ask {
                 floor, time: rtdb_tx::system_time::TimeReq::Observed(floor.0), window: rtdb_tx::time_window::TimeWindow::OPEN, global: false,
             },
@@ -891,6 +889,9 @@ impl ShardWriter {
         if shards.iter().all(|shard| *shard == self.shard) {
             return None;
         }
+        if global_xact(&ready.transact) {
+            shards.extend(super::custody_owners(placement));
+        }
         shards.insert(self.shard);
         Some(shards)
     }
@@ -978,7 +979,9 @@ impl ShardWriter {
         let mut misses = misses;
         let mut alone = Joined { writes: &[], replies: Vec::new() };
         loop {
-            if work.write().and_then(|ready| ready.transact.span_grant()).is_some() {
+            if work.write().is_some_and(|ready| global_xact(&ready.transact))
+                || work.write().and_then(|ready| ready.transact.span_grant()).is_some()
+            {
                 participants.extend(super::custody_owners(self.head().meta.shard_placement()));
             }
             match self.cross_attempt(work, &participants, &mut alone).await {
@@ -1107,10 +1110,7 @@ impl ShardWriter {
     /// Admission of a cross-shard transaction (§3 step 2): its anchor is this shard's, it is row work, it takes no
     /// terminal, and its bytes fit this shard's `U`. Its rows on other shards are the transaction's, not misroutes.
     async fn admit_cross(&self, request: &GuardedWrite) -> Result<Admission> {
-        // R84 §3.1: only home's ordered global can write a tenure fence register.
-        if request.adapter_submit().is_some_and(|(_, submit)| submit.sets_global()) {
-            return Err(Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED, "A named global mutation must be decided by Home"));
-        }
+        // R84 §3.1: moving tenure-fence writes to R114 awaits the owner decision.
         if request.adapter_submit().is_some_and(|(_, submit)| submit.has_fence_writes()) {
             return Err(super::typed_global_mixed());
         }
@@ -1123,12 +1123,16 @@ impl ShardWriter {
             return Err(moved(Version(placement.version()), owner.shard));
         }
         if let Some((_, submit)) = request.adapter_submit().filter(|(_, submit)| submit.sweep_entries().is_none()) {
-            // A typed submission is a cross-shard transaction wherever its rows lie, unless it is a global record (a
-            // definition, a drop, or an erase by unit the database does not scope), which writes no place another shard owns
-            // (SHARD-v2 §5, §5.1 K1, R71).
-            let reach = rtdb_tx::typed::spread::reach(self.head().snapshot(), submit);
+            use rtdb_tx::typed::spread;
+            if spread::has_mixed_global(submit) && !spread::can_commit_global(submit) {
+                return Err(super::typed_global_mixed());
+            }
+            let reach = spread::reach(self.head().snapshot(), submit);
             if !reach.is_home() {
-                reach.anchor(placement).ok_or_else(super::typed_global_mixed)?;
+                let anchor = reach.anchor(placement).ok_or_else(super::typed_global_mixed)?;
+                if global_xact(request) && !request.anchor.is_home() {
+                    return Err(moved(Version(placement.version()), placement.owner(anchor.anchor_cell()).shard));
+                }
             }
         } else if home_only(request) {
             return Err(Anomaly::from_code(crate::errors::SHARD_CROSS_SHARD,
@@ -1363,14 +1367,19 @@ impl ShardWriter {
                 settling.insert(placement.unit_anchor_owner_at(decision.unit().anchor(), before)?.shard);
             }
         }
-        let shares = match self.owner_shares(&head, &tx, index_metadata, participants, &settling)? {
+        let global = global_xact(request) && tx.carries_r114_global();
+        let shares = match self.owner_shares(&head, &tx, index_metadata, global, participants, &settling)? {
             Ok(shares) => shares,
             Err(missed) => return Ok(missed),
         };
         // Each owner's share settles its own staging root, or none where it holds no part (SHARD-v2 R37).
         let shares = shares.into_iter()
-            .map(|(shard, share)| (shard, if settlements.is_empty() { share } else {
+            .map(|(shard, share)| (shard, if !settlements.is_empty() {
                 share.with_owner_staging(settlements.get(&shard).map(|settlement| settlement.edit.clone()))
+            } else if global && shard != ShardId::HOME {
+                share.with_owner_staging(None)
+            } else {
+                share
             }))
             .collect();
         let owners = peer_context(self.peers.as_ref(), &self.port, self.shard, grant.version, Arc::clone(self.pipeline.durable().memory()), participants.clone());
@@ -1442,7 +1451,7 @@ impl ShardWriter {
     fn shares_of(
         &self, head: HeadState, tx: &rtdb_tx::transact::ResolvedTransact, index_metadata: bool, participants: &BTreeSet<ShardId>,
     ) -> Result<Decided> {
-        match self.owner_shares(&head, tx, index_metadata, participants, &BTreeSet::new())? {
+        match self.owner_shares(&head, tx, index_metadata, false, participants, &BTreeSet::new())? {
             Ok(shares) => self.encoded(shares, tx, participants),
             Err(missed) => Ok(missed),
         }
@@ -1451,7 +1460,8 @@ impl ShardWriter {
     /// Each participant's share of `tx` as a record, or, as `Err`, the miss a write on a shard outside `participants` is. A shard
     /// in `settling` settles staged parts of the publication `tx` decides (SHARD-v2 R37), so it has a share whatever it writes.
     fn owner_shares(
-        &self, head: &HeadState, tx: &rtdb_tx::transact::ResolvedTransact, index_metadata: bool, participants: &BTreeSet<ShardId>,
+        &self, head: &HeadState, tx: &rtdb_tx::transact::ResolvedTransact, index_metadata: bool, global: bool,
+        participants: &BTreeSet<ShardId>,
         settling: &BTreeSet<ShardId>,
     ) -> Result<std::result::Result<Vec<(ShardId, rtdb_tx::transact::ResolvedTransact)>, Decided>> {
         let placement = head.meta.shard_placement().clone();
@@ -1468,7 +1478,8 @@ impl ShardWriter {
         for shard in every {
             let share = tx.retaining_places_and_routers(head, &rtdb_tx::transact::OwnedBy { placement: &placement, shard }, self.typed_places)?;
             let edits = tenancy.remove(&shard);
-            let writes = stage || index_metadata || settling.contains(&shard) || (reacts && participants.contains(&shard))
+            let writes = index_metadata || (global && participants.contains(&shard)) || settling.contains(&shard)
+                || (reacts && participants.contains(&shard))
                 || edits.is_some() || share.effects().iter().any(|effect| !matches!(effect, Effect::Place { .. }));
             if !writes && shard != self.shard {
                 continue;

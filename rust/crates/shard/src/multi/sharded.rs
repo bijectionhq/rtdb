@@ -1350,9 +1350,8 @@ pub trait ShardedCore: Send + Sync {
     /// owner that coordinates it: its receipt lies at the anchor, a placement move that takes the anchor's place away
     /// answers it `Moved`, and a submission that writes places other shards own is a cross-shard transaction its
     /// coordinator runs (SHARD-v2 §4). The anchor is the least place it writes that is not `Home`, the same for a retry.
-    /// A submission over no placed table keeps its `Home` anchor, and a definition, a drop and an erase are global
-    /// records (V6') that stay at `Home`: one that also writes another shard's place is refused
-    /// [`GLOBAL_MIXED`](rtdb_tx::errors::GLOBAL_MIXED) (§5).
+    /// A submission over no placed table keeps its `Home` anchor. A definition, drop or named global with placed effects
+    /// is coordinated at Home (R114). Erases by unit take scoped admission from the first placement (SHARD-v2 §5.1).
     fn anchor_typed(&self, transact: GuardedWrite) -> Result<GuardedWrite>;
     /// Writes the ledger entry the erase by unit `receipt` acknowledges, arms its family-resolution due from the entry
     /// and raises the issuer's masking mark (SHARD-v2 R5c), as the unsharded writer does before it answers an erase, so

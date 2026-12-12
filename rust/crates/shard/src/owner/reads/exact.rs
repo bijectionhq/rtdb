@@ -62,13 +62,13 @@ pub async fn fold_exact(
     // A share whose copy landed above the head is already in it where its slot is not above the head: a participant
     // takes no version above an open slot until the slot ends (SHARD-v1 §13 A2), so it folded the share at the slot.
     let folded = state.cut().basis.version();
-    let frames: Vec<&CommittedFrame> = frames.iter().filter(|frame| folds_at(frame) <= v && folds_at(frame) > folded).collect();
+    let frames: Vec<&CommittedFrame> = frames.iter().filter(|frame| frame.fold_version() <= v && frame.fold_version() > folded).collect();
     // A cross-shard share folds at its slot's version (SHARD-v1 §6), however late its copy landed.
     for frame in frames {
-        while let Some(global) = globals.next_if(|global| global.version < frame.version) {
+        while let Some(global) = globals.next_if(|global| global.version < frame.fold_version()) {
             fold_global(state, buffers, global, own).await?;
         }
-        if reads_unwritten(frame.version) {
+        if reads_unwritten(frame.fold_version()) {
             if let Some(section) = frame.sections.section(<rtdb_fold_persisted::history::FencesEnrolled as Schema>::NAME) {
                 state.fold_control(|meta| meta.fold_control(section, frame.version.0))?;
             }
@@ -109,14 +109,6 @@ pub async fn fold_exact(
         fold_global(state, buffers, global, own).await?;
     }
     Ok(())
-}
-
-/// The version a frame of a shard's stream folds at: a cross-shard share's decision `v`, every other frame's own.
-fn folds_at(frame: &CommittedFrame) -> Version {
-    match &frame.record {
-        Record::Shard(record) => record.share_of().map_or(frame.version, |(v, _)| Version(v)),
-        _ => frame.version,
-    }
 }
 
 async fn fold_global(state: &mut TransactState, buffers: &Arc<BufferPool>, global: &GlobalRecord, own: ShardId) -> Result<()> {

@@ -4554,3 +4554,10 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: Terminal visibility alone never permits coordinator trim or disposal. The durable Home report boundary must cover the decision and rule out both owed Mark debt and unfinished ledger work. A legacy checkpoint vector alone cannot supply this evidence because an ordinary grant and an owed Mark grant have the same projection.
 - maps-to: X.20, X.22, X9-E, CoordinatorTrimHomeReports, TrimRequiresDurableHomeSettlement, trim-waits-home-settled
 - mutation-controls: TrimOnTerminalsAlone, use a report at the transaction version, ignore pending debt, skip an unsettled holder
+### R114 mixed-global Xact
+
+- status: todo
+- files: rust/crates/shard/src/multi/home/global.rs, rust/crates/shard/src/multi/xacts.rs, rust/crates/shard/src/multi/writer/cross_attempt.rs, rust/crates/shard/src/owner/{writer/cross.rs,reads/exact.rs}, spec/{shard,transaction}.allium
+- obligation: A Home Xact commits the global, receipt and every placed effect at the same logical version or none. Prove a later owner grant follows the fold, including after Home failover or copy recovery, and a restore or birth at a smaller cut cannot acquire the activation.
+- maps-to: NOTE-rev3 §4.2, GX1, GX2-A, SHARD-v2 §1 A20 and §4 X1–X10, global-xact-atomic and global-xact-gate.
+- mutation-controls: allow a global without the Home plan, omit an idle owner's share, treat a durable but unfolded copy as applied, order the share by its physical frame, and commit before a lower decision.

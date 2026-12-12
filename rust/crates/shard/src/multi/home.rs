@@ -76,6 +76,8 @@ mod drains;
 mod failover;
 mod flush_mail;
 mod handed;
+pub(super) mod global;
+use global::GlobalPlan;
 mod issued;
 mod loss;
 mod mark;
@@ -349,7 +351,7 @@ impl HomeState {
     fn recovered_global(&mut self, version: Version, landed: Option<CommittedFrame>) {
         let Some(lost) = self.lost_globals.remove(&version) else { return };
         if let Some(frame) = landed {
-            self.fold_placed_tables(version, lost.placed_tables);
+            self.fold_placed_tables(global::placement_version(version, &frame.record), lost.placed_tables);
             if let Some(takeover) = self.takeover.as_mut() {
                 takeover.committed(version);
             }
@@ -1428,8 +1430,6 @@ impl Home {
         self.state.lock().unwrap_or_else(|error| error.into_inner())
     }
 
-    /// Whether `(shard, epoch)` and `home_epoch` are current (V9) under the placement map of `meta`.
-
 }
 
 /// The most frames one group appends, as today's group commit holds at most `CAPACITY` transactions.
@@ -1495,7 +1495,6 @@ fn place_range(range: &PlacedRange) -> PlaceRange {
 }
 
 impl Home {
-    /// Attaches fresh gossip after a keyed call leaves the memo. Home's local readers use its live authority.
     /// Decides the transactions a reseated home's log leaves undecided (SHARD-v2 §4 X6, X7): its Marks name them, and no
     /// record of its log decides them, so each is decided by what its coordinator's own stream holds through the
     /// coordinator's installed end: an `Xact` there commits (or refuses) it, none voids it. Never by a timeout, and never
@@ -1608,7 +1607,10 @@ impl crate::OwnerPort for Home {
             }
         }
         let frames = state.forwarded.get(&shard).into_iter().flatten().filter(|frame| frame.version > after).cloned().collect();
-        let globals = state.globals.iter().filter(|global| global.version > globals_after).cloned().collect();
+        let ceiling = state.global_copy_ceiling(shard, after)?;
+        let globals = state.globals.iter()
+            .filter(|global| global.version > globals_after && ceiling.is_none_or(|v| global.version < v))
+            .cloned().collect();
         Ok(Forwarded { frames, globals })
     }
 
@@ -1753,8 +1755,14 @@ impl ShardPort for Home {
     async fn xact_ready(&self, v: Version) -> Result<()> {
         let mut committed = self.globals_committed.subscribe();
         loop {
-            if let Some(ready) = self.lock().xacts.ready(v) {
-                return ready;
+            {
+                let state = self.lock();
+                if let Some(ready) = state.xacts.ready(v) {
+                    ready?;
+                    if state.global_prefix_ready(v) {
+                        return Ok(());
+                    }
+                }
             }
             if committed.changed().await.is_err() {
                 return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "Home stopped while a coordinator waited on its participants"));

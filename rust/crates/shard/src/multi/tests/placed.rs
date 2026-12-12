@@ -10,7 +10,7 @@
 use rtdb_keys::lineage::LineageKeys;
 use rtdb_tx::typed::{placer::place_in, spread::reach};
 use rtdb_typed::{submit as adapter, model::{ColumnDef, ColumnType, PlaceBy, TableDef, TableName, Value}};
-use rtdb_value::{error::{ConflictKind, ForbiddenKind, Kind, UnsupportedKind}, id::PlacementClass, unit_digest::UnitAnchorKey};
+use rtdb_value::{error::{ConflictKind, ForbiddenKind, Kind}, id::PlacementClass, unit_digest::UnitAnchorKey};
 
 use super::{expiring::{applied, judged, typed}, *};
 use rtdb_format::log_record::shard::XactOutcome;
@@ -593,23 +593,30 @@ async fn a_define_and_a_drop_of_a_placed_table_are_global_records_every_shard_fo
     assert!(two.head().meta.table(&placed().table_ref()).is_some_and(|definition| definition.dropped), "shard 2 folded the drop");
 }
 
-/// SHARD-v2 §5: a global record mixed with a write at another shard's place stays refused, definitely, and opens no transaction.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_definition_that_writes_another_shard_s_place_is_refused_global_mixed() {
-    let (database, mut home, _two) = defined().await;
+async fn r114_a_definition_and_its_placed_row_share_the_home_decision_version() {
+    let (database, mut home, mut two) = defined().await;
     let (far, _) = across(home.head().snapshot().lineage_keys());
     let other = TableName::new("app", "other").unwrap();
     let defines = adapter::Mutation::Define(TableDef { table: other.clone(), ..definition() });
     let mut write = put(&far, b"r1");
     let adapter::Mutation::Put { table, .. } = &mut write else { panic!("a put") };
-    *table = other;
-    let request = typed(&home, 2, Vec::new(), vec![defines, write]);
-    let ShardRequest::Plain(transact) = &request else { panic!("a plain request") };
-    assert_eq!(reach(home.head().snapshot(), transact.adapter_submit().unwrap().1).anchor(home.head().meta.shard_placement()), None);
-    let error = home.run(std::slice::from_ref(&request)).await.remove(0).unwrap_err();
-    assert_eq!(error.code, rtdb_tx::errors::GLOBAL_MIXED);
-    assert!(error.is(&Kind::Unsupported(UnsupportedKind::Unsupported)), "{error:?}");
-    assert!(cross_frames(&database).is_empty());
+    *table = other.clone();
+    let request = anchored(&home, typed(&home, 2, Vec::new(), vec![defines, write]));
+    assert!(request.transact().anchor.is_home());
+    let receipt = super::staged::run_r114(&database, &mut home, &request, &[ShardId(2)]).await;
+    assert!(applied(receipt.adapter.as_ref().unwrap()));
+    assert_eq!(receipt.basis.position(), first_xact(&database));
+    two.catch_up().await.unwrap();
+    let at = receipt.basis.version();
+    let definition = adapter::GlobalRef::Definition(other.clone());
+    assert_eq!(home.head().meta.global_generation_at(&definition, at), Some(at));
+    assert_eq!(two.head().meta.global_generation_at(&definition, at), Some(at));
+
+    let row = EntityId::Binary(rtdb_value::place::row_key(&far, b"r1"));
+    let place = EntityId::Binary(far);
+    let events = two.read_point(&other.table_ref(), &row, Some(&place), &MemoryBudget::new(1 << 20)).await.unwrap();
+    assert!(events.iter().any(|event| matches!(event.operation, rtdb_format::event::StoredOperation::Put(_))));
 }
 
 /// R33: an erase that holds copies is a global record, decided at home, so it holds the copies at the places home owns, and

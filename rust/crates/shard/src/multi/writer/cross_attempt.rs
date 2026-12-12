@@ -73,10 +73,11 @@ impl ShardWriter {
         let transaction = work.transaction()?;
         let _requested = self.progress.request();
         let ask = work.ask(floor);
+        let global = ask.global;
         let request = XactAsk {
             vector_seen: 0,
             shard: self.shard, epoch: self.epoch, home_epoch: self.home_epoch, globals_through: self.globals_through,
-            applied_through: Version(self.pipeline.durable().cut().basis.position()), ask,
+            applied_through: self.stream_applied(), ask,
             joined: admitted.iter().map(|admitted| Ask::of(&joined.writes[admitted.index].transact, admitted.floor, false)).collect(),
             transaction, participants: participants.clone(),
             scoped: work.scoped().cloned(),
@@ -152,6 +153,16 @@ impl ShardWriter {
                 self.close_shares(shares, participants, &scoped.scope.digests().collect::<Vec<_>>()).map(|shares| Decided::Writes { shares, receipt })
             }
             (decided, _) => decided,
+        };
+        // Home's Mark uses the placed table OIDs of this decision, at its logical version.
+        let placed_tables = if global && matches!(&decided, Ok(Decided::Writes { .. })) {
+            let ready = work.write().expect("only a write can take a mixed-global grant");
+            match self.pipeline.read_head(&ready.transact) {
+                Ok(head) => Some(head.snapshot().table_catalog().placements_by_oid().into_iter().map(|(oid, _)| oid).collect()),
+                Err(error) => return Err(self.refuse_granted(&granted, transaction, participants, error).await),
+            }
+        } else {
+            None
         };
         // The decision staged nothing this shard keeps: its own share comes back from its `Xact`. The writes below `v` stay.
         self.pipeline.withdraw_from(v.0);
@@ -252,6 +263,9 @@ impl ShardWriter {
         // The writes below `v` and the `Xact` are one append: nothing of this stream lies above `v` before the `Xact` (X4).
         let mut frames = frames;
         frames.push(ShardFrame::record(xact_at, record).with_guarded(if committing { guarded } else { GuardedElsewhere::default() }));
+        if committing && let Some(tables) = placed_tables {
+            frames.last_mut().expect("the batch ends with its Xact").placed_tables = Some(tables);
+        }
         let batch = FrameBatch { terms, shard: self.shard, epoch: self.epoch, home_epoch: self.home_epoch, frames, released };
         let mut receipts = Vec::new();
         let mut terminal_error = None;

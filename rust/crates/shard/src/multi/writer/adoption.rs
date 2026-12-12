@@ -102,7 +102,7 @@ impl ShardWriter {
         self.calibration_due = true;
         let mut globals = globals.into_iter().peekable();
         for frame in frames {
-            while let Some(global) = globals.next_if(|global| global.version < frame.version) {
+            while let Some(global) = globals.next_if(|global| global.version < frame.fold_version()) {
                 self.apply_global(&global).await?;
             }
             if !frame.sections.is_empty() && !holds_transaction(&frame.sections) {
@@ -158,7 +158,7 @@ impl ShardWriter {
         self.pipeline.withdraw();
         let mut globals = globals.into_iter().peekable();
         for frame in frames {
-            while let Some(global) = globals.next_if(|global| global.version < frame.version) {
+            while let Some(global) = globals.next_if(|global| global.version < frame.fold_version()) {
                 self.apply_global(&global).await?;
             }
             if let Some(cut) = cut.filter(|cut| frame.version > *cut) {
@@ -296,7 +296,7 @@ impl ShardWriter {
         let ask = GrantAsk {
             vector_seen: 0,
             shard: self.shard, epoch: self.epoch, home_epoch: self.home_epoch, globals_through: self.globals_through,
-            applied_through: self.applied_through(),
+            applied_through: self.stream_applied(),
             asks: vec![Ask { floor, time: TimeReq::Observed(floor.0), window: rtdb_tx::time_window::TimeWindow::OPEN, global: false }],
         };
         let _requested = self.progress.request();

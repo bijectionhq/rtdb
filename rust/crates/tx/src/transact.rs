@@ -1579,6 +1579,11 @@ impl ResolvedTransact {
         self
     }
 
+    /// Whether this resolved branch carries an R114 definition, drop or named global edit.
+    pub fn carries_r114_global(&self) -> bool {
+        !self.metadata.defines().is_empty() || self.metadata.sets_globals()
+    }
+
     /// The placement classes it declares (SHARD-v1 §7): what a shard other than home folds into its table catalog when
     /// it applies this transaction as home's global record (V6), keying and routing the tables' rows by them from then on.
     pub fn declared_placements(&self) -> BTreeMap<TableRef, rtdb_value::id::PlacementClass> {

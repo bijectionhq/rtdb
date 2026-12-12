@@ -1608,3 +1608,34 @@ entity CertifiedOwnerPage {
 -- A historical certificate uses the owner at its own cut even when the judge uses a later fence.
 -- Closing the last receipt waiter wakes the coordinator and seals that run before withdrawal.
 -- An owner switching Home waits for its previous append boundary before the replacement reads its stream.
+-- R114 §4.2 GX1 and GX2-A, on the landed SHARD-v2 §4 framed Xact path.
+-- A definition, drop or named global with remote effects is one Home Xact at the granted version.
+-- The Home share owns the receipt and each held owner folds the global with its own effects and staging settlement.
+-- An owner without row effects has a metadata share.
+-- Every committed copy folds before that owner receives a later grant, including for a request with a disjoint row footprint.
+-- An undecided lower Xact prevents the global decision from committing (A20).
+-- Scope-first erases and tenure-fence admission keep their existing paths.
+-- X.19 activation is required for announcing early holds and allowing authority-neutral grants during activation.
+
+entity MixedGlobalPublication {
+    decision_at: Integer
+    receipt_at: Integer
+    folded_at: Integer
+    committed: Boolean
+    global_active: Boolean
+    placed_effects_active: Boolean
+
+    invariant SharedOutcomeAndVersion {
+        global_active = committed and placed_effects_active = committed
+            and (committed implies (receipt_at = decision_at and folded_at = decision_at))
+    }
+}
+
+entity MixedGlobalOwnerGrant {
+    decision_applied: Boolean
+    granted_above_decision: Boolean
+
+    invariant FoldBeforeLaterGrant {
+        granted_above_decision implies decision_applied
+    }
+}

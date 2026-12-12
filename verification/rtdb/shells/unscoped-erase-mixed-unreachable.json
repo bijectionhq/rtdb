@@ -1,0 +1,28 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/owner/writer.rs"
+      ],
+      "require": {
+        "scope-first dispatch handles placed erases before classifying a cross-owner write (R114 §4.2 and SHARD-v2 §5.1)": "if let Some\\(units\\) = self\\.scoped_erase_of\\(&ready\\) \\{[\\s\\S]*?self\\.transact_scoped_after\\(&ready, units, &neighbours\\)\\.await[\\s\\S]*?match self\\.cross_participants\\(&ready, &claimed\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/typed/spread.rs"
+      ],
+      "require": {
+        "an erase never selects the mixed-global route (R114 §4.2 and SHARD-v2 §5.1)": "pub fn can_commit_global\\(submit: &Submit\\) -> bool \\{\\s*!submit\\.erases\\(\\) && !submit\\.has_fence_writes\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/typed/hold_places.rs"
+      ],
+      "require": {
+        "unscoped hold copies fail closed if a source belongs to a different owner (R114 §4.2 and R33)": "if\\s*hold_owners\\(effects,\\s*placement,\\s*grant,\\s*places\\)\\?\\.iter\\(\\)\\.any\\(\\|owner\\|\\s*\\*owner\\s*!=\\s*deciding\\)\\s*\\{\\s*return\\s*Err\\(Anomaly::from_code\\(\\s*crate::errors::GLOBAL_MIXED,"
+      }
+    }
+  ]
+}

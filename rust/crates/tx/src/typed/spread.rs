@@ -10,8 +10,8 @@
 //!
 //! A submission is decided by one coordinator, the owner of its [`Reach::anchor`], and the owners of the other places it
 //! writes are the participants of the cross-shard transaction it becomes (SHARD-v2 §4). A submission that defines or drops
-//! a table writes a global record that gates every shard (V6'), decided at `Home`: it names no place another shard owns,
-//! since a global mixed with placed writes stays refused (§5, [`Reach::anchor`]). An erase by unit is such a global only in
+//! a table writes a global record decided at `Home`, including when it also writes at another owner (R114).
+//! An erase by unit is a global only in
 //! a database that does not scope its erases; in one that does (from its first `Place` on) it is a scoped `Xact` (§5.1 K1)
 //! that may write beside it at any owner, so it anchors as any other submission does (SHARD-v2 R71).
 
@@ -42,6 +42,7 @@ pub struct Reach {
     guards_open: bool,
     /// Whether it defines, stages or drops a table: a global record that gates every shard (V6'), decided at `Home`.
     gating: bool,
+    mixed_global: bool,
     /// Whether it erases by unit: a gating global where the database does not scope its erases, and where it does a scoped
     /// `Xact` over the unit's family (SHARD-v2 §5.1 K1) that writes beside it on any owner (R71).
     erasing: bool,
@@ -80,9 +81,12 @@ impl Reach {
     /// only home decides, and otherwise the least place it writes that is not `Home`, or `Home` where it writes none.
     /// A pure function of the submission and the placement, so a retry anchors where the first attempt did.
     ///
-    /// `None` for a global record that writes a place another shard owns: a global mixed with placed writes stays refused
-    /// in a cross-shard transaction (SHARD-v2 §5), except the scoped erase (§5.1), which anchors as any submission does.
+    /// R114 definitions, drops and named globals keep Home as coordinator with remote writes.
+    /// Other globals still require their writes to lie at Home.
     pub fn anchor(&self, placement: &ShardPlacement) -> Option<Place> {
+        if self.mixed_global && !self.erasing {
+            return Some(Place::Home);
+        }
         if self.is_gating(placement) {
             return self.places.iter().all(|place| placement.owner_shards(*place).iter().all(|shard| *shard == ShardId::HOME)).then_some(Place::Home);
         }
@@ -107,6 +111,19 @@ impl Reach {
     }
 }
 
+/// Whether a typed submission can order a visible global together with placed effects (R114).
+/// Erases by unit take the scope-first path and tenure-fence writes keep their R84 path.
+pub fn can_commit_global(submit: &Submit) -> bool {
+    !submit.erases() && !submit.has_fence_writes() && !submit.explicitly_raises_generation_floor()
+        && has_mixed_global(submit)
+}
+
+/// Whether either branch names an R114 global.
+pub fn has_mixed_global(submit: &Submit) -> bool {
+    submit.all_ops().any(|op| matches!(op, Mutation::Define(_) | Mutation::DefineGoverned { .. }
+            | Mutation::DefineWithCoverage { .. } | Mutation::DropTable { .. } | Mutation::SetGlobal { .. }))
+}
+
 /// Where `submit` reaches, by `snapshot`'s placement of each table it names (and the placement each of its own defines
 /// declares). A submission that names no placed table, and defines none, reaches no place: [`Reach::is_home`].
 pub fn reach(snapshot: &Snapshot, submit: &Submit) -> Reach {
@@ -123,7 +140,7 @@ pub fn reach(snapshot: &Snapshot, submit: &Submit) -> Reach {
     let writes_fences = submit.has_fence_writes();
     let sets_global = submit.sets_global();
     let has_bindings = submit.binding_points().next().is_some();
-    if placed_tables.is_empty() && !erases && !witnessed && !raises_floor && !writes_fences && !has_bindings {
+    if placed_tables.is_empty() && !erases && !witnessed && !raises_floor && !writes_fences && !sets_global && !has_bindings {
         return Reach::default();
     }
     let keys = snapshot.lineage_keys();
@@ -132,7 +149,8 @@ pub fn reach(snapshot: &Snapshot, submit: &Submit) -> Reach {
     let erasing = submit.all_ops().any(|op| matches!(op, Mutation::Erase(_)));
     let mut reach = Reach {
         placed: true, places: BTreeSet::new(), cells: BTreeSet::new(), reads: BTreeSet::new(), open: erases || witnessed,
-        guards_open: witnessed, gating: gating || raises_floor || writes_fences || sets_global, erasing,
+        guards_open: witnessed, gating: gating || raises_floor || writes_fences || sets_global,
+        mixed_global: can_commit_global(submit), erasing,
     };
     let place_of = |places: &mut BTreeSet<Place>, table: &TableName, place: &[u8]| {
         places.insert(place_in(keys, &class(table), place));
@@ -233,10 +251,10 @@ mod tests {
 
     fn reaching(places: &[Place], open: bool) -> Reach {
         let cells = places.iter().map(|place| Cell::in_place(*place, 0)).collect();
-        Reach { placed: true, places: places.iter().copied().collect(), cells, reads: BTreeSet::new(), open, guards_open: open, gating: false, erasing: false }
+        Reach { placed: true, places: places.iter().copied().collect(), cells, reads: BTreeSet::new(), open, guards_open: open, gating: false, mixed_global: false, erasing: false }
     }
 
-    fn global(places: &[Place]) -> Reach { Reach { gating: true, ..reaching(places, true) } }
+    fn global(places: &[Place]) -> Reach { Reach { gating: true, mixed_global: true, ..reaching(places, true) } }
 
     /// An erase by unit writing `places` beside it: open by its erase, not by any guard.
     fn erasing(places: &[Place]) -> Reach { Reach { erasing: true, guards_open: false, ..reaching(places, true) } }
@@ -377,11 +395,11 @@ mod tests {
     }
 
     #[test]
-    fn a_global_record_anchors_at_home_and_is_refused_where_it_writes_a_place_another_shard_owns() {
+    fn an_r114_global_anchors_at_home_with_writes_at_another_owner() {
         let two = placement(2, 0x40, 0x80);
         assert_eq!(global(&[]).anchor(&two), Some(Place::Home), "an erase writes no place of its own");
         assert_eq!(global(&[Place::Home, Place::At([0x10, 0, 0, 0])]).anchor(&two), Some(Place::Home));
-        assert_eq!(global(&[Place::Home, Place::At([0x50, 0, 0, 0])]).anchor(&two), None, "a global mixed with placed writes stays refused");
+        assert_eq!(global(&[Place::Home, Place::At([0x50, 0, 0, 0])]).anchor(&two), Some(Place::Home), "Home coordinates the mixed global");
         assert_eq!(global(&[Place::At([0x50, 0, 0, 0])]).anchor(&ShardPlacement::default()), Some(Place::Home), "at N = 1 home owns every place");
     }
 
@@ -406,7 +424,7 @@ mod tests {
         assert!(erasing(&[]).is_gating(&unscoped), "where the database does not scope its erases, an erase is the gating global");
         assert_eq!(erasing(&[far]).anchor(&unscoped), Some(Place::Home), "at N = 1 home owns every place");
         assert!(global(&[]).is_gating(&two), "a definition gates whatever the database scopes");
-        assert_eq!(Reach { erasing: true, ..global(&[far]) }.anchor(&two), None, "a definition beside a placed write stays refused");
+        assert_eq!(Reach { erasing: true, ..global(&[far]) }.anchor(&two), None, "a definition beside an unscoped erase takes no global Xact");
     }
 
     /// SHARD-v2 §5.1 K5, R71: the owners a submission's guards read are every owner of each place they name, and every owner that

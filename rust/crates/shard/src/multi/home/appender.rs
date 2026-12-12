@@ -262,7 +262,7 @@ impl Home {
                     resumed = true;
                     let armed = state.armed.contains(&version);
                     resumed |= state.settle_home([version]);
-                    state.fold_placed_tables(version, placed_tables);
+                    state.fold_placed_tables(global::placement_version(version, &record), placed_tables);
                     committed_globals |= state.fold_home_meta(version, lsn, &record, &sections);
                     let ships = ships_to_shards(&record, &sections);
                     committed_globals |= armed || ships;

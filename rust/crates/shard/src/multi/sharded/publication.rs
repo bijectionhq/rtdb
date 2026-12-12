@@ -330,6 +330,8 @@ impl Sharded {
         if crate::owner::writer::reacts(&request) {
             involved.extend(crate::owner::writer::custody_owners(placement));
         }
+        // A visible global in a mixed publication keeps its Home anchor and takes the Home global plan in the
+        // framed writer path. Local publications still settle directly on Home's own stream.
         // A binding miss can promote an otherwise local Publish to an attach Xact.
         // Keep the owner settlement available for routing when that happens.
         let binds = request.adapter_submit().is_some_and(|(_, submit)| submit.binding_points().next().is_some());

@@ -104,6 +104,7 @@ struct OpenXact {
     copied: BTreeSet<ShardId>,
     /// The erase by unit a scoped grant opened it for (SHARD-v2 §5.1 K5): its `Xact` carries exactly this scope.
     scope: Option<ScopedErase>,
+    global: bool,
     span: Option<std::sync::Arc<super::home::span::SpanTurn>>,
 }
 
@@ -168,9 +169,24 @@ impl XactLedger {
         acked.retain(|shard| participants.contains(shard));
         self.open.insert(v, OpenXact {
             transaction, coordinator, coordinator_epoch, participants, acked, end: None, writes: BTreeMap::new(), copied: BTreeSet::new(),
-            scope: None, span: None,
+            scope: None, global: false, span: None,
         });
         Ok(())
+    }
+
+    pub(crate) fn mark_global(&mut self, v: Version) {
+        self.open.get_mut(&v).expect("a global plan opened its Xact").global = true;
+    }
+
+    pub(crate) fn global_participants(&self, v: Version) -> Option<&BTreeSet<ShardId>> {
+        self.open.get(&v).filter(|open| open.global).map(|open| &open.participants)
+    }
+
+    /// The first global version whose copy still belongs to this owner.
+    pub(crate) fn awaiting_global(&self, shard: ShardId) -> Option<Version> {
+        self.open.iter().find_map(|(&v, open)| {
+            (open.global && open.participants.contains(&shard) && !open.copied.contains(&shard)).then_some(v)
+        })
     }
 
     pub(crate) fn hold_span(&mut self, v: Version, turn: std::sync::Arc<super::home::span::SpanTurn>) {
@@ -351,6 +367,16 @@ impl XactLedger {
                 }
                 match outcome {
                     XactOutcome::Commit => {
+                        if open.global {
+                            if self.undecided_below(Version(*v)) {
+                                return Err(stale("A mixed global waits for every lower Xact decision"));
+                            }
+                            if super::home::global::global_share(record)?.is_some()
+                                && writes.iter().any(|write| write.payload.is_empty())
+                            {
+                                return Err(stale("A mixed global includes a folding share for every held owner"));
+                            }
+                        }
                         if open.acked != open.participants {
                             return Err(stale("A committed Xact needs every participant's acknowledged hold"));
                         }
@@ -382,6 +408,8 @@ impl XactLedger {
                     XactOutcome::Void => XactEnd::Void,
                 };
                 if let Some(open) = self.open.get_mut(&v) {
+                    open.global |= shard == ShardId::HOME
+                        && super::home::global::global_share(record).is_ok_and(|at| at.is_some());
                     open.copied.insert(shard);
                 }
                 self.decide(v, end, writes);
@@ -511,7 +539,7 @@ impl XactLedger {
         let acked: BTreeSet<ShardId> = acked.into_iter().chain([coordinator]).filter(|shard| participants.contains(shard)).collect();
         self.open.insert(v, OpenXact {
             transaction, coordinator, coordinator_epoch, participants, acked, end: None, writes: BTreeMap::new(), copied: BTreeSet::new(),
-            scope: Some(scope), span: None,
+            scope: Some(scope), global: false, span: None,
         });
         Ok(())
     }
@@ -536,7 +564,7 @@ impl XactLedger {
             let open = self.open.entry(v).or_insert_with(|| OpenXact {
                 transaction: [0; 32], coordinator, coordinator_epoch: 0, participants: participants.clone(),
                 acked: BTreeSet::from([coordinator]), end: None, writes: BTreeMap::new(), copied: BTreeSet::new(),
-                scope: None, span: None,
+                scope: None, global: false, span: None,
             });
             open.participants = participants;
             open.scope = Some(scope);
@@ -641,7 +669,7 @@ impl XactLedger {
         let mut ledger = Self::default();
         let fresh = |coordinator: ShardId, participants: BTreeSet<ShardId>| OpenXact {
             transaction: [0; 32], coordinator, coordinator_epoch: 0, acked: participants.clone(), participants, end: None,
-            writes: BTreeMap::new(), copied: BTreeSet::new(), scope: None, span: None,
+            writes: BTreeMap::new(), copied: BTreeSet::new(), scope: None, global: false, span: None,
         };
         for (v, prediction) in predicted {
             let mut participants = prediction.participants.clone();

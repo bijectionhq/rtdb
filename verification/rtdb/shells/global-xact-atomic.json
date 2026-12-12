@@ -1,0 +1,45 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home/grants.rs"
+      ],
+      "require": {
+        "a mixed global uses the one Home entry point before taking a framed grant (R114 GX1)": "if ask\\.ask\\.global \\{\\s*return self\\.commit_global\\(GlobalPlan::new\\(ask\\)\\?\\)\\.await\\.map\\(Some\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/owner/writer/cross.rs"
+      ],
+      "require": {
+        "a successful mixed global gives every held owner a share at its decision, including idle owners (R114 GX1)": "let global = global_xact\\(request\\) && tx\\.carries_r114_global\\(\\);\\s*let shares = match self\\.owner_shares\\(&head, &tx, index_metadata, global, participants, &settling\\)\\?",
+        "a mixed publication settles only its own staging root in each share (R114 GX1 and R37)": "if !settlements\\.is_empty\\(\\) \\{\\s*share\\.with_owner_staging\\(settlements\\.get\\(&shard\\)\\.map\\(\\|settlement\\| settlement\\.edit\\.clone\\(\\)\\)\\)\\s*\\} else if global && shard != ShardId::HOME \\{\\s*share\\.with_owner_staging\\(None\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home/global.rs"
+      ],
+      "require": {
+        "a mixed global waits for lower Xacts and the held owners' durable prefix (R114 A20 and X2)": "!self\\.xacts\\.undecided_below\\(v\\) && owners\\.iter\\(\\)\\.filter\\([\\s\\S]*?!self\\.xacts\\.open_through\\(\\*owner, before\\)\\s*&& self\\.outstanding\\.get\\(owner\\)\\.is_none_or\\(\\|versions\\| versions\\.range\\(\\.\\.v\\)\\.next\\(\\)\\.is_none\\(\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/writer/cross_attempt.rs"
+      ],
+      "require": {
+        "only a committed decision exposes its global, at the same version as its effects (R114 GX1)": "let record = xact_record\\(v, transaction, self\\.shard, outcome, &shares, participants, work\\.scoped\\(\\)\\.filter\\(\\|_\\| committing\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/owner/writer.rs"
+      ],
+      "require": {
+        "a redelivered global copy already covered by the owner does not fold again (R114 GX1 and X4)": "if matches!\\(record, ShardRecord::Copy \\{ \\.\\. \\}\\) && tx\\.carries_r114_global\\(\\)\\s*&& Version\\(v\\) <= head\\.cut\\(\\)\\.basis\\.version\\(\\)\\s*\\{\\s*return Ok\\(None\\);"
+      }
+    }
+  ]
+}

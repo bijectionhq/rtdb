@@ -557,8 +557,10 @@ rule FailSessionTransaction {
 -- Home, and the owners of the other places it writes are the participants of a cross-shard transaction (SHARD-v2 §4):
 -- it is decided through the typed judge at the granted time over the reads of every owner at the version below its own,
 -- and every refusal of that decision (Expired, ProtectedRowUnreadable, Erased) ends in a Refuse every participant copies.
--- A definition, a drop and an erase by unit are global records (V6') decided at Home and folded by every shard; one that
--- also writes a place another shard owns, or holds a copy at one, is refused rtdb.shard/global-mixed (§5, R33).
+-- A definition, a drop or a named global with remote placed effects has a Home-coordinated Xact and a Home receipt (R114).
+-- The global and each owner's effects fold at the one decision version.
+-- Erase by unit scopes from first placement, with its copies written where their source rows lie (SHARD-v2 §5.1, R33).
+-- An unscoped erase still refuses if it discovers a hold copy at another owner.
 -- A read of a placed table at N > 1 reads every owner at one pinned cut, at the cut's one system time, and keeps from each owner only the places it owned at the cut, before anything merges.
 -- A total takes each owner's wide partial, combines them exactly, and applies its overflow policy once, to the combination.
 -- An ordered or spatial read merges the owners' sections in the index's own order, and its cursor binds the state of every owner it read.

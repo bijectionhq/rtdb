@@ -1246,7 +1246,11 @@ pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Res
         });
         let elsewhere = crate::typed::bound_places::bound_shards(moving, view.head, own);
         if let Some(shard) = elsewhere.first() {
-            let code = if defines { crate::errors::GLOBAL_MIXED } else { crate::errors::BOUND_ELSEWHERE };
+            let code = if defines && !crate::typed::spread::can_commit_global(submit) {
+                crate::errors::GLOBAL_MIXED
+            } else {
+                crate::errors::BOUND_ELSEWHERE
+            };
             return Err(Anomaly::from_code(code, "A spend of an escrowed bound moves a row another shard holds")
                 .with_context("shard", shard.0.into()));
         }
@@ -1531,7 +1535,8 @@ pub(super) fn check_record(tx: &ResolvedTransact, view: &rtdb_fold_persisted::he
     let predecessor = receipt.basis.position().checked_sub(1).ok_or_else(invalid_record)?;
     let escrow_order = submit.external_escrow();
     let escrow_share = receipt.xact_opening.is_some() && escrow_order.is_some();
-    let routed = receipt.xact_opening.as_ref().filter(|_| escrow_share || submit.binding_points().next().is_some());
+    let global_share = tx.carries_r114_global() && request.anchor.is_home();
+    let routed = receipt.xact_opening.as_ref().filter(|_| global_share || escrow_share || submit.binding_points().next().is_some());
     let partial = routed.is_some();
     let local_predecessor = routed.is_none_or(|opening| tx.kept_owner.is_some_and(|owner| owner.0 == opening.coordinator));
 
@@ -1750,7 +1755,9 @@ pub(super) fn check_record(tx: &ResolvedTransact, view: &rtdb_fold_persisted::he
                 return Err(invalid_record());
             }
             for write in writes {
-                if let adapter::Write::Define { def, uncovered_fields, .. } = write {
+                if let adapter::Write::Define { def, uncovered_fields, .. } = write
+                    && (!global_share || !partial || tx.kept_owner == Some(rtdb_format::log_record::shard::ShardId::HOME))
+                {
                     let id = cells::definition_id(&def.table);
                     let ground = tx.effects.iter().find_map(|effect| match effect {
                         Effect::Put { table, cells, .. } if *table == crate::typed::cells::definitions()
@@ -1769,11 +1776,13 @@ pub(super) fn check_record(tx: &ResolvedTransact, view: &rtdb_fold_persisted::he
             // Match deletes over their exact valid-time interval as well as their keys.
             let from_commit = rtdb_value::time::Interval::new(receipt.system_time, Timestamp::MAX)?;
             let closed = closed_units(&submit, *branch)?;
-            let escrow_blocks = escrow_share.then(|| rtdb_typed::bound::bound_blocks_table().table.table_ref());
+            let escrow_blocks = (escrow_share || (global_share && partial))
+                .then(|| rtdb_typed::bound::bound_blocks_table().table.table_ref());
+            let share_placements = tx.declared_placements();
             let owns = |table: &TableRef, id: &EntityId, cells: Option<&StructFields<Value>>| -> Result<bool> {
                 let Some(owner) = tx.kept_owner.filter(|_| partial) else { return Ok(true); };
                 let snapshot = view.snapshot();
-                let class = snapshot.placement(table);
+                let class = share_placements.get(table).unwrap_or_else(|| snapshot.placement(table));
                 let placement = meta.shard_placement();
                 if escrow_blocks.as_ref() == Some(table) {
                     use rtdb_format::log_record::shard::ShardId;
@@ -1800,7 +1809,8 @@ pub(super) fn check_record(tx: &ResolvedTransact, view: &rtdb_fold_persisted::he
                     check_escrow_put(table, row, cells, &tx.effects, cut, required)?;
                 }
             }
-            let placed = |table: &TableRef| partial && view.snapshot().placement(table).placed_by_key_place();
+            let placed = |table: &TableRef| partial && share_placements.get(table)
+                .unwrap_or_else(|| view.snapshot().placement(table)).placed_by_key_place();
             let lowered = lower(writes, &closed, applied.cut.through.0, receipt.system_time, &placed)?;
             let mut written = BTreeSet::new();
             for op in lowered {

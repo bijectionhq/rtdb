@@ -59,9 +59,9 @@
       ],
       "require": {
         "an erase by unit gates only where the database does not scope its erases: in one that does it is a scoped Xact that writes beside it on any owner (SHARD-v2 §5.1 K1, R71)": "pub\\s+fn\\s+is_gating\\(&self,\\s*placement:\\s*&ShardPlacement\\)\\s*->\\s*bool\\s*\\{\\s*self\\.gating\\s*\\|\\|\\s*\\(self\\.erasing\\s*&&\\s*!placement\\.scopes_erasure\\(\\)\\)\\s*\\}",
-        "a global record (a definition, a stage, a drop, or an erase by unit the database does not scope) anchors at home and is refused where it writes a place any other shard owns a cell of (SHARD-v2 §5, §5.1 K1)": "if\\s*self\\.is_gating\\(placement\\)\\s*\\{\\s*return\\s*self\\.places\\.iter\\(\\)\\.all\\(\\|place\\|\\s*placement\\.owner_shards\\(\\*place\\)\\.iter\\(\\)\\.all\\(\\|shard\\|\\s*\\*shard\\s*==\\s*ShardId::HOME\\)\\)\\.then_some\\(Place::Home\\);\\s*\\}",
+        "a global outside R114 still refuses when its place reaches another owner (SHARD-v2 §5, §5.1 K1 and R114 §4.2)": "if\\s*self\\.is_gating\\(placement\\)\\s*\\{\\s*return\\s*self\\.places\\.iter\\(\\)\\.all\\(\\|place\\|\\s*placement\\.owner_shards\\(\\*place\\)\\.iter\\(\\)\\.all\\(\\|shard\\|\\s*\\*shard\\s*==\\s*ShardId::HOME\\)\\)\\.then_some\\(Place::Home\\);\\s*\\}",
         "a submission is anchored at the least place it writes that is not Home, so its owner coordinates it (SHARD-v2 §4)": "Some\\(self\\.places\\.iter\\(\\)\\.copied\\(\\)\\.find\\(\\|place\\|\\s*!place\\.is_home\\(\\)\\)\\.unwrap_or\\(Place::Home\\)\\)",
-        "a definition, an index preparation and a drop are always the global records (V6') of a typed submission, and an erase by unit is tracked apart (SHARD-v2 §5, §5.1 K1, R71)": "let\\s*gating\\s*=\\s*submit\\.all_ops\\(\\)\\.any\\(\\|op\\|\\s*matches!\\(op,\\s*Mutation::Define\\(_\\)\\s*\\|\\s*Mutation::DefineGoverned\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*Mutation::DefineWithCoverage\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*Mutation::PrepareIndex\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*Mutation::DropTable\\s*\\{\\s*\\.\\.\\s*\\}\\)\\);\\s*let\\s*erasing\\s*=\\s*submit\\.all_ops\\(\\)\\.any\\(\\|op\\|\\s*matches!\\(op,\\s*Mutation::Erase\\(_\\)\\)\\);",
+        "a definition, an index preparation and a drop are always the global records (V6') of a typed submission, and an erase by unit is tracked apart (SHARD-v2 §5, §5.1 K1, R71)": "let\\s*gating\\s*=\\s*submit\\.all_ops\\(\\)\\.any\\(\\|op\\|\\s*matches!\\(op,\\s*Mutation::Define\\(_\\)\\s*\\|\\s*Mutation::DefineGoverned\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*Mutation::DefineWithCoverage\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*Mutation::PrepareIndex\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*Mutation::ExpireIndexStage\\(_\\)\\s*\\|\\s*Mutation::DropTable\\s*\\{\\s*\\.\\.\\s*\\}\\)\\);\\s*let\\s*erasing\\s*=\\s*submit\\.all_ops\\(\\)\\.any\\(\\|op\\|\\s*matches!\\(op,\\s*Mutation::Erase\\(_\\)\\)\\);",
         "a submission reaches beyond a shard by any read of an owner it does not name while another shard holds a range (SHARD-v2 §4)": "\\|\\|\\s*\\(self\\.open\\s*\\&\\&\\s*placement\\.shards\\(\\)\\.chain\\(\\[ShardId::HOME\\]\\)\\.any\\(\\|shard\\|\\s*\\{\\s*shard\\s*!=\\s*own\\s*\\&\\&\\s*\\(shard\\s*==\\s*ShardId::HOME\\s*\\|\\|\\s*!placement\\.ranges_of\\(shard\\)\\.is_empty\\(\\)\\)\\s*\\}\\)\\)"
       }
     },
@@ -70,7 +70,7 @@
         "rust/crates/shard/src/owner/writer.rs"
       ],
       "require": {
-        "a typed submission is coordinated by the owner of its anchor's first cell, and a global that writes another shard's place is refused (SHARD-v2 §4, §5)": "let\\s*anchor\\s*=\\s*reach\\.anchor\\(placement\\)\\.ok_or_else\\(typed_global_mixed\\)\\?;\\s*let\\s*owner\\s*=\\s*placement\\.owner\\(anchor\\.anchor_cell\\(\\)\\)\\.shard;\\s*if\\s*owner\\s*!=\\s*self\\.shard\\s*\\{\\s*return\\s*Err\\(misrouted\\(Version\\(placement\\.version\\(\\)\\),\\s*owner\\)\\);\\s*\\}",
+        "a typed submission uses its anchor owner after scope-first and R114 reach classification (SHARD-v2 §4, §5.1 and R114 §4.2)": "let\\s*anchor\\s*=\\s*reach\\.anchor\\(placement\\)\\.ok_or_else\\(typed_global_mixed\\)\\?;\\s*let\\s*owner\\s*=\\s*placement\\.owner\\(anchor\\.anchor_cell\\(\\)\\)\\.shard;\\s*if\\s*owner\\s*!=\\s*self\\.shard\\s*\\{\\s*return\\s*Err\\(misrouted\\(Version\\(placement\\.version\\(\\)\\),\\s*owner\\)\\);\\s*\\}",
         "a shard writer with no peers refuses a typed submission that reaches another shard (SHARD-v2 §4)": "if\\s*self\\.peers\\.is_none\\(\\)\\s*\\&\\&\\s*reach\\.reaches_beyond\\(placement,\\s*self\\.shard\\)\\s*\\{",
         "a typed submission's rows lie at the cells it reaches (SHARD-v2 typed place_by)": "cells\\.extend\\(rtdb_tx::typed::spread::reach\\(head\\.snapshot\\(\\),\\s*submit\\)\\.cells\\(\\)\\.iter\\(\\)\\.copied\\(\\)\\);"
       }
@@ -80,7 +80,7 @@
         "rust/crates/shard/src/multi/sharded.rs"
       ],
       "require": {
-        "an admitted typed submission is anchored at the place its reach names, and a global that writes another shard's place is refused (SHARD-v2 §4, §5)": "transact\\.anchor\\s*=\\s*reach\\.anchor\\(head\\.meta\\.shard_placement\\(\\)\\)\\.ok_or_else\\(crate::owner::writer::typed_global_mixed\\)\\?;"
+        "admission uses the Home anchor for a mixed R114 global and the reach anchor for other typed submissions (R114 §4.2)": "transact\\.anchor\\s*=\\s*reach\\.anchor\\(head\\.meta\\.shard_placement\\(\\)\\)\\.ok_or_else\\(crate::owner::writer::typed_global_mixed\\)\\?;"
       }
     },
     {
@@ -89,7 +89,7 @@
       ],
       "require": {
         "an expiry sweep alone is its owner's, and every other typed submission is row work at the places it names (SHARD-v2 §4)": "if\\s*ready\\.transact\\.adapter_submit\\(\\)\\.is_some_and\\(\\|\\(_,\\s*submit\\)\\|\\s*submit\\.sweep_entries\\(\\)\\.is_some\\(\\)\\)\\s*\\{\\s*return\\s*None;\\s*\\}",
-        "a typed global record that writes another shard's place is refused at admission, and no other typed submission is refused for spanning owners (SHARD-v2 §4, §5)": "reach\\.anchor\\(placement\\)\\.ok_or_else\\(super::typed_global_mixed\\)\\?;"
+        "cross-owner admission preserves the scope-first refusal outside mixed-global reach (SHARD-v2 §5.1 and R114 §4.2)": "reach\\.anchor\\(placement\\)\\.ok_or_else\\(super::typed_global_mixed\\)\\?;"
       }
     },
     {
@@ -107,7 +107,7 @@
       ],
       "require": {
         "a participant of a cross-shard share arms only the deadlines of the rows it owns (SHARD-v2 R12, §4)": "let\\s*foreign\\s*=\\s*foreign_deadlines\\(\\&tx,\\s*head,\\s*own\\)\\?;\\s*Ok\\(TransactionRecord::Tx\\(tx\\.with_receipt_elsewhere\\(elsewhere\\)\\.with_foreign_deadlines\\(foreign\\)\\.with_kept_owner\\(own\\)\\)\\)",
-        "a row's deadline is foreign to the shard the placement map of its table gives the row's cell to another (SHARD-v2 R12, §4)": "placement\\.owner\\(crate::typed::placer::declared_cell\\(head,\\s*&row\\.table,\\s*&row\\.row_key\\)\\)\\.shard\\s*!=\\s*own"
+        "a row's deadline is foreign to the shard the placement map of its table gives the row's cell to another (SHARD-v2 R12, §4)": "let cell = match \\(declared\\.get\\(&row\\.table\\), rtdb_value::place::split_key\\(&row\\.row_key\\)\\) \\{[\\s\\S]*?placement\\.owner\\(cell\\)\\.shard\\s*!=\\s*own"
       }
     },
     {

@@ -297,6 +297,14 @@ pub struct CommittedFrame {
 }
 
 impl CommittedFrame {
+    /// The version at which a share folds, independent of the frame that made it durable.
+    pub(crate) fn fold_version(&self) -> Version {
+        match &self.record {
+            Record::Shard(record) => record.share_of().map_or(self.version, |(v, _)| Version(v)),
+            _ => self.version,
+        }
+    }
+
     pub fn record(version: Version, lsn: Lsn, record: Record) -> Self {
         Self { version, lsn, record, sections: rtdb_history::Entry::default() }
     }

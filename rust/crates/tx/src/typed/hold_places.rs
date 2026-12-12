@@ -90,7 +90,7 @@ pub fn hold_owners(effects: &[Effect], placement: &ShardPlacement, grant: Versio
 /// Refuses a decision by `deciding` whose held copies lie at a source row's cell another shard owns at `grant` (SHARD-v2 R33,
 /// R57 §6): a held copy is ordered by the serial decision of the owner of its source row's cell, so a decision by the owner holds
 /// exactly its own cells, and an erase that holds copies at another owner's places is a global record (V6') mixed with
-/// placed writes, which stays refused in a cross-shard transaction. Refused [`GLOBAL_MIXED`](crate::errors::GLOBAL_MIXED),
+/// placed writes. R114 §4.2 keeps this as the scope-first assertion. Refused [`GLOBAL_MIXED`](crate::errors::GLOBAL_MIXED),
 /// definitely: nothing was appended, and the erase retries over the units each owner holds. At N = 1 the placement map
 /// answers home at every cut and the check always passes.
 pub fn require_owned_holds(
