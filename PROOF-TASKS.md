@@ -828,7 +828,8 @@ No prover runs until the final pass: a written task names its checker command in
   Preserve the Multi SQL retry and refusal paths, system-time smoothing, and the admission of retained records.
 - maps-to: `allium/rtdb-multi.allium` `SessionWritesUseTheWriter`
 - mutation-controls: Rebind the P31 shell checks to the surviving funded clock and the placed claim's range checks.
-  The P7 `verify_system_time_replay` driver in `verification/run.py` removes the predecessor from the placed writer's clock assignment and checks the takeover regression.
+  The P7 `rust-system-time-no-predecessor` recipe builds a separate artifact with the predecessor removed from the placed writer's clock assignment.
+  The scoped evidence runner executes that artifact and checks that the takeover assertion fails.
 
 ## Erasure crate source cutover (codex-erasure-crate)
 

@@ -4,6 +4,8 @@ The native worker-stack witness consumes a prebuilt manifest from the artifact
 owner. Its fields are revision, target (rtdb-host:statement), case, system and
 machine (Python platform names), executable (beside or below the manifest),
 and sha256. The executable runs in a disposable directory.
+Named Cargo cases consume artifacts produced by verification/build_native.py.
+Use --native-cargo-case to run selected Cargo evidence without starting provers.
 """
 
 import argparse
@@ -19,6 +21,7 @@ import subprocess
 import tarfile
 import tempfile
 
+from native_cases import CASES as CARGO_CASES
 from rtdb.gate import gate_result
 
 
@@ -47,28 +50,7 @@ def clone_file(relative, directory):
 
 
 def run_case(command, directory, evidence, case, env=None):
-    if command[:2] == ["cargo", "test"] and "--no-run" not in command:
-        # A fresh source copy rebuilds the workspace; the build gets its own limit so the case limit bounds only the run.
-        split = command.index("--") if "--" in command else len(command)
-        exact = command[split + 1:] == ["--exact"]
-        build_command = [*command[:split], "--no-run"]
-        if exact:
-            build_command.append("--message-format=json")
-        build = run_case_with_timeout(build_command, directory, evidence, f"{case}-build", env, 3600)
-        if build.returncode:
-            return build
-        if exact:
-            artifacts = [json.loads(line) for line in build.stdout.splitlines() if line.startswith("{")]
-            binaries = [artifact for artifact in artifacts if artifact.get("reason") == "compiler-artifact"
-                        and artifact["profile"]["test"] and artifact.get("executable")]
-            if len(binaries) == 1:
-                # Use Cargo's package working directory. A second cargo invocation can wait
-                # on another build's lock instead of running the already-built test.
-                binary = binaries[0]
-                test_command = [binary["executable"], command[split - 1], "--exact"]
-                package = Path(binary["manifest_path"]).parent
-                return run_case_with_timeout(test_command, package, evidence, case, env, 300)
-    return run_case_with_timeout(command, directory, evidence, case, env, 300 if command[0] == "cargo" else 120)
+    return run_case_with_timeout(command, directory, evidence, case, env, 120)
 
 
 def run_case_with_timeout(command, directory, evidence, case, env, timeout):
@@ -733,12 +715,6 @@ def archive_sources(source, paths):
             raise ValueError("Could not capture the production source at HEAD")
 
 
-def capture_production(source):
-    source.mkdir()
-    subprocess.run(["git", "diff", "--exit-code", "HEAD", "--", "rust"], cwd=ROOT, check=True)
-    archive_sources(source, ("rust", "core", "api", "modules", "src", "verification"))
-
-
 def prepare_residence_projector(args, scratch):
     source = scratch / "residence-projector"
     source.mkdir()
@@ -760,485 +736,38 @@ def prepare_residence_projector(args, scratch):
     return [args.lean, "--run", str(source / launcher)]
 
 
-def verify_trie_naming_epoch(args, source):
-    env = os.environ | {
-        "CARGO_TARGET_DIR": os.environ.get("CARGO_TARGET_DIR", str(ROOT / "target")),
-        "CARGO_PROFILE_TEST_DEBUG": "0",
-    }
-    test = "a_delayed_notice_removes_or_adopts_only_its_named_incarnation"
-    command = ["cargo", "test", "--locked", "-p", "rtdb-fold-persisted", "--test", "catalogs", test, "--", "--exact"]
-    baseline = run_case(command, source / "rust", args.evidence, "rust-naming-epoch-baseline", env)
-    if baseline.returncode or f"{test} ... ok" not in baseline.stdout or "1 passed; 0 failed" not in baseline.stdout:
-        raise ValueError("the trie catalog did not preserve its naming epoch under delayed notices")
-
-    controls = {
-        "old-publication": ("partition.rs",
-                            "tries.iter().filter(|trie| trie.key.level() == 0 || trie.key.epoch() == epoch)",
-                            "tries.iter()",
-                            "a delayed publication from before reset must not be adopted"),
-        "old-removal": ("trie_catalog.rs", "trie.key == *key && matches!(trie.state, TrieState::Garbage { .. })",
-                        "matches!(trie.state, TrieState::Garbage { .. })",
-                        "a delayed retirement must preserve the replacement"),
-    }
-    for name, (file, before, after, failure) in controls.items():
-        path = source / "rust/crates/fold-persisted/src" / file
-        original = path.read_bytes()
-        try:
-            replace_once(path, before, after)
-            checked = run_case(command, source / "rust", args.evidence, f"rust-naming-epoch-{name}", env)
-            if (checked.returncode != 101 or f"{test} ... FAILED" not in checked.stdout
-                or failure not in checked.stdout or "0 passed; 1 failed" not in checked.stdout):
-                raise ValueError(f"naming epoch control {name} did not fail at its declared assertion")
-        finally:
-            path.write_bytes(original)
-    print("rust-naming-epoch: delayed notices passed, both controls failed")
-
-
-def verify_compaction_publication_versions(args, source):
-    env = os.environ | {
-        "CARGO_TARGET_DIR": os.environ.get("CARGO_TARGET_DIR", str(ROOT / "target")),
-        "CARGO_PROFILE_TEST_DEBUG": "0",
-    }
-    cases = (
-        ("publication_versions_come_from_the_acknowledgement_or_verified_existing_bytes",
-         ["-p", "rtdb-store-remote", "--test", "remote_lifetime"], "publication-read",
-         "rust/crates/unit-store/src/publication.rs", "if meta.size == intent.size && actual_digest == intent.digest",
-         "if meta.size == intent.size",
-         "the same read must supply the body and version"),
-    )
-    for test, selection, name, file, before, after, failure in cases:
-        command = ["cargo", "test", "--locked", *selection, test, "--", "--exact"]
-        baseline = run_case(command, source / "rust", args.evidence, f"rust-{name}-baseline", env)
-        if baseline.returncode or f"{test} ... ok" not in baseline.stdout or "1 passed; 0 failed" not in baseline.stdout:
-            raise ValueError(f"{name}: native baseline did not pass")
-        path = source / file
-        original = path.read_bytes()
-        try:
-            replace_once(path, before, after)
-            checked = run_case(command, source / "rust", args.evidence, f"rust-{name}-control", env)
-            if (checked.returncode != 101 or f"{test} ... FAILED" not in checked.stdout
-                or failure not in checked.stdout or "0 passed; 1 failed" not in checked.stdout):
-                raise ValueError(f"{name}: mutation did not fail at its declared assertion")
-        finally:
-            path.write_bytes(original)
-        print(f"rust-{name}: publication baseline passed, weakened binding failed")
-
-
-def verify_s3_object_version(args, source):
-    env = os.environ | {
-        "CARGO_TARGET_DIR": os.environ.get("CARGO_TARGET_DIR", str(ROOT / "target")),
-        "CARGO_PROFILE_TEST_DEBUG": "0",
-    }
-    test = "tests::retirement_observation_accepts_only_exact_version_ids"
-    command = ["cargo", "test", "--locked", "-p", "rtdb-s3", "--lib", test, "--", "--exact"]
-    baseline = run_case(command, source / "rust", args.evidence, "rust-s3-object-version-baseline", env)
-    if baseline.returncode or f"{test} ... ok" not in baseline.stdout or "1 passed; 0 failed" not in baseline.stdout:
-        raise ValueError("the S3 adapter did not observe the expected version IDs")
-
-    adapter = source / "rust/crates/s3/src/blob_store.rs"
-    original = adapter.read_bytes()
-    try:
-        replace_once(adapter, ".filter(|v| crate::valid_object_version(v.as_bytes()))", "")
-        checked = run_case(command, source / "rust", args.evidence, "rust-s3-object-version-bypass", env)
-        if (checked.returncode != 101 or f"{test} ... FAILED" not in checked.stdout
-            or "retirement observation returned an unusable provider version" not in checked.stdout
-            or "0 passed; 1 failed" not in checked.stdout):
-            raise ValueError("bypassing version validation did not fail at the expected assertion")
-    finally:
-        adapter.write_bytes(original)
-    print("rust-s3-object-version: loopback HEAD passed, bypassing validation failed")
-
-
-def verify_s3_exact_retirement(args, source):
-    env = os.environ | {
-        "CARGO_TARGET_DIR": os.environ.get("CARGO_TARGET_DIR", str(ROOT / "target")),
-        "CARGO_PROFILE_TEST_DEBUG": "0",
-    }
-    test = "versions::tests::an_exact_version_retires_only_when_the_fresh_inventory_confirms_absence"
-    command = ["cargo", "test", "--locked", "-p", "rtdb-s3", "--features", "versioning", "--lib", test, "--", "--exact"]
-    baseline = run_case(command, source / "rust", args.evidence, "rust-s3-exact-retirement-baseline", env)
-    if baseline.returncode or f"{test} ... ok" not in baseline.stdout or "1 passed; 0 failed" not in baseline.stdout:
-        raise ValueError("the exact S3 retirement replay did not pass")
-
-    adapter = source / "rust/crates/s3/src/blob_store.rs"
-    original = adapter.read_bytes()
-    controls = {
-        "trust-delete-reply": (
-            "if self.contains_version(path.as_ref(), &observed.version).await? {",
-            "if false {", "a delete reply alone must not settle retirement",
-        ),
-        "forget-request-version": (
-            ".key(path.as_ref()).version_id(&observed.version)",
-            ".key(path.as_ref())", 'right: Some("old+/=")',
-        ),
-        "accept-partial-inventory": (
-            "Some(true) => {},\n                None => return Err(unavailable(\"S3 omitted",
-            "Some(true) => return Ok(false),\n                None => return Err(unavailable(\"S3 omitted",
-            "an incomplete inventory must not settle retirement",
-        ),
-        "trust-version-without-key": (
-            "if listed_key == key && listed_version == version {", "if listed_version == version {",
-            "pagination must bind the key and version together",
-        ),
-    }
-    for name, (before, after, expected) in controls.items():
-        try:
-            replace_once(adapter, before, after)
-            checked = run_case(command, source / "rust", args.evidence, f"rust-s3-exact-retirement-{name}", env)
-            if (checked.returncode != 101 or f"{test} ... FAILED" not in checked.stdout
-                or expected not in checked.stdout or "0 passed; 1 failed" not in checked.stdout):
-                raise ValueError(f"{name}: the exact retirement control did not fail at its declared assertion")
-        finally:
-            adapter.write_bytes(original)
-    print("rust-s3-exact-retirement: loopback replay passed and four controls failed as expected")
-
-
-def verify_replay_prefix(args, source):
-    env = os.environ | {
-        "CARGO_TARGET_DIR": str(ROOT / "target"),
-        "CARGO_PROFILE_DEV_DEBUG": "0",
-        "CARGO_PROFILE_TEST_DEBUG": "0",
-        "CARGO_INCREMENTAL": "0",
-    }
-    test = "startup_selects_a_newer_checkpoint_when_its_initial_replica_prefix_was_trimmed"
-    command = ["cargo", "test", "--locked", "-p", "rtdb-host", "--test", "native", test, "--", "--exact"]
-    baseline = run_case(command, source / "rust", args.evidence, "rust-replay-prefix-baseline", env)
-    if baseline.returncode or f"{test} ... ok" not in baseline.stdout or "1 passed; 0 failed" not in baseline.stdout:
-        raise ValueError("native checkpoint selection after replica prefix trimming failed")
-
-    database = source / "rust/crates/session/src/node_runtime/database.rs"
-    original = database.read_bytes()
-    gate = "let recovered = if self.options.replication.enabled {"
-    try:
-        replace_once(database, gate, gate.replace("if self", "if false && self"))
-        checked = run_case(command, source / "rust", args.evidence, "rust-replay-prefix-skip-admission", env)
-        if (
-            checked.returncode != 101 or f"{test} ... FAILED" not in checked.stdout
-            or "startup completed before admitting its replica cursor" not in checked.stdout
-            or "0 passed; 1 failed" not in checked.stdout
-        ):
-            raise ValueError("skipping cursor admission did not fail during replay startup")
-    finally:
-        database.write_bytes(original)
-    print("rust-replay-prefix: checkpoint selection passed, the skip-admission control rejected")
-
-
-def verify_native_trie_gc_retry(args, source):
-    env = os.environ | {
-        "CARGO_TARGET_DIR": os.environ.get("CARGO_TARGET_DIR", str(ROOT / "target")),
-        "CARGO_PROFILE_TEST_DEBUG": "0",
-    }
-    test = "a_successor_retires_an_old_leaders_trie_only_after_its_query_finishes"
-    command = ["cargo", "test", "--locked", "-p", "rtdb-host", "--test", "native", test, "--", "--exact"]
-    baseline = run_case(command, source / "rust", args.evidence, "rust-trie-gc-retry", env)
-    if baseline.returncode or f"{test} ... ok" not in baseline.stdout:
-        raise ValueError("trie collection must resume after the held query finishes")
-
-    path = source / "rust/crates/session/src/node_runtime/database.rs"
-    original = path.read_bytes()
-    try:
-        replace_once(path, "_ = trie_retry.tick(), if self.options.automatic_gc && region.is_some() => {",
-                     "_ = trie_retry.tick(), if false => {")
-        control = run_case(command, source / "rust", args.evidence, "rust-trie-gc-only-block-signals", env)
-    finally:
-        path.write_bytes(original)
-    if (control.returncode != 101 or f"{test} ... FAILED" not in control.stdout
-        or "the successor must finish the installed retirement after the query releases its hold" not in control.stdout):
-        raise ValueError("the trie collection replay did not catch the lost retry after the last block")
-    print("rust-trie-gc-retry: idle successor finished the installed retirement, and omitting retries was rejected")
-
-
-def verify_native_transaction_catalog_hold(args, source):
-    env = os.environ | {
-        "CARGO_TARGET_DIR": os.environ.get("CARGO_TARGET_DIR", str(ROOT / "target")),
-        "CARGO_PROFILE_TEST_DEBUG": "0",
-    }
-    test = "resolver::tests::a_transaction_cursor_retains_its_catalog_until_dropped"
-    command = ["cargo", "test", "--locked", "-p", "rtdb-tx", "--lib", test, "--", "--exact"]
-    baseline = run_case(command, source / "rust", args.evidence, "rust-transaction-catalog-hold", env)
-    if baseline.returncode or f"{test} ... ok" not in baseline.stdout:
-        raise ValueError("a transaction cursor must keep its catalog until drop")
-
-    path = source / "rust/crates/fold-persisted/src/snapshot/snapshot.rs"
-    original = path.read_bytes()
-    try:
-        marker = "        for (table, segment) in segments { next.layered"
-        replace_once(path, marker, "        next.catalog_read = None;\n" + marker)
-        control = run_case(command, source / "rust", args.evidence, "rust-transaction-cursor-without-hold", env)
-    finally:
-        path.write_bytes(original)
-    if (control.returncode != 101 or f"{test} ... FAILED" not in control.stdout
-        or "the transaction cursor must retain its catalog after resolution" not in control.stdout):
-        raise ValueError("the transaction replay did not catch loss of the catalog hold in the transaction overlay")
-    print("rust-transaction-catalog-hold: the active transaction and its cursor held the floor, and drop unblocked it")
-
-
-def verify_catalog_replay(args, source):
-    env = os.environ | {
-        "CARGO_TARGET_DIR": str(ROOT / "target"),
-        "CARGO_PROFILE_DEV_DEBUG": "0",
-        "CARGO_PROFILE_TEST_DEBUG": "0",
-        "CARGO_INCREMENTAL": "0",
-    }
-    command = ["cargo", "test", "--locked", "-p", "rtdb-fold-persisted", "--test", "catalogs"]
-    historical = "a_checkpoint_preserves_pending_historical_promotion_for_each_block"
-    complete = "four_iid_parts_promote_together_and_garbage_deletion_keeps_watermark_4946"
-    overlap = "checkpoint_replay_preserves_overlapping_group_publication"
-    baseline = run_case(command, source / "rust", args.evidence, "rust-catalog-baseline", env)
-    if baseline.returncode or not all(f"{test} ... ok" in baseline.stdout for test in (historical, complete, overlap)):
-        raise ValueError("catalog promotion or checkpoint replay baseline failed")
-
-    restore = """            for (shard, value) in &state.shards {
-                let (1, Some(recency), []) = (shard.level, shard.recency, shard.part.as_slice()) else { continue; };
-                for (block, trie) in &value.tries {
-                    if trie.state == TrieState::Nascent {
-                        state.l1h_recencies.entry(*block).or_default().insert(recency);
-                    }
-                }
-            }
-"""
-    controls = (
-        (
-            "forget-pending", "trie_catalog.rs", restore, historical,
-            'left: {"l00-rc-b01", "l01-rc-b00"}',
-        ),
-        (
-            "skip-last-bucket", "tiered_publication.rs", "\n        && is_usable(members[3], block)", complete,
-            'left: {"l02-rc-p0-b00", "l02-rc-p1-b00", "l02-rc-p2-b00"}',
-        ),
-    )
-    for name, file, find, test, expected in controls:
-        path = source / "rust/crates/fold-persisted/src" / file
-        original = path.read_bytes()
-        try:
-            replace_once(path, find, "")
-            checked = run_case(
-                [*command, test, "--", "--exact"], source / "rust", args.evidence, f"rust-catalog-{name}", env,
+def replay_cargo_cases(args, scratch, names):
+    bundle = args.native_cargo_artifacts.resolve(strict=True)
+    for name in names:
+        case = CARGO_CASES[name]
+        manifest_path = (bundle / f"{name}.json").resolve(strict=True)
+        if not manifest_path.is_relative_to(bundle):
+            raise ValueError(f"{name}: manifest must be within its artifact directory")
+        manifest = json.loads(manifest_path.read_text())
+        identity = case.identity(args.revision, platform.system(), platform.machine())
+        if any(manifest.get(key) != value for key, value in identity.items()):
+            raise ValueError(f"{name}: artifact does not bind the selected source, case, and host")
+        artifact = (bundle / manifest["executable"]).resolve(strict=True)
+        if not artifact.is_relative_to(bundle) or not artifact.is_file():
+            raise ValueError(f"{name}: executable must be a file in the artifact directory")
+        with tempfile.TemporaryDirectory(prefix=f"{name}-", dir=scratch) as disposable:
+            directory = Path(disposable)
+            executable = directory / "test"
+            shutil.copyfile(artifact, executable)
+            with executable.open("rb") as handle:
+                digest = hashlib.file_digest(handle, "sha256").hexdigest()
+            if digest != manifest.get("sha256"):
+                raise ValueError(f"{name}: executable does not match the pinned digest")
+            executable.chmod(0o500)
+            (args.evidence / f"{name}.artifact.json").write_text(
+                json.dumps({**identity, "sha256": digest}, indent=2) + "\n",
             )
-            if (
-                checked.returncode != 101 or f"{test} ... FAILED" not in checked.stdout
-                or expected not in checked.stdout or "0 passed; 1 failed" not in checked.stdout
-            ):
-                raise ValueError(f"{name}: expected a failure at {test}")
-        finally:
-            path.write_bytes(original)
-    print("rust-catalog-replay: checkpoint and promotion tests passed, both production mutations rejected")
-
-
-def verify_system_time_replay(args, source):
-    env = os.environ | {
-        "CARGO_TARGET_DIR": str(ROOT / "target"),
-        "CARGO_PROFILE_DEV_DEBUG": "0",
-        "CARGO_PROFILE_TEST_DEBUG": "0",
-        "CARGO_INCREMENTAL": "0",
-    }
-    test = "multi::tests::placed_writer_advances_the_replayed_system_time_after_clock_regression"
-    command = ["cargo", "test", "--locked", "-p", "rtdb-writer", "--lib", test, "--", "--exact"]
-    baseline = run_case(command, source / "rust", args.evidence, "rust-system-time-baseline", env)
-    if baseline.returncode or f"{test} ... ok" not in baseline.stdout or "1 passed; 0 failed" not in baseline.stdout:
-        raise ValueError("the placed writer clock baseline failed")
-
-    resolver = source / "rust/crates/tx/src/transact/decide.rs"
-    original = resolver.read_bytes()
-    predecessor = "(head.basis.position() > 0).then_some(head.system_time.0)"
-    decision = (f"            {predecessor},\n"
-                "            crate::system_time::TimeReq::Observed(now.max(receiver_time).0),")
-    try:
-        replace_once(resolver, decision, decision.replace(predecessor, "None"))
-        checked = run_case(command, source / "rust", args.evidence, "rust-system-time-no-predecessor", env)
-        if (
-            checked.returncode != 101 or f"{test} ... FAILED" not in checked.stdout
-            or "the successor's receipt must advance the applied system time" not in checked.stdout
-            or "0 passed; 1 failed" not in checked.stdout
-        ):
-            raise ValueError("dropping the predecessor clock did not fail the placed writer's receipt assertion")
-    finally:
-        resolver.write_bytes(original)
-    print("rust-system-time-replay: the placed writer advances its replayed predecessor and rejects clock regression")
-
-
-def verify_merge_replay(args, source):
-    env = os.environ | {
-        "CARGO_TARGET_DIR": str(ROOT / "target"),
-        "CARGO_PROFILE_DEV_DEBUG": "0",
-        "CARGO_PROFILE_TEST_DEBUG": "0",
-        "CARGO_INCREMENTAL": "0",
-    }
-    test = "merge::tests::row_heap_matches_flatten_and_sort_without_losing_occurrences"
-    command = ["cargo", "test", "--locked", "-p", "rtdb-maintenance", "--lib", test, "--", "--exact"]
-    checked = run_case(command, source / "rust", args.evidence, "rust-merge-baseline", env)
-    if checked.returncode or f"{test} ... ok" not in checked.stdout:
-        raise ValueError("production merge did not agree with flatten-and-sort")
-
-    maintenance = source / "rust/crates/maintenance/src"
-    controls = (
-        ("choose-later-child", "merge/row_heap.rs", "precedes(right_key, child_key)", "precedes(child_key, right_key)",
-         "merge order differs from sorting the input"),
-        ("drop-final-row", "merge/row_heap.rs", "if row == page_length {\n        let last", "if row.saturating_add(1) >= page_length {\n        let last",
-         "merge did not consume every input occurrence"),
-        ("return-first-coordinate", "merge/row_heap.rs", "\n    result\n}", "\n    (result.0, 0)\n}",
-         "merge skipped or repeated a row in a stream"),
-        ("reverse-iid-bytes", "compact/key.rs", "u128::from_be_bytes", "u128::from_le_bytes",
-         "page is not IID ascending and system-position descending"),
-    )
-    for name, file, find, replacement, expected in controls:
-        source_file = maintenance / file
-        original = source_file.read_bytes()
-        try:
-            replace_once(source_file, find, replacement)
-            checked = run_case(command, source / "rust", args.evidence, f"rust-merge-{name}", env)
-            if (
-                checked.returncode != 101 or f"{test} ... FAILED" not in checked.stdout
-                or expected not in checked.stdout or "0 passed; 1 failed" not in checked.stdout
-            ):
-                raise ValueError(f"{name}: expected a single failure at {test}")
-        finally:
-            source_file.write_bytes(original)
-    print("rust-merge-replay: production heap agrees with flatten-and-sort, all four mutations rejected")
-
-
-def verify_planner_replay(args, source):
-    env = os.environ | {
-        "CARGO_TARGET_DIR": str(ROOT / "target"),
-        "CARGO_PROFILE_DEV_DEBUG": "0",
-        "CARGO_PROFILE_TEST_DEBUG": "0",
-        "CARGO_INCREMENTAL": "0",
-    }
-    test = "mixed_trie_depths_preserve_every_row_in_the_requested_partition"
-    command = ["cargo", "test", "--locked", "-p", "rtdb-maintenance", "--test", "merge", test, "--", "--exact"]
-    checked = run_case(command, source / "rust", args.evidence, "rust-planner-baseline", env)
-    if checked.returncode or f"{test} ... ok" not in checked.stdout:
-        raise ValueError("native compaction did not preserve the requested row occurrences")
-
-    maintenance = source / "rust/crates/maintenance/src"
-    controls = (
-        ("drop-coarse-page", "merge/planner.rs", "_ => children.push((segment, index)),", "_ => (),", "[]"),
-        ("skip-recency-branch", "merge/planner.rs",
-         "MetadataNode::RecencyBranch(children) => for (_, child) in children { expand(segment, *child, inputs, output); },",
-         "MetadataNode::RecencyBranch(_) => (),", "[]"),
-        ("skip-job-clip", "merge.rs", "if job.part.len() > task.path.len() { &job.part } else { &task.path }",
-         "&task.path", "[1, 0]"),
-    )
-    for name, file, find, replacement, partition in controls:
-        source_file = maintenance / file
-        original = source_file.read_bytes()
-        try:
-            replace_once(source_file, find, replacement)
-            checked = run_case(command, source / "rust", args.evidence, f"rust-planner-{name}", env)
-            if (
-                checked.returncode != 101 or f"{test} ... FAILED" not in checked.stdout
-                or f"compaction changed row occurrences for partition {partition}" not in checked.stdout
-                or "0 passed; 1 failed" not in checked.stdout
-            ):
-                raise ValueError(f"{name}: expected the row oracle to reject partition {partition}")
-        finally:
-            source_file.write_bytes(original)
-    print("rust-planner-replay: six partitions matched the row oracle, all three mutations rejected")
-
-
-def verify_same_time_replay(args, source):
-    env = os.environ | {
-        "CARGO_TARGET_DIR": str(ROOT / "target"),
-        "CARGO_PROFILE_DEV_DEBUG": "0",
-        "CARGO_PROFILE_TEST_DEBUG": "0",
-        "CARGO_INCREMENTAL": "0",
-    }
-    test = "merge::tests::same_time_compaction_preserves_the_winning_put_or_delete_at_each_valid_time"
-    command = ["cargo", "test", "--locked", "-p", "rtdb-maintenance", "--lib", test, "--", "--exact"]
-    checked = run_case(command, source / "rust", args.evidence, "rust-same-time-baseline", env)
-    if checked.returncode or f"{test} ... ok" not in checked.stdout:
-        raise ValueError("native same-time resolution did not preserve the winning commands")
-
-    merge = source / "rust/crates/maintenance/src/merge.rs"
-    original = merge.read_bytes()
-    controls = (
-        ("keep-shadowed-fragment", "system_to >= event.system_from", "resolved same-time fragments overlap"),
-        ("drop-visible-start", "system_to > event.system_from && event.valid_time.lower() != valid_from",
-         "same-time resolution changed the winning command"),
-    )
-    for name, replacement, expected in controls:
-        try:
-            replace_once(merge, "system_to > event.system_from", replacement)
-            checked = run_case(command, source / "rust", args.evidence, f"rust-same-time-{name}", env)
-            if (
-                checked.returncode != 101 or f"{test} ... FAILED" not in checked.stdout
-                or expected not in checked.stdout or "0 passed; 1 failed" not in checked.stdout
-            ):
-                raise ValueError(f"{name}: expected the same-time oracle to reject the mutation")
-        finally:
-            merge.write_bytes(original)
-    print("rust-same-time-replay: winners and non-overlap checked, both mutations rejected")
-
-    history_test = "same_time_clipping_and_erase_preserve_the_surrounding_history"
-    history_command = ["cargo", "test", "--locked", "-p", "rtdb-maintenance", "--test", "merge", history_test, "--", "--exact"]
-    checked = run_case(history_command, source / "rust", args.evidence, "rust-compaction-history-baseline", env)
-    if checked.returncode or f"{history_test} ... ok" not in checked.stdout:
-        raise ValueError("native compaction changed historical query points")
-    try:
-        replace_once(merge, "buckets.entry(target).or_default().push(event);",
-                     "if event.op != EventOp::Erase { buckets.entry(target).or_default().push(event); }")
-        checked = run_case(history_command, source / "rust", args.evidence, "rust-compaction-history-drop-erase", env)
-        if (
-            checked.returncode != 101 or f"{history_test} ... FAILED" not in checked.stdout
-            or "compaction changed the historical point" not in checked.stdout
-            or "0 passed; 1 failed" not in checked.stdout
-        ):
-            raise ValueError("expected the historical oracle to reject dropping the erase barrier")
-    finally:
-        merge.write_bytes(original)
-    print("rust-compaction-history: historical points matched, erase mutation rejected")
-
-
-def verify_azure_replay(args, source):
-    env = os.environ | {
-        "CARGO_TARGET_DIR": str(ROOT / "target"),
-        "CARGO_PROFILE_DEV_DEBUG": "0",
-        "CARGO_PROFILE_TEST_DEBUG": "0",
-        "CARGO_INCREMENTAL": "0",
-    }
-    command = ["cargo", "test", "--locked", "-p", "rtdb-azure", "--lib"]
-    checked = run_case(command, source / "rust", args.evidence, "rust-azure-blob-baseline", env)
-    if checked.returncode:
-        raise ValueError("Azure blob store baseline failed")
-    controls = (
-        ("blocklist-precondition", "rust/crates/azure/src/blob_store.rs",
-         '&[("if-none-match", "*"), ("content-type", "application/xml")]', '&[("content-type", "application/xml")]',
-         "azure_open_refuses_missing_container_and_handles_staged_blocklist_and_abort", "if-none-match"),
-    )
-    for name, file, find, replacement, test, expected in controls:
-        path = source / file
-        original = path.read_bytes()
-        replace_once(path, find, replacement)
-        checked = run_case(
-            [*command, test, "--", "--exact"], source / "rust", args.evidence, f"rust-azure-{name}", env,
-        )
-        if (
-            checked.returncode != 101
-            or f"{test} ... FAILED" not in checked.stdout
-            or expected not in checked.stdout
-            or "0 passed; 1 failed" not in checked.stdout
-        ):
-            raise ValueError(f"{name}: expected a failure at {test}")
-        path.write_bytes(original)
-    print("rust-azure-copy: completion and unknown-outcome tests passed, both production mutations rejected")
-
-
-def replay_rust_trace(args):
-    env = os.environ | {
-        "RTDB_TEMPORAL_TRACE": str(args.evidence / "temporal-seed-52544442.tsv"),
-        "CARGO_TARGET_DIR": str(ROOT / "target"),
-        "CARGO_PROFILE_DEV_DEBUG": "0",
-        "CARGO_PROFILE_TEST_DEBUG": "0",
-        "CARGO_INCREMENTAL": "0",
-    }
-    log = run_case(
-        ["cargo", "test", "--locked", "-p", "rtdb-fold-core", "--test", "visibility",
-         "the_production_resolver_agrees_with_the_reference_trace", "--", "--exact"],
-        ROOT / "rust", args.evidence, "rust-generated-trace", env,
-    )
-    if log.returncode or "1 passed; 0 failed" not in log.stdout:
-        raise ValueError("Production resolver rejected the generated temporal trace")
-    print("rust-generated-trace: both production resolvers and visibility agree on all 4096 observations")
+            for index, test in enumerate(case.tests or ("",), 1):
+                label = name if len(case.tests) <= 1 else f"{name}-{index}"
+                command = [str(executable), test, "--exact"] if test else [str(executable)]
+                result = run_case_with_timeout(command, directory, args.evidence, label, None, 300)
+                case.check(test, result)
+        print(f"{name}: observed the declared outcome")
 
 
 def replay_rank_witness(args, scratch):
@@ -1288,7 +817,10 @@ def main():
     parser.add_argument("--z3", default=os.environ.get("VERUS_Z3_PATH"))
     parser.add_argument("--java")
     parser.add_argument("--openjml")
-    parser.add_argument("--native-replay", action="store_true")
+    native = parser.add_mutually_exclusive_group()
+    native.add_argument("--native-replay", action="store_true")
+    native.add_argument("--native-cargo-case", choices=CARGO_CASES, action="append")
+    parser.add_argument("--native-cargo-artifacts", type=Path, help="directory of pinned Cargo case manifests")
     parser.add_argument("--worker-stack-artifact", type=Path, help="pinned prebuilt statement test artifact manifest")
     parser.add_argument("--evidence", type=Path)
     listing = parser.add_mutually_exclusive_group()
@@ -1308,7 +840,19 @@ def main():
         parser.error("--native-replay requires --worker-stack-artifact")
     if args.worker_stack_artifact is not None and not args.native_replay:
         parser.error("--worker-stack-artifact requires --native-replay")
+    if bool(args.native_replay or args.native_cargo_case) != (args.native_cargo_artifacts is not None):
+        parser.error("selecting native Cargo cases and supplying --native-cargo-artifacts are both required")
     args.revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+    if args.native_cargo_case:
+        if args.evidence is None:
+            parser.error("--native-cargo-case requires --evidence")
+        if os.environ.get("BIJECTION_LOCAL_EXECUTION") != "owner-authorized":
+            parser.error("local proof execution requires BIJECTION_LOCAL_EXECUTION=owner-authorized")
+        args.evidence = args.evidence.resolve()
+        args.evidence.mkdir(parents=True, exist_ok=False)
+        with tempfile.TemporaryDirectory(prefix="rtdb-native-evidence-") as scratch:
+            replay_cargo_cases(args, Path(scratch), dict.fromkeys(args.native_cargo_case))
+        return
     required = {"verus", "z3", "evidence"} | tools & {"lean", "tlc"}
     if "residence" in tools:
         required.add("tlc")
@@ -1444,24 +988,8 @@ def main():
         verify_registered(args, directory, cases, "smt")
         verify_rank_cutoff_order(args, directory)
         if args.native_replay:
-            source = directory / "production"
-            capture_production(source)
-        if args.native_replay:
             replay_rank_witness(args, directory)
-            replay_rust_trace(args)
-            verify_trie_naming_epoch(args, source)
-            verify_s3_object_version(args, source)
-            verify_s3_exact_retirement(args, source)
-            verify_native_trie_gc_retry(args, source)
-            verify_native_transaction_catalog_hold(args, source)
-            verify_compaction_publication_versions(args, source)
-            verify_replay_prefix(args, source)
-            verify_catalog_replay(args, source)
-            verify_system_time_replay(args, source)
-            verify_merge_replay(args, source)
-            verify_planner_replay(args, source)
-            verify_same_time_replay(args, source)
-            verify_azure_replay(args, source)
+            replay_cargo_cases(args, directory, CARGO_CASES)
 
 
 if __name__ == "__main__":
