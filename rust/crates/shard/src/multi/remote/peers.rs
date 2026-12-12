@@ -48,7 +48,7 @@ pub struct ParticipantHead {
 /// of its newest listed root, below which every `Place` was adopted before that root was written.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Adoption {
-    pub places: std::collections::BTreeSet<u64>,
+    pub places: std::collections::BTreeSet<Version>,
     pub rooted: Version,
 }
 
@@ -92,7 +92,7 @@ pub(crate) async fn fold_participant(
     let frames = own_tail(log, shard, listed.frontier, limit).await?;
     let adoption = Adoption {
         places: frames.iter().filter_map(|frame| match &frame.record {
-            Record::Shard(ShardRecord::Adopted { place, .. }) => Some(*place),
+            Record::Shard(ShardRecord::Adopted { place, .. }) => Some(Version(*place)),
             _ => None,
         }).collect(),
         rooted: listed.frontier,
@@ -156,7 +156,7 @@ impl RemotePeers {
         };
         progress.publish(&read.head, read.applied);
         for place in &read.adoption.places {
-            progress.note_adopted(Version(*place));
+            progress.note_adopted(*place);
         }
         progress.note_rooted(read.adoption.rooted);
         Ok(())

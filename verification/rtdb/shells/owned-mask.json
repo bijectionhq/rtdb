@@ -71,7 +71,7 @@
         "rust/crates/shard/src/multi/writer/adoption.rs"
       ],
       "require": {
-        "a merge's Adopted composes before its readers are released (SHARD-v2 R60 P1 §3, M4)": "let\\s+composed\\s*=\\s*head\\.composed_with_census\\(place,\\s*at,\\s*&giver,\\s*census\\)\\.await\\?;\\s*let composed = rtdb_tx::typed::derive::TypedProjections\\.restore_adopted_total_clearance\\(\\s*&composed, &self\\.buffers, self\\.pipeline\\.durable\\(\\)\\.memory\\(\\), self\\.shard, place,\\s*\\)\\.await\\?;\\s*self\\.rebase\\(composed\\)\\?;\\s*\\}\\s*self\\.census_before_merge\\.remove\\(&place\\.0\\);\\s*self\\.owed_compositions\\.remove\\(&place\\.0\\);\\s*self\\.progress\\.note_adopted\\(place\\);"
+        "a merge's Adopted composes before its readers are released (SHARD-v2 R60 P1 §3, M4)": "let\\s+composed\\s*=\\s*head\\.composed_with_census\\(place,\\s*at,\\s*&giver,\\s*census\\)\\.await\\?;\\s*let composed = rtdb_tx::typed::derive::TypedProjections\\.restore_adopted_total_clearance\\(\\s*&composed, &self\\.buffers, self\\.pipeline\\.durable\\(\\)\\.memory\\(\\), self\\.shard, place,\\s*\\)\\.await\\?;\\s*self\\.rebase\\(composed\\)\\?;\\s*\\}\\s*self\\.census_before_merge\\.remove\\(&place\\);\\s*self\\.owed_compositions\\.remove\\(&place\\);\\s*self\\.progress\\.note_adopted\\(place\\);"
       }
     },
     {

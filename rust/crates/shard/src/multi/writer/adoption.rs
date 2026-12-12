@@ -62,12 +62,12 @@ const SNAPSHOT_ATTEMPTS: usize = 4;
 
 impl ShardWriter {
     /// Whether this shard has adopted the tail the `Place` at `place` moved to it.
-    pub fn adopted(&self, place: Version) -> bool { self.adopted.contains(&place.0) }
+    pub fn adopted(&self, place: Version) -> bool { self.adopted.contains(&place) }
 
     /// Notes that this shard's durable stream holds the `Adopted` of the `Place` at `place`, and tells its readers (SHARD-v2
     /// R63): a deadline holder is answered for the place from now on.
     pub(crate) fn note_adopted(&mut self, place: Version) {
-        self.adopted.insert(place.0);
+        self.adopted.insert(place);
         self.progress.note_adopted(place);
     }
 
@@ -277,8 +277,8 @@ impl ShardWriter {
         self.arm_folded_scope_jobs().await?;
         let bound = home.adopt_lost_merge(from, place, merge.root.root.digest, copied).await?;
         self.note_frame(bound.through, bound.lsn);
-        self.adopted.insert(place.0);
-        self.owed_compositions.insert(place.0, bound.through);
+        self.adopted.insert(place);
+        self.owed_compositions.insert(place, bound.through);
         self.compose_owed(place, merge).await?;
         self.reopen_row_expiry();
         Ok(bound)
@@ -316,8 +316,8 @@ impl ShardWriter {
             match merge {
                 Some(merge) => {
                     // Durable: never appended again. Its readers wait for the composition, owed until it folds.
-                    self.adopted.insert(place.0);
-                    self.owed_compositions.insert(place.0, bound.through);
+                    self.adopted.insert(place);
+                    self.owed_compositions.insert(place, bound.through);
                     self.compose_owed(place, merge).await?;
                 }
                 None => self.note_adopted(place),
@@ -354,7 +354,7 @@ impl ShardWriter {
     pub(crate) async fn carry_slots(&self, giver: &dyn HomeLog, place: Version, places: &[PlaceRange]) -> Result<()> {
         self.require_placed()?;
         let head = self.pipeline.durable().head();
-        let moved = MovedPlaces::new(places, Locator::new(head, self.typed_places)).with_custody(head.meta.shard_placement(), place.0);
+        let moved = MovedPlaces::new(places, Locator::new(head, self.typed_places)).with_custody(head.meta.shard_placement(), place);
         self.port.adopt_reaction_enrollments(giver.reaction_enrollments().await?).await?;
         for _ in 0..SNAPSHOT_ATTEMPTS {
             let slots = giver.moved_slots(&moved).await?;
@@ -565,7 +565,7 @@ impl ShardWriter {
         let head = self.pipeline.durable().head().clone();
         let moved = MovedPlaces::new(places, Locator::new(&head, self.typed_places));
         let placement = head.meta.shard_placement().clone();
-        let handoff = moved.partials(&placement, self.shard, place.0)?;
+        let handoff = moved.partials(&placement, self.shard, place)?;
         // A place is shared at this handoff where several shards own its cells after it, or either side keeps it as partials.
         let shared = |table: &rtdb_value::id::TableRef, at: &[u8]| {
             placement.is_split(moved.place_of(table, at))
@@ -594,7 +594,8 @@ impl ShardWriter {
         }
         let mut meta = head.meta.with_handed_text_epochs(whole, &sets, &Vec::new())
             .with_handed_text_epochs(replace, &Vec::new(), &replaced);
-        if let Some(origin) = handoff.origin() {
+        if let Some((giver, placement)) = handoff.origin() {
+            let origin = (giver.0, placement.0);
             meta = meta.with_absorbed_text_epochs(absorb, origin, &absorbed);
         }
         meta = meta.with_text_histories(anchor, &histories)?;
@@ -650,7 +651,7 @@ impl ShardWriter {
         let moved = MovedPlaces::new(places, Locator::new(self.pipeline.durable().head(), self.typed_places));
         let head = self.pipeline.durable().head().clone();
         let placement = head.meta.shard_placement().clone();
-        let handoff = moved.partials(&placement, self.shard, place.0)?;
+        let handoff = moved.partials(&placement, self.shard, place)?;
         let replace = |table: &rtdb_value::id::TableRef, at: &[u8]| handoff.replaces(table, at);
         let absorb = |table: &rtdb_value::id::TableRef, at: &[u8]| handoff.absorbs(table, at);
         let both = |table: &rtdb_value::id::TableRef, at: &[u8]| handoff.replaces(table, at) || handoff.absorbs(table, at);
@@ -670,7 +671,8 @@ impl ShardWriter {
         // A handoff with no giver moves no partial: neither `replace` nor `absorb` holds a place then. A replace is versioned
         // under the giver's origin, as an absorb is, so the receiver's partial as of a version below the `Place` stays exact
         // (SHARD-v2 R60 P1 K2).
-        if let Some(origin) = handoff.origin() {
+        if let Some((giver, placement)) = handoff.origin() {
+            let origin = (giver.0, placement.0);
             meta = meta.with_handed_carries(replace, origin, &replaced)?;
             meta = meta.with_absorbed_carries(absorb, origin, &absorbed);
             meta = meta.with_absorbed_grouped_carries(absorb, origin, &grouped_absorbed);
@@ -746,7 +748,7 @@ impl ShardWriter {
     /// that crashed between the tail and the re-admission is repeated over a census that already counts the tail.
     pub(crate) fn note_census_before(&mut self, place: Version) {
         let census = self.pipeline.durable().head().meta.census_fold().clone();
-        self.census_before_merge.entry(place.0).or_insert(census);
+        self.census_before_merge.entry(place).or_insert(census);
     }
 
     /// Composes the merge whose `Adopted` of the `Place` at `place` this writer appended and has not composed yet (SHARD-v2
@@ -756,14 +758,14 @@ impl ShardWriter {
     /// composes once. The merged census is the one noted before the tail ([`ShardWriter::note_census_before`]) and the
     /// giver's; with none noted, this writer was rebuilt by a replay that composed from the `Adopted`, and its census stands.
     pub(crate) async fn compose_owed(&mut self, place: Version, merge: &MergeRoot<'_>) -> Result<()> {
-        let Some(&at) = self.owed_compositions.get(&place.0) else { return Ok(()) };
+        let Some(&at) = self.owed_compositions.get(&place) else { return Ok(()) };
         if !self.composed(place) {
             let head = self.pipeline.durable().head().clone();
             let giver = head.shard_root_head(merge.root).await?;
             // R80: the merged owner admits no wrapping generation below the giver's floors, read off the giver's root the merge
             // composes and joined by maximum into this owner's register, which the composition keeps as its metadata.
             let head = head.clone().with_meta(Arc::new(head.meta.with_generation_floors(giver.meta.generation_floors())));
-            let census = match self.census_before_merge.get(&place.0) {
+            let census = match self.census_before_merge.get(&place) {
                 Some(before) => {
                     let mut merged = before.clone();
                     merged.readmit(merge.census.meta.census_fold())?;
@@ -777,8 +779,8 @@ impl ShardWriter {
             ).await?;
             self.rebase(composed)?;
         }
-        self.census_before_merge.remove(&place.0);
-        self.owed_compositions.remove(&place.0);
+        self.census_before_merge.remove(&place);
+        self.owed_compositions.remove(&place);
         self.progress.note_adopted(place);
         Ok(())
     }
@@ -863,7 +865,7 @@ impl ShardWriter {
     /// custody a handoff moved carries.
     pub(crate) fn moved_places(&self, ranges: Vec<rtdb_fold_persisted::history::PlacedRange>, place: Version) -> MovedPlaces {
         let head = self.pipeline.durable().head();
-        MovedPlaces::of_placed(ranges, Locator::new(head, self.typed_places)).with_custody(head.meta.shard_placement(), place.0)
+        MovedPlaces::of_placed(ranges, Locator::new(head, self.typed_places)).with_custody(head.meta.shard_placement(), place)
     }
 
     /// This writer's port to home.

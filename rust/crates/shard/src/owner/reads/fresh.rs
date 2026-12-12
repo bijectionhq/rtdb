@@ -54,14 +54,14 @@ struct Progress {
     /// The versions of the `Place` records this shard's writer folded that gave it cells another shard owned, whose `Adopted`
     /// it has not yet appended (SHARD-v2 R57 §3.1): until it does, the partials of those cells are not yet the shard's, and a
     /// read of a place it owns waits.
-    handoffs: BTreeSet<u64>,
+    handoffs: BTreeSet<Version>,
     /// The number of grant requests issued so far; each request is numbered by the count before it.
     issued: u64,
     /// The requests issued and not yet settled: committed, released, refused or voided.
     unsettled: BTreeSet<u64>,
     /// The `Place` versions whose `Adopted` the shard's durable stream holds (SHARD-v2 R63): a place a `Place` gave this
     /// shard is served, and its deadline slots answered, only once its `Place` is among them.
-    adopted: BTreeSet<u64>,
+    adopted: BTreeSet<Version>,
     /// The frontier of the newest root of the shard's own that home lists: a `Place` below it was adopted before that root
     /// was written, whatever the tail above it still holds.
     rooted: Version,
@@ -148,7 +148,7 @@ impl ShardProgress {
 
     /// Records that the shard's durable stream holds the `Adopted` of the `Place` at `place` (SHARD-v2 R63).
     pub fn note_adopted(&self, place: Version) {
-        self.progress.send_if_modified(|progress| progress.adopted.insert(place.0));
+        self.progress.send_if_modified(|progress| progress.adopted.insert(place));
     }
 
     /// Records the frontier of the newest root of the shard's own that home lists: every `Place` below it was adopted.
@@ -164,7 +164,7 @@ impl ShardProgress {
     /// own above it is listed (the one rule a start's adoption judges, `adopt_received`).
     pub fn adopted(&self, place: Version) -> bool {
         let progress = self.progress.borrow();
-        progress.adopted.contains(&place.0) || progress.rooted > place
+        progress.adopted.contains(&place) || progress.rooted > place
     }
 
     /// Waits until the writer's acknowledged head moves above `seen`.
@@ -192,7 +192,7 @@ impl ShardProgress {
 
     /// Records that the `Place` at `place` gave this shard cells another shard owned, and its `Adopted` is not appended yet.
     pub fn handoff_pending(&self, place: Version) {
-        self.progress.send_modify(|progress| { progress.handoffs.insert(place.0); });
+        self.progress.send_modify(|progress| { progress.handoffs.insert(place); });
     }
 
     /// Waits until no handoff at or below `through` is pending: every partial a `Place` at or below the cut moved here is held.
@@ -200,7 +200,7 @@ impl ShardProgress {
         let mut progress = self.progress.subscribe();
         // The sender lives as long as `self`, so the wait ends only once the predicate holds.
         drop(progress.wait_for(|progress| progress.handoffs.iter().all(|place| {
-            *place > through.0 || progress.adopted.contains(place) || progress.rooted > Version(*place)
+            *place > through || progress.adopted.contains(place) || progress.rooted > *place
         })).await);
     }
 

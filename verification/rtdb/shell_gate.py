@@ -9046,8 +9046,8 @@ class ShellTests(unittest.TestCase):
              "    pub(crate) async fn carry_slots(&self, giver: &dyn HomeLog, place: Version, places: &[PlaceRange]) -> Result<()> {\n"),
             (adopted, "            return Ok(None);\n        }\n        self.require_placed()?;\n        self.arm_folded_scope_jobs().await?;\n        let floor = (self.clock)();",
              "            return Ok(None);\n        }\n        self.arm_folded_scope_jobs().await?;\n        let floor = (self.clock)();"),
-            (readmit, "let Some(&at) = self.owed_compositions.get(&place.0) else { return Ok(()) };",
-             "let at = self.owed_compositions.get(&place.0).copied().unwrap_or(place);"),
+            (readmit, "let Some(&at) = self.owed_compositions.get(&place) else { return Ok(()) };",
+             "let at = self.owed_compositions.get(&place).copied().unwrap_or(place);"),
             (guard, body, "if true {"),
             (guard, body, "if self.shard == ShardId::HOME || self.head().meta.shard_placement().epoch(self.shard) == Some(self.epoch) {"),
         ):
@@ -13910,8 +13910,8 @@ class ShellTests(unittest.TestCase):
             ("home folds a Place that gives it another shard's cells as a pending merge of those cells (SHARD-v2 R60 P1 §3)",
              ".with_pending_merge(rtdb_value::coord::Version(version), moved);", ";"),
             ("a merge's Adopted composes before its readers are released (SHARD-v2 R60 P1 §3, M4)",
-             "        self.owed_compositions.remove(&place.0);\n        self.progress.note_adopted(place);\n",
-             "        self.owed_compositions.remove(&place.0);\n"),
+             "        self.owed_compositions.remove(&place);\n        self.progress.note_adopted(place);\n",
+             "        self.owed_compositions.remove(&place);\n"),
             ("a read of the cells a merge gives home waits for the merge's composition (SHARD-v2 R60 P1 M4)",
              "(self.shard == ShardId::HOME\n", "(false\n"),
             ("a merge composes from a listed root at or above the giver's last adopted Place, refused before its Place otherwise (SHARD-v2 R60 P1 M0)",
@@ -15417,17 +15417,17 @@ class ShellTests(unittest.TestCase):
             ("snap", "if giver.moved_slots(&moved).await? == slots && giver.moved_expiries(&moved).await? == expiries {", "if true {"),
             ("snap", "if giver.moved_slots(&moved).await? == slots && giver.moved_expiries(&moved).await? == expiries {", "if giver.moved_slots(&moved).await? == slots {"),
             ("snap", "self.port.adopt_slots(&moved, slots.clone()).await?;", "self.port.adopt_slots(&moved, Default::default()).await?;"),
-            ("note_writer", "        self.adopted.insert(place.0);\n        self.progress.note_adopted(place);\n", "        self.adopted.insert(place.0);\n"),
-            ("note_writer", "        self.adopted.insert(place.0);\n        self.progress.note_adopted(place);\n", "        self.progress.note_adopted(place);\n"),
-            ("note_replay", "                self.note_adopted(Version(*place));\n                // The cells it holds changed: its expiry timer reads its index's minimum again (SHARD-v2 R69).\n                self.reopen_row_expiry();\n                if let AdoptedTail", "                self.adopted.insert(*place);\n                // The cells it holds changed: its expiry timer reads its index's minimum again (SHARD-v2 R69).\n                self.reopen_row_expiry();\n                if let AdoptedTail"),
+            ("note_writer", "        self.adopted.insert(place);\n        self.progress.note_adopted(place);\n", "        self.adopted.insert(place);\n"),
+            ("note_writer", "        self.adopted.insert(place);\n        self.progress.note_adopted(place);\n", "        self.progress.note_adopted(place);\n"),
+            ("note_replay", "                self.note_adopted(Version(*place));\n                // The cells it holds changed: its expiry timer reads its index's minimum again (SHARD-v2 R69).\n                self.reopen_row_expiry();\n                if let AdoptedTail", "                self.adopted.insert(Version(*place));\n                // The cells it holds changed: its expiry timer reads its index's minimum again (SHARD-v2 R69).\n                self.reopen_row_expiry();\n                if let AdoptedTail"),
             ("remote", "progress.note_rooted(read.adoption.rooted);", ""),
-            ("remote", "progress.note_adopted(Version(*place));", ""),
+            ("remote", "progress.note_adopted(*place);", ""),
             ("seated", "&& writer.note_listed_root(root, since)", "&& root.frontier > since"),
             ("restart", "let covers_own_log = listed.as_ref().is_some_and(|root| writer.note_listed_root(root, since));", "let covers_own_log = false;"),
         ):
             self.check_rejected_replacements(shell, laws[law], original, (replacement,))
         self.check_rejected_replacements(
-            shell, laws["note_frames"], "                self.note_adopted(Version(*place));", "                self.adopted.insert(*place);", occurrences=2)
+            shell, laws["note_frames"], "                self.note_adopted(Version(*place));", "                self.adopted.insert(Version(*place));", occurrences=2)
 
     def test_a_listed_root_only_advances_its_own_log_checkpoint(self):
         shell = "own-wake"
@@ -15787,8 +15787,8 @@ class ShellTests(unittest.TestCase):
              "meta = meta.with_handed_carries(replace, origin, &replaced)?;",
              ("let _ = &replaced;",)),
             ("a carry handoff is keyed by the Place and writes nothing before the receiver's Place is durable (SHARD-v2 ix-guard, R28, V8)",
-             "self.require_placed()?;\n        let moved = MovedPlaces::new(places, Locator::new(self.pipeline.durable().head(), self.typed_places));\n        let head = self.pipeline.durable().head().clone();\n        let placement = head.meta.shard_placement().clone();\n        let handoff = moved.partials(&placement, self.shard, place.0)?;",
-             ("let moved = MovedPlaces::new(places, Locator::new(self.pipeline.durable().head(), self.typed_places));\n        let head = self.pipeline.durable().head().clone();\n        let placement = head.meta.shard_placement().clone();\n        let handoff = moved.partials(&placement, self.shard, place.0)?;",)),
+             "self.require_placed()?;\n        let moved = MovedPlaces::new(places, Locator::new(self.pipeline.durable().head(), self.typed_places));\n        let head = self.pipeline.durable().head().clone();\n        let placement = head.meta.shard_placement().clone();\n        let handoff = moved.partials(&placement, self.shard, place)?;",
+             ("let moved = MovedPlaces::new(places, Locator::new(self.pipeline.durable().head(), self.typed_places));\n        let head = self.pipeline.durable().head().clone();\n        let placement = head.meta.shard_placement().clone();\n        let handoff = moved.partials(&placement, self.shard, place)?;",)),
             ("a repeated carry handoff finds the same counts and changes none (SHARD-v2 ix-guard, R28, V8)",
              "            && meta.moved_grouped_carries(both)? == head.meta.moved_grouped_carries(both)?\n        {\n            return Ok(carried);\n        }",
              ("            && meta.moved_grouped_carries(both)? == head.meta.moved_grouped_carries(both)?\n        {\n        }",)),
@@ -22353,7 +22353,7 @@ class ShellTests(unittest.TestCase):
             (enrolled, "        if edits_registry {\n            self.forget_enrollments();\n        }\n", ("",)),
             (settled, "let ended = self.deadlines.settle_all(&edits)?;", ("let ended = Vec::new();",)),
             (joined, "self.port.adopt_reaction_enrollments(giver.reaction_enrollments().await?).await?;", ("",)),
-            (joined, ".with_custody(head.meta.shard_placement(), place.0);", (";",)),
+            (joined, ".with_custody(head.meta.shard_placement(), place);", (";",)),
             (resolved, "if first_cells.len() <= 1 {", ("if true {",)),
             (resolved, "first_cells.entry(owner.shard).or_insert(rtdb_value::cell::Cell::At(range.start));",
              ("first_cells.entry(owner.shard).or_insert(place.anchor_cell());",)),

@@ -53,7 +53,7 @@
         "rust/crates/shard/src/multi/writer/adoption.rs"
       ],
       "require": {
-        "a handoff joins the giver's enrollments into the receiver's custody root, and decides custody under its Place, before carrying slots (SHARD-v2 R73)": "\\.with_custody\\(head\\.meta\\.shard_placement\\(\\), place\\.0\\);\\s*self\\.port\\.adopt_reaction_enrollments\\(giver\\.reaction_enrollments\\(\\)\\.await\\?\\)\\.await\\?;\\s*for _ in 0\\.\\.SNAPSHOT_ATTEMPTS"
+        "a handoff joins the giver's enrollments into the receiver's custody root, and decides custody under its Place, before carrying slots (SHARD-v2 R73)": "\\.with_custody\\(head\\.meta\\.shard_placement\\(\\), place\\);\\s*self\\.port\\.adopt_reaction_enrollments\\(giver\\.reaction_enrollments\\(\\)\\.await\\?\\)\\.await\\?;\\s*for _ in 0\\.\\.SNAPSHOT_ATTEMPTS"
       }
     },
     {

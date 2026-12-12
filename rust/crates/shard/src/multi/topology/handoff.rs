@@ -21,7 +21,7 @@ use rtdb_history::row_deadline::RowAddress;
 use rtdb_history::row_deadline::Slots;
 use rtdb_tx::typed::placer::Locator;
 use rtdb_typed::submit::reaction::ReactionAddress;
-use rtdb_value::{cell::{Cell, CellRange}, error::{Anomaly, Result}, id::{Place, TableRef}};
+use rtdb_value::{cell::{Cell, CellRange}, coord::Version, error::{Anomaly, Result}, id::{Place, TableRef}};
 
 /// The slots of some rows, as a head holds them.
 pub type DeadlineSlots = BTreeMap<RowAddress, Slots>;
@@ -37,7 +37,7 @@ pub struct MovedPlaces {
     places: Locator,
     /// The placement map and the version of the `Place` this handoff runs under, which decide whether it hands over a
     /// reaction custody slot (SHARD-v2 R73): `None` where the handoff carries no reaction custody.
-    custody: Option<(ShardPlacement, u64)>,
+    custody: Option<(ShardPlacement, Version)>,
     slots: HandoffSlots,
 }
 
@@ -55,7 +55,7 @@ impl MovedPlaces {
     pub fn of_placed(ranges: Vec<PlacedRange>, places: Locator) -> Self { Self { ranges, places, custody: None, slots: HandoffSlots::All } }
 
     /// This handoff, run under the `Place` at `place` of `placement`, which decides the reaction custody it hands over.
-    pub fn with_custody(self, placement: &ShardPlacement, place: u64) -> Self {
+    pub fn with_custody(self, placement: &ShardPlacement, place: Version) -> Self {
         Self { custody: Some((placement.clone(), place)), ..self }
     }
 
@@ -121,25 +121,25 @@ impl MovedPlaces {
 
     /// The shard that gives the cells of this handoff, as the placement map left them just below the `Place` at `place`
     /// (SHARD-v2 R57 §3.1): the owner of the first moved cell then. A handoff has one giver.
-    pub fn giver(&self, placement: &ShardPlacement, place: u64) -> Result<Option<ShardId>> {
+    pub fn giver(&self, placement: &ShardPlacement, place: Version) -> Result<Option<ShardId>> {
         let Some(first) = self.ranges.first() else { return Ok(None) };
         let cell = first.bounds().map_or(Cell::Home, |(start, _)| Cell::At(start));
-        Ok(Some(placement.owner_at(cell, place.saturating_sub(1))?.shard))
+        Ok(Some(placement.owner_at(cell, place.0.saturating_sub(1))?.shard))
     }
 
     /// Whether `shard` owned any cell of `place` just below the `Place` at `at`: the receiver that did holds a partial of the
     /// place already and absorbs the giver's beside it; one that did not holds none, and takes the giver's as its own.
-    pub fn owned_before(&self, placement: &ShardPlacement, shard: ShardId, place: Place, at: u64) -> Result<bool> {
+    pub fn owned_before(&self, placement: &ShardPlacement, shard: ShardId, place: Place, at: Version) -> Result<bool> {
         let Some(window) = place.cells() else { return Ok(false) };
-        Ok(placement.cells_of_at(shard, at.saturating_sub(1))?.iter().any(|held| held.overlaps(&window)))
+        Ok(placement.cells_of_at(shard, at.0.saturating_sub(1))?.iter().any(|held| held.overlaps(&window)))
     }
 
     /// Whether this handoff moves the giver's partial of `place` (SHARD-v2 R57 §3.1): only when the giver hands over the last
     /// cell it held of the place, every cell it owned of the place just below the `Place` at `at` lying in the moved ranges.
     /// A giver that keeps a cell of the place keeps its partial too, and its partial is summed at the cut as it stands.
-    pub fn gives_partial(&self, placement: &ShardPlacement, giver: ShardId, place: Place, at: u64) -> Result<bool> {
+    pub fn gives_partial(&self, placement: &ShardPlacement, giver: ShardId, place: Place, at: Version) -> Result<bool> {
         let Some(window) = place.cells() else { return Ok(self.ranges.contains(&PlacedRange::Home)) };
-        let held: Vec<CellRange> = placement.cells_of_at(giver, at.saturating_sub(1))?.iter().filter_map(|range| range.intersect(&window)).collect();
+        let held: Vec<CellRange> = placement.cells_of_at(giver, at.0.saturating_sub(1))?.iter().filter_map(|range| range.intersect(&window)).collect();
         let moved: Vec<CellRange> = PlacedRange::coalesced(&self.ranges).iter().filter_map(PlacedRange::cells).collect();
         Ok(!held.is_empty() && held.iter().all(|range| moved.iter().any(|run| run.covers(range))))
     }
@@ -147,7 +147,7 @@ impl MovedPlaces {
     /// Decides, for each logical place a partial is named by, whether this handoff moves it and how the receiver takes it:
     /// [`PartialHandoff::replaces`] for a receiver that held no cell of the place, [`PartialHandoff::absorbs`] for one that did.
     /// A refusal of the placement map (a cut below its trail) is kept and reported once by [`PartialHandoff::finish`].
-    pub fn partials<'a>(&'a self, placement: &'a ShardPlacement, receiver: ShardId, at: u64) -> Result<PartialHandoff<'a>> {
+    pub fn partials<'a>(&'a self, placement: &'a ShardPlacement, receiver: ShardId, at: Version) -> Result<PartialHandoff<'a>> {
         Ok(PartialHandoff { moved: self, placement, receiver, at, giver: self.giver(placement, at)?, refused: std::cell::RefCell::new(None) })
     }
 }
@@ -157,7 +157,7 @@ pub struct PartialHandoff<'a> {
     moved: &'a MovedPlaces,
     placement: &'a ShardPlacement,
     receiver: ShardId,
-    at: u64,
+    at: Version,
     giver: Option<ShardId>,
     refused: std::cell::RefCell<Option<Anomaly>>,
 }
@@ -165,7 +165,7 @@ pub struct PartialHandoff<'a> {
 impl PartialHandoff<'_> {
     /// The shard that gives up its partials, and the version of the `Place` that moves them: the key an absorbed partial is
     /// kept under, never the shard alone.
-    pub fn origin(&self) -> Option<(u32, u64)> { self.giver.map(|giver| (giver.0, self.at)) }
+    pub fn origin(&self) -> Option<(ShardId, Version)> { self.giver.map(|giver| (giver, self.at)) }
 
     fn decide(&self, table: &TableRef, name: &[u8]) -> Option<bool> {
         let giver = self.giver?;
@@ -251,9 +251,9 @@ mod tests {
         let (half, whole) = (Place::At([0x50, 0, 0, 0]), Place::At([0x51, 0, 0, 0]));
         let to_two = MovedPlaces::new(&[PlaceRange::Cells { start: (0x51u64 << 32).to_be_bytes(), end: Some((0x52u64 << 32).to_be_bytes()) }], locator(placed_alpha));
         assert_eq!(to_two.giver(&placement, 20).unwrap(), Some(ShardId(1)), "the owner of the first moved cell just below the Place");
-        assert!(to_two.gives_partial(&placement, ShardId(1), whole, 20).unwrap(), "every cell the giver held of place 0x51 moves");
-        assert!(!to_two.gives_partial(&placement, ShardId(1), half, 20).unwrap(), "the giver keeps the cells of place 0x50, and its partial of it");
-        assert!(!to_two.gives_partial(&placement, ShardId(3), whole, 20).unwrap(), "a shard that held none gives none");
+        assert!(to_two.gives_partial(&placement, ShardId(1), whole, Version(20)).unwrap(), "every cell the giver held of place 0x51 moves");
+        assert!(!to_two.gives_partial(&placement, ShardId(1), half, Version(20)).unwrap(), "the giver keeps the cells of place 0x50, and its partial of it");
+        assert!(!to_two.gives_partial(&placement, ShardId(3), whole, Version(20)).unwrap(), "a shard that held none gives none");
     }
 
     #[test]
@@ -261,16 +261,16 @@ mod tests {
         let placement = placement_with_a_split_place();
         let moved = MovedPlaces::new(&[PlaceRange::Cells { start: (0x51u64 << 32).to_be_bytes(), end: Some((0x52u64 << 32).to_be_bytes()) }], locator(placed_alpha));
         let table = TableRef::new("app", "placed");
-        let as_two = moved.partials(&placement, ShardId(2), 20).unwrap();
-        assert_eq!(as_two.origin(), Some((1, 20)), "an absorbed partial is keyed by its giver and its Place version");
+        let as_two = moved.partials(&placement, ShardId(2), Version(20)).unwrap();
+        assert_eq!(as_two.origin(), Some((ShardId(1), Version(20))), "an absorbed partial is keyed by its giver and its Place version");
         assert!(!as_two.replaces(&table, b"alpha") && !as_two.absorbs(&table, b"alpha"),
             "alpha lies at place 0x50, whose cells the giver keeps, so no partial of it moves");
         assert!(as_two.finish().is_ok());
-        let as_three = moved.partials(&placement, ShardId(3), 20).unwrap();
+        let as_three = moved.partials(&placement, ShardId(3), Version(20)).unwrap();
         assert!(!as_three.absorbs(&table, b"alpha"));
-        let owned = moved.owned_before(&placement, ShardId(1), Place::At([0x50, 0, 0, 0]), 20).unwrap();
+        let owned = moved.owned_before(&placement, ShardId(1), Place::At([0x50, 0, 0, 0]), Version(20)).unwrap();
         assert!(owned, "the giver owned cells of the half place just below the Place");
-        assert!(!moved.owned_before(&placement, ShardId(2), Place::At([0x51, 0, 0, 0]), 20).unwrap());
+        assert!(!moved.owned_before(&placement, ShardId(2), Place::At([0x51, 0, 0, 0]), Version(20)).unwrap());
     }
 
     /// SHARD-v2 R73: a reaction custody slot of a split place stays with a giver that keeps a cell of the place, and moves with
@@ -286,9 +286,9 @@ mod tests {
             .unwrap();
         let table = TableRef::new("app", "placed");
         let custody = ReactionAddress::new(table.clone(), b"alpha", uuid::Uuid::from_u128(7)).unwrap().row().clone();
-        let part = MovedPlaces::new(&[cells(low | 0xC000_0000, high)], locator(placed_alpha)).with_custody(&placement, 30);
+        let part = MovedPlaces::new(&[cells(low | 0xC000_0000, high)], locator(placed_alpha)).with_custody(&placement, Version(30));
         assert!(!part.holds(&custody), "shard 1 keeps cells of the place, and its custody slot with them");
-        let last = MovedPlaces::new(&[cells(low | 0x8000_0000, high)], locator(placed_alpha)).with_custody(&placement, 30);
+        let last = MovedPlaces::new(&[cells(low | 0x8000_0000, high)], locator(placed_alpha)).with_custody(&placement, Version(30));
         assert!(last.holds(&custody), "the giver's last cell of the place hands its custody slot over");
         let ordinary = RowAddress { table: table.clone(), row_key: rtdb_value::place::row_key(b"alpha", b"r1") };
         assert_eq!(last.holds(&ordinary), last.holds_cell(last.places.cell(&table, &ordinary.row_key)), "an ordinary row still moves by its cell");

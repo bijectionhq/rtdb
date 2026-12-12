@@ -144,10 +144,10 @@ pub struct ShardWriter {
     clock: Arc<dyn Fn() -> Timestamp + Send + Sync>,
     globals_through: Version,
     /// The versions of the `Place` records whose tails this shard has adopted: an `Adopted` is keyed by its `Place`.
-    adopted: BTreeSet<u64>,
+    adopted: BTreeSet<Version>,
     /// The merges whose `Adopted` this writer appended and has not composed yet, by their `Place`'s version, with the
     /// `Adopted`'s (SHARD-v2 R60 P1 §3): their readers wait until the composition folds.
-    owed_compositions: BTreeMap<u64, Version>,
+    owed_compositions: BTreeMap<Version, Version>,
     /// Whether this shard applied a `Restored` whose escrow fold it has not run yet (SHARD-v2 R60 §3, R59): a restored database is a
     /// new incarnation, so the owner folds its headroom back, and home the blocks of absent owners, once the record is applied,
     /// whether a writer here applied it at the restore or a seat on another node applied it with its next grant.
@@ -157,7 +157,7 @@ pub struct ShardWriter {
     unrooted_base: bool,
     /// The census this shard held before it applied the tail of the `Place` keyed here: the merged census is that one and the
     /// giver's, since the giver's already counts its tail.
-    census_before_merge: BTreeMap<u64, rtdb_fold_persisted::census::CensusFold>,
+    census_before_merge: BTreeMap<Version, rtdb_fold_persisted::census::CensusFold>,
     /// The head and the grant requests in flight that this shard's fresh reads wait on (SHARD-v1 §4).
     progress: Arc<ShardProgress>,
     /// The version and log position of the last frame of this shard's own stream it has applied or appended: where a
@@ -1433,9 +1433,9 @@ impl ShardWriter {
                 // whole places (every N = 1 handoff, and the earlier design's) leaves the read as it was.
                 // A merge into home waits the same way, whatever cells it moves (SHARD-v2 R60 P1 §3, M4): home's catalog holds the
                 // moved cells' rows only once the merge's `Adopted` composed them, so a read of them at or above the `Place` waits.
-                let version = global.version.0;
+                let version = global.version;
                 let receives = !self.adopted.contains(&version) && self.pipeline.durable().head().meta.shard_placement()
-                    .changes(version.saturating_sub(1), version).iter()
+                    .changes(version.0.saturating_sub(1), version.0).iter()
                     .any(|change| change.to.shard == self.shard && change.from.iter().any(|from| *from != self.shard)
                         && (self.shard == ShardId::HOME
                             || change.places.iter().filter_map(rtdb_fold_persisted::history::PlacedRange::cells).any(|range| !range.is_place_aligned())));
