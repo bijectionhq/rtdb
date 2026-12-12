@@ -68,6 +68,29 @@ pub struct NodeHandler {
 }
 
 impl NodeHandler {
+    async fn retire_index_stage(
+        &self, peer: &Certified, db: Db, seat: crate::routing::seats::ForwardedSeat,
+        through: rtdb_value::coord::Version, table: rtdb_value::id::TableRef,
+    ) -> Result<bool> {
+        let seated = self.seated_requests.as_ref().ok_or_else(peer::unauthenticated)?;
+        if !self.admits_shard_member(peer).await? {
+            return Err(peer::unauthenticated());
+        }
+        let cell = super::own_cell(&peer.scope);
+        let route = self.records.read_route(&cell, db).await?.ok_or_else(peer::unauthenticated)?;
+        if route.value.pool.as_str() != peer.scope.pool() {
+            return Err(peer::unauthenticated());
+        }
+        let mut log = self.node.seats().pool_log().database(db.0);
+        log.db.pool = crate::pool_id(&route.value.pool)?;
+        let head = log.head().await.map_err(rtdb_log::log_error)?;
+        log.check_head(&head.value).map_err(rtdb_log::log_error)?;
+        if !matches!(head.value, logkeeper_contract::Head::Hot { writer, .. } if writer == peer.key) {
+            return Err(peer::unauthenticated());
+        }
+        seated.retire_index_stage(db, seat, through, table, self.node.residency().domain_jobs().clone()).await
+    }
+
     async fn admits_shard_member(&self, peer: &Certified) -> Result<bool> {
         let pool = Pool::new(peer.scope.pool());
         if &pool == self.node.pool() {
@@ -154,6 +177,12 @@ impl Handler for NodeHandler {
             Request::Maintain { db, work } if self.node.admits_pool_node(&peer).await => {
                 let claimant = NodeId::new(peer.node.to_string());
                 match self.node.mover().maintain_here(db, &work, &claimant).await {
+                    Ok(owed) => Answer::Maintenance { owed },
+                    Err(error) => Answer::refused(&error),
+                }
+            }
+            Request::RetireIndexStage { db, seat, through, table } => {
+                match self.retire_index_stage(&peer, db, seat, through, table).await {
                     Ok(owed) => Answer::Maintenance { owed },
                     Err(error) => Answer::refused(&error),
                 }
@@ -307,7 +336,8 @@ impl Handler for FollowerHandler {
                 Answer::Done
             }
             Request::Move { .. } | Request::Takeover { .. } | Request::SealHandoff { .. } | Request::Drain
-            | Request::Act(_) | Request::Read(_) | Request::FenceRecovery(_) | Request::Maintain { .. } => {
+            | Request::Act(_) | Request::Read(_) | Request::FenceRecovery(_) | Request::Maintain { .. }
+            | Request::RetireIndexStage { .. } => {
                 Answer::refused(&Anomaly::from_code(crate::errors::FOLLOWER_READS, "A read follower writes, holds and moves no database"))
             }
             Request::Admin(_) | Request::DisposeRegisters { .. } | Request::RetirePool { .. } | Request::RotateGrantRoot(_)

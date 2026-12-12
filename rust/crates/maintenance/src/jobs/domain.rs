@@ -64,6 +64,9 @@ pub trait JobWriter: Send + Sync {
     /// home's at [`Self::job_root`]. None at N = 1.
     async fn owner_roots(&self) -> Result<Vec<JobRoot>>;
 
+    /// The current catalog owners from placement, including separately seated writers.
+    async fn retirement_owners(&self) -> Result<Vec<super::RetirementOwner>>;
+
     /// Publishes a job's output planned at `root`, against the chain's ledgers as `planned` records them, ordered between writes:
     /// into the catalog of the shard `root` lies in, by that shard's writer ([`JobRoot::owner`]).
     async fn publish_job(&self, root: &JobRoot, record: PublishRecord, planned: LedgerMark) -> Result<Decision>;

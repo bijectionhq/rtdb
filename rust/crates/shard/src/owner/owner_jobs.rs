@@ -23,12 +23,26 @@ use rtdb_fold_persisted::{
     head::HeadState,
 };
 use rtdb_format::log_record::shard::ShardId;
-use rtdb_maintenance::jobs::JobRoot;
+use rtdb_maintenance::jobs::{CatalogSeat, JobRoot, RetirementOwner};
 use rtdb_value::{coord::Version, error::Result, timestamp::Timestamp};
 
 use super::{Sharded, invalid};
 
 impl Sharded {
+    pub(crate) fn retirement_owners(&self, home: JobRoot) -> Vec<RetirementOwner> {
+        let placement = self.placement();
+        placement.shards().filter(|&shard| shard != ShardId::HOME && !placement.ranges_of(shard).is_empty())
+            .map(|shard| {
+                if self.writers.contains_key(&shard) || self.lanes.contains_key(&shard) {
+                    self.roots.get(&shard).map_or(RetirementOwner::Unavailable(shard), |root| {
+                        RetirementOwner::Local(JobRoot::of_owner(root, self.owner_horizon(shard, home.horizon), home.epoch))
+                    })
+                } else {
+                    seated_catalog(&placement, shard)
+                }
+            }).collect()
+    }
+
     /// The newest root of each shard other than home whose writer runs in this process, as its own catalog holds it: what the
     /// job loop plans that shard's maintenance at, under the database writer's compaction `horizon` and `epoch`.
     pub(crate) fn owner_job_roots(&self, horizon: Timestamp, epoch: u64) -> Vec<JobRoot> {
@@ -108,4 +122,49 @@ pub(crate) async fn publish_owner_job(
     core.erasure_work().masked_under(&planned);
     core.sharded_or_refuse()?.root_owner_job(owner, folded).await?;
     Ok(decision)
+}
+
+fn seated_catalog(placement: &rtdb_fold_persisted::history::ShardPlacement, shard: ShardId) -> RetirementOwner {
+    match (placement.seat_of(shard), placement.epoch(shard)) {
+        (Some(node), Some(epoch)) => RetirementOwner::Seated(CatalogSeat { shard, epoch, node: node.to_owned() }),
+        _ => RetirementOwner::Unavailable(shard),
+    }
+}
+
+impl crate::ShardWriter {
+    pub(crate) async fn retire_index_sections(
+        &mut self, jobs: &rtdb_maintenance::jobs::DomainJobs, table: &rtdb_value::id::TableRef,
+    ) -> Result<bool> {
+        let Some(record) = jobs.stage_retirement(self.head(), table).await? else { return Ok(false); };
+        let event = CatalogEvent::Publish(record.clone());
+        let head = self.head().make_event_resident(&event).await?;
+        let at = Version(self.applied_through().0.max(head.catalog().at().0).saturating_add(1));
+        let last_restore = head.meta.restores().last().map(|restore| Version(restore.at));
+        let decision = PublicationView { catalog: head.catalog(), compaction_horizon: Timestamp::MIN, last_restore }.decide(at, &record)?;
+        if decision == Decision::Applied {
+            self.rebase(head.step(at, &event)?)?;
+        }
+        Ok(!matches!(decision, Decision::Applied | Decision::AlreadyApplied | Decision::TableRetired))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use rtdb_fold_persisted::history::ShardPlacement;
+    use rtdb_format::log_record::shard::{PlaceRange, ShardRecord};
+
+    use super::*;
+
+    #[test]
+    fn retirement_uses_the_installed_seat_even_without_a_local_job_root() {
+        let shard = ShardId(1);
+        let placement = ShardPlacement::default().fold_record(&ShardRecord::Place {
+            places: vec![PlaceRange::Prefixes { start: 10u32.to_be_bytes(), end: Some(20u32.to_be_bytes()) }],
+            shard, epoch: 2, seat: Some("remote".to_owned()),
+        }, 1).unwrap();
+
+        let RetirementOwner::Seated(owner) = seated_catalog(&placement, shard) else { panic!("catalog owner must be seated") };
+        assert_eq!((owner.shard, owner.epoch, owner.node.as_str()), (shard, 2, "remote"));
+        assert!(matches!(seated_catalog(&placement, ShardId(3)), RetirementOwner::Unavailable(ShardId(3))));
+    }
 }

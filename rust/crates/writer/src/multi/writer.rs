@@ -944,6 +944,10 @@ impl rtdb_maintenance::jobs::JobWriter for WriterHandle {
         WriterHandle::owner_job_roots(self).await
     }
 
+    async fn retirement_owners(&self) -> Result<Vec<rtdb_maintenance::jobs::RetirementOwner>> {
+        self.request(|reply| Submission::Control(Box::new(ports::WriterControl::RetirementOwners(reply)))).await
+    }
+
     /// Home's root's jobs through the pipeline; a shard's into its own catalog, by its writer (SHARD-v2 §2, §5.1 K11).
     async fn publish_job(
         &self, root: &rtdb_maintenance::jobs::JobRoot, record: PublishRecord, planned: rtdb_fold_core::erasure::LedgerMark,

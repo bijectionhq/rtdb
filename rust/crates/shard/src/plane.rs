@@ -362,6 +362,16 @@ impl Plane for ShardPlane {
         }
     }
 
+    fn retirement_owners(&self, core: &WriterCore) -> Result<Vec<rtdb_maintenance::jobs::RetirementOwner>> {
+        use rtdb_maintenance::jobs::RetirementOwner;
+        let home = core.flush_read().job_root();
+        let mut owners = vec![home.map_or(RetirementOwner::Unavailable(ShardId::HOME), RetirementOwner::Local)];
+        if let (Some(sharded), Some(home)) = (core.sharded(), home) {
+            owners.extend(sharded.retirement_owners(home));
+        }
+        Ok(owners)
+    }
+
     fn owner_job_roots(&self, core: &WriterCore, horizon: Timestamp, epoch: u64) -> Vec<rtdb_maintenance::jobs::JobRoot> {
         core.sharded().map(|sharded| sharded.owner_job_roots(horizon, epoch)).unwrap_or_default()
     }

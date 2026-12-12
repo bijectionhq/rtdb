@@ -5,7 +5,7 @@ use std::sync::Arc;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_effects::{Monotonic, WallClock};
 use rtdb_fold_core::erasure::ErasurePolicy;
-use rtdb_fold_persisted::{catalog::{Decision, PageCache, Retirement, derived_retirement}, derived::DerivedKinds, head::HeadState, index::{Maintained, unsectioned}, ledger::erase_ledger};
+use rtdb_fold_persisted::{catalog::{Decision, PageCache, Retirement, PublishRecord, derived_retirement}, derived::DerivedKinds, head::HeadState, index::{Maintained, unsectioned}, ledger::erase_ledger};
 use rtdb_keys::{StorageDomain, lineage::LineageSecrets};
 use rtdb_unit_store::{cache::BufferPool, unit_store::UnitStore};
 use rtdb_value::{error::Result, id::TableRef, timestamp::Timestamp};
@@ -46,26 +46,30 @@ impl DomainJobs {
         &self, db_id: Uuid, root: JobRoot, table: &TableRef, writer: &dyn JobWriter,
     ) -> Result<bool> {
         let Some(catalog) = self.root_catalog(db_id, root).await? else { return Ok(false) };
-        let Some(entry) = catalog.table_catalog().entry(table) else { return Ok(false) };
+        let head = self.root_head(db_id, &catalog).await?;
+        let Some(record) = self.stage_retirement(&head, table).await? else { return Ok(false); };
+        let chain = self.catalog_chain(db_id, &catalog).await?;
+        let ledger = erase_ledger::mark(self.store.as_ref(), self.domain.as_str(), &chain).await?;
+        let decision = writer.publish_job(&root, record, ledger).await?;
+        Ok(!matches!(decision, Decision::Applied | Decision::AlreadyApplied | Decision::TableRetired))
+    }
+
+    /// The exact names detached in the supplied owner's catalog and retained definition fold.
+    pub async fn stage_retirement(&self, head: &HeadState, table: &TableRef) -> Result<Option<PublishRecord>> {
+        let catalog = head.catalog();
+        let Some(entry) = catalog.table_catalog().entry(table) else { return Ok(None) };
         let tries = catalog.tries(table).await?;
         if !tries.files().iter().any(|file| file.descriptor.index_objects().next().is_some()) {
-            return Ok(false);
+            return Ok(None);
         }
         let storage = self.section_storage();
-        let head = self.root_head(db_id, &catalog).await?;
-        let detached = self.derived_kinds.sections().detached_stages(&head, &storage, table).await?;
+        let detached = self.derived_kinds.sections().detached_stages(head, &storage, table).await?;
         let retirements: std::collections::BTreeSet<_> = tries.files().iter()
             .flat_map(|file| file.descriptor.index_objects())
             .filter_map(|(identity, name)| detached.contains(&identity).then_some(name))
             .collect();
-        if retirements.is_empty() { return Ok(false); }
-        let chain = self.catalog_chain(db_id, &catalog).await?;
-        let ledger = erase_ledger::mark(self.store.as_ref(), self.domain.as_str(), &chain).await?;
-        let record = derived_retirement(
-            entry.oid, catalog.at(), retirements.into_iter().map(Retirement::File).collect(), Vec::new(),
-        )?;
-        let decision = writer.publish_job(&root, record, ledger).await?;
-        Ok(!matches!(decision, Decision::Applied | Decision::AlreadyApplied | Decision::TableRetired))
+        if retirements.is_empty() { return Ok(None); }
+        derived_retirement(entry.oid, catalog.at(), retirements.into_iter().map(Retirement::File).collect(), Vec::new()).map(Some)
     }
 
     /// The missing index sections at `root`, each published independently.

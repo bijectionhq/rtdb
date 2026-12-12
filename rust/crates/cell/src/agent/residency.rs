@@ -606,7 +606,7 @@ impl Residency {
         self.wake_admitted(database, WakeKind::Demand).await
     }
 
-    pub(super) async fn maintain_held(&self, hold: InUse, work: &crate::due_runner::MaintenanceWork) -> Result<bool> {
+    pub(super) async fn maintain_held(&self, hold: InUse, work: &crate::due_runner::MaintenanceWork, mover: &super::mover::Mover) -> Result<bool> {
         use crate::due_runner::MaintenanceWork;
         use rtdb_typed::submit::{Evidence, Refusal, SWEEP_PRINCIPAL, Submit, SubmitSeal, WindowSide};
         let db = Db(hold.db_id.uuid());
@@ -623,7 +623,9 @@ impl Residency {
                 Some(Evidence::Applied { .. } | Evidence::Validated { .. }) => {
                     let cancellation = seat.bind_maintenance()?;
                     seat.writer().flush().await?;
-                    let owed = self.jobs.retire_index_stage(db.0, seat.writer(), &expiry.table.table_ref()).await?;
+                    let through = receipt.basis.version();
+                    let owed = self.jobs.retire_index_stage(db.0, seat.writer(), &expiry.table.table_ref(), &cancellation,
+                        |owner, table| mover.retire_at_seat(db, owner, through, table)).await?;
                     if cancellation.is_cancelled() { return Err(not_held()); }
                     Ok(owed)
                 }
@@ -637,6 +639,10 @@ impl Residency {
         if cancellation.is_cancelled() { return Err(not_held()); }
         let _hold = hold;
         Ok(owed)
+    }
+
+    pub(crate) fn domain_jobs(&self) -> &Arc<rtdb_maintenance::jobs::DomainJobs> {
+        self.jobs.domain_jobs()
     }
 
     pub(super) fn maintenance_retry(&self) -> Duration {

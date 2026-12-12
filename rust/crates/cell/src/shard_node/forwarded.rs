@@ -28,6 +28,21 @@ impl SeatedRequests {
         Self { node, buffers, memory, clock }
     }
 
+    pub(crate) async fn retire_index_stage(
+        &self, db: rtdb_store::register::Db, seat: ForwardedSeat, through: rtdb_value::coord::Version,
+        table: rtdb_value::id::TableRef, jobs: Arc<rtdb_maintenance::jobs::DomainJobs>,
+    ) -> Result<bool> {
+        let placement = self.node.source.observe_placement(db.0).await?.placement;
+        if placement.epoch(seat.shard) != Some(seat.seat_epoch)
+            || !placement.is_seated(seat.shard, &self.node.node)
+            || placement.ranges_of(seat.shard).is_empty()
+        {
+            return Err(writer_unavailable());
+        }
+        let writer = self.node.shards.handle(db.0, seat.shard).await.ok_or_else(writer_unavailable)?;
+        writer.retire_index_stage(seat.seat_epoch, through, table, jobs).await
+    }
+
     pub(crate) async fn serve(&self, header: ForwardSeat, stream: &mut NetStream) -> Result<()> {
         let ForwardSeat { database, seat, place, action } = header;
         let reply = async {

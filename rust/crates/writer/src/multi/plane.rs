@@ -339,6 +339,8 @@ pub trait Plane: Send + Sync + 'static {
     /// The newest root of each shard other than home whose writer runs in this process, each in the shard's own catalog, as the
     /// database's job loop plans that shard's maintenance at it (SHARD-v2 §2, §5.1 K11): planned under the database writer's
     /// compaction `horizon` and `epoch`. A shard seated on another node is maintained there. None at N = 1.
+    fn retirement_owners(&self, core: &WriterCore) -> Result<Vec<rtdb_maintenance::jobs::RetirementOwner>>;
+
     fn owner_job_roots(&self, core: &WriterCore, horizon: Timestamp, epoch: u64) -> Vec<rtdb_maintenance::jobs::JobRoot>;
 
     /// Publishes a maintenance job's output, or a derived file, into the own catalog of `owner`, a shard other than home that
@@ -476,6 +478,11 @@ impl Plane for NoPlane {
     async fn publication(
         &self, _: &mut WriterCore, _: crate::publication::StagingGround, _: crate::publication::PublicationOp,
     ) -> Result<crate::publication::PublicationAnswer> { Err(unsupported()) }
+    fn retirement_owners(&self, core: &WriterCore) -> Result<Vec<rtdb_maintenance::jobs::RetirementOwner>> {
+        use rtdb_maintenance::jobs::RetirementOwner;
+        Ok(vec![core.flush_read().job_root().map_or(RetirementOwner::Unavailable(ShardId::HOME), RetirementOwner::Local)])
+    }
+
     fn owner_job_roots(&self, _: &WriterCore, _: Timestamp, _: u64) -> Vec<rtdb_maintenance::jobs::JobRoot> { Vec::new() }
     async fn publish_owner_job(
         &self, _: &mut WriterCore, _: rtdb_format::log_record::shard::ShardId, _: rtdb_fold_persisted::catalog::PublicationRequest,

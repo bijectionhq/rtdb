@@ -91,6 +91,21 @@ impl JobRoot {
     }
 }
 
+/// The place that can publish retirement into a catalog currently owned by the database.
+#[derive(Clone, Debug)]
+pub enum RetirementOwner {
+    Local(JobRoot),
+    Seated(CatalogSeat),
+    Unavailable(ShardId),
+}
+
+#[derive(Clone, Debug)]
+pub struct CatalogSeat {
+    pub shard: ShardId,
+    pub epoch: u64,
+    pub node: String,
+}
+
 /// A job, by its identity at its root.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum JobKind {

@@ -152,7 +152,7 @@ impl Mover {
         let database = DatabaseId::from(db.0);
         let (verdict, hold) = self.residency.maintenance_seat(database).await?;
         let owed = match (verdict, hold) {
-            (Verdict::Accept { .. }, Some(hold)) => self.residency.maintain_held(hold, work).await?,
+            (Verdict::Accept { .. }, Some(hold)) => self.residency.maintain_held(hold, work, self).await?,
             (Verdict::Redirect { to: Some(NodeRef { addr: Some(addr), .. }) }, None) => {
                 match self.dialer.request(&addr, &Request::Maintain { db, work: work.clone() }).await?.0 {
                     Answer::Maintenance { owed } => owed,
@@ -169,6 +169,35 @@ impl Mover {
         Ok(FireOutcome::Later { at: now.saturating_add(delay) })
     }
 
+    pub(super) async fn retire_at_seat(
+        &self, db: Db, owner: rtdb_maintenance::jobs::CatalogSeat, through: rtdb_value::coord::Version,
+        table: rtdb_value::id::TableRef,
+    ) -> Result<bool> {
+        use crate::membership::{MemberStatus, Membership};
+        use rtdb_store::register::NodeId;
+
+        let seats = self.residency.seats();
+        let home = seats.pool();
+        let records = seats.registers().control_records();
+        let pool = records.seat_routes().seat_destination(home, db, owner.shard, owner.epoch, &owner.node).await?
+            .unwrap_or_else(|| home.clone());
+        if !records.same_shard_scope(home, &pool).await? {
+            return Err(not_held());
+        }
+        let membership = Membership::published(&records, &pool).await?.ok_or_else(not_held)?;
+        let MemberStatus::Live(member) = membership.by_node(&NodeId::new(owner.node), crate::wall_millis(self.wall.as_ref())) else {
+            return Err(not_held());
+        };
+        let key = member.writer_key().ok_or_else(not_held)?;
+        let seat = crate::routing::seats::ForwardedSeat { shard: owner.shard, seat_epoch: owner.epoch };
+        let request = Request::RetireIndexStage { db, seat, through, table };
+        match self.dialer.request_member(member.addr(), &pool, key, &request).await? {
+            Answer::Maintenance { owed } => Ok(owed),
+            Answer::Refused(error) => Err(error),
+            _ => Err(not_held()),
+        }
+    }
+
     /// The current local writer serves the pool's already-claimed obligation.
     pub(crate) async fn maintain_here(
         &self, db: Db, work: &crate::due_runner::MaintenanceWork, claimant: &rtdb_store::register::NodeId,
@@ -179,7 +208,7 @@ impl Mover {
             return Err(Anomaly::from_code(crate::errors::DUE_EXECUTOR, "The peer holds no maintenance claim"));
         }
         let hold = self.residency.use_holding_for(DatabaseId::from(db.0), WakeKind::Demand)?.ok_or_else(not_held)?;
-        self.residency.maintain_held(hold, work).await
+        self.residency.maintain_held(hold, work, self).await
     }
 
     /// A planned move to the member `to` at `addr`: this node stops, drains and fences its segment, then asks `to` to

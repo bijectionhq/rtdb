@@ -92,6 +92,13 @@ use crate::{multi::erase_runs::{self, Admission, Authority, EraseRuns}, owner::{
 type WriterJob = Box<dyn for<'a> FnOnce(&'a mut ShardWriter) -> Pin<Box<dyn Future<Output = ()> + Send + 'a>> + Send>;
 
 enum Command {
+    RetireIndexStage {
+        epoch: u64,
+        through: Version,
+        table: rtdb_value::id::TableRef,
+        jobs: Arc<rtdb_maintenance::jobs::DomainJobs>,
+        answer: oneshot::Sender<Result<bool>>,
+    },
     Transact { work: Vec<(GuardedWrite, WriteReply)>, answered: oneshot::Sender<()> },
     With(WriterJob),
 }
@@ -141,6 +148,15 @@ impl ShardHandle {
             completion.await.map_err(|_| gone())?;
         }
         futures::future::try_join_all(answers).await.map_err(|_| gone())
+    }
+
+    pub async fn retire_index_stage(
+        &self, epoch: u64, through: Version, table: rtdb_value::id::TableRef,
+        jobs: Arc<rtdb_maintenance::jobs::DomainJobs>,
+    ) -> Result<bool> {
+        let (answer, received) = oneshot::channel();
+        self.commands.send(Command::RetireIndexStage { epoch, through, table, jobs, answer }).map_err(|_| gone())?;
+        received.await.map_err(|_| gone())?
     }
 
     /// Runs `job` over the shard writer between two of its batches and answers what it returns: the one way the node's
@@ -360,6 +376,20 @@ async fn drive(
                     }
                     let _ = answered.send(());
                     after_writer_batch(&mut writer, flushing.as_ref()).await;
+                }
+                Some(Command::RetireIndexStage { epoch, through, table, jobs, answer }) => {
+                    let result = async {
+                        let flushing = flushing.as_ref().ok_or_else(gone)?;
+                        if writer.epoch() != epoch {
+                            return Err(crate::stale("A different tenure holds the catalog"));
+                        }
+                        home.mark(through, None).await?;
+                        writer.catch_up().await?;
+                        let owed = writer.retire_index_sections(&jobs, &table).await?;
+                        flushing.publish(&mut writer).await?;
+                        Ok(owed)
+                    }.await;
+                    let _ = answer.send(result);
                 }
                 Some(Command::With(job)) => {
                     job(&mut writer).await;

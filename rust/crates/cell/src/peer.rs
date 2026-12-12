@@ -149,6 +149,7 @@ pub enum Request {
     AttachPlaced(crate::control::PlacedAttach),
     FenceRecovery(crate::fences::rebuild::peer::FenceRecoveryRequest),
     Maintain { db: Db, work: crate::due_runner::MaintenanceWork },
+    RetireIndexStage { db: Db, seat: crate::routing::seats::ForwardedSeat, through: rtdb_value::coord::Version, table: rtdb_value::id::TableRef },
 }
 
 /// A node another process can dial: its id and, when known, its peer address.
@@ -204,6 +205,7 @@ pub fn admits(own: &PoolAddress, peer: &Certified, request: &Request) -> bool {
     match request {
         Request::Takeover { .. } | Request::SealHandoff { .. } | Request::Maintain { .. } =>
             !own.is_control() && peer.scope.same_pool(own),
+        Request::RetireIndexStage { .. } => !own.is_control() && data_pool(peer.scope.pool()).is_ok(),
         Request::DisposeRegisters { .. } | Request::RetirePool { .. } | Request::RotateGrantRoot(_)
         | Request::ClaimRoute { .. } | Request::SucceedRoute { .. } | Request::CreatePlaced { .. } | Request::AttachPlaced(_) =>
             own.is_control() && data_pool(peer.scope.pool()).is_ok(),
@@ -311,6 +313,19 @@ impl Dialer {
             read_frame(&mut stream).await
         }).await.ok_or_else(|| unreachable(addr))??;
         Ok((answer, peer))
+    }
+
+    pub(crate) async fn request_member(
+        &self, addr: &str, pool: &rtdb_store::register::Pool, key: rtdb_crypto::KeyDigest, request: &Request,
+    ) -> Result<Answer> {
+        let (mut stream, peer) = self.dial(addr).await?;
+        if peer.role != PoolRole::Member || peer.scope.pool() != pool.as_str() || peer.key != key {
+            return Err(unauthenticated());
+        }
+        timeout(self.network.monotonic().as_ref(), REQUEST_WITHIN.max(self.timeout), async {
+            write_frame(&mut stream, request).await?;
+            read_frame(&mut stream).await
+        }).await.ok_or_else(|| unreachable(addr))?
     }
 
     pub async fn open_adapter(

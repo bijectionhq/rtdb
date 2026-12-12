@@ -43,6 +43,7 @@ pub(super) enum WriterControl {
     JobRoot(Reply<Option<JobRoot>>),
     /// The newest root of each shard other than home that runs here, in its own catalog (SHARD-v2 §2, §5.1 K11).
     OwnerJobRoots(Reply<Vec<JobRoot>>),
+    RetirementOwners(Reply<Vec<rtdb_maintenance::jobs::RetirementOwner>>),
     /// A job's output published into the own catalog of the shard `owner` by its writer (SHARD-v2 §2, §5.1 K11).
     OwnerPublication {
         owner: rtdb_format::log_record::shard::ShardId,
@@ -220,6 +221,10 @@ impl WriterControl {
             }
             Self::OwnerJobRoots(reply) => {
                 let result = Ok(db.flush_read().owner_job_roots());
+                finish(db, status, reply, result);
+            }
+            Self::RetirementOwners(reply) => {
+                let result = db.plane().retirement_owners(db);
                 finish(db, status, reply, result);
             }
             Self::OwnerPublication { owner, request, reply } => {
