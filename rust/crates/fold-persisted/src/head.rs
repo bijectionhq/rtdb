@@ -151,8 +151,15 @@ impl HeadState {
 
     /// The head of a published image: the catalog installed from `root`, the head its register snapshots record, and `live`.
     pub async fn install(root: ObjectRef, store: &Arc<UnitStore>, cache: Arc<PageCache>, live: LiveIndex, lineage_keys: LineageKeys) -> Result<Self> {
+        Self::install_with(root, store, cache, live, lineage_keys, BoundedCatalog::head_image).await
+    }
+
+    pub(crate) async fn install_with(
+        root: ObjectRef, store: &Arc<UnitStore>, cache: Arc<PageCache>, live: LiveIndex, lineage_keys: LineageKeys,
+        open_head: impl FnOnce(&BoundedCatalog) -> Result<Option<DbHead>>,
+    ) -> Result<Self> {
         let catalog = BoundedCatalog::install(root, store.clone(), lineage_keys.object_names().clone(), cache).await?;
-        let meta = catalog.head_image()?
+        let meta = open_head(&catalog)?
             .ok_or_else(|| Anomaly::from_code(crate::errors::HEAD_INSTALL, "The catalog root records no head"))?;
         let view = TrieCatalog::default().with_cataloged_retirements(catalog.retired_tables());
         let snapshot = Snapshot::new(Arc::new(view), Arc::clone(catalog.table_catalog()), Arc::new(live), lineage_keys);

@@ -8,6 +8,7 @@ pub mod erasure_time;
 pub mod errors;
 pub mod fence_evidence;
 pub mod fork_filter;
+mod frame_extension;
 pub mod frame_header;
 pub mod history_pin;
 pub mod lineage;
@@ -27,3 +28,5 @@ mod schemas {
 
 pub use entry::{Entry, Section};
 pub use register::{Register, RegisterSet};
+
+pub use frame_extension::{AlignedFrames, FrameExtension, FrameWitness};

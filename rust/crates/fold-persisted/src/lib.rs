@@ -10,6 +10,7 @@ pub mod cow_tree;
 pub mod errors;
 pub mod exact_mirror;
 pub mod head;
+mod head_extension;
 pub mod history;
 pub mod index;
 pub mod io;
@@ -47,6 +48,7 @@ pub mod table_history;
 mod transaction_tests;
 
 pub use head::{HeadState, IndexRows};
+pub use head_extension::{BaseHead, HeadExtension};
 pub use partition::{PartitionState, PartitionValue, PreparedWrite};
 
 /// The table registry lookup used to address folded rows.

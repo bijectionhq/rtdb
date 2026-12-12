@@ -540,7 +540,7 @@ impl FlushWriter<'_> {
         let lane = self.database.reaction_history_after().await?;
         let reader_lease_floor = self.database.flush_read().reader_lease_floor(&meta, lane).await?;
         let writer_history_floor = history_floor_in_force(&self.database.db_log.seat().ok_or_else(no_writer)?.log).await?;
-        let catalog = head.catalog().with_head_image(meta.as_ref())?;
+        let catalog = self.database.catalogs().checkpoint(head.catalog(), meta.as_ref())?;
         let since = match &state.root_catalog {
             Some(since) => Arc::clone(since),
             None => Arc::clone(rtdb_fold_persisted::catalog::roots::empty(self.database.options.database, &self.database.catalogs).catalog()),
@@ -799,7 +799,7 @@ impl FlushWriter<'_> {
         }
         let reader_lease_floor = self.database.flush_read().reader_lease_floor(&head.meta, lane).await?;
         let meta = Arc::clone(&head.meta);
-        let catalog = head.catalog().with_head_image(meta.as_ref())?;
+        let catalog = self.database.catalogs().checkpoint(head.catalog(), meta.as_ref())?;
         let since = match &state.root_catalog {
             Some(since) => Arc::clone(since),
             None => Arc::clone(rtdb_fold_persisted::catalog::roots::empty(self.database.options.database, &self.database.catalogs).catalog()),

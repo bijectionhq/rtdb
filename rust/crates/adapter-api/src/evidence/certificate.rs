@@ -9,6 +9,8 @@ use rtdb_typed::query::{ScanCertificateOpening, ScanPredecessor};
 use prost::Message as _;
 use sha2::{Digest as _, Sha256};
 use rtdb_history::{
+    AlignedFrames, FrameExtension,
+    frame_header::FrameHeader,
     certificate::{self as core, Certificate, ClientState as HistoryState, CutEvidence, HomeProof, Invalid, OwnerEvidence, OwnerProof, PlacementProof,
         ProvenRow, ReadKind, RowAtU, SealedFrame, SealedOwner, SegmentProof, Selection, TableClass, TenancyProof, TenureProof, TrailProof, Verdict, Verified},
     mark_fold::{FoldLeaf, MarkFold, UndoneLeaf},
@@ -33,15 +35,27 @@ pub trait CutExtension: Send + Sync {
 }
 
 /// Evidence verification for an ordered client stream.
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub struct ClientState {
     pub history: HistoryState,
+    frames: &'static dyn FrameExtension,
     extension: Option<&'static dyn CutExtension>,
 }
 
+impl Default for ClientState {
+    fn default() -> Self {
+        Self { history: HistoryState::default(), frames: &AlignedFrames, extension: None }
+    }
+}
+
 impl ClientState {
+    pub fn with_frames(mut self, frames: &'static dyn FrameExtension) -> Self {
+        self.frames = frames;
+        self
+    }
+
     pub fn with_extension(extension: &'static dyn CutExtension, history: HistoryState) -> Self {
-        Self { history, extension: Some(extension) }
+        Self { history, extension: Some(extension), ..Self::default() }
     }
 
     fn require_extension(&self) -> Result<&'static dyn CutExtension> {
@@ -152,11 +166,17 @@ pub fn encode_ack_roster(roster: &core::AckRoster) -> proto::AckRoster {
 /// The frame `frame` opens under `sealed`, which must be an Exact seal with its segment's genesis inlined (a certificate
 /// judges an owner's segment by that genesis). Decoding verifies nothing; [`verify`] and [`judge`] do.
 pub fn sealed_frame(sealed: &proto::SealEvidence, frame: &proto::FrameEvidence) -> Result<SealedFrame> {
+    sealed_frame_with(sealed, frame, FrameHeader::decode_continuing)
+}
+
+fn sealed_frame_with(
+    sealed: &proto::SealEvidence, frame: &proto::FrameEvidence, decode: impl FnOnce(&[u8]) -> Result<FrameHeader>,
+) -> Result<SealedFrame> {
     if sealed.kind() != proto::SealKind::Exact || sealed.genesis.is_empty() || sealed.seal.is_empty() {
         return Err(Invalid::Malformed.anomaly());
     }
-    SealedFrame::decode(
-        &sealed.segment_id, &sealed.genesis, &sealed.seal, &frame.header, &frame.record_leaf, frame.batch_index, &frame.siblings,
+    SealedFrame::decode_with(
+        &sealed.segment_id, &sealed.genesis, &sealed.seal, &frame.header, &frame.record_leaf, frame.batch_index, &frame.siblings, decode,
     ).map_err(Invalid::anomaly)
 }
 
@@ -477,8 +497,8 @@ pub fn verify_wire(
                 return Err(Invalid::Malformed.anomaly());
             }
             let frame = match kind {
-                ReadKind::ScanPage { .. } => decode_single_log_frame(frame)?,
-                ReadKind::OwnerPage { .. } | ReadKind::Tenancy { .. } => decode_single_log(wire, frame)?,
+                ReadKind::ScanPage { .. } => decode_single_log_frame(frame, state.frames)?,
+                ReadKind::OwnerPage { .. } | ReadKind::Tenancy { .. } => decode_single_log(wire, frame, state.frames)?,
                 _ => return Err(Invalid::Malformed.anomaly()),
             };
             let tenancy = decode_tenancy_proof(wire)?;
@@ -524,7 +544,7 @@ pub fn verify_read_page(
             }
         }
         if let (ReadKind::ScanPage { .. }, Some(Opening::SingleLog(frame))) = (kind, &wire.opening) {
-            let frame = decode_single_log_frame(frame)?.open().map_err(Invalid::anomaly)?;
+            let frame = decode_single_log_frame(frame, state.frames)?.open().map_err(Invalid::anomaly)?;
             if frame.header.system_time().is_some_and(|time| Some(time.0) != cut.time_micros) {
                 return Err(Invalid::Judge.anomaly());
             }
@@ -837,18 +857,26 @@ fn encode_sealed_owner(owner: &core::SealedOwner) -> Result<proto::owner_frame::
     })
 }
 
-fn decode_single_log(wire: &proto::CutCertificate, frame: &proto::owner_frame::Sealed) -> Result<SealedFrame> {
+fn decode_single_log(
+    wire: &proto::CutCertificate, frame: &proto::owner_frame::Sealed, frames: &dyn FrameExtension,
+) -> Result<SealedFrame> {
     if wire.scan_window.is_some() || wire.read_selection.is_some() {
         return Err(Invalid::Malformed.anomaly());
     }
-    decode_single_log_frame(frame)
+    decode_single_log_frame(frame, frames)
 }
 
-fn decode_single_log_frame(frame: &proto::owner_frame::Sealed) -> Result<SealedFrame> {
+fn decode_single_log_frame(frame: &proto::owner_frame::Sealed, frames: &dyn FrameExtension) -> Result<SealedFrame> {
     if frame.row_at_frame.is_some() || frame.segment.is_some() || frame.tenure.is_some() {
         return Err(Invalid::Malformed.anomaly());
     }
-    sealed_frame(required(&frame.sealed)?, required(&frame.frame)?)
+    sealed_frame_with(required(&frame.sealed)?, required(&frame.frame)?, |encoded| {
+        let header = frames.decode_header(encoded)?;
+        if !matches!(header, FrameHeader::Continuing(_)) {
+            return Err(Invalid::Malformed.anomaly());
+        }
+        Ok(header)
+    })
 }
 
 /// Encodes an owner cut using Home's existing single-log evidence.
@@ -961,7 +989,7 @@ impl PageCertificates {
     /// Shortens an already verified full feed certificate at the delivery point.
     pub fn reduce_feed(&mut self, wire: &mut proto::CutCertificate, after: u64) -> Result<()> {
         if let Some(Opening::SingleLog(frame)) = &wire.opening {
-            decode_single_log(wire, frame)?;
+            decode_single_log(wire, frame, &AlignedFrames)?;
             self.at_boundary();
             return Ok(());
         }

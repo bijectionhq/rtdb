@@ -186,6 +186,7 @@ pub(crate) mod tests {
     pub(crate) fn test_catalogs() -> Catalogs {
         let memory = MemoryBudget::new(1 << 24);
         Catalogs {
+            head_extension: None,
             batch_times: Arc::new(BatchTimes),
             monotonic: rtdb_effects::system::monotonic(),
             store: rtdb_unit_store::memory::writer(),

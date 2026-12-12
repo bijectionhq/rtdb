@@ -136,7 +136,8 @@ impl SealedFrame {
         Self::decode_with(segment_id, genesis, seal, header, record_leaf, batch_index, siblings, FrameHeader::decode_genesis)
     }
 
-    fn decode_with<S: AsRef<[u8]>>(
+    /// Opens the wire fields using the installed header decoder.
+    pub fn decode_with<S: AsRef<[u8]>>(
         segment_id: &[u8], genesis: &[u8], seal: &[u8], header: &[u8], record_leaf: &[u8], batch_index: u64, siblings: &[S],
         decode: impl FnOnce(&[u8]) -> rtdb_value::error::Result<FrameHeader>,
     ) -> Result<Self, Invalid> {

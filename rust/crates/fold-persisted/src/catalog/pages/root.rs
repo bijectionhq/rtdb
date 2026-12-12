@@ -26,6 +26,8 @@ use rtdb_format::log_record::shard::PlaceRange;
 use rtdb_value::schema::Schema;
 use rtdb_history::{Entry, Section};
 use crate::catalog::NoSuccessors;
+use crate::HeadExtension;
+use rtdb_history::admission::SchemaInventory;
 use crate::catalog::{AnchorTable, TableCatalog, TableMeta};
 use crate::history::{DbHead, IndexHead};
 
@@ -193,9 +195,15 @@ impl RootImage {
     /// The head's anchor table goes to a page of its own, named anew only when its rows changed, and none while it anchors
     /// no unit (SHARD-v2 §5.1 §2): the placement snapshot carries no anchor.
     /// A head awaiting its census recount takes no snapshot, so it is refused.
-    fn record_head(&mut self, head: &DbHead, schema: &TableCatalog) -> Result<()> {
+    fn record_head(
+        &mut self, head: &DbHead, schema: &TableCatalog, extension: Option<(&dyn HeadExtension, &SchemaInventory)>,
+    ) -> Result<()> {
         self.record_anchors(head)?;
-        self.record_head_snapshots(head, schema, head.snapshots()?)
+        let snapshots = match extension {
+            Some((extension, inventory)) => extension.checkpoint(head, inventory)?,
+            None => head.snapshots()?,
+        };
+        self.record_head_snapshots(head, schema, snapshots)
     }
 
     pub(super) fn record_head_snapshots(&mut self, head: &DbHead, schema: &TableCatalog, snapshots: Entry) -> Result<()> {
@@ -242,7 +250,9 @@ impl RootImage {
     /// and the schema page's together, with the census rows its live rows count read back from the census pages and the
     /// anchor table's rows from its page.
     /// A page holding a snapshot that belongs on the other one is refused.
-    fn head(&self) -> Result<Option<DbHead>> {
+    fn head(
+        &self, extension: Option<&dyn HeadExtension>, inventory: &SchemaInventory,
+    ) -> Result<Option<DbHead>> {
         if self.head.bytes.is_empty() { return Ok(None); }
         let valueless = Entry::try_decode(&self.head.bytes)?;
         let named = Entry::try_decode(&self.schema_page.registers)?;
@@ -252,9 +262,11 @@ impl RootImage {
             return Err(corrupt("A root image keeps a register snapshot on the wrong page"));
         }
         let snapshots = Entry::new(valueless.sections().iter().chain(named.sections()).cloned().collect())?;
-        let mut head = DbHead::restore_through(
-            &snapshots, &crate::catalog::roots::host_inventory(), self.fold.frontier.unwrap_or(self.at),
-        )?;
+        let frontier = self.fold.frontier.unwrap_or(self.at);
+        let mut head = match extension {
+            Some(extension) => extension.open(&snapshots, inventory, frontier)?,
+            None => DbHead::restore_through(&snapshots, inventory, frontier)?,
+        };
         head.census_fold_mut().install_rows(self.census.rows().clone())?;
         if !self.anchors.table.is_empty() {
             let anchors = self.anchors.table.rows();
@@ -484,7 +496,7 @@ impl BoundedCatalog {
         while let Some(root) = roots.pop() {
             let image = cache.installed_image(&store, PageRef { name: root.name, digest: root.digest }).await?;
             roots.extend(image.root.shards.iter().map(|listed| listed.root));
-            if let Some(head) = image.root.head()? {
+            if let Some(head) = image.root.head(None, &crate::catalog::roots::host_inventory())? {
                 if !head.staging_root().visit_reachable_objects(&pages, &mut visit).await? { return Ok(false); }
             }
         }
@@ -611,16 +623,30 @@ impl BoundedCatalog {
     /// that starts below the `Adopted` composes it again and drops it at the same root. A merge in flight, or finished above
     /// the root's position, is kept.
     pub fn with_head_image(&self, head: &DbHead) -> Result<Self> {
+        self.with_head_image_with(head, None)
+    }
+
+    pub(crate) fn with_head_image_with(
+        &self, head: &DbHead, extension: Option<(&dyn HeadExtension, &SchemaInventory)>,
+    ) -> Result<Self> {
         let mut next = self.clone();
         let head = head.compact_expiry_carries(next.root.fold.read_floor());
-        next.root.record_head(&head, &next.schema)?;
+        next.root.record_head(&head, &next.schema, extension)?;
         let placement = head.shard_placement();
         next.root.merges.composed.retain(|place, _| !placement.merge_finished(place.0));
         Ok(next)
     }
 
     /// The head the installed image records, if one was recorded, restored from its register snapshots.
-    pub fn head_image(&self) -> Result<Option<DbHead>> { self.root.head() }
+    pub fn head_image(&self) -> Result<Option<DbHead>> {
+        self.head_image_with(None, &crate::catalog::roots::host_inventory())
+    }
+
+    pub(crate) fn head_image_with(
+        &self, extension: Option<&dyn HeadExtension>, inventory: &SchemaInventory,
+    ) -> Result<Option<DbHead>> {
+        self.root.head(extension, inventory)
+    }
 
     /// The anchor table this image's top page names (SHARD-v2 §5.1 §2): the rows of the head it last recorded, which for a
     /// writer's head are those of the root it last wrote or installed. Empty where it names none.

@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use crate::catalog::{BoundedCatalog, CatalogEvent, root_name};
 use crate::head::HeadState;
+use crate::HeadExtension;
 use crate::live::LiveIndex;
 use rtdb_value::coord::TimedCut as Cut;
 use crate::history::{BirthRoot, DbHead};
@@ -25,6 +26,7 @@ use rtdb_unit_store::unit_name::UnitName;
 #[derive(Clone)]
 pub struct Catalogs {
     pub store: Arc<UnitStore>,
+    pub head_extension: Option<&'static dyn HeadExtension>,
     pub cache: Arc<PageCache>,
     /// The budget the transaction state's decisions charge.
     pub memory: Arc<rtdb_budget::memory::MemoryBudget>,
@@ -39,6 +41,21 @@ pub struct Catalogs {
 }
 
 impl Catalogs {
+    pub fn schemas(&self) -> Result<rtdb_history::admission::SchemaInventory> {
+        self.head_extension.map_or_else(|| Ok(host_inventory()), |extension| extension.inventory())
+    }
+
+    fn open_image(&self, catalog: &BoundedCatalog) -> Result<Option<DbHead>> {
+        catalog.head_image_with(self.head_extension, &self.schemas()?)
+    }
+
+    pub fn checkpoint(&self, catalog: &BoundedCatalog, head: &DbHead) -> Result<BoundedCatalog> {
+        let Some(extension) = self.head_extension else { return catalog.with_head_image(head) };
+        let inventory = extension.inventory()?;
+        catalog.with_head_image_with(head, Some((extension, &inventory)))
+    }
+
+
     /// `head` reading its files through the successors its database follows.
     pub fn following(&self, head: HeadState) -> HeadState {
         let successors = self.successors.of(&head.meta);
@@ -81,8 +98,14 @@ fn install_refused(detail: impl std::fmt::Display) -> Anomaly {
     Anomaly::from_code(crate::errors::INSTALL_REFUSED, format!("The published root cannot be installed: {detail}"))
 }
 
-/// The closed set of persisted schema families this build reads and writes (Pass B §3.3).
+/// The inventory used by the existing mixed-format openings.
 pub fn host_inventory() -> rtdb_history::admission::SchemaInventory {
+    let mut inventory = base_inventory();
+    register_placed_schemas(&mut inventory).expect("unique schema family");
+    inventory
+}
+
+pub(crate) fn base_inventory() -> rtdb_history::admission::SchemaInventory {
     let mut inventory = rtdb_history::admission::SchemaInventory::default();
     inventory.add::<rtdb_history::Entry>().expect("unique schema family");
     inventory.add::<rtdb_history::admission::SchemaAdmitted>().expect("unique schema family");
@@ -132,14 +155,6 @@ pub fn host_inventory() -> rtdb_history::admission::SchemaInventory {
     inventory.add_lazy::<crate::history::TenancyEdits>().expect("unique schema family");
     inventory.add_lazy::<crate::history::TenancySnapshot>().expect("unique schema family");
     inventory.add::<crate::history::TextSamplePublished>().expect("unique schema family");
-    // R60 RE5(a): logged only by the owners of a placed database, so admitted with the placement map's, never by an open.
-    inventory.add_lazy::<rtdb_format::log_record::shard::ShardRecord>().expect("unique schema family");
-    inventory.add_lazy::<crate::history::PurgeLogged>().expect("unique schema family");
-    inventory.add_lazy::<crate::history::PurgeFrontiers>().expect("unique schema family");
-    // R60 P1 K-a: logged only by the home of a placed database, so admitted with the placement map's, never by an open.
-    inventory.add_lazy::<crate::history::CarriesFolded>().expect("unique schema family");
-    // SHARD-v2 R60 P1 K2: written only by an owner that carried a kept count, so admitted with the placement map's.
-    inventory.add_lazy::<crate::history::VersionedCarries>().expect("unique schema family");
     inventory.add::<crate::history::StagingRoot>().expect("unique schema family");
     inventory.add::<crate::history::HeadCut>().expect("unique schema family");
     inventory.add::<crate::history::HeadWitness>().expect("unique schema family");
@@ -150,13 +165,25 @@ pub fn host_inventory() -> rtdb_history::admission::SchemaInventory {
     inventory.add::<crate::history::TextEpochs>().expect("unique schema family");
     inventory.add::<crate::history::CatalogHead>().expect("unique schema family");
     inventory.add::<crate::census::LiveRows>().expect("unique schema family");
+    inventory
+}
+
+fn register_placed_schemas(inventory: &mut rtdb_history::admission::SchemaInventory) -> Result<()> {
+    // R60 RE5(a): logged only by the owners of a placed database, so admitted with the placement map's, never by an open.
+    inventory.add_lazy::<rtdb_format::log_record::shard::ShardRecord>()?;
+    inventory.add_lazy::<crate::history::PurgeLogged>()?;
+    inventory.add_lazy::<crate::history::PurgeFrontiers>()?;
+    // R60 P1 K-a: logged only by the home of a placed database, so admitted with the placement map's, never by an open.
+    inventory.add_lazy::<crate::history::CarriesFolded>()?;
+    // SHARD-v2 R60 P1 K2: written only by an owner that carried a kept count, so admitted with the placement map's.
+    inventory.add_lazy::<crate::history::VersionedCarries>()?;
     // The SHARD-v1 placement register's snapshot: read by every build, admitted only at a database's first shard.
-    inventory.add_lazy::<crate::history::PlacementSnapshot>().expect("unique schema family");
-    inventory.add_lazy::<crate::history::PlacementTrailSnapshot>().expect("unique schema family");
+    inventory.add_lazy::<crate::history::PlacementSnapshot>()?;
+    inventory.add_lazy::<crate::history::PlacementTrailSnapshot>()?;
     // Why a restore of a database of shards happened (SHARD-v2 R60 S7): read by every build, admitted only where home writes it,
     // so a database of one shard never admits it and keeps its bytes.
-    inventory.add_lazy::<rtdb_history::lineage::RestoreCause>().expect("unique schema family");
-    inventory
+    inventory.add_lazy::<rtdb_history::lineage::RestoreCause>()?;
+    Ok(())
 }
 
 /// The head opened from a published root: the catalog and fold metadata `HeadState::install` restores, the state after the
@@ -167,8 +194,9 @@ pub async fn open(root: ObjectRef, root_publish: &RootPublish, catalogs: &Catalo
     let tx_id = i64::try_from(root_publish.frontier.0).map(TxId)
         .map_err(|_| refused(&"a published position exceeds the transaction id range"))?;
     let flushed = TransactionKey { tx_id, system_time: root_publish.t_through };
-    let head = HeadState::install(root, &catalogs.store, Arc::clone(&catalogs.cache),
-        LiveIndex::new(Some(flushed), TrieConfig::default()), catalogs.lineage_keys.clone()).await
+    let head = HeadState::install_with(root, &catalogs.store, Arc::clone(&catalogs.cache),
+        LiveIndex::new(Some(flushed), TrieConfig::default()), catalogs.lineage_keys.clone(),
+        |catalog| catalogs.open_image(catalog)).await
         .map_err(|error| match error.category() {
             // Unavailable storage refuses nothing deterministically: the caller retries the install.
             AnomalyCategory::Unavailable | AnomalyCategory::Busy => error,
@@ -214,7 +242,7 @@ async fn open_inherited_catalog(database: Uuid, parent: Uuid, pin: ForkPin, birt
     if catalog.top_digest().map_err(|error| refused(&error))? != pin.root {
         return Err(refused(&"the parent's root does not match the digest the fork pinned"));
     }
-    let parent_meta = catalog.head_image()?.ok_or_else(|| refused(&"the parent's root records no head"))?;
+    let parent_meta = catalogs.open_image(&catalog)?.ok_or_else(|| refused(&"the parent's root records no head"))?;
     let catalog = catalog.with_successors(catalogs.successors.of(&parent_meta));
     let cut = match (pin.exact, pin.cap) {
         (Some((version, time)), _) => {
@@ -257,7 +285,7 @@ async fn open_projected_birth(database: Uuid, fork: &crate::durable_roots::ForkR
     let mut catalog = BoundedCatalog::install(
         fork.catalog_root(), catalogs.store.clone(), catalogs.lineage_keys.object_names().clone(), Arc::clone(&catalogs.cache),
     ).await?;
-    let mut meta = catalog.head_image()?.ok_or_else(|| refused("the fork root records no head"))?;
+    let mut meta = catalogs.open_image(&catalog)?.ok_or_else(|| refused("the fork root records no head"))?;
     let edge = ForkEdge { predecessor: database_id(fork.parent), through: Lsn(fork.at), evidence: fork.root };
     let depth = if fork.filtered.is_some() { 0 } else { fork.depth };
     if meta.lineage().birth_edge() != Some(edge) || meta.lineage().fork_depth() != depth
@@ -436,6 +464,7 @@ mod tests {
         let memory = MemoryBudget::new(64 << 20);
         Catalogs {
             batch_times: Arc::new(BatchTimes),
+            head_extension: None,
             monotonic: rtdb_effects::system::monotonic(),
             store: rtdb_unit_store::memory::writer(), cache: PageCache::new(memory.scope_with_limit(1 << 20)), memory,
             fold_meta_limits: HeadLimits::default(), lineage_keys: rtdb_keys::memory::lineage_keys(),

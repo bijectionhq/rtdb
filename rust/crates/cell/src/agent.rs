@@ -114,6 +114,7 @@ impl NodePresence {
         registers: Registers, domain: Domain, writer: KeyDigest, addr: String, options: &AgentOptions,
         append_capacity: Option<Arc<AppendCapacity>>,
         read_placement: Option<Arc<crate::membership::agent::ObserveReadPlacement>>,
+        schemas: rtdb_history::admission::AdvertisedSchemas,
     ) -> Result<Self> {
         let rank_id = options.cache.clone().unwrap_or_else(|| node.as_str().to_owned());
         let ttl = options.member_ttl.max(Duration::from_millis(100));
@@ -123,7 +124,7 @@ impl NodePresence {
             addr,
             peer_cache: options.peer_cache.clone(),
             cache: options.cache.clone(),
-            schemas: rtdb_fold_persisted::catalog::roots::host_inventory().advertised(),
+            schemas,
             draining: false,
         };
         let draining = Arc::new(AtomicBool::new(false));
@@ -394,7 +395,7 @@ impl Agent {
         let domain = Domain::new(databases.opener().domain_name());
         let presence = Arc::new(NodePresence::new(
             Arc::clone(&wall), pool.clone(), member, membership, registers.clone(), domain, writer_key, addr, &options,
-            log.append_capacity().cloned(), read_placement,
+            log.append_capacity().cloned(), read_placement, databases.opener().read_schemas()?.advertised(),
         )?);
         // The agent's `Admission` bounds the node's residency (memory, opens, writes in flight); the tenancy
         // registry adds none of its own.
@@ -566,7 +567,7 @@ mod tests {
         let presence = NodePresence::new(
             rtdb_effects::system::wall(), Pool::new("p"), MemberNode::new("n"), Arc::default(),
             registers.clone(), Domain::new("d"),
-            [1; 32], "localhost:1".into(), &options, None, None,
+            [1; 32], "localhost:1".into(), &options, None, None, Default::default(),
         ).unwrap();
         assert!(matches!(presence.publish(0.5).await.unwrap(), PresenceState::Active { .. }));
         let before = registers.control_records().read_member(&Pool::new("p"), presence.node()).await.unwrap().unwrap();

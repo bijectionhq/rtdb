@@ -53,7 +53,7 @@
         "rust/crates/adapter-api/src/evidence/certificate.rs"
       ],
       "require": {
-        "MB4 the predecessor placement comes from the authenticated boundary and the Home opening": "if !edge\\.first_placement \\|\\| after\\.checked_add\\(1\\) != Some\\(boundary\\.placed_from\\)[\\s\\S]*?core::verify_single_log_owner_cut\\(&frame, None, database, after, &selection, &ReadKind::Coverage, state\\)"
+        "MB4 the predecessor placement comes from the authenticated boundary and the Home opening": "if !edge\\.first_placement \\|\\| after\\.checked_add\\(1\\) != Some\\(boundary\\.placed_from\\)[\\s\\S]*?core::verify_single_log_owner_cut\\(&frame, None, database, after, &selection, &ReadKind::Coverage, &mut state\\.history\\)"
       }
     },
     {

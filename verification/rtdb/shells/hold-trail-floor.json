@@ -43,7 +43,7 @@
         "rust/crates/fold-persisted/src/catalog/roots.rs"
       ],
       "require": {
-        "H.10.1 the trail snapshot family is admitted lazily": "inventory.add_lazy::<crate::history::PlacementTrailSnapshot>\\(\\).expect\\(\"unique schema family\"\\);"
+        "H.10.1 the trail snapshot family is admitted lazily": "inventory\\.add_lazy::<crate::history::PlacementTrailSnapshot>\\(\\)\\?;"
       }
     }
   ],

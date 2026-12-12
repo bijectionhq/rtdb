@@ -184,7 +184,7 @@ def check_shell(root, manifest, *, chain=()):
         if admissions := check.get("open_admissions"):
             for path, source in sources.items():
                 code = cg.blank(source)
-                inventory = re.search(r"\bfn host_inventory\([^)]*\)[^{]+\{", code)
+                inventory = re.search(r"\bfn base_inventory\([^)]*\)[^{]+\{", code)
                 body = code[inventory.end():cg.match_close(code, inventory.end() - 1)] if inventory else ""
                 types = sorted(re.findall(r"\binventory\.add::<([^>]+)>\(", body))
                 if types != admissions:
@@ -1031,8 +1031,8 @@ class ShellTests(unittest.TestCase):
              'inventory.add::<crate::sections::TxBatch>().expect("unique schema family");',
              ('inventory.add_lazy::<crate::sections::TxBatch>().expect("unique schema family");', "")),
             ("the placement snapshot family is admitted lazily",
-             'inventory.add_lazy::<crate::history::PlacementSnapshot>().expect("unique schema family");',
-             ('inventory.add::<crate::history::PlacementSnapshot>().expect("unique schema family");', "")),
+             'inventory.add_lazy::<crate::history::PlacementSnapshot>()?;',
+             ('inventory.add::<crate::history::PlacementSnapshot>()?;', "")),
             ('home admits the lazy shard families before the first Prepare enables registration (X12)',
              'self.home.admit_shard_schemas().await?;\n            let (prepare, database) = self.home.begin_prepare(receiver, self.database)?;',
              ('let (prepare, database) = self.home.begin_prepare(receiver, self.database)?;',)),
@@ -28296,8 +28296,8 @@ class ShellTests(unittest.TestCase):
              ("walk.tables.extend(image.tables.keys().filter_map(|table| {",
               "walk.roots.extend(image.root.shards.iter().take(0).map(|listed| listed.root));\n                    walk.tables.extend(image.tables.keys().filter_map(|table| {")),
             ("the staging a root protects follows every shard root a root of roots lists (SHARD-v2 §2, K11)",
-             "roots.extend(image.root.shards.iter().map(|listed| listed.root));\n            if let Some(head) = image.root.head()? {",
-             ("if let Some(head) = image.root.head()? {",)),
+             "roots.extend(image.root.shards.iter().map(|listed| listed.root));\n            if let Some(head) = image.root.head(None, &crate::catalog::roots::host_inventory())? {",
+             ("if let Some(head) = image.root.head(None, &crate::catalog::roots::host_inventory())? {",)),
             ("every collector reaches a root's files through the one reachable_files (SHARD-v2 §2, K11)",
              "let files = BoundedCatalog::reachable_files(*root, storage.store().clone(), names, Arc::clone(cache));",
              ("let files = futures::stream::empty();",)),
@@ -31020,7 +31020,7 @@ class ShellTests(unittest.TestCase):
             ("SHARD-v2 §9 the single-log frame witnesses its own signed time",
              "(Some(time), Some(TimeWitness::Judge)) => Ok(Some(time)),", "(Some(_), Some(TimeWitness::Judge)) => Ok(Some(Timestamp(0))),"),
             ("SHARD-v2 §9 a pass with a single-log opening verifies the existing read frame",
-             "core::verify_single_log_owner_cut(&frame, None, database, cut.position, selection, &kind, state)",
+             "core::verify_single_log_owner_cut(&frame, None, database, cut.position, selection, &kind, &mut state.history)",
              "trust_owner_tiling(&frame, database, cut.position, selection, &kind, state)"),
         ):
             self.check_rejected_replacements("owner-single-log", law, original, (mutant,))

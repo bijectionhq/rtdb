@@ -13,6 +13,8 @@ use rtdb_cell::pool_reads::{FollowerHome, OwnerFeedHome};
 use rtdb_cell::registers::Registers;
 use rtdb_cell::shard_node::forwarded::SeatedRequests;
 use rtdb_effects::Effects;
+use rtdb_history::{AlignedFrames, FrameExtension, admission::SchemaInventory};
+use rtdb_fold_persisted::{BaseHead, HeadExtension};
 use rtdb_identity::NodeIdentity;
 use rtdb_keys::StorageDomain;
 use rtdb_log::PoolLog;
@@ -31,6 +33,8 @@ mod placed;
 
 /// A passive installation shared by the process's writer and follower opens.
 pub struct Installation {
+    frames: &'static dyn FrameExtension,
+    heads: Option<&'static dyn HeadExtension>,
     extension: Option<Box<dyn Extension>>,
 }
 
@@ -41,7 +45,8 @@ pub fn install() -> Installation {
         #[cfg(not(feature = "shard"))]
         { None }
     };
-    Installation { extension }
+    let heads = extension.is_none().then_some(&BaseHead as &dyn HeadExtension);
+    Installation { frames: &AlignedFrames, heads, extension }
 }
 
 #[derive(Clone, Copy)]
@@ -66,9 +71,12 @@ impl Installation {
         match &self.extension {
             Some(extension) => ClientState::with_extension(extension.cut_decoder(), Default::default()),
             None => ClientState::default(),
-        }
+        }.with_frames(self.frames)
     }
 
+    pub(crate) fn schemas(&self) -> Result<SchemaInventory> {
+        self.heads.map_or_else(|| Ok(rtdb_fold_persisted::catalog::roots::host_inventory()), |head| head.inventory())
+    }
 
     pub fn pool_ports(
         &self, registers: &Registers, pool: &Pool, node: &NodeId, domain: &StorageDomain,
@@ -83,6 +91,7 @@ impl Installation {
             None => Arc::new(NoPlane),
         };
         ports.plane = Some(plane);
+        ports.head_extension = self.heads;
         ports
     }
 

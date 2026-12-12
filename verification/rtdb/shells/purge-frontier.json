@@ -31,7 +31,7 @@
         "rust/crates/fold-persisted/src/catalog/roots.rs"
       ],
       "require": {
-        "the purge families are admitted only where a placed owner writes them, never by an open (R60 RE5(a), §8)": "inventory\\.add_lazy::<crate::history::PurgeLogged>\\(\\)\\.expect\\(\\\"unique schema family\\\"\\);\\s*inventory\\.add_lazy::<crate::history::PurgeFrontiers>\\(\\)"
+        "the purge families are admitted only where a placed owner writes them, never by an open (R60 RE5(a), §8)": "inventory\\.add_lazy::<crate::history::PurgeLogged>\\(\\)\\?;\\s*inventory\\.add_lazy::<crate::history::PurgeFrontiers>\\(\\)"
       }
     },
     {

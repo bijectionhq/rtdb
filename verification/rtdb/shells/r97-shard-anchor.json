@@ -111,7 +111,7 @@
       ],
       "require": {
         "the current transaction batch descriptor is admitted on open": "inventory\\.add::<crate::sections::TxBatch>\\(\\)\\.expect\\(\"unique schema family\"\\);",
-        "the placement snapshot family is admitted lazily": "inventory\\.add_lazy::<crate::history::PlacementSnapshot>\\(\\)\\.expect\\(\"unique schema family\"\\);"
+        "the placement snapshot family is admitted lazily": "inventory\\.add_lazy::<crate::history::PlacementSnapshot>\\(\\)\\?;"
       }
     },
     {

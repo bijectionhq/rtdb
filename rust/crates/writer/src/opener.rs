@@ -123,6 +123,7 @@ impl OwnerPoolResolver for PoolLog {
 /// The pool's ports a database's writer reports through and reads from; a test opener may leave any of them out.
 #[derive(Clone, Default)]
 pub struct PoolPorts {
+    pub head_extension: Option<&'static dyn rtdb_fold_persisted::HeadExtension>,
     /// The writer's sole upward call to report its whole `DueSet` and arm row deadlines (Pass C T16, Amendment 7).
     pub due_reporter: Option<Arc<dyn crate::due::DueReporter>>,
     /// Where each database's writer advances its masking mark, which its descendants read in place of its ledgers;
@@ -215,6 +216,13 @@ impl DatabaseOpener {
         let mut ports = self.ports.clone();
         configure(&mut ports);
         Self { ports, ..self.clone() }
+    }
+
+    pub fn read_schemas(&self) -> Result<rtdb_history::admission::SchemaInventory> {
+        self.ports.head_extension.map_or_else(
+            || Ok(rtdb_fold_persisted::catalog::roots::host_inventory()),
+            |extension| extension.inventory(),
+        )
     }
 
     pub fn incidents(&self) -> &Arc<dyn rtdb_observe::IncidentSink> {
@@ -331,6 +339,7 @@ impl DatabaseOpener {
         rtdb_fold_persisted::ledger::retirement::check_erase_retirement(self.reclaim.retires_erase_ledger())?;
         let founder = lineage_secrets::lineage_of(self.store.as_ref(), db_id).await?;
         let options = WriterOptions {
+            head_extension: self.ports.head_extension,
             database: db_id,
             monotonic: Arc::clone(&self.settings.monotonic),
             wall: Arc::clone(&self.settings.wall),

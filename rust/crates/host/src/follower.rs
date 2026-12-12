@@ -222,7 +222,7 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
         MemberRole::Follower {
             addr: addr.clone(),
             cache,
-            schemas: rtdb_fold_persisted::catalog::roots::host_inventory().advertised(),
+            schemas: runtime.schemas()?.advertised(),
             draining: false,
         },
         MembershipConfig::new(member_ttl, MEMBER_DISPLACED_PARK)?,

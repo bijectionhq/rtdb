@@ -82,6 +82,7 @@ pub const DEFAULT_ERASE_LEDGER_BYTES: u64 = 64 << 20;
 pub const DEFAULT_ERASE_AUDIT_PAGES: usize = 16_384;
 
 pub struct WriterOptions {
+    pub head_extension: Option<&'static dyn rtdb_fold_persisted::HeadExtension>,
     pub monotonic: Arc<dyn rtdb_effects::Monotonic>,
     pub wall: Arc<dyn rtdb_effects::WallClock>,
     pub database: Uuid,
@@ -366,6 +367,7 @@ impl WriterCore {
             Arc::clone(options.token_key_service.service()), options.token_key_service.domain(), token_keys.clone(),
         ));
         let catalogs = Catalogs {
+            head_extension: options.head_extension,
             batch_times: Arc::new(ForkBatchTimes),
             monotonic: Arc::clone(&options.monotonic),
             store: Arc::clone(&store), cache: Arc::clone(&options.page_cache), memory: Arc::clone(&options.memory),

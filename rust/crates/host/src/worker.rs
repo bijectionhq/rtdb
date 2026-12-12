@@ -99,7 +99,7 @@ pub(crate) async fn start_worker(sections: WorkerSections, providers: WorkerProv
             addr,
             peer_cache,
             cache,
-            schemas: rtdb_fold_persisted::catalog::roots::host_inventory().advertised(),
+            schemas: crate::database_runtime::install().schemas()?.advertised(),
             draining: false,
         },
         MembershipConfig::new(member_ttl, Duration::from_secs(5))?,
