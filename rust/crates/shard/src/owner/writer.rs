@@ -397,8 +397,14 @@ impl ShardWriter {
                 self.note_frame(frame.version, frame.lsn);
                 continue;
             }
-            if let Record::Shard(ShardRecord::Adopted { place, .. }) = &frame.record {
-                self.note_adopted(Version(*place));
+            if let Record::Shard(ShardRecord::Adopted { place, root, giver_cover, .. }) = &frame.record {
+                self.fold_merge_cover(frame.version, giver_cover.as_ref())?;
+                if root.is_some() && !self.composed(Version(*place)) {
+                    self.adopted.insert(Version(*place));
+                    self.owed_compositions.insert(Version(*place), frame.version);
+                } else {
+                    self.note_adopted(Version(*place));
+                }
                 // The cells it holds changed: its expiry timer reads its index's minimum again (SHARD-v2 R69).
                 self.reopen_row_expiry();
             }
@@ -1181,8 +1187,14 @@ impl ShardWriter {
                 self.note_frame(frame.version, frame.lsn);
                 continue;
             }
-            if let Record::Shard(ShardRecord::Adopted { place, .. }) = &frame.record {
-                self.note_adopted(Version(*place));
+            if let Record::Shard(ShardRecord::Adopted { place, root, giver_cover, .. }) = &frame.record {
+                self.fold_merge_cover(frame.version, giver_cover.as_ref())?;
+                if root.is_some() && !self.composed(Version(*place)) {
+                    self.adopted.insert(Version(*place));
+                    self.owed_compositions.insert(Version(*place), frame.version);
+                } else {
+                    self.note_adopted(Version(*place));
+                }
                 // The cells it holds changed: its expiry timer reads its index's minimum again (SHARD-v2 R69).
                 self.reopen_row_expiry();
             }

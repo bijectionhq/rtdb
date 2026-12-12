@@ -2469,3 +2469,9 @@ entity PendingOwnerHistoryHold {
 -- It joins the giver contributions in the recorded giver order and installs them once at the Place version.
 -- Replay opens the same sealed roots and uses the same boundary.
 -- The giver retains its own register.
+
+-- R123 §10.x.1: an ordinary split copies the giver's as-of-Place cover into the new owner's checkpoint before Adopted.
+-- An ordinary merge reads the named giver root and folds the suffix through the giver's installed end.
+-- Adopted records the final giver cover only for an enrolled giver and joins it into the receiver exactly once at Adopted.
+-- Copied row frames remain capped at Place and do not replay the giver's stamp into the receiver at the original write version.
+-- The giver keeps its own register until its stream is retired.

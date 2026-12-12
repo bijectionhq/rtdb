@@ -11250,7 +11250,7 @@ class ShellTests(unittest.TestCase):
         for shell, law, original, mutants in (
             ("shard-kept-totals",
              "a split's receiver carries the moved places' kept totals from the giver's head before its Adopted (SHARD-v2 ix-guard, R28, V8)",
-             "    Ok(carried || clearance || staged)", ("    Ok(clearance || staged)", "    Ok(carried || clearance)")),
+             "    Ok(cover || carried || clearance || staged)", ("    Ok(clearance || staged)", "    Ok(carried || clearance)")),
             ("shard-kept-totals",
              "a split's receiver carries the moved places' kept totals from the giver's head before its Adopted (SHARD-v2 ix-guard, R28, V8)",
              staged_split, ("let staged = return Ok(false);", "let staged = false;")),
@@ -28774,6 +28774,25 @@ class ShellTests(unittest.TestCase):
              "join_edep_cover_at(place, &carried,", ("join_edep_cover_at(Version(place.0 + 1), &carried,",)),
         ):
             self.check_rejected_replacements("edep-flushed-place", law, original, mutants)
+
+    def test_r123_ordinary_handoff_mutants(self):
+        for law, original, mutants in (
+            ('RG-merge carries the giver register at its installed end',
+             'self.census.meta.index().edep_cover_at(Version(u64::MAX))', ('self.census.meta.index().edep_cover_at(self.root.frontier)',)),
+            ('RG-merge replays the taken-over giver through its end',
+             'let followed = home_writer.fold_merge_giver_end(home_log, log.as_ref(), giver, &listed).await?;', ('let followed = heads.durable_head(giver).await?.head;',)),
+            ('RG-merge replays the suffix above the named root through the end',
+             'self.head(), home_log, log, giver, root, Version(u64::MAX),', ('self.head(), home_log, log, giver, root, root.frontier,',)),
+            ('RG-merge folds every suffix frame over the named root',
+             'fold_exact(&mut state, buffers, &frames, &globals, through, shard).await?;', ('fold_exact(&mut state, buffers, &[], &globals, through, shard).await?;',)),
+            ('PO-1 unenrolled owner checkpoints omit the register',
+             'if !self.edep_cover.is_empty() {', ('if true {',)),
+            ('RG-merge replay joins the same saved cover at Adopted after the copied rows',
+             'self.fold_adopted(Version(*place), *from, root.is_some(), tail).await?;\n                    self.transactions.fold_control(|head| head.with_merge_edep_cover(frame_version, giver_cover.as_ref()))?;', ('self.fold_adopted(Version(*place), *from, root.is_some(), tail).await?;',)),
+            ("CO-CARRY a split checkpoints the giver's cut at Place before adoption",
+             'let cover = receiver.carry_split_edep_cover(giver_head, handoff.place)?;', ('let cover = false;',)),
+        ):
+            self.check_rejected_replacements("edep-merge-final-register", law, original, mutants)
 
     def test_owner_edep_binds_strict_increases_reads_and_restore(self):
         for law, original, mutant in (

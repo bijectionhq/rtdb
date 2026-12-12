@@ -1459,7 +1459,7 @@ mod tests {
     #[test]
     fn an_adopted_tail_is_classified_unmasking_committing_beyond_erasure_and_gating_no_grant() {
         use rtdb_format::log_record::shard::{AdoptedTail, ShardId};
-        let adopted = entry_of(Record::Shard(ShardRecord::Adopted { place: 4, from: ShardId(1), root: None, tail: AdoptedTail::Reference { first: 2, last: 3 } }));
+        let adopted = entry_of(Record::Shard(ShardRecord::Adopted { place: 4, from: ShardId(1), root: None, giver_cover: None, tail: AdoptedTail::Reference { first: 2, last: 3 } }));
         assert!(!masking(&adopted.record).unwrap());
         assert!(commits_beyond_erasure(&adopted).unwrap());
         assert!(!gates_shard_grants(&adopted).unwrap());

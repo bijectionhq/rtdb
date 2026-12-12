@@ -79,7 +79,7 @@
         "rust/crates/shard/src/multi/own/own_log.rs"
       ],
       "require": {
-        "a split's receiver carries the moved places' kept totals from the giver's head before its Adopted (SHARD-v2 ix-guard, R28, V8)": "let carried = receiver\\.carry_kept_totals\\(giver_head, handoff\\.place, &handoff\\.places\\)\\?;\\s*let clearance = receiver\\.restore_received_clearance\\(handoff\\.place\\)\\.await\\?;\\s*(?://[^\\n]*\\s*)*let staged = receiver\\.carry_staged_parts\\(giver_head, handoff\\.place, &handoff\\.places\\)\\.await\\?;\\s*Ok\\(carried \\|\\| clearance \\|\\| staged\\)",
+        "a split's receiver carries the moved places' kept totals from the giver's head before its Adopted (SHARD-v2 ix-guard, R28, V8)": "let carried = receiver\\.carry_kept_totals\\(giver_head, handoff\\.place, &handoff\\.places\\)\\?;\\s*let clearance = receiver\\.restore_received_clearance\\(handoff\\.place\\)\\.await\\?;\\s*(?://[^\\n]*\\s*)*let staged = receiver\\.carry_staged_parts\\(giver_head, handoff\\.place, &handoff\\.places\\)\\.await\\?;\\s*Ok\\(cover \\|\\| carried \\|\\| clearance \\|\\| staged\\)",
         "a merge into home publishes the carries it folded before it appends its Adopted (SHARD-v2 ix-guard, R28, V8)": "let carried = home_writer\\.carry_kept_totals\\(giver\\.head\\(\\), handoff\\.place, &handoff\\.places\\)\\?;\\s*let carried = home_writer\\.carry_staged_parts\\(giver\\.head\\(\\), handoff\\.place, &handoff\\.places\\)\\.await\\? \\|\\| carried;\\s*(?://[^\\n]*\\s*)*home_writer\\.publish_carries\\(flush, carried\\)\\.await\\?;\\s*(?://[^\\n]*\\s*)*if home\\.restoring_cut\\(\\)\\.is_some\\(\\) \\{[\\s\\S]*?home_writer\\.append_lost_merge_adopted\\([^;]*?\\}\\s*else\\s*\\{\\s*home_writer\\.append_merge_adopted\\("
       }
     },
@@ -88,7 +88,7 @@
         "rust/crates/shard/src/multi/remote/topology.rs"
       ],
       "require": {
-        "a merge driven from home publishes the carries it folded from the followed head before it appends its Adopted (SHARD-v2 ix-guard, R28, V8)": "let followed = heads\\.durable_head\\(giver\\)\\.await\\?\\.head;\\s*let carried = home_writer\\.carry_kept_totals\\(&followed, handoff\\.place, &handoff\\.places\\)\\?;\\s*let carried = home_writer\\.carry_staged_parts\\(&followed, handoff\\.place, &handoff\\.places\\)\\.await\\? \\|\\| carried;\\s*(?://[^\\n]*\\s*)*home_writer\\.publish_carries\\(flush, carried\\)\\.await\\?;\\s*(?://[^\\n]*\\s*)*adopted = home_writer\\.append_merge_adopted\\(",
+        "a merge driven from home publishes the carries it folded from the followed head before it appends its Adopted (SHARD-v2 ix-guard, R28, V8)": "let followed = home_writer\\.fold_merge_giver_end\\(home_log, log\\.as_ref\\(\\), giver, &listed\\)\\.await\\?;\\s*let carried = home_writer\\.carry_kept_totals\\(&followed, handoff\\.place, &handoff\\.places\\)\\?;\\s*let carried = home_writer\\.carry_staged_parts\\(&followed, handoff\\.place, &handoff\\.places\\)\\.await\\? \\|\\| carried;\\s*(?://[^\\n]*\\s*)*home_writer\\.publish_carries\\(flush, carried\\)\\.await\\?;\\s*(?://[^\\n]*\\s*)*adopted = home_writer\\.append_merge_adopted\\(",
         "a receiver on another node carries from the giver's head it is handed (SHARD-v2 ix-guard, R28, V8)": "adopt_tail\\(complete, home_log, giver_log, giver_head, handoff, receiver, frontier, unpublished, flush, &floors\\)"
       }
     },

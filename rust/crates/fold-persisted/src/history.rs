@@ -755,7 +755,7 @@ impl IndexHead {
         Ok(sections)
     }
 
-    fn restore_snapshots(snapshots: &Entry, inventory: &SchemaInventory) -> Result<Self> {
+    fn restore_snapshots(snapshots: &Entry, inventory: &SchemaInventory, owner_frontier: Version) -> Result<Self> {
         let name = <AdmittedSchemas as Register<SchemaInventory>>::SNAPSHOT;
         let admitted_snapshot = snapshots.section(name).ok_or_else(|| invalid("The admitted-schema snapshot is absent"))?;
         // The admitted schemas first: a head admitting a schema this build cannot read is refused as behind it, before
@@ -825,7 +825,7 @@ impl IndexHead {
         if !edep_cover.is_empty() {
             require_admitted_family::<EdepRegister>(&admitted)?;
             require_admitted_family::<EdepCoverSection>(&admitted)?;
-            edep_cover.require_through(cut.basis.version().max(placement_version))?;
+            edep_cover.require_through(cut.basis.version().max(placement_version).max(owner_frontier))?;
         }
         let mut definitions: Definitions = snapshot(snapshots)?;
         if let Some(sliced) = snapshots.decode_section::<SlicedDefinitionsSnapshot>()? {
@@ -1268,6 +1268,10 @@ impl<R: RegisterSet<IndexHead>> Head<R> {
 
     /// The head whose cut and registers `snapshots` record.
     pub fn restore(snapshots: &Entry, inventory: &SchemaInventory) -> Result<Self> {
+        Self::restore_through(snapshots, inventory, Version(0))
+    }
+
+    pub(crate) fn restore_through(snapshots: &Entry, inventory: &SchemaInventory, owner_frontier: Version) -> Result<Self> {
         Self::validate_claims()?;
         let rest_families = R::snapshot_families()?;
         for section in snapshots.sections() {
@@ -1275,7 +1279,7 @@ impl<R: RegisterSet<IndexHead>> Head<R> {
                 return Err(invalid(format!("Unclaimed register snapshot {}", section.family())));
             }
         }
-        let index = Arc::new(IndexHead::restore_snapshots(snapshots, inventory)?);
+        let index = Arc::new(IndexHead::restore_snapshots(snapshots, inventory, owner_frontier)?);
         let rest = R::restore(snapshots, &index)?;
         Ok(Self { index, rest })
     }

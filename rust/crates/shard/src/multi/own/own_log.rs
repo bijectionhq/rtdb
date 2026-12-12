@@ -1047,11 +1047,12 @@ async fn stage_received(
     }
     // So do its kept-total carries, read from the giver's head, root and tail, never from the tail alone: an erase the
     // giver's log was trimmed past leaves no frame to replay (SHARD-v2 ix-guard, R28).
+    let cover = receiver.carry_split_edep_cover(giver_head, handoff.place)?;
     let carried = receiver.carry_kept_totals(giver_head, handoff.place, &handoff.places)?;
     let clearance = receiver.restore_received_clearance(handoff.place).await?;
     // And its staged publication parts, by cell span, authenticated against the giver's sealed staging root (SHARD-v2 R37, R57 §7).
     let staged = receiver.carry_staged_parts(giver_head, handoff.place, &handoff.places).await?;
-    Ok(carried || clearance || staged)
+    Ok(cover || carried || clearance || staged)
 }
 
 /// `shard`'s committed frames in `(after, through]`, read from `log`, the log its stream lives in: its own database's,
@@ -1135,7 +1136,7 @@ pub(crate) fn merge_root<'a>(home: &Home, shard: ShardId, listed: Option<&'a Sha
 /// conditions, so the carries the giver handed home are durable in home's root before it goes.
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn finish_merge_own(
-    home: &Arc<Home>, port: &OwnLogPort, giver: ShardWriter, home_writer: &mut ShardWriter,
+    home: &Arc<Home>, port: &OwnLogPort, mut giver: ShardWriter, home_writer: &mut ShardWriter,
     giver_root: ShardRoot, unpublished: u64, handoff: crate::Handoff,
     flush: Option<&dyn ShardFlush>, arm: Option<&crate::multi::home::PlacementArm>,
 ) -> Result<Merged> {
@@ -1144,6 +1145,7 @@ pub(crate) async fn finish_merge_own(
         return Err(Anomaly::from_code(crate::errors::GIVER_INCOMPLETE,
             "The giver holds a version below the Place it has not written; merge once it is complete"));
     }
+    giver.catch_up().await?;
     let merge = MergeRoot { root: &giver_root, census: giver.head() };
     let adopted = if home_writer.adopted(handoff.place) {
         // A composition refused after the `Adopted` was durable is owed, and folds now (R60 P1 §3).

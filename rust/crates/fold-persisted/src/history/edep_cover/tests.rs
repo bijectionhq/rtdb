@@ -252,3 +252,38 @@ fn edep_cover_flushed_givers_join_at_place_and_leave_earlier_cuts_and_givers_int
     assert_eq!(joined.with_flushed_edep_cover(place, givers)?.index().edep_cover_at(place), Some(&expected));
     Ok(())
 }
+
+#[test]
+fn edep_ordinary_merge_joins_the_final_register_and_reopens_at_the_root_frontier() -> Result<()> {
+    use rtdb_value::{coord::{Cut, TimedCut}, timestamp::Timestamp};
+
+    let database = [1; 16];
+    let write = |head: &DbHead, version, stamp: &EdepCoverStamp| {
+        let at = TimedCut { basis: Cut::new(database, version), system_time: Timestamp(version as i64) };
+        head.advance(at)?.with_edep_cover_stamp(&EdepCoverSection(stamp.clone()))
+    };
+    let genesis = DbHead::genesis(database);
+    let at_root = stamp(&[entry("00", 2)]);
+    let suffix = stamp(&[entry("01", 3)]);
+    let own = stamp(&[entry("1", 4)]);
+    let root = write(&genesis, 2, &at_root)?;
+    let giver = write(&root, 4, &suffix)?;
+    let receiver = write(&genesis, 5, &own)?;
+    let end = giver.index().edep_cover_at(Version(4)).unwrap();
+    let framed = Framed::encode(&EdepCoverSection(end.clone()))?.into_untyped();
+    let adopted = Version(6);
+    let merged = receiver.with_merge_edep_cover(adopted, Some(&framed))?;
+    let expected = own.join(end)?;
+    assert_eq!(merged.index().edep_cover_at(Version(5)), Some(&own));
+    assert_eq!(merged.index().edep_cover_at(adopted), Some(&expected));
+    assert!(at_root.covered_by(&expected) && suffix.covered_by(&expected));
+    assert_eq!(merged.with_merge_edep_cover(adopted, Some(&framed))?.index().edep_cover_at(adopted), Some(&expected));
+    let snapshots = merged.snapshots()?;
+    let inventory = crate::catalog::roots::host_inventory();
+    assert!(DbHead::restore_through(&snapshots, &inventory, Version(5)).is_err());
+    let reopened = DbHead::restore_through(&snapshots, &inventory, adopted)?;
+    assert_eq!(reopened.index().edep_cover_at(adopted), Some(&expected));
+    let unstamped = genesis.with_merge_edep_cover(adopted, None)?;
+    assert_eq!(unstamped.snapshots()?.encode()?, genesis.snapshots()?.encode()?);
+    Ok(())
+}

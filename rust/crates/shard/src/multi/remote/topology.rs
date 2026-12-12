@@ -339,8 +339,8 @@ pub async fn merge_remote(
             home_writer.apply_tail(&frames, Vec::new(), handoff.place, &handoff.places).await?;
             // The giver's deadline slots come back with its places, before home adopts them (SHARD-v2 R12, V8).
             home_writer.carry_slots(log.as_ref(), handoff.place, &handoff.places).await?;
-            // The giver's head, read as a follower reads it, holds its carries whether or not its log still holds the erase.
-            let followed = heads.durable_head(giver).await?.head;
+            // Replay every frame over the named root at the end the takeover installed.
+            let followed = home_writer.fold_merge_giver_end(home_log, log.as_ref(), giver, &listed).await?;
             let carried = home_writer.carry_kept_totals(&followed, handoff.place, &handoff.places)?;
             let carried = home_writer.carry_staged_parts(&followed, handoff.place, &handoff.places).await? || carried;
             // The carries reach home's root, published, before the `Adopted` that a replay would otherwise find without them.

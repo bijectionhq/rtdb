@@ -96,7 +96,7 @@
         "rust/crates/shard/src/multi/own/own_log.rs"
       ],
       "require": {
-        "a receiver without the live carry rebuilds from signed sections before publishing the adoption (R85)": "let carried = receiver\\.carry_kept_totals\\(giver_head, handoff\\.place, &handoff\\.places\\)\\?;\\s*let clearance = receiver\\.restore_received_clearance\\(handoff\\.place\\)\\.await\\?;[\\s\\S]*?Ok\\(carried \\|\\| clearance \\|\\| staged\\)"
+        "a receiver without the live carry rebuilds from signed sections before publishing the adoption (R85)": "let carried = receiver\\.carry_kept_totals\\(giver_head, handoff\\.place, &handoff\\.places\\)\\?;\\s*let clearance = receiver\\.restore_received_clearance\\(handoff\\.place\\)\\.await\\?;[\\s\\S]*?Ok\\(cover \\|\\| carried \\|\\| clearance \\|\\| staged\\)"
       }
     },
     {

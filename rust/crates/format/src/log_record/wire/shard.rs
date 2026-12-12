@@ -388,10 +388,26 @@ struct WireSection {
     body: Vec<u8>,
 }
 
+impl From<&Framed> for WireSection {
+    fn from(section: &Framed) -> Self {
+        Self { family: section.family().to_owned(), schema: section.schema().0.to_vec(), body: section.bytes().to_vec() }
+    }
+}
+
+impl TryFrom<WireSection> for Framed {
+    type Error = Anomaly;
+
+    fn try_from(section: WireSection) -> Result<Self> {
+        if section.family.is_empty() {
+            return Err(invalid("A framed section has a nonempty family"));
+        }
+        let id = section.schema.try_into().map_err(|_| invalid("A framed section names a 32-byte schema"))?;
+        Ok(Self::from_parts(section.family, SchemaId(id), section.body))
+    }
+}
+
 fn wire_sections(sections: &[Framed]) -> Vec<WireSection> {
-    sections.iter().map(|section| WireSection {
-        family: section.family().to_owned(), schema: section.schema().0.to_vec(), body: section.bytes().to_vec(),
-    }).collect()
+    sections.iter().map(WireSection::from).collect()
 }
 
 fn read_sections(payload: &[u8], sections: Vec<WireSection>) -> Result<Vec<Framed>> {
@@ -548,6 +564,8 @@ pub(super) struct Adopted {
     root: Option<Vec<u8>>,
     #[prost(oneof = "WireAdoptedTail", tags = "4, 5, 6")]
     tail: Option<WireAdoptedTail>,
+    #[prost(message, optional, tag = "7")]
+    giver_cover: Option<WireSection>,
 }
 
 #[derive(Oneof)]
@@ -788,14 +806,20 @@ pub(super) fn encode(record: &ShardRecord) -> Result<Kind> {
         ShardRecord::AdoptedRoots { place, givers } => Kind::AdoptedRoots(AdoptedRoots {
             place: *place, givers: givers.iter().map(wire_flushed_giver).collect(),
         }),
-        ShardRecord::Adopted { place, from, root, tail } => Kind::Adopted(Adopted {
-            place: *place, from: from.0, root: root.map(|root| root.to_vec()),
-            tail: Some(match tail {
-                AdoptedTail::Reference { first, last } => WireAdoptedTail::Reference(TailReference { first: *first, last: *last }),
-                AdoptedTail::Copied(frames) => WireAdoptedTail::Copied(CopiedTail { frames: frames.clone() }),
-                AdoptedTail::Lost => WireAdoptedTail::Lost(Empty {}),
-            }),
-        }),
+        ShardRecord::Adopted { place, from, root, tail, giver_cover } => {
+            if root.is_none() && giver_cover.is_some() {
+                return Err(invalid("A final giver cover requires a merge root"));
+            }
+            Kind::Adopted(Adopted {
+                place: *place, from: from.0, root: root.map(|root| root.to_vec()),
+                giver_cover: giver_cover.as_ref().map(WireSection::from),
+                tail: Some(match tail {
+                    AdoptedTail::Reference { first, last } => WireAdoptedTail::Reference(TailReference { first: *first, last: *last }),
+                    AdoptedTail::Copied(frames) => WireAdoptedTail::Copied(CopiedTail { frames: frames.clone() }),
+                    AdoptedTail::Lost => WireAdoptedTail::Lost(Empty {}),
+                }),
+            })
+        }
         ShardRecord::Adoption { place, shard } => Kind::Adoption(Adoption { place: *place, shard: shard.0 }),
         ShardRecord::Reservation { sequence, event } => Kind::Reservation(Reservation {
             sequence: *sequence,
@@ -1291,8 +1315,12 @@ pub(super) fn adopted_roots(record: AdoptedRoots) -> Result<ShardRecord> {
 }
 
 pub(super) fn adopted(adopted: Adopted) -> Result<ShardRecord> {
+    if adopted.root.is_none() && adopted.giver_cover.is_some() {
+        return Err(invalid("A final giver cover requires a merge root"));
+    }
     Ok(ShardRecord::Adopted {
         place: adopted.place, from: ShardId(adopted.from),
+        giver_cover: adopted.giver_cover.map(Framed::try_from).transpose()?,
         root: adopted.root.map(|root| root.try_into().map_err(|_| invalid("An adopted root digest has 32 bytes"))).transpose()?,
         tail: match adopted.tail.ok_or_else(|| invalid("An adoption carries its tail"))? {
             WireAdoptedTail::Reference(range) if range.first <= range.last =>

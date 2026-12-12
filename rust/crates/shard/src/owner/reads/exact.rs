@@ -102,6 +102,9 @@ pub async fn fold_exact(
             Record::Shard(ShardRecord::Place { .. } | ShardRecord::FlushedPlace { .. }) => {
                 fold_global(state, buffers, &GlobalRecord::record(frame.version, frame.record.clone()), own).await?;
             }
+            Record::Shard(ShardRecord::Adopted { giver_cover, .. }) => {
+                state.fold_control(|head| head.with_merge_edep_cover(frame.version, giver_cover.as_ref()))?;
+            }
             Record::Shard(ShardRecord::AdoptedRoots { place, givers }) => {
                 let composed = state.head().adopt_flushed_roots(Version(*place), frame.version, own, givers).await?;
                 state.rebase(composed)?;

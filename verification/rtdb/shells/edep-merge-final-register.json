@@ -1,0 +1,60 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/writer/adoption.rs"
+      ],
+      "require": {
+        "RG-merge carries the giver register at its installed end": "self\\.census\\.meta\\.index\\(\\)\\.edep_cover_at\\(Version\\(u64::MAX\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/remote/topology.rs"
+      ],
+      "require": {
+        "RG-merge replays the taken-over giver through its end": "let\\s*followed\\s*=\\s*home_writer\\.fold_merge_giver_end\\(home_log,\\s*log\\.as_ref\\(\\),\\s*giver,\\s*\\&listed\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/writer/adoption.rs"
+      ],
+      "require": {
+        "RG-merge replays the suffix above the named root through the end": "self\\.head\\(\\),\\s*home_log,\\s*log,\\s*giver,\\s*root,\\s*Version\\(u64::MAX\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/remote/peers.rs"
+      ],
+      "require": {
+        "RG-merge folds every suffix frame over the named root": "fold_exact\\(\\&mut\\s*state,\\s*buffers,\\s*\\&frames,\\s*\\&globals,\\s*through,\\s*shard\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history.rs"
+      ],
+      "require": {
+        "PO-1 unenrolled owner checkpoints omit the register": "if\\s*!self\\.edep_cover\\.is_empty\\(\\)\\s*\\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/replay.rs"
+      ],
+      "require": {
+        "RG-merge replay joins the same saved cover at Adopted after the copied rows": "self\\.fold_adopted\\(Version\\(\\*place\\),\\s*\\*from,\\s*root\\.is_some\\(\\),\\s*tail\\)\\.await\\?;\\s*\\s*\\s*\\s*\\s*\\s*\\s*\\s*\\s*\\s*\\s*\\s*\\s*\\s*\\s*\\s*\\s*\\s*\\s*\\s*\\s*self\\.transactions\\.fold_control\\(\\|head\\|\\s*head\\.with_merge_edep_cover\\(frame_version,\\s*giver_cover\\.as_ref\\(\\)\\)\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/own/own_log.rs"
+      ],
+      "require": {
+        "CO-CARRY a split checkpoints the giver's cut at Place before adoption": "let\\s*cover\\s*=\\s*receiver\\.carry_split_edep_cover\\(giver_head,\\s*handoff\\.place\\)\\?;"
+      }
+    }
+  ]
+}

@@ -5,7 +5,7 @@
         "rust/crates/shard/src/multi/home/loss.rs"
       ],
       "require": {
-        "home adopts a succeeded merge giver with an ordinary copied tail (R87 §2.7.4)": "loss\\.cut\\.is_some\\(\\) && state\\.meta\\.shard_placement\\(\\)\\.merged_stream\\(loss\\.successor\\)[\\s\\S]*?let record = Record::Shard\\(ShardRecord::Adopted \\{ place: place\\.0, from, root: Some\\(root\\), tail: AdoptedTail::Copied\\(copied\\) \\}\\);"
+        "home adopts a succeeded merge giver with an ordinary copied tail (R87 §2.7.4)": "loss\\.cut\\.is_some\\(\\) && state\\.meta\\.shard_placement\\(\\)\\.merged_stream\\(loss\\.successor\\)[\\s\\S]*?let record = Record::Shard\\(ShardRecord::Adopted \\{ place: place\\.0, from, root: Some\\(root\\), giver_cover, tail: AdoptedTail::Copied\\(copied\\) \\}\\);"
       },
       "forbid": {
         "the loss succession never folds escrow (R87 §2.7.4)": "\\b(?:fold_absent_owners|fold_blocks_of|fold_own_headroom|system_xact)\\s*\\("

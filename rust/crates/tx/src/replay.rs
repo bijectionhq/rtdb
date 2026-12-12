@@ -759,6 +759,7 @@ impl Committed {
             let TransactionRecord::Tx(tx) = record;
             let head = self.transactions.head().clone();
             crate::typed::bound_places::check_replay_bounds(&head, &tx)?;
+            let tx = tx.without_copied_edep_cover();
             let placement = head.meta.shard_placement().clone();
             let retained = tx.retaining_places_and_routers(&head, &crate::transact::OwnedBy { placement: &placement, shard: ShardId::HOME }, crate::typed::placer::declared_place)?;
             self.transactions.apply_prefetched(&self.buffers, at.0, TransactionRecord::Tx(retained)).await?;
@@ -1399,9 +1400,10 @@ impl Committed {
                 | ShardRecord::LossBatch { .. } | ShardRecord::LossOwnerDecided { .. })) => return Err(record.unsupported()),
             // The adopted frames are copied into the record (SHARD-v1 §9 step 2). A database of one stream never writes
             // one.
-            Record::Shard(ShardRecord::Adopted { place, from, root, tail }) => {
+            Record::Shard(ShardRecord::Adopted { place, from, root, tail, giver_cover }) => {
                 if self.sharded && !self.rooted(frame_version) {
                     self.fold_adopted(Version(*place), *from, root.is_some(), tail).await?;
+                    self.transactions.fold_control(|head| head.with_merge_edep_cover(frame_version, giver_cover.as_ref()))?;
                 }
             }
             // The cross-shard protocol (SHARD-v2 §4): the coordinator's `Xact` is the commit point and carries every

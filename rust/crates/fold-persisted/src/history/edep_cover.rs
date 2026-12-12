@@ -246,6 +246,20 @@ impl DbHead {
         Ok(next)
     }
 
+    /// Folds an ordinary merge's final giver register at its durable Adopted.
+    pub fn with_merge_edep_cover(&self, at: Version, section: Option<&rtdb_value::schema::Framed>) -> Result<Self> {
+        let Some(section) = section else { return Ok(self.clone()) };
+        let stamp: EdepCoverSection = section.decode()?;
+        let mut next = self.clone();
+        next.index_mut().join_edep_cover_at(at, &stamp.0, &crate::catalog::roots::host_inventory())?;
+        Ok(next)
+    }
+
+    /// Copies the giver's as-of-Place register to a newly split owner.
+    pub fn with_split_edep_cover(&self, giver: &IndexHead, place: Version) -> Result<Self> {
+        self.with_flushed_edep_cover(place, [giver])
+    }
+
     /// Folds the sealed giver stamps at their common Place before the receiver can write past it.
     pub(crate) fn with_flushed_edep_cover<'a>(
         &self, place: Version, givers: impl IntoIterator<Item = &'a IndexHead>,

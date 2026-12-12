@@ -490,6 +490,12 @@ impl ResolvedTransact {
     /// The client stamp at this transaction's owner, when the committed effects reach it.
     pub fn edep_stamp(&self) -> Option<u64> { self.metadata.edep_stamp().map(|stamp| stamp.0) }
 
+    /// A copied handoff replays the giver's rows. Its cover is folded once from the handoff's boundary.
+    pub fn without_copied_edep_cover(mut self) -> Self {
+        self.metadata.edep_cover = None;
+        self
+    }
+
     pub(super) fn check_edep_stamp(&self) -> Result<()> {
         if self.metadata.edep_cover.is_some()
             && (self.metadata.edep_stamp.is_some() || matches!(self.receipt.outcome, super::Outcome::Refused { .. })

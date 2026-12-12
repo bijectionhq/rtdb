@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use rtdb_format::log_record::{Record, shard::{AdoptedTail, PlaceRange, ShardId, ShardRecord}};
 
-use rtdb_value::schema::Schema;
-use rtdb_fold_persisted::{catalog::BoundedCatalog, head::HeadState, history::PlacedRange};
+use rtdb_value::schema::{Framed, Schema};
+use rtdb_fold_persisted::{catalog::BoundedCatalog, head::HeadState, history::{PlacedRange, edep_cover::EdepCoverSection}};
 use rtdb_tx::{system_time::TimeReq, transact::{OwnedBy, Owns, RowCell, TransactState, TransactionRecord}, typed::placer::Locator};
 use rtdb_value::{error::{Anomaly, Result}, id::Place, coord::Version, timestamp::Timestamp};
 
@@ -55,6 +55,14 @@ impl Owns for OwnedOrMoved<'_> {
 pub(crate) struct MergeRoot<'a> {
     pub(crate) root: &'a rtdb_fold_persisted::catalog::ShardRoot,
     pub(crate) census: &'a HeadState,
+}
+
+impl MergeRoot<'_> {
+    fn final_cover(&self) -> Result<Option<Framed>> {
+        self.census.meta.index().edep_cover_at(Version(u64::MAX)).map(|stamp| {
+            Ok(Framed::encode(&EdepCoverSection(stamp.clone()))?.into_untyped())
+        }).transpose()
+    }
 }
 
 /// How many snapshots of the giver's slots a handoff takes before it is refused retryably ([`ShardWriter::carry_slots`]).
@@ -121,6 +129,7 @@ impl ShardWriter {
                     rtdb_tx::typed::bound_places::check_replay_bounds(&head, &tx)?;
                     let placement = head.meta.shard_placement().clone();
                     let moved: Vec<PlacedRange> = moved.iter().map(PlacedRange::from).collect();
+                    let tx = tx.without_copied_edep_cover();
                     let owns = OwnedOrMoved { moved: &moved, owned: OwnedBy { placement: &placement, shard: self.shard } };
                     let record = TransactionRecord::Tx(tx.retaining_places_and_routers(&head, &owns, self.typed_places)?);
                     self.pipeline.durable_mut().apply_prefetched(&self.buffers, at.0, record).await?;
@@ -169,8 +178,7 @@ impl ShardWriter {
             if self.fold_flushed_adoption(frame).await? {
                 continue;
             }
-            if let Record::Shard(ShardRecord::Adopted { place, from, root, tail }) = &frame.record {
-                self.note_adopted(Version(*place));
+            if let Record::Shard(ShardRecord::Adopted { place, from, root, tail, giver_cover }) = &frame.record {
                 // The cells it holds changed: its expiry timer reads its index's minimum again (SHARD-v2 R69).
                 self.reopen_row_expiry();
                 if let AdoptedTail::Copied(copied) = tail {
@@ -181,6 +189,8 @@ impl ShardWriter {
                         }
                     }
                 }
+                self.fold_merge_cover(frame.version, giver_cover.as_ref())?;
+                self.note_adopted(Version(*place));
                 if *from != self.shard && root.is_none() {
                     self.restore_received_clearance(Version(*place)).await?;
                 }
@@ -249,6 +259,7 @@ impl ShardWriter {
         let head = self.pipeline.durable().head().clone();
         rtdb_tx::typed::bound_places::check_replay_bounds(&head, &tx)?;
         let placement = head.meta.shard_placement().clone();
+        let tx = tx.without_copied_edep_cover();
         let own = self.shard;
         let retained = tx.retaining_places_and_routers(&head, &OwnedBy { placement: &placement, shard: own }, self.typed_places)?;
         self.pipeline.durable_mut().apply_prefetched(&self.buffers, at.0, TransactionRecord::Tx(retained)).await?;
@@ -327,6 +338,18 @@ impl ShardWriter {
         self.append_adopted_composing(place, from, root, tail, None).await
     }
 
+    /// The giver's final fold over the root we name, through the end installed by takeover.
+    pub(crate) async fn fold_merge_giver_end(
+        &self, home_log: &dyn crate::multi::topology::StreamTail, log: &dyn HomeLog,
+        giver: ShardId, root: &rtdb_fold_persisted::catalog::ShardRoot,
+    ) -> Result<HeadState> {
+        let (head, _, _) = crate::multi::remote::peers::fold_participant(
+            self.head(), home_log, log, giver, root, Version(u64::MAX),
+            self.pipeline.durable().memory(), &self.buffers,
+        ).await?;
+        Ok(head)
+    }
+
     /// Appends a merge's `Adopted{place, from, root, tail}` into home, naming the giver's root `merge` holds, and composes
     /// the merge at the record's version before any reader of the moved cells at or above the `Place` is released (SHARD-v2
     /// R60 P1 §3): home's head never serves them uncomposed. Once the record is durable it is never appended again; a
@@ -340,8 +363,10 @@ impl ShardWriter {
     pub(crate) async fn append_lost_merge_adopted(
         &mut self, home: &Arc<crate::Home>, place: Version, from: ShardId, merge: &MergeRoot<'_>, copied: Vec<Vec<u8>>,
     ) -> Result<Bound> {
+        let giver_cover = merge.final_cover()?;
         self.arm_folded_scope_jobs().await?;
-        let bound = home.adopt_lost_merge(from, place, merge.root.root.digest, copied).await?;
+        let bound = home.adopt_lost_merge(from, place, merge.root.root.digest, copied, giver_cover.clone()).await?;
+        self.fold_merge_cover(bound.through, giver_cover.as_ref())?;
         self.note_frame(bound.through, bound.lsn);
         self.adopted.insert(place);
         self.owed_compositions.insert(place, bound.through);
@@ -356,9 +381,11 @@ impl ShardWriter {
         if self.adopted(place) {
             return Ok(None);
         }
-        let record = Record::Shard(ShardRecord::Adopted { place: place.0, from, root, tail });
+        let giver_cover = merge.map(MergeRoot::final_cover).transpose()?.flatten();
+        let record = Record::Shard(ShardRecord::Adopted { place: place.0, from, root, tail, giver_cover: giver_cover.clone() });
         let bound = self.submit_adoption(record, None).await?;
         if let Some(bound) = &bound {
+            self.fold_merge_cover(bound.through, giver_cover.as_ref())?;
             self.note_frame(bound.through, bound.lsn);
             match merge {
                 Some(merge) => {
@@ -373,6 +400,21 @@ impl ShardWriter {
             self.reopen_row_expiry();
         }
         Ok(bound)
+    }
+
+    pub(crate) fn fold_merge_cover(&mut self, at: Version, giver_cover: Option<&Framed>) -> Result<()> {
+        self.pipeline.fold_control(|head| head.with_merge_edep_cover(at, giver_cover))?;
+        Ok(())
+    }
+
+    pub(crate) fn carry_split_edep_cover(&mut self, giver: &HeadState, place: Version) -> Result<bool> {
+        if giver.meta.index().edep_cover_at(place).is_none() {
+            return Ok(false);
+        }
+        let head = self.head().clone();
+        let carried = head.meta.with_split_edep_cover(giver.meta.index(), place)?;
+        self.rebase(head.with_meta(Arc::new(carried)))?;
+        Ok(true)
     }
 
     async fn submit_adoption(&mut self, record: Record, adopt_place: Option<Version>) -> Result<Option<Bound>> {

@@ -1140,7 +1140,7 @@ mod tests {
         assert_eq!(frames.iter().map(|frame| frame.version).collect::<Vec<_>>(), vec![Version(6)]);
         let tail = copied_within(&frames, 1 << 20).unwrap();
         assert!(matches!(&tail, AdoptedTail::Copied(copies) if copies.len() == 1));
-        let adopted = Record::Shard(ShardRecord::Adopted { place: 6, from: ShardId(1), root: None, tail });
+        let adopted = Record::Shard(ShardRecord::Adopted { place: 6, from: ShardId(1), root: None, giver_cover: None, tail });
         let coordinates = FrameCoordinates {
             stream: FrameStream::Shard { shard: NonZeroU32::new(2).unwrap(), epoch: 1, home_epoch: 1 },
             ..coordinates

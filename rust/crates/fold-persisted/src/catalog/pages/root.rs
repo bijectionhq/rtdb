@@ -252,7 +252,9 @@ impl RootImage {
             return Err(corrupt("A root image keeps a register snapshot on the wrong page"));
         }
         let snapshots = Entry::new(valueless.sections().iter().chain(named.sections()).cloned().collect())?;
-        let mut head = DbHead::restore(&snapshots, &crate::catalog::roots::host_inventory())?;
+        let mut head = DbHead::restore_through(
+            &snapshots, &crate::catalog::roots::host_inventory(), self.fold.frontier.unwrap_or(self.at),
+        )?;
         head.census_fold_mut().install_rows(self.census.rows().clone())?;
         if !self.anchors.table.is_empty() {
             let anchors = self.anchors.table.rows();

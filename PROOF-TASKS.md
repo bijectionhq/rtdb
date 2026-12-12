@@ -5876,3 +5876,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
   Every sealed giver contributes its value as of the same version on both live adoption and replay.
 - maps-to: R123 §10.x Step 3, CO-CARRY, R5.5, `edep-flushed-place`
 - mutation-controls: Omit exact giver validation, read a later giver value, omit one giver, or join at a different version.
+
+### R123 ordinary merge final cover
+
+- status: todo
+- files: `rust/crates/shard/src/multi/remote/topology.rs`, `rust/crates/shard/src/multi/writer/adoption.rs`, `rust/crates/tx/src/replay.rs`, `rust/crates/fold-persisted/src/history/edep_cover.rs`
+- obligation: An ordinary split copies the giver's as-of-Place cover. An ordinary merge's Adopted joins the giver's final cover over the retained root and every stamp through the installed end. Checkpoint and replay preserve the same contribution and omit its section for an unenrolled owner.
+- maps-to: R123 §10.x.1, CO-CARRY, RG-merge, PO-1, `edep-merge-final-register`
+- mutation-controls: Use the giver's Place or root cut as the final end, skip the suffix, reapply copied write stamps to the receiver, or eagerly write the section in an unenrolled root.

@@ -349,7 +349,11 @@ pub enum ShardRecord {
     FlushedPlace { places: Vec<PlaceRange>, shard: ShardId, epoch: u64, givers: Vec<FlushedGiver> },
     /// The receiving shard takes over `from`'s unflushed tail for the places the `Place` at version `place` moved, and
     /// `root`, the top-page digest of `from`'s catalog root, on a merge. Idempotent, keyed by `place`.
-    Adopted { place: u64, from: ShardId, root: Option<[u8; 32]>, tail: AdoptedTail },
+    Adopted {
+        place: u64, from: ShardId, root: Option<[u8; 32]>, tail: AdoptedTail,
+        /// R123: a merge's final giver register from its installed end, absent for an unenrolled giver.
+        giver_cover: Option<rtdb_value::schema::Framed>,
+    },
     /// One by-reference adoption of every share named by the closing Place, without a replay tail.
     AdoptedRoots { place: u64, givers: Vec<FlushedGiver> },
     /// Stage 2: home is about to create `shard`'s own database `database`. The first `Prepare` of a database is its first
