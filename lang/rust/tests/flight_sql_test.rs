@@ -6,10 +6,16 @@ use arrow_array::cast::AsArray;
 use arrow_array::types::Int64Type;
 use arrow_array::{ArrayRef, Int64Array, RecordBatch, StringArray};
 use std::env;
-use std::sync::Arc;
+use std::sync::{Arc, atomic::{AtomicUsize, Ordering}};
 use uuid::Uuid;
 
-fn connect(db_name: &str) -> Result<ManagedConnection> {
+fn connect() -> Result<ManagedConnection> {
+    static NEXT_DATABASE: AtomicUsize = AtomicUsize::new(1);
+    let db_name = if env::var("RTDB_ACCEPTANCE_ISOLATION").as_deref() == Ok("1") {
+        format!("rtdb_case_{}", NEXT_DATABASE.fetch_add(1, Ordering::Relaxed))
+    } else {
+        Uuid::new_v4().to_string()
+    };
     let host = env::var("FLIGHT_SQL_HOST").unwrap_or_else(|_| "localhost".to_string());
     let port = env::var("FLIGHT_SQL_PORT").unwrap_or_else(|_| "3000".to_string());
 
@@ -18,7 +24,7 @@ fn connect(db_name: &str) -> Result<ManagedConnection> {
         (OptionDatabase::Uri, OptionValue::String(format!("grpc://{host}:{port}"))),
         (
             OptionDatabase::Other("adbc.flight.sql.rpc.call_header.x-rtdb-database".to_string()),
-            OptionValue::String(db_name.to_string()),
+            OptionValue::String(db_name),
         ),
     ])?;
 
@@ -27,7 +33,7 @@ fn connect(db_name: &str) -> Result<ManagedConnection> {
 
 #[test]
 fn test_ingest_creates_a_table_on_a_fresh_database() -> Result<()> {
-    let mut conn = connect(&Uuid::new_v4().to_string())?;
+    let mut conn = connect()?;
 
     let mut ingest = conn.new_statement()?;
     ingest.set_option(OptionStatement::TargetTable, OptionValue::String("foo".to_string()))?;
@@ -58,7 +64,7 @@ fn test_ingest_creates_a_table_on_a_fresh_database() -> Result<()> {
 
 #[test]
 fn test_an_ad_hoc_insert_sent_as_a_query_lands() -> Result<()> {
-    let mut conn = connect(&Uuid::new_v4().to_string())?;
+    let mut conn = connect()?;
 
     let mut insert = conn.new_statement()?;
     insert.set_sql_query("INSERT INTO foo (_id, v) VALUES (1, 'a')")?;

@@ -1,5 +1,5 @@
 import os
-import uuid
+from fixture_database import fresh_database
 
 import adbc_driver_flightsql.dbapi as flightsql
 import pyarrow as pa
@@ -15,7 +15,7 @@ def connect(db_name, **db_kwargs):
 
 
 def test_ingest_creates_a_table_on_a_fresh_database():
-    with connect(str(uuid.uuid4())) as conn, conn.cursor() as cur:
+    with connect(fresh_database()) as conn, conn.cursor() as cur:
         cur.adbc_ingest('foo', pa.table({'_id': [1, 2], 'v': ['a', 'b']}), mode='create_append')
         conn.commit()
 
@@ -24,7 +24,7 @@ def test_ingest_creates_a_table_on_a_fresh_database():
 
 
 def test_executemany_of_a_parameterised_insert_lands():
-    with connect(str(uuid.uuid4())) as conn, conn.cursor() as cur:
+    with connect(fresh_database()) as conn, conn.cursor() as cur:
         cur.executemany('INSERT INTO foo (_id, v) VALUES (?, ?)', [(1, 'a'), (2, 'b')])
         conn.commit()
 
@@ -33,7 +33,7 @@ def test_executemany_of_a_parameterised_insert_lands():
 
 
 def test_execute_of_a_literal_insert_lands():
-    with connect(str(uuid.uuid4())) as conn, conn.cursor() as cur:
+    with connect(fresh_database()) as conn, conn.cursor() as cur:
         cur.execute("INSERT INTO foo (_id, v) VALUES (1, 'a')")
         conn.commit()
 
@@ -42,7 +42,7 @@ def test_execute_of_a_literal_insert_lands():
 
 
 def test_execute_of_a_parameterised_insert_lands():
-    with connect(str(uuid.uuid4())) as conn, conn.cursor() as cur:
+    with connect(fresh_database()) as conn, conn.cursor() as cur:
         cur.execute('INSERT INTO foo (_id, v) VALUES (?, ?)', (1, 'a'))
         conn.commit()
 
@@ -51,7 +51,7 @@ def test_execute_of_a_parameterised_insert_lands():
 
 
 def test_execute_of_set_time_zone_takes_effect():
-    with connect(str(uuid.uuid4()), **{'adbc.flight.sql.rpc.with_cookie_middleware': 'true'}) as conn, \
+    with connect(fresh_database(), **{'adbc.flight.sql.rpc.with_cookie_middleware': 'true'}) as conn, \
             conn.cursor() as cur:
         cur.execute("SET TIME ZONE 'Europe/London'")
         cur.execute('SHOW TIME ZONE')

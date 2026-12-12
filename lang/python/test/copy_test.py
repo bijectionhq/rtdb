@@ -3,13 +3,13 @@ import json
 import os
 import pyarrow as pa
 import pytest
-import uuid
+from fixture_database import fresh_database
 import io
 import transit.writer as writer
 
 def conn_params():
     return {
-        'dbname': str(uuid.uuid4()),
+        'dbname': fresh_database(),
         'host': os.getenv('PG_HOST') or 'localhost',
         'port': os.getenv('PG_PORT') or 5439
     }

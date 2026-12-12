@@ -1,21 +1,16 @@
 import psycopg as pg
-from itertools import count
 import os
 import pytest
-import uuid
+from fixture_database import fresh_database
 
 ## Useful links
 ## https://www.psycopg.org/psycopg3/docs/basic/params.html
 ## https://www.psycopg.org/psycopg3/docs/api/types.html
 ## https://www.psycopg.org/psycopg3/docs/advanced/adapt.html
 
-fixture_databases = count(1)
-
 def conn_params():
-    database = (f'rtdb_case_{next(fixture_databases)}'
-                if os.getenv('RTDB_ACCEPTANCE_ISOLATION') == '1' else str(uuid.uuid4()))
     return {
-        'dbname': database,
+        'dbname': fresh_database(),
         'host': os.getenv('PG_HOST') or 'localhost',
         'port': os.getenv('PG_PORT') or 5439,
         'user': os.getenv('PG_USER') or 'rtdb',

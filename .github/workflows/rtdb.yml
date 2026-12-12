@@ -87,7 +87,7 @@ jobs:
           cargo +1.94.1 test --locked -p rtdb-host --features hosted --test sim --test cell_media
 
   acceptance:
-    name: PostgreSQL acceptance (${{ matrix.case }})
+    name: Driver acceptance (${{ matrix.case }})
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -97,11 +97,15 @@ jobs:
           - { driver: js, case: client/js/wire-contract, databases: 0 }
           - { driver: js, case: client/js/test, databases: 16 }
           - { driver: js, case: client/js/docs, databases: 8 }
+          - { driver: js, case: client/js/copy, databases: 8 }
           - { driver: js, case: client/js/iso-ts-3685, databases: 0 }
           - { driver: python, case: client/python/psycopg, databases: 8 }
+          - { driver: python, case: client/python/copy, databases: 8 }
+          - { driver: python, case: client/python/adbc-flightsql, databases: 8, fixture: flight }
           - { driver: dotnet, case: client/dotnet/efcore-and-npgsql, databases: 32 }
           - { driver: elixir, case: client/elixir/postgrex, databases: 0 }
-          - { driver: rust, case: client/rust/pgwire, databases: 8 }
+          - { driver: rust, case: client/rust/pgwire, databases: 8, target: integration_test }
+          - { driver: rust, case: client/rust/flight-sql, databases: 4, target: flight_sql_test, fixture: flight }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v5
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -109,7 +113,7 @@ jobs:
         with:
           node-version: '24'
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
-        if: matrix.driver == 'python'
+        if: matrix.driver == 'python' || matrix.fixture == 'flight'
         with:
           python-version: '3.12'
       - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
@@ -121,23 +125,34 @@ jobs:
         with:
           otp-version: '27'
           elixir-version: '1.18'
-      - name: Build the acceptance runner and PostgreSQL fixture
+      - name: Build the acceptance runner and fixture
+        env:
+          FIXTURE: ${{ matrix.fixture || 'pgwire' }}
         run: |
           rustup toolchain install 1.94.1 --profile minimal
           sudo apt-get update && sudo apt-get install -y protobuf-compiler
           cargo +1.94.1 build --locked -p rtdb-acceptance
-          cargo +1.94.1 build --locked -p rtdb-host --features hosted --example acceptance_pgwire
+          cargo +1.94.1 build --locked -p rtdb-host --features hosted --example "acceptance_${FIXTURE}"
       - name: Install JavaScript driver fixture dependencies
         if: matrix.driver == 'js'
         run: |
           npm install --global yarn@1.22.22
           yarn --cwd lang/js install --frozen-lockfile
       - name: Install Python driver fixture dependencies
-        if: matrix.driver == 'python'
+        if: matrix.driver == 'python' || matrix.fixture == 'flight'
         working-directory: lang/python
         run: |
           python -m pip install poetry==2.5.1
           poetry install
+      - name: Expose the pinned ADBC shared library to the Rust driver
+        if: matrix.target == 'flight_sql_test'
+        working-directory: lang/python
+        shell: bash
+        run: |
+          set -euo pipefail
+          library="$(find "$(poetry env info --path)" -name libadbc_driver_flightsql.so -print -quit)"
+          test -f "$library"
+          echo "LD_LIBRARY_PATH=$(dirname "$library")" >> "$GITHUB_ENV"
       - name: Restore .NET driver fixture dependencies
         if: matrix.driver == 'dotnet'
         working-directory: lang/dotnet
@@ -153,18 +168,21 @@ jobs:
       - name: Prepare the Rust driver fixture
         if: matrix.driver == 'rust'
         working-directory: lang/rust
-        run: cargo +1.94.1 test --test integration_test --no-run
+        env:
+          RUST_DRIVER_TARGET: ${{ matrix.target }}
+        run: cargo +1.94.1 test --test "$RUST_DRIVER_TARGET" --no-run
       - name: Run the driver contract against the fixture
         shell: bash
         env:
           ACCEPTANCE_CASE: ${{ matrix.case }}
+          FIXTURE: ${{ matrix.fixture || 'pgwire' }}
           ISOLATED_DATABASES: ${{ matrix.databases }}
           RUSTUP_TOOLCHAIN: '1.94.1'
           RTDB_ACCEPTANCE_ISOLATION: '1'
         run: |
           set -euo pipefail
-          ready="$RUNNER_TEMP/rtdb-pgwire-port"
-          target/debug/examples/acceptance_pgwire "$ready" "$ISOLATED_DATABASES" &
+          ready="$RUNNER_TEMP/rtdb-fixture-port"
+          "target/debug/examples/acceptance_${FIXTURE}" "$ready" "$ISOLATED_DATABASES" &
           fixture_pid=$!
           trap 'kill "$fixture_pid" 2>/dev/null || true; wait "$fixture_pid" || true' EXIT
           for _ in {1..600}; do
@@ -173,7 +191,12 @@ jobs:
             sleep 0.1
           done
           test -s "$ready"
-          PG_PORT="$(cat "$ready")" target/debug/rtdb-acceptance --run --case "$ACCEPTANCE_CASE"
+          if [[ "$FIXTURE" == flight ]]; then
+            export FLIGHT_SQL_PORT="$(cat "$ready")"
+          else
+            export PG_PORT="$(cat "$ready")"
+          fi
+          target/debug/rtdb-acceptance --run --case "$ACCEPTANCE_CASE"
 
   binary:
     name: Release binary
