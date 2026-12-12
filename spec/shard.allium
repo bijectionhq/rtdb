@@ -2026,6 +2026,8 @@ entity HolderTerminalAfterReopen {
 -- The candidate cut is the minimum of the recovered bound and the predecessors of the unsettled Xacts of the loss.
 -- A candidate below the fixed floor, or a joined restore time below its time, refuses loss-cut-below-floor.
 -- The loss preflight needs no time observation from the lost owner.
+-- R87 X.28 Z4. The CUT-C preflight at a resumed Home waits for each surviving owner's settled registration report.
+-- A durable FenceIntent for a lost owner satisfies the wait for that loss only.
 -- MOVED (holder-lost-mid-hold): the existing cut and post-snap refusal use the same unsettled bound extraction.
 
 -- R87 X.28 Z1. A restore in place and an exact rewind pause grants before waiting for keyed owner settlement.

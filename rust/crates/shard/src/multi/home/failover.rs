@@ -39,7 +39,7 @@ use rtdb_value::{error::{Anomaly, Result}, coord::Version, timestamp::Timestamp}
 
 use crate::{FrameBatch, ShardFrame};
 use super::super::xacts::XactEnd;
-use super::{Home, HomeResume, HomeState};
+use super::{Home, HomeResume, HomeState, ShardPlacement};
 
 /// The shards that write their own logs and have neither registered a resumed home's epoch nor been failed over.
 #[derive(Default)]
@@ -56,6 +56,13 @@ impl Registry {
 
     /// The shards that have not registered.
     pub(super) fn awaiting(&self) -> Vec<ShardId> { self.awaiting.iter().copied().collect() }
+
+    /// Only the owners of this loss, and only after their durable barriers, may fail to answer this round.
+    fn awaiting_loss(&self, lost: &BTreeSet<ShardId>, placement: &ShardPlacement) -> Option<ShardId> {
+        self.awaiting.iter().copied().find(|shard| {
+            !lost.contains(shard) || !placement.epoch(*shard).is_some_and(|epoch| placement.has_fence_intent(*shard, epoch))
+        })
+    }
 
     /// Records that `shard` registered. Returns whether it was awaited.
     pub(super) fn register(&mut self, shard: ShardId) -> bool { self.awaiting.remove(&shard) }
@@ -240,6 +247,35 @@ impl Home {
     /// The shards that have not registered this home's epoch, nor been failed over.
     pub fn unregistered(&self) -> Vec<ShardId> { self.lock().registry.awaiting() }
 
+    /// R87 Z4. Before a loss reads the CUT-C inputs, every surviving seat must have reported to this Home.
+    /// Ordinary grants still wait on the entire registration round.
+    #[allow(dead_code)] // Bound to the live CUT-C preflight with the hold reports.
+    pub(in crate::multi) async fn await_loss_registration(&self, lost: &BTreeSet<ShardId>, detection: Duration) -> Result<()> {
+        let awaiting = || {
+            let state = self.lock();
+            state.registry.awaiting_loss(lost, state.meta.shard_placement())
+        };
+        let mut changed = self.globals_committed.subscribe();
+        let wait = async {
+            while awaiting().is_some() {
+                if changed.changed().await.is_err() {
+                    return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER,
+                        "Home stopped while a loss waited for registration evidence"));
+                }
+            }
+            Ok(())
+        };
+        match tokio::time::timeout(detection, wait).await {
+            Ok(settled) => settled,
+            Err(_) => match awaiting() {
+                None => Ok(()),
+                Some(shard) => Err(Anomaly::from_code(crate::errors::OWNER_UNREACHABLE,
+                    "Loss preflight requires the owner's settled registration report")
+                    .with_context("shard", shard.0.into())),
+            },
+        }
+    }
+
     /// Waits at most `detection` for every shard to register this home's epoch (SHARD-v2 §7 step 4, after
     /// [`Home::beacon`]), and answers the shards that did not within it: the caller fails each over, whose successor
     /// registers ([`Home::successor_registered`]) before it accepts a grant. No grant is made meanwhile.
@@ -299,6 +335,48 @@ impl Home {
         }
         self.registered(shard);
         self.pushed.send_modify(|count| *count = count.wrapping_add(1));
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use logkeeper_contract::Lsn;
+    use rtdb_fold_persisted::history::DbHead;
+    use rtdb_format::log_record::shard::{PlaceRange, ShardRecord};
+    use rtdb_history::frame_header::FrameCoordinates;
+    use rtdb_value::coord::WriterEpoch;
+
+    #[tokio::test(start_paused = true)]
+    async fn r87_loss_registration_requires_each_survivor_but_not_the_barred_lost_owner() -> Result<()> {
+        let lost = ShardId(1);
+        let survivor = ShardId(2);
+        let mut meta = DbHead::genesis([1; 16]);
+        for shard in [lost, survivor] {
+            let database = uuid::Uuid::from_u128(u128::from(shard.0) + 1);
+            let at = u64::from(shard.0) * 3;
+            meta = meta.fold_shard_record(&ShardRecord::Prepare { shard, database }, at - 2)?
+                .fold_shard_record(&ShardRecord::Stream { shard, database }, at - 1)?
+                .fold_shard_record(&ShardRecord::Place {
+                    shard, epoch: 1, seat: None, places: vec![PlaceRange::of_cells(at, u128::from(at) + 1)],
+                }, at)?;
+        }
+        let log = Arc::new(crate::MemoryHomeLog::starting_at(Lsn(7)));
+        let home = Home::new(log, FrameCoordinates::default(), WriterEpoch(7), Version(6), meta);
+        home.lock().registry = Registry::seeded(BTreeSet::from([lost, survivor]));
+        let losing = BTreeSet::from([lost]);
+        let missing = |shard: ShardId, error: Anomaly| {
+            assert_eq!(error.code, crate::errors::OWNER_UNREACHABLE);
+            assert_eq!(error.context.get("shard"), Some(&shard.0.into()));
+        };
+        missing(lost, home.await_loss_registration(&losing, Duration::ZERO).await.unwrap_err());
+        home.bar_owner_epoch(lost, 1).await?;
+        missing(survivor, home.await_loss_registration(&losing, Duration::ZERO).await.unwrap_err());
+        missing(lost, home.await_loss_registration(&BTreeSet::new(), Duration::ZERO).await.unwrap_err());
+        home.registered(survivor);
+        home.await_loss_registration(&losing, Duration::ZERO).await?;
+        assert_eq!(home.unregistered(), [lost]);
         Ok(())
     }
 }

@@ -1,0 +1,19 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/shard/src/multi/home/failover.rs"],
+      "note": "R87 X.28 Z4 preflight admission round. The loss writer will bind the round to CUT-C evidence collection.",
+      "require": {
+        "Only owners of this loss with a durable current-epoch barrier are excused": "!lost\\.contains\\(shard\\) \\|\\| !placement\\.epoch\\(\\*shard\\)\\.is_some_and\\(\\|epoch\\| placement\\.has_fence_intent\\(\\*shard, epoch\\)\\)",
+        "The preflight admission round waits for surviving registration answers": "fn await_loss_registration\\([\\s\\S]*?state\\.registry\\.awaiting_loss\\(lost, state\\.meta\\.shard_placement\\(\\)\\)[\\s\\S]*?while awaiting\\(\\)\\.is_some\\(\\) \\{\\s*if changed\\.changed\\(\\)\\.await",
+        "Ordinary grants still wait for every registration answer": "fn holds\\(&self\\) -> bool \\{ !self\\.awaiting\\.is_empty\\(\\) \\}"
+      }
+    },
+    {
+      "paths": ["rust/crates/shard/src/multi/home/grants.rs"],
+      "require": {
+        "The ordinary grant path uses the full registration barrier": "if state\\.registry\\.holds\\(\\) \\{"
+      }
+    }
+  ]
+}

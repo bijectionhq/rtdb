@@ -27482,6 +27482,23 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_r87_loss_preflight_waits_for_survivor_reports(self):
+        shell = "loss-preflight-waits-survivor-registration"
+        for law, original, mutant in (
+            ("Only owners of this loss with a durable current-epoch barrier are excused",
+             "!lost.contains(shard) || !placement.epoch(*shard).is_some_and(|epoch| placement.has_fence_intent(*shard, epoch))",
+             "!placement.epoch(*shard).is_some_and(|epoch| placement.has_fence_intent(*shard, epoch))"),
+            ("Only owners of this loss with a durable current-epoch barrier are excused",
+             "!lost.contains(shard) || !placement.epoch(*shard).is_some_and(|epoch| placement.has_fence_intent(*shard, epoch))",
+             "!lost.contains(shard)"),
+            ("The preflight admission round waits for surviving registration answers",
+             "while awaiting().is_some() {", "while false {"),
+            ("Ordinary grants still wait for every registration answer",
+             "pub(super) fn holds(&self) -> bool { !self.awaiting.is_empty() }",
+             "pub(super) fn holds(&self) -> bool { false }"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (mutant,))
+
     def test_r87_floor_raise_normalises_over_persisted_batch_coordinates(self):
         shell = "floor-raise-normalised-over-batch-times"
         for law, original, mutants in (

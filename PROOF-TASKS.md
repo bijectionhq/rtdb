@@ -5098,3 +5098,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
   Prove the single-log watermark prevents crossing the first Place with the unplaced frame at that version.
 - maps-to: recovery boundary §2 MB1–MB7, SHARD-v2 §2 and §9, R79, R112 SF1, and the N = 1 bytes oracle.
 - mutation-controls: late single-log admission, omitted watermark, advisory placement hint, a later handoff, an undone predecessor, blanket historical refusal, ALL-only scope, an early Stream boundary, and a single-log page crossing the first Place.
+
+### R87 X.28 Z4 survivor registration before loss preflight
+
+- status: todo
+- files: `rust/crates/shard/src/multi/home/failover.rs`, `verification/tla/XactLossFloorBeforeSeal.tla`.
+- obligation: The loss-specific round requires every survivor's registration. Only an owner named for loss with a durable intent against its current epoch is exempt. The general grant barrier still waits for every owner. Connect the wait to CUT-C and check that registration exposes the settled holder report before removing a survivor.
+- maps-to: R87 X.28 Z4, X.26, X.5, V9′, `loss-preflight-waits-survivor-registration`.
+- mutation-controls: ReadBeforeSurvivor, excuse an owner outside this loss, excuse a lost owner before its barrier or relax the full grant barrier.
+- shell classifications: MOVED — none. LOST — none.
