@@ -2080,3 +2080,8 @@ verification/tla/XactCutoverScan.tla	-	tla	keep	r87-xact	X.11 scan-only share cl
 verification/tla/XactCutoverScan.cfg	-	tla	keep	r87-xact	X.11 cutover scan positive case	design	active
 verification/tla/XactCutoverScanErrorsCountAsInFlight.cfg	-	tla	keep	r87-xact	X.11 cutover scan ErrorsCountAsInFlight	design	active
 verification/tla/XactCutoverScanMissingHidesCorruption.cfg	-	tla	keep	r87-xact	X.11 cutover scan MissingHidesCorruption	design	active
+verification/tla/XactHeldRecovery.tla	-	tla	keep	r87-xact	X.4 passive Held recovery	design	active
+verification/tla/XactHeldRecovery.cfg	-	tla	keep	r87-xact	X.4 Held recovery positive case	design	active
+verification/tla/XactHeldRecoveryAcceptOtherTerminal.cfg	-	tla	keep	r87-xact	X.4 Held recovery AcceptOtherTerminal	design	active
+verification/tla/XactHeldRecoveryAcceptLaterFrontier.cfg	-	tla	keep	r87-xact	X.4 Held recovery AcceptLaterFrontier	design	active
+verification/tla/XactHeldRecoveryUndoByHeldSlot.cfg	-	tla	keep	r87-xact	X.4 Held recovery UndoByHeldSlot	design	active

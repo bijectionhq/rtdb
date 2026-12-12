@@ -25482,6 +25482,22 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_r87_recovers_an_unsettled_hold(self):
+        shell = "recovered-xact-hold"
+        for law, original, mutants in (
+            ("Recovery retains the original durable hold with its authenticated slot",
+             "held_at: frame.version", ("held_at: Version(frame.lsn.0)",)),
+            ("One owner stream holds at most one unresolved Held",
+             "if open.is_some() {", ("if false {",)),
+            ("Only a terminal of the same transaction at or above its slot clears the hold",
+             "open.filter(|hold| hold.v.0 == *v)", ("open",)),
+            ("Only a terminal of the same transaction at or above its slot clears the hold",
+             "if frame.version < hold.slots.terminal_at {", ("if false {",)),
+            ("Recovery consults durable undo by transaction version",
+             "interval.holds(*v)", ("interval.holds(frame.version.0)",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
     def test_r87_cutover_scan_classifies_kind_absent(self):
         shell = "cutover-scan-classifies-kind-absent"
         for law, original, mutants in (

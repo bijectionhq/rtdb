@@ -1,0 +1,27 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "source": "verification/tla/XactHeldRecovery.tla"
+  },
+  "cases": [
+    {
+      "name": "tlc-xact-held-recovery",
+      "config": "verification/tla/XactHeldRecovery.cfg"
+    },
+    {
+      "name": "tlc-xact-held-recovery-accept-other-terminal",
+      "config": "verification/tla/XactHeldRecoveryAcceptOtherTerminal.cfg",
+      "violation": "OnlyTransactionEvidenceSettlesRecoveredHeld"
+    },
+    {
+      "name": "tlc-xact-held-recovery-accept-later-frontier",
+      "config": "verification/tla/XactHeldRecoveryAcceptLaterFrontier.cfg",
+      "violation": "OnlyTransactionEvidenceSettlesRecoveredHeld"
+    },
+    {
+      "name": "tlc-xact-held-recovery-undo-by-held-slot",
+      "config": "verification/tla/XactHeldRecoveryUndoByHeldSlot.cfg",
+      "violation": "OnlyTransactionEvidenceSettlesRecoveredHeld"
+    }
+  ]
+}

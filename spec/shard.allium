@@ -1221,6 +1221,21 @@ entity XactCutoverClassification {
     }
 }
 
+-- R87 §2.4-X X.2 step 9 and X.4: recover the holder's own Held from its durable, ordered data stream.
+-- A terminal resolves the Held of its transaction at the reserved or successor version.
+-- A durable Restored interval resolves a Held by its transaction version.
+-- Advance of the stream frontier alone carries no outcome.
+entity RecoveredXactHold {
+    retained_held: Boolean
+    has_matching_terminal: Boolean
+    transaction_undone: Boolean
+    outstanding: Boolean
+
+    invariant OnlyTransactionEvidenceSettlesRecoveredHeld {
+        retained_held and not has_matching_terminal and not transaction_undone implies outstanding
+    }
+}
+
 -- R87 §2.4-X X1-S and X.17: the layout of a single take orders both sets of holder slots by shard id.
 -- Held slots precede the joined frames, followed by the contiguous transaction and decision versions, then terminal slots.
 -- The coordinator and guards take no holder slot.

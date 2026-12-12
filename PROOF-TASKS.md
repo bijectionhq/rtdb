@@ -4141,3 +4141,13 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: R87 §2.4-X X.11 N5/R3-3 and X.16, `spec/shard.allium` XactCutoverClassification, `cutover-scan-classifies-kind-absent`.
 - mutation-controls: treat corruption as absent, stop validating at the first kindless share, or scan an unreadable schema.
 - shell classifications: MOVED — none. LOST — none.
+
+## R87 X.4 recovered holder obligation
+
+- status: todo
+- files: `rust/crates/shard/src/multi/xacts/held.rs`, `spec/shard.allium`, `verification/tla/XactHeldRecovery.tla`.
+- obligation: Preserve the original slots of the single unresolved Held in a retained owner prefix. Only the matching terminal or a durable Restored interval covering its transaction version resolves it.
+  The seat scan, reporting after batch settlement, read gate and retention caller bindings remain part of X.19.
+- maps-to: R87 §2.4-X X.2 step 9, X.4, X1-D and X6″, `recovered-xact-hold`.
+- mutation-controls: treat another terminal or a later frontier as settlement, test undo at h instead of v, or substitute the physical position for the held version.
+- shell classifications: MOVED — none. LOST — none.

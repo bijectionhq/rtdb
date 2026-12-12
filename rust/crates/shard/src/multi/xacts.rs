@@ -35,6 +35,10 @@ use crate::stale;
 #[allow(dead_code)]
 pub(super) mod take;
 
+// X.19 connects recovered holds to seat registration, the read gate and retention.
+#[allow(dead_code)]
+pub(super) mod held;
+
 /// How many ended transactions the ledger remembers the end of, for a coordinator that asks after its participants ended.
 const REMEMBERED: usize = 4096;
 

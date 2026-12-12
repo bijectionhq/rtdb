@@ -1,0 +1,15 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/xacts/held.rs"
+      ],
+      "require": {
+        "Recovery retains the original durable hold with its authenticated slot": "open = Some\\(Self \\{\\s*v: Version\\(\\*v\\), coordinator: \\*coordinator, coordinator_epoch: \\*coordinator_epoch,\\s*transaction: \\*transaction,\\s*slots: HolderSlots \\{ held_at: frame\\.version, terminal_at: Version\\(\\*terminal_at\\) \\}",
+        "One owner stream holds at most one unresolved Held": "if open\\.is_some\\(\\) \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_log::errors::LOG_CORRUPTED,\\s*\\\"An owner data stream has two unresolved Held records\\\"\\)\\);",
+        "Only a terminal of the same transaction at or above its slot clears the hold": "Record::Shard\\(ShardRecord::Copy \\{ v, \\.\\. \\}\\) => \\{\\s*let Some\\(hold\\) = open\\.filter\\(\\|hold\\| hold\\.v\\.0 == \\*v\\) else \\{ continue \\};\\s*if frame\\.version < hold\\.slots\\.terminal_at \\{[\\s\\S]*?open = None;\\s*\\}\\s*_ => \\{\\}",
+        "Recovery consults durable undo by transaction version": "if undone\\.iter\\(\\)\\.any\\(\\|interval\\| interval\\.holds\\(\\*v\\)\\) \\{\\s*continue;\\s*\\}"
+      }
+    }
+  ]
+}
