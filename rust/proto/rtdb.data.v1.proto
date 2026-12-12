@@ -4503,7 +4503,7 @@ message Refusal {
     Empty tenancy_claim_missing = 132;
     Empty tenancy_claim_outside = 133;
     // NOT_APPLIED: re-mint a dated unit and reseal the carrier. Never resend this proposal's unit bytes.
-    BindingProposalExpired binding_proposal_expired = 134;
+    BindingProposalExpired binding_proposal_expired = 136;
   }
   // A retained change feed masks a group an admitted erase covers; it never
   // refuses it.

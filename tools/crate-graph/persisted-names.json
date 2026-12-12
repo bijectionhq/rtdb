@@ -4305,7 +4305,7 @@
    "rtdb.data.v1.Refusal.basis_retired=3",
    "rtdb.data.v1.Refusal.binding_closed=120",
    "rtdb.data.v1.Refusal.binding_conflict=123",
-   "rtdb.data.v1.Refusal.binding_proposal_expired=134",
+   "rtdb.data.v1.Refusal.binding_proposal_expired=136",
    "rtdb.data.v1.Refusal.busy=117",
    "rtdb.data.v1.Refusal.cancelled=61",
    "rtdb.data.v1.Refusal.capacity_exceeded=82",
