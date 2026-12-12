@@ -177,11 +177,39 @@ impl BindingIntent {
 }
 
 /// An opaque unit for one incarnation.
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct BoundUnit {
+    cell: u64,
+    encoding: UnitEncoding,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct UnitFields {
     cell: u64,
     #[serde(flatten)]
     encoding: UnitEncoding,
+}
+
+impl serde::Serialize for BoundUnit {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
+        if serializer.is_human_readable() {
+            serde::Serialize::serialize(&UnitFields { cell: self.cell, encoding: self.encoding }, serializer)
+        } else {
+            serde::Serialize::serialize(&self.encoded(), serializer)
+        }
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for BoundUnit {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> std::result::Result<Self, D::Error> {
+        if deserializer.is_human_readable() {
+            let UnitFields { cell, encoding } = <UnitFields as serde::Deserialize>::deserialize(deserializer)?;
+            Ok(Self { cell, encoding })
+        } else {
+            let bytes = <[u8; 32] as serde::Deserialize>::deserialize(deserializer)?;
+            Self::from_bytes(&bytes).ok_or_else(|| serde::de::Error::custom("invalid binding unit tag"))
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, serde::Serialize, serde::Deserialize)]
@@ -248,12 +276,23 @@ impl BoundUnit {
         Some(Self { cell, encoding })
     }
 
-    pub fn bytes(self) -> Vec<u8> {
-        let cell = self.cell.to_be_bytes();
+    pub fn bytes(self) -> Vec<u8> { self.encoded().to_vec() }
+
+    fn encoded(self) -> [u8; 32] {
+        let mut bytes = [0; 32];
+        bytes[..8].copy_from_slice(&self.cell.to_be_bytes());
         match self.encoding {
-            UnitEncoding::V1 { random } => [cell.as_slice(), Self::V1, &random].concat(),
-            UnitEncoding::V2 { mint_ms, random10 } => [cell.as_slice(), Self::V2, &mint_ms, &random10].concat(),
+            UnitEncoding::V1 { random } => {
+                bytes[8..16].copy_from_slice(Self::V1);
+                bytes[16..].copy_from_slice(&random);
+            },
+            UnitEncoding::V2 { mint_ms, random10 } => {
+                bytes[8..16].copy_from_slice(Self::V2);
+                bytes[16..22].copy_from_slice(&mint_ms);
+                bytes[22..].copy_from_slice(&random10);
+            },
         }
+        bytes
     }
 
     pub fn mint_ms(self) -> Option<u64> {
@@ -266,7 +305,7 @@ impl BoundUnit {
     fn mint_micros(self) -> Option<i128> { self.mint_ms().map(|millis| i128::from(millis) * 1_000) }
 
     pub fn anchor(self) -> UnitAnchorKey {
-        UnitAnchorKey::from_parts(self.cell, UnitDigest::of(&self.bytes()))
+        UnitAnchorKey::from_parts(self.cell, UnitDigest::of(&self.encoded()))
     }
 }
 
@@ -356,6 +395,24 @@ mod tests {
             assert!(pair[0] < pair[1]);
             assert!(pair[0].bytes() < pair[1].bytes());
         }
+    }
+
+    #[test]
+    fn both_binding_units_use_their_canonical_bytes_in_binary_receipts() {
+        let legacy = BoundUnit::new(POINT.cell, [1; 16]);
+        let dated = BoundUnit::new_dated(POINT.cell, 1_000, [2; 10]).unwrap();
+        for unit in [legacy, dated] {
+            let binary = bincode::serialize(&unit).unwrap();
+            assert_eq!(binary, unit.bytes());
+            assert_eq!(bincode::deserialize::<BoundUnit>(&binary).unwrap(), unit);
+            let json = serde_json::to_value(unit).unwrap();
+            assert_eq!(json["cell"], POINT.cell);
+            assert!(json.get(if unit.mint_ms().is_some() { "mint_ms" } else { "random" }).is_some());
+            assert_eq!(serde_json::from_value::<BoundUnit>(json).unwrap(), unit);
+        }
+        let mut bad = dated.bytes();
+        bad[8] ^= 1;
+        assert!(bincode::deserialize::<BoundUnit>(&bad).is_err());
     }
 
     #[test]
