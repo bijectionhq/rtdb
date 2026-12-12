@@ -28558,7 +28558,17 @@ class ShellTests(unittest.TestCase):
     def test_r87_reseated_lease_wait_counts_ttl_and_skew(self):
         for law, original, mutant in (
             ("A successor gives predecessor leases the full TTL and skew",
-             "installed + READ_LEASE_TTL + clock_skew_bound", "installed + READ_LEASE_TTL"),
+             "installed + RESEAT_TRIM_WAIT", "installed + READ_LEASE_TTL"),
+            ("The reseat wait includes the full TTL, maximum clock-rate drift and scheduling margin",
+             "(READ_LEASE_TTL.as_nanos() * MAX_CLOCK_RATE_DRIFT).div_ceil(1_000_000)", "0"),
+            ("The reseat wait includes the full TTL, maximum clock-rate drift and scheduling margin",
+             "+ RESEAT_TRIM_MARGIN.as_nanos()", "+ 0"),
+            ("A new lease is valid from request send",
+             "Mutex::new(sent + first.ttl)", "Mutex::new(Instant::now() + first.ttl)"),
+            ("A renewed lease is valid from request send",
+             "held.extend(sent, renewed)", "held.extend(Instant::now(), renewed)"),
+            ("The received grant extends the deadline by its duration from send",
+             "(*until).max(sent + grant.ttl)", "(*until).max(Instant::now() + grant.ttl)"),
             ("Retention admission refuses before the end of the wait",
              "|after| now < after", "|_| false"),
             ("Trim consults the reseat wait before moving the retained frontier",

@@ -1,11 +1,31 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/shard/src/multi/reads/owner_leases.rs"],
+      "paths": [
+        "rust/crates/shard/src/multi/reads/owner_leases.rs"
+      ],
       "require": {
-        "A successor gives predecessor leases the full TTL and skew": "retention_after: Some\\(installed \\+ READ_LEASE_TTL \\+ clock_skew_bound\\)",
+        "A successor gives predecessor leases the full TTL and skew": "retention_after: Some\\(installed \\+ RESEAT_TRIM_WAIT\\)",
         "Retention admission refuses before the end of the wait": "if self\\.retention_after\\.is_some_and\\(\\|after\\| now < after\\) \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_writer::errors::INCOMPLETE",
         "Trim consults the reseat wait before moving the retained frontier": "fn begin_trim\\([^\\n]*\\n\\s*self\\.require_retention_ready\\(now\\)\\?;[\\s\\S]*?self\\.retained = self\\.retained\\.max\\(frontier\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home/read_leases.rs"
+      ],
+      "require": {
+        "The reseat wait includes the full TTL, maximum clock-rate drift and scheduling margin": "const MAX_CLOCK_RATE_DRIFT: u128 = 1_000;\\s*[\\s\\S]*?const RESEAT_TRIM_MARGIN: Duration = Duration::from_millis\\(50\\);[\\s\\S]*?const RESEAT_TRIM_WAIT: Duration = Duration::from_nanos\\(\\s*\\(READ_LEASE_TTL.as_nanos\\(\\)\\s*\\+ \\(READ_LEASE_TTL.as_nanos\\(\\) \\* MAX_CLOCK_RATE_DRIFT\\).div_ceil\\(1_000_000\\)\\s*\\+ RESEAT_TRIM_MARGIN.as_nanos\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/reads/read_lease.rs"
+      ],
+      "require": {
+        "A new lease is valid from request send": "let sent = Instant::now\\(\\);\\s*let first = port.take_read_lease\\(shards, at\\).await\\?;\\s*let held = Arc::new\\(Held \\{ until: Mutex::new\\(sent \\+ first.ttl\\)",
+        "A renewed lease is valid from request send": "let sent = Instant::now\\(\\);\\s*match port.renew_read_lease\\(id\\).await \\{\\s*Ok\\(renewed\\) => held.extend\\(sent, renewed\\)",
+        "The received grant extends the deadline by its duration from send": "\\*until = \\(\\*until\\).max\\(sent \\+ grant.ttl\\);"
       }
     }
   ]

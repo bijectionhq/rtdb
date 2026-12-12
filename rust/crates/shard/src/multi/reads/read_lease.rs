@@ -126,6 +126,16 @@ mod tests {
     fn held(until: Instant) -> Held { Held { until: Mutex::new(until), lost: AtomicBool::new(false) } }
 
     #[test]
+    fn a_delayed_renewal_reply_does_not_extend_read_validity_from_receipt() {
+        let sent = Instant::now();
+        let lease = held(sent + Duration::from_secs(1));
+        let ttl = Duration::from_secs(30);
+        let received = sent + ttl;
+        lease.extend(sent, ReadLeaseGrant { id: 1, ttl });
+        assert_eq!(lease.require_held(1, received).unwrap_err().code, rtdb_writer::errors::CUT_RETIRED);
+    }
+
+    #[test]
     fn a_cut_refuses_cut_retired_once_home_refused_a_renewal_or_its_instant_passed() {
         let now = Instant::now();
         let held = held(now + Duration::from_secs(10));

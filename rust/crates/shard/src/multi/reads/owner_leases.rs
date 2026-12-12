@@ -5,7 +5,7 @@ use std::{collections::BTreeMap, sync::Arc, time::{Duration, Instant}};
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, timestamp::Timestamp};
 use rtdb_writer::read_pins::{ReadPin, ReadPins};
 
-use crate::multi::home::{READ_LEASE_MAX, READ_LEASE_TTL};
+use crate::multi::home::{READ_LEASE_MAX, READ_LEASE_TTL, RESEAT_TRIM_WAIT};
 use crate::owner::reads::fresh::require_retained;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -38,10 +38,10 @@ impl OwnerReadLeases {
     }
 
     pub(crate) fn reseated(
-        epoch: u64, pins: Arc<ReadPins>, retained: Version, installed: Instant, clock_skew_bound: Duration,
+        epoch: u64, pins: Arc<ReadPins>, retained: Version, installed: Instant,
     ) -> Self {
         Self {
-            retention_after: Some(installed + READ_LEASE_TTL + clock_skew_bound),
+            retention_after: Some(installed + RESEAT_TRIM_WAIT),
             ..Self::new(epoch, pins, retained)
         }
     }
@@ -101,22 +101,23 @@ mod tests {
     use super::*;
 
     #[test]
-    fn r87_reseated_read_leases_admit_reads_and_wait_for_ttl_plus_skew_before_trimming() {
+    fn r87_reseated_read_leases_admit_reads_and_wait_for_ttl_rate_and_margin_before_trimming() {
         let pins = Arc::new(ReadPins::default());
         let installed = Instant::now();
-        let skew = Duration::from_secs(2);
         let mut previous = OwnerReadLeases::new(1, Arc::clone(&pins), Version(4));
         let (old, _) = previous.take(Version(5), Timestamp(50), installed).unwrap();
         drop(previous);
 
-        let mut current = OwnerReadLeases::reseated(2, pins, Version(4), installed, skew);
+        let mut current = OwnerReadLeases::reseated(2, pins, Version(4), installed);
         let (new, _) = current.take(Version(5), Timestamp(50), installed).unwrap();
         assert_eq!(current.renew(old, installed).unwrap_err().code, rtdb_writer::errors::CUT_RETIRED);
         current.release(new);
-        for at in [installed, installed + READ_LEASE_TTL] {
+        let required = READ_LEASE_TTL + Duration::from_millis(80);
+        assert_eq!(RESEAT_TRIM_WAIT, required);
+        for at in [installed, installed + READ_LEASE_TTL, installed + required - Duration::from_nanos(1)] {
             assert_eq!(current.begin_trim(Version(6), at).unwrap_err().code, rtdb_writer::errors::INCOMPLETE);
         }
-        current.begin_trim(Version(6), installed + READ_LEASE_TTL + skew).unwrap();
+        current.begin_trim(Version(6), installed + required).unwrap();
     }
 
     #[test]

@@ -4,6 +4,7 @@
     { "name": "tlc-owner-lease-reseat", "config": "verification/tla/OwnerReadLeaseReseat.cfg" },
     { "name": "tlc-owner-lease-reseat-no-wait", "config": "verification/tla/OwnerReadLeaseReseatNoWait.cfg", "violation": "NoRetentionWhilePredecessorMayRead" },
     { "name": "tlc-owner-lease-reseat-no-skew", "config": "verification/tla/OwnerReadLeaseReseatNoSkew.cfg", "violation": "NoRetentionWhilePredecessorMayRead" },
-    { "name": "tlc-owner-lease-reseat-renew-old", "config": "verification/tla/OwnerReadLeaseReseatRenewOld.cfg", "violation": "PredecessorCannotRenew" }
+    { "name": "tlc-owner-lease-reseat-renew-old", "config": "verification/tla/OwnerReadLeaseReseatRenewOld.cfg", "violation": "PredecessorCannotRenew" },
+    { "name": "tlc-owner-lease-reseat-from-reply", "config": "verification/tla/OwnerReadLeaseReseatFromReply.cfg", "violation": "ReaderMeasuresFromSend" }
   ]
 }
