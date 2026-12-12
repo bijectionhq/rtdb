@@ -68,6 +68,13 @@ fn a_grant_ask_and_a_frame_batch_survive_the_wire() {
         frames: vec![ShardFrame::record(Version(9), Record::Beacon)],
     };
     assert_eq!(codec::batch_from(&codec::batch(&batch).unwrap()).unwrap(), batch);
+    // R87 X.19: a reserved slot's time crosses the wire, and an untimed frame stays untimed.
+    let timed = FrameBatch {
+        frames: vec![ShardFrame::record(Version(9), Record::Beacon).with_time(Some(Timestamp(207)))], ..batch.clone()
+    };
+    assert_eq!(codec::batch(&timed).unwrap().frames[0].time, Some(207));
+    assert_eq!(codec::batch(&batch).unwrap().frames[0].time, None);
+    assert_eq!(codec::batch_from(&codec::batch(&timed).unwrap()).unwrap(), timed);
 
     let frame = CommittedFrame::record(Version(9), logkeeper_contract::Lsn(4), Record::Beacon);
     assert_eq!(codec::committed_from(&codec::committed(&frame).unwrap()).unwrap(), frame);

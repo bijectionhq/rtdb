@@ -18745,6 +18745,16 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("tenancy", law, original, mutants)
 
+    def test_x19_reserved_slot_time_is_sealed_by_the_appender(self):
+        """R87 X.19, XT-TIME: a timed Held or terminal is sealed at its slot's granted time, never untimed."""
+        self.check_rejected_replacements(
+            "multiplexed-replay", "home seals each frame under its writer epoch at the coordinates it placed the frame at",
+            "Some(time) => self.db_log.encode_timed_xact(at, frame.coordinates, &mut entry, time).await?,",
+            ("Some(_) => self.db_log.encode_placed(at, frame.coordinates, &mut entry, frame.tenancy).await?,",))
+        self.check_rejected_replacements(
+            "shard-fence", "a refused batch answers its refusal and appends nothing of itself",
+            "frame.hold_mask.clone(), frame.time));", ("frame.hold_mask.clone(), None));",))
+
     def test_x36_mark_below_pending_terminal_mutants(self):
         """R87 X.36 and X.36.1: a Mark keeps its Control position and certifies only below every unfilled terminal slot."""
         shell = "mark-below-pending-terminal"

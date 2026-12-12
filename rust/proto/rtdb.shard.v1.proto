@@ -227,6 +227,9 @@ message Frame {
   uint64 version = 1;
   bytes record = 2;
   bytes sections = 3;
+  // R87 X.19, XT-TIME, additive: the time Home granted the reserved slot of a Held or holder terminal, which the appender
+  // seals in the frame header. Absent for every other frame.
+  optional int64 time = 4;
 }
 
 message FrameBatch {

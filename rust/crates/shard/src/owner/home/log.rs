@@ -85,15 +85,17 @@ pub struct LoggedFrame {
     /// The cursor advances whose guard a held participant's custody slot judged (SHARD-v2 R73): never encoded.
     pub guarded: GuardedElsewhere,
     pub(crate) hold_mask: Option<rtdb_fold_core::erasure::LedgerMark>,
+    /// R87 X.19, XT-TIME: the reserved slot's granted time of a Held or holder terminal, sealed in its header.
+    pub(crate) time: Option<Timestamp>,
 }
 
 impl LoggedFrame {
     pub fn record(coordinates: FrameCoordinates, record: Record) -> Self {
-        Self { coordinates, record, sections: rtdb_history::Entry::default(), tenancy: None, expiries: AutomaticExpiryEdits::default(), guarded: GuardedElsewhere::default(), hold_mask: None }
+        Self { coordinates, record, sections: rtdb_history::Entry::default(), tenancy: None, expiries: AutomaticExpiryEdits::default(), guarded: GuardedElsewhere::default(), hold_mask: None, time: None }
     }
 
     pub fn sections(coordinates: FrameCoordinates, sections: rtdb_history::Entry) -> Self {
-        Self { coordinates, record: Record::Beacon, sections, tenancy: None, expiries: AutomaticExpiryEdits::default(), guarded: GuardedElsewhere::default(), hold_mask: None }
+        Self { coordinates, record: Record::Beacon, sections, tenancy: None, expiries: AutomaticExpiryEdits::default(), guarded: GuardedElsewhere::default(), hold_mask: None, time: None }
     }
 
     /// The version of the frame at `at`.
@@ -1045,7 +1047,11 @@ impl HomeLog for SegmentHomeLog {
                 epoch: self.epoch, record: frame.record, fork: None, sections: frame.sections, witnessed: Vec::new(),
                 coordinates: frame.coordinates,
             };
-            let prepared = self.db_log.encode_placed(at, frame.coordinates, &mut entry, frame.tenancy).await?;
+            // R87 X.19, XT-TIME: a Held or holder terminal is sealed at its reserved slot's granted time.
+            let prepared = match frame.time {
+                Some(time) => self.db_log.encode_timed_xact(at, frame.coordinates, &mut entry, time).await?,
+                None => self.db_log.encode_placed(at, frame.coordinates, &mut entry, frame.tenancy).await?,
+            };
             carried = entry.witnessed.iter().map(|folded| Timestamp(folded.witness.lo)).chain(carried).max();
             records.push((at, prepared.record));
             at = next(at)?;

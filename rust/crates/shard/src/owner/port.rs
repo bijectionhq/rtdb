@@ -309,19 +309,25 @@ pub struct ShardFrame {
     /// A home-local approval for a lineage mutation, checked again by the ordered appender.
     pub(crate) fence_read: Option<(rtdb_typed::fence::FenceNamespace, u64)>,
     pub(crate) hold_mask: Option<rtdb_fold_core::erasure::LedgerMark>,
+    /// R87 X.19, XT-TIME: the time Home granted this frame's reserved slot, for a Held or a holder terminal only. The appender
+    /// seals it in the frame header instead of the record's own time.
+    pub time: Option<Timestamp>,
 }
 
 impl ShardFrame {
     pub fn record(version: Version, record: Record) -> Self {
-        Self { version, record, sections: rtdb_history::Entry::default(), expiries: AutomaticExpiryEdits::default(), guarded: GuardedElsewhere::default(), placed_tables: None, fence_read: None, hold_mask: None }
+        Self { version, record, sections: rtdb_history::Entry::default(), expiries: AutomaticExpiryEdits::default(), guarded: GuardedElsewhere::default(), placed_tables: None, fence_read: None, hold_mask: None, time: None }
     }
 
     pub fn sections(version: Version, sections: rtdb_history::Entry) -> Self {
-        Self { version, record: Record::Beacon, sections, expiries: AutomaticExpiryEdits::default(), guarded: GuardedElsewhere::default(), placed_tables: None, fence_read: None, hold_mask: None }
+        Self { version, record: Record::Beacon, sections, expiries: AutomaticExpiryEdits::default(), guarded: GuardedElsewhere::default(), placed_tables: None, fence_read: None, hold_mask: None, time: None }
     }
 
     /// This frame, its owner's append covering instead of guarding the advances `guarded` names (SHARD-v2 R73).
     pub fn with_guarded(self, guarded: GuardedElsewhere) -> Self { Self { guarded, ..self } }
+
+    /// This frame, sealed at its reserved slot's granted time (R87 X.19, XT-TIME).
+    pub fn with_time(self, time: Option<Timestamp>) -> Self { Self { time, ..self } }
 
     /// This frame, carrying `sections`.
     pub fn with_sections(self, sections: rtdb_history::Entry) -> Self { Self { sections, ..self } }
