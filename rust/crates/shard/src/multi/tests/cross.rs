@@ -180,7 +180,7 @@ fn cross_frames(database: &Database) -> Vec<(u32, Version, ShardRecord)> {
     for (stream, logged) in logs {
         for (lsn, frame) in logged {
             let at = frame.version(lsn).unwrap();
-            if let Record::Shard(record @ (ShardRecord::Xact { .. } | ShardRecord::Copy { .. })) = frame.record {
+            if let Record::Shard(record @ (ShardRecord::Xact { .. } | ShardRecord::Copy { .. } | ShardRecord::Held { .. })) = frame.record {
                 frames.push((stream, at, record));
             }
         }
@@ -246,7 +246,13 @@ async fn a_transaction_covers_both_versions_and_holds_each_participant_until_its
     let v = grant.version;
     assert_eq!(grant.terminal, Some(Version(v.0 + 1)), "a transaction takes (v, v + 1)");
     database.home.xact_ready(v).await.unwrap();
-    assert!(cross_frames(&database).is_empty(), "a hold is a message: no record lands before the decision");
+    // R87 X.19, X1-D: home, the one holder, acknowledges by its durable `Held` below v; nothing else lands before the decision.
+    let before: Vec<(u32, ShardRecord)> = cross_frames(&database).into_iter().map(|(stream, at, record)| {
+        assert!(at < v, "the Held lies at its reserved slot below v");
+        (stream, record)
+    }).collect();
+    assert!(matches!(&before[..], [(0, ShardRecord::Held { v: named, .. })] if *named == v.0),
+        "only home's Held lands before the decision: {before:?}");
     assert!(!database.home.completeness(ShardId::HOME, v).await.unwrap(), "a participant is incomplete through v until its copy");
     assert!(!database.home.complete_through(PARTICIPANT, v));
 
@@ -264,6 +270,7 @@ async fn a_transaction_covers_both_versions_and_holds_each_participant_until_its
         .map(|(stream, _, record)| (stream, record)).collect();
     assert_eq!(copies, vec![(0, ShardRecord::Copy { v: v.0, kind: CopyKind::Xact { share: vec![1, 2], sections: Vec::new() } })],
         "home copies its share, and the coordinator's Xact is its own copy");
+    super::executor::assert_held_and_terminal_per_holder(&cross_frames(&database), v.0, &[0]);
     assert!(database.home.completeness(ShardId::HOME, v).await.unwrap());
 
     let granted = database.home.grant(ask(ShardId::HOME, HOME_EPOCH.0, HOME_EPOCH)).await.unwrap();
@@ -282,6 +289,7 @@ async fn a_refuse_is_copied_by_every_participant() {
     database.home.grant(ask(ShardId::HOME, HOME_EPOCH.0, HOME_EPOCH)).await.unwrap();
     assert!(cross_frames(&database).iter().any(|(stream, _, record)| *stream == 0
         && matches!(record, ShardRecord::Copy { v: named, kind: CopyKind::Refuse } if *named == v.0)), "home writes a Refuse copy");
+    super::executor::assert_held_and_terminal_per_holder(&cross_frames(&database), v.0, &[0]);
 }
 
 /// A `Refuse` carries no writes.

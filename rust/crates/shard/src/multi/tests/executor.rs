@@ -82,19 +82,39 @@ pub(super) fn put(key: &[u8], anchor: Place, ids: &[i64]) -> GuardedWrite {
     }
 }
 
-/// The cross-shard records the database's logs hold (home's, and each shard's own), as `(stream, version, record)`.
+/// The cross-shard records the database's logs hold (home's, and each shard's own), as `(stream, version, record)`: each
+/// coordinator's `Xact`, and each holder's `Held` and terminal (R87 X.19).
 pub(super) fn cross_frames(database: &Database) -> Vec<(u32, Version, ShardRecord)> {
     let logs = std::iter::once((0, database.log.frames())).chain((1..4).map(|shard| (shard, database.own_frames(ShardId(shard)))));
     let mut frames = Vec::new();
     for (stream, logged) in logs {
         for (lsn, frame) in logged {
             let at = frame.version(lsn).unwrap();
-            if let Record::Shard(record @ (ShardRecord::Xact { .. } | ShardRecord::Copy { .. })) = frame.record {
+            if let Record::Shard(record @ (ShardRecord::Xact { .. } | ShardRecord::Copy { .. } | ShardRecord::Held { .. })) = frame.record {
                 frames.push((stream, at, record));
             }
         }
     }
     frames
+}
+
+/// R87 X.19 (X1-D, X4″, XT-TIME): every holder of the transaction at `v` holds exactly one durable `Held` of it, below `v`,
+/// naming a reserved terminal slot above `v + 1`, and exactly one terminal, a `Copy` of `v`, at that very slot. Only for a
+/// transaction no fence crossed: a fenced holder's successor writes its terminal at its first version instead (X.4).
+pub(super) fn assert_held_and_terminal_per_holder(frames: &[(u32, Version, ShardRecord)], v: u64, holders: &[u32]) {
+    for &holder in holders {
+        let held: Vec<(Version, u64)> = frames.iter().filter_map(|(stream, at, record)| match record {
+            ShardRecord::Held { v: named, terminal_at, .. } if *stream == holder && *named == v => Some((*at, *terminal_at)),
+            _ => None,
+        }).collect();
+        let [(held_at, terminal_at)] = held[..] else { panic!("holder {holder} writes exactly one Held of {v}: {held:?}") };
+        assert!(held_at.0 < v, "holder {holder}'s Held lies below v = {v}, at {held_at:?}");
+        assert!(terminal_at > v + 1, "holder {holder}'s terminal slot lies above the decision at v + 1 = {}", v + 1);
+        let terminals: Vec<Version> = frames.iter()
+            .filter(|(stream, _, record)| *stream == holder && matches!(record, ShardRecord::Copy { v: named, .. } if *named == v))
+            .map(|(_, at, _)| *at).collect();
+        assert_eq!(terminals, vec![Version(terminal_at)], "holder {holder} writes one terminal of {v}, at its reserved slot");
+    }
 }
 
 /// The streams holding an `Xact` at `v`, a copy of its commit or refusal, and a `Void` copy of it, each sorted.
@@ -149,6 +169,7 @@ async fn commits_across(shards: u32, coordinator: usize) {
     assert_eq!(xacts, vec![u32::try_from(coordinator).unwrap()], "N = {shards}: the coordinator's stream holds the one Xact");
     assert_eq!(copies, others, "N = {shards}: every other participant copies its share");
     assert!(voids.is_empty(), "N = {shards}: nothing is voided");
+    assert_held_and_terminal_per_holder(&cross_frames(&database), slot, &others);
     let outcomes: Vec<XactOutcome> = cross_frames(&database).into_iter().filter_map(|(stream, at, record)| match record {
         ShardRecord::Xact { v: decided, outcome, .. } if decided == slot => {
             assert_eq!(stream, u32::try_from(coordinator).unwrap(), "the coordinator's stream holds the Xact");
@@ -226,6 +247,7 @@ async fn a_refused_cross_shard_decision_ends_in_a_refuse_every_participant_copie
     assert_eq!(xacts, vec![1], "the coordinator appends the record even when it refuses");
     assert_eq!(copies, vec![0], "home copies the refusal");
     assert!(voids.is_empty(), "a void exists only when the coordinator fails");
+    assert_held_and_terminal_per_holder(&cross_frames(&database), v, &[0]);
     assert!(cross_frames(&database).iter().any(|(stream, at, record)| *stream == 1 && *at == Version(v + 1)
         && matches!(record, ShardRecord::Xact { outcome: XactOutcome::Refuse, .. })), "the coordinator's Xact is a Refuse");
     for writer in &mut writers {
