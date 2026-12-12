@@ -490,6 +490,22 @@ run "the_cell_refuses_fewer_than_three_keeper_zones" {
   expect_failures = [var.keepers]
 }
 
+run "the_cell_refuses_a_keeper_subnet_without_ipv6" {
+  command = apply
+  override_data {
+    target = data.aws_subnet.serving["keeper/0"]
+    values = {
+      vpc_id                          = "vpc-11111111"
+      owner_id                        = "123456789012"
+      cidr_block                      = "10.64.1.0/24"
+      ipv6_cidr_block                 = ""
+      map_public_ip_on_launch         = false
+      assign_ipv6_address_on_creation = true
+    }
+  }
+  expect_failures = [aws_lb.ingress]
+}
+
 run "the_cell_provisions_its_storage_domain" {
   command = apply
   assert {

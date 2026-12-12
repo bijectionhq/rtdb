@@ -538,6 +538,8 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- One wildcard CNAME for the Store suffix resolves pool names to the serving ingress NLB.
 -- The ingress routes Store requests to the selected pool without traversing the home VPC.
 -- The AWS ingress NLB accepts IPv4 and IPv6, and the RTDB node, worker, follower, control and ingress socket binds accept both families.
+-- The AWS cell module requires each keeper subnet to be private and dual-stack in the serving VPC.
+-- Each hosted keeper accepts IPv4 and IPv6 on TCP 5448 and publishes both endpoints in its signed hint.
 -- Each member contract binds its dual-stack private subnets by physical Availability Zone ID, its node, worker and follower security groups, and the attachment to its selected regional gateway.
 -- Gateways peer within the cell region and route the other gateways' trusted ranges over those peerings.
 -- Member VPCs route the trusted home and peer ranges through their own gateway.

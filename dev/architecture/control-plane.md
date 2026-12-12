@@ -605,6 +605,8 @@ Each member account retains its private VPC, IPv6-enabled attachment to its own 
 Every member pool binds that network and its account-local ECS cluster in the cell region.
 RTDB's AWS listeners use dual-stack wildcard sockets for nodes, workers, followers, control and ingress.
 Advertised RTDB task addresses use the private subnet's IPv6 assignment.
+The cell root passes private dual-stack subnets in the serving VPC to Logkeeper, one per keeper zone.
+Each hosted keeper listens on `[::]:5448` and publishes its IPv4 and IPv6 endpoints in the same signed hint.
 The ingress NLB is dual-stack and the wildcard CNAME lets Route 53 resolve either address family from the NLB.
 The home VPC serves bootstrap ingress before the Cell enables member transit.
 A member-enabled Cell places the NLB, its ingress tasks, its Cell-owned data pools and its Logkeeper groups in the trusted member serving VPC.

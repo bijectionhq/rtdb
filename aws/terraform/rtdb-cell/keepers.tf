@@ -2,13 +2,14 @@
 # group per availability zone, mints each keeper's identity from the cell CA at first boot and advertises it under
 # `hint/<cell>/` in the cell's registers bucket. There is no roster: nodes choose a segment's members from those hints,
 # one keeper per zone. Logkeeper owns the keepers' role and grants it its hints; keepers hold no keys.
+# The cell's ingress precondition checks these same keeper subnets for private IPv4 and IPv6 in the serving VPC.
 #
 # The module's revision is the Logkeeper revision RTDB's Cargo.lock pins; the release manifest names both, with the
 # keeper image digest (`keepers.image_digest`) that this revision of RTDB was released with
 # (rust/release/release-manifest.schema.json). Re-pin this `ref` in the same commit as Cargo.lock.
 
 module "keepers" {
-  source = "git::https://github.com/bijectionhq/logkeeper.git//deploy/terraform/logkeeper-cluster?ref=d157f6c47c5f5a0871f680fb609aba9624228db6"
+  source = "git::https://github.com/bijectionhq/logkeeper.git//deploy/terraform/logkeeper-cluster?ref=d289d0e41d173ec5a0e18e84899f55de931088a3"
 
   name                      = var.name
   cell                      = var.cell

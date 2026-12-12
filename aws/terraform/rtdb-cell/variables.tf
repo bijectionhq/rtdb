@@ -163,9 +163,9 @@ variable "keepers" {
   description = <<-EOT
     The cell's keepers, which this module deploys through the Logkeeper `logkeeper-cluster` module it composes
     (keepers.tf; the release manifest names that module's revision and the keeper image).
-    - `subnet_ids`: private subnets, one per availability zone, at least three. Each zone gets its own keeper group,
-      and the zones of these subnets are the deployment's `keepers.zones`, where nodes read keeper hints. Keepers mint
-      their identity at first boot and advertise it under `hint/<cell>/`, so no keeper roster is an input.
+    - `subnet_ids`: private dual-stack subnets in `serving_network.vpc_id`, one per availability zone and at least three.
+      Each zone gets its own keeper group and appears in the deployment's `keepers.zones`, where nodes read keeper hints.
+      Each keeper mints its identity at first boot and advertises both addresses under `hint/<cell>/`.
     - `per_zone`, `instance_type`, `ami_id`: the keeper groups' size and hosts (Logkeeper's README).
     - `image_repository_name`, `image_digest`: the account's private ECR repository holding the Logkeeper keeper image
       and that image's digest, which must be the one the release manifest names.
