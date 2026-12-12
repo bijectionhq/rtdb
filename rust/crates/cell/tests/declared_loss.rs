@@ -190,6 +190,7 @@ fn a_declared_loss_waits_out_the_segment_head_lease() {
                 (name.clone(), successor),
                 Duration::from_secs(60),
                 evidence(),
+                None,
             ));
             assert!(tokio::time::timeout(Duration::from_millis(QUIET_MS - 1), &mut loss).await.is_err());
             assert_eq!(heads.read_standing(db).await.unwrap().0, 2);
@@ -215,6 +216,7 @@ fn a_declared_loss_leaves_the_database_turn_available_to_wake_while_waiting_quie
                 (name.clone(), successor),
                 Duration::from_secs(60),
                 evidence(),
+                None,
             ));
             let step = Duration::from_millis(20);
             assert!(tokio::time::timeout(step, &mut loss).await.is_err());
@@ -240,9 +242,9 @@ fn a_declared_loss_waits_concurrently_with_another_databases_loss() {
             heads.insert_hot(d2);
             let n1 = DatabaseName::parse("earlier").unwrap();
             let n2 = DatabaseName::parse("later").unwrap();
-            let mut earlier = std::pin::pin!(acts.declare_lost(d1, &n1, (n1.clone(), s1), Duration::from_secs(60), evidence()));
+            let mut earlier = std::pin::pin!(acts.declare_lost(d1, &n1, (n1.clone(), s1), Duration::from_secs(60), evidence(), None));
             assert!(tokio::time::timeout(Duration::from_millis(40), &mut earlier).await.is_err());
-            let mut later = std::pin::pin!(acts.declare_lost(d2, &n2, (n2.clone(), s2), Duration::from_secs(60), evidence()));
+            let mut later = std::pin::pin!(acts.declare_lost(d2, &n2, (n2.clone(), s2), Duration::from_secs(60), evidence(), None));
             assert!(tokio::time::timeout(Duration::from_millis(40), &mut later).await.is_err());
 
             assert!(matches!(tokio::time::timeout(Duration::from_millis(30), &mut earlier).await.unwrap().unwrap(), LifecycleOutcome::Lost { .. }));
