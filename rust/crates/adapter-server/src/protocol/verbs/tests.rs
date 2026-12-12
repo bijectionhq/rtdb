@@ -3508,7 +3508,7 @@ fn pending_row_dues_reports_restore_discontinuity_and_last_restore_marker() {
 fn a_submit_erases_only_iff_its_lowered_branches_have_a_mutation_every_one_an_erase_and_its_condition_adds_nothing() {
     let erase = || proto::Mutation {
         op: Some(proto::mutation::Op::Erase(proto::EraseUnits {
-            generation_units: vec![], units: vec![Bytes::from_static(b"subject")], permit_digest: Bytes::from_static(&[7; 32]), hold: None,
+            generation_units: vec![], units: vec![Bytes::from_static(b"subject-unit")], permit_digest: Bytes::from_static(&[7; 32]), hold: None,
         })),
     };
     let delete = || proto::Mutation {

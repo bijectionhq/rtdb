@@ -890,14 +890,15 @@ mod tests {
             ops: vec![],
             alternative: Some(tx::Alternative {
                 condition: tx::Condition::RequireUnique(tx::UniqueCondition {
-                    table, index: "by_id".into(), place: vec![1], values: vec![],
+                    table, index: "by_id".into(), place: vec![1], values: vec![rtdb_typed::model::Value::Int64(1)],
                 }),
                 on_false: vec![erase],
             }),
             within: None,
         };
         let wire = typed_wire::submit_to_wire(&submit, database, "jobs", Some(1), proto::SealKind::Covering, None, None).unwrap();
-        assert!(matches!(lower_submit_branches(&wire), Err(DataSubmitError::UnitIdTooShort)));
+        let lowered = lower_submit_branches(&wire);
+        assert!(matches!(lowered, Err(DataSubmitError::UnitIdTooShort)), "{lowered:?}");
     }
 
     #[test]
@@ -990,7 +991,7 @@ mod tests {
             reservation_ticket: Some(proto::ReservationTicket { database_id: to_wire(database), sequence: 3, lapse_micros: Some(7) }),
             reader_scope_token: Some(Bytes::from_static(&[11; 32])),
             mutations: vec![proto::Mutation { op: Some(proto::mutation::Op::Erase(proto::EraseUnits {
-                generation_units: vec![], units: vec![Bytes::from_static(b"tenant")], permit_digest: Bytes::from_static(&[9; 32]), hold: None,
+                generation_units: vec![], units: vec![Bytes::from_static(b"tenant-unit")], permit_digest: Bytes::from_static(&[9; 32]), hold: None,
             })) }],
             ..Default::default()
         };
