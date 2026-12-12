@@ -1,16 +1,17 @@
 ------------------------------ MODULE OwnerPageHandoff ------------------------------
 EXTENDS Integers
 
-CONSTANTS AllowBoundaryAsOwnerPage, AllowForeignTime, AllowOwedMark, DefaultUntimed
+CONSTANTS AllowBoundaryAsOwnerPage, AllowForeignTime, AllowOwedMark, DefaultUntimed, AllowPastTerminal
 Giver == 1
 Receiver == 2
 Handoff == 3
 NoTime == -1
+Terminal == Handoff - 2
 
 VARIABLES through, pageOwner, witness, frameOwner, frameAt, frameTime,
-          judgeTop, ownerSealed, ownerGrant, fenced, accepted, time
+          judgeTop, ownerSealed, ownerGrant, fenced, retired, accepted, time
 vars == <<through, pageOwner, witness, frameOwner, frameAt, frameTime,
-          judgeTop, ownerSealed, ownerGrant, fenced, accepted, time>>
+          judgeTop, ownerSealed, ownerGrant, fenced, retired, accepted, time>>
 
 Init ==
     /\ through \in {Handoff - 1, Handoff}
@@ -23,6 +24,7 @@ Init ==
     /\ ownerSealed \in 1..Handoff
     /\ ownerGrant \in 1..judgeTop
     /\ fenced \in BOOLEAN
+    /\ retired \in BOOLEAN
     /\ accepted = FALSE
     /\ time = NoTime
 
@@ -35,19 +37,21 @@ Verify ==
     /\ CASE witness = "none" -> time' = NoTime
          [] witness = "frame" -> /\ frameAt <= through
                                  /\ frameOwner = pageOwner \/ AllowForeignTime
+                                 /\ ~retired \/ frameAt <= Terminal \/ AllowPastTerminal
                                  /\ frameTime # NoTime \/ DefaultUntimed
                                  /\ time' = IF frameTime = NoTime THEN 0 ELSE frameTime
          [] witness = "mark" -> /\ through = judgeTop
                                 /\ ownerSealed >= ownerGrant \/ AllowOwedMark
                                 /\ time' = 2
     /\ accepted' = TRUE
-    /\ UNCHANGED <<through, pageOwner, witness, frameOwner, frameAt, frameTime, judgeTop, ownerSealed, ownerGrant, fenced>>
+    /\ UNCHANGED <<through, pageOwner, witness, frameOwner, frameAt, frameTime, judgeTop, ownerSealed, ownerGrant, fenced, retired>>
 
 Spec == Init /\ [][Verify]_vars
 GiverPagePrecedesBoundary == accepted => through < Handoff
 TimeHasAuthenticatedSource == accepted =>
     CASE witness = "none" -> time = NoTime
       [] witness = "frame" -> /\ frameOwner = pageOwner /\ frameAt <= through
+                              /\ ~retired \/ frameAt <= Terminal
                               /\ frameTime # NoTime /\ time = frameTime
       [] witness = "mark" -> through = judgeTop /\ ownerSealed >= ownerGrant /\ time = 2
 

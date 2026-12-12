@@ -364,6 +364,35 @@ fn owner_page_certifies_the_giver_before_the_handoff_and_the_boundary_certifies_
 }
 
 #[test]
+fn a_merged_givers_time_is_checked_under_its_historical_row_and_terminal_fence() {
+    let world = World::new();
+    let giver = world.rows[1];
+    let mut retired = world.rows.clone();
+    retired[1] = OwnerRow { database: [0; 16], epoch: 0, epoch_from: 0, fenced_through: 55, ..giver };
+    let mut trail = world.trail();
+    let receiver = [PlacementLeaf { start: 0, end: None, shard: 0 }];
+    trail.push(TrailLeaf { version: 59, placement: tree_of(&receiver), owners: tree_of(&retired), ..trail[0] });
+    let mut fold = world.fold();
+    fold.trail = Peaks::of(&trail.iter().map(FoldLeaf::leaf).collect::<Vec<_>>());
+    fold.owners = tree_of(&retired);
+    let control = HeaderCommitment::Control(ControlCommitment { kind: ControlKind::Mark, digest: fold.digest() });
+    let mut proof = world.certificate(58);
+    proof.judge = HomeProof { frame: sealed(&world.home, HOME, world.w, header(world.w, world.w, FrameStream::Control, true, Some(control))), fold };
+    proof.at_version = TrailProof { proof: prove(&trail, 0, 2), leaves: trail };
+    proof.owners[1].at_j = ProvenRow { row: retired[1], proof: prove(&retired, 1, 1) };
+    proof.owners[1].evidence = OwnerEvidence::Fenced;
+    let at = |version| {
+        let TimeWitness::OwnerFrame(mut frame) = owner_time_witness(&world, version, ContinuingTime::Committed(Timestamp(72))) else { unreachable!() };
+        frame.row_at_u = Some(RowAtU { trail: proof.at_version.clone(), row: proof.owners[1].at_v.clone() });
+        ReadKind::OwnerPage { after: 54, owner: 2, witness: Some(TimeWitness::OwnerFrame(frame)) }
+    };
+    let selection = owner_selection();
+    let accepted = verify(&proof, database(HOME), 58, &selection, &at(55), &mut ClientState::default()).unwrap();
+    assert_eq!(accepted.owner_page.unwrap().time, Some(Timestamp(72)));
+    assert_eq!(verify(&proof, database(HOME), 58, &selection, &at(56), &mut ClientState::default()), Err(Invalid::Identity));
+}
+
+#[test]
 fn owner_page_judge_time_comes_from_the_sealed_header_and_accepts_a_tie() {
     let mut world = World::new();
     world.judge_time = ContinuingTime::Committed(Timestamp(80));

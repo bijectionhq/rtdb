@@ -958,7 +958,11 @@ fn owner_frame(frame: &OpenedFrame, sealed: &SealedOwner, current: &OwnerRow, fo
     if shard.get() != current.shard {
         return Err(Invalid::Identity);
     }
-    let row = if frame.version >= current.epoch_from {
+    let retired = current.database == [0; 16];
+    if retired && frame.version > current.fenced_through {
+        return Err(Invalid::Identity);
+    }
+    let row = if !retired && frame.version >= current.epoch_from {
         *current
     } else {
         let at_u = sealed.row_at_u.as_ref().ok_or(Invalid::Identity)?;

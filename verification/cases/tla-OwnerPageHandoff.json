@@ -27,6 +27,11 @@
       "name": "tlc-owner-page-handoff-untimedaszero",
       "config": "verification/tla/OwnerPageHandoffUntimedAsZero.cfg",
       "violation": "TimeHasAuthenticatedSource"
+    },
+    {
+      "name": "tlc-owner-page-handoff-past-terminal",
+      "config": "verification/tla/OwnerPageHandoffPastTerminal.cfg",
+      "violation": "TimeHasAuthenticatedSource"
     }
   ]
 }

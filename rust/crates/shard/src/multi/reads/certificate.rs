@@ -104,7 +104,7 @@ fn owner_opening(
     }
     let FrameStream::Shard { shard, epoch, home_epoch } = opened.header.coordinates().stream else { return None };
     if shard.get() != current.shard { return None; }
-    let row_at_u = if opened.version < current.epoch_from {
+    let row_at_u = if current.database == [0; 16] || opened.version < current.epoch_from {
         let (at, trail) = trail_at(state, judge, opened.version, None)?;
         Some(RowAtU { trail, row: row(&at.owners, shard.get())? })
     } else {

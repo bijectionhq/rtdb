@@ -10,6 +10,22 @@
         "OP6 the owner time frame is proven for the page owner": "let proof = certificate\\.owners\\.iter\\(\\)\\.find\\(\\|proof\\| proof\\.at_v\\.row\\.shard == \\*owner\\)[^\\n]*\\n[^\\n]*verify_time_witness\\(certificate, database, v, proof,[\\s\\S]*?owner_frame\\(&frame, sealed, row, fold, &fold\\.trail\\.tree_root\\(\\)\\)\\?;",
         "OP6 the boundary page proves the new leaf at its own version": "ReadKind::FeedBoundary \\{ after \\} if after\\.checked_add\\(1\\) != Some\\(v\\) \\|\\| e_v\\.version != v => return Err\\(Invalid::Feed\\),"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/history/src/certificate.rs"
+      ],
+      "require": {
+        "OP6 a retired giver opens its historical row and respects its terminal fence": "let retired = current\\.database == \\[0; 16\\];\\s*if retired && frame\\.version > current\\.fenced_through \\{\\s*return Err\\(Invalid::Identity\\);\\s*\\}\\s*let row = if !retired && frame\\.version >= current\\.epoch_from \\{[\\s\\S]*?let at_u = sealed\\.row_at_u\\.as_ref\\(\\)\\.ok_or\\(Invalid::Identity\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/own/own_db.rs"
+      ],
+      "require": {
+        "OP6 the archive reads an ended owner through its authenticated terminal": "Head::End \\{ end, \\.\\. \\} => \\{\\s*rtdb_log::checked_head\\(&log, &observed\\.value\\)\\?;\\s*\\*end\\s*\\}[\\s\\S]*?let read = \\|at\\| self\\.archive\\.frame\\(&log, at\\);"
+      }
     }
   ]
 }

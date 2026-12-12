@@ -4068,3 +4068,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
   Extend the binding to the coordinator and allocation when their integration lands.
 - maps-to: NOTE-final §2.10-E E1, E5, E9, E10, E11, E.12, E.13 and the K5 narrowing under §11 step 1.
 - mutation-controls: start over after a park, ignore a draining party, ignore a Granted ticket, omit the receiver, skip the turn cap, expire Parked on time, and allocate a second ticket for a plan.
+
+## R87 C.11 D1 retired giver witness
+
+- status: todo
+- files: `rust/crates/history/src/certificate.rs`, `rust/crates/shard/src/multi/{reads/certificate.rs,own/own_db.rs}`, `verification/tla/OwnerPageHandoff.tla`.
+- obligation: A retired giver has no current stream row. Authenticate its retained time frame through the historical owner row, segment and tenure and bound it by the durable terminal fence.
+- maps-to: R87 C.11 D1, OP4 and OP6, R79 CR3/CR4, `owner-page-handoff`.
+- mutation-controls: accept a time frame past the terminal fence or open an unauthenticated terminal.
+- shell classifications: MOVED — `cut-verifier` still binds the same identity, segment and tenure on a current owner or a proven historical owner. LOST — none.

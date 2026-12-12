@@ -25477,6 +25477,11 @@ class ShellTests(unittest.TestCase):
             ("owner-page-time-three-valued", "OP4 wire progress matches the verified epoch and time before raising client state",
              "if progress.epoch != complete.epoch || progress.time.map(|time| time.0) != complete.time_micros {",
              ("if progress.epoch != complete.epoch {", "if progress.time.map(|time| time.0) != complete.time_micros {")),
+            ("owner-page-handoff", "OP6 a retired giver opens its historical row and respects its terminal fence",
+             "if retired && frame.version > current.fenced_through {", ("if false {",)),
+            ("owner-page-handoff", "OP6 the archive reads an ended owner through its authenticated terminal",
+             "rtdb_log::checked_head(&log, &observed.value)?;\n                *end",
+             ("*end", "rtdb_log::checked_head(&log, &observed.value)?;\n                Lsn(0)")),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 

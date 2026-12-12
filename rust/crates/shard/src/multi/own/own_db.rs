@@ -486,8 +486,13 @@ impl ShardDatabases for LogShardDatabases {
         let log = if database == self.home.database() { self.home.clone() } else { self.log_of(database).await? };
         let observed = log.head().await.map_err(log_anomaly)?;
         let retained = rtdb_log::restorable_floor::RetainedHistory::from_head(&observed).map_err(log_anomaly)?;
-        let probe = rtdb_log::FreshProbe::new(log.clone());
-        let end = probe.cut().await?.position();
+        let end = match &observed.value {
+            Head::End { end, .. } => {
+                rtdb_log::checked_head(&log, &observed.value)?;
+                *end
+            }
+            Head::Hot { .. } | Head::Cold(..) => rtdb_log::FreshProbe::new(log.clone()).cut().await?.position(),
+        };
         let start = Lsn(retained.collected_before.max(1));
         let on_owner = |stream| crate::multi::topology::stream_shard(stream) == Some(shard);
         let read = |at| self.archive.frame(&log, at);

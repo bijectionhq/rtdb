@@ -1280,3 +1280,5 @@ entity CertifiedOwnerPage {
 
 -- R87 C.3 SJ2. Owners also arm compaction when they fold a durable closure of one of their anchors.
 -- The due names the closed anchor's erase at its current stream database, and the runner checks the purge receipt after arming.
+
+-- R87 C.11 D1. A merged giver's historical frames are proven against the owner row at the frame's version and cannot exceed its durable terminal fence.
