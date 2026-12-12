@@ -486,29 +486,36 @@ async fn compressed_trie_metadata_and_pages_preserve_history_and_release_decode_
         state.apply(&transaction.stage().unwrap()).unwrap();
     }
     let original = rtdb_unit_store::memory::writer();
-    persist(&state, &original).await;
+    let key = persist(&state, &original).await;
+    let snapshot = state.snapshot();
+    let slug = &snapshot.table_entry(&table()).unwrap().slug;
+    let trie = snapshot.trie_catalog().trie(&table(), &key).unwrap();
+    let data = original.read_object(&trie.data_key(slug).unwrap(), ObjectRead::Whole).await.unwrap();
+    let metadata = original.read_object(&trie.metadata_key(slug).unwrap(), ObjectRead::Whole).await.unwrap();
     for codec in [arrow_ipc::CompressionType::LZ4_FRAME, arrow_ipc::CompressionType::ZSTD] {
         let store = rtdb_unit_store::memory::writer();
-        for object in original.list(None).await.unwrap() {
-            let bytes = original.read_object(&object.key, ObjectRead::Whole).await.unwrap();
-            let (pager, bytes): (&'static dyn rtdb_seal::layout::Paging, _) = if object.key.as_str().ends_with(".arrow") {
-                let mut reader = ArrowFile::open(Arc::from(bytes.as_ref()), None).unwrap();
-                let options = IpcWriteOptions::default().try_with_compression(Some(codec)).unwrap();
-                let mut writer = FileWriter::try_new_with_options(Vec::new(), &reader.schema(), options).unwrap();
-                for page in 0..reader.page_count() { writer.write(&reader.read_page(page).unwrap()).unwrap(); }
-                writer.finish().unwrap();
-                (&ARROW_FILE, writer.into_inner().unwrap().into())
-            } else { (&rtdb_seal::layout::FIXED, bytes) };
-            rtdb_unit_store::memory::put(&store, &object.key, pager, bytes).await.unwrap();
-        }
+        let compress = |bytes: &bytes::Bytes| {
+            let mut reader = ArrowFile::open(Arc::from(bytes.as_ref()), None).unwrap();
+            let options = IpcWriteOptions::default().try_with_compression(Some(codec)).unwrap();
+            let mut writer = FileWriter::try_new_with_options(Vec::new(), &reader.schema(), options).unwrap();
+            for page in 0..reader.page_count() { writer.write(&reader.read_page(page).unwrap()).unwrap(); }
+            writer.finish().unwrap();
+            bytes::Bytes::from(writer.into_inner().unwrap())
+        };
+        let compressed_data = compress(&data);
+        let metadata_file = rtdb_format::metadata::MetadataFile::read_reader(std::io::Cursor::new(metadata.clone())).unwrap();
+        let metadata = fixture_metadata(&compressed_data, metadata_file);
+        let compressed = publish_fixture_trie(&store, &key, compressed_data, compress(&metadata), trie.metadata.clone()).await;
+        let catalog = snapshot.trie_catalog().with_live_tries(table(), [compressed], Timestamp(20)).unwrap();
+        let snapshot = snapshot.clone().with_trie_catalog(Arc::new(catalog)).with_system_time_cap(None).unwrap();
         for (time, expected) in [(15, "old"), (25, "new")] {
-            let context = query_context(state.value().snapshot().with_system_time_cap(None).unwrap(), Arc::clone(&store), false);
+            let context = query_context(snapshot.clone(), Arc::clone(&store), false);
             let relation = scan(&context, &["v"], TemporalFilter::All, at(time), None);
             assert_eq!(collect(relation, Arc::clone(&context)).await.unwrap(), vec![vec![Value::Utf8(expected.into())]]);
             assert_eq!(context.memory.used_bytes(), 0);
         }
         if codec == arrow_ipc::CompressionType::LZ4_FRAME {
-            let database = DatabaseSnapshot::new(vec![rtdb_fold_persisted::read::over_bare_snapshot(state.value().snapshot().with_system_time_cap(None).unwrap())], Arc::new(BufferPool::new(store, 1 << 26, rtdb_effects::system::monotonic())), rtdb_query::open_source);
+            let database = DatabaseSnapshot::new(vec![rtdb_fold_persisted::read::over_bare_snapshot(snapshot.clone())], Arc::new(BufferPool::new(store, 1 << 26, rtdb_effects::system::monotonic())), rtdb_query::open_source);
             let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
             let budget = MemoryBudget::new(64 << 20);
             let context = QueryContext::new(catalog, Arc::clone(&budget), Timestamp(50), "UTC", QueryOptions::default(), &CancellationToken::new()).unwrap();
@@ -532,11 +539,9 @@ async fn historical_trie_recency_beyond_chrono_range_remains_queryable() {
     let original = value.trie_catalog().current_tries(&table())[0].clone();
     let slug = &value.table_catalog().entry(&table()).unwrap().slug;
     let key: TrieKey = "l02-r2800000103-b00".parse().unwrap();
-    for (source, target) in [(slug.data_key(&original.key), slug.data_key(&key)), (slug.metadata_key(&original.key), slug.metadata_key(&key))] {
-        let bytes = store.read_object(&ObjectKey::new(source).unwrap(), ObjectRead::Whole).await.unwrap();
-        rtdb_unit_store::memory::put(&store, &ObjectKey::new(target).unwrap(), &ARROW_FILE, bytes).await.unwrap();
-    }
-    let trie = CatalogTrie::notification(key, original.data_file_size, original.metadata).unwrap();
+    let data = store.read_object(&original.data_key(slug).unwrap(), ObjectRead::Whole).await.unwrap();
+    let metadata = store.read_object(&original.metadata_key(slug).unwrap(), ObjectRead::Whole).await.unwrap();
+    let trie = publish_fixture_trie(&store, &key, data, metadata, original.metadata).await;
     let catalog = TrieCatalog::default().with_tries(table(), [trie], Timestamp(20)).unwrap();
     let snapshot = Snapshot::new(Arc::new(catalog), Arc::clone(value.table_catalog()), Arc::clone(value.live()), rtdb_keys::memory::lineage_keys());
     for bypass in [false, true] {
@@ -697,11 +702,9 @@ async fn persist_with_blooms(state: &PartitionState, store: &Arc<UnitStore>, blo
         metadata.write_leaf(&batch).unwrap();
         let (metadata, statistics) = metadata.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS).unwrap();
         let bytes = write_file(batch.schema().as_ref(), &[batch]).unwrap();
-        let slug = &catalog.entry(table).unwrap().slug;
-        let size = bytes.len() as i64;
-        rtdb_unit_store::memory::put(&store, &ObjectKey::new(slug.data_key(&key)).unwrap(), &ARROW_FILE, bytes.into()).await.unwrap();
-        rtdb_unit_store::memory::put(&store, &ObjectKey::new(slug.metadata_key(&key)).unwrap(), &ARROW_FILE, metadata.write().unwrap().into()).await.unwrap();
-        additions.insert(table.clone(), vec![CatalogTrie::notification(key.clone(), size, Some(statistics)).unwrap()]);
+        let metadata = fixture_metadata(&bytes, metadata);
+        let trie = publish_fixture_trie(store, &key, bytes.into(), metadata, Some(statistics)).await;
+        additions.insert(table.clone(), vec![trie]);
         table_stats.insert(table.clone(), live.block_metadata(seed).unwrap().0);
     }
     state.add_tries(&additions, Timestamp(1000)).unwrap();
@@ -721,6 +724,40 @@ async fn persist_with_blooms(state: &PartitionState, store: &Arc<UnitStore>, blo
     );
     state.absorb(hi).unwrap();
     key
+}
+
+fn fixture_metadata(data: &[u8], metadata: rtdb_format::metadata::MetadataFile) -> bytes::Bytes {
+    let directory = rtdb_format::page_directory::PageDirectory::capture_bytes(data, &MemoryBudget::new(1 << 24)).unwrap();
+    metadata.with_page_directory(&directory).unwrap().write().unwrap().into()
+}
+
+async fn publish_fixture_trie(
+    store: &UnitStore, key: &TrieKey, data: bytes::Bytes, metadata: bytes::Bytes,
+    statistics: Option<rtdb_format::trie::proto::TrieMetadata>,
+) -> CatalogTrie {
+    use rtdb_fold_persisted::catalog::proto::publication;
+    use rtdb_value::object::PhysicalObjectName;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static NEXT_SEQUENCE: AtomicU64 = AtomicU64::new(1);
+
+    let producer: PhysicalObjectName = "~objects/00000000000040008000000000000001/00".parse().unwrap();
+    let put = |bytes| async {
+        let name = PhysicalObjectName { sequence: NEXT_SEQUENCE.fetch_add(1, Ordering::Relaxed), ..producer };
+        let key = ObjectKey::new(name.to_string()).unwrap();
+        let stored = rtdb_unit_store::memory::put(store, &key, &ARROW_FILE, bytes).await.unwrap();
+        Some(publication::PhysicalObject {
+            name: Some(name.history_name().into()), length: Some(stored.length),
+            sha256: Some(stored.sha256.to_vec()), ..Default::default()
+        })
+    };
+    CatalogTrie::published(&publication::File {
+        data: put(data).await,
+        metadata: put(metadata).await,
+        trie_key: Some(key.to_string()),
+        summary: Some(publication::Summary { metadata: statistics, ..Default::default() }),
+        ..Default::default()
+    }).unwrap()
 }
 
 fn string_join(context: &QueryContext, value: &str) -> Arc<Relation> {
@@ -1056,7 +1093,8 @@ async fn persisted_root_count(snapshot: &Snapshot, store: &UnitStore, trie_key: 
     use rtdb_format::metadata::{MetadataFile, MetadataNode};
 
     let slug = &snapshot.table_entry(&table()).unwrap().slug;
-    let key = ObjectKey::new(slug.metadata_key(trie_key)).unwrap();
+    let trie = snapshot.trie_catalog().trie(&table(), trie_key).unwrap();
+    let key = trie.metadata_key(slug).unwrap();
     let bytes = store.read_object(&key, ObjectRead::Whole).await.unwrap();
     let metadata = MetadataFile::read_reader(std::io::Cursor::new(bytes)).unwrap();
     let [MetadataNode::Leaf { columns, .. }] = metadata.nodes() else {
