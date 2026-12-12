@@ -3,13 +3,14 @@ use std::{mem::size_of, sync::Arc};
 use arrow_array::ArrayRef;
 use arrow_schema::Field as ArrowField;
 use async_trait::async_trait;
-use rtdb_budget::{allocation::AllocationScope, memory::MemoryReservation};
+use rtdb_budget::{allocation::{AllocationScope, checked_mul}, memory::MemoryReservation};
+use rtdb_eval::Program;
 use rtdb_lang::series::Series;
 use rtdb_columnar::{BatchCursor, BatchWork, BoxBatchCursor, Column, ColumnBatch, ordinal_column, ordinal_column_by, pack_evaluated_column, poll_nested_batch, size_error};
 use rtdb_plan::OrdinalityScope;
 use rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, value::Value};
 
-use crate::invalid;
+use crate::{expression_execution::ExpressionExecution, invalid};
 
 pub fn batch_from_packed_list(
     array: ArrayRef, field: Arc<ArrowField>, mut reservation: Arc<MemoryReservation>,
@@ -50,23 +51,29 @@ pub fn batch_from_packed_list(
 
 enum ListSource {
     Values(Vec<Value>),
-    Series { source: Series, _reservation: Option<Arc<MemoryReservation>> },
+    Expressions { cells: Vec<Program>, execution: ExpressionExecution },
+    Series(Series),
 }
 
 pub struct ListCursor<W> {
     source: ListSource,
+    _reservation: Option<Arc<MemoryReservation>>,
     offset: usize,
     page_rows: usize,
     context: Arc<W>,
 }
 
 impl<W: BatchWork + Send + 'static> ListCursor<W> {
-    pub fn from_values(values: Vec<Value>, page_rows: usize, context: Arc<W>) -> Self {
-        Self { source: ListSource::Values(values), offset: 0, page_rows: page_rows.max(1), context }
+    pub fn from_values(values: Vec<Value>, reservation: Option<Arc<MemoryReservation>>, page_rows: usize, context: Arc<W>) -> Self {
+        Self { source: ListSource::Values(values), _reservation: reservation, offset: 0, page_rows: page_rows.max(1), context }
     }
 
     pub fn from_series(source: Series, reservation: Option<Arc<MemoryReservation>>, page_rows: usize, context: Arc<W>) -> Self {
-        Self { source: ListSource::Series { source, _reservation: reservation }, offset: 0, page_rows: page_rows.max(1), context }
+        Self { source: ListSource::Series(source), _reservation: reservation, offset: 0, page_rows: page_rows.max(1), context }
+    }
+
+    pub fn from_expressions(cells: Vec<Program>, execution: ExpressionExecution, reservation: Option<Arc<MemoryReservation>>, page_rows: usize, context: Arc<W>) -> Self {
+        Self { source: ListSource::Expressions { cells, execution }, _reservation: reservation, offset: 0, page_rows: page_rows.max(1), context }
     }
 }
 
@@ -83,17 +90,32 @@ impl<W: BatchWork + Send + 'static> BatchCursor for ListCursor<W> {
                 let (column, charge) = pack_evaluated_column(slice, memory)?;
                 (column, charge, slice.len())
             }
-            ListSource::Series { source: Series::Null, .. } => return Ok(None),
-            ListSource::Series { source: Series::Integer(series), .. } => {
+            ListSource::Expressions { cells, execution } => {
+                let end = self.offset.saturating_add(self.page_rows).min(cells.len());
+                let page = &cells[self.offset..end];
+                if page.is_empty() { return Ok(None); }
+                let scope = AllocationScope::new(memory)?;
+                scope.reserve(checked_mul(page.len(), size_of::<Value>())?)?;
+                let mut values = Vec::new();
+                values.try_reserve_exact(page.len()).map_err(|_| size_error())?;
+                for (index, cell) in page.iter().enumerate() {
+                    self.context.check_cancelled_at(index)?;
+                    values.push(execution.evaluate_invocation(&scope, cell, &[]).await?);
+                }
+                let (column, charge) = pack_evaluated_column(&values, memory)?;
+                (column, charge, values.len())
+            }
+            ListSource::Series(Series::Null) => return Ok(None),
+            ListSource::Series(Series::Integer(series)) => {
                 let len = (series.row_count() - self.offset).min(self.page_rows);
                 if len == 0 { return Ok(None); }
                 let (column, charge) = ordinal_column_by(len, "value", self.context.as_ref(), |index| series.at(self.offset + index))?;
                 (column, charge, len)
             }
-            ListSource::Series { source: Series::Temporal(series), .. } => {
+            ListSource::Series(Series::Temporal(series)) => {
                 let scope = AllocationScope::new(memory)?;
                 let cap = self.page_rows.min(i32::MAX as usize);
-                scope.reserve(rtdb_budget::allocation::checked_mul(cap, size_of::<Value>())?)?;
+                scope.reserve(checked_mul(cap, size_of::<Value>())?)?;
                 let mut values = Vec::new();
                 values.try_reserve_exact(cap).map_err(|_| size_error())?;
                 while values.len() < cap {
@@ -116,8 +138,8 @@ impl<W: BatchWork + Send + 'static> BatchCursor for ListCursor<W> {
         self.context.check_cancelled()?;
         let (remaining, indexed) = match &self.source {
             ListSource::Values(values) => (values.len() - self.offset, false),
-            ListSource::Series { source: Series::Integer(series), .. } => (series.row_count() - self.offset, true),
-            ListSource::Series { .. } => return Ok(0),
+            ListSource::Series(Series::Integer(series)) => (series.row_count() - self.offset, true),
+            ListSource::Expressions { .. } | ListSource::Series(_) => return Ok(0),
         };
         let rows = usize::try_from(rows).unwrap_or(usize::MAX);
         // A known terminal page still counts as a complete page for an indexed series.

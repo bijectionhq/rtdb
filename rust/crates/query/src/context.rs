@@ -1231,9 +1231,37 @@ impl Execution {
                 series, retained.into_reservation()?, page_rows, Arc::clone(&self.context),
             ));
         }
+        use rtdb_query_operators::list::ListCursor;
+        if let rtdb_plan::Expr::List(cells) = expression {
+            let execution = self.expressions();
+            let memory = &self.context.memory;
+            let initial = rtdb_budget::allocation::checked_mul(cells.len(), std::mem::size_of::<rtdb_eval::Program>())?;
+            let bound = cells.iter().try_fold(initial, |bytes, cell| {
+                rtdb_budget::allocation::checked_add(bytes, rtdb_plan::expression_allocation_bound(cell)?)
+            })?;
+            let mut reservation = memory.reserve(bound)?;
+            let programs = cells.iter().map(|cell| execution.prepare_expression(cell, &schema, &scope))
+                .collect::<Result<Vec<_>>>()?;
+            let retained = programs.iter().try_fold(0, |bytes, program| {
+                rtdb_budget::allocation::checked_add(bytes, program.retained_bytes()?)
+            })?;
+            let lease = Arc::get_mut(&mut reservation).expect("The list cursor owns its program reservation");
+            if retained <= bound {
+                lease.shrink_to(retained)?;
+            } else {
+                lease.grow_to(retained)?;
+            }
+            return Ok(ListCursor::from_expressions(programs, execution, Some(reservation), page_rows, Arc::clone(&self.context)));
+        }
+        let logical = expression.data_type();
+        if logical != LogicalType::Nothing
+            && logical.legs().into_iter().all(|leg| !matches!(leg.unencoded(), LogicalType::List { .. }))
+        {
+            return Ok(ListCursor::from_values(Vec::new(), None, page_rows, Arc::clone(&self.context)));
+        }
         let program = self.prepare_expression(&expression, &schema, &scope)?;
         let values = self.evaluate_list_invocation(&scope, &program, rtdb_eval::ExpressionRow::Values(&[])).await?;
-        Ok(rtdb_query_operators::list::ListCursor::from_values(values, page_rows, Arc::clone(&self.context)))
+        Ok(ListCursor::from_values(values, scope.into_reservation()?, page_rows, Arc::clone(&self.context)))
     }
 }
 
