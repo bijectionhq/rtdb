@@ -585,7 +585,7 @@ impl Seats {
         self.release(db).await;
         let head = sealed?;
         let through = head.value.recorded().0;
-        self.report_due(db, ReportPosition::sealed(head.version.0, through), &due).await?;
+        self.report_due(db, ReportPosition::sealed(head.version.0, rtdb_value::coord::Lsn(through)), &due).await?;
         if let Some(segment) = &segment {
             let kept = settled.as_ref().and_then(|(position, _, sealed)| {
                 sealed.as_ref().filter(|seal| {

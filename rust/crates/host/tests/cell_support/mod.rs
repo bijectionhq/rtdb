@@ -940,11 +940,11 @@ impl Node {
             Some(tagged) => (
                 ReportPosition::sealed(
                     tagged.value.position.head_version,
-                    tagged.value.position.sealed_lsn().unwrap_or(0).saturating_add(1),
+                    rtdb_value::coord::Lsn(tagged.value.position.sealed_lsn().unwrap_or_default().0.saturating_add(1)),
                 ),
                 tagged.value.set.clone(),
             ),
-            None => (ReportPosition::sealed(1, 1), DueSet::empty()),
+            None => (ReportPosition::sealed(1, rtdb_value::coord::Lsn(1)), DueSet::empty()),
         };
         if !set.entries.contains(&purpose) {
             set.entries.push(purpose);
@@ -991,7 +991,7 @@ impl Node {
                 let updated = DueReportRecord {
                     position: ReportPosition::sealed(
                         tagged.value.position.head_version,
-                        tagged.value.position.sealed_lsn().unwrap_or(0).saturating_add(1),
+                        rtdb_value::coord::Lsn(tagged.value.position.sealed_lsn().unwrap_or_default().0.saturating_add(1)),
                     ),
                     set: remaining.clone(),
                 };

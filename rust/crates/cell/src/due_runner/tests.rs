@@ -1,6 +1,6 @@
 use super::*;
 use crate::due::DueKey;
-use rtdb_value::id::TableRef;
+use rtdb_value::{coord::Lsn, id::TableRef};
 
 struct MockExecutor {
     head: Mutex<HeadFireState>,
@@ -346,7 +346,7 @@ async fn due_runner_report_reclaim_projects_reclaim_due_items_directly() {
     };
 
     let outcome = runner
-        .report_reclaim(&evidence, ReportPosition::sealed(1, 5), &crate::due::DeriveInput::default(), crate::due::Disposition::Serving)
+        .report_reclaim(&evidence, ReportPosition::sealed(1, Lsn(5)), &crate::due::DeriveInput::default(), crate::due::Disposition::Serving)
         .await
         .unwrap();
     let ApplyReportOutcome::Applied { record, .. } = outcome else {
@@ -359,7 +359,7 @@ async fn due_runner_report_reclaim_projects_reclaim_due_items_directly() {
     let dropped = runner
         .report_reclaim(
             &evidence,
-            ReportPosition::sealed(2, 12),
+            ReportPosition::sealed(2, Lsn(12)),
             &crate::due::DeriveInput::default(),
             crate::due::Disposition::Ended(crate::due::EndDisposition::Dropped),
         )
@@ -393,7 +393,7 @@ async fn a_report_while_a_claim_runs_is_absorbed_by_the_claim_and_fires_again_af
     let pool = Pool::new("p");
     let db = Db(Uuid::from_u128(90));
     let collect = DueSet::from_iter([DuePurpose::Collect { due_at_micros: None }]);
-    runner.apply_report(db, ReportPosition::sealed(1, 5), collect.clone()).await.unwrap();
+    runner.apply_report(db, ReportPosition::sealed(1, Lsn(5)), collect.clone()).await.unwrap();
     let marker = DueMarker::of_db(pool.clone(), 0, DueKind::Collect, db);
     let work = registers.timers().due(&pool, &marker.prefix(), 0, 8).await.unwrap().into_iter()
         .find(|work| work.marker == marker).unwrap();
@@ -405,8 +405,8 @@ async fn a_report_while_a_claim_runs_is_absorbed_by_the_claim_and_fires_again_af
         _ = &mut firing => panic!("the held fire finished early"),
         _ = async { while exec.purposes.lock().is_empty() { tokio::task::yield_now().await; } } => {}
     }
-    runner.apply_report(db, ReportPosition::sealed(2, 6), collect.clone()).await.unwrap();
-    runner.apply_report(db, ReportPosition::sealed(3, 7), collect).await.unwrap();
+    runner.apply_report(db, ReportPosition::sealed(2, Lsn(6)), collect.clone()).await.unwrap();
+    runner.apply_report(db, ReportPosition::sealed(3, Lsn(7)), collect).await.unwrap();
     assert_eq!(registers.timers().markers_of(&pool, &db.to_string()).await.unwrap().len(), 1, "one chain while the claim runs");
 
     drop(gate);
@@ -424,14 +424,14 @@ async fn a_failing_item_backs_off_as_one_chain_whatever_the_report_rate() {
     let pool = Pool::new("p");
     let db = Db(Uuid::from_u128(91));
     let collect = DueSet::from_iter([DuePurpose::Collect { due_at_micros: None }]);
-    runner.apply_report(db, ReportPosition::sealed(1, 5), collect.clone()).await.unwrap();
+    runner.apply_report(db, ReportPosition::sealed(1, Lsn(5)), collect.clone()).await.unwrap();
     let marker = DueMarker::of_db(pool.clone(), 0, DueKind::Collect, db);
     let work = registers.timers().due(&pool, &marker.prefix(), 0, 8).await.unwrap().into_iter()
         .find(|work| work.marker == marker).unwrap();
     runner.fire_work(&work, false).await.unwrap();
     let backed_off = registers.timers().markers_of(&pool, &db.to_string()).await.unwrap();
     for version in 2..10 {
-        runner.apply_report(db, ReportPosition::sealed(version, version + 4), collect.clone()).await.unwrap();
+        runner.apply_report(db, ReportPosition::sealed(version, Lsn(version + 4)), collect.clone()).await.unwrap();
     }
     assert_eq!(registers.timers().markers_of(&pool, &db.to_string()).await.unwrap(), backed_off, "reports neither add a chain nor re-time the back-off");
     assert_eq!(*exec.purposes.lock(), vec![db]);

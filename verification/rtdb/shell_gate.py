@@ -4954,13 +4954,17 @@ class ShellTests(unittest.TestCase):
 
     def test_a_due_report_never_falls_below_what_the_head_owes(self):
         shell = "due-report"
-        stage = "    Cover,\n    /// Confirmed post-seal report at log position `lsn`.\n    Sealed(u64),\n"
+        stage = "    Cover,\n    /// Confirmed post-seal report at log position `lsn`.\n    Sealed(Lsn),\n"
         fire = "a row deadline is deferred while suspended and fires only at a live head"
         join = "equal covers join toward firing: the earlier row deadline and application instant"
         derive = "a moved database owes nothing, a dropped one only disposal, and only a parked one a row-expiry wake"
         for law, original, replacement in (
             ("a report position orders by head version first and within a version a cover below every sealed report",
-             stage, "    /// Confirmed post-seal report at log position `lsn`.\n    Sealed(u64),\n    Cover,\n"),
+             stage, "    /// Confirmed post-seal report at log position `lsn`.\n    Sealed(Lsn),\n    Cover,\n"),
+            ("the exact reporting port accepts a typed physical LSN",
+             "pub const fn sealed(head_version: u64, lsn: Lsn) -> Self", "pub const fn sealed(head_version: u64, lsn: u64) -> Self"),
+            ("the writer reports the applied physical head as the sealed LSN",
+             "let through = Lsn(state.head.0);", "let through = Lsn(state.stream.version(state.head)?.0);"),
             (join, "if a.at_micros <= b.at_micros { Self::App(a) } else { Self::App(b) }",
              "if a.at_micros >= b.at_micros { Self::App(a) } else { Self::App(b) }"),
             ("a report replaces a lower one, equal covers join, and an equal seal or a lower report is ignored",
@@ -4977,7 +4981,7 @@ class ShellTests(unittest.TestCase):
             ("a seal plan reports its cover before the seal and its exact set after it",
              "            self.due_reporter.report(db.0, plan.cover_position(), cover).await?;\n", "            let _ = cover;\n"),
             ("a seal plan reports its cover before the seal and its exact set after it",
-             "ReportPosition::sealed(*version, *lsn)", "ReportPosition::sealed(plan.successor_version, plan.sealed_lsn)"),
+             "ReportPosition::sealed(*version, Lsn(*lsn))", "ReportPosition::sealed(plan.successor_version, plan.sealed_lsn)"),
             (fire, "HeadFireState::Suspended => Ok(FireOutcome::Deferred),", "HeadFireState::Suspended => Ok(FireOutcome::Superseded),"),
             ("a report arms its invitations before the record CAS",
              "for due in crate::due::due_commit(&set) {", "for due in Vec::<crate::due::Due>::new() {"),

@@ -9,6 +9,7 @@
 
 use logkeeper_contract::KeyDigest;
 use rtdb_store::register::Db;
+use rtdb_value::coord::Lsn;
 use rtdb_value::error::{Anomaly, ConflictKind, Kind, Result};
 
 use super::{LifecycleActs, SealOp, SealOutcome};
@@ -147,7 +148,7 @@ impl LifecycleActs {
             SeatKind::Erasure => Disposition::Parked,
         };
         let reported = match self.heads.derive(db, disposition).await {
-            Ok(set) => self.due_reporter.report(db.0, ReportPosition::sealed(version, lsn), &set).await,
+            Ok(set) => self.due_reporter.report(db.0, ReportPosition::sealed(version, Lsn(lsn)), &set).await,
             Err(error) => Err(error),
         };
         if reported.is_err() {

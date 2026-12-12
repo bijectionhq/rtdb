@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use rtdb_fold_core::erasure::LineageErasures;
-use rtdb_value::{coord::Version, error::{Anomaly, Result}, timestamp::Timestamp};
+use rtdb_value::{coord::{Lsn, Version}, error::{Anomaly, Result}, timestamp::Timestamp};
 use uuid::Uuid;
 
 use super::{HeadState, WriterCore};
@@ -407,7 +407,7 @@ impl ErasureView<'_> {
         disposition: crate::due::Disposition,
     ) -> Result<(crate::due::ReportPosition, crate::due::DueSet)> {
         let state = self.database.state();
-        let through = state.stream.version(state.head)?.0;
+        let through = Lsn(state.head.0);
         let head_version = self.database.seat.epoch.map_or(0, |a| a.epoch.0);
         let meta = &state.transactions.head().meta;
         let database = self.database.options.database;

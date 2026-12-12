@@ -1912,6 +1912,23 @@ async fn an_erase_whose_obligations_fail_to_arm_is_still_acknowledged_and_the_ne
 }
 
 #[tokio::test]
+async fn due_report_uses_the_log_position_of_an_offset_head() {
+    use crate::due::Disposition;
+    use rtdb_history::frame_header::FrameCoordinates;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let state = writer.seat.health.ready_mut().unwrap();
+    let at = state.head;
+    let version = Version(at.0 + 40);
+    state.stream = FrameCoordinates::aligned_at(at, version).unwrap();
+
+    let (report, _) = writer.erasure().due_report(false, Disposition::Serving).await.unwrap();
+    assert_eq!(report.sealed_lsn(), Some(rtdb_value::coord::Lsn(at.0)));
+}
+
+#[tokio::test]
 async fn a_later_fold_of_the_obligations_has_a_through_no_lower_than_an_earlier_one_across_a_takeover() {
     use crate::due::Disposition;
     let cell = Cell::new();

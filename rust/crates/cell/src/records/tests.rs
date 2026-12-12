@@ -377,7 +377,7 @@ async fn due_report_record_and_typed_receipt_round_trip() {
     assert_eq!(record.position, ReportPosition::cover(2));
 
     let exact = DueSet::empty();
-    let applied = records.apply_due_report(&pool, db, ReportPosition::sealed(2, 5), exact).await.unwrap();
+    let applied = records.apply_due_report(&pool, db, ReportPosition::sealed(2, rtdb_value::coord::Lsn(5)), exact).await.unwrap();
     let ApplyReportOutcome::Applied { superseded, .. } = applied else { panic!("exact must apply") };
     assert_eq!(superseded, vec![expiry_key]);
 

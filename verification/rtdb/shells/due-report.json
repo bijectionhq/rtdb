@@ -5,7 +5,8 @@
         "rust/crates/writer/src/due.rs"
       ],
       "require": {
-        "a report position orders by head version first and within a version a cover below every sealed report": "#\\[derive\\([^)]*PartialOrd,\\s*Ord[^)]*\\)\\]\\s*pub\\s*enum\\s*ReportStage\\s*\\{[^}]*?\\n\\s*Cover,[^}]*?\\n\\s*Sealed\\(u64\\),\\s*\\}[\\s\\S]*?#\\[derive\\([^)]*PartialOrd,\\s*Ord[^)]*\\)\\]\\s*#\\[serde\\(deny_unknown_fields\\)\\]\\s*pub\\s*struct\\s*ReportPosition\\s*\\{\\s*pub\\s*head_version:\\s*u64,\\s*pub\\s*stage:\\s*ReportStage,\\s*\\}",
+        "the exact reporting port accepts a typed physical LSN": "pub\\s+const\\s+fn\\s+sealed\\(head_version:\\s*u64,\\s*lsn:\\s*Lsn\\)\\s*->\\s*Self\\s*\\{\\s*Self\\s*\\{\\s*head_version,\\s*stage:\\s*ReportStage::Sealed\\(lsn\\)\\s*\\}",
+        "a report position orders by head version first and within a version a cover below every sealed report": "#\\[derive\\([^)]*PartialOrd,\\s*Ord[^)]*\\)\\]\\s*pub\\s*enum\\s*ReportStage\\s*\\{[^}]*?\\n\\s*Cover,[^}]*?\\n\\s*Sealed\\(Lsn\\),\\s*\\}[\\s\\S]*?#\\[derive\\([^)]*PartialOrd,\\s*Ord[^)]*\\)\\]\\s*#\\[serde\\(deny_unknown_fields\\)\\]\\s*pub\\s*struct\\s*ReportPosition\\s*\\{\\s*pub\\s*head_version:\\s*u64,\\s*pub\\s*stage:\\s*ReportStage,\\s*\\}",
         "a report replaces a lower one, equal covers join, and an equal seal or a lower report is ignored": "match\\s*incoming_pos\\.cmp\\(&current_pos\\)\\s*\\{\\s*std::cmp::Ordering::Less\\s*=>\\s*ReportApplied::Ignored,\\s*std::cmp::Ordering::Equal\\s*=>\\s*\\{\\s*if\\s*incoming_pos\\.is_cover\\(\\)\\s*\\{\\s*let\\s*merged\\s*=\\s*current_set\\.join\\(&normalized\\);[\\s\\S]*?\\}\\s*else\\s*\\{\\s*ReportApplied::Ignored\\s*\\}\\s*\\}\\s*std::cmp::Ordering::Greater\\s*=>\\s*\\{[\\s\\S]*?ReportApplied::Updated\\s*\\{\\s*position:\\s*incoming_pos,\\s*set:\\s*normalized,",
         "reclaim due derivation invokes rtdb_reclaim::due_items directly for Erase, Collect and Dispose": "pub\\s*fn\\s*derive_from_reclaim\\([\\s\\S]*?for\\s+item\\s+in\\s+rtdb_reclaim::due_items\\(evidence\\)\\s*\\{\\s*match\\s+item\\s*\\{\\s*rtdb_reclaim::DueItem::Erase\\s*\\{[\\s\\S]*?rtdb_reclaim::DueItem::Collect\\s*\\{[\\s\\S]*?rtdb_reclaim::DueItem::Dispose\\s*\\{",
         "equal covers join toward firing: the earlier row deadline and application instant": "\\(Self::RowDeadline\\(a\\),\\s*Self::RowDeadline\\(b\\)\\)\\s*=>\\s*\\{\\s*if\\s*a\\.at_micros\\s*<=\\s*b\\.at_micros\\s*\\{\\s*Self::RowDeadline\\(a\\)\\s*\\}\\s*else\\s*\\{\\s*Self::RowDeadline\\(b\\)\\s*\\}\\s*\\}\\s*\\(Self::App\\(a\\),\\s*Self::App\\(b\\)\\)\\s*=>\\s*\\{\\s*if\\s*a\\.at_micros\\s*<=\\s*b\\.at_micros\\s*\\{\\s*Self::App\\(a\\)\\s*\\}\\s*else\\s*\\{\\s*Self::App\\(b\\)\\s*\\}\\s*\\}",
@@ -14,11 +15,19 @@
     },
     {
       "paths": [
+        "rust/crates/writer/src/multi/erasure.rs"
+      ],
+      "require": {
+        "the writer reports the applied physical head as the sealed LSN": "let\\s+state\\s*=\\s*self\\.database\\.state\\(\\);\\s*let\\s+through\\s*=\\s*Lsn\\(state\\.head\\.0\\);[\\s\\S]*?Ok\\(\\(crate::due::ReportPosition::sealed\\(head_version,\\s*through\\),\\s*set\\)\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/cell/src/lifecycle/acts.rs"
       ],
       "require": {
         "a seal plan joins the standing set with the exact one and reports the cover at the planned successor version": "pub\\s*fn\\s*bracketed\\([\\s\\S]*?let\\s*joined\\s*=\\s*standing\\.join\\(&exact\\);\\s*let\\s*cover\\s*=\\s*\\(joined\\s*!=\\s*\\*standing\\)\\.then_some\\(joined\\);[\\s\\S]*?pub\\s*fn\\s*for_park\\(parked_set:\\s*DueSet,\\s*seal:\\s*S,\\s*successor_version:\\s*u64\\)\\s*->\\s*Self\\s*\\{\\s*Self\\s*\\{\\s*cover:\\s*Some\\(parked_set\\.clone\\(\\)\\),\\s*seal,\\s*exact:\\s*parked_set,[\\s\\S]*?pub\\s*fn\\s*for_drop\\([\\s\\S]*?let\\s*cover\\s*=\\s*standing\\.join\\(&dropped_set\\);\\s*Self\\s*\\{\\s*cover:\\s*Some\\(cover\\),\\s*seal,\\s*exact:\\s*dropped_set,[\\s\\S]*?pub\\s*const\\s*fn\\s*cover_position\\(&self\\)\\s*->\\s*ReportPosition\\s*\\{\\s*ReportPosition::cover\\(self\\.successor_version\\)\\s*\\}",
-        "a seal plan reports its cover before the seal and its exact set after it": "async\\s*fn\\s*execute_seal_plan_locked\\((?:(?!\\n    \\}\\n)[\\s\\S])*?if\\s*let\\s*Some\\(cover\\)\\s*=\\s*&plan\\.cover\\s*\\{\\s*self\\.due_reporter\\.report\\(db\\.0,\\s*plan\\.cover_position\\(\\),\\s*cover\\)\\.await\\?;\\s*\\}(?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s*outcome\\s*=\\s*self\\.heads\\.apply_seal\\(db,\\s*plan\\.seal\\)\\.await\\?;\\s*let\\s*exact_position\\s*=\\s*match\\s*&outcome\\s*\\{\\s*SealOutcome::Sealed\\s*\\{\\s*version,\\s*lsn,\\s*\\.\\.\\s*\\}\\s*=>\\s*ReportPosition::sealed\\(\\*version,\\s*\\*lsn\\),(?:(?!\\n    \\}\\n)[\\s\\S])*?self\\.due_reporter\\.report\\(db\\.0,\\s*exact_position,\\s*&plan\\.exact\\)\\.await\\?;(?:(?!\\n    \\}\\n)[\\s\\S])*?self\\.heads\\.run_hygiene\\(db\\)\\.await\\?;"
+        "a seal plan reports its cover before the seal and its exact set after it": "async\\s*fn\\s*execute_seal_plan_locked\\((?:(?!\\n    \\}\\n)[\\s\\S])*?if\\s*let\\s*Some\\(cover\\)\\s*=\\s*&plan\\.cover\\s*\\{\\s*self\\.due_reporter\\.report\\(db\\.0,\\s*plan\\.cover_position\\(\\),\\s*cover\\)\\.await\\?;\\s*\\}(?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s*outcome\\s*=\\s*self\\.heads\\.apply_seal\\(db,\\s*plan\\.seal\\)\\.await\\?;\\s*let\\s*exact_position\\s*=\\s*match\\s*&outcome\\s*\\{\\s*SealOutcome::Sealed\\s*\\{\\s*version,\\s*lsn,\\s*\\.\\.\\s*\\}\\s*=>\\s*ReportPosition::sealed\\(\\*version,\\s*Lsn\\(\\*lsn\\)\\),(?:(?!\\n    \\}\\n)[\\s\\S])*?self\\.due_reporter\\.report\\(db\\.0,\\s*exact_position,\\s*&plan\\.exact\\)\\.await\\?;(?:(?!\\n    \\}\\n)[\\s\\S])*?self\\.heads\\.run_hygiene\\(db\\)\\.await\\?;"
       }
     },
     {

@@ -19,7 +19,7 @@ use super::acts::{BirthPlan, Born, HeadAuthority, PreparedFork, SealOp, SealOutc
 use super::desk::HeadView;
 use super::restore_points::RestorePoints;
 use super::shard_topology::ShardSplit;
-use rtdb_value::coord::TerminalCut;
+use rtdb_value::coord::{Lsn, TerminalCut};
 use super::pool_heads::{PoolHeads, RetireOutcome};
 use super::seats::{Reopening, Rolled, Seats};
 use crate::PoolLogs;
@@ -119,7 +119,7 @@ impl HeadAuthority for NodeHeads {
                     self.seats.report_due(db, ReportPosition::cover(version + 1), &due).await?;
                     let ended = self.heads.end_parked(db, version, &decision).await?;
                     if let SealOutcome::Sealed { version, lsn, .. } = ended {
-                        self.seats.report_due(db, ReportPosition::sealed(version, lsn), &due).await?;
+                        self.seats.report_due(db, ReportPosition::sealed(version, Lsn(lsn)), &due).await?;
                     }
                     Ok(ended)
                 } else {

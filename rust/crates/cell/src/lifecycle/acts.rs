@@ -30,7 +30,7 @@ use crate::records::{
 use crate::decide::{LossEvidence, Place};
 use crate::lifecycle::desk::HeadView;
 use crate::lifecycle::pool_heads::RetireOutcome;
-use rtdb_value::coord::TerminalCut;
+use rtdb_value::coord::{Lsn, TerminalCut};
 use crate::lifecycle::restore_points::RestorePoints;
 use crate::lifecycle::seats::{Reopening, Rolled};
 use crate::residency::{Residency, Tenancy, TenancyState};
@@ -405,7 +405,7 @@ impl LifecycleActs {
         // 2. Execute seal; abort before End on equivocation and record quarantine instead.
         let outcome = self.heads.apply_seal(db, plan.seal).await?;
         let exact_position = match &outcome {
-            SealOutcome::Sealed { version, lsn, .. } => ReportPosition::sealed(*version, *lsn),
+            SealOutcome::Sealed { version, lsn, .. } => ReportPosition::sealed(*version, Lsn(*lsn)),
             SealOutcome::Equivocated(report) => {
                 self.record_equivocation_quarantine(db, tenancy, report).await?;
                 return Ok(outcome);
@@ -1270,7 +1270,7 @@ mod tests {
 
         acts.restore(db, 6, None, Duration::from_secs(60), [1; 32]).await.unwrap();
 
-        assert_eq!(*trace.reports.lock(), [ReportPosition::cover(5), ReportPosition::sealed(5, 11)]);
+        assert_eq!(*trace.reports.lock(), [ReportPosition::cover(5), ReportPosition::sealed(5, Lsn(11))]);
     }
 
     #[tokio::test]

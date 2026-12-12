@@ -38,6 +38,7 @@ The cell arms a `row_expiry` wake from the writer's settled park before sealing 
 It retains the invitation while the head is Hot or suspended, wakes a Cold serving database, and settles an invitation for an ended database.
 Restore re-arms inspection from the restored head.
 Lifecycle seals record the exact due set at the committed head version and LSN from the seal outcome.
+A writer-derived exact report uses the applied LSN for ordering within a head version, including on an offset log.
 For a cold restore that LSN identifies the restore marker; the requested historical version identifies the surviving cut.
 Cell.Restore decodes the serving scope, same-database target, retry key and optional kept name before lifecycle dispatch.
 The adapter checks the returned predecessor scope and signed rewind evidence against that admission.

@@ -12,7 +12,7 @@ use std::pin::Pin;
 
 pub use rtdb_fold_persisted::row_deadlines::DueTarget;
 use rtdb_format::log_record::shard::ShardId;
-use rtdb_value::{error::Result, id::TableRef};
+use rtdb_value::{coord::Lsn, error::Result, id::TableRef};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -407,7 +407,7 @@ pub enum ReportStage {
     /// Pre-seal hedge at the successor version `v + 1`; never outranks `Sealed` at `v + 1`.
     Cover,
     /// Confirmed post-seal report at log position `lsn`.
-    Sealed(u64),
+    Sealed(Lsn),
 }
 
 /// Version-first ordering of due reports (T11a-P):
@@ -425,7 +425,7 @@ impl ReportPosition {
         Self { head_version: successor_version, stage: ReportStage::Cover }
     }
 
-    pub const fn sealed(head_version: u64, lsn: u64) -> Self {
+    pub const fn sealed(head_version: u64, lsn: Lsn) -> Self {
         Self { head_version, stage: ReportStage::Sealed(lsn) }
     }
 
@@ -433,7 +433,7 @@ impl ReportPosition {
         matches!(self.stage, ReportStage::Cover)
     }
 
-    pub const fn sealed_lsn(self) -> Option<u64> {
+    pub const fn sealed_lsn(self) -> Option<Lsn> {
         match self.stage {
             ReportStage::Cover => None,
             ReportStage::Sealed(lsn) => Some(lsn),
@@ -724,9 +724,17 @@ mod tests {
 
     #[test]
     fn report_position_orders_version_first_and_cover_below_sealed() {
-        assert!(ReportPosition::cover(5) < ReportPosition::sealed(5, 0));
-        assert!(ReportPosition::sealed(4, u64::MAX) < ReportPosition::cover(5));
-        assert!(ReportPosition::sealed(5, 1) < ReportPosition::sealed(5, 2));
+        assert!(ReportPosition::cover(5) < ReportPosition::sealed(5, Lsn(0)));
+        assert!(ReportPosition::sealed(4, Lsn(u64::MAX)) < ReportPosition::cover(5));
+        assert!(ReportPosition::sealed(5, Lsn(1)) < ReportPosition::sealed(5, Lsn(2)));
+    }
+
+    #[test]
+    fn a_sealed_report_keeps_its_persisted_numeric_lsn() {
+        let value = serde_json::json!({"head_version": 5, "stage": {"Sealed": 10}});
+        let report = ReportPosition::sealed(5, Lsn(10));
+        assert_eq!(serde_json::from_value::<ReportPosition>(value.clone()).unwrap(), report);
+        assert_eq!(serde_json::to_value(report).unwrap(), value);
     }
 
     #[test]
@@ -755,7 +763,7 @@ mod tests {
         // Post-seal exact report at same version outranks the cover and supersedes removed entries.
         let exact = DueSet::empty();
         let ReportApplied::Updated { superseded, .. } =
-            DueSet::apply_report(Some((cover_pos, &merged)), ReportPosition::sealed(3, 10), exact.clone())
+            DueSet::apply_report(Some((cover_pos, &merged)), ReportPosition::sealed(3, Lsn(10)), exact.clone())
         else {
             panic!("exact report must supersede cover");
         };
@@ -763,7 +771,7 @@ mod tests {
 
         // A losing racer's cover arriving after the winner's exact is ignored.
         assert_eq!(
-            DueSet::apply_report(Some((ReportPosition::sealed(3, 10), &exact)), cover_pos, a),
+            DueSet::apply_report(Some((ReportPosition::sealed(3, Lsn(10)), &exact)), cover_pos, a),
             ReportApplied::Ignored
         );
     }

@@ -11,6 +11,7 @@ use std::time::Duration;
 use rtdb_history::fork_filter::ForkFilter;
 use rtdb_store::register::{Db, Pool};
 use rtdb_store::register::CasOutcome;
+use rtdb_value::coord::Lsn;
 use rtdb_value::error::{Anomaly, Result};
 
 use rtdb_format::census::CensusRegister;
@@ -182,7 +183,7 @@ impl LifecycleActs {
             self.records.bind_name(&self.cell, &self.pool, name, db, RouteClaim::Claim).await?;
         }
         let exact = self.heads.derive(db, Disposition::Parked).await?;
-        self.due_reporter.report(db.0, crate::due::ReportPosition::sealed(born.version, born.lsn), &exact).await?;
+        self.due_reporter.report(db.0, crate::due::ReportPosition::sealed(born.version, Lsn(born.lsn)), &exact).await?;
         self.heads.run_hygiene(db).await?;
         Ok(born)
     }
@@ -226,7 +227,7 @@ impl LifecycleActs {
         tenancy.swap_state(TenancyState::Released);
         self.residency.prune_if_released(db);
         self.write_post_seal_records(db, records).await?;
-        self.due_reporter.report(db.0, crate::due::ReportPosition::sealed(version, lsn), exact).await?;
+        self.due_reporter.report(db.0, crate::due::ReportPosition::sealed(version, Lsn(lsn)), exact).await?;
         self.heads.run_hygiene(db).await
     }
 
@@ -329,7 +330,7 @@ impl LifecycleActs {
             }
         }
         let exact = self.heads.derive(child, Disposition::Parked).await?;
-        self.due_reporter.report(child.0, crate::due::ReportPosition::sealed(born.version, born.lsn), &exact).await?;
+        self.due_reporter.report(child.0, crate::due::ReportPosition::sealed(born.version, Lsn(born.lsn)), &exact).await?;
         self.heads.run_hygiene(child).await?;
         Ok(LifecycleOutcome::Forked {
             child,
