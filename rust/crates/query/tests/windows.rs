@@ -62,7 +62,7 @@ async fn bounded_row_number_keeps_cross_page_peers_signed_zero_and_nan_in_sort_o
             (7, V::Null, V::Null), (8, text("a"), V::Null)],
         vec![(9, V::Null, V::F64(f64::INFINITY)), (10, V::Null, V::F64(-f64::NAN)), (11, text("z"), V::F64(f64::NAN))],
     ];
-    for (descending, ids) in [(false, [4, 5, 9, 2, 3, 8]), (true, [11, 1, 7, 2, 8, 3])] {
+    for (descending, ids) in [(false, [1, 4, 9, 2, 3, 8]), (true, [11, 1, 7, 2, 8, 3])] {
         for top_k_rows in [0, 2] {
             let mut context = context(0);
             let options = &mut Arc::get_mut(&mut context).unwrap().options;

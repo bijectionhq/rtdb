@@ -56,7 +56,7 @@ fn encode_numeric_key(order: WindowNumericOrderColumn, value: ScalarKey<'_>) -> 
         ScalarKey::Null => return Some((!order.nulls_first, 0)),
         ScalarKey::Signed(value) if !order.float => (value as u64) ^ SIGN,
         ScalarKey::Float(value) if order.float => {
-            let bits = value.to_bits();
+            let bits = rtdb_value::order::TotalF64::new(value).get().to_bits();
             if value.is_nan() { u64::MAX } else if bits & SIGN == 0 { bits ^ SIGN } else { !bits }
         }
         _ => return None,
