@@ -48,12 +48,12 @@ impl DeadlineHolder {
     pub fn at(database: Db) -> Self { Self { database, moved: false } }
 }
 
-/// Narrow passive port for pool-level storage, disposal, reclaim and segment-fencing work invoked
-/// by [`NodeDueExecutor`].
-#[async_trait]
 /// ρ, the `HoldFenceClose` due's period (§2.10-H.2.5): Home's erase-turn renewal interval, in keeper microseconds.
 const HOLD_FENCE_CLOSE_EVERY_MICROS: i64 = 500_000;
 
+/// Narrow passive port for pool-level storage, disposal, reclaim and segment-fencing work invoked
+/// by [`NodeDueExecutor`].
+#[async_trait]
 pub trait PoolDueWork: Send + Sync {
     /// Pool-level erase job (`Collector::run_erasures`), waking no database.
     async fn erase(&self, db: Db) -> Result<()>;

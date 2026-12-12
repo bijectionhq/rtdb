@@ -213,6 +213,9 @@ pub(super) async fn close_hold_fences(core: &mut WriterCore) -> Result<bool> {
     let home = Arc::clone(&core.sharded_or_refuse()?.home);
     let store = Arc::clone(core.unit_store());
     let (family, issuer) = (core.family_lineage(), core.options().database);
+    // §2.10-H.19 G10: this firing runs on the issuer's front, which runs its restores and rewinds one at a time, so a restore party of
+    // this issuer standing now was left by a restorer that died.
+    HoldFence::release_restore_party(&store, family, issuer).await?;
     let own: Vec<_> = SlotRecord::current(&store, family).await?.instances.into_iter()
         .filter(|instance| instance.identity.issuer == issuer).collect();
     let mut standing = false;

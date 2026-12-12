@@ -112,6 +112,10 @@ impl ShardWriter {
                 HoldOpen::Busy { issuer, foreign } => {
                     if foreign {
                         self.wake_hold_issuer(issuer).await;
+                    } else {
+                        // H.15.3, H.19 G10: a stale instance of this issuer, or the party of a restore of it that died, which only
+                        // its own due removes.
+                        self.wake_hold_issuer(port.hold_slot().issuer).await;
                     }
                     self.expire_hold_queue_head(&slot, hold).await?;
                 }
@@ -226,7 +230,9 @@ impl ShardWriter {
     /// again.
     async fn expire_hold_queue_head(&mut self, slot: &HoldSlot, hold: &HoldRequest) -> Result<()> {
         let record = SlotRecord::current(&slot.store, slot.family).await?;
-        let Some(head) = record.hold_queue.first().filter(|head| head.issuer != slot.issuer || head.request_id != hold.id).cloned() else {
+        // H.19 G10: a restore's party is never dropped by age; only its issuer's own actor removes it.
+        let Some(head) = record.hold_queue.first()
+            .filter(|head| (head.issuer != slot.issuer || head.request_id != hold.id) && !head.is_restore()).cloned() else {
             self.hold_head_seen = None;
             return Ok(());
         };

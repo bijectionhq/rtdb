@@ -189,6 +189,37 @@ async fn a_drop_seals_end_and_reports_disposal() {
     assert!(report.set.entries.iter().any(|purpose| matches!(purpose, DuePurpose::Dispose { .. })));
 }
 
+/// §2.10-H.19 U7 (HC7): an End is refused, retryable `hold-draining`, while the family slot holds an instance its database
+/// issued, and goes through once that instance is removed. GUESSED fixture: a created database's birth record names it the
+/// founder of its own family, so its slot is keyed by its own id.
+#[tokio::test]
+async fn a_drop_waits_while_an_instance_its_database_issued_stands() {
+    use rtdb_format::log_record::shard::{FreezeAttempt, ShardId};
+    use rtdb_unit_store::crypt::lineage::hold_fence::{HoldFence, HoldOpen};
+
+    let registers = registers();
+    let storage = Arc::new(FakeStorage::default());
+    let p = pool("p");
+    let shared = SharedLog::default();
+    let x = node(&registers, &storage, vec![(p.clone(), shared.as_writer(key(1)))], "x", key(1));
+    let db = created(&x, "n").await;
+    assert_eq!(x.wake(db, false).await.expect("wake"), Outcome::Writing { db });
+    let store = storage.unit_store();
+    let attempt = FreezeAttempt { coordinator: ShardId::HOME, epoch: 1, h: 0 };
+    let hold = HoldFence::hold(db.0, db.0, [2; 32], attempt, Default::default());
+    let HoldOpen::Opened(_) = hold.open_hold(&store, Vec::new(), None, None).await.unwrap() else { panic!("the instance opens") };
+
+    let name = DatabaseName::parse("n").unwrap();
+    let record = || DropRecord { unreadable_by_micros: wall_millis() * 1_000 + 60_000_000, origin: Default::default() };
+    let refused = x.acts.drop_database(db, &name, record(), DropScope::Ordinary).await.expect_err("End with a live instance");
+    assert!(refused.message.as_deref().is_some_and(|message| message.starts_with("hold-draining")), "{refused:?}");
+    assert!(registers.control_records().dropped(&p, db).await.unwrap().is_none(), "nothing of the End was sealed");
+
+    hold.close(&store).await.unwrap();
+    let outcome = x.acts.drop_database(db, &name, record(), DropScope::Ordinary).await.expect("drop once drained");
+    assert!(matches!(outcome, LifecycleOutcome::Dropped { database, .. } if database == db));
+}
+
 // -------------------------------------------------------------------------------------------------
 // Gate 5: a stale ring redirects to the writer
 

@@ -9,6 +9,30 @@
         "H.13.2 the certified read waits for home's completeness at the cut, re-reading home, bounded by H.1.4, then H.2.6 (\u00a72.10-H.13.2, H.2.6)": "let\\s*complete_by\\s*=\\s*Instant::now\\(\\)\\s*\\+\\s*SLOT_WINDOW_MAX\\s*\\+\\s*DETECTION_INTERVAL;[\\s\\S]*?loop\\s*\\{\\s*let\\s*judged\\s*=\\s*home_above\\(dbs,\\s*home,\\s*after\\)\\.await\\?;\\s*match\\s*certified_owner_reads\\(dbs,\\s*\\&judged,\\s*at,\\s*None\\)\\.await\\s*\\{\\s*Ok\\(reads\\)\\s*=>\\s*return\\s*Ok\\(\\(judged,\\s*reads\\)\\),\\s*Err\\(error\\)\\s*if\\s*awaits_completeness\\(\\&error\\)\\s*=>\\s*\\{\\s*if\\s*Instant::now\\(\\)\\s*>=\\s*complete_by\\s*\\{\\s*return\\s*Err\\(capture_blocked\\(\"CompletenessPending\"\\)",
         "H.3 the certified owner read authenticates the cut before any owner root is opened (\u00a72.10-H.3)": "let\\s*certificate\\s*=\\s*crate::authenticate_retained_cut\\(dbs,\\s*database,\\s*home\\.meta\\.shard_placement\\(\\),\\s*at\\)\\s*\\.await\\?\\.ok_or_else\\(missing\\)\\?;[\\s\\S]*?for\\s*owner\\s*in\\s*certificate\\.owners\\s*\\{[\\s\\S]*?let\\s*\\(root,\\s*root_lsn,\\s*frontier\\)\\s*=\\s*dbs\\.hold_root_at\\(home,\\s*physical,\\s*at\\)\\.await\\?;[\\s\\S]*?let\\s*mut\\s*frames\\s*=\\s*dbs\\.family_point_suffix\\(log\\.clone\\(\\),\\s*shard,\\s*root_lsn\\)\\.await\\?;[\\s\\S]*?crate::fold_exact\\(\\&mut\\s*state,\\s*buffers,\\s*\\&frames,\\s*\\&globals,\\s*at,\\s*shard\\)\\.await\\?;"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/own/own_log.rs"
+      ],
+      "require": {
+        "U9 a held-unit grant refused at the gate becomes a hole at once: its versions are released (\u00a72.10-H.19 U9)": "Err\\(error\\)\\s*if\\s*crate::owner::port::is_hold_gate_refusal\\(\\&error\\)\\s*=>\\s*\\{\\s*let\\s*release\\s*=\\s*crate::owner::port::hold_gate_releases\\(\\&batch\\);\\s*drop\\(self\\.report\\(Report::Release\\(release\\)\\)\\.await\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home/appender.rs"
+      ],
+      "require": {
+        "U9 Home's appender releases a gate-refused batch's versions at once, never leaving them pending (\u00a72.10-H.19 U9)": "Err\\(error\\)\\s*if\\s*is_hold_gate_refusal\\(\\&error\\)\\s*=>\\s*\\{\\s*let\\s*mut\\s*state\\s*=\\s*self\\.lock\\(\\);\\s*for\\s*\\(batch,\\s*reply\\)\\s*in\\s*accepted\\s*\\{\\s*let\\s*release\\s*=\\s*hold_gate_releases\\(\\&batch\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/owner/writer.rs"
+      ],
+      "require": {
+        "U9 a gate-refused batch retries under a fresh grant, never at the same versions (\u00a72.10-H.19 U9)": "let\\s*retry\\s*=\\s*\\(is_stale\\(\\&error\\)\\s*\\|\\|\\s*crate::owner::port::is_hold_gate_refusal\\(\\&error\\)\\)\\s*\\&\\&\\s*readmissions\\s*<\\s*READMISSIONS"
+      }
     }
   ]
 }

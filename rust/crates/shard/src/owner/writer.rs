@@ -631,7 +631,11 @@ impl ShardWriter {
                     }
                     // Anything but a definite refusal leaves the outcome unknown.
                     self.uncertain |= !is_definite(&error);
-                    let retry = is_stale(&error) && readmissions < READMISSIONS && match self.catch_up().await {
+                    // §2.10-H.19 U9: a batch its stream's gate refused appended nothing, and its log voided every version of its
+                    // grant at once through the hole path (`hold_gate_releases`): it runs again under a fresh grant, never at the same
+                    // versions.
+                    let retry = (is_stale(&error) || crate::owner::port::is_hold_gate_refusal(&error)) && readmissions < READMISSIONS
+                        && match self.catch_up().await {
                         Ok(()) => !self.fenced(),
                         Err(_) => false,
                     };

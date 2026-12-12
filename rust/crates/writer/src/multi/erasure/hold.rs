@@ -22,7 +22,7 @@ use rtdb_typed::submit::{FamilyHoldVersion, Mutation};
 use rtdb_unit_store::crypt::{
     lineage::{
         self,
-        hold_fence::{self, Closes, FenceInstance, FencePhase, HoldFence, HoldGate, HoldLease, HoldLeaseState, HoldMarks, HoldOpen},
+        hold_fence::{self, Closes, FenceInstance, FencePhase, HoldFence, HoldGate, HoldLease, HoldLeaseState, HoldMarks, HoldOpen, RestoreParty},
     },
     lineage_secrets::lineage_of,
 };
@@ -129,11 +129,37 @@ impl WriterCore {
         self.write_state.writer.as_ref().and_then(|writer| writer.hold_gate.clone())
     }
 
-    pub async fn require_restore_hold_admission(&self) -> Result<()> {
+    /// A restore or rewind of this database (§2.10-H.19 G10, U13). A descendant's is refused while an ancestor's instance gates it
+    /// (its gate, H.1.1). At an issuer, it takes the virtual party `HOLD(lineage)` in the family's hold queue, FIFO with every
+    /// issuer's holds (U6), the same CAS a hold create is admitted by, at N = 1 and placed alike: no restore lands between a
+    /// hold's snapshot and its decision, so the snapshot's undone intervals stay exact through `v`. It waits for a standing hold
+    /// with `HOLD_POLL` backoff, waking that hold's issuer's due, up to 2·L, then gives its place up and answers retryably.
+    pub async fn take_restore_hold_party(&self) -> Result<RestoreHoldParty> {
         if let Some(gate) = self.seated_hold_gate() {
             gate.admits_restore().await?;
         }
-        Ok(())
+        let (store, family, issuer) = (Arc::clone(&self.store), self.family_lineage(), self.options.database);
+        let until = tokio::time::Instant::now() + self.options.hold_lease.saturating_mul(2);
+        let mut pause = None;
+        loop {
+            match HoldFence::take_restore_party(store.as_ref(), family, issuer).await? {
+                RestoreParty::Taken => return Ok(RestoreHoldParty { store, family, issuer }),
+                RestoreParty::Busy { issuer: standing } => {
+                    if let Some(dues) = &self.options.due_reporter
+                        && let Err(error) = dues.arm_scope_job(standing, crate::due::ScopeJobDue::hold_fence_close(standing), 0).await
+                    {
+                        tracing::warn!(code = %error.code, issuer = %standing, "A restore did not wake the standing hold's issuer");
+                    }
+                }
+            }
+            if tokio::time::Instant::now() >= until {
+                HoldFence::release_restore_party(store.as_ref(), family, issuer).await?;
+                return Err(hold_fence::restore_hold_busy());
+            }
+            let next = hold_fence::hold_poll(pause);
+            pause = Some(next);
+            tokio::time::sleep(next).await;
+        }
     }
 
     pub(in crate::multi) async fn settle_previous_family_hold(
@@ -149,6 +175,9 @@ impl WriterCore {
         {
             return Ok(());
         }
+        // §2.10-H.19 G10: a restore of this database's predecessor that died left its `HOLD(lineage)`; no restore runs beside a
+        // seat opening.
+        HoldFence::release_restore_party(self.store.as_ref(), self.family_lineage(), self.options.database).await?;
         if let Some(fence) = HoldFence::previous_writer(
             self.store.as_ref(), self.family_lineage(), self.options.database, writer.epoch.0,
         ).await? {
@@ -229,6 +258,9 @@ impl WriterCore {
             })
             .collect();
         let mut admission = Admission::read(&self.options.memory)?;
+        // §2.10-H.19 G10: at N = 1 the writer holds the database for a whole restore, so a restore waiter of its own standing now was
+        // left by a restorer that died; the hold takes the family's party in its stead.
+        HoldFence::release_restore_party(self.store.as_ref(), self.family_lineage(), self.options.database).await?;
         let attempt = FreezeAttempt { coordinator: ShardId::HOME, epoch: local_writer.epoch.0, h: 0 };
         let fence = HoldFence::hold(self.family_lineage(), self.options.database, request.logical_sha256()?, attempt, captures);
         // H.8: the instance is written before any member's lease is read, and the walk below is the one
@@ -254,6 +286,24 @@ impl WriterCore {
 
     pub async fn close_family_hold(&self, fence: &HoldFence) -> Result<()> {
         fence.close(self.store.as_ref()).await
+    }
+}
+
+/// A restore's hold of `HOLD(lineage)` (§2.10-H.19 G10): released once the restore ended, landed or not.
+#[must_use = "a restore releases the family's hold party once it ends"]
+pub struct RestoreHoldParty {
+    store: Arc<UnitStore>,
+    family: Uuid,
+    issuer: Uuid,
+}
+
+impl RestoreHoldParty {
+    /// Gives the party up. One that cannot be written is left to the issuer's own serialized actor, its `HoldFenceClose` firing or
+    /// its next hold or seat open ([`HoldFence::release_restore_party`]).
+    pub async fn release(self) {
+        if let Err(error) = HoldFence::release_restore_party(self.store.as_ref(), self.family, self.issuer).await {
+            tracing::warn!(code = %error.code, issuer = %self.issuer, "A restore left its legal-hold party to its issuer's next firing");
+        }
     }
 }
 

@@ -5617,3 +5617,13 @@ Model reseal as replacement by an injective generation unit and prove that closi
   A member under a pending private rewind is captured from its base's registered retained root, a superset of both outcomes of the rewind.
 - maps-to: §2.10-H.19.3 HC5′; H.13.2; H.14; H.19 U11, G10, G11; `HoldGateXact`; `hold-capture-settled-owner`, `hold-capture-givers`, `hold-undone-everywhere`, `hold-private-rewind`.
 - mutation-controls: capture at the applied cut, skip the completeness wait, read a descendant at its current owners only, skip a disposed giver, read the receiver below the merge's end, capture undone intervals at the issuer only, settle at the base's head cut, wait for exposure.
+
+### §2.10-H H-f3 issuer-restore party, End hold-draining, gate-refused grants
+
+- status: todo
+- files: `rust/crates/unit-store/src/crypt/lineage/hold_fence.rs`, `rust/crates/writer/src/multi/erasure/hold.rs`, `rust/crates/writer/src/multi/restore.rs`, `rust/crates/shard/src/multi/sharded.rs`, `rust/crates/cell/src/lifecycle/node_heads.rs`, `rust/crates/shard/src/owner/writer.rs`
+- obligation: No restore or rewind of an issuer lands between a hold instance's snapshot and its decision: a restore heads the family's hold queue by the slot CAS while no hold instance stands and keeps it until it ends, and a hold create is admitted only while the queue is empty or headed by itself (HC5′, G10, U13).
+  No instance outlives its issuer's End: an End other than a declared loss is refused while the slot holds an instance the database issued (HC7, U7).
+  A gate-refused batch's versions are released at once and the batch never lands at them (U9).
+- maps-to: §2.10-H.19.3 HC5′, HC7; H.19 G10, U7, U9, U13; `HoldGateXact`; `hold-undone-everywhere`, `hold-issuer-handoff`, `hold-capture-settled-owner`.
+- mutation-controls: restore bypasses HOLD(lineage), restore admitted beside a standing hold, restore party dropped by age, End with a live instance, retry at the same version.

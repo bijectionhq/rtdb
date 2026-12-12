@@ -100,7 +100,14 @@ impl Forks<'_> {
     /// when rows remain above the flushed head, `rtdb/name-taken` (Conflict) when an earlier restore's kept fork still
     /// pinned here holds the name, and `rtdb/fold-meta-full` (Busy) when the fork-pin budget is full.
     pub async fn restore_to(&mut self, time: Timestamp, keep_undone: Option<String>) -> Result<Restored> {
-        self.database.require_restore_hold_admission().await?;
+        // §2.10-H.19 G10, U13: the restore holds `HOLD(lineage)` from before its first read to after its last write.
+        let party = self.database.take_restore_hold_party().await?;
+        let restored = self.restore_under_party(time, keep_undone).await;
+        party.release().await;
+        restored
+    }
+
+    async fn restore_under_party(&mut self, time: Timestamp, keep_undone: Option<String>) -> Result<Restored> {
         self.database.require_admitted(rtdb_tx::request::RequestKind::Write)?;
         // SHARD-v2 R60 §4: a database of more than one shard restores across every owner, through its shard runtime. One woken at
         // N = 1 after merging every owner back keeps only the trail of its `Place`s and the masks of its merges, and restores its own
@@ -263,7 +270,11 @@ impl Forks<'_> {
         let log = log.for_restore(RestoreTurn {
             db: log.db.clone(), retry: scope.retry_digest, predecessor_epoch: scope.predecessor_epoch, parking: false,
         });
-        Box::pin(self.restore_private(&log, to, expected, scope)).await
+        // §2.10-H.19 G10: a parked issuer's restore takes `HOLD(lineage)` as an awake one's does.
+        let party = self.database.take_restore_hold_party().await?;
+        let restored = Box::pin(self.restore_private(&log, to, expected, scope)).await;
+        party.release().await;
+        restored
     }
 
     async fn restore_private(

@@ -1647,6 +1647,31 @@ pub trait ShardedCore: Send + Sync {
     async fn merge_shards_for_park(&mut self) -> Result<()>;
 }
 
+/// Declares `losses` and publishes the restoration they make (SHARD-v2 R60 §2), under the restore's `HOLD(lineage)`.
+async fn lose_owners(core: &mut WriterCore, losses: Vec<OwnerLoss>) -> Result<OwnerLossBatch> {
+    let context = restore_context(core).await?;
+    let mut batch = core.sharded_or_refuse()?.lose_owners(context, losses, None).await?;
+    if let Ok(Some(restored)) = &mut batch.restoration {
+        let publish = async {
+            restore::publish_marker(core, restored).await?;
+            core.sharded_or_refuse()?.certify_restore(restored).await
+        };
+        if let Err(error) = publish.await {
+            batch.restoration = Err(error);
+        }
+    }
+    Ok(batch)
+}
+
+/// Rewinds every shard of the database to `version` in place (SHARD-v2 R60 §4), under the restore's `HOLD(lineage)`.
+async fn rewind_shards_to(core: &mut WriterCore, version: Version) -> Result<RestoredShards> {
+    let context = restore_context(core).await?;
+    let mut restored = core.sharded_or_refuse()?.restore_to_version(context, version).await?;
+    restore::publish_marker(core, &restored).await?;
+    core.sharded_or_refuse()?.certify_restore(&mut restored).await?;
+    Ok(restored)
+}
+
 /// What a restore of the database of shards reads off its writer before it takes the runtime (SHARD-v2 R60 §4).
 async fn restore_context(core: &mut WriterCore) -> Result<restore::RestoreContext> {
     let epoch = core.authority()?;
@@ -2203,26 +2228,19 @@ impl ShardedCore for WriterCore {
     }
 
     async fn declare_owners_lost(&mut self, losses: Vec<OwnerLoss>) -> Result<OwnerLossBatch> {
-        let context = restore_context(self).await?;
-        let mut batch = self.sharded_or_refuse()?.lose_owners(context, losses, None).await?;
-        if let Ok(Some(restored)) = &mut batch.restoration {
-            let publish = async {
-                restore::publish_marker(self, restored).await?;
-                self.sharded_or_refuse()?.certify_restore(restored).await
-            };
-            if let Err(error) = publish.await {
-                batch.restoration = Err(error);
-            }
-        }
-        Ok(batch)
+        // §2.10-H.19 G10: a loss's restoration rewinds the database, so it takes `HOLD(lineage)` as a restore does.
+        let party = self.take_restore_hold_party().await?;
+        let batch = lose_owners(self, losses).await;
+        party.release().await;
+        batch
     }
 
     async fn restore_shards_to(&mut self, version: Version) -> Result<RestoredShards> {
-        let context = restore_context(self).await?;
-        let mut restored = self.sharded_or_refuse()?.restore_to_version(context, version).await?;
-        restore::publish_marker(self, &restored).await?;
-        self.sharded_or_refuse()?.certify_restore(&mut restored).await?;
-        Ok(restored)
+        // §2.10-H.19 G10, U13: a rewind at an issuer takes `HOLD(lineage)` for its whole run, as a restore does.
+        let party = self.take_restore_hold_party().await?;
+        let restored = rewind_shards_to(self, version).await;
+        party.release().await;
+        restored
     }
 
     async fn apply_placement_policy(&mut self) -> Result<Option<Handoff>> {

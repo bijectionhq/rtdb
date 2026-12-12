@@ -74,6 +74,28 @@ pub struct HoldWaiter {
     pub enqueued_version: u64,
 }
 
+/// The request id under which `issuer`'s restores and rewinds take the virtual party `HOLD(lineage)` in the family's hold queue
+/// (§2.10-H.19 G10, U13). One per issuer: a database runs one restore at a time, so a retry, or the successor of a restorer that
+/// died, takes the same place in the queue.
+pub fn restore_request_id(issuer: Uuid) -> [u8; 32] {
+    use sha2::{Digest as _, Sha256};
+    Sha256::new().chain_update(b"rtdb hold-fence restore party").chain_update(issuer.as_bytes()).finalize().into()
+}
+
+impl HoldWaiter {
+    /// A restore or rewind at its issuer holding or awaiting `HOLD(lineage)` (§2.10-H.19 G10), not a hold create.
+    pub fn is_restore(&self) -> bool { self.request_id == restore_request_id(self.issuer) }
+}
+
+/// What a restore's take of `HOLD(lineage)` came to (§2.10-H.19 G10).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum RestoreParty {
+    /// The restore heads the hold queue with no hold instance standing: no hold of the family is created until it releases.
+    Taken,
+    /// A hold instance of `issuer` stands, or `issuer`'s waiter is ahead in the queue: the restore is queued once and waits.
+    Busy { issuer: Uuid },
+}
+
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SlotRecord {
@@ -394,13 +416,60 @@ impl HoldFence {
 
     /// Removes `waiter`, the queue's head, which a poller saw stand without creating for longer than `TURN_CAP` + X8
     /// (H.19 U6): liveness only, since admission is the slot's CAS.
+    /// A restore's waiter is never dropped by age (§2.10-H.19 G10): it holds `HOLD(lineage)` for the restore's whole run, and only
+    /// its issuer's own serialized actor removes it ([`HoldFence::release_restore_party`]).
     pub async fn drop_stale_head(store: &UnitStore, family: Uuid, waiter: &HoldWaiter) -> Result<()> {
         SlotRecord::update(store, family, |slot| {
-            if slot.hold_queue.first() != Some(waiter) {
+            if slot.hold_queue.first() != Some(waiter) || waiter.is_restore() {
                 return Ok(SlotEdit::Keep(()));
             }
             slot.hold_queue.remove(0);
             Ok(SlotEdit::Write(()))
+        }).await?;
+        Ok(())
+    }
+
+    /// A restore or rewind at `issuer` takes the virtual party `HOLD(lineage)` (§2.10-H.19 G10, U13): by one CAS it heads the
+    /// family's hold queue while no hold instance stands, and stays its head until [`HoldFence::release_restore_party`]. A hold
+    /// create is admitted only while the queue is empty or headed by itself ([`HoldFence::open_hold`]), so no hold snapshots while
+    /// the restore runs, and no restore lands between a standing hold's snapshot and its decision. Otherwise it is queued once,
+    /// FIFO with other issuers' holds (U6), and answers [`RestoreParty::Busy`]. Publications never stand in its way.
+    pub async fn take_restore_party(store: &UnitStore, family: Uuid, issuer: Uuid) -> Result<RestoreParty> {
+        let request = restore_request_id(issuer);
+        let (party, _) = SlotRecord::update(store, family, |slot| {
+            let queued = slot.hold_queue.iter().any(|waiter| waiter.issuer == issuer && waiter.request_id == request);
+            let waiter = HoldWaiter { issuer, request_id: request, enqueued_version: slot.version.saturating_add(1) };
+            let busy = match slot.instances.iter().find(|instance| instance.is_hold()) {
+                Some(standing) => Some(RestoreParty::Busy { issuer: standing.identity.issuer }),
+                None => slot.hold_queue.first()
+                    .filter(|head| head.issuer != issuer || head.request_id != request)
+                    .map(|head| RestoreParty::Busy { issuer: head.issuer }),
+            };
+            match (busy, queued) {
+                (Some(busy), true) => Ok(SlotEdit::Keep(busy)),
+                (Some(busy), false) => {
+                    slot.hold_queue.push(waiter);
+                    Ok(SlotEdit::Write(busy))
+                }
+                (None, true) => Ok(SlotEdit::Keep(RestoreParty::Taken)),
+                (None, false) => {
+                    slot.hold_queue.push(waiter);
+                    Ok(SlotEdit::Write(RestoreParty::Taken))
+                }
+            }
+        }).await?;
+        Ok(party)
+    }
+
+    /// Releases `issuer`'s `HOLD(lineage)` (§2.10-H.19 G10): its restore ended, or its issuer's own serialized actor (Home's
+    /// `HoldFenceClose` firing, an N = 1 writer's hold or seat open) found it left by a restorer that died; no restore of the
+    /// issuer runs beside that actor.
+    pub async fn release_restore_party(store: &UnitStore, family: Uuid, issuer: Uuid) -> Result<()> {
+        let request = restore_request_id(issuer);
+        SlotRecord::update(store, family, |slot| {
+            let before = slot.hold_queue.len();
+            slot.hold_queue.retain(|waiter| waiter.issuer != issuer || waiter.request_id != request);
+            Ok(if slot.hold_queue.len() == before { SlotEdit::Keep(()) } else { SlotEdit::Write(()) })
         }).await?;
         Ok(())
     }
@@ -502,6 +571,23 @@ pub fn fenced() -> Anomaly {
     Anomaly::from_code(
         Kind::Busy(BusyKind::ErasureFenced).code(),
         "A family legal-hold fence blocks the operation",
+    )
+}
+
+/// An End of a database refused while the family slot holds an instance it issued (§2.10-H.19 U7, `hold-draining`): retryable,
+/// once its instances are removed.
+pub fn hold_draining() -> Anomaly {
+    Anomaly::from_code(
+        Kind::Busy(BusyKind::ErasureFenced).code(),
+        "hold-draining: the database's legal-hold or publication instance still stands; its End waits for it",
+    )
+}
+
+/// A restore at an issuer waited a turn for `HOLD(lineage)` (§2.10-H.19 G10): retryable.
+pub fn restore_hold_busy() -> Anomaly {
+    Anomaly::from_code(
+        Kind::Busy(BusyKind::ErasureFenced).code(),
+        "A restore at a legal-hold issuer waits for the family's hold to be decided",
     )
 }
 
@@ -698,6 +784,35 @@ mod tests {
             "the queue's head goes first (H.19 U6)");
         let HoldOpen::Opened(first) = other.open_hold(&store, Vec::new(), None, None).await.unwrap() else { panic!("the head opens") };
         assert_eq!(first.added_at, 5);
+    }
+
+    /// §2.10-H.19 G10, U13: an issuer's restore takes `HOLD(lineage)` in the hold queue. It waits behind a standing hold, then
+    /// heads the queue, so no hold of the family is created while it runs; its waiter is never dropped by age, and its release
+    /// admits the next hold.
+    #[tokio::test]
+    async fn an_issuer_restore_takes_the_hold_party_in_the_queue() {
+        let store = crate::memory::units();
+        let family = Uuid::from_u128(1);
+        let attempt = FreezeAttempt { coordinator: ShardId(1), epoch: 1, h: 0 };
+        let hold = HoldFence::hold(family, family, [2; 32], attempt, [(b"hold".to_vec(), [[7; 32]].into())].into());
+        let HoldOpen::Opened(_) = hold.open_hold(&store, Vec::new(), Some((ShardId(1), 1)), Some((1, 1))).await.unwrap() else { panic!() };
+        assert_eq!(HoldFence::take_restore_party(&store, family, family).await.unwrap(), RestoreParty::Busy { issuer: family },
+            "an issuer restore requested during a hold turn waits in the FIFO");
+        hold.close_ungranted(&store).await.unwrap();
+        assert_eq!(HoldFence::take_restore_party(&store, family, family).await.unwrap(), RestoreParty::Taken);
+        let next = HoldFence::hold(family, family, [3; 32], attempt, BTreeSet::new());
+        assert_eq!(next.open_hold(&store, Vec::new(), Some((ShardId(1), 1)), Some((1, 2))).await.unwrap(),
+            HoldOpen::Busy { issuer: family, foreign: false }, "no hold snapshots while the restore runs");
+        let slot = SlotRecord::current(&store, family).await.unwrap();
+        let head = slot.hold_queue.first().cloned().unwrap();
+        assert!(head.is_restore());
+        HoldFence::drop_stale_head(&store, family, &head).await.unwrap();
+        assert!(SlotRecord::current(&store, family).await.unwrap().hold_queue.first().is_some_and(HoldWaiter::is_restore),
+            "a restore's waiter is never dropped by age");
+        HoldFence::release_restore_party(&store, family, family).await.unwrap();
+        let HoldOpen::Opened(_) = next.open_hold(&store, Vec::new(), Some((ShardId(1), 1)), Some((1, 2))).await.unwrap() else {
+            panic!("the queued hold opens once the restore released")
+        };
     }
 
     /// §2.10-H.2.2, H.2.3, H.15.4, H.19 G4: a hold follows its ticket, binds to `v` by one CAS of its own identity, survives

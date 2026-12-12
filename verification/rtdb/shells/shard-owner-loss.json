@@ -39,7 +39,7 @@
         "rust/crates/shard/src/multi/sharded.rs"
       ],
       "require": {
-        "a restore of shards and an owner's loss publish the restore marker of home's Restored, as one log's restore does (round 54)": "let\\s+restored\\s+=\\s+self\\.sharded_or_refuse\\(\\)\\?\\.restore_to_time\\(context,\\s+time,\\s+keep_undone\\)\\.await\\?;\\s+restore::publish_marker\\(self,\\s+&restored\\)\\.await\\?;[\\s\\S]*?let mut batch = self\\.sharded_or_refuse\\(\\)\\?\\.lose_owners\\(context, losses, None\\)\\.await\\?;\\s*if let Ok\\(Some\\(restored\\)\\) = &mut batch\\.restoration \\{\\s*let publish = async \\{\\s*restore::publish_marker\\(self, restored\\)\\.await\\?;"
+        "a restore of shards and an owner's loss publish the restore marker of home's Restored, as one log's restore does (round 54)": "\\A(?=[\\s\\S]*?let\\s+restored\\s+=\\s+self\\.sharded_or_refuse\\(\\)\\?\\.restore_to_time\\(context,\\s+time,\\s+keep_undone\\)\\.await\\?;\\s+restore::publish_marker\\(self,\\s+&restored\\)\\.await\\?;)(?=[\\s\\S]*?let mut batch = core\\.sharded_or_refuse\\(\\)\\?\\.lose_owners\\(context, losses, None\\)\\.await\\?;\\s*if let Ok\\(Some\\(restored\\)\\) = &mut batch\\.restoration \\{\\s*let publish = async \\{\\s*restore::publish_marker\\(core, restored\\)\\.await\\?;)"
       }
     },
     {

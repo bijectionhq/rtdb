@@ -36,7 +36,7 @@
       ],
       "require": {
         "a shard writer is fenced when the map names another epoch for its shard": "pub\\s+fn\\s+fenced\\(\\&self\\)\\s*\\->\\s*bool\\s*\\{\\s*self\\.shard\\s*!=\\s*ShardId::HOME\\s*\\&\\&\\s*self\\.head\\(\\)\\.meta\\.shard_placement\\(\\)\\.epoch\\(self\\.shard\\)\\s*!=\\s*Some\\(self\\.epoch\\)\\s*\\}",
-        "a shard writer re-admits a stale batch only once caught up and not fenced, else fails it for good": "let\\s+retry\\s*=\\s*is_stale\\(\\&error\\)\\s*\\&\\&\\s*readmissions\\s*<\\s*READMISSIONS\\s*\\&\\&\\s*match\\s+self\\.catch_up\\(\\)\\.await\\s*\\{\\s*Ok\\(\\(\\)\\)\\s*=>\\s*!self\\.fenced\\(\\),\\s*Err\\(_\\)\\s*=>\\s*false,\\s*\\};\\s*if\\s*!retry\\s*\\{\\s*return\\s+requests\\.iter\\(\\)\\.map\\(\\|_\\|\\s*Err\\(error\\.clone\\(\\)\\)\\)\\.collect\\(\\);"
+        "a shard writer re-admits a stale or gate-refused batch only once caught up and not fenced, else fails it for good (REDESIGNED \u00a72.10-H.19 U9: a gate-refused batch, its grant voided, runs again under a fresh grant)": "let\\s+retry\\s*=\\s*\\(is_stale\\(\\&error\\)\\s*\\|\\|\\s*crate::owner::port::is_hold_gate_refusal\\(\\&error\\)\\)\\s*\\&\\&\\s*readmissions\\s*<\\s*READMISSIONS\\s*\\&\\&\\s*match\\s+self\\.catch_up\\(\\)\\.await\\s*\\{\\s*Ok\\(\\(\\)\\)\\s*=>\\s*!self\\.fenced\\(\\),\\s*Err\\(_\\)\\s*=>\\s*false,\\s*\\};\\s*if\\s*!retry\\s*\\{\\s*return\\s+requests\\.iter\\(\\)\\.map\\(\\|_\\|\\s*Err\\(error\\.clone\\(\\)\\)\\)\\.collect\\(\\);"
       }
     },
     {

@@ -129,6 +129,11 @@ pub struct FakeStorage {
 }
 
 impl FakeStorage {
+    /// The storage domain's unit store, where a family's legal-hold slot lives (§2.10-H.19.0).
+    pub fn unit_store(&self) -> Arc<rtdb_unit_store::unit_store::UnitStore> {
+        Arc::clone(self.databases().opener.store())
+    }
+
     /// The storage domain's databases: an opener and collection over a [`MemoryBlobStore`] leaf opened through
     /// [`UnitStore::open_provider`], opened at the first call.
     fn databases(&self) -> Arc<TestDatabases> {

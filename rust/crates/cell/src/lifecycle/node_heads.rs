@@ -104,6 +104,11 @@ impl HeadAuthority for NodeHeads {
                 self.with_standing(db, outcome, &next_standing).await
             }
             SealOp::End { expected_version, decision } => {
+                // §2.10-H.19 U7: an End waits, retryably, while an instance its database issued stands; a loss is declared over a
+                // writer that is gone, and its successor carries the issuer on.
+                if !matches!(decision, TerminalDecision::Lost { .. }) {
+                    self.seats.require_hold_drained(db).await?;
+                }
                 let version = self.parked_version(db, expected_version).await?;
                 // A held head parks first: the end seals at the position the park recorded.
                 let decision = if version == expected_version {

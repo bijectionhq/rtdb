@@ -371,6 +371,10 @@ rule EraseByUnit {
     -- A database that has never placed emits no trail section and keeps its pre-H.10 placement schema and checkpoint identities (PO-1).
     -- In a placed issuer, the erase's coordinator adds the hold instance only inside its turn, after its freeze landed, naming itself and the ticket, and captures the descendants there; the front never opens one.
     -- Hold erases of one issuer hold a turn one at a time in Home's FIFO (HOLD(lineage)); across issuers the slot's hold queue orders them.
+    -- A restore or rewind of a database takes HOLD(lineage) too: it heads the slot's hold queue while no hold instance stands and keeps it until it ends, so no restore lands between a hold's snapshot and its decision.
+    -- Only the restoring database's own actor (its Home's due, its N = 1 hold or seat open) removes the place a restorer that died left; it is never dropped by age.
+    -- An End of a database, other than a declared loss, refuses ErasureFenced (hold-draining) while the slot holds an instance that database issued.
+    -- A placed owner's batch its gate refuses releases every version of its grant at once and runs again under a fresh grant.
     -- Once Home grants v, the coordinator moves its instance from Captured to Granted{v} by one CAS of its full identity before any read at v-1; a lost CAS refuses v.
     -- Every other exit of the turn removes the instance while it is below Granted, so a parked erase holds no fence; a Granted{v} instance stands until v is decided.
     -- A new turn of the same run updates the instance's ticket by CAS, or re-opens a new instance and captures again; captures never outlive their instance.

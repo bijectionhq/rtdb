@@ -1,0 +1,54 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/node_heads.rs"
+      ],
+      "require": {
+        "U7 End refused while an instance its database issued stands; a loss alone is exempt (\u00a72.10-H.19 U7, HC7)": "SealOp::End\\s*\\{\\s*expected_version,\\s*decision\\s*\\}\\s*=>\\s*\\{\\s*//\\s*\u00a72\\.10\\-H\\.19\\s*U7:\\s*an\\s*End\\s*waits,\\s*retryably,\\s*while\\s*an\\s*instance\\s*its\\s*database\\s*issued\\s*stands;\\s*a\\s*loss\\s*is\\s*declared\\s*over\\s*a\\s*//\\s*writer\\s*that\\s*is\\s*gone,\\s*and\\s*its\\s*successor\\s*carries\\s*the\\s*issuer\\s*on\\.\\s*if\\s*!matches!\\(decision,\\s*TerminalDecision::Lost\\s*\\{\\s*\\.\\.\\s*\\}\\)\\s*\\{\\s*self\\.seats\\.require_hold_drained\\(db\\)\\.await\\?;\\s*\\}\\s*let\\s*version\\s*=\\s*self\\.parked_version\\(db,\\s*expected_version\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/seats.rs"
+      ],
+      "require": {
+        "U7 hold-draining judges every instance its database issued, hold or publication (\u00a72.10-H.19 U7)": "let\\s*slot\\s*=\\s*hold_fence::SlotRecord::current\\(store\\.as_ref\\(\\),\\s*family\\)\\.await\\?;\\s*if\\s*slot\\.instances\\.iter\\(\\)\\.any\\(\\|instance\\|\\s*instance\\.identity\\.issuer\\s*==\\s*db\\.0\\)\\s*\\{\\s*return\\s*Err\\(hold_fence::hold_draining\\(\\)\\);\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/erasure/hold.rs"
+      ],
+      "require": {
+        "G7 one post-create re-scan: the subtree is walked from the registry once, after the instance was added (\u00a72.10-H.19 G7)": "let\\s*log\\s*=\\s*self\\.log\\.as_ref\\(\\)\\.ok_or_else\\(rtdb_log::no_writer\\)\\?;\\s*let\\s*mut\\s*visited\\s*=\\s*BTreeSet::new\\(\\);\\s*let\\s*mut\\s*pending:\\s*Vec<Uuid>\\s*=\\s*lineage::children\\(store,\\s*issuer\\)\\.await\\?\\.into_iter\\(\\)\\.collect\\(\\);\\s*while\\s*let\\s*Some\\(member\\)\\s*=\\s*pending\\.pop\\(\\)\\s*\\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/unit-store/src/crypt/lineage/hold_fence/gate.rs"
+      ],
+      "require": {
+        "G7 a member gates by its own birth ancestry, never by an instance's recorded member set (\u00a72.10-H.19 G7, G2)": "applicable:\\s*slot\\.instances\\.iter\\(\\)\\.filter\\(\\|instance\\|\\s*self\\.ancestors\\.contains\\(\\&instance\\.identity\\.issuer\\)\\)",
+        "G8 every renewal reads the mark of every strict ancestor of the birth chain, never issuers learned from slot history (\u00a72.10-H.19 G8, G5)": "for\\s*ancestor\\s*in\\s*\\&self\\.ancestors\\s*\\{\\s*let\\s*mark\\s*=\\s*self\\.marks\\.mark\\(\\*ancestor\\)\\.await\\?;",
+        "G8 an ancestor absent from a frame's mark read reads as never published, so its closures refuse (\u00a72.10-H.19 G8)": "for\\s*\\(ancestor,\\s*mask\\)\\s*in\\s*\\&state\\.masks\\s*\\{\\s*if\\s*mask\\.mark\\s*<=\\s*mark_read\\(\\*index,\\s*\\*ancestor\\)\\s*\\{\\s*continue;\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/owner/port.rs"
+      ],
+      "require": {
+        "H.17 the fence slot is keyed by the family lineage, never by the issuer database (\u00a72.10-H.17, H.19.0)": "HoldSlot\\s*\\{\\s*store:\\s*std::sync::Arc::clone\\(self\\.store\\(\\)\\),\\s*family:\\s*self\\.family\\(\\),\\s*issuer:\\s*self\\.database\\(\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/unit-store/src/crypt/lineage.rs"
+      ],
+      "forbid": {
+        "G7 births are never refused by an instance: the edge a birth opens reads no fence slot (\u00a72.10-H.19 G7)": "SlotRecord::|HoldFence::|FencePhase::"
+      }
+    }
+  ]
+}

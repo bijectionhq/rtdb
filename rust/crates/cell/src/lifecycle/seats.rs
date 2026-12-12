@@ -964,6 +964,25 @@ impl Seats {
         Ok(self.move_membership(log, head).await?.members)
     }
 
+    /// §2.10-H.19 U7 (HC7): no fence instance outlives its issuer's End. An End of `db` is refused, retryable `hold-draining`, while
+    /// its family's slot holds an instance `db` issued, as the first split is (H.15.8); its own `HoldFenceClose` due removes it.
+    /// A database with no birth record has no family, so no slot. Disposal follows End, so no instance is ever adopted.
+    pub(super) async fn require_hold_drained(&self, db: Db) -> Result<()> {
+        use rtdb_unit_store::crypt::{lineage::hold_fence, lineage_secrets};
+
+        let store = self.databases.opener().store();
+        let family = match lineage_secrets::lineage_of(store.as_ref(), db.0).await {
+            Ok(family) => family,
+            Err(error) if error.code == rtdb_unit_store::errors::LINEAGE_UNRESOLVED => return Ok(()),
+            Err(error) => return Err(error),
+        };
+        let slot = hold_fence::SlotRecord::current(store.as_ref(), family).await?;
+        if slot.instances.iter().any(|instance| instance.identity.issuer == db.0) {
+            return Err(hold_fence::hold_draining());
+        }
+        Ok(())
+    }
+
     /// The shard mover must fence every independent source stream before the home can move.
     pub(super) async fn require_moved_shards(
         &self, db: Db, version: u64, to: &Pool, pools: Arc<dyn crate::PoolLogs>,
