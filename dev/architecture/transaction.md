@@ -383,6 +383,12 @@ A part whose condition lives elsewhere in the manifest can supply its false-arm 
 A staged SetGlobal belongs to a Home part and remains inert until Publish.
 The single-owner writer folds selected global edits with the selected row effects and the receipt in one transaction at the publication version.
 The ordinary SetGlobal authority check applies to the publisher.
+The `typed.named-global-changes` capability adds the Home subscription for never-placed databases.
+A subscriber names the keys and can resume after a complete version in the same incarnation.
+The writer sends generations in committed version order, using key order inside a commit.
+The first page of a new subscription establishes the applied cursor.
+Subsequent pages wake on applied progress without per-append generation reads from the client.
+An expired floor or a changed incarnation requires reopening.
 For a publication spanning owners, the SHARD port is Plane::publication and the assembled GuardedWrite from Directory::prepare_publish_across.
 SHARD must order the placed shares and Home global in one Xact, with visible-class grant gating through each owner's fold of the global.
 Publish rejects a manifest whose false arm has no condition and judges one branch across all its parts.

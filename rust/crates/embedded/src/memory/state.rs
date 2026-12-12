@@ -165,7 +165,10 @@ impl State {
                     }
                     closed.extend(units.iter().map(|unit| UnitDigest::of(unit)));
                 }
-                Write::SetGlobal { key, .. } => { self.named_globals.insert(key.clone(), Version(at)); }
+                Write::SetGlobal { key, .. } => {
+                    let versions = Arc::make_mut(self.named_globals.entry(key.clone()).or_default());
+                    if versions.last() != Some(&Version(at)) { versions.push(Version(at)); }
+                }
                 Write::EndExpiries { table, key, expiries } => {
                     for &expires in expiries {
                         self.expiries.remove(&(expires, table.clone(), key.clone()));

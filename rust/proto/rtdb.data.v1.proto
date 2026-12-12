@@ -1365,6 +1365,36 @@ message ReadGlobalGenerationsReply {
   bytes seal = 5;
 }
 
+// A subscription to 1 to 64 distinct named globals on a never-placed database.
+// Requires unrestricted database read authority and typed.named-global-changes.
+message SubscribeGlobalChangesRequest {
+  string database = 1;
+  bytes database_id = 2;
+  optional uint64 writer_epoch = 3;
+  repeated bytes keys = 4;
+  // With no cursor the first page acknowledges the current applied head.
+  GlobalChangesCursor resume = 5;
+}
+
+message GlobalChangesCursor {
+  // Exclusive commit cursor. All selected changes at this position have been delivered.
+  uint64 position = 1;
+  // The database and restore marker in the same encoding as expected_incarnation.
+  // An old incarnation or a cursor below the retained floor requires a new open.
+  bytes incarnation = 2;
+}
+
+message GlobalChangesPage {
+  message Change {
+    bytes key = 1;
+    uint64 generation = 2;
+  }
+
+  GlobalChangesCursor cursor = 1;
+  // In ascending Home generation, then ascending key bytes. A page never splits a commit.
+  repeated Change changes = 2;
+}
+
 message ExternalTenureAttestation {
   string operator_root = 1;
   // The root's COSE signatures over one rtdb.trust/external-tenure/v2 claim.
@@ -4442,6 +4472,7 @@ message Refusal {
 service Data {
   rpc ReadFences(ReadFencesRequest) returns (FencePage);
   rpc ReadGlobalGenerations(ReadGlobalGenerationsRequest) returns (ReadGlobalGenerationsReply);
+  rpc SubscribeGlobalChanges(SubscribeGlobalChangesRequest) returns (stream GlobalChangesPage);
   rpc ListFenceEnrollments(ListFenceEnrollmentsRequest) returns (ListFenceEnrollmentsReply);
   rpc SwapFenceLineage(SwapFenceLineageRequest) returns (SwapFenceLineageReply);
   rpc Read(ReadRequest) returns (stream ReadReply);

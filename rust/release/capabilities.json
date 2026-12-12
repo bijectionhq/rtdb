@@ -53,6 +53,7 @@
     "typed.generation-units",
     "typed.generation-units-multi",
     "typed.global-generations-at-cut",
+    "typed.named-global-changes",
     "typed.held-aggregate-witness",
     "typed.held-answer",
     "typed.held-answer-interest",

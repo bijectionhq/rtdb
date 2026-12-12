@@ -180,11 +180,18 @@ fn held_global_generations_follow_the_retained_cut_and_its_incarnation() {
         alternative: None, within: None,
     };
     let genesis = database.cut();
+    let keys = BTreeSet::from([register.clone()]);
+    let start = database.named_global_changes(&keys, None, scope.read_scope()).unwrap().cursor;
     database.submit(&request(1), [3; 32], &scope, Timestamp(10)).unwrap();
     let first = database.cut();
     database.submit(&request(2), [3; 32], &scope, Timestamp(20)).unwrap();
     let undone = database.cut();
+    let ordered = database.named_global_changes(&keys, Some(start), scope.read_scope()).unwrap();
+    assert_eq!(ordered.changes.iter().map(|change| change.generation).collect::<Vec<_>>(),
+        [first.basis.version(), undone.basis.version()]);
     let restored = database.restore(first.basis.position(), Timestamp(30)).unwrap();
+    assert!(database.named_global_changes(&keys, Some(ordered.cursor), scope.read_scope()).is_err());
+    assert!(database.named_global_changes(&keys, None, &ReaderScope::PublicOnly).is_err());
 
     let read = |cut| database.global_generations_at(cut, &records, scope.read_scope());
     assert_eq!(read(genesis.basis).unwrap().entries, vec![(records[0].clone(), None), (records[1].clone(), None)]);

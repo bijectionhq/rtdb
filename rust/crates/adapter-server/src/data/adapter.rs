@@ -416,6 +416,16 @@ impl ReadCall {
         self.attachment().reaction_lane_for_firing(firing, submit_principal(&self.principal)).await
     }
 
+    pub(crate) async fn open_named_global_changes(&self) -> Result<rtdb_database::read_progress::AppliedProgress, Anomaly> {
+        self.attachment().open_named_global_changes(&self.principal.reader_scope(self.database.name())).await
+    }
+
+    pub(crate) async fn named_global_changes(
+        &self, keys: &std::collections::BTreeSet<Vec<u8>>, after: Option<rtdb_typed::submit::global_changes::Cursor>,
+    ) -> Result<rtdb_typed::submit::global_changes::Page, Anomaly> {
+        self.attachment().named_global_changes(keys, after, &self.principal.reader_scope(self.database.name())).await
+    }
+
     pub(crate) async fn global_generations(
         &self, records: &[rtdb_typed::submit::GlobalRef], at: Option<u64>,
     ) -> Outcome<proto::ReadGlobalGenerationsReply> {

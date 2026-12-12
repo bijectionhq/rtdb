@@ -130,6 +130,23 @@ impl super::DbHead {
         history[..history.partition_point(|version| *version <= through)].last().copied()
     }
 
+    /// The ordered projection of selected named globals from one applied Home fold.
+    pub fn named_global_changes(
+        &self, keys: &std::collections::BTreeSet<Vec<u8>>, floor: Version,
+        after: Option<rtdb_typed::submit::global_changes::Cursor>,
+    ) -> Result<rtdb_typed::submit::global_changes::Page> {
+        use rtdb_typed::{fence::FenceIncarnation, submit::global_changes::{Cursor, page}};
+        let cut = self.head().basis;
+        let head = Cursor {
+            position: cut.version(),
+            incarnation: FenceIncarnation {
+                database: rtdb_value::coord::DatabaseId(cut.database_id()),
+                marker: Version(self.incarnation_at(cut.position())),
+            },
+        };
+        page(head, floor, after, keys, |key| self.index.global_generations.0.get(key).map(Vec::as_slice))
+    }
+
     pub fn definition_generation(&self, table: &TableRef, through: Version) -> Option<Version> {
         self.index.definitions.tables.get(table)?.iter().rev()
             .find(|defined| defined.basis.position() <= through.0)
@@ -164,15 +181,21 @@ mod tests {
         let edit = SetGlobals(BTreeMap::from([(key.to_vec(), [7; 32])]));
         let first = parent.advance(at(1)).unwrap().with_set_globals(&edit).unwrap();
         let second = first.advance(at(2)).unwrap().with_set_globals(&edit).unwrap();
+        let keys = std::collections::BTreeSet::from([key.to_vec()]);
+        let from = parent.named_global_changes(&keys, Version(0), None).unwrap().cursor;
         let checkpoint = second.snapshots().unwrap();
         let loaded = DbHead::restore(&checkpoint, &host_inventory()).unwrap();
         assert_eq!(loaded.named_generation(key, Version(2)), Some(Version(2)));
+        let page = loaded.named_global_changes(&keys, Version(0), Some(from)).unwrap();
+        assert_eq!(page.changes.iter().map(|change| change.generation).collect::<Vec<_>>(), [Version(1), Version(2)]);
+        assert_eq!(page.cursor.position, Version(2));
         let rewind = Restore {
             position: 1, cap: Timestamp(1), at: 3, through: 2, root: [4; 32],
             kept: None, scope_change: None, previous_marker: None,
         };
         let restored = loaded.restored(rewind.clone()).unwrap();
         assert_eq!(restored.named_generation(key, Version(3)), Some(Version(1)));
+        assert!(restored.named_global_changes(&keys, Version(0), Some(page.cursor)).is_err());
         assert_eq!(loaded.restored_global_replica(rewind).unwrap().named_generation(key, Version(3)), Some(Version(1)));
         let child = DbHead::fork_child(&loaded, database, [2; 16], 2, Some(at(1)), ForkEdge {
             predecessor: crate::catalog::database_id(uuid::Uuid::from_bytes(database)), through: rtdb_value::coord::Lsn(2), evidence: [5; 32],

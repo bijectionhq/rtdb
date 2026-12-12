@@ -28,6 +28,7 @@ pub mod data_paths {
     pub const PLACE: &str = "/rtdb.data.v1.Data/Place";
     pub const READ_FENCES: &str = "/rtdb.data.v1.Data/ReadFences";
     pub const WATCH_INDEX_COVERAGE: &str = "/rtdb.data.v1.Data/WatchIndexCoverage";
+    pub const SUBSCRIBE_GLOBAL_CHANGES: &str = "/rtdb.data.v1.Data/SubscribeGlobalChanges";
     pub const READ_GLOBAL_GENERATIONS: &str = "/rtdb.data.v1.Data/ReadGlobalGenerations";
     pub const LIST_FENCE_ENROLLMENTS: &str = "/rtdb.data.v1.Data/ListFenceEnrollments";
     pub const SWAP_FENCE_LINEAGE: &str = "/rtdb.data.v1.Data/SwapFenceLineage";
@@ -190,6 +191,14 @@ where
     ) -> Result<Response<Streaming<data::ChangesReply>>, Status> {
         self.ready().await?;
         self.inner.streaming(commands.into_streaming_request(), PathAndQuery::from_static(data_paths::CHANGES), ProstCodec::default()).await
+    }
+
+    pub async fn subscribe_global_changes(
+        &mut self, request: impl IntoRequest<data::SubscribeGlobalChangesRequest>,
+    ) -> Result<Response<Streaming<data::GlobalChangesPage>>, Status> {
+        self.ready().await?;
+        self.inner.server_streaming(request.into_request(), PathAndQuery::from_static(data_paths::SUBSCRIBE_GLOBAL_CHANGES),
+            ProstCodec::default()).await
     }
 
     unary!(read_index, data_paths::READ_INDEX, data::ReadIndexRequest, data::ReadIndexReply);

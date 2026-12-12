@@ -146,7 +146,7 @@ struct HeldAnswer {
 struct State {
     edep_max: u64,
     generation_floors: rtdb_typed::generation_floor::GenerationFloors,
-    named_globals: BTreeMap<Vec<u8>, Version>,
+    named_globals: BTreeMap<Vec<u8>, Arc<Vec<Version>>>,
     time: Option<Timestamp>,
     incarnation: u64,
     tables: BTreeMap<TableName, Table>,
@@ -166,7 +166,7 @@ impl State {
         use rtdb_typed::submit::GlobalRef;
         match record {
             GlobalRef::Definition(table) => self.tables.get(table).map(|table| table.defined_at),
-            GlobalRef::Named(key) => self.named_globals.get(key).copied(),
+            GlobalRef::Named(key) => self.named_globals.get(key).and_then(|history| history.last().copied()),
         }
     }
 }
@@ -400,6 +400,22 @@ impl MemoryDatabase {
             incarnation: FenceIncarnation { database: DatabaseId(self.id), marker },
             entries: records.iter().map(|record| (record.clone(), retained.global_generation(record))).collect(),
         })
+    }
+
+    /// Reads the next ordered named-global changes from the current embedded snapshot.
+    pub fn named_global_changes(
+        &self, keys: &BTreeSet<Vec<u8>>, after: Option<rtdb_typed::submit::global_changes::Cursor>, scope: &ReaderScope,
+    ) -> Result<rtdb_typed::submit::global_changes::Page> {
+        use rtdb_typed::{fence::FenceIncarnation, submit::global_changes::{Cursor, page, require_scope}};
+        self.require_live()?;
+        require_scope(scope)?;
+        let head = Cursor {
+            position: Version(self.head),
+            incarnation: FenceIncarnation {
+                database: DatabaseId(self.id), marker: self.restores.last().map_or(Version(0), |&(_, at)| Version(at)),
+            },
+        };
+        page(head, Version(self.retention.floor), after, keys, |key| self.state.named_globals.get(key).map(|history| history.as_slice()))
     }
 
     /// Opens the virtual R97 cell for a binding key without reading the binding.

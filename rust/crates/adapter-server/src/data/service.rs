@@ -138,7 +138,8 @@ impl AdmittedRoutes for DataService {
             | data_paths::ERASE_STATUS | data_paths::PIN_FEED | data_paths::RELEASE_FEED_PIN
             | data_paths::HANDOFF | data_paths::RAISE_FLOOR | data_paths::READ_INDEX | data_paths::SWAP_FENCE_LINEAGE => Some(Route::Writer),
             data_paths::READ | data_paths::PLACE | data_paths::PLACE_CENSUS | data_paths::READ_FENCES
-            | data_paths::READ_GLOBAL_GENERATIONS | data_paths::WATCH_INDEX_COVERAGE | data_paths::LOOKUP_REACTION_LANE => Some(Route::Read),
+            | data_paths::READ_GLOBAL_GENERATIONS | data_paths::SUBSCRIBE_GLOBAL_CHANGES
+            | data_paths::WATCH_INDEX_COVERAGE | data_paths::LOOKUP_REACTION_LANE => Some(Route::Read),
             data_paths::SEALED_READ | data_paths::PENDING_ROW_DUES
             | data_paths::RETAINED_FOOTPRINT | data_paths::RESTORABLE_FLOORS | data_paths::RETAINED_FLOOR | data_paths::LOGICAL_CENSUS
             | data_paths::CAPABILITIES | data_paths::LIST_FENCE_ENROLLMENTS => Some(Route::Ordinary),
@@ -1468,6 +1469,24 @@ impl Service<http::Request<Body>> for DataService {
             data_paths::PLACE => unary!(service, request, place, proto::PlaceRequest, proto::PlaceReply),
             data_paths::READ_FENCES => unary!(service, request, read_fences, proto::ReadFencesRequest, proto::FencePage),
             data_paths::WATCH_INDEX_COVERAGE => unary!(service, request, watch_index_coverage, proto::WatchIndexCoverageRequest, proto::WatchIndexCoverageReply),
+            data_paths::SUBSCRIBE_GLOBAL_CHANGES => {
+                struct Method(DataService);
+                impl ServerStreamingService<proto::SubscribeGlobalChangesRequest> for Method {
+                    type Response = proto::GlobalChangesPage;
+                    type ResponseStream = Replies<proto::GlobalChangesPage>;
+                    type Future = BoxFuture<Result<Response<Self::ResponseStream>, Status>>;
+                    fn call(&mut self, request: Request<proto::SubscribeGlobalChangesRequest>) -> Self::Future {
+                        let service = self.0.clone();
+                        Box::pin(async move { service.subscribe_global_changes(request).await })
+                    }
+                }
+                Box::pin(async move {
+                    let mut grpc = Grpc::new(ProstCodec::default())
+                        .max_decoding_message_size(MAX_MESSAGE_BYTES)
+                        .max_encoding_message_size(MAX_MESSAGE_BYTES);
+                    Ok(grpc.server_streaming(Method(service), request).await)
+                })
+            }
             data_paths::READ_GLOBAL_GENERATIONS => unary!(service, request, read_global_generations, proto::ReadGlobalGenerationsRequest, proto::ReadGlobalGenerationsReply),
             data_paths::LIST_FENCE_ENROLLMENTS => unary!(service, request, list_fence_enrollments, proto::ListFenceEnrollmentsRequest, proto::ListFenceEnrollmentsReply),
             data_paths::SWAP_FENCE_LINEAGE => unary!(service, request, swap_fence_lineage, proto::SwapFenceLineageRequest, proto::SwapFenceLineageReply),
@@ -1694,6 +1713,12 @@ mod tests {
         let reply = verbs::capabilities();
         let decoded = proto::Capabilities::decode(reply.encode_to_vec().as_slice()).unwrap();
         assert!(decoded.features.iter().any(|name| name == "typed.delete-before-image"));
+    }
+
+    #[test]
+    fn capabilities_publish_named_global_changes() {
+        assert_eq!(DataService::route(data_paths::SUBSCRIBE_GLOBAL_CHANGES), Some(Route::Read));
+        assert!(verbs::data_features().iter().any(|name| name == "typed.named-global-changes"));
     }
 
     #[test]
