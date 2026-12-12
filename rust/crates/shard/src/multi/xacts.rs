@@ -630,9 +630,9 @@ impl XactLedger {
     /// undecided: its coordinator's own stream may hold its `Xact` (X7: it commits iff its `Xact` is durable), so the
     /// reseated home reads that stream through the coordinator's installed end and decides it then
     /// ([`XactLedger::installed`]). Every participant that has not copied a decided transaction is owed its copy.
-    pub(crate) fn resumed(
+    pub(crate) fn resumed<'a>(
         frames: &[(Version, ShardId, Record)], predicted: &BTreeMap<Version, Predicted>,
-        scoped: &BTreeMap<u64, rtdb_fold_persisted::history::ScopedGrantEntry>,
+        scoped: impl IntoIterator<Item = (Version, &'a rtdb_fold_persisted::history::ScopedGrantEntry)>,
     ) -> Self {
         let mut ledger = Self::default();
         let fresh = |coordinator: ShardId, participants: BTreeSet<ShardId>| OpenXact {
@@ -644,8 +644,8 @@ impl XactLedger {
             participants.insert(prediction.coordinator);
             ledger.open.insert(*v, fresh(prediction.coordinator, participants));
         }
-        for (&v, grant) in scoped {
-            ledger.restore_scoped(Version(v), grant);
+        for (v, grant) in scoped {
+            ledger.restore_scoped(v, grant);
         }
         for (_, shard, record) in frames {
             match record {
@@ -715,7 +715,7 @@ mod tests {
             assert!(ledger.admit(coordinator, epoch, Version(at), &void).is_err());
         }
 
-        let resumed = XactLedger::resumed(&[(Version(18), coordinator, void)], &BTreeMap::new(), &BTreeMap::new());
+        let resumed = XactLedger::resumed(&[(Version(18), coordinator, void)], &BTreeMap::new(), []);
         assert_eq!(resumed.end(Version(10)), Some(XactEnd::Void));
         assert!(!resumed.holds(coordinator));
         assert_eq!(resumed.record(Owed { shard: holder, v: Version(10) }).unwrap(),
@@ -930,7 +930,7 @@ mod tests {
             })),
         ];
         let predicted = BTreeMap::from([(Version(10), Predicted { coordinator: ShardId(1), participants: participants(&[0, 1]) })]);
-        let mut resumed = XactLedger::resumed(&frames, &predicted, &BTreeMap::new());
+        let mut resumed = XactLedger::resumed(&frames, &predicted, []);
         assert_eq!(resumed.end(Version(10)), None, "no Xact in the log: the reseat does not void it, its coordinator's stream may hold it");
         assert_eq!(resumed.undecided_coordinators(), participants(&[1]));
         resumed.installed(ShardId(1), u64::MAX);

@@ -526,7 +526,7 @@ mod tests {
 
     #[tokio::test]
     async fn birth_root_dprime_accepts_a_cut_above_the_lost_log_position() {
-        let (point, head, first) = dprime_birth_fixture(RootLsn(12), 12, 16, false).await;
+        let (point, head, first) = dprime_birth_fixture(RootLsn(12), Version(12), Version(16), false).await;
         assert!(point.basis.position() > head.cut().basis.position());
         assert_eq!(point.basis.version(), Version(16));
         assert_eq!(head.meta.fork_caps()[0].position, 16);
@@ -535,7 +535,7 @@ mod tests {
 
     #[tokio::test]
     async fn birth_root_dprime_accepts_a_home_head_above_the_log_position_even_for_an_earlier_cut() {
-        let (point, head, first) = dprime_birth_fixture(RootLsn(12), 20, 10, false).await;
+        let (point, head, first) = dprime_birth_fixture(RootLsn(12), Version(20), Version(10), false).await;
         assert_eq!(head.cut().basis.position(), 12);
         assert_eq!(point.basis.version(), Version(10));
         assert_eq!(head.meta.fork_caps()[0].position, 10);
@@ -544,7 +544,7 @@ mod tests {
 
     #[tokio::test]
     async fn birth_root_dprime_is_readable_at_a_cut_timed_by_a_survivor_without_cells() {
-        let (point, head, _) = dprime_birth_fixture(RootLsn(12), 14, 16, true).await;
+        let (point, head, _) = dprime_birth_fixture(RootLsn(12), Version(14), Version(16), true).await;
         assert_eq!(point.system_time, Timestamp(300));
         assert_eq!(head.cut().system_time, Timestamp(350));
         assert_eq!(head.live().flushed().unwrap().system_time, Timestamp(350));
@@ -558,14 +558,14 @@ mod tests {
 
     #[tokio::test]
     async fn birth_root_dprime_uses_the_home_lsn_only_for_the_child_start() {
-        let (cut, head, first) = dprime_birth_fixture(RootLsn(40), 20, 16, false).await;
+        let (cut, head, first) = dprime_birth_fixture(RootLsn(40), Version(20), Version(16), false).await;
         assert_eq!(cut.basis.version(), Version(16));
         assert_eq!(head.meta.fork_caps()[0].at, 24);
         assert_eq!(first, Version(41));
     }
 
     // Synthetic images of the fenced streams at the resolved D′ cut.
-    async fn dprime_birth_fixture(at: RootLsn, home_version: u64, cut: u64, time_only_owner: bool) -> (TimedCut, HeadState, Version) {
+    async fn dprime_birth_fixture(at: RootLsn, home_version: Version, cut: Version, time_only_owner: bool) -> (TimedCut, HeadState, Version) {
         use rtdb_budget::memory::MemoryBudget;
         use rtdb_fold_persisted::{
             PartitionState, catalog::{PageCache, catalog_id, roots::write_root}, live::TransactionBuffer, meta::ForkCap,
@@ -583,12 +583,12 @@ mod tests {
         let buffers = Arc::new(BufferPool::new(Arc::clone(&store), 1 << 20, rtdb_effects::system::monotonic()));
         let keys = rtdb_keys::memory::lineage_keys();
         let places = |start, end| vec![PlaceRange::Prefixes { start: [start, 0, 0, 0], end: Some([end, 0, 0, 0]) }];
-        let make_cut = |version, time| TimedCut { basis: Cut::new(*parent.as_bytes(), version), system_time: Timestamp(time) };
+        let make_cut = |version: Version, time: Timestamp| TimedCut { basis: Cut::new(*parent.as_bytes(), version.0), system_time: time };
         let head = |shard, meta| HeadState::empty(catalog_id(parent, shard), meta, &store, cache.clone(), Default::default(), keys.clone());
-        let record_times = |head: HeadState, batches: &[(i64, i64)]| {
+        let record_times = |head: HeadState, batches: &[(Version, Timestamp)]| {
             let state = PartitionState::empty(Default::default(), keys.clone()).unwrap();
             for &(version, time) in batches {
-                let key = TransactionKey { tx_id: TxId(version), system_time: Timestamp(time) };
+                let key = TransactionKey { tx_id: TxId(i64::try_from(version.0).unwrap()), system_time: time };
                 let batch = TransactionBuffer::new(state.snapshot(), key, Arc::clone(&memory)).unwrap();
                 state.apply(&batch.stage().unwrap()).unwrap();
             }
@@ -609,9 +609,9 @@ mod tests {
                 .fold_record(&ShardRecord::Stream { shard: extra, database }, 6).unwrap()
                 .fold_record(&ShardRecord::Place { places: places(0x80, 0xc0), shard: extra, epoch: 1, seat: None }, 18).unwrap();
         }
-        let home = record_times(head(ShardId::HOME, home_meta.advance(make_cut(home_version, 200)).unwrap()), &[(8, 200)]);
+        let home = record_times(head(ShardId::HOME, home_meta.advance(make_cut(home_version, Timestamp(200))).unwrap()), &[(Version(8), Timestamp(200))]);
         let highest = Version(24);
-        let survivor = head(owner, DbHead::genesis(*parent.as_bytes()).advance(make_cut(highest.0, 250)).unwrap());
+        let survivor = head(owner, DbHead::genesis(*parent.as_bytes()).advance(make_cut(highest, Timestamp(250))).unwrap());
         let through = rtdb_value::coord::Lsn(7);
         let image = survivor.image().unwrap().with_frontier(highest, through);
         let (root, _) = write_root(&image, survivor.catalog(), through, &store).await.unwrap();
@@ -622,13 +622,13 @@ mod tests {
         let resolved = if time_only_owner {
             let bound = plan_at(frontier);
             assert!(bound.placed.contains_key(&extra));
-            let meta = DbHead::genesis(*parent.as_bytes()).advance(make_cut(23, 350)).unwrap();
-            heads.push((extra, record_times(head(extra, meta), &[(15, 300), (17, 350), (23, 350)])));
+            let meta = DbHead::genesis(*parent.as_bytes()).advance(make_cut(Version(23), Timestamp(350))).unwrap();
+            heads.push((extra, record_times(head(extra, meta), &[(Version(15), Timestamp(300)), (Version(17), Timestamp(350)), (Version(23), Timestamp(350))])));
             let snapped = crate::multi::sharded::restore::snap_ties(&heads, &buffers, bound.cut).await.unwrap();
-            assert_eq!(snapped, Version(cut));
+            assert_eq!(snapped, cut);
             snapped
         } else {
-            Version(cut)
+            cut
         };
         let plan = plan_at(resolved);
         if time_only_owner {
@@ -648,16 +648,17 @@ mod tests {
         (cut, head, first)
     }
 
-    fn xact(v: u64, coordinator: u32, writes: Vec<(u32, &[u8])>, outcome: XactOutcome) -> CommittedFrame {
-        CommittedFrame::record(Version(v + 1), Lsn(v + 1), Record::Shard(ShardRecord::Xact {
-            v, transaction: [v as u8; 32], coordinator: ShardId(coordinator), outcome,
+    fn xact(v: Version, at: Lsn, coordinator: u32, writes: Vec<(u32, &[u8])>, outcome: XactOutcome) -> CommittedFrame {
+        let frame_version = Version(v.0 + 1);
+        CommittedFrame::record(frame_version, at, Record::Shard(ShardRecord::Xact {
+            v: v.0, transaction: [v.0 as u8; 32], coordinator: ShardId(coordinator), outcome,
             writes: writes.into_iter().map(|(shard, payload)| Share { shard: ShardId(shard), payload: payload.to_vec(), sections: Vec::new() }).collect(), scoped: None,
         }))
     }
 
-    fn copy(v: u64, frame_version: u64, payload: &[u8]) -> CommittedFrame {
-        CommittedFrame::record(Version(frame_version), Lsn(frame_version), Record::Shard(ShardRecord::Copy {
-            v,
+    fn copy(v: Version, frame_version: Version, at: Lsn, payload: &[u8]) -> CommittedFrame {
+        CommittedFrame::record(frame_version, at, Record::Shard(ShardRecord::Copy {
+            v: v.0,
             kind: CopyKind::Xact { share: payload.to_vec(), sections: Vec::new() },
         }))
     }
@@ -702,9 +703,7 @@ mod tests {
             assert_eq!(frames.len(), usize::from(count));
             for (index, frame) in frames.iter_mut().enumerate() {
                 let payload = TransactionRecord::from_entry(&frame.sections).unwrap().unwrap().encode().unwrap();
-                let mut copied = copy(frame.version.0, cut.0 + 1 + index as u64, &payload);
-                copied.lsn = frame.lsn;
-                *frame = copied;
+                *frame = copy(frame.version, Version(cut.0 + 1 + index as u64), frame.lsn, &payload);
             }
 
             let home = core.sharded().unwrap().home_head().unwrap();
@@ -731,12 +730,12 @@ mod tests {
     #[test]
     fn a_survivor_is_owed_the_committed_decisions_naming_it_up_to_the_cut() {
         let coordinators = vec![
-            xact(12, 2, vec![(2, b"own"), (1, b"owed")], XactOutcome::Commit),
-            xact(14, 2, vec![(1, b"refused")], XactOutcome::Refuse),
-            xact(16, 1, vec![(1, b"its own")], XactOutcome::Commit),
-            xact(8, 2, vec![(1, b"copied")], XactOutcome::Commit),
-            xact(31, 2, vec![(1, b"above")], XactOutcome::Commit),
-            xact(18, 2, vec![(1, b"")], XactOutcome::Commit),
+            xact(Version(12), Lsn(13), 2, vec![(2, b"own"), (1, b"owed")], XactOutcome::Commit),
+            xact(Version(14), Lsn(15), 2, vec![(1, b"refused")], XactOutcome::Refuse),
+            xact(Version(16), Lsn(17), 1, vec![(1, b"its own")], XactOutcome::Commit),
+            xact(Version(8), Lsn(9), 2, vec![(1, b"copied")], XactOutcome::Commit),
+            xact(Version(31), Lsn(32), 2, vec![(1, b"above")], XactOutcome::Commit),
+            xact(Version(18), Lsn(19), 2, vec![(1, b"")], XactOutcome::Commit),
         ];
         let owed = owed_copies(ShardId(1), Version(10), Version(30), &[], &coordinators);
         assert_eq!(owed, BTreeMap::from([(Version(12), Share { shard: ShardId(1), payload: b"owed".to_vec(), sections: Vec::new() })]));
@@ -744,8 +743,8 @@ mod tests {
 
     #[test]
     fn a_decision_below_the_checkpoint_is_owed_until_the_root_or_stream_holds_its_copy() {
-        let coordinators = [xact(12, 2, vec![(1, b"earlier")], XactOutcome::Commit), xact(20, 2, vec![(1, b"later")], XactOutcome::Commit)];
-        let retained = [copy(20, 22, b"later")];
+        let coordinators = [xact(Version(12), Lsn(13), 2, vec![(1, b"earlier")], XactOutcome::Commit), xact(Version(20), Lsn(21), 2, vec![(1, b"later")], XactOutcome::Commit)];
+        let retained = [copy(Version(20), Version(22), Lsn(22), b"later")];
         assert_eq!(owed_copies(ShardId(1), Version(10), Version(30), &retained, &coordinators),
             BTreeMap::from([(Version(12), Share { shard: ShardId(1), payload: b"earlier".to_vec(), sections: Vec::new() })]));
         assert!(owed_copies(ShardId(1), Version(14), Version(30), &retained, &coordinators).is_empty());
@@ -754,10 +753,10 @@ mod tests {
     #[test]
     fn a_successor_replays_a_copy_above_the_cut_at_its_decision_version() {
         let early = CommittedFrame::record(Version(11), Lsn(11), Record::Beacon);
-        let copied = copy(12, 21, b"participant");
-        let later = copy(20, 22, b"after the cut");
+        let copied = copy(Version(12), Version(21), Lsn(21), b"participant");
+        let later = copy(Version(20), Version(22), Lsn(22), b"after the cut");
         let retained = [early.clone(), copied.clone(), later];
-        let coordinators = [xact(12, 2, vec![(1, b"participant")], XactOutcome::Commit)];
+        let coordinators = [xact(Version(12), Lsn(13), 2, vec![(1, b"participant")], XactOutcome::Commit)];
 
         assert!(owed_copies(ShardId(1), Version(10), Version(15), &retained, &coordinators).is_empty());
         assert_eq!(frames_through_cut(&retained, Version(10), Version(15)).unwrap(), vec![early, copied]);
@@ -767,11 +766,11 @@ mod tests {
     fn a_successor_cut_at_the_xact_version_keeps_both_shares() {
         let cut = Version(12);
         let rooted = Version(10);
-        let decision = xact(cut.0, 2, vec![(2, b"coordinator"), (1, b"participant")], XactOutcome::Commit);
+        let decision = xact(cut, Lsn(13), 2, vec![(2, b"coordinator"), (1, b"participant")], XactOutcome::Commit);
         let coordinator_frames = [decision.clone()];
         let owed = owed_copies(ShardId(1), rooted, cut, &[], &coordinator_frames);
         assert_eq!(owed, BTreeMap::from([(cut, Share { shard: ShardId(1), payload: b"participant".to_vec(), sections: Vec::new() })]));
-        let participant_frames = [copy(cut.0, cut.0, &owed[&cut].payload)];
+        let participant_frames = [copy(cut, cut, Lsn(12), &owed[&cut].payload)];
 
         let coordinator_replay = frames_through_cut(&coordinator_frames, rooted, cut).unwrap();
         assert_eq!(coordinator_replay, vec![decision]);
@@ -785,9 +784,9 @@ mod tests {
         let cut = Version(12);
         let rooted = Version(10);
         let terminal = |kind| CommittedFrame::record(Version(13), Lsn(4), Record::Shard(ShardRecord::Copy { v: cut.0, kind }));
-        let refused = xact(cut.0, 2, vec![(2, b"ignored")], XactOutcome::Refuse);
-        let empty_coordinator = xact(cut.0, 2, vec![(1, b"participant"), (2, b"")], XactOutcome::Commit);
-        for frame in [terminal(CopyKind::Refuse), terminal(CopyKind::Void), copy(cut.0, 13, b""), refused, empty_coordinator] {
+        let refused = xact(cut, Lsn(13), 2, vec![(2, b"ignored")], XactOutcome::Refuse);
+        let empty_coordinator = xact(cut, Lsn(13), 2, vec![(1, b"participant"), (2, b"")], XactOutcome::Commit);
+        for frame in [terminal(CopyKind::Refuse), terminal(CopyKind::Void), copy(cut, Version(13), Lsn(13), b""), refused, empty_coordinator] {
             assert_eq!(fold_version(&frame), frame.version);
             assert!(frames_through_cut(std::slice::from_ref(&frame), rooted, cut).unwrap().is_empty());
             assert_eq!(frames_through_cut(std::slice::from_ref(&frame), rooted, frame.version).unwrap(), vec![frame]);
@@ -798,8 +797,8 @@ mod tests {
     fn only_a_copy_on_the_survivors_own_stream_settles_its_share() {
         let v = Version(12);
         let participant = ShardId(1);
-        let decision = xact(v.0, 2, vec![(1, b"owed"), (3, b"already copied")], XactOutcome::Commit);
-        let other_copy = copy(v.0, 14, b"already copied");
+        let decision = xact(v, Lsn(13), 2, vec![(1, b"owed"), (3, b"already copied")], XactOutcome::Commit);
+        let other_copy = copy(v, Version(14), Lsn(14), b"already copied");
         let coordinators = [decision.clone(), other_copy.clone()];
         let rooted = Version(10);
         assert_eq!(owed_copies(participant, rooted, v, &[], &coordinators), BTreeMap::from([(v, Share { shard: participant, payload: b"owed".to_vec(), sections: Vec::new() })]));
@@ -815,7 +814,7 @@ mod tests {
     fn a_successor_refuses_a_late_cut_frame_even_after_an_excluded_rooted_frame() {
         let cut = Version(12);
         let excluded = CommittedFrame::record(Version(14), Lsn(1), Record::Beacon);
-        let late = copy(11, 15, b"late");
+        let late = copy(Version(11), Version(15), Lsn(15), b"late");
         for rooted in [Version(10), Version(14)] {
             let error = frames_through_cut(&[excluded.clone(), late.clone()], rooted, cut).unwrap_err();
             assert_eq!(error.code, rtdb_history::errors::STREAM_MISALIGNED);
@@ -841,19 +840,19 @@ mod tests {
     /// shard record, which the checkpoint's map holds already.
     #[test]
     fn a_survivor_replays_home_s_retained_global_records_through_the_cut_and_no_shard_record() {
-        let carries = |through: u64| rtdb_history::Entry::new(vec![
-            rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::history::CarriesFolded { through: Version(through) }).unwrap().into_untyped(),
+        let carries = |through: Version| rtdb_history::Entry::new(vec![
+            rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::history::CarriesFolded { through }).unwrap().into_untyped(),
         ]).unwrap();
-        let global = |version: u64| CommittedFrame { version: Version(version), lsn: Lsn(version), record: Record::Beacon, sections: carries(version) };
+        let global = |version: Version, lsn: Lsn| CommittedFrame { version, lsn, record: Record::Beacon, sections: carries(version) };
         let retained = vec![
-            global(8),
+            global(Version(8), Lsn(8)),
             CommittedFrame::record(Version(9), Lsn(9), Record::Shard(ShardRecord::Stream { shard: ShardId(1), database: A })),
-            global(12),
+            global(Version(12), Lsn(12)),
             CommittedFrame::record(Version(13), Lsn(13), Record::Beacon),
-            global(40),
+            global(Version(40), Lsn(40)),
         ];
-        let versions: Vec<u64> = replayed_globals(&retained, Version(30)).iter().map(|global| global.version.0).collect();
-        assert_eq!(versions, vec![8, 12], "the shard record, the plain beacon and the record above the cut are not replayed");
+        let versions: Vec<Version> = replayed_globals(&retained, Version(30)).iter().map(|global| global.version).collect();
+        assert_eq!(versions, vec![Version(8), Version(12)], "the shard record, the plain beacon and the record above the cut are not replayed");
     }
 
     /// SHARD-v2 R60 H3, G2 (unrun; guessed fixture: a `Place` record in the tail folds into the checkpoint's absent map): the

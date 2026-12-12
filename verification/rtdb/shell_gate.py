@@ -12533,7 +12533,7 @@ class ShellTests(unittest.TestCase):
             ("a fence installs the fenced coordinator's end under the new epoch once its Place committed",
              "self.install_end(shard, next).await?;", ""),
             ("a resumed home rebuilds its ledger from the log's cross-shard records in version order",
-             "resume.xacts = XactLedger::resumed(&cross, &predicted, meta.shard_placement().unit_scopes().grants());", "resume.xacts = XactLedger::default();"),
+             "resume.xacts = XactLedger::resumed(&cross, &predicted, scoped);", "resume.xacts = XactLedger::default();"),
             ("an idle participant folds what home appended on its behalf",
              "head > writer.stream_through()", "head > Version(u64::MAX)"),
         ):

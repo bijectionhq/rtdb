@@ -142,7 +142,8 @@ impl HomeResume {
                 }
             }
         }
-        resume.xacts = XactLedger::resumed(&cross, &predicted, meta.shard_placement().unit_scopes().grants());
+        let scoped = meta.shard_placement().unit_scopes().grants().iter().map(|(&version, grant)| (Version(version), grant));
+        resume.xacts = XactLedger::resumed(&cross, &predicted, scoped);
         Ok((resume, meta))
     }
 
@@ -275,14 +276,14 @@ mod tests {
         Ok(())
     }
 
-    fn logged(lsn: u64, version: u64, ordinal: u32, stream: FrameStream, record: ShardRecord) -> (Lsn, LoggedFrame) {
-        let coordinates = FrameCoordinates { stream, offset: version as i64 - lsn as i64, ordinal };
-        (Lsn(lsn), LoggedFrame::record(coordinates, Record::Shard(record)))
+    fn logged(lsn: Lsn, version: Version, ordinal: u32, stream: FrameStream, record: ShardRecord) -> (Lsn, LoggedFrame) {
+        let coordinates = FrameCoordinates { stream, offset: version.0 as i64 - lsn.0 as i64, ordinal };
+        (lsn, LoggedFrame::record(coordinates, Record::Shard(record)))
     }
 
-    fn lease(lease_v: u64, tenure_from: Option<u64>) -> ShardRecord {
-        ShardRecord::Lease { lease_v, lease_t: 90, lease_r: 10, issued: vec![MarkIssued { shard: ShardId(1), version: 18 }],
-            home_epoch: 7, tenure_from }
+    fn lease(lease_v: Version, tenure_from: Option<Version>) -> ShardRecord {
+        ShardRecord::Lease { lease_v: lease_v.0, lease_t: 90, lease_r: 10, issued: vec![MarkIssued { shard: ShardId(1), version: 18 }],
+            home_epoch: 7, tenure_from: tenure_from.map(|version| version.0) }
     }
 
     #[tokio::test]
@@ -290,18 +291,18 @@ mod tests {
         let meta = DbHead::genesis([1; 16]);
         let prepare = ShardRecord::Prepare { shard: ShardId(1), database: Uuid::from_u128(2) };
         let prepared = meta.fold_shard_record(&prepare, 2).unwrap();
-        let lease = lease(30, Some(11));
+        let lease = lease(Version(30), Some(Version(11)));
         let folded = prepared.fold_shard_control(&lease, 10).unwrap();
-        let lease = logged(3, 10, 0, FrameStream::Control, lease);
+        let lease = logged(Lsn(3), Version(10), 0, FrameStream::Control, lease);
         let last_grant = LastGrant::Full(vec![MarkGrant { shard: ShardId::HOME, version: 8, owed: Some(ShardId(1)) }]);
         let mut mark = ShardRecord::Mark { w: 10, lease_v: 0, lease_t: 0, lease_r: 0, last_grant, issued: vec![], home_epoch: 7,
             fold: [0; 32], time_floor: Some(65), tenure_from: None };
         // The authenticated owner row carries the owed copy. Compose it from the same legacy listing for the fixture.
         let ShardRecord::Mark { last_grant, fold, .. } = &mut mark else { unreachable!() };
         *fold = folded.shard_placement().compose_mark_fold(10, 30, 90, 10, last_grant, &[], 7, 10).unwrap();
-        let mark = logged(4, 10, 1, FrameStream::Control, mark);
-        let copy = logged(5, 8, 0, FrameStream::Home, ShardRecord::Copy { v: 8, kind: CopyKind::Void });
-        let prepare = logged(2, 2, 0, FrameStream::Home, prepare);
+        let mark = logged(Lsn(4), Version(10), 1, FrameStream::Control, mark);
+        let copy = logged(Lsn(5), Version(8), 0, FrameStream::Home, ShardRecord::Copy { v: 8, kind: CopyKind::Void });
+        let prepare = logged(Lsn(2), Version(2), 0, FrameStream::Home, prepare);
         let frames = vec![prepare, lease.clone(), mark, copy];
 
         let (resume, next) = HomeResume::of_frames(&frames, meta.clone()).unwrap();
