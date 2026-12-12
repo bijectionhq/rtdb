@@ -357,12 +357,12 @@ impl Sharded {
     /// writer at rest or from the head its lane last published. A shard whose head is not to be read holds its whole log, as if every
     /// version were held.
     pub fn named_floor(&self, shard: ShardId) -> Option<Version> {
-        let head = self.writers.get(&shard).map(|writer| writer.head().clone())
-            .or_else(|| self.lanes.get(&shard).and_then(|lane| lane.reader().head()));
-        match head {
-            Some(head) => crate::multi::floors::named_floor::named_floor_of(&head.meta),
-            None => Some(Version(0)),
+        if let Some(writer) = self.writers.get(&shard) {
+            return writer.named_floor();
         }
+        let Some(reader) = self.lanes.get(&shard).map(|lane| lane.reader()) else { return Some(Version(0)) };
+        let Some(head) = reader.head() else { return Some(Version(0)) };
+        crate::multi::floors::named_floor::named_floor_of(&head.meta, reader.port().witnessed_lower())
     }
 
     /// The lowest system time a pinned reader holds on `shard`, `None` while none does ([`crate::ShardProgress::pinned_floor_time`]).

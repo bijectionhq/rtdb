@@ -30,7 +30,7 @@
         "rust/crates/shard/src/multi/floors/named_floor.rs"
       ],
       "require": {
-        "an owner's named floor is the lowest cursor of a named hold its own head keeps, a time pin keeping the whole log (R76)": "meta\\.pins\\(\\)\\.filter\\(\\|\\(_,\\s*pin\\)\\|\\s*pin\\.cursor_started\\.is_none\\(\\)\\)\\.map\\(\\|\\(_,\\s*pin\\)\\|\\s*Version\\(pin\\.after\\.unwrap_or\\(0\\)\\)\\)\\.min\\(\\)",
+        "an owner's named floor is the lowest cursor of a named hold its own head keeps, a time pin keeping the whole log (R76)": "meta\\.live_pins\\(Some\\(witnessed_lower\\)\\)\\.map\\(\\|\\(_,\\s*pin\\)\\|\\s*Version\\(pin\\.after\\.unwrap_or\\(0\\)\\)\\)\\.min\\(\\)",
         "an owner other than home folds its named floor on replay, as its writer folded it (R76)": "crate::staging::is_staging_section\\(section\\)\\s*\\|\\|\\s*\\(own\\s*!=\\s*ShardId::HOME\\s*&&\\s*is_floor_section\\(section\\)\\)",
         "an owner releases every named hold it keeps that the set does not name as it keeps it (R76)": "if\\s*!floors\\.floors\\.iter\\(\\)\\.any\\(\\|pin\\|\\s*pin\\.name\\s*==\\s*\\*name\\s*&&\\s*same_hold\\(held,\\s*pin\\)\\)\\s*\\{"
       }

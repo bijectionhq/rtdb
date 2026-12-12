@@ -13164,6 +13164,20 @@ class ShellTests(unittest.TestCase):
             "rtdb_writer::cut_evidence::drop_journalled_segment(store, log, &segment, end, covering).await\n        }).await.map_err",
             ("log.maintenance.drop_segment(&segment, covering).await.map_err(|error| DropCoveredError::Log(segment_log_error(log_error(error))))\n        }).await.map_err", "}).await.map_err"))
 
+    def test_r90_cursor_floors_are_live_and_owner_local(self):
+        for law, original, mutant in (
+            ("Owner floors include each live cursor copy judged at the owner's keeper bound",
+             "meta.live_pins(Some(witnessed_lower))", "meta.pins()"),
+            ("Owner floors include each live cursor copy judged at the owner's keeper bound",
+             "meta.live_pins(Some(witnessed_lower)).map(",
+             "meta.live_pins(Some(witnessed_lower)).filter(|(_, pin)| pin.cursor_started.is_none()).map("),
+            ("A seated writer uses its own log witness with its own folded pins",
+             "&self.head().meta, self.port.witnessed_lower()", "&self.head().meta, Timestamp::MAX"),
+            ("A locally running owner uses the witness from its own port",
+             "&head.meta, reader.port().witnessed_lower()", "&head.meta, Timestamp::MAX"),
+        ):
+            self.check_rejected_replacements("scoped-cursor-floor", law, original, (mutant,))
+
     def test_no_owner_trims_below_an_admitted_named_floor(self):
         """R76: a named history hold is every owner's own durable floor, taken before it is admitted and carried with the data."""
         shell = "named-floor"

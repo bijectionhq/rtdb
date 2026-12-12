@@ -6012,3 +6012,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: Preserve predecessor leases across the grace interval on each trim path, including the placed Home owner's covered segment drop.
 - maps-to: audit 15 R120 §3.3, RL2, R87 X.35.1/X.35.3, `reseat-lease-wait`.
 - mutation-controls: drop before grace ends, skip the local trim gate after a listed root, bypass Home's grace.
+
+### R90 owner's durable cursor floor
+
+- status: todo
+- files: `rust/crates/shard/src/multi/floors/named_floor.rs`, `rust/crates/shard/src/owner/writer.rs`, `rust/crates/shard/src/multi/sharded.rs`
+- obligation: Preserve retained history for every live cursor copy at its owner until its local keeper-witnessed deadline, including after a cursor advance.
+- maps-to: audit 15 R120 §3.3 item 5, R87 R90, `scoped-cursor-floor`.
+- mutation-controls: exclude cursor copies from retention, ignore the owner's keeper witness, read a different scope's clock.

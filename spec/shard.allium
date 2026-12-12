@@ -2410,6 +2410,8 @@ entity PendingOwnerHistoryHold {
 
 -- R90 replaces the provisional pin with the durable pin at the logical transaction version, or the original enrollment on renewal.
 -- A provisional cursor pin holds the same cut that the terminal folds.
+-- An owner's durable cursor copies clamp its trim and restorable floor at their own cuts.
+-- An owner judges a cursor copy's fixed deadline at the witnessed lower bound of its own log.
 
 -- X22 checks a remote read-only point against durable placement at the decision's predecessor, before reading its value or absence.
 -- A move through the predecessor returns Moved, and a later move leaves that predecessor's read with its historical owner.

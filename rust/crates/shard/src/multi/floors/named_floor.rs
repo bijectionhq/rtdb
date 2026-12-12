@@ -44,10 +44,10 @@ fn is_purge_section(section: &rtdb_history::Section) -> bool {
     section.family() == <rtdb_fold_persisted::history::PurgeLogged as Schema>::NAME
 }
 
-/// The lowest cursor a live named hold of `meta`, an owner's head, keeps: the floor no trim of the owner's own log passes. A time pin
-/// names no cursor and keeps the whole log while it holds. `None` while the owner keeps no named hold.
-pub(crate) fn named_floor_of(meta: &DbHead) -> Option<Version> {
-    meta.pins().filter(|(_, pin)| pin.cursor_started.is_none()).map(|(_, pin)| Version(pin.after.unwrap_or(0))).min()
+/// The lowest version held by this owner's durable history pins, including R90 cursor copies.
+/// A time pin keeps the whole log while it holds.
+pub(crate) fn named_floor_of(meta: &DbHead, witnessed_lower: Timestamp) -> Option<Version> {
+    meta.live_pins(Some(witnessed_lower)).map(|(_, pin)| Version(pin.after.unwrap_or(0))).min()
 }
 
 /// `horizon`, a compaction horizon planned for an owner, held at or below every pin `meta`, the owner's own head, keeps (R76): no job
@@ -89,4 +89,31 @@ pub(crate) fn floor_sections(meta: &DbHead, floors: &NamedFloors, lo: Option<Tim
         }
     }
     Ok(sections)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rtdb_history::history_pin::CursorPinWindow;
+
+    #[test]
+    fn r90_owner_cursor_floor_follows_the_copy_and_its_fixed_deadline() -> Result<()> {
+        let started = Timestamp(20);
+        let time = Timestamp(10);
+        let expires = CursorPinWindow::starting(started, Some(time))?.expires;
+        let pin = HistoryPin {
+            name: "cursor".into(), time: time.0, expires: expires.0, after: Some(Version(2)),
+            original_at: None, cursor_started: Some(started.0),
+        };
+        let empty = DbHead::genesis([1; 16]);
+        let owner = empty.fold_control(&rtdb_fold_persisted::history::control_section(&pin), 4)?;
+        let advanced = HistoryPin { time: 30, after: Some(Version(6)), original_at: Some(Version(4)), ..pin };
+        let moved = owner.fold_control(&rtdb_fold_persisted::history::control_section(&advanced), 7)?;
+
+        assert_eq!(named_floor_of(&empty, started), None);
+        assert_eq!(named_floor_of(&owner, started), Some(Version(2)));
+        assert_eq!(named_floor_of(&moved, Timestamp(expires.0 - 1)), Some(Version(6)));
+        assert_eq!(named_floor_of(&moved, expires), None);
+        Ok(())
+    }
 }

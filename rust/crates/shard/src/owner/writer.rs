@@ -929,7 +929,9 @@ impl ShardWriter {
 
     /// The lowest cursor a named history hold this owner keeps in its own stream holds (R76): no trim of its own log drops a frame
     /// above it ([`crate::multi::sharded::clears_named_floor`]). `None` while it keeps none.
-    pub fn named_floor(&self) -> Option<Version> { crate::multi::floors::named_floor::named_floor_of(&self.head().meta) }
+    pub fn named_floor(&self) -> Option<Version> {
+        crate::multi::floors::named_floor::named_floor_of(&self.head().meta, self.port.witnessed_lower())
+    }
 
     /// Logs the K11 completion of each of `passes`, purge passes of the erase at `erased_at` of `issuer` whose rewrite claims
     /// named `database`, the one this shard's stream lives in, among the placed owners that await a checkpoint (R60 RE5(a)):
