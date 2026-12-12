@@ -292,7 +292,7 @@ impl OwnerFeedPort {
                     && let Some((_, principal)) = read.interests.authorities().next()
                 {
                     let principal = principal.user_id().map_or_else(
-                        || principal.receipt_namespace().into_bytes(), |user| rtdb_typed::submit::principal_digest(user).into_bytes(),
+                        || principal.receipt_namespace().into_bytes(), |user| rtdb_typed::submit::principal_digest(user),
                     );
                     // A read already admitted at this owner can ask Home for a Mark via the follower port.
                     // A transient refusal leaves the cursor still and the driver polls again.
@@ -487,6 +487,12 @@ mod tests {
     }
 
     struct ChainRoots(Arc<TrustRootFreshness>);
+
+    impl std::fmt::Debug for ChainRoots {
+        fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            formatter.debug_struct("ChainRoots").finish_non_exhaustive()
+        }
+    }
 
     #[async_trait::async_trait]
     impl TrustRootLookup for ChainRoots {

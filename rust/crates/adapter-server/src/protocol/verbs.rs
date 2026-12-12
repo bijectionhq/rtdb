@@ -523,6 +523,7 @@ pub fn change_feed<P: ChangeFeedPort>(
             None
         };
         let feed_reply = reply.clone();
+        let feed_clock = Arc::clone(&monotonic);
         let mut feed: BoxStream<'_, Result<proto::ChangesReply, Status>> = async_stream::try_stream! {
         let reply = feed_reply;
         let mut commands = Box::pin(commands);
@@ -570,7 +571,7 @@ pub fn change_feed<P: ChangeFeedPort>(
                 () = port.lapse(witness_expiry.unwrap_or(WallTime::MAX)), if reading && !owed && witness_expiry.is_some() => Step::Read,
                 advanced = &mut collection_update, if reading && retained.is_some() => Step::RetainedFloorAdvanced(advanced),
                 () = std::future::ready(()), if reading && owed && !awaiting_certificate => Step::Read,
-                () = monotonic.sleep(rtdb_shard::MARK_BACKSTOP), if reading && awaiting_certificate => Step::Read,
+                () = feed_clock.sleep(rtdb_shard::MARK_BACKSTOP), if reading && awaiting_certificate => Step::Read,
                 raised = port.floor_raised(floor_seen), if floors.is_some() => Step::FloorRaised(raised),
                 advanced = port.advanced(position, witnessed), if reading && !owed => Step::Advanced(advanced),
             };

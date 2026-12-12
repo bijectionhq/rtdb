@@ -164,7 +164,8 @@ impl BoundHeads {
         };
         sealed.check_family_closure(None).await.map_err(|error| refusal(&error))?;
         self.heads.access.confirm_sealed_hold(reader, &pool, id).await.map_err(sealed_error)?;
-        if self.sealed_read_scope(id).await? != (pool, scope) {
+        let (current_pool, current_scope) = self.sealed_read_scope(id).await?;
+        if current_pool != pool || current_scope != scope {
             return Err(Reason::Unavailable(Empty {}));
         }
         if let Some(expected) = pin
@@ -226,7 +227,7 @@ pub(super) async fn render_owner_page<A: Sync>(
     owner: &crate::data::decode::DecodedOwnerScope, read: TypedChangesRead<'_, A>,
     live: Option<(&rtdb_cell::head_access::LiveOwner, &CapturedHead)>,
 ) -> Reply<RowChangeResponse> {
-    let boundary_page = |certificate: rtdb_history::certificate::Certificate, tenancy_boundary| -> Reply<RowChangeResponse> {
+    let boundary_page = |certificate: rtdb_history::certificate::Certificate, tenancy_boundary: bool| -> Reply<RowChangeResponse> {
         Ok(RowChangeResponse::Page(proto::RowChangePage {
             after: read.after,
             through: Some(proto::Cut { database_id: Bytes::copy_from_slice(&database.0), position: certificate.version, time_micros: None }),
@@ -342,7 +343,7 @@ struct OwnerChanges<'a> {
 impl LineClock for OwnerChanges<'_> {
     async fn time_at(&self, version: u64) -> rtdb_value::error::Result<Option<Timestamp>> {
         let files = self.archive.files();
-        if let Some(time) = rtdb_fold_persisted::persisted::recorded_time(self.head.state(), files.engine_files(), Version(version)).await? {
+        if let Some(time) = files.recorded_time(self.head, version).await? {
             return Ok(Some(time));
         }
         self.archive.cursor_time(self.certificate, self.owner, Version(version)).await

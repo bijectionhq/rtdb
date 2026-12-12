@@ -46,6 +46,7 @@ tokio-util.workspace = true
 tonic = "=0.14.5"
 tonic-prost = "=0.14.5"
 tower = { version = "=0.5.3", features = ["util"] }
+tracing.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
