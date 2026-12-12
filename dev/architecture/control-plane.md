@@ -488,6 +488,9 @@ The never-placed append stages the selected arm's lane edits with the handler's 
 The embedded writer applies the same lane decision to the passive transaction snapshot before publishing it.
 Embedded cursors resolve the original receipt to its ordinal, and a fork binds the inherited lane ranges to the child birth position.
 The Data capability `typed.keyed-reactions` advertises live enrollment, delivery and atomic cursor settlement for never-placed history.
+The `typed.reaction-lane-lookup` capability exposes `LookupReactionLane` to an enroller with unrestricted database read authority.
+The passive lookup uses the delivered slot address for a point read, verifies that its exact UUID is pending, and opens the partition from that same deadline root.
+Its answer carries the lane's current start hash and revision, which the subsequent edit must still guard.
 Placed histories require certified historical custody before admitting keyed interests and lane edits.
 Both forms of reaction due use the `reaction` purpose.
 The keyed due's row address contains the `0xfffe` prefix, the reaction id, the four-byte big-endian lane start and the member place.

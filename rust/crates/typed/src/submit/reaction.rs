@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use rtdb_history::{fork_filter::ForkFilter, row_deadline::RowAddress};
+use rtdb_history::{fork_filter::ForkFilter, row_deadline::{RowAddress, Slot}};
 use rtdb_value::{
     cell::KeyHashRange,
     coord::Version,
@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::{
-    changes::{DeclaredReactionKey, KeySelector, WriterChangeCursor, lanes::LaneCommit},
+    changes::{DeclaredReactionKey, KeySelector, WriterChangeCursor, lanes::{LaneCommit, LaneGuard, LanePartition}},
     model::{MAX_KEY_BYTES, TableDef, TableName, declared_identifier},
 };
 
@@ -255,6 +255,42 @@ impl ReactionAddress {
     pub fn place_selected(filter: &ForkFilter, table: &TableRef, place: &[u8]) -> bool {
         filter.entries().iter().any(|selected| selected.table == *table && selected.selector.admits(place))
     }
+}
+
+/// A keyed slot address and the particular firing that must still occupy it.
+pub struct ReactionFiring {
+    address: ReactionAddress,
+    start: u32,
+    event: Uuid,
+}
+
+impl ReactionFiring {
+    pub fn new(table: TableRef, row_key: &[u8], event: Uuid) -> Option<Self> {
+        if event.is_nil() { return None; }
+        let start = ReactionAddress::lane_start(row_key)?;
+        let (place, reaction) = ReactionAddress::parts(row_key)?;
+        Some(Self { address: ReactionAddress::new(table, place, reaction)?, start, event })
+    }
+
+    pub fn address(&self) -> &ReactionAddress { &self.address }
+
+    pub fn lane_address(&self) -> ReactionAddress { self.address.lane(self.start) }
+
+    pub fn require_pending(&self, slot: Option<Slot>) -> Result<()> {
+        match slot {
+            Some(Slot::FiredPending(fired)) if fired.armed.event_id == self.event => Ok(()),
+            _ => Err(firing_not_pending()),
+        }
+    }
+
+    pub fn guard<C: Copy + Ord>(&self, partition: &LanePartition<C>) -> Result<LaneGuard> {
+        partition.lane(self.start).map(|lane| lane.guard()).ok_or_else(firing_not_pending)
+    }
+}
+
+fn firing_not_pending() -> Anomaly {
+    Anomaly::from_code(Kind::Conflict(ConflictKind::ReactionFiringNotPending).code(),
+        "The exact keyed reaction firing is no longer pending")
 }
 
 /// An enrollment edit or guarded advance of one member's consumer cursor.

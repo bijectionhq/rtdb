@@ -15,7 +15,7 @@ use rtdb_history::history_pin::{CursorPinCommand, CursorPinGrant, HistoryPinStat
 use rtdb_tx::publication::{Part, PartKey, PublicationId};
 use rtdb_typed::{
     changes::{KeySelector, WriterChangeCursor, lanes::{Lane, LaneGuard}},
-    submit::{HistoryWindow, SubmitSeal, reaction::ReactionAddress},
+    submit::{HistoryWindow, SubmitSeal, reaction::{ReactionAddress, ReactionFiring}},
 };
 use rtdb_value::coord::TerminalCut;
 use rtdb_store::{fork_upload::staging::WritingForkStaging};
@@ -86,6 +86,7 @@ pub(super) enum WriterControl {
         address: ReactionAddress, principal: rtdb_value::hash::Digest, guard: LaneGuard,
         reply: Reply<(KeySelector, Lane<WriterChangeCursor>)>,
     },
+    ReactionLaneForFiring { firing: ReactionFiring, principal: rtdb_value::hash::Digest, reply: Reply<LaneGuard> },
     RequireDeclaredKeyHistory { table: rtdb_value::id::TableRef, key: KeySelector, predecessor: Version, reply: Reply<()> },
     EraseSite(Reply<crate::EraseSite>),
     ReadMasks(Reply<std::sync::Arc<rtdb_fold_core::erasure::LineageErasures>>),
@@ -371,6 +372,10 @@ impl WriterControl {
             }
             Self::OpenReactionLane { address, principal, guard, reply } => {
                 let result = db.open_reaction_lane(&address, principal, guard).await;
+                let _ = reply.send(result);
+            }
+            Self::ReactionLaneForFiring { firing, principal, reply } => {
+                let result = db.reaction_lane_for_firing(&firing, principal).await;
                 let _ = reply.send(result);
             }
             Self::RequireDeclaredKeyHistory { table, key, predecessor, reply } => {
@@ -917,6 +922,11 @@ impl WriterHandle {
         &self, address: ReactionAddress, principal: rtdb_value::hash::Digest, guard: LaneGuard,
     ) -> Result<(KeySelector, Lane<WriterChangeCursor>)> {
         self.call_control(|reply| WriterControl::OpenReactionLane { address, principal, guard, reply }).await
+    }
+
+    /// Reads the current lane guard from an exact, pending firing of this database.
+    pub async fn reaction_lane_for_firing(&self, firing: ReactionFiring, principal: rtdb_value::hash::Digest) -> Result<LaneGuard> {
+        self.call_control(|reply| WriterControl::ReactionLaneForFiring { firing, principal, reply }).await
     }
 
     /// Certifies the registered column's coverage from a standalone Changes interest's lower cut.

@@ -5,7 +5,7 @@ use rtdb_log::deadline::RowDeadlineRoots;
 use rtdb_store::register::{decode_envelope, encode_envelope};
 use rtdb_typed::{
     changes::{KeySelector, WriterChangeCursor, lanes::{Lane, LaneCommit, LaneGuard, LanePartition, LanePublication}},
-    submit::reaction::ReactionAddress,
+    submit::reaction::{ReactionAddress, ReactionFiring},
 };
 use rtdb_value::{cell::KeyHashRange, coord::Version, error::{Anomaly, ConflictKind, Kind, Result}, hash::Digest};
 use uuid::Uuid;
@@ -68,6 +68,16 @@ impl RowDeadlineIndex<'_> {
             Anomaly::from_code(Kind::Conflict(ConflictKind::Conflict).code(), "The reaction lane guard is stale")
         })?;
         Ok((key, lane.clone()))
+    }
+
+    /// Resolve a firing and its enroller's current guard at one committed deadline root.
+    pub async fn reaction_lane_for_firing(
+        &self, roots: RowDeadlineRoots, firing: &ReactionFiring, principal: Digest, at: Version,
+    ) -> Result<LaneGuard> {
+        let lane = firing.lane_address();
+        firing.require_pending(self.slots(roots, lane.row()).await?.get(REACTION_PURPOSE))?;
+        let (_, partition) = self.reaction_lanes(roots, firing.address(), principal, at).await?;
+        firing.guard(&partition)
     }
 
     /// Stage the guarded cursor replacements and all successor wakes from the same deadline root.
@@ -237,6 +247,17 @@ mod tests {
         let left_row = address.lane(0).row().clone();
         let fired = split.armed.iter().find(|timer| timer.row_key == left_row.row_key).unwrap().event_id;
         let (fired_roots, _) = index.stage_fire(split.roots, left_row.clone(), REACTION_PURPOSE, fired, 100).await.unwrap().unwrap();
+        let firing = ReactionFiring::new(left_row.table.clone(), &left_row.row_key, fired).unwrap();
+        let stale = Kind::Conflict(ConflictKind::ReactionFiringNotPending);
+        assert_eq!(index.reaction_lane_for_firing(split.roots, &firing, owner, Version(3)).await.unwrap_err().kind, stale);
+        assert_eq!(index.reaction_lane_for_firing(fired_roots, &firing, owner, Version(3)).await.unwrap(), left);
+        assert_eq!(
+            index.reaction_lane_for_firing(fired_roots, &firing, [0; 32], Version(3)).await.unwrap_err().kind,
+            Kind::Forbidden(rtdb_value::error::ForbiddenKind::PermissionDenied),
+        );
+        let other_lane = address.lane(40);
+        let wrong_slot = ReactionFiring::new(left_row.table.clone(), &other_lane.row().row_key, fired).unwrap();
+        assert_eq!(index.reaction_lane_for_firing(fired_roots, &wrong_slot, owner, Version(3)).await.unwrap_err().kind, stale);
         let rejected = index.stage_reaction_lane(fired_roots, &address, owner,
             LaneCommit::Merge { left: initial, right }, Version(4), DueTarget::Unsharded, |_, _| Ok(None),
         ).await;
@@ -245,6 +266,7 @@ mod tests {
             LaneCommit::Merge { left, right }, Version(4), DueTarget::Unsharded, |_, _| Ok(None),
         ).await.unwrap();
         assert!(matches!(index.slots(fired_roots, &left_row).await.unwrap().get(REACTION_PURPOSE), Some(Slot::FiredPending(_))));
+        assert_eq!(index.reaction_lane_for_firing(merged.roots, &firing, owner, Version(4)).await.unwrap_err().kind, stale);
         assert_eq!(merged.ended.len(), 2);
         assert!(merged.ended.iter().any(|timer| timer.event_id == fired));
         assert!(merged.armed.is_empty());

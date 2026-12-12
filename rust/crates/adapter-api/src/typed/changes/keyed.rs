@@ -4,7 +4,7 @@ use rtdb_typed::{
     changes::{KeySelector, WriterChangeCursor, lanes::{Lane, LaneCommit, LaneGuard}},
     interest::Selection,
     model::{MAX_KEY_BYTES, declared_identifier},
-    submit::reaction::{ReactionLaneMutation, reaction_id},
+    submit::reaction::{ReactionFiring, ReactionLaneMutation, reaction_id},
 };
 use rtdb_value::{cell::KeyHashRange, coord::Version};
 use tonic::Status;
@@ -14,6 +14,22 @@ use super::proto;
 use crate::status::invalid_request_status as invalid;
 
 pub const FEATURE: &str = "typed.keyed-reactions";
+pub const FIRING_LOOKUP_FEATURE: &str = "typed.reaction-lane-lookup";
+
+pub fn reaction_firing(wire: &proto::LookupReactionLaneRequest) -> Result<ReactionFiring, Status> {
+    let invalid_firing = || invalid("The lookup requires an exact keyed reaction firing");
+    let address = wire.address.as_ref().ok_or_else(invalid_firing)?;
+    let table = super::super::table(address.table.as_ref())?;
+    if address.purpose != rtdb_history::row_deadline::REACTION_PURPOSE {
+        return Err(invalid_firing());
+    }
+    let event = reaction_id(&wire.event_id).ok_or_else(invalid_firing)?;
+    ReactionFiring::new(table.table_ref(), &address.row_key, event).ok_or_else(invalid_firing)
+}
+
+pub fn lane_guard_to_wire(guard: LaneGuard) -> proto::ReactionLaneGuard {
+    proto::ReactionLaneGuard { start: Some(guard.start), revised_at: Some(guard.revised_at.0) }
+}
 
 pub fn key_selector(wire: Option<&proto::ChangeKeySelector>) -> Result<KeySelector, Status> {
     use proto::change_key_selector::By;
@@ -102,7 +118,7 @@ pub fn lane_edit(wire: &proto::ReactionLaneEdit) -> Result<ReactionLaneMutation,
 
 pub fn lane_edit_to_wire(edit: &ReactionLaneMutation) -> proto::ReactionLaneEdit {
     use proto::reaction_lane_edit::{Advance, Edit, Merge, Split};
-    let guard = |lane: LaneGuard| Some(proto::ReactionLaneGuard { start: Some(lane.start), revised_at: Some(lane.revised_at.0) });
+    let guard = |lane| Some(lane_guard_to_wire(lane));
     let encoded = match edit.commit {
         LaneCommit::Advance { lane, firing, through } => Edit::Advance(Advance {
             lane: guard(lane), event_id: firing.as_bytes().to_vec().into(),
@@ -119,9 +135,8 @@ pub fn lane_edit_to_wire(edit: &ReactionLaneMutation) -> proto::ReactionLaneEdit
 
 pub fn lane_cursor_to_wire(lane: &Lane<WriterChangeCursor>, interest: u64) -> proto::ReactionLaneCursor {
     let range = |range: KeyHashRange| proto::CoordinateRange { start: range.start(), end: range.end() };
-    let guard = lane.guard();
     proto::ReactionLaneCursor {
-        guard: Some(proto::ReactionLaneGuard { start: Some(guard.start), revised_at: Some(guard.revised_at.0) }),
+        guard: Some(lane_guard_to_wire(lane.guard())),
         lane_range: Some(range(lane.range())),
         windows: lane.windows().map(|(window, cursor)| proto::reaction_lane_cursor::Window {
             range: Some(range(window)),

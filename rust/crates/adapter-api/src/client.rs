@@ -39,6 +39,7 @@ pub mod data_paths {
     pub const CHANGES: &str = "/rtdb.data.v1.Data/Changes";
     pub const SEALED_CHANGES: &str = "/rtdb.data.v1.Data/SealedChanges";
     pub const SEALED_READ: &str = "/rtdb.data.v1.Data/SealedRead";
+    pub const LOOKUP_REACTION_LANE: &str = "/rtdb.data.v1.Data/LookupReactionLane";
     pub const PENDING_ROW_DUES: &str = "/rtdb.data.v1.Data/PendingRowDues";
     pub const PIN_FEED: &str = "/rtdb.data.v1.Data/PinFeed";
     pub const RELEASE_FEED_PIN: &str = "/rtdb.data.v1.Data/ReleaseFeedPin";
@@ -195,6 +196,7 @@ where
     unary!(place, data_paths::PLACE, data::PlaceRequest, data::PlaceReply);
     unary!(read_fences, data_paths::READ_FENCES, data::ReadFencesRequest, data::FencePage);
     unary!(watch_index_coverage, data_paths::WATCH_INDEX_COVERAGE, data::WatchIndexCoverageRequest, data::WatchIndexCoverageReply);
+    unary!(lookup_reaction_lane, data_paths::LOOKUP_REACTION_LANE, data::LookupReactionLaneRequest, data::LookupReactionLaneReply);
     unary!(read_global_generations, data_paths::READ_GLOBAL_GENERATIONS, data::ReadGlobalGenerationsRequest, data::ReadGlobalGenerationsReply);
     unary!(list_fence_enrollments, data_paths::LIST_FENCE_ENROLLMENTS, data::ListFenceEnrollmentsRequest, data::ListFenceEnrollmentsReply);
     unary!(swap_fence_lineage, data_paths::SWAP_FENCE_LINEAGE, data::SwapFenceLineageRequest, data::SwapFenceLineageReply);

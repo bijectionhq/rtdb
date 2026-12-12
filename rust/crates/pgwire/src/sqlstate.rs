@@ -92,7 +92,7 @@ pub const fn sqlstate(kind: &Kind) -> SqlState {
             ConflictKind::PreparedQueryOutOfDate => SqlState("0A000"),
             ConflictKind::FenceValueChanged | ConflictKind::FencesUnconfirmed
             | ConflictKind::IncarnationChanged | ConflictKind::FenceLineageSuperseded
-            | ConflictKind::GlobalChanged | ConflictKind::TenancyCut => SqlState("55000"),
+            | ConflictKind::GlobalChanged | ConflictKind::TenancyCut | ConflictKind::ReactionFiringNotPending => SqlState("55000"),
             ConflictKind::Conflict
             | ConflictKind::Suspended
             | ConflictKind::HeadMoved

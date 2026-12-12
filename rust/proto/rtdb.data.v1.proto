@@ -706,6 +706,23 @@ message RowDueEvent {
   optional bytes lineage_id = 13;
 }
 
+// Resolve the current guard of an exact keyed RowDueEvent under typed.reaction-lane-lookup.
+// The address locates the slot and the UUID must still be pending in this database.
+// Requires the enrolling principal and unrestricted database read authority.
+message LookupReactionLaneRequest {
+  string database = 1;
+  bytes database_id = 2;
+  optional uint64 writer_epoch = 3;
+  RowDeadlineAddress address = 4;
+  bytes event_id = 5;
+}
+
+message LookupReactionLaneReply {
+  // The pending slot and guard were read from the same committed deadline root.
+  // Use this guard in a lane edit, which checks its revision again at ordering.
+  ReactionLaneGuard guard = 1;
+}
+
 // PendingRowDues is a unary Exact read with no Arrow rows. Its dues come in row order (table, then row key), each
 // row's in firing order, and it reads only the selected rows' part of the fired index.
 
@@ -4394,6 +4411,8 @@ message Refusal {
     // The requested owner scope no longer belongs to one matching owner. Reopen using the placement at the cursor.
     Empty shard_moved = 127;
     Empty tenancy_cut = 128;
+    // The exact keyed reaction firing is armed, settled, or absent from the current slot.
+    Empty reaction_firing_not_pending = 129;
   }
   // A retained change feed masks a group an admitted erase covers; it never
   // refuses it.
@@ -4434,6 +4453,7 @@ service Data {
   rpc Changes(stream ChangesCommand) returns (stream ChangesReply);
   rpc SealedChanges(SealedChangesRequest) returns (SealedChangesReply);
   rpc SealedRead(SealedReadRequest) returns (SealedReadReply);
+  rpc LookupReactionLane(LookupReactionLaneRequest) returns (LookupReactionLaneReply);
   rpc PendingRowDues(PendingRowDuesRequest) returns (PendingRowDuesReply);
   rpc PinFeed(PinFeedRequest) returns (PinFeedReply);
   rpc ReleaseFeedPin(ReleaseFeedPinRequest) returns (ReleaseFeedPinReply);

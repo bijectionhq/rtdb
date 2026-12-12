@@ -17,7 +17,7 @@ use uuid::Uuid;
 use rtdb_typed::{
     changes::{ChangeAction, ChangeCursor, KeySelector, KeyedSelection, WriterChangeCursor, lanes::{Lane, LaneCommit, LaneGuard, LanePartition, LanePublication}},
     model::TableName,
-    submit::{Mutation, Write, reaction::{AdmittedInterest, EnrollmentEdit, ReactionAddress, ReactionDecision, ReactionRegistry}},
+    submit::{Mutation, Write, reaction::{AdmittedInterest, EnrollmentEdit, ReactionAddress, ReactionDecision, ReactionFiring, ReactionRegistry}},
 };
 
 use super::{KeyedHistory, MemoryDatabase, Result, State, StoredChange, sort_feed};
@@ -42,6 +42,22 @@ impl MemoryDatabase {
             .filter(|lane| lane.guard() == guard && lane.range() == selection.range()).cloned().ok_or_else(stale_lane)?;
         self.retained(lane.retained_after().version().0)?;
         Ok(lane)
+    }
+
+    /// Reads the guard of a pending firing from this database's current snapshot.
+    pub fn reaction_lane_for_firing(
+        &self, firing: &ReactionFiring, principal: Digest, scope: &rtdb_value::labels::ReaderScope,
+    ) -> Result<LaneGuard> {
+        self.require_live()?;
+        rtdb_typed::submit::reaction::require_read_scope(Some(scope))?;
+        let lane = firing.lane_address();
+        firing.require_pending(self.state.deadlines.get(lane.row()).and_then(|slots| slots.get(REACTION_PURPOSE)))?;
+        let address = firing.address();
+        let (_, reaction) = ReactionAddress::parts(&address.row().row_key).ok_or_else(stale_lane)?;
+        let enrollment = self.state.reactions.enrollments().find(|entry| entry.interest.id == reaction)
+            .ok_or_else(stale_lane)?;
+        enrollment.require_principal(principal)?;
+        firing.guard(&self.state.reaction_partition(address, enrollment, self.birth)?)
     }
 
     /// The ordered Submit encoding of a cursor delivered by embedded Changes.

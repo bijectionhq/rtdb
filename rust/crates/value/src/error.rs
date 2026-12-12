@@ -298,6 +298,7 @@ pub enum ConflictKind {
     IncarnationChanged,
     FenceLineageSuperseded,
     GlobalChanged,
+    ReactionFiringNotPending,
     TenancyCut,
 }
 
@@ -543,7 +544,8 @@ impl Kind {
                 | ConflictKind::FencesUnconfirmed
                 | ConflictKind::IncarnationChanged
                 | ConflictKind::FenceLineageSuperseded
-                | ConflictKind::GlobalChanged,
+                | ConflictKind::GlobalChanged
+                | ConflictKind::ReactionFiringNotPending,
             ) => Retry::Never,
             Self::Busy(BusyKind::Overloaded(_)) => Retry::Now,
             Self::Busy(
@@ -722,6 +724,7 @@ impl Kind {
             Self::Conflict(ConflictKind::ShardStale) => "rtdb.error/conflict-shard-stale",
             Self::Conflict(ConflictKind::ShardLate) => "rtdb.error/conflict-shard-late",
             Self::Conflict(ConflictKind::ShardAnchorElsewhere) => "rtdb.error/conflict-shard-anchor-elsewhere",
+            Self::Conflict(ConflictKind::ReactionFiringNotPending) => "rtdb.error/conflict-reaction-firing-not-pending",
             Self::Conflict(ConflictKind::GlobalChanged) => "rtdb/global-changed",
             Self::Conflict(ConflictKind::ShardMoved) => "rtdb.error/conflict-shard-moved",
             Self::Busy(BusyKind::Busy) => "rtdb.error/busy",

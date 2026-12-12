@@ -408,6 +408,14 @@ impl ReadCall {
         }
     }
 
+    pub(crate) async fn reaction_lane_for_firing(
+        &self, firing: rtdb_typed::submit::reaction::ReactionFiring,
+    ) -> Result<rtdb_typed::changes::lanes::LaneGuard, Anomaly> {
+        let scope = self.principal.reader_scope(self.database.name());
+        rtdb_typed::submit::reaction::require_read_scope(Some(&scope))?;
+        self.attachment().reaction_lane_for_firing(firing, submit_principal(&self.principal)).await
+    }
+
     pub(crate) async fn global_generations(
         &self, records: &[rtdb_typed::submit::GlobalRef], at: Option<u64>,
     ) -> Outcome<proto::ReadGlobalGenerationsReply> {

@@ -2689,9 +2689,9 @@ fn embedded_keyed_submit_settles_receipts_and_wakes_across_lane_edits() {
     use rtdb_history::row_deadline::{REACTION_PURPOSE, RowRange};
     use rtdb_typed::{
         changes::lanes::{LaneCommit, LaneGuard},
-        submit::reaction::{ReactionInterest, ReactionLaneMutation, ReactionMutation},
+        submit::reaction::{ReactionFiring, ReactionInterest, ReactionLaneMutation, ReactionMutation},
     };
-    use rtdb_value::cell::KeyHashRange;
+    use rtdb_value::{cell::KeyHashRange, error::{ConflictKind, ForbiddenKind, Kind}};
 
     let mut db = MemoryDatabase::create([1; 16], [9; 32]);
     apply(&mut db, 1, vec![definition()]);
@@ -2716,9 +2716,16 @@ fn embedded_keyed_submit_settles_receipts_and_wakes_across_lane_edits() {
     let fired = db.fired_deadlines(RowRange { table: None, start: &[], end: None }, None, 2).unwrap();
     assert_eq!(fired.len(), 1);
     assert_eq!(fired[0].role, REACTION_PURPOSE);
+    let firing = ReactionFiring::new(fired[0].row.table.clone(), &fired[0].row.row_key, fired[0].slot.armed.event_id).unwrap();
+    let scope = ReaderScope::Unrestricted;
+    assert_eq!(db.reaction_lane_for_firing(&firing, [4; 32], &scope).unwrap(), guard(0, 2));
+    assert_eq!(db.reaction_lane_for_firing(&firing, [5; 32], &scope).unwrap_err().kind,
+        Kind::Forbidden(ForbiddenKind::PermissionDenied));
     assert!(matches!(apply(&mut db, 3, vec![edit(LaneCommit::Advance {
         lane: guard(0, 2), firing: fired[0].slot.armed.event_id, through,
     })]), Evidence::Applied { .. }));
+    assert_eq!(db.reaction_lane_for_firing(&firing, [4; 32], &scope).unwrap_err().kind,
+        Kind::Conflict(ConflictKind::ReactionFiringNotPending));
     assert!(db.fired_deadlines(RowRange { table: None, start: &[], end: None }, None, 2).unwrap().is_empty());
     assert!(matches!(apply(&mut db, 4, vec![put(2, "same", b"fixture/b"), edit(LaneCommit::Split {
         lane: guard(0, 3), at_hash: 1 << 31,

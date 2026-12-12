@@ -16,7 +16,7 @@ use {
     rtdb_typed::{judge::BatchOutcome, submit::{Mutation, RowDeadlineEdit, RowDeadlineEdited}},
     rtdb_tx::{adapter::SubmitFrame, transact::TransactionRecord},
 };
-use rtdb_typed::{changes::{KeySelector, WriterChangeCursor, lanes::{Lane, LaneCommit, LaneGuard}}, submit::reaction::{EnrollmentEdit, ReactionAddress, ReactionDecision, ReactionMutation, ReactionRegistry}};
+use rtdb_typed::{changes::{KeySelector, WriterChangeCursor, lanes::{Lane, LaneCommit, LaneGuard}}, submit::reaction::{EnrollmentEdit, ReactionAddress, ReactionDecision, ReactionFiring, ReactionMutation, ReactionRegistry}};
 use rtdb_value::{coord::Version, error::{Anomaly, ConflictKind, ForbiddenKind, Kind, Result}, hash::Digest, id::{Iid, TableRef}, timestamp::Timestamp};
 use uuid::Uuid;
 
@@ -599,6 +599,14 @@ impl WriterCore {
         let pool = Pool::new(log.db.pool.as_str());
         let index = RowDeadlineIndex::new(objects, &self.options().memory, &pool, Db(log.database()));
         index.open_reaction_lane(roots, address, principal, at, guard).await
+    }
+
+    pub(super) async fn reaction_lane_for_firing(&self, firing: &ReactionFiring, principal: Digest) -> Result<LaneGuard> {
+        let (log, roots, at) = self.keyed_read_head().await?;
+        let objects = self.options().row_deadline_store.as_ref().ok_or_else(timer_unavailable)?;
+        let pool = Pool::new(log.db.pool.as_str());
+        let index = RowDeadlineIndex::new(objects, &self.options().memory, &pool, Db(log.database()));
+        index.reaction_lane_for_firing(roots, firing, principal, at).await
     }
 
     pub(super) async fn require_declared_key_history(
