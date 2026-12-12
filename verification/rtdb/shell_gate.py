@@ -5777,6 +5777,8 @@ class ShellTests(unittest.TestCase):
             (compose, "        if !places_owners(self.database.state().transactions.head()) {\n            return Ok(None);", ("        if true {\n            return Ok(None);",)),
             (compose, "            return plane.compose_fork(self.database, child, origin_from(origin)).await.map(Some);",
              ("            return Ok(None);",)),
+            (compose, "plane.compose_listed(self.database, child, origin_from(origin), (RootLsn(origin.point.at), origin.point.root)).await.map(Some)",
+             ("Ok(None)",)),
             ("a shared and a filtered birth compose before they read home's root (SHARD-v2 R60 P1 §4)",
              "            return self.composed_root(child, composed, window, origin.birth_time, staging).await;\n", ("            drop(composed);\n",)),
             ("a filtered birth of a database of shards selects over the composed head at the cut (SHARD-v2 R60 P1 §4)",
