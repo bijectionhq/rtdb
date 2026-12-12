@@ -985,6 +985,9 @@ fn validate_comparable_pair(left: &LogicalType, right: &LogicalType) -> Result<(
         (a, b) if is_numeric_scalar(a) && is_numeric_scalar(b) && !matches!(a, S::F16) && !matches!(b, S::F16) => {
             Ok(())
         }
+        // Numbers and text have independent positions in the generic value order.
+        (S::Utf8, numeric) | (numeric, S::Utf8)
+            if is_numeric_scalar(numeric) && !matches!(numeric, S::F16) => Ok(()),
         (a, b) if is_temporal_scalar(a) && is_temporal_scalar(b) => Ok(()),
         (S::Interval(IntervalUnit::YearMonth), S::Interval(IntervalUnit::YearMonth))
         | (S::Interval(IntervalUnit::MonthDayNano), S::Interval(IntervalUnit::MonthDayNano))

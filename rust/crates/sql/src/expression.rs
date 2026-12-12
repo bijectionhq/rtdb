@@ -64,6 +64,7 @@ impl<'a> ExpressionState<'a> {
     }
 }
 
+#[derive(Clone, Copy)]
 enum EffectDemand {
     Scalar,
     Projection,
@@ -418,7 +419,7 @@ impl ExpressionBinder<'_, '_> {
                 Expr::binary(op, self.expr_bound(left, input, replacements)?, self.expr_bound(right, input, replacements)?)
             }
             ast::ExprKind::Between { expr, low, high, negated, symmetric } => {
-                let expr = self.expr_bound(expr, input, replacements)?;
+                let expr = self.expr_with_demand(expr, input, replacements, demand)?;
                 let low = self.expr_bound(low, input, replacements)?;
                 let high = self.expr_bound(high, input, replacements)?;
                 let target = temporal_literal_target(&expr);
@@ -542,6 +543,8 @@ impl ExpressionBinder<'_, '_> {
                                     || matches!(scalar.builtin(), Some(B::Mod | B::ColDescription | B::PgIndexamHasProperty))
                                 {
                                     EffectDemand::NullOnly
+                                } else if index == 0 && matches!(scalar.builtin(), Some(B::Coalesce | B::Nullif)) {
+                                    demand
                                 } else {
                                     EffectDemand::Scalar
                                 };

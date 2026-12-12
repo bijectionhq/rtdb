@@ -666,6 +666,7 @@ ESCAPE is parsed but not bound or evaluated, matching the reference visitor.
 Its parameters retain their lexical positions for later placeholders while ignored parameters add no bound parameter type.
 
 BETWEEN binds complex subjects once before evaluating bounds, including null-producing subjects.
+A null subject yields null before evaluating either bound.
 Symmetric BETWEEN tries the reversed bounds only after the forward comparison fails to return true; reached bound expressions may be evaluated again.
 Period predicates follow their individual grammar precedence levels, from OVERLAPS through IMMEDIATELY LEADS, between ordinary predicates and comparisons.
 

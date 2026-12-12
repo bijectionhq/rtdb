@@ -217,9 +217,11 @@ impl Expr {
     }
 
     /// Lowers BETWEEN, retaining inline comparisons for literal and input references used by pruning.
-    /// Other operands are bound exactly once, including null-producing operands.
+    /// Complex operands are evaluated once, and complex bounds stay behind the null check.
     pub fn between(operand: Self,low: Self,high: Self,symmetric: bool) -> Self {
-        if !matches!(operand,Self::Literal(_) | Self::Column {..} | Self::Parameter {..} | Self::Correlated {..}) {
+        let inline = |expr: &Self| matches!(expr, Self::Literal(_) | Self::Column { .. }
+            | Self::Parameter { .. } | Self::Correlated { .. });
+        if ![&operand, &low, &high].into_iter().all(inline) {
             return Self::Between { operand: Box::new(operand),low: Box::new(low),high: Box::new(high),symmetric };
         }
         let forward = Self::binary(BinaryOp::And,Self::binary(BinaryOp::GtEq,operand.clone(),low.clone()),Self::binary(BinaryOp::LtEq,operand.clone(),high.clone()));

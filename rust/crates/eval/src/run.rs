@@ -1029,21 +1029,34 @@ impl<'a> ProgramRun<'a> {
             }
 
             SelectionNode::Between { operand, low, high, symmetric, .. } => {
-                let op_vals = self.eval_node_masked(operand, batch, mask, ctx)?;
-                let lo_vals = self.eval_node_masked(low, batch, mask, ctx)?;
-                let hi_vals = self.eval_node_masked(high, batch, mask, ctx)?;
-                let mut out = Vec::with_capacity(n);
-                for ((op, lo), hi) in op_vals.iter().zip(lo_vals.iter()).zip(hi_vals.iter()) {
-                    let ge_lo = sql_cmp(op, lo, |o| o != Ordering::Less, ctx)?;
-                    let le_hi = sql_cmp(op, hi, |o| o != Ordering::Greater, ctx)?;
-                    let forward = sql_and(ge_lo, le_hi);
-                    if !*symmetric {
-                        out.push(forward);
-                    } else {
-                        let ge_hi = sql_cmp(op, hi, |o| o != Ordering::Less, ctx)?;
-                        let le_lo = sql_cmp(op, lo, |o| o != Ordering::Greater, ctx)?;
-                        let backward = sql_and(ge_hi, le_lo);
-                        out.push(sql_or(forward, backward));
+                let operands = self.eval_node_masked(operand, batch, mask, ctx)?;
+                let active: Vec<usize> = (0..n).filter(|&row| !is_null(&operands[row])).collect();
+                let mut compare_bound = |bound: &ProgramNode, rows: &[usize], ordered: fn(Ordering) -> bool| -> Result<Vec<Value>> {
+                    if rows.is_empty() {
+                        return Ok(Vec::new());
+                    }
+                    let mask = RowMask::Indices(rows.iter().map(|&row| row_indices[row]).collect());
+                    let values = self.eval_node_masked(bound, batch, &mask, ctx)?;
+                    rows.iter().zip(values).map(|(&row, bound)| sql_cmp(&operands[row], &bound, ordered, ctx)).collect()
+                };
+                let mut compare_bounds = |low: &ProgramNode, high: &ProgramNode, rows: &[usize], out: &mut [Value]| -> Result<()> {
+                    for (&row, comparison) in rows.iter().zip(compare_bound(low, rows, |order| order != Ordering::Less)?) {
+                        out[row] = comparison;
+                    }
+                    let upper: Vec<usize> = rows.iter().copied().filter(|&row| out[row] != Value::Bool(false)).collect();
+                    for (&row, comparison) in upper.iter().zip(compare_bound(high, &upper, |order| order != Ordering::Greater)?) {
+                        out[row] = sql_and(std::mem::replace(&mut out[row], Value::Null), comparison);
+                    }
+                    Ok(())
+                };
+                let mut out = vec![Value::Null; n];
+                compare_bounds(low, high, &active, &mut out)?;
+                if *symmetric {
+                    let reverse: Vec<usize> = active.into_iter().filter(|&row| out[row] != Value::Bool(true)).collect();
+                    let mut backward = vec![Value::Null; n];
+                    compare_bounds(high, low, &reverse, &mut backward)?;
+                    for row in reverse {
+                        out[row] = sql_or(std::mem::replace(&mut out[row], Value::Null), std::mem::replace(&mut backward[row], Value::Null));
                     }
                 }
                 Ok(out)
