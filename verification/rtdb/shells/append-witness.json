@@ -13,7 +13,7 @@
         "rust/crates/writer/src/multi/writer/append.rs"
       ],
       "require": {
-        "the append upper bound comes from the keepers or fails closed": "let\\s+\\(head,\\s*witnessed\\)\\s+=\\s+match\\s+pending\\.await\\s*\\{\\s*Ok\\(landed\\)\\s*=>\\s*landed,(?s:.*?)\\};\\s*let\\ upper\\ =\\ witnessed\\.map_or\\(Timestamp::MAX,\\ \\|witness\\|\\ Timestamp\\(witness\\.hi\\)\\);\\s*batch\\.acknowledge\\(head,\\ upper\\)"
+        "the append upper bound comes from the keepers or fails closed": "let\\s+\\(head,\\s*witnessed\\)\\s+=\\s+match\\s+pending\\.await\\s*\\{\\s*Ok\\(landed\\)\\s*=>\\s*landed,(?s:.*?)\\};\\s*settle_hold_append\\(admission\\)\\.await;\\s*let\\ upper\\ =\\ witnessed\\.map_or\\(Timestamp::MAX,\\ \\|witness\\|\\ Timestamp\\(witness\\.hi\\)\\);\\s*batch\\.acknowledge\\(head,\\ upper\\)"
       }
     },
     {

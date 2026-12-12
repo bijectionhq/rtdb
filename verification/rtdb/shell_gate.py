@@ -7487,8 +7487,11 @@ class ShellTests(unittest.TestCase):
             ("every later batch in flight is drained behind a failure, and only batches no member holds are sent again, once",
              "if !resent && stopped.is_none() && failures", "if stopped.is_none() && failures"),
             ("a write behind an unknown failure is answered unknown, never withdrawn",
-             "AppendFailed::Unknown(AttemptError::SegmentLog(error)) => interrupted(super::segment_log_error(error)),",
+             "AppendFailed::Unknown(AttemptError::SegmentLog(error)) => interrupted(super::super::segment_log_error(error)),",
              "AppendFailed::Unknown(AttemptError::SegmentLog(_)) => withdrawn(),"),
+            ("a write behind an unknown failure is answered unknown, never withdrawn",
+             "AppendFailed::Unknown(AttemptError::Local(error) | AttemptError::BeforeAppend(error)) => interrupted(error),",
+             "AppendFailed::Unknown(AttemptError::Local(_) | AttemptError::BeforeAppend(_)) => withdrawn(),"),
             ("unknown on any group, or a failure after a group committed, is unknown for the whole batch",
              "            Err(error) => return Err(AppendFailure::Unknown(write_error(error))),",
              "            Err(error) => return Err(AppendFailure::of(error)),"),
@@ -16059,8 +16062,6 @@ class ShellTests(unittest.TestCase):
              "                settle_deadlines(&seat.log).await?;", ""),
             ("a memory log settles the deadline edits of the frames it appends in the same append, in frame order (SHARD-v2 R12)",
              "let ended = self.deadlines.settle_all(&edits)?;", "let ended = Vec::new();"),
-            ("a participant's copy and a coordinator's Xact settle the share they carry, which holds the rows their shard owns alone (SHARD-v2 R12)",
-             "rtdb_tx::log_entry::share_transaction(share)?;", "rtdb_tx::log_entry::share_transaction(&[])?;"),
             ("a removal ends every slot on its rows before the record's own edits arm theirs (SHARD-v2 R12)",
              "index.removed(roots, &self.removals)", "index.removed(roots, &Default::default())"),
             ("an in-memory ledger ends the slots a removal names, then applies the frame's own edits (SHARD-v2 R12)",
@@ -16074,6 +16075,20 @@ class ShellTests(unittest.TestCase):
              "segment = segment.with_deadlines(deadlines);", "drop(deadlines);"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
+
+    def test_a_deadline_settlement_opens_only_the_transaction_from_its_own_frame(self):
+        for law, original, replacement in (
+            ("a participant's copy and a coordinator's Xact settle the share they carry, which holds the rows their shard owns alone (SHARD-v2 R12)",
+             "                    let TransactionRecord::Tx(tx) = share_transaction(share)?;\n                    Some(tx)",
+             "                    let TransactionRecord::Tx(tx) = share_transaction(&[])?;\n                    Some(tx)"),
+            ("both deadline paths settle the transaction selected from their own frame",
+             "let Some(tx) = rtdb_tx::log_entry::frame_transaction(record, sections)? else { return Ok(None) };\n        Self::of_frame_transaction(&tx, staged)",
+             "return Ok(None);"),
+            ("both deadline paths settle the transaction selected from their own frame",
+             "..Self::of_frame_transaction(&tx, staged)?.unwrap_or_else",
+             "..None.unwrap_or_else"),
+        ):
+            self.check_rejected_replacements("row-settle", law, original, (replacement,))
 
     def test_a_shards_row_deadline_is_homes_and_resolved_to_its_owner_when_it_fires(self):
         shell = "shard-due-route"

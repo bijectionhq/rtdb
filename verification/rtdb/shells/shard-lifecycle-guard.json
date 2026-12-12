@@ -21,7 +21,7 @@
         "rust/crates/writer/src/multi/restore.rs"
       ],
       "require": {
-        "an awake restore of a running database of shards goes through the shard runtime's restore before it reads the head (SHARD-v2 R60 §4)": "pub\\s+async\\s+fn\\s+restore_to\\(\\&mut\\s+self,\\s+time:\\s+Timestamp,\\s+keep_undone:\\s+Option<String>\\)\\s+\\->\\s+Result<Restored>\\s+\\{\\s+self\\.database\\.require_admitted\\(rtdb_tx::request::RequestKind::Write\\)\\?;\\s+(?://[^\\n]*\\n\\s+)*if\\s+self\\.database\\.is_sharded\\(\\)\\s+\\{\\s+let\\s+plane\\s+=\\s+self\\.database\\.plane\\(\\);\\s+return\\s+plane\\.restore\\(self\\.database,\\s+time,\\s+keep_undone\\)\\.await;\\s+\\}\\s+Box::pin\\(async\\s+move\\s+\\{"
+        "an awake restore of a running database of shards goes through the shard runtime's restore before it reads the head (SHARD-v2 R60 §4)": "pub\\s+async\\s+fn\\s+restore_to\\(\\&mut\\s+self,\\s+time:\\s+Timestamp,\\s+keep_undone:\\s+Option<String>\\)\\s+\\->\\s+Result<Restored>\\s+\\{\\s+self\\.database\\.require_family_hold_admission\\(\\)\\.await\\?;\\s+self\\.database\\.require_admitted\\(rtdb_tx::request::RequestKind::Write\\)\\?;\\s+(?://[^\\n]*\\n\\s+)*if\\s+self\\.database\\.is_sharded\\(\\)\\s+\\{\\s+let\\s+plane\\s+=\\s+self\\.database\\.plane\\(\\);\\s+return\\s+plane\\.restore\\(self\\.database,\\s+time,\\s+keep_undone\\)\\.await;\\s+\\}\\s+Box::pin\\(async\\s+move\\s+\\{"
       }
     },
     {

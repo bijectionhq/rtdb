@@ -2,6 +2,14 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/tx/src/log_entry.rs"
+      ],
+      "require": {
+        "a participant's copy and a coordinator's Xact settle the share they carry, which holds the rows their shard owns alone (SHARD-v2 R12)": "pub fn frame_transaction\\([\\s\\S]*?Ok\\(match TransactionRecord::from_entry\\(sections\\)\\? \\{\\s*Some\\(TransactionRecord::Tx\\(tx\\)\\) => Some\\(tx\\),\\s*None => match record \\{\\s*rtdb_format::log_record::Record::Shard\\(record\\) => match record\\.share_of\\(\\) \\{\\s*Some\\(\\(_, share\\)\\) => \\{\\s*let TransactionRecord::Tx\\(tx\\) = share_transaction\\(share\\)\\?;\\s*Some\\(tx\\)\\s*\\}"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/shard/src/owner/home/log.rs"
       ],
       "require": {
@@ -17,7 +25,7 @@
       ],
       "require": {
         "the relocated shard runtime can settle deadline edits through the writer port": "pub struct DeadlineEdits\\b[\\s\\S]*?pub fn of_frame\\([\\s\\S]*?pub struct DeadlineBatch\\b[\\s\\S]*?pub fn from_frames\\([\\s\\S]*?pub struct DeadlineWriter\\b[\\s\\S]*?pub fn of_shard\\([\\s\\S]*?pub async fn append\\(",
-        "a participant's copy and a coordinator's Xact settle the share they carry, which holds the rows their shard owns alone (SHARD-v2 R12)": "Some\\(\\(_,\\s*share\\)\\)\\s*=>\\s*\\{\\s*let\\s*TransactionRecord::Tx\\(tx\\)\\s*=\\s*rtdb_tx::log_entry::share_transaction\\(share\\)\\?;",
+        "both deadline paths settle the transaction selected from their own frame": "pub fn of_frame\\([\\s\\S]*?let Some\\(tx\\) = rtdb_tx::log_entry::frame_transaction\\(record, sections\\)\\? else \\{ return Ok\\(None\\) \\};\\s*Self::of_frame_transaction\\(&tx, staged\\)[\\s\\S]*?pub fn of_owner_frame\\([\\s\\S]*?let Some\\(tx\\) = rtdb_tx::log_entry::frame_transaction\\(record, sections\\)\\? else \\{ return Ok\\(None\\) \\};[\\s\\S]*?Self::of_frame_transaction\\(&tx, staged\\)\\?",
         "a removal ends every slot on its rows before the record's own edits arm theirs (SHARD-v2 R12)": "let\\s*\\(mut\\s*rows,\\s*mut\\s+cancelled\\)\\s*=\\s*index\\.removed\\(roots,\\s*&self\\.removals\\)\\.await\\?;[\\s\\S]*?for\\s*\\(edit,\\s*receipt\\)\\s*in\\s*&self\\.edits",
         "an in-memory ledger ends the slots a removal names, then applies the frame's own edits (SHARD-v2 R12)": "let\\s*removed\\s*=\\s*edits\\.removals\\.removes\\(&RowAddress\\s*\\{\\s*table:\\s*table\\.clone\\(\\),\\s*row_key:\\s*row_key\\.clone\\(\\)\\s*\\}\\);"
       }
