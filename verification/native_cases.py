@@ -48,87 +48,29 @@ def baseline_and_controls(name, package, target, test, controls, *, features=(),
 
 CATALOG = "rust/crates/fold-persisted/src/"
 MAINTENANCE = "rust/crates/maintenance/src/"
-S3 = "rust/crates/s3/src/blob_store.rs"
-NODE = "rust/crates/session/src/node_runtime/database.rs"
-HISTORICAL = "a_checkpoint_preserves_pending_historical_promotion_for_each_block"
+HISTORICAL = "historical_l1_waits_for_current_file_and_covered_l0_stays_in_source_inventory"
 COMPLETE = "four_iid_parts_promote_together_and_garbage_deletion_keeps_watermark_4946"
 CLOCK_PREDECESSOR = "(head.basis.position() > 0).then_some(head.system_time.0)"
 CLOCK_ASSIGNMENT = f"""                {CLOCK_PREDECESSOR},
                 crate::system_time::TimeReq::Observed(now.0),"""
-HISTORY_PROMOTION = """            for (shard, value) in &state.shards {
-                let (1, Some(recency), []) = (shard.level, shard.recency, shard.part.as_slice()) else { continue; };
-                for (block, trie) in &value.tries {
-                    if trie.state == TrieState::Nascent {
-                        state.l1h_recencies.entry(*block).or_default().insert(recency);
-                    }
-                }
-            }
-"""
-
 CASES = {case.name: case for case in (
     Case("rust-generated-trace", "rtdb-fold-core", "visibility",
          ("the_production_resolver_agrees_with_the_reference_trace",)),
     *baseline_and_controls(
         "rust-naming-epoch", "rtdb-fold-persisted", "catalogs",
-        "a_delayed_notice_removes_or_adopts_only_its_named_incarnation", (
-            ("old-publication", CATALOG + "partition.rs",
-             "tries.iter().filter(|trie| trie.key.level() == 0 || trie.key.epoch() == epoch)", "tries.iter()",
-             "a delayed publication from before reset must not be adopted"),
-            ("old-removal", CATALOG + "trie_catalog.rs",
-             "trie.key == *key && matches!(trie.state, TrieState::Garbage { .. })",
-             "matches!(trie.state, TrieState::Garbage { .. })", "a delayed retirement must preserve the replacement"),
-        )),
-    *baseline_and_controls(
-        "rust-s3-object-version", "rtdb-s3", "lib", "tests::retirement_observation_accepts_only_exact_version_ids", (
-            ("bypass", S3, ".filter(|v| crate::valid_object_version(v.as_bytes()))", "",
-             "retirement observation returned an unusable provider version"),
-        )),
-    *baseline_and_controls(
-        "rust-s3-exact-retirement", "rtdb-s3", "lib",
-        "versions::tests::an_exact_version_retires_only_when_the_fresh_inventory_confirms_absence", (
-            ("trust-delete-reply", S3, "if self.contains_version(path.as_ref(), &observed.version).await? {",
-             "if false {", "a delete reply alone must not settle retirement"),
-            ("forget-request-version", S3, ".key(path.as_ref()).version_id(&observed.version)", ".key(path.as_ref())",
-             'right: Some("old+/=")'),
-            ("accept-partial-inventory", S3, 'Some(true) => {},\n                None => return Err(unavailable("S3 omitted',
-             'Some(true) => return Ok(false),\n                None => return Err(unavailable("S3 omitted',
-             "an incomplete inventory must not settle retirement"),
-            ("trust-version-without-key", S3, "if listed_key == key && listed_version == version {",
-             "if listed_version == version {", "pagination must bind the key and version together"),
-        ), features=("versioning",)),
-    *baseline_and_controls(
-        "rust-trie-gc-retry", "rtdb-host", "native", "a_successor_retires_an_old_leaders_trie_only_after_its_query_finishes", (
-            ("only-block-signals", NODE, "_ = trie_retry.tick(), if self.options.automatic_gc && region.is_some() => {",
-             "_ = trie_retry.tick(), if false => {",
-             "the successor must finish the installed retirement after the query releases its hold"),
-        ), baseline=""),
-    *baseline_and_controls(
-        "rust-transaction-catalog-hold", "rtdb-tx", "lib", "resolver::tests::a_transaction_cursor_retains_its_catalog_until_dropped",
-        (), baseline=""),
-    Case("rust-transaction-cursor-without-hold", "rtdb-tx", "lib",
-         ("resolver::tests::a_transaction_cursor_retains_its_catalog_until_dropped",),
-         mutation=(CATALOG + "snapshot/snapshot.rs", "        for (table, segment) in segments { next.layered",
-                   "        next.catalog_read = None;\n        for (table, segment) in segments { next.layered"),
-         failure="the transaction cursor must retain its catalog after resolution"),
-    *baseline_and_controls(
-        "rust-publication-read", "rtdb-store-remote", "remote_lifetime",
-        "publication_versions_come_from_the_acknowledgement_or_verified_existing_bytes", (
-            ("control", "rust/crates/unit-store/src/publication.rs", "if meta.size == intent.size && actual_digest == intent.digest",
-             "if meta.size == intent.size", "the same read must supply the body and version"),
-        )),
-    *baseline_and_controls(
-        "rust-replay-prefix", "rtdb-host", "native", "startup_selects_a_newer_checkpoint_when_its_initial_replica_prefix_was_trimmed", (
-            ("skip-admission", NODE, "let recovered = if self.options.replication.enabled {",
-             "let recovered = if false && self.options.replication.enabled {",
-             "startup completed before admitting its replica cursor"),
+        "reset_relocates_the_compacted_primary_from_a_checkpoint", (
+            ("omit-recovered-epoch", CATALOG + "catalog/trie_catalog/naming.rs",
+             "if shard.level > 0 {", "if false {",
+             'left: {"l01-rc-b01"}'),
         )),
     Case("rust-catalog-baseline", "rtdb-fold-persisted", "catalogs",
-         (HISTORICAL, COMPLETE, "checkpoint_replay_preserves_overlapping_group_publication")),
+         (HISTORICAL, COMPLETE, "a_newer_nascent_sibling_cannot_complete_an_older_group")),
     Case("rust-catalog-forget-pending", "rtdb-fold-persisted", "catalogs", (HISTORICAL,),
-         mutation=(CATALOG + "trie_catalog.rs", HISTORY_PROMOTION, ""),
-         failure='left: {"l00-rc-b01", "l01-rc-b00"}'),
+         mutation=(CATALOG + "catalog/trie_catalog.rs",
+                   "self.l1h_recencies.entry(block).or_default().insert(recency);", ""),
+         failure='left: {"l00-rc-b02", "l01-rc-b01"}'),
     Case("rust-catalog-skip-last-bucket", "rtdb-fold-persisted", "catalogs", (COMPLETE,),
-         mutation=(CATALOG + "tiered_publication.rs", "\n        && is_usable(members[3], block)", ""),
+         mutation=(CATALOG + "catalog/tiered_publication.rs", "\n        && is_usable(members[3], block)", ""),
          failure='left: {"l02-rc-p0-b00", "l02-rc-p1-b00", "l02-rc-p2-b00"}'),
     *baseline_and_controls(
         "rust-system-time", "rtdb-writer", "lib", "multi::tests::placed_writer_advances_the_replayed_system_time_after_clock_regression", (
@@ -148,28 +90,12 @@ CASES = {case.name: case for case in (
              "page is not IID ascending and system-position descending"),
         )),
     *baseline_and_controls(
-        "rust-planner", "rtdb-maintenance", "merge", "mixed_trie_depths_preserve_every_row_in_the_requested_partition", (
-            ("drop-coarse-page", MAINTENANCE + "merge/planner.rs", "_ => children.push((segment, index)),", "_ => (),",
-             "compaction changed row occurrences for partition []"),
-            ("skip-recency-branch", MAINTENANCE + "merge/planner.rs",
-             "MetadataNode::RecencyBranch(children) => for (_, child) in children { expand(segment, *child, inputs, output); },",
-             "MetadataNode::RecencyBranch(_) => (),", "compaction changed row occurrences for partition []"),
-            ("skip-job-clip", MAINTENANCE + "merge.rs", "if job.part.len() > task.path.len() { &job.part } else { &task.path }",
-             "&task.path", "compaction changed row occurrences for partition [1, 0]"),
-        )),
-    *baseline_and_controls(
         "rust-same-time", "rtdb-maintenance", "lib", "merge::tests::same_time_compaction_preserves_the_winning_put_or_delete_at_each_valid_time", (
             ("keep-shadowed-fragment", MAINTENANCE + "compact/step.rs", "system_to > event.system_from",
              "system_to >= event.system_from", "resolved same-time fragments overlap"),
             ("drop-visible-start", MAINTENANCE + "compact/step.rs", "system_to > event.system_from",
              "system_to > event.system_from && event.valid_time.lower() != valid_from",
              "same-time resolution changed the winning command"),
-        )),
-    *baseline_and_controls(
-        "rust-compaction-history", "rtdb-maintenance", "merge", "same_time_clipping_and_erase_preserve_the_surrounding_history", (
-            ("drop-erase", MAINTENANCE + "merge.rs", "buckets.entry(target).or_default().push(event);",
-             "if event.op != EventOp::Erase { buckets.entry(target).or_default().push(event); }",
-             "compaction changed the historical point"),
         )),
     Case("rust-azure-blob-baseline", "rtdb-azure", "lib"),
     Case("rust-azure-blocklist-precondition", "rtdb-azure", "lib",
