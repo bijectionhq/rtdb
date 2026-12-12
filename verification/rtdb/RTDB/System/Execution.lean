@@ -161,9 +161,6 @@ section Recovery
 
 open Core
 
-private def frameEntry {Value : Type} : Option (Framed Value) → Option (Entry Value) :=
-  Option.map fun frame => frame.stored.entry
-
 private def applySlot {Value Output : Type} (fold : Core.Machine Output (Batch Value)) (state : Output)
     (slot : Option (Framed Value)) : Output :=
   match frameEntry slot with

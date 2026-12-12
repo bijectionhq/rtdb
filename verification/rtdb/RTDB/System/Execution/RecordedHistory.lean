@@ -1,4 +1,5 @@
 import RTDB.Core.History.Time
+import RTDB.Log.Port
 import RTDB.Log.RecordedPrefix
 import RTDB.Recovery.Cursor
 
@@ -30,15 +31,9 @@ theorem stored_overlap_detects_rewrite {Value : Type} {original : Log.View (Log.
   rw [mismatch]
   exact Recovery.Cursor.rewrite_detected_window window.through position extendsTip within.2
 
-private def rawBarrier (digest : Core.Digest) : List (Core.Digest × Log.Kafka.Record (Core.Entry Unit)) :=
-  [(digest, .barrier 1)]
-
-private def observedBarrier (digest : Core.Digest) : Log.View (Log.StoredSlot Unit) :=
-  ⟨Log.storedSlots (rawBarrier digest), 0, Nat.zero_le _⟩
-
-theorem an_inert_barrier_rewrite_is_still_detected :
-    let original := observedBarrier (Vector.replicate 32 0)
-    let observed := observedBarrier (Vector.replicate 32 1)
+theorem an_inert_slot_rewrite_is_still_detected :
+    let original : Log.View (Log.StoredSlot Unit) := ⟨[⟨Vector.replicate 32 0, none⟩], 0, Nat.zero_le _⟩
+    let observed : Log.View (Log.StoredSlot Unit) := ⟨[⟨Vector.replicate 32 1, none⟩], 0, Nat.zero_le _⟩
     let window : Log.Page original := ⟨0, 1, Nat.le_refl _, Nat.zero_le _, by decide_cbv⟩
     (original.history.map Log.StoredSlot.entry) = (observed.history.map Log.StoredSlot.entry) ∧
       Recovery.Cursor.decide 1 1 true (overlapMatch window observed 1) = .regressed := by

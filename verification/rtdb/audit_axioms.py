@@ -293,8 +293,8 @@ end StepSoundness
 
     def test_system_is_a_composition_boundary_without_clock_types(self):
         sources = {
-            "RTDB": "import RTDB.System.Default",
-            "RTDB.System.Default": "import RTDB.System.Units",
+            "RTDB": "import RTDB.System.Execution",
+            "RTDB.System.Execution": "import RTDB.System.Units",
             "RTDB.System.Units": "import RTDB.Serve.Lease\ndef bridge (m : Micros) := m",
             "RTDB.Serve.Lease": "abbrev Micros := Nat",
             "RTDB.Liveness": "def bridge (t : Instant) := t",
@@ -303,7 +303,7 @@ end StepSoundness
             "RTDB.Core.Example": "import RTDB",
         }
         self.assertEqual(fence_errors(sources), [
-            "RTDB.Core.Example: forbidden import RTDB.System.Default",
+            "RTDB.Core.Example: forbidden import RTDB.System.Execution",
             "RTDB.Core.Example: forbidden import RTDB.System.Units",
             "RTDB.Liveness: forbidden clock type Instant",
             "RTDB.System.Params: forbidden clock type RealTime",

@@ -1,4 +1,4 @@
-import RTDB.System.Compose.Kafka
+import RTDB.System.Compose.Deployment
 
 set_option autoImplicit false
 
@@ -65,16 +65,6 @@ theorem foreign_interval_preserves_projection {Value : Type} {backend : Backend 
     have earlier := ih (fun i inside => foreign i (Nat.lt_trans inside (Nat.lt_succ_self _)))
     exact ⟨tail.1.trans earlier.1, fun sequence => (tail.2 sequence).trans (earlier.2 sequence)⟩
 
-theorem different_kafka_partition_is_foreign {Value : Type}
-    {before after : State (Kafka.backend Value)} {db target : DatabaseId} {op : Kafka.Partition.Action Value}
-    (different : db ≠ target) (step : Next before (.log (.partition target op)) after) :
-    ForeignTo db before (.log (.partition target op)) after := by
-  cases step with
-  | log advanced consumed =>
-    change Kafka.Next _ _ _ at advanced
-    cases advanced with
-    | partition next => simp [ForeignTo, Kafka.backend, update_elsewhere _ different]
-
 def pendingFor (db : DatabaseId) (requests : List Request) : List Request :=
   requests.filter fun request => decide (request.database = db)
 
@@ -128,16 +118,5 @@ theorem foreign_interval_preserves_pending {Value : Type} {backend : Backend Val
       (foreign length (Nat.lt_succ_self _)) (outstanding length (Nat.lt_succ_self _))
     exact last.trans (ih (fun i inside => foreign i (Nat.lt_trans inside (Nat.lt_succ_self _)))
       (fun i inside => outstanding i (Nat.lt_trans inside (Nat.lt_succ_self _))))
-
-theorem different_kafka_partition_never_requires_our_requests {Value : Type}
-    {before after : State (Kafka.backend Value)} {db target : DatabaseId} {op : Kafka.Partition.Action Value}
-    (different : db ≠ target) : RequestsOutside db before (.log (.partition target op)) after := by
-  cases op with
-  | trim => simp [RequestsOutside, Kafka.backend]
-  | append records =>
-    intro request needed
-    change request ∈ records.map (Kafka.Produced.request target) at needed
-    obtain ⟨entry, present, rfl⟩ := List.mem_map.mp needed
-    cases entry <;> exact Ne.symm different
 
 end RTDB.System.Execution

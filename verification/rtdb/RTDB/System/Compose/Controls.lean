@@ -1,4 +1,4 @@
-import RTDB.System.Compose.Kafka
+import RTDB.System.Compose.Deployment
 import RTDB.System.Compose.Provenance
 
 set_option autoImplicit false
@@ -28,7 +28,7 @@ example (before : Ledger) (epoch : Nat) :
     Ledger.Next (some before) (.update (before.version + 1) none (.install epoch)) (some before) :=
   .lostCAS (by simp)
 
-example {before after : State (Kafka.backend Unit)} {key : ObjectKey} {bytes : ByteArray}
+example {backend : Backend Unit} {before after : State backend} {key : ObjectKey} {bytes : ByteArray}
     (present : before.store.objects key = some bytes) (node expected : Nat)
     (step : Next before (.ledger key.incarnation node (.update expected none (.settle (.obj key)))) after) :
     after.store.ledgers key.incarnation = before.store.ledgers key.incarnation := by
@@ -48,32 +48,11 @@ example {store : Store} {key : ObjectKey} (expected : Nat) :
   simp [Store.SettlementReady]
 
 example (caller : SessionId) :
-    let records : List (Kafka.Produced Unit) := [.barrier caller 0 0 0, .barrier caller 9 1 1]
-    let partition : Kafka.Partition Unit := ⟨records, 0, Nat.zero_le _⟩
-    partition.view.history = [none, none] ∧ partition.view.head = 2 := ⟨rfl, rfl⟩
-
-example (db : DatabaseId) (caller : SessionId) :
-    let partition : Kafka.Partition Unit := ⟨[.barrier caller 0 0 0], 0, Nat.zero_le _⟩
-    let journal := (Kafka.backend Unit).journal (fun _ => partition) db
-    (Database.Command.replay 1).allows journal none caller Database.freshReplica := by
-  exact ⟨⟨Nat.zero_le _, rfl⟩, Nat.zero_le _, Nat.le_refl _⟩
-
-example (caller : SessionId) :
     let journal : Database.Journal Unit :=
       { view := ⟨[none], 0, Nat.zero_le _⟩
         observed := fun _ _ => False
         replayError := fun _ _ => some (.malformedRecord 1) }
     ¬ (Database.Command.replay 1).allows journal none caller Database.freshReplica :=
   Database.Command.replay_refused rfl
-
-example (caller : SessionId) (frame : Core.Framed Unit) :
-    let records := [Kafka.Produced.barrier caller 0 0 0, .claim caller 1 .none 0 frame]
-    let partition : Kafka.Partition Unit := ⟨records, 0, Nat.zero_le _⟩
-    partition.view.history = [none, some { frame with pos := 2 }] := rfl
-
-example (caller : SessionId) (frame : Core.Framed Unit) :
-    let records := [Kafka.Produced.claim caller 2 .none 0 frame, .barrier caller 0 0 0]
-    let partition : Kafka.Partition Unit := ⟨records, 0, Nat.zero_le _⟩
-    partition.observed caller (.head 2 2 0 true 0) := ⟨rfl, by decide, 0, rfl, rfl⟩
 
 end RTDB.System.Compose

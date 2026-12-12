@@ -54,7 +54,7 @@ theorem feed_hold_ends_at_recorded_time {s : Reclaim.State} {name : Reclaim.Root
   simp [Reclaim.State.live, Reclaim.expireFeedHolds, owner, live.1, live.2.2, active, recorded, Int.not_le.mpr early]
 
 private def entries {Value : Type} (history : List (Option (Framed Value))) : List (Option (Entry Value)) :=
-  history.map (Option.map fun frame => frame.stored.entry)
+  history.map Core.frameEntry
 
 /-- Administrative slots do not advance the history time used for feed-hold expiry. -/
 theorem feed_expiry_has_no_clock_step {Value : Type} (port : Log.Port (Option (Framed Value)))

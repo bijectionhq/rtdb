@@ -1,6 +1,4 @@
-import Lean.Data.Json
 import RTDB.Erase.Exec
-import RTDB.Log.Kafka
 import RTDB.Reclaim.Exec
 import RTDB.Recovery.Oracle
 import RTDB.Repr.Exec
@@ -14,40 +12,13 @@ set_option warningAsError true
 
 namespace RTDB.Oracle
 
-open Lean
-open RTDB.Log.Kafka
-
 structure Fixture where
   area : String
   path : System.FilePath
   generate : Unit → Except String String
 
-def kafkaSlot (record : Record Nat) : Json :=
-  match record with
-  | .sequenced term sequence payload =>
-    Json.mkObj [("kind", toJson "sequenced"), ("term", toJson term),
-      ("sequence", toJson sequence), ("payload", toJson payload)]
-  | .barrier seen =>
-    Json.mkObj [("kind", toJson "barrier"), ("term", toJson seen)]
-
-def kafkaCase (name : String) (records : List (Record Nat)) : Json :=
-  Json.mkObj [("name", toJson name), ("records", Json.arr (records.map kafkaSlot).toArray),
-    ("committed", toJson (committed records))]
-
-def selftest : Fixture :=
-  let cases := [
-    kafkaCase "empty" [],
-    kafkaCase "stale after claim"
-      [.sequenced 1 0 11, .sequenced 2 0 21, .sequenced 1 1 12, .sequenced 2 1 22],
-    kafkaCase "gap voids the term"
-      [.sequenced 1 0 11, .sequenced 1 2 13, .sequenced 1 1 12, .sequenced 2 0 21],
-    kafkaCase "barriers preserve the writer sequence"
-      [.sequenced 1 0 11, .barrier 9, .barrier 0, .sequenced 1 1 12]]
-  ⟨"selftest", "oracle/selftest.jsonl", fun _ => .ok (String.join (cases.map fun row => row.compress ++ "\n"))⟩
-
 def fixtures : List Fixture :=
-  [selftest,
-   ⟨"catalog_publish", "RTDB/Repr/fixtures/catalog.tsv", fun _ => .ok RTDB.Repr.Exec.catalogFixture⟩,
+  [⟨"catalog_publish", "RTDB/Repr/fixtures/catalog.tsv", fun _ => .ok RTDB.Repr.Exec.catalogFixture⟩,
    ⟨"compaction_heap", "RTDB/Repr/fixtures/merge-key.tsv", fun _ => .ok RTDB.Repr.Exec.MergeKeys.fixture⟩,
    ⟨"compaction_step", "RTDB/Repr/fixtures/merge-stream.tsv", fun _ => .ok RTDB.Repr.Exec.MergeStream.fixture⟩,
    ⟨"erase", "link/areas/erase_kernel/fixtures.tsv", fun _ => .ok RTDB.Erase.Exec.emit⟩,

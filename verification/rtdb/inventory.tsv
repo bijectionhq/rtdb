@@ -75,7 +75,7 @@ rust/crates/fold-core/src/codec.rs	codec	verus	keep	r-w2-fold	RTDB.Recovery.Imag
 rust/crates/fold-core/src/cover.rs	fold	verus	keep	r-w2-fold	P25 retained source binding after classic replication removal	design	active
 rust/crates/fold-core/src/cursor_decision.rs	fold	verus	keep	r-w2-fold	P25 retained source binding after classic replication removal	design	active
 rust/crates/fold-core/src/intake.rs	fold	verus	keep	r-w2-fold	P25 retained source binding after classic replication removal	design	active
-rust/crates/fold-core/src/kafka/fence.rs	replica_admission	verus	keep	r-w2-fold	P25 retained source binding after classic replication removal	design	active
+rust/crates/fold-core/src/kafka/fence.rs	replica_admission	verus	retire	r-w2-fold	Classic term and barrier area archived at RTDB 96296767365; current authority is the won Logkeeper head	design	retired
 rust/crates/fold-core/src/publish_step.rs	catalog_publish	verus	keep	r-w5-compaction	RTDB.Repr.Catalog	design	active
 rust/crates/fold-core/src/ready.rs	fold	verus	keep	r-w2-fold	P25 retained source binding after classic replication removal	design	active
 rust/crates/fold-core/src/select.rs	fold	verus	keep	r-w2-fold	P25 retained source binding after classic replication removal	design	active
@@ -195,7 +195,7 @@ rust/crates/format/src/reset_retirement_step.rs	reclaim_kernel	verus	retire	r-w2
 rust/crates/format/src/reset_retirement_step.rs	reset_retirement	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
 rust/crates/format/src/stage_binding.rs	acceptance_stage	verus	retire	pass-B	XTDB source and replica framing deleted (pass B X6-h, TB-47; bx-framing)	design	retired
 rust/crates/format/src/stage_journal.rs	sealed_stage_audit	verus	retire	r-w9-retire-docs	Format acceptance_stage decoder and named controls (72e2d93bd1)	design	retired
-rust/crates/fold-core/src/kafka/term.rs	replica_admission	verus	keep	r-w2-fold	P25 retained source binding after classic replication removal	design	active
+rust/crates/fold-core/src/kafka/term.rs	replica_admission	verus	retire	r-w2-fold	Classic term and barrier area archived at RTDB 96296767365; current authority is the won Logkeeper head	design	retired
 rust/crates/format/src/trie/leaf_load_step.rs	trie_leaf_load	verus	keep	r-w5-compaction	RTDB.Repr	design	active
 rust/crates/format/src/trie/leaf_merge_step.rs	trie_leaf_load	verus	keep	r-w5-compaction	RTDB.Repr	design	active
 rust/crates/format/src/trie/leaf_merge_step.rs	trie_leaf_merge	verus	keep	r-w5-compaction	RTDB.Repr	design	active
@@ -397,7 +397,7 @@ verification/lean/ReferenceReadDisposal.lean	-	lean	port	r-w7-erase	RTDB.Erase (
 verification/lean/RepairAnchorRetention.lean	-	lean	retire	r-w9-retire-docs	Reclaim reach and replay roots (015ccf0c36, 1638a73e30); durable anchor, stale-pin and collection checks (b07ed26d4a)	design	retired
 verification/lean/RepairArchiveCustody.lean	-	lean	retire	r-w9-retire-docs	RTDB kernel laws in C.4	design	active
 verification/lean/ReplicaHoldClose.lean	-	lean	port	r-w3-reclaim	RTDB.Reclaim.Graph / Safety / Interval / Process / Refines.Multi	inferred	retired
-verification/lean/ReplicaPrefix.lean	-	lean	port	r-w1-log-link	RTDB.Log.Kafka	design	active
+verification/lean/ReplicaPrefix.lean	-	lean	retire	r-w1-log-link	Classic journal proof and registered controls at 96296767365ab708ee9aabcc1997f8b472591853; current log laws in RTDB.Log.Port	design	retired
 verification/lean/ReplicaTrimAdmission.lean	-	lean	port	r-w3-reclaim	RTDB.Reclaim.Log	design	retired
 verification/lean/ResidenceReaderRetention.lean	-	lean	retire	r-w3-reclaim	RTDB.Reclaim.ReaderRetention and the six checked case routes at 48d0b30be3	design	retired
 verification/lean/RetirementCertificate.lean	-	lean	port	r-w3-reclaim	RTDB.Reclaim.Graph / Safety / Interval / Process / Refines.Multi	inferred	retired
@@ -442,7 +442,7 @@ verification/multi/lakefile.lean	-	lean	retire	eg-multi-agent	block-root replay 
 verification/multi/lean-toolchain	-	lean	keep	eg-multi-agent	Multi model harness until ports land	inferred	active
 verification/multi/lean/CheckpointReplay.lean	-	lean	port	eg-multi-agent	RTDB.Recovery (W2)	design	active
 verification/multi/lean/CheckpointTrim.lean	-	lean	port	eg-multi-agent	RTDB.Recovery (W2)	design	active
-verification/multi/lean/FencedTermAdmission.lean	-	lean	port	eg-multi-agent	RTDB.Log.Kafka (W1)	design	active
+verification/multi/lean/FencedTermAdmission.lean	-	lean	retire	eg-multi-agent	Classic journal proof and registered controls at 96296767365ab708ee9aabcc1997f8b472591853; current log laws in RTDB.Log.Port	design	retired
 verification/multi/lean/GatewayReplay.lean	-	lean	retire	eg-multi-agent	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	active
 verification/multi/lean/HeldWorldsOrder.lean	-	lean	retire	eg-multi-agent	Logkeeper laws / RTDB.Log / RTDB.Recovery / RTDB.Multi	design	retired
 verification/multi/lean/IdempotencyWindow.lean	-	lean	port	r-w1-core	RTDB.Core.Resolve	design	retired
@@ -1841,15 +1841,15 @@ verification/verus/replayed_store_row/area.json	-	verus	retire	r-w9-retire-docs	
 verification/verus/replayed_store_row/area.json	replayed_store_row	verus	retire	r-w9-retire-docs	replayed-row readback check removed at bba3c7baf5 with no successor; last baseline at 7dd59b34f8	design	retired
 verification/verus/replayed_store_row/proof.rs	-	verus	retire	r-w9-retire-docs	replayed-row readback check removed at bba3c7baf5 with no successor; last baseline at 7dd59b34f8	design	retired
 verification/verus/replayed_store_row/proof.rs	replayed_store_row	verus	retire	r-w9-retire-docs	replayed-row readback check removed at bba3c7baf5 with no successor; last baseline at 7dd59b34f8	design	retired
-verification/verus/replica_admission/README.md	-	verus	keep	r-w2-fold	P25 retained source binding after classic replication removal	design	active
-verification/verus/replica_admission/area.json	-	verus	keep	r-w2-fold	P25 retained source binding after classic replication removal	design	active
-verification/verus/replica_admission/area.json	replica_admission	verus	keep	r-w2-fold	P25 retained source binding after classic replication removal	design	active
-verification/verus/replica_admission/kernel_laws.rs	-	verus	keep	r-w2-fold	P25 retained source binding after classic replication removal	design	active
-verification/verus/replica_admission/kernel_laws.rs	replica_admission	verus	keep	r-w2-fold	P25 retained source binding after classic replication removal	design	active
+verification/verus/replica_admission/README.md	-	verus	retire	r-w2-fold	Classic term and barrier area archived at RTDB 96296767365; current authority is the won Logkeeper head	design	retired
+verification/verus/replica_admission/area.json	-	verus	retire	r-w2-fold	Classic term and barrier area archived at RTDB 96296767365; current authority is the won Logkeeper head	design	retired
+verification/verus/replica_admission/area.json	replica_admission	verus	retire	r-w2-fold	Classic term and barrier area archived at RTDB 96296767365; current authority is the won Logkeeper head	design	retired
+verification/verus/replica_admission/kernel_laws.rs	-	verus	retire	r-w2-fold	Classic term and barrier area archived at RTDB 96296767365; current authority is the won Logkeeper head	design	retired
+verification/verus/replica_admission/kernel_laws.rs	replica_admission	verus	retire	r-w2-fold	Classic term and barrier area archived at RTDB 96296767365; current authority is the won Logkeeper head	design	retired
 verification/verus/replica_admission/laws.rs	-	verus	retire	r-w2-fold	classic replication boundary replaced by Multi recovery bindings in P25	design	retired
 verification/verus/replica_admission/laws.rs	replica_admission	verus	retire	r-w2-fold	classic replication boundary replaced by Multi recovery bindings in P25	design	retired
-verification/verus/replica_admission/proof.rs	-	verus	keep	r-w2-fold	P25 retained source binding after classic replication removal	design	active
-verification/verus/replica_admission/proof.rs	replica_admission	verus	keep	r-w2-fold	P25 retained source binding after classic replication removal	design	active
+verification/verus/replica_admission/proof.rs	-	verus	retire	r-w2-fold	Classic term and barrier area archived at RTDB 96296767365; current authority is the won Logkeeper head	design	retired
+verification/verus/replica_admission/proof.rs	replica_admission	verus	retire	r-w2-fold	Classic term and barrier area archived at RTDB 96296767365; current authority is the won Logkeeper head	design	retired
 verification/verus/replicated_terminal_disposal/area.json	-	verus	rewrite	eg-multi-agent	replacement disposal proof (ER-15); old activation removed in 693c12075e	design	retired
 verification/verus/replicated_terminal_disposal/area.json	replicated_terminal_disposal	verus	rewrite	eg-multi-agent	replacement disposal proof (ER-15); old activation removed in 693c12075e	design	retired
 verification/verus/replicated_terminal_disposal/proof.rs	-	verus	rewrite	eg-multi-agent	replacement disposal proof (ER-15); old activation removed in 693c12075e	design	retired
@@ -2410,3 +2410,29 @@ verification/tla/XactTakeTerminalBounds.cfg	-	tla	keep	r-shard-xact	Take prepare
 verification/tla/XactTakeTerminalBounds.tla	-	tla	keep	r-shard-xact	Take prepares only if the final terminal slot fits the lease and the issued range	design	active
 verification/tla/XactTakeTerminalBoundsCoordinatorIssued.cfg	-	tla	keep	r-shard-xact	Take prepares only if the final terminal slot fits the lease and the issued range — CoordinatorIssued (TerminalFitsIssued)	design	active
 verification/tla/XactTakeTerminalBoundsCoordinatorLease.cfg	-	tla	keep	r-shard-xact	Take prepares only if the final terminal slot fits the lease and the issued range — CoordinatorLease (TerminalFitsLease)	design	active
+verification/rtdb/RTDB/Log/Controls.lean	-	lean	retire	r-w1-log-link	Classic durable replica acknowledgements and read-back controls at 96296767365ab708ee9aabcc1997f8b472591853	design	retired
+verification/rtdb/RTDB/Log/Kafka.lean	-	lean	retire	r-w1-log-link	Classic journal projection, acknowledgement, term and replay instantiations at 96296767365ab708ee9aabcc1997f8b472591853	design	retired
+verification/rtdb/RTDB/System/Assumptions/Kafka.lean	-	lean	retire	r-w10-system	Classic deployment and erasure assumption instantiations at 96296767365ab708ee9aabcc1997f8b472591853	design	retired
+verification/rtdb/RTDB/System/Compose/Kafka.lean	-	lean	retire	r-w10-system	Classic broker backend and its system composition at 96296767365ab708ee9aabcc1997f8b472591853	design	retired
+verification/rtdb/RTDB/System/Default.lean	-	lean	retire	r-w10-system	Classic system composition entry point at 96296767365ab708ee9aabcc1997f8b472591853	design	retired
+verification/rtdb/RTDB/System/Default/Deployment.lean	-	lean	retire	r-w10-system	Classic acknowledgement, recovery, barriers and writer projection at 96296767365ab708ee9aabcc1997f8b472591853	design	retired
+verification/rtdb/RTDB/System/Default/HeldByteRange.lean	-	lean	retire	r-w10-system	Classic range-read instantiation; abstract range laws live in RTDB.System.Compose.ByteRange at 96296767365ab708ee9aabcc1997f8b472591853	design	retired
+verification/rtdb/RTDB/System/Default/HeldEvidence.lean	-	lean	retire	r-w10-system	Classic held digest instantiation at 96296767365ab708ee9aabcc1997f8b472591853; abstract laws live in RTDB.System.Execution.HeldEvidence	design	retired
+verification/rtdb/RTDB/System/Default/History.lean	-	lean	retire	r-w10-system	Classic effective history and recorded-time instantiation at 96296767365ab708ee9aabcc1997f8b472591853	design	retired
+verification/rtdb/RTDB/System/Default/IntakeTrim.lean	-	lean	retire	r-w10-system	Classic source intake watermark and trim instantiation at 96296767365ab708ee9aabcc1997f8b472591853	design	retired
+verification/rtdb/RTDB/System/Default/Outcomes.lean	-	lean	retire	r-w10-system	Classic grouped write outcome and committed read-back at 96296767365ab708ee9aabcc1997f8b472591853	design	retired
+verification/rtdb/RTDB/System/Default/PhysicalReplay.lean	-	lean	retire	r-w10-system	Classic physical replay; abstract laws live in RTDB.Recovery.Cursor and RTDB.System.Execution at 96296767365ab708ee9aabcc1997f8b472591853	design	retired
+verification/rtdb/RTDB/System/Default/Port.lean	-	lean	retire	r-w10-system	Classic barrier, intake and catalog instantiation at 96296767365ab708ee9aabcc1997f8b472591853; current guard laws live in RTDB.System.Execution.Port	design	retired
+verification/rtdb/RTDB/System/Default/Quiescent.lean	-	lean	retire	r-w10-system	Classic idle journal instantiation; abstract demand laws live in RTDB.System.Execution.Sessions at 96296767365ab708ee9aabcc1997f8b472591853	design	retired
+verification/rtdb/RTDB/System/Default/ReadBasis.lean	-	lean	retire	r-w10-system	Classic barrier and exact read basis instantiation at 96296767365ab708ee9aabcc1997f8b472591853	design	retired
+verification/rtdb/RTDB/System/Default/ReadRepresentation.lean	-	lean	retire	r-w10-system	Classic captured-read instantiation; abstract table admission laws live in RTDB.System.Execution.ErasureRead at 96296767365ab708ee9aabcc1997f8b472591853	design	retired
+verification/rtdb/RTDB/System/Default/ReplayHeader.lean	-	lean	retire	r-w10-system	Classic replay header and inert-slot marker instantiation at 96296767365ab708ee9aabcc1997f8b472591853	design	retired
+verification/rtdb/RTDB/System/Default/Validation.lean	-	lean	retire	r-w10-system	Classic prepared-write and predecessor validation instantiation at 96296767365ab708ee9aabcc1997f8b472591853	design	retired
+verification/rtdb/RTDB/System/Default/WriterSchedule.lean	-	lean	retire	r-w10-system	Classic session-to-journal writer schedule at 96296767365ab708ee9aabcc1997f8b472591853	design	retired
+verification/rtdb/RTDB/Writer/Kafka.lean	-	lean	retire	r-w6-tenure	Classic writer group and durable reply instantiation at 96296767365ab708ee9aabcc1997f8b472591853	design	retired
+verification/rtdb/RTDB/Recovery/Cursor.lean	-	lean	keep	r-w10-system	Physical replay preserves the exact applied log prefix under the abstract cursor law	design	active
+verification/rtdb/RTDB/System/Compose/ByteRange.lean	-	lean	keep	r-w10-system	Byte-range rows are strictly ordered and stable at the same retained cut	design	active
+verification/rtdb/RTDB/System/Execution/ErasureRead.lean	-	lean	keep	r-w10-system	Captured reads preserve the masked answer and table-qualified read admission at a physical cut	design	active
+verification/rtdb/RTDB/System/Execution/HeldEvidence.lean	-	lean	keep	r-w10-system	A held receipt identifies the original retained slot and its digest on the log port	design	active
+verification/rtdb/RTDB/System/Execution/Port.lean	-	lean	keep	r-w10-system	Guard validation scans the actual committed physical slots and refuses overlapping authenticated erase ranges	design	active
+verification/rtdb/RTDB/System/Execution/Sessions.lean	-	lean	keep	r-w10-system	Idle replay sessions create no demand and exposed replies follow the current log contract	design	active

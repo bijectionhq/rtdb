@@ -1,10 +1,11 @@
+import RTDB.Log.Port
 import RTDB.Log.RecordedPrefix
 import RTDB.Recovery.Cursor
 import RTDB.System.Assumptions
 
 set_option autoImplicit false
 
-namespace RTDB.System.Default
+namespace RTDB.System.Execution
 
 /-- The fold cursor hashes the link domain followed by two fixed-width digests. -/
 def foldChainLinkBytes (previous stored : Core.Digest) : List UInt8 :=
@@ -132,36 +133,29 @@ theorem held_evidence_identifies_original_slot {Value : Type} {original : Log.Vi
               · have refused := Recovery.Cursor.rewrite_detected_window cursor.through cursor.through true (Nat.le_refl _)
                 simp [equalDigest, refused] at accepted
 
-/-- The read evidence names the raw Kafka record at the admitted incarnation and cut, including an inert record.
-    The logical history keeps that digest as the retention floor advances. -/
-theorem held_evidence_matches_raw_kafka {Value : Type}
-    (raw : Core.Incarnation → Log.Port (Core.Digest × Log.Kafka.Record (Core.Entry Value))) (capturedAt : Nat)
-    (admitted cursor : Core.Cut) (window : Log.Page ((Log.kafkaPort (raw cursor.incarnation)).view capturedAt))
-    (recordedTime : Option Core.Time)
-    (delivered : Option (Core.Pos × Core.Digest)) {digest : Core.Digest}
+/-- The digest certified at one retained cut remains at that position as the port grows. -/
+theorem held_evidence_stays_in_history {Value : Type}
+    (log : Core.Incarnation → Log.Port (Log.StoredSlot Value)) (capturedAt : Nat)
+    (admitted cursor : Core.Cut) (window : Log.Page ((log cursor.incarnation).view capturedAt))
+    (recordedTime : Option Core.Time) (delivered : Option (Core.Pos × Core.Digest)) {digest : Core.Digest}
     (accepted : heldCutEvidence window admitted cursor recordedTime delivered = .ok (some digest)) :
     admitted = cursor ∧ ∀ later ≥ capturedAt,
-      (((raw admitted.incarnation).view later).history[admitted.through - 1]?).map Prod.fst = some digest := by
+      (((log admitted.incarnation).view later).history[admitted.through - 1]?).map Log.StoredSlot.digest = some digest := by
   obtain ⟨boundCut, _, _, slot, inHistory, exactDigest⟩ :=
     held_evidence_identifies_original_slot window admitted cursor recordedTime delivered accepted
   subst admitted
-  have retained := Log.storedSlot_keeps_digest ((raw cursor.incarnation).view capturedAt).history (cursor.through - 1)
-  change (Log.storedSlots ((raw cursor.incarnation).view capturedAt).history)[cursor.through - 1]? =
-    some slot at inHistory
-  rw [inHistory, Option.map_some, exactDigest] at retained
-  obtain ⟨record, present, _⟩ := Option.map_eq_some_iff.mp retained.symm
   refine ⟨rfl, ?_⟩
   intro later chronological
-  obtain ⟨suffix, extendsLog⟩ := ((raw cursor.incarnation).grows chronological).1
-  rw [← extendsLog, List.getElem?_append_left (List.getElem?_eq_some_iff.mp present).1]
-  exact retained.symm
+  obtain ⟨suffix, extendsLog⟩ := ((log cursor.incarnation).grows chronological).1
+  rw [← extendsLog, List.getElem?_append_left (List.getElem?_eq_some_iff.mp inHistory).1, inHistory]
+  simp [exactDigest]
 
 theorem changed_inert_frame_is_a_regression_at_held_cut :
     let first : Core.Digest := Vector.replicate 32 0
     let rewritten : Core.Digest := Vector.replicate 32 1
     let cut : Core.Cut := ⟨⟨first⟩, 1⟩
     let original : Log.View (Log.StoredSlot Unit) :=
-      ⟨Log.storedSlots [(first, .barrier 1)], 0, Nat.zero_le _⟩
+      ⟨[⟨first, none⟩], 0, Nat.zero_le _⟩
     let held : Log.Page original := ⟨0, 1, Nat.zero_le _, Nat.zero_le _, by decide_cbv⟩
     original.history[0]?.map Log.StoredSlot.entry = some none ∧
       heldCutEvidence held cut cut none (some (1, first)) = .ok (some first) ∧
@@ -175,9 +169,9 @@ theorem held_evidence_needs_the_nonzero_predecessor :
     let digest : Core.Digest := Vector.replicate 32 0
     let cut : Core.Cut := ⟨⟨digest⟩, 2⟩
     let original : Log.View (Log.StoredSlot Unit) :=
-      ⟨Log.storedSlots [(digest, .barrier 1), (digest, .barrier 1)], 0, Nat.zero_le _⟩
+      ⟨[⟨digest, none⟩, ⟨digest, none⟩], 0, Nat.zero_le _⟩
     let held : Log.Page original := ⟨1, 2, Nat.zero_le _, by decide, by decide_cbv⟩
     heldCutEvidence held cut cut none (some (2, digest)) = .error .frameUnavailable := by
   cbv
 
-end RTDB.System.Default
+end RTDB.System.Execution

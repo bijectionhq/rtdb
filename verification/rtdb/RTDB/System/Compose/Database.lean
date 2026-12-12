@@ -147,11 +147,10 @@ structure State (Value : Type) where
   replicas : NodeId → Node Replica
   ledger : Option Ledger
 
-/-- Inert Kafka slots advance the cursor without contributing to the fold. -/
+/-- Inert slots advance the cursor without contributing to the fold. -/
 def foldedAt {Value Output : Type} (state : State Value) (through : Core.Pos)
     (fold : Core.Machine Output (Core.Batch Value)) : Output :=
-  Core.fold fold ((state.journal.view.history.take through).filterMap fun slot =>
-    slot.map fun record => record.stored.entry)
+  Core.fold fold ((state.journal.view.history.take through).filterMap Core.frameEntry)
 
 def applied {Value Output : Type} (state : State Value) (session : Writer.Session.State)
     (fold : Core.Machine Output (Core.Batch Value)) : Output :=

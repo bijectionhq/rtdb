@@ -54,7 +54,4 @@ theorem acknowledged_record_persists
   simp only [List.getElem?_take, withinInstalled, ↓reduceIte]
   exact List.getElem?_append_left withinEarlier ▸ List.getElem?_eq_getElem withinEarlier
 
-def confirmBarrier (appendedAt readAt : Nat) (exactFrame : Bool) : Option Nat :=
-  if 0 < appendedAt ∧ appendedAt = readAt ∧ exactFrame = true then some readAt else none
-
 end RTDB.Read.Fresh

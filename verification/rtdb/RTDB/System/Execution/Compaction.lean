@@ -10,7 +10,7 @@ open Compose RTDB.Repr
 def physicalPieces {Value Image : Type} (decode : Nat → Core.Batch Value → List (Piece Image))
     (first : Nat) (slots : List (Database.Slot Value)) : List (Piece Image) :=
   (slots.zipIdx first).flatMap fun (slot, position) =>
-    match slot.map (fun (frame : Core.Framed Value) => frame.stored.entry) with
+    match Core.frameEntry slot with
     | some (Core.Entry.batch batch) => decode position batch
     | _ => []
 

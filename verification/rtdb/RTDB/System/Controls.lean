@@ -52,22 +52,6 @@ theorem short_erasure_deadline_allows_a_stale_lease :
   unfold ErasureDeadlineMargin Erase.Timed.ArmAttempt.anchored Erase.Timed.leaseValid
   decide
 
-private def diskBackedKafka : KafkaConfig := {
-  acknowledgementsAll := true
-  minInSyncReplicas := 2
-  replicationFactor := 3
-  declaredReplicationFactor := 3
-  uncleanElection := false
-  retention := .unlimitedDelete
-  rackDiverseIsr := false
-  flushMessages := some 1
-  flushMillis := none
-}
-
-theorem unqualified_kafka_is_refused_at_open : diskBackedKafka.admitsOpen = true ∧
-    ({diskBackedKafka with flushMessages := none} : KafkaConfig).admitsOpen = false ∧
-    ({diskBackedKafka with acknowledgementsAll := false} : KafkaConfig).admitsOpen = false := by decide
-
 private structure ReplicaImage where
   durable : List Nat
   pending : List Nat
@@ -87,12 +71,11 @@ private def acknowledgedView : Log.View Nat := ⟨[7], 0, Nat.zero_le _⟩
 
 private def restartedView : Log.View Nat := ⟨[], 0, Nat.zero_le _⟩
 
-theorem x38_rejects_an_isr_whose_ack_can_disappear :
-    ({diskBackedKafka with flushMessages := none} : KafkaConfig).admitsOpen = false ∧
-      acknowledgesAll inSync diskBackedKafka.minInSyncReplicas 7 = true ∧
+theorem a_volatile_acknowledgement_does_not_refine_the_log_port :
+    acknowledgesAll inSync 2 7 = true ∧
       (powersOff inSync).map ReplicaImage.visible = [restartedView.history, restartedView.history] ∧
       ¬ acknowledgedView.Grows restartedView := by
-  refine ⟨rfl, rfl, rfl, ?_⟩
+  refine ⟨rfl, rfl, ?_⟩
   intro grows
   exact (by decide : ¬ 1 ≤ 0) grows.1.length_le
 

@@ -188,34 +188,4 @@ theorem erasure_arm_precedes_late_lease
 
 end Assumptions
 
-inductive KafkaRetention where
-  | unlimitedDelete
-  | boundedOrCompacting
-  deriving DecidableEq
-
-structure KafkaConfig where
-  acknowledgementsAll : Bool
-  minInSyncReplicas : Nat
-  replicationFactor : Nat
-  declaredReplicationFactor : Nat
-  uncleanElection : Bool
-  retention : KafkaRetention
-  rackDiverseIsr : Bool
-  flushMessages : Option Nat
-  /-- Effective milliseconds through the slowest assigned broker’s scheduler. -/
-  flushMillis : Option Nat
-  deriving DecidableEq
-
-def KafkaConfig.hasFlushBound (config : KafkaConfig) : Bool :=
-  config.flushMessages.any (fun n => decide (0 < n)) ||
-    config.flushMillis.any (fun n => decide (0 < n))
-
-/-- Opening a default deployment requires the X38 broker contract. -/
-def KafkaConfig.admitsOpen (config : KafkaConfig) : Bool :=
-  config.acknowledgementsAll && decide (2 ≤ config.minInSyncReplicas) &&
-    decide (config.minInSyncReplicas ≤ config.replicationFactor) &&
-    decide (config.declaredReplicationFactor ≤ config.replicationFactor) &&
-    !config.uncleanElection && config.retention == .unlimitedDelete &&
-    (config.rackDiverseIsr || config.hasFlushBound)
-
 end RTDB.System

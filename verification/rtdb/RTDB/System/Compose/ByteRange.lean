@@ -99,4 +99,14 @@ example : (byteRangeRows sample ⟨[128], some [255]⟩ false).map Prod.snd = [1
 
 example : (byteRangeRows sample ⟨[128], none⟩ true).map Prod.snd = [3, 2, 1] := by decide_cbv
 
+theorem membership_is_independent_of_direction {Value Row : Type} {backend : Backend Value}
+    (run : Run (machine backend)) (db : DatabaseId) (time : Nat)
+    (fold : Core.Machine (ByteSnapshot Row) (Core.Batch Value))
+    {floor : Core.Pos} (cut : RetainedCut ((run.state time).database db).journal.view floor)
+    (range : Query.ByteKeyRange) (first next : Bool) (entry : Query.ByteKey × Row) :
+    entry ∈ rangeRead run db time fold cut range first ↔
+      entry ∈ rangeRead run db time fold cut range next :=
+  ((range_ordered run db time fold cut range first).1 entry.1 entry.2).trans
+    ((range_ordered run db time fold cut range next).1 entry.1 entry.2).symm
+
 end RTDB.System.Compose

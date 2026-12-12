@@ -13,8 +13,6 @@ import tempfile
 
 
 PARAMS = Path("RTDB/System/Params.lean")
-ASSUMPTIONS = Path("RTDB/System/Assumptions.lean")
-CONTROLS = Path("RTDB/System/Controls.lean")
 
 
 @dataclass(frozen=True)
@@ -43,12 +41,7 @@ CONTROLS_TO_RUN = (
         PARAMS, "arm_budget_positive",
         "omega could not prove the goal",
     ),
-    Control(
-        "volatile-kafka", ASSUMPTIONS,
-        "(config.rackDiverseIsr || config.hasFlushBound)", "true",
-        CONTROLS, "unqualified_kafka_is_refused_at_open",
-        "Tactic `decide` proved that the proposition",
-    ),
+
 )
 
 

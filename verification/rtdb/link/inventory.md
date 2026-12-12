@@ -13,7 +13,6 @@ Area owners can register additional links as the source definitions and projecti
 | Verus area | Lean reference and spec surface | Emitter fit and mappings | Foreign contracts or differential |
 | --- | --- | --- | --- |
 | `fold` | `Recovery.Cursor.decide/stepCut`, `Install.admitCandidate`, `Select.{rank,bases,baseFor}`, `Readiness.readiness`, `Read.Ack.mayAcknowledge`, cover edges, intake, changes and `sigma_cat` | Ready for decision, readiness, ack and intake using a cursor shape and the decision/readiness/refusal enums. Project mutable step to its cut, digest and verdict, and admit to summary clauses. Split rank into membership and order. | Project retained maps and catalog digests as sorted bindings. Use differential for fold, install, changes materialization and digest encoding. |
-| `replica_admission` | `Log.Kafka.staleTerm`, `classifySequence`, `TermFence.admitRecord`, barrier read-back | `link_fences_superseded` links the signed comparison over Int. Project sequences, term position, verdict and admission as a first-order branch result. Today's multi-clause executable contract needs a separate spec surface. | Check bounded signed conversion and overflow against production. Barrier durability and invocation order are broker obligations. |
 | `retained_change_history` | `Read.Changes` cut and cursor expiry | Ready for cut ordering and refusal enum. Project page bounds and whole batches. | Range iteration and projection of the retained source by differential. |
 | `codec` | `Recovery.Image` checkpoint and restore | Differential for full round trip and canonical serialized bytes. | Reuse frame and digest projections. Codec, compression and storage parsers have native contracts. |
 | `receipt_step` | `Cell.ReceiptRace.admitStep` and `finishStep` | `link_admission_code` and `link_finish_code` link coded admission and finish steps over Int, with the receipt projected to presence, request match and recorded outcome. | The request fingerprint is compared by the caller and enters as a `bool`; the store race is `RTDB.Cell.ReceiptRace`'s. |
@@ -82,7 +81,6 @@ These names come from the current area manifests and their matching equivalence 
 | `page_summary` | `link_minimum_bound`, `link_range_position_covers` |
 | `bound_cutoff` | `link_may_consult`, `link_breaks_ties_by_iid`, `link_iid_before`, `link_row_before` |
 | `reclaim_kernel` | `link_history_floor_refuses` |
-| `replica_admission` | `link_confirm_barrier`, `link_fences_superseded` |
 | `retained_change_history` | `link_changes`, `link_changes_erasure_masks`, `link_pending` |
 | `search_member` | `link_begins_by` |
 | `search_visibility` | `link_merge_rule`, `link_can_shadow_rule` |

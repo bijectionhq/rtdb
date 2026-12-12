@@ -1,4 +1,4 @@
-import RTDB.System.Compose.Kafka
+import RTDB.System.Compose.Provenance
 
 set_option autoImplicit false
 
@@ -62,51 +62,46 @@ theorem restart_separates_running_sessions {Value : Type} {backend : Backend Val
   rw [newSession] at laterBoot
   exact Nat.lt_of_le_of_lt earlierBoot (Nat.lt_of_lt_of_le advanced laterBoot)
 
+def DemandsJournal : Database.Command → Prop
+  | .claim .. | .submit .. | .head => True
+  | .reply .. | .installed .. | .replay .. => False
 
-theorem restarted_kafka_session_cannot_observe_old_barrier {Value : Type}
-    (run : Run (machine (Kafka.backend Value))) (db : DatabaseId) (node : NodeId)
-    {earlier restart later old new epoch position seen appliedAtRequest invocation : Nat}
-    {oldLocal newLocal : DatabaseId → Database.Replica}
-    (before : earlier ≤ restart) (after : restart < later)
-    (restarted : run.action restart = .restart node)
-    (oldSession : (run.state earlier).nodes node = .running old oldLocal)
-    (newSession : (run.state later).nodes node = .running new newLocal)
-    (published : ((run.state later).log db).history[position - 1]? =
-      some (.barrier ⟨node, old⟩ seen appliedAtRequest invocation)) :
-    ¬ (Database.Command.reply (.head epoch position appliedAtRequest true invocation)).allows
-      ((run.state later).database db).journal ((run.state later).database db).ledger
-      ⟨node, new⟩ (newLocal db) := by
-  intro allowed
-  have observed : Kafka.Partition.observed ((run.state later).log db) ⟨node, new⟩
-    (.head epoch position appliedAtRequest true invocation) := allowed.2
-  obtain ⟨_, _, _, barrier, _⟩ := observed
-  rw [published] at barrier
-  have holder := (Kafka.Produced.barrier.inj (Option.some.inj barrier)).1
-  have fresh := restart_separates_running_sessions run node before after restarted oldSession newSession
-  exact Nat.ne_of_lt fresh (congrArg SessionId.boot holder)
+private theorem silent_command_emits_no_requests {command : Database.Command}
+    (quiet : ¬ DemandsJournal command) (replica : Database.Replica) (proposal : Nat) :
+    (command.step replica proposal).2 = [] := by
+  cases command with
+  | claim _ _ | submit _ _ | head => exact False.elim (quiet trivial)
+  | reply observation =>
+    cases observation <;> cases phase : replica.writer.phase <;>
+      simp [Database.Command.step, Database.Command.event, Database.Observation.event,
+        Writer.Session.step, phase, Database.Command.logRequest] <;>
+      repeat' first | (solve | simp_all [Database.Command.logRequest]) | split
+  | installed _ | replay _ =>
+    cases phase : replica.writer.phase <;>
+      simp [Database.Command.step, Database.Command.event, Writer.Session.step, phase,
+        Database.Command.logRequest, Writer.Session.ready_eq] <;>
+      repeat' first | (solve | simp_all [Database.Command.logRequest]) | split
 
+theorem emitted_request_has_demand {Value : Type} {backend : Backend Value}
+    {state : State backend} {action : Action backend} {request : Request}
+    (present : request ∈ emitted state action) :
+    ∃ node command, action = .replica request.database node command ∧ DemandsJournal command := by
+  cases action <;> try simp [emitted] at present
+  case replica db node command =>
+    split at present
+    next boot replicas running =>
+      obtain ⟨entry, queued, rfl⟩ := List.mem_map.mp present
+      refine ⟨node, command, rfl, ?_⟩
+      apply Classical.byContradiction
+      intro quiet
+      rw [silent_command_emits_no_requests quiet (replicas db) state.nextProposal] at queued
+      exact List.not_mem_nil queued
+    next stopped stoppedAt => exact False.elim (List.not_mem_nil present)
 
-theorem restarted_kafka_session_cannot_ack_old_write {Value : Type}
-    (run : Run (machine (Kafka.backend Value))) (db : DatabaseId) (node : NodeId)
-    {earlier restart later old new epoch through sequence proposal : Nat} {frame : Core.Framed Value}
-    {oldLocal newLocal : DatabaseId → Database.Replica}
-    (before : earlier ≤ restart) (after : restart < later)
-    (restarted : run.action restart = .restart node)
-    (oldSession : (run.state earlier).nodes node = .running old oldLocal)
-    (newSession : (run.state later).nodes node = .running new newLocal)
-    (published : ((run.state later).log db).history[through - 1]? =
-      some (.write ⟨node, old⟩ epoch sequence proposal frame)) :
-    ¬ (Database.Command.reply (.readBack epoch through frame.stored.digest true)).allows
-      ((run.state later).database db).journal ((run.state later).database db).ledger
-      ⟨node, new⟩ (newLocal db) := by
-  intro allowed
-  have observed : Kafka.Partition.observed ((run.state later).log db) ⟨node, new⟩
-    (.readBack epoch through frame.stored.digest true) := allowed.2
-  obtain ⟨_, producer, _, _, _, stored, _, matching⟩ := observed
-  rw [published] at stored
-  have issuer := (Kafka.Produced.write.inj (Option.some.inj stored)).1
-  have producerMatches : producer = ⟨node, new⟩ := (of_decide_eq_true matching.symm).1
-  have fresh := restart_separates_running_sessions run node before after restarted oldSession newSession
-  exact Nat.ne_of_lt fresh (congrArg SessionId.boot (issuer.trans producerMatches))
+theorem finishing_replay_serves_without_a_publication :
+    let replica := { Database.freshReplica with writer := ⟨.installed 1 4, 1, 3⟩ }
+    let replay := Database.Command.replay 4
+    replay.effects replica = [.serve 4] ∧ (replay.step replica 0).2 = [] := by
+  exact ⟨rfl, rfl⟩
 
 end RTDB.System.Execution

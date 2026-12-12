@@ -201,6 +201,9 @@ structure Framed (V : Type) where
   stored : StoredEntry V
   deriving DecidableEq, Repr
 
+def frameEntry {V : Type} : Option (Framed V) → Option (Entry V) :=
+  Option.map fun frame => frame.stored.entry
+
 structure ChainCodec where
   seed : Incarnation → Digest
   link : Digest → Digest → Digest

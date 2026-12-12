@@ -16,6 +16,12 @@ MODEL_ROOTS = (
     )),
     *(f"dev/{tool}" for tool in ("lean", "tla")),
     "verification/rtdb/RTDB/Cell/Membership.lean",
+    "verification/rtdb/RTDB/Recovery/Cursor.lean",
+    "verification/rtdb/RTDB/System/Compose/ByteRange.lean",
+    "verification/rtdb/RTDB/System/Execution/ErasureRead.lean",
+    "verification/rtdb/RTDB/System/Execution/HeldEvidence.lean",
+    "verification/rtdb/RTDB/System/Execution/Port.lean",
+    "verification/rtdb/RTDB/System/Execution/Sessions.lean",
 )
 FIELDS = ("path", "area", "tool", "verdict", "owner", "target", "basis", "state")
 LANES = {

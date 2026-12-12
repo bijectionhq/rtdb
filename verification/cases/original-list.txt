@@ -84,11 +84,11 @@ lean-explicit-session-clear-closed-state
 lean-explicit-session-reverse-buffer-order
 lean-explicit-session-submit-on-rollback
 lean-explicit-session-use-fresh-basis-instead-of-pin
-lean-fenced-term-admission-accept-adjacent-stale-term
-lean-fenced-term-admission-baseline
-lean-fenced-term-admission-promote-after-nonempty-read
-lean-fenced-term-admission-promote-after-unrecognized-prefix
-lean-fenced-term-admission-promote-without-grant
+# Classic source at 96296767365: lean-fenced-term-admission-accept-adjacent-stale-term
+# Classic source at 96296767365: lean-fenced-term-admission-baseline
+# Classic source at 96296767365: lean-fenced-term-admission-promote-after-nonempty-read
+# Classic source at 96296767365: lean-fenced-term-admission-promote-after-unrecognized-prefix
+# Classic source at 96296767365: lean-fenced-term-admission-promote-without-grant
 lean-fork-custody-baseline
 lean-fork-custody-dependent-fork-in-another-domain
 lean-fork-custody-export-before-reencryption
@@ -248,11 +248,11 @@ lean-repair-archive-custody-release-before-drain
 lean-replica-hold-close-baseline
 lean-replica-hold-close-drop-every-hold
 lean-replica-hold-close-leave-revision-unchanged
-lean-replica-prefix-allow-source-regression
-lean-replica-prefix-baseline
-lean-replica-prefix-drop-replica-tail
-lean-replica-prefix-ignore-predecessor
-lean-replica-prefix-replace-applied-history
+# Classic source at 96296767365: lean-replica-prefix-allow-source-regression
+# Classic source at 96296767365: lean-replica-prefix-baseline
+# Classic source at 96296767365: lean-replica-prefix-drop-replica-tail
+# Classic source at 96296767365: lean-replica-prefix-ignore-predecessor
+# Classic source at 96296767365: lean-replica-prefix-replace-applied-history
 lean-replica-trim-admission-baseline
 lean-replica-trim-admission-ignore-recovery
 lean-replica-trim-admission-trust-physical-floor

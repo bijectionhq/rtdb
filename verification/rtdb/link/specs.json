@@ -27,14 +27,6 @@
       "supported_codec": "RTDB.Recovery.Image.supported"
     }
   },
-  "replica_admission": {
-    "rust/crates/fold-core/src/kafka/fence.rs": {
-      "confirm_barrier": "RTDB.Read.Fresh.confirmBarrier"
-    },
-    "verification/verus/replica_admission/kernel_laws.rs": {
-      "fences_superseded": "RTDB.Log.Kafka.staleTerm"
-    }
-  },
   "retained_change_history": {
     "rust/crates/database/src/feeds/retained_changes.rs": {
       "pending": "RTDB.Read.Changes.shouldWait"

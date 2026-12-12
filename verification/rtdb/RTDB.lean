@@ -29,7 +29,6 @@ import RTDB.Writer.Policy
 import RTDB.Writer.Controls
 import RTDB.Writer.Handoff
 import RTDB.Writer.Outcome
-import RTDB.Writer.Kafka
 import RTDB.Writer.Window
 import RTDB.Writer.AdapterWindow
 import RTDB.Multi.Activation
@@ -124,10 +123,8 @@ import RTDB.Writer.PlacedCrossMove
 import RTDB.Writer.AnchoredReceipts
 import RTDB.Erase
 import RTDB.Log.Port
-import RTDB.Log.Kafka
 import RTDB.Log.Logkeeper
 import RTDB.Log.RecordedPrefix
-import RTDB.Log.Controls
 import RTDB.Log.FrameCommitment
 import RTDB.Log.FrameAddress
 import RTDB.Reclaim

@@ -1,3 +1,5 @@
+import RTDB.Core.Temporal.FoldRows
+import RTDB.Query.ReadAdmission
 import RTDB.Core.Resolve
 import RTDB.Erase.Temporal
 import RTDB.System.Compose.Database
@@ -8,15 +10,12 @@ namespace RTDB.System.Execution
 
 open Core
 
-private def entryOf {Value : Type} : Compose.Database.Slot Value → Option (Entry Value) :=
-  Option.map fun frame => frame.stored.entry
-
 private def batchesAt {Value : Type} (slots : List (Compose.Database.Slot Value)) : List (Batch Value) :=
-  batches (slots.filterMap entryOf)
+  batches (slots.filterMap frameEntry)
 
-/-- Use a physical prefix so that a Kafka barrier occupies a slot without advancing time. -/
+/-- Use a physical prefix so that an inert slot occupies a position without advancing time. -/
 def recordedTimeThrough {Value : Type} (view : Log.View (Compose.Database.Slot Value)) (cut : Pos) : Time :=
-  (Resolve.lastBatchTime ((view.history.take cut).map entryOf)).getD (tMin - 1)
+  (Resolve.lastBatchTime ((view.history.take cut).map frameEntry)).getD (tMin - 1)
 
 private theorem recordedTimeThrough_eq {Value : Type} (view : Log.View (Compose.Database.Slot Value)) (cut : Pos) :
     recordedTimeThrough view cut = (((batchesAt (view.history.take cut)).getLast?).map Batch.t_c).getD (tMin - 1) := by
@@ -27,8 +26,8 @@ private theorem actual_batch_member {Value : Type} {slots : List (Compose.Databa
     {frame : Framed Value} {batch : Batch Value} {index : Nat}
     (positioned : slots[index]? = some (some frame)) (stored : frame.stored.entry = .batch batch) :
     batch ∈ batchesAt slots := by
-  have found : Entry.batch batch ∈ slots.filterMap entryOf :=
-    List.mem_filterMap.mpr ⟨some frame, List.mem_of_getElem? positioned, by simp [entryOf, stored]⟩
+  have found : Entry.batch batch ∈ slots.filterMap frameEntry :=
+    List.mem_filterMap.mpr ⟨some frame, List.mem_of_getElem? positioned, by simp [frameEntry, stored]⟩
   exact List.mem_filterMap.mpr ⟨.batch batch, found, rfl⟩
 
 private theorem earlier_batch_time {Value : Type} {bs : List (Batch Value)} {batch : Batch Value}
@@ -44,7 +43,7 @@ private theorem earlier_batch_time {Value : Type} {bs : List (Batch Value)} {bat
 
 theorem batch_time_matches_physical_cut {Value : Type} (view : Log.View (Compose.Database.Slot Value))
     (cut : Pos) {position : Pos} {frame : Framed Value} {batch : Batch Value}
-    (valid : WF (view.history.filterMap (fun slot => slot.map (·.stored.entry))))
+    (valid : WF (view.history.filterMap Core.frameEntry))
     (positive : 0 < position) (located : view.history[position - 1]? = some (some frame))
     (stored : frame.stored.entry = .batch batch) :
     batch.t_c ≤ recordedTimeThrough view cut ↔ position ≤ cut := by
@@ -146,7 +145,7 @@ theorem RecordedErasure.is_marker {Value : Type} {view : Log.View (Compose.Datab
 
 theorem RecordedErasure.time_matches_cut {Value : Type}
     {view : Log.View (Compose.Database.Slot Value)} {table : TableRef} {event : Temporal.Event Iid Value}
-    (placement : RecordedErasure view table event) (valid : WF (view.history.filterMap (fun slot => slot.map (·.stored.entry))))
+    (placement : RecordedErasure view table event) (valid : WF (view.history.filterMap Core.frameEntry))
     (cut : Pos) : event.time ≤ recordedTimeThrough view cut ↔ placement.position ≤ cut := by
   obtain ⟨_, located, stored⟩ := placement.located
   rw [placement.time]
@@ -156,7 +155,7 @@ theorem RecordedErasure.time_matches_cut {Value : Type}
 theorem RecordedErasure.bounded_prefix {Value : Type}
     {view : Log.View (Compose.Database.Slot Value)} {table : TableRef} {event : Temporal.Event Iid Value}
     (placement : RecordedErasure view table event) (strict : placement.bound < placement.position)
-    (valid : WF (view.history.filterMap (fun slot => slot.map (·.stored.entry))))
+    (valid : WF (view.history.filterMap Core.frameEntry))
     {position : Pos} {frame : Framed Value} {batch : Batch Value}
     (positive : 0 < position) (located : view.history[position - 1]? = some (some frame))
     (stored : frame.stored.entry = .batch batch) :
@@ -176,7 +175,7 @@ theorem RecordedErasure.bounded_prefix {Value : Type}
 /-- At a cut containing the erasure, two histories with that marker have the same answer if they agree after clipping. -/
 theorem fresh_erasure_independent_at_physical_cut {Value : Type} {table : TableRef}
     (view : Log.View (Compose.Database.Slot Value)) {cut seen : Pos} {cap : Time} {basis : Temporal.Basis}
-    (valid : WF (view.history.filterMap (fun slot => slot.map (·.stored.entry))))
+    (valid : WF (view.history.filterMap Core.frameEntry))
     (captured : physicalReadBasis view cut seen cap = some basis)
     (eraser : Temporal.Event Iid Value) (placement : RecordedErasure view table eraser) (applied : placement.position ≤ cut)
     (left right : List (Temporal.Event Iid Value)) (meets : Iid → Bool) (window : Temporal.Window)
@@ -202,7 +201,7 @@ theorem fresh_erasure_independent_at_physical_cut {Value : Type} {table : TableR
 /-- Clipping an observed erase leaves the captured answer at an older cut unchanged. -/
 theorem clipped_old_cut_keeps_its_masked_answer {Value : Type} {table : TableRef}
     (view : Log.View (Compose.Database.Slot Value)) {cut seen : Pos} {cap : Time} {basis : Temporal.Basis}
-    (valid : WF (view.history.filterMap (fun slot => slot.map (·.stored.entry))))
+    (valid : WF (view.history.filterMap Core.frameEntry))
     (captured : physicalReadBasis view cut seen cap = some basis)
     (eraser : Temporal.Event Iid Value) (placement : RecordedErasure view table eraser)
     (observed : placement.position ≤ seen)
@@ -244,5 +243,69 @@ theorem a_barrier_preserves_the_read_cut_and_erase_bound :
     covered := by simp
     bounded := by decide
     lowered := rfl }⟩⟩
+
+open Core.Temporal
+
+/-- For supplied ordered events, the fold uses the captured physical basis and returns the reference answer or a shell refusal. -/
+theorem read_fold_at_physical_basis_refines_the_reference {Value : Type}
+    (view : Log.View (Compose.Database.Slot Value))
+    {cut seen : Core.Pos} {cap : Core.Time} {basis : Basis}
+    (captured : physicalReadBasis view cut seen cap = some basis)
+    (events : List (Event Core.Iid Value)) (meets : Core.Iid → Bool) (queryWindow : Window)
+    (ordered : events.Pairwise (fun prior next => orderedAfter next prior = true))
+    (ready : Except ReadFailure Unit) :
+    basis.seen = recordedTimeThrough view seen ∧
+      (completeRead ready (Temporal.fold events basis meets queryWindow) = .ok (capturedAnswer events basis queryWindow) ∨
+        ∃ refusal, ready = .error refusal ∧
+          completeRead ready (Temporal.fold events basis meets queryWindow) = .error (.inl refusal)) :=
+  ⟨(physical_basis_has_recorded_times captured).2, shell_only_refuses basis meets queryWindow ordered ready⟩
+
+open Query.ReadAdmission
+
+private def tableEvent {Value : Type} (selection : Core.TableRef × Event Core.Iid Value) :
+    Event (Core.TableRef × Core.Iid) Value :=
+  ⟨(selection.1, selection.2.iid), selection.2.coord, selection.2.op⟩
+
+private def tableScan (selection : Core.TableRef × ScanDomain Core.Iid) :
+    ScanDomain (Core.TableRef × Core.Iid) :=
+  ⟨selection.2.basis, fun (table, iid) => decide (table = selection.1) && selection.2.meets iid⟩
+
+def tableErases {Value : Type} (events : List (Core.TableRef × Event Core.Iid Value))
+    (table : Core.TableRef) (scan : ScanDomain Core.Iid) : List (Event (Core.TableRef × Core.Iid) Value) :=
+  admittedErases (events.map tableEvent) (tableScan (table, scan))
+
+theorem physical_scan_admits_a_later_recorded_erase {Value : Type}
+    {view : Log.View (Compose.Database.Slot Value)} {cut seen : Core.Pos} {cap : Core.Time}
+    {table : Core.TableRef} {scan : ScanDomain Core.Iid} {eraser : Event Core.Iid Value}
+    {events : List (Core.TableRef × Event Core.Iid Value)}
+    (valid : Core.WF (view.history.filterMap Core.frameEntry))
+    (captured : physicalReadBasis view cut seen cap = some scan.basis)
+    (placement : RecordedErasure view table eraser)
+    (observed : placement.position ≤ seen)
+    (present : (table, eraser) ∈ events) (touches : scan.meets eraser.iid = true) :
+    tableEvent (table, eraser) ∈ tableErases events table scan := by
+  have atSeen := (physical_basis_has_recorded_times captured).2
+  apply (admitted_erase_iff _ _ _).mpr
+  refine ⟨List.mem_map.mpr ⟨_, present, rfl⟩, placement.is_marker, ?_, ?_⟩
+  · change eraser.time ≤ scan.basis.seen
+    rw [atSeen]
+    exact (placement.time_matches_cut valid seen).mpr observed
+  · simpa [tableScan, tableEvent] using touches
+
+theorem unscanned_table_keeps_query_admission {Value : Type}
+    (events : List (Core.TableRef × Event Core.Iid Value)) (scan : ScanDomain Core.Iid)
+    (table other : Core.TableRef) (event : Event Core.Iid Value) (outside : other ≠ table) :
+    tableErases (events ++ [(other, event)]) table scan = tableErases events table scan := by
+  simp [tableErases, admittedErases, tableScan, tableEvent, outside]
+
+theorem query_admission_keeps_erasures_in_their_table :
+    let selected : Core.TableRef := ⟨"public", "items"⟩
+    let other : Core.TableRef := ⟨"archive", "items"⟩
+    let iid : Core.Iid := Vector.replicate 16 0
+    let marker : Event Core.Iid Unit := ⟨iid, ⟨5, 0⟩, .erase⟩
+    let scan : ScanDomain Core.Iid := ⟨⟨3, 6, 4⟩, fun candidate => candidate == iid⟩
+    tableErases [(other, marker)] selected scan = [] ∧
+      tableErases [(selected, marker)] selected scan = [tableEvent (selected, marker)] := by
+  exact ⟨rfl, rfl⟩
 
 end RTDB.System.Execution
