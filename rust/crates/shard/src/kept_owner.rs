@@ -13,7 +13,7 @@
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_fold_persisted::{head::HeadState, history::{DbHead, MaskedRow}};
 use rtdb_index::kept_total::KeptEvent;
-use rtdb_value::{coord::{Cut, TimedCut}, error::Result, timestamp::Timestamp};
+use rtdb_value::{coord::{Cut, TimedCut, Version}, error::Result, timestamp::Timestamp};
 
 use crate::placement::cell_owner::CellOwnerEvidence;
 
@@ -57,7 +57,7 @@ pub fn settle_inherited(
 /// expired is no erase's to count: its expiry-folding projections transfer its expiry contribution once, and the event identity
 /// is the expiry sweep's own, so a sweep that already folded it settles nothing again. A record that carries no rows, as one at
 /// a database of one shard, leaves the head as it was.
-pub fn settle_masked_rows(head: HeadState, shard: ShardId, at: u64, rows: &[MaskedRow]) -> Result<HeadState> {
+pub fn settle_masked_rows(head: HeadState, shard: ShardId, at: Version, rows: &[MaskedRow]) -> Result<HeadState> {
     if rows.is_empty() {
         return Ok(head);
     }
@@ -71,7 +71,7 @@ pub fn settle_masked_rows(head: HeadState, shard: ShardId, at: u64, rows: &[Mask
 /// [`settle_masked_rows`] over a head's metadata: `database` is the cut's database, `at` the mask record's version and `time`
 /// the instant the mask took effect.
 pub fn settle_masked_meta(
-    meta: &DbHead, shard: ShardId, database: [u8; 16], at: u64, time: Timestamp, floor: Timestamp, rows: &[MaskedRow],
+    meta: &DbHead, shard: ShardId, database: [u8; 16], at: Version, time: Timestamp, floor: Timestamp, rows: &[MaskedRow],
 ) -> Result<DbHead> {
     let mut meta = DbHead::clone(meta);
     for row in rows {
@@ -83,7 +83,7 @@ pub fn settle_masked_meta(
             continue;
         }
         for projection in &row.projections {
-            let event = row.event(database, at, evidence.owner.0, *projection);
+            let event = row.event(database, at.0, evidence.owner.0, *projection);
             match row.group(projection) {
                 Some(grouped) if event.unexpired_at(time.0) => {
                     evidence.authenticates_at(&event, time)?;
@@ -105,7 +105,7 @@ pub fn settle_masked_meta(
             }
         }
         // The count-only expiry folds of a row the mask finds expired (R44): settled once at the owner of its cell.
-        meta = meta.settle_inherited_expiry(shard, at, time, row, TimedCut { basis: Cut::new(database, at), system_time: time }, floor)?;
+        meta = meta.settle_inherited_expiry(shard, at.0, time, row, TimedCut { basis: Cut::new(database, at.0), system_time: time }, floor)?;
     }
     Ok(meta)
 }
@@ -125,7 +125,7 @@ mod tests {
     /// SHARD-v2 R44, R52, R53 (unrun): the evidence authenticates exactly the ending it names, and an expired row is refused.
     #[test]
     fn cell_owner_evidence_authenticates_only_the_ending_it_names() {
-        let evidence = CellOwnerEvidence { database: [1; 16], at: 9, owner: ShardId(2), predecessor: Some(ShardId(1)) };
+        let evidence = CellOwnerEvidence { database: [1; 16], at: Version(9), owner: ShardId(2), predecessor: Some(ShardId(1)) };
         evidence.authenticates(&event(2)).unwrap();
         for forged in [
             KeptEvent { database: [2; 16], ..event(2) },
@@ -164,17 +164,17 @@ mod tests {
         };
         // The evidence is owned values: no image, no cell content.
         let evidence = vec![row(1, None, generation), row(2, Some(500), generation), row(3, Some(50), generation), row(4, None, generation + 1)];
-        let settle = |head: &DbHead, shard: u32, at: u64| settle_masked_meta(head, ShardId(shard), [1; 16], at, Timestamp(100), Timestamp::MIN, &evidence).unwrap();
+        let settle = |head: &DbHead, shard: u32, at: Version| settle_masked_meta(head, ShardId(shard), [1; 16], at, Timestamp(100), Timestamp::MIN, &evidence).unwrap();
 
-        let settled = settle(&meta, 0, 6);
+        let settled = settle(&meta, 0, Version(6));
         assert_eq!((total(&settled, 7), total(&settled, 8)), (2, 2), "unexpired rows count once per projection");
         assert!(settled.kept_event_settled(&evidence[1].event([1; 16], 6, 0, [7; 32])));
         assert!(!settled.kept_event_settled(&evidence[2].event([1; 16], 6, 0, [7; 32])), "an expired row is the expiry fold's");
-        let again = settle(&settled, 0, 6);
+        let again = settle(&settled, 0, Version(6));
         assert_eq!((total(&again, 7), total(&again, 8)), (2, 2), "a replay counts nothing");
-        let remasked = settle(&settled, 0, 9);
+        let remasked = settle(&settled, 0, Version(9));
         assert_eq!(total(&remasked, 7), 2, "another ending of the same events names the same identities");
-        let foreign = settle(&meta, 1, 6);
+        let foreign = settle(&meta, 1, Version(6));
         assert_eq!(total(&foreign, 7), 0, "another shard owns the cell: nothing settles here");
     }
 
@@ -217,12 +217,12 @@ mod tests {
         assert_eq!(owned.iter().map(|(_, rows)| rows).sum::<u64>(), evidence.len() as u64,"the fixture's owners cover every row once");
 
         for (shard, expected) in owned {
-            let settled = settle_masked_meta(&base, ShardId(shard), [1; 16], 12, Timestamp(100), Timestamp::MIN, &evidence).unwrap();
+            let settled = settle_masked_meta(&base, ShardId(shard), [1; 16], Version(12), Timestamp(100), Timestamp::MIN, &evidence).unwrap();
             assert_eq!(total(&settled), expected, "shard {shard} counts the rows of the cells it owns at the cut, and only those");
-            let again = settle_masked_meta(&settled, ShardId(shard), [1; 16], 12, Timestamp(100), Timestamp::MIN, &evidence).unwrap();
+            let again = settle_masked_meta(&settled, ShardId(shard), [1; 16], Version(12), Timestamp(100), Timestamp::MIN, &evidence).unwrap();
             assert_eq!(total(&again), expected, "a replay of the record at shard {shard} settles nothing");
         }
-        let none = settle_masked_meta(&base, ShardId(4), [1; 16], 12, Timestamp(100), Timestamp::MIN, &evidence).unwrap();
+        let none = settle_masked_meta(&base, ShardId(4), [1; 16], Version(12), Timestamp(100), Timestamp::MIN, &evidence).unwrap();
         assert_eq!(total(&none), 0, "a shard that owns none of the cells settles none");
     }
 
@@ -267,7 +267,7 @@ mod tests {
         let read = |head: &DbHead, identity: [u8; 32]| head.grouped_carries_at(
             &SectionKey { table: table.clone(), generation, identity }, &group(0).key()[..], head.head(), Timestamp::MAX, 1,
         ).unwrap().0;
-        let settle = |head: &DbHead, shard: u32| settle_masked_meta(head, ShardId(shard), [1; 16], 12, Timestamp(100), Timestamp::MIN, &evidence).unwrap();
+        let settle = |head: &DbHead, shard: u32| settle_masked_meta(head, ShardId(shard), [1; 16], Version(12), Timestamp(100), Timestamp::MIN, &evidence).unwrap();
 
         let owner = settle(&base, 1);
         let wide = |rows: i64, sum: i128| rtdb_index::section::Summary { rows, length: 0, sums: vec![sum] }.widen();

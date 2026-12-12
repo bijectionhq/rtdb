@@ -1265,8 +1265,8 @@ class ShellTests(unittest.TestCase):
              'let cut = self.pin_cut(&self.every_shard(), at).await?;\n        certify_inventory(&self.placement, cut.parts().map(|part| (part.shard(), part.head())), at)?;',
              ('let cut = self.pin_cut(&self.every_shard(), at).await?;', 'let cut = self.pin_cut(&BTreeSet::from([ShardId::HOME]), at).await?;\n        certify_inventory(&self.placement, cut.parts().map(|part| (part.shard(), part.head())), at)?;',)),
             ('the owners of a census tile every cell of the database, each named by its own pinned map (R77, SHARD-v2 R57 §4)',
-             'let answers = owners.map(|(shard, head)| Answer::at_cut(placement, head.meta.shard_placement(), shard, at.0))\n        .collect::<Result<Vec<_>>>()?;\n    require_tiling(placement, at.0, &CellRange::ALL, &answers)',
-             ('let answers = owners.map(|(shard, head)| Answer::at_cut(placement, head.meta.shard_placement(), shard, at.0))\n        .collect::<Result<Vec<_>>>()?;\n    let _ = answers; Ok(())', 'let answers = owners.map(|(shard, _)| Answer::named_by(placement, shard, at.0))\n        .collect::<Result<Vec<_>>>()?;\n    require_tiling(placement, at.0, &CellRange::ALL, &answers)',)),
+             'let answers = owners.map(|(shard, head)| Answer::at_cut(placement, head.meta.shard_placement(), shard, at))\n        .collect::<Result<Vec<_>>>()?;\n    require_tiling(placement, at, &CellRange::ALL, &answers)',
+             ('let answers = owners.map(|(shard, head)| Answer::at_cut(placement, head.meta.shard_placement(), shard, at))\n        .collect::<Result<Vec<_>>>()?;\n    let _ = answers; Ok(())', 'let answers = owners.map(|(shard, _)| Answer::named_by(placement, shard, at))\n        .collect::<Result<Vec<_>>>()?;\n    require_tiling(placement, at, &CellRange::ALL, &answers)',)),
             ("a posting counts only at the owner of its row's cell at the cut (R77, SHARD-v2 R57 §1)",
              'if custody(entry)? == shard {',
              ('if custody(entry).is_ok() {', 'if custody(entry)? != shard {',)),
@@ -8252,14 +8252,14 @@ class ShellTests(unittest.TestCase):
             (f"the sharded mask's record holds the subjects the owners retire ({s})",
              "rows, subjects,\n            })?.into_untyped();", ("rows,\n            })?.into_untyped();",)),
             (f"a shard folds an inherited mask's text subjects live through the one owner path ({s})",
-             "crate::owner::reads::text_sum::fold_lineage_mask(head, self.shard, global.version.0, &mask, census)?",
+             "crate::owner::reads::text_sum::fold_lineage_mask(head, self.shard, global.version, &mask, census)?",
              ("head.clone().with_folded_lineage_mask(global.version, &[], census)",)),
             (f"an exact replay folds an inherited mask's text subjects as the live fold does ({s})",
-             "crate::owner::reads::text_sum::fold_lineage_mask(head, own, global.version.0, &mask, census)?",
+             "crate::owner::reads::text_sum::fold_lineage_mask(head, own, global.version, &mask, census)?",
              ("head.clone().with_folded_lineage_mask(global.version, &[], census)",)),
             (f"an owner folds an inherited mask through the text sources it holds, then its census, once ({s})",
-             "head.meta.with_masked_text(shard.0, rtdb_value::coord::Version(at), &erases, &mask.subjects, floor)?;",
-             ("head.meta.record_lineage_masks(rtdb_value::coord::Version(at), &erases);",)),
+             "head.meta.with_masked_text(shard.0, at, &erases, &mask.subjects, floor)?;",
+             ("head.meta.record_lineage_masks(at, &erases);",)),
             (f"an inherited mask of a placed database retires the rows it names from the text sources this owner holds, and keeps the other places' statistics ({s})",
              "|| !admitted || subjects.is_empty() {", ("|| !admitted || true {",)),
             (f"an owner's mask evidence is derived from what it holds and settles once per (decision, owner) ({s})",
@@ -9900,7 +9900,7 @@ class ShellTests(unittest.TestCase):
         claimed = "an owner's claim is what it names inside the window"
         self.check_rejected_replacements(shell, names, "if CellRange::coalesce(claimed.clone()) != expected {", (
             "if false {", "if CellRange::coalesce(claimed.clone()) == expected {"))
-        self.check_rejected_replacements(shell, pinned, "placement.cells_of_at(answer.shard, at)?", (
+        self.check_rejected_replacements(shell, pinned, "placement.cells_of_at(answer.shard, at.0)?", (
             "placement.cells_of_at(answer.shard, u64::MAX)?", "answer.cells.clone()"))
         self.check_rejected_replacements(shell, tiles, "CellRange::tiles(&named, window)", (
             "CellRange::tiles(&[], window)", "Ok::<(), Tiling>(())"))
@@ -9910,14 +9910,14 @@ class ShellTests(unittest.TestCase):
             "Tiling::Overlap { at: _ } => unreachable!(),"))
         self.check_rejected_replacements(shell, claimed, "let claimed = clip(&answer.cells);", (
             "let claimed = answer.cells.clone();",))
-        conjoined = "crate::placement::tiling::require_tiling(head.meta.shard_placement(), peers.before.0, &rtdb_value::cell::CellRange::ALL, &answers)?;"
+        conjoined = "crate::placement::tiling::require_tiling(head.meta.shard_placement(), peers.before, &rtdb_value::cell::CellRange::ALL, &answers)?;"
         self.check_rejected_replacements(
             shell, "a placed table's Coverage is tiled by its owners' answers at the pinned version before it is conjoined (SHARD-v2 R57 §4)", conjoined, (
-                conjoined.replace("&answers)", "&answers[..0])"), conjoined.replace("peers.before.0, &rtdb", "u64::MAX, &rtdb"), ""))
+                conjoined.replace("&answers)", "&answers[..0])"), conjoined.replace("peers.before, &rtdb", "Version(u64::MAX), &rtdb"), ""))
         self.check_rejected_replacements(
             shell, "each owner names its cells by its own placement map, the shard's by the head it answered from",
-            "crate::placement::tiling::Answer::named_by(named, *shard, peers.before.0)?",
-            ("crate::placement::tiling::Answer::named_by(head.meta.shard_placement(), *shard, peers.before.0)?",))
+            "crate::placement::tiling::Answer::named_by(named, *shard, peers.before)?",
+            ("crate::placement::tiling::Answer::named_by(head.meta.shard_placement(), *shard, peers.before)?",))
         self.check_rejected_replacements(
             shell, "the owners asked a placed table's Coverage are the answers the tiling judges",
             "let coverage = coverage_owners(&head, &split);", ("let coverage = BTreeSet::new();",))
@@ -10251,7 +10251,7 @@ class ShellTests(unittest.TestCase):
              ('for projection in row.projections.iter().take(1) {',)),
             ("the owner of a masked row is read from the durable placement at the mask record's cut, by the row's own cell (SHARD-v2 R44)",
              'let evidence = CellOwnerEvidence::at_cut(meta.shard_placement(), database, row.cell, at)?;',
-             ('let evidence = CellOwnerEvidence::at_cut(meta.shard_placement(), database, rtdb_value::cell::Cell::Home, at)?;', 'let evidence = CellOwnerEvidence::at_cut(meta.shard_placement(), database, row.cell, at + 1)?;',)),
+             ('let evidence = CellOwnerEvidence::at_cut(meta.shard_placement(), database, rtdb_value::cell::Cell::Home, at)?;', 'let evidence = CellOwnerEvidence::at_cut(meta.shard_placement(), database, row.cell, Version(at.0 + 1))?;',)),
             ("a row the original mask found expired is the expiry fold's and is not counted by the mask (SHARD-v2 R44)",
              'None if event.unexpired_at(time.0) => {',
              ('None if true => {', 'None if event.unexpired_at(i64::MIN) => {',)),
@@ -10265,11 +10265,11 @@ class ShellTests(unittest.TestCase):
              'place: self.place.clone(), row: self.row, version: self.version, deadline: self.deadline,',
              ('place: self.place.clone(), row: self.row, version: self.version, deadline: None,', 'place: self.place.clone(), row: self.row, version: (0, 0), deadline: self.deadline,',)),
             ('a shard folding a lineage mask record settles the rows it carries through the settle-once ledger (SHARD-v2 R44)',
-             'settle_masked_rows(folded, self.shard, global.version.0, &mask.rows)?',
-             ('settle_masked_rows(folded, self.shard, global.version.0, &[])?',)),
+             'settle_masked_rows(folded, self.shard, global.version, &mask.rows)?',
+             ('settle_masked_rows(folded, self.shard, global.version, &[])?',)),
             ('an exact replay of a lineage mask record settles the rows it carries as the live fold does (SHARD-v2 R44)',
-             'settle_masked_rows(folded, own, global.version.0, &mask.rows)?',
-             ('settle_masked_rows(folded, own, global.version.0, &[])?',)),
+             'settle_masked_rows(folded, own, global.version, &mask.rows)?',
+             ('settle_masked_rows(folded, own, global.version, &[])?',)),
             ("the evidence of the rows a mask ends is captured BEFORE the mask applies to a shard's census (SHARD-v2 R44)",
              'let mask = writer.head().capture_mask(&buffers, masks, &rtdb_tx::typed::cells::StoredGroups).await?;\n            captured.extend(mask.counted);\n            erased.insert(shard, mask.erased);\n            folded.push((shard, writer.head().census_for_lineage_masks(time, masks)?));',
              ('folded.push((shard, writer.head().census_for_lineage_masks(time, masks)?));\n            let mask = writer.head().capture_mask(&buffers, masks, &rtdb_tx::typed::cells::StoredGroups).await?;\n            captured.extend(mask.counted);\n            erased.insert(shard, mask.erased);', 'folded.push((shard, writer.head().census_for_lineage_masks(time, masks)?));',)),
@@ -10393,8 +10393,8 @@ class ShellTests(unittest.TestCase):
              "Answer::at_cut(reader, part.head().meta.shard_placement(), part.shard(), at)",
              ("Answer::at_cut(reader, reader, part.shard(), at)",)),
             ("an owner whose head has not folded a Place at or below the cut is refused, never answered for by the reader's map (SHARD-v2 R57 §4)",
-             "if own.version() < at && reader.placed_between(own.version(), at) {",
-             ("if false {", "if own.version() < at && reader.placed_between(at, at) {")),
+             "if Version(own.version()) < at && reader.placed_between(own.version(), at.0) {",
+             ("if false {", "if Version(own.version()) < at && reader.placed_between(at.0, at.0) {")),
             ("an owner's answer is named by its own map at the pinned cut",
              "Self::named_by(own, shard, at)", ("Self::named_by(reader, shard, at)",)),
             ("a witness's owners name their cells by their own pinned heads' maps, judged at the pinned cut (SHARD-v2 R57 §4)",
@@ -13884,11 +13884,11 @@ class ShellTests(unittest.TestCase):
         shell = "birth-deadlines"
         for law, original, replacement in (
             ("a birth judges a deadline's custody at its version u, never at the map's head (SHARD-v2 R60 P1 §4 D-a)",
-             '    let mut at = u.0;\n', '    let mut at = placement.version();\n'),
+             '    let mut at = u;\n', '    let mut at = Version(placement.version());\n'),
             ("a birth judges a deadline's custody at its version u, never at the map's head (SHARD-v2 R60 P1 §4 D-a)",
-             'placement.custody_judged(cell, at, u.0, at_u)', 'placement.custody_judged(cell, at, placement.version(), at_u)'),
+             'placement.custody_judged(cell, at.0, u.0, at_u)', 'placement.custody_judged(cell, at.0, placement.version(), at_u)'),
             ("at D′ a cell whose owner had not adopted its Place by C takes the giver's slots, the owner just below that Place (SHARD-v2 R60 P1 §4, owner's ruling)",
-             'Unadopted::Giver => at = place.checked_sub(1).ok_or_else(|| undeterminable_at(u))?,', 'Unadopted::Giver => return Err(undeterminable_at(u)),'),
+             'Unadopted::Giver => at = Version(place.checked_sub(1).ok_or_else(|| undeterminable_at(u))?),', 'Unadopted::Giver => return Err(undeterminable_at(u)),'),
             ("a fork refuses a cell whose owner had not adopted its Place at u, retryably (SHARD-v2 R60 P1 §4)",
              '            Unadopted::Refuse => {\n                let refused', '            Unadopted::Refuse if false => {\n                let refused'),
             ("at D′ a holder that cannot be determined is refused retryably, never guessed (SHARD-v2 R60 P1 §4, owner's ruling)",
@@ -13900,7 +13900,7 @@ class ShellTests(unittest.TestCase):
             ("a birth's holder reads the database that held its stream at u (SHARD-v2 R60 P1 §4)",
              'let database = placement.database_at(owner.shard, u.0).unwrap_or(home);', 'let database = placement.stream_of(owner.shard).map_or(home, |own| own.database());'),
             ("a birth's deadline holders at u take an unadopted owner's cells from its giver at D′ and refuse them at a fork (SHARD-v2 R60 P1 §4, owner's ruling)",
-             'Unadopted::Giver => work.push((a, b, place.checked_sub(1)', 'Unadopted::Giver => work.push((a, b, u.0.checked_sub(1)'),
+             'Unadopted::Giver => work.push((a, b, Version(place.checked_sub(1)', 'Unadopted::Giver => work.push((a, b, Version(u.0.checked_sub(1)'),
             ("a birth's deadline holders at u take an unadopted owner's cells from its giver at D′ and refuse them at a fork (SHARD-v2 R60 P1 §4, owner's ruling)",
              'match custody.place.filter(|_| !custody.adopted) {', 'match custody.place.filter(|_| false) {'),
             ("only a root at or below u proves an adoption at a birth's u (SHARD-v2 R60 P1 §4 D-a) (holders)",
@@ -15142,11 +15142,11 @@ class ShellTests(unittest.TestCase):
             ("an owner witnesses its fence only once its writer applied the erase, and after it read the committed mask (SHARD-v2 R52, R53)",
              "if self.applied_through() <= erased_at {", ("if false {",)),
             ("cell-owner evidence names the owner of the cell at the cut and the owner just below it, from the durable placement alone (SHARD-v2 R44, R52, R53)",
-             "let owner = placement.owner_at(cell, at)?.shard;", ("let owner = ShardId::HOME;",)),
+             "let owner = placement.owner_at(cell, at.0)?.shard;", ("let owner = ShardId::HOME;",)),
             ("cell-owner evidence names the owner of the cell at the cut and the owner just below it, from the durable placement alone (SHARD-v2 R44, R52, R53)",
              ".filter(|shard| *shard != owner)", ("",)),
             ("a kept event is authenticated against its ending record and the owner of the row's cell there before anything settles (SHARD-v2 R44)",
-             "if event.database != self.database || event.ended_at != self.at {", ("if event.database != self.database {",)),
+             "if event.database != self.database || Version(event.ended_at) != self.at {", ("if event.database != self.database {",)),
             ("a kept event names the owner the evidence names (SHARD-v2 R44)",
              "if event.owner != self.owner.0 {", ("if false {",)),
             ("an event another shard owns settles nothing here, and one the ledger holds settles nothing again (SHARD-v2 R44, R53)",
@@ -22355,7 +22355,7 @@ class ShellTests(unittest.TestCase):
         for law, original, mutants in (
             (coverage, "std::iter::once(ShardId::HOME).chain(placement.shards()).collect();", ("placement.shards().collect();",)),
             (coverage, "if shard == ShardId::HOME || !answer.cells.is_empty() {", ("if !answer.cells.is_empty() {", "if true {")),
-            (coverage, "require_tiling(placement, version.0, &CellRange::ALL, &owners)?;", ("let _ = &owners;",)),
+            (coverage, "require_tiling(placement, version, &CellRange::ALL, &owners)?;", ("let _ = &owners;",)),
             (certified, "certificate::verify(proof, self.database, version, &selection, &ReadKind::Coverage, &mut next)",
              ("certificate::verify(proof, self.database, version, &selection, &ReadKind::Pinned, &mut next)",)),
             (certified, 'None => Err(invalid("A placed due inventory requires a certificate")),', ("None => Ok(()),",)),
@@ -24705,8 +24705,8 @@ class ShellTests(unittest.TestCase):
              "Some(grouped) if grouped.expiry_folded => {",
              ("Some(grouped) if true => {",)),
             ("a counted row the mask finds expired transfers its count-only expiry fold once at its cell owner (SHARD-v2 R44)",
-             "meta = meta.settle_inherited_expiry(shard, at, time, row, TimedCut { basis: Cut::new(database, at), system_time: time }, floor)?;",
-             ("", "meta = meta.settle_inherited_expiry(shard, at, time, row, meta.head(), floor)?;")),
+             "meta = meta.settle_inherited_expiry(shard, at.0, time, row, TimedCut { basis: Cut::new(database, at.0), system_time: time }, floor)?;",
+             ("", "meta = meta.settle_inherited_expiry(shard, at.0, time, row, meta.head(), floor)?;")),
             ("the masked row's evidence carries each grouped projection's payload-free group, derived from the stored version under the table's birth coverage (SHARD-v2 R44)",
              "if let Some(group) = groups.group(&defined, projection, key, valid, stored, cells)? {",
              ("if let Some(group) = None::<rtdb_index::kept_total::KeptGroup> {",)),
@@ -24743,8 +24743,8 @@ class ShellTests(unittest.TestCase):
     def test_an_inherited_settlement_and_a_peer_predecessor_go_by_the_applying_version(self):
         for shell, law, original, mutants in (
             ("kept-settlement", "an inherited settlement is admitted at the mask's applying global coordinate, never at an idle owner's data head (SHARD-v2 V11, R70)",
-             "TimedCut { basis: Cut::new(self.database, self.at), system_time: time }",
-             ("TimedCut { basis: Cut::new(self.database, self.at.saturating_sub(1)), system_time: time }",)),
+             "TimedCut { basis: Cut::new(self.database, self.at.0), system_time: time }",
+             ("TimedCut { basis: Cut::new(self.database, self.at.0.saturating_sub(1)), system_time: time }",)),
             ("kept-settlement", "the settle-once ledger and the kept count name the coordinate the ending applies at (SHARD-v2 V11, R70)",
              "erasure.settled_events.insert(key, (at.system_time, at.basis.position()));",
              ("erasure.settled_events.insert(key, (next.head().system_time, next.head().basis.position()));",)),

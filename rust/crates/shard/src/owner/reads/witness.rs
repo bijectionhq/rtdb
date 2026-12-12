@@ -143,7 +143,7 @@ impl ShardReads {
     /// they own at its version, each by the placement map of its own pinned head ([`Answer::at_cut`]), judged against
     /// `owners_at` at the pinned cut, and together they must tile each place's cell space with no gap and no overlap.
     fn require_cut_tiles(&self, cut: &PinnedCut, places: &BTreeSet<Place>) -> Result<()> {
-        let at = cut.version().0;
+        let at = cut.version();
         let answers = cut.parts()
             .map(|part| Answer::at_cut(&self.placement, part.head().meta.shard_placement(), part.shard(), at))
             .collect::<Result<Vec<_>>>()?;

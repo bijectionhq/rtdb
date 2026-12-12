@@ -396,7 +396,7 @@ impl PinnedCut {
     /// retryably, rather than sum an answer the cut does not hold. An owner whose map stands above the cut answers from its trail.
     pub(crate) fn require_tiling(&self, reader: &ShardPlacement, place: Place) -> Result<()> {
         let Some(window) = place.cells() else { return Ok(()) };
-        let at = self.version().0;
+        let at = self.version();
         let answers = self.parts().map(|part| Answer::at_cut(reader, part.head().meta.shard_placement(), part.shard(), at))
             .collect::<Result<Vec<_>>>()?;
         require_tiling(reader, at, &window, &answers)

@@ -1180,7 +1180,7 @@ async fn a_sharded_inherited_mask_corrects_df_and_length_at_whole_and_split_plac
     }]);
     let mask = LineageMask { erases: vec![(DatabaseId([9; 16]), Version(7))], rows: Vec::new(), subjects };
     let fold = |head: &rtdb_fold_persisted::head::HeadState, shard| {
-        crate::owner::reads::text_sum::fold_lineage_mask(head, shard, at, &mask, head.meta.census_fold().clone()).unwrap()
+        crate::owner::reads::text_sum::fold_lineage_mask(head, shard, Version(at), &mask, head.meta.census_fold().clone()).unwrap()
     };
 
     let folded = fold(&one, ShardId(1));

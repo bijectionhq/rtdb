@@ -63,7 +63,7 @@ impl BirthDeadlines {
         }
         let at_u: Vec<ShardRoot> = roots.iter().filter(|root| root.frontier <= u).cloned().collect();
         let mut held: BTreeMap<ShardId, Vec<CellRange>> = BTreeMap::new();
-        let mut work = vec![(0u128, 1u128 << 64, u.0)];
+        let mut work = vec![(0u128, 1u128 << 64, u)];
         while let Some((start, end, at)) = work.pop() {
             for (from, to, shard) in owner_runs(placement, start, end, at).map_err(undetermined)? {
                 if shard == ShardId::HOME {
@@ -81,7 +81,7 @@ impl BirthDeadlines {
                                 .with_context("shard", custody.owner.shard.0.into()).with_context("place", place.into())
                                 .with_context("at", u.0.into())),
                             // The giver held these cells just below the `Place`: judged there, at `u`, by the same rule.
-                            Unadopted::Giver => work.push((a, b, place.checked_sub(1).ok_or_else(|| undeterminable_at(u))?)),
+                            Unadopted::Giver => work.push((a, b, Version(place.checked_sub(1).ok_or_else(|| undeterminable_at(u))?))),
                         },
                     }
                 }
@@ -116,10 +116,10 @@ impl BirthDeadlines {
 }
 
 /// The owners of the cells `[start, end)` at `at`, as maximal runs of one owner, home's included: the map's cells at `at` per shard.
-fn owner_runs(placement: &ShardPlacement, start: u128, end: u128, at: u64) -> Result<Vec<(u128, u128, ShardId)>> {
+fn owner_runs(placement: &ShardPlacement, start: u128, end: u128, at: Version) -> Result<Vec<(u128, u128, ShardId)>> {
     let mut runs = Vec::new();
     for shard in placement.shards().chain([ShardId::HOME]).collect::<BTreeSet<_>>() {
-        for range in placement.cells_of_at(shard, at)? {
+        for range in placement.cells_of_at(shard, at.0)? {
             let (from, to) = (u128::from(range.start).max(start), range.end_wide().min(end));
             if from < to {
                 runs.push((from, to, shard));
@@ -131,9 +131,9 @@ fn owner_runs(placement: &ShardPlacement, start: u128, end: u128, at: u64) -> Re
 
 /// `[from, to)` cut at every bound of a `Place` at or below `at`: within each piece every cell was moved by the same `Place`
 /// records, so the custody of its first cell is the custody of each.
-fn split_by_places(placement: &ShardPlacement, from: u128, to: u128, at: u64) -> Vec<(u128, u128)> {
+fn split_by_places(placement: &ShardPlacement, from: u128, to: u128, at: Version) -> Vec<(u128, u128)> {
     let mut bounds: BTreeSet<u128> = BTreeSet::from([from, to]);
-    for change in placement.changes(0, at) {
+    for change in placement.changes(0, at.0) {
         for (start, end) in change.places.iter().filter_map(|range| range.bounds()) {
             bounds.extend([u128::from(start), end].into_iter().filter(|bound| from < *bound && *bound < to));
         }

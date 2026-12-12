@@ -225,11 +225,11 @@ async fn cell_owner_evidence_names_the_owner_and_predecessor_at_the_erase_cut() 
         .await.unwrap();
     let placement = database.home.placement();
     let moved = Place::At([0x90, 0, 0, 0]).anchor_cell();
-    let at = crate::CellOwnerEvidence::at_cut(&placement, [1; 16], moved, handoff.place.0).unwrap();
+    let at = crate::CellOwnerEvidence::at_cut(&placement, [1; 16], moved, handoff.place).unwrap();
     assert_eq!((at.owner, at.predecessor), (ShardId(3), Some(ShardId(2))), "the receiver owns the moved cell at the Place, its giver just below");
-    let below = crate::CellOwnerEvidence::at_cut(&placement, [1; 16], moved, handoff.place.0 - 1).unwrap();
+    let below = crate::CellOwnerEvidence::at_cut(&placement, [1; 16], moved, Version(handoff.place.0 - 1)).unwrap();
     assert_eq!((below.owner, below.predecessor), (ShardId(2), None), "below the Place the giver is the retained owner");
-    let home_cell = crate::CellOwnerEvidence::at_cut(&placement, [1; 16], rtdb_value::cell::Cell::Home, handoff.place.0).unwrap();
+    let home_cell = crate::CellOwnerEvidence::at_cut(&placement, [1; 16], rtdb_value::cell::Cell::Home, handoff.place).unwrap();
     assert_eq!((home_cell.owner, home_cell.predecessor), (ShardId::HOME, None), "home owns Cell::Home at every cut");
 }
 
@@ -244,7 +244,7 @@ async fn an_inherited_kept_event_settles_once_and_only_at_the_owner_of_its_cell(
     let table = placed().table_ref();
     let meta = two.head().meta.clone();
     let generation = meta.table(&table).expect("the placed table is defined").generation;
-    let evidence = CellOwnerEvidence { database: [1; 16], at: 9, owner: ShardId(2), predecessor: Some(ShardId(1)) };
+    let evidence = CellOwnerEvidence { database: [1; 16], at: Version(9), owner: ShardId(2), predecessor: Some(ShardId(1)) };
     let ended = KeptEvent {
         database: [1; 16], ended_at: 9, owner: 2, table, generation, projection: [7; 32], place: b"eu".to_vec(), row: [5; 16],
         version: (100, 8, 3), deadline: None,

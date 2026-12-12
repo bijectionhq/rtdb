@@ -106,7 +106,7 @@
         "rust/crates/shard/src/placement/custody.rs"
       ],
       "require": {
-        "the owners of a census tile every cell of the database, each named by its own pinned map (R77, SHARD-v2 R57 §4)": "let\\s*answers\\s*=\\s*owners\\.map\\(\\|\\(shard,\\s*head\\)\\|\\s*Answer::at_cut\\(placement,\\s*head\\.meta\\.shard_placement\\(\\),\\s*shard,\\s*at\\.0\\)\\)\\s*\\.collect::<Result<Vec<_>>>\\(\\)\\?;\\s*require_tiling\\(placement,\\s*at\\.0,\\s*\\&CellRange::ALL,\\s*\\&answers\\)"
+        "the owners of a census tile every cell of the database, each named by its own pinned map (R77, SHARD-v2 R57 §4)": "let\\s*answers\\s*=\\s*owners\\.map\\(\\|\\(shard,\\s*head\\)\\|\\s*Answer::at_cut\\(placement,\\s*head\\.meta\\.shard_placement\\(\\),\\s*shard,\\s*at\\)\\)\\s*\\.collect::<Result<Vec<_>>>\\(\\)\\?;\\s*require_tiling\\(placement,\\s*at,\\s*\\&CellRange::ALL,\\s*\\&answers\\)"
       }
     },
     {

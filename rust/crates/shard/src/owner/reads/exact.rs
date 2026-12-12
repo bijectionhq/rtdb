@@ -161,8 +161,8 @@ async fn fold_global(state: &mut TransactState, buffers: &Arc<BufferPool>, globa
                     .decode()?;
                 let head = state.head();
                 let census = head.load_lineage_mask_census(&snapshot.entries, own).await?;
-                let folded = crate::owner::reads::text_sum::fold_lineage_mask(head, own, global.version.0, &mask, census)?;
-                state.rebase(crate::kept_owner::settle_masked_rows(folded, own, global.version.0, &mask.rows)?)?;
+                let folded = crate::owner::reads::text_sum::fold_lineage_mask(head, own, global.version, &mask, census)?;
+                state.rebase(crate::kept_owner::settle_masked_rows(folded, own, global.version, &mask.rows)?)?;
             }
             // SHARD-v2 A13: a history floor raise folds at home's version, as the live shard folds it.
             <rtdb_fold_persisted::sections::HistoryFloorRaised as Schema>::NAME => {

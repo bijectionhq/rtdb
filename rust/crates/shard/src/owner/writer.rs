@@ -1392,8 +1392,8 @@ impl ShardWriter {
                     let census = head.load_lineage_mask_census(&snapshot.entries, self.shard).await?;
                     // The mask's erases, then this owner's text sources the record's rows name retired from what it holds, once
                     // (SHARD-v2 R57 §3.1, R51), then the kept counts of its counted rows (R44).
-                    let folded = crate::owner::reads::text_sum::fold_lineage_mask(head, self.shard, global.version.0, &mask, census)?;
-                    self.rebase(crate::kept_owner::settle_masked_rows(folded, self.shard, global.version.0, &mask.rows)?)?;
+                    let folded = crate::owner::reads::text_sum::fold_lineage_mask(head, self.shard, global.version, &mask, census)?;
+                    self.rebase(crate::kept_owner::settle_masked_rows(folded, self.shard, global.version, &mask.rows)?)?;
                 }
                 // SHARD-v2 A13, A21: a history floor raise folds at home's version `vg`, raising this shard's read floor
                 // before any later version; the shard acknowledges it through its next `forwarded` call.

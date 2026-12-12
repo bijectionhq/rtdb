@@ -59,12 +59,12 @@ impl OwnerCoverage {
         let shards: BTreeSet<ShardId> = std::iter::once(ShardId::HOME).chain(placement.shards()).collect();
         let mut owners = Vec::with_capacity(shards.len());
         for shard in shards {
-            let answer = Answer::named_by(placement, shard, version.0)?;
+            let answer = Answer::named_by(placement, shard, version)?;
             if shard == ShardId::HOME || !answer.cells.is_empty() {
                 owners.push(answer);
             }
         }
-        require_tiling(placement, version.0, &CellRange::ALL, &owners)?;
+        require_tiling(placement, version, &CellRange::ALL, &owners)?;
         Ok(Self { version, owners })
     }
 

@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use rtdb_fold_persisted::history::{DbHead, HistoryCorrection, ShardPlacement, TextSamplePublished};
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_index::{section::SectionKey, text::epochs::{PartitionDelta, TextLabel, sum_partials}};
-use rtdb_value::{coord::TimedCut, error::{Anomaly, Result}, id::Place};
+use rtdb_value::{coord::{TimedCut, Version}, error::{Anomaly, Result}, id::Place};
 
 use super::pinned::PinnedCut;
 
@@ -23,12 +23,12 @@ use super::pinned::PinnedCut;
 /// owner), so the live shard writer and an exact replay fold the same head, and a partial's subtraction is owed to the place's
 /// anchor as the signed correction of an erase is. A record that names no row folds as before.
 pub fn fold_lineage_mask(
-    head: &rtdb_fold_persisted::head::HeadState, shard: ShardId, at: u64, mask: &rtdb_fold_persisted::sections::LineageMask,
+    head: &rtdb_fold_persisted::head::HeadState, shard: ShardId, at: Version, mask: &rtdb_fold_persisted::sections::LineageMask,
     census: rtdb_fold_persisted::census::CensusFold,
 ) -> Result<rtdb_fold_persisted::head::HeadState> {
     let erases: Vec<([u8; 16], u64)> = mask.erases.iter().map(|(id, pos)| (id.0, pos.0)).collect();
     let floor = head.catalog().fold().read_floor();
-    let meta = head.meta.with_masked_text(shard.0, rtdb_value::coord::Version(at), &erases, &mask.subjects, floor)?;
+    let meta = head.meta.with_masked_text(shard.0, at, &erases, &mask.subjects, floor)?;
     Ok(head.clone().with_meta(std::sync::Arc::new(meta.with_census_fold(census))))
 }
 

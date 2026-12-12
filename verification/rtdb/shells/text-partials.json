@@ -207,7 +207,7 @@
         "rust/crates/shard/src/owner/reads/text_sum.rs"
       ],
       "require": {
-        "an owner folds an inherited mask through the text sources it holds, then its census, once (SHARD-v2 R57 \u00a73.1, R51)": "head\\.meta\\.with_masked_text\\(shard\\.0, rtdb_value::coord::Version\\(at\\), &erases, &mask\\.subjects, floor\\)\\?;\\s*Ok\\(head\\.clone\\(\\)\\.with_meta\\(std::sync::Arc::new\\(meta\\.with_census_fold\\(census\\)\\)\\)\\)"
+        "an owner folds an inherited mask through the text sources it holds, then its census, once (SHARD-v2 R57 \u00a73.1, R51)": "head\\.meta\\.with_masked_text\\(shard\\.0, at, &erases, &mask\\.subjects, floor\\)\\?;\\s*Ok\\(head\\.clone\\(\\)\\.with_meta\\(std::sync::Arc::new\\(meta\\.with_census_fold\\(census\\)\\)\\)\\)"
       }
     },
     {
@@ -255,7 +255,7 @@
         "rust/crates/shard/src/owner/writer.rs"
       ],
       "require": {
-        "a shard folds an inherited mask's text subjects live through the one owner path (SHARD-v2 R57 \u00a73.1, R51)": "crate::owner::reads::text_sum::fold_lineage_mask\\(head, self\\.shard, global\\.version\\.0, &mask, census\\)\\?"
+        "a shard folds an inherited mask's text subjects live through the one owner path (SHARD-v2 R57 \u00a73.1, R51)": "crate::owner::reads::text_sum::fold_lineage_mask\\(head, self\\.shard, global\\.version, &mask, census\\)\\?"
       }
     },
     {
@@ -263,7 +263,7 @@
         "rust/crates/shard/src/owner/reads/exact.rs"
       ],
       "require": {
-        "an exact replay folds an inherited mask's text subjects as the live fold does (SHARD-v2 R57 \u00a73.1, R51)": "crate::owner::reads::text_sum::fold_lineage_mask\\(head, own, global\\.version\\.0, &mask, census\\)\\?"
+        "an exact replay folds an inherited mask's text subjects as the live fold does (SHARD-v2 R57 \u00a73.1, R51)": "crate::owner::reads::text_sum::fold_lineage_mask\\(head, own, global\\.version, &mask, census\\)\\?"
       }
     },
     {

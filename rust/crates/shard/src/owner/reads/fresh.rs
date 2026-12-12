@@ -616,7 +616,7 @@ pub fn deadline_owner_in_at(
     cell: rtdb_value::cell::Cell, u: Version, unadopted: Unadopted,
 ) -> Result<DeadlineOwner> {
     let at_u: Vec<rtdb_fold_persisted::catalog::ShardRoot> = roots.iter().filter(|root| root.frontier <= u).cloned().collect();
-    let mut at = u.0;
+    let mut at = u;
     loop {
         let custody = birth_custody(placement, cell, at, u, &at_u, unadopted)?;
         let owner = custody.owner;
@@ -631,7 +631,7 @@ pub fn deadline_owner_in_at(
                 return Err(refused.with_context("shard", owner.shard.0.into()).with_context("place", place.into()).with_context("at", u.0.into()));
             }
             // The giver held the cell just below the `Place`; its own custody is judged at `u` by the same rule.
-            Unadopted::Giver => at = place.checked_sub(1).ok_or_else(|| undeterminable_at(u))?,
+            Unadopted::Giver => at = Version(place.checked_sub(1).ok_or_else(|| undeterminable_at(u))?),
         }
     }
 }
@@ -643,10 +643,10 @@ pub fn deadline_owner_in_at(
 /// a root holds no trail), whose adoption only a root of the owner's own at or below `u` above that floor proves. A fork keeps
 /// the custody's own verdict.
 pub(crate) fn birth_custody(
-    placement: &rtdb_fold_persisted::history::ShardPlacement, cell: rtdb_value::cell::Cell, at: u64, u: Version,
+    placement: &rtdb_fold_persisted::history::ShardPlacement, cell: rtdb_value::cell::Cell, at: Version, u: Version,
     at_u: &[rtdb_fold_persisted::catalog::ShardRoot], unadopted: Unadopted,
 ) -> Result<rtdb_fold_persisted::history::Custody> {
-    let custody = placement.custody_judged(cell, at, u.0, at_u).map_err(|error| undeterminable(error, unadopted, u))?;
+    let custody = placement.custody_judged(cell, at.0, u.0, at_u).map_err(|error| undeterminable(error, unadopted, u))?;
     if unadopted == Unadopted::Giver && custody.owner.shard != ShardId::HOME && custody.place.is_none() {
         let floor = placement.trail_floor();
         if !at_u.iter().any(|root| root.shard == custody.owner.shard && root.frontier.0 > floor) {

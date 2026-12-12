@@ -126,7 +126,7 @@
         "rust/crates/shard/src/owner/writer.rs"
       ],
       "require": {
-        "a shard folding a lineage mask record settles the rows it carries through the settle-once ledger (SHARD-v2 R44)": "settle_masked_rows\\(folded,\\s*self\\.shard,\\s*global\\.version\\.0,\\s*\\&mask\\.rows\\)\\?"
+        "a shard folding a lineage mask record settles the rows it carries through the settle-once ledger (SHARD-v2 R44)": "settle_masked_rows\\(folded,\\s*self\\.shard,\\s*global\\.version,\\s*\\&mask\\.rows\\)\\?"
       }
     },
     {
@@ -134,7 +134,7 @@
         "rust/crates/shard/src/owner/reads/exact.rs"
       ],
       "require": {
-        "an exact replay of a lineage mask record settles the rows it carries as the live fold does (SHARD-v2 R44)": "settle_masked_rows\\(folded,\\s*own,\\s*global\\.version\\.0,\\s*\\&mask\\.rows\\)\\?"
+        "an exact replay of a lineage mask record settles the rows it carries as the live fold does (SHARD-v2 R44)": "settle_masked_rows\\(folded,\\s*own,\\s*global\\.version,\\s*\\&mask\\.rows\\)\\?"
       }
     },
     {
@@ -163,7 +163,7 @@
         "an inherited mask's rows settle only at the owner of their cell at the record's cut (SHARD-v2 R44, R57 §2)": "if shard != evidence\\.owner \\{\\s*continue;\\s*\\}",
         "an inherited mask's grouped row settles its payload-free group into the owner's erase residue only while unexpired, authenticated first (SHARD-v2 R44)": "Some\\(grouped\\) if event\\.unexpired_at\\(time\\.0\\) => \\{\\s*evidence\\.authenticates_at\\(&event, time\\)\\?;\\s*meta = meta\\.settle_erased_contribution_at\\(&event, &grouped\\.group\\.contribution\\(\\*projection, false\\), evidence\\.applying\\(time\\), floor\\)\\?;",
         "a grouped row the mask finds expired transfers its group to the expiry residue, only of an expiry-folding total (SHARD-v2 R44)": "Some\\(grouped\\) if grouped\\.expiry_folded => \\{\\s*evidence\\.authenticates\\(&event\\)\\?;\\s*meta = meta\\.settle_expiry_contribution_at\\(\\s*&event, &grouped\\.group\\.contribution\\(\\*projection, true\\), time, evidence\\.applying\\(time\\), floor,\\s*\\)\\?;",
-        "a counted row the mask finds expired transfers its count-only expiry fold once at its cell owner (SHARD-v2 R44)": "meta = meta\\.settle_inherited_expiry\\(shard, at, time, row, TimedCut \\{ basis: Cut::new\\(database, at\\), system_time: time \\}, floor\\)\\?;"
+        "a counted row the mask finds expired transfers its count-only expiry fold once at its cell owner (SHARD-v2 R44)": "meta = meta\\.settle_inherited_expiry\\(shard, at\\.0, time, row, TimedCut \\{ basis: Cut::new\\(database, at\\.0\\), system_time: time \\}, floor\\)\\?;"
       }
     },
     {
@@ -220,7 +220,7 @@
         "rust/crates/shard/src/placement/cell_owner.rs"
       ],
       "require": {
-        "an inherited settlement is admitted at the mask's applying global coordinate, never at an idle owner's data head (SHARD-v2 V11, R70)": "pub fn applying\\(&self, time: Timestamp\\) -> TimedCut \\{\\s*TimedCut \\{ basis: Cut::new\\(self\\.database, self\\.at\\), system_time: time \\}\\s*\\}"
+        "an inherited settlement is admitted at the mask's applying global coordinate, never at an idle owner's data head (SHARD-v2 V11, R70)": "pub fn applying\\(&self, time: Timestamp\\) -> TimedCut \\{\\s*TimedCut \\{ basis: Cut::new\\(self\\.database, self\\.at\\.0\\), system_time: time \\}\\s*\\}"
       }
     },
     {

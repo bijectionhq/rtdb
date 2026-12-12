@@ -59,9 +59,9 @@ pub fn historical_owners<'a>(
 pub(crate) fn certify_inventory<'a>(
     placement: &ShardPlacement, owners: impl Iterator<Item = (ShardId, &'a HeadState)>, at: Version,
 ) -> Result<()> {
-    let answers = owners.map(|(shard, head)| Answer::at_cut(placement, head.meta.shard_placement(), shard, at.0))
+    let answers = owners.map(|(shard, head)| Answer::at_cut(placement, head.meta.shard_placement(), shard, at))
         .collect::<Result<Vec<_>>>()?;
-    require_tiling(placement, at.0, &CellRange::ALL, &answers)
+    require_tiling(placement, at, &CellRange::ALL, &answers)
 }
 
 /// The owner at `at` of the cell of the row an occupancy posting asserts: its iid's cell for a table placed by cell, home's

@@ -673,9 +673,9 @@ async fn resolve_keys_across(
                     } else {
                         foreign.get(shard).map(|(state, _)| state.head().meta.shard_placement()).ok_or_else(|| not_running(*shard))?
                     };
-                    answers.push(crate::placement::tiling::Answer::named_by(named, *shard, peers.before.0)?);
+                    answers.push(crate::placement::tiling::Answer::named_by(named, *shard, peers.before)?);
                 }
-                crate::placement::tiling::require_tiling(head.meta.shard_placement(), peers.before.0, &rtdb_value::cell::CellRange::ALL, &answers)?;
+                crate::placement::tiling::require_tiling(head.meta.shard_placement(), peers.before, &rtdb_value::cell::CellRange::ALL, &answers)?;
             }
             round
         } else {

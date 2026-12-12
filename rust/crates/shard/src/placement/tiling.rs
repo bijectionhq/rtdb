@@ -15,7 +15,7 @@
 
 use rtdb_fold_persisted::history::ShardPlacement;
 use rtdb_format::log_record::shard::ShardId;
-use rtdb_value::{cell::{CellRange, Tiling}, error::{Anomaly, Result}};
+use rtdb_value::{cell::{CellRange, Tiling}, coord::Version, error::{Anomaly, Result}};
 
 /// The cell ranges one owner's signed answer names.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -26,19 +26,19 @@ pub struct Answer {
 
 impl Answer {
     /// What `shard` names for itself at the cut `at` by its own placement map: every cell it owns by that map.
-    pub fn named_by(own: &ShardPlacement, shard: ShardId, at: u64) -> Result<Self> {
-        Ok(Self { shard, cells: own.cells_of_at(shard, at)? })
+    pub fn named_by(own: &ShardPlacement, shard: ShardId, at: Version) -> Result<Self> {
+        Ok(Self { shard, cells: own.cells_of_at(shard, at.0)? })
     }
 }
 
 /// Refuses, retryably, answers that do not tile `window` exactly at the pinned cut `at`, judged against `placement` (the
 /// reader's own map): each owner must name exactly the cells of `window` it owns at `at`, and the named ranges together must
 /// cover `window` once.
-pub(crate) fn require_tiling(placement: &ShardPlacement, at: u64, window: &CellRange, answers: &[Answer]) -> Result<()> {
+pub(crate) fn require_tiling(placement: &ShardPlacement, at: Version, window: &CellRange, answers: &[Answer]) -> Result<()> {
     let mut named = Vec::new();
     for answer in answers {
         let clip = |ranges: &[CellRange]| ranges.iter().filter_map(|range| range.intersect(window)).collect::<Vec<_>>();
-        let expected = CellRange::coalesce(clip(&placement.cells_of_at(answer.shard, at)?));
+        let expected = CellRange::coalesce(clip(&placement.cells_of_at(answer.shard, at.0)?));
         let claimed = clip(&answer.cells);
         if CellRange::coalesce(claimed.clone()) != expected {
             return Err(incomplete("An owner's answer names cells other than the ones it owns at the cut", Some(answer.shard)));
@@ -56,10 +56,10 @@ impl Answer {
     /// What `shard` names at the pinned cut `at` by `own`, the placement map of its own pinned head: refused
     /// [`INCOMPLETE`](rtdb_writer::errors::INCOMPLETE), retryably, where `own` has not folded a `Place` that the reader's map
     /// `reader` holds at or below `at`. The reader's map never stands in for the owner's.
-    pub fn at_cut(reader: &ShardPlacement, own: &ShardPlacement, shard: ShardId, at: u64) -> Result<Self> {
-        if own.version() < at && reader.placed_between(own.version(), at) {
+    pub fn at_cut(reader: &ShardPlacement, own: &ShardPlacement, shard: ShardId, at: Version) -> Result<Self> {
+        if Version(own.version()) < at && reader.placed_between(own.version(), at.0) {
             return Err(incomplete("An owner's head has not folded a Place at or below the read's cut", Some(shard))
-                .with_context("folded", own.version().into()).with_context("cut", at.into()));
+                .with_context("folded", own.version().into()).with_context("cut", at.0.into()));
         }
         Self::named_by(own, shard, at)
     }
@@ -90,48 +90,48 @@ mod tests {
         }, 10).unwrap()
     }
 
-    fn answers(placement: &ShardPlacement, at: u64, shards: &[u32]) -> Vec<Answer> {
+    fn answers(placement: &ShardPlacement, at: Version, shards: &[u32]) -> Vec<Answer> {
         shards.iter().map(|shard| Answer::named_by(placement, ShardId(*shard), at).unwrap()).collect()
     }
 
     #[test]
     fn home_s_gap_ranges_and_the_owners_ranges_tile_every_cell() {
         let placement = placement();
-        let home = Answer::named_by(&placement, ShardId::HOME, 10).unwrap();
+        let home = Answer::named_by(&placement, ShardId::HOME, Version(10)).unwrap();
         assert_eq!(home.cells, vec![cells(0, Some(3 << 32 | 0x8000_0000)), cells(5 << 32, None)], "home names the gaps around the owner's range");
-        assert_eq!(require_tiling(&placement, 10, &CellRange::ALL, &answers(&placement, 10, &[0, 1])), Ok(()));
+        assert_eq!(require_tiling(&placement, Version(10), &CellRange::ALL, &answers(&placement, Version(10), &[0, 1])), Ok(()));
     }
 
     #[test]
     fn a_place_s_owners_tile_its_cell_space_and_an_owner_outside_it_names_nothing_inside() {
         let placement = placement();
         let window = Place::At([0, 0, 0, 3]).cells().unwrap();
-        assert_eq!(require_tiling(&placement, 10, &window, &answers(&placement, 10, &[0, 1])), Ok(()));
+        assert_eq!(require_tiling(&placement, Version(10), &window, &answers(&placement, Version(10), &[0, 1])), Ok(()));
         let untouched = Place::At([0, 0, 0, 9]).cells().unwrap();
-        assert_eq!(require_tiling(&placement, 10, &untouched, &answers(&placement, 10, &[0])), Ok(()), "a place of one owner is tiled by it alone");
+        assert_eq!(require_tiling(&placement, Version(10), &untouched, &answers(&placement, Version(10), &[0])), Ok(()), "a place of one owner is tiled by it alone");
     }
 
     #[test]
     fn a_missing_owner_leaves_a_gap_and_the_read_refuses_incomplete() {
         let placement = placement();
         let window = Place::At([0, 0, 0, 3]).cells().unwrap();
-        let refused = require_tiling(&placement, 10, &window, &answers(&placement, 10, &[0])).unwrap_err();
+        let refused = require_tiling(&placement, Version(10), &window, &answers(&placement, Version(10), &[0])).unwrap_err();
         assert_eq!(refused.code, rtdb_writer::errors::INCOMPLETE);
-        let refused = require_tiling(&placement, 10, &CellRange::ALL, &answers(&placement, 10, &[1])).unwrap_err();
+        let refused = require_tiling(&placement, Version(10), &CellRange::ALL, &answers(&placement, Version(10), &[1])).unwrap_err();
         assert_eq!(refused.code, rtdb_writer::errors::INCOMPLETE, "home's gaps are missing: no owner answered for them");
-        assert_eq!(require_tiling(&placement, 10, &CellRange::ALL, &[]).unwrap_err().code, rtdb_writer::errors::INCOMPLETE, "no answer covers nothing");
+        assert_eq!(require_tiling(&placement, Version(10), &CellRange::ALL, &[]).unwrap_err().code, rtdb_writer::errors::INCOMPLETE, "no answer covers nothing");
     }
 
     #[test]
     fn two_owners_naming_one_cell_overlap_and_an_owner_naming_cells_it_does_not_own_is_refused() {
         let placement = placement();
         let window = Place::At([0, 0, 0, 3]).cells().unwrap();
-        let mut overlapping = answers(&placement, 10, &[0, 1]);
-        overlapping.extend(answers(&placement, 10, &[1]));
-        assert_eq!(require_tiling(&placement, 10, &window, &overlapping).unwrap_err().code, rtdb_writer::errors::INCOMPLETE);
-        let mut stretched = answers(&placement, 10, &[0, 1]);
+        let mut overlapping = answers(&placement, Version(10), &[0, 1]);
+        overlapping.extend(answers(&placement, Version(10), &[1]));
+        assert_eq!(require_tiling(&placement, Version(10), &window, &overlapping).unwrap_err().code, rtdb_writer::errors::INCOMPLETE);
+        let mut stretched = answers(&placement, Version(10), &[0, 1]);
         stretched[0].cells = vec![cells(0, None)];
-        assert_eq!(require_tiling(&placement, 10, &window, &stretched).unwrap_err().code, rtdb_writer::errors::INCOMPLETE,
+        assert_eq!(require_tiling(&placement, Version(10), &window, &stretched).unwrap_err().code, rtdb_writer::errors::INCOMPLETE,
             "home names cells the owner holds");
     }
 
@@ -139,12 +139,12 @@ mod tests {
     fn the_check_is_judged_at_the_pinned_cut_and_refuses_a_cut_below_the_trail_floor() {
         let placement = placement();
         // Before the Place at version 10, home owned everything: an owner that already names its range answers for the future.
-        let early = answers(&placement, 10, &[0, 1]);
-        assert_eq!(require_tiling(&placement, 9, &CellRange::ALL, &early).unwrap_err().code, rtdb_writer::errors::INCOMPLETE,
+        let early = answers(&placement, Version(10), &[0, 1]);
+        assert_eq!(require_tiling(&placement, Version(9), &CellRange::ALL, &early).unwrap_err().code, rtdb_writer::errors::INCOMPLETE,
             "owners that name the map of version 10 do not tile the map at 9");
-        assert_eq!(require_tiling(&placement, 9, &CellRange::ALL, &answers(&placement, 9, &[0])), Ok(()));
+        assert_eq!(require_tiling(&placement, Version(9), &CellRange::ALL, &answers(&placement, Version(9), &[0])), Ok(()));
         let restored = <ShardPlacement as Schema>::try_decode(&<ShardPlacement as Schema>::encode(&placement).unwrap()).unwrap();
-        assert_eq!(require_tiling(&restored, 9, &CellRange::ALL, &early).unwrap_err().code, rtdb_fold_persisted::errors::PLACEMENT_TRIMMED,
+        assert_eq!(require_tiling(&restored, Version(9), &CellRange::ALL, &early).unwrap_err().code, rtdb_fold_persisted::errors::PLACEMENT_TRIMMED,
             "a cut below the version a restored map stands at is refused PLACEMENT_TRIMMED");
     }
 
@@ -161,12 +161,12 @@ mod tests {
         let behind = placement();
         let reader = split_again(&behind);
         let window = Place::At([0, 0, 0, 4]).cells().unwrap();
-        let refused = Answer::at_cut(&reader, &behind, ShardId(1), 20).unwrap_err();
+        let refused = Answer::at_cut(&reader, &behind, ShardId(1), Version(20)).unwrap_err();
         assert_eq!(refused.code, rtdb_writer::errors::INCOMPLETE, "the giver's head has not folded the Place at 20");
-        let below = Answer::at_cut(&reader, &behind, ShardId(1), 19).unwrap();
-        assert_eq!(below, Answer::named_by(&behind, ShardId(1), 19).unwrap(), "below the Place its own map is the cut's");
-        let answers = [Answer::at_cut(&reader, &reader, ShardId::HOME, 20).unwrap(), Answer::at_cut(&reader, &reader, ShardId(1), 20).unwrap()];
-        assert_eq!(require_tiling(&reader, 20, &window, &answers), Ok(()), "owners that folded the Place tile the split place");
+        let below = Answer::at_cut(&reader, &behind, ShardId(1), Version(19)).unwrap();
+        assert_eq!(below, Answer::named_by(&behind, ShardId(1), Version(19)).unwrap(), "below the Place its own map is the cut's");
+        let answers = [Answer::at_cut(&reader, &reader, ShardId::HOME, Version(20)).unwrap(), Answer::at_cut(&reader, &reader, ShardId(1), Version(20)).unwrap()];
+        assert_eq!(require_tiling(&reader, Version(20), &window, &answers), Ok(()), "owners that folded the Place tile the split place");
     }
 
     #[test]
@@ -174,8 +174,8 @@ mod tests {
         // A witness over place 4 split between shard 1 and home at 20 whose parts came from shard 1 alone.
         let reader = split_again(&placement());
         let window = Place::At([0, 0, 0, 4]).cells().unwrap();
-        let parts = [Answer::at_cut(&reader, &reader, ShardId(1), 20).unwrap()];
-        let refused = require_tiling(&reader, 20, &window, &parts).unwrap_err();
+        let parts = [Answer::at_cut(&reader, &reader, ShardId(1), Version(20)).unwrap()];
+        let refused = require_tiling(&reader, Version(20), &window, &parts).unwrap_err();
         assert_eq!(refused.code, rtdb_writer::errors::INCOMPLETE);
         assert!(refused.message.as_deref().is_some_and(|message| message.contains("no owner answered")), "the refusal names the gap: {refused:?}");
     }
