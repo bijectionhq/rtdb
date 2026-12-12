@@ -2307,3 +2307,4 @@ verification/tla/XactFenceOrderBarWitness.cfg	-	tla	keep	r-shard-xact	An erasure
 verification/tla/XactFenceOrderReopenWithoutIntent.cfg	-	tla	keep	r-shard-xact	The Home-hosted reopen persists its barrier before Place (IntentPrecedesPlace)	design	active
 verification/tla/XactFenceOrderRestFirst.cfg	-	tla	keep	r-shard-xact	The local placement failover bars its target before rest (IntentPrecedesRest)	design	active
 verification/tla/XactFenceOrderSealFirst.cfg	-	tla	keep	r-shard-xact	The independent placement failover bars its target before takeover (IntentPrecedesSeal)	design	active
+verification/tla/XactOwnerLossSealReadFenceAsLoss.cfg	-	tla	keep	r-shard-xact	Resume reads only the named successor of a checked Keeper loss (ReadOnlySealedSuccessor)	design	active

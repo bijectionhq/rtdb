@@ -1,21 +1,22 @@
 ---- MODULE XactOwnerLossSeal ----
 CONSTANT Mutation
-VARIABLES head, answered
-vars == <<head, answered>>
+VARIABLES head, answered, readBack
+vars == <<head, answered, readBack>>
 
 Init ==
     /\ head = "Open"
     /\ ~answered
+    /\ readBack = "Unread"
 
 InstallFence ==
     /\ head = "Open"
     /\ head' = "Fenced"
-    /\ UNCHANGED answered
+    /\ UNCHANGED <<answered, readBack>>
 
 LostSeal ==
     /\ head = "Open"
     /\ head' \in {"NamedLoss", "OtherLoss"}
-    /\ UNCHANGED answered
+    /\ UNCHANGED <<answered, readBack>>
 
 Reconcile ==
     /\ ~answered
@@ -23,8 +24,17 @@ Reconcile ==
         \/ (Mutation = "AcceptOtherSuccessor" /\ head = "OtherLoss")
         \/ (Mutation = "InferFromFence" /\ head = "Fenced"))
     /\ answered' = TRUE
-    /\ UNCHANGED head
+    /\ UNCHANGED <<head, readBack>>
 
-Spec == Init /\ [][InstallFence \/ LostSeal \/ Reconcile]_vars
+ReadSealedLoss ==
+    /\ readBack = "Unread"
+    /\ readBack' =
+        CASE head \in {"NamedLoss", "OtherLoss"} -> head
+          [] head = "Fenced" /\ Mutation = "ReadFenceAsLoss" -> "NamedLoss"
+          [] OTHER -> "NoLoss"
+    /\ UNCHANGED <<head, answered>>
+
+Spec == Init /\ [][InstallFence \/ LostSeal \/ Reconcile \/ ReadSealedLoss]_vars
 AnswerOnlyNamedLoss == answered => head = "NamedLoss"
+ReadOnlySealedSuccessor == readBack \in {"NamedLoss", "OtherLoss"} => readBack = head
 ====

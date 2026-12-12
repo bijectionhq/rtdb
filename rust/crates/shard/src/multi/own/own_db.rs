@@ -556,6 +556,12 @@ impl ShardDatabases for LogShardDatabases {
         reference(self.store.as_ref(), custodian, referred).await
     }
 
+    async fn sealed_loss_successor(&self, database: Uuid) -> Result<Option<Uuid>> {
+        let log = self.log_of(database).await?;
+        let observed = log.head().await.map_err(log_anomaly)?;
+        checked_owner_loss(&log, &observed.value).map(|seal| seal.map(LostEnd::successor))
+    }
+
     async fn declare_lost(&self, lost: Uuid, successor: Uuid, evidence: logkeeper_contract::LossEvidence) -> Result<()> {
         let log = self.log_of(lost).await?;
         let current = log.head().await.map_err(log_anomaly)?;
@@ -844,6 +850,7 @@ mod tests {
         let log = databases.log_of(owner).await.unwrap();
         let head = log.head().await.unwrap();
         assert!(checked_owner_loss(&log, &head.value).unwrap().is_none());
+        assert_eq!(databases.sealed_loss_successor(owner).await.unwrap(), None);
         let evidence = logkeeper_contract::LossEvidence {
             keepers: vec![logkeeper_contract::KeeperId(1), logkeeper_contract::KeeperId(2)],
             statement: bytes::Bytes::from_static(b"the old quorum is unavailable"),
@@ -853,6 +860,7 @@ mod tests {
 
         let head = log.head().await.unwrap();
         assert_eq!(checked_owner_loss(&log, &head.value).unwrap().unwrap().successor(), successor);
+        assert_eq!(databases.sealed_loss_successor(owner).await.unwrap(), Some(successor));
         databases.declare_lost(owner, successor, evidence.clone()).await.unwrap();
         assert_eq!(databases.declare_lost(owner, Uuid::from_u128(20), evidence).await.unwrap_err().code, ended().code);
         assert_eq!(log.head().await.unwrap().version, head.version);

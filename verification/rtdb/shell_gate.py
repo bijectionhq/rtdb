@@ -27782,6 +27782,13 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 
+    def test_r87_owner_loss_resume_reads_the_checked_successor(self):
+        self.check_rejected_replacements(
+            "loss-seal-requires-checked-head", "Resume reads the named successor only from the checked physical head",
+            "checked_owner_loss(&log, &observed.value).map(|seal| seal.map(LostEnd::successor))",
+            ("Ok(Some(database))", "Ok(None)"),
+        )
+
     def test_r87_fail_over_writes_fence_intent_before_rest(self):
         shell = "fail-over-writes-fence-intent-before-rest"
         local = (

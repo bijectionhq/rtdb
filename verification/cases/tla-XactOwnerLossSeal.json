@@ -17,6 +17,11 @@
       "name": "tlc-xact-owner-loss-seal-infer-from-fence",
       "config": "verification/tla/XactOwnerLossSealInferFromFence.cfg",
       "violation": "AnswerOnlyNamedLoss"
+    },
+    {
+      "name": "tlc-xact-owner-loss-seal-read-fence-as-loss",
+      "config": "verification/tla/XactOwnerLossSealReadFenceAsLoss.cfg",
+      "violation": "ReadOnlySealedSuccessor"
     }
   ]
 }

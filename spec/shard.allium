@@ -2160,3 +2160,8 @@ entity CheckedCutoverFloor {
 -- Reopening a shard hosted on Home records the intent before the Place with no independent Keeper seal.
 -- An erasure fence witness does not change placement epochs and records no FenceIntent.
 -- MOVED (copied-tail, lost-own, lost-resolution, shard-seat, shard-remote-run, home-failover, reader-epoch, x6-coordinator-read): the same takeover, lost-append and seating laws bind the exact barred epoch.
+
+-- R87 X.29 uses the checked physical owner head to recover a sealed but undeclared loss.
+-- The read yields the sealed successor identity.
+-- A readable non-loss head yields no loss.
+-- An unavailable read provides no evidence of either outcome.

@@ -104,6 +104,14 @@ pub trait ShardDatabases: crate::HeldParts {
         Ok(None)
     }
 
+    /// Reads the named successor from a checked Keeper End{Lost}.
+    /// A readable head that has not sealed a loss yields no successor.
+    /// A failed head read cannot certify absence.
+    async fn sealed_loss_successor(&self, database: Uuid) -> Result<Option<Uuid>> {
+        let _ = database;
+        Err(Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED, "These shard databases cannot check a sealed loss"))
+    }
+
     /// Declares `lost`, an owner's database whose keepers are gone, lost to `successor` (SHARD-v2 R60 L1 steps 2 and 3): `successor`
     /// is born as every owner database is, `Cold` on the empty root with no writer (its shard opens from the root home's root of
     /// roots lists, never from a root object of its own), then `lost`'s head is sealed `End{Lost{successor}}` under `evidence` at
@@ -1143,11 +1151,25 @@ struct MemoryShardDatabase {
     log: MemoryHomeLog,
     /// The seat that may append: every earlier seat is fenced.
     seat: tokio::sync::Mutex<u64>,
-    disposed: Mutex<bool>,
+    end: Mutex<Option<MemoryOwnerEnd>>,
     /// The position strictly below which the database's own log is collected, and whether its erasure finished.
     collected: Mutex<Lsn>,
     retained_floor: Mutex<Version>,
     erased: Mutex<bool>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum MemoryOwnerEnd {
+    Disposed,
+    Lost { successor: Uuid },
+}
+
+impl MemoryShardDatabase {
+    fn ended(&self) -> bool { locked(&self.end).is_some() }
+}
+
+fn memory_owner_ended() -> Anomaly {
+    Anomaly::from_code(rtdb_log::errors::DATABASE_ENDED, "The shard database has ended")
 }
 
 /// A writer's seat on a memory shard database.
@@ -1192,7 +1214,7 @@ impl MemoryShardDatabases {
     pub fn reader(&self, database: Uuid) -> Result<Arc<dyn HomeLog>> {
         let database = self.database(database)?;
         // A disposed database has ended: it has no log to read, as a Logkeeper database that ended has none.
-        if *database.disposed.lock().unwrap_or_else(|error| error.into_inner()) {
+        if database.ended() {
             return Err(Anomaly::from_code(rtdb_log::errors::DATABASE_ENDED, "The shard's database has ended"));
         }
         Ok(Arc::new(MemorySeat { database, seat: 0, base: Lsn(0), registered: tokio::sync::Mutex::new(None) }))
@@ -1222,7 +1244,7 @@ impl MemoryShardDatabases {
 
     /// Whether `database` exists and has not been disposed of.
     pub fn live(&self, database: Uuid) -> bool {
-        self.database(database).is_ok_and(|database| !*database.disposed.lock().unwrap_or_else(|error| error.into_inner()))
+        self.database(database).is_ok_and(|database| !database.ended())
     }
 
     fn database(&self, database: Uuid) -> Result<Arc<MemoryShardDatabase>> {
@@ -1246,7 +1268,7 @@ impl ShardDatabases for MemoryShardDatabases {
             None => log,
         };
         let created = Arc::new(MemoryShardDatabase {
-            log, seat: tokio::sync::Mutex::new(1), disposed: Mutex::new(false),
+            log, seat: tokio::sync::Mutex::new(1), end: Mutex::new(None),
             collected: Mutex::new(Lsn(0)), retained_floor: Mutex::new(Version(0)), erased: Mutex::new(false),
         });
         databases.insert(database, Arc::clone(&created));
@@ -1266,7 +1288,12 @@ impl ShardDatabases for MemoryShardDatabases {
     async fn dispose(&self, database: Uuid) -> Result<()> {
         let database = self.database(database)?;
         let mut seat = database.seat.lock().await;
-        *database.disposed.lock().unwrap_or_else(|error| error.into_inner()) = true;
+        let mut end = locked(&database.end);
+        match *end {
+            Some(MemoryOwnerEnd::Lost { .. }) => return Err(memory_owner_ended()),
+            Some(MemoryOwnerEnd::Disposed) => return Ok(()),
+            None => *end = Some(MemoryOwnerEnd::Disposed),
+        }
         *seat += 1;
         Ok(())
     }
@@ -1278,14 +1305,31 @@ impl ShardDatabases for MemoryShardDatabases {
         Ok(())
     }
 
+    async fn sealed_loss_successor(&self, database: Uuid) -> Result<Option<Uuid>> {
+        let database = self.database(database)?;
+        let end = *locked(&database.end);
+        Ok(match end {
+            Some(MemoryOwnerEnd::Lost { successor }) => Some(successor),
+            Some(MemoryOwnerEnd::Disposed) | None => None,
+        })
+    }
+
     /// The successor is born, then the lost database ends as a sealed loss does: its seat is fenced and nothing appends again.
     async fn declare_lost(&self, lost: Uuid, successor: Uuid, _evidence: logkeeper_contract::LossEvidence) -> Result<()> {
-        let ended = self.database(lost)?;
-        if self.database(successor).is_err() {
-            self.create(successor).await?;
+        let database = self.database(lost)?;
+        let mut seat = database.seat.lock().await;
+        let sealed = MemoryOwnerEnd::Lost { successor };
+        match *locked(&database.end) {
+            Some(end) if end == sealed => return Ok(()),
+            Some(_) => return Err(memory_owner_ended()),
+            None => {}
         }
-        let mut seat = ended.seat.lock().await;
-        *ended.disposed.lock().unwrap_or_else(|error| error.into_inner()) = true;
+        match self.create(successor).await {
+            Ok(_) => {}
+            Err(error) if error.code == rtdb_log::errors::DATABASE_EXISTS => {}
+            Err(error) => return Err(error),
+        }
+        *locked(&database.end) = Some(sealed);
         *seat += 1;
         Ok(())
     }
@@ -1295,7 +1339,7 @@ impl ShardDatabases for MemoryShardDatabases {
         if *database.erased.lock().unwrap_or_else(|error| error.into_inner()) {
             return Ok(OwnStorage::Gone);
         }
-        if *database.disposed.lock().unwrap_or_else(|error| error.into_inner()) {
+        if database.ended() {
             return Err(Anomaly::from_code(rtdb_log::errors::DATABASE_ENDED, "The shard's database ended and its erasure has not finished"));
         }
         let collected = *database.collected.lock().unwrap_or_else(|error| error.into_inner());
@@ -1361,7 +1405,7 @@ impl HomeLog for MemorySeat {
     async fn append(&self, frames: Vec<LoggedFrame>) -> Result<HomeAppended> {
         let registered = self.registered.lock().await;
         let current = self.database.seat.lock().await;
-        if *self.database.disposed.lock().unwrap_or_else(|error| error.into_inner()) {
+        if self.database.ended() {
             return Err(segment_log_error(SegmentLogError::Ended { size: Lsn(0), split: false }));
         }
         if *current != self.seat || frames.iter().any(|frame| match frame.coordinates.stream {
@@ -1393,7 +1437,7 @@ impl HomeLog for MemorySeat {
 
     /// Publishes through this seat, or refuses `rtdb/writer-fenced`, as an append does.
     async fn stage_erased_reactions(&self, shard: ShardId, erased: Vec<rtdb_writer::writer::row_deadlines::ErasedReactions>) -> Result<()> {
-        if *self.database.disposed.lock().unwrap_or_else(|error| error.into_inner()) {
+        if self.database.ended() {
             return Err(segment_log_error(SegmentLogError::Ended { size: Lsn(0), split: false }));
         }
         if *self.database.seat.lock().await != self.seat {
@@ -1404,7 +1448,7 @@ impl HomeLog for MemorySeat {
 
     /// Publishes through this seat, or refuses `rtdb/writer-fenced`, as an append does.
     async fn stage_automatic_expiries(&self, edits: Vec<rtdb_writer::writer::row_deadlines::AutomaticExpiryEdits>) -> Result<()> {
-        if *self.database.disposed.lock().unwrap_or_else(|error| error.into_inner()) {
+        if self.database.ended() {
             return Err(segment_log_error(SegmentLogError::Ended { size: Lsn(0), split: false }));
         }
         if *self.database.seat.lock().await != self.seat {
@@ -1419,7 +1463,7 @@ impl HomeLog for MemorySeat {
 
     /// Adopts through this seat, or refuses `rtdb/writer-fenced`, as an append does.
     async fn adopt_reaction_enrollments(&self, enrollments: Vec<rtdb_fold_persisted::row_deadlines::enrollments::ReactionEnrollment>) -> Result<()> {
-        if *self.database.disposed.lock().unwrap_or_else(|error| error.into_inner()) {
+        if self.database.ended() {
             return Err(segment_log_error(SegmentLogError::Ended { size: Lsn(0), split: false }));
         }
         if *self.database.seat.lock().await != self.seat {
@@ -1434,7 +1478,7 @@ impl HomeLog for MemorySeat {
 
     /// Restores through this seat, or refuses `rtdb/writer-fenced`, as an append does.
     async fn restore_reactions(&self, cut: Version, cap: Timestamp, marker: Version, shard: ShardId) -> Result<()> {
-        if *self.database.disposed.lock().unwrap_or_else(|error| error.into_inner()) {
+        if self.database.ended() {
             return Err(segment_log_error(SegmentLogError::Ended { size: Lsn(0), split: false }));
         }
         if *self.database.seat.lock().await != self.seat {
@@ -1447,7 +1491,7 @@ impl HomeLog for MemorySeat {
 
     /// Raises through this seat, or refuses `rtdb/writer-fenced`, as an append does.
     async fn raise_version_ceiling(&self, ceiling: Version) -> Result<Version> {
-        if *self.database.disposed.lock().unwrap_or_else(|error| error.into_inner()) {
+        if self.database.ended() {
             return Err(segment_log_error(SegmentLogError::Ended { size: Lsn(0), split: false }));
         }
         if *self.database.seat.lock().await != self.seat {
@@ -1458,7 +1502,7 @@ impl HomeLog for MemorySeat {
 
     /// Adopts through this seat, or refuses `rtdb/writer-fenced`, as an append does.
     async fn adopt_slots(&self, moved: &crate::MovedPlaces, slots: crate::DeadlineSlots) -> Result<()> {
-        if *self.database.disposed.lock().unwrap_or_else(|error| error.into_inner()) {
+        if self.database.ended() {
             return Err(segment_log_error(SegmentLogError::Ended { size: Lsn(0), split: false }));
         }
         if *self.database.seat.lock().await != self.seat {
@@ -1476,6 +1520,29 @@ impl HomeLog for MemorySeat {
 mod registration_tests {
     use super::*;
     use rtdb_fold_persisted::history::DbHead;
+
+    #[tokio::test]
+    async fn memory_owner_loss_preserves_the_original_sealed_successor() -> Result<()> {
+        let databases = MemoryShardDatabases::new();
+        let owner = Uuid::from_u128(1);
+        let successor = Uuid::from_u128(2);
+        let other = Uuid::from_u128(3);
+        let disposed = Uuid::from_u128(4);
+        let evidence = logkeeper_contract::LossEvidence { keepers: Vec::new(), statement: Default::default() };
+        assert!(databases.sealed_loss_successor(owner).await.is_err());
+        databases.create(owner).await?;
+        databases.take_over(owner).await?;
+        assert_eq!(databases.sealed_loss_successor(owner).await?, None);
+        databases.declare_lost(owner, successor, evidence.clone()).await?;
+        databases.declare_lost(owner, successor, evidence.clone()).await?;
+        assert_eq!(databases.declare_lost(owner, other, evidence).await.unwrap_err().code, rtdb_log::errors::DATABASE_ENDED);
+        assert!(databases.sealed_loss_successor(other).await.is_err());
+        assert_eq!(databases.sealed_loss_successor(owner).await?, Some(successor));
+        databases.create(disposed).await?;
+        databases.dispose(disposed).await?;
+        assert_eq!(databases.sealed_loss_successor(disposed).await?, None);
+        Ok(())
+    }
 
     #[tokio::test]
     async fn home_registration_waits_for_the_previous_owners_append_boundary() {

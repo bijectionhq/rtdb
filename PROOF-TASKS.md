@@ -5209,3 +5209,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: R87 X.26, X.28 Z2, X.30(2), `fail-over-writes-fence-intent-before-rest`.
 - mutation-controls: RestFirst, SealFirst, ReopenWithoutIntent, BarWitness, use another epoch or install a Place without its intent.
 - shell classifications: MOVED — `copied-tail`, `lost-own`, `lost-resolution`, `shard-seat` `shard-remote-run`, `home-failover`, `reader-epoch` and `x6-coordinator-read` preserve takeover, lost resolution and durable seating along the exact epoch path. LOST — none.
+
+### R87 X.29 recover the original sealed successor
+
+- status: todo
+- files: `rust/crates/shard/src/multi/own/{own_log,own_db}.rs`, `verification/tla/XactOwnerLossSeal.tla`.
+- obligation: Preserve the successor named by a checked physical End. A quorum takeover and ordinary terminal disposal do not witness lost data. Read failure provides no absence evidence. Bind this result to Home's per-owner recovery before seating or issuing grants.
+- maps-to: R87 X.29, `loss-seal-requires-checked-head`, `ReadOnlySealedSuccessor`.
+- mutation-controls: ReadFenceAsLoss, fabricate a successor or return absence instead of checking the head.
+- shell classifications: MOVED — none. LOST — none.
