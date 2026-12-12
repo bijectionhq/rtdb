@@ -80,9 +80,32 @@ impl Expr {
         }
         let arg_types: Vec<LogicalType> = args.iter().map(Self::data_type).collect();
         match catalog.select_scalar(id, &arg_types)? {
-            Selected::Compute { dispatch, result_type } => Ok(Self::Call { dispatch, args, return_type: result_type }),
+            Selected::Compute { dispatch, result_type } => {
+                if id == ScalarId::Round && let Some(target) = Self::decimal_round_target(&args, &arg_types[0])? {
+                    return Self::cast(args.remove(0), target);
+                }
+                Ok(Self::Call { dispatch, args, return_type: result_type })
+            },
             Selected::Effect { .. } => Err(Anomaly::from_code(crate::errors::EFFECT_IN_EXPRESSION, format!("Effect callable '{}' cannot appear inside a scalar expression", id.canonical_name()))),
         }
+    }
+
+    /// A fixed-scale decimal ROUND is the exact decimal rescaling operation.
+    fn decimal_round_target(args: &[Self], source: &LogicalType) -> Result<Option<rtdb_lang::CastTarget>> {
+        let scale = match args {
+            [_] => Some(0),
+            [_, Self::Literal(scale)] => rtdb_value::numeric::integer(scale),
+            _ => None,
+        };
+        let mut legs = source.legs().into_iter().filter(|leg| *leg != LogicalType::Null);
+        let (Some(scale), Some(LogicalType::Scalar(ScalarType::Decimal { precision, bit_width, .. })), None) =
+            (scale, legs.next(), legs.next()) else { return Ok(None) };
+        let scale = i32::try_from(scale).map_err(|_| {
+            Anomaly::from_code(rtdb_lang::errors::OVERFLOW_ERROR, "Decimal ROUND scale exceeds signed 32 bits")
+        })?;
+        Ok(Some(rtdb_lang::CastTarget::Decimal {
+            precision, scale, bit_width, rounding: rtdb_lang::DecimalRounding::HalfUp,
+        }))
     }
 
     /// Resolves a canonical scalar name in the shared built-in catalog and builds a compute-only [`Expr::Call`].
