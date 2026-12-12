@@ -21,7 +21,7 @@ use rtdb_value::{
     list_value::ListValue,
     logical::LogicalType,
     numeric::integer,
-    order::{OrderKey, compare_values},
+    order::{OrderKey, compare_predicate_values},
     ordered::StructFields,
     value::Value,
 };
@@ -1251,7 +1251,7 @@ fn sql_cmp(
     if is_null(a) || is_null(b) {
         return Ok(Value::Null);
     }
-    let ord = compare_values(a, b, rtdb_value::order::Direction::ASC_NULLS_LAST, ctx.timezone)?;
+    let ord = compare_predicate_values(a, b, ctx.timezone)?;
     Ok(Value::Bool(pred(ord)))
 }
 

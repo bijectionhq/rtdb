@@ -337,7 +337,7 @@ fn expression_type_at(expr: &Expr, input: &Schema, emitter: &Emitter<'_>) -> Res
         }
         Expr::Binary { op, left, right } => {
             let (left_type, right_type) = (child(left)?, child(right)?);
-            if matches!(op,BinaryOp::Lt | BinaryOp::LtEq | BinaryOp::Gt | BinaryOp::GtEq) { rtdb_plan::validate_comparison_types(&left_type,&right_type)?; }
+            if matches!(op,BinaryOp::Lt | BinaryOp::LtEq | BinaryOp::Gt | BinaryOp::GtEq) { rtdb_plan::validate_predicate_comparison_types(&left_type,&right_type)?; }
             if matches!(op, BinaryOp::Eq | BinaryOp::NotEq | BinaryOp::IsDistinctFrom | BinaryOp::IsNotDistinctFrom) { rtdb_plan::validate_equality_types(&left_type, &right_type)?; }
             if matches!(op, BinaryOp::BitAnd | BinaryOp::BitOr | BinaryOp::BitXor | BinaryOp::ShiftLeft | BinaryOp::ShiftRight) {
                 let left = Expr::Parameter { index: 0, data_type: rtdb_columnar::execution_type(&left_type) };
@@ -371,8 +371,8 @@ fn expression_type_at(expr: &Expr, input: &Schema, emitter: &Emitter<'_>) -> Res
         }
         Expr::Between { operand,low,high,symmetric } => {
             let (operand,low,high) = (child(operand)?,child(low)?,child(high)?);
-            rtdb_plan::validate_comparison_types(&operand,&low)?;
-            rtdb_plan::validate_comparison_types(&operand,&high)?;
+            rtdb_plan::validate_predicate_comparison_types(&operand,&low)?;
+            rtdb_plan::validate_predicate_comparison_types(&operand,&high)?;
             Expr::Between { operand: Box::new(typed(operand)),low: Box::new(typed(low)),high: Box::new(typed(high)),symmetric: *symmetric }.data_type()
         },
         Expr::SimpleCase { operand, branches, otherwise } => {

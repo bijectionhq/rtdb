@@ -432,7 +432,7 @@ impl Expr {
             }
             if let Self::Binary { op, left, right } = expr {
                 if matches!(op, BinaryOp::Lt | BinaryOp::LtEq | BinaryOp::Gt | BinaryOp::GtEq) {
-                    if let Err(error) = rtdb_lang::validate_comparison_types(&left.data_type(), &right.data_type()) {
+                    if let Err(error) = rtdb_lang::validate_predicate_comparison_types(&left.data_type(), &right.data_type()) {
                         failure = Some(error);
                     }
                 }
@@ -453,7 +453,7 @@ impl Expr {
             }
             if let Self::Between { operand, low, high, .. } = expr {
                 for bound in [low, high] {
-                    if let Err(error) = rtdb_lang::validate_comparison_types(&operand.data_type(), &bound.data_type()) {
+                    if let Err(error) = rtdb_lang::validate_predicate_comparison_types(&operand.data_type(), &bound.data_type()) {
                         failure = Some(error);
                     }
                 }

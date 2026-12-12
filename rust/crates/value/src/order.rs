@@ -1060,7 +1060,7 @@ impl<'a> OrderKey<'a> {
 // ---------------------------------------------------------------------------
 
 #[cfg(feature = "arrow")]
-pub use arrow_support::compare_values;
+pub use arrow_support::{compare_predicate_values, compare_values};
 
 #[cfg(feature = "arrow")]
 mod arrow_support {
@@ -1084,6 +1084,20 @@ mod arrow_support {
         let left_key = OrderKey::from_value(left, zone)?;
         let right_key = OrderKey::from_value(right, zone)?;
         Ok(direction.compare_key(&left_key, &right_key))
+    }
+
+    /// Compares the operands of an ordered predicate. Distinct byte-buffer types compare
+    /// their signed bytes; operands of the same type use their ordinary value order.
+    pub fn compare_predicate_values(left: &Value, right: &Value, zone: ZoneId) -> Result<Ordering> {
+        check_interval_comparability(left, right)?;
+        let left = OrderKey::from_value(left, zone)?;
+        let right = OrderKey::from_value(right, zone)?;
+        if left.family_rank() != right.family_rank() {
+            if let (Some(left), Some(right)) = (left.byte_buffer(), right.byte_buffer()) {
+                return Ok(left.iter().map(|&byte| byte as i8).cmp(right.iter().map(|&byte| byte as i8)));
+            }
+        }
+        Ok(Direction::ASC_NULLS_LAST.compare_key(&left, &right))
     }
 
     fn interval_unit_name(value: &Value) -> Option<&'static str> {

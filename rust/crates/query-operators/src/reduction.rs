@@ -601,7 +601,7 @@ pub fn vector_double(value: &Value) -> Result<f64> {
 pub fn sum_state() -> rtdb_value::error::Anomaly { invalid(crate::errors::AGGREGATE_STATE,"SUM cell does not match its admitted vector factory") }
 
 pub fn duration_null(index: usize) -> rtdb_value::error::Anomaly {
-    rtdb_value::error::Anomaly::from_code(crate::errors::UNKNOWN, format!("null at index {index}"))
+    rtdb_value::error::Anomaly::from_code(rtdb_value::errors::QUERY_EXECUTION_FAILED, format!("null at index {index}"))
 }
 
 fn invalid(code: rtdb_value::error::Code, message: impl std::fmt::Display) -> rtdb_value::error::Anomaly {

@@ -599,6 +599,8 @@ FETCH without a count retains its one-row default, and LIMIT ALL is rejected.
 `tests/row_limits.rs` records grammar and execution-path regression source; execution remains pending.
 
 Equality, inequality and `IS DISTINCT FROM` reject unsupported Set/Set pairs after prepared argument types are known.
+Ordered predicates compare the signed bytes of mixed text, keyword, UUID and binary operands, while sort keys require compatible types.
+Text casts to `VARBINARY` and `BYTEA` decode hexadecimal digits and locate invalid digits by their UTF-16 index.
 DISTINCT, grouping, DISTINCT aggregates, set membership and window partitions apply the same key admission when a row reaches the comparator.
 Empty inputs and aggregate rows excluded by a filter do not construct that implicit comparator.
 `tests/set_equality.rs` covers prepared arguments, declared empty collection types and implicit relational equality as unexecuted regression source.

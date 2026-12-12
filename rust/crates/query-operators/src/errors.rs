@@ -22,10 +22,6 @@ pub const QUERY_CANCELLED: Code = Code::new(
     "rtdb.query-operators/query-cancelled",
     Kind::Interrupted(InterruptedKind::Cancelled),
 );
-pub const UNKNOWN: Code = Code::new(
-    "rtdb.query-operators/unknown",
-    Kind::Fault(FaultKind::Internal),
-);
 pub const AGGREGATE_SIZE: Code = Code::new(
     "rtdb.query/aggregate-size",
     Kind::Incorrect(IncorrectKind::Invalid),

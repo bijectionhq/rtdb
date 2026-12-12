@@ -936,12 +936,31 @@ fn lub_nonnull(left: &LogicalType, right: &LogicalType) -> Option<LogicalType> {
 
 /// Validates that two logical types are comparable under RTDB's order (Pass I §3.4).
 pub fn validate_comparison_types(left: &LogicalType, right: &LogicalType) -> Result<()> {
+    validate_comparison_pairs(left, right, validate_comparable_pair)
+}
+
+/// Validates an ordered predicate, including mixed byte-buffer operands.
+pub fn validate_predicate_comparison_types(left: &LogicalType, right: &LogicalType) -> Result<()> {
+    let byte_buffer = |ty: &LogicalType| matches!(ty, LogicalType::Scalar(
+        ScalarType::Utf8 | ScalarType::Keyword | ScalarType::Uuid | ScalarType::Binary | ScalarType::FixedSizeBinary(_)
+    ));
+    validate_comparison_pairs(left, right, |left, right| {
+        if byte_buffer(left) && byte_buffer(right) { Ok(()) }
+        else { validate_comparable_pair(left, right) }
+    })
+}
+
+fn validate_comparison_pairs(
+    left: &LogicalType,
+    right: &LogicalType,
+    validate: impl Fn(&LogicalType, &LogicalType) -> Result<()>,
+) -> Result<()> {
     for l in left.legs() {
         for r in right.legs() {
             if l == LogicalType::Null || r == LogicalType::Null {
                 continue;
             }
-            validate_comparable_pair(&l, &r)?;
+            validate(&l, &r)?;
         }
     }
     Ok(())

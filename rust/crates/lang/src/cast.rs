@@ -11,7 +11,7 @@ use rtdb_columnar::ChargedColumn;
 use rtdb_value::{
     calendar::{CivilDate, CivilDateTime, DateUnit, MILLIS_PER_DAY},
     decimal_float::decimal_bytes_to_f64,
-    decimal_text::{decimal_text, parse_decimal},
+    decimal_text::{decimal_text, hexadecimal_digit, parse_decimal},
     error::{Anomaly, Result},
     id::Keyword,
     instant_text::Instant,
@@ -328,6 +328,27 @@ fn cast_to_logical(value: &Value, ty: &LogicalType, ctx: &EvalContext<'_>) -> Re
     }
 }
 
+fn cast_hex(text: &str) -> Result<Vec<u8>> {
+    let error = |message| Anomaly::from_code(rtdb_value::errors::QUERY_EXECUTION_FAILED, message);
+    let len = text.encode_utf16().count();
+    if len % 2 != 0 {
+        return Err(error(format!("Odd number of characters {len}.")));
+    }
+    let digit = |(index, unit): (usize, u16)| {
+        char::from_u32(u32::from(unit)).and_then(hexadecimal_digit).ok_or_else(|| {
+            error(format!("Illegal hexadecimal character 0x{:02X} at index {index}.", unit as u8))
+        })
+    };
+    let mut bytes = Vec::with_capacity(len / 2);
+    let mut units = text.encode_utf16().enumerate();
+    while let Some(high) = units.next() {
+        let high = digit(high)?;
+        let low = digit(units.next().expect("UTF-16 length is even"))?;
+        bytes.push((high << 4) | low);
+    }
+    Ok(bytes)
+}
+
 fn cast_to_scalar(value: &Value, scalar: &ScalarType, ctx: &EvalContext<'_>) -> Result<Value> {
     use ScalarType as S;
     match scalar {
@@ -346,7 +367,7 @@ fn cast_to_scalar(value: &Value, scalar: &ScalarType, ctx: &EvalContext<'_>) -> 
         S::Utf8 => cast_to_text(value, ctx).map(Value::Utf8),
         S::Binary => match value {
             Value::Binary(b) | Value::FixedSizeBinary(b) => Ok(Value::Binary(b.clone())),
-            Value::Utf8(s) => Ok(Value::Binary(s.as_bytes().to_vec())),
+            Value::Utf8(s) => cast_hex(s).map(Value::Binary),
             Value::Uuid(u) => Ok(Value::Binary(u.to_vec())),
             _ => Err(cast_err("Cannot cast value to binary")),
         },
