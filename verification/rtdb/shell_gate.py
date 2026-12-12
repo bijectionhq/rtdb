@@ -6811,7 +6811,7 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             shell, "a closure deletes the positive binding premise in the same fold",
-            "            next.scopes.erase_binding(digest);",
+            "            Arc::make_mut(&mut next.scopes).erase_binding(digest);",
             ("            let _ = digest;",),
         )
 
@@ -6827,7 +6827,7 @@ class ShellTests(unittest.TestCase):
              ".fold_binding_premise(*point, decision.unit(), carrier.place())?",
              ".fold_binding_premise(other_point, decision.unit(), carrier.place())?"),
             ("changing a carrier place's owners invalidates old premises",
-             "self.scopes.displace_binding_premises(&changed_owners);", ""),
+             "Arc::make_mut(&mut self.scopes).displace_binding_premises(&changed_owners);", ""),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 
@@ -10440,14 +10440,14 @@ class ShellTests(unittest.TestCase):
              "ShardRecord::Reservation { sequence, event } => next.reservation(*sequence, event)?,",
              ("ShardRecord::Reservation { .. } => {}",)),
             ("a reserve holds its turn once, keeping its first record (SHARD-v2 R40)",
-             "self.reservations.entry(sequence).or_insert_with(", ("self.reservations.insert(sequence, LiveReservation { principal: *principal, requirement: requirement.clone(), lapse: *lapse, footprint: footprint.clone() }); let _ = (",)),
+             "Arc::make_mut(&mut self.reservations).entry(sequence).or_insert_with(", ("self.reservations.insert(sequence, LiveReservation { principal: *principal, requirement: requirement.clone(), lapse: *lapse, footprint: footprint.clone() }); let _ = (",)),
             ("an end or a lapse removes the turn (SHARD-v2 R40)",
-             "self.reservations.remove(&sequence);", ("let _ = sequence;",)),
+             "Arc::make_mut(&mut self.reservations).remove(&sequence);", ("let _ = sequence;",)),
             ("a snapshot carries the live turns (SHARD-v2 R40)",
              "reservations: self.reservations.iter().map(|(&sequence, turn)| proto::ReservationEntry {",
              ("reservations: self.reservations.iter().take(0).map(|(&sequence, turn)| proto::ReservationEntry {",)),
             ("a snapshot's turns are read back into the map it was written from (SHARD-v2 R40)",
-             "            seats,\n            reservations,\n            retired,", ("            seats,\n            retired,",)),
+             "            reservations: Arc::new(reservations),", ("            reservations: Arc::new(BTreeMap::new()),",)),
             ("the reservation authority's verbs name no instant but the requester's own deadline: the book judges its own time (SHARD-v2 R40)",
              "async fn reserve(&self, conflict: AfterConflict, requirement: Requirement, deadline: Timestamp) -> Result<Grant>;",
              ("async fn reserve(&self, conflict: AfterConflict, requirement: Requirement, now: Timestamp, deadline: Timestamp) -> Result<Grant>;",)),
@@ -19405,7 +19405,7 @@ class ShellTests(unittest.TestCase):
             ("a requested placed cut is certified and a placed anchor cannot be served as single-log evidence (R79 §3.5, CR5)",
              "if exact.frame.opening.header.placed() {", ("if false {",)),
             ("the retained trail proof opens the same tiling, tables, and owner rows as the durable trail (R79 §3.1, CR6)",
-             "self.mark_fold.openings.insert(index, std::sync::Arc::new(opening));", ("drop(opening);",)),
+             "Arc::make_mut(&mut self.mark_fold.openings).insert(index, Arc::new(opening));", ("drop(opening);",)),
         ):
             self.check_rejected_replacements("cut-certificate", law, original, mutants)
 
@@ -19619,8 +19619,8 @@ class ShellTests(unittest.TestCase):
              "ReadKind::Head if v < state.head_watermark => return Err(Invalid::Head),",
              ("ReadKind::Head if false => return Err(Invalid::Head),",)),
             ("a head read stays above the watermark and a feed crosses no affecting trail leaf (R79 step 5 and Custody tenancy §A.7)",
-             "ReadKind::Feed { after } | ReadKind::OwnerPage { after, .. } =>",
-             ("ReadKind::Feed { after } =>",)),
+             "ReadKind::Feed { after } | ReadKind::OwnerPage { after, .. } =>\n            feed_entry(",
+             ("ReadKind::Feed { after } =>\n            feed_entry(",)),
             ("single-log evidence is home's frame at v and never PLACED (CR5)",
              "if opened.header.placed() {", ("if false {",)),
         ):
@@ -24607,7 +24607,7 @@ class ShellTests(unittest.TestCase):
             ("a reservation opens the deciding conflict only under its original authority and a retained predecessor",
              "!retained.contains(&evidence.position)", "false"),
             ("a redeemed conflict keeps its first grant even after the turn ends and the checkpoint reopens",
-             "self.reservation_redemptions.insert(conflict, receipt);", ""),
+             "Arc::make_mut(&mut self.reservation_redemptions).insert(conflict, receipt);", ""),
             ("a redeemed conflict keeps its first grant even after the turn ends and the checkpoint reopens",
              "if let Some(granted) = self.reservation_redemptions.get(&conflict)", "if let Some(granted) = None::<&ReservationRedemption>"),
             ("a redeemed conflict keeps its first grant even after the turn ends and the checkpoint reopens",
@@ -24726,7 +24726,7 @@ class ShellTests(unittest.TestCase):
             ("a conflict of an ended incarnation is refused Restored naming the marker (SHARD-v2 R60 §3)",
              "Some(fence) if conflict.incarnation < incarnation =>", ("Some(fence) if false =>",)),
             ("a placed database's restore lapses every live turn and fences every sequence it could have issued, at the restore itself (SHARD-v2 R60 §3)",
-             "next.reservations.clear();", ("",)),
+             "Arc::make_mut(&mut next.reservations).clear();", ("",)),
             ("a placed database's restore lapses every live turn and fences every sequence it could have issued, at the restore itself (SHARD-v2 R60 §3)",
              "let issued = self.lease.map_or(0, |lease| lease.through_reservation)", ("let issued = 0u64",)),
             ("a turn issued before a restore whose record lands after it is never live, its conflict still consumed (SHARD-v2 R60 §3)",
@@ -24735,7 +24735,7 @@ class ShellTests(unittest.TestCase):
              "if let Some(fence) = self.reservation_fence {\n            book.fence(fence);",
              ("if let Some(fence) = self.reservation_fence {\n            let _ = fence;",)),
             ("the restore fence round-trips a root and the rebuilt book refuses below it (SHARD-v2 R60 §3)",
-             "reservation_redemptions,\n            reservation_fence,", ("reservation_redemptions,\n            reservation_fence: None,",)),
+             "            reservation_fence,\n            seats: Arc::new(seats),", ("            reservation_fence: None,\n            seats: Arc::new(seats),",)),
             ("every replay of a restore, in place or of a shard's global replica, fences the placement map's reservation book (SHARD-v2 R60 §3)",
              "next.rest.1 = next.rest.1.restore_reservations(at, position, Some(cap.0));", ("",)),
             ("every replay of a restore, in place or of a shard's global replica, fences the placement map's reservation book (SHARD-v2 R60 §3)",
