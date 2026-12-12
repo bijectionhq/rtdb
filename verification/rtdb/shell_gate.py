@@ -8763,8 +8763,8 @@ class ShellTests(unittest.TestCase):
             ("    pub async fn lazily(&self, writer: &WriterHandle) { let _ = writer.shard_endpoint().await; }\n    pub fn close(&self, db_id: DatabaseId) {",))
         self.check_forbidden_replacements(
             shell, "the host builds no endpoint of its own",
-            "    let shard_ports = shard_front.clone()",
-            ("    let _endpoint = HomeEndpoint::new(home, databases);\n    let shard_ports = shard_front.clone()",))
+            "    let shard_ports: Option<Arc<dyn ShardPorts>> = Some(match &shard_front {",
+            ("    let _endpoint = HomeEndpoint::new(home, databases);\n    let shard_ports: Option<Arc<dyn ShardPorts>> = Some(match &shard_front {",))
         self.check_forbidden_replacements(
             shell, "the shard peer front binds no listener of its own",
             "pub struct ShardFront {",
@@ -19671,8 +19671,9 @@ class ShellTests(unittest.TestCase):
             ("the terminal ending passes the requested position to the versioned seal",
              "expected_end: through,\n            memo: TerminalMemo { successor: *successor, capture_digest: *capture_digest }",
              ("expected_end: Lsn(0),\n            memo: TerminalMemo { successor: *successor, capture_digest: *capture_digest }",)),
-            ("a cut with no batch time returns absence", "if version == Version(0) { return Ok(None); }",
-             ("if version == Version(0) { return Err(unretained()); }",)),
+            ("a cut with no batch time returns absence",
+             "if version == Version(0) { return Ok(None); }\n    resident_recorded_time",
+             ("if version == Version(0) { return Err(unretained()); }\n    resident_recorded_time",)),
             ("the batch predecessor returns absence when no event was found",
              "let Some(event) = found else { return Ok(None); };",
              ("let Some(event) = found else { return Err(unretained()); };",)),
@@ -23440,8 +23441,8 @@ class ShellTests(unittest.TestCase):
              "let hold = self.confirm_sealed_hold(reader, pool, database).await?;\n        let log = self.logs.of(&reader.pool)?",
              "let hold = self.confirm_sealed_hold(reader, pool, database).await.ok().unwrap();\n        let log = self.logs.of(&reader.pool)?"),
             ("opening a sealed reader refreshes erase and custody ledgers afresh",
-             "database.erasure_work().refresh_ledgers_now().await?;",
-             "let _ = database.erasure_work();"),
+             "database.seat.opening_root = Some(root.clone());\n        let state = Committed::from_cold(\n            log.database(), &database.catalogs, database.options.adapter_receipt_retention, &root,\n        ).await?;\n        database.install_committed(state);\n        database.erasure_work().refresh_ledgers_now().await?;",
+             "database.seat.opening_root = Some(root.clone());\n        let state = Committed::from_cold(\n            log.database(), &database.catalogs, database.options.adapter_receipt_retention, &root,\n        ).await?;\n        database.install_committed(state);"),
             ("cursors strictly below the pinned floor expire before reading history",
              "if after < min_floor {\n        return expired_floor(&history, floor().await?, &time)",
              "if after > 0 && after < min_floor {\n        return expired_floor(&history, floor().await?, &time)"),
@@ -25414,8 +25415,8 @@ class ShellTests(unittest.TestCase):
             ("primary Rows seek a bounded window after the storage key",
              "else { seek::row_point(key).1 }", "else { key.to_vec() }"),
             ("primary Rows seek a bounded window after the storage key",
-             "ranges(&query.predicate, destinations, physical_after, reverse)",
-             "ranges(&query.predicate, destinations, None, reverse)"),
+             "ranges(query, source.reads_point_cells(&defined.def.table.table_ref()), destinations, physical_after, reverse)",
+             "ranges(query, source.reads_point_cells(&defined.def.table.table_ref()), destinations, None, reverse)"),
             ("primary Rows seek a bounded window after the storage key",
              "Some(version) => erasure.add_version(&table, version, &row, budget)?,",
              "Some(_) => erasure.add_units(&row, budget)?,"),
@@ -29200,7 +29201,7 @@ class ShellTests(unittest.TestCase):
              "if archive.home().shard_placement().mark_fold_state().placed_from() == 0 { return Err(invalid_owner_feed()); }"),
             ("home.check_not_undone(request.after).map_err(|error| refusal(&error))?;",
              "if home.shard_placement().mark_fold_state().placed_from() == 0 { return Err(Reason::InvalidRequest(Empty {})); }"),
-            ("let database = Uuid::from_bytes(home.cut().basis.database_id());\n        let placement = home.meta.shard_placement();\n        let state = placement.mark_fold_state();\n        if state.placed_from() == 0 {\n            let owner",
+            ("let placed_from = state.placed_from();\n        if let Some(limit) = single_log_page_limit(after, through, home.cut().basis.version(), placed_from, partial) {",
              "if home.meta.shard_placement().mark_fold_state().placed_from() == 0 { return Err(missing()); }"),
         ):
             self.check_forbidden_replacements(shell, law, original, (f"{refusal}\n        {original}",))

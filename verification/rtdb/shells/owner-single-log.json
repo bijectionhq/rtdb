@@ -15,7 +15,7 @@
         "rust/crates/shard/src/multi/reads/certificate.rs"
       ],
       "require": {
-        "SHARD-v2 §9 Home completeness is capped at the captured durable head and opens its Exact frame": "single_log_page_limit\\(after, through, home\\.cut\\(\\)\\.basis\\.version\\(\\), placed_from, partial\\)[\\s\\S]*?plan_owner_page\\(after, limit, None, partial\\)[\\s\\S]*?CertificateFrames::certificate_frame\\(self, database, owner, cut, cut, None\\)[\\s\\S]*?fn single_log_page_limit\\([\\s\\S]*?through\\.min\\(durable\\)",
+        "SHARD-v2 §9 Home completeness is capped at the captured durable head and opens its Exact frame": "single_log_page_limit\\(after, through, home\\.cut\\(\\)\\.basis\\.version\\(\\), placed_from, partial\\)[\\s\\S]*?plan_owner_page\\(after, limit, None, partial\\)[\\s\\S]*?CertificateFrames::certificate_frame\\(self, database, owner, cut, cut, None\\)[\\s\\S]*?fn single_log_page_limit\\([^\\n]*\\{\\s*if placed_from == 0 \\{\\s*return Some\\(through\\.min\\(durable\\)\\);",
         "MB5 Home owns every window below the first Place": "fn single_log_scope_owner\\([^\\n]*\\{\\s*archive_scope_owner\\(&\\[certificate::SINGLE_LOG_TILE\\], window, hint\\)"
       }
     },

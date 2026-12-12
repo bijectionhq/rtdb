@@ -30,7 +30,7 @@
         "rust/crates/writer/src/multi/seat.rs"
       ],
       "require": {
-        "opening a sealed reader refreshes erase and custody ledgers afresh": "let\\s+image\\s+=\\s+ColdImage::of_end_head\\(&head\\.value\\)[\\s\\S]*?database\\.install_committed\\(state\\);\\s+database\\.erasure_work\\(\\)\\.refresh_ledgers_now\\(\\)\\.await\\?;"
+        "opening a sealed reader refreshes erase and custody ledgers afresh": "let\\s+image\\s+=\\s+ColdImage::of_end_head\\(&head\\.value\\)(?:(?!^    \\})[\\s\\S])*?database\\.install_committed\\(state\\);\\s+database\\.erasure_work\\(\\)\\.refresh_ledgers_now\\(\\)\\.await\\?;"
       }
     },
     {
