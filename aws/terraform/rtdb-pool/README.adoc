@@ -33,19 +33,20 @@ The deployment translates node, worker and follower zone names to the home cell'
 == Member network
 
 Apply `rtdb-pool/modules/member-network` once per trusted member VPC using the member account's provider in the cell region.
-Pass the cell's `pool_contract` as `cell` and the member VPC, its selected gateway key and accepted attachment, private dual-stack subnets keyed by physical AZ ID, and distinct private route tables as `network`.
-The network owner associates each private route table with the supplied subnets and provides egress for AWS APIs.
-The home network owner associates and propagates the attachment on the selected Cell gateway's transit table.
+Pass the cell's `pool_contract` as `cell` and the member VPC, its selected gateway key and accepted attachment, private IPv6-enabled subnets keyed by physical AZ ID, and distinct private route tables as `network`.
+The network owner associates each private route table with the supplied subnets and provides IPv6 egress for AWS APIs, using DNS64 and NAT64 for IPv4-only destinations.
+The home network owner associates the attachment on the selected Cell gateway's transit table and adds the static route to the VPC's IPv6 range with propagation disabled.
 Use one IPv6-enabled attachment subnet in each task AZ.
-The module routes both families of trusted home and member ranges through that member's own gateway and owns the VPC's RTDB role groups.
+The module routes the trusted home and member IPv6 ranges through the member's own gateway and owns the VPC's RTDB role groups.
+An overlapping IPv4 block stays local to the VPC.
 Retain its `network` output with the member account and pass it to every member pool before starting tasks.
 Drain and remove its pools before removing the member network.
 
-Member nodes admit the Cell's two managed prefix lists on their TCP 6432 client listener and TCP 3001 peer listener.
-Home listeners reachable across transit use the same lists.
+Member nodes admit the Cell's managed IPv6 prefix list on their TCP 6432 client listener and TCP 3001 peer listener.
+Home listeners reachable across transit use the same list.
 Within the member VPC, node-to-follower traffic uses TCP 3001, node-to-worker jobs use TCP 3002, and node and worker cache traffic uses TCP 3003.
 The peer protocols authenticate the cell, pool and role; membership gossip authenticates the serving node.
-Run customer code in the member's separate sandbox VPC, outside the trusted lists and transit.
+Run customer code in the member's separate sandbox VPC, outside the trusted list and transit.
 Adding a member requires no admission changes in home or other members.
 
 [[classes]]

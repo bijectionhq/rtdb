@@ -9,14 +9,14 @@ mock_provider "aws" {
     defaults = {
       vpc_id                          = "vpc-22222222"
       owner_id                        = "234567890123"
-      cidr_block                      = "10.80.1.0/24"
+      cidr_block                      = "10.64.1.0/24"
       ipv6_cidr_block                 = "fd00:2:1::/64"
       map_public_ip_on_launch         = false
       assign_ipv6_address_on_creation = true
     }
   }
   mock_data "aws_vpc" {
-    defaults = { owner_id = "234567890123", cidr_block = "10.65.0.0/16" }
+    defaults = { owner_id = "234567890123", cidr_block = "10.64.0.0/16" }
   }
   mock_data "aws_ec2_transit_gateway_vpc_attachment" {
     defaults = {
@@ -33,13 +33,13 @@ variables {
     name         = "rtdb-test"
     region       = "eu-north-1"
     home_account = "123456789012"
-    trusted_prefix_lists = { ipv4 = "pl-11111111", ipv6 = "pl-22222222" }
+    trusted_prefix_lists = { ipv6 = "pl-22222222" }
     member_transit = {
       gateways = {
-        home = { gateway_id = "tgw-11111111", peer_cidrs = ["10.64.0.0/12", "fd00:1::/40"] }
-        next = { gateway_id = "tgw-22222222", peer_cidrs = ["10.80.0.0/12", "fd00:2::/40"] }
+        home = { gateway_id = "tgw-11111111", peer_cidrs = ["fd00:1::/40"] }
+        next = { gateway_id = "tgw-22222222", peer_cidrs = ["fd00:2::/40"] }
       }
-      peer_cidrs = ["10.64.0.0/12", "fd00:1::/40", "10.80.0.0/12", "fd00:2::/40"]
+      peer_cidrs = ["fd00:1::/40", "fd00:2::/40"]
       ports      = { client = 6432, peer = 3001, jobs = 3002, cache = 3003 }
     }
   }
@@ -59,10 +59,10 @@ override_data {
 
 override_data {
   target = data.aws_subnet.private["eun1-az2"]
-  values = { availability_zone_id = "eun1-az2", cidr_block = "10.80.2.0/24", ipv6_cidr_block = "fd00:2:2::/64" }
+  values = { availability_zone_id = "eun1-az2", cidr_block = "10.64.2.0/24", ipv6_cidr_block = "fd00:2:2::/64" }
 }
 
-run "member_roles_admit_trusted_lists_and_route_on_their_own_gateway" {
+run "member_roles_route_ipv6_with_overlapping_local_ipv4" {
   command = apply
 
   override_resource {
@@ -100,24 +100,39 @@ run "member_roles_admit_trusted_lists_and_route_on_their_own_gateway" {
   }
   assert {
     condition = (
-      toset([for route in values(aws_route.peer) : route.destination_cidr_block if route.destination_cidr_block != null]) == toset(["10.64.0.0/12", "10.80.0.0/12"]) &&
+      alltrue([for route in values(aws_route.peer) : route.destination_cidr_block == null]) &&
       toset([for route in values(aws_route.peer) : route.destination_ipv6_cidr_block if route.destination_ipv6_cidr_block != null]) == toset(["fd00:1::/40", "fd00:2::/40"]) &&
       alltrue([for route in values(aws_route.peer) : route.transit_gateway_id == "tgw-22222222"]) &&
       output.network.gateway == "next"
     )
-    error_message = "The member routes both peer address families through its own gateway."
+    error_message = "The member routes only IPv6 peer ranges through its own gateway."
   }
   assert {
     condition = (
-      length(aws_vpc_security_group_ingress_rule.trusted) == 4 &&
+      length(aws_vpc_security_group_ingress_rule.trusted) == 2 &&
       toset([for rule in values(aws_vpc_security_group_ingress_rule.trusted) : "${rule.from_port}/${rule.prefix_list_id}"]) == toset([
-        "3001/pl-11111111", "3001/pl-22222222", "6432/pl-11111111", "6432/pl-22222222",
+        "3001/pl-22222222", "6432/pl-22222222",
       ]) &&
       alltrue([for rule in values(aws_vpc_security_group_ingress_rule.trusted) :
         rule.security_group_id == "sg-77777777" && rule.cidr_ipv4 == null && rule.cidr_ipv6 == null &&
         rule.referenced_security_group_id == null && rule.from_port == rule.to_port
       ])
     )
-    error_message = "The member node admits each trusted family once on its client and peer listeners."
+    error_message = "The member node admits the trusted IPv6 list once on each client and peer listener."
   }
+  assert {
+    condition = length(aws_vpc_security_group_egress_rule.tcp) == 3 && alltrue([
+      for rule in aws_vpc_security_group_egress_rule.tcp : rule.cidr_ipv4 == null && rule.cidr_ipv6 == "::/0"
+    ])
+    error_message = "Each member role has one IPv6 egress rule."
+  }
+}
+
+run "a_member_subnet_outside_its_ipv6_gateway_range_is_refused" {
+  command = plan
+  override_data {
+    target = data.aws_subnet.private["eun1-az2"]
+    values = { availability_zone_id = "eun1-az2", ipv6_cidr_block = "fd00:1:2::/64" }
+  }
+  expect_failures = [aws_security_group.role]
 }

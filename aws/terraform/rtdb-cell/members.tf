@@ -16,12 +16,12 @@ variable "cell_accounts" {
 }
 
 variable "trusted_prefix_lists" {
-  description = "The Cell-managed IPv4 and IPv6 prefix lists for trusted home and member ranges. Guest sandbox ranges must never appear in either list."
-  type        = object({ ipv4 = string, ipv6 = string })
+  description = "The Cell-managed IPv6 prefix list for the trusted gateway aggregates and Home ranges. Guest sandbox ranges must never appear in it."
+  type        = object({ ipv6 = string })
   nullable    = false
   validation {
-    condition     = alltrue([for id in values(var.trusted_prefix_lists) : can(regex("^pl-[0-9a-f]+$", id))])
-    error_message = "Supply the Cell's managed prefix list ID for each address family."
+    condition     = can(regex("^pl-[0-9a-f]+$", var.trusted_prefix_lists.ipv6))
+    error_message = "Supply the Cell's managed IPv6 prefix list ID."
   }
 }
 
@@ -55,14 +55,13 @@ variable "member_transit" {
       alltrue([for gateway in values(var.member_transit.gateways) : (
         can(regex("^tgw-[0-9a-f]+$", gateway.gateway_id)) &&
         can(regex("^tgw-rtb-[0-9a-f]+$", gateway.route_table_id)) &&
-        anytrue([for cidr in gateway.peer_cidrs : can(cidrnetmask(cidr))]) &&
-        anytrue([for cidr in gateway.peer_cidrs : strcontains(cidr, ":")]) &&
+        length(gateway.peer_cidrs) > 0 &&
         alltrue([for cidr in gateway.peer_cidrs : try(
-          cidrhost(cidr, 0) == split("/", cidr)[0] && tonumber(split("/", cidr)[1]) > 0, false
+          strcontains(cidr, ":") && cidrhost(cidr, 0) == split("/", cidr)[0] && tonumber(split("/", cidr)[1]) > 0, false
         )])
       )])
     )
-    error_message = "Give each gateway a distinct ID, its route table, and canonical IPv4 and IPv6 trusted ranges."
+    error_message = "Give each gateway a distinct ID, its route table, and canonical IPv6 trusted ranges."
   }
   validation {
     condition = var.member_transit == null ? true : (
@@ -102,8 +101,8 @@ data "aws_ec2_managed_prefix_list" "trusted" {
   id       = each.value
   lifecycle {
     postcondition {
-      condition     = self.owner_id == local.account && lower(self.address_family) == each.key && length(self.entries) > 0
-      error_message = "Each nonempty trusted prefix list must belong to the cell account and match its address family."
+      condition     = self.owner_id == local.account && self.address_family == "IPv6" && self.max_entries == 64 && length(self.entries) > 0
+      error_message = "The nonempty trusted IPv6 prefix list must belong to the cell account and have a capacity of 64 entries."
     }
   }
 }
@@ -134,18 +133,16 @@ locals {
   member_peer_cidrs    = toset(flatten([for gateway in values(local.member_gateways) : tolist(gateway.peer_cidrs)]))
   gateway_ranges = flatten([
     for gateway, settings in local.member_gateways : [
-      for cidr in settings.peer_cidrs : { gateway = gateway, cidr = cidr, ipv4 = can(cidrnetmask(cidr)) }
+      for cidr in settings.peer_cidrs : { gateway = gateway, cidr = cidr }
     ]
   ])
   conflicting_gateway_ranges = flatten([
     for left in local.gateway_ranges : [
       for right in local.gateway_ranges : { left = left.cidr, right = right.cidr }
-      if left.gateway != right.gateway && left.ipv4 == right.ipv4
+      if left.gateway != right.gateway
     ]
   ])
-  trusted_cidrs = {
-    for family, list in data.aws_ec2_managed_prefix_list.trusted : family => [for entry in list.entries : entry.cidr]
-  }
+  trusted_cidrs = toset([for entry in data.aws_ec2_managed_prefix_list.trusted["ipv6"].entries : entry.cidr])
   peering_routes = merge({}, [
     for key, peering in local.member_peerings : {
       for route in concat(
@@ -224,12 +221,12 @@ resource "aws_ram_resource_association" "member_transit" {
     }
     precondition {
       condition = alltrue([for range in local.gateway_ranges : anytrue([
-        for admitted in local.trusted_cidrs[range.ipv4 ? "ipv4" : "ipv6"] : try(
+        for admitted in local.trusted_cidrs : try(
           tonumber(split("/", range.cidr)[1]) >= tonumber(split("/", admitted)[1]) &&
           cidrhost("${split("/", range.cidr)[0]}/${split("/", admitted)[1]}", 0) == cidrhost(admitted, 0), false
         )
       ])])
-      error_message = "Each gateway range must be covered by the Cell's trusted prefix list for that family."
+      error_message = "Each gateway range must be covered by the Cell's trusted IPv6 prefix list."
     }
   }
 }

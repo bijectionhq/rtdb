@@ -1,0 +1,45 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "aws/terraform/rtdb-cell/members.tf"
+      ],
+      "require": {
+        "the transit contract validates only canonical IPv6 aggregates": "strcontains\\(cidr, \":\"\\) && cidrhost\\(cidr, 0\\) == split\\(\"/\", cidr\\)\\[0\\]",
+        "gateway defaults disable route propagation": "default_route_table_propagation == \"disable\""
+      }
+    },
+    {
+      "paths": [
+        "aws/terraform/rtdb-cell/*.tf",
+        "aws/terraform/rtdb-pool/modules/member-network/*.tf"
+      ],
+      "forbid": {
+        "cell transit has no configured attachment propagation": "^\\s*resource \"aws_ec2_transit_gateway_route_table_propagation\"",
+        "role rules carry no IPv4 CIDR": "^\\s*cidr_ipv4\\s*="
+      }
+    },
+    {
+      "paths": [
+        "aws/terraform/rtdb-pool/modules/member-network/main.tf"
+      ],
+      "require": {
+        "the member routes each peer aggregate using the IPv6 destination": "^  destination_ipv6_cidr_block\\s*= each\\.value\\.cidr$",
+        "the member checks subnet coverage using its IPv6 CIDR": "tonumber\\(split\\(\"/\", subnet\\.ipv6_cidr_block\\)\\[1\\]\\) >= tonumber\\(split\\(\"/\", cidr\\)\\[1\\]\\)",
+        "transit admission uses the single IPv6 prefix list": "^  prefix_list_id\\s*= var\\.cell\\.trusted_prefix_lists\\.ipv6$"
+      },
+      "forbid": {
+        "member transit has no IPv4 route": "^\\s*destination_cidr_block\\s*=",
+        "local IPv4 is outside the member subnet precondition": "\\bsubnet\\.cidr_block\\b"
+      }
+    },
+    {
+      "paths": [
+        "aws/terraform/rtdb-cell/ingress.tf"
+      ],
+      "forbid": {
+        "local IPv4 is outside the serving subnet precondition": "\\bsubnet\\.cidr_block\\b"
+      }
+    }
+  ]
+}

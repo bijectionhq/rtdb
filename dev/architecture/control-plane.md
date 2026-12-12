@@ -608,8 +608,8 @@ The home bucket policy renders one member swap grant per storage domain, matchin
 `rtdb_deploy::iam::Root` renders the home register bucket's member grants and the pool roles from the same register declarations.
 Member-side role policies and home-side resource policies both apply to cross-account use.
 Control opens cell accounts in one cell-specific Organizations OU as quota headroom requires, in the serving region and regime.
-The home cell root shares the regional Transit Gateway set and the Cell-managed IPv4 and IPv6 trusted prefix lists with the exact OU.
-Each member account retains its private VPC, IPv6-enabled attachment to its own selected regional gateway, dual-stack subnets by physical Availability Zone ID, and node, worker and follower security groups before placing pools there.
+The home cell root shares the regional Transit Gateway set and the Cell-managed trusted IPv6 prefix list with the exact OU.
+Each member account retains its private VPC, IPv6-enabled attachment to its own selected regional gateway, private IPv6-enabled subnets by physical Availability Zone ID, and node, worker and follower security groups before placing pools there.
 Every member pool binds that network and its account-local ECS cluster in the cell region.
 RTDB's AWS listeners use dual-stack wildcard sockets for nodes, workers, followers, control and ingress.
 Advertised RTDB task addresses use the private subnet's IPv6 assignment.
@@ -621,11 +621,13 @@ A member-enabled Cell places the NLB, its ingress tasks, its Cell-owned data poo
 The member shares these subnets to the Cell account, which owns the existing ingress and keeper identities.
 The shared private Store zone uses one wildcard CNAME for the serving ingress, and each Store connection reaches the selected pool over the member network.
 The control tasks stay in the home VPC.
-The gateways route the other gateways' trusted aggregates over regional peering.
-Home and member ingress rules reference the trusted list once per transit-reachable role, TCP port and address family.
+The gateways use static routes to peer IPv6 aggregates over regional peering.
+The network owner installs static IPv6 routes to local VPC attachments with propagation disabled.
+Member subnet admission checks only the IPv6 ranges, so each VPC can use the same local-only IPv4 block.
+Home and member ingress rules reference the trusted IPv6 list once per transit-reachable role and TCP port.
 Jobs, follower reads and peer cache use same-VPC role groups.
 Peer operations still use their existing cell, pool and role authentication, and gossip authenticates the serving node whose published membership it reads.
-Customer code runs in each member's separate sandbox VPC, from an address pool absent from the trusted lists and transit.
+Customer code runs in each member's separate sandbox VPC, from an address pool absent from the trusted list and transit.
 The process deployment still names the home cell's registers, storage domain, issuer and keepers.
 The launcher translates the task's local Availability Zone name to the home cell's name for the same physical zone.
 Control records account openings and closures through `rtdb.cell.v1.Cell/SetCellAccount` on its same-cell mTLS operator listener.

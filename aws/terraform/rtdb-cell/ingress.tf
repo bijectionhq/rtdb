@@ -1,5 +1,5 @@
 # The cell's reachability (SPEC §1, §5.1, OD-SP16):
-#   store clients ─► internal network load balancer, admitting the Cell trusted prefix lists (TCP
+#   store clients ─► internal network load balancer, admitting the Cell trusted IPv6 prefix list (TCP
 #                    pass-through, no TLS termination) ─► ingress
 #   ingress ─► node client listener (6432)                       pgwire TLS spliced by SNI
 #   ingress ─► node peer listener (3001)                         HTTP/2 RPCs over a shared authenticated relay
@@ -34,15 +34,6 @@ locals {
         clientCaPem: ${jsonencode(var.ingress.client_ca_pem)}
         %{endif}
   YAML
-}
-
-resource "aws_vpc_security_group_egress_rule" "role" {
-  for_each          = local.role_kinds
-  security_group_id = aws_security_group.role[each.key].id
-  ip_protocol       = "tcp"
-  from_port         = 1
-  to_port           = 65535
-  cidr_ipv4         = "0.0.0.0/0"
 }
 
 resource "aws_vpc_security_group_egress_rule" "role_ipv6" {
@@ -124,11 +115,6 @@ locals {
     for range in local.gateway_ranges : range
     if local.member_gateways[range.gateway].gateway_id == local.serving_attachment.transit_gateway_id
   ]
-  serving_subnet_ranges = flatten([
-    for subnet in data.aws_subnet.serving : [
-      { cidr = subnet.cidr_block, ipv4 = true }, { cidr = subnet.ipv6_cidr_block, ipv4 = false }
-    ]
-  ])
 }
 
 resource "aws_security_group" "nlb" {
@@ -138,18 +124,14 @@ resource "aws_security_group" "nlb" {
   tags        = var.tags
 }
 
-# Round 60 E3/G6: customer workloads live in a separate sandbox VPC per member.
-# That VPC has no transit attachment, and its address pool is absent from both trusted prefix lists.
+# Customer workloads live in a separate sandbox VPC with no transit attachment or trusted IPv6 range.
 resource "aws_vpc_security_group_ingress_rule" "nlb" {
-  for_each = {
-    for pair in setproduct(keys(local.ingress_listeners), keys(local.trusted_prefix_lists)) :
-    "${pair[0]}/${pair[1]}" => { port = local.ingress_listeners[pair[0]].port, family = pair[1] }
-  }
+  for_each          = { for listener, config in local.ingress_listeners : "${listener}/ipv6" => config.port }
   security_group_id = aws_security_group.nlb.id
-  prefix_list_id    = data.aws_ec2_managed_prefix_list.trusted[each.value.family].id
+  prefix_list_id    = data.aws_ec2_managed_prefix_list.trusted["ipv6"].id
   ip_protocol       = "tcp"
-  from_port         = each.value.port
-  to_port           = each.value.port
+  from_port         = each.value
+  to_port           = each.value
 }
 
 resource "aws_vpc_security_group_egress_rule" "nlb" {
@@ -186,23 +168,22 @@ resource "aws_lb" "ingress" {
         alltrue([for subnet in data.aws_subnet.serving : (
           subnet.vpc_id == var.serving_network.vpc_id && !subnet.map_public_ip_on_launch &&
           subnet.assign_ipv6_address_on_creation &&
-          can(cidrnetmask(subnet.cidr_block)) && can(cidrhost(subnet.ipv6_cidr_block, 0))
+          can(cidrhost(subnet.ipv6_cidr_block, 0))
         )]) &&
         (var.member_transit == null ? true : (
           local.serving_attachment.vpc_id == var.serving_network.vpc_id &&
           local.serving_attachment.vpc_owner_id != local.account &&
           local.serving_attachment.ipv6_support == "enable" &&
           alltrue([for subnet in data.aws_subnet.serving : subnet.owner_id == local.serving_attachment.vpc_owner_id]) &&
-          alltrue([for subnet in local.serving_subnet_ranges : anytrue([
+          alltrue([for subnet in data.aws_subnet.serving : anytrue([
             for range in local.serving_ranges : try(
-              subnet.ipv4 == range.ipv4 &&
-              tonumber(split("/", subnet.cidr)[1]) >= tonumber(split("/", range.cidr)[1]) &&
-              cidrhost("${split("/", subnet.cidr)[0]}/${split("/", range.cidr)[1]}", 0) == cidrhost(range.cidr, 0), false
+              tonumber(split("/", subnet.ipv6_cidr_block)[1]) >= tonumber(split("/", range.cidr)[1]) &&
+              cidrhost("${split("/", subnet.ipv6_cidr_block)[0]}/${split("/", range.cidr)[1]}", 0) == cidrhost(range.cidr, 0), false
             )
           ])])
         ))
       )
-      error_message = "Use private dual-stack serving and keeper subnets in the bootstrap VPC or in the attached member VPC's trusted gateway ranges."
+      error_message = "Use private IPv6-enabled serving and keeper subnets in the bootstrap VPC or in the attached member VPC's trusted IPv6 gateway ranges."
     }
   }
 }
@@ -344,7 +325,6 @@ resource "aws_ecs_service" "ingress" {
     aws_iam_role_policy_attachment.execution,
     aws_lb_listener.ingress,
     aws_vpc_security_group_ingress_rule.ingress,
-    aws_vpc_security_group_egress_rule.role,
     aws_vpc_security_group_egress_rule.role_ipv6,
   ]
   tags = var.tags

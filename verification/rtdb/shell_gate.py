@@ -4312,6 +4312,46 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("member-account-issuer", law, original, (mutant,))
 
+    def test_member_transit_routes_only_ipv6_aggregates(self):
+        shell = "member-network-ipv6"
+        for law, original, mutant in (
+            ("the transit contract validates only canonical IPv6 aggregates",
+             'strcontains(cidr, ":") && cidrhost(cidr, 0) == split("/", cidr)[0]',
+             'cidrhost(cidr, 0) == split("/", cidr)[0]'),
+            ("gateway defaults disable route propagation",
+             'default_route_table_propagation == "disable"', 'default_route_table_propagation == "enable"'),
+            ("the member routes each peer aggregate using the IPv6 destination",
+             "destination_ipv6_cidr_block = each.value.cidr", "destination_ipv6_cidr_block = null"),
+            ("the member checks subnet coverage using its IPv6 CIDR",
+             'tonumber(split("/", subnet.ipv6_cidr_block)[1]) >= tonumber(split("/", cidr)[1])', "true"),
+            ("transit admission uses the single IPv6 prefix list",
+             "prefix_list_id    = var.cell.trusted_prefix_lists.ipv6", "prefix_list_id    = null"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (mutant,))
+        self.check_forbidden_replacements(
+            shell, "cell transit has no configured attachment propagation",
+            'resource "aws_ec2_transit_gateway_route" "peer"',
+            ('resource "aws_ec2_transit_gateway_route_table_propagation" "peer"',),
+        )
+        self.check_forbidden_replacements(
+            shell, "member transit has no IPv4 route",
+            "destination_ipv6_cidr_block = each.value.cidr", ("destination_cidr_block = each.value.cidr",),
+        )
+        self.check_forbidden_replacements(
+            shell, "role rules carry no IPv4 CIDR",
+            'cidr_ipv6         = "::/0"\n}\n\nresource "aws_vpc_security_group_ingress_rule" "local_listener"',
+            ('cidr_ipv4         = "0.0.0.0/0"\n}\n\nresource "aws_vpc_security_group_ingress_rule" "local_listener"',),
+        )
+        self.check_forbidden_replacements(
+            shell, "local IPv4 is outside the member subnet precondition",
+            'cidrhost("${split("/", subnet.ipv6_cidr_block)[0]}/${split("/", cidr)[1]}"',
+            ('cidrhost("${split("/", subnet.cidr_block)[0]}/${split("/", cidr)[1]}"',),
+        )
+        self.check_forbidden_replacements(
+            shell, "local IPv4 is outside the serving subnet precondition",
+            "can(cidrhost(subnet.ipv6_cidr_block, 0))", ("can(cidrhost(subnet.cidr_block, 0))",),
+        )
+
     def test_cell_account_readback_uses_the_operator_boundary_and_current_registers(self):
         shell = "member-account-readback"
         for law, original, mutants in (

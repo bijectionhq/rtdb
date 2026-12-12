@@ -14,7 +14,7 @@ variable "cell" {
     name         = string
     region       = string
     home_account = string
-    trusted_prefix_lists = object({ ipv4 = string, ipv6 = string })
+    trusted_prefix_lists = object({ ipv6 = string })
     member_transit = object({
       gateways = map(object({ gateway_id = string, peer_cidrs = set(string) }))
       peer_cidrs = set(string)
@@ -23,8 +23,17 @@ variable "cell" {
   })
   nullable = false
   validation {
-    condition     = var.cell.member_transit != null
-    error_message = "The home cell must publish its member transit contract."
+    condition = try(
+      length(var.cell.member_transit.peer_cidrs) > 0 &&
+      var.cell.member_transit.peer_cidrs == toset(flatten([
+        for gateway in values(var.cell.member_transit.gateways) : tolist(gateway.peer_cidrs)
+      ])) &&
+      alltrue([for cidr in var.cell.member_transit.peer_cidrs :
+        strcontains(cidr, ":") && cidrhost(cidr, 0) == split("/", cidr)[0] && tonumber(split("/", cidr)[1]) > 0
+      ]),
+      false
+    )
+    error_message = "The home cell must publish a member transit contract with canonical IPv6 gateway ranges."
   }
 }
 
@@ -84,25 +93,12 @@ locals {
     worker-cache-node    = { source = "node", target = "worker", port = local.ports.cache }
     worker-cache-worker  = { source = "worker", target = "worker", port = local.ports.cache }
   }
-  # Cross-VPC listeners take one rule per family; jobs, follower reads and cache stay local.
-  trusted_listeners = {
-    for pair in setproduct(["client", "peer"], keys(var.cell.trusted_prefix_lists)) :
-    "${pair[0]}/${pair[1]}" => { port = local.ports[pair[0]], prefix_list = var.cell.trusted_prefix_lists[pair[1]] }
-  }
+  # Cross-VPC listeners each take the trusted IPv6 list; jobs, follower reads and cache stay local.
+  trusted_listeners = { for listener in ["client", "peer"] : "${listener}/ipv6" => local.ports[listener] }
   gateway = try(local.transit.gateways[var.network.gateway], null)
   peer_routes = {
     for pair in setproduct(keys(var.network.private_route_table_ids), local.transit.peer_cidrs) :
-    "${pair[0]}/${pair[1]}" => { table = var.network.private_route_table_ids[pair[0]], cidr = pair[1], ipv4 = can(cidrnetmask(pair[1])) }
-  }
-  # Check the task subnets, including subnets carved out of secondary VPC ranges.
-  subnet_ranges = flatten([
-    for subnet in data.aws_subnet.private : [
-      { cidr = subnet.cidr_block, ipv4 = true }, { cidr = subnet.ipv6_cidr_block, ipv4 = false }
-    ]
-  ])
-  tcp_egress = {
-    for pair in setproduct(local.roles, ["ipv4", "ipv6"]) :
-    "${pair[0]}/${pair[1]}" => { role = pair[0], family = pair[1] }
+    "${pair[0]}/${pair[1]}" => { table = var.network.private_route_table_ids[pair[0]], cidr = pair[1] }
   }
 }
 
@@ -128,15 +124,14 @@ resource "aws_security_group" "role" {
           subnet.availability_zone_id == zone && !subnet.map_public_ip_on_launch &&
           subnet.assign_ipv6_address_on_creation
         )]) &&
-        alltrue([for subnet in local.subnet_ranges : anytrue([
+        alltrue([for subnet in data.aws_subnet.private : anytrue([
           for cidr in local.gateway.peer_cidrs : try(
-            subnet.ipv4 == can(cidrnetmask(cidr)) &&
-            tonumber(split("/", subnet.cidr)[1]) >= tonumber(split("/", cidr)[1]) &&
-            cidrhost("${split("/", subnet.cidr)[0]}/${split("/", cidr)[1]}", 0) == cidrhost(cidr, 0), false
+            tonumber(split("/", subnet.ipv6_cidr_block)[1]) >= tonumber(split("/", cidr)[1]) &&
+            cidrhost("${split("/", subnet.ipv6_cidr_block)[0]}/${split("/", cidr)[1]}", 0) == cidrhost(cidr, 0), false
           )
         ])]), false
       )
-      error_message = "Use private dual-stack subnets in the member's assigned trusted ranges and an IPv6-enabled attachment to its Cell gateway."
+      error_message = "Use private subnets in the member's assigned trusted IPv6 ranges and an IPv6-enabled attachment to its Cell gateway."
     }
   }
 }
@@ -144,20 +139,18 @@ resource "aws_security_group" "role" {
 resource "aws_route" "peer" {
   for_each                    = local.peer_routes
   route_table_id              = each.value.table
-  destination_cidr_block      = each.value.ipv4 ? each.value.cidr : null
-  destination_ipv6_cidr_block = each.value.ipv4 ? null : each.value.cidr
+  destination_ipv6_cidr_block = each.value.cidr
   transit_gateway_id          = local.gateway.gateway_id
   depends_on                  = [aws_security_group.role]
 }
 
 resource "aws_vpc_security_group_egress_rule" "tcp" {
-  for_each          = local.tcp_egress
-  security_group_id = aws_security_group.role[each.value.role].id
+  for_each          = { for role in local.roles : "${role}/ipv6" => role }
+  security_group_id = aws_security_group.role[each.value].id
   ip_protocol       = "tcp"
   from_port         = 1
   to_port           = 65535
-  cidr_ipv4         = each.value.family == "ipv4" ? "0.0.0.0/0" : null
-  cidr_ipv6         = each.value.family == "ipv6" ? "::/0" : null
+  cidr_ipv6         = "::/0"
 }
 
 resource "aws_vpc_security_group_ingress_rule" "local_listener" {
@@ -172,10 +165,10 @@ resource "aws_vpc_security_group_ingress_rule" "local_listener" {
 resource "aws_vpc_security_group_ingress_rule" "trusted" {
   for_each          = local.trusted_listeners
   security_group_id = aws_security_group.role["node"].id
-  prefix_list_id    = each.value.prefix_list
+  prefix_list_id    = var.cell.trusted_prefix_lists.ipv6
   ip_protocol       = "tcp"
-  from_port         = each.value.port
-  to_port           = each.value.port
+  from_port         = each.value
+  to_port           = each.value
 }
 
 output "network" {

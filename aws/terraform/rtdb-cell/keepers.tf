@@ -2,7 +2,7 @@
 # group per availability zone, mints each keeper's identity from the cell CA at first boot and advertises it under
 # `hint/<cell>/` in the cell's registers bucket. There is no roster: nodes choose a segment's members from those hints,
 # one keeper per zone. Logkeeper owns the keepers' role and grants it its hints; keepers hold no keys.
-# The cell's ingress precondition checks these same keeper subnets for private IPv4 and IPv6 in the serving VPC.
+# The cell's ingress precondition checks these same keeper subnets for private IPv6 in the serving VPC.
 #
 # The module's revision is the Logkeeper revision RTDB's Cargo.lock pins; the release manifest names both, with the
 # keeper image digest (`keepers.image_digest`) that this revision of RTDB was released with

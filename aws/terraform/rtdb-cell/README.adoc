@@ -28,8 +28,8 @@ The cell passes `aws.replica` and nothing else for the recovery region: the modu
 | `serving_network` | The private dual-stack VPC and subnets for Store ingress and Cell-owned data pools. Use the home VPC for bootstrap and a shared member VPC with its accepted attachment once member transit is configured.
 | `recovery_region` | The storage domain's recovery region (`aws.replica`).
 | `cell_accounts` | Optional cell-specific Organizations OU path and the Organizations management account that owns it.
-| `trusted_prefix_lists` | The Cell-managed IPv4 and IPv6 prefix list IDs for trusted home and member ranges.
-| `member_transit` | Required with `cell_accounts`. Its Cell-owned gateway set has a route table and trusted `peer_cidrs` in both families per gateway, an accepted attachment per peering, and the home gateway key and attachment.
+| `trusted_prefix_lists` | Object with one `ipv6` ID, naming the Cell-managed list of trusted gateway aggregates and Home ranges with a capacity of 64 entries.
+| `member_transit` | Required with `cell_accounts`. Its Cell-owned gateway set has a route table and trusted IPv6 `peer_cidrs` per gateway, an accepted attachment per peering, and the home gateway key and attachment.
 | `identity` | Optional: an existing issuance function, in this account, and the cell's CA.
 | `ca`, `issuer`, `issuer_log_retention_days` | The module's own CA and the issuance function's zip, when `identity` is null.
 | `issuer_https_ca_pem` | The pinned HTTPS trust anchors for the issuance function URL.
@@ -93,12 +93,13 @@ For a break-glass domain rebind, drain the pool and revoke grants using the old 
 
 Control opens cell accounts in the cell's region and residency regime as quota headroom requires.
 Configure `cell_accounts.organization_path` with the exact path of the dedicated leaf OU and `cell_accounts.organization_management_account_id` with the Organizations management account.
-Enable AWS RAM sharing within the organization so the cell root can share the gateway set and trusted prefix lists with the dedicated OU.
+Enable AWS RAM sharing within the organization so the cell root can share the gateway set and trusted IPv6 prefix list with the dedicated OU.
 The network owner provisions the regional gateways, accepted peerings and IPv6-enabled home and member attachments.
 Give each gateway disjoint trusted ranges, including the home VPC ranges on its home gateway.
-The network owner associates each peering and VPC attachment with the receiving gateway's route table, enables propagation for VPC attachments, and installs the home subnet return routes.
-The cell root places the inter-gateway routes to each peer's aggregates and publishes the ready share and range set in `pool_contract`.
-Ensure the security group quotas account for each managed prefix list's maximum entry count.
+The network owner associates each peering and VPC attachment with the receiving gateway's route table, installs a static IPv6 route to each attached VPC, and installs the home subnet IPv6 return routes.
+Leave route propagation disabled on every attachment.
+The cell root places the inter-gateway static routes to each peer's IPv6 aggregates and publishes the ready share and range set in `pool_contract`.
+Allow security group quota for 64 entries per trusted IPv6 prefix-list reference.
 Keep the OU dedicated to accounts managed by this cell, since OU placement is the account-set test for direct S3 and KMS access.
 The direct resource grants also bind the pool tag to `m-<account>-*` and to its named process role.
 
@@ -215,15 +216,15 @@ It renders the read follower's statements too: a node's reads, `kms:Decrypt` onl
 
 == Network
 
-The internal dual-stack NLB admits the Cell's trusted prefix list once per port and address family.
+The internal NLB admits the Cell's trusted IPv6 prefix list once per port.
 The Store wildcard CNAME allows Route 53 to resolve both address families from the NLB.
-Every workload that runs customer code lives in the member's separate sandbox VPC, whose ranges are absent from both lists and which has no transit attachment.
+Every workload that runs customer code lives in the member's separate sandbox VPC, whose ranges are absent from the trusted list and which has no transit attachment.
 Home ingress serves bootstrap only.
 When the Cell enables member transit, its Store NLB and ingress tasks move to the trusted member VPC that supplies `serving_network`, alongside its Cell-owned pools and keepers.
 The member owner shares those serving and keeper subnets to the Cell account, provisions their attachment and routes, and associates the Cell's Store private zone using Route 53 Profiles.
 The Cell account retains the attested ingress and keeper roles.
 Clients in the trusted transit domain follow the same wildcard to the member NLB; the edge connects to the selected pool in its serving VPC.
-Cell-owned nodes accept the same-VPC edge's spliced client connections from the ingress security group on port 6432; other member nodes use the Cell's trusted prefix lists.
+Cell-owned nodes accept the same-VPC edge's spliced client connections from the ingress security group on port 6432; other member nodes use the Cell's trusted IPv6 prefix list.
 Nodes accept peer requests on port 3001 from nodes, workers, followers, the control process and the edge, over mutual TLS.
 A read follower accepts its pool's nodes' relayed reads on port 3001 from nodes only, and reaches the keepers as a node does.
 Workers accept jobs from nodes on port 3002.

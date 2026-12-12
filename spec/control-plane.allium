@@ -534,7 +534,7 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 
 -- Control opens cell accounts in the cell's region and residency regime as quota headroom requires.
 -- A member pool shares the cell's storage domain and runs in its own account's private VPC and ECS cluster in the cell region.
--- The cell module shares the regional Transit Gateway set and Cell-managed trusted IPv4 and IPv6 prefix lists with the exact cell OU.
+-- The cell module shares the regional Transit Gateway set and the Cell-managed trusted IPv6 prefix list with the exact cell OU.
 -- A member pool requires the account-local network contract before it starts tasks.
 -- The home VPC carries control traffic once member transit is configured.
 -- The Store edge, Cell-owned data pool tasks and keeper groups then run in a trusted member VPC shared to the Cell account.
@@ -544,12 +544,14 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- The AWS ingress NLB accepts IPv4 and IPv6, and the RTDB node, worker, follower, control and ingress socket binds accept both families.
 -- The AWS cell module requires each keeper subnet to be private and dual-stack in the serving VPC.
 -- Each hosted keeper accepts IPv4 and IPv6 on TCP 5448 and publishes both endpoints in its signed hint.
--- Each member contract binds its dual-stack private subnets by physical Availability Zone ID, its node, worker and follower security groups, and the attachment to its selected regional gateway.
--- Gateways peer within the cell region and route the other gateways' trusted ranges over those peerings.
--- Member VPCs route the trusted home and peer ranges through their own gateway.
--- Each transit-reachable role listener admits the Cell's trusted prefixes once per port and address family.
+-- Each member contract binds its private IPv6-enabled subnets by physical Availability Zone ID, its node, worker and follower security groups, and the attachment to its selected regional gateway.
+-- Gateways peer within the cell region using static routes to other gateways' IPv6 aggregates.
+-- The network owner installs a static IPv6 route for each VPC attachment on its gateway and disables propagation.
+-- Member VPCs route only trusted IPv6 home and peer ranges through their own gateway.
+-- Subnet admission checks IPv6 coverage and allows the same local-only IPv4 block in different VPCs.
+-- Each transit-reachable role listener admits the single trusted IPv6 list once per port.
 -- Jobs, follower reads and peer cache use the member's local role groups.
--- Customer workloads use separate per-member sandbox VPCs outside both trusted lists and transit.
+-- Customer workloads use separate per-member sandbox VPCs outside the trusted list and transit.
 -- Routed reachability gives no lifecycle or peer authority: the existing protocol checks still authenticate process, cell and pool where required.
 -- On AWS the home control role creates each deployed pool's PoolDomain binding before the pool starts.
 -- The cell and pool IAM policies use the same pool-to-domain map read from these create-only records.

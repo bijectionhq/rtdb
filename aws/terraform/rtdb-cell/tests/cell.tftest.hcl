@@ -96,22 +96,12 @@ mock_provider "aws" {
 }
 
 override_data {
-  target = data.aws_ec2_managed_prefix_list.trusted["ipv4"]
-  values = {
-    id             = "pl-11111111"
-    arn            = "arn:aws:ec2:eu-north-1:123456789012:prefix-list/pl-11111111"
-    address_family = "IPv4"
-    owner_id       = "123456789012"
-    entries        = [{ cidr = "10.0.0.0/8", description = "trusted" }]
-  }
-}
-
-override_data {
   target = data.aws_ec2_managed_prefix_list.trusted["ipv6"]
   values = {
     id             = "pl-22222222"
     arn            = "arn:aws:ec2:eu-north-1:123456789012:prefix-list/pl-22222222"
     address_family = "IPv6"
+    max_entries    = 64
     owner_id       = "123456789012"
     entries        = [{ cidr = "fd00::/8", description = "trusted" }]
   }
@@ -136,7 +126,7 @@ run "member_accounts_share_one_domain_but_cannot_administer_its_keys" {
         home = {
           gateway_id     = "tgw-11111111"
           route_table_id = "tgw-rtb-11111111"
-          peer_cidrs     = ["10.64.0.0/12", "fd00:1::/40"]
+          peer_cidrs     = ["fd00:1::/40"]
         }
       }
       peerings = {}
@@ -173,7 +163,7 @@ run "member_accounts_share_one_domain_but_cannot_administer_its_keys" {
       aws_ram_resource_association.member_transit["home"].resource_arn == "arn:aws:ec2:eu-north-1:123456789012:transit-gateway/tgw-11111111" &&
       !one(aws_ram_resource_share.members).allow_external_principals &&
       output.pool_contract.trusted_prefix_lists == var.trusted_prefix_lists &&
-      toset(keys(aws_ram_resource_association.trusted_prefix_list)) == toset(["ipv4", "ipv6"])
+      toset(keys(aws_ram_resource_association.trusted_prefix_list)) == toset(["ipv6"])
     )
     error_message = "The dedicated member OU may attach to the cell gateway and the organization can reach the signed URL."
   }
@@ -196,7 +186,7 @@ run "member_accounts_share_one_domain_but_cannot_administer_its_keys" {
   }
 }
 
-run "a_peered_cell_routes_both_families_to_the_gateway_that_owns_them" {
+run "a_peered_cell_routes_ipv6_with_overlapping_local_ipv4" {
   command = apply
   variables {
     serving_network = {
@@ -215,12 +205,12 @@ run "a_peered_cell_routes_both_families_to_the_gateway_that_owns_them" {
         home = {
           gateway_id     = "tgw-11111111"
           route_table_id = "tgw-rtb-11111111"
-          peer_cidrs     = ["10.64.0.0/12", "fd00:1::/40"]
+          peer_cidrs     = ["fd00:1::/40"]
         }
         next = {
           gateway_id     = "tgw-22222222"
           route_table_id = "tgw-rtb-22222222"
-          peer_cidrs     = ["10.80.0.0/12", "fd00:2::/40"]
+          peer_cidrs     = ["fd00:2::/40"]
         }
       }
       peerings = {
@@ -245,21 +235,21 @@ run "a_peered_cell_routes_both_families_to_the_gateway_that_owns_them" {
     values = {
       vpc_id          = "vpc-22222222"
       owner_id        = "234567890123"
-      cidr_block      = "10.80.1.0/24"
+      cidr_block      = "10.64.1.0/24"
       ipv6_cidr_block = "fd00:2:1::/64"
     }
   }
   assert {
     condition = (
       toset(keys(aws_ram_resource_association.member_transit)) == toset(["home", "next"]) &&
-      toset(output.pool_contract.member_transit.peer_cidrs) == toset(["10.64.0.0/12", "fd00:1::/40", "10.80.0.0/12", "fd00:2::/40"]) &&
+      toset(output.pool_contract.member_transit.peer_cidrs) == toset(["fd00:1::/40", "fd00:2::/40"]) &&
       output.pool_contract.member_transit.gateways.next.gateway_id == "tgw-22222222" &&
       toset([for route in values(aws_ec2_transit_gateway_route.peer) : "${route.transit_gateway_route_table_id}/${route.destination_cidr_block}"]) == toset([
-        "tgw-rtb-11111111/10.80.0.0/12", "tgw-rtb-11111111/fd00:2::/40",
-        "tgw-rtb-22222222/10.64.0.0/12", "tgw-rtb-22222222/fd00:1::/40",
+        "tgw-rtb-11111111/fd00:2::/40",
+        "tgw-rtb-22222222/fd00:1::/40",
       ])
     )
-    error_message = "Each gateway sends the other gateway's IPv4 and IPv6 ranges to its regional peering."
+    error_message = "Each gateway sends the other gateway's IPv6 aggregates to its regional peering."
   }
   assert {
     condition = (
@@ -290,6 +280,34 @@ run "a_member_ou_requires_private_cell_transit" {
   expect_failures = [var.member_transit]
 }
 
+run "a_cell_gateway_cannot_publish_an_ipv4_range" {
+  command = plan
+  variables {
+    serving_network = {
+      vpc_id               = "vpc-22222222"
+      subnet_ids           = ["subnet-33333333", "subnet-44444444"]
+      member_attachment_id = "tgw-attach-22222222"
+    }
+    cell_accounts = {
+      organization_path                  = "o-abcdefghij/r-abcd/ou-abcd-efghijkl/"
+      organization_management_account_id = "456789012345"
+    }
+    member_transit = {
+      home_gateway       = "home"
+      home_attachment_id = "tgw-attach-11111111"
+      gateways = {
+        home = {
+          gateway_id     = "tgw-11111111"
+          route_table_id = "tgw-rtb-11111111"
+          peer_cidrs     = ["10.64.0.0/16", "fd00:1::/40"]
+        }
+      }
+      peerings = {}
+    }
+  }
+  expect_failures = [var.member_transit]
+}
+
 run "member_head_swaps_bind_both_the_caller_and_target_to_the_same_domain" {
   command = apply
   variables {
@@ -309,7 +327,7 @@ run "member_head_swaps_bind_both_the_caller_and_target_to_the_same_domain" {
         home = {
           gateway_id     = "tgw-11111111"
           route_table_id = "tgw-rtb-11111111"
-          peer_cidrs     = ["10.64.0.0/12", "fd00:1::/40"]
+          peer_cidrs     = ["fd00:1::/40"]
         }
       }
       peerings = {}
@@ -368,7 +386,7 @@ override_module {
 }
 
 variables {
-  trusted_prefix_lists = { ipv4 = "pl-11111111", ipv6 = "pl-22222222" }
+  trusted_prefix_lists = { ipv6 = "pl-22222222" }
   name               = "rtdb-test"
   cell               = "cell-a"
   image              = "123456789012.dkr.ecr.eu-north-1.amazonaws.com/rtdb@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
@@ -640,21 +658,21 @@ run "the_edge_serves_every_pool_under_one_wildcard_name" {
   }
 }
 
-run "the_edge_admits_one_trusted_prefix_list_per_address_family_and_port" {
+run "the_edge_admits_one_trusted_ipv6_prefix_list_per_port" {
   command = apply
   assert {
     condition = (
       aws_lb.ingress.internal &&
       toset(aws_lb.ingress.security_groups) == toset([output.ingress_endpoint.security_group_id]) &&
-      length(aws_vpc_security_group_ingress_rule.nlb) == 2 * length(aws_lb_listener.ingress) &&
+      length(aws_vpc_security_group_ingress_rule.nlb) == length(aws_lb_listener.ingress) &&
       toset([for rule in values(aws_vpc_security_group_ingress_rule.nlb) : "${rule.from_port}/${rule.prefix_list_id}"]) == toset([
-        "5432/pl-11111111", "5432/pl-22222222", "443/pl-11111111", "443/pl-22222222",
+        "5432/pl-22222222", "443/pl-22222222",
       ]) &&
       alltrue([for rule in values(aws_vpc_security_group_ingress_rule.nlb) :
         rule.referenced_security_group_id == null && rule.cidr_ipv4 == null && rule.cidr_ipv6 == null
       ])
     )
-    error_message = "The internal NLB admits the Cell's trusted IPv4 and IPv6 lists once on each listener."
+    error_message = "The internal NLB admits the Cell's trusted IPv6 list once on each listener."
   }
   assert {
     condition = (
