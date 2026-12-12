@@ -51,7 +51,7 @@ async fn seated() -> Seated {
     let ports = loopback.staged(2).await;
     let writer = loopback.database.writer_on(SHARD, 1, Arc::clone(&ports[&SHARD]) as Arc<dyn ShardPort>).await;
     let database = loopback.database_of(1);
-    let since = loopback.database.home.placement().stream_of(SHARD).map_or(0, |stream| stream.since);
+    let since = loopback.database.home.placement().stream_of(SHARD).map_or(Version(0), |stream| Version(stream.since));
     let view = Arc::new(crate::multi::sharded::AtRestHome {
         head: writer.head().clone(),
         tail: Arc::new(crate::ReadTail(Arc::clone(&loopback.database.log) as Arc<dyn HomeLog>)),

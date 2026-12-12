@@ -32,7 +32,7 @@
         "rust/crates/shard/src/multi/remote/seated.rs"
       ],
       "require": {
-        "a root of the receiver's own listed above a Place is an adoption done, told to its readers (SHARD-v2 R63) (a seated start)": "writer\\.note_rooted\\(root\\.frontier\\);\\s*//\\s*A\\s*root\\s*above"
+        "a root of the receiver's own listed above a Place is an adoption done, told to its readers (SHARD-v2 R63) (a seated start)": "writer\\.note_listed_root\\(root, since\\)"
       }
     },
     {
@@ -40,7 +40,7 @@
         "rust/crates/shard/src/multi/sharded.rs"
       ],
       "require": {
-        "a root of the receiver's own listed above a Place is an adoption done, told to its readers (SHARD-v2 R63) (a restart)": "writer\\.note_rooted\\(root\\.frontier\\);\\s*\\}\\s*writer\\.replay_stream"
+        "a root of the receiver's own listed above a Place is an adoption done, told to its readers (SHARD-v2 R63) (a restart)": "let covers_own_log = listed\\.as_ref\\(\\)\\.is_some_and\\(\\|root\\| writer\\.note_listed_root\\(root, since\\)\\);\\s*writer\\.replay_stream"
       }
     },
     {

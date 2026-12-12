@@ -337,6 +337,16 @@ impl ShardWriter {
         }
     }
 
+    /// Restores the listed root's adoption frontier and, if the root covers this incarnation, its local log position.
+    pub(crate) fn note_listed_root(&mut self, root: &rtdb_fold_persisted::catalog::ShardRoot, own_since: Version) -> bool {
+        self.note_rooted(root.frontier);
+        let covers_own_log = root.frontier > own_since;
+        if covers_own_log {
+            self.note_frame(root.frontier, logkeeper_contract::Lsn(root.through.0));
+        }
+        covers_own_log
+    }
+
     /// Whether the placement map this shard applied names another epoch for it: its writer was fenced (V9).
     pub fn fenced(&self) -> bool {
         self.shard != ShardId::HOME && self.head().meta.shard_placement().epoch(self.shard) != Some(self.epoch)

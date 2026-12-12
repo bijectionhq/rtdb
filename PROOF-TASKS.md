@@ -4276,3 +4276,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: Prove that the installed end binds the run to the original database and that only a matching Void or an ended, untrimmed own-log run settles absence.
 - maps-to: R87 §2.4-X X.21, XV-chain, X7′, and void-run-across-successor-chain.
 - mutation-controls: FirstEpochOnly, ScanAfterRun and UnfinishedIsAbsent. Activation still owes the writer-side first-frame and no-trim premises.
+
+### Shard owner checkpoint provenance
+
+- status: todo
+- files: `rust/crates/shard/src/owner/writer.rs` (`note_listed_root`), `rust/crates/shard/src/multi/{sharded.rs,remote/seated.rs}`.
+- obligation: restarting an owner resumes its physical replay checkpoint only from a listed root covering the current stream.
+- maps-to: SHARD-v2 §2, R60 L4 and R63.
+- mutation-controls: `own-wake` rejects treating a predecessor root as a checkpoint of the current incarnation.

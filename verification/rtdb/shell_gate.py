@@ -11221,10 +11221,10 @@ class ShellTests(unittest.TestCase):
             (".filter(|(_, _)| true)", ".filter(|(held, _)| *held != epoch)"))
         self.check_rejected_replacements(
             shell, "a seated trim takes home's trim floors: a pinned reader, the Stream and the last trim, through the one shared function (SHARD-v2 R1, ix-interface 2)",
-            "if !trim_due(&root, Version(self.since), last, writer.reader().pinned() || leased, open) {",
-            ("if !trim_due(&root, Version(self.since), last, false, open) {", "if !trim_due(&root, Version(0), last, writer.reader().pinned() || leased, open) {",
-             "if !trim_due(&root, Version(self.since), None, writer.reader().pinned() || leased, open) {",
-             "if !trim_due(&root, Version(self.since), last, writer.reader().pinned() || leased, None) {"))
+            "if !trim_due(&root, self.since, last, writer.reader().pinned() || leased, open) {",
+            ("if !trim_due(&root, self.since, last, false, open) {", "if !trim_due(&root, Version(0), last, writer.reader().pinned() || leased, open) {",
+             "if !trim_due(&root, self.since, None, writer.reader().pinned() || leased, open) {",
+             "if !trim_due(&root, self.since, last, writer.reader().pinned() || leased, None) {"))
         self.check_rejected_replacements(
             shell, "a seated trim computes X9 and preserves its log when durable evidence cannot be read (R87 X9)",
             "let open = match self.trim_evidence(home, writer.shard(), root.frontier).await {",
@@ -15411,12 +15411,24 @@ class ShellTests(unittest.TestCase):
             ("note_replay", "                self.note_adopted(Version(*place));\n                // The cells it holds changed: its expiry timer reads its index's minimum again (SHARD-v2 R69).\n                self.reopen_row_expiry();\n                if let AdoptedTail", "                self.adopted.insert(*place);\n                // The cells it holds changed: its expiry timer reads its index's minimum again (SHARD-v2 R69).\n                self.reopen_row_expiry();\n                if let AdoptedTail"),
             ("remote", "progress.note_rooted(read.adoption.rooted);", ""),
             ("remote", "progress.note_adopted(Version(*place));", ""),
-            ("seated", "        // Every `Place` below the root's frontier was adopted before the root was written (SHARD-v2 R63).\n        writer.note_rooted(root.frontier);\n", ""),
-            ("restart", "                writer.note_rooted(root.frontier);\n", ""),
+            ("seated", "&& writer.note_listed_root(root, since)", "&& root.frontier > since"),
+            ("restart", "let covers_own_log = listed.as_ref().is_some_and(|root| writer.note_listed_root(root, since));", "let covers_own_log = false;"),
         ):
             self.check_rejected_replacements(shell, laws[law], original, (replacement,))
         self.check_rejected_replacements(
             shell, laws["note_frames"], "                self.note_adopted(Version(*place));", "                self.adopted.insert(*place);", occurrences=2)
+
+    def test_a_listed_root_only_advances_its_own_log_checkpoint(self):
+        shell = "own-wake"
+        law = "a listed root seeds a local LSN only above the current stream's registration (SHARD-v2 §2, R60 L4)"
+        self.check_rejected_replacements(
+            shell, law, "let covers_own_log = root.frontier > own_since;",
+            ("let covers_own_log = root.frontier >= own_since;", "let covers_own_log = true;"),
+        )
+        self.check_rejected_replacements(
+            shell, law, "self.note_frame(root.frontier, logkeeper_contract::Lsn(root.through.0));",
+            ("self.note_frame(root.frontier, logkeeper_contract::Lsn(root.frontier.0));",),
+        )
 
     def test_a_shard_settles_row_deadlines_atomically_with_the_append_that_removes_their_row(self):
         shell = "row-settle"

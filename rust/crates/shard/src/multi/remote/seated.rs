@@ -487,7 +487,7 @@ pub(crate) struct Flushing {
     pub(crate) flush: Arc<SeatedFlush>,
     pub(crate) gate: Arc<UnpublishedGate>,
     /// The version of the shard's `Stream`: a root above it covers frames of its own log.
-    pub(crate) since: u64,
+    pub(crate) since: Version,
     /// The trim of the shard's own log below the root home lists.
     pub(crate) trim: SeatedTrim,
 }
@@ -510,7 +510,7 @@ impl Flushing {
     async fn publish(&self, writer: &mut ShardWriter) -> Result<()> {
         let through = writer.applied_through();
         let root = self.flush.flush(writer, through).await?;
-        if root.frontier.0 > self.since {
+        if root.frontier > self.since {
             self.gate.rooted(&root);
         }
         self.trim(writer).await;
@@ -551,13 +551,13 @@ pub(crate) struct SeatedTrim {
     pub(crate) databases: Arc<dyn ShardDatabases>,
     pub(crate) database: Uuid,
     /// The version of the shard's `Stream`: a root at or below it covers none of the shard's own log.
-    pub(crate) since: u64,
+    pub(crate) since: Version,
     /// The `through` of the last trim, so a root is trimmed below once.
     pub(crate) trimmed: std::sync::Mutex<Option<Lsn>>,
 }
 
 impl SeatedTrim {
-    pub(crate) fn new(databases: Arc<dyn ShardDatabases>, view: Arc<dyn HomeView>, database: Uuid, since: u64) -> Self {
+    pub(crate) fn new(databases: Arc<dyn ShardDatabases>, view: Arc<dyn HomeView>, database: Uuid, since: Version) -> Self {
         Self { view, databases, database, since, trimmed: std::sync::Mutex::new(None) }
     }
 
@@ -577,7 +577,7 @@ impl SeatedTrim {
     pub(crate) async fn after(&self, listed: &ListedRoot, writer: &ShardWriter, home: &dyn HomeSide) {
         let Some(root) = listed.at(writer.epoch()) else { return };
         let last = *self.trimmed.lock().unwrap_or_else(|error| error.into_inner());
-        if !trim_due(&root, Version(self.since), last, writer.reader().pinned(), None) {
+        if !trim_due(&root, self.since, last, writer.reader().pinned(), None) {
             return;
         }
         let open = match self.trim_evidence(home, writer.shard(), root.frontier).await {
@@ -598,7 +598,7 @@ impl SeatedTrim {
                 return;
             }
         };
-        if !trim_due(&root, Version(self.since), last, writer.reader().pinned() || leased, open) {
+        if !trim_due(&root, self.since, last, writer.reader().pinned() || leased, open) {
             return;
         }
         // An admitted named history hold is this owner's own durable floor (R76), read from its own head, not from home's leases: no
@@ -618,7 +618,7 @@ impl SeatedTrim {
             return Ok(Some(Version(0)));
         }
         let log = self.databases.reader(self.database).await?;
-        let decisions = own_tail(log.as_ref(), shard, Version(self.since), through).await?;
+        let decisions = own_tail(log.as_ref(), shard, self.since, through).await?;
         let (head, tail) = self.view.view().await?;
         crate::multi::trim::local_xact_floor(shard, &decisions, self.databases.as_ref(), &head, tail.as_ref()).await
     }
@@ -868,17 +868,11 @@ pub async fn start_seated(
         writer.adopt_base();
     }
     let flush = Arc::new(SeatedFlush::new(factory, Arc::clone(&home), shard, seat.epoch));
-    let since = home_head.meta.shard_placement().stream_of(shard).map_or(0, |stream| stream.since);
-    if let Some(root) = &listed {
-        // Its next root resumes no earlier than this one.
-        writer.note_frame(root.frontier, logkeeper_contract::Lsn(root.through.0));
-        // Every `Place` below the root's frontier was adopted before the root was written (SHARD-v2 R63).
-        writer.note_rooted(root.frontier);
-        // A root above the shard's `Stream` covers frames of its own log; one at or below it names a position of home's log.
-        let since = home_head.meta.shard_placement().stream_of(shard).map_or(0, |stream| stream.since);
-        if root.frontier.0 > since {
-            gate.rooted(root);
-        }
+    let since = home_head.meta.shard_placement().stream_of(shard).map_or(Version(0), |stream| Version(stream.since));
+    if let Some(root) = &listed
+        && writer.note_listed_root(root, since)
+    {
+        gate.rooted(root);
     }
     // The `Place` that gave the shard its places is adopted before the shard serves anything (SHARD-v2 §2, SHARD-v1 §9): the
     // writer is not yet handed to a task, so no request reaches a moved place until its `Adopted` is durable, and a start

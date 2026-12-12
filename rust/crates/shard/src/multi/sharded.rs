@@ -1864,12 +1864,7 @@ impl ShardedCore for WriterCore {
             let durable = TransactState::new(head, Arc::clone(&self.options().memory));
             let parts = sharded.own_parts(shard, epoch, durable, frontier, &port)?;
             let mut writer = ShardWriter::new(parts)?.with_scope_dues(sharded.scope_dues.clone());
-            if let Some(root) = &listed {
-                // Its next root resumes no earlier than this one.
-                writer.note_frame(root.frontier, logkeeper_contract::Lsn(root.through.0));
-                // Every `Place` below the root's frontier was adopted before the root was written (SHARD-v2 R63).
-                writer.note_rooted(root.frontier);
-            }
+            let covers_own_log = listed.as_ref().is_some_and(|root| writer.note_listed_root(root, since));
             writer.replay_stream(&frames, globals, globals_through).await?;
             home.raise_time(writer.head().cut().system_time);
             home.raise_commit_ts(writer.head().meta.census_fold().moment_time());
@@ -1877,10 +1872,10 @@ impl ShardedCore for WriterCore {
             writer.arm_folded_scope_jobs().await?;
             // A root above the shard's `Stream` covers frames of its own log, through a position of that log; one at or below
             // it names a position of home's log, which the own log's account does not count.
-            if let Some(root) = listed.as_ref().filter(|root| root.frontier > since) {
-                sharded.gate_of(shard).rooted(root);
-            }
             if let Some(root) = listed {
+                if covers_own_log {
+                    sharded.gate_of(shard).rooted(&root);
+                }
                 // The root's own image, exactly: the base its next root's page delta is written against.
                 sharded.flush.rooted(shard, root.root, image);
                 sharded.roots.insert(shard, root);

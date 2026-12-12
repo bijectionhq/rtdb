@@ -23,7 +23,7 @@ struct Seated {
     writer: ShardWriter,
     trim: SeatedTrim,
     database: Uuid,
-    since: u64,
+    since: Version,
     /// Home as the shard's node sees it: what the trim asks for the X9 bound.
     home: Arc<dyn HomeSide>,
     /// The shard's own port, through which a test appends the coordinator's `Xact` itself.
@@ -35,7 +35,7 @@ async fn seated() -> Seated {
     let ports = loopback.staged(2).await;
     let writer = loopback.database.writer_on(SHARD, 1, Arc::clone(&ports[&SHARD]) as Arc<dyn ShardPort>).await;
     let database = loopback.database_of(1);
-    let since = loopback.database.home.placement().stream_of(SHARD).map_or(0, |stream| stream.since);
+    let since = loopback.database.home.placement().stream_of(SHARD).map_or(Version(0), |stream| Version(stream.since));
     let view = Arc::new(crate::multi::sharded::AtRestHome {
         head: writer.head().clone(),
         tail: Arc::new(crate::ReadTail(Arc::clone(&loopback.database.log) as Arc<dyn HomeLog>)),
@@ -66,6 +66,26 @@ impl Seated {
     }
 
     fn held(&self) -> usize { self.loopback.databases.frames(self.database).expect("the database exists").len() }
+}
+
+#[tokio::test]
+async fn a_listed_root_only_seeds_the_last_frame_of_its_own_stream() {
+    let mut seated = seated().await;
+    let since = seated.since;
+    let mut root = ShardRoot {
+        shard: SHARD,
+        places: Vec::new(),
+        root: ObjectRef { name: root_name(seated.writer.head().catalog().database_id(), rtdb_value::coord::Lsn(80)), digest: [7; 32] },
+        frontier: since,
+        through: rtdb_value::coord::Lsn(80),
+    };
+    assert!(!seated.writer.note_listed_root(&root, since));
+    assert_eq!(seated.writer.last_frame(), None);
+
+    root.frontier = Version(since.0 + 1);
+    root.through = rtdb_value::coord::Lsn(1);
+    assert!(seated.writer.note_listed_root(&root, since));
+    assert_eq!(seated.writer.last_frame(), Some((root.frontier, logkeeper_contract::Lsn(1))));
 }
 
 /// SHARD-v2 R1: a seated shard flushes and publishes (home lists the root), then trims, and each round it does so its own
@@ -127,7 +147,7 @@ async fn a_seated_trim_waits_for_a_pinned_reader_and_trims_only_for_the_seat_tha
     assert_eq!(seated.held(), 0, "the next flush trims once the pin is released");
 
     let mut covering_home = seated.root();
-    covering_home.frontier = Version(seated.since);
+    covering_home.frontier = seated.since;
     let other = ListedRoot::default();
     other.record(seated.writer.epoch(), &covering_home);
     seated.write(10, 2).await;
@@ -149,12 +169,12 @@ async fn the_remote_shard_s_collection_evidence_advances_after_its_trims() {
     seated.trim.after(&listed, &seated.writer, &*seated.home).await;
 
     let view = |storage: OwnStorage| ShardStorageView {
-        current: Some(CurrentIncarnation { storage: Some(storage), since: Version(seated.since), root: Some(root.clone()), frames: None }),
+        current: Some(CurrentIncarnation { storage: Some(storage), since: seated.since, root: Some(root.clone()), frames: None }),
         retired: Vec::new(),
     };
     let databases = seated.loopback.shards();
     let before = databases.storage(seated.database).await.unwrap();
-    assert_eq!(home_line(&view(before), Version(root.frontier.0 + 10)), Some(Version(seated.since)),
+    assert_eq!(home_line(&view(before), Version(root.frontier.0 + 10)), Some(seated.since),
         "trimmed but not yet collected: the evidence names only the Stream's version");
     seated.loopback.databases.collect_below(seated.database, logkeeper_contract::Lsn(root.through.0 + 1));
     let after = databases.storage(seated.database).await.unwrap();

@@ -7,7 +7,7 @@
       "require": {
         "the wake takes each shard database over, then reads its stream by version above the listed root's frontier, with home's global records over the same versions": "let\\s+frontier\\s*=\\s*listed\\.as_ref\\(\\)\\.map_or\\(Version\\(0\\),\\s*\\|root\\|\\s*root\\.frontier\\);\\s*let\\s+log\\s*=\\s*databases\\.take_over\\(database\\)\\.await\\?;\\s*let\\s+frames\\s*=\\s*own_tail\\(log\\.as_ref\\(\\),\\s*shard,\\s*frontier,\\s*Version\\(u64::MAX\\)\\)\\.await\\?;\\s*let\\s+globals\\s*=\\s*super::topology::global_records\\(sharded\\.log\\.as_ref\\(\\),\\s*frontier,\\s*globals_through\\)\\.await\\?;",
         "the woken writer replays its stream with the global records, and home learns the replayed head": "writer\\.replay_stream\\(&frames,\\s*globals,\\s*globals_through\\)\\.await\\?;\\s*home\\.raise_time\\(writer\\.head\\(\\)\\.cut\\(\\)\\.system_time\\);\\s*home\\.raise_commit_ts\\(writer\\.head\\(\\)\\.meta\\.census_fold\\(\\)\\.moment_time\\(\\)\\);\\s*home\\.resumed_own\\(shard,\\s*writer\\.stream_through\\(\\)\\);",
-        "a woken root above Stream is the own log's and one at or below it is home's log's": "if\\s+let\\s+Some\\(root\\)\\s*=\\s*listed\\.as_ref\\(\\)\\.filter\\(\\|root\\|\\s*root\\.frontier\\s*>\\s*since\\)\\s*\\{\\s*sharded\\.gate_of\\(shard\\)\\.rooted\\(root\\);\\s*\\}",
+        "a woken root above Stream is the own log's and one at or below it is home's log's": "let covers_own_log = listed\\.as_ref\\(\\)\\.is_some_and\\(\\|root\\| writer\\.note_listed_root\\(root, since\\)\\);[\\s\\S]*?if let Some\\(root\\) = listed \\{\\s*if covers_own_log \\{\\s*sharded\\.gate_of\\(shard\\)\\.rooted\\(&root\\);",
         "the wake ends with home's beacon": "home\\.beacon\\(\\)\\.await\\s*\\}",
         "the one trim floor (a pin, the Stream, once per root) is shared by home's trim and a seated node's (SHARD-v2 R1)": "pub\\(crate\\)\\s+fn\\s+trim_due\\(root:\\s*&ShardRoot,\\s*since:\\s*Version,\\s*trimmed:\\s*Option<Lsn>,\\s*pinned:\\s*bool,\\s*open:\\s*Option<Version>\\)\\s*->\\s*bool\\s*\\{\\s*!pinned\\s*&&\\s*root\\.frontier\\s*>\\s*since\\s*&&\\s*root\\.through\\.0\\s*>\\s*0\\s*&&\\s*trimmed\\.is_none_or\\(\\|through\\|\\s*through\\s*<\\s*root\\.through\\)",
         "every shard trim, home's and a seated node's, keeps a segment holding an Xact its shard coordinates until every participant's copy is durable (SHARD-v2 §4 X9)": "&&\\s*open\\.is_none_or\\(\\|v\\|\\s*root\\.frontier\\s*<=\\s*v\\)\\s*\\}",
@@ -83,6 +83,14 @@
       ],
       "require": {
         "COPIED_FRAME_AMBIGUOUS is declared rtdb.shard/copied-frame-ambiguous with kind Kind::Incorrect(IncorrectKind::Invalid)": "pub\\s+const\\s+COPIED_FRAME_AMBIGUOUS:\\s*Code\\s*=\\s*Code::new\\(\\s*\"rtdb\\.shard/copied\\-frame\\-ambiguous\",\\s*Kind::Incorrect\\(IncorrectKind::Invalid\\),?\\s*\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/owner/writer.rs"
+      ],
+      "require": {
+        "a listed root seeds a local LSN only above the current stream's registration (SHARD-v2 \u00a72, R60 L4)": "self\\.note_rooted\\(root\\.frontier\\);\\s*let covers_own_log = root\\.frontier > own_since;\\s*if covers_own_log \\{\\s*self\\.note_frame\\(root\\.frontier, logkeeper_contract::Lsn\\(root\\.through\\.0\\)\\);"
       }
     }
   ]
