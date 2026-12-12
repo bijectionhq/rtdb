@@ -9331,7 +9331,11 @@ class ShellTests(unittest.TestCase):
              "let Some(RouterMaintenance::Calibrate(target)) = action else {\n            self.calibration_due = false;",
              ("let Some(RouterMaintenance::Calibrate(target)) = action else {",)),
             ("an adopted place makes the receiver's calibration pass due: its generations moved with it",
-             "self.calibration_due = true;", ("",)),
+             "self.calibration_due = true;\n        let mut globals = globals.into_iter().peekable();",
+             ("let mut globals = globals.into_iter().peekable();",)),
+            ("a flushed adoption also makes the receiving owner's calibration pass due",
+             "self.note_adopted(place);\n        self.calibration_due = true;\n        self.reopen_row_expiry();",
+             ("self.note_adopted(place);\n        self.reopen_row_expiry();",)),
             ("a generation is calibrated only where the planner's owner test says its place is owned",
              "if !owns(&scope.table, &scope.place) { continue; }", ("",)),
             ("every shard writer that runs here, home's included, runs its own calibration pass",
@@ -14110,9 +14114,12 @@ class ShellTests(unittest.TestCase):
         self.check_rejected_replacements(
             shell, "a stalled shard is failed over from its seat, through the one failover keyed by epoch (SHARD-v2 §4 X9, §7)",
             "for shard in home.await_stalled(detection).await {", ("for shard in Vec::<ShardId>::new() {",))
-        waits = "an open transaction waits on its unacknowledged participants, then on its coordinator's Xact, then on each copy not durable (SHARD-v2 §4 X9)"
+        waits = "X9 waits on missing live acknowledgements, then on the coordinator, and on missing copies once decided (R87 §2.4-X X.28 Z5)"
         for original, mutant in (
-            ("waiting.insert((open.coordinator, *v));", "let _ = v;"),
+            ("} else {\n                waiting.insert((open.coordinator, *v));",
+             "} else {\n                let _ = v;"),
+            ("} else if !open.dead.is_empty() {\n                waiting.insert((open.coordinator, *v));",
+             "} else if !open.dead.is_empty() {\n                waiting.extend(open.dead.iter().map(|&holder| (holder, *v)));"),
             ("} else if open.participants.iter().any(|shard| !open.acked.contains(shard)) {", "} else if false {"),
         ):
             self.check_rejected_replacements(shell, waits, original, (mutant,))
@@ -17836,7 +17843,8 @@ class ShellTests(unittest.TestCase):
             ("step 3′ the proof builder opens vacant neighbours against the committed root",
              "proof.verifies(&hashes, &root).then", "true.then"),
             ("step 3′ the proof builder uses the retained edition at the requested version",
-             ".meta.tenancy_leaves_at(version)?;", ".meta.tenancy_leaves_at(w)?;"),
+             "home.ok_or_else(missing)?.meta.tenancy_leaves_at(version)?;",
+             "home.ok_or_else(missing)?.meta.tenancy_leaves_at(w)?;"),
         ):
             self.check_rejected_replacements("tenancy-trail", law, original, (mutant,))
 
@@ -17877,7 +17885,8 @@ class ShellTests(unittest.TestCase):
              "|(at, edits)| self.meta.fold_home_tenancy_at(at, self.fences.incarnation_marker(), &edits)",
              "|(at, edits)| self.meta.fold_home_tenancy_at(version, self.fences.incarnation_marker(), &edits)"),
             ("SP7′ resumed Home folds the committed tenancy section",
-             "meta = meta.fold_home_tenancy_at(at, marker, &edits)?;", "let _ = (at, edits);"),
+             "meta = meta.fold_home_tenancy_at(at, marker, &edits)?;\n                    }\n                    fold_history_floor",
+             "let _ = (at, edits);\n                    }\n                    fold_history_floor"),
             ("SP7′ a possibly landed tenancy copy bars Marks until read back",
              "super::resume::has_home_tenancy_edits(record, sections)", "false"),
         ):
@@ -18480,8 +18489,8 @@ class ShellTests(unittest.TestCase):
             ("embedded clearance reflects family unit closures before judgement (R85)",
              "if self.clearance_erase_epoch == epoch {", ("if true {", "if self.clearance_erase_epoch != epoch {")),
             ("the embedded judge consumes clearance reflected under the family epoch (R85)",
-             "PredecessorView::new(self, &reflected, &clearance, request, &erased, &family, visibility.read_scope())",
-             ("PredecessorView::new(self, &reflected, &self.state.clearance, request, &erased, &family, visibility.read_scope())",)),
+             "PredecessorView::new(self, &reflected, &clearance, request, &erased, &family, visibility)",
+             ("PredecessorView::new(self, &reflected, &self.state.clearance, request, &erased, &family, visibility)",)),
             ("the embedded judge consumes clearance reflected under the family epoch (R85)",
              "self.state.reflected_clearance(&erased, family.erase_epoch())",
              ("self.state.reflected_clearance(&erased, self.state.clearance_erase_epoch)",)),

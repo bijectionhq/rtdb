@@ -23,7 +23,8 @@
         "rust/crates/shard/src/multi/writer/adoption.rs"
       ],
       "require": {
-        "an adopted place makes the receiver's calibration pass due: its generations moved with it": "self\\.calibration_due = true;"
+        "an adopted place makes the receiver's calibration pass due: its generations moved with it": "fn apply_tail\\([\\s\\S]*?self\\.pipeline\\.withdraw\\(\\);(?:\\s*//[^\\n]*\\n)*\\s*self\\.calibration_due = true;\\s*let mut globals = globals\\.into_iter\\(\\)\\.peekable\\(\\);",
+        "a flushed adoption also makes the receiving owner's calibration pass due": "fn fold_flushed_adoption\\([\\s\\S]*?self\\.rebase\\(head\\)\\?;\\s*self\\.note_adopted\\(place\\);\\s*self\\.calibration_due = true;\\s*self\\.reopen_row_expiry\\(\\);"
       }
     },
     {
