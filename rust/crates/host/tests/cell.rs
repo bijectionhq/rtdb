@@ -26,7 +26,7 @@ use rtdb_fold_persisted::placed_roots::{ColdRoot, ForkCut, ForkRoot};
 use rtdb_erasure::{Collector, LossReleaseRefusal, Reclamation};
 use rtdb_reclaim::AwaitReason;
 use rtdb_cell::decide::LossEvidence;
-use rtdb_cell::lifecycle::acts::PreparedFork;
+use rtdb_cell::lifecycle::acts::{ForkParentEvidence, PreparedFork};
 use rtdb_cell::lifecycle::desk::{LifecycleRead, LifecycleReadAnswer, TerminalReplay};
 use rtdb_cell::name::DatabaseName;
 use rtdb_cell::peer::Verdict;
@@ -2244,7 +2244,7 @@ async fn a_filtered_fork_hides_id_bounds_until_its_birth_record_is_opened() {
     let outcome = node.acts().prepare_fork(child, PreparedFork {
         parent,
         cut: TerminalCut { position: observed.position, time_micros: observed.time_micros },
-        evidence: parent_seal.bytes().unwrap(),
+        evidence: ForkParentEvidence::LogSeal(parent_seal.bytes().unwrap()),
         filter: Some(filter.clone()),
         feed_key: b"filtered-fork".to_vec(),
         window: rtdb_history::history_pin::MAX_HISTORY_WINDOW,
@@ -2448,7 +2448,7 @@ async fn a_sealed_parent_forks_from_retained_exact_cuts_until_its_hold_expires()
     let prepare = |child, cut, evidence| node.acts().prepare_fork(child, PreparedFork {
         parent,
         cut,
-        evidence,
+        evidence: ForkParentEvidence::LogSeal(evidence),
         filter: Some(filter.clone()),
         feed_key: b"retained-fork".to_vec(),
         window: rtdb_history::history_pin::MAX_HISTORY_WINDOW,
@@ -2483,7 +2483,7 @@ async fn a_sealed_parent_forks_from_retained_exact_cuts_until_its_hold_expires()
     let LifecycleOutcome::Forked { child: prepared_end, birth_bytes: end_birth_bytes, .. } = node.acts().prepare_fork(end_child, PreparedFork {
         parent,
         cut: expected,
-        evidence: end_evidence,
+        evidence: ForkParentEvidence::LogSeal(end_evidence),
         filter: None,
         feed_key: b"retained-end-fork".to_vec(),
         window: rtdb_history::history_pin::MAX_HISTORY_WINDOW,
@@ -2514,7 +2514,7 @@ async fn a_plain_drop_cannot_supply_a_reserved_fork_even_with_exact_evidence() {
     let refused = node.acts().prepare_fork(Db(uuid::Uuid::new_v4()), PreparedFork {
         parent,
         cut: TerminalCut { position, time_micros: Some(time) },
-        evidence,
+        evidence: ForkParentEvidence::LogSeal(evidence),
         filter: None,
         feed_key: b"dropped-fork".to_vec(),
         window: rtdb_history::history_pin::MAX_HISTORY_WINDOW,

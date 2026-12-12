@@ -24,7 +24,7 @@ fn escrow_put_checks_its_exact_payload_on_the_owner_and_in_a_carried_subset() ->
     assert!(check_escrow_put(&table, &row, cells.clone(), std::slice::from_ref(&exact), cut, true).is_ok());
     assert!(check_escrow_put(&table, &row, cells.clone(), &[], cut, true).is_err());
     assert!(check_escrow_put(&table, &row, cells.clone(), &[], cut, false).is_ok());
-    stored.insert("units".to_owned(), Value::Int64(3));
+    stored.insert("units".to_owned(), Value::I64(3));
     assert!(check_escrow_put(&table, &row, cells.clone(), &[put(stored)], cut, false).is_err());
     assert!(check_escrow_put(&table, &row, cells, &[exact.clone(), exact], cut, true).is_err());
     Ok(())

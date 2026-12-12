@@ -1,3 +1,5 @@
+#![recursion_limit = "256"]
+
 //! Integration tests for the Pass C new lifecycle path (`LifecycleDesk`, `LifecycleActs`,
 //! `HeadAuthority`, and node `DueExecutor`).
 

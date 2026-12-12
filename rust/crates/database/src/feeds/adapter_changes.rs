@@ -1244,7 +1244,7 @@ mod tests {
             let mut batch = TransactionBuffer::new(rows.snapshot(), key, Arc::clone(&memory)).unwrap();
             let mut put = |id| batch.put_byte_key(table.clone(), StructFields::from([
                 ("_id".into(), Value::Binary(row_key(b"queue", &[id]))),
-                ("value".into(), Value::Int64(version)),
+                ("value".into(), Value::I64(version)),
             ]), Interval::ALL).unwrap();
             put(b'z');
             if let Some(iid) = delete {
@@ -1281,13 +1281,13 @@ mod tests {
         assert!(markers.is_empty());
         let [touch, deletion] = touches.as_slice() else { panic!("the two routed receipts") };
         assert_eq!(touch.key, row_key(b"queue", b"a"));
-        assert_eq!(touch.before[0].1.get("value"), Some(&Value::Int64(1)));
-        assert!(matches!(&touch.change, AdapterChange::Put { cells, .. } if cells.get("value") == Some(&Value::Int64(2))));
+        assert_eq!(touch.before[0].1.get("value"), Some(&Value::I64(1)));
+        assert!(matches!(&touch.change, AdapterChange::Put { cells, .. } if cells.get("value") == Some(&Value::I64(2))));
         assert_eq!((deletion.at, deletion.event_key), (position.at.0, position.key));
         assert_eq!(deletion.key, touch.key);
         assert_eq!(deletion.change, AdapterChange::Delete);
         assert_eq!(deletion.before.len(), 1);
-        assert_eq!(deletion.before[0].1.get("value"), Some(&Value::Int64(2)));
+        assert_eq!(deletion.before[0].1.get("value"), Some(&Value::I64(2)));
     }
 
     #[tokio::test]

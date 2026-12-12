@@ -961,7 +961,7 @@ mod tests {
         let birth = ForkedBirth::new(database.into(), ForkOrigin::Branch {
             from: ForkPoint { cut: TimedCut { basis: Cut::new([2; 16], 4), system_time: Timestamp(10) }, filter: None },
         })?;
-        let catalog = ForkCatalog { through: Lsn(4), root: [6; 32], cap_time: None };
+        let catalog = ForkCatalog { through: rtdb_value::coord::Lsn(4), root: [6; 32], cap_time: None };
         let (expected, base) = ForkGenesis::encode(birth, catalog, None)?;
         let inventory = rtdb_fold_persisted::catalog::roots::host_inventory();
         let empty = AdmittedSchemas::default();

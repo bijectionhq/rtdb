@@ -589,7 +589,7 @@ mod tests {
     use uuid::Uuid;
 
     use super::*;
-    use crate::due::{DuePurpose, Release};
+    use crate::due::DuePurpose;
     use crate::lifecycle::desk::{DropScope, IdClaim, LifecycleAct};
     use crate::records::{DatabaseClass, ForkDiscard, ForkDisposition};
     use crate::lifecycle::restore_points::RestorePoints;

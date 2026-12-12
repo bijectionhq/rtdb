@@ -1,3 +1,5 @@
+#![recursion_limit = "256"]
+
 //! Gate tests over the cell fixture (`LifecycleActs`, `Seats`, `NodeHeads`, `PoolHeads`, `DueRunner`)
 //! with hooked in-memory Logkeeper logs.
 

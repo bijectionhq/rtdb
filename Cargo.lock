@@ -4688,6 +4688,7 @@ dependencies = [
  "rtdb-observe",
  "rtdb-ordered-index",
  "rtdb-outbound",
+ "rtdb-pg-codec",
  "rtdb-pgwire",
  "rtdb-plan",
  "rtdb-query",

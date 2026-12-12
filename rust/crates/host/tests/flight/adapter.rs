@@ -1047,7 +1047,7 @@ mod pool_desk {
             let now = rtdb_effects::system::wall().now().as_millis();
             self.0.admit(&caller, order, now, LifecycleRequest::Create {
                 name: request.name, pool: Pool::new("p"), history_window: request.history_window,
-                planned: request.database, class: request.class, census: request.census, source: request.source,
+                planned: request.database, class: request.class, census: request.census,
             }).await
         }
 

@@ -1,3 +1,5 @@
+#![recursion_limit = "256"]
+
 use std::{collections::BTreeSet, sync::{Arc, atomic::Ordering}};
 use rtdb_unit_store::keyrings::UnitKeyrings;
 use rtdb_store::ObjectRead;

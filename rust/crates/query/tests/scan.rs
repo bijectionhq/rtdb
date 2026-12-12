@@ -1,3 +1,5 @@
+#![recursion_limit = "256"]
+
 use rtdb_format::ipc::pages::ARROW_FILE;
 use rtdb_store::ObjectRead;
 use rtdb_value::ordered::StructFields;
