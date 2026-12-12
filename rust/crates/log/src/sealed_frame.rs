@@ -173,12 +173,12 @@ pub struct SealedBirth {
 }
 
 impl SealedBirth {
-    pub fn authenticates_fork_birth(proof: &[u8], database: [u8; 16], position: u64, time_micros: Option<i64>) -> bool {
+    pub fn authenticates_fork_birth(proof: &[u8], database: [u8; 16], version: Version, time_micros: Option<i64>) -> bool {
         Self::decode(proof).is_ok_and(|birth| {
             birth.forked().is_some_and(|fork| fork.child().0 == database
                 && match fork.point() {
-                    Some(point) => point.cut.basis.version.0 == position && point.time_micros() == time_micros,
-                    None => position == 0 && time_micros.is_none(),
+                    Some(point) => point.cut.basis.version() == version && point.time_micros() == time_micros,
+                    None => version == Version(0) && time_micros.is_none(),
                 })
         })
     }

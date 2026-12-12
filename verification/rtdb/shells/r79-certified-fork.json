@@ -13,7 +13,7 @@
         "rust/crates/cell/src/lifecycle/seats/fork.rs"
       ],
       "require": {
-        "the unplaced fork compares the batch with an LSN from the parent stream map": "let at = self\\.parent_cut_lsn\\(parent, head, cut\\.position\\)\\.await\\?;\\s*let exact = if let Head::End \\{ end, \\.\\. \\} = head \\{\\s*if at > \\*end \\{[\\s\\S]*?if exact\\.holds\\(at\\)[\\s\\S]*?exact\\.reseals\\(&asked\\)",
+        "the unplaced fork compares the batch with an LSN from the parent stream map": "let at = self\\.parent_cut_lsn\\(parent, head, Version\\(cut\\.position\\)\\)\\.await\\?;\\s*let exact = if let Head::End \\{ end, \\.\\. \\} = head \\{\\s*if at > \\*end \\{[\\s\\S]*?if exact\\.holds\\(at\\)[\\s\\S]*?exact\\.reseals\\(&asked\\)",
         "the adoption certificate agrees with the request's incarnation and version": "let certificate = self\\.parent_certificate\\(parent, cut\\)\\.await\\?;\\s*require_incarnation\\(certificate\\.as_deref\\(\\), cut, incarnation\\)\\?;\\s*let image = registered\\.image\\(\\);\\s*match log\\.adopt_fork_with_evidence"
       }
     },

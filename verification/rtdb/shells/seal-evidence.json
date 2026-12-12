@@ -99,7 +99,7 @@
       "require": {
         "a fresh exact submit faults rather than replying without evidence": "if !receipt\\.replayed && seal\\.is_none\\(\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::SUBMIT_UNSEALED,[^\\n]*\\)\\);\\s*\\}\\s*Ok\\(seal\\)",
         "exact retrieval falls back from the writer to the keeper holding the cut": "match\\s+seat\\.writer\\.committed_seal_holding\\(at\\)\\.await\\s+\\{\\s+Ok\\(seal\\)\\s+=>\\s+return\\s+sealed\\(seal\\),[\\s\\S]*?match\\s+seat\\.log\\.segments\\.seal_holding\\(holding,\\s+at\\)\\.await\\s+\\{\\s+Ok\\(seal\\)\\s+=>\\s+sealed\\(seal\\),",
-        "exact submit retries use the original receipt position": "let seal = self\\.cut_evidence\\(self\\.cut_lsn\\(receipt\\.basis\\.position\\(\\)\\)\\?, None\\)\\.await\\?;",
+        "exact submit retries use the original receipt position": "let seal = self\\.cut_evidence\\(self\\.cut_lsn\\(receipt\\.basis\\.version\\(\\)\\)\\?, None\\)\\.await\\?;",
         "a local frame cannot be substituted for a retained Xact opening": "pub async fn adapter_exact_seal\\(&self, receipt: &Receipt\\) -> Result<Option<SealedFrame>> \\{\\s*if receipt\\.xact_opening\\.is_some\\(\\) \\|\\| !matches!\\(receipt\\.adapter, Some\\(adapter::Evidence::Applied \\{ \\.\\. \\}\\)\\) \\{\\s*return Ok\\(None\\);"
       }
     },
@@ -117,7 +117,7 @@
         "rust/crates/writer/src/multi/cut_evidence.rs"
       ],
       "require": {
-        "a fresh erase faults rather than replying without evidence": "pub\\s+async\\s+fn\\s+adapter_exact_seal\\(&self,\\s*receipt:\\s*&Receipt\\)\\s*->\\s*Result<Option<SealedFrame>>\\s*\\{\\s*if\\s+receipt\\.xact_opening\\.is_some\\(\\)\\s*\\|\\|\\s*!matches!\\(receipt\\.adapter,\\s*Some\\(adapter::Evidence::Applied\\s*\\{\\s*\\.\\.\\s*\\}\\)\\)\\s*\\{\\s*return\\s+Ok\\(None\\);\\s*\\}\\s*let\\s+seal\\s*=\\s*self\\.cut_evidence\\(self\\.cut_lsn\\(receipt\\.basis\\.position\\(\\)\\)\\?,\\s*None\\)\\.await\\?;\\s*if\\s+!receipt\\.replayed\\s*&&\\s*seal\\.is_none\\(\\)\\s*\\{\\s*return\\s+Err\\(Anomaly::from_code\\(crate::errors::SUBMIT_UNSEALED,",
+        "a fresh erase faults rather than replying without evidence": "pub\\s+async\\s+fn\\s+adapter_exact_seal\\(&self,\\s*receipt:\\s*&Receipt\\)\\s*->\\s*Result<Option<SealedFrame>>\\s*\\{\\s*if\\s+receipt\\.xact_opening\\.is_some\\(\\)\\s*\\|\\|\\s*!matches!\\(receipt\\.adapter,\\s*Some\\(adapter::Evidence::Applied\\s*\\{\\s*\\.\\.\\s*\\}\\)\\)\\s*\\{\\s*return\\s+Ok\\(None\\);\\s*\\}\\s*let\\s+seal\\s*=\\s*self\\.cut_evidence\\(self\\.cut_lsn\\(receipt\\.basis\\.version\\(\\)\\)\\?,\\s*None\\)\\.await\\?;\\s*if\\s+!receipt\\.replayed\\s*&&\\s*seal\\.is_none\\(\\)\\s*\\{\\s*return\\s+Err\\(Anomaly::from_code\\(crate::errors::SUBMIT_UNSEALED,",
         "an erase retries from its kept seal and returns the winning bytes": "pub\\(super\\)\\s+async\\s+fn\\s+cut_evidence\\(&self,\\s*at:\\s*Lsn,\\s*parked:\\s*Option<&DatabaseLog>\\)\\s*->\\s*Result<Option<SealedFrame>>\\s*\\{\\s*let\\s+state\\s*=\\s*self\\.database\\.state\\(\\);\\s*if\\s+\\(at\\s*<\\s*state\\.log_floor\\s*\\|\\|\\s*self\\.database\\.db_log\\.seat\\(\\)\\.is_none\\(\\)\\)\\s*&&\\s*let\\s+Some\\(kept\\)\\s*=\\s*self\\.kept_cut\\(at\\)\\.await\\?\\s*\\{\\s*return\\s+Ok\\(Some\\(kept\\)\\);\\s*\\}"
       }
     },

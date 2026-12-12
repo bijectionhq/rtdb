@@ -10,7 +10,7 @@ use uuid::Uuid;
 use super::writer::WriteView;
 use rtdb_log::segment_log::SeatedLog;
 use rtdb_unit_store::{publication::{UploadTag, WriterEpoch as PublicationEpoch}, unit_store::LineageStore};
-use rtdb_value::coord::WriterEpoch;
+use rtdb_value::coord::{Version, WriterEpoch};
 use std::sync::Arc;
 
 const ARCHIVE_PAGE: usize = 128;
@@ -27,15 +27,14 @@ impl WriteView<'_> {
     /// Reads a retained frame with its inclusion proof under its batch's original seal.
     /// `None` means the frame committed and its seal is pending.
     pub async fn adapter_cut_evidence(&self, position: u64) -> Result<Option<SealedFrame>> {
-        self.cut_evidence(self.cut_lsn(position)?, None).await
+        self.cut_evidence(self.cut_lsn(Version(position))?, None).await
     }
 
-    /// The record a cut at version `position` ends at, through the database's stream map: a seal and a frame are
+    /// The record a cut at `version` ends at, through the database's stream map: a seal and a frame are
     /// held by log position (SHARD-v1 §11 F1). Home's multiplexed log (N > 1) holds the frame on whichever stream
     /// carries the version, at the position home appended it in arrival order, which no one offset gives.
-    pub(super) fn cut_lsn(&self, position: u64) -> Result<Lsn> {
+    pub(super) fn cut_lsn(&self, version: Version) -> Result<Lsn> {
         let state = self.database.state();
-        let version = rtdb_value::coord::Version(position);
         if state.sharded() {
             return state.home.lsn(version)
                 .ok_or_else(|| Anomaly::from_code(rtdb_tx::errors::VERSION_UNMAPPED, "A version names no record of home's log"));

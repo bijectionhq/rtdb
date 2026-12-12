@@ -18782,7 +18782,7 @@ class ShellTests(unittest.TestCase):
              "if receipt.xact_opening.is_some() || !matches!(receipt.adapter, Some(adapter::Evidence::Applied { .. })) {",
              "if !matches!(receipt.adapter, Some(adapter::Evidence::Applied { .. })) {"),
             ("exact submit retries use the original receipt position",
-             "let seal = self.cut_evidence(self.cut_lsn(receipt.basis.position())?, None).await?;", "let seal = None;"),
+             "let seal = self.cut_evidence(self.cut_lsn(receipt.basis.version())?, None).await?;", "let seal = None;"),
             ("the pack lands before the segment key is released",
              "archive.keep(publication.store.as_ref(), range, bytes).await?;", ""),
             ("collection retires packs strictly below the published floor",
@@ -18995,6 +18995,23 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("terminal-successor", law, original, (replacement,))
 
+    def test_cut_evidence_keeps_versions_typed_at_the_log_and_stream_ports(self):
+        for law, original, mutant in (
+            ("fork birth evidence authenticates a logical version",
+             "database: [u8; 16], version: Version, time_micros: Option<i64>",
+             "database: [u8; 16], version: u64, time_micros: Option<i64>"),
+            ("restore forwards its typed cut into birth evidence",
+             "SealedBirth::authenticates_fork_birth(proof, database, version, time_micros)",
+             "SealedBirth::authenticates_fork_birth(proof, database, version.0, time_micros)"),
+            ("receipt and restore project a version through the writer's stream map",
+             "fn cut_lsn(&self, version: Version) -> Result<Lsn>",
+             "fn cut_lsn(&self, version: u64) -> Result<Lsn>"),
+            ("fork checks project a version through the observed parent's stream map",
+             "fn parent_cut_lsn(&self, db: Db, head: &Head, version: Version) -> Result<Lsn>",
+             "fn parent_cut_lsn(&self, db: Db, head: &Head, version: u64) -> Result<Lsn>"),
+        ):
+            self.check_rejected_replacements("cut-coordinate-ports", law, original, (mutant,))
+
     def test_pool_adoption_keeps_inherited_versions_distinct_from_positions(self):
         for law, original, mutant in (
             ("pool adoption reads the logical birth version from the checked source fold",
@@ -19145,7 +19162,7 @@ class ShellTests(unittest.TestCase):
              "opening.coordinator != row.shard", "opening.coordinator == row.shard"),
             ("an Xact retry opens the original decision frame on the coordinator (SHARD-v2 §4 X3)",
              "Some(opening) => opening.opens(&opened, version),", "Some(_) => true,"),
-            ("a retry reads the original receipt position", "self.cut_lsn(receipt.basis.position())?",
+            ("a retry reads the original receipt position", "self.cut_lsn(receipt.basis.version())?",
              "self.cut_lsn(receipt.basis.position() + 1)?"),
             ("an annex only cas reuses the cut epoch and last seal without an event",
              "let annex = encode_with_birth(*epoch, *cut, &bytes, birth, *last_seal);",
@@ -19533,7 +19550,7 @@ class ShellTests(unittest.TestCase):
             ("the fork wire admits exactly one parent proof and opens a certificate at its version",
              "certified_version_cut(cut, certificate)", ("certified_version_cut(&proto::Cut { position: 0, ..cut.clone() }, certificate)",)),
             ("the unplaced fork compares the batch with an LSN from the parent stream map",
-             "self.parent_cut_lsn(parent, head, cut.position).await?", ("Lsn(cut.position)",)),
+             "self.parent_cut_lsn(parent, head, Version(cut.position)).await?", ("Lsn(cut.position)",)),
             ("the unplaced fork compares the batch with an LSN from the parent stream map",
              "if at > *end {", ("if cut.position > end.0 {",)),
             ("the placed fork shares the writer's staging path and composes at the certified cut",

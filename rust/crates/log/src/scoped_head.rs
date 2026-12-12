@@ -1429,6 +1429,9 @@ mod tests {
         let db = DbRef { pool: PoolId::new("destination").unwrap(), ..genesis.db.clone() };
         let batch = SealedFrames::open(WriterSeal { genesis, seal: Some(seal) }, vec![opening]).unwrap();
         let birth = SealedBirth::from_batch(batch).unwrap().encode().unwrap();
+        let database = db.db.0.to_be_bytes();
+        assert!(SealedBirth::authenticates_fork_birth(&birth, database, Version(47), Some(113)));
+        assert!(!SealedBirth::authenticates_fork_birth(&birth, database, Version(7), Some(113)));
         let through = Lsn(8);
         let next = HeadRecord {
             feed_key: logkeeper_contract::FeedKey::for_database(db.db), db: db.clone(),

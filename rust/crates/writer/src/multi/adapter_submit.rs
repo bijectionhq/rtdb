@@ -153,7 +153,7 @@ impl WriteView<'_> {
 
     /// The seal of the batch holding the cut at version `position`, with the genesis needed to verify it after a drop.
     pub async fn exact_seal(&self, position: u64) -> Result<Option<WriterSeal>> {
-        let at = self.cut_lsn(position)?;
+        let at = self.cut_lsn(rtdb_value::coord::Version(position))?;
         let Some(seat) = self.database.db_log.seat() else { return Ok(self.kept_cut(at).await?.map(|cut| cut.witness)); };
         if at > self.database.state().head {
             return Ok(None);
@@ -195,7 +195,7 @@ impl WriteView<'_> {
         if receipt.xact_opening.is_some() || !matches!(receipt.adapter, Some(adapter::Evidence::Applied { .. })) {
             return Ok(None);
         }
-        let seal = self.cut_evidence(self.cut_lsn(receipt.basis.position())?, None).await?;
+        let seal = self.cut_evidence(self.cut_lsn(receipt.basis.version())?, None).await?;
         if !receipt.replayed && seal.is_none() {
             return Err(Anomaly::from_code(crate::errors::SUBMIT_UNSEALED, "An adapter submit's batch has no stored seal, so its writer cannot seal it"));
         }

@@ -1025,7 +1025,7 @@ impl ForkHistory<'_> {
             return Err(missing_restore_evidence());
         } else {
             let view = self.database.write_view();
-            let evidence = view.cut_evidence(view.cut_lsn(position)?, Some(log)).await?
+            let evidence = view.cut_evidence(view.cut_lsn(target)?, Some(log)).await?
                 .ok_or_else(|| Anomaly::from_code(crate::errors::SEAL_UNAVAILABLE, "The committed restore cut's seal is pending"))?;
             if evidence.version()?.0 != position {
                 return Err(invalid_restore());

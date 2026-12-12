@@ -622,7 +622,7 @@ impl Seats {
             return Err(evidence_mismatch());
         }
         let asked = WriterSeal::decode(seal).ok_or_else(evidence_mismatch)?;
-        let at = self.parent_cut_lsn(parent, head, cut.position).await?;
+        let at = self.parent_cut_lsn(parent, head, Version(cut.position)).await?;
         let exact = if let Head::End { end, .. } = head {
             if at > *end {
                 return Err(Anomaly::from_code(rtdb_writer::errors::CUT_UNSEALABLE, "The fork cut is past the parent's terminal end"));
@@ -738,9 +738,9 @@ impl Seats {
         }
     }
 
-    /// The record `db`'s cut at version `position` ends at, through the stream map `head` shows.
-    pub(crate) async fn parent_cut_lsn(&self, db: Db, head: &Head, position: u64) -> Result<Lsn> {
-        self.stream_of(db, head).await?.own_lsn(Version(position))
+    /// The record `db`'s cut at `version` ends at, through the stream map `head` shows.
+    async fn parent_cut_lsn(&self, db: Db, head: &Head, version: Version) -> Result<Lsn> {
+        self.stream_of(db, head).await?.own_lsn(version)
     }
 
     async fn stream_of(&self, db: Db, head: &Head) -> Result<FrameCoordinates> {

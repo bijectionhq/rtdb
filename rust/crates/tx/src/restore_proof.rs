@@ -26,7 +26,7 @@ pub fn authenticates_restore(proof: &RestoreCutProof, database: [u8; 16], versio
                 && sealed.digest() == exact.seal.frame_digest
                 && sealed.version().is_ok_and(|bound| bound == version)
         }
-        RestoreCutProof::ForkBirth(proof) => SealedBirth::authenticates_fork_birth(proof, database, version.0, time_micros),
+        RestoreCutProof::ForkBirth(proof) => SealedBirth::authenticates_fork_birth(proof, database, version, time_micros),
         RestoreCutProof::DeclaredLoss => true,
     }
 }
