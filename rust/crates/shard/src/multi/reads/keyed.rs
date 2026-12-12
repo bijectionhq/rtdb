@@ -12,7 +12,7 @@ use rtdb_value::{cell::{Cell, CellRange}, coord::{Cut, Version}, error::{Anomaly
 use uuid::Uuid;
 
 use crate::{Access, PinnedCut, ShardReads};
-use super::certificate::{build, trail_at};
+use super::certificate::{build, passive::trail_at};
 
 /// One verified window and the owner leases protecting its lower cut and projection.
 pub struct PinnedKeyedHistory {

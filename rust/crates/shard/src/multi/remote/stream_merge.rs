@@ -15,7 +15,7 @@ use std::collections::BTreeMap;
 use rtdb_format::log_record::{Record, shard::{ShardId, ShardRecord, XactOutcome}};
 use rtdb_value::{error::{Anomaly, Result}, coord::Version};
 
-use crate::multi::marks::{MarkVector, Marks};
+use crate::multi::passive::marks::{MarkVector, Marks};
 use crate::multi::own::own_db::OwnDbCore as _;
 use crate::CommittedFrame;
 

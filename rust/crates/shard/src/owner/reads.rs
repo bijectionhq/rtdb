@@ -5,7 +5,6 @@ pub(crate) mod exact;
 pub(crate) mod fresh;
 pub(crate) mod held;
 pub(crate) mod index_read;
-pub(crate) mod key_frontier;
 pub(crate) mod owner_lease_port;
 #[path = "../multi/reads/owner_leases.rs"]
 pub(crate) mod owner_leases;

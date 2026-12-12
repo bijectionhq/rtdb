@@ -39,7 +39,6 @@ pub use rtdb_writer::errors::SHARD_UNSUPPORTED;
 mod multi;
 mod owner;
 mod placement;
-mod share_roles;
 mod staging;
 #[cfg(test)]
 mod test_support;
@@ -67,7 +66,7 @@ pub use multi::remote::seat_candidates::{SeatCandidate, SeatCandidates};
 pub use multi::remote::seat_intents::{SeatIntents, Seating};
 pub use multi::remote::serving::ShardServing;
 pub use multi::topology::handoff::{DeadlineSlots, HandedExpiries, MovedPlaces};
-pub use multi::row_restore::RowRestore;
+pub use multi::passive::row_restore::RowRestore;
 pub use owner::home::log::{DeadlineSink, FrameStamp, HomeAppended, HomeLog, LoggedFrame, MemoryHomeLog, SegmentHomeLog};
 pub use owner::named_floors::NamedFloors;
 pub use owner::port::{
@@ -84,8 +83,9 @@ pub(crate) use owner::port::{home_only_anchor_elsewhere, late, misrouted, moved,
 pub use multi::erase_turn::{AskEraseTurn, AwaitEraseTurn, EraseDeferred, EraseGrant, ErasePlan, EraseTicket, EraseTurn, EraseTurnAnswer, EraseXactAsk, FrozenErase};
 pub use multi::port::{CoordinationPort as ShardPort, ReadLeaseGrant, Registration, ScopedAsk, XactAsk};
 pub use multi::xacts::XactEnd;
-pub use multi::marks::{MarkVector, Marks};
-pub use multi::reads::certificate::{authenticate_retained_cut, single_log_tenancy_proof};
+pub use multi::passive::marks::{MarkVector, Marks};
+pub use multi::reads::certificate::authenticate_retained_cut;
+pub use multi::reads::certificate::passive::single_log_tenancy_proof;
 pub use owner::reads::evidence::CertificateFrames;
 pub use due_inventory::{DueInventoryPage, InventoryCursor, OwnerCoverage, OwnerDueSource, OwnerDues, inventory_page};
 pub use placement::tiling::Answer;
@@ -129,7 +129,7 @@ pub(crate) use owner::reads::owner_leases::OwnerReadLeases;
 pub use multi::reads::owner_lease_client::{OwnerLeasePort, OwnerLeases};
 pub use multi::reads::read_lease::ReadLease;
 pub use owner::reads::index_read::{IndexSections, SectionSource};
-pub use owner::reads::key_frontier::{MergedKeys, OwnerKeys, merge_key_frontiers};
+pub use owner::passive::key_frontier::{MergedKeys, OwnerKeys, merge_key_frontiers};
 pub use rtdb_fold_persisted::history::PlacementChange;
 pub use multi::plane::{OwnerLossBatch, OwnerLossOutcome, ShardPlane, WriterShards, seated_factory, shard_databases};
 pub use owner::runtime::{RuntimeCore, ShardRuntime};

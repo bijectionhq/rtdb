@@ -2,20 +2,21 @@
 
 use std::collections::BTreeSet;
 
-use rtdb_fold_persisted::{head::HeadState, history::{MarkFoldState, MarkOpening, ShardPlacement, TrailOpening}};
+use rtdb_fold_persisted::{head::HeadState, history::ShardPlacement};
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_history::{
-    certificate::{self, Certificate, ClientState, HomeProof, OwnerEvidence, OwnerProof, OwnerTenancy, PlacementProof, ProvenRow, ReadKind, RowAtU,
-        SealedOwner, SegmentProof, Selection, TableClass, TenancyProof, TenureProof, TrailProof},
-    frame_header::FrameStream,
-    mark_fold::{FoldLeaf, OwnerRow, PlacementLeaf, TableLeaf, TenancyLeaf, TrailKind, TrailLeaf, tree_of},
-    merkle::{RangeProof, TreeRoot},
+    certificate::{self, Certificate, ClientState, HomeProof, OwnerEvidence, OwnerProof, OwnerTenancy, ReadKind,
+        SealedOwner, Selection, TrailProof},
+    mark_fold::{PlacementLeaf, TrailKind, TrailLeaf},
+    merkle::RangeProof,
 };
 use rtdb_value::{cell::CellRange, coord::{Lsn, Version}, error::{Anomaly, Result}};
 use rtdb_writer::errors::INCOMPLETE;
 use uuid::Uuid;
 
-use crate::{CertificateFrames, ShardDatabases, errors::CERTIFICATE_REQUIRED};
+use crate::{CertificateFrames, ShardDatabases};
+
+use self::passive::{judge_row, owner_opening, required, row, selection_at, tenancy_proof, trail_at};
 
 pub(crate) struct LogCertificateFrames(pub std::sync::Arc<dyn ShardDatabases>);
 
@@ -28,136 +29,155 @@ impl CertificateFrames for LogCertificateFrames {
     }
 }
 
-fn required(version: Version) -> Anomaly {
-    Anomaly::from_code(CERTIFICATE_REQUIRED, "A verifying certificate is required for this placed cut")
-        .with_context("cut", version.0.into())
-}
+// The certificate shells bind the witness logic in this source file.
+pub(crate) mod passive {
+    //! Constructs openings and proofs over supplied fold state and sealed frames.
 
-fn proof<L: FoldLeaf>(rows: &[L], first: usize, n: usize) -> Option<RangeProof> {
-    RangeProof::prove(&rows.iter().map(FoldLeaf::leaf).collect::<Vec<_>>(), first as u64, n as u64)
-}
+    use std::collections::BTreeSet;
 
-fn row(opening: &TrailOpening, shard: u32) -> Option<ProvenRow> {
-    let (row, proof) = opening.owner(shard)?;
-    Some(ProvenRow { row, proof })
-}
-
-fn judge_row(judge: &MarkOpening, shard: u32) -> Option<ProvenRow> {
-    let (row, proof) = judge.owner(shard)?;
-    Some(ProvenRow { row, proof })
-}
-
-pub(super) fn trail_at<'a>(
-    state: &'a MarkFoldState, judge: &MarkOpening, version: Version, feed_after: Option<Version>,
-) -> Option<(&'a TrailOpening, TrailProof)> {
-    let size = usize::try_from(judge.fold.trail.size()).ok()?;
-    let (&index, _) = state.trail().range(..size as u64).rev().find(|(_, leaf)| leaf.version <= version.0)?;
-    let first = match feed_after {
-        Some(after) => state.trail().range(..=index).rev().find(|(_, leaf)| leaf.version <= after.0)
-            .map_or(0, |(&first, _)| first),
-        None => index,
+    use rtdb_fold_persisted::{head::HeadState, history::{MarkFoldState, MarkOpening, TrailOpening}};
+    use rtdb_history::{
+        certificate::{self, PlacementProof, ProvenRow, ReadKind, RowAtU, SealedOwner, SegmentProof, Selection,
+            TableClass, TenancyProof, TenureProof, TrailProof},
+        frame_header::FrameStream,
+        mark_fold::{FoldLeaf, OwnerRow, TableLeaf, TenancyLeaf, tree_of},
+        merkle::{RangeProof, TreeRoot},
     };
-    let end = (index + 2).min(size as u64);
-    let leaves = (first..end).map(|index| state.trail().get(&index).copied()).collect::<Option<Vec<_>>>()?;
-    let proof = RangeProof::prove(state.trail_hashes().get(..size)?, first, leaves.len() as u64)?;
-    Some((state.trail_opening(index)?, TrailProof { leaves, proof }))
-}
+    use rtdb_value::{cell::CellRange, coord::Version, error::{Anomaly, Result}};
 
-fn table(placed: &[TableLeaf], oid: u32) -> Option<TableClass> {
-    if placed.is_empty() {
-        return Some(TableClass { oid, run: Vec::new(), proof: None });
-    }
-    let (first, count) = match placed.binary_search_by_key(&oid, |leaf| leaf.oid) {
-        Ok(index) => (index, 1),
-        Err(0) => (0, 1),
-        Err(index) if index == placed.len() => (index - 1, 1),
-        Err(index) => (index - 1, 2),
-    };
-    Some(TableClass { oid, run: placed[first..first + count].to_vec(), proof: Some(proof(placed, first, count)?) })
-}
+    use crate::errors::CERTIFICATE_REQUIRED;
 
-fn selection_at(opening: &TrailOpening, selection: &Selection, kind: &ReadKind) -> Option<(Vec<TableClass>, Option<PlacementProof>, BTreeSet<u32>)> {
-    let tables = selection.tables.iter().copied().collect::<BTreeSet<_>>();
-    let classes = tables.iter().map(|&oid| table(&opening.tables, oid)).collect::<Option<_>>()?;
-    let placed = matches!(kind, ReadKind::Coverage) || opening.tables.iter().any(|table| tables.contains(&table.oid));
-    let mut owners = BTreeSet::from([0]);
-    if !placed {
-        return Some((classes, None, owners));
+    pub(super) fn required(version: Version) -> Anomaly {
+        Anomaly::from_code(CERTIFICATE_REQUIRED, "A verifying certificate is required for this placed cut")
+            .with_context("cut", version.0.into())
     }
-    let mut first = opening.placement.len();
-    let mut end = 0;
-    for window in &selection.windows {
-        let start = opening.placement.partition_point(|leaf| leaf.end_wide() <= u128::from(window.start));
-        let stop = opening.placement.partition_point(|leaf| u128::from(leaf.start) < window.end_wide());
-        let run = opening.placement.get(start..stop)?;
-        if !run.is_empty() {
-            first = first.min(start);
-            end = end.max(stop);
-            owners.extend(run.iter().map(|leaf| leaf.shard));
+
+    fn proof<L: FoldLeaf>(rows: &[L], first: usize, n: usize) -> Option<RangeProof> {
+        RangeProof::prove(&rows.iter().map(FoldLeaf::leaf).collect::<Vec<_>>(), first as u64, n as u64)
+    }
+
+    pub(super) fn row(opening: &TrailOpening, shard: u32) -> Option<ProvenRow> {
+        let (row, proof) = opening.owner(shard)?;
+        Some(ProvenRow { row, proof })
+    }
+
+    pub(super) fn judge_row(judge: &MarkOpening, shard: u32) -> Option<ProvenRow> {
+        let (row, proof) = judge.owner(shard)?;
+        Some(ProvenRow { row, proof })
+    }
+
+    pub(in crate::multi::reads) fn trail_at<'a>(
+        state: &'a MarkFoldState, judge: &MarkOpening, version: Version, feed_after: Option<Version>,
+    ) -> Option<(&'a TrailOpening, TrailProof)> {
+        let size = usize::try_from(judge.fold.trail.size()).ok()?;
+        let (&index, _) = state.trail().range(..size as u64).rev().find(|(_, leaf)| leaf.version <= version.0)?;
+        let first = match feed_after {
+            Some(after) => state.trail().range(..=index).rev().find(|(_, leaf)| leaf.version <= after.0)
+                .map_or(0, |(&first, _)| first),
+            None => index,
+        };
+        let end = (index + 2).min(size as u64);
+        let leaves = (first..end).map(|index| state.trail().get(&index).copied()).collect::<Option<Vec<_>>>()?;
+        let proof = RangeProof::prove(state.trail_hashes().get(..size)?, first, leaves.len() as u64)?;
+        Some((state.trail_opening(index)?, TrailProof { leaves, proof }))
+    }
+
+    fn table(placed: &[TableLeaf], oid: u32) -> Option<TableClass> {
+        if placed.is_empty() {
+            return Some(TableClass { oid, run: Vec::new(), proof: None });
         }
+        let (first, count) = match placed.binary_search_by_key(&oid, |leaf| leaf.oid) {
+            Ok(index) => (index, 1),
+            Err(0) => (0, 1),
+            Err(index) if index == placed.len() => (index - 1, 1),
+            Err(index) => (index - 1, 2),
+        };
+        Some(TableClass { oid, run: placed[first..first + count].to_vec(), proof: Some(proof(placed, first, count)?) })
     }
-    let run = opening.placement.get(first..end)?;
-    let placement = PlacementProof { proof: opening.prove_placement(first, run.len())?, leaves: run.to_vec() };
-    Some((classes, Some(placement), owners))
-}
 
-/// The two neighbours of the selected hull establish vacant gaps as well as occupied cells.
-fn tenancy_proof(
-    leaves: &[TenancyLeaf], root: TreeRoot, windows: &[CellRange], family: rtdb_value::place::FamilyId,
-) -> Option<TenancyProof> {
-    let (key, hull) = certificate::tenancy_window(windows, family)?;
-    let first = leaves.partition_point(|leaf| (leaf.family_key(), leaf.cells.end_wide()) <= (key, u128::from(hull.start)))
-        .saturating_sub(1);
-    let end = (leaves.partition_point(|leaf| (leaf.family_key(), u128::from(leaf.cells.start)) < (key, hull.end_wide())) + 1)
-        .min(leaves.len());
-    let run = leaves.get(first..end)?;
-    let proof = proof(leaves, first, run.len())?;
-    let hashes = run.iter().map(FoldLeaf::leaf).collect::<Vec<_>>();
-    proof.verifies(&hashes, &root).then(|| TenancyProof { leaves: run.to_vec(), proof })
-}
+    pub(super) fn selection_at(opening: &TrailOpening, selection: &Selection, kind: &ReadKind) -> Option<(Vec<TableClass>, Option<PlacementProof>, BTreeSet<u32>)> {
+        let tables = selection.tables.iter().copied().collect::<BTreeSet<_>>();
+        let classes = tables.iter().map(|&oid| table(&opening.tables, oid)).collect::<Option<_>>()?;
+        let placed = matches!(kind, ReadKind::Coverage) || opening.tables.iter().any(|table| tables.contains(&table.oid));
+        let mut owners = BTreeSet::from([0]);
+        if !placed {
+            return Some((classes, None, owners));
+        }
+        let mut first = opening.placement.len();
+        let mut end = 0;
+        for window in &selection.windows {
+            let start = opening.placement.partition_point(|leaf| leaf.end_wide() <= u128::from(window.start));
+            let stop = opening.placement.partition_point(|leaf| u128::from(leaf.start) < window.end_wide());
+            let run = opening.placement.get(start..stop)?;
+            if !run.is_empty() {
+                first = first.min(start);
+                end = end.max(stop);
+                owners.extend(run.iter().map(|leaf| leaf.shard));
+            }
+        }
+        let run = opening.placement.get(first..end)?;
+        let placement = PlacementProof { proof: opening.prove_placement(first, run.len())?, leaves: run.to_vec() };
+        Some((classes, Some(placement), owners))
+    }
 
-/// Opens the retained fold against a signed single-log root.
-pub fn single_log_tenancy_proof(
-    home: &HeadState, version: Version, frame: &certificate::SealedFrame, selection: &Selection,
-    family: rtdb_value::place::FamilyId,
-) -> Result<Option<TenancyProof>> {
-    let leaves = home.meta.tenancy_leaves_at(version)?;
-    let root = tree_of(&leaves);
-    let commitment = frame.opening.header.tenancy();
-    if root.size == 0 && commitment.is_none() {
-        return Ok(None);
+    /// The two neighbours of the selected hull establish vacant gaps as well as occupied cells.
+    pub(super) fn tenancy_proof(
+        leaves: &[TenancyLeaf], root: TreeRoot, windows: &[CellRange], family: rtdb_value::place::FamilyId,
+    ) -> Option<TenancyProof> {
+        let (key, hull) = certificate::tenancy_window(windows, family)?;
+        let first = leaves.partition_point(|leaf| (leaf.family_key(), leaf.cells.end_wide()) <= (key, u128::from(hull.start)))
+            .saturating_sub(1);
+        let end = (leaves.partition_point(|leaf| (leaf.family_key(), u128::from(leaf.cells.start)) < (key, hull.end_wide())) + 1)
+            .min(leaves.len());
+        let run = leaves.get(first..end)?;
+        let proof = proof(leaves, first, run.len())?;
+        let hashes = run.iter().map(FoldLeaf::leaf).collect::<Vec<_>>();
+        proof.verifies(&hashes, &root).then(|| TenancyProof { leaves: run.to_vec(), proof })
     }
-    let commitment = commitment.ok_or_else(|| required(version))?;
-    if commitment.tree != root || commitment.incarnation_marker.0 != home.meta.incarnation_at(version.0) {
-        return Err(required(version));
-    }
-    tenancy_proof(&leaves, commitment.tree, &selection.windows, family)
-        .map(Some).ok_or_else(|| required(version))
-}
 
-fn owner_opening(
-    state: &MarkFoldState, judge: &MarkOpening, current: OwnerRow, frame: certificate::SealedFrame,
-) -> Option<SealedOwner> {
-    let opened = frame.open().ok()?;
-    if current.shard == 0 {
-        return Some(SealedOwner { frame, row_at_u: None, segment: None, tenure: None });
+    /// Opens the retained fold against a signed single-log root.
+    pub fn single_log_tenancy_proof(
+        home: &HeadState, version: Version, frame: &certificate::SealedFrame, selection: &Selection,
+        family: rtdb_value::place::FamilyId,
+    ) -> Result<Option<TenancyProof>> {
+        let leaves = home.meta.tenancy_leaves_at(version)?;
+        let root = tree_of(&leaves);
+        let commitment = frame.opening.header.tenancy();
+        if root.size == 0 && commitment.is_none() {
+            return Ok(None);
+        }
+        let commitment = commitment.ok_or_else(|| required(version))?;
+        if commitment.tree != root || commitment.incarnation_marker.0 != home.meta.incarnation_at(version.0) {
+            return Err(required(version));
+        }
+        tenancy_proof(&leaves, commitment.tree, &selection.windows, family)
+            .map(Some).ok_or_else(|| required(version))
     }
-    let FrameStream::Shard { shard, epoch, home_epoch } = opened.header.coordinates().stream else { return None };
-    if shard.get() != current.shard { return None; }
-    let row_at_u = if current.database == [0; 16] || opened.version < current.epoch_from {
-        let (at, trail) = trail_at(state, judge, Version(opened.version), None)?;
-        Some(RowAtU { trail, row: row(at, shard.get())? })
-    } else {
-        None
-    };
-    let segments = &judge.segments;
-    let index = segments.partition_point(|entry| entry.key() <= (shard.get(), epoch, opened.at)).checked_sub(1)?;
-    let end = (index + 2).min(segments.len());
-    let segment = SegmentProof { entries: segments[index..end].to_vec(), proof: proof(segments, index, end - index)? };
-    let tenures = &judge.tenures;
-    let index = tenures.iter().position(|row| row.admits(home_epoch, opened.version))?;
-    let tenure = TenureProof { row: tenures[index], proof: proof(tenures, index, 1)? };
-    Some(SealedOwner { frame, row_at_u, segment: Some(segment), tenure: Some(tenure) })
+
+    pub(super) fn owner_opening(
+        state: &MarkFoldState, judge: &MarkOpening, current: OwnerRow, frame: certificate::SealedFrame,
+    ) -> Option<SealedOwner> {
+        let opened = frame.open().ok()?;
+        if current.shard == 0 {
+            return Some(SealedOwner { frame, row_at_u: None, segment: None, tenure: None });
+        }
+        let FrameStream::Shard { shard, epoch, home_epoch } = opened.header.coordinates().stream else { return None };
+        if shard.get() != current.shard { return None; }
+        let row_at_u = if current.database == [0; 16] || opened.version < current.epoch_from {
+            let (at, trail) = trail_at(state, judge, Version(opened.version), None)?;
+            Some(RowAtU { trail, row: row(at, shard.get())? })
+        } else {
+            None
+        };
+        let segments = &judge.segments;
+        let index = segments.partition_point(|entry| entry.key() <= (shard.get(), epoch, opened.at)).checked_sub(1)?;
+        let end = (index + 2).min(segments.len());
+        let segment = SegmentProof { entries: segments[index..end].to_vec(), proof: proof(segments, index, end - index)? };
+        let tenures = &judge.tenures;
+        let index = tenures.iter().position(|row| row.admits(home_epoch, opened.version))?;
+        let tenure = TenureProof { row: tenures[index], proof: proof(tenures, index, 1)? };
+        Some(SealedOwner { frame, row_at_u, segment: Some(segment), tenure: Some(tenure) })
+    }
 }
 
 impl crate::ShardReads {
@@ -607,7 +627,7 @@ fn archive_owner_cut_stops_before_a_handoff_and_opens_the_boundary_on_the_next_p
 #[test]
 fn archive_owner_cut_ignores_only_tenancy_edits_outside_the_window() {
     let window = CellRange { start: 20, end: Some(40) };
-    let root = TreeRoot::empty();
+    let root = rtdb_history::merkle::TreeRoot::empty();
     let leaf = |version, kind| TrailLeaf { version, kind, tenancy: Some(root), placement: root, tables: root, owners: root };
     let trail = [
         leaf(10, TrailKind::Place),
@@ -724,8 +744,8 @@ mod tests {
     use rtdb_history::{
         certificate::SealedFrame,
         frame_header::{ContinuingHeader, ContinuingTime, ControlCommitment, ControlKind, FrameCoordinates, FrameHeader,
-            FrameOpening, HeaderCommitment},
-        mark_fold::{SegmentEntry, segment_genesis_digest},
+            FrameOpening, FrameStream, HeaderCommitment},
+        mark_fold::{FoldLeaf, SegmentEntry, TenancyLeaf, segment_genesis_digest},
     };
 
     use super::*;
