@@ -818,6 +818,7 @@ pub(super) fn reservation_end<V: Predecessor>(
 
 pub(super) fn external<V: Predecessor>(
     view: &AtCommit<'_, V>, principal: [u8; 32], movement: &crate::escrow::Movement, effect: ReservationEffect,
+    due: Option<rtdb_value::timestamp::Timestamp>,
 ) -> Result<(Vec<Write>, crate::escrow::Receipt), Refusal> {
     use crate::escrow::{Action, Receipt, Refusal as Denied};
     let key = movement.bound.bound_key();
@@ -858,8 +859,12 @@ pub(super) fn external<V: Predecessor>(
             (writes, Receipt::CapacitySettled { fits })
         }
         _ => {
-            let incarnation = view.view.escrow_incarnation().ok_or(Refusal::EvidenceUnavailable)?;
-            let receipt = parent.move_external(principal, incarnation, movement.request, view.time, effect).map_err(Refusal::ExternalEscrow)?;
+            let receipt = if let Some(deadline) = due {
+                parent.release_due_reservation(movement.request, view.time, deadline.0, effect)
+            } else {
+                let incarnation = view.view.escrow_incarnation().ok_or(Refusal::EvidenceUnavailable)?;
+                parent.move_external(principal, incarnation, movement.request, view.time, effect)
+            }.map_err(Refusal::ExternalEscrow)?;
             (Vec::new(), receipt)
         }
     };

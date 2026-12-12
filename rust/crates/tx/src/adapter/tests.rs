@@ -38,6 +38,7 @@ struct View {
     owners: BTreeMap<Vec<u8>, u64>,
     /// Bound rows (by storage key) this view has not read: the judge asks for them (SHARD-v2 R59).
     bounds_unread: BTreeSet<Vec<u8>>,
+    placed_escrow_due: bool,
     expiry_versions: BTreeMap<(TableName, Vec<u8>), rtdb_index::projection::VersionId>,
     bound_sections: BTreeMap<rtdb_index::section::SectionKey, rtdb_index::total::clearance::ClearanceSection>,
     bindings: BTreeMap<Vec<u8>, rtdb_typed::erase::binding::BindingEvidence>,
@@ -59,6 +60,7 @@ impl Predecessor for View {
     }
 
     fn escrow_incarnation(&self) -> Option<[u8; 32]> { Some([9; 32]) }
+    fn admits_escrow_due(&self) -> bool { self.placed_escrow_due }
     fn generation_floor(&self, protection: &[u8; 32]) -> rtdb_typed::generation_floor::GenerationFloor { self.generation_floors.get(protection) }
     fn head(&self) -> Head { head() }
 

@@ -258,6 +258,9 @@ rule CommitTransaction {
 -- At a zero maximum a positive spend fails to fit, while a zero spend or refund fits under the ordinary ordered judgement.
 -- A bound at zero has zero reclaimable headroom, lends no positive amount, and records an uncleared overdraw as debt with the usual escrow rows.
 -- The judge spends each owner's escrowed block in the same batch: within its live headroom a local add, past it a borrow from the bound's parent, past what is free a reclaim of every other owner's headroom at the same cut.
+-- In placed state the expiry runtime may order a linked release under its own receipt scope, even after the holder's escrow generation has been sealed.
+-- The runtime proves the exact charge's exclusive deadline using the ordered Submit window and reads the ending reservation at the deciding predecessor.
+-- The refund uses the same generation, row and once-only charge transition as a release by the issuer or holder.
 -- A cleared debit whose mutation prefixes and final spend fit one owner's live block commits with that block and without a total guard or parent read (R85).
 -- A capacity denial uses reclaimable headroom at the ordered cut, accounting for every listed owner's committed spend.
 -- Signed refunds and credits contribute to later prefixes.

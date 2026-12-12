@@ -922,6 +922,58 @@ fn escrow_capacity_defers_a_negative_verdict_for_overdue_reservations() {
 }
 
 #[test]
+fn placed_escrow_due_releases_the_sealed_charge_under_its_exact_deadline() {
+    use rtdb_typed::{
+        escrow::{AccountId, Action, Movement, Receipt, Refusal as Denied, Request, Reservation, ReservationEffect, reservation_address},
+        submit::{HistoryWindow, SWEEP_PRINCIPAL},
+    };
+    use rtdb_value::timestamp::Timestamp;
+
+    let mut predecessor = view(10, "", &[]);
+    let group = BoundGroup { table: seats(), index: "charges".into(), scope: vec![Value::Utf8("l".into())] };
+    let account = AccountId { issuer: super::PRINCIPAL, account: [6; 32] };
+    let holder = [7; 32];
+    let incarnation = [9; 32];
+    let request = |action| Request { account, generation: 1, action };
+    let address = reservation_address(&seats(), &rtdb_value::place::row_key(b"home", b"attempt"));
+    let binding = Reservation { address, created_at: 1, deadline: NOW, installation_bound: [5; 32] };
+    let mut parent = BoundRow::new(10);
+    parent.move_external(account.issuer, incarnation, request(Action::Issue { holder, units: 7 }), 0,
+        ReservationEffect::Standalone).unwrap();
+    parent.move_external(holder, incarnation, request(Action::Redeem { reservation: address, units: 2 }), 1,
+        ReservationEffect::Create(binding)).unwrap();
+    parent.move_external(account.issuer, incarnation, request(Action::Reclaim), 2, ReservationEffect::Standalone).unwrap();
+    with_parent(&mut predecessor, &group.bound_key(), &parent);
+
+    let release = |deadline| Submit {
+        within: Some(HistoryWindow::NotBefore(Timestamp(deadline))),
+        ..submit(vec![
+            Mutation::ExternalEscrow(Movement { bound: group.clone(), request: request(Action::Release { reservation: address }) }),
+            delete_seat(b"attempt"),
+        ])
+    };
+    let sweep = |view, deadline| super::decide_with_principal(view, SWEEP_PRINCIPAL, &release(deadline));
+    assert_eq!(sweep(&predecessor, NOW), Err(Refusal::InvalidMutation { mutation: 0 }));
+    predecessor.placed_escrow_due = true;
+    let Resolution::Append(early) = sweep(&predecessor, NOW + 1).unwrap() else { panic!("ordered early refusal"); };
+    assert!(matches!(early.outcome(), BatchOutcome::Refused(Refusal::OutsideWindow(rtdb_typed::submit::WindowSide::Early))));
+    assert_eq!(sweep(&predecessor, NOW - 1), Err(Refusal::ExternalEscrow(Denied::Unauthorized)));
+    assert_eq!(super::decide_with_principal(&predecessor, [5; 32], &release(NOW)), Err(Refusal::ExternalEscrow(Denied::Unauthorized)));
+
+    let Resolution::Append(batch) = sweep(&predecessor, NOW).unwrap() else { panic!("ordered linked release"); };
+    let frame = crate::adapter::SubmitFrame::from_batch(batch);
+    let frame = crate::adapter::SubmitFrame::decode(&frame.encode().unwrap()).unwrap();
+    assert_eq!(frame.escrow(), Some(Receipt::Released { reservation: address, returned: 2 }));
+    let BatchOutcome::Writes { writes, .. } = frame.outcome() else { panic!("settled role debit"); };
+    let settled = moved(writes).0.unwrap();
+    assert_eq!(settled.external.spent(), 0);
+    assert!(settled.accounts().conserved());
+    with_parent(&mut predecessor, &group.bound_key(), &settled);
+    let Resolution::Append(retry) = sweep(&predecessor, NOW).unwrap() else { panic!("ordered linked retry"); };
+    assert_eq!(retry.escrow(), Some(Receipt::Released { reservation: address, returned: 0 }));
+}
+
+#[test]
 fn a_fit_condition_spends_or_records_the_denial_arm_at_the_same_cut() {
     let empty = view(2, "amount", &[]);
     let condition = FitCondition {

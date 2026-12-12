@@ -62,6 +62,11 @@ pub enum ReservationEffect {
     End { address: Identity, stored: Option<Reservation> },
 }
 
+enum ReleaseAuthority {
+    Principal(Identity),
+    Due { deadline: i64 },
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub enum Refusal {
     Unauthorized,
@@ -431,37 +436,52 @@ impl BoundRow {
                 }
                 Ok(sealed.receipt(generation))
             }
-            Action::Release { reservation } => {
-                let charge = account.charges.get_mut(&reservation).filter(|charge| charge.generation == generation)
-                    .ok_or(Refusal::Fenced)?;
-                if !issuer && charge.holder != principal {
-                    return Err(Refusal::Unauthorized);
-                }
-                match (charge.reservation, effect) {
-                    (None, ReservationEffect::Standalone) => {}
-                    (Some(binding), ReservationEffect::End { address, stored }) if address == binding.address
-                        && match stored {
-                            Some(stored) => stored == binding,
-                            None => now >= binding.deadline,
-                        } => {}
-                    _ => return Err(Refusal::Invalid),
-                }
-                let returned = match charge.state {
-                    ChargeState::Held => {
-                        charge.state = ChargeState::Released { at: now };
-                        charge.units
-                    }
-                    ChargeState::Released { .. } | ChargeState::LegacyReleased => 0,
-                };
-                self.returned(returned);
-                if returned != 0 {
-                    self.reopen_after_credit();
-                }
-                Ok(Receipt::Released { reservation, returned })
-            }
+            Action::Release { reservation } =>
+                self.release_reservation(id, generation, reservation, now, effect, ReleaseAuthority::Principal(principal)),
             Action::Issue { .. } => unreachable!("issuance was handled before opening an account"),
             Action::SettleCapacity { .. } => Err(Refusal::Invalid),
         }
+    }
+
+    /// Releases an exact linked charge under the runtime's witnessed deadline, including after its generation is sealed.
+    pub fn release_due_reservation(&mut self, request: Request, now: i64, deadline: i64, effect: ReservationEffect) -> Result<Receipt, Refusal> {
+        let Request { account, generation, action: Action::Release { reservation } } = request else { return Err(Refusal::Invalid); };
+        if generation == 0 { return Err(Refusal::Invalid); }
+        self.release_reservation(account, generation, reservation, now, effect, ReleaseAuthority::Due { deadline })
+    }
+
+    fn release_reservation(
+        &mut self, id: AccountId, generation: u64, reservation: Identity, now: i64, effect: ReservationEffect,
+        authority: ReleaseAuthority,
+    ) -> Result<Receipt, Refusal> {
+        let charge = self.external.0.get_mut(&id).and_then(|account| account.charges.get_mut(&reservation))
+            .filter(|charge| charge.generation == generation).ok_or(Refusal::Fenced)?;
+        let authorized = match authority {
+            ReleaseAuthority::Principal(principal) => principal == id.issuer || principal == charge.holder,
+            ReleaseAuthority::Due { deadline } => charge.reservation.is_some_and(|binding| binding.deadline == deadline && now >= deadline),
+        };
+        if !authorized { return Err(Refusal::Unauthorized); }
+        match (charge.reservation, effect) {
+            (None, ReservationEffect::Standalone) => {}
+            (Some(binding), ReservationEffect::End { address, stored }) if address == binding.address
+                && match stored {
+                    Some(stored) => stored == binding,
+                    None => now >= binding.deadline,
+                } => {}
+            _ => return Err(Refusal::Invalid),
+        }
+        let returned = match charge.state {
+            ChargeState::Held => {
+                charge.state = ChargeState::Released { at: now };
+                charge.units
+            }
+            ChargeState::Released { .. } | ChargeState::LegacyReleased => 0,
+        };
+        self.returned(returned);
+        if returned != 0 {
+            self.reopen_after_credit();
+        }
+        Ok(Receipt::Released { reservation, returned })
     }
 }
 

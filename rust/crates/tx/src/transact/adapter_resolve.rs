@@ -740,6 +740,8 @@ impl Predecessor for ViewPredecessor<'_, '_> {
 
     fn escrow_retry_floor(&self) -> Option<i64> { self.escrow_retry_floor }
 
+    fn admits_escrow_due(&self) -> bool { !self.view.meta().shard_placement().is_absent() }
+
     fn generation_floor(&self, protection: &[u8; 32]) -> rtdb_typed::generation_floor::GenerationFloor {
         self.generation_floors.get(protection).including_purge(self.family_erasures.purged_generation(protection))
     }
@@ -2027,6 +2029,13 @@ pub(super) fn check_record(tx: &ResolvedTransact, view: &rtdb_fold_persisted::he
     ) {
         return Err(invalid_record());
     }
+    let due = if *principal == adapter::SWEEP_PRINCIPAL && escrow_order.is_some() {
+        let deadline = submit.escrow_due_deadline().ok_or_else(invalid_record)?;
+        if meta.shard_placement().is_absent() { return Err(invalid_record()); }
+        Some(deadline)
+    } else {
+        None
+    };
     // A system `Xact` (SHARD-v2 R59) is the shard runtime's, under its own receipt scope, and writes the escrow's rows alone.
     let system = submit.names_system().is_some() || *principal == adapter::SYSTEM_PRINCIPAL;
     if system && (
@@ -2045,7 +2054,7 @@ pub(super) fn check_record(tx: &ResolvedTransact, view: &rtdb_fold_persisted::he
             let escrow = escrow_order.is_some();
             match (escrow_order, frame.escrow()) {
                 (Some(order), Some(result)) if *branch == adapter::Branch::Primary
-                    && escrow_matches(order, result, writes, cut, principal) => {}
+                    && escrow_matches(order, result, writes, cut, principal, due) => {}
                 (Some(rtdb_typed::escrow::Order::Reservation { fit, .. }), None)
                     if *branch == adapter::Branch::Alternative && fit_denials.as_slice() == std::slice::from_ref(&fit.bound)
                         && writes.iter().all(|write| bound_write(write, &fit.bound.bound_key().id())) => {}
@@ -2488,6 +2497,7 @@ fn check_binding_writes(
 fn escrow_matches(
     order: rtdb_typed::escrow::Order<'_>, result: rtdb_typed::escrow::Receipt,
     writes: &[adapter::Write], cut: Cut, principal: &[u8; 32],
+    due: Option<Timestamp>,
 ) -> bool {
     use rtdb_typed::{bound, escrow::{Action, Order, Receipt}};
     let movement = order.movement();
@@ -2547,6 +2557,7 @@ fn escrow_matches(
             let Action::Release { reservation } = movement.request.action else { return false };
             let Some(binding) = parent.external.released_reservation(movement.request.account, movement.request.generation, reservation)
                 else { return false };
+            if due.is_some_and(|deadline| deadline.0 != binding.deadline || deadline > cut.system_time) { return false; }
             let key = rtdb_value::place::row_key(place, id);
             if binding.address != rtdb_typed::escrow::reservation_address(table, &key) { return false; }
             let remaining = match other.split_first() {

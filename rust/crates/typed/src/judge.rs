@@ -1467,6 +1467,12 @@ impl SubmitJudge {
         if let Some(mutation) = submit.names_external_escrow() && submit.external_escrow().is_none() {
             return Err(Refusal::InvalidMutation { mutation });
         }
+        let due = if principal == SWEEP_PRINCIPAL && submit.names_external_escrow().is_some() {
+            Some(submit.escrow_due_deadline().filter(|_| view.admits_escrow_due())
+                .ok_or(Refusal::InvalidMutation { mutation: 0 })?)
+        } else {
+            None
+        };
         if submit.alternative.as_ref().is_some_and(|arm| matches!(&arm.condition,
             crate::submit::Condition::Guards(group) if group.guards().iter().any(|guard| matches!(guard, Guard::Global { .. }))
         )) {
@@ -1579,7 +1585,7 @@ impl SubmitJudge {
                 Order::Release { table, place, id, .. } => bounds::reservation_end(&judged, table, &row_key(place, id))?,
                 Order::Standalone(_) => ReservationEffect::Standalone,
             };
-            bounds::external(&judged, principal, order.movement(), effect)
+            bounds::external(&judged, principal, order.movement(), effect, due)
         }).transpose()?;
         let mut reclaims = bounds::Reclaims::default();
         let mut outcome = judge_arm(&judged, submit, branch, writes, ops, identity, &mut reclaims)?;

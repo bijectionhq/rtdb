@@ -1002,6 +1002,13 @@ impl Submit {
         }
     }
 
+    /// The witnessed lower bound of a runtime linked release, carried in the existing Submit window.
+    pub fn escrow_due_deadline(&self) -> Option<Timestamp> {
+        let Some(HistoryWindow::NotBefore(deadline)) = self.within else { return None; };
+        (self.guards.is_empty() && matches!(self.external_escrow(), Some(crate::escrow::Order::Release { .. })))
+            .then_some(deadline)
+    }
+
     /// The ordinal of an operation of either branch that sweeps, which only the writer's sweep carries, alone.
     pub fn names_sweep(&self) -> Option<usize> {
         self.all_ops().position(|op| matches!(op, Mutation::SweepExpired(_)))
@@ -1349,6 +1356,8 @@ pub trait Predecessor: crate::erase::ErasedUnits {
 
     fn head(&self) -> Head;
     fn escrow_incarnation(&self) -> Option<Digest> { None }
+    /// Runtime escrow deadlines are available only after the database has entered placed state.
+    fn admits_escrow_due(&self) -> bool { false }
     /// The witnessed receipt floor in history time, if this predecessor expires receipts.
     fn escrow_retry_floor(&self) -> Option<i64> { None }
     fn global_generation(&self, _record: &GlobalRef) -> Option<Version> { None }
