@@ -1,0 +1,15 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/own/own_db.rs"
+      ],
+      "note": "R87 X.28 Z6 and X.29",
+      "require": {
+        "Only a checked End Lost can supply settled loss evidence": "fn checked_owner_loss\\([^\\n]*\\n\\s*rtdb_log::checked_head\\(log, head\\)\\?;\\s*if LostEnd::is_lost\\(head\\) \\{\\s*return LostEnd::checked\\(log\\.database\\(\\), head\\)\\.map\\(Some\\);",
+        "An ambiguous seal is resolved by reading the physical head again": "WriteError::Unknown\\(_\\) => match log\\.head\\(\\)\\.await \\{\\s*Ok\\(observed\\) => checked_owner_loss\\(&log, &observed\\.value\\)\\?,\\s*Err\\(_\\) => None,",
+        "A head-CAS race certifies only the same named successor": "Refusal::HeadMoved \\{ current \\} \\| Refusal::Ended \\{ current \\}\\) => \\{\\s*checked_owner_loss\\(&log, &current\\.value\\)\\?[\\s\\S]*?if !settled\\.is_some_and\\(\\|sealed\\| sealed\\.successor\\(\\) == successor\\) \\{\\s*return Err\\(write_anomaly\\(error\\)\\);"
+      }
+    }
+  ]
+}

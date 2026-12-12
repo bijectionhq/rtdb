@@ -5171,3 +5171,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: R87 X.6 CUT-C and CUT-L, X.27, X.28 Z3 and Z4, `holder-lost-mid-hold` and `loss-preflight-after-home-failover`.
 - mutation-controls: IgnoreLostHolderDebt, use the coordinator alone, use the holder alone or omit the recovered owed entries.
 - shell classifications: MOVED — `holder-lost-mid-hold` and `loss-preflight-after-home-failover` retain the former coordinator check over the richer debt. `home-mark` retains both the participant filter and the delta and full selection over the same ledger. LOST — none.
+
+### R87 Z6 settle a loss seal from the named Keeper End
+
+- status: todo
+- files: `rust/crates/shard/src/multi/own/own_db.rs`, `verification/tla/XactOwnerLossSeal.tla`.
+- obligation: Reconcile a lost seal reply, a moved head and an ended head only from a checked keeper loss naming the requested successor. The live fence and a different successor cannot witness this declaration. Link the checked seal to the per-owner Home declaration in X.29.
+- maps-to: R87 X.28 Z6, X.29, Logkeeper API-v1 §3.2 and §5.3, `loss-seal-requires-checked-head`.
+- mutation-controls: AcceptOtherSuccessor, InferFromFence, skip verification of the read head or reuse the pre-seal head for an unknown reply.
+- shell classifications: MOVED — none. LOST — none.

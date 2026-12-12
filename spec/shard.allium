@@ -2111,6 +2111,10 @@ entity CheckedCutoverFloor {
 -- A durable condemned Held releases its terminal reservation and retains the read gate until the durable Restored undo.
 -- Condemnation writes no terminal or Void.
 
+-- R87 Z6 and X.29. An ambiguous owner loss seal reads the physical Keeper head again.
+-- A moved or ended head supplies a settled loss only when its checked End names the requested successor.
+-- Otherwise the seal's refusal or unknown result stands.
+
 -- R87 X.30 Z9. A home-loss birth copy folds a missing nonempty committed share at its decision version.
 -- Only the transient seat appends this copy, after taking over its retiring stream.
 -- Birth composition reports no holder terminal and performs no continuing hold recovery on the retiring stream.

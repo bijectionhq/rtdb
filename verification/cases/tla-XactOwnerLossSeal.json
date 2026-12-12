@@ -1,0 +1,22 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "source": "verification/tla/XactOwnerLossSeal.tla"
+  },
+  "cases": [
+    {
+      "name": "tlc-xact-owner-loss-seal",
+      "config": "verification/tla/XactOwnerLossSeal.cfg"
+    },
+    {
+      "name": "tlc-xact-owner-loss-seal-other-successor",
+      "config": "verification/tla/XactOwnerLossSealAcceptOtherSuccessor.cfg",
+      "violation": "AnswerOnlyNamedLoss"
+    },
+    {
+      "name": "tlc-xact-owner-loss-seal-infer-from-fence",
+      "config": "verification/tla/XactOwnerLossSealInferFromFence.cfg",
+      "violation": "AnswerOnlyNamedLoss"
+    }
+  ]
+}

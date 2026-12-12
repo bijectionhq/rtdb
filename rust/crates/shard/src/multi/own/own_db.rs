@@ -34,7 +34,7 @@ use rtdb_fold_persisted::placed_roots::{
     ColdImage, ColdRoot, RootRef, birth_object, publication, put_birth_root, recovery::{Won, walk},
     retained::RegisteredRetainedRoot,
 };
-use rtdb_log::{DatabaseLog, seat::Seat, WitnessedTime, log_anomaly, write_anomaly};
+use rtdb_log::{DatabaseLog, lost_end::LostEnd, seat::Seat, WitnessedTime, log_anomaly, write_anomaly};
 use rtdb_log::segment_log::{DropCoveredError, FreshHead, SeatedLog, SegmentLog, commitment::RecordProtection, log_error, segment_log_error};
 use rtdb_store::register::Db;
 use rtdb_tx::log_entry::RecordLog;
@@ -460,6 +460,14 @@ fn ended() -> Anomaly {
     Anomaly::from_code(rtdb_log::errors::DATABASE_ENDED, "The shard's database has ended")
 }
 
+fn checked_owner_loss(log: &DatabaseLog, head: &Head) -> Result<Option<LostEnd>> {
+    rtdb_log::checked_head(log, head)?;
+    if LostEnd::is_lost(head) {
+        return LostEnd::checked(log.database(), head).map(Some);
+    }
+    Ok(None)
+}
+
 #[async_trait::async_trait]
 impl ShardDatabases for LogShardDatabases {
     async fn create(&self, database: Uuid) -> Result<Arc<dyn HomeLog>> {
@@ -551,10 +559,11 @@ impl ShardDatabases for LogShardDatabases {
     async fn declare_lost(&self, lost: Uuid, successor: Uuid, evidence: logkeeper_contract::LossEvidence) -> Result<()> {
         let log = self.log_of(lost).await?;
         let current = log.head().await.map_err(log_anomaly)?;
+        if checked_owner_loss(&log, &current.value)?.is_some_and(|sealed| sealed.successor() == successor) {
+            self.seats.lock().unwrap_or_else(|error| error.into_inner()).remove(&lost);
+            return Ok(());
+        }
         match &current.value {
-            Head::End { cause: EndCause::Lost { successor: Some(named) }, .. } if rtdb_log::log_address::successor(named).1 == successor => {
-                return Ok(());
-            }
             Head::End { .. } => return Err(ended()),
             Head::Cold(..) => return Err(Anomaly::from_code(crate::errors::TOPOLOGY_INVALID,
                 "A shard database no writer holds lost nothing; only a seated owner's database is declared lost")),
@@ -581,15 +590,23 @@ impl ShardDatabases for LogShardDatabases {
             durable,
             successor: Some(rtdb_log::log_address::successor_ref(successor_log.db.pool.clone(), successor)),
         });
-        match log.seal(current.version, next).await {
-            Ok(_) => {
-                self.seats.lock().unwrap_or_else(|error| error.into_inner()).remove(&lost);
-                Ok(())
+        if let Err(error) = log.seal(current.version, next).await {
+            let settled = match &error {
+                WriteError::Definite(Refusal::HeadMoved { current } | Refusal::Ended { current }) => {
+                    checked_owner_loss(&log, &current.value)?
+                }
+                WriteError::Unknown(_) => match log.head().await {
+                    Ok(observed) => checked_owner_loss(&log, &observed.value)?,
+                    Err(_) => None,
+                },
+                WriteError::Definite(_) => None,
+            };
+            if !settled.is_some_and(|sealed| sealed.successor() == successor) {
+                return Err(write_anomaly(error));
             }
-            Err(WriteError::Definite(Refusal::HeadMoved { current })) if matches!(&current.value,
-                Head::End { cause: EndCause::Lost { successor: Some(named) }, .. } if rtdb_log::log_address::successor(named).1 == successor) => Ok(()),
-            Err(error) => Err(write_anomaly(error)),
         }
+        self.seats.lock().unwrap_or_else(|error| error.into_inner()).remove(&lost);
+        Ok(())
     }
 
     /// Ends `database` if its merge left it open ([`Self::dispose`], idempotent), then runs the disposal every ended database
@@ -813,6 +830,32 @@ mod tests {
         }
         async fn bind_owner_birth(&self, _: Db, _: Uuid) -> Result<PoolLog> { Ok(self.birth.clone()) }
         fn seat_pool(&self) -> PoolLog { self.seat.clone() }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn owner_loss_retry_uses_the_keeper_heads_named_successor() {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let core = cell.writer(DATABASE, 1).await;
+        let databases = LogShardDatabases::over_reader(&core, cell.logs.observer(DATABASE)).unwrap();
+        let owner = Uuid::from_u128(18);
+        let successor = Uuid::from_u128(19);
+        databases.create(owner).await.unwrap();
+        let log = databases.log_of(owner).await.unwrap();
+        let head = log.head().await.unwrap();
+        assert!(checked_owner_loss(&log, &head.value).unwrap().is_none());
+        let evidence = logkeeper_contract::LossEvidence {
+            keepers: vec![logkeeper_contract::KeeperId(1), logkeeper_contract::KeeperId(2)],
+            statement: bytes::Bytes::from_static(b"the old quorum is unavailable"),
+        };
+        cell.logs.replace_keepers(2_000_000);
+        databases.declare_lost(owner, successor, evidence.clone()).await.unwrap();
+
+        let head = log.head().await.unwrap();
+        assert_eq!(checked_owner_loss(&log, &head.value).unwrap().unwrap().successor(), successor);
+        databases.declare_lost(owner, successor, evidence.clone()).await.unwrap();
+        assert_eq!(databases.declare_lost(owner, Uuid::from_u128(20), evidence).await.unwrap_err().code, ended().code);
+        assert_eq!(log.head().await.unwrap().version, head.version);
     }
 
     #[tokio::test]

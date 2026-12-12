@@ -27515,6 +27515,20 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_r87_owner_loss_seal_reconciliation_requires_the_named_end(self):
+        shell = "loss-seal-requires-checked-head"
+        for law, original, mutants in (
+            ("Only a checked End Lost can supply settled loss evidence",
+             "rtdb_log::checked_head(log, head)?;", ("let _ = log;",)),
+            ("An ambiguous seal is resolved by reading the physical head again",
+             "WriteError::Unknown(_) => match log.head().await {",
+             ("WriteError::Unknown(_) => match Ok(current) {",)),
+            ("A head-CAS race certifies only the same named successor",
+             "if !settled.is_some_and(|sealed| sealed.successor() == successor) {",
+             ("if settled.is_none() {",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
     def test_r87_condemned_holder_passes_only_proven_unlanded_slots(self):
         shell = "condemned-holder-slots"
         for law, original, mutants in (
