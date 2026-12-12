@@ -36,6 +36,7 @@ pub struct OwedNotice {
     resolves: Vec<([u8; 16], u64)>,
     kept_totals: BTreeSet<KeptTotalIdentity>,
     purged_generations: rtdb_value::unit_digest::PurgedGenerations,
+    edep_stamp: Option<u64>,
 }
 
 impl OwedNotice {
@@ -45,6 +46,12 @@ impl OwedNotice {
     pub fn versions(&self) -> &[(TableRef, Iid, EraseMark)] { &self.versions }
     pub fn units(&self) -> &[[u8; 32]] { &self.units }
     pub fn anchors(&self) -> &BTreeSet<rtdb_value::unit_digest::UnitAnchorKey> { &self.anchors }
+    pub fn edep_stamp(&self) -> Option<u64> { self.edep_stamp }
+
+    pub fn with_edep_stamp(mut self, stamp: Option<u64>) -> Self {
+        self.edep_stamp = stamp;
+        self
+    }
 
     pub fn with_anchors(mut self, anchors: BTreeSet<rtdb_value::unit_digest::UnitAnchorKey>) -> Self {
         self.anchors = anchors;
@@ -80,7 +87,7 @@ impl OwedNotice {
     }
 
     fn empty(at: Version, t_e: Timestamp) -> Self {
-        Self { at, t_e, erased: Vec::new(), versions: Vec::new(), units: Vec::new(), anchors: BTreeSet::new(), resolves: Vec::new(), kept_totals: BTreeSet::new(), purged_generations: Default::default() }
+        Self { at, t_e, erased: Vec::new(), versions: Vec::new(), units: Vec::new(), anchors: BTreeSet::new(), resolves: Vec::new(), kept_totals: BTreeSet::new(), purged_generations: Default::default(), edep_stamp: None }
     }
 
     /// `owed`, the notice of an erase at `at` admitted at `t_e`, owing an entry for the `units` an erase by unit closed

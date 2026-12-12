@@ -12,6 +12,18 @@
       "require": {
         "R103 restore rewinds the owner register to the data cap": "index\\.edep\\.rewind\\(rtdb_value::coord::Version\\(position\\)\\);"
       }
+    },
+    {
+      "paths": ["rust/crates/tx/src/transact/entry.rs"],
+      "require": {
+        "R103 replay requires the section to equal the ordered stamp": "if self\\.metadata\\.edep_stamp != expected \\|\\|"
+      }
+    },
+    {
+      "paths": ["rust/crates/fold-persisted/src/ledger/erase_ledger.rs"],
+      "require": {
+        "R103 only an admitted ledger entry contributes its stamp": "erased\\.record_boundaries\\(\\*issuer\\.as_bytes\\(\\), subjects\\);\\s*if let Some\\(stamp\\) = self\\.edep_stamp \\{\\s*erased\\.record_edep_stamp\\(\\*issuer\\.as_bytes\\(\\), position, stamp\\);"
+      }
     }
   ]
 }

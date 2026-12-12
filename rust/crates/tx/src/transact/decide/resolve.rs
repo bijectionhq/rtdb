@@ -17,9 +17,8 @@ const ADMISSION_DOMAIN: &[u8] = b"\xffrtdb.family-erase.v1\0";
 /// effect resolves, under the resolution namespace and the receipt key of that erase, and it carries nothing a client
 /// write carries.
 pub(in crate::transact) fn validate_admission(tx: &ResolvedTransact) -> Result<()> {
-    let payload = tx.request.as_ref()
-        .and_then(|request| request.as_bytes().strip_prefix(ADMISSION_DOMAIN))
-        .ok_or_else(invalid_record)?;
+    let request = tx.request.as_ref().ok_or_else(invalid_record)?;
+    let payload = request.payload()?.strip_prefix(ADMISSION_DOMAIN).ok_or_else(invalid_record)?;
     let admitted = proto::ResolutionAdmission::decode(payload).map_err(|_| invalid_record())?;
     let resolved: Vec<_> = tx.effects.iter().filter_map(|effect| match effect {
         Effect::FamilyErase { issuer, position, units } => Some((issuer.to_vec(), *position, units.iter().map(|unit| unit.to_vec()).collect::<Vec<_>>())),
@@ -30,7 +29,7 @@ pub(in crate::transact) fn validate_admission(tx: &ResolvedTransact) -> Result<(
         || tx.receipt_namespace != Some(resolution_namespace())
         || tx.adapter_frame.is_some()
         || tx.admitted_at > tx.receipt.system_time
-        || !tx.metadata.is_empty()
+        || !tx.metadata.is_empty_except_edep_stamp()
     {
         return Err(invalid_record());
     }
@@ -51,8 +50,10 @@ pub(crate) fn decide_resolution(view: &View<'_>, resolution: &FamilyResolution, 
     let ops = super::super::adapter_resolve::erasure::resolution_ops(view, &resolution.erase.units, cut.system_time)?;
     candidate.execute_adapter(&ops, &key.key, scoped_attempt)?;
     candidate.resolve_family(&resolution.erase, &key.key, scoped_attempt)?;
-    let Decided { metadata, mut effects } = candidate.into_decided();
+    let Decided { mut metadata, mut effects } = candidate.into_decided();
     effects.extend(super::router::erase_models(view, &resolution.erase.units, Version(position))?);
+    let stamp = view.head.snapshot().lineage_erasures().edep_stamp(resolution.erase.issuer, resolution.erase.position);
+    metadata.set_edep_stamp(stamp, &effects);
     let receipt = Receipt {
         key: key.key.clone(),
         basis: cut.basis,
@@ -65,7 +66,7 @@ pub(crate) fn decide_resolution(view: &View<'_>, resolution: &FamilyResolution, 
         cancelled_deadlines: Vec::new(),
         not_after: None,
     };
-    let request = CanonicalRequest([ADMISSION_DOMAIN, &resolution.admission()].concat());
+    let request = CanonicalRequest(stamp_payload([ADMISSION_DOMAIN, &resolution.admission()].concat(), stamp));
     let tx = ResolvedTransact {
         fingerprint,
         receipt,

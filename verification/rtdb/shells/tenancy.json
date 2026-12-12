@@ -92,7 +92,7 @@
         "rust/crates/tx/src/transact/entry.rs"
       ],
       "require": {
-        "PO-1 tenancy edits travel beside each owner share's transaction record": "sections\\.push\\(Framed::encode\\(edits\\)\\?\\.into_untyped\\(\\)\\);\\s*let mut record = tx\\.clone\\(\\);\\s*record\\.metadata\\.tenancy = None;[\\s\\S]*?tx\\.metadata\\.tenancy = entry\\.decode_section::<TenancyEdits>\\(\\)\\?;"
+        "PO-1 tenancy edits travel beside each owner share's transaction record": "let mut record = tx\\.clone\\(\\);\\s*if let Some\\(edits\\) = record\\.metadata\\.tenancy\\.take\\(\\) \\{\\s*sections\\.push\\(Framed::encode\\(&edits\\)\\?\\.into_untyped\\(\\)\\);\\s*\\}[\\s\\S]*?tx\\.metadata\\.tenancy = entry\\.decode_section::<TenancyEdits>\\(\\)\\?;"
       }
     },
     {

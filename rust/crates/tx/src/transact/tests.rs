@@ -197,7 +197,7 @@ fn request_value(key: Vec<u8>) -> GuardedWrite {
         },
         otherwise: Effects::rows(vec![RowEffect::Delete { table, ids: vec![EntityId::String("b".into())], valid: Some(Interval::new(Timestamp(1), Timestamp(2)).unwrap().into()) }]),
         requires: Vec::new(),
-        adapter: Some(AdapterSubmission { principal: [6; 32], span: None, visibility: rtdb_value::labels::DecisionVisibility::unrestricted(),
+        adapter: Some(AdapterSubmission { principal: [6; 32], span: None, edep_stamp: None, visibility: rtdb_value::labels::DecisionVisibility::unrestricted(),
             fences: FencePremises::default(), fence_gate: None, fence_admission: None, fence_read_count: None,
             work: None,
             publication_manifest: None, publication_intent: None, publication_settlement: None, publication_live_until: None,
@@ -222,6 +222,39 @@ fn a_canonical_request_decodes_to_the_request_it_encodes_and_has_one_encoding() 
     let RowEffect::Put { rows, .. } = &decoded.then.rows[0] else { panic!("a put") };
     assert_eq!(rows[0].cells.keys().map(String::as_str).collect::<Vec<_>>(), ["_id", "a", "z"], "cells in name order");
     assert_eq!(decoded.adapter.as_ref().unwrap().submit, request.adapter.as_ref().unwrap().submit);
+}
+
+#[test]
+fn owner_edep_stamp_is_canonical_and_required_on_the_matching_record() -> Result<()> {
+    let request = request_value(vec![4; 16]);
+    let encoded = request.canonical_request()?;
+    let stamped = request.clone().with_edep_stamp(Some(0))?.canonical_request()?;
+    let decoded = stamped.decode()?;
+    assert_eq!(decoded.canonical_request()?, stamped);
+    assert_eq!(stamped.edep_stamp()?, Some(0));
+    assert_eq!(stamped.payload()?, encoded.payload()?);
+    let ordinary = request.adapter.as_ref().unwrap();
+    let stamped_submission = decoded.adapter.as_ref().unwrap();
+    assert_ne!(
+        crate::adapter::ordered_fingerprint(ordinary, &ordinary.submit).unwrap(),
+        crate::adapter::ordered_fingerprint(stamped_submission, &stamped_submission.submit).unwrap(),
+    );
+
+    let mut tx = ResolvedTransact {
+        fingerprint: [9; 32], receipt: receipt(&decoded.key), metadata: Metadata::default(), receipt_namespace: None,
+        effects: vec![Effect::Delete { table: TableRef::new("app", "notes"), id: EntityId::String("a".into()), valid: Interval::ALL }],
+        admitted_at: Timestamp(30), commit_ts: Timestamp(30), request: Some(stamped),
+        adapter_frame: Some(Vec::new()), receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
+    };
+    assert!(tx.check_edep_stamp().is_err());
+    tx.metadata.set_edep_stamp(Some(1), &tx.effects);
+    assert!(tx.check_edep_stamp().is_err());
+    tx.metadata.set_edep_stamp(Some(0), &tx.effects);
+    tx.check_edep_stamp()?;
+    assert_eq!(tx.edep_stamp(), Some(0));
+    tx.effects.clear();
+    assert!(tx.check_edep_stamp().is_err());
+    Ok(())
 }
 
 #[test]

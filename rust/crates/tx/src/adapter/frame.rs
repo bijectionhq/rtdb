@@ -73,8 +73,7 @@ impl SubmitFrame {
             fences: None,
             reclaimed_bounds: Vec::new(),
             escrow: None,
-            fingerprint: super::submission_fingerprint(&submission.submit, submission.publication_manifest, submission.publication_intent)
-                .map(|digest| super::bind_fence_fingerprint(digest, &submission.fences))
+            fingerprint: super::ordered_fingerprint(submission, &submission.submit)
                 .map(|digest| submission.visibility.bind_submit_fingerprint(digest))
                 .map_err(|_| invalid_frame())?,
             outcome: BatchOutcome::Writes {

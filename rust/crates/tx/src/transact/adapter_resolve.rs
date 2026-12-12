@@ -1085,8 +1085,7 @@ pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Res
     let mut predecessor = ViewPredecessor::read(view, request.key.clone(), adapter, stored, receipt_retention, assigned, typed_places, answer_replays)?;
     predecessor.global_through = Version(position.saturating_sub(1));
     let binding_locator = crate::typed::placer::Locator::new(view.head, typed_places);
-    let fingerprint = |submit: &adapter::Submit| crate::adapter::submission_fingerprint(submit, adapter.publication_manifest, adapter.publication_intent)
-        .map(|digest| crate::adapter::bind_fence_fingerprint(digest, &adapter.fences));
+    let fingerprint = |submit: &adapter::Submit| crate::adapter::ordered_fingerprint(adapter, submit);
     // A batch whose bounds need rows the judge has not read re-plans at the same view (SHARD-v2 R59): the block, then the parent,
     // then every other block for a reclaim at one cut, each judged over the whole batch again, so a commit-time refusal is the
     // serial one. A row this view cannot reach lies at another shard, whose writer the decision must take part in.
@@ -1227,6 +1226,7 @@ pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Res
             }
             let digests = closed.iter().map(|unit| rtdb_value::unit_digest::UnitDigest::of(unit).0).collect();
             decided.effects.extend(super::decide::router::erase_models(view, &digests, Version(position))?);
+            decided.metadata.set_edep_stamp(adapter.edep_stamp, &decided.effects);
             if let Some(settlement) = &adapter.publication_settlement {
                 decided.metadata.settle_staging(settlement.clone());
             }
@@ -1545,9 +1545,8 @@ pub(super) fn check_record(tx: &ResolvedTransact, view: &rtdb_fold_persisted::he
         || frame.publication_manifest() != manifest
         || tx.metadata.staging().is_some_and(|edit| manifest.is_none() || edit.next.charged_bytes() >= edit.predecessor.charged_bytes())
         || ((manifest.is_some() || adapter.visibility.reader_scope_token().is_some() || !adapter.fences.is_empty()
-            || submit.names_external_escrow().is_some() || submit.binding_points().next().is_some())
-            && crate::adapter::submission_fingerprint(submit, manifest, adapter.publication_intent)
-                .map(|digest| crate::adapter::bind_fence_fingerprint(digest, &adapter.fences))
+            || submit.names_external_escrow().is_some() || submit.binding_points().next().is_some() || adapter.edep_stamp.is_some())
+            && crate::adapter::ordered_fingerprint(adapter, submit)
                 .map(|digest| adapter.visibility.bind_submit_fingerprint(digest)).ok().as_ref() != Some(&tx.fingerprint))
         || frame.principal() != principal || frame.retry_key() != submit.retry_key.as_slice()
         || frame.fingerprint() != &tx.fingerprint

@@ -12,7 +12,7 @@
 
 use rtdb_value::schema::{Framed, Schema, SchemaId};
 use rtdb_fold_persisted::{
-    history::{Addresses, AnchorAttempt, AnchorAttempts, AnchorChange, DbHead, FenceEdits, GenerationFloorSection, ScopedHoldEdit, SetGlobals, SlicedDefinitions, StagingRootEdit, TableDefinitions, TenancyEdits},
+    history::{Addresses, AnchorAttempt, AnchorAttempts, AnchorChange, DbHead, EdepStamp, FenceEdits, GenerationFloorSection, ScopedHoldEdit, SetGlobals, SlicedDefinitions, StagingRootEdit, TableDefinitions, TenancyEdits},
     scoped_hold::{HoldRequest, PublicationRow, ScopedHoldCommand},
     sections::{RowAddresses, TextEraseCorrections, TextWriteUpdates, TxBatch},
 };
@@ -37,6 +37,7 @@ pub struct Metadata {
     generation_floors: Option<GenerationFloorSection>,
     fence_edits: Option<FenceEdits>,
     set_globals: Option<SetGlobals>,
+    edep_stamp: Option<EdepStamp>,
 }
 
 /// The scoped hold a transaction takes or releases: `floor` is the history floor when it was decided, which bounds
@@ -55,7 +56,22 @@ impl Metadata {
     pub fn is_empty(&self) -> bool { self.is_empty_except_generation_floors() && self.generation_floors.is_none() }
 
     pub(crate) fn is_empty_except_generation_floors(&self) -> bool {
-        self.defines.is_empty() && self.tenancy.is_none() && self.hold.is_none() && self.staging.is_none() && self.fence_edits.is_none() && self.set_globals.is_none()
+        self.has_no_metadata_edits() && self.edep_stamp.is_none()
+    }
+
+    fn has_no_metadata_edits(&self) -> bool {
+        self.defines.is_empty() && self.tenancy.is_none() && self.hold.is_none() && self.staging.is_none()
+            && self.fence_edits.is_none() && self.set_globals.is_none()
+    }
+
+    pub(super) fn is_empty_except_edep_stamp(&self) -> bool {
+        self.has_no_metadata_edits() && self.generation_floors.is_none()
+    }
+
+    pub(crate) fn edep_stamp(&self) -> Option<EdepStamp> { self.edep_stamp }
+
+    pub(crate) fn set_edep_stamp(&mut self, stamp: Option<u64>, effects: &[Effect]) {
+        self.edep_stamp = owner_edep_stamp(stamp, effects);
     }
 
     pub fn generation_floors(&self) -> Option<&GenerationFloors> {
@@ -148,6 +164,9 @@ impl Metadata {
         if let Some(changes) = &self.set_globals {
             head = head.with_set_globals(changes)?;
         }
+        if let Some(stamp) = self.edep_stamp {
+            head = head.with_edep_stamp(stamp)?;
+        }
         Ok(head)
     }
 
@@ -189,6 +208,7 @@ impl Metadata {
             generation_floors: self.generation_floors.clone(),
             fence_edits: self.fence_edits.clone(),
             set_globals: self.set_globals.clone(),
+            edep_stamp: self.edep_stamp,
             text_erase: None,
             text_writes: None,
             row_addresses: None,
@@ -202,8 +222,8 @@ impl Metadata {
     /// `None` when it changes nothing. Its definitions are their owner's section; a record does not
     /// carry the history floor its definitions were decided over, so their section records the least timestamp.
     pub(super) fn message(&self) -> Result<Option<proto::TransactionMetadata>> {
-        if self.sliced.is_some() || self.tenancy.is_some() {
-            return Err(Anomaly::from_code(crate::errors::ENTRY_METADATA, "Placed metadata travels with its transaction entry or owner share"));
+        if self.sliced.is_some() || self.tenancy.is_some() || self.edep_stamp.is_some() {
+            return Err(Anomaly::from_code(crate::errors::ENTRY_METADATA, "Owner metadata requires its transaction entry or owner share"));
         }
         if self.is_empty() {
             return Ok(None);
@@ -242,6 +262,7 @@ impl Metadata {
             generation_floors: message.generation_floors.map(owner_section_of).transpose()?,
             fence_edits: message.fence_edits.map(owner_section_of).transpose()?,
             set_globals: message.set_globals.map(owner_section_of).transpose()?,
+            edep_stamp: None,
         };
         if metadata.is_empty() {
             return Err(family::invalid("A record's metadata message changes nothing"));
@@ -319,6 +340,7 @@ pub struct MetadataSections {
     generation_floors: Option<GenerationFloorSection>,
     fence_edits: Option<FenceEdits>,
     set_globals: Option<SetGlobals>,
+    edep_stamp: Option<EdepStamp>,
     pub(super) text_erase: Option<TextEraseCorrections>,
     pub(super) text_writes: Option<TextWriteUpdates>,
     /// The payload-free addresses of the row events it wrote (SHARD-v2 R61), authored only by a database of shards.
@@ -359,6 +381,7 @@ impl MetadataSections {
             generation_floors: self.generation_floors.clone(),
             fence_edits: self.fence_edits.clone(),
             set_globals: self.set_globals.clone(),
+            edep_stamp: self.edep_stamp,
         })
     }
 
@@ -372,6 +395,7 @@ impl MetadataSections {
         if let Some(raised) = &self.generation_floors { sections.push(Framed::encode(raised)?.into_untyped()); }
         if let Some(edits) = &self.fence_edits { sections.push(Framed::encode(edits)?.into_untyped()); }
         if let Some(changes) = &self.set_globals { sections.push(Framed::encode(changes)?.into_untyped()); }
+        if let Some(stamp) = &self.edep_stamp { sections.push(Framed::encode(stamp)?.into_untyped()); }
         if let Some(erase) = &self.text_erase { sections.push(Framed::encode(erase)?.into_untyped()); }
         if let Some(writes) = &self.text_writes { sections.push(Framed::encode(writes)?.into_untyped()); }
         if let Some(addresses) = &self.row_addresses { sections.push(Framed::encode(addresses)?.into_untyped()); }
@@ -388,12 +412,17 @@ impl MetadataSections {
             generation_floors: entry.decode_section()?,
             fence_edits: entry.decode_section()?,
             set_globals: entry.decode_section()?,
+            edep_stamp: entry.decode_section()?,
             text_erase: entry.decode_section()?,
             text_writes: entry.decode_section()?,
             row_addresses: entry.decode_section()?,
             routed: false,
         })
     }
+}
+
+fn owner_edep_stamp(stamp: Option<u64>, effects: &[Effect]) -> Option<EdepStamp> {
+    stamp.filter(|_| effects.iter().any(|effect| effect.written_table().is_some() || effect.is_erase())).map(EdepStamp)
 }
 
 fn attempt_qualifier(effect: &mut Effect) -> Option<&mut AnchorAttempt> {
@@ -405,6 +434,22 @@ fn attempt_qualifier(effect: &mut Effect) -> Option<&mut AnchorAttempt> {
 }
 
 impl ResolvedTransact {
+    /// The client stamp at this transaction's owner, when the committed effects reach it.
+    pub fn edep_stamp(&self) -> Option<u64> { self.metadata.edep_stamp().map(|stamp| stamp.0) }
+
+    pub(super) fn check_edep_stamp(&self) -> Result<()> {
+        let stamp = self.request.as_ref().map(super::CanonicalRequest::edep_stamp).transpose()?.flatten();
+        let expected = match &self.receipt.outcome {
+            super::Outcome::Refused { .. } => None,
+            _ => owner_edep_stamp(stamp, &self.effects),
+        };
+        let resolution = self.receipt_namespace == Some(crate::request::resolution_namespace());
+        if self.metadata.edep_stamp != expected || (stamp.is_some() && self.adapter_frame.is_none() && !resolution) {
+            return Err(invalid_record());
+        }
+        Ok(())
+    }
+
     /// PO-2: once the family is admitted, each freeze, clear and close needs an ordinal qualifier.
     pub(super) fn check_anchor_attempts(&self, head: &DbHead) -> Result<()> {
         let admitted = AnchorAttempts::is_admitted(head);
@@ -453,14 +498,14 @@ impl TransactionRecord {
     pub fn to_share(&self, shard: rtdb_format::log_record::shard::ShardId) -> Result<rtdb_format::log_record::shard::Share> {
         let Self::Tx(tx) = self;
         let mut sections: Vec<_> = tx.anchor_attempts_section()?.into_iter().collect();
-        let payload = if let Some(edits) = &tx.metadata.tenancy {
-            sections.push(Framed::encode(edits)?.into_untyped());
-            let mut record = tx.clone();
-            record.metadata.tenancy = None;
-            Self::Tx(record).encode()?
-        } else {
-            self.encode()?
-        };
+        let mut record = tx.clone();
+        if let Some(edits) = record.metadata.tenancy.take() {
+            sections.push(Framed::encode(&edits)?.into_untyped());
+        }
+        if let Some(stamp) = record.metadata.edep_stamp.take() {
+            sections.push(Framed::encode(&stamp)?.into_untyped());
+        }
+        let payload = Self::Tx(record).encode()?;
         Ok(rtdb_format::log_record::shard::Share { shard, payload: payload.to_vec(), sections })
     }
 
@@ -473,10 +518,12 @@ impl TransactionRecord {
             tx.pair_anchor_attempts(attempts)?;
         }
         tx.metadata.tenancy = entry.decode_section::<TenancyEdits>()?;
-        if let Some(section) = share.sections.iter().find(|section| !matches!(section.family(), AnchorAttempts::NAME | TenancyEdits::NAME)) {
+        tx.metadata.edep_stamp = entry.decode_section::<EdepStamp>()?;
+        if let Some(section) = share.sections.iter().find(|section| !matches!(section.family(), AnchorAttempts::NAME | TenancyEdits::NAME | EdepStamp::NAME)) {
             return Err(Anomaly::from_code(rtdb_value::errors::BEHIND_SCHEMA,
                 format!("Unknown cross-shard transaction section {}", section.family())));
         }
+        tx.check_edep_stamp()?;
         Ok(Self::Tx(tx))
     }
 
@@ -502,9 +549,9 @@ impl TransactionRecord {
     pub fn from_entry(entry: &Entry) -> Result<Option<Self>> {
         let Some(batch) = entry.decode_section::<TxBatch>()? else {
             if entry.section(SlicedDefinitions::NAME).is_some() || entry.section(AnchorAttempts::NAME).is_some()
-                || entry.section(TenancyEdits::NAME).is_some()
+                || entry.section(TenancyEdits::NAME).is_some() || entry.section(EdepStamp::NAME).is_some()
             {
-                return Err(Anomaly::from_code(crate::errors::ENTRY_METADATA, "A placed qualifier section requires its transaction batch"));
+                return Err(Anomaly::from_code(crate::errors::ENTRY_METADATA, "An owner qualifier section requires its transaction batch"));
             }
             return Ok(None);
         };
@@ -517,6 +564,7 @@ impl TransactionRecord {
         }
         let sections = MetadataSections::from_entry(entry)?;
         tx.metadata = sections.metadata()?;
+        tx.check_edep_stamp()?;
         tx.appended = Some(sections);
         Ok(Some(Self::Tx(tx)))
     }

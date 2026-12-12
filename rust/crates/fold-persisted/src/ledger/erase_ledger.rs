@@ -104,6 +104,9 @@ pub struct Entry {
     /// Highest exact generation purged per protection digest, for descendants' commit admission.
     #[serde(default, skip_serializing_if = "rtdb_value::unit_digest::PurgedGenerations::is_empty")]
     pub purged_generations: rtdb_value::unit_digest::PurgedGenerations,
+    /// The client stamp recorded with the erase or inherited from the erase this entry resolves.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub edep_stamp: Option<u64>,
     /// The family erases this entry resolves, each by its issuer and its position in the issuer's log: an entry of a
     /// fork family member, not of the erase's issuer, naming the versions of the member's own history that carry one of
     /// the erase's units. Empty for an erase the database issued itself, which every other member of its family owes
@@ -130,6 +133,9 @@ impl Entry {
     fn read_into(&self, erased: &mut LineageErasures, issuer: Uuid, position: u64, subjects: &ErasedSubjects) -> Result<()> {
         let deadline = self.inflight()?.deadline(self.t_e);
         erased.record_boundaries(*issuer.as_bytes(), subjects);
+        if let Some(stamp) = self.edep_stamp {
+            erased.record_edep_stamp(*issuer.as_bytes(), position, stamp);
+        }
         erased.record_inflight_until(self.t_e, deadline);
         erased.close_units(self.units.iter().copied(), deadline);
         erased.close_generations(&self.purged_generations);
@@ -595,11 +601,11 @@ pub fn family_mask_digest(issuer: Uuid, units: &[[u8; 32]], subjects: &ErasedSub
 async fn write(
     sealing: &UnitStore, domain: &str, issuer: Uuid, position: u64, t_e: Timestamp, erase_by: Timestamp,
     erased: &[(TableRef, Iid, u64)], versions: &[(TableRef, Iid, EraseMark)], units: &[[u8; 32]],
-    resolves: &[([u8; 16], u64)], scope: &[Uuid], inflight: EraseInflight,
+    resolves: &[([u8; 16], u64)], scope: &[Uuid], edep_stamp: Option<u64>, inflight: EraseInflight,
 ) -> Result<()> {
     write_entry(
         sealing, domain, issuer, position, t_e, erase_by, erased, versions, units, BTreeSet::new(), resolves, scope, &[],
-        inflight, BTreeSet::new(), BTreeSet::new(), Default::default(),
+        inflight, BTreeSet::new(), BTreeSet::new(), Default::default(), edep_stamp,
     ).await
 }
 
@@ -612,6 +618,7 @@ async fn write_entry(
     kept_totals: BTreeSet<rtdb_index::kept_total::KeptTotalIdentity>,
     confirmed_kept_totals: BTreeSet<rtdb_index::kept_total::KeptTotalIdentity>,
     purged_generations: rtdb_value::unit_digest::PurgedGenerations,
+    edep_stamp: Option<u64>,
 ) -> Result<()> {
     type Subjects = (BTreeMap<Iid, u64>, BTreeSet<(Iid, EraseMark)>);
     let mut by_table: BTreeMap<TableRef, Subjects> = BTreeMap::new();
@@ -645,7 +652,7 @@ async fn write_entry(
     let shards = shards.iter().copied().collect::<BTreeSet<_>>().into_iter().map(|database| *database.as_bytes()).collect();
     ciborium::into_writer(&Entry {
         tables, t_e, erase_by, scope, inflight_micros, units, anchors, resolves, shards,
-        kept_totals, confirmed_kept_totals, purged_generations,
+        kept_totals, confirmed_kept_totals, purged_generations, edep_stamp,
     }, &mut bytes).map_err(corrupt)?;
     match put_unit(sealing, entry_key(domain, issuer, position)?, Bytes::from(bytes)).await {
         // The entry is create-only: one a racing writer sealed first stands, and every read takes its bound and scope.
@@ -704,7 +711,7 @@ impl EraseLedger {
     /// Writes `owed` through `sealing`, a writer under a publication keyring of the database's fork family; a retry
     /// rewrites the same entry, and one a racing writer sealed first stands.
     pub async fn write(&self, sealing: &UnitStore, owed: OwedEntry<'_>) -> Result<()> {
-        self.write_with_kept_totals(sealing, owed, BTreeSet::new(), Default::default()).await
+        self.write_with_kept_totals(sealing, owed, BTreeSet::new(), Default::default(), None).await
     }
 
     /// Seals the applied carry confirmations in the same entry as the erase.
@@ -712,11 +719,12 @@ impl EraseLedger {
         &self, sealing: &UnitStore, owed: OwedEntry<'_>,
         kept_totals: BTreeSet<rtdb_index::kept_total::KeptTotalIdentity>,
         purged_generations: rtdb_value::unit_digest::PurgedGenerations,
+        edep_stamp: Option<u64>,
     ) -> Result<()> {
         retirement::require_entry(&self.store, &self.domain, self.database, owed.position).await?;
         write_entry(
             sealing, &self.domain, self.database, owed.position, owed.t_e, owed.erase_by, owed.erased, owed.versions, owed.units, owed.anchors,
-            owed.resolves, &owed.scope, &owed.shards, owed.inflight, kept_totals, BTreeSet::new(), purged_generations,
+            owed.resolves, &owed.scope, &owed.shards, owed.inflight, kept_totals, BTreeSet::new(), purged_generations, edep_stamp,
         ).await
     }
 
@@ -729,7 +737,7 @@ impl EraseLedger {
         retirement::require_entry(&self.store, &self.domain, self.database, owed.position).await?;
         write_entry(
             sealing, &self.domain, self.database, owed.position, owed.t_e, owed.erase_by, owed.erased, owed.versions, owed.units, owed.anchors,
-            owed.resolves, &owed.scope, &owed.shards, owed.inflight, BTreeSet::new(), confirmed_kept_totals, purged_generations,
+            owed.resolves, &owed.scope, &owed.shards, owed.inflight, BTreeSet::new(), confirmed_kept_totals, purged_generations, None,
         ).await
     }
 
@@ -1071,6 +1079,7 @@ mod tests {
             shards: Vec::new(),
             kept_totals: BTreeSet::new(),
             confirmed_kept_totals: BTreeSet::new(), purged_generations: Default::default(),
+            edep_stamp: None,
         };
         let mut bytes = Vec::new();
         ciborium::into_writer(&entry, &mut bytes).unwrap();
@@ -1458,8 +1467,9 @@ mod tests {
         let limit = 1024 * SUBJECT_BYTES;
         let before = member.refresh(&[fork, root], limit, AncestorMarks::Fresh).await.unwrap();
         let held = member.read_mark().unwrap();
-        for (position, digest) in [(6, committed), (9, prepared)] {
-            write(store.as_ref(), "test", root, position, Timestamp(10), Timestamp(90), &[], &[], &[digest], &[], &[root, fork], None, EraseInflight::default())
+        assert_eq!(before.admitted_edep(), None);
+        for (position, digest, stamp) in [(6, committed, 800), (9, prepared, 901)] {
+            write(store.as_ref(), "test", root, position, Timestamp(10), Timestamp(90), &[], &[], &[digest], &[], &[root, fork], Some(stamp), EraseInflight::default())
                 .await.unwrap();
         }
         marks.advance(root, MaskingMark { erase: Some(6) }).await.unwrap();
@@ -1468,9 +1478,13 @@ mod tests {
             member.remasked(&held, &before, limit).await.unwrap().unwrap()] {
             assert!(masks.closes(&committed));
             assert!(!masks.closes(&prepared));
+            assert_eq!(masks.admitted_edep(), Some(800));
+            assert_eq!(masks.edep_stamp(*root.as_bytes(), 6), Some(800));
         }
         marks.advance(root, MaskingMark { erase: Some(9) }).await.unwrap();
-        assert!(member.refresh(&[fork, root], limit, AncestorMarks::Fresh).await.unwrap().closes(&prepared));
+        let current = member.refresh(&[fork, root], limit, AncestorMarks::Fresh).await.unwrap();
+        assert!(current.closes(&prepared));
+        assert_eq!(current.admitted_edep(), Some(901));
         marks.advance(root, MaskingMark { erase: Some(10) }).await.unwrap();
         assert!(member.refresh(&[fork, root], limit, AncestorMarks::Fresh).await.is_err());
     }

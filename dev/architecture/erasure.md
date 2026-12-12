@@ -1,5 +1,9 @@
 # Erasure
 
+The family ledger entry carries the erasure dependency stamp of the ordered erase when one was supplied.
+A member resolving that erase carries the same stamp in its own transaction and ledger entry.
+An admitted mask includes stamps from the entries in its committed prefix, including entries above the selected data cut.
+
 The committed erase ledger supplies the family mask and the R53 purge receipt accounts for physical settlement across the family.
 See [the erasure specification](../../spec/erasure.allium).
 

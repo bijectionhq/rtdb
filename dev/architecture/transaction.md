@@ -16,6 +16,10 @@ Spec: [transaction.allium](../../spec/transaction.allium) · Lean namespace: `RT
 
 ## Scope and invariants
 
+A client can bind an erasure dependency stamp to an ordered decision.
+The canonical request and retry fingerprint commit to the stamp.
+The owner transaction writes an `EdepStamp` section alongside its row effects, and replay checks it against the request and the effects.
+
 `rtdb-tx` and `rtdb-embedded` supply their respective predecessors to the shared typed commit judge in `rtdb-typed`.
 `rtdb_typed::fence::FenceRegister` is a passive fold value keyed by namespace, ledger lineage and slot.
 It shares unchanged ledgers with retained heads, joins durable values and receipt floors, and compacts entries covered by half-open seals.

@@ -348,7 +348,7 @@ impl ErasureView<'_> {
             position, t_e: owed.t_e(), erase_by, erased: owed.erased(), versions: owed.versions(), units: owed.units(), anchors: owed.anchors().clone(),
             resolves: owed.resolves(), scope, shards,
             inflight: self.database.options.erase_inflight,
-        }, owed.kept_totals().clone(), owed.purged_generations().clone()).await
+        }, owed.kept_totals().clone(), owed.purged_generations().clone(), owed.edep_stamp()).await
     }
 }
 

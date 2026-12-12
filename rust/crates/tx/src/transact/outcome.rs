@@ -96,7 +96,7 @@ impl ResolvedTransact {
         }
         if let Some(request) = &self.request {
             // The request's key alone: `RequestKey` names `GuardedWrite.key`'s field and skips every other.
-            let key = proto::RequestKey::decode(request.payload()).ok().and_then(|fields| fields.key).ok_or_else(invalid_record)?;
+            let key = proto::RequestKey::decode(request.payload()?).ok().and_then(|fields| fields.key).ok_or_else(invalid_record)?;
             let time_matches = match &self.adapter_frame {
                 Some(bytes) => {
                     let frame = crate::adapter::SubmitFrame::decode(bytes)?;

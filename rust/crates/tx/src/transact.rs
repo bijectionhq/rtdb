@@ -130,6 +130,7 @@ pub struct AdapterSubmission {
     pub principal: [u8; 32],
     pub(crate) span: Option<Span>,
     pub submit: rtdb_typed::submit::Submit,
+    pub(crate) edep_stamp: Option<u64>,
     pub(crate) fences: FencePremises,
     /// Ordered enrollment evidence supplied by an owner of a placed database.
     pub(crate) fence_gate: Option<FenceGate>,
@@ -363,6 +364,7 @@ pub const ANCHOR_UNSUPPORTED: &str = "rtdb.place/anchor-unsupported";
 /// Precedes an anchored request's canonical encoding, followed by its anchor place's 4 bytes. Its first byte, `0xff`,
 /// names wire type 7, which no protobuf key takes, so no `rtdb.tx.GuardedWrite` encoding begins with it.
 const ANCHOR_CANONICAL: &[u8] = b"\xffrtdb.place.anchor.v1\0";
+const EDEP_CANONICAL: &[u8] = b"\xffrtdb.edep.v1\0";
 
 /// Custody of the authenticated address presented by an answer guard.
 #[async_trait::async_trait]
@@ -425,6 +427,12 @@ async fn open_adapter_guards(
 }
 
 impl GuardedWrite {
+    /// Bind an opaque client stamp to an ordered typed decision and its retries.
+    pub fn with_edep_stamp(mut self, stamp: Option<u64>) -> Result<Self> {
+        self.adapter.as_mut().ok_or_else(invalid_record)?.edep_stamp = stamp;
+        Ok(self)
+    }
+
     pub fn with_fence_premises(mut self, fences: FencePremises) -> Result<Self> {
         self.adapter.as_mut().ok_or_else(invalid_record)?.fences = fences;
         Ok(self)
@@ -632,7 +640,7 @@ impl GuardedWrite {
             otherwise: Effects::default(),
             requires: Vec::new(),
             adapter: Some(AdapterSubmission {
-                principal, span: None, submit, work: None, publication_manifest, publication_intent, publication_settlement: None,
+                principal, span: None, submit, edep_stamp: None, work: None, publication_manifest, publication_intent, publication_settlement: None,
                 fences: FencePremises::default(), fence_gate: None, fence_admission: None, fence_read_count: None,
                 publication_live_until: None, owner_settlements: None,
                 staged_unchanged: Default::default(), staged_absent: Default::default(), visibility,
@@ -895,6 +903,7 @@ impl GuardedWrite {
 
     pub fn canonical_request(&self) -> Result<CanonicalRequest> {
         let payload = crate::family::request::guarded_write(self).encode_to_vec();
+        let payload = stamp_payload(payload, self.adapter.as_ref().and_then(|submission| submission.edep_stamp));
         Ok(CanonicalRequest(match self.anchor {
             Place::Home => payload,
             Place::At(place) => [ANCHOR_CANONICAL, place.as_slice(), payload.as_slice()].concat(),
@@ -905,12 +914,16 @@ impl GuardedWrite {
     /// at the writer's ordered prefix with the route's verified authority.
     pub fn decode_canonical_request(bytes: &[u8]) -> Result<Self> {
         let (anchor, payload) = split_anchor(bytes);
+        let (stamp, payload) = split_edep(payload)?;
         let mut request = crate::family::proto::GuardedWrite::decode(payload)
             .map_err(|error| Anomaly::from_code(crate::errors::TRANSACTION_ENCODING, error.to_string()))
             .and_then(|message| crate::family::request::guarded_write_of(message).map_err(|error| {
                 Anomaly::from_code(crate::errors::TRANSACTION_ENCODING, error.message.unwrap_or_default())
             }))?;
         request.anchor = anchor;
+        if stamp.is_some() {
+            request = request.with_edep_stamp(stamp)?;
+        }
         validate_key(&request.key)?;
         if request.canonical_request()?.as_bytes() != bytes {
             return Err(Anomaly::from_code(crate::errors::TRANSACTION_ENCODING, "The logged transaction request is not canonical"));
@@ -953,6 +966,19 @@ fn split_anchor(bytes: &[u8]) -> (Place, &[u8]) {
     }
 }
 
+fn split_edep(bytes: &[u8]) -> Result<(Option<u64>, &[u8])> {
+    let Some(stamped) = bytes.strip_prefix(EDEP_CANONICAL) else { return Ok((None, bytes)); };
+    let (stamp, payload) = stamped.split_first_chunk().ok_or_else(invalid_record)?;
+    Ok((Some(u64::from_be_bytes(*stamp)), payload))
+}
+
+fn stamp_payload(payload: Vec<u8>, stamp: Option<u64>) -> Vec<u8> {
+    match stamp {
+        Some(stamp) => [EDEP_CANONICAL, &stamp.to_be_bytes(), payload.as_slice()].concat(),
+        None => payload,
+    }
+}
+
 /// A [`GuardedWrite`]'s canonical encoding, as its logs record it, digests cover it
 /// and peers forward it inside [`peer`]'s encoding. [`GuardedWrite::decode_canonical_request`] decodes it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -962,9 +988,10 @@ impl CanonicalRequest {
     /// The place the request anchored its receipt at.
     pub fn anchor(&self) -> Place { split_anchor(&self.0).0 }
 
-    fn payload(&self) -> &[u8] {
-        split_anchor(&self.0).1
+    fn payload(&self) -> Result<&[u8]> {
+        Ok(split_edep(split_anchor(&self.0).1)?.1)
     }
+    fn edep_stamp(&self) -> Result<Option<u64>> { Ok(split_edep(split_anchor(&self.0).1)?.0) }
     pub fn as_bytes(&self) -> &[u8] { &self.0 }
 
     pub fn decode(&self) -> Result<GuardedWrite> { GuardedWrite::decode_canonical_request(&self.0) }
@@ -1524,7 +1551,9 @@ impl ResolvedTransact {
             .then(|| MetadataSections::routed(text_erase, text_writes, row_addresses));
         // The receipt row lies at its anchor's cell: the first cell of its anchor place (SHARD-v2 R57 §3).
         let receipt_elsewhere = self.receipt_elsewhere || !owns.cell(self.anchor().anchor_cell());
-        Ok(Self { effects, receipt_elsewhere, appended, ..self.clone() })
+        let mut metadata = self.metadata.clone();
+        metadata.set_edep_stamp(self.edep_stamp(), &effects);
+        Ok(Self { metadata, effects, receipt_elsewhere, appended, ..self.clone() })
     }
 
     /// [`Self::retaining_places`], with each router lifecycle row (SHARD-v2 ix-routers) kept where `owns` holds the typed
@@ -1555,6 +1584,7 @@ impl ResolvedTransact {
                 retained.effects.push(effect.clone());
             }
         }
+        retained.metadata.set_edep_stamp(self.edep_stamp(), &retained.effects);
         Ok(retained)
     }
 

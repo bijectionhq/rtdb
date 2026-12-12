@@ -14763,9 +14763,8 @@ class ShellTests(unittest.TestCase):
     def test_publication_replay_binds_the_manifest_and_fence_premises(self):
         condition = (
             "|| ((manifest.is_some() || adapter.visibility.reader_scope_token().is_some() || !adapter.fences.is_empty()\n"
-            "            || submit.names_external_escrow().is_some() || submit.binding_points().next().is_some())\n"
-            "            && crate::adapter::submission_fingerprint(submit, manifest, adapter.publication_intent)\n"
-            "                .map(|digest| crate::adapter::bind_fence_fingerprint(digest, &adapter.fences))\n"
+            "            || submit.names_external_escrow().is_some() || submit.binding_points().next().is_some() || adapter.edep_stamp.is_some())\n"
+            "            && crate::adapter::ordered_fingerprint(adapter, submit)\n"
             "                .map(|digest| adapter.visibility.bind_submit_fingerprint(digest)).ok().as_ref() != Some(&tx.fingerprint))"
         )
         self.check_rejected_replacements(
@@ -14773,11 +14772,19 @@ class ShellTests(unittest.TestCase):
             condition, (
                 "",
                 condition.replace("manifest.is_some() || ", ""),
-                condition.replace("submit, manifest,", "submit, None,"),
                 condition.replace(" || submit.binding_points().next().is_some()", ""),
-                condition.replace(".map(|digest| crate::adapter::bind_fence_fingerprint(digest, &adapter.fences))", ""),
+                condition.replace(" || adapter.edep_stamp.is_some()", ""),
             ),
         )
+        for original, mutant in (
+            ("submission_fingerprint(submit, submission.publication_manifest, submission.publication_intent)",
+             "submission_fingerprint(submit, None, submission.publication_intent)"),
+            ("let base = bind_fence_fingerprint(base, &submission.fences);", ""),
+            ("bind_edep_fingerprint(base, submission.edep_stamp)", "base"),
+        ):
+            self.check_rejected_replacements(
+                "staged-publication", "ordered fingerprints bind the manifest, fences and erasure dependency", original, (mutant,),
+            )
 
     def test_staged_bindings_do_not_expose_an_undecided_erase(self):
         freeze = "BindingUnitStatus::Freezing => return Err(crate::errors::binding_replan()),"
@@ -16910,7 +16917,7 @@ class ShellTests(unittest.TestCase):
             ('PO-1 tenancy edit and snapshot families are lazy',
              'inventory.add_lazy::<crate::history::TenancyEdits>()', 'inventory.add::<crate::history::TenancyEdits>()'),
             ("PO-1 tenancy edits travel beside each owner share's transaction record",
-             'record.metadata.tenancy = None;', ''),
+             'record.metadata.tenancy.take()', 'record.metadata.tenancy.clone()'),
             ('PO-2 an independent tenancy edit refuses without the owning transaction',
              'entry.section(TenancyEdits::NAME).is_some() && entry.section(TxBatch::NAME).is_none()', 'false'),
             ('PO-3 a birth carrying tenancy repeats both lazy admissions',
@@ -26143,6 +26150,15 @@ class ShellTests(unittest.TestCase):
              "self.0[..through].last()", "self.0.last()"),
             ("R103 restore rewinds the owner register to the data cap",
              "index.edep.rewind(rtdb_value::coord::Version(position));", ""),
+        ):
+            self.check_rejected_replacements("owner-edep", law, original, (mutant,))
+
+    def test_owner_edep_binds_transaction_and_mask(self):
+        for law, original, mutant in (
+            ("R103 replay requires the section to equal the ordered stamp",
+             "if self.metadata.edep_stamp != expected ||", "if false ||"),
+            ("R103 only an admitted ledger entry contributes its stamp",
+             "erased.record_edep_stamp(*issuer.as_bytes(), position, stamp);", ""),
         ):
             self.check_rejected_replacements("owner-edep", law, original, (mutant,))
 
