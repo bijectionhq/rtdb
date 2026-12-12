@@ -333,6 +333,10 @@ pub struct ExpressionInputs<'a> {
 }
 
 impl ParameterValues for ExpressionInputs<'_> {
+    fn parameter_type(&self, index: ParameterIndex) -> Option<rtdb_value::logical::LogicalType> {
+        self.parameters.parameter_type(index)
+    }
+
     fn parameter_arrow_cell(&self, index: ParameterIndex) -> Option<(rtdb_columnar::ArrowCell<'_>, &Arc<MemoryReservation>)> {
         self.parameters.parameter_arrow_cell(index)
     }

@@ -24,6 +24,8 @@ use rtdb_value::{
 pub trait ParameterValues {
     fn parameter_value(&self, index: ParameterIndex) -> Result<Value>;
 
+    fn parameter_type(&self, _index: ParameterIndex) -> Option<LogicalType> { None }
+
     fn parameter_arrow_cell(&self, _index: ParameterIndex) -> Option<(ArrowCell<'_>, &Arc<MemoryReservation>)> {
         None
     }
@@ -85,6 +87,13 @@ impl<'a> Parameters<'a> {
 }
 
 impl ParameterValues for Parameters<'_> {
+    fn parameter_type(&self, index: ParameterIndex) -> Option<LogicalType> {
+        match self {
+            Self::Values(values) => values.parameter_type(index),
+            Self::Bound(bound) => bound.parameter_type(index),
+        }
+    }
+
     fn parameter_value(&self, index: ParameterIndex) -> Result<Value> {
         match self {
             Self::Values(values) => <[Value] as ParameterValues>::parameter_value(values, index),
@@ -101,12 +110,20 @@ impl ParameterValues for Parameters<'_> {
 }
 
 impl ParameterValues for PlanBoundParameters {
+    fn parameter_type(&self, index: ParameterIndex) -> Option<LogicalType> {
+        self.get(index).ok().map(Value::logical_type)
+    }
+
     fn parameter_value(&self, index: ParameterIndex) -> Result<Value> {
         self.get(index).cloned()
     }
 }
 
 impl ParameterValues for BoundParameters {
+    fn parameter_type(&self, index: ParameterIndex) -> Option<LogicalType> {
+        self.types().get(index.as_usize()).cloned()
+    }
+
     fn parameter_arrow_cell(&self, index: ParameterIndex) -> Option<(ArrowCell<'_>, &Arc<MemoryReservation>)> {
         let index = index.as_usize();
         Some((self.arrow_cell(index)?, self.arrow_backing(index)?))
@@ -122,6 +139,10 @@ impl ParameterValues for BoundParameters {
 }
 
 impl ParameterValues for [Value] {
+    fn parameter_type(&self, index: ParameterIndex) -> Option<LogicalType> {
+        self.get(index.as_usize()).map(Value::logical_type)
+    }
+
     fn parameter_value(&self, index: ParameterIndex) -> Result<Value> {
         self.get(index.as_usize())
             .cloned()
@@ -132,6 +153,10 @@ impl ParameterValues for [Value] {
 }
 
 impl ParameterValues for &[Value] {
+    fn parameter_type(&self, index: ParameterIndex) -> Option<LogicalType> {
+        <[Value] as ParameterValues>::parameter_type(self, index)
+    }
+
     fn parameter_value(&self, index: ParameterIndex) -> Result<Value> {
         <[Value] as ParameterValues>::parameter_value(self, index)
     }

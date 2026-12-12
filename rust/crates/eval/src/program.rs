@@ -523,14 +523,14 @@ impl<'a> ProgramBinder<'a> {
                 ))
             }
 
-            Expr::Column { id, data_type } => {
+            Expr::Column { id, .. } => {
                 let index = self.schema.position(*id).ok_or_else(|| {
                     Anomaly::from_code(crate::errors::MISSING_COLUMN, format!("Column {:?} is absent from input schema", id))
                 })?;
                 Ok((
                     ProgramNode::Lowered(LoweredNode::Column {
                         index,
-                        data_type: data_type.clone(),
+                        data_type: self.schema.fields()[index].data_type.clone(),
                     }),
                     NodeFacts {
                         has_column_ref: true,

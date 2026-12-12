@@ -336,6 +336,24 @@ impl<'a> ProgramRun<'a> {
         }
     }
 
+    /// Determine whether the bound operand has one nonnull scalar type without
+    /// evaluating its payload or choosing a CASE branch.
+    fn scalar_operand_type(&self, node: &ProgramNode) -> Option<ScalarType> {
+        let ty = match node {
+            ProgramNode::Lowered(LoweredNode::Parameter { index, data_type }) =>
+                self.parameters.parameter_type(*index).unwrap_or_else(|| data_type.clone()),
+            ProgramNode::Lowered(LoweredNode::RunConst { inner, .. })
+            | ProgramNode::RowOnly(RowOnlyNode::RunConst { inner, .. }) => return self.scalar_operand_type(inner),
+            ProgramNode::Lowered(LoweredNode::Selection(SelectionNode::Case { branches, otherwise, .. }
+                | SelectionNode::SimpleCase { branches, otherwise, .. })) => {
+                let ty = self.scalar_operand_type(otherwise)?;
+                return branches.iter().all(|(_, value)| self.scalar_operand_type(value).as_ref() == Some(&ty)).then_some(ty);
+            }
+            _ => node.data_type().clone(),
+        };
+        match ty { LogicalType::Scalar(scalar) => Some(scalar), _ => None }
+    }
+
     /// Evaluate an operand only on rows whose already evaluated selector demands it.
     fn eval_selected(
         &mut self,
@@ -467,8 +485,8 @@ impl<'a> ProgramRun<'a> {
 
             LoweredNode::Binary { op, left, right, .. } => {
                 if matches!(op, BinaryOp::Add | BinaryOp::Subtract | BinaryOp::Multiply | BinaryOp::Divide | BinaryOp::Modulo)
-                    && ((is_null_literal(left) && matches!(right.data_type(), LogicalType::Scalar(_)))
-                        || (is_null_literal(right) && matches!(left.data_type(), LogicalType::Scalar(_))))
+                    && ((is_null_literal(left) && self.scalar_operand_type(right).is_some())
+                        || (is_null_literal(right) && self.scalar_operand_type(left).is_some()))
                 {
                     return Ok(vec![Value::Null; mask.len()]);
                 }
