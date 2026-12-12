@@ -43,7 +43,7 @@ mod decorrelate_tests;
 
 impl PreparedQuery {
     /// The same plan, its retained bytes charged to `memory` instead.
-    /// The copy shares the original's compilations, which stay charged to the budget that held the original plan.
+    /// The copy shares the original plan facts and allocation bound. Each emission is charged to its query.
     pub fn recharged(&self, memory: &Arc<MemoryBudget>) -> Result<Self> {
         if self._plan_reservation.as_ref().is_some_and(|reservation| Arc::ptr_eq(reservation.budget(), memory)) {
             return Ok(self.clone());
@@ -172,7 +172,7 @@ impl PreparedQuery {
     pub fn result_schema(&self, binding: QueryBinding<'_>) -> Result<Arc<RuntimeSchema>> {
         self.emit_result_schema(binding, &[])
     }
-    /// This plan compiled for `parameters`, kept with the plan where its charge has a keeper.
+    /// This plan emitted for `parameters` and charged to the query budget.
     fn emit(&self, parameters: &[LogicalType], memory: &Arc<MemoryBudget>, mode: EmissionMode) -> Result<Arc<EmittedRelation>> {
         self.compiled.emit(&self.physical, parameters, memory, mode)
     }
@@ -1031,24 +1031,26 @@ mod tests {
     }
 
     #[test]
-    fn queries_recharged_from_a_statement_plan_emit_once_into_the_statement_budget() -> Result<()> {
+    fn queries_recharged_from_a_statement_plan_fund_their_own_emissions() -> Result<()> {
         let statement = MemoryBudget::new(1 << 24);
         let kept = PreparedQuery::new_in(parameter_values()?, &statement)?;
-        let catalog = empty_catalog()?;
+        let statement_bytes = statement.used_bytes();
         let integers = [LogicalType::Scalar(ScalarType::I64)];
         let (first_query, second_query) = (MemoryBudget::new(1 << 24), MemoryBudget::new(1 << 24));
         let (first, second) = (kept.recharged(&first_query)?, kept.recharged(&second_query)?);
         assert!(Arc::ptr_eq(&first.compiled, &kept.compiled) && Arc::ptr_eq(&second.compiled, &kept.compiled));
-        let emitted = first.emit(&integers, &first_query, EmissionMode::Execution)?;
-        let statement_bytes = statement.used_bytes();
-        let again = second.emit(&integers, &second_query, EmissionMode::Execution)?;
-        assert!(Arc::ptr_eq(&emitted, &again));
-        assert_eq!(statement.used_bytes(), statement_bytes);
         let plan_bytes = kept._plan_reservation.as_ref().unwrap().bytes();
         assert_eq!((first_query.used_bytes(), second_query.used_bytes()), (plan_bytes, plan_bytes));
-        let fresh = EmittedRelation::emit(Arc::clone(&kept.physical), &integers, &MemoryBudget::new(1 << 24), EmissionMode::Execution)?;
-        assert_eq!(emitted.schema(), fresh.schema());
-        drop((first, second, emitted, again));
+        let emitted = first.emit(&integers, &first_query, EmissionMode::Execution)?;
+        assert!(first_query.used_bytes() > plan_bytes);
+        assert_eq!(second_query.used_bytes(), plan_bytes);
+        let again = second.emit(&integers, &second_query, EmissionMode::Execution)?;
+        assert!(second_query.used_bytes() > plan_bytes);
+        assert_eq!(emitted.schema(), again.schema());
+        assert_eq!(statement.used_bytes(), statement_bytes);
+        drop((emitted, again));
+        assert_eq!((first_query.used_bytes(), second_query.used_bytes()), (plan_bytes, plan_bytes));
+        drop((first, second));
         assert_eq!((first_query.used_bytes(), second_query.used_bytes()), (0, 0));
         Ok(())
     }
@@ -1118,18 +1120,21 @@ mod tests {
     }
 
     #[test]
-    fn queries_of_a_kept_plan_share_its_result_schema() -> Result<()> {
+    fn queries_of_a_kept_plan_fund_their_own_result_schema() -> Result<()> {
         let statement = MemoryBudget::new(1 << 24);
         let kept = PreparedQuery::new_in(parameter_values()?, &statement)?;
+        let statement_bytes = statement.used_bytes();
         let context = |memory: &Arc<MemoryBudget>| QueryContext::new(empty_catalog()?, Arc::clone(memory), rtdb_value::timestamp::Timestamp(10), "UTC",
             crate::QueryOptions::default(), &tokio_util::sync::CancellationToken::new());
         let (first_memory, second_memory) = (MemoryBudget::new(1 << 24), MemoryBudget::new(1 << 24));
         let first = kept.recharged(&first_memory)?.result_schema(context(&first_memory)?.binding())?;
         let second = kept.recharged(&second_memory)?.result_schema(context(&second_memory)?.binding())?;
-        assert!(Arc::ptr_eq(&first, &second));
-        let unkept = PreparedQuery::new(parameter_values()?)?.result_schema(context(&first_memory)?.binding())?;
-        assert_eq!(first.schema(), unkept.schema());
-        assert_eq!(second_memory.used_bytes(), 0);
+        assert_eq!(first.schema(), second.schema());
+        assert!(first_memory.used_bytes() > 0);
+        assert!(second_memory.used_bytes() > 0);
+        assert_eq!(statement.used_bytes(), statement_bytes);
+        drop((first, second));
+        assert_eq!((first_memory.used_bytes(), second_memory.used_bytes()), (0, 0));
         Ok(())
     }
 
