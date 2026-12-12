@@ -1577,3 +1577,4 @@ entity CertifiedOwnerPage {
 -- Born and complete markers name the stream database and generation authenticated by one of those cuts.
 -- A historical certificate uses the owner at its own cut even when the judge uses a later fence.
 -- Closing the last receipt waiter wakes the coordinator and seals that run before withdrawal.
+-- An owner switching Home waits for its previous append boundary before the replacement reads its stream.

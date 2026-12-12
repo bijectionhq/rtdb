@@ -14,6 +14,11 @@
       "violation": "UnreceivedReleasesAtRegistration"
     },
     {
+      "name": "tlc-erase-registration-bypasses-append",
+      "config": "verification/tla/EraseRegistrationReleaseBypassAppend.cfg",
+      "violation": "PreviousAppendSettled"
+    },
+    {
       "name": "tlc-erase-registration-accept-late",
       "config": "verification/tla/EraseRegistrationReleaseAcceptLate.cfg",
       "violation": "NoWriteOnReleasedRange"

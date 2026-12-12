@@ -213,8 +213,10 @@ impl OwnLogPort {
     pub fn database(&self) -> Uuid { self.database }
 
     /// Turns to `home`, the home that took over (V7): it owes this shard a beacon, which the port's next call appends.
+    /// The append boundary settles an old-endpoint submission before the replacement reads the owner stream.
     /// The shard registers the new home's epoch with it (SHARD-v2 §7): home grants nothing until every shard did.
     pub async fn follow(&self, home: Arc<Home>) -> Result<()> {
+        let _appending = self.appending.lock().await;
         home.attach_trim_storage(Arc::clone(&self.databases));
         home.read_own_log(self.shard, self.log());
         let received_through = self.follow_home(Arc::new(LocalHome(Arc::clone(&home))));
@@ -223,6 +225,7 @@ impl OwnLogPort {
 
     /// [`OwnLogPort::follow`] for a home across the network.
     pub async fn follow_remote(&self, home: Arc<dyn HomeSide>) -> Result<()> {
+        let _appending = self.appending.lock().await;
         home.attach(self.shard, self.database, self.log()).await?;
         let received_through = self.follow_home(Arc::clone(&home));
         home.registered(self.shard, Some(received_through)).await
@@ -1430,5 +1433,34 @@ impl HomeLog for MemorySeat {
 
     async fn chain(&self, chain: [u8; 32], from: Lsn, through: Lsn) -> Result<[u8; 32]> {
         self.database.log.chain(chain, from, through).await
+    }
+}
+
+#[cfg(test)]
+mod registration_tests {
+    use super::*;
+    use rtdb_fold_persisted::history::DbHead;
+
+    #[tokio::test]
+    async fn home_registration_waits_for_the_previous_owners_append_boundary() {
+        let log: Arc<dyn HomeLog> = Arc::new(MemoryHomeLog::starting_at(Lsn(1)));
+        let old = Home::new(Arc::clone(&log), Default::default(), WriterEpoch(7), Version(0), DbHead::genesis([1; 16]));
+        let new = Home::new(Arc::clone(&log), Default::default(), WriterEpoch(8), Version(0), DbHead::genesis([1; 16]));
+        let port = OwnLogPort::seated(
+            ShardId(1), Arc::new(LocalHome(old)), Arc::new(MemoryShardDatabases::new()), Uuid::from_u128(1), log,
+        );
+        let appending = port.appending.lock().await;
+        let follow = port.follow(Arc::clone(&new));
+        tokio::pin!(follow);
+        assert!(futures::poll!(&mut follow).is_pending());
+        drop(appending);
+        follow.await.unwrap();
+
+        let appending = port.appending.lock().await;
+        let follow = port.follow_remote(Arc::new(LocalHome(new)));
+        tokio::pin!(follow);
+        assert!(futures::poll!(&mut follow).is_pending());
+        drop(appending);
+        follow.await.unwrap();
     }
 }

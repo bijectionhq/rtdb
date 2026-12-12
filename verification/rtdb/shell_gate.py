@@ -854,6 +854,12 @@ class ShellTests(unittest.TestCase):
             ('T1 the port rejects grant replies from a replaced Home',
              'if !Arc::ptr_eq(&home.endpoint, endpoint) {',
              ('if false {',)),
+            ('T1 local registration takes the owner append boundary before attaching its reader',
+             'let _appending = self.appending.lock().await;\n        home.attach_trim_storage(Arc::clone(&self.databases));',
+             ('home.attach_trim_storage(Arc::clone(&self.databases));',)),
+            ('T1 remote registration takes the owner append boundary before attaching its reader',
+             'pub async fn follow_remote(&self, home: Arc<dyn HomeSide>) -> Result<()> {\n        let _appending = self.appending.lock().await;',
+             ('pub async fn follow_remote(&self, home: Arc<dyn HomeSide>) -> Result<()> {',)),
         ):
             self.check_rejected_replacements('erase-home-failover-matrix', law, original, mutants)
 

@@ -23,6 +23,15 @@
       "require": {
         "T1 the port rejects grant replies from a replaced Home": "if !Arc::ptr_eq\\(&home\\.endpoint, endpoint\\) \\{\\s*return Err\\("
       }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/own/own_log.rs"
+      ],
+      "require": {
+        "T1 local registration takes the owner append boundary before attaching its reader": "pub async fn follow\\(&self, home: Arc<Home>\\) -> Result<\\(\\)> \\{\\s*let _appending = self\\.appending\\.lock\\(\\)\\.await;\\s*home\\.attach_trim_storage[\\s\\S]*?home\\.read_own_log\\(self\\.shard, self\\.log\\(\\)\\);",
+        "T1 remote registration takes the owner append boundary before attaching its reader": "pub async fn follow_remote\\(&self, home: Arc<dyn HomeSide>\\) -> Result<\\(\\)> \\{\\s*let _appending = self\\.appending\\.lock\\(\\)\\.await;\\s*home\\.attach\\(self\\.shard, self\\.database, self\\.log\\(\\)\\)\\.await\\?;"
+      }
     }
   ]
 }

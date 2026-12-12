@@ -4490,3 +4490,13 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: An authenticated retained read opens each physical log through its selected installed end and classifies kind absence before replay. The first-open caller must fence and cover the prepared database's roster before publishing the marker.
 - maps-to: X.11, X.16, X.20, CutoverRequiresInstalledPrefix, cutover-refuses-orphan-mark-debt
 - mutation-controls: IgnoreIncompletePrefix, skip the installed prefix, run ordinary replay before the scan-only classification
+
+### R87 E10/T1 owner append boundary on Home switch
+
+- status: todo
+- files: `rust/crates/shard/src/multi/own/own_log.rs`, `verification/tla/EraseRegistrationRelease.tla`.
+- obligation: The replacement Home receives the owner's reader only after the port has passed its active append boundary.
+  The port then releases its unreceived suffix and neither continuing granted writes nor a decision in the installed stream can be mistaken for an unreceived one.
+- maps-to: NOTE-final §2.10-E E.4 and E10, SHARD-v2 §7 V9′ and X7, `erase-home-failover-matrix`.
+- mutation-controls: attach the live reader before acquiring the append lock on either registration path.
+- shell classifications: MOVED — none. LOST — none.
