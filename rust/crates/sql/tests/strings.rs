@@ -313,16 +313,22 @@ async fn position_full_predicate_needles_reach_string_type_admission() {
 
 #[test]
 fn position_retry_exhaustion_is_a_public_sql_error() {
-    for case_haystack in [false,true] {
-        let mut source = "'x'".to_string();
-        for _ in 0..16 {
-            source = if case_haystack { format!("POSITION(CAST({source} AS VARCHAR) IN CASE WHEN 'x' IN ('x') THEN 'x' ELSE 'x' END)") }
-                else { format!("POSITION({source} IN 'x' IN ('x'))") };
-        }
-        let error = rtdb_sql::parse_in(&format!("SELECT {source}"), &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap_err();
-        assert_eq!(error.code.name,"rtdb.sql/sql-error");
-        assert!(error.message.as_deref().is_some_and(|message| message.contains("POSITION cumulative parsing work limit exceeded")),"{error:?}");
+    let mut source = "'x'".to_owned();
+    for _ in 0..16 {
+        source = format!("POSITION({source} IN 'x' IN ('x'))");
     }
+    let error = rtdb_sql::parse_in(&format!("SELECT {source}"), &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap_err();
+    assert_eq!(error.code.name, "rtdb.sql/sql-error");
+    assert!(error.message.as_deref().is_some_and(|message| message.contains("POSITION cumulative parsing work limit exceeded")), "{error:?}");
+}
+
+#[test]
+fn position_case_haystack_does_not_retry_its_predicates_as_separators() {
+    let mut source = "'x'".to_owned();
+    for _ in 0..16 {
+        source = format!("POSITION(CAST({source} AS VARCHAR) IN CASE WHEN 'x' IN ('x') THEN 'x' ELSE 'x' END)");
+    }
+    rtdb_sql::parse_in(&format!("SELECT {source}"), &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap();
 }
 
 #[tokio::test]

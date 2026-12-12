@@ -75,8 +75,9 @@ impl ParseBudget {
         if self.depth >= self.max_depth {
             return Err(Anomaly::from_code(crate::errors::PARSE_DEPTH_LIMIT, "SQL statement exceeds maximum nesting depth"));
         }
+        self.charge_work(1)?;
         self.depth += 1;
-        self.charge_work(1)
+        Ok(())
     }
 
     /// Leaves one level of parser recursion.

@@ -157,12 +157,14 @@ impl FurthestError {
 pub enum ParseError {
     Syntax(SyntaxError),
     Budget(Anomaly),
+    /// A terminal work limit with the syntax diagnostic of the POSITION being tried.
+    PositionWorkLimit(SyntaxError),
 }
 
 impl ParseError {
     pub fn into_anomaly(self) -> Anomaly {
         match self {
-            Self::Syntax(err) => err.into_anomaly(),
+            Self::Syntax(err) | Self::PositionWorkLimit(err) => err.into_anomaly(),
             Self::Budget(anomaly) => anomaly,
         }
     }
@@ -183,7 +185,7 @@ impl From<Anomaly> for ParseError {
 impl fmt::Display for ParseError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Syntax(err) => err.fmt(f),
+            Self::Syntax(err) | Self::PositionWorkLimit(err) => err.fmt(f),
             Self::Budget(err) => write!(f, "{err}"),
         }
     }

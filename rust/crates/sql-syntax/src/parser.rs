@@ -1955,9 +1955,8 @@ impl<'b> Parser<'b> {
         // POSITION (needle IN haystack [USING CHARACTERS|OCTETS]) — charged through ParseBudget (M2)
         if self.is_kw("POSITION") && self.peek(1).kind == TokenKind::Punct(Punct::LParen) {
             self.advance();
-            self.budget.charge_work(8)?;
             self.expect_punct(Punct::LParen)?;
-            let (needle, haystack, units) = self.parse_position_args()?;
+            let (needle, haystack, units) = self.parse_position_args(start)?;
             let end = self.expect_punct(Punct::RParen)?;
             return Ok(Expr {
                 kind: ExprKind::Position {
@@ -2321,15 +2320,28 @@ impl<'b> Parser<'b> {
     }
 
     /// Parses `needle IN haystack [USING CHARACTERS|OCTETS]` inside `POSITION(...)`.
-    /// Scans top-level `IN` tokens (outside parens and `CASE..END`) so predicate needles like
-    /// `TRUE = TRUE` and `TRUE IN (TRUE)` work in linear time.
-    fn parse_position_args(&mut self) -> Result<(Expr, Expr, Option<Ident>), ParseError> {
+    fn parse_position_args(&mut self, position: Span) -> Result<(Expr, Expr, Option<Ident>), ParseError> {
+        self.parse_position_candidates().map_err(|error| match error {
+            ParseError::Budget(limit) if limit.code == crate::errors::PARSE_WORK_LIMIT => {
+                ParseError::PositionWorkLimit(SyntaxError::with_detail(
+                    position,
+                    Found::Token("POSITION".to_owned()),
+                    "POSITION cumulative parsing work limit exceeded",
+                ))
+            }
+            error => error,
+        })
+    }
+
+    fn parse_position_candidates(&mut self) -> Result<(Expr, Expr, Option<Ident>), ParseError> {
+        self.budget.charge_work(8)?;
         let start_pos = self.pos;
         let mut paren_depth = 0usize;
         let mut case_depth = 0usize;
         let mut in_positions = Vec::new();
         let mut scan = start_pos;
         while scan < self.tokens.len() {
+            self.budget.charge_work(1)?;
             match &self.tokens[scan].kind {
                 TokenKind::Punct(Punct::LParen) => paren_depth += 1,
                 TokenKind::Punct(Punct::RParen) => {
@@ -2361,7 +2373,7 @@ impl<'b> Parser<'b> {
         // Try candidate top-level `IN` splits from right to left (bounded by ParseBudget work).
         let mut last_err = None;
         for &in_pos in in_positions.iter().rev() {
-            self.budget.charge_work(1)?;
+            self.budget.charge_work(in_pos - start_pos + 1)?;
             let needle_tokens: Vec<Token> = {
                 let mut v = self.tokens[start_pos..in_pos].to_vec();
                 let end = v.last().map_or(0, |t| t.span.end);
@@ -2375,7 +2387,7 @@ impl<'b> Parser<'b> {
                     last_err = Some(sub.unexpected(Expected::Keyword("IN")));
                     continue;
                 }
-                Err(ParseError::Budget(b)) => return Err(ParseError::Budget(b)),
+                Err(error @ (ParseError::Budget(_) | ParseError::PositionWorkLimit(_))) => return Err(error),
                 Err(e) => {
                     last_err = Some(e);
                     continue;
@@ -2384,7 +2396,7 @@ impl<'b> Parser<'b> {
             self.pos = in_pos + 1;
             let haystack = match self.parse_expr_bp(0) {
                 Ok(h) => h,
-                Err(ParseError::Budget(b)) => return Err(ParseError::Budget(b)),
+                Err(error @ (ParseError::Budget(_) | ParseError::PositionWorkLimit(_))) => return Err(error),
                 Err(e) => {
                     last_err = Some(e);
                     continue;
@@ -2392,7 +2404,7 @@ impl<'b> Parser<'b> {
             };
             let units = match self.parse_optional_using_units() {
                 Ok(u) => u,
-                Err(ParseError::Budget(b)) => return Err(ParseError::Budget(b)),
+                Err(error @ (ParseError::Budget(_) | ParseError::PositionWorkLimit(_))) => return Err(error),
                 Err(e) => {
                     last_err = Some(e);
                     continue;

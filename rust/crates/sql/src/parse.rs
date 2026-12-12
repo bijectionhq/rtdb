@@ -457,7 +457,7 @@ fn is_period_or_archive_column(name: &str) -> bool {
 pub(crate) fn parse_error_to_anomaly(error: ParseError, _source: &str) -> Anomaly {
     match error {
         ParseError::Budget(anomaly) => anomaly,
-        ParseError::Syntax(err) => {
+        ParseError::Syntax(err) | ParseError::PositionWorkLimit(err) => {
             let span = err.span;
             let message = match err.detail.as_deref() {
                 Some(
