@@ -26387,6 +26387,17 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements(shell, law, original, mutants,
                 occurrences=3 if law == "SJ2 the participant arms only after folding its durable share" else 1)
 
+    def test_r112_authenticated_stream_markers(self):
+        for law, original, mutants in (
+            ("SF1 exposes the authenticated boundary kind", "kind: e_v.kind",
+             ("kind: TrailKind::Place",)),
+            ("SF2 exposes the cut row only after authentication", "let row = proof.at_v.row;",
+             ("let row = proof.at_j.row;",)),
+            ("SF2 only adjacent authenticated cuts may supply stream markers",
+             "current.feed_after != Some(previous.version)", ("false",)),
+        ):
+            self.check_rejected_replacements("feed-stream-markers", law, original, mutants)
+
     def test_r87_owner_page_handoff_and_time_sources(self):
         for shell, law, original, mutants in (
             ("owner-page-handoff", "OP6 proves the scope owner under the placement at the page end",

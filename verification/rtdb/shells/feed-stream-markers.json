@@ -1,0 +1,21 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/history/src/certificate.rs"
+      ],
+      "require": {
+        "SF1 exposes the authenticated boundary kind": "Some\\(VerifiedBoundary \\{ version: e_v\\.version, kind: e_v\\.kind \\}\\)",
+        "SF2 exposes the cut row only after authentication": "!proves\\(&owner\\.at_v, &e_v\\.owners\\)[\\s\\S]*?let rows = certificate\\.owners\\.iter\\(\\)\\.map\\(\\|proof\\| \\{\\s*let row = proof\\.at_v\\.row;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-api/src/changes.rs"
+      ],
+      "require": {
+        "SF2 only adjacent authenticated cuts may supply stream markers": "current\\.feed_after != Some\\(previous\\.version\\)[\\s\\S]*?owners_before: previous\\.rows\\.clone\\(\\), owners_after: current\\.rows\\.clone\\(\\)"
+      }
+    }
+  ]
+}

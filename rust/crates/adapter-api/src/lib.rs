@@ -84,6 +84,7 @@ pub mod cell {
     }
 }
 
+pub mod changes;
 pub mod client;
 pub mod evidence;
 pub mod status;

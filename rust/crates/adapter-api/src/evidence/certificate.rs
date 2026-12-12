@@ -16,7 +16,7 @@ use rtdb_value::{coord::{Lsn, Version}, error::Result};
 use crate::data::v1 as proto;
 
 pub use rtdb_history::errors::CERTIFICATE_INVALID;
-pub use rtdb_history::certificate::{AckVerdict, VerifiedAckRoster};
+pub use rtdb_history::certificate::{AckVerdict, OwnerIdentity, VerifiedAckRoster, VerifiedBoundary};
 
 /// Opens the frame of an Exact Applied reply. This step authenticates the
 /// commit coordinates and, for an Xact, the coordinator's public opening.

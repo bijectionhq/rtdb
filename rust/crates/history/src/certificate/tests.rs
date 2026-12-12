@@ -245,7 +245,12 @@ fn the_feed_crosses_a_roster_leaf_only_as_a_single_version_boundary_page() {
     let at = |kind| check(&proof, version, &kind, &mut ClientState::default());
     assert_eq!(at(ReadKind::Feed { after: version - 1 }), Err(Invalid::Feed));
     assert_eq!(at(ReadKind::FeedBoundary { after: version - 2 }), Err(Invalid::Feed));
-    at(ReadKind::FeedBoundary { after: version - 1 }).unwrap();
+    let verified = at(ReadKind::FeedBoundary { after: version - 1 }).unwrap();
+    assert_eq!(verified.boundary, Some(VerifiedBoundary { version, kind: TrailKind::Place }));
+    assert_eq!(verified.feed_after, Some(version - 1));
+    assert_eq!(verified.rows[1], OwnerIdentity {
+        shard: 2, database: database(2), epoch: 3, epoch_from: 20, fenced_through: 0,
+    });
 }
 
 #[test]
@@ -266,7 +271,12 @@ fn a_whole_table_read_answers_for_home_and_every_shard_its_window_meets() {
     let world = World::new();
     let mut state = ClientState::default();
     let verified = check(&world.certificate(58), 58, &ReadKind::Pinned, &mut state).unwrap();
-    assert_eq!(verified, Verified { w: 60, home_epoch: 4, judge_time: None, owners: vec![0, 2], owner_page: None, tenancy: Vec::new() });
+    assert_eq!(verified.w, 60);
+    assert_eq!(verified.home_epoch, 4);
+    assert_eq!(verified.owners, [0, 2]);
+    assert_eq!(verified.boundary, None);
+    assert_eq!(verified.feed_after, None);
+    assert_eq!(verified.rows[0].database, database(HOME));
     assert_eq!(state, ClientState { home_epoch_floor: 4, w_cache: 60, placed_from: Some(10), ..ClientState::default() }, "a pinned read raises no head watermark");
     assert_eq!(verified, check(&world.certificate(58), 58, &ReadKind::Pinned, &mut state).unwrap(), "any later Mark judges as well (L-V5)");
 }
@@ -388,7 +398,12 @@ fn a_merged_givers_time_is_checked_under_its_historical_row_and_terminal_fence()
     };
     let selection = owner_selection();
     let accepted = verify(&proof, database(HOME), 58, &selection, &at(55), &mut ClientState::default()).unwrap();
+    assert_eq!(accepted.version, 58);
     assert_eq!(accepted.owner_page.unwrap().time, Some(Timestamp(72)));
+    assert_eq!(accepted.rows[1], OwnerIdentity {
+        shard: giver.shard, database: giver.database, epoch: giver.epoch,
+        epoch_from: giver.epoch_from, fenced_through: giver.fenced_through,
+    });
     assert_eq!(verify(&proof, database(HOME), 58, &selection, &at(56), &mut ClientState::default()), Err(Invalid::Identity));
 }
 
@@ -803,7 +818,8 @@ fn a_tenancy_boundary_proves_the_intersecting_edit_at_its_version() {
     proof.at_version = TrailProof { leaves: trail[1..].to_vec(), proof: prove(&trail, 1, 1) };
     let check = |page, at, after, window| verify(page, database(HOME), at, &Selection { tables: vec![7], windows: vec![window] },
         &ReadKind::TenancyBoundary { after }, &mut ClientState::default());
-    assert!(check(&proof, 40, 39, near).is_ok());
+    assert_eq!(check(&proof, 40, 39, near).unwrap().boundary,
+        Some(VerifiedBoundary { version: 40, kind: TrailKind::Tenancy { changed: near } }));
     assert_eq!(check(&proof, 40, 39, far), Err(Invalid::Tenancy));
     assert_eq!(check(&proof, 40, 38, near), Err(Invalid::Tenancy));
 

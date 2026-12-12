@@ -4446,3 +4446,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: NOTE-final §2.10-E E1, E5, E9, K12 and E.13, `erase-writer-yield`.
 - mutation-controls: occupy the writer while parked, wait on a parked status RPC, keep a cancelled ticket, forget a joined caller, or withdraw from an unrelated ticket lifetime.
 - shell classifications: MOVED — lane routing, ordering, stop, peer and push bindings moved to multi/lane; E1/E2/E3/E4/E5/E6/R56/K1/K4/K12/R97, SPAN custody, restore and flush-wake bindings follow the coordinator and reply changes. LOST — none.
+
+### R112 authenticated stream markers
+
+- status: todo
+- files: `rust/crates/history/src/certificate.rs`, `rust/crates/adapter-api/src/changes.rs`.
+- obligation: Each reported feed boundary opens an authenticated leaf at its own version; consecutive cuts report births and completions only for their authenticated owner identities, including when a newer judge fences the giver.
+- maps-to: R112 SF1–SF2, SHARD-v2 §3 V5′, R87 C.11 D1, `feed-stream-markers`.
+- mutation-controls: Boundary kind omitted; marker sourced from a later judge row; owner row authentication bypassed; marker inferred across a skipped boundary.

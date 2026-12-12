@@ -583,6 +583,12 @@ pub struct VerifiedTenancy {
 /// What a verified certificate establishes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Verified {
+    pub database: [u8; 16],
+    pub version: u64,
+    /// The exclusive cursor authenticated for a feed reply.
+    pub feed_after: Option<u64>,
+    pub boundary: Option<VerifiedBoundary>,
+    pub rows: Vec<OwnerIdentity>,
     pub w: u64,
     pub home_epoch: u64,
     /// The committed time opened by the judge's sealed header, when present.
@@ -591,6 +597,23 @@ pub struct Verified {
     pub owners: Vec<u32>,
     pub owner_page: Option<VerifiedOwnerPage>,
     pub tenancy: Vec<VerifiedTenancy>,
+}
+
+/// The selected trail leaf authenticated by a dedicated boundary page.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct VerifiedBoundary {
+    pub version: u64,
+    pub kind: TrailKind,
+}
+
+/// An owner's identity at the certified cut, under the trail leaf in force there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OwnerIdentity {
+    pub shard: u32,
+    pub database: [u8; 16],
+    pub epoch: u64,
+    pub epoch_from: u64,
+    pub fenced_through: u64,
 }
 
 /// The scope owner and time lower bound authenticated for this page.
@@ -836,7 +859,26 @@ pub fn verify(
     }
     state.w_cache = state.w_cache.max(fold.w);
     state.placed_from = Some(fold.placed_from);
-    Ok(Verified { w: fold.w, home_epoch: fold.home_epoch, judge_time, owners: owners.into_iter().collect(), owner_page, tenancy })
+    let (feed_after, boundary) = match kind {
+        ReadKind::FeedBoundary { after } | ReadKind::TenancyBoundary { after } =>
+            (Some(*after), Some(VerifiedBoundary { version: e_v.version, kind: e_v.kind })),
+        ReadKind::Feed { after } | ReadKind::OwnerPage { after, .. } => (Some(*after), None),
+        _ => (None, None),
+    };
+    let rows = certificate.owners.iter().map(|proof| {
+        let row = proof.at_v.row;
+        OwnerIdentity {
+            shard: row.shard,
+            database: if row.shard == 0 { database } else { row.database },
+            epoch: row.epoch,
+            epoch_from: row.epoch_from,
+            fenced_through: row.fenced_through,
+        }
+    }).collect();
+    Ok(Verified {
+        database, version: v, feed_after, boundary, rows,
+        w: fold.w, home_epoch: fold.home_epoch, judge_time, owners: owners.into_iter().collect(), owner_page, tenancy,
+    })
 }
 
 fn tenancy_covers_owner(
