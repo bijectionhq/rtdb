@@ -97,8 +97,8 @@
         "rust/crates/host/src/database_runtime/placed.rs"
       ],
       "require": {
-        "a node whose shards run in process builds no shard peer front": "ShardHome::Local => None,",
-        "a node serving home to remote shards builds the one shard peer front": "ShardHome::Remote => Some\\(Arc::new\\(ShardFront::new\\(\\)\\)\\)"
+        "a node whose shards run in process builds no shard peer front": "Options::Local => None,",
+        "a node serving home to remote shards builds the one shard peer front": "Options::Remote => Some\\(Arc::new\\(ShardFront::new\\(\\)\\)\\)"
       },
       "forbid": {
         "the host builds no endpoint of its own": "HomeEndpoint::new"
@@ -127,8 +127,7 @@
       "require": {
         "a follower is refused every one-shot cell act": "pub fn admits\\(own: &PoolAddress, peer: &Certified, request: &Request\\) -> bool \\{\\s*if peer\\.role == rtdb_identity::PoolRole::Follower \\{\\s*return false;",
         "a follower opens only a read-only shard connection in its own pool": "fn admits_shard\\(own: &PoolAddress, peer: &Certified, shard: Option<u32>\\) -> bool \\{\\s*!own\\.is_control\\(\\) && !peer\\.scope\\.is_control\\(\\) && peer\\.scope\\.cell == own\\.cell\\s*&& \\(peer\\.role == PoolRole::Member \\|\\| \\(peer\\.scope\\.same_pool\\(own\\) && shard\\.is_none\\(\\)\\)\\)",
-        "the shard ALPN is offered on the node peer listener": "if handler\\.serves_shard\\(\\) \\{\\s*protocols\\.push\\(SHARD_ALPN\\.as_bytes\\(\\)\\.to_vec\\(\\)\\);",
-        "the shard ALPN passes only an admitted certificate to the shard handler": "Some\\(SHARD_ALPN\\) => \\{\\s*let open: ShardOpen = read_open\\([^;]+;\\s*let admitted = if admits_shard\\(&identity\\.scope\\(\\), &peer, open\\.shard\\) \\{\\s*handler\\.admit_shard\\(&peer, open\\.db_id, open\\.shard\\)\\.await"
+        "the shard ALPN is offered on the node peer listener": "protocols\\.extend\\(handler\\.extension_protocols\\(\\)\\.iter\\(\\)\\.map\\(\\|protocol\\| protocol\\.alpn\\(\\)\\.as_bytes\\(\\)\\.to_vec\\(\\)\\)\\);"
       },
       "forbid": {
         "one-shot requests carry no shard stream upgrade": "Request::ShardPort|Answer::ShardPortReady"
@@ -184,7 +183,16 @@
         "rust/crates/cell/src/peer/node.rs"
       ],
       "require": {
-        "a shard writer certificate names a current pool member before the front checks its seat": "if peer\\.role == PoolRole::Member && !self\\.admits_shard_member\\(peer\\)\\.await\\? \\{\\s*return Err\\(super::open_forbidden\\(\\)\\);\\s*\\}\\s*ports\\.admit\\(peer, db_id, shard\\)\\.await"
+        "a shard writer certificate names a current pool member before the front checks its seat": "if peer\\.role == PoolRole::Member && !self\\.access\\.admits_shard_member\\(peer\\)\\.await\\? \\{\\s*return Err\\(peer::open_forbidden\\(\\)\\);\\s*\\}\\s*self\\.ports\\.admit\\(peer, db_id, shard\\)\\.await",
+        "the shard ALPN passes only an admitted certificate to the shard handler": "impl peer::ExtensionProtocol for ShardProtocol \\{\\s*fn alpn\\(&self\\) -> &\\x27static str \\{ peer::SHARD_ALPN \\}[\\s\\S]*?let open: peer::ShardOpen = peer::read_open\\([^;]+;\\s*let admitted = if peer::admits_shard\\(own, peer, open\\.shard\\) \\{\\s*self\\.0\\.admit\\(peer, open\\.db_id, open\\.shard\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/host/src/database_runtime/placed.rs"
+      ],
+      "require": {
+        "the installed runtime registers the shard peer protocols on the common listener": "let protocols = placed_protocols\\(\\s*Arc::clone\\(agent\\), pool\\.registers\\.control_records\\(\\), Arc::clone\\(pool\\.effects\\.wall\\(\\)\\), ports, requests\\.as_ref\\(\\),\\s*\\);\\s*Ok\\(PeerServices \\{ protocols, requests \\}\\)"
       }
     }
   ]

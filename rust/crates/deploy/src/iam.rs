@@ -255,8 +255,11 @@ fn class_resource(class: GrantClass, reach: Reach, tail: String) -> Resource {
 
 /// The role statements of `principal`.
 pub fn role_statements(principal: Principal) -> Vec<Statement> {
+    let runtime = rtdb_host::database_runtime::install();
     let mut statements = Vec::new();
-    for class in CLASSES {
+    for class in CLASSES.into_iter().filter(|class| {
+        *class != GrantClass::PoolSeatHints || runtime.register_families().iter().any(|family| family.grant_class() == *class)
+    }) {
         let grant = grant(principal, class);
         if let Some(reach) = grant.read {
             let resource = class_resource(class, reach, format!("{}/*", class.as_str()));
@@ -297,10 +300,10 @@ pub fn role_statements(principal: Principal) -> Vec<Statement> {
         ));
     }
     if principal == Principal::Node {
-        statements.push(Statement::allow(
-            "NodeShardPoolDiscovery".into(), vec!["s3:ListBucket"], vec![Resource::Bucket],
-            Some(Condition::Prefixes(vec![Resource::Root("registers/rtdb/pool/")])),
-        ));
+        statements.extend(runtime.node_list_grants().iter().map(|grant| Statement::allow(
+            grant.sid.into(), vec!["s3:ListBucket"], vec![Resource::Bucket],
+            Some(Condition::Prefixes(vec![Resource::Root(grant.root_prefix)])),
+        )));
         statements.push(Statement::allow(
             "NodeKeeperHeadCreate".into(), vec!["s3:PutObject"], vec![Resource::Heads(Reach::OwnPool)], Some(Condition::CreateOnly),
         ));

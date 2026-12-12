@@ -29,7 +29,7 @@ use crate::providers::{
     Providers, StorageMedia, WorkerProviders,
 };
 use crate::resources::KeyHomeMedia;
-use crate::spec::{ControlSections, NodeSections, ProcessSpec, Role, ShardHome};
+use crate::spec::{ControlSections, NodeSections, ProcessSpec, Role};
 
 /// The cell every process over memory media belongs to.
 pub const MEMORY_CELL: &str = "memory";
@@ -143,7 +143,7 @@ impl MemoryMedia {
                 pool_class: None,
                 max_nodes: None,
                 follower_read_target: None,
-                shard_home: ShardHome::Local,
+                database_runtime: Default::default(),
             }),
         })
     }

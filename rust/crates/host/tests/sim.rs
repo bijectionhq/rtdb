@@ -56,7 +56,7 @@ fn minimal_node_spec(cell: &CellMedia, cache_dir: std::path::PathBuf) -> Process
             pool_class: None,
             max_nodes: None,
             follower_read_target: None,
-            shard_home: rtdb_host::spec::ShardHome::Local,
+            database_runtime: Default::default(),
         }),
     }
 }

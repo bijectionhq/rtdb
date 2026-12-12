@@ -44,18 +44,6 @@ impl Role {
     }
 }
 
-/// Where a database's home runs relative to its shard writers (SHARD-v2 R4), chosen per node.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum ShardHome {
-    /// Every shard writer of a database this node holds runs in this process, reaching home in process: no endpoint is
-    /// built and the node's peer front serves no shard port. A database of one shard is always this.
-    #[default]
-    Local,
-    /// Shard writers and followers on other nodes of the pool dial this node for the home of the databases it holds,
-    /// over its peer front: the node serves `rtdb.shard.v1.ShardPort` for each database of more than one shard.
-    Remote,
-}
-
 /// A node's sections.
 pub struct NodeSections {
     /// The serving engine's and storage domain's settings.
@@ -86,8 +74,7 @@ pub struct NodeSections {
     pub max_nodes: Option<std::num::NonZeroU32>,
     /// Reads per second per follower in this pool's capacity band.
     pub follower_read_target: Option<std::num::NonZeroU32>,
-    /// Whether this node serves the home of its databases to shard writers on other nodes.
-    pub shard_home: ShardHome,
+    pub database_runtime: crate::database_runtime::Options,
 }
 
 /// A compaction worker's sections.

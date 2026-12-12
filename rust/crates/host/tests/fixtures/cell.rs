@@ -717,7 +717,12 @@ pub fn node(
         databases,
         Arc::clone(&acts),
     ));
+    #[cfg(feature = "hosted")]
+    let extension = rtdb_host::database_runtime::install().due_handler();
+    #[cfg(not(feature = "hosted"))]
+    let extension = None;
     let executor = Arc::new(NodeDueExecutor::new(NodeDueParts {
+        extension,
         cell,
         pool: pool.clone(),
         acts: Arc::clone(&acts),

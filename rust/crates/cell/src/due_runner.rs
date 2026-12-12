@@ -53,6 +53,7 @@ pub(crate) mod row_deadlines;
 pub mod scope_ground;
 
 pub use node_executor::{
+    DueExtension, PlacedScopeJobs,
     DeadlineHolder, NodeDueExecutor, NodeDueParts, NodePoolDueWork, PoolDueWork, ScopeJobLeft, SegmentDuePayload,
 };
 pub use register_disposal::{ControlRegisterDisposal, Disposal, RegisterDisposal};

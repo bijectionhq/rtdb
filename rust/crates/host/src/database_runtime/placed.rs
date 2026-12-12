@@ -1,14 +1,17 @@
 use std::time::Duration;
 
-use rtdb_cell::peer::Dialer;
+use rtdb_cell::peer::{Dialer, node::{ShardPorts, placed_protocols}};
 use rtdb_cell::pool_reads::HomeRoute;
 use rtdb_cell::routing::CellRouter;
+use rtdb_cell::records::ControlFamily;
 use rtdb_cell::shard_node::{NodeSeatedHost, NodeShards, PoolSeatCandidates, PoolSeatIntents, SeatedFollowers};
 use rtdb_edge::ingress::Ingress;
 use rtdb_shard::{SeatCandidates, SeatIntents, ShardPlane, ShardServing};
 
 use super::*;
 
+#[path = "placed_operator.rs"]
+mod operator;
 #[path = "seat_requests.rs"]
 mod seat_requests;
 #[path = "shard_front.rs"]
@@ -20,6 +23,25 @@ const DIAL_WITHIN: Duration = Duration::from_secs(10);
 pub(super) struct Extension;
 
 impl super::Extension for Extension {
+    fn register_families(&self) -> &'static [RegisterFamily] {
+        const FAMILIES: &[RegisterFamily] = &[
+            ControlFamily::RouteSeatHint.declaration(),
+            ControlFamily::DomainSeatHint.declaration(),
+            ControlFamily::OwnerPool.declaration(),
+        ];
+        FAMILIES
+    }
+
+    fn node_list_grants(&self) -> &'static [NodeListGrant] {
+        &[NodeListGrant { sid: "NodeShardPoolDiscovery", root_prefix: "registers/rtdb/pool/" }]
+    }
+
+    fn operator_commands(&self) -> &'static [OperatorCommand] { operator::COMMANDS }
+
+    fn admin(&self) -> &'static dyn AdminExtension { &operator::Admin }
+
+    fn due_handler(&self) -> &'static dyn DueExtension { &rtdb_cell::due_runner::PlacedScopeJobs }
+
     fn cut_decoder(&self) -> &'static dyn CutExtension {
         &rtdb_adapter_api::evidence::certificate::PlacedCutDecoder
     }
@@ -28,7 +50,7 @@ impl super::Extension for Extension {
         Arc::new(ShardPlane { node: node.map(|node| node.as_str().to_owned()), ..Default::default() })
     }
 
-    fn connect_node(&self, pool: PoolRuntime<'_>, home: ShardHome) -> Result<Box<dyn NodeExtension>> {
+    fn connect_node(&self, pool: PoolRuntime<'_>, home: Options) -> Result<Box<dyn NodeExtension>> {
         let (route, port) = connect_home(pool)?;
         Ok(Box::new(PlacedNode { home: port, route, mode: home, front: None, followers: None }))
     }
@@ -51,7 +73,7 @@ fn connect_home(pool: PoolRuntime<'_>) -> Result<(Arc<HomeRoute>, Arc<dyn Follow
 struct PlacedNode {
     home: Arc<dyn FollowerHome>,
     route: Arc<HomeRoute>,
-    mode: ShardHome,
+    mode: Options,
     front: Option<Arc<ShardFront>>,
     followers: Option<Arc<SeatedFollowers>>,
 }
@@ -64,8 +86,8 @@ impl NodeExtension for PlacedNode {
 
     fn prepare_listener(&mut self) {
         self.front = match self.mode {
-            ShardHome::Local => None,
-            ShardHome::Remote => Some(Arc::new(ShardFront::new())),
+            Options::Local => None,
+            Options::Remote => Some(Arc::new(ShardFront::new())),
         };
     }
 
@@ -97,7 +119,7 @@ impl NodeExtension for PlacedNode {
     }
 
     fn remote_seats(&self) -> bool {
-        self.mode == ShardHome::Remote
+        self.mode == Options::Remote
     }
 
     fn attach_router(
@@ -135,7 +157,7 @@ impl NodeExtension for PlacedNode {
             let node = NodeShards::new(pool.identity.node().to_string(), host, followers);
             let (running, monotonic, cancellation) = (Arc::clone(&node), Arc::clone(pool.effects.monotonic()), driver.cancellation());
             driver.spawn(async move { running.run(monotonic, cancellation).await; Ok(()) });
-            Some(SeatedRequests::new(node, buffers, Arc::clone(memory), Arc::clone(pool.effects.monotonic())))
+            Some(Arc::new(SeatedRequests::new(node, buffers, Arc::clone(memory), Arc::clone(pool.effects.monotonic()))))
         } else {
             None
         };
@@ -143,6 +165,9 @@ impl NodeExtension for PlacedNode {
             Some(front) => front,
             None => Arc::new(IdleOwnerFront(AgentWake(Arc::downgrade(agent)))),
         };
-        Ok(PeerServices { ports: Some(ports), requests })
+        let protocols = placed_protocols(
+            Arc::clone(agent), pool.registers.control_records(), Arc::clone(pool.effects.wall()), ports, requests.as_ref(),
+        );
+        Ok(PeerServices { protocols, requests })
     }
 }

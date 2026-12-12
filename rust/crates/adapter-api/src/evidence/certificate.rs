@@ -28,6 +28,7 @@ pub const UNSUPPORTED_CUT_EXTENSION: Code =
 
 /// The codec of the required opening installed by the application.
 pub trait CutExtension: Send + Sync {
+    fn decode_home(&self, judge: &proto::HomeProof) -> Result<HomeProof>;
     fn decode(&self, wire: &proto::CutCertificate) -> Result<Certificate>;
     fn decode_page(
         &self, wire: &proto::CutCertificate, database: [u8; 16], version: u64, kind: &ReadKind, state: &HistoryState,
@@ -67,6 +68,11 @@ impl ClientState {
 pub struct PlacedCutDecoder;
 
 impl CutExtension for PlacedCutDecoder {
+    fn decode_home(&self, judge: &proto::HomeProof) -> Result<HomeProof> {
+        decode_home_proof(judge)
+    }
+
+
     fn decode(&self, wire: &proto::CutCertificate) -> Result<Certificate> {
         decode_placed(wire)
     }
@@ -118,15 +124,16 @@ pub fn exact_applied_frame(applied: &proto::Applied, database: [u8; 16]) -> Resu
 /// Checks an Exact acknowledgement against the current verified roster, if it covers the commit.
 /// A provisional result can be retried locally after an evidenced zero-query head read refreshes the roster.
 pub fn verify_applied(
-    applied: &proto::Applied, database: [u8; 16], cache: Option<&VerifiedAckRoster>, state: &mut HistoryState,
+    applied: &proto::Applied, database: [u8; 16], cache: Option<&VerifiedAckRoster>, state: &mut ClientState,
 ) -> Result<AckVerdict> {
     let (version, frame) = exact_applied_frame(applied, database)?;
     if frame.header.placed() {
-        return core::verify_placed_ack(database, version, &frame, cache, state).map_err(Invalid::anomaly);
+        state.require_extension()?;
+        return core::verify_placed_ack(database, version, &frame, cache, &mut state.history).map_err(Invalid::anomaly);
     }
-    state.require_single_log(version).map_err(Invalid::anomaly)?;
-    state.single_log_high = state.single_log_high.max(version);
-    state.head_watermark = state.head_watermark.max(version);
+    state.history.require_single_log(version).map_err(Invalid::anomaly)?;
+    state.history.single_log_high = state.history.single_log_high.max(version);
+    state.history.head_watermark = state.history.head_watermark.max(version);
     Ok(AckVerdict::Verified)
 }
 
@@ -182,7 +189,7 @@ fn sealed_frame_with(
 
 /// Authenticates the placement boundary in one Cell head observation.
 pub fn verify_head_observation(
-    head: &crate::cell::v1::HeadEvidence, database: [u8; 16], state: &mut HistoryState,
+    head: &crate::cell::v1::HeadEvidence, database: [u8; 16], state: &mut ClientState,
 ) -> Result<()> {
     if head.database_id.as_ref() != database {
         return Err(Invalid::Malformed.anomaly());
@@ -193,22 +200,22 @@ pub fn verify_head_observation(
 /// Shared by Heads and PoolWatch. The first Mark authenticates placement,
 /// and its historical tenure never advances a current-head watermark.
 pub fn verify_head_placement(
-    placed_from: Option<u64>, mark: Option<&proto::HomeProof>, database: [u8; 16], state: &mut HistoryState,
+    placed_from: Option<u64>, mark: Option<&proto::HomeProof>, database: [u8; 16], state: &mut ClientState,
 ) -> Result<()> {
     match (placed_from, mark) {
-        (None, None) if state.placed_from.is_none() => Ok(()),
+        (None, None) if state.history.placed_from.is_none() => Ok(()),
         (Some(first), Some(mark)) => {
-            let proof = decode_home_proof(mark)?;
+            let proof = state.require_extension()?.decode_home(mark)?;
             proof.authenticates(database).map_err(Invalid::anomaly)?;
             if first == 0 || first > proof.fold.w || proof.fold.placed_from != first
-                || state.placed_from.is_some_and(|known| first != known)
+                || state.history.placed_from.is_some_and(|known| first != known)
             {
                 return Err(Invalid::Membership.anomaly());
             }
-            if state.single_log_high >= first {
+            if state.history.single_log_high >= first {
                 return Err(Invalid::Downgrade.anomaly());
             }
-            state.placed_from = Some(first);
+            state.history.placed_from = Some(first);
             Ok(())
         }
         _ => Err(Invalid::Downgrade.anomaly()),
@@ -1213,7 +1220,7 @@ mod tests {
         let mut state = ClientState { history: HistoryState { placed_from: Some(5), ..HistoryState::default() }, ..ClientState::default() };
         let before = state.clone();
         let db = [1; 16];
-        assert_eq!(verify_head_placement(None, None, db, &mut state.history).unwrap_err().code, CERTIFICATE_INVALID);
+        assert_eq!(verify_head_placement(None, None, db, &mut state).unwrap_err().code, CERTIFICATE_INVALID);
         let loss = proto::refusal::Gone {
             cause: proto::refusal::GoneCause::Lost.into(),
             rescope: Some(proto::refusal::Rescope {

@@ -39,7 +39,7 @@
     {
       "paths": ["rust/crates/adapter-api/src/evidence/certificate.rs"],
       "require": {
-        "head observation authenticates the Mark's own placement boundary before storing it (R79 §3.5)": "proof\\.authenticates\\(database\\)\\.map_err\\(Invalid::anomaly\\)\\?;\\s*if first == 0 \\|\\| first > proof\\.fold\\.w \\|\\| proof\\.fold\\.placed_from != first[\\s\\S]*?state\\.placed_from = Some\\(first\\);",
+        "head observation authenticates the Mark's own placement boundary before storing it (R79 §3.5)": "proof\\.authenticates\\(database\\)\\.map_err\\(Invalid::anomaly\\)\\?;\\s*if first == 0 \\|\\| first > proof\\.fold\\.w \\|\\| proof\\.fold\\.placed_from != first[\\s\\S]*?state\\.history\\.placed_from = Some\\(first\\);",
         "the birth certificate is verified at the signed parent's exact cut (R79 §6)": "let parent = point\\.cut\\.basis\\.database_id\\(\\);\\s*verify_wire\\(certificate, parent, point\\.cut\\.basis\\.position\\(\\), &coverage\\(\\), &ReadKind::Coverage, parent_state\\)\\?;",
         "a Lost reply verifies its surviving predecessor prefix before accepting the certificate (R79 §6)": "if loss\\.cause\\(\\) != proto::refusal::GoneCause::Lost \\|\\| cut\\.database_id\\.as_ref\\(\\) != database[\\s\\S]*?Some\\(wire\\) => verify_wire\\(wire, database, cut\\.position, &coverage\\(\\), &ReadKind::Coverage, state\\)"
       }

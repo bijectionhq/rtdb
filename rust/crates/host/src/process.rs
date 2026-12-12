@@ -528,7 +528,7 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders)
     let standing = certification.standing();
     let NodeSections {
         mut configuration, allocation_limit_bytes, memory, limits, scale, peer, client, advertise_host, peer_cache, cache_dir,
-        local_compaction, agent, history_policy, pool_class, max_nodes, follower_read_target, shard_home,
+        local_compaction, agent, history_policy, pool_class, max_nodes, follower_read_target, database_runtime: runtime_options,
     } = sections;
     let registers = Registers::new(store.clone());
     let logs = LogkeeperLogs::over(&identity, &domain.storage.domain, log, heads, registers.control_records(), limits, scale, keeper_verifier, segment_keys, &effects)?;
@@ -541,7 +541,7 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders)
     let runtime = database_runtime::install();
     let extension = runtime.connect_node(PoolRuntime {
         network: &network, identity: &identity, registers: &registers, log: &own_log, pool: &pool, effects: &effects,
-    }, shard_home)?;
+    }, runtime_options)?;
     let access = rtdb_cell::head_access::HeadAccess::new(
         registers.clone(), logs.clone(), Some((pool, logs.pool_feed())),
         rtdb_store::register::Cell::new(identity.scope().cell.to_string()),
@@ -769,6 +769,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
     let buffers = databases.opener().buffers();
     let read_clock = Arc::clone(effects.monotonic());
     let agent = Agent::new(AgentParts {
+        due_extension: settings.runtime.due_handler(),
         network: settings.network.clone(),
         monotonic: Arc::clone(effects.monotonic()),
         wall: Arc::clone(effects.wall()),
@@ -817,7 +818,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
     };
     let handler = Arc::new(NodeHandler {
         node: agent.clone(), records: registers.control_records(), wall: Arc::clone(effects.wall()),
-        shard_ports: peers.ports, seated_requests: peers.requests,
+        extension_protocols: peers.protocols, seated_requests: peers.requests,
         flight: flight.map(|flight| flight as Arc<dyn AdapterIngress>), roots_rotated, membership,
     });
     driver.spawn(rtdb_cell::peer::serve(peer, effects.monotonic().clone(), settings.identity, Arc::clone(effects.wall()), handler, cancellation.clone()));

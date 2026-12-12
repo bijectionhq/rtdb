@@ -680,3 +680,11 @@ Control enumerates physical heads and relays drains to the writer key named by e
 Only a same-pool member with a fresh positive Absent observation can seal that writer's epoch.
 The pool reads marked ledger folds at or beyond the drained physical positions and pages each complete stamp at one edition.
 Directory recovery projects readable folds and does not require the availability of every data database.
+
+## Database runtime services
+
+The hosted database runtime supplies its additional ALPN handlers to the common authenticated Cell listener.
+The listener retains the certificate expiry and same-cell checks, and each extension handler admits its own requests.
+The extension also supplies the topology command projection, operator dispatch, placed due handler and register declarations.
+The deployment renderer takes the additional list grants and register grant classes from that installation.
+The ordinary hosted build keeps the common peer services and due operations, including the fork-family hold-fence firing.

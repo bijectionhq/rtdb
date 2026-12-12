@@ -1140,6 +1140,7 @@ fn due_harness_on(registers: rtdb_cell::registers::Registers) -> DueHarness {
     ));
     let work = Arc::new(RecordingPoolWork::default());
     let executor = Arc::new(rtdb_cell::due_runner::NodeDueExecutor::new(rtdb_cell::due_runner::NodeDueParts {
+        extension: Some(&rtdb_cell::due_runner::PlacedScopeJobs),
         cell: Cell::new("c1"),
         pool: Pool::new("p1"),
         acts: acts.clone(),

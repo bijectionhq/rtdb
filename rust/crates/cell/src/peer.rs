@@ -411,6 +411,16 @@ impl Dialer {
     }
 }
 
+/// A protocol registered on the authenticated peer listener by the process assembly.
+#[async_trait::async_trait]
+pub trait ExtensionProtocol: Send + Sync {
+    fn alpn(&self) -> &'static str;
+
+    async fn serve(
+        &self, own: &PoolAddress, peer: &Certified, stream: NetStream, monotonic: &dyn rtdb_effects::Monotonic,
+    ) -> Result<()>;
+}
+
 /// What a process does with one verified request.
 #[async_trait::async_trait]
 pub trait Handler: Send + Sync + 'static {
@@ -428,17 +438,8 @@ pub trait Handler: Send + Sync + 'static {
         Err(Anomaly::from_code(crate::errors::ADAPTER_RELAY, "This peer listener does not serve the adapter"))
     }
 
-    fn serves_shard(&self) -> bool { false }
+    fn extension_protocols(&self) -> &[Arc<dyn ExtensionProtocol>] { &[] }
 
-    async fn admit_shard(&self, _peer: &Certified, _db_id: DatabaseId, _shard: Option<u32>) -> Result<Box<dyn node::ShardSession>> {
-        Err(Anomaly::from_code(crate::errors::SHARD_PORT, "This node holds no home of a sharded database"))
-    }
-
-    fn serves_seat(&self) -> bool { false }
-
-    async fn serve_seat(&self, _peer: &Certified, _open: seat::ForwardSeat, stream: &mut NetStream) -> Result<()> {
-        seat::write_reply(stream, Err(open_forbidden())).await
-    }
 }
 
 fn admits_operator_http2(own: &PoolAddress, peer: &PoolAddress) -> bool {
@@ -463,12 +464,7 @@ pub async fn serve(
         if handler.serves_adapter() {
             protocols.push(ADAPTER_ALPN.as_bytes().to_vec());
         }
-        if handler.serves_shard() {
-            protocols.push(SHARD_ALPN.as_bytes().to_vec());
-        }
-        if handler.serves_seat() {
-            protocols.push(seat::ALPN.as_bytes().to_vec());
-        }
+        protocols.extend(handler.extension_protocols().iter().map(|protocol| protocol.alpn().as_bytes().to_vec()));
         if identity.scope().is_data() && handler.ingress_http2().is_some() {
             protocols.push(INGRESS_ALPN.as_bytes().to_vec());
         }
@@ -534,13 +530,6 @@ pub async fn serve(
                 let handling = async {
                     let alpn = stream.alpn_protocol().and_then(|bytes| std::str::from_utf8(bytes).ok());
                     match alpn {
-                        Some(seat::ALPN) => {
-                            if !seat::admits(&identity.scope(), &peer) {
-                                return seat::write_reply(&mut stream, Err(open_forbidden())).await;
-                            }
-                            let open = read_open(&mut stream, seat::ALPN, monotonic.as_ref()).await?;
-                            return handler.serve_seat(&peer, open, &mut stream).await;
-                        }
                         Some(ADAPTER_ALPN) => {
                             let open: AdapterOpen = read_open(&mut stream, ADAPTER_ALPN, monotonic.as_ref()).await?;
                             let admitted = if admits_adapter(&identity.scope(), &peer) {
@@ -551,18 +540,11 @@ pub async fn serve(
                             let session = answer_open(&mut stream, ADAPTER_ALPN, admitted).await?;
                             return session.serve(stream, open.proof, open.client_addr);
                         }
-                        Some(SHARD_ALPN) => {
-                            let open: ShardOpen = read_open(&mut stream, SHARD_ALPN, monotonic.as_ref()).await?;
-                            let admitted = if admits_shard(&identity.scope(), &peer, open.shard) {
-                                handler.admit_shard(&peer, open.db_id, open.shard).await
-                            } else {
-                                Err(open_forbidden())
-                            };
-                            let session = answer_open(&mut stream, SHARD_ALPN, admitted).await?;
-                            session.serve(stream).await;
-                            return Ok(());
+                        Some(alpn) => {
+                            let protocol = handler.extension_protocols().iter().find(|protocol| protocol.alpn() == alpn)
+                                .ok_or_else(open_forbidden)?;
+                            return protocol.serve(&identity.scope(), &peer, stream, monotonic.as_ref()).await;
                         }
-                        Some(_) => return Err(open_forbidden()),
                         None => {}
                     }
                     let request: Request = timeout(monotonic.as_ref(), REQUEST_WITHIN, read_frame(&mut stream))
@@ -878,26 +860,31 @@ mod tests {
         server.await.unwrap().unwrap();
     }
 
-    struct ServiceRefusals;
+    struct ServiceRefusals(Vec<Arc<dyn ExtensionProtocol>>);
+
+    struct RefusedShardPort;
 
     #[async_trait::async_trait]
     impl Handler for ServiceRefusals {
         fn serves_adapter(&self) -> bool { true }
 
-        fn serves_shard(&self) -> bool { true }
+        fn extension_protocols(&self) -> &[Arc<dyn ExtensionProtocol>] { &self.0 }
 
         async fn admit_adapter(&self, _: &Certified) -> Result<node::AdapterSession> {
             panic!("A different pool must be refused before consulting adapter admission");
         }
 
-        async fn admit_shard(&self, peer: &Certified, _: DatabaseId, shard: Option<u32>) -> Result<Box<dyn node::ShardSession>> {
+        async fn handle(&self, _: Certified, _: Request, _: NetStream) {
+            panic!("A follower must be refused before dispatch");
+        }
+    }
+
+    #[async_trait::async_trait]
+    impl node::ShardPorts for RefusedShardPort {
+        async fn admit(&self, peer: &Certified, _: DatabaseId, shard: Option<u32>) -> Result<Box<dyn node::ShardSession>> {
             assert_eq!(peer.role, PoolRole::Follower);
             assert_eq!(shard, None);
             Err(Anomaly::overloaded(rtdb_value::error::Overload::Connections, "Home is busy"))
-        }
-
-        async fn handle(&self, _: Certified, _: Request, _: NetStream) {
-            panic!("A follower must be refused before dispatch");
         }
     }
 
@@ -919,7 +906,7 @@ mod tests {
         let bound = net.bind(NetAddress::ephemeral_memory()).await.unwrap();
         let addr = bound.local_addr().to_string();
         let cancel = CancellationToken::new();
-        let task = tokio::spawn(serve(bound, clock, server, wall.clone(), Arc::new(ServiceRefusals), cancel.clone()));
+        let task = tokio::spawn(serve(bound, clock, server, wall.clone(), Arc::new(ServiceRefusals(vec![Arc::new(node::ShardProtocol::new(Arc::new(RefusedShardPort)))])), cancel.clone()));
 
         let other_pool = Dialer::new(net.clone(), foreign, REQUEST_WITHIN, wall.clone()).unwrap();
         let (stream, _) = other_pool.dial_alpn(&addr, ADAPTER_ALPN).await.unwrap();

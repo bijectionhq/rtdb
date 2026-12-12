@@ -6,9 +6,11 @@ use rtdb_adapter_api::evidence::certificate::{ClientState, CutExtension};
 use rtdb_adapter_server::cell::heads::route::NodeHeads;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_cell::agent::Agent;
+use rtdb_cell::control::AdminExtension;
+use rtdb_cell::due_runner::DueExtension;
 use rtdb_cell::head_access::HeadAccess;
 use rtdb_cell::membership::Membership;
-use rtdb_cell::peer::node::ShardPorts;
+use rtdb_cell::peer::ExtensionProtocol;
 use rtdb_cell::pool_reads::{FollowerHome, OwnerFeedHome};
 use rtdb_cell::registers::Registers;
 use rtdb_cell::shard_node::forwarded::SeatedRequests;
@@ -20,16 +22,27 @@ use rtdb_keys::StorageDomain;
 use rtdb_log::PoolLog;
 use rtdb_net::Network;
 use rtdb_session::node_runtime::Node;
-use rtdb_store::register::{NodeId, Pool};
+use rtdb_store::register::{NodeId, Pool, RegisterFamily};
 use rtdb_unit_store::{cache::BufferPool, keyrings::LeaseClock};
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::error::Result;
 use rtdb_writer::{DatabaseOpener, PoolPorts, plane::{NoPlane, Plane}};
 
 use crate::driver::HostDriver;
-use crate::spec::ShardHome;
+
+mod operator;
+pub use operator::{OperatorCommand, OperatorFlags};
 
 #[cfg(feature = "shard")]
 mod placed;
+
+/// How the database runtime serves its owned streams.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Options {
+    #[default]
+    Local,
+    #[cfg(feature = "shard")]
+    Remote,
+}
 
 /// A passive installation shared by the process's writer and follower opens.
 pub struct Installation {
@@ -61,12 +74,44 @@ pub(crate) struct PoolRuntime<'a> {
 
 trait Extension: Send + Sync {
     fn cut_decoder(&self) -> &'static dyn CutExtension;
+    fn operator_commands(&self) -> &'static [OperatorCommand];
+    fn admin(&self) -> &'static dyn AdminExtension;
+    fn due_handler(&self) -> &'static dyn DueExtension;
+    fn register_families(&self) -> &'static [RegisterFamily];
+    fn node_list_grants(&self) -> &'static [NodeListGrant];
     fn plane(&self, node: Option<&NodeId>) -> Arc<dyn Plane>;
-    fn connect_node(&self, pool: PoolRuntime<'_>, home: ShardHome) -> Result<Box<dyn NodeExtension>>;
+    fn connect_node(&self, pool: PoolRuntime<'_>, options: Options) -> Result<Box<dyn NodeExtension>>;
     fn connect_follower(&self, pool: PoolRuntime<'_>) -> Result<Arc<dyn FollowerHome>>;
 }
 
+/// A list-only register-space grant supplied by the runtime.
+pub struct NodeListGrant {
+    pub sid: &'static str,
+    pub root_prefix: &'static str,
+}
+
 impl Installation {
+    pub fn due_handler(&self) -> Option<&'static dyn DueExtension> {
+        self.extension.as_ref().map(|extension| extension.due_handler())
+    }
+
+    pub fn register_families(&self) -> &'static [RegisterFamily] {
+        self.extension.as_ref().map_or(&[], |extension| extension.register_families())
+    }
+
+    pub fn node_list_grants(&self) -> &'static [NodeListGrant] {
+        self.extension.as_ref().map_or(&[], |extension| extension.node_list_grants())
+    }
+
+
+    pub fn operator_commands(&self) -> &'static [OperatorCommand] {
+        self.extension.as_ref().map_or(&[], |extension| extension.operator_commands())
+    }
+
+    pub(crate) fn admin(&self) -> Option<&'static dyn AdminExtension> {
+        self.extension.as_ref().map(|extension| extension.admin())
+    }
+
     pub fn evidence_client(&self) -> ClientState {
         match &self.extension {
             Some(extension) => ClientState::with_extension(extension.cut_decoder(), Default::default()),
@@ -95,12 +140,9 @@ impl Installation {
         ports
     }
 
-    pub(crate) fn connect_node(&self, pool: PoolRuntime<'_>, home: ShardHome) -> Result<Option<Box<dyn NodeExtension>>> {
+    pub(crate) fn connect_node(&self, pool: PoolRuntime<'_>, options: Options) -> Result<Option<Box<dyn NodeExtension>>> {
         match &self.extension {
-            Some(extension) => extension.connect_node(pool, home).map(Some),
-            None if home == ShardHome::Remote => Err(Anomaly::from_code(
-                rtdb_cell::errors::SHARD_PORT, "Remote database seats require the hosted runtime extension",
-            )),
+            Some(extension) => extension.connect_node(pool, options).map(Some),
             None => Ok(None),
         }
     }
@@ -131,8 +173,8 @@ pub(crate) trait NodeExtension: Send + Sync {
 
 #[derive(Default)]
 pub(crate) struct PeerServices {
-    pub ports: Option<Arc<dyn ShardPorts>>,
-    pub requests: Option<SeatedRequests>,
+    pub protocols: Vec<Arc<dyn ExtensionProtocol>>,
+    pub requests: Option<Arc<SeatedRequests>>,
 }
 
 
@@ -145,5 +187,10 @@ mod tests {
         let runtime = install();
         assert_eq!(runtime.extension.is_some(), cfg!(feature = "shard"));
         assert!(runtime.writer_ports(PoolPorts::default(), None).plane.is_some());
+        assert_eq!(runtime.admin().is_some(), cfg!(feature = "shard"));
+        assert_eq!(runtime.due_handler().is_some(), cfg!(feature = "shard"));
+        assert_eq!(runtime.operator_commands().is_empty(), !cfg!(feature = "shard"));
+        assert_eq!(runtime.register_families().is_empty(), !cfg!(feature = "shard"));
+        assert_eq!(runtime.node_list_grants().is_empty(), !cfg!(feature = "shard"));
     }
 }

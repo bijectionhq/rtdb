@@ -372,7 +372,7 @@ impl NodeProcess {
             pool_class: self.pool_class.clone(),
             max_nodes: self.max_nodes,
             follower_read_target: self.follower_read_target,
-            shard_home: rtdb_host::spec::ShardHome::Local,
+            database_runtime: Default::default(),
         }) })
     }
 }

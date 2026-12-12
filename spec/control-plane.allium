@@ -2094,3 +2094,9 @@ entity ScopeDueAdvance {
 -- R123b: Data and Cell ingress admit structured erasure dependency stamps before dispatch.
 -- A client stamp appears in the lifecycle retry fingerprint even when its entries are empty.
 -- A stamped restore to head keeps the serving scope and appends one Beacon, retaining its receipt under the same retry identity.
+
+-- The host selects the database runtime when it assembles a process.
+-- In a one-log installation the ordinary listener, operator verbs and due worker remain available.
+-- The placed installation registers its peer protocols, topology commands, placed due handler and register families with that assembly.
+-- A peer enters a registered protocol only after the common certificate checks and the protocol's own admission checks.
+-- The fork-family hold-fence firing remains a common due operation.

@@ -405,6 +405,7 @@ impl Cell {
             .ok_or_else(|| Anomaly::from_code(PGWIRE, "The node has no TCP pgwire listener"))?;
         let (_standing, standing) = watch::channel(Standing::Serving { not_after: identity.not_after() });
         let agent = Agent::new(AgentParts {
+            due_extension: rtdb_host::database_runtime::install().due_handler(),
             network,
             monotonic: Arc::clone(effects.monotonic()),
             wall: Arc::clone(effects.wall()),
@@ -430,7 +431,7 @@ impl Cell {
             node: Arc::clone(&agent),
             records: self.registers.control_records(),
             wall: Arc::clone(effects.wall()),
-            shard_ports: None,
+            extension_protocols: Vec::new(),
             seated_requests: None,
             flight: None,
             roots_rotated: Arc::new(|_| {}),

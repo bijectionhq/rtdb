@@ -2058,13 +2058,13 @@ mod tests {
             let refreshed = pages.next().await.unwrap().unwrap();
             use rtdb_adapter_api::evidence::certificate::{AckVerdict, ClientState, PlacedCutDecoder, verify_ack_refresh, verify_applied};
             let mut ack_state = ClientState::with_extension(&PlacedCutDecoder, Default::default());
-            assert_eq!(verify_applied(&applied, writer.database_id(), None, &mut ack_state.history).unwrap(), AckVerdict::Provisional);
+            assert_eq!(verify_applied(&applied, writer.database_id(), None, &mut ack_state).unwrap(), AckVerdict::Provisional);
             assert_eq!(ack_state.history.head_watermark, 0);
             let roster = verify_ack_refresh(&refreshed, writer.database_id(), &mut ack_state).unwrap();
-            assert_eq!(verify_applied(&applied, writer.database_id(), Some(&roster), &mut ack_state.history).unwrap(), AckVerdict::Verified);
+            assert_eq!(verify_applied(&applied, writer.database_id(), Some(&roster), &mut ack_state).unwrap(), AckVerdict::Verified);
             let mut forged = applied.clone();
             forged.xact_opening.as_mut().unwrap().participants.clear();
-            assert!(verify_applied(&forged, writer.database_id(), Some(&roster), &mut ack_state.history).is_err());
+            assert!(verify_applied(&forged, writer.database_id(), Some(&roster), &mut ack_state).is_err());
             let mut request = typed_read();
             request.queries[0].predicate.as_mut().unwrap().places = vec![home.clone().into(), remote.clone().into()];
             request.require_cut_evidence = true;

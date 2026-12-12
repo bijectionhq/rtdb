@@ -271,8 +271,15 @@ fn unexpected_control_answer(answer: &Answer) -> Anomaly {
     Anomaly::from_code(crate::errors::ACT_ANSWER, format!("Unexpected answer from the control lifecycle desk: {answer:?}"))
 }
 
+/// Operator verbs supplied at process assembly.
+#[async_trait::async_trait]
+pub trait AdminExtension: Send + Sync {
+    async fn execute(&self, control: &ControlPlane, request: Request) -> Result<Reply>;
+}
+
 /// Control process hosting [`LifecycleDesk`] and routing admin acts to pool nodes.
 pub struct ControlPlane {
+    admin_extension: Option<&'static dyn AdminExtension>,
     control: RouteControl,
     heads: rtdb_log::scoped_head::HeadCensus,
     grant_roots: crate::grant_roots::GrantRoots,
@@ -405,6 +412,7 @@ impl ControlPlane {
         instance: Uuid,
         wall: Arc<dyn WallClock>,
         legal_erasure_bound: Duration,
+        admin_extension: Option<&'static dyn AdminExtension>,
     ) -> (Arc<Self>, RouteAppender) {
         let grant_roots = crate::grant_roots::GrantRoots::new(registers.clone(), cell.clone());
         let registers = Registers::new(registers);
@@ -424,6 +432,7 @@ impl ControlPlane {
             legal_erasure_bound,
         );
         (Arc::new(Self {
+            admin_extension,
             grant_roots,
             edge,
             wall,
@@ -945,6 +954,44 @@ impl ControlPlane {
                     other => Err(unexpected_outcome(&other)),
                 }
             }
+            request @ (Request::Split { .. } | Request::Merge { .. }) => {
+                let extension = self.admin_extension.ok_or_else(|| Anomaly::from_code(
+                    rtdb_writer::errors::SHARD_UNSUPPORTED, "This installation does not serve topology commands",
+                ))?;
+                extension.execute(self, request).await
+            }
+            Request::PoolSigner { name, pool } => {
+                let pool = peer::data_pool(pool.as_str())?;
+                let slot = self.grant_roots.signer(&pool).await?.ok_or_else(|| {
+                    Anomaly::from_code(crate::errors::POOL_SIGNER, "The pool has published no pool signer")
+                })?;
+                let pool_signer = crate::admin::PublishedPoolSigner::new(self.control.cell.as_str(), pool.as_str(), &slot);
+                Ok(Reply::PoolSigner { name, pool_signer })
+            }
+            Request::RestorePoints { name } => {
+                let db_name = DatabaseName::parse(&name)?;
+                let pool = self.edge.route(&name).await?;
+                let Some(db) = self.bound(&pool, &name).await? else { return Ok(Reply::Gone) };
+                match self
+                    .desk
+                    .read(&caller, LifecycleReadRequest {
+                        name: db_name,
+                        pool,
+                        read: LifecycleRead::RestorePoints { db },
+                    })
+                    .await?
+                {
+                    LifecycleReadAnswer::RestorePoints(points) => Ok(Reply::RestorePoints { name, points }),
+                    other => Err(unexpected_read(&other)),
+                }
+            }
+        }
+    }
+
+    /// Runs the admitted topology verbs for the installed operator extension.
+    pub async fn handle_topology(&self, request: Request) -> Result<Reply> {
+        let caller = self.admin_caller();
+        match request {
             Request::Split { name, giver, receiver, ranges, node, shards } => {
                 let db_name = DatabaseName::parse(&name)?;
                 let pool = self.edge.route(&name).await?;
@@ -972,31 +1019,7 @@ impl ControlPlane {
                     other => Err(unexpected_outcome(&other)),
                 }
             }
-            Request::PoolSigner { name, pool } => {
-                let pool = peer::data_pool(pool.as_str())?;
-                let slot = self.grant_roots.signer(&pool).await?.ok_or_else(|| {
-                    Anomaly::from_code(crate::errors::POOL_SIGNER, "The pool has published no pool signer")
-                })?;
-                let pool_signer = crate::admin::PublishedPoolSigner::new(self.control.cell.as_str(), pool.as_str(), &slot);
-                Ok(Reply::PoolSigner { name, pool_signer })
-            }
-            Request::RestorePoints { name } => {
-                let db_name = DatabaseName::parse(&name)?;
-                let pool = self.edge.route(&name).await?;
-                let Some(db) = self.bound(&pool, &name).await? else { return Ok(Reply::Gone) };
-                match self
-                    .desk
-                    .read(&caller, LifecycleReadRequest {
-                        name: db_name,
-                        pool,
-                        read: LifecycleRead::RestorePoints { db },
-                    })
-                    .await?
-                {
-                    LifecycleReadAnswer::RestorePoints(points) => Ok(Reply::RestorePoints { name, points }),
-                    other => Err(unexpected_read(&other)),
-                }
-            }
+            _ => Err(Anomaly::from_code(crate::errors::SHARD_TOPOLOGY, "Expected a topology command")),
         }
     }
 

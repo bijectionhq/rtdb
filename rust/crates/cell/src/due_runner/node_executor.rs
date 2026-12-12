@@ -792,8 +792,25 @@ impl PoolDueWork for NodePoolDueWork {
     }
 }
 
+/// A due handler supplied by the database runtime.
+#[async_trait::async_trait]
+pub trait DueExtension: Send + Sync {
+    async fn fire(&self, executor: &NodeDueExecutor, issuer: Db, due: &ScopeJobDue) -> Result<FireOutcome>;
+}
+
+/// The existing placed scoped-erase handler.
+pub struct PlacedScopeJobs;
+
+#[async_trait::async_trait]
+impl DueExtension for PlacedScopeJobs {
+    async fn fire(&self, executor: &NodeDueExecutor, issuer: Db, due: &ScopeJobDue) -> Result<FireOutcome> {
+        executor.fire_placed_scope_job(issuer, due).await
+    }
+}
+
 /// Construction parts for [`NodeDueExecutor`].
 pub struct NodeDueParts {
+    pub extension: Option<&'static dyn DueExtension>,
     pub cell: Cell,
     pub pool: Pool,
     pub acts: Arc<LifecycleActs>,
@@ -807,6 +824,7 @@ pub struct NodeDueParts {
 
 /// Passive node [`DueExecutor`] wired into [`DueRunner`](super::DueRunner).
 pub struct NodeDueExecutor {
+    extension: Option<&'static dyn DueExtension>,
     cell: Cell,
     pool: Pool,
     acts: Arc<LifecycleActs>,
@@ -819,6 +837,7 @@ pub struct NodeDueExecutor {
 impl NodeDueExecutor {
     pub fn new(parts: NodeDueParts) -> Self {
         Self {
+            extension: parts.extension,
             cell: parts.cell,
             pool: parts.pool,
             acts: parts.acts,
@@ -917,6 +936,13 @@ impl NodeDueExecutor {
         if due.job == OwedScope::HoldFenceClose {
             return self.fire_hold_fence_close(issuer, due).await;
         }
+        let extension = self.extension.ok_or_else(|| Anomaly::from_code(
+            rtdb_writer::errors::SHARD_UNSUPPORTED, "The due work requires its runtime extension",
+        ))?;
+        extension.fire(self, issuer, due).await
+    }
+
+    async fn fire_placed_scope_job(&self, issuer: Db, due: &ScopeJobDue) -> Result<FireOutcome> {
         use rtdb_shard::{CompactionDebt, FreezeDebt};
         let compaction = due.job == OwedScope::Compaction;
         let already_clean = if compaction {

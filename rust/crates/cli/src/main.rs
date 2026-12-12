@@ -17,7 +17,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
-use arguments::{Arguments, HELP, io, usage};
+use arguments::{Arguments, help, io, usage};
 use rtdb_cell::peer::{Dialer, Request, parse_db_id};
 use rtdb_deploy::config::{Config, Process};
 use rtdb_deploy::providers;
@@ -78,33 +78,13 @@ async fn run(arguments: Vec<String>) -> Result<()> {
     let arguments = Arguments::parse(&command, &arguments[1..])?;
     let effects = rtdb_effects::system::effects();
     match command.as_str() {
-        "help" | "--help" | "-h" => { print!("{HELP}"); Ok(()) }
+        "help" | "--help" | "-h" => { print!("{}", help()); Ok(()) }
         "run" => run_process(&arguments, effects).await,
         "admin" => {
             let request = serde_json::from_str(arguments.required("request")?)
                 .map_err(|error| usage(format!("--request is not an admin request: {error}")))?;
             let reply = operator_dialer(&arguments, &effects).await?
                 .request_admin(arguments.required("control")?, request).await?;
-            print(&reply)
-        }
-        "split" => {
-            let request = rtdb_cell::admin::Request::Split {
-                name: arguments.required("name")?.to_owned(),
-                giver: arguments.optional("giver").map_or(Ok(0), |_| arguments.required_number("giver"))?,
-                receiver: arguments.required_number("receiver")?,
-                ranges: arguments.ranges()?,
-                node: arguments.optional("node").map(str::to_owned),
-                shards: arguments.optional("shards").map(|_| arguments.required_number("shards")).transpose()?,
-            };
-            let reply = operator_dialer(&arguments, &effects).await?.request_admin(arguments.required("control")?, request).await?;
-            print(&reply)
-        }
-        "merge" => {
-            let request = rtdb_cell::admin::Request::Merge {
-                name: arguments.required("name")?.to_owned(),
-                shard: arguments.required_number("shard")?,
-            };
-            let reply = operator_dialer(&arguments, &effects).await?.request_admin(arguments.required("control")?, request).await?;
             print(&reply)
         }
         "move" => {
@@ -127,7 +107,14 @@ async fn run(arguments: Vec<String>) -> Result<()> {
             ).await?;
             print(&serde_json::json!({"node_pools": bindings}))
         }
-        _ => Err(usage(format!("Unknown command {command}"))),
+        _ => {
+            let extension = arguments.extension()
+                .ok_or_else(|| usage(format!("Unknown command {command}")))?;
+            let request = (extension.decode)(arguments.flags()).map_err(usage)?;
+            let reply = operator_dialer(&arguments, &effects).await?
+                .request_admin(arguments.required("control")?, request).await?;
+            print(&reply)
+        }
     }
 }
 

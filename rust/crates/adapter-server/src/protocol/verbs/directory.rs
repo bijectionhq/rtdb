@@ -353,8 +353,9 @@ pub(crate) fn head_evidence(request: &proto::HeadsRequest, heads: &[proto::HeadE
             continue;
         }
         let database = query.database_id.as_ref().try_into().map_err(|_| invalid())?;
-        rtdb_adapter_api::evidence::certificate::verify_head_observation(evidence, database, &mut Default::default())
-            .map_err(|_| invalid())?;
+        use rtdb_adapter_api::evidence::certificate::{ClientState, PlacedCutDecoder, verify_head_observation};
+        let mut state = ClientState::with_extension(&PlacedCutDecoder, Default::default());
+        verify_head_observation(evidence, database, &mut state).map_err(|_| invalid())?;
         let cut = evidence.cut.as_ref().filter(|cut| cut.database_id == query.database_id).ok_or_else(invalid)?;
         let floor = evidence.restorable_floor.as_ref().ok_or_else(invalid)?;
         let scope = serving_scope_reply(evidence.scope.as_ref(), &query.database_id)?;
