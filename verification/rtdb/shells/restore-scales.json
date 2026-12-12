@@ -2,6 +2,15 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/tx/src/restore_proof.rs"
+      ],
+      "require": {
+        "a fork restore's proof agrees with the exact inherited version in the fold": "RestoreCutProof::ForkBirth\\(_\\) => meta\\.succeeds_loss\\(\\)\\.is_none\\(\\)\\s+&& meta\\.inherited_birth_version\\(\\) == Some\\(version\\),",
+        "a declared-loss restore proof is restricted to its successor and birth basis": "RestoreCutProof::DeclaredLoss => meta\\.succeeds_loss\\(\\)\\.is_some\\(\\)\\s+&& version\\.0 == meta\\.birth_edge\\(\\)\\.map_or\\(0, \\|edge\\| edge\\.through\\.0\\),\\s+_ => true,"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/fold-persisted/src/catalog/roots.rs"
       ],
       "require": {

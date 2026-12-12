@@ -1170,13 +1170,7 @@ impl Committed {
 
                             let proof = scope.proof.as_ref().ok_or_else(|| invalid("A restore frame has no receipt for its surviving cut"))?;
                             let meta = &self.transactions.head().meta;
-                            let matches_basis = match proof {
-                                RestoreCutProof::ForkBirth(_) => meta.succeeds_loss().is_none()
-                                    && meta.birth_edge().is_some_and(|edge| position.0 <= edge.through.0),
-                                RestoreCutProof::DeclaredLoss => meta.succeeds_loss().is_some()
-                                    && position.0 == meta.birth_edge().map_or(0, |edge| edge.through.0),
-                                _ => true,
-                            };
+                            let matches_basis = crate::restore_proof::matches_folded_basis(meta, proof, position);
                             if scope.database != self.transactions.head().cut().basis.database_id()
                                 || scope.successor_epoch != entry.epoch.0 || next(Lsn(at.0)).ok() != Some(lsn)
                                 || scope.cut_time_micros.map_or(

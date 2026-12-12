@@ -1,6 +1,17 @@
+use rtdb_fold_persisted::history::DbHead;
 use rtdb_history::lineage::restore::RestoreCutProof;
 use rtdb_log::{sealed_frame::{FrameProof, SealedBirth, SealedFrame}, writer_seal::WriterSeal};
 use rtdb_value::coord::Version;
+
+pub(crate) fn matches_folded_basis(meta: &DbHead, proof: &RestoreCutProof, version: Version) -> bool {
+    match proof {
+        RestoreCutProof::ForkBirth(_) => meta.succeeds_loss().is_none()
+            && meta.inherited_birth_version() == Some(version),
+        RestoreCutProof::DeclaredLoss => meta.succeeds_loss().is_some()
+            && version.0 == meta.birth_edge().map_or(0, |edge| edge.through.0),
+        _ => true,
+    }
+}
 
 pub fn authenticates_restore(proof: &RestoreCutProof, database: [u8; 16], version: Version, time_micros: Option<i64>) -> bool {
     match proof {
@@ -35,4 +46,22 @@ fn a_structural_restore_record_still_requires_log_evidence() {
         frame: Vec::new(),
     });
     assert!(!authenticates_restore(&broken_seal, database, Version(1), Some(0)));
+}
+
+#[cfg(test)]
+#[test]
+fn a_fork_restore_proof_matches_the_folded_version_above_the_birth_lsn() {
+    use rtdb_fold_persisted::catalog::{database_id, publish::ForkEdge};
+    use uuid::Uuid;
+
+    let parent = [1; 16];
+    let meta = DbHead::genesis([2; 16])
+        .with_edge(ForkEdge { predecessor: database_id(Uuid::from_bytes(parent)), through: Version(7), evidence: [0; 32] })
+        .with_ancestors(parent, 47, &DbHead::genesis(parent));
+    let proof = RestoreCutProof::ForkBirth(Vec::new());
+
+    assert!(matches_folded_basis(&meta, &proof, Version(47)));
+    assert!(!matches_folded_basis(&meta, &proof, Version(7)));
+    assert!(!matches_folded_basis(&meta, &proof, Version(46)));
+    assert!(!matches_folded_basis(&meta.succeeding_loss(parent), &proof, Version(47)));
 }

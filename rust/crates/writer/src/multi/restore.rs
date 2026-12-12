@@ -824,7 +824,7 @@ impl ForkHistory<'_> {
         let birth = self.fork_birth_proof(log, observed, edge.through.0).await?;
         let fork = birth.forked().ok_or_else(invalid_restore)?;
         let cut = fork.branch().ok_or_else(invalid_restore)?;
-        if fork.child().0 != log.database().into_bytes() || cut.cut.basis.version.0 > edge.through.0 {
+        if fork.child().0 != log.database().into_bytes() || meta.inherited_birth_version() != Some(cut.cut.basis.version()) {
             return Err(invalid_restore());
         }
         let floor = RestorableFloor { position: cut.cut.basis.version.0, time_micros: cut.time_micros() };

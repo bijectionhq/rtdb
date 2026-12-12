@@ -5984,6 +5984,17 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 
+    def test_a_fork_restore_uses_the_folded_version_even_above_the_birth_lsn(self):
+        for shell, law, original, mutant in (
+            ("inherited-restore", "rewind uses the committed annex or the authenticated inherited floor",
+             "meta.inherited_birth_version() != Some(cut.cut.basis.version())", "cut.cut.basis.version.0 > edge.through.0"),
+            ("restore-scales", "a fork restore's proof agrees with the exact inherited version in the fold",
+             "meta.inherited_birth_version() == Some(version)", "meta.birth_edge().is_some_and(|edge| version.0 <= edge.through.0)"),
+            ("restore-scales", "a declared-loss restore proof is restricted to its successor and birth basis",
+             "version.0 == meta.birth_edge().map_or(0, |edge| edge.through.0)", "version.0 > 0"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (mutant,))
+
     def test_a_sharded_restore_names_its_authenticated_predecessor_by_version(self):
         """SHARD-v2 R60 §4, L6, engine audit A9: a restore of shards names the newest restore home folded, by its version, only once it
         resolves through the restore index to its signed opening or is the successor's birth mark."""

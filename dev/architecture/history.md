@@ -93,6 +93,7 @@ Fork birth inherits the parent's raised version floor so an earlier exact versio
 Fork and restore caps retain the resolved time and version in the catalog.
 The fork-root opener receives the physical root LSN independently of the exact cut version.
 The opened image supplies the inherited version bound for a one-stream fork, including after a merge has offset the parent's log positions.
+An inherited fork restore proof uses the signed selected version and must agree with the fold's immediate ancestor version.
 The retained batch-time port resolves an as-of timestamp to a database version.
 Primary scans, signed index sections and rewrites apply that same cut, including when a parent file straddles the cut at one system time.
 Census reconstruction also takes each table's definition from the rebuilt version.

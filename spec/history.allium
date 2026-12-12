@@ -412,6 +412,7 @@ rule RecordInPlaceRestore {
     -- A cut ordered below that root caps inherited files through the root's version frontier.
     -- A composed child's head keeps the pinned log position and starts at the source root's line time.
     -- The lineage birth records each shared prefix by version, including at a declared-loss succession.
+    -- For a fork, the signed inherited restore floor version equals the version selected in folded ancestry, and replay checks that equality.
     -- The fork's folded ancestry ends at its selected cut even when it references a later checkpoint.
     -- An unflushed loss successor of a fork inherits the original fork cut even when its checkpoint extends past that cut.
     -- A fork inherits the parent's raised version floor along its inherited version line.
