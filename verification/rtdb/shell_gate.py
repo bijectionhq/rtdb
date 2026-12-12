@@ -15718,7 +15718,7 @@ class ShellTests(unittest.TestCase):
             (once, "receipt.work = receipt.passes.iter()", ("receipt.work = receipt.passes.iter().chain(receipt.passes.iter())",)),
             (once, "receipt.passes = window.swept_by_pass.keys().map(|pass| (erase, *pass)).collect();", ("receipt.passes = BTreeSet::new();",)),
             (settles, "match family_receipt(site, position, entry, &evidence).await? {", ("match Ok(Default::default()) {",)),
-            (settles, "let receipt = if !entry.units.is_empty() && entry.resolves.is_empty() {", ("let receipt = if false {",)),
+            (settles, "let receipt = if !units.is_empty() && entry.resolves.is_empty() {", ("let receipt = if false {",)),
             (reads, "if !units.is_subset(&closes) { continue; }", ("if !closes.is_subset(&units) { continue; }",)),
             (reads, "Ok(settle(position, &positions).map(|receipt| {", ("Ok(settle(position, &BTreeMap::new()).map(|receipt| {",)),
         ):
@@ -15842,8 +15842,8 @@ class ShellTests(unittest.TestCase):
              "let has_claim = !alone;\n            if has_claim {",
              ("let has_claim = !alone;\n            if false {",)),
             ("the pass claims its whole family window, holding, clear and retired, durably before its first rewrite, and records its work under the same pass (SHARD-v2 R53)",
-             "let window = self.claim_window(&members, &owners, &earlier, &entry.units).await?;",
-             ("let window = self.claim_window(&members, &owners, &BTreeSet::new(), &entry.units).await?;",
+             "let window = self.claim_window(&members, &owners, &earlier, closed_units).await?;",
+             ("let window = self.claim_window(&members, &owners, &BTreeSet::new(), closed_units).await?;",
               "let window = self.claim_window(&members, &owners, &earlier, &[]).await?;")),
             ("the pass claims its whole family window, holding, clear and retired, durably before its first rewrite, and records its work under the same pass (SHARD-v2 R53)",
              ".chain(claimed.rewrite_clear.values().flatten().copied()).collect();", (".collect();",)),
@@ -24626,7 +24626,7 @@ class ShellTests(unittest.TestCase):
             ("the same held erasure premise applies to staged-free recipe registration",
              "check_erasure(&self.erasure)?;", ""),
             ("the family purge retires held ranges before recording settlement",
-             "|unit| entry.units.contains(&unit.0)", "|_| true"),
+             "|unit| closed_units.contains(&unit.0)", "|_| true"),
         ):
             self.check_rejected_replacements("answer-guard", law, original, (replacement,))
 
