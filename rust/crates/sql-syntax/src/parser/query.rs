@@ -356,7 +356,7 @@ impl Parser<'_> {
     fn parse_select_item(&mut self) -> Result<SelectItem, ParseError> {
         let start = self.current().span;
         if self.eat_punct(Punct::Asterisk) {
-            let modifiers = self.parse_wildcard_modifiers()?;
+            let modifiers = self.parse_wildcard_modifiers(false)?;
             return Ok(SelectItem::Wildcard {
                 qualifier: None,
                 modifiers,
@@ -366,7 +366,7 @@ impl Parser<'_> {
         // Check qualified wildcard `a.b.*`
         let save = self.pos;
         if let Some(qualifier) = self.try_parse_qualified_wildcard() {
-            let modifiers = self.parse_wildcard_modifiers()?;
+            let modifiers = self.parse_wildcard_modifiers(true)?;
             return Ok(SelectItem::Wildcard {
                 qualifier: Some(qualifier),
                 modifiers,
@@ -406,37 +406,35 @@ impl Parser<'_> {
         None
     }
 
-    fn parse_wildcard_modifiers(&mut self) -> Result<WildcardModifiers, ParseError> {
+    fn parse_wildcard_modifiers(&mut self, qualified: bool) -> Result<WildcardModifiers, ParseError> {
         let mut modifiers = WildcardModifiers::default();
-        loop {
-            if self.eat_kw("EXCLUDE") {
-                if self.eat_punct(Punct::LParen) {
-                    modifiers.exclude.extend(self.parse_ident_list()?);
-                    self.expect_punct(Punct::RParen)?;
-                } else {
-                    modifiers.exclude.push(self.parse_ident()?);
-                }
-            } else if self.eat_kw("RENAME") {
-                if self.eat_punct(Punct::LParen) {
-                    loop {
-                        let old = self.parse_ident()?;
-                        self.expect_kw("AS")?;
-                        let new = self.parse_ident()?;
-                        modifiers.rename.push((old, new));
-                        if !self.eat_punct(Punct::Comma) {
-                            break;
-                        }
-                    }
-                    self.expect_punct(Punct::RParen)?;
-                } else {
-                    let old = self.parse_ident()?;
-                    self.expect_kw("AS")?;
-                    let new = self.parse_ident()?;
-                    modifiers.rename.push((old, new));
-                }
+        if self.eat_kw("EXCLUDE") {
+            if self.eat_punct(Punct::LParen) {
+                modifiers.exclude = self.parse_ident_list()?;
+                self.expect_punct(Punct::RParen)?;
             } else {
-                break;
+                modifiers.exclude.push(self.parse_ident()?);
             }
+        }
+        if self.eat_kw("RENAME") {
+            let grouped = self.eat_punct(Punct::LParen);
+            loop {
+                let old = self.parse_object_name()?;
+                if qualified && old.parts.len() != 1 {
+                    return Err(self.detail_error(old.span, "A qualified wildcard requires an unqualified RENAME source"));
+                }
+                self.eat_kw("AS");
+                modifiers.rename.push((old, self.parse_ident()?));
+                if !grouped || !self.eat_punct(Punct::Comma) {
+                    break;
+                }
+            }
+            if grouped {
+                self.expect_punct(Punct::RParen)?;
+            }
+        }
+        if self.is_kw("EXCLUDE") || self.is_kw("RENAME") {
+            return Err(self.detail_error(self.current().span, "Wildcard modifiers allow one EXCLUDE followed by one RENAME"));
         }
         Ok(modifiers)
     }

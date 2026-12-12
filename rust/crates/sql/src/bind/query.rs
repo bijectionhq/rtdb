@@ -881,16 +881,12 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
         }
         let mut rename_map = BTreeMap::new();
         for (old, new) in &modifiers.rename {
-            let old_name = identifier(old).normalized();
-            let new_name = identifier(new).normalized();
-            let lookup = match &qualifier_name {
-                Some(q) => vec![Identifier::quoted(q), Identifier::quoted(&old_name)],
-                None => vec![Identifier::quoted(&old_name)],
-            };
+            let mut lookup = identifiers(old);
+            if let Some(qualifier) = &qualifier_name {
+                lookup.insert(0, Identifier::quoted(qualifier));
+            }
             if let Some(id) = self.expressions.columns.wildcard_source_id(&lookup, schema)? {
-                rename_map.insert(id, new_name);
-            } else {
-                return Err(error(format!("Wildcard RENAME column not found: {old_name}")));
+                rename_map.insert(id, identifier(new).normalized());
             }
         }
         let columns = self.expressions.columns.wildcard_columns(
@@ -899,11 +895,8 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
             &excludes,
             &mut self.expressions.ids,
         )?;
-        if qualifier_name.is_some() && columns.is_empty() && modifiers.exclude.is_empty() {
-            return Err(error(format!(
-                "Table or alias not found for qualified wildcard: {}",
-                qualifier_name.as_deref().unwrap_or("")
-            )));
+        if let Some(qualifier) = &qualifier_name && columns.is_empty() {
+            return Err(error(format!("Table not found for qualified wildcard: {qualifier}")));
         }
         columns
             .into_iter()

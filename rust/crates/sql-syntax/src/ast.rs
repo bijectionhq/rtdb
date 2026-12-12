@@ -402,7 +402,7 @@ pub enum SelectItem {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct WildcardModifiers {
     pub exclude: Vec<Ident>,
-    pub rename: Vec<(Ident, Ident)>,
+    pub rename: Vec<(ObjectName, Ident)>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
