@@ -254,6 +254,7 @@ impl<'a> ListView<'a> {
     pub fn cosine_component(self, index: usize) -> Option<f64> {
         let value = match self {
             Self::Values(values) => crate::numeric::number(values.get(index)?),
+            Self::Numeric(values) if index < self.len() => values.numeric_component(index).as_f64(),
             _ => self.float_component(index),
         };
         value.filter(|value| value.is_finite())
