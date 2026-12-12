@@ -1,0 +1,12 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home.rs"
+      ],
+      "require": {
+        "E6 unacknowledged holds exclude unrecorded scoped grants": "state\\.xacts\\.unacked\\(shard\\)\\.into_iter\\(\\)\\.filter\\(\\|v\\|\\s+!state\\.xacts\\.is_scoped\\(\\*v\\)\\s+\\|\\|\\s+grants\\.contains_key\\(\\&v\\.0\\)\\)\\.collect\\(\\)"
+      }
+    }
+  ]
+}

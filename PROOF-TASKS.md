@@ -4159,3 +4159,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: R87 §2.4-X X.2 step 9, X.4, X1-D and X6″, `recovered-xact-hold`.
 - mutation-controls: treat another terminal or a later frontier as settlement, test undo at h instead of v, or substitute the physical position for the held version.
 - shell classifications: MOVED — none. LOST — none.
+
+### R87 scoped erase turn at the coordinator and allocation
+
+- status: todo
+- files: `rust/crates/shard/src/multi/writer/scoped.rs`, `rust/crates/shard/src/multi/home/{drains.rs,scoped.rs}`, `rust/crates/shard/src/multi/home.rs`, `verification/tla/{ShardScopedEraseGrant,ShardEraseTurnFIFO}.tla`
+- obligation: Prove turn-before-freeze, complete-through-freeze reads and attempt equality, TC re-evaluation at allocation, the freeze age margin, and durable Control before holds.
+  Check the stale-request and failover cases against joined plain grants and X7 endings, including release on registration.
+- maps-to: NOTE-final §2.10-E E2–E8 and E10, SHARD-v2 §5.1 K4–K8, `spec/shard.allium`.
+- mutation-controls: freeze without a turn, skip complete-through, use only a plan, omit age margin, grant the framed request on a park, advertise a hold before Control, and refuse an unknown ticket.

@@ -13,7 +13,7 @@
         "rust/crates/shard/src/multi/writer/scoped.rs"
       ],
       "require": {
-        "E.9 a client decision losing its freeze takes a new attempt": "let\\s+result\\s+=\\s+self\\.decide_scoped\\(ready,\\s+\\&scoped\\)\\.await;\\s+if\\s+remaining\\s+==\\s+0\\s+\\|\\|\\s+!matches!\\(\\&result,\\s+Err\\(error\\)\\s+if\\s+error\\.code\\s+==\\s+UNIT_ERASING\\)\\s+\\{\\s+return\\s+result;"
+        "E.9 a client decision losing its freeze takes a new attempt": "self\\.run_scoped\\(ScopedWork::Client\\(ready\\),\\s+units,\\s+plan,\\s+None\\)\\.await[\\s\\S]*?Ok\\(EraseCross::Done\\(receipt\\)\\)\\s+if\\s+refused_retry\\(\\&receipt\\)\\s+=>\\s+\\{\\}"
       }
     },
     {

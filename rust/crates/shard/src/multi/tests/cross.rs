@@ -587,3 +587,40 @@ async fn a20p_stream_waits_for_home_without_taking_a_version_and_withdraws_on_lo
     assert!(pending.version() > grant.terminal.unwrap());
     pending.commit().await.unwrap();
 }
+
+#[tokio::test]
+async fn ticketed_freeze_parks_after_reservation_growth_and_grants_joined_writes_alone() {
+    use crate::{AskEraseTurn, EraseDeferred, EraseGrant, ErasePlan, EraseTurnAnswer, EraseXactAsk};
+    use rtdb_value::unit_digest::{UnitAnchorKey, UnitDigest};
+
+    let database = Database::new();
+    let home = &database.home;
+    let c = ShardId(1);
+    let other = ShardId(2);
+    home.place(vec![quarter(0x40)], c, 1).await.unwrap();
+    home.place(vec![quarter(0x80)], other, 1).await.unwrap();
+    let units = vec![UnitAnchorKey::from_parts(0x4000000000000042, UnitDigest([3; 32]))];
+    let run = ErasePlan { coordinator: c, plan: [5; 32] };
+    let EraseTurnAnswer::Turn(turn) = home.ask_erase_turn(AskEraseTurn {
+        run, coordinator_epoch: 1, home_epoch: HOME_EPOCH, units: units.clone(),
+        places_hint: BTreeSet::new(), participants: BTreeSet::from([c]),
+    }).unwrap() else { panic!("no placement holds the coordinator"); };
+
+    let moving = home.begin_placement(Record::Shard(ShardRecord::Place {
+        places: vec![quarter(0xc0)], shard: other, epoch: 1, seat: None,
+    })).await.unwrap();
+    let write = Ask { floor: Timestamp(1_000), time: TimeReq::Observed(1_000), window: rtdb_tx::time_window::TimeWindow::OPEN, global: false };
+    let reply = home.grant_erase_xact(EraseXactAsk {
+        run, turn, units, frozen: None, xact: XactAsk {
+            shard: c, epoch: 1, home_epoch: HOME_EPOCH, globals_through: Version(0), applied_through: Version(0),
+            vector_seen: 0, ask: write, joined: vec![write], transaction: TRANSACTION, participants: BTreeSet::from([c, other]),
+            span: None, scoped: None,
+        },
+    }).await.unwrap();
+    let EraseGrant::Deferred { disposition: EraseDeferred::Current(EraseTurnAnswer::Parked(parked)), joined } = reply
+        else { panic!("the freeze meets the receiver's armed placement"); };
+    assert_eq!(parked, turn.ticket);
+    assert_eq!(joined.grants.len(), 1);
+    assert!(joined.grants[0].terminal.is_none());
+    moving.commit().await.unwrap();
+}

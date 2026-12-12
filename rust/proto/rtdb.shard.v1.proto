@@ -72,9 +72,32 @@ message XactAsk {
   // R79 S4: background turn reserved at home before entering an owner queue.
   SpanAsk span = 11;
   uint64 vector_seen = 12;
+  EraseXactTurn erase_turn = 13;
 }
 
 // R87 §2.10-E. These names describe soft state in one Home epoch.
+message EraseXactTurn {
+  EraseTurn turn = 1;
+  bytes plan = 2;
+  repeated EraseUnit units = 3;
+}
+
+message FreezeAttempt {
+  uint32 coordinator = 1;
+  uint64 epoch = 2;
+  uint64 h = 3;
+}
+
+message EraseGrantDeferred {
+  oneof state {
+    EraseTurn turn = 1;
+    EraseTicket parked = 2;
+    EraseTurn refreeze = 3;
+    Empty ask_again = 4;
+    EraseTicket grant_open = 5;
+  }
+}
+
 message EraseTicket {
   uint64 home_epoch = 1;
   uint64 seq = 2;
@@ -136,6 +159,8 @@ message ScopedAsk {
   repeated uint64 anchors = 6;
   // One R97 cell per unit digest, in the same order as units.
   repeated uint64 unit_cells = 7;
+  FreezeAttempt freeze_attempt = 8;
+  optional int64 since = 9;
 }
 
 message TimeRefusal {
@@ -247,6 +272,8 @@ message XactGrantRequest {
 message GrantReply {
   Granted granted = 1;
   rtdb.error.v1.Error error = 15;
+  // When set, granted contains the plain joined writes alone.
+  EraseGrantDeferred erase = 16;
 }
 
 message VersionRequest {

@@ -64,6 +64,7 @@ use rtdb_writer::writer::row_deadlines::{CursorFiring, GuardedElsewhere};
 use crate::claims::SHARD_CROSS_SHARD;
 use crate::{AppendTerms, Ask, FrameBatch, Granted, ScopedAsk, ShardFrame, ShardPort, XactAsk, is_definite, is_stale, late, moved, stale};
 use crate::owner::reads::{fresh::retired_below, peers::{PeerContext, PeerReads, not_running, peer_context}};
+use crate::multi::erase_turn::{EraseCross, EraseWork};
 use crate::multi::xacts::XactEnd;
 use super::entry::{Kind, Ready};
 use super::{Admitted, Planned, READMISSIONS, ShardWriter, home_only, may_gate, replies_of, row_cells, stream_record};
@@ -803,6 +804,7 @@ impl CrossWork<'_, '_> {
 
 /// How one attempt at a cross-shard transaction ended.
 enum Attempted {
+    EraseDeferred(crate::EraseDeferred),
     /// Its `Xact` committed it: its receipt.
     Committed(Receipt),
     /// Its decision appended nothing, and its `Xact` refused: the decision's answer.
@@ -952,7 +954,8 @@ impl ShardWriter {
             if work.write().and_then(|ready| ready.transact.span_grant()).is_some() {
                 participants.extend(super::custody_owners(self.head().meta.shard_placement()));
             }
-            match self.cross_attempt(work, &participants, &mut alone).await {
+            match self.cross_attempt(work, &participants, &mut alone, None).await {
+                Ok(Attempted::EraseDeferred(_)) => unreachable!("ordinary grants carry no erase turn"),
                 Ok(Attempted::Committed(receipt)) => return Ok(receipt),
                 Ok(Attempted::Answered(reply)) => return reply,
                 // SHARD-v2 §5.1 K10: decided over a write withdrawn at the append; decided again, under the mask read again.
@@ -993,6 +996,31 @@ impl ShardWriter {
         }
     }
 
+    pub(super) async fn transact_erase_cross(
+        &mut self, work: CrossWork<'_, '_>, participants: BTreeSet<ShardId>, erase: EraseWork<'_>,
+    ) -> Result<EraseCross> {
+        self.hold_family().await?;
+        if let Some(ready) = work.write() {
+            self.hold_quota_for([&*ready.transact]).await?;
+        }
+        let mut alone = Joined { writes: &[], replies: Vec::new() };
+        match self.cross_attempt(work, &participants, &mut alone, Some(erase)).await {
+            Ok(Attempted::Committed(receipt)) => Ok(EraseCross::Done(receipt)),
+            Ok(Attempted::Answered(reply)) => reply.map(EraseCross::Done),
+            Ok(Attempted::EraseDeferred(deferred)) => Ok(EraseCross::Deferred(deferred)),
+            Ok(Attempted::Missed(parties)) => Ok(EraseCross::Replan(parties)),
+            Ok(Attempted::Withdrawn) => Ok(EraseCross::Replan(BTreeSet::new())),
+            Err(error) => {
+                self.pipeline.withdraw();
+                self.uncertain |= !is_definite(&error)
+                    && !crate::is_moved(&error)
+                    && error.code != rtdb_fold_persisted::errors::UNIT_ERASING
+                    && error.code != crate::errors::PLACE_DRAINING;
+                Err(error)
+            }
+        }
+    }
+
     /// Runs `ready`, a cross-shard transaction, and the writes `neighbours` queued ahead of it, and answers each in order
     /// (SHARD-v2 §4 X4, R56). The writes share the transaction's grant and its append ([`Joined`]); a refusal stays per
     /// request. Where they cannot share it (none queued, a write that may gate, an unsettled outcome, a transaction that
@@ -1026,7 +1054,8 @@ impl ShardWriter {
             return replies;
         }
         let mut joined = Joined { writes: neighbours, replies: Vec::new() };
-        match self.cross_attempt(CrossWork::Write(ready), &participants, &mut joined).await {
+        match self.cross_attempt(CrossWork::Write(ready), &participants, &mut joined, None).await {
+            Ok(Attempted::EraseDeferred(_)) => unreachable!("ordinary grants carry no erase turn"),
             Ok(Attempted::Committed(receipt)) => {
                 joined.replies.push(Ok(receipt));
                 joined.replies
@@ -1172,7 +1201,9 @@ impl ShardWriter {
         Ok(guarded)
     }
 
-    async fn cross_attempt(&mut self, work: CrossWork<'_, '_>, participants: &BTreeSet<ShardId>, joined: &mut Joined<'_, '_>) -> Result<Attempted> {
+    async fn cross_attempt(
+        &mut self, work: CrossWork<'_, '_>, participants: &BTreeSet<ShardId>, joined: &mut Joined<'_, '_>, erase: Option<EraseWork<'_>>,
+    ) -> Result<Attempted> {
         self.settle().await?;
         // The family mask this attempt's decisions read: the fold set the append checks against (SHARD-v2 §5.1 K9).
         let decided_under = Arc::clone(&self.erasures);
@@ -1200,7 +1231,7 @@ impl ShardWriter {
         let transaction = work.transaction()?;
         let _requested = self.progress.request();
         let ask = work.ask(floor);
-        let granted = self.port.grant_xact(XactAsk {
+        let request = XactAsk {
             vector_seen: 0,
             shard: self.shard, epoch: self.epoch, home_epoch: self.home_epoch, globals_through: self.globals_through,
             applied_through: Version(self.pipeline.durable().cut().basis.position()), ask,
@@ -1208,7 +1239,21 @@ impl ShardWriter {
             transaction, participants: participants.clone(),
             scoped: work.scoped().cloned(),
             span: work.write().and_then(|ready| ready.transact.span_grant()),
-        }).await?;
+        };
+        let granted = if let Some(erase) = erase {
+            match self.port.grant_erase_xact(crate::EraseXactAsk {
+                xact: request, run: erase.run, turn: erase.turn, units: erase.units.to_vec(), frozen: erase.frozen,
+            }).await? {
+                crate::EraseGrant::Framed(granted) => granted,
+                crate::EraseGrant::Deferred { disposition, joined: plain } => {
+                    debug_assert!(joined.writes.is_empty() && plain.grants.is_empty(), "erase neighbours are sent as their own batch");
+                    self.take_granted(&plain).await?;
+                    return Ok(Attempted::EraseDeferred(disposition));
+                }
+            }
+        } else {
+            self.port.grant_xact(request).await?
+        };
         // Every exit from here appends a `Refuse` where it does not commit (X3): a participant stays held until its copy
         // lands.
         if let Err(error) = self.take_granted(&granted).await {

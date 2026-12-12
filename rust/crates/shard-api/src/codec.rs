@@ -12,7 +12,7 @@ use rtdb_tx::{system_time::{TimeReq, TimeRefusal}, time_window::{TimeWindow, Win
 use rtdb_value::{coord::{Version, WriterEpoch}, error::{Anomaly, ReservationLimit, ReservationStock, ReservationStockExhaustion, Result}, timestamp::Timestamp};
 use rtdb_wire::shard::v1 as pb;
 use rtdb_shard::{
-    AskEraseTurn, AwaitEraseTurn, ErasePlan, EraseTicket, EraseTurn, EraseTurnAnswer,
+    AskEraseTurn, AwaitEraseTurn, EraseDeferred, EraseGrant, ErasePlan, EraseTicket, EraseTurn, EraseTurnAnswer, EraseXactAsk, FrozenErase,
     reservation::{AfterConflict, Check, Footprint, Grant, InvalidDescriptor, Refusal, Requirement, Rival, Standing, Ticket, Turn},
     AppendTerms, Ask, BatchGranted, Report, ReserveAsk, SubmitAnswer, TurnCheckAsk, CommittedFrame, FenceGrant, Forwarded, FrameBatch, GlobalRecord, GrantAsk, Granted, Owing, ReadLeaseGrant, Registration, ShardFrame,
     ShardGrant, ShardRoot, StagingWork, StreamRound, XactAsk, XactEnd, DueTarget, JobsReport, OwedScope, ScopeJobDue,
@@ -129,6 +129,7 @@ pub fn xact_ask(ask_: &XactAsk) -> pb::XactAsk {
         transaction: ask_.transaction.to_vec(),
         participants: ask_.participants.iter().map(|shard| shard.0).collect(),
         scoped: ask_.scoped.as_ref().map(scoped_ask),
+        erase_turn: None,
         span: ask_.span.map(|grant| pb::SpanAsk { principal: grant.principal.to_vec(), ticket: grant.ticket }),
     }
 }
@@ -146,6 +147,7 @@ fn scoped_ask(scoped: &rtdb_shard::ScopedAsk) -> pb::ScopedAsk {
         }).collect(),
         anchors: scoped.scope.units.iter().map(|unit| unit.cell_number()).collect::<BTreeSet<_>>().into_iter().collect(),
         unit_cells: scoped.scope.units.iter().map(|unit| unit.cell_number()).collect(),
+        freeze_attempt: None, since: None,
     }
 }
 
@@ -287,6 +289,93 @@ pub fn erase_turn_answer_from(reply: pb::EraseTurnReply) -> Result<EraseTurnAnsw
         State::Parked(ticket) => EraseTurnAnswer::Parked(erase_ticket_from(ticket)?),
         State::Granted(ticket) => EraseTurnAnswer::Granted(erase_ticket_from(ticket)?),
         State::AskAgain(_) => EraseTurnAnswer::AskAgain,
+    })
+}
+
+fn erase_turn(turn: EraseTurn) -> pb::EraseTurn {
+    pb::EraseTurn { ticket: Some(erase_ticket(turn.ticket)), k: turn.k }
+}
+
+fn erase_turn_from(wire: pb::EraseTurn) -> Result<EraseTurn> {
+    if wire.k == 0 { return Err(malformed("turn number")); }
+    let ticket = erase_ticket_from(wire.ticket.ok_or_else(|| malformed("erase ticket"))?)?;
+    Ok(EraseTurn { ticket, k: wire.k })
+}
+
+pub fn erase_xact_ask(ask: &EraseXactAsk) -> pb::XactAsk {
+    let mut wire = xact_ask(&ask.xact);
+    wire.erase_turn = Some(pb::EraseXactTurn {
+        turn: Some(erase_turn(ask.turn)), plan: ask.run.plan.to_vec(),
+        units: ask.units.iter().map(|unit| pb::EraseUnit { digest: unit.digest().0.to_vec(), cell: unit.cell_number() }).collect(),
+    });
+    if let (Some(scope), Some(frozen)) = (&mut wire.scoped, ask.frozen) {
+        scope.freeze_attempt = Some(pb::FreezeAttempt {
+            coordinator: frozen.attempt.coordinator.0, epoch: frozen.attempt.epoch, h: frozen.attempt.h,
+        });
+        scope.since = Some(frozen.since.0);
+    }
+    wire
+}
+
+pub fn erase_xact_ask_from(wire: &pb::XactAsk) -> Result<EraseXactAsk> {
+    use rtdb_fold_persisted::history::FreezeAttempt;
+    use rtdb_value::unit_digest::{UnitAnchorKey, UnitDigest};
+    let auth = wire.erase_turn.as_ref().ok_or_else(|| malformed("erase turn"))?;
+    let turn = erase_turn_from(auth.turn.clone().ok_or_else(|| malformed("erase turn"))?)?;
+    let frozen = wire.scoped.as_ref().map(|scope| {
+        let attempt = scope.freeze_attempt.as_ref().ok_or_else(|| malformed("freeze attempt"))?;
+        let since = scope.since.ok_or_else(|| malformed("freeze time"))?;
+        Ok::<_, Anomaly>(FrozenErase {
+            attempt: FreezeAttempt { coordinator: ShardId(attempt.coordinator), epoch: attempt.epoch, h: attempt.h },
+            since: Timestamp(since),
+        })
+    }).transpose()?;
+    Ok(EraseXactAsk {
+        xact: xact_ask_from(wire)?, run: erase_plan(wire.shard, &auth.plan)?, turn, frozen,
+        units: auth.units.iter().map(|unit| {
+            let digest: [u8; 32] = unit.digest.as_slice().try_into().map_err(|_| malformed("erase unit digest"))?;
+            Ok(UnitAnchorKey::from_parts(unit.cell, UnitDigest(digest)))
+        }).collect::<Result<_>>()?,
+    })
+}
+
+pub fn erase_grant(reply: Option<EraseGrant>) -> Result<pb::GrantReply> {
+    use pb::erase_grant_deferred::State;
+    match reply {
+        None => Ok(pb::GrantReply::default()),
+        Some(EraseGrant::Framed(frames)) => Ok(pb::GrantReply { granted: Some(granted(&frames)?), ..pb::GrantReply::default() }),
+        Some(EraseGrant::Deferred { disposition, joined }) => {
+            let state = match disposition {
+                EraseDeferred::Current(EraseTurnAnswer::Turn(turn)) => State::Turn(erase_turn(turn)),
+                EraseDeferred::Current(EraseTurnAnswer::Parked(ticket)) => State::Parked(erase_ticket(ticket)),
+                EraseDeferred::Refreeze(turn) => State::Refreeze(erase_turn(turn)),
+                EraseDeferred::Current(EraseTurnAnswer::AskAgain) => State::AskAgain(pb::Empty {}),
+                EraseDeferred::Current(EraseTurnAnswer::Granted(ticket)) => State::GrantOpen(erase_ticket(ticket)),
+            };
+            Ok(pb::GrantReply {
+                granted: Some(granted(&joined)?), erase: Some(pb::EraseGrantDeferred { state: Some(state) }), error: None,
+            })
+        }
+    }
+}
+
+pub fn erase_grant_from(wire: pb::GrantReply) -> Result<Option<EraseGrant>> {
+    use pb::erase_grant_deferred::State;
+    let frames = wire.granted.as_ref().map(granted_from).transpose()?;
+    Ok(match (wire.erase, frames) {
+        (None, None) => None,
+        (None, Some(frames)) => Some(EraseGrant::Framed(frames)),
+        (Some(deferred), Some(joined)) => {
+            let disposition = match deferred.state.ok_or_else(|| malformed("deferred erase grant"))? {
+                State::Turn(turn) => EraseDeferred::Current(EraseTurnAnswer::Turn(erase_turn_from(turn)?)),
+                State::Parked(ticket) => EraseDeferred::Current(EraseTurnAnswer::Parked(erase_ticket_from(ticket)?)),
+                State::Refreeze(turn) => EraseDeferred::Refreeze(erase_turn_from(turn)?),
+                State::AskAgain(_) => EraseDeferred::Current(EraseTurnAnswer::AskAgain),
+                State::GrantOpen(ticket) => EraseDeferred::Current(EraseTurnAnswer::Granted(erase_ticket_from(ticket)?)),
+            };
+            Some(EraseGrant::Deferred { disposition, joined })
+        }
+        (Some(_), None) => return Err(malformed("joined erase grant")),
     })
 }
 

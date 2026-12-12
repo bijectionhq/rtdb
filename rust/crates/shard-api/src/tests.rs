@@ -592,3 +592,15 @@ fn scoped_erase_soft_turn_messages_round_trip() {
         assert_eq!(codec::erase_turn_answer_from(codec::erase_turn_answer(answer)).unwrap(), answer);
     }
 }
+
+#[test]
+fn scoped_erase_refreeze_reply_preserves_plain_joined_grants() {
+    use rtdb_shard::{EraseDeferred, EraseGrant, EraseTicket, EraseTurn, Granted};
+
+    let turn = EraseTurn { ticket: EraseTicket { home_epoch: WriterEpoch(8), seq: 4 }, k: 3 };
+    let reply = EraseGrant::Deferred {
+        disposition: EraseDeferred::Refreeze(turn),
+        joined: Granted { grants: Vec::new(), globals: Vec::new(), stream: Vec::new(), erased_through: Some(Version(17)), vector: None },
+    };
+    assert_eq!(codec::erase_grant_from(codec::erase_grant(Some(reply.clone())).unwrap()).unwrap(), Some(reply));
+}

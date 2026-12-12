@@ -181,6 +181,10 @@ pub trait CoordinationPort: OwnerPort {
         Err(Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED, "This port certifies no cut"))
     }
 
+    async fn grant_erase_xact(&self, _ask: crate::EraseXactAsk) -> Result<crate::EraseGrant> {
+        Err(Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED, "This port holds no scoped-erase tickets"))
+    }
+
     async fn ask_erase_turn(&self, _ask: crate::AskEraseTurn) -> Result<crate::EraseTurnAnswer> {
         Err(Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED, "This port holds no scoped-erase tickets"))
     }

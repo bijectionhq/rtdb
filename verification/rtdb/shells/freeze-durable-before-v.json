@@ -1,0 +1,20 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/writer/scoped.rs"
+      ],
+      "require": {
+        "E2 the coordinator obtains a turn before it freezes": "let\\s+turn\\s+=\\s+match\\s+self\\.take_erase_turn\\(\\&work,\\s+units,\\s+run,\\s+resolves,\\s+ticket,\\s+\\&extra\\)\\.await\\s+\\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/writer/scoped.rs"
+      ],
+      "require": {
+        "E2 the snapshot reads every anchor owner through the durable freeze": "let\\s+places\\s+=\\s+self\\.family_of\\(units,\\s+Version\\(frozen\\.basis\\.position\\(\\)\\)\\)\\.await\\?;"
+      }
+    }
+  ]
+}

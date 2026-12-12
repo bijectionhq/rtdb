@@ -1,0 +1,28 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home.rs"
+      ],
+      "require": {
+        "E4 Home parks or refreezes a ticket before it takes its framed grant": "Some\\(EraseDeferred::Refreeze\\(erase\\.turn\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home/scoped.rs"
+      ],
+      "require": {
+        "E4 allocation checks the freeze age with the keeper margin": "since\\.0\\.saturating_add\\(freeze_window\\)\\.saturating_sub\\(append_and_hold\\)\\.saturating_sub\\(skew\\)\\s+>\\s+lo\\.0"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home.rs"
+      ],
+      "require": {
+        "E4 deferred outcomes take only the joined plain requests": "self\\.take\\(\\&mut\\s+state,\\s+seat,\\s+gate,\\s+\\&request\\[\\.\\.ask\\.joined\\.len\\(\\)\\],\\s+true,\\s+\\&\\[\\]\\)"
+      }
+    }
+  ]
+}

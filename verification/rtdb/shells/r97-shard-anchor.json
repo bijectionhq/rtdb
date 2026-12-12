@@ -94,7 +94,7 @@
         "rust/crates/shard/src/multi/writer/scoped.rs"
       ],
       "require": {
-        "R97 a derived erase freezes the issuer ledger bindings (K12)": "let\\s+units:\\s+Vec<_>\\s+=\\s+resolution\\.erase\\.anchor_keys\\(\\)\\?\\.collect\\(\\);\\s+let\\s+resolves\\s+=\\s+Some\\(\\(resolution\\.erase\\.issuer,\\s+resolution\\.erase\\.position\\)\\);\\s+let\\s+plan\\s+=\\s+scoped_plan\\(\\&key\\.key\\);\\s+let\\s+kernel\\s+=\\s+Request::Resolve\\(resolution\\.clone\\(\\)\\);\\s+for\\s+remaining\\s+in\\s+\\(0\\.\\.ERASE_ATTEMPTS\\)\\.rev\\(\\)\\s+\\{\\s+let\\s+scoped\\s+=\\s+self\\.freeze_family\\(\\&units,\\s+plan,\\s+resolves\\)\\.await\\?;"
+        "R97 a derived erase freezes the issuer ledger bindings (K12)": "let\\s+units\\s+=\\s+resolution\\.erase\\.anchor_keys\\(\\)\\?\\.collect\\(\\);\\s+let\\s+resolves\\s+=\\s+Some\\(\\(resolution\\.erase\\.issuer,\\s+resolution\\.erase\\.position\\)\\);\\s+let\\s+kernel\\s+=\\s+Request::Resolve\\(resolution\\.clone\\(\\)\\);\\s+self\\.run_scoped\\(ScopedWork::Derived\\(\\&kernel\\),\\s+units,\\s+scoped_plan\\(\\&key\\.key\\),\\s+resolves\\)\\.await"
       }
     },
     {

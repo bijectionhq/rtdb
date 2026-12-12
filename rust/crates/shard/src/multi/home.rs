@@ -1766,6 +1766,32 @@ impl Home {
     /// each predicted participant is held until it acknowledges, and anything it is granted above `v` waits for its
     /// copy. `own` as for [`Home::grant_for`].
     pub(crate) async fn grant_xact_for(&self, ask: XactAsk, own: bool) -> Result<Option<Granted>> {
+        match self.grant_xact_progress(ask, own, None).await? {
+            Some(crate::EraseGrant::Framed(granted)) => Ok(Some(granted)),
+            None => Ok(None),
+            Some(crate::EraseGrant::Deferred { .. }) => unreachable!("an ordinary Xact names no erase turn"),
+        }
+    }
+
+    pub(crate) async fn grant_erase_xact_for(&self, ask: crate::EraseXactAsk, own: bool) -> Result<Option<crate::EraseGrant>> {
+        self.grant_xact_progress(ask.xact.clone(), own, Some(ask)).await
+    }
+
+    async fn grant_xact_progress(
+        &self, ask: XactAsk, own: bool, erase: Option<crate::EraseXactAsk>,
+    ) -> Result<Option<crate::EraseGrant>> {
+        use crate::{EraseDeferred, EraseGrant, EraseTurnAnswer};
+        if let Some(erase) = &erase {
+            if erase.run.coordinator != ask.shard || ask.span.is_some() || erase.units.is_empty()
+                || erase.frozen.is_some() != ask.scoped.is_some()
+                || ask.scoped.as_ref().is_some_and(|scope| scope.scope.plan != erase.run.plan || scope.scope.units != erase.units)
+                || erase.frozen.is_some_and(|frozen| (frozen.attempt.coordinator, frozen.attempt.epoch) != (ask.shard, ask.epoch))
+            {
+                return Err(Anomaly::from_code(crate::errors::TOPOLOGY_INVALID, "A ticketed Xact must name its own coordinator, plan and units"));
+            }
+        } else if ask.scoped.is_some() {
+            return Err(Anomaly::from_code(crate::errors::TOPOLOGY_INVALID, "A scoped erase needs a Home turn"));
+        }
         // R79 §3.1: a cross-shard transaction names owners other than home, so the tenure opens before it.
         self.open_tenure(true).await?;
         let fallback = ask.joined.iter().map(|joined| joined.floor).chain([ask.ask.floor]).max().unwrap_or(ask.ask.floor);
@@ -1779,6 +1805,11 @@ impl Home {
         }).chain([GrantRequest { floor: floored(ask.ask.floor), time: ask.ask.time, window: ask.ask.window, slots: Slots::Framed }]).collect();
         let mut committed = self.globals_committed.subscribe();
         loop {
+            let (allocation_lo, allocation_hi) = if erase.is_some() {
+                self.log.commit_window(fallback).await?
+            } else {
+                (witnessed_lo, witnessed)
+            };
             let (granted, kick) = 'step: {
                 let mut state = self.lock();
                 if !Self::current(&state, &state.meta, ask.shard, ask.epoch, ask.home_epoch) {
@@ -1818,18 +1849,7 @@ impl Home {
                 if state.registry.holds() {
                     break 'step (None, false);
                 }
-                // SHARD-v2 §5.1 K5: a scoped erase waits while a topology request is draining or armed, holding every owner of its family's
-                // places and anchors at home's placement map: a coordinator whose map missed one is refused, catches up and
-                // asks again.
-                if let Some(scoped) = &ask.scoped {
-                    if state.drains.any_draining_or_armed() {
-                        break 'step (None, false);
-                    }
-                    if !scoped_owners(state.meta.shard_placement(), scoped).is_subset(&ask.participants) {
-                        return Err(stale("A scoped erase's participants miss an owner of its family or its anchors"));
-                    }
-                }
-                if state.drains.blocks_xact(&ask.participants) {
+                if erase.is_none() && state.drains.blocks_xact(&ask.participants) {
                     return Err(Anomaly::from_code(crate::errors::PLACE_DRAINING, "A placement drain holds a copy participant"));
                 }
                 // SHARD-v2 R60 §1 F1: the transaction's versions name every participant, each held within its issued bound.
@@ -1840,8 +1860,65 @@ impl Home {
                     GlobalGate::Shard { uncommitted: state.armed.oldest_for(ask.shard) }
                 };
                 let held = state.xacts.holds(ask.shard);
-                if !held && !state.armed.gates(ask.shard) {
+                let disposition = if let Some(erase) = &erase {
+                    state.refresh_erase_turns();
+                    let placement = state.meta.shard_placement().clone();
+                    let now = tokio::time::Instant::now();
+                    let places = ask.scoped.as_ref().map(|scoped| &scoped.places);
+                    let mut answer = state.drains.check_erase(crate::AwaitEraseTurn {
+                        run: erase.run, coordinator_epoch: ask.epoch, ticket: erase.turn.ticket, k_seen: Some(erase.turn.k),
+                    }, &ask.participants, places, &placement, now);
+                    if answer == EraseTurnAnswer::AskAgain {
+                        answer = state.drains.ask_erase(crate::AskEraseTurn {
+                            run: erase.run, coordinator_epoch: ask.epoch, home_epoch, units: erase.units.clone(),
+                            places_hint: places.cloned().unwrap_or_default(), participants: ask.participants.clone(),
+                        }, &placement, now);
+                        Some(EraseDeferred::Current(answer))
+                    } else if answer != EraseTurnAnswer::Turn(erase.turn) {
+                        Some(EraseDeferred::Current(answer))
+                    } else if ask.scoped.as_ref().map_or_else(
+                        || erase.units.iter().any(|unit| !ask.participants.contains(&placement.owner(unit.cell()).shard)),
+                        |scoped| !scoped_owners(&placement, scoped).is_subset(&ask.participants),
+                    ) {
+                        Some(EraseDeferred::Current(answer))
+                    } else if erase.frozen.is_some_and(|frozen| {
+                        !scoped::freeze_young(frozen.since, allocation_lo, allocation_hi)
+                    }) {
+                        Some(EraseDeferred::Refreeze(erase.turn))
+                    } else {
+                        None
+                    }
+                } else {
+                    None
+                };
+                if (!held && !state.armed.gates(ask.shard)) || (disposition.is_some() && ask.joined.is_empty()) {
                     let seat = Seat { shard: ask.shard, epoch: ask.epoch };
+                    if let Some(disposition) = disposition {
+                        // R56/M3: a deferred erase still grants its joined writes as a contiguous plain batch.
+                        let grants = if ask.joined.is_empty() {
+                            Vec::new()
+                        } else {
+                            match self.take(&mut state, seat, gate, &request[..ask.joined.len()], true, &[]) {
+                                Ok(grants) => grants,
+                                Err(error) if own::is_lease_due(&error) => break 'step (None, false),
+                                Err(error) => return Err(error),
+                            }
+                        };
+                        let globals = state.globals.iter().filter(|global| global.version > ask.globals_through).cloned().collect();
+                        let stream = pushed_frames(&state, ask.shard, ask.applied_through);
+                        let commit_ts = allocation_hi.max(state.commit_ts);
+                        state.commit_ts = commit_ts;
+                        let joined = Granted {
+                            grants: grants.into_iter().map(|grant| ShardGrant {
+                                version: grant.version, terminal: grant.terminal, time: grant.time, fit: grant.fit,
+                                commit_ts, witnessed_lo: allocation_lo, shard: grant.shard, epoch: grant.epoch, home_epoch,
+                                fence_enrollment: state.fences.grant(),
+                            }).collect(),
+                            globals, stream, erased_through: state.erased_through, vector: None,
+                        };
+                        self.globals_committed.send_modify(|count| *count = count.wrapping_add(1));
+                        return Ok(Some(EraseGrant::Deferred { disposition, joined }));
+                    }
                     let taken = match self.take(&mut state, seat, gate, &request, true, &participants) {
                         Ok(grants) => grants,
                         // V7: the lease is being renewed; its landing wakes the wait below.
@@ -1860,6 +1937,7 @@ impl Home {
                         Some(scoped) => state.xacts.open_scoped(
                             grant.version, ask.transaction, ask.shard, ask.epoch, ask.participants.clone(), acked, scoped.scope.clone(),
                         ),
+                        None if erase.is_some() => state.xacts.open_freeze(grant.version, ask.transaction, ask.shard, ask.epoch, ask.participants.clone(), acked),
                         None => state.xacts.open(grant.version, ask.transaction, ask.shard, ask.epoch, ask.participants.clone(), acked),
                     };
                     if let Err(error) = opened {
@@ -1873,6 +1951,9 @@ impl Home {
                         }
                         return Err(error);
                     }
+                    if let Some(erase) = &erase && erase.frozen.is_some() {
+                        state.drains.grant_erase(erase.run, grant.version);
+                    }
                     for &participant in &ask.participants {
                         state.grant_bounds.note(participant, grant.version);
                     }
@@ -1882,12 +1963,12 @@ impl Home {
                     let globals = state.globals.iter().filter(|global| global.version > ask.globals_through).cloned().collect();
                     let stream = pushed_frames(&state, ask.shard, ask.applied_through);
                     let lead = self.queue_due(&mut state) && !std::mem::replace(&mut state.appending, true);
-                    let commit_ts = witnessed.max(state.commit_ts);
+                    let commit_ts = allocation_hi.max(state.commit_ts);
                     state.commit_ts = commit_ts;
                     let granted = Granted {
                         grants: taken.iter().map(|grant| ShardGrant {
                             version: grant.version, terminal: grant.terminal, time: grant.time, fit: grant.fit,
-                            commit_ts, witnessed_lo, shard: grant.shard, epoch: grant.epoch, home_epoch,
+                            commit_ts, witnessed_lo: allocation_lo, shard: grant.shard, epoch: grant.epoch, home_epoch,
                             fence_enrollment: state.fences.grant(),
                         }).collect(),
                         globals, stream, erased_through: state.erased_through, vector: None,
@@ -1922,7 +2003,7 @@ impl Home {
                 }
                 // X1: each participant that writes its own log is sent its hold; its lane delivers it at once.
                 self.pushed.send_modify(|count| *count = count.wrapping_add(1));
-                return Ok(Some(granted));
+                return Ok(Some(EraseGrant::Framed(granted)));
             }
             if kick {
                 continue;
@@ -2163,6 +2244,10 @@ impl ShardPort for Home {
     /// Rewinds home's own custody root to its exact checkpoint at `cut` (SHARD-v2 R73 at N > 1, R60 §4).
     async fn restore_reactions(&self, cut: Version, cap: Timestamp, marker: Version, shard: ShardId) -> Result<()> {
         self.log.restore_reactions(cut, cap, marker, shard).await
+    }
+
+    async fn grant_erase_xact(&self, ask: crate::EraseXactAsk) -> Result<crate::EraseGrant> {
+        self.grant_erase_xact_for(ask, false).await?.ok_or_else(|| stale("Home owes work before the erase grant"))
     }
 
     async fn ask_erase_turn(&self, ask: crate::AskEraseTurn) -> Result<crate::EraseTurnAnswer> {

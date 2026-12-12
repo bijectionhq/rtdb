@@ -75,7 +75,7 @@
         "rust/crates/shard/src/multi/writer/scoped.rs"
       ],
       "require": {
-        "a scoped erase freezes its units' anchors under its plan before it reads its family or asks its grant (SHARD-v2 §5.1 K4)": "let\\s+frozen\\s+=\\s+self\\.commit_anchors\\(AnchorCommit::Freeze\\s+\\{\\s+plan,\\s+attempt,\\s+units:\\s+units\\.to_vec\\(\\)\\s+\\}\\)\\.await\\?;\\s+self\\.catch_up\\(\\)\\.await\\?;\\s+let\\s+places\\s+=\\s+self\\.family_of\\(units,\\s+Version\\(frozen\\.basis\\.position\\(\\)\\)\\)\\.await\\?;"
+        "a scoped erase freezes its units' anchors under its plan before it reads its family or asks its grant (SHARD-v2 §5.1 K4)": "let\\s+kernel\\s+=\\s+Request::Anchors\\(AnchorCommit::Freeze\\s+\\{\\s+plan:\\s+run\\.plan,\\s+attempt,\\s+units:\\s+units\\.to_vec\\(\\)\\s+\\}\\);\\s+let\\s+frozen\\s+=\\s+match\\s+self\\.transact_erase_cross\\([\\s\\S]*?let\\s+places\\s+=\\s+self\\.family_of\\(units,\\s+Version\\(frozen\\.basis\\.position\\(\\)\\)\\)\\.await\\?;"
       }
     },
     {
@@ -84,7 +84,7 @@
       ],
       "require": {
         "a ScopedGrant is durable before any hold is sent or the grant answered, and a grant it cannot make durable is voided (SHARD-v2 §5.1 K5)": "if\\s*let\\s*Err\\(error\\)\\s*=\\s*home\\.write_scoped_grant\\(v,\\s*ask\\.shard,\\s*\\&ask\\.participants,\\s*\\&scoped\\.scope\\)\\.await\\s*\\{\\s*home\\.lock\\(\\)\\.xacts\\.void\\(v\\);",
-        "a scoped grant holds every owner of the family's places and anchors and checks live placement drains (K5, R87 A20-P)": "if\\s*state\\.drains\\.any_draining_or_armed\\(\\)\\s*\\{\\s*break\\s*'step\\s*\\(None,\\s*false\\);\\s*\\}\\s*if\\s*!scoped_owners\\(state\\.meta\\.shard_placement\\(\\),\\s*scoped\\)\\.is_subset\\(\\&ask\\.participants\\)\\s*\\{"
+        "a scoped grant holds every owner of the family's places and anchors and checks live placement drains (K5, R87 A20-P)": "let\\s+mut\\s+answer\\s+=\\s+state\\.drains\\.check_erase\\([\\s\\S]*?\\|scoped\\|\\s+!scoped_owners\\(\\&placement,\\s+scoped\\)\\.is_subset\\(\\&ask\\.participants\\),"
       }
     },
     {
@@ -293,7 +293,7 @@
         "rust/crates/shard/src/multi/writer/scoped.rs"
       ],
       "require": {
-        "a coordinator arms the clear of each freeze at the owner of the anchor it freezes, before it decides the freeze (SHARD-v2 §5.1 K4, R56)": "self\\.arm_freeze_clears\\(units\\)\\.await\\?;\\s+let\\s+frozen\\s+=\\s+self\\.commit_anchors\\(AnchorCommit::Freeze\\s+\\{\\s+plan,\\s+attempt,\\s+units:\\s+units\\.to_vec\\(\\)\\s+\\}\\)\\.await\\?;"
+        "a coordinator arms the clear of each freeze at the owner of the anchor it freezes, before it decides the freeze (SHARD-v2 §5.1 K4, R56)": "self\\.arm_freeze_clears\\(units\\)\\.await\\?;\\s+let\\s+planned\\s+=\\s+self\\.family\\.mark\\(\\);\\s+let\\s+kernel\\s+=\\s+Request::Anchors\\(AnchorCommit::Freeze\\s+\\{\\s+plan:\\s+run\\.plan,\\s+attempt,\\s+units:\\s+units\\.to_vec\\(\\)\\s+\\}\\);"
       }
     },
     {

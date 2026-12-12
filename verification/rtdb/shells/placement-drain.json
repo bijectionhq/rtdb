@@ -29,7 +29,7 @@
         "rust/crates/shard/src/multi/home.rs"
       ],
       "require": {
-        "A20-P ticketless Xacts are refused when a copy party meets a live drain": "if\\s+state\\.drains\\.blocks_xact\\(\\&ask\\.participants\\)\\s+\\{\\s+return\\s+Err\\(Anomaly::from_code\\(crate::errors::PLACE_DRAINING,"
+        "A20-P ticketless Xacts are refused when a copy party meets a live drain": "if\\s+erase\\.is_none\\(\\)\\s+\\&\\&\\s+state\\.drains\\.blocks_xact\\(\\&ask\\.participants\\)\\s+\\{\\s+return\\s+Err\\(Anomaly::from_code\\(crate::errors::PLACE_DRAINING,"
       }
     },
     {

@@ -145,3 +145,26 @@ impl Home {
     /// The grant's mark home holds now (SHARD-v2 §5.1 K9).
     pub fn erased_through(&self) -> Option<Version> { self.lock().erased_through }
 }
+
+/// The youngest admissible freeze must leave room for a Control append and a hold round.
+/// The width of this keeper window covers uncertainty between its witnesses.
+pub(super) fn freeze_young(since: rtdb_value::timestamp::Timestamp, lo: rtdb_value::timestamp::Timestamp, hi: rtdb_value::timestamp::Timestamp) -> bool {
+    let append_and_hold = i64::try_from((super::MARK_BACKSTOP * 2).as_micros()).expect("two append rounds fit in micros");
+    let skew = hi.0.saturating_sub(lo.0);
+    let freeze_window = i64::try_from(crate::owner::writer::SLOT_WINDOW_MAX.as_micros()).expect("X8 fits in micros");
+    since.0.saturating_add(freeze_window).saturating_sub(append_and_hold).saturating_sub(skew) > lo.0
+}
+
+#[cfg(test)]
+#[test]
+fn scoped_freeze_requires_a_full_append_and_hold_margin() {
+    use rtdb_value::timestamp::Timestamp;
+
+    let since = Timestamp(1_000_000);
+    let margin = i64::try_from((super::MARK_BACKSTOP * 2).as_micros()).unwrap();
+    let x8 = i64::try_from(crate::owner::writer::SLOT_WINDOW_MAX.as_micros()).unwrap();
+    let last = since.0 + x8 - margin - 10;
+    assert!(freeze_young(since, Timestamp(last - 1), Timestamp(last + 9)));
+    assert!(!freeze_young(since, Timestamp(last), Timestamp(last + 10)));
+    assert!(!freeze_young(since, Timestamp(last - 1), Timestamp(last + 10)));
+}

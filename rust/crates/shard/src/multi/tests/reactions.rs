@@ -363,6 +363,14 @@ impl crate::OwnerPort for CustodyReads {
 
 #[async_trait::async_trait]
 impl ShardPort for CustodyReads {
+    async fn ask_erase_turn(&self, ask: crate::AskEraseTurn) -> Result<crate::EraseTurnAnswer> { self.inner.ask_erase_turn(ask).await }
+    async fn await_erase_turn(&self, ask: crate::AwaitEraseTurn) -> Result<crate::EraseTurnAnswer> { self.inner.await_erase_turn(ask).await }
+    async fn withdraw_erase_turn(&self, ask: crate::AwaitEraseTurn) -> Result<()> { self.inner.withdraw_erase_turn(ask).await }
+
+    async fn grant_erase_xact(&self, ask: crate::EraseXactAsk) -> Result<crate::EraseGrant> {
+        self.inner.grant_erase_xact(ask).await
+    }
+
 
     async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool> { self.inner.completeness(shard, through).await }
 

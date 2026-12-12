@@ -16,7 +16,7 @@ use rtdb_format::log_record::shard::ShardId;
 use rtdb_value::{coord::{Version, WriterEpoch}, error::{Anomaly, Result}, timestamp::Timestamp};
 use rtdb_wire::{error_codec::decode_anomaly, shard::v1 as pb};
 use rtdb_shard::{
-    AskEraseTurn, AwaitEraseTurn, EraseTurnAnswer,
+    AskEraseTurn, AwaitEraseTurn, EraseGrant, EraseTurnAnswer, EraseXactAsk,
     BatchGranted, CallKey, CommittedFrame, Forwarded, FrameBatch, GrantAsk, Granted, HomeLog, HomeSide, Owing, ReadLeaseGrant, Registration, Resending,
     Report, ReserveAsk, ScopeJobDue, ShardRoot, StagingWork, SubmitAnswer, StreamRound, TurnCheckAsk, XactAsk, XactEnd, peer_lost,
     reservation::{Check, Grant, Ticket},
@@ -152,6 +152,13 @@ impl HomeSide for GrpcHome {
         let reply: pb::GrantReply =
             self.call(paths::GRANT_XACT, pb::XactGrantRequest { key: call_of(key), ask: Some(codec::xact_ask(&ask)) }).await?;
         granted_of(&reply)
+    }
+
+    async fn grant_erase_xact(&self, key: CallKey, ask: EraseXactAsk) -> Result<Option<EraseGrant>> {
+        let reply: pb::GrantReply = self.call(paths::GRANT_XACT, pb::XactGrantRequest {
+            key: call_of(key), ask: Some(codec::erase_xact_ask(&ask)),
+        }).await?;
+        codec::erase_grant_from(reply)
     }
 
     async fn ask_erase_turn(&self, key: CallKey, ask: AskEraseTurn) -> Result<EraseTurnAnswer> {

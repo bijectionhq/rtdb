@@ -110,7 +110,7 @@ async fn grant(endpoint: Arc<HomeEndpoint>, role: CallerRole, q: pb::GrantReques
     let ask = codec::grant_ask_from(q.ask.as_ref().ok_or_else(|| malformed("ask"))?)?;
     role.owns(ask.shard.0)?;
     let granted = endpoint.grant(key(q.key.as_ref())?, ask).await?;
-    Ok(pb::GrantReply { granted: granted.as_ref().map(codec::granted).transpose()?, error: None })
+    Ok(pb::GrantReply { granted: granted.as_ref().map(codec::granted).transpose()?, ..pb::GrantReply::default() })
 }
 
 /// A report is the shard's own: one that names a batch of another shard is refused before home applies any.
@@ -147,10 +147,16 @@ async fn submit_batch(endpoint: Arc<HomeEndpoint>, role: CallerRole, q: pb::Subm
 }
 
 async fn grant_xact(endpoint: Arc<HomeEndpoint>, role: CallerRole, q: pb::XactGrantRequest) -> Result<pb::GrantReply> {
-    let ask = codec::xact_ask_from(q.ask.as_ref().ok_or_else(|| malformed("ask"))?)?;
-    role.owns(ask.shard.0)?;
-    let granted = endpoint.grant_xact(key(q.key.as_ref())?, ask).await?;
-    Ok(pb::GrantReply { granted: granted.as_ref().map(codec::granted).transpose()?, error: None })
+    let wire = q.ask.as_ref().ok_or_else(|| malformed("ask"))?;
+    role.owns(wire.shard)?;
+    let call = key(q.key.as_ref())?;
+    if wire.erase_turn.is_some() {
+        let ask = codec::erase_xact_ask_from(wire)?;
+        return codec::erase_grant(endpoint.grant_erase_xact(call, ask).await?);
+    }
+    let ask = codec::xact_ask_from(wire)?;
+    let granted = endpoint.grant_xact(call, ask).await?;
+    Ok(pb::GrantReply { granted: granted.as_ref().map(codec::granted).transpose()?, ..pb::GrantReply::default() })
 }
 
 async fn ask_erase_turn(endpoint: Arc<HomeEndpoint>, role: CallerRole, q: pb::AskEraseTurnRequest) -> Result<pb::EraseTurnReply> {

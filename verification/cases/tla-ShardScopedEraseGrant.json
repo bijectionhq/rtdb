@@ -1,0 +1,37 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "source": "verification/tla/ShardScopedEraseGrant.tla"
+  },
+  "cases": [
+    {
+      "name": "tlc-shard-scoped-erase-grant",
+      "config": "verification/tla/ShardScopedEraseGrant.cfg"
+    },
+    {
+      "name": "tlc-shard-scoped-erase-grant-freezebeforeturn",
+      "config": "verification/tla/ShardScopedEraseGrantFreezeBeforeTurn.cfg",
+      "violation": "TurnBeforeFreeze"
+    },
+    {
+      "name": "tlc-shard-scoped-erase-grant-skipcopy",
+      "config": "verification/tla/ShardScopedEraseGrantSkipCopy.cfg",
+      "violation": "YoungCompleteFreezeBeforeAllocation"
+    },
+    {
+      "name": "tlc-shard-scoped-erase-grant-skipage",
+      "config": "verification/tla/ShardScopedEraseGrantSkipAge.cfg",
+      "violation": "YoungCompleteFreezeBeforeAllocation"
+    },
+    {
+      "name": "tlc-shard-scoped-erase-grant-earlyhold",
+      "config": "verification/tla/ShardScopedEraseGrantEarlyHold.cfg",
+      "violation": "DurableBeforeHold"
+    },
+    {
+      "name": "tlc-shard-scoped-erase-grant-refuseunknown",
+      "config": "verification/tla/ShardScopedEraseGrantRefuseUnknown.cfg",
+      "violation": "UnknownTicketReasks"
+    }
+  ]
+}

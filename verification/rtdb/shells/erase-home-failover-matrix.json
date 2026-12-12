@@ -1,0 +1,12 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home.rs"
+      ],
+      "require": {
+        "E10 an unknown ticket is submitted as a fresh turn ask": "if\\s+answer\\s+==\\s+EraseTurnAnswer::AskAgain\\s+\\{\\s+answer\\s+=\\s+state\\.drains\\.ask_erase\\("
+      }
+    }
+  ]
+}

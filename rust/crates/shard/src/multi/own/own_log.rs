@@ -655,6 +655,19 @@ impl ShardPort for OwnLogPort {
         self.log().restore_reactions(cut, cap, marker, shard).await
     }
 
+    async fn grant_erase_xact(&self, ask: crate::EraseXactAsk) -> Result<crate::EraseGrant> {
+        loop {
+            self.deliver().await?;
+            let home = self.home();
+            let mut request = ask.clone();
+            request.xact.vector_seen = locked(&self.grant_vector).seen(ask.xact.home_epoch);
+            if let Some(mut reply) = self.keyed(|key| home.grant_erase_xact(key, request)).await? {
+                self.observe_vector(&home, reply.granted_mut());
+                return Ok(reply);
+            }
+        }
+    }
+
     async fn ask_erase_turn(&self, ask: crate::AskEraseTurn) -> Result<crate::EraseTurnAnswer> {
         // This call takes no version and owns no range in the ordered grant chain.
         let id = self.calls.fetch_add(1, Ordering::Relaxed) + 1;

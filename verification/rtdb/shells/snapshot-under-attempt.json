@@ -1,0 +1,12 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/writer/scoped.rs"
+      ],
+      "require": {
+        "E3 the grant carries the attempt of the freeze used to read the family": "auth\\.frozen\\s+=\\s+Some\\(FrozenErase\\s+\\{\\s+attempt,\\s+since:\\s+frozen\\.system_time\\s+\\}\\);"
+      }
+    }
+  ]
+}

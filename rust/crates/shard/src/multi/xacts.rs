@@ -122,11 +122,29 @@ impl XactLedger {
     /// until it acknowledges (`acked` already do: the coordinator, and a participant whose appender is home itself).
     pub(crate) fn open(
         &mut self, v: Version, transaction: [u8; 32], coordinator: ShardId, coordinator_epoch: u64,
-        participants: BTreeSet<ShardId>, mut acked: BTreeSet<ShardId>,
+        participants: BTreeSet<ShardId>, acked: BTreeSet<ShardId>,
     ) -> Result<()> {
         if !participants.contains(&coordinator) || participants.len() < 2 {
             return Err(Anomaly::from_code(crate::errors::TOPOLOGY_INVALID, "A cross-shard transaction names its coordinator and another participant"));
         }
+        self.open_predicted(v, transaction, coordinator, coordinator_epoch, participants, acked)
+    }
+
+    /// The ticketed freeze may have only its coordinator as an anchor owner.
+    pub(crate) fn open_freeze(
+        &mut self, v: Version, transaction: [u8; 32], coordinator: ShardId, coordinator_epoch: u64,
+        participants: BTreeSet<ShardId>, acked: BTreeSet<ShardId>,
+    ) -> Result<()> {
+        if !participants.contains(&coordinator) {
+            return Err(Anomaly::from_code(crate::errors::TOPOLOGY_INVALID, "A ticketed freeze names its coordinator"));
+        }
+        self.open_predicted(v, transaction, coordinator, coordinator_epoch, participants, acked)
+    }
+
+    fn open_predicted(
+        &mut self, v: Version, transaction: [u8; 32], coordinator: ShardId, coordinator_epoch: u64,
+        participants: BTreeSet<ShardId>, mut acked: BTreeSet<ShardId>,
+    ) -> Result<()> {
         if self.open.contains_key(&v) {
             return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A cross-shard transaction opens once"));
         }

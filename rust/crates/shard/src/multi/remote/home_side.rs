@@ -54,7 +54,7 @@ use rtdb_writer::due::ScopeJobDue;
 use crate::owner::home::log::HomeLog;
 use crate::multi::own::own_log::ShardDatabases;
 use crate::{
-    AskEraseTurn, AwaitEraseTurn, EraseTurnAnswer, CommittedFrame, Forwarded, FrameBatch, GrantAsk, Granted, ReadLeaseGrant, Registration, ReserveAsk, ShardPort, StreamRound, TurnAsk,
+    AskEraseTurn, AwaitEraseTurn, EraseGrant, EraseTurnAnswer, EraseXactAsk, CommittedFrame, Forwarded, FrameBatch, GrantAsk, Granted, ReadLeaseGrant, Registration, ReserveAsk, ShardPort, StreamRound, TurnAsk,
     TurnCheckAsk, XactAsk,
 };
 use crate::multi::xacts::XactEnd;
@@ -205,6 +205,7 @@ pub trait HomeSide: Send + Sync {
     async fn submit_batch(&self, batch: FrameBatch, reports: Vec<Report>) -> Result<SubmitAnswer> {
         submit_over(self, batch, reports).await
     }
+    async fn grant_erase_xact(&self, key: CallKey, ask: EraseXactAsk) -> Result<Option<EraseGrant>>;
     async fn ask_erase_turn(&self, key: CallKey, ask: AskEraseTurn) -> Result<EraseTurnAnswer>;
     async fn await_erase_turn(&self, ask: AwaitEraseTurn) -> Result<EraseTurnAnswer>;
     async fn withdraw_erase_turn(&self, ask: AwaitEraseTurn) -> Result<()>;
@@ -346,6 +347,7 @@ fn home_stopped() -> Anomaly {
 #[async_trait::async_trait]
 impl HomeSide for LocalHome {
     async fn grant(&self, _key: CallKey, ask: GrantAsk) -> Result<Option<Granted>> { self.0.grant_for(ask, true).await }
+    async fn grant_erase_xact(&self, _key: CallKey, ask: EraseXactAsk) -> Result<Option<EraseGrant>> { self.0.grant_erase_xact_for(ask, true).await }
     async fn ask_erase_turn(&self, _key: CallKey, ask: AskEraseTurn) -> Result<EraseTurnAnswer> { self.0.ask_erase_turn(ask) }
     async fn await_erase_turn(&self, ask: AwaitEraseTurn) -> Result<EraseTurnAnswer> { Ok(self.0.await_erase_turn(ask).await) }
     async fn withdraw_erase_turn(&self, ask: AwaitEraseTurn) -> Result<()> {
@@ -477,6 +479,7 @@ const MEMO_KEPT: usize = 256;
 struct Ledger {
     /// A grant's answer by shard and key: a repeated key answers the same grant and takes no new version.
     grants: BTreeMap<ShardId, BTreeMap<u64, Arc<OnceCell<Option<Granted>>>>>,
+    erase_grants: BTreeMap<ShardId, BTreeMap<u64, Arc<OnceCell<Option<EraseGrant>>>>>,
     erase_turns: BTreeMap<(ShardId, u64), BTreeMap<u64, Arc<OnceCell<EraseTurnAnswer>>>>,
     /// The batches home handed a shard and no report settled: handed again by the next `mail`.
     mail: BTreeMap<ShardId, Vec<FrameBatch>>,
@@ -566,6 +569,24 @@ impl HomeSide for HomeEndpoint {
         let mut reply = grant_batch_over(self, key, ask, reports, remembered).await?;
         if let Some(granted) = &mut reply.granted {
             granted.vector = self.home.grant_vector(epoch, seen);
+        }
+        Ok(reply)
+    }
+
+    async fn grant_erase_xact(&self, key: CallKey, ask: EraseXactAsk) -> Result<Option<EraseGrant>> {
+        let cell = {
+            let mut ledger = self.ledger();
+            let memo = ledger.erase_grants.entry(ask.xact.shard).or_default();
+            *memo = memo.split_off(&key.after);
+            while !memo.contains_key(&key.id) && memo.len() >= MEMO_KEPT {
+                memo.pop_first();
+            }
+            Arc::clone(memo.entry(key.id).or_default())
+        };
+        let (epoch, seen) = (ask.xact.home_epoch, ask.xact.vector_seen);
+        let mut reply = cell.get_or_try_init(|| self.local.grant_erase_xact(key, ask)).await?.clone();
+        if let Some(grant) = &mut reply {
+            grant.granted_mut().vector = self.home.grant_vector(epoch, seen);
         }
         Ok(reply)
     }
@@ -766,6 +787,9 @@ impl<H: HomeSide> HomeSide for Resending<H> {
     }
     async fn submit_batch(&self, batch: FrameBatch, reports: Vec<Report>) -> Result<SubmitAnswer> {
         resending(self.attempts, || self.inner.submit_batch(batch.clone(), reports.clone())).await
+    }
+    async fn grant_erase_xact(&self, key: CallKey, ask: EraseXactAsk) -> Result<Option<EraseGrant>> {
+        resending(self.attempts, || self.inner.grant_erase_xact(key, ask.clone())).await
     }
     async fn ask_erase_turn(&self, key: CallKey, ask: AskEraseTurn) -> Result<EraseTurnAnswer> {
         resending(self.attempts, || self.inner.ask_erase_turn(key, ask.clone())).await
@@ -1003,6 +1027,10 @@ impl HomeSide for LossyHome {
     }
     async fn submit_batch(&self, batch: FrameBatch, reports: Vec<Report>) -> Result<SubmitAnswer> {
         lossy!(self, "submit_batch", self.inner.submit_batch(batch, reports))
+    }
+    async fn grant_erase_xact(&self, key: CallKey, ask: EraseXactAsk) -> Result<Option<EraseGrant>> {
+        self.plan.saw(key);
+        lossy!(self, "grant_erase_xact", self.inner.grant_erase_xact(key, ask))
     }
     async fn ask_erase_turn(&self, key: CallKey, ask: AskEraseTurn) -> Result<EraseTurnAnswer> { lossy!(self, "ask_erase_turn", self.inner.ask_erase_turn(key, ask)) }
     async fn await_erase_turn(&self, ask: AwaitEraseTurn) -> Result<EraseTurnAnswer> { lossy!(self, "await_erase_turn", self.inner.await_erase_turn(ask)) }

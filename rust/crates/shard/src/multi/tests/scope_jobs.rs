@@ -474,8 +474,12 @@ impl crate::OwnerPort for ClearBeforeScopedGrant {
 
 #[async_trait]
 impl ShardPort for ClearBeforeScopedGrant {
-    async fn grant_xact(&self, ask: XactAsk) -> Result<Granted> {
-        if ask.scoped.is_some() {
+    async fn ask_erase_turn(&self, ask: crate::AskEraseTurn) -> Result<crate::EraseTurnAnswer> { self.inner.ask_erase_turn(ask).await }
+    async fn await_erase_turn(&self, ask: crate::AwaitEraseTurn) -> Result<crate::EraseTurnAnswer> { self.inner.await_erase_turn(ask).await }
+    async fn withdraw_erase_turn(&self, ask: crate::AwaitEraseTurn) -> Result<()> { self.inner.withdraw_erase_turn(ask).await }
+
+    async fn grant_erase_xact(&self, ask: crate::EraseXactAsk) -> Result<crate::EraseGrant> {
+        if ask.frozen.is_some() {
             let mut owner = self.owner.lock().await;
             owner.catch_up().await?;
             let erasing = anchor_of(&owner, &self.unit).and_then(|anchor| anchor.erasing);
@@ -490,7 +494,7 @@ impl ShardPort for ClearBeforeScopedGrant {
                 }
             }
         }
-        self.inner.grant_xact(ask).await
+        self.inner.grant_erase_xact(ask).await
     }
 
     async fn completeness(&self, shard: ShardId, through: Version) -> Result<bool> { self.inner.completeness(shard, through).await }

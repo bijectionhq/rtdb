@@ -48,3 +48,52 @@ pub enum EraseTurnAnswer {
     Granted(EraseTicket),
     AskAgain,
 }
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EraseXactAsk {
+    pub xact: crate::XactAsk,
+    pub run: ErasePlan,
+    pub turn: EraseTurn,
+    pub units: Vec<UnitAnchorKey>,
+    pub frozen: Option<FrozenErase>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FrozenErase {
+    pub attempt: rtdb_fold_persisted::history::FreezeAttempt,
+    pub since: rtdb_value::timestamp::Timestamp,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum EraseGrant {
+    Framed(crate::Granted),
+    Deferred { disposition: EraseDeferred, joined: crate::Granted },
+}
+
+impl EraseGrant {
+    pub(crate) fn granted_mut(&mut self) -> &mut crate::Granted {
+        match self {
+            Self::Framed(granted) | Self::Deferred { joined: granted, .. } => granted,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EraseDeferred {
+    Current(EraseTurnAnswer),
+    Refreeze(EraseTurn),
+}
+
+#[derive(Clone, Copy)]
+pub(in crate) struct EraseWork<'a> {
+    pub run: ErasePlan,
+    pub turn: EraseTurn,
+    pub units: &'a [UnitAnchorKey],
+    pub frozen: Option<FrozenErase>,
+}
+
+pub(in crate) enum EraseCross {
+    Done(rtdb_tx::transact::Receipt),
+    Deferred(EraseDeferred),
+    Replan(BTreeSet<ShardId>),
+}

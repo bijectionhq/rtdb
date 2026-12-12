@@ -1,7 +1,8 @@
 //! A scoped erase's coordinator (SHARD-v2 §5.1 K4, K5, K6, K12, R56): an erase by unit in a database that scopes its erases,
 //! and a fork member's derived erase, are each one `Xact` scoped to the owners of the units' family, never a gating global.
 //!
-//! 1. **Freeze (K4).** The coordinator freezes every unit's anchor under the erase's plan ([`AnchorCommit::Freeze`]): an attach
+//! 1. **Turn and freeze (E2, K4).** Home admits a versionless Turn before the coordinator freezes every unit's anchor
+//!    under the erase's plan ([`AnchorCommit::Freeze`]): an attach
 //!    at or above the freeze is refused, so the family's registered places (`Fam`) are exact from it on.
 //! 2. **Family.** It reads each anchor at its owner after the freeze: `Fam` is the union of their places.
 //! 3. **Scoped grant (K5).** It asks home a framed grant naming every owner of `Fam` and of the anchors
@@ -19,17 +20,46 @@
 //! family erase names, its plan its resolution key's, its scope naming the family erase it resolves. Nothing here runs at
 //! N = 1, nor in a database never placed, which is not scoped yet.
 
-use std::{collections::BTreeSet, sync::Arc};
+use std::{collections::BTreeSet, future::Future, sync::Arc, time::Duration};
 
 use rtdb_fold_persisted::{errors::UNIT_ERASING, history::FreezeAttempt};
 use rtdb_format::log_record::shard::{ScopedErase, Share, ShardId};
 use rtdb_tx::{anchors::{AnchorCommit, scoped_plan}, request::{FamilyResolution, Request}, transact::{OwnedBy, Receipt, TransactionRecord}};
 use rtdb_value::{ coord::Version, error::{Anomaly, Result}, id::Place, unit_digest::UnitAnchorKey};
 
-use crate::ScopedAsk;
+use crate::{AskEraseTurn, AwaitEraseTurn, EraseDeferred, ErasePlan, EraseTicket, EraseTurn, EraseTurnAnswer, FrozenErase, ScopedAsk, ShardPort};
+use crate::multi::erase_turn::{EraseCross, EraseWork};
 use super::{ShardWriter, cross, entry::Ready, row_cells};
 
-const ERASE_ATTEMPTS: usize = 3;
+const RENEW_EVERY: Duration = Duration::from_millis(100);
+
+enum ScopedWork<'s, 'a> {
+    Client(&'s Ready<'a>),
+    Derived(&'s Request),
+}
+
+fn retry_erase(error: &Anomaly) -> bool {
+    error.code == UNIT_ERASING || error.code == crate::errors::PLACE_DRAINING || crate::is_moved(error) || crate::is_stale(error)
+}
+
+fn refused_retry(receipt: &Receipt) -> bool {
+    matches!(&receipt.outcome, rtdb_tx::transaction_api::settlement::Outcome::Refused { error } if retry_erase(error))
+}
+
+async fn renew_while<T>(port: Arc<dyn ShardPort>, watch: AwaitEraseTurn, work: impl Future<Output = T>) -> T {
+    tokio::pin!(work);
+    loop {
+        tokio::select! {
+            result = &mut work => return result,
+            () = tokio::time::sleep(RENEW_EVERY) => {
+                tokio::select! {
+                    result = &mut work => return result,
+                    _ = port.await_erase_turn(watch) => {}
+                }
+            }
+        }
+    }
+}
 
 pub(in crate) struct ScopedDecision {
     pub ask: ScopedAsk,
@@ -55,73 +85,173 @@ impl ShardWriter {
     pub(super) async fn transact_scoped(&mut self, ready: &Ready<'_>, units: BTreeSet<UnitAnchorKey>) -> Result<Receipt> {
         let units: Vec<_> = units.into_iter().collect();
         let plan = scoped_plan(&ready.transact.key);
-        // This writer holds &mut self for the entire run. A queued retry cannot start a second live attempt.
-        for remaining in (0..ERASE_ATTEMPTS).rev() {
-            let scoped = self.freeze_family(&units, plan, None).await?;
-            let result = self.decide_scoped(ready, &scoped).await;
-            if remaining == 0 || !matches!(&result, Err(error) if error.code == UNIT_ERASING) {
-                return result;
-            }
-        }
-        unreachable!("ERASE_ATTEMPTS is positive")
+        self.run_scoped(ScopedWork::Client(ready), units, plan, None).await
     }
 
-    async fn decide_scoped(&mut self, ready: &Ready<'_>, scoped: &ScopedDecision) -> Result<Receipt> {
-        let placement = self.head().meta.shard_placement().clone();
-        let mut participants = self.scoped_participants(&scoped.ask);
-        participants.extend(row_cells(&ready.transact, self.head()).into_iter().map(|cell| placement.owner(cell).shard));
-        // K5 (R71): every owner of a guarded, read or claimed cell participates, including every owner of a split place.
-        participants.extend(self.scoped_read_owners(ready).await);
-        // R37 and R73: a Publish settles every owner of a staged part and reaches every custody owner of its reaction edits.
-        participants.extend(ready.transact.owner_settlements().into_iter().flat_map(|settlements| settlements.keys().copied()));
-        if super::reacts(&ready.transact) {
-            participants.extend(super::custody_owners(&placement));
-        }
-        self.transact_cross_from(cross::CrossWork::Scoped { ready, scoped }, participants, 0).await
-    }
-
-    /// A fork member's derived erase of the family erase `resolution` names (SHARD-v2 §5.1 K12): a write-free scoped `Xact`
-    /// inside this member, K2 to K8 alike, whose decision is the member's resolution, erasing the versions of its own history
-    /// that carry one of the units. Its rows of the units that land within one append round after the issuer's
-    /// acknowledgement are masked by the issuer's entry (R52) and erased by this one.
+    /// The fork member's write-free scoped erase uses the same ticket lifecycle as a client request.
     pub(crate) fn derive_erase<'a>(&'a mut self, resolution: &'a FamilyResolution) -> futures::future::BoxFuture<'a, Result<Receipt>> {
-        // A freeze orders through admission, which also holds the family.
         Box::pin(async move {
             let (key, _) = resolution.retry();
-            let units: Vec<_> = resolution.erase.anchor_keys()?.collect();
+            let units = resolution.erase.anchor_keys()?.collect();
             let resolves = Some((resolution.erase.issuer, resolution.erase.position));
-            let plan = scoped_plan(&key.key);
             let kernel = Request::Resolve(resolution.clone());
-            for remaining in (0..ERASE_ATTEMPTS).rev() {
-                let scoped = self.freeze_family(&units, plan, resolves).await?;
-                let participants = self.scoped_participants(&scoped.ask);
-                let planned = self.family.mark();
-                let result = self.transact_cross_from(
-                    cross::CrossWork::Router { kernel: &kernel, planned: &planned, scoped: Some(&scoped) }, participants, 0,
-                ).await;
-                if remaining == 0 || !matches!(&result, Err(error) if error.code == UNIT_ERASING) {
-                    return result;
-                }
-            }
-            unreachable!("ERASE_ATTEMPTS is positive")
+            self.run_scoped(ScopedWork::Derived(&kernel), units, scoped_plan(&key.key), resolves).await
         })
     }
 
-    /// Starts an attempt at the coordinator's durable head, freezes the units, then reads the family through the freeze.
-    async fn freeze_family(&mut self, units: &[UnitAnchorKey], plan: [u8; 32],
+    async fn run_scoped(
+        &mut self, work: ScopedWork<'_, '_>, units: Vec<UnitAnchorKey>, plan: [u8; 32],
         resolves: Option<([u8; 16], u64)>,
-    ) -> Result<ScopedDecision> {
-        self.catch_up().await?;
+    ) -> Result<Receipt> {
+        let run = ErasePlan { coordinator: self.shard, plan };
+        let mut ticket = None;
+        let result = self.scoped_turns(work, &units, run, resolves, &mut ticket).await;
+        if let Some(ticket) = ticket {
+            let _ = self.port.withdraw_erase_turn(self.watch_turn(run, ticket, None)).await;
+        }
+        result
+    }
+
+    async fn scoped_turns(
+        &mut self, work: ScopedWork<'_, '_>, units: &[UnitAnchorKey], run: ErasePlan,
+        resolves: Option<([u8; 16], u64)>, ticket: &mut Option<EraseTicket>,
+    ) -> Result<Receipt> {
+        let mut extra = BTreeSet::new();
+        loop {
+            self.catch_up().await?;
+            if let ScopedWork::Client(ready) = &work {
+                self.route(&ready.transact)?;
+            }
+            let turn = match self.take_erase_turn(&work, units, run, resolves, ticket, &extra).await {
+                Ok(turn) => turn,
+                Err(error) if retry_erase(&error) && !self.fenced() => {
+                    tokio::time::sleep(RENEW_EVERY).await;
+                    continue;
+                }
+                Err(error) => return Err(error),
+            };
+            let watch = self.watch_turn(run, turn.ticket, Some(turn.k));
+            let port = Arc::clone(&self.port);
+            let result = renew_while(port, watch, self.erase_in_turn(&work, units, watch, turn, resolves, &extra)).await;
+            match result {
+                Ok(EraseCross::Done(receipt)) if refused_retry(&receipt) => {}
+                Ok(EraseCross::Done(receipt)) => return Ok(receipt),
+                Ok(EraseCross::Replan(owners)) => extra.extend(owners),
+                Ok(EraseCross::Deferred(deferred)) => match deferred {
+                    EraseDeferred::Current(EraseTurnAnswer::Turn(current)) | EraseDeferred::Refreeze(current) => {
+                        *ticket = Some(current.ticket);
+                    }
+                    EraseDeferred::Current(EraseTurnAnswer::Parked(current) | EraseTurnAnswer::Granted(current)) => {
+                        *ticket = Some(current);
+                    }
+                    EraseDeferred::Current(EraseTurnAnswer::AskAgain) => *ticket = None,
+                },
+                Err(error) if retry_erase(&error) && !self.fenced() => {
+                    // A standing freeze belongs to its exact attempt. An older different coordinator can
+                    // continue to own it until the owner's clear due runs.
+                    tokio::time::sleep(RENEW_EVERY).await;
+                }
+                Err(error) => return Err(error),
+            }
+        }
+    }
+
+    fn watch_turn(&self, run: ErasePlan, ticket: EraseTicket, k_seen: Option<u64>) -> AwaitEraseTurn {
+        AwaitEraseTurn { run, coordinator_epoch: self.epoch, ticket, k_seen }
+    }
+
+    async fn take_erase_turn(
+        &mut self, work: &ScopedWork<'_, '_>, units: &[UnitAnchorKey], run: ErasePlan,
+        resolves: Option<([u8; 16], u64)>, ticket: &mut Option<EraseTicket>, extra: &BTreeSet<ShardId>,
+    ) -> Result<EraseTurn> {
+        loop {
+            let answer = match *ticket {
+                Some(current) => self.port.await_erase_turn(self.watch_turn(run, current, None)).await?,
+                None => {
+                    let before = Version(self.pipeline.durable().cut().basis.position());
+                    let places = self.family_of(units, before).await?;
+                    let scope = ScopedAsk { scope: ScopedErase { units: units.to_vec(), plan: run.plan, resolves }, places };
+                    let mut participants = self.work_owners(work, &scope).await;
+                    participants.extend(extra);
+                    self.port.ask_erase_turn(AskEraseTurn {
+                        run, coordinator_epoch: self.epoch, home_epoch: self.home_epoch, units: units.to_vec(),
+                        places_hint: scope.places, participants,
+                    }).await?
+                }
+            };
+            match answer {
+                EraseTurnAnswer::Turn(turn) => {
+                    self.register_home(turn.ticket.home_epoch);
+                    *ticket = Some(turn.ticket);
+                    return Ok(turn);
+                }
+                EraseTurnAnswer::Parked(current) | EraseTurnAnswer::Granted(current) => {
+                    *ticket = Some(current);
+                    self.catch_up().await?;
+                    tokio::time::sleep(RENEW_EVERY).await;
+                }
+                EraseTurnAnswer::AskAgain => {
+                    *ticket = None;
+                    self.catch_up().await?;
+                    tokio::time::sleep(RENEW_EVERY).await;
+                }
+            }
+        }
+    }
+
+    async fn erase_in_turn(
+        &mut self, work: &ScopedWork<'_, '_>, units: &[UnitAnchorKey], watch: AwaitEraseTurn, turn: EraseTurn,
+        resolves: Option<([u8; 16], u64)>, extra: &BTreeSet<ShardId>,
+    ) -> Result<EraseCross> {
+        let run = watch.run;
         let attempt = FreezeAttempt {
             coordinator: self.shard, epoch: self.epoch,
             h: self.pipeline.durable().cut().basis.position(),
         };
-        // Arm each owner's due before the freeze can land, including on a rewrite.
+        let mut auth = EraseWork { run, turn, units, frozen: None };
+        let placement = self.head().meta.shard_placement();
+        let mut anchor_owners: BTreeSet<_> = units.iter().map(|unit| placement.owner(unit.cell()).shard).collect();
+        anchor_owners.insert(self.shard);
+        anchor_owners.extend(extra);
         self.arm_freeze_clears(units).await?;
-        let frozen = self.commit_anchors(AnchorCommit::Freeze { plan, attempt, units: units.to_vec() }).await?;
+        let planned = self.family.mark();
+        let kernel = Request::Anchors(AnchorCommit::Freeze { plan: run.plan, attempt, units: units.to_vec() });
+        let frozen = match self.transact_erase_cross(
+            cross::CrossWork::Router { kernel: &kernel, planned: &planned, scoped: None }, anchor_owners, auth,
+        ).await? {
+            EraseCross::Done(receipt) if matches!(receipt.outcome, rtdb_tx::transaction_api::settlement::Outcome::Then) => receipt,
+            other => return Ok(other),
+        };
         self.catch_up().await?;
+        self.arm_folded_freeze_clears().await?;
         let places = self.family_of(units, Version(frozen.basis.position())).await?;
-        Ok(ScopedDecision { ask: ScopedAsk { scope: ScopedErase { units: units.to_vec(), plan, resolves }, places }, attempt })
+        let scoped = ScopedDecision {
+            ask: ScopedAsk { scope: ScopedErase { units: units.to_vec(), plan: run.plan, resolves }, places },
+            attempt,
+        };
+        auth.frozen = Some(FrozenErase { attempt, since: frozen.system_time });
+        let mut participants = self.work_owners(work, &scoped.ask).await;
+        participants.extend(extra);
+        let planned = self.family.mark();
+        let work = match work {
+            ScopedWork::Client(ready) => cross::CrossWork::Scoped { ready, scoped: &scoped },
+            ScopedWork::Derived(kernel) => cross::CrossWork::Router { kernel, planned: &planned, scoped: Some(&scoped) },
+        };
+        self.transact_erase_cross(work, participants, auth).await
+    }
+
+    async fn work_owners(&self, work: &ScopedWork<'_, '_>, scope: &ScopedAsk) -> BTreeSet<ShardId> {
+        let mut participants = self.scoped_participants(scope);
+        if let ScopedWork::Client(ready) = work {
+            let placement = self.head().meta.shard_placement();
+            participants.extend(row_cells(&ready.transact, self.head()).into_iter().map(|cell| placement.owner(cell).shard));
+            participants.extend(self.scoped_read_owners(ready).await);
+            participants.extend(ready.transact.owner_settlements().into_iter().flat_map(|settlements| settlements.keys().copied()));
+            if super::reacts(&ready.transact) {
+                participants.extend(super::custody_owners(placement));
+            }
+        }
+        participants
     }
 
     /// The owners of the cells `ready` guards, reads or claims (K5, R71): its typed guards' and conditions' places, and its
@@ -161,12 +291,7 @@ impl ShardWriter {
         let kernel = Request::Anchors(commit);
         let planned = self.family.mark();
         if owners.iter().all(|owner| *owner == self.shard) {
-            let freezes = matches!(kernel, Request::Anchors(AnchorCommit::Freeze { .. }));
-            let receipt = self.commit_router_kernel(planned, kernel).await?;
-            if freezes {
-                self.arm_folded_freeze_clears().await?;
-            }
-            return Ok(receipt);
+            return self.commit_router_kernel(planned, kernel).await;
         }
         owners.insert(self.shard);
         self.transact_cross_from(cross::CrossWork::Router { kernel: &kernel, planned: &planned, scoped: None }, owners, 0).await

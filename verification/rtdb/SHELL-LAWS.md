@@ -281,3 +281,16 @@ Rebound in place (same law, new code): `first-split.json` (the node's and each s
 | A20-P intake | MOVED | Requested arms share their sequence source with erase tickets and test AC before draining. An admitted drain still completes independently of later reservation growth. |
 | T2 and T4 | MOVED | AskEraseTurn answers a repeated independent key out of its own memo. The range-grant call chain is separate. |
 | E1, E5, E9, E11 and E13 | Added | `erase-run-joins`, `erase-park-fifo`, `ticket-lapse` and `turn-budget-survives-park` bind the Home ticket transitions. |
+
+## Scoped erase allocation (R87 step 1, §2.10-E)
+
+| Existing law | Disposition | Binding |
+| --- | --- | --- |
+| K4, K12 and R97 | MOVED | The client and K12 share the turn loop, preserving the issuer ledger anchors and attempt-keyed freeze and clear. |
+| K5, A20-P, m-b, m-c and SPAN | MOVED | Erase allocation binds the current ticket, grown reservation, freeze age and owner coverage. Ticketless Xacts still refuse on a conflicting drain. SPAN reads Draining and Armed. |
+| HC1, HC2, SL′ and R79 | Kept | The existing Control slot and encoded ScopedGrant still carry the write-ahead scope. |
+| X1–X10, V1-H and V5′ | Kept | The ticketed freeze is framed before the erase, the hold check remains after durable Control, and turns consume no version. |
+| K6–K13, exact attempts, carried clears and SJ2 | Kept | Existing predecessor and carry predicates still control closure and clear. |
+| Owner keeper window | MOVED | `window-pending` follows the bounds read by the common Xact allocation. |
+| V9′, T1, T2 and T4 | Partial | Unknown tickets re-enter as asks and deferred grant outcomes keep the keyed reply. Registration release for ranges whose replies were lost still needs its own binding. |
+| Never-placed N = 1 | Kept | Erase turns are entered only where the placement state scopes erasure. No durable descriptor changes. |
