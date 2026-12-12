@@ -45,7 +45,7 @@ impl State {
         &mut self, database: [u8; 16], request: &Submit, batch: &PreparedBatch, head: Head, erased: &BTreeSet<UnitDigest>,
         effects: &mut Effects,
     ) -> Result<Evidence, Refusal> {
-        let Effects { delta, expiry_transfers, changes, feed, closed, held, kept_totals } = effects;
+        let Effects { delta, expiry_transfers, changes, feed, named_globals, closed, held, kept_totals } = effects;
         let at = batch.position().0;
         let time = batch.time().0;
         let (writes, evidence) = match batch.outcome() {
@@ -166,8 +166,8 @@ impl State {
                     closed.extend(units.iter().map(|unit| UnitDigest::of(unit)));
                 }
                 Write::SetGlobal { key, .. } => {
-                    let versions = Arc::make_mut(self.named_globals.entry(key.clone()).or_default());
-                    if versions.last() != Some(&Version(at)) { versions.push(Version(at)); }
+                    self.named_globals.insert(key.clone(), Version(at));
+                    named_globals.insert(key.clone());
                 }
                 Write::EndExpiries { table, key, expiries } => {
                     for &expires in expiries {

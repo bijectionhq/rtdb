@@ -231,7 +231,10 @@ impl MemoryDatabase {
     }
 
     pub(super) fn publish(&mut self, position: u64, state: State, effects: Effects) {
-        let Effects { delta, expiry_transfers, changes, mut feed, .. } = effects;
+        let Effects { delta, expiry_transfers, changes, mut feed, named_globals, .. } = effects;
+        for key in named_globals {
+            self.named_global_history.entry(key).or_default().insert(Version(position));
+        }
         sort_feed(&mut feed);
         self.keyed_history.record(position, &feed, &self.row_iids);
         self.head = position;

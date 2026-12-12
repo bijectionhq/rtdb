@@ -144,7 +144,12 @@ impl super::DbHead {
                 marker: Version(self.incarnation_at(cut.position())),
             },
         };
-        page(head, floor, after, keys, |key| self.index.global_generations.0.get(key).map(Vec::as_slice))
+        page(head, floor, after, keys, |key, after, through| {
+            self.index.global_generations.0.get(key).into_iter().flat_map(move |history| {
+                let start = history.partition_point(|version| *version <= after);
+                history[start..].iter().copied().take_while(move |version| *version <= through)
+            })
+        })
     }
 
     pub fn definition_generation(&self, table: &TableRef, through: Version) -> Option<Version> {

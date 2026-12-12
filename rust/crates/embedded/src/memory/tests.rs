@@ -195,6 +195,11 @@ fn held_global_generations_follow_the_retained_cut_and_its_incarnation() {
         [first.basis.version(), undone.basis.version()]);
     let restored = database.restore(first.basis.position(), Timestamp(30)).unwrap();
     assert!(database.named_global_changes(&keys, Some(ordered.cursor), scope.read_scope()).is_err());
+    let mut resume = database.named_global_changes(&keys, None, scope.read_scope()).unwrap().cursor;
+    resume.position = first.basis.version();
+    let reopened = database.named_global_changes(&keys, Some(resume), scope.read_scope()).unwrap();
+    assert!(reopened.changes.is_empty());
+    assert_eq!(reopened.cursor.position, restored.basis.version());
     assert!(database.named_global_changes(&keys, None, &ReaderScope::PublicOnly).is_err());
 
     let read = |cut| database.global_generations_at(cut, &records, scope.read_scope());

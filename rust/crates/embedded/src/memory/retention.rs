@@ -332,6 +332,11 @@ impl MemoryDatabase {
             .chain(self.state.reaction_history_after().map(|after| after.0))
             .fold(requested.0, u64::min);
         self.retention.floor = self.retention.floor.max(raised_to);
+        let floor = Version(self.retention.floor);
+        self.named_global_history.retain(|_, history| {
+            *history = history.split_off(&floor);
+            !history.is_empty()
+        });
         let retained = self.history.split_off(&self.retention.floor);
         for (version, entry) in std::mem::replace(&mut self.history, retained) {
             self.keyed_history.forget(version, &entry.feed, &self.row_iids);

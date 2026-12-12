@@ -127,6 +127,7 @@ pub struct MemoryDatabase {
     state: Arc<State>,
     history: BTreeMap<u64, Entry>,
     keyed_history: KeyedHistory,
+    named_global_history: BTreeMap<Vec<u8>, BTreeSet<Version>>,
     receipts: BTreeMap<(Digest, Vec<u8>), RetainedReceipt>,
     reservations: reservation::Book,
     reservation_limits: Option<reservation::Limits>,
@@ -146,7 +147,7 @@ struct HeldAnswer {
 struct State {
     edep_max: u64,
     generation_floors: rtdb_typed::generation_floor::GenerationFloors,
-    named_globals: BTreeMap<Vec<u8>, Arc<Vec<Version>>>,
+    named_globals: BTreeMap<Vec<u8>, Version>,
     time: Option<Timestamp>,
     incarnation: u64,
     tables: BTreeMap<TableName, Table>,
@@ -166,7 +167,7 @@ impl State {
         use rtdb_typed::submit::GlobalRef;
         match record {
             GlobalRef::Definition(table) => self.tables.get(table).map(|table| table.defined_at),
-            GlobalRef::Named(key) => self.named_globals.get(key).and_then(|history| history.last().copied()),
+            GlobalRef::Named(key) => self.named_globals.get(key).copied(),
         }
     }
 }
@@ -313,6 +314,7 @@ struct Effects {
     expiry_transfers: BTreeSet<(SectionKey, VersionId)>,
     changes: BTreeMap<TableName, TableChanges>,
     feed: Vec<StoredChange>,
+    named_globals: BTreeSet<Vec<u8>>,
     closed: BTreeSet<UnitDigest>,
     held: u64,
     kept_totals: BTreeSet<KeptTotalIdentity>,
@@ -371,6 +373,7 @@ impl MemoryDatabase {
         Self {
             id, key, row_iids, head: birth, birth, retention: retention::Retention::at(birth), state, history, erasures,
             keyed_history: KeyedHistory::default(),
+            named_global_history: BTreeMap::new(),
             receipts: BTreeMap::new(), reservations: reservation::Book::default(), reservation_limits: None,
             restores: Vec::new(), masked_armings: BTreeSet::new(), answers: Mutex::default(), member: Some(member),
         }
@@ -415,7 +418,10 @@ impl MemoryDatabase {
                 database: DatabaseId(self.id), marker: self.restores.last().map_or(Version(0), |&(_, at)| Version(at)),
             },
         };
-        page(head, Version(self.retention.floor), after, keys, |key| self.state.named_globals.get(key).map(|history| history.as_slice()))
+        page(head, Version(self.retention.floor), after, keys, |key, after, through| {
+            self.named_global_history.get(key).into_iter()
+                .flat_map(move |history| history.range((Excluded(after), Included(through))).copied())
+        })
     }
 
     /// Opens the virtual R97 cell for a binding key without reading the binding.
@@ -527,6 +533,10 @@ impl MemoryDatabase {
             wholesale: Some(Version(marker)), ..TableChanges::default()
         })).collect();
         self.restores.push((cap, marker));
+        self.named_global_history.retain(|_, history| {
+            history.retain(|version| version.0 <= cap);
+            !history.is_empty()
+        });
         if let Some(member) = &self.member {
             member.forget_undone(cap);
         }

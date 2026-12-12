@@ -38,9 +38,10 @@ pub fn require_scope(scope: &ReaderScope) -> Result<()> {
     Ok(())
 }
 
-pub fn page<'a>(
+/// Reads each selected history through its seek port in increasing version order.
+pub fn page<Versions: IntoIterator<Item = Version>>(
     head: Cursor, floor: Version, after: Option<Cursor>, keys: &BTreeSet<Vec<u8>>,
-    mut versions: impl FnMut(&[u8]) -> Option<&'a [Version]>,
+    mut versions: impl FnMut(&[u8], Version, Version) -> Versions,
 ) -> Result<Page> {
     if !(1..=crate::model::MAX_QUERIES).contains(&keys.len())
         || keys.iter().any(|key| key.is_empty() || key.len() > crate::model::MAX_KEY_BYTES)
@@ -65,9 +66,7 @@ pub fn page<'a>(
 
     let mut changes = Vec::new();
     for key in keys {
-        let Some(history) = versions(key) else { continue; };
-        let start = history.partition_point(|version| *version <= after.position);
-        changes.extend(history[start..].iter().copied().take_while(|version| *version <= head.position)
+        changes.extend(versions(key, after.position, head.position).into_iter()
             .take(VERSIONS_PER_PAGE + 1).map(|generation| (generation, key)));
     }
     changes.sort_unstable();
@@ -102,7 +101,10 @@ mod tests {
         let keys = BTreeSet::from([vec![1], vec![2]]);
         let long: Vec<_> = (1..=20).map(Version).collect();
         let short = [Version(16), Version(20)];
-        let versions = |key: &[u8]| Some(if key == [1] { long.as_slice() } else { short.as_slice() });
+        let versions = |key: &[u8], after, through| {
+            let history = if key == [1] { long.as_slice() } else { short.as_slice() };
+            history.iter().copied().filter(move |version| after < *version && *version <= through)
+        };
         let after = Cursor { position: Version(0), ..head };
         let first = page(head, Version(0), Some(after), &keys, versions).unwrap();
         assert_eq!(first.cursor.position, Version(16));
