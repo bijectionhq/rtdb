@@ -7207,8 +7207,11 @@ class ShellTests(unittest.TestCase):
             ("X3 a coordinated refusal preserves the unrecorded judge response",
              "Ok(Decided::Answered(reply)) => (XactOutcome::Refuse, Vec::new(), Ok(Attempted::Answered(reply))),",
              "Ok(Decided::Answered(reply)) => (XactOutcome::Refuse, Vec::new(), Err(stale(\"Refused\"))),"),
-            ("UB8 an unapplied Publish returns its binding conflict before staged retirement",
-             "if matches!(cause.site_and_cause().1, Refusal::BindingConflict { .. }))",
+            ("UB8 an unapplied Publish returns its binding refusal before staged retirement",
+             "if matches!(cause.site_and_cause().1, Refusal::BindingConflict { .. } | Refusal::BindingClosed { .. }))",
+             "if matches!(cause.site_and_cause().1, Refusal::BindingConflict { .. }))"),
+            ("UB8 an unapplied Publish returns its binding refusal before staged retirement",
+             "if matches!(cause.site_and_cause().1, Refusal::BindingConflict { .. } | Refusal::BindingClosed { .. }))",
              "if matches!(cause.site_and_cause().1, Refusal::BindingClosed { .. }))"),
         ):
             self.check_rejected_replacements("binding-cross-owner", law, original, (mutant,))

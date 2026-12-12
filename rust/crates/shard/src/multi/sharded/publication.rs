@@ -402,9 +402,9 @@ impl Sharded {
         use rtdb_typed::submit::{Evidence, Refusal};
         if !self.placement().is_absent()
             && matches!(&receipt.adapter, Some(Evidence::Unrecorded(cause))
-                if matches!(cause.site_and_cause().1, Refusal::BindingConflict { .. }))
+                if matches!(cause.site_and_cause().1, Refusal::BindingConflict { .. } | Refusal::BindingClosed { .. }))
         {
-            // The caller needs this exact reference to reseal. This decision released no parts.
+            // This decision released no parts. Return its original reference and carrier index.
             return Ok(receipt);
         }
         // The settled parts' keys retire once no owner's root names them: an owner whose copy is not durable yet still names

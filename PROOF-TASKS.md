@@ -4796,13 +4796,13 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: R106 BK2, SHARD-v2 §5.1 K11, `bulk-retire-after-resolution`.
 - mutation-controls: treat the bulk entry as an ordinary empty unit selector or issue a receipt without page evidence.
 
-### SHARD Part B coordinated conflict evidence
+### SHARD Part B coordinated binding refusal evidence
 
 - status: todo
 - files: `rust/crates/typed/src/judge.rs`, `rust/crates/shard/src/multi/{writer/cross_attempt.rs,sharded/publication.rs}`
-- obligation: Preserve the original selected carrier's conflict index and exact reference from judgement through the coordinated refusal and its reply, leaving staged parts held.
+- obligation: Preserve the selected carrier's index and exact submitted reference from ordered conflict or closure through the coordinated refusal and its reply. The refusal returns before staged retirement, leaving the parts and their payloads held.
 - maps-to: SHARD-v2 §4 X3, Part B UB8, `binding-cross-owner`.
-- mutation-controls: replace the index or echoed reference, erase the typed refusal at the coordinator, or run staged retirement before returning the refusal.
+- mutation-controls: replace the index or echoed reference, erase the typed refusal at the coordinator, omit either refusal from the early return, or run staged retirement before returning the refusal.
 
 ### R100 publisher marking
 

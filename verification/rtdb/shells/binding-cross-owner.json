@@ -72,7 +72,7 @@
         "rust/crates/shard/src/multi/sharded/publication.rs"
       ],
       "require": {
-        "UB8 an unapplied Publish returns its binding conflict before staged retirement": "(?s)if !self\\.placement\\(\\)\\.is_absent\\(\\)\\s*&& matches!\\(&receipt\\.adapter, Some\\(Evidence::Unrecorded\\(cause\\)\\)\\s*if matches!\\(cause\\.site_and_cause\\(\\)\\.1, Refusal::BindingConflict \\{ \\.\\. \\}\\)\\)\\s*\\{[^}]*return Ok\\(receipt\\);\\s*\\}.*?Self::retire_unheld"
+        "UB8 an unapplied Publish returns its binding refusal before staged retirement": "(?s)if !self\\.placement\\(\\)\\.is_absent\\(\\)\\s*&& matches!\\(&receipt\\.adapter, Some\\(Evidence::Unrecorded\\(cause\\)\\)\\s*if matches!\\(cause\\.site_and_cause\\(\\)\\.1, Refusal::BindingConflict \\{ \\.\\. \\} \\| Refusal::BindingClosed \\{ \\.\\. \\}\\)\\)\\s*\\{[^}]*return Ok\\(receipt\\);\\s*\\}.*?Self::retire_unheld"
       }
     }
   ]
