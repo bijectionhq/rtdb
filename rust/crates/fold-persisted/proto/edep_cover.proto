@@ -1,0 +1,28 @@
+syntax = "proto3";
+
+package rtdb.fold;
+
+// Standalone owner sections for enrolled R123 writers.
+message EdepCoverStamp {
+  message Floor {
+    bytes witness_digest = 1;
+    bytes signed_floor = 2;
+    bytes verifier_spki = 3;
+  }
+  message Entry {
+    uint32 bits = 1;
+    uint32 depth = 2;
+    uint64 version = 3;
+  }
+  uint64 c = 1;
+  Floor floor = 2;
+  repeated Entry entries = 3;
+}
+
+message EdepCoverRegister {
+  message Increase {
+    uint64 version = 1;
+    EdepCoverStamp stamp = 2;
+  }
+  repeated Increase increases = 1;
+}

@@ -1,0 +1,32 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/history/src/edep.rs"
+      ],
+      "require": {
+        "R123 zero uses no witness and a positive client floor requires its exact admitted witness": "let floor = if c == 0 \\{\\s*None\\s*\\} else \\{\\s*Some\\(\\s*witnessed\\s*\\.filter\\(\\|witness\\| witness\\.floor\\(\\)\\.c == c\\)\\s*\\.ok_or_else\\(floor_unwitnessed\\)\\?\\s*\\.clone\\(\\),?\\s*\\)",
+        "R123 pruning uses only the verified floor and precedes coarsening": "fn canonical\\(\\s*floor: Option<VerifiedCoverFloor>,[\\s\\S]*?let c = floor\\.as_ref\\(\\)\\.map_or\\(0, \\|floor\\| floor\\.floor\\(\\)\\.c\\);\\s*let mut entries: Vec<_> = entries\\.filter\\(\\|entry\\| entry\\.version > c\\)\\.collect\\(\\);\\s*absorb_nested\\(&mut entries\\);",
+        "R123 replay refuses a positive floor without a recorded witness": "\\(0, None\\) => None,\\s*\\(0, Some\\(_\\)\\) \\| \\(_, None\\) => return Err\\(floor_unwitnessed\\(\\)\\),[\\s\\S]*?VerifiedCoverFloor::replay_authenticated\\(record\\)\\?;\\s*if floor\\.floor\\(\\)\\.c != c"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/crypto/src/cover_floor.rs"
+      ],
+      "require": {
+        "R123 admission verifies the signature with the configured custody key and checks the installation domain": "let floor = verify\\(&self\\.key, witness\\)\\?;\\s*if floor\\.domain != self\\.domain \\{\\s*return Err\\(floor_unwitnessed\\(\\)\\);",
+        "R123 replay checks the signed witness and its digest against the recorded verifier": "let key = PublicKey::from_spki\\(&record\\.verifier_spki\\)\\.map_err\\(\\|_\\| floor_unwitnessed\\(\\)\\)\\?;\\s*let floor = verify\\(&key, &record\\.signed_floor\\)\\?;\\s*if witness_digest\\(&key, &record\\.signed_floor\\) != record\\.witness_digest",
+        "R123 missing admitted coverage has a typed refusal": "Kind::Incorrect\\(IncorrectKind::EdepFloorUnwitnessed\\)\\.code\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/protocol/anomaly.rs"
+      ],
+      "require": {
+        "R123 Data renders the unwitnessed floor as its own refusal": "Kind::Incorrect\\(IncorrectKind::EdepFloorUnwitnessed\\) => Reason::EdepFloorUnwitnessed\\(Empty \\{\\}\\),"
+      }
+    }
+  ]
+}

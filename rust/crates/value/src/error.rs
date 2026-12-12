@@ -166,6 +166,7 @@ pub enum IncorrectKind {
     TenancyClaimOutside,
     /// Cell member networking refuses IPv4 and IPv4-mapped IPv6.
     MemberIpv4,
+    EdepFloorUnwitnessed,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -695,6 +696,7 @@ impl Kind {
             Self::Conflict(ConflictKind::TenancyClaimMissing) => "rtdb/tenancy-claim-missing",
             Self::Incorrect(IncorrectKind::TenancyClaimOutside) => "rtdb/tenancy-claim-outside",
             Self::Incorrect(IncorrectKind::MemberIpv4) => "rtdb.net/member-ipv4",
+            Self::Incorrect(IncorrectKind::EdepFloorUnwitnessed) => "rtdb.error/edep-floor-unwitnessed",
             Self::Conflict(ConflictKind::RankedContinuationStale) => "rtdb.error/conflict-ranked-continuation-stale",
             Self::Conflict(ConflictKind::FusionImageConflict) => "rtdb.error/conflict-fusion-image",
             Self::Conflict(ConflictKind::ReadExpired) => "rtdb.error/conflict-read-expired",

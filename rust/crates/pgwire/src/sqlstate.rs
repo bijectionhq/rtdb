@@ -30,6 +30,7 @@ pub const fn sqlstate(kind: &Kind) -> SqlState {
             | IncorrectKind::UnitIdTooShort
             | IncorrectKind::SliceCoordinateMalformed | IncorrectKind::TenancyClaimOutside
             | IncorrectKind::MemberIpv4
+            | IncorrectKind::EdepFloorUnwitnessed
             | IncorrectKind::InvalidPredicate
             | IncorrectKind::InvalidReadWitness
             | IncorrectKind::ErasedAggregateField

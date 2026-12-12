@@ -3980,7 +3980,7 @@ class ShellTests(unittest.TestCase):
         )
 
         self.check_rejected_replacements(
-            "fold-subfolds", "restore adds its cap while preserving monotone subfolds",
+            "fold-subfolds", "restore adds its cap and rewinds versioned subfolds",
             "        index.text_epochs.rewind(rtdb_value::coord::Version(position))?;\n",
             ("",),
         )
@@ -23549,12 +23549,12 @@ class ShellTests(unittest.TestCase):
             ("", ".filter(|(unit, _)| !unit.cell().is_home())"),
         )
         self.check_rejected_replacements(
-            shell, "restore adds its cap while preserving monotone subfolds",
+            shell, "restore adds its cap and rewinds versioned subfolds",
             "        index.definitions.restore(position, head.basis);\n",
             ("        index.definitions.restore(position, head.basis);\n        index.erasure = Default::default();\n",),
         )
         self.check_rejected_replacements(
-            shell, "restore adds its cap while preserving monotone subfolds",
+            shell, "restore adds its cap and rewinds versioned subfolds",
             "        index.owner_counters.rewind(rtdb_value::coord::Version(position));\n",
             ("",),
         )
@@ -28543,7 +28543,51 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("sliced-places", law, original, mutants)
 
-    def test_owner_edep_binds_monotonicity_reads_and_restore(self):
+    def test_r123_edep_cover_mutants(self):
+        for shell, law, original, mutant in (
+            ("edep-join-canonical", "R123 join coarsens only above four entries",
+             "while entries.len() > MAX_EDEP_ENTRIES {", "while entries.len() > MAX_EDEP_ENTRIES + 1 {"),
+            ("edep-join-canonical", "R123 coarsening picks the first deepest common ancestor in prefix order",
+             "if ancestor.depth() > deepest.1.depth() {", "if ancestor.depth() >= deepest.1.depth() {"),
+            ("edep-join-canonical", "R123 coarsening keeps the greater version at the deepest common ancestor",
+             "entries[left].version.max(entries.remove(left + 1).version)",
+             "entries[left].version.min(entries.remove(left + 1).version)"),
+            ("edep-join-canonical", "R123 absorption keeps the ancestor with the greater version",
+             "entries[kept - 1].prefix.contains(entry.prefix)", "entry.prefix.contains(entries[kept - 1].prefix)"),
+            ("edep-join-canonical", "R123 absorption keeps the ancestor with the greater version",
+             "entries[kept - 1].version.max(entry.version)", "entries[kept - 1].version.max(entry.version) + 1"),
+            ("edep-upper-bound", "R123 join canonicalizes both input maps",
+             "self.entries.iter().chain(&other.entries).copied()", "self.entries.iter().copied()"),
+            ("edep-upper-bound", "R123 equal-floor evidence uses the digest as a commutative tie break",
+             "(floor.floor().c, floor.recorded().witness_digest)", "floor.floor().c"),
+            ("edep-upper-bound", "R123 cover-plus-floor orders both the floor and every prefix requirement",
+             "cover.version >= entry.version", "cover.version > entry.version"),
+            ("edep-upper-bound", "R123 a strict increase covers the old value without being covered by it",
+             "self.covered_by(upper) && !upper.covered_by(self)", "self.covered_by(upper)"),
+            ("edep-upper-bound", "R123 the register never falls and records only strict increases after enrollment",
+             "held.map_or_else(|| Ok(stamp.clone()), |held| held.join(stamp))?", "stamp.clone()"),
+            ("edep-upper-bound", "R123 a checkpoint contains increasing cuts and strictly greater retained values",
+             "*at >= version || !held.strictly_covered_by(&stamp)", "*at >= version"),
+            ("edep-upper-bound", "R123 the capped join is checked for both upper bounds, commutativity and idempotence",
+             "assert_eq!(&left.join(left)?, left);", ""),
+            ("edep-cover-floor", "R123 zero uses no witness and a positive client floor requires its exact admitted witness",
+             ".filter(|witness| witness.floor().c == c)", ".filter(|_| true)"),
+            ("edep-cover-floor", "R123 pruning uses only the verified floor and precedes coarsening",
+             "entries.filter(|entry| entry.version > c).collect()", "entries.filter(|entry| entry.version > 1).collect()"),
+            ("edep-cover-floor", "R123 replay refuses a positive floor without a recorded witness",
+             "(0, Some(_)) | (_, None) => return Err(floor_unwitnessed()),", "(_, None) => None, (0, Some(_)) => None,"),
+            ("edep-cover-floor", "R123 admission verifies the signature with the configured custody key and checks the installation domain",
+             "if floor.domain != self.domain {", "if false {"),
+            ("edep-cover-floor", "R123 replay checks the signed witness and its digest against the recorded verifier",
+             "witness_digest(&key, &record.signed_floor) != record.witness_digest", "false"),
+            ("edep-cover-floor", "R123 missing admitted coverage has a typed refusal",
+             "Kind::Incorrect(IncorrectKind::EdepFloorUnwitnessed).code()", "Kind::Incorrect(IncorrectKind::Invalid).code()"),
+            ("edep-cover-floor", "R123 Data renders the unwitnessed floor as its own refusal",
+             "=> Reason::EdepFloorUnwitnessed(Empty {}),", '=> invalid("Missing coverage"),'),
+        ):
+            self.check_rejected_replacements(shell, law, original, (mutant,))
+
+    def test_owner_edep_binds_strict_increases_reads_and_restore(self):
         for law, original, mutant in (
             ("R103 only a strictly greater stamp raises the owner register",
              "stamp.0 > *previous", "stamp.0 != *previous"),

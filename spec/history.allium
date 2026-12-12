@@ -176,6 +176,50 @@ entity HistoryFold {
     }
 }
 
+-- R123 shared erasure dependency values and the retained owner register.
+-- The first stamped committing write enrolls the owner sections, including when its value is (0, {}).
+-- A database that never enrolls uses the same transaction, admission and checkpoint bytes (PO-1).
+-- Admission binds the signed root minimum and its digest to the installation's custody domain and aggregator key.
+-- Custody's new seats inherit the archived point of the source seal, so admitted coverage continues to hold.
+-- Without a verified witness the writer uses c = 0 and refuses a client claim of c > 0 as edep-floor-unwitnessed.
+-- Owner entries and checkpoints authenticate the recorded verifier, signed witness and witness digest together.
+-- Replay checks the saved signature and digest using the recorded verifier even after key rotation.
+value EdepCoverFloor {
+    c: Integer
+    custody_domain: Bytes
+    root_min_digest: Bytes
+    witness_digest: Bytes
+    signed_floor: Bytes
+    verifier_spki: Bytes
+}
+
+value EdepCoverEntry {
+    bits: Integer
+    depth: Integer
+    version: Integer
+}
+
+value EdepCoverStamp {
+    c: Integer
+    floor: EdepCoverFloor?
+    entries: List<EdepCoverEntry>
+}
+
+-- A stamp has at most four distinct, unnested prefixes in prefix order, with versions greater than its floor.
+-- Prefixes have at most 32 bits and their significant bits are left aligned.
+-- The order and join apply to stamps in one installation custody domain.
+-- A stamp is covered by another when its floor is at most the other's floor and each entry is either covered by that floor or by an ancestor-or-equal prefix with at least the entry's version.
+-- Join uses the greatest admitted floor and drops entries at or below it before coarsening.
+-- Join absorbs nested pairs into the ancestor at the greater version.
+-- While more than four entries remain, join merges the pair with the deepest common ancestor at the greater version, absorbs again and breaks ties by prefix order.
+-- Join is a commutative and idempotent upper bound of both operands in the cover-plus-floor preorder.
+-- A register never falls along its surviving version line because each update joins its held value with the admitted input.
+-- After the first stamped version, an increase is stored only when the new value covers the old and the old does not cover the new.
+-- A version cap selects a retained prefix and a trim keeps the value in force at its floor.
+entity EdepCoverRegister {
+    increases: Map<Version, EdepCoverStamp>
+}
+
 entity IncarnationFloor {
     -- The restorable floor of one writer incarnation of a database (rtdb.data.v1 RestorableFloors, wave 46 R2), read in one head observation and sealed by the pool signer under its own domain.
     -- The admitted RestorableFloors and RetainedFloor requests provide a decoded database identity to the evidence route.

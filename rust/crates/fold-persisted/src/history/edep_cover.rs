@@ -1,0 +1,205 @@
+//! R123 owner register and the authenticated owner sections used to replay it.
+
+use std::sync::Arc;
+
+use prost::Message;
+use rtdb_value::{
+    coord::Version,
+    error::Result,
+    schema::{Schema, SchemaId},
+};
+
+use rtdb_history::edep::RecordedCoverFloor;
+pub use rtdb_history::edep::{
+    CoverDomain, CoverFloor, CoverFloorVerifier, EdepCoverStamp, EdepEntry, MAX_EDEP_ENTRIES,
+    SurvivorPrefix, VerifiedCoverFloor,
+};
+
+use super::snapshots::{invalid, malformed};
+use crate::{
+    proto,
+    schemas::{
+        EDEP_COVER_REGISTER_ID, EDEP_COVER_REGISTER_NAME, EDEP_COVER_STAMP_ID,
+        EDEP_COVER_STAMP_NAME,
+    },
+};
+
+/// The admitted dependency carried alongside an authenticated owner record.
+/// Decode only after authenticating the owner entry containing this section.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct EdepCoverSection(pub EdepCoverStamp);
+
+impl Schema for EdepCoverSection {
+    const NAME: &'static str = EDEP_COVER_STAMP_NAME;
+    const ID: SchemaId = EDEP_COVER_STAMP_ID;
+
+    fn encode(&self) -> Result<Vec<u8>> {
+        Ok(encode_stamp(&self.0).encode_to_vec())
+    }
+
+    fn try_decode(bytes: &[u8]) -> Result<Self> {
+        decode_authenticated_stamp(proto::EdepCoverStamp::decode(bytes).map_err(malformed)?)
+            .map(Self)
+    }
+}
+
+/// The owner's first stamped value and the strict increases on its retained version line.
+/// Decode only after authenticating the checkpoint containing this register.
+#[derive(Clone, Debug, Default)]
+pub struct EdepRegister(Arc<Vec<(Version, EdepCoverStamp)>>);
+
+impl EdepRegister {
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    pub fn at(&self, cut: Version) -> Option<&EdepCoverStamp> {
+        let through = self.0.partition_point(|(at, _)| *at <= cut);
+        self.0[..through].last().map(|(_, stamp)| stamp)
+    }
+
+    /// Join the contribution at its owner cut. An unchanged value at the same cut is a retry.
+    /// A change from several contributors at one cut is folded as one stamp by the caller.
+    pub fn join_at(&mut self, version: Version, stamp: &EdepCoverStamp) -> Result<bool> {
+        if version.0 == 0 || self.0.last().is_some_and(|(at, _)| *at > version) {
+            return Err(invalid(
+                "An erasure dependency stamp requires a current owner version",
+            ));
+        }
+        let held = self.0.last().map(|(_, held)| held);
+        let joined = held.map_or_else(|| Ok(stamp.clone()), |held| held.join(stamp))?;
+        if held.is_some_and(|held| !held.strictly_covered_by(&joined)) {
+            return Ok(false);
+        }
+        if self.0.last().is_some_and(|(at, _)| *at == version) {
+            return Err(invalid(
+                "An erasure dependency increase requires a new owner version",
+            ));
+        }
+        Arc::make_mut(&mut self.0).push((version, joined));
+        Ok(true)
+    }
+
+    pub fn rewind(&mut self, cap: Version) {
+        let through = self.0.partition_point(|(at, _)| *at <= cap);
+        if through < self.0.len() {
+            Arc::make_mut(&mut self.0).truncate(through);
+        }
+    }
+
+    pub fn trim_below(&mut self, floor: Version) {
+        let through = self.0.partition_point(|(at, _)| *at <= floor);
+        if through > 1 {
+            Arc::make_mut(&mut self.0).drain(..through - 1);
+        }
+    }
+
+    pub fn require_through(&self, cut: Version) -> Result<()> {
+        if self.0.last().is_some_and(|(at, _)| *at > cut) {
+            return Err(invalid("An erasure dependency snapshot exceeds its cut"));
+        }
+        Ok(())
+    }
+}
+
+impl Schema for EdepRegister {
+    const NAME: &'static str = EDEP_COVER_REGISTER_NAME;
+    const ID: SchemaId = EDEP_COVER_REGISTER_ID;
+
+    fn encode(&self) -> Result<Vec<u8>> {
+        let increases = self
+            .0
+            .iter()
+            .map(|(version, stamp)| proto::edep_cover_register::Increase {
+                version: version.0,
+                stamp: Some(encode_stamp(stamp)),
+            })
+            .collect();
+        Ok(proto::EdepCoverRegister { increases }.encode_to_vec())
+    }
+
+    fn try_decode(bytes: &[u8]) -> Result<Self> {
+        let wire = proto::EdepCoverRegister::decode(bytes).map_err(malformed)?;
+        let mut increases = Vec::new();
+        for increase in wire.increases {
+            let version = Version(increase.version);
+            let stamp = decode_authenticated_stamp(
+                increase
+                    .stamp
+                    .ok_or_else(|| invalid("An erasure dependency increase requires a stamp"))?,
+            )?;
+            if version.0 == 0
+                || increases
+                    .last()
+                    .is_some_and(|(at, held): &(Version, EdepCoverStamp)| {
+                        *at >= version || !held.strictly_covered_by(&stamp)
+                    })
+            {
+                return Err(invalid(
+                    "An erasure dependency snapshot requires strict increases",
+                ));
+            }
+            increases.push((version, stamp));
+        }
+        Ok(Self(Arc::new(increases)))
+    }
+}
+
+fn encode_stamp(stamp: &EdepCoverStamp) -> proto::EdepCoverStamp {
+    let floor = stamp.witness().map(|floor| {
+        let record = floor.recorded();
+        proto::edep_cover_stamp::Floor {
+            witness_digest: record.witness_digest.to_vec(),
+            signed_floor: record.signed_floor.clone(),
+            verifier_spki: record.verifier_spki.clone(),
+        }
+    });
+    let entries = stamp
+        .entries()
+        .iter()
+        .map(|entry| proto::edep_cover_stamp::Entry {
+            bits: entry.prefix.bits(),
+            depth: u32::from(entry.prefix.depth()),
+            version: entry.version,
+        })
+        .collect();
+    proto::EdepCoverStamp {
+        c: stamp.c(),
+        floor,
+        entries,
+    }
+}
+
+fn decode_authenticated_stamp(wire: proto::EdepCoverStamp) -> Result<EdepCoverStamp> {
+    let record = wire
+        .floor
+        .map(|floor| -> Result<_> {
+            Ok(RecordedCoverFloor {
+                witness_digest: floor.witness_digest.try_into().map_err(|_| {
+                    invalid("An erasure dependency witness requires a 32-byte digest")
+                })?,
+                signed_floor: floor.signed_floor,
+                verifier_spki: floor.verifier_spki,
+            })
+        })
+        .transpose()?;
+    if wire.entries.len() > MAX_EDEP_ENTRIES {
+        return Err(invalid("An erasure dependency exceeds the four-entry cap"));
+    }
+    let entries = wire
+        .entries
+        .into_iter()
+        .map(|entry| {
+            let depth =
+                u8::try_from(entry.depth).map_err(|_| invalid("Invalid survivor prefix depth"))?;
+            Ok(EdepEntry {
+                prefix: SurvivorPrefix::new(entry.bits, depth)?,
+                version: entry.version,
+            })
+        })
+        .collect::<Result<Vec<_>>>()?;
+    EdepCoverStamp::replay_authenticated(wire.c, record, entries)
+}
+
+#[cfg(test)]
+mod tests;

@@ -10,6 +10,7 @@ publish.workspace = true
 imbl.workspace = true
 logkeeper-contract.workspace = true
 prost.workspace = true
+rtdb-crypto.workspace = true
 rtdb-value.workspace = true
 serde.workspace = true
 serde_json.workspace = true

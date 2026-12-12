@@ -4804,6 +4804,8 @@ message Refusal {
     // NOT_APPLIED: an endpoint admitted to Cell member networking must use native IPv6.
     Empty member_ipv4 = 137;
     Empty fusion_image_conflict = 138;
+    // NOT_APPLIED: a positive custody coverage floor requires its admitted witness.
+    Empty edep_floor_unwitnessed = 139;
   }
   // A retained change feed masks a group an admitted erase covers; it never
   // refuses it.

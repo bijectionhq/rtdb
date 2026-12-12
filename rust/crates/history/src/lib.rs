@@ -2,6 +2,7 @@
 
 pub mod admission;
 pub mod certificate;
+pub mod edep;
 mod entry;
 pub mod erasure_time;
 pub mod errors;

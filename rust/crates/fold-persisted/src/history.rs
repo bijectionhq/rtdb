@@ -11,6 +11,7 @@ mod definitions;
 pub(crate) mod edep;
 pub use edep::EdepStamp;
 use edep::Edep;
+pub mod edep_cover;
 mod edits;
 mod erasure;
 mod expiry_carries;

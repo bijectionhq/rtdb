@@ -1,0 +1,32 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/history/src/edep.rs"
+      ],
+      "require": {
+        "R123 join canonicalizes both input maps": "Ok\\(Self::canonical\\(\\s*floor,\\s*self\\.entries\\.iter\\(\\)\\.chain\\(&other\\.entries\\)\\.copied\\(\\),\\s*\\)\\)",
+        "R123 equal-floor evidence uses the digest as a commutative tie break": "\\|floor: &VerifiedCoverFloor\\| \\(floor\\.floor\\(\\)\\.c, floor\\.recorded\\(\\)\\.witness_digest\\);\\s*Some\\(\\s*if rank\\(left\\) >= rank\\(right\\) \\{\\s*left\\s*\\} else \\{\\s*right\\s*\\}",
+        "R123 cover-plus-floor orders both the floor and every prefix requirement": "self\\.c\\(\\) <= upper\\.c\\(\\)\\s*&& self\\.entries\\.iter\\(\\)\\.all\\(\\|entry\\| \\{\\s*entry\\.version <= upper\\.c\\(\\)\\s*\\|\\| upper\\.entries\\.iter\\(\\)\\.any\\(\\|cover\\| \\{\\s*cover\\.prefix\\.contains\\(entry\\.prefix\\) && cover\\.version >= entry\\.version",
+        "R123 a strict increase covers the old value without being covered by it": "self\\.covered_by\\(upper\\) && !upper\\.covered_by\\(self\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/edep_cover.rs"
+      ],
+      "require": {
+        "R123 the register never falls and records only strict increases after enrollment": "let joined = held\\.map_or_else\\(\\|\\| Ok\\(stamp\\.clone\\(\\)\\), \\|held\\| held\\.join\\(stamp\\)\\)\\?;\\s*if held\\.is_some_and\\(\\|held\\| !held\\.strictly_covered_by\\(&joined\\)\\) \\{\\s*return Ok\\(false\\);[\\s\\S]*?Arc::make_mut\\(&mut self\\.0\\)\\.push\\(\\(version, joined\\)\\);",
+        "R123 a checkpoint contains increasing cuts and strictly greater retained values": "\\*at >= version \\|\\| !held\\.strictly_covered_by\\(&stamp\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/edep_cover/tests.rs"
+      ],
+      "require": {
+        "R123 the capped join is checked for both upper bounds, commutativity and idempotence": "assert_eq!\\(&left\\.join\\(left\\)\\?, left\\);[\\s\\S]*?assert!\\(left\\.covered_by\\(&joined\\)\\);\\s*assert!\\(right\\.covered_by\\(&joined\\)\\);\\s*assert_eq!\\(joined, right\\.join\\(left\\)\\?\\);"
+      }
+    }
+  ]
+}

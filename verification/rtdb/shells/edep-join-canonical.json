@@ -1,0 +1,15 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/history/src/edep.rs"
+      ],
+      "require": {
+        "R123 join coarsens only above four entries": "pub const MAX_EDEP_ENTRIES: usize = 4;[\\s\\S]*?while entries\\.len\\(\\) > MAX_EDEP_ENTRIES \\{",
+        "R123 coarsening picks the first deepest common ancestor in prefix order": "absorb_nested\\(&mut entries\\);\\s*while entries\\.len\\(\\) > MAX_EDEP_ENTRIES \\{[\\s\\S]*?entries\\.windows\\(2\\)\\.enumerate\\(\\) \\{\\s*let ancestor = pair\\[0\\]\\.prefix\\.common_ancestor\\(pair\\[1\\]\\.prefix\\);\\s*if ancestor\\.depth\\(\\) > deepest\\.1\\.depth\\(\\) \\{\\s*deepest = \\(left, ancestor\\);",
+        "R123 coarsening keeps the greater version at the deepest common ancestor": "let \\(left, prefix\\) = deepest;\\s*let version = entries\\[left\\]\\.version\\.max\\(entries\\.remove\\(left \\+ 1\\)\\.version\\);\\s*entries\\[left\\] = EdepEntry \\{ prefix, version \\};\\s*absorb_nested\\(&mut entries\\);",
+        "R123 absorption keeps the ancestor with the greater version": "entries\\.sort_unstable_by_key\\(\\|entry\\| entry\\.prefix\\);[\\s\\S]*?entries\\[kept - 1\\]\\.prefix\\.contains\\(entry\\.prefix\\) \\{\\s*entries\\[kept - 1\\]\\.version = entries\\[kept - 1\\]\\.version\\.max\\(entry\\.version\\);"
+      }
+    }
+  ]
+}

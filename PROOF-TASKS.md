@@ -4403,6 +4403,16 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: NOTE §6 R103, CO-EDEP and CO-CARRY, edep-cross-owner-max and edep-carried-on-place.
 - mutation-controls: choose only the coordinator, choose speculative head instead of cut, omit the receiver's carry, drop the publication stamp before shaping, or return the invalidation from Home alone.
 
+### R123 witnessed owner dependency cover
+
+- status: todo
+- files: `rust/crates/crypto/src/cover_floor.rs`, `rust/crates/history/src/edep.rs`, `rust/crates/fold-persisted/src/history/edep_cover.rs`, `spec/history.allium`.
+- obligation: Prove that canonical join is a commutative and idempotent upper bound under cover-plus-floor and preserves canonical form with at most four entries.
+  An enrolled register joins every new stamp with its held value and records only strict increases along the retained version line.
+  Pruning requires signed archive coverage for the same installation, and replay checks the witness admitted by the authenticated owner frame.
+- maps-to: design-audit15 §10 and §10.x, `edep-join-canonical`, `edep-upper-bound` and `edep-cover-floor`.
+- mutation-controls: omit an input, replace the register, weaken the prefix or version test, absorb into a child, exceed the cap, prune without admitted coverage, or bypass the recorded witness digest.
+
 ### R105 scan continuity and reused page evidence
 
 - status: todo

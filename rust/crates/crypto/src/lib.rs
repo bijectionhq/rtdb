@@ -1,3 +1,4 @@
+pub mod cover_floor;
 pub mod errors;
 pub mod row_iid;
 mod sign;

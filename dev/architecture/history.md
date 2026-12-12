@@ -48,6 +48,16 @@ The owner's `IndexHead::edep_at` reads the last increase at or below a selected 
 A root checkpoints a nonempty register in the lazy `Edep` section, and a birth repeats the admission of the lazy families its root carries.
 A restore or fork caps the register with its data cut, and a raised floor keeps the value in force at that floor.
 
+The R123 shared owner register folds a coverage floor and at most four survivor-prefix requirements.
+The custody aggregator signs the installation domain, root minimum digest and floor together.
+`CoverFloorVerifier::admit` uses the caller's configured custody key and domain to admit that witness before a positive client floor can prune entries.
+The owner section records the floor, witness digest, signed floor and selected verifier key inside authenticated history so replay can check the original evidence after key rotation.
+`EdepCoverStamp::join` prunes through the admitted floor, absorbs nested prefixes and coarsens the deepest pair in prefix order until at most four requirements remain.
+The result is a commutative and idempotent upper bound of both inputs in the cover-plus-floor preorder.
+`EdepRegister::join_at` retains the first stamped value and subsequent strict increases under that order.
+The structured owner sections have a standalone descriptor for lazy enrollment at the first stamped committing write.
+The paired R123 cutover will enroll these sections and connect them to the transaction, SHARD and public stamp paths.
+
 R84 stores tenure fences in the optional `rtdb.fold.FenceFloors` checkpoint section.
 In-place restore and replica restore retain the head's entries, seals and local enrollment bits and clear all confirmations.
 A new database joins fence floors from the latest source listings and owes enrollment for every inherited ledger.
