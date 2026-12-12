@@ -16,7 +16,7 @@ use crate::passthrough::{Passthrough, Register, framed, unframed};
 use rtdb_blob::{CreateOutcome, ReplaceOutcome, Tag};
 use rtdb_store::ObjectRead;
 use rtdb_blob::{error::Error as StorageError, key::ObjectKey};
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::error::{Anomaly, BusyKind, Kind, Result};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -227,7 +227,18 @@ pub async fn has_child(store: &UnitStore, parent: Uuid, child: Uuid) -> Result<b
 
 const CHILD_PAGE_SIZE: usize = 128;
 
+/// Bound on the evidence retained to decide a collection candidate. A full inventory cannot certify absence.
+pub const REACH_ENTRIES: usize = 16_384;
+
+pub fn reach_limit() -> Anomaly {
+    Anomaly::from_code(Kind::Busy(BusyKind::ResourceExhausted).code(), "The collection reachability inventory is full")
+}
+
 async fn indexed(store: &UnitStore, parent: Uuid, index: &str) -> Result<BTreeSet<Uuid>> {
+    indexed_with_limit(store, parent, index, usize::MAX).await
+}
+
+async fn indexed_with_limit(store: &UnitStore, parent: Uuid, index: &str, limit: usize) -> Result<BTreeSet<Uuid>> {
     let directory = ObjectKey::new(format!("{}/{}/{index}", Register::Lineage.root(), parent.simple()))?;
     let mut after = None;
     let mut ids = BTreeSet::new();
@@ -236,6 +247,7 @@ async fn indexed(store: &UnitStore, parent: Uuid, index: &str) -> Result<BTreeSe
         for object in &page {
             let name = object.key.as_str().rsplit('/').next().ok_or_else(malformed)?;
             ids.insert(Uuid::try_parse(name).map_err(|_| malformed())?);
+            if ids.len() > limit { return Err(reach_limit()); }
         }
         if page.len() < CHILD_PAGE_SIZE {
             return Ok(ids);
@@ -454,7 +466,7 @@ pub fn lost_owner_disposable(materialized: bool, holds: impl IntoIterator<Item =
 /// The references to `custodian` that stand, each with the tag of its stored object, which [`retire_reference`] deletes under.
 pub async fn incoming_references(store: &UnitStore, custodian: Uuid) -> Result<Vec<(CollectionReference, Tag)>> {
     let mut references = Vec::new();
-    for referrer in indexed(store, custodian, REFERENCES).await? {
+    for referrer in indexed_with_limit(store, custodian, REFERENCES, REACH_ENTRIES).await? {
         let Some((bytes, tag)) = store.get_tagged(child_entry(custodian, REFERENCES, referrer)?.key()).await? else { continue };
         let body = unframed(&bytes, REFERENCE_FORMAT, crate::errors::DATABASE_REFERENCE_FORMAT, "A reference between databases")?;
         let stored: StoredReference = serde_json::from_slice(body).map_err(|_| malformed())?;
@@ -477,6 +489,7 @@ pub async fn incoming_birth_catalog(store: &UnitStore, child: Uuid) -> Result<Op
     let mut parent = lineage(store, child).await?.born_of;
     let mut seen = BTreeSet::from([child]);
     while let Some(birth) = parent {
+        if seen.len() == REACH_ENTRIES { return Err(reach_limit()); }
         if !seen.insert(birth.database) {
             return Err(Anomaly::from_code(crate::errors::LINEAGE_CYCLE, "A database's lineage contains a parent cycle"));
         }
@@ -492,8 +505,10 @@ pub async fn incoming_birth_catalog(store: &UnitStore, child: Uuid) -> Result<Op
 /// Birth catalogs with a child whose birth record still exists.
 pub async fn live_birth_catalogs(store: &UnitStore, parent: Uuid) -> Result<Vec<(Uuid, (u64, [u8; 32]))>> {
     let mut live = Vec::new();
-    for (child, root) in birth_root_references(store, parent).await? {
-        if super::lineage_secrets::has_birth(store, child).await? {
+    for child in indexed_with_limit(store, parent, BIRTH_ROOTS, REACH_ENTRIES).await? {
+        if let Some(root) = birth_root_reference(store, parent, child).await?
+            && super::lineage_secrets::has_birth(store, child).await?
+        {
             live.push((child, root));
         }
     }

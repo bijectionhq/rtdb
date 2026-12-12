@@ -48,7 +48,7 @@ use uuid::Uuid;
 
 use super::{collector::Collector, erasure::{LineageScope, LineageSuccessors}};
 use rtdb_unit_store::reclaim_ledger::{Claim, Claimant, CollectionRecords, DisposalEnd, DisposalSettled, FinalRetirement, RegisteredRoot, Retirement, RootRegister, Tombstone};
-use rtdb_unit_store::crypt::{lineage, lineage_secrets};
+use rtdb_unit_store::crypt::{lineage::{self, REACH_ENTRIES, reach_limit}, lineage_secrets};
 use rtdb_fold_persisted::catalog::roots::FollowedSuccessors;
 
 pub(crate) mod coverage;
@@ -398,6 +398,7 @@ struct Reachability<'a> {
     roots: BTreeSet<CatalogRoot>,
     probes: BranchProbes<'a>,
     evidence: ReachEvidence,
+    graph_entries: usize,
     root_set: RootSet,
     coverage: Coverage,
 }
@@ -406,7 +407,7 @@ impl<'a> Reachability<'a> {
     async fn of(reclamation: &'a Reclamation<'a>, db: Uuid) -> Result<Self> {
         let mut reach = Self {
             reclamation, disposed: false, roots: BTreeSet::new(),
-            probes: BranchProbes::new(reclamation.storage), evidence: ReachEvidence::default(),
+            probes: BranchProbes::new(reclamation.storage), evidence: ReachEvidence::default(), graph_entries: 0,
             root_set: RootSet::default(), coverage: Coverage::Unknown,
         };
         reach.refresh(db).await?;
@@ -422,6 +423,7 @@ impl<'a> Reachability<'a> {
         self.roots = current_roots(store, db, self.disposed).await?;
         self.coverage = coverage::StoredGenerations::read(store, storage.domain_name(), db).await?.stored();
         self.root_set.live = self.roots.clone();
+        self.graph_entries = 0;
         self.evidence.disposed.clear();
         self.evidence.member_roots.clear();
         self.evidence.incoming_birth.clear();
@@ -441,17 +443,24 @@ impl<'a> Reachability<'a> {
     /// whether it is disposed, then its current roots, which mark it projected for the kernel.
     async fn project_member(&mut self, member: Uuid, disposed: bool, roots: BTreeSet<CatalogRoot>) -> Result<()> {
         let store = self.reclamation.storage.store().as_ref();
-        let references: Vec<ReferenceReaders> = lineage::incoming_references(store, member).await?.into_iter()
-            .map(|(reference, _)| ReferenceReaders { referrer: reference.referrer, listing_catalog: reference.listing_catalog }).collect();
+        let references = lineage::incoming_references(store, member).await?;
+        let incoming = lineage::incoming_birth_catalog(store, member).await?;
+        let outgoing = lineage::live_birth_catalogs(store, member).await?;
+        // Each inspected root or birth may add one membership to each of the candidate's three probes.
+        // Each database reference can add at most two members to the kernel frontier.
+        let entries = 1 + 4 * (roots.len() + usize::from(incoming.is_some()) + outgoing.len())
+            + 2 * references.len();
+        self.graph_entries = admit_reach_entries(self.graph_entries, entries)?;
         if !references.is_empty() {
-            self.evidence.incoming_refs.insert(member, references);
+            self.evidence.incoming_refs.insert(member, references.into_iter().map(|(reference, _)| {
+                ReferenceReaders { referrer: reference.referrer, listing_catalog: reference.listing_catalog }
+            }).collect());
         }
-        if let Some((owner, (at, digest))) = lineage::incoming_birth_catalog(store, member).await? {
+        if let Some((owner, (at, digest))) = incoming {
             self.evidence.incoming_birth.insert(member, BirthReference { database: owner, root: (owner, at, digest) });
         }
-        let outgoing = lineage::live_birth_catalogs(store, member).await?.into_iter()
-            .map(|(child, (at, digest))| BirthReference { database: child, root: (member, at, digest) }).collect();
-        self.evidence.outgoing_births.insert(member, outgoing);
+        self.evidence.outgoing_births.insert(member, outgoing.into_iter()
+            .map(|(child, (at, digest))| BirthReference { database: child, root: (member, at, digest) }).collect());
         if disposed {
             self.evidence.disposed.insert(member);
         }
@@ -603,7 +612,9 @@ impl<'a> BranchProbes<'a> {
         let collection = CollectionRecords::new(store);
         let mut roots = BTreeSet::new();
         for reader in readers {
-            roots.extend(current_roots(store, reader, collection.is_disposed(reader).await?).await?);
+            let observed = current_roots(store, reader, collection.is_disposed(reader).await?).await?;
+            admit_reach_entries(roots.len(), observed.len())?;
+            roots.extend(observed);
         }
         Ok(roots)
     }
@@ -637,14 +648,21 @@ impl BirthEdges for BranchProbes<'_> {
     }
 }
 
+fn admit_reach_entries(held: usize, additional: usize) -> Result<usize> {
+    held.checked_add(additional).filter(|count| *count <= REACH_ENTRIES).ok_or_else(reach_limit)
+}
+
 /// The database's own current roots, including registered roots and open edges.
 async fn current_roots(store: &UnitStore, member: Uuid, disposed: bool) -> Result<BTreeSet<CatalogRoot>> {
     let records = CollectionRecords::new(store);
     let manifest = lineage::lineage(store, member).await?;
-    let mut roots: BTreeSet<_> = manifest.edges.values().flat_map(|edge| edge.pinned())
-        .map(|(at, digest)| (member, *at, *digest)).collect();
-    if let Some(register) = records.read_root_register(member).await? {
-        roots.extend(register.walked().map(|(through, digest)| (member, *through, *digest)));
+    let register = records.read_root_register(member).await?;
+    let pinned = manifest.edges.values().flat_map(|edge| edge.pinned());
+    let registered = register.iter().flat_map(|register| register.walked());
+    let mut roots = BTreeSet::new();
+    for &(at, digest) in pinned.chain(registered) {
+        roots.insert((member, at, digest));
+        admit_reach_entries(0, roots.len())?;
     }
     if !disposed && !records.has_final_retirement(member).await? {
         match rtdb_fold_persisted::placed_roots::newest_cold(store, member).await? {
@@ -657,6 +675,7 @@ async fn current_roots(store: &UnitStore, member: Uuid, disposed: bool) -> Resul
             Some(rtdb_fold_persisted::placed_roots::ColdRoot::Empty { .. }) | None => {}
         }
     }
+    admit_reach_entries(0, roots.len())?;
     Ok(roots)
 }
 

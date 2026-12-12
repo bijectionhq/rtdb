@@ -764,3 +764,11 @@ async fn a_successors_floor_receipt_waits_on_every_retired_owner_of_the_lost_hom
     assert!(!reclamation.lost_owners_settled(CHILD).await.unwrap(), "a retired owner with no disposal receipt holds the receipt");
     assert!(reclamation.lost_owners_settled(DATABASE).await.unwrap(), "the lost home itself names no retired owner");
 }
+#[test]
+fn collection_refuses_an_inventory_that_exceeds_its_workspace() {
+    assert_eq!(super::admit_reach_entries(super::REACH_ENTRIES - 2, 2).unwrap(), super::REACH_ENTRIES);
+    assert_eq!(
+        super::admit_reach_entries(super::REACH_ENTRIES - 2, 3).unwrap_err().kind,
+        rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ResourceExhausted),
+    );
+}
