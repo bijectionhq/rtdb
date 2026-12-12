@@ -1292,7 +1292,7 @@ mod tests {
         let db = Db(Uuid::from_u128(31));
         *trace.restore_marker_lsn.lock() = Some(11);
 
-        acts.restore(db, Version(6), None, Duration::from_secs(60), [1; 32]).await.unwrap();
+        acts.restore(db, Version(6), None, Duration::from_secs(60), [1; 32], None).await.unwrap();
 
         assert_eq!(*trace.reports.lock(), [ReportPosition::cover(5), ReportPosition::sealed(5, Lsn(11))]);
     }
@@ -1306,14 +1306,14 @@ mod tests {
         *trace.restore_frontier.lock() = Some(Version(50));
         *trace.restore_marker_lsn.lock() = Some(11);
 
-        let unchanged = acts.restore(db, Version(50), None, window, [1; 32]).await.unwrap();
+        let unchanged = acts.restore(db, Version(50), None, window, [1; 32], None).await.unwrap();
         assert!(matches!(unchanged, LifecycleOutcome::Restored { marker_position: 10, receipt: Some(_), .. }));
         assert!(trace.events.lock().is_empty());
 
-        let past = acts.restore(db, Version(51), None, window, [2; 32]).await.unwrap_err();
+        let past = acts.restore(db, Version(51), None, window, [2; 32], None).await.unwrap_err();
         assert_eq!(past.code, crate::errors::RESTORE_TARGET);
 
-        let restored = acts.restore(db, Version(40), Some((name("orders-before"), kept)), window, [3; 32]).await.unwrap();
+        let restored = acts.restore(db, Version(40), Some((name("orders-before"), kept)), window, [3; 32], None).await.unwrap();
         assert!(matches!(restored, LifecycleOutcome::Restored { marker_position: 11, kept: Some(kept_db), .. } if kept_db == kept));
         let binding = records.binding(&Cell::new("c1"), kept).await.unwrap().unwrap();
         assert_eq!(binding.birth.fork_source.unwrap().cut.position, 50);
