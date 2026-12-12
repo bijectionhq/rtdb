@@ -1440,7 +1440,7 @@ impl<'b> Parser<'b> {
 
     fn parse_expr_bp(&mut self, min_bp: u8) -> Result<Expr, ParseError> {
         self.enter()?;
-        let result = self.parse_expr_bp_inner(min_bp);
+        let result = stacker::maybe_grow(256 * 1024, 2 * 1024 * 1024, || self.parse_expr_bp_inner(min_bp));
         self.leave();
         result
     }

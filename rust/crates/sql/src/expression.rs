@@ -144,7 +144,7 @@ impl ExpressionBinder<'_, '_> {
         input: &mut ExpressionInput<'_>,
         replacements: &Replacements,
     ) -> Result<Expr> {
-        stacker::maybe_grow(128 * 1024, 2 * 1024 * 1024, || self.expr_inner(expression, input, replacements)).map_err(|anomaly| {
+        stacker::maybe_grow(512 * 1024, 2 * 1024 * 1024, || self.expr_inner(expression, input, replacements)).map_err(|anomaly| {
             if anomaly.context.contains_key("span") {
                 anomaly
             } else {

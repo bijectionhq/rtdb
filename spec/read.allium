@@ -15,6 +15,7 @@
 -- GREATEST and LEAST evaluate arguments in order and yield null when they reach a null argument.
 -- LIKE_REGEX reads literal flags, evaluates nonliteral flag controls, and compiles selected patterns before consuming matching inputs.
 -- Common value operands of SQL predicates need parentheses around boolean predicates.
+-- SQL expression parsing and binding respect the parser budget independently of the calling thread stack.
 -- A query cast to the exact type of a struct or special collection preserves its concrete representation.
 -- SQL array subscripts index from one; integer JSON access indexes from zero.
 -- Both yield null for an index outside the array.

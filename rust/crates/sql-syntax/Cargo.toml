@@ -9,6 +9,7 @@ publish = false
 [dependencies]
 rtdb-budget.workspace = true
 rtdb-value.workspace = true
+stacker.workspace = true
 
 [lints]
 workspace = true
