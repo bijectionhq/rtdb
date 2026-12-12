@@ -19,7 +19,7 @@ use rtdb_columnar::{Column, ColumnBatch, PredicateSelection};
 use rtdb_value::{
     error::{Anomaly, Result},
     list_value::ListValue,
-    logical::LogicalType,
+    logical::{LogicalType, ScalarType},
     numeric::integer,
     order::{OrderKey, compare_predicate_values},
     ordered::StructFields,
@@ -410,6 +410,15 @@ impl<'a> ProgramRun<'a> {
             }
 
             LoweredNode::Unary { op, input, .. } => {
+                let ty = input.data_type();
+                let predicate = match op {
+                    UnaryOp::IsNull | UnaryOp::IsUnknown if *ty != LogicalType::Nothing && !ty.nullable() && !selects_payload(input) => Some(false),
+                    UnaryOp::IsNotNull if *ty != LogicalType::Nothing && !ty.nullable() && !selects_payload(input) => Some(true),
+                    UnaryOp::IsTrue | UnaryOp::IsFalse if !ty.legs().contains(&LogicalType::Scalar(ScalarType::Bool))
+                        && *ty != LogicalType::Nothing && !selects_payload(input) => Some(false),
+                    _ => None,
+                };
+                if let Some(value) = predicate { return Ok(vec![Value::Bool(value); mask.len()]); }
                 let vals = self.eval_node_masked(input, batch, mask, ctx)?;
                 let mut out = Vec::with_capacity(vals.len());
                 for v in &vals {
@@ -696,6 +705,17 @@ impl<'a> ProgramRun<'a> {
                 Anomaly::from_code(rtdb_lang::errors::OVERFLOW_ERROR, "Array cardinality exceeds signed 32 bits")
             })?;
             return Ok(vec![Value::I32(count); mask.len()]);
+        }
+        if dispatch.scalar_id() == rtdb_lang::ScalarId::Nullif && let [left, right] = args {
+            let mut values = self.eval_node_masked(left, batch, mask, ctx)?;
+            let active: Vec<_> = mask.iter().enumerate().zip(&values)
+                .filter_map(|((position, row), value)| (!is_null(value)).then_some((position, row))).collect();
+            let rows = RowMask::Indices(active.iter().map(|&(_, row)| row).collect());
+            let right = self.eval_node_masked(right, batch, &rows, ctx)?;
+            for ((position, _), right) in active.into_iter().zip(right) {
+                if sql_eq_true(&values[position], &right, ctx)? { values[position] = Value::Null; }
+            }
+            return Ok(values);
         }
         if dispatch.scalar_id() == rtdb_lang::ScalarId::LikeRegex {
             return self.eval_regex_predicate(args, batch, mask, ctx);

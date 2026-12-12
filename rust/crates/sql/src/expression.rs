@@ -550,7 +550,9 @@ impl ExpressionBinder<'_, '_> {
                                     || matches!(scalar.builtin(), Some(B::Mod | B::ColDescription | B::PgIndexamHasProperty))
                                 {
                                     EffectDemand::NullOnly
-                                } else if index == 0 && matches!(scalar.builtin(), Some(B::Coalesce | B::Nullif)) {
+                                } else if index == 0 && matches!(scalar.builtin(), Some(B::Coalesce | B::Nullif))
+                                    || index > 0 && scalar.is(B::Format)
+                                {
                                     demand
                                 } else {
                                     EffectDemand::Scalar
