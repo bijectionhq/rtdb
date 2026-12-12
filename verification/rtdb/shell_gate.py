@@ -17115,6 +17115,26 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_volatile_escrow_pulls_idle_holder_restatements(self):
+        for law, original, mutants in (
+            ("the holder pulls its request from the bound parent at its exact key cell",
+             "let owner = placement.owner(cell).shard;",
+             ("let owner = ShardId::HOME;",)),
+            ("a durable ask or a refunded Closed account triggers an ordered return by its holder",
+             "parent.asked.contains(&owner) || (parent.mode == Mode::Closed && held < parent.granted(owner))",
+             ("parent.asked.contains(&owner)", "parent.mode == Mode::Closed && held < parent.granted(owner)")),
+            ("a durable ask or a refunded Closed account triggers an ordered return by its holder",
+             "self.return_quota().await?;\n        Ok(true)",
+             ("Ok(true)",)),
+            ("an idle colocated lane retries a reachable restatement",
+             "_ = quota_restatements.tick(), if quota_parent.is_some() => {",
+             ("_ = quota_restatements.tick(), if false => {",)),
+            ("an idle seated writer retries a reachable restatement",
+             "_ = quota_restatements.tick(), if quota_parent.is_some() => {",
+             ("_ = quota_restatements.tick(), if false => {",)),
+        ):
+            self.check_rejected_replacements("volatile-escrow-restatement", law, original, mutants)
+
     def test_volatile_escrow_fences_the_holder_before_ordering_return(self):
         for law, original, mutants in (
             ("taking a borrow statement fences the spent grant under the admission lock",

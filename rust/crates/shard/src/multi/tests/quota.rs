@@ -81,6 +81,29 @@ async fn u_refuses_exactly_at_the_database_total_and_a_publish_refunds() {
 }
 
 #[tokio::test]
+async fn an_idle_holder_pulls_a_closed_parents_restatement_and_returns_once() {
+    let (database, mut home, mut two) = defined(8).await;
+    assert!(applied_receipt(&two.system_xact(borrow(ShardId(2), 0, 1)).await.unwrap()));
+    let lent = quota_block(&mut two).await.unwrap();
+    assert!(lent.headroom > 0);
+    home.catch_up().await.unwrap();
+
+    let requested = home.system_xact(borrow(ShardId::HOME, 0, U)).await.unwrap();
+    assert!(applied_receipt(&requested));
+    two.catch_up().await.unwrap();
+    let parent = two.quota_parent_owner().unwrap();
+    assert_eq!(parent, ShardId::HOME);
+    let before = xacts(&database);
+    assert!(two.restate_requested_quota(parent).await.unwrap());
+    assert_eq!(quota_block(&mut two).await.map_or(0, |row| row.headroom), 0);
+    assert_eq!(xacts(&database), before + 1);
+
+    home.catch_up().await.unwrap();
+    assert!(!two.restate_requested_quota(parent).await.unwrap());
+    assert_eq!(xacts(&database), before + 1);
+}
+
+#[tokio::test]
 async fn a_merge_cannot_lend_from_the_givers_block_before_adoption() {
     let (database, mut home, mut two) = defined(8).await;
     let far = name_in(two.head().snapshot().lineage_keys(), 0x80);

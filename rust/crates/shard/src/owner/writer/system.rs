@@ -28,7 +28,7 @@
 use std::{collections::{BTreeMap, BTreeSet}, time::{Duration, Instant}};
 
 use futures::future::BoxFuture;
-use rtdb_budget::escrow::bound::{BlockRow, LEASE_MICROS, SPEND_MICROS};
+use rtdb_budget::escrow::bound::{BlockRow, BoundRow, LEASE_MICROS, Mode, SPEND_MICROS};
 use rtdb_fold_persisted::{catalog::{Admission, Shortfall, WritePressure}, history::PlacedRange, persisted::{ReadKey, prefetch}};
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_tx::transact::{GuardedWrite, Receipt};
@@ -49,6 +49,13 @@ const QUOTA_PATIENCE: Duration = Duration::from_micros(2 * LEASE_MICROS as u64);
 /// The first and the longest pause between two borrows that found their headroom asked for, not yet given back.
 const FIRST_PAUSE: Duration = Duration::from_millis(5);
 const LONGEST_PAUSE: Duration = Duration::from_millis(500);
+
+/// How often a holder checks the durable parent for a pending restatement. The timer never authorizes a return.
+pub(crate) fn quota_restatement_timer() -> tokio::time::Interval {
+    let mut timer = tokio::time::interval(Duration::from_millis(250));
+    timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    timer
+}
 
 /// Whether `request` is a system `Xact`: the runtime's movement of bounds, which moves the block of `U` itself.
 pub(super) fn is_system(request: &GuardedWrite) -> bool {
@@ -171,6 +178,64 @@ impl ShardWriter {
         }
     }
 
+    /// The reachable owner of U's parent row, even when the bound's cell has itself moved.
+    /// The holder must have an anchor for its ordinary system receipt.
+    pub(crate) fn quota_parent_owner(&self) -> Option<ShardId> {
+        let head = self.head();
+        let placement = head.meta.shard_placement();
+        if self.fenced() || !placement.has_placed_owners()
+            || self.shard != ShardId::HOME && self.own_anchor().is_home()
+        {
+            return None;
+        }
+        let table = bound::bounds_table().table.table_ref();
+        let cell = rtdb_tx::typed::placer::declared_cell(head, &table, &RuntimeBound::UnpublishedBytes.key().parent_key());
+        let owner = placement.owner(cell).shard;
+        (owner == self.shard || self.peers.as_ref().and_then(|peers| peers.peer(owner)).is_some()).then_some(owner)
+    }
+
+    /// Pulls a pending request from the parent's durable row and orders the holder's own answer.
+    pub(crate) async fn restate_requested_quota(&mut self, parent: ShardId) -> Result<bool> {
+        let head = if parent == self.shard {
+            self.head().clone()
+        } else {
+            let Some(head) = self.peers.as_ref().and_then(|peers| peers.peer(parent)).and_then(|peer| peer.head()) else {
+                return Ok(false);
+            };
+            head
+        };
+        let table = bound::bounds_table();
+        let reference = table.table.table_ref();
+        let key = RuntimeBound::UnpublishedBytes.key().parent_key();
+        let iid = rtdb_tx::typed::placer::row_iid(head.snapshot().lineage_keys(), head.snapshot().placement(&reference), &reference, &key)?;
+        let mut admission = Admission::read(self.pipeline.durable().memory())?;
+        let keys = BTreeSet::from([ReadKey::Point { table: reference.clone(), iid }]);
+        let reads = prefetch(&head, &self.buffers, &keys, head.cut(), &mut admission).await?;
+        let Some(event) = reads.point(&reference, iid)?.first() else { return Ok(false) };
+        let rows = rtdb_tx::typed::bound_places::stored_bound_rows(&table, &[vec![event.clone()]])?;
+        let Some(row) = rows.first() else { return Ok(false) };
+        let parent = bound::read_parent(row).ok_or_else(|| {
+            Anomaly::from_code(rtdb_tx::errors::STORED_ROW, "The volatile bound's parent row cannot be opened")
+        })?;
+        let owner = u64::from(self.shard.0);
+        if !quota_restatement_due(&parent, owner, self.unpublished.unpublished()) {
+            return Ok(false);
+        }
+        self.return_quota().await?;
+        Ok(true)
+    }
+
+    async fn return_quota(&mut self) -> Result<()> {
+        self.lease_quota();
+        let max = self.unpublished.limits().unpublished_bytes;
+        let owner = u64::from(self.shard.0);
+        let held = self.unpublished.fence_spending();
+        let reclaim = SystemOrigin::Reclaim { bound: RuntimeBound::UnpublishedBytes, max, owner, held };
+        let outcome = self.system_xact(reclaim).await?;
+        self.moved(outcome)?;
+        self.take_quota_block().await
+    }
+
     /// Takes this owner's block of `U` from its row as the last movement left it: what it held then and its headroom, spendable until
     /// two thirds into its lease, before the parent may take a lapsed headroom back.
     async fn take_quota_block(&mut self) -> Result<()> {
@@ -213,12 +278,7 @@ impl ShardWriter {
             let outcome = self.system_xact(fold).await?;            self.moved(outcome)?;
         }
         if held.iter().any(|block| block.owner == owner && block.bound == quota) {
-            let max = self.unpublished.limits().unpublished_bytes;
-            let held = self.unpublished.fence_spending();
-            let reclaim = SystemOrigin::Reclaim { bound: RuntimeBound::UnpublishedBytes, max, owner, held };
-            let outcome = self.system_xact(reclaim).await?;
-            self.moved(outcome)?;
-            self.take_quota_block().await?;
+            self.return_quota().await?;
         }
         Ok(())
     }
@@ -255,6 +315,11 @@ impl ShardWriter {
     }
 }
 
+/// A durable ask needs an answer even if the holder spent all its headroom.
+fn quota_restatement_due(parent: &BoundRow, owner: u64, held: u64) -> bool {
+    parent.asked.contains(&owner) || (parent.mode == Mode::Closed && held < parent.granted(owner))
+}
+
 /// The history time an owner stops spending a block's headroom: two thirds into its lease (`SPEND_MICROS` past the lend), before the
 /// parent may take a lapsed headroom back at the full `LEASE_MICROS`. A block never lent has none left.
 fn spend_until(block: &BlockRow) -> i64 {
@@ -264,7 +329,22 @@ fn spend_until(block: &BlockRow) -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_budget::escrow::bound::BoundRow;
+
+    #[test]
+    fn a_closed_holder_restates_after_a_refund_without_another_request() {
+        let mut parent = BoundRow::new(100);
+        let mut block = BlockRow::default();
+        parent.lend(3, &mut block, 40, 100).unwrap();
+        parent.lend(4, &mut BlockRow::default(), 1, 100).unwrap();
+        assert!(!quota_restatement_due(&parent, 3, 10));
+        parent.mode = Mode::Closed;
+        parent.asked.extend([3, 4]);
+        assert!(quota_restatement_due(&parent, 3, block.granted()));
+        parent.give_back(3, &mut block, 45);
+        assert!(!quota_restatement_due(&parent, 3, 45));
+        assert!(quota_restatement_due(&parent, 3, 39));
+        assert!(!quota_restatement_due(&parent, 9, 0));
+    }
 
     #[test]
     fn an_owner_stops_at_two_thirds_of_the_lease_and_the_parent_re_lends_only_after_the_full_ttl() {

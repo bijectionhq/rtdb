@@ -1,0 +1,29 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/owner/writer/system.rs"
+      ],
+      "require": {
+        "the holder pulls its request from the bound parent at its exact key cell": "(?s)let cell = rtdb_tx::typed::placer::declared_cell\\(head, &table, &RuntimeBound::UnpublishedBytes\\.key\\(\\)\\.parent_key\\(\\)\\);\\s*let owner = placement\\.owner\\(cell\\)\\.shard;.*?let reads = prefetch\\(&head, &self\\.buffers, &keys, head\\.cut\\(\\), &mut admission\\)\\.await\\?;.*?let parent = bound::read_parent\\(row\\)",
+        "a durable ask or a refunded Closed account triggers an ordered return by its holder": "(?s)if !quota_restatement_due\\(&parent, owner, self\\.unpublished\\.unpublished\\(\\)\\) \\{\\s*return Ok\\(false\\);\\s*\\}\\s*self\\.return_quota\\(\\)\\.await\\?;.*?parent\\.asked\\.contains\\(&owner\\) \\|\\| \\(parent\\.mode == Mode::Closed && held < parent\\.granted\\(owner\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/owner/lane.rs"
+      ],
+      "require": {
+        "an idle colocated lane retries a reachable restatement": "let quota_parent = writer\\.quota_parent_owner\\(\\);[\\s\\S]*?_ = quota_restatements\\.tick\\(\\), if quota_parent\\.is_some\\(\\) => \\{\\s*if let Some\\(parent\\) = quota_parent \\{\\s*match writer\\.restate_requested_quota\\(parent\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/remote/seated.rs"
+      ],
+      "require": {
+        "an idle seated writer retries a reachable restatement": "let quota_parent = writer\\.quota_parent_owner\\(\\);[\\s\\S]*?_ = quota_restatements\\.tick\\(\\), if quota_parent\\.is_some\\(\\) => \\{\\s*if let Some\\(parent\\) = quota_parent \\{\\s*match writer\\.restate_requested_quota\\(parent\\)\\.await"
+      }
+    }
+  ]
+}

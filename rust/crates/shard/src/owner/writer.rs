@@ -91,6 +91,7 @@ pub(crate) use scope_jobs::compaction_debt;
 #[cfg(test)]
 pub(in crate) use cross::OwnerPartials;
 pub use entry::ShardRequest;
+pub(crate) use system::quota_restatement_timer;
 use entry::{Kind, Ready};
 
 use super::family::FamilyClosure;

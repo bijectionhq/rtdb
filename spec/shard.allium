@@ -496,6 +496,9 @@ entity DueInventoryAtCut {
 -- A failed reclaim retains every other holder's account until that holder restates or returns it.
 -- A moving owner fences its old spending window while capturing its held quantity.
 -- Until it folds its replacement grant, the owner admits no spends or growth against the old block.
+-- A holder with an ordered system route polls the durable parent for a pending restatement, including while idle.
+-- The holder answers either a recorded ask or a Closed account whose recorded charge exceeds its current holding.
+-- The timer schedules the read and only the ordered system return gives credit to the parent.
 -- While Closed, no new optimistic headroom is issued.
 -- Each holder's restatement or return pays debt first.
 -- Lending reopens when all requested restatements settle, debt is zero and more than one eighth of the maximum is free.

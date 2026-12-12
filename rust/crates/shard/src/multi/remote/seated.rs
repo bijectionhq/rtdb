@@ -197,6 +197,7 @@ async fn drive(
     // What home owes the seat is pulled on start (an edit a predecessor appended and never acknowledged is redelivered) and at
     // every wake; one that failed is asked again after `HOME_RETRY`.
     let mut staging_due = true;
+    let mut quota_restatements = crate::owner::writer::quota_restatement_timer();
     loop {
         if staging_due {
             staging_due = deliver_staging(&mut writer, home.as_ref()).await.is_err();
@@ -210,9 +211,23 @@ async fn drive(
         if floors_due {
             floors_due = deliver_floors(&mut writer, home.as_ref()).await.is_err();
         }
+        let quota_parent = writer.quota_parent_owner();
         tokio::select! {
             biased;
             () = stop.cancelled() => break,
+            _ = quota_restatements.tick(), if quota_parent.is_some() => {
+                if let Some(parent) = quota_parent {
+                    match writer.restate_requested_quota(parent).await {
+                        Ok(true) => {
+                            if let Some(flushing) = &flushing {
+                                flushing.enforce(&mut writer).await;
+                            }
+                        }
+                        Ok(false) => {}
+                        Err(error) => tracing::debug!(code = %error.code, shard = writer.shard().0, "The volatile holder will retry its restatement"),
+                    }
+                }
+            }
             () = tokio::time::sleep(HOME_RETRY), if staging_due || scope_due || flush_due => {}
             () = tokio::time::sleep(HOME_RETRY), if floors_due => {}
             command = queue.recv() => match command {

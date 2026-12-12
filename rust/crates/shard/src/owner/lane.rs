@@ -10,8 +10,7 @@
 //! - [`Lane::rest`] stops the task between two batches and hands the writer and its queue back, so a flush, a split, a
 //!   merge, a failover, a fork, a restore or a park runs over writers at rest. The queue keeps the requests not yet
 //!   taken, and the next lane over it answers them.
-//! - An idle lane writes nothing: a shard's completeness reaches a follower through home's Mark (SHARD-v2 §3), never
-//!   through a frame the idle shard appends.
+//! - An idle lane writes no completeness frame. Completeness reaches a follower through home's Mark (SHARD-v2 §3).
 
 use std::{collections::BTreeMap, sync::{Arc, Mutex}};
 
@@ -204,12 +203,24 @@ async fn drive(
     // Home appends a cross-shard copy on a participant's behalf (SHARD-v2 §4 X4); an idle writer folds
     // them at once, so its fresh reads and the coordinators reading it see its stream's head.
     let mut pushed = routes.home().pushed();
+    let mut quota_restatements = super::writer::quota_restatement_timer();
     loop {
+        let quota_parent = writer.quota_parent_owner();
         // This owner's next automatic expiry, armed from its own index's minimum (SHARD-v2 R11, R69): a timer, never a decision input.
         let expiry = writer.row_expiry_delay();
         let first = tokio::select! {
             biased;
             () = stop.cancelled() => break,
+            _ = quota_restatements.tick(), if quota_parent.is_some() => {
+                if let Some(parent) = quota_parent {
+                    match writer.restate_requested_quota(parent).await {
+                        Ok(true) if trim.must_flush() => due.notify_one(),
+                        Ok(_) => {}
+                        Err(error) => tracing::debug!(code = %error.code, shard = writer.shard().0, "The volatile holder will retry its restatement"),
+                    }
+                }
+                continue;
+            }
             job = queue.recv() => match job {
                 Some(job) => job,
                 None => break,
