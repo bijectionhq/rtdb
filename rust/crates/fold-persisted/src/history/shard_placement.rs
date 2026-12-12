@@ -1739,7 +1739,7 @@ impl ShardPlacement {
                 next.control_tenure(*home_epoch, *tenure_from)?;
                 next.lease_step(VersionLease { through_version: *lease_v, through_micros: *lease_t, through_reservation: *lease_r }, issued);
             }
-            ShardRecord::FenceIntent { shard, epoch } => {
+            ShardRecord::FenceIntent { shard, epoch, .. } => {
                 if !control || !next.registers_units() || *epoch == 0
                     || next.epoch(*shard) != Some(*epoch)
                     || !fenceable_stream(*shard, next.stream_of(*shard).is_some(), &next.ranges)
@@ -1748,6 +1748,12 @@ impl ShardPlacement {
                         "A FenceIntent belongs to the current epoch of a placed owner on Home Control"));
                 }
                 Arc::make_mut(&mut next.fence_intents).insert(shard.0, *epoch);
+            }
+            ShardRecord::LossBatch { .. } | ShardRecord::LossOwnerDecided { .. } => {
+                if !control || !next.scopes_erasure() {
+                    return Err(Anomaly::from_code(crate::errors::PLACEMENT_INVALID,
+                        "Owner loss batches and decisions require placed Home Control"));
+                }
             }
             ShardRecord::Adoption { place, shard } => next.adoption(*shard, *place, at)?,
             ShardRecord::Xact { .. } | ShardRecord::Held { .. } | ShardRecord::Copy { .. } | ShardRecord::Adopted { .. } => {}
@@ -3058,7 +3064,7 @@ mod tests {
             .fold_record(&ShardRecord::Stream { shard, database }, 2).unwrap()
             .fold_record(&place(1), 3).unwrap()
             .fold_record(&ShardRecord::CutoverChecked { time: Timestamp(24) }, 4).unwrap();
-        let intent = ShardRecord::FenceIntent { shard, epoch: 1 };
+        let intent = ShardRecord::FenceIntent { shard, epoch: 1, batch: None };
         assert_eq!(open.fold_record(&intent, 3).unwrap_err().code, crate::errors::PLACEMENT_INVALID);
 
         let pending = open.fold_control_frame(&intent, 4).unwrap();
@@ -3088,8 +3094,8 @@ mod tests {
             .fold_record(&ShardRecord::Prepare { shard, database: uuid::Uuid::from_u128(2) }, 1).unwrap()
             .fold_record(&place(shard, 1), 2).unwrap();
         assert!(open.stream_of(shard).is_none());
-        let intent = ShardRecord::FenceIntent { shard, epoch: 1 };
-        assert!(open.fold_control_frame(&ShardRecord::FenceIntent { shard: ShardId::HOME, epoch: 1 }, 2).is_err());
+        let intent = ShardRecord::FenceIntent { shard, epoch: 1, batch: None };
+        assert!(open.fold_control_frame(&ShardRecord::FenceIntent { shard: ShardId::HOME, epoch: 1, batch: None }, 2).is_err());
         let pending = open.fold_control_frame(&intent, 2).unwrap();
         let recovered = ShardPlacement::decode_placement(&pending.encode_placement().unwrap()).unwrap();
         assert!(recovered.has_fence_intent(shard, 1));
@@ -3864,7 +3870,7 @@ mod tests {
         let lost = uuid::Uuid::from_u128(10);
         let successor = uuid::Uuid::from_u128(11);
         let succeeded = before.fold_record(&ShardRecord::ShardLossDeclared {
-            shard: old_owner, lost, successor, c0: 6,
+            shard: old_owner, lost, successor, c0: 6, batch: None,
         }, 7).unwrap().fold_record(&ShardRecord::ShardSuccession {
             shard: old_owner, database: successor, epoch: 2, cut: 6,
         }, 10).unwrap();

@@ -2213,6 +2213,13 @@ entity CheckedCutoverFloor {
 -- A SPAN guard names all covered owners in planning.
 -- MOVED (placed-row-keys, reaction-custody, slice-handoff, xact-hold): the complete named set remains the union of the planned parties.
 
+-- R87 X.34 and X.34.2 place the durable loss roster and Keeper outcomes on Home Control.
+-- The loss roster names each placed owner's epoch, proposed successor and operator evidence.
+-- An outcome records either Sealed or Refuted for one owner of that batch.
+-- A loss FenceIntent and a loss declaration can reference the roster by its batch identity.
+-- The Control records are untimed and gate no grant.
+-- MOVED (loss-batch-control-wire): the roster and outcomes require placed Home Control.
+
 -- R87 X.34.1 checks every proposed owner's loss evidence before barring any owner in the batch.
 -- Insufficient distinct Keeper identities refuse UnprovenLoss.
 -- The operator statement may hold at most 4096 bytes.

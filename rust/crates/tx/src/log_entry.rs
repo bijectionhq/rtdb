@@ -448,6 +448,14 @@ fn decode_body(bytes: &[u8], header: &FrameHeader, at: Lsn) -> Result<OpenedBody
                             "A FenceIntent requires an untimed, placed Control frame"));
                     }
                 }
+                Record::Shard(ShardRecord::LossBatch { .. } | ShardRecord::LossOwnerDecided { .. }) => {
+                    if !matches!(header, FrameHeader::Continuing(next)
+                        if next.placed && on_control && next.time == ContinuingTime::Untimed && next.commitment.is_none())
+                    {
+                        return Err(Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED,
+                            "A loss batch or outcome requires an untimed, placed Control frame"));
+                    }
+                }
                 Record::Shard(operation) if on_control && operation.is_control_entry() => {
                     if let FrameHeader::Continuing(next) = header
                         && !agrees_with_shard_header(operation, next, at)
@@ -610,7 +618,8 @@ pub(crate) fn masking(record: &Record) -> Result<bool> {
         // cut.
         Record::Shard(ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. } | ShardRecord::Reservation { .. }) => false,
         // The scoped erase's control record (SHARD-v2 §5.1): home's write-ahead grant, no row.
-        Record::Shard(ShardRecord::ScopedGrant { .. } | ShardRecord::Lease { .. } | ShardRecord::FenceIntent { .. }) => false,
+        Record::Shard(ShardRecord::ScopedGrant { .. } | ShardRecord::Lease { .. } | ShardRecord::FenceIntent { .. }
+            | ShardRecord::LossBatch { .. } | ShardRecord::LossOwnerDecided { .. }) => false,
         // A declared loss and its succession (SHARD-v2 R60 L1, L2) name who writes a stream from which cut: no row. What they
         // undo is undone by the `Restored` that follows them, which masks as a restore does.
         Record::Shard(ShardRecord::ShardLossDeclared { .. } | ShardRecord::ShardSuccession { .. }) => false,
@@ -936,7 +945,8 @@ pub fn commits_beyond_erasure(entry: &Entry<Record>) -> Result<bool> {
         Record::Shard(ShardRecord::Held { .. }) => false,
         Record::Shard(ShardRecord::Place { .. } | ShardRecord::Adopted { .. } | ShardRecord::FlushedPlace { .. } | ShardRecord::AdoptedRoots { .. }) => true,
         Record::Shard(ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. } | ShardRecord::Reservation { .. }) => true,
-        Record::Shard(ShardRecord::ScopedGrant { .. } | ShardRecord::Lease { .. } | ShardRecord::FenceIntent { .. }) => true,
+        Record::Shard(ShardRecord::ScopedGrant { .. } | ShardRecord::Lease { .. } | ShardRecord::FenceIntent { .. }
+            | ShardRecord::LossBatch { .. } | ShardRecord::LossOwnerDecided { .. }) => true,
         Record::Shard(ShardRecord::ShardLossDeclared { .. } | ShardRecord::ShardSuccession { .. } | ShardRecord::OwnerSegment { .. }) => true,
         Record::Shard(ShardRecord::ScanCovered { .. } | ShardRecord::CutoverChecked { .. }) => true,
         Record::Shard(record @ (ShardRecord::Xact { .. } | ShardRecord::Copy { .. })) => {
@@ -1032,7 +1042,7 @@ mod tests {
         for record in records {
             assert!(HoldFrame(FrameStream::Home, &record, &empty).gated().unwrap().is_none());
         }
-        let control = Record::Shard(ShardRecord::FenceIntent { shard: ShardId(1), epoch: 1 });
+        let control = Record::Shard(ShardRecord::FenceIntent { shard: ShardId(1), epoch: 1, batch: None });
         assert!(HoldFrame(FrameStream::Control, &control, &empty).gated().unwrap().is_none());
         let commit = decision(XactOutcome::Commit);
         assert!(HoldFrame(FrameStream::Control, &commit, &empty).gated().unwrap().is_none());
@@ -1487,6 +1497,7 @@ mod tests {
     #[test]
     fn fence_intent_opens_only_as_untimed_placed_control() {
         let record = Record::Shard(ShardRecord::FenceIntent {
+            batch: None,
             shard: rtdb_format::log_record::shard::ShardId(1), epoch: 7,
         });
         let bytes = encode_continuing(&record, &HistoryEntry::default()).unwrap();
@@ -1500,6 +1511,32 @@ mod tests {
         };
         assert!(matches!(decode(FrameStream::Control, true, ContinuingTime::Untimed).unwrap(),
             OpenedBody::Shard(ShardRecord::FenceIntent { epoch: 7, .. })));
+        for (stream, placed, time) in [
+            (FrameStream::Home, true, ContinuingTime::Untimed),
+            (FrameStream::Control, false, ContinuingTime::Untimed),
+            (FrameStream::Control, true, ContinuingTime::Committed(Timestamp(42))),
+        ] {
+            assert!(matches!(decode(stream, placed, time), Err(error) if error.code == rtdb_log::errors::LOG_CORRUPTED));
+        }
+    }
+
+    #[test]
+    fn owner_loss_decision_opens_only_as_untimed_placed_control() {
+        use rtdb_format::log_record::shard::{LossDecision, ShardId};
+
+        let decision = ShardRecord::LossOwnerDecided {
+            batch: uuid::Uuid::from_u128(42), shard: ShardId(1), outcome: LossDecision::Refuted,
+        };
+        let bytes = encode_continuing(&Record::Shard(decision.clone()), &HistoryEntry::default()).unwrap();
+        let decode = |stream, placed, time| {
+            let header = FrameHeader::Continuing(ContinuingHeader {
+                tenancy: None, time, coordinates: FrameCoordinates { stream, ..FrameCoordinates::default() },
+                digest: [0; 32], placed, commitment: None,
+            });
+            decode_body(&bytes, &header, Lsn(1))
+        };
+        assert!(matches!(decode(FrameStream::Control, true, ContinuingTime::Untimed).unwrap(),
+            OpenedBody::Shard(record) if record == decision));
         for (stream, placed, time) in [
             (FrameStream::Home, true, ContinuingTime::Untimed),
             (FrameStream::Control, false, ContinuingTime::Untimed),

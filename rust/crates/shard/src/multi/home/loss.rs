@@ -42,7 +42,7 @@ impl HomeState {
     /// Folds a landed loss record of home's own stream (R60 L1, L2), after the placement map folded it.
     pub(super) fn fold_loss(&mut self, record: &ShardRecord) {
         match record {
-            ShardRecord::ShardLossDeclared { shard, lost, successor, c0 } => {
+            ShardRecord::ShardLossDeclared { shard, lost, successor, c0, .. } => {
                 let c0 = Version(*c0);
                 let entry = self.declared.entry(*shard).or_insert(Declared { lost: *lost, successor: *successor, c0, cut: None });
                 entry.c0 = entry.c0.min(c0);
@@ -109,7 +109,7 @@ impl Home {
         if shard == ShardId::HOME {
             return Err(Anomaly::from_code(crate::errors::TOPOLOGY_INVALID, "Home's own loss is declared on its database, not as an owner's"));
         }
-        let record = Record::Shard(ShardRecord::ShardLossDeclared { shard, lost, successor, c0: c0.0 });
+        let record = Record::Shard(ShardRecord::ShardLossDeclared { shard, lost, successor, c0: c0.0, batch: None });
         self.begin_record(record, rtdb_history::Entry::default(), true, false)?.commit().await
     }
 
@@ -216,7 +216,7 @@ mod resume_tests {
         let shard = ShardId(1);
         let lost = uuid::Uuid::from_u128(2);
         let successor = uuid::Uuid::from_u128(3);
-        let declared = ShardRecord::ShardLossDeclared { shard, lost, successor, c0: 4 };
+        let declared = ShardRecord::ShardLossDeclared { shard, lost, successor, c0: 4, batch: None };
         let succeeded = ShardRecord::ShardSuccession { shard, database: successor, epoch: 2, cut: 4 };
         let meta = DbHead::genesis([1; 16])
             .fold_shard_record(&ShardRecord::Prepare { shard, database: lost }, 1)?

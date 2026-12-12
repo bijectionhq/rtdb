@@ -1,0 +1,10 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/tx/src/log_entry.rs"],
+      "require": {
+        "The roster and outcomes open only as untimed placed Control": "ShardRecord::LossBatch \\{ \\.\\. \\} \\| ShardRecord::LossOwnerDecided \\{ \\.\\. \\}\\) => \\{\\s*if !matches!\\(header, FrameHeader::Continuing\\(next\\)\\s*if next\\.placed && on_control && next\\.time == ContinuingTime::Untimed && next\\.commitment\\.is_none\\(\\)\\)"
+      }
+    }
+  ]
+}

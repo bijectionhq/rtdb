@@ -1062,8 +1062,9 @@ impl Committed {
         let control_record = match &entry.record {
             Record::Shard(record) if control && record.is_control_entry() => Some(record),
             _ if control => return Err(Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED, "Control requires a placement-control record")),
-            Record::Shard(ShardRecord::Lease { .. } | ShardRecord::Mark { tenure_from: Some(_), .. } | ShardRecord::FenceIntent { .. }) => {
-                return Err(Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED, "A Lease, explicit Mark tenure or FenceIntent requires Control"));
+            Record::Shard(ShardRecord::Lease { .. } | ShardRecord::Mark { tenure_from: Some(_), .. } | ShardRecord::FenceIntent { .. }
+                | ShardRecord::LossBatch { .. } | ShardRecord::LossOwnerDecided { .. }) => {
+                return Err(Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED, "A Lease, explicit Mark tenure, fence intent or loss batch record requires Control"));
             }
             _ => None,
         };
@@ -1394,7 +1395,8 @@ impl Committed {
                     self.transactions.fold_control(|meta| meta.fold_shard_record(record, frame_version.0))?;
                 }
             }
-            Record::Shard(record @ (ShardRecord::Lease { .. } | ShardRecord::FenceIntent { .. })) => return Err(record.unsupported()),
+            Record::Shard(record @ (ShardRecord::Lease { .. } | ShardRecord::FenceIntent { .. }
+                | ShardRecord::LossBatch { .. } | ShardRecord::LossOwnerDecided { .. })) => return Err(record.unsupported()),
             // The adopted frames are copied into the record (SHARD-v1 §9 step 2). A database of one stream never writes
             // one.
             Record::Shard(ShardRecord::Adopted { place, from, root, tail }) => {

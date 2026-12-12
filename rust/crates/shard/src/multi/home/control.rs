@@ -147,7 +147,7 @@ impl HomeState {
                 if placement.has_fence_intent(*shard, *epoch) {
                     return Ok(None);
                 }
-                ShardRecord::FenceIntent { shard: *shard, epoch: *epoch }
+                ShardRecord::FenceIntent { shard: *shard, epoch: *epoch, batch: None }
             }
             Control::OwnerSegment { entry, seat } => {
                 let shard = ShardId(entry.shard);
@@ -478,7 +478,7 @@ mod tests {
         let frames = log.frames();
         let barrier = frames.iter().position(|(_, frame)| {
             frame.coordinates.stream == FrameStream::Control
-                && matches!(frame.record, Record::Shard(ShardRecord::FenceIntent { shard: owner, epoch: 1 }) if owner == shard)
+                && matches!(frame.record, Record::Shard(ShardRecord::FenceIntent { shard: owner, epoch: 1, .. }) if owner == shard)
         }).unwrap();
         let placed = frames.iter().position(|(_, frame)| {
             matches!(frame.record, Record::Shard(ShardRecord::Place { shard: owner, epoch: 2, .. }) if owner == shard)

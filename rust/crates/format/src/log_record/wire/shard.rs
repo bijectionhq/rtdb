@@ -5,7 +5,7 @@ use rtdb_value::{coord::{Lsn, Version}, error::Result, object::{ObjectName, Obje
 
 use super::{Kind, invalid};
 use crate::log_record::shard::{
-    AdoptedTail, CopyKind, FlushedGiver, LastGrant, MarkGrant, MarkIssued, PlaceRange, ReservationEvent, ScopedErase, Share, ShardId, ShardRecord,
+    AdoptedTail, CopyKind, FlushedGiver, LastGrant, LossBatchOwner as BatchOwner, LossDecision, MarkGrant, MarkIssued, PlaceRange, ReservationEvent, ScopedErase, Share, ShardId, ShardRecord,
     XactOutcome,
 };
 
@@ -630,8 +630,8 @@ pub(super) fn encode(record: &ShardRecord) -> Kind {
                 ReservationEvent::Lapsed => WireReservation::Lapsed(Empty {}),
             }),
         }),
-        ShardRecord::ShardLossDeclared { shard, lost, successor, c0 } => Kind::ShardLossDeclared(ShardLossDeclared {
-            shard: shard.0, lost: lost.as_bytes().to_vec(), successor: successor.as_bytes().to_vec(), c0: *c0,
+        ShardRecord::ShardLossDeclared { shard, lost, successor, c0, batch } => Kind::ShardLossDeclared(ShardLossDeclared {
+            shard: shard.0, lost: lost.as_bytes().to_vec(), successor: successor.as_bytes().to_vec(), c0: *c0, batch: batch.map(|id| id.into_bytes().to_vec()),
         }),
         ShardRecord::ShardSuccession { shard, database, epoch, cut } => Kind::ShardSuccession(ShardSuccession {
             shard: shard.0, database: database.as_bytes().to_vec(), epoch: *epoch, cut: *cut,
@@ -639,8 +639,20 @@ pub(super) fn encode(record: &ShardRecord) -> Kind {
         ShardRecord::OwnerSegment { shard, epoch, segment, genesis_digest, base_lsn } => Kind::OwnerSegment(OwnerSegment {
             shard: shard.0, epoch: *epoch, segment: segment.to_vec(), genesis_digest: genesis_digest.to_vec(), base_lsn: *base_lsn,
         }),
-        ShardRecord::FenceIntent { shard, epoch } => Kind::FenceIntent(FenceIntent {
-            shard: shard.0, epoch: *epoch,
+        ShardRecord::FenceIntent { shard, epoch, batch } => Kind::FenceIntent(FenceIntent {
+            shard: shard.0, epoch: *epoch, batch: batch.map(|id| id.into_bytes().to_vec()),
+        }),
+        ShardRecord::LossBatch { batch, owners } => Kind::LossBatch(LossBatch {
+            batch: batch.into_bytes().to_vec(),
+            owners: owners.iter().map(|owner| LossBatchOwner {
+                shard: owner.shard.0, epoch: owner.epoch, successor: owner.successor.into_bytes().to_vec(),
+                keepers: owner.keepers.iter().map(|keeper| keeper.to_be_bytes().to_vec()).collect(),
+                statement: owner.statement.clone(),
+            }).collect(),
+        }),
+        ShardRecord::LossOwnerDecided { batch, shard, outcome } => Kind::LossOwnerDecided(LossOwnerDecided {
+            batch: batch.into_bytes().to_vec(), shard: shard.0,
+            outcome: match outcome { LossDecision::Sealed => 1, LossDecision::Refuted => 2 },
         }),
         ShardRecord::ScanCovered { places } => Kind::ScanCovered(ScanCovered { places: places.iter().map(wire_place_range).collect() }),
         ShardRecord::CutoverChecked { time } => Kind::CutoverChecked(CutoverChecked { time: Some(time.0) }),
@@ -672,6 +684,8 @@ pub(super) struct ShardLossDeclared {
     successor: Vec<u8>,
     #[prost(uint64, tag = "4")]
     c0: u64,
+    #[prost(bytes = "vec", optional, tag = "5")]
+    batch: Option<Vec<u8>>,
 }
 
 /// SHARD-v2 R60 L2: home's record of `shard`'s succession: its successor database, its epoch and the cut.
@@ -693,7 +707,7 @@ pub(super) fn loss_declared(declared: ShardLossDeclared) -> Result<ShardRecord> 
     if declared.shard == ShardId::HOME.0 || lost == successor {
         return Err(invalid("A declared loss names a shard other than home and a successor other than the lost database"));
     }
-    Ok(ShardRecord::ShardLossDeclared { shard: ShardId(declared.shard), lost, successor, c0: declared.c0 })
+    Ok(ShardRecord::ShardLossDeclared { shard: ShardId(declared.shard), lost, successor, c0: declared.c0, batch: declared.batch.as_deref().map(uuid).transpose()? })
 }
 
 /// Refuses a succession of home itself, and one under epoch 0.
@@ -720,13 +734,79 @@ pub(super) struct FenceIntent {
     shard: u32,
     #[prost(uint64, tag = "2")]
     epoch: u64,
+    #[prost(bytes = "vec", optional, tag = "3")]
+    batch: Option<Vec<u8>>,
 }
 
 pub(super) fn fence_intent(intent: FenceIntent) -> Result<ShardRecord> {
     if intent.shard == ShardId::HOME.0 || intent.shard == u32::MAX || intent.epoch == 0 {
         return Err(invalid("A FenceIntent requires an independent shard and a positive placement epoch"));
     }
-    Ok(ShardRecord::FenceIntent { shard: ShardId(intent.shard), epoch: intent.epoch })
+    Ok(ShardRecord::FenceIntent { shard: ShardId(intent.shard), epoch: intent.epoch, batch: intent.batch.as_deref().map(uuid).transpose()? })
+}
+
+#[derive(Message)]
+pub(super) struct LossBatch {
+    #[prost(bytes = "vec", tag = "1")]
+    batch: Vec<u8>,
+    #[prost(message, repeated, tag = "2")]
+    owners: Vec<LossBatchOwner>,
+}
+
+#[derive(Message)]
+struct LossBatchOwner {
+    #[prost(uint32, tag = "1")]
+    shard: u32,
+    #[prost(uint64, tag = "2")]
+    epoch: u64,
+    #[prost(bytes = "vec", tag = "3")]
+    successor: Vec<u8>,
+    #[prost(bytes = "vec", repeated, tag = "4")]
+    keepers: Vec<Vec<u8>>,
+    #[prost(bytes = "vec", tag = "5")]
+    statement: Vec<u8>,
+}
+
+pub(super) fn loss_batch(record: LossBatch) -> Result<ShardRecord> {
+    let mut shards = std::collections::BTreeSet::new();
+    if record.owners.is_empty() {
+        return Err(invalid("A loss batch requires at least one independent owner"));
+    }
+    let owners = record.owners.into_iter().map(|owner| {
+        if owner.shard == ShardId::HOME.0 || owner.shard == u32::MAX || owner.epoch == 0
+            || !shards.insert(owner.shard) || owner.statement.len() > 4096
+        {
+            return Err(invalid("A loss roster requires distinct independent owner epochs and statements of at most 4 KiB"));
+        }
+        Ok(BatchOwner {
+            shard: ShardId(owner.shard), epoch: owner.epoch, successor: uuid(&owner.successor)?,
+            keepers: owner.keepers.iter().map(|keeper| uuid(keeper).map(|id| id.as_u128())).collect::<Result<_>>()?,
+            statement: owner.statement,
+        })
+    }).collect::<Result<_>>()?;
+    Ok(ShardRecord::LossBatch { batch: uuid(&record.batch)?, owners })
+}
+
+#[derive(Message)]
+pub(super) struct LossOwnerDecided {
+    #[prost(bytes = "vec", tag = "1")]
+    batch: Vec<u8>,
+    #[prost(uint32, tag = "2")]
+    shard: u32,
+    #[prost(uint32, tag = "3")]
+    outcome: u32,
+}
+
+pub(super) fn loss_owner_decided(record: LossOwnerDecided) -> Result<ShardRecord> {
+    if record.shard == ShardId::HOME.0 || record.shard == u32::MAX {
+        return Err(invalid("A loss outcome requires an independent owner"));
+    }
+    let outcome = match record.outcome {
+        1 => LossDecision::Sealed,
+        2 => LossDecision::Refuted,
+        _ => return Err(invalid("A loss outcome must be sealed or refuted")),
+    };
+    Ok(ShardRecord::LossOwnerDecided { batch: uuid(&record.batch)?, shard: ShardId(record.shard), outcome })
 }
 
 #[derive(Message)]

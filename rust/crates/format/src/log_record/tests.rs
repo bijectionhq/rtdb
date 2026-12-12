@@ -190,10 +190,17 @@ fn shard_records() -> Vec<shard::ShardRecord> {
         ShardRecord::Mark { time_floor: None, tenure_from: Some(40), issued: Vec::new(), w: 41, lease_v: 100, lease_t: 150, lease_r: 12, last_grant: LastGrant::Full(vec![MarkGrant { shard: ShardId(0), version: 9, owed: None }]), home_epoch: 2, fold: [8; 32] },
         ShardRecord::Lease { lease_v: 120, lease_t: 180, lease_r: 19, issued: Vec::new(), home_epoch: 3, tenure_from: Some(101) },
         ShardRecord::Adoption { place: 11, shard: ShardId(2) },
-        ShardRecord::ShardLossDeclared { shard: ShardId(2), lost: Uuid::from_u128(12), successor: Uuid::from_u128(13), c0: 40 },
+        ShardRecord::ShardLossDeclared { shard: ShardId(2), lost: Uuid::from_u128(12), successor: Uuid::from_u128(13), c0: 40, batch: None },
         ShardRecord::ShardSuccession { shard: ShardId(2), database: Uuid::from_u128(13), epoch: 6, cut: 38 },
         ShardRecord::OwnerSegment { shard: ShardId(2), epoch: 6, segment: [5; 16], genesis_digest: [6; 32], base_lsn: 40 },
-        ShardRecord::FenceIntent { shard: ShardId(2), epoch: 6 },
+        ShardRecord::FenceIntent { shard: ShardId(2), epoch: 6, batch: None },
+        ShardRecord::FenceIntent { shard: ShardId(2), epoch: 6, batch: Some(Uuid::from_u128(14)) },
+        ShardRecord::ShardLossDeclared { shard: ShardId(2), lost: Uuid::from_u128(12), successor: Uuid::from_u128(13), c0: 40, batch: Some(Uuid::from_u128(14)) },
+        ShardRecord::LossBatch { batch: Uuid::from_u128(14), owners: vec![shard::LossBatchOwner {
+            shard: ShardId(2), epoch: 6, successor: Uuid::from_u128(13), keepers: vec![1, u128::MAX], statement: vec![0, 255],
+        }] },
+        ShardRecord::LossOwnerDecided { batch: Uuid::from_u128(14), shard: ShardId(2), outcome: shard::LossDecision::Sealed },
+        ShardRecord::LossOwnerDecided { batch: Uuid::from_u128(14), shard: ShardId(3), outcome: shard::LossDecision::Refuted },
         ShardRecord::CutoverChecked { time: rtdb_value::timestamp::Timestamp(0) },
         ShardRecord::ScanCovered { places: vec![PlaceRange::of_cells(1, 5)] },
         ShardRecord::Reservation { sequence: 7, event: ReservationEvent::Reserved {
@@ -411,7 +418,7 @@ fn a_records_scope_is_derived_from_its_kind() {
             | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. } | ShardRecord::Reservation { .. }
             | ShardRecord::ScopedGrant { .. } | ShardRecord::ShardLossDeclared { .. } | ShardRecord::ShardSuccession { .. }
             | ShardRecord::OwnerSegment { .. } | ShardRecord::Lease { .. } | ShardRecord::FenceIntent { .. } | ShardRecord::ScanCovered { .. }
-            | ShardRecord::CutoverChecked { .. } => Global,
+            | ShardRecord::CutoverChecked { .. } | ShardRecord::LossBatch { .. } | ShardRecord::LossOwnerDecided { .. } => Global,
             ShardRecord::Xact { .. } | ShardRecord::Held { .. } | ShardRecord::Copy { .. } | ShardRecord::Adopted { .. } | ShardRecord::AdoptedRoots { .. } => Stream,
         };
         assert_eq!(Record::Shard(record.clone()).scope(), scope, "{record:?}");

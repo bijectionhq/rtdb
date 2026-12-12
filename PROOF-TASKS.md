@@ -5536,3 +5536,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: R87 §4 H-scope and X6′, `scoped-history-hold-pin`, `HScope`, `PinBeforeTrim`, `NoGapAtLiveSeat`, `HandoffKeepsGiver`.
 - mutation-controls: PinOutsideSelection, DropOnCommit, RaiseWhileRecovering, MoveAtPlace, accept a terminal before its slot, drop before folding, ignore missing durable hold or wrong cursor cut.
 - shell classifications: MOVED — none. LOST — none.
+
+### R87 X.34 and X.34.2 loss Control formats
+
+- status: todo
+- files: `rust/crates/format/src/log_record/wire/shard.rs`, `rust/crates/tx/src/log_entry.rs`, `rust/crates/tx/src/replay.rs`
+- obligation: The placed Home Control projection preserves roster evidence bytes and the observed per-owner outcome, cannot admit the records on a data stream, and has no N = 1 production path.
+- maps-to: R87 X.34, X.34.1, X.34.2.
+- mutation-controls: Accept a roster or decision on a placed data frame.

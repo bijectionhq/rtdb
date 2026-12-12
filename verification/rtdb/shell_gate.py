@@ -28235,6 +28235,14 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 
+    def test_r87_loss_batch_records_require_placed_control(self):
+        self.check_rejected_replacements(
+            "loss-batch-control-wire", "The roster and outcomes open only as untimed placed Control",
+            "if next.placed && on_control && next.time == ContinuingTime::Untimed && next.commitment.is_none())",
+            ("if next.placed && next.time == ContinuingTime::Untimed && next.commitment.is_none())",),
+            occurrences=2,
+        )
+
     def test_r87_owner_loss_evidence_admission(self):
         shell = "owner-loss-evidence-admission"
         for law, original, mutants in (

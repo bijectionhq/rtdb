@@ -248,6 +248,23 @@ pub enum ReservationEvent {
     Lapsed,
 }
 
+/// The operator's evidence is kept verbatim for a retry of the original Keeper request.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LossBatchOwner {
+    pub shard: ShardId,
+    pub epoch: u64,
+    pub successor: Uuid,
+    pub keepers: Vec<u128>,
+    pub statement: Vec<u8>,
+}
+
+/// The two Keeper outcomes Home can record durably for an owner in a batch.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LossDecision {
+    Sealed,
+    Refuted,
+}
+
 /// A record kind reserved for a database of more than one stream.
 /// Every version field is a `Version`, never a log position, except where a field says so.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -339,7 +356,7 @@ pub enum ShardRecord {
     /// a database born from `lost`'s durable checkpoint. `c0` bounds the cut from above: every acknowledgement above it is held
     /// until the cut is fixed. A further declaration appends another record, and the lowest `c0` holds (L7). It gates grants and
     /// never waits on A20, since it decides what A20 waits for. Idempotent, keyed by `shard`.
-    ShardLossDeclared { shard: ShardId, lost: Uuid, successor: Uuid, c0: u64 },
+    ShardLossDeclared { shard: ShardId, lost: Uuid, successor: Uuid, c0: u64, batch: Option<Uuid> },
     /// SHARD-v2 R60 L2: home's record that `shard`'s stream continues in `database` under `epoch` from the cut `cut`. At its own
     /// version every `Xact` above `cut` that names `shard` is decided undone by cut, every grant to `shard` below it is discharged,
     /// and the X9 floor above `cut` is released. It gates grants and never waits on A20. A superseding record lowers `cut` (L7).
@@ -353,7 +370,11 @@ pub enum ShardRecord {
     /// `(shard, epoch, base_lsn, segment)`; it gates no grant.
     OwnerSegment { shard: ShardId, epoch: u64, segment: [u8; 16], genesis_digest: [u8; 32], base_lsn: u64 },
     /// R87 X.26: Home bars the named owner epoch before asking Keeper to seal.
-    FenceIntent { shard: ShardId, epoch: u64 },
+    FenceIntent { shard: ShardId, epoch: u64, batch: Option<Uuid> },
+    /// X.34: the complete Home Control roster precedes any bar for this loss.
+    LossBatch { batch: Uuid, owners: Vec<LossBatchOwner> },
+    /// X.34.2: Home's observed outcome precedes any declaration or unbar.
+    LossOwnerDecided { batch: Uuid, shard: ShardId, outcome: LossDecision },
     /// X.28 Z8's checked marker, at this Home data frame's version and signed time.
     CutoverChecked { time: Timestamp },
     /// R87 §8(b): the first-split scan completed these ranges, and the staged-parts pass has settled.
@@ -379,6 +400,8 @@ impl ShardRecord {
             Self::ShardSuccession { .. } => "ShardSuccession",
             Self::OwnerSegment { .. } => "OwnerSegment",
             Self::FenceIntent { .. } => "FenceIntent",
+            Self::LossBatch { .. } => "LossBatch",
+            Self::LossOwnerDecided { .. } => "LossOwnerDecided",
             Self::CutoverChecked { .. } => "CutoverChecked",
             Self::ScanCovered { .. } => "ScanCovered",
         }
@@ -390,14 +413,15 @@ impl ShardRecord {
         match self {
             Self::Place { .. } | Self::FlushedPlace { .. } | Self::Prepare { .. } | Self::Stream { .. } | Self::Mark { .. } | Self::Adoption { .. } | Self::Reservation { .. }
             | Self::Lease { .. } | Self::ScopedGrant { .. } | Self::ShardLossDeclared { .. } | Self::ShardSuccession { .. } | Self::OwnerSegment { .. } | Self::FenceIntent { .. } | Self::ScanCovered { .. } => RecordScope::Global,
-            Self::CutoverChecked { .. } => RecordScope::Global,
+            Self::CutoverChecked { .. } | Self::LossBatch { .. } | Self::LossOwnerDecided { .. } => RecordScope::Global,
             Self::Xact { .. } | Self::Held { .. } | Self::Copy { .. } | Self::Adopted { .. } | Self::AdoptedRoots { .. } => RecordScope::Stream,
         }
     }
 
     /// The records placement replay may read from the dedicated Control stream.
     pub fn is_control_entry(&self) -> bool {
-        matches!(self, Self::Mark { .. } | Self::Lease { .. } | Self::ScopedGrant { .. } | Self::OwnerSegment { .. } | Self::FenceIntent { .. })
+        matches!(self, Self::Mark { .. } | Self::Lease { .. } | Self::ScopedGrant { .. } | Self::OwnerSegment { .. } | Self::FenceIntent { .. }
+            | Self::LossBatch { .. } | Self::LossOwnerDecided { .. })
     }
 
     /// The share of a cross-shard transaction this record folds on the stream that holds it, and the version it folds at: a
