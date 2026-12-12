@@ -161,8 +161,8 @@ fn joins_without_specification_and_global_joins_are_grammar_rejections() {
         assert_eq!((error.category(), error.code.name), (AnomalyCategory::Incorrect, "rtdb.sql/sql-error"), "{sql}");
         assert!(error.message.as_deref().unwrap().starts_with("Errors parsing SQL statement:\n  - "), "{sql}");
     }
-    prepare("SELECT * FROM docs CROSS JOIN docs AS d2", &Fixture, &PrepareOptions::default()).unwrap();
-    prepare("SELECT * FROM docs NATURAL JOIN docs AS d2", &Fixture, &PrepareOptions::default()).unwrap();
+    prepare("SELECT docs._id FROM docs CROSS JOIN docs AS d2", &Fixture, &PrepareOptions::default()).unwrap();
+    prepare("SELECT 1 FROM docs NATURAL JOIN docs AS d2", &Fixture, &PrepareOptions::default()).unwrap();
 }
 
 #[test]
