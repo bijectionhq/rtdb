@@ -4145,6 +4145,18 @@ async fn never_placed_declared_enrollment_indexes_and_wakes_its_own_committing_p
     let committed = submit(&mut writer, epoch, write).await;
     assert!(matches!(committed.adapter, Some(Evidence::Applied { .. })));
     let head = writer.head();
+    let protected = committed.basis.version().0 - 1;
+    let clamp = writer.floor_clamp(&head).await.unwrap().unwrap();
+    assert_eq!((clamp.at, clamp.holder), (protected, rtdb_tx::floor::FloorHolder::Hold));
+    assert!(writer.fork_history().retention_floor(None).await.unwrap().position <= protected);
+    let protected_time = writer.fork_history().restore_cap_time(Version(protected)).await.unwrap()
+        .unwrap_or(Timestamp::MIN);
+    writer.set_history_window(std::time::Duration::from_micros(1)).await.unwrap();
+    writer.flush_writer().flush().await.unwrap();
+    let root = writer.state().newest_root().unwrap();
+    assert!(root.root_publish.writer_history_floor <= protected);
+    assert!(root.root_publish.reader_lease_floor <= protected_time);
+    assert!(writer.flush_read().compaction_horizon() <= protected_time);
     let table = table.table_ref();
     let place = head.snapshot().lineage_keys().change_place(&table, ADAPTER_PLACE);
     assert_eq!(head.meta.index().keyed_row_addresses(&table, place, range, &key, std::ops::Bound::Unbounded, committed.basis.version())

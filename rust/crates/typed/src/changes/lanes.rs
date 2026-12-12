@@ -209,6 +209,11 @@ impl<C: Copy + Ord> LanePartition<C> {
         self.0.range(..=hash).next_back().map(|(_, lane)| lane).filter(|lane| lane.range().contains(hash))
     }
 
+    /// The least advanced constituent across every lane of this partition.
+    pub fn retained_after(&self) -> C {
+        self.0.values().map(Lane::retained_after).min().expect("a reaction partition has a lane")
+    }
+
     /// Preserve the active hash ranges when a fork begins its own receipt line.
     pub fn at_birth(&self, cut: C, at: Version) -> Self {
         Self(self.0.iter().map(|(&start, lane)| (start, Lane::new(lane.range(), cut, at))).collect())

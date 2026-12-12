@@ -537,7 +537,8 @@ impl FlushWriter<'_> {
             return Err(Anomaly::from_code(crate::errors::ROOT_COVERS_UNFLUSHED, "A root would cover rows that no file it names holds"));
         }
         let t_through = meta.head().system_time;
-        let reader_lease_floor = self.database.flush_read().reader_lease_floor(&meta);
+        let lane = self.database.reaction_history_after().await?;
+        let reader_lease_floor = self.database.flush_read().reader_lease_floor(&meta, lane).await?;
         let writer_history_floor = history_floor_in_force(&self.database.db_log.seat().ok_or_else(no_writer)?.log).await?;
         let catalog = head.catalog().with_head_image(meta.as_ref())?;
         let since = match &state.root_catalog {
@@ -780,9 +781,10 @@ impl FlushWriter<'_> {
     /// seal that installs it gives it a basis ([`rtdb_fold_persisted::placed_roots::publication::put_cold`]). `chain` is the log's frame chain at `end`, which the root's `RootPublish` names; the log's
     /// record chain there is the `Cold` head's, not the root's. Every row must already be in files.
     /// `writer_history_floor` is the restorable floor in force on the head the root is cut under, which the root records.
+    /// A parked restore supplies the reopened checkpoint's lane hold, and a park supplies the current lane hold.
     pub(super) async fn cut_root(
         &mut self, writer_epoch: AppendAuthority, end: Lsn, chain: rtdb_value::hash::Digest, last_masking: Lsn,
-        writer_history_floor: u64,
+        writer_history_floor: u64, lane: Option<rtdb_value::coord::Version>,
     ) -> Result<RootRef> {
         // No `SketchesDropped` can precede a root cut with nothing appended, so the root clears the sketches the head
         // cannot encode itself. Nothing replays to this root and compares: a reader opens from it.
@@ -794,7 +796,7 @@ impl FlushWriter<'_> {
         if !head.live().last_writes().is_empty() || !head.live().batch_times().is_empty() {
             return Err(Anomaly::from_code(crate::errors::ROOT_COVERS_UNFLUSHED, "A parked root would cover rows that no file it names holds"));
         }
-        let reader_lease_floor = self.database.flush_read().reader_lease_floor(&head.meta);
+        let reader_lease_floor = self.database.flush_read().reader_lease_floor(&head.meta, lane).await?;
         let meta = Arc::clone(&head.meta);
         let catalog = head.catalog().with_head_image(meta.as_ref())?;
         let since = match &state.root_catalog {
@@ -922,14 +924,18 @@ impl FlushRead<'_> {
         self.database.pinned_floor_time().map_or(horizon, |pin| horizon.min(pin))
     }
 
-    fn reader_lease_floor(&self, meta: &DbHead) -> Timestamp {
+    async fn reader_lease_floor(&self, meta: &DbHead, lane: Option<rtdb_value::coord::Version>) -> Result<Timestamp> {
         let head = self.database.state().transactions.head();
         let mut history = head.catalog().fold().clone();
         history.fold_publish(meta.head().system_time, meta.readable_window(), None);
         // A pinned read holds the floor at the time it reads at (SHARD-v2 ix-interface 2). Lower than the unpinned floor is
         // what replay accepts, and what the root retirement and the compaction horizon then keep.
-        let floor = history.read_floor();
-        self.database.pinned_floor_time().map_or(floor, |pin| floor.min(pin))
+        let lane_time = match lane {
+            Some(after) => Some(self.database.fork_history().restore_cap_time(after).await?.unwrap_or(Timestamp::MIN)),
+            None => None,
+        };
+        let floor = lane_time.map_or(history.read_floor(), |time| history.read_floor().min(time));
+        Ok(self.database.pinned_floor_time().map_or(floor, |pin| floor.min(pin)))
     }
 
     /// The newest root of each shard other than home that runs under this writer, each in the shard's own catalog, as the job loop

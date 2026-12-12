@@ -319,7 +319,7 @@ impl MemoryDatabase {
     }
 
     /// Raise the retained floor and synchronously discard snapshots and change groups below it.
-    /// A live feed hold or linked child clamps the floor to its own cut.
+    /// A live feed hold, keyed lane or linked child clamps the floor to its own cut.
     pub fn reclaim(&mut self, requested: Version) -> Result<TimedCut> {
         self.require_live()?;
         if requested.0 > self.head {
@@ -328,7 +328,9 @@ impl MemoryDatabase {
         }
         let family = Arc::clone(&self.erasures);
         let _family = family.lock().expect("memory erase ledger");
-        let raised_to = self.retention.oldest().map_or(requested.0, |held| held.min(requested.0));
+        let raised_to = self.retention.oldest().into_iter()
+            .chain(self.state.reaction_history_after().map(|after| after.0))
+            .fold(requested.0, u64::min);
         self.retention.floor = self.retention.floor.max(raised_to);
         let retained = self.history.split_off(&self.retention.floor);
         for (version, entry) in std::mem::replace(&mut self.history, retained) {

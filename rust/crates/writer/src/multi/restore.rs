@@ -122,6 +122,7 @@ impl Forks<'_> {
             if position < floor.position {
                 return Err(retired_restore_cut());
             }
+            self.require_restorable_lane_history(log, &observed.head, Version(position), floor.position).await?;
             rtdb_fold_persisted::ledger::retirement::require_lineage_basis(
                 self.database.store.as_ref(), &self.database.options.domain, self.database.options.database, position,
             ).await?;
@@ -340,7 +341,12 @@ impl Forks<'_> {
             },
             None => {
                 let history = self.database.fork_history();
-                let exact = history.exact_restore_cut(log, to).await;
+                let exact: Result<_> = async {
+                    let exact = history.exact_restore_cut(log, to).await?;
+                    let floor = RestorableFloor::from_head(&base).map_err(log_anomaly)?.position;
+                    self.require_restorable_lane_history(log, &base, Version(to.position), floor).await?;
+                    Ok(exact)
+                }.await;
                 let unchanged = history.at_restore_head(Version(to.position));
                 if exact.is_err() || unchanged {
                     if let Some(registers) = &log.scoped_heads
@@ -484,7 +490,8 @@ impl Forks<'_> {
         let chain = rtdb_fold_core::digest::chain_link(parked.root_publish.chain, digest);
         // The restored root answers for the history the head it replaces held: the floor in force before the restore.
         let history_floor = RestorableFloor::from_head(&base).map_err(log_anomaly)?.position;
-        let root = self.database.flush_writer().cut_root(epoch, at, chain, at, history_floor).await?;
+        let lane = self.require_restorable_lane_history(log, &base, Version(recorded.restore.position), history_floor).await?;
+        let root = self.database.flush_writer().cut_root(epoch, at, chain, at, history_floor, lane).await?;
         let publication = self.database.flush_read().publications_under(epoch).publication();
         let options = &self.database.options;
         let archive = rtdb_unit_store::seal_archive::Archive::new(self.database.store.as_ref(), &options.domain, options.database);
@@ -522,6 +529,16 @@ impl Forks<'_> {
             sealed
         };
         Ok((sealed, Some(recorded)))
+    }
+
+    async fn require_restorable_lane_history(
+        &self, log: &DatabaseLog, observed: &Versioned<Head>, cap: Version, floor: u64,
+    ) -> Result<Option<Version>> {
+        let after = self.database.reaction_history_at(log, observed, Some(cap)).await?;
+        if after.is_some_and(|after| after.0 < floor) {
+            return Err(Anomaly::from_code(crate::errors::CUT_RETIRED, "The restored lane's feed history lies below the keeper floor"));
+        }
+        Ok(after)
     }
 
     async fn stage_restored_row_deadlines(

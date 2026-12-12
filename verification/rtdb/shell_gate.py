@@ -21909,6 +21909,11 @@ class ShellTests(unittest.TestCase):
     def test_fold_subfolds_preserve_schema_pins_and_history(self):
         shell = "fold-subfolds"
         self.check_rejected_replacements(
+            shell, "the root publication records the aggregate and compaction rechecks the local horizon",
+            ".reader_lease_floor(&meta, lane).await?",
+            (".reader_lease_floor(&meta, None).await?",),
+        )
+        self.check_rejected_replacements(
             shell, "applying per-family schema admission invokes AdmittedSchemas apply",
             "next.index_mut().admitted = self.index.admitted.apply(admission, inventory)?;",
             ("",),

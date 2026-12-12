@@ -259,7 +259,14 @@ entity FeedPin {
     -- Hosted PinFeed and ReleaseFeedPin dispatch only after the decoded database id matches the admitted writer route.
     -- PinFeed missing its expiry returns OutOfWindow before interpreting the database binding.
     -- The embedded database records the same principal-scoped pin, renewal and release on its own cut line and takes witnessed time from its caller.
-    -- Embedded reclamation advances the same monotone admission boundary and discards snapshots below the lowest of the requested cut, live pins and linked fork births.
+    -- At one owner a durable keyed lane is an R62 history hold at its least advanced constituent frontier.
+    -- An implicit member lane holds from the enrollment predecessor or its inherited birth cut.
+    -- A family or unrestricted member selection also holds that implicit start, since further places may enter the selection.
+    -- Raising the keeper floor explicitly, projecting its window for collection and publishing the readable root honor that hold.
+    -- The hold needs no live subscription or clock renewal.
+    -- Withdrawal releases the enrollment's hold.
+    -- R60 refuses a historical checkpoint whose reopened cursor precedes the retained floor.
+    -- Embedded reclamation advances the same monotone admission boundary and discards snapshots below the lowest of the requested cut, live pins, keyed lane holds and linked fork births.
     -- It pins that database's history from the system time of its batch at after, so an exact read at after, or at any later position through the head, is never refused CutRetired while it holds.
     -- Taking a pin refuses BasisRetired when after is below the restorable floor or past the head.
     -- PinFeed at c answers whether c remains retained and returns the pin's own recorded cut after c.

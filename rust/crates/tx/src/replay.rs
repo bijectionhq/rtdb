@@ -231,6 +231,12 @@ impl PendingCut {
 }
 
 
+/// A single-owner publication records its history readers, including the durable lane hold, at this root.
+fn root_reader_pin(head: &rtdb_fold_persisted::head::HeadState, root: &RootPublish) -> Option<Timestamp> {
+    let lease = head.meta.shard_placement().is_absent().then_some(root.reader_lease_floor);
+    head.meta.oldest_pin().into_iter().chain(lease).min()
+}
+
 impl Committed {
     /// Folds a Store hold change into the head's fold metadata, where a root carries it.
     /// The replayable upper bound for a publication's horizon.
@@ -335,7 +341,7 @@ impl Committed {
                 let mut state = Self::over(head, catalogs, receipt_retention, next(root.through)?, Some(root_published)).await?;
                 // As `open` folds the `RootPublish` it opened from.
                 let head = state.transactions.head().clone();
-                let catalog = Arc::new(head.catalog().with_published(root.root_publish.t_through, head.meta.readable_window(), head.meta.oldest_pin()));
+                let catalog = Arc::new(head.catalog().with_published(root.root_publish.t_through, head.meta.readable_window(), root_reader_pin(&head, &root.root_publish)));
                 state.transactions.rebase(head.with_catalog(catalog))?;
                 state.require_depth(cold)?;
                 state.opened_before_publish = true;
@@ -537,7 +543,7 @@ impl Committed {
         if let Some(root) = &state.root {
             // The opened root's own `RootPublish` is rooted, so it is folded here, as the writer folded it on applying it.
             let head = state.transactions.head().clone();
-            let catalog = Arc::new(head.catalog().with_published(root.root_publish.t_through, head.meta.readable_window(), head.meta.oldest_pin()));
+            let catalog = Arc::new(head.catalog().with_published(root.root_publish.t_through, head.meta.readable_window(), root_reader_pin(&head, &root.root_publish)));
             state.transactions.rebase(head.with_catalog(catalog)).map_err(|error| ReplayError::failed(error, None))?;
         }
         if state.root.is_none() && forked.is_some() {
@@ -1321,7 +1327,7 @@ impl Committed {
                         if root_publish.reader_lease_floor > unpinned.read_floor() {
                             return Err(invalid("The published reader lease floor exceeds the history floor"));
                         }
-                        let catalog = image.with_fold(floor).with_published(root_publish.t_through, window, head.meta.oldest_pin());
+                        let catalog = image.with_fold(floor).with_published(root_publish.t_through, window, root_reader_pin(&head, &root_publish));
                         self.transactions.rebase(head.with_catalog(Arc::new(catalog)))?;
                         self.root_catalog = Some(image);
                         self.root_publishes = Some(match self.root_publishes.take() {

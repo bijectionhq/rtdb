@@ -95,7 +95,8 @@ impl SeatLifecycle<'_> {
             let chain = self.database.flush_read().chain_at(through).await?;
             let last_masking = self.database.flush_read().last_masking().await?.min(end);
             let history_floor = super::flush::history_floor_in_force(&seat.log).await?;
-            let root = self.database.flush_writer().cut_root(writer_epoch, end, chain, last_masking, history_floor).await?;
+            let lane = self.database.reaction_history_after().await?;
+            let root = self.database.flush_writer().cut_root(writer_epoch, end, chain, last_masking, history_floor, lane).await?;
             let (_, due) = self.database.erasure().due_report(root.through != opened, Disposition::Parked).await?;
             let frame = self.database.write_view().adapter_frame_digest(through.0).await?;
             let time = self.database.fork_history().restore_cap_time(through).await?;

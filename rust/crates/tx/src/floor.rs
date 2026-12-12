@@ -5,7 +5,7 @@ use rtdb_log::restorable_floor::RestorableFloor;
 /// What kept a raise below the cut it asked for: the floor never passes a cut something still reads.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FloorHolder {
-    /// A live history pin, a feed hold among them, holding from its batch.
+    /// A live history pin or durable keyed lane, holding from its feed cursor or batch.
     Hold,
     /// A live scoped hold, holding from its floor's batch.
     ScopedHold,

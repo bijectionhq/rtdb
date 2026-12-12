@@ -2821,6 +2821,45 @@ fn embedded_keyed_submit_settles_receipts_and_wakes_across_lane_edits() {
 }
 
 #[test]
+fn keyed_reaction_frontier_holds_reclaim_until_advance_or_withdrawal() {
+    use rtdb_history::row_deadline::RowRange;
+    use rtdb_typed::{
+        changes::{WriterChangeCursor, lanes::{LaneCommit, LaneGuard}},
+        submit::reaction::{ReactionInterest, ReactionLaneMutation, ReactionMutation},
+    };
+    use rtdb_value::{cell::KeyHashRange, error::{Kind, NotFoundKind}, place::Selector};
+
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    apply(&mut db, 1, vec![definition()]);
+    let reaction = uuid::Uuid::from_u128(75);
+    let place = b"one".to_vec();
+    let members = Some(Selector::Places(BTreeSet::from([place.clone()])));
+    let range = KeyHashRange::new(0, 1 << 32).unwrap();
+    let enrollment = ReactionInterest::new_keyed(reaction, table(), members, KeySelector::RowId, range).unwrap();
+    apply(&mut db, 2, vec![
+        put(1, "same", b"fixture/a"), Mutation::Reaction(ReactionMutation::Enroll(enrollment)),
+    ]);
+    assert_eq!(db.reclaim(Version(2)).unwrap().basis.version(), Version(1));
+
+    db.fire_due_deadlines(Timestamp(2)).unwrap();
+    let due = db.fired_deadlines(RowRange { table: None, start: &[], end: None }, None, 1).unwrap();
+    let advance = LaneCommit::Advance {
+        lane: LaneGuard { start: 0, revised_at: Version(2) },
+        firing: due[0].slot.armed.event_id,
+        through: WriterChangeCursor::commit(Version(2)),
+    };
+    assert!(matches!(apply(&mut db, 3, vec![Mutation::Reaction(ReactionMutation::Lane(ReactionLaneMutation {
+        reaction, place, commit: advance,
+    }))]), Evidence::Applied { .. }));
+    assert_eq!(db.reclaim(Version(3)).unwrap().basis.version(), Version(2));
+    assert_eq!(db.restore(2, Timestamp(4)).unwrap_err().kind, Kind::NotFound(NotFoundKind::CutRetired));
+    assert_eq!(db.cut().basis.version(), Version(3));
+
+    apply(&mut db, 4, vec![Mutation::Reaction(ReactionMutation::Withdraw(reaction))]);
+    assert_eq!(db.reclaim(Version(4)).unwrap().basis.version(), Version(4));
+}
+
+#[test]
 fn embedded_keyed_postings_keep_declared_receipts_after_images_are_purged() {
     let db = MemoryDatabase::create([1; 16], [2; 32]);
     let mut history = KeyedHistory::default();

@@ -140,6 +140,34 @@ impl RowDeadlineIndex<'_> {
         Ok(RowDeadlineRoots { slots, ..roots })
     }
 
+    /// The durable R62 hold at this committed root, including implicit lanes of active enrollments.
+    pub async fn reaction_history_after(&self, roots: RowDeadlineRoots, at: Version) -> Result<Option<Version>> {
+        use rtdb_value::place::Selector;
+
+        let mut held = None;
+        let origin = self.lane_origin(roots).await?;
+        for enrollment in self.reaction_enrollments(roots).await? {
+            let Some(keyed) = enrollment.interest.keyed() else { continue; };
+            let initial = origin.initial_after(Version(enrollment.enrolled_at.0.saturating_sub(1)));
+            let after = match &enrollment.interest.members {
+                Some(Selector::Places(places)) => {
+                    let mut oldest = at;
+                    for place in places {
+                        let address = ReactionAddress::new(enrollment.interest.table.table_ref(), place, enrollment.interest.id)
+                            .ok_or_else(|| invalid("The keyed enrollment names an invalid member place"))?;
+                        let partition = self.stored_reaction_lanes(roots, &address, keyed.range(), at).await?;
+                        let after = partition.map_or(initial, |partition| partition.retained_after().version());
+                        oldest = oldest.min(after);
+                    }
+                    oldest
+                }
+                Some(Selector::Family(_)) | None => initial,
+            };
+            held = Some(held.map_or(after, |prior: Version| prior.min(after)));
+        }
+        Ok(held)
+    }
+
     async fn lane_origin(&self, roots: RowDeadlineRoots) -> Result<LaneOrigin> {
         let Some(root) = self.pages.root(roots.slots).await? else { return Ok(LaneOrigin::default()); };
         let rows = cow_tree::scan(&self.pages, &root, prefix_keys(vec![REACTION_LANE_ORIGIN]), self.memory).await?;

@@ -500,6 +500,9 @@ impl MemoryDatabase {
 
     pub fn restore(&mut self, cap: u64, time: Timestamp) -> Result<TimedCut> {
         let retained = self.retained(cap)?;
+        if let Some(after) = retained.reaction_history_after().filter(|after| after.0 < self.retention.floor) {
+            self.retained(after.0)?;
+        }
         let family = Arc::clone(&self.erasures);
         let family = family.lock().expect("memory erase ledger");
         let id = DatabaseId(self.id);

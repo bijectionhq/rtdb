@@ -191,6 +191,23 @@ impl MemoryDatabase {
 }
 
 impl State {
+    pub(super) fn reaction_history_after(&self) -> Option<Version> {
+        use rtdb_value::place::Selector;
+
+        self.reactions.enrollments().filter_map(|enrollment| {
+            enrollment.interest.keyed()?;
+            let initial = self.reaction_lane_origin.initial_after(Version(enrollment.enrolled_at.0.saturating_sub(1)));
+            match &enrollment.interest.members {
+                Some(Selector::Places(places)) => places.iter().map(|place| {
+                    let address = ReactionAddress::new(enrollment.interest.table.table_ref(), place, enrollment.interest.id);
+                    address.and_then(|address| self.reaction_lanes.get(&address))
+                        .map_or(initial, |partition| partition.retained_after().version())
+                }).min(),
+                Some(Selector::Family(_)) | None => Some(initial),
+            }
+        }).min()
+    }
+
     fn reaction_partition(
         &self, address: &ReactionAddress, enrollment: &AdmittedInterest,
     ) -> Result<LanePartition<ChangeCursor>> {

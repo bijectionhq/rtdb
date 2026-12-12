@@ -75,6 +75,41 @@ impl WriterCore {
         Ok(in_force < expected || recorded.is_none_or(|recorded| recorded < expected))
     }
 
+    /// Reads the lane hold from the keeper deadline root, including the parked reader's registered head.
+    pub(super) async fn reaction_history_after(&self) -> Result<Option<Version>> {
+        if self.options.row_deadline_store.is_none() || !self.state().transactions.head().meta.shard_placement().is_absent() {
+            return Ok(None);
+        }
+        let log = self.db_log.seat().map(|seat| &seat.log).or_else(|| self.seat.fresh.as_ref().map(|fresh| fresh.log()));
+        let Some(log) = log else { return Ok(None); };
+        let observed = log.head().await.map_err(rtdb_log::log_error)?;
+        self.reaction_history_at(log, &observed, None).await
+    }
+
+    pub(super) async fn reaction_history_at(
+        &self, log: &rtdb_log::DatabaseLog, observed: &logkeeper_contract::Versioned<logkeeper_contract::Head>,
+        cap: Option<Version>,
+    ) -> Result<Option<Version>> {
+        use rtdb_fold_persisted::row_deadlines::RowDeadlineIndex;
+        use rtdb_log::deadline::RowDeadlineRoots;
+        use rtdb_store::register::{Db, Pool};
+
+        let head = self.state().transactions.head();
+        if !head.meta.shard_placement().is_absent() { return Ok(None); }
+        let Some(objects) = &self.options.row_deadline_store else { return Ok(None); };
+        let Some(slots) = log.retained_deadline_slots(observed).await.map_err(rtdb_log::log_error)? else { return Ok(None); };
+        let pool = Pool::new(log.db.pool.as_str());
+        let index = RowDeadlineIndex::new(objects, &self.options.memory, &pool, Db(log.database()));
+        let roots = RowDeadlineRoots { slots: Some(slots), fired: None };
+        match cap {
+            None => index.reaction_history_after(roots, head.cut().basis.version()).await,
+            Some(cap) => match index.reaction_cut(roots, cap).await? {
+                Some((_, checkpoint)) => index.reaction_history_after(checkpoint, cap).await,
+                None => Ok(None),
+            },
+        }
+    }
+
     /// The lowest cut of this database something still reads, which no raise passes: a live pin from its cursor (or
     /// its batch), a live scoped hold from its floor's batch, a pinned read from its batch, and the birth cut of every
     /// fork child, pending (its fork pin) or linked (its lineage manifest). A disposed, unlinked child holds nothing.
@@ -85,6 +120,9 @@ impl WriterCore {
                 lowest = Some(FloorClamp { holder, at, shard: None });
             }
         };
+        if let Some(after) = self.reaction_history_after().await? {
+            hold(FloorHolder::Hold, after.0);
+        }
         for (_, pin) in head.meta.live_pins(None) {
             let at = match pin.after {
                 Some(after) => after,

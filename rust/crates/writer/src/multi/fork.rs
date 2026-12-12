@@ -657,13 +657,21 @@ impl<'a> ForkHistory<'a> {
     ) -> Result<RestorableFloor> {
         let state = self.database.state();
         let head = state.transactions.head();
-        let oldest_pin = head.meta.live_pins(witnessed).map(|(_, pin)| pin.time).min();
+        let lane = self.database.reaction_history_after().await?;
+        let lane_time = match lane {
+            Some(after) => Some(self.restore_cap_time(after).await?.unwrap_or(Timestamp::MIN)),
+            None => None,
+        };
+        let oldest_pin = head.meta.live_pins(witnessed).map(|(_, pin)| pin.time).chain(lane_time).min();
         let mut history = head.catalog().fold().clone();
         history.fold_publish(through, window, oldest_pin);
         let time = history.read_floor();
         let mut position = if time == Timestamp::MIN { 0 } else {
             rtdb_fold_persisted::persisted::batch_written_at(head, &self.database.buffers, time).await?
         };
+        if let Some(after) = lane {
+            position = position.min(after.0);
+        }
         for (_, pin) in head.meta.live_pins(witnessed) {
             let held = match pin.after {
                 Some(after) => after,

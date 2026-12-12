@@ -149,6 +149,12 @@ A fork filter's canonical form is the compact JSON of its sorted (table, place s
 The adapter admits `PinFeed` and `ReleaseFeedPin` against that writer before applying the principal-scoped id.
 Ordering reads membership and the count together from the pin register at the keeper witness.
 A key contributes one slot across ordinary pins and cursor enrollments.
+At one owner a durable keyed reaction is itself a history hold.
+Its least advanced constituent bounds explicit floor raises, the keeper's collection floor, and the readable root that sets the compaction horizon.
+Implicit member lanes hold their enrollment predecessor or their fork birth.
+A family or unrestricted member enrollment keeps that implicit hold because further places can enter the selection.
+The hold lasts until withdrawal and is independent of the lifetime of a Changes connection.
+R60 restores reopen only a checkpoint whose lane frontiers are still retained.
 A new pin in a full register returns `CapacityExceeded` without identifying a pin or reporting the count.
 A renewal of the same pin uses its existing slot.
 It pins history from the system time of that database's batch at `after`, so an exact read at `after` or any later position through the head is not refused `CutRetired` while it holds; taking it below the restorable floor or past the head refuses `BasisRetired`, and its recorded cut is its own record's, after `after`.
