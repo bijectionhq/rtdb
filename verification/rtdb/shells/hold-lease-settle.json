@@ -42,8 +42,7 @@
         "rust/crates/writer/src/multi/erasure/hold.rs"
       ],
       "require": {
-        "H.19 G11 a pending private rewind settles by fencing its working segment, never by the restorer": "Head::Hot \\{ \\.\\. \\} => \\{\\s*let segment = working\\.value\\.segment\\(\\)\\.ok_or_else\\(hold_fence::fenced\\)\\?;\\s*let certificate = log\\.maintenance\\.fence\\(&segment\\)\\.await\\.map_err\\(rtdb_log::write_error\\)\\?;\\s*rtdb_log::fenced_end\\(log\\.verifier\\.as_ref\\(\\), &segment, certificate\\)\\?\\.0",
-        "HG3 the settle is bounded by HOLD_ARM_WAIT and never settles by age": "tokio::time::timeout\\(hold_arm_wait\\(interval\\), wait\\)\\.await\\.map_err\\(\\|_\\| hold_fence::fenced\\(\\)\\)\\?"
+        "H.19 G11 a pending private rewind settles by fencing its working segment, never by the restorer": "Head::Hot \\{ \\.\\. \\} => \\{\\s*let segment = working\\.value\\.segment\\(\\)\\.ok_or_else\\(hold_fence::fenced\\)\\?;\\s*let certificate = log\\.maintenance\\.fence\\(&segment\\)\\.await\\.map_err\\(rtdb_log::write_error\\)\\?;\\s*rtdb_log::fenced_end\\(log\\.verifier\\.as_ref\\(\\), &segment, certificate\\)\\?\\.0"
       }
     },
     {

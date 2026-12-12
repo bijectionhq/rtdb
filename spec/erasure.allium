@@ -346,6 +346,9 @@ rule EraseByUnit {
     -- The eraser writes the fence before reading any lease and takes a fresh keeper cut after reading the lease.
     -- A cut settles a missing lease, an ended lease covered by the cut, or an open lease that read a generation at or after the instance's add and whose sent extent the cut covers.
     -- A newer tenure, parked seal, ended head, or a fenced pending private rewind fixes all preceding appends, including an Opening lease from that tenure; nothing settles by age.
+    -- A lease of the head's tenure that outlives HOLD_ARM_WAIT is taken over: the pool's failover wake seats a successor whose seal fences the old tenure, or a placed owner stream's Home fails the owner over; past one takeover the capture cannot complete and is retried.
+    -- A rewind is gated after its seal; a refused rewind leaves its segment fenced empty, and the register returns to its base so the retry is answered ErasureFenced.
+    -- Exposing a fenced rewind that holds its frame is not a gated append.
     -- The descendant gate refreshes every strict ancestor's mask on renewal and checks only units written under an older mark of that ancestor.
     -- A renewal drops a removed hold instance at once and keeps every unit gated after a removed publication until its issuer's refreshed mark reaches it.
     -- Before publishing any root mask, the writer creates a fresh exclusive Publishing instance and settles every descendant stream for that instance.

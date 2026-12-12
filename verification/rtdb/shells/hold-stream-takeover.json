@@ -1,0 +1,30 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/erasure/hold.rs"
+      ],
+      "require": {
+        "G6 a lease of the head's tenure that outlived HOLD_ARM_WAIT asks the pool for a successor seat (\u00a72.10-H.19 G6)": "if !taken_over && tokio::time::Instant::now\\(\\) >= arm_by\\s*&& lease\\.is_some_and\\(\\|lease\\| matches!\\(lease\\.state, HoldLeaseState::Open \\{ \\.\\. \\} \\| HoldLeaseState::Opening \\{ \\.\\. \\}\\)\\)\\s*\\{\\s*taken_over = true;\\s*if let StreamTakeover::Wake\\(Some\\(reporter\\)\\) = takeover \\{\\s*reporter\\.arm_hold_takeover\\(log\\.database\\(\\)\\)\\.await\\?;",
+        "G6 a stalled lease settles only through the successor's tenure (d), never by its age (\u00a72.10-H.19 G6, HG3\u2032)": "if same_head && \\(fixed_tenure \\|\\| HoldLease::settles\\(lease\\.as_ref\\(\\), instance, through\\)\\) \\{",
+        "G6 the settle is bounded by HOLD_ARM_WAIT plus one takeover, then TakeoverBlocked (\u00a72.10-H.19 G6, HC3\u2032)": "tokio::time::timeout\\(hold_arm_wait\\(interval\\) \\+ hold_takeover_wait\\(interval\\), wait\\)\\.await\\.map_err\\(\\|_\\| takeover_blocked\\(\\)\\)\\?"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/due.rs"
+      ],
+      "require": {
+        "G6 the takeover is the pool's failover wake, due now (\u00a72.10-H.19 G6)": "fn arm_hold_takeover\\(&self, database: Uuid\\)[\\s\\S]*?DuePurpose::Awake \\{ at_micros: 0 \\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/family_hold.rs"
+      ],
+      "require": {
+        "G6 a placed owner stream is taken over by its Home's owner failover (\u00a72.10-H.19 G6)": "settle_stream\\(core\\.unit_store\\(\\), family, instance, &physical, core\\.options\\(\\)\\.hold_lease, StreamTakeover::OwnerFailover\\)"
+      }
+    }
+  ]
+}

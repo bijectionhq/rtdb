@@ -182,7 +182,7 @@
         "rust/crates/writer/src/multi/restore.rs"
       ],
       "require": {
-        "the cold restore refuses a head changed since admission": "async\\s+fn\\s+restore_private\\([\\s\\S]*?registers\\.restore_state\\(&log\\.db,\\s+retry,\\s+scope\\.predecessor_epoch\\)[\\s\\S]*?registers\\.begin_restore\\(&log\\.db, expected, retry, scope\\.predecessor_epoch\\)\\s*\\.await\\.map_err\\(log_anomaly\\)\\?[\\s\\S]*?Self::commit_restore_frame\\(log,\\s+working,\\s+at,\\s+frame,\\s+hold_gate\\.as_deref\\(\\)\\)\\.await\\?,[\\s\\S]*?log\\.seal\\(working\\.version,\\s+Next::Hot"
+        "the cold restore refuses a head changed since admission": "async\\s+fn\\s+restore_private\\([\\s\\S]*?registers\\.restore_state\\(&log\\.db,\\s+retry,\\s+scope\\.predecessor_epoch\\)[\\s\\S]*?registers\\.begin_restore\\(&log\\.db, expected, retry, scope\\.predecessor_epoch\\)\\s*\\.await\\.map_err\\(log_anomaly\\)\\?[\\s\\S]*?Self::commit_restore_frame\\(log,\\s+working,\\s+at,\\s+frame,\\s+hold_gate\\.as_deref\\(\\),\\s+retry\\)\\.await\\?,[\\s\\S]*?log\\.seal\\(working\\.version,\\s+Next::Hot"
       }
     },
     {

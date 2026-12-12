@@ -3863,6 +3863,34 @@ async fn a_legal_hold_waits_for_an_unresolved_descendant_lease_then_fails_closed
     assert_eq!(legal_hold_sources(&root).await, [Value::Binary(b"child-only".to_vec())]);
 }
 
+/// §2.10-H.19 G6 (unrun; GUESSED fixture: an `Open` lease of the child's own epoch stands for a crashed writer, and the
+/// test pool seats no successor): a stalled lease is never settled by age; past `HOLD_ARM_WAIT` the eraser asks the
+/// child's pool for a takeover, and past one takeover the erase is refused retryably, `TakeoverBlocked`.
+#[tokio::test(start_paused = true)]
+async fn a_stalled_descendant_lease_asks_for_a_takeover_and_never_settles_by_age() {
+    use rtdb_fold_persisted::persisted::history::ForkFrom;
+    use rtdb_value::error::{BusyKind, Kind};
+    use rtdb_unit_store::crypt::lineage::hold_fence::{HoldLease, HoldLeaseState};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut root, epoch) = writer_with_history(&cell).await;
+    let dues = std::sync::Arc::new(super::DueItems::default());
+    root.options.due_reporter = Some(dues.clone());
+    let (mut child, child_epoch) = forked_writer(&cell, &mut root, CHILD, ForkFrom::Head).await;
+    assert!(!put_refused(&cell, &mut child, child_epoch, 1, b"child-only", UNIT).await);
+    let (mut lease, tag) = HoldLease::read(&cell.store, DATABASE, CHILD).await.unwrap().unwrap();
+    lease.state = HoldLeaseState::Open { fence_seen: 0, sent_through: Lsn(child.state().head.0 + 1) };
+    lease.write(&cell.store, DATABASE, CHILD, Some(&tag)).await.unwrap().unwrap();
+
+    let erase = submission(&cell, &root, 1, vec![], vec![hold_unit_erase()]);
+    let refused = root.writes().adapter_submit(epoch, PRINCIPAL, erase, rtdb_value::labels::DecisionVisibility::unrestricted()).await.unwrap_err();
+    assert_eq!(refused.kind, Kind::Busy(BusyKind::ErasureFenced));
+    assert!(refused.message.as_deref().unwrap_or_default().contains("TakeoverBlocked"));
+    assert!(dues.report_of(CHILD).is_some(), "the eraser asked the child's pool for a successor seat");
+    assert!(adapter_rows(&child).await.iter().any(|(id, _)| id == b"child-only"));
+}
+
 async fn append_after_root_unit_erase(written: &[u8], with_hold: bool) -> (Result<Vec<Receipt>>, Vec<Value>) {
     use rtdb_fold_persisted::persisted::history::ForkFrom;
 

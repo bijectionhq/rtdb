@@ -11,7 +11,7 @@ use rtdb_log::segment_log::{SegmentLog, segment_log_error};
 use rtdb_tx::{log_entry::RecordLog, transact::TransactState};
 use rtdb_unit_store::crypt::lineage::hold_fence::{FenceInstance, fenced};
 use rtdb_value::{coord::Version, error::{Anomaly, Result}};
-use rtdb_writer::{WriterCore, erasure::{SettledStream, settle_stream}};
+use rtdb_writer::{WriterCore, erasure::{SettledStream, StreamTakeover, settle_stream}};
 use uuid::Uuid;
 
 use crate::{
@@ -132,7 +132,7 @@ pub(crate) async fn settle_owner_streams(core: &WriterCore, log: &SegmentLog, ho
     for shard in placement.shards().filter(|shard| !placement.ranges_of(*shard).is_empty()) {
         let stream = placement.stream_of(shard).ok_or_else(fenced)?;
         let physical = databases.log_of(stream.database()).await?;
-        settle_stream(core.unit_store(), family, instance, &physical, core.options().hold_lease).await?;
+        settle_stream(core.unit_store(), family, instance, &physical, core.options().hold_lease, StreamTakeover::OwnerFailover).await?;
     }
     Ok(())
 }
@@ -209,7 +209,8 @@ pub(crate) async fn owner_heads(
         let physical = databases.log_of(stream.database()).await?;
         let family = Uuid::from_bytes(core.options().units.lineage().0);
         // H.19 G11: an owner under a pending private rewind is captured from its base by H-e's reader.
-        let SettledStream::Head { head: held, through, .. } = settle_stream(store, family, instance, &physical, core.options().hold_lease).await? else {
+        let settled = settle_stream(store, family, instance, &physical, core.options().hold_lease, StreamTakeover::OwnerFailover).await?;
+        let SettledStream::Head { head: held, through, .. } = settled else {
             return Err(fenced());
         };
         let (reader, _) = databases.reading_logs(stream.database(), physical).await?;

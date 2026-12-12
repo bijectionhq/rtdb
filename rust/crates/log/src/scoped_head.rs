@@ -717,6 +717,24 @@ impl ScopedHeadRegisters {
         Ok(())
     }
 
+    /// Releases the parked predecessor of a rewind whose working segment, based at `at`, is fenced empty: its fence
+    /// certificate fixed `fenced_end + 1 == at`, so the rewind frame never landed and never will (§2.10-H.19 G11 step 4).
+    /// A legal-hold fence refused the rewind's gate check, and the register returns to the base so the retry starts over.
+    pub async fn cancel_fenced_empty_restore(&self, db: &DbRef, retry: [u8; 32], at: Lsn, fenced_end: Lsn) -> ReadResult<()> {
+        if fenced_end.0.checked_add(1) != Some(at.0) { return Err(Refusal::Corrupted); }
+        let key = head_key(db);
+        let Some((bytes, tag)) = self.store.get(&key).await.map_err(read_error)? else { return Ok(()) };
+        let Some(pending) = PendingRestore::decode(&bytes) else { return Ok(()) };
+        if pending.retry != retry { return Ok(()); }
+        let (working, _, _, _, _) = decode(pending.working).ok_or(Refusal::Corrupted)?;
+        let Head::Hot { genesis, .. } = &working.head else { return Err(Refusal::Corrupted) };
+        if genesis.base != at { return Err(Refusal::Corrupted); }
+        pending.base(db).ok_or(Refusal::Corrupted)?;
+        let (_base, epoch, cut, raw, last_seal) = decode(pending.base).ok_or(Refusal::Corrupted)?;
+        self.write_head(&key, encode_with_birth(epoch, cut, raw, split_birth(pending.base).ok_or(Refusal::Corrupted)?.0, last_seal), Condition::Matches(tag)).await.map_err(read_error)?;
+        Ok(())
+    }
+
     /// Exposes the parked successor after the writer saved its root and retry receipt.
     pub async fn expose_restore(
         &self, db: &DbRef, retry: [u8; 32], expected: HeadVersion, evidence: RecordedCut,
@@ -1570,6 +1588,31 @@ mod tests {
         assert_eq!(registers.read(&db, None).await, Err(Refusal::Busy));
         assert_eq!(registers.read(&db, Some(&wrong)).await, Err(Refusal::Busy));
         assert_eq!(registers.read(&db, Some(&turn)).await.unwrap().head.version, HeadVersion(1));
+    }
+
+    /// §2.10-H.19 G11 (unrun): the eraser reads a pending rewind whoever restores, and only a working segment fenced
+    /// empty at the rewind's position returns the register to its base.
+    #[tokio::test]
+    async fn a_pending_rewind_is_read_by_the_eraser_and_cancelled_only_when_fenced_empty() {
+        let store = Arc::new(MemoryRegisters::new());
+        let registers = ScopedHeadRegisters::new(store.clone());
+        let db = DbRef { cell: CellId::new("c").unwrap(), pool: PoolId::new("p").unwrap(), db: DbId(1) };
+        let record = HeadRecord {
+            db: db.clone(), feed_key: logkeeper_contract::FeedKey::for_database(db.db), version: HeadVersion(1), nonce: 0, annex: Bytes::new(),
+            head: Head::Cold(logkeeper_contract::ColdImage::empty(Bytes::new())),
+        };
+        let current = encode(1, RecordedCut::default(), &record.bytes());
+        let pending = PendingRestore { retry: [9; 32], predecessor_epoch: 1, base: &current, working: &current }.encode().unwrap();
+        store.put_if(&head_key(&db), pending, Condition::Absent).await.unwrap();
+
+        let (base, working, epoch) = registers.pending_restore(&db).await.unwrap().unwrap();
+        assert_eq!((base.version, working.version, epoch), (HeadVersion(1), HeadVersion(1), 1));
+        assert_eq!(registers.cancel_fenced_empty_restore(&db, [9; 32], Lsn(5), Lsn(5)).await, Err(Refusal::Corrupted),
+            "a fence that holds the frame is exposed, never cancelled");
+        assert_eq!(registers.cancel_fenced_empty_restore(&db, [9; 32], Lsn(5), Lsn(4)).await, Err(Refusal::Corrupted),
+            "a Cold working head has no segment to have fenced");
+        registers.cancel_fenced_empty_restore(&db, [8; 32], Lsn(5), Lsn(4)).await.unwrap();
+        assert!(registers.pending_restore(&db).await.unwrap().is_some(), "another retry's rewind is left alone");
     }
 
     #[tokio::test]

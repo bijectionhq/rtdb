@@ -1450,8 +1450,6 @@ class ShellTests(unittest.TestCase):
              'self.sent_through.fetch_max(last.0, Ordering::AcqRel);', ('',)),
             ('hold-lease-settle', 'H.19 G11 a pending private rewind settles by fencing its working segment, never by the restorer',
              'rtdb_log::fenced_end(log.verifier.as_ref(), &segment, certificate)?.0', ('base.value.recorded()',)),
-            ('hold-lease-settle', 'HG3 the settle is bounded by HOLD_ARM_WAIT and never settles by age',
-             'tokio::time::timeout(hold_arm_wait(interval), wait).await.map_err(|_| hold_fence::fenced())?', ('Ok::<_, hold_fence::HoldWrites>(wait.await).map_err(|_| hold_fence::fenced())?',)),
             ('hold-lease-before-fence', 'HG3 the settle reads the lease after the instance is written and before the keeper cut, and an Opening lease settles only by (d) (\u00a72.10-H.8, H.19.3 HG3\u2032)',
              'let lease = HoldLease::read(store, family, log.database()).await?.map(|(lease, _)| lease);', ('let lease: Option<HoldLease> = None;',)),
             ('hold-lease-before-fence', 'HG3 the slot is read before any ancestor mark, never in parallel (\u00a72.10-H.19 G5)',
@@ -1466,6 +1464,27 @@ class ShellTests(unittest.TestCase):
              'let mut pending: Vec<Uuid> = lineage::children(store, issuer).await?.into_iter().collect();', ('let mut pending: Vec<Uuid> = vec![issuer];',)),
             ('hold-lease-settle', "HG3 a removed publication keeps every unit gated until its issuer's refreshed mark reaches it; a removed hold drops at once (REDESIGNED \u00a72.10-H.19 U5)",
              'draining.retain(|issuer, mark| masks.get(issuer).and_then(|mask| mask.mark) < Some(*mark));', ('draining.clear();',)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_hold_takeover_and_private_rewind_mutants(self):
+        """\u00a72.10-H-d2 (H.19 G6, G11 step 4): each law rejects its mutant."""
+        for shell, law, original, mutants in (
+            ('hold-stream-takeover', "G6 a lease of the head's tenure that outlived HOLD_ARM_WAIT asks the pool for a successor seat (\u00a72.10-H.19 G6)",
+             'reporter.arm_hold_takeover(log.database()).await?;', ('let _ = reporter;',)),
+            ('hold-stream-takeover', "G6 a stalled lease settles only through the successor's tenure (d), never by its age (\u00a72.10-H.19 G6, HG3\u2032)",
+             'if same_head && (fixed_tenure || HoldLease::settles(lease.as_ref(), instance, through)) {',
+             ('if same_head && (fixed_tenure || taken_over || HoldLease::settles(lease.as_ref(), instance, through)) {',)),
+            ('hold-stream-takeover', 'G6 the takeover is the pool\'s failover wake, due now (\u00a72.10-H.19 G6)',
+             'DuePurpose::Awake { at_micros: 0 }', ('DuePurpose::Sweep { at_micros: 0 }',)),
+            ('hold-private-rewind', 'G11 a rewind is gated after its seal, and a refused one returns the register to its base (\u00a72.10-H.19 G11 steps 1 and 4)',
+             'registers.cancel_fenced_empty_restore(&log.db, retry, at, end).await', ('futures::future::ready(Ok::<(), Refusal>(()))',)),
+            ('hold-private-rewind', 'G11 a recovered empty rewind is gated again before it is resent, and cancelled when refused (\u00a72.10-H.19 G11 step 4)',
+             'Ok(ticket) => ticket.unsent(),', ('Ok(ticket) => drop(ticket),',)),
+            ('hold-stream-takeover', 'G6 the settle is bounded by HOLD_ARM_WAIT plus one takeover, then TakeoverBlocked (\u00a72.10-H.19 G6, HC3\u2032)',
+             'tokio::time::timeout(hold_arm_wait(interval) + hold_takeover_wait(interval), wait)', ('Ok::<_, ()>(wait.await)',)),
+            ('hold-private-rewind', 'G11 only a segment fenced empty at the rewind cancels it; a landed rewind is exposed (\u00a72.10-H.19 G11 step 4)',
+             'if fenced_end.0.checked_add(1) != Some(at.0) { return Err(Refusal::Corrupted); }', ('',)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 

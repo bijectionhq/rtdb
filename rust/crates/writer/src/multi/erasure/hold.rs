@@ -22,7 +22,7 @@ use rtdb_typed::submit::{FamilyHoldVersion, Mutation};
 use rtdb_unit_store::crypt::{
     lineage::{
         self,
-        hold_fence::{self, Closes, FenceInstance, HoldFence, HoldGate, HoldLease, HoldMarks},
+        hold_fence::{self, Closes, FenceInstance, HoldFence, HoldGate, HoldLease, HoldLeaseState, HoldMarks},
     },
     lineage_secrets::lineage_of,
 };
@@ -50,6 +50,8 @@ pub struct FamilyCapture {
     masking_marks: Option<MaskingMarks>,
     erase_ledger_bytes: u64,
     buffers: Arc<BufferPool>,
+    /// The pool's due set, through which a stalled stream's takeover is requested (§2.10-H.19 G6).
+    due_reporter: Option<Arc<dyn crate::due::DueReporter>>,
 }
 
 impl WriterCore {
@@ -67,6 +69,7 @@ impl WriterCore {
             masking_marks: self.options.masking_marks.clone(),
             erase_ledger_bytes: self.options.erase_ledger_bytes,
             buffers: Arc::clone(&self.buffers),
+            due_reporter: self.options.due_reporter.clone(),
         }
     }
 
@@ -467,7 +470,8 @@ impl FamilyCapture {
     ) -> Result<(Committed, Option<SegmentLog>)> {
         // H.19 G11: a pending private rewind is settled by its fenced segment; its capture reads the base's retained
         // root with H-e's certified reader, so until then it is H.2.6 `SourceUnavailable`.
-        let SettledStream::Head { head, epoch, through } = settle_stream(self.store.as_ref(), family, instance, &log, interval).await? else {
+        let takeover = StreamTakeover::Wake(self.due_reporter.as_deref());
+        let SettledStream::Head { head, epoch, through } = settle_stream(self.store.as_ref(), family, instance, &log, interval, takeover).await? else {
             return Err(hold_fence::fenced());
         };
         self.read_settled_member(log, family, head, epoch, through).await
@@ -487,7 +491,8 @@ impl FamilyCapture {
             }
             pending.extend(lineage::children(store, member).await?);
             let sibling = family_member_address(log.sibling(member)).await?;
-            let settled = settle_stream(store, family, instance, &sibling, core.options.hold_lease).await?;
+            let takeover = StreamTakeover::Wake(self.due_reporter.as_deref());
+            let settled = settle_stream(store, family, instance, &sibling, core.options.hold_lease, takeover).await?;
             // A pending rewind's fenced segment, an ended log: no stream of the member appends.
             let SettledStream::Head { head, epoch, through } = settled else { continue };
             if matches!(head, Head::End { .. }) {
@@ -638,6 +643,28 @@ pub fn hold_arm_wait(interval: Duration) -> Duration {
     interval.saturating_mul(2) + crate::erasure::HOLD_XACT_WAIT
 }
 
+/// What a takeover adds to a settle's bound (H.19 G6): X8 for the stalled tenure's last frames, and one seat failover,
+/// which a successor's seal and its first lease open complete within 2·L.
+pub fn hold_takeover_wait(interval: Duration) -> Duration {
+    interval.saturating_mul(2) + crate::erasure::HOLD_XACT_WAIT
+}
+
+/// Who replaces a writer whose lease outlived `HOLD_ARM_WAIT` (§2.10-H.19 G6).
+#[derive(Clone, Copy)]
+pub enum StreamTakeover<'a> {
+    /// An N = 1 member's or a placed member's Home stream: the pool's failover wake seats a successor, whose seal fences
+    /// the old tenure in Logkeeper. `None` where this writer reports no dues; the settle then waits out its bound.
+    Wake(Option<&'a dyn crate::due::DueReporter>),
+    /// A placed owner stream: the member Home's owner failover is the takeover, and nothing is asked here.
+    OwnerFailover,
+}
+
+/// A settle that outlived `HOLD_ARM_WAIT` plus its takeover: H.2.6, cause `TakeoverBlocked`, retried by the erase.
+fn takeover_blocked() -> rtdb_value::error::Anomaly {
+    rtdb_value::error::Anomaly::from_code(rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ErasureFenced).code(),
+        "A family member's stream outlived its hold lease and no successor seat took it over (TakeoverBlocked)")
+}
+
 /// A stream settled for an instance (HG3′).
 pub enum SettledStream {
     /// No version of the instance's held units lands on the stream above `through`, the fresh keeper cut of `head`.
@@ -653,10 +680,13 @@ pub enum SettledStream {
 /// segment. An `Opening` lease settles only by (d). Never by age: past `HOLD_ARM_WAIT` the capture cannot complete.
 pub async fn settle_stream(
     store: &UnitStore, family: Uuid, instance: &FenceInstance, log: &DatabaseLog, interval: Duration,
+    takeover: StreamTakeover<'_>,
 ) -> Result<SettledStream> {
     let probe = FreshProbe::new(log.clone());
+    let arm_by = tokio::time::Instant::now() + hold_arm_wait(interval);
     let wait = async {
         let mut pause = None;
+        let mut taken_over = false;
         loop {
             let lease = HoldLease::read(store, family, log.database()).await?.map(|(lease, _)| lease);
             let (observed, epoch) = match log.head_with_epoch().await {
@@ -689,12 +719,22 @@ pub async fn settle_stream(
             if same_head && (fixed_tenure || HoldLease::settles(lease.as_ref(), instance, through)) {
                 return Ok(SettledStream::Head { head: observed.value, epoch, through });
             }
+            // H.19 G6: a lease of this tenure that outlived `HOLD_ARM_WAIT` is ended only by a successor's seal, which
+            // settles the stream by (d); it is never settled by its age.
+            if !taken_over && tokio::time::Instant::now() >= arm_by
+                && lease.is_some_and(|lease| matches!(lease.state, HoldLeaseState::Open { .. } | HoldLeaseState::Opening { .. }))
+            {
+                taken_over = true;
+                if let StreamTakeover::Wake(Some(reporter)) = takeover {
+                    reporter.arm_hold_takeover(log.database()).await?;
+                }
+            }
             let next = hold_fence::hold_poll(pause);
             pause = Some(next);
             tokio::time::sleep(next).await;
         }
     };
-    tokio::time::timeout(hold_arm_wait(interval), wait).await.map_err(|_| hold_fence::fenced())?
+    tokio::time::timeout(hold_arm_wait(interval) + hold_takeover_wait(interval), wait).await.map_err(|_| takeover_blocked())?
 }
 
 /// H.19 G11: the register holds a pending restore. A `Hot` working segment is fenced, the same idempotent fence the
@@ -724,5 +764,6 @@ mod lease_tests {
     #[test]
     fn hold_arm_wait_is_two_leases_and_one_xact_bound() {
         assert_eq!(hold_arm_wait(Duration::from_secs(1)), Duration::from_secs(2) + crate::erasure::HOLD_XACT_WAIT);
+        assert_eq!(hold_takeover_wait(Duration::from_secs(1)), Duration::from_secs(2) + crate::erasure::HOLD_XACT_WAIT);
     }
 }

@@ -329,6 +329,20 @@ impl Forks<'_> {
         let at = next(parked.through)?;
         let hold_gate = self.database.family_hold_gate(log.database(), scope.successor_epoch, parked.through);
         let recovered = Self::recover_restore_frame(log, &working, at).await?;
+        // §2.10-H.19 G11 step 4: a working segment fenced empty is gated again before the rewind is sent again. Under a
+        // standing instance the register returns to its base and the retry is answered `ErasureFenced`; a fenced
+        // segment that holds the frame is exposed below, which no gate judges (H.1.1).
+        if recovered.is_none() && working.value.segment().is_some() && let Some(gate) = hold_gate.as_deref() {
+            match rewind_ticket(gate, at).await {
+                Ok(ticket) => ticket.unsent(),
+                Err(error) => {
+                    if let Some(registers) = &log.scoped_heads {
+                        registers.cancel_fenced_empty_restore(&log.db, retry, at, Lsn(at.0 - 1)).await.map_err(log_anomaly)?;
+                    }
+                    return Err(error);
+                }
+            }
+        }
         let (frame, accepted, restore_opening) = match &recovered {
             Some((segment, _, frame)) => {
                 let batch = log.segments.plain_batch(segment, at).await.map_err(log_anomaly)?;
@@ -458,7 +472,7 @@ impl Forks<'_> {
         }
         let (hot, segment, keeper_chain) = match recovered {
             Some((segment, chain, _)) => (working, segment, chain),
-            None => Self::commit_restore_frame(log, working, at, frame, hold_gate.as_deref()).await?,
+            None => Self::commit_restore_frame(log, working, at, frame, hold_gate.as_deref(), retry).await?,
         };
         let seal = {
             let _restore = log.scope_restore_register();
@@ -678,26 +692,28 @@ impl Forks<'_> {
 
     async fn commit_restore_frame(
         log: &DatabaseLog, working: Versioned<Head>, at: Lsn, frame: logkeeper_contract::Record,
-        hold_gate: Option<&rtdb_unit_store::crypt::lineage::hold_fence::HoldGate>,
+        hold_gate: Option<&rtdb_unit_store::crypt::lineage::hold_fence::HoldGate>, retry: [u8; 32],
     ) -> Result<(Versioned<Head>, SegmentRef, [u8; 32])> {
         let Sealed::Hot { head, writer } = log.seal(working.version, Next::Hot { checkpoint: None })
             .await.map_err(write_anomaly)? else { return Err(invalid_restore()) };
         let segment = writer.segment().clone();
         if segment.genesis.base != at { return Err(invalid_restore()); }
-        // A parked predecessor alone cannot settle a rewind that has already started.
-        // Read the fence on the new stand, after the public head left Cold (or became private).
-        let ticket = if let Some(gate) = hold_gate {
-            use rtdb_unit_store::crypt::lineage::hold_fence::{FrameClass, GateCheck, GatedFrame, HoldGate};
-            struct Rewind;
-            impl FrameClass for Rewind {
-                fn gated(&self) -> Result<Option<GatedFrame>> { Ok(Some(GatedFrame::Restore)) }
-            }
-            match gate.check(&HoldGate::classify([Rewind])?, |_, _| None, at).await? {
-                GateCheck::Admitted(ticket) => Some(ticket),
-                GateCheck::Exempt => unreachable!("a rewind takes its own gate ticket"),
-            }
-        } else {
-            None
+        // A parked predecessor alone cannot settle a rewind that has already started: the gate is checked on the new
+        // stand, after the seal (§2.10-H.19 G11 step 1). A refused rewind leaves its segment fenced empty, and the register
+        // returns to its base (step 4).
+        let ticket = match hold_gate {
+            Some(gate) => match rewind_ticket(gate, at).await {
+                Ok(ticket) => Some(ticket),
+                Err(error) => {
+                    let (end, _) = fenced_end(log.verifier.as_ref(), &segment,
+                        log.maintenance.fence(&segment).await.map_err(write_anomaly)?)?;
+                    if let Some(registers) = &log.scoped_heads {
+                        registers.cancel_fenced_empty_restore(&log.db, retry, at, end).await.map_err(log_anomaly)?;
+                    }
+                    return Err(error);
+                }
+            },
+            None => None,
         };
         let pending = writer.send(at, vec![frame]).map_err(write_anomaly)?;
         let appended = pending.await.map_err(write_anomaly)?;
@@ -1171,5 +1187,25 @@ mod tests {
     fn restore_receipt_refuses_format_v3_without_sealed_restore_opening() {
         let legacy = b"RTDB-RESTORED\x03\xa0";
         assert_eq!(RecordedRestore::decode(legacy, Uuid::from_u128(1), [2; 32]).unwrap_err().code.name, "rtdb/restore-evidence");
+    }
+}
+
+/// A rewind's frame, a G3 restore record: it touches every unit (§2.10-H.1.1).
+struct Rewind;
+
+impl rtdb_unit_store::crypt::lineage::hold_fence::FrameClass for Rewind {
+    fn gated(&self) -> Result<Option<rtdb_unit_store::crypt::lineage::hold_fence::GatedFrame>> {
+        Ok(Some(rtdb_unit_store::crypt::lineage::hold_fence::GatedFrame::Restore))
+    }
+}
+
+/// The gate ticket of a rewind sent at `at`: refused `ErasureFenced` while any instance applies to this member.
+async fn rewind_ticket(
+    gate: &rtdb_unit_store::crypt::lineage::hold_fence::HoldGate, at: Lsn,
+) -> Result<rtdb_unit_store::crypt::lineage::hold_fence::GateTicket> {
+    use rtdb_unit_store::crypt::lineage::hold_fence::{GateCheck, HoldGate};
+    match gate.check(&HoldGate::classify([Rewind])?, |_, _| None, at).await? {
+        GateCheck::Admitted(ticket) => Ok(ticket),
+        GateCheck::Exempt => unreachable!("a rewind is a gated restore record"),
     }
 }

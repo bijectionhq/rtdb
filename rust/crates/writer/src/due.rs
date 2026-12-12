@@ -632,6 +632,14 @@ pub trait DueReporter: Send + Sync {
         set: &'a DueSet,
     ) -> Pin<Box<dyn Future<Output = Result<()>> + Send + 'a>>;
 
+    /// Wakes `database`'s pool to seat a successor over a writer whose family hold lease outlived `HOLD_ARM_WAIT`
+    /// (§2.10-H.19 G6): the silent-writer `Awake` check, due now, whose failover wake seals the head onward and so fences
+    /// the old tenure. Arming it again arms the same due.
+    fn arm_hold_takeover(&self, database: Uuid) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
+        let set = DueSet::from_iter([DuePurpose::Awake { at_micros: 0 }]);
+        Box::pin(async move { self.report(database, ReportPosition::cover(0), &set).await })
+    }
+
     /// Arms collection now after archiving a purge receipt.
     fn arm_erase_collection(&self, issuer: Uuid) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
         let set = DueSet::from_iter([DuePurpose::Collect { due_at_micros: None }]);

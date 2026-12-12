@@ -1,0 +1,21 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/restore.rs"
+      ],
+      "require": {
+        "G11 a rewind is gated after its seal, and a refused one returns the register to its base (\u00a72.10-H.19 G11 steps 1 and 4)": "let Sealed::Hot \\{ head, writer \\} = log\\.seal\\([\\s\\S]*?let ticket = match hold_gate \\{\\s*Some\\(gate\\) => match rewind_ticket\\(gate, at\\)\\.await \\{\\s*Ok\\(ticket\\) => Some\\(ticket\\),\\s*Err\\(error\\) => \\{\\s*let \\(end, _\\) = fenced_end\\([\\s\\S]*?registers\\.cancel_fenced_empty_restore\\(&log\\.db, retry, at, end\\)\\.await",
+        "G11 a recovered empty rewind is gated again before it is resent, and cancelled when refused (\u00a72.10-H.19 G11 step 4)": "if recovered\\.is_none\\(\\) && working\\.value\\.segment\\(\\)\\.is_some\\(\\) && let Some\\(gate\\) = hold_gate\\.as_deref\\(\\) \\{\\s*match rewind_ticket\\(gate, at\\)\\.await \\{\\s*Ok\\(ticket\\) => ticket\\.unsent\\(\\),\\s*Err\\(error\\) => \\{\\s*if let Some\\(registers\\) = &log\\.scoped_heads \\{\\s*registers\\.cancel_fenced_empty_restore\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/scoped_head.rs"
+      ],
+      "require": {
+        "G11 only a segment fenced empty at the rewind cancels it; a landed rewind is exposed (\u00a72.10-H.19 G11 step 4)": "if fenced_end\\.0\\.checked_add\\(1\\) != Some\\(at\\.0\\) \\{ return Err\\(Refusal::Corrupted\\); \\}[\\s\\S]*?let Head::Hot \\{ genesis, \\.\\. \\} = &working\\.head else \\{ return Err\\(Refusal::Corrupted\\) \\};\\s*if genesis\\.base != at \\{ return Err\\(Refusal::Corrupted\\); \\}"
+      }
+    }
+  ]
+}
