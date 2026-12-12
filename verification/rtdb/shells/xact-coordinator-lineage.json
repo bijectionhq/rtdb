@@ -1,0 +1,14 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/shard/src/multi/xacts/lineage.rs"],
+      "require": {
+        "Home uses its own data stream without consulting a shard roster": "if coordinator == ShardId::HOME \\{\\s*return HomeData;",
+        "The decision slot chooses the roster and requires the original coordinator epoch": "trail\\.iter\\(\\)\\.rev\\(\\)\\.find\\(\\|\\(_, step\\)\\| step\\.version <= decision_at\\.0\\)[\\s\\S]*?row\\.epoch != epoch \\|\\| row\\.epoch_from > decision_at\\.0",
+        "The first physical change decides even if a loss successor later merges": "if current == Some\\(database\\) \\{\\s*continue;\\s*\\}\\s*return match \\(step\\.kind, current\\) \\{\\s*\\(TrailKind::ShardSuccession, Some\\(successor\\)\\) if !successor\\.is_nil\\(\\) =>\\s*Succeeded \\{ lost: database, successor, at: Version\\(step\\.version\\) \\},",
+        "A completed merge names the original giver's retained database": "placement\\.merged_stream\\(database\\)[\\s\\S]*?merge\\.shard\\(\\) == coordinator && merge\\.ended\\(\\) == Some\\(step\\.version\\) \\{\\s*Adopted \\{ giver: database, place: Version\\(merge\\.place\\(\\)\\) \\}",
+        "An incomplete trail cannot prove the coordinator stayed in its own log": "if index != next \\{\\s*return Unknown;[\\s\\S]*?if next == fold\\.trail_hashes\\(\\)\\.len\\(\\) as u64 \\{\\s*OwnLog \\{ database \\}\\s*\\} else \\{\\s*Unknown"
+      }
+    }
+  ]
+}

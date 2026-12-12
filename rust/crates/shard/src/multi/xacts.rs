@@ -43,6 +43,10 @@ pub(super) mod held;
 #[allow(dead_code)]
 pub(super) mod evidence;
 
+// X.19 selects the physical evidence source before opening the decision slot.
+#[allow(dead_code)]
+pub(super) mod lineage;
+
 // X.19 uses the fenced recovery plan once the complete V9′ round supplies reports.
 #[allow(dead_code)]
 pub(super) mod resume_void;

@@ -1332,6 +1332,23 @@ entity RecoveredXactHold {
 }
 
 -- R87 §2.4-X X7′ adjudicates a read after its caller selects the lineage segment that owns v+1.
+-- The authenticated roster at v+1 supplies the coordinator and the original database's epoch.
+-- The first physical change classifies that database even if a loss successor later merges.
+-- A missing roster or a gap leaves the evidence unresolved.
+entity XactCoordinatorLineage {
+    found_origin: Boolean
+    before_first_physical_change: Boolean
+    origin_epoch_matches: Boolean
+    opened_as_own_log: Boolean
+    first_hop_is_succession: Boolean
+    read_adopted: Boolean
+
+    invariant RecoveryUsesTheOriginalDatabase {
+        (opened_as_own_log implies found_origin and origin_epoch_matches and before_first_physical_change)
+            and (first_hop_is_succession implies not read_adopted)
+    }
+}
+
 -- An explicit Void comes from the coordinator's data stream at a later epoch and version.
 -- An absent decision slot proves Void only in an untrimmed own log with a fence or a later coordinator data frame.
 -- A durable undo resolves the hold without a terminal, and a succession that kept an unresolved transaction fails closed.

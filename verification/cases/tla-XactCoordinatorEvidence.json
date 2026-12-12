@@ -27,6 +27,11 @@
       "name": "tlc-xact-coordinator-evidence-void-on-read-error",
       "config": "verification/tla/XactCoordinatorEvidenceVoidOnReadError.cfg",
       "violation": "OnlyAuthoritativeCoordinatorEvidenceVoids"
+    },
+    {
+      "name": "tlc-xact-coordinator-evidence-use-last-hop",
+      "config": "verification/tla/XactCoordinatorEvidenceUseLastHop.cfg",
+      "violation": "FirstHopOwnsEvidence"
     }
   ]
 }

@@ -26220,6 +26220,26 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_r87_xact_coordinator_lineage_uses_the_first_physical_hop(self):
+        shell = "xact-coordinator-lineage"
+        for law, original, mutants in (
+            ("Home uses its own data stream without consulting a shard roster",
+             "return HomeData;", ("return Unknown;",)),
+            ("The decision slot chooses the roster and requires the original coordinator epoch",
+             "step.version <= decision_at.0", ("step.version <= placement.version()",)),
+            ("The decision slot chooses the roster and requires the original coordinator epoch",
+             "row.epoch != epoch", ("row.epoch < epoch",)),
+            ("The first physical change decides even if a loss successor later merges",
+             "Succeeded { lost: database, successor, at: Version(step.version) },",
+             ("Adopted { giver: successor, place: Version(step.version) },",)),
+            ("A completed merge names the original giver's retained database",
+             "Adopted { giver: database, place: Version(merge.place()) }",
+             ("Adopted { giver: ended, place: Version(merge.place()) }",)),
+            ("An incomplete trail cannot prove the coordinator stayed in its own log",
+             "if index != next {", ("if false {",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
     def test_r87_xact_void_reader(self):
         shell = "xact-void-reader"
         for law, original, mutants in (

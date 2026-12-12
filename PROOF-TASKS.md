@@ -4418,3 +4418,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
   Show that a local pin and a local trim cannot pass their respective checks concurrently.
 - maps-to: R87 rev 2 §10 R107 and RL1, SHARD-v2 R1 and A13, `lease-vs-trim-race`, RTDB.Shard ReadLeaseHoldsRetainedHistory, OnlyRegisteredTrimsDropHistory and OwnerTrimPreservesLiveReadLease.
 - mutation-controls: trim without registering, admit against Home floor only, ignore the lease-first ordering, omit the durable checkpoint floor, or release the local trim lock before the physical operation.
+
+### R87 X.2 step 9.2 coordinator lineage
+
+- status: todo
+- files: rust/crates/shard/src/multi/xacts/lineage.rs, rust/crates/shard/src/multi/xacts/evidence.rs, verification/tla/XactCoordinatorEvidence.tla
+- obligation: Start from the authenticated placement row at v+1. Follow later seat epochs inside that database and classify only its first physical database transition. A later merger cannot turn a lost coordinator into an adopted one.
+- maps-to: X7′, X.2 step 9.2, XactCoordinatorLineage, FirstHopOwnsEvidence, xact-coordinator-lineage
+- mutation-controls: UseLastHop, consult only the current roster, accept a different coordinator epoch, use the merge receiver instead of the giver, assume continuity across a missing trail step
