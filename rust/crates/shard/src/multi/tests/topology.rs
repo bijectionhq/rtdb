@@ -430,6 +430,51 @@ async fn a_fork_of_two_shards_is_born_at_one_shard_composing_each_owner_s_root_a
 }
 
 #[tokio::test]
+async fn birth_root_listed_fork_is_readable_at_the_owner_cut_time() -> Result<()> {
+    use rtdb_fold_persisted::{
+        catalog::{catalog_id, roots::write_root}, meta::HeadLimits, persisted::history::ForkFrom, read, sections::HistoryWindow,
+    };
+    use rtdb_value::{coord::{Cut, Lsn, TimedCut}, schema::Framed};
+
+    let database = Database::new();
+    let parent = uuid::Uuid::from_bytes([1; 16]);
+    let child = uuid::Uuid::from_bytes([9; 16]);
+    let shard = ShardId(1);
+    let owner_db = uuid::Uuid::from_bytes([2; 16]);
+    let places = vec![quarter(0x40)];
+    let at = Lsn(4);
+    let owner_through = Lsn(6);
+    let frontier = Version(8);
+    let cut = |version, time| TimedCut { basis: Cut::new(*parent.as_bytes(), version), system_time: Timestamp(time) };
+    let cache = PageCache::new(MemoryBudget::new(1 << 20));
+    let keys = rtdb_keys::memory::lineage_keys();
+    let head = |shard, meta| HeadState::empty(catalog_id(parent, shard), meta, &database.store, cache.clone(), Default::default(), keys.clone());
+    let window = Framed::encode(&HistoryWindow { micros: 60 })?.into_untyped();
+    let home = head(ShardId::HOME, DbHead::genesis(*parent.as_bytes())
+        .fold_shard_record(&ShardRecord::Prepare { shard, database: owner_db }, 1)?
+        .fold_shard_record(&ShardRecord::Stream { shard, database: owner_db }, 2)?
+        .fold_shard_record(&ShardRecord::Place { places: places.clone(), shard, epoch: 1, seat: None }, 3)?
+        .fold_control(&window, 3)?
+        .advance(cut(at.0, 200))?);
+    let owner = head(shard, DbHead::genesis(*parent.as_bytes()).advance(cut(frontier.0, 350))?);
+    let image = owner.image()?.with_frontier(frontier, owner_through);
+    let (root, _) = write_root(&image, owner.catalog(), owner_through, &database.store).await?;
+    let catalog = home.catalog().with_shard_roots(vec![ShardRoot { shard, places, root, frontier, through: owner_through }])?;
+    let home = home.with_catalog(Arc::new(catalog));
+    let buffers = Arc::new(rtdb_unit_store::cache::BufferPool::new(Arc::clone(&database.store), 1 << 20, rtdb_effects::system::monotonic()));
+
+    let birth = crate::multi::fork::compose_listed(&home, parent, child, ForkFrom::Head, (at.0, [7; 32]), &buffers, HeadLimits::default()).await?;
+    assert_eq!(birth.cut, owner.cut());
+    assert!(birth.cut.system_time > home.cut().system_time);
+    let as_of = TimedCut { basis: Cut::new(*child.as_bytes(), at.0), system_time: birth.cut.system_time };
+    assert_eq!(birth.head.cut(), as_of);
+    assert_eq!(birth.head.live().flushed().unwrap().system_time, as_of.system_time);
+    assert_eq!(birth.head.catalog().fold().read_floor(), Timestamp(290));
+    assert_eq!(read::read(&birth.head, None, as_of)?.cut(), as_of);
+    Ok(())
+}
+
+#[tokio::test]
 async fn restore_fork_and_dprime_install_home_prefix_anchors_at_home() {
     use rtdb_fold_persisted::{catalog::{BoundedCatalog, database_id, roots::write_root}, history::{AnchorChange, RestoreRecord}, meta::HeadLimits};
     use rtdb_value::{coord::{Cut, Lsn, TimedCut}, timestamp::Timestamp, unit_digest::UnitAnchorKey};

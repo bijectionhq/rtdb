@@ -9,7 +9,8 @@
         "the placed birth refuses a cut beyond the root version (§5.0)": "cut\\.basis\\.database_id\\(\\) != parent_id \\|\\| cut\\.basis\\.position\\(\\) > root\\.version \\|\\| cut\\.system_time > root\\.time\\)\\s*\\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::FORK_PAST_ROOT,",
         "the placed birth refuses a cut beyond the line time at the root (§5.0)": "cut\\.system_time > root\\.time\\)\\s*\\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::FORK_PAST_ROOT,",
         "a cut below the birth root in time and version order caps through the root version (§5.0)": "let cap = cut\\.filter\\(\\|cut\\| \\(cut\\.system_time, cut\\.basis\\.position\\(\\)\\) < \\(root\\.time, root\\.version\\)\\)\\s*\\.map\\(\\|cut\\| ForkCap \\{ at: root\\.version, position: cut\\.basis\\.position\\(\\), system_time: cut\\.system_time \\}\\);",
-        "a single-root fork delegates with the aligned version and parent time (§5.0)": "pub fn fork_child\\([^{}]+\\) -> Result<Self> \\{\\s*Self::fork_child_at_root\\(parent, parent_id, child, at, BirthRoot \\{ version: at, time: parent\\.head\\(\\)\\.system_time \\}, cut, edge, limits\\)\\s*\\}"
+        "a single-root fork delegates with the aligned version and parent time (§5.0)": "pub fn fork_child\\([^{}]+\\) -> Result<Self> \\{\\s*Self::fork_child_at_root\\(parent, parent_id, child, at, BirthRoot \\{ version: at, time: parent\\.head\\(\\)\\.system_time \\}, cut, edge, limits\\)\\s*\\}",
+        "the child head advances at the physical position and root time (§5.0a)": "meta\\.advance\\(Cut \\{ basis: Basis::new\\(child, at\\), system_time: root\\.time \\}\\)"
       }
     },
     {
@@ -18,7 +19,8 @@
       ],
       "require": {
         "a composed birth uses its version cap and line time while its edge and child head use the physical position (§5.0)": "require_capped\\(composed\\.cap_floor, capped\\)\\?;\\s*let edge = ForkEdge \\{ predecessor: database_id\\(parent\\), through: at, evidence: root \\};\\s*let base = DbHead::fork_child_at_root\\(\\s*&home\\.meta, \\*parent\\.as_bytes\\(\\), \\*child\\.as_bytes\\(\\), at\\.0, BirthRoot \\{ version: capped\\.0, time: root_time \\},\\s*Some\\(cut\\), edge, limits,\\s*\\)\\?;",
-        "the listed birth takes its root time over the heads that resolve its cut (§5.0)": "pub async fn compose_listed\\([^{}]+\\) -> [^{]+\\{\\s*let heads = listed_heads\\(home\\)\\.await\\?;\\s*let cut = crate::multi::sharded::line_cut\\(parent, from, &heads, buffers\\)\\.await\\?;\\s*let root_time = heads\\.iter\\(\\)\\.map\\(\\|\\(_, head\\)\\| head\\.cut\\(\\)\\.system_time\\)\\.fold\\(home\\.cut\\(\\)\\.system_time, Timestamp::max\\);[^}]+BirthPoint \\{ parent, at, root: root\\.1, cut, capped: root_frontier\\(home, &listings, at\\), root_time \\}"
+        "the listed birth takes its root time over the heads that resolve its cut (§5.0)": "pub async fn compose_listed\\([^{}]+\\) -> [^{]+\\{\\s*let heads = listed_heads\\(home\\)\\.await\\?;\\s*let cut = crate::multi::sharded::line_cut\\(parent, from, &heads, buffers\\)\\.await\\?;\\s*let root_time = heads\\.iter\\(\\)\\.map\\(\\|\\(_, head\\)\\| head\\.cut\\(\\)\\.system_time\\)\\.fold\\(home\\.cut\\(\\)\\.system_time, Timestamp::max\\);[^}]+BirthPoint \\{ parent, at, root: root\\.1, cut, capped: root_frontier\\(home, &listings, at\\), root_time \\}",
+        "the child catalog is published at the root time and the live index follows the child head (§5.0a)": "let catalog = composed\\.catalog\\.with_published\\(root_time, home\\.meta\\.readable_window\\(\\), None\\);[^;]+;\\s*let live = LiveIndex::new\\(Some\\(TransactionKey \\{ tx_id, system_time: meta\\.head\\(\\)\\.system_time \\}\\), TrieConfig::default\\(\\)\\);"
       }
     },
     {

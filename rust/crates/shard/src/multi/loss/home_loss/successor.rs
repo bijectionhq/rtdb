@@ -515,11 +515,17 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn birth_root_dprime_includes_the_time_of_a_survivor_without_cells_at_the_cut() {
+    async fn birth_root_dprime_is_readable_at_a_cut_timed_by_a_survivor_without_cells() {
         let (point, head, _) = dprime_birth_fixture(14, 16, true).await;
         assert_eq!(point.system_time, Timestamp(300));
-        assert_eq!(head.cut().system_time, Timestamp(200));
+        assert_eq!(head.cut().system_time, Timestamp(350));
+        assert_eq!(head.live().flushed().unwrap().system_time, Timestamp(350));
+        assert_eq!(head.catalog().fold().read_floor(), Timestamp(250));
         assert_eq!(head.meta.fork_caps()[0].system_time, Timestamp(300));
+
+        let as_of = TimedCut { basis: head.cut().basis, system_time: point.system_time };
+        let read = rtdb_fold_persisted::read::read(&head, None, as_of).unwrap();
+        assert_eq!(read.cut(), as_of);
     }
 
     // Synthetic images of the fenced streams at the resolved D′ cut.
@@ -529,7 +535,7 @@ mod tests {
             PartitionState, catalog::{PageCache, catalog_id, roots::write_root}, live::TransactionBuffer, meta::ForkCap,
         };
         use rtdb_unit_store::cache::BufferPool;
-        use rtdb_value::{coord::Cut, position::{TransactionKey, TxId}};
+        use rtdb_value::{coord::Cut, position::{TransactionKey, TxId}, schema::Framed};
 
         let parent = Uuid::from_u128(0xd);
         let child = Uuid::from_u128(0xe);
@@ -554,10 +560,12 @@ mod tests {
             head.with_snapshot(state.snapshot())
         };
 
+        let window = Framed::encode(&rtdb_fold_persisted::sections::HistoryWindow { micros: 100 }).unwrap().into_untyped();
         let home_meta = DbHead::genesis(*parent.as_bytes())
             .fold_shard_record(&ShardRecord::Prepare { shard: owner, database: A }, 1).unwrap()
             .fold_shard_record(&ShardRecord::Stream { shard: owner, database: A }, 2).unwrap()
-            .fold_shard_record(&ShardRecord::Place { places: places(0x40, 0x80), shard: owner, epoch: 1, seat: None }, 4).unwrap();
+            .fold_shard_record(&ShardRecord::Place { places: places(0x40, 0x80), shard: owner, epoch: 1, seat: None }, 4).unwrap()
+            .fold_control(&window, 4).unwrap();
         let mut placement = home_meta.shard_placement().clone();
         if time_only_owner {
             let database = Uuid::from_u128(0xb);

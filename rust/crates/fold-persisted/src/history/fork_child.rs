@@ -75,7 +75,7 @@ impl DbHead {
         Self::fork_child_at_root(parent, parent_id, child, at, BirthRoot { version: at, time: parent.head().system_time }, cut, edge, limits)
     }
 
-    /// Builds a fork child at the pinned log position, judging the source image and cut on the root's version line.
+    /// Builds a fork child at the pinned log position and the root's line time, judging the source image and cut on the root's version line.
     #[allow(clippy::too_many_arguments)]
     pub fn fork_child_at_root(
         parent: &DbHead, parent_id: [u8; 16], child: [u8; 16], at: u64, root: BirthRoot, cut: Option<Cut>, edge: ForkEdge,
@@ -93,7 +93,7 @@ impl DbHead {
             ),
         } = parent;
         let IndexHead {
-            cut: head, // (2), but its system time is the child's cut's
+            cut: head, // (2), used to select the inherited cut when none is given
             witness: _, // (2): the child's own log witnesses its own now
             lineage: Lineage {
                 id: lineage, // (1)
@@ -209,7 +209,7 @@ impl DbHead {
             fresh_placement.with_anchors(anchors),
         );
         let meta = Head { index: Arc::new(index), rest };
-        meta.advance(Cut { basis: Basis::new(child, at), system_time: head.system_time })
+        meta.advance(Cut { basis: Basis::new(child, at), system_time: root.time })
             .map(|child| child.with_generation_floors(&generation_floors.0))
             .and_then(|child| child.with_inherited_fence_floors([&fence_floors.0]))
     }
@@ -302,6 +302,20 @@ mod tests {
         let root = BirthRoot { version: 2, time: Timestamp(300) };
         let error = DbHead::fork_child_at_root(&parent, PARENT, CHILD, 3, root, None, lineage(3), HeadLimits::default()).unwrap_err();
         assert_eq!(error.code, crate::errors::FORK_PAST_PIN);
+        Ok(())
+    }
+
+    #[test]
+    fn birth_root_excludes_a_definition_at_homes_head_above_the_cut() -> Result<()> {
+        let late = TableRef::new("public", "late");
+        let parent = parent()?.define(late.clone(), BranchTable { generation: 1, ..BranchTable::default() }, Timestamp::MIN)?;
+        assert_eq!(parent.defined_at(&late), Some(parent.head().basis));
+
+        let root = BirthRoot { version: 5, time: Timestamp(400) };
+        let child = DbHead::fork_child_at_root(&parent, PARENT, CHILD, 2, root, Some(timed(2, 300)), lineage(2), HeadLimits::default())?;
+
+        assert_eq!(child.defined_at(&TableRef::new("public", "docs")), Some(Basis::new(CHILD, 2)));
+        assert_eq!(child.defined_at(&late), None);
         Ok(())
     }
 

@@ -14173,6 +14173,12 @@ class ShellTests(unittest.TestCase):
             ("a single-root fork delegates with the aligned version and parent time (§5.0)",
              "BirthRoot { version: at, time: parent.head().system_time }",
              "BirthRoot { version: at + 1, time: parent.head().system_time }"),
+            ("the child head advances at the physical position and root time (§5.0a)",
+             "meta.advance(Cut { basis: Basis::new(child, at), system_time: root.time })",
+             "meta.advance(Cut { basis: Basis::new(child, at), system_time: head.system_time })"),
+            ("the child catalog is published at the root time and the live index follows the child head (§5.0a)",
+             "composed.catalog.with_published(root_time, home.meta.readable_window(), None)",
+             "composed.catalog.with_published(home.meta.head().system_time, home.meta.readable_window(), None)"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 

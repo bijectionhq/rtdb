@@ -3990,6 +3990,16 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: §5.0, SHARD-v2 R60 P1 §4 and RV2, R87 X0 CUT-T, `spec/shard.allium` and `spec/history.allium`.
 - mutation-controls: `birth-root-coordinates` rejects both log-position bounds, home's head time, a listings-only maximum and a misaligned single-root delegation.
 
+## Placed child time at birth (§5.0a)
+
+- status: todo
+- files: `rust/crates/fold-persisted/src/history/fork_child.rs`, `rust/crates/shard/src/multi/{fork.rs,loss/home_loss/successor.rs}`, `verification/tla/DPrimeCutT.tla`.
+- obligation: A placed fork or D′ has the source root's line time in its head, live index and catalog publication, at or above the inherited cut's time.
+  The physical birth position, D′ succession coordinates and aligned single-shard encoding remain as in §5.0.
+  Definitions above the selected cut are excluded when that cut lies below the root.
+- maps-to: §5.0a, SHARD-v2 §6 V11 and R60 P1 §4, `spec/history.allium`, `spec/shard.allium`, T6, T12 and T13.
+- mutation-controls: `birth-root-coordinates` rejects using home's head time for the child head or its catalog publication.
+
 ## Custody tenancy SL3 ordered identity lookup
 
 - status: todo

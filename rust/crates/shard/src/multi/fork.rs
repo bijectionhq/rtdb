@@ -165,7 +165,7 @@ pub struct BirthPoint {
     pub root: [u8; 32],
     pub cut: TimedCut,
     pub capped: Version,
-    /// The greatest head time over every head used to resolve the cut.
+    /// The greatest head time over every head used to resolve the cut, used to stamp the child head and catalog.
     pub root_time: Timestamp,
 }
 
@@ -249,7 +249,7 @@ pub fn birth_head_at(
     let meta = frontiers.iter().fold(meta, |meta, listing| meta.with_generation_floors(listing.generation_floors()));
     // R84 F1 and F2: these source images hold the head registers independently of the birth's row cut.
     let meta = meta.with_inherited_fence_floors(frontiers.iter().map(|listing| listing.fence_floors()))?;
-    let catalog = composed.catalog.with_published(home.meta.head().system_time, home.meta.readable_window(), None);
+    let catalog = composed.catalog.with_published(root_time, home.meta.readable_window(), None);
     let tx_id = i64::try_from(at.0).map(TxId)
         .map_err(|_| Anomaly::from_code(crate::errors::FORK_UNFLUSHED, "The fork position exceeds the transaction id range"))?;
     let live = LiveIndex::new(Some(TransactionKey { tx_id, system_time: meta.head().system_time }), TrieConfig::default());

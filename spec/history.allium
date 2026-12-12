@@ -408,6 +408,7 @@ rule RecordInPlaceRestore {
     -- Forks and restores retain versions through their selected cut, ordered by system time then version.
     -- For a composed birth, the pinned image and cut are judged against the source root's version frontier and the cut's time is bounded by the line's time at the root.
     -- A cut ordered below that root caps inherited files through the root's version frontier.
+    -- A composed child's head keeps the pinned log position and starts at the source root's line time.
     -- The lineage birth records each shared prefix by version, including at a declared-loss succession.
     -- The fork's folded ancestry ends at its selected cut even when it references a later checkpoint.
     -- An unflushed loss successor of a fork inherits the original fork cut even when its checkpoint extends past that cut.
