@@ -1,16 +1,22 @@
 //! Home closes seated tenancy components using the same ordered drain as other placement moves.
 
-use std::{cmp::Reverse, collections::BTreeMap, sync::Arc, time::Duration};
+use std::{cmp::Reverse, collections::BTreeMap};
+#[cfg(test)]
+use std::{sync::Arc, time::Duration};
 
 use rtdb_fold_persisted::history::DbHead;
 use rtdb_format::log_record::{Record, shard::{PlaceRange, ShardId, ShardRecord}};
 use rtdb_value::{cell::{CellMask, CellRange}, coord::Version, error::{Anomaly, Result}, id::Place};
+#[cfg(test)]
 use tokio_util::task::AbortOnDropHandle;
 
-use super::{Home, HomeState, drains::{PlacementOrder, tenancy_incarnation}};
+use super::{HomeState, drains::tenancy_incarnation};
+#[cfg(test)]
+use super::{Home, drains::PlacementOrder};
 
 /// Maximum consecutive co-location passes before waiting for a change or retry backoff (R5.3 SP4″).
 pub const TENANCY_COLOCATE_ROUNDS: usize = 2;
+#[cfg(test)]
 const RETRY_BACKOFF: Duration = Duration::from_millis(250);
 
 /// An in-memory move derived from the current register and placement.
@@ -124,8 +130,9 @@ fn components(mut spans: Vec<CellRange>) -> Vec<CellRange> {
     hulls
 }
 
+#[cfg(test)]
 impl Home {
-    /// The placed runtime owns this task. Resume runs the first pass from the folded head.
+    /// The caller needs a receiver handoff before a closing Place can be published.
     pub(in crate::multi) fn spawn_tenancy_colocation(self: &Arc<Self>) -> AbortOnDropHandle<()> {
         let home = Arc::clone(self);
         let mut committed = home.globals_committed.subscribe();

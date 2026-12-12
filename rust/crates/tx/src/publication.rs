@@ -265,6 +265,7 @@ impl Part {
         use prost::Message as _;
         let payload = crate::family::typed::publication_part(self).encode_to_vec();
         let payload = crate::typed::sliced::qualify(self.primary.iter().chain(&self.on_false), payload);
+        let payload = crate::typed::tenancy::seat_bytes(&self.primary, &self.on_false, payload);
         crate::typed::tenancy::stage_bytes(&self.tenancy_claims, payload)
     }
 
@@ -272,9 +273,11 @@ impl Part {
     pub fn decode(bytes: &[u8]) -> Result<Self, PartError> {
         use prost::Message as _;
         let (claims, payload) = crate::typed::tenancy::open_stage(bytes).ok_or(PartError::InvalidEncoding)?;
+        let (seats, payload) = crate::typed::tenancy::open_seats(payload).ok_or(PartError::InvalidEncoding)?;
         let (sliced, payload) = crate::typed::sliced::open(payload).ok_or(PartError::InvalidEncoding)?;
         let encoded = crate::family::proto::PublicationPart::decode(payload).map_err(|_| PartError::InvalidEncoding)?;
         let mut part = crate::family::typed::publication_part_of(encoded)?;
+        seats.restore(&mut part.primary, Some(&mut part.on_false)).ok_or(PartError::InvalidEncoding)?;
         crate::typed::sliced::restore(part.primary.iter_mut().chain(&mut part.on_false), sliced)
             .ok_or(PartError::InvalidEncoding)?;
         part.tenancy_claims = claims;
@@ -398,7 +401,7 @@ impl Part {
         let ops: Vec<_> = ops.into_iter().collect();
         if scope != PartCell::HOME && ops.iter().any(|op| matches!(op,
             Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::PrepareIndex { .. }
-            | Mutation::DropTable { .. } | Mutation::Erase(_) | Mutation::SetGlobal { .. })) {
+            | Mutation::DropTable { .. } | Mutation::Erase(_) | Mutation::SetGlobal { .. } | Mutation::SetTenancy(_))) {
             return Err(PartError::CellMismatch);
         }
         let keys = snapshot.lineage_keys();

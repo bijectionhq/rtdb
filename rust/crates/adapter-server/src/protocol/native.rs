@@ -24,7 +24,6 @@ pub enum DataSubmitError {
     Malformed(Status),
     EnvelopeExceeded,
     RequiresOrderedControl,
-    TenancyUnavailable,
     UnitIdTooShort,
 }
 
@@ -351,9 +350,11 @@ pub fn lower_data_submit(
     if frame.database != writer.database {
         return Err(invalid_request_status("adapter submission names another database").into());
     }
-    require_inline_tenancy_available(request)?;
     let transaction = decode_transaction(request, frame.within, append_bytes)?;
-    if !transaction.fences.is_empty() || request.edep_stamp.is_some() {
+    if !transaction.fences.is_empty() || !transaction.tenancy_claims.is_empty()
+        || transaction.ops.iter().chain(transaction.alternative.iter().flat_map(|arm| &arm.on_false))
+            .any(|op| matches!(op, tx::Mutation::SetTenancy(_)))
+        || request.edep_stamp.is_some() {
         return Err(invalid_request_status("Fence premises and erasure dependency stamps require an ordered adapter submission").into());
     }
     Ok(transaction.bind(writer.db_log))
@@ -440,8 +441,7 @@ impl DecodedSubmit {
             request.reserve_on_conflict.as_ref().map(|offer| ConflictReservation::decode(offer, Verb::Submit)).transpose()?
         };
         let order = frame.append_bytes.map(|append_bytes| SubmitOrder {
-            transaction: require_inline_tenancy_available(request)
-                .and_then(|()| decode_transaction(request, frame.within, append_bytes)),
+            transaction: decode_transaction(request, frame.within, append_bytes),
             turn: reservation_turn(request.reservation_ticket.as_ref(), &request.standing),
             seal,
             basis: frame.basis,
@@ -468,6 +468,7 @@ pub(crate) struct SubmitTransaction {
     pub(crate) alternative: Option<tx::Alternative>,
     within: Option<tx::HistoryWindow>,
     pub(crate) fences: FencePremises,
+    pub(crate) tenancy_claims: Vec<rtdb_typed::tenancy::TenancyClaim>,
 }
 
 impl SubmitTransaction {
@@ -499,16 +500,12 @@ fn decode_transaction(
         ops,
         alternative,
         within,
+        tenancy_claims: request.tenancy_claims.iter().map(typed_wire::tenancy::claim).collect::<Result<_, _>>()?,
         fences: FencePremises {
             claims: typed_wire::fences::claims(&request.fence_claims)?,
             expected_incarnation: request.expected_incarnation.as_deref().map(typed_wire::fences::incarnation).transpose()?,
         },
     })
-}
-
-fn require_inline_tenancy_available(request: &proto::SubmitRequest) -> Result<(), DataSubmitError> {
-    if !request.tenancy_claims.is_empty() { return Err(DataSubmitError::TenancyUnavailable); }
-    Ok(())
 }
 
 fn descriptor_refusal() -> proto::refusal::Reason {
@@ -542,7 +539,6 @@ pub fn lower_submit_branches(
     request: &proto::SubmitRequest,
 ) -> Result<(Vec<tx::Mutation>, Option<tx::Alternative>), DataSubmitError> {
     let append_bytes = append::framing(request, request.encoded_len(), AppendMode::Submission)?.bytes;
-    if !request.tenancy_claims.is_empty() { return Err(DataSubmitError::TenancyUnavailable); }
     let rows = bounded_rows(request, append_bytes)?;
     lower_branches(request, &rows)
 }
@@ -796,7 +792,7 @@ fn lower_mutations(
                 key: typed_wire::global_key(&change.key)?,
                 value_digest: change.value_digest.as_ref().try_into().map_err(|_| invalid_request_status("invalid global value digest"))?,
             }),
-            Some(Op::SetTenancy(_)) => Err(DataSubmitError::TenancyUnavailable),
+            Some(Op::SetTenancy(wire)) => Ok(tx::Mutation::SetTenancy(typed_wire::tenancy::set_tenancy(wire)?)),
             Some(Op::Floor(_)) => Err(DataSubmitError::RequiresOrderedControl),
             None => Err(invalid_request_status("missing adapter mutation").into()),
         })
@@ -809,9 +805,27 @@ mod tests {
     use super::*;
 
     #[test]
-    fn an_inactive_set_tenancy_refuses_the_whole_arm() {
-        let mutations = [proto::Mutation { op: Some(proto::mutation::Op::SetTenancy(proto::SetTenancy::default())) }];
-        assert!(matches!(lower_mutations(&mutations, &Default::default()), Err(DataSubmitError::TenancyUnavailable)));
+    fn set_tenancy_lowers_in_both_ordered_envelopes() {
+        let wire = proto::SetTenancy {
+            table: Some(proto::Table { schema: "app".into(), name: "custody".into() }),
+            family: Bytes::from_static(b"custody"),
+            decision: Bytes::copy_from_slice(&[7; 32]),
+            seats: vec![proto::TenancySeat {
+                range: Some(proto::CoordinateRange { start: 5, end: 15 }),
+                participant: Bytes::from_static(b"owner"), claims_required: true,
+            }],
+            ..Default::default()
+        };
+        let request = proto::SubmitRequest {
+            mutations: vec![proto::Mutation { op: Some(proto::mutation::Op::SetTenancy(wire.clone())) }],
+            ..Default::default()
+        };
+        let ordinary = decode_transaction(&request, None, 0).unwrap();
+        assert_eq!(ordinary.ops, vec![tx::Mutation::SetTenancy(typed_wire::tenancy::set_tenancy(&wire).unwrap())]);
+        let part = lower_publication_part(&request, 0).unwrap();
+        assert_eq!(Part::decode(&part.encode()).unwrap(), part);
+        let empty = proto::Mutation { op: Some(proto::mutation::Op::SetTenancy(proto::SetTenancy::default())) };
+        assert!(lower_mutations(&[empty], &Default::default()).is_err());
     }
 
     #[test]
@@ -824,7 +838,8 @@ mod tests {
             tenure: 7,
         };
         let request = proto::SubmitRequest { tenancy_claims: vec![claim], ..Default::default() };
-        assert!(matches!(lower_submit_branches(&request), Err(DataSubmitError::TenancyUnavailable)));
+        let transaction = decode_transaction(&request, None, 0).unwrap();
+        assert_eq!(transaction.tenancy_claims.len(), 1);
         let part = lower_publication_part(&request, 0).unwrap();
         assert_eq!(part.tenancy_claims().len(), 1);
         assert_eq!(Part::decode(&part.encode()).unwrap(), part);

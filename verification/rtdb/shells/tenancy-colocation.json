@@ -43,8 +43,15 @@
       ],
       "require": {
         "R5.3 SP4″ folding a Home copy wakes the co-location pass": "let tenancy_folded = match home_tenancy_edits[\\s\\S]*?Ok\\(Some\\(meta\\)\\) => \\{\\s*self\\.meta = meta;\\s*true\\s*\\}[\\s\\S]*?let mut stage_2_record = tenancy_folded;",
-        "R5.3 SP4″ committed topology and seat edits notify the runtime": "committed_globals \\|= state\\.fold_home_meta\\(version, lsn, &record, &sections\\);\\s*let ships = ships_to_shards\\(&record, &sections\\);\\s*committed_globals \\|= armed \\|\\| ships;[\\s\\S]*?if committed_globals \\{\\s*self\\.globals_committed\\.send_modify",
-        "R5.3 SP4″ the placed runtime owns the Home co-location task": "if sharded\\.shard_count\\(\\)\\.get\\(\\) > 1 \\{\\s*sharded\\._tenancy_colocation = Some\\(sharded\\.home\\.spawn_tenancy_colocation\\(\\)\\);"
+        "R5.3 SP4″ committed topology and seat edits notify the runtime": "committed_globals \\|= state\\.fold_home_meta\\(version, lsn, &record, &sections\\);\\s*let ships = ships_to_shards\\(&record, &sections\\);\\s*committed_globals \\|= armed \\|\\| ships;[\\s\\S]*?if committed_globals \\{\\s*self\\.globals_committed\\.send_modify"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/sharded.rs"
+      ],
+      "forbid": {
+        "R5.3 SP4″ a live owner needs receiver adoption before starting the closing Place pass": "sharded\\.home\\.spawn_tenancy_colocation\\("
       }
     }
   ]

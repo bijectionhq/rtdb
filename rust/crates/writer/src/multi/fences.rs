@@ -200,7 +200,7 @@ impl super::WriterCore {
             Mutation::Fence(write) if write.issuer().is_some() => Some(write),
             _ => None,
         }).collect();
-        if operations.is_empty() || request.validates_only() {
+        if (operations.is_empty() && submit.tenancy_edits().all(|edit| edit.issued_under.is_none())) || request.validates_only() {
             return Ok(request);
         }
         let registers = self.options.fence_registers.as_ref().ok_or_else(registers_unavailable)?;

@@ -528,6 +528,13 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 
+    def test_live_colocation_needs_durable_receiver_adoption(self):
+        self.check_forbidden_replacements(
+            'tenancy-colocation', 'R5.3 SP4″ a live owner needs receiver adoption before starting the closing Place pass',
+            'self.install_plane(Box::new(sharded));',
+            ('sharded.home.spawn_tenancy_colocation();\n        self.install_plane(Box::new(sharded));',),
+        )
+
     def test_sliced_declaration_mutants(self):
         for law, original, mutant in (
             ('SL1 the adapter requires a namespace for member-coordinate placement',
@@ -17288,8 +17295,13 @@ class ShellTests(unittest.TestCase):
              "decision: digest(&wire.decision)", "decision: [0; 32]"),
             ("the seat edit operand reuses the R84 issuer decoder",
              "wire.issued_under.as_ref().map(|issuer| fences::issuer(Some(issuer))).transpose()?", "None"),
-            ("an inactive tenancy edit refuses the entire submit arm",
-             "Some(Op::SetTenancy(_)) => Err(DataSubmitError::TenancyUnavailable),", "Some(Op::SetTenancy(_)) => Ok(ignored),"),
+            ("a tenancy edit is lowered as an ordered mutation",
+             "Some(Op::SetTenancy(wire)) => Ok(tx::Mutation::SetTenancy(typed_wire::tenancy::set_tenancy(wire)?)),",
+             "Some(Op::SetTenancy(_)) => Ok(ignored),"),
+            ("SP9″ the selected seat observes the ordered lineage and exact predecessor before recording",
+             "&current.current_lineage)", "&LineageStamp::default())"),
+            ("SP1′ a tenancy edit predicts its affected owners before the Xact grant",
+             "shards.extend(owners);", "shards.insert(ShardId::HOME);"),
         ):
             self.check_rejected_replacements("tenancy", law, original, (mutant,))
 
@@ -17327,8 +17339,8 @@ class ShellTests(unittest.TestCase):
              'let (home, before) = peers.state_at(ShardId::HOME, &buffers).await?;',
              'let (home, before) = peers.state_at(self.shard, &buffers).await?;'),
             ('SP5′ Publish rejudges the claims over the actual arm writes',
-             'tenancy_head.judge_tenancy_claims_at(tenancy_at, &adapter.tenancy_claims,',
-             'tenancy_head.judge_tenancy_claims_at(tenancy_at, &[],'),
+              'tenancy_head.judge_tenancy_claims_at(tenancy_at, &adapter.tenancy_claims,\n                    rows.iter()',
+             'tenancy_head.judge_tenancy_claims_at(tenancy_at, &[],\n                    rows.iter()'),
         ):
             self.check_rejected_replacements('tenancy', law, original, (mutant,))
 
@@ -17520,16 +17532,10 @@ class ShellTests(unittest.TestCase):
              "budget.operation(claim)?;\n        super::tenancy::claim(claim)?;", ("super::tenancy::claim(claim)?;",)),
             ("SP5′ claim admission hashes the participant and checks the exact range and tenure",
              "participant: participant(&wire.participant)?,", ("participant: [0; 32],",)),
-            ("SP5′ publication and submit ingress refuse when ordered claim admission is unavailable",
-             "if !request.tenancy_claims.is_empty() { return Err(DataSubmitError::TenancyUnavailable); }",
-             ("",)),
             ("SP5′ a publication part forwards its claims to admission",
              "tenancy_claims: part.tenancy_claims,", ("tenancy_claims: Vec::new(),",)),
         ):
-            if law == "SP5′ publication and submit ingress refuse when ordered claim admission is unavailable":
-                self.check_rejected_replacements("tenancy", law, original, mutants, occurrences=3)
-            else:
-                self.check_rejected_replacements("tenancy", law, original, mutants)
+            self.check_rejected_replacements("tenancy", law, original, mutants)
 
     def test_a_cut_across_owners_carries_a_certificate_that_checks_the_mark_and_every_owner_s_seal(self):
         shell = "cut-certificate"
@@ -26715,8 +26721,8 @@ class ShellTests(unittest.TestCase):
         shell = "global-expectation"
         self.check_rejected_replacements(
             shell, "a staged global mutation is restricted to the Home part (R94)",
-            "Mutation::Erase(_) | Mutation::SetGlobal { .. }))",
-            ("Mutation::Erase(_)))",),
+            "Mutation::Erase(_) | Mutation::SetGlobal { .. } | Mutation::SetTenancy(_)))",
+            ("Mutation::Erase(_) | Mutation::SetTenancy(_)))",),
         )
         self.check_rejected_replacements(
             shell, "the selected global shares the publication's transaction metadata and row effects (R94)",

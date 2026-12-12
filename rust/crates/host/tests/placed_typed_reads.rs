@@ -636,7 +636,7 @@ async fn held_complete_group_values_match_over_both_owners() {
     driver.adapter_submit_ordered(epoch, [4; 32], adapter::Submit {
         database_id, retry_key: vec![170; 16], guards: vec![], ops: vec![replacement], alternative: None, within: None,
     }, adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted(), Default::default(), None,
-        Default::default(), Default::default(), Some(83), &CancellationToken::new()).await.unwrap();
+        Default::default(), Default::default(), Vec::new(), Some(83), &CancellationToken::new()).await.unwrap();
     let head = driver.adapter_witness_head().await.unwrap();
     let (judged, edep) = driver.adapter_live_witness(&head, &witness, &scope, Timestamp(clock.load(Ordering::SeqCst))).await.unwrap();
     assert!(matches!(judged, LiveWitness::Invalidated));

@@ -4914,3 +4914,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: Stage judges every possible written member at the custodian's ordered cut and commits claims in the part digest. Publish checks the retained exact claims and coverage of the selected writes at its install predecessor.
 - maps-to: custody tenancy §A.5 SP5′, SHARD-v2 §4 X2
 - mutation-controls: omit retained claims, judge Stage at the preparation or latest head, judge Publish against the Stage tenure, or omit coverage for a selected write.
+
+### Ordered hosted seat mutation
+
+- status: todo
+- files: rust/crates/adapter-server/src/protocol/native.rs, rust/crates/tx/src/transact/adapter_resolve.rs, rust/crates/shard/src/owner/writer/cross.rs
+- obligation: Every admitted selected seat is judged against Home's predecessor and the linearizable issuer observation, travels with its selected arm, and becomes effective only when its Home decision and all affected copies are ordered.
+- maps-to: custody tenancy §A.3 SP1′ and SP9″, SHARD-v2 §4 and §5 A20-P
+- mutation-controls: treat the edit as validation, omit its Home or giver leg, accept a different issuer, or admit the scoped edit without its selected arm.

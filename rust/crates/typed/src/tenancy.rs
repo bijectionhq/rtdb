@@ -51,7 +51,7 @@ impl TenancyMatch {
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct TenancySeat {
     pub range: KeyHashRange,
     pub participant: Digest,
@@ -67,7 +67,7 @@ pub struct TenancyClaim {
 }
 
 /// A submit operand before its ordered incarnation, namespace, lineage and compare-and-replace checks.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct SetTenancy {
     pub table: crate::model::TableName,
     pub family: Vec<u8>,
@@ -76,7 +76,7 @@ pub struct SetTenancy {
 }
 
 /// An edit of one sliced family. The union of the seats and vacancies is the affected range set.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct SeatEdit {
     pub replaced: Vec<TenancyMatch>,
     pub seats: Vec<TenancySeat>,

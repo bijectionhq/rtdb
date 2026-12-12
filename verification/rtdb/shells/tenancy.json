@@ -141,7 +141,7 @@
         "rust/crates/adapter-server/src/protocol/native.rs"
       ],
       "require": {
-        "an inactive tenancy edit refuses the entire submit arm": "Some\\(Op::SetTenancy\\(_\\)\\) => Err\\(DataSubmitError::TenancyUnavailable\\),"
+        "a tenancy edit is lowered as an ordered mutation": "Some\\(Op::SetTenancy\\(wire\\)\\) => Ok\\(tx::Mutation::SetTenancy\\(typed_wire::tenancy::set_tenancy\\(wire\\)\\?\\)\\),"
       }
     },
     {
@@ -207,6 +207,22 @@
       ],
       "require": {
         "SP5′ Publish rejudges the claims over the actual arm writes": "BatchOutcome::Writes \\{ branch, writes, bindings, \\.\\. \\} => \\{\\s*if request\\.reads_tenancy\\(view\\.head\\) \\{[\\s\\S]*?tenancy_head\\.judge_tenancy_claims_at\\(tenancy_at, &adapter\\.tenancy_claims,\\s*rows\\.iter\\(\\)\\.map"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/adapter_resolve.rs"
+      ],
+      "require": {
+        "SP9″ the selected seat observes the ordered lineage and exact predecessor before recording": "for edit in selected\\.iter\\(\\)\\.filter_map\\([\\s\\S]*?adapter::Mutation::SetTenancy\\(edit\\) => Some\\(edit\\),[\\s\\S]*?adapter\\.fence_admission\\.as_ref\\(\\)[\\s\\S]*?view\\.head\\.judge_set_tenancy\\(namespace, Some\\(expected\\), version, edit\\.clone\\(\\), &current\\.current_lineage\\)[\\s\\S]*?decided\\.metadata\\.set_tenancy_edits\\(seating\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/owner/writer/cross.rs"
+      ],
+      "require": {
+        "SP1′ a tenancy edit predicts its affected owners before the Xact grant": "for edit in submit\\.tenancy_edits\\(\\) \\{\\s*if let Ok\\(owners\\) = self\\.head\\(\\)\\.tenancy_owners\\(edit\\) \\{\\s*shards\\.extend\\(owners\\);"
       }
     }
   ]

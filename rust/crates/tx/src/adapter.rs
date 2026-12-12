@@ -33,7 +33,9 @@ pub(crate) fn fingerprint(submit: &Submit) -> Result<Digest, Refusal> {
     let mut digest = Sha256::new();
     digest.update(b"rtdb.data.v1/submit\0");
     let payload = crate::family::typed::submit(submit).encode_to_vec();
-    digest.update(crate::typed::sliced::qualify(submit.all_ops(), payload));
+    let payload = crate::typed::sliced::qualify(submit.all_ops(), payload);
+    let fallback = submit.alternative.as_ref().map_or(&[][..], |arm| arm.on_false.as_slice());
+    digest.update(crate::typed::tenancy::seat_bytes(&submit.ops, fallback, payload));
     Ok(digest.finalize().into())
 }
 

@@ -909,12 +909,12 @@ impl WriteCall {
         let basis_generation = order.basis;
         let mut transaction = order.transaction.map_err(|error| match error {
             DataSubmitError::RequiresOrderedControl => Reason::Unsupported(proto::refusal::Unsupported { feature: "ordered-control".into() }),
-            DataSubmitError::TenancyUnavailable => Reason::Unsupported(proto::refusal::Unsupported { feature: "tenancy".into() }),
             DataSubmitError::EnvelopeExceeded => Reason::AppendEnvelopeExceeded(proto::Empty {}),
             DataSubmitError::UnitIdTooShort => Reason::UnitIdTooShort(proto::Empty {}),
             DataSubmitError::Malformed(_) => Reason::IncompleteHistory(proto::Empty {}),
         })?;
         let fences = std::mem::take(&mut transaction.fences);
+        let tenancy_claims = std::mem::take(&mut transaction.tenancy_claims);
         let submit = transaction.bind(writer.db_log);
         let mut fences = fences;
         let tenure = match self.external_tenure(&submit, order.external_tenure.as_ref())? {
@@ -957,7 +957,7 @@ impl WriteCall {
         let (receipt, exact) = self.attachment()
             .adapter_submit_ordered(
                 epoch, principal, submit, seal, grant,
-                self.principal.decision_visibility(self.database.name(), order.reader_scope_token), turn, work, speculation, fences, order.edep_stamp, &self.cancellation,
+                self.principal.decision_visibility(self.database.name(), order.reader_scope_token), turn, work, speculation, fences, tenancy_claims, order.edep_stamp, &self.cancellation,
             ).await
             .map_err(|error| refusal_of(&error))?;
         let mut reply = self.submit_receipt(writer.database, &receipt, exact, kind).await?;

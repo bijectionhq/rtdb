@@ -51,6 +51,21 @@ impl PlacedCell {
         lease: Arc<ManualLeaseClock>,
         keyrings: Arc<UnitKeyrings>,
     ) -> Self {
+        Self::configured(clock, lease, keyrings, None)
+    }
+
+    pub fn with_fence_registers(
+        clock: Arc<dyn Fn() -> Timestamp + Send + Sync>, registers: Arc<dyn rtdb_writer::FenceRegisters>,
+    ) -> Self {
+        let lease = Arc::new(ManualLeaseClock::default());
+        let keyrings = futures::executor::block_on(rtdb_keys::memory::memory_keyrings(lease.clone())).expect("a key home in memory opens");
+        Self::configured(clock, lease, keyrings, Some(registers))
+    }
+
+    fn configured(
+        clock: Arc<dyn Fn() -> Timestamp + Send + Sync>, lease: Arc<ManualLeaseClock>, keyrings: Arc<UnitKeyrings>,
+        fence_registers: Option<Arc<dyn rtdb_writer::FenceRegisters>>,
+    ) -> Self {
         struct ClosureWall(Arc<dyn Fn() -> Timestamp + Send + Sync>);
         impl rtdb_effects::WallClock for ClosureWall {
             fn now(&self) -> rtdb_effects::WallTime {
@@ -110,6 +125,7 @@ impl PlacedCell {
             reclaim: collection.clone(),
             ports: PoolPorts {
                 masking_marks: Some(masking_marks),
+                fence_registers,
                 row_deadline_store: Some(registers.objects().clone()),
                 plane: Some(Arc::new(rtdb_shard::ShardPlane::default())),
                 ..PoolPorts::default()

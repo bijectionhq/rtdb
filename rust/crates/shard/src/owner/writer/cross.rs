@@ -903,7 +903,18 @@ impl ShardWriter {
         if super::reacts(&ready.transact) || ready.transact.span_grant().is_some() {
             shards.extend(super::custody_owners(placement));
         }
-        if shards.iter().all(|shard| *shard == self.shard) {
+        let tenancy = ready.transact.seats_tenancy();
+        if tenancy {
+            if let Some((_, submit)) = ready.transact.adapter_submit() {
+                for edit in submit.tenancy_edits() {
+                    if let Ok(owners) = self.head().tenancy_owners(edit) {
+                        shards.extend(owners);
+                    }
+                }
+            }
+        }
+        let claims_read_home = self.shard != ShardId::HOME && ready.transact.has_tenancy_claims();
+        if !tenancy && !claims_read_home && shards.iter().all(|shard| *shard == self.shard) {
             return None;
         }
         if global_xact(&ready.transact) {

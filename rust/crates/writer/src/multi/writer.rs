@@ -729,7 +729,8 @@ impl Work {
     fn batchable(&self) -> bool {
         !self.request.uses_erasure() && !self.request.validates_only() && self.request.turn().is_none()
             && !self.request.adapter_submit().is_some_and(|(_, submit)| submit.has_reaction_edits()
-                || submit.has_issued_fence_writes() || submit.declares_sliced_placement())
+                || submit.has_issued_fence_writes() || submit.declares_sliced_placement()
+                || submit.tenancy_edits().next().is_some())
     }
 }
 
@@ -923,14 +924,14 @@ impl WriterHandle {
         turn: rtdb_typed::reservation::Turn, work: Option<rtdb_typed::submit::SubmitWork>, speculation: SpeculativeSubmit,
     ) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
         self.adapter_submit_with_fences(epoch, principal, submit, seal, grant, visibility, turn, work, speculation,
-            Default::default(), None).await
+            Default::default(), Vec::new(), None).await
     }
 
     pub async fn adapter_submit_with_fences(
         &self, epoch: u64, principal: [u8; 32], submit: rtdb_typed::submit::Submit, seal: rtdb_typed::submit::SubmitSeal,
         grant: Option<rtdb_typed::submit::SubmitGrant>, visibility: rtdb_value::labels::DecisionVisibility,
         turn: rtdb_typed::reservation::Turn, work: Option<rtdb_typed::submit::SubmitWork>, speculation: SpeculativeSubmit,
-        fences: rtdb_tx::transact::FencePremises, edep_stamp: Option<u64>,
+        fences: rtdb_tx::transact::FencePremises, tenancy_claims: Vec<rtdb_typed::tenancy::TenancyClaim>, edep_stamp: Option<u64>,
     ) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
         let database = Uuid::from_bytes(self.database_id);
         let local = rtdb_unit_store::held_answers::HeldAnswers::new(Arc::clone(self.buffers.object_store()), database);
@@ -938,6 +939,7 @@ impl WriterHandle {
         let request = GuardedWrite::adapter_admitted(principal, submit, visibility).with_turn(turn).with_submit_work(work)
             .with_span(speculation.span)
             .with_fence_premises(fences)?
+            .with_tenancy_claims(tenancy_claims)?
             .with_edep_stamp(edep_stamp)?
             .open_adapter_witnesses(database, self.tokens.as_ref(), holds).await;
         let mut speculation = speculation;

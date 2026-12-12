@@ -339,9 +339,14 @@ impl Plane for ShardPlane {
                 sharded.abandon_across(&ground, &buffers, &id, manifest, witnessed_lo, expires_at).await.map(PublicationAnswer::Abandoned)
             }
             PublicationOp::Publish { id, manifest, tail, within, visibility, expiry, turn, edep_stamp } => {
-                let request = sharded.prepare_publish_across(
+                let mut request = sharded.prepare_publish_across(
                     &ground, &buffers, &guards, &id, manifest, tail, within, visibility, expiry, turn, edep_stamp,
                 ).await?;
+                if request.transact().seats_tenancy() {
+                    let meta = sharded.home_head().ok_or_else(rtdb_log::no_writer)?.meta;
+                    let authorized = core.authorize_fence_writes(request.transact().clone(), &meta).await?;
+                    *request.transact_mut() = authorized;
+                }
                 let receipt = match request.transact().hold_units() {
                     Some(units) => scoped_hold_write(core, request, units).await,
                     None => order_shard_request(core, request).await,

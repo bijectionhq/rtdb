@@ -115,14 +115,20 @@ impl Writes<'_> {
         if basis.is_some() && let Some(receipt) = self.database.write_view().retry_receipt(request, scope).await? {
             return Ok(Planned::Answer(receipt));
         }
-        if request.adapter_submit().is_some_and(|(_, submit)| submit.declares_sliced_placement()) {
-            let inventory = rtdb_fold_persisted::catalog::roots::host_inventory();
-            let families = rtdb_fold_persisted::history::SLICED_DEFINITION_FAMILIES;
-            let missing = self.database.durable_transactions().head().meta.admitted_schemas()
-                .lazy_admissions_for(&inventory, |family| families.contains(&family))?;
-            if let Some(admission) = missing {
-                let authority = self.database.authority()?;
-                self.append_sections(authority, rtdb_history::Entry::single(&admission)?).await?;
+        if let Some((_, submit)) = request.adapter_submit() {
+            use rtdb_fold_persisted::history::{SLICED_DEFINITION_FAMILIES, TENANCY_FAMILIES};
+
+            let sliced = submit.declares_sliced_placement();
+            let seating = submit.tenancy_edits().next().is_some();
+            if sliced || seating {
+                let inventory = rtdb_fold_persisted::catalog::roots::host_inventory();
+                let missing = self.database.durable_transactions().head().meta.admitted_schemas()
+                    .lazy_admissions_for(&inventory, |family| sliced && SLICED_DEFINITION_FAMILIES.contains(&family)
+                        || seating && TENANCY_FAMILIES.contains(&family))?;
+                if let Some(admission) = missing {
+                    let authority = self.database.authority()?;
+                    self.append_sections(authority, rtdb_history::Entry::single(&admission)?).await?;
+                }
             }
         }
         let mut admission = self.database.write_view().admit(request)?;
@@ -138,7 +144,8 @@ impl Writes<'_> {
         let witnessed = self.database.write_view().write_witness(request).await?;
         let features = self.database.write_view().write_features();
         let write = self.database.erasure().admit_erase_ancestry(request).await?;
-        let write = if write.adapter_submit().is_some_and(|(_, submit)| submit.has_issued_fence_writes()) {
+        let write = if write.adapter_submit().is_some_and(|(_, submit)| submit.has_issued_fence_writes()
+            || submit.tenancy_edits().next().is_some()) {
             let head = self.database.write_state.writer.as_ref().map(|writer| writer.pipeline.meta())
                 .unwrap_or_else(|| self.database.durable_transactions().head().meta.as_ref());
             self.database.authorize_fence_writes(write, head).await?

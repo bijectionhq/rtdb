@@ -45,3 +45,77 @@ pub(crate) fn claim_refusal(refusal: TenancyRefusal) -> Anomaly {
         _ => crate::transact::invalid_record(),
     }
 }
+
+const SEAT_OPERATIONS: &[u8] = b"\0rtdb/seat-operations/v1\0";
+
+/// The ordered seat operands live beside the ordinary mutation protobuf.
+pub(crate) fn seat_bytes(
+    primary: &[rtdb_typed::submit::Mutation], alternative: &[rtdb_typed::submit::Mutation], body: Vec<u8>,
+) -> Vec<u8> {
+    use rtdb_typed::submit::Mutation;
+
+    let seats: Vec<_> = [primary, alternative].into_iter().enumerate().flat_map(|(branch, ops)| {
+        ops.iter().enumerate().filter_map(move |(ordinal, op)| match op {
+            Mutation::SetTenancy(seat) => Some((branch, ordinal, seat)),
+            _ => None,
+        })
+    }).collect();
+    if seats.is_empty() { return body; }
+    let encoded = serde_json::to_vec(&seats).expect("tenancy seat operands serialize as records of strings, bytes and numbers");
+    [SEAT_OPERATIONS, &(encoded.len() as u64).to_be_bytes(), &encoded, &body].concat()
+}
+
+pub(crate) struct SeatOperations(Vec<(usize, usize, rtdb_typed::tenancy::SetTenancy)>);
+
+pub(crate) fn open_seats(bytes: &[u8]) -> Option<(SeatOperations, &[u8])> {
+    let Some(extended) = bytes.strip_prefix(SEAT_OPERATIONS) else { return Some((SeatOperations(Vec::new()), bytes)); };
+    let (length, rest) = extended.split_first_chunk::<8>()?;
+    let (seats, body) = rest.split_at_checked(usize::try_from(u64::from_be_bytes(*length)).ok()?)?;
+    let seats: Vec<(usize, usize, rtdb_typed::tenancy::SetTenancy)> = serde_json::from_slice(seats).ok()?;
+    if seats.is_empty() || seats.windows(2).any(|pair| (pair[0].0, pair[0].1) >= (pair[1].0, pair[1].1)) {
+        return None;
+    }
+    Some((SeatOperations(seats), body))
+}
+
+impl SeatOperations {
+    pub(crate) fn restore(
+        self, primary: &mut Vec<rtdb_typed::submit::Mutation>,
+        mut alternative: Option<&mut Vec<rtdb_typed::submit::Mutation>>,
+    ) -> Option<()> {
+        for (branch, ordinal, seat) in self.0 {
+            let operations = match branch {
+                0 => &mut *primary,
+                1 => alternative.as_deref_mut()?,
+                _ => return None,
+            };
+            if ordinal > operations.len() { return None; }
+            operations.insert(ordinal, rtdb_typed::submit::Mutation::SetTenancy(seat));
+        }
+        Some(())
+    }
+}
+
+pub(crate) fn seat_refusal(refusal: TenancyRefusal) -> Anomaly {
+    use rtdb_typed::{errors, fence::FenceAuthorityRefusal};
+    use rtdb_value::error::{ConflictKind, ForbiddenKind};
+
+    let invalid = |message| Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), message);
+    match refusal {
+        TenancyRefusal::Forbidden => Anomaly::from_code(Kind::Forbidden(ForbiddenKind::PermissionDenied).code(),
+            "The sliced table belongs to a different namespace"),
+        TenancyRefusal::IncarnationChanged => Anomaly::from_code(errors::INCARNATION_CHANGED, "The database incarnation changed"),
+        TenancyRefusal::IncarnationRequired => invalid("SetTenancy requires the expected incarnation"),
+        TenancyRefusal::LineageRequired | TenancyRefusal::Authority(FenceAuthorityRefusal::MissingIssuer) =>
+            invalid("SetTenancy requires a cell issuer"),
+        TenancyRefusal::Authority(FenceAuthorityRefusal::RegisterBehind) =>
+            Anomaly::from_code(errors::FENCE_REGISTER_BEHIND, "The issued tenancy command is ahead of the cell's lineage register"),
+        TenancyRefusal::LineageSuperseded | TenancyRefusal::Authority(_) =>
+            Anomaly::from_code(errors::FENCE_LINEAGE_SUPERSEDED, "The issued tenancy command was superseded"),
+        TenancyRefusal::ExpectMismatch => Anomaly::from_code(Kind::Conflict(ConflictKind::Conflict).code(),
+            "The tenancy edit does not name the current spans"),
+        TenancyRefusal::InvalidRanges | TenancyRefusal::SpanLimit => invalid("The selected tenancy edits do not form valid spans"),
+        TenancyRefusal::PredecessorTooNew => crate::transact::invalid_record(),
+        other => claim_refusal(other),
+    }
+}

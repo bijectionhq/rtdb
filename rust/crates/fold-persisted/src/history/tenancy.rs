@@ -40,6 +40,15 @@ impl TenancyEdits {
         (!changes.is_empty()).then_some(Self { incarnation, changes })
     }
 
+    /// Join independent seats judged at the same predecessor.
+    pub fn join(&mut self, other: Self) -> std::result::Result<(), TenancyRefusal> {
+        if self.incarnation != other.incarnation || other.changes.keys().any(|key| self.changes.contains_key(key)) {
+            return Err(TenancyRefusal::InvalidRanges);
+        }
+        self.changes.extend(other.changes);
+        Ok(())
+    }
+
     fn changed_cells(&self) -> Result<CellRange> {
         let mut start = None;
         let mut end = 0;
@@ -405,6 +414,38 @@ impl crate::head::HeadState {
             prefix: snapshot.lineage_keys().slice_place(group, &namespace.0, family),
             family: FamilyId::derive(group, &namespace.0, family),
         }
+    }
+
+    /// Reconstructs the selected seat decision from the canonical request for replay validation.
+    pub fn recorded_tenancy_edits<'a>(
+        &self, before: rtdb_value::coord::Cut, edits: impl Iterator<Item = &'a SetTenancy>,
+    ) -> Result<Option<TenancyEdits>> {
+        let mut changes = BTreeMap::new();
+        for edit in edits {
+            let table = edit.table.table_ref();
+            let declared = self.meta.index().tenancy_namespace(&table, before)
+                .ok_or_else(|| invalid("A tenancy edit names an undeclared sliced table"))?;
+            let key = self.tenancy_family(&table, declared, &edit.family);
+            if changes.insert(key, edit.edit.clone()).is_some() {
+                return Err(invalid("An ordered decision edits the same tenancy family twice"));
+            }
+        }
+        Ok(TenancyEdits::new(self.meta.fence_incarnation(), changes))
+    }
+
+    /// The possible copy participants for a seat edit at this placement. Admission rechecks the affected owners at the grant.
+    pub fn tenancy_owners(&self, edit: &SetTenancy) -> Result<std::collections::BTreeSet<ShardId>> {
+        let table = edit.table.table_ref();
+        let placement = self.meta.shard_placement();
+        let Some(namespace) = self.meta.index().tenancy_namespace(&table, self.cut().basis) else {
+            return Ok([ShardId::HOME].into());
+        };
+        let key = self.tenancy_family(&table, namespace, &edit.family);
+        let selected = CellMask::of(edit.edit.seats.iter().map(|seat| seat.range).chain(edit.edit.vacate.iter().copied())
+            .map(|range| tenancy_cells(key.prefix, range)));
+        let mut owners: std::collections::BTreeSet<_> = placement.partition_cells_at(&selected, placement.version())?.into_keys().collect();
+        owners.insert(ShardId::HOME);
+        Ok(owners)
     }
 
     /// Judge the claims and selected row keys at this owner's ordered predecessor.

@@ -1242,6 +1242,30 @@ pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Res
                 &crate::typed::placer::Locator::new(view.head, typed_places), rtdb_format::log_record::shard::ShardId::HOME,
             )?;
             let selected = submit.selected_ops(*branch).ok_or_else(invalid_record)?;
+            let mut seating: Option<rtdb_fold_persisted::history::TenancyEdits> = None;
+            let namespace = rtdb_typed::fence::FenceNamespace::of_principal(*principal);
+            for edit in selected.iter().filter_map(|op| match op {
+                adapter::Mutation::SetTenancy(edit) => Some(edit),
+                _ => None,
+            }) {
+                use crate::typed::tenancy::seat_refusal;
+                edit.issued_under.ok_or_else(|| seat_refusal(rtdb_typed::tenancy::TenancyRefusal::LineageRequired))?;
+                let expected = adapter.fences.expected_incarnation
+                    .ok_or_else(|| seat_refusal(rtdb_typed::tenancy::TenancyRefusal::IncarnationRequired))?;
+                let current = adapter.fence_admission.as_ref().filter(|auth| auth.namespace == namespace
+                    && auth.incarnation == view.meta().fence_incarnation()).ok_or_else(|| {
+                        Anomaly::from_code(rtdb_typed::errors::FENCE_REGISTERS_UNAVAILABLE, "The tenancy edit needs the cell lineage register")
+                    })?;
+                let version = std::num::NonZeroU64::new(position).ok_or_else(invalid_record)?;
+                let edit = view.head.judge_set_tenancy(namespace, Some(expected), version, edit.clone(), &current.current_lineage)
+                    .map_err(seat_refusal)?;
+                if let Some(seating) = &mut seating {
+                    seating.join(edit).map_err(seat_refusal)?;
+                } else {
+                    seating = Some(edit);
+                }
+            }
+            decided.metadata.set_tenancy_edits(seating);
             decided.metadata.set_globals(writes);
             decided.metadata.set_generation_floors(rtdb_typed::generation_floor::GenerationFloors::of_arm(selected));
             if let Some(edits) = fence_edits {
@@ -1560,7 +1584,8 @@ pub(super) fn check_record(tx: &ResolvedTransact, view: &rtdb_fold_persisted::he
     let escrow_order = submit.external_escrow();
     let escrow_share = receipt.xact_opening.is_some() && escrow_order.is_some();
     let global_share = tx.carries_r114_global() && request.anchor.is_home();
-    let routed = receipt.xact_opening.as_ref().filter(|_| global_share || escrow_share || submit.binding_points().next().is_some());
+    let tenancy_share = receipt.xact_opening.is_some() && submit.tenancy_edits().next().is_some();
+    let routed = receipt.xact_opening.as_ref().filter(|_| global_share || escrow_share || tenancy_share || submit.binding_points().next().is_some());
     let partial = routed.is_some();
     let local_predecessor = routed.is_none_or(|opening| tx.kept_owner.is_some_and(|owner| owner.0 == opening.coordinator));
 
@@ -1570,7 +1595,7 @@ pub(super) fn check_record(tx: &ResolvedTransact, view: &rtdb_fold_persisted::he
         || tx.metadata.staging().is_some_and(|edit| manifest.is_none() || edit.next.charged_bytes() >= edit.predecessor.charged_bytes())
         || ((manifest.is_some() || adapter.visibility.reader_scope_token().is_some() || !adapter.fences.is_empty()
             || submit.names_external_escrow().is_some() || submit.binding_points().next().is_some() || adapter.edep_stamp.is_some()
-            || submit.declares_sliced_placement())
+            || submit.declares_sliced_placement() || submit.tenancy_edits().next().is_some())
             && crate::adapter::ordered_fingerprint(adapter, submit)
                 .map(|digest| adapter.visibility.bind_submit_fingerprint(digest)).ok().as_ref() != Some(&tx.fingerprint))
         || frame.principal() != principal || frame.retry_key() != submit.retry_key.as_slice()
@@ -1655,6 +1680,18 @@ pub(super) fn check_record(tx: &ResolvedTransact, view: &rtdb_fold_persisted::he
                 adapter::Branch::Alternative => &submit.alternative.as_ref().ok_or_else(invalid_record)?.on_false,
             };
             check_binding_writes(ops, writes, &tx.effects, receipt.basis.version(), view, partial)?;
+            if !tenancy_share || tx.kept_owner.is_some() {
+                let mut expected = view.recorded_tenancy_edits(head.basis, ops.iter().filter_map(|op| match op {
+                    adapter::Mutation::SetTenancy(edit) => Some(edit),
+                    _ => None,
+                }))?;
+                if let Some(owner) = tx.kept_owner.filter(|_| tenancy_share)
+                    && let Some(edits) = expected.take()
+                {
+                    expected = edits.owner_copies(meta.shard_placement(), Version(predecessor))?.remove(&owner);
+                }
+                if tx.metadata.tenancy_edits() != expected.as_ref() { return Err(invalid_record()); }
+            }
             let operations = super::fences::selected_fence_operations(ops);
             match (tx.metadata.fence_edits(), frame.fences()) {
                 (Some(edits), Some(states)) if !operations.is_empty()

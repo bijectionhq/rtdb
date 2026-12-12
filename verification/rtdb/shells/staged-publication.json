@@ -1,7 +1,9 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/writer/src/publication.rs"],
+      "paths": [
+        "rust/crates/writer/src/publication.rs"
+      ],
       "require": {
         "a stage folds only on its publication and predecessor manifest": "if publication != self\\.id \\|\\| predecessor != self\\.manifest\\(\\) \\{ return Err\\(PublicationError::ManifestMoved\\); \\}",
         "the staged byte charge replaces the replaced part's charge": "self\\.charged_bytes = \\(self\\.charged_bytes - prior\\)\\.checked_add\\(part\\.bytes\\)\\.ok_or\\(PublicationError::StagingExhausted\\)\\?;",
@@ -21,13 +23,17 @@
       }
     },
     {
-      "paths": ["rust/crates/tx/src/publication/edit.rs"],
+      "paths": [
+        "rust/crates/tx/src/publication/edit.rs"
+      ],
       "require": {
         "the durable edit requires a canonical representation": "if edit\\.encode\\(\\) != bytes \\{ return Err\\(invalid\\); \\}"
       }
     },
     {
-      "paths": ["rust/crates/tx/src/adapter.rs"],
+      "paths": [
+        "rust/crates/tx/src/adapter.rs"
+      ],
       "require": {
         "publication fingerprints commit to the manifest and ordered submission": "Some\\(manifest\\) => Sha256::new_with_prefix\\(b\"rtdb.data.v1/publish/fingerprint\\\\0\"\\)\\s*\\.chain_update\\(manifest\\).chain_update\\(submit\\)",
         "ordered fingerprints bind the manifest, fences and erasure dependency": "let\\ base\\ =\\ submission_fingerprint\\(submit,\\ submission\\.publication_manifest,\\ submission\\.publication_intent\\)\\?;\\s*let\\ base\\ =\\ bind_fence_fingerprint\\(base,\\ \\&submission\\.fences\\);\\s*Ok\\(bind_edep_fingerprint\\(base,\\ submission\\.edep_stamp\\)\\)",
@@ -35,28 +41,36 @@
       }
     },
     {
-      "paths": ["rust/crates/tx/src/transact/adapter_resolve.rs"],
+      "paths": [
+        "rust/crates/tx/src/transact/adapter_resolve.rs"
+      ],
       "require": {
-        "publication replay checks the receipt fingerprint against the manifest in its request": "\\|\\|\\ \\(\\(manifest\\.is_some\\(\\)\\ \\|\\|\\ adapter\\.visibility\\.reader_scope_token\\(\\)\\.is_some\\(\\)\\ \\|\\|\\ !adapter\\.fences\\.is_empty\\(\\)\\s*\\|\\|\\ submit\\.names_external_escrow\\(\\)\\.is_some\\(\\)\\ \\|\\|\\ submit\\.binding_points\\(\\)\\.next\\(\\)\\.is_some\\(\\)\\ \\|\\|\\ adapter\\.edep_stamp\\.is_some\\(\\)\\s*\\|\\| submit\\.declares_sliced_placement\\(\\)\\)\\s*\\&\\&\\ crate::adapter::ordered_fingerprint\\(adapter,\\ submit\\)\\s*\\.map\\(\\|digest\\|\\ adapter\\.visibility\\.bind_submit_fingerprint\\(digest\\)\\)\\.ok\\(\\)\\.as_ref\\(\\)\\ !=\\ Some\\(\\&tx\\.fingerprint\\)\\)",
+        "publication replay checks the receipt fingerprint against the manifest in its request": "\\|\\|\\ \\(\\(manifest\\.is_some\\(\\)\\ \\|\\|\\ adapter\\.visibility\\.reader_scope_token\\(\\)\\.is_some\\(\\)\\ \\|\\|\\ !adapter\\.fences\\.is_empty\\(\\)\\s*\\|\\|\\ submit\\.names_external_escrow\\(\\)\\.is_some\\(\\)\\ \\|\\|\\ submit\\.binding_points\\(\\)\\.next\\(\\)\\.is_some\\(\\)\\ \\|\\|\\ adapter\\.edep_stamp\\.is_some\\(\\)\\s*\\|\\| submit\\.declares_sliced_placement\\(\\) \\|\\| submit\\.tenancy_edits\\(\\)\\.next\\(\\)\\.is_some\\(\\)\\)\\s*\\&\\&\\ crate::adapter::ordered_fingerprint\\(adapter,\\ submit\\)\\s*\\.map\\(\\|digest\\|\\ adapter\\.visibility\\.bind_submit_fingerprint\\(digest\\)\\)\\.ok\\(\\)\\.as_ref\\(\\)\\ !=\\ Some\\(\\&tx\\.fingerprint\\)\\)",
         "only a successful publication settles its directory at the transaction cut": "if let Some\\(settlement\\) = &adapter\\.publication_settlement \\{\\s*decided\\.metadata\\.settle_staging\\(settlement\\.clone\\(\\)\\);\\s*\\}\\s*\\(Outcome::Then, decided\\)\\s*\\}\\s*BatchOutcome::Refused\\(cause\\)\\s*=>\\s*\\{\\s*let effects = reclaim_effects\\(batch\\.reclaimed_bounds\\(\\), cut\\)\\?;\\s*\\(Outcome::Refused\\s*\\{\\s*error:\\s*recorded_refusal\\(cause\\)\\s*\\},\\s*Decided\\s*\\{\\s*effects,\\s*\\.\\.Decided::default\\(\\)\\s*\\}\\)\\s*\\}",
         "the sealed receipt and the ordered request bind the same manifest": "frame\\.publication_manifest\\(\\) != manifest"
       }
     },
     {
-      "paths": ["rust/crates/tx/src/transact/db_writer.rs"],
+      "paths": [
+        "rust/crates/tx/src/transact/db_writer.rs"
+      ],
       "require": {
         "stage settlement folds in the same transaction metadata as the receipt": "let mut meta = metadata\\.fold\\(&before\\.advance_at\\(cut, commit_ts\\)\\?, floor, &addresses, kept_owner\\)\\?;\\s*if let Some\\(edit\\) = metadata\\.staging\\(\\) \\{\\s*let section = rtdb_value::schema::Framed::encode\\(edit\\)\\?\\.into_untyped\\(\\);\\s*meta = meta\\.fold_control\\(&section, cut\\.basis\\.position\\(\\)\\)\\?;"
       }
     },
     {
-      "paths": ["rust/crates/fold-persisted/src/history/staging.rs"],
+      "paths": [
+        "rust/crates/fold-persisted/src/history/staging.rs"
+      ],
       "require": {
         "a staging directory edit folds against the exact predecessor": "if &self\\.predecessor != held \\|\\| self\\.next == self\\.predecessor \\{ return Err\\(invalid\\(\\)\\); \\}\\s*Ok\\(self\\.next\\)",
         "both sides of a staging edit use the current root decoder": "(?s)impl Schema for StagingRootEdit \\{.*?fn try_decode\\(bytes: &\\[u8\\]\\) -> Result<Self> \\{\\s*let wire = proto::StagingRootEdit::decode\\(bytes\\)\\.map_err\\(\\|_\\| invalid\\(\\)\\)\\?;\\s*Ok\\(Self \\{\\s*predecessor: StagingRoot::from_wire\\(wire\\.predecessor\\.ok_or_else\\(invalid\\)\\?\\)\\?,\\s*next: StagingRoot::from_wire\\(wire\\.next\\.ok_or_else\\(invalid\\)\\?\\)\\?,"
       }
     },
     {
-      "paths": ["rust/crates/fold-persisted/src/history.rs"],
+      "paths": [
+        "rust/crates/fold-persisted/src/history.rs"
+      ],
       "require": {
         "a checkpoint records a held staging directory and its charge": "if self\\.staging != StagingRoot::EMPTY \\{\\s*sections\\.push\\(Framed::encode\\(&self\\.staging\\)\\?\\.into_untyped\\(\\)\\);"
       }
@@ -70,7 +84,9 @@
       }
     },
     {
-      "paths": ["rust/crates/writer/src/multi/writer.rs"],
+      "paths": [
+        "rust/crates/writer/src/multi/writer.rs"
+      ],
       "require": {
         "a staging directory install compares the predecessor and spends only the balance increase": "(?s)if current != &edit\\.predecessor \\{.*?if edit\\.next\\.charged_bytes\\(\\).saturating_sub\\(charged\\) > staging_limit\\.saturating_sub\\(charged\\) \\{.*?self\\.writes\\(\\).append_sections\\(epoch, sections\\).await",
         "Publish checks the binding before consulting the terminal receipt": "let order = self\\.begin_publication\\(admission, id\\)\\.await\\?;\\s*self\\.require_current_turn\\(&turn\\)\\?;\\s*let key = receipt_key\\(&id\\.principal, &id\\.key\\);",
@@ -83,7 +99,9 @@
       }
     },
     {
-      "paths": ["rust/crates/tx/src/transact/adapter_resolve/staged.rs"],
+      "paths": [
+        "rust/crates/tx/src/transact/adapter_resolve/staged.rs"
+      ],
       "require": {
         "staging uses the typed transaction closure predicate for every staged unit": "(?s)pub fn require_staging_units_open\\(.*?lookup_view\\(reads, self\\.head\\(\\), \\|view\\| \\{.*?for unit in units\\.units\\(\\) \\{\\s*if view\\.meta\\(\\)\\.shard_placement\\(\\)\\.mark_fold_state\\(\\)\\.placed_from\\(\\) != 0.*?units\\.binding_proposals\\.contains\\(&unit\\).*?continue;\\s*\\}\\s*if erased_unit\\(view, unit\\)\\? \\{ return Err\\(Anomaly::erased\\(unit\\.clone\\(\\)\\)\\); \\}"
       }
@@ -142,7 +160,9 @@
       }
     },
     {
-      "paths": ["rust/crates/writer/src/publication/directory.rs"],
+      "paths": [
+        "rust/crates/writer/src/publication/directory.rs"
+      ],
       "require": {
         "Publish rechecks every opened part's cell range before preparing settlement": "(?s)let placements = PublicationPlacements::new\\(&submit\\);\\s*for \\(address, part\\) in entries\\.keys\\(\\)\\.zip\\(&parts\\) \\{\\s*part\\.validate_publish_cell\\(snapshot, address\\.cell, &placements\\)\\.map_err\\(\\|_\\| moved\\(\\)\\)\\?;\\s*\\}\\s*let \\(_, settlement\\) = self\\.remove",
         "a directory only opens a publication's exact nonempty manifest": "if parts\\.is_empty\\(\\) \\|\\| manifest\\(&parts\\) != expected \\{ return Err\\(moved\\(\\)\\); \\}",
@@ -163,14 +183,19 @@
       }
     },
     {
-      "paths": ["rust/crates/tx/src/transact/adapter_resolve/staged.rs", "rust/crates/tx/src/transact/adapter_resolve/rows.rs"],
+      "paths": [
+        "rust/crates/tx/src/transact/adapter_resolve/staged.rs",
+        "rust/crates/tx/src/transact/adapter_resolve/rows.rs"
+      ],
       "require": {
         "a staged prefix certifies only guards that passed through the staged predecessor": "(?s)let Some\\(def\\) = definitions\\.get\\(&predicate\\.table\\)\\.filter\\(\\|def\\| prefix_eligible\\(view, def\\)\\) else \\{ continue; \\};\\s*if \\*since > through \\|\\| predicate\\.check\\(&def\\.def\\)\\.is_err\\(\\) \\{ continue; \\}\\s*if let Ok\\(changes\\) = place_changes\\(view, def, predicate, Version\\(\\*since\\)\\)\\?\\s*&& changes\\.wholesale\\.is_none\\(\\)\\s*&& changes\\.expiring\\.is_empty\\(\\)\\s*&& changes\\.images\\.iter\\(\\)\\.all\\(\\|\\(at, row\\)\\| at\\.0 <= through && \\(at\\.0 <= \\*since \\|\\| !predicate\\.matches\\(row\\)\\)\\)",
         "a usable staged prefix keeps the original basis and restricts only the candidate-key scan": "(?s)if let Some\\(&\\(through, mask\\)\\) = prefix\\s*&& since\\.0 <= through && through <= view\\.cut\\.basis\\.position\\(\\)\\s*&& prefix_eligible\\(view, defined\\)\\s*&& mask == view\\.head\\.snapshot\\(\\)\\.lineage_erasures\\(\\)\\.read_fingerprint\\(\\).*?place_changes_after\\(view, defined, predicate, since, Version\\(through\\)\\)\\?.*?Ok\\(changes\\) if changes\\.wholesale\\.is_none\\(\\) => return Ok\\(Ok\\(changes\\)\\),.*?place_changes\\(view, defined, predicate, since\\).*?fn place_changes_after\\(.*?let after = match change_basis_time\\(view, since\\)\\?.*?changed_rows\\(view, &def\\.table, predicate, changed_after\\)"
       }
     },
     {
-      "paths": ["rust/crates/tx/src/publication.rs"],
+      "paths": [
+        "rust/crates/tx/src/publication.rs"
+      ],
       "require": {
         "every part contributes guards, mutations and conditional effects to one decision": "for part in parts \\{\\s*part\\.require_expected_incarnation\\(\\)\\?;\\s*guards\\.extend_from_slice\\(&part\\.guards\\);\\s*ops\\.extend_from_slice\\(&part\\.primary\\);\\s*if let Some\\(member\\) = &part\\.condition \\{\\s*condition\\.append\\(member\\)\\?;\\s*\\}\\s*on_false\\.extend_from_slice\\(&part\\.on_false\\);",
         "Stage registrations are opaque digests at exact cells": "(?s)self\\.attachments\\.values\\(\\)\\.flat_map\\(\\|\\(anchor, cells\\)\\| cells\\.iter\\(\\)\\.map\\(move \\|cell\\| \\(\\*anchor, \\*cell\\)\\)\\).*?let cell = crate::typed::placer::cell_for_key\\(keys, class, snapshot\\.tenancy_namespace\\(&table\\), &table, &key\\)\\s*\\.map_err\\(\\|_\\| PartError::InvalidEncoding\\)\\?;\\s*for unit in attached \\{ units\\.entry\\(unit\\.clone\\(\\)\\)\\.or_default\\(\\)\\.insert\\(cell\\); \\}.*?let anchor = UnitAnchorKey::of\\(&unit\\)\\.map_err\\(\\|_\\| PartError::UnitIdTooShort\\)\\?;\\s*Ok\\(\\(unit, \\(anchor, cells\\)\\)\\)",
@@ -207,13 +232,17 @@
       }
     },
     {
-      "paths": ["rust/crates/database/src/serving.rs"],
+      "paths": [
+        "rust/crates/database/src/serving.rs"
+      ],
       "require": {
         "hosted Publish forwards the admitted terminal part unchanged through the serving attachment": "self\\.handle\\.publish_publication\\(admission, id, manifest, terminal, within, visibility, seal, turn, edep_stamp\\)"
       }
     },
     {
-      "paths": ["rust/crates/tx/src/publication.rs"],
+      "paths": [
+        "rust/crates/tx/src/publication.rs"
+      ],
       "require": {
         "the retained Publish intent distinguishes an absent terminal part and commits the exact body": "(?s)digest\\.update\\(manifest\\);\\s*digest\\.update\\(\\[u8::from\\(tail\\.is_some\\(\\)\\)\\]\\);\\s*if let Some\\(tail\\) = tail \\{\\s*digest\\.update\\(StagingPartRef::digest_body\\(&tail\\.encode\\(\\)\\)\\);"
       }
@@ -223,7 +252,7 @@
         "rust/crates/adapter-server/src/protocol/native.rs"
       ],
       "require": {
-        "the staged body passes through the shared submit envelope before lowering": "(?s)fn lower_publication_part\\([^\\n]*\\{\\s*let append_bytes = append::framing\\(request, wire_bytes, AppendMode::PublicationPart\\)\\?\\.bytes;\\s*if !request\\.tenancy_claims\\.is_empty\\(\\) \\{ return Err\\(DataSubmitError::TenancyUnavailable\\); \\}\\s*let part = match &request\\.alternative \\{.*?let rows = bounded_rows\\(request, append_bytes\\)\\?;.*?decode_transaction\\(request, None, append_bytes\\)"
+        "the staged body passes through the shared submit envelope before lowering": "(?s)fn lower_publication_part\\([^\\n]*\\{\\s*let append_bytes = append::framing\\(request, wire_bytes, AppendMode::PublicationPart\\)\\?\\.bytes;\\s*let tenancy_claims = request\\.tenancy_claims\\.iter\\(\\)\\.map\\(typed_wire::tenancy::claim\\)\\s*\\.collect::<Result<Vec<_>, _>>\\(\\)\\?;\\s*let part = match &request\\.alternative \\{.*?let rows = bounded_rows\\(request, append_bytes\\)\\?;.*?decode_transaction\\(request, None, append_bytes\\)"
       }
     },
     {

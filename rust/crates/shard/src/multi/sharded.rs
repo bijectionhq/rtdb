@@ -195,7 +195,6 @@ pub struct Sharded {
     /// runs only where the node names itself ([`crate::multi::failover::driver`]).
     _failover: Option<tokio_util::task::AbortOnDropHandle<()>>,
     _fence_open: Option<tokio_util::task::AbortOnDropHandle<()>>,
-    _tenancy_colocation: Option<tokio_util::task::AbortOnDropHandle<()>>,
 }
 
 fn invalid(message: &str) -> Anomaly { Anomaly::from_code(crate::errors::TOPOLOGY_INVALID, message.to_owned()) }
@@ -1722,7 +1721,6 @@ impl ShardedCore for WriterCore {
             node: config.node.clone(), serving: config.serving.clone(), front: None,
             seat_intents: config.seat_intents.clone(), seat_candidates: config.seat_candidates.clone(), _failover: None,
             _fence_open: fence_open,
-            _tenancy_colocation: None,
         };
         // The shards' flushes mask under the ledgers as last read; every later refresh hands them the new reading.
         sharded.erasures(self.erasure_reader().current(), self.erasure_reader().read_mark());
@@ -1755,9 +1753,6 @@ impl ShardedCore for WriterCore {
         });
         // SHARD-v2 R4: a wake with a shard seated on another node serves it at once; the writer owns the front.
         sharded.serve_seated_elsewhere();
-        if sharded.shard_count().get() > 1 {
-            sharded._tenancy_colocation = Some(sharded.home.spawn_tenancy_colocation());
-        }
         self.install_plane(Box::new(sharded));
         if placement.scopes_erasure() && let Err(error) = self.recover_scoped_hold().await {
             tracing::warn!(code = %error.code.name, "The preceding writer's family hold has unsettled scoped evidence");
@@ -1899,7 +1894,8 @@ impl ShardedCore for WriterCore {
                 }
             }
         }
-        let transact = if transact.adapter_submit().is_some_and(|(_, submit)| submit.has_issued_fence_writes()) {
+        let transact = if transact.seats_tenancy()
+            || transact.adapter_submit().is_some_and(|(_, submit)| submit.has_issued_fence_writes()) {
             let home = self.sharded().and_then(Sharded::home_head)
                 .ok_or_else(|| invalid("Home's writer runs while shards do"))?;
             self.authorize_fence_writes(transact, &home.meta).await?

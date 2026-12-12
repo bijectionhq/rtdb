@@ -101,7 +101,6 @@ fn lower_part(verb: Verb, target: &PublicationTarget, part: proto::PublicationPa
         DataSubmitError::EnvelopeExceeded => refusal(verb, Reason::AppendEnvelopeExceeded(proto::Empty {}), false),
         DataSubmitError::UnitIdTooShort => refusal(verb, Reason::UnitIdTooShort(proto::Empty {}), false),
         DataSubmitError::Malformed(status) => status,
-        DataSubmitError::TenancyUnavailable => unsupported_status("tenancy", "The ordered tenancy writer is unavailable"),
         DataSubmitError::RequiresOrderedControl => unsupported_status("ordered-control", "Publication parts must be transactional"),
     })
 }
