@@ -73,20 +73,38 @@ fn control_grammar_is_shared_by_bare_commands_and_prepared_children() {
 }
 
 #[test]
-fn non_reference_controls_are_rejected_in_simple_extended_and_generic_paths() {
+fn malformed_controls_are_rejected_by_the_sql_parser() {
     let memory = MemoryBudget::new(1 << 20);
     for source in [
         "END", "ABORT", "BEGIN WORK", "BEGIN TRAN", "BEGIN DEFERRED", "COMMIT WORK", "ROLLBACK WORK",
-        "COMMIT AND NO CHAIN", "ROLLBACK AND NO CHAIN", "START TRANSACTION READ ONLY, READ WRITE",
+        "COMMIT AND NO CHAIN", "ROLLBACK AND NO CHAIN",
         "BEGIN READ ONLY,", "BEGIN ISOLATION LEVEL SERIALIZABLE,", "BEGIN READ ONLY WITH (),",
-        "BEGIN READ ONLY WITH (), TIMEZONE 'UTC'", "BEGIN TIMEZONE 'UTC', READ ONLY WITH ()",
-        "BEGIN READ ONLY WITH (), READ WRITE", "BEGIN READ ONLY WITH (SYSTEM_TIME DEFAULT)",
         "BEGIN READ WRITE WITH (\"metadata\" NULL)", "BEGIN READ ONLY, \"TIMEZONE\" 'UTC'",
         "SET TRANSACTION", "SET TRANSACTION READ ONLY WITH ()", "SET TIME ZONE = 'UTC'", "SET TIME ZONE TO 'UTC'",
-        "SET TIMEZONE = ?", "SET LOCAL foo = 'bar'", "SET \"time\" ZONE 'UTC'", "SHOW", "SHOW a b c",
+        "SET LOCAL foo = 'bar'", "SET \"time\" ZONE 'UTC'", "SHOW", "SHOW a b c",
     ] {
         let prepared = format!("PREPARE p AS {source}");
         assert_eq!(rtdb_sql::parse_in(source, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap_err().code.name, "rtdb.sql/sql-error", "{source}");
+        assert_eq!(parse_statement_batch(source, &memory).unwrap_err().code.name, "rtdb.sql/sql-error", "{source}");
+        assert_eq!(parse_statement_batch(&prepared, &memory).unwrap_err().code.name, "rtdb.sql/sql-error", "{source}");
+        assert_eq!(parse_extended_statement(&prepared, &memory).unwrap_err().code.name, "rtdb.sql/sql-error", "{source}");
+    }
+}
+
+#[test]
+fn invalid_control_operands_are_refused_when_the_control_is_lowered() {
+    let memory = MemoryBudget::new(1 << 20);
+    for source in [
+        "START TRANSACTION READ ONLY, READ WRITE",
+        "BEGIN READ ONLY WITH (), TIMEZONE 'UTC'",
+        "BEGIN TIMEZONE 'UTC', READ ONLY WITH ()",
+        "BEGIN READ ONLY WITH (), READ WRITE",
+        "BEGIN READ ONLY WITH (SYSTEM_TIME DEFAULT)",
+        "SET TIMEZONE = ?",
+    ] {
+        let prepared = format!("PREPARE p AS {source}");
+        assert!(rtdb_sql::parse_in(source, &memory).is_ok(), "{source}");
+        assert_eq!(parse_control(source, &PrepareOptions::default()).unwrap_err().code.name, "rtdb.sql/sql-error", "{source}");
         assert_eq!(parse_statement_batch(source, &memory).unwrap_err().code.name, "rtdb.sql/sql-error", "{source}");
         assert_eq!(parse_statement_batch(&prepared, &memory).unwrap_err().code.name, "rtdb.sql/sql-error", "{source}");
         assert_eq!(parse_extended_statement(&prepared, &memory).unwrap_err().code.name, "rtdb.sql/sql-error", "{source}");
@@ -203,10 +221,12 @@ fn session_literals_admit_the_contiguous_binary_string_form() {
 
 #[test]
 fn control_names_follow_the_reference_identifier_rule() {
-    for source in ["SHOW ALL", "SHOW where", "SET ALL = 1", "SET SESSION AWAIT_TOKEN = 'x'", "SET ROLE ALL", "DETACH DATABASE from", "COPY order FROM STDIN WITH ()", "SET x = X'00'"] {
-        let error = parse_control(source, &PrepareOptions::default()).unwrap_err();
+    for source in ["SHOW ALL", "SHOW where", "SET ALL = 1", "SET SESSION AWAIT_TOKEN = 'x'", "SET ROLE ALL", "COPY order FROM STDIN WITH ()", "SET x = X'00'"] {
+        let error = parse_control(source, &PrepareOptions::default()).expect_err(source);
         assert_eq!(error.code.name, "rtdb.sql/sql-error", "{source}");
     }
+    let memory = MemoryBudget::new(1 << 20);
+    assert_eq!(parse_statement_batch("DETACH DATABASE from", &memory).unwrap_err().code.name, "rtdb.sql/sql-error");
     assert_eq!(parse("SHOW TRANSACTION ISOLATION LEVEL"), ControlStatement::ShowTransactionIsolationLevel);
     assert!(parse("SHOW TRANSACTION ISOLATION LEVEL").requires_read_transaction());
     assert!(!parse("SHOW transaction_isolation").requires_read_transaction());

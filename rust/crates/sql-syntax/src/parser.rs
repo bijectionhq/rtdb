@@ -488,10 +488,12 @@ impl<'b> Parser<'b> {
                 span: start.merge(self.prev_span()),
             });
         }
+        if self.is_kw("CLOCK_TIME") || self.is_kw("AWAIT_TOKEN") {
+            return Err(self.detail_error(self.current().span, "This session control does not take SESSION or LOCAL"));
+        }
         if self.is_kw("TIME") && self.is_kw_at(1, "ZONE") {
             self.advance();
             self.advance();
-            let _ = self.eat_punct(Punct::Equal) || self.eat_kw("TO");
             let value = if self.eat_kw("DEFAULT") {
                 TimeZoneSetting::Default
             } else if self.eat_kw("LOCAL") {
@@ -519,6 +521,9 @@ impl<'b> Parser<'b> {
                 value,
                 span: start.merge(self.prev_span()),
             });
+        }
+        if local {
+            return Err(self.detail_error(self.current().span, "SET LOCAL requires TIME ZONE"));
         }
         let name = self.parse_control_param_name()?;
         if !self.eat_punct(Punct::Equal) && !self.eat_kw("TO") {
