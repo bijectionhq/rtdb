@@ -665,7 +665,7 @@ pub(crate) fn placed_cut_certificate(
 ) -> proto::CutCertificate {
     use rtdb_history::{
         certificate::{Certificate, HomeProof, OwnerEvidence, OwnerProof, PlacementProof, ProvenRow, SealedFrame, TrailProof},
-        frame_header::{ContinuingHeader, ContinuingTime, ControlCommitment, ControlKind, FrameCoordinates, FrameOpening, HeaderCommitment},
+        frame_header::{ContinuingHeader, ContinuingTime, ControlCommitment, ControlKind, FrameCoordinates, FrameHeader, FrameOpening, HeaderCommitment},
         mark_fold::{FoldLeaf, MarkFold, OwnerRow, PlacementLeaf, TrailKind, TrailLeaf, UndoneLeaf, tree_of},
         merkle::{Peaks, RangeProof},
     };

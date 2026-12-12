@@ -1746,7 +1746,11 @@ mod tests {
             let (retry, repeated) = send(2, vec![put(&home), put(&remote)]).await;
             assert_eq!(receipt.xact_opening, retry.xact_opening);
             assert_eq!(exact, repeated);
-            let SubmitResult::Applied(mut applied) = receipt_submit(TENANT, &receipt).unwrap() else { panic!("applied") };
+            let adapter_receipt = AdapterReceipt {
+                basis: receipt.basis, system_time: receipt.system_time, adapter: receipt.adapter.clone(),
+                reservation_guard: None, xact_opening: receipt.xact_opening.clone(),
+            };
+            let SubmitResult::Applied(mut applied) = receipt_submit(TENANT, &adapter_receipt).unwrap() else { panic!("applied") };
             let (sealed, frame) = frame_sealed_exactly(exact.clone(), applied.cut.as_ref().unwrap()).unwrap();
             let opening = receipt.xact_opening.unwrap();
             applied.sealed = Some(sealed);

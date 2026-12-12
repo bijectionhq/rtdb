@@ -648,7 +648,7 @@ mod tests {
         cell_paths::ROUTE_CHANGES, cell_paths::ROUTE_SNAPSHOT, cell_paths::POOL_ENVELOPE,
         cell_paths::CONFIRM_SCOPES,
     ];
-    const LIFECYCLE: [&str; 13] = [
+    const LIFECYCLE: [&str; 9] = [
         cell_paths::RETIRE_POOL,
         cell_paths::CREATE, cell_paths::DROP, cell_paths::FORK, cell_paths::DISCARD_FORK, cell_paths::ATTACH,
         cell_paths::SUSPEND, cell_paths::READ_SUSPENSION, cell_paths::RESUME,

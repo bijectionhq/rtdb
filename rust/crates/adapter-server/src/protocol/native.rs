@@ -870,7 +870,7 @@ mod tests {
             tx::Guard::Global { record: tx::GlobalRef::Definition(table), generation: Version(7) },
             tx::Guard::Global { record: tx::GlobalRef::Named(b"installed-program".to_vec()), generation: Version(7) },
         ]);
-        assert_eq!(submit_refusal(DatabaseId([1; 16]), &tx::Refusal::GlobalChanged), Reason::GlobalChanged(Empty {}));
+        assert_eq!(submit_refusal(DatabaseId([1; 16]), &tx::Refusal::GlobalChanged), proto::refusal::Reason::GlobalChanged(proto::Empty {}));
     }
 
 
