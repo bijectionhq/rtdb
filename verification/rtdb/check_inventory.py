@@ -22,6 +22,7 @@ LANES = {
     "r-w3-storage", "r-w4-query", "r-w4-temporal", "r-w5-compaction", "r-w6-tenure",
     "r-w7-erase", "r-w9-retire-docs", "r-w10-system", "r-w10-trace", "r-w11-adapter", "lk-w9",
     "eg-multi-agent", "eg-multi-route", "eg-multi-holder", "eg-multi-serve", "eg-w2-sim", "eg-w8-access",
+    "r-shard-placement", "r-shard-xact",
     # Holistic redesign passes own the crates they create (stable tags; lanes come and go).
     *(f"pass-{p}" for p in "ABCDEFGHIJKLMNOP"),
 }

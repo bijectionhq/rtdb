@@ -88,7 +88,7 @@ rust/crates/fold-core/src/temporal/rectangle.rs	search_visibility	verus	keep	r-w
 rust/crates/fold-core/src/temporal/repr/steps.rs	temporal	verus	keep	r-w4-temporal	RTDB.Core.Temporal step refinement (887069accc)	design	active
 rust/crates/fold-core/src/writer_fence.rs	hosted_same_incarnation_writer_replacement	verus	retire	r-w9-retire-docs	area hosted_same_incarnation_writer_replacement deleted at cfe4648e61; was: active hosted production proof in hosted_same_incarnation_writer_replacement	inferred	retired
 rust/crates/fold-core/src/writer_fence.rs	store_append_application	verus	retire	r-w9-retire-docs	area store_append_application deleted at cfe4648e61; was: client store adapter	design	retired
-rust/crates/fold-persisted/src/catalog/publish.rs	image-frontier	shell	keep	r3-ids	RTDB.Repr.Flush root publication has separate logical and physical coordinates	design	active
+rust/crates/fold-persisted/src/catalog/publish.rs	image-frontier	shell	keep	r-w2-fold	RTDB.Repr.Flush root publication has separate logical and physical coordinates	design	active
 rust/crates/fold-persisted/src/catalog/tiered_publication.rs	tiered_publication	verus	retire	r-w5-compaction	catalog_publish	design	active
 rust/crates/fold-persisted/src/catalog/trie_catalog/naming/reset_epochs.rs	replayed_reset	verus	retire	r-w5-compaction	RTDB.Repr.Catalog	design	active
 rust/crates/fold-persisted/src/live/prepared_order.rs	prepared_landing_basis	verus	retire	r-w9-retire-docs	area prepared_landing_basis deleted at 6b28d62a2d; was: retire with the C.4 / D.3 mechanism	design	retired
@@ -615,12 +615,12 @@ verification/tla/CompactionGroup.cfg	-	tla	retire	r-w5-compaction	RTDBCompaction
 verification/tla/CompactionGroup.tla	-	tla	retire	r-w5-compaction	RTDBCompaction.tla / RTDB.Repr.Catalog	design	retired
 verification/tla/CompactionOverlap.cfg	-	tla	retire	r-w5-compaction	RTDBCompaction.tla / RTDB.Repr.Catalog	design	retired
 verification/tla/CompactionOverlap.tla	-	tla	retire	r-w5-compaction	RTDBCompaction.tla / RTDB.Repr.Catalog	design	retired
-verification/tla/ControlMarkHeader.cfg	-	tla	keep	r87-mail4	HC3 sealed Control Mark time and mixed-stream acceptance	design	active
-verification/tla/ControlMarkHeader.tla	-	tla	keep	r87-mail4	HC3 sealed Control Mark time and mixed-stream acceptance	design	active
-verification/tla/ControlMarkHeaderForgetSuccessorFloor.cfg	-	tla	keep	r87-c13	HC3 prime successor below the Mark time floor	design	active
-verification/tla/ControlMarkHeaderIndexControl.cfg	-	tla	keep	r87-mail4	HC3 sealed Control Mark time and mixed-stream acceptance	design	active
-verification/tla/ControlMarkHeaderOmitMarkTime.cfg	-	tla	keep	r87-mail4	HC3 sealed Control Mark time and mixed-stream acceptance	design	active
-verification/tla/ControlMarkHeaderRejectPhysicalRegression.cfg	-	tla	keep	r87-mail4	HC3 sealed Control Mark time and mixed-stream acceptance	design	active
+verification/tla/ControlMarkHeader.cfg	-	tla	keep	eg-multi-holder	HC3 sealed Control Mark time and mixed-stream acceptance	design	active
+verification/tla/ControlMarkHeader.tla	-	tla	keep	eg-multi-holder	HC3 sealed Control Mark time and mixed-stream acceptance	design	active
+verification/tla/ControlMarkHeaderForgetSuccessorFloor.cfg	-	tla	keep	eg-multi-holder	HC3 prime successor below the Mark time floor	design	active
+verification/tla/ControlMarkHeaderIndexControl.cfg	-	tla	keep	eg-multi-holder	HC3 sealed Control Mark time and mixed-stream acceptance	design	active
+verification/tla/ControlMarkHeaderOmitMarkTime.cfg	-	tla	keep	eg-multi-holder	HC3 sealed Control Mark time and mixed-stream acceptance	design	active
+verification/tla/ControlMarkHeaderRejectPhysicalRegression.cfg	-	tla	keep	eg-multi-holder	HC3 sealed Control Mark time and mixed-stream acceptance	design	active
 verification/tla/CoordinatorTrimX9.cfg	-	tla	keep	r-w6-tenure	X9 coordinator trim and participant copy evidence	design	active
 verification/tla/CoordinatorTrimX9.tla	-	tla	keep	r-w6-tenure	X9 coordinator trim and participant copy evidence	design	active
 verification/tla/CoordinatorTrimX9IgnoreParticipant.cfg	-	tla	keep	r-w6-tenure	X9 coordinator trim and participant copy evidence	design	active
@@ -638,15 +638,15 @@ verification/tla/EscrowMergeCompletionR59.tla	-	tla	keep	r-w2-replication	R59 es
 verification/tla/EscrowMergeCompletionR59AtPlace.cfg	-	tla	keep	r-w2-replication	R59 escrow merge adoption and completion	design	active
 verification/tla/EscrowMergeCompletionR59FoldEarly.cfg	-	tla	keep	r-w2-replication	R59 escrow merge adoption and completion	design	active
 verification/tla/EscrowMergeCompletionR59GiverSpends.cfg	-	tla	keep	r-w2-replication	R59 escrow merge adoption and completion	design	active
-verification/tla/EscrowParentPlacementR59.cfg	-	tla	keep	r87-books	R59 placed escrow parents and IID cutover	design	active
-verification/tla/EscrowParentPlacementR59.tla	-	tla	keep	r87-books	R59 placed escrow parents and IID cutover	design	active
-verification/tla/EscrowParentPlacementR59AcceptLegacy.cfg	-	tla	keep	r87-books	R59 placed escrow parents and IID cutover	design	active
-verification/tla/EscrowParentPlacementR59HomePin.cfg	-	tla	keep	r87-books	R59 placed escrow parents and IID cutover	design	active
-verification/tla/ScopeDueAdvance.cfg	-	tla	keep	r87-c13	SJ3 scope due advance and owner-root settlement	design	active
-verification/tla/ScopeDueAdvance.tla	-	tla	keep	r87-c13	SJ3 scope due advance and owner-root settlement	design	active
-verification/tla/ScopeDueAdvanceDropRearm.cfg	-	tla	keep	r87-c13	SJ3 scope due advance and owner-root settlement	design	active
-verification/tla/ScopeDueAdvanceFailPending.cfg	-	tla	keep	r87-c13	SJ3 scope due advance and owner-root settlement	design	active
-verification/tla/ScopeDueAdvanceIgnoreRoot.cfg	-	tla	keep	r87-c13	SJ3 scope due advance and owner-root settlement	design	active
+verification/tla/EscrowParentPlacementR59.cfg	-	tla	keep	r-shard-placement	R59 placed escrow parents and IID cutover	design	active
+verification/tla/EscrowParentPlacementR59.tla	-	tla	keep	r-shard-placement	R59 placed escrow parents and IID cutover	design	active
+verification/tla/EscrowParentPlacementR59AcceptLegacy.cfg	-	tla	keep	r-shard-placement	R59 placed escrow parents and IID cutover	design	active
+verification/tla/EscrowParentPlacementR59HomePin.cfg	-	tla	keep	r-shard-placement	R59 placed escrow parents and IID cutover	design	active
+verification/tla/ScopeDueAdvance.cfg	-	tla	keep	eg-multi-holder	SJ3 scope due advance and owner-root settlement	design	active
+verification/tla/ScopeDueAdvance.tla	-	tla	keep	eg-multi-holder	SJ3 scope due advance and owner-root settlement	design	active
+verification/tla/ScopeDueAdvanceDropRearm.cfg	-	tla	keep	eg-multi-holder	SJ3 scope due advance and owner-root settlement	design	active
+verification/tla/ScopeDueAdvanceFailPending.cfg	-	tla	keep	eg-multi-holder	SJ3 scope due advance and owner-root settlement	design	active
+verification/tla/ScopeDueAdvanceIgnoreRoot.cfg	-	tla	keep	eg-multi-holder	SJ3 scope due advance and owner-root settlement	design	active
 verification/tla/ScopeDueReseat.cfg	-	tla	keep	r-w2-replication	R87 owner compaction due recovery	design	active
 verification/tla/ScopeDueReseat.tla	-	tla	keep	r-w2-replication	R87 owner compaction due recovery	design	active
 verification/tla/ScopeDueReseatAfterServing.cfg	-	tla	keep	r-w2-replication	R87 owner compaction due recovery	design	active
@@ -662,16 +662,16 @@ verification/tla/ScopeSettlementInput.tla	-	tla	keep	r-w2-replication	R87 settle
 verification/tla/ScopeSettlementInputBeforeWrite.cfg	-	tla	keep	r-w2-replication	R87 settlement input rearm race	design	active
 verification/tla/ScopeSettlementInputEraseOwner.cfg	-	tla	keep	r-w2-replication	R87 settlement input rearm race	design	active
 verification/tla/ScopeSettlementInputPurgeOnly.cfg	-	tla	keep	r-w2-replication	R87 settlement input rearm race	design	active
-verification/tla/TypedPlaceHint.cfg	-	tla	keep	r87-books	R91 base-row cell and advisory owner	design	active
-verification/tla/TypedPlaceHint.tla	-	tla	keep	r87-books	R91 base-row cell and advisory owner	design	active
-verification/tla/TypedPlaceHintTrustHint.cfg	-	tla	keep	r87-books	R91 base-row cell and advisory owner	design	active
-verification/tla/ReservationBookR40.cfg	-	tla	keep	r87-books	R40 per-owner book conversion, handoff and recovery	design	active
-verification/tla/ReservationBookR40.tla	-	tla	keep	r87-books	R40 per-owner book conversion, handoff and recovery	design	active
-verification/tla/ReservationBookR40EarlyTicket.cfg	-	tla	keep	r87-books	R40 per-owner book conversion, handoff and recovery	design	active
-verification/tla/ReservationBookR40LateIntake.cfg	-	tla	keep	r87-books	R40 per-owner book conversion, handoff and recovery	design	active
-verification/tla/ReservationBookR40PartialDurability.cfg	-	tla	keep	r87-books	R40 per-owner book conversion, handoff and recovery	design	active
-verification/tla/ReservationBookR40ReverseConversion.cfg	-	tla	keep	r87-books	R40 per-owner book conversion, handoff and recovery	design	active
-verification/tla/ReservationBookR40SkipRecovery.cfg	-	tla	keep	r87-books	R40 per-owner book conversion, handoff and recovery	design	active
+verification/tla/TypedPlaceHint.cfg	-	tla	keep	r-shard-placement	R91 base-row cell and advisory owner	design	active
+verification/tla/TypedPlaceHint.tla	-	tla	keep	r-shard-placement	R91 base-row cell and advisory owner	design	active
+verification/tla/TypedPlaceHintTrustHint.cfg	-	tla	keep	r-shard-placement	R91 base-row cell and advisory owner	design	active
+verification/tla/ReservationBookR40.cfg	-	tla	keep	r-shard-placement	R40 per-owner book conversion, handoff and recovery	design	active
+verification/tla/ReservationBookR40.tla	-	tla	keep	r-shard-placement	R40 per-owner book conversion, handoff and recovery	design	active
+verification/tla/ReservationBookR40EarlyTicket.cfg	-	tla	keep	r-shard-placement	R40 per-owner book conversion, handoff and recovery	design	active
+verification/tla/ReservationBookR40LateIntake.cfg	-	tla	keep	r-shard-placement	R40 per-owner book conversion, handoff and recovery	design	active
+verification/tla/ReservationBookR40PartialDurability.cfg	-	tla	keep	r-shard-placement	R40 per-owner book conversion, handoff and recovery	design	active
+verification/tla/ReservationBookR40ReverseConversion.cfg	-	tla	keep	r-shard-placement	R40 per-owner book conversion, handoff and recovery	design	active
+verification/tla/ReservationBookR40SkipRecovery.cfg	-	tla	keep	r-shard-placement	R40 per-owner book conversion, handoff and recovery	design	active
 verification/tla/EscrowSplitR59.cfg	-	tla	keep	r-w2-replication	R59 escrow split conservation	design	active
 verification/tla/EscrowSplitR59.tla	-	tla	keep	r-w2-replication	R59 escrow split conservation	design	active
 verification/tla/EscrowSplitR59AfterPlace.cfg	-	tla	keep	r-w2-replication	R59 escrow split conservation	design	active
@@ -2017,122 +2017,280 @@ verification/verus/trie_retirement_intent/laws.rs	-	verus	merge	r-w3-reclaim	rec
 verification/verus/trie_retirement_intent/laws.rs	trie_retirement_intent	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
 verification/verus/trie_retirement_intent/proof.rs	-	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
 verification/verus/trie_retirement_intent/proof.rs	trie_retirement_intent	verus	merge	r-w3-reclaim	reclaim_kernel	design	retired
-verification/tla/XactTrimCopyObligations.cfg	-	tla	keep	r87-x4-guards	X9 coordinator trim and actual copy obligations	design	active
-verification/tla/XactTrimCopyObligations.tla	-	tla	keep	r87-x4-guards	X9 coordinator trim and actual copy obligations	design	active
-verification/tla/XactTrimCopyObligationsCountEmptyCommit.cfg	-	tla	keep	r87-x4-guards	X9 coordinator trim and actual copy obligations	design	active
-verification/tla/XactTrimCopyObligationsIgnoreRefusal.cfg	-	tla	keep	r87-x4-guards	X9 coordinator trim and actual copy obligations	design	active
-verification/tla/XactCoordinatorRead.cfg	-	tla	keep	r87-x4-guards	X6 coordinator read before Void	design	active
-verification/tla/XactCoordinatorRead.tla	-	tla	keep	r87-x4-guards	X6 coordinator read before Void	design	active
-verification/tla/XactCoordinatorReadIgnoreReadFailure.cfg	-	tla	keep	r87-x4-guards	X6 coordinator read before Void	design	active
-verification/tla/XactCoordinatorReadUseHome.cfg	-	tla	keep	r87-x4-guards	X6 coordinator read before Void	design	active
-verification/tla/XactHeldReader.cfg	-	tla	keep	r87-xact	X.11 placed Held decoding and no share fold	design	active
-verification/tla/XactHeldReader.tla	-	tla	keep	r87-xact	X.11 placed Held decoding and no share fold	design	active
-verification/tla/XactHeldReaderFoldShare.cfg	-	tla	keep	r87-xact	X.11 Held folds a share mutant	design	active
-verification/tla/XactHeldReaderOpenAtV.cfg	-	tla	keep	r87-xact	X1-S Held at the decision version mutant	design	active
-verification/tla/XactHeldReaderReadControl.cfg	-	tla	keep	r87-xact	X.11 Held on Control mutant	design	active
-verification/tla/XactHeldReaderUsePhysicalLsn.cfg	-	tla	keep	r87-xact	X1-S Held judged at its physical LSN mutant	design	active
-verification/tla/OwnerCopyReseal.cfg	-	tla	keep	r87-x4-guards	X4 participant copy reseal and append ordering	design	active
-verification/tla/OwnerCopyReseal.tla	-	tla	keep	r87-x4-guards	X4 participant copy reseal and append ordering	design	active
-verification/tla/OwnerCopyResealPassUnknown.cfg	-	tla	keep	r87-x4-guards	X4 participant copy reseal and append ordering	design	active
-verification/tla/OwnerCopyResealRetryLanded.cfg	-	tla	keep	r87-x4-guards	X4 participant copy reseal and append ordering	design	active
-verification/tla/OwnerCopyResealShiftRetry.cfg	-	tla	keep	r87-xact	X1-D participant batch retries at the original addresses	design	active
-verification/tla/ShardFreezeClearOwnership.cfg	-	tla	keep	r87-step1a	Carried freeze clear and seat reopen	design	active
-verification/tla/ShardFreezeClearOwnership.tla	-	tla	keep	r87-step1a	Carried freeze clear and seat reopen	design	active
-verification/tla/ShardFreezeClearOwnershipRequirePeers.cfg	-	tla	keep	r87-step1a	Merged-back scoped erasure	design	active
-verification/tla/ShardFreezeClearOwnershipSkipAdopt.cfg	-	tla	keep	r87-step1a	Carried freeze clear before Adopted	design	active
-verification/tla/ShardFreezeClearOwnershipSkipOpen.cfg	-	tla	keep	r87-step1a	Folded freeze clear at seat reopen	design	active
-verification/tla/DPrimeCutT.cfg	-	tla	keep	r87-x0	D′ fold-version replay and copy evidence	design	active
-verification/tla/DPrimeCutT.tla	-	tla	keep	r87-x0	D′ fold-version replay and copy evidence	design	active
-verification/tla/DPrimeCutTCoverPastFold.cfg	-	tla	keep	r87-x0	D′ coverage guard mutant	design	active
-verification/tla/DPrimeCutTPositionalCut.cfg	-	tla	keep	r87-x0	D′ positional replay mutant	design	active
-verification/tla/DPrimeCutTSkipByEnd.cfg	-	tla	keep	r87-x0	D′ end-as-copy-evidence mutant	design	active
-verification/tla/DPrimeCutTNoteAtFrame.cfg	-	tla	keep	r87-x0-follow	D′ above-cut frame note mutant	design	active
-verification/tla/DPrimeCutTFirstLsn.cfg	-	tla	keep	r87-x0-follow	D′ first LSN at the cut mutant	design	active
-verification/tla/DPrimeCutTFoldNonShare.cfg	-	tla	keep	r87-x0-follow	D′ non-share fold version mutant	design	active
-verification/tla/DPrimeCutTUseForeignCopy.cfg	-	tla	keep	r87-x0-follow	D′ foreign Copy evidence mutant	design	active
-verification/tla/DPrimeCutTFilterBeforeOrder.cfg	-	tla	keep	r87-x0-follow	D′ filtered replay-order mutant	design	active
-verification/tla/DPrimeCutTAppendOutOfOrder.cfg	-	tla	keep	r87-x0-follow	D′ out-of-order copy append mutant	design	active
-verification/tla/HomeUnitAnchor.tla	-	tla	keep	home-prefix	Home unit anchor routing and residence	design	active
-verification/tla/HomeUnitAnchor.cfg	-	tla	keep	home-prefix	Home unit anchor routing and residence	design	active
-verification/tla/HomeUnitAnchorNumericHome.cfg	-	tla	keep	home-prefix	Home unit anchor routing and residence NumericHome mutant	design	active
-verification/tla/HomeUnitAnchorCarryByNumber.cfg	-	tla	keep	home-prefix	Home unit anchor routing and residence CarryByNumber mutant	design	active
-verification/tla/HomeUnitAnchorZeroIsHome.cfg	-	tla	keep	home-prefix	Home unit anchor routing and residence ZeroIsHome mutant	design	active
-verification/tla/HomeUnitAnchorInstallAnywhere.cfg	-	tla	keep	home-prefix	Home unit anchor routing and residence InstallAnywhere mutant	design	active
-verification/tla/HomeUnitAnchorHomeReplyEmpty.cfg	-	tla	keep	home-prefix	Home unit anchor routing and residence HomeReplyEmpty mutant	design	active
-verification/tla/HomeUnitAnchorDbScopedPrefix.cfg	-	tla	keep	home-prefix	Home unit anchor routing and residence DbScopedPrefix mutant	design	active
-verification/tla/ShardFreezeAttempts.cfg	-	tla	keep	r87-step1a	R87 E.9 and PO-2/PO-3 freeze attempt laws	design	active
-verification/tla/ShardFreezeAttempts.tla	-	tla	keep	r87-step1a	R87 E.9 and PO-2/PO-3 freeze attempt laws	design	active
-verification/tla/ShardFreezeAttemptsAllowMissing.cfg	-	tla	keep	r87-step1a	R87 E.9 and PO-2/PO-3 freeze attempt laws	design	active
-verification/tla/ShardFreezeAttemptsClearByPlan.cfg	-	tla	keep	r87-step1a	R87 E.9 and PO-2/PO-3 freeze attempt laws	design	active
-verification/tla/ShardFreezeAttemptsDoubleRun.cfg	-	tla	keep	r87-step1a	R87 E.9 and PO-2/PO-3 freeze attempt laws	design	active
-verification/tla/ShardFreezeAttemptsIgnoreAttempt.cfg	-	tla	keep	r87-step1a	R87 E.9 and PO-2/PO-3 freeze attempt laws	design	active
-verification/tla/ShardFreezeAttemptsReplayFreeze.cfg	-	tla	keep	r87-step1a	R87 E.9 and PO-2/PO-3 freeze attempt laws	design	active
-verification/tla/ShardFreezeAttemptsRewriteOther.cfg	-	tla	keep	r87-step1a	R87 E.9 and PO-2/PO-3 freeze attempt laws	design	active
-verification/tla/ShardFreezeAttemptsSkipBirth.cfg	-	tla	keep	r87-step1a	R87 E.9 and PO-2/PO-3 freeze attempt laws	design	active
-verification/tla/ShardFreezeAttemptsSkipK12.cfg	-	tla	keep	r87-step1a	R87 E.9 and PO-2/PO-3 freeze attempt laws	design	active
-verification/tla/XactVoidReader.tla	-	tla	keep	r87-xact	X.11 placed Xact Void reader	design	active
-verification/tla/XactVoidReader.cfg	-	tla	keep	r87-xact	X.11 Xact Void reader positive case	design	active
-verification/tla/XactVoidReaderReadOtherStream.cfg	-	tla	keep	r87-xact	X.11 Xact Void reader ReadOtherStream	design	active
-verification/tla/XactVoidReaderOpenAtDecision.cfg	-	tla	keep	r87-xact	X.11 Xact Void reader OpenAtDecision	design	active
-verification/tla/XactVoidReaderAcceptVoidPayload.cfg	-	tla	keep	r87-xact	X.11 Xact Void reader AcceptVoidPayload	design	active
-verification/tla/XactVoidReaderFoldVoidShare.cfg	-	tla	keep	r87-xact	X.11 Xact Void reader FoldVoidShare	design	active
-verification/tla/XactCutoverScan.tla	-	tla	keep	r87-xact	X.11 scan-only share classification	design	active
-verification/tla/XactCutoverScan.cfg	-	tla	keep	r87-xact	X.11 cutover scan positive case	design	active
-verification/tla/XactCutoverScanErrorsCountAsInFlight.cfg	-	tla	keep	r87-xact	X.11 cutover scan ErrorsCountAsInFlight	design	active
-verification/tla/XactCutoverScanMissingHidesCorruption.cfg	-	tla	keep	r87-xact	X.11 cutover scan MissingHidesCorruption	design	active
-verification/tla/XactHeldRecovery.tla	-	tla	keep	r87-xact	X.4 passive Held recovery	design	active
-verification/tla/XactHeldRecovery.cfg	-	tla	keep	r87-xact	X.4 Held recovery positive case	design	active
-verification/tla/XactHeldRecoveryAcceptOtherTerminal.cfg	-	tla	keep	r87-xact	X.4 Held recovery AcceptOtherTerminal	design	active
-verification/tla/XactHeldRecoveryAcceptLaterFrontier.cfg	-	tla	keep	r87-xact	X.4 Held recovery AcceptLaterFrontier	design	active
-verification/tla/XactHeldRecoveryUndoByHeldSlot.cfg	-	tla	keep	r87-xact	X.4 Held recovery UndoByHeldSlot	design	active
-verification/tla/XactCutoverSnapshot.tla	-	tla	keep	r87-xact	X.11 placed CutoverChecked snapshot	design	active
-verification/tla/XactCutoverSnapshot.cfg	-	tla	keep	r87-xact	X.11 snapshot marker positive case	design	active
-verification/tla/XactCutoverSnapshotMarkNeverPrepared.cfg	-	tla	keep	r87-xact	X.11 snapshot marker MarkNeverPrepared	design	active
-verification/tla/XactCutoverSnapshotOpenUncheckedAsChecked.cfg	-	tla	keep	r87-xact	X.11 snapshot marker OpenUncheckedAsChecked	design	active
-verification/tla/XactCoordinatorEvidence.tla	-	tla	keep	r87-xact	X7′ passive coordinator evidence	design	active
-verification/tla/XactCoordinatorEvidence.cfg	-	tla	keep	r87-xact	X7′ coordinator evidence positive case	design	active
-verification/tla/XactCoordinatorEvidenceVoidOnTruncatedRead.cfg	-	tla	keep	r87-xact	X7′ coordinator evidence VoidOnTruncatedRead	design	active
-verification/tla/XactCoordinatorEvidenceVoidFromControl.cfg	-	tla	keep	r87-xact	X7′ coordinator evidence VoidFromControl	design	active
-verification/tla/XactCoordinatorEvidenceVoidAcrossSuccession.cfg	-	tla	keep	r87-xact	X7′ coordinator evidence VoidAcrossSuccession	design	active
-verification/tla/XactCoordinatorEvidenceVoidOnReadError.cfg	-	tla	keep	r87-xact	X7′ coordinator evidence VoidOnReadError	design	active
-verification/tla/XactVoidRun.tla	-	tla	keep	r87-xact	X.21 successor Void run	design	active
-verification/tla/XactVoidRun.cfg	-	tla	keep	r87-xact	X.21 successor Void run	design	active
-verification/tla/XactVoidRunFirstEpochOnly.cfg	-	tla	keep	r87-xact	X.21 successor Void run	design	active
-verification/tla/XactVoidRunScanAfterRun.cfg	-	tla	keep	r87-xact	X.21 successor Void run	design	active
-verification/tla/XactVoidRunUnfinishedIsAbsent.cfg	-	tla	keep	r87-xact	X.21 successor Void run	design	active
-verification/tla/XactFencedDigest.tla	-	tla	keep	r87-xact	X.21 fenced Xact digest recovery	design	active
-verification/tla/XactFencedDigest.cfg	-	tla	keep	r87-xact	X.21 fenced Xact digest recovery	design	active
-verification/tla/XactFencedDigestDigestFromMark.cfg	-	tla	keep	r87-xact	X.21 fenced Xact digest recovery	design	active
-verification/tla/XactFencedDigestPlaceholderDigest.cfg	-	tla	keep	r87-xact	X.21 fenced Xact digest recovery	design	active
-verification/tla/XactFencedDigestLeaveNeverHeldUndecided.cfg	-	tla	keep	r87-xact	X.21 fenced Xact digest recovery	design	active
-verification/tla/XactFencedDigestIgnoreDigestMismatch.cfg	-	tla	keep	r87-xact	X.21 fenced Xact digest recovery	design	active
-verification/tla/XactCutoverDebt.tla	-	tla	keep	r87-xact	X.20 Xact cutover debt	design	active
-verification/tla/XactCutoverDebt.cfg	-	tla	keep	r87-xact	X.20 Xact cutover debt	design	active
-verification/tla/XactCutoverDebtInferFromTrim.cfg	-	tla	keep	r87-xact	X.20 Xact cutover debt	design	active
-verification/tla/XactCutoverDebtUseAnotherOwner.cfg	-	tla	keep	r87-xact	X.20 Xact cutover debt	design	active
-verification/tla/XactCutoverDebtIgnoreLedger.cfg	-	tla	keep	r87-xact	X.20 Xact cutover debt	design	active
-verification/tla/XactHolderSettlement.tla	-	tla	keep	r87-xact	X9-E and P-TRIM evidence	design	active
-verification/tla/XactHolderSettlement.cfg	-	tla	keep	r87-xact	X9-E and P-TRIM evidence	design	active
-verification/tla/XactHolderSettlementHeadAtV.cfg	-	tla	keep	r87-xact	X9-E and P-TRIM evidence	design	active
-verification/tla/XactHolderSettlementVacancyBeforeCompleteness.cfg	-	tla	keep	r87-xact	X9-E and P-TRIM evidence	design	active
-verification/tla/XactHolderSettlementTrimHeldFrontier.cfg	-	tla	keep	r87-xact	X9-E and P-TRIM evidence	design	active
-verification/tla/XactLossCut.tla	-	tla	keep	r87-xact	CUT-C and CUT-L loss bounds	design	active
-verification/tla/XactLossCut.cfg	-	tla	keep	r87-xact	CUT-C and CUT-L loss bounds	design	active
-verification/tla/XactLossCutIgnoreLostHolder.cfg	-	tla	keep	r87-xact	CUT-C and CUT-L loss bounds	design	active
-verification/tla/XactLossCutIgnoreLostCoordinator.cfg	-	tla	keep	r87-xact	CUT-C and CUT-L loss bounds	design	active
-verification/tla/XactLossCutIgnoreFloor.cfg	-	tla	keep	r87-xact	CUT-C and CUT-L loss bounds	design	active
-verification/tla/ShardEraseTurnFIFO.tla	-	tla	keep	r87-step1a	Surviving erase turn budget, drain exclusion and granted-turn ordering	design	active
-verification/tla/ShardEraseTurnFIFO.cfg	-	tla	keep	r87-step1a	Surviving erase turn budget, drain exclusion and granted-turn ordering	design	active
-verification/tla/ShardEraseTurnFIFOForgetPark.cfg	-	tla	keep	r87-step1a	Erase turn budget survives parking	design	active
-verification/tla/ShardEraseTurnFIFOIgnoreDraining.cfg	-	tla	keep	r87-step1a	Erase turns cannot pass a drain	design	active
-verification/tla/ShardEraseTurnFIFOIgnoreGranted.cfg	-	tla	keep	r87-step1a	A granted erase turn blocks arming	design	active
-verification/tla/ShardPlacementDrain.tla	-	tla	keep	r87-step1a	Placement drains before grants and allocation and leaves unrelated A20 state intact	design	active
-verification/tla/ShardPlacementDrain.cfg	-	tla	keep	r87-step1a	Placement drains before grants and allocation and leaves unrelated A20 state intact	design	active
-verification/tla/ShardPlacementDrainAllowThroughDrain.cfg	-	tla	keep	r87-step1a	No grant through a placement drain	design	active
-verification/tla/ShardPlacementDrainOmitHome.cfg	-	tla	keep	r87-step1a	Placement drain includes the Home party	design	active
-verification/tla/ShardPlacementDrainSkipDrain.cfg	-	tla	keep	r87-step1a	Placement allocation follows drain	design	active
-verification/tla/ShardPlacementDrainWholeA20.cfg	-	tla	keep	r87-step1a	Placement leaves unrelated A20 state intact	design	active
-verification/tla/XactTakeLayout.tla	-	tla	keep	r87-xact	Only participants holding the transaction have ordered slots and Take is contiguous	design	active
-verification/tla/XactTakeLayout.cfg	-	tla	keep	r87-xact	Only participants holding the transaction have ordered slots and Take is contiguous	design	active
-verification/tla/XactTakeLayoutCoordinatorHasSlots.cfg	-	tla	keep	r87-xact	A coordinator without a Hold owns no ordered slots	design	active
-verification/tla/XactTakeLayoutGapBeforeTerminal.cfg	-	tla	keep	r87-xact	Take through the terminal entry is contiguous	design	active
+verification/tla/XactTrimCopyObligations.cfg	-	tla	keep	r-shard-xact	X9 coordinator trim and actual copy obligations	design	active
+verification/tla/XactTrimCopyObligations.tla	-	tla	keep	r-shard-xact	X9 coordinator trim and actual copy obligations	design	active
+verification/tla/XactTrimCopyObligationsCountEmptyCommit.cfg	-	tla	keep	r-shard-xact	X9 coordinator trim and actual copy obligations	design	active
+verification/tla/XactTrimCopyObligationsIgnoreRefusal.cfg	-	tla	keep	r-shard-xact	X9 coordinator trim and actual copy obligations	design	active
+verification/tla/XactCoordinatorRead.cfg	-	tla	keep	r-shard-xact	X6 coordinator read before Void	design	active
+verification/tla/XactCoordinatorRead.tla	-	tla	keep	r-shard-xact	X6 coordinator read before Void	design	active
+verification/tla/XactCoordinatorReadIgnoreReadFailure.cfg	-	tla	keep	r-shard-xact	X6 coordinator read before Void	design	active
+verification/tla/XactCoordinatorReadUseHome.cfg	-	tla	keep	r-shard-xact	X6 coordinator read before Void	design	active
+verification/tla/XactHeldReader.cfg	-	tla	keep	r-shard-xact	X.11 placed Held decoding and no share fold	design	active
+verification/tla/XactHeldReader.tla	-	tla	keep	r-shard-xact	X.11 placed Held decoding and no share fold	design	active
+verification/tla/XactHeldReaderFoldShare.cfg	-	tla	keep	r-shard-xact	X.11 Held folds a share mutant	design	active
+verification/tla/XactHeldReaderOpenAtV.cfg	-	tla	keep	r-shard-xact	X1-S Held at the decision version mutant	design	active
+verification/tla/XactHeldReaderReadControl.cfg	-	tla	keep	r-shard-xact	X.11 Held on Control mutant	design	active
+verification/tla/XactHeldReaderUsePhysicalLsn.cfg	-	tla	keep	r-shard-xact	X1-S Held judged at its physical LSN mutant	design	active
+verification/tla/OwnerCopyReseal.cfg	-	tla	keep	r-shard-xact	X4 participant copy reseal and append ordering	design	active
+verification/tla/OwnerCopyReseal.tla	-	tla	keep	r-shard-xact	X4 participant copy reseal and append ordering	design	active
+verification/tla/OwnerCopyResealPassUnknown.cfg	-	tla	keep	r-shard-xact	X4 participant copy reseal and append ordering	design	active
+verification/tla/OwnerCopyResealRetryLanded.cfg	-	tla	keep	r-shard-xact	X4 participant copy reseal and append ordering	design	active
+verification/tla/OwnerCopyResealShiftRetry.cfg	-	tla	keep	r-shard-xact	X1-D participant batch retries at the original addresses	design	active
+verification/tla/ShardFreezeClearOwnership.cfg	-	tla	keep	r-shard-placement	Carried freeze clear and seat reopen	design	active
+verification/tla/ShardFreezeClearOwnership.tla	-	tla	keep	r-shard-placement	Carried freeze clear and seat reopen	design	active
+verification/tla/ShardFreezeClearOwnershipRequirePeers.cfg	-	tla	keep	r-shard-placement	Merged-back scoped erasure	design	active
+verification/tla/ShardFreezeClearOwnershipSkipAdopt.cfg	-	tla	keep	r-shard-placement	Carried freeze clear before Adopted	design	active
+verification/tla/ShardFreezeClearOwnershipSkipOpen.cfg	-	tla	keep	r-shard-placement	Folded freeze clear at seat reopen	design	active
+verification/tla/DPrimeCutT.cfg	-	tla	keep	r-shard-xact	D′ fold-version replay and copy evidence	design	active
+verification/tla/DPrimeCutT.tla	-	tla	keep	r-shard-xact	D′ fold-version replay and copy evidence	design	active
+verification/tla/DPrimeCutTCoverPastFold.cfg	-	tla	keep	r-shard-xact	D′ coverage guard mutant	design	active
+verification/tla/DPrimeCutTPositionalCut.cfg	-	tla	keep	r-shard-xact	D′ positional replay mutant	design	active
+verification/tla/DPrimeCutTSkipByEnd.cfg	-	tla	keep	r-shard-xact	D′ end-as-copy-evidence mutant	design	active
+verification/tla/DPrimeCutTNoteAtFrame.cfg	-	tla	keep	r-shard-xact	D′ above-cut frame note mutant	design	active
+verification/tla/DPrimeCutTFirstLsn.cfg	-	tla	keep	r-shard-xact	D′ first LSN at the cut mutant	design	active
+verification/tla/DPrimeCutTFoldNonShare.cfg	-	tla	keep	r-shard-xact	D′ non-share fold version mutant	design	active
+verification/tla/DPrimeCutTUseForeignCopy.cfg	-	tla	keep	r-shard-xact	D′ foreign Copy evidence mutant	design	active
+verification/tla/DPrimeCutTFilterBeforeOrder.cfg	-	tla	keep	r-shard-xact	D′ filtered replay-order mutant	design	active
+verification/tla/DPrimeCutTAppendOutOfOrder.cfg	-	tla	keep	r-shard-xact	D′ out-of-order copy append mutant	design	active
+verification/tla/HomeUnitAnchor.tla	-	tla	keep	r-shard-placement	Home unit anchor routing and residence	design	active
+verification/tla/HomeUnitAnchor.cfg	-	tla	keep	r-shard-placement	Home unit anchor routing and residence	design	active
+verification/tla/HomeUnitAnchorNumericHome.cfg	-	tla	keep	r-shard-placement	Home unit anchor routing and residence NumericHome mutant	design	active
+verification/tla/HomeUnitAnchorCarryByNumber.cfg	-	tla	keep	r-shard-placement	Home unit anchor routing and residence CarryByNumber mutant	design	active
+verification/tla/HomeUnitAnchorZeroIsHome.cfg	-	tla	keep	r-shard-placement	Home unit anchor routing and residence ZeroIsHome mutant	design	active
+verification/tla/HomeUnitAnchorInstallAnywhere.cfg	-	tla	keep	r-shard-placement	Home unit anchor routing and residence InstallAnywhere mutant	design	active
+verification/tla/HomeUnitAnchorHomeReplyEmpty.cfg	-	tla	keep	r-shard-placement	Home unit anchor routing and residence HomeReplyEmpty mutant	design	active
+verification/tla/HomeUnitAnchorDbScopedPrefix.cfg	-	tla	keep	r-shard-placement	Home unit anchor routing and residence DbScopedPrefix mutant	design	active
+verification/tla/ShardFreezeAttempts.cfg	-	tla	keep	r-shard-placement	R87 E.9 and PO-2/PO-3 freeze attempt laws	design	active
+verification/tla/ShardFreezeAttempts.tla	-	tla	keep	r-shard-placement	R87 E.9 and PO-2/PO-3 freeze attempt laws	design	active
+verification/tla/ShardFreezeAttemptsAllowMissing.cfg	-	tla	keep	r-shard-placement	R87 E.9 and PO-2/PO-3 freeze attempt laws	design	active
+verification/tla/ShardFreezeAttemptsClearByPlan.cfg	-	tla	keep	r-shard-placement	R87 E.9 and PO-2/PO-3 freeze attempt laws	design	active
+verification/tla/ShardFreezeAttemptsDoubleRun.cfg	-	tla	keep	r-shard-placement	R87 E.9 and PO-2/PO-3 freeze attempt laws	design	active
+verification/tla/ShardFreezeAttemptsIgnoreAttempt.cfg	-	tla	keep	r-shard-placement	R87 E.9 and PO-2/PO-3 freeze attempt laws	design	active
+verification/tla/ShardFreezeAttemptsReplayFreeze.cfg	-	tla	keep	r-shard-placement	R87 E.9 and PO-2/PO-3 freeze attempt laws	design	active
+verification/tla/ShardFreezeAttemptsRewriteOther.cfg	-	tla	keep	r-shard-placement	R87 E.9 and PO-2/PO-3 freeze attempt laws	design	active
+verification/tla/ShardFreezeAttemptsSkipBirth.cfg	-	tla	keep	r-shard-placement	R87 E.9 and PO-2/PO-3 freeze attempt laws	design	active
+verification/tla/ShardFreezeAttemptsSkipK12.cfg	-	tla	keep	r-shard-placement	R87 E.9 and PO-2/PO-3 freeze attempt laws	design	active
+verification/tla/XactVoidReader.tla	-	tla	keep	r-shard-xact	X.11 placed Xact Void reader	design	active
+verification/tla/XactVoidReader.cfg	-	tla	keep	r-shard-xact	X.11 Xact Void reader positive case	design	active
+verification/tla/XactVoidReaderReadOtherStream.cfg	-	tla	keep	r-shard-xact	X.11 Xact Void reader ReadOtherStream	design	active
+verification/tla/XactVoidReaderOpenAtDecision.cfg	-	tla	keep	r-shard-xact	X.11 Xact Void reader OpenAtDecision	design	active
+verification/tla/XactVoidReaderAcceptVoidPayload.cfg	-	tla	keep	r-shard-xact	X.11 Xact Void reader AcceptVoidPayload	design	active
+verification/tla/XactVoidReaderFoldVoidShare.cfg	-	tla	keep	r-shard-xact	X.11 Xact Void reader FoldVoidShare	design	active
+verification/tla/XactCutoverScan.tla	-	tla	keep	r-shard-xact	X.11 scan-only share classification	design	active
+verification/tla/XactCutoverScan.cfg	-	tla	keep	r-shard-xact	X.11 cutover scan positive case	design	active
+verification/tla/XactCutoverScanErrorsCountAsInFlight.cfg	-	tla	keep	r-shard-xact	X.11 cutover scan ErrorsCountAsInFlight	design	active
+verification/tla/XactCutoverScanMissingHidesCorruption.cfg	-	tla	keep	r-shard-xact	X.11 cutover scan MissingHidesCorruption	design	active
+verification/tla/XactHeldRecovery.tla	-	tla	keep	r-shard-xact	X.4 passive Held recovery	design	active
+verification/tla/XactHeldRecovery.cfg	-	tla	keep	r-shard-xact	X.4 Held recovery positive case	design	active
+verification/tla/XactHeldRecoveryAcceptOtherTerminal.cfg	-	tla	keep	r-shard-xact	X.4 Held recovery AcceptOtherTerminal	design	active
+verification/tla/XactHeldRecoveryAcceptLaterFrontier.cfg	-	tla	keep	r-shard-xact	X.4 Held recovery AcceptLaterFrontier	design	active
+verification/tla/XactHeldRecoveryUndoByHeldSlot.cfg	-	tla	keep	r-shard-xact	X.4 Held recovery UndoByHeldSlot	design	active
+verification/tla/XactCutoverSnapshot.tla	-	tla	keep	r-shard-xact	X.11 placed CutoverChecked snapshot	design	active
+verification/tla/XactCutoverSnapshot.cfg	-	tla	keep	r-shard-xact	X.11 snapshot marker positive case	design	active
+verification/tla/XactCutoverSnapshotMarkNeverPrepared.cfg	-	tla	keep	r-shard-xact	X.11 snapshot marker MarkNeverPrepared	design	active
+verification/tla/XactCutoverSnapshotOpenUncheckedAsChecked.cfg	-	tla	keep	r-shard-xact	X.11 snapshot marker OpenUncheckedAsChecked	design	active
+verification/tla/XactCoordinatorEvidence.tla	-	tla	keep	r-shard-xact	X7′ passive coordinator evidence	design	active
+verification/tla/XactCoordinatorEvidence.cfg	-	tla	keep	r-shard-xact	X7′ coordinator evidence positive case	design	active
+verification/tla/XactCoordinatorEvidenceVoidOnTruncatedRead.cfg	-	tla	keep	r-shard-xact	X7′ coordinator evidence VoidOnTruncatedRead	design	active
+verification/tla/XactCoordinatorEvidenceVoidFromControl.cfg	-	tla	keep	r-shard-xact	X7′ coordinator evidence VoidFromControl	design	active
+verification/tla/XactCoordinatorEvidenceVoidAcrossSuccession.cfg	-	tla	keep	r-shard-xact	X7′ coordinator evidence VoidAcrossSuccession	design	active
+verification/tla/XactCoordinatorEvidenceVoidOnReadError.cfg	-	tla	keep	r-shard-xact	X7′ coordinator evidence VoidOnReadError	design	active
+verification/tla/XactVoidRun.tla	-	tla	keep	r-shard-xact	X.21 successor Void run	design	active
+verification/tla/XactVoidRun.cfg	-	tla	keep	r-shard-xact	X.21 successor Void run	design	active
+verification/tla/XactVoidRunFirstEpochOnly.cfg	-	tla	keep	r-shard-xact	X.21 successor Void run	design	active
+verification/tla/XactVoidRunScanAfterRun.cfg	-	tla	keep	r-shard-xact	X.21 successor Void run	design	active
+verification/tla/XactVoidRunUnfinishedIsAbsent.cfg	-	tla	keep	r-shard-xact	X.21 successor Void run	design	active
+verification/tla/XactFencedDigest.tla	-	tla	keep	r-shard-xact	X.21 fenced Xact digest recovery	design	active
+verification/tla/XactFencedDigest.cfg	-	tla	keep	r-shard-xact	X.21 fenced Xact digest recovery	design	active
+verification/tla/XactFencedDigestDigestFromMark.cfg	-	tla	keep	r-shard-xact	X.21 fenced Xact digest recovery	design	active
+verification/tla/XactFencedDigestPlaceholderDigest.cfg	-	tla	keep	r-shard-xact	X.21 fenced Xact digest recovery	design	active
+verification/tla/XactFencedDigestLeaveNeverHeldUndecided.cfg	-	tla	keep	r-shard-xact	X.21 fenced Xact digest recovery	design	active
+verification/tla/XactFencedDigestIgnoreDigestMismatch.cfg	-	tla	keep	r-shard-xact	X.21 fenced Xact digest recovery	design	active
+verification/tla/XactCutoverDebt.tla	-	tla	keep	r-shard-xact	X.20 Xact cutover debt	design	active
+verification/tla/XactCutoverDebt.cfg	-	tla	keep	r-shard-xact	X.20 Xact cutover debt	design	active
+verification/tla/XactCutoverDebtInferFromTrim.cfg	-	tla	keep	r-shard-xact	X.20 Xact cutover debt	design	active
+verification/tla/XactCutoverDebtUseAnotherOwner.cfg	-	tla	keep	r-shard-xact	X.20 Xact cutover debt	design	active
+verification/tla/XactCutoverDebtIgnoreLedger.cfg	-	tla	keep	r-shard-xact	X.20 Xact cutover debt	design	active
+verification/tla/XactHolderSettlement.tla	-	tla	keep	r-shard-xact	X9-E and P-TRIM evidence	design	active
+verification/tla/XactHolderSettlement.cfg	-	tla	keep	r-shard-xact	X9-E and P-TRIM evidence	design	active
+verification/tla/XactHolderSettlementHeadAtV.cfg	-	tla	keep	r-shard-xact	X9-E and P-TRIM evidence	design	active
+verification/tla/XactHolderSettlementVacancyBeforeCompleteness.cfg	-	tla	keep	r-shard-xact	X9-E and P-TRIM evidence	design	active
+verification/tla/XactHolderSettlementTrimHeldFrontier.cfg	-	tla	keep	r-shard-xact	X9-E and P-TRIM evidence	design	active
+verification/tla/XactLossCut.tla	-	tla	keep	r-shard-xact	CUT-C and CUT-L loss bounds	design	active
+verification/tla/XactLossCut.cfg	-	tla	keep	r-shard-xact	CUT-C and CUT-L loss bounds	design	active
+verification/tla/XactLossCutIgnoreLostHolder.cfg	-	tla	keep	r-shard-xact	CUT-C and CUT-L loss bounds	design	active
+verification/tla/XactLossCutIgnoreLostCoordinator.cfg	-	tla	keep	r-shard-xact	CUT-C and CUT-L loss bounds	design	active
+verification/tla/XactLossCutIgnoreFloor.cfg	-	tla	keep	r-shard-xact	CUT-C and CUT-L loss bounds	design	active
+verification/tla/ShardEraseTurnFIFO.tla	-	tla	keep	r-shard-placement	Surviving erase turn budget, drain exclusion and granted-turn ordering	design	active
+verification/tla/ShardEraseTurnFIFO.cfg	-	tla	keep	r-shard-placement	Surviving erase turn budget, drain exclusion and granted-turn ordering	design	active
+verification/tla/ShardEraseTurnFIFOForgetPark.cfg	-	tla	keep	r-shard-placement	Erase turn budget survives parking	design	active
+verification/tla/ShardEraseTurnFIFOIgnoreDraining.cfg	-	tla	keep	r-shard-placement	Erase turns cannot pass a drain	design	active
+verification/tla/ShardEraseTurnFIFOIgnoreGranted.cfg	-	tla	keep	r-shard-placement	A granted erase turn blocks arming	design	active
+verification/tla/ShardPlacementDrain.tla	-	tla	keep	r-shard-placement	Placement drains before grants and allocation and leaves unrelated A20 state intact	design	active
+verification/tla/ShardPlacementDrain.cfg	-	tla	keep	r-shard-placement	Placement drains before grants and allocation and leaves unrelated A20 state intact	design	active
+verification/tla/ShardPlacementDrainAllowThroughDrain.cfg	-	tla	keep	r-shard-placement	No grant through a placement drain	design	active
+verification/tla/ShardPlacementDrainOmitHome.cfg	-	tla	keep	r-shard-placement	Placement drain includes the Home party	design	active
+verification/tla/ShardPlacementDrainSkipDrain.cfg	-	tla	keep	r-shard-placement	Placement allocation follows drain	design	active
+verification/tla/ShardPlacementDrainWholeA20.cfg	-	tla	keep	r-shard-placement	Placement leaves unrelated A20 state intact	design	active
+verification/tla/XactTakeLayout.tla	-	tla	keep	r-shard-xact	Only participants holding the transaction have ordered slots and Take is contiguous	design	active
+verification/tla/XactTakeLayout.cfg	-	tla	keep	r-shard-xact	Only participants holding the transaction have ordered slots and Take is contiguous	design	active
+verification/tla/XactTakeLayoutCoordinatorHasSlots.cfg	-	tla	keep	r-shard-xact	A coordinator without a Hold owns no ordered slots	design	active
+verification/tla/XactTakeLayoutGapBeforeTerminal.cfg	-	tla	keep	r-shard-xact	Take through the terminal entry is contiguous	design	active
+verification/tla/DPrimeCutTReportBirthCopy.cfg	-	tla	keep	r-shard-xact	D′ copies and folds only authenticated evidence at the cut — ReportBirthCopy (BirthCopySettlesNoHolder)	design	active
+verification/tla/DPrimeCutTUseTerminalSlot.cfg	-	tla	keep	r-shard-xact	D′ copies and folds only authenticated evidence at the cut — UseTerminalSlot (BirthCopyUsesFoldSlot)	design	active
+verification/tla/EraseRegistrationRelease.cfg	-	tla	keep	r-w7-erase	Erase registration releases the unreceived range after its previous append settles	design	active
+verification/tla/EraseRegistrationRelease.tla	-	tla	keep	r-w7-erase	Erase registration releases the unreceived range after its previous append settles	design	active
+verification/tla/EraseRegistrationReleaseAcceptLate.cfg	-	tla	keep	r-w7-erase	Erase registration releases the unreceived range after its previous append settles — AcceptLate (NoWriteOnReleasedRange)	design	active
+verification/tla/EraseRegistrationReleaseBypassAppend.cfg	-	tla	keep	r-w7-erase	Erase registration releases the unreceived range after its previous append settles — BypassAppend (PreviousAppendSettled)	design	active
+verification/tla/EraseRegistrationReleaseKeepUnreceived.cfg	-	tla	keep	r-w7-erase	Erase registration releases the unreceived range after its previous append settles — KeepUnreceived (UnreceivedReleasesAtRegistration)	design	active
+verification/tla/OwnerArchiveSources.cfg	-	tla	keep	r-w6-tenure	Archive collection accepts only authenticated owner-stream sources at the current epoch	design	active
+verification/tla/OwnerArchiveSources.tla	-	tla	keep	r-w6-tenure	Archive collection accepts only authenticated owner-stream sources at the current epoch	design	active
+verification/tla/OwnerArchiveSourcesAllowEpoch.cfg	-	tla	keep	r-w6-tenure	Archive collection accepts only authenticated owner-stream sources at the current epoch — AllowEpoch (ArchiveHasNoWriterEpoch)	design	active
+verification/tla/OwnerArchiveSourcesAllowForeignCell.cfg	-	tla	keep	r-w6-tenure	Archive collection accepts only authenticated owner-stream sources at the current epoch — AllowForeignCell (EventsStayInScope)	design	active
+verification/tla/OwnerArchiveSourcesAllowOwedMark.cfg	-	tla	keep	r-w6-tenure	Archive collection accepts only authenticated owner-stream sources at the current epoch — AllowOwedMark (OwnerCutIsProven)	design	active
+verification/tla/OwnerArchiveSourcesAllowWriterSource.cfg	-	tla	keep	r-w6-tenure	Archive collection accepts only authenticated owner-stream sources at the current epoch — AllowWriterSource (ArchiveUsesSealedSource)	design	active
+verification/tla/OwnerPageHandoffWrongOpen.cfg	-	tla	keep	r-w6-tenure	Owner-page handoff uses the authenticated opening — WrongOpen (OpenNamesOneOwner)	design	active
+verification/tla/ScopeMailCutover.cfg	-	tla	keep	eg-multi-holder	Due mail cutover settles against the current owner stream and wakes Home	design	active
+verification/tla/ScopeMailCutover.tla	-	tla	keep	eg-multi-holder	Due mail cutover settles against the current owner stream and wakes Home	design	active
+verification/tla/ScopeMailCutoverAllowStaleStream.cfg	-	tla	keep	eg-multi-holder	Due mail cutover settles against the current owner stream and wakes Home — AllowStaleStream (SettlementUsesCurrentOwner)	design	active
+verification/tla/ScopeMailCutoverSkipBadKey.cfg	-	tla	keep	eg-multi-holder	Due mail cutover settles against the current owner stream and wakes Home — SkipBadKey (MalformedFailsClosed)	design	active
+verification/tla/ScopeMailCutoverStartWithLegacy.cfg	-	tla	keep	eg-multi-holder	Due mail cutover settles against the current owner stream and wakes Home — StartWithLegacy (RunningExcludesLegacy)	design	active
+verification/tla/ScopeMailCutoverWakeOwner.cfg	-	tla	keep	eg-multi-holder	Due mail cutover settles against the current owner stream and wakes Home — WakeOwner (WakeUsesHome)	design	active
+verification/tla/ScopedEraseJoinedWrites.cfg	-	tla	keep	r-w7-erase	Scoped erase settles joined writes once with the erase append	design	active
+verification/tla/ScopedEraseJoinedWrites.tla	-	tla	keep	r-w7-erase	Scoped erase settles joined writes once with the erase append	design	active
+verification/tla/ScopedEraseJoinedWritesDropJoined.cfg	-	tla	keep	r-w7-erase	Scoped erase settles joined writes once with the erase append — DropJoined (JoinedSettledExactlyOnce)	design	active
+verification/tla/ScopedEraseJoinedWritesRepeatJoined.cfg	-	tla	keep	r-w7-erase	Scoped erase settles joined writes once with the erase append — RepeatJoined (JoinedSettledExactlyOnce)	design	active
+verification/tla/ScopedEraseJoinedWritesSeparateAppend.cfg	-	tla	keep	r-w7-erase	Scoped erase settles joined writes once with the erase append — SeparateAppend (FramedBatchContiguous)	design	active
+verification/tla/ScopedEraseWriterYield.cfg	-	tla	keep	r-w7-erase	A scoped erase writer yields after settling the joined sequence	design	active
+verification/tla/ScopedEraseWriterYield.tla	-	tla	keep	r-w7-erase	A scoped erase writer yields after settling the joined sequence	design	active
+verification/tla/ScopedEraseWriterYieldExactSequence.cfg	-	tla	keep	r-w7-erase	A scoped erase writer yields after settling the joined sequence — ExactSequence (CancelReleasesReservation)	design	active
+verification/tla/ScopedEraseWriterYieldHoldWriter.cfg	-	tla	keep	r-w7-erase	A scoped erase writer yields after settling the joined sequence — HoldWriter (ParkYieldsWriter)	design	active
+verification/tla/ScopedEraseWriterYieldIgnoreJoiner.cfg	-	tla	keep	r-w7-erase	A scoped erase writer yields after settling the joined sequence — IgnoreJoiner (RemainingCallerKeepsRun)	design	active
+verification/tla/ScopedEraseWriterYieldKeepTicket.cfg	-	tla	keep	r-w7-erase	A scoped erase writer yields after settling the joined sequence — KeepTicket (CancelReleasesReservation)	design	active
+verification/tla/ScopedXactCutoverDebt.cfg	-	tla	keep	r-shard-xact	Scoped Xact recovery accounts for the complete suffix beyond its checkpoint	design	active
+verification/tla/ScopedXactCutoverDebt.tla	-	tla	keep	r-shard-xact	Scoped Xact recovery accounts for the complete suffix beyond its checkpoint	design	active
+verification/tla/ScopedXactCutoverDebtIgnoreCheckpoint.cfg	-	tla	keep	r-shard-xact	Scoped Xact recovery accounts for the complete suffix beyond its checkpoint — IgnoreCheckpoint (NoUnresolvedScopedDebt)	design	active
+verification/tla/ScopedXactCutoverDebtIgnoreSuffix.cfg	-	tla	keep	r-shard-xact	Scoped Xact recovery accounts for the complete suffix beyond its checkpoint — IgnoreSuffix (NoUnresolvedScopedDebt)	design	active
+verification/tla/ScopedXactCutoverDebtReplayCovered.cfg	-	tla	keep	r-shard-xact	Scoped Xact recovery accounts for the complete suffix beyond its checkpoint — ReplayCovered (NoResurrectedScopedDebt)	design	active
+verification/tla/ScopedXactCutoverDebtSkipMissingSuffix.cfg	-	tla	keep	r-shard-xact	Scoped Xact recovery accounts for the complete suffix beyond its checkpoint — SkipMissingSuffix (CutoverRequiresCoveredSuffix)	design	active
+verification/tla/ShardEraseRunJoin.cfg	-	tla	keep	r-w7-erase	A scoped erase joins the authorized run without starting a second run	design	active
+verification/tla/ShardEraseRunJoin.tla	-	tla	keep	r-w7-erase	A scoped erase joins the authorized run without starting a second run	design	active
+verification/tla/ShardEraseRunJoinIgnoreAuthority.cfg	-	tla	keep	r-w7-erase	A scoped erase joins the authorized run without starting a second run — IgnoreAuthority (AuthorizedReplay)	design	active
+verification/tla/ShardEraseRunJoinSecondRun.cfg	-	tla	keep	r-w7-erase	A scoped erase joins the authorized run without starting a second run — SecondRun (OneLiveRun)	design	active
+verification/tla/ShardEraseTurnFIFOIgnoreVoid.cfg	-	tla	keep	r-shard-placement	Surviving erase turn budget, drain exclusion and granted-turn ordering — IgnoreVoid (TurnBudgetSurvivesPark)	design	active
+verification/tla/ShardScopedEraseGrant.cfg	-	tla	keep	r-w7-erase	A scoped erase grant requires surviving hold, age and copy evidence	design	active
+verification/tla/ShardScopedEraseGrant.tla	-	tla	keep	r-w7-erase	A scoped erase grant requires surviving hold, age and copy evidence	design	active
+verification/tla/ShardScopedEraseGrantEarlyHold.cfg	-	tla	keep	r-w7-erase	A scoped erase grant requires surviving hold, age and copy evidence — EarlyHold (DurableBeforeHold)	design	active
+verification/tla/ShardScopedEraseGrantFreezeBeforeTurn.cfg	-	tla	keep	r-w7-erase	A scoped erase grant requires surviving hold, age and copy evidence — FreezeBeforeTurn (TurnBeforeFreeze)	design	active
+verification/tla/ShardScopedEraseGrantRefuseUnknown.cfg	-	tla	keep	r-w7-erase	A scoped erase grant requires surviving hold, age and copy evidence — RefuseUnknown (UnknownTicketReasks)	design	active
+verification/tla/ShardScopedEraseGrantSkipAge.cfg	-	tla	keep	r-w7-erase	A scoped erase grant requires surviving hold, age and copy evidence — SkipAge (YoungCompleteFreezeBeforeAllocation)	design	active
+verification/tla/ShardScopedEraseGrantSkipCopy.cfg	-	tla	keep	r-w7-erase	A scoped erase grant requires surviving hold, age and copy evidence — SkipCopy (YoungCompleteFreezeBeforeAllocation)	design	active
+verification/tla/XactAuthenticatedDecisionSlot.cfg	-	tla	keep	r-shard-xact	Xact decision reads bind the authenticated stream, epoch and slot	design	active
+verification/tla/XactAuthenticatedDecisionSlot.tla	-	tla	keep	r-shard-xact	Xact decision reads bind the authenticated stream, epoch and slot	design	active
+verification/tla/XactAuthenticatedDecisionSlotIgnoreTrim.cfg	-	tla	keep	r-shard-xact	Xact decision reads bind the authenticated stream, epoch and slot — IgnoreTrim (SlotTruncationIsNotAbsence)	design	active
+verification/tla/XactAuthenticatedDecisionSlotUseOtherEpoch.cfg	-	tla	keep	r-shard-xact	Xact decision reads bind the authenticated stream, epoch and slot — UseOtherEpoch (SlotOpeningAuthenticatesCoordinator)	design	active
+verification/tla/XactAuthenticatedDecisionSlotUseOtherStream.cfg	-	tla	keep	r-shard-xact	Xact decision reads bind the authenticated stream, epoch and slot — UseOtherStream (SlotOpeningAuthenticatesCoordinator)	design	active
+verification/tla/XactCondemnedSlots.cfg	-	tla	keep	r-shard-xact	Condemned slots settle before release or undo and preserve kept decisions	design	active
+verification/tla/XactCondemnedSlots.tla	-	tla	keep	r-shard-xact	Condemned slots settle before release or undo and preserve kept decisions	design	active
+verification/tla/XactCondemnedSlotsReadBeforeUndo.cfg	-	tla	keep	r-shard-xact	Condemned slots settle before release or undo and preserve kept decisions — ReadBeforeUndo (KeepHeldReadGate)	design	active
+verification/tla/XactCondemnedSlotsReleaseInFlight.cfg	-	tla	keep	r-shard-xact	Condemned slots settle before release or undo and preserve kept decisions — ReleaseInFlight (NoReleaseWhileAppending)	design	active
+verification/tla/XactCondemnedSlotsReleaseKept.cfg	-	tla	keep	r-shard-xact	Condemned slots settle before release or undo and preserve kept decisions — ReleaseKept (KeepThroughCut)	design	active
+verification/tla/XactCondemnedSlotsVoidCondemned.cfg	-	tla	keep	r-shard-xact	Condemned slots settle before release or undo and preserve kept decisions — VoidCondemned (NoVoidForCondemned)	design	active
+verification/tla/XactCoordinatorEvidenceUseLastHop.cfg	-	tla	keep	r-shard-xact	X7′ passive coordinator evidence — UseLastHop (FirstHopOwnsEvidence)	design	active
+verification/tla/XactCutoverDebtIgnoreIncompletePrefix.cfg	-	tla	keep	r-shard-xact	X.20 Xact cutover debt — IgnoreIncompletePrefix (CutoverRequiresInstalledPrefix)	design	active
+verification/tla/XactCutoverDebtSkipAdopted.cfg	-	tla	keep	r-shard-xact	X.20 Xact cutover debt — SkipAdopted (NoAdoptedLegacyCutover)	design	active
+verification/tla/XactCutoverDebtTrustLegacyProjection.cfg	-	tla	keep	r-shard-xact	X.20 Xact cutover debt — TrustLegacyProjection (CutoverRequiresCheckpointDebtOpening)	design	active
+verification/tla/XactCutoverFloor.cfg	-	tla	keep	r-shard-xact	Cutover roots authorize the raised history floor subject to pins	design	active
+verification/tla/XactCutoverFloor.tla	-	tla	keep	r-shard-xact	Cutover roots authorize the raised history floor subject to pins	design	active
+verification/tla/XactCutoverFloorDPrimeBeforeRoots.cfg	-	tla	keep	r-shard-xact	Cutover roots authorize the raised history floor subject to pins — DPrimeBeforeRoots	design	active
+verification/tla/XactCutoverFloorDPrimeForeignRoot.cfg	-	tla	keep	r-shard-xact	Cutover roots authorize the raised history floor subject to pins — DPrimeForeignRoot	design	active
+verification/tla/XactCutoverFloorIgnoreFloor.cfg	-	tla	keep	r-shard-xact	Cutover roots authorize the raised history floor subject to pins — IgnoreFloor	design	active
+verification/tla/XactCutoverFloorIgnorePin.cfg	-	tla	keep	r-shard-xact	Cutover roots authorize the raised history floor subject to pins — IgnorePin	design	active
+verification/tla/XactCutoverFloorIgnoreRoots.cfg	-	tla	keep	r-shard-xact	Cutover roots authorize the raised history floor subject to pins — IgnoreRoots	design	active
+verification/tla/XactCutoverFloorRaiseBeforeRoots.cfg	-	tla	keep	r-shard-xact	Cutover roots authorize the raised history floor subject to pins — RaiseBeforeRoots	design	active
+verification/tla/XactCutoverFloorReadBelowMinimum.cfg	-	tla	keep	r-shard-xact	Cutover roots authorize the raised history floor subject to pins — ReadBelowMinimum	design	active
+verification/tla/XactCutoverMarker.cfg	-	tla	keep	r-shard-xact	The Xact cutover marker follows prepare and authenticates Home time and coordinate	design	active
+verification/tla/XactCutoverMarker.tla	-	tla	keep	r-shard-xact	The Xact cutover marker follows prepare and authenticates Home time and coordinate	design	active
+verification/tla/XactCutoverMarkerBeforePrepare.cfg	-	tla	keep	r-shard-xact	The Xact cutover marker follows prepare and authenticates Home time and coordinate — BeforePrepare	design	active
+verification/tla/XactCutoverMarkerFromControl.cfg	-	tla	keep	r-shard-xact	The Xact cutover marker follows prepare and authenticates Home time and coordinate — FromControl	design	active
+verification/tla/XactCutoverMarkerIgnoreTime.cfg	-	tla	keep	r-shard-xact	The Xact cutover marker follows prepare and authenticates Home time and coordinate — IgnoreTime	design	active
+verification/tla/XactCutoverMarkerMoveMarker.cfg	-	tla	keep	r-shard-xact	The Xact cutover marker follows prepare and authenticates Home time and coordinate — MoveMarker	design	active
+verification/tla/XactCutoverOpen.cfg	-	tla	keep	r-shard-xact	Writer opening scans and establishes Xact cutover before admission	design	active
+verification/tla/XactCutoverOpen.tla	-	tla	keep	r-shard-xact	Writer opening scans and establishes Xact cutover before admission	design	active
+verification/tla/XactCutoverOpenRequireReaderMarker.cfg	-	tla	keep	r-shard-xact	Writer opening scans and establishes Xact cutover before admission — RequireReaderMarker (CleanReaderOpens)	design	active
+verification/tla/XactCutoverOpenSkipReadScan.cfg	-	tla	keep	r-shard-xact	Writer opening scans and establishes Xact cutover before admission — SkipReadScan (UnmarkedOpenScans)	design	active
+verification/tla/XactCutoverOpenWriteFromReader.cfg	-	tla	keep	r-shard-xact	Writer opening scans and establishes Xact cutover before admission — WriteFromReader (MarkerOnlyForWritable)	design	active
+verification/tla/XactCutoverRoster.cfg	-	tla	keep	r-shard-xact	Cutover covers the current placed roster of the same database	design	active
+verification/tla/XactCutoverRoster.tla	-	tla	keep	r-shard-xact	Cutover covers the current placed roster of the same database	design	active
+verification/tla/XactCutoverRosterAllowWrongDatabase.cfg	-	tla	keep	r-shard-xact	Cutover covers the current placed roster of the same database — AllowWrongDatabase (CurrentPrefixRequired)	design	active
+verification/tla/XactCutoverRosterSkipDisposedCurrent.cfg	-	tla	keep	r-shard-xact	Cutover covers the current placed roster of the same database — SkipDisposedCurrent (CurrentPrefixRequired)	design	active
+verification/tla/XactCutoverRosterSkipPlacedBeforeStream.cfg	-	tla	keep	r-shard-xact	Cutover covers the current placed roster of the same database — SkipPlacedBeforeStream (CurrentPrefixRequired)	design	active
+verification/tla/XactCutoverRosterSkipRetired.cfg	-	tla	keep	r-shard-xact	Cutover covers the current placed roster of the same database — SkipRetired (RetiredPrefixOrDisposal)	design	active
+verification/tla/XactFenceIntentReplay.cfg	-	tla	keep	r-shard-xact	A pending Xact fence intent survives replay	design	active
+verification/tla/XactFenceIntentReplay.tla	-	tla	keep	r-shard-xact	A pending Xact fence intent survives replay	design	active
+verification/tla/XactFenceIntentReplayForgetIntent.cfg	-	tla	keep	r-shard-xact	A pending Xact fence intent survives replay — ForgetIntent (OldEpochRegistrationBarred)	design	active
+verification/tla/XactFenceIntentReplayIgnoreIntent.cfg	-	tla	keep	r-shard-xact	A pending Xact fence intent survives replay — IgnoreIntent (OldEpochRegistrationBarred)	design	active
+verification/tla/XactFenceSealOrder.cfg	-	tla	keep	r-shard-xact	Xact drain excludes new registration and grants before the fence seals	design	active
+verification/tla/XactFenceSealOrder.tla	-	tla	keep	r-shard-xact	Xact drain excludes new registration and grants before the fence seals	design	active
+verification/tla/XactFenceSealOrderAllowOldGrant.cfg	-	tla	keep	r-shard-xact	Xact drain excludes new registration and grants before the fence seals — AllowOldGrant (BarsOldGrant)	design	active
+verification/tla/XactFenceSealOrderAllowOldRegistration.cfg	-	tla	keep	r-shard-xact	Xact drain excludes new registration and grants before the fence seals — AllowOldRegistration (BarsOldRegistration)	design	active
+verification/tla/XactFenceSealOrderSealFirst.cfg	-	tla	keep	r-shard-xact	Xact drain excludes new registration and grants before the fence seals — SealFirst (SealRequiresBarrier)	design	active
+verification/tla/XactFloorFixedPoint.cfg	-	tla	keep	r-shard-xact	The loss floor accounts for every unresolved Xact, undo and tied read	design	active
+verification/tla/XactFloorFixedPoint.tla	-	tla	keep	r-shard-xact	The loss floor accounts for every unresolved Xact, undo and tied read	design	active
+verification/tla/XactFloorFixedPointDisposeBeforeFloor.cfg	-	tla	keep	r-shard-xact	The loss floor accounts for every unresolved Xact, undo and tied read — DisposeBeforeFloor (KeepMergedUntilFloor)	design	active
+verification/tla/XactFloorFixedPointIgnoreMergedGiver.cfg	-	tla	keep	r-shard-xact	The loss floor accounts for every unresolved Xact, undo and tied read — IgnoreMergedGiver (FloorFixedPoint)	design	active
+verification/tla/XactFloorFixedPointIgnoreOpenXact.cfg	-	tla	keep	r-shard-xact	The loss floor accounts for every unresolved Xact, undo and tied read — IgnoreOpenXact (FloorBelowOpenXact)	design	active
+verification/tla/XactFloorFixedPointIgnoreTie.cfg	-	tla	keep	r-shard-xact	The loss floor accounts for every unresolved Xact, undo and tied read — IgnoreTie (FloorFixedPoint)	design	active
+verification/tla/XactFloorFixedPointIgnoreUndo.cfg	-	tla	keep	r-shard-xact	The loss floor accounts for every unresolved Xact, undo and tied read — IgnoreUndo (FloorFixedPoint)	design	active
+verification/tla/XactFloorFixedPointRefuseClamp.cfg	-	tla	keep	r-shard-xact	The loss floor accounts for every unresolved Xact, undo and tied read — RefuseClamp (ReceiptNamesBindingClamp)	design	active
+verification/tla/XactFloorFixedPointReportRequested.cfg	-	tla	keep	r-shard-xact	The loss floor accounts for every unresolved Xact, undo and tied read — ReportRequested (ReceiptNamesBindingClamp)	design	active
+verification/tla/XactHoldAdmission.cfg	-	tla	keep	r-shard-xact	A hold acknowledges only after Held and binds the live authority	design	active
+verification/tla/XactHoldAdmission.tla	-	tla	keep	r-shard-xact	A hold acknowledges only after Held and binds the live authority	design	active
+verification/tla/XactHoldAdmissionAckBeforeHeld.cfg	-	tla	keep	r-shard-xact	A hold acknowledges only after Held and binds the live authority — AckBeforeHeld (AckNeedsHeld)	design	active
+verification/tla/XactHoldAdmissionOldHomeAccepts.cfg	-	tla	keep	r-shard-xact	A hold acknowledges only after Held and binds the live authority — OldHomeAccepts (AckNeedsHeld)	design	active
+verification/tla/XactHoldAdmissionOldSeatAppends.cfg	-	tla	keep	r-shard-xact	A hold acknowledges only after Held and binds the live authority — OldSeatAppends (OnlyCurrentSeatAppends)	design	active
+verification/tla/XactHoldAdmissionReleaseStarted.cfg	-	tla	keep	r-shard-xact	A hold acknowledges only after Held and binds the live authority — ReleaseStarted (ReleaseNeedsUntouchedHold)	design	active
+verification/tla/XactHoldDead.cfg	-	tla	keep	r-shard-xact	A dead hold cannot be granted or accept a late append	design	active
+verification/tla/XactHoldDead.tla	-	tla	keep	r-shard-xact	A dead hold cannot be granted or accept a late append	design	active
+verification/tla/XactHoldDeadAcceptLate.cfg	-	tla	keep	r-shard-xact	A dead hold cannot be granted or accept a late append — AcceptLate (DeadNeverAcknowledged)	design	active
+verification/tla/XactHoldDeadGrantDeadCommit.cfg	-	tla	keep	r-shard-xact	A dead hold cannot be granted or accept a late append — GrantDeadCommit (CommitRequiresLiveAcknowledgement)	design	active
+verification/tla/XactHoldDeadKillAcknowledged.cfg	-	tla	keep	r-shard-xact	A dead hold cannot be granted or accept a late append — KillAcknowledged (DeadNeverAcknowledged)	design	active
+verification/tla/XactHolderSettlementTrimOnTerminalsAlone.cfg	-	tla	keep	r-shard-xact	X9-E and P-TRIM evidence — TrimOnTerminalsAlone (TrimRequiresDurableHomeSettlement)	design	active
+verification/tla/XactHomeTerminalBeforeFence.cfg	-	tla	keep	r-shard-xact	Home terminal settlement precedes its loss fence	design	active
+verification/tla/XactHomeTerminalBeforeFence.tla	-	tla	keep	r-shard-xact	Home terminal settlement precedes its loss fence	design	active
+verification/tla/XactHomeTerminalBeforeFenceFenceBeforeHomeTerminal.cfg	-	tla	keep	r-shard-xact	Home terminal settlement precedes its loss fence — FenceBeforeHomeTerminal (TerminalBeforePlace)	design	active
+verification/tla/XactHomeTerminalBeforeFenceIgnoreDecision.cfg	-	tla	keep	r-shard-xact	Home terminal settlement precedes its loss fence — IgnoreDecision (NoVoidOverDecision)	design	active
+verification/tla/XactHomeTerminalBeforeFenceVoidBeforeSeal.cfg	-	tla	keep	r-shard-xact	Home terminal settlement precedes its loss fence — VoidBeforeSeal (TerminalRequiresSeal)	design	active
+verification/tla/XactHomeTerminalBeforeFenceVoidFromTrim.cfg	-	tla	keep	r-shard-xact	Home terminal settlement precedes its loss fence — VoidFromTrim (NoVoidFromTrim)	design	active
+verification/tla/XactLossFloorBeforeSeal.cfg	-	tla	keep	r-shard-xact	Loss sealing follows survivor preflight and respects the fixed-point floor	design	active
+verification/tla/XactLossFloorBeforeSeal.tla	-	tla	keep	r-shard-xact	Loss sealing follows survivor preflight and respects the fixed-point floor	design	active
+verification/tla/XactLossFloorBeforeSealIgnoreOpenXact.cfg	-	tla	keep	r-shard-xact	Loss sealing follows survivor preflight and respects the fixed-point floor — IgnoreOpenXact (FloorBelowOpenXact)	design	active
+verification/tla/XactLossFloorBeforeSealReadBeforeBarrier.cfg	-	tla	keep	r-shard-xact	Loss sealing follows survivor preflight and respects the fixed-point floor — ReadBeforeBarrier (PreflightRequiresBarrier)	design	active
+verification/tla/XactLossFloorBeforeSealReadBeforeSurvivor.cfg	-	tla	keep	r-shard-xact	Loss sealing follows survivor preflight and respects the fixed-point floor — ReadBeforeSurvivor	design	active
+verification/tla/XactLossFloorBeforeSealSealBeforePreflight.cfg	-	tla	keep	r-shard-xact	Loss sealing follows survivor preflight and respects the fixed-point floor — SealBeforePreflight (SealRequiresPreflight)	design	active
+verification/tla/XactLossFloorBeforeSealSkipFixedPoint.cfg	-	tla	keep	r-shard-xact	Loss sealing follows survivor preflight and respects the fixed-point floor — SkipFixedPoint (FloorFixedPoint)	design	active
+verification/tla/XactLossFloorBeforeSealSkipFloor.cfg	-	tla	keep	r-shard-xact	Loss sealing follows survivor preflight and respects the fixed-point floor — SkipFloor (SealRespectsHistoryFloor)	design	active
+verification/tla/XactLossFloorBeforeSealSkipJoinedTime.cfg	-	tla	keep	r-shard-xact	Loss sealing follows survivor preflight and respects the fixed-point floor — SkipJoinedTime (SealRespectsJoinedTime)	design	active
+verification/tla/XactLossOrder.cfg	-	tla	keep	r-shard-xact	Loss ordering settles the surviving participants before marking the lost one	design	active
+verification/tla/XactLossOrder.tla	-	tla	keep	r-shard-xact	Loss ordering settles the surviving participants before marking the lost one	design	active
+verification/tla/XactLossOrderMarkBeforeRest.cfg	-	tla	keep	r-shard-xact	Loss ordering settles the surviving participants before marking the lost one — MarkBeforeRest (ParkMarkAfterSettlement)	design	active
+verification/tla/XactLossOrderRestBeforeSettle.cfg	-	tla	keep	r-shard-xact	Loss ordering settles the surviving participants before marking the lost one — RestBeforeSettle (RestNeverAwaitsSettlement)	design	active
+verification/tla/XactPlacementDrain.cfg	-	tla	keep	r-shard-xact	Xact placement drains before allocating and releases its turn	design	active
+verification/tla/XactPlacementDrain.tla	-	tla	keep	r-shard-xact	Xact placement drains before allocating and releases its turn	design	active
+verification/tla/XactPlacementDrainAllocateBeforeDrain.cfg	-	tla	keep	r-shard-xact	Xact placement drains before allocating and releases its turn — AllocateBeforeDrain (NoVersionBeforeDrain)	design	active
+verification/tla/XactPlacementDrainKeepTicket.cfg	-	tla	keep	r-shard-xact	Xact placement drains before allocating and releases its turn — KeepTicket (NoLeakedTicket)	design	active
+verification/tla/XactPlacementDrainWaitWithoutBound.cfg	-	tla	keep	r-shard-xact	Xact placement drains before allocating and releases its turn — WaitWithoutBound (DrainYields)	design	active
+verification/tla/XactTakeGate.cfg	-	tla	keep	r-shard-xact	Xact Take requires holder authority	design	active
+verification/tla/XactTakeGate.tla	-	tla	keep	r-shard-xact	Xact Take requires holder authority	design	active
+verification/tla/XactTakeGateIgnoreHolder.cfg	-	tla	keep	r-shard-xact	Xact Take requires holder authority — IgnoreHolder (TakeExcludesArmedParties)	design	active
+verification/tla/XactTakeLayoutCoordinatorEpochForHolder.cfg	-	tla	keep	r-shard-xact	Only participants holding the transaction have ordered slots and Take is contiguous — CoordinatorEpochForHolder (HolderSlotsBelongToTheirSeats)	design	active
+verification/tla/XactTerminalHeader.cfg	-	tla	keep	r-shard-xact	The terminal record authenticates its owner stream, coordinate and time	design	active
+verification/tla/XactTerminalHeader.tla	-	tla	keep	r-shard-xact	The terminal record authenticates its owner stream, coordinate and time	design	active
+verification/tla/XactTerminalHeaderAllowControl.cfg	-	tla	keep	r-shard-xact	The terminal record authenticates its owner stream, coordinate and time — AllowControl (ReservedTimeRequiresPlacedHolderData)	design	active
+verification/tla/XactTerminalHeaderAllowEarly.cfg	-	tla	keep	r-shard-xact	The terminal record authenticates its owner stream, coordinate and time — AllowEarly (TimedTerminalFollowsDecision)	design	active
+verification/tla/XactTerminalHeaderForgetTime.cfg	-	tla	keep	r-shard-xact	The terminal record authenticates its owner stream, coordinate and time — ForgetTime (ReservedTimeRequiresPlacedHolderData)	design	active
+verification/tla/XactTerminalReopen.cfg	-	tla	keep	r-shard-xact	Reopening an Xact terminal preserves its authenticated slot and time	design	active
+verification/tla/XactTerminalReopen.tla	-	tla	keep	r-shard-xact	Reopening an Xact terminal preserves its authenticated slot and time	design	active
+verification/tla/XactTerminalReopenAcceptMissingTime.cfg	-	tla	keep	r-shard-xact	Reopening an Xact terminal preserves its authenticated slot and time — AcceptMissingTime (HeldNeedsOriginalTerminalTime)	design	active
+verification/tla/XactTerminalReopenForgetTime.cfg	-	tla	keep	r-shard-xact	Reopening an Xact terminal preserves its authenticated slot and time — ForgetTime (SameEpochReusesTheTimedTerminal)	design	active
+verification/tla/XactTerminalReopenFreshSlot.cfg	-	tla	keep	r-shard-xact	Reopening an Xact terminal preserves its authenticated slot and time — FreshSlot (SameEpochReusesTheTimedTerminal)	design	active
