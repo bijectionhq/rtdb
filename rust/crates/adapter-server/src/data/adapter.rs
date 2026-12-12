@@ -2268,7 +2268,6 @@ mod tests {
             };
             let (grant, _) = send(2, vec![grant], Vec::new()).await.unwrap();
             assert!(grant.basis.position() > before);
-            port.advanced(before, Some(before)).await.unwrap();
             let open = crate::data::decode::DecodedChangesOpen::try_from(&proto::ChangesOpen {
                 database_id: to_wire(DatabaseId(raw.database_id())), after: before,
                 event_pages: Some(proto::ChangePageOptions {
@@ -2277,6 +2276,10 @@ mod tests {
                 }),
                 ..Default::default()
             }).unwrap();
+            port.advanced(
+                FeedRead { interests: &interests, after: before, after_event: None, open: &open, witness_after: None, drain_through: None },
+                Some(before),
+            ).await.unwrap();
             let FeedPage::Read(RowChangeResponse::Page(progress), advances) = port.change_page(
                 FeedRead { interests: &interests, after: before, after_event: open.starting.event.as_ref(), open: &open, witness_after: None, drain_through: None },
             ).await.unwrap() else { panic!("expected witnessed progress"); };

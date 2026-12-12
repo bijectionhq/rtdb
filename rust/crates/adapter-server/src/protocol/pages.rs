@@ -574,7 +574,7 @@ mod tests {
     use std::sync::Mutex;
 
     use rtdb_typed::model::TableDef;
-    use rtdb_value::timestamp::Timestamp;
+    use rtdb_value::{time::Interval, timestamp::Timestamp};
 
     use super::*;
     use std::sync::Arc;
