@@ -5759,3 +5759,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: Before admitting retention, recover the original time and cut from the Held kept on the owner's installed prefix. Release only after the authenticated terminal folds and a committed terminal installs the matching pin.
 - maps-to: R87 §4 H-scope, X6′ and X.35.2, `successor-repins-hold`, `RecoveryPreservesCut`.
 - mutation-controls: trim before re-pinning, recover only from the coordinator, re-pin at the decision slot, accept a different cursor or an ambiguous terminal, omit the held specification.
+
+### R87 Z2/X22 take parking includes named guards
+
+- status: todo
+- files: `rust/crates/shard/src/multi/home/{grants,failover}.rs`, `verification/tla/XactTakeParking.tla`, `spec/shard.allium`.
+- obligation: A take naming a quiescing or resting guard defers before allocating versions and becomes retryable when that guard resumes. The guard remains outside the hold set and is unblocked by a grant gate that applies only to holders and the coordinator.
+- maps-to: R87 X.28 Z2, X22, `xact-take-parks-during-rest`, `GrantRequiresReadiness`.
+- mutation-controls: skip guard intake, treat a guard as subject to a holder's global gate.

@@ -5,7 +5,8 @@
       "note": "R87 X.28 Z2 and Z11",
       "require": {
         "A held writer gets the blocking Xact version before any new grant": "fn require_unheld[\\s\\S]*?if let Some\\(v\\) = self\\.xacts\\.held_behind\\(shard\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::HELD_BEHIND,[^\\n]*\\n\\s*\\.with_context\\(\"version\", v\\.0\\.into\\(\\)\\)\\);",
-        "A quiescing resting or gated holder parks before the take": "state\\.require_unheld\\(ask\\.shard\\)\\?;\\s*if let Some\\(blocked\\) = std::iter::once\\(ask\\.shard\\)\\.chain\\(participants\\.iter\\(\\)\\.copied\\(\\)\\)\\.find\\(\\|&shard\\| \\{\\s*state\\.armed\\.gates\\(shard\\) \\|\\| \\(shard != ask\\.shard && state\\.intake_closed\\(shard\\)\\)\\s*\\}\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::TAKE_DEFERRED,[\\s\\S]*?let taken = match self\\.take"
+        "A quiescing resting or gated holder parks before the take": "state\\.require_unheld\\(ask\\.shard\\)\\?;\\s*let blocked = std::iter::once\\(ask\\.shard\\)\\.chain\\(participants\\.iter\\(\\)\\.copied\\(\\)\\)\\.find\\(\\|&shard\\| \\{\\s*state\\.armed\\.gates\\(shard\\) \\|\\| \\(shard != ask\\.shard && state\\.intake_closed\\(shard\\)\\)\\s*\\}\\)[^;]+;\\s*if let Some\\(blocked\\) = blocked \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::TAKE_DEFERRED,[\\s\\S]*?let taken = match self\\.take",
+        "A named guard in quiescence or at rest defers the take without a hold": "\\}\\)\\.or_else\\(\\|\\| ask\\.guards\\.iter\\(\\)\\.copied\\(\\)\\.find\\(\\|&shard\\| state\\.intake_closed\\(shard\\)\\)\\);\\s*if let Some\\(blocked\\) = blocked \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::TAKE_DEFERRED,[\\s\\S]*?let taken = match self\\.take"
       }
     },
     {

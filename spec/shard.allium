@@ -2426,3 +2426,8 @@ entity PendingOwnerHistoryHold {
 -- A committed terminal carries the matching HistoryPin, including the same cursor for a cursor hold.
 -- MOVED (recovered-xact-hold): the authenticated recovery identity and terminal checks bind to the Held and HoldSpec pair.
 -- MOVED (scoped-history-hold-pin): fresh and recovered pins use the same floor checks.
+
+-- R87 Z2 and X22 defer a new take if a guard owner is quiescing or at rest.
+-- Resuming the guard wakes the deferred take.
+-- The guard still has no hold or Mark debt.
+-- MOVED (xact-take-parks-during-rest): the holder gate and the guard intake check both precede the version take.

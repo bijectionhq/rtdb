@@ -399,9 +399,10 @@ impl Home {
                     GlobalGate::Shard { uncommitted: state.armed.oldest_for(ask.shard) }
                 };
                 state.require_unheld(ask.shard)?;
-                if let Some(blocked) = std::iter::once(ask.shard).chain(participants.iter().copied()).find(|&shard| {
+                let blocked = std::iter::once(ask.shard).chain(participants.iter().copied()).find(|&shard| {
                     state.armed.gates(shard) || (shard != ask.shard && state.intake_closed(shard))
-                }) {
+                }).or_else(|| ask.guards.iter().copied().find(|&shard| state.intake_closed(shard)));
+                if let Some(blocked) = blocked {
                     return Err(Anomaly::from_code(crate::errors::TAKE_DEFERRED,
                         "An Xact owner is quiescing, resting or gated")
                         .with_context("shard", blocked.0.into()));

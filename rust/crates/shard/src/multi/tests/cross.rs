@@ -43,6 +43,39 @@ async fn r87_xact_take_parks_before_granting_a_quiescing_resting_or_gated_owner(
 }
 
 #[tokio::test]
+async fn r87_xact_take_parks_on_a_quiescing_or_resting_guard_without_holding_it() {
+    let database = Database::new();
+    database.home.place(vec![quarter(0x40)], PARTICIPANT, 1).await.unwrap();
+    let mut arm = ask(ShardId::HOME, HOME_EPOCH.0, HOME_EPOCH);
+    arm.asks[0].global = true;
+    let armed = database.home.grant(arm).await.unwrap().grants[0].version;
+    let request = XactAsk {
+        guards: BTreeSet::from([PARTICIPANT]),
+        vector_seen: 0, span: None, joined: Vec::new(),
+        shard: ShardId::HOME, epoch: HOME_EPOCH.0, home_epoch: HOME_EPOCH,
+        globals_through: Version(0), applied_through: Version(0),
+        ask: Ask { floor: Timestamp(1_000), time: TimeReq::Observed(1_000), window: rtdb_tx::time_window::TimeWindow::OPEN, global: false },
+        transaction: TRANSACTION, participants: BTreeSet::from([ShardId::HOME]), scoped: None,
+    };
+
+    let mut pushed = database.home.pushed();
+    database.home.quiesce_owner_intake(std::iter::once(PARTICIPANT));
+    for _ in 0..2 {
+        let deferred = database.home.grant_xact(request.clone()).await.unwrap_err();
+        assert_eq!(deferred.code, crate::errors::TAKE_DEFERRED);
+        assert_eq!(deferred.context.get("shard"), Some(&PARTICIPANT.0.into()));
+        database.home.rest_owner_intake(PARTICIPANT);
+    }
+
+    pushed.borrow_and_update();
+    database.home.resume_owner_intake(PARTICIPANT);
+    assert!(pushed.has_changed().unwrap());
+    let take = database.home.grant_xact(request).await.unwrap();
+    assert_eq!(take.grants[0].version, Version(armed.0 + 1));
+    assert!(database.home.loss_holder_debt().is_empty());
+}
+
+#[tokio::test]
 async fn x22_guard_can_take_a_later_version_without_owing_a_mark_entry() {
     let database = Database::new();
     let guard = ShardId(2);
