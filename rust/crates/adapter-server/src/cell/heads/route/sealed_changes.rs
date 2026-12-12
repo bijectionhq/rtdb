@@ -1,11 +1,10 @@
 use rtdb_value::labels::ReaderScope;
-use rtdb_cell::head_access::{OwnerArchive, SealedChangesError, SealedChangesReader, SealedDatabase};
+use rtdb_cell::head_access::{ArchiveOwnerCertificate, ArchiveOwnerCut, ArchiveOwnerProof, OwnerArchive, SealedChangesError, SealedChangesReader, SealedDatabase};
 use rtdb_database::feeds::{AdapterChanges, AdapterChangesRequest, LineClock, OwnerFeed, read_adapter_changes_from_floor, read_adapter_owner_changes,
     read_definition, read_sealed_registry_window};
 use rtdb_database::read_capture::CapturedHead;
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_history::certificate::{ReadKind, Selection};
-use rtdb_shard::{ArchiveOwnerCertificate, ArchiveOwnerCut};
 use rtdb_value::cell::CellRange;
 use rtdb_typed::interest::RegistryPin;
 use rtdb_typed::model::{Defined, TableName};
@@ -292,9 +291,9 @@ pub(super) async fn render_owner_page<A: Sync>(
             let edep_cover = head.owner_read_evidence().edep_at(Version(version))
                 .map_err(archive_refusal)?.as_ref().map(rtdb_adapter_api::evidence::edep::encode);
             let catalog = if live.is_some() { &head } else { archive.home() };
-            let cells = match &certificate {
-                ArchiveOwnerCertificate::SingleLog { .. } => (owner.cells != CellRange::ALL).then_some(owner.cells),
-                ArchiveOwnerCertificate::Placed(_) => Some(owner.cells),
+            let cells = match certificate.proof() {
+                ArchiveOwnerProof::SingleLog(_) => (owner.cells != CellRange::ALL).then_some(owner.cells),
+                ArchiveOwnerProof::Placed(_) => Some(owner.cells),
             };
             let source = OwnerChanges { archive, head: &head, catalog, owner: owner_id, cells, certificate: &certificate };
             let response = project_typed_changes(&source, database, TypedChangesRead {
@@ -310,10 +309,10 @@ pub(super) async fn render_owner_page<A: Sync>(
                     page.owner_complete_through = Some(proto::OwnerCompleteThrough {
                         owner: verified.owner, epoch: verified.epoch, version,
                         time_micros: verified.time.map(|time| time.0),
-                        certificate: Some(match &certificate {
-                            ArchiveOwnerCertificate::SingleLog { frame, .. } =>
+                        certificate: Some(match certificate.proof() {
+                            ArchiveOwnerProof::SingleLog(frame) =>
                                 rtdb_adapter_api::evidence::certificate::encode_single_log(version, frame, None),
-                            ArchiveOwnerCertificate::Placed(certificate) =>
+                            ArchiveOwnerProof::Placed(certificate) =>
                                 rtdb_adapter_api::evidence::certificate::encode(certificate),
                         }.map_err(archive_refusal)?),
                         time_witness: witness.as_ref().map(rtdb_adapter_api::evidence::certificate::encode_time_witness)
@@ -400,7 +399,7 @@ impl TypedChangeSource for OwnerChanges<'_> {
 }
 
 pub(super) fn archive_refusal(error: rtdb_value::error::Anomaly) -> Reason {
-    if error.code == rtdb_shard::CERTIFICATE_REQUIRED {
+    if rtdb_database::errors::needs_cut_certificate(&error) {
         Reason::Unavailable(Empty {})
     } else {
         refusal(&error)

@@ -47,6 +47,27 @@ pub trait FollowerHome: Send + Sync {
     fn port_of(&self, database: DatabaseId) -> Arc<dyn rtdb_shard::ShardPort>;
 }
 
+/// The Home operations a placed owner feed can request after admission.
+pub struct OwnerFeedHome(Arc<dyn FollowerHome>);
+
+/// Holds Home's backstop lease for the lifetime of an owner feed.
+pub struct OwnerFeedRegistration {
+    _registration: rtdb_shard::HomeRegistration,
+}
+
+impl OwnerFeedHome {
+    pub fn new(home: Arc<dyn FollowerHome>) -> Self { Self(home) }
+
+    pub async fn register(&self, database: DatabaseId) -> Result<OwnerFeedRegistration> {
+        let registration = rtdb_shard::HomeRegistration::open(self.0.port_of(database)).await?;
+        Ok(OwnerFeedRegistration { _registration: registration })
+    }
+
+    pub async fn request_mark(&self, database: DatabaseId, through: rtdb_value::coord::Version, principal: [u8; 32]) -> Result<()> {
+        self.0.port_of(database).mark(through, Some(principal)).await.map(|_| ())
+    }
+}
+
 pub struct PoolReads {
     cell: Cell,
     pool: Pool,

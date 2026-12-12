@@ -31230,7 +31230,7 @@ class ShellTests(unittest.TestCase):
             ("R96 an idle owner can advance time at the same certified cut", "if after == top && limit == top {", "if false {"),
             ("R96 an idle owner can advance time at the same certified cut", "else if cut == after && !partial {", "else if false {"),
             ("R96 a live placed owner feed keeps a Home registration",
-             "HomeRegistration::open(home.port_of(self.authority.database()))", "futures::future::pending()"),
+             "home.register(self.authority.database())", "futures::future::pending()"),
             ("R96 the live feed emits only a higher time at the same cut",
              "idle_owner_page_time(&page) > owner_time", "idle_owner_page_time(&page).is_some()"),
         ):

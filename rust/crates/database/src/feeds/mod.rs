@@ -14,3 +14,8 @@ pub use follower_read::MultiFollowerProgress;
 pub(crate) use adapter_read::{certificate_bindings, ScopedRegistry, capture_indexed_interest, read_strict_scan_at, read_typed_at, registry_definitions};
 pub(crate) use adapter_read::{SubjectPart, family_subject_rows};
 pub(crate) use adapter_changes::{read_adapter_keyed_changes, read_adapter_progress};
+
+/// Paces the next attempt to certify a placed change page.
+pub async fn wait_for_certificate_retry(clock: &dyn rtdb_effects::Monotonic) {
+    clock.sleep(rtdb_shard::MARK_BACKSTOP).await;
+}

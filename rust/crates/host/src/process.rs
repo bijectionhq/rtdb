@@ -276,6 +276,9 @@ struct NodeSettings {
     /// The head registers of the cell's pools (SPEC r4 §5.2), through Logkeeper.
     logs: rtdb_cell::lifecycle::LifecycleLogs,
     heads: Arc<rtdb_adapter_server::cell::heads::route::NodeHeads>,
+    own_log: rtdb_log::PoolLog,
+    home_route: Arc<rtdb_cell::pool_reads::HomeRoute>,
+    follower_home: Option<Arc<dyn rtdb_cell::pool_reads::FollowerHome>>,
     /// The certificate's renewal standing, from `rtdb_identity::Renewal::standing`.
     standing: watch::Receiver<Standing>,
     /// Also opens the pool's storage domain (`databases::writer_databases`), once the serving node exists: its writers
@@ -530,11 +533,24 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders)
     if let Err(error) = logs.refresh_keepers().await {
         tracing::warn!(code = %error.code.name, "The keeper hints could not be read at startup; the node retries before placing a segment");
     }
-    let heads = rtdb_adapter_server::cell::heads::route::NodeHeads::new(rtdb_cell::head_access::HeadAccess::new(
-        registers.clone(), logs.clone(),
-        Some((rtdb_store::register::Pool::new(identity.scope().pool.to_string()), logs.pool_feed())),
-        rtdb_store::register::Cell::new(identity.scope().cell.to_string()),
+    let pool = rtdb_cell::peer::own_pool(&identity.scope())?;
+    let lifecycle_logs = logs.lifecycle_logs();
+    let own_log = lifecycle_logs.pools.of(&pool)?;
+    let home_route = Arc::new(rtdb_cell::pool_reads::HomeRoute::new(
+        pool.clone(), own_log.clone(), registers.control_records(), Arc::clone(effects.wall()),
     ));
+    // A follower reaches Home as an unseated member. Even a Never database can answer its idle Beacon request.
+    let dialer = rtdb_cell::peer::Dialer::new(network.clone(), identity.clone(), SHARD_DIAL_WITHIN, Arc::clone(effects.wall()))?;
+    let home: Arc<dyn rtdb_cell::pool_reads::FollowerHome> =
+        Arc::new(crate::shard_front::FollowerPorts::new(Arc::clone(&home_route), dialer));
+    let follower_home = (shard_home == ShardHome::Remote).then(|| Arc::clone(&home));
+    let access = rtdb_cell::head_access::HeadAccess::new(
+        registers.clone(), logs.clone(), Some((pool, logs.pool_feed())),
+        rtdb_store::register::Cell::new(identity.scope().cell.to_string()),
+    );
+    access.install_owner_time_home(home);
+    let owner_feed_home = follower_home.clone().map(rtdb_cell::pool_reads::OwnerFeedHome::new);
+    let heads = rtdb_adapter_server::cell::heads::route::NodeHeads::new(access, owner_feed_home);
     configuration = configuration.with_adapter_heads(Arc::clone(&heads));
     configuration.trust_roots = Some(heads.clone());
     let pool_limits = rtdb_cell::pool_envelope::PoolLimits {
@@ -545,7 +561,7 @@ pub(crate) async fn start_node(sections: NodeSections, providers: NodeProviders)
     };
     let follower_read_target = follower_read_target.unwrap_or(std::num::NonZeroU32::new(200).unwrap());
     let settings = NodeSettings {
-        effects, network, identity, registers, logs: logs.lifecycle_logs(), heads, standing, configuration, allocation_limit_bytes, memory,
+        effects, network, identity, registers, logs: lifecycle_logs, heads, own_log, home_route, follower_home, standing, configuration, allocation_limit_bytes, memory,
         peer, client, client_tls, advertise_host, peer_cache, cache_dir, local_compaction, agent, history_policy,
         pool_limits, pool_class, follower_read_target, shard_home,
     };
@@ -648,7 +664,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
         settings.configuration, settings.allocation_limit_bytes, memory, placed, session_state, effects.clone(), settings.network.clone(),
     )).await?;
     let opened = async {
-        let own_log = settings.logs.pools.of(&pool)?;
+        let own_log = &settings.own_log;
         let DomainMedia { storage, due_keys, session_state: _ } = domain;
         let node_id = rtdb_store::register::NodeId::new(settings.identity.node().to_string());
         let parent_roots = settings.logs.parent_roots.clone()
@@ -694,21 +710,9 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
         settings.heads.attach_footprint_inventory(rtdb_cell::head_access::FootprintInventory::new(opener.clone()));
         settings.heads.attach_fork_filter_reader(rtdb_cell::head_access::ForkFilterReader::new(pool.clone(), opener.clone()));
         let databases = rtdb_cell::databases::writer_databases(opener, collection, jobs, Arc::clone(&membership));
-        // SHARD-v2 ix-interface 2: this node's followed handles of a database with placed shards hold a port to its home, dialed as a
-        // pool member naming no shard. The same port can ask a never-placed Home for a committed idle Beacon.
-        let home_route = Arc::new(rtdb_cell::pool_reads::HomeRoute::new(
-            pool.clone(), own_log, settings.registers.control_records(), Arc::clone(effects.wall()),
-        ));
-        let dialer = rtdb_cell::peer::Dialer::new(settings.network.clone(), settings.identity.clone(), SHARD_DIAL_WITHIN, Arc::clone(effects.wall()))?;
-        let home: Arc<dyn rtdb_cell::pool_reads::FollowerHome> =
-            Arc::new(crate::shard_front::FollowerPorts::new(Arc::clone(&home_route), dialer));
-        settings.heads.access().install_owner_time_home(Arc::clone(&home));
-        let follower_home = shard_front.as_ref().map(|_| home);
-        if let Some(home) = &follower_home {
-            settings.heads.attach_owner_feed_home(Arc::clone(home));
-        }
+        let follower_home = settings.follower_home.clone();
         let seated = shard_front.as_ref().map(|_| rtdb_cell::shard_node::SeatedFollowers::new(
-            pool.clone(), home_route, databases.opener().clone(), settings.registers.control_records(), settings.heads.access().seat_view(),
+            pool.clone(), Arc::clone(&settings.home_route), databases.opener().clone(), settings.registers.control_records(), settings.heads.access().seat_view(),
             follower_home.clone(),
         ));
         settings.heads.attach_sealed_changes_reader(rtdb_cell::head_access::SealedChangesReader::new(

@@ -539,7 +539,7 @@ fn unread_heads() -> Arc<rtdb_adapter_server::cell::heads::route::NodeHeads> {
 
     rtdb_adapter_server::cell::heads::route::NodeHeads::new(rtdb_cell::head_access::HeadAccess::new(
         rtdb_cell::registers::Registers::in_memory(), Arc::new(NoPoolLogs), None, rtdb_store::register::Cell::new("cell"),
-    ))
+    ), None)
 }
 
 #[tokio::test]
@@ -577,7 +577,7 @@ async fn never_placed_changes_opens_an_owner_pass_and_reads_it_from_home() {
     records.create_named(&cell, db, &NamedRecord::new("tenant")).await.unwrap();
     records.claim_route(&cell, "tenant", &pool, db, true).await.unwrap();
     records.put_name(&pool, "tenant", None, &NameRecord::bound(db)).await.unwrap();
-    let heads = NodeHeads::new(HeadAccess::new(registers, Arc::new(OwnerLogs(writer.cell.logs().clone())), None, cell));
+    let heads = NodeHeads::new(HeadAccess::new(registers, Arc::new(OwnerLogs(writer.cell.logs().clone())), None, cell), None);
     let monotonic = rtdb_effects::system::monotonic();
     let roots = Arc::new(TrustRootFreshness::new(Arc::clone(&monotonic)));
     heads.attach_pool_watch("pool".into(), monotonic, rtdb_effects::system::wall(), roots);

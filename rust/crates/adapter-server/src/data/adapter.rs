@@ -1528,7 +1528,7 @@ fn index_coverage_cursor_advances_with_a_catalog_publication_at_the_same_commit(
 
 fn read_cut_refusal(database: DatabaseId, at: Option<u64>, error: &Anomaly) -> Reason {
     let cut = |position| proto::Cut { database_id: to_wire(database), position, time_micros: None };
-    if error.code == rtdb_shard::CERTIFICATE_REQUIRED {
+    if rtdb_database::errors::needs_cut_certificate(error) {
         let position = error.context.get("cut").and_then(|value| value.as_u64()).or(at);
         return Reason::CertificateRequired(proto::refusal::CertificateRequired { cut: position.map(cut) });
     }

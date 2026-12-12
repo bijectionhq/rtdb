@@ -135,7 +135,7 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
     }
     let heads = rtdb_adapter_server::cell::heads::route::NodeHeads::new(rtdb_cell::head_access::HeadAccess::new(
         registers.clone(), logs.clone(), Some((pool.clone(), logs.pool_feed())), cell.clone(),
-    ));
+    ), None);
     configuration = configuration.with_adapter_heads(Arc::clone(&heads));
     configuration.trust_roots = Some(heads.clone());
     // The storage domain is opened from the configuration as given, before the follower's own adjustments below.

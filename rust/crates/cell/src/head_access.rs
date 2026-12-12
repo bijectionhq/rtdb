@@ -10,7 +10,7 @@ use crate::records::{NameRecord, suspension::{Resume, Suspension}};
 use crate::registers::Registers;
 use rtdb_log::terminal_register::TerminalEvidence;
 use {rtdb_value::error::{Anomaly, Result}, rtdb_log::sealed_frame::SealedFrames};
-use rtdb_history::lineage::ForkFilterOpening;
+use rtdb_history::{certificate::{Certificate, SealedFrame, TimeWitness, VerifiedOwnerPage}, lineage::ForkFilterOpening};
 use rtdb_writer::DatabaseOpener;
 use uuid::Uuid;
 
@@ -161,6 +161,36 @@ impl SealedDatabase {
     }
 }
 
+/// A certified archive page, or the boundary that must be delivered on its own.
+pub enum ArchiveOwnerCut {
+    Page { certificate: ArchiveOwnerCertificate, owner: VerifiedOwnerPage, witness: Option<TimeWitness> },
+    Boundary(Certificate),
+    TenancyBoundary(Certificate),
+}
+
+/// The retained cut used to open an owner head and resolve its cursor time.
+pub struct ArchiveOwnerCertificate(rtdb_shard::ArchiveOwnerCertificate);
+
+pub enum ArchiveOwnerProof<'a> {
+    SingleLog(&'a SealedFrame),
+    Placed(&'a Certificate),
+}
+
+impl ArchiveOwnerCertificate {
+    pub fn version(&self) -> u64 { self.0.version() }
+
+    pub fn owner_database(&self, owner: rtdb_format::log_record::shard::ShardId) -> Option<Uuid> {
+        self.0.owner_database(owner)
+    }
+
+    pub fn proof(&self) -> ArchiveOwnerProof<'_> {
+        match &self.0 {
+            rtdb_shard::ArchiveOwnerCertificate::SingleLog { frame, .. } => ArchiveOwnerProof::SingleLog(frame),
+            rtdb_shard::ArchiveOwnerCertificate::Placed(certificate) => ArchiveOwnerProof::Placed(certificate),
+        }
+    }
+}
+
 /// A passively opened Home and the retained sealed streams used for an owner archive.
 pub struct OwnerArchive {
     home: CapturedHead,
@@ -204,8 +234,17 @@ impl OwnerArchive {
         &self, after: rtdb_value::coord::Version, through: rtdb_value::coord::Version,
         selection: &rtdb_history::certificate::Selection, hint: Option<rtdb_format::log_record::shard::ShardId>,
         tenancy: Option<rtdb_history::certificate::OwnerTenancy>, partial: bool,
-    ) -> Result<rtdb_shard::ArchiveOwnerCut> {
-        self.databases.certify_archive_owner_page(self.home.state(), self.applied, after, through, selection, hint, tenancy, partial).await
+    ) -> Result<ArchiveOwnerCut> {
+        let cut = self.databases.certify_archive_owner_page(
+            self.home.state(), self.applied, after, through, selection, hint, tenancy, partial,
+        ).await?;
+        Ok(match cut {
+            rtdb_shard::ArchiveOwnerCut::Page { certificate, owner, witness } => {
+                ArchiveOwnerCut::Page { certificate: ArchiveOwnerCertificate(certificate), owner, witness }
+            }
+            rtdb_shard::ArchiveOwnerCut::Boundary(certificate) => ArchiveOwnerCut::Boundary(certificate),
+            rtdb_shard::ArchiveOwnerCut::TenancyBoundary(certificate) => ArchiveOwnerCut::TenancyBoundary(certificate),
+        })
     }
 
     pub async fn certify_feed(
@@ -216,9 +255,9 @@ impl OwnerArchive {
     }
 
     pub async fn owner_head(
-        &self, cut: &rtdb_shard::ArchiveOwnerCertificate, owner: rtdb_format::log_record::shard::ShardId,
+        &self, cut: &ArchiveOwnerCertificate, owner: rtdb_format::log_record::shard::ShardId,
     ) -> Result<CapturedHead> {
-        let head = self.databases.archive_owner_head(&self.opener, self.home.state(), cut, owner).await?;
+        let head = self.databases.archive_owner_head(&self.opener, self.home.state(), &cut.0, owner).await?;
         Ok(self.admission.admit_owner(&CapturedHead::from(head)))
     }
 
@@ -237,10 +276,10 @@ impl OwnerArchive {
     }
 
     pub async fn cursor_time(
-        &self, cut: &rtdb_shard::ArchiveOwnerCertificate, owner: rtdb_format::log_record::shard::ShardId,
+        &self, cut: &ArchiveOwnerCertificate, owner: rtdb_format::log_record::shard::ShardId,
         through: rtdb_value::coord::Version,
     ) -> Result<Option<rtdb_value::timestamp::Timestamp>> {
-        match cut {
+        match &cut.0 {
             rtdb_shard::ArchiveOwnerCertificate::SingleLog { .. } =>
                 rtdb_fold_persisted::persisted::recorded_time(self.home.state(), &self.opener.buffers(), through).await,
             rtdb_shard::ArchiveOwnerCertificate::Placed(cut) =>

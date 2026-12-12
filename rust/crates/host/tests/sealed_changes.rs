@@ -349,7 +349,7 @@ async fn an_owner_seat_binds_the_pin_from_its_own_named_floor() {
 
 struct OwnerFixtureClock<'a> {
     archive: &'a rtdb_cell::head_access::OwnerArchive,
-    certificate: &'a rtdb_shard::ArchiveOwnerCertificate,
+    certificate: &'a rtdb_cell::head_access::ArchiveOwnerCertificate,
     seat: &'a rtdb_cell::head_access::LiveOwner,
     head: &'a rtdb_database::read_capture::CapturedHead,
 }
@@ -375,11 +375,11 @@ async fn owner_page_rows_equal_home_feed_rows_clipped_to_the_cells() {
     let table = table().table_ref();
     let oid = archive.home().state().snapshot().table_entry(&table).unwrap().oid;
     let selection = rtdb_history::certificate::Selection { tables: vec![oid], windows: vec![fixture.cells] };
-    let rtdb_shard::ArchiveOwnerCut::Page { certificate, .. } = archive.certify(
+    let rtdb_cell::head_access::ArchiveOwnerCut::Page { certificate, .. } = archive.certify(
         Version(fixture.after), Version(fixture.through), &selection, Some(seat.shard), None, false,
     ).await.unwrap() else { panic!("expected an owner page") };
     assert_eq!(certificate.version(), fixture.through);
-    let rtdb_shard::ArchiveOwnerCut::Page { certificate: partial, .. } = archive.certify(
+    let rtdb_cell::head_access::ArchiveOwnerCut::Page { certificate: partial, .. } = archive.certify(
         Version(fixture.owner_at), Version(fixture.through), &selection, Some(seat.shard), None, true,
     ).await.unwrap() else { panic!("expected partial owner commit") };
     assert_eq!(partial.version(), fixture.owner_at);
@@ -409,7 +409,8 @@ async fn owner_page_rows_equal_home_feed_rows_clipped_to_the_cells() {
 async fn an_idle_owner_advances_the_archives_witness_at_the_same_version() {
     use rtdb_adapter_api::evidence::certificate::verify_owner_change_page;
     use rtdb_history::certificate::{ClientState, Selection, TimeWitness};
-    use rtdb_shard::{ArchiveOwnerCut, WriterShards};
+    use rtdb_cell::head_access::ArchiveOwnerCut;
+    use rtdb_shard::WriterShards;
     use rtdb_value::coord::Version;
 
     let fixture = LiveOwnerFixture::new().await;
@@ -428,7 +429,7 @@ async fn an_idle_owner_advances_the_archives_witness_at_the_same_version() {
     let reads = fixture.writer.shard_reads().await.unwrap().unwrap();
     let _registration = reads.attach().await.unwrap();
 
-    let route = NodeHeads::new(fixture.access);
+    let route = NodeHeads::new(fixture.access, None);
     route.attach_sealed_changes_reader(fixture.reader);
     let authorized = route.bind(reader(&["orders"]).await, None);
     let mut request = sealed_request(fixture.database, version, Some(version), 10);
@@ -489,7 +490,7 @@ async fn never_placed_sealed_changes_certifies_home_from_the_retained_single_log
     let logs = Arc::new(CellLogs(cell.logs().clone()));
     cell.logs().set_time(125);
     seal_with_hold(&logs, &registers, "orders", db, Db(Uuid::from_u128(0x4e32)), None, Some(Timestamp(1_000))).await;
-    let route = NodeHeads::new(HeadAccess::new(registers, logs, None, Cell::new("cell")));
+    let route = NodeHeads::new(HeadAccess::new(registers, logs, None, Cell::new("cell")), None);
     route.attach_sealed_changes_reader(SealedChangesReader::new(Pool::new("pool"), cell.storage().clone()));
     let authorized = route.bind(reader(&["orders"]).await, None);
     let mut request = sealed_request(db, after, Some(through), 10);
@@ -570,7 +571,7 @@ async fn parked_owner_archive_certifies_the_giver_before_returning_its_merge_bou
     drop(writer);
 
     // The test node has the durable logs and storage but no writer or owner attachment.
-    let route = NodeHeads::new(HeadAccess::new(registers, Arc::new(CellLogs(cell.logs().clone())), None, Cell::new("cell")));
+    let route = NodeHeads::new(HeadAccess::new(registers, Arc::new(CellLogs(cell.logs().clone())), None, Cell::new("cell")), None);
     route.attach_sealed_changes_reader(SealedChangesReader::new(Pool::new("pool"), cell.storage().clone()));
     let authorized = route.bind(reader(&["orders"]).await, None);
     let request = |after| {
@@ -651,7 +652,7 @@ async fn sealed_changes_pages_exact_writes_within_hold_including_after_drop_and_
         Arc::clone(&logs) as Arc<dyn PoolLogs>,
         None,
         Cell::new("cell"),
-    ));
+    ), None);
     heads.attach_sealed_changes_reader(SealedChangesReader::new(Pool::new("pool"), cell.storage().clone()));
     let route = heads;
 
@@ -880,7 +881,7 @@ async fn family_erasure_gates_lagging_held_and_sealed_reads() {
         Arc::clone(&logs) as Arc<dyn PoolLogs>,
         None,
         Cell::new("cell"),
-    ));
+    ), None);
     heads.attach_sealed_changes_reader(SealedChangesReader::new(Pool::new("pool"), cell.storage().clone()));
     let route = heads;
 
@@ -1169,7 +1170,7 @@ use rtdb_fold_persisted::row_deadlines::{RowDeadlineIndex};
     }).await.unwrap();
 
     let route = || {
-        let heads = NodeHeads::new(HeadAccess::new(registers.clone(), logs.clone(), None, Cell::new("cell")));
+        let heads = NodeHeads::new(HeadAccess::new(registers.clone(), logs.clone(), None, Cell::new("cell")), None);
         heads.attach_pool_watch(
             pool.to_string(),
             Arc::clone(effects.monotonic()),
@@ -1250,7 +1251,7 @@ async fn sealed_changes_refuses_undone_after_and_through_positions() {
         Arc::clone(&logs) as Arc<dyn PoolLogs>,
         None,
         Cell::new("cell"),
-    ));
+    ), None);
     heads.attach_sealed_changes_reader(SealedChangesReader::new(Pool::new("pool"), cell.storage().clone()));
     let route = heads;
 
@@ -1348,7 +1349,7 @@ async fn a_split_parent_answers_typed_snapshot_reads_from_its_pinned_floor_withi
     let registers = Registers::in_memory();
     let logs = Arc::new(CellLogs(cell.logs().clone()));
     let pool = Pool::new("pool");
-    let route = NodeHeads::new(HeadAccess::new(registers.clone(), Arc::clone(&logs) as Arc<dyn PoolLogs>, None, Cell::new("cell")));
+    let route = NodeHeads::new(HeadAccess::new(registers.clone(), Arc::clone(&logs) as Arc<dyn PoolLogs>, None, Cell::new("cell")), None);
     route.attach_sealed_changes_reader(SealedChangesReader::new(pool.clone(), cell.storage().clone()));
 
     let db = Db(Uuid::from_u128(41));
@@ -1555,7 +1556,7 @@ async fn indexed_sealed_changes_stop_before_the_registry_commit_and_reopen_at_it
     });
     let registers = Registers::in_memory();
     let logs = Arc::new(CellLogs(cell.logs().clone()));
-    let route = NodeHeads::new(HeadAccess::new(registers.clone(), logs.clone(), None, Cell::new("cell")));
+    let route = NodeHeads::new(HeadAccess::new(registers.clone(), logs.clone(), None, Cell::new("cell")), None);
     route.attach_sealed_changes_reader(SealedChangesReader::new(Pool::new("pool"), cell.storage().clone()));
     let db = Db(Uuid::from_u128(61));
     let successor = Db(Uuid::from_u128(62));
@@ -1908,7 +1909,7 @@ async fn first_placement_junction_opens_the_live_home_predecessor_and_the_split_
     use rtdb_adapter_api::evidence::certificate;
     use rtdb_database::DatabaseHandle;
     use rtdb_history::{certificate::{ClientState, ReadKind, Selection}, mark_fold::{PlacementLeaf, UndoneLeaf}};
-    use rtdb_shard::ArchiveOwnerCut;
+    use rtdb_cell::head_access::ArchiveOwnerCut;
     use rtdb_value::{cell::CellRange, coord::Version};
 
     let fixture = LiveOwnerFixture::new().await;

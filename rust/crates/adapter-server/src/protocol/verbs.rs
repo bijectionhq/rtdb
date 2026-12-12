@@ -574,7 +574,7 @@ pub fn change_feed<P: ChangeFeedPort>(
                 () = port.lapse(witness_expiry.unwrap_or(WallTime::MAX)), if reading && !owed && witness_expiry.is_some() => Step::Read,
                 advanced = &mut collection_update, if reading && retained.is_some() => Step::RetainedFloorAdvanced(advanced),
                 () = std::future::ready(()), if reading && owed && !awaiting_certificate => Step::Read,
-                () = feed_clock.sleep(rtdb_shard::MARK_BACKSTOP), if reading && awaiting_certificate => Step::Read,
+                () = rtdb_database::feeds::wait_for_certificate_retry(feed_clock.as_ref()), if reading && awaiting_certificate => Step::Read,
                 raised = port.floor_raised(floor_seen), if floors.is_some() => Step::FloorRaised(raised),
                 advanced = port.advanced(position, witnessed), if reading && !owed => Step::Advanced(advanced),
             };

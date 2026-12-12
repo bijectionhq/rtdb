@@ -12,7 +12,7 @@ use rtdb_grpc::origin::RequestOrigin;
 use rtdb_auth::RightSet;
 use rtdb_history::history_pin::{CursorPinCommand, CursorPinGrant};
 use rtdb_index::witness::{PlaceCensusHold, WitnessEvidence};
-use rtdb_shard::HomeRegistration;
+use rtdb_cell::pool_reads::OwnerFeedRegistration;
 use rtdb_trust::capability::RootRef;
 use rtdb_typed::{
     changes::{WriterChangeCursor, lanes::Lane},
@@ -47,7 +47,7 @@ pub(crate) struct OwnerFeedPort {
     opener: Arc<Principal>,
     monotonic: Arc<dyn Monotonic>,
     wall: Arc<dyn WallClock>,
-    registration: tokio::sync::OnceCell<HomeRegistration>,
+    registration: tokio::sync::OnceCell<OwnerFeedRegistration>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -116,10 +116,6 @@ struct OwnerSnapshot {
 impl NodeHeads {
     pub(crate) fn supports_owner_feeds(&self) -> bool {
         self.pool_watch.get().is_some() && self.sealed_changes_reader.get().is_some()
-    }
-
-    pub fn attach_owner_feed_home(&self, home: Arc<dyn rtdb_cell::pool_reads::FollowerHome>) {
-        let _ = self.owner_feed_home.set(home);
     }
 
     async fn owner_authority(&self, principal: &Principal, database: DatabaseId, name: Option<&str>) -> Reply<OwnerAuthority> {
@@ -299,9 +295,9 @@ impl OwnerFeedPort {
         ).await;
         let certificate = match certificate {
             Ok(certificate) => certificate,
-            Err(error) if error.code == rtdb_shard::CERTIFICATE_REQUIRED => {
+            Err(error) if rtdb_database::errors::needs_cut_certificate(&error) => {
                 if snapshot.archive.home().shard_placement().mark_fold_state().placed_from() != 0
-                    && let Some(home) = self.heads.owner_feed_home.get()
+                    && let Some(home) = self.heads.owner_feed_home.as_ref()
                     && let Some((_, principal)) = read.interests.authorities().next()
                 {
                     let principal = principal.user_id().map_or_else(
@@ -310,7 +306,7 @@ impl OwnerFeedPort {
                     // A read already admitted at this owner can ask Home for a Mark via the follower port.
                     // A transient refusal leaves the cursor still and the driver polls again.
                     let through = target.min(snapshot.archive.home().cut().basis.version());
-                    let _ = home.port_of(self.authority.database()).mark(through, Some(principal)).await;
+                    let _ = home.request_mark(self.authority.database(), through, principal).await;
                 }
                 return Ok(FeedPage::Waiting);
             }
@@ -402,9 +398,9 @@ impl ChangeFeedPort for OwnerFeedPort {
         if !lapsed.is_empty() { return Ok(FeedPage::lapsed(lapsed)); }
         let snapshot = self.capture_for_time(read.after, read.open.through, read.after_event.is_some()).await?;
         if snapshot.archive.home().shard_placement().mark_fold_state().placed_from() > 0
-            && let Some(home) = self.heads.owner_feed_home.get()
+            && let Some(home) = self.heads.owner_feed_home.as_ref()
             && let Err(error) = self.registration.get_or_try_init(|| {
-                HomeRegistration::open(home.port_of(self.authority.database()))
+                home.register(self.authority.database())
             }).await
         {
             tracing::debug!(%error, "The owner feed could not register with Home");
@@ -418,7 +414,7 @@ impl ChangeFeedPort for OwnerFeedPort {
     }
 
     async fn advanced(&self, _: u64, _: Option<u64>) -> Reply<()> {
-        self.monotonic.sleep(rtdb_shard::MARK_BACKSTOP).await;
+        rtdb_database::feeds::wait_for_certificate_retry(self.monotonic.as_ref()).await;
         Ok(())
     }
 
