@@ -79,7 +79,8 @@ pub struct RestoredShards {
     pub undone: Option<(Version, Version, Vec<u32>)>,
     /// Every cause of the procedure, in the order it joined.
     pub causes: Vec<Cause>,
-    pub certificate: Option<Box<rtdb_history::certificate::Certificate>>,
+    /// The opening of the cut `C`, by the topology at `C` (SHARD decision 11.1).
+    pub certificate: Option<rtdb_history::certificate::CutOpening>,
 }
 
 /// What a restore in place goes to (SHARD-v2 R60 §4): a time of the line, keeping the undone head under a name or not, or an exact

@@ -5,7 +5,8 @@
         "rust/crates/shard/src/multi/sharded.rs"
       ],
       "require": {
-        "a placed restore or owner loss opens all owners in a Mark through its marker (R79 \u00a73.5, \u00a76)": "self\\.home\\.mark_reaching\\(after\\.max\\(cut\\)\\)\\.await\\?;[\\s\\S]*?ReadKind::Coverage[\\s\\S]*?restored\\.certificate = self\\.lifecycle_certificate\\(\\*cut, \\*marker\\)\\.await\\?;"
+        "a placed restore or owner loss opens all owners in a Mark through its marker (R79 \u00a73.5, \u00a76)": "self\\.home\\.mark_reaching\\(after\\.max\\(cut\\)\\)\\.await\\?;[\\s\\S]*?ReadKind::Coverage[\\s\\S]*?restored\\.certificate = Some\\(self\\.lifecycle_certificate\\(\\*cut, \\*marker\\)\\.await\\?\\);",
+        "a lifecycle cut before the first Place is certified with Home's own frame at it, never R79 (SHARD decision 11.1)": "if placed_from == 0 \\|\\| cut\\.0 < placed_from \\{\\s*let frame = self\\.own\\.certificate_frame\\(self\\.database, ShardId::HOME, cut, cut, None\\)\\.await\\?[\\s\\S]*?certificate::verify_single_log_owner_cut\\([\\s\\S]*?return Ok\\(CutOpening::SingleLog\\(Box::new\\(frame\\)\\)\\);\\s*\\}\\s*self\\.home\\.mark_reaching"
       }
     },
     {
@@ -22,7 +23,8 @@
       ],
       "require": {
         "the restore's Mark binds the cap version and the marker's home log position before changing incarnation (R79 \u00a76)": "incarnation\\.marker_position\\(\\) != marker_lsn[\\s\\S]*?Version\\(incarnation\\.cap_version\\) != cap_version[\\s\\S]*?Version\\(incarnation\\.marker_version\\) != marker_version[\\s\\S]*?next\\.history\\.incarnation_lsn = marker_lsn;\\s*let verified = verify\\(&certificate, database, cap_version\\.0, &coverage\\(\\), &ReadKind::Coverage, &mut next\\.history\\)\\?;\\s*\\*state = next;",
-        "the Cap and Mark delimit the version interval authenticated by the fold (R79 \u00a76)": "let cap_version = Version\\(cut\\.position\\);\\s*let marker_version = Version\\(undone\\.through\\);[\\s\\S]*?marker_version <= cap_version[\\s\\S]*?marker_version > Version\\(certificate\\.judge\\.fold\\.w\\)[\\s\\S]*?!certificate\\.undone\\.contains\\(&UndoneLeaf \\{ cap_version: cap_version\\.0, marker_version: marker_version\\.0 \\}\\)"
+        "the Cap and Mark delimit the version interval authenticated by the fold (R79 \u00a76)": "let cap_version = Version\\(cut\\.position\\);\\s*let marker_version = Version\\(undone\\.through\\);[\\s\\S]*?marker_version <= cap_version[\\s\\S]*?marker_version > Version\\(certificate\\.judge\\.fold\\.w\\)[\\s\\S]*?!certificate\\.undone\\.contains\\(&UndoneLeaf \\{ cap_version: cap_version\\.0, marker_version: marker_version\\.0 \\}\\)",
+        "a single-log restore opening is accepted only below the authenticated first Place (SHARD decision 11.1)": "if let Some\\(Opening::SingleLog\\(frame\\)\\) = &wire\\.opening \\{[\\s\\S]*?cut\\.position != undone\\.after[\\s\\S]*?state\\.history\\.require_single_log\\(cut\\.position\\)\\.map_err\\(Invalid::anomaly\\)\\?;[\\s\\S]*?core::verify_single_log_owner_cut\\(\\s*&frame, None, database, cut\\.position, &coverage\\(\\), &ReadKind::Coverage, &mut next\\.history,\\s*\\)"
       }
     },
     {

@@ -2265,6 +2265,9 @@ entity CheckedCutoverFloor {
 -- An owner page that starts before the first Place predecessor stays single-log and ends by that predecessor and Home's durable head.
 -- A Stream or Restored trail leaf before the first Place does not start a placed page.
 -- The single-log restore and retained-history admission rules still apply below the first Place.
+-- SHARD decision 11.1: a certified cut takes its opening from the topology at the cut. A restore in place to a cut below the
+-- first Place carries Home's own frame at that cut as its single-log opening, even after places exist, and never R79.
+-- The verifier accepts that opening only while the authenticated first Place, when known, is later than the cut.
 -- A reader at the predecessor receives only the dedicated adjacent first Place page before switching to placed owner scopes.
 -- Recovery boundary §2, MB1, MB4 and MB7.
 -- The first reader boundary is the authenticated first Place at P, immediately after the retained single-log Home frame at P minus one.

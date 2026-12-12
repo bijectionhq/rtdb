@@ -22,9 +22,10 @@ pub struct RestoreReceipt {
     /// Physical LSN of the committed home marker of a restore of shards.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub marker_home_lsn: Option<rtdb_value::coord::Lsn>,
-    /// The durable home Mark's certificate of the full retained cut.
+    /// The opening of the retained cut `C`, by the topology at `C` (SHARD decision 11.1): Home's frame at a cut before the
+    /// first Place, the durable home Mark's certificate of the full cut from it on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub certificate: Option<Box<rtdb_history::certificate::Certificate>>,
+    pub certificate: Option<rtdb_history::certificate::CutOpening>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

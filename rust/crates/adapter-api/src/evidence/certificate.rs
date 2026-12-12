@@ -289,6 +289,26 @@ pub fn verify_restore(
     let undone = required(&done.undone)?;
     let marker_lsn = done.marker_home_lsn.map(Lsn).filter(|marker| *marker > Lsn(0))
         .ok_or_else(|| Invalid::Incarnation.anomaly())?;
+    if let Some(Opening::SingleLog(frame)) = &wire.opening {
+        // SHARD decision 11.1: a cut before the first Place is Home's own frame at it, accepted only while the authenticated
+        // first Place, if any is known, is later than the cut.
+        if cut.database_id.as_ref() != database || wire.version != cut.position || cut.position != undone.after
+            || undone.through <= cut.position || marker_lsn < state.history.incarnation_lsn
+        {
+            return Err(Invalid::Incarnation.anomaly());
+        }
+        state.history.require_single_log(cut.position).map_err(Invalid::anomaly)?;
+        if wire.tenancy.is_some() {
+            return Err(Invalid::Malformed.anomaly());
+        }
+        let frame = decode_single_log(wire, frame, state.frames)?;
+        let mut next = state.clone();
+        let verified = core::verify_single_log_owner_cut(
+            &frame, None, database, cut.position, &coverage(), &ReadKind::Coverage, &mut next.history,
+        ).map_err(Invalid::anomaly)?;
+        *state = next;
+        return Ok(Some(verified));
+    }
     let certificate = state.require_extension()?.decode(wire)?;
     let incarnation = certificate.judge.fold.incarnation;
     let cap_version = Version(cut.position);
@@ -929,6 +949,15 @@ pub fn encode_single_log(version: u64, frame: &SealedFrame, tenancy: Option<&Ten
     })
 }
 
+/// Encodes a lifecycle receipt's opening of its cut at `version` (SHARD decision 11.1).
+pub fn encode_opening(version: u64, opening: &core::CutOpening) -> Result<proto::CutCertificate> {
+    match opening {
+        core::CutOpening::SingleLog(frame) => encode_single_log(version, frame, None),
+        core::CutOpening::CriticalPlaced(certificate) if certificate.version == version => encode(certificate),
+        core::CutOpening::CriticalPlaced(_) => Err(Invalid::Malformed.anomaly()),
+    }
+}
+
 /// Projects a writer's certificate to the authenticated wire fields.
 pub fn encode(certificate: &Certificate) -> Result<proto::CutCertificate> {
     use proto::owner_frame::Evidence;
@@ -1253,6 +1282,37 @@ mod tests {
         };
         assert_eq!(verify_restore(&reply, database, &mut state).unwrap_err().code, CERTIFICATE_INVALID);
         assert_eq!(state.history, before.history);
+    }
+
+    /// SHARD decision 11.1 (UNRUN): a single-log restore opening is refused once the authenticated first Place is at or below
+    /// its cut, before the frame is opened and without moving the client's state. The positive case, a pre-Place cut after a
+    /// Place, runs end to end in `host/tests/shard_lifecycle_guard.rs`.
+    #[test]
+    fn a_single_log_restore_opening_is_refused_at_or_after_the_first_place() {
+        let database = [1; 16];
+        let reply = |position: u64| crate::cell::v1::RestoreDone {
+            cut: Some(proto::Cut { database_id: Bytes::from_static(&[1; 16]), position, time_micros: Some(10) }),
+            undone: Some(crate::cell::v1::RestoreUndone { after: position, through: position + 3, owners: Vec::new() }),
+            marker_home_lsn: Some(15),
+            certificate: Some(proto::CutCertificate {
+                version: position,
+                opening: Some(Opening::SingleLog(proto::owner_frame::Sealed::default())),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        for position in [5, 9] {
+            let mut state = ClientState { history: HistoryState { placed_from: Some(5), ..HistoryState::default() }, ..ClientState::default() };
+            let before = state.clone();
+            let error = verify_restore(&reply(position), database, &mut state).unwrap_err();
+            assert_eq!(error.code, CERTIFICATE_INVALID);
+            assert!(error.message.as_deref().is_some_and(|message| message.contains("Downgrade")), "{error:?}");
+            assert_eq!(state.history, before.history);
+        }
+        // Below the first Place the opening passes the topology check and is judged as Home's frame, which this empty one is not.
+        let mut state = ClientState { history: HistoryState { placed_from: Some(5), ..HistoryState::default() }, ..ClientState::default() };
+        let error = verify_restore(&reply(4), database, &mut state).unwrap_err();
+        assert!(!error.message.as_deref().is_some_and(|message| message.contains("Downgrade")), "{error:?}");
     }
 
     #[test]

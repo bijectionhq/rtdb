@@ -264,6 +264,54 @@ async fn a_rewind_of_shards_to_a_version_names_it_and_the_marker_home_lsn() {
 
 }
 
+/// SHARD decision 11.1 (UNRUN; fixture guessed: the flushed definition's version stays retained below the first Place on the
+/// same awake writer): a rewind after the first Place to a cut before it certifies the cut with Home's own frame there, the
+/// single-log opening, which the client verifies while it knows the first Place is later, and refuses once it is not.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_rewind_across_the_first_place_certifies_its_pre_place_cut_with_homes_frame() {
+    use rtdb_adapter_api::{cell::v1 as cell_proto, data::v1 as proto, evidence::certificate};
+    use rtdb_history::certificate::CutOpening;
+
+    let clock = Arc::new(AtomicI64::new(100));
+    let (_cell, writer, _defined) = flushed(&clock).await;
+    let before_place = writer.applied_head().await.unwrap().cut().basis.version();
+    writer.start_shards_with(NonZeroU32::new(2).unwrap()).await.unwrap();
+    writer.split_shard(ShardId::HOME, ShardId(1), second_quarter()).await.unwrap();
+    let placed_from = writer.applied_head().await.unwrap().meta.shard_placement().mark_fold_state().placed_from();
+    assert!(placed_from > before_place.0, "the first Place follows the cut");
+
+    let restored = writer.restore_shards_to(before_place, [0; 32], None).await.expect("a rewind across the first Place runs in place");
+    let (cut, _) = restored.cut.expect("the receipt names the cut");
+    let (after, through, _) = restored.undone.clone().expect("the receipt names the undone interval");
+    assert_eq!((cut, after), (before_place, before_place));
+    let Some(CutOpening::SingleLog(frame)) = &restored.certificate else {
+        panic!("a pre-Place cut is certified with Home's frame, never R79: {:?}", restored.certificate)
+    };
+    assert_eq!(frame.open().unwrap().version, before_place.0);
+
+    let database = writer.database_id();
+    let opening = restored.certificate.as_ref().unwrap();
+    let done = cell_proto::RestoreDone {
+        cut: Some(proto::Cut { database_id: bytes::Bytes::copy_from_slice(&database), position: cut.0, time_micros: None }),
+        undone: Some(cell_proto::RestoreUndone { after: after.0, through: through.0, owners: Vec::new() }),
+        marker_home_lsn: restored.marker.map(|marker| marker.0),
+        certificate: Some(certificate::encode_opening(cut.0, opening).unwrap()),
+        ..Default::default()
+    };
+    let knows_place = |first: u64| {
+        let mut state = certificate::ClientState::default();
+        state.history.placed_from = Some(first);
+        state
+    };
+    let verified = certificate::verify_restore(&done, database, &mut knows_place(placed_from)).unwrap()
+        .expect("the single-log cut verifies");
+    assert_eq!(verified.version, before_place.0);
+
+    // Mutant "accept single_log for a cut at or after the first Place": a client that knows a Place at the cut refuses it.
+    let refused = certificate::verify_restore(&done, database, &mut knows_place(before_place.0)).unwrap_err();
+    assert_eq!(refused.code, certificate::CERTIFICATE_INVALID);
+}
+
 /// SHARD-v2 R60 §2 L1–L6, S4, S7, round 54 (UNRUN; fixture guessed: replacing the keepers leaves the shard database's segment
 /// without a quorum, which a declared loss requires, while home's writer reseats; the evidence names the replaced keepers): an owner
 /// declared lost while home survives restores the whole database in place to the loss's cut, its successor continues the shard

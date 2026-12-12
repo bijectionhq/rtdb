@@ -229,6 +229,10 @@ mod sealed_frame_serde {
             path: PlainCommitmentPath { index: frame.index, siblings: frame.siblings },
         })
     }
+
+    pub(super) fn deserialize_boxed<'de, D: Deserializer<'de>>(decoder: D) -> Result<Box<SealedFrame>, D::Error> {
+        deserialize(decoder).map(Box::new)
+    }
 }
 
 mod mark_fold_serde {
@@ -782,6 +786,19 @@ impl CertifiedVersionCut {
     pub fn incarnation_lsn(&self) -> HomeLsn {
         self.certificate.judge.fold.incarnation.marker_position()
     }
+}
+
+/// The opening a durable lifecycle receipt certifies its cut `C` with, chosen by the topology AT `C` (SHARD decision 11.1):
+/// Home's own frame at `C` while Home was the sole stream there, the R79 certificate from the first Place on.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum CutOpening {
+    /// `C` precedes the first Place: Home's frame at `C` under its Exact seal, judged as single-log evidence.
+    SingleLog(
+        #[serde(serialize_with = "sealed_frame_serde::serialize", deserialize_with = "sealed_frame_serde::deserialize_boxed")]
+        Box<SealedFrame>,
+    ),
+    /// `C` is at or after the first Place: the full placed certificate.
+    CriticalPlaced(Box<Certificate>),
 }
 
 /// The evidence a reply carries of its cut.

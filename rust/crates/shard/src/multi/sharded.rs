@@ -541,25 +541,35 @@ impl Sharded {
         }
     }
 
-    /// Authenticates a lifecycle cut over the full placement at the cut.
+    /// Authenticates a lifecycle cut by the topology AT the cut (SHARD decision 11.1): a cut before the first Place, where Home
+    /// was the sole stream, is Home's own frame at the cut, even when places exist now; a cut at or after it is the full placement.
     async fn lifecycle_certificate(
         &self, cut: Version, after: Version,
-    ) -> Result<Option<Box<rtdb_history::certificate::Certificate>>> {
+    ) -> Result<rtdb_history::certificate::CutOpening> {
+        use rtdb_history::certificate::{self, ClientState, CutOpening, ReadKind, Selection};
+        let selection = Selection { tables: Vec::new(), windows: vec![rtdb_value::cell::CellRange::ALL] };
         let placed_from = self.home.placement().mark_fold_state().placed_from();
-        if placed_from == 0 || cut.0 < placed_from { return Ok(None); }
+        if placed_from == 0 || cut.0 < placed_from {
+            let frame = self.own.certificate_frame(self.database, ShardId::HOME, cut, cut, None).await?
+                .ok_or_else(|| Anomaly::from_code(crate::errors::CERTIFICATE_REQUIRED, "Home's frame at the pre-Place cut is unavailable")
+                    .with_context("cut", cut.0.into()))?;
+            let incarnation = self.home.placement().mark_fold_state().incarnation().marker_position();
+            let mut client = ClientState { incarnation_lsn: incarnation, ..ClientState::default() };
+            certificate::verify_single_log_owner_cut(
+                &frame, None, *self.database.as_bytes(), cut.0, &selection, &ReadKind::Coverage, &mut client,
+            ).map_err(certificate::Invalid::anomaly)?;
+            return Ok(CutOpening::SingleLog(Box::new(frame)));
+        }
         self.home.mark_reaching(after.max(cut)).await?;
         let reads = self.reads();
-        let selection = rtdb_history::certificate::Selection {
-            tables: Vec::new(), windows: vec![rtdb_value::cell::CellRange::ALL],
-        };
         let incarnation = reads.placement.mark_fold_state().incarnation().marker_position();
-        reads.authenticated_cut(self.database, cut, &selection, &rtdb_history::certificate::ReadKind::Coverage, incarnation)
-            .await.map(Box::new).map(Some)
+        reads.authenticated_cut(self.database, cut, &selection, &ReadKind::Coverage, incarnation)
+            .await.map(Box::new).map(CutOpening::CriticalPlaced)
     }
 
     async fn certify_restore(&self, restored: &mut RestoredShards) -> Result<()> {
         if let Some((cut, marker, _)) = &restored.undone {
-            restored.certificate = self.lifecycle_certificate(*cut, *marker).await?;
+            restored.certificate = Some(self.lifecycle_certificate(*cut, *marker).await?);
         }
         Ok(())
     }

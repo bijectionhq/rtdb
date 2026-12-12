@@ -515,7 +515,11 @@ impl LifecycleApi {
                     owners: undone.owners.clone(),
                 });
                 let cause = receipt.cause.iter().map(restore_cause).collect();
-                let certificate = receipt.certificate.as_deref().map(rtdb_adapter_api::evidence::certificate::encode).transpose()?;
+                let certificate = match (&receipt.certificate, &cut) {
+                    (Some(opening), Some(cut)) => Some(rtdb_adapter_api::evidence::certificate::encode_opening(cut.position, opening)?),
+                    (None, _) => None,
+                    (Some(_), None) => return Err(Anomaly::from_code(crate::errors::RESTORE_RECEIPT, "A restore receipt certifies no cut")),
+                };
                 Done::Restored(proto::RestoreDone {
                     certificate,
                     restored,
