@@ -16,7 +16,7 @@
         "rust/crates/shard/src/multi/fork.rs"
       ],
       "require": {
-        "escrow folds only after the durable restore ends the pause (R87 §2.7.4)": "let bound = pending\\.commit\\(\\)\\.await\\?;[\\s\\S]*?recarry_reaction_custody\\(home, writers, recarried\\)\\.await\\?;\\s*(?://[^\\n]*\\s*)*home\\.leave_restoring\\(\\);\\s*for writer in writers\\.iter_mut\\(\\) \\{\\s*writer\\.fold_after_restore\\(\\)\\.await\\?;"
+        "escrow folds only after the durable restore ends the pause (R87 §2.7.4)": "let marker = pending\\.version\\(\\);\\s*claim\\(marker\\)\\.await\\?;\\s*let bound = pending\\.commit\\(\\)\\.await\\?;[\\s\\S]*?recarry_reaction_custody\\(home, writers, recarried, marker\\)\\.await\\?;\\s*(?://[^\\n]*\\s*)*home\\.leave_restoring\\(\\);\\s*for writer in writers\\.iter_mut\\(\\) \\{\\s*writer\\.fold_after_restore\\(\\)\\.await\\?;"
       }
     },
     {

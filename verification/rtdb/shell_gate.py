@@ -9345,6 +9345,8 @@ class ShellTests(unittest.TestCase):
 
     def test_every_pinned_read_at_a_cut_takes_the_one_time_home_granted_the_version_line(self):
         shell = "cut-time"
+        line = "a line-clock cut with no time from home holds every other stream of the database through it"
+        point = "a point cut uses an exact timed frame from its pinned owners or refuses when Home has no time (recovery boundary §1 F4, RF1 and RF2)"
         for law, original, replacements in (
             ("the time at a cut is that of the last timed grant at or below it on the one version line (SHARD-v2 ix-interface 2, R36)",
              "self.times.range(..=cut).next_back().map(|(_, time)| *time)",
@@ -9360,8 +9362,19 @@ class ShellTests(unittest.TestCase):
              "Some(reader) => reader.cut_time(at).await?,", ("Some(_) => None,",)),
             ("the fallback time is the greatest time any stream of the database records at the cut",
              "time = time.max(source.cut_time(head, self.version).await?);", ("time = source.cut_time(head, self.version).await?;",)),
-            ("a cut with no time from home holds every other stream of the database through it",
-             "None => self.hold_line(shards, at).await?,", ("None => None,",)),
+            (line, "(None, PinClock::Line) => self.hold_line(shards, at).await?,", ("(None, PinClock::Line) => None,",)),
+            (line, "self.pin_cut_with_clock(shards, at, PinClock::Line).await",
+             ("Err(not_running(ShardId::HOME))",)),
+            (point, "self.pin_cut_with_clock(shards, at, PinClock::Footprint(source)).await",
+             ("self.pin_cut_with_clock(shards, at, PinClock::Line).await",)),
+            (point, "let readers = self.readable(shards).iter()",
+             ("let readers = self.readable(&self.every_shard()).iter()",)),
+            (point, "for reader in &readers {\n                    let head = reader.head()",
+             ("for reader in self.readers.values() {\n                    let head = reader.head()",)),
+            (point, "&& version == at\n                    {\n                        time = Some(batch_time);",
+             ("&& version <= at\n                    {\n                        time = Some(batch_time);",)),
+            (point, "if time.is_none() {\n                    return Err(Anomaly::from_code(rtdb_writer::errors::INCOMPLETE,",
+             ("if false {\n                    return Err(Anomaly::from_code(rtdb_writer::errors::INCOMPLETE,",)),
             ("a ranked read takes the cut's one time",
              "let time = cut.time(source).await?;", ("let time = Timestamp::MIN;",)),
             ("a witness is judged at the cut's one time",
@@ -27143,6 +27156,9 @@ class ShellTests(unittest.TestCase):
             ("escrow folds only after the durable restore ends the pause (R87 §2.7.4)",
              "home.leave_restoring();\n    for writer in writers.iter_mut() {\n        writer.fold_after_restore().await?;\n    }",
              ("for writer in writers.iter_mut() {\n        writer.fold_after_restore().await?;\n    }\n    home.leave_restoring();",)),
+            ("escrow folds only after the durable restore ends the pause (R87 §2.7.4)",
+             "recarry_reaction_custody(home, writers, recarried, marker).await?;",
+             ("recarry_reaction_custody(home, writers, recarried, Version(restored.position)).await?;",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
