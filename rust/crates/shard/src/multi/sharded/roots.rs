@@ -127,18 +127,18 @@ impl Sharded {
                 }
             };
             let mut trim_floor = reader.lock_trim().await;
-            let Ok(now) = trim_floor.trim_instant() else { continue };
             if !trim_due(&root, since, last, reader.pinned(), open) {
+                continue;
+            }
+            if let Err(error) = trim_floor.check_trim(root.frontier) {
+                tracing::debug!(code = %error.code, shard = shard.0, "The owner deferred the shard's trim");
                 continue;
             }
             if let Err(error) = self.home.begin_trim(shard, reader.epoch(), root.frontier) {
                 tracing::debug!(code = %error.code, shard = shard.0, "Home deferred the shard's trim");
                 continue;
             }
-            if let Err(error) = trim_floor.begin_trim(root.frontier, now) {
-                tracing::debug!(code = %error.code, shard = shard.0, "The owner deferred the shard's trim");
-                continue;
-            }
+            trim_floor.advance_retained(root.frontier);
             match databases.trim(database, &root, &home_head).await {
                 Ok(()) => { self.trimmed.insert(shard, root.through); }
                 Err(error) => tracing::warn!(code = %error.code, database = %database, shard = shard.0,
@@ -253,12 +253,12 @@ pub(super) async fn trim_home(core: &mut WriterCore) {
         return;
     }
     let reader = core.sharded().and_then(|sharded| sharded.writer(ShardId::HOME)).map(ShardWriter::reader);
-    let mut retention = match &reader {
+    let retention = match &reader {
         Some(reader) => Some(reader.lock_trim().await),
         None => None,
     };
-    if let Some(retention) = &mut retention
-        && retention.trim_instant().is_err()
+    if let Some(retention) = &retention
+        && retention.require_retention_ready().is_err()
     {
         return;
     }

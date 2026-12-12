@@ -300,20 +300,6 @@ impl ShardWriter {
     /// writer as of every other (SHARD-v2 §2). Called before the writer runs or hands out a reader.
     pub(crate) fn submit_through(&mut self, port: Arc<dyn ShardPort>) { self.port = port; }
 
-    /// Serves one lease operation at this owner's writer, between folds of its retained floor.
-    pub async fn owner_lease(
-        &self, placement_epoch: u64, action: crate::OwnerLeaseAction,
-    ) -> Result<crate::OwnerLeaseAnswer> {
-        if placement_epoch != self.epoch || self.fenced() {
-            return Err(Anomaly::from_code(crate::errors::SHARD_MOVED,
-                "The running writer no longer holds the lease request's placement epoch"));
-        }
-        let installed = self.port.confirm_lease_epoch().await?;
-        let epoch = crate::OwnerLeaseEpoch { placement: self.epoch, installed };
-        let raised = self.head().meta.raised_floor().map_or(Version(0), |floor| Version(floor.position));
-        self.reader().owner_lease(epoch, raised, action).await
-    }
-
     /// This shard's read side, for fresh reads while the writer runs (SHARD-v1 §4).
     pub fn reader(&self) -> ShardReader {
         ShardReader::new(self.shard, self.home_epoch, Arc::clone(&self.port), Arc::clone(&self.progress))

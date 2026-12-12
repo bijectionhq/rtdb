@@ -150,11 +150,6 @@ impl ShardHandle {
         futures::future::try_join_all(answers).await.map_err(|_| gone())
     }
 
-    /// Dispatches a lease operation on the current seated writer's task.
-    pub async fn owner_lease(&self, epoch: u64, action: crate::OwnerLeaseAction) -> Result<crate::OwnerLeaseAnswer> {
-        self.with_writer(move |writer| Box::pin(async move { writer.owner_lease(epoch, action).await })).await?
-    }
-
     pub async fn retire_index_stage(
         &self, epoch: u64, through: Version, table: rtdb_value::id::TableRef,
         jobs: Arc<rtdb_maintenance::jobs::DomainJobs>,
@@ -681,7 +676,6 @@ impl SeatedTrim {
         };
         let reader = writer.reader();
         let mut trim_floor = reader.lock_trim().await;
-        let Ok(now) = trim_floor.trim_instant() else { return };
         if !trim_due(&root, self.since, last, reader.pinned(), open) {
             return;
         }
@@ -690,14 +684,15 @@ impl SeatedTrim {
         if !clears_named_floor(&root, writer.named_floor()) {
             return;
         }
+        if let Err(error) = trim_floor.check_trim(root.frontier) {
+            tracing::debug!(code = %error.code, shard = writer.shard().0, "The owner deferred the shard's trim");
+            return;
+        }
         if let Err(error) = home.begin_trim(writer.shard(), writer.epoch(), root.frontier).await {
             tracing::debug!(code = %error.code, shard = writer.shard().0, "Home deferred the shard's trim");
             return;
         }
-        if let Err(error) = trim_floor.begin_trim(root.frontier, now) {
-            tracing::debug!(code = %error.code, shard = writer.shard().0, "The owner deferred the shard's trim");
-            return;
-        }
+        trim_floor.advance_retained(root.frontier);
         match self.databases.trim(self.database, &root, &head).await {
             Ok(()) => *self.trimmed.lock().unwrap_or_else(|error| error.into_inner()) = Some(root.through),
             Err(error) => tracing::warn!(code = %error.code, shard = writer.shard().0,

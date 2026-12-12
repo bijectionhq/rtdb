@@ -15,19 +15,23 @@
 //! - **Expiry is liveness only.** A lapsed lease releases its pin, and a renewal that names one is refused
 //!   [`CUT_RETIRED`](rtdb_writer::errors::CUT_RETIRED), so the reader that holds the cut learns it may no longer read it
 //!   (`ReadLease::require_held`): the data the cut read may have been trimmed since.
-//! - **Trim intent.** Home orders a trim intent and lease admission under the same lock (R87 rev 2 §10, R107).
+//! - **Trim intent.** The owner checks its local retention gate before asking Home to register an intent.
+//!   Home orders a trim intent and lease admission under the same lock (R87 rev 2 §10, R107).
 //!   A live lease blocks a trim past its cut, and a registered intent refuses a later lease below its frontier.
 //!
 //! Leases are home's memory: a resumed home holds none, and a reader's next renewal is refused, so a reader never
 //! trusts a lease home lost. The clock is an argument everywhere, so a test ticks it without sleeping.
 
-use std::{collections::{BTreeMap, BTreeSet}, time::Instant};
+use std::{collections::{BTreeMap, BTreeSet}, time::{Duration, Instant}};
 
 use rtdb_fold_persisted::history::RaisedFloor;
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_value::{coord::Version, error::{Anomaly, Result}};
 
-use crate::{ReadLeaseGrant, READ_LEASE_MAX, READ_LEASE_TTL};
+use crate::{ReadLeaseGrant, READ_LEASE_TTL};
+
+/// The longest a lease lives from the call that took it, whatever renews it.
+pub const READ_LEASE_MAX: Duration = Duration::from_secs(600);
 
 #[derive(Debug)]
 struct Lease {
@@ -118,8 +122,6 @@ fn lapsed(id: u64) -> Anomaly {
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
-
     use super::*;
 
     fn shards(ids: &[u32]) -> BTreeSet<ShardId> { ids.iter().map(|id| ShardId(*id)).collect() }

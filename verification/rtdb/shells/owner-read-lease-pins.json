@@ -1,15 +1,33 @@
 {
+  "requires": [
+    "read-lease",
+    "lease-vs-trim-race"
+  ],
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/multi/reads/owner_leases.rs"
+        "rust/crates/shard/src/owner/monitor/retention.rs"
+      ],
+      "note": "REDESIGNED under SHARD-v2 §12.1 and §12.3 and the shard-seam S0 amendment. Home leases and installed-source pins provide retention.",
+      "require": {
+        "The owner trim check refuses to advance past any local pin": "fn check_trim[^{}]*\\{\\s*self\\.require_retention_ready\\(\\)\\?;\\s*if self\\.pins\\.floor\\(\\)\\.is_some_and\\(\\|pin\\| pin < frontier\\) \\{\\s*return Err\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/owner/reads/fresh.rs"
       ],
       "require": {
-        "The owner retains the version and the time before answering the lease": "fn take[\\s\\S]*?require_retained\\(at, self\\.retained\\.max\\(raised\\)\\)\\?;\\s*self\\.hold\\(at, time, now\\)[\\s\\S]*?fn retake[\\s\\S]*?require_retained\\(at, self\\.retained\\)\\?;\\s*self\\.hold\\(at, time, now\\)[\\s\\S]*?fn hold[\\s\\S]*?self\\.held\\.insert\\(self\\.next, Lease \\{ _pin: self\\.pins\\.pin\\(at, time\\), until, maximum \\}\\);",
-        "Renewal checks the owner seat and cannot outlive the original maximum": "\\(key\\.epoch == self\\.epoch\\)\\.then\\(\\|\\| self\\.held\\.get_mut\\(&key\\.id\\)\\)\\.flatten\\(\\)[\\s\\S]*?lease\\.until = \\(now \\+ READ_LEASE_TTL\\)\\.min\\(lease\\.maximum\\);",
-        "An earlier seat cannot release an identically numbered lease": "if key\\.epoch == self\\.epoch \\{\\s*self\\.held\\.remove\\(&key\\.id\\);",
-        "Trim advances after checking every live pin and refuses later leases below it": "fn begin_trim[\\s\\S]*?self\\.expire\\(now\\);\\s*if self\\.pins\\.floor\\(\\)\\.is_some_and\\(\\|pin\\| pin < frontier\\) \\{\\s*return Err\\([\\s\\S]*?self\\.retained = self\\.retained\\.max\\(frontier\\);",
-        "Expiry drops the pin at the answered deadline": "self\\.held\\.retain\\(\\|_, lease\\| lease\\.until > now\\);"
+        "Local pin admission holds its version and conservative system time under the trim lock": "pub async fn pin\\(self: &Arc<Self>, at: Version\\) -> Result<ReadPin> \\{\\s*let floor = self\\.trim_floor\\.lock\\(\\)\\.await;\\s*require_retained\\(at, floor\\.retained\\(\\)\\)\\?;\\s*let time = self\\.published\\.borrow\\(\\)\\.as_ref\\(\\)\\.map\\(\\|applied\\| applied\\.head\\.meta\\.head\\(\\)\\)\\s*\\.filter\\(\\|cut\\| cut\\.basis\\.position\\(\\) <= at\\.0\\)\\.map_or\\(Timestamp::MIN, \\|cut\\| cut\\.system_time\\);\\s*Ok\\(self\\.pins\\.pin\\(at, time\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home/read_leases.rs"
+      ],
+      "require": {
+        "Home purges expired leases before honoring a renewal under the original maximum": "fn renew[^{}]*\\{\\s*self\\.purge\\(now\\);\\s*let lease = self\\.held\\.get_mut\\(&id\\)\\.ok_or_else\\(\\|\\| lapsed\\(id\\)\\)\\?;\\s*lease\\.until = \\(now \\+ READ_LEASE_TTL\\)\\.min\\(lease\\.cap\\);",
+        "Expiry drops the lease at the answered deadline": "fn purge[^{}]*\\{ self\\.held\\.retain\\(\\|_, lease\\| lease\\.until > now\\); \\}"
       }
     }
   ]

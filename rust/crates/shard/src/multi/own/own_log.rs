@@ -578,8 +578,6 @@ impl OwnLogPort {
 
 #[async_trait::async_trait]
 impl crate::OwnerPort for OwnLogPort {
-    async fn confirm_lease_epoch(&self) -> Result<WriterEpoch> { self.log().confirm_lease_epoch().await }
-
     fn hold_gate(&self) -> Option<Arc<rtdb_unit_store::crypt::lineage::hold_fence::HoldGate>> { self.log().hold_gate() }
 
 
@@ -1453,13 +1451,6 @@ impl crate::HeldParts for MemoryShardDatabases {
 #[async_trait::async_trait]
 impl HomeLog for MemorySeat {
     fn installed_epoch(&self) -> Option<WriterEpoch> { (self.seat != 0).then_some(WriterEpoch(self.seat)) }
-
-    async fn confirm_lease_epoch(&self) -> Result<WriterEpoch> {
-        if *self.database.seat.lock().await != self.seat || self.seat == 0 {
-            return Err(segment_log_error(SegmentLogError::Fenced));
-        }
-        Ok(WriterEpoch(self.seat))
-    }
 
     fn next(&self) -> Lsn { self.database.log.next() }
 

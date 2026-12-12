@@ -89,6 +89,7 @@ mod named_floors;
 mod own;
 pub(crate) mod span;
 mod read_leases;
+pub use read_leases::READ_LEASE_MAX;
 mod reservations;
 mod restoring;
 mod staging_mail;
@@ -1880,8 +1881,6 @@ impl crate::OwnerPort for Home {
         }
         Ok(StreamRound { head: state.streams.get(&shard).copied() })
     }
-
-    async fn confirm_lease_epoch(&self) -> Result<WriterEpoch> { self.log.confirm_lease_epoch().await }
 
     async fn confirm_home_read(&self) -> Result<()> { self.log.confirm_home_read().await }
 

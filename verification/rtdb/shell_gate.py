@@ -29225,110 +29225,61 @@ class ShellTests(unittest.TestCase):
              "(*until).max(sent + grant.ttl)", "(*until).max(Instant::now() + grant.ttl)"),
             ("Retention admission refuses before the end of the wait",
              "|after| now < after", "|_| false"),
-            ("Trim consults the reseat wait before moving the retained frontier",
-             "        self.require_retention_ready(now)?;\n", ""),
+            ("The owner trim check consults the reseat wait",
+             "        self.require_retention_ready()?;\n", ""),
+            ("Retention samples monotonic time through its passive gate",
+             "self.require_retention_ready_at(Instant::now())", "Ok(())"),
         ):
             self.check_rejected_replacements("reseat-lease-wait", law, original, (mutant,))
 
-    def test_r120_owner_lease_port_rejects_an_unconfirmed_owner(self):
+    def test_r120_owner_retention_tenure_comes_from_the_installed_log(self):
         for law, original, mutant in (
-            ("The writer confirms the physical seat and uses its folded raised floor",
-             "let installed = self.port.confirm_lease_epoch().await?;", "let installed = WriterEpoch(0);"),
-            ("The writer confirms the physical seat and uses its folded raised floor",
-             "let raised = self.head().meta.raised_floor()", "let raised = None::<RaisedFloor>"),
-            ("Owner lease admission uses the local trim lock",
-             "let mut leases = self.lock_trim().await;", "let mut leases = new_for_this_call();"),
-            ("A physical lease epoch requires an unfenced fresh round",
-             "self.db_log.head().await.map_err(segment_log_error)?;", ""),
-        ):
-            self.check_rejected_replacements("owner-lease-port", law, original, (mutant,))
-
-    def test_r120_owner_lease_client_preserves_only_a_live_cut(self):
-        for law, original, mutant in (
-            ("The cut requires every selected owner lease",
-             "self.leases.iter().try_for_each(|lease| lease.require_held())",
-             "self.leases.iter().take(1).try_for_each(|lease| lease.require_held())"),
-            ("Initial validity and the maximum are measured from send",
-             "(sent + first.ttl).min(maximum)", "(Instant::now() + first.ttl).min(maximum)"),
-            ("A continuation sends the same cut and an earlier key only while still held",
-             "port.retake_owner_lease(owner, cut, key).await", "port.take_owner_lease(owner, cut).await"),
-            ("A continuation sends the same cut and an earlier key only while still held",
-             "if sent >= until {", "if false {"),
-            ("Renewal or continuation cannot revive a lapsed cut or extend the original maximum",
-             "if state.live(now).is_none() {", "if false {"),
-            ("Renewal or continuation cannot revive a lapsed cut or extend the original maximum",
-             "until.max(sent + grant.ttl).min(maximum)", "until.max(Instant::now() + grant.ttl)"),
-        ):
-            self.check_rejected_replacements("owner-lease-client", law, original, (mutant,))
-
-    def test_r120_owner_lease_tenure_comes_from_the_installed_log(self):
-        for law, original, mutant in (
-            ("The lease epoch records both placement and the installed writer epoch",
-             "pub installed: WriterEpoch,", ""),
-            ("A new install replaces lease identity while preserving physical retention",
+            ("The retention epoch records both placement and the installed writer epoch",
+             "pub(crate) installed: WriterEpoch,", ""),
+            ("Each newer install starts grace while preserving physical retention",
              "if epoch > self.epoch {", "if epoch.placement > self.epoch.placement {"),
+            ("Each newer install starts grace while preserving physical retention",
+             "if epoch > self.epoch {", "if epoch >= self.epoch {"),
+            ("The retained frontier only increases",
+             "self.retained = self.retained.max(frontier);", "self.retained = frontier;"),
             ("The seated writer seeds retention from the installed log",
              "writer.reader().install_retention(trim_floor, port.log().installed_epoch()).await;",
              "writer.reader().install_retention(trim_floor, None).await;"),
+            ("The retention gate installs under its lock with both epochs and the installation instant",
+             "placement: self.epoch(), installed", "placement: 0, installed"),
         ):
             self.check_rejected_replacements("owner-lease-install", law, original, (mutant,))
-
-    def test_r120_lease_retake_is_a_continuation_during_grace(self):
-        for law, original, mutant in (
-            ("A new lease checks both the raised floor and the physical floor",
-             "require_retained(at, self.retained.max(raised))?;", "require_retained(at, self.retained)?;"),
-            ("A continuation needs an earlier seat key while successor grace is active",
-             "predecessor: OwnerLeaseKey, now", "now"),
-            ("A continuation needs an earlier seat key while successor grace is active",
-             "predecessor.epoch >= self.epoch", "false"),
-            ("A continuation needs an earlier seat key while successor grace is active",
-             "self.retention_after.is_none_or(|after| now >= after)", "false"),
-            ("A continuation uses the physical floor even below raised",
-             "require_retained(at, self.retained)?;", "require_retained(at, self.retained.max(raised))?;"),
-        ):
-            self.check_rejected_replacements("lease-retake-continuation", law, original, (mutant,))
 
     def test_r120_owner_scope_compaction_waits_for_grace(self):
         self.check_rejected_replacements(
             "reseat-lease-wait", "An owner's scoped compaction waits for predecessor leases",
-            "self.reader().lock_trim().await.trim_instant()?;", ("",),
+            "self.reader().lock_trim().await.require_retention_ready()?;", ("",),
         )
 
     def test_r120_live_trims_wait_on_the_installed_owner(self):
-        for law, stop in (
-            ("A seated owner enters the lease gate before dropping its log", "return"),
-            ("An in-process owner enters the lease gate before dropping its log", "continue"),
+        for law in (
+            "A seated owner enters the retention gate before dropping its log",
+            "An in-process owner enters the retention gate before dropping its log",
         ):
             self.check_rejected_replacements(
-                "reseat-lease-wait", law, f"let Ok(now) = trim_floor.trim_instant() else {{ {stop} }};",
-                ("let now = Instant::now();",),
+                "reseat-lease-wait", law, "trim_floor.check_trim(root.frontier)",
+                ("Ok::<(), Anomaly>(())",),
             )
-            self.check_rejected_replacements(
-                "reseat-lease-wait", law, "trim_floor.begin_trim(root.frontier, now)", ("Ok::<(), Anomaly>(())",),
-            )
-        self.check_rejected_replacements(
-            "reseat-lease-wait", "Retention samples monotonic time only through its passive gate",
-            "self.require_retention_ready(observed)?;", ("",),
-        )
         self.check_rejected_replacements(
             "reseat-lease-wait", "Home's installed owner waits before dropping covered segments",
-            "&& retention.trim_instant().is_err()", ("&& false",),
+            "&& retention.require_retention_ready().is_err()", ("&& false",),
         )
 
-    def test_r87_owner_read_leases_bind_pins_and_epoch(self):
+    def test_home_read_leases_and_local_pins_cover_retention(self):
         shell = "owner-read-lease-pins"
         for law, original, mutant in (
-            ("The owner retains the version and the time before answering the lease",
-             "_pin: self.pins.pin(at, time)", "_pin: self.pins.pin(at, Timestamp::MAX)"),
-            ("Renewal checks the owner seat and cannot outlive the original maximum",
-             "(key.epoch == self.epoch).then(|| self.held.get_mut(&key.id)).flatten()", "self.held.get_mut(&key.id)"),
-            ("Renewal checks the owner seat and cannot outlive the original maximum",
-             "(now + READ_LEASE_TTL).min(lease.maximum)", "now + READ_LEASE_TTL"),
-            ("An earlier seat cannot release an identically numbered lease",
-             "if key.epoch == self.epoch {", "if true {"),
-            ("Trim advances after checking every live pin and refuses later leases below it",
+            ("The owner trim check refuses to advance past any local pin",
              "if self.pins.floor().is_some_and(|pin| pin < frontier) {", "if false {"),
-            ("Expiry drops the pin at the answered deadline",
+            ("Local pin admission holds its version and conservative system time under the trim lock",
+             "self.pins.pin(at, time)", "self.pins.pin(at, Timestamp::MAX)"),
+            ("Home purges expired leases before honoring a renewal under the original maximum",
+             "lease.until = (now + READ_LEASE_TTL).min(lease.cap);", "lease.until = now + READ_LEASE_TTL;"),
+            ("Expiry drops the lease at the answered deadline",
              "self.held.retain(|_, lease| lease.until > now);", ""),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
@@ -31463,12 +31414,16 @@ class ShellTests(unittest.TestCase):
 
     def test_lease_vs_trim_race_mutants(self):
         for law, original, mutants in (
-            ("the seated owner registers at Home before trimming (R107)",
+            ("the seated owner registers at Home and advances local admission before trimming (R107)",
              "home.begin_trim(writer.shard(), writer.epoch(), root.frontier).await",
              ("Ok::<(), Anomaly>(())",)),
-            ("an in-process owner registers at Home before trimming (R107)",
+            ("the in-process owner registers at Home and advances local admission before trimming (R107)",
              "self.home.begin_trim(shard, reader.epoch(), root.frontier)",
              ("Ok::<(), Anomaly>(())",)),
+            ("the seated owner registers at Home and advances local admission before trimming (R107)",
+             "trim_floor.advance_retained(root.frontier);", ("",)),
+            ("the in-process owner registers at Home and advances local admission before trimming (R107)",
+             "trim_floor.advance_retained(root.frontier);", ("",)),
             ("lease admission checks selected owner intents and actual checkpoints (R107)",
              "crate::owner::reads::fresh::require_retained(at, retained_floor.max(intent.unwrap_or(Version(0))))?;",
              ("", "crate::owner::reads::fresh::require_retained(at, intent.unwrap_or(Version(0)))?;")),
@@ -31483,6 +31438,17 @@ class ShellTests(unittest.TestCase):
              ("drop(floor);",)),
         ):
             self.check_rejected_replacements("lease-vs-trim-race", law, original, mutants)
+
+    def test_owner_deferral_does_not_register_a_home_trim_intent(self):
+        for owner, register in (
+            ("seated", "home.begin_trim(writer.shard(), writer.epoch(), root.frontier).await"),
+            ("in-process", "self.home.begin_trim(shard, reader.epoch(), root.frontier)"),
+        ):
+            local = "if let Err(error) = trim_floor.check_trim(root.frontier) {"
+            self.check_rejected_replacements(
+                "lease-vs-trim-race", f"the {owner} owner checks local retention before registering at Home (R107)",
+                local, (f"{register}?;\n{local}",),
+            )
 
     def test_a_reader_holds_the_lease_it_took_through_home(self):
         self.check_rejected_replacements(

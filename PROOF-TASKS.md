@@ -5531,12 +5531,9 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R87 §2.5 seat read-lease state
 
-- status: todo
-- files: `rust/crates/shard/src/multi/reads/owner_leases.rs`, `verification/tla/OwnerReadLease.tla`.
-- obligation: A seat cannot trim or compact below an admitted read lease, an established trim bounds later admission, and a lease id from one seat cannot renew or release a pin in another seat. Connecting this state to the seat port must preserve the read's selected owners and serialize trim intent and lease admission at the seat.
-- maps-to: R87 §2.5 and §4 H-scope, R107, `owner-read-lease-pins`, `OnlyCoveredOwnerPins`, `TrimRespectsPin`, `LeaseBelongsToSeat`.
-- mutation-controls: PinOutsideSelection, TrimPastPin, RenewOnSuccessor, renew without capping, release by a bare id.
-- shell classifications: MOVED — none. LOST — none.
+- status: retired under the shard-seam S0 amendment for the dormant per-owner lease correspondence.
+- REDESIGNED: owner-read-lease-pins checks the live Home lease and local pin path; see R107 lease and own-log trim ordering and the S0 registration task.
+- LOST: the independent owner-key renew and release operations and the OwnerReadLease model's correspondence to those operations.
 
 ### R87 R90 provisional retention on a covered holder
 
@@ -5757,10 +5754,10 @@ Model reseal as replacement by an injective generation unit and prove that closi
 ### R87 X.35.3 monotonic owner lease timing
 
 - status: todo
-- files: `rust/crates/shard/src/multi/reads/{owner_leases,read_lease}.rs`, `verification/tla/OwnerReadLeaseReseat.tla`.
+- files: `rust/crates/shard/src/owner/monitor/retention.rs`, `rust/crates/shard/src/multi/reads/read_lease.rs`, `verification/tla/OwnerReadLeaseReseat.tla`.
 - obligation: The successor retention guard waits for the full predecessor TTL with monotonic clock-rate drift and the scheduling margin. The reader bounds the lease by request-send time even if a reply is delayed.
 - maps-to: R87 §2.5 and X.35.3, `reseat-lease-wait`, `NoRetentionWhilePredecessorMayRead`, `ReaderMeasuresFromSend`.
-- mutation-controls: trim at install, omit the rate factor or scheduling margin, count validity from receipt, renew a predecessor lease in a new epoch.
+- mutation-controls: trim at install, omit the rate factor or scheduling margin, count validity from receipt.
 
 ### R90 X6′ restore the provisional pin from the owner's authenticated data
 
@@ -5921,35 +5918,29 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 ### R120.1 owner lease continuation
 
-- status: todo
-- files: `rust/crates/shard/src/multi/reads/owner_leases.rs`, `verification/tla/OwnerReadLeaseReseat.tla`
-- obligation: Preserve an existing cut at a successor through a same-owner predecessor key during grace, bounded by the physical retained floor, while refusing new leases below the raised floor.
-- maps-to: audit 15 R120.1, RL1, RL2, R87 X.35.1/X.35.3, `lease-retake-continuation`.
-- mutation-controls: continuation checks raised, new take bypasses raised, continuation after grace, continuation missing earlier key, continuation below physical retention.
+- status: retired under the shard-seam S0 amendment to SHARD-v2 §12.3.
+- LOST: the same-owner predecessor-key continuation and its separate continuation admission floor on the dormant acquisition path.
+- REDESIGNED: live selected-owner retention goes through Home lease admission and installed-source pins.
 
 ### R120 seat lease tenure
 
 - status: todo
-- files: `rust/crates/shard/src/multi/reads/owner_leases.rs`, `rust/crates/shard/src/multi/remote/seated.rs`, `verification/tla/OwnerReadLeaseReseat.tla`
+- files: `rust/crates/shard/src/owner/monitor/retention.rs`, `rust/crates/shard/src/multi/remote/seated.rs`, `verification/tla/OwnerReadLeaseReseat.tla`
 - obligation: Preserve the physical frontier and start successor grace on each installed seat, including same-placement reinstallation.
 - maps-to: audit 15 R120.1 and RL2, R87 X.35.1/X.35.3, `owner-lease-install`.
 - mutation-controls: key by placement alone, ignore a physical installation, seed the successor from an unverified frontier.
 
 ### R120 client continuity over all selected owners
 
-- status: todo
-- files: `rust/crates/shard/src/multi/reads/owner_lease_client.rs`, `verification/tla/OwnerReadLeaseReseat.tla`
-- obligation: Preserve all selected owner leases at the fixed version and time through renewal or a valid continuation, with validity and the acquisition maximum measured from request send.
-- maps-to: audit 15 R120 §3.3 and §R120.1, R87 §2.5 and X.35.3, `owner-lease-client`.
-- mutation-controls: check only one owner, re-take as new, continue after lapse, start a deadline at reply, reset the original maximum at a reseat.
+- status: retired under the shard-seam S0 amendment to SHARD-v2 §12.3.
+- LOST: client-side owner reroute and retake with the earlier key and original maximum on the dormant acquisition path.
+- REDESIGNED: live selected-owner retention goes through Home lease admission and installed-source pins.
 
 ### R120 lease admission at the installed writer
 
-- status: todo
-- files: `rust/crates/shard/src/owner/writer.rs`, `rust/crates/shard/src/owner/reads/owner_lease_port.rs`, `verification/tla/OwnerReadLeaseReseat.tla`
-- obligation: Confirm the installed physical writer before admitting a lease and order admission with the owner's local trim and folded floor.
-- maps-to: audit 15 R120 §3.3, RL1, RL2, R87 X.35.1, `owner-lease-port`.
-- mutation-controls: skip physical confirmation, use an unfenced cache, ignore the raised floor, bypass the trim lock.
+- status: retired under the shard-seam S0 amendment to SHARD-v2 §12.3.
+- LOST: per-operation confirmation of the physical seat and admission of owner-issued keys on the dormant acquisition path.
+- REDESIGNED: live selected-owner retention goes through Home lease admission and installed-source pins.
 
 ### R120 grace at the live trim boundaries
 
@@ -5974,3 +5965,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: Preserve predecessor lease retention through owner scoped anchor compaction.
 - maps-to: audit 15 R120 §3.3, RL2, R87 X.35.1/X.35.3, `reseat-lease-wait`.
 - mutation-controls: compact immediately on a new installation.
+
+### S0 local retention precedes Home trim registration
+
+- status: todo
+- files: `rust/crates/shard/src/owner/monitor/retention.rs`, `rust/crates/shard/src/owner/reads/fresh.rs`, `rust/crates/shard/src/multi/{home/read_leases.rs,remote/seated.rs,sharded/roots.rs}`, `spec/shard.allium`.
+- obligation: Prove that both own-log trim paths hold the local pin lock from the owner check through the drop, that owner deferral leaves Home free to grant an otherwise admissible lease below the proposed frontier, and that a live Home lease prevents both the owner's trim and advancement of the local frontier.
+  Prove that successful registration precedes local frontier advancement and physical drop, without weakening the X.35.1/X.35.3 grace and clock bounds.
+- maps-to: shard-seam S0, R107, X.35.1/X.35.3, `OwnerChecksRetentionBeforeRegisteringTrim`, `lease-vs-trim-race`, `reseat-lease-wait`, `owner-read-lease-pins`.
+- mutation-controls: register at Home before the owner check, bypass Home, drop the local lock early, advance the local frontier after a Home refusal, omit local frontier advancement or skip the reseat grace.

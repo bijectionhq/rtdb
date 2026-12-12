@@ -24,7 +24,8 @@ use tokio::sync::watch;
 use rtdb_fold_core::erasure::LineageErasures;
 use rtdb_typed::submit::global_changes::{Cursor, Page};
 
-use crate::{OwnerLeaseEpoch, OwnerReadLeases, ShardPort};
+use crate::ShardPort;
+use crate::owner::monitor::retention::{OwnerRetention, OwnerRetentionEpoch};
 use self::monitor::{AppliedHead, ShardProgress};
 
 #[path = "../../multi/reads/reader_lease.rs"]
@@ -60,7 +61,7 @@ pub(crate) mod monitor {
     use rtdb_writer::read_pins::{ReadPin, ReadPins};
     use tokio::sync::watch;
 
-    use crate::{OwnerLeaseEpoch, OwnerReadLeases};
+    use crate::owner::monitor::retention::{OwnerRetention, OwnerRetentionEpoch};
     use super::require_retained;
 
     #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -107,7 +108,7 @@ pub(crate) mod monitor {
         /// ([`ReadPin`]).
         pins: Arc<ReadPins>,
         /// Serialises local pin admission with a trim and remembers the lowest cut still eligible for a pin.
-        pub(super) trim_floor: tokio::sync::Mutex<OwnerReadLeases>,
+        pub(super) trim_floor: tokio::sync::Mutex<OwnerRetention>,
         /// Whether the shard's writer runs on another node, or the progress is a follower's: its state is read through its database
         /// ([`crate::RemotePeers`]), and no trim or compaction of that database reads [`ShardProgress::pin`]. A cut over it holds its
         /// retention as a read lease at home instead ([`crate::ReadLease`], SHARD-v2 ix-interface 2).
@@ -126,8 +127,8 @@ pub(crate) mod monitor {
 
         fn with_location(applied: Version, epoch: u64, remote: bool) -> Arc<Self> {
             let pins = Arc::new(ReadPins::default());
-            let lease_epoch = OwnerLeaseEpoch { placement: epoch, installed: WriterEpoch(0) };
-            let trim_floor = tokio::sync::Mutex::new(OwnerReadLeases::new(lease_epoch, Arc::clone(&pins), Version(0)));
+            let retention_epoch = OwnerRetentionEpoch { placement: epoch, installed: WriterEpoch(0) };
+            let trim_floor = tokio::sync::Mutex::new(OwnerRetention::new(retention_epoch, Arc::clone(&pins), Version(0)));
             Arc::new(Self {
                 progress: watch::channel(Progress { applied, ..Progress::default() }).0, published: watch::channel(None).0,
                 epoch: AtomicU64::new(epoch), pins, trim_floor, remote,
@@ -323,7 +324,7 @@ impl ShardReader {
     pub async fn pin(&self, at: Version) -> Result<ReadPin> { self.progress.pin(at).await }
 
     /// Holds local pin admission closed across the owner trim.
-    pub(crate) async fn lock_trim(&self) -> tokio::sync::MutexGuard<'_, OwnerReadLeases> {
+    pub(crate) async fn lock_trim(&self) -> tokio::sync::MutexGuard<'_, OwnerRetention> {
         self.progress.trim_floor.lock().await
     }
 
@@ -331,7 +332,7 @@ impl ShardReader {
         let mut retention = self.lock_trim().await;
         match installed {
             Some(installed) => {
-                let epoch = OwnerLeaseEpoch { placement: self.epoch(), installed };
+                let epoch = OwnerRetentionEpoch { placement: self.epoch(), installed };
                 retention.install(epoch, retained, Instant::now());
             }
             None => retention.advance_retained(retained),

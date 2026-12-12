@@ -304,6 +304,9 @@ entity ShardedRead {
 -- Each owner's annex records the first kept frame's signed version, and the keeper judges the raise at that frame's LSN in the owner's log.
 -- Each selected own-log owner also contributes its newest trim checkpoint frontier and any higher registered trim frontier.
 -- Home serialises lease admission and trim registration under one lock.
+-- For each new own-log trim, the owner holds local pin admission closed, checks retention, then asks Home to register the intent.
+-- An owner deferral leaves Home lease admission unchanged.
+-- After Home authorizes the trim, the owner advances its local retention frontier before dropping history.
 -- A cut below any applicable floor receives CutRetired and acquires no lease.
 -- A cut at the floor remains eligible for a lease.
 entity ReadLeaseAdmission {
@@ -321,7 +324,14 @@ entity OwnerTrimAdmission {
     frontier: Integer
     live_lease_floor: Integer?
     registered_floor: Integer?
+    local_pin_floor: Integer?
+    reseat_grace_elapsed: Boolean
+    registering_intent: Boolean
     dropping_history: Boolean
+
+    invariant OwnerChecksRetentionBeforeRegisteringTrim {
+        registering_intent implies (reseat_grace_elapsed and (local_pin_floor == null or frontier <= local_pin_floor))
+    }
 
     invariant OnlyRegisteredTrimsDropHistory {
         dropping_history implies (registered_floor != null and frontier <= registered_floor)
@@ -2416,22 +2426,17 @@ entity PendingOwnerHistoryHold {
 -- X22 checks a remote read-only point against durable placement at the decision's predecessor, before reading its value or absence.
 -- A move through the predecessor returns Moved, and a later move leaves that predecessor's read with its historical owner.
 
--- R87 X.35.1: a successor seat can admit reads as soon as it installs.
+-- MOVED (reseat-lease-wait, owner-lease-install, SHARD-v2 §8 and shard-seam S0): R87 X.35.1 lets a successor serve reads as soon as it installs.
 -- Retention work on the successor waits for the read lease TTL multiplied by one plus the maximum monotonic clock-rate drift, plus the scheduling margin.
--- The duration starts at install.
--- An independently logged owner enters its retention gate before trimming a listed root.
+-- The duration starts on each new Logkeeper installation, including a new installation at the same placement epoch.
+-- An independently logged owner enters its retention gate before registering a trim for a listed root.
 -- The placed Home owner waits before dropping covered segments.
 -- Owner scoped anchor compaction waits for the same grace before appending its rewrite.
--- Lease tenure changes on a new Logkeeper installation even when the owner remains in the same placement epoch.
--- An admitted operation confirms the installed Logkeeper seat through a fresh round before returning.
--- The writer serves the lease between floor folds under the same lock used for its trim frontier.
--- A predecessor lease cannot renew in the successor epoch.
--- R120.1 admits a continuation carrying the same owner's earlier lease key only during the successor grace and at or above the physical retained floor.
--- A new lease is also refused below the folded raised floor, including during grace.
--- A reader counts the granted duration from when it sent the acquisition or renewal request.
--- A multi-owner cut remains readable while every selected owner's lease remains live.
--- On a renewal refused as CutRetired the reader can continue during grace using the same cut and its most recent key for that owner.
--- The reader counts a continuation from its request send and retains the original acquisition's maximum lifetime.
+-- REDESIGNED (owner-read-lease-pins, lease-vs-trim-race, read-lease, SHARD-v2 §12.1 and §12.3): local reads pin version and time, and Home leases hold the selected remote or follower owners.
+-- Home checks the folded raised floor, physical checkpoints and registered trim frontiers before taking a lease.
+-- The reader measures the initial and renewed validity from request send, and Home caps renewal at the original maximum.
+-- A reader stops serving a cut whose Home lease has lapsed or been refused CutRetired, and a new Home starts with an empty lease book.
+-- LOST (owner-lease-port, owner-lease-client, lease-retake-continuation, shard-seam S0): R120 owner-issued keys, physical-seat confirmation for those operations, and predecessor-key continuation belonged to the deleted dormant acquisition protocol.
 
 -- R87 R90 X.35.2 carries a history hold's exact name, cut and selection on the owner's Held and on its Xact share.
 -- An owner can recover the specification from its retained Held while the coordinator has no decision.

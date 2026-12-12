@@ -140,15 +140,15 @@ async fn s2_compaction_leaves_no_place_ids_once_the_purge_receipt_landed() {
     let placed = home.epoch();
     let installed = std::time::Instant::now();
     reader.lock_trim().await.install(
-        crate::OwnerLeaseEpoch { placement: placed, installed: WriterEpoch(100) }, Version(0), installed,
+        crate::owner::monitor::retention::OwnerRetentionEpoch { placement: placed, installed: WriterEpoch(100) }, Version(0), installed,
     );
     let error = home.compact_purged(Version(9), &receipts).await.unwrap_err();
     assert_eq!(error.code, rtdb_writer::errors::INCOMPLETE);
     assert_eq!(debt(&home, Version(9)), CompactionDebt::Owed);
 
-    let elapsed = crate::owner::monitor::owner_leases::RESEAT_TRIM_WAIT;
+    let elapsed = crate::owner::monitor::retention::RESEAT_TRIM_WAIT;
     reader.lock_trim().await.install(
-        crate::OwnerLeaseEpoch { placement: placed, installed: WriterEpoch(101) }, Version(0), installed - elapsed,
+        crate::owner::monitor::retention::OwnerRetentionEpoch { placement: placed, installed: WriterEpoch(101) }, Version(0), installed - elapsed,
     );
     assert_eq!(home.compact_purged(Version(9), &receipts).await.unwrap(), 1, "only the unit named by this due compacts");
     home.catch_up().await.unwrap();

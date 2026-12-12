@@ -323,13 +323,11 @@ rtdb_shard::multi::reads::certificate::single_log_tenancy_proof	rtdb_shard::mult
 rtdb_shard::owner::reads::fresh::AppliedHead	rtdb_shard::owner::reads::fresh::monitor::AppliedHead	owner
 rtdb_shard::owner::reads::fresh::GrantRequested	rtdb_shard::owner::reads::fresh::monitor::GrantRequested	owner
 rtdb_shard::owner::reads::fresh::ShardProgress	rtdb_shard::owner::reads::fresh::monitor::ShardProgress	owner
-rtdb_shard::owner::reads::owner_leases	rtdb_shard::owner::monitor::owner_leases	owner
 rtdb_shard::multi::grant_vector	rtdb_shard::multi::monitor::grant_vector	multi
 rtdb_shard::multi::lane	rtdb_shard::multi::actor::lane	multi
 rtdb_shard::owner::runtime	rtdb_shard::owner::actor::runtime	owner
 rtdb_shard::owner::reads::peers	rtdb_shard::owner::actor::peers	owner
 rtdb_shard::owner::reads::exact	rtdb_shard::owner::actor::exact	owner
-rtdb_shard::multi::reads::owner_lease_client	rtdb_shard::multi::actor::owner_lease_client	multi
 rtdb_shard::multi::reads::read_lease	rtdb_shard::multi::actor::read_lease	multi
 rtdb_shard::owner::actor::exact::fold_table_free_meta	rtdb_shard::owner::actor::exact::passive::fold_table_free_meta	owner
 rtdb_shard::multi::reads::certificate::next_owner_boundary	rtdb_shard::multi::reads::certificate::archive_plan::next_owner_boundary	multi

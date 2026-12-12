@@ -417,7 +417,7 @@ impl ShardWriter {
         if units.is_empty() || !receipts.purged(&BTreeSet::from([erase.0])).await?.contains(&erase.0) {
             return Ok(0);
         }
-        self.reader().lock_trim().await.trim_instant()?;
+        self.reader().lock_trim().await.require_retention_ready()?;
         let compacted = units.len();
         self.commit_anchors(AnchorCommit::Compact { erase: erase.0, units }).await?;
         Ok(compacted)

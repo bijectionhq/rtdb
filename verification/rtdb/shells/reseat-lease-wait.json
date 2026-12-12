@@ -2,16 +2,17 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/multi/reads/owner_leases.rs"
+        "rust/crates/shard/src/owner/monitor/retention.rs"
       ],
       "require": {
         "The predecessor TTL is thirty seconds": "const READ_LEASE_TTL: Duration = Duration::from_secs\\(30\\);",
-        "A successor gives predecessor leases the full TTL and skew": "retention_after: Some\\(installed \\+ RESEAT_TRIM_WAIT\\)",
+        "A successor gives predecessor leases the full TTL and skew": "self\\.retention_after = Some\\(installed \\+ RESEAT_TRIM_WAIT\\);",
         "Retention admission refuses before the end of the wait": "if self\\.retention_after\\.is_some_and\\(\\|after\\| now < after\\) \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_writer::errors::INCOMPLETE",
-        "Trim consults the reseat wait before moving the retained frontier": "fn begin_trim\\([^\\n]*\\n\\s*self\\.require_retention_ready\\(now\\)\\?;[\\s\\S]*?self\\.retained = self\\.retained\\.max\\(frontier\\)",
         "The reseat wait includes the full TTL, maximum clock-rate drift and scheduling margin": "const MAX_CLOCK_RATE_DRIFT: u128 = 1_000;\\s*[\\s\\S]*?const RESEAT_TRIM_MARGIN: Duration = Duration::from_millis\\(50\\);[\\s\\S]*?const RESEAT_TRIM_WAIT: Duration = Duration::from_nanos\\(\\s*\\(READ_LEASE_TTL.as_nanos\\(\\)\\s*\\+ \\(READ_LEASE_TTL.as_nanos\\(\\) \\* MAX_CLOCK_RATE_DRIFT\\).div_ceil\\(1_000_000\\)\\s*\\+ RESEAT_TRIM_MARGIN.as_nanos\\(\\)",
-        "Retention samples monotonic time only through its passive gate": "fn trim_instant\\(&mut self\\) -> Result<Instant> \\{\\s*let observed = Instant::now\\(\\);\\s*self\\.expire\\(observed\\);\\s*self\\.require_retention_ready\\(observed\\)\\?;"
-      }
+        "The owner trim check consults the reseat wait": "fn check_trim\\([^\\n]*\\n\\s*self\\.require_retention_ready\\(\\)\\?;",
+        "Retention samples monotonic time through its passive gate": "fn require_retention_ready\\(&self\\) -> Result<\\(\\)> \\{\\s*self\\.require_retention_ready_at\\(Instant::now\\(\\)\\)\\s*\\}"
+      },
+      "note": "MOVED under SHARD-v2 §8 and §12.3 and the shard-seam S0 amendment. R87 X.35.1/X.35.3 apply to live retention work."
     },
     {
       "paths": [
@@ -28,7 +29,7 @@
         "rust/crates/shard/src/multi/sharded/roots.rs"
       ],
       "require": {
-        "Home's installed owner waits before dropping covered segments": "fn trim_home[\\s\\S]*?if let Some\\(retention\\) = &mut retention\\s*&& retention\\.trim_instant\\(\\)\\.is_err\\(\\)\\s*\\{\\s*return;[\\s\\S]*?drop_covered_segments\\(epoch\\)"
+        "Home's installed owner waits before dropping covered segments": "fn trim_home[\\s\\S]*?let retention = match &reader \\{\\s*Some\\(reader\\) => Some\\(reader\\.lock_trim\\(\\)\\.await\\),\\s*None => None,\\s*\\};\\s*if let Some\\(retention\\) = &retention\\s*&& retention\\.require_retention_ready\\(\\)\\.is_err\\(\\)\\s*\\{\\s*return;[\\s\\S]*?drop_covered_segments\\(epoch\\)"
       }
     },
     {
@@ -36,7 +37,7 @@
         "rust/crates/shard/src/multi/remote/seated.rs"
       ],
       "require": {
-        "A seated owner enters the lease gate before dropping its log": "let mut trim_floor = reader\\.lock_trim\\(\\)\\.await;\\s*let Ok\\(now\\) = trim_floor\\.trim_instant\\(\\) else \\{ return \\};\\s*if !trim_due[\\s\\S]*?trim_floor\\.begin_trim\\(root\\.frontier, now\\)[\\s\\S]*?match (?:self\\.)?databases\\.trim\\("
+        "A seated owner enters the retention gate before dropping its log": "let mut trim_floor = reader\\.lock_trim\\(\\)\\.await;\\s*if !trim_due[^}]*return;\\s*\\}[\\s\\S]*?if let Err\\(error\\) = trim_floor\\.check_trim\\(root\\.frontier\\)\\s*\\{[^}]*return;\\s*\\}[\\s\\S]*?match self\\.databases\\.trim\\(self\\.database, &root, &head\\)\\.await"
       }
     },
     {
@@ -44,7 +45,7 @@
         "rust/crates/shard/src/multi/sharded/roots.rs"
       ],
       "require": {
-        "An in-process owner enters the lease gate before dropping its log": "let mut trim_floor = reader\\.lock_trim\\(\\)\\.await;\\s*let Ok\\(now\\) = trim_floor\\.trim_instant\\(\\) else \\{ continue \\};\\s*if !trim_due[\\s\\S]*?trim_floor\\.begin_trim\\(root\\.frontier, now\\)[\\s\\S]*?match (?:self\\.)?databases\\.trim\\("
+        "An in-process owner enters the retention gate before dropping its log": "let mut trim_floor = reader\\.lock_trim\\(\\)\\.await;\\s*if !trim_due[^}]*continue;\\s*\\}[\\s\\S]*?if let Err\\(error\\) = trim_floor\\.check_trim\\(root\\.frontier\\)\\s*\\{[^}]*continue;\\s*\\}[\\s\\S]*?match databases\\.trim\\(database, &root, &home_head\\)\\.await"
       }
     },
     {
@@ -52,7 +53,7 @@
         "rust/crates/shard/src/multi/writer/scope_jobs.rs"
       ],
       "require": {
-        "An owner's scoped compaction waits for predecessor leases": "fn compact_purged\\([\\s\\S]*?self\\.reader\\(\\)\\.lock_trim\\(\\)\\.await\\.trim_instant\\(\\)\\?;\\s*let compacted = units\\.len\\(\\);\\s*self\\.commit_anchors\\(AnchorCommit::Compact"
+        "An owner's scoped compaction waits for predecessor leases": "fn compact_purged\\([\\s\\S]*?self\\.reader\\(\\)\\.lock_trim\\(\\)\\.await\\.require_retention_ready\\(\\)\\?;\\s*let compacted = units\\.len\\(\\);\\s*self\\.commit_anchors\\(AnchorCommit::Compact"
       }
     }
   ]
