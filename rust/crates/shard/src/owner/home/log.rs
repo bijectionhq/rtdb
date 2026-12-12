@@ -177,11 +177,11 @@ pub trait HomeLog: Send + Sync {
         Err(Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED, "This home log reads no stream back"))
     }
 
-    /// The restorable floor in force on this log's database, which a root published now records as its
+    /// The restorable version in force on Home's log, which a root published now records as its
     /// `writer_history_floor` (as `flush::history_floor_in_force` reads it for a database of one shard). A log with no
     /// head annex to read it from is one no restore can reinstate a cut of, so none is in force: the floor is its first
     /// position.
-    async fn restorable_floor(&self) -> Result<u64> { Ok(0) }
+    async fn restorable_version(&self) -> Result<Version> { Ok(Version(0)) }
 
     /// Raises the restorable floor of this log's database to `at`, the log position of the first frame of its own stream that a
     /// history floor raise keeps (SHARD-v2 R1 at N > 1, A21): an owner's own floor is physical, the frame's position in its own
@@ -486,9 +486,9 @@ impl HomeLog for SegmentHomeLog {
         seat.writer.register_owner(registrar, shard.0, epoch).await
     }
 
-    async fn restorable_floor(&self) -> Result<u64> {
+    async fn restorable_version(&self) -> Result<Version> {
         let seat = self.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
-        rtdb_writer::flush::history_floor_in_force(&seat.log).await
+        rtdb_writer::flush::history_floor_in_force(&seat.log).await.map(Version)
     }
 
     async fn raise_restorable_floor(&self, at: Lsn) -> Result<bool> {

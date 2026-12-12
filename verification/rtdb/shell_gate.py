@@ -8757,7 +8757,7 @@ class ShellTests(unittest.TestCase):
             ("shard: None });",))
         self.check_rejected_replacements(
             shell, "each shard clamps the raise by its own pins and the reply names the shard (SHARD-v2 A21)",
-            "if clamp.is_none_or(|held| at.0 < held.at) {",
+            "if clamp.is_none_or(|held| at < Version(held.at)) {",
             ("if clamp.is_none() {",))
         self.check_rejected_replacements(
             shell, "home's and each shard database's restorable floor are raised and their roots published after a raise (SHARD-v2 R1, A21)",
@@ -8815,6 +8815,19 @@ class ShellTests(unittest.TestCase):
             shell, "a follower's read across shards is refused CutRetired below the floor in force now, taken from the one replica-read admission and not from what the follower folded (SHARD-v2 R1)",
             "admission.require_cut(version)?;\n    let heads = heads.into_iter()",
             ("let heads = heads.into_iter()",))
+
+    def test_the_placed_history_floor_uses_the_line_cut_for_time_and_annex(self):
+        shell = "floor-raise"
+        self.check_rejected_replacements(
+            shell, "a placed floor takes the time of its cut on the shared line (SHARD-v2 §6, R1)",
+            "cut.time(&source).await?",
+            ("head.cut().system_time",),
+        )
+        self.check_rejected_replacements(
+            shell, "a placed floor preserves the raised version when installing the annex (SHARD-v2 R1, A21)",
+            "position: version.0, time_micros: Some(raised.time.0)",
+            ("position: rtdb_fold_persisted::persisted::batch_written_at(&head, &core.buffers(), raised.time).await?, time_micros: Some(raised.time.0)",),
+        )
 
     def test_a_shards_collected_prefix_is_evidence_on_homes_line_for_every_storage_incarnation(self):
         shell = "floor-evidence"
@@ -9051,11 +9064,11 @@ class ShellTests(unittest.TestCase):
 
     def test_a_shard_root_records_the_restorable_floor_of_its_own_database(self):
         shell = "restorable-floor"
-        home = "writer_history_floor: history_floor,"
+        home = "writer_history_floor: history_floor.0,"
         self.check_rejected_replacements(
             shell, "home's published root records the restorable floor in force on home's own database (SHARD-v2 R1)",
-            "let history_floor = home_handle.restorable_floor().await?;",
-            ("let history_floor = 0u64;",))
+            "let history_floor = home_handle.restorable_version().await?;",
+            ("let history_floor = Version(0);",))
         self.check_forbidden_replacements(
             shell, "no shard root records a literal 0 as its history floor", "reader_lease_floor: Timestamp::MIN, " + home,
             ("reader_lease_floor: Timestamp::MIN, writer_history_floor: 0,",))
@@ -25048,7 +25061,7 @@ class ShellTests(unittest.TestCase):
              'let owners = self.home.placement().own_streams().map(|(shard, stream)| (shard, stream.database())).collect();',
              ('let owners = std::collections::BTreeMap::new();',)),
             ("a floor raise retires the holds of every owner below it with home's (SHARD-v2 R42)",
-             'core.sharded_or_refuse()?.retire_held_answers(home_database, Version(raised.position)).await?;',
+             'core.sharded_or_refuse()?.retire_held_answers(home_database, version).await?;',
              ('let _ = home_database;', 'core.sharded_or_refuse()?.retire_held_answers(home_database, Version(0)).await?;',)),
             ("a shard database keeps its held answers in the node's store, under its own prefix (SHARD-v2 R42, R66)",
              'Some(rtdb_unit_store::held_answers::HeldAnswers::new(Arc::clone(&self.store), database))',

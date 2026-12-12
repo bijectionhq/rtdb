@@ -161,7 +161,7 @@
         "rust/crates/shard/src/catalog_flush.rs"
       ],
       "require": {
-        "home's published root records the restorable floor in force on home's own database (SHARD-v2 R1)": "let\\s+history_floor\\s+=\\s+home_handle\\.restorable_floor\\(\\)\\.await\\?;[\\s\\S]*?writer_history_floor:\\s+history_floor,"
+        "home's published root records the restorable floor in force on home's own database (SHARD-v2 R1)": "let\\s+history_floor\\s+=\\s+home_handle\\.restorable_version\\(\\)\\.await\\?;[\\s\\S]*?writer_history_floor:\\s+history_floor\\.0,"
       },
       "forbid": {
         "no shard root records a literal 0 as its history floor": "writer_history_floor:\\s*0\\b"

@@ -247,6 +247,7 @@ entity ShardedRead {
 
 -- SHARD-v2 R1 and A13 govern read-lease admission on the shared version line.
 -- Home's latest committed history floor applies to every owner in the selection, including after Home resumes.
+-- A placed floor raise records the time of its selected version over the whole line and installs that exact version in Home's head annex, including when batches tie in time.
 -- A cut below that floor receives CutRetired and acquires no lease on any owner.
 -- A cut at the floor remains eligible for a lease.
 entity ReadLeaseAdmission {

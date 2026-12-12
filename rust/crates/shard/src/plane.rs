@@ -181,7 +181,7 @@ impl Plane for ShardPlane {
         core.apply_sharded_lineage_mask(erases, masks, subjects).await
     }
 
-    async fn raise_floor(&self, core: &mut WriterCore, requested: u64) -> Result<FloorRaise> { raise_floor_sharded(core, requested).await }
+    async fn raise_floor(&self, core: &mut WriterCore, requested: u64) -> Result<FloorRaise> { raise_floor_sharded(core, Version(requested)).await }
 
     async fn collection_evidence(&self, core: &WriterCore, reclaim: &dyn WriterReclaim) -> Vec<ShardEvidence> {
         match core.sharded() {
@@ -588,33 +588,38 @@ pub async fn shard_databases(opener: &DatabaseOpener, db_id: Uuid, home: rtdb_lo
 /// shard's pins and home's holds; logs one global `HistoryFloorRaised` and waits for every shard's acknowledgement
 /// ([`Sharded::raise_floor_global`]); raises home's and each shard database's restorable floor; and publishes home's
 /// flush root and each shard's trim root, which record the floor as their `writer_history_floor`.
-pub(crate) async fn raise_floor_sharded(core: &mut WriterCore, requested: u64) -> Result<FloorRaise> {
+pub(crate) async fn raise_floor_sharded(core: &mut WriterCore, requested: Version) -> Result<FloorRaise> {
     let writer_epoch = core.authority()?;
     core.sharded_or_refuse()?.rest().await?;
     let head = core.sharded().and_then(Sharded::home_head).ok_or_else(no_writer)?;
-    if requested > head.cut().basis.position() {
+    if requested > head.cut().basis.version() {
         return Err(Anomaly::from_code(rtdb_writer::errors::FLOOR_PAST_HEAD, "A history floor is raised to a batch at or below the head"));
     }
     // Each shard clamps by its own holds: home by its pins, scoped holds, pinned cuts and fork pins, every other shard
     // by its read pins. One version line, so the clamps compare as they are, and the lowest is where the raise goes.
     let mut clamp = core.floor_clamp(&head).await?;
     for (shard, at) in core.sharded().map(Sharded::shard_pins).unwrap_or_default() {
-        if clamp.is_none_or(|held| at.0 < held.at) {
+        if clamp.is_none_or(|held| at < Version(held.at)) {
             clamp = Some(FloorClamp { holder: FloorHolder::PinnedCut, at: at.0, shard: Some(shard.0) });
         }
     }
     // SHARD-v2 R60 RC5: no raise passes an owner's durable root, which a declared loss of that owner may cut back to.
-    if let Some((shard, at)) = core.sharded_or_refuse()?.owner_root_floor(Version(requested)).await?
-        && clamp.is_none_or(|held| at.0 < held.at)
+    if let Some((shard, at)) = core.sharded_or_refuse()?.owner_root_floor(requested).await?
+        && clamp.is_none_or(|held| at < Version(held.at))
     {
         clamp = Some(FloorClamp { holder: FloorHolder::OwnerRoot, at: at.0, shard: (shard != ShardId::HOME).then_some(shard.0) });
     }
-    let clamp = clamp.filter(|clamp| clamp.at < requested);
-    let raised_to = clamp.map_or(requested, |clamp| clamp.at);
-    let in_force = rtdb_writer::flush::history_floor_in_force(&core.segment_log().seat().ok_or_else(no_writer)?.log).await?;
-    let time = rtdb_fold_persisted::persisted::batch_time(&head, &core.buffers(), raised_to).await?;
-    if raised_to > in_force && head.meta.raised_floor().is_none_or(|raised| raised_to > raised.position) {
-        let section = rtdb_value::schema::Framed::encode(&HistoryFloorRaised { position: Version(raised_to), time: time.0 })?
+    let clamp = clamp.filter(|clamp| Version(clamp.at) < requested);
+    let raised_to = clamp.map_or(requested, |clamp| Version(clamp.at));
+    let in_force = core.sharded().ok_or_else(no_writer)?.home().restorable_version().await?;
+    if raised_to > in_force && head.meta.raised_floor().is_none_or(|raised| raised_to > Version(raised.position)) {
+        let time = {
+            let reads = core.sharded().ok_or_else(no_writer)?.reads();
+            let source = SectionSource::new(core.buffers(), Arc::clone(&core.options().memory));
+            let cut = reads.pin_cut(&BTreeSet::from([ShardId::HOME]), raised_to).await?;
+            cut.time(&source).await?
+        };
+        let section = rtdb_value::schema::Framed::encode(&HistoryFloorRaised { position: raised_to, time: time.0 })?
             .into_untyped();
         core.sharded_or_refuse()?.raise_floor_global(rtdb_history::Entry::new(vec![section])?).await?;
     } else {
@@ -623,13 +628,13 @@ pub(crate) async fn raise_floor_sharded(core: &mut WriterCore, requested: u64) -
     }
     let head = core.sharded().and_then(Sharded::home_head).ok_or_else(no_writer)?;
     if let Some(raised) = head.meta.raised_floor() {
-        let position = rtdb_fold_persisted::persisted::batch_written_at(&head, &core.buffers(), raised.time).await?;
-        let floor = RestorableFloor { position, time_micros: Some(raised.time.0) };
+        let version = Version(raised.position);
+        let floor = RestorableFloor { position: version.0, time_micros: Some(raised.time.0) };
         let home_rose = core.flush_read().raise_restorable_floor_to(writer_epoch, floor).await?;
-        let shards_rose = core.sharded_or_refuse()?.raise_shard_floors(Version(raised.position)).await?;
+        let shards_rose = core.sharded_or_refuse()?.raise_shard_floors(version).await?;
         // A held answer lasts while its cut is retained (SHARD-v2 R42): the raise lapses every owner's holds below it with home's.
         let home_database = core.options().database;
-        core.sharded_or_refuse()?.retire_held_answers(home_database, Version(raised.position)).await?;
+        core.sharded_or_refuse()?.retire_held_answers(home_database, version).await?;
         if home_rose || shards_rose {
             // Home's flush root and each shard's trim root are published the way a database of one shard publishes a
             // raise (`publish_raised_floor`): their next roots record the floors just raised.
@@ -643,7 +648,7 @@ pub(crate) async fn raise_floor_sharded(core: &mut WriterCore, requested: u64) -
     if history.collected_before < floor.position {
         core.flush_read().report_collection().await?;
     }
-    Ok(FloorRaise { requested, raised_to, floor, clamp })
+    Ok(FloorRaise { requested: requested.0, raised_to: raised_to.0, floor, clamp })
 }
 
 

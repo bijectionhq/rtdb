@@ -57,6 +57,31 @@ async fn raised_across_a_merge(cell: &Cell) -> (WriterCore, uuid::Uuid, u64) {
     (writer, giver, raised.floor.position)
 }
 
+#[tokio::test]
+async fn a_placed_floor_keeps_the_owner_batch_version_and_time() {
+    use rtdb_format::log_record::shard::ShardId;
+    use rtdb_value::id::Place;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    ShardPlane::default().start(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    writer.split_shard(ShardId::HOME, ShardId(1), two_places(), None).await.unwrap();
+    cell.at(1_000_000);
+    let home = writer.shard_transact(&put(1, 1, "home")).await.unwrap();
+    cell.at(2_000_000);
+    let owner = writer.shard_transact(&rtdb_tx::transact::GuardedWrite {
+        anchor: Place::At([0x50, 0, 0, 0]), ..put(2, 2, "owner")
+    }).await.unwrap();
+    assert!(home.system_time < owner.system_time);
+    writer.shard_flush().await.unwrap();
+
+    let raised = writer.raise_floor(owner.basis.position()).await.unwrap();
+    assert_eq!(raised.raised_to, owner.basis.position());
+    assert_eq!(raised.floor.position, owner.basis.position());
+    assert_eq!(raised.floor.time_micros, Some(owner.system_time.0));
+}
+
 /// SHARD-v2 R1 at N > 1, end to end at the erasure level (unrun): a floor raised across a merge certifies
 /// `collected_before` only once home and every shard, the retired giver's database included, has settled. Home's own
 /// collection drives the retired database to its disposal receipt (every segment dropped through the drop-intent journal,

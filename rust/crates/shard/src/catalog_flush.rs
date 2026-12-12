@@ -296,7 +296,7 @@ impl CatalogFlush {
         let count = written.records.len() + dropping + 2;
         let records = written.records.clone();
         // The floor in force on home's own database as the root is published; each shard's own database records its own.
-        let history_floor = home_handle.restorable_floor().await?;
+        let history_floor = home_handle.restorable_version().await?;
         let chain = (*self.chain.lock().unwrap_or_else(std::sync::PoisonError::into_inner))
             .ok_or_else(|| Anomaly::from_code(rtdb_writer::errors::FLUSH_CHAIN, "The log was trimmed with no published root"))?;
         // Home seals the chain into the `RootPublish` once the records before it are durable (`append_exclusive`).
@@ -341,7 +341,7 @@ impl CatalogFlush {
             CollectionRecords::new(&publication.store).write_retirement(database, &retirement).await?;
             let root_publish = RootPublish {
                 frontier: beacon, through, root: root.digest, codec: CATALOG_CODEC, chain: [0; 32], fold: image.fold_digest()?,
-                t_through: meta.head().system_time, reader_lease_floor: Timestamp::MIN, writer_history_floor: history_floor,
+                t_through: meta.head().system_time, reader_lease_floor: Timestamp::MIN, writer_history_floor: history_floor.0,
             };
             // The head goes on from the published image, with the root's own publication folded, as a replay of the
             // `RootPublish` leaves it.
