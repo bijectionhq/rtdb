@@ -776,9 +776,11 @@ fn a_sealed_frame_decodes_from_its_wire_fields_and_a_tampered_one_does_not_open(
         &frame.opening.record_leaf, frame.path.index, &frame.path.siblings,
     ).unwrap();
     assert_eq!(decoded, frame);
+    assert_eq!(decoded.authenticate(), Ok(Lsn(30)));
     assert_eq!(SealedFrame::decode(&[0; 16], &frame.genesis.bytes(), &seal, &[], &[], 0, &frame.path.siblings), Err(Invalid::Malformed));
     let mut tampered = frame;
     tampered.opening.record_leaf[0] ^= 1;
+    assert_eq!(tampered.authenticate(), Err(Invalid::Seal));
     assert_eq!(tampered.open(), Err(Invalid::Seal));
 }
 

@@ -20806,6 +20806,17 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("seal-evidence", law, original, (replacement,))
 
+    def test_exact_frame_coordinates_require_seal_inclusion(self):
+        for law, original, replacement in (
+            ("an Exact frame opening authenticates the seal and inclusion at the supplied position",
+             "opening.matches_seal(genesis, seal, at, path).map_err(|_| Invalid::Malformed)?", "true"),
+            ("writer-batch header coordinates are opened only after Exact inclusion",
+             "authenticate_frame(&self.0, batch.seal.seal(), &opening, &path, Lsn(at))?;", ""),
+            ("an Exact certificate derives its physical position and authenticates before projecting a version",
+             "let at = self.authenticate()?;", "let at = self.seal.last;"),
+        ):
+            self.check_rejected_replacements("seal-evidence", law, original, (replacement,))
+
     def test_signed_paths_require_the_prior_chain_and_full_reseal_identity(self):
         law = "the starting seal links to the exact prior end and later reseals preserve the span"
         reseal = "Some(before) if next.seal.last == before.last => next.seal.reseals(before),"

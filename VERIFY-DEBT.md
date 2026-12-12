@@ -74,6 +74,10 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
   Run `python3 -B verification/rtdb/shell_gate.py --selftest` for the owner-page time mutants and `dev/lint-vocabulary.sh` with Cargo metadata available.
   The single-log and placed judgements keep the existing signed openings and time rules.
 
+- seam-f1 Exact seal authentication extraction (unrun).
+  Run `cargo test --locked -p rtdb-history --lib a_sealed_frame_decodes_from_its_wire_fields_and_a_tampered_one_does_not_open`.
+  Run `python3 -B verification/rtdb/shell_gate.py seal-evidence` and `python3 -B verification/rtdb/shell_gate.py --selftest` for the Exact frame admission bindings and mutants.
+
 - y2-rtdb touch- and clock-selected witness judgment. Built: no. From the repository root, run `cargo test --locked -p rtdb-adapter-server --lib witnesses`, `cargo test --locked -p rtdb-tx --lib a_vector_witness_detects_new_router_activation_taint_or_retirement_at_its_places`, the sealed live witness tests and the change-feed and suspension mutation controls.
 
 - y2-rtdb place matching and page images. Built: no. From the repository root, run `cargo test --locked -p rtdb-adapter-server --lib`, `cargo test --locked -p rtdb-adapter-api --lib typed::changes`, and the change projection shell mutations. Regenerate the adapter protobuf descriptors and wire inventory, including the Bijection mirror.

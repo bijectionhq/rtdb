@@ -39,6 +39,7 @@ use crate::mark_fold::{
     tree_of,
 };
 use crate::merkle::{RangeProof, TreeRoot};
+use crate::writer_evidence::authenticate_frame;
 
 /// The step a certificate or single-log evidence failed. Every one answers `rtdb.shard/certificate-invalid`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -166,19 +167,24 @@ impl SealedFrame {
         Ok(birth)
     }
 
+    /// Authenticates the frame at its physical position under the Exact seal.
+    pub fn authenticate(&self) -> Result<Lsn, Invalid> {
+        let at = self.seal.previous_last.0.checked_add(1).and_then(|first| first.checked_add(self.path.index)).ok_or(Invalid::Seal)?;
+        let at = Lsn(at);
+        authenticate_frame(&self.genesis, &self.seal, &self.opening, &self.path, at)?;
+        Ok(at)
+    }
+
     /// Verifies the seal under the genesis and the frame's inclusion at its position, and opens what it names.
     pub fn open(&self) -> Result<OpenedFrame, Invalid> {
-        let at = self.seal.previous_last.0.checked_add(1).and_then(|first| first.checked_add(self.path.index)).ok_or(Invalid::Seal)?;
-        if !self.opening.matches_seal(&self.genesis, &self.seal, Lsn(at), &self.path).map_err(|_| Invalid::Malformed)? {
-            return Err(Invalid::Seal);
-        }
+        let at = self.authenticate()?;
         let header = self.opening.header.clone();
         if !matches!(header, FrameHeader::Continuing(_)) {
             return Err(Invalid::Malformed);
         }
-        let version = header.coordinates().version(Lsn(at)).map_err(|_| Invalid::Malformed)?.0;
+        let version = header.coordinates().version(at).map_err(|_| Invalid::Malformed)?.0;
         Ok(OpenedFrame {
-            at, version, header,
+            at: at.0, version, header,
             database: self.genesis.db.db.0.to_be_bytes(),
             segment: self.genesis.id().0.to_be_bytes(),
             genesis_digest: segment_genesis_digest(&self.genesis.bytes()),

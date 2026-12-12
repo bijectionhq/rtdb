@@ -16,9 +16,19 @@
         "rust/crates/history/src/writer_evidence.rs"
       ],
       "require": {
+        "an Exact frame opening authenticates the seal and inclusion at the supplied position": "fn authenticate_frame\\([\\s\\S]*?if !opening\\.matches_seal\\(genesis, seal, at, path\\)\\.map_err\\(\\|_\\| Invalid::Malformed\\)\\? \\{\\s*return Err\\(Invalid::Seal\\);",
+        "writer-batch header coordinates are opened only after Exact inclusion": "pub fn open_frame\\([\\s\\S]*?authenticate_frame\\(&self\\.0, batch\\.seal\\.seal\\(\\), &opening, &path, Lsn\\(at\\)\\)\\?;\\s*let version = opening\\s*\\.header\\s*\\.coordinates\\(\\)",
         "a verified predecessor seal is signed under its genesis and spans a batch of its segment": "if\\s+!seal\\.verifies_batch\\(\\&genesis\\.header\\(\\)\\)\\s+\\{\\s+return\\s+Err\\(SealVerificationError::BadSignature\\);\\s+\\}\\s+if\\s+!seal\\.span_valid\\(genesis\\.base\\)\\s+\\{\\s+return\\s+Err\\(SealVerificationError::BadSpan\\);\\s+\\}\\s+Ok\\(Self\\s+\\{\\s+segment:\\s+genesis\\.id\\(\\),\\s+seal:\\s+\\*seal,?\\s+\\}\\)",
         "the starting seal links to the exact prior end and later reseals preserve the span": "let\\s+linked\\s+=\\s+match\\s+before\\s+\\{\\s*Some\\(before\\)\\s+if\\s+next\\.seal\\.last\\s+==\\s+before\\.last\\s+=>\\s+next\\.seal\\.reseals\\(before\\),\\s*Some\\(before\\)\\s+=>\\s+next\\.seal\\.links_onto\\(before\\),\\s*None\\s+=>\\s+\\{\\s*next\\.seal\\.previous_last\\s+==\\s+at\\.last\\s+\\&\\&\\s+next\\.seal\\.previous\\s+==\\s+at\\.chain\\s+\\&\\&\\s+next\\.seal\\.last\\s+>\\s+at\\.last\\s*\\},?\\s*\\};\\s*if\\s+next\\.segment\\s+!=\\s+at\\.segment\\s+\\|\\|\\s+!linked\\s+\\{\\s*return\\s+false;\\s*\\}\\s*at\\s+=\\s+next\\.end\\(\\);\\s*before\\s+=\\s+Some\\(\\&next\\.seal\\);\\s*\\}\\s*at\\s+==\\s+\\*target",
         "equivocation compares seals of the same segment": "self\\.segment\\s+==\\s+other\\.segment\\s+\\&\\&\\s+self\\.seal\\.equivocates\\(\\&other\\.seal\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/history/src/certificate.rs"
+      ],
+      "require": {
+        "an Exact certificate derives its physical position and authenticates before projecting a version": "pub fn authenticate\\(&self\\) -> Result<Lsn, Invalid> \\{\\s*let at = self\\.seal\\.previous_last\\.0\\.checked_add\\(1\\)\\.and_then\\(\\|first\\| first\\.checked_add\\(self\\.path\\.index\\)\\)\\.ok_or\\(Invalid::Seal\\)\\?;\\s*let at = Lsn\\(at\\);\\s*authenticate_frame\\(&self\\.genesis, &self\\.seal, &self\\.opening, &self\\.path, at\\)\\?;\\s*Ok\\(at\\)\\s*\\}[\\s\\S]*?pub fn open\\(&self\\) -> Result<OpenedFrame, Invalid> \\{\\s*let at = self\\.authenticate\\(\\)\\?;"
       }
     },
     {

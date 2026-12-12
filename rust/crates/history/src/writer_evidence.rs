@@ -10,6 +10,16 @@ use crate::{
     mark_fold::segment_genesis_digest,
 };
 
+/// Authenticates the frame opening at its physical position without interpreting the header.
+pub(crate) fn authenticate_frame(
+    genesis: &SegmentGenesis, seal: &BatchSeal, opening: &FrameOpening, path: &PlainCommitmentPath, at: Lsn,
+) -> Result<(), Invalid> {
+    if !opening.matches_seal(genesis, seal, at, path).map_err(|_| Invalid::Malformed)? {
+        return Err(Invalid::Seal);
+    }
+    Ok(())
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SealVerificationError {
     BadSignature,
@@ -231,12 +241,7 @@ impl WriterSegment {
             index,
             siblings: siblings.to_vec(),
         };
-        if !opening
-            .matches_seal(&self.0, batch.seal.seal(), Lsn(at), &path)
-            .map_err(|_| Invalid::Malformed)?
-        {
-            return Err(Invalid::Seal);
-        }
+        authenticate_frame(&self.0, batch.seal.seal(), &opening, &path, Lsn(at))?;
         let version = opening
             .header
             .coordinates()
