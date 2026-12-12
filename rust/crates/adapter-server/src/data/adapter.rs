@@ -1611,6 +1611,7 @@ mod tests {
         use crate::protocol::proto::refusal::WriterEpochStale;
         use rtdb_cell::{registers::Registers, seat::Seat};
         use rtdb_shard::WriterShards as _;
+        use rtdb_typed::submit::AdapterReceipt;
         use rtdb_value::timestamp::Timestamp;
         use uuid::Uuid;
 
