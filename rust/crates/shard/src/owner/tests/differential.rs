@@ -650,7 +650,7 @@ pub fn compare(golden: &Json, current: &Json) -> Vec<String> {
 ///   - a sectioned entry (`OpenedBody::Sections`);
 ///   - a bare untimed control `Beacon` on home's stream.
 ///
-/// The code that writes each kind of `Beacon` at N = 1 (`rust/crates/writer/src/multi`):
+/// The code that writes each kind of `Beacon` at N = 1 (`rust/crates/writer/src/pipeline`):
 /// - genesis: `writer.rs` `append_genesis` (`reserve_control(.., Record::Beacon)`);
 /// - sections: `writer.rs` `append_sections`, `append_section_group` and `append_restore`; `plan` for a transaction's
 ///   `TxBatch` entry; `restore.rs` for the `Restored` entry;

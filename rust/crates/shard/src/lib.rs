@@ -19,7 +19,7 @@
 //! - [`CatalogFlush`] flushes each shard into its own catalog, and publishes home's root, the root of roots, on home's
 //!   stream.
 //!
-//! - [`ShardRuntime`] is the runtime of a database configured with more than one shard (`MultiOptions::shards`):
+//! - [`ShardRuntime`] is the runtime of a database configured with more than one shard (`WriterOptions::shards`):
 //!   `WriterCore::shard_runtime` hands its seated log to home over a [`SegmentHomeLog`].
 //! - [`Sharded`] runs it inside the database: `WriterCore::start_shards` builds it when the writer is seated, each
 //!   shard writer runs as its own task, the pipeline routes each transaction to the queue of the writer that owns its
@@ -27,7 +27,7 @@
 //!
 //! A shard's grant waits on home, never on the pipeline or on another shard's task, so nothing here waits on itself. At
 //! N = 1 nothing here runs: the database's writer grants itself in process through the same `Sequencer`
-//! (`writer/src/multi/sequencer.rs`) with no gate, writes no `Place`, and its log holds one stream.
+//! (`writer/src/pipeline/sequencer.rs`) with no gate, writes no `Place`, and its log holds one stream.
 
 mod catalog_flush;
 mod due_inventory;

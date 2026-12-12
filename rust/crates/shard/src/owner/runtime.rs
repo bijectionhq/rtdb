@@ -1,6 +1,6 @@
 //! The shard runtime of a database whose node is configured with more than one shard (SHARD-v1 §0, §3, SHARD-v2 §2):
 //! [`WriterCore::shard_runtime`] hands the seated writer's log to [`Home`], which appends home's own stream to it from
-//! then on; every other shard writes its own database. A database of one shard (`MultiOptions::shards` = 1, the
+//! then on; every other shard writes its own database. A database of one shard (`WriterOptions::shards` = 1, the
 //! default) builds none and runs today's writer.
 
 use std::{num::NonZeroU32, sync::Arc};

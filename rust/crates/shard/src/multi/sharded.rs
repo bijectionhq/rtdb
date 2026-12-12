@@ -1,7 +1,7 @@
 //! The stage-1 runtime a [`WriterCore`] of more than one shard runs (SHARD-v1 §0, §3, §8, §9): home, every shard
 //! writer in this process, and the flush of each into its own catalog.
 //!
-//! - [`WriterCore::start_shards`] builds it when the database's writer is seated with `MultiOptions::shards` above 1:
+//! - [`WriterCore::start_shards`] builds it when the database's writer is seated with `WriterOptions::shards` above 1:
 //!   from the seated writer's state at a first start, or, at the wake of a database that ran shards, home from its
 //!   multiplexed log and every other shard from the root home's root of roots lists for it plus its stream's suffix.
 //! - Each shard writer runs as its own task ([`Lane`]), with its own pipeline, `U`, prefetch, resolve and seal path, so
