@@ -17098,11 +17098,12 @@ class ShellTests(unittest.TestCase):
         shell = "shard-ranked-merge"
         fused = "Self::Fused => other.score.cmp(&score)"
         for law, original, mutants in (
-            ("the Fuse order is descending score, then ascending place, row id and valid-time start (SHARD-v2 ix-stats, R34)",
-             ".then_with(|| (place, id).cmp(&(other_place, other_id))),",
-             (".then_with(|| (id, place).cmp(&(other_id, other_place))),",
-              ".then_with(|| (place, id).cmp(&(other_place, other_id))).reverse(),")),
-            ("the Fuse order is descending score, then ascending place, row id and valid-time start (SHARD-v2 ix-stats, R34)",
+            ("the Fuse order is descending score, then ascending table, place, row id and valid-time start (SHARD-v2 ix-stats, R34)",
+             ".then_with(|| (table, place, id).cmp(&(other.table.as_ref(), other_place, other_id))),",
+             (".then_with(|| (table, id, place).cmp(&(other.table.as_ref(), other_id, other_place))),",
+              ".then_with(|| (table, place, id).cmp(&(other.table.as_ref(), other_place, other_id))).reverse(),",
+              ".then_with(|| (place, id).cmp(&(other_place, other_id))),")),
+            ("the Fuse order is descending score, then ascending table, place, row id and valid-time start (SHARD-v2 ix-stats, R34)",
              fused, ("Self::Fused => score.cmp(&other.score)",)),
             ("the Fuse order ends at the effective valid-time start (SHARD-v2 ix-stats, R34)",
              "Self::Fused => valid_from.cmp(&other.valid_from),",
@@ -25891,7 +25892,7 @@ class ShellTests(unittest.TestCase):
             ("an approximate vector observation captures and replays only the scoped exact-flat path",
              "recall, bound: served.bound, examined: served.examined", "recall, bound: served.bound, examined: 0"),
             ("a spatial answer replay excludes the same logical cursor row",
-             "After::Row(position) => self.order.compare_prefix(score, &row.id, &row.place, position),",
+             "After::Row(position) => self.order.compare_prefix(score, table, &row.id, &row.place, position),",
              "After::Row(position) => compare(position),"),
             ("the recorder authenticates the answer-purpose seal before decoding evidence",
              "tokens::open_read_token::<AnswerReadToken>(database, keys, sealed).await",

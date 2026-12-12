@@ -409,6 +409,71 @@ mod tests {
     }
 
     #[test]
+    fn a_fuse_cursor_breaks_equal_scores_by_table_before_place() {
+        let alpha = TableName::new("app", "alpha").unwrap();
+        let omega = TableName::new("app", "omega").unwrap();
+        let footprint = ReadFootprint {
+            table: alpha.clone(), places: BTreeSet::new(), families: BTreeSet::new(), derived: None,
+            text_statistics_partition_limit: false, count_contributor_digest: None, aggregate_contributor_digest: None,
+        };
+        let project = Projection::All;
+        let page = |after| {
+            let mut window = RankedWindow::new(
+                RankOrder::Fused, Cut::new([1; 16], 5), GENERATION, RANKING, after, &project, 1, footprint.clone(),
+            ).unwrap();
+            for (table, place) in [(&omega, "a"), (&omega, "z"), (&alpha, "z")] {
+                window.add_fused(table, &row(place, "event", 0), &table, F64(1.0));
+            }
+            window.finish()
+        };
+        let first = page(None);
+        assert_eq!(first.rows[0].0.1, &alpha);
+        let cursor = first.resume.as_ref().unwrap();
+        assert_eq!(cursor.position.table.as_ref(), Some(&alpha));
+        let second = page(Some(cursor));
+        assert_eq!(second.rows[0].0.1, &omega);
+        assert_eq!(second.rows[0].0.0.place.as_slice(), b"a");
+        let third = page(second.resume.as_ref());
+        assert_eq!(third.rows[0].0.1, &omega);
+        assert_eq!(third.rows[0].0.0.place.as_slice(), b"z");
+        assert!(third.resume.is_none());
+    }
+
+    #[test]
+    fn ranked_replay_excludes_a_cursor_row_rewritten_at_a_later_physical_origin() {
+        let footprint = ReadFootprint {
+            table: TableName::new("app", "docs").unwrap(), places: BTreeSet::new(), families: BTreeSet::new(), derived: None,
+            text_statistics_partition_limit: false, count_contributor_digest: None, aggregate_contributor_digest: None,
+        };
+        let project = Projection::All;
+        let cut = Cut::new([1; 16], 9);
+        let boundary = row("p", "event", 30);
+        let cases = [
+            (RankOrder::Spatial, row("p", "next", 0)),
+            (RankOrder::Ascending, row("p", "event", 40)),
+            (RankOrder::Descending, row("p", "event", 40)),
+        ];
+        for (order, next) in cases {
+            let score = F64(1.0);
+            let mut first = RankedWindow::new(order, cut, GENERATION, RANKING, None, &project, 1, footprint.clone()).unwrap();
+            first.add_version(&next, &(), score, (Version(2), 1));
+            first.add_version(&boundary, &(), score, (Version(3), 1));
+            let first = first.finish();
+            assert_eq!(first.rows[0].0.0, boundary);
+            let cursor = first.resume.as_ref().unwrap();
+
+            let mut replay = RankedWindow::replay(
+                order, cut, Some(cursor), &project, 1, footprint.clone(), crate::filter::ValidSelect::All,
+            );
+            replay.add_version(&boundary, &(), score, (Version(9), 2));
+            replay.add_version(&next, &(), score, (Version(2), 1));
+            let replay = replay.finish();
+            assert_eq!(replay.rows, [((next, ()), score)]);
+            assert!(replay.resume.is_none());
+        }
+    }
+
+    #[test]
     fn a_ranked_cursor_distinguishes_staleness_from_a_different_database_or_ranking() {
         use rtdb_value::error::IncorrectKind;
 

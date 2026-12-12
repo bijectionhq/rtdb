@@ -19,7 +19,7 @@
     {
       "paths": ["rust/crates/typed/src/query/ranked.rs"],
       "require": {
-        "the Fuse order is descending score, then ascending place, row id and valid-time start (SHARD-v2 ix-stats, R34)": "(?s)Self::Fused => other\\.score\\.cmp\\(&score\\)\\s*\\.then_with\\(\\|\\| \\(place, id\\)\\.cmp\\(&\\(other_place, other_id\\)\\)\\),",
+        "the Fuse order is descending score, then ascending table, place, row id and valid-time start (SHARD-v2 ix-stats, R34)": "(?s)Self::Fused => other\\.score\\.cmp\\(&score\\)\\s*\\.then_with\\(\\|\\| \\(table, place, id\\)\\.cmp\\(&\\(other\\.table\\.as_ref\\(\\), other_place, other_id\\)\\)\\),",
         "the Fuse order ends at the effective valid-time start (SHARD-v2 ix-stats, R34)": "Self::Fused => valid_from\\.cmp\\(&other\\.valid_from\\),",
         "a ranked cursor binds both component ranks (SHARD-v2 ix-stats, R34)": "if cursor\\.ranking != ranking \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::INVALID_PREDICATE,"
       }
