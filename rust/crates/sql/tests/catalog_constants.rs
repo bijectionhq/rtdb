@@ -43,7 +43,7 @@ async fn access_control_functions_are_true_with_or_without_a_user() {
 #[tokio::test]
 async fn catalog_introspection_functions_are_constants() {
     assert_eq!(query("SELECT pg_catalog.pg_get_userbyid(t.owner), pg_table_is_visible(t.oid) FROM (VALUES (10, 20)) t(owner, oid)").await.unwrap(),
-        [vec![V::Utf8("xtdb".into()), V::Bool(true)]]);
+        [vec![V::Utf8("rtdb".into()), V::Bool(true)]]);
     assert!(query("SELECT pg_get_userbyid(10)").await.is_err());
     assert_eq!(query("SELECT pg_get_expr(1, 2), pg_catalog.pg_get_expr(1, 2, true), pg_get_expr, pg_get_indexdef(1), pg_get_indexdef(1, 2, false), _pg_expandarray(ARRAY[1]), information_schema._pg_expandarray").await.unwrap(),
         [vec![V::Null; 7]]);
