@@ -560,6 +560,20 @@ impl PlacedDatabase {
 
 }
 
+fn global_generations_at(
+    meta: &rtdb_fold_persisted::history::DbHead, cut: Cut, records: &[rtdb_typed::submit::GlobalRef],
+) -> rtdb_typed::submit::GlobalGenerationsAt {
+    let version = cut.basis.version();
+    rtdb_typed::submit::GlobalGenerationsAt {
+        cut,
+        incarnation: rtdb_typed::fence::FenceIncarnation {
+            database: rtdb_value::coord::DatabaseId(cut.basis.database_id()),
+            marker: Version(meta.incarnation_at(version.0)),
+        },
+        entries: records.iter().map(|record| (record.clone(), meta.global_generation_at(record, version))).collect(),
+    }
+}
+
 /// The adapter's typed reads of this attachment's database: its queries at the head or at an applied position, the
 /// row changes after a feed cursor, a table's definition, and the wait for a later applied position.
 impl PlacedDatabase {
@@ -571,7 +585,21 @@ impl PlacedDatabase {
         &self, queries: Vec<rtdb_typed::query::Query>, at: Option<u64>, evidence: crate::feeds::AdapterReadEvidence, authority: impl Into<AdapterReadAuthority<'a>>, cancellation: &CancellationToken, work: impl Into<rtdb_typed::read::ReadWork>,
     ) -> Result<(crate::feeds::AdapterRows, Arc<dyn crate::feeds::AdapterReadDelivery>)> {
         let at = at.map_or(TypedCut::Head, TypedCut::Exact);
-        self.typed_read(queries, at, evidence, authority.into(), cancellation, work.into()).await
+        self.typed_read(queries, &[], at, evidence, authority.into(), cancellation, work.into()).await
+    }
+
+    /// Projects the global register at the ordinary evidenced read cut.
+    pub async fn adapter_read_global_generations(
+        &self, records: &[rtdb_typed::submit::GlobalRef], at: Option<u64>,
+        authority: AdapterReadAuthority<'_>, cancellation: &CancellationToken,
+    ) -> Result<(crate::feeds::AdapterRows, Arc<dyn crate::feeds::AdapterReadDelivery>)> {
+        if *authority.scope != ReaderScope::Unrestricted {
+            use rtdb_value::error::{ForbiddenKind, Kind};
+            return Err(Anomaly::from_code(Kind::Forbidden(ForbiddenKind::PermissionDenied).code(),
+                "Global generations require unrestricted database read authority"));
+        }
+        let at = at.map_or(TypedCut::Head, TypedCut::Exact);
+        self.typed_read(Vec::new(), records, at, crate::feeds::AdapterReadEvidence::Exact, authority, cancellation, Default::default()).await
     }
 
     /// Reads one retained place page under the same capture and delivery admission as typed rows.
@@ -629,7 +657,7 @@ impl PlacedDatabase {
         &self, queries: Vec<rtdb_typed::query::Query>, min_cut: MinCut, evidence: crate::feeds::AdapterReadEvidence,
         authority: impl Into<AdapterReadAuthority<'a>>, cancellation: &CancellationToken, work: impl Into<rtdb_typed::read::ReadWork>,
     ) -> Result<(crate::feeds::AdapterRows, Arc<dyn crate::feeds::AdapterReadDelivery>)> {
-        self.typed_read(queries, TypedCut::AtLeast(min_cut), evidence, authority.into(), cancellation, work.into()).await
+        self.typed_read(queries, &[], TypedCut::AtLeast(min_cut), evidence, authority.into(), cancellation, work.into()).await
     }
 
     /// Every query of a bounded read a followed replica serves (`read`), answered at the replica's admitted cut at or
@@ -651,7 +679,7 @@ impl PlacedDatabase {
                 TypedCut::Certified(min_cut)
             }
         };
-        self.typed_read(queries, at, evidence, authority.into(), cancellation, work.into()).await
+        self.typed_read(queries, &[], at, evidence, authority.into(), cancellation, work.into()).await
     }
 
     /// Answers at the existing writer snapshot without waiting for its staged writes to apply.
@@ -693,7 +721,8 @@ impl PlacedDatabase {
     }
 
     async fn typed_read(
-        &self, queries: Vec<rtdb_typed::query::Query>, at: TypedCut, evidence: crate::feeds::AdapterReadEvidence,
+        &self, queries: Vec<rtdb_typed::query::Query>, globals: &[rtdb_typed::submit::GlobalRef],
+        at: TypedCut, evidence: crate::feeds::AdapterReadEvidence,
         authority: AdapterReadAuthority<'_>, cancellation: &CancellationToken, work: rtdb_typed::read::ReadWork,
     ) -> Result<(crate::feeds::AdapterRows, Arc<dyn crate::feeds::AdapterReadDelivery>)> {
         use crate::feeds::{AdapterReadEvidence, read_typed_at};
@@ -783,6 +812,12 @@ impl PlacedDatabase {
                         if queries.is_empty() && kind == rtdb_history::certificate::ReadKind::Head {
                             rows.ack_roster = Some(reads.ack_roster(&certificate.judge.fold)?);
                         }
+                        if !globals.is_empty() {
+                            let home = reads.pin_cut(&BTreeSet::from([ShardId::HOME]), version).await?;
+                            home.require_held()?;
+                            let held = home.part(ShardId::HOME).ok_or_else(required)?;
+                            rows.global_generations = Some(global_generations_at(&held.head().meta, rows.cut, globals));
+                        }
                         rows.certificate = Some(certificate);
                     } else if position != 0 && evidence != AdapterReadEvidence::None {
                         let exact = self.handle.adapter_cut_evidence(position).await?
@@ -795,6 +830,9 @@ impl PlacedDatabase {
                         rows.frame_digest = Some(exact.digest());
                         rows.exact_seal = Some(exact.witness);
                         rows.frame = Some(exact.frame);
+                    }
+                    if !certified && !globals.is_empty() {
+                        rows.global_generations = Some(global_generations_at(&head.fold().meta, rows.cut, globals));
                     }
                     Ok::<_, Anomaly>(rows)
                 }).await

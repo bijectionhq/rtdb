@@ -1181,3 +1181,10 @@ entity OnDemandMark {
         requested_version <= durable_mark_through implies not appended_mark
     }
 }
+
+-- Data.ReadGlobalGenerations admits unrestricted database read authority at the serving writer.
+-- It selects one committed cut, either the confirmed head or the exact retained cut named by the caller.
+-- Every named record returns its generation from the fold at that cut, or absence if undefined there.
+-- A placed cut reads the retained Home register at that version under the admitted pin.
+-- The reply binds the database incarnation at the cut and includes the ordinary authenticated cut evidence.
+-- A capability reply's pool seal authenticates the records, generations, exact cut, incarnation and cut evidence together.

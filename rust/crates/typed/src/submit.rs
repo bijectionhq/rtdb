@@ -187,6 +187,14 @@ pub enum GlobalRef {
     Named(Vec<u8>),
 }
 
+/// Generation observations together with the cut and incarnation they describe.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct GlobalGenerationsAt {
+    pub cut: TimedCut,
+    pub incarnation: crate::fence::FenceIncarnation,
+    pub entries: Vec<(GlobalRef, Option<Version>)>,
+}
+
 impl Guard {
     pub fn predicate(&self) -> Option<&Predicate> {
         match self {

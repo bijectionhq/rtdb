@@ -6,5 +6,6 @@
 
 pub mod certificate;
 pub mod floors;
+pub mod globals;
 pub mod publication;
 pub mod purge;

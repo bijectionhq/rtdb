@@ -25525,6 +25525,29 @@ class ShellTests(unittest.TestCase):
             ("request.terminal",),
         )
 
+    def test_r94_held_global_generations(self):
+        shell = "global-expectation"
+        for law, original, mutants in (
+            ("the retained projection uses the generation and incarnation at its cut (R94)",
+             "meta.global_generation_at(record, version)", ("meta.global_generation_at(record, meta.head().basis.version())",)),
+            ("the retained projection uses the generation and incarnation at its cut (R94)",
+             "marker: Version(meta.incarnation_at(version.0)),", ("marker: Version(meta.incarnation_at(meta.head().basis.position())),",)),
+            ("only unrestricted readers can project Home generations (R94)",
+             "if *authority.scope != ReaderScope::Unrestricted {", ("if false {",)),
+            ("placed projection takes the certified cut from a held Home fold (R94)",
+             "home.require_held()?;\n                            let held",
+             ("let held",)),
+            ("the pool seal authenticates the complete evidence and selection (R94)",
+             "Sha256::digest(canonical.encode_to_vec())", ("Sha256::digest(cut.encode_to_vec())",)),
+            ("the pool seal authenticates the complete evidence and selection (R94)",
+             "|| cut.database_id != request.database_id || request.at.is_some_and(|at| at != cut.position)",
+             ("|| cut.database_id != request.database_id",)),
+            ("the projection is sealed and delivered under the bound scope (R94)",
+             "self.bound_scope_after_snapshot(self.monotonic.now()).await?;\n        Ok(reply)",
+             ("Ok(reply)",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
     def test_r87_merge_completion_comes_from_durable_retirement(self):
         shell = "escrow-merge-completion"
         for law, original, mutants in (

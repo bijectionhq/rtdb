@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 
 use prost::Message;
 use rtdb_history::admission::{AdmittedSchemas, SchemaAdmitted, SchemaInventory};
+use rtdb_typed::submit::GlobalRef;
 use rtdb_value::{coord::Version, error::Result, hash::Digest, id::TableRef, schema::{Schema, SchemaId}};
 
 use super::snapshots::{invalid, malformed};
@@ -117,6 +118,13 @@ impl Schema for GlobalGenerations {
 }
 
 impl super::DbHead {
+    pub fn global_generation_at(&self, record: &GlobalRef, through: Version) -> Option<Version> {
+        match record {
+            GlobalRef::Definition(table) => self.definition_generation(&table.table_ref(), through),
+            GlobalRef::Named(key) => self.named_generation(key, through),
+        }
+    }
+
     pub fn named_generation(&self, key: &[u8], through: Version) -> Option<Version> {
         let history = self.index.global_generations.0.get(key)?;
         history[..history.partition_point(|version| *version <= through)].last().copied()

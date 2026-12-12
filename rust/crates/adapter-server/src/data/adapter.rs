@@ -348,6 +348,43 @@ impl ReadCall {
         Ok(state)
     }
 
+    pub(crate) async fn global_generations(
+        &self, records: &[rtdb_typed::submit::GlobalRef], at: Option<u64>,
+    ) -> Outcome<proto::ReadGlobalGenerationsReply> {
+        self.bound_scope().await?;
+        let database = self.database_id();
+        let scope = self.principal.reader_scope(self.database.name());
+        let authority = rtdb_database::serving::AdapterReadAuthority { scope: &scope, mark_principal: self.mark_principal() };
+        let (read, delivery) = self.attachment().adapter_read_global_generations(records, at, authority, &self.cancellation)
+            .await.map_err(|error| read_cut_refusal(database, at, &error))?;
+        let cut = read_cut(database, &read);
+        let evidence = if let Some(certificate) = &read.certificate {
+            certified_cut_evidence(certificate, at.is_some()).map_err(|error| read_cut_refusal(database, Some(cut.position), &error))?
+        } else {
+            let sealed = if cut.position == 0 { None } else { Some(sealed_exactly(read.exact_seal.clone(), &cut)?) };
+            let frame = read.frame.as_ref().map(crate::protocol::seal_evidence::frame_evidence).transpose()
+                .map_err(|error| read_cut_refusal(database, Some(cut.position), &error))?;
+            proto::ReadCutEvidence { frame, ..crate::protocol::pages::cut_evidence(read.frame_digest, sealed) }
+        };
+        let held = read.global_generations.ok_or_else(|| Reason::Unavailable(proto::Empty {}))?;
+        let entries = held.entries.iter().map(|(record, generation)| {
+            let record = typed_wire::global_ref_to_wire(record).map_err(|_| Reason::InvalidRequest(proto::Empty {}))?;
+            Ok(proto::read_global_generations_reply::Entry { record: Some(record), generation: generation.map(|at| at.0) })
+        }).collect::<Outcome<_>>()?;
+        let mut reply = proto::ReadGlobalGenerationsReply {
+            cut: Some(cut), incarnation: held.incarnation.bytes().to_vec().into(),
+            entries, evidence: Some(evidence), seal: Default::default(),
+        };
+        if let Some(capability) = self.principal.capability() {
+            let signer = capability.pool_signer().ok_or_else(|| Reason::Unavailable(proto::Empty {}))?;
+            rtdb_adapter_api::evidence::globals::seal(&mut reply, capability.cell().as_str(), capability.pool().as_str(), &signer)
+                .map_err(|error| refusal_of(&error))?;
+        }
+        let _grant = delivery.grant(&self.cancellation).await.map_err(|error| refusal_of(&error))?;
+        self.bound_scope_after_snapshot(self.monotonic.now()).await?;
+        Ok(reply)
+    }
+
     pub(crate) async fn covering_seal(&self) -> Option<proto::SealEvidence> {
         tip_evidence(self.attachment(), &self.cancellation).await
     }

@@ -723,12 +723,7 @@ impl Predecessor for ViewPredecessor<'_, '_> {
     }
 
     fn global_generation(&self, record: &rtdb_typed::submit::GlobalRef) -> Option<Version> {
-        use rtdb_typed::submit::GlobalRef;
-        let meta = self.view.meta();
-        match record {
-            GlobalRef::Definition(table) => meta.definition_generation(&table.table_ref(), self.global_through),
-            GlobalRef::Named(key) => meta.named_generation(key, self.global_through),
-        }
+        self.view.meta().global_generation_at(record, self.global_through)
     }
 
 

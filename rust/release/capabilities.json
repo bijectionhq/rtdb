@@ -49,6 +49,7 @@
     "typed.generation-floor",
     "typed.generation-units",
     "typed.generation-units-multi",
+    "typed.global-generations-at-cut",
     "typed.held-aggregate-witness",
     "typed.held-answer",
     "typed.held-answer-interest",

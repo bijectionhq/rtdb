@@ -148,6 +148,16 @@ struct State {
     carries: Arc<CarryBook>,
 }
 
+impl State {
+    fn global_generation(&self, record: &rtdb_typed::submit::GlobalRef) -> Option<Version> {
+        use rtdb_typed::submit::GlobalRef;
+        match record {
+            GlobalRef::Definition(table) => self.tables.get(table).map(|table| table.defined_at),
+            GlobalRef::Named(key) => self.named_globals.get(key).copied(),
+        }
+    }
+}
+
 /// Payload-free residues and their matching settlement history at one snapshot.
 #[derive(Clone, Default)]
 struct CarryBook {
@@ -344,6 +354,30 @@ impl MemoryDatabase {
     }
 
     pub fn cut(&self) -> TimedCut { self.timed_cut(self.head, &self.state) }
+
+    /// Projects the global register from the same retained state that answers row reads.
+    pub fn global_generations_at(
+        &self, cut: Cut, records: &[rtdb_typed::submit::GlobalRef], scope: &ReaderScope,
+    ) -> Result<rtdb_typed::submit::GlobalGenerationsAt> {
+        use rtdb_typed::{fence::FenceIncarnation, submit::GlobalGenerationsAt};
+        if *scope != ReaderScope::Unrestricted {
+            let kind = Kind::Forbidden(rtdb_value::error::ForbiddenKind::PermissionDenied);
+            return Err(Anomaly::from_code(kind.code(), "Global generations require unrestricted database read authority"));
+        }
+        if cut.database_id() != self.id {
+            let kind = Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid);
+            return Err(Anomaly::from_code(kind.code(), "The global generation cut belongs to another database"));
+        }
+        let version = cut.position();
+        let retained = self.retained(version)?;
+        let marker = self.restores.iter().rev().map(|&(_, marker)| marker).find(|&marker| marker <= version)
+            .map(Version).unwrap_or_default();
+        Ok(GlobalGenerationsAt {
+            cut: self.timed_cut(version, retained),
+            incarnation: FenceIncarnation { database: DatabaseId(self.id), marker },
+            entries: records.iter().map(|record| (record.clone(), retained.global_generation(record))).collect(),
+        })
+    }
 
     /// Opens the virtual R97 cell for a binding key without reading the binding.
     /// The IID subkey is shared by the embedded fork family.

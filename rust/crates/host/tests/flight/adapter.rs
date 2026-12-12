@@ -2085,6 +2085,63 @@ use rtdb_adapter_server::data::service::DataRoutes;
     }
 
     #[tokio::test]
+    async fn global_generations_read_at_the_publication_cut_after_the_head_advances() {
+        use rtdb_typed::submit::GlobalRef;
+
+        let running = start().await;
+        let cell = PlacedCell::new(Arc::new(|| Timestamp(10)));
+        cell.create(DATABASE).await;
+        let seat = Seat::new(cell.writer(DATABASE, 1).await);
+        let serving = Arc::new(Attachment::new(rtdb_database::serving::PlacedDatabase::new(Arc::clone(seat.handle()), Arc::clone(&cell.memory))));
+        let epoch = serving.placed().adapter_writer(&tokio_util::sync::CancellationToken::new()).await.unwrap().epoch;
+        let permit = running.node.try_reserve_placed_open().unwrap().unwrap();
+        running.node.attach_multi(
+            "tenant".into(), serving, PlacementAt { database: DATABASE, version: 1, segment: 1 }, permit,
+        ).await.unwrap();
+
+        let mut client = Data::connect(&running.server, Some("rtdb:secret")).await;
+        let key = b"selector";
+        let write = |retry| submit(retry, vec![proto::mutation::Op::SetGlobal(proto::SetGlobal {
+            key: Bytes::from_static(key), value_digest: vec![retry; 32].into(),
+        })], vec![]);
+        let target = proto::PublicationTarget {
+            database: "tenant".into(), database_id: DATABASE.as_bytes().to_vec().into(),
+            writer_epoch: Some(epoch), publication_key: vec![1; 16].into(), expected_incarnation: None,
+        };
+        let part = client.request(proto::AdmitPublicationPartRequest {
+            target: Some(target.clone()), part_name: Bytes::from_static(b"global"),
+            cell: Some(proto::PublicationCell { location: Some(proto::publication_cell::Location::Home(proto::Empty {})) }),
+            part: Some(proto::PublicationPart { mutations: write(1).mutations, ..Default::default() }),
+            ..Default::default()
+        });
+        let staged = client.client.admit_publication_part(part).await.unwrap().into_inner();
+        let publication = client.request(proto::PublishRequest { target: Some(target), manifest: staged.manifest, ..Default::default() });
+        let Some(submit_reply::Outcome::Applied(first)) = client.client.publish(publication).await.unwrap().into_inner().outcome
+            else { panic!("published global edit") };
+        let submit_reply::Outcome::Applied(second) = send(&mut client, write(2)).await else { panic!("second global edit") };
+        let first = first.cut.unwrap();
+        let second = second.cut.unwrap();
+        let record = |name: &[u8]| rtdb_adapter_api::typed::global_ref_to_wire(&GlobalRef::Named(name.to_vec())).unwrap();
+        let request = |at| proto::ReadGlobalGenerationsRequest {
+            database: "tenant".into(), database_id: DATABASE.as_bytes().to_vec().into(), writer_epoch: Some(epoch),
+            at, records: vec![record(key), record(b"absent")],
+        };
+        let exact = client.request(request(Some(first.position)));
+        let old = client.client.read_global_generations(exact).await.unwrap().into_inner();
+        assert_eq!(old.cut, Some(first.clone()));
+        assert_eq!(old.entries[0].generation, Some(first.position));
+        assert_eq!(old.entries[1].generation, None);
+        assert!(old.evidence.as_ref().is_some_and(|evidence| evidence.frame.is_some()));
+
+        let head = client.request(request(None));
+        let current = client.client.read_global_generations(head).await.unwrap().into_inner();
+        assert_eq!(current.cut, Some(second.clone()));
+        assert_eq!(current.entries[0].generation, Some(second.position));
+        assert_eq!(old.incarnation, current.incarnation);
+        running.stop().await;
+    }
+
+    #[tokio::test]
     async fn staged_publication_stays_invisible_and_retries_publish_and_abandon_over_grpc() {
         use std::num::{NonZeroU32, NonZeroU64};
         use rtdb_typed::reservation::{ChargingLimits, StockLimit};

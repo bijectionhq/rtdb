@@ -1308,6 +1308,32 @@ message ExpectGlobal {
   uint64 generation = 2;
 }
 
+message ReadGlobalGenerationsRequest {
+  string database = 1;
+  bytes database_id = 2;
+  optional uint64 writer_epoch = 3;
+  // Select an exact retained cut, or omit to read the confirmed head.
+  optional uint64 at = 4;
+  // One to 64 records, under unrestricted database read authority.
+  repeated GlobalRef records = 5;
+}
+
+message ReadGlobalGenerationsReply {
+  message Entry {
+    GlobalRef record = 1;
+    // Absent if the record did not exist at cut.
+    optional uint64 generation = 2;
+  }
+  Cut cut = 1;
+  // Pass to PublicationTarget.expected_incarnation or SubmitRequest.expected_incarnation.
+  bytes incarnation = 2;
+  // One entry for each requested record, in request order.
+  repeated Entry entries = 3;
+  ReadCutEvidence evidence = 4;
+  // Pool-signed binding of the cut evidence, incarnation and entries for a capability call.
+  bytes seal = 5;
+}
+
 message ExternalTenureAttestation {
   string operator_root = 1;
   // The root's COSE signatures over one rtdb.trust/external-tenure/v2 claim.
@@ -4274,6 +4300,7 @@ message Refusal {
 
 service Data {
   rpc ReadFences(ReadFencesRequest) returns (FencePage);
+  rpc ReadGlobalGenerations(ReadGlobalGenerationsRequest) returns (ReadGlobalGenerationsReply);
   rpc ListFenceEnrollments(ListFenceEnrollmentsRequest) returns (ListFenceEnrollmentsReply);
   rpc SwapFenceLineage(SwapFenceLineageRequest) returns (SwapFenceLineageReply);
   rpc Read(ReadRequest) returns (stream ReadReply);

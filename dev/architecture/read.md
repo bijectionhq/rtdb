@@ -650,3 +650,14 @@ The typed plaintext delivery path requires the admission value before it can cap
 The mark commits the mask prefix even when storage already lists a later prepared entry.
 If the marked entry is missing, admission refuses.
 Concurrent refreshes of the same ledger can only advance the cached prefix.
+
+## Held global generations
+
+Data.ReadGlobalGenerations selects the confirmed head or an exact retained cut under unrestricted database read authority.
+It uses the ordinary cut admission and evidence path, including retention and undone refusals.
+For a placed cut, the projection reads the pinned Home fold at the certified version.
+The same fold lookup supplies the deciding owner's R94 generation check.
+Each observation names its record and has an absent generation when the record did not exist.
+The reply carries the cut's incarnation for a subsequent publication or Submit and the ordinary read cut evidence.
+A hosted capability's pool signer binds the observation and evidence to the database, cut and incarnation.
+Configured local callers use their trusted connection and the same cut evidence.

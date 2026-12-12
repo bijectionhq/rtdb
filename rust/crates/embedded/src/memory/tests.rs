@@ -117,6 +117,41 @@ fn named_global_generation_mismatch_refuses_before_advancing_the_head() {
 }
 
 #[test]
+fn held_global_generations_follow_the_retained_cut_and_its_incarnation() {
+    use rtdb_typed::submit::GlobalRef;
+
+    let mut database = MemoryDatabase::create([1; 16], [2; 32]);
+    let register = b"selector".to_vec();
+    let records = [GlobalRef::Named(register.clone()), GlobalRef::Named(b"absent".to_vec())];
+    let scope = DecisionVisibility::unrestricted();
+    let request = |retry| Submit {
+        database_id: LogId::of(DatabaseId([1; 16])).bytes(),
+        retry_key: vec![retry; 16], guards: vec![],
+        ops: vec![Mutation::SetGlobal { key: register.clone(), value_digest: [retry; 32] }],
+        alternative: None, within: None,
+    };
+    let genesis = database.cut();
+    database.submit(&request(1), [3; 32], &scope, Timestamp(10)).unwrap();
+    let first = database.cut();
+    database.submit(&request(2), [3; 32], &scope, Timestamp(20)).unwrap();
+    let undone = database.cut();
+    let restored = database.restore(first.basis.position(), Timestamp(30)).unwrap();
+
+    let read = |cut| database.global_generations_at(cut, &records, scope.read_scope());
+    assert_eq!(read(genesis.basis).unwrap().entries, vec![(records[0].clone(), None), (records[1].clone(), None)]);
+    let first_read = read(first.basis).unwrap();
+    assert_eq!(first_read.cut, first);
+    assert_eq!(first_read.incarnation.marker, Version(0));
+    assert_eq!(first_read.entries[0].1, Some(first.basis.version()));
+    assert!(read(undone.basis).is_err());
+    let restored_read = read(restored.basis).unwrap();
+    assert_eq!(restored_read.incarnation.marker, restored.basis.version());
+    assert_eq!(restored_read.entries, first_read.entries);
+    assert!(read(Cut::new([2; 16], first.basis.position())).is_err());
+    assert!(database.global_generations_at(restored.basis, &records, &ReaderScope::PublicOnly).is_err());
+}
+
+#[test]
 fn embedded_bound_clearance_follows_the_committed_total_entry_after_replacement_and_expiry() {
     use rtdb_typed::model::TotalBound;
     use rtdb_value::labels::ReaderScopeToken;

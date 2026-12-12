@@ -113,22 +113,30 @@ pub fn global_key(bytes: &[u8]) -> Result<Vec<u8>, Status> {
 }
 
 pub fn expect_global_from_wire(wire: &proto::ExpectGlobal) -> Result<Guard, Status> {
-    use proto::global_ref::Record;
-    let record = match wire.record.as_ref().and_then(|reference| reference.record.as_ref()) {
-        Some(Record::Definition(def)) => GlobalRef::Definition(super::table(def.table.as_ref())?),
-        Some(Record::Named(named)) => GlobalRef::Named(global_key(&named.key)?),
-        None => return Err(invalid("a global expectation names a record")),
-    };
-    Ok(Guard::Global { record, generation: Version(wire.generation) })
+    let record = wire.record.as_ref().ok_or_else(|| invalid("a global expectation names a record"))?;
+    Ok(Guard::Global { record: global_ref_from_wire(record)?, generation: Version(wire.generation) })
 }
 
-fn expect_to_wire(record: &GlobalRef, generation: Version) -> Result<proto::ExpectGlobal, Status> {
+pub fn global_ref_from_wire(wire: &proto::GlobalRef) -> Result<GlobalRef, Status> {
+    use proto::global_ref::Record;
+    match wire.record.as_ref() {
+        Some(Record::Definition(def)) => Ok(GlobalRef::Definition(super::table(def.table.as_ref())?)),
+        Some(Record::Named(named)) => Ok(GlobalRef::Named(global_key(&named.key)?)),
+        None => Err(invalid("a global reference names a record")),
+    }
+}
+
+pub fn global_ref_to_wire(record: &GlobalRef) -> Result<proto::GlobalRef, Status> {
     use proto::{GlobalRef as Wire, global_ref::{Definition, Named, Record}};
     let record = match record {
         GlobalRef::Definition(table) => Record::Definition(Definition { table: Some(table_to_wire(table)) }),
         GlobalRef::Named(key) => Record::Named(Named { key: global_key(key)?.into() }),
     };
-    Ok(proto::ExpectGlobal { record: Some(Wire { record: Some(record) }), generation: generation.0 })
+    Ok(Wire { record: Some(record) })
+}
+
+fn expect_to_wire(record: &GlobalRef, generation: Version) -> Result<proto::ExpectGlobal, Status> {
+    Ok(proto::ExpectGlobal { record: Some(global_ref_to_wire(record)?), generation: generation.0 })
 }
 
 /// Encode a typed submission as one complete Data Submit request.

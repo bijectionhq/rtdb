@@ -51,6 +51,26 @@
       "require": {
         "even a conditionless staged fragment lowers all common expectations (R94)": "(?s)Some\\(continuation\\) if continuation\\.condition\\.is_none\\(\\) => \\{.*?let guards = lower_common_guards\\(request\\)\\?;\\s*Part::fragment\\(guards, primary, None, on_false\\).*?request\\.expect_global\\.iter\\(\\)\\.map\\(typed_wire::expect_global_from_wire\\)"
       }
+    },
+    {
+      "paths": ["rust/crates/database/src/serving.rs"],
+      "require": {
+        "the retained projection uses the generation and incarnation at its cut (R94)": "(?s)fn global_generations_at\\(.*?let version = cut\\.basis\\.version\\(\\);.*?marker: Version\\(meta\\.incarnation_at\\(version\\.0\\)\\),.*?meta\\.global_generation_at\\(record, version\\)",
+        "only unrestricted readers can project Home generations (R94)": "(?s)pub async fn adapter_read_global_generations\\(.*?if \\*authority\\.scope != ReaderScope::Unrestricted \\{\\s*use .*?PermissionDenied.*?AdapterReadEvidence::Exact",
+        "placed projection takes the certified cut from a held Home fold (R94)": "(?s)let home = reads\\.pin_cut\\(&BTreeSet::from\\(\\[ShardId::HOME\\]\\), version\\)\\.await\\?;\\s*home\\.require_held\\(\\)\\?;\\s*let held = home\\.part\\(ShardId::HOME\\)\\.ok_or_else\\(required\\)\\?;\\s*rows\\.global_generations = Some\\(global_generations_at\\(&held\\.head\\(\\)\\.meta, rows\\.cut, globals\\)\\);"
+      }
+    },
+    {
+      "paths": ["rust/crates/adapter-api/src/evidence/globals.rs"],
+      "require": {
+        "the pool seal authenticates the complete evidence and selection (R94)": "(?s)let canonical = proto::ReadGlobalGenerationsReply \\{ seal: Bytes::new\\(\\), \\.\\.reply\\.clone\\(\\) \\};\\s*Ok\\(Sha256::digest\\(canonical\\.encode_to_vec\\(\\)\\)\\.into\\(\\)\\).*?statement\\.reply != digest\\(reply\\)\\?.*?\\|\\| cut\\.database_id != request\\.database_id \\|\\| request\\.at\\.is_some_and\\(\\|at\\| at != cut\\.position\\).*?reply\\.entries\\.iter\\(\\)\\.map\\(\\|entry\\| entry\\.record\\.as_ref\\(\\)\\)\\.eq\\(request\\.records\\.iter\\(\\)\\.map\\(Some\\)\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/adapter-server/src/data/adapter.rs"],
+      "require": {
+        "the projection is sealed and delivered under the bound scope (R94)": "(?s)pub\\(crate\\) async fn global_generations\\(.*?self\\.bound_scope\\(\\)\\.await\\?;.*?adapter_read_global_generations.*?globals::seal\\(&mut reply,.*?delivery\\.grant\\(&self\\.cancellation\\)\\.await.*?self\\.bound_scope_after_snapshot\\(self\\.monotonic\\.now\\(\\)\\)\\.await\\?;\\s*Ok\\(reply\\)"
+      }
     }
   ]
 }

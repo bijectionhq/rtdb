@@ -161,11 +161,7 @@ impl Predecessor for PredecessorView<'_> {
     }
 
     fn global_generation(&self, record: &rtdb_typed::submit::GlobalRef) -> Option<Version> {
-        use rtdb_typed::submit::GlobalRef;
-        match record {
-            GlobalRef::Definition(table) => self.db.state.tables.get(table).map(|table| table.defined_at),
-            GlobalRef::Named(key) => self.db.state.named_globals.get(key).copied(),
-        }
+        self.db.state.global_generation(record)
     }
 
 
