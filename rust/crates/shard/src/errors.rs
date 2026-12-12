@@ -131,6 +131,8 @@ pub const VERSION_CEILING_SHORT: Code = Code::new("rtdb.shard/version-ceiling-sh
 pub const XACT_EVIDENCE_TRIMMED: Code = Code::new("rtdb.shard/xact-evidence-trimmed", Kind::Fault(FaultKind::Internal));
 /// A lost coordinator's cut kept an Xact with an unresolved holder.
 pub const XACT_EVIDENCE_LINEAGE: Code = Code::new("rtdb.shard/xact-evidence-lineage", Kind::Fault(FaultKind::Internal));
+/// A coordinator decision and its durable hold evidence disagree on the transaction digest.
+pub const XACT_DIGEST_MISMATCH: Code = Code::new("rtdb.shard/xact-digest-mismatch", Kind::Fault(FaultKind::Internal));
 
 /// The codes of the in-process recorder and workload runtime (test builds only).
 #[cfg(test)]

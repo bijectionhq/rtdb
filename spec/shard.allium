@@ -1433,3 +1433,8 @@ entity CertifiedOwnerPage {
 -- A dedicated boundary page opens the new placement at its own version.
 -- OP1 admits a single owner at the archive cursor before opening either kind of page.
 -- A straddling scope or a stale owner hint answers Moved even when the next page is at a trail boundary.
+
+-- R87 X.21 XV-chain. Within the database that owns the decision slot, the coordinator's successor run spans any number of seat epochs.
+-- The first non-Void data frame ends the run, and an unended run keeps a missing decision pending.
+-- A merged giver's run is read from the giver's retained database and can supply only an explicit Void.
+-- A found Void must agree with the digest in the durable Held.

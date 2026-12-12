@@ -1,0 +1,27 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "source": "verification/tla/XactVoidRun.tla"
+  },
+  "cases": [
+    {
+      "name": "tlc-xact-void-run",
+      "config": "verification/tla/XactVoidRun.cfg"
+    },
+    {
+      "name": "tlc-xact-void-run-firstepochonly",
+      "config": "verification/tla/XactVoidRunFirstEpochOnly.cfg",
+      "violation": "NoMissedVoid"
+    },
+    {
+      "name": "tlc-xact-void-run-scanafterrun",
+      "config": "verification/tla/XactVoidRunScanAfterRun.cfg",
+      "violation": "RunScopedVoid"
+    },
+    {
+      "name": "tlc-xact-void-run-unfinishedisabsent",
+      "config": "verification/tla/XactVoidRunUnfinishedIsAbsent.cfg",
+      "violation": "OnlyEndedRunIsAbsent"
+    }
+  ]
+}

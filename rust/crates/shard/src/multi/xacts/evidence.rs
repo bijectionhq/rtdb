@@ -25,14 +25,14 @@ pub(crate) enum DecisionSlot<'a> {
 /// Evidence that the coordinator can no longer fill an empty decision slot in its own log.
 pub(crate) enum CoordinatorEnd<'a> {
     Open,
-    Fenced,
+    Fenced(SuccessorRun),
     LaterFrame(EvidenceFrame<'a>),
 }
 
 /// Reads from the database segment owning v+1 or the retained sources of its adopted lineage.
 pub(crate) enum CoordinatorRead<'a> {
-    OwnLog { slot: DecisionSlot<'a>, end: CoordinatorEnd<'a>, successor_void: Option<EvidenceFrame<'a>> },
-    Adopted { slot: DecisionSlot<'a>, successor_void: Option<EvidenceFrame<'a>> },
+    OwnLog { slot: DecisionSlot<'a>, end: CoordinatorEnd<'a> },
+    Adopted { slot: DecisionSlot<'a>, giver_run: SuccessorRun },
     Succeeded { cut: Version },
     Unknown,
 }
@@ -52,6 +52,53 @@ fn data_of(frame: &EvidenceFrame<'_>, coordinator: ShardId) -> bool {
     }
 }
 
+/// The prefix of a fenced coordinator's later data frames in the same database.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum SuccessorRun {
+    Unfinished,
+    Ended,
+    Found,
+}
+
+fn bad_decision() -> Anomaly {
+    Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED,
+        "The opened Xact does not belong to the holder's coordinator decision")
+}
+
+/// Examine data frames strictly after the original epoch's installed end.
+/// The caller supplies only the physical database that owned the fenced epoch, including after a merge.
+/// The iterator can cross any number of seat epochs and is consumed only through the sought Void or the first other frame.
+pub(crate) fn scan_successor_void_run<'a>(
+    hold: UnsettledHold, frames: impl IntoIterator<Item = Result<EvidenceFrame<'a>>>,
+) -> Result<SuccessorRun> {
+    let decision_at = Version(hold.v.0.checked_add(1).ok_or_else(bad_decision)?);
+    for opened in frames {
+        let frame = opened?;
+        if frame.stream == FrameStream::Control {
+            continue;
+        }
+        if !data_of(&frame, hold.coordinator) || frame.version <= decision_at || frame.epoch <= hold.coordinator_epoch {
+            return Err(bad_decision());
+        }
+        let Record::Shard(ShardRecord::Xact {
+            v, transaction, coordinator, outcome: XactOutcome::Void, ..
+        }) = frame.record else {
+            return Ok(SuccessorRun::Ended);
+        };
+        if *coordinator != hold.coordinator {
+            return Err(bad_decision());
+        }
+        if *v == hold.v.0 {
+            if *transaction != hold.transaction {
+                return Err(Anomaly::from_code(crate::errors::XACT_DIGEST_MISMATCH,
+                    "The successor Void and the durable Held carry different transaction digests"));
+            }
+            return Ok(SuccessorRun::Found);
+        }
+    }
+    Ok(SuccessorRun::Unfinished)
+}
+
 /// The caller binds the read to the first hop of the coordinator's durable lineage.
 /// A failed read propagates its typed error and an unreadable trail stays pending.
 pub(crate) fn coordinator_evidence(
@@ -61,24 +108,19 @@ pub(crate) fn coordinator_evidence(
         return Ok(CoordinatorEvidence::Undone);
     }
 
-    let bad_decision = || Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED,
-        "The opened Xact does not belong to the holder's coordinator decision");
     let decision_at = Version(hold.v.0.checked_add(1).ok_or_else(bad_decision)?);
-    let (slot, end, successor_void) = match read? {
-        CoordinatorRead::OwnLog { slot, end, successor_void } => (slot, end, successor_void),
-        CoordinatorRead::Adopted { slot, successor_void } => (slot, CoordinatorEnd::Open, successor_void),
+    let (slot, end, run) = match read? {
+        CoordinatorRead::OwnLog { slot, end: CoordinatorEnd::Fenced(run) } =>
+            (slot, CoordinatorEnd::Fenced(run), run),
+        CoordinatorRead::OwnLog { slot, end } => (slot, end, SuccessorRun::Unfinished),
+        CoordinatorRead::Adopted { slot, giver_run } => (slot, CoordinatorEnd::Open, giver_run),
         CoordinatorRead::Succeeded { cut } if hold.v <= cut => return Err(Anomaly::from_code(
             crate::errors::XACT_EVIDENCE_LINEAGE, "The coordinator loss kept a transaction with an unresolved hold")),
         CoordinatorRead::Succeeded { .. } | CoordinatorRead::Unknown => return Ok(CoordinatorEvidence::Pending),
     };
 
-    if let Some(frame) = successor_void {
-        if matches!(slot, DecisionSlot::Present(_)) || !data_of(&frame, hold.coordinator)
-            || frame.version <= decision_at || frame.epoch <= hold.coordinator_epoch
-            || !matches!(frame.record, Record::Shard(ShardRecord::Xact {
-                v, coordinator, outcome: XactOutcome::Void, ..
-            }) if *v == hold.v.0 && *coordinator == hold.coordinator)
-        {
+    if run == SuccessorRun::Found {
+        if matches!(slot, DecisionSlot::Present(_)) {
             return Err(bad_decision());
         }
         return Ok(CoordinatorEvidence::Terminal(CopyKind::Void));
@@ -89,10 +131,11 @@ pub(crate) fn coordinator_evidence(
         DecisionSlot::Trimmed => return Err(Anomaly::from_code(
             crate::errors::XACT_EVIDENCE_TRIMMED, "The coordinator's decision slot is below the retained prefix")),
         DecisionSlot::Absent => return Ok(match end {
-            CoordinatorEnd::Fenced => CoordinatorEvidence::Terminal(CopyKind::Void),
-            CoordinatorEnd::LaterFrame(frame) if data_of(&frame, hold.coordinator) && frame.version > decision_at =>
+            CoordinatorEnd::Fenced(SuccessorRun::Ended) => CoordinatorEvidence::Terminal(CopyKind::Void),
+            CoordinatorEnd::LaterFrame(frame) if data_of(&frame, hold.coordinator)
+                && frame.epoch == hold.coordinator_epoch && frame.version > decision_at =>
                 CoordinatorEvidence::Terminal(CopyKind::Void),
-            CoordinatorEnd::Open | CoordinatorEnd::LaterFrame(_) => CoordinatorEvidence::Pending,
+            CoordinatorEnd::Open | CoordinatorEnd::Fenced(_) | CoordinatorEnd::LaterFrame(_) => CoordinatorEvidence::Pending,
         }),
     };
     if frame.version != decision_at || frame.epoch != hold.coordinator_epoch || !data_of(&frame, hold.coordinator) {
@@ -101,8 +144,12 @@ pub(crate) fn coordinator_evidence(
     let Record::Shard(ShardRecord::Xact { v, transaction, coordinator, outcome, writes, .. }) = frame.record else {
         return Err(bad_decision());
     };
-    if (*v, *transaction, *coordinator) != (hold.v.0, hold.transaction, hold.coordinator) {
+    if (*v, *coordinator) != (hold.v.0, hold.coordinator) {
         return Err(bad_decision());
+    }
+    if *transaction != hold.transaction {
+        return Err(Anomaly::from_code(crate::errors::XACT_DIGEST_MISMATCH,
+            "The coordinator decision and the durable Held carry different transaction digests"));
     }
     let terminal = match outcome {
         XactOutcome::Commit => {
@@ -133,8 +180,8 @@ mod tests {
         let holder = ShardId(1);
         let held = hold(ShardId::HOME);
         for read in [
-            CoordinatorRead::OwnLog { slot: DecisionSlot::Trimmed, end: CoordinatorEnd::Fenced, successor_void: None },
-            CoordinatorRead::Adopted { slot: DecisionSlot::Trimmed, successor_void: None },
+            CoordinatorRead::OwnLog { slot: DecisionSlot::Trimmed, end: CoordinatorEnd::Fenced(SuccessorRun::Ended) },
+            CoordinatorRead::Adopted { slot: DecisionSlot::Trimmed, giver_run: SuccessorRun::Ended },
         ] {
             assert_eq!(coordinator_evidence(holder, held, &[], Ok(read)).unwrap_err().code, crate::errors::XACT_EVIDENCE_TRIMMED);
         }
@@ -155,14 +202,14 @@ mod tests {
         for (stream, expected) in [(FrameStream::Control, CoordinatorEvidence::Pending),
             (FrameStream::Home, CoordinatorEvidence::Terminal(CopyKind::Void))]
         {
-            let read = CoordinatorRead::OwnLog { slot: DecisionSlot::Absent, successor_void: None,
+            let read = CoordinatorRead::OwnLog { slot: DecisionSlot::Absent,
                 end: CoordinatorEnd::LaterFrame(EvidenceFrame {
                     stream, version: Version(14), epoch: 2, record: &Record::Beacon,
                 }),
             };
             assert_eq!(coordinator_evidence(holder, held, &[], Ok(read)).unwrap(), expected);
         }
-        let adopted = CoordinatorRead::Adopted { slot: DecisionSlot::Absent, successor_void: None };
+        let adopted = CoordinatorRead::Adopted { slot: DecisionSlot::Absent, giver_run: SuccessorRun::Ended };
         assert_eq!(coordinator_evidence(holder, held, &[], Ok(adopted)).unwrap(), CoordinatorEvidence::Pending);
     }
 
@@ -175,19 +222,63 @@ mod tests {
             writes: vec![Share { shard: holder, payload: vec![], sections: vec![] }],
         });
         let commit = decision(XactOutcome::Commit);
-        let opened = CoordinatorRead::OwnLog { successor_void: None, end: CoordinatorEnd::Open, slot: DecisionSlot::Present(EvidenceFrame {
+        let opened = CoordinatorRead::OwnLog { end: CoordinatorEnd::Open, slot: DecisionSlot::Present(EvidenceFrame {
             stream: FrameStream::Home, version: Version(11), epoch: 2, record: &commit,
         }) };
         assert_eq!(coordinator_evidence(holder, held, &[], Ok(opened)).unwrap(),
             CoordinatorEvidence::Terminal(CopyKind::Xact { share: vec![], sections: vec![] }));
 
         let void = decision(XactOutcome::Void);
-        let read_void = |epoch| CoordinatorRead::OwnLog {
-            slot: DecisionSlot::Trimmed, end: CoordinatorEnd::Fenced, successor_void: Some(EvidenceFrame {
-                stream: FrameStream::Home, version: Version(23), epoch, record: &void,
-            }),
-        };
-        assert_eq!(coordinator_evidence(holder, held, &[], Ok(read_void(3))).unwrap(), CoordinatorEvidence::Terminal(CopyKind::Void));
-        assert_eq!(coordinator_evidence(holder, held, &[], Ok(read_void(2))).unwrap_err().code, rtdb_log::errors::LOG_CORRUPTED);
+        let read_void = |epoch| scan_successor_void_run(held, [Ok(EvidenceFrame {
+            stream: FrameStream::Home, version: Version(23), epoch, record: &void,
+        })]);
+        let run = read_void(3).unwrap();
+        let read = CoordinatorRead::OwnLog { slot: DecisionSlot::Trimmed, end: CoordinatorEnd::Fenced(run) };
+        assert_eq!(coordinator_evidence(holder, held, &[], Ok(read)).unwrap(), CoordinatorEvidence::Terminal(CopyKind::Void));
+        assert_eq!(read_void(2).unwrap_err().code, rtdb_log::errors::LOG_CORRUPTED);
+    }
+
+    fn void_frame(v: u64, transaction: [u8; 32]) -> Record {
+        Record::Shard(ShardRecord::Xact {
+            v, transaction, coordinator: ShardId::HOME, outcome: XactOutcome::Void, scoped: None, writes: vec![],
+        })
+    }
+
+    #[test]
+    fn coordinator_evidence_follows_the_void_run_across_successors_until_the_first_other_frame() {
+        let held = hold(ShardId::HOME);
+        let first = void_frame(9, [3; 32]);
+        let second = void_frame(10, held.transaction);
+        let frame = |epoch, at, record| Ok(EvidenceFrame {
+            stream: FrameStream::Home, version: Version(at), epoch, record,
+        });
+
+        let run = scan_successor_void_run(held, [frame(3, 21, &first), frame(4, 25, &second)]).unwrap();
+        assert_eq!(run, SuccessorRun::Found);
+        let earlier = UnsettledHold { v: Version(9), transaction: [3; 32], ..held };
+        assert_eq!(scan_successor_void_run(earlier, [frame(3, 21, &first)]).unwrap(), SuccessorRun::Found);
+
+        let unfinished = scan_successor_void_run(held, [frame(3, 21, &first)]).unwrap();
+        let read = |run| CoordinatorRead::OwnLog { slot: DecisionSlot::Absent, end: CoordinatorEnd::Fenced(run) };
+        assert_eq!(coordinator_evidence(ShardId(1), held, &[], Ok(read(unfinished))).unwrap(), CoordinatorEvidence::Pending);
+
+        let ended = scan_successor_void_run(held, [
+            frame(3, 21, &first),
+            Ok(EvidenceFrame { stream: FrameStream::Control, version: Version(22), epoch: 3, record: &Record::Beacon }),
+            frame(4, 24, &Record::Beacon),
+            frame(5, 25, &second),
+        ]).unwrap();
+        assert_eq!(ended, SuccessorRun::Ended);
+        assert_eq!(coordinator_evidence(ShardId(1), held, &[], Ok(read(ended))).unwrap(), CoordinatorEvidence::Terminal(CopyKind::Void));
+    }
+
+    #[test]
+    fn coordinator_evidence_refuses_a_void_with_another_transaction_digest() {
+        let held = hold(ShardId::HOME);
+        let wrong = void_frame(10, [5; 32]);
+        let read = scan_successor_void_run(held, [Ok(EvidenceFrame {
+            stream: FrameStream::Home, version: Version(21), epoch: 3, record: &wrong,
+        })]);
+        assert_eq!(read.unwrap_err().code, crate::errors::XACT_DIGEST_MISMATCH);
     }
 }

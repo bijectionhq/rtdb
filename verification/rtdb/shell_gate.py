@@ -25767,14 +25767,32 @@ class ShellTests(unittest.TestCase):
              "CoordinatorRead::Succeeded { .. } | CoordinatorRead::Unknown => return Ok(CoordinatorEvidence::Pending),",
              ("CoordinatorRead::Succeeded { .. } | CoordinatorRead::Unknown => return Ok(CoordinatorEvidence::Terminal(CopyKind::Void)),",)),
             ("Merged evidence never uses a settled empty slot",
-             "(slot, CoordinatorEnd::Open, successor_void),", ("(slot, CoordinatorEnd::Fenced, successor_void),",)),
-            ("Only a later coordinator data frame or an own-log fence settles an empty slot",
-             "if data_of(&frame, hold.coordinator) && frame.version > decision_at", ("if frame.version > decision_at",)),
+             "(slot, CoordinatorEnd::Open, giver_run),", ("(slot, CoordinatorEnd::Fenced(giver_run), giver_run),",)),
+            ("Only a later coordinator data frame of the decision epoch or an ended own-log run settles an empty slot",
+             "if data_of(&frame, hold.coordinator)",
+             ("if true",)),
+            ("Only a later coordinator data frame of the decision epoch or an ended own-log run settles an empty slot",
+             "frame.epoch == hold.coordinator_epoch && frame.version > decision_at",
+             ("frame.version > decision_at", "frame.epoch >= hold.coordinator_epoch && frame.version > decision_at")),
             ("Control cannot be evidence of a coordinator data frame",
              "FrameStream::Control => false,", ("FrameStream::Control => coordinator == ShardId::HOME,",)),
             ("A receipt-only commit retains its empty terminal share",
              ".find(|share| share.shard == holder).ok_or_else(bad_decision)?;",
              (".find(|share| share.shard == holder && !share.payload.is_empty()).ok_or_else(bad_decision)?;",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_r87_void_run_crosses_successor_epochs(self):
+        shell = "void-run-across-successor-chain"
+        for law, original, mutants in (
+            ("The successor run crosses later epochs and ignores Control",
+             "frame.epoch <= hold.coordinator_epoch", ("frame.epoch != hold.coordinator_epoch + 1",)),
+            ("The first other data frame ends the run",
+             "return Ok(SuccessorRun::Ended);", ("continue;",)),
+            ("An exhausted run waits for later evidence",
+             "Ok(SuccessorRun::Unfinished)", ("Ok(SuccessorRun::Ended)",)),
+            ("A successor decision binds to the durable Held digest",
+             "if *transaction != hold.transaction {", ("if *transaction == [0; 32] {",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 

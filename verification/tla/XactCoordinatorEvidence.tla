@@ -1,7 +1,7 @@
 ----------------------- MODULE XactCoordinatorEvidence -----------------------
 CONSTANT Mutation
-VARIABLES source, seen, committed, later, readError, fenced, verdict
-vars == <<source, seen, committed, later, readError, fenced, verdict>>
+VARIABLES source, seen, committed, later, readError, runEnded, verdict
+vars == <<source, seen, committed, later, readError, runEnded, verdict>>
 
 Init ==
     /\ source \in {"OwnLog", "Adopted", "Succeeded", "Unknown"}
@@ -11,7 +11,7 @@ Init ==
     /\ (seen \in {"Refuse", "ExplicitVoid", "Absent"} => ~committed)
     /\ later \in {"Data", "Control", "Nothing"}
     /\ readError \in BOOLEAN
-    /\ fenced \in BOOLEAN
+    /\ runEnded \in BOOLEAN
     /\ verdict = "Unread"
 
 Direct == source \in {"OwnLog", "Adopted"}
@@ -25,13 +25,13 @@ Judge ==
           [] seen = "Trimmed" -> IF Mutation = "VoidOnTruncatedRead" THEN "Void" ELSE "Error"
           [] seen = "Commit" -> "Apply"
           [] seen = "Refuse" -> "Refuse"
-          [] source = "OwnLog" /\ (fenced \/ later = "Data" \/ (Mutation = "VoidFromControl" /\ later = "Control")) -> "Void"
+          [] source = "OwnLog" /\ (runEnded \/ later = "Data" \/ (Mutation = "VoidFromControl" /\ later = "Control")) -> "Void"
           [] OTHER -> "Wait"
-    /\ UNCHANGED <<source, seen, committed, later, readError, fenced>>
+    /\ UNCHANGED <<source, seen, committed, later, readError, runEnded>>
 
 Spec == Init /\ [][Judge]_vars
 OnlyAuthoritativeCoordinatorEvidenceVoids ==
     verdict = "Void" => ~readError /\ Direct
-        /\ (seen = "ExplicitVoid" \/ (source = "OwnLog" /\ seen = "Absent" /\ (fenced \/ later = "Data")))
+        /\ (seen = "ExplicitVoid" \/ (source = "OwnLog" /\ seen = "Absent" /\ (runEnded \/ later = "Data")))
 NoVoidOverCommit == committed => verdict # "Void"
 =============================================================================

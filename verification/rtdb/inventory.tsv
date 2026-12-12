@@ -2095,3 +2095,8 @@ verification/tla/XactCoordinatorEvidenceVoidOnTruncatedRead.cfg	-	tla	keep	r87-x
 verification/tla/XactCoordinatorEvidenceVoidFromControl.cfg	-	tla	keep	r87-xact	X7′ coordinator evidence VoidFromControl	design	active
 verification/tla/XactCoordinatorEvidenceVoidAcrossSuccession.cfg	-	tla	keep	r87-xact	X7′ coordinator evidence VoidAcrossSuccession	design	active
 verification/tla/XactCoordinatorEvidenceVoidOnReadError.cfg	-	tla	keep	r87-xact	X7′ coordinator evidence VoidOnReadError	design	active
+verification/tla/XactVoidRun.tla	-	tla	keep	r87-xact	X.21 successor Void run	design	active
+verification/tla/XactVoidRun.cfg	-	tla	keep	r87-xact	X.21 successor Void run	design	active
+verification/tla/XactVoidRunFirstEpochOnly.cfg	-	tla	keep	r87-xact	X.21 successor Void run	design	active
+verification/tla/XactVoidRunScanAfterRun.cfg	-	tla	keep	r87-xact	X.21 successor Void run	design	active
+verification/tla/XactVoidRunUnfinishedIsAbsent.cfg	-	tla	keep	r87-xact	X.21 successor Void run	design	active

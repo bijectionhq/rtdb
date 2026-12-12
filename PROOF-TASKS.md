@@ -4268,3 +4268,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: Preserve the exact completed freeze across a stale allocation and a same-Home void until a renewed allocation rules it too old or the turn parks. A changed coordinator epoch, Refreeze, or a decision refusal must start another attempt.
 - maps-to: NOTE-final §2.10-E E4, E5, E6, E7, E10, m13 and m14.
 - mutation-controls: always discard the snapshot on stale admission, reuse a snapshot after Refreeze, reuse a snapshot across a park, or bypass the age check for a reused snapshot.
+
+### R87 X.21 successor Void run
+
+- status: todo
+- files: rust/crates/shard/src/multi/xacts/evidence.rs, verification/tla/XactVoidRun.tla, verification/tla/XactCoordinatorEvidence.tla
+- obligation: Prove that the installed end binds the run to the original database and that only a matching Void or an ended, untrimmed own-log run settles absence.
+- maps-to: R87 §2.4-X X.21, XV-chain, X7′, and void-run-across-successor-chain.
+- mutation-controls: FirstEpochOnly, ScanAfterRun and UnfinishedIsAbsent. Activation still owes the writer-side first-frame and no-trim premises.

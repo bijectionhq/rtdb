@@ -1,0 +1,15 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/xacts/evidence.rs"
+      ],
+      "require": {
+        "The successor run crosses later epochs and ignores Control": "for opened in frames \\{\\s*let frame = opened\\?;\\s*if frame\\.stream == FrameStream::Control \\{\\s*continue;\\s*\\}\\s*if !data_of\\(&frame, hold\\.coordinator\\) \\|\\| frame\\.version <= decision_at \\|\\| frame\\.epoch <= hold\\.coordinator_epoch \\{",
+        "The first other data frame ends the run": "outcome: XactOutcome::Void, \\.\\.\\s*\\}\\) = frame\\.record else \\{\\s*return Ok\\(SuccessorRun::Ended\\);",
+        "An exhausted run waits for later evidence": "Ok\\(SuccessorRun::Unfinished\\)\\s*\\}[\\s\\S]*?CoordinatorEnd::Open \\| CoordinatorEnd::Fenced\\(_\\) \\| CoordinatorEnd::LaterFrame\\(_\\) => CoordinatorEvidence::Pending,",
+        "A successor decision binds to the durable Held digest": "if \\*v == hold\\.v\\.0 \\{\\s*if \\*transaction != hold\\.transaction \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::XACT_DIGEST_MISMATCH,"
+      }
+    }
+  ]
+}
