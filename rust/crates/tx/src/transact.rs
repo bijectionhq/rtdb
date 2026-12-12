@@ -1460,7 +1460,9 @@ impl ResolvedTransact {
                     let id = cells.get("_id")
                         .ok_or_else(|| Anomaly::from_code(crate::errors::TRANSACTION_ROW, "A put has no _id"))?.owned_entity_id()?;
                     let class = class(table);
-                    if let Some(namespace) = head.meta.index().tenancy_namespace(table, head.cut().basis) {
+                    if let Some(namespace) = self.metadata.definition_namespace(table)
+                        .or_else(|| head.meta.index().tenancy_namespace(table, head.cut().basis))
+                    {
                         let EntityId::Binary(key) = &id else { return Err(invalid_record()); };
                         let (iid, _) = crate::typed::placer::sliced_address(keys, &class, namespace, table, key)?;
                         owns.cell(RowCell::At(iid.cell()))

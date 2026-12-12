@@ -138,6 +138,10 @@ pub fn sliced_cell(head: &HeadState, table: &TableRef, key: &[u8]) -> Result<Opt
 pub(crate) fn sliced_address(
     keys: &LineageKeys, class: &PlacementClass, namespace: FenceNamespace, table: &TableRef, key: &[u8],
 ) -> Result<(Iid, [u8; rtdb_format::event::KEY_CHECK_WIDTH])> {
+    if table.table.contains('$') {
+        let place = rtdb_typed::seek::posting_place(table, key).ok_or_else(malformed_member)?;
+        return keys.sliced_address_in(class.group(), &namespace.0, table, &place, key).ok_or_else(malformed_member);
+    }
     keys.sliced_row_address(class.group(), &namespace.0, table, key).ok_or_else(malformed_member)
 }
 
@@ -187,6 +191,32 @@ impl std::fmt::Debug for Locator {
 mod tests {
     use super::*;
     use rtdb_fold_persisted::live::sql_place_key;
+
+    #[test]
+    fn each_sliced_posting_uses_its_source_cell_and_its_own_digest() -> Result<()> {
+        use rtdb_typed::{model::TableName, seek::{self, Index}};
+
+        let keyring = rtdb_keys::memory::lineage_keys();
+        let table = TableName::new("app", "custody").unwrap();
+        let class = PlacementClass::PlaceBy { column: KEY_PLACE_COLUMN.into() };
+        let namespace = FenceNamespace([5; 32]);
+        let place = b"custody\0deadbeef";
+        let id = b"member";
+        let key = rtdb_value::place::row_key(place, id);
+        let (base, base_check) = sliced_address(&keyring, &class, namespace, &table.table_ref(), &key)?;
+        for (index, key) in [
+            (Index::Places, seek::places_key(place)),
+            (Index::Changes, seek::changes_key(place, 1, id)),
+            (Index::Expires, seek::expires_key(place, 41, id)),
+            (Index::Units, seek::units_key(b"unit", &key)),
+        ] {
+            let (posting, check) = sliced_address(&keyring, &class, namespace, &index.of(&table), &key)?;
+            assert_eq!(posting.cell(), base.cell());
+            assert_ne!(posting, base);
+            assert_ne!(check, base_check);
+        }
+        Ok(())
+    }
     use rtdb_value::{ordered::StructFields, value::Value};
 
     const KEYS_SECRET: [u8; 32] = [0x5a; 32];

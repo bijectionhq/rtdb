@@ -4872,3 +4872,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: R87 X.25, X.26, X7′, V1-H, `home-terminal-from-keeper-end`.
 - mutation-controls: VoidBeforeSeal, VoidFromTrim, IgnoreDecision, FenceBeforeHomeTerminal, or read a mismatched physical database, epoch or end.
 - shell classifications: MOVED — fence-intent-before-keeper-seal binds the extracted durable barrier and its call before takeover. LOST — none.
+
+### Sliced posting location
+
+- status: todo
+- files: rust/crates/keys/src/lineage.rs, rust/crates/typed/src/seek.rs, rust/crates/tx/src/typed/placer.rs
+- obligation: Every posting of a sliced row takes the row's member cell and derives its own checked identity from its posting key.
+- maps-to: custody tenancy §A.1 SL1 and SL3
+- mutation-controls: use the member name as the posting key's digest input or open an ordered posting as a row key.

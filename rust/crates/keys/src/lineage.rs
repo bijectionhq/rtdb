@@ -115,9 +115,16 @@ impl LineageKeys {
 
     /// The sliced IID and the retained suffix of the same keyed row digest.
     pub fn sliced_row_address(&self, group: &str, namespace: &[u8; 32], table: &TableRef, key: &[u8]) -> Option<(Iid, [u8; 24])> {
-        use rtdb_value::place::{family_of, member_coordinate, split_key};
+        let (place, _) = rtdb_value::place::split_key(key)?;
+        self.sliced_address_in(group, namespace, table, place, key)
+    }
 
-        let (place, _) = split_key(key)?;
+    /// Keys an entry in its source member's cell using the entry's own storage key.
+    pub fn sliced_address_in(
+        &self, group: &str, namespace: &[u8; 32], table: &TableRef, place: &[u8], key: &[u8],
+    ) -> Option<(Iid, [u8; 24])> {
+        use rtdb_value::place::{family_of, member_coordinate};
+
         let coordinate = member_coordinate(place)?;
         let prefix = self.slice_place(group, namespace, family_of(place));
         let digest = self.0.ids.iid.row_digest(table, key);

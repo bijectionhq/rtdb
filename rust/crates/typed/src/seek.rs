@@ -72,6 +72,18 @@ impl Index {
     pub fn of(self, table: &TableName) -> TableRef { TableRef::new(&table.schema, &format!("{}${}", table.name, self.suffix())) }
 }
 
+/// The source member named by an index posting's own storage key.
+pub fn posting_place<'a>(table: &TableRef, key: &'a [u8]) -> Option<std::borrow::Cow<'a, [u8]>> {
+    use std::borrow::Cow;
+
+    let (_, suffix) = table.table.rsplit_once('$')?;
+    match suffix {
+        "places" | "expires" | "changes" => split_ordered_place(key).map(|(place, _)| Cow::Owned(place)),
+        "units" => split_key(key.get(DIGEST_BYTES..)?).map(|(place, _)| Cow::Borrowed(place)),
+        _ => None,
+    }
+}
+
 /// The cell of an index entry naming the row's storage key.
 pub const ROW_CELL: &str = "row";
 

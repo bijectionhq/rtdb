@@ -536,6 +536,8 @@ class ShellTests(unittest.TestCase):
              '.insert(ordinal, namespace);', '.insert(0, namespace);'),
             ('SL1 the derived backing definitions keep the declared namespace',
              'columns: index_schema(places_entries), namespace', 'columns: index_schema(places_entries), namespace: None'),
+            ('SL1 the posting keys its own digest in the member cell',
+             'table, &place, key).ok_or_else(malformed_member)', 'table, &place, &place).ok_or_else(malformed_member)'),
             ('PO-2 canonical requests bind each sliced operation and namespace',
              'qualifiers.extend_from_slice(&namespace.0);', 'qualifiers.extend_from_slice(&[0; 32]);'),
         ):

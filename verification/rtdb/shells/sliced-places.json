@@ -236,6 +236,14 @@
       "require": {
         "PO-2 canonical requests bind each sliced operation and namespace": "qualifiers\\.extend_from_slice\\(&\\(ordinal as u64\\)\\.to_be_bytes\\(\\)\\);\\s*qualifiers\\.extend_from_slice\\(&namespace\\.0\\);"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/typed/placer.rs"
+      ],
+      "require": {
+        "SL1 the posting keys its own digest in the member cell": "let place = rtdb_typed::seek::posting_place\\(table, key\\)\\.ok_or_else\\(malformed_member\\)\\?;\\s*return keys\\.sliced_address_in\\(class\\.group\\(\\), &namespace\\.0, table, &place, key\\)\\.ok_or_else\\(malformed_member\\);"
+      }
     }
   ]
 }

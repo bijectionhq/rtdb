@@ -1272,6 +1272,8 @@ entity DPrimeCopyAppend {
 -- R5.2 (SL2′): A tenancy family is the SHA-256 digest of the length-framed placement group, its declared 32-byte namespace and its length-framed family name under rtdb/tenancy-family/v1.
 -- The sliced prefix is keyed over the same inputs under rtdb/slice/v2.
 -- The sliced row IID uses that prefix, its member coordinate and the first eight bytes of its keyed row digest.
+-- A sliced posting decodes the source member from its own posting grammar.
+-- It uses that member's cell and the posting's own keyed digest.
 -- The remaining 24 bytes of the same keyed row digest give its key check.
 -- The Place RPC locates a sliced row's cell from its retained declaration even when the row has no versions.
 -- Submit routing and Stage scope admission use the same qualified cell as the Place RPC.
