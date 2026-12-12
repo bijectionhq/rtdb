@@ -492,6 +492,42 @@ pub fn decode_copied(bytes: &[u8]) -> Result<(rtdb_value::coord::Version, Record
 pub fn scan_copied_xact_cutover(bytes: &[u8]) -> Result<XactCutoverScan> {
     let (_, body) = copied_parts(bytes)?;
     let entry = continuing_entry(body)?;
+    classify_cutover_entry(&entry)
+}
+
+/// Classifies an authenticated retained frame before strict Xact replay.
+/// The caller reads `bytes` from the sealed prefix of the physical database under inspection.
+pub fn scan_retained_xact_cutover(
+    database: uuid::Uuid, at: Lsn, bytes: &[u8],
+) -> Result<(FrameStream, XactCutoverScan)> {
+    let framed = unframe(bytes)?;
+    let header = StoredFrame::opening(bytes)?.header;
+    if !created_header_matches(database, at, framed.epoch, &header)? {
+        return Err(invalid_genesis());
+    }
+    let classified = classify_cutover_body(&framed.record, &header, at)?;
+    Ok((header.coordinates().stream, classified))
+}
+
+fn classify_cutover_body(bytes: &[u8], header: &FrameHeader, at: Lsn) -> Result<XactCutoverScan> {
+    header.coordinates().version(at)?;
+    if header.birth().is_some() {
+        decode_body(bytes, header, at)?;
+        return Ok(XactCutoverScan::Ready);
+    }
+    let entry = continuing_entry(bytes)?;
+    let classified = classify_cutover_entry(&entry)?;
+    if matches!(classified, XactCutoverScan::KindAbsent) {
+        if header.coordinates().stream == FrameStream::Control {
+            return Err(Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED, "Control cannot carry an Xact"));
+        }
+    } else {
+        decode_body(bytes, header, at)?;
+    }
+    Ok(classified)
+}
+
+fn classify_cutover_entry(entry: &HistoryEntry) -> Result<XactCutoverScan> {
     let Some(section) = entry.section(ShardRecord::NAME) else {
         return Ok(XactCutoverScan::Ready);
     };
@@ -1220,6 +1256,24 @@ mod tests {
             shard: ShardId(1), epoch: 1, seat: None });
         let place = encode_continuing(&place, &HistoryEntry::default()).unwrap();
         assert!(decode_body(&place, &header(FrameStream::Control, None), Lsn(1)).is_err());
+    }
+
+    #[test]
+    fn cutover_classifies_kindless_retained_data_without_decoding_it_for_replay() {
+        let mut legacy = vec![0xa2, 0x03, 40, 0x08, 10, 0x12, 32];
+        legacy.extend([4; 32]);
+        legacy.extend([0x18, 1, 0x22, 0]);
+        let section = rtdb_value::schema::Framed::from_parts(
+            ShardRecord::NAME.into(), ShardRecord::ID, legacy,
+        );
+        let bytes = HistoryEntry::new(vec![section]).unwrap().encode().unwrap();
+        let header = |stream| FrameHeader::Continuing(ContinuingHeader {
+            time: ContinuingTime::Untimed, coordinates: FrameCoordinates { stream, ..FrameCoordinates::default() },
+            digest: [0; 32], placed: true, commitment: None,
+        });
+        assert_eq!(classify_cutover_body(&bytes, &header(FrameStream::Home), Lsn(11)).unwrap(), XactCutoverScan::KindAbsent);
+        assert_eq!(classify_cutover_body(&bytes, &header(FrameStream::Control), Lsn(11)).unwrap_err().code,
+            rtdb_log::errors::LOG_CORRUPTED);
     }
 
     #[test]

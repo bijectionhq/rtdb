@@ -2,8 +2,10 @@
 
 use std::collections::BTreeSet;
 
+use logkeeper_contract::Lsn;
 use rtdb_format::log_record::{XactCutoverScan, shard::{ShardId, ShardRecord}};
 use rtdb_history::frame_header::FrameStream;
+use rtdb_log::segment_log::SegmentLog;
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, schema::Framed};
 
 /// An outstanding Mark or ledger entry, bound to its coordinator by Home's recovery.
@@ -22,16 +24,43 @@ pub(crate) fn check_retained<'a>(
 ) -> Result<()> {
     for entry in sections {
         let (stream, section) = entry?;
-        let owner = (stream != FrameStream::Control).then(|| ShardId(stream.ordinal()));
-        let mut copied = Vec::new();
-        check_operation(owner, ShardRecord::scan_xact_cutover(section)?, &mut debt, &mut copied)?;
-        while let Some((giver, body)) = copied.pop() {
-            let operation = rtdb_tx::log_entry::scan_copied_xact_cutover(&body)?;
-            check_operation(Some(giver), operation, &mut debt, &mut copied)?;
+        check_opened(stream, ShardRecord::scan_xact_cutover(section)?, &mut debt)?;
+    }
+    finish(debt)
+}
+
+/// Check the still-retained prefix of each selected physical database, through its installed end.
+/// A preflight caller selects and fences the entire roster before it can persist CutoverChecked.
+pub(crate) async fn check_installed_logs<'a>(
+    installed: impl IntoIterator<Item = (&'a SegmentLog, Lsn)>,
+    mut debt: BTreeSet<Debt>,
+) -> Result<()> {
+    for (log, installed_end) in installed {
+        let (_, retained) = log.read_retained(installed_end, |at, bytes| {
+            rtdb_tx::log_entry::scan_retained_xact_cutover(log.database, at, bytes)
+        }).await?;
+        for frame in retained {
+            let (stream, operation) = frame.entry;
+            check_opened(stream, operation, &mut debt)?;
         }
     }
+    finish(debt)
+}
+
+fn finish(debt: BTreeSet<Debt>) -> Result<()> {
     if !debt.is_empty() {
         return Err(in_flight("Home owes an Xact whose coordinator decision is no longer retained"));
+    }
+    Ok(())
+}
+
+fn check_opened(stream: FrameStream, operation: XactCutoverScan, debt: &mut BTreeSet<Debt>) -> Result<()> {
+    let owner = (stream != FrameStream::Control).then(|| ShardId(stream.ordinal()));
+    let mut copied = Vec::new();
+    check_operation(owner, operation, debt, &mut copied)?;
+    while let Some((giver, body)) = copied.pop() {
+        let operation = rtdb_tx::log_entry::scan_copied_xact_cutover(&body)?;
+        check_operation(Some(giver), operation, debt, &mut copied)?;
     }
     Ok(())
 }

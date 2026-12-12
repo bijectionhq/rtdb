@@ -5,12 +5,13 @@
         "rust/crates/shard/src/multi/xacts/cutover.rs"
       ],
       "require": {
-        "A cutover propagates read and decode errors": "let \\(stream, section\\) = entry\\?;[\\s\\S]*?check_operation\\(owner, ShardRecord::scan_xact_cutover\\(section\\)\\?, &mut debt, &mut copied\\)\\?;",
+        "A cutover propagates read and decode errors": "let \\(stream, section\\) = entry\\?;\\s*check_opened\\(stream, ShardRecord::scan_xact_cutover\\(section\\)\\?, &mut debt\\)\\?;",
         "A retained kindless decision blocks the cutover": "XactCutoverScan::KindAbsent => return Err\\(in_flight\\(",
         "Only a retained decision from the coordinator data stream resolves debt": "XactCutoverScan::Decision \\{ coordinator, v \\} => \\{\\s*if owner != Some\\(coordinator\\) \\{[\\s\\S]*?debt\\.remove\\(&\\(coordinator, Version\\(v\\)\\)\\);",
         "Remaining Mark or ledger debt refuses the cutover": "if !debt\\.is_empty\\(\\) \\{\\s*return Err\\(in_flight\\(",
-        "The cutover scans copied operations under their authenticated giver": "while let Some\\(\\(giver, body\\)\\) = copied\\.pop\\(\\) \\{\\s*let operation = rtdb_tx::log_entry::scan_copied_xact_cutover\\(&body\\)\\?;\\s*check_operation\\(Some\\(giver\\), operation, &mut debt, &mut copied\\)\\?;",
-        "An adopted tail enqueues every copied frame with its giver": "XactCutoverScan::Adopted \\{ from, copied: frames \\} => \\{[\\s\\S]*?copied\\.extend\\(frames\\.into_iter\\(\\)\\.rev\\(\\)\\.map\\(\\|body\\| \\(from, body\\)\\)\\);"
+        "The cutover scans copied operations under their authenticated giver": "while let Some\\(\\(giver, body\\)\\) = copied\\.pop\\(\\) \\{\\s*let operation = rtdb_tx::log_entry::scan_copied_xact_cutover\\(&body\\)\\?;\\s*check_operation\\(Some\\(giver\\), operation, debt, &mut copied\\)\\?;",
+        "An adopted tail enqueues every copied frame with its giver": "XactCutoverScan::Adopted \\{ from, copied: frames \\} => \\{[\\s\\S]*?copied\\.extend\\(frames\\.into_iter\\(\\)\\.rev\\(\\)\\.map\\(\\|body\\| \\(from, body\\)\\)\\);",
+        "Preflight scans through each physical log's installed end": "for \\(log, installed_end\\) in installed \\{\\s*let \\(_, retained\\) = log\\.read_retained\\(installed_end, \\|at, bytes\\| \\{\\s*rtdb_tx::log_entry::scan_retained_xact_cutover\\(log\\.database, at, bytes\\)\\s*\\}\\)\\.await\\?;\\s*for frame in retained \\{\\s*let \\(stream, operation\\) = frame\\.entry;\\s*check_opened\\(stream, operation, &mut debt\\)\\?;"
       }
     },
     {
@@ -18,7 +19,8 @@
         "rust/crates/tx/src/log_entry.rs"
       ],
       "require": {
-        "A copied frame reaches the scan-only decoder after checking its canonical envelope": "pub fn scan_copied_xact_cutover[^\\n]*\\{\\s*let \\(_, body\\) = copied_parts\\(bytes\\)\\?;\\s*let entry = continuing_entry\\(body\\)\\?;[\\s\\S]*?ShardRecord::scan_xact_cutover\\(section\\)\\?;"
+        "A copied frame reaches the scan-only decoder after checking its canonical envelope": "pub fn scan_copied_xact_cutover[^\\n]*\\{\\s*let \\(_, body\\) = copied_parts\\(bytes\\)\\?;\\s*let entry = continuing_entry\\(body\\)\\?;\\s*classify_cutover_entry\\(&entry\\)[\\s\\S]*?let classified = ShardRecord::scan_xact_cutover\\(section\\)\\?;",
+        "The retained scan classifies kind absence before any strict replay": "let entry = continuing_entry\\(bytes\\)\\?;\\s*let classified = classify_cutover_entry\\(&entry\\)\\?;\\s*if matches!\\(classified, XactCutoverScan::KindAbsent\\) \\{\\s*if header\\.coordinates\\(\\)\\.stream == FrameStream::Control \\{[\\s\\S]*?\\} else \\{\\s*decode_body\\(bytes, header, at\\)\\?;"
       }
     }
   ]

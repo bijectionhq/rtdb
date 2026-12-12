@@ -4482,3 +4482,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: NOTE-final §2.10-E E1, E5, E9, E.12 and E.13, `erase-writer-yield`, `e11-budget-counts-voids`.
 - mutation-controls: wait only for the turn timer, skip one joined receiver, accept joins into a sealed run or leave the budget unchanged on Void.
 - shell classifications: MOVED — E1 run joining binds the acceptance seal and the cancellation branch binds the parked event. LOST — none.
+
+### R87 X.11 cutover through installed ends
+
+- status: todo
+- files: rust/crates/tx/src/log_entry.rs, rust/crates/shard/src/multi/xacts/cutover.rs, verification/tla/XactCutoverDebt.tla
+- obligation: An authenticated retained read opens each physical log through its selected installed end and classifies kind absence before replay. The first-open caller must fence and cover the prepared database's roster before publishing the marker.
+- maps-to: X.11, X.16, X.20, CutoverRequiresInstalledPrefix, cutover-refuses-orphan-mark-debt
+- mutation-controls: IgnoreIncompletePrefix, skip the installed prefix, run ordinary replay before the scan-only classification
