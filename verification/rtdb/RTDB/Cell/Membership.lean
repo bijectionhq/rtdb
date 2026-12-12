@@ -3,22 +3,24 @@ import Std
 set_option linter.unusedSimpArgs false
 
 /-!
-Pass C4: the membership agent's conditional own-tag advertisement and a published `PoolView`'s three-valued liveness.
+Pass C4: conditional membership advertisements and a published `PoolView`'s three-valued liveness.
 
 Production correspondence (`shells/membership.json`):
 - `rust/crates/cell/src/membership/agent.rs`: `MembershipConfig::new`, `MembershipAgent::renew_once` (its write and
   readback classification, `classify`, and the pure steps `plan_renew` and `renew_step`, `renew`) and the displaced
   exit of `MembershipAgent::run` (`exitDrain`). Since bd77185162 a conflicting write displaces only when the readback
-  finds a present record; an absent one (an expired record `expire_stale_members` deleted) is rejoined by an
+  finds a present record; an absent one is rejoined by an
   Absent-CAS, and where that cannot complete the agent lapses with no last tag, so its next write is an Absent-CAS.
   Since be1c9003b7 a readback that finds this process's own record (same node and instance, e.g. a renewal whose CAS
   applied but whose reply was lost) adopts that record's tag and rewrites over it (`ConflictOwnPresent`); only a present
   foreign record displaces.
+- `rust/crates/cell/src/records/control_members.rs`: `MemberStanding::update_control` admits an absent-tag registration
+  over an expired control lease and requires the exact tag for a live lease or a tagged renewal.
 - `rust/crates/cell/src/membership.rs`: `Membership::replace` and `PoolView::{staleness, by_writer_key, by_node}`
   (`install`, `fresh`, `lookup`); `PoolMembership` was deleted as a duplicate monitor of the same view.
 Since 6745f4187b the pure steps live in `membership/renew_step.rs` (`plan_renew`, `renew_step`) and
 `membership/snapshot_step.rs` (`should_install_snapshot`, `is_snapshot_fresh`, `lookup_by_writer_key`, `lookup_by_node`),
-called from `agent.rs` and `pool.rs`.
+called from `agent.rs` and `membership.rs`.
 
 Register tags are opaque; times are wall-clock milliseconds read as integers.
 -/
@@ -94,9 +96,31 @@ def renew {Tag : Type} (ttl now : Int) : Presence Tag → Outcome Tag → Presen
   | .active tag expiresAt, outcome => answered ttl now (.active tag expiresAt) outcome
   | .lapsed since lastTag, outcome => answered ttl now (.lapsed since lastTag) outcome
 
-/-- A conditional write applies only over the tag it expects (a register `cas` over the observed tag, or over none). -/
+/-- A data-member conditional write applies only over its observed tag or over an absent key. -/
 def casApplies {Tag : Type} [DecidableEq Tag] (current expected : Option Tag) : Bool :=
   decide (current = expected)
+
+/-- The control roster also admits an absent-tag registration over an expired lease. -/
+def controlRegistrationApplies {Tag : Type} [DecidableEq Tag] (now : Int)
+    (current : Option (Tag × Int)) (expected : Option Tag) : Bool :=
+  match current, expected with
+  | some (_, expiresAt), none => decide (expiresAt ≤ now)
+  | actual, tag => casApplies (actual.map Prod.fst) tag
+
+theorem control_registration_replaces_an_expired_lease {Tag : Type} [DecidableEq Tag]
+    (tag : Tag) (now expiresAt : Int) (expired : expiresAt ≤ now) :
+    controlRegistrationApplies now (some (tag, expiresAt)) none = true := by
+  simp [controlRegistrationApplies, expired]
+
+theorem control_registration_refuses_a_live_lease {Tag : Type} [DecidableEq Tag]
+    (tag : Tag) (now expiresAt : Int) (live : now < expiresAt) :
+    controlRegistrationApplies now (some (tag, expiresAt)) none = false := by
+  simp [controlRegistrationApplies, not_le_of_gt live]
+
+theorem control_renewal_uses_the_expected_tag {Tag : Type} [DecidableEq Tag]
+    (held expected : Tag) (now expiresAt : Int) :
+    controlRegistrationApplies now (some (held, expiresAt)) (some expected) = decide (held = expected) := by
+  simp [controlRegistrationApplies, casApplies]
 
 /-- A conditional write's reply: `CasOutcome::{Applied, Conflict}`, or a store error. -/
 inductive Cas (Tag : Type) where
@@ -385,6 +409,7 @@ theorem an_absent_record_drains_nothing {Tag : Type} (membershipConfig : Config)
 structure Snapshot (Member : Type) where
   version : Nat
   updatedAt : Int
+  complete : Bool
   members : List Member
   deriving DecidableEq
 
@@ -418,41 +443,45 @@ def lookup {Member : Type} (maxStale now : Int) (keyed : Member → Bool) (expir
   | some snapshot =>
     match snapshot.members.find? (liveMatch keyed expiresAt now) with
     | some member => .live member
-    | none => .absent
+    | none => if snapshot.complete then .absent else .unknown
 
 theorem a_missing_or_stale_snapshot_is_unknown {Member : Type} (maxStale now : Int) (keyed : Member → Bool)
-    (expiresAt : Member → Int) (held : Option (Snapshot Member)) :
-    lookup maxStale now keyed expiresAt held = .unknown ↔ fresh maxStale now held = none := by
-  constructor
-  · intro unknown
-    cases freshness : fresh maxStale now held with
-    | none => rfl
-    | some snapshot =>
-      cases found : snapshot.members.find? (liveMatch keyed expiresAt now) <;>
-        simp [lookup, freshness, found] at unknown
-  · intro stale
-    simp [lookup, stale]
+    (expiresAt : Member → Int) (held : Option (Snapshot Member))
+    (stale : fresh maxStale now held = none) :
+    lookup maxStale now keyed expiresAt held = .unknown := by
+  simp [lookup, stale]
+
+theorem an_incomplete_snapshot_miss_is_unknown {Member : Type} (maxStale now : Int)
+    (keyed : Member → Bool) (expiresAt : Member → Int) (held : Option (Snapshot Member))
+    (snapshot : Snapshot Member) (freshness : fresh maxStale now held = some snapshot)
+    (incomplete : snapshot.complete = false)
+    (miss : snapshot.members.find? (liveMatch keyed expiresAt now) = none) :
+    lookup maxStale now keyed expiresAt held = .unknown := by
+  simp [lookup, freshness, incomplete, miss]
 
 theorem an_invalidated_monitor_answers_unknown {Member : Type} (maxStale now : Int) (keyed : Member → Bool)
     (expiresAt : Member → Int) : lookup maxStale now keyed expiresAt none = .unknown := rfl
 
-theorem absent_comes_only_from_a_fresh_snapshot_without_a_live_match {Member : Type} (maxStale now : Int)
+theorem absent_comes_only_from_a_fresh_complete_snapshot_without_a_live_match {Member : Type} (maxStale now : Int)
     (keyed : Member → Bool) (expiresAt : Member → Int) (held : Option (Snapshot Member))
     (absent : lookup maxStale now keyed expiresAt held = .absent) :
-    ∃ snapshot, fresh maxStale now held = some snapshot ∧
+    ∃ snapshot, fresh maxStale now held = some snapshot ∧ snapshot.complete = true ∧
       ∀ member ∈ snapshot.members, keyed member = true → expiresAt member ≤ now := by
   unfold lookup at absent
   cases freshness : fresh maxStale now held with
   | none => simp [freshness] at absent
   | some snapshot =>
-    refine ⟨snapshot, rfl, ?_⟩
     cases found : snapshot.members.find? (liveMatch keyed expiresAt now) with
     | some member => simp [freshness, found] at absent
     | none =>
-      intro member present matching
-      have unmatched := List.find?_eq_none.mp found member present
-      simp only [liveMatch, matching, Bool.true_and, decide_eq_true_eq] at unmatched
-      exact Int.not_lt.mp unmatched
+      cases coverage : snapshot.complete with
+      | false => simp_all
+      | true =>
+        refine ⟨snapshot, rfl, by first | rfl | exact coverage, ?_⟩
+        intro member present matching
+        have unmatched := List.find?_eq_none.mp found member present
+        simp only [liveMatch, matching, Bool.true_and, decide_eq_true_eq] at unmatched
+        exact Int.not_lt.mp unmatched
 
 theorem live_is_an_unexpired_match_in_a_fresh_snapshot {Member : Type} (maxStale now : Int)
     (keyed : Member → Bool) (expiresAt : Member → Int) (held : Option (Snapshot Member)) (member : Member)
@@ -464,7 +493,7 @@ theorem live_is_an_unexpired_match_in_a_fresh_snapshot {Member : Type} (maxStale
   | none => simp [freshness] at live
   | some snapshot =>
     cases found : snapshot.members.find? (liveMatch keyed expiresAt now) with
-    | none => simp [freshness, found] at live
+    | none => cases coverage : snapshot.complete <;> simp_all
     | some chosen =>
       simp only [freshness, found, Status.live.injEq] at live
       subst live
@@ -597,13 +626,29 @@ private def lookupCollapsingStale (maxStale now : Int) (keyed : Nat → Bool) (e
   | some snapshot =>
     match snapshot.members.find? (liveMatch keyed expiresAt now) with
     | some member => .live member
-    | none => .absent
+    | none => if snapshot.complete then .absent else .unknown
 
-private def stale : Option (Snapshot Nat) := some ⟨1, 0, [3]⟩
+private def stale : Option (Snapshot Nat) := some ⟨1, 0, true, [3]⟩
 
 theorem a_stale_snapshot_collapsed_into_absent_hides_a_live_member :
     lookupCollapsingStale 5000 100000 (· == 3) (fun _ => 200000) stale = .absent ∧
       lookup 5000 100000 (· == 3) (fun _ => 200000) stale = .unknown := by decide
+
+/-- The miss branch without its census coverage requirement. -/
+private def lookupIgnoringCoverage (maxStale now : Int) (keyed : Nat → Bool) (expiresAt : Nat → Int)
+    (held : Option (Snapshot Nat)) : Status Nat :=
+  match fresh maxStale now held with
+  | none => .unknown
+  | some snapshot =>
+    match snapshot.members.find? (liveMatch keyed expiresAt now) with
+    | some member => .live member
+    | none => .absent
+
+theorem an_incomplete_snapshot_cannot_establish_absence :
+    let incomplete : Option (Snapshot Nat) := some ⟨1, 0, false, [3]⟩
+    lookupIgnoringCoverage 5000 1000 (· == 4) (fun _ => 2000) incomplete = .absent ∧
+      lookup 5000 1000 (· == 4) (fun _ => 2000) incomplete = .unknown ∧
+      lookup 5000 1000 (· == 3) (fun _ => 2000) incomplete = .live 3 := by decide
 
 /-- A snapshot read without its staleness bound (`a_missing_or_stale_snapshot_is_unknown`). -/
 private def freshIgnoringStaleness : Option (Snapshot Nat) → Option (Snapshot Nat) := id
@@ -619,9 +664,9 @@ private def lookupIgnoringExpiry (maxStale now : Int) (keyed : Nat → Bool) (he
   | some snapshot =>
     match snapshot.members.find? keyed with
     | some member => .live member
-    | none => .absent
+    | none => if snapshot.complete then .absent else .unknown
 
-private def current : Option (Snapshot Nat) := some ⟨1, 0, [3]⟩
+private def current : Option (Snapshot Nat) := some ⟨1, 0, true, [3]⟩
 
 theorem an_expired_record_without_its_expiry_check_is_live :
     lookupIgnoringExpiry 5000 100 (· == 3) current = .live 3 ∧

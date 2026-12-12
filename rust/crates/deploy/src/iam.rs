@@ -103,8 +103,6 @@ const fn class_sid(class: GrantClass) -> &'static str {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Reach {
     OwnPool,
-    /// Own-pool reads plus discovery of the reserved control pool's members.
-    OwnPoolAndControl,
     EveryPool,
     Scope,
 }
@@ -145,8 +143,7 @@ pub const fn grant(principal: Principal, class: GrantClass) -> Grant {
     use Principal::*;
     use Reach::*;
     match (principal, class) {
-        (Node | Follower, SelfOwned) => Grant::write(OwnPoolAndControl, Write::OwnKey, OwnPool),
-        (Worker, SelfOwned) => Grant::write(OwnPool, Write::OwnKey, OwnPool),
+        (Node | Follower | Worker, SelfOwned) => Grant::write(OwnPool, Write::OwnKey, OwnPool),
         (Node, PoolCreateOnly) => Grant::write(EveryPool, Write::CreateOnly, OwnPool),
         (Node, PoolMutable) => Grant::write(EveryPool, Write::Conditional, OwnPool),
         (Node, PoolSeatHints) => Grant::write(OwnPool, Write::Conditional, OwnPool),
@@ -160,7 +157,7 @@ pub const fn grant(principal: Principal, class: GrantClass) -> Grant {
         (Ingress, SelfOwned | PoolSeatHints) => Grant::read(EveryPool),
         (Ingress, CellCreateOnly | CellAdmin) => Grant::read(Scope),
         (Ingress, PoolCreateOnly | PoolMutable | CellMutable | DomainMutable) => Grant::NONE,
-        (Control, SelfOwned) => Grant::write(EveryPool, Write::OwnKey, EveryPool),
+        (Control, SelfOwned) => Grant::read(EveryPool),
         (Control, PoolMutable | PoolSeatHints) => Grant::write(EveryPool, Write::Conditional, EveryPool),
         (Control, CellCreateOnly | CellAdmin) => Grant::write(Scope, Write::Conditional, Scope),
         (Control, PoolCreateOnly | CellMutable | DomainMutable) => Grant::NONE,
@@ -511,8 +508,6 @@ impl Resource {
     fn paths(&self, facts: &Facts) -> Vec<String> {
         let pools = |reach: Reach| match reach {
             Reach::OwnPool => facts.pool.iter().cloned().collect::<Vec<_>>(),
-            Reach::OwnPoolAndControl => facts.pool.iter().cloned()
-                .chain(std::iter::once(rtdb_identity::CONTROL_POOL.to_owned())).collect(),
             Reach::EveryPool => vec![EVERY_POOL.to_owned()],
             Reach::Scope => Vec::new(),
         };
@@ -619,11 +614,6 @@ fn resource_expression(resource: &Resource, arn: bool) -> String {
     let one = |path: String| format!(r#"["{front}{path}"]"#);
     let pooled = |reach: Reach, path: &dyn Fn(&str) -> String| match reach {
         Reach::OwnPool => one(path("${pool}")),
-        Reach::OwnPoolAndControl => {
-            let own = path("${pool}");
-            let control = path(rtdb_identity::CONTROL_POOL);
-            format!(r#"["{front}{own}", "{front}{control}"]"#)
-        }
         Reach::EveryPool => one(path(EVERY_POOL)),
         Reach::Scope => "[]".to_owned(),
     };

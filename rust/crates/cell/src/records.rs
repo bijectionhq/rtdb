@@ -7,18 +7,20 @@
 //! format-version segment (each record's format lives only in its register envelope).
 
 use rtdb_database::attached::TenantAccess;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, VecDeque};
+use std::num::NonZeroUsize;
+use std::ops::ControlFlow;
 use std::sync::Arc;
 use std::time::Duration;
 
-use futures::{StreamExt, TryStreamExt, stream};
+use futures::{StreamExt, TryStreamExt, stream::{self, FuturesUnordered}};
 pub use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_store::register::{Domain, Millis, NodeId};
 use rtdb_store::register::{
     DEFAULT_CAS_BUDGET, GrantClass, Owner, Register, RegisterFamily, RegisterKey, RegisterPrefix,
     RegisterStore, ScopeKind, Tagged, UpdateAction, UpdateOutcome, WriteDiscipline,
 };
-use rtdb_blob::{RegisterSpace, Tag};
+use rtdb_blob::{ChildCursor, ChildRequest, ChildTail, RegisterSpace, Tag};
 use rtdb_store::register::{CasOutcome, RegisterRead};
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
@@ -28,6 +30,7 @@ use uuid::Uuid;
 use crate::standing::{SuspensionCut, SuspensionId};
 use crate::pool_envelope::PoolClass;
 
+pub(crate) mod control_members;
 mod drop;
 mod fork;
 mod loss;
@@ -64,6 +67,10 @@ pub const MAX_CURSOR_FIELD_BYTES: usize = rtdb_store::register::MAX_REGISTER_KEY
 
 /// Most member-record reads in flight at once while listing a pool's members.
 pub const MEMBER_READS: usize = 32;
+const MEMBER_READ_WITHIN: Duration = Duration::from_secs(5);
+
+/// An initial Create inspects at most this many member keys before waiting for a published view.
+const MEMBER_PAGE_LIMIT: NonZeroUsize = NonZeroUsize::new(128).unwrap();
 
 /// Scope for control-plane register families whose grant class is structurally create-only for
 /// pool nodes (`cell-create` or `pool-create`).
@@ -111,6 +118,8 @@ pub enum ControlFamily {
     QuarantineEvidence,
     /// Pool-scoped self-owned member record (`member/<node>`, no `alias/`).
     Member,
+    /// Cell control replicas share one conditional roster in their reserved pool.
+    ControlMembers,
     /// Pool-scoped create-only membership log entry: the advertisement changes of one log version.
     MembershipLog,
     /// Pool-scoped create-only checkpoint shard of the advertised membership at one log version.
@@ -168,7 +177,7 @@ pub enum ControlFamily {
 }
 
 impl ControlFamily {
-    pub const ALL: [Self; 45] = [
+    pub const ALL: [Self; 46] = [
         Self::Route,
         Self::RouteName,
         Self::PoolClass,
@@ -187,6 +196,7 @@ impl ControlFamily {
         Self::TerminalSealEvidence,
         Self::QuarantineEvidence,
         Self::Member,
+        Self::ControlMembers,
         Self::MembershipLog,
         Self::MembershipView,
         Self::MembershipSummary,
@@ -253,9 +263,10 @@ impl ControlFamily {
             Self::TerminalSealEvidence => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateThenDelete, "terminal-seal", 1),
             Self::QuarantineEvidence => Self::create_only(CreateOnlyScope::Cell, WriteDiscipline::CreateThenDelete, "quarantine-evidence", 1),
             Self::Member => RegisterFamily::new(ScopeKind::Pool, GrantClass::SelfOwned, WriteDiscipline::CasThenDelete, OWNER, "member", 3),
+            Self::ControlMembers => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::Cas, OWNER, "control-members", 1),
             Self::MembershipLog => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CreateThenDelete, OWNER, "membership-log", 1),
             Self::MembershipView => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CreateThenDelete, OWNER, "membership-view", 1),
-            Self::MembershipSummary => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::Cas, OWNER, "membership-summary", 1),
+            Self::MembershipSummary => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::Cas, OWNER, "membership-summary", 2),
             Self::DueReport => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "due-report", 1),
             Self::DueTimeIndex => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CreateThenDelete, OWNER, "due-time", 1),
             Self::DueBuckets => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::Cas, OWNER, "due-shards", 1),
@@ -656,9 +667,50 @@ impl TerminalSealEvidenceRecord {
 
 mod due_reports;
 mod members;
+pub(crate) struct MemberCensus {
+    pub(crate) members: Vec<MemberRecord>,
+    pub(crate) unresolved: BTreeSet<NodeId>,
+    pub(crate) coverage: CensusCoverage,
+}
+
+#[derive(Default)]
+struct MemberScanCoverage {
+    unreadable_names: u64,
+    missing_names: bool,
+    unreadable_nodes: BTreeSet<NodeId>,
+    first_failure: Option<Anomaly>,
+    settled: bool,
+    exhaustive: bool,
+}
+
+impl MemberScanCoverage {
+    fn proves_absence(&self) -> bool {
+        self.exhaustive && self.unreadable_names == 0 && self.unreadable_nodes.is_empty()
+    }
+}
+
+pub(crate) enum MemberCensusRequest {
+    Enumerate(Vec<NodeId>),
+    Recover { owner: NodeId, prior: Vec<NodeId> },
+}
+
+enum MemberScan {
+    Probe,
+    FindWriter,
+    Census(MemberCensusRequest),
+}
+
+struct MemberPage {
+    keys: Vec<RegisterKey>,
+    child_prefixes: Vec<String>,
+    unreadable: u64,
+    missing_names: bool,
+    end: Result<bool>,
+}
+
 pub use due_reports::{ApplyReportOutcome, DueItemState, DueReportRecord};
 pub use members::{
-    DatabaseLoadCounts, MemberAdvert, MemberChange, MemberLease, MemberPlacementLoad, MemberRecord, MemberRole,
+    CensusCoverage, DatabaseLoadCounts, MemberAdvert, MemberChange, MemberLease, MemberPlacementLoad, MemberRecord, MemberRole,
     MembershipDelta, MembershipSummaryRecord, MembershipViewBucket, ReadPlacementLoad, WriterAppendCapacity,
     WriterSubmitGrouping, MEMBERSHIP_VIEW_BUCKETS, membership_view_bucket,
 };
@@ -950,6 +1002,9 @@ impl ControlRecords {
     }
 
     pub fn member_key(&self, pool: &Pool, node: &NodeId) -> Result<RegisterKey> {
+        if pool.as_str() == rtdb_identity::CONTROL_POOL {
+            return Err(Anomaly::from_code(crate::errors::CONTROL_POOL, "Control members use the control roster"));
+        }
         ControlFamily::Member.key(pool.as_str(), &[node.as_str()])
     }
 
@@ -1094,12 +1149,16 @@ impl ControlRecords {
             .map(drop)
     }
 
-    /// Direct single-key read of a member record at `member/<node>` (no `alias/` indirection).
-    pub async fn read_member(&self, pool: &Pool, node: &NodeId) -> Result<Option<MemberRecord>> {
+    /// Reads the data member's authoritative advertisement and its conditional tag.
+    pub async fn read_member(&self, pool: &Pool, node: &NodeId) -> Result<Option<Tagged<MemberRecord>>> {
         let key = self.member_key(pool, node)?;
-        let member = self.members().read(&key).await?.map(|tagged| tagged.value);
-        if let Some(record) = &member {
-            record.role.require_member_family()?;
+        let member = self.members().read(&key).await?;
+        if let Some(tagged) = &member {
+            let record = &tagged.value;
+            record.role.require_data_advertisement()?;
+            if record.node != *node {
+                return Err(Anomaly::from_code(crate::errors::MEMBERSHIP_LOG, "The member advertisement does not match its node key"));
+            }
         }
         Ok(member)
     }
@@ -1112,31 +1171,237 @@ impl ControlRecords {
         }
         let node = NodeId::new(peer.node.to_string());
         let member = self.read_member(pool, &node).await?;
-        Ok(member.is_some_and(|record| record.writer_key() == Some(peer.key) && record.expires_at_millis > now_millis))
+        Ok(member.is_some_and(|member| member.value.writer_key() == Some(peer.key) && member.value.expires_at_millis > now_millis))
     }
 
-    /// Lists and reads all member records advertised in `pool`, in no particular order.
-    ///
-    /// Member records are independent, so their reads run concurrently, at most [`MEMBER_READS`] at once.
-    pub async fn list_members(&self, pool: &Pool) -> Result<Vec<MemberRecord>> {
-        let prefix = ControlFamily::Member.prefix(pool.as_str(), &[])?;
-        let keys = self.store.list_all(prefix.as_str()).await?
-            .into_iter()
-            .filter_map(|raw| raw.rsplit('/').next().map(|node| self.member_key(pool, &NodeId::new(node))))
-            .collect::<Result<Vec<_>>>()?;
-        let reg = self.members();
-        let reads: Vec<Option<Tagged<MemberRecord>>> = stream::iter(keys)
-            .map(|key| {
-                let reg = &reg;
-                async move { reg.read(&key).await }
-            })
-            .buffer_unordered(MEMBER_READS)
-            .try_collect()
-            .await?;
-        reads.into_iter().flatten().map(|tagged| {
-            tagged.value.role.require_member_family()?;
-            Ok(tagged.value)
-        }).collect()
+    async fn read_scanned_member(&self, pool: &Pool, node: NodeId) -> (NodeId, Result<Option<MemberRecord>>) {
+        let deadline = tokio::time::Instant::now() + MEMBER_READ_WITHIN;
+        let expired = || Anomaly::from_code(crate::errors::MEMBERSHIP_LOG, "The member advertisement read exceeded its deadline");
+        let read = tokio::select! {
+            biased;
+            _ = tokio::time::sleep_until(deadline) => Err(expired()),
+            value = self.read_member(pool, &node) => value,
+        };
+        let result = match read {
+            Ok(None) if !self.store.space().certifies_tagged_absence() => Err(Anomaly::from_code(
+                crate::errors::MEMBERSHIP_LOG, "The register provider cannot establish the member's absence",
+            )),
+            Ok(member) if tokio::time::Instant::now() < deadline => Ok(member.map(|tagged| tagged.value)),
+            read => Err(read.err().unwrap_or_else(expired)),
+        };
+        (node, result)
+    }
+
+    /// Listing progresses independently of point reads. The census drains each
+    /// admitted page and the exact-key remainder with a deadline per key; only
+    /// a lookup abandons pending reads at the caller's deadline.
+    async fn scan_member_advertisements<T>(
+        &self, pool: &Pool, scope: MemberScan, deadline: tokio::time::Instant,
+        coverage: &mut MemberScanCoverage, mut visit: impl FnMut(MemberRecord) -> ControlFlow<T>,
+    ) -> Result<Option<T>> {
+        if pool.as_str() == rtdb_identity::CONTROL_POOL {
+            return Err(Anomaly::from_code(crate::errors::CONTROL_POOL, "Control members use the control roster"));
+        }
+        let register = self.members();
+        let prefix = register.prefix(pool.as_str(), &[])?;
+        let probe = matches!(scope, MemberScan::Probe);
+        let lookup = !matches!(scope, MemberScan::Census(_));
+        let (enumerate, known, recovery) = match scope {
+            MemberScan::Probe | MemberScan::FindWriter => (true, Vec::new(), None),
+            MemberScan::Census(MemberCensusRequest::Enumerate(known)) => (true, known, None),
+            MemberScan::Census(MemberCensusRequest::Recover { owner, prior }) => (false, prior, Some(owner)),
+        };
+        let first = enumerate.then_some(ChildRequest { limit: MEMBER_PAGE_LIMIT, cursor: None });
+        let mut listing_finished = !enumerate;
+        let pages = stream::unfold((first, BTreeSet::new()), |(request, mut seen_tokens)| {
+            let register = &register;
+            let prefix = &prefix;
+            async move {
+                let request = request?;
+                tokio::task::consume_budget().await;
+                let expired = || Anomaly::from_code(crate::errors::MEMBERSHIP_LOG, "Listing member names exceeded its deadline");
+                let listed = if tokio::time::Instant::now() >= deadline {
+                    Err(expired())
+                } else {
+                    tokio::select! {
+                        biased;
+                        _ = tokio::time::sleep_until(deadline) => Err(expired()),
+                        page = register.list_children(prefix, request) => page,
+                    }
+                };
+                let mut page = match listed {
+                    Ok(page) if tokio::time::Instant::now() < deadline => page,
+                    result => {
+                        let error = result.err().unwrap_or_else(expired);
+                        let page = MemberPage { keys: Vec::new(), child_prefixes: Vec::new(), unreadable: 0, missing_names: true, end: Err(error) };
+                        return Some((page, (None, seen_tokens)));
+                    }
+                };
+                if probe && page.keys.len() > MEMBER_PAGE_LIMIT.get() {
+                    page.keys.truncate(MEMBER_PAGE_LIMIT.get());
+                    page.missing_names = true;
+                }
+                let (next, end) = match page.tail {
+                    ChildTail::End => (None, Ok(true)),
+                    _ if probe => (None, Ok(false)),
+                    ChildTail::More(ChildCursor::Provider(token)) if seen_tokens.insert(token.as_str().to_owned()) => {
+                        (Some(ChildRequest { limit: MEMBER_PAGE_LIMIT, cursor: Some(ChildCursor::Provider(token)) }), Ok(false))
+                    }
+                    ChildTail::More(cursor @ ChildCursor::Local(_)) => {
+                        (Some(ChildRequest { limit: MEMBER_PAGE_LIMIT, cursor: Some(cursor) }), Ok(false))
+                    }
+                    ChildTail::More(_) | ChildTail::Unknown => (None, Err(Anomaly::from_code(
+                        crate::errors::MEMBERSHIP_LOG, "The membership census has no advancing continuation",
+                    ))),
+                };
+                let page = MemberPage { keys: page.keys, child_prefixes: page.child_prefixes,
+                    unreadable: page.unreadable, missing_names: page.missing_names, end };
+                Some((page, (next, seen_tokens)))
+            }
+        });
+        futures::pin_mut!(pages);
+        let mut known = Some(known);
+        let mut claimed = BTreeSet::new();
+        let mut observed_prefixes = BTreeSet::new();
+        let mut outstanding = BTreeSet::new();
+        let mut waiting = VecDeque::new();
+        let mut known_keys = Vec::new().into_iter();
+        let mut reads = FuturesUnordered::new();
+        let mut known_reads = FuturesUnordered::new();
+        if let Some(owner) = recovery {
+            outstanding.extend(known.take().into_iter().flatten());
+            outstanding.insert(owner.clone());
+            known_reads.push(self.read_scanned_member(pool, owner));
+        }
+        let mut listing_error = None;
+        let limit = tokio::time::sleep_until(deadline);
+        tokio::pin!(limit);
+        loop {
+            if listing_finished && (!coverage.exhaustive || coverage.unreadable_names != 0)
+                && let Some(known) = known.take()
+            {
+                let remaining: Vec<_> = known.into_iter().filter(|node| claimed.insert(node.clone())).collect();
+                outstanding.extend(remaining.iter().cloned());
+                known_keys = remaining.into_iter();
+            }
+            while reads.len() + known_reads.len() < MEMBER_READS {
+                if known_reads.len() < MEMBER_READS / 2 && let Some(node) = known_keys.next() {
+                    known_reads.push(self.read_scanned_member(pool, node));
+                } else if let Some(mut page) = waiting.pop_front() {
+                    if let Some(node) = page.next() {
+                        reads.push(self.read_scanned_member(pool, node));
+                    }
+                    if page.len() != 0 {
+                        waiting.push_back(page);
+                    }
+                } else if let Some(node) = known_keys.next() {
+                    known_reads.push(self.read_scanned_member(pool, node));
+                } else {
+                    break;
+                }
+            }
+            if listing_finished && reads.is_empty() && known_reads.is_empty() {
+                coverage.unreadable_nodes = outstanding;
+                return listing_error.map_or(Ok(None), Err);
+            }
+            let (node, read) = tokio::select! {
+                biased;
+                _ = &mut limit, if lookup => {
+                    return Err(Anomaly::from_code(crate::errors::MEMBERSHIP_LOG, "The member lookup exceeded its deadline"));
+                }
+                Some(read) = known_reads.next(), if !known_reads.is_empty() => read,
+                Some(read) = reads.next(), if !reads.is_empty() => read,
+                page = pages.next(), if !listing_finished => {
+                    match page {
+                        None => listing_finished = true,
+                        Some(page) => {
+                            coverage.unreadable_names += page.unreadable;
+                            for prefix in page.child_prefixes {
+                                coverage.missing_names |= !observed_prefixes.insert(prefix);
+                            }
+                            coverage.missing_names |= page.missing_names;
+                            match page.end {
+                                Ok(exhaustive) => coverage.exhaustive |= exhaustive && !coverage.missing_names,
+                                Err(error) => { listing_error = Some(error); }
+                            }
+                            let nodes: Vec<_> = page.keys.into_iter().filter_map(|key| {
+                                let node = NodeId::new(key.as_str().strip_prefix(prefix.as_str())?);
+                                if claimed.insert(node.clone()) {
+                                    Some(node)
+                                } else {
+                                    coverage.missing_names = true;
+                                    coverage.exhaustive = false;
+                                    None
+                                }
+                            }).collect();
+                            outstanding.extend(nodes.iter().cloned());
+                            if !nodes.is_empty() {
+                                waiting.push_back(nodes.into_iter());
+                            }
+                        }
+                    }
+                    continue;
+                }
+            };
+            match read {
+                Ok(member) => {
+                    coverage.settled = true;
+                    outstanding.remove(&node);
+                    if let Some(member) = member && let ControlFlow::Break(value) = visit(member) {
+                        return Ok(Some(value));
+                    }
+                }
+                Err(error) => {
+                    tracing::warn!(%pool, %node, code = %error.code, "Could not read the member advertisement");
+                    coverage.first_failure.get_or_insert(error);
+                }
+            }
+        }
+    }
+
+    /// Finds one eligible advertisement, or reports whether absence was established.
+    pub(crate) async fn probe_member_advertisements(
+        &self, pool: &Pool, deadline: tokio::time::Instant, accepts: impl Fn(&MemberRecord) -> bool,
+    ) -> Result<crate::membership::snapshot_step::LookupStatus<()>> {
+        use crate::membership::snapshot_step::LookupStatus;
+
+        let mut coverage = MemberScanCoverage::default();
+        let found = self.scan_member_advertisements(pool, MemberScan::Probe, deadline, &mut coverage, |member| {
+            if accepts(&member) { ControlFlow::Break(()) } else { ControlFlow::Continue(()) }
+        }).await?;
+        Ok(if found.is_some() {
+            LookupStatus::Live(())
+        } else if coverage.proves_absence() {
+            LookupStatus::Absent
+        } else {
+            LookupStatus::Unknown
+        })
+    }
+
+    /// Reads the pool's independent advertisements and settles unlisted known keys
+    /// under the same deadline. A partial census keeps verified members and no inferred withdrawals.
+    pub(crate) async fn list_members(&self, pool: &Pool, request: MemberCensusRequest) -> Result<MemberCensus> {
+        let deadline = tokio::time::Instant::now() + crate::control::ACT_TIMEOUT;
+        let mut members = Vec::new();
+        let mut coverage = MemberScanCoverage::default();
+        let scanned = self.scan_member_advertisements(pool, MemberScan::Census(request), deadline, &mut coverage, |member| {
+            members.push(member);
+            ControlFlow::<std::convert::Infallible>::Continue(())
+        }).await;
+        let listing_error = scanned.err();
+        let unresolved = coverage.unreadable_nodes;
+        let unreadable_names = (listing_error.is_none() && coverage.exhaustive).then_some(coverage.unreadable_names);
+        if let Some(error) = listing_error {
+            if !coverage.settled {
+                return Err(error);
+            }
+            tracing::warn!(%pool, code = %error.code, "The membership census has partial coverage");
+        }
+        let coverage = match unreadable_names {
+            Some(count) => CensusCoverage::Enumerated(count + unresolved.len() as u64),
+            None => CensusCoverage::Incomplete,
+        };
+        Ok(MemberCensus { members, unresolved, coverage })
     }
 
     /// Resolves a live pool node by writer key digest from the pool's `member/<node>` records, for a caller whose
@@ -1147,11 +1412,24 @@ impl ControlRecords {
         writer_key: [u8; 32],
         now_millis: i64,
     ) -> Result<Option<MemberRecord>> {
-        Ok(self
-            .list_members(pool)
-            .await?
-            .into_iter()
-            .find(|m| m.writer_key() == Some(writer_key) && m.expires_at_millis > now_millis))
+        let deadline = tokio::time::Instant::now() + crate::control::ACT_TIMEOUT;
+        let mut coverage = MemberScanCoverage::default();
+        let found = self.scan_member_advertisements(pool, MemberScan::FindWriter, deadline, &mut coverage, |member| {
+            if member.writer_key() == Some(writer_key) && member.expires_at_millis > now_millis {
+                ControlFlow::Break(member)
+            } else {
+                ControlFlow::Continue(())
+            }
+        }).await?;
+        if found.is_some() {
+            return Ok(found);
+        }
+        if coverage.proves_absence() {
+            return Ok(None);
+        }
+        Err(coverage.first_failure.unwrap_or_else(|| Anomaly::from_code(
+            crate::errors::MEMBERSHIP_LOG, "The membership census cannot establish that the writer is absent",
+        )))
     }
 
     /// Discovers every pool that has published a membership summary.

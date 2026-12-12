@@ -455,13 +455,15 @@ mod tests {
     }
 
     #[test]
-    fn a_member_literal_requires_a_dialable_ipv6_endpoint() {
-        assert!(crate::check_member_literal("[::1]:5432").is_ok());
-        for endpoint in ["[::]:5432", "[ff02::1]:5432", "[::1]:0"] {
-            assert_eq!(crate::check_member_literal(endpoint).unwrap_err().code, crate::errors::ADDRESS_KIND);
+    fn a_member_advertisement_requires_a_dialable_endpoint() {
+        assert!(crate::check_member_endpoint("[::1]:5432").is_ok());
+        assert!(crate::check_member_endpoint("node.example:5432").is_ok());
+        assert!(crate::check_member_endpoint("mem://node").is_ok());
+        for endpoint in ["[::]:5432", "[ff02::1]:5432", "[::1]:0", "", "node.example", "node.example:0", "mem://", "node name:5432"] {
+            assert_eq!(crate::check_member_endpoint(endpoint).unwrap_err().code, crate::errors::ADDRESS_KIND);
         }
         for endpoint in ["10.0.0.7:5432", "[::ffff:10.0.0.7]:5432"] {
-            assert_eq!(crate::check_member_literal(endpoint).unwrap_err().code, crate::errors::MEMBER_IPV4);
+            assert_eq!(crate::check_member_endpoint(endpoint).unwrap_err().code, crate::errors::MEMBER_IPV4);
         }
     }
 

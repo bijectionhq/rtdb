@@ -416,7 +416,7 @@ mod tests {
     async fn r88_split_candidates_include_open_same_domain_pools_and_exclude_other_pools() {
         use rtdb_effects::system::SystemEffects;
         use rtdb_store::register::Domain;
-        use crate::{pool_envelope::PoolClass, records::{MemberRecord, MemberRole, MembershipSummaryRecord}};
+        use crate::{pool_envelope::PoolClass, records::{CensusCoverage, MemberRecord, MemberRole, MembershipSummaryRecord}};
 
         let registers = crate::registers::Registers::in_memory();
         let records = registers.control_records();
@@ -442,7 +442,7 @@ mod tests {
             };
             records.write_membership_view(pool, 1, [member.advert()]).await.unwrap();
             records.put_membership_summary(pool, None, &MembershipSummaryRecord {
-                version: 1, through: 1, checkpoint: 1, log_floor: 1, updated_at_millis: now,
+                version: 1, coverage: CensusCoverage::Enumerated(0), through: 1, checkpoint: 1, log_floor: 1, updated_at_millis: now,
                 refresh_by_millis: now + 60_000, leases: vec![member.lease()],
             }).await.unwrap();
         }

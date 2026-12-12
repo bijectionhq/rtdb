@@ -10,7 +10,7 @@ use crate::{
     key::ObjectKey,
     namespace::NamespaceId,
     object::{
-        BlobMeta, CreateOutcome, EraseOutcome, ListContinuation, ListPage, ReplaceOutcome,
+        BlobMeta, ChildPage, ChildRequest, CreateOutcome, EraseOutcome, ListContinuation, ListPage, ReplaceOutcome,
         StagePayload, UploadToken,
     },
 };
@@ -40,8 +40,11 @@ pub trait BlobStore: Send + Sync {
     /// Reads fresh metadata for `key`.
     async fn head(&self, key: &ObjectKey, ctx: &ReadContext) -> Result<BlobMeta>;
 
-    /// Fresh bytes and their conditional-write tag from one observation, or `None` when absent.
+    /// Fresh bytes and their conditional-write tag from one observation, or `None` when the key was not found.
     async fn get_tagged(&self, key: &ObjectKey, ctx: &ReadContext) -> Result<Option<(Bytes, Tag)>>;
+
+    /// Whether a tagged miss can settle absence independently of a listing.
+    fn certifies_tagged_absence(&self) -> bool { true }
 
     async fn get_if_changed(&self, key: &ObjectKey, known: &Tag, ctx: &ReadContext) -> Result<TaggedObject> {
         Ok(match self.get_tagged(key, ctx).await? {
@@ -60,6 +63,13 @@ pub trait BlobStore: Send + Sync {
         ctx: &ReadContext,
     ) -> Result<ListPage>;
 
+    /// Lists direct child names. The demand probe never follows a continuation.
+    async fn list_children(
+        &self, _prefix: &ObjectKey, _request: ChildRequest, _ctx: &ReadContext,
+    ) -> Result<ChildPage> {
+        Err(Error::Unsupported("This provider offers no direct child name listing".into()))
+    }
+
     /// Stages bytes invisibly until [`Self::complete`] and returns an opaque, namespace-bound fence token.
     async fn stage(&self, key: &ObjectKey, payload: StagePayload) -> Result<UploadToken>;
 
@@ -77,6 +87,10 @@ pub trait BlobStore: Send + Sync {
 impl<B: BlobStore + ?Sized> BlobStore for std::sync::Arc<B> {
     fn namespace(&self) -> &NamespaceId {
         (**self).namespace()
+    }
+
+    fn certifies_tagged_absence(&self) -> bool {
+        (**self).certifies_tagged_absence()
     }
 
     async fn create(&self, key: &ObjectKey, bytes: Bytes) -> Result<CreateOutcome> {
@@ -115,6 +129,12 @@ impl<B: BlobStore + ?Sized> BlobStore for std::sync::Arc<B> {
         ctx: &ReadContext,
     ) -> Result<ListPage> {
         (**self).list_page(prefix, continuation, limit, ctx).await
+    }
+
+    async fn list_children(
+        &self, prefix: &ObjectKey, request: ChildRequest, ctx: &ReadContext,
+    ) -> Result<ChildPage> {
+        (**self).list_children(prefix, request, ctx).await
     }
 
     async fn stage(&self, key: &ObjectKey, payload: StagePayload) -> Result<UploadToken> {

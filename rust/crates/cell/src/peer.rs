@@ -107,7 +107,7 @@ pub fn advertised(bound: &NetAddress, host: Option<&str>) -> Result<String> {
         }
         None => return Err(invalid()),
     };
-    rtdb_net::check_member_literal(&endpoint)?;
+    rtdb_net::check_member_endpoint(&endpoint)?;
     Ok(endpoint)
 }
 
@@ -310,21 +310,34 @@ impl Dialer {
 
     /// Sends one request and reads its answer.
     pub async fn request(&self, addr: &str, request: &Request) -> Result<(Answer, Certified)> {
-        let (mut stream, peer) = self.dial(addr).await?;
-        let answer = timeout(self.network.monotonic().as_ref(), REQUEST_WITHIN.max(self.timeout), async {
-            write_frame(&mut stream, request).await?;
-            read_frame(&mut stream).await
-        }).await.ok_or_else(|| unreachable(addr))??;
-        Ok((answer, peer))
+        let (stream, peer) = self.dial(addr).await?;
+        Ok((self.exchange(stream, addr, request).await?, peer))
     }
 
     pub(crate) async fn request_member(
-        &self, addr: &str, pool: &rtdb_store::register::Pool, key: rtdb_crypto::KeyDigest, request: &Request,
+        &self, addr: &str, pool: &rtdb_store::register::Pool, node: &rtdb_store::register::NodeId,
+        key: rtdb_crypto::KeyDigest, request: &Request,
     ) -> Result<Answer> {
-        let (mut stream, peer) = self.dial(addr).await?;
-        if peer.role != PoolRole::Member || peer.scope.pool() != pool.as_str() || peer.key != key {
-            return Err(unauthenticated());
+        let (stream, peer) = self.dial(addr).await?;
+        if peer.role != PoolRole::Member || peer.scope.pool() != pool.as_str()
+            || peer.node.to_string() != node.as_str() || peer.key != key {
+            return Err(Anomaly::from_code(crate::errors::WRITER_MOVING, "The writer address changed; retry"));
         }
+        self.exchange(stream, addr, request).await
+    }
+
+    pub(crate) async fn request_control_member(
+        &self, member: &crate::records::MemberRecord, request: &Request,
+    ) -> Result<Answer> {
+        let addr = member.addr();
+        let (stream, peer) = self.dial(addr).await?;
+        if peer.role != PoolRole::Member || !peer.scope.is_control() || peer.node.to_string() != member.node.as_str() {
+            return Err(Anomaly::from_code(crate::errors::PEER_IDENTITY, "The control peer does not hold the advertised identity"));
+        }
+        self.exchange(stream, addr, request).await
+    }
+
+    async fn exchange(&self, mut stream: NetStream, addr: &str, request: &Request) -> Result<Answer> {
         timeout(self.network.monotonic().as_ref(), REQUEST_WITHIN.max(self.timeout), async {
             write_frame(&mut stream, request).await?;
             read_frame(&mut stream).await

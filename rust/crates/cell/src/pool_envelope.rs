@@ -1,9 +1,8 @@
 //! A pool's envelope (round 28 converged item 3): its limits, headroom and writer capacity estimate in one record.
 //!
-//! The sources of truth are the pool's own: its limits are the pool root's rendered node configuration, which every
-//! node of the pool runs under; its headroom is the pool's membership summary (`membership-summary`), every live
-//! member's lease, load and writer capacity, which this node already holds as its published [`PoolView`]. A read is answered from memory,
-//! with no register read, in time linear in the pool's members, and is as fresh as the summary's refresh deadline.
+//! The limits come from the pool root's rendered node configuration.
+//! Headroom and writer capacity come from the leases, load and writer capacity in a complete published [`PoolView`].
+//! The node answers from memory through the summary's refresh deadline and refuses when census coverage is incomplete.
 
 use std::num::NonZeroU32;
 use std::sync::Arc;
@@ -14,6 +13,7 @@ use rtdb_store::register::{Db, Millis, Pool};
 use rtdb_value::error::Result;
 use serde::{Deserialize, Serialize};
 
+use crate::records::CensusCoverage;
 use crate::membership::{Membership, PoolView};
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -48,8 +48,10 @@ const ADMISSION_FREE_SHARE: f64 = 0.15;
 impl PoolHeadroom {
     pub(crate) fn placement_weight(&self, now: Millis) -> Option<f64> {
         let available_nodes = f64::from(self.live_nodes.saturating_sub(self.draining_nodes));
+        let CensusCoverage::Enumerated(unreadable) = self.coverage else { return None };
+        let upper_bound = available_nodes + unreadable as f64;
         (self.refresh_by_millis > now && available_nodes > 0.0
-            && self.free_node_capacity >= available_nodes * ADMISSION_FREE_SHARE)
+            && self.free_node_capacity >= upper_bound * ADMISSION_FREE_SHARE)
             .then_some(self.free_node_capacity)
     }
 }
@@ -92,6 +94,7 @@ pub struct PoolHeadroom {
     pub live_nodes: u32,
     /// Live nodes that are draining, which take no placement.
     pub draining_nodes: u32,
+    pub(crate) coverage: CensusCoverage,
     /// The free share of the live nodes that take placement, in nodes: the sum of `1 - utilization`.
     pub free_node_capacity: f64,
 }
@@ -123,7 +126,7 @@ impl PoolWriterCapacity {
 
 impl PoolView {
     pub(crate) fn writer_capacity(&self, now: Millis) -> Option<PoolWriterCapacity> {
-        if now >= self.refresh_by() {
+        if !self.coverage().is_complete() || now >= self.refresh_by() {
             return None;
         }
         self.live_nodes(now)
@@ -142,8 +145,8 @@ impl PoolView {
             })
     }
 
-    /// The headroom this view's summary describes at `now`.
-    pub fn headroom(&self, now: Millis) -> PoolHeadroom {
+    /// Observed headroom at `now`. Free capacity is a lower bound when the view is incomplete.
+    pub(crate) fn headroom(&self, now: Millis) -> PoolHeadroom {
         let (mut live_nodes, mut draining_nodes, mut free_node_capacity) = (0u32, 0u32, 0.0f64);
         for candidate in self.live_nodes(now) {
             live_nodes = live_nodes.saturating_add(1);
@@ -159,6 +162,7 @@ impl PoolView {
             refresh_by_millis: self.refresh_by(),
             live_nodes,
             draining_nodes,
+            coverage: self.coverage(),
             free_node_capacity,
         }
     }
@@ -177,9 +181,12 @@ impl PoolEnvelopeSource {
         Self { pool, limits, membership, wall }
     }
 
-    /// The pool's envelope, or `None` before this node has published or read its pool's membership.
+    /// The pool's envelope, when this node has a complete view of its pool.
     pub fn read(&self) -> Option<PoolEnvelope> {
         let view = self.membership.pool(&self.pool)?;
+        if !view.coverage().is_complete() {
+            return None;
+        }
         let now = crate::wall_millis(self.wall.as_ref());
         Some(PoolEnvelope {
             pool: self.pool.clone(),
@@ -203,11 +210,13 @@ mod tests {
         let now = 1_000;
         let share = |free, refresh_by| PoolHeadroom {
             summary_version: 1, updated_at_millis: 900, refresh_by_millis: refresh_by,
-            live_nodes: 4, draining_nodes: 0, free_node_capacity: free,
+            live_nodes: 4, draining_nodes: 0, coverage: CensusCoverage::Enumerated(0), free_node_capacity: free,
         };
         assert_eq!(share(2.0, now).placement_weight(now), None);
         assert_eq!(share(0.5, now + 1).placement_weight(now), None);
         let narrow = share(0.75, now + 1).placement_weight(now).unwrap();
+        let incomplete = PoolHeadroom { coverage: CensusCoverage::Enumerated(2), ..share(0.75, now + 1) };
+        assert_eq!(incomplete.placement_weight(now), None);
         let wide = share(3.0, now + 1).placement_weight(now).unwrap();
         let mut wide_wins = 0;
         for id in 1..=128 {
@@ -247,7 +256,7 @@ mod tests {
         let headroom = view.headroom(now);
         assert_eq!(headroom, PoolHeadroom {
             summary_version: 7, updated_at_millis: now - 10, refresh_by_millis: now + 500,
-            live_nodes: 3, draining_nodes: 1, free_node_capacity: 0.75,
+            live_nodes: 3, draining_nodes: 1, coverage: CensusCoverage::Enumerated(0), free_node_capacity: 0.75,
         });
     }
 

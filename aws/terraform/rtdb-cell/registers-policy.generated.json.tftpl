@@ -7,7 +7,6 @@
   ],
   "control": [
     {"Sid": "ControlPoolSelfRead", "Effect": "Allow", "Action": ["s3:GetObject", "s3:ListBucket"], "Resource": ${jsonencode(concat([registers], ["${registers}/registers/rtdb/pool/*/self/*"]))}},
-    {"Sid": "ControlPoolSelfWrite", "Effect": "Allow", "Action": ["s3:PutObject", "s3:DeleteObject"], "Resource": ${jsonencode(["${registers}/registers/rtdb/pool/*/self/*/$${aws:PrincipalTag/rtdb_node}"])}},
     {"Sid": "ControlPoolMutableRead", "Effect": "Allow", "Action": ["s3:GetObject"], "Resource": ${jsonencode(["${registers}/registers/rtdb/pool/*/pool-mutable/*"])}},
     {"Sid": "ControlPoolMutableWrite", "Effect": "Allow", "Action": ["s3:PutObject", "s3:DeleteObject"], "Resource": ${jsonencode(["${registers}/registers/rtdb/pool/*/pool-mutable/*"])}},
     {"Sid": "ControlCellCreateRead", "Effect": "Allow", "Action": ["s3:GetObject"], "Resource": ${jsonencode(["${registers}/registers/rtdb/cell/${cell}/cell-create/*"])}},
@@ -45,7 +44,7 @@
     {"Sid": "NodeKeeperHeadSwap", "Effect": "Allow", "Action": ["s3:PutObject"], "Resource": ${jsonencode([for name, bound in node_pools : "${registers}/head/${name}/*" if bound == domain])}, "Condition": {"Null": {"s3:if-match": "false"}}}
   ],
   "member_node": [
-    {"Sid": "NodePoolSelfRead", "Effect": "Allow", "Action": ["s3:GetObject", "s3:ListBucket"], "Resource": ${jsonencode(concat([registers], ["${registers}/registers/rtdb/pool/${pool}/self/*", "${registers}/registers/rtdb/pool/control/self/*"]))}},
+    {"Sid": "NodePoolSelfRead", "Effect": "Allow", "Action": ["s3:GetObject", "s3:ListBucket"], "Resource": ${jsonencode(concat([registers], ["${registers}/registers/rtdb/pool/${pool}/self/*"]))}},
     {"Sid": "NodePoolSelfWrite", "Effect": "Allow", "Action": ["s3:PutObject", "s3:DeleteObject"], "Resource": ${jsonencode(["${registers}/registers/rtdb/pool/${pool}/self/*/$${aws:PrincipalTag/rtdb_node}"])}},
     {"Sid": "NodePoolCreateRead", "Effect": "Allow", "Action": ["s3:GetObject"], "Resource": ${jsonencode(["${registers}/registers/rtdb/pool/*/pool-create/*"])}},
     {"Sid": "NodePoolCreateWrite", "Effect": "Allow", "Action": ["s3:PutObject"], "Resource": ${jsonencode(["${registers}/registers/rtdb/pool/${pool}/pool-create/*"])}, "Condition": {"StringEquals": {"s3:if-none-match": "*"}}},
@@ -69,7 +68,7 @@
     {"Sid": "WorkerRegistersBucketProfile", "Effect": "Allow", "Action": ["s3:GetBucketVersioning", "s3:GetBucketObjectLockConfiguration", "s3:GetLifecycleConfiguration"], "Resource": ${jsonencode([registers])}}
   ],
   "member_follower": [
-    {"Sid": "FollowerPoolSelfRead", "Effect": "Allow", "Action": ["s3:GetObject", "s3:ListBucket"], "Resource": ${jsonencode(concat([registers], ["${registers}/registers/rtdb/pool/${pool}/self/*", "${registers}/registers/rtdb/pool/control/self/*"]))}},
+    {"Sid": "FollowerPoolSelfRead", "Effect": "Allow", "Action": ["s3:GetObject", "s3:ListBucket"], "Resource": ${jsonencode(concat([registers], ["${registers}/registers/rtdb/pool/${pool}/self/*"]))}},
     {"Sid": "FollowerPoolSelfWrite", "Effect": "Allow", "Action": ["s3:PutObject", "s3:DeleteObject"], "Resource": ${jsonencode(["${registers}/registers/rtdb/pool/${pool}/self/*/$${aws:PrincipalTag/rtdb_node}"])}},
     {"Sid": "FollowerPoolCreateRead", "Effect": "Allow", "Action": ["s3:GetObject"], "Resource": ${jsonencode(["${registers}/registers/rtdb/pool/*/pool-create/*"])}},
     {"Sid": "FollowerPoolMutableRead", "Effect": "Allow", "Action": ["s3:GetObject"], "Resource": ${jsonencode(["${registers}/registers/rtdb/pool/*/pool-mutable/*"])}},

@@ -191,7 +191,7 @@ impl Mover {
         let key = member.writer_key().ok_or_else(not_held)?;
         let seat = crate::routing::seats::ForwardedSeat { shard: owner.shard, seat_epoch: owner.epoch };
         let request = Request::RetireIndexStage { db, seat, through, table };
-        match self.dialer.request_member(member.addr(), &pool, key, &request).await? {
+        match self.dialer.request_member(member.addr(), &pool, &member.node, key, &request).await? {
             Answer::Maintenance { owed } => Ok(owed),
             Answer::Refused(error) => Err(error),
             _ => Err(not_held()),
@@ -228,7 +228,7 @@ impl Mover {
     pub async fn drain(&self) {
         self.presence.begin_drain(self.residency.utilization()).await;
         self.move_all().await;
-        self.presence.withdraw().await;
+        self.presence.agent.withdraw().await;
         self.exit.cancel();
     }
 

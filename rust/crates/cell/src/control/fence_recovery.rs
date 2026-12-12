@@ -84,8 +84,8 @@ impl PoolRecovery<'_> {
         let key = database.hex();
         let request = peer::Request::FenceRecovery(request);
         let mut unavailable = registers_unavailable();
-        for candidate in self.plane.edge.pool_candidates(pool.as_str(), &key).into_iter().take(CANDIDATES) {
-            match self.ask_at(pool, &candidate, None, &request).await {
+        for candidate in self.plane.edge.ranked_members(pool.as_str(), &key).take(CANDIDATES) {
+            match self.ask_at(pool, candidate.record.addr(), None, &request).await {
                 Ok(answer) => return Ok(answer),
                 Err(error) => unavailable = error,
             }

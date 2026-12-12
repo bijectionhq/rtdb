@@ -1488,17 +1488,22 @@ async fn signed_grant_root_rotation_through_a_tls_node_changes_the_rule_in_every
         writer_append_capacity: None,
         placement_load: None,
     };
-    let control_member = write_member(&control, MemberRole::Control { addr: control_listener.local_addr().to_string() });
-    let (plane, appender) = ControlPlane::new(store.space().clone(), rtdb_log::scoped_head::HeadCensus::new(Arc::new(keyhome::MemoryKeyBucket::new("logkeeper"))), cell.clone(), control_dialer, control_member.instance, Arc::clone(wall), rtdb_history::erasure_time::LEGAL_ERASURE_BOUND, None);
+    use rtdb_cell::membership::agent::{MembershipAgent, MembershipConfig, PresenceState, StatelessDrain};
+    let control_member = MembershipAgent::new(
+        Arc::clone(wall), Pool::new(control_scope.pool()), NodeId::new(control.node().to_string()),
+        "zone-a".into(), MemberRole::Control { addr: control_listener.local_addr().to_string() },
+        MembershipConfig::new(Duration::from_secs(60), Duration::from_secs(5)).unwrap(),
+        records.clone(), Arc::new(StatelessDrain),
+    ).unwrap();
+    assert!(matches!(control_member.renew_once().await, PresenceState::Active { .. }));
+    let (plane, appender) = ControlPlane::new(store.space().clone(), rtdb_log::scoped_head::HeadCensus::new(Arc::new(keyhome::MemoryKeyBucket::new("logkeeper"))), cell.clone(), control_dialer, control_member.instance(), Arc::clone(wall), rtdb_history::erasure_time::LEGAL_ERASURE_BOUND, None);
     let node_member = write_member(&node, MemberRole::Node {
         writer_key: node.key_digest(), addr: "[::1]:1".into(), peer_cache: None,
         cache: None, schemas: Default::default(), draining: false,
     });
     let source_pool = Pool::new(own.pool());
-    for (pool, member) in [(Pool::new(control_scope.pool()), control_member), (source_pool.clone(), node_member)] {
-        let key = records.member_key(&pool, &member.node).unwrap();
-        records.members().create(&key, &member).await.unwrap();
-    }
+    let key = records.member_key(&source_pool, &node_member.node).unwrap();
+    records.members().create(&key, &node_member).await.unwrap();
 
     let (a, b, next) = (PoolSigner::new(1, &[1; 32]), PoolSigner::new(1, &[2; 32]), PoolSigner::new(1, &[3; 32]));
     let root_id = RootId::try_from(ASSIGNMENT_ROOT.to_owned()).unwrap();

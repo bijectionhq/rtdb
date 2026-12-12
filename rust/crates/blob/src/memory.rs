@@ -1,7 +1,8 @@
 use crate::Tag;
 use std::{
     collections::{BTreeMap, HashMap},
-    ops::Range,
+    num::NonZeroUsize,
+    ops::{Bound, Range},
     sync::{Arc, atomic::{AtomicU64, Ordering}},
     time::Duration,
 };
@@ -21,7 +22,7 @@ use crate::{
     key::{ObjectKey, StorageRoot},
     namespace::NamespaceId,
     object::{
-        BlobMeta, CreateOutcome, EraseOutcome, ListContinuation, ListPage, ReplaceOutcome,
+        BlobMeta, ChildCursor, ChildPage, ChildRequest, ChildTail, CreateOutcome, EraseOutcome, ListContinuation, ListPage, ReplaceOutcome,
         StagePayload, UploadToken, sha256,
     },
     profile::{
@@ -29,7 +30,7 @@ use crate::{
         VersionInventory, VersionPage, Versioning,
     },
     spaces::{OpenedProvider, RetirementHandle},
-    store::{BlobRetirement, BlobStore},
+    store::{BlobRetirement, BlobStore, DEFAULT_LIST_PAGE_LIMIT},
 };
 
 struct StoredEntry {
@@ -51,6 +52,23 @@ struct State {
     objects: BTreeMap<ObjectKey, StoredEntry>,
     staged: HashMap<Uuid, StagedEntry>,
     now: i64,
+}
+
+impl State {
+    fn listing<'a>(
+        &'a self, prefix: Option<&ObjectKey>, after: Option<&str>, include_exact: bool,
+    ) -> impl Iterator<Item = (&'a ObjectKey, &'a StoredEntry)> + use<'a> {
+        let directory = prefix.map(|prefix| format!("{}/", prefix.as_str()));
+        let lower = match after {
+            Some(after) if directory.as_deref().is_none_or(|directory| after >= directory) => Bound::Excluded(after),
+            _ => directory.as_deref().map_or(Bound::Unbounded, Bound::Included),
+        };
+        let exact = prefix.filter(|prefix| include_exact && after.is_none_or(|after| prefix.as_str() > after))
+            .and_then(|prefix| self.objects.get_key_value(prefix));
+        let descendants = self.objects.range::<str, _>((lower, Bound::Unbounded))
+            .take_while(move |(key, _)| directory.as_deref().is_none_or(|dir| key.as_str().starts_with(dir)));
+        exact.into_iter().chain(descendants)
+    }
 }
 
 /// Passive in-memory [`BlobStore`] + [`BlobRetirement`] implementation for deterministic tests.
@@ -258,14 +276,10 @@ impl BlobStore for MemoryBlobStore {
             lease.check()?;
         }
         let state = self.state.lock();
-        let start = continuation.map(|c| c.as_str().to_string());
-        let mut matched: Vec<BlobMeta> = state
-            .objects
-            .iter()
-            .filter(|(key, _)| prefix.is_none_or(|p| key.is_under(p)))
-            .filter(|(key, _)| start.as_ref().is_none_or(|after| key.as_str() > after.as_str()))
-            .map(|(key, entry)| self.meta_of(key, entry))
-            .collect();
+        let after = continuation.map(ListContinuation::as_str);
+        let mut matched: Vec<_> = state.listing(prefix, after, true)
+            .take(limit.saturating_add(1))
+            .map(|(key, entry)| self.meta_of(key, entry)).collect();
         let has_more = matched.len() > limit;
         if has_more {
             matched.truncate(limit);
@@ -276,6 +290,30 @@ impl BlobStore for MemoryBlobStore {
             None
         };
         Ok(ListPage { entries: matched, next })
+    }
+
+    async fn list_children(
+        &self, prefix: &ObjectKey, request: ChildRequest, ctx: &ReadContext,
+    ) -> Result<ChildPage> {
+        if let Some(lease) = ctx.lease() {
+            lease.check()?;
+        }
+        let max = NonZeroUsize::new(DEFAULT_LIST_PAGE_LIMIT).unwrap();
+        let (limit, continuation) = request.provider_page(max, prefix)?;
+        let after = continuation.as_ref().map(ListContinuation::as_str);
+        let state = self.state.lock();
+        let mut remaining = state.listing(Some(prefix), after, false);
+        let names: Vec<_> = remaining.by_ref().take(limit.get()).map(|(key, _)| key).collect();
+        let tail = if remaining.next().is_some() {
+            names.last().map_or(ChildTail::Unknown, |key| ChildTail::More(ChildCursor::Provider(ListContinuation::new(key.as_str()))))
+        } else {
+            ChildTail::End
+        };
+        let directory = format!("{}/", prefix.as_str());
+        let keys = names.into_iter().filter(|key| {
+            key.as_str().strip_prefix(&directory).is_some_and(|name| !name.contains('/'))
+        }).cloned().collect();
+        Ok(ChildPage { keys, child_prefixes: Vec::new(), unreadable: 0, missing_names: false, tail })
     }
 
     async fn stage(&self, key: &ObjectKey, payload: StagePayload) -> Result<UploadToken> {

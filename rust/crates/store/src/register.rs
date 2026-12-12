@@ -19,7 +19,7 @@ use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 use rtdb_blob::{
-    CreateOutcome, ListContinuation, ReadContext, RegisterSpace, ReplaceOutcome, StorageRoot, Tag, TaggedObject, error::Error, key::ObjectKey,
+    ChildPage, ChildRequest, CreateOutcome, ListContinuation, ReadContext, RegisterSpace, ReplaceOutcome, StorageRoot, Tag, TaggedObject, error::Error, key::ObjectKey,
     memory::MemoryBlobStore,
 };
 
@@ -633,6 +633,24 @@ impl<T> Register<T> {
 
     pub async fn list_page(&self, prefix: &RegisterPrefix, after: Option<&str>, limit: usize) -> Result<Vec<String>> {
         self.store.list(prefix.as_str(), after, limit).await
+    }
+
+    /// Lists direct child register keys with the provider's coverage evidence.
+    pub async fn list_children(
+        &self, prefix: &RegisterPrefix, request: ChildRequest,
+    ) -> Result<ChildPage<RegisterKey>> {
+        let directory = register_object_key(prefix.as_str().trim_end_matches('/'))?;
+        let ChildPage { keys, child_prefixes, mut unreadable, missing_names, tail } = self.store.space
+            .list_children(&directory, request, &ReadContext::foreground()).await.map_err(read_error)?;
+        let keys = keys.into_iter().filter_map(|key| {
+            if key.as_str().strip_prefix(prefix.as_str()).is_some_and(|name| !name.contains('/')) {
+                Some(RegisterKey(key.to_string()))
+            } else {
+                unreadable += 1;
+                None
+            }
+        }).collect();
+        Ok(ChildPage { keys, child_prefixes, unreadable, missing_names, tail })
     }
 
     /// Scans one provider page in provider order, using its opaque continuation.

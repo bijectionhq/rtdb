@@ -1,4 +1,4 @@
-use std::{fs::File, io::Read, ops::Range, path::{Path, PathBuf}};
+use std::{collections::BTreeSet, fs::File, io::Read, num::NonZeroUsize, ops::Range, path::{Path, PathBuf}};
 
 use bytes::Bytes;
 use rtdb_value::{position::PhysicalObjectVersion, timestamp::Timestamp};
@@ -49,6 +49,108 @@ impl ListContinuation {
 
     pub fn as_str(&self) -> &str {
         &self.0
+    }
+}
+
+/// One bounded page of direct child keys.
+pub struct ChildRequest {
+    pub limit: NonZeroUsize,
+    pub cursor: Option<ChildCursor>,
+}
+
+impl ChildRequest {
+    pub fn provider_page(self, max: NonZeroUsize, key: &ObjectKey) -> Result<(NonZeroUsize, Option<ListContinuation>)> {
+        let token = match self.cursor {
+            None => None,
+            Some(ChildCursor::Provider(token)) => Some(token),
+            Some(ChildCursor::Local(_)) => return Err(Error::InvalidKey(key.to_string())),
+        };
+        Ok((self.limit.min(max), token))
+    }
+}
+
+/// A continuation carries a provider token or a passive provider-owned cursor.
+pub enum ChildCursor {
+    Provider(ListContinuation),
+    Local(Box<dyn std::any::Any + Send>),
+}
+
+impl std::fmt::Debug for ChildCursor {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Provider(token) => out.debug_tuple("Provider").field(token).finish(),
+            Self::Local(_) => out.write_str("Local"),
+        }
+    }
+}
+
+#[derive(Debug)]
+pub enum ChildTail {
+    End,
+    More(ChildCursor),
+    Unknown,
+}
+
+/// Direct child names and the coverage actually supplied by a storage response.
+#[derive(Debug)]
+pub struct ChildPage<K = ObjectKey> {
+    /// Valid supplied names, including any overflow a census can reconcile.
+    pub keys: Vec<K>,
+    /// Valid immediate subdirectory names reported by a delimiter-based provider.
+    pub child_prefixes: Vec<String>,
+    pub unreadable: u64,
+    /// Whether this response may have omitted an unknown number of names.
+    pub missing_names: bool,
+    pub tail: ChildTail,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum ProviderChild<'a> {
+    Object(Option<&'a str>),
+    Prefix(Option<&'a str>),
+}
+
+impl ChildPage {
+    pub fn from_provider_entries<'a>(
+        entries: impl IntoIterator<Item = ProviderChild<'a>>,
+        prefix: &ObjectKey,
+        base: Option<&ObjectKey>,
+        physical_prefix: &str,
+        limit: NonZeroUsize,
+        tail: ChildTail,
+        missing_names: bool,
+    ) -> Self {
+        let directory = format!("{}/", prefix.as_str());
+        let mut keys = Vec::new();
+        let mut unreadable = 0;
+        let mut missing_names = missing_names;
+        let mut observed_objects = BTreeSet::new();
+        let mut observed_prefixes = BTreeSet::new();
+        for (index, entry) in entries.into_iter().enumerate() {
+            missing_names |= index >= limit.get();
+            match entry {
+                ProviderChild::Object(raw) => {
+                    if raw.is_some_and(|raw| !observed_objects.insert(raw)) {
+                        missing_names = true;
+                        continue;
+                    }
+                    match ObjectKey::from_provider_listing(raw, base, Some(physical_prefix), prefix) {
+                        Ok(Some(key)) if key.as_str().strip_prefix(&directory)
+                            .is_some_and(|name| !name.contains('/')) => keys.push(key),
+                        _ => unreadable += 1,
+                    }
+                }
+                ProviderChild::Prefix(raw) => {
+                    let component = raw.and_then(|name| name.strip_prefix(physical_prefix))
+                        .and_then(|name| name.strip_suffix('/'));
+                    missing_names |= !component.is_some_and(|name| {
+                        !name.is_empty() && !name.contains('/') && observed_prefixes.insert(name)
+                    });
+                }
+            }
+        }
+        let child_prefixes = observed_prefixes.into_iter().map(str::to_owned).collect();
+        Self { keys, child_prefixes, unreadable, missing_names, tail }
     }
 }
 

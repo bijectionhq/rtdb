@@ -22,8 +22,8 @@ use crate::{
     records::{ControlRecords, MembershipSummaryRecord},
 };
 
-pub(crate) const ALPN: &[u8] = b"rtdb-membership/3";
-const GOSSIP_PROTOCOL_ID: &str = "rtdb.peer.gossip.v3";
+pub(crate) const ALPN: &[u8] = b"rtdb-membership/4";
+const GOSSIP_PROTOCOL_ID: &str = "rtdb.peer.gossip.v4";
 const EXCHANGE_WITHIN: Duration = Duration::from_secs(2);
 /// Most bytes one body of an exchange (the summary, or the log entries) may carry.
 const MAXIMUM_EXCHANGE_BYTES: usize = 16 << 20;
@@ -196,7 +196,7 @@ mod tests {
 
     async fn publish(node: &GossipNode, registers: &Registers, pool: &Pool, wall: &dyn WallClock) {
         let current = node.0.pool(pool);
-        node.0.publish(registers, pool, current.as_deref(), wall, Duration::from_secs(10)).await.unwrap();
+        node.0.publish(registers, pool, current.as_deref(), None, wall, Duration::from_secs(10)).await.unwrap();
     }
 
     #[tokio::test]
@@ -279,7 +279,10 @@ mod tests {
             node: rtdb_store::register::NodeId::new(format!("member-{index}")),
             instance: Default::default(),
             zone: "a".into(),
-            role: MemberRole::Control { addr: "[::1]:7000".into() },
+            role: MemberRole::Worker {
+                addr: "[::1]:7000".into(), peer_cache: None, cache: None,
+                schemas: Default::default(), draining: false,
+            },
             expires_at_millis: now + 600_000,
             utilization: 0.0,
             writer_append_capacity: None,

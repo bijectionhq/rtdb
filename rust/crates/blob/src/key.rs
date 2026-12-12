@@ -66,6 +66,10 @@ impl ObjectKey {
     }
 }
 
+impl std::borrow::Borrow<str> for ObjectKey {
+    fn borrow(&self) -> &str { self.as_str() }
+}
+
 impl std::fmt::Display for ObjectKey {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         self.0.fmt(f)

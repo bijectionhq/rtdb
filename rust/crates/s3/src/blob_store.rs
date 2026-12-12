@@ -8,6 +8,7 @@
 use std::{
     fs::File,
     io::Read,
+    num::NonZeroUsize,
     ops::Range,
     sync::Arc,
     time::{Duration, SystemTime, UNIX_EPOCH},
@@ -22,6 +23,7 @@ use aws_sdk_s3::{
     Client,
     config::{BehaviorVersion, Region},
     error::{ProvideErrorMetadata, SdkError},
+    operation::list_objects_v2::ListObjectsV2Output,
     primitives::{ByteStream, DateTime as AwsDateTime},
     types::{
         BucketVersioningStatus, ChecksumAlgorithm, ChecksumMode, CompletedMultipartUpload,
@@ -35,11 +37,12 @@ use sha2::{Digest, Sha256};
 use logkeeper_net::{Continuation, ListError, S3Objects, list_page};
 use logkeeper_proto::{Condition, Objects as _, RegisterError, TaggedObject};
 use rtdb_blob::{
-    BlobMeta, BlobRetirement, BlobStore, CreateOutcome, Durability, EraseOutcome, Holds, IoRegion,
+    BlobMeta, BlobRetirement, BlobStore, ChildCursor, ChildPage, ChildRequest, ChildTail, CreateOutcome, Durability, EraseOutcome, Holds, IoRegion,
     ListContinuation, ListPage, Locality, NamespaceId, ObjectKey, OpenedProvider, ProviderProfile,
     ReadContext, ReplaceOutcome, RetentionHolds, RetirementHandle, StageExpiry, StagePayload,
     StorageRoot, Tag, UploadToken, VersionEntry, VersionInventory, VersionPage, Versioning,
     error::{Error, Result},
+    object::ProviderChild,
     sha256, strong_entity_tag,
 };
 use rtdb_value::{
@@ -122,15 +125,17 @@ impl S3BlobStore {
         &self, key: &ObjectKey, known: Option<&Tag>, ctx: &ReadContext,
     ) -> Result<TaggedObject> {
         let physical = self.physical_key(key)?;
-        let key = key.clone();
-        let objects = self.objects.clone();
-        let known = known.map(|tag| require_strong_etag(&key, Some(&tag.0))).transpose()?;
-        self.io.run_async(ctx, async move {
-            match objects.get_if_changed(physical.as_str(), known.as_ref()).await {
-                Ok(TaggedObject::Changed(bytes, tag)) => Ok(TaggedObject::Changed(bytes, require_strong_etag(&key, Some(&tag.0))?)),
-                result => result.map_err(|error| conditional_error(&key, error)),
-            }
-        }).await
+        let known = known.map(|tag| require_strong_etag(key, Some(&tag.0))).transpose()?;
+        let _admission = self.io.admit_scheduled(ctx, 0).await?;
+        let result = match self.objects.get_if_changed(physical.as_str(), known.as_ref()).await {
+            Ok(TaggedObject::Changed(bytes, tag)) => require_strong_etag(key, Some(&tag.0))
+                .map(|tag| TaggedObject::Changed(bytes, tag)),
+            result => result.map_err(|error| conditional_error(key, error)),
+        };
+        match ctx.lease() {
+            Some(lease) => lease.classify(result),
+            None => result,
+        }
     }
 
     fn decode_token(&self, token: &UploadToken) -> Result<S3UploadTokenPayload> {
@@ -637,6 +642,33 @@ impl BlobStore for S3BlobStore {
                 Ok(ListPage { entries, next })
             })
             .await
+    }
+
+    async fn list_children(
+        &self, prefix: &ObjectKey, request: ChildRequest, ctx: &ReadContext,
+    ) -> Result<ChildPage> {
+        let directory = format!("{}/", self.physical_key(prefix)?.as_str());
+        let (limit, continuation) = request.provider_page(NonZeroUsize::new(1_000).unwrap(), prefix)?;
+        let continuation = continuation.map(|cursor| cursor.as_str().to_owned());
+        let _admission = self.io.admit_scheduled(ctx, 0).await?;
+        let result = async {
+            let page = self.client.list_objects_v2().bucket(&self.bucket).prefix(&directory)
+                .delimiter("/").max_keys(limit.get() as i32)
+                .set_continuation_token(continuation.clone())
+                .send().await.map_err(|error| map_sdk_error(prefix, error))?;
+            let bound = s3_child_request_matches(&page, &self.bucket, &directory, continuation.as_deref());
+            let (tail, consistent) = s3_child_pagination(&page, bound);
+            let entries = page.contents().iter().map(|object| ProviderChild::Object(object.key()))
+                .chain(page.common_prefixes().iter().map(|prefix| ProviderChild::Prefix(prefix.prefix())));
+            Ok(ChildPage::from_provider_entries(
+                entries, prefix, self.prefix.as_ref(),
+                &directory, limit, tail, !consistent || !s3_child_return_count_matches(&page),
+            ))
+        }.await;
+        match ctx.lease() {
+            Some(lease) => lease.classify(result),
+            None => result,
+        }
     }
 
     async fn stage(&self, key: &ObjectKey, payload: StagePayload) -> Result<UploadToken> {
@@ -1160,8 +1192,70 @@ impl BlobRetirement for S3BlobStore {
     }
 }
 
+fn s3_child_request_matches(page: &ListObjectsV2Output, bucket: &str, directory: &str, continuation: Option<&str>) -> bool {
+    page.name().is_none_or(|name| name == bucket)
+        && page.prefix().is_none_or(|prefix| prefix == directory)
+        && page.delimiter().is_none_or(|delimiter| delimiter == "/")
+        && page.continuation_token().is_none_or(|token| Some(token) == continuation)
+}
+
+fn s3_child_pagination(page: &ListObjectsV2Output, bound: bool) -> (ChildTail, bool) {
+    match (bound, page.is_truncated(), page.next_continuation_token()) {
+        (true, Some(false), None) => (ChildTail::End, true),
+        (true, truncated, Some(cursor)) if !cursor.is_empty() => (
+            ChildTail::More(ChildCursor::Provider(ListContinuation::new(cursor))),
+            truncated == Some(true),
+        ),
+        _ => (ChildTail::Unknown, false),
+    }
+}
+
+fn s3_child_return_count_matches(page: &ListObjectsV2Output) -> bool {
+    let returned = page.contents().len() + page.common_prefixes().len();
+    let declared = page.key_count().and_then(|count| usize::try_from(count).ok());
+    declared == Some(returned)
+}
+
 fn aws_date_to_timestamp(dt: &AwsDateTime) -> Option<Timestamp> {
     let sys = SystemTime::try_from(*dt).ok()?;
     let dur = sys.duration_since(UNIX_EPOCH).ok()?;
     Some(Timestamp(i64::try_from(dur.as_micros()).ok()?))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn terminal_child_listing_echoes_must_match_the_request() {
+        let response = ListObjectsV2Output::builder().name("bucket").prefix("members/")
+            .delimiter("/").continuation_token("cursor").key_count(0).is_truncated(false).build();
+        assert!(s3_child_request_matches(&response, "bucket", "members/", Some("cursor")));
+        assert!(!s3_child_request_matches(&response, "bucket", "other/", Some("cursor")));
+        assert!(!s3_child_request_matches(&response, "other", "members/", Some("cursor")));
+        assert!(!s3_child_request_matches(&response, "bucket", "members/", None));
+    }
+
+    #[test]
+    fn a_conflicting_truncation_flag_preserves_the_cursor_with_uncertain_coverage() {
+        let response = ListObjectsV2Output::builder().next_continuation_token("next");
+        let (tail, consistent) = s3_child_pagination(&response.clone().is_truncated(false).build(), true);
+        assert!(matches!(tail, ChildTail::More(ChildCursor::Provider(token)) if token.as_str() == "next"));
+        assert!(!consistent);
+        let (_, consistent) = s3_child_pagination(&response.is_truncated(true).build(), true);
+        assert!(consistent);
+    }
+
+    #[test]
+    fn child_coverage_requires_the_returned_objects_and_prefixes_to_match_the_count() {
+        use aws_sdk_s3::types::{CommonPrefix, Object};
+
+        let response = ListObjectsV2Output::builder().is_truncated(false)
+            .contents(Object::builder().key("members/live").build())
+            .common_prefixes(CommonPrefix::builder().prefix("members/nested/").build());
+        assert!(s3_child_return_count_matches(&response.clone().key_count(2).build()));
+        assert!(!s3_child_return_count_matches(&response.clone().key_count(3).build()));
+        assert!(!s3_child_return_count_matches(&response.clone().key_count(-1).build()));
+        assert!(!s3_child_return_count_matches(&response.build()));
+    }
 }

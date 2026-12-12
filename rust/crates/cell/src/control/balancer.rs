@@ -88,9 +88,7 @@ impl ControlPlane {
         let key = ControlFamily::PoolClassBalance.key(self.desk.cell().as_str(), &[class.as_str()])?;
         let tenures = self.class_tenures();
         let observed = tenures.read(&key).await?;
-        let now = crate::wall_millis(self.wall.as_ref());
-        let members = self.desk.records().list_members(&Pool::new(rtdb_identity::CONTROL_POOL)).await?;
-        let live: Vec<_> = members.into_iter().filter(|member| member.is_control() && member.expires_at_millis > now).collect();
+        let live = self.desk.records().control_members(self.wall.as_ref()).await?;
         let first = rtdb_value::rendezvous::rank(b"rtdb.cell.class-balancer.v1\0", class.as_str(), &live, MemberRecord::rank_id)
             .into_iter().next();
         let own_node = self.dialer.identity().node().to_string();

@@ -476,7 +476,7 @@ impl Residency {
             Ok(Versioned { value: Head::Hot { writer, .. }, .. }) if writer != self.seats.me() => writer,
             _ => return false,
         };
-        !self.presence.writer_advertised(writer).await
+        self.presence.writer_absent(writer).await
     }
 
     /// Node admission over the node's budgets (`admission::decide`): a recovery queues where a wake refuses.

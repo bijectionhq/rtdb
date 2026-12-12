@@ -18,11 +18,12 @@ use async_trait::async_trait;
 use bytes::Bytes;
 use http::{Method, Request};
 use rtdb_blob::{
-    BlobMeta, BlobRetirement, BlobStore, CreateOutcome, Durability, EraseOutcome, Holds, IoRegion,
+    BlobMeta, BlobRetirement, BlobStore, ChildCursor, ChildPage, ChildRequest, ChildTail, CreateOutcome, Durability, EraseOutcome, Holds, IoRegion,
     ListContinuation, ListPage, Locality, NamespaceId, ObjectKey, OpenedProvider, ProviderProfile,
     ReadContext, ReplaceOutcome, RetentionHolds, RetirementHandle, StageExpiry, StagePayload,
     StorageRoot, Tag, UploadToken, VersionEntry, VersionInventory, VersionPage, Versioning,
     error::{Error, Result},
+    object::ProviderChild,
     sha256,
 };
 use rtdb_outbound::{HttpClient, HttpStream, Infrastructure, NonZeroTimeout};
@@ -341,6 +342,103 @@ struct GcsListResponse {
     next_page_token: Option<String>,
 }
 
+struct GcsChildResponse {
+    items: Vec<Option<String>>,
+    prefixes: Vec<Option<String>>,
+    tail: ChildTail,
+    missing_names: bool,
+}
+
+fn gcs_child_name(raw: &serde_json::value::RawValue) -> Option<String> {
+    struct ObjectName;
+    impl<'de> serde::de::Visitor<'de> for ObjectName {
+        type Value = String;
+
+        fn expecting(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            out.write_str("a listed object with one name")
+        }
+
+        fn visit_map<A: serde::de::MapAccess<'de>>(self, map: A) -> std::result::Result<String, A::Error> {
+            #[derive(Deserialize)]
+            struct NamedObject { name: String }
+
+            NamedObject::deserialize(serde::de::value::MapAccessDeserializer::new(map))
+                .map(|object| object.name)
+        }
+    }
+    let mut field = serde_json::Deserializer::from_str(raw.get());
+    serde::Deserializer::deserialize_map(&mut field, ObjectName).ok()
+}
+
+impl<'de> Deserialize<'de> for GcsChildResponse {
+    fn deserialize<D: serde::Deserializer<'de>>(field: D) -> std::result::Result<Self, D::Error> {
+        struct Fields;
+        impl<'de> serde::de::Visitor<'de> for Fields {
+            type Value = GcsChildResponse;
+
+            fn expecting(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                out.write_str("a GCS object listing")
+            }
+
+            fn visit_map<A: serde::de::MapAccess<'de>>(self, mut map: A) -> std::result::Result<Self::Value, A::Error> {
+                let mut saw_kind = false;
+                let mut valid_kind = false;
+                let mut saw_items = false;
+                let mut saw_prefixes = false;
+                let mut incomplete = false;
+                let mut items = Vec::new();
+                let mut prefixes = Vec::new();
+                let mut tail = None;
+                while let Some(key) = map.next_key::<String>()? {
+                    match key.as_str() {
+                        "kind" => {
+                            let kind = map.next_value::<Box<serde_json::value::RawValue>>()?;
+                            incomplete |= saw_kind;
+                            saw_kind = true;
+                            valid_kind |= serde_json::from_str::<String>(kind.get())
+                                .is_ok_and(|value| value == "storage#objects");
+                        }
+                        "items" => {
+                            incomplete |= saw_items;
+                            saw_items = true;
+                            let array = map.next_value::<Box<serde_json::value::RawValue>>()?;
+                            match serde_json::from_str::<Vec<Box<serde_json::value::RawValue>>>(array.get()) {
+                                Ok(entries) => items.extend(entries.iter().map(|entry| gcs_child_name(entry))),
+                                Err(_) => incomplete = true,
+                            }
+                        }
+                        "prefixes" => {
+                            incomplete |= saw_prefixes;
+                            saw_prefixes = true;
+                            let array = map.next_value::<Box<serde_json::value::RawValue>>()?;
+                            match serde_json::from_str::<Vec<Box<serde_json::value::RawValue>>>(array.get()) {
+                                Ok(entries) => prefixes.extend(entries.iter().map(|entry| serde_json::from_str::<String>(entry.get()).ok())),
+                                Err(_) => incomplete = true,
+                            }
+                        }
+                        "nextPageToken" => {
+                            let token = map.next_value::<Box<serde_json::value::RawValue>>()?;
+                            tail = Some(match (tail.is_none(), serde_json::from_str::<String>(token.get())) {
+                                (true, Ok(token)) if !token.is_empty() => {
+                                    ChildTail::More(ChildCursor::Provider(ListContinuation::new(token)))
+                                }
+                                _ => ChildTail::Unknown,
+                            });
+                        }
+                        _ => { map.next_value::<serde::de::IgnoredAny>()?; }
+                    }
+                }
+                if !valid_kind && !saw_items && !saw_prefixes && !matches!(&tail, Some(ChildTail::More(_))) {
+                    return Err(serde::de::Error::custom("Invalid or missing GCS object listing kind"));
+                }
+                let tail = tail.unwrap_or(ChildTail::End);
+                Ok(GcsChildResponse { items, prefixes, tail, missing_names: incomplete || !valid_kind })
+            }
+        }
+        field.deserialize_map(Fields)
+    }
+}
+
 fn gcs_size(meta: &GcsObjectMeta, key: &ObjectKey) -> Result<u64> {
     meta.size.as_deref().and_then(|size| size.parse().ok()).ok_or_else(|| Error::invalid_object_size(key))
 }
@@ -602,6 +700,35 @@ impl BlobStore for GcsBlobStore {
         }
         let next = parsed.next_page_token.filter(|t| !t.is_empty()).map(ListContinuation::new);
         Ok(ListPage { entries, next })
+    }
+
+    async fn list_children(
+        &self, prefix: &ObjectKey, request: ChildRequest, ctx: &ReadContext,
+    ) -> Result<ChildPage> {
+        let _admission = self.io.admit_scheduled(ctx, 0).await?;
+        let directory = format!("{}/", self.physical_key(prefix)?.as_str());
+        let (limit, continuation) = request.provider_page(NonZeroUsize::new(1_000).unwrap(), prefix)?;
+        let mut url = self.list_url()?;
+        url.query_pairs_mut().append_pair("prefix", &directory).append_pair("delimiter", "/")
+            .append_pair("maxResults", &limit.to_string()).append_pair("fields", "kind,items(name),prefixes,nextPageToken");
+        if let Some(continuation) = continuation {
+            url.query_pairs_mut().append_pair("pageToken", continuation.as_str());
+        }
+        let response = self.send_authed(prefix, Method::GET, &url, Bytes::new(), &[]).await?;
+        if !response.status().is_success() {
+            let status = response.status().as_u16();
+            let text = response.text().await.unwrap_or_default();
+            return Err(map_status(prefix, status, &text));
+        }
+        let page: GcsChildResponse = response.json().await.map_err(|error| Error::Remote {
+            key: prefix.to_string(), message: error.to_string(),
+        })?;
+        let entries = page.items.iter().map(|name| ProviderChild::Object(name.as_deref()))
+            .chain(page.prefixes.iter().map(|name| ProviderChild::Prefix(name.as_deref())));
+        Ok(ChildPage::from_provider_entries(
+            entries, prefix, self.prefix.as_ref(),
+            &directory, limit, page.tail, page.missing_names,
+        ))
     }
 
     /// Initiates a create-only GCS resumable upload session (`ifGenerationMatch=0`), returning an
@@ -951,6 +1078,76 @@ fn parse_rfc3339_micros(raw: &str) -> Option<Timestamp> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_duplicate_gcs_child_name_cannot_hide_healthy_siblings_or_supply_absence() {
+        let page: GcsChildResponse = serde_json::from_str(concat!(
+            r#"{"kind":"storage#objects","items":[{"name":"pool/a","name":"pool/b"},"#,
+            r#"{"name":"pool/healthy","unrelated":1e400},null,{"name":42},["pool/array"],1e400]}"#,
+        )).unwrap();
+        let names = page.items.iter().map(Option::as_deref).collect::<Vec<_>>();
+        assert_eq!(names, [None, Some("pool/healthy"), None, None, None, None]);
+    }
+
+    #[test]
+    fn only_an_omitted_gcs_child_token_ends_the_listing() {
+        let last: GcsChildResponse = serde_json::from_str(r#"{"kind":"storage#objects"}"#).unwrap();
+        assert!(matches!(last.tail, ChildTail::End));
+        for malformed in [serde_json::Value::Null, "".into(), serde_json::json!(42)] {
+            let raw = serde_json::json!({
+                "kind": "storage#objects", "nextPageToken": malformed, "items": [{"name": "member/healthy"}]
+            }).to_string();
+            let page: GcsChildResponse = serde_json::from_str(&raw).unwrap();
+            assert_eq!(page.items.len(), 1);
+            assert!(matches!(page.tail, ChildTail::Unknown));
+        }
+    }
+
+    #[test]
+    fn duplicate_gcs_continuations_keep_names_with_unknown_coverage() {
+        let page: GcsChildResponse = serde_json::from_str(concat!(
+            r#"{"kind":"storage#objects","nextPageToken":"a","items":[{"name":"pool/healthy"}],"#,
+            r#""nextPageToken":1e400}"#,
+        )).unwrap();
+        assert_eq!(page.items.iter().map(Option::as_deref).collect::<Vec<_>>(), [Some("pool/healthy")]);
+        assert!(matches!(page.tail, ChildTail::Unknown));
+    }
+
+    #[test]
+    fn duplicate_gcs_item_arrays_preserve_names_without_certifying_coverage() {
+        let page: GcsChildResponse = serde_json::from_str(concat!(
+            r#"{"kind":"storage#objects","items":[{"name":"pool/a"}],"#,
+            r#""items":[{"name":"pool/b"}],"nextPageToken":"next"}"#,
+        )).unwrap();
+        assert_eq!(page.items.iter().map(Option::as_deref).collect::<Vec<_>>(), [Some("pool/a"), Some("pool/b")]);
+        assert!(page.missing_names);
+        assert!(matches!(page.tail, ChildTail::More(ChildCursor::Provider(token)) if token.as_str() == "next"));
+    }
+
+    #[test]
+    fn conflicting_gcs_kinds_keep_names_with_unknown_coverage() {
+        let page: GcsChildResponse = serde_json::from_str(concat!(
+            r#"{"kind":"storage#objects","items":[{"name":"pool/healthy"}],"#,
+            r#""kind":1e400}"#,
+        )).unwrap();
+        assert_eq!(page.items.iter().map(Option::as_deref).collect::<Vec<_>>(), [Some("pool/healthy")]);
+        assert!(page.missing_names);
+        assert!(matches!(page.tail, ChildTail::End));
+        assert!(serde_json::from_str::<GcsChildResponse>(r#"{"kind":"storage#bucket"}"#).is_err());
+    }
+
+    #[test]
+    fn a_missing_or_malformed_gcs_kind_keeps_names_and_an_unambiguous_cursor() {
+        for raw in [
+            r#"{"items":[{"name":"pool/healthy"}],"nextPageToken":"next"}"#,
+            r#"{"kind":1e400,"items":[{"name":"pool/healthy"}],"nextPageToken":"next"}"#,
+        ] {
+            let page: GcsChildResponse = serde_json::from_str(raw).unwrap();
+            assert_eq!(page.items.iter().map(Option::as_deref).collect::<Vec<_>>(), [Some("pool/healthy")]);
+            assert!(page.missing_names);
+            assert!(matches!(page.tail, ChildTail::More(ChildCursor::Provider(token)) if token.as_str() == "next"));
+        }
+    }
+
     #[test]
     fn gcs_size_preserves_zero_and_refuses_missing_or_invalid_evidence() {
         let key = super::ObjectKey::new("object").unwrap();

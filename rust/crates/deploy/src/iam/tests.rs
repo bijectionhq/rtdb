@@ -84,6 +84,19 @@ fn r88_seat_discovery_lists_pool_names_and_mirrors_within_the_storage_domain() {
 }
 
 #[test]
+fn data_pool_members_read_the_control_roster_without_access_to_control_self_owned_keys() {
+    let roster = ControlFamily::ControlMembers.declaration().grant_class();
+    assert_eq!(roster, GrantClass::PoolMutable);
+    for principal in [Principal::Node, Principal::Follower] {
+        assert_eq!(grant(principal, roster).read, Some(Reach::EveryPool));
+        assert_eq!(grant(principal, GrantClass::SelfOwned).read, Some(Reach::OwnPool));
+    }
+    let control = grant(Principal::Control, GrantClass::SelfOwned);
+    assert_eq!(control.read, Some(Reach::EveryPool));
+    assert_eq!(control.write, None);
+}
+
+#[test]
 fn every_control_family_class_is_rendered_under_its_own_scope_kind() {
     for family in ControlFamily::ALL {
         let declaration = family.declaration();
@@ -341,18 +354,26 @@ fn a_cell_wide_grant_over_every_pool_covers_a_pool_added_later() {
 }
 
 #[test]
-fn pool_members_read_control_membership_without_reading_other_data_pool_membership() {
-    for (role, sid) in [("node", "NodePoolSelfRead"), ("follower", "FollowerPoolSelfRead")] {
+fn pool_members_read_the_control_roster_and_only_their_own_pool_self_owned_members() {
+    for (role, self_read, mutable_read) in [
+        ("node", "NodePoolSelfRead", "NodePoolMutableRead"),
+        ("follower", "FollowerPoolSelfRead", "FollowerPoolMutableRead"),
+    ] {
         let statements = section(Some("p1"), role);
-        let read = statement(&statements, sid);
+        let read = statement(&statements, self_read);
         assert_eq!(strings(&read["Action"]), ["s3:GetObject", "s3:ListBucket"]);
         let resources = strings(&read["Resource"]);
-        for pool in ["p1", rtdb_identity::CONTROL_POOL] {
-            let member = format!("{REGISTERS}/registers/rtdb/pool/{pool}/self/rtdb-cell/member/n1");
-            assert!(resources.iter().any(|resource| covers(resource, &member)));
+        let own = format!("{REGISTERS}/registers/rtdb/pool/p1/self/rtdb-cell/member/n1");
+        assert!(resources.iter().any(|resource| covers(resource, &own)));
+        for pool in ["p2", rtdb_identity::CONTROL_POOL] {
+            let other = format!("{REGISTERS}/registers/rtdb/pool/{pool}/self/rtdb-cell/member/n1");
+            assert!(!resources.iter().any(|resource| covers(resource, &other)));
         }
-        let other = format!("{REGISTERS}/registers/rtdb/pool/p2/self/rtdb-cell/member/n1");
-        assert!(!resources.iter().any(|resource| covers(resource, &other)));
+
+        let control_pool = rtdb_identity::CONTROL_POOL;
+        let roster = format!("{REGISTERS}/registers/rtdb/pool/{control_pool}/pool-mutable/rtdb-cell/control-members/roster");
+        let read = statement(&statements, mutable_read);
+        assert!(strings(&read["Resource"]).iter().any(|resource| covers(resource, &roster)));
     }
 }
 

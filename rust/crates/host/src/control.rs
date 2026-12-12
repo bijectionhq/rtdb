@@ -90,7 +90,7 @@ pub(crate) async fn start_control(sections: ControlSections, providers: ControlP
         let cancellation = cancellation.clone();
         let member_agent = Arc::clone(&member_agent);
         driver.spawn(async move {
-            let _ = member_agent.run(|| true, cancellation).await;
+            let _ = member_agent.run(cancellation).await;
             Ok(())
         });
     }

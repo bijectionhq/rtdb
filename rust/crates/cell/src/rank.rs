@@ -1,6 +1,6 @@
 //! Bounded `rank` (SPEC r4 §5.3): rendezvous over the first `k` nodes clockwise from `H(key)` on the pool's ring.
-//! Placement weights the score by admission headroom. The ring is the pool's nodes only: workers and control replicas
-//! advertise under `ControlFamily::Member` too, but never take a candidate slot.
+//! Placement weights the score by admission headroom.
+//! Only the pool's data nodes take slots in the ring.
 
 use crate::records::MemberRecord;
 use crate::registers::ring_position;

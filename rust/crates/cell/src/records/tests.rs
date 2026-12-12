@@ -2,6 +2,78 @@ use super::*;
 use std::sync::Arc;
 use crate::due::{DueSet, ReportPosition};
 
+#[tokio::test]
+async fn member_lookup_skips_unreadable_records_and_reports_a_truncated_prefix() {
+    let records = ControlRecords::on(RegisterStore::in_memory());
+    let pool = Pool::new("membership");
+    let corrupt = records.member_key(&pool, &NodeId::new("0000")).unwrap();
+    records
+        .store()
+        .create(corrupt.as_str(), b"unreadable".as_slice())
+        .await
+        .unwrap();
+
+    let beyond_bound = MEMBER_PAGE_LIMIT.get();
+    for index in 1..=beyond_bound {
+        let node = NodeId::new(format!("{index:04}"));
+        let key = records.member_key(&pool, &node).unwrap();
+        let member = MemberRecord {
+            node,
+            instance: Default::default(),
+            zone: "z".into(),
+            role: MemberRole::Worker {
+                addr: "[fd00::1]:1".into(), peer_cache: None, cache: None,
+                schemas: Default::default(), draining: false,
+            },
+            expires_at_millis: 100,
+            utilization: 0.0,
+            writer_append_capacity: None,
+            placement_load: None,
+        };
+        if index == 1 {
+            let wrong_key = records.member_key(&pool, &NodeId::new("0000-copy")).unwrap();
+            let wrong_member = MemberRecord {
+                node: NodeId::new("mismatched"),
+                ..member.clone()
+            };
+            records.members().create(&wrong_key, &wrong_member).await.unwrap();
+        }
+        assert!(matches!(
+            records.members().create(&key, &member).await.unwrap(),
+            CasOutcome::Applied(_)
+        ));
+    }
+
+    use crate::membership::snapshot_step::LookupStatus;
+
+    let deadline = tokio::time::Instant::now() + crate::control::ACT_TIMEOUT;
+
+    let present = records.probe_member_advertisements(&pool, deadline, |member| {
+        member.node.as_str() == "0001"
+    }).await.unwrap();
+    assert!(matches!(present, LookupStatus::Live(())));
+
+    let hidden = format!("{beyond_bound:04}");
+    let partial = records.probe_member_advertisements(&pool, deadline, |member| {
+        member.node.as_str() == hidden.as_str()
+    }).await.unwrap();
+    assert!(matches!(partial, LookupStatus::Unknown));
+
+    let dotted_pool = Pool::new("dotted");
+    let dotted = NodeId::new(".member");
+    let register = records.members();
+    let mut member = register.read(&records.member_key(&pool, &NodeId::new("0001")).unwrap())
+        .await.unwrap().unwrap().value;
+    member.node = dotted.clone();
+    register.create(&records.member_key(&dotted_pool, &dotted).unwrap(), &member).await.unwrap();
+    let found = records.probe_member_advertisements(&dotted_pool, deadline, |ad| ad.node == dotted).await.unwrap();
+    assert!(matches!(found, LookupStatus::Live(())));
+
+    let absent = records.probe_member_advertisements(&Pool::new("empty"), deadline, |_| true)
+        .await.unwrap();
+    assert!(matches!(absent, LookupStatus::Absent));
+}
+
 /// SHARD-v2 R60 §8: a declared loss at N = 1 states no cut, interval or cause, and its receipt encodes exactly the bytes it
 /// encoded before S7, and decodes from them.
 #[test]
@@ -228,7 +300,7 @@ fn member_role_carries_writer_key_only_on_node_and_checks_schema_eligibility() {
 
 #[test]
 fn a_membership_summary_without_writer_capacity_decodes_the_lease_without_an_estimate() {
-    let encoded = br#"{"format":1,"value":{"version":1,"through":0,"checkpoint":0,"log_floor":0,
+    let encoded = br#"{"format":2,"value":{"version":1,"coverage":{"Enumerated":0},"through":0,"checkpoint":0,"log_floor":0,
         "updated_at_millis":100,"refresh_by_millis":150,
         "leases":[{"node":"n1","expires_at_millis":200,"utilization":0.2}]}}"#;
     let summary = ControlRecords::decode_summary(encoded).unwrap();
@@ -238,7 +310,7 @@ fn a_membership_summary_without_writer_capacity_decodes_the_lease_without_an_est
 
 #[test]
 fn a_membership_summary_with_only_append_capacity_decodes_without_grouping() {
-    let encoded = br#"{"format":1,"value":{"version":1,"through":0,"checkpoint":0,"log_floor":0,
+    let encoded = br#"{"format":2,"value":{"version":1,"coverage":{"Enumerated":0},"through":0,"checkpoint":0,"log_floor":0,
         "updated_at_millis":100,"refresh_by_millis":150,
         "leases":[{"node":"n1","expires_at_millis":200,"utilization":0.2,
             "writer_append_capacity":{"appends_per_second":500,"valid_until_millis":135}}]}}"#;
@@ -274,17 +346,17 @@ async fn member_lookup_and_summary_discovery_use_control_families_without_aliase
     };
     let key = records.member_key(&pool, &node).unwrap();
     records.members().create(&key, &record).await.unwrap();
-    assert_eq!(records.read_member(&pool, &node).await.unwrap(), Some(record.clone()));
+    assert_eq!(records.read_member(&pool, &node).await.unwrap().map(|tagged| tagged.value), Some(record.clone()));
     assert_eq!(records.member_by_writer(&pool, [9; 32], 500).await.unwrap(), Some(record.clone()));
     assert_eq!(records.member_by_writer(&pool, [9; 32], 1_000).await.unwrap(), None);
 
     let summary = MembershipSummaryRecord {
-        version: 1, through: 0, checkpoint: 0, log_floor: 0, updated_at_millis: 500, refresh_by_millis: 900,
+        version: 1, coverage: CensusCoverage::Enumerated(0), through: 0, checkpoint: 0, log_floor: 0, updated_at_millis: 500, refresh_by_millis: 900,
         leases: vec![record.lease()],
     };
     records.put_membership_summary(&pool, None, &summary).await.unwrap().applied().unwrap();
     assert_eq!(records.membership_pools().await.unwrap(), vec![pool]);
-    let other_format = rtdb_store::register::encode_envelope(2, &summary).unwrap();
+    let other_format = rtdb_store::register::encode_envelope(1, &summary).unwrap();
     assert!(ControlRecords::decode_summary(&other_format).is_err());
 }
 
@@ -297,7 +369,10 @@ async fn a_membership_checkpoint_reads_back_from_its_shards_and_retires_below_it
             node: NodeId::new(format!("n{index}")),
             instance: Uuid::from_u128(index),
             zone: "z1".into(),
-            role: MemberRole::Control { addr: "[fd00::1]:7000".into() },
+            role: MemberRole::Worker {
+                addr: "[fd00::1]:7000".into(), peer_cache: None, cache: None,
+                schemas: Default::default(), draining: false,
+            },
         })
         .collect();
     assert_eq!(records.read_membership_view(&pool, 0).await.unwrap(), Some(Vec::new()));
@@ -335,7 +410,10 @@ async fn listing_members_reads_every_record_beyond_one_batch_of_concurrent_reads
             node: node.clone(),
             instance: Uuid::from_u128(index as u128),
             zone: "z1".into(),
-            role: MemberRole::Control { addr: "[fd00::1]:7000".into() },
+            role: MemberRole::Worker {
+                addr: "[fd00::1]:7000".into(), peer_cache: None, cache: None,
+                schemas: Default::default(), draining: false,
+            },
             expires_at_millis: 1_000,
             utilization: 0.0,
             writer_append_capacity: None,
@@ -343,8 +421,80 @@ async fn listing_members_reads_every_record_beyond_one_batch_of_concurrent_reads
         };
         records.members().create(&records.member_key(&pool, &node).unwrap(), &record).await.unwrap();
     }
-    let listed: BTreeSet<_> = records.list_members(&pool).await.unwrap().into_iter().map(|record| record.node).collect();
+    let census = records.list_members(&pool, MemberCensusRequest::Enumerate(Vec::new())).await.unwrap();
+    assert!(census.coverage.is_complete());
+    assert!(census.unresolved.is_empty());
+    let listed: BTreeSet<_> = census.members.into_iter().map(|record| record.node).collect();
     assert_eq!(listed, (0..count).map(|index| NodeId::new(format!("n{index}"))).collect());
+}
+
+#[test]
+fn a_later_name_page_progresses_while_earlier_point_reads_stall() {
+    use rtdb_blob::{StorageRoot, key::ObjectKey, memory::MemoryBlobStore};
+    use rtdb_effects::deterministic::{CallFault, CallRule, DeterministicEffects, FaultPlan, Occurrence, ProcessIdentity, Seed};
+
+    let (opened, _) = MemoryBlobStore::new("membership-page-progress")
+        .open_with_retirement(&StorageRoot::root()).unwrap();
+    let records = ControlRecords::new(opened.registers.clone());
+    let pool = Pool::new("membership");
+    let last = 5 * MEMBER_PAGE_LIMIT.get();
+    let node_at = |index: usize| NodeId::new(format!("member-{index:05}"));
+    let healthy = records.member_key(&pool, &node_at(last)).unwrap();
+    let qualified = opened.registers.qualify(&ObjectKey::new(healthy.as_str()).unwrap()).unwrap();
+    let point_read = |detail, duration| CallRule {
+        process: None,
+        domain: "blob".into(),
+        operation: Some("get_tagged".into()),
+        detail,
+        occurrence: Occurrence::Every,
+        fault: CallFault::Delay(duration),
+    };
+    let effects = DeterministicEffects::new(Seed(22), FaultPlan::empty()
+        .with_call_rule(point_read(Some(qualified.to_string()), Duration::ZERO))
+        .with_call_rule(point_read(None, crate::control::ACT_TIMEOUT))).unwrap();
+
+    effects.block_on(async {
+        for index in 0..=last {
+            let node = node_at(index);
+            let key = records.member_key(&pool, &node).unwrap();
+            let member = MemberRecord {
+                node, instance: Uuid::nil(), zone: "z".into(),
+                role: MemberRole::Node {
+                    writer_key: [if index == last { 9 } else { 1 }; 32],
+                    addr: "[::1]:7000".into(), peer_cache: None, cache: None,
+                    schemas: Default::default(), draining: false,
+                },
+                expires_at_millis: 100, utilization: 0.0, writer_append_capacity: None, placement_load: None,
+            };
+            records.members().create(&key, &member).await.unwrap().applied().unwrap();
+        }
+        let delayed = ControlRecords::new(opened.registers.faulty(effects.consultation(), ProcessIdentity::new("reader")));
+        assert_eq!(delayed.member_by_writer(&pool, [9; 32], 0).await.unwrap().unwrap().node, node_at(last));
+        let census = delayed.list_members(&pool, MemberCensusRequest::Enumerate(vec![NodeId::new("withdrawn")]))
+            .await.unwrap();
+        assert_eq!(census.members.into_iter().map(|member| member.node).collect::<Vec<_>>(), [node_at(last)]);
+        assert_eq!(census.coverage, CensusCoverage::Enumerated(last as u64));
+    });
+}
+
+#[test]
+fn a_listing_timeout_preserves_exact_withdrawal_evidence() {
+    use rtdb_blob::{StorageRoot, memory::MemoryBlobStore};
+    use rtdb_effects::deterministic::{CallFault, CallRule, DeterministicEffects, FaultPlan, Occurrence, ProcessIdentity, Seed};
+
+    let (opened, _) = MemoryBlobStore::new("membership-withdrawal").open_with_retirement(&StorageRoot::root()).unwrap();
+    let effects = DeterministicEffects::new(Seed(22), FaultPlan::empty().with_call_rule(CallRule {
+        process: None, domain: "blob".into(), operation: Some("list_page".into()), detail: None,
+        occurrence: Occurrence::Every, fault: CallFault::Delay(crate::control::ACT_TIMEOUT + Duration::from_secs(1)),
+    })).unwrap();
+    effects.block_on(async {
+        let records = ControlRecords::new(opened.registers.faulty(effects.consultation(), ProcessIdentity::new("reader")));
+        let census = records.list_members(&Pool::new("membership"),
+            MemberCensusRequest::Enumerate(vec![NodeId::new("withdrawn")])).await.unwrap();
+        assert_eq!(census.coverage, CensusCoverage::Incomplete);
+        assert!(census.members.is_empty());
+        assert!(census.unresolved.is_empty());
+    });
 }
 
 #[test]

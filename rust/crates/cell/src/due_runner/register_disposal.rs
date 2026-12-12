@@ -12,7 +12,6 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use rtdb_effects::WallClock;
-use rtdb_store::register::Pool;
 use rtdb_value::error::{Anomaly, ForbiddenKind, Kind, Result};
 
 use crate::due_queue::DueMarker;
@@ -56,28 +55,18 @@ impl RegisterDisposal for ControlRegisterDisposal {
     /// them. The first control replica that answers decides: a `NotOwner` refusal is [`Disposal::NotOwner`],
     /// any other refusal is returned as is, and the claim backs off.
     async fn dispose(&self, claimed: &DueMarker) -> Result<Disposal> {
-        let control = Pool::new(rtdb_identity::CONTROL_POOL);
-        let now = crate::wall_millis(self.wall.as_ref());
-        let live: Vec<_> = self.registers.control_records().list_members(&control).await?
-            .into_iter()
-            .filter(|member| member.is_control() && member.expires_at_millis > now)
-            .collect();
+        let live = self.registers.control_records().control_members(self.wall.as_ref()).await?;
         let ordered = rtdb_value::rendezvous::rank(
             b"rtdb.cell.register-disposal.v1\0", claimed.subject(), &live, |member| member.rank_id(),
         );
         let request = Request::DisposeRegisters { key: claimed.key() };
         for member in ordered.into_iter().take(crate::rank::K) {
-            match self.dialer.request(member.addr(), &request).await {
-                Ok((answer, peer)) if peer.scope.is_control() && peer.node.to_string() == member.node.as_str() => {
-                    return match answer {
-                        Answer::Done => Ok(Disposal::Disposed),
-                        Answer::Refused(refusal) if refusal.is(&Kind::Forbidden(ForbiddenKind::NotOwner)) => Ok(Disposal::NotOwner),
-                        Answer::Refused(refusal) => Err(refusal),
-                        other => Err(Anomaly::from_code(crate::errors::UNEXPECTED_ANSWER,
-                            format!("Unexpected answer to register disposal: {other:?}"))),
-                    };
-                }
-                Ok(_) => tracing::warn!(node = member.node.as_str(), "A control member's address answered with another identity"),
+            match self.dialer.request_control_member(member, &request).await {
+                Ok(Answer::Done) => return Ok(Disposal::Disposed),
+                Ok(Answer::Refused(refusal)) if refusal.is(&Kind::Forbidden(ForbiddenKind::NotOwner)) => return Ok(Disposal::NotOwner),
+                Ok(Answer::Refused(refusal)) => return Err(refusal),
+                Ok(other) => return Err(Anomaly::from_code(crate::errors::UNEXPECTED_ANSWER,
+                    format!("Unexpected answer to register disposal: {other:?}"))),
                 Err(error) => tracing::debug!(code = %error.code, node = member.node.as_str(), "A control replica did not answer register disposal"),
             }
         }

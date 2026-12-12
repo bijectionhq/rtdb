@@ -10,7 +10,7 @@ use std::{
     io::{Read, Seek, SeekFrom, Write},
     ops::Range,
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{Arc, Weak},
     time::Duration,
 };
 
@@ -18,7 +18,7 @@ use async_trait::async_trait;
 use bytes::Bytes;
 use parking_lot::Mutex;
 use rtdb_blob::{
-    BlobMeta, BlobRetirement, BlobStore, CreateOutcome, EraseOutcome, Holds, IoRegion,
+    BlobMeta, BlobRetirement, BlobStore, ChildCursor, ChildPage, ChildRequest, ChildTail, CreateOutcome, EraseOutcome, Holds, IoRegion,
     ListContinuation, ListPage, LocalFile, LocalFiles, Locality, NamespaceId, ObjectKey,
     OpenedProvider, ProviderProfile, ReadContext, ReplaceOutcome, RetirementHandle, StageExpiry,
     StagePayload, StorageRoot, Tag, UploadToken, Versioning,
@@ -233,6 +233,41 @@ fn read_meta(path: &Path, key: &ObjectKey) -> Result<BlobMeta> {
     })
 }
 
+pub(super) fn require_read_caller(caller: &Weak<()>) -> Result<()> {
+    if caller.strong_count() == 0 {
+        return Err(Error::Closed("filesystem read has no caller".into()));
+    }
+    Ok(())
+}
+
+#[cfg(not(any(target_os = "linux", target_vendor = "apple", windows)))]
+pub(super) fn inspect_read_path(
+    root: &Path, prefix: &ObjectKey, caller: &Weak<()>,
+) -> Result<Option<(PathBuf, fs::FileType)>> {
+    let mut path = root.to_path_buf();
+    let mut segments = prefix.as_str().split('/').peekable();
+    while let Some(segment) = segments.next() {
+        path.push(segment);
+        require_read_caller(caller)?;
+        let metadata = match fs::symlink_metadata(&path) {
+            Ok(metadata) => metadata,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(Error::io(&path, error)),
+        };
+        let kind = metadata.file_type();
+        if kind.is_symlink() {
+            return Err(Error::InvalidKey(prefix.to_string()));
+        }
+        if segments.peek().is_some() && !kind.is_dir() {
+            return Err(Error::InvalidKey(prefix.to_string()));
+        }
+        if segments.peek().is_none() {
+            return Ok(Some((path, kind)));
+        }
+    }
+    Ok(None)
+}
+
 fn collect_keys(root: &Path, current: &Path, out: &mut Vec<ObjectKey>) -> Result<()> {
     let entries = match fs::read_dir(current) {
         Ok(entries) => entries,
@@ -272,10 +307,21 @@ fn decode_token(token: &UploadToken, expected_ns: &NamespaceId) -> Result<FsUplo
         .map_err(|error| Error::Task(format!("malformed filesystem upload token: {error}")))
 }
 
+struct ChildDirectory {
+    namespace: NamespaceId,
+    prefix: ObjectKey,
+    entries: crate::member_directory::Directory,
+    interrupted: bool,
+}
+
 #[async_trait]
 impl BlobStore for FsBlobStore {
     fn namespace(&self) -> &NamespaceId {
         &self.namespace
+    }
+
+    fn certifies_tagged_absence(&self) -> bool {
+        cfg!(any(target_os = "linux", target_vendor = "apple", windows))
     }
 
     async fn create(&self, key: &ObjectKey, bytes: Bytes) -> Result<CreateOutcome> {
@@ -423,17 +469,31 @@ impl BlobStore for FsBlobStore {
         reject_hidden(key)?;
         let root = Arc::clone(&self.root);
         let key = key.clone();
+        let caller = Arc::new(());
+        let worker = Arc::downgrade(&caller);
         self.io
             .run(ctx, move || {
+                let Some(mut file) = crate::member_directory::open_regular(&root, &key, &worker)? else { return Ok(None) };
                 let path = root.join(key.as_str());
-                match fs::read(&path) {
-                    Ok(bytes) => {
-                        let tag = tag_for_digest(&rtdb_blob::sha256(&bytes));
-                        Ok(Some((Bytes::from(bytes), tag)))
-                    }
-                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
-                    Err(error) => Err(Error::io(&path, error)),
+                require_read_caller(&worker)?;
+                let kind = file.metadata().map_err(|error| Error::io(&path, error))?.file_type();
+                if !kind.is_file() {
+                    return Err(Error::InvalidKey(key.to_string()));
                 }
+                let mut bytes = Vec::new();
+                let mut chunk = [0; 16 * 1024];
+                loop {
+                    require_read_caller(&worker)?;
+                    match file.read(&mut chunk) {
+                        Ok(0) => break,
+                        Ok(size) => bytes.extend_from_slice(&chunk[..size]),
+                        Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+                        Err(error) => return Err(Error::io(&path, error)),
+                    }
+                }
+                require_read_caller(&worker)?;
+                let tag = tag_for_digest(&rtdb_blob::sha256(&bytes));
+                Ok(Some((Bytes::from(bytes), tag)))
             })
             .await
     }
@@ -478,6 +538,79 @@ impl BlobStore for FsBlobStore {
                 Ok(ListPage { entries, next })
             })
             .await
+    }
+
+    async fn list_children(
+        &self, prefix: &ObjectKey, request: ChildRequest, ctx: &ReadContext,
+    ) -> Result<ChildPage> {
+        reject_hidden(prefix)?;
+        let limit = request.limit.get().min(rtdb_blob::DEFAULT_LIST_PAGE_LIMIT);
+        let cursor = match request.cursor {
+            None => None,
+            Some(ChildCursor::Local(cursor)) => {
+                let cursor = cursor.downcast::<ChildDirectory>().map_err(|_| Error::InvalidKey(prefix.to_string()))?;
+                if cursor.namespace != self.namespace || cursor.prefix != *prefix {
+                    return Err(Error::InvalidKey(prefix.to_string()));
+                }
+                Some((cursor.entries, cursor.interrupted))
+            }
+            Some(_) => return Err(Error::InvalidKey(prefix.to_string())),
+        };
+        let root = Arc::clone(&self.root);
+        let prefix = prefix.clone();
+        let namespace = self.namespace.clone();
+        let caller = Arc::new(());
+        let worker = Arc::downgrade(&caller);
+        self.io.run(ctx, move || {
+            require_read_caller(&worker)?;
+            let mut page = ChildPage { keys: Vec::new(), child_prefixes: Vec::new(), unreadable: 0, missing_names: false, tail: ChildTail::Unknown };
+            let (mut entries, mut interrupted) = match cursor {
+                Some(held) => held,
+                None => {
+                    let Some(entries) = crate::member_directory::Directory::open(&root, &prefix, &worker)? else {
+                        if cfg!(any(target_os = "linux", target_vendor = "apple", windows)) {
+                            page.tail = ChildTail::End;
+                        }
+                        return Ok(page);
+                    };
+                    (entries, false)
+                }
+            };
+            for _ in 0..limit {
+                require_read_caller(&worker)?;
+                let entry = match entries.next(&worker) {
+                    Ok(Some(entry)) => entry,
+                    Ok(None) => {
+                        if !interrupted && entries.certifies_complete(&root, &prefix, &worker) {
+                            page.tail = ChildTail::End;
+                        }
+                        return Ok(page);
+                    }
+                    Err(_) => {
+                        interrupted = true;
+                        page.missing_names = true;
+                        continue;
+                    }
+                };
+                require_read_caller(&worker)?;
+                if !entries.is_regular(&entry).is_ok_and(|regular| regular) {
+                    page.unreadable += 1;
+                    continue;
+                }
+                let name = entry.name();
+                let Some(name) = name.to_str() else { page.unreadable += 1; continue };
+                if name.starts_with('.') {
+                    page.unreadable += 1;
+                    continue;
+                }
+                match ObjectKey::new(format!("{}/{}", prefix.as_str(), name)) {
+                    Ok(child) => page.keys.push(child),
+                    Err(_) => page.unreadable += 1,
+                }
+            }
+            page.tail = ChildTail::More(ChildCursor::Local(Box::new(ChildDirectory { namespace, prefix, entries, interrupted })));
+            Ok(page)
+        }).await
     }
 
     async fn stage(&self, key: &ObjectKey, payload: StagePayload) -> Result<UploadToken> {
@@ -654,6 +787,138 @@ mod tests {
         assert!(matches!(opened.profile.locality, Locality::LocalFiles(_)));
         assert!(matches!(opened.profile.versioning, Versioning::Unversioned { .. }));
         assert!(matches!(opened.profile.holds, Holds::None { .. }));
+    }
+
+    #[tokio::test]
+    async fn child_probe_reports_truncation_and_ignores_nested_and_unrelated_paths() {
+        let directory = tempfile::tempdir().unwrap();
+        let opened = FsConfig::new(directory.path()).open(IoRegion::new(), &StorageRoot::root()).await.unwrap();
+        let registers = opened.registers;
+        for name in ["members/a", "members/keys", "members/nested/c", "outside/d"] {
+            registers.create(&ObjectKey::new(name).unwrap(), Bytes::from_static(b"record")).await.unwrap();
+        }
+        let prefix = ObjectKey::new("members").unwrap();
+        let ctx = ReadContext::foreground();
+        let bounded = registers.list_children(&prefix, ChildRequest { limit: std::num::NonZeroUsize::MIN, cursor: None }, &ctx).await.unwrap();
+        assert!(matches!(bounded.tail, ChildTail::More(ChildCursor::Local(_))));
+        assert!(bounded.keys.len() <= 1);
+        let mut complete = registers.list_children(&prefix, ChildRequest { limit: std::num::NonZeroUsize::new(rtdb_blob::DEFAULT_LIST_PAGE_LIMIT).unwrap(), cursor: None }, &ctx).await.unwrap();
+        complete.keys.sort();
+        if cfg!(any(target_os = "linux", target_vendor = "apple", windows)) {
+            assert!(matches!(complete.tail, ChildTail::End));
+        } else {
+            assert!(matches!(complete.tail, ChildTail::Unknown));
+        }
+        assert_eq!(complete.unreadable, 1);
+        assert_eq!(complete.keys, [ObjectKey::new("members/a").unwrap(), ObjectKey::new("members/keys").unwrap()]);
+    }
+
+    #[tokio::test]
+    async fn a_regular_file_at_the_member_prefix_cannot_supply_a_complete_listing() {
+        let directory = tempfile::tempdir().unwrap();
+        let opened = FsConfig::new(directory.path()).open(IoRegion::new(), &StorageRoot::root()).await.unwrap();
+        let registers = directory.path().join("registers");
+        fs::create_dir_all(&registers).unwrap();
+        fs::write(registers.join("members"), b"malformed").unwrap();
+        let prefix = ObjectKey::new("members").unwrap();
+        let listing = opened.registers.list_children(&prefix,
+            ChildRequest { limit: std::num::NonZeroUsize::MIN, cursor: None }, &ReadContext::foreground()).await;
+        assert!(listing.is_err());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_dangling_member_path_is_unreadable_in_listing_and_exact_reads() {
+        let directory = tempfile::tempdir().unwrap();
+        let opened = FsConfig::new(directory.path()).open(IoRegion::new(), &StorageRoot::root()).await.unwrap();
+        let members = directory.path().join("registers/members");
+        fs::create_dir_all(&members).unwrap();
+        std::os::unix::fs::symlink(members.join("missing"), members.join("member")).unwrap();
+        let ctx = ReadContext::foreground();
+        let prefix = ObjectKey::new("members").unwrap();
+        let page = opened.registers.list_children(&prefix,
+            ChildRequest { limit: std::num::NonZeroUsize::MIN, cursor: None }, &ctx).await.unwrap();
+        assert_eq!(page.unreadable, 1);
+        let member = ObjectKey::new("members/member").unwrap();
+        assert!(opened.registers.get_tagged(&member, &ctx).await.is_err());
+    }
+
+    #[cfg(any(target_os = "linux", target_vendor = "apple"))]
+    #[tokio::test]
+    async fn a_rebound_directory_cannot_certify_complete_membership() {
+        let disk = tempfile::tempdir().unwrap();
+        let opened = FsConfig::new(disk.path()).open(IoRegion::new(), &StorageRoot::root()).await.unwrap();
+        let directory = disk.path().join("registers/members");
+        fs::create_dir_all(&directory).unwrap();
+        for name in ["a", "b"] {
+            fs::write(directory.join(name), []).unwrap();
+        }
+        let prefix = ObjectKey::new("members").unwrap();
+        let ctx = ReadContext::foreground();
+        let first = opened.registers.list_children(&prefix,
+            ChildRequest { limit: std::num::NonZeroUsize::MIN, cursor: None }, &ctx).await.unwrap();
+        let ChildTail::More(cursor) = first.tail else { panic!("the first page must retain its directory") };
+
+        fs::rename(&directory, directory.with_file_name("original")).unwrap();
+        let empty = disk.path().join("empty");
+        fs::create_dir(&empty).unwrap();
+        std::os::unix::fs::symlink(empty, directory).unwrap();
+        let second = opened.registers.list_children(&prefix,
+            ChildRequest { limit: std::num::NonZeroUsize::new(2).unwrap(), cursor: Some(cursor) }, &ctx).await.unwrap();
+        assert_eq!(second.keys.len(), 1);
+        assert_ne!(first.keys, second.keys);
+        assert!(matches!(second.tail, ChildTail::Unknown));
+    }
+
+    #[tokio::test]
+    async fn child_listing_resumes_the_owned_directory_cursor() {
+        let directory = tempfile::tempdir().unwrap();
+        let opened = FsConfig::new(directory.path()).open(IoRegion::new(), &StorageRoot::root()).await.unwrap();
+        let path = directory.path().join("registers/members");
+        fs::create_dir_all(&path).unwrap();
+        let limit = rtdb_blob::DEFAULT_LIST_PAGE_LIMIT;
+        for index in 0..=limit {
+            fs::write(path.join(index.to_string()), []).unwrap();
+        }
+        let prefix = ObjectKey::new("members").unwrap();
+        let ctx = ReadContext::foreground();
+        let first = opened.registers.list_children(&prefix, ChildRequest { limit: std::num::NonZeroUsize::new(rtdb_blob::DEFAULT_LIST_PAGE_LIMIT).unwrap(), cursor: None }, &ctx).await.unwrap();
+        assert_eq!(first.keys.len(), limit);
+        let ChildTail::More(cursor @ ChildCursor::Local(_)) = first.tail else { panic!("missing local cursor") };
+        let next = opened.registers.list_children(&prefix, ChildRequest { limit: std::num::NonZeroUsize::new(limit).unwrap(), cursor: Some(cursor) }, &ctx).await.unwrap();
+        assert_eq!(next.keys.len(), 1);
+        if cfg!(any(target_os = "linux", target_vendor = "apple", windows)) {
+            assert!(matches!(next.tail, ChildTail::End));
+        } else {
+            assert!(matches!(next.tail, ChildTail::Unknown));
+        }
+        assert!(!first.keys.contains(&next.keys[0]));
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn a_directory_cursor_holds_the_windows_directory_until_exhaustion() {
+        let disk = tempfile::tempdir().unwrap();
+        let opened = FsConfig::new(disk.path()).open(IoRegion::new(), &StorageRoot::root()).await.unwrap();
+        let directory = disk.path().join("registers/members");
+        fs::create_dir_all(&directory).unwrap();
+        for name in ["a", "b"] {
+            fs::write(directory.join(name), []).unwrap();
+        }
+        let prefix = ObjectKey::new("members").unwrap();
+        let ctx = ReadContext::foreground();
+        let first = opened.registers.list_children(&prefix,
+            ChildRequest { limit: std::num::NonZeroUsize::MIN, cursor: None }, &ctx).await.unwrap();
+        let ChildTail::More(cursor) = first.tail else { panic!("the first page must retain its directory") };
+        let moved = directory.with_file_name("moved");
+        assert!(fs::rename(&directory, &moved).is_err());
+
+        let second = opened.registers.list_children(&prefix,
+            ChildRequest { limit: std::num::NonZeroUsize::new(2).unwrap(), cursor: Some(cursor) }, &ctx).await.unwrap();
+        assert_eq!(second.keys.len(), 1);
+        assert_ne!(first.keys, second.keys);
+        assert!(matches!(second.tail, ChildTail::End));
+        fs::rename(&directory, &moved).unwrap();
     }
 
     #[tokio::test]

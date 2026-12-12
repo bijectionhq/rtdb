@@ -197,6 +197,7 @@ async fn disposal_drains_each_database_register_after_the_last_reader_releases()
             | crate::records::ControlFamily::GenesisDatabase
             | crate::records::ControlFamily::QuarantineEvidence
             | crate::records::ControlFamily::Member
+            | crate::records::ControlFamily::ControlMembers
             | crate::records::ControlFamily::MembershipLog
             | crate::records::ControlFamily::MembershipView
             | crate::records::ControlFamily::MembershipSummary

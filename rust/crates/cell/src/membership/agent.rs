@@ -1,8 +1,8 @@
 //! One `MembershipAgent` Active Object per process (node, worker, control)
 //! (Pass C §1.7, §2, §3.3, T23, T24a, T25, T25a, T26, T41a, I05-13, I05-14, I05-36, I05-37).
 //!
-//! - Sole writer of `member/<pool>/<node>`, keyed by node id with a sealed [`MemberRole`] taken
-//!   from the process's certificate.
+//! - Sole writer of its own advertisement, keyed by node id with a sealed [`MemberRole`] taken
+//!   from the process certificate. The control process renews its entry in one conditional roster.
 //! - Writes conditionally on its own last observed [`Tag`] (never `put_over`), so a rank-id
 //!   change is an in-place rewrite.
 //! - A foreign tag ends advertisement terminally in [`PresenceState::Displaced`] with an incident,
@@ -10,8 +10,7 @@
 //!   non-zero bounded deadline, and returns [`MembershipExit::Displaced`] so the process exits fatally.
 //! - Persistent renewal failure enters [`PresenceState::Lapsed`] with an incident; renewal
 //!   continues and nothing drains.
-//! - While holding the snapshot-refresher slot, deletes expired records it read by observed `Tag`,
-//!   removing the control process's separate `expire_control` loop.
+//! - Withdraws its own advertisement by observed `Tag` when stopping or draining.
 //! - Reads NO pool format floor (T41a).
 
 use std::sync::Arc;
@@ -28,7 +27,7 @@ use rtdb_value::error::{Anomaly, Result};
 use tokio_util::sync::CancellationToken;
 
 use crate::records::{
-    ControlFamily, ControlRecords, DatabaseLoadCounts, MemberPlacementLoad, MemberRecord, MemberRole,
+    ControlRecords, DatabaseLoadCounts, MemberPlacementLoad, MemberRecord, MemberRole,
     ReadPlacementLoad, WriterAppendCapacity, WriterSubmitGrouping,
 };
 
@@ -146,7 +145,13 @@ impl MembershipAgent {
         records: ControlRecords,
         drain: Arc<dyn DisplacedDrain>,
     ) -> Result<Self> {
-        role.require_member_family()?;
+        if matches!(&role, MemberRole::Control { .. }) != (pool.as_str() == rtdb_identity::CONTROL_POOL) {
+            return Err(Anomaly::from_code(crate::errors::CONTROL_POOL, "The membership role does not match the pool"));
+        }
+        match &role {
+            MemberRole::Control { addr } => rtdb_net::check_member_endpoint(addr)?,
+            _ => role.require_data_advertisement()?,
+        }
         Ok(Self {
             wall,
             pool,
@@ -229,13 +234,13 @@ impl MembershipAgent {
         }
     }
 
-    /// Executes one conditional advertisement step against `member/<pool>/<node>`.
+    /// Executes one conditional advertisement step against this member’s current standing.
     ///
     /// - Writes conditional on our own last observed [`Tag`] (or `Absent` on first write / rejoin).
     /// - On `CasOutcome::Conflict`, reads the key to distinguish a PRESENT foreign writer from an
     ///   ABSENT deleted/expired record:
     ///   - PRESENT foreign record -> terminal [`PresenceState::Displaced`].
-    ///   - ABSENT record (e.g. deleted after expiry by `expire_stale_members`) -> re-registers via
+    ///   - ABSENT record -> re-registers via
     ///     an Absent-CAS rejoin without draining (or stays [`PresenceState::Lapsed`] with
     ///     `last_tag: None` if the rejoin cannot complete yet).
     /// - A transport error leaves renewal retrying and enters [`PresenceState::Lapsed`] once
@@ -247,24 +252,20 @@ impl MembershipAgent {
             return PresenceState::Displaced;
         };
 
-        let key = match self.records.member_key(&self.pool, &self.node) {
-            Ok(key) => key,
-            Err(_) => return self.state(),
-        };
         let record = self.build_record(now);
-        let reg = self.records.members();
-        let outcome = match reg.cas(&key, last_tag.as_ref(), &record).await {
+        let reg = self.records.member_standing(&self.pool, &self.node);
+        let outcome = match reg.cas(last_tag.as_ref(), &record, now).await {
             Ok(CasOutcome::Applied(tag)) => {
                 RenewWriteOutcome::Applied { tag, expires_at_millis: record.expires_at_millis }
             }
-            Ok(CasOutcome::Conflict) => match reg.read(&key).await {
+            Ok(CasOutcome::Conflict) => match reg.read(self.wall.as_ref()).await {
                 Ok(Some(existing)) if existing.value.node == self.node && existing.value.instance == self.instance => {
-                    match reg.cas(&key, Some(&existing.tag), &record).await {
+                    match reg.cas(Some(&existing.tag), &record, now).await {
                         Ok(CasOutcome::Applied(tag)) => RenewWriteOutcome::Applied {
                             tag,
                             expires_at_millis: record.expires_at_millis,
                         },
-                        Ok(CasOutcome::Conflict) => match reg.read(&key).await {
+                        Ok(CasOutcome::Conflict) => match reg.read(self.wall.as_ref()).await {
                             Ok(Some(latest)) if latest.value.node == self.node && latest.value.instance == self.instance => {
                                 RenewWriteOutcome::ConflictOwnPresent {
                                     tag: latest.tag,
@@ -306,14 +307,16 @@ impl MembershipAgent {
                         target: "rtdb::incident",
                         pool = %self.pool,
                         node = %self.node,
-                        "Expired member record was deleted; attempting Absent-CAS rejoin"
+                        "No member standing remains; attempting Absent-CAS rejoin"
                     );
-                    match reg.cas(&key, None, &record).await {
+                    let rejoin_now = crate::wall_millis(self.wall.as_ref());
+                    let record = self.build_record(rejoin_now);
+                    match reg.cas(None, &record, rejoin_now).await {
                         Ok(CasOutcome::Applied(tag)) => RenewWriteOutcome::Applied {
                             tag,
                             expires_at_millis: record.expires_at_millis,
                         },
-                        Ok(CasOutcome::Conflict) => match reg.read(&key).await {
+                        Ok(CasOutcome::Conflict) => match reg.read(self.wall.as_ref()).await {
                             Ok(Some(existing)) if existing.value.node == self.node && existing.value.instance == self.instance => {
                                 RenewWriteOutcome::ConflictOwnPresent {
                                     tag: existing.tag,
@@ -362,33 +365,23 @@ impl MembershipAgent {
         next
     }
 
-    /// While holding the snapshot-refresher slot, scans pool members and deletes expired records
-    /// by their observed [`Tag`] (T23; replaces `expire_control`).
-    pub async fn expire_stale_members(&self) -> Result<usize> {
-        let now = crate::wall_millis(self.wall.as_ref());
-        let prefix = ControlFamily::Member.prefix(self.pool.as_str(), &[])?;
-        let keys = self.records.store().list_all(prefix.as_str()).await?;
-        let reg = self.records.members();
-        let mut deleted = 0;
-        for raw in keys {
-            let Some(node_part) = raw.rsplit('/').next() else { continue };
-            let key = self.records.member_key(&self.pool, &NodeId::new(node_part))?;
-            if let Some(tagged) = reg.read(&key).await?
-                && tagged.value.expires_at_millis <= now
-                && reg.delete_tagged(&key, &tagged.tag).await?
-            {
-                deleted += 1;
+    pub(crate) async fn withdraw(&self) {
+        let tag = match self.state() {
+            PresenceState::Active { tag, .. } => Some(tag),
+            PresenceState::Lapsed { last_tag, .. } => last_tag,
+            _ => None,
+        };
+        if let Some(tag) = tag {
+            let now = crate::wall_millis(self.wall.as_ref());
+            if let Err(error) = self.records.member_standing(&self.pool, &self.node).withdraw(&tag, now).await {
+                tracing::warn!(pool = %self.pool, node = %self.node, code = %error.code,
+                    "Could not withdraw the member advertisement");
             }
         }
-        Ok(deleted)
     }
 
     /// Runs the per-process membership Active Object until cancelled or [`MembershipExit::Displaced`].
-    pub async fn run(
-        self: Arc<Self>,
-        is_snapshot_refresher: impl Fn() -> bool + Send + Sync,
-        cancellation: CancellationToken,
-    ) -> MembershipExit {
+    pub async fn run(self: Arc<Self>, cancellation: CancellationToken) -> MembershipExit {
         let interval = self.config.heartbeat_interval();
         loop {
             if matches!(self.renew_once().await, PresenceState::Displaced) {
@@ -399,16 +392,9 @@ impl MembershipAgent {
                 .await;
                 return MembershipExit::Displaced;
             }
-            if is_snapshot_refresher() {
-                let _ = self.expire_stale_members().await;
-            }
             tokio::select! {
                 _ = cancellation.cancelled() => {
-                    if let PresenceState::Active { tag, .. } = self.state()
-                        && let Ok(key) = self.records.member_key(&self.pool, &self.node)
-                    {
-                        let _ = self.records.members().delete_tagged(&key, &tag).await;
-                    }
+                    self.withdraw().await;
                     return MembershipExit::Stopped;
                 }
                 _ = tokio::time::sleep(interval) => {}
@@ -470,43 +456,35 @@ mod tests {
         records.members().cas(&key, Some(&current.tag), &hijacked).await.unwrap();
 
         // Next run step sees foreign tag, triggers bounded drain, and exits Displaced.
-        let exit = agent.run(|| false, CancellationToken::new()).await;
+        let exit = agent.run(CancellationToken::new()).await;
         assert_eq!(exit, MembershipExit::Displaced);
         assert!(drain.0.load(Ordering::SeqCst));
     }
 
     #[tokio::test]
-    async fn snapshot_refresher_expires_stale_members_and_a_pool_view_answers_three_states() {
+    async fn the_advertisement_owner_withdraws_and_the_pool_view_answers_three_states() {
         let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
         let pool = Pool::new("p1");
         let stale_node = NodeId::new("dead-node");
-        let stale_key = records.member_key(&pool, &stale_node).unwrap();
-        let stale = MemberRecord {
-            node: stale_node.clone(),
-            instance: uuid::Uuid::from_u128(1),
-            zone: "z1".into(),
-            role: MemberRole::Control { addr: "[fd00::9]:1".into() },
-            expires_at_millis: 1,
-            utilization: 0.0,
-            writer_append_capacity: None,
-            placement_load: None,
-        };
-        records.members().create(&stale_key, &stale).await.unwrap();
-
         let cfg = MembershipConfig::new(Duration::from_secs(15), Duration::from_secs(5)).unwrap();
         let agent = MembershipAgent::new(
             rtdb_effects::system::wall(),
             pool.clone(),
             NodeId::new("live-node"),
             "z1".into(),
-            MemberRole::Control { addr: "[fd00::2]:1".into() },
+            MemberRole::Worker {
+                addr: "[fd00::2]:1".into(), peer_cache: None, cache: None,
+                schemas: Default::default(), draining: false,
+            },
             cfg,
             records.clone(),
             Arc::new(StatelessDrain),
         ).unwrap();
         agent.renew_once().await;
-        assert_eq!(agent.expire_stale_members().await.unwrap(), 1);
-        assert!(records.members().read(&stale_key).await.unwrap().is_none());
+        let owner = NodeId::new("live-node");
+        assert!(records.read_member(&pool, &owner).await.unwrap().is_some());
+        agent.withdraw().await;
+        assert!(records.read_member(&pool, &owner).await.unwrap().is_none());
 
         let live = MemberRecord {
             node: NodeId::new("n1"),
@@ -563,7 +541,7 @@ mod tests {
         // Initial registration succeeds.
         assert!(matches!(agent.renew_once().await, PresenceState::Active { .. }));
 
-        // Simulate the record expiring and being deleted by `expire_stale_members` while the
+        // Simulate the record expiring and being no longer present while the
         // agent still holds its old tag.
         let key = records.member_key(&pool, &node).unwrap();
         let current = records.members().read(&key).await.unwrap().unwrap();

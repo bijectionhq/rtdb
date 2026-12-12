@@ -27,7 +27,7 @@ pub use key::{KEY_HOME_PREFIX, ObjectKey, StorageRoot};
 pub use namespace::NamespaceId;
 pub use logkeeper_proto::{Tag, TaggedObject};
 pub use object::{
-    BlobMeta, CreateOutcome, EraseOutcome, ExpectedObject, FrameRange, ListContinuation, ListPage,
+    BlobMeta, ChildCursor, ChildPage, ChildRequest, ChildTail, CreateOutcome, EraseOutcome, ExpectedObject, FrameRange, ListContinuation, ListPage,
     ReplaceOutcome, StagePayload, UploadToken, digest_mismatch, file_sha256, reader_sha256,
     sha256, strong_entity_tag, wrong_size,
 };
@@ -192,6 +192,42 @@ mod tests {
         let store = Arc::new(StuckListStore { ns: NamespaceId::from_probe("stuck") });
         let err = list_all(store.as_ref(), None, 10, &ReadContext::foreground()).await.unwrap_err();
         assert!(matches!(err, Error::Remote { .. }));
+    }
+
+    #[test]
+    fn direct_child_listing_preserves_readable_names_and_its_cursor() {
+        use object::ProviderChild::{Object, Prefix};
+
+        let prefix = ObjectKey::new("members").unwrap();
+        let expected = ListContinuation::new("next");
+        let tail = ChildTail::More(ChildCursor::Provider(expected.clone()));
+        let page = ChildPage::from_provider_entries(
+            [Object(Some("members/a")), Object(Some("members/a\\b")), Prefix(Some("members/z")),
+                Object(None), Object(Some("members/z")), Object(Some("members/z")), Object(Some("members/late"))],
+            &prefix,
+            None,
+            "members/",
+            std::num::NonZeroUsize::new(4).unwrap(),
+            tail,
+            false,
+        );
+        assert_eq!(page.keys, ["members/a", "members/z", "members/late"].map(|key| ObjectKey::new(key).unwrap()));
+        assert_eq!(page.unreadable, 2);
+        assert!(page.missing_names);
+        assert!(matches!(page.tail, ChildTail::More(ChildCursor::Provider(token)) if token == expected));
+    }
+
+    #[test]
+    fn a_terminal_child_page_validates_prefix_shape_and_count() {
+        use object::ProviderChild::Prefix;
+
+        let prefix = ObjectKey::new("members").unwrap();
+        let read = |names| ChildPage::from_provider_entries(names, &prefix, None, "members/",
+            std::num::NonZeroUsize::new(2).unwrap(), ChildTail::End, false);
+        assert!(!read(vec![Prefix(Some("members/a/")), Prefix(Some("members/b/"))]).missing_names);
+        assert!(read(vec![Prefix(Some("members/a/")), Prefix(Some("members/b"))]).missing_names);
+        assert!(read(vec![Prefix(Some("members/a/")), Prefix(Some("members/a/"))]).missing_names);
+        assert!(read(vec![Prefix(Some("members/a/")), Prefix(Some("members/b/")), Prefix(Some("members/c/"))]).missing_names);
     }
 
     #[tokio::test]

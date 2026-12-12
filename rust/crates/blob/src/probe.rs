@@ -18,7 +18,7 @@ use crate::{
     io_region::ReadContext,
     key::ObjectKey,
     namespace::NamespaceId,
-    object::{BlobMeta, CreateOutcome, ListContinuation, ListPage, ReplaceOutcome, StagePayload, UploadToken},
+    object::{BlobMeta, ChildPage, ChildRequest, CreateOutcome, ListContinuation, ListPage, ReplaceOutcome, StagePayload, UploadToken},
     store::BlobStore,
 };
 
@@ -92,6 +92,10 @@ struct Probed {
 impl BlobStore for Probed {
     fn namespace(&self) -> &NamespaceId { self.inner.namespace() }
 
+    fn certifies_tagged_absence(&self) -> bool {
+        self.inner.certifies_tagged_absence()
+    }
+
     async fn create(&self, key: &ObjectKey, bytes: Bytes) -> Result<CreateOutcome> {
         self.probe.write(key)?;
         self.inner.create(key, bytes).await
@@ -129,6 +133,13 @@ impl BlobStore for Probed {
             *self.probe.lists.lock().entry(prefix.cloned()).or_default() += 1;
         }
         self.inner.list_page(prefix, continuation, limit, ctx).await
+    }
+
+    async fn list_children(
+        &self, prefix: &ObjectKey, request: ChildRequest, ctx: &ReadContext,
+    ) -> Result<ChildPage> {
+        *self.probe.lists.lock().entry(Some(prefix.clone())).or_default() += 1;
+        self.inner.list_children(prefix, request, ctx).await
     }
 
     async fn stage(&self, key: &ObjectKey, payload: StagePayload) -> Result<UploadToken> {

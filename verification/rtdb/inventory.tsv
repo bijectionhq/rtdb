@@ -32,6 +32,7 @@ rust/crates/cell/src/custody_retirement/survivor_readiness/admission.rs	erase_ke
 rust/crates/cell/src/lifecycle/receipt_step.rs	receipt_step	verus	keep	pass-C	RTDB.Cell.ReceiptRace admitStep/finishStep	design	active
 rust/crates/cell/src/membership/renew_step.rs	membership_step	verus	keep	pass-C	RTDB.Cell.Membership renew/install/fresh/lookup	design	active
 rust/crates/cell/src/membership/snapshot_step.rs	membership_step	verus	keep	pass-C	RTDB.Cell.Membership renew/install/fresh/lookup	design	active
+verification/rtdb/RTDB/Cell/Membership.lean	-	lean	keep	pass-C	Membership lookup preserves verified positives and requires fresh complete coverage for absence; control registration replaces an expired lease under an absent tag	design	active
 rust/crates/crypt/src/aad.rs	retained_watch_journal	verus	retire	r-w7-erase	commissioned record envelope removed with commissioning at cb96929919 with no successor; last baseline at 58340013f4	design	retired
 rust/crates/db/src/commissioning/entry.rs	hosted_ordinary_checkpoint_prefix	verus	retire	eg-multi-holder	whole-state checkpoint input removed at 8075cc1083, last baseline at 166e267f0b	inferred	retired
 rust/crates/db/src/commissioning/entry.rs	hosted_ordinary_multikey_replay	verus	retire	eg-multi-holder	composes the retired record-opening and held-index-apply laws; commissioning removed at cb96929919; last baseline at 39f21b7cd5	inferred	retired

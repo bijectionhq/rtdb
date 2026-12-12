@@ -237,7 +237,7 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
     {
         let cancellation = cancellation.clone();
         driver.spawn(async move {
-            let _ = member.run(|| false, cancellation).await;
+            let _ = member.run(cancellation).await;
             Ok(())
         });
     }
@@ -258,7 +258,7 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
         let node_id = node.as_str().to_owned();
         driver.ready_with(Box::pin(async move {
             loop {
-                let record = registers.control_records().read_member(&pool, &node).await?;
+                let record = registers.control_records().read_member(&pool, &node).await?.map(|tagged| tagged.value);
                 if record.is_some_and(|record| record.addr() == addr && !record.draining()) {
                     return Ok(Addresses { peer: Some(peer_address), node: Some(node_id), ..Addresses::default() });
                 }
@@ -323,14 +323,14 @@ mod tests {
         ).unwrap();
         member.renew_once().await;
         let now = rtdb_effects::system::wall().now().as_millis();
-        assert!(records.read_member(&pool, &node).await.unwrap().unwrap().is_follower(now, None));
+        assert!(records.read_member(&pool, &node).await.unwrap().unwrap().value.is_follower(now, None));
 
         let relays = FollowerRelays::new();
         let in_flight = relays.admit().expect("an admitting follower takes a relayed read");
         let mut drained = Box::pin(drain(&relays, &member));
         assert!(tokio::time::timeout(Duration::from_millis(50), &mut drained).await.is_err(), "a drain waits for the relayed read in flight");
         assert!(relays.admit().is_none(), "a draining follower takes no new relayed read");
-        let record = records.read_member(&pool, &node).await.unwrap().unwrap();
+        let record = records.read_member(&pool, &node).await.unwrap().unwrap().value;
         assert!(record.draining() && !record.is_follower(now, None), "a draining follower is no longer placed on");
 
         drop(in_flight);

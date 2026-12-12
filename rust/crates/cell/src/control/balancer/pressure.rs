@@ -111,6 +111,12 @@ impl PoolPressure {
         if now >= view.refresh_by() {
             return Self::default();
         }
+        let journal = journal.rate.clone().map(|demand| Capacity {
+            demand, shared_max: JOURNAL_LIMIT, single_max: JOURNAL_LIMIT,
+        });
+        if !view.coverage().is_complete() {
+            return Self { journal, ..Self::default() };
+        }
         let live = view.live_nodes(now).filter(|candidate| !candidate.record.draining());
         let mut write_demand = Demand::default();
         let mut read_demand = Demand::default();
@@ -141,9 +147,6 @@ impl PoolPressure {
             let serving = if followers > 0 { followers } else { writers };
             let max = target.saturating_mul(serving);
             Capacity { demand: read_demand, shared_max: max, single_max: max }
-        });
-        let journal = journal.rate.clone().map(|demand| Capacity {
-            demand, shared_max: JOURNAL_LIMIT, single_max: JOURNAL_LIMIT,
         });
         Self { writes, reads, journal }
     }

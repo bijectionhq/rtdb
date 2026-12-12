@@ -76,12 +76,25 @@ pub fn require_member_address(address: SocketAddr) -> Result<()> {
     logkeeper_proto::member_address(address).map(drop).map_err(member_address_refusal)
 }
 
-/// Checks a literal advertisement immediately. Names are checked at resolution.
-pub fn check_member_literal(endpoint: &str) -> Result<()> {
+/// Checks the syntax of an advertisement and the address family of a literal.
+/// DNS names are checked for the address family at resolution.
+pub fn check_member_endpoint(endpoint: &str) -> Result<()> {
+    if matches!(endpoint.parse(), Ok(NetAddress::Memory(_))) {
+        return Ok(());
+    }
     match logkeeper_proto::member_endpoint(endpoint) {
-        Ok(_) | Err(logkeeper_proto::MemberAddressError::NotLiteral) => Ok(()),
+        Ok(_) => Ok(()),
+        Err(logkeeper_proto::MemberAddressError::NotLiteral) => named_member_endpoint(endpoint).map(drop),
         Err(error) => Err(member_address_refusal(error)),
     }
+}
+
+fn named_member_endpoint(endpoint: &str) -> Result<(&str, u16)> {
+    endpoint.rsplit_once(':')
+        .and_then(|(host, port)| Some((host, port.parse().ok()?)))
+        .filter(|(host, port)| *port != 0 && !host.is_empty() && !host.contains([':', '/', '[', ']'])
+            && !host.chars().any(|c| c.is_whitespace() || c.is_control()))
+        .ok_or_else(|| Anomaly::from_code(errors::ADDRESS_KIND, format!("Invalid endpoint {endpoint}")))
 }
 
 fn member_address_refusal(error: logkeeper_proto::MemberAddressError) -> Anomaly {
@@ -304,10 +317,7 @@ pub async fn dial_name(network: &dyn Network, address: &str, within: Duration) -
         return network.dial(&addr, within).await;
     }
 
-    let (host, port) = address.rsplit_once(':')
-        .and_then(|(host, port)| Some((host, port.parse().ok()?)))
-        .filter(|(host, _)| !host.is_empty() && !host.contains([':', '/']))
-        .ok_or_else(|| Anomaly::from_code(errors::ADDRESS_KIND, format!("Invalid endpoint {address}")))?;
+    let (host, port) = named_member_endpoint(address)?;
     let clock = network.monotonic();
     let deadline = clock.now().saturating_add(within);
     let addrs = network.resolve(host, port, within).await?;

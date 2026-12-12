@@ -1,0 +1,520 @@
+//! Directory cursors for direct-member listing.
+//! Native directory handles anchor a census through its final page.
+
+use std::{ffi::OsString, path::Path, sync::Weak};
+
+use rtdb_blob::{ObjectKey, error::Result};
+
+#[cfg(any(target_os = "linux", target_vendor = "apple"))]
+mod platform {
+    use std::{
+        ffi::{CStr, CString},
+        fs::{File, OpenOptions},
+        io,
+        mem::MaybeUninit,
+        os::{
+            fd::{AsRawFd, FromRawFd, IntoRawFd},
+            unix::{
+                ffi::OsStringExt,
+                fs::{MetadataExt, OpenOptionsExt},
+            },
+        },
+        ptr::NonNull,
+    };
+
+    use rtdb_blob::error::Error;
+
+    use super::*;
+    use crate::blob_store::require_read_caller;
+
+    pub(crate) struct Directory {
+        stream: NonNull<libc::DIR>,
+        identity: (u64, u64),
+    }
+
+    // The cursor owns the stream and can move to a provider worker. Every
+    // enumeration call requires exclusive access and the cursor cannot be cloned.
+    unsafe impl Send for Directory {}
+
+    impl Drop for Directory {
+        fn drop(&mut self) {
+            // SAFETY: fdopendir transferred the descriptor to this owned stream.
+            unsafe {
+                libc::closedir(self.stream.as_ptr());
+            }
+        }
+    }
+
+    pub(crate) struct Entry {
+        name: CString,
+        kind: libc::c_uint,
+    }
+
+    impl Directory {
+        pub(crate) fn open(
+            root: &Path,
+            prefix: &ObjectKey,
+            caller: &Weak<()>,
+        ) -> Result<Option<Self>> {
+            let Some(file) = open_directory(root, prefix.as_str(), caller)? else {
+                return Ok(None);
+            };
+            let path = root.join(prefix.as_str());
+            require_read_caller(caller)?;
+            let identity = identity(&file).map_err(|error| Error::io(&path, error))?;
+            require_read_caller(caller)?;
+            // SAFETY: the live descriptor names an open directory. fdopendir owns it only on success.
+            let stream = unsafe { libc::fdopendir(file.as_raw_fd()) };
+            let Some(stream) = NonNull::new(stream) else {
+                return Err(Error::io(&path, io::Error::last_os_error()));
+            };
+            let _ = file.into_raw_fd();
+            Ok(Some(Self { stream, identity }))
+        }
+
+        pub(crate) fn next(
+            &mut self,
+            caller: &Weak<()>,
+        ) -> std::result::Result<Option<Entry>, io::Error> {
+            loop {
+                if caller.strong_count() == 0 {
+                    return Err(io::Error::new(
+                        io::ErrorKind::Interrupted,
+                        "The directory read has no caller",
+                    ));
+                }
+                // SAFETY: errno is local to this worker thread, and the stream is exclusively borrowed.
+                let (entry, error) = unsafe {
+                    #[cfg(target_os = "linux")]
+                    let errno = libc::__errno_location();
+                    #[cfg(target_vendor = "apple")]
+                    let errno = libc::__error();
+                    *errno = 0;
+                    let entry = libc::readdir(self.stream.as_ptr());
+                    (entry, *errno)
+                };
+                // SAFETY: readdir returned an entry valid until the next call on this stream.
+                let Some(entry) = (unsafe { entry.as_ref() }) else {
+                    return if error == 0 {
+                        Ok(None)
+                    } else {
+                        Err(io::Error::from_raw_os_error(error))
+                    };
+                };
+                // SAFETY: POSIX dirent names are NUL-terminated. Copy the name before another read.
+                let name = unsafe { CStr::from_ptr(entry.d_name.as_ptr()) };
+                if matches!(name.to_bytes(), b"." | b"..") {
+                    continue;
+                }
+                return Ok(Some(Entry {
+                    name: name.to_owned(),
+                    kind: entry.d_type.into(),
+                }));
+            }
+        }
+
+        pub(crate) fn is_regular(&self, entry: &Entry) -> io::Result<bool> {
+            if entry.kind != libc::DT_UNKNOWN as libc::c_uint {
+                return Ok(entry.kind == libc::DT_REG as libc::c_uint);
+            }
+            let mut stat = MaybeUninit::<libc::stat>::uninit();
+            // SAFETY: the stream owns its descriptor, entry.name is a C string, and stat is writable.
+            let result = unsafe {
+                libc::fstatat(
+                    libc::dirfd(self.stream.as_ptr()),
+                    entry.name.as_ptr(),
+                    stat.as_mut_ptr(),
+                    libc::AT_SYMLINK_NOFOLLOW,
+                )
+            };
+            if result != 0 {
+                return Err(io::Error::last_os_error());
+            }
+            // SAFETY: the successful call initialized all fields.
+            let mode = unsafe { stat.assume_init() }.st_mode;
+            Ok(mode & libc::S_IFMT == libc::S_IFREG)
+        }
+
+        pub(crate) fn certifies_complete(
+            &self,
+            root: &Path,
+            prefix: &ObjectKey,
+            caller: &Weak<()>,
+        ) -> bool {
+            same_directory(root, prefix.as_str(), self.identity, caller)
+        }
+    }
+
+    impl Entry {
+        pub(crate) fn name(&self) -> OsString {
+            OsString::from_vec(self.name.to_bytes().to_vec())
+        }
+    }
+
+    fn identity(file: &File) -> io::Result<(u64, u64)> {
+        let metadata = file.metadata()?;
+        Ok((metadata.dev(), metadata.ino()))
+    }
+
+    pub(crate) fn open_regular(
+        root: &Path,
+        key: &ObjectKey,
+        caller: &Weak<()>,
+    ) -> Result<Option<File>> {
+        let (prefix, name) = key.as_str().rsplit_once('/').unwrap_or(("", key.as_str()));
+        let Some(directory) = open_directory(root, prefix, caller)? else {
+            return Ok(None);
+        };
+        let path = root.join(key.as_str());
+        let result = open_at(&directory, name, &path, libc::O_NONBLOCK, caller)?;
+        require_read_caller(caller)?;
+        let held = identity(&directory).map_err(|error| Error::io(&path, error))?;
+        if !same_directory(root, prefix, held, caller) {
+            return Err(Error::InvalidKey(key.to_string()));
+        }
+        Ok(result)
+    }
+
+    fn same_directory(root: &Path, prefix: &str, expected: (u64, u64), caller: &Weak<()>) -> bool {
+        open_directory(root, prefix, caller).is_ok_and(|current| {
+            current.is_some_and(|file| {
+                require_read_caller(caller).is_ok()
+                    && identity(&file).is_ok_and(|id| id == expected)
+            })
+        })
+    }
+
+    fn open_directory(root: &Path, prefix: &str, caller: &Weak<()>) -> Result<Option<File>> {
+        walk_directory(root, prefix, caller)?.confirm(root, prefix, caller)
+    }
+
+    enum DirectoryPath<'a> {
+        Open(File),
+        Missing { parent: File, suffix: &'a str },
+    }
+
+    impl DirectoryPath<'_> {
+        fn confirm(self, root: &Path, prefix: &str, caller: &Weak<()>) -> Result<Option<File>> {
+            let (parent, suffix) = match self {
+                Self::Open(file) => return Ok(Some(file)),
+                Self::Missing { parent, suffix } => (parent, suffix),
+            };
+            let path = root.join(prefix);
+            if let DirectoryPath::Missing {
+                parent: current,
+                suffix: missing,
+            } = walk_directory(root, prefix, caller)?
+                && suffix == missing
+            {
+                require_read_caller(caller)?;
+                let expected = identity(&parent).map_err(|error| Error::io(&path, error))?;
+                require_read_caller(caller)?;
+                if identity(&current).map_err(|error| Error::io(&path, error))? == expected {
+                    return Ok(None);
+                }
+            }
+            Err(Error::InvalidKey(path.display().to_string()))
+        }
+    }
+
+    fn walk_directory<'a>(
+        root: &Path,
+        prefix: &'a str,
+        caller: &Weak<()>,
+    ) -> Result<DirectoryPath<'a>> {
+        require_read_caller(caller)?;
+        let mut directory = OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC)
+            .open(root)
+            .map_err(|error| Error::io(root, error))?;
+        let mut path = root.to_path_buf();
+        let mut suffix = prefix;
+        while !suffix.is_empty() {
+            let (component, remaining) = suffix.split_once('/').unwrap_or((suffix, ""));
+            path.push(component);
+            let Some(child) = open_at(&directory, component, &path, libc::O_DIRECTORY, caller)?
+            else {
+                return Ok(DirectoryPath::Missing {
+                    parent: directory,
+                    suffix,
+                });
+            };
+            directory = child;
+            suffix = remaining;
+        }
+        Ok(DirectoryPath::Open(directory))
+    }
+
+    fn open_at(
+        parent: &File,
+        component: &str,
+        path: &Path,
+        flags: libc::c_int,
+        caller: &Weak<()>,
+    ) -> Result<Option<File>> {
+        let name =
+            CString::new(component).map_err(|_| Error::InvalidKey(path.display().to_string()))?;
+        require_read_caller(caller)?;
+        // SAFETY: parent owns the descriptor and name is one validated C-string component.
+        let fd = unsafe {
+            libc::openat(
+                parent.as_raw_fd(),
+                name.as_ptr(),
+                flags | libc::O_RDONLY | libc::O_CLOEXEC | libc::O_NOFOLLOW,
+            )
+        };
+        if fd < 0 {
+            let error = io::Error::last_os_error();
+            return if error.kind() == io::ErrorKind::NotFound {
+                Ok(None)
+            } else {
+                Err(Error::io(path, error))
+            };
+        }
+        // SAFETY: openat returned a new descriptor owned by this caller.
+        Ok(Some(unsafe { File::from_raw_fd(fd) }))
+    }
+
+    #[cfg(test)]
+    #[test]
+    fn a_missing_child_of_a_replaced_parent_cannot_certify_absence() {
+        use std::{fs, sync::Arc};
+
+        let disk = tempfile::tempdir().unwrap();
+        let root = disk.path();
+        fs::create_dir_all(root.join("registers/members")).unwrap();
+        let demand = Arc::new(());
+        let caller = Arc::downgrade(&demand);
+        let prefix = "registers/members/pool";
+        let first = walk_directory(root, prefix, &caller).unwrap();
+        let second = walk_directory(root, prefix, &caller).unwrap();
+        assert!(matches!(first, DirectoryPath::Missing { .. }));
+        fs::rename(root.join("registers/members"), root.join("old")).unwrap();
+        fs::create_dir(root.join("registers/members")).unwrap();
+        assert!(first.confirm(root, prefix, &caller).is_err());
+        fs::create_dir(root.join(prefix)).unwrap();
+        assert!(second.confirm(root, prefix, &caller).is_err());
+        assert!(open_directory(root, prefix, &caller).unwrap().is_some());
+        assert!(
+            open_directory(root, "registers/members/absent", &caller)
+                .unwrap()
+                .is_none()
+        );
+    }
+}
+
+#[cfg(windows)]
+mod platform {
+    use std::{
+        fs::{self, File, OpenOptions},
+        io,
+        os::windows::fs::{MetadataExt, OpenOptionsExt},
+    };
+
+    use rtdb_blob::error::Error;
+
+    use super::*;
+    use crate::blob_store::require_read_caller;
+
+    const FILE_SHARE_READ: u32 = 0x0000_0001;
+    const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+    const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+    const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0000_0400;
+
+    pub(crate) struct Directory {
+        entries: fs::ReadDir,
+        _directory_leases: Vec<File>,
+    }
+
+    pub(crate) struct Entry(fs::DirEntry);
+
+    impl Directory {
+        pub(crate) fn open(
+            root: &Path,
+            prefix: &ObjectKey,
+            caller: &Weak<()>,
+        ) -> Result<Option<Self>> {
+            let Some(directory_leases) = lock_directories(root, prefix.as_str(), caller)? else {
+                return Ok(None);
+            };
+            let path = root.join(prefix.as_str());
+            require_read_caller(caller)?;
+            let entries = fs::read_dir(&path).map_err(|error| Error::io(&path, error))?;
+            Ok(Some(Self {
+                entries,
+                _directory_leases: directory_leases,
+            }))
+        }
+
+        pub(crate) fn next(&mut self, _: &Weak<()>) -> io::Result<Option<Entry>> {
+            self.entries
+                .next()
+                .transpose()
+                .map(|entry| entry.map(Entry))
+        }
+
+        pub(crate) fn is_regular(&self, entry: &Entry) -> io::Result<bool> {
+            let metadata = entry.0.metadata()?;
+            Ok(
+                metadata.is_file()
+                    && metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT == 0,
+            )
+        }
+
+        pub(crate) fn certifies_complete(
+            &self,
+            _: &Path,
+            _: &ObjectKey,
+            caller: &Weak<()>,
+        ) -> bool {
+            require_read_caller(caller).is_ok()
+        }
+    }
+
+    impl Entry {
+        pub(crate) fn name(&self) -> OsString {
+            self.0.file_name()
+        }
+    }
+
+    pub(crate) fn open_regular(
+        root: &Path,
+        key: &ObjectKey,
+        caller: &Weak<()>,
+    ) -> Result<Option<File>> {
+        let prefix = key
+            .as_str()
+            .rsplit_once('/')
+            .map_or("", |(parent, _)| parent);
+        let Some(_directory_leases) = lock_directories(root, prefix, caller)? else {
+            return Ok(None);
+        };
+        let path = root.join(key.as_str());
+        require_read_caller(caller)?;
+        let file = match OpenOptions::new()
+            .read(true)
+            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+            .open(&path)
+        {
+            Ok(file) => file,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(Error::io(&path, error)),
+        };
+        require_read_caller(caller)?;
+        let metadata = file.metadata().map_err(|error| Error::io(&path, error))?;
+        if !metadata.is_file() || metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+            return Err(Error::InvalidKey(key.to_string()));
+        }
+        Ok(Some(file))
+    }
+
+    fn lock_directories(root: &Path, prefix: &str, caller: &Weak<()>) -> Result<Option<Vec<File>>> {
+        let mut path = root.to_path_buf();
+        let mut directories = Vec::new();
+        let components =
+            std::iter::once("").chain(prefix.split('/').filter(|component| !component.is_empty()));
+        for component in components {
+            if !component.is_empty() {
+                path.push(component);
+            }
+            require_read_caller(caller)?;
+            // While held, these handles deny write and delete access to the
+            // directory objects themselves, including renames and reparse changes.
+            let opened = OpenOptions::new()
+                .read(true)
+                .share_mode(FILE_SHARE_READ)
+                .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
+                .open(&path);
+            let directory = match opened {
+                Ok(directory) => directory,
+                Err(error) if !component.is_empty() && error.kind() == io::ErrorKind::NotFound => {
+                    return Ok(None);
+                }
+                Err(error) => return Err(Error::io(&path, error)),
+            };
+            require_read_caller(caller)?;
+            let metadata = directory
+                .metadata()
+                .map_err(|error| Error::io(&path, error))?;
+            if !metadata.is_dir() || metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
+            {
+                return Err(Error::InvalidKey(path.display().to_string()));
+            }
+            directories.push(directory);
+        }
+        Ok(Some(directories))
+    }
+}
+
+#[cfg(not(any(target_os = "linux", target_vendor = "apple", windows)))]
+mod platform {
+    use std::{fs, io};
+
+    use rtdb_blob::error::Error;
+
+    use super::*;
+    use crate::blob_store::{inspect_read_path, require_read_caller};
+
+    pub(crate) struct Directory(fs::ReadDir);
+    pub(crate) struct Entry(fs::DirEntry);
+
+    impl Directory {
+        pub(crate) fn open(
+            root: &Path,
+            prefix: &ObjectKey,
+            caller: &Weak<()>,
+        ) -> Result<Option<Self>> {
+            let Some((path, kind)) = inspect_read_path(root, prefix, caller)? else {
+                return Ok(None);
+            };
+            if !kind.is_dir() {
+                return Err(Error::InvalidKey(prefix.to_string()));
+            }
+            require_read_caller(caller)?;
+            fs::read_dir(&path)
+                .map(|entries| Some(Self(entries)))
+                .map_err(|error| Error::io(&path, error))
+        }
+
+        pub(crate) fn next(&mut self, _: &Weak<()>) -> io::Result<Option<Entry>> {
+            self.0.next().transpose().map(|entry| entry.map(Entry))
+        }
+
+        pub(crate) fn is_regular(&self, entry: &Entry) -> io::Result<bool> {
+            entry.0.file_type().map(|kind| kind.is_file())
+        }
+
+        pub(crate) fn certifies_complete(&self, _: &Path, _: &ObjectKey, _: &Weak<()>) -> bool {
+            // This platform path opens by name, so it cannot certify that it enumerated the inspected directory.
+            false
+        }
+    }
+
+    pub(crate) fn open_regular(
+        root: &Path,
+        key: &ObjectKey,
+        caller: &Weak<()>,
+    ) -> Result<Option<fs::File>> {
+        let Some((path, kind)) = inspect_read_path(root, key, caller)? else {
+            return Ok(None);
+        };
+        if !kind.is_file() {
+            return Err(Error::InvalidKey(key.to_string()));
+        }
+        require_read_caller(caller)?;
+        match fs::File::open(&path) {
+            Ok(file) => Ok(Some(file)),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(Error::io(&path, error)),
+        }
+    }
+
+    impl Entry {
+        pub(crate) fn name(&self) -> OsString {
+            self.0.file_name()
+        }
+    }
+}
+
+pub(crate) use platform::{Directory, open_regular};

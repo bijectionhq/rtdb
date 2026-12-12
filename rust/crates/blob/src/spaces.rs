@@ -9,7 +9,7 @@ use crate::{
     key::{ObjectKey, StorageRoot},
     namespace::NamespaceId,
     object::{
-        BlobMeta, CreateOutcome, EraseOutcome, ListContinuation, ListPage, ReplaceOutcome,
+        BlobMeta, ChildPage, ChildRequest, CreateOutcome, EraseOutcome, ListContinuation, ListPage, ReplaceOutcome,
         StagePayload, UploadToken,
     },
     profile::ProviderProfile,
@@ -292,6 +292,10 @@ impl RegisterSpace {
         self.store.namespace()
     }
 
+    pub fn certifies_tagged_absence(&self) -> bool {
+        self.store.certifies_tagged_absence()
+    }
+
     pub fn prefix(&self) -> &ObjectKey {
         &self.prefix
     }
@@ -335,6 +339,19 @@ impl RegisterSpace {
 
     pub async fn get_if_changed(&self, key: &ObjectKey, known: &Tag, ctx: &ReadContext) -> Result<TaggedObject> {
         self.store.get_if_changed(&self.qualify(key)?, known, ctx).await
+    }
+
+    pub async fn list_children(
+        &self, prefix: &ObjectKey, request: ChildRequest, ctx: &ReadContext,
+    ) -> Result<ChildPage> {
+        let full = self.qualify(prefix)?;
+        let ChildPage { keys, child_prefixes, mut unreadable, missing_names, tail } = self.store.list_children(&full, request, ctx).await?;
+        let keys = keys.into_iter().filter_map(|key| {
+            let logical = key.strip_prefix(&self.prefix);
+            unreadable += u64::from(logical.is_none());
+            logical
+        }).collect();
+        Ok(ChildPage { keys, child_prefixes, unreadable, missing_names, tail })
     }
 
     pub async fn list_page(

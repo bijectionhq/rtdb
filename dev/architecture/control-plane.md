@@ -66,17 +66,23 @@ Replay reads the retained decision through the lifecycle desk, and replies are c
 A pool's published membership is three register families, not one record.
 The membership log (`membership-log`) holds one create-only entry per log version, carrying the members that joined, changed their advertisement or left; its key is the linearization point, so two refreshers racing for a version write it once, and the loser folds the winner's entry before diffing again.
 A checkpoint (`membership-view`) is the advertised membership at one log version, split by node into `MEMBERSHIP_VIEW_SHARDS` create-only shards that readers fetch concurrently.
-The summary (`membership-summary`), replaced by CAS at every refresher publish, names the log version, the newest checkpoint, the retained log floor and the refresh deadline, and holds every live member's lease and load, the pool's headroom.
+The summary (`membership-summary`), replaced by CAS at every refresher publish, names the log version, the newest checkpoint, the retained log floor and the refresh deadline, and holds the observed live members' leases and load plus whether the census was complete.
 A member record splits into its advertisement (`MemberAdvert`: node, instance, zone, role), which enters the log only when it changes, and its lease (`MemberLease`: expiry and utilization), which only the summary carries.
 Every `COMPACT_EVERY` entries the refresher writes a checkpoint at the summary's log version, then retires log entries at or below the previous checkpoint and checkpoints older than it, so a reader of the previous summary still finds what it names.
 A reader whose log version is at or above the summary's log floor catches up from the log; an older one reads the checkpoint and the entries after it.
 Gossip ships a follower the summary and the log entries after the log version it holds; a follower older than its peer's retained log reads the checkpoint from storage, so no exchange carries a whole membership.
-Member records are read concurrently, since their order does not matter.
+Member records are read concurrently.
+A failed advertisement read leaves the census incomplete while readable members remain eligible for placement.
+The refresher retains the last readable advertisement without renewing its lease until an exact read establishes withdrawal or a replacement.
+An incomplete view allows positive lookups.
+Placement accounts for each counted unreadable advertisement as a saturated node and requires an enumerated census.
+Absence, total pool headroom and member-derived balancing pressure require a complete view.
 
 A pool publishes its envelope (round 28 converged item 3), its limits and headroom in one record, through `rtdb.cell.v1` `Cell.PoolEnvelope`, for clients placing databases and for Control deciding when a class needs another pool.
 The limits (`PoolLimits`: the node bound `maxNodes`, the databases one node holds awake, a database's retained-byte quota and largest record) are the pool root's node configuration, which every node of the pool runs under.
 The headroom (`PoolHeadroom`) is the pool's membership summary: its version and refresh deadline, the live and draining nodes, and the free share `1 - utilization` summed over the live nodes taking placement.
-A node answers from the `PoolView` it already holds (`PoolEnvelopeSource`), with no register read, in time linear in the pool's members, and refuses Unavailable before it holds its pool's membership.
+A node answers from the complete `PoolView` it already holds (`PoolEnvelopeSource`) in time linear in the pool's members.
+It refuses Unavailable until it has a complete view.
 A client replaces a pool's envelope only with one at a higher summary version.
 
 For R46, one live control member owns balance work for a pool class by rendezvous on the class.
@@ -205,6 +211,9 @@ RouteChanges also receives the decoded position and bounded wait, and RouteSnaps
 Each pool has its own permanent CAS at `route-journal-bounds/<cell>/<pool>/bounds` and immutable pages at `route-journal/<cell>/<pool>/<last-position>`.
 A single bounds CAS commits up to 32 entries at consecutive positions and holds their projection data until the page is archived.
 The live control members rank by rendezvous on the pool ID.
+Control replicas renew their leases in one conditional roster for the reserved control pool.
+A renewal replaces only its own observed registration and retires expired entries in the same update.
+The appender election ranks every live incarnation from one observation of the roster.
 The first member's process incarnation holds the pool's lifecycle tenure in the bounds.
 A new owner compares against the old bounds tag to acquire tenure before settling or committing another page.
 The owner groups ready intents for the same pool, confirms each pending nonce exactly once, and acknowledges the group after the bounds write has settled.
@@ -259,7 +268,7 @@ A pool-local reference index tracks live routes and admitted moves.
 References use admission-specific identities so delayed cleanup cannot remove a later route's reference.
 Pool nodes forward route claims and loss succession to control over the cell peer protocol, which derives the source pool from the live node's certificate.
 The route slots, journal, bounds, closures and reference index are control-written cell-admin families with read access for serving nodes.
-Pool readers can discover members of the reserved control pool through a read-only grant on that pool's self-owned records.
+Pool readers can discover control replicas through a read grant on the reserved control pool's pool-mutable `control-members/roster` register.
 
 At cell genesis, the control process commissions the deployment's declared databases under its certified control tenure.
 The Terraform cell root keeps one UUID per declared role and pool class in its state and receives the initial pool names from the caller.

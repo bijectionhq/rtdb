@@ -212,7 +212,18 @@ entity MembershipAgent {
 
 entity MembershipLog {
     -- One pool's published membership (Bijection audit 7 S9): create-only log entries of advertisement changes, sharded create-only checkpoints of them, and a summary replaced by CAS.
-    -- The summary names the log version through which the membership stands, the newest checkpoint, the retained log floor, and every live member's lease and load.
+    -- The summary names the log version through which the membership stands, the newest checkpoint, the retained log floor, the census coverage, and the leases and load it observed.
+    -- A failed advertisement read leaves the census incomplete and does not prevent publishing independently verified members.
+    -- An interrupted listing leaves the number of unobserved members unknown and preserves already verified positives.
+    -- A failed read cannot withdraw a previously observed advertisement.
+    -- A view may retain that advertisement without renewing its lease while the refresher settles the exact key.
+    -- A summary can serve a lease only alongside its valid matching advertisement.
+    -- A missing or invalid advertisement leaves the coverage incomplete and preserves independently joined leases.
+    -- A node consults the published authority before recovering a missing or expired view.
+    -- Recovery reads only the caller's key, preserves every other retained advertisement, and may publish the verified lease with incomplete coverage.
+    -- An elected refresher with a current publication follows all listing pages independently of point reads.
+    -- The listing has a deadline, and the census then settles every discovered or previously known key that requires a read, independently under its point-read deadline.
+    -- Writer silence for failover requires established absence.
     through: Integer
     checkpoint: Integer
     log_floor: Integer
@@ -236,15 +247,25 @@ entity MembershipLog {
 
 entity MembershipReader {
     -- A refresher, follower or cell edge holding a view of one pool's membership at a log version and summary version.
-    -- A lookup by writer key or node in the view answers Live, Absent or Unknown; a view past its summary's refresh deadline answers Unknown, never Absent.
+    -- A lookup by writer key or node in the view answers Live, Absent or Unknown.
+    -- A stale view answers Unknown, and a fresh incomplete view can answer Live or Unknown.
     -- A view replaces the held one only at an equal or higher summary version.
+    -- Concurrent create requests without usable membership evidence share one bounded arrival wait.
+    -- The wait prefers a usable published summary and can inspect one bounded page of direct member keys while the authority is unresolved.
+    -- A stalled or failed summary read leaves the independent member inspection available under the same deadline.
+    -- A direct absence result settles the wait once any in-progress summary read settles, preserving a usable published lease within the deadline.
+    -- The first eligible advertisement ends the lookup and waits for publication within the request deadline.
+    -- Advertisement reads make bounded concurrent progress, and a timed-out advertisement cannot suppress a readable sibling.
+    -- Only an exhaustive inspection with no unreadable advertisements can establish absence.
+    -- A partial lookup waits within the same request deadline for a fresh view with a complete census or an eligible writer in every bounded routing window.
     through: Integer
     summary_version: Integer
     past_refresh_deadline: Boolean
+    complete_census: Boolean
     answered_absent: Boolean
 
-    invariant StaleViewNeverAnswersAbsent {
-        past_refresh_deadline implies not answered_absent
+    invariant OnlyFreshCompleteViewAnswersAbsent {
+        answered_absent implies not past_refresh_deadline and complete_census
     }
 }
 
@@ -947,6 +968,13 @@ entity RouteJournal {
     -- One control-owned partition CAS commits a page of at most 32 entries.
     -- The page settles all its database route, reference and closure projections before publishing.
     -- Rendezvous over the live control members on the pool id selects the one appender.
+    -- A control renewal conditionally replaces its own advertisement in the complete control roster and retires expired entries in the same update.
+    -- A roster containing more than one lease for the same node is refused before it can authorize a control peer or a conditional update.
+    -- Both publication and admission of the roster require valid control endpoints.
+    -- A fresh control registration may replace its own expired entry in the same conditional update without adopting its expired registration tag.
+    -- If a foreign control lease expires by the time a registration conflict is observed, the caller can attempt an absent-tag rejoin with fresh time evidence.
+    -- Election ranks every current live incarnation from one observation of the roster.
+    -- Control forwarding verifies the selected member’s certificate and role before sending a request.
     -- Replacing the appender's process incarnation in the bounds fences the previous tag.
     -- Only the control process mutates protected route state; nodes forward claims and succession from their certified pool.
     -- `floor` is the oldest retained position (the journal keeps the newest 2^20 entries); `tip` the newest.
@@ -1856,10 +1884,14 @@ rule MembershipSummaryPublished {
 
 rule PoolEnvelopePublished {
     -- Round 28 converged item 3: a pool's envelope is its configured limits and the headroom of its newest membership summary the answering node holds.
+    -- Placement uses an enumerated census and counts each unreadable advertisement against capacity as a saturated node.
+    -- An incomplete membership view cannot answer a request for the pool envelope.
     -- It is answered from memory, never from a register read or a log read, and a client replaces a pool's envelope only with one at a higher summary version.
-    when: PoolEnvelopeRead(reader, log, summary_version)
+    when: PoolEnvelopeRead(reader, membership, log, summary_version)
     requires: summary_version <= log.summary_version
+        and summary_version == membership.summary_version
         and summary_version >= reader.envelope_version
+        and membership.complete_census
 
     ensures:
         reader.envelope_version = summary_version

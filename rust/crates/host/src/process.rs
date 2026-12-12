@@ -796,7 +796,7 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
         driver.ready_with(Box::pin(async move {
             let peer = addr;
             loop {
-                let record = registers.control_records().read_member(&pool, &node).await?;
+                let record = registers.control_records().read_member(&pool, &node).await?.map(|tagged| tagged.value);
                 if record.is_some_and(|record| record.addr() == peer && !record.draining()) {
                     return Ok(addresses);
                 }

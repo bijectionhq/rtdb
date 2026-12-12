@@ -13,7 +13,7 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::sync::Semaphore;
 use tokio_util::sync::CancellationToken;
 
-use rtdb_cell::{head_access::SeatView, routing::{CellRouter, seats::{SeatReply, SeatRoute}}};
+use rtdb_cell::{head_access::SeatView, routing::{Candidate, CellRouter, seats::{SeatReply, SeatRoute}}};
 
 
 /// The port a node accepts client TLS on (`front`), on the host its member record advertises.
@@ -114,8 +114,9 @@ impl Splice {
             .ok_or_else(|| Anomaly::from_code(crate::errors::SNI, "The client must name the pool by SNI"))?;
         let _connection = self.admit_pool(&pool)
             .ok_or_else(|| Anomaly::overloaded(rtdb_value::error::Overload::Connections, "This pool has reached its connection limit"))?;
-        let candidates = self.router.pool_candidates(&pool, &client.peer_addr().to_string());
-        let Some((mut node, first)) = self.offer(&candidates, &hello).await? else {
+        let key = client.peer_addr().to_string();
+        let candidates = self.router.ranked_members(&pool, &key);
+        let Some((mut node, first)) = self.offer(candidates, &hello).await? else {
             return Err(Anomaly::from_code(crate::errors::NO_NODE, format!("No node serves pool {pool} now")));
         };
         client.write_all(&first).await.map_err(io)?;
@@ -123,9 +124,9 @@ impl Splice {
         Ok(())
     }
 
-    async fn offer(&self, candidates: &[String], hello: &[u8]) -> Result<Option<(NetStream, Vec<u8>)>> {
-        for addr in candidates.iter().take(self.options.k) {
-            let Some(addr) = client_address(addr, self.options.node_client_port) else { continue };
+    async fn offer(&self, candidates: impl Iterator<Item = Candidate>, hello: &[u8]) -> Result<Option<(NetStream, Vec<u8>)>> {
+        for candidate in candidates.take(self.options.k) {
+            let Some(addr) = client_address(candidate.record.addr(), self.options.node_client_port) else { continue };
             match self.offer_to(&addr, hello).await {
                 Ok(Some(answered)) => return Ok(Some(answered)),
                 Err(error) if error.is(&rtdb_net::errors::MEMBER_IPV4.kind) => return Err(error),

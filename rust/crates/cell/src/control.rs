@@ -85,6 +85,8 @@ pub struct PlacedAttach {
 struct ControlDispatcher {
     edge: Arc<CellRouter>,
     dialer: Dialer,
+    registers: Registers,
+    wall: Arc<dyn WallClock>,
 }
 
 #[async_trait]
@@ -92,21 +94,20 @@ impl ActDispatcher for ControlDispatcher {
     async fn dispatch(&self, pool: &Pool, act: LifecycleAct) -> Result<LifecycleOutcome> {
         let db = act.db().ok_or_else(|| Anomaly::from_code(crate::errors::CONTROL_POOL, "This act stays on the control desk"))?;
         let key = db.to_string();
-        let mut targets = self.edge.pool_candidates(pool.as_str(), &key);
-        if targets.is_empty() && matches!(act, LifecycleAct::Create { .. }) && self.edge.membership().pool(pool).is_none() {
-            targets = self.edge.initial_create_candidates(pool, &key).await?;
+        let mut targets: Vec<_> = self.edge.ranked_members(pool.as_str(), &key).collect();
+        if targets.is_empty() && matches!(act, LifecycleAct::Create { .. }) {
+            self.edge.membership().await_initial_view(&self.registers, pool, &self.wall).await;
+            targets = self.edge.ranked_members(pool.as_str(), &key).collect();
         }
         targets.truncate(CANDIDATES);
         targets.reverse();
         let request = peer::Request::Act(act);
         let mut failure = None;
         while let Some(target) = targets.pop() {
-            let answer = match self.dialer.request(&target, &request).await {
-                Ok((answer, answered)) if answered.scope.pool() == pool.as_str() => answer,
-                Ok(_) => {
-                    failure = Some(Anomaly::from_code(crate::errors::PEER_IDENTITY, format!("{target} is not a node of {pool}")));
-                    continue;
-                }
+            let target = &target.record;
+            let Some(writer_key) = target.writer_key() else { continue };
+            let answer = match self.dialer.request_member(target.addr(), pool, &target.node, writer_key, &request).await {
+                Ok(answer) => answer,
                 Err(error) => {
                     failure = Some(error);
                     continue;
@@ -141,13 +142,15 @@ impl ActDispatcher for ControlDispatcher {
         let key = read.db().map(ToString::to_string).unwrap_or_default();
         let request = peer::Request::Read(read);
         let mut failure = None;
-        for target in self.edge.pool_candidates(pool.as_str(), &key).into_iter().take(CANDIDATES) {
-            match self.dialer.request(&target, &request).await {
-                Ok((Answer::Read(answer), answered)) if answered.scope.pool() == pool.as_str() => return Ok(answer),
-                Ok((Answer::Refused(refusal), _)) if matches!(refusal.retry(), rtdb_value::error::Retry::Never) => {
+        for target in self.edge.ranked_members(pool.as_str(), &key).take(CANDIDATES) {
+            let target = &target.record;
+            let Some(writer_key) = target.writer_key() else { continue };
+            match self.dialer.request_member(target.addr(), pool, &target.node, writer_key, &request).await {
+                Ok(Answer::Read(answer)) => return Ok(answer),
+                Ok(Answer::Refused(refusal)) if matches!(refusal.retry(), rtdb_value::error::Retry::Never) => {
                     return Err(refusal);
                 }
-                Ok((Answer::Refused(refusal), _)) => failure = Some(refusal),
+                Ok(Answer::Refused(refusal)) => failure = Some(refusal),
                 Ok(_) => {
                     failure = Some(Anomaly::from_code(crate::errors::READ_ANSWER, "A node answered a lifecycle read with something else"));
                 }
@@ -224,23 +227,14 @@ impl ControlLifecycleClient {
     }
 
     async fn ask(&self, key: &str, request: peer::Request) -> Result<Answer> {
-        let control = Pool::new(rtdb_identity::CONTROL_POOL);
-        let now = crate::wall_millis(self.wall.as_ref());
-        let live: Vec<_> = self.records.list_members(&control).await?.into_iter()
-            .filter(|member| member.is_control() && member.expires_at_millis > now)
-            .collect();
+        let live = self.records.control_members(self.wall.as_ref()).await?;
         let ordered = rtdb_value::rendezvous::rank(
             b"rtdb.cell.lifecycle-control.v1\0", key, &live, |member| member.rank_id(),
         );
         for member in ordered.into_iter().take(CANDIDATES) {
-            match self.dialer.request(member.addr(), &request).await {
-                Ok((answer, peer)) if peer.scope.is_control() && peer.node.to_string() == member.node.as_str() => {
-                    return match answer {
-                        Answer::Refused(error) => Err(error),
-                        other => Ok(other),
-                    };
-                }
-                Ok(_) => tracing::warn!(node = member.node.as_str(), "A control member's address answered with another identity"),
+            match self.dialer.request_control_member(member, &request).await {
+                Ok(Answer::Refused(error)) => return Err(error),
+                Ok(answer) => return Ok(answer),
                 Err(error) => tracing::debug!(code = %error.code, node = member.node.as_str(), "A control replica did not answer a lifecycle request"),
             }
         }
@@ -421,7 +415,9 @@ impl ControlPlane {
         );
         let registers = registers.with_route_appender(Arc::clone(&route_appender));
         let edge = Arc::new(CellRouter::new(registers.clone(), cell.clone(), EDGE_TTL, None, Arc::clone(&wall)));
-        let dispatcher = Arc::new(ControlDispatcher { edge: Arc::clone(&edge), dialer: dialer.clone() });
+        let dispatcher = Arc::new(ControlDispatcher {
+            edge: Arc::clone(&edge), dialer: dialer.clone(), registers: registers.clone(), wall: Arc::clone(&wall),
+        });
         let desk = LifecycleDesk::new(
             cell.clone(),
             registers.control_records(),
@@ -1089,13 +1085,16 @@ impl ControlHandler {
     }
 
     async fn append_routes(&self, peer: Certified, pool: Pool, request: JournalRequest) -> Result<JournalReply> {
+        let refused = || Anomaly::from_code(crate::errors::CONTROL_CERTIFICATE, "The route appender caller is not a live control member");
+        if !peer.scope.is_control() {
+            return Err(refused());
+        }
         let records = self.plane.desk.records();
         let node = NodeId::new(peer.node.to_string());
         let control_pool = Pool::new(rtdb_identity::CONTROL_POOL);
-        let member = records.read_member(&control_pool, &node).await?;
-        let now = crate::wall_millis(self.plane.wall.as_ref());
-        if !peer.scope.is_control() || !member.is_some_and(|member| member.is_control() && member.expires_at_millis > now) {
-            return Err(Anomaly::from_code(crate::errors::CONTROL_CERTIFICATE, "The route appender caller is not a live control member"));
+        let member = records.member_standing(&control_pool, &node).read(self.plane.wall.as_ref()).await?;
+        if member.is_none() {
+            return Err(refused());
         }
         peer::data_pool(pool.as_str())?;
         self.plane.route_appender.local(pool, request).await

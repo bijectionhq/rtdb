@@ -3,13 +3,13 @@ use std::sync::{Arc, OnceLock, Weak};
 use async_trait::async_trait;
 use rtdb_effects::WallClock;
 use rtdb_identity::NodeIdentity;
-use rtdb_store::register::Pool;
+use rtdb_store::register::{NodeId, Pool};
 use rtdb_value::error::{Anomaly, Result};
 
 use crate::decide::Place;
 use crate::lifecycle::acts::LifecycleActs;
 use crate::lifecycle::desk::{ActDispatcher, LifecycleAct, LifecycleRead, LifecycleReadAnswer};
-use crate::peer::{Answer, Dialer, Request};
+use crate::peer::{Answer, Dialer, NodeRef, Request};
 use crate::records::LifecycleOutcome;
 
 use super::NodePresence;
@@ -74,13 +74,15 @@ impl ActDispatcher for PoolActs {
                     let Some((_, Place::Writer(writer))) = acts.locate(db).await? else {
                         return Err(last_error);
                     };
-                    let Some(addr) = presence.node_of(writer).await.and_then(|member| member.addr) else {
+                    let member = if matches!(&act, LifecycleAct::Create { .. }) {
+                        presence.published_writer(writer)
+                    } else {
+                        presence.node_of(writer).await
+                    };
+                    let Some(NodeRef { node, addr: Some(addr) }) = member else {
                         return Err(Anomaly::from_code(crate::errors::WRITER_UNLISTED, "The writing member has no address"));
                     };
-                    let (reply, peer) = self.dialer.request(&addr, &Request::Act(act.clone())).await?;
-                    if peer.scope.pool() != pool.as_str() || peer.key != writer {
-                        return Err(Anomaly::from_code(crate::errors::WRITER_MOVING, "The writer address changed; retry"));
-                    }
+                    let reply = self.dialer.request_member(&addr, pool, &NodeId::new(node), writer, &Request::Act(act.clone())).await?;
                     match reply {
                         Answer::Acted(outcome) => return Ok(outcome),
                         Answer::Refused(refusal) if refusal.is_not_here() => last_error = refusal,
@@ -107,13 +109,10 @@ impl ActDispatcher for PoolActs {
                 let Some((_, Place::Writer(writer))) = acts.locate(db).await? else {
                     return Err(error);
                 };
-                let Some(addr) = presence.node_of(writer).await.and_then(|member| member.addr) else {
+                let Some(NodeRef { node, addr: Some(addr) }) = presence.node_of(writer).await else {
                     return Err(Anomaly::from_code(crate::errors::WRITER_UNLISTED, "The writing member has no address"));
                 };
-                let (reply, peer) = self.dialer.request(&addr, &Request::Read(read)).await?;
-                if peer.scope.pool() != pool.as_str() || peer.key != writer {
-                    return Err(Anomaly::from_code(crate::errors::WRITER_MOVING, "The writer address changed; retry"));
-                }
+                let reply = self.dialer.request_member(&addr, pool, &NodeId::new(node), writer, &Request::Read(read)).await?;
                 match reply {
                     Answer::Read(answer) => Ok(answer),
                     Answer::Refused(refusal) => Err(refusal),

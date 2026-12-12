@@ -1,8 +1,13 @@
 -- allium: 3
 
 -- S3 conditional reads, create-only puts, tag replacement and tagged deletion use Logkeeper's S3 object adapter.
--- S3 blob and register listings use Logkeeper's bounded object page before projecting keys and metadata.
--- A truncated S3 page without an advancing continuation refuses the listing.
+-- S3 blob and register inventories use Logkeeper's bounded object page before projecting keys and metadata.
+-- A truncated inventory page without an advancing continuation refuses the listing.
+-- S3 direct-child name listings read one provider page and retain the evidence of each usable name.
+-- Unclear continuation evidence leaves name coverage unknown.
+-- An echoed listing scope or request marker must agree with the authenticated request before it can establish coverage or advance the cursor.
+-- S3 direct-child coverage requires the stated return count to match the distinct objects and common prefixes supplied under the requested path.
+-- A usable S3 continuation can advance a census even when its truncation flag disagrees, with uncertainty retained through the final result.
 -- An unchanged conditional read carries no body and a lost precondition grants no write authority.
 -- A provider's opaque tag is the exact native precondition token, including the live generation on GCS.
 -- Storage subsystem: sealed unit publication, image publication, conditional directory registers,
@@ -79,6 +84,20 @@ entity PublicationReceipt {
 -- A region change or an SDK endpoint override can reach only another origin already admitted by the grant.
 -- Provider metadata and inventory carry exact nonnegative byte sizes for objects.
 -- An inventory page fails if an in-scope entry lacks a valid name, size, or required tag or version identity.
+-- A direct-child key listing reads names without requiring object inventory metadata.
+-- A common prefix counts toward the response bound and must identify one immediate subdirectory ending in the delimiter.
+-- A malformed or repeated common prefix leaves coverage unknown and preserves independently readable objects.
+-- A common prefix repeated on a later page still leaves coverage unknown.
+-- A demand probe takes one bounded page.
+-- The membership census follows the provider's page cursor and records unreadable entries.
+-- An oversized provider reply leaves name coverage unknown and preserves independently readable siblings for the census.
+-- Repeated member names leave coverage unknown while each distinct supplied key may still be read.
+-- The first-create probe bounds point reads even on an oversized reply.
+-- A page with uncertain name coverage may still carry an unambiguous continuation.
+-- Following that continuation preserves the uncertainty in the resulting census.
+-- A positive lookup may use an independently verified child.
+-- An absence claim requires exhaustive coverage and no unreadable entries.
+-- A member withdrawal can use an independent tagged miss only when its provider can certify that absence.
 
 -- Every unit publisher supplies a pager explicitly.
 -- Arrow IPC data uses schema, dictionary, record-batch and footer boundaries.

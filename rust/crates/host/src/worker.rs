@@ -109,7 +109,7 @@ pub(crate) async fn start_worker(sections: WorkerSections, providers: WorkerProv
     {
         let cancellation = cancellation.clone();
         driver.spawn(async move {
-            let _ = agent.run(|| false, cancellation).await;
+            let _ = agent.run(cancellation).await;
             Ok(())
         });
     }

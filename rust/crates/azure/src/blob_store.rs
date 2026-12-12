@@ -22,11 +22,12 @@ use chrono::Utc;
 use http::{Method, Request, header::HeaderMap};
 use rtdb_crypto::symmetric::HmacSha256;
 use rtdb_blob::{
-    BlobMeta, BlobRetirement, BlobStore, CreateOutcome, Durability, EraseOutcome, Holds, IoRegion,
+    BlobMeta, BlobRetirement, BlobStore, ChildCursor, ChildPage, ChildRequest, ChildTail, CreateOutcome, Durability, EraseOutcome, Holds, IoRegion,
     ListContinuation, ListPage, Locality, NamespaceId, ObjectKey, OpenedProvider, ProviderProfile,
     ReadContext, ReplaceOutcome, RetentionHolds, RetirementHandle, StageExpiry, StagePayload,
     StorageRoot, Tag, UploadToken, VersionEntry, VersionInventory, VersionPage, Versioning,
     error::{Error, Result},
+    object::ProviderChild,
     sha256, strong_entity_tag,
 };
 use rtdb_outbound::{HttpClient, HttpStream, Infrastructure, NonZeroTimeout};
@@ -392,6 +393,148 @@ fn require_etag(key: &ObjectKey, headers: &HeaderMap) -> Result<Tag> {
 }
 
 #[derive(Deserialize)]
+enum AzureChildResponse {
+    EnumerationResults(ChildEnumeration),
+}
+
+#[derive(Deserialize)]
+struct ChildEnumeration {
+    #[serde(rename = "@ContainerName", default)]
+    container_name: Option<String>,
+    #[serde(rename = "$value", default)]
+    fields: Vec<ChildEnumerationField>,
+}
+
+#[derive(Deserialize)]
+enum ChildEnumerationField {
+    Blobs(ChildNames),
+    Prefix(ChildNameText),
+    Delimiter(ChildNameText),
+    Marker(ChildNameText),
+    NextMarker(ChildNameText),
+    #[serde(other)]
+    Other,
+}
+
+impl ChildEnumeration {
+    fn matches_request(&self, container: &str, directory: &str, continuation: Option<&str>) -> bool {
+        if self.container_name.as_deref().is_some_and(|name| name != container) {
+            return false;
+        }
+        let (mut prefix_seen, mut delimiter_seen, mut marker_seen) = (false, false, false);
+        for field in &self.fields {
+            let (seen, echo, expected) = match field {
+                ChildEnumerationField::Prefix(echo) => (&mut prefix_seen, echo, directory),
+                ChildEnumerationField::Delimiter(echo) => (&mut delimiter_seen, echo, "/"),
+                ChildEnumerationField::Marker(echo) => (&mut marker_seen, echo, continuation.unwrap_or("")),
+                _ => continue,
+            };
+            let matches = match echo.parts.as_slice() {
+                [] => expected.is_empty(),
+                [ChildNamePart::Text(value)] => value.as_str() == expected,
+                _ => false,
+            };
+            if *seen || !matches {
+                return false;
+            }
+            *seen = true;
+        }
+        true
+    }
+
+    fn entries(&self) -> impl Iterator<Item = ProviderChild<'_>> {
+        self.fields.iter().filter_map(|field| match field {
+            ChildEnumerationField::Blobs(blobs) => Some(&blobs.entries),
+            _ => None,
+        }).flatten().map(|item| match item {
+            ChildItem::Blob(blob) => ProviderChild::Object(blob.unambiguous_name()),
+            ChildItem::BlobPrefix(prefix) => ProviderChild::Prefix(prefix.unambiguous_name()),
+            ChildItem::Unknown => ProviderChild::Object(None),
+        })
+    }
+
+    fn missing_names(&self) -> bool {
+        let mut containers = self.fields.iter().filter_map(|field| match field {
+            ChildEnumerationField::Blobs(blobs) => Some(blobs),
+            _ => None,
+        });
+        match (containers.next(), containers.next()) {
+            (Some(blobs), None) => blobs.entries.iter().any(|item| matches!(item, ChildItem::Unknown)),
+            _ => true,
+        }
+    }
+
+    fn tail(&self) -> ChildTail {
+        let mut markers = self.fields.iter().filter_map(|field| match field {
+            ChildEnumerationField::NextMarker(marker) => Some(marker.parts.as_slice()),
+            _ => None,
+        });
+        let first = markers.next();
+        if markers.next().is_some() {
+            return ChildTail::Unknown;
+        }
+        match first {
+            Some([]) => ChildTail::End,
+            Some([ChildNamePart::Text(marker)]) if marker.is_empty() => ChildTail::End,
+            Some([ChildNamePart::Text(marker)]) => ChildTail::More(ChildCursor::Provider(ListContinuation::new(marker.as_str()))),
+            _ => ChildTail::Unknown,
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct ChildNames {
+    #[serde(rename = "$value", default)]
+    entries: Vec<ChildItem>,
+}
+
+#[derive(Deserialize)]
+enum ChildItem {
+    Blob(ChildName),
+    BlobPrefix(ChildName),
+    #[serde(other)]
+    Unknown,
+}
+
+#[derive(Deserialize)]
+struct ChildName {
+    #[serde(rename = "$value", default)]
+    fields: Vec<ChildNameField>,
+}
+
+#[derive(Deserialize)]
+enum ChildNameField {
+    Name(ChildNameText),
+    #[serde(other)]
+    Other,
+}
+
+#[derive(Deserialize)]
+struct ChildNameText {
+    #[serde(rename = "$value", default)]
+    parts: Vec<ChildNamePart>,
+}
+
+#[derive(Deserialize)]
+enum ChildNamePart {
+    #[serde(rename = "$text")]
+    Text(String),
+    #[serde(other)]
+    Element,
+}
+
+impl ChildName {
+    fn unambiguous_name(&self) -> Option<&str> {
+        let mut names = self.fields.iter().filter_map(|field| match field {
+            ChildNameField::Name(name) => Some(name),
+            ChildNameField::Other => None,
+        });
+        let [ChildNamePart::Text(name)] = names.next()?.parts.as_slice() else { return None };
+        names.next().is_none().then_some(name.as_str())
+    }
+}
+
+#[derive(Deserialize)]
 struct EnumerationResults {
     #[serde(rename = "Blobs", default)]
     blobs: Option<BlobsElement>,
@@ -657,6 +800,35 @@ impl BlobStore for AzureBlobStore {
         }
         let next = parsed.next_marker.filter(|m| !m.is_empty()).map(ListContinuation::new);
         Ok(ListPage { entries, next })
+    }
+
+    async fn list_children(
+        &self, prefix: &ObjectKey, request: ChildRequest, ctx: &ReadContext,
+    ) -> Result<ChildPage> {
+        let _admission = self.io.admit_scheduled(ctx, 0).await?;
+        let directory = format!("{}/", self.physical_key(prefix)?.as_str());
+        let (limit, continuation) = request.provider_page(NonZeroUsize::new(5_000).unwrap(), prefix)?;
+        let mut url = self.container_url.clone();
+        url.query_pairs_mut().append_pair("restype", "container").append_pair("comp", "list")
+            .append_pair("prefix", &directory).append_pair("delimiter", "/")
+            .append_pair("maxresults", &limit.to_string());
+        if let Some(continuation) = &continuation {
+            url.query_pairs_mut().append_pair("marker", continuation.as_str());
+        }
+        let response = self.send_authed(prefix, Method::GET, &url, Bytes::new(), &[]).await?;
+        let status = response.status().as_u16();
+        let text = response.text().await.unwrap_or_default();
+        if !(200..300).contains(&status) {
+            return Err(map_status(prefix, status, &text));
+        }
+        let AzureChildResponse::EnumerationResults(page) = quick_xml::de::from_str(&text).map_err(|error| Error::Remote {
+            key: prefix.to_string(), message: format!("malformed Azure list XML: {error}"),
+        })?;
+        let bound = page.matches_request(&self.container, &directory, continuation.as_ref().map(ListContinuation::as_str));
+        let tail = if bound { page.tail() } else { ChildTail::Unknown };
+        Ok(ChildPage::from_provider_entries(
+            page.entries(), prefix, self.prefix.as_ref(), &directory, limit, tail, !bound || page.missing_names(),
+        ))
     }
 
     /// Stages uncommitted blocks via `Put Block` (`comp=block`), keeping bytes invisible until [`Self::complete`].
@@ -1040,6 +1212,67 @@ mod tests {
     };
 
     struct StaticAzurePort;
+
+    #[test]
+    fn child_enumeration_reads_blob_names_on_both_sides_of_a_prefix() {
+        use ProviderChild::{Object, Prefix};
+
+        let AzureChildResponse::EnumerationResults(page) = quick_xml::de::from_str(concat!(
+            "<EnumerationResults><Blobs>",
+            "<Blob><Name>pool/a</Name><Properties><Content-Length>unreadable</Content-Length></Properties></Blob>",
+            "<BlobPrefix><Name>pool/subdir/</Name></BlobPrefix>",
+            "<Unexpected><Name>pool/unknown</Name></Unexpected>",
+            "<Blob><Name>pool/duplicate</Name><Properties/><Name>pool/conflict</Name></Blob>",
+            "<Blob><Name><UnexpectedTag/></Name></Blob>",
+            "<Blob><Name>pool/z</Name></Blob>",
+            "</Blobs><NextMarker>next</NextMarker></EnumerationResults>",
+        )).unwrap();
+        assert_eq!(page.entries().collect::<Vec<_>>(), [Object(Some("pool/a")), Prefix(Some("pool/subdir/")),
+            Object(None), Object(None), Object(None), Object(Some("pool/z"))]);
+        assert!(page.missing_names());
+        assert!(matches!(page.tail(), ChildTail::More(ChildCursor::Provider(token)) if token.as_str() == "next"));
+
+        let AzureChildResponse::EnumerationResults(terminal) = quick_xml::de::from_str(
+            "<EnumerationResults><Blobs/><NextMarker/></EnumerationResults>",
+        ).unwrap();
+        assert!(!terminal.missing_names());
+        assert!(matches!(terminal.tail(), ChildTail::End));
+
+        let AzureChildResponse::EnumerationResults(garbled) = quick_xml::de::from_str(
+            "<EnumerationResults><Blobs>garbled</Blobs><NextMarker>next</NextMarker></EnumerationResults>",
+        ).unwrap();
+        assert!(garbled.missing_names());
+        assert!(matches!(garbled.tail(), ChildTail::More(ChildCursor::Provider(token)) if token.as_str() == "next"));
+
+        let AzureChildResponse::EnumerationResults(duplicate) = quick_xml::de::from_str(concat!(
+            "<EnumerationResults><NextMarker>first</NextMarker><Blobs>",
+            "<Blob><Name>pool/healthy</Name></Blob></Blobs><NextMarker>second</NextMarker></EnumerationResults>",
+        )).unwrap();
+        assert_eq!(duplicate.entries().collect::<Vec<_>>(), [Object(Some("pool/healthy"))]);
+        assert!(matches!(duplicate.tail(), ChildTail::Unknown));
+        let AzureChildResponse::EnumerationResults(separate) = quick_xml::de::from_str(concat!(
+            "<EnumerationResults><Blobs><Blob><Name>pool/a</Name></Blob></Blobs>",
+            "<Blobs><Blob><Name>pool/b</Name></Blob></Blobs><NextMarker>next</NextMarker></EnumerationResults>",
+        )).unwrap();
+        assert_eq!(separate.entries().collect::<Vec<_>>(), [Object(Some("pool/a")), Object(Some("pool/b"))]);
+        assert!(separate.missing_names());
+        assert!(matches!(separate.tail(), ChildTail::More(ChildCursor::Provider(token)) if token.as_str() == "next"));
+        assert!(quick_xml::de::from_str::<AzureChildResponse>(
+            "<Unexpected><Blobs/><NextMarker/></Unexpected>",
+        ).is_err());
+    }
+
+    #[test]
+    fn a_child_listing_echo_must_match_the_requested_namespace_and_marker() {
+        let AzureChildResponse::EnumerationResults(page) = quick_xml::de::from_str(concat!(
+            "<EnumerationResults ContainerName=\"container\"><Prefix>pool/</Prefix><Delimiter>/</Delimiter>",
+            "<Marker>current</Marker><Blobs/><NextMarker/></EnumerationResults>",
+        )).unwrap();
+        assert!(page.matches_request("container", "pool/", Some("current")));
+        assert!(!page.matches_request("other", "pool/", Some("current")));
+        assert!(!page.matches_request("container", "other/", Some("current")));
+        assert!(!page.matches_request("container", "pool/", None));
+    }
     #[async_trait]
     impl AzureCredentialPort for StaticAzurePort {
         async fn credential(&self) -> rtdb_value::error::Result<AzureCredential> {

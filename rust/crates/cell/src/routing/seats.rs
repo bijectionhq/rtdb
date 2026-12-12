@@ -70,6 +70,7 @@ impl CellRouter {
             });
         }
         Ok(records.read_member(pool, node).await?
+            .map(|tagged| tagged.value)
             .filter(|record| &record.node == node && record.is_candidate(now, self.schemas.as_ref()))
             .map(Candidate::of))
     }

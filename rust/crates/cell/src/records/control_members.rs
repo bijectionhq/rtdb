@@ -1,0 +1,413 @@
+//! The control pool's live advertisements share one conditional roster.
+
+use std::collections::BTreeMap;
+
+use rtdb_identity::CONTROL_POOL;
+
+use super::*;
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ControlMembers(
+    #[serde(deserialize_with = "decode_control_members")] BTreeMap<NodeId, ControlLease>,
+);
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ControlLease {
+    registration: Tag,
+    instance: Uuid,
+    #[serde(deserialize_with = "decode_endpoint")]
+    addr: String,
+    zone: String,
+    expires_at_millis: Millis,
+}
+
+fn decode_control_members<'de, D: serde::Deserializer<'de>>(
+    input: D,
+) -> std::result::Result<BTreeMap<NodeId, ControlLease>, D::Error> {
+    struct ControlMembersVisitor;
+
+    impl<'de> serde::de::Visitor<'de> for ControlMembersVisitor {
+        type Value = BTreeMap<NodeId, ControlLease>;
+
+        fn expecting(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            out.write_str("one control lease per node")
+        }
+
+        fn visit_map<A: serde::de::MapAccess<'de>>(
+            self,
+            mut entries: A,
+        ) -> std::result::Result<Self::Value, A::Error> {
+            let mut members = BTreeMap::new();
+            while let Some((node, lease)) = entries.next_entry()? {
+                if members.insert(node, lease).is_some() {
+                    return Err(serde::de::Error::custom(
+                        "a control roster contains a duplicate node",
+                    ));
+                }
+            }
+            Ok(members)
+        }
+    }
+
+    input.deserialize_map(ControlMembersVisitor)
+}
+
+fn decode_endpoint<'de, D: serde::Deserializer<'de>>(
+    input: D,
+) -> std::result::Result<String, D::Error> {
+    let addr = String::deserialize(input)?;
+    rtdb_net::check_member_endpoint(&addr).map_err(serde::de::Error::custom)?;
+    Ok(addr)
+}
+
+impl ControlLease {
+    fn member(&self, node: &NodeId) -> MemberRecord {
+        MemberRecord {
+            node: node.clone(),
+            instance: self.instance,
+            zone: self.zone.clone(),
+            role: MemberRole::Control {
+                addr: self.addr.clone(),
+            },
+            expires_at_millis: self.expires_at_millis,
+            utilization: 0.0,
+            writer_append_capacity: None,
+            placement_load: None,
+        }
+    }
+}
+
+/// The compare-and-swap standing of one member, whether it occupies a private
+/// data-pool record or an entry in the control pool's roster.
+pub(crate) struct MemberStanding<'a> {
+    records: &'a ControlRecords,
+    pool: &'a Pool,
+    node: &'a NodeId,
+}
+
+impl ControlRecords {
+    fn control_roster(&self) -> Result<(Register<ControlMembers>, RegisterKey)> {
+        let register = self
+            .store
+            .family(ControlFamily::ControlMembers.declaration());
+        let key = register.key(CONTROL_POOL, &["roster"])?;
+        Ok((register, key))
+    }
+
+    pub(crate) fn member_standing<'a>(
+        &'a self,
+        pool: &'a Pool,
+        node: &'a NodeId,
+    ) -> MemberStanding<'a> {
+        MemberStanding {
+            records: self,
+            pool,
+            node,
+        }
+    }
+
+    pub(crate) async fn control_members(
+        &self,
+        wall: &dyn rtdb_effects::WallClock,
+    ) -> Result<Vec<MemberRecord>> {
+        let (register, key) = self.control_roster()?;
+        let current = register.read(&key).await?;
+        let now = crate::wall_millis(wall);
+        Ok(current
+            .into_iter()
+            .flat_map(|tagged| tagged.value.0)
+            .filter_map(|(node, lease)| {
+                (lease.expires_at_millis > now).then(|| lease.member(&node))
+            })
+            .collect())
+    }
+}
+
+impl MemberStanding<'_> {
+    pub(crate) async fn read(
+        &self,
+        wall: &dyn rtdb_effects::WallClock,
+    ) -> Result<Option<Tagged<MemberRecord>>> {
+        if self.pool.as_str() != CONTROL_POOL {
+            return self.records.read_member(self.pool, self.node).await;
+        }
+        let (register, key) = self.records.control_roster()?;
+        let current = register.read(&key).await?;
+        let now = crate::wall_millis(wall);
+        Ok(current.and_then(|current| {
+            let lease = current.value.0.get(self.node)?;
+            (lease.expires_at_millis > now).then(|| Tagged {
+                tag: lease.registration.clone(),
+                value: lease.member(self.node),
+            })
+        }))
+    }
+
+    pub(crate) async fn cas(
+        &self,
+        expected: Option<&Tag>,
+        member: &MemberRecord,
+        now: Millis,
+    ) -> Result<CasOutcome> {
+        if member.node != *self.node {
+            return Err(Anomaly::from_code(
+                crate::errors::MEMBERSHIP_LOG,
+                "The member advertisement does not match its node key",
+            ));
+        }
+        if self.pool.as_str() != CONTROL_POOL {
+            member.role.require_data_advertisement()?;
+            let key = self.records.member_key(self.pool, self.node)?;
+            return self.records.members().cas(&key, expected, member).await;
+        }
+        let MemberRole::Control { addr } = &member.role else {
+            return Err(Anomaly::from_code(
+                crate::errors::CONTROL_POOL,
+                "The control roster requires a control advertisement",
+            ));
+        };
+        rtdb_net::check_member_endpoint(addr)?;
+        let registration = Tag(Uuid::new_v4().simple().to_string());
+        let lease = ControlLease {
+            registration: registration.clone(),
+            instance: member.instance,
+            addr: addr.clone(),
+            zone: member.zone.clone(),
+            expires_at_millis: member.expires_at_millis,
+        };
+        self.update_control(expected, Some(lease), now)
+            .await
+            .map(|applied| {
+                if applied {
+                    CasOutcome::Applied(registration)
+                } else {
+                    CasOutcome::Conflict
+                }
+            })
+    }
+
+    pub(crate) async fn withdraw(&self, expected: &Tag, now: Millis) -> Result<bool> {
+        if self.pool.as_str() != CONTROL_POOL {
+            let key = self.records.member_key(self.pool, self.node)?;
+            return self.records.members().delete_tagged(&key, expected).await;
+        }
+        self.update_control(Some(expected), None, now).await
+    }
+
+    async fn update_control(
+        &self,
+        expected: Option<&Tag>,
+        next: Option<ControlLease>,
+        now: Millis,
+    ) -> Result<bool> {
+        let (register, key) = self.records.control_roster()?;
+        let outcome = register
+            .update(&key, DEFAULT_CAS_BUDGET, |observed| {
+                let held = observed.and_then(|roster| roster.0.get(self.node));
+                let expected_matches = held.map(|lease| &lease.registration) == expected;
+                let expired_at_join =
+                    expected.is_none() && held.is_some_and(|lease| lease.expires_at_millis <= now);
+                if !expected_matches && !expired_at_join {
+                    return Ok(UpdateAction::Noop);
+                }
+                let mut roster = observed.cloned().unwrap_or_default();
+                roster.0.retain(|_, lease| lease.expires_at_millis > now);
+                if let Some(lease) = &next {
+                    roster.0.insert(self.node.clone(), lease.clone());
+                } else {
+                    roster.0.remove(self.node);
+                }
+                Ok(UpdateAction::Write(roster))
+            })
+            .await?;
+        match outcome {
+            UpdateOutcome::Applied(_) => Ok(true),
+            UpdateOutcome::Unchanged(_) => Ok(false),
+            UpdateOutcome::Contended => Err(Anomaly::from_code(
+                crate::errors::MEMBERSHIP_LOG,
+                "The control roster changed during admission",
+            )),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_duplicate_control_node_refuses_the_whole_register() {
+        let lease = ControlLease {
+            registration: Tag("first".into()),
+            instance: Uuid::nil(),
+            addr: "[::1]:7000".into(),
+            zone: "zone".into(),
+            expires_at_millis: 100,
+        };
+        let other = ControlLease {
+            registration: Tag("second".into()),
+            ..lease.clone()
+        };
+        let lease = serde_json::to_string(&lease).unwrap();
+        let other = serde_json::to_string(&other).unwrap();
+        let format = ControlFamily::ControlMembers.declaration().format();
+        let envelope =
+            format!(r#"{{"format":{format},"value":{{"node":{lease},"other":{other}}}}}"#);
+        let valid =
+            rtdb_store::register::decode_envelope::<ControlMembers>(format, envelope.as_bytes())
+                .unwrap();
+        assert_eq!(valid.0.len(), 2);
+
+        let duplicate =
+            format!(r#"{{"format":{format},"value":{{"node":{lease},"node":{other}}}}}"#);
+        let rejected =
+            rtdb_store::register::decode_envelope::<ControlMembers>(format, duplicate.as_bytes());
+        assert!(rejected.is_err());
+    }
+
+    #[tokio::test]
+    async fn a_restarting_control_node_can_claim_its_expired_advertisement() {
+        let records = ControlRecords::on(RegisterStore::in_memory());
+        let pool = Pool::new(CONTROL_POOL);
+        let node = NodeId::new("control");
+        let standing = records.member_standing(&pool, &node);
+        let mut record = MemberRecord {
+            node: node.clone(),
+            instance: Uuid::from_u128(1),
+            zone: "control".into(),
+            role: MemberRole::Control {
+                addr: "[::1]:7000".into(),
+            },
+            expires_at_millis: 20,
+            utilization: 0.0,
+            writer_append_capacity: None,
+            placement_load: None,
+        };
+        let invalid = MemberRecord {
+            role: MemberRole::Control {
+                addr: "127.0.0.1:7000".into(),
+            },
+            ..record.clone()
+        };
+        assert_eq!(
+            standing.cas(None, &invalid, 0).await.unwrap_err().code,
+            rtdb_net::errors::MEMBER_IPV4,
+        );
+        let invalid = MemberRecord {
+            role: MemberRole::Control {
+                addr: String::new(),
+            },
+            ..record.clone()
+        };
+        assert_eq!(
+            standing.cas(None, &invalid, 0).await.unwrap_err().code,
+            rtdb_net::errors::ADDRESS_KIND
+        );
+        assert!(serde_json::to_value(&record).is_err());
+        let data = Pool::new("data");
+        assert_eq!(
+            records
+                .member_standing(&data, &node)
+                .cas(None, &record, 0)
+                .await
+                .unwrap_err()
+                .code,
+            crate::errors::CONTROL_POOL
+        );
+        let old_tag = standing
+            .cas(None, &record, 1)
+            .await
+            .unwrap()
+            .applied()
+            .unwrap();
+        record.instance = Uuid::from_u128(2);
+        record.expires_at_millis = 40;
+        assert!(matches!(
+            standing.cas(None, &record, 19).await.unwrap(),
+            CasOutcome::Conflict
+        ));
+        let before_expiry = rtdb_effects::manual::FixedWall::at_micros(19_000);
+        let at_expiry = rtdb_effects::manual::FixedWall::at_micros(20_000);
+        assert!(
+            standing
+                .read(before_expiry.as_ref())
+                .await
+                .unwrap()
+                .is_some()
+        );
+        assert!(standing.read(at_expiry.as_ref()).await.unwrap().is_none());
+        assert!(
+            standing
+                .cas(None, &record, 20)
+                .await
+                .unwrap()
+                .applied()
+                .is_some()
+        );
+        assert!(!standing.withdraw(&old_tag, 20).await.unwrap());
+        assert_eq!(
+            standing
+                .read(at_expiry.as_ref())
+                .await
+                .unwrap()
+                .unwrap()
+                .value
+                .instance,
+            record.instance
+        );
+    }
+
+    #[tokio::test]
+    async fn control_roster_retains_every_live_peer_and_fences_old_registrations() {
+        let records = ControlRecords::on(RegisterStore::in_memory());
+        let pool = Pool::new(CONTROL_POOL);
+        let mut last = None;
+        for index in 0..129 {
+            let node = NodeId::new(format!("control-{index}"));
+            let record = MemberRecord {
+                node: node.clone(),
+                instance: Uuid::from_u128(index + 1),
+                zone: "control".into(),
+                role: MemberRole::Control {
+                    addr: "[::1]:7000".into(),
+                },
+                expires_at_millis: 100,
+                utilization: 0.0,
+                writer_append_capacity: None,
+                placement_load: None,
+            };
+            let tag = records
+                .member_standing(&pool, &node)
+                .cas(None, &record, 1)
+                .await
+                .unwrap()
+                .applied()
+                .unwrap();
+            last = Some((node, record, tag));
+        }
+        assert_eq!(
+            records
+                .control_members(rtdb_effects::manual::FixedWall::at_micros(1_000).as_ref())
+                .await
+                .unwrap()
+                .len(),
+            129
+        );
+        let (node, mut record, first_tag) = last.unwrap();
+        let standing = records.member_standing(&pool, &node);
+        record.expires_at_millis = 200;
+        let renewed = standing.cas(Some(&first_tag), &record, 100).await.unwrap();
+        assert!(matches!(renewed, CasOutcome::Applied(_)));
+        assert!(!standing.withdraw(&first_tag, 100).await.unwrap());
+        assert_eq!(
+            records
+                .control_members(rtdb_effects::manual::FixedWall::at_micros(100_000).as_ref())
+                .await
+                .unwrap()
+                .len(),
+            1
+        );
+    }
+}

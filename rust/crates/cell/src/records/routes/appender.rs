@@ -95,11 +95,7 @@ impl RouteAppends {
             return self.local(pool.clone(), request).await;
         }
         let request = peer::Request::AppendRoutes { pool: pool.clone(), request };
-        let (answer, peer) = self.dialer.request(leader.addr(), &request).await?;
-        if !peer.scope.is_control() || peer.node.to_string() != leader.node.as_str() {
-            return Err(Anomaly::from_code(crate::errors::PEER_IDENTITY, "The route appender's address answered with another identity"));
-        }
-        match answer {
+        match self.dialer.request_control_member(&leader, &request).await? {
             peer::Answer::RoutesAppended(reply) => Ok(reply),
             peer::Answer::Refused(error) => Err(error),
             _ => Err(unavailable("The control peer did not answer the route appender request")),
@@ -171,12 +167,11 @@ impl AppendTenures {
     }
 
     async fn leader(&self, pool: &Pool) -> Result<MemberRecord> {
-        let control_pool = Pool::new(rtdb_identity::CONTROL_POOL);
-        let members = self.records.list_members(&control_pool).await?;
-        let now = crate::wall_millis(self.wall.as_ref());
-        let live: Vec<_> = members.into_iter().filter(|member| member.is_control() && member.expires_at_millis > now).collect();
-        rtdb_value::rendezvous::rank(b"rtdb.cell.route-appender.v1\0", pool.as_str(), &live, MemberRecord::rank_id)
-            .into_iter().next().cloned().ok_or_else(|| tenure_moved(pool))
+        let members = self.records.control_members(self.wall.as_ref()).await?;
+        let ordered = rtdb_value::rendezvous::rank(
+            b"rtdb.cell.route-appender.v1\0", pool.as_str(), &members, MemberRecord::rank_id,
+        );
+        ordered.into_iter().next().cloned().ok_or_else(|| tenure_moved(pool))
     }
 
     async fn acquire(&self, pool: &Pool) -> Result<Option<Tagged<RouteJournalBounds>>> {
@@ -270,8 +265,8 @@ mod tests {
             node: node.clone(), instance, zone: "a".into(), role: MemberRole::Control { addr: "a:1".into() },
             expires_at_millis: 100, utilization: 0.0, writer_append_capacity: None, placement_load: None,
         };
-        let key = records.member_key(&control_pool, &node).unwrap();
-        let member_tag = records.members().cas(&key, None, &member).await.unwrap().applied().unwrap();
+        let standing = records.member_standing(&control_pool, &node);
+        let member_tag = standing.cas(None, &member, 1).await.unwrap().applied().unwrap();
         let tenures = Arc::new(AppendTenures {
             records: records.clone(), cell: cell.clone(), node: node.clone(), instance, wall: FixedWall::at_micros(1_000),
         });
@@ -301,7 +296,7 @@ mod tests {
         assert_eq!(stale.value.page.entries().map(|entry| entry.position).collect::<Vec<_>>(), [RoutePosition(1), RoutePosition(2)]);
 
         member.instance = Uuid::from_u128(2);
-        records.members().cas(&key, Some(&member_tag), &member).await.unwrap().applied().unwrap();
+        standing.cas(Some(&member_tag), &member, 1).await.unwrap().applied().unwrap();
         let replacement = AppendTenures {
             records: records.clone(), cell: cell.clone(), node, instance: member.instance, wall: FixedWall::at_micros(1_000),
         };

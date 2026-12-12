@@ -184,36 +184,27 @@ impl NodePresence {
         }
     }
 
-    pub(super) async fn withdraw(&self) {
-        if let PresenceState::Active { tag, .. } = self.agent.state() {
-            let records = self.registers.control_records();
-            if let Ok(key) = records.member_key(&self.pool, &self.node)
-                && let Err(error) = records.members().delete_tagged(&key, &tag).await
-            {
-                tracing::warn!(code = %error.code.name, "Could not delete the member record; it expires on its own");
-            }
+    pub(super) async fn writer_absent(&self, writer: KeyDigest) -> bool {
+        if self.published_writer(writer).is_some() {
+            return false;
         }
+        let now = crate::wall_millis(self.wall.as_ref());
+        matches!(self.registers.control_records().member_by_writer(&self.pool, writer, now).await, Ok(None))
     }
 
-    pub(super) async fn writer_advertised(&self, writer: KeyDigest) -> bool {
+    pub(super) fn published_writer(&self, writer: KeyDigest) -> Option<NodeRef> {
         let now = crate::wall_millis(self.wall.as_ref());
-        // A writer that joined after the view was published is absent from it: only the register settles it.
-        if let Some(view) = self.membership.pool(&self.pool)
-            && matches!(view.by_writer_key(writer, now), MemberStatus::Live(_))
-        {
-            return true;
-        }
-        self.registers.control_records().member_by_writer(&self.pool, writer, now).await.ok().flatten().is_some()
+        let view = self.membership.pool(&self.pool)?;
+        let MemberStatus::Live(record) = view.by_writer_key(writer, now) else { return None };
+        Some(NodeRef { node: record.node.to_string(), addr: Some(record.addr().to_owned()) })
     }
 
     /// The member advertising writer key `writer`, as a redirect names it.
     pub(super) async fn node_of(&self, writer: KeyDigest) -> Option<NodeRef> {
-        let now = crate::wall_millis(self.wall.as_ref());
-        if let Some(view) = self.membership.pool(&self.pool)
-            && let MemberStatus::Live(record) = view.by_writer_key(writer, now)
-        {
-            return Some(NodeRef { node: record.node.to_string(), addr: Some(record.addr().to_owned()) });
+        if let Some(member) = self.published_writer(writer) {
+            return Some(member);
         }
+        let now = crate::wall_millis(self.wall.as_ref());
         let record = self.registers.control_records().member_by_writer(&self.pool, writer, now).await.ok()??;
         (record.is_node() && record.expires_at_millis > now)
             .then(|| NodeRef { node: record.node.to_string(), addr: Some(record.addr().to_owned()) })
@@ -228,7 +219,7 @@ impl NodePresence {
         {
             return Some((record.writer_key()?, record.addr().to_owned()));
         }
-        let record = self.registers.control_records().read_member(&self.pool, &node).await.ok()??;
+        let record = self.registers.control_records().read_member(&self.pool, &node).await.ok()??.value;
         Some((record.writer_key()?, record.addr().to_owned()))
     }
 
@@ -261,7 +252,7 @@ impl NodePresence {
         let stop_on_exit = stop.clone();
         let exit_watcher = exit.clone();
         let agent = Arc::clone(&self.agent);
-        let run_fut = agent.run(|| false, stop);
+        let run_fut = agent.run(stop);
         tokio::pin!(run_fut);
         let outcome = loop {
             self.sync_role(utilization());
@@ -573,16 +564,16 @@ mod tests {
             [1; 32], "localhost:1".into(), &options, None, None, Default::default(),
         ).unwrap();
         assert!(matches!(presence.publish(0.5).await.unwrap(), PresenceState::Active { .. }));
-        let before = registers.control_records().read_member(&Pool::new("p"), presence.node()).await.unwrap().unwrap();
+        let before = registers.control_records().read_member(&Pool::new("p"), presence.node()).await.unwrap().unwrap().value;
         assert_eq!(before.utilization(), 0.5);
         assert!(!before.draining());
         presence.begin_drain(1.0).await;
-        let after = registers.control_records().read_member(&Pool::new("p"), presence.node()).await.unwrap().unwrap();
+        let after = registers.control_records().read_member(&Pool::new("p"), presence.node()).await.unwrap().unwrap().value;
         assert_eq!(after.utilization(), 1.0);
         assert!(after.draining());
         assert_eq!(before.rank_id(), after.rank_id());
         assert_eq!(presence.key().ring, ring_position("cache-life"));
-        presence.withdraw().await;
+        presence.agent.withdraw().await;
         assert!(registers.control_records().read_member(&Pool::new("p"), presence.node()).await.unwrap().is_none());
     }
 

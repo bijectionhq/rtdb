@@ -1585,9 +1585,9 @@ message RouteSnapshotCursor {
 // configuration, which every node of the pool runs under; headroom is the
 // pool's membership summary register (`membership-summary`), which the
 // answering node already holds, including the writer capacity observations.
-// The read touches no register and no log. Any
-// capability of the cell and any configured principal may read it. Before the
-// node holds its pool's membership it is refused Unavailable.
+// The read touches no register and no log. Any capability of the cell and
+// any configured principal may read it. It returns Unavailable until the
+// node holds a complete view of its pool's membership.
 
 message PoolEnvelopeRequest {}
 

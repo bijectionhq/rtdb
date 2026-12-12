@@ -1,4 +1,4 @@
-"""Check that each legacy model and each Verus input has an inventory entry."""
+"""Check that each designated model and each Verus input has an inventory entry."""
 
 import argparse
 import csv
@@ -15,6 +15,7 @@ MODEL_ROOTS = (
         "smt", "verus", "future",
     )),
     *(f"dev/{tool}" for tool in ("lean", "tla")),
+    "verification/rtdb/RTDB/Cell/Membership.lean",
 )
 FIELDS = ("path", "area", "tool", "verdict", "owner", "target", "basis", "state")
 LANES = {

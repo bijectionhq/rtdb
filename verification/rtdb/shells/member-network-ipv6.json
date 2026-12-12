@@ -102,7 +102,7 @@
       ],
       "require": {
         "peer TLS checks the remote IP before admitting identity": "stream\\.peer_addr\\(\\)\\.require_member_family\\(\\)\\?;\\s+let chain = stream\\.peer_chain\\(",
-        "an advertised IP is checked before publication": "rtdb_net::check_member_literal\\(&endpoint\\)\\?;\\s+Ok\\(endpoint\\)"
+        "an advertised IP is checked before publication": "rtdb_net::check_member_endpoint\\(&endpoint\\)\\?;\\s+Ok\\(endpoint\\)"
       }
     },
     {
@@ -111,7 +111,15 @@
       ],
       "require": {
         "peer record admission returns address refusal": "let member = self\\.read_member\\(pool, &node\\)\\.await\\?;\\s+Ok\\(member\\.is_some_and",
-        "a listed member is checked before routing can use it": "tagged\\.value\\.role\\.require_member_family\\(\\)\\?;\\s+Ok\\(tagged\\.value\\)"
+        "a listed member is checked before routing can use it": "if let Some\\(tagged\\) = &member \\{\\s+let record = &tagged\\.value;\\s+record\\.role\\.require_data_advertisement\\(\\)\\?;\\s+if record\\.node != \\*node"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/records/members.rs"
+      ],
+      "require": {
+        "data advertisement admission refuses Control and checks each endpoint": "fn require_data_advertisement\\(&self\\) -> Result<\\(\\)> \\{[\\s\\S]*?Self::Control \\{ \\.\\. \\} => return Err\\(Anomaly::from_code\\(\\s*crate::errors::CONTROL_POOL,[\\s\\S]*?for endpoint in std::iter::once\\(addr\\)\\.chain\\(peer_cache\\) \\{\\s*rtdb_net::check_member_endpoint\\(endpoint\\)\\?;"
       }
     },
     {
@@ -119,7 +127,7 @@
         "rust/crates/cell/src/membership.rs"
       ],
       "require": {
-        "membership snapshots check addresses on both restore and gossip": "for record in &records \\{\\s+record\\.role\\.require_member_family\\(\\)\\?;\\s+\\}"
+        "membership snapshots check addresses on both restore and gossip": "let record = MemberRecord::joined\\(advert, lease\\);\\s+if let Err\\(error\\) = record\\.role\\.require_data_advertisement\\(\\) \\{[\\s\\S]*?continue;\\s*\\}\\s+records\\.push\\(record\\);"
       }
     },
     {

@@ -14,7 +14,7 @@ use crate::{
     key::ObjectKey,
     namespace::NamespaceId,
     object::{
-        BlobMeta, CreateOutcome, ListContinuation, ListPage, ReplaceOutcome, StagePayload,
+        BlobMeta, ChildPage, ChildRequest, CreateOutcome, ListContinuation, ListPage, ReplaceOutcome, StagePayload,
         UploadToken,
     },
     store::BlobStore,
@@ -59,6 +59,10 @@ impl<B> Faulty<B> {
 impl<B: BlobStore + Send + Sync> BlobStore for Faulty<B> {
     fn namespace(&self) -> &NamespaceId {
         self.inner.namespace()
+    }
+
+    fn certifies_tagged_absence(&self) -> bool {
+        self.inner.certifies_tagged_absence()
     }
 
     async fn create(&self, key: &ObjectKey, bytes: Bytes) -> Result<CreateOutcome> {
@@ -134,6 +138,18 @@ impl<B: BlobStore + Send + Sync> BlobStore for Faulty<B> {
         let detail = prefix.map_or_else(|| "/".into(), ToString::to_string);
         let lose_ack = self.before("list_page", detail.clone()).await?;
         let out = self.inner.list_page(prefix, continuation, limit, ctx).await?;
+        if lose_ack {
+            return Err(Self::lost_ack("list_page", detail));
+        }
+        Ok(out)
+    }
+
+    async fn list_children(
+        &self, prefix: &ObjectKey, request: ChildRequest, ctx: &ReadContext,
+    ) -> Result<ChildPage> {
+        let detail = prefix.to_string();
+        let lose_ack = self.before("list_page", detail.clone()).await?;
+        let out = self.inner.list_children(prefix, request, ctx).await?;
         if lose_ack {
             return Err(Self::lost_ack("list_page", detail));
         }

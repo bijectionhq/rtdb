@@ -7,22 +7,23 @@
 //! - A checkpoint (`ControlFamily::MembershipView`) is the advertised membership at one log version, split into
 //!   [`MEMBERSHIP_VIEW_BUCKETS`] create-only shards by node; a reader fetches the shards concurrently.
 //! - The summary (`ControlFamily::MembershipSummary`) is the head: the log version it stands at, the newest checkpoint,
-//!   the retained log floor, the refresh deadline, and every live member's lease and load (the pool's headroom).
+//!   the retained log floor, the refresh deadline, and the observed live members' leases, load and census coverage.
 //!   Leases change at every renewal, so they live here and never enter the log.
 //! - Gossip ships a follower the summary and the log entries after the version it holds, never a whole membership.
 //!   A follower older than its peer's retained log reads the checkpoint from storage.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use futures::{StreamExt, stream};
-use parking_lot::RwLock;
+use futures::future::{BoxFuture, FutureExt, Shared};
+use parking_lot::{Mutex, RwLock};
 use rtdb_effects::WallClock;
 use rtdb_history::admission::{AdmittedSchemas, SchemaInventory};
 use rtdb_store::register::{Millis, NodeId, Pool, RegisterRead, Tagged};
 use crate::records::{
-    ControlRecords, MEMBERSHIP_VIEW_BUCKETS, MemberAdvert, MemberChange, MemberRecord, MembershipDelta,
+    CensusCoverage, ControlRecords, MEMBERSHIP_VIEW_BUCKETS, MemberAdvert, MemberCensusRequest, MemberChange, MemberRecord, MembershipDelta,
     MembershipSummaryRecord, membership_view_bucket,
 };
 use crate::registers::Registers;
@@ -57,11 +58,37 @@ pub(crate) const COMPACT_EVERY: u64 = 64;
 pub struct Membership {
     pools: RwLock<BTreeMap<Pool, Arc<PoolView>>>,
     changed: tokio::sync::watch::Sender<()>,
+    arrivals: Mutex<BTreeMap<Pool, Weak<PoolArrival>>>,
 }
 
 impl Default for Membership {
     fn default() -> Self {
-        Self { pools: RwLock::default(), changed: tokio::sync::watch::channel(()).0 }
+        Self {
+            pools: RwLock::default(),
+            changed: tokio::sync::watch::channel(()).0,
+            arrivals: Mutex::default(),
+        }
+    }
+}
+
+/// One pending first-create wait, owned by its callers.
+struct PoolArrival {
+    membership: Weak<Membership>,
+    pool: Pool,
+    ready: Shared<BoxFuture<'static, ()>>,
+}
+
+impl Drop for PoolArrival {
+    fn drop(&mut self) {
+        if let Some(membership) = self.membership.upgrade() {
+            let mut arrivals = membership.arrivals.lock();
+            if arrivals
+                .get(&self.pool)
+                .is_some_and(|wait| wait.strong_count() == 0)
+            {
+                arrivals.remove(&self.pool);
+            }
+        }
     }
 }
 
@@ -105,15 +132,17 @@ impl Adverts {
         next
     }
 
-    /// The changes that take this membership to exactly the advertisements of `live`.
-    fn changes_to(&self, live: &[MemberRecord]) -> Vec<MemberChange> {
+    /// Projects observed changes and leaves unresolved advertisements in the log without a lease.
+    fn changes_to(&self, live: &[MemberRecord], unresolved: &BTreeSet<NodeId>) -> Vec<MemberChange> {
         let mut changes: Vec<MemberChange> = live.iter()
             .map(MemberRecord::advert)
             .filter(|advert| self.get(&advert.node) != Some(advert))
             .map(MemberChange::Advertised)
             .collect();
         let present: BTreeSet<&NodeId> = live.iter().map(|record| &record.node).collect();
-        changes.extend(self.iter().filter(|advert| !present.contains(&advert.node)).map(|advert| MemberChange::Withdrawn(advert.node.clone())));
+        changes.extend(self.iter()
+            .filter(|advert| !present.contains(&advert.node) && !unresolved.contains(&advert.node))
+            .map(|advert| MemberChange::Withdrawn(advert.node.clone())));
         changes
     }
 }
@@ -165,6 +194,7 @@ pub struct PoolView {
     nodes: Vec<Candidate>,
     node_positions: BTreeMap<NodeId, usize>,
     repair_expiry: RingExpiry,
+    arrival_through: Millis,
     pub(crate) workers: Vec<MemberRecord>,
     /// The pool's read followers, every one the summary leases, sorted by ring key.
     followers: Vec<Candidate>,
@@ -219,7 +249,7 @@ impl RingExpiry {
 
 impl PoolView {
     /// Joins `summary`'s leases with `adverts`, the advertised membership at the summary's log version, whose retained
-    /// entries are `log`. A member advertised without a lease, or leased without an advertisement, is not in the view.
+    /// entries are `log`. A lease missing its advertisement leaves local coverage incomplete.
     fn new(tag: Tag, summary: MembershipSummaryRecord, adverts: Adverts, mut log: RetainedLog) -> Result<Self> {
         if log.through() != summary.through || summary.log_floor > summary.checkpoint || summary.checkpoint > summary.through {
             return Err(Anomaly::from_code(
@@ -231,11 +261,18 @@ impl PoolView {
             ));
         }
         log.raise_floor(summary.log_floor);
-        let records: Vec<MemberRecord> = summary.leases.iter()
-            .filter_map(|lease| adverts.get(&lease.node).map(|advert| MemberRecord::joined(advert, lease)))
-            .collect();
-        for record in &records {
-            record.role.require_member_family()?;
+        let mut records = Vec::with_capacity(summary.leases.len());
+        for lease in &summary.leases {
+            let Some(advert) = adverts.get(&lease.node) else {
+                tracing::warn!(version = summary.version, node = %lease.node, "The summary lease has no matching advertisement");
+                continue;
+            };
+            let record = MemberRecord::joined(advert, lease);
+            if let Err(error) = record.role.require_data_advertisement() {
+                tracing::warn!(version = summary.version, node = %lease.node, code = %error.code, "The summary lease has an invalid advertisement");
+                continue;
+            }
+            records.push(record);
         }
         let mut cache_zones = BTreeMap::<String, CachePeers>::new();
         for record in &records {
@@ -264,9 +301,18 @@ impl PoolView {
         followers.sort_unstable_by(|a, b| a.key.cmp(&b.key));
         let node_positions = nodes.iter().enumerate().map(|(index, candidate)| (candidate.key.node.clone(), index)).collect();
         let repair_expiry = RingExpiry::new(&nodes);
+        // A shared arrival serves every create key. The first K ring positions
+        // for each key must include an undrained writer before a partial view can release it.
+        let arrival_through = (0..nodes.len()).map(|start| {
+            (0..K.min(nodes.len()))
+                .map(|offset| &nodes[(start + offset) % nodes.len()].record)
+                .filter(|record| !record.draining())
+                .map(|record| record.expires_at_millis)
+                .max().unwrap_or(0)
+        }).min().unwrap_or(0);
         Ok(Self {
             version: summary.version, tag, summary: Arc::new(summary), adverts, log, records, nodes, node_positions,
-            repair_expiry, workers, followers, cache_zones,
+            repair_expiry, arrival_through, workers, followers, cache_zones,
         })
     }
 
@@ -300,7 +346,19 @@ impl PoolView {
 
     pub(crate) fn refresh_by(&self) -> Millis { self.summary.refresh_by_millis }
 
-    /// Every member with both an advertisement and a lease, nodes, workers and control members alike, by node.
+    pub(crate) fn coverage(&self) -> CensusCoverage {
+        if self.records.len() == self.summary.leases.len() {
+            self.summary.coverage
+        } else {
+            CensusCoverage::Incomplete
+        }
+    }
+
+    fn settles_arrival(&self, now: Millis) -> bool {
+        self.refresh_by() > now && (self.coverage().is_complete() || self.arrival_through > now)
+    }
+
+    /// Every data member with both an advertisement and a lease, by node.
     pub fn records(&self) -> &[MemberRecord] { &self.records }
 
     pub fn live_nodes(&self, now: Millis) -> impl Iterator<Item = &Candidate> {
@@ -338,8 +396,8 @@ impl PoolView {
         let view = SnapshotView { updated_at_millis: self.updated_at(), members: &members };
         match lookup_by_writer_key(Some(view), self.staleness(), writer_key, now_millis) {
             LookupStatus::Live(record) => MemberStatus::Live(record.clone()),
-            LookupStatus::Absent => MemberStatus::Absent,
-            LookupStatus::Unknown => MemberStatus::Unknown,
+            LookupStatus::Absent if self.coverage().is_complete() => MemberStatus::Absent,
+            LookupStatus::Absent | LookupStatus::Unknown => MemberStatus::Unknown,
         }
     }
 
@@ -349,8 +407,8 @@ impl PoolView {
         let view = SnapshotView { updated_at_millis: self.updated_at(), members: &members };
         match lookup_by_node(Some(view), self.staleness(), &node, now_millis) {
             LookupStatus::Live(record) => MemberStatus::Live(record.clone()),
-            LookupStatus::Absent => MemberStatus::Absent,
-            LookupStatus::Unknown => MemberStatus::Unknown,
+            LookupStatus::Absent if self.coverage().is_complete() => MemberStatus::Absent,
+            LookupStatus::Absent | LookupStatus::Unknown => MemberStatus::Unknown,
         }
     }
 
@@ -472,6 +530,85 @@ impl Membership {
 
     pub(crate) fn changes(&self) -> tokio::sync::watch::Receiver<()> { self.changed.subscribe() }
 
+    /// Shares the bounded wait for usable membership evidence across concurrent creates in a pool.
+    pub(crate) async fn await_initial_view(
+        self: &Arc<Self>,
+        registers: &Registers,
+        pool: &Pool,
+        wall: &Arc<dyn WallClock>,
+    ) {
+        if self.pool(pool).is_some_and(|view| view.settles_arrival(crate::wall_millis(wall.as_ref()))) {
+            return;
+        }
+        let arrival = {
+            let mut arrivals = self.arrivals.lock();
+            if let Some(arrival) = arrivals.get(pool).and_then(Weak::upgrade) {
+                arrival
+            } else {
+                let membership = Arc::clone(self);
+                let registers = registers.clone();
+                let waiting = pool.clone();
+                let wall = Arc::clone(wall);
+                let ready = async move {
+                    let deadline = tokio::time::Instant::now() + crate::control::ACT_TIMEOUT;
+                    let wait = async {
+                        let mut changes = membership.changes();
+                        let settled = || membership.pool(&waiting)
+                            .is_some_and(|view| view.settles_arrival(crate::wall_millis(wall.as_ref())));
+                        let published = async {
+                            while !settled() && changes.changed().await.is_ok() {}
+                        };
+                        let authority = async {
+                            if let Err(error) = membership.refresh_authority(&registers, &waiting).await {
+                                tracing::warn!(pool = %waiting, code = %error.code, "Could not load the pool's first membership summary");
+                            }
+                        };
+                        let lookup = async {
+                            let now = crate::wall_millis(wall.as_ref());
+                            registers.control_records().probe_member_advertisements(&waiting, deadline, |member| {
+                                member.is_candidate(now, None)
+                            }).await
+                        };
+                        tokio::pin!(published, authority, lookup);
+                        let mut loading = true;
+                        let mut probing = true;
+                        let mut absent = false;
+                        while loading || !absent {
+                            tokio::select! {
+                                biased;
+                                _ = &mut published => return,
+                                _ = &mut authority, if loading => loading = false,
+                                observed = &mut lookup, if probing => {
+                                    probing = false;
+                                    match observed {
+                                        Ok(LookupStatus::Absent) => absent = true,
+                                        Err(error) => tracing::warn!(pool = %waiting, code = %error.code, "Could not probe the pool's first advertisements"),
+                                        _ => {}
+                                    }
+                                }
+                            }
+                        }
+                    };
+                    tokio::select! {
+                        biased;
+                        _ = tokio::time::sleep_until(deadline) => {}
+                        _ = wait => {}
+                    }
+                }
+                .boxed()
+                .shared();
+                let arrival = Arc::new(PoolArrival {
+                    membership: Arc::downgrade(self),
+                    pool: pool.clone(),
+                    ready,
+                });
+                arrivals.insert(pool.clone(), Arc::downgrade(&arrival));
+                arrival
+            }
+        };
+        arrival.ready.clone().await
+    }
+
     pub(crate) fn replace(&self, pool: &Pool, current: Option<&PoolView>, next: Option<PoolView>) {
         let mut pools = self.pools.write();
         let held = pools.get(pool).map(|view| view.version);
@@ -538,22 +675,6 @@ impl Membership {
         PoolView::checkpointed(tag, summary, checkpoint, deltas)
     }
 
-    async fn live_nodes_from(
-        records: &ControlRecords, pool: &Pool, from: &str, count: usize, now: Millis,
-    ) -> Result<Vec<Candidate>> {
-        let start = ring_position(from);
-        let mut nodes: Vec<Candidate> = records
-            .list_members(pool)
-            .await?
-            .into_iter()
-            .filter(|record| record.is_candidate(now, None))
-            .map(Candidate::of)
-            .collect();
-        nodes.sort_unstable_by(|a, b| a.key.cmp(&b.key));
-        let offset = nodes.partition_point(|candidate| candidate.key.ring < start);
-        Ok(nodes[offset..].iter().chain(&nodes[..offset]).take(count).cloned().collect())
-    }
-
     async fn gossip_with(
         &self, records: &ControlRecords, client: &MembershipClient, pool: &Pool, targets: Vec<Candidate>, wall: &dyn WallClock,
     ) -> bool {
@@ -562,7 +683,7 @@ impl Membership {
             let next = match client.follow(pool, &target, current.as_deref(), wall).await {
                 Ok(gossip::Followed::Unchanged) => return true,
                 Ok(gossip::Followed::Advanced(next)) => Ok(next),
-                Ok(gossip::Followed::Behind(summary)) => Self::load(records, pool, current.as_deref(), summary).await,
+                Ok(gossip::Followed::Behind(summary)) => Self::load(&records, pool, current.as_deref(), summary).await,
                 Err(error) => Err(error),
             };
             match next {
@@ -583,11 +704,7 @@ impl Membership {
             && view.refresh_by() > now
             && self.gossip_with(&records, client, pool, view.gossip_targets(pool, reader, now), wall).await
         { return Ok(()); }
-        let recovery_key = format!("{reader}/{}", now / crate::lifecycle::millis(POLL_EVERY));
-        let targets = Self::live_nodes_from(&records, pool, &recovery_key, REFRESHERS, now).await?;
-        let targets = targets.into_iter().filter(|target| target.key.node.as_str() != reader).collect();
-        self.gossip_with(&records, client, pool, targets, wall).await;
-        Ok(())
+        self.refresh_authority(registers, pool).await
     }
 
     pub async fn refresh_node(
@@ -597,14 +714,18 @@ impl Membership {
         if draining {
             return self.follow(registers, client, pool, node.as_str(), wall).await;
         }
+        let mut current = self.pool(pool);
         let now = wall.now().as_millis().max(0);
-        let current = self.pool(pool);
-        let refreshes = if let Some(view) = current.as_ref().filter(|view| view.refresh_by() > now) {
-            view.refreshers(pool, now).any(|candidate| candidate.key.node == *node)
-        } else {
-            Self::live_nodes_from(&registers.control_records(), pool, pool.as_str(), REFRESHERS, now).await?
-                .into_iter().any(|candidate| candidate.key.node == *node)
-        };
+        if current.as_ref().is_none_or(|view| view.refresh_by() <= now) {
+            self.refresh_authority(registers, pool).await?;
+            current = self.pool(pool);
+            let now = wall.now().as_millis().max(0);
+            if current.as_ref().is_none_or(|view| view.refresh_by() <= now) {
+                return self.publish(registers, pool, current.as_deref(), Some(node), wall, heartbeat).await;
+            }
+        }
+        let now = wall.now().as_millis().max(0);
+        let refreshes = current.as_ref().is_some_and(|view| view.refreshers(pool, now).any(|candidate| candidate.key.node == *node));
         if !refreshes {
             return self.follow(registers, client, pool, node.as_str(), wall).await;
         }
@@ -615,15 +736,17 @@ impl Membership {
             view.refresh_by() > now.saturating_add(crate::lifecycle::millis(heartbeat))
             || view.refreshers(pool, now).next().is_none_or(|first| first.key.node != *node)
         )) { return Ok(()); }
-        self.publish(registers, pool, current.as_deref(), wall, heartbeat).await
+        let recovering = current.as_ref().is_none_or(|view| view.refresh_by() <= now).then_some(node);
+        self.publish(registers, pool, current.as_deref(), recovering, wall, heartbeat).await
     }
 
     /// Publishes the pool's membership as the refresher: folds any log entries past `current` (written by a refresher
     /// whose summary lost its CAS), appends one log entry with the advertisement changes the member records show,
-    /// writes a checkpoint every [`COMPACT_EVERY`] entries, and replaces the summary with every live member's lease.
+    /// writes a checkpoint every [`COMPACT_EVERY`] entries, and publishes observed leases and census coverage.
     /// Losing the race for a log version or for the summary publishes nothing; the next round starts from the winner.
     async fn publish(
-        &self, registers: &Registers, pool: &Pool, current: Option<&PoolView>, wall: &dyn WallClock, heartbeat: Duration,
+        &self, registers: &Registers, pool: &Pool, current: Option<&PoolView>,
+        recovering: Option<&NodeId>, wall: &dyn WallClock, heartbeat: Duration,
     ) -> Result<()> {
         let records = registers.control_records();
         let (mut adverts, mut log) = current.map_or_else(
@@ -634,10 +757,23 @@ impl Membership {
             adverts = adverts.applied(&delta);
             log.push(delta)?;
         }
-        let mut members = records.list_members(pool).await?;
+        let known = adverts.iter().map(|advert| advert.node.clone()).collect();
+        let request = match recovering {
+            Some(node) => MemberCensusRequest::Recover { owner: node.clone(), prior: known },
+            None => MemberCensusRequest::Enumerate(known),
+        };
+        let census = records.list_members(pool, request).await?;
+        let mut members = census.members;
         let now = wall.now().as_millis().max(0);
+        // Recovery can establish the caller's own lease. A live summary can elect a
+        // refresher to enumerate the pool; recovery preserves every other advertisement.
+        if let Some(node) = recovering
+            && !members.iter().any(|member| member.node == *node && member.is_candidate(now, None))
+        {
+            return Ok(());
+        }
         members.retain(|record| record.expires_at_millis > now);
-        let changes = adverts.changes_to(&members);
+        let changes = adverts.changes_to(&members, &census.unresolved);
         if !changes.is_empty() {
             let delta = MembershipDelta { version: log.through() + 1, changes };
             if records.append_membership_delta(pool, &delta).await?.applied().is_none() { return Ok(()); }
@@ -659,6 +795,7 @@ impl Membership {
         leases.sort_by(|a, b| a.node.cmp(&b.node));
         let summary = MembershipSummaryRecord {
             version: prior.map_or(1, |summary| summary.version.saturating_add(1)),
+            coverage: census.coverage,
             through,
             checkpoint,
             log_floor,
@@ -742,7 +879,7 @@ impl PoolView {
         let mut leases: Vec<_> = members.iter().map(MemberRecord::lease).collect();
         leases.sort_by(|a, b| a.node.cmp(&b.node));
         let summary = MembershipSummaryRecord {
-            version, through: 0, checkpoint: 0, log_floor: 0, updated_at_millis: updated_at, refresh_by_millis: refresh_by, leases,
+            version, coverage: CensusCoverage::Enumerated(0), through: 0, checkpoint: 0, log_floor: 0, updated_at_millis: updated_at, refresh_by_millis: refresh_by, leases,
         };
         Self::new(Tag(format!("summary-{version}")), summary, adverts, RetainedLog { floor: 0, entries: Vec::new() })
             .expect("a published view at log version 0")
@@ -760,6 +897,88 @@ mod tests {
 
     fn view(refresh_by: Millis, members: Vec<MemberRecord>) -> PoolView {
         PoolView::published(1, 0, refresh_by, members)
+    }
+
+    #[test]
+    fn only_a_current_view_that_settles_every_create_window_releases_the_shared_wait() {
+        let mut partial = view(50, vec![node_record("live", 100)]);
+        Arc::make_mut(&mut partial.summary).coverage = CensusCoverage::Incomplete;
+        assert!(partial.settles_arrival(10));
+        assert!(!partial.settles_arrival(50));
+
+        let mut records: Vec<_> = (0..K).map(|id| node_record(&format!("expired-{id}"), 5)).collect();
+        records.push(node_record("live", 100));
+        let mut partial = view(50, records);
+        Arc::make_mut(&mut partial.summary).coverage = CensusCoverage::Incomplete;
+        assert!(!partial.settles_arrival(10));
+    }
+
+    #[test]
+    fn an_invalid_restored_advertisement_preserves_independent_coverage() {
+        let healthy = node_record("healthy", 100);
+        let mut invalid = node_record("invalid", 100);
+        let MemberRole::Node { addr, .. } = &mut invalid.role else { panic!("a node advertisement") };
+        *addr = "node.example:0".into();
+        let view = view(50, vec![healthy.clone(), invalid.clone()]);
+        assert_eq!(view.by_node(&healthy.node, 10), MemberStatus::Live(healthy));
+        assert_eq!(view.by_node(&invalid.node, 10), MemberStatus::Unknown);
+        assert_eq!(view.coverage(), CensusCoverage::Incomplete);
+    }
+
+    #[tokio::test]
+    async fn concurrent_first_creates_share_the_arrival_and_release_it() {
+        let membership = Arc::new(Membership::default());
+        let registers = Registers::in_memory();
+        let pool = Pool::new("first");
+        let wall = rtdb_effects::manual::FixedWall::at_micros(0);
+        let member = MemberRecord {
+            node: NodeId::new("writer"),
+            instance: Default::default(),
+            zone: "z".into(),
+            role: MemberRole::Node {
+                writer_key: [1; 32],
+                addr: "[fd00::1]:1".into(),
+                peer_cache: None,
+                cache: None,
+                schemas: Default::default(),
+                draining: false,
+            },
+            expires_at_millis: 100,
+            utilization: 0.0,
+            writer_append_capacity: None,
+            placement_load: None,
+        };
+        let records = registers.control_records();
+        let key = records.member_key(&pool, &member.node).unwrap();
+        assert!(matches!(
+            records.members().create(&key, &member).await.unwrap(),
+            rtdb_store::register::CasOutcome::Applied(_)
+        ));
+
+        let mut first = Box::pin(membership.await_initial_view(&registers, &pool, &wall));
+        let mut second = Box::pin(membership.await_initial_view(&registers, &pool, &wall));
+        assert!(futures::poll!(first.as_mut()).is_pending());
+        assert!(futures::poll!(second.as_mut()).is_pending());
+        assert_eq!(
+            membership
+                .arrivals
+                .lock()
+                .get(&pool)
+                .unwrap()
+                .strong_count(),
+            2
+        );
+
+        drop(first);
+        let mut partial = view(1_000, Vec::new());
+        Arc::make_mut(&mut partial.summary).coverage = CensusCoverage::Incomplete;
+        membership.replace(&pool, None, Some(partial));
+        assert!(futures::poll!(second.as_mut()).is_pending());
+        let prior = membership.pool(&pool).unwrap();
+        let arrived = PoolView::published(prior.version + 1, 0, 1_000, vec![member]);
+        membership.replace(&pool, Some(prior.as_ref()), Some(arrived));
+        second.await;
+        assert!(membership.arrivals.lock().is_empty());
     }
 
     fn follower(node: &str, draining: bool, expires_at: Millis, utilization: f64) -> MemberRecord {
@@ -845,6 +1064,29 @@ mod tests {
         }
     }
 
+    #[test]
+    fn an_unjoined_lease_withholds_absence_without_hiding_verified_members() {
+        let healthy = node_record("healthy", 50);
+        let missing = node_record("missing", 50);
+        let valid = view(100, vec![healthy.clone(), missing.clone()]);
+        let view = PoolView::new(
+            valid.tag.clone(), (*valid.summary).clone(), Adverts::of([healthy.advert()]), valid.log.clone(),
+        ).unwrap();
+        assert_eq!(view.by_node(&healthy.node, 25), MemberStatus::Live(healthy));
+        assert_eq!(view.by_node(&missing.node, 25), MemberStatus::Unknown);
+        assert_eq!(view.coverage(), CensusCoverage::Incomplete);
+    }
+
+    #[test]
+    fn an_interrupted_census_still_supplies_positive_member_evidence() {
+        let healthy = node_record("node", 50);
+        let mut view = view(100, vec![healthy.clone()]);
+        Arc::make_mut(&mut view.summary).coverage = CensusCoverage::Incomplete;
+        assert_eq!(view.by_node(&healthy.node, 25), MemberStatus::Live(healthy.clone()));
+        assert_eq!(view.by_node(&NodeId::new("other"), 25), MemberStatus::Unknown);
+        assert!(view.headroom(25).placement_weight(25).is_none());
+    }
+
     fn node_member(node: &str, expires_at: Millis, draining: bool) -> MemberRecord {
         let mut record = node_record(node, expires_at);
         if let MemberRole::Node { draining: flag, .. } = &mut record.role { *flag = draining; }
@@ -874,9 +1116,53 @@ mod tests {
         records.members().cas(&key, current.as_ref(), record).await.unwrap().applied().unwrap();
     }
 
+    #[tokio::test]
+    async fn an_unreadable_advertisement_does_not_block_the_first_membership_view() {
+        let registers = Registers::in_memory();
+        let records = registers.control_records();
+        let pool = Pool::new("pool");
+        let membership = Membership::default();
+        let wall = rtdb_effects::system::wall();
+        let now = wall.now().as_millis().max(0);
+        let healthy = node_record("healthy", now + 60_000);
+        let unreadable = NodeId::new("wrong-key");
+        let key = records.member_key(&pool, &unreadable).unwrap();
+        let tag = records.members().create(&key, &healthy).await.unwrap().applied().unwrap();
+        advertise(&records, &pool, &healthy).await;
+
+        publish(&membership, &registers, &pool, wall.as_ref()).await;
+        let view = membership.pool(&pool).unwrap();
+        assert_eq!(view.by_node(&healthy.node, now), MemberStatus::Live(healthy.clone()));
+        assert_eq!(view.by_node(&unreadable, now), MemberStatus::Unknown);
+        assert_eq!(view.by_writer_key([0; 32], now), MemberStatus::Unknown);
+        assert!(view.headroom(now).placement_weight(now).is_some());
+
+        assert!(records.members().delete_tagged(&key, &tag).await.unwrap());
+        publish(&membership, &registers, &pool, wall.as_ref()).await;
+        let view = membership.pool(&pool).unwrap();
+        assert_eq!(view.by_node(&unreadable, now), MemberStatus::Absent);
+        assert!(view.coverage().is_complete());
+
+        advertise(&records, &pool, &node_record(unreadable.as_str(), now + 60_000)).await;
+        publish(&membership, &registers, &pool, wall.as_ref()).await;
+        let original = records.members().read(&key).await.unwrap().unwrap();
+        let tag = records.members().cas(&key, Some(&original.tag), &healthy)
+            .await.unwrap().applied().unwrap();
+        publish(&membership, &registers, &pool, wall.as_ref()).await;
+        let view = membership.pool(&pool).unwrap();
+        assert_eq!(view.by_node(&unreadable, now), MemberStatus::Unknown);
+        assert!(view.adverts.get(&unreadable).is_some());
+
+        assert!(records.members().delete_tagged(&key, &tag).await.unwrap());
+        publish(&membership, &registers, &pool, wall.as_ref()).await;
+        let view = membership.pool(&pool).unwrap();
+        assert_eq!(view.by_node(&unreadable, now), MemberStatus::Absent);
+        assert!(view.adverts.get(&unreadable).is_none());
+    }
+
     async fn publish(membership: &Membership, registers: &Registers, pool: &Pool, wall: &dyn WallClock) {
         let current = membership.pool(pool);
-        membership.publish(registers, pool, current.as_deref(), wall, HEARTBEAT).await.unwrap();
+        membership.publish(registers, pool, current.as_deref(), None, wall, HEARTBEAT).await.unwrap();
     }
 
     #[tokio::test]
@@ -887,16 +1173,76 @@ mod tests {
         let router = crate::routing::CellRouter::new(
             registers.clone(), rtdb_store::register::Cell::new("cell"), HEARTBEAT, None, Arc::clone(&wall),
         );
-        assert!(router.initial_create_candidates(&pool, "db").await.unwrap().is_empty());
+        let membership = router.membership();
+        membership.await_initial_view(&registers, &pool, &wall).await;
+        assert!(router.ranked_members(pool.as_str(), "db").next().is_none());
 
         let now = wall.now().as_millis().max(0);
         advertise(&registers.control_records(), &pool, &node_record("node", now + 60_000)).await;
-        let mut waiting = std::pin::pin!(router.initial_create_candidates(&pool, "db"));
+        let mut waiting = std::pin::pin!(membership.await_initial_view(&registers, &pool, &wall));
         assert!(futures::poll!(&mut waiting).is_pending());
 
         publish(&Membership::default(), &registers, &pool, wall.as_ref()).await;
         router.membership().refresh_authority(&registers, &pool).await.unwrap();
-        assert_eq!(waiting.await.unwrap(), ["[::1]:7000"]);
+        waiting.await;
+        let members: Vec<_> = router.ranked_members(pool.as_str(), "db").map(|member| member.record.addr().to_owned()).collect();
+        assert_eq!(members, ["[::1]:7000"]);
+    }
+
+    #[tokio::test]
+    async fn an_unloadable_summary_does_not_block_an_exhaustive_first_create_probe() {
+        let membership = Arc::new(Membership::default());
+        let registers = Registers::in_memory();
+        let pool = Pool::new("first");
+        let wall = rtdb_effects::manual::FixedWall::at_micros(0);
+        let summary = MembershipSummaryRecord {
+            version: 1, coverage: CensusCoverage::Enumerated(0), through: 1, checkpoint: 1, log_floor: 1,
+            updated_at_millis: 0, refresh_by_millis: 1_000, leases: Vec::new(),
+        };
+        registers.control_records().put_membership_summary(&pool, None, &summary).await.unwrap().applied().unwrap();
+        assert!(membership.refresh_authority(&registers, &pool).await.is_err());
+
+        let mut wait = std::pin::pin!(membership.await_initial_view(&registers, &pool, &wall));
+        assert!(futures::poll!(&mut wait).is_ready());
+        assert!(membership.pool(&pool).is_none());
+    }
+
+    #[test]
+    fn a_first_create_probes_while_preserving_a_stalled_summary_read() {
+        use rtdb_blob::{StorageRoot, key::ObjectKey, memory::MemoryBlobStore};
+        use rtdb_effects::deterministic::{CallFault, CallRule, DeterministicEffects, FaultPlan, Occurrence, ProcessIdentity, Seed};
+
+        let (opened, _) = MemoryBlobStore::new("first-membership-probe")
+            .open_with_retirement(&StorageRoot::root()).unwrap();
+        let pool = Pool::new("first");
+        let records = Registers::new(opened.registers.clone()).control_records();
+        let key = records.membership_summary_key(&pool).unwrap();
+        let qualified = opened.registers.qualify(&ObjectKey::new(key.as_str()).unwrap()).unwrap();
+        let summary_delay = Duration::from_secs(2);
+        let effects = DeterministicEffects::new(Seed(22), FaultPlan::empty().with_call_rule(CallRule {
+            process: None, domain: "blob".into(), operation: Some("get_tagged".into()),
+            detail: Some(qualified.to_string()), occurrence: Occurrence::Every,
+            fault: CallFault::Delay(summary_delay),
+        })).unwrap();
+        effects.block_on(async {
+            let healthy = node_record("healthy", 60_000);
+            records.write_membership_view(&pool, 1, [healthy.advert()]).await.unwrap();
+            let summary = MembershipSummaryRecord {
+                version: 1, coverage: CensusCoverage::Enumerated(0), through: 1, checkpoint: 1, log_floor: 1,
+                updated_at_millis: 0, refresh_by_millis: 10_000, leases: vec![healthy.lease()],
+            };
+            records.put_membership_summary(&pool, None, &summary).await.unwrap().applied().unwrap();
+            let registers = Registers::new(opened.registers.faulty(effects.consultation(), ProcessIdentity::new("reader")));
+            let membership = Arc::new(Membership::default());
+            let wall = rtdb_effects::manual::FixedWall::at_micros(0);
+            let mut wait = std::pin::pin!(membership.await_initial_view(&registers, &pool, &wall));
+            assert!(tokio::time::timeout(Duration::from_secs(1), &mut wait).await.is_err());
+            assert!(membership.pool(&pool).is_none());
+            assert!(effects.trace().iter().any(|entry| entry.domain == "blob" && entry.operation == "list_page"));
+            tokio::time::timeout(summary_delay, &mut wait).await.unwrap();
+            let view = membership.pool(&pool).unwrap();
+            assert_eq!(view.by_node(&healthy.node, 0), MemberStatus::Live(healthy));
+        });
     }
 
     fn client(wall: &Arc<dyn WallClock>) -> MembershipClient {
@@ -922,7 +1268,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn membership_non_refreshers_do_not_read_the_authoritative_version() {
+    async fn a_follower_without_reachable_peers_loads_the_authoritative_summary() {
         let wall = rtdb_effects::system::wall();
         let client = client(&wall);
         let registers = Registers::in_memory();
@@ -944,7 +1290,7 @@ mod tests {
         publish(&writer, &registers, &pool, wall.as_ref()).await;
         follower.refresh_node(&registers, &client, &pool, &reader, wall.as_ref(), HEARTBEAT, false).await.unwrap();
         refresher.refresh_node(&registers, &client, &pool, &publisher, wall.as_ref(), HEARTBEAT, false).await.unwrap();
-        assert!(Arc::ptr_eq(&view, &follower.pool(&pool).unwrap()));
+        assert_eq!(follower.pool(&pool).unwrap().version, 2);
         assert_eq!(refresher.pool(&pool).unwrap().version, 2);
     }
 
@@ -959,8 +1305,9 @@ mod tests {
         let expired = node_record("expired", now - 1);
         let replacement = NodeId::new("live");
         advertise(&records, &pool, &expired).await;
+        records.write_membership_view(&pool, 1, [expired.advert()]).await.unwrap();
         let stale = MembershipSummaryRecord {
-            version: 1, through: 0, checkpoint: 0, log_floor: 0, updated_at_millis: now - 10, refresh_by_millis: now - 1,
+            version: 1, coverage: CensusCoverage::Enumerated(0), through: 1, checkpoint: 1, log_floor: 1, updated_at_millis: now - 10, refresh_by_millis: now - 1,
             leases: vec![expired.lease()],
         };
         records.put_membership_summary(&pool, None, &stale).await.unwrap().applied().unwrap();
@@ -970,6 +1317,7 @@ mod tests {
         membership.refresh_node(&registers, &client, &pool, &replacement, wall.as_ref(), HEARTBEAT, false).await.unwrap();
         let current = membership.pool(&pool).unwrap();
         assert_eq!(current.version, 2);
+        assert_eq!(current.summary.coverage, CensusCoverage::Incomplete);
         assert_eq!(current.live_nodes(now).map(|node| &node.key.node).collect::<Vec<_>>(), vec![&replacement]);
     }
 
@@ -1183,7 +1531,7 @@ mod tests {
         advertise(&records, &pool, &node_record("c", now + 60_000)).await;
         let stale = first.pool(&pool).unwrap();
         publish(&second, &registers, &pool, wall.as_ref()).await;
-        first.publish(&registers, &pool, Some(stale.as_ref()), wall.as_ref(), HEARTBEAT).await.unwrap();
+        first.publish(&registers, &pool, Some(stale.as_ref()), None, wall.as_ref(), HEARTBEAT).await.unwrap();
         assert!(records.read_membership_delta(&pool, 4).await.unwrap().is_none(), "the loser folded the winner's entry");
         assert!(Arc::ptr_eq(&stale, &first.pool(&pool).unwrap()), "the loser's summary CAS published nothing");
         first.refresh_authority(&registers, &pool).await.unwrap();

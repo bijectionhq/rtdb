@@ -27,6 +27,8 @@ pub enum MemberRole {
         schemas: rtdb_history::admission::AdvertisedSchemas,
         draining: bool,
     },
+    /// Control leases are persisted in the control roster, never as data advertisements.
+    #[serde(skip)]
     Control {
         addr: String,
     },
@@ -44,13 +46,16 @@ pub enum MemberRole {
 }
 
 impl MemberRole {
-    pub(crate) fn require_member_family(&self) -> Result<()> {
+    pub(crate) fn require_data_advertisement(&self) -> Result<()> {
         let (addr, peer_cache) = match self {
             Self::Node { addr, peer_cache, .. } | Self::Worker { addr, peer_cache, .. } => (addr, peer_cache.as_ref()),
-            Self::Control { addr } | Self::Follower { addr, .. } => (addr, None),
+            Self::Follower { addr, .. } => (addr, None),
+            Self::Control { .. } => return Err(Anomaly::from_code(
+                crate::errors::CONTROL_POOL, "A control advertisement must use the control roster",
+            )),
         };
         for endpoint in std::iter::once(addr).chain(peer_cache) {
-            rtdb_net::check_member_literal(endpoint)?;
+            rtdb_net::check_member_endpoint(endpoint)?;
         }
         Ok(())
     }
@@ -210,10 +215,6 @@ impl MemberRecord {
     pub fn is_node(&self) -> bool {
         matches!(self.role, MemberRole::Node { .. })
     }
-
-    pub fn is_control(&self) -> bool {
-        matches!(self.role, MemberRole::Control { .. })
-    }
 }
 
 impl MemberRecord {
@@ -317,16 +318,28 @@ pub struct MembershipViewBucket {
     pub members: Vec<MemberAdvert>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum CensusCoverage {
+    Enumerated(u64),
+    Incomplete,
+}
+
+impl CensusCoverage {
+    pub(crate) fn is_complete(self) -> bool { self == Self::Enumerated(0) }
+}
+
 /// A pool's membership summary (`ControlFamily::MembershipSummary`), rewritten by CAS at every refresher publish.
 ///
 /// `version` counts publishes. The advertised membership is checkpoint `checkpoint` (no shards when it is 0, the
 /// empty membership) followed by log entries `checkpoint + 1 ..= through`; log entries above `log_floor` are retained,
 /// so a reader at a log version in `log_floor ..= through` catches up from the log alone.
-/// `leases` holds every live member's lease and load, the pool's headroom, sorted by node.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+/// `leases` holds observed live members' leases and load, sorted by node.
+/// An incomplete census allows positive lookups only.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MembershipSummaryRecord {
     pub version: u64,
+    pub coverage: CensusCoverage,
     pub through: u64,
     pub checkpoint: u64,
     pub log_floor: u64,

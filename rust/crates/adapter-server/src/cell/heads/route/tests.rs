@@ -1493,7 +1493,8 @@ async fn the_pool_envelope_publishes_limits_headroom_and_writer_capacity_from_me
     let envelope = || Arc::clone(&fixture.heads).bind(Arc::clone(&principal), None);
     assert_eq!(envelope().pool_envelope().await, Err(Reason::Unavailable(Empty {})));
 
-    let wall = rtdb_effects::system::wall();
+    let time = Arc::new(std::sync::atomic::AtomicI64::new(rtdb_effects::system::wall().now().as_micros()));
+    let wall = rtdb_effects::manual::SharedWall::over(Arc::clone(&time));
     let pool = Pool::new("pool");
     let membership = Arc::new(Membership::default());
     let limits = PoolLimits {
@@ -1527,6 +1528,10 @@ async fn the_pool_envelope_publishes_limits_headroom_and_writer_capacity_from_me
         Arc::clone(&wall), Duration::from_secs(60), rtdb_identity::UrnSubjectCodec::rtdb(),
     ).unwrap();
     let client = MembershipClient::new(Arc::new(rtdb_net::MemoryNetwork::new(rtdb_effects::system::monotonic())), "cell", authority.trust()).unwrap();
+    membership.refresh_node(&fixture.registers, &client, &pool, &node.node, wall.as_ref(), Duration::from_secs(10), false)
+        .await.unwrap();
+    assert_eq!(envelope().pool_envelope().await, Err(Reason::Unavailable(Empty {})));
+    time.fetch_add(10_000_000, std::sync::atomic::Ordering::SeqCst);
     membership.refresh_node(&fixture.registers, &client, &pool, &node.node, wall.as_ref(), Duration::from_secs(10), false)
         .await.unwrap();
 
