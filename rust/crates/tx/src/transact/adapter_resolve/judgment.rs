@@ -1,0 +1,342 @@
+//! Order a typed submission against its predecessor and interpret its verdict.
+
+use super::*;
+
+/// An answer that records nothing: a replay, a validation or an unrecorded refusal, at the decision's head.
+pub(in crate::transact) fn answer(key: &[u8], cut: Cut, evidence: Evidence) -> Receipt {
+    let outcome = match &evidence {
+        Evidence::Unrecorded(cause) if matches!(cause.site_and_cause().1, Refusal::IndexBuilding { .. }) =>
+            Outcome::Refused { error: index_building() },
+        _ => Outcome::Then,
+    };
+    Receipt {
+        key: key.to_vec(), basis: cut.basis, system_time: cut.system_time, outcome, replayed: false,
+        erasure: None, adapter: Some(evidence), reservation_guard: None, xact_opening: None, cancelled_deadlines: Vec::new(), not_after: None,
+    }
+}
+
+pub(in crate::transact) struct AdapterResolve<'a> {
+    pub(in crate::transact) request: &'a GuardedWrite,
+    pub(in crate::transact) principal: &'a [u8; 32],
+    pub(in crate::transact) submit: &'a adapter::Submit,
+    pub(in crate::transact) stored: Option<&'a StoredReceipt>,
+    pub(in crate::transact) position: u64,
+    /// The time the grant of `position` assigned; `None` where no grant assigned one, and the observed time assigns it here.
+    pub(in crate::transact) time: Option<GrantedTime>,
+    pub(in crate::transact) commit_ts: Option<Timestamp>,
+    pub(in crate::transact) witnessed_lower: Option<Timestamp>,
+    pub(in crate::transact) now: Timestamp,
+    pub(in crate::transact) canonical_request: CanonicalRequest,
+    pub(in crate::transact) receipt_retention: std::time::Duration,
+    /// Locates a typed row's place name under its table, as a hold's source place is checked (SHARD-v2 R33).
+    pub(in crate::transact) typed_places: crate::typed::placer::TypedPlaces,
+    /// The shard deciding a single shard's write, which moves no bound row another shard holds (SHARD-v2 R59).
+    pub(in crate::transact) single_shard: Option<rtdb_format::log_record::shard::ShardId>,
+    pub(in crate::transact) binding_xact: Option<crate::decide::BindingXact<'a>>,
+    pub(in crate::transact) answer_replays: Option<&'a super::super::answer_replay::AnswerReplays>,
+    pub(in crate::transact) committed_fence_head: Option<&'a rtdb_fold_persisted::history::DbHead>,
+    pub(in crate::transact) scoped_attempt: Option<rtdb_fold_persisted::history::FreezeAttempt>,
+}
+
+/// One adapter submission, decided at `view`. A submission that resolves to writes records them, and its submit frame,
+/// at `position`, at the time its grant assigned; everything else answers at the head.
+pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Result<Decision> {
+    let AdapterResolve { request, principal, submit, stored, position, time, commit_ts, witnessed_lower, now, canonical_request, receipt_retention, typed_places, single_shard, binding_xact, answer_replays, committed_fence_head, scoped_attempt } = input;
+    let adapter = request.adapter.as_ref().ok_or_else(invalid_record)?;
+    let fence_gate = super::super::FenceGate::for_predecessor(view.meta(), adapter.fence_gate);
+    if let Err(refusal) = fence_gate.require_incarnation(adapter.fences.expected_incarnation) {
+        return Ok(Decision::Answer(answer(&request.key, view.cut, Evidence::Unrecorded(refusal))));
+    }
+    if let Some(fence) = fence_gate.unready(view.meta(), &adapter.fences.claims) {
+        let refusal = Refusal::Fence(rtdb_typed::fence::FenceRefusal::FencesUnenrolled { fence });
+        return Ok(Decision::Answer(answer(&request.key, view.cut, Evidence::Unrecorded(refusal))));
+    }
+    // A publication settles its staged parts: at its one owner by `publication_settlement`, or, across the owners of a database
+    // of shards, by each owner's edit, which the shard runtime judges at that owner and installs in its share (SHARD-v2 R37).
+    if stored.is_none() && adapter.publication_manifest.is_some() && adapter.publication_settlement.is_none() && adapter.owner_settlements.is_none() {
+        return Err(invalid_record());
+    }
+    if stored.is_none()
+        && let Some(live_until) = adapter.publication_live_until
+        && commit_ts.is_none_or(|at| at >= live_until)
+    {
+        return Err(Anomaly::from_code(
+            rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::PublicationMoved).code(),
+            "A staged leg is no longer live at the Publish grant",
+        ));
+    }
+    if stored.is_none()
+        && let Some(settlement) = &adapter.publication_settlement
+        && view.meta().staging_root() != &settlement.predecessor
+    {
+        return Err(Anomaly::from_code(
+            rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::Conflict).code(),
+            "The staged-publication directory moved during preparation",
+        ));
+    }
+    let visibility = &adapter.visibility;
+    if submit.sets_global() && *visibility.read_scope() != rtdb_value::labels::ReaderScope::Unrestricted {
+        return Err(Anomaly::from_code(crate::errors::GLOBAL_WRITE_SCOPE, "Setting a named global requires unrestricted database authority"));
+    }
+    if submit.explicitly_raises_generation_floor() && *visibility.read_scope() != rtdb_value::labels::ReaderScope::Unrestricted {
+        let kind = rtdb_value::error::Kind::Forbidden(rtdb_value::error::ForbiddenKind::PermissionDenied);
+        return Err(Anomaly::from_code(kind.code(), "Raising a generation floor requires unrestricted database authority"));
+    }
+    let assign = |previous| match time {
+        Some(Ok(granted)) => Ok(granted),
+        Some(Err(refusal)) => Err(refusal.into()),
+        None => crate::system_time::assign(None, previous, crate::system_time::TimeReq::Observed(now.0))
+            .map(Timestamp)
+            .map_err(Refusal::from),
+    };
+    let assigned = assign(head(view).time.map(|time| time.0)).ok();
+    let mut predecessor = ViewPredecessor::read(view, request.key.clone(), adapter, stored, receipt_retention, assigned, typed_places, answer_replays)?;
+    let binding_commit = commit_ts.unwrap_or_else(|| {
+        assigned.unwrap_or(view.cut.system_time).max(view.meta().census_fold().moment_time())
+    });
+    predecessor.binding_time = rtdb_typed::erase::binding::BindingTime::new(witnessed_lower,
+        adapter.binding_retirement.map(|windows| (binding_commit, windows.w_floor, windows.skew_ceil)));
+    predecessor.global_through = Version(position.saturating_sub(1));
+    let binding_locator = crate::typed::placer::Locator::new(view.head, typed_places);
+    let fingerprint = |submit: &adapter::Submit| crate::adapter::ordered_fingerprint(adapter, submit);
+    // A batch whose bounds need rows the judge has not read re-plans at the same view (SHARD-v2 R59): the block, then the parent,
+    // then every other block for a reclaim at one cut, each judged over the whole batch again, so a commit-time refusal is the
+    // serial one. A row this view cannot reach lies at another shard, whose writer the decision must take part in.
+    let folding = *principal == rtdb_typed::submit::SYSTEM_PRINCIPAL
+        && matches!(submit.system_move(), Some(rtdb_typed::submit::SystemOrigin::Fold { .. }));
+    let resolved = loop {
+        match SubmitJudge::judge_at_with_fences(&predecessor, visibility, *principal, submit, now, fingerprint, assign,
+            Some(Version(position)), adapter.work.as_ref(), || fence_gate.judge(view.meta(), &adapter.fences.claims)) {
+            Err(Refusal::ArmObservationsUnread(branch)) => {
+                if let Some(replays) = answer_replays { replays.require_arm(branch)?; }
+                predecessor.read_guards(adapter, submit.arm_observations(branch), assigned, answer_replays, BTreeSet::new())?;
+                predecessor.observed_arm = Some(branch);
+            }
+            Err(Refusal::BindingUnread { binding, carrier, branch }) =>
+                predecessor.read_unit_binding(&binding, &carrier, &binding_locator, position, assigned.ok_or_else(invalid_record)?,
+                    single_shard, binding_xact, submit.selected_ops(branch).ok_or_else(invalid_record)?, visibility)?,
+            Err(Refusal::BoundUnread { keys }) => {
+                if !predecessor.read_bound_rows(view, keys, folding)? {
+                    return Err(Anomaly::from_code(crate::errors::BOUND_ELSEWHERE, "A spend of an escrowed bound needs a row another shard holds"));
+                }
+            }
+            Err(Refusal::UniqueUnread(reads)) => {
+                let counts = all_read(reads.into_iter().map(|read| {
+                    let table = read.table.table_ref();
+                    let generation = view.meta().table(&table).ok_or_else(invalid_record)?.generation;
+                    let range = rtdb_fold_persisted::persisted::CountRange::OrderedPrefix {
+                        identity: read.projection, generation, prefix: read.prefix.clone(), at: read.time, sliced: read.sliced,
+                    };
+                    // The placed reader checks the Coverage owners tile the predecessor before adopting the count.
+                    let coverage = view.reads.coverage(&table, read.projection, generation);
+                    let count = view.reads.count(ReadKey::Count { table: table.clone(), range });
+                    if !coverage?.complete() {
+                        return Err(rtdb_fold_persisted::index::section_missing(&table));
+                    }
+                    Ok((read, count?))
+                }))?;
+                predecessor.unique_counts.extend(counts);
+            }
+            resolved => break resolved,
+        }
+    };
+    let resolution = match resolved {
+        Ok(resolution) => resolution,
+        Err(Refusal::BindingParked) => return Err(crate::errors::binding_replan()),
+        Err(Refusal::ProtectedRowUnreadable) => return Err(rtdb_value::labels::ProtectedRowUnreadable.into()),
+        Err(refusal) => {
+            let reservation_guard = match &refusal {
+                Refusal::AssertFailed { guard } => submit.all_guards().nth(*guard).cloned(),
+                _ => None,
+            };
+            let receipt = answer(&request.key, view.cut, Evidence::Unrecorded(refusal));
+            return Ok(Decision::Answer(Receipt { reservation_guard, ..receipt }));
+        }
+    };
+    let (tenancy_head, tenancy_at) = adapter.tenancy_predecessor.as_ref()
+        .map_or((view.head, view.cut.basis), |(head, at)| (head, *at));
+    if matches!(&resolution, Resolution::Validated { .. }) && !adapter.tenancy_claims.is_empty() {
+        tenancy_head.judge_tenancy_claims_at(tenancy_at, &adapter.tenancy_claims, std::iter::empty())
+            .map_err(crate::typed::tenancy::claim_refusal)?;
+    }
+    let mut batch = match resolution {
+        Resolution::Replay(_) => {
+            let stored = stored.ok_or_else(|| Anomaly::from_code(crate::errors::REPLAY, "A replayed submission has no stored receipt"))?;
+            return Ok(Decision::Answer(replay(&stored.receipt)));
+        }
+        Resolution::Validated { head, branch } if adapter.publication_settlement.is_none() && adapter.owner_settlements.is_none() => {
+            return Ok(Decision::Answer(answer(&request.key, view.cut, Evidence::Validated { head, branch, fences: None })));
+        }
+        Resolution::Validated { head, branch } => SubmitFrame::validated_publication(
+            head, Version(position), assigned.ok_or_else(invalid_record)?, now, adapter, branch,
+        )?,
+        Resolution::Append(batch) => {
+            let batch = batch.at_log_position(Version(position)).ok_or_else(||
+                Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "The adapter batch must follow the applied prefix"))?;
+            SubmitFrame::from_batch(batch).with_publication_manifest(adapter.publication_manifest)
+        }
+    };
+    let fence_edits = if let BatchOutcome::Writes { branch, .. } = batch.outcome() {
+        let selected = submit.selected_ops(*branch).ok_or_else(invalid_record)?;
+        let operations = super::super::fences::selected_fence_operations(selected);
+        let namespace = rtdb_typed::fence::FenceNamespace::of_principal(*principal);
+        let incarnation = view.meta().fence_incarnation();
+        super::super::fences::prepare_fence_edits(view.meta(), namespace, incarnation, operations,
+            adapter.fence_admission.as_ref(), Version(position))?
+    } else {
+        None
+    };
+    let fence_edits = if let Some((edits, folded)) = fence_edits {
+        if !folded.changed && submit.fence_only() && adapter.fences.claims.is_empty()
+            && adapter.publication_manifest.is_none()
+        {
+            let (committed, states) = super::super::fences::committed_fence_noop(&edits, committed_fence_head, Version(position))?;
+            let head = Head {
+                cut: LogCut { log: LogId::of(committed.basis.database), through: committed.basis.version() },
+                time: Some(committed.system_time),
+            };
+            return Ok(Decision::Answer(answer(&request.key, committed, Evidence::Validated {
+                head, branch: adapter::Branch::Primary, fences: Some(states),
+            })));
+        }
+        batch.set_fences(folded.states);
+        Some(edits)
+    } else {
+        None
+    };
+    let frame = batch.encode()?;
+    let evidence = SubmitFrame::decode(&frame)?.evidence(adapter::batch_digest(&frame));
+    // The tables the head places by their keys' places; a table this batch defines placed is placed from its define on.
+    let placed = |table: &TableRef| view.head.snapshot().placement(table).placed_by_key_place();
+    let cut = Cut { basis: Basis::new(view.cut.basis.database_id(), position), system_time: batch.time() };
+    let (outcome, Decided { metadata, effects }) = match batch.outcome() {
+        BatchOutcome::Writes { branch, writes, bindings, .. } => {
+            if request.reads_tenancy(view.head) {
+                let rows = writes.iter().filter_map(|write| match write {
+                    adapter::Write::Put { table, row } => Some((table.table_ref(), row.key())),
+                    adapter::Write::Delete { table, key, .. } | adapter::Write::Erase { table, key, .. } =>
+                        Some((table.table_ref(), key.clone())),
+                    _ => None,
+                }).collect::<Vec<_>>();
+                tenancy_head.judge_tenancy_claims_at(tenancy_at, &adapter.tenancy_claims,
+                    rows.iter().map(|(table, key)| (table, key.as_slice())))
+                    .map_err(crate::typed::tenancy::claim_refusal)?;
+            }
+            let mut then = Candidate::new(view, cut, None)?;
+            then.use_binding_verdicts(bindings);
+            let closed = closed_units(submit, *branch)?;
+            then.execute_adapter(&lower(writes, &closed, position, cut.system_time, &placed)?, &request.key, scoped_attempt)
+                .map_err(|error| {
+                    let resolved = error.erased_unit().is_some_and(|unit| {
+                        bindings.iter().any(|verdict| verdict.decision.unit().bytes() == unit)
+                    });
+                    match (resolved, binding_xact.is_some() || single_shard.is_some()) {
+                        (true, true) => {
+                            let digest = rtdb_value::unit_digest::UnitDigest::of(error.erased_unit().expect("checked above"));
+                            crate::errors::binding_closure(&digest.0)
+                        }
+                        (true, false) => crate::errors::binding_replan(),
+                        (false, _) => error,
+                    }
+                })?;
+            then.record_binding_premises(bindings, binding_xact.map(|xact| xact.coordinator).or(single_shard))?;
+            then.check_constraints(visibility)?;
+            let mut decided = then.into_decided();
+            // A hold is ordered by the decision of the owner of its source place at the grant (SHARD-v2 R33). An erase is a
+            // global record, which only home decides (V6'), so it holds exactly the copies lying at home's own places.
+            crate::typed::hold_places::require_owned_holds(
+                &decided.effects, view.meta().shard_placement(), Version(position),
+                &crate::typed::placer::Locator::new(view.head, typed_places), rtdb_format::log_record::shard::ShardId::HOME,
+            )?;
+            let selected = submit.selected_ops(*branch).ok_or_else(invalid_record)?;
+            let mut seating: Option<rtdb_fold_persisted::history::TenancyEdits> = None;
+            let namespace = rtdb_typed::fence::FenceNamespace::of_principal(*principal);
+            for edit in selected.iter().filter_map(|op| match op {
+                adapter::Mutation::SetTenancy(edit) => Some(edit),
+                _ => None,
+            }) {
+                use crate::typed::tenancy::seat_refusal;
+                edit.issued_under.ok_or_else(|| seat_refusal(rtdb_typed::tenancy::TenancyRefusal::LineageRequired))?;
+                let expected = adapter.fences.expected_incarnation
+                    .ok_or_else(|| seat_refusal(rtdb_typed::tenancy::TenancyRefusal::IncarnationRequired))?;
+                let current = adapter.fence_admission.as_ref().filter(|auth| auth.namespace == namespace
+                    && auth.incarnation == view.meta().fence_incarnation()).ok_or_else(|| {
+                        Anomaly::from_code(rtdb_typed::errors::FENCE_REGISTERS_UNAVAILABLE, "The tenancy edit needs the cell lineage register")
+                    })?;
+                let version = std::num::NonZeroU64::new(position).ok_or_else(invalid_record)?;
+                let edit = view.head.judge_set_tenancy(namespace, Some(expected), version, edit.clone(), &current.current_lineage)
+                    .map_err(seat_refusal)?;
+                if let Some(seating) = &mut seating {
+                    seating.join(edit).map_err(seat_refusal)?;
+                } else {
+                    seating = Some(edit);
+                }
+            }
+            decided.metadata.set_tenancy_edits(seating);
+            decided.metadata.set_globals(writes);
+            decided.metadata.set_generation_floors(rtdb_typed::generation_floor::GenerationFloors::of_arm(selected));
+            if let Some(edits) = fence_edits {
+                decided.metadata = decided.metadata.with_fence_edits(edits);
+            }
+            let digests = closed.iter().map(|unit| rtdb_value::unit_digest::UnitDigest::of(unit).0).collect();
+            decided.effects.extend(super::super::decide::router::erase_models(view, &digests, Version(position))?);
+            decided.metadata.set_edep_stamp(adapter.edep_stamp, &decided.effects);
+            if let Some(settlement) = &adapter.publication_settlement {
+                decided.metadata.settle_staging(settlement.clone());
+            }
+            (Outcome::Then, decided)
+        }
+        BatchOutcome::Refused(cause) => {
+            let effects = reclaim_effects(batch.reclaimed_bounds(), cut)?;
+            (Outcome::Refused { error: recorded_refusal(cause) }, Decided { effects, ..Decided::default() })
+        }
+    };
+    // A movement whose escrow rows span owners is replanned as an Xact.
+    // Definitions already fold globally and delete each owner's ended blocks there.
+    if let Some(own) = single_shard {
+        let defines = !metadata.defines().is_empty();
+        let moving = effects.iter().filter(|effect| {
+            !defines || crate::typed::bound_places::definition_delete(view.head, effect).is_none()
+        });
+        let elsewhere = crate::typed::bound_places::bound_shards(moving, view.head, own);
+        if let Some(shard) = elsewhere.first() {
+            let code = if defines && !crate::typed::spread::can_commit_global(submit) {
+                crate::errors::GLOBAL_MIXED
+            } else {
+                crate::errors::BOUND_ELSEWHERE
+            };
+            return Err(Anomaly::from_code(code, "A spend of an escrowed bound moves a row another shard holds")
+                .with_context("shard", shard.0.into()));
+        }
+    }
+    let receipt = Receipt {
+        key: request.key.clone(), basis: cut.basis, system_time: cut.system_time, outcome, replayed: false,
+        erasure: None, adapter: Some(evidence), reservation_guard: None, xact_opening: None, cancelled_deadlines: Vec::new(), not_after: None,
+    };
+    let commit_ts = commit_ts.unwrap_or_else(|| cut.system_time.max(view.meta().census_fold().moment_time()));
+    Ok(Decision::Append {
+        position,
+        tx: ResolvedTransact {
+            fingerprint: *batch.fingerprint(), receipt, metadata, effects, receipt_namespace: None, admitted_at: now, commit_ts,
+            request: Some(canonical_request),
+            adapter_frame: Some(frame), receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: single_shard, appended: None,
+        },
+        cut,
+    })
+}
+
+fn clock_refused() -> Anomaly {
+    Anomaly::from_code(crate::errors::CLOCK_REFUSED, "The submission's requested time cannot be assigned")
+}
+
+pub(super) fn recorded_refusal(cause: &Refusal) -> Anomaly {
+    match cause {
+        Refusal::Fence(cause) => cause.anomaly(),
+        cause if cause.bound_denial().is_some() => Anomaly::capacity_exceeded(),
+        _ => clock_refused(),
+    }
+}
+
+fn index_building() -> Anomaly {
+    Anomaly::from_code(crate::errors::INDEX_BUILDING, "A define names an index its table stages that is still being backfilled")
+}
