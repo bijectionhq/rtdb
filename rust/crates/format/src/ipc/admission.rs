@@ -134,8 +134,10 @@ impl<'a> StreamAdmission<'a> {
         let mut storage = 8192;
         let mut scratch = header_work;
         if let Some(schema) = message.header_as_schema() {
+            // This bound covers translation and the retained schema. Release the
+            // translation portion before admitting record and dictionary buffers.
             storage = stream_schema_bound(schema, header_work)?;
-            scratch = storage;
+            scratch = 0;
         }
         if let Some(batch) = stream_batch_header(message) {
             let workspace = codec_workspace(batch)?;
@@ -166,16 +168,17 @@ impl<'a> StreamAdmission<'a> {
 
     pub(super) fn decode(self, memory: &Arc<MemoryBudget>) -> Result<OwnedStream> {
         let inventory = allocation_mul(self.dictionaries, 256)?;
-        let bound = allocation_add(allocation_add(self.storage, self.scratch)?, inventory)?;
         let (frames, _frame_charge) = self.frames?;
-        let mut charge = memory.reserve(bound)?;
-        let grant = Arc::get_mut(&mut charge).expect("IPC stream owns its grant");
         let mut frames = frames.into_iter();
         let first = frames.next().ok_or_else(|| invalid("Arrow stream has no schema"))?;
         if !first.frame.body.is_empty() { return Err(invalid("Arrow schema has a body")); }
-        let mut schema_charge = grant.split_off(first.storage)?;
+        let mut schema_charge = memory.reserve(first.storage)?;
         let schema = decoded_schema::adapt(&Arc::new(decode_schema_message(first.frame.message)?))?;
         Arc::get_mut(&mut schema_charge).expect("IPC schema owns its grant").shrink_to(retained_stream_schema_bound(&schema)?)?;
+        let body_storage = self.storage - first.storage;
+        let bound = allocation_add(allocation_add(body_storage, self.scratch)?, inventory)?;
+        let mut charge = memory.reserve(bound)?;
+        let grant = Arc::get_mut(&mut charge).expect("IPC stream owns its grant");
         let dense_unions = schema.fields().iter().any(|field| contains_dense_union(field.data_type()));
         let mut dictionaries = StreamDictionaries::new();
         let mut pages = Vec::with_capacity(self.pages);
