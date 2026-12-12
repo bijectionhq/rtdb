@@ -1044,6 +1044,8 @@ entity OwnerCensusAppend {
 -- At a Place or merge, the receiving owner joins the giver's as-of stamp at the placement boundary before publishing Adopted.
 -- A read's owner contribution is the maximum of the retained values of its selected owners at the read cut.
 -- A pinned stream held only to establish the cut's clock contributes no stamp.
+-- Registry discovery observes an owner's register at the pinned cut joined with its admitted mask before opening that owner's posting section.
+-- Refusal carries the identity and observation of every registry owner examined by that point.
 -- The committed shares carry the stamp of the scoped erase, including the closure step at a holder with no surviving row.
 -- The scoped publication preserves the stamp in the ledger before the masking mark advances.
 -- Owner archive evidence includes the admitted mask's dependency and the owner's register as of its certified cut.

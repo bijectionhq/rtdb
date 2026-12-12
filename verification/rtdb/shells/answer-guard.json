@@ -158,8 +158,8 @@
     {
       "paths": ["rust/crates/adapter-server/src/protocol/verbs.rs"],
       "require": {
-        "a held answer enters the same positioned Changes witness index under its own authority": "(?s)proto::interest::Target::HeldAnswer\\(sealed\\) => \\{\\s*let \\(admission, witness\\) = port\\.admit_held_witness\\(&authority, sealed, None, positioned, reservation\\)\\.await\\?;\\s*\\(Target::Witnessed\\(witness\\), admission\\).*?interests\\.register_target\\(interest\\.id, target, admission, Some\\(charge\\)\\)",
-        "the recipe-backed wire arm carries both tokens to the same charged interest admission": "(?s)proto::interest::Target::HeldAnswerWithRecipe\\(answer\\) => \\{\\s*let \\(admission, witness\\) = port\\.admit_held_witness\\(\\s*&authority, &answer\\.handle, Some\\(&answer\\.answer_recipe\\), positioned, reservation,\\s*\\)\\.await\\?;\\s*\\(Target::Witnessed\\(witness\\), admission\\).*?interests\\.register_target\\(interest\\.id, target, admission, Some\\(charge\\)\\)"
+        "a held answer enters the same positioned Changes witness index under its own authority": "(?s)proto::interest::Target::HeldAnswer\\(sealed\\) => \\{\\s*let \\(admission, witness\\) = port\\.admit_held_witness\\(&authority, sealed, None, positioned, reservation, report\\)\\.await\\?;\\s*\\(Target::Witnessed\\(witness\\), admission\\).*?interests\\.register_target\\(interest\\.id, target, admission, Some\\(charge\\)\\)",
+        "the recipe-backed wire arm carries both tokens to the same charged interest admission": "(?s)proto::interest::Target::HeldAnswerWithRecipe\\(answer\\) => \\{\\s*let \\(admission, witness\\) = port\\.admit_held_witness\\(\\s*&authority, &answer\\.handle, Some\\(&answer\\.answer_recipe\\), positioned, reservation, report,\\s*\\)\\.await\\?;\\s*\\(Target::Witnessed\\(witness\\), admission\\).*?interests\\.register_target\\(interest\\.id, target, admission, Some\\(charge\\)\\)"
       }
     },
     {

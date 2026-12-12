@@ -49,7 +49,7 @@ use minimum::{minimum_answer, ordered_minimum};
 
 pub use primary::{RowRange, RowWindow, require_primary_ranges};
 pub(crate) use primary::{check_cursor as check_primary_cursor, primary_order};
-pub use work::{AccessPath, QueryWork, ReadRefusal, ReadReport, WorkClock};
+pub use work::{AccessPath, QueryWork, ReadEvidence, ReadRefusal, ReadReport, WorkClock};
 
 /// An operation of a typed read at one cut.
 #[derive(Clone, Debug, PartialEq, Eq)]

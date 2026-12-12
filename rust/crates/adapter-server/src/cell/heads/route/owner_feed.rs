@@ -358,32 +358,34 @@ impl ChangeFeedPort for OwnerFeedPort {
     }
 
     async fn admit_witness(
-        &self, _: &proto::InterestAuthority, _: &[u8],
+        &self, _: &proto::InterestAuthority, _: &[u8], _: &rtdb_typed::read::ReadReport,
     ) -> Reply<(Admission<Self::Authority>, WitnessEvidence<WitnessSelection, SummaryWitness>)> {
         Err(invalid_owner_feed())
     }
 
     async fn admit_indexed_selection(
         &self, _: &proto::InterestAuthority, _: IndexedSelection, _: u64, _: bool, _: &mut rtdb_budget::memory::MemoryReservation,
+        _: &rtdb_typed::read::ReadReport,
     ) -> Reply<(Admission<Self::Authority>, WitnessInterest)> {
         Err(invalid_owner_feed())
     }
 
     async fn admit_held_witness(
         &self, _: &proto::InterestAuthority, _: &[u8], _: Option<&[u8]>, _: bool, _: &mut rtdb_budget::memory::MemoryReservation,
+        _: &rtdb_typed::read::ReadReport,
     ) -> Reply<(Admission<Self::Authority>, WitnessInterest)> {
         Err(invalid_owner_feed())
     }
 
     async fn renew_witness(
-        &self, _: &proto::InterestAuthority, _: &WitnessEvidence<WitnessSelection, SummaryWitness>,
+        &self, _: &proto::InterestAuthority, _: &WitnessEvidence<WitnessSelection, SummaryWitness>, _: &rtdb_typed::read::ReadReport,
     ) -> Reply<Admission<Self::Authority>> {
         Err(invalid_owner_feed())
     }
 
     async fn page(&self, read: FeedRead<'_, Self::Authority>) -> Reply<FeedPage> {
         let lapsed = self.lapsed(read.interests).await;
-        if !lapsed.is_empty() { return Ok(FeedPage::Lapsed(lapsed)); }
+        if !lapsed.is_empty() { return Ok(FeedPage::lapsed(lapsed)); }
         let snapshot = self.capture(read.after).await?;
         if snapshot.archive.home().shard_placement().mark_fold_state().placed_from() > 0
             && let Some(home) = self.heads.owner_feed_home.get()
@@ -395,7 +397,7 @@ impl ChangeFeedPort for OwnerFeedPort {
         }
         let page = self.read_page(read, &snapshot).await;
         let lapsed = self.lapsed(read.interests).await;
-        if !lapsed.is_empty() { return Ok(FeedPage::Lapsed(lapsed)); }
+        if !lapsed.is_empty() { return Ok(FeedPage::lapsed(lapsed)); }
         snapshot.archive.check_family_closure().await.map_err(|error| refusal(&error))?;
         self.check_snapshot(read.after, &snapshot.seat).await?;
         page

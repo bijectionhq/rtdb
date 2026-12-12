@@ -5,7 +5,7 @@
         "rust/proto/rtdb.data.v1.proto"
       ],
       "require": {
-        "R103 the census and typed refusal declare their dependency with presence": "(?s)message PlaceCensusReply \\{.*?optional uint64 edep_max = 6;\\s*\\}.*?message Refusal \\{.*?optional uint64 edep_max = 134;\\s*\\}"
+        "R103 the census and typed refusal declare their dependency with presence": "(?s)message PlaceCensusReply \\{.*?optional uint64 edep_max = 6;\\s*\\}.*?message Refusal \\{.*?optional uint64 edep_max = 134;.*?message RegistryOwnerEvidence \\{\\s*uint32 owner = 1;\\s*uint64 edep = 2;\\s*\\}\\s*repeated RegistryOwnerEvidence registry_owners = 135;\\s*\\}"
       }
     },
     {
@@ -22,7 +22,7 @@
       ],
       "require": {
         "R103 both live refusal exits carry examined evidence": "(?s)let mut responses = match started \\{.*?yield reply\\(Outcome::Refusal\\(read_refusal_with_work\\(Verb::Read, reason, &work\\)\\)\\);.*?let page = match response \\{.*?yield reply\\(Outcome::Refusal\\(read_refusal_with_work\\(Verb::Read, reason, &work\\)\\)\\);",
-        "R103 sealed and live refusals encode the same report maximum": "(?s)Outcome::Refusal\\(read_refusal_with_work\\(Verb::SealedRead, reason, &work\\)\\).*?fn read_refusal_with_work\\(.*?refusal\\.edep_max = Some\\(work\\.edep_max\\(\\)\\);"
+        "R103 sealed and live refusals encode the same report maximum": "(?s)Outcome::Refusal\\(read_refusal_with_work\\(Verb::SealedRead, reason, &work\\)\\).*?fn read_refusal_with_work\\(.*?attach_read_evidence\\(&mut refusal, work\\.evidence\\(\\)\\);"
       }
     },
     {
@@ -38,7 +38,7 @@
         "rust/crates/adapter-server/src/data/service.rs"
       ],
       "require": {
-        "R103 census status and page carry the admitted maximum": "(?s)self\\.place_census_with_report\\(request, &report\\)\\.await\\.map_err\\(\\|error\\| read_status\\(error, report\\.edep_max\\(\\)\\)\\).*?let \\(ObservedPage \\{ page, edep_max \\}, delivery\\).*?Response::new\\(proto::PlaceCensusReply \\{.*?edep_max: Some\\(edep_max\\),",
+        "R103 census status and page carry the admitted maximum": "(?s)self\\.place_census_with_report\\(request, &report\\)\\.await\\.map_err\\(\\|error\\| read_status\\(error, &report\\)\\).*?let \\(ObservedPage \\{ page, edep_max \\}, delivery\\).*?Response::new\\(proto::PlaceCensusReply \\{.*?edep_max: Some\\(edep_max\\),",
         "R103 a relayed point read requires and carries its peer maximum": "(?s)let edep_max = match &reply\\.outcome \\{\\s*Some\\(proto::read_reply::Outcome::Page\\(page\\)\\) => page\\.edep_max,\\s*Some\\(proto::read_reply::Outcome::Refusal\\(refusal\\)\\) => refusal\\.edep_max,\\s*None => None,\\s*\\}\\.ok_or_else.*?report\\.observe_edep\\(edep_max\\);.*?yield reply;"
       }
     },

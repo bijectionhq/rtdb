@@ -350,6 +350,7 @@ fn decode_status_refusal_rejects_missing_or_unspecified_refusals() {
         effect: Effect::Unspecified.into(),
         work: Vec::new(),
         edep_max: None,
+        registry_owners: Vec::new(),
     };
     let bad_effect = Status::with_details_and_metadata(
         Code::InvalidArgument,
@@ -366,6 +367,7 @@ fn decode_status_refusal_rejects_missing_or_unspecified_refusals() {
         effect: Effect::NotApplied.into(),
         work: Vec::new(),
         edep_max: None,
+        registry_owners: Vec::new(),
     };
     let no_reason = Status::with_details_and_metadata(
         Code::InvalidArgument,
@@ -767,8 +769,19 @@ fn adapter_server_production_code_constructs_status_and_refusal_only_through_pro
 fn read_status_preserves_and_joins_refusal_evidence() {
     let status = status_from_refusal(Refusal::new(Reason::Withheld(Empty {}), RefusalEffect::NotApplied), "withheld");
     let refused = |status| decode_status_refusal(&status).unwrap();
-    assert_eq!(refused(read_status(status.clone(), 0)).edep_max, Some(0));
-    let peer = read_status(status, 41);
-    assert_eq!(refused(read_status(peer.clone(), 7)).edep_max, Some(41));
-    assert_eq!(refused(read_status(peer, 90)).edep_max, Some(90));
+    assert_eq!(refused(read_status(status.clone(), &ReadReport::default())).edep_max, Some(0));
+    let remote = ReadReport::default();
+    remote.observe_registry_owner(2, 41);
+    let peer = read_status(status, &remote);
+    let local = ReadReport::default();
+    local.observe_registry_owner(2, 7);
+    local.observe_registry_owner(3, 0);
+    let reply = refused(read_status(peer.clone(), &local));
+    assert_eq!(reply.edep_max, Some(41));
+    assert_eq!(reply.registry_owners, [
+        crate::protocol::proto::refusal::RegistryOwnerEvidence { owner: 2, edep: 41 },
+        crate::protocol::proto::refusal::RegistryOwnerEvidence { owner: 3, edep: 0 },
+    ]);
+    local.observe_edep(90);
+    assert_eq!(refused(read_status(peer, &local)).edep_max, Some(90));
 }

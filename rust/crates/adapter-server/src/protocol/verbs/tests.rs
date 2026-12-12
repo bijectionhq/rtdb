@@ -1252,7 +1252,7 @@ impl verbs::ChangeFeedPort for FeedBackend {
     }
 
     async fn admit_witness(
-        &self, _: &proto::InterestAuthority, _: &[u8],
+        &self, _: &proto::InterestAuthority, _: &[u8], _: &ReadReport,
     ) -> Outcome<(Admission<Vec<u8>>, rtdb_index::witness::WitnessEvidence<WitnessSelection, SummaryWitness>)> {
         Err(proto::refusal::Reason::InvalidReadWitness(proto::Empty {}))
     }
@@ -1268,20 +1268,20 @@ impl verbs::ChangeFeedPort for FeedBackend {
     }
 
     async fn admit_held_witness(
-        &self, _: &proto::InterestAuthority, _: &[u8], _: Option<&[u8]>, _: bool, _: &mut rtdb_budget::memory::MemoryReservation,
+        &self, _: &proto::InterestAuthority, _: &[u8], _: Option<&[u8]>, _: bool, _: &mut rtdb_budget::memory::MemoryReservation, _: &ReadReport,
     ) -> Outcome<(Admission<Vec<u8>>, WitnessInterest)> {
         Err(proto::refusal::Reason::InvalidReadWitness(proto::Empty {}))
     }
 
     async fn admit_indexed_selection(
         &self, _: &proto::InterestAuthority, _: rtdb_typed::interest::IndexedSelection, _: u64, _: bool,
-        _: &mut rtdb_budget::memory::MemoryReservation,
+        _: &mut rtdb_budget::memory::MemoryReservation, _: &ReadReport,
     ) -> Outcome<(Admission<Vec<u8>>, WitnessInterest)> {
         Err(proto::refusal::Reason::InvalidReadWitness(proto::Empty {}))
     }
 
     async fn renew_witness(
-        &self, _: &proto::InterestAuthority, _: &rtdb_index::witness::WitnessEvidence<WitnessSelection, SummaryWitness>,
+        &self, _: &proto::InterestAuthority, _: &rtdb_index::witness::WitnessEvidence<WitnessSelection, SummaryWitness>, _: &ReadReport,
     ) -> Outcome<Admission<Vec<u8>>> {
         Err(proto::refusal::Reason::InvalidReadWitness(proto::Empty {}))
     }
@@ -1292,7 +1292,7 @@ impl verbs::ChangeFeedPort for FeedBackend {
             .map(|(id, _)| (id, proto::refusal::Reason::Forbidden(proto::Empty {})))
             .collect::<Vec<_>>();
         if !lapsed.is_empty() {
-            return Ok(verbs::FeedPage::Lapsed(lapsed));
+            return Ok(verbs::FeedPage::lapsed(lapsed));
         }
         self.reads.lock().unwrap().push((read.after, read.interests.len()));
         if let Some(reason) = self.refused.clone() {

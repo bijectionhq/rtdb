@@ -4852,6 +4852,15 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: SHARD-v2 §3 and §4 X10, R103 CO-EDEP and CO-CARRY, `owner-edep` and `placed-feed-edep`.
 - mutation-controls: include a future tenure, keep only the first owner, drop the carried tenure, or omit a selected owner's admitted mask.
 
+### R103 registry discovery refusal evidence
+
+- status: todo
+- files: `rust/crates/shard/src/owner/reads/pinned.rs`, `rust/crates/typed/src/read/work.rs`, `rust/crates/adapter-server/src/protocol/{status,verbs}.rs`, `spec/{read,shard}.allium`.
+- obligation: Each registry section open is preceded by an observation of that owner's retained register at the pinned cut joined with its admitted mask.
+  Every refusal propagates the examined registry owner identities and dependencies and their join into the read's maximum, including a refusal that stops the section open itself.
+- maps-to: SHARD-v2 §3, ix-placeset, R103 CO-EDEP, `registry-discovery-edep`.
+- mutation-controls: refuse without edep, supply a different owner identity, or drop the admitted mask.
+
 ### R87 X.26 replay of a pending fence
 
 - status: todo

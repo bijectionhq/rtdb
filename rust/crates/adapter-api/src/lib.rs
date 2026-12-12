@@ -33,6 +33,7 @@ pub mod data {
                     effect: refusal::Effect::from(effect).into(),
                     work: Vec::new(),
                     edep_max: None,
+                    registry_owners: Vec::new(),
                 }
             }
 
@@ -44,6 +45,7 @@ pub mod data {
                     effect: refusal::Effect::NotApplied.into(),
                     work: Vec::new(),
                     edep_max: None,
+                    registry_owners: Vec::new(),
                 }
             }
         }

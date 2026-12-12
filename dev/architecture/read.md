@@ -209,6 +209,8 @@ Null, empty, oversized and out-of-family destinations admit no member.
 Distinct admitted destinations across all selectors form the place set before data matching, ranking, aggregation or pagination.
 The reader opens the membership section at the data cut and applies the same reader scope independently to the membership table.
 For a placed read, owner discovery applies that registry scope at each discovery owner's admitted head before a grant nominates a destination owner, on the request route and the witness routes alike.
+Before opening a registry owner's posting section, discovery records that owner's identity and the maximum of its register at the pinned cut and its admitted mask.
+The refusal carries these per-owner observations alongside the read's existing `edep_max`, including when the section open itself refuses.
 For a bitemporal membership table, the reader selects the explicit valid instant or window, defaulting to the admitted cut's instant.
 The membership table can express validity with its valid timeline and requires a definition without row expiry.
 An index-served answer binds each selector's membership section, generation, ordered interval, destination column and fixed valid window alongside its data dependency.

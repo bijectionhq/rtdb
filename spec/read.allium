@@ -309,6 +309,8 @@ entity TypedRead {
     -- The membership table's reader scope applies independently of the data table's scope.
     -- For a placed read, the registry and its nominated data owners are held at the admitted frame position and line time.
     -- Owner discovery admits the registry rows under the reader's registry scope at each discovery owner's admitted head before any grant nominates a destination, so a hidden grant opens no owner.
+    -- R103 discovery records each registry owner's identity and admitted dependency before opening its posting section.
+    -- A refusal returns the examined registry owners and their dependencies, including the owner whose section refused, and joins them into its edep_max.
     -- An empty result still holds the registry owners until answer projection.
     -- Each owner contributes signed sections and row versions only for the cells it owns at the frame.
     -- The operand names a Binary or Id column in the ordered index whose value names a logical place in the family.

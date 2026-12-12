@@ -7,7 +7,7 @@
       "require": {
         "the membership group's owners are pinned first and held while the data owners are discovered (SHARD-v2 R43)": "let discovery = self\\.pin_cut\\(&group, at\\)\\.await\\?;",
         "the data owners are discovered from the members the group names at the cut, through the pinned membership iterator over its admitted sections and the cut's line time (SHARD-v2 R43)": "for member in membership\\.members_at\\(&visible, time\\) \\{\\s*shards\\.extend\\(owners_of\\(data, &member\\)\\?\\);",
-        "the request-time route and the witness's route are one function, differing only in where a place's owners are taken from": "self\\.pin_cut_for_membership\\(\\s*source, &predicate\\.table\\.table_ref\\(\\), &predicate\\.places, witness\\.footprint\\(\\)\\.membership\\(\\), locate, registry, since\\.0, at,\\s*\\)\\.await",
+        "the request-time route and the witness's route are one function, differing only in where a place's owners are taken from": "self\\.pin_cut_for_membership\\(\\s*source, &predicate\\.table\\.table_ref\\(\\), &predicate\\.places, witness\\.footprint\\(\\)\\.membership\\(\\), locate, registry, since\\.0, at, report,\\s*\\)\\.await",
         "a place's owners are every shard that owned it from the witness's cut to the pinned one, movement and failover alike": "self\\.placement\\.owners_between\\(locate\\(table, name\\), since\\.min\\(at\\)\\.0, at\\.0\\)",
         "the membership owner is in the one cut even where no data owner is": "shards\\.extend\\(group\\);\\s*let cut = self\\.pin_cut\\(&shards, at\\)\\.await\\?;",
         "both phases take one line time, checked and never assumed": "if time != cut\\.time\\(source\\)\\.await\\? \\{",

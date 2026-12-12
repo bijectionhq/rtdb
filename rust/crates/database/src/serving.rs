@@ -130,7 +130,7 @@ impl PlacedWitnessCut {
     async fn pin_membership_union(
         &self, witness: &rtdb_index::witness::WitnessEvidence<WitnessSelection, SummaryWitness>,
         locate: &(dyn Fn(&TableRef, &[u8]) -> rtdb_value::id::Place + Sync), registry: &mut dyn rtdb_shard::RegistryAdmission,
-        cut: Cut,
+        cut: Cut, report: &rtdb_typed::read::ReadReport,
     ) -> Result<rtdb_shard::PinnedCut> {
         let at = cut.basis.version();
         let since = witness.cut().basis.position().min(at.0);
@@ -142,7 +142,7 @@ impl PlacedWitnessCut {
         let mut discovery = vec![registry_pin];
         for membership in witness.footprint().memberships() {
             let pin = self.reads.pin_cut_for_membership(
-                &self.source, &data, &witness.selection().places, Some(membership), locate, &mut *registry, since, at,
+                &self.source, &data, &witness.selection().places, Some(membership), locate, &mut *registry, since, at, report,
             ).await?;
             if pin.time(&self.source).await? != cut.system_time { return Err(missing_witness_owner()); }
             owners.extend(pin.shards());
@@ -252,7 +252,7 @@ impl PlacedDatabase {
     /// Captures the scoped registry dependencies of an indexed Changes selection at its complete basis.
     pub async fn adapter_indexed_interest(
         &self, selection: rtdb_typed::interest::IndexedSelection, at: u64, positioned: bool, now: Timestamp,
-        scope: &ReaderScope, cancellation: &CancellationToken,
+        scope: &ReaderScope, cancellation: &CancellationToken, report: &rtdb_typed::read::ReadReport,
     ) -> Result<rtdb_typed::interest::WitnessInterest> {
         self.serve(async {
             cancellation.run_until_cancelled(async {
@@ -266,7 +266,7 @@ impl PlacedDatabase {
                         let owners = if head.shard_placement().is_absent() { None }
                             else { self.handle.shard_reads_under(admission).await? };
                         crate::feeds::capture_indexed_interest(&head, &storage, cut, scope,
-                            owners.as_ref().map(|reads| (reads, admission)), selection, positioned, now).await
+                            owners.as_ref().map(|reads| (reads, admission)), selection, positioned, now, report).await
                     }).await?;
                 let _grant = delivery.grant().await?;
                 Ok(interest)
@@ -1145,7 +1145,7 @@ impl PlacedDatabase {
 
     pub async fn adapter_live_witness(
         &self, observed: &AdapterWitnessHead, witness: &rtdb_index::witness::WitnessEvidence<WitnessSelection, SummaryWitness>,
-        scope: &rtdb_value::labels::ReaderScope, now: Timestamp,
+        scope: &rtdb_value::labels::ReaderScope, now: Timestamp, report: &rtdb_typed::read::ReadReport,
     ) -> Result<(rtdb_tx::transact::LiveWitness, Option<u64>)> {
         self.serve(async {
             let head = &observed.head;
@@ -1165,15 +1165,13 @@ impl PlacedDatabase {
             // The registry's reader scope applies while the witness's members are discovered (ix-placeset).
             let mut budget = self.storage.read_budget()?;
             let definitions = crate::feeds::registry_definitions(head, &self.storage, observed.cut, &mut budget).await?;
-            let report = rtdb_typed::read::ReadReport::default();
             let mut registry = crate::feeds::ScopedRegistry {
                 storage: &self.storage, scope, definitions: &definitions, cut: observed.cut, budget: &mut budget,
-                report: &report,
             };
             let pin = if witness.selection().families.is_empty() && witness.footprint().memberships().nth(1).is_some() {
-                placed.pin_membership_union(witness, &locate, &mut registry, observed.cut).await?
+                placed.pin_membership_union(witness, &locate, &mut registry, observed.cut, report).await?
             } else {
-                placed.reads.pin_cut_for_witness(&placed.source, witness, &locate, &mut registry, observed.cut.basis.version()).await?
+                placed.reads.pin_cut_for_witness(&placed.source, witness, &locate, &mut registry, observed.cut.basis.version(), report).await?
             };
             if pin.time(&placed.source).await? != observed.cut.system_time {
                 return Err(missing_witness_owner());

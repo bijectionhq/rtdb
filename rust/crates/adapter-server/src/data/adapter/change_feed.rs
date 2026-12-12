@@ -2,8 +2,10 @@
 
 use super::*;
 use rtdb_adapter_api::typed::changes::keyed::KeyedRows;
+use crate::protocol::verbs::changes_read_refusal;
 use rtdb_typed::{
     changes::{KeySelector, WriterChangeCursor, lanes::{Lane, LanePartition}},
+    read::ReadReport,
     submit::reaction::ReactionAddress,
 };
 
@@ -116,9 +118,9 @@ impl FeedPort {
     /// snapshot it answers from; the interests whose scope failed either check lapse in place of the page.
     pub(crate) async fn change_page(&self, request: FeedRead<'_, ReadCall>) -> Outcome<FeedPage> {
         let lapsed = interests_lapsed(request.interests, None).await;
-        if !lapsed.is_empty() { return Ok(FeedPage::Lapsed(lapsed)); }
+        if !lapsed.is_empty() { return Ok(FeedPage::lapsed(lapsed)); }
         let lapsed = self.keyed_lapsed(request.interests).await;
-        if !lapsed.is_empty() { return Ok(FeedPage::Lapsed(lapsed)); }
+        if !lapsed.is_empty() { return Ok(FeedPage::lapsed(lapsed)); }
         self.require_feed_family().await?;
         self.require_history_pin(request.after).await?;
         let attachment = self.opened.attachment();
@@ -129,12 +131,12 @@ impl FeedPort {
         };
         let page = self.opened.poll_changes(request, head.as_ref()).await;
         let lapsed = self.keyed_lapsed(request.interests).await;
-        if !lapsed.is_empty() { return Ok(FeedPage::Lapsed(lapsed)); }
+        if !lapsed.is_empty() { return Ok(FeedPage::lapsed(lapsed)); }
         let witness_head = head.as_ref().filter(|_| matches!(&page, Ok(RowChangeResponse::Page(_))));
         let (advances, invalid) = self.witness_advances(request.interests, witness_head).await;
         let snapshot = self.opened.monotonic.now();
         let lapsed = interests_lapsed(request.interests, Some(snapshot)).await;
-        if !lapsed.is_empty() { return Ok(FeedPage::Lapsed(lapsed)); }
+        if !lapsed.is_empty() { return Ok(FeedPage::lapsed(lapsed)); }
         if !invalid.is_empty() { return Ok(FeedPage::Lapsed(invalid)); }
         self.require_feed_family().await?;
         self.require_history_pin(request.after).await?;
@@ -160,7 +162,7 @@ impl FeedPort {
     async fn witness_advances(
         &self, interests: &InterestIndex<ReadCall>,
         head: Option<&rtdb_database::serving::AdapterWitnessHead>,
-    ) -> (WitnessAdvances, Vec<(InterestId, Reason)>) {
+    ) -> (WitnessAdvances, Vec<(InterestId, proto::Refusal)>) {
         let mut advances = WitnessAdvances::default();
         let mut invalid = Vec::new();
         if let Some(head) = head {
@@ -173,7 +175,8 @@ impl FeedPort {
             };
             let now = Timestamp(self.opened.wall.now().as_micros()).max(cut.system_time);
             for (id, witness, scope) in interests.witnesses() {
-                match self.opened.attachment().adapter_live_witness(head, witness, scope, now).await {
+                let report = ReadReport::default();
+                match self.opened.attachment().adapter_live_witness(head, witness, scope, now, &report).await {
                     Ok((LiveWitness::Invalidated, edep_max)) => advances.invalidated.push(proto::WitnessInvalidated {
                         id, observed: Some(reported_cut.clone()), edep_max,
                     }),
@@ -181,7 +184,7 @@ impl FeedPort {
                         advances.next_expiry = advances.next_expiry.into_iter()
                             .chain(expiry.map(|expiry| WallTime::from_micros(expiry.0))).min();
                     }
-                    Err(error) => invalid.push((id, refusal_of(&error))),
+                    Err(error) => invalid.push((id, changes_read_refusal(refusal_of(&error), &report))),
                 }
             }
         }
@@ -311,7 +314,7 @@ impl ChangeFeedPort for FeedPort {
     }
 
     async fn admit_witness(
-        &self, authority: &proto::InterestAuthority, sealed: &[u8],
+        &self, authority: &proto::InterestAuthority, sealed: &[u8], report: &ReadReport,
     ) -> Outcome<(Admission<ReadCall>, WitnessEvidence<WitnessSelection, SummaryWitness>)> {
         let admission = self.admit_authority(authority).await?;
         let attachment = self.opened.attachment();
@@ -323,7 +326,7 @@ impl ChangeFeedPort for FeedPort {
         admission.authority.admit_every_place(
             witness.selection().places.is_empty() && witness.selection().families.is_empty(),
         )?;
-        attachment.adapter_live_witness(&head, &witness, &admission.scope, now).await
+        attachment.adapter_live_witness(&head, &witness, &admission.scope, now, report).await
             .map_err(|error| refusal_of(&error))?;
         admission.authority.interest_scope_after_snapshot(self.opened.monotonic.now()).await?;
         Ok((admission, witness))
@@ -331,7 +334,7 @@ impl ChangeFeedPort for FeedPort {
 
     async fn admit_held_witness(
         &self, authority: &proto::InterestAuthority, sealed: &[u8], recipe: Option<&[u8]>, positioned: bool,
-        charge: &mut rtdb_budget::memory::MemoryReservation,
+        charge: &mut rtdb_budget::memory::MemoryReservation, report: &ReadReport,
     ) -> Outcome<(Admission<ReadCall>, WitnessInterest)> {
         let admission = self.admit_authority(authority).await?;
         let attachment = self.opened.attachment();
@@ -346,7 +349,7 @@ impl ChangeFeedPort for FeedPort {
                 refusal_of(&error)
             }
         })?;
-        attachment.adapter_live_witness(&head, &witness, &admission.scope, now).await
+        attachment.adapter_live_witness(&head, &witness, &admission.scope, now, report).await
             .map_err(|error| refusal_of(&error))?;
         admission.authority.interest_scope_after_snapshot(self.opened.monotonic.now()).await?;
         Ok((admission, WitnessInterest::new(witness, filter, positioned)))
@@ -354,18 +357,18 @@ impl ChangeFeedPort for FeedPort {
 
     async fn admit_indexed_selection(
         &self, authority: &proto::InterestAuthority, selection: IndexedSelection, basis: u64, positioned: bool,
-        charge: &mut rtdb_budget::memory::MemoryReservation,
+        charge: &mut rtdb_budget::memory::MemoryReservation, report: &ReadReport,
     ) -> Outcome<(Admission<ReadCall>, WitnessInterest)> {
         let admission = self.admit_authority(authority).await?;
         let attachment = self.opened.attachment();
         let now = Timestamp(self.opened.wall.now().as_micros());
-        let interest = attachment.adapter_indexed_interest(selection, basis, positioned, now, &admission.scope, &self.opened.cancellation)
+        let interest = attachment.adapter_indexed_interest(selection, basis, positioned, now, &admission.scope, &self.opened.cancellation, report)
             .await.map_err(|error| refusal_of(&error))?;
         let captured = interest.captured_bytes().map_err(|error| refusal_of(&error))?;
         charge.grow_to(charge.bytes().saturating_add(captured.saturating_mul(4)))
             .map_err(|_| crate::protocol::verbs::change_feed_bytes_refusal())?;
         let head = attachment.adapter_witness_head().await.map_err(|error| refusal_of(&error))?;
-        attachment.adapter_live_witness(&head, &interest.evidence, &admission.scope, now).await
+        attachment.adapter_live_witness(&head, &interest.evidence, &admission.scope, now, report).await
             .map_err(|error| refusal_of(&error))?;
         admission.authority.interest_scope_after_snapshot(self.opened.monotonic.now()).await?;
         Ok((admission, interest))
@@ -373,6 +376,7 @@ impl ChangeFeedPort for FeedPort {
 
     async fn renew_witness(
         &self, authority: &proto::InterestAuthority, witness: &WitnessEvidence<WitnessSelection, SummaryWitness>,
+        report: &ReadReport,
     ) -> Outcome<Admission<ReadCall>> {
         let admission = self.admit_authority(authority).await?;
         admission.authority.admit_every_place(
@@ -381,7 +385,7 @@ impl ChangeFeedPort for FeedPort {
         let attachment = self.opened.attachment();
         let head = attachment.adapter_witness_head().await.map_err(|error| refusal_of(&error))?;
         let now = Timestamp(self.opened.wall.now().as_micros());
-        attachment.adapter_live_witness(&head, witness, &admission.scope, now).await
+        attachment.adapter_live_witness(&head, witness, &admission.scope, now, report).await
             .map_err(|error| refusal_of(&error))?;
         admission.authority.interest_scope_after_snapshot(self.opened.monotonic.now()).await?;
         Ok(admission)

@@ -821,7 +821,7 @@ async fn a_witness_is_judged_on_a_cut_holding_every_owner_of_its_places_and_one_
     let source = SectionSource::new(buffers_of(&database), MemoryBudget::new(1 << 24));
     let reads = reads_of(&database, [home.reader(), one.reader()]);
 
-    let pinned = reads.pin_cut_for_witness(&source, &witness, &ranked_places, &mut EveryRow, minted).await.unwrap();
+    let pinned = reads.pin_cut_for_witness(&source, &witness, &ranked_places, &mut EveryRow, minted, &Default::default()).await.unwrap();
     assert_eq!(pinned.shards().collect::<Vec<_>>(), [ShardId::HOME, ShardId(1)], "the witness's places hold both owners on the one cut");
     assert!(reads.live_witness(&pinned, &source, &witness, &ReaderScope::Unrestricted, &ranked_places).await.is_ok());
 
@@ -993,6 +993,35 @@ fn member_places(table: &TableRef, name: &[u8]) -> Place {
 }
 
 #[tokio::test]
+async fn a_discovery_section_refusal_keeps_the_examined_owners_edep() {
+    use rtdb_fold_persisted::history::EdepStamp;
+    use rtdb_typed::read::ReadReport;
+
+    let database = Database::new();
+    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+    let mut home = database.writer(ShardId::HOME, HOME_EPOCH.0).await;
+    let at = write_parts(&mut home).await;
+    let head = home.head().clone();
+    let meta = head.meta.with_edep_stamp(EdepStamp(41)).unwrap();
+    home.rebase(head.with_meta(std::sync::Arc::new(meta))).unwrap();
+    let mut one = database.writer(ShardId(1), 1).await;
+    one.catch_up().await.unwrap();
+    let reads = reads_of(&database, [home.reader(), one.reader()]);
+    let source = SectionSource::new(buffers_of(&database), MemoryBudget::new(0));
+    let membership = parts_membership(&home);
+    let report = ReadReport::default();
+
+    let error = reads.pin_cut_for_membership(
+        &source, &parts_table().table_ref(), &BTreeSet::from([b"b".to_vec()]), Some(&membership),
+        &member_places, &mut EveryRow, at.0, at, &report,
+    ).await.unwrap_err();
+    let refusal = report.refusal(error);
+    assert_eq!(refusal.reason.code, rtdb_budget::errors::MEMORY_BUDGET_EXCEEDED);
+    assert_eq!(refusal.edep_max, 41);
+    assert_eq!(refusal.registry_owners, std::collections::BTreeMap::from([(ShardId::HOME.0, 41)]));
+}
+
+#[tokio::test]
 async fn a_family_and_a_membership_group_share_one_witness_cut() {
     use rtdb_index::witness::{DerivedFootprint, WitnessEvidence};
     use rtdb_typed::filter::{ValidSelect, WitnessSelection};
@@ -1015,7 +1044,7 @@ async fn a_family_and_a_membership_group_share_one_witness_cut() {
     let source = SectionSource::new(buffers_of(&database), MemoryBudget::new(1 << 24));
     let reads = reads_of(&database, [home.reader(), one.reader()]);
 
-    let pin = reads.pin_cut_for_witness(&source, &witness, &member_places, &mut EveryRow, at).await.unwrap();
+    let pin = reads.pin_cut_for_witness(&source, &witness, &member_places, &mut EveryRow, at, &Default::default()).await.unwrap();
     assert_eq!(pin.version(), at);
     assert_eq!(pin.time(&source).await.unwrap(), cut.system_time);
     assert_eq!(pin.shards().collect::<Vec<_>>(), [ShardId::HOME, ShardId(1)]);
@@ -1037,13 +1066,13 @@ async fn a_pinned_membership_cut_holds_the_group_owner_and_the_owners_of_the_mem
     let membership = parts_membership(&home);
 
     // The request-time route: the owners of a place are taken from the frame cut itself (`since == at`).
-    let cut = reads.pin_cut_for_membership(&source, &data, &BTreeSet::from([b"home".to_vec()]), Some(&membership), &member_places, &mut EveryRow, at.0, at).await.unwrap();
+    let cut = reads.pin_cut_for_membership(&source, &data, &BTreeSet::from([b"home".to_vec()]), Some(&membership), &member_places, &mut EveryRow, at.0, at, &Default::default()).await.unwrap();
     assert_eq!(cut.shards().collect::<Vec<_>>(), [ShardId::HOME, ShardId(1)],
         "the member b that the group names has shard 1 as its data owner, though the named places are home's alone");
 
     // No member in the selected range: the group's owner alone, which an empty result still holds.
     let empty = rtdb_index::witness::MembershipRange { range: rtdb_value::index_key::prefix_range(rtdb_value::index_key::ordered_place(b"nowhere")), ..membership };
-    let held = reads.pin_cut_for_membership(&source, &data, &BTreeSet::from([b"home".to_vec()]), Some(&empty), &member_places, &mut EveryRow, at.0, at).await.unwrap();
+    let held = reads.pin_cut_for_membership(&source, &data, &BTreeSet::from([b"home".to_vec()]), Some(&empty), &member_places, &mut EveryRow, at.0, at, &Default::default()).await.unwrap();
     assert_eq!(held.shards().collect::<Vec<_>>(), [ShardId::HOME], "an empty member set still holds the membership owner");
     assert_eq!(held.time(&source).await.unwrap(), cut.time(&source).await.unwrap(), "both cuts take the one line time");
 }
@@ -1068,15 +1097,15 @@ async fn an_indexed_selector_without_places_opens_only_the_owners_its_membership
     let membership = parts_membership(&home);
     let no_places = BTreeSet::new();
 
-    let narrowed = reads.pin_cut_for_membership(&source, &data, &no_places, Some(&membership), &member_places, &mut EveryRow, at.0, at).await.unwrap();
+    let narrowed = reads.pin_cut_for_membership(&source, &data, &no_places, Some(&membership), &member_places, &mut EveryRow, at.0, at, &Default::default()).await.unwrap();
     assert_eq!(narrowed.shards().collect::<Vec<_>>(), [ShardId::HOME, ShardId(1)],
         "the group's owner and the owner of its one member, and not shard 2, which owns no member");
 
     let empty = rtdb_index::witness::MembershipRange { range: rtdb_value::index_key::prefix_range(rtdb_value::index_key::ordered_place(b"nowhere")), ..membership };
-    let held = reads.pin_cut_for_membership(&source, &data, &no_places, Some(&empty), &member_places, &mut EveryRow, at.0, at).await.unwrap();
+    let held = reads.pin_cut_for_membership(&source, &data, &no_places, Some(&empty), &member_places, &mut EveryRow, at.0, at, &Default::default()).await.unwrap();
     assert_eq!(held.shards().collect::<Vec<_>>(), [ShardId::HOME], "an empty member set holds the group's owner alone");
 
-    let whole = reads.pin_cut_for_membership(&source, &data, &no_places, None, &member_places, &mut EveryRow, at.0, at).await.unwrap();
+    let whole = reads.pin_cut_for_membership(&source, &data, &no_places, None, &member_places, &mut EveryRow, at.0, at, &Default::default()).await.unwrap();
     assert_eq!(whole.shards().collect::<Vec<_>>(), [ShardId::HOME, ShardId(1), ShardId(2)], "no places and no group reads the whole table");
 }
 
@@ -1095,7 +1124,7 @@ async fn a_hidden_grant_never_nominates_a_destination_owner() {
     let data = parts_table().table_ref();
     let membership = parts_membership(&home);
     let mut hidden = NoRow(0);
-    let cut = reads.pin_cut_for_membership(&source, &data, &BTreeSet::new(), Some(&membership), &member_places, &mut hidden, at.0, at)
+    let cut = reads.pin_cut_for_membership(&source, &data, &BTreeSet::new(), Some(&membership), &member_places, &mut hidden, at.0, at, &Default::default())
         .await.unwrap();
     assert!(hidden.0 > 0, "the grants the group holds are offered to the reader's admission");
     assert_eq!(cut.shards().collect::<Vec<_>>(), [ShardId::HOME], "the hidden grant of b never opens shard 1");

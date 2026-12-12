@@ -13,7 +13,7 @@
         "rust/crates/adapter-server/src/data/adapter/change_feed.rs"
       ],
       "require": {
-        "indexed Changes admits the registration scope and charges retained evidence before installation": "(?s)async fn admit_indexed_selection.*?let admission = self\\.admit_authority\\(authority\\)\\.await\\?;.*?attachment\\.adapter_indexed_interest\\(selection, basis, positioned, now, &admission\\.scope, &self\\.opened\\.cancellation\\).*?let captured = interest\\.captured_bytes\\(\\).*?charge\\.grow_to\\(charge\\.bytes\\(\\)\\.saturating_add\\(captured\\.saturating_mul\\(4\\)\\)\\).*?attachment\\.adapter_live_witness\\(&head, &interest\\.evidence, &admission\\.scope, now\\)\\.await.*?admission\\.authority\\.interest_scope_after_snapshot"
+        "indexed Changes admits the registration scope and charges retained evidence before installation": "(?s)async fn admit_indexed_selection.*?let admission = self\\.admit_authority\\(authority\\)\\.await\\?;.*?attachment\\.adapter_indexed_interest\\(selection, basis, positioned, now, &admission\\.scope, &self\\.opened\\.cancellation, report\\).*?let captured = interest\\.captured_bytes\\(\\).*?charge\\.grow_to\\(charge\\.bytes\\(\\)\\.saturating_add\\(captured\\.saturating_mul\\(4\\)\\)\\).*?attachment\\.adapter_live_witness\\(&head, &interest\\.evidence, &admission\\.scope, now, report\\)\\.await.*?admission\\.authority\\.interest_scope_after_snapshot"
       }
     },
     {
@@ -21,7 +21,7 @@
         "rust/crates/adapter-server/src/protocol/verbs.rs"
       ],
       "require": {
-        "indexed Changes captures from the preceding complete cut of a partial cursor": "(?s)let after = proto::ChangeCursor \\{ position, event: after_event\\.clone\\(\\) \\};\\s*match register\\(port\\.as_ref\\(\\), &mut interests, &memory, &registration, interest, &after,.*?let basis = after\\.position\\.saturating_sub\\(u64::from\\(after\\.event\\.is_some\\(\\)\\)\\);\\s*let \\(admission, witness\\) = port\\.admit_indexed_selection\\(&authority, selection, basis, positioned, reservation\\)\\.await\\?;\\s*\\(Target::Witnessed\\(witness\\), admission\\)"
+        "indexed Changes captures from the preceding complete cut of a partial cursor": "(?s)let after = proto::ChangeCursor \\{ position, event: after_event\\.clone\\(\\) \\};\\s*let report = ReadReport::default\\(\\);\\s*match register\\(port\\.as_ref\\(\\), &mut interests, &memory, &registration, interest, &after,.*?let basis = after\\.position\\.saturating_sub\\(u64::from\\(after\\.event\\.is_some\\(\\)\\)\\);\\s*let \\(admission, witness\\) = port\\.admit_indexed_selection\\(&authority, selection, basis, positioned, reservation, report\\)\\.await\\?;\\s*\\(Target::Witnessed\\(witness\\), admission\\)"
       }
     },
     {

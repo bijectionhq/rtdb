@@ -1,4 +1,4 @@
-use std::{sync::{Arc, Mutex, atomic::{AtomicU64, Ordering}}, time::{Duration, Instant}};
+use std::{collections::BTreeMap, sync::{Arc, Mutex}, time::{Duration, Instant}};
 
 use rtdb_value::error::Anomaly;
 
@@ -48,8 +48,15 @@ pub struct ReadReport(Arc<ReadObservation>);
 
 #[derive(Default)]
 struct ReadObservation {
-    edep_max: AtomicU64,
+    evidence: Mutex<ReadEvidence>,
     work: Option<Mutex<Vec<QueryWork>>>,
+}
+
+/// A read's dependency and the individual dependencies observed in its registry discovery.
+#[derive(Clone, Debug, Default)]
+pub struct ReadEvidence {
+    pub edep_max: u64,
+    pub registry_owners: BTreeMap<u32, u64>,
 }
 
 /// A typed read refusal with the maximum observed before it refused.
@@ -57,6 +64,7 @@ struct ReadObservation {
 pub struct ReadRefusal {
     pub reason: Anomaly,
     pub edep_max: u64,
+    pub registry_owners: BTreeMap<u32, u64>,
 }
 
 impl std::fmt::Display for ReadRefusal {
@@ -72,7 +80,7 @@ impl std::error::Error for ReadRefusal {
 impl From<bool> for ReadReport {
     fn from(enabled: bool) -> Self {
         Self(Arc::new(ReadObservation {
-            edep_max: AtomicU64::new(0),
+            evidence: Mutex::default(),
             work: enabled.then(|| Mutex::new(Vec::new())),
         }))
     }
@@ -82,13 +90,24 @@ impl ReadReport {
     pub fn enabled(&self) -> bool { self.0.work.is_some() }
 
     pub fn observe_edep(&self, edep: u64) {
-        self.0.edep_max.fetch_max(edep, Ordering::Relaxed);
+        let mut evidence = self.0.evidence.lock().expect("read evidence");
+        evidence.edep_max = evidence.edep_max.max(edep);
     }
 
-    pub fn edep_max(&self) -> u64 { self.0.edep_max.load(Ordering::Relaxed) }
+    pub fn observe_registry_owner(&self, owner: u32, edep: u64) {
+        let mut evidence = self.0.evidence.lock().expect("read evidence");
+        let observed = evidence.registry_owners.entry(owner).or_default();
+        *observed = (*observed).max(edep);
+        evidence.edep_max = evidence.edep_max.max(edep);
+    }
+
+    pub fn edep_max(&self) -> u64 { self.0.evidence.lock().expect("read evidence").edep_max }
+
+    pub fn evidence(&self) -> ReadEvidence { self.0.evidence.lock().expect("read evidence").clone() }
 
     pub fn refusal(&self, reason: Anomaly) -> ReadRefusal {
-        ReadRefusal { reason, edep_max: self.edep_max() }
+        let ReadEvidence { edep_max, registry_owners } = self.evidence();
+        ReadRefusal { reason, edep_max, registry_owners }
     }
 
     pub(super) fn record(&self, work: &[QueryWork]) {

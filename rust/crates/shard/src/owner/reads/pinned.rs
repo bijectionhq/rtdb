@@ -28,7 +28,7 @@ use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::Place, timestamp:
 use rtdb_value::{id::TableRef, index_key::KeyRange};
 
 use rtdb_index::{projection::VersionId, section::SectionKey, witness::{MembershipRange, WitnessEvidence}};
-use rtdb_typed::{filter::WitnessSelection, summary_witness::SummaryWitness};
+use rtdb_typed::{filter::WitnessSelection, read::ReadReport, summary_witness::SummaryWitness};
 use crate::placement::tiling::{Answer, require_tiling};
 use super::index_read::{IndexSections, SectionSource};
 use crate::owner::reads::fresh::{ShardReader, ShardReads, not_running};
@@ -301,7 +301,7 @@ impl ShardReads {
     /// so movement and failover use the same rule; the membership is discovered by [`ShardReads::pin_cut_for_membership`].
     pub async fn pin_cut_for_witness(
         &self, source: &SectionSource, witness: &WitnessEvidence<WitnessSelection, SummaryWitness>,
-        locate: &(dyn Fn(&TableRef, &[u8]) -> Place + Sync), registry: &mut dyn RegistryAdmission, at: Version,
+        locate: &(dyn Fn(&TableRef, &[u8]) -> Place + Sync), registry: &mut dyn RegistryAdmission, at: Version, report: &ReadReport,
     ) -> Result<PinnedCut> {
         let since = witness.cut().basis.version().min(at);
         let predicate = witness.selection().predicate();
@@ -315,7 +315,7 @@ impl ShardReads {
             return self.pin_cut(&owners, at).await;
         }
         self.pin_cut_for_membership(
-            source, &predicate.table.table_ref(), &predicate.places, witness.footprint().membership(), locate, registry, since.0, at,
+            source, &predicate.table.table_ref(), &predicate.places, witness.footprint().membership(), locate, registry, since.0, at, report,
         ).await
     }
 
@@ -346,10 +346,12 @@ impl ShardReads {
     ///   owning none of them, and not the group, is never opened.
     /// - The cut is opened once the discovered owners are known, and the discovery cut is dropped only after it: both took their
     ///   line time from the same version line, which is checked equal, never assumed.
+    /// - Each registry owner contributes its admitted dependency before opening its section, including when that open refuses.
     #[allow(clippy::too_many_arguments)]
     pub async fn pin_cut_for_membership(
         &self, source: &SectionSource, data: &TableRef, places: &BTreeSet<Vec<u8>>, membership: Option<&MembershipRange>,
         locate: &(dyn Fn(&TableRef, &[u8]) -> Place + Sync), registry: &mut dyn RegistryAdmission, since: u64, at: Version,
+        report: &ReadReport,
     ) -> Result<PinnedCut> {
         let since = Version(since);
         let owners_of = |table: &TableRef, name: &[u8]| self.placement.owners_between(locate(table, name), since.min(at).0, at.0);
@@ -373,6 +375,9 @@ impl ShardReads {
         let discovery = self.pin_cut(&group, at).await?;
         let time = discovery.time(source).await?;
         for part in discovery.parts() {
+            let register = part.head().meta.index().edep_at(part.version());
+            let mask = part.head().snapshot().lineage_erasures().admitted_edep();
+            report.observe_registry_owner(part.shard().0, register.max(mask).unwrap_or_default());
             let sections = part.index(source, &membership.section, &membership.range).await?;
             let read = sections.read();
             let rows: BTreeSet<Vec<u8>> = membership.registry_keys_at(&read, time).collect();

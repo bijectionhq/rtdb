@@ -3086,9 +3086,9 @@ class ShellTests(unittest.TestCase):
               "(read.local_sections || ((indexed_members || placed_summary) && speculative.is_none()))",
               "(read.local_sections || ((indexed_members || exact_destinations) && speculative.is_none()))")),
             ("a placed membership witness uses the certified line and the shared pin before judging its owners (R43)",
-             "placed.reads.pin_cut_for_witness(&placed.source, witness, &locate, &mut registry, observed.cut.basis.version()).await?",
+             "placed.reads.pin_cut_for_witness(&placed.source, witness, &locate, &mut registry, observed.cut.basis.version(), report).await?",
              ("placed.reads.pin_cut(&BTreeSet::from([ShardId::HOME]), observed.cut.basis.version()).await?",
-              "placed.reads.pin_cut_for_witness(&placed.source, witness, &locate, &mut registry, head.cut().basis.version()).await?")),
+              "placed.reads.pin_cut_for_witness(&placed.source, witness, &locate, &mut registry, head.cut().basis.version(), report).await?")),
             ("a placed membership witness uses the certified line and the shared pin before judging its owners (R43)",
              "if witness.selection().families.is_empty() && witness.footprint().memberships().nth(1).is_some() {", ("if false {",)),
             ("a placed union holds every registry and selector discovery through the combined pin",
@@ -21005,7 +21005,7 @@ class ShellTests(unittest.TestCase):
         self.check_rejected_replacements(
             "change-feed", law,
             "let lapsed = interests_lapsed(request.interests, Some(snapshot)).await;\n"
-            "        if !lapsed.is_empty() { return Ok(FeedPage::Lapsed(lapsed)); }\n"
+            "        if !lapsed.is_empty() { return Ok(FeedPage::lapsed(lapsed)); }\n"
             "        if !invalid.is_empty() { return Ok(FeedPage::Lapsed(invalid)); }\n"
             "        self.require_feed_family().await?;\n"
             "        self.require_history_pin(request.after).await?;\n"
@@ -24940,9 +24940,9 @@ class ShellTests(unittest.TestCase):
             ("embedded registration authenticates both tokens and admits the scoped held cut through the shared live opener",
              "erasure.check(|unit| erased.contains(unit), |_, _| false);", "Ok(());"),
             ("the recipe-backed wire arm carries both tokens to the same charged interest admission",
-             "&authority, &answer.handle, Some(&answer.answer_recipe), positioned, reservation,", "&authority, &answer.handle, None, positioned, reservation,"),
+             "&authority, &answer.handle, Some(&answer.answer_recipe), positioned, reservation, report,", "&authority, &answer.handle, None, positioned, reservation, report,"),
             ("a held answer enters the same positioned Changes witness index under its own authority",
-             "port.admit_held_witness(&authority, sealed, None, positioned, reservation).await?", "port.admit_witness(&authority, sealed).await?"),
+             "port.admit_held_witness(&authority, sealed, None, positioned, reservation, report).await?", "port.admit_witness(&authority, sealed, report).await?"),
         ):
             self.check_rejected_replacements("answer-guard", law, original, (replacement,))
 
@@ -27093,15 +27093,38 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("owner-edep", law, original, mutants)
 
+    def test_r103_registry_discovery_rejects_refusal_without_edep(self):
+        discovery = 'report.observe_registry_owner(part.shard().0, register.max(mask).unwrap_or_default());'
+        self.check_rejected_replacements(
+            'registry-discovery-edep',
+            'R103 discovery records the pinned owner and admitted mask before the posting section can refuse',
+            discovery,
+            ('', 'report.observe_registry_owner(ShardId::HOME.0, register.max(mask).unwrap_or_default());',
+             'report.observe_registry_owner(part.shard().0, register.unwrap_or_default());'),
+        )
+        for law, original, mutant in (
+            ('R103 a registry observation updates the individual dependency and the refusal maximum',
+             'evidence.edep_max = evidence.edep_max.max(edep);\n    }\n\n    pub fn edep_max', ' }\n\n    pub fn edep_max'),
+            ('R103 refusal metadata carries every observed owner and preserves relayed observations',
+             'refusal.registry_owners.drain(..)', 'std::iter::empty()'),
+            ('R103 Changes discovery refusals use the same read evidence encoder',
+             'attach_read_evidence(&mut refusal, evidence);', ''),
+            ('R103 a refused live witness carries the report of its own discovery',
+             'changes_read_refusal(refusal_of(&error), &report)', 'changes_read_refusal(refusal_of(&error), &ReadReport::default())'),
+        ):
+            self.check_rejected_replacements('registry-discovery-edep', law, original, (mutant,))
+
     def test_r103_read_reply_edep_mutants(self):
         for law, original, mutant in (
+            ("R103 the census and typed refusal declare their dependency with presence",
+             "repeated RegistryOwnerEvidence registry_owners = 135;", ""),
             ("R103 every typed page and its witnesses carry the observed maximum",
              "edep_max: Some(read.edep_max),", "edep_max: None,"),
             ("R103 both live refusal exits carry examined evidence",
              "yield reply(Outcome::Refusal(read_refusal_with_work(Verb::Read, reason, &work)));\n                    break;",
              "yield reply(Outcome::Refusal(proto::Refusal::for_verb(Verb::Read, reason, true)));\n                    break;"),
             ("R103 sealed and live refusals encode the same report maximum",
-             "refusal.edep_max = Some(work.edep_max());", ""),
+             "attach_read_evidence(&mut refusal, work.evidence());", ""),
             ("R103 status refusals preserve the serving peer and local maxima",
              "refusal.edep_max = Some(refusal.edep_max.unwrap_or_default().max(edep_max));",
              "refusal.edep_max = Some(edep_max);"),

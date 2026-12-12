@@ -624,7 +624,7 @@ async fn held_complete_group_values_match_over_both_owners() {
     let head = driver.adapter_witness_head().await.unwrap();
     let mut charge = cell.memory.reserve(0).unwrap();
     let (witness, _) = tokens.open_held_answer_witness(&held.sealed, Some(&held.recipe), &head, &scope, Arc::get_mut(&mut charge).unwrap()).await.unwrap();
-    assert!(matches!(driver.adapter_live_witness(&head, &witness, &scope, Timestamp(clock.load(Ordering::SeqCst))).await.unwrap().0,
+    assert!(matches!(driver.adapter_live_witness(&head, &witness, &scope, Timestamp(clock.load(Ordering::SeqCst)), &Default::default()).await.unwrap().0,
         LiveWitness::Stable { .. }));
     drop(head);
 
@@ -638,7 +638,7 @@ async fn held_complete_group_values_match_over_both_owners() {
     }, adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted(), Default::default(), None,
         Default::default(), Default::default(), Vec::new(), Some(83), &CancellationToken::new()).await.unwrap();
     let head = driver.adapter_witness_head().await.unwrap();
-    let (judged, edep) = driver.adapter_live_witness(&head, &witness, &scope, Timestamp(clock.load(Ordering::SeqCst))).await.unwrap();
+    let (judged, edep) = driver.adapter_live_witness(&head, &witness, &scope, Timestamp(clock.load(Ordering::SeqCst)), &Default::default()).await.unwrap();
     assert!(matches!(judged, LiveWitness::Invalidated));
     assert_eq!(edep, Some(83));
 }

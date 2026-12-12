@@ -440,7 +440,7 @@ impl DataService {
 
     async fn place_census(&self, request: Request<proto::PlaceCensusRequest>) -> Result<Response<proto::PlaceCensusReply>, Status> {
         let report = ReadReport::default();
-        self.place_census_with_report(request, &report).await.map_err(|error| read_status(error, report.edep_max()))
+        self.place_census_with_report(request, &report).await.map_err(|error| read_status(error, &report))
     }
 
     async fn place_census_with_report(
@@ -691,9 +691,9 @@ impl DataService {
 
     async fn read(&self, request: Request<proto::ReadRequest>) -> Result<Response<Replies<proto::ReadReply>>, Status> {
         let report = ReadReport::from(request.get_ref().report_work);
-        let replies = self.read_with_report(request, &report).await.map_err(|error| read_status(error, report.edep_max()))?;
+        let replies = self.read_with_report(request, &report).await.map_err(|error| read_status(error, &report))?;
         Ok(replies.map(|replies| -> Replies<proto::ReadReply> {
-            Box::pin(replies.map(move |reply| reply.map_err(|error| read_status(error, report.edep_max()))))
+            Box::pin(replies.map(move |reply| reply.map_err(|error| read_status(error, &report))))
         }))
     }
 
@@ -986,6 +986,11 @@ impl DataService {
                     None => None,
                 }.ok_or_else(|| internal_status("Missing read erasure dependency", RefusalEffect::NotApplied))?;
                 report.observe_edep(edep_max);
+                if let Some(proto::read_reply::Outcome::Refusal(refusal)) = &reply.outcome {
+                    for owner in &refusal.registry_owners {
+                        report.observe_registry_owner(owner.owner, owner.edep);
+                    }
+                }
                 if matches!(&reply.outcome, Some(proto::read_reply::Outcome::Page(_))) && !fenced {
                     Err(relay_read_deadline())?;
                 }
@@ -1287,7 +1292,7 @@ impl DataService {
 
     async fn sealed_read(&self, request: Request<proto::SealedReadRequest>) -> Result<Response<proto::SealedReadReply>, Status> {
         let report = ReadReport::from(request.get_ref().report_work);
-        self.sealed_read_with_report(request, &report).await.map_err(|error| read_status(error, report.edep_max()))
+        self.sealed_read_with_report(request, &report).await.map_err(|error| read_status(error, &report))
     }
 
     async fn sealed_read_with_report(

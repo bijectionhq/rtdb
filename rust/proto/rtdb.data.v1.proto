@@ -4516,6 +4516,13 @@ message Refusal {
   // On read-like calls, maximum erasure dependency examined before refusal.
   // Present even when the maximum is zero.
   optional uint64 edep_max = 134;
+  // The registry owners examined by placed discovery, with each owner's dependency at the admitted cut.
+  // A refused open of an owner's posting section still includes that owner's evidence.
+  message RegistryOwnerEvidence {
+    uint32 owner = 1;
+    uint64 edep = 2;
+  }
+  repeated RegistryOwnerEvidence registry_owners = 135;
 }
 
 service Data {

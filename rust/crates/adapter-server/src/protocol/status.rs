@@ -8,6 +8,7 @@
 
 use bytes::Bytes;
 use prost::Message;
+use rtdb_typed::read::{ReadEvidence, ReadReport};
 use rtdb_value::error::{Anomaly, BusyKind, Kind, RouteRefusal};
 use tonic::{Code, Status, metadata::MetadataMap};
 
@@ -292,11 +293,23 @@ pub fn status_from_refusal(refusal: Refusal, message: impl Into<String>) -> Stat
 }
 
 /// Attach the local read's examined dependency while preserving a relayed refusal's evidence.
-pub(crate) fn read_status(error: Status, edep_max: u64) -> Status {
+pub(crate) fn read_status(error: Status, report: &ReadReport) -> Status {
     let error = status_from_external(error, RefusalEffect::NotApplied);
     let mut refusal = decode_status_refusal(&error).expect("a normalized status carries a refusal");
-    refusal.edep_max = Some(refusal.edep_max.unwrap_or_default().max(edep_max));
+    attach_read_evidence(&mut refusal, report.evidence());
     status_with_metadata(error.code(), error.message(), refusal, error.metadata().clone())
+}
+
+pub(crate) fn attach_read_evidence(refusal: &mut Refusal, evidence: ReadEvidence) {
+    let ReadEvidence { edep_max, mut registry_owners } = evidence;
+    refusal.edep_max = Some(refusal.edep_max.unwrap_or_default().max(edep_max));
+    for crate::protocol::proto::refusal::RegistryOwnerEvidence { owner, edep } in refusal.registry_owners.drain(..) {
+        let observed = registry_owners.entry(owner).or_default();
+        *observed = (*observed).max(edep);
+    }
+    refusal.registry_owners = registry_owners.into_iter().map(|(owner, edep)| {
+        crate::protocol::proto::refusal::RegistryOwnerEvidence { owner, edep }
+    }).collect();
 }
 
 /// The single `tonic::Status` constructor for `adapter-server`: carries `refusal` encoded in the

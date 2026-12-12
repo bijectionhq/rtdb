@@ -289,6 +289,7 @@ async fn open_typed_sections<'a>(
 pub(crate) async fn capture_indexed_interest(
     head: &CapturedHead, storage: &DatabaseFiles, cut: Cut, scope: &ReaderScope,
     shard_read: Option<(&ShardReads, &ReadAdmission)>, selection: IndexedSelection, positioned: bool, now: Timestamp,
+    report: &read::ReadReport,
 ) -> Result<(WitnessInterest, Option<PinnedCut>)> {
     let mut admission = storage.read_budget()?;
     let names = selection_tables(std::iter::once(selection.predicate()));
@@ -296,7 +297,7 @@ pub(crate) async fn capture_indexed_interest(
         head, storage, cut, scope, shard_read, &names, true, &mut admission,
     ).await?;
     if !head.shard_placement().is_absent() {
-        source.open_placed(&[], std::iter::once(selection.predicate()), &[], &mut admission, &read::ReadReport::default()).await?;
+        source.open_placed(&[], std::iter::once(selection.predicate()), &[], &mut admission, report).await?;
     }
     let cut = source.cut;
     let witness = selection.capture(&source, &definitions, cut, head.incarnation_at(cut.basis.position()),
@@ -417,7 +418,6 @@ pub(crate) struct ScopedRegistry<'a> {
     /// The discovery's cut and its line time.
     pub(crate) cut: Cut,
     pub(crate) budget: &'a mut ReadBudget,
-    pub(crate) report: &'a read::ReadReport,
 }
 
 #[async_trait]
@@ -427,7 +427,6 @@ impl rtdb_shard::RegistryAdmission for ScopedRegistry<'_> {
         rows: BTreeSet<Vec<u8>>,
     ) -> Result<Option<BTreeSet<VersionId>>> {
         let head = CapturedHead::from(rtdb_shard::admit_owner(part.head(), family));
-        self.report.observe_edep(head.owner_read_evidence().edep_at(part.version()).unwrap_or_default());
         let cut = at_owner(&head, self.cut);
         let access = self.scope.for_table(visibility_at_cut(&head, registry, cut.basis).is_some());
         if access == RowAccess::All { return Ok(None); }
@@ -546,10 +545,9 @@ impl DurableSections<'_> {
                 )?;
                 let mut registry_scope = ScopedRegistry {
                     storage: self.storage, scope: self.scope, definitions, cut: self.cut, budget: &mut *budget,
-                    report,
                 };
                 let pin = reads.pin_cut_for_membership(
-                    &source, &data, &predicate.places, Some(&dependency), &locate, &mut registry_scope, at.0, at,
+                    &source, &data, &predicate.places, Some(&dependency), &locate, &mut registry_scope, at.0, at, report,
                 ).await?;
                 crate::read_capture::observe_pinned_edep(report, &pin)?;
                 if pin.time(&source).await? != self.cut.system_time { return Err(membership_time_mismatch()); }
