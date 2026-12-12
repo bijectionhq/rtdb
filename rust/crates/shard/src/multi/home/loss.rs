@@ -25,7 +25,7 @@ use super::{Bound, Home, HomeState, PendingGlobal, control::Control, loss_batch:
 
 /// What home holds of one declared loss until the `Restored` that ends it commits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct Declared {
+pub(super) struct DeclaredOwnerLoss {
     pub(super) lost: uuid::Uuid,
     pub(super) successor: uuid::Uuid,
     pub(super) c0: Version,
@@ -44,7 +44,7 @@ impl HomeState {
         match record {
             ShardRecord::ShardLossDeclared { shard, lost, successor, c0, .. } => {
                 let c0 = Version(*c0);
-                let entry = self.declared.entry(*shard).or_insert(Declared { lost: *lost, successor: *successor, c0, cut: None });
+                let entry = self.declared.entry(*shard).or_insert(DeclaredOwnerLoss { lost: *lost, successor: *successor, c0, cut: None });
                 entry.c0 = entry.c0.min(c0);
                 self.restoring = Some(super::restoring::Restoring::lowered(self.restoring, c0));
             }

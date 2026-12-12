@@ -1,14 +1,14 @@
 //! The shard runtime as the writer's [`Plane`] (SHARD-v2 §2): what the pipeline of a seated writer asks of it, and the
 //! handle through which a caller reaches the runtime of a database.
 
-use std::{collections::BTreeSet, num::NonZeroU32, sync::Arc};
+use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroU32, sync::Arc};
 
 use async_trait::async_trait;
 use logkeeper_contract::Lsn;
 use rtdb_fold_core::erasure::{LedgerMark, LineageErasures};
 use rtdb_fold_persisted::{catalog::Admission, head::HeadState};
 use rtdb_fold_persisted::sections::HistoryFloorRaised;
-use rtdb_format::log_record::{Record, shard::{PlaceRange, ShardId, ShardRecord}};
+use rtdb_format::log_record::{Record, shard::{LossRefutation, PlaceRange, ShardId, ShardRecord}};
 use rtdb_log::{no_writer, restorable_floor::RestorableFloor};
 use rtdb_tx::{
     floor::{FloorClamp, FloorHolder, FloorRaise},
@@ -74,8 +74,47 @@ pub(crate) enum Answer {
     Started,
     Placement(PlaneAnswer),
     ScopeJob(super::JobsReport),
-    OwnersLost(super::OwnerLossBatch),
+    OwnersLost(OwnerLossBatch),
     RestoredToVersion(super::RestoredShards),
+}
+
+/// Keeper's outcome for one physical owner in a batch.
+#[derive(Debug)]
+pub enum OwnerLossOutcome {
+    Declared { successor: uuid::Uuid },
+    Refuted { cause: LossRefutation, error: Anomaly },
+    Unreachable(Anomaly),
+}
+
+/// Per-owner loss evidence is returned even if the in-place restore still needs a retry.
+#[derive(Debug)]
+pub struct OwnerLossBatch {
+    pub owners: BTreeMap<ShardId, OwnerLossOutcome>,
+    pub restoration: Result<Option<crate::RestoredShards>>,
+}
+
+impl OwnerLossBatch {
+    /// Projects an exact single-owner request, including the successor the caller named.
+    pub fn into_owner_restore(mut self, shard: ShardId, requested_successor: uuid::Uuid) -> Result<crate::RestoredShards> {
+        match self.owners.remove(&shard) {
+            Some(OwnerLossOutcome::Declared { successor }) if successor == requested_successor => self.into_restore(),
+            Some(OwnerLossOutcome::Declared { .. }) => Err(Anomaly::from_code(rtdb_log::errors::DATABASE_ENDED,
+                "The owner's database has ended with a different loss successor").with_context("shard", shard.0.into())),
+            Some(OwnerLossOutcome::Refuted { error, .. } | OwnerLossOutcome::Unreachable(error)) => Err(error),
+            None => Err(Anomaly::from_code(crate::errors::TOPOLOGY_INVALID,
+                "The loss receipt has no outcome for the requested owner").with_context("shard", shard.0.into())),
+        }
+    }
+
+    pub fn into_restore(self) -> Result<crate::RestoredShards> {
+        if let Some(restored) = self.restoration? {
+            return Ok(restored);
+        }
+        Err(self.owners.into_values().find_map(|outcome| match outcome {
+            OwnerLossOutcome::Refuted { error, .. } | OwnerLossOutcome::Unreachable(error) => Some(error),
+            OwnerLossOutcome::Declared { .. } => None,
+        }).unwrap_or_else(|| Anomaly::from_code(crate::errors::TOPOLOGY_INVALID, "No owner is declared lost")))
+    }
 }
 
 pub(crate) fn no_runtime() -> Anomaly {
@@ -481,7 +520,7 @@ pub trait WriterShards {
     /// Declares `losses`, owners whose databases' keepers are gone, lost while home survives (SHARD-v2 R60 §2, S4): the whole
     /// database restores in place to their cut and each lost owner continues in its successor. The receipt includes each owner's
     /// Keeper outcome and the result of the restore. A repeat finishes a procedure a failure left standing.
-    async fn declare_owners_lost(&self, losses: Vec<super::OwnerLoss>) -> Result<super::OwnerLossBatch>;
+    async fn declare_owners_lost(&self, losses: Vec<super::OwnerLoss>) -> Result<OwnerLossBatch>;
 
     /// Rewinds the database of shards in place to `version`, an exact version of home's line (SHARD-v2 R60 §4), and publishes the
     /// restore marker: the lifecycle Rewind of a database of more than one shard. Answers the receipt's cut, undone interval, causes
@@ -552,7 +591,7 @@ impl WriterShards for WriterHandle {
         Sharded::merge_control(self, shard).await
     }
 
-    async fn declare_owners_lost(&self, losses: Vec<super::OwnerLoss>) -> Result<super::OwnerLossBatch> {
+    async fn declare_owners_lost(&self, losses: Vec<super::OwnerLoss>) -> Result<OwnerLossBatch> {
         if !self.plane_running() {
             return Err(no_runtime());
         }

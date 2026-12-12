@@ -18,7 +18,7 @@ AREAS = frozenset({"placement", "owner", "multi"})
 MULTI_TYPES = """
 Coordinator PlacedHome Armed Reach XactLedger XactEnd Owed Predicted ScopedLanded
 MarkLedger Attached OwnStreams Lease IssuedLedger ReadLeases CursorHolds Standing
-Registry Takeover Void Restoring Declared FlushMail StagingMail StagingWork
+Registry Takeover Void Restoring DeclaredOwnerLoss FlushMail StagingMail StagingWork
 FloorMail ScopedOwed Reservations CoordinationPort ShardPort XactAsk ScopedAsk
 Registration ReadLeaseGrant MarkVector Marks MarkEvidence CutCertificate CertifiedRounds
 ReadLease HomeRegistration ShardStorageView CurrentIncarnation Handoff Merged FailedOver

@@ -8,7 +8,14 @@
       "require": {
         "An owner refusal is collected and the remaining seals are attempted": "for owner in roster\\.owners\\.values\\(\\) \\{[\\s\\S]*?Err\\(error\\) => OwnerLossOutcome::refused\\(shard, error\\),[\\s\\S]*?receipts\\.insert\\(shard, outcome\\);\\s*let Some\\(decision\\) = decision else \\{ continue \\};",
         "A sealed owner is reported even if Home has to retry the declaration": "receipts\\.insert\\(shard, outcome\\);\\s*let Some\\(decision\\) = decision else \\{ continue \\};\\s*if let Err\\(error\\) = self\\.home\\.record_loss_decision\\([\\s\\S]*?LossDecision::Sealed => \\{\\s*receipts\\.entry\\(shard\\)\\.or_insert\\(OwnerLossOutcome::Declared \\{ successor \\}\\);[\\s\\S]*?self\\.home\\.declare_owner_lost\\(seal\\.shard, seal\\.lost, seal\\.successor, c0, Some\\(roster\\.batch\\)\\)\\.await\\?;",
-        "The receipt carries the sealed owners even while restore is incomplete": "Ok\\(OwnerLossBatch \\{ owners, restoration \\}\\)",
+        "The receipt carries the sealed owners even while restore is incomplete": "Ok\\(OwnerLossBatch \\{ owners, restoration \\}\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/plane.rs"
+      ],
+      "require": {
         "Single-owner success requires the named owner's sealed successor": "match self\\.owners\\.remove\\(&shard\\) \\{\\s*Some\\(OwnerLossOutcome::Declared \\{ successor \\}\\) if successor == requested_successor => self\\.into_restore\\(\\),\\s*Some\\(OwnerLossOutcome::Declared \\{ \\.\\. \\}\\) => Err\\(Anomaly::from_code\\(rtdb_log::errors::DATABASE_ENDED,"
       }
     },

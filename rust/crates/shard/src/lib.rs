@@ -125,11 +125,11 @@ pub use multi::reads::read_lease::ReadLease;
 pub use owner::reads::index_read::{IndexSections, SectionSource};
 pub use owner::reads::key_frontier::{MergedKeys, OwnerKeys, merge_key_frontiers};
 pub use rtdb_fold_persisted::history::PlacementChange;
-pub use plane::{ShardPlane, WriterShards, seated_factory, shard_databases};
+pub use plane::{OwnerLossBatch, OwnerLossOutcome, ShardPlane, WriterShards, seated_factory, shard_databases};
 pub use owner::runtime::{RuntimeCore, ShardRuntime};
 pub use multi::lane::REROUTES;
 pub(crate) use owner::reply::Reply as ShardReply;
-pub use multi::sharded::{ForkPoint, OwnerLoss, OwnerLossBatch, OwnerLossOutcome, PlacementPolicy, ProposedSplit, RestoredShards, Sharded, ShardedCore};
+pub use multi::sharded::{ForkPoint, OwnerLoss, PlacementPolicy, ProposedSplit, RestoredShards, Sharded, ShardedCore};
 pub use placement::parts::{part_custodian, part_owners};
 pub use multi::topology::park::parks_as_one;
 pub use multi::topology::{

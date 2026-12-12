@@ -45,7 +45,7 @@ use rtdb_value::{coord::Version, error::{Anomaly, ConflictKind, Kind, Result}, t
 
 use super::restore::{RestoreContext, RestoredShards, line_batch_at, line_time, snap_ties, surviving};
 use super::{OwnLogPort, ShardWriter, Sharded, invalid};
-use crate::HomeLog as _;
+use crate::{HomeLog as _, OwnerLossBatch, OwnerLossOutcome};
 use crate::multi::failover::driver::DETECTION_INTERVAL;
 use crate::multi::registered_roots::{RegisteredHomeRoot, RegisteredOwnerRoot, retired as retired_root};
 use crate::multi::{
@@ -102,14 +102,6 @@ impl OwnerLoss {
     }
 }
 
-/// Keeper's outcome for one physical owner in a batch.
-#[derive(Debug)]
-pub enum OwnerLossOutcome {
-    Declared { successor: uuid::Uuid },
-    Refuted { cause: LossRefutation, error: Anomaly },
-    Unreachable(Anomaly),
-}
-
 impl OwnerLossOutcome {
     fn refused(shard: ShardId, error: Anomaly) -> Self {
         if error.code == rtdb_log::errors::NOT_LOST || error.code.kind == Kind::Conflict(ConflictKind::LossRefuted) {
@@ -123,38 +115,6 @@ impl OwnerLossOutcome {
             .with_context("shard", shard.0.into()).with_context("cause", error.code.name.into()))
     }
 }
-
-/// Per-owner loss evidence is returned even if the in-place restore still needs a retry.
-#[derive(Debug)]
-pub struct OwnerLossBatch {
-    pub owners: BTreeMap<ShardId, OwnerLossOutcome>,
-    pub restoration: Result<Option<RestoredShards>>,
-}
-
-impl OwnerLossBatch {
-    /// Projects an exact single-owner request, including the successor the caller named.
-    pub fn into_owner_restore(mut self, shard: ShardId, requested_successor: uuid::Uuid) -> Result<RestoredShards> {
-        match self.owners.remove(&shard) {
-            Some(OwnerLossOutcome::Declared { successor }) if successor == requested_successor => self.into_restore(),
-            Some(OwnerLossOutcome::Declared { .. }) => Err(Anomaly::from_code(rtdb_log::errors::DATABASE_ENDED,
-                "The owner's database has ended with a different loss successor").with_context("shard", shard.0.into())),
-            Some(OwnerLossOutcome::Refuted { error, .. } | OwnerLossOutcome::Unreachable(error)) => Err(error),
-            None => Err(Anomaly::from_code(crate::errors::TOPOLOGY_INVALID,
-                "The loss receipt has no outcome for the requested owner").with_context("shard", shard.0.into())),
-        }
-    }
-
-    pub fn into_restore(self) -> Result<RestoredShards> {
-        if let Some(restored) = self.restoration? {
-            return Ok(restored);
-        }
-        Err(self.owners.into_values().find_map(|outcome| match outcome {
-            OwnerLossOutcome::Refuted { error, .. } | OwnerLossOutcome::Unreachable(error) => Some(error),
-            OwnerLossOutcome::Declared { .. } => None,
-        }).unwrap_or_else(|| Anomaly::from_code(crate::errors::TOPOLOGY_INVALID, "No owner is declared lost")))
-    }
-}
-
 
 /// A checked irreversible Keeper decision, whether or not Home recorded its declaration yet.
 pub(super) struct SealedOwnerLoss {

@@ -223,7 +223,7 @@ struct HomeState {
     /// batch above its held cut, until the `Restored` record commits. `None` outside one, and always at N = 1, where no home runs.
     restoring: Option<restoring::Restoring>,
     /// The owners declared lost whose `Restored` has not committed (SHARD-v2 R60 L1, L2), by shard.
-    declared: BTreeMap<ShardId, loss::Declared>,
+    declared: BTreeMap<ShardId, loss::DeclaredOwnerLoss>,
     /// An owner in this roster can be barred or unbarred only by the loss procedure.
     loss_epochs: BTreeMap<ShardId, (u64, uuid::Uuid)>,
     loss_refuted_fences: BTreeSet<ShardId>,

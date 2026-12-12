@@ -29684,7 +29684,7 @@ class ShellTests(unittest.TestCase):
                 "mod owner; mod multi; mod placement; pub use multi::xacts::XactLedger as Ledger;\n")
             (source / "owner.rs").write_text("#[cfg(test)] mod example;\npub struct Owner;\n")
             (source / "multi.rs").write_text("pub(crate) mod xacts;\n")
-            (source / "multi/xacts.rs").write_text("pub struct XactLedger;\n")
+            (source / "multi/xacts.rs").write_text("pub struct XactLedger; pub struct DeclaredOwnerLoss;\n")
             placement = source / "placement.rs"
             placement.write_text("mod tiling;\n")
             (source / "placement/tiling.rs").write_text("pub struct Tiling;\n")
@@ -29699,6 +29699,10 @@ class ShellTests(unittest.TestCase):
                 with self.subTest(forbidden=forbidden):
                     tested.write_text(forbidden)
                     self.assertTrue(check_shell(root, manifest))
+            tested.write_text("enum OwnerLossOutcome { Declared { successor: () } }\n")
+            self.assertEqual(check_shell(root, manifest), [])
+            tested.write_text("fn forbidden(_: DeclaredOwnerLoss) {}\n")
+            self.assertTrue(check_shell(root, manifest))
             tested.write_text("")
             placement.write_text("use crate::owner::Owner;\n")
             self.assertTrue(check_shell(root, manifest))

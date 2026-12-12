@@ -50,7 +50,7 @@ use crate::multi::topology::{place_range, split_armed};
 use crate::owner::runtime::{RuntimeCore as _, ShardFactory};
 use crate::multi::own::own_db::OwnDbCore as _;
 use crate::{
-    Bound, CatalogFlush, FailedOver, Handoff, Home, HomeLog, Merged, OwnLogPort, SegmentHomeLog, ShardDatabases, ShardFlush,
+    Bound, CatalogFlush, FailedOver, Handoff, Home, HomeLog, Merged, OwnLogPort, OwnerLossBatch, SegmentHomeLog, ShardDatabases, ShardFlush,
     ShardPort, ShardReads, ShardRequest, ShardWriter, ShardWriterParts, UnpublishedGate, birth_head,
     birth_owner_databases, child_catalog,
     appended_split, merged_at, dispose_prepared, fail_over_own, own_tail, parks_as_one,
@@ -72,7 +72,7 @@ mod colocation;
 mod custody;
 mod loss;
 
-pub use loss::{OwnerLoss, OwnerLossBatch, OwnerLossOutcome};
+pub use loss::OwnerLoss;
 pub use restore::RestoredShards;
 #[cfg(test)]
 pub(crate) use restore::line_batch_at;
