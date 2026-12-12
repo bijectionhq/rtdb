@@ -288,18 +288,18 @@ fn admit_select_items(admission: &mut LiteralAdmission, items: &[ast::SelectItem
 }
 
 fn admit_select(admission: &mut LiteralAdmission, select: &ast::Select) -> Result<()> {
-    admit_select_items(admission, &select.projection)?;
     for table in &select.from {
         admit_table_with_joins(admission, table)?;
     }
     if let Some(sel) = &select.selection {
         admit_expr(admission, sel)?;
     }
-    for group in &select.group_by {
-        admit_expr(admission, group)?;
-    }
     if let Some(having) = &select.having {
         admit_expr(admission, having)?;
+    }
+    admit_select_items(admission, &select.projection)?;
+    for group in &select.group_by {
+        admit_expr(admission, group)?;
     }
     for window in &select.named_windows {
         for expr in &window.spec.partition_by {
@@ -326,8 +326,10 @@ fn admit_table_with_joins(admission: &mut LiteralAdmission, table: &ast::TableWi
 fn admit_table_factor(admission: &mut LiteralAdmission, factor: &ast::TableFactor) -> Result<()> {
     match factor {
         ast::TableFactor::Table { temporal, .. } => {
-            for clause in temporal {
-                admit_temporal(admission, &clause.spec)?;
+            for axis in [ast::TemporalAxis::ValidTime, ast::TemporalAxis::SystemTime] {
+                if let Some(clause) = temporal.iter().find(|clause| clause.axis == axis) {
+                    admit_temporal(admission, &clause.spec)?;
+                }
             }
             Ok(())
         }
@@ -394,6 +396,34 @@ fn admit_expr(admission: &mut LiteralAdmission, expr: &ast::Expr) -> Result<()> 
         ast::ExprKind::InSubquery { expr, subquery, .. } => {
             admit_expr(admission, expr)?;
             admit_query(admission, subquery)
+        }
+        ast::ExprKind::Call { args, filter, order_by, within_group, over, .. } => {
+            for arg in args {
+                if let ast::CallArg::Expr(arg) = arg {
+                    admit_expr(admission, arg)?;
+                }
+            }
+            if let Some(filter) = filter {
+                admit_expr(admission, filter)?;
+            }
+            for sort in order_by.iter().chain(within_group) {
+                admit_expr(admission, &sort.expr)?;
+            }
+            if let Some(ast::WindowRef::Inline(window)) = over {
+                for expr in &window.partition_by {
+                    admit_expr(admission, expr)?;
+                }
+                for sort in &window.order_by {
+                    admit_expr(admission, &sort.expr)?;
+                }
+            }
+            Ok(())
+        }
+        ast::ExprKind::Trim { chars, expr, .. } => {
+            if let Some(chars) = chars {
+                admit_expr(admission, chars)?;
+            }
+            admit_expr(admission, expr)
         }
         _ => {
             for child in crate::expression::children(expr) {
