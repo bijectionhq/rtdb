@@ -2401,3 +2401,6 @@ entity PendingOwnerHistoryHold {
 -- R87 X1-S admits all versions and times in one take before the sequencer advances.
 -- A take with independently stored holders fits the lease and every durable issued bound through the last holder terminal.
 -- The holder's current epoch, intake and armed global gates are checked before any reserved slot is assigned.
+
+-- R90 replaces the provisional pin with the durable pin at the logical transaction version, or the original enrollment on renewal.
+-- A provisional cursor pin holds the same cut that the terminal folds.

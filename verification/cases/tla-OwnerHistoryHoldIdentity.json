@@ -1,0 +1,22 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "source": "verification/tla/OwnerHistoryHoldIdentity.tla"
+  },
+  "cases": [
+    {
+      "name": "tlc-owner-history-hold-identity",
+      "config": "verification/tla/OwnerHistoryHoldIdentity.cfg"
+    },
+    {
+      "name": "tlc-owner-history-hold-identity-use-copy-slot",
+      "config": "verification/tla/OwnerHistoryHoldIdentityUseCopySlot.cfg",
+      "violation": "SharesPinIdentity"
+    },
+    {
+      "name": "tlc-owner-history-hold-identity-wrong-cursor",
+      "config": "verification/tla/OwnerHistoryHoldIdentityWrongCursor.cfg",
+      "violation": "SameCursor"
+    }
+  ]
+}

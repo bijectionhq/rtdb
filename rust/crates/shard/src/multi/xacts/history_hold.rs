@@ -36,6 +36,10 @@ impl PendingHistoryHold {
         if owner == hold.coordinator || !covered.contains(&owner) {
             return Ok(None);
         }
+        if requested.after.is_some_and(|after| after != cut) {
+            return Err(Anomaly::from_code(crate::errors::TOPOLOGY_INVALID,
+                "A provisional history hold must pin its requested cursor"));
+        }
         require_retained(cut, local.retained)?;
         retired_below(local.raised, cut)?;
         let time = Timestamp(requested.time);
@@ -66,7 +70,7 @@ impl PendingHistoryHold {
         if matches!(kind, CopyKind::Xact { .. }) && !installed(&self.requested.name).is_some_and(|pin| {
             pin.time == Timestamp(self.requested.time)
                 && pin.expires.0 >= self.requested.expires
-                && pin.at == self.requested.original_at.map(|at| at.0)
+                && pin.at == Some(self.requested.original_at.unwrap_or(self.hold.v).0)
                 && pin.after == self.requested.after.map(|at| at.0)
                 && pin.cursor_started == self.requested.cursor_started.map(Timestamp)
         }) {
@@ -111,6 +115,10 @@ mod tests {
         for owner in [ShardId(1), ShardId(3)] {
             assert!(PendingHistoryHold::prepare(owner, &covered, hold(), CUT, requested(), local(Version(0), None))?.is_none());
         }
+        let mismatch = PendingHistoryHold::prepare(OWNER, &covered, hold(), Version(CUT.0 + 1), requested(),
+            local(Version(0), None)).err().unwrap();
+        assert_eq!(mismatch.code, crate::errors::TOPOLOGY_INVALID);
+        assert_eq!(pins.floor(), None);
         let cases = [
             (Version(5), None),
             (Version(0), Some(RaisedFloor { position: 5, time: TIME })),
@@ -150,8 +158,14 @@ mod tests {
         let (next_seat, error) = next_seat.finish_after_fold(&successor, Lsn(3), |_| None).unwrap_err();
         assert_eq!(error.code, rtdb_log::errors::LOG_CORRUPTED);
         assert_eq!(pins.floor(), Some(CUT));
-        let installed = HistoryPinState { time: TIME, expires: Timestamp(200), at: None, after: Some(CUT.0), cursor_started: None };
-        assert!(next_seat.finish_after_fold(&successor, Lsn(3), |name| (name == "test-hold").then_some(installed)).is_ok());
+        let pin = rtdb_value::schema::Framed::encode(&requested())?.into_untyped();
+        let folded = rtdb_fold_persisted::history::DbHead::genesis([1; 16]).fold_control(&pin, hold().v.0)?;
+        let installed = folded.pin("test-hold").expect("the terminal folded a first pin");
+        assert_eq!(installed.at, Some(hold().v.0));
+        let other = HistoryPinState { at: Some(successor.version.0), ..installed };
+        let (next_seat, error) = next_seat.finish_after_fold(&successor, Lsn(3), |_| Some(other)).unwrap_err();
+        assert_eq!(error.code, rtdb_log::errors::LOG_CORRUPTED);
+        assert!(next_seat.finish_after_fold(&successor, Lsn(3), |name| folded.pin(name)).is_ok());
         assert_eq!(pins.floor(), None);
         Ok(())
     }

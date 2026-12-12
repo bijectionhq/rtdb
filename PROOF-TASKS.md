@@ -5694,3 +5694,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: R87 X.2 X1-S, X.28 Z2/Z11, SHARD-v2 R60 F1, `xact-take-terminal-bounds`
 - mutation-controls: Check only the coordinator's lease or issued bound, drop the time bound, or grant through closed holder intake.
 - shell classifications: MOVED — version-lease and version-ceiling retain the shared bound check now called by the plain and reserved take. LOST — none.
+
+### R90 H-scope exact hold identity
+
+- status: todo
+- files: `rust/crates/shard/src/multi/xacts/history_hold.rs`, `verification/tla/OwnerHistoryHoldIdentity.tla`
+- obligation: A provisional cursor pin covers the same cut as its durable terminal. A committed terminal discharges that pin after the owner has folded the logical transaction version, or the original enrollment version preserved by a renewal.
+- maps-to: R87 §4 R90 H-scope, X.17, `scoped-history-hold-pin`
+- mutation-controls: Accept a different provisional cursor or confirm the physical terminal slot as the enrollment version.
+- shell classifications: MOVED — scoped-history-hold-pin follows the folded enrollment version. LOST — none.

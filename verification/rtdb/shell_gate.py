@@ -28547,6 +28547,10 @@ class ShellTests(unittest.TestCase):
              "&& !installed(&self.requested.name).is_some_and", "&& installed(&self.requested.name).is_some_and"),
             ("Commit replaces the memory pin only after the requested durable pin exists",
              "&& pin.after == self.requested.after.map(|at| at.0)", ""),
+            ("Commit replaces the memory pin only after the requested durable pin exists",
+             "self.requested.original_at.unwrap_or(self.hold.v).0", "terminal.version.0"),
+            ("A provisional cursor hold pins the cut its terminal will retain",
+             "requested.after.is_some_and(|after| after != cut)", "false"),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 
