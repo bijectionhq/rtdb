@@ -18,7 +18,7 @@
 //! pull repeated after a lost reply is the same answer. The due is settled once a listed root covers it, so the mail holds no
 //! fact home's root of roots does not, and a due lost with a home that stopped is posted again by whoever needs it.
 
-use std::{collections::BTreeMap, sync::Mutex, time::Duration};
+use std::{collections::BTreeMap, sync::{Arc, Mutex}, time::Duration};
 
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_value::{coord::Version, error::{Anomaly, Result}};

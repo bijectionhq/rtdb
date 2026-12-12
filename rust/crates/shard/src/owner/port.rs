@@ -97,8 +97,11 @@ pub fn is_definite(error: &Anomaly) -> bool {
 
 /// A legal-hold gate refusal is decided before any data frame is sent.
 pub(crate) fn is_hold_gate_refusal(error: &Anomaly) -> bool {
-    error.is(&Kind::Conflict(ConflictKind::HoldGated | ConflictKind::UnitErasedSinceDecision))
-        || error.is(&Kind::Busy(rtdb_value::error::BusyKind::ErasureFenced))
+    matches!(
+        error.kind,
+        Kind::Conflict(ConflictKind::HoldGated | ConflictKind::UnitErasedSinceDecision)
+            | Kind::Busy(rtdb_value::error::BusyKind::ErasureFenced)
+    )
 }
 
 /// The coordinator keeps its terminal grant and can append a Refuse there.

@@ -577,7 +577,7 @@ mod tests {
         let plain_root = placement.fold_record(&grant, 12).unwrap();
         let owed_root = placement.fold_record(&debt, 12).unwrap();
         assert_eq!(plain_root.last_grant(owner), Some(V.0));
-        assert_eq!(plain_root.encode().unwrap(), owed_root.encode().unwrap());
+        assert_eq!(plain_root.encode_placement().unwrap(), owed_root.encode_placement().unwrap());
         for root in [&plain_root, &owed_root] {
             let refused = retained_mark_debt(root.mark_w(), std::iter::empty()).unwrap_err();
             assert_eq!(refused.code, rtdb_fold_persisted::errors::FORMAT_UNSUPPORTED);
