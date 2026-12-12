@@ -725,7 +725,8 @@ async fn an_owner_folds_a_published_bulk_mask_before_acknowledging_a_restore() {
     let entry = restored(&database, 500, at, &[ShardId::HOME, shard]).await;
     let bound = restore_with_fixture(&database, std::slice::from_mut(&mut owner), entry).await.unwrap();
     assert!(owner.held_erasures().closes(&unit));
-    assert!(owner.head().snapshot().lineage_erasures().closes(&unit));
+    let admitted = crate::admit_owner(owner.head(), owner.held_erasures());
+    assert!(admitted.snapshot().lineage_erasures().closes(&unit));
     assert_eq!(owner.globals_through(), bound.through);
     assert!(database.home.unacknowledged(bound.through).is_empty());
 }

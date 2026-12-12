@@ -520,8 +520,8 @@ class ShellTests(unittest.TestCase):
              'pages.for_publisher(publisher).intersects(&self.store, set, units).await?',
              'entry.units.iter().any(|unit| units.contains(unit))'),
             ('lazy-mask-per-unit', 'LF1 a digest lookup opens a single indexed page',
-             'let page = self.read_page(store, range, page_count(set, at)).await?;',
-             'let page = self.all(store, set, u64::MAX).await?;'),
+             'let page = self.read_page(store, range, page_count(set, at)).await?;\n        Ok(page.binary_search(digest).is_ok())',
+             'let page = self.all(store, set, u64::MAX).await?;\n        Ok(page.binary_search(digest).is_ok())'),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 

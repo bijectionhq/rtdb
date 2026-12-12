@@ -30,7 +30,7 @@
         "rust/crates/erasure/src/passes/erasure.rs"
       ],
       "require": {
-        "a claim awaits a checkpoint of each placed owner it names holding, for an erase by unit only (R60 RE5(a))": "let checkpointed: BTreeSet<\\[u8; 16\\]> = if entry\\.units\\.is_empty\\(\\) \\{ BTreeSet::new\\(\\) \\} else \\{\\s*window\\.holding\\.intersection\\(&placed_owners\\)\\.copied\\(\\)\\.collect\\(\\)\\s*\\};",
+        "a claim awaits a checkpoint of each placed owner it names holding, for an erase by unit only (R60 RE5(a))": "let checkpointed: BTreeSet<\\[u8; 16\\]> = if closed_units\\.is_empty\\(\\) \\{ BTreeSet::new\\(\\) \\} else \\{\\s*window\\.holding\\.intersection\\(&placed_owners\\)\\.copied\\(\\)\\.collect\\(\\)\\s*\\};",
         "the job witnesses an owner's checkpoint only from a root whose purge frontier covers the logged completion for every unit (R60 RE5(a))": "if units\\.iter\\(\\)\\.all\\(\\|unit\\| frontiers\\.get\\(unit\\)\\.is_some_and\\(\\|at\\| \\*at >= mark\\.at\\)\\) \\{\\s*rooted\\.push\\(\\*mark\\);",
         "the erase job stays armed while a placed owner's rewrite is unrooted (R60 RE5(a))": "if !checkpoint_pending\\.is_empty\\(\\) \\{[\\s\\S]*?return Err\\(Anomaly::from_code\\(crate::errors::ERASE_CHECKPOINT_PENDING,"
       }

@@ -13,7 +13,7 @@
         "rust/crates/fold-persisted/src/ledger/bulk.rs"
       ],
       "require": {
-        "LF1 a digest lookup opens a single indexed page": "let\\s+page\\s+=\\s+self\\.read_page\\(store,\\s+range,\\s+page_count\\(set,\\s+at\\)\\)\\.await\\?;"
+        "LF1 a digest lookup opens a single indexed page": "let\\s+page\\s+=\\s+self\\.read_page\\(store,\\s+range,\\s+page_count\\(set,\\s+at\\)\\)\\.await\\?;\\s+Ok\\(page\\.binary_search\\(digest\\)\\.is_ok\\(\\)\\)"
       }
     },
     {

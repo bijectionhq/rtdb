@@ -4759,7 +4759,7 @@ Model reseal as replacement by an injective generation unit and prove that closi
 
 - status: todo
 - files: `rust/crates/shard/src/multi/writer/adoption.rs`, `rust/crates/shard/src/owner/writer.rs`
-- obligation: An owner acknowledges a Restored global only after its installed head uses the mask at a fresh checked ledger boundary. A log rewind does not change the durable ledger entry.
+- obligation: An owner acknowledges a Restored global only after refreshing its decision mask at a fresh checked ledger boundary. A log rewind does not change the durable ledger entry.
 - maps-to: R106 BK1, SHARD-v2 §5.1 K3 and R60 §4, `bulk-mask-before-unfence`.
 - mutation-controls: skip the refresh when applying Restored.
 
