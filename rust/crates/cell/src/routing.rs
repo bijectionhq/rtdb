@@ -170,6 +170,24 @@ impl CellRouter {
         self.ranked_members(name, key).map(|candidate| candidate.record.addr().to_owned()).collect()
     }
 
+    /// A newly advertised pool may have no locally loaded view yet. Wait for
+    /// its published membership before sending the first create.
+    pub(crate) async fn initial_create_candidates(&self, pool: &Pool, key: &str) -> Result<Vec<String>> {
+        let wait = async {
+            let mut changes = self.membership.changes();
+            self.membership.refresh_authority(&self.registers, pool).await?;
+            if self.membership.pool(pool).is_none() {
+                let now = crate::wall_millis(self.wall.as_ref());
+                let members = self.registers.control_records().list_members(pool).await?;
+                if members.iter().any(|member| member.is_candidate(now, self.schemas.as_ref())) {
+                    while self.membership.pool(pool).is_none() && changes.changed().await.is_ok() {}
+                }
+            }
+            Ok(self.pool_candidates(pool.as_str(), key))
+        };
+        tokio::time::timeout(crate::control::ACT_TIMEOUT, wait).await.unwrap_or_else(|_| Ok(Vec::new()))
+    }
+
     /// Ranked members including the registered identity the ingress must authenticate before forwarding a call.
     pub fn ranked_members(&self, name: &str, key: &str) -> impl Iterator<Item = Candidate> {
         self.membership

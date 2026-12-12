@@ -879,6 +879,26 @@ mod tests {
         membership.publish(registers, pool, current.as_deref(), wall, HEARTBEAT).await.unwrap();
     }
 
+    #[tokio::test]
+    async fn a_first_create_waits_for_an_advertised_pools_published_view() {
+        let wall = rtdb_effects::system::wall();
+        let registers = Registers::in_memory();
+        let pool = Pool::new("pool");
+        let router = crate::routing::CellRouter::new(
+            registers.clone(), rtdb_store::register::Cell::new("cell"), HEARTBEAT, None, Arc::clone(&wall),
+        );
+        assert!(router.initial_create_candidates(&pool, "db").await.unwrap().is_empty());
+
+        let now = wall.now().as_millis().max(0);
+        advertise(&registers.control_records(), &pool, &node_record("node", now + 60_000)).await;
+        let mut waiting = std::pin::pin!(router.initial_create_candidates(&pool, "db"));
+        assert!(futures::poll!(&mut waiting).is_pending());
+
+        publish(&Membership::default(), &registers, &pool, wall.as_ref()).await;
+        router.membership().refresh_authority(&registers, &pool).await.unwrap();
+        assert_eq!(waiting.await.unwrap(), ["[::1]:7000"]);
+    }
+
     fn client(wall: &Arc<dyn WallClock>) -> MembershipClient {
         let authority = LocalAuthority::new(Arc::clone(wall), Duration::from_secs(60), rtdb_identity::UrnSubjectCodec::rtdb()).unwrap();
         MembershipClient::new(Arc::new(rtdb_net::MemoryNetwork::new(rtdb_effects::system::monotonic())), "cell", authority.trust()).unwrap()

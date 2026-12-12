@@ -526,6 +526,7 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- The capability's Read right admits the other directory reads except RestoreChain, and admits WatchSession.
 -- Hosted database lifecycle actions bind a TLS-keyed assignment capability admitted on that listener.
 -- The desk records the request and its retry under the grant subject key.
+-- A first Create may wait for the pool’s published view within the act deadline when a member is already eligible and the view has not been loaded.
 -- The pool's rtdb.admin.v1.Admin listener admits CreateInstallation and DeleteInstallation under the host's installation administration grants and dispatches lifecycle create and drop.
 -- An account credential carries no public cell lifecycle authority.
 -- An admitted Drop decodes its serving scope and checks its retry key and caller label length before lifecycle dispatch.

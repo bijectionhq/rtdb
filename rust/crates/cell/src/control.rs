@@ -90,7 +90,11 @@ impl ActDispatcher for ControlDispatcher {
     async fn dispatch(&self, pool: &Pool, act: LifecycleAct) -> Result<LifecycleOutcome> {
         let db = act.db().ok_or_else(|| Anomaly::from_code(crate::errors::CONTROL_POOL, "This act stays on the control desk"))?;
         let key = db.to_string();
-        let mut targets: Vec<_> = self.edge.pool_candidates(pool.as_str(), &key).into_iter().take(CANDIDATES).collect();
+        let mut targets = self.edge.pool_candidates(pool.as_str(), &key);
+        if targets.is_empty() && matches!(act, LifecycleAct::Create { .. }) && self.edge.membership().pool(pool).is_none() {
+            targets = self.edge.initial_create_candidates(pool, &key).await?;
+        }
+        targets.truncate(CANDIDATES);
         targets.reverse();
         let request = peer::Request::Act(act);
         let mut failure = None;
