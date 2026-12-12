@@ -4802,3 +4802,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: Extend RX1 with agreement between advertisement and feature admission at a Data target, and prove that both routed feed verbs perform the owner checks before delivery.
 - maps-to: SHARD-v2 §3, R112 RX1, `owner-feed-routed`.
 - mutation-controls: advertise on an unassembled target, ignore the missing archive reader, or bypass the target's feature check.
+
+### R100 moving anchor point lookup
+
+- status: todo
+- files: `rust/crates/fold-persisted/src/ledger/erase_ledger.rs`
+- obligation: Look up a closed anchor solely at the owner of its cell at the issuer's placement read mark, then open a marked publisher of the historical closure. A split or merge can change the lookup owner without changing the publisher.
+- maps-to: R100 PL1/LF1, SHARD-v2 §5.1 K7 and K13, `lazy-mask-per-unit`.
+- mutation-controls: route the anchor lookup before the placement read mark or use its current owner as the historical publisher.

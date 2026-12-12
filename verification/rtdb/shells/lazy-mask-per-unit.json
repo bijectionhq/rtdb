@@ -31,6 +31,14 @@
       "require": {
         "LF1 a fenced append opens only the selected publisher and candidate pages": "pages\\.for_publisher\\(publisher\\)\\.intersects\\(&self\\.store, set, units\\)\\.await\\?"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/ledger/erase_ledger.rs"
+      ],
+      "require": {
+        "LF1 the anchor lookup is routed at the issuer read mark": "let owner = trail\\.unit_anchor_owner_at\\(anchor, at\\)\\?;\\s*let Some\\(position\\) = read_anchor\\(owner, anchor, at\\)\\.await\\?"
+      }
     }
   ]
 }

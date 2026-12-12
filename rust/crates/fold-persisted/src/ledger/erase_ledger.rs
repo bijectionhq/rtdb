@@ -807,13 +807,20 @@ impl EraseLedger {
         ).await
     }
 
-    /// Opens one publisher's page for a unit whose row is held by the anchor owner at the read cut.
-    /// The closing version comes from that row, which travels with the anchor on a Place.
-    pub async fn scoped_unit_closed(
-        &self, mark: &LedgerMark, trail: &crate::history::ShardPlacement,
-        anchor: rtdb_value::unit_digest::UnitAnchorKey, row: &crate::history::UnitAnchor,
-    ) -> Result<bool> {
-        let Some(position) = row.closed else { return Ok(false); };
+    /// Reads the anchor on the issuer's placement at the read mark before opening its historical partition.
+    pub async fn scoped_unit_closed<F, Fut>(
+        &self, mark: &LedgerMark, trail: &crate::history::ShardPlacement, at: u64,
+        anchor: rtdb_value::unit_digest::UnitAnchorKey, read_anchor: F,
+    ) -> Result<bool>
+    where
+        F: FnOnce(crate::history::PlaceOwner, rtdb_value::unit_digest::UnitAnchorKey, u64) -> Fut,
+        Fut: std::future::Future<Output = Result<Option<u64>>>,
+    {
+        let owner = trail.unit_anchor_owner_at(anchor, at)?;
+        let Some(position) = read_anchor(owner, anchor, at).await? else { return Ok(false); };
+        if position > at {
+            return Err(corrupt("The anchor closure lies above its placement read mark"));
+        }
         if mark.newest(*self.database.as_bytes()).is_none_or(|through| through < position) {
             return Ok(false);
         }
@@ -1460,7 +1467,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_closed_anchor_reads_its_historical_partition_at_the_captured_mark() {
-        use crate::history::{ShardPlacement, UnitAnchor};
+        use crate::history::{PlaceOwner, PlacedRange, ShardPlacement, UnitAnchor};
         use rtdb_format::log_record::shard::{PlaceRange, ShardId, ShardRecord};
         use rtdb_value::unit_digest::{UnitAnchorKey, UnitDigest};
 
@@ -1473,9 +1480,11 @@ mod tests {
         let place = |shard, epoch| ShardRecord::Place {
             places: vec![PlaceRange::of_cells(10, 30)], shard, epoch, seat: None,
         };
-        let trail = ShardPlacement::default().fold_record(&place(ShardId(1), 1), 5).unwrap()
-            .fold_record(&place(ShardId::HOME, 0), 11).unwrap();
+        let before = ShardPlacement::default().fold_record(&place(ShardId(1), 1), 5).unwrap();
+        let trail = before.fold_record(&place(ShardId::HOME, 0), 11).unwrap();
         let row = UnitAnchor { closed: Some(9), ..Default::default() };
+        let giver = before.with_anchors(BTreeMap::from([(key, row)]));
+        let receiver = trail.with_carried_scopes(&giver.moved_scopes(&[PlacedRange::of_cells(10, 30)]));
 
         ledger.write_with_confirmed_kept_totals(sealing.as_ref(), OwedEntry {
             position: 9, t_e: Timestamp(60), erase_by: Timestamp(95), erased: &[], versions: &[],
@@ -1483,7 +1492,11 @@ mod tests {
             shards: Vec::new(), inflight: EraseInflight::DEFAULT,
         }, BTreeSet::new(), Default::default(), None, BTreeSet::from([1, 2])).await.unwrap();
         let captured = |through| LedgerMark(vec![(*issuer.as_bytes(), Some(through))]);
-        assert!(!ledger.scoped_unit_closed(&captured(8), &trail, key, &row).await.unwrap());
+        let open = |owner: PlaceOwner, anchor, at| {
+            assert_eq!((owner.shard, owner.epoch, anchor, at), (ShardId(1), Some(1), key, 8));
+            std::future::ready(Ok(None))
+        };
+        assert!(!ledger.scoped_unit_closed(&captured(8), &trail, 8, key, open).await.unwrap());
         keys.publish().await.unwrap();
         ledger.publish_and_mark(9).await.unwrap();
         let reader = ErasureReader::new(Arc::clone(&units), "test".into(), issuer, Some(marks.clone()));
@@ -1496,7 +1509,11 @@ mod tests {
         let other = pages.for_publisher(2);
         let object = other.keys(units.as_ref(), standing.scoped_partitions[&2]).await.unwrap().pop().unwrap();
         raw.remove(&object).await;
-        assert!(ledger.scoped_unit_closed(&captured(9), &trail, key, &row).await.unwrap());
+        let moved = |owner: PlaceOwner, anchor, at| {
+            assert_eq!((owner.shard, owner.epoch, anchor, at), (ShardId::HOME, None, key, 11));
+            std::future::ready(Ok(receiver.unit_scopes().anchor(&anchor).and_then(|row| row.closed)))
+        };
+        assert!(ledger.scoped_unit_closed(&captured(9), &trail, 11, key, moved).await.unwrap());
         assert!(reader.closes_any(issuer, &BTreeSet::from([[4; 32]]), SUBJECT_BYTES).await.unwrap());
         assert!(!reader.closes_any(issuer, &BTreeSet::from([[5; 32]]), SUBJECT_BYTES).await.unwrap());
         assert_eq!(trail.unit_anchor_owner_at(key, 11).unwrap().shard, ShardId::HOME);

@@ -578,7 +578,8 @@ rule FamilyEraseCompletesInTwoPhases {
 -- Every publisher was a copy participant.
 -- Each publisher's partition has the complete digest set, and the common masking mark waits for the publication of all copies.
 -- Moving the anchor, merging a shard, or succeeding a lost owner does not rename its already-published partition.
--- A reader holding an anchor row can use its closing version and the placement trail to open just the recorded publisher's page at a captured mark.
+-- A point reader resolves the anchor's current owner at the issuer's placement read mark and asks only that owner for the closing position.
+-- It uses the closing position and the placement trail to open a marked historical publisher's page.
 -- The family ledger remains the carrier of exact-version and purge evidence.
 
 rule LedgerCarriesExactVersions {
