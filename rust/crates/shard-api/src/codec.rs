@@ -564,7 +564,7 @@ pub fn undecided_grants_from(wire: &pb::UndecidedGrantsRequest) -> Result<(Shard
         let mut holders = BTreeMap::new();
         for holder in &grant.holders {
             let slots = HolderSlots { held_at: Version(holder.held_at), terminal_at: Version(holder.terminal_at) };
-            if holder.shard == coordinator.0 || !slots.around(v) || holders.insert(ShardId(holder.shard), slots).is_some() {
+            if holder.shard == coordinator.0 || !slots.around(grant.v) || holders.insert(ShardId(holder.shard), slots).is_some() {
                 return Err(malformed("undecided grant holder slots"));
             }
         }

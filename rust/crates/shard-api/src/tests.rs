@@ -639,7 +639,8 @@ fn a_coordinators_undecided_grants_survive_the_wire() {
     let mut doubled = wire.clone();
     doubled.grants.push(doubled.grants[0].clone());
     let mut twice = wire.clone();
-    twice.grants[0].holders.push(twice.grants[0].holders[0].clone());
+    let holders = &mut twice.grants[0].holders;
+    holders.push(holders[0].clone());
     let mut itself = wire.clone();
     itself.grants[0].holders[0].shard = coordinator.0;
     let mut outside = wire;
