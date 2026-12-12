@@ -5158,9 +5158,36 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_unit_binding_retirement_mutants(self):
+        shell = "unit-binding-retirement"
+        for law, original, mutant in (
+            ("AD1 the bound-unit parser recognizes the dated tag",
+             'const V2: &\'static [u8; 8] = b"RTDBIND2";',
+             'const V2: &\'static [u8; 8] = b"RTDBIND3";'),
+            ("AD1 the proposal horizon is computed from commit time and both policy extrema",
+             "unit.mint_micros().is_some_and(|mint| mint >= horizon)",
+             "unit.mint_micros().is_none_or(|mint| mint >= horizon)"),
+            ("AD1 mint admission reads the keeper lower bound independently of the horizon",
+             "self.witnessed_lower.is_some_and(|lower|", "self.horizon_micros.is_some_and(|lower|"),
+            ("AD1 a stale or undated proposal refuses before the carrier reads binding state",
+             "&& !binding_time.admits_proposal(unit)", "&& false"),
+            ("AD1 every ordered creation runs the mint admission check",
+             "if !binding_time.admits_create(unit)", "if false"),
+            ("AD1 existing retirement heads activate the horizon when configuration is absent",
+             "windows = Some(windows.map_or(durable, |current| current.join(durable)));",
+             "windows = windows.map(|current| current.join(durable));"),
+            ("AD1 the retirement head commits the minimum window and maximum skew with its frontier",
+             "w_floor: self.w_floor.min(other.w_floor)", "w_floor: self.w_floor.max(other.w_floor)"),
+            ("AD1 the retirement head commits the minimum window and maximum skew with its frontier",
+             "skew_ceil: self.skew_ceil.max(other.skew_ceil)", "skew_ceil: self.skew_ceil.min(other.skew_ceil)"),
+            ("AD1 the lineage manifest stores the upper keeper witness for fork and loss births",
+             "(Some(witnessed.upper()), None)", "(Some(witnessed.lower()), None)"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (mutant,))
+
     def test_a_witnessed_write_is_assigned_after_its_speculative_predecessor_at_its_next_position(self):
         shell = "witnessed-assignment"
-        group = '                    grant.frame().with_commit_ts(commit_ts),\n                    now,\n                    rtdb_tx::decide::WriteContext::new(features, claims, None).with_visibility(visibility.as_ref())\n                        .with_answer_replays(&answer_replays),'
+        group = '                    grant.frame().with_witnessed_lower(witnessed.lower()).with_commit_ts(commit_ts),\n                    now,\n                    rtdb_tx::decide::WriteContext::new(features, claims, None).with_visibility(visibility.as_ref())\n                        .with_answer_replays(&answer_replays),'
         for law, original, replacement in (
             ("a witnessed time is the verified automatic assignment over the witnessed upper bound and the predecessor",
              "assign(None, predecessor,", "assign(None, None,"),
@@ -5177,14 +5204,14 @@ class ShellTests(unittest.TestCase):
             ("every seated write is witnessed by the keepers",
              "writer.keeper_time.bounded().await.map(Some)", "Ok(None)"),
             ("a single witnessed write decides at its witnessed grant's frame",
-             "DecisionContext::for_write(grant.frame().with_commit_ts(commit_ts), now, write_ctx)",
-             "DecisionContext::for_write(Frame::at(grant.version).with_commit_ts(commit_ts), now, write_ctx)"),
+             "grant.frame().with_witnessed_lower(witnessed.lower()).with_commit_ts(commit_ts), now, write_ctx)",
+             "Frame::at(grant.version).with_witnessed_lower(witnessed.lower()).with_commit_ts(commit_ts), now, write_ctx)"),
             ("a grouped witnessed write decides at its witnessed grant's frame",
              group, group.replace("grant.frame()", "Frame::at(grant.version)")),
             ("a grouped witnessed write decides at its witnessed grant's frame",
              group, group.replace(".with_commit_ts(commit_ts)", "")),
             ("a grouped witnessed write decides at its witnessed grant's frame",
-             "let kernel = Request::Write(Box::new(self.database.with_local_fence_gate(request.clone(), head)?));",
+             "let kernel = Request::Write(Box::new(self.database.with_local_fence_gate(admitted, head)?));",
              "let kernel = Request::Write(Box::new(request.clone()));"),
             ("a grouped witnessed write decides at its witnessed grant's frame",
              "                writer.took(stream, grant, &decision)?;\n                plan(decision, writer_epoch, stream,",
@@ -12617,7 +12644,7 @@ class ShellTests(unittest.TestCase):
              "Birth::Fork { at: version.0, as_of: as_of.map(|time| time.0) }",
              "Birth::Fork { at: fork.at, as_of: as_of.map(|time| time.0) }"),
             ("terminal-successor", "the child’s manifest precedes its entry in the parent’s child index",
-             "change_child(store, born.database, child, ChildChange::Link(born)).await", "Ok(())"),
+             "change_child(store, accepted.database, child, ChildChange::Link(accepted)).await", "Ok(())"),
             ("terminal-successor", "the successor lookup distinguishes a fork a different birth and a missing manifest",
              "None => ChildBirth::Unrecorded,", "None => ChildBirth::NotForked,"),
             ("terminal-successor", "a declared-loss birth records the inherited prefix before publishing its root",

@@ -1,0 +1,48 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/typed/src/erase/binding.rs"
+      ],
+      "require": {
+        "AD1 the bound-unit parser recognizes the dated tag": "const V2: [^\\n]*b\"RTDBIND2\";[\\s\\S]*?let \\(mint_ms, random\\) = rest\\.strip_prefix\\(Self::V2\\)\\?\\.split_at\\(6\\);",
+        "AD1 the proposal horizon is computed from commit time and both policy extrema": "i128::from\\(commit\\.0\\) - w_floor\\.as_micros\\(\\) as i128 \\+ MINT_SKEW\\.as_micros\\(\\) as i128 \\+ skew_ceil\\.as_micros\\(\\) as i128[\\s\\S]*?unit\\.mint_micros\\(\\)\\.is_some_and\\(\\|mint\\| mint >= horizon\\)",
+        "AD1 mint admission reads the keeper lower bound independently of the horizon": "pub fn admits_create\\(self, unit: BoundUnit\\) -> bool \\{\\s*unit\\.mint_micros\\(\\)\\.is_none_or\\(\\|mint\\| \\{\\s*self\\.witnessed_lower\\.is_some_and\\(\\|lower\\| mint <= i128::from\\(lower\\.0\\) \\+ MINT_SKEW\\.as_micros\\(\\) as i128\\)\\s*\\}\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/judge.rs"
+      ],
+      "require": {
+        "AD1 a stale or undated proposal refuses before the carrier reads binding state": "if let BindingIntent::Propose\\(unit\\) = binding\\.intent\\s*&& !binding_time\\.admits_proposal\\(unit\\)\\s*\\{\\s*return Err\\(Refusal::BindingProposalExpired \\{ mutation, binding_ref_index \\}\\);\\s*\\}\\s*\\}\\s*for \\(binding_ref_index, binding\\) in bindings\\.iter\\(\\)\\.enumerate\\(\\) \\{\\s*let evidence = overlay\\.view\\.view\\.unit_binding",
+        "AD1 every ordered creation runs the mint admission check": "BindingDecision::Create\\(unit\\) => \\{\\s*if !binding_time\\.admits_create\\(unit\\) \\{\\s*return Err\\(invalid\\(\\)\\);\\s*\\}\\s*let position",
+        "AD1 a plain Put refuses both bound-unit formats": "Mutation::Put \\{ table, row \\} \\| Mutation::PutBound \\{ table, row, \\.\\. \\} => \\{[\\s\\S]*?if \\*table == crate::erase::binding::table\\(\\) \\|\\| row\\.units\\.iter\\(\\)\\.any\\(\\|unit\\| crate::erase::binding::BoundUnit::from_bytes\\(unit\\)\\.is_some\\(\\)\\) \\{\\s*return Err\\(Refusal::InvalidMutation \\{ mutation \\}\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/erasure.rs"
+      ],
+      "require": {
+        "AD1 existing retirement heads activate the horizon when configuration is absent": "let mut windows = options\\.reclaim\\.erase_retirement_windows\\(\\)\\.map\\(RetirementWindows::from_config\\);\\s*for issuer in self\\.database\\.chain_of\\(ancestors\\)\\.await\\? \\{\\s*if let Some\\(\\(_, durable\\)\\) = retirement::frontier_with_windows[\\s\\S]*?windows = Some\\(windows\\.map_or\\(durable, \\|current\\| current\\.join\\(durable\\)\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/ledger/retirement.rs"
+      ],
+      "require": {
+        "AD1 the retirement head commits the minimum window and maximum skew with its frontier": "w_floor: self\\.w_floor\\.min\\(other\\.w_floor\\), skew_ceil: self\\.skew_ceil\\.max\\(other\\.skew_ceil\\)[\\s\\S]*?windows = windows\\.join\\(old\\.windows\\);[\\s\\S]*?into_writer\\(&Head \\{ retirement: record, generations, windows \\}, &mut body\\)[\\s\\S]*?store\\.replace\\(&head, &tag, bytes\\)\\.await\\?"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/placed_roots.rs"
+      ],
+      "require": {
+        "AD1 the lineage manifest stores the upper keeper witness for fork and loss births": "BirthEvidence::Witnessed\\(witnessed\\)\\) => \\(Some\\(witnessed\\.upper\\(\\)\\), None\\),[\\s\\S]*?record_loss\\(store, lost, child, version\\.0, t_birth_hi\\)\\.await\\?;[\\s\\S]*?record_child\\(store, fork\\.parent, child, birth, t_birth_hi\\)\\.await\\?;"
+      }
+    }
+  ]
+}

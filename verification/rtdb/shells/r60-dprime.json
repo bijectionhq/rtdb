@@ -176,7 +176,7 @@
       ],
       "require": {
         "D′ references every owner database and retires every prepared one before its catalog is durable (SHARD-v2 R60 §6, H5)": "reference_owners\\(store\\.as_ref\\(\\),\\s+child,\\s+owners\\.iter\\(\\)\\.copied\\(\\)\\)\\.await\\?;\\s+rtdb_unit_store::crypt::lineage::retire_lost_owners\\([^;]*;[\\s\\S]*?let\\s+\\(written,\\s+_\\)\\s+=\\s+write_root\\(",
-        "D′'s inherited files are re-purged against every listing's predecessor before it serves (SHARD-v2 R60 RE5(b))": "put_birth_root\\(store\\.as_ref\\(\\),\\s+child,\\s+&cold, Some\\(\\(written\\.clone\\(\\), cut\\.basis\\.version\\(\\)\\)\\)\\)\\.await\\?;[\\s\\S]*?for\\s+predecessor\\s+in\\s+predecessors\\s+\\{[\\s\\S]*?self\\.database\\.options\\.reclaim\\.repurge_inherited\\(&time,\\s+&inherited\\)\\.await\\?;\\s+\\}\\s+Ok\\(\\(cold,\\s+basis,\\s+Some\\(sources\\)\\)\\)"
+        "D′'s inherited files are re-purged against every listing's predecessor before it serves (SHARD-v2 R60 RE5(b))": "let evidence = BirthEvidence::ComposedLoss \\{ witnessed, root: written\\.clone\\(\\), version: cut\\.basis\\.version\\(\\) \\};\\s*[^\\n]*put_birth_root\\(store\\.as_ref\\(\\),\\s+child,\\s+&cold, Some\\(evidence\\)\\)\\.await\\?;[\\s\\S]*?for\\s+predecessor\\s+in\\s+predecessors\\s+\\{[\\s\\S]*?self\\.database\\.options\\.reclaim\\.repurge_inherited\\(&time,\\s+&inherited\\)\\.await\\?;\\s+\\}\\s+Ok\\(\\(cold,\\s+basis,\\s+Some\\(sources\\)\\)\\)"
       }
     },
     {

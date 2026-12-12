@@ -214,8 +214,8 @@ impl Writes<'_> {
         let (head, keys) = writer.pipeline.read_keys_for(&kernel, scope)?;
         let prefetched = prefetched.filter(|_| scope.is_none());
         let reads = first_reads(&writer.pipeline, &head, &buffers, keys, prefetched, &mut admission).await?;
-        let frame = grant.frame().with_witnessed_lower(witnessed.lower()).with_commit_ts(commit_ts);
-        let context = rtdb_tx::decide::DecisionContext::for_write(frame, now, write_ctx);
+        let context = rtdb_tx::decide::DecisionContext::for_write(
+            grant.frame().with_witnessed_lower(witnessed.lower()).with_commit_ts(commit_ts), now, write_ctx);
         let decision = resolve_reads(
             &mut writer.pipeline,
             head,

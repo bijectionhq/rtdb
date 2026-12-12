@@ -48,7 +48,7 @@
       ],
       "require": {
         "a sharing birth registers under its actual catalog owner before publishing the root": "if let ColdRoot::Fork\\(fork\\) = &root && fork\\.catalog_owner\\(\\) != child \\{\\s*rtdb_unit_store::crypt::lineage::reference_birth_root\\(\\s*store, fork\\.catalog_owner\\(\\), child, fork\\.at, fork\\.catalog_root\\(\\)\\.digest,\\s*\\)\\.await\\?;\\s*\\}\\s*root_object\\(child, Lsn\\(0\\)\\)\\?\\.write\\(store, cold\\.object\\(\\)\\.encode\\(\\)\\?\\)\\.await\\?;",
-        "an unflushed loss keeps the selected projection when it changes the birth cause": "pub async fn put_unflushed_loss_successor\\([\\s\\S]*?ForkRoot \\{ cut: ForkCut::DeclaredLoss \\{ lost \\}, \\.\\.fork \\}[\\s\\S]*?put_birth_root\\(store, successor, &cold, None\\)\\.await\\?;",
+        "an unflushed loss keeps the selected projection when it changes the birth cause": "pub async fn put_unflushed_loss_successor\\([\\s\\S]*?ForkRoot \\{ cut: ForkCut::DeclaredLoss \\{ lost \\}, \\.\\.fork \\}[\\s\\S]*?put_birth_root\\(store, successor, &cold, Some\\(BirthEvidence::Witnessed\\(witnessed\\)\\)\\)\\.await\\?;",
         "root object loading aborts on missing or corrupt roots": "pub\\s+async\\s+fn\\s+root_images\\([\\s\\S]*?for\\s+key\\s+in\\s+keys\\s+\\{\\s+let\\s+image\\s+=\\s+RootObject::decode\\(\\&store\\.read_object\\(\\&key,\\s+ObjectRead::Whole\\)\\.await\\?\\)\\?\\.image\\(\\)\\?;\\s+objects\\.push\\(\\(key,\\s+image\\)\\);\\s+\\}[\\s\\S]*?pub\\s+async\\s+fn\\s+root_objects\\([\\s\\S]*?root_images\\(store,\\s+db\\)\\.await\\?\\.into_iter\\(\\)\\.map\\(\\|\\(key,\\s+image\\)\\|\\s+Ok\\(\\(key,\\s+image\\.decode\\(\\)\\?\\)\\)\\)\\.collect\\(\\)"
       }
     },
