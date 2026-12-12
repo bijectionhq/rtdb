@@ -1,0 +1,37 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/tx/src/log_entry.rs"
+      ],
+      "require": {
+        "HG1 the Control stream cannot enter the hold gate": "if \\*stream == FrameStream::Control \\{\\s*return Ok\\(None\\);",
+        "HG1 only a data transaction, committing Xact, or restore enters the hold gate": "impl FrameClass for HoldFrame<\\x27_> \\{\\s*fn gated[\\s\\S]*?let Some\\(TransactionRecord::Tx\\(tx\\)\\) = TransactionRecord::from_entry\\(sections\\)\\? else \\{ return Ok\\(None\\) \\};\\s*Ok\\(Some\\(GatedFrame::Transaction\\(hold_writes\\(tx.effects\\(\\)\\)\\)\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/unit-store/src/crypt/lineage/hold_fence.rs"
+      ],
+      "require": {
+        "HG1 exempt groups register no physical claim": "if gated.is_exempt\\(\\) \\{ return Ok\\(None\\); \\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/owner/port.rs"
+      ],
+      "require": {
+        "HX hold-gated is definite and preserves the coordinator terminal": "is_hold_gate_refusal\\(error\\)[\\s\\S]*?ConflictKind::HoldGated[\\s\\S]*?\\(!matches!\\(frame.record, Record::Shard\\(ShardRecord::Xact \\{ outcome: XactOutcome::Commit, \\.\\. \\}\\)\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/writer/cross_attempt.rs"
+      ],
+      "require": {
+        "HX a definite Commit refusal submits Refuse in its original slot": "Err\\(error\\) if is_definite\\(&error\\) => \\{[\\s\\S]*?if committing \\{\\s*let refuse = xact_record\\(v, transaction, self.shard, XactOutcome::Refuse,[\\s\\S]*?ShardFrame::record\\(xact_at, refuse\\)[\\s\\S]*?self.port.submit\\(batch\\).await"
+      }
+    }
+  ]
+}

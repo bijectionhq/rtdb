@@ -600,6 +600,11 @@ impl crate::OwnerPort for OwnLogPort {
                 drop(self.report(Report::Landed { frames, released: batch.released.clone() }).await);
                 Ok(last.map(|(lsn, through)| Bound { lsn, seal, through, upper }))
             }
+            Err(error) if crate::owner::port::is_hold_gate_refusal(&error) => {
+                let release = crate::owner::port::hold_gate_releases(&batch);
+                drop(self.report(Report::Release(release)).await);
+                Err(error)
+            }
             Err(error) => {
                 let written: Vec<Version> = batch.frames.iter().map(|frame| frame.version).collect();
                 locked(&self.outbox).push_back(Report::Lost(written));

@@ -22,7 +22,7 @@
         "rust/crates/shard/src/multi/home/appender.rs"
       ],
       "require": {
-        "home drains its queue one group at a time, appending each before taking the next": "async\\s+fn\\s+lead\\(\\&self\\)\\s+\\{[\\s\\S]*?Round::Control\\(state\\.take_controls\\(\\)\\)[\\s\\S]*?Round::Home\\(take_group\\(\\&mut\\s+state\\.queue\\)\\)[\\s\\S]*?self\\.append_group\\(queued\\)\\.await;[\\s\\S]*?self\\.append_control_round\\(queued\\)\\.await;"
+        "home drains its queue one group at a time, appending each before taking the next": "async\\s+fn\\s+lead\\(\\&self\\)\\s+\\{[\\s\\S]*?Round::Control\\(state\\.take_controls\\(\\)\\)[\\s\\S]*?let queued = if self\\.log\\.gates_family_holds\\(\\) \\{\\s*state\\.queue\\.drain\\(\\.\\.1\\)\\.collect\\(\\)\\s*\\} else \\{\\s*take_group\\(\\&mut\\s+state\\.queue\\)\\s*\\};\\s*Round::Home\\(queued\\)[\\s\\S]*?self\\.append_group\\(queued\\)\\.await;[\\s\\S]*?self\\.append_control_round\\(queued\\)\\.await;"
       }
     },
     {

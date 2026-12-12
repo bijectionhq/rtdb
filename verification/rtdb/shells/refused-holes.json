@@ -42,7 +42,7 @@
         "rust/crates/shard/src/owner/port.rs"
       ],
       "require": {
-        "only a stale, late or home-only-anchor refusal is definite": "pub\\s*fn\\s*is_definite\\(error:\\s*\\&Anomaly\\)\\s*\\->\\s*bool\\s*\\{\\s*is_stale\\(error\\)\\s*\\|\\|\\s*error\\.is\\(\\&Kind::Conflict\\(ConflictKind::ShardLate\\)\\)\\s*\\|\\|\\s*error\\.is\\(\\&Kind::Conflict\\(ConflictKind::ShardAnchorElsewhere\\)\\)\\s*\\}"
+        "only a stale, late, hold-gated, erasure-fenced or home-only-anchor refusal is definite (§2.10-H.1.1)": "pub\\s*fn\\s*is_definite\\(error:\\s*\\&Anomaly\\)\\s*\\->\\s*bool\\s*\\{\\s*is_stale\\(error\\)\\s*\\|\\|\\s*error\\.is\\(\\&Kind::Conflict\\(ConflictKind::ShardLate\\)\\)\\s*\\|\\|\\s*is_hold_gate_refusal\\(error\\)\\s*\\|\\|\\s*error\\.is\\(\\&Kind::Conflict\\(ConflictKind::ShardAnchorElsewhere\\)\\)\\s*\\}[\\s\\S]*?fn is_hold_gate_refusal\\(error: &Anomaly\\) -> bool \\{\\s*error\\.is\\(&Kind::Conflict\\(ConflictKind::HoldGated\\)\\)\\s*\\|\\|\\s*error\\.is\\(&Kind::Busy\\(rtdb_value::error::BusyKind::ErasureFenced\\)\\)\\s*\\}"
       }
     },
     {

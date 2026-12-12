@@ -1077,7 +1077,8 @@ impl Head<HostRegisters> {
         // R79 §3.1: the Mark fold's trail and owner segment index are pruned at the history floor home's log raises, so every
         // replay of that log prunes alike (CR6). A database never placed holds no fold, and keeps its bytes.
         if let Some(floor) = floor {
-            next.rest.1 = next.rest.1.prune_mark_fold(floor);
+            let history_floor = index.retention.raised.map_or(0, |raised| raised.position);
+            next.rest.1 = next.rest.1.prune_mark_fold(floor).trim_hold_trail(floor, history_floor);
         }
         Ok(next)
     }

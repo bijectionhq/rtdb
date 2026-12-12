@@ -1,0 +1,20 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/tx/src/log_entry.rs"
+      ],
+      "require": {
+        "H.9.1 an EraseVersions batch without a bound family erase intersects every fence": "if family_erase \\{[\\s\\S]*?written.masked.extend\\(units\\);[\\s\\S]*?else \\{\\s*written.touches_all = effects.iter\\(\\).any\\(\\|effect\\| matches!\\(effect, Effect::EraseVersions \\{ \\.\\. \\}\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/unit-store/src/crypt/lineage/hold_fence.rs"
+      ],
+      "require": {
+        "HG2 the fence refuses a transaction only for a matching written unit or a conservative all-unit erase": "fn touches\\(&self, held: &BTreeSet<\\[u8; 32\\]>\\) -> bool \\{\\s*self.touches_all \\|\\| !self.units.is_disjoint\\(held\\) \\|\\| !self.masked.is_disjoint\\(held\\)\\s*\\}[\\s\\S]*?GatedFrame::Transaction\\(writes\\) if writes.touches\\(&held\\) => return Err\\(fenced\\(\\)\\)"
+      }
+    }
+  ]
+}

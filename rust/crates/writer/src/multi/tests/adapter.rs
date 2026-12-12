@@ -3816,6 +3816,15 @@ async fn a_legal_hold_captures_a_parked_forks_own_version_before_masking_it() {
     assert_eq!(legal_hold_sources(&root).await, [Value::Binary(b"child-only".to_vec())]);
 }
 
+fn restore_claim_group() -> rtdb_unit_store::crypt::lineage::hold_fence::HoldGate {
+    use rtdb_unit_store::crypt::lineage::hold_fence::{FrameClass, GatedFrame, HoldGate};
+    struct Restore;
+    impl FrameClass for Restore {
+        fn gated(&self) -> Result<Option<GatedFrame>> { Ok(Some(GatedFrame::Restore)) }
+    }
+    HoldGate::classify([Restore]).unwrap()
+}
+
 #[tokio::test]
 async fn a_legal_hold_captures_an_awake_members_settled_prefix() {
     use rtdb_fold_persisted::persisted::history::ForkFrom;
@@ -3827,7 +3836,7 @@ async fn a_legal_hold_captures_an_awake_members_settled_prefix() {
     assert!(!put_refused(&cell, &mut child, child_epoch, 1, b"child-only", UNIT).await);
     let through = child.state().head.0;
     let gate = child.family_hold_append_gate(CHILD).unwrap();
-    let claim = gate.admit(child.authority().unwrap().epoch.0, through, through).await.unwrap();
+    let claim = gate.admit(child.authority().unwrap().epoch.0, through, through, &restore_claim_group()).await.unwrap().unwrap();
 
     let erase = submission(&cell, &root, 1, vec![], vec![hold_unit_erase()]);
     assert!(matches!(submit(&mut root, epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
@@ -3847,7 +3856,7 @@ async fn a_legal_hold_refuses_an_append_beyond_the_awake_members_settled_prefix(
     assert!(!put_refused(&cell, &mut child, child_epoch, 1, b"child-only", UNIT).await);
     let pending = child.state().head.0 + 1;
     let gate = child.family_hold_append_gate(CHILD).unwrap();
-    let claim = gate.admit(child.authority().unwrap().epoch.0, pending, pending).await.unwrap();
+    let claim = gate.admit(child.authority().unwrap().epoch.0, pending, pending, &restore_claim_group()).await.unwrap().unwrap();
     let erase = submission(&cell, &root, 1, vec![], vec![hold_unit_erase()]);
     let refused = root.writes().adapter_submit(epoch, PRINCIPAL, erase.clone(), rtdb_value::labels::DecisionVisibility::unrestricted()).await.unwrap_err();
     assert_eq!(refused.kind, Kind::Busy(BusyKind::ErasureFenced));

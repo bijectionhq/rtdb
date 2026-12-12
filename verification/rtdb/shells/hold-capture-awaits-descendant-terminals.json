@@ -1,0 +1,21 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/family_hold.rs"
+      ],
+      "require": {
+        "H.4 waits for the terminal selected from the fixed capture prefix": "let Some\\(owed\\) = UnsettledHold::recover\\(holder, prefix, &\\[\\]\\)\\? else \\{ return Ok\\(None\\) \\};[\\s\\S]*?loop \\{\\s*if let Some\\(terminal\\) = reread\\(\\).await\\?\\.into_iter\\(\\).find\\(\\|frame\\| \\{\\s*matches!\\(\\&frame.record, Record::Shard\\(ShardRecord::Copy \\{ v, \\.\\. \\}\\) if \\*v == owed.v.0\\)",
+        "H.4 a terminal wait is bounded by X8 and one detection interval": "tokio::time::timeout_at\\(wait_until, wait\\)\\.await\\.map_err\\(\\|_\\| fenced\\(\\)\\)\\?[\\s\\S]*?let wait_until = Instant::now\\(\\) \\+ SLOT_WINDOW_MAX \\+ DETECTION_INTERVAL;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/unit-store/src/crypt/lineage/hold_fence.rs"
+      ],
+      "require": {
+        "HX a committing decision touching a held unit never appends": "if self.frames.iter\\(\\).any\\(\\|frame\\| matches!\\(frame, GatedFrame::Commit\\(writes\\) if writes.touches\\(&held\\)\\)\\) \\{\\s*return Err\\(hold_gated\\(\\)\\);"
+      }
+    }
+  ]
+}

@@ -1,12 +1,13 @@
 //! Settled independent streams of a descendant under a family hold fence.
 
-use std::sync::Arc;
+use std::{future::Future, sync::Arc, time::Duration};
+use tokio::time::Instant;
 
 use logkeeper_contract::Lsn;
 use rtdb_fold_persisted::head::HeadState;
-use rtdb_format::log_record::shard::ShardId;
+use rtdb_format::log_record::{Record, shard::{ShardId, ShardRecord}};
 use rtdb_history::frame_header::FrameStream;
-use rtdb_log::segment_log::SegmentLog;
+use rtdb_log::segment_log::{SegmentLog, segment_log_error};
 use rtdb_tx::{log_entry::RecordLog, transact::TransactState};
 use rtdb_unit_store::crypt::lineage::hold_fence::fenced;
 use rtdb_value::{coord::Version, error::{Anomaly, Result}};
@@ -15,9 +16,49 @@ use uuid::Uuid;
 
 use crate::{
     CommittedFrame, GlobalRecord, LogShardDatabases,
-    multi::{home::ships_to_shards, remote::topology::ReadTail, topology::global_records, xacts::held::UnsettledHold},
+    multi::{failover::driver::DETECTION_INTERVAL, home::ships_to_shards, remote::topology::ReadTail,
+        topology::global_records, xacts::held::UnsettledHold},
+    owner::writer::SLOT_WINDOW_MAX,
     stream_shard,
 };
+
+/// A stream can have only one unlanded terminal at its fixed cut.
+/// Poll for that terminal even if a newer Held is already durable when it lands.
+async fn await_capture_terminal<F: Future<Output = Result<Vec<CommittedFrame>>>>(
+    holder: ShardId, prefix: &[CommittedFrame], wait_until: Instant, mut reread: impl FnMut() -> F,
+) -> Result<Option<CommittedFrame>> {
+    let Some(owed) = UnsettledHold::recover(holder, prefix, &[])? else { return Ok(None) };
+    let wait = async {
+        let mut pause = Duration::from_millis(1);
+        loop {
+            if let Some(terminal) = reread().await?.into_iter().find(|frame| {
+                matches!(&frame.record, Record::Shard(ShardRecord::Copy { v, .. }) if *v == owed.v.0)
+            }) {
+                if terminal.version < owed.slots.terminal_at {
+                    return Err(Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED,
+                        "The held transaction's terminal precedes its reserved version"));
+                }
+                return Ok(Some(terminal));
+            }
+            tokio::time::sleep(pause).await;
+            pause = (pause * 2).min(Duration::from_millis(50));
+        }
+    };
+    tokio::time::timeout_at(wait_until, wait).await.map_err(|_| fenced())?
+}
+
+async fn capture_tail(log: &SegmentLog, shard: ShardId, after: Lsn) -> Result<Vec<CommittedFrame>> {
+    let end = log.head().await.map_err(segment_log_error)?;
+    let (floor, frames) = log.read_retained(end, |at, bytes| log.decode(at, bytes)).await?;
+    if end < after || floor.0 > after.0.saturating_add(1) {
+        return Err(fenced());
+    }
+    frames.into_iter().filter(|frame| frame.at > after && stream_shard(frame.entry.coordinates.stream) == Some(shard))
+        .map(|frame| Ok(CommittedFrame {
+            version: frame.entry.coordinates.version(frame.at)?, lsn: frame.at,
+            record: frame.entry.record, sections: frame.entry.sections,
+        })).collect()
+}
 
 /// Folds the certified owners' retained roots and physical suffixes at the same placed cut.
 pub(crate) async fn certified_owner_heads(dbs: &LogShardDatabases, home: &HeadState, at: Version) -> Result<Vec<HeadState>> {
@@ -27,6 +68,7 @@ pub(crate) async fn certified_owner_heads(dbs: &LogShardDatabases, home: &HeadSt
     let certificate = crate::authenticate_retained_cut(dbs, database, home.meta.shard_placement(), at)
         .await?.ok_or_else(missing)?;
     let (buffers, memory) = dbs.hold_fold()?;
+    let wait_until = Instant::now() + SLOT_WINDOW_MAX + DETECTION_INTERVAL;
     let mut heads = Vec::new();
     for owner in certificate.owners {
         let row = owner.at_v.row;
@@ -34,9 +76,12 @@ pub(crate) async fn certified_owner_heads(dbs: &LogShardDatabases, home: &HeadSt
         let physical = if shard == ShardId::HOME { database } else { Uuid::from_bytes(row.database) };
         let log = dbs.log_of(physical).await?;
         let (root, root_lsn, frontier) = dbs.hold_root_at(home, physical, at).await?;
-        let frames = dbs.family_point_suffix(log, shard, root_lsn).await?;
-        if UnsettledHold::recover(shard, &frames, &[])?.is_some() {
-            return Err(fenced());
+        let mut frames = dbs.family_point_suffix(log.clone(), shard, root_lsn).await?;
+        let split = frames.partition_point(|frame| frame.version <= at);
+        if let Some(terminal) = await_capture_terminal(shard, &frames[..split], wait_until, || async {
+            dbs.family_point_suffix(log.clone(), shard, root_lsn).await
+        }).await? && !frames.iter().any(|frame| frame.lsn == terminal.lsn) {
+            frames.push(terminal);
         }
         let globals = if shard == ShardId::HOME {
             Vec::new()
@@ -103,9 +148,8 @@ pub(crate) async fn owner_heads(
             });
         }
     }
-    if UnsettledHold::recover(ShardId::HOME, &home_frames, &[])?.is_some() {
-        return Err(fenced());
-    }
+    let wait_until = Instant::now() + SLOT_WINDOW_MAX + DETECTION_INTERVAL;
+    let home_terminal = await_capture_terminal(ShardId::HOME, &home_frames, wait_until, || capture_tail(log, ShardId::HOME, end)).await?;
 
     let placement = home.meta.shard_placement();
     if placement
@@ -115,6 +159,11 @@ pub(crate) async fn owner_heads(
         return Err(fenced());
     }
     let mut heads = Vec::new();
+    if let Some(terminal) = home_terminal.filter(|frame| frame.fold_version() < frame.version) {
+        let mut state = TransactState::new(home.clone(), Arc::clone(&core.options().memory));
+        crate::fold_exact(&mut state, &core.buffers(), &[terminal], &[], Version(u64::MAX), ShardId::HOME).await?;
+        heads.push(state.head().clone());
+    }
     for shard in placement
         .shards()
         .filter(|shard| !placement.ranges_of(*shard).is_empty())
@@ -167,13 +216,12 @@ pub(crate) async fn owner_heads(
                 });
             }
         }
-        if UnsettledHold::recover(shard, &frames, &[])?.is_some() {
-            return Err(fenced());
-        }
+        let terminal = await_capture_terminal(shard, &frames, wait_until, || capture_tail(&reader, shard, through)).await?;
         frames.retain(|frame| frame.version > listed.frontier);
-        let reached = frames
-            .last()
-            .map_or(listed.frontier.0, |frame| frame.version.0);
+        let reached = frames.iter().map(|frame| frame.version.0)
+            .chain(terminal.iter().map(|frame| frame.fold_version().0))
+            .max().unwrap_or(listed.frontier.0).max(listed.frontier.0);
+        frames.extend(terminal);
         if placement
             .last_grant(shard)
             .is_some_and(|grant| grant > reached.max(placement.fenced_through(shard)))
@@ -202,4 +250,46 @@ pub(crate) async fn owner_heads(
         heads.push(state.head().clone());
     }
     Ok(heads)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rtdb_format::log_record::shard::CopyKind;
+    use rtdb_value::timestamp::Timestamp;
+
+    fn held(at: u64, v: u64, terminal_at: u64) -> CommittedFrame {
+        CommittedFrame::record(Version(at), Lsn(at), Record::Shard(ShardRecord::Held {
+            v, terminal_at, coordinator: ShardId(1), coordinator_epoch: 7,
+            transaction: [4; 32], terminal_time: Timestamp(207),
+        }))
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn capture_waits_for_the_terminal_at_its_original_cut() {
+        let terminal = CommittedFrame::record(Version(15), Lsn(15), Record::Shard(ShardRecord::Copy {
+            v: 10, kind: CopyKind::Refuse,
+        }));
+        let mut rereads = 0;
+        let captured = await_capture_terminal(ShardId(2), &[held(8, 10, 15)], Instant::now() + SLOT_WINDOW_MAX + DETECTION_INTERVAL, || {
+            rereads += 1;
+            let tail = match rereads {
+                1 => Vec::new(),
+                _ => vec![terminal.clone(), held(16, 20, 25)],
+            };
+            std::future::ready(Ok(tail))
+        }).await.unwrap();
+        assert_eq!(rereads, 2);
+        assert_eq!(captured, Some(terminal));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn capture_wait_has_a_deadline_when_its_terminal_never_lands() {
+        let started = tokio::time::Instant::now();
+        let error = await_capture_terminal(ShardId(2), &[held(8, 10, 15)], Instant::now() + SLOT_WINDOW_MAX + DETECTION_INTERVAL, || {
+            std::future::ready(Ok(Vec::new()))
+        }).await.unwrap_err();
+        assert_eq!(error.code, fenced().code);
+        assert_eq!(started.elapsed(), SLOT_WINDOW_MAX + DETECTION_INTERVAL);
+    }
 }

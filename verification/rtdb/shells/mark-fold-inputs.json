@@ -31,7 +31,7 @@
         "rust/crates/fold-persisted/src/history.rs"
       ],
       "require": {
-        "a raised history floor prunes the Mark fold in the fold of home's own record, so every replay prunes alike (R79 §3.1, CR6)": "IndexFamily::HistoryFloorRaised\\(raise\\)\\s+=>\\s+Some\\(raise\\.position\\.0\\),[\\s\\S]*?if\\s+let\\s+Some\\(floor\\)\\s+=\\s+floor\\s+\\{\\s*next\\.rest\\.1\\s+=\\s+next\\.rest\\.1\\.prune_mark_fold\\(floor\\);"
+        "a raised history floor prunes the Mark fold in the fold of home's own record, so every replay prunes alike (R79 §3.1, CR6)": "IndexFamily::HistoryFloorRaised\\(raise\\)\\s+=>\\s+Some\\(raise\\.position\\.0\\),[\\s\\S]*?if\\s+let\\s+Some\\(floor\\)\\s+=\\s+floor\\s+\\{\\s*let history_floor = index\\.retention\\.raised\\.map_or\\(0, \\|raised\\| raised.position\\);\\s*next\\.rest\\.1\\s*=\\s*next\\.rest\\.1\\.prune_mark_fold\\(floor\\)\\.trim_hold_trail\\(floor, history_floor\\);"
       }
     },
     {
@@ -55,7 +55,7 @@
         "rust/crates/shard/src/multi/home/appender.rs"
       ],
       "require": {
-        "home folds the staged table placement with a durable transaction (R79 §3.1, CR6)": "let HomeAppended \\{ seal, upper \\} = match appended \\{\\s*Ok\\(appended\\) => appended,\\s*Err\\(error\\) => \\{[\\s\\S]*?return;\\s*\\}\\s*\\};[\\s\\S]*?for \\(offset, \\(version, index, record, sections, _, _, placed_tables\\)\\) in frames\\.into_iter\\(\\)\\.enumerate\\(\\) \\{[^{}]*?if shard == ShardId::HOME \\{[^{}]*?state\\.fold_placed_tables\\(global::placement_version\\(version, &record\\), placed_tables\\);\\s*committed_globals \\|= state\\.fold_home_meta\\(version, lsn, &record, &sections\\);"
+        "home folds the staged table placement with a durable transaction (R79 §3.1, CR6)": "let HomeAppended \\{ seal, upper \\} = match appended \\{\\s*Ok\\(appended\\) => appended,\\s*Err\\(error\\) if is_hold_gate_refusal\\(&error\\) => \\{[\\s\\S]*?return;\\s*\\}\\s*Err\\(error\\) => \\{[\\s\\S]*?return;\\s*\\}\\s*\\};[\\s\\S]*?for \\(offset, \\(version, index, record, sections, _, _, placed_tables\\)\\) in frames\\.into_iter\\(\\)\\.enumerate\\(\\) \\{[^{}]*?if shard == ShardId::HOME \\{[^{}]*?state\\.fold_placed_tables\\(global::placement_version\\(version, &record\\), placed_tables\\);\\s*committed_globals \\|= state\\.fold_home_meta\\(version, lsn, &record, &sections\\);"
       }
     },
     {

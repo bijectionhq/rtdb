@@ -1,6 +1,7 @@
 //! Serializes the Home and Control append groups and settles their acknowledgements.
 
 use super::*;
+use crate::owner::port::{hold_gate_releases, is_hold_gate_refusal};
 use rtdb_history::frame_header::TenancyCommitment;
 
 impl Home {
@@ -33,7 +34,12 @@ impl Home {
                 if (!control_just_ran || state.queue.is_empty()) && state.control_ready() {
                     Round::Control(state.take_controls())
                 } else if !state.queue.is_empty() {
-                    Round::Home(take_group(&mut state.queue))
+                    let queued = if self.log.gates_family_holds() {
+                        state.queue.drain(..1).collect()
+                    } else {
+                        take_group(&mut state.queue)
+                    };
+                    Round::Home(queued)
                 } else {
                     state.appending = false;
                     self.idle.notify_waiters();
@@ -196,6 +202,25 @@ impl Home {
         };
         let HomeAppended { seal, upper } = match appended {
             Ok(appended) => appended,
+            Err(error) if is_hold_gate_refusal(&error) => {
+                let mut state = self.lock();
+                for (batch, reply) in accepted {
+                    let release = hold_gate_releases(&batch);
+                    if let Some(outstanding) = state.outstanding.get_mut(&batch.shard) {
+                        for version in &release {
+                            outstanding.remove(version);
+                        }
+                    }
+                    if batch.shard == ShardId::HOME {
+                        resumed |= state.settle_home(release);
+                    }
+                    drop(reply.send(Err(error.clone())));
+                }
+                drop(state);
+                self.globals_committed.send_modify(|count| *count = count.wrapping_add(1));
+                self.resume_deferred(resumed);
+                return;
+            }
             Err(error) => {
                 // Nothing of the group is known appended, and any of it may be: every batch learns the outcome is
                 // unknown, and each stream goes on above the group's versions so no later frame lands below one.
@@ -317,12 +342,19 @@ impl Home {
     /// SL′: a Logkeeper batch is atomic. If the physical append was split, its recovered end
     /// can select a prefix of complete batches. Retry only the suffix, beginning at E + 1.
     pub(super) async fn append_versioned(&self, mut frames: Vec<LoggedFrame>) -> Result<HomeAppended> {
-        self.stage_single_log_tenancy(self.log.next(), &mut frames)?;
+        let start = self.log.next();
+        self.stage_single_log_tenancy(start, &mut frames)?;
         loop {
             let first = self.log.next();
             let last = Lsn(first.0 + frames.len() as u64 - 1);
             match self.log.append(frames.clone()).await {
                 Ok(appended) => return Ok(appended),
+                Err(error) if is_hold_gate_refusal(&error) => {
+                    return Err(if first == start { error } else {
+                        Anomaly::from_code(rtdb_writer::errors::WRITE_OUTCOME_UNKNOWN,
+                            "A family hold stopped the remaining frames after a recovered append prefix")
+                    });
+                }
                 Err(error) => {
                     let Some(recovered) = self.log.recover_append(first).await? else { return Err(error) };
                     if recovered.end >= last {

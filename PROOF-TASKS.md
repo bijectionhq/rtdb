@@ -5419,3 +5419,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: R87 X.28 Z8, `reader-refuses-below-cutover-floor`, `FoldedCutRespectsMarker`, `FoldedCutKeepsMarkerEquality`.
 - mutation-controls: RejectMarker, ignore the folded marker.
 - shell classifications: MOVED — none. LOST — none.
+
+### §2.10-H H-b exempt obligations, fixed capture cut and retained placement
+
+- status: todo
+- files: `rust/crates/unit-store/src/crypt/lineage/hold_fence.rs`, `rust/crates/shard/src/multi/family_hold.rs`, `rust/crates/fold-persisted/src/history/shard_placement.rs`
+- obligation: Preserve every owed holder terminal under a descendant's family fence, and allow a gated coordinator to refuse at the original decision slot.
+  The initial prefix determines the wait set, and a retained checkpoint can name every owner over the retained window.
+- maps-to: §2.10-H HG1, HX, HT and H.10, `HoldGateXact`, `hold-gate-exempt-frames`, `hold-capture-awaits-descendant-terminals`, `hold-trail-floor`.
+- mutation-controls: Gate Control, idle Beacon, Held or Copy, append a held-unit Commit, wait above the initial cut, restore an empty trail, or trim the placement trail above the raised floor.

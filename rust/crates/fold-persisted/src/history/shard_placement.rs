@@ -253,7 +253,7 @@ pub struct ShardPlacement {
     /// X.11's first-open check. The snapshot carries it beside the Mark fold.
     #[serde(skip)]
     xact_cutover: Option<(Version, Timestamp)>,
-    /// Every state of the map since this one began, for [`ShardPlacement::owner_at`]; not persisted.
+    /// The retained states for [`ShardPlacement::owner_at`], carried by the placement checkpoint.
     #[serde(skip)]
     trail: PlacementTrail,
 }
@@ -317,10 +317,8 @@ struct PlacementStep {
     change: Option<PlacementChange>,
 }
 
-/// The versions of the placement map this process folded: what [`ShardPlacement::owner_at`] answers a past cut from.
-/// It is derived, never persisted, and equality ignores it: a map restored from a root checkpoint holds none, and
-/// answers cuts from its own version on (the checkpoint's map stands for the `Place` records a trimmed home log no
-/// longer holds). Empty at N = 1, where no `Place` folds.
+/// The retained versions of the placement map that [`ShardPlacement::owner_at`] answers past cuts from.
+/// Checkpoints carry the trail once a `Place` has folded (§2.10-H.10).
 #[derive(Clone, Debug, Default)]
 struct PlacementTrail(Arc<Vec<PlacementStep>>);
 
@@ -1148,10 +1146,28 @@ impl ShardPlacement {
     /// The version of the last `Place` folded: the map's version, which a `Moved` refusal names.
     pub fn version(&self) -> u64 { self.version }
 
-    /// The oldest cut the map answers: the version its trail of `Place` folds begins at, or its own version where it holds no
-    /// trail (a map restored from a root). A `Place` at or below it is named by no change of the map, so a cell a shard other
-    /// than home owns with no `Place` found was moved to it there (SHARD-v2 R60 P1 §4, D′'s evidence of adoption).
+    /// The oldest cut the map answers, including after a checkpoint restore.
+    /// A cell with no retained change was already owned at this cut (SHARD-v2 R60 P1 §4).
     pub fn trail_floor(&self) -> u64 { self.trail.0.first().map_or(self.version, |step| step.version) }
+
+    /// HT: a placed history can only be captured if its trail covers the history floor.
+    pub fn require_hold_trail(&self, history_floor: u64) -> Result<()> {
+        if self.version != 0 && (self.trail.0.is_empty() || self.trail_floor() > history_floor) {
+            return Err(broken_trail("The placement trail does not cover the history floor"));
+        }
+        Ok(())
+    }
+
+    pub(super) fn trim_hold_trail(&self, requested: u64, history_floor: u64) -> Self {
+        let through = requested.min(history_floor);
+        let steps = &self.trail.0;
+        let keep = steps.partition_point(|step| step.version <= through).saturating_sub(1);
+        let mut next = self.clone();
+        if keep > 0 {
+            Arc::make_mut(&mut next.trail.0).drain(..keep);
+        }
+        next
+    }
 
     /// The shard that owns `cell`, and its epoch: the row-scoped owner at the map's version.
     pub fn owner(&self, cell: Cell) -> Owner { self.owner_in(&self.ranges, &self.epochs, cell) }
@@ -1781,11 +1797,17 @@ impl Register<crate::history::IndexHead> for ShardPlacement {
         Err(Anomaly::from_code(crate::errors::INVALID_FOLD, format!("The placement map claims no section family {}", section.family())))
     }
 
-    fn snapshot(&self, _: &crate::history::IndexHead) -> Result<Section> {
-        Ok(Framed::encode(self)?.into_untyped())
+    fn snapshot(&self, index: &crate::history::IndexHead) -> Result<Section> {
+        let history_floor = index.retention.raised.map_or(0, |raised| raised.position);
+        self.require_hold_trail(history_floor)?;
+        Ok(Framed::encode(&self.trim_hold_trail(history_floor, history_floor))?.into_untyped())
     }
 
-    fn restore(snapshot: &Section, _: &crate::history::IndexHead) -> Result<Self> { snapshot.decode() }
+    fn restore(snapshot: &Section, index: &crate::history::IndexHead) -> Result<Self> {
+        let placement = snapshot.decode::<Self>()?;
+        placement.require_hold_trail(index.retention.raised.map_or(0, |raised| raised.position))?;
+        Ok(placement)
+    }
 
     /// Empty topology and an empty reservation journal need no snapshot.
     fn absent() -> Option<Self> { Some(Self::default()) }
@@ -1843,11 +1865,10 @@ impl Schema for ShardPlacement {
             at: at.0, record: record.encode()?,
         })).collect::<Result<Vec<_>>>()?;
         let mut snapshot = proto::ShardPlacementSnapshot {
+            trail: (self.version != 0).then(|| self.trail.snapshot()),
             version: Some(self.version),
             ranges: Vec::new(),
-            cells: self.ranges.iter().map(|(&start, &(end, shard))| proto::PlacedCellEntry {
-                start: Some(start), end: (end < TOP).then_some(end as u64), shard: Some(shard),
-            }).collect(),
+            cells: encode_cells(&self.ranges),
             epochs: self.epochs.iter().map(|(&shard, &epoch)| proto::ShardEpochEntry { shard: Some(shard), epoch: Some(epoch) }).collect(),
             streams: self.streams.iter().map(stream).collect(),
             prepared: self.prepared.iter().map(stream).collect(),
@@ -1942,30 +1963,8 @@ impl ShardPlacement {
     fn from_snapshot(snapshot: proto::ShardPlacementSnapshot) -> Result<Self> {
         let field = |name: &str| invalid_snapshot(format!("The placement snapshot requires {name}"));
         let not_home = |shard: u32| if shard == ShardId::HOME.0 { Err(invalid_snapshot("Home's placement is implicit")) } else { Ok(shard) };
-        let mut ranges = RangeMap::new();
-        let mut reached = 0u128;
-        let mut last_owner: Option<(u128, u32)> = None;
-        for range in snapshot.cells {
-            let start = range.start.ok_or_else(|| field("a range start"))?;
-            let end = range.end.map_or(TOP, u128::from);
-            let shard = not_home(range.shard.ok_or_else(|| field("a range owner"))?)?;
-            if u128::from(start) < reached || u128::from(start) >= end || end > TOP {
-                return Err(invalid_snapshot("Placement ranges must be nonempty, disjoint and in cell order"));
-            }
-            if last_owner.is_some_and(|(reach, owner)| reach == u128::from(start) && owner == shard) {
-                return Err(invalid_snapshot("Adjacent placement ranges of one owner must be one range"));
-            }
-            reached = end;
-            last_owner = Some((end, shard));
-            ranges.insert(start, (end, shard));
-        }
-        let mut epochs = EpochMap::new();
-        for entry in snapshot.epochs {
-            let shard = not_home(entry.shard.ok_or_else(|| field("an epoch's shard"))?)?;
-            if epochs.insert(shard, entry.epoch.ok_or_else(|| field("an epoch"))?).is_some() {
-                return Err(invalid_snapshot("A shard has one epoch"));
-            }
-        }
+        let ranges = snapshot_cells(snapshot.cells)?;
+        let epochs = snapshot_epochs(snapshot.epochs)?;
         let streams = |entries: Vec<proto::OwnStreamEntry>| {
             let mut streams = BTreeMap::new();
             for entry in entries {
@@ -2122,8 +2121,10 @@ impl ShardPlacement {
         if xact_cutover.is_some() && !scopes.registers() {
             return Err(invalid_snapshot("Only a prepared database records an Xact cutover check"));
         }
+        let version = snapshot.version.ok_or_else(|| field("its version"))?;
+        let trail = PlacementTrail::restore(snapshot.trail, version, &ranges, &epochs)?;
         Ok(Self {
-            version: snapshot.version.ok_or_else(|| field("its version"))?,
+            version,
             ranges,
             epochs,
             streams: Arc::new(own_streams),
@@ -2151,9 +2152,172 @@ impl ShardPlacement {
             owner_index: mark_fold::OwnerIndex::default(),
             xact_cutover,
             flushed_places: Arc::new(flushed_places),
-            trail: PlacementTrail::default(),
+            trail,
         })
     }
+}
+
+impl PlacementTrail {
+    fn snapshot(&self) -> proto::PlacementTrailSnapshot {
+        let mut prior: Option<&PlacementStep> = None;
+        let steps = self.0.iter().map(|step| {
+            let saved = proto::PlacementTrailStep {
+                version: Some(step.version),
+                cells: prior.is_none().then(|| encode_cells(&step.ranges)).unwrap_or_default(),
+                epochs: step.epochs.iter().filter(|(shard, epoch)| {
+                    prior.is_none_or(|prior| prior.epochs.get(shard) != Some(*epoch))
+                }).map(|(&shard, &epoch)| proto::ShardEpochEntry { shard: Some(shard), epoch: Some(epoch) }).collect(),
+                change: step.change.as_ref().map(PlacementChange::trail_snapshot),
+            };
+            prior = Some(step);
+            saved
+        }).collect();
+        proto::PlacementTrailSnapshot { floor: self.0.first().map(|step| step.version), steps }
+    }
+
+    fn restore(wire: Option<proto::PlacementTrailSnapshot>, version: u64, current: &RangeMap, current_epochs: &EpochMap) -> Result<Self> {
+        let wire = match (version, wire) {
+            (0, None) => return Ok(Self::default()),
+            (0, Some(_)) => return Err(broken_trail("An unplaced snapshot carries a placement trail")),
+            (_, None) => return Err(broken_trail("A placed snapshot requires its placement trail")),
+            (_, Some(wire)) => wire,
+        };
+        let mut steps: Vec<PlacementStep> = Vec::new();
+        for step in wire.steps {
+            let at = step.version.ok_or_else(|| broken_trail("A trail step requires its version"))?;
+            let change = step.change.map(|change| PlacementChange::restore_trail(at, change)).transpose()?;
+            let mut epochs = snapshot_epochs(step.epochs)?;
+            let mut ranges = snapshot_cells(step.cells)?;
+            if let Some(prior) = steps.last() {
+                if at <= prior.version || !ranges.is_empty() {
+                    return Err(broken_trail("Placement trail deltas must increase in version and carry no base cells"));
+                }
+                let mut next_epochs = prior.epochs.clone();
+                for (&shard, &epoch) in &epochs {
+                    if next_epochs.get(&shard).is_some_and(|&old| old >= epoch) {
+                        return Err(broken_trail("A placement trail epoch delta must advance its shard"));
+                    }
+                    next_epochs.insert(shard, epoch);
+                }
+                epochs = next_epochs;
+                ranges = prior.ranges.clone();
+                if let Some(change) = &change {
+                    let mut givers = BTreeSet::new();
+                    for place in &change.places {
+                        let (start, end) = place.bounds().ok_or_else(|| broken_trail("Only ranged cells move in a placement trail"))?;
+                        givers.extend(ShardPlacement::givers_in(&prior.ranges, start, end));
+                        carve(&mut ranges, start, end);
+                        if change.to.shard != ShardId::HOME {
+                            ranges.insert(start, (end, change.to.shard.0));
+                            join(&mut ranges, start);
+                        }
+                    }
+                    if givers != change.from {
+                        return Err(broken_trail("A placement trail change does not name its previous owners"));
+                    }
+                }
+            }
+            if let Some(change) = &change
+                && (epochs.get(&change.to.shard.0).copied() != change.to.epoch
+                    || (change.to.shard != ShardId::HOME && change.to.epoch.is_none()))
+            {
+                return Err(broken_trail("A placement trail change requires its receiver's epoch"));
+            }
+            steps.push(PlacementStep { version: at, ranges, epochs, change });
+        }
+        if wire.floor.is_none() || steps.first().map(|step| step.version) != wire.floor
+            || steps.last().is_none_or(|step| step.version != version || &step.ranges != current || &step.epochs != current_epochs)
+        {
+            return Err(broken_trail("A placement trail must cover its floor and end at the checkpoint map"));
+        }
+        Ok(Self(Arc::new(steps)))
+    }
+}
+
+impl PlacementChange {
+    fn trail_snapshot(&self) -> proto::PlacementTrailChange {
+        proto::PlacementTrailChange {
+            places: self.places.iter().map(|range| match range {
+                PlacedRange::Home => unreachable!("The fold records only moved ranges"),
+                PlacedRange::Prefixes { start, end } => proto::PlacementTrailRange { start: Some(u64::from(*start)), end: end.map(u64::from), prefixes: true },
+                PlacedRange::Cells { start, end } => proto::PlacementTrailRange { start: Some(*start), end: *end, prefixes: false },
+            }).collect(),
+            givers: self.from.iter().map(|shard| shard.0).collect(),
+            receiver: Some(self.to.shard.0),
+            epoch: self.to.epoch,
+        }
+    }
+
+    fn restore_trail(version: u64, saved: proto::PlacementTrailChange) -> Result<Self> {
+        let invalid = || broken_trail("A placement trail change requires ranges, givers and a receiver");
+        let places = saved.places.into_iter().map(|place| {
+            let start = place.start.ok_or_else(invalid)?;
+            let range = if place.prefixes {
+                PlacedRange::Prefixes {
+                    start: u32::try_from(start).map_err(|_| invalid())?,
+                    end: place.end.map(u32::try_from).transpose().map_err(|_| invalid())?,
+                }
+            } else {
+                PlacedRange::Cells { start, end: place.end }
+            };
+            range.cells().ok_or_else(invalid)?;
+            Ok(range)
+        }).collect::<Result<Vec<_>>>()?;
+        let from: BTreeSet<_> = saved.givers.iter().copied().map(ShardId).collect();
+        let shard = ShardId(saved.receiver.ok_or_else(invalid)?);
+        if places.is_empty() || from.is_empty() || from.len() != saved.givers.len()
+            || shard.0 == rtdb_history::frame_header::FrameStream::CONTROL_ORDINAL
+        {
+            return Err(invalid());
+        }
+        Ok(Self { version, places, from, to: Owner { shard, epoch: saved.epoch } })
+    }
+}
+
+fn encode_cells(ranges: &RangeMap) -> Vec<proto::PlacedCellEntry> {
+    ranges.iter().map(|(&start, &(end, shard))| proto::PlacedCellEntry {
+        start: Some(start), end: (end < TOP).then_some(end as u64), shard: Some(shard),
+    }).collect()
+}
+
+fn snapshot_cells(entries: Vec<proto::PlacedCellEntry>) -> Result<RangeMap> {
+    let mut ranges = RangeMap::new();
+    let mut reached = 0u128;
+    let mut last_owner: Option<(u128, u32)> = None;
+    for range in entries {
+        let start = range.start.ok_or_else(|| invalid_snapshot("A placement range requires its start"))?;
+        let end = range.end.map_or(TOP, u128::from);
+        let shard = range.shard.ok_or_else(|| invalid_snapshot("A placement range requires its owner"))?;
+        if shard == ShardId::HOME.0 {
+            return Err(invalid_snapshot("Home's placement is implicit"));
+        }
+        if u128::from(start) < reached || u128::from(start) >= end || end > TOP {
+            return Err(invalid_snapshot("Placement ranges must be nonempty, disjoint and in cell order"));
+        }
+        if last_owner.is_some_and(|(reach, owner)| reach == u128::from(start) && owner == shard) {
+            return Err(invalid_snapshot("Adjacent placement ranges of one owner must be one range"));
+        }
+        reached = end;
+        last_owner = Some((end, shard));
+        ranges.insert(start, (end, shard));
+    }
+    Ok(ranges)
+}
+
+fn snapshot_epochs(entries: Vec<proto::ShardEpochEntry>) -> Result<EpochMap> {
+    let mut epochs = EpochMap::new();
+    for entry in entries {
+        let shard = entry.shard.ok_or_else(|| invalid_snapshot("A placement epoch requires its shard"))?;
+        let epoch = entry.epoch.ok_or_else(|| invalid_snapshot("A placement epoch requires its number"))?;
+        if shard == ShardId::HOME.0 || epochs.insert(shard, epoch).is_some() {
+            return Err(invalid_snapshot("An owner other than home has one epoch"));
+        }
+    }
+    Ok(epochs)
+}
+
+fn broken_trail(message: &str) -> Anomaly {
+    Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED, message)
 }
 
 /// A place as a unit's registration persists it (SHARD-v2 §5.1 §2): no bytes for `Home`, its four-byte iid prefix otherwise.
@@ -3106,7 +3270,11 @@ mod tests {
             cells: ranges.into_iter().map(|(start, end, shard)| proto::PlacedCellEntry { start: Some(start), end, shard: Some(shard) }).collect(),
             ..Default::default()
         }.encode_to_vec();
-        assert!(ShardPlacement::try_decode(&snapshot(vec![(0, Some(10), 1), (10, None, 2)])).is_ok(), "an absent end reaches the top of the cell space");
+        let mut valid = ShardPlacement::default();
+        valid.place(&[cells(0, Some(10))], ShardId(1), 1, 1).unwrap();
+        valid.place(&[cells(10, None)], ShardId(2), 1, 2).unwrap();
+        assert_eq!(ShardPlacement::try_decode(&valid.encode().unwrap()).unwrap().ranges_of(ShardId(2)),
+            vec![cells(10, None)]);
         for refused in [vec![(0, Some(10), 1), (5, Some(20), 2)], vec![(4, Some(4), 1)], vec![(9, Some(4), 1)], vec![(0, Some(10), 0)], vec![(10, None, 1), (11, None, 2)]] {
             assert_eq!(ShardPlacement::try_decode(&snapshot(refused)).unwrap_err().code.name, "rtdb.shard/invalid-placement-snapshot");
         }
@@ -3141,18 +3309,29 @@ mod tests {
     }
 
     #[test]
-    fn a_map_restored_from_a_checkpoint_answers_from_its_own_version_and_refuses_a_trimmed_cut() {
+    fn hold_trail_survives_checkpoint_and_keeps_a_merged_away_giver() {
         let mut placement = ShardPlacement::default();
-        placement.place(&[prefixes(0x4000_0000, Some(0x8000_0000))], ShardId(1), 1, 10).unwrap();
-        placement.place(&[prefixes(0x5000_0000, Some(0x6000_0000))], ShardId(2), 1, 20).unwrap();
-        let mut restored = ShardPlacement::try_decode(&placement.encode().unwrap()).unwrap();
-        assert_eq!(restored, placement, "the trail is no state of the map");
-        assert_eq!(owner_at(&restored, at(0x5500_0000), 20).unwrap().shard, ShardId(2));
-        assert_eq!(owner_at(&restored, at(0x5500_0000), 19).unwrap_err().code.name, "rtdb.shard/placement-trimmed");
-        restored.place(&[prefixes(0x5000_0000, Some(0x6000_0000))], ShardId(3), 1, 40).unwrap();
-        assert_eq!(owner_at(&restored, at(0x5500_0000), 39).unwrap().shard, ShardId(2));
-        assert_eq!(owner_at(&restored, at(0x5500_0000), 40).unwrap().shard, ShardId(3));
-        assert_eq!(owner_at(&restored, at(0x5500_0000), 19).unwrap_err().code.name, "rtdb.shard/placement-trimmed");
+        placement.place(&[prefixes(5, Some(6))], ShardId(1), 1, 10).unwrap();
+        placement.stream(ShardId(2), [2; 16], 15).unwrap();
+        placement.place(&[prefixes(5, Some(6))], ShardId(2), 1, 20).unwrap();
+        placement.place(&[prefixes(5, Some(6))], ShardId::HOME, 1, 30).unwrap();
+        placement = placement.trim_hold_trail(30, 12);
+        assert_eq!(placement.trail_floor(), 10);
+        let bytes = placement.encode().unwrap();
+        let restored = ShardPlacement::try_decode(&bytes).unwrap();
+        restored.require_hold_trail(12).unwrap();
+        assert_eq!(restored.changes(10, 30), placement.changes(10, 30));
+        assert_eq!(restored.historical_owners(&BTreeSet::from([at(5)]), Version(12), Version(31)), BTreeSet::from([
+            (ShardId(1), Tenure { from: Version(12), to: Version(19) }),
+            (ShardId(2), Tenure { from: Version(20), to: Version(29) }),
+            (ShardId::HOME, Tenure { from: Version(30), to: Version(31) }),
+        ]));
+        assert_eq!(restored.require_hold_trail(9).unwrap_err().code, rtdb_log::errors::LOG_CORRUPTED);
+        let mut wire = proto::ShardPlacementSnapshot::decode(bytes.as_slice()).unwrap();
+        wire.trail = None;
+        assert_eq!(ShardPlacement::try_decode(&wire.encode_to_vec()).unwrap_err().code, rtdb_log::errors::LOG_CORRUPTED);
+        let unplaced = ShardPlacement::default().encode().unwrap();
+        assert!(proto::ShardPlacementSnapshot::decode(unplaced.as_slice()).unwrap().trail.is_none());
     }
 
     #[test]

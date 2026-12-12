@@ -65,7 +65,6 @@ mod fence;
 mod tenure;
 #[path = "../multi/writer/fold_set.rs"]
 mod fold_set;
-pub(crate) use fold_set::written_units;
 #[cfg(test)]
 pub(in crate) use fold_set::AppendFolds;
 pub use row_expiry::{row_cell, row_cell_by};

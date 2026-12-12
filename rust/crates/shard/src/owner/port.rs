@@ -91,7 +91,23 @@ pub fn is_moved(error: &Anomaly) -> bool { error.is(&Kind::Conflict(ConflictKind
 pub fn is_definite(error: &Anomaly) -> bool {
     is_stale(error)
         || error.is(&Kind::Conflict(ConflictKind::ShardLate))
+        || is_hold_gate_refusal(error)
         || error.is(&Kind::Conflict(ConflictKind::ShardAnchorElsewhere))
+}
+
+/// A legal-hold gate refusal is decided before any data frame is sent.
+pub(crate) fn is_hold_gate_refusal(error: &Anomaly) -> bool {
+    error.is(&Kind::Conflict(ConflictKind::HoldGated))
+        || error.is(&Kind::Busy(rtdb_value::error::BusyKind::ErasureFenced))
+}
+
+/// The coordinator keeps its terminal grant and can append a Refuse there.
+pub(crate) fn hold_gate_releases(batch: &FrameBatch) -> Vec<Version> {
+    use rtdb_format::log_record::shard::{ShardRecord, XactOutcome};
+    batch.frames.iter().filter_map(|frame| {
+        (!matches!(frame.record, Record::Shard(ShardRecord::Xact { outcome: XactOutcome::Commit, .. })))
+            .then_some(frame.version)
+    }).chain(batch.released.iter().copied()).collect()
 }
 
 /// Whether `error` is the log's fenced-writer refusal: the seat's epoch is past. It arrives from the log service, which is
@@ -530,4 +546,20 @@ pub trait OwnerPort: Send + Sync {
         let _ = (shard, epoch, home_epoch, after, owed);
         Err(Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED, "This port reopens no shard stream"))
     }
+}
+
+#[cfg(test)]
+#[test]
+fn hold_gate_preserves_the_coordinators_terminal_while_releasing_earlier_writes() {
+    use rtdb_format::log_record::shard::{ShardRecord, XactOutcome};
+    let coordinator = ShardId::HOME;
+    let pending = Record::Shard(ShardRecord::Xact {
+        v: 5, transaction: [0; 32], coordinator, outcome: XactOutcome::Commit, writes: Vec::new(), scoped: None,
+    });
+    let batch = FrameBatch {
+        shard: coordinator, epoch: 1, home_epoch: WriterEpoch(1),
+        frames: vec![ShardFrame::record(Version(4), Record::Beacon), ShardFrame::record(Version(6), pending)],
+        released: vec![Version(3)], terms: AppendTerms::default(),
+    };
+    assert_eq!(hold_gate_releases(&batch), vec![Version(4), Version(3)]);
 }

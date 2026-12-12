@@ -629,8 +629,8 @@ class ShellTests(unittest.TestCase):
              ('tenancy.filter(|commitment| commitment.tree.size != 0)',
               'tenancy.filter(|_| !placed)')),
             ('SP7-N1 Home samples each frame once before retrying and only before Place',
-             'self.stage_single_log_tenancy(self.log.next(), &mut frames)?;\n        loop {',
-             ('loop {\n            self.stage_single_log_tenancy(self.log.next(), &mut frames)?;',)),
+             'self.stage_single_log_tenancy(start, &mut frames)?;\n        loop {',
+             ('loop {\n            self.stage_single_log_tenancy(start, &mut frames)?;',)),
             ('SP7-N1 Home samples the resulting edition and new restore marker',
              'meta = meta.fold_home_tenancy_at(at, marker, &edits)?;',
              ('let _ = (at, marker, edits);',)),
@@ -1040,7 +1040,7 @@ class ShellTests(unittest.TestCase):
              'erased.bind_family_anchors(*issuer.as_bytes(), position, self.anchors.iter().copied());',
              ('', 'erased.bind_family_anchors(*issuer.as_bytes(), position, []);')),
             ("placement snapshots always use the current descriptor when written",
-             'fn snapshot(&self, _: &crate::history::IndexHead) -> Result<Section> {\n        Ok(Framed::encode(self)?.into_untyped())\n    }',
+             'Ok(Framed::encode(&self.trim_hold_trail(history_floor, history_floor))?.into_untyped())',
              ('fn snapshot(&self, _: &crate::history::IndexHead) -> Result<Section> {\n'
               '        let schema = if self.scopes.grants().is_empty() { SchemaId([0; 32]) } else { Self::ID };\n'
               '        Ok(Framed::from_parts(Self::NAME.into(), schema, self.encode()?))\n    }',)),
@@ -1340,6 +1340,43 @@ class ShellTests(unittest.TestCase):
                 'erase-writer-yield', f'E9 the {site} writer withdraws once the parked reply is closed', original, (mutant,),
             )
 
+    def test_hold_capture_fixed_terminal_mutants(self):
+        shell = 'hold-capture-awaits-descendant-terminals'
+        self.check_rejected_replacements(
+            shell, 'H.4 waits for the terminal selected from the fixed capture prefix',
+            'let Some(owed) = UnsettledHold::recover(holder, prefix, &[])? else { return Ok(None) };',
+            ('return Err(fenced());',),
+        )
+        self.check_rejected_replacements(
+            shell, 'H.4 waits for the terminal selected from the fixed capture prefix',
+            'if *v == owed.v.0',
+            ('if *v >= owed.v.0',),
+        )
+
+    def test_hold_gate_and_trail_mutants(self):
+        for shell, law, original, mutants in (
+            ('hold-gate-exempt-frames', 'HG1 the Control stream cannot enter the hold gate',
+             'if *stream == FrameStream::Control {', ('if *stream == FrameStream::Home {',)),
+            ('hold-gate-exempt-frames', 'HG1 only a data transaction, committing Xact, or restore enters the hold gate',
+             'else { return Ok(None) };\n        Ok(Some(GatedFrame::Transaction',
+             ('else { return Ok(Some(GatedFrame::Restore)) };\n        Ok(Some(GatedFrame::Transaction',)),
+            ('hold-gate-exempt-frames', 'HG1 exempt groups register no physical claim',
+             'if gated.is_exempt() { return Ok(None); }', ('if false { return Ok(None); }',)),
+            ('hold-gate-per-unit', 'HG2 the fence refuses a transaction only for a matching written unit or a conservative all-unit erase',
+             'GatedFrame::Transaction(writes) if writes.touches(&held) => return Err(fenced())', ('GatedFrame::Transaction(_) => return Err(fenced())',)),
+            ('hold-gate-per-unit', 'H.9.1 an EraseVersions batch without a bound family erase intersects every fence',
+             'written.touches_all = effects.iter().any(|effect| matches!(effect, Effect::EraseVersions { .. }));', ('written.touches_all = false;',)),
+            ('hold-capture-awaits-descendant-terminals', 'HX a committing decision touching a held unit never appends',
+             'return Err(hold_gated());', ('return Ok(());',)),
+            ('hold-trail-floor', 'HT trail trimming clamps to the raised history floor',
+             'let through = requested.min(history_floor);', ('let through = requested;',)),
+            ('hold-trail-floor', 'HT an emitted and restored checkpoint checks that the trail covers the history floor',
+             'self.require_hold_trail(history_floor)?;', ('let _ = history_floor;',)),
+            ('hold-trail-floor', 'H.10 restore uses every retained placement step and requires the placed section',
+             'let trail = PlacementTrail::restore(snapshot.trail, version, &ranges, &epochs)?;', ('let trail = PlacementTrail::default();',)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
     def test_scoped_erase_attempt_mutants(self):
         for shell, law, original, mutants in (
             ('refreeze-after-clear', 'E.9 each freeze retry key covers its attempt', 'Self::Freeze { plan, attempt, .. } => {\n                digest.update(b"freeze\\0");\n                digest.update(plan);\n                hash_attempt(&mut digest, *attempt);', ('Self::Freeze { plan, attempt, .. } => {\n                digest.update(b"freeze\\0");\n                digest.update(plan);',)),
@@ -1476,8 +1513,8 @@ class ShellTests(unittest.TestCase):
              'self.committed.closes(unit) || self.copies.shard_placement().is_unit_erased(unit)',
              ('self.committed.closes(unit)', 'self.copies.shard_placement().is_unit_erased(unit)',)),
             ("the units a decision lands are its puts' units and the units it registers (SHARD-v2 §5.1 K9)",
-             'Effect::Put { cells, .. } => rtdb_tx::erased_units::row_units(cells.get(rtdb_typed::model::UNITS)).into_iter()\n            .map(|unit| UnitDigest::of(&unit).0).collect::<Vec<_>>(),\n        Effect::Marker { unit, .. } => vec![*unit],\n        Effect::Anchor { unit, change: AnchorChange::Register { .. } } => vec![unit.digest().0],',
-             ('Effect::Marker { unit, .. } => vec![*unit],\n        Effect::Anchor { unit, change: AnchorChange::Register { .. } } => vec![unit.digest().0],', 'Effect::Put { cells, .. } => rtdb_tx::erased_units::row_units(cells.get(rtdb_typed::model::UNITS)).into_iter()\n            .map(|unit| UnitDigest::of(&unit).0).collect::<Vec<_>>(),', 'Effect::Put { .. } => Vec::new(),\n        Effect::Marker { unit, .. } => vec![*unit],\n        Effect::Anchor { unit, change: AnchorChange::Register { .. } } => vec![unit.digest().0],',)),
+             'Effect::Put { cells, .. } => crate::erased_units::row_units(cells.get(rtdb_typed::model::UNITS)).into_iter()\n            .map(|unit| UnitDigest::of(&unit).0).collect::<Vec<_>>(),\n        Effect::Marker { unit, .. } => vec![*unit],\n        Effect::Anchor { unit, change: AnchorChange::Register { .. } } => vec![unit.digest().0],',
+             ('Effect::Marker { unit, .. } => vec![*unit],\n        Effect::Anchor { unit, change: AnchorChange::Register { .. } } => vec![unit.digest().0],', 'Effect::Put { cells, .. } => crate::erased_units::row_units(cells.get(rtdb_typed::model::UNITS)).into_iter()\n            .map(|unit| UnitDigest::of(&unit).0).collect::<Vec<_>>(),', 'Effect::Put { .. } => Vec::new(),\n        Effect::Marker { unit, .. } => vec![*unit],\n        Effect::Anchor { unit, change: AnchorChange::Register { .. } } => vec![unit.digest().0],',)),
             ('a refusal at the append withdraws every decision from its version on, moving the speculative generation, and decides the suffix again (SHARD-v2 §5.1 K10)',
              'self.pipeline.withdraw_from(at.0);\n        let (kept, withdrawn): (Vec<ShardFrame>, Vec<ShardFrame>) = frames.into_iter().partition(|frame| frame.version < at);\n        released.extend(withdrawn.iter().map(|frame| frame.version));',
              ('let (kept, withdrawn): (Vec<ShardFrame>, Vec<ShardFrame>) = frames.into_iter().partition(|frame| frame.version < at);\n        released.extend(withdrawn.iter().map(|frame| frame.version));', 'self.pipeline.withdraw_from(at.0);\n        let (kept, withdrawn): (Vec<ShardFrame>, Vec<ShardFrame>) = frames.into_iter().partition(|frame| frame.version <= at);\n        released.extend(withdrawn.iter().map(|frame| frame.version));',)),
@@ -8078,9 +8115,9 @@ class ShellTests(unittest.TestCase):
              "self.note_frame(frame.version, frame.lsn);"),
             ("a lost submission releases nothing: it is resolved by a reopen or left outstanding",
              "Err(_) => return Err(error),", "Err(_) => { self.release_granted(); return Err(error) }"),
-            ("only a stale, late or home-only-anchor refusal is definite",
+            ("only a stale, late, hold-gated, erasure-fenced or home-only-anchor refusal is definite (§2.10-H.1.1)",
              "    is_stale(error)\n        || error.is(&Kind::Conflict(ConflictKind::ShardLate))", "    true\n        || error.is(&Kind::Conflict(ConflictKind::ShardLate))"),
-            ("only a stale, late or home-only-anchor refusal is definite",
+            ("only a stale, late, hold-gated, erasure-fenced or home-only-anchor refusal is definite (§2.10-H.1.1)",
              "        || error.is(&Kind::Conflict(ConflictKind::ShardAnchorElsewhere))\n", ""),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
@@ -20673,7 +20710,7 @@ class ShellTests(unittest.TestCase):
             ("a database never placed folds no placed tables (R79 CR8)",
              "    if placement.mark_fold_state().placed_from() == 0 {\n        return head;", ("    if false {\n        return head;",)),
             ("a raised history floor prunes the Mark fold in the fold of home's own record, so every replay prunes alike (R79 §3.1, CR6)",
-             "next.rest.1 = next.rest.1.prune_mark_fold(floor);", ("let _ = floor;",)),
+             "next.rest.1 = next.rest.1.prune_mark_fold(floor).trim_hold_trail(floor, history_floor);", ("let _ = floor;",)),
             ("the N = 1 structural law refuses a PLACED or HEADER_CONTROL header written through today's writer (R79 CR8)",
              "        if header.placed() {\n            broken.push(", ("        if false {\n            broken.push(",)),
         ):
@@ -23606,7 +23643,7 @@ class ShellTests(unittest.TestCase):
             (": a decision checks and registers every unit a held copy lands, none exempted by the erase that writes it (R75, SHARD-v2 §5.1 K3)",
              put, (filtered_put, "let units = Vec::new();")),
             (": K9 refuses a held copy's append only by a unit the shared selector lands for it (SHARD-v2 §5.1 K9)",
-             "Effect::Put { cells, .. } => rtdb_tx::erased_units::row_units(cells.get(rtdb_typed::model::UNITS)).into_iter()",
+             "Effect::Put { cells, .. } => crate::erased_units::row_units(cells.get(rtdb_typed::model::UNITS)).into_iter()",
              ("Effect::Put { .. } => Vec::new().into_iter()",)),
             (": the first split registers a held file's copies by their stored attachments, by the table's erasure selector (R75, SHARD-v2 §5.1 K3, X12)",
              "for unit in unit_anchor_keys_of(table, event, memory)? {",

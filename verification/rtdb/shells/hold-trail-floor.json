@@ -1,0 +1,14 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/shard_placement.rs"
+      ],
+      "require": {
+        "HT trail trimming clamps to the raised history floor": "let through = requested.min\\(history_floor\\);\\s*let steps = &self.trail.0;\\s*let keep = steps.partition_point\\(\\|step\\| step.version <= through\\)",
+        "HT an emitted and restored checkpoint checks that the trail covers the history floor": "fn snapshot\\(&self, index: &crate::history::IndexHead\\) -> Result<Section> \\{[\\s\\S]*?self.require_hold_trail\\(history_floor\\)\\?[\\s\\S]*?fn restore\\(snapshot: &Section, index: &crate::history::IndexHead\\) -> Result<Self> \\{[\\s\\S]*?placement.require_hold_trail\\(index.retention.raised.map_or\\(0, \\|raised\\| raised.position\\)\\)\\?",
+        "H.10 restore uses every retained placement step and requires the placed section": "let trail = PlacementTrail::restore\\(snapshot.trail, version, &ranges, &epochs\\)\\?;[\\s\\S]*?flushed_places: Arc::new\\(flushed_places\\),\\s*trail,[\\s\\S]*?\\(_, None\\) => return Err\\(broken_trail\\(\"A placed snapshot requires its placement trail\"\\)\\),[\\s\\S]*?for step in wire.steps \\{"
+      }
+    }
+  ]
+}

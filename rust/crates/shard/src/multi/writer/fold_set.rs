@@ -26,11 +26,11 @@
 use std::sync::Arc;
 
 use rtdb_fold_core::erasure::LineageErasures;
-use rtdb_fold_persisted::{errors::UNIT_ERASED_SINCE_DECISION, history::{AnchorChange, DbHead}};
+use rtdb_fold_persisted::{errors::UNIT_ERASED_SINCE_DECISION, history::DbHead};
 use rtdb_format::log_record::shard::Share;
 use rtdb_tx::transact::{Effect, GuardedWrite, Receipt, ResolvedTransact, TransactionRecord};
 use rtdb_typed::submit::{Evidence, Mutation};
-use rtdb_value::{coord::Version, error::{Anomaly, Result}, unit_digest::UnitDigest};
+use rtdb_value::{coord::Version, error::{Anomaly, Result}};
 
 use super::{Planned, ShardFrame, ShardWriter};
 
@@ -78,13 +78,7 @@ impl AppendFolds {
 /// The units `tx` lands: each put's stored attachments, the units it registers at an anchor and the units it marks at a
 /// place (K3), by digest.
 pub(crate) fn written_units(tx: &ResolvedTransact) -> impl Iterator<Item = [u8; 32]> + '_ {
-    tx.effects().iter().flat_map(|effect| match effect {
-        Effect::Put { cells, .. } => rtdb_tx::erased_units::row_units(cells.get(rtdb_typed::model::UNITS)).into_iter()
-            .map(|unit| UnitDigest::of(&unit).0).collect::<Vec<_>>(),
-        Effect::Marker { unit, .. } => vec![*unit],
-        Effect::Anchor { unit, change: AnchorChange::Register { .. } } => vec![unit.digest().0],
-        _ => Vec::new(),
-    })
+    rtdb_tx::log_entry::written_units(tx.effects())
 }
 
 pub(super) fn is_binding_proposal(request: &GuardedWrite, receipt: &Receipt, digest: &[u8; 32]) -> bool {

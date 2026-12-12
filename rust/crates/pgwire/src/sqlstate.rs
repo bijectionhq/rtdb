@@ -119,6 +119,7 @@ pub const fn sqlstate(kind: &Kind) -> SqlState {
             | ConflictKind::GrantRootRotationStale
             | ConflictKind::ShardStale
             | ConflictKind::ShardLate
+            | ConflictKind::HoldGated
             | ConflictKind::ShardAnchorElsewhere
             | ConflictKind::ShardMoved => SqlState("XX000"),
         },

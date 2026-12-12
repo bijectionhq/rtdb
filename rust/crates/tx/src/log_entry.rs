@@ -12,6 +12,66 @@ use crate::transact::{Effect, TransactionRecord};
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, timestamp::Timestamp};
 use sha2::{Digest, Sha256};
 
+use rtdb_unit_store::crypt::lineage::hold_fence::{FrameClass, GatedFrame, HoldWrites};
+
+pub struct HoldFrame<'a>(pub FrameStream, pub &'a Record, pub &'a HistoryEntry);
+
+impl FrameClass for HoldFrame<'_> {
+    fn gated(&self) -> Result<Option<GatedFrame>> {
+        let Self(stream, record, sections) = self;
+        if *stream == FrameStream::Control {
+            return Ok(None);
+        }
+        if sections.section(<rtdb_history::lineage::Restored as Schema>::NAME).is_some() {
+            return Ok(Some(GatedFrame::Restore));
+        }
+        if let Record::Shard(ShardRecord::Xact { outcome: XactOutcome::Commit, writes, .. }) = record {
+            let mut written = HoldWrites::default();
+            for share in writes.iter().filter(|share| !share.payload.is_empty()) {
+                let TransactionRecord::Tx(tx) = share_transaction(share.as_ref())?;
+                let share = hold_writes(tx.effects());
+                written.units.extend(share.units);
+                written.masked.extend(share.masked);
+                written.touches_all |= share.touches_all;
+            }
+            return Ok(Some(GatedFrame::Commit(written)));
+        }
+        let Some(TransactionRecord::Tx(tx)) = TransactionRecord::from_entry(sections)? else { return Ok(None) };
+        Ok(Some(GatedFrame::Transaction(hold_writes(tx.effects()))))
+    }
+}
+
+/// The exact known units and the conservative fence match of an erase without a family binding.
+pub fn hold_writes(effects: &[Effect]) -> HoldWrites {
+    let mut written = HoldWrites::default();
+    written.units.extend(written_units(effects));
+    let family_erase = effects.iter().any(|effect| matches!(effect, Effect::FamilyErase { .. }));
+    if family_erase {
+        for effect in effects {
+            if let Effect::FamilyErase { units, .. } = effect {
+                written.masked.extend(units);
+            }
+        }
+    } else {
+        written.touches_all = effects.iter().any(|effect| matches!(effect, Effect::EraseVersions { .. }));
+    }
+    written
+}
+
+/// The units put into rows and registered at a place or an anchor.
+pub fn written_units(effects: &[Effect]) -> impl Iterator<Item = [u8; 32]> + '_ {
+    use rtdb_fold_persisted::history::AnchorChange;
+    use rtdb_value::unit_digest::UnitDigest;
+
+    effects.iter().flat_map(|effect| match effect {
+        Effect::Put { cells, .. } => crate::erased_units::row_units(cells.get(rtdb_typed::model::UNITS)).into_iter()
+            .map(|unit| UnitDigest::of(&unit).0).collect::<Vec<_>>(),
+        Effect::Marker { unit, .. } => vec![*unit],
+        Effect::Anchor { unit, change: AnchorChange::Register { .. } } => vec![unit.digest().0],
+        _ => Vec::new(),
+    })
+}
+
 /// The sections a writer will append in its singleton genesis.
 pub enum GenesisAppend {
     Created,
@@ -949,6 +1009,49 @@ mod tests {
     use rtdb_value::coord::Version;
 
     use super::*;
+
+    #[test]
+    fn hold_gate_exempts_control_beacons_and_xact_obligations() {
+        use rtdb_format::log_record::shard::CopyKind;
+        let empty = HistoryEntry::default();
+        let decision = |outcome| Record::Shard(ShardRecord::Xact {
+            v: 10, transaction: [1; 32], coordinator: ShardId::HOME,
+            outcome, writes: Vec::new(), scoped: None,
+        });
+        let records = [
+            Record::Beacon,
+            Record::Shard(ShardRecord::Held {
+                v: 10, terminal_at: 12, coordinator: ShardId(1), coordinator_epoch: 1,
+                transaction: [1; 32], terminal_time: Timestamp(12),
+            }),
+            Record::Shard(ShardRecord::Copy { v: 10, kind: CopyKind::Xact { share: vec![1], sections: Vec::new() } }),
+            Record::Shard(ShardRecord::Copy { v: 10, kind: CopyKind::Void }),
+            decision(XactOutcome::Refuse),
+            decision(XactOutcome::Void),
+        ];
+        for record in records {
+            assert!(HoldFrame(FrameStream::Home, &record, &empty).gated().unwrap().is_none());
+        }
+        let control = Record::Shard(ShardRecord::FenceIntent { shard: ShardId(1), epoch: 1 });
+        assert!(HoldFrame(FrameStream::Control, &control, &empty).gated().unwrap().is_none());
+        let commit = decision(XactOutcome::Commit);
+        assert!(HoldFrame(FrameStream::Control, &commit, &empty).gated().unwrap().is_none());
+        assert!(matches!(HoldFrame(FrameStream::Home, &commit, &empty).gated().unwrap(), Some(GatedFrame::Commit(_))));
+    }
+
+    #[test]
+    fn hold_gate_resolves_exact_erase_units_only_from_its_own_family_erase_batch() {
+        let erase = Effect::EraseVersions {
+            table: rtdb_value::id::TableRef::new("app", "rows"),
+            id: rtdb_value::id::EntityId::Binary(vec![4]), iid: rtdb_value::id::Iid([3; 16]),
+            versions: Vec::new(), ends_visible: true, kept_counts: Default::default(),
+        };
+        assert!(hold_writes(&[erase.clone()]).touches_all);
+        let writes = hold_writes(&[erase, Effect::FamilyErase { issuer: [3; 16], position: 11, units: vec![[5; 32]] }]);
+        assert!(!writes.touches_all);
+        assert_eq!(writes.masked, [[5; 32]].into());
+        assert!(writes.units.is_empty());
+    }
 
     #[test]
     fn only_a_router_taint_paired_with_its_models_erase_is_erasure_work() {

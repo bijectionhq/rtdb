@@ -304,6 +304,8 @@ pub enum ConflictKind {
     TenancyTenure,
     TenancyUnseated,
     TenancyClaimMissing,
+    /// A descendant coordinator’s commit writes a unit protected by a family hold.
+    HoldGated,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -543,6 +545,7 @@ impl Kind {
                 | ConflictKind::GrantRootRotationStale
                 | ConflictKind::ShardStale
                 | ConflictKind::ShardLate
+                | ConflictKind::HoldGated
                 | ConflictKind::ShardAnchorElsewhere
                 | ConflictKind::ShardMoved
                 | ConflictKind::FenceValueChanged
@@ -732,6 +735,7 @@ impl Kind {
             Self::Conflict(ConflictKind::GrantRootRotationStale) => "rtdb.error/conflict-grant-root-rotation-stale",
             Self::Conflict(ConflictKind::ShardStale) => "rtdb.error/conflict-shard-stale",
             Self::Conflict(ConflictKind::ShardLate) => "rtdb.error/conflict-shard-late",
+            Self::Conflict(ConflictKind::HoldGated) => "rtdb/hold-gated",
             Self::Conflict(ConflictKind::ShardAnchorElsewhere) => "rtdb.error/conflict-shard-anchor-elsewhere",
             Self::Conflict(ConflictKind::ReactionFiringNotPending) => "rtdb.error/conflict-reaction-firing-not-pending",
             Self::Conflict(ConflictKind::GlobalChanged) => "rtdb/global-changed",

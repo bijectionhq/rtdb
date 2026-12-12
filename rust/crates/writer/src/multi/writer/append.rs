@@ -1,7 +1,7 @@
 //! Prepares and acknowledges log appends under a single writer authority.
 
 use super::*;
-use rtdb_unit_store::crypt::lineage::hold_fence::{self, AppendClaim, AppendGate};
+use rtdb_unit_store::crypt::lineage::hold_fence::{self, AppendClaim, AppendGate, HoldGate};
 
 pub(in crate::multi) struct Append {
     pub(super) genesis: Option<rtdb_tx::log_entry::GenesisAppend>,
@@ -201,8 +201,14 @@ impl Authority {
     pub(in crate::multi) async fn send(&self, batch: Prepared, kind: AppendKind) -> Sending {
         let admission = if let Some(gate) = &self.hold_admission {
             let first = batch.records[0].0.0;
-            match gate.admit(batch.cut.epoch, first, batch.cut.through).await {
-                Ok(claim) => {
+            let gated = match HoldGate::classify(batch.writes.iter().map(|write| {
+                rtdb_tx::log_entry::HoldFrame(self.stream.stream, &write.entry.record, &write.entry.sections)
+            })) {
+                Ok(gated) => gated,
+                Err(error) => return Sending::Refused(AttemptError::BeforeAppend(error), batch),
+            };
+            match gate.admit(batch.cut.epoch, first, batch.cut.through, &gated).await {
+                Ok(Some(claim)) => {
                     if let Some(read) = batch.writes.iter().filter(|write| {
                         write.entry.sections.section(<rtdb_fold_persisted::sections::TxBatch as rtdb_value::schema::Schema>::NAME).is_some()
                     }).map(|write| write.family_mask_read).min() {
@@ -220,6 +226,7 @@ impl Authority {
                     }
                     Some(claim)
                 }
+                Ok(None) => None,
                 Err(error) => return Sending::Refused(AttemptError::BeforeAppend(error), batch),
             }
         } else {

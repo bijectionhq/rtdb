@@ -30,10 +30,10 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/multi/writer/fold_set.rs"
+        "rust/crates/tx/src/log_entry.rs"
       ],
       "require": {
-        "no subject erase masks, purges or refuses a held copy: K9 refuses a held copy's append only by a unit the shared selector lands for it (SHARD-v2 §5.1 K9)": "Effect::Put \\{ cells, \\.\\. \\} => rtdb_tx::erased_units::row_units\\(cells\\.get\\(rtdb_typed::model::UNITS\\)\\)\\.into_iter\\(\\)"
+        "no subject erase masks, purges or refuses a held copy: K9 refuses a held copy's append only by a unit the shared selector lands for it (SHARD-v2 §5.1 K9)": "Effect::Put \\{ cells, \\.\\. \\} => crate::erased_units::row_units\\(cells\\.get\\(rtdb_typed::model::UNITS\\)\\)\\.into_iter\\(\\)"
       }
     },
     {

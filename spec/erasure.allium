@@ -334,8 +334,10 @@ rule EraseByUnit {
     -- An erase with a hold requires a complete family cut protected through the mask decision; the judge refuses when that evidence is unavailable.
     -- The embedded decision holds the family lock from reading those cuts through publishing the held rows and closing the units.
     -- The durable writer publishes a family-root fence carrying the request digest, writer epoch, subject digests and hold identifiers before reading member cuts.
-    -- Descendant append admission records the writer tenure and physical log extent before reading the fence afresh.
-    -- Admission that finds an open fence refuses ErasureFenced.
+    -- A descendant's data transaction, committing Xact, or restore records its writer tenure and physical extent before reading the fence.
+    -- A transaction writing a held unit, a restore, and a version erase of unknown units refuse ErasureFenced while the relevant fence stands.
+    -- A committing Xact writing a held unit refuses hold-gated before append and lands Refuse in its decision slot.
+    -- Held, Copy, Refuse, Void, Control, idle Beacon, and root publications pass while the fence stands.
     -- A definitive append result settles its admission, and an unknown result leaves it for a fresh keeper cut to cover.
     -- An awake member's protected cut covers every admitted extent in its tenure or proves that the extent's tenure ended.
     -- A parked member's seal settles the appends that preceded it.
@@ -344,7 +346,9 @@ rule EraseByUnit {
     -- Sealing the fence requires every admitted birth to be in the protected family cut.
     -- The sealed fence refuses further births until the mask is published.
     -- The durable writer traverses the family registry and derives each member's owners from its settled placement records.
-    -- Each independent owner contributes its authenticated listed root and settled log suffix after its placement transfers and cross-shard obligations are accounted for.
+    -- Each independent owner contributes its authenticated listed root and settled log suffix after accounting for its placement transfers.
+    -- Capture fixes the owed holder terminals at the member cut and waits at most X8 plus one detection interval.
+    -- The placement trail floor stays at or below the history floor and the placed checkpoint carries that trail.
     -- In a placed issuer, Home protects the descendant cuts with the same fence before dispatch.
     -- The issuer's scoped erase turn holds its owners and captures their versions at the predecessor of the scoped grant.
     -- The scoped Xact carries the held copies and unit closures together, and Home publishes the family mask before releasing the fence.

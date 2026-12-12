@@ -162,6 +162,33 @@ message ShardPlacementSnapshot {
   // the incarnation, the undone intervals and the restoring bound), in its canonical encoding. A database never placed writes none.
   optional bytes mark_fold = 24;
   repeated BindingPremiseEntry binding_premises = 25;
+  // §2.10-H.10: never-placed databases omit this section.
+  PlacementTrailSnapshot trail = 26;
+}
+
+message PlacementTrailSnapshot {
+  optional uint64 floor = 1;
+  repeated PlacementTrailStep steps = 2;
+}
+
+message PlacementTrailStep {
+  optional uint64 version = 1;
+  repeated PlacedCellEntry cells = 2;
+  repeated ShardEpochEntry epochs = 3;
+  PlacementTrailChange change = 4;
+}
+
+message PlacementTrailChange {
+  repeated PlacementTrailRange places = 1;
+  repeated uint32 givers = 2;
+  optional uint32 receiver = 3;
+  optional uint64 epoch = 4;
+}
+
+message PlacementTrailRange {
+  optional uint64 start = 1;
+  optional uint64 end = 2;
+  bool prefixes = 3;
 }
 
 // SHARD-v2 R60 P1 §4 P2′: `database` held `shard`'s stream from the record at `since`; the merge whose `Place` is at `place` gave

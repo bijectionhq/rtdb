@@ -318,6 +318,76 @@ pub async fn require_erase_turn(
     Ok(())
 }
 
+/// The writes a gated frame can expose or mask.
+#[derive(Default)]
+pub struct HoldWrites {
+    pub units: BTreeSet<[u8; 32]>,
+    pub masked: BTreeSet<[u8; 32]>,
+    pub touches_all: bool,
+}
+
+/// The unit-store gate consumes these classes without knowing transaction types.
+pub enum GatedFrame {
+    Transaction(HoldWrites),
+    Commit(HoldWrites),
+    Restore,
+}
+
+pub trait FrameClass {
+    fn gated(&self) -> Result<Option<GatedFrame>>;
+}
+
+/// Classifies a group before its first append or claim.
+#[derive(Default)]
+pub struct HoldGate {
+    frames: Vec<GatedFrame>,
+}
+
+impl HoldWrites {
+    fn touches(&self, held: &BTreeSet<[u8; 32]>) -> bool {
+        self.touches_all || !self.units.is_disjoint(held) || !self.masked.is_disjoint(held)
+    }
+}
+
+impl HoldGate {
+    pub fn classify(frames: impl IntoIterator<Item = impl FrameClass>) -> Result<Self> {
+        let mut gated = Self::default();
+        for frame in frames {
+            gated.frames.extend(frame.gated()?);
+        }
+        Ok(gated)
+    }
+
+    pub fn is_exempt(&self) -> bool { self.frames.is_empty() }
+
+    pub fn units(&self) -> BTreeSet<[u8; 32]> {
+        self.frames.iter().filter_map(|frame| match frame {
+            GatedFrame::Transaction(writes) | GatedFrame::Commit(writes) => Some(writes),
+            GatedFrame::Restore => None,
+        }).flat_map(|writes| writes.units.iter().copied()).collect()
+    }
+
+    fn check_fence(&self, fence: &HoldFence) -> Result<()> {
+        let held: BTreeSet<_> = fence.captures.iter().flat_map(|(_, units)| units.iter().copied()).collect();
+        if self.frames.iter().any(|frame| matches!(frame, GatedFrame::Commit(writes) if writes.touches(&held))) {
+            return Err(hold_gated());
+        }
+        for frame in &self.frames {
+            match frame {
+                GatedFrame::Transaction(writes) if writes.touches(&held) => return Err(fenced()),
+                GatedFrame::Restore => return Err(fenced()),
+                GatedFrame::Commit(_) | GatedFrame::Transaction(_) => (),
+            }
+        }
+        Ok(())
+    }
+}
+
+fn hold_gated() -> Anomaly {
+    Anomaly::from_code(crate::errors::HOLD_GATED,
+        "A family legal-hold fence blocks the transaction's commit")
+}
+
 /// Passive admission of a physical log belonging to a descendant. The claim is published
 /// before reading the fence so any batch that can still land is discoverable by the eraser.
 #[derive(Clone)]
@@ -362,7 +432,8 @@ impl AppendGate {
         &self.store
     }
 
-    pub async fn admit(&self, epoch: u64, first: u64, last: u64) -> Result<AppendClaim> {
+    pub async fn admit(&self, epoch: u64, first: u64, last: u64, gated: &HoldGate) -> Result<Option<AppendClaim>> {
+        if gated.is_exempt() { return Ok(None); }
         let name = format!(
             "{}/hold-appends/{epoch:016x}-{first:016x}-{last:016x}-{}",
             self.stream.simple(),
@@ -380,11 +451,15 @@ impl AppendGate {
             key,
             tag,
         };
-        if let Err(error) = require_unfenced(&self.store, self.root).await {
+        let verdict = read(&self.store, &key(self.root)?).await.and_then(|record| {
+            if let Some((record, _)) = record { gated.check_fence(&record.fence)?; }
+            Ok(())
+        });
+        if let Err(error) = verdict {
             claim.settle().await;
             return Err(error);
         }
-        Ok(claim)
+        Ok(Some(claim))
     }
 }
 
@@ -436,6 +511,21 @@ pub async fn append_claims(store: &UnitStore, stream: Uuid) -> Result<Vec<(u64, 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hold_gate_refuses_only_matching_writes_and_all_unit_operations() {
+        let held = [7; 32];
+        let other = [8; 32];
+        let fence = HoldFence::new([2; 32], 1, [(b"hold".to_vec(), [held].into())].into());
+        let writes = |unit| HoldWrites { units: [unit].into(), ..Default::default() };
+        let check = |frame| HoldGate { frames: vec![frame] }.check_fence(&fence);
+        assert!(check(GatedFrame::Transaction(writes(other))).is_ok());
+        assert!(check(GatedFrame::Commit(writes(other))).is_ok());
+        assert_eq!(check(GatedFrame::Transaction(writes(held))).unwrap_err().code, fenced().code);
+        assert_eq!(check(GatedFrame::Commit(writes(held))).unwrap_err().code, crate::errors::HOLD_GATED);
+        assert_eq!(check(GatedFrame::Restore).unwrap_err().code, fenced().code);
+        assert_eq!(check(GatedFrame::Transaction(HoldWrites { touches_all: true, ..Default::default() })).unwrap_err().code, fenced().code);
+    }
 
     #[test]
     fn hold_lease_round_trips_the_opening_boundary_and_fence_identity() {
