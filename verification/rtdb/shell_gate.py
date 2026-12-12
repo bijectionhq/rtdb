@@ -6768,7 +6768,7 @@ class ShellTests(unittest.TestCase):
             ("only a failed act counts toward escalation: a timed act re-fires when it asked, a deferred or not-yet one at the ceiling, and a re-routed one after a shard review",
              "timers.retime_fire(&claim.work, now, now.saturating_add(millis(ceiling)), Attempt::Wait).await?;", "timers.retime_fire(&claim.work, now, now.saturating_add(millis(ceiling)), Attempt::Retry).await?;"),
             ("only a failed act counts toward escalation: a timed act re-fires when it asked, a deferred or not-yet one at the ceiling, and a re-routed one after a shard review",
-             "timers.retime_fire(&claim.work, now, now.saturating_add(millis(SHARD_REVIEW_EVERY)), Attempt::Wait).await?;", "timers.retime_fire(&claim.work, now, now.saturating_add(millis(SHARD_REVIEW_EVERY)), Attempt::Retry).await?;"),
+             "timers.retime_fire(&claim.work, now, now.saturating_add(millis(BUCKET_REVIEW_EVERY)), Attempt::Wait).await?;", "timers.retime_fire(&claim.work, now, now.saturating_add(millis(BUCKET_REVIEW_EVERY)), Attempt::Retry).await?;"),
             ("only a failed act counts toward escalation: a timed act re-fires when it asked, a deferred or not-yet one at the ceiling, and a re-routed one after a shard review",
              "Disposal::NotOwner => FireOutcome::Rerouted,", "Disposal::NotOwner => FireOutcome::Failed { error: String::new() },"),
             ("a waiting attempt keeps the item's failure count and records no claim",

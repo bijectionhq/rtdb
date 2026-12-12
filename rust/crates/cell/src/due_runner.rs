@@ -40,7 +40,7 @@ use crate::due::{
     DuePurpose, DueReporter, DueSet, ReportPosition,
     RowDeadlineDue,
 };
-use crate::due_queue::{Attempt, DueKind, DueMarker, DueRepairPage, DueShard, DueWork, RangeRevisions};
+use crate::due_queue::{Attempt, DueKind, DueMarker, DueRepairPage, DueBucket, DueWork, RangeRevisions};
 use crate::membership::Membership;
 use crate::records::{ApplyReportOutcome, ControlRecords, DueItemState};
 use crate::registers::Registers;
@@ -116,7 +116,7 @@ impl TimerFailureCounters {
 /// In-process due-invitation notice hub owned by the node's due runner (no cross-node notice RPC).
 #[derive(Default)]
 pub(crate) struct LocalTimerNotices {
-    subscribers: Mutex<BTreeMap<(Pool, crate::due_queue::DueShard), broadcast::Sender<(crate::due_queue::DueWork, bool)>>>,
+    subscribers: Mutex<BTreeMap<(Pool, crate::due_queue::DueBucket), broadcast::Sender<(crate::due_queue::DueWork, bool)>>>,
     topology: Notify,
 }
 
@@ -124,7 +124,7 @@ impl LocalTimerNotices {
     pub(crate) fn topology(&self) -> &Notify { &self.topology }
 
     pub(crate) fn subscribe(
-        &self, pool: &Pool, shard: &crate::due_queue::DueShard,
+        &self, pool: &Pool, shard: &crate::due_queue::DueBucket,
     ) -> broadcast::Receiver<(crate::due_queue::DueWork, bool)> {
         let mut subscribers = self.subscribers.lock();
         subscribers.entry((pool.clone(), shard.clone())).or_insert_with(|| broadcast::channel(256).0).subscribe()
@@ -133,7 +133,7 @@ impl LocalTimerNotices {
     /// Drops `receiver`, and the shard's channel once no runner of this node listens on it, so a shard's next owner
     /// on this node keeps its own subscription.
     pub(crate) fn unsubscribe(
-        &self, pool: &Pool, shard: &crate::due_queue::DueShard, receiver: broadcast::Receiver<(crate::due_queue::DueWork, bool)>,
+        &self, pool: &Pool, shard: &crate::due_queue::DueBucket, receiver: broadcast::Receiver<(crate::due_queue::DueWork, bool)>,
     ) {
         drop(receiver);
         let mut subscribers = self.subscribers.lock();
@@ -145,7 +145,7 @@ impl LocalTimerNotices {
 
     pub(crate) fn emit(&self, work: crate::due_queue::DueWork, armed: bool) {
         let subscribers = self.subscribers.lock();
-        if let Some(sender) = subscribers.get(&(work.marker.pool.clone(), work.shard().clone())) {
+        if let Some(sender) = subscribers.get(&(work.marker.pool.clone(), work.bucket().clone())) {
             let _ = sender.send((work, armed));
         }
     }
@@ -340,7 +340,7 @@ impl PoolShardOwners for Membership {
 
 /// How often a [`DueRunner`] reviews which shards it owns, and how often an owned shard pages its queue for invitations
 /// another node armed.
-pub const SHARD_REVIEW_EVERY: Duration = Duration::from_secs(5);
+pub const BUCKET_REVIEW_EVERY: Duration = Duration::from_secs(5);
 
 /// The most invitations one owned shard fires in one batch before it asks to split.
 const FIRE_BATCH: usize = 64;
@@ -421,7 +421,7 @@ pub struct DueRunner {
 }
 
 /// One shard this node fires, as its [`DueRunner`] holds it.
-struct HeldShard {
+struct HeldBucket {
     split: bool,
     /// Tells this tenure's task apart from a later one of the same shard.
     tenure: u64,
@@ -556,15 +556,15 @@ impl DueRunner {
             }
             tokio::select! {
                 () = cancellation.cancelled() => return,
-                _ = self.monotonic.sleep(SHARD_REVIEW_EVERY) => {}
+                _ = self.monotonic.sleep(BUCKET_REVIEW_EVERY) => {}
             }
         }
-        let mut review = tokio::time::interval(SHARD_REVIEW_EVERY);
+        let mut review = tokio::time::interval(BUCKET_REVIEW_EVERY);
         review.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let (review_ranges, _) = watch::channel(RangeRevisions::new());
         let mut range_tag = None;
-        let mut held: BTreeMap<DueShard, HeldShard> = BTreeMap::new();
-        let mut tenures: JoinSet<(DueShard, u64)> = JoinSet::new();
+        let mut held: BTreeMap<DueBucket, HeldBucket> = BTreeMap::new();
+        let mut tenures: JoinSet<(DueBucket, u64)> = JoinSet::new();
         let mut next_tenure = 0_u64;
         loop {
             let next_idle = self
@@ -581,7 +581,7 @@ impl DueRunner {
                     let _ = self.run_in_memory_due(now).await;
                 }
                 _ = self.registers.timer_notices().topology().notified() => {
-                    self.review_shards(&mut held, &mut tenures, &mut next_tenure, &review_ranges, &cancellation).await;
+                    self.review_buckets(&mut held, &mut tenures, &mut next_tenure, &review_ranges, &cancellation).await;
                 }
                 _ = review.tick() => {
                     match self.registers.timers().range_revisions(&self.pool, range_tag.as_ref()).await {
@@ -595,7 +595,7 @@ impl DueRunner {
                         Ok(RegisterRead::Missing | RegisterRead::Unchanged) => {}
                         Err(error) => tracing::warn!(pool = %self.pool, code = %error.code, "Could not read the due range directory"),
                     }
-                    self.review_shards(&mut held, &mut tenures, &mut next_tenure, &review_ranges, &cancellation).await;
+                    self.review_buckets(&mut held, &mut tenures, &mut next_tenure, &review_ranges, &cancellation).await;
                 }
                 Some(ended) = tenures.join_next(), if !tenures.is_empty() => {
                     if let Ok((shard, tenure)) = ended

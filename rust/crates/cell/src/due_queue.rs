@@ -1,4 +1,4 @@
-//! Pool-scoped due work. A subject register records its exact pending markers, and each shard has a deadline-ordered
+//! Pool-scoped due work. A subject register records its exact pending markers, and each bucket has a deadline-ordered
 //! queue of invitations to fire them. The subject register owns each marker's payload and current queue location.
 
 use std::{collections::BTreeMap, sync::Arc};
@@ -29,24 +29,24 @@ async fn cas_env<T: Serialize>(
 }
 
 const DUE_FORMAT: u32 = 6;
-const SHARD_MAP_FORMAT: u32 = 2;
+const BUCKET_MAP_FORMAT: u32 = 2;
 const SUMMARY_FORMAT: u32 = 6;
 pub(crate) const CAPPED_ATTEMPT: u8 = 10;
 const ROOT_BITS: usize = 4;
-const MAX_SHARD_BITS: usize = 32;
+const MAX_BUCKET_BITS: usize = 32;
 
 /// A prefix of the timer's hash, written as one digit per bit.
 #[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd, Serialize, Deserialize)]
 #[serde(transparent)]
-pub struct DueShard(String);
+pub struct DueBucket(String);
 
-impl DueShard {
+impl DueBucket {
     fn parent(&self) -> Option<Self> {
         (self.0.len() > ROOT_BITS).then(|| Self(self.0[..self.0.len() - 1].to_owned()))
     }
 
     pub(crate) fn children(&self) -> Option<[Self; 2]> {
-        (self.0.len() < MAX_SHARD_BITS).then(|| [Self(format!("{}0", self.0)), Self(format!("{}1", self.0))])
+        (self.0.len() < MAX_BUCKET_BITS).then(|| [Self(format!("{}0", self.0)), Self(format!("{}1", self.0))])
     }
 
     fn child(&self, marker: &DueMarker) -> Option<Self> {
@@ -278,7 +278,7 @@ impl DueMarker {
         u64::from_be_bytes(digest[..8].try_into().expect("a SHA-256 digest has eight bytes"))
     }
 
-    pub fn prefix(&self) -> DueShard { DueShard(format!("{:04b}", self.hash() >> (64 - ROOT_BITS))) }
+    pub fn prefix(&self) -> DueBucket { DueBucket(format!("{:04b}", self.hash() >> (64 - ROOT_BITS))) }
 
     pub fn subject(&self) -> &str { self.id.split_once('.').map_or(&self.id, |(subject, _)| subject) }
 
@@ -376,7 +376,7 @@ struct MarkerBody {
 #[serde(deny_unknown_fields)]
 pub struct DueClaim {
     pub node: NodeId,
-    pub shard: DueShard,
+    pub shard: DueBucket,
     /// Whether an arm of the item met this claim while its act ran. The act may have read what it acts on before that
     /// arm, so [`DueRegisters::settle`] re-times the item to fire again instead of retiring it.
     pub rearmed: bool,
@@ -395,7 +395,7 @@ pub enum Invitation {
 #[serde(deny_unknown_fields)]
 struct IndexedMarker {
     generation: uuid::Uuid,
-    shard: DueShard,
+    shard: DueBucket,
     body: MarkerBody,
 }
 
@@ -426,7 +426,7 @@ impl Attempt<'_> {
         }
     }
 
-    fn claim(self, from: &DueShard, held: Option<DueClaim>) -> Option<DueClaim> {
+    fn claim(self, from: &DueBucket, held: Option<DueClaim>) -> Option<DueClaim> {
         match self {
             Self::Claim { by } => Some(DueClaim { node: by.clone(), shard: from.clone(), rearmed: false }),
             Self::Renew => held,
@@ -445,7 +445,7 @@ pub struct Retimed {
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct DueWork {
     pub marker: DueMarker,
-    shard: DueShard,
+    shard: DueBucket,
     generation: uuid::Uuid,
 }
 
@@ -455,9 +455,9 @@ impl DueWork {
             self.marker.kind.as_str(), self.marker.id, self.generation.simple())
     }
 
-    pub(crate) fn shard(&self) -> &DueShard { &self.shard }
+    pub(crate) fn bucket(&self) -> &DueBucket { &self.shard }
 
-    fn parse(pool: &Pool, shard: &DueShard, key: &str) -> Result<Self> {
+    fn parse(pool: &Pool, shard: &DueBucket, key: &str) -> Result<Self> {
         let prefix = queue_prefix(pool, shard);
         let suffix = key.strip_prefix(&prefix).ok_or_else(|| invalid_key(key))?;
         let parts: Vec<_> = suffix.split('/').collect();
@@ -503,24 +503,24 @@ fn subject_key(pool: &Pool, id: &str) -> Result<String> {
     Ok(ControlFamily::DueItemState.key(pool.as_str(), &[id])?.into_string())
 }
 
-fn queue_prefix(pool: &Pool, shard: &DueShard) -> String {
+fn queue_prefix(pool: &Pool, shard: &DueBucket) -> String {
     ControlFamily::DueTimeIndex
         .prefix(pool.as_str(), &[shard.as_str()])
         .expect("validated due pool and shard")
         .into_string()
 }
 
-fn shard_map_key(pool: &Pool) -> Result<String> {
-    Ok(ControlFamily::DueShards.key(pool.as_str(), &["map"])?.into_string())
+fn bucket_map_key(pool: &Pool) -> Result<String> {
+    Ok(ControlFamily::DueBuckets.key(pool.as_str(), &["map"])?.into_string())
 }
 
 fn summary_key(pool: &Pool) -> Result<String> {
-    Ok(ControlFamily::DueShards.key(pool.as_str(), &["summaries"])?.into_string())
+    Ok(ControlFamily::DueBuckets.key(pool.as_str(), &["summaries"])?.into_string())
 }
 
-type Summaries = BTreeMap<DueShard, ShardSummary>;
+type Summaries = BTreeMap<DueBucket, DueBucketSummary>;
 
-pub(crate) type RangeRevisions = BTreeMap<DueShard, u64>;
+pub(crate) type RangeRevisions = BTreeMap<DueBucket, u64>;
 
 #[derive(Clone, Copy, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -531,13 +531,13 @@ struct Split {
 
 #[derive(Clone, Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct ShardMap {
+pub(crate) struct DueBucketMap {
     generation: u64,
-    splits: BTreeMap<DueShard, Split>,
+    splits: BTreeMap<DueBucket, Split>,
 }
 
-impl ShardMap {
-    fn route(&self, marker: &DueMarker) -> DueShard {
+impl DueBucketMap {
+    fn route(&self, marker: &DueMarker) -> DueBucket {
         let mut shard = marker.prefix();
         while self.splits.get(&shard).is_some_and(|split| !split.merging) {
             let Some(child) = shard.child(marker) else { break };
@@ -546,9 +546,9 @@ impl ShardMap {
         shard
     }
 
-    pub(crate) fn shards(&self) -> Vec<(DueShard, bool)> {
+    pub(crate) fn buckets(&self) -> Vec<(DueBucket, bool)> {
         let mut shards = Vec::new();
-        let mut remaining = DueShard::roots();
+        let mut remaining = DueBucket::roots();
         while let Some(shard) = remaining.pop() {
             let children = self.splits.contains_key(&shard).then(|| shard.children()).flatten();
             let split = children.is_some();
@@ -558,7 +558,7 @@ impl ShardMap {
         shards
     }
 
-    pub(crate) fn generation(&self, shard: &DueShard) -> Option<u64> {
+    pub(crate) fn generation(&self, shard: &DueBucket) -> Option<u64> {
         match shard.parent() {
             None => Some(0),
             Some(parent) => self.splits.get(&parent).filter(|split| !split.merging).map(|split| split.generation),
@@ -566,18 +566,18 @@ impl ShardMap {
     }
 }
 
-pub(super) type ShardMaps = Mutex<BTreeMap<Pool, Arc<Tagged<ShardMap>>>>;
+pub(super) type DueBucketMaps = Mutex<BTreeMap<Pool, Arc<Tagged<DueBucketMap>>>>;
 
 #[derive(Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-struct ShardSummary {
+struct DueBucketSummary {
     revision: u64,
     closed_through: Option<u64>,
     next_due: Option<Millis>,
     publishing: BTreeMap<String, Millis>,
 }
 
-impl ShardSummary {
+impl DueBucketSummary {
     fn advance(&mut self) -> Result<()> {
         self.revision = self.revision.checked_add(1)
             .ok_or_else(|| Anomaly::from_code(crate::errors::SHARD_GENERATION, "Timer summary revisions exhausted"))?;
@@ -604,7 +604,7 @@ pub struct ArmedRowDeadline {
 /// it examined there.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ArmedDeadlinePosition {
-    shard: DueShard,
+    shard: DueBucket,
     after: String,
 }
 
@@ -612,13 +612,13 @@ impl ArmedDeadlinePosition {
     /// The position a client's opaque cursor names: a well-formed shard of `pool`, and the part of a key of that
     /// shard's time index after the index's own prefix.
     pub fn from_parts(pool: &Pool, shard: String, suffix: &str) -> Option<Self> {
-        let shard = DueShard(shard);
-        let well_formed = (ROOT_BITS..=MAX_SHARD_BITS).contains(&shard.0.len()) && shard.0.bytes().all(|bit| bit == b'0' || bit == b'1');
+        let shard = DueBucket(shard);
+        let well_formed = (ROOT_BITS..=MAX_BUCKET_BITS).contains(&shard.0.len()) && shard.0.bytes().all(|bit| bit == b'0' || bit == b'1');
         (well_formed && !suffix.is_empty() && check_component(pool.as_str()).is_ok())
             .then(|| Self { after: format!("{}{suffix}", queue_prefix(pool, &shard)), shard })
     }
 
-    pub fn shard(&self) -> &DueShard { &self.shard }
+    pub fn bucket(&self) -> &DueBucket { &self.shard }
 
     /// The examined key, less its shard index's prefix, which [`Self::from_parts`] takes back.
     pub fn suffix(&self, pool: &Pool) -> &str {
@@ -650,7 +650,7 @@ fn armed_occurrence(index: &MarkerIndex, marker: &DueMarker, item: &str, body: &
 
 pub struct DueRegisters<'a> {
     pub(super) store: &'a RegisterStore,
-    pub(super) maps: &'a ShardMaps,
+    pub(super) maps: &'a DueBucketMaps,
     pub(super) notices: &'a LocalTimerNotices,
 }
 
@@ -677,7 +677,7 @@ impl DueRegisters<'_> {
     /// Drops pre-cutover scope items before a runner starts. A completion record is written only after all three
     /// representations have been cleared. Simultaneous new nodes can repeat the cleanup, since no new node writes old keys.
     pub(crate) async fn purge_retired_scope_jobs(&self, pool: &Pool) -> Result<()> {
-        let complete = ControlFamily::DueShards.key(pool.as_str(), &["scope-jobs-v2"])?.into_string();
+        let complete = ControlFamily::DueBuckets.key(pool.as_str(), &["scope-jobs-v2"])?.into_string();
         if self.store.get_tagged(&complete).await?.is_some() { return Ok(()); }
 
         let subjects = ControlFamily::DueItemState.prefix(pool.as_str(), &[])?.into_string();
@@ -720,7 +720,7 @@ impl DueRegisters<'_> {
                 if retired_scope_invitation(&timed, key) {
                     self.store.delete(key).await?;
                     if let Some((shard, _)) = key.strip_prefix(&timed).and_then(|key| key.split_once('/')) {
-                        touched.insert(DueShard(shard.to_owned()));
+                        touched.insert(DueBucket(shard.to_owned()));
                     }
                 }
             }
@@ -791,7 +791,7 @@ impl DueRegisters<'_> {
                 }
                 return self.enqueue(&armed, entry).await.map(drop);
             }
-            let topology = self.shard_map(&marker.pool).await?;
+            let topology = self.bucket_map(&marker.pool).await?;
             let shard = topology.as_ref().map_or_else(|| marker.prefix(), |map| map.value.route(marker));
             let entry = IndexedMarker { generation: uuid::Uuid::new_v4(), shard, body: body.clone() };
             let (mut index, tag) = observed.map_or_else(|| (MarkerIndex::new(), None), |index| (index.value, Some(index.tag)));
@@ -802,7 +802,7 @@ impl DueRegisters<'_> {
         }
     }
 
-    async fn enqueue(&self, marker: &DueMarker, mut entry: IndexedMarker) -> Result<Option<DueShard>> {
+    async fn enqueue(&self, marker: &DueMarker, mut entry: IndexedMarker) -> Result<Option<DueBucket>> {
         let marker = DueMarker { at: marker.at.max(0), ..marker.clone() };
         loop {
             let work = DueWork { marker: marker.clone(), shard: entry.shard.clone(), generation: entry.generation };
@@ -821,7 +821,7 @@ impl DueRegisters<'_> {
     /// Once announced, every runner that pages the shard publishes the invitation, so no crash strands it.
     async fn announce(&self, work: &DueWork) -> Result<bool> {
         let key = work.key();
-        let topology = self.shard_map(&work.marker.pool).await?;
+        let topology = self.bucket_map(&work.marker.pool).await?;
         let generation = topology.as_ref().map_or_else(
             || work.shard.parent().is_none().then_some(0), |map| map.value.generation(&work.shard),
         );
@@ -833,7 +833,7 @@ impl DueRegisters<'_> {
         }).await
     }
 
-    async fn publish(&self, pool: &Pool, shard: &DueShard, key: &str, at: Millis) -> Result<()> {
+    async fn publish(&self, pool: &Pool, shard: &DueBucket, key: &str, at: Millis) -> Result<()> {
         self.store.create(key, encode_envelope(DUE_FORMAT, &())?).await?;
         self.change_summary(pool, shard, |value| {
             if value.publishing.remove(key).is_none() { return false; }
@@ -846,11 +846,11 @@ impl DueRegisters<'_> {
         read_env(self.store, &summary_key(pool)?, SUMMARY_FORMAT).await
     }
 
-    async fn summary(&self, pool: &Pool, shard: &DueShard) -> Result<Option<ShardSummary>> {
+    async fn summary(&self, pool: &Pool, shard: &DueBucket) -> Result<Option<DueBucketSummary>> {
         Ok(self.summaries(pool).await?.and_then(|mut observed| observed.value.remove(shard)))
     }
 
-    async fn change_summary(&self, pool: &Pool, shard: &DueShard, change: impl Fn(&mut ShardSummary) -> bool) -> Result<bool> {
+    async fn change_summary(&self, pool: &Pool, shard: &DueBucket, change: impl Fn(&mut DueBucketSummary) -> bool) -> Result<bool> {
         let key = summary_key(pool)?;
         loop {
             let observed = self.summaries(pool).await?;
@@ -914,8 +914,8 @@ impl DueRegisters<'_> {
         Ok(Invitation::Armed { claim: entry.body.claim })
     }
 
-    pub(crate) async fn shard_map(&self, pool: &Pool) -> Result<Option<Arc<Tagged<ShardMap>>>> {
-        let key = shard_map_key(pool)?;
+    pub(crate) async fn bucket_map(&self, pool: &Pool) -> Result<Option<Arc<Tagged<DueBucketMap>>>> {
+        let key = bucket_map_key(pool)?;
         let cached = self.maps.lock().get(pool).cloned();
         let read = match &cached {
             Some(map) => self.store.read_tagged(&key, &map.tag).await?,
@@ -925,7 +925,7 @@ impl DueRegisters<'_> {
             TaggedObject::Missing => Ok(None),
             TaggedObject::Unchanged => Ok(cached),
             TaggedObject::Changed(bytes, tag) => {
-                let value = decode_envelope(SHARD_MAP_FORMAT, &bytes)?;
+                let value = decode_envelope(BUCKET_MAP_FORMAT, &bytes)?;
                 let updated = Arc::new(Tagged { value, tag });
                 self.maps.lock().insert(pool.clone(), Arc::clone(&updated));
                 Ok(Some(updated))
@@ -933,9 +933,9 @@ impl DueRegisters<'_> {
         }
     }
 
-    pub async fn shards(&self, pool: &Pool) -> Result<Vec<(DueShard, bool)>> {
-        let map = self.shard_map(pool).await?;
-        Ok(map.as_ref().map_or_else(|| ShardMap::default().shards(), |map| map.value.shards()))
+    pub async fn buckets(&self, pool: &Pool) -> Result<Vec<(DueBucket, bool)>> {
+        let map = self.bucket_map(pool).await?;
+        Ok(map.as_ref().map_or_else(|| DueBucketMap::default().buckets(), |map| map.value.buckets()))
     }
 
     /// One conditional read observes every revision in the pool's durable range directory.
@@ -956,7 +956,7 @@ impl DueRegisters<'_> {
         }
     }
 
-    pub(crate) async fn rebuild(&self, pool: &Pool, shard: &DueShard) -> Result<Vec<DueWork>> {
+    pub(crate) async fn rebuild(&self, pool: &Pool, shard: &DueBucket) -> Result<Vec<DueWork>> {
         check_component(pool.as_str())?;
         let Some(observed) = self.summary(pool, shard).await? else { return Ok(Vec::new()); };
         if observed.empty() { return Ok(Vec::new()); }
@@ -982,7 +982,7 @@ impl DueRegisters<'_> {
     }
 
     pub(crate) async fn repair_page(
-        &self, pool: &Pool, shard: &DueShard, mut after: Option<String>, indexed: Option<Millis>,
+        &self, pool: &Pool, shard: &DueBucket, mut after: Option<String>, indexed: Option<Millis>,
     ) -> Result<DueRepairPage> {
         check_component(pool.as_str())?;
         let observed = self.summary(pool, shard).await?;
@@ -1005,18 +1005,18 @@ impl DueRegisters<'_> {
         Ok(DueRepairPage { after, through, work })
     }
 
-    pub async fn split(&self, pool: &Pool, shard: &DueShard) -> Result<bool> {
+    pub async fn split(&self, pool: &Pool, shard: &DueBucket) -> Result<bool> {
         if shard.children().is_none() { return Ok(false); }
-        let key = shard_map_key(pool)?;
+        let key = bucket_map_key(pool)?;
         loop {
-            let observed = self.shard_map(pool).await?;
-            let mut map = observed.as_ref().map_or_else(ShardMap::default, |map| map.value.clone());
+            let observed = self.bucket_map(pool).await?;
+            let mut map = observed.as_ref().map_or_else(DueBucketMap::default, |map| map.value.clone());
             if let Some(split) = map.splits.get(shard) { return Ok(!split.merging); }
             if map.generation(shard).is_none() { return Ok(false); }
             map.generation = map.generation.checked_add(1)
                 .ok_or_else(|| Anomaly::from_code(crate::errors::SHARD_GENERATION, "Timer shard generations exhausted"))?;
             map.splits.insert(shard.clone(), Split { generation: map.generation, merging: false });
-            if cas_env(self.store, &key, observed.as_ref().map(|map| &map.tag), &map, SHARD_MAP_FORMAT)
+            if cas_env(self.store, &key, observed.as_ref().map(|map| &map.tag), &map, BUCKET_MAP_FORMAT)
                 .await?.applied().is_some()
             {
                 self.notices.topology().notify_one();
@@ -1025,12 +1025,12 @@ impl DueRegisters<'_> {
         }
     }
 
-    pub(crate) async fn merge_if_empty(&self, pool: &Pool, parent: &DueShard) -> Result<()> {
+    pub(crate) async fn merge_if_empty(&self, pool: &Pool, parent: &DueBucket) -> Result<()> {
         let Some(children) = parent.children() else { return Ok(()); };
-        let Some(observed) = self.shard_map(pool).await? else { return Ok(()); };
+        let Some(observed) = self.bucket_map(pool).await? else { return Ok(()); };
         let Some(split) = observed.value.splits.get(parent).copied() else { return Ok(()); };
         let mut map = observed.value.clone();
-        let key = shard_map_key(pool)?;
+        let key = bucket_map_key(pool)?;
         let mut tag = observed.tag.clone();
         if !split.merging {
             let summaries = self.summaries(pool).await?;
@@ -1042,20 +1042,20 @@ impl DueRegisters<'_> {
                 }
             }
             map.splits.insert(parent.clone(), Split { merging: true, ..split });
-            let Some(marked) = cas_env(self.store, &key, Some(&tag), &map, SHARD_MAP_FORMAT).await?.applied() else { return Ok(()); };
+            let Some(marked) = cas_env(self.store, &key, Some(&tag), &map, BUCKET_MAP_FORMAT).await?.applied() else { return Ok(()); };
             tag = marked;
         }
 
         // Writers with an earlier map can still hold the leaf route until both summaries fence that generation.
         if !self.fence_empty_children(pool, &children, split.generation).await? { return Ok(()); }
         map.splits.remove(parent);
-        if cas_env(self.store, &key, Some(&tag), &map, SHARD_MAP_FORMAT).await?.applied().is_some() {
+        if cas_env(self.store, &key, Some(&tag), &map, BUCKET_MAP_FORMAT).await?.applied().is_some() {
             self.notices.topology().notify_one();
         }
         Ok(())
     }
 
-    async fn fence_empty_children(&self, pool: &Pool, children: &[DueShard; 2], generation: u64) -> Result<bool> {
+    async fn fence_empty_children(&self, pool: &Pool, children: &[DueBucket; 2], generation: u64) -> Result<bool> {
         let key = summary_key(pool)?;
         loop {
             let observed = self.summaries(pool).await?;
@@ -1076,11 +1076,11 @@ impl DueRegisters<'_> {
         }
     }
 
-    pub async fn due(&self, pool: &Pool, shard: &DueShard, until: Millis, limit: usize) -> Result<Vec<DueWork>> {
+    pub async fn due(&self, pool: &Pool, shard: &DueBucket, until: Millis, limit: usize) -> Result<Vec<DueWork>> {
         Ok(self.due_batch(pool, shard, until, limit).await?.unwrap_or_default())
     }
 
-    pub(crate) async fn due_batch(&self, pool: &Pool, shard: &DueShard, until: Millis, limit: usize) -> Result<Option<Vec<DueWork>>> {
+    pub(crate) async fn due_batch(&self, pool: &Pool, shard: &DueBucket, until: Millis, limit: usize) -> Result<Option<Vec<DueWork>>> {
         check_component(pool.as_str())?;
         let Some(observed) = self.summary(pool, shard).await? else { return Ok(None); };
         if !observed.due(until) { return Ok(None); }
@@ -1096,7 +1096,7 @@ impl DueRegisters<'_> {
         Ok(Some(due))
     }
 
-    pub(crate) async fn refresh_summary(&self, pool: &Pool, shard: &DueShard, removed: Option<Millis>) -> Result<()> {
+    pub(crate) async fn refresh_summary(&self, pool: &Pool, shard: &DueBucket, removed: Option<Millis>) -> Result<()> {
         check_component(pool.as_str())?;
         let key = summary_key(pool)?;
         loop {
@@ -1116,7 +1116,7 @@ impl DueRegisters<'_> {
         Ok(())
     }
 
-    async fn move_index(&self, work: &DueWork, target: DueShard) -> Result<Option<IndexedMarker>> {
+    async fn move_index(&self, work: &DueWork, target: DueBucket) -> Result<Option<IndexedMarker>> {
         let key = subject_key(&work.marker.pool, work.marker.subject())?;
         let item = work.marker.index_key();
         while let Some(mut index) = read_env::<MarkerIndex>(self.store, &key, DUE_FORMAT).await? {
@@ -1136,7 +1136,7 @@ impl DueRegisters<'_> {
     /// The earlier invitation stays until the current index location is published, so it can repair an interrupted move.
     pub async fn relocate(&self, work: &DueWork) -> Result<bool> {
         let Some(child) = work.shard.child(&work.marker) else { return Ok(false); };
-        let open = self.shard_map(&work.marker.pool).await?.is_some_and(|map| map.value.generation(&child).is_some());
+        let open = self.bucket_map(&work.marker.pool).await?.is_some_and(|map| map.value.generation(&child).is_some());
         if !open { return Ok(false); }
         if let Some(entry) = self.move_index(work, child).await?
             && self.enqueue(&work.marker, entry).await?.as_ref() == Some(&work.shard)
@@ -1220,7 +1220,7 @@ impl DueRegisters<'_> {
     ) -> Result<ArmedDeadlinePage> {
         check_component(pool.as_str())?;
         let (from, through) = (window.0.max(0), window.1);
-        let mut shards: Vec<DueShard> = self.shards(pool).await?.into_iter().map(|(shard, _)| shard).collect();
+        let mut shards: Vec<DueBucket> = self.buckets(pool).await?.into_iter().map(|(shard, _)| shard).collect();
         shards.sort();
         let mut deadlines = Vec::new();
         let mut examined = 0usize;
@@ -1353,7 +1353,7 @@ impl DueRegisters<'_> {
         let pool = &work.marker.pool;
         let generation = uuid::Uuid::new_v4();
         let later = work.marker.retimed(at, generation);
-        let topology = self.shard_map(pool).await?;
+        let topology = self.bucket_map(pool).await?;
         let shard = topology.as_ref().map_or_else(|| later.prefix(), |map| map.value.route(&later));
         let successor = DueWork { marker: later.clone(), shard: shard.clone(), generation };
         if !self.announce(&successor).await? { return Ok(None); }
@@ -1454,7 +1454,7 @@ enum Cleared {
     /// The generation was no longer indexed.
     Gone,
     /// The generation was removed; its invitation was in this shard.
-    Removed(DueShard),
+    Removed(DueBucket),
     /// The generation is a claim an arm met: [`DueRegisters::settle`] re-times it.
     Rearmed,
 }
@@ -1555,7 +1555,7 @@ mod tests {
     #[tokio::test]
     async fn settling_the_last_timer_deletes_its_index_and_a_stale_settle_spares_the_rearmed_timer() {
         let store = RegisterStore::in_memory();
-        let maps = ShardMaps::default();
+        let maps = DueBucketMaps::default();
         let notices = LocalTimerNotices::default();
         let timers = DueRegisters { store: &store, maps: &maps, notices: &notices };
         let pool = Pool::new("p");
@@ -1605,12 +1605,12 @@ mod tests {
     #[tokio::test]
     async fn a_shard_map_without_merge_fences_is_refused() {
         let store = RegisterStore::in_memory();
-        let maps = ShardMaps::default();
+        let maps = DueBucketMaps::default();
         let notices = LocalTimerNotices::default();
         let timers = DueRegisters { store: &store, maps: &maps, notices: &notices };
         let pool = Pool::new("p");
-        store.create(&shard_map_key(&pool).unwrap(), encode_envelope(1, &serde_json::json!({"splits": []})).unwrap()).await.unwrap();
-        assert_eq!(timers.shards(&pool).await.unwrap_err().code.name, "rtdb.directory/format-unsupported");
+        store.create(&bucket_map_key(&pool).unwrap(), encode_envelope(1, &serde_json::json!({"splits": []})).unwrap()).await.unwrap();
+        assert_eq!(timers.buckets(&pool).await.unwrap_err().code.name, "rtdb.directory/format-unsupported");
     }
 
     #[tokio::test]
@@ -1626,12 +1626,12 @@ mod tests {
         let old = timers.entry(&marker).await.unwrap().unwrap();
         assert_eq!(old.shard, child);
         timers.merge_if_empty(&pool, &root).await.unwrap();
-        assert!(timers.shards(&pool).await.unwrap().contains(&(root.clone(), true)));
+        assert!(timers.buckets(&pool).await.unwrap().contains(&(root.clone(), true)));
 
         timers.clear(&marker).await.unwrap();
         timers.merge_if_empty(&pool, &root).await.unwrap();
-        assert!(timers.shards(&pool).await.unwrap().contains(&(root.clone(), false)));
-        assert!(timers.shards(&pool).await.unwrap().iter().all(|(shard, _)| shard != &child));
+        assert!(timers.buckets(&pool).await.unwrap().contains(&(root.clone(), false)));
+        assert!(timers.buckets(&pool).await.unwrap().iter().all(|(shard, _)| shard != &child));
 
         let key = subject_key(&pool, marker.subject()).unwrap();
         let stale = IndexedMarker { generation: uuid::Uuid::new_v4(), ..old };
@@ -1653,7 +1653,7 @@ mod tests {
         let registers = Registers::in_memory();
         let pool = Pool::new("p");
         let timers = registers.timers();
-        let shard = DueShard::roots().remove(0);
+        let shard = DueBucket::roots().remove(0);
         let previous = serde_json::json!({"next_due": null, "publishing": {}});
         timers.store.create(&summary_key(&pool).unwrap(), encode_envelope(3, &previous).unwrap()).await.unwrap();
         assert_eq!(timers.due(&pool, &shard, 20, 1).await.unwrap_err().code.name, "rtdb.directory/format-unsupported");
@@ -1730,7 +1730,7 @@ mod tests {
             assert_eq!(retimed.work.marker.at, at);
             assert_eq!(timers.markers_of(&pool, &marker.subject().to_owned()).await.unwrap(), [retimed.work.marker.clone()]);
             assert_eq!(timers.marker_deadline(&retimed.work.marker).await.unwrap(), 20);
-            let claim = matches!(attempt, Attempt::Claim { .. }).then(|| DueClaim { node: node.clone(), shard: work.shard().clone(), rearmed: false });
+            let claim = matches!(attempt, Attempt::Claim { .. }).then(|| DueClaim { node: node.clone(), shard: work.bucket().clone(), rearmed: false });
             assert_eq!(timers.invitation(&retimed.work.marker).await.unwrap(), Invitation::Armed { claim }, "only a claim's successor records its claim");
             assert!(!timers.current(&work).await.unwrap(), "the retired generation is never fired again");
             work = retimed.work;
@@ -1794,10 +1794,10 @@ mod tests {
             panic!("the claim's successor records its claim");
         };
         assert!(nodes.contains(&claim.node));
-        assert_eq!(&claim.shard, work.shard());
+        assert_eq!(&claim.shard, work.bucket());
         assert_eq!(timers.markers_of(&pool, &marker.subject().to_owned()).await.unwrap(), [won[0].work.marker.clone()]);
         assert!(timers.due(&pool, &marker.prefix(), 60_019, 8).await.unwrap().is_empty());
-        let due: Vec<_> = timers.due(&pool, &won[0].work.shard().clone(), 60_020, 8).await.unwrap();
+        let due: Vec<_> = timers.due(&pool, &won[0].work.bucket().clone(), 60_020, 8).await.unwrap();
         assert_eq!(due, [won[0].work.clone()], "the claim's successor fires when the claim lapses");
     }
 
@@ -1811,13 +1811,13 @@ mod tests {
         let work = timers.due(&pool, &marker.prefix(), 20, 1).await.unwrap().pop().unwrap();
         let retimed = timers.retime(&work, 5_020, Attempt::Succeeded).await.unwrap().unwrap();
         let successor = retimed.work;
-        timers.change_summary(&pool, successor.shard(), |value| {
+        timers.change_summary(&pool, successor.bucket(), |value| {
             value.next_due = None;
             value.publishing.insert(successor.key(), successor.marker.at);
             true
         }).await.unwrap();
         timers.store.delete(&successor.key()).await.unwrap();
-        let rebuilt = timers.rebuild(&pool, successor.shard()).await.unwrap();
+        let rebuilt = timers.rebuild(&pool, successor.bucket()).await.unwrap();
         assert_eq!(rebuilt, [successor.clone()], "a new shard owner publishes what the summary announced");
         assert!(timers.current(&successor).await.unwrap());
     }
@@ -1907,17 +1907,28 @@ mod tests {
     }
 
     #[test]
-    fn an_armed_deadline_position_names_a_well_formed_shard_and_round_trips_its_suffix() {
+    fn an_armed_deadline_position_names_a_well_formed_bucket_and_round_trips_its_suffix() {
         let pool = Pool::new("p");
-        let shard = DueShard::roots().remove(3);
+        let shard = DueBucket::roots().remove(3);
         let suffix = format!("{:020}/row_deadline/x/y", 5);
         let position = ArmedDeadlinePosition::from_parts(&pool, shard.as_str().into(), &suffix).unwrap();
         assert_eq!(position.after, format!("{}{suffix}", queue_prefix(&pool, &shard)));
         assert_eq!(position.suffix(&pool), suffix);
-        assert_eq!(position.shard(), &shard);
+        assert_eq!(position.bucket(), &shard);
         assert!(ArmedDeadlinePosition::from_parts(&pool, "012".into(), &suffix).is_none());
         assert!(ArmedDeadlinePosition::from_parts(&pool, "01a1".into(), &suffix).is_none());
         assert!(ArmedDeadlinePosition::from_parts(&pool, shard.as_str().into(), "").is_none());
+    }
+
+    #[test]
+    fn due_bucket_names_preserve_the_claim_bytes_and_rank_key() {
+        let bucket = DueBucket::roots().remove(3);
+        let claim = DueClaim { node: NodeId::new("n"), shard: bucket.clone(), rearmed: false };
+        assert_eq!(
+            encode_envelope(DUE_FORMAT, &claim).unwrap().as_slice(),
+            br#"{"format":6,"value":{"node":"n","shard":"0011","rearmed":false}}"#,
+        );
+        assert_eq!(bucket.rank_key(&Pool::new("p")), "due/p/queue/0011");
     }
 
     #[tokio::test]

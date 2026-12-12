@@ -1932,7 +1932,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_disjoint_selection_has_independent_shard_horizons() {
+    async fn a_disjoint_selection_has_independent_range_horizons() {
         let left = range_id(b"a", Some(b"b"), 3);
         let gap = range_id(b"b", Some(b"c"), 3);
         let right = range_id(b"c", Some(b"d"), 4);

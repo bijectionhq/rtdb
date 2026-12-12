@@ -122,7 +122,7 @@ pub enum ControlFamily {
     /// Pool-scoped due time index projection stamped with `ReportPosition`.
     DueTimeIndex,
     /// Pool-scoped due shard topology.
-    DueShards,
+    DueBuckets,
     /// Pool-scoped due item execution / `Escalated` state (T34).
     DueItemState,
     /// Pool-scoped immutable row-deadline index pages (kept per binding Amendment 7).
@@ -192,7 +192,7 @@ impl ControlFamily {
         Self::MembershipSummary,
         Self::DueReport,
         Self::DueTimeIndex,
-        Self::DueShards,
+        Self::DueBuckets,
         Self::DueItemState,
         Self::RowDeadlinePages,
         Self::FiredRowDues,
@@ -258,7 +258,7 @@ impl ControlFamily {
             Self::MembershipSummary => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::Cas, OWNER, "membership-summary", 1),
             Self::DueReport => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "due-report", 1),
             Self::DueTimeIndex => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CreateThenDelete, OWNER, "due-time", 1),
-            Self::DueShards => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::Cas, OWNER, "due-shards", 1),
+            Self::DueBuckets => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::Cas, OWNER, "due-shards", 1),
             Self::DueItemState => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CasThenDelete, OWNER, "due-item", 1),
             Self::RowDeadlinePages => Self::create_only(CreateOnlyScope::Pool, WriteDiscipline::CreateThenDelete, "row-deadlines", 1),
             Self::FiredRowDues => RegisterFamily::new(ScopeKind::Pool, GrantClass::PoolMutable, WriteDiscipline::CreateThenDelete, OWNER, "row-due-fired", 1),
@@ -659,8 +659,8 @@ mod members;
 pub use due_reports::{ApplyReportOutcome, DueItemState, DueReportRecord};
 pub use members::{
     DatabaseLoadCounts, MemberAdvert, MemberChange, MemberLease, MemberPlacementLoad, MemberRecord, MemberRole,
-    MembershipDelta, MembershipSummaryRecord, MembershipViewShard, ReadPlacementLoad, WriterAppendCapacity,
-    WriterSubmitGrouping, MEMBERSHIP_VIEW_SHARDS, membership_view_shard,
+    MembershipDelta, MembershipSummaryRecord, MembershipViewBucket, ReadPlacementLoad, WriterAppendCapacity,
+    WriterSubmitGrouping, MEMBERSHIP_VIEW_BUCKETS, membership_view_bucket,
 };
 
 mod receipts;
@@ -727,7 +727,7 @@ impl ControlRecords {
     pub fn terminal_evidence(&self) -> Register<TerminalSealEvidenceRecord> { self.store.family(ControlFamily::TerminalSealEvidence.declaration()) }
     pub fn members(&self) -> Register<MemberRecord> { self.store.family(ControlFamily::Member.declaration()) }
     pub fn membership_log(&self) -> Register<MembershipDelta> { self.store.family(ControlFamily::MembershipLog.declaration()) }
-    pub fn membership_views(&self) -> Register<MembershipViewShard> { self.store.family(ControlFamily::MembershipView.declaration()) }
+    pub fn membership_views(&self) -> Register<MembershipViewBucket> { self.store.family(ControlFamily::MembershipView.declaration()) }
     pub fn membership_summaries(&self) -> Register<MembershipSummaryRecord> { self.store.family(ControlFamily::MembershipSummary.declaration()) }
     pub fn receipts(&self) -> Register<ReceiptRecord> { self.store.family(ControlFamily::Receipt.declaration()) }
     pub fn receipt_watermarks(&self) -> Register<i64> { self.store.family(ControlFamily::ReceiptWatermark.declaration()) }
@@ -1028,11 +1028,11 @@ impl ControlRecords {
     /// Writes checkpoint `version` as its shards, concurrently. A shard already present was written by another
     /// refresher from the same log, so it holds the same members.
     pub async fn write_membership_view(&self, pool: &Pool, version: u64, members: impl IntoIterator<Item = MemberAdvert>) -> Result<()> {
-        let mut shards: Vec<MembershipViewShard> = (0..MEMBERSHIP_VIEW_SHARDS)
-            .map(|shard| MembershipViewShard { version, shard, members: Vec::new() })
+        let mut shards: Vec<MembershipViewBucket> = (0..MEMBERSHIP_VIEW_BUCKETS)
+            .map(|shard| MembershipViewBucket { version, shard, members: Vec::new() })
             .collect();
         for advert in members {
-            shards[usize::from(membership_view_shard(&advert.node))].members.push(advert);
+            shards[usize::from(membership_view_bucket(&advert.node))].members.push(advert);
         }
         let views = self.membership_views();
         stream::iter(shards)
@@ -1056,7 +1056,7 @@ impl ControlRecords {
             return Ok(Some(Vec::new()));
         }
         let views = self.membership_views();
-        let shards: Vec<Option<Tagged<MembershipViewShard>>> = stream::iter(0..MEMBERSHIP_VIEW_SHARDS)
+        let shards: Vec<Option<Tagged<MembershipViewBucket>>> = stream::iter(0..MEMBERSHIP_VIEW_BUCKETS)
             .map(|shard| {
                 let views = &views;
                 async move { views.read(&self.membership_view_key(pool, version, shard)?).await }

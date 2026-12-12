@@ -5,7 +5,7 @@
 //!   joined, changed their advertisement, or left. Its key is the linearization point: two refreshers that race for a
 //!   version both try to create it, one wins, and the other folds the winner's entry before it diffs again.
 //! - A checkpoint (`ControlFamily::MembershipView`) is the advertised membership at one log version, split into
-//!   [`MEMBERSHIP_VIEW_SHARDS`] create-only shards by node; a reader fetches the shards concurrently.
+//!   [`MEMBERSHIP_VIEW_BUCKETS`] create-only shards by node; a reader fetches the shards concurrently.
 //! - The summary (`ControlFamily::MembershipSummary`) is the head: the log version it stands at, the newest checkpoint,
 //!   the retained log floor, the refresh deadline, and every live member's lease and load (the pool's headroom).
 //!   Leases change at every renewal, so they live here and never enter the log.
@@ -22,8 +22,8 @@ use rtdb_effects::WallClock;
 use rtdb_history::admission::{AdmittedSchemas, SchemaInventory};
 use rtdb_store::register::{Millis, NodeId, Pool, RegisterRead, Tagged};
 use crate::records::{
-    ControlRecords, MEMBERSHIP_VIEW_SHARDS, MemberAdvert, MemberChange, MemberRecord, MembershipDelta,
-    MembershipSummaryRecord, membership_view_shard,
+    ControlRecords, MEMBERSHIP_VIEW_BUCKETS, MemberAdvert, MemberChange, MemberRecord, MembershipDelta,
+    MembershipSummaryRecord, membership_view_bucket,
 };
 use crate::registers::Registers;
 use crate::registers::ring_position;
@@ -74,19 +74,19 @@ struct Adverts {
 
 impl Adverts {
     fn empty() -> Self {
-        Self { shards: (0..MEMBERSHIP_VIEW_SHARDS).map(|_| Arc::default()).collect() }
+        Self { shards: (0..MEMBERSHIP_VIEW_BUCKETS).map(|_| Arc::default()).collect() }
     }
 
     fn of(adverts: impl IntoIterator<Item = MemberAdvert>) -> Self {
-        let mut shards = vec![BTreeMap::new(); usize::from(MEMBERSHIP_VIEW_SHARDS)];
+        let mut shards = vec![BTreeMap::new(); usize::from(MEMBERSHIP_VIEW_BUCKETS)];
         for advert in adverts {
-            shards[usize::from(membership_view_shard(&advert.node))].insert(advert.node.clone(), advert);
+            shards[usize::from(membership_view_bucket(&advert.node))].insert(advert.node.clone(), advert);
         }
         Self { shards: shards.into_iter().map(Arc::new).collect() }
     }
 
     fn get(&self, node: &NodeId) -> Option<&MemberAdvert> {
-        self.shards[usize::from(membership_view_shard(node))].get(node)
+        self.shards[usize::from(membership_view_bucket(node))].get(node)
     }
 
     fn iter(&self) -> impl Iterator<Item = &MemberAdvert> {
@@ -96,7 +96,7 @@ impl Adverts {
     fn applied(&self, delta: &MembershipDelta) -> Self {
         let mut next = self.clone();
         for change in &delta.changes {
-            let shard = Arc::make_mut(&mut next.shards[usize::from(membership_view_shard(change.node()))]);
+            let shard = Arc::make_mut(&mut next.shards[usize::from(membership_view_bucket(change.node()))]);
             match change {
                 MemberChange::Advertised(advert) => { shard.insert(advert.node.clone(), advert.clone()); }
                 MemberChange::Withdrawn(node) => { shard.remove(node); }

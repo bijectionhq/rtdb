@@ -562,7 +562,7 @@ async fn a_register_disposal_the_control_process_routes_to_another_owner_is_re_r
     let before = crate::wall_millis(rtdb_effects::system::wall().as_ref());
     let rerouted = fired_once(&registers, &runner, &marker).await;
     assert_eq!(exec.disposals.lock().len(), 1);
-    assert!(rerouted.at >= before + millis(SHARD_REVIEW_EVERY));
+    assert!(rerouted.at >= before + millis(BUCKET_REVIEW_EVERY));
     assert!(rerouted.at < before + millis(DueRunnerConfig::default().escalation_ceiling), "re-routed after a shard review, not backed off");
     assert_eq!(counted(&runner), 0);
     assert_eq!(registers.timers().invitation(&rerouted).await.unwrap(), crate::due_queue::Invitation::Armed { claim: None });
@@ -648,7 +648,7 @@ async fn a_tenure_that_loses_its_shard_mid_batch_fires_nothing_more_from_it() {
 
     let gate = exec.gate.acquire().await.unwrap();
     let (_review_ranges, review_range) = watch::channel(RangeRevisions::new());
-    let tenure = tokio::spawn(Arc::clone(&runner).run_shard(first.prefix(), false, CancellationToken::new(), review_range));
+    let tenure = tokio::spawn(Arc::clone(&runner).run_bucket(first.prefix(), false, CancellationToken::new(), review_range));
     tokio::time::timeout(Duration::from_secs(5), async {
         while exec.purposes.lock().is_empty() { tokio::time::sleep(Duration::from_millis(5)).await; }
     }).await.expect("the batch's first item fires");

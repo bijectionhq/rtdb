@@ -299,19 +299,19 @@ pub struct MembershipDelta {
 }
 
 /// Number of shards a membership checkpoint is split into; a member's shard is fixed by its node id.
-pub const MEMBERSHIP_VIEW_SHARDS: u16 = 16;
+pub const MEMBERSHIP_VIEW_BUCKETS: u16 = 16;
 
 /// The checkpoint shard a member's advertisement belongs to.
-pub fn membership_view_shard(node: &NodeId) -> u16 {
+pub fn membership_view_bucket(node: &NodeId) -> u16 {
     let digest = Sha256::digest(node.as_str().as_bytes());
-    u16::from(digest[0]) % MEMBERSHIP_VIEW_SHARDS
+    u16::from(digest[0]) % MEMBERSHIP_VIEW_BUCKETS
 }
 
 /// One shard of a pool's advertised membership at log version `version` (`ControlFamily::MembershipView`).
-/// A checkpoint is every shard `0..MEMBERSHIP_VIEW_SHARDS` at one version; each is created once and never changes.
+/// A checkpoint is every shard `0..MEMBERSHIP_VIEW_BUCKETS` at one version; each is created once and never changes.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct MembershipViewShard {
+pub struct MembershipViewBucket {
     pub version: u64,
     pub shard: u16,
     pub members: Vec<MemberAdvert>,

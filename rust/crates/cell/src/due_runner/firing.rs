@@ -156,7 +156,7 @@ impl DueRunner {
                 timers.retime_fire(&claim.work, now, now.saturating_add(millis(ceiling)), Attempt::Wait).await?;
             }
             FireOutcome::Rerouted => {
-                timers.retime_fire(&claim.work, now, now.saturating_add(millis(SHARD_REVIEW_EVERY)), Attempt::Wait).await?;
+                timers.retime_fire(&claim.work, now, now.saturating_add(millis(BUCKET_REVIEW_EVERY)), Attempt::Wait).await?;
             }
             FireOutcome::Failed { error } => {
                 let attempts = u32::from(claim.failures) + 1;

@@ -576,7 +576,7 @@ async fn register_disposal_refuses_a_node_that_does_not_hold_the_claim_from_a_sh
     not_owner(registers.fire_register_disposal(&cell, &as_stranger, &owns, &Dropped, 0, &key).await);
     let moved = OwnerOf { node: stranger.clone(), rank_key: claimed_from.rank_key(&pool) };
     not_owner(registers.fire_register_disposal(&cell, &as_owner, &moved, &Dropped, 0, &key).await);
-    let elsewhere = crate::due_queue::DueShard::roots().into_iter().find(|shard| *shard != claimed_from).unwrap();
+    let elsewhere = crate::due_queue::DueBucket::roots().into_iter().find(|shard| *shard != claimed_from).unwrap();
     let other_shard = OwnerOf { node: owner.clone(), rank_key: elsewhere.rank_key(&pool) };
     not_owner(registers.fire_register_disposal(&cell, &as_owner, &other_shard, &Dropped, 0, &key).await);
     assert!(records.named(&cell, db).await.unwrap().is_some(), "a refused request disposes nothing");

@@ -26,7 +26,7 @@ pub fn ring_position(key: &str) -> String {
 #[derive(Clone)]
 pub struct Registers {
     shared: SharedRegisters,
-    timer_maps: Arc<crate::due_queue::ShardMaps>,
+    timer_maps: Arc<crate::due_queue::DueBucketMaps>,
     timer_notices: Arc<crate::due_runner::LocalTimerNotices>,
     route_appender: Option<Arc<crate::records::RouteAppends>>,
 }
