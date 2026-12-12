@@ -29,7 +29,7 @@ use rustls_pki_types::CertificateDer;
 use tokio::{io::{AsyncRead, AsyncWrite, ReadBuf}, sync::OwnedSemaphorePermit};
 
 pub use memory::MemoryNetwork;
-pub use tcp::TcpNetwork;
+pub use tcp::{MemberNetwork, TcpNetwork};
 pub use tls::{Acceptance, Hello, HelloPolicy};
 
 /// Address of a listener or dial target on a [`Network`].
@@ -40,6 +40,14 @@ pub enum NetAddress {
 }
 
 impl NetAddress {
+    /// Validates a concrete member endpoint before binding, dialing or admitting it.
+    pub fn require_member_family(&self) -> Result<()> {
+        match self {
+            Self::Tcp(addr) => require_member_ip(addr.ip()),
+            Self::Memory(_) => Ok(()),
+        }
+    }
+
     pub fn memory(name: impl Into<String>) -> Self {
         Self::Memory(name.into())
     }
@@ -61,6 +69,14 @@ impl NetAddress {
             Self::Tcp(_) => None,
         }
     }
+}
+
+/// IPv4-mapped IPv6 addresses use IPv4 on the wire and are also refused.
+pub fn require_member_ip(ip: std::net::IpAddr) -> Result<()> {
+    if ip.to_canonical().is_ipv4() {
+        return Err(Anomaly::from_code(errors::MEMBER_IPV4, format!("Cell member networking requires IPv6: {ip}")));
+    }
+    Ok(())
 }
 
 impl From<SocketAddr> for NetAddress {
@@ -266,10 +282,11 @@ impl<N: Network + ?Sized> Network for Arc<N> {
     }
 }
 
-/// Resolve and try an advertised endpoint within one budget. Callers that admit a
-/// destination by IP must use `resolve` and `dial` separately.
+/// Resolve and try an advertised Cell member endpoint within one budget.
+/// Every returned address must be in the member address family.
 pub async fn dial_name(network: &dyn Network, address: &str, within: Duration) -> Result<NetStream> {
-    if let Ok(addr) = address.parse() {
+    if let Ok(addr) = address.parse::<NetAddress>() {
+        addr.require_member_family()?;
         return network.dial(&addr, within).await;
     }
 
@@ -280,6 +297,9 @@ pub async fn dial_name(network: &dyn Network, address: &str, within: Duration) -
     let clock = network.monotonic();
     let deadline = clock.now().saturating_add(within);
     let addrs = network.resolve(host, port, within).await?;
+    for addr in &addrs {
+        addr.require_member_family()?;
+    }
     let mut last_error = Anomaly::from_code(errors::DIAL_FAILED, format!("No reachable address for {address}"));
     for addr in addrs {
         let remaining = deadline - clock.now();

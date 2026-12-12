@@ -105,7 +105,7 @@ pub(crate) async fn start_worker(sections: WorkerSections, providers: WorkerProv
         MembershipConfig::new(member_ttl, Duration::from_secs(5))?,
         ControlRecords::new(store),
         Arc::new(StatelessDrain),
-    ));
+    )?);
     {
         let cancellation = cancellation.clone();
         driver.spawn(async move {

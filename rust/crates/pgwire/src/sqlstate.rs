@@ -29,6 +29,7 @@ pub const fn sqlstate(kind: &Kind) -> SqlState {
             | IncorrectKind::InvalidReservationDescriptor
             | IncorrectKind::UnitIdTooShort
             | IncorrectKind::SliceCoordinateMalformed | IncorrectKind::TenancyClaimOutside
+            | IncorrectKind::MemberIpv4
             | IncorrectKind::InvalidPredicate
             | IncorrectKind::InvalidReadWitness
             | IncorrectKind::ErasedAggregateField
@@ -257,7 +258,7 @@ mod tests {
 
     #[test]
     fn decision_leaves_render_as_their_family_rendered_before_the_leaf() {
-        for leaf in [IncorrectKind::InvalidPredicate, IncorrectKind::PinConflict, IncorrectKind::OutOfWindow] {
+        for leaf in [IncorrectKind::InvalidPredicate, IncorrectKind::PinConflict, IncorrectKind::OutOfWindow, IncorrectKind::MemberIpv4] {
             assert_eq!(sqlstate(&Kind::Incorrect(leaf)), sqlstate(&Kind::Incorrect(IncorrectKind::Invalid)));
         }
         for limit in [LimitKind::RowDeadlines] {

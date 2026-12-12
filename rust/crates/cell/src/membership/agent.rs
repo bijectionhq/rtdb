@@ -145,8 +145,9 @@ impl MembershipAgent {
         config: MembershipConfig,
         records: ControlRecords,
         drain: Arc<dyn DisplacedDrain>,
-    ) -> Self {
-        Self {
+    ) -> Result<Self> {
+        role.require_member_family()?;
+        Ok(Self {
             wall,
             pool,
             node,
@@ -160,7 +161,7 @@ impl MembershipAgent {
             records,
             drain,
             state: Mutex::new(PresenceState::Starting),
-        }
+        })
     }
 
     pub(crate) fn with_append_capacity(mut self, capacity: Option<Arc<AppendCapacity>>) -> Self {
@@ -177,9 +178,14 @@ impl MembershipAgent {
 
     pub fn state(&self) -> PresenceState { self.state.lock().clone() }
 
-    /// Updates mutable role fields (e.g. draining) for the next conditional rewrite.
-    pub fn update_role(&self, f: impl FnOnce(&mut MemberRole)) {
-        f(&mut self.role.lock());
+    /// Updates the serving state for the next conditional rewrite.
+    pub fn set_draining(&self, value: bool) {
+        match &mut *self.role.lock() {
+            MemberRole::Node { draining, .. }
+            | MemberRole::Worker { draining, .. }
+            | MemberRole::Follower { draining, .. } => *draining = value,
+            MemberRole::Control { .. } => {}
+        }
     }
 
     /// Sets the admission load the next conditional rewrite advertises.
@@ -435,7 +441,7 @@ mod tests {
         let cfg = MembershipConfig::new(Duration::from_secs(15), Duration::from_secs(5)).unwrap();
         let role = MemberRole::Node {
             writer_key: [7; 32],
-            addr: "10.0.0.1:1".into(),
+            addr: "[fd00::1]:1".into(),
             peer_cache: None,
             cache: None,
             schemas: Default::default(),
@@ -450,7 +456,7 @@ mod tests {
             cfg,
             records.clone(),
             drain.clone(),
-        ));
+        ).unwrap());
 
         // Initial conditional claim succeeds.
         assert!(matches!(agent.renew_once().await, PresenceState::Active { .. }));
@@ -479,7 +485,7 @@ mod tests {
             node: stale_node.clone(),
             instance: uuid::Uuid::from_u128(1),
             zone: "z1".into(),
-            role: MemberRole::Control { addr: "10.0.0.9:1".into() },
+            role: MemberRole::Control { addr: "[fd00::9]:1".into() },
             expires_at_millis: 1,
             utilization: 0.0,
             writer_append_capacity: None,
@@ -493,11 +499,11 @@ mod tests {
             pool.clone(),
             NodeId::new("live-node"),
             "z1".into(),
-            MemberRole::Control { addr: "10.0.0.2:1".into() },
+            MemberRole::Control { addr: "[fd00::2]:1".into() },
             cfg,
             records.clone(),
             Arc::new(StatelessDrain),
-        );
+        ).unwrap();
         agent.renew_once().await;
         assert_eq!(agent.expire_stale_members().await.unwrap(), 1);
         assert!(records.members().read(&stale_key).await.unwrap().is_none());
@@ -508,7 +514,7 @@ mod tests {
             zone: "z1".into(),
             role: MemberRole::Node {
                 writer_key: [3; 32],
-                addr: "10.0.0.3:1".into(),
+                addr: "[fd00::3]:1".into(),
                 peer_cache: None,
                 cache: None,
                 schemas: Default::default(),
@@ -537,7 +543,7 @@ mod tests {
         let cfg = MembershipConfig::new(Duration::from_secs(15), Duration::from_secs(5)).unwrap();
         let role = MemberRole::Node {
             writer_key: [9; 32],
-            addr: "10.0.0.5:1".into(),
+            addr: "[fd00::5]:1".into(),
             peer_cache: None,
             cache: None,
             schemas: Default::default(),
@@ -552,7 +558,7 @@ mod tests {
             cfg,
             records.clone(),
             drain.clone(),
-        ));
+        ).unwrap());
 
         // Initial registration succeeds.
         assert!(matches!(agent.renew_once().await, PresenceState::Active { .. }));
@@ -675,7 +681,7 @@ mod tests {
         let cfg = MembershipConfig::new(Duration::from_secs(15), Duration::from_secs(5)).unwrap();
         let role = MemberRole::Node {
             writer_key: [11; 32],
-            addr: "10.0.0.8:1".into(),
+            addr: "[fd00::8]:1".into(),
             peer_cache: None,
             cache: None,
             schemas: Default::default(),
@@ -690,7 +696,7 @@ mod tests {
             cfg,
             records.clone(),
             drain.clone(),
-        ));
+        ).unwrap());
 
         let PresenceState::Active { tag: first_tag, .. } = agent.renew_once().await else {
             panic!("initial renewal must activate");

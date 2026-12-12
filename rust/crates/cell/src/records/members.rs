@@ -43,6 +43,21 @@ pub enum MemberRole {
     },
 }
 
+impl MemberRole {
+    pub(crate) fn require_member_family(&self) -> Result<()> {
+        let (addr, peer_cache) = match self {
+            Self::Node { addr, peer_cache, .. } | Self::Worker { addr, peer_cache, .. } => (addr, peer_cache.as_ref()),
+            Self::Control { addr } | Self::Follower { addr, .. } => (addr, None),
+        };
+        for endpoint in std::iter::once(addr).chain(peer_cache) {
+            if let Ok(address) = endpoint.parse::<std::net::SocketAddr>() {
+                rtdb_net::require_member_ip(address.ip())?;
+            }
+        }
+        Ok(())
+    }
+}
+
 /// Self-owned member record keyed at `member/<node>` (`ControlFamily::Member`, no `alias/`).
 ///
 /// `node`, `instance`, `zone` and `role` are what the member advertises, and change rarely; `expires_at_millis` and

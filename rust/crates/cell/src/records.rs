@@ -1094,19 +1094,22 @@ impl ControlRecords {
     /// Direct single-key read of a member record at `member/<node>` (no `alias/` indirection).
     pub async fn read_member(&self, pool: &Pool, node: &NodeId) -> Result<Option<MemberRecord>> {
         let key = self.member_key(pool, node)?;
-        Ok(self.members().read(&key).await?.map(|tagged| tagged.value))
+        let member = self.members().read(&key).await?.map(|tagged| tagged.value);
+        if let Some(record) = &member {
+            record.role.require_member_family()?;
+        }
+        Ok(member)
     }
 
     /// Whether `peer` is a current node of `pool`: its certificate names `pool`, and an unexpired
     /// member record advertises its writer key.
-    pub async fn admits_pool_node(&self, pool: &Pool, now_millis: Millis, peer: &rtdb_identity::Certified) -> bool {
+    pub async fn admits_pool_node(&self, pool: &Pool, now_millis: Millis, peer: &rtdb_identity::Certified) -> Result<bool> {
         if peer.scope.pool() != pool.as_str() {
-            return false;
+            return Ok(false);
         }
         let node = NodeId::new(peer.node.to_string());
-        self.read_member(pool, &node).await.is_ok_and(|member| {
-            member.is_some_and(|record| record.writer_key() == Some(peer.key) && record.expires_at_millis > now_millis)
-        })
+        let member = self.read_member(pool, &node).await?;
+        Ok(member.is_some_and(|record| record.writer_key() == Some(peer.key) && record.expires_at_millis > now_millis))
     }
 
     /// Lists and reads all member records advertised in `pool`, in no particular order.
@@ -1127,7 +1130,10 @@ impl ControlRecords {
             .buffer_unordered(MEMBER_READS)
             .try_collect()
             .await?;
-        Ok(reads.into_iter().flatten().map(|tagged| tagged.value).collect())
+        reads.into_iter().flatten().map(|tagged| {
+            tagged.value.role.require_member_family()?;
+            Ok(tagged.value)
+        }).collect()
     }
 
     /// Resolves a live pool node by writer key digest from the pool's `member/<node>` records, for a caller whose

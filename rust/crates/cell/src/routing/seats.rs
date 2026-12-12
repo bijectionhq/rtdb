@@ -141,7 +141,7 @@ mod tests {
             let node = NodeId::new(node);
             let member = MemberRecord {
                 node: node.clone(), instance: Uuid::from_u128(index as u128 + 1), zone: "zone".to_owned(),
-                role: MemberRole::Node { writer_key: [index as u8; 32], addr: format!("127.0.0.1:800{index}"),
+                role: MemberRole::Node { writer_key: [index as u8; 32], addr: format!("[::1]:800{index}"),
                     cache: None, peer_cache: None, schemas: Default::default(), draining: false },
                 expires_at_millis: i64::MAX, utilization: 0.0, writer_append_capacity: None, placement_load: None,
             };

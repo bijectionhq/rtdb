@@ -439,6 +439,22 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_member_network_refuses_ipv4_before_binding_or_dialing() {
+        let network = crate::MemberNetwork::new(rtdb_effects::system::monotonic());
+        for endpoint in ["127.0.0.1:0", "[::ffff:127.0.0.1]:0"] {
+            let address = endpoint.parse::<NetAddress>().unwrap();
+            let code = crate::errors::MEMBER_IPV4;
+            assert_eq!(network.bind(address.clone()).await.err().unwrap().code, code);
+            assert_eq!(network.dial(&address, WITHIN).await.err().unwrap().code, code);
+            assert_eq!(crate::dial_name(&network, endpoint, WITHIN).await.err().unwrap().code, code);
+        }
+        assert_eq!(
+            network.resolve("127.0.0.1", 5432, WITHIN).await.unwrap_err().code,
+            crate::errors::MEMBER_IPV4,
+        );
+    }
+
+    #[tokio::test]
     async fn an_rsa_peer_is_usable_without_deriving_a_connection_proof() {
         let key = KeyPair::generate_for(&rcgen::PKCS_RSA_SHA256).unwrap();
         let cert = CertificateParams::new(vec!["rsa.test".into()]).unwrap().self_signed(&key).unwrap();

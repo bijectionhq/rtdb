@@ -244,9 +244,7 @@ impl Config {
     pub fn decode_with_environment(text: &str, environment: &Environment) -> Result<Self> {
         let mut config: Self = serde_yaml::from_str(text).map_err(|error| invalid(format!("Invalid configuration: {error}")))?;
         config.deployment.validate()?;
-        if matches!(config.deployment, Deployment::Local(_)) {
-            config.process.require_loopback()?;
-        }
+        config.process.validate_network(matches!(config.deployment, Deployment::Local(_)))?;
         match &mut config.process {
             Process::Node(node) => resolve_engine_secrets(&mut node.engine, environment)?,
             Process::Worker(worker) => resolve_engine_secrets(&mut worker.engine, environment)?,
@@ -272,17 +270,27 @@ impl Config {
 }
 
 impl Process {
-    /// A local cell's processes listen on loopback only, and advertise no other host.
-    fn require_loopback(&self) -> Result<()> {
-        let (listen, advertise_host) = match self {
-            Self::Node(node) => (node.peer, &node.advertise_host),
-            Self::Worker(worker) => (worker.listen, &worker.advertise_host),
-            Self::Follower(follower) => (follower.peer, &follower.advertise_host),
-            Self::Control(control) => (control.listen, &control.advertise_host),
-            Self::Ingress(ingress) => (ingress.listen, &None),
+    fn validate_network(&self, local: bool) -> Result<()> {
+        let (listen, flight, advertise_host) = match self {
+            Self::Node(node) => (node.peer, None, node.advertise_host.as_deref()),
+            Self::Worker(worker) => (worker.listen, None, worker.advertise_host.as_deref()),
+            Self::Follower(follower) => (follower.peer, None, follower.advertise_host.as_deref()),
+            Self::Control(control) => (control.listen, None, control.advertise_host.as_deref()),
+            Self::Ingress(ingress) => (ingress.listen, ingress.flight_listen, None),
         };
-        if !listen.ip().is_loopback() || advertise_host.is_some() {
-            return Err(invalid("A local cell's processes listen on loopback addresses and advertise no host"));
+        for addr in std::iter::once(listen).chain(flight) {
+            rtdb_net::require_member_ip(addr.ip())?;
+            if local && !addr.ip().is_loopback() {
+                return Err(invalid("A local cell's processes listen on IPv6 loopback addresses"));
+            }
+        }
+        if let Some(host) = advertise_host {
+            if let Ok(ip) = host.parse() {
+                rtdb_net::require_member_ip(ip)?;
+            }
+            if local {
+                return Err(invalid("A local cell's processes advertise their IPv6 loopback address"));
+            }
         }
         Ok(())
     }

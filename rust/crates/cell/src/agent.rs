@@ -114,7 +114,7 @@ impl NodePresence {
         registers: Registers, domain: Domain, writer: KeyDigest, addr: String, options: &AgentOptions,
         append_capacity: Option<Arc<AppendCapacity>>,
         read_placement: Option<Arc<crate::membership::agent::ObserveReadPlacement>>,
-    ) -> Self {
+    ) -> Result<Self> {
         let rank_id = options.cache.clone().unwrap_or_else(|| node.as_str().to_owned());
         let ttl = options.member_ttl.max(Duration::from_millis(100));
         let config = MembershipConfig::new(ttl, DISPLACED_PARK_DEADLINE).expect("non-zero membership config");
@@ -137,8 +137,8 @@ impl NodePresence {
             config,
             registers.control_records(),
             Arc::clone(&drain) as Arc<dyn DisplacedDrain>,
-        ).with_append_capacity(append_capacity).with_read_placement(read_placement));
-        Self { wall, pool, node, rank_id, membership, registers, domain, agent, drain, ttl, draining }
+        )?.with_append_capacity(append_capacity).with_read_placement(read_placement));
+        Ok(Self { wall, pool, node, rank_id, membership, registers, domain, agent, drain, ttl, draining })
     }
 
     pub(super) fn bind_residency(&self, residency: Weak<Residency>) {
@@ -149,7 +149,7 @@ impl NodePresence {
 
     /// Whether `peer` is a current node of this pool: its certificate names this pool, and an unexpired member record
     /// advertises its writer key.
-    pub(super) async fn admits_pool_node(&self, peer: &rtdb_identity::Certified) -> bool {
+    pub(super) async fn admits_pool_node(&self, peer: &rtdb_identity::Certified) -> Result<bool> {
         let now = crate::wall_millis(self.wall.as_ref());
         self.registers.control_records().admits_pool_node(&self.pool, now, peer).await
     }
@@ -163,12 +163,7 @@ impl NodePresence {
     fn heartbeat(&self) -> Duration { (self.ttl / 3).max(Duration::from_millis(100)) }
 
     fn sync_role(&self, utilization: f64) {
-        let draining = self.is_draining();
-        self.agent.update_role(|role| {
-            if let MemberRole::Node { draining: d, .. } = role {
-                *d = draining;
-            }
-        });
+        self.agent.set_draining(self.is_draining());
         self.agent.update_utilization(utilization);
     }
 
@@ -400,7 +395,7 @@ impl Agent {
         let presence = Arc::new(NodePresence::new(
             Arc::clone(&wall), pool.clone(), member, membership, registers.clone(), domain, writer_key, addr, &options,
             log.append_capacity().cloned(), read_placement,
-        ));
+        )?);
         // The agent's `Admission` bounds the node's residency (memory, opens, writes in flight); the tenancy
         // registry adds none of its own.
         let tenancies = Arc::new(crate::residency::Residency::new(usize::MAX, usize::MAX));
@@ -481,7 +476,7 @@ impl Agent {
     pub fn acts(&self) -> &Arc<LifecycleActs> { self.residency.acts() }
     /// The node's writer-bound head authority: what this node writes, and its pool's logs and records.
     pub fn seats(&self) -> &Arc<Seats> { self.residency.seats() }
-    pub async fn admits_pool_node(&self, peer: &rtdb_identity::Certified) -> bool { self.presence.admits_pool_node(peer).await }
+    pub async fn admits_pool_node(&self, peer: &rtdb_identity::Certified) -> Result<bool> { self.presence.admits_pool_node(peer).await }
     pub fn residency(&self) -> &Residency { &self.residency }
     pub fn mover(&self) -> &Mover { &self.mover }
     pub fn due_runner(&self) -> &Arc<DueRunner> { &self.due_runner }
@@ -572,7 +567,7 @@ mod tests {
             rtdb_effects::system::wall(), Pool::new("p"), MemberNode::new("n"), Arc::default(),
             registers.clone(), Domain::new("d"),
             [1; 32], "localhost:1".into(), &options, None, None,
-        );
+        ).unwrap();
         assert!(matches!(presence.publish(0.5).await.unwrap(), PresenceState::Active { .. }));
         let before = registers.control_records().read_member(&Pool::new("p"), presence.node()).await.unwrap().unwrap();
         assert_eq!(before.utilization(), 0.5);

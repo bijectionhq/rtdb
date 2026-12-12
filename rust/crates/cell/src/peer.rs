@@ -88,12 +88,14 @@ pub fn own_cell(scope: &PoolAddress) -> rtdb_store::register::Cell {
 }
 
 pub fn advertised(bound: &NetAddress, host: Option<&str>) -> Result<String> {
+    bound.require_member_family()?;
     let NetAddress::Tcp(bound) = bound else { return Ok(bound.to_string()) };
     let invalid = || Anomaly::from_code(crate::errors::ADVERTISE, "A wildcard listener needs a routable advertised IP or DNS name");
     match host {
         None if !bound.ip().is_unspecified() => Ok(bound.to_string()),
         Some(host) => {
             if let Ok(address) = host.parse::<std::net::IpAddr>() {
+                rtdb_net::require_member_ip(address)?;
                 if address.is_unspecified() { return Err(invalid()); }
                 return Ok(SocketAddr::new(address, bound.port()).to_string());
             }
@@ -246,6 +248,7 @@ pub async fn read_frame<T: for<'de> Deserialize<'de>>(stream: &mut (impl AsyncRe
 pub fn admit_tls_peer(
     stream: NetStream, trust: &Trust, wall: Arc<dyn WallClock>, usage: Usage,
 ) -> Result<(NetStream, Certified)> {
+    stream.peer_addr().require_member_family()?;
     let chain = stream.peer_chain().ok_or_else(unauthenticated)?;
     let now = wall.now().to_system_time().ok_or_else(unauthenticated)?;
     let peer = trust.verify(chain, now, usage)?;
@@ -805,9 +808,14 @@ mod tests {
 
     #[test]
     fn wildcard_listeners_advertise_a_reachable_address_and_bound_port() {
-        let bound: NetAddress = "0.0.0.0:5432".parse().unwrap();
+        let bound: NetAddress = "[::]:5432".parse().unwrap();
         assert!(advertised(&bound, None).is_err());
-        assert!(advertised(&bound, Some("0.0.0.0")).is_err());
+        assert!(advertised(&bound, Some("::")).is_err());
+        for host in ["10.0.0.7", "::ffff:10.0.0.7"] {
+            assert_eq!(advertised(&bound, Some(host)).unwrap_err().code, rtdb_net::errors::MEMBER_IPV4);
+        }
+        let ipv4 = "10.0.0.7:5432".parse().unwrap();
+        assert_eq!(advertised(&ipv4, None).unwrap_err().code, rtdb_net::errors::MEMBER_IPV4);
         assert_eq!(advertised(&bound, Some("keeper.cell.internal")).unwrap(), "keeper.cell.internal:5432");
         assert_eq!(advertised(&bound, Some("fd00::7")).unwrap(), "[fd00::7]:5432");
     }

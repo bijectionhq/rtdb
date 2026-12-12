@@ -115,7 +115,7 @@ impl Splice {
         let _connection = self.admit_pool(&pool)
             .ok_or_else(|| Anomaly::overloaded(rtdb_value::error::Overload::Connections, "This pool has reached its connection limit"))?;
         let candidates = self.router.pool_candidates(&pool, &client.peer_addr().to_string());
-        let Some((mut node, first)) = self.offer(&candidates, &hello).await else {
+        let Some((mut node, first)) = self.offer(&candidates, &hello).await? else {
             return Err(Anomaly::from_code(crate::errors::NO_NODE, format!("No node serves pool {pool} now")));
         };
         client.write_all(&first).await.map_err(io)?;
@@ -123,29 +123,31 @@ impl Splice {
         Ok(())
     }
 
-    async fn offer(&self, candidates: &[String], hello: &[u8]) -> Option<(NetStream, Vec<u8>)> {
+    async fn offer(&self, candidates: &[String], hello: &[u8]) -> Result<Option<(NetStream, Vec<u8>)>> {
         for addr in candidates.iter().take(self.options.k) {
             let Some(addr) = client_address(addr, self.options.node_client_port) else { continue };
-            if let Some(answered) = self.offer_to(&addr, hello).await {
-                return Some(answered);
+            match self.offer_to(&addr, hello).await {
+                Ok(Some(answered)) => return Ok(Some(answered)),
+                Err(error) if error.is(&rtdb_net::errors::MEMBER_IPV4.kind) => return Err(error),
+                Ok(None) | Err(_) => {}
             }
         }
-        None
+        Ok(None)
     }
 
     /// Sends the client's first flight to `addr` and waits for the node's first bytes. Closing first is a refusal.
-    async fn offer_to(&self, addr: &str, hello: &[u8]) -> Option<(NetStream, Vec<u8>)> {
+    async fn offer_to(&self, addr: &str, hello: &[u8]) -> Result<Option<(NetStream, Vec<u8>)>> {
         let attempt = async {
-            let mut node = dial_name(self.network.as_ref(), addr, self.options.node_within).await.ok()?;
-            node.write_all(hello).await.ok()?;
+            let mut node = dial_name(self.network.as_ref(), addr, self.options.node_within).await?;
+            node.write_all(hello).await.map_err(io)?;
             let mut first = vec![0; 1 << 14];
-            let read = node.read(&mut first).await.ok()?;
-            (read > 0).then(|| {
+            let read = node.read(&mut first).await.map_err(io)?;
+            Ok((read > 0).then(|| {
                 first.truncate(read);
                 (node, first)
-            })
+            }))
         };
-        timeout(self.network.monotonic().as_ref(), self.options.node_within, attempt).await.flatten()
+        timeout(self.network.monotonic().as_ref(), self.options.node_within, attempt).await.unwrap_or(Ok(None))
     }
 
     fn admit_pool(self: &Arc<Self>, name: &str) -> Option<PoolConnection> {

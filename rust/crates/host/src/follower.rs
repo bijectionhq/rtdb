@@ -44,11 +44,7 @@ pub(crate) const FOLLOWER_DRAIN_WITHIN: Duration = Duration::from_secs(20);
 /// by [`FOLLOWER_DRAIN_WITHIN`]; its member record is withdrawn when its membership agent stops.
 pub(crate) async fn drain(relays: &FollowerRelays, member: &MembershipAgent) {
     relays.close();
-    member.update_role(|role| {
-        if let MemberRole::Follower { draining, .. } = role {
-            *draining = true;
-        }
-    });
+    member.set_draining(true);
     let _ = member.renew_once().await;
     relays.drained().await;
 }
@@ -111,7 +107,7 @@ struct MemberNodes {
 
 #[async_trait::async_trait]
 impl PoolNodes for MemberNodes {
-    async fn admits_pool_node(&self, peer: &Certified) -> bool {
+    async fn admits_pool_node(&self, peer: &Certified) -> Result<bool> {
         let now = self.wall.now().as_millis().max(0);
         self.records.admits_pool_node(&self.pool, now, peer).await
     }
@@ -231,7 +227,7 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
         MembershipConfig::new(member_ttl, MEMBER_DISPLACED_PARK)?,
         ControlRecords::new(store),
         Arc::new(StatelessDrain),
-    ));
+    )?);
     let relays = FollowerRelays::new();
     {
         let (relays, member) = (Arc::clone(&relays), Arc::clone(&member));
@@ -322,11 +318,11 @@ mod tests {
             pool.clone(),
             node.clone(),
             "z1".into(),
-            MemberRole::Follower { addr: "10.0.0.7:3001".into(), cache: None, schemas: Default::default(), draining: false },
+            MemberRole::Follower { addr: "[fd00::7]:3001".into(), cache: None, schemas: Default::default(), draining: false },
             MembershipConfig::new(Duration::from_secs(15), MEMBER_DISPLACED_PARK).unwrap(),
             records.clone(),
             Arc::new(StatelessDrain),
-        );
+        ).unwrap();
         member.renew_once().await;
         let now = rtdb_effects::system::wall().now().as_millis();
         assert!(records.read_member(&pool, &node).await.unwrap().unwrap().is_follower(now, None));

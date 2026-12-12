@@ -613,6 +613,10 @@ Each member account retains its private VPC, IPv6-enabled attachment to its own 
 Every member pool binds that network and its account-local ECS cluster in the cell region.
 RTDB's AWS listeners use IPv6-only wildcard sockets for nodes, workers, followers, control and ingress.
 Advertised RTDB task addresses use the private subnet's IPv6 assignment.
+Member endpoints, including peer-cache endpoints, must use native IPv6.
+Publication and membership reads refuse IPv4 literals and IPv4-mapped IPv6 with the typed `MemberIpv4` error.
+Member DNS lookups refuse a result containing an IPv4 address before dialing any address.
+Incoming peer TLS checks the address family before admitting the certificate.
 The cell root passes private dual-stack subnets in the serving VPC to Logkeeper, one per keeper zone.
 Each hosted keeper listens on `[::]:5448` and publishes its IPv4 and IPv6 endpoints in the same signed hint.
 AWS requires dual-stack subnets for the IPv6-capable NLB.

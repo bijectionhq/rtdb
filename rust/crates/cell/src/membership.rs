@@ -234,6 +234,9 @@ impl PoolView {
         let records: Vec<MemberRecord> = summary.leases.iter()
             .filter_map(|lease| adverts.get(&lease.node).map(|advert| MemberRecord::joined(advert, lease)))
             .collect();
+        for record in &records {
+            record.role.require_member_family()?;
+        }
         let mut cache_zones = BTreeMap::<String, CachePeers>::new();
         for record in &records {
             if record.draining() { continue; }
@@ -829,7 +832,7 @@ mod tests {
             zone: "a".into(),
             role: MemberRole::Node {
                 writer_key: [0xaa; 32],
-                addr: "127.0.0.1:0".into(),
+                addr: "[::1]:0".into(),
                 peer_cache: None,
                 cache: None,
                 schemas: Default::default(),

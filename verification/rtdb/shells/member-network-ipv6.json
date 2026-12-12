@@ -75,6 +75,57 @@
       "require": {
         "every IPv6 TCP socket binds IPv6-only": "SocketAddr::V6\\(address\\) => bind_ipv6\\(address\\),[\\s\\S]*socket\\.set_only_v6\\(true\\)\\?;"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/net/src/lib.rs"
+      ],
+      "require": {
+        "native and mapped IPv4 return the member address refusal": "if ip\\.to_canonical\\(\\)\\.is_ipv4\\(\\) \\{\\s+return Err\\(Anomaly::from_code\\(errors::MEMBER_IPV4,",
+        "all DNS answers are checked before dialing": "for addr in &addrs \\{\\s+addr\\.require_member_family\\(\\)\\?;\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/net/src/tcp.rs"
+      ],
+      "require": {
+        "a concrete member bind is checked before the transport is opened": "addr\\.require_member_family\\(\\)\\?;\\s+self\\.0\\.bind\\(addr\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/peer.rs"
+      ],
+      "require": {
+        "peer TLS checks the remote IP before admitting identity": "stream\\.peer_addr\\(\\)\\.require_member_family\\(\\)\\?;\\s+let chain = stream\\.peer_chain\\(",
+        "an advertised IP is checked before publication": "if let Ok\\(address\\) = host\\.parse::<std::net::IpAddr>\\(\\) \\{\\s+rtdb_net::require_member_ip\\(address\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/records.rs"
+      ],
+      "require": {
+        "peer record admission returns address refusal": "let member = self\\.read_member\\(pool, &node\\)\\.await\\?;\\s+Ok\\(member\\.is_some_and",
+        "a listed member is checked before routing can use it": "tagged\\.value\\.role\\.require_member_family\\(\\)\\?;\\s+Ok\\(tagged\\.value\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/membership.rs"
+      ],
+      "require": {
+        "membership snapshots check addresses on both restore and gossip": "for record in &records \\{\\s+record\\.role\\.require_member_family\\(\\)\\?;\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/deploy/src/providers.rs"
+      ],
+      "require": {
+        "each deployed role runs on the member network": "(?s)async fn node_providers\\(.*?MemberNetwork::new\\(.*?async fn worker_providers\\(.*?MemberNetwork::new\\(.*?async fn follower_providers\\(.*?MemberNetwork::new\\(.*?async fn ingress_providers\\(.*?MemberNetwork::new\\(.*?async fn control_providers\\(.*?MemberNetwork::new\\("
+      }
     }
   ]
 }

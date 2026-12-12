@@ -20,6 +20,40 @@ impl TcpNetwork {
     }
 }
 
+/// The Cell's socket transport. All its listeners and peer connections use native IPv6.
+pub struct MemberNetwork(TcpNetwork);
+
+impl MemberNetwork {
+    pub fn new(monotonic: Arc<dyn Monotonic>) -> Self {
+        Self(TcpNetwork::new(monotonic))
+    }
+}
+
+#[async_trait]
+impl Network for MemberNetwork {
+    fn monotonic(&self) -> &Arc<dyn Monotonic> {
+        self.0.monotonic()
+    }
+
+    async fn bind(&self, addr: NetAddress) -> Result<Box<dyn BoundListener>> {
+        addr.require_member_family()?;
+        self.0.bind(addr).await
+    }
+
+    async fn dial(&self, addr: &NetAddress, within: Duration) -> Result<NetStream> {
+        addr.require_member_family()?;
+        self.0.dial(addr, within).await
+    }
+
+    async fn resolve(&self, host: &str, port: u16, within: Duration) -> Result<Vec<NetAddress>> {
+        let addresses = self.0.resolve(host, port, within).await?;
+        for address in &addresses {
+            address.require_member_family()?;
+        }
+        Ok(addresses)
+    }
+}
+
 struct TcpBoundListener {
     listener: TcpListener,
     local: NetAddress,

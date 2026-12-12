@@ -94,7 +94,7 @@ impl NodeHandler {
     async fn admits_shard_member(&self, peer: &Certified) -> Result<bool> {
         let pool = Pool::new(peer.scope.pool());
         if &pool == self.node.pool() {
-            return Ok(self.node.admits_pool_node(peer).await);
+            return self.node.admits_pool_node(peer).await;
         }
         if !self.records.same_shard_scope(self.node.pool(), &pool).await? {
             return Ok(false);
@@ -115,7 +115,7 @@ impl Handler for NodeHandler {
     fn serves_adapter(&self) -> bool { self.flight.is_some() }
 
     async fn admit_adapter(&self, peer: &Certified) -> Result<AdapterSession> {
-        if self.node.admits_pool_node(peer).await && let Some(ingress) = self.flight.clone() {
+        if self.node.admits_pool_node(peer).await? && let Some(ingress) = self.flight.clone() {
             return Ok(AdapterSession { ingress, relay: None });
         }
         Err(Anomaly::from_code(crate::errors::ADAPTER_RELAY, "This member cannot relay Flight"))
@@ -147,12 +147,29 @@ impl Handler for NodeHandler {
     }
 
     async fn handle(&self, peer: Certified, request: Request, mut stream: NetStream) {
+        let needs_member = match &request {
+            Request::Takeover { .. } | Request::SealHandoff { .. } | Request::Maintain { .. } => true,
+            Request::Act(act) => !peer.scope.is_control() && act.follows_pool_writer(),
+            Request::Read(_) => !peer.scope.is_control(),
+            _ => false,
+        };
+        let live_member = if needs_member {
+            match self.node.admits_pool_node(&peer).await {
+                Ok(live) => live,
+                Err(error) => {
+                    let _ = peer::write_frame(&mut stream, &Answer::refused(&error)).await;
+                    return;
+                }
+            }
+        } else {
+            false
+        };
         let mut held = None;
         let answer = match request {
             Request::Move { db_id, to: Some(to) } => done(self.node.mover().move_to(db_id, &to).await),
             Request::Move { db_id, to: None } => done(self.node.residency().park(db_id).await),
             // Only a node of this pool hands a database over; the activation itself re-reads the head.
-            Request::Takeover { db_id } if self.node.admits_pool_node(&peer).await => {
+            Request::Takeover { db_id } if live_member => {
                 match self.node.residency().wake(db_id, crate::agent::residency::WakeKind::Takeover).await {
                     Ok((verdict, hold)) => {
                         held = hold;
@@ -163,7 +180,7 @@ impl Handler for NodeHandler {
             }
             Request::Takeover { .. } => Answer::refused(&Anomaly::from_code(crate::errors::TAKEOVER_POOL, "Only a node of this pool hands a database over")),
             // As a takeover: only a node of this pool seals over a handoff here; the seal itself re-reads the head.
-            Request::SealHandoff { db_id, handed, last_writer } if self.node.admits_pool_node(&peer).await => {
+            Request::SealHandoff { db_id, handed, last_writer } if live_member => {
                 let (handed, last_writer) = (HeadVersion(handed), last_writer);
                 match self.node.residency().seal_handoff(db_id, handed, last_writer).await {
                     Ok((verdict, hold)) => {
@@ -174,7 +191,7 @@ impl Handler for NodeHandler {
                 }
             }
             Request::SealHandoff { .. } => Answer::refused(&Anomaly::from_code(crate::errors::TAKEOVER_POOL, "Only a node of this pool seals over a handoff")),
-            Request::Maintain { db, work } if self.node.admits_pool_node(&peer).await => {
+            Request::Maintain { db, work } if live_member => {
                 let claimant = NodeId::new(peer.node.to_string());
                 match self.node.mover().maintain_here(db, &work, &claimant).await {
                     Ok(owed) => Answer::Maintenance { owed },
@@ -194,13 +211,13 @@ impl Handler for NodeHandler {
                 Answer::Done
             }
             // Control dispatches any act or read; a same-pool node forwards only pool-hosted acts and reads.
-            Request::Act(act) if peer.scope.is_control() || (self.node.admits_pool_node(&peer).await && act.follows_pool_writer()) => {
+            Request::Act(act) if peer.scope.is_control() || live_member => {
                 match self.node.acts().act(act).await {
                     Ok(outcome) => Answer::Acted(outcome),
                     Err(error) => Answer::refused(&error),
                 }
             }
-            Request::Read(read) if peer.scope.is_control() || self.node.admits_pool_node(&peer).await => {
+            Request::Read(read) if peer.scope.is_control() || live_member => {
                 match self.node.acts().read(read).await {
                     Ok(answer) => Answer::Read(answer),
                     Err(error) => Answer::refused(&error),
@@ -312,7 +329,7 @@ impl Drop for RelayPermit {
 /// Whether a peer is a current node of the follower's pool, by its member record.
 #[async_trait::async_trait]
 pub trait PoolNodes: Send + Sync {
-    async fn admits_pool_node(&self, peer: &Certified) -> bool;
+    async fn admits_pool_node(&self, peer: &Certified) -> Result<bool>;
 }
 
 #[async_trait::async_trait]
@@ -320,7 +337,7 @@ impl Handler for FollowerHandler {
     fn serves_adapter(&self) -> bool { self.flight.is_some() }
 
     async fn admit_adapter(&self, peer: &Certified) -> Result<AdapterSession> {
-        if self.pool_nodes.admits_pool_node(peer).await && let Some(ingress) = self.flight.clone() {
+        if self.pool_nodes.admits_pool_node(peer).await? && let Some(ingress) = self.flight.clone() {
             let permit = self.relays.admit().ok_or_else(|| {
                 Anomaly::from_code(crate::errors::FOLLOWER_DRAINING, "This read follower is draining; relay the read to another")
             })?;

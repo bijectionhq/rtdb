@@ -14,7 +14,7 @@ use rtdb_host::providers::{
     OpenedObjects, Providers, StorageMedia, WorkerProviders,
 };
 use rtdb_identity::{Certificate, IdentityPort, NodeIdentity, NodeKey, Policy, PoolAddress, Renewal, Standing, Trust};
-use rtdb_net::{Network, TcpNetwork};
+use rtdb_net::{MemberNetwork, Network, TcpNetwork};
 use rtdb_outbound::AwsHttpClient;
 use rtdb_value::error::{Anomaly, Result};
 use tokio::sync::watch;
@@ -63,7 +63,7 @@ async fn node_providers(deployment: &Deployment, node: &NodeProcess, effects: Ef
     }
     let domain = domain_media(deployment, &key_home, &identity.scope(), &effects).await?;
     let keeper_verifier = keepers::verifier(identity.trust());
-    let network: Arc<dyn Network> = Arc::new(TcpNetwork::new(Arc::clone(effects.monotonic())));
+    let network: Arc<dyn Network> = Arc::new(MemberNetwork::new(Arc::clone(effects.monotonic())));
     Ok(Providers::Node(NodeProviders {
         effects,
         identity,
@@ -85,7 +85,7 @@ pub async fn worker_providers(deployment: &Deployment, effects: Effects) -> Resu
     let registers = register_store(deployment, &effects).await?;
     let key_home = key_home(deployment, &effects).await?;
     let storage = worker_storage_media(deployment, &key_home, &identity.scope(), &effects).await?;
-    let network: Arc<dyn Network> = Arc::new(TcpNetwork::new(Arc::clone(effects.monotonic())));
+    let network: Arc<dyn Network> = Arc::new(MemberNetwork::new(Arc::clone(effects.monotonic())));
     Ok(Providers::Worker(WorkerProviders {
         effects,
         identity,
@@ -114,7 +114,7 @@ pub async fn follower_providers(deployment: &Deployment, follower: &FollowerProc
     let scope = identity.scope();
     let storage = worker_storage_media(deployment, &key_home, &scope, &effects).await?;
     let keeper_verifier = keepers::verifier(identity.trust());
-    let network: Arc<dyn Network> = Arc::new(TcpNetwork::new(Arc::clone(effects.monotonic())));
+    let network: Arc<dyn Network> = Arc::new(MemberNetwork::new(Arc::clone(effects.monotonic())));
     Ok(Providers::Follower(FollowerProviders {
         effects,
         due_keys: key_home.due_signing_keys(scope.cell.as_str(), scope.pool.as_str())?,
@@ -135,7 +135,7 @@ pub async fn follower_providers(deployment: &Deployment, follower: &FollowerProc
 pub async fn ingress_providers(deployment: &Deployment, ingress: &crate::config::IngressProcess, effects: Effects) -> Result<Providers> {
     let trust = trust(deployment)?;
     let registers = register_store(deployment, &effects).await?;
-    let network: Arc<dyn Network> = Arc::new(TcpNetwork::new(Arc::clone(effects.monotonic())));
+    let network: Arc<dyn Network> = Arc::new(MemberNetwork::new(Arc::clone(effects.monotonic())));
     let http2 = if ingress.flight_listen.is_some() {
         let cell = rtdb_value::names::CellName::try_from(ingress.cell.clone())?;
         let anchors = match &ingress.client_ca_pem {
@@ -161,7 +161,7 @@ pub async fn ingress_providers(deployment: &Deployment, ingress: &crate::config:
 pub async fn control_providers(deployment: &Deployment, effects: Effects) -> Result<Providers> {
     let (identity, certification) = identity(deployment, &effects).await?;
     let (registers, heads, _) = registers::with_log_objects(deployment, &effects).await?;
-    let network: Arc<dyn Network> = Arc::new(TcpNetwork::new(Arc::clone(effects.monotonic())));
+    let network: Arc<dyn Network> = Arc::new(MemberNetwork::new(Arc::clone(effects.monotonic())));
     Ok(Providers::Control(ControlProviders {
         effects,
         identity,

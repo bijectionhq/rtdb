@@ -4375,6 +4375,34 @@ class ShellTests(unittest.TestCase):
             ("socket.set_only_v6(false)?;", ""),
         )
 
+    def test_ipv4_is_refused_at_member_address_admission(self):
+        shell = "member-network-ipv6"
+        for law, original, mutant in (
+            ("native and mapped IPv4 return the member address refusal",
+             "if ip.to_canonical().is_ipv4() {", "if ip.is_ipv4() {"),
+            ("all DNS answers are checked before dialing",
+             "for addr in &addrs {\n        addr.require_member_family()?;\n    }", ""),
+            ("a concrete member bind is checked before the transport is opened",
+             "addr.require_member_family()?;\n        self.0.bind(addr).await", "self.0.bind(addr).await"),
+            ("peer TLS checks the remote IP before admitting identity",
+             "stream.peer_addr().require_member_family()?;", ""),
+            ("an advertised IP is checked before publication",
+             "rtdb_net::require_member_ip(address)?;", ""),
+            ("peer record admission returns address refusal",
+             "let member = self.read_member(pool, &node).await?;", "let member = self.read_member(pool, &node).await.ok().flatten();"),
+            ("a listed member is checked before routing can use it",
+             "tagged.value.role.require_member_family()?;", ""),
+            ("membership snapshots check addresses on both restore and gossip",
+             "record.role.require_member_family()?;", ""),
+        ):
+            self.check_rejected_replacements(shell, law, original, (mutant,))
+        self.check_rejected_replacements(
+            shell, "each deployed role runs on the member network",
+            "let network: Arc<dyn Network> = Arc::new(MemberNetwork::new(Arc::clone(effects.monotonic())));",
+            ("let network: Arc<dyn Network> = Arc::new(TcpNetwork::new(Arc::clone(effects.monotonic())));",),
+            occurrences=5,
+        )
+
     def test_cell_account_readback_uses_the_operator_boundary_and_current_registers(self):
         shell = "member-account-readback"
         for law, original, mutants in (

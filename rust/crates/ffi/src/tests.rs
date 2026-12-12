@@ -285,7 +285,7 @@ deployment:
 process:
   {process}
 ");
-    let node = document("node: {peer: '127.0.0.1:0', cache: /var/lib/rtdb/cache, quotaBytes: 1024, maxRecordBytes: 64}");
+    let node = document("node: {peer: '[::1]:0', cache: /var/lib/rtdb/cache, quotaBytes: 1024, maxRecordBytes: 64}");
     let name = b"refused";
     let attach = |config: &[u8], properties: *const u8, properties_length: usize| {
         let (mut database, mut error) = (42, 0);

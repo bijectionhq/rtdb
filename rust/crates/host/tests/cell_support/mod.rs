@@ -307,7 +307,7 @@ impl Cell {
         let effects = rtdb_effects::system::effects();
         let network = Arc::new(rtdb_net::TcpNetwork::new(effects.monotonic().clone()));
         let spec = ProcessSpec { role: Role::Control(ControlSections {
-            listen: "127.0.0.1:0".parse().unwrap(),
+            listen: "[::1]:0".parse().unwrap(),
             advertise_host: None,
             home_account: None,
             assignment_root: None,
@@ -389,7 +389,7 @@ impl Cell {
         let placed = PlacedOptions::default();
         let effects = rtdb_effects::system::effects();
         let network = Arc::new(rtdb_net::TcpNetwork::new(effects.monotonic().clone()));
-        let listener = network.bind("127.0.0.1:0".parse::<std::net::SocketAddr>().unwrap().into()).await?;
+        let listener = network.bind("[::1]:0".parse::<std::net::SocketAddr>().unwrap().into()).await?;
         let addr = peer::advertised(&listener.local_addr(), None)?;
         // The node's source registry, as `start_node` builds it: this build installs no adapter, so it refuses every bind.
         // Every node of the test cell seals portable session state under the one key its pool shares.

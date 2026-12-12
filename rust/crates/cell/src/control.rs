@@ -500,7 +500,7 @@ impl ControlPlane {
 
     async fn require_live_node(&self, peer: &Certified, pool: &Pool) -> Result<()> {
         let now = crate::wall_millis(self.wall.as_ref());
-        if !self.desk.records().admits_pool_node(pool, now, peer).await {
+        if !self.desk.records().admits_pool_node(pool, now, peer).await? {
             return Err(Anomaly::from_code(crate::errors::NOT_A_NODE, "This peer is not a live member of its pool"));
         }
         Ok(())

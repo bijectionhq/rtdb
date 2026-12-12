@@ -78,7 +78,7 @@ impl MembershipClient {
     async fn exchange(
         &self, pool: &Pool, target: &Candidate, current: Option<&PoolView>, wall: &dyn WallClock,
     ) -> Result<Followed> {
-        let stream = dial_name(self.network.as_ref(), target.record.addr(), EXCHANGE_WITHIN).await.map_err(unavailable)?;
+        let stream = dial_name(self.network.as_ref(), target.record.addr(), EXCHANGE_WITHIN).await?;
         let name = ServerName::try_from("rtdb-peer").expect("valid peer name");
         let mut stream = stream.secure_client(name, self.tls.clone(), EXCHANGE_WITHIN).await.map_err(unavailable)?;
         if stream.alpn_protocol() != Some(ALPN) { return Err(unavailable("Peer did not negotiate membership gossip")); }
@@ -279,7 +279,7 @@ mod tests {
             node: rtdb_store::register::NodeId::new(format!("member-{index}")),
             instance: Default::default(),
             zone: "a".into(),
-            role: MemberRole::Control { addr: format!("127.0.0.1:{index}") },
+            role: MemberRole::Control { addr: format!("[::1]:{index}") },
             expires_at_millis: now + 600_000,
             utilization: 0.0,
             writer_append_capacity: None,

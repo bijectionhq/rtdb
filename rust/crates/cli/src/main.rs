@@ -200,7 +200,7 @@ fn now(effects: &rtdb_effects::Effects) -> SystemTime {
 async fn operator_dialer(arguments: &Arguments, effects: &rtdb_effects::Effects) -> Result<Dialer> {
     let (trust, source) = arguments.operator()?;
     let (identity, _certification) = providers::open_identity(&trust, &source, effects).await?;
-    Dialer::new(Arc::new(rtdb_net::TcpNetwork::new(effects.monotonic().clone())), identity, rtdb_cell::control::ACT_TIMEOUT, Arc::clone(effects.wall()))
+    Dialer::new(Arc::new(rtdb_net::MemberNetwork::new(effects.monotonic().clone())), identity, rtdb_cell::control::ACT_TIMEOUT, Arc::clone(effects.wall()))
 }
 
 fn print(answer: &impl serde::Serialize) -> Result<()> {
