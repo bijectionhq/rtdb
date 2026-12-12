@@ -153,13 +153,17 @@ fn named_global_generation_mismatch_refuses_before_advancing_the_head() {
         alternative: None,
         within: None,
     };
-    let request_without_expectation = request(1, None::<Version>);
+    let mut request_without_expectation = request(1, None::<Version>);
+    let other = b"serving-generation".to_vec();
+    request_without_expectation.ops.push(Mutation::SetGlobal { key: other.clone(), value_digest: [8; 32] });
     let first = database.submit(&request_without_expectation, principal, &scope, Timestamp(10)).unwrap();
     let Evidence::Applied { head, .. } = first else { panic!("the named global is installed") };
     let first_generation = head.cut.through;
     assert!(database.submit(&request(2, Some(first_generation)), principal, &scope, Timestamp(20)).is_ok());
     let latest = database.head;
-    assert_eq!(database.submit(&request(3, Some(first_generation)), principal, &scope, Timestamp(30)), Err(Refusal::GlobalChanged));
+    let mut stale = request(3, Some(first_generation));
+    stale.guards.insert(0, Guard::Global { record: GlobalRef::Named(other), generation: first_generation });
+    assert_eq!(database.submit(&stale, principal, &scope, Timestamp(30)), Err(Refusal::GlobalChangedAt { guard: 1 }));
     assert_eq!(database.head, latest);
     assert!(matches!(database.submit(&request_without_expectation, principal, &scope, Timestamp(40)), Ok(Evidence::Applied { .. })));
     assert_eq!(database.head, latest);

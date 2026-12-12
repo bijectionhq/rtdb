@@ -675,6 +675,10 @@ impl Predecessor for ViewPredecessor<'_, '_> {
         self.view.meta().global_generation_at(record, self.global_through)
     }
 
+    fn global_guard_ordinal(&self, index: usize) -> Option<usize> {
+        self.view.meta().shard_placement().is_absent().then_some(index)
+    }
+
 
     fn escrow_incarnation(&self) -> Option<[u8; 32]> {
         let mut bytes = [0; 32];

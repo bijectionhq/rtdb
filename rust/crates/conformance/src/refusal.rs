@@ -98,7 +98,7 @@ impl From<&Refusal> for RefusalKind {
                 rtdb_typed::fence::FenceRefusal::FencesUnconfirmed { .. } => Self::FencesUnconfirmed,
                 rtdb_typed::fence::FenceRefusal::FencesUnenrolled { .. } => Self::FencesUnenrolled,
             },
-            Refusal::GlobalChanged => Self::GlobalChanged,
+            Refusal::GlobalChanged | Refusal::GlobalChangedAt { .. } => Self::GlobalChanged,
             Refusal::BindingClosed { .. } => Self::BindingClosed,
             Refusal::BindingConflict { .. } => Self::BindingConflict,
             Refusal::IncarnationChanged => Self::IncarnationChanged,

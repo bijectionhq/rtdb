@@ -389,6 +389,9 @@ The writer sends generations in committed version order, using key order inside 
 The first page of a new subscription establishes the applied cursor.
 Subsequent pages wake on applied progress without per-append generation reads from the client.
 An expired floor or a changed incarnation requires reopening.
+The `typed.global-guard-ordinal` capability adds the failing common guard's zero-based ordinal to `GlobalChanged` for single-owner decisions.
+Inline Submit orders ordinary guards before its global expectations.
+Publish uses the assembled common guard order across manifest parts and then its terminal part.
 For a publication spanning owners, the SHARD port is Plane::publication and the assembled GuardedWrite from Directory::prepare_publish_across.
 SHARD must order the placed shares and Home global in one Xact, with visible-class grant gating through each owner's fold of the global.
 Publish rejects a manifest whose false arm has no condition and judges one branch across all its parts.

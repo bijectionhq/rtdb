@@ -238,7 +238,10 @@ fn guard_conflict<V: Predecessor>(view: &AtCommit<'_, V>, head: Head, guard: &Gu
         }
         Guard::Global { record, generation } => {
             if view.view.global_generation(record) != Some(*generation) {
-                return Err(Refusal::GlobalChanged);
+                return Err(match view.view.global_guard_ordinal(index) {
+                    Some(guard) => Refusal::GlobalChangedAt { guard },
+                    None => Refusal::GlobalChanged,
+                });
             }
             Ok(None)
         }

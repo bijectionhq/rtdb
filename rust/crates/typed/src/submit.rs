@@ -1092,6 +1092,8 @@ pub enum Refusal {
     OutsideWindow(WindowSide),
     #[serde(skip)]
     GlobalChanged,
+    #[serde(skip)]
+    GlobalChangedAt { guard: usize },
     NotAfterPredecessor { predecessor: Timestamp },
     LeadsTooFar,
     ClockExhausted,
@@ -1396,6 +1398,8 @@ pub trait Predecessor: crate::erase::ErasedUnits {
     /// The witnessed receipt floor in history time, if this predecessor expires receipts.
     fn escrow_retry_floor(&self) -> Option<i64> { None }
     fn global_generation(&self, _record: &GlobalRef) -> Option<Version> { None }
+    /// Attributes a common guard at an owner that judged the complete submission order.
+    fn global_guard_ordinal(&self, index: usize) -> Option<usize> { Some(index) }
     fn unit_binding(&self, _binding: &crate::erase::binding::BindingRef, _carrier: &Key)
         -> Result<crate::erase::binding::BindingEvidence, Refusal>
     {

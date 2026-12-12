@@ -3326,7 +3326,7 @@ mod waiting_tests {
         let visibility = DecisionVisibility::unrestricted();
         let refused = writer.publish_publication(admission, &id, staged.manifest, None,
             None, visibility.clone()).await.unwrap();
-        assert!(matches!(refused.adapter, Some(Evidence::Unrecorded(Refusal::GlobalChanged))));
+        assert!(matches!(refused.adapter, Some(Evidence::Unrecorded(Refusal::GlobalChangedAt { guard: 0 }))));
         assert_eq!(writer.head().cut().basis.version(), second);
 
         let other_incarnation = rtdb_typed::fence::FenceIncarnation { marker: Version(second.0 + 1), ..incarnation };

@@ -3853,6 +3853,12 @@ message ServingScope {
 }
 
 message Refusal {
+  message GlobalChanged {
+    // Zero-based ordinal in the common guards the single owner judged.
+    // Submit orders guards before expect_global.
+    // Publish concatenates the common guards of its manifest parts, then the terminal part.
+    optional uint32 guard_ordinal = 1;
+  }
   message BindingClosed {
     optional uint32 mutation_ordinal = 1;
   }
@@ -4433,7 +4439,7 @@ message Refusal {
     FenceLineageSuperseded fence_lineage_superseded = 116;
     Busy busy = 117;
     Empty fence_enrolled_cell_move = 118;
-    Empty global_changed = 119;
+    GlobalChanged global_changed = 119;
     BindingClosed binding_closed = 120;
     Empty ranked_continuation_stale = 121;
     Empty reservation_disabled = 122;

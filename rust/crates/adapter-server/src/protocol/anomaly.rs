@@ -116,7 +116,7 @@ pub(super) fn non_busy_anomaly_refusal(error: &Anomaly) -> Option<Reason> {
             ..Default::default()
         }),
         Kind::Conflict(ConflictKind::ReactionFiringNotPending) => Reason::ReactionFiringNotPending(Empty {}),
-        Kind::Conflict(ConflictKind::GlobalChanged) => Reason::GlobalChanged(Empty {}),
+        Kind::Conflict(ConflictKind::GlobalChanged) => Reason::GlobalChanged(proto::refusal::GlobalChanged { guard_ordinal: None }),
         Kind::Conflict(ConflictKind::IidCollision) => Reason::IidCollision(Empty {}),
         Kind::Conflict(ConflictKind::ShardMoved) => Reason::ShardMoved(Empty {}),
         Kind::Conflict(ConflictKind::TenancyCut) => Reason::TenancyCut(Empty {}),

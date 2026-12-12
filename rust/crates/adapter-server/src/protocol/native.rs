@@ -311,7 +311,8 @@ fn submit_refusal(database: DatabaseId, refusal: &tx::Refusal) -> proto::refusal
                 }),
             }
         }
-        tx::Refusal::GlobalChanged => Reason::GlobalChanged(Empty {}),
+        tx::Refusal::GlobalChanged => Reason::GlobalChanged(refusal::GlobalChanged { guard_ordinal: None }),
+        tx::Refusal::GlobalChangedAt { guard } => Reason::GlobalChanged(refusal::GlobalChanged { guard_ordinal: index(guard) }),
         tx::Refusal::BindingClosed { mutation } => Reason::BindingClosed(proto::refusal::BindingClosed {
             mutation_ordinal: index(mutation),
         }),
@@ -870,7 +871,10 @@ mod tests {
             tx::Guard::Global { record: tx::GlobalRef::Definition(table), generation: Version(7) },
             tx::Guard::Global { record: tx::GlobalRef::Named(b"installed-program".to_vec()), generation: Version(7) },
         ]);
-        assert_eq!(submit_refusal(DatabaseId([1; 16]), &tx::Refusal::GlobalChanged), proto::refusal::Reason::GlobalChanged(proto::Empty {}));
+        assert_eq!(
+            submit_refusal(DatabaseId([1; 16]), &tx::Refusal::GlobalChangedAt { guard: 1 }),
+            proto::refusal::Reason::GlobalChanged(proto::refusal::GlobalChanged { guard_ordinal: Some(1) }),
+        );
     }
 
 

@@ -3,7 +3,7 @@
     {
       "paths": ["rust/crates/typed/src/judge.rs"],
       "require": {
-        "a mismatched folded generation refuses the guard before staging (R87 R94)": "view\\.view\\.global_generation\\(record\\) != Some\\(\\*generation\\) \\{\\s*return Err\\(Refusal::GlobalChanged\\);",
+        "a mismatched folded generation refuses the guard before staging (R87 R94)": "view\\.view\\.global_generation\\(record\\) != Some\\(\\*generation\\) \\{\\s*return Err\\(match view\\.view\\.global_guard_ordinal\\(index\\) \\{\\s*Some\\(guard\\) => Refusal::GlobalChangedAt \\{ guard \\},\\s*None => Refusal::GlobalChanged,\\s*\\}\\);",
         "a selected named global emits a write at the decision (R87 R94)": "emitted\\.push\\(Write::SetGlobal \\{ key: key\\.clone\\(\\), value_digest: \\*value_digest \\}\\);"
       }
     },
