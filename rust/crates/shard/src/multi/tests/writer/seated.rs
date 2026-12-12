@@ -2821,14 +2821,16 @@ async fn an_owner_writer_archives_its_full_packs_in_its_own_database_before_it_a
     let (_, ranges) = archive.certified_ranges().await.unwrap();
     let &(first, last) = ranges.first().expect("the owner's first full pack is archived in its own database");
     assert!(last >= first);
-    let kept = archive.cut(Lsn(first)).await.unwrap().expect("a retained owner cut opens from the owner's archive");
+    let kept = archive.cut(first).await.unwrap().expect("a retained owner cut opens from the owner's archive");
+    assert_eq!(kept.position().unwrap(), first);
+    assert_ne!(kept.version().unwrap(), Version(first.0));
     assert!(kept.frame.opening.header.placed(), "an owner database's frame carries PLACED (R79 §3.1)");
     assert!(kept.witness.seal.as_ref().is_some_and(|seal| seal.verifies_batch(&kept.witness.genesis.header())),
         "the archived frame stands under the owner's original seal");
     assert_eq!(rtdb_log::log_address::database(&kept.witness.genesis.db).into_bytes(), owner.into_bytes(),
         "the pack lies in the owner's own database's archive, not home's");
     let home_archive = rtdb_unit_store::seal_archive::Archive::new(units.as_ref(), "test", DATABASE);
-    assert!(home_archive.cut(Lsn(first)).await.unwrap().is_none_or(|home| home.witness.genesis.db != kept.witness.genesis.db),
+    assert!(home_archive.cut(first).await.unwrap().is_none_or(|home| home.witness.genesis.db != kept.witness.genesis.db),
         "home's archive holds no owner pack");
 
     let flush = CatalogFlush::new(writer.options().database, Arc::clone(&runtime.home), writer.flush_read().publications().unwrap(),
@@ -2836,13 +2838,13 @@ async fn an_owner_writer_archives_its_full_packs_in_its_own_database_before_it_a
     let frontier = one.applied_through();
     let root = flush.flush(&mut one, frontier).await.unwrap();
     let owner_log = databases.log_of(owner).await.unwrap();
-    assert!(owner_log.segment_holding(Lsn(first)).await.unwrap().is_some());
+    assert!(owner_log.segment_holding(first).await.unwrap().is_some());
     databases.take_over(owner).await.unwrap();
     flush.publish_roots(&mut runtime.home_writer, vec![root.clone()]).await.unwrap();
     databases.trim(owner, &root, runtime.home_writer.head()).await.unwrap();
-    assert!(owner_log.segment_holding(Lsn(first)).await.unwrap().is_none());
+    assert!(owner_log.segment_holding(first).await.unwrap().is_none());
 
-    let served = rtdb_writer::cut_evidence::read_kept_cut(units.as_ref(), "test", owner, Lsn(first))
+    let served = rtdb_writer::cut_evidence::read_kept_cut(units.as_ref(), "test", owner, first)
         .await.unwrap().expect("the owner's archived seal is served after trim");
     assert_eq!(served.witness.seal, kept.witness.seal);
     assert_eq!(served.frame, kept.frame);

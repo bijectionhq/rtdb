@@ -2,6 +2,15 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/unit-store/src/seal_archive.rs"
+      ],
+      "note": "SHARD-v2 \u00a71 keeps Version distinct from Lsn; certified archive bounds are physical.",
+      "require": {
+        "certified archive ranges preserve physical endpoints": "pub async fn certified_ranges\\(&self\\) -> Result<\\(Lsn, Vec<\\(Lsn, Lsn\\)>\\)> \\{\\s*let \\(manifest, _\\) = self\\.manifest\\(\\)\\.await\\?;\\s*Ok\\(\\(manifest\\.retired_through, manifest\\.packs\\.iter\\(\\)\\.map\\(\\|pack\\| \\(pack\\.range\\.first, pack\\.range\\.last\\)\\)\\.collect\\(\\)\\)\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/shard/src/owner/home/log.rs"
       ],
       "require": {

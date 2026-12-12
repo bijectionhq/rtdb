@@ -21446,6 +21446,13 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("lost-roots", law, original, (mutant,))
 
+    def test_archive_certified_ranges_return_lsn_endpoints(self):
+        self.check_rejected_replacements(
+            "owner-seal-archive", "certified archive ranges preserve physical endpoints",
+            "pub async fn certified_ranges(&self) -> Result<(Lsn, Vec<(Lsn, Lsn)>)>",
+            ("pub async fn certified_ranges(&self) -> Result<(Version, Vec<(Version, Version)>)>",),
+        )
+
     def test_reclaim_wiring_decides_every_removal_in_the_kernel_over_projected_coverage(self):
         shell = "reclaim-wiring"
         for law, original, replacement in (
