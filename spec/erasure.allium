@@ -574,6 +574,7 @@ rule FamilyEraseCompletesInTwoPhases {
 -- The issuer advances the common prefix and those publisher marks in one masking register write.
 -- A scoped erase's publication reads back every publisher mark before it returns.
 -- A point lookup under the captured common prefix opens one of the entry's named publisher partitions whose mark covers the closure.
+-- The fenced append checks only its attached digests in one such copy, without opening ordinary historical subject pages or other publisher copies.
 -- Every publisher was a copy participant.
 -- Each publisher's partition has the complete digest set, and the common masking mark waits for the publication of all copies.
 -- Moving the anchor, merging a shard, or succeeding a lost owner does not rename its already-published partition.

@@ -4778,3 +4778,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: A scoped acknowledgement follows publication and readback of every historical publisher mark. A reader uses a captured common prefix and a marked copy containing the complete unit set. A retired owner keeps its historical mark, while a non-scoped entry cannot advance a publisher.
 - maps-to: R100 K8 and LF1, SHARD-v2 §5.1 K7–K9, `ledger-partition-follows-place`, `lazy-mask-per-unit`.
 - mutation-controls: advance a different publisher, omit an acknowledgement mark, or ignore marks during point admission.
+
+### R100 scoped publisher point admission
+
+- status: todo
+- files: `rust/crates/fold-persisted/src/ledger/erase_ledger.rs`, `rust/crates/shard/src/owner/home/log.rs`
+- obligation: A fenced append's point query is equivalent to membership in the captured scoped closure. The selected publisher contains the full unit set and a missing candidate page fails closed.
+- maps-to: R100 LF1 and X18′, SHARD-v2 §5.1 K7–K9, `lazy-mask-per-unit`.
+- mutation-controls: use the ordinary unit list instead of the selected publisher's verified digest page.

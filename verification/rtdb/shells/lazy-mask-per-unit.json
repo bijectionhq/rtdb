@@ -23,6 +23,14 @@
       "require": {
         "LF1 the point proof uses a publisher mark covering the closing position": "current\\.as_ref\\(\\)\\.is_none_or\\(\\|record\\| record\\.covers_publisher\\(publisher, position\\)\\)"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/ledger/erase_ledger.rs"
+      ],
+      "require": {
+        "LF1 a fenced append opens only the selected publisher and candidate pages": "pages\\.for_publisher\\(publisher\\)\\.intersects\\(&self\\.store, set, units\\)\\.await\\?"
+      }
     }
   ]
 }

@@ -1017,25 +1017,30 @@ impl ErasureReader {
         }
         within(units.len(), limit)?;
         let mark = match &self.marks {
-            Some(marks) => Some(marks.read(issuer).await?),
+            Some(marks) => Some(marks.record(issuer).await?),
             None => None,
         };
         let (retired, positions) = retained_positions(&self.store, &self.domain, issuer).await?;
-        let positions = match mark {
-            Some(MaskingMark { erase: Some(through) }) => committed_prefix(positions, issuer, through.max(retired.unwrap_or(0)), retired)?,
-            Some(_) => Vec::new(),
+        let positions = match mark.as_ref().map(|record| record.erase) {
+            Some(Some(through)) => committed_prefix(positions, issuer, through.max(retired.unwrap_or(0)), retired)?,
+            Some(None) => Vec::new(),
             None => positions,
         };
         for position in positions.into_iter().rev() {
             let entry = entry(&self.store, &self.domain, issuer, position).await?;
-            if entry.units.iter().any(|unit| units.contains(unit)) {
+            let pages = DigestPages::new(&self.domain, issuer, position);
+            let closed = if let Some(bulk) = entry.bulk_closure {
+                pages.intersects(&self.store, bulk.set, units).await?
+            } else if entry.scoped_partitions.is_empty() {
+                entry.units.iter().any(|unit| units.contains(unit))
+            } else {
+                let (&publisher, &set) = entry.scoped_partitions.iter().find(|&(&publisher, _)| {
+                    mark.as_ref().is_none_or(|record| record.covers_publisher(publisher, position))
+                }).ok_or_else(|| corrupt("No publisher mark covers the scoped closure in the captured prefix"))?;
+                pages.for_publisher(publisher).intersects(&self.store, set, units).await?
+            };
+            if closed {
                 return Ok(true);
-            }
-            if let Some(bulk) = entry.bulk_closure {
-                let pages = DigestPages::new(&self.domain, issuer, position);
-                if pages.intersects(&self.store, bulk.set, units).await? {
-                    return Ok(true);
-                }
             }
         }
         Ok(false)
@@ -1481,6 +1486,7 @@ mod tests {
         assert!(!ledger.scoped_unit_closed(&captured(8), &trail, key, &row).await.unwrap());
         keys.publish().await.unwrap();
         ledger.publish_and_mark(9).await.unwrap();
+        let reader = ErasureReader::new(Arc::clone(&units), "test".into(), issuer, Some(marks.clone()));
         let mark = marks.record(issuer).await.unwrap();
         assert!(mark.covers_publisher(1, 9) && mark.covers_publisher(2, 9));
         assert!(!mark.covers_publisher(0, 9));
@@ -1491,7 +1497,13 @@ mod tests {
         let object = other.keys(units.as_ref(), standing.scoped_partitions[&2]).await.unwrap().pop().unwrap();
         raw.remove(&object).await;
         assert!(ledger.scoped_unit_closed(&captured(9), &trail, key, &row).await.unwrap());
+        assert!(reader.closes_any(issuer, &BTreeSet::from([[4; 32]]), SUBJECT_BYTES).await.unwrap());
+        assert!(!reader.closes_any(issuer, &BTreeSet::from([[5; 32]]), SUBJECT_BYTES).await.unwrap());
         assert_eq!(trail.unit_anchor_owner_at(key, 11).unwrap().shard, ShardId::HOME);
+
+        let selected = pages.for_publisher(1).keys(&units, standing.scoped_partitions[&1]).await.unwrap().pop().unwrap();
+        raw.remove(&selected).await;
+        assert!(reader.closes_any(issuer, &BTreeSet::from([[4; 32]]), SUBJECT_BYTES).await.is_err());
     }
 
     #[tokio::test]
