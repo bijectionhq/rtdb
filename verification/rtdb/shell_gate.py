@@ -21446,6 +21446,13 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("lost-roots", law, original, (mutant,))
 
+    def test_repurge_coverage_carries_the_inherited_physical_root_position(self):
+        self.check_rejected_replacements(
+            "purge-frontier", "re-purge carries the inherited catalog's explicit physical position",
+            "through: inherited.root_lsn, chain,",
+            ("through: Lsn(catalog.at().0), chain,",),
+        )
+
     def test_archive_certified_ranges_return_lsn_endpoints(self):
         self.check_rejected_replacements(
             "owner-seal-archive", "certified archive ranges preserve physical endpoints",

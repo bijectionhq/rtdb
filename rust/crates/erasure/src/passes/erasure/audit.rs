@@ -421,7 +421,7 @@ pub(super) async fn record_coverage(
         progress.write(erased.issuer, erased.position, &EraseProgress::Disposed { db: *database.as_bytes(), end: *through }).await?;
     }
     for member in members.iter().filter(|member| reached.contains(&member.database)) {
-        progress.write(erased.issuer, erased.position, &EraseProgress::Covered { db: *member.database.as_bytes(), through: member.through }).await?;
+        progress.write(erased.issuer, erased.position, &EraseProgress::Covered { db: *member.database.as_bytes(), through: member.through.0 }).await?;
     }
     Ok(())
 }

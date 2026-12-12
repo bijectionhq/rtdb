@@ -17,7 +17,7 @@ use rtdb_value::unit_digest::UnitDigest;
 use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::cache::BufferPool;
 use {
-    rtdb_value::{error::{Anomaly, Result}, id::TableRef, coord::{SpaceId, Version}},
+    rtdb_value::{error::{Anomaly, Result}, id::TableRef, coord::{Lsn, SpaceId, Version}},
     rtdb_value::object::{ObjectName, ObjectRef},
 };
 #[cfg(test)]
@@ -40,7 +40,7 @@ pub(super) struct Member {
     root: rtdb_value::object::ObjectRef,
     pub(super) catalog: Arc<BoundedCatalog>,
     /// The through of the root `catalog` installs, which coverage is recorded against.
-    pub(super) through: u64,
+    pub(super) through: Lsn,
     /// Every database whose erase reaches this one: the fold's ancestors, each preceded by the lost database ids whose
     /// declared successor it, or this database, is.
     pub(super) chain: Vec<Uuid>,
@@ -49,9 +49,11 @@ pub(super) struct Member {
 impl Member {
     /// The member a successor's inherited root makes (R60 RE5(b)): `database`, the successor, reading `root`, whose
     /// objects `keys` names and keys, installed as `catalog`, which every database of `chain` reaches with its erases.
-    pub(super) fn inherited(database: Uuid, keys: Uuid, root: rtdb_value::object::ObjectRef, catalog: Arc<BoundedCatalog>, chain: Vec<Uuid>) -> Self {
-        let through = catalog.at().0;
-        Self { database, keys, root, catalog, through, chain }
+    pub(super) fn inherited(inherited: &crate::repurge::InheritedRoot, catalog: Arc<BoundedCatalog>, chain: Vec<Uuid>) -> Self {
+        Self {
+            database: inherited.successor, keys: inherited.keys, root: inherited.root.clone(),
+            catalog, through: inherited.root_lsn, chain,
+        }
     }
 }
 
@@ -396,7 +398,7 @@ impl<'a> ErasePlan<'a> {
             let chain: Vec<Uuid> = std::iter::once(home.database).chain(home.chain.iter().copied()).collect();
             let successors = LineageSuccessors::resolved(Arc::clone(store), self.storage.units().clone(), home.database, &home.chain);
             let catalog = catalog.with_successors(Arc::new(successors));
-            members.push(Member { database, keys: home.database, root: listed.root.clone(), catalog: Arc::new(catalog), through: listed.through.0, chain });
+            members.push(Member { database, keys: home.database, root: listed.root.clone(), catalog: Arc::new(catalog), through: listed.through, chain });
         }
         Ok(members)
     }
@@ -405,8 +407,8 @@ impl<'a> ErasePlan<'a> {
         let store = self.storage.store();
         let cache = crate::storage::page_cache(self.storage.options().cache_bytes, &self.storage.options().memory);
         let (root, through, born_of) = match newest_cold(store.as_ref(), database).await? {
-            Some(ColdRoot::Root(root)) => (root_ref(database, root.root_publish.through.0, root.root_publish.root), root.root_publish.through.0, None),
-            Some(ColdRoot::Fork(fork)) => (fork.catalog_root(), fork.at, (fork.catalog_owner() == fork.parent).then_some(fork.parent)),
+            Some(ColdRoot::Root(root)) => (root_ref(database, root.root_publish.through.0, root.root_publish.root), root.root_publish.through, None),
+            Some(ColdRoot::Fork(fork)) => (fork.catalog_root(), Lsn(fork.at), (fork.catalog_owner() == fork.parent).then_some(fork.parent)),
             Some(ColdRoot::Empty { .. }) | None => return Ok(None),
         };
         let catalog = BoundedCatalog::install(root, store.clone(), self.storage.object_names(database).await?, cache).await?;
@@ -614,7 +616,16 @@ mod tests {
                 let name = rtdb_unit_store::unit_name::UnitName::new(key).unwrap();
                 store.put_unit(&name, &rtdb_seal::layout::FIXED, bytes).await.unwrap();
             }
-            roots.push(ShardRoot { shard: ShardId(1), places: places.clone(), root: delta.root().unwrap(), frontier, through });
+            let root = delta.root().unwrap();
+            let inherited = crate::repurge::InheritedRoot {
+                predecessor: ISSUER, successor: Uuid::from_u128(6), root: root.clone(),
+                root_lsn: through, keys: ISSUER, chain: Vec::new(), placed: true,
+            };
+            let member = Member::inherited(&inherited, Arc::new(image), Vec::new());
+            assert_eq!(member.through, through);
+            assert_eq!(member.catalog.frontier(), frontier);
+            assert_ne!(Version(member.through.0), member.catalog.at());
+            roots.push(ShardRoot { shard: ShardId(1), places: places.clone(), root, frontier, through });
         }
         let newest = BoundedCatalog::empty(home_id, TableCatalog::default(), store, names, cache);
         assert!(newest.shard_roots().is_empty());

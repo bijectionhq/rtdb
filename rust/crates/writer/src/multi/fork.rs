@@ -900,7 +900,7 @@ impl Forks<'_> {
         let time = rtdb_log::KeeperTime::new(lost);
         for predecessor in predecessors {
             let inherited = crate::reclaim::InheritedRoot {
-                predecessor, successor: child, root: written.clone(), keys: lost_database, chain: chain.clone(), placed: false,
+                predecessor, successor: child, root: written.clone(), root_lsn: at, keys: lost_database, chain: chain.clone(), placed: false,
             };
             self.database.options.reclaim.repurge_inherited(&time, &inherited).await?;
         }

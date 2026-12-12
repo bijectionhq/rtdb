@@ -191,6 +191,7 @@ impl DomainReclaim for DomainCollection {
             predecessor: inherited.predecessor,
             successor: inherited.successor,
             root: inherited.root.clone(),
+            root_lsn: inherited.root_lsn,
             keys: inherited.keys,
             chain: inherited.chain.clone(),
             placed: inherited.placed,

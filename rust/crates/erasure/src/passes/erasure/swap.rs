@@ -112,7 +112,7 @@ impl<'a> EraseSwap<'a> {
         let subtree: BTreeSet<Uuid> = members.iter().filter(|member| in_subtree(family, member)).map(|member| member.database).collect();
         let due: Vec<&Member> = members.iter()
             .filter(|member| subtree.contains(&member.database))
-            .filter(|member| covered.get(&member.database).is_none_or(|through| *through < member.through))
+            .filter(|member| covered.get(&member.database).is_none_or(|through| rtdb_value::coord::Lsn(*through) < member.through))
             .collect();
         let mut outcome = EraseOutcome { reached: due.iter().map(|member| member.database).collect(), ..EraseOutcome::default() };
         if due.is_empty() { return Ok(outcome); }

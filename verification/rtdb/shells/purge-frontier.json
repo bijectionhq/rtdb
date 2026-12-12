@@ -2,6 +2,15 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/erasure/src/passes/erasure/plan.rs"
+      ],
+      "note": "R60 RE5(b); SHARD-v2 \u00a71 keeps catalog versions distinct from the LSN used for coverage.",
+      "require": {
+        "re-purge carries the inherited catalog's explicit physical position": "pub\\(super\\) fn inherited\\(inherited: &crate::repurge::InheritedRoot,[\\s\\S]*?through: inherited\\.root_lsn, chain,"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/fold-persisted/src/history.rs"
       ],
       "require": {

@@ -72,7 +72,7 @@ impl Collector {
         let chain: Vec<Uuid> = if inherited.keys == inherited.successor { inherited.chain.clone() } else {
             std::iter::once(inherited.keys).chain(inherited.chain.iter().copied()).collect()
         };
-        let member = Member::inherited(inherited.successor, inherited.keys, inherited.root.clone(), catalog, chain);
+        let member = Member::inherited(inherited, catalog, chain);
         let rerun = due_erases(erases.iter().map(|(issuer, position, units)| (*issuer, *position, units.as_slice())), &repurged.units);
         for (issuer, position) in rerun {
             if let Some(outcome) = self.repurge_erase(issuer, position, &member, inherited.placed).await? {
@@ -107,7 +107,7 @@ impl Collector {
         // Only the successor's inherited files are walked; every other member counts as covered through its newest root, and
         // still counts for what the punctures may take.
         let covered: BTreeMap<Uuid, u64> = members.iter().filter(|member| member.database != successor.database)
-            .map(|member| (member.database, member.through)).collect();
+            .map(|member| (member.database, member.through.0)).collect();
         members.retain(|member| member.database != successor.database);
         members.push(successor.clone());
 

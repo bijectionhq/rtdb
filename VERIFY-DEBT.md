@@ -5002,3 +5002,5 @@ Each row names a commit whose `Verify:` trailer cites removed crates or tests; t
 
 - scales-joint archive ranges (unrun): `cargo test --locked -p rtdb-shard --lib an_owner_writer_archives_its_full_packs_in_its_own_database_before_it_answers`; `cargo test --locked -p rtdb-erasure --lib contiguous_packs_past_the_root_extend_coverage_and_a_gap_is_unknown`; repeat persisted-name checking with native workspace metadata.
 - rt-keyed2 embedded named-global history index (unrun): `cargo test --locked -p rtdb-typed --lib named_global_pages_keep_home_groups_whole_and_refuse_old_incarnations`; `cargo test --locked -p rtdb-fold-persisted --lib global_generations_checkpoint_and_restore_at_the_selected_version`; `cargo test --locked -p rtdb-embedded --lib held_global_generations_follow_the_retained_cut_and_its_incarnation`; `bash dev/lint-vocabulary.sh` (invokes Cargo).
+
+- scales-joint inherited re-purge coordinates (unrun): `cargo test --locked -p rtdb-erasure --lib retained_home_images_keep_retired_shard_catalogs_once_per_physical_root`; repeat persisted-name checking with native workspace metadata.

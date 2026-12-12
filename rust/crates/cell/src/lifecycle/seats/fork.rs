@@ -422,7 +422,7 @@ impl Seats {
         let owners = rtdb_shard::birth_owner_databases(sources.home.meta.shard_placement());
         for predecessor in std::iter::once(fork.parent).chain(owners) {
             let inherited = InheritedRoot {
-                predecessor, successor: child.0, root: fork.catalog_root(), keys: fork.parent, chain: chain.clone(), placed: false,
+                predecessor, successor: child.0, root: fork.catalog_root(), root_lsn: rtdb_value::coord::Lsn(fork.at), keys: fork.parent, chain: chain.clone(), placed: false,
             };
             storage.repurge_inherited(&time, &inherited).await?;
         }

@@ -419,7 +419,7 @@ impl Sharded {
         // and home's erase ledger is the one every erase that reaches it is issued from.
         let time = rtdb_log::KeeperTime::new(&self.own.database_log(successor).await?.ok_or_else(rtdb_log::no_writer)?);
         let inherited = rtdb_writer::reclaim::InheritedRoot {
-            predecessor: lost, successor, root: root.root.clone(), keys: self.database, chain: vec![self.database], placed: true,
+            predecessor: lost, successor, root: root.root.clone(), root_lsn: root.through, keys: self.database, chain: vec![self.database], placed: true,
         };
         self.reclaim.repurge_inherited(&time, &inherited).await?;
         let image = Arc::clone(head.catalog());

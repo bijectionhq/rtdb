@@ -36,6 +36,8 @@ pub struct InheritedRoot {
     pub successor: Uuid,
     /// The inherited catalog root the successor installs.
     pub root: rtdb_value::object::ObjectRef,
+    /// Physical position at which the inherited catalog root was published.
+    pub root_lsn: rtdb_value::coord::Lsn,
     /// The database whose lineage keys name and key the root's objects: home's, for a shard's catalog.
     pub keys: Uuid,
     /// Every database whose erase reaches the root, nearest first.
