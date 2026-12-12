@@ -64,7 +64,8 @@ use rtdb_writer::writer::row_deadlines::{CursorFiring, GuardedElsewhere};
 use crate::claims::SHARD_CROSS_SHARD;
 use crate::{Ask, FrameBatch, Granted, ScopedAsk, is_definite, is_stale, moved, stale};
 use crate::owner::passive::share_roles::ShareRoles;
-use crate::owner::reads::{fresh::retired_below, peers::{PeerContext, PeerReads, not_running, peer_context}};
+use crate::owner::actor::peers::{PeerContext, PeerReads, not_running, peer_context};
+use crate::owner::reads::fresh::retired_below;
 use super::entry::{Kind, Ready};
 use super::{READMISSIONS, ShardWriter, global_xact, home_only, may_gate, row_cells, stream_record};
 
