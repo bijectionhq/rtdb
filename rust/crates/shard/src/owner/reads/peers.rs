@@ -8,7 +8,8 @@ use rtdb_value::{coord::{Cut as Basis, TimedCut as Cut, Version}, error::{Anomal
 
 use crate::ShardPort;
 
-use super::{exact::fold_exact, fresh::{READ_PATIENCE, ShardReader, retired_below}};
+use super::exact::fold_exact;
+use crate::owner::reads::fresh::{READ_PATIENCE, ShardReader, retired_below};
 
 /// The first and the longest pause between two queries of a shard's completeness.
 const FIRST_PAUSE: Duration = Duration::from_millis(1);

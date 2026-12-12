@@ -29,7 +29,7 @@ use rtdb_writer::erasure::capture_blocked;
 use tokio::time::Instant;
 
 use crate::{EraseTurn, HoldCapturePort, HoldSlot};
-use crate::owner::reads::peers::PeerContext;
+use crate::owner::actor::peers::PeerContext;
 use super::{ShardWriter, cross, entry::Ready};
 
 /// The consecutive turns whose capture could not complete after which `hold-capture-blocked` is raised (§2.10-H.2.6), and the

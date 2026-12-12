@@ -283,7 +283,7 @@ async fn a_cross_shard_transaction_commits_across_separate_logs() {
 
 #[tokio::test]
 async fn a_quiesced_owner_still_delivers_the_preexisting_xact_obligations() {
-    use crate::{multi::lane::{Job, Lane, Routes}, owner::reply::Reply};
+    use crate::{multi::actor::lane::{Job, Lane, Routes}, owner::reply::Reply};
 
     let (database, databases, ports) = staged(3).await;
     let coordinator = ShardId(1);

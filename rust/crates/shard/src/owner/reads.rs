@@ -1,12 +1,10 @@
 pub(crate) mod census;
 pub(crate) mod change_scan;
 pub(crate) mod evidence;
-pub(crate) mod exact;
 pub(crate) mod fresh;
 pub(crate) mod held;
 pub(crate) mod index_read;
 pub(crate) mod owner_lease_port;
-pub(crate) mod peers;
 pub(crate) mod pinned;
 pub(crate) mod ranked;
 pub(crate) mod text_sum;

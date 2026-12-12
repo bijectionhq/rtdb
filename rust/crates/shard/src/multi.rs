@@ -1,3 +1,4 @@
+pub(crate) mod actor;
 pub(crate) mod birth_deadlines;
 pub(crate) mod collection_evidence;
 pub(crate) mod failover;
@@ -10,7 +11,6 @@ pub(crate) mod erase_turn;
 pub(crate) mod gate;
 pub(crate) mod home;
 mod monitor;
-pub(crate) mod lane;
 pub(crate) mod loss;
 mod lost_xact;
 pub(crate) mod own;

@@ -33,7 +33,7 @@ use crate::{
     SectionSource, ShardReads, ShardRequest, ShardServing, Sharded,
     ShardReply,
     HomeTurns,
-    multi::own::own_db::OwnDbCore, owner::runtime::RuntimeCore, multi::remote::seated::SeatedCore, multi::sharded::ShardedCore, multi::remote::stream_merge::MergeCore,
+    multi::own::own_db::OwnDbCore, owner::actor::runtime::RuntimeCore, multi::remote::seated::SeatedCore, multi::sharded::ShardedCore, multi::remote::stream_merge::MergeCore,
 };
 
 /// The shard runtime of a node: what a database's writer starts when it runs more than one shard (SHARD-v2 R4).

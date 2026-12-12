@@ -1614,7 +1614,7 @@ async fn a_placed_indexed_guard_unions_every_registry_owner_and_judges_the_regis
 async fn an_unselected_shard_arm_reads_no_remote_observation_and_names_no_participant() {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use rtdb_typed::{filter::{Predicate, ValidSelect}, submit::{Alternative, AssertionGroup, Branch, Condition, Evidence, Guard}};
-    use crate::owner::reads::peers::PeerReads;
+    use crate::owner::actor::peers::PeerReads;
 
     #[derive(Default)]
     struct UnavailableOwner(AtomicUsize);

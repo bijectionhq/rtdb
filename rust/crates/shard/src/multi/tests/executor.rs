@@ -1170,7 +1170,7 @@ async fn a_cross_shard_write_with_a_family_closed_unit_is_a_refuse_everywhere() 
 /// CutRetired, not answered from retired history, and one whose `v - 1` is the floor reads.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_cross_shard_decision_reading_below_the_floor_is_refused_and_one_at_it_reads() {
-    use crate::owner::reads::peers::PeerContext;
+    use crate::owner::actor::peers::PeerContext;
 
     let (database, mut writers) = placed(2, plain, Arc::new(NoClaims)).await;
     let registry = Arc::new(Registry::default());
@@ -1241,7 +1241,7 @@ async fn a_read_lease_refuses_a_cut_below_the_retained_floor_after_a_raise_and_r
 /// the second write leaves it above the first's version.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_peer_read_below_the_peer_s_head_takes_the_line_time_at_the_predecessor_by_version() {
-    use crate::owner::reads::peers::PeerContext;
+    use crate::owner::actor::peers::PeerContext;
 
     let (database, mut writers) = placed(2, plain, Arc::new(NoClaims)).await;
     let registry = Arc::new(Registry::default());

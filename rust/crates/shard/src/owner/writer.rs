@@ -85,7 +85,7 @@ mod turns;
 pub use adoption::SHARD_TAIL_BELOW_HEAD;
 pub(crate) use adoption::MergeRoot;
 pub use cross::assemble_unique_claims;
-use crate::owner::reads::peers::{PeerReads, peer_context};
+use crate::owner::actor::peers::{PeerReads, peer_context};
 #[cfg(test)]
 pub(crate) use cross::select_indexed_guard;
 pub use scope_jobs::{CompactionDebt, FreezeDebt, FREEZE_CLEAR_AFTER, JobsReport, PurgeReceipts, ScopeDues, ScopeJobs, read_compaction_debt, read_freeze_debt};
