@@ -40,7 +40,7 @@
         "rust/crates/shard/src/multi/remote/topology.rs"
       ],
       "require": {
-        "a remote merge ends the giver's stream and disposes of no database: P2′ keeps the giver (SHARD-v2 R60 P1 §4)": "home\\.begin_global\\(Record::Shard\\(ShardRecord::Stream\\s*\\{\\s*shard:\\s*giver,\\s*database:\\s*Uuid::nil\\(\\)\\s*\\}\\)\\)\\?\\.commit\\(\\)\\.await\\?;\\s*\\}\\s*Ok\\(RemoteMerged\\s*\\{\\s*handoff,\\s*adopted\\s*\\}\\)"
+        "a remote merge ends the giver's stream and disposes of no database: P2′ keeps the giver (SHARD-v2 R60 P1 §4)": "home\\.change_stream\\(giver,\\s*Uuid::nil\\(\\)\\)\\.await\\?;\\s*\\}\\s*Ok\\(RemoteMerged\\s*\\{\\s*handoff,\\s*adopted\\s*\\}\\)"
       }
     },
     {

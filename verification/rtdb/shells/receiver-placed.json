@@ -17,7 +17,7 @@
       ],
       "require": {
         "a split's receiver is built and adopts only after the Place is appended (SHARD-v2 §2)": "let\\s+handoff\\s*=\\s*split_seated\\([^;]*\\)\\.await\\?;[\\s\\S]*?stage_adoption\\(",
-        "a split that crashed after its Stream and before its Place gives the empty receiver's stream back before starting over (SHARD-v2 §2)": "if\\s+self\\.home\\.placement\\(\\)\\.epoch\\(receiver\\)\\.is_none\\(\\)\\s*&&\\s*self\\.home\\.placement\\(\\)\\.stream_of\\(receiver\\)\\.is_some\\(\\)\\s*\\{[\\s\\S]*?database:\\s*uuid::Uuid::nil\\(\\)"
+        "a split that crashed after its Stream and before its Place gives the empty receiver's stream back before starting over (SHARD-v2 §2)": "if\\s+self\\.home\\.placement\\(\\)\\.epoch\\(receiver\\)\\.is_none\\(\\)\\s*&&\\s*self\\.home\\.placement\\(\\)\\.stream_of\\(receiver\\)\\.is_some\\(\\)\\s*\\{\\s*(?:use rtdb_format::log_record::\\{Record, shard::ShardRecord\\};\\s*)?self\\.home\\.change_stream\\(receiver, uuid::Uuid::nil\\(\\)\\)\\.await\\?;\\s*\\}\\s*let port = Arc::new\\(crate::multi::own::own_log::stream_to_own"
       }
     },
     {

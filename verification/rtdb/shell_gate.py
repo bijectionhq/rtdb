@@ -12816,8 +12816,8 @@ class ShellTests(unittest.TestCase):
             (merge, "giver_root.frontier, handoff.place",
              "Version(0), handoff.place"),
             ("the merge ends the giver after its Adopted and appends Stream nil, and disposes of no database: P2′ keeps the giver (SHARD-v2 R60 P1 §4)",
-             "    home.begin_global(Record::Shard(ShardRecord::Stream { shard, database: uuid::Uuid::nil() }))?.commit().await?;\n    Ok(Merged { handoff, adopted, ended })",
-             "    home.begin_global(Record::Shard(ShardRecord::Stream { shard, database: uuid::Uuid::nil() }))?.commit().await?;\n    port.database();\n    Ok(Merged { handoff, adopted, ended })"),
+             "    home.change_stream(shard, uuid::Uuid::nil()).await?;\n    Ok(Merged { handoff, adopted, ended })",
+             "    home.change_stream(shard, uuid::Uuid::nil()).await?;\n    port.database();\n    Ok(Merged { handoff, adopted, ended })"),
             ("a failover takes the own database over before home's fence",
              "let log = databases.take_over(database).await?;", "let log = databases.open(database).await?;"),
             ("only a prepared database no Stream names is disposed of",
@@ -13811,14 +13811,14 @@ class ShellTests(unittest.TestCase):
              '    if home.restoring_cut().is_none() {\n'
              '        home_writer.fold_merged_blocks(handoff.place, shard).await?;\n    }\n',
              '    let ended = retire(giver, home_writer)?;\n'
-             '    home.begin_global(Record::Shard(ShardRecord::Stream { shard, database: uuid::Uuid::nil() }))?.commit().await?;\n'),
+             '    home.change_stream(shard, uuid::Uuid::nil()).await?;\n'),
             (remote,
              '        if !home_writer.composed(handoff.place) {\n'
              '            return Err(invalid("The giver\'s root leaves the root of roots only once home\'s catalog composed the merge"));\n        }\n',
              '        home_writer.fold_merged_blocks(handoff.place, giver).await?;\n',
              '        drop_shard_root(home_writer, giver)?;\n'
              '        home.forget_published_root(giver);\n'
-             '        home.begin_global(Record::Shard(ShardRecord::Stream { shard: giver, database: Uuid::nil() }))?.commit().await?;\n'),
+             '        home.change_stream(giver, Uuid::nil()).await?;\n'),
         ):
             original = guard + fold + retire
             unchecked = guard.replace("if !home_writer.composed(handoff.place)", "if false")
