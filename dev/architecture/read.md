@@ -4,6 +4,10 @@ The R103 evidence on a single-owner Read or Changes page is the maximum of the o
 The same evidence accompanies derived witnesses and live witness invalidations at their observed cut.
 The owner register is coarse across the owner's places, and a captured family mask contributes its committed stamp maximum in this single-owner tier.
 The stamp is server-trusted metadata alongside the cut and its certificate.
+Live, speculative and sealed point reads carry this maximum even when the row is absent or masked.
+PlaceCensus joins the captured Home observation with the register and mask of each pinned owner.
+Read, SealedRead and PlaceCensus preserve the maximum collected before a refusal, in-band or in the typed gRPC status, independently of optional work reporting.
+An empty read set has an explicit zero maximum.
 
 Spec: [read.allium](../../spec/read.allium) · Lean namespace: `RTDB.Read` · Crates: `rtdb-database`, `rtdb-embedded`, `rtdb-fold-persisted`, `rtdb-query`, `rtdb-query-scan`, `rtdb-query-operators`, `rtdb-session`.
 

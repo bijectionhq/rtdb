@@ -2486,7 +2486,7 @@ class ShellTests(unittest.TestCase):
              "            let head = admission.admit_owner(&head);\n            heads.push((part.shard, head));",
              ("            heads.push((part.shard, head));",)),
             ("every owner of a pinned typed read reads under the admission's committed mask (SHARD-v2 R52)",
-             "            let head = admission.admit_owner(&head);\n            head.check_erasure_pending(at_owner(&head, self.cut), &tables).await?;",
+             "            let head = admission.admit_owner(&head);\n            report.observe_edep(head.owner_read_evidence().edep_at(at).unwrap_or_default());\n            head.check_erasure_pending(at_owner(&head, self.cut), &tables).await?;",
              ("            head.check_erasure_pending(at_owner(&head, self.cut), &tables).await?;", "            let head = admission.admit_owner(&head);")),
             ("every owner of a ranked typed read reads under the admission's committed mask (SHARD-v2 R52)",
              "            let head = admission.admit_owner(&head);\n            rtdb_fold_persisted::read::check_erasure_pending(\n",
@@ -20267,7 +20267,7 @@ class ShellTests(unittest.TestCase):
             ("Err(Invalid::Judge.anomaly())",))
         self.check_rejected_replacements(
             "cut-verifier", "the embedded database's read names its absent frame, judged by the one verifier (R79 §3.3, N = 1)",
-            "Ok(MemoryRead { cut, result, witnesses, recorded_answers, evidence: CutEvidence::Embedded })",
+            "Ok(MemoryRead { cut, result, witnesses, recorded_answers, edep_max: report.edep_max(), evidence: CutEvidence::Embedded })",
             ("Ok(MemoryRead { cut, result, witnesses, recorded_answers, evidence: CutEvidence::SingleLog(Box::new(todo!())) })",))
 
     def test_placed_and_control_headers_follow_home_s_log_and_the_record(self):
@@ -24643,7 +24643,7 @@ class ShellTests(unittest.TestCase):
             ("typed delivery requires and applies the read admission before it holds the capture",
              "answer.0.track_release_check_until([0; 32], release, cutoff)?;", ("",)),
             ("typed delivery requires and applies the read admission before it holds the capture",
-             "basis: InflightBasis::of(&*head) }),", ("basis: unchecked }),",)),
+             "basis: InflightBasis::of(&*head)\n                }),", ("basis: unchecked }),",)),
             ("a speculative generation is checked at capture and again alongside the family at delivery",
              "release.require_current().await?;\n                    Arc::new(release)", ("Arc::new(release)",)),
             ("a speculative generation is checked at capture and again alongside the family at delivery",
@@ -24652,8 +24652,8 @@ class ShellTests(unittest.TestCase):
              "self.handle.admit_speculative_read(generation, position, epoch, pool).await?;",
              ("self.handle.admit_replica_read(None).await?;", "self.handle.admit_speculative_read(generation, 0, epoch, pool).await?;")),
             ("a speculative read admits its position and family closure and passes the generation to delivery",
-             "self.handle.protected_answer(Arc::clone(&self.memory), &admission, capture, Some(release),",
-             ("self.handle.protected_answer(Arc::clone(&self.memory), &admission, capture, None,",)),
+             "self.handle.protected_answer(Arc::clone(&self.memory), &admission, capture, Some(release), None,",
+             ("self.handle.protected_answer(Arc::clone(&self.memory), &admission, capture, None, None,",)),
             ("a speculative read admits its position and family closure and passes the generation to delivery",
              "read_typed_at(&head, &storage, &queries, cut, register, scope, None, false, None, work)",
              ("read_typed_at(&head, &storage, &queries, cut, register, &ReaderScope::Unrestricted, None, false, None, work)",)),
@@ -26242,8 +26242,8 @@ class ShellTests(unittest.TestCase):
              "let (index, fanout) = self.obtain_read_index(&admitted, ask, &request_metadata, routing).await?;",
              ("let (index, fanout) = cached_head();",)),
             ("a hosted head read certifies before using a placed follower",
-             "return self.relay_read(admitted, &egress, follower, request_metadata, body, Some(index)).await;",
-             ("return self.relay_read(admitted, &egress, follower, request_metadata, body, None).await;",)),
+             "return self.relay_read(admitted, &egress, follower, request_metadata, body, Some(index), report.clone()).await;",
+             ("return self.relay_read(admitted, &egress, follower, request_metadata, body, None, report.clone()).await;",)),
             ("a caller cannot supply a read index over a direct connection",
              "    if !relayed {\n        return Err(forbidden_status(",
              ("    if false {\n        return Err(forbidden_status(",)),
@@ -26951,13 +26951,49 @@ class ShellTests(unittest.TestCase):
               "self.owners.iter().filter(|(first, _)| *first <= cut).filter_map(|(_, owner)| owner.edep_at(cut)).max()",
               "self.mask_edep")),
             ("R103 a placed read joins the selected registers with their admitted masks",
-             "(owner_edep_max, owner_edep_max.max(mask_edep))", ("(owner_edep_max, owner_edep_max)",)),
+             "register.max(masks).max(pin.family().admitted_edep()).unwrap_or_default()",
+             ("register.unwrap_or_default()", "register.max(masks).unwrap_or_default()",
+              "register.max(pin.family().admitted_edep()).unwrap_or_default()")),
             ("R103 the changes page uses the delivered through cut and every admitted mask",
              "owners.iter().filter_map(|owner| owner.edep_at(Version(last))).max().max(*mask_edep)",
              ("owners.iter().filter_map(|owner| owner.edep_at(Version(through))).max()",
               "owners.iter().filter_map(|owner| owner.edep_at(Version(last))).max()")),
         ):
             self.check_rejected_replacements("owner-edep", law, original, mutants)
+
+    def test_r103_read_reply_edep_mutants(self):
+        for law, original, mutant in (
+            ("R103 every typed page and its witnesses carry the observed maximum",
+             "edep_max: Some(read.edep_max),", "edep_max: None,"),
+            ("R103 both live refusal exits carry examined evidence",
+             "yield reply(Outcome::Refusal(read_refusal_with_work(Verb::Read, reason, &work)));\n                    break;",
+             "yield reply(Outcome::Refusal(proto::Refusal::for_verb(Verb::Read, reason, true)));\n                    break;"),
+            ("R103 sealed and live refusals encode the same report maximum",
+             "refusal.edep_max = Some(work.edep_max());", ""),
+            ("R103 status refusals preserve the serving peer and local maxima",
+             "refusal.edep_max = Some(refusal.edep_max.unwrap_or_default().max(edep_max));",
+             "refusal.edep_max = Some(edep_max);"),
+            ("R103 census status and page carry the admitted maximum",
+             "edep_max: Some(edep_max),", "edep_max: None,"),
+            ("R103 a relayed point read requires and carries its peer maximum",
+             "Some(proto::read_reply::Outcome::Refusal(refusal)) => refusal.edep_max,",
+             "Some(proto::read_reply::Outcome::Refusal(_)) => Some(0),"),
+            ("R103 an overtaking committed mask is observed before the refusal",
+             "report.observe_edep(admitted.masks.admitted_edep().unwrap_or_default());", ""),
+            ("R103 placed census observes its pin before reading occupancy",
+             "crate::read_capture::observe_pinned_edep(report, &pinned)?;", ""),
+            ("R103 a refused point read has already observed its cut and mask",
+             "work.observe_edep(edep.unwrap_or_default());", ""),
+            ("R103 the selected owner cut is recorded before checking for erased inputs",
+             "report.observe_edep(head.owner_read_evidence().edep_at(at).unwrap_or_default());", ""),
+            ("R103 embedded point reads and refusals observe the same retained register and mask",
+             "report.observe_edep(state.edep_max.max(family.mask_edep(id)));", ""),
+            ("R103 embedded census pages and refusals use the same report",
+             "Ok(ObservedPage { page, edep_max: report.edep_max() })", "Ok(ObservedPage { page, edep_max: 0 })"),
+            ("R103 owner archives emit the observed maximum even when it is zero",
+             "let edep = Some(edep.unwrap_or_default());", ""),
+        ):
+            self.check_rejected_replacements("read-reply-edep", law, original, (mutant,))
 
     def test_sliced_declarations_leave_ordinary_descriptors_and_admission_frozen(self):
         manifest = RULES / "placed-only-descriptors-frozen.json"

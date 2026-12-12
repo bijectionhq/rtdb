@@ -1599,6 +1599,8 @@ message PlaceCensusReply {
   // With pin_id, each page carries the Guard.witnessed seal for the range it passed.
   // The pinned census ends when the reply carries no continuation.
   optional bytes range_witness = 5;
+  // Maximum erasure dependency of the owners and masks admitted for this page.
+  optional uint64 edep_max = 6;
 }
 
 // Capabilities takes Empty and returns Capabilities with no rows.
@@ -2600,7 +2602,7 @@ message ReadPage {
   optional uint64 placed_from = 12;
   // An evidenced zero-query head read refreshes the authenticated Exact acknowledgement roster.
   AckRoster ack_roster = 13;
-  // Maximum of the admitted owner register and the family mask at this read.
+  // Maximum of the admitted owner registers and family masks. Zero for an empty read set.
   optional uint64 edep_max = 14;
 }
 
@@ -4488,6 +4490,9 @@ message Refusal {
   // order. A Submit reports one entry with its submit counters. Present only
   // while the same reader scope and erase mask admit the report.
   repeated QueryWork work = 94;
+  // On read-like calls, maximum erasure dependency examined before refusal.
+  // Present even when the maximum is zero.
+  optional uint64 edep_max = 134;
 }
 
 service Data {

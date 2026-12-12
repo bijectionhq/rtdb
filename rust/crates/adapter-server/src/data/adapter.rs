@@ -469,14 +469,14 @@ impl ReadCall {
 
     pub(crate) async fn place_census(
         &self, table: rtdb_typed::model::TableName, start: rtdb_typed::place_census::Start,
-        limit: std::num::NonZeroUsize, pin_id: Option<u64>,
-    ) -> Outcome<(rtdb_typed::place_census::Page, Arc<dyn AdapterReadDelivery>)> {
+        limit: std::num::NonZeroUsize, pin_id: Option<u64>, report: &rtdb_typed::read::ReadReport,
+    ) -> Outcome<(rtdb_typed::place_census::ObservedPage, Arc<dyn AdapterReadDelivery>)> {
         self.admit_every_place(true)?;
         self.bound_scope().await?;
         let scope = self.principal.reader_scope(self.database.name());
         let hold = pin_id.map(|id| principal_pin_name(&self.principal, id));
         let request = rtdb_typed::place_census::Request { table, start, limit, hold };
-        let page = self.attachment().place_census(request, &scope, &self.cancellation).await
+        let page = self.attachment().place_census(request, &scope, &self.cancellation, report).await
             .map_err(|error| refusal_of(&error))?;
         self.bound_scope().await?;
         Ok(page)
@@ -749,7 +749,7 @@ impl ReadCall {
                     return Err(crate::protocol::pages::cursor_expired(floor, last_restore));
                 }
                 AdapterChanges::Touches { through, times, owner_evidence, .. } => RowChangeResponse::Page(proto::RowChangePage {
-                    edep_max: owner_evidence.as_ref().and_then(|owner| owner.edep_at(Version(through))),
+                    edep_max: Some(owner_evidence.as_ref().and_then(|owner| owner.edep_at(Version(through))).unwrap_or_default()),
                     certificate: None, frame: None, frame_sealed: None, placement_boundary: false, owner_complete_through: None, tenancy_boundary: false,
                     after: request.after,
                     through: Some(proto::Cut {
@@ -2270,7 +2270,7 @@ mod tests {
             let FeedPage::Read(RowChangeResponse::Page(progress), advances) = port.change_page(read_feed).await.unwrap()
                 else { panic!("expected a live witness invalidation"); };
             assert!(progress.groups.is_empty());
-            assert_eq!(advances.invalidated, [proto::WitnessInvalidated { edep_max: None, id: 10, observed: progress.through }]);
+            assert_eq!(advances.invalidated, [proto::WitnessInvalidated { edep_max: Some(0), id: 10, observed: progress.through }]);
             let stale = decide(5, None, guard()).await;
             assert!(matches!(stale.adapter, Some(typed::Evidence::Unrecorded(typed::Refusal::AssertFailed { guard: 0 }))));
             let mut tampered = sealed.to_vec();

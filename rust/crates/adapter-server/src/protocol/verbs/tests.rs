@@ -1042,10 +1042,10 @@ async fn adapter_read_entry_returns_the_surviving_head_on_the_same_exchange() {
     let reply = output.next().await.unwrap().unwrap();
     assert_eq!(
         reply.outcome,
-        Some(proto::read_reply::Outcome::Refusal(proto::Refusal::new(
-            reason,
-            RefusalEffect::NotApplied,
-        )))
+        Some(proto::read_reply::Outcome::Refusal(proto::Refusal {
+            edep_max: Some(0),
+            ..proto::Refusal::new(reason, RefusalEffect::NotApplied)
+        }))
     );
     assert!(output.next().await.is_none());
 }
@@ -2980,7 +2980,10 @@ async fn adapter_read_returns_cut_retired_with_the_requested_position() {
     let expected = retired.clone();
     let mut output = read_with(move |_| async move { Err(retired) }, request);
     let reply = output.next().await.unwrap().unwrap();
-    assert_eq!(reply.outcome, Some(proto::read_reply::Outcome::Refusal(proto::Refusal::new(expected, RefusalEffect::NotApplied))));
+    assert_eq!(reply.outcome, Some(proto::read_reply::Outcome::Refusal(proto::Refusal {
+        edep_max: Some(0),
+        ..proto::Refusal::new(expected, RefusalEffect::NotApplied)
+    })));
     assert!(output.next().await.is_none());
 }
 
@@ -2995,7 +2998,10 @@ async fn undone_read_refusal_sets_not_applied_and_validates_bounds_and_head_last
     let request = proto::ReadRequest { database_id: Some(id.clone()), selector: Some(rtdb_adapter_api::data::v1::read_request::Selector::At(6)), ..Default::default() };
     let mut output = read_with(move |_| async move { Err(undone) }, request);
     let reply = output.next().await.unwrap().unwrap();
-    assert_eq!(reply.outcome, Some(proto::read_reply::Outcome::Refusal(proto::Refusal::new(expected.clone(), RefusalEffect::NotApplied))));
+    assert_eq!(reply.outcome, Some(proto::read_reply::Outcome::Refusal(proto::Refusal {
+        edep_max: Some(0),
+        ..proto::Refusal::new(expected.clone(), RefusalEffect::NotApplied)
+    })));
     assert!(output.next().await.is_none());
 
     // data::read_refusal accepts valid Undone and rejects malformed bounds/ids/times.

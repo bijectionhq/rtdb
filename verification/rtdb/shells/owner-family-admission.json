@@ -58,7 +58,7 @@
         "rust/crates/database/src/feeds/adapter_read.rs"
       ],
       "require": {
-        "every owner of a pinned typed read reads under the admission's committed mask (SHARD-v2 R52)": "let head = admission\\.admit_owner\\(&head\\);\\s*head\\.check_erasure_pending\\(at_owner\\(&head, self\\.cut\\), &tables\\)\\.await\\?;\\s*heads\\.insert\\(part\\.shard\\(\\), head\\);",
+        "every owner of a pinned typed read reads under the admission's committed mask (SHARD-v2 R52)": "let head = admission\\.admit_owner\\(&head\\);\\s*report\\.observe_edep\\(head\\.owner_read_evidence\\(\\)\\.edep_at\\(at\\)\\.unwrap_or_default\\(\\)\\);\\s*head\\.check_erasure_pending\\(at_owner\\(&head, self\\.cut\\), &tables\\)\\.await\\?;\\s*heads\\.insert\\(part\\.shard\\(\\), head\\);",
         "every owner of a ranked typed read reads under the admission's committed mask (SHARD-v2 R52)": "let head = admission\\.admit_owner\\(&head\\);\\s*rtdb_fold_persisted::read::check_erasure_pending\\(\\s*head\\.fold\\(\\), at_owner\\(&head, self\\.cut\\), std::slice::from_ref\\(&key\\.table\\),"
       }
     },

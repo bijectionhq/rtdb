@@ -53,7 +53,7 @@ pub struct AdapterRows {
     /// One owner can supply complete ordered commit evidence for this cut.
     pub local_sections: bool,
     /// The selected owner registers joined with the masks captured during admission.
-    pub edep_max: Option<u64>,
+    pub edep_max: u64,
     pub register: rtdb_format::census::CensusRegister,
     pub answers: Vec<TypedAnswer>,
     pub recorded_answers: Vec<Option<RecordedAnswer>>,
@@ -86,7 +86,7 @@ impl AdapterRows {
 }
 
 /// Answers `queries` at the head, or at the applied position `at` within the history window.
-pub async fn read_typed(head: &CapturedHead, storage: &DatabaseFiles, queries: &[Query], at: Option<u64>, scope: &ReaderScope, work: impl Into<read::ReadWork>) -> Result<AdapterRows> {
+pub async fn read_typed(head: &CapturedHead, storage: &DatabaseFiles, queries: &[Query], at: Option<u64>, scope: &ReaderScope, work: impl Into<read::ReadReport>) -> Result<AdapterRows> {
     let cut = crate::ordered_reads::adapter_read_cut(head, storage, at).await?;
     let register = match at {
         Some(position) => head.census_register_at(position).clone(),
@@ -124,7 +124,7 @@ pub(crate) async fn read_typed_at(
     head: &CapturedHead, storage: &DatabaseFiles, queries: &[Query], cut: Cut,
     register: rtdb_format::census::CensusRegister, scope: &ReaderScope,
     shard_read: Option<(&ShardReads, &ReadAdmission)>, record_answers: bool,
-    tokens: Option<&crate::read_tokens::ReadTokens>, work: &read::ReadWork,
+    tokens: Option<&crate::read_tokens::ReadTokens>, work: &read::ReadReport,
 ) -> Result<AdapterRows> {
     for query in queries { read::require_primary_ranges(query)?; }
     let placed_database = !head.shard_placement().is_absent();
@@ -134,6 +134,12 @@ pub(crate) async fn read_typed_at(
 
     let mut admission = storage.read_budget()?;
     let current_incarnation = head.incarnation_at(head.cut().basis.position());
+    let version = cut.basis.version();
+    if !queries.is_empty() {
+        let evidence = head.owner_read_evidence();
+        let edep = if placed_database { evidence.mask_edep() } else { evidence.edep_at(version) };
+        work.observe_edep(edep.unwrap_or_default());
+    }
     let mut redemption = match queries {
         [query @ Query { shape: rtdb_typed::query::Shape::CountContributors(request), .. }] => {
             let tokens = tokens.ok_or_else(AnswerReadToken::invalid)?;
@@ -147,6 +153,9 @@ pub(crate) async fn read_typed_at(
     let original_queries = queries;
     let queries = redemption.as_ref().map_or(original_queries, |(queries, _, _)| queries.as_slice());
     let names = selection_tables(queries.iter().map(|query| &query.predicate));
+    let home = names.iter().any(|name| head.row_iids(&name.table_ref()).class().is_home())
+        .then(|| head.fold().meta.index().edep_at(version)).flatten();
+    work.observe_edep(home.unwrap_or_default());
     let (mut source, definitions, _membership_clock) = open_typed_sections(
         head, storage, cut, scope, shard_read, &names, indexed, &mut admission,
     ).await?;
@@ -163,7 +172,7 @@ pub(crate) async fn read_typed_at(
             query.predicate.table.is_legal_hold() && query.predicate.table.table_ref() == *table && read::query_unit(query).is_some()
         })).collect();
     if placed_database && (indexed || !placed_tables.is_empty()) {
-        source.open_placed(queries, queries.iter().map(|query| &query.predicate), &placed_tables, &mut admission).await?;
+        source.open_placed(queries, queries.iter().map(|query| &query.predicate), &placed_tables, &mut admission, work).await?;
         // One pinned cut, one time: expiry and visibility are judged at the version line's time at the cut, the same for
         // every owner (SHARD-v2 R36), and a cursor binds the state of every owner it read, not home's alone.
         cut = source.cut;
@@ -205,16 +214,10 @@ pub(crate) async fn read_typed_at(
             recorded_answers.push(recorded);
         }
     }
-    let (owner_edep_max, edep_max) = if let Some(placed) = &source.placed {
-        let selected_home = names.iter().any(|name| head.row_iids(&name.table_ref()).class().is_home());
-        let home = selected_home.then(|| head.fold().meta.index().edep_at(cut.basis.version())).flatten();
-        let owner_edep_max = placed.pin.owner_edep_max()?.max(home);
-        let home_mask = selected_home.then(|| head.owner_read_evidence().mask_edep()).flatten();
-        let mask_edep = placed.heads.values().filter_map(|head| head.owner_read_evidence().mask_edep()).max().max(home_mask);
-        (owner_edep_max, owner_edep_max.max(mask_edep))
+    let owner_edep_max = if let Some(placed) = &source.placed {
+        placed.pin.owner_edep_max()?.max(home)
     } else {
-        let version = cut.basis.version();
-        (head.fold().meta.index().edep_at(version), head.owner_read_evidence().edep_at(version))
+        head.fold().meta.index().edep_at(version)
     };
     let answer_owners = source.placed.as_ref().map(|placed| {
         crate::read_tokens::AnswerOwners::at(placed.heads.iter().map(|(shard, _)| *shard))
@@ -227,7 +230,7 @@ pub(crate) async fn read_typed_at(
         }
     }
     Ok(AdapterRows {
-        cut, incarnation, local_sections, edep_max,
+        cut, incarnation, local_sections, edep_max: work.edep_max(),
         register, answers: result.answers, recorded_answers, frame_digest: None, exact_seal: None, certificate: None, frame: None, placed_from: None, ack_roster: None, work: result.work,
         global_generations: None, read_bindings: Vec::new(), coverage_publications,
         owner_edep_max,
@@ -283,7 +286,7 @@ pub(crate) async fn capture_indexed_interest(
         head, storage, cut, scope, shard_read, &names, true, &mut admission,
     ).await?;
     if !head.shard_placement().is_absent() {
-        source.open_placed(&[], std::iter::once(selection.predicate()), &[], &mut admission).await?;
+        source.open_placed(&[], std::iter::once(selection.predicate()), &[], &mut admission, &read::ReadReport::default()).await?;
     }
     let cut = source.cut;
     let witness = selection.capture(&source, &definitions, cut, head.incarnation_at(cut.basis.position()),
@@ -402,6 +405,7 @@ pub(crate) struct ScopedRegistry<'a> {
     /// The discovery's cut and its line time.
     pub(crate) cut: Cut,
     pub(crate) budget: &'a mut ReadBudget,
+    pub(crate) report: &'a read::ReadReport,
 }
 
 #[async_trait]
@@ -411,6 +415,7 @@ impl rtdb_shard::RegistryAdmission for ScopedRegistry<'_> {
         rows: BTreeSet<Vec<u8>>,
     ) -> Result<Option<BTreeSet<VersionId>>> {
         let head = CapturedHead::from(rtdb_shard::admit_owner(part.head(), family));
+        self.report.observe_edep(head.owner_read_evidence().edep_at(part.version()).unwrap_or_default());
         let cut = at_owner(&head, self.cut);
         let access = self.scope.for_table(visibility_at_cut(&head, registry, cut.basis).is_some());
         if access == RowAccess::All { return Ok(None); }
@@ -494,6 +499,7 @@ impl DurableSections<'_> {
     /// Holds the union of the request's owners at the admitted version.
     async fn open_placed<'p>(
         &mut self, queries: &[Query], predicates: impl Iterator<Item = &'p Predicate>, placed_tables: &[TableRef], budget: &mut ReadBudget,
+        report: &read::ReadReport,
     ) -> Result<()> {
         let (reads, admission) = self.shard_read.ok_or_else(missing_rank_owner)?;
         let at = self.cut.basis.version();
@@ -515,6 +521,7 @@ impl DurableSections<'_> {
             if !destinations.is_empty() {
                 let roots = destinations.iter().map(|name| locate(&data, name)).collect();
                 let exact_pin = reads.pin_cut_for(&roots, at).await?;
+                crate::read_capture::observe_pinned_edep(report, &exact_pin)?;
                 owners.extend(exact_pin.shards());
                 membership_pins.push(exact_pin);
                 if head.row_iids(&data).class().is_home() { home_tables.insert(data.clone()); }
@@ -527,10 +534,12 @@ impl DurableSections<'_> {
                 )?;
                 let mut registry_scope = ScopedRegistry {
                     storage: self.storage, scope: self.scope, definitions, cut: self.cut, budget: &mut *budget,
+                    report,
                 };
                 let pin = reads.pin_cut_for_membership(
                     &source, &data, &predicate.places, Some(&dependency), &locate, &mut registry_scope, at.0, at,
                 ).await?;
+                crate::read_capture::observe_pinned_edep(report, &pin)?;
                 if pin.time(&source).await? != self.cut.system_time { return Err(membership_time_mismatch()); }
                 owners.extend(pin.shards());
                 membership_pins.push(pin);
@@ -550,6 +559,7 @@ impl DurableSections<'_> {
             Some(index) => membership_pins.swap_remove(index),
             None => reads.pin_cut(&owners, at).await?,
         };
+        crate::read_capture::observe_pinned_edep(report, &cut)?;
         let time = cut.time(&source).await?;
         if membership_time.is_some_and(|expected| time != expected) {
             return Err(membership_time_mismatch());
@@ -562,6 +572,7 @@ impl DurableSections<'_> {
         for part in cut.parts() {
             let head = CapturedHead::from(part.head().clone());
             let head = admission.admit_owner(&head);
+            report.observe_edep(head.owner_read_evidence().edep_at(at).unwrap_or_default());
             head.check_erasure_pending(at_owner(&head, self.cut), &tables).await?;
             heads.insert(part.shard(), head);
         }

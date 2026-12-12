@@ -2520,6 +2520,67 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let erased = erased.cut.unwrap().position;
         assert_eq!(count_with_edep(&mut client, Some(written)).await, (0, Some(90)));
         assert_eq!(count_with_edep(&mut client, Some(erased)).await, (1, Some(90)));
+
+        let point = proto::Query {
+            predicate: Some(proto::Predicate {
+                table: Some(table()), places: vec![Bytes::from_static(PLACE)],
+                filter: Some(proto::Filter {
+                    filter: Some(proto::filter::Filter::Compare(proto::filter::Compare {
+                        column: Some(proto::Column { column: Some(proto::column::Column::Id(proto::Empty {})) }),
+                        op: proto::CompareOp::Eq.into(),
+                        value: Some(rtdb_adapter_api::typed::value_to_wire(&Value::Id(b"a".to_vec()))),
+                    })),
+                }),
+                ..Default::default()
+            }),
+            shape: Some(proto::query::Shape::PrimaryRows(proto::query::PrimaryRows { limit: 1, ..Default::default() })),
+            ..Default::default()
+        };
+        let read = |queries| proto::ReadRequest {
+            database: "tenant".into(),
+            database_id: Some(DATABASE.as_bytes().to_vec().into()),
+            selector: Some(proto::read_request::Selector::At(written)),
+            queries, ..Default::default()
+        };
+        let read_reply::Outcome::Page(empty) = client.read_outcome(read(vec![point])).await else {
+            panic!("masked key must answer its point read");
+        };
+        assert_eq!(empty.edep_max, Some(90));
+        assert_eq!(typed_rows::decode(&definition(),
+            match empty.answers[0].answer.as_ref() {
+                Some(proto::answer::Answer::Rows(rows)) => &rows.arrow_ipc,
+                _ => panic!("expected point rows"),
+            }).unwrap().len(), 0);
+
+        let query = proto::Query {
+            predicate: Some(proto::Predicate {
+                table: Some(proto::Table { schema: "public".into(), name: "missing".into() }),
+                places: vec![Bytes::from_static(PLACE)],
+                ..Default::default()
+            }),
+            shape: Some(proto::query::Shape::Count(proto::Empty {})),
+            ..Default::default()
+        };
+        let reply = client.read_outcome(read(vec![query])).await;
+        let read_reply::Outcome::Refusal(refused) = reply else { panic!("unknown table") };
+        assert!(matches!(refused.reason, Some(Reason::UnknownTable(_))));
+        assert_eq!(refused.edep_max, Some(90));
+
+        let census = proto::PlaceCensusRequest {
+            database: "tenant".into(), database_id: DATABASE.as_bytes().to_vec().into(),
+            writer_epoch: Some(epoch), table: Some(table()), limit: 1, start: Some(proto::place_census_request::Start::At(written)),
+            ..Default::default()
+        };
+        let request = client.request(census.clone());
+        let page = client.client.place_census(request).await.unwrap().into_inner();
+        assert_eq!(page.edep_max, Some(90));
+        let bad = client.request(proto::PlaceCensusRequest {
+            table: Some(proto::Table { schema: "public".into(), name: "missing".into() }), ..census
+        });
+        let status = client.client.place_census(bad).await.unwrap_err();
+        let refused = super::decode_status_refusal(&status).unwrap();
+        assert!(matches!(refused.reason, Some(Reason::UnknownTable(_))));
+        assert_eq!(refused.edep_max, Some(90));
         running.stop().await;
     }
 

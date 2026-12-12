@@ -19,7 +19,8 @@ use rtdb_value::{
 
 use rtdb_typed::{
     filter::WitnessSelection,
-    place_census::{Census, Cursor, Judgment, Page, PageToken, Predecessor, Request, Start, named_hold},
+    place_census::{Census, Cursor, Judgment, ObservedPage, PageToken, Predecessor, Request, Start, named_hold},
+    read::{ReadRefusal, ReadReport},
     summary_witness::SummaryWitness,
 };
 
@@ -27,7 +28,12 @@ use super::{MemoryDatabase, PredecessorView, Result, State, erasure_fingerprint}
 
 impl MemoryDatabase {
     /// Reads one authenticated retained occupancy page under the caller's effective read scope.
-    pub async fn place_census(&self, request: Request, scope: &ReaderScope) -> Result<Page> {
+    pub async fn place_census(&self, request: Request, scope: &ReaderScope) -> Result<ObservedPage, ReadRefusal> {
+        let report = ReadReport::default();
+        self.census_page(request, scope, &report).await.map_err(|reason| report.refusal(reason))
+    }
+
+    async fn census_page(&self, request: Request, scope: &ReaderScope, report: &ReadReport) -> Result<ObservedPage> {
         request.check_limit()?;
         let sealer = TokenSealer::new(self.id);
         let hold = request.hold.map(|name| self.census_hold(name)).transpose()?;
@@ -41,12 +47,18 @@ impl MemoryDatabase {
             }
         };
         let state = self.retained(at)?;
+        report.observe_edep(state.edep_max);
         let table = state.tables.get(&request.table).ok_or_else(|| rtdb_typed::read::unknown_table(&request.table))?;
         if scope.for_table(table.visibility.is_some()) != RowAccess::All {
             return Err(Anomaly::from_code(Kind::Forbidden(ForbiddenKind::PermissionDenied).code(),
                 "A complete place census needs authority over every row of the table"));
         }
-        let erased = self.erasures.lock().expect("memory erase ledger").closed_units(DatabaseId(self.id));
+        let erased = {
+            let family = self.erasures.lock().expect("memory erase ledger");
+            let id = DatabaseId(self.id);
+            report.observe_edep(family.mask_edep(id));
+            family.closed_units(id)
+        };
         let census = Census {
             table: &request.table,
             generation: table.generation,
@@ -66,13 +78,14 @@ impl MemoryDatabase {
             let occupancy = state.occupancy_at(&request.table.table_ref(), window.range(), at, &erased)?;
             window.page(&occupancy.read())?
         };
-        page.seal(
+        let page = page.seal(
             |cursor| ready(sealer.seal::<PageToken>(0, &self.key, &cursor.encode()).map(|seal| seal.into_bytes())),
             |evidence| ready(evidence.encode().and_then(|bytes| {
                 let bytes = bytes.ok_or_else(DerivedReadToken::invalid)?;
                 sealer.seal::<DerivedReadToken>(0, &self.key, &bytes).map(|seal| seal.into_bytes())
             })),
-        ).await
+        ).await?;
+        Ok(ObservedPage { page, edep_max: report.edep_max() })
     }
 
     fn census_hold(&self, name: String) -> Result<PlaceCensusHold> {

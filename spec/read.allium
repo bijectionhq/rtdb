@@ -25,6 +25,7 @@
 -- rtdb-embedded supplies MemoryDatabase's retained state and admitted reader scope to the shared typed paging and token evidence logic.
 -- A fork's census covers inherited puts through the fork cut under its inheritance filter and its own puts through the census cut.
 -- At a placed database the census pins every owner of the database at one cut, whose cells must tile the whole cell space by each owner's own pinned map, or the census refuses incomplete.
+-- The census page carries the R103 maximum examined in the retained occupancy read, including the Home and pinned-owner registers and their admitted masks.
 -- Each owner contributes only the postings of the cells it owns at the cut, and one place's postings at several owners merge into one extent whose first surviving put is the earliest of any owner's.
 -- A placed continuation and witness also bind every owner's cells at the cut, its retained files, the committed family mask's closed units and each owner's erases at or below the cut.
 -- R81 PlaceCensus with pin_id binds the caller's live R76 named feed pin, including its original enrollment and lower version H.
@@ -141,7 +142,9 @@ entity TypedRead {
     -- R103 uses the selected cut to read the owner register and joins it with the admitted family mask.
     -- A witness carries the same evidence as the read that authored it.
     -- The family mask's contribution includes a stamped entry even when its erase lies above the selected cut.
-    edep_max: Integer?
+    -- R103 point reads carry their maximum even when a key is absent or masked.
+    -- A read with no queries reports zero.
+    edep_max: Integer
     -- One adapter read of typed tables: every query answered at one cut over its table's visible rows.
     -- A bounded binary row window walks its exclusive storage-key range at the read's cut and stops at its requested identity count.
     -- Identities with no surviving version count toward the window's work.
@@ -520,6 +523,9 @@ entity SealedSnapshotRead {
 -- QueryWork records the access path, declared indexes, logical rows examined and returned, contributing logical index views and monotonic server time.
 -- Each reported count includes only inputs the caller's R18 visibility and the R52 family erase mask admit at the read's cut.
 -- An admitted read refusal reports work already done in query order under those same visibility and mask premises.
+-- R103 a Read, SealedRead or PlaceCensus refusal reports the maximum of the owner registers and masks examined before it refused.
+-- A refusal before data admission carries zero explicitly.
+-- A relay preserves the serving peer's reported maximum.
 -- A refused or undeliverable read reports no rows returned.
 -- For an indexed place set, QueryWork.member_roots counts distinct admitted destinations before data matching or pagination.
 -- A destination with no matching data still contributes one, and duplicate grants to the same destination contribute one together.
@@ -575,7 +581,7 @@ entity TypedFeedPage {
     -- A named place's receiving owner contributes its register once the delivered window reaches that tenure.
     -- A receiver serving a retired giver's history contributes from the first covered tenure.
     -- The stamp includes mask evidence from the scans that admitted the returned prefix.
-    edep_max: Integer?
+    edep_max: Integer
     -- One page of the typed change feed: the row changes in (after, through], by batch, of each interest that reads
     -- them, each event naming its interest's id.
     -- R61. The writer receipt binds the database, commit version and opaque identity of the event inside the commit.

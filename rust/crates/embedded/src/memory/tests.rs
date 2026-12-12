@@ -78,6 +78,21 @@ fn stamped_submits_bind_receipts_and_reads_to_the_erasure_dependency() {
     let masked = read(&db, committed);
     assert_eq!(masked.edep_max, 90);
     assert_eq!(masked.result.answers[0].answer, Answer::Count(0));
+
+    use rtdb_typed::place_census::Start;
+    let census = complete(db.place_census(rtdb_typed::place_census::Request {
+        table: table(), start: Start::At(committed), limit: 1usize.try_into().unwrap(), hold: None,
+    }, &ReaderScope::Unrestricted)).unwrap();
+    assert_eq!(census.edep_max, 90);
+    let unknown = Query {
+        predicate: Predicate { table: TableName::new("app", "missing").unwrap(), ..text().predicate },
+        shape: Shape::Count, ..text()
+    };
+    let refused = complete(db.read(&[unknown], Some(committed), &ReaderScope::Unrestricted, 1 << 20, Timestamp(4), None))
+        .err().expect("unknown table");
+    assert_eq!(refused.reason.code, rtdb_typed::errors::UNKNOWN_TABLE);
+    assert_eq!(refused.edep_max, 90);
+    assert_eq!(complete(db.read(&[], Some(committed), &ReaderScope::Unrestricted, 1 << 20, Timestamp(4), None)).unwrap().edep_max, 0);
 }
 
 #[test]
@@ -332,10 +347,10 @@ fn an_exact_destination_union_guards_only_its_named_places() {
 
 fn census_page(
     db: &MemoryDatabase, start: rtdb_typed::place_census::Start, limit: usize,
-) -> Result<rtdb_typed::place_census::Page> {
+) -> Result<rtdb_typed::place_census::Page, read::ReadRefusal> {
     complete(db.place_census(rtdb_typed::place_census::Request {
         table: table(), limit: limit.try_into().unwrap(), start, hold: None,
-    }, &ReaderScope::Unrestricted))
+    }, &ReaderScope::Unrestricted)).map(|observed| observed.page)
 }
 
 fn census_guard(db: &mut MemoryDatabase, time: u8, sealed: Vec<u8>) -> Result<Evidence, Refusal> {
@@ -359,7 +374,7 @@ fn held_census_reports_transient_places_at_fresh_cuts_and_guards_only_the_passed
     db.pin_feed(hold, b"reader", Timestamp(3)).unwrap();
     let page = |db: &MemoryDatabase, start, limit: usize| complete(db.place_census(Request {
         table: table(), start, limit: limit.try_into().unwrap(), hold: Some(feed_pin_name(b"reader", 7)),
-    }, &ReaderScope::Unrestricted));
+    }, &ReaderScope::Unrestricted)).map(|observed| observed.page);
 
     let first = page(&db, Start::Head, 1).unwrap();
     assert_eq!(first.places, [b"b".to_vec()]);
@@ -399,7 +414,7 @@ fn held_census_reserves_its_passed_range_after_one_conflict_on_a_growing_table()
     db.pin_feed(hold, b"reader", Timestamp(3)).unwrap();
     let page = |db: &MemoryDatabase, limit: usize| complete(db.place_census(Request {
         table: table(), start: Start::Head, limit: limit.try_into().unwrap(), hold: Some(feed_pin_name(b"reader", 7)),
-    }, &ReaderScope::Unrestricted)).unwrap();
+    }, &ReaderScope::Unrestricted)).unwrap().page;
     let Next::HeldRange { witness, continuation: Some(_) } = page(&db, 1).next else { panic!("expected a passed prefix") };
     let database_id = LogId::of(DatabaseId(db.id)).bytes();
     let guarded = |retry, sealed| Submit {
@@ -528,7 +543,7 @@ fn embedded_place_census_authenticates_the_cursor_and_binds_the_read_scope() {
     let governed = complete(db.place_census(Request {
         table: legal_hold_definition().table, start: Start::Head, limit: 1usize.try_into().unwrap(), hold: None,
     }, &ReaderScope::PublicOnly));
-    assert_eq!(governed.err().unwrap().kind, Kind::Forbidden(rtdb_value::error::ForbiddenKind::PermissionDenied));
+    assert_eq!(governed.err().unwrap().reason.kind, Kind::Forbidden(rtdb_value::error::ForbiddenKind::PermissionDenied));
 }
 
 #[test]
@@ -1067,7 +1082,7 @@ fn single_place_rows_resume_with_a_primary_key_and_refuse_the_retired_id_cursor(
 
     let retired = Keyset(vec![Value::Id(vec![3]), Value::Id(vec![3])]);
     let refused = read(rows(true, Some(retired))).err().unwrap();
-    assert_eq!(refused.kind, Kind::Incorrect(IncorrectKind::InvalidPredicate));
+    assert_eq!(refused.reason.kind, Kind::Incorrect(IncorrectKind::InvalidPredicate));
 }
 
 #[test]
@@ -1125,7 +1140,7 @@ fn unindexed_rows_refuse_an_order_that_needs_a_full_sort() {
     };
     let refused = complete(db.read(&[query], None, &ReaderScope::Unrestricted, 1 << 20, Timestamp(2), None))
         .err().expect("unindexed order refuses");
-    assert_eq!(refused.code, rtdb_value::errors::ROW_PAGE_UNBOUNDED);
+    assert_eq!(refused.reason.code, rtdb_value::errors::ROW_PAGE_UNBOUNDED);
 }
 
 #[test]
@@ -1385,8 +1400,8 @@ fn report_work_changes_no_answers_cuts_cursors_witnesses_or_admission() {
     let Answer::Ranked(page) = &profiled.result.answers[0].answer else { panic!("expected text results") };
     assert!(page.resume.is_some());
     assert_eq!(
-        read(0, None).err().unwrap().code.name,
-        read(0, Some(&clock)).err().unwrap().code.name,
+        read(0, None).err().unwrap().reason.code.name,
+        read(0, Some(&clock)).err().unwrap().reason.code.name,
     );
     let [text, count] = profiled.result.work.as_slice() else { panic!("expected reports in request order") };
     assert_eq!((text.access, text.index.as_deref()), (read::AccessPath::Text, Some("body")));
@@ -3124,7 +3139,7 @@ fn memory_reclaim_stops_at_live_hold_until_release() {
     let latest = db.cut();
     assert_eq!(db.reclaim(Version(latest.basis.position())).unwrap(), latest);
     let retired = complete(db.read(&[text()], Some(held.basis.position()), &ReaderScope::Unrestricted, 1 << 20, Timestamp(22), None)).err().unwrap();
-    assert_eq!(retired.kind, Kind::NotFound(NotFoundKind::CutRetired));
+    assert_eq!(retired.reason.kind, Kind::NotFound(NotFoundKind::CutRetired));
 }
 
 #[test]
@@ -3630,7 +3645,7 @@ fn indexed_place_set_range_uses_one_retained_cut_and_fixed_valid_window() {
         let Some(Filter::PlaceSet { membership, .. }) = &mut group.predicate.filter else { unreachable!() };
         membership.registry.member_column = invalid_column.into();
         let refused = complete(db.read(&[group.clone()], None, &scope, 1 << 20, db.cut().system_time, None));
-        assert_eq!(refused.err().unwrap().code, rtdb_typed::errors::INVALID_PREDICATE);
+        assert_eq!(refused.err().unwrap().reason.code, rtdb_typed::errors::INVALID_PREDICATE);
     }
 }
 

@@ -94,9 +94,9 @@ impl Runner for Memory {
         let read = match read {
             Ok(read) => read,
             Err(error) => {
-                let answer = if error.is(&UNKNOWN_TABLE.kind) {
+                let answer = if error.reason.is(&UNKNOWN_TABLE.kind) {
                     ReadAnswer::UnknownTable
-                } else if error.is(&INVALID_PREDICATE.kind) {
+                } else if error.reason.is(&INVALID_PREDICATE.kind) {
                     ReadAnswer::InvalidQuery
                 } else {
                     return Err(error.into());

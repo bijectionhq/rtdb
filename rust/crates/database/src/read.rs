@@ -274,8 +274,18 @@ impl DatabaseHandle {
     }
 
     pub async fn require_current_family(&self, basis: &InflightBasis) -> Result<()> {
+        self.check_current_family(basis, None).await
+    }
+
+    pub async fn check_current_family(
+        &self, basis: &InflightBasis, report: Option<&rtdb_typed::read::ReadReport>,
+    ) -> Result<()> {
         let admitted = self.admit_replica_read(None).await?;
-        basis.require_family_unchanged(&admitted.masks)
+        let current = basis.require_family_unchanged(&admitted.masks);
+        if current.is_err() && let Some(report) = report {
+            report.observe_edep(admitted.masks.admitted_edep().unwrap_or_default());
+        }
+        current
     }
 
     fn followed_handle(&self) -> Result<&super::Followed> {

@@ -32,15 +32,15 @@
       }
     },
     {
-      "paths": ["rust/crates/database/src/feeds/adapter_read.rs"],
+      "paths": ["rust/crates/database/src/read_capture.rs"],
       "require": {
-        "R103 a placed read joins the selected registers with their admitted masks": "let mask_edep = placed\\.heads\\.values\\(\\)\\.filter_map\\(\\|head\\| head\\.owner_read_evidence\\(\\)\\.mask_edep\\(\\)\\)\\.max\\(\\)\\.max\\(home_mask\\);\\s*\\(owner_edep_max, owner_edep_max\\.max\\(mask_edep\\)\\)"
+        "R103 a placed read joins the selected registers with their admitted masks": "let register = pin\\.owner_edep_max\\(\\)\\?;\\s*let masks = pin\\.parts\\(\\)\\.filter_map\\(\\|part\\| part\\.head\\(\\)\\.snapshot\\(\\)\\.lineage_erasures\\(\\)\\.admitted_edep\\(\\)\\)\\.max\\(\\);\\s*report\\.observe_edep\\(register\\.max\\(masks\\)\\.max\\(pin\\.family\\(\\)\\.admitted_edep\\(\\)\\)\\.unwrap_or_default\\(\\)\\);"
       }
     },
     {
       "paths": ["rust/crates/adapter-server/src/protocol/pages.rs"],
       "require": {
-        "R103 the changes page uses the delivered through cut and every admitted mask": "edep_max: owners\\.iter\\(\\)\\.filter_map\\(\\|owner\\| owner\\.edep_at\\(Version\\(last\\)\\)\\)\\.max\\(\\)\\.max\\(\\*mask_edep\\),"
+        "R103 the changes page uses the delivered through cut and every admitted mask": "edep_max: Some\\(owners\\.iter\\(\\)\\.filter_map\\(\\|owner\\| owner\\.edep_at\\(Version\\(last\\)\\)\\)\\.max\\(\\)\\.max\\(\\*mask_edep\\)\\.unwrap_or_default\\(\\)\\),"
       }
     }
   ]

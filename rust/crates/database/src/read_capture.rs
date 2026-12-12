@@ -38,6 +38,16 @@ impl OwnerReadEvidence {
     pub fn mask_edep(&self) -> Option<u64> { self.mask_edep }
 }
 
+/// Record a pinned owner's state before consuming any of its sections.
+pub(crate) fn observe_pinned_edep(
+    report: &rtdb_typed::read::ReadReport, pin: &rtdb_shard::PinnedCut,
+) -> Result<()> {
+    let register = pin.owner_edep_max()?;
+    let masks = pin.parts().filter_map(|part| part.head().snapshot().lineage_erasures().admitted_edep()).max();
+    report.observe_edep(register.max(masks).max(pin.family().admitted_edep()).unwrap_or_default());
+    Ok(())
+}
+
 impl CapturedHead {
     /// The head's state: what a node that runs a shard of this database reads home's placement and roots from.
     pub fn state(&self) -> &HeadState { &self.0 }

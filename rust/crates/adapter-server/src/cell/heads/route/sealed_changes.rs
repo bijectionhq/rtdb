@@ -107,7 +107,8 @@ impl BoundHeads {
                 let rows = if interests.is_empty() {
                     RowChangeResponse::Page(proto::RowChangePage {
                         after: request.after, through: Some(wire_cut(window.through)),
-                        edep_max: sealed.head().shard_placement().is_absent().then(|| sealed.head().owner_read_evidence().edep_at(window.through.basis.version())).flatten(),
+                        edep_max: Some(sealed.head().shard_placement().is_absent()
+                            .then(|| sealed.head().owner_read_evidence().edep_at(window.through.basis.version())).flatten().unwrap_or_default()),
                         ..Default::default()
                     })
                 } else {
@@ -161,7 +162,7 @@ impl BoundHeads {
             }
             restored @ RowChangeResponse::Restored { .. } => SealedChangeResponse::Rows(restored),
         };
-        sealed.check_family_closure().await.map_err(|error| refusal(&error))?;
+        sealed.check_family_closure(None).await.map_err(|error| refusal(&error))?;
         self.heads.access.confirm_sealed_hold(reader, &pool, id).await.map_err(sealed_error)?;
         if self.sealed_read_scope(id).await? != (pool, scope) {
             return Err(Reason::Unavailable(Empty {}));
@@ -231,6 +232,7 @@ pub(super) async fn render_owner_page<A: Sync>(
             through: Some(proto::Cut { database_id: Bytes::copy_from_slice(&database.0), position: certificate.version, time_micros: None }),
             placement_boundary: !tenancy_boundary,
             tenancy_boundary,
+            edep_max: Some(0),
             certificate: Some(rtdb_adapter_api::evidence::certificate::encode(&certificate).map_err(archive_refusal)?),
             ..Default::default()
         }))
@@ -251,6 +253,7 @@ pub(super) async fn render_owner_page<A: Sync>(
             };
             let edep = head.state().meta.index().edep_at(Version(version))
                 .max(head.state().snapshot().lineage_erasures().admitted_edep());
+            let edep = Some(edep.unwrap_or_default());
             let catalog = if live.is_some() { &head } else { archive.home() };
             let cells = match &certificate {
                 ArchiveOwnerCertificate::SingleLog { .. } => None,

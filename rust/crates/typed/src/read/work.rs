@@ -1,4 +1,6 @@
-use std::{sync::{Arc, Mutex}, time::{Duration, Instant}};
+use std::{sync::{Arc, Mutex, atomic::{AtomicU64, Ordering}}, time::{Duration, Instant}};
+
+use rtdb_value::error::Anomaly;
 
 use super::AdapterRow;
 use crate::query::Answer;
@@ -40,33 +42,69 @@ pub struct QueryWork {
 /// A caller-supplied monotonic clock, consulted only when reporting work.
 pub type WorkClock<'a> = &'a (dyn Fn() -> Instant + Sync);
 
-/// One call's opt-in work report, also available when the evaluator refuses.
+/// One call's examined erasure dependency and opt-in work, including on refusal.
 #[derive(Clone, Default)]
-pub struct ReadWork(Option<Arc<Mutex<Vec<QueryWork>>>>);
+pub struct ReadReport(Arc<ReadObservation>);
 
-impl From<bool> for ReadWork {
-    fn from(enabled: bool) -> Self {
-        Self(enabled.then(|| Arc::new(Mutex::new(Vec::new()))))
+#[derive(Default)]
+struct ReadObservation {
+    edep_max: AtomicU64,
+    work: Option<Mutex<Vec<QueryWork>>>,
+}
+
+/// A typed read refusal with the maximum observed before it refused.
+#[derive(Debug)]
+pub struct ReadRefusal {
+    pub reason: Anomaly,
+    pub edep_max: u64,
+}
+
+impl std::fmt::Display for ReadRefusal {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        std::fmt::Display::fmt(&self.reason, formatter)
     }
 }
 
-impl ReadWork {
-    pub fn enabled(&self) -> bool { self.0.is_some() }
+impl std::error::Error for ReadRefusal {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> { Some(&self.reason) }
+}
+
+impl From<bool> for ReadReport {
+    fn from(enabled: bool) -> Self {
+        Self(Arc::new(ReadObservation {
+            edep_max: AtomicU64::new(0),
+            work: enabled.then(|| Mutex::new(Vec::new())),
+        }))
+    }
+}
+
+impl ReadReport {
+    pub fn enabled(&self) -> bool { self.0.work.is_some() }
+
+    pub fn observe_edep(&self, edep: u64) {
+        self.0.edep_max.fetch_max(edep, Ordering::Relaxed);
+    }
+
+    pub fn edep_max(&self) -> u64 { self.0.edep_max.load(Ordering::Relaxed) }
+
+    pub fn refusal(&self, reason: Anomaly) -> ReadRefusal {
+        ReadRefusal { reason, edep_max: self.edep_max() }
+    }
 
     pub(super) fn record(&self, work: &[QueryWork]) {
-        if let Some(recorded) = &self.0 {
+        if let Some(recorded) = &self.0.work {
             *recorded.lock().expect("query work report") = work.to_vec();
         }
     }
 
     pub fn discard(&self) {
-        if let Some(recorded) = &self.0 {
+        if let Some(recorded) = &self.0.work {
             recorded.lock().expect("query work report").clear();
         }
     }
 
     pub fn refused(&self) -> Vec<QueryWork> {
-        let Some(recorded) = &self.0 else { return Vec::new(); };
+        let Some(recorded) = &self.0.work else { return Vec::new(); };
         let mut work = std::mem::take(&mut *recorded.lock().expect("query work report"));
         for report in &mut work {
             report.rows_returned = 0;

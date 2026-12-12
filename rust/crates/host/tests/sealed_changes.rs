@@ -1456,15 +1456,17 @@ async fn retained_place_census_on_a_fork_includes_its_inherited_cap_and_own_hist
     let driver = PlacedDatabase::new(Arc::new(DatabaseHandle::open(Arc::clone(&child))), Arc::clone(&cell.memory));
     let cancellation = CancellationToken::new();
     let request = || Request { table: table(), start: Start::Head, limit: NonZeroUsize::new(16).unwrap(), hold: None };
-    let (before, _) = driver.place_census(request(), &ReaderScope::Unrestricted, &cancellation).await.unwrap();
-    assert_eq!(before.places, [b"home".to_vec(), b"own".to_vec()]);
-    assert!(matches!(before.next, Next::Witness(_)));
+    let report = rtdb_typed::read::ReadReport::default();
+    let (before, _) = driver.place_census(request(), &ReaderScope::Unrestricted, &cancellation, &report).await.unwrap();
+    assert_eq!(before.page.places, [b"home".to_vec(), b"own".to_vec()]);
+    assert!(matches!(before.page.next, Next::Witness(_)));
 
     clock.store(140, Ordering::SeqCst);
     parent.adapter_submit(parent_epoch, [4; 32], batch(parent_id, 4, vec![erase(b"u-old")]),
         adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
-    let (after, _) = driver.place_census(request(), &ReaderScope::Unrestricted, &cancellation).await.unwrap();
-    assert_eq!(after.places, [b"own".to_vec()]);
+    let report = rtdb_typed::read::ReadReport::default();
+    let (after, _) = driver.place_census(request(), &ReaderScope::Unrestricted, &cancellation, &report).await.unwrap();
+    assert_eq!(after.page.places, [b"own".to_vec()]);
 }
 
 #[tokio::test]

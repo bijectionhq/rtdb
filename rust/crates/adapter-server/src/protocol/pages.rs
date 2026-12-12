@@ -291,7 +291,7 @@ async fn project_change_window<A>(
     let time = times.get(&last).ok_or_else(incomplete)?;
     let range_completeness = read.interests.range_completeness(last, through_event.is_some()).collect();
     let page = proto::RowChangePage {
-        edep_max: owners.iter().filter_map(|owner| owner.edep_at(Version(last))).max().max(*mask_edep),
+        edep_max: Some(owners.iter().filter_map(|owner| owner.edep_at(Version(last))).max().max(*mask_edep).unwrap_or_default()),
         certificate: None, frame: None, frame_sealed: None, placement_boundary: false, owner_complete_through: None, tenancy_boundary: false,
         after: read.after,
         through: Some(proto::Cut { database_id: to_wire(database), position: last, time_micros: (last > 0).then_some(time.0) }),
@@ -423,7 +423,7 @@ pub async fn typed_read_page(
         };
         let mut wire = typed_wire::sealed_answer_to_wire(answer, witnesses.get(index).and_then(Option::as_deref), resume)
             .map_err(|_| Reason::Unavailable(proto::Empty {}))?;
-        set_witness_edep(&mut wire, read.edep_max);
+        set_witness_edep(&mut wire, Some(read.edep_max));
         answers.push(wire);
     }
     let mut defined = std::collections::BTreeSet::new();
@@ -443,7 +443,7 @@ pub async fn typed_read_page(
         speculative: None,
         placed_from: read.placed_from,
         ack_roster: read.ack_roster.as_ref().map(rtdb_adapter_api::evidence::certificate::encode_ack_roster),
-        edep_max: read.edep_max,
+        edep_max: Some(read.edep_max),
     })
 }
 

@@ -79,6 +79,7 @@ pub(crate) struct SpeculativeReadRelease {
     position: u64,
     epoch: Option<u64>,
     pool: Option<String>,
+    report: rtdb_typed::read::ReadReport,
     mask: [u8; 32],
 }
 
@@ -87,6 +88,7 @@ impl crate::delivery::PlaintextReleaseCheck for SpeculativeReadRelease {
         Box::pin(async {
             let current = self.database.admit_speculative_read(self.generation, self.position, self.epoch, self.pool.as_deref()).await?;
             if current.family_closure().read_fingerprint() != self.mask {
+                self.report.observe_edep(current.family_closure().admitted_edep().unwrap_or_default());
                 return Err(Anomaly::from_code(rtdb_fold_core::errors::ERASED_SINCE_BASIS,
                     "The speculative read missed a committed erasure; re-open it"));
             }
@@ -257,7 +259,7 @@ impl PlacedDatabase {
                 let admission = self.handle.admit_replica_read(Some(at)).await?;
                 let admission = &admission;
                 let ((interest, _owner_pin), delivery) = self.handle.protected_answer(Arc::clone(&self.memory), admission,
-                    self.handle.current_head(), None, |head, read_ctx| async move {
+                    self.handle.current_head(), None, None, |head, read_ctx| async move {
                         let storage = self.storage.with_read_context(&read_ctx);
                         let cut = crate::ordered_reads::adapter_read_cut(&head, &storage, Some(at)).await?;
                         admission.require_cut(cut.basis.position())?;
@@ -591,7 +593,7 @@ impl PlacedDatabase {
     /// head holds every commit acknowledged before the call, and a followed attachment refuses it
     /// ([`DatabaseHandle::confirm_head_read`]).
     pub async fn adapter_read<'a>(
-        &self, queries: Vec<rtdb_typed::query::Query>, at: Option<u64>, evidence: crate::feeds::AdapterReadEvidence, authority: impl Into<AdapterReadAuthority<'a>>, cancellation: &CancellationToken, work: impl Into<rtdb_typed::read::ReadWork>,
+        &self, queries: Vec<rtdb_typed::query::Query>, at: Option<u64>, evidence: crate::feeds::AdapterReadEvidence, authority: impl Into<AdapterReadAuthority<'a>>, cancellation: &CancellationToken, work: impl Into<rtdb_typed::read::ReadReport>,
     ) -> Result<(crate::feeds::AdapterRows, Arc<dyn crate::feeds::AdapterReadDelivery>)> {
         let at = at.map_or(TypedCut::Head, TypedCut::Exact);
         self.typed_read(queries, &[], at, evidence, authority.into(), cancellation, work.into()).await
@@ -642,7 +644,8 @@ impl PlacedDatabase {
     /// Reads one retained place page under the same capture and delivery admission as typed rows.
     pub async fn place_census(
         &self, request: rtdb_typed::place_census::Request, scope: &ReaderScope, cancellation: &CancellationToken,
-    ) -> Result<(rtdb_typed::place_census::Page, Arc<dyn crate::feeds::AdapterReadDelivery>)> {
+        report: &rtdb_typed::read::ReadReport,
+    ) -> Result<(rtdb_typed::place_census::ObservedPage, Arc<dyn crate::feeds::AdapterReadDelivery>)> {
         use rtdb_typed::place_census::Start;
 
         self.serve(async {
@@ -668,7 +671,7 @@ impl PlacedDatabase {
                 let admission = self.handle.admit_replica_read(at).await?;
                 let admission = &admission;
                 let (page, delivery) = self.handle.protected_answer(Arc::clone(&self.memory), admission,
-                    self.handle.current_head(), None, |head, read_ctx| async move {
+                    self.handle.current_head(), None, Some(report), |head, read_ctx| async move {
                         let storage = self.storage.with_read_context(&read_ctx);
                         let cut = crate::ordered_reads::adapter_read_cut(&head, &storage, at).await?;
                         admission.require_cut(cut.basis.position())?;
@@ -680,7 +683,7 @@ impl PlacedDatabase {
                             self.handle.shard_reads().await?
                         };
                         crate::place_census::page(&head, &storage, &self.tokens, scope, request.table,
-                            cut, cursor, request.limit, request.hold, owners.as_ref()).await
+                            cut, cursor, request.limit, request.hold, owners.as_ref(), report).await
                     }).await?;
                 Ok((page, delivery as Arc<dyn crate::feeds::AdapterReadDelivery>))
             }).await.ok_or_else(interrupted)?
@@ -692,7 +695,7 @@ impl PlacedDatabase {
     /// `rtdb/basis-ahead` when the head is still below the cut; never answered below it.
     pub async fn adapter_read_at_least<'a>(
         &self, queries: Vec<rtdb_typed::query::Query>, min_cut: MinCut, evidence: crate::feeds::AdapterReadEvidence,
-        authority: impl Into<AdapterReadAuthority<'a>>, cancellation: &CancellationToken, work: impl Into<rtdb_typed::read::ReadWork>,
+        authority: impl Into<AdapterReadAuthority<'a>>, cancellation: &CancellationToken, work: impl Into<rtdb_typed::read::ReadReport>,
     ) -> Result<(crate::feeds::AdapterRows, Arc<dyn crate::feeds::AdapterReadDelivery>)> {
         self.typed_read(queries, &[], TypedCut::AtLeast(min_cut), evidence, authority.into(), cancellation, work.into()).await
     }
@@ -702,7 +705,7 @@ impl PlacedDatabase {
     /// `until`. Refused `rtdb/basis-ahead` while the replica is still below it; never answered at the replica's own head.
     pub async fn adapter_read_replica<'a>(
         &self, queries: Vec<rtdb_typed::query::Query>, read: ReplicaRead, until: rtdb_effects::Tick,
-        evidence: crate::feeds::AdapterReadEvidence, authority: impl Into<AdapterReadAuthority<'a>>, cancellation: &CancellationToken, work: impl Into<rtdb_typed::read::ReadWork>,
+        evidence: crate::feeds::AdapterReadEvidence, authority: impl Into<AdapterReadAuthority<'a>>, cancellation: &CancellationToken, work: impl Into<rtdb_typed::read::ReadReport>,
     ) -> Result<(crate::feeds::AdapterRows, Arc<dyn crate::feeds::AdapterReadDelivery>)> {
         let min_cut = MinCut { position: read.applied_through(), until };
         let at = match read.cut() {
@@ -722,7 +725,7 @@ impl PlacedDatabase {
     /// Answers at the existing writer snapshot without waiting for its staged writes to apply.
     pub async fn adapter_read_speculative(
         &self, queries: Vec<rtdb_typed::query::Query>, epoch: Option<u64>, pool: Option<&str>,
-        scope: &ReaderScope, cancellation: &CancellationToken, work: impl Into<rtdb_typed::read::ReadWork>,
+        scope: &ReaderScope, cancellation: &CancellationToken, work: impl Into<rtdb_typed::read::ReadReport>,
     ) -> Result<(crate::feeds::AdapterRows, Arc<dyn crate::feeds::AdapterReadDelivery>, rtdb_value::coord::SpeculativeGeneration, u64)> {
         let work = work.into();
         let work = &work;
@@ -736,16 +739,17 @@ impl PlacedDatabase {
                 let admission = self.handle.admit_speculative_read(generation, position, epoch, pool).await?;
                 let release = SpeculativeReadRelease {
                     database: Arc::clone(&self.handle), generation, position, epoch, pool: pool.map(str::to_owned),
+                    report: work.clone(),
                     mask: admission.family_closure().read_fingerprint(),
                 };
                 let capture = std::future::ready(Ok(CapturedHead::from(head)));
-                let (rows, view) = self.handle.protected_answer(Arc::clone(&self.memory), &admission, capture, Some(release), |head, read_ctx| async move {
+                let (rows, view) = self.handle.protected_answer(Arc::clone(&self.memory), &admission, capture, Some(release), None, |head, read_ctx| async move {
                     let storage = self.storage.with_read_context(&read_ctx);
                     let cut = crate::ordered_reads::adapter_read_cut(&head, &storage, None).await?;
                     let register = head.census_register().clone();
                     let rows = crate::feeds::read_typed_at(&head, &storage, &queries, cut, register, scope, None, false, None, work).await;
                     if rows.is_err() && work.enabled()
-                        && let Err(error) = self.handle.require_current_family(&InflightBasis::of(head.as_ref())).await
+                        && let Err(error) = self.handle.check_current_family(&InflightBasis::of(head.as_ref()), Some(work)).await
                     {
                         work.discard();
                         return Err(error);
@@ -760,7 +764,7 @@ impl PlacedDatabase {
     async fn typed_read(
         &self, queries: Vec<rtdb_typed::query::Query>, globals: &[rtdb_typed::submit::GlobalRef],
         at: TypedCut, evidence: crate::feeds::AdapterReadEvidence,
-        authority: AdapterReadAuthority<'_>, cancellation: &CancellationToken, work: rtdb_typed::read::ReadWork,
+        authority: AdapterReadAuthority<'_>, cancellation: &CancellationToken, work: rtdb_typed::read::ReadReport,
     ) -> Result<(crate::feeds::AdapterRows, Arc<dyn crate::feeds::AdapterReadDelivery>)> {
         use crate::feeds::{AdapterReadEvidence, read_typed_at};
         let work = &work;
@@ -789,7 +793,7 @@ impl PlacedDatabase {
                 };
                 let admission = &admission;
                 let capture = self.handle.current_head();
-                self.handle.protected_answer(Arc::clone(&self.memory), admission, capture, None, |head, read_ctx| async move {
+                self.handle.protected_answer(Arc::clone(&self.memory), admission, capture, None, Some(work), |head, read_ctx| async move {
                     let storage = self.storage.with_read_context(&read_ctx);
                     let exact = match at {
                         TypedCut::Head => None,
@@ -820,7 +824,7 @@ impl PlacedDatabase {
                         &head, &storage, &queries, cut, register, authority.scope, shard_reads.as_ref().map(|reads| (reads, admission)), true, Some(&self.tokens), work,
                     ).await;
                     if rows.is_err() && work.enabled()
-                        && let Err(error) = self.handle.require_current_family(&InflightBasis::of(head.as_ref())).await
+                        && let Err(error) = self.handle.check_current_family(&InflightBasis::of(head.as_ref()), Some(work)).await
                     {
                         work.discard();
                         return Err(error);
@@ -1132,7 +1136,7 @@ impl PlacedDatabase {
             let Some(placed) = observed.placed.as_ref().filter(|_| requires_owners) else {
                 let judged = head.live_witness(&self.storage, witness, scope, now).await?;
                 let edep = head.owner_read_evidence().edep_at(observed.cut.basis.version());
-                return Ok((judged, edep));
+                return Ok((judged, Some(edep.unwrap_or_default())));
             };
             witness.check_context(observed.cut.basis.database_id(), observed.incarnation(), scope)?;
             let tables: Vec<_> = std::iter::once(witness.selection().table.table_ref())
@@ -1141,8 +1145,10 @@ impl PlacedDatabase {
             // The registry's reader scope applies while the witness's members are discovered (ix-placeset).
             let mut budget = self.storage.read_budget()?;
             let definitions = crate::feeds::registry_definitions(head, &self.storage, observed.cut, &mut budget).await?;
+            let report = rtdb_typed::read::ReadReport::default();
             let mut registry = crate::feeds::ScopedRegistry {
                 storage: &self.storage, scope, definitions: &definitions, cut: observed.cut, budget: &mut budget,
+                report: &report,
             };
             let pin = if witness.selection().families.is_empty() && witness.footprint().memberships().nth(1).is_some() {
                 placed.pin_membership_union(witness, &locate, &mut registry, observed.cut).await?
@@ -1164,7 +1170,7 @@ impl PlacedDatabase {
             let judged = placed.reads.live_witness_at(&pin, &placed.source, witness, scope, &locate, now).await?;
             self.handle.require_current_family(&InflightBasis::of(head)).await?;
             let edep = pin.owner_edep_max()?.max(mask_edep);
-            Ok((judged, edep))
+            Ok((judged, Some(edep.unwrap_or_default().max(report.edep_max()))))
         }).await
     }
 

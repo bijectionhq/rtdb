@@ -349,6 +349,7 @@ fn decode_status_refusal_rejects_missing_or_unspecified_refusals() {
         recorded_cut: None,
         effect: Effect::Unspecified.into(),
         work: Vec::new(),
+        edep_max: None,
     };
     let bad_effect = Status::with_details_and_metadata(
         Code::InvalidArgument,
@@ -364,6 +365,7 @@ fn decode_status_refusal_rejects_missing_or_unspecified_refusals() {
         recorded_cut: None,
         effect: Effect::NotApplied.into(),
         work: Vec::new(),
+        edep_max: None,
     };
     let no_reason = Status::with_details_and_metadata(
         Code::InvalidArgument,
@@ -759,4 +761,14 @@ fn adapter_server_production_code_constructs_status_and_refusal_only_through_pro
         "raw Refusal struct literal outside protocol::status constructors:\n{}",
         refusal_violations.join("\n")
     );
+}
+
+#[test]
+fn read_status_preserves_and_joins_refusal_evidence() {
+    let status = status_from_refusal(Refusal::new(Reason::Withheld(Empty {}), RefusalEffect::NotApplied), "withheld");
+    let refused = |status| decode_status_refusal(&status).unwrap();
+    assert_eq!(refused(read_status(status.clone(), 0)).edep_max, Some(0));
+    let peer = read_status(status, 41);
+    assert_eq!(refused(read_status(peer.clone(), 7)).edep_max, Some(41));
+    assert_eq!(refused(read_status(peer, 90)).edep_max, Some(90));
 }

@@ -5,6 +5,7 @@ use super::*;
 impl MemoryDatabase {
     async fn read_at(
         &self, queries: &[Query], at: u64, scope: &ReaderScope, budget: usize, now: Timestamp, clock: Option<read::WorkClock<'_>>,
+        report: &read::ReadReport,
     ) -> Result<MemoryRead> {
         use rtdb_typed::count_contributors;
 
@@ -16,10 +17,13 @@ impl MemoryDatabase {
             if held.is_some() { AnswerReadToken::invalid() } else { error }
         })?;
         let cut = self.timed_cut(at, state);
-        let (erased, carries, edep_max) = {
+        let (erased, carries) = {
             let family = self.erasures.lock().expect("memory erase ledger");
             let id = DatabaseId(self.id);
-            (family.closed_units(id), family.reflect(id, state)?, state.edep_max.max(family.mask_edep(id)))
+            if !queries.is_empty() {
+                report.observe_edep(state.edep_max.max(family.mask_edep(id)));
+            }
+            (family.closed_units(id), family.reflect(id, state)?)
         };
         let definitions: BTreeMap<_, _> = state.tables.iter().map(|(name, table)| (name.clone(), table.def.clone())).collect();
         let mut source = source::MemorySections::new(self, cut, scope, state, &carries, &erased);
@@ -37,7 +41,7 @@ impl MemoryDatabase {
         let queries = redemption.as_ref().map_or(queries, |(queries, _, _)| queries.as_slice());
         let mut result = read::answer(
             &mut source, &mut budget, &definitions, queries, cut, scope,
-            erasures, self.state.incarnation, clock, &read::ReadWork::default(),
+            erasures, self.state.incarnation, clock, report,
         ).await?;
         if let Some(([query], observation, request)) = &redemption {
             let defined = &definitions[&query.predicate.table];
@@ -46,9 +50,14 @@ impl MemoryDatabase {
                 &source, defined, &mut budget, scope, query, cut, answer, observation, request,
             ).await?);
             let family = self.erasures.lock().expect("memory erase ledger");
-            let current = family.closed_units(DatabaseId(self.id));
+            let id = DatabaseId(self.id);
+            let current = family.closed_units(id);
+            report.observe_edep(family.mask_edep(id));
             observation.erasure().check(|unit| current.contains(unit), |_, _| false)?;
-            return Ok(MemoryRead { cut, result, witnesses: vec![None], recorded_answers: vec![None], edep_max, evidence: CutEvidence::Embedded });
+            return Ok(MemoryRead {
+                cut, result, witnesses: vec![None], recorded_answers: vec![None],
+                edep_max: report.edep_max(), evidence: CutEvidence::Embedded,
+            });
         }
         let witnesses = result.answers.iter().zip(queries).map(|(answer, query)| {
             let Some(footprint) = answer.read_footprint().and_then(|footprint| footprint.derived.clone()) else { return Ok(None) };
@@ -72,21 +81,26 @@ impl MemoryDatabase {
             self.answers.lock().expect("memory answer holds").insert(handle, HeldAnswer { body, erasure });
             recorded_answers.push(Some(AnswerObservation { sealed, recipe }));
         }
-        if queries.iter().any(|query| matches!(query.shape, Shape::EmptyRange { .. }))
-            && self.erasures.lock().expect("memory erase ledger").closed_units(DatabaseId(self.id)) != erased
-        {
-            return Err(DerivedReadToken::invalid());
+        if queries.iter().any(|query| matches!(query.shape, Shape::EmptyRange { .. })) {
+            let family = self.erasures.lock().expect("memory erase ledger");
+            let id = DatabaseId(self.id);
+            if family.closed_units(id) != erased {
+                report.observe_edep(family.mask_edep(id));
+                return Err(DerivedReadToken::invalid());
+            }
         }
-        Ok(MemoryRead { cut, result, witnesses, recorded_answers, edep_max, evidence: CutEvidence::Embedded })
+        Ok(MemoryRead { cut, result, witnesses, recorded_answers, edep_max: report.edep_max(), evidence: CutEvidence::Embedded })
     }
 
     pub async fn read(
         &self, queries: &[Query], at: Option<u64>, scope: &ReaderScope, budget: usize, now: Timestamp,
         clock: Option<read::WorkClock<'_>>,
-    ) -> Result<MemoryRead> {
+    ) -> Result<MemoryRead, read::ReadRefusal> {
+        let report = read::ReadReport::default();
         if at.is_none() && queries.iter().any(|query| matches!(query.shape, Shape::CountContributors(_))) {
-            return Err(AnswerReadToken::invalid());
+            return Err(report.refusal(AnswerReadToken::invalid()));
         }
-        self.read_at(queries, at.unwrap_or(self.head), scope, budget, now, clock).await
+        self.read_at(queries, at.unwrap_or(self.head), scope, budget, now, clock, &report)
+            .await.map_err(|reason| report.refusal(reason))
     }
 }

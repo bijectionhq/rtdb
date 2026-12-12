@@ -307,7 +307,7 @@ pub(crate) struct DecodedSealedRead {
     pub(crate) database: DatabaseId,
     pub(crate) at: u64,
     pub(crate) queries: Vec<DecodedQuery>,
-    pub(crate) work: rtdb_typed::read::ReadWork,
+    pub(crate) work: rtdb_typed::read::ReadReport,
 }
 
 pub struct DecodedPinFeed {
@@ -459,7 +459,7 @@ pub(crate) struct DecodedRead {
     pub(crate) describes: bool,
     pub(crate) seal: Option<proto::SealKind>,
     pub(crate) wait: Duration,
-    pub(crate) work: rtdb_typed::read::ReadWork,
+    pub(crate) work: rtdb_typed::read::ReadReport,
     pub(crate) query_count: usize,
     pub(crate) query_digest: [u8; 32],
     pub(crate) queries: std::result::Result<Vec<DecodedQuery>, proto::refusal::Reason>,

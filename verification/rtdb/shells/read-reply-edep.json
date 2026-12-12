@@ -1,0 +1,95 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/proto/rtdb.data.v1.proto"
+      ],
+      "require": {
+        "R103 the census and typed refusal declare their dependency with presence": "(?s)message PlaceCensusReply \\{.*?optional uint64 edep_max = 6;\\s*\\}.*?message Refusal \\{.*?optional uint64 edep_max = 134;\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/protocol/pages.rs"
+      ],
+      "require": {
+        "R103 every typed page and its witnesses carry the observed maximum": "(?s)set_witness_edep\\(&mut wire, Some\\(read\\.edep_max\\)\\);.*?Ok\\(proto::ReadPage \\{.*?edep_max: Some\\(read\\.edep_max\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/protocol/verbs.rs"
+      ],
+      "require": {
+        "R103 both live refusal exits carry examined evidence": "(?s)let mut responses = match started \\{.*?yield reply\\(Outcome::Refusal\\(read_refusal_with_work\\(Verb::Read, reason, &work\\)\\)\\);.*?let page = match response \\{.*?yield reply\\(Outcome::Refusal\\(read_refusal_with_work\\(Verb::Read, reason, &work\\)\\)\\);",
+        "R103 sealed and live refusals encode the same report maximum": "(?s)Outcome::Refusal\\(read_refusal_with_work\\(Verb::SealedRead, reason, &work\\)\\).*?fn read_refusal_with_work\\(.*?refusal\\.edep_max = Some\\(work\\.edep_max\\(\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/protocol/status.rs"
+      ],
+      "require": {
+        "R103 status refusals preserve the serving peer and local maxima": "refusal\\.edep_max = Some\\(refusal\\.edep_max\\.unwrap_or_default\\(\\)\\.max\\(edep_max\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/data/service.rs"
+      ],
+      "require": {
+        "R103 census status and page carry the admitted maximum": "(?s)self\\.place_census_with_report\\(request, &report\\)\\.await\\.map_err\\(\\|error\\| read_status\\(error, report\\.edep_max\\(\\)\\)\\).*?let \\(ObservedPage \\{ page, edep_max \\}, delivery\\).*?Response::new\\(proto::PlaceCensusReply \\{.*?edep_max: Some\\(edep_max\\),",
+        "R103 a relayed point read requires and carries its peer maximum": "(?s)let edep_max = match &reply\\.outcome \\{\\s*Some\\(proto::read_reply::Outcome::Page\\(page\\)\\) => page\\.edep_max,\\s*Some\\(proto::read_reply::Outcome::Refusal\\(refusal\\)\\) => refusal\\.edep_max,\\s*None => None,\\s*\\}\\.ok_or_else.*?report\\.observe_edep\\(edep_max\\);.*?yield reply;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/place_census.rs"
+      ],
+      "require": {
+        "R103 placed census observes its pin before reading occupancy": "(?s)let pinned = match &hold.*?observe_pinned_edep\\(report, &pinned\\)\\?;.*?offer_owner_occupancy\\(.*?Ok\\(ObservedPage \\{ page, edep_max: report\\.edep_max\\(\\) \\}\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/feeds/adapter_read.rs"
+      ],
+      "require": {
+        "R103 a refused point read has already observed its cut and mask": "(?s)let edep = if placed_database \\{ evidence\\.mask_edep\\(\\) \\} else \\{ evidence\\.edep_at\\(version\\) \\};\\s*work\\.observe_edep\\(edep\\.unwrap_or_default\\(\\)\\);.*?source\\.open_placed\\(.*?let mut result = read::answer\\(",
+        "R103 the selected owner cut is recorded before checking for erased inputs": "(?s)let cut = match membership_pins.*?observe_pinned_edep\\(report, &cut\\)\\?;.*?admission\\.admit_owner\\(&head\\);\\s*report\\.observe_edep\\(head\\.owner_read_evidence\\(\\)\\.edep_at\\(at\\)\\.unwrap_or_default\\(\\)\\);\\s*head\\.check_erasure_pending"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/embedded/src/memory/reads.rs"
+      ],
+      "require": {
+        "R103 embedded point reads and refusals observe the same retained register and mask": "(?s)report\\.observe_edep\\(state\\.edep_max\\.max\\(family\\.mask_edep\\(id\\)\\)\\);.*?let mut result = read::answer\\(.*?edep_max: report\\.edep_max\\(\\).*?\\.await\\.map_err\\(\\|reason\\| report\\.refusal\\(reason\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/embedded/src/memory/place_census.rs"
+      ],
+      "require": {
+        "R103 embedded census pages and refusals use the same report": "(?s)\\.await\\.map_err\\(\\|reason\\| report\\.refusal\\(reason\\)\\).*?report\\.observe_edep\\(state\\.edep_max\\);.*?report\\.observe_edep\\(family\\.mask_edep\\(id\\)\\);.*?Ok\\(ObservedPage \\{ page, edep_max: report\\.edep_max\\(\\) \\}\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs"
+      ],
+      "require": {
+        "R103 owner archives emit the observed maximum even when it is zero": "(?s)let edep = Some\\(edep\\.unwrap_or_default\\(\\)\\);.*?page\\.owner_complete_through = Some\\(proto::OwnerCompleteThrough \\{.*?\\n\\s*edep,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/read.rs"
+      ],
+      "require": {
+        "R103 an overtaking committed mask is observed before the refusal": "(?s)let current = basis\\.require_family_unchanged\\(&admitted\\.masks\\);\\s*if current\\.is_err\\(\\) && let Some\\(report\\) = report \\{\\s*report\\.observe_edep\\(admitted\\.masks\\.admitted_edep\\(\\)\\.unwrap_or_default\\(\\)\\);\\s*\\}\\s*current"
+      }
+    }
+  ]
+}

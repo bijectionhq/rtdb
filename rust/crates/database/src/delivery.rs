@@ -140,11 +140,12 @@ impl AnswerRead {
 struct FamilyReadRelease {
     database: Arc<super::DatabaseHandle>,
     basis: InflightBasis,
+    report: Option<rtdb_typed::read::ReadReport>,
 }
 
 impl PlaintextReleaseCheck for FamilyReadRelease {
     fn require_current(&self) -> std::pin::Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
-        Box::pin(self.database.require_current_family(&self.basis))
+        Box::pin(self.database.check_current_family(&self.basis, self.report.as_ref()))
     }
 }
 
@@ -155,6 +156,7 @@ impl super::DatabaseHandle {
         admission: &ReadAdmission,
         capture: impl Future<Output = Result<CapturedHead>>,
         speculative: Option<SpeculativeReadRelease>,
+        report: Option<&rtdb_typed::read::ReadReport>,
         read: impl FnOnce(Arc<CapturedHead>, ReadContext) -> F,
     ) -> impl Future<Output = Result<(T, Arc<AnswerRead>)>>
     where
@@ -174,7 +176,9 @@ impl super::DatabaseHandle {
                     release.require_current().await?;
                     Arc::new(release)
                 }
-                None => Arc::new(FamilyReadRelease { database: Arc::clone(self), basis: InflightBasis::of(&*head) }),
+                None => Arc::new(FamilyReadRelease {
+                    database: Arc::clone(self), report: report.cloned(), basis: InflightBasis::of(&*head)
+                }),
             };
             answer.0.track_release_check_until([0; 32], release, cutoff)?;
             let held = HeldView::new(head.clone());

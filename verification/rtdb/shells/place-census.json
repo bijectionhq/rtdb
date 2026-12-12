@@ -64,7 +64,7 @@
         "rust/crates/embedded/src/memory/place_census.rs"
       ],
       "require": {
-        "the embedded page uses the shared census at the retained cut (R77)": "(?s)let state = self\\.retained\\(at\\)\\?;.*?let window = census\\.window\\(resume\\.as_ref\\(\\), self\\.retention\\.floor\\.to_be_bytes\\(\\), \\[0; 32\\], request\\.limit\\)\\?;\\s*let occupancy = state\\.occupancy_at\\(&request\\.table\\.table_ref\\(\\), window\\.range\\(\\), at, &erased\\)\\?;\\s*window\\.page\\(&occupancy\\.read\\(\\)\\)\\?\\s*\\};\\s*page\\.seal\\(",
+        "the embedded page uses the shared census at the retained cut (R77)": "(?s)let state = self\\.retained\\(at\\)\\?;.*?let window = census\\.window\\(resume\\.as_ref\\(\\), self\\.retention\\.floor\\.to_be_bytes\\(\\), \\[0; 32\\], request\\.limit\\)\\?;\\s*let occupancy = state\\.occupancy_at\\(&request\\.table\\.table_ref\\(\\), window\\.range\\(\\), at, &erased\\)\\?;\\s*window\\.page\\(&occupancy\\.read\\(\\)\\)\\?\\s*\\};\\s*let page = page\\.seal\\(",
         "embedded occupancy masks closed units from indexed attachments (R77)": "if occupancy::closed\\(entry, \\|unit\\| erased\\.contains\\(&UnitDigest\\(\\*unit\\)\\)\\)\\? \\{\\s*hidden\\.push\\(entry\\.version\\);",
         "the embedded guard uses the shared verdict and counts at the ordered predecessor (R77)": "(?s)predecessor\\.judge\\(table, premise, since, \\|generation, since\\| \\{\\s*let range = occupancy::after\\(None\\);\\s*let held = self\\.db\\.state\\.occupancy_at\\(table, &range, self\\.db\\.head, self\\.erased\\)\\?;\\s*occupancy::count_new\\(&held\\.read\\(\\), &range, generation, since\\)"
       }

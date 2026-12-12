@@ -108,9 +108,9 @@ impl SealedDatabase {
     pub fn head(&self) -> &CapturedHead { &self.head }
 
     /// An encoded page may have taken long enough for a new closure to overtake its read.
-    pub async fn check_family_closure(&self) -> Result<()> {
+    pub async fn check_family_closure(&self, report: Option<&rtdb_typed::read::ReadReport>) -> Result<()> {
         let basis = rtdb_database::read_progress::InflightBasis::of(&self.head);
-        self.handle.require_current_family(&basis).await
+        self.handle.check_current_family(&basis, report).await
     }
 
     pub fn files(&self) -> DatabaseFiles { self.handle.files() }

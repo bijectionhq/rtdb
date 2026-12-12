@@ -49,7 +49,7 @@ use minimum::{minimum_answer, ordered_minimum};
 
 pub use primary::{RowRange, RowWindow, require_primary_ranges};
 pub(crate) use primary::{check_cursor as check_primary_cursor, primary_order};
-pub use work::{AccessPath, QueryWork, ReadWork, WorkClock};
+pub use work::{AccessPath, QueryWork, ReadRefusal, ReadReport, WorkClock};
 
 /// An operation of a typed read at one cut.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -584,7 +584,7 @@ async fn describe<S: SectionSource>(captured: &S, defined: &Defined, time: Times
 /// Answers typed reads at the section source's pinned cut.
 pub async fn answer<S: SectionSource>(
     captured: &mut S, admission: &mut S::Budget, definitions: &BTreeMap<TableName, Defined>, queries: &[Query],
-    cut: Cut, scope: &ReaderScope, erasures: [u8; 32], incarnation: u64, clock: Option<WorkClock<'_>>, report: &ReadWork,
+    cut: Cut, scope: &ReaderScope, erasures: [u8; 32], incarnation: u64, clock: Option<WorkClock<'_>>, report: &ReadReport,
 ) -> Result<ReadResult> {
     let mut work = clock.map_or_else(Vec::new, |_| vec![QueryWork::empty(); queries.len()]);
     let result = answer_at(captured, admission, definitions, queries, cut, scope, erasures, incarnation, clock, &mut work).await;

@@ -37,7 +37,7 @@ use crate::protocol::{
     DecodedSubmit, ReadStream, RefusalEffect,
     proto::{self, SubmitRequest, refusal::Reason},
     status::{
-        cancelled_status, forbidden_status, internal_status, status_from_anomaly,
+        cancelled_status, forbidden_status, internal_status, read_status, status_from_anomaly,
         status_from_external, status_from_refusal, unavailable_status, unsupported_status,
     },
     verbs,
@@ -51,6 +51,7 @@ use rtdb_database::{
     serving::{ServingAttachment, ServingCatalog, check_attachment},
 };
 use rtdb_effects::{Monotonic, WallClock};
+use rtdb_typed::read::ReadReport;
 use rtdb_value::{cell::Cell, coord::{Cut, DatabaseId}, error::Anomaly, labels::DecisionVisibility};
 use rtdb_wire::grpc::pool::OWNER_RELAY_FEATURE;
 use tonic::{
@@ -438,7 +439,14 @@ impl DataService {
     }
 
     async fn place_census(&self, request: Request<proto::PlaceCensusRequest>) -> Result<Response<proto::PlaceCensusReply>, Status> {
-        use rtdb_typed::place_census::{Next, Start};
+        let report = ReadReport::default();
+        self.place_census_with_report(request, &report).await.map_err(|error| read_status(error, report.edep_max()))
+    }
+
+    async fn place_census_with_report(
+        &self, request: Request<proto::PlaceCensusRequest>, report: &ReadReport,
+    ) -> Result<Response<proto::PlaceCensusReply>, Status> {
+        use rtdb_typed::place_census::{Next, ObservedPage, Start};
         use proto::{place_census_reply, place_census_request};
 
         self.require_features(request.metadata())?;
@@ -458,6 +466,9 @@ impl DataService {
                 let mut request = relayed(&metadata, body);
                 request.metadata_mut().insert(GATEWAY_ANSWER_DEADLINE_HEADER, tonic::metadata::MetadataValue::from_static("forward"));
                 let mut reply = relayed_reply(run(&admitted, client.place_census(request), RefusalEffect::NotApplied).await)?;
+                let edep_max = reply.get_ref().edep_max
+                    .ok_or_else(|| internal_status("Missing census erasure dependency", RefusalEffect::NotApplied))?;
+                report.observe_edep(edep_max);
                 let wire = reply.metadata().get(GATEWAY_ANSWER_DEADLINE_HEADER).ok_or_else(relay_read_deadline)?;
                 let serving_deadline = wire.to_str().ok().and_then(|value| value.parse().ok())
                     .and_then(|until| DeliveryCutoff::from_wire_nanos(until, Arc::clone(&self.0.monotonic), Arc::clone(&self.0.wall)))
@@ -478,7 +489,7 @@ impl DataService {
             Some(place_census_request::Start::At(at)) => Start::At(at),
             Some(place_census_request::Start::Continuation(token)) => Start::Resume(token.to_vec()),
         };
-        let (page, delivery) = run(&admitted, call.place_census(table, start, limit, body.pin_id), RefusalEffect::NotApplied)
+        let (ObservedPage { page, edep_max }, delivery) = run(&admitted, call.place_census(table, start, limit, body.pin_id, report), RefusalEffect::NotApplied)
             .await?.map_err(refused)?;
         let grant = read_grant(&admitted, delivery.as_ref()).await?;
         self.check_read(&admitted, call.database())?;
@@ -493,6 +504,7 @@ impl DataService {
             cut: Some(proto::Cut { database_id: to_wire(database), position: page.cut.basis.position(), time_micros: Some(page.cut.system_time.0) }),
             places: page.places.into_iter().map(Into::into).collect(), next,
             range_witness,
+            edep_max: Some(edep_max),
         });
         let cutoff = if admitted.routed_delivery() {
             let cutoff = routed_answer_cutoff(grant.transport().transport_deadline(), true,
@@ -678,6 +690,16 @@ impl DataService {
     }
 
     async fn read(&self, request: Request<proto::ReadRequest>) -> Result<Response<Replies<proto::ReadReply>>, Status> {
+        let report = ReadReport::from(request.get_ref().report_work);
+        let replies = self.read_with_report(request, &report).await.map_err(|error| read_status(error, report.edep_max()))?;
+        Ok(replies.map(|replies| -> Replies<proto::ReadReply> {
+            Box::pin(replies.map(move |reply| reply.map_err(|error| read_status(error, report.edep_max()))))
+        }))
+    }
+
+    async fn read_with_report(
+        &self, request: Request<proto::ReadRequest>, report: &ReadReport,
+    ) -> Result<Response<Replies<proto::ReadReply>>, Status> {
         self.require_features(request.metadata())?;
         let egress = rtdb_grpc::router::require_egress::<Arc<ConnectionEgress>>(request.extensions())?.clone();
         let admitted = Admitted::of(&request)?;
@@ -686,14 +708,15 @@ impl DataService {
         let resume_bytes = body.resume_bytes();
         let query_bytes = read_request_bytes(&mut body) - resume_bytes;
         let charged = charge(admitted.memory(), 32 * query_bytes + 4 * resume_bytes, 1)?;
-        let request = DecodedRead::try_from(&body)?;
+        let mut request = DecodedRead::try_from(&body)?;
+        request.work = report.clone();
         let read_index = peer_read_index(admitted.origin().relayed, &request_metadata, &request)?;
         let speculative = request.at == ReadAt::Speculative;
         let (reading, held) = if speculative || request.describes {
             let purpose = if speculative { WriterPurpose::Speculative } else { WriterPurpose::Serving };
             match self.at_writer_for(&admitted, &request.name, request.writer_epoch, purpose).await? {
                 Placed::Here(reading, held) => (reading, held),
-                Placed::Peer(peer) => return self.relay_read(admitted, &egress, peer, request_metadata, body, None).await,
+                Placed::Peer(peer) => return self.relay_read(admitted, &egress, peer, request_metadata, body, None, report.clone()).await,
             }
         } else if let Some(index) = read_index {
             self.certified_reader(&admitted, &request, index).await?
@@ -707,11 +730,11 @@ impl DataService {
             };
             let (index, fanout) = self.obtain_read_index(&admitted, ask, &request_metadata, routing).await?;
             let follower = routing.certified_follower(DatabaseId(index.basis.database_id()), fanout, admitted.origin()).await.map_err(pre)?;
-            return self.relay_read(admitted, &egress, follower, request_metadata, body, Some(index)).await;
+            return self.relay_read(admitted, &egress, follower, request_metadata, body, Some(index), report.clone()).await;
         } else {
             match self.reader(&admitted, &request).await? {
                 Placed::Here(reading, held) => (reading, held),
-                Placed::Peer(peer) => return self.relay_read(admitted, &egress, peer, request_metadata, body, None).await,
+                Placed::Peer(peer) => return self.relay_read(admitted, &egress, peer, request_metadata, body, None, report.clone()).await,
             }
         };
         let database = reading.database().clone();
@@ -932,7 +955,7 @@ impl DataService {
     /// Relays a read to its serving peer and installs that peer's delivery cutoff before forwarding pages.
     async fn relay_read(
         &self, admitted: Admitted, egress: &ConnectionEgress, peer: rtdb_net::NetStream, metadata: MetadataMap,
-        body: proto::ReadRequest, index: Option<CertifiedCut>,
+        body: proto::ReadRequest, index: Option<CertifiedCut>, report: ReadReport,
     ) -> Result<Response<Replies<proto::ReadReply>>, Status> {
         let mut client = relay(peer).await?;
         let mut request = relayed(&metadata, body);
@@ -957,6 +980,12 @@ impl DataService {
         let routed = admitted.routed_delivery();
         let replies: Replies<proto::ReadReply> = Box::pin(async_stream::try_stream! {
             while let Some(reply) = next(&admitted, &mut replies, RefusalEffect::NotApplied).await? {
+                let edep_max = match &reply.outcome {
+                    Some(proto::read_reply::Outcome::Page(page)) => page.edep_max,
+                    Some(proto::read_reply::Outcome::Refusal(refusal)) => refusal.edep_max,
+                    None => None,
+                }.ok_or_else(|| internal_status("Missing read erasure dependency", RefusalEffect::NotApplied))?;
+                report.observe_edep(edep_max);
                 if matches!(&reply.outcome, Some(proto::read_reply::Outcome::Page(_))) && !fenced {
                     Err(relay_read_deadline())?;
                 }
@@ -1257,6 +1286,13 @@ impl DataService {
     }
 
     async fn sealed_read(&self, request: Request<proto::SealedReadRequest>) -> Result<Response<proto::SealedReadReply>, Status> {
+        let report = ReadReport::from(request.get_ref().report_work);
+        self.sealed_read_with_report(request, &report).await.map_err(|error| read_status(error, report.edep_max()))
+    }
+
+    async fn sealed_read_with_report(
+        &self, request: Request<proto::SealedReadRequest>, report: &ReadReport,
+    ) -> Result<Response<proto::SealedReadReply>, Status> {
         self.require_features(request.metadata())?;
         let admitted = Admitted::of(&request)?;
         read_right(&admitted)?;
@@ -1264,7 +1300,7 @@ impl DataService {
         let resume_bytes = body.resume_bytes();
         let _cursor_charge = (resume_bytes > 0).then(|| charge(admitted.memory(), resume_bytes, 4)).transpose()?;
         let backend = self.heads(&admitted, None)?;
-        Ok(Response::new(run(&admitted, verbs::sealed_read(&backend, body), RefusalEffect::NotApplied).await??))
+        Ok(Response::new(run(&admitted, verbs::sealed_read(&backend, body, report), RefusalEffect::NotApplied).await??))
     }
 
     async fn pending_row_dues(&self, request: Request<proto::PendingRowDuesRequest>) -> Result<Response<proto::PendingRowDuesReply>, Status> {

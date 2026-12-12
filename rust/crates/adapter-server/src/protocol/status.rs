@@ -289,6 +289,14 @@ pub fn status_from_refusal(refusal: Refusal, message: impl Into<String>) -> Stat
     status_with_metadata(code, message, refusal, MetadataMap::new())
 }
 
+/// Attach the local read's examined dependency while preserving a relayed refusal's evidence.
+pub(crate) fn read_status(error: Status, edep_max: u64) -> Status {
+    let error = status_from_external(error, RefusalEffect::NotApplied);
+    let mut refusal = decode_status_refusal(&error).expect("a normalized status carries a refusal");
+    refusal.edep_max = Some(refusal.edep_max.unwrap_or_default().max(edep_max));
+    status_with_metadata(error.code(), error.message(), refusal, error.metadata().clone())
+}
+
 /// The single `tonic::Status` constructor for `adapter-server`: carries `refusal` encoded in the
 /// binary status details alongside the gRPC code, human message, and response metadata.
 pub fn status_with_metadata(

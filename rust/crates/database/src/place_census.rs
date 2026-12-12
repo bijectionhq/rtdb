@@ -4,7 +4,7 @@ use rtdb_fold_persisted::{head::HeadState, index::visit_occupancy_runs, snapshot
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_index::read_token::{DerivedReadToken, TokenPayload};
 use rtdb_shard::ShardReads;
-use rtdb_typed::{model::TableName, place_census::{Census, Cursor, Page, named_hold}};
+use rtdb_typed::{model::TableName, place_census::{Census, Cursor, ObservedPage, named_hold}};
 use rtdb_value::{coord::{TimedCut, Version}, error::{Anomaly, Result}, id::TableRef, labels::{ReaderScope, RowAccess}};
 use sha2::{Digest, Sha256};
 use std::{num::NonZeroUsize, sync::Arc};
@@ -77,8 +77,9 @@ fn placed_inventory(reads: &ShardReads, parts: &[(ShardId, HeadState)], table: &
 pub(crate) async fn page(
     head: &CapturedHead, storage: &DatabaseFiles, tokens: &ReadTokens, scope: &ReaderScope,
     table: TableName, cut: TimedCut, resume: Option<Cursor>, limit: NonZeroUsize, hold_name: Option<String>,
-    owners: Option<&ShardReads>,
-) -> Result<Page> {
+    owners: Option<&ShardReads>, report: &rtdb_typed::read::ReadReport,
+) -> Result<ObservedPage> {
+    report.observe_edep(head.owner_read_evidence().edep_at(cut.basis.version()).unwrap_or_default());
     let name = table.table_ref();
     let definition = head.fold().meta.definition_at_version(&name, cut.basis.version())
         .filter(|definition| !definition.dropped).ok_or_else(|| rtdb_typed::read::unknown_table(&table))?;
@@ -128,6 +129,7 @@ pub(crate) async fn page(
             Some(hold) => reads.held_census_cut(cut.basis.version(), hold).await?,
             None => reads.census_cut(cut.basis.version()).await?,
         };
+        crate::read_capture::observe_pinned_edep(report, &pinned)?;
         pinned.require_held()?;
         let source = rtdb_shard::SectionSource::new(Arc::clone(files), Arc::clone(files.read_memory()));
         let cut = TimedCut { system_time: pinned.time(&source).await?, ..cut };
@@ -155,8 +157,9 @@ pub(crate) async fn page(
         pinned.require_held()?;
         page
     };
-    page.seal(
+    let page = page.seal(
         |cursor| async move { tokens.seal_place_census_cursor(&cursor).await },
         |evidence| async move { tokens.seal_witness(&evidence).await?.ok_or_else(DerivedReadToken::invalid) },
-    ).await
+    ).await?;
+    Ok(ObservedPage { page, edep_max: report.edep_max() })
 }

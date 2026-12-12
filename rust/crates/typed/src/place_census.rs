@@ -54,6 +54,12 @@ pub struct Page {
     pub next: Next,
 }
 
+/// One sealed occupancy page and the evidence of the owners and masks that produced it.
+pub struct ObservedPage {
+    pub page: Page,
+    pub edep_max: u64,
+}
+
 pub enum Next {
     Continuation(Vec<u8>),
     Witness(Vec<u8>),

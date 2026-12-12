@@ -251,18 +251,13 @@ where
                 Err(internal_status("adapter read changed its admitted cut or evidence", RefusalEffect::NotApplied))?;
             }
             let complete = page.complete;
+            work.observe_edep(page.edep_max.unwrap_or_default());
             yield reply(Outcome::Page(page));
             if complete {
                 break;
             }
         }
     })
-}
-
-/// The refusal reply of a read refused before its route answered.
-pub fn read_refusal(database: DatabaseId, reason: proto::refusal::Reason) -> proto::ReadReply {
-    let outcome = proto::read_reply::Outcome::Refusal(proto::Refusal::for_verb(Verb::Read, reason, true));
-    proto::ReadReply { database_id: to_wire(database), outcome: Some(outcome) }
 }
 
 /// The longest a read naming a min cut waits for its follower to apply it.
@@ -1384,11 +1379,12 @@ pub(crate) fn sealed_changes_reply(
 }
 
 pub async fn sealed_read(
-    backend: &BoundHeads, request: proto::SealedReadRequest,
+    backend: &BoundHeads, request: proto::SealedReadRequest, report: &rtdb_typed::read::ReadReport,
 ) -> Result<proto::SealedReadReply, Status> {
     use proto::sealed_read_reply::Outcome;
     let (database, result, work) = match DecodedSealedRead::try_from(request) {
-        Ok(decoded) => {
+        Ok(mut decoded) => {
+            decoded.work = report.clone();
             let (database, at, queries, work) = (decoded.database, decoded.at, decoded.queries.len(), decoded.work.clone());
             let result = backend.sealed_read(decoded).await;
             if let Ok(page) = &result {
@@ -1409,10 +1405,11 @@ pub async fn sealed_read(
 }
 
 fn read_refusal_with_work(
-    verb: Verb, reason: proto::refusal::Reason, work: &rtdb_typed::read::ReadWork,
+    verb: Verb, reason: proto::refusal::Reason, work: &rtdb_typed::read::ReadReport,
 ) -> proto::Refusal {
     let mut refusal = proto::Refusal::for_verb(verb, reason, true);
     refusal.work = work.refused().iter().map(super::pages::query_work).collect();
+    refusal.edep_max = Some(work.edep_max());
     refusal
 }
 

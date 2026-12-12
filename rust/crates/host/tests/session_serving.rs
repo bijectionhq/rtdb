@@ -2686,7 +2686,7 @@ async fn typed_decimal_totals_apply_overflow_after_signed_sections_and_places_ar
     };
     for (group, exact, clamped) in [("sales", large, i128::MAX), ("returns", -large, i128::MIN)] {
         let early = Some(overflowing.basis.position());
-        let report = rtdb_typed::read::ReadWork::from(true);
+        let report = rtdb_typed::read::ReadReport::from(true);
         let error = driver.adapter_read(vec![total("strict", group)], early, NoEvidence, &scope, &cancel, report.clone()).await.err().unwrap();
         assert_eq!(error.kind, Kind::Incorrect(IncorrectKind::NumericValueOutOfRange));
         let work = report.refused();

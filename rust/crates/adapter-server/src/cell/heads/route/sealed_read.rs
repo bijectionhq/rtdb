@@ -63,7 +63,7 @@ impl BoundHeads {
             if self.sealed_read_scope(id).await? != (pool, scope) {
                 return Err(Reason::Unavailable(Empty {}));
             }
-            sealed.check_family_closure().await.map_err(|error| refusal(&error))
+            sealed.check_family_closure(Some(&request.work)).await.map_err(|error| refusal(&error))
         }.await;
         if let Err(refusal) = current {
             request.work.discard();

@@ -31,7 +31,7 @@
         "rust/crates/embedded/src/memory/reads.rs"
       ],
       "require": {
-        "embedded count redemption uses the same page and checks the family before delivery": "(?s)let observation = self\\.open_recorded_answer\\(&request\\.handle, &request\\.answer_recipe, &erased\\)\\?;.*?count_contributors::query_at\\(.*?count_contributors::page\\(\\s*&source, defined, &mut budget, scope, query, cut, answer, observation, request,.*?let current = family\\.closed_units\\(DatabaseId\\(self\\.id\\)\\);\\s*observation\\.erasure\\(\\)\\.check\\(\\|unit\\| current\\.contains\\(unit\\), \\|_, _\\| false\\)\\?;"
+        "embedded count redemption uses the same page and checks the family before delivery": "(?s)let observation = self\\.open_recorded_answer\\(&request\\.handle, &request\\.answer_recipe, &erased\\)\\?;.*?count_contributors::query_at\\(.*?count_contributors::page\\(\\s*&source, defined, &mut budget, scope, query, cut, answer, observation, request,.*?let id = DatabaseId\\(self\\.id\\);\\s*let current = family\\.closed_units\\(id\\);\\s*report\\.observe_edep\\(family\\.mask_edep\\(id\\)\\);\\s*observation\\.erasure\\(\\)\\.check\\(\\|unit\\| current\\.contains\\(unit\\), \\|_, _\\| false\\)\\?;"
       }
     },
     {"paths": ["rust/crates/embedded/src/memory/source.rs"], "require": {"embedded signed section replay applies the captured version mask": "(?s)let mask = EraseMask::for_sections\\(&sections, \\|version\\| \\{.*?self\\.section_mask\\.get_or_init\\(\\|\\| \\{.*?self\\.state\\.erased_events\\(self\\.erased\\)\\.map\\(\\|event\\| event\\.version\\)\\.collect\\(\\).*?\\}\\)\\.contains\\(version\\)"}},
