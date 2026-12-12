@@ -19592,9 +19592,21 @@ class ShellTests(unittest.TestCase):
             ("(Some(_), Some(_)) => true,",),
         )
         self.check_rejected_replacements(
+            "frame-commitment", "genesis requires the signed filter opening",
+            "if catalog.cap_time.is_some_and(|cap| Some(cap) != point.time_micros()) {",
+            ("if false {",),
+        )
+        self.check_rejected_replacements(
             "frame-commitment", "the decrypted fork filter must open the header commitment",
             "opening.salt == fork_salt()",
             ("true",),
+        )
+
+    def test_root_install_refuses_metadata_beyond_the_published_version(self):
+        self.check_rejected_replacements(
+            "multi-replay", "root metadata stops at the position its publication covers",
+            "if !root_publish.covers_version(head.meta.head().basis.version()) {",
+            ("if false {", "if head.meta.head().basis.version().0 > root_publish.through.0 {"),
         )
 
     def test_public_fork_birth_does_not_append_the_selection(self):
