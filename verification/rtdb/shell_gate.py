@@ -6178,7 +6178,7 @@ class ShellTests(unittest.TestCase):
             ("an owner no listed root holds is a split receiver whose f_s is the Place that gave it its places (SHARD-v2 R60 L8, §1)",
              "            Self::Received(handoff) => handoff.place,", "            Self::Received(_) => Version(u64::MAX),"),
             ("an owner no listed root holds is a split receiver whose f_s is the Place that gave it its places (SHARD-v2 R60 L8, §1)",
-             "let bounded = self.loss_bound(loss.shard, durable.frontier())?;", "let bound = self.loss_bound(loss.shard, Version(0))?;"),
+             "let bounded = self.loss_bound(shard, durable.frontier())?;", "let bounded = self.loss_bound(shard, Version(0))?;"),
             # The giver's own loss ignored: the lost giver's log would be read for a tail that no longer exists.
             (readopt, "if declared.contains(&handoff.giver) || crate::multi::own::own_log::giver_lost(", "if crate::multi::own::own_log::giver_lost("),
             # The live giver's tail skipped: the successor would lack every frame the giver-trim rule kept for it.
@@ -13673,7 +13673,7 @@ class ShellTests(unittest.TestCase):
              "last <= lease.through && time <= lease.time", "time <= lease.time"),
             ("home holds the larger of each bound of the leases committed", "lease.through.max(through)", "through"),
             ("the beacon takes a fresh version under a lease of this home's and is owed to every own-log shard",
-             "self.ensure_lease().await?;", ""),
+             "self.resolve_resumed().await?;\n        self.ensure_lease().await?;", "self.resolve_resumed().await?;"),
             ("a landed frame above the old lease clears the unknown floor", "frame.version > *floor", "frame.version >= *floor"),
             ("frames given back are owed again ahead of anything owed since",
              "let later = std::mem::replace(mail, batches);\n        mail.extend(later);", "mail.extend(batches);"),
@@ -15332,7 +15332,8 @@ class ShellTests(unittest.TestCase):
             ("X0-3 applies V1 to the first owed copy before appending the group",
              "first_version <= last", "first_version < last"),
             ("X0-3 applies V1 to the first owed copy before appending the group",
-             "epoch, home_epoch, last, &owed)", "epoch, home_epoch, None, &owed)"),
+             "self.coordinated.last().map(|frame| frame.version) && first_version <= last",
+             "None::<Version> && first_version <= last"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -15343,7 +15344,8 @@ class ShellTests(unittest.TestCase):
             (replay, "Record::Shard(record) => record.share_of().map_or(frame.version, |(v, _)| Version(v)),",
              "Record::Shard(record @ ShardRecord::Copy { .. }) => record.share_of().map_or(self.version, |(v, _)| Version(v)),"),
             (replay, "fold_version(frame) <= cut", "fold_version(frame) < cut"),
-            (replay, "        seat.coordinated.extend(copies);\n", ""),
+            ("CUT-T replay sees the birth copies the retiring stream durably appended",
+             "        self.coordinated.extend(frames);\n", ""),
             ("CUT-T replay applies each selected share at stream_record's version",
              "apply_prefetched_staged(&self.buffers, at.0, record).await?",
              "apply_prefetched_staged(&self.buffers, frame.version.0, record).await?"),
@@ -27990,7 +27992,8 @@ class ShellTests(unittest.TestCase):
         shell = "floor-raise-normalised-over-batch-times"
         for law, original, mutants in (
             ("A checked floor samples every installed owner",
-             "self.live_fork_heads(&owners, buffers)", ("self.live_fork_heads(&BTreeSet::new(), buffers)",)),
+             "heads.extend(self.live_fork_heads(&owners, buffers)",
+             ("heads.extend(self.live_fork_heads(&BTreeSet::new(), buffers)",)),
             ("Retained merged givers supply their own batch views",
              "heads.push(head);", ("drop(head);",)),
             ("The live selector caps using Home ledger debt",
@@ -28123,7 +28126,8 @@ class ShellTests(unittest.TestCase):
              "slots.held_at < cut && !open.copied.contains(&holder)",
              "slots.held_at <= cut && !open.copied.contains(&holder)"),
             ("A fork waits for the reserved Held slot, excluding equality and undone Xacts",
-             "!undone.iter().any(|interval| interval.holds(v.0))", "true"),
+             "!undone.iter().any(|interval| interval.holds(v.0)))\n            .find_map(|(_, open)| open.holder_slots",
+             "true)\n            .find_map(|(_, open)| open.holder_slots"),
             ("A fork's settlement wait is bounded",
              "match tokio::time::timeout(patience, wait).await {\n            Ok(settled) => settled,\n            Err(_) => match blocking() {",
              "match wait.await {\n            Ok(settled) => settled,\n            Err(_) => match blocking() {"),

@@ -17,7 +17,7 @@
         "rust/crates/shard/src/multi/sharded/floor_cut.rs"
       ],
       "require": {
-        "A checked floor samples every installed owner": "placement\\.independent_streams\\(\\)\\.map\\(\\|\\(shard, _\\)\\| shard\\)\\.collect\\(\\);[\\s\\S]*?self\\.live_fork_heads\\(&owners, buffers\\)\\.await\\?",
+        "A checked floor samples every installed owner": "pub\\(crate\\) async fn select_placed_floor\\([\\s\\S]*?let owners: BTreeSet<_> = placement\\.independent_streams\\(\\)\\.map\\(\\|\\(shard, _\\)\\| shard\\)\\.collect\\(\\);\\s*heads\\.extend\\(self\\.live_fork_heads\\(&owners, buffers\\)\\.await\\?",
         "Retained merged givers supply their own batch views": "for \\(database, merged\\) in placement\\.merged_streams\\(\\)[\\s\\S]*?self\\.giver_batch_root\\(&home, shard, database\\)\\.await\\?;[\\s\\S]*?heads\\.push\\(head\\);",
         "The live selector caps using Home ledger debt": "let first = self\\.home\\.first_unsettled_xact\\(\\);\\s*let \\(advance, clamp\\) = select_raise\\(&home\\.meta, &heads, buffers, requested, clamp, first\\)\\.await\\?;"
       }
