@@ -1,0 +1,20 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/history/src/certificate.rs"
+      ],
+      "require": {
+        "R112 expose only placement clipped from the authenticated tiling": "tile\\(placement, &e_v\\.placement, &selection\\.windows\\)[\\s\\S]*?owner_windows, owner_page, tenancy,[\\s\\S]*?proof\\.proof\\.verifies\\(&leaves, placement\\)[\\s\\S]*?\\.intersect\\(&window\\)[\\s\\S]*?clipped\\.push\\(PlacementLeaf \\{ start: part\\.start, end: part\\.end, shard: leaf\\.shard \\}\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-api/src/changes.rs"
+      ],
+      "require": {
+        "R112 split a hash range into proved owner scopes without a gap or overlap": "verified\\.owner_windows\\.iter\\(\\)\\.filter_map[\\s\\S]*?owned\\.intersect\\(&window\\)\\.map\\(\\|cells\\| \\(leaf\\.shard, cells\\)\\)[\\s\\S]*?CellRange::tiles\\(&cells, &window\\)\\.map_err[\\s\\S]*?owner_hint: Some\\(owner\\),"
+      }
+    }
+  ]
+}

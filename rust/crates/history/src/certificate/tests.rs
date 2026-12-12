@@ -455,6 +455,35 @@ fn a_merged_givers_time_is_checked_under_its_historical_row_and_terminal_fence()
 }
 
 #[test]
+fn an_old_owner_page_keeps_its_generation_under_a_successors_judge() {
+    let world = World::new();
+    let giver = world.rows[1];
+    let mut current = world.rows.clone();
+    current[1] = OwnerRow {
+        database: database(9), epoch: 4, epoch_from: 59, fenced_through: 58, ..giver
+    };
+    let mut trail = world.trail();
+    trail.push(TrailLeaf { version: 59, kind: TrailKind::ShardSuccession, owners: tree_of(&current), ..trail[0] });
+    let mut fold = world.fold();
+    fold.trail = Peaks::of(&trail.iter().map(FoldLeaf::leaf).collect::<Vec<_>>());
+    fold.owners = tree_of(&current);
+    let control = HeaderCommitment::Control(ControlCommitment { kind: ControlKind::Mark, digest: fold.digest() });
+    let mut proof = world.certificate(58);
+    proof.judge = HomeProof { frame: sealed(&world.home, HOME, world.w, header(world.w, world.w, FrameStream::Control, true, Some(control))), fold };
+    proof.at_version = TrailProof { proof: prove(&trail, 0, 2), leaves: trail };
+    proof.owners[1].at_j = ProvenRow { row: current[1], proof: prove(&current, 1, 1) };
+    proof.owners[1].evidence = OwnerEvidence::Fenced;
+    let kind = ReadKind::OwnerPage { after: 57, owner: giver.shard, witness: None, tenancy: None };
+    let verified = verify(&proof, database(HOME), 58, &owner_selection(), &kind, &mut ClientState::default()).unwrap();
+    assert_eq!(verified.version, 58);
+    assert_eq!(verified.rows[1], OwnerIdentity {
+        shard: giver.shard, database: giver.database, epoch: giver.epoch,
+        epoch_from: giver.epoch_from, fenced_through: giver.fenced_through,
+    });
+    assert_eq!(verified.owner_windows, [PlacementLeaf { start: TOP, end: None, shard: giver.shard }]);
+}
+
+#[test]
 fn owner_page_judge_time_comes_from_the_sealed_header_and_accepts_a_tie() {
     let mut world = World::new();
     world.judge_time = ContinuingTime::Committed(Timestamp(80));

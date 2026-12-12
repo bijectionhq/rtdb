@@ -19608,7 +19608,7 @@ class ShellTests(unittest.TestCase):
             ("the owners are exactly home and the shards meeting a window, each row proven under E_v and J (CR1)",
              "if shards != owners.iter().copied().collect::<Vec<_>>() {", ("if !owners.iter().all(|owner| shards.contains(owner)) {",)),
             ("the placement run is contiguous and tiles every window (CR1)",
-             "CellRange::tiles(&parts, window).ok()?;", ("let _ = CellRange::tiles(&parts, window);",)),
+             "CellRange::tiles(&parts, &window).ok()?;", ("let _ = CellRange::tiles(&parts, &window);",)),
             ("every owner is sealed in [min(last_grant, v), J.w] or fenced at or past that bound (CR2, L-V5)",
              "let owed = row.last_grant.min(v);", ("let owed = row.last_grant;", "let owed = v;")),
             ("every owner is sealed in [min(last_grant, v), J.w] or fenced at or past that bound (CR2, L-V5)",
@@ -26641,6 +26641,20 @@ class ShellTests(unittest.TestCase):
              "self.archive_pin(request, pool, current.home()).await?", ("self.archive_pin(request, pool, home).await?",)),
         ):
             self.check_rejected_replacements("sub-reader-pin-bound", law, original, mutants)
+
+    def test_r112_hash_ranges_follow_the_certified_owner_boundaries(self):
+        for shell, law, original, mutants in (
+            ("hash-range-owner-split", "R112 expose only placement clipped from the authenticated tiling",
+             "clipped.push(PlacementLeaf { start: part.start, end: part.end, shard: leaf.shard })",
+             ("clipped.push(*leaf)",)),
+            ("hash-range-owner-split", "R112 split a hash range into proved owner scopes without a gap or overlap",
+             "owned.intersect(&window).map(|cells| (leaf.shard, cells))",
+             ("Some((leaf.shard, window))",)),
+            ("sub-reader-common-to", "SR1 a pinned historical cut after a merge has the giver and exact requested certificate",
+             "pinned.through = Some(remote_at);",
+             ("pinned.through = None;",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
 
     def test_r112_authenticated_stream_markers(self):
         for law, original, mutants in (

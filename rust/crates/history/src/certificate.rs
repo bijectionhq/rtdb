@@ -682,6 +682,8 @@ pub struct Verified {
     pub judge_time: Option<Timestamp>,
     /// The owners of the selection at `v`, home first.
     pub owners: Vec<u32>,
+    /// The proved placement clipped to the selected cell windows.
+    pub owner_windows: Vec<PlacementLeaf>,
     pub owner_page: Option<VerifiedOwnerPage>,
     pub tenancy: Vec<VerifiedTenancy>,
 }
@@ -833,8 +835,8 @@ pub fn verify(
         let class = certificate.tables.iter().find(|class| class.oid == *oid).ok_or(Invalid::Tables)?;
         placed_any |= classify(class, &e_v.tables).ok_or(Invalid::Tables)?;
     }
-    let mut owners = match (&certificate.placement, placed_any) {
-        (None, false) => BTreeSet::new(),
+    let (mut owners, owner_windows) = match (&certificate.placement, placed_any) {
+        (None, false) => (BTreeSet::new(), Vec::new()),
         (Some(placement), true) => tile(placement, &e_v.placement, &selection.windows).ok_or(Invalid::Placement)?,
         _ => return Err(Invalid::Placement),
     };
@@ -970,7 +972,7 @@ pub fn verify(
     }).collect();
     Ok(Verified {
         database, version: v, feed_after, boundary, rows,
-        w: fold.w, home_epoch: fold.home_epoch, judge_time, owners: owners.into_iter().collect(), owner_page, tenancy,
+        w: fold.w, home_epoch: fold.home_epoch, judge_time, owners: owners.into_iter().collect(), owner_windows, owner_page, tenancy,
     })
 }
 
@@ -1196,25 +1198,36 @@ fn classify(class: &TableClass, tables: &TreeRoot) -> Option<bool> {
 }
 
 /// The shards that meet a window, once the run is proven, contiguous, and tiles every window (CR1). `None` otherwise.
-fn tile(proof: &PlacementProof, placement: &TreeRoot, windows: &[CellRange]) -> Option<BTreeSet<u32>> {
+fn tile(
+    proof: &PlacementProof, placement: &TreeRoot, windows: &[CellRange],
+) -> Option<(BTreeSet<u32>, Vec<PlacementLeaf>)> {
     let leaves = proof.leaves.iter().map(FoldLeaf::leaf).collect::<Vec<_>>();
-    if windows.is_empty() || !proof.proof.verifies(&leaves, placement)
+    if windows.is_empty() || windows.iter().any(|window| window.end_wide() <= u128::from(window.start))
+        || !proof.proof.verifies(&leaves, placement)
         || proof.leaves.windows(2).any(|pair| pair[0].end_wide() != u128::from(pair[1].start))
     {
         return None;
     }
     let mut shards = BTreeSet::new();
-    for window in windows {
+    let mut clipped: Vec<PlacementLeaf> = Vec::new();
+    for window in CellRange::coalesce(windows.to_vec()) {
         let mut parts = Vec::new();
         for leaf in &proof.leaves {
-            if let Some(part) = (CellRange { start: leaf.start, end: leaf.end }).intersect(window) {
+            if let Some(part) = (CellRange { start: leaf.start, end: leaf.end }).intersect(&window) {
                 parts.push(part);
                 shards.insert(leaf.shard);
+                if let Some(last) = clipped.last_mut()
+                    && last.shard == leaf.shard && last.end == Some(part.start)
+                {
+                    last.end = part.end;
+                } else {
+                    clipped.push(PlacementLeaf { start: part.start, end: part.end, shard: leaf.shard });
+                }
             }
         }
-        CellRange::tiles(&parts, window).ok()?;
+        CellRange::tiles(&parts, &window).ok()?;
     }
-    Some(shards)
+    Some((shards, clipped))
 }
 
 fn proves(row: &ProvenRow, tree: &TreeRoot) -> bool {

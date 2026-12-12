@@ -4,7 +4,9 @@ use rtdb_history::{
     certificate::{Invalid, OwnerIdentity, Verified, VerifiedBoundary},
     mark_fold::TrailKind,
 };
-use rtdb_value::error::Result;
+use rtdb_value::{cell::{CellRange, KeyHashRange}, error::Result};
+
+use crate::data::v1 as proto;
 
 /// A stream generation named by an authenticated owner row.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -76,6 +78,27 @@ fn fence(row: &OwnerIdentity) -> Option<u64> {
     (row.fenced_through != 0 && row.epoch_from <= row.fenced_through).then_some(row.fenced_through)
 }
 
+/// Splits the hash interval within one place into owner scopes from a verified cut.
+/// Pass the placed table named by the certificate's selection and reuse its version as each scope's end cut.
+pub fn hash_range_owner_scopes(
+    verified: &Verified, table: &proto::Table, place: u32, hashes: KeyHashRange,
+) -> Result<Vec<proto::OwnerScope>> {
+    let start = (u64::from(place) << 32) | u64::from(hashes.start());
+    let window = CellRange::new(start, CellRange::end_bound(place, hashes.end())?)?;
+    let parts: Vec<_> = verified.owner_windows.iter().filter_map(|leaf| {
+        let owned = CellRange { start: leaf.start, end: leaf.end };
+        owned.intersect(&window).map(|cells| (leaf.shard, cells))
+    }).collect();
+    let cells: Vec<_> = parts.iter().map(|(_, cells)| *cells).collect();
+    CellRange::tiles(&cells, &window).map_err(|_| Invalid::Placement.anomaly())?;
+    Ok(parts.into_iter().map(|(owner, cells)| proto::OwnerScope {
+        table: Some(table.clone()),
+        cells: Some(proto::CellWindow { start: cells.start, end: cells.end }),
+        owner_hint: Some(owner),
+        tenancy: None,
+    }).collect())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -83,8 +106,34 @@ mod tests {
     fn page(version: u64, feed_after: Option<u64>, row: OwnerIdentity, boundary: Option<VerifiedBoundary>) -> Verified {
         Verified {
             database: [1; 16], version, feed_after, rows: vec![row], boundary,
-            w: 13, home_epoch: 4, judge_time: None, owners: vec![row.shard], owner_page: None, tenancy: Vec::new(),
+            w: 13, home_epoch: 4, judge_time: None, owners: vec![row.shard], owner_windows: Vec::new(), owner_page: None, tenancy: Vec::new(),
         }
+    }
+
+    #[test]
+    fn hash_range_owner_scopes_split_inside_the_last_place_and_refuse_unproved_cells() {
+        use rtdb_history::mark_fold::PlacementLeaf;
+        let row = OwnerIdentity { shard: 2, database: [2; 16], epoch: 3, epoch_from: 8, fenced_through: 0 };
+        let mut cut = page(11, None, row, None);
+        let last_place = u64::from(u32::MAX) << 32;
+        cut.owner_windows = vec![
+            PlacementLeaf { start: last_place + 7, end: Some(last_place + 20), shard: 0 },
+            PlacementLeaf { start: last_place + 20, end: None, shard: 2 },
+        ];
+        let table = proto::Table { schema: "app".into(), name: "items".into() };
+        let scopes = hash_range_owner_scopes(&cut, &table, u32::MAX, KeyHashRange::new(8, 1 << 32).unwrap()).unwrap();
+        assert_eq!(scopes, [
+            proto::OwnerScope {
+                table: Some(table.clone()), cells: Some(proto::CellWindow { start: last_place + 8, end: Some(last_place + 20) }),
+                owner_hint: Some(0), tenancy: None,
+            },
+            proto::OwnerScope {
+                table: Some(table.clone()), cells: Some(proto::CellWindow { start: last_place + 20, end: None }),
+                owner_hint: Some(2), tenancy: None,
+            },
+        ]);
+        assert_eq!(hash_range_owner_scopes(&cut, &table, u32::MAX, KeyHashRange::new(6, 8).unwrap()).unwrap_err().code,
+            rtdb_history::errors::CERTIFICATE_INVALID);
     }
 
     #[test]

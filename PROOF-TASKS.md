@@ -4493,6 +4493,14 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: R112 SF1–SF2, SHARD-v2 §3 V5′, R87 C.11 D1, `feed-stream-markers`.
 - mutation-controls: Boundary kind omitted; marker sourced from a later judge row; owner row authentication bypassed; marker inferred across a skipped boundary.
 
+### R112 hash-range owner scopes
+
+- status: todo
+- files: `rust/crates/history/src/certificate.rs`, `rust/crates/adapter-api/src/changes.rs`.
+- obligation: Every returned scope is a run of the authenticated selection at its cut, and the scopes tile the requested hash interval through the top cell when applicable.
+- maps-to: R112 SR1, R79 §3.3 CR1, `hash-range-owner-split`, `sub-reader-common-to`.
+- mutation-controls: Return unclipped proof leaves, give each owner the entire requested window, or accept an absent historical upper cut.
+
 ### R87 E9 cancellation wake and E.12 void control
 
 - status: todo

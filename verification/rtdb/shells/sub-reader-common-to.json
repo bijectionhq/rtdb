@@ -23,6 +23,14 @@
       "require": {
         "SR1 close after delivering the completed cut": "yield reply\\(Reply::Page\\(page\\)\\);\\s*if open\\.through == Some\\(through\\) && after_event\\.is_none\\(\\) \\{\\s*break;"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/host/tests/sealed_changes.rs"
+      ],
+      "require": {
+        "SR1 a pinned historical cut after a merge has the giver and exact requested certificate": "pinned\\.through = Some\\(remote_at\\);\\s*let at_old_to = sealed_changes[\\s\\S]*?assert_eq!\\(\\(complete\\.owner, complete\\.certificate\\.unwrap\\(\\)\\.version\\), \\(1, remote_at\\)\\);"
+      }
     }
   ]
 }
