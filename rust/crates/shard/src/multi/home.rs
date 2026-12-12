@@ -270,6 +270,13 @@ impl HomeState {
             Ok(meta) => self.meta = meta,
             Err(error) => tracing::error!(%error, "Home's log holds a schema admission its inventory refuses"),
         }
+        match home_tenancy_edits(version, record, sections).and_then(|edit| {
+            edit.map(|(at, edits)| self.meta.fold_home_tenancy_at(at, &edits)).transpose()
+        }) {
+            Ok(Some(meta)) => self.meta = meta,
+            Ok(None) => {}
+            Err(error) => tracing::error!(%error, "Home's log holds a tenancy edit its metadata refuses"),
+        }
         if let Record::Shard(place @ ShardRecord::Place { .. }) = record {
             match self.meta.fold_shard_record(place, version.0) {
                 Ok(meta) => self.meta = meta,
@@ -309,6 +316,10 @@ impl HomeState {
                 .restored_at_position(version.0, lsn.0);
             if let Some(fence) = self.meta.shard_placement().reservation_fence() {
                 self.reservations.restored(fence);
+            }
+            match self.meta.rewind_home_tenancy(version, restored.position) {
+                Ok(meta) => self.meta = meta,
+                Err(error) => tracing::error!(%error, "Home's log holds a restore whose tenancy edition cannot be opened"),
             }
         }
         if let Err(error) = fold_history_floor(&mut self.meta, version, sections) {
@@ -439,7 +450,7 @@ impl Drop for PendingGlobal {
 
 mod resume;
 pub use resume::HomeResume;
-use resume::admit_lazy_schemas;
+use resume::{admit_lazy_schemas, home_tenancy_edits};
 
 /// `sections` with the chain of the `RootPublish` it carries set to `sealed`, as home seals a closing root; any other
 /// entry is kept as it is.

@@ -7,7 +7,20 @@
       ],
       "require": {
         "SP7′ only home's transaction copy publishes an edit leaf": "if owner == ShardId::HOME \\{\\s*head\\.with_home_tenancy_edits\\(edits\\)\\?\\s*\\} else \\{\\s*head\\.with_tenancy_edits\\(edits\\)\\?",
-        "SP7′ the leaf opens the new edition and its edit hull": "let root = tree_of\\(&next\\.tenancy_leaves_at\\(at\\)\\?\\);\\s*next\\.rest\\.1\\.push_tenancy_trail\\(at\\.0, edits\\.changed_cells\\(\\)\\?, root\\);"
+        "SP7′ the leaf opens the new edition and its edit hull": "let root = tree_of\\(&self\\.tenancy_leaves_at\\(at\\)\\?\\);\\s*self\\.rest\\.1\\.push_tenancy_trail\\(at\\.0, edits\\.changed_cells\\(\\)\\?, root\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home/resume.rs",
+        "rust/crates/shard/src/multi/home.rs",
+        "rust/crates/shard/src/multi/home/appender.rs"
+      ],
+      "require": {
+        "SP7′ Home opens only the committed share it owes at its decision version": "Record::Shard\\(record\\) => record\\.share_of\\(\\),[\\s\\S]*?entry\\.decode_section::<TenancyEdits>\\(\\)\\?\\.map\\(\\|edits\\| \\(Version\\(at\\), edits\\)\\)",
+        "SP7′ live Home folds the committed tenancy section": "home_tenancy_edits\\(version, record, sections\\)\\.and_then\\(\\|edit\\| \\{\\s*edit\\.map\\(\\|\\(at, edits\\)\\| self\\.meta\\.fold_home_tenancy_at\\(at, &edits\\)\\)\\.transpose\\(\\)",
+        "SP7′ resumed Home folds the committed tenancy section": "home_tenancy_edits\\(version, &frame\\.record, &frame\\.sections\\)\\? \\{\\s*meta = meta\\.fold_home_tenancy_at\\(at, &edits\\)\\?;",
+        "SP7′ a possibly landed tenancy copy bars Marks until read back": "super::resume::has_home_tenancy_edits\\(record, sections\\)[\\s\\S]*?state\\.lost_globals\\.insert"
       }
     },
     {

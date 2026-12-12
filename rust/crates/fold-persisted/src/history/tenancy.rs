@@ -235,16 +235,18 @@ impl Schema for TenancySnapshot {
 
 impl IndexHead {
     pub(super) fn fold_tenancy(&mut self, edits: &TenancyEdits) -> Result<()> {
+        let marker = Version(self.last_restore_marker().unwrap_or_default());
+        self.fold_tenancy_at(edits, self.cut.basis.version(), marker)
+    }
+
+    fn fold_tenancy_at(&mut self, edits: &TenancyEdits, at: Version, marker: Version) -> Result<()> {
         require_admitted_family::<TenancyEdits>(&self.admitted)?;
         require_admitted_family::<TenancySnapshot>(&self.admitted)?;
-        let incarnation = FenceIncarnation {
-            database: self.cut.basis.database,
-            marker: Version(self.last_restore_marker().unwrap_or_default()),
-        };
+        let incarnation = FenceIncarnation { database: self.cut.basis.database, marker };
         if edits.incarnation != incarnation {
             return Err(invalid("A committed tenancy edit names another incarnation"));
         }
-        self.tenancy.apply(edits, self.cut.basis.version(), self.limits.tenancy_spans_per_place)
+        self.tenancy.apply(edits, at, self.limits.tenancy_spans_per_place)
     }
 }
 
@@ -281,11 +283,32 @@ impl DbHead {
     /// The home transaction copy commits the new edition into the placement trail at its own version.
     pub fn with_home_tenancy_edits(&self, edits: &TenancyEdits) -> Result<Self> {
         let mut next = self.with_tenancy_edits(edits)?;
-        if next.shard_placement().mark_fold_state().placed_from() != 0 {
-            let at = next.head().basis.version();
-            let root = tree_of(&next.tenancy_leaves_at(at)?);
-            next.rest.1.push_tenancy_trail(at.0, edits.changed_cells()?, root);
+        next.publish_tenancy_trail(next.head().basis.version(), edits)?;
+        Ok(next)
+    }
+
+    /// Advances the sequencer's independent copy of the Home trail without moving the data head's cut.
+    pub fn fold_home_tenancy_at(&self, at: Version, edits: &TenancyEdits) -> Result<Self> {
+        let mut next = self.clone();
+        let marker = Version(self.shard_placement().mark_fold_state().incarnation().marker_version);
+        next.index_mut().fold_tenancy_at(edits, at, marker)?;
+        next.publish_tenancy_trail(at, edits)?;
+        Ok(next)
+    }
+
+    fn publish_tenancy_trail(&mut self, at: Version, edits: &TenancyEdits) -> Result<()> {
+        if self.shard_placement().mark_fold_state().placed_from() != 0 {
+            let root = tree_of(&self.tenancy_leaves_at(at)?);
+            self.rest.1.push_tenancy_trail(at.0, edits.changed_cells()?, root);
         }
+        Ok(())
+    }
+
+    /// Rewinds the sequencer's tenancy projection after it records a restored incarnation.
+    pub fn rewind_home_tenancy(&self, marker: Version, cap: Version) -> Result<Self> {
+        let mut next = self.clone();
+        next.index_mut().tenancy.rewind(cap);
+        next.stamp_tenancy_trail_root(TrailKind::Restored, marker.0, cap)?;
         Ok(next)
     }
 

@@ -108,6 +108,7 @@ impl Home {
                 let verdict = fence_verdict
                     .and_then(|()| state.admit_fence_enrollment(&batch, fence_read, grouped_fence_edit))
                     .and_then(|()| Self::admit_batch(&state, group_meta.as_ref().unwrap_or(&state.meta), &batch))
+                    .and_then(|()| Self::admit_home_tenancy(group_meta.as_ref().unwrap_or(&state.meta), &batch))
                     .and_then(|()| admit_terms(&batch, lower))
                     // The cross-shard records (SHARD-v2 §4): a writer appends only its coordinator's `Xact`.
                     .and_then(|()| if on_behalf {
@@ -200,7 +201,7 @@ impl Home {
                     // Each stream's head before the group: where home reads a lost ending back from.
                     let before: BTreeMap<ShardId, Version> = accepted.iter()
                         .map(|(batch, _)| (batch.shard, state.streams.get(&batch.shard).copied().unwrap_or(Version(0)))).collect();
-                    for (version, index, record, _, _, _, placed_tables) in &frames {
+                    for (version, index, record, sections, _, _, placed_tables) in &frames {
                         let shard = accepted[*index].0.shard;
                         if behalf[*index] {
                             state.xacts.refused(shard, record, before.get(&shard).copied());
@@ -215,7 +216,9 @@ impl Home {
                         if shard == ShardId::HOME {
                             // V6: an armed frame may have landed, so it keeps the gate shut until home reads it back
                             // ([`Home::recover_lost`]); a frame that gates nothing settles at once.
-                            if state.armed.contains(version) || placed_tables.is_some() {
+                            if state.armed.contains(version) || placed_tables.is_some()
+                                || super::resume::has_home_tenancy_edits(record, sections)
+                            {
                                 let after = before.get(&shard).copied().unwrap_or(Version(0));
                                 state.lost_globals.insert(*version, LostGlobal { after, placed_tables: placed_tables.clone() });
                                 lost = true;
@@ -356,6 +359,19 @@ impl Home {
             previous = Some(frame.version);
             if !outstanding.is_some_and(|outstanding| outstanding.contains(&frame.version)) {
                 return Err(stale("The frame's version was not granted to its shard, or was released"));
+            }
+        }
+        Ok(())
+    }
+
+    fn admit_home_tenancy(meta: &DbHead, batch: &FrameBatch) -> Result<()> {
+        if batch.shard != ShardId::HOME {
+            return Ok(());
+        }
+        let mut prefix = meta.clone();
+        for frame in &batch.frames {
+            if let Some((at, edits)) = super::home_tenancy_edits(frame.version, &frame.record, &frame.sections)? {
+                prefix = super::admit_lazy_schemas(prefix, &frame.sections)?.fold_home_tenancy_at(at, &edits)?;
             }
         }
         Ok(())

@@ -95,10 +95,14 @@ impl HomeResume {
                         cross.push((version, ShardId::HOME, frame.record.clone()));
                     }
                     meta = admit_lazy_schemas(meta, &frame.sections)?;
+                    if let Some((at, edits)) = home_tenancy_edits(version, &frame.record, &frame.sections)? {
+                        meta = meta.fold_home_tenancy_at(at, &edits)?;
+                    }
                     fold_history_floor(&mut meta, version, &frame.sections)?;
                     // SHARD-v2 R60 §3: a `Restored` fences the reservation book at its own record.
                     if let Some(restored) = restored_section(&frame.sections)? {
                         meta = meta.fence_reservations(version.0, restored.position.0, Some(restored.cap));
+                        meta = meta.rewind_home_tenancy(version, restored.position)?;
                     }
                     if let Record::Shard(placement @ (ShardRecord::Place { .. } | ShardRecord::Prepare { .. } | ShardRecord::Stream { .. }
                         | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. } | ShardRecord::Reservation { .. } | ShardRecord::ScopedGrant { .. }
@@ -177,6 +181,44 @@ impl HomeResume {
     }
 }
 
+/// Opens the one tenancy edit in Home's own frame, at the decision version rather than the Xact terminal.
+pub(super) fn home_tenancy_edits(
+    version: Version, record: &Record, sections: &rtdb_history::Entry,
+) -> Result<Option<(Version, rtdb_fold_persisted::history::TenancyEdits)>> {
+    use rtdb_fold_persisted::history::TenancyEdits;
+    use rtdb_value::schema::Schema;
+
+    let direct = sections.decode_section::<TenancyEdits>()?;
+    if direct.is_some() && sections.section(<rtdb_fold_persisted::sections::TxBatch as Schema>::NAME).is_none() {
+        return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER,
+            "A home tenancy section requires its transaction batch"));
+    }
+    let share = match record {
+        Record::Shard(record) => record.share_of(),
+        Record::Beacon => None,
+    };
+    if let Some((at, share)) = share
+        && share.sections.iter().any(|section| section.family() == TenancyEdits::NAME)
+    {
+        if direct.is_some() {
+            return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER,
+                "A home tenancy copy has two edit sections"));
+        }
+        let entry = rtdb_history::Entry::new(share.sections.to_vec())?;
+        return Ok(entry.decode_section::<TenancyEdits>()?.map(|edits| (Version(at), edits)));
+    }
+    Ok(direct.map(|edits| (version, edits)))
+}
+
+pub(super) fn has_home_tenancy_edits(record: &Record, sections: &rtdb_history::Entry) -> bool {
+    use rtdb_fold_persisted::history::TenancyEdits;
+    use rtdb_value::schema::Schema;
+    sections.section(TenancyEdits::NAME).is_some()
+        || matches!(record, Record::Shard(record) if record.share_of().is_some_and(|(_, share)| {
+            share.sections.iter().any(|section| section.family() == TenancyEdits::NAME)
+        }))
+}
+
 /// `meta` with the schema admission `sections` carry folded in, as a replay folds it; `meta` itself where they carry none.
 pub(super) fn admit_lazy_schemas(meta: DbHead, sections: &rtdb_history::Entry) -> Result<DbHead> {
     match sections.decode_section::<rtdb_history::admission::SchemaAdmitted>()? {
@@ -191,6 +233,47 @@ mod tests {
     use rtdb_format::log_record::shard::{CopyKind, LastGrant, MarkGrant, MarkIssued};
     use rtdb_history::frame_header::FrameCoordinates;
     use uuid::Uuid;
+
+    #[test]
+    fn home_tenancy_copy_projects_the_decision_version_without_advancing_the_data_head() -> Result<()> {
+        use rtdb_fold_persisted::{catalog::roots::host_inventory, history::TenancyEdits, sections::TxBatch};
+        use rtdb_format::log_record::shard::PlaceRange;
+        use rtdb_history::mark_fold::{TrailKind, tree_of};
+        use rtdb_typed::tenancy::{SeatEdit, TenancySeat};
+        use rtdb_value::{cell::{CellRange, KeyHashRange}, schema::Framed};
+
+        let inventory = host_inventory();
+        let home = DbHead::genesis([1; 16]);
+        let home = home.admit_schemas(home.admitted_schemas().lazy_admissions(&inventory)?.unwrap(), &inventory)?
+            .fold_shard_record(&ShardRecord::Place {
+                places: vec![PlaceRange::Cells { start: 5_u64.to_be_bytes(), end: Some(20_u64.to_be_bytes()) }],
+                shard: ShardId(1), epoch: 1, seat: None,
+            }, 3)?;
+        let edit = SeatEdit {
+            replaced: vec![], vacate: vec![], decision: [3; 32],
+            seats: vec![TenancySeat { range: KeyHashRange::new(5, 20).unwrap(), participant: [2; 32], claims_required: true }],
+        };
+        let edits = TenancyEdits::new(home.fence_incarnation(), [([0; 4], edit)].into()).unwrap();
+        let section = Framed::encode(&edits)?.into_untyped();
+        let copy = Record::Shard(ShardRecord::Copy { v: 9, kind: CopyKind::Xact {
+            share: vec![1], sections: vec![section.clone()],
+        } });
+        let empty = rtdb_history::Entry::default();
+        let (version, edit) = home_tenancy_edits(Version(10), &copy, &empty)?.unwrap();
+        assert_eq!(version, Version(9));
+        let projected = home.fold_home_tenancy_at(version, &edit)?;
+        assert_eq!(projected.head(), home.head());
+        let trail = projected.shard_placement().mark_fold_state().trail();
+        let leaf = trail.last_key_value().unwrap().1;
+        assert_eq!(leaf.kind, TrailKind::Tenancy { changed: CellRange::new(5, Some(20))? });
+        assert_eq!(leaf.version, 9);
+        assert_eq!(leaf.tenancy, Some(tree_of(&projected.tenancy_leaves_at(version)?)));
+        assert!(has_home_tenancy_edits(&copy, &empty));
+        let visible = rtdb_history::Entry::new(vec![section.clone(), Framed::encode(&TxBatch { payload: vec![], objects: vec![] })?.into_untyped()])?;
+        assert!(home_tenancy_edits(Version(10), &copy, &visible).is_err());
+        assert!(home_tenancy_edits(Version(10), &Record::Beacon, &rtdb_history::Entry::new(vec![section])?).is_err());
+        Ok(())
+    }
 
     fn logged(lsn: u64, version: u64, ordinal: u32, stream: FrameStream, record: ShardRecord) -> (Lsn, LoggedFrame) {
         let coordinates = FrameCoordinates { stream, offset: version as i64 - lsn as i64, ordinal };

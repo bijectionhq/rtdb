@@ -16823,13 +16823,21 @@ class ShellTests(unittest.TestCase):
             ("SP7′ only home's transaction copy publishes an edit leaf",
              "head.with_tenancy_edits(edits)?", "head.with_home_tenancy_edits(edits)?"),
             ("SP7′ the leaf opens the new edition and its edit hull",
-             "next.rest.1.push_tenancy_trail(at.0, edits.changed_cells()?, root);", "let _ = root;"),
+             "self.rest.1.push_tenancy_trail(at.0, edits.changed_cells()?, root);", "let _ = root;"),
             ("SP7′ later roster leaves carry the current optional tenancy root",
              "self.push_trail_with_tenancy(kind, at, tenancy);", "self.push_trail_with_tenancy(kind, at, None);"),
             ("SP7′ the first Place commits the previously folded tenancy",
              "TrailKind::Place, version, Version(version))?;", "TrailKind::Place, version, Version(0))?;"),
             ("SP7′ the restore leaf opens the rewound tenancy edition",
              "TrailKind::Restored, at, rtdb_value::coord::Version(position))?;", "TrailKind::Restored, at, rtdb_value::coord::Version(at))?;"),
+            ("SP7′ Home opens only the committed share it owes at its decision version",
+             "map(|edits| (Version(at), edits))", "map(|edits| (version, edits))"),
+            ("SP7′ live Home folds the committed tenancy section",
+             "|(at, edits)| self.meta.fold_home_tenancy_at(at, &edits)", "|(at, edits)| self.meta.fold_home_tenancy_at(version, &edits)"),
+            ("SP7′ resumed Home folds the committed tenancy section",
+             "meta = meta.fold_home_tenancy_at(at, &edits)?;", "let _ = (at, edits);"),
+            ("SP7′ a possibly landed tenancy copy bars Marks until read back",
+             "super::resume::has_home_tenancy_edits(record, sections)", "false"),
         ):
             self.check_rejected_replacements("tenancy-trail", law, original, (mutant,))
 

@@ -1378,6 +1378,8 @@ entity CertifiedOwnerPage {
 -- The first Place commits the retained single-log tenancy edition when one exists.
 -- A home transaction copy of a tenancy edit commits the new edition and the changed cell hull at the transaction version.
 -- Other roster leaves carry the current tenancy root, and a Restored leaf commits the edition at the restored cut.
+-- The sequencer folds the same Home tenancy section in its live append and its resume.
+-- A possibly landed Home tenancy copy keeps the fold blocked from publishing Marks until Home reads it back.
 
 -- Custody tenancy §R4.2 (SL3): writing or rebuilding a checked event page preserves the keyed digest remainder for every event.
 -- A checked page refuses ordinary events and carries no raw entity keys.

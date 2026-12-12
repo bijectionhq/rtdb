@@ -4312,6 +4312,15 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: NOTE-rev3 §A.7 step 5′, §A.8 SP8′, R87 §2.13.1 OP5 and OP6.
 - mutation-controls: Omit the tenancy proof, accept a different tenure or epoch, waive a relevant trail boundary, or accept a clipped owner proof leaving part of the window uncovered.
 
+## Custody tenancy in Home recovery
+
+- status: todo
+- files: `rust/crates/shard/src/multi/home/{appender.rs,resume.rs}`, `rust/crates/fold-persisted/src/history/tenancy.rs`, `spec/shard.allium`.
+- obligation: Home applies its own admitted tenancy edit at the transaction version in both live appends and recovery.
+  An uncertain copy cannot open a Mark until Home resolves the append.
+- maps-to: NOTE-rev3 §A.4, SHARD-v2 X4 and R79 CR6.
+- mutation-controls: stamp the terminal position, omit the edit in resume, or treat a possibly-landed tenancy frame as settled.
+
 ### R87 X.21 fenced Xact digest recovery
 
 - status: todo
