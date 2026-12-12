@@ -24,8 +24,8 @@ The cell passes `aws.replica` and nothing else for the recovery region: the modu
 | `cell` | The cell's name; it scopes every role name (`rtdb.<cell>.…`) and certificate.
 | `node_pools` | Pool-to-storage-domain bindings from the cell's create-only PoolDomain records.
 | `image` | The `rtdb` image the ingress runs, by digest.
-| `vpc_id`, `private_subnet_ids` | The home VPC and private dual-stack subnets for control.
-| `serving_network` | The private dual-stack VPC and subnets for Store ingress and Cell-owned data pools. Use the home VPC for bootstrap and a shared member VPC with its accepted attachment once member transit is configured.
+| `vpc_id`, `private_subnet_ids` | The home VPC and private IPv6-enabled subnets for control.
+| `serving_network` | The serving VPC, its IPv6-enabled task `subnet_ids` for Store ingress and Cell-owned data pools, and its dual-stack `nlb_subnet_ids`. Use the home VPC for bootstrap and a shared member VPC with its accepted attachment once member transit is configured.
 | `recovery_region` | The storage domain's recovery region (`aws.replica`).
 | `cell_accounts` | Optional cell-specific Organizations OU path and the Organizations management account that owns it.
 | `trusted_prefix_lists` | Object with one `ipv6` ID, naming the Cell-managed list of trusted gateway aggregates and Home ranges with a capacity of 64 entries.
@@ -217,7 +217,9 @@ It renders the read follower's statements too: a node's reads, `kms:Decrypt` onl
 == Network
 
 The internal NLB admits the Cell's trusted IPv6 prefix list once per port.
-The Store wildcard CNAME allows Route 53 to resolve both address families from the NLB.
+Store publishes one wildcard AAAA alias to the NLB, whose target groups reach the ingress tasks over IPv6.
+The Network Load Balancer requires dual-stack subnets to expose IPv6, so its subnets are supplied separately from the Fargate task subnets.
+Use IPv6-only task subnets to launch Fargate tasks with IPv6-only egress to AWS services.
 Every workload that runs customer code lives in the member's separate sandbox VPC, whose ranges are absent from the trusted list and which has no transit attachment.
 Home ingress serves bootstrap only.
 When the Cell enables member transit, its Store NLB and ingress tasks move to the trusted member VPC that supplies `serving_network`, alongside its Cell-owned pools and keepers.

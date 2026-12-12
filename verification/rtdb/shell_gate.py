@@ -4352,6 +4352,29 @@ class ShellTests(unittest.TestCase):
             "can(cidrhost(subnet.ipv6_cidr_block, 0))", ("can(cidrhost(subnet.cidr_block, 0))",),
         )
 
+    def test_store_dns_and_member_listener_binds_use_ipv6(self):
+        shell = "member-network-ipv6"
+        self.check_rejected_replacements(
+            shell, "Store has one wildcard AAAA alias to the NLB",
+            'type    = "AAAA"', ('type    = "CNAME"', 'type    = "A"'),
+        )
+        self.check_forbidden_replacements(
+            shell, "Store publishes no A or CNAME record", 'type    = "AAAA"',
+            ('type    = "AAAA"\n  type = "A"', 'type    = "AAAA"\n  type = "CNAME"'),
+        )
+        self.check_rejected_replacements(
+            shell, "the NLB dials IPv6 targets", 'ip_address_type      = "ipv6"',
+            ('ip_address_type      = "ipv4"',),
+        )
+        self.check_forbidden_replacements(
+            shell, "deployment listeners never bind an IPv4 literal", "listen: '[::]:${local.jobs_port}'",
+            ("listen: '0.0.0.0:${local.jobs_port}'",),
+        )
+        self.check_rejected_replacements(
+            shell, "every IPv6 TCP socket binds IPv6-only", "socket.set_only_v6(true)?;",
+            ("socket.set_only_v6(false)?;", ""),
+        )
+
     def test_cell_account_readback_uses_the_operator_boundary_and_current_registers(self):
         shell = "member-account-readback"
         for law, original, mutants in (

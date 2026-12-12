@@ -1,4 +1,4 @@
-use std::{io, net::SocketAddr, sync::Arc, time::Duration};
+use std::{io, net::{SocketAddr, SocketAddrV6}, sync::Arc, time::Duration};
 
 use async_trait::async_trait;
 use rtdb_effects::Monotonic;
@@ -36,11 +36,6 @@ impl BoundListener for TcpBoundListener {
         let (stream, peer) = self.listener.accept().await
             .map_err(|error| Anomaly::from_code(errors::ACCEPT_FAILED, error.to_string()))?;
         let _ = stream.set_nodelay(true);
-        let peer = match peer {
-            SocketAddr::V6(address) => address.ip().to_ipv4_mapped()
-                .map_or(peer, |ipv4| SocketAddr::from((ipv4, address.port()))),
-            SocketAddr::V4(_) => peer,
-        };
         Ok(NetStream::plain(stream, peer.into(), self.monotonic.clone()))
     }
 }
@@ -53,10 +48,9 @@ impl Network for TcpNetwork {
 
     async fn bind(&self, addr: NetAddress) -> Result<Box<dyn BoundListener>> {
         let socket = addr.as_tcp().ok_or_else(|| not_tcp(&addr))?;
-        let listener = if socket.ip().is_unspecified() && socket.is_ipv6() {
-            bind_dual_stack(socket)
-        } else {
-            TcpListener::bind(socket).await
+        let listener = match socket {
+            SocketAddr::V6(address) => bind_ipv6(address),
+            SocketAddr::V4(address) => TcpListener::bind(address).await,
         }
             .map_err(|error| Anomaly::from_code(errors::BIND_FAILED, error.to_string()))?;
         let local = listener.local_addr()
@@ -81,9 +75,9 @@ impl Network for TcpNetwork {
     }
 }
 
-fn bind_dual_stack(address: SocketAddr) -> io::Result<TcpListener> {
+fn bind_ipv6(address: SocketAddrV6) -> io::Result<TcpListener> {
     let socket = Socket::new(Domain::IPV6, Type::STREAM, Some(Protocol::TCP))?;
-    socket.set_only_v6(false)?;
+    socket.set_only_v6(true)?;
     #[cfg(unix)]
     socket.set_reuse_address(true)?;
     socket.set_nonblocking(true)?;

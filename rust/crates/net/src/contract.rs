@@ -426,15 +426,16 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_ipv6_wildcard_accepts_both_families_and_reports_native_peer_addresses() {
+    async fn an_ipv6_wildcard_accepts_only_ipv6_connections() {
         let network = crate::TcpNetwork::new(rtdb_effects::system::monotonic());
         let mut listener = network.bind("[::]:0".parse().unwrap()).await.unwrap();
         let port = listener.local_addr().as_tcp().unwrap().port();
-        for loopback in [std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST), std::net::IpAddr::V6(std::net::Ipv6Addr::LOCALHOST)] {
-            let _client = network.dial(&std::net::SocketAddr::new(loopback, port).into(), WITHIN).await.unwrap();
-            let accepted = listener.accept().await.unwrap();
-            assert_eq!(accepted.peer_addr().as_tcp().unwrap().ip(), loopback);
-        }
+        let ipv4 = std::net::SocketAddr::from(([127, 0, 0, 1], port));
+        assert!(network.dial(&ipv4.into(), WITHIN).await.is_err());
+        let loopback = std::net::Ipv6Addr::LOCALHOST;
+        let _client = network.dial(&std::net::SocketAddr::from((loopback, port)).into(), WITHIN).await.unwrap();
+        let accepted = listener.accept().await.unwrap();
+        assert_eq!(accepted.peer_addr().as_tcp().unwrap().ip(), loopback);
     }
 
     #[tokio::test]

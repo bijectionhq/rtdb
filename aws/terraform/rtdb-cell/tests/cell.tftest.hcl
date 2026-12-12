@@ -7,7 +7,11 @@ mock_provider "aws" {
   }
   # Mock ARNs are random strings; resources that validate an ARN argument need well-formed ones.
   mock_resource "aws_lb" {
-    defaults = { arn = "arn:aws:elasticloadbalancing:eu-north-1:123456789012:loadbalancer/net/rtdb-test/1111111111111111" }
+    defaults = {
+      arn      = "arn:aws:elasticloadbalancing:eu-north-1:123456789012:loadbalancer/net/rtdb-test/1111111111111111"
+      zone_id  = "Z1111111111111"
+      dns_name = "rtdb-test.elb.eu-north-1.amazonaws.com"
+    }
   }
   mock_resource "aws_lb_target_group" {
     defaults = { arn = "arn:aws:elasticloadbalancing:eu-north-1:123456789012:targetgroup/rtdb-test/1111111111111111" }
@@ -113,6 +117,7 @@ run "member_accounts_share_one_domain_but_cannot_administer_its_keys" {
     serving_network = {
       vpc_id               = "vpc-22222222"
       subnet_ids           = ["subnet-33333333", "subnet-44444444"]
+      nlb_subnet_ids       = ["subnet-55555555", "subnet-66666666"]
       member_attachment_id = "tgw-attach-22222222"
     }
     cell_accounts = {
@@ -192,6 +197,7 @@ run "a_peered_cell_routes_ipv6_with_overlapping_local_ipv4" {
     serving_network = {
       vpc_id               = "vpc-22222222"
       subnet_ids           = ["subnet-33333333", "subnet-44444444"]
+      nlb_subnet_ids       = ["subnet-55555555", "subnet-66666666"]
       member_attachment_id = "tgw-attach-22222222"
     }
     cell_accounts = {
@@ -255,9 +261,9 @@ run "a_peered_cell_routes_ipv6_with_overlapping_local_ipv4" {
     condition = (
       output.ingress_endpoint.vpc_id == var.serving_network.vpc_id &&
       aws_security_group.nlb.vpc_id == var.serving_network.vpc_id &&
-      toset(aws_lb.ingress.subnets) == toset(var.serving_network.subnet_ids) &&
+      toset(aws_lb.ingress.subnets) == toset(var.serving_network.nlb_subnet_ids) &&
       one(aws_ecs_service.ingress.network_configuration).subnets == toset(var.serving_network.subnet_ids) &&
-      toset(aws_route53_record.ingress.records) == toset([aws_lb.ingress.dns_name]) &&
+      one(aws_route53_record.ingress.alias).name == aws_lb.ingress.dns_name &&
       aws_route53_record.ingress.name == "*.cell-a.example.com" &&
       output.pool_contract.subnet_ids == var.serving_network.subnet_ids &&
       output.keepers.vpc_id == var.serving_network.vpc_id &&
@@ -286,6 +292,7 @@ run "a_cell_gateway_cannot_publish_an_ipv4_range" {
     serving_network = {
       vpc_id               = "vpc-22222222"
       subnet_ids           = ["subnet-33333333", "subnet-44444444"]
+      nlb_subnet_ids       = ["subnet-55555555", "subnet-66666666"]
       member_attachment_id = "tgw-attach-22222222"
     }
     cell_accounts = {
@@ -314,6 +321,7 @@ run "member_head_swaps_bind_both_the_caller_and_target_to_the_same_domain" {
     serving_network = {
       vpc_id               = "vpc-22222222"
       subnet_ids           = ["subnet-33333333", "subnet-44444444"]
+      nlb_subnet_ids       = ["subnet-55555555", "subnet-66666666"]
       member_attachment_id = "tgw-attach-22222222"
     }
     cell_accounts = {
@@ -392,8 +400,9 @@ variables {
   image              = "123456789012.dkr.ecr.eu-north-1.amazonaws.com/rtdb@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
   vpc_id             = "vpc-11111111"
   serving_network = {
-    vpc_id     = "vpc-11111111"
-    subnet_ids = ["subnet-11111111", "subnet-22222222"]
+    vpc_id         = "vpc-11111111"
+    subnet_ids     = ["subnet-11111111", "subnet-22222222"]
+    nlb_subnet_ids = ["subnet-55555555", "subnet-66666666"]
   }
   private_subnet_ids = ["subnet-11111111", "subnet-22222222"]
   recovery_region    = "eu-west-1"
@@ -640,14 +649,16 @@ run "the_edge_serves_every_pool_under_one_wildcard_name" {
   assert {
     condition = (
       aws_route53_record.ingress.name == "*.cell-a.example.com" &&
-      aws_route53_record.ingress.type == "CNAME" &&
-      aws_route53_record.ingress.records == toset([aws_lb.ingress.dns_name]) &&
+      aws_route53_record.ingress.type == "AAAA" &&
+      one(aws_route53_record.ingress.alias).name == aws_lb.ingress.dns_name &&
+      one(aws_route53_record.ingress.alias).zone_id == aws_lb.ingress.zone_id &&
+      alltrue([for target in aws_lb_target_group.ingress : target.ip_address_type == "ipv6"]) &&
       aws_lb.ingress.ip_address_type == "dualstack" &&
       output.ingress_endpoint.host == "cell-a.example.com" &&
       output.ingress_endpoint.vpc_id == var.vpc_id &&
       output.pool_contract.client_hostname == "cell-a.example.com"
     )
-    error_message = "Every pool's client name, <pool>.<hostname>, resolves to the edge."
+    error_message = "Every pool's client name resolves to the edge over IPv6."
   }
   assert {
     condition = (

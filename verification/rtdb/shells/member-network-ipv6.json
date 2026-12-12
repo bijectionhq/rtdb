@@ -40,6 +40,41 @@
       "forbid": {
         "local IPv4 is outside the serving subnet precondition": "\\bsubnet\\.cidr_block\\b"
       }
+    },
+    {
+      "paths": [
+        "aws/terraform/rtdb-cell/ingress.tf"
+      ],
+      "require": {
+        "Store has one wildcard AAAA alias to the NLB": "resource \"aws_route53_record\" \"ingress\" \\{\\s+zone_id = var\\.ingress\\.dns\\.zone_id\\s+name\\s*= \"\\*\\.\\$\\{var\\.ingress\\.dns\\.hostname\\}\"\\s+type\\s*= \"AAAA\"\\s+alias \\{\\s+name\\s*= aws_lb\\.ingress\\.dns_name\\s+zone_id\\s*= aws_lb\\.ingress\\.zone_id",
+        "the NLB dials IPv6 targets": "target_type\\s*= \"ip\"\\s+ip_address_type\\s*= \"ipv6\""
+      }
+    },
+    {
+      "paths": [
+        "aws/terraform/rtdb-cell/*.tf"
+      ],
+      "forbid": {
+        "Store publishes no A or CNAME record": "^\\s*type\\s*=\\s*\"(?:A|CNAME)\""
+      }
+    },
+    {
+      "paths": [
+        "aws/terraform/rtdb-cell/control.tf",
+        "aws/terraform/rtdb-cell/ingress.tf",
+        "aws/terraform/rtdb-pool/main.tf"
+      ],
+      "forbid": {
+        "deployment listeners never bind an IPv4 literal": "(?:listen|flightListen|peer|host)\\s*[:=]\\s*[\\x27\"]?(?:\\d{1,3}\\.){3}\\d{1,3}\\b"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/net/src/tcp.rs"
+      ],
+      "require": {
+        "every IPv6 TCP socket binds IPv6-only": "SocketAddr::V6\\(address\\) => bind_ipv6\\(address\\),[\\s\\S]*socket\\.set_only_v6\\(true\\)\\?;"
+      }
     }
   ]
 }

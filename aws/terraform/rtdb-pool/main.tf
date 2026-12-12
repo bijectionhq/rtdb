@@ -112,7 +112,7 @@ locals {
 
   # A node serving pgwire runs its pgwire server on loopback, which its client front hands `postgresql` connections to;
   # a node with pgwire off names no `server` section and binds no pgwire listener (`process.node.pgwire`).
-  pgwire_server = var.pgwire == "served" ? "server:\n  host: 127.0.0.1\n  port: 0\n" : ""
+  pgwire_server = var.pgwire == "served" ? "server:\n  host: '::1'\n  port: 0\n" : ""
 
   # The node binds both client listeners to loopback; the host enforces it as well. No account authenticates on them:
   # a client's authority is a capability chain from a registered root, admitted against the key its TLS connection
@@ -122,7 +122,7 @@ locals {
       path: ${local.cache}
       maxSizeBytes: 8589934592
     ${local.pgwire_server}flightSql:
-      host: 127.0.0.1
+      host: '::1'
       port: 0
     authn: !UserList
       users: {}

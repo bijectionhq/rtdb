@@ -325,13 +325,14 @@ variable "storage" {
 
 variable "serving_network" {
   description = <<-EOT
-    The VPC and dual-stack subnets for the Store edge, Cell-owned data pool tasks and keeper groups.
+    The serving VPC, its dual-stack NLB subnets and its IPv6-enabled ingress and Cell-owned pool task subnets.
     For bootstrap, use private subnets in the home VPC. A member-enabled Cell uses subnets shared
     to the Cell account by a trusted member VPC and supplies its accepted Transit Gateway attachment.
   EOT
   type = object({
-    vpc_id               = string
-    subnet_ids           = list(string)
+    vpc_id                = string
+    subnet_ids            = list(string)
+    nlb_subnet_ids        = list(string)
     member_attachment_id = optional(string)
   })
   nullable = false
@@ -339,6 +340,7 @@ variable "serving_network" {
     condition = (
       can(regex("^vpc-[0-9a-f]+$", var.serving_network.vpc_id)) &&
       length(distinct(var.serving_network.subnet_ids)) >= 2 &&
+      length(distinct(var.serving_network.nlb_subnet_ids)) >= 2 &&
       (var.member_transit == null ? (
         var.serving_network.vpc_id == var.vpc_id && var.serving_network.member_attachment_id == null
       ) : (

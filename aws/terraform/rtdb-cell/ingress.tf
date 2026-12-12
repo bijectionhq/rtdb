@@ -104,6 +104,7 @@ data "aws_ec2_transit_gateway_vpc_attachment" "serving" {
 data "aws_subnet" "serving" {
   for_each = merge(
     { for index, subnet in var.serving_network.subnet_ids : "pool/${index}" => subnet },
+    { for index, subnet in var.serving_network.nlb_subnet_ids : "nlb/${index}" => subnet },
     { for index, subnet in var.keepers.subnet_ids : "keeper/${index}" => subnet },
   )
   id = each.value
@@ -159,15 +160,15 @@ resource "aws_lb" "ingress" {
   load_balancer_type               = "network"
   ip_address_type                  = "dualstack"
   security_groups                  = [aws_security_group.nlb.id]
-  subnets                          = var.serving_network.subnet_ids
+  subnets                          = var.serving_network.nlb_subnet_ids
   enable_cross_zone_load_balancing = true
   tags                             = var.tags
   lifecycle {
     precondition {
       condition = (
-        alltrue([for subnet in data.aws_subnet.serving : (
+        alltrue([for subnet_key, subnet in data.aws_subnet.serving : (
           subnet.vpc_id == var.serving_network.vpc_id && !subnet.map_public_ip_on_launch &&
-          subnet.assign_ipv6_address_on_creation &&
+          (startswith(subnet_key, "nlb/") || subnet.assign_ipv6_address_on_creation) &&
           can(cidrhost(subnet.ipv6_cidr_block, 0))
         )]) &&
         (var.member_transit == null ? true : (
@@ -183,19 +184,23 @@ resource "aws_lb" "ingress" {
           ])])
         ))
       )
-      error_message = "Use private IPv6-enabled serving and keeper subnets in the bootstrap VPC or in the attached member VPC's trusted IPv6 gateway ranges."
+      error_message = "Use private IPv6-enabled NLB, task and keeper subnets in the bootstrap VPC or in the attached member VPC's trusted IPv6 gateway ranges."
     }
   }
 }
 
 resource "aws_lb_target_group" "ingress" {
   for_each             = local.ingress_listeners
-  name                 = "${var.name}-${each.key == "pgwire" ? "pg" : "fl"}"
+  name_prefix          = each.key == "pgwire" ? "rtdb-p" : "rtdb-f"
   port                 = each.value.container_port
   protocol             = "TCP"
   target_type          = "ip"
+  ip_address_type      = "ipv6"
   vpc_id               = var.serving_network.vpc_id
   deregistration_delay = 30
+  lifecycle {
+    create_before_destroy = true
+  }
   health_check {
     protocol = "TCP"
   }
@@ -215,14 +220,16 @@ resource "aws_lb_listener" "ingress" {
   tags = var.tags
 }
 
-# Clients name a pool as `<pool>.<hostname>`; one wildcard record sends every pool's name to the edge, so a new pool
-# needs no record.
+# The wildcard publishes only the edge's IPv6 addresses for every pool.
 resource "aws_route53_record" "ingress" {
   zone_id = var.ingress.dns.zone_id
   name    = "*.${var.ingress.dns.hostname}"
-  type    = "CNAME"
-  ttl     = 60
-  records = [aws_lb.ingress.dns_name]
+  type    = "AAAA"
+  alias {
+    name                   = aws_lb.ingress.dns_name
+    zone_id                = aws_lb.ingress.zone_id
+    evaluate_target_health = false
+  }
 }
 
 # The ingress reads pool membership and the cell's routes. Its dedicated identity terminates HTTP/2 client TLS and

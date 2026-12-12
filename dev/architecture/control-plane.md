@@ -611,15 +611,17 @@ Control opens cell accounts in one cell-specific Organizations OU as quota headr
 The home cell root shares the regional Transit Gateway set and the Cell-managed trusted IPv6 prefix list with the exact OU.
 Each member account retains its private VPC, IPv6-enabled attachment to its own selected regional gateway, private IPv6-enabled subnets by physical Availability Zone ID, and node, worker and follower security groups before placing pools there.
 Every member pool binds that network and its account-local ECS cluster in the cell region.
-RTDB's AWS listeners use dual-stack wildcard sockets for nodes, workers, followers, control and ingress.
+RTDB's AWS listeners use IPv6-only wildcard sockets for nodes, workers, followers, control and ingress.
 Advertised RTDB task addresses use the private subnet's IPv6 assignment.
 The cell root passes private dual-stack subnets in the serving VPC to Logkeeper, one per keeper zone.
 Each hosted keeper listens on `[::]:5448` and publishes its IPv4 and IPv6 endpoints in the same signed hint.
-The ingress NLB is dual-stack and the wildcard CNAME lets Route 53 resolve either address family from the NLB.
+AWS requires dual-stack subnets for the IPv6-capable NLB.
+The NLB admits only trusted IPv6 sources and uses IPv6 target groups to reach the ingress tasks.
+The NLB subnets and Fargate task subnets are supplied separately.
 The home VPC serves bootstrap ingress before the Cell enables member transit.
 A member-enabled Cell places the NLB, its ingress tasks, its Cell-owned data pools and its Logkeeper groups in the trusted member serving VPC.
 The member shares these subnets to the Cell account, which owns the existing ingress and keeper identities.
-The shared private Store zone uses one wildcard CNAME for the serving ingress, and each Store connection reaches the selected pool over the member network.
+The shared private Store zone uses one wildcard AAAA alias for the serving ingress, and each Store connection reaches the selected pool over IPv6.
 The control tasks stay in the home VPC.
 The gateways use static routes to peer IPv6 aggregates over regional peering.
 The network owner installs static IPv6 routes to local VPC attachments with propagation disabled.

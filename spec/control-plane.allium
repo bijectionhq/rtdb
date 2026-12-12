@@ -539,9 +539,10 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- The home VPC carries control traffic once member transit is configured.
 -- The Store edge, Cell-owned data pool tasks and keeper groups then run in a trusted member VPC shared to the Cell account.
 -- The home edge serves bootstrap before enabling member transit.
--- One wildcard CNAME for the Store suffix resolves pool names to the serving ingress NLB.
+-- One wildcard AAAA alias for the Store suffix resolves pool names to the serving ingress NLB.
 -- The ingress routes Store requests to the selected pool without traversing the home VPC.
--- The AWS ingress NLB accepts IPv4 and IPv6, and the RTDB node, worker, follower, control and ingress socket binds accept both families.
+-- The AWS ingress NLB admits the trusted IPv6 list and reaches ingress targets over IPv6 for requests and health checks.
+-- RTDB node, worker, follower, control and ingress IPv6 socket binds accept only IPv6.
 -- The AWS cell module requires each keeper subnet to be private and dual-stack in the serving VPC.
 -- Each hosted keeper accepts IPv4 and IPv6 on TCP 5448 and publishes both endpoints in its signed hint.
 -- Each member contract binds its private IPv6-enabled subnets by physical Availability Zone ID, its node, worker and follower security groups, and the attachment to its selected regional gateway.

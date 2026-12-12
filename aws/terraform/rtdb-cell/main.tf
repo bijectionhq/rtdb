@@ -100,7 +100,7 @@ locals {
     export RTDB_AWS_HTTPS_CA_PEM="$(printf '%s' '${base64encode(var.aws_https_ca_pem)}' | base64 -d)"
     export RTDB_AWS_HTTPS_ORIGINS='${join(" ", local.aws_api_origins)}'
     export RTDB_AWS_METADATA=ecs
-    address=127.0.0.1
+    address=::1
     zone=local
     if [ "$${RTDB_ADVERTISE:-0}" = 1 ]; then
       address=$(ip -j -6 address show scope global | jq -er '[.[].addr_info[] | select(.family == "inet6" and .scope == "global") | .local] | if length == 1 then .[0] else error("Expected one task IPv6 address") end')
