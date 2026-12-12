@@ -32,6 +32,7 @@ protoc-bin-vendored.workspace = true
 
 [dev-dependencies]
 rtdb-embedded.workspace = true
+rtdb-wire = { workspace = true, features = ["grpc"] }
 base64.workspace = true
 futures.workspace = true
 http.workspace = true
