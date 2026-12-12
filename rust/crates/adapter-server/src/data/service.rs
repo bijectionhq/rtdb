@@ -1833,16 +1833,19 @@ mod tests {
             assert_eq!(DataService::route(path), Some(route));
         }
 
-        let reply = advertised_capabilities(true, false, false);
-        let wire = proto::Capabilities::decode(reply.encode_to_vec().as_slice()).unwrap();
-        assert_eq!(wire.features.iter().filter(|name| name.as_str() == OWNER_RELAY_FEATURE).count(), 1);
-        require_features(&metadata, true, false, false).unwrap();
-        let reply = advertised_capabilities(false, false, false);
-        assert!(reply.features.iter().all(|name| name != OWNER_RELAY_FEATURE));
-        let error = require_features(&metadata, false, false, false).unwrap_err();
-        let refusal = crate::protocol::status::decode_status_refusal(&error).unwrap();
-        assert!(matches!(&refusal.reason, Some(Reason::Unsupported(feature)) if feature.feature == OWNER_RELAY_FEATURE));
-        assert_eq!(refusal.effect(), proto::refusal::Effect::NotApplied);
+        for owner_counters in [false, true] {
+            let reply = advertised_capabilities(true, false, owner_counters);
+            let wire = proto::Capabilities::decode(reply.encode_to_vec().as_slice()).unwrap();
+            assert_eq!(wire.features.iter().filter(|name| name.as_str() == OWNER_RELAY_FEATURE).count(), 1);
+            require_features(&metadata, true, false, owner_counters).unwrap();
+
+            let reply = advertised_capabilities(false, false, owner_counters);
+            assert!(reply.features.iter().all(|name| name != OWNER_RELAY_FEATURE));
+            let error = require_features(&metadata, false, false, owner_counters).unwrap_err();
+            let refusal = crate::protocol::status::decode_status_refusal(&error).unwrap();
+            assert!(matches!(&refusal.reason, Some(Reason::Unsupported(feature)) if feature.feature == OWNER_RELAY_FEATURE));
+            assert_eq!(refusal.effect(), proto::refusal::Effect::NotApplied);
+        }
     }
 
     #[test]

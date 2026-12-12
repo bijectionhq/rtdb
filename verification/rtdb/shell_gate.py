@@ -5269,6 +5269,11 @@ class ShellTests(unittest.TestCase):
                 "shard_horizons: wire_horizons(&feed_page.horizons),",
             ),
             (
+                "a full subscription page carries no horizon from its undelivered tail",
+                "}, full, delivered.as_ref()).await;",
+                "}, full, Some(&feed_page.position)).await;",
+            ),
+            (
                 "repair keeps its original span pinned until its final page",
                 "at: next,",
                 "at: encode_cursor_token(&through_cursor, &through_vec),",
@@ -24023,10 +24028,15 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements(
                 "suspension", "data directory reads go directly to their evidence route", dispatch,
                 (scope + dispatch, dispatch.replace("None", "body.writer_epoch")))
+        capabilities = (
+            "Ok(Response::new(advertised_capabilities(self.supports_owner_feeds(), "
+            "self.family_member_routing().is_some(), self.supports_owner_counters())))"
+        )
         self.check_rejected_replacements(
             "suspension", "data directory reads go directly to their evidence route",
-            "Admitted::of(&request)?;\n        Ok(Response::new(advertised_capabilities(self.supports_owner_feeds(), self.family_member_routing().is_some())))",
-            ("Admitted::of(&request)?;\n        self.heads(&Admitted::of(&request)?, None)?;\n        Ok(Response::new(advertised_capabilities(self.supports_owner_feeds(), self.family_member_routing().is_some())))",))
+            f"Admitted::of(&request)?;\n        {capabilities}",
+            (f"Admitted::of(&request)?;\n        self.heads(&Admitted::of(&request)?, None)?;\n        {capabilities}",),
+        )
         manifest = RULES / "suspension.json"
         forbid_check = next(
             check for check in json.loads(manifest.read_text())["checks"]
@@ -30313,6 +30323,12 @@ class ShellTests(unittest.TestCase):
              "!lineage::has_child(store, parent, current).await?", "false"),
             ("FX4 a remote reply agrees with the fixed member and ceiling and carries a delivery cutoff",
              "let cutoff = self.member_cutoff(result.answer_deadline_nanos)?;", "let cutoff = default_cutoff;"),
+            ("FX4 a remote reply agrees with the fixed member and ceiling and carries a delivery cutoff",
+             "selection.check_member_reply(&reply, member, ceiling, rows_scanned, position.as_ref())?;\n                let cutoff = self.member_cutoff",
+             "selection.check_member_reply(&reply, member, None, rows_scanned, None)?;\n                let cutoff = self.member_cutoff"),
+            ("FX4 a remote reply agrees with the fixed member and ceiling and carries a delivery cutoff",
+             "selection.check_member_reply(&reply, member, ceiling, rows_scanned, position.as_ref())?;\n                let cutoff = self.member_cutoff",
+             "selection.check_member_reply(&reply, member, ceiling, u32::MAX, position.as_ref())?;\n                let cutoff = self.member_cutoff"),
             ("FX5 the addressed target must advertise family relay support before processing the remote page",
              ".any(|name| name == FAMILY_RELAY_FEATURE)", ".any(|_| true)"),
             ("FX6 the path table permits exactly the family member exchanges and private capability probe",
@@ -30430,9 +30446,11 @@ class ShellTests(unittest.TestCase):
              "self.pool_watch.get().is_some() && self.sealed_changes_reader.get().is_some()",
              "self.pool_watch.get().is_some()"),
             ("RX1 negotiation and advertisement use the target owner's installed feed routes",
-             "require_features(metadata, self.supports_owner_feeds(), self.family_member_routing().is_some())", "require_features(metadata, true, self.family_member_routing().is_some())"),
+             "require_features(metadata, self.supports_owner_feeds(), self.family_member_routing().is_some(), self.supports_owner_counters())",
+             "require_features(metadata, self.supports_owner_counters(), self.family_member_routing().is_some(), self.supports_owner_counters())"),
             ("RX1 negotiation and advertisement use the target owner's installed feed routes",
-             "advertised_capabilities(self.supports_owner_feeds(), self.family_member_routing().is_some())", "advertised_capabilities(true, self.family_member_routing().is_some())"),
+             "advertised_capabilities(self.supports_owner_feeds(), self.family_member_routing().is_some(), self.supports_owner_counters())",
+             "advertised_capabilities(true, self.family_member_routing().is_some(), self.supports_owner_counters())"),
         ):
             self.check_rejected_replacements("owner-feed-routed", law, original, (mutant,))
 
