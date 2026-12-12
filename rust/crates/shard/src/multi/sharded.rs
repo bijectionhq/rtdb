@@ -1404,7 +1404,7 @@ pub trait ShardedCore: Send + Sync {
     /// log reads through the record, so the member's owed ledger entry derives from it.
     async fn resolve_sharded_family(&mut self, resolution: &rtdb_tx::request::FamilyResolution) -> Result<Receipt>;
     async fn apply_sharded_lineage_mask(
-        &mut self, erases: Vec<([u8; 16], u64)>, masks: &rtdb_fold_core::erasure::LineageErasures,
+        &mut self, erases: Vec<(DatabaseId, Version)>, masks: &rtdb_fold_core::erasure::LineageErasures,
         subjects: rtdb_fold_persisted::history::MaskedTextSubjects,
     ) -> Result<()>;
     /// `shard`'s state at the cut `through` of home's log, which ends at `end`, `home` being home's head there
@@ -1681,7 +1681,7 @@ impl ShardedCore for WriterCore {
     }
 
     async fn apply_sharded_lineage_mask(
-        &mut self, erases: Vec<([u8; 16], u64)>, masks: &rtdb_fold_core::erasure::LineageErasures,
+        &mut self, erases: Vec<(DatabaseId, Version)>, masks: &rtdb_fold_core::erasure::LineageErasures,
         subjects: rtdb_fold_persisted::history::MaskedTextSubjects,
     ) -> Result<()> {
         let epoch = self.authority()?;
@@ -1709,8 +1709,7 @@ impl ShardedCore for WriterCore {
         let rows: Vec<_> = captured.into_iter().collect();
         let version = sharded.commit_census_snapshots(folded, &publication, &names, &store, |entries| {
             let mask = Framed::encode(&LineageMask {
-                erases: erases.into_iter().map(|(id, pos)| (DatabaseId(id), Version(pos))).collect(),
-                rows, subjects,
+                erases, rows, subjects,
             })?.into_untyped();
             let snapshot = Framed::encode(&CensusSnapshot { entries })?.into_untyped();
             rtdb_history::Entry::new(vec![mask, snapshot])

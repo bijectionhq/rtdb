@@ -17,7 +17,7 @@ use rtdb_tx::{
     typed::routers::RouterCommit,
 };
 use rtdb_index::{generation::RouterRetirement, kept_total::KeptTotalIdentity};
-use rtdb_value::{coord::Version, error::{Anomaly, Result}, timestamp::Timestamp};
+use rtdb_value::{coord::{DatabaseId, Version}, error::{Anomaly, Result}, timestamp::Timestamp};
 use tokio::sync::{Notify, mpsc, oneshot};
 use uuid::Uuid;
 
@@ -176,6 +176,7 @@ impl Plane for ShardPlane {
         &self, core: &mut WriterCore, erases: Vec<([u8; 16], u64)>, masks: &LineageErasures,
         subjects: rtdb_fold_persisted::history::MaskedTextSubjects,
     ) -> Result<()> {
+        let erases = erases.into_iter().map(|(database, version)| (DatabaseId(database), Version(version))).collect();
         core.apply_sharded_lineage_mask(erases, masks, subjects).await
     }
 
