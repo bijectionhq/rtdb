@@ -220,6 +220,7 @@ The read confirms that the same name generation still binds the database before 
 A prepared fork holds its signed birth and reservation without a route.
 Fork and DiscardFork share a decoder for the reserved child, exact parent evidence, filter, feed key and retry key.
 Before the child seals its birth, discard checks the registered birth image against its head and opens the image's inherited version.
+An `EndedBeforeBirthSeal` fence certifies that the child's checked drop ended at the physical position of that registered birth image.
 A birth with one deadline source projects reaction checkpoints at the version selected in its registered fold.
 The adapter admits one parent proof and checks the signed child birth before answering Fork.
 For an unplaced cut, Cell checks the Exact seal at the physical position obtained from the parent's version map.
