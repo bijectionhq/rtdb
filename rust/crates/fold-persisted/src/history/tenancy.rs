@@ -238,6 +238,28 @@ impl DbHead {
         self.index.tenancy.at(place, at)
     }
 
+    /// The retained home register in authenticated cell order at the selected version.
+    pub fn tenancy_leaves_at(&self, at: Version) -> Result<Vec<rtdb_history::mark_fold::TenancyLeaf>> {
+        use rtdb_history::mark_fold::TenancyLeaf;
+        use rtdb_value::cell::CellRange;
+
+        let mut leaves = Vec::new();
+        for &prefix in self.index.tenancy.0.keys() {
+            let Some(state) = self.tenancy_at(prefix, at) else { continue };
+            let place = u32::from_be_bytes(prefix);
+            for span in state.spans() {
+                let start = (u64::from(place) << 32) | u64::from(span.range.start());
+                let cells = CellRange::new(start, CellRange::end_bound(place, span.range.end())?)?;
+                leaves.push(TenancyLeaf {
+                    cells, participant: span.participant, tenure: span.tenure.get(), decision: span.decision,
+                    seated_database: span.seated_in.database.0, seated_marker: span.seated_in.marker.0,
+                    claims_required: span.claims_required,
+                });
+            }
+        }
+        Ok(leaves)
+    }
+
     pub fn with_tenancy_edits(&self, edits: &TenancyEdits) -> Result<Self> {
         let mut next = self.clone();
         next.index_mut().fold_tenancy(edits)?;
@@ -280,6 +302,12 @@ mod tests {
         let predecessor = TenancyMatch { range, participant, tenure: tenure(1)? };
         let two = one.advance(timed(2))?.with_tenancy_edits(&set(vec![predecessor]))?;
         let loaded = DbHead::restore(&two.snapshots()?, &inventory)?;
+        assert!(loaded.tenancy_leaves_at(Version(0))?.is_empty());
+        let at_one = loaded.tenancy_leaves_at(Version(1))?;
+        assert_eq!(at_one.len(), 1);
+        assert_eq!(at_one[0].tenure, 1);
+        assert_eq!(at_one[0].cells.start, u64::from(u32::from_be_bytes(place)) << 32);
+        assert_eq!(loaded.tenancy_leaves_at(Version(2))?[0].tenure, 2);
 
         let rewind = Restore {
             position: 1, cap: Timestamp(1), at: 3, through: 2, root: [4; 32],

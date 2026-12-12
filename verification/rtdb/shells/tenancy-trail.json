@@ -20,6 +20,15 @@
         "step 5′ ignores a tenancy edit only outside every selected window": "entry\\.version > after && affects_selection\\(entry, windows\\)[\\s\\S]*?TrailKind::Tenancy \\{ changed \\} => windows\\.iter\\(\\)\\.any\\(\\|window\\| changed\\.overlaps\\(window\\)\\)",
         "step 5′ opens a consecutive trail run covering the feed window": "!proof\\.proof\\.verifies\\(&hashes, trail\\)[\\s\\S]*?first\\.version > after && proof\\.proof\\.first != 0[\\s\\S]*?through == proof\\.leaves\\.len\\(\\) && proof\\.proof\\.end\\(through\\) != Some\\(trail\\.size\\)"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/reads/certificate.rs"
+      ],
+      "require": {
+        "step 3′ the proof builder opens vacant neighbours against the committed root": "partition_point\\(\\|leaf\\| leaf\\.cells\\.end_wide\\(\\) <= u128::from\\(left\\)\\)\\.saturating_sub\\(1\\)[\\s\\S]*?partition_point\\(\\|leaf\\| u128::from\\(leaf\\.cells\\.start\\) < right\\) \\+ 1[\\s\\S]*?proof\\.verifies\\(&hashes, &root\\)",
+        "step 3′ the proof builder uses the retained edition at the requested version": "find\\(\\|entry\\| entry\\.version <= version\\.0\\)\\.ok_or_else\\(missing\\)\\?;[\\s\\S]*?entry\\.tenancy[\\s\\S]*?\\.meta\\.tenancy_leaves_at\\(version\\)\\?;[\\s\\S]*?tenancy_proof\\(&leaves, root, &selection\\.windows\\)"
+      }
     }
   ]
 }

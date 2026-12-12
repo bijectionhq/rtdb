@@ -2,14 +2,14 @@
 
 use std::collections::BTreeSet;
 
-use rtdb_fold_persisted::{catalog::BoundedCatalog, history::{MarkFoldState, MarkOpening, ShardPlacement, TrailOpening}};
+use rtdb_fold_persisted::{head::HeadState, history::{MarkFoldState, MarkOpening, ShardPlacement, TrailOpening}};
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_history::{
     certificate::{self, Certificate, ClientState, HomeProof, OwnerEvidence, OwnerProof, PlacementProof, ProvenRow, ReadKind, RowAtU,
-        SealedOwner, SegmentProof, Selection, TableClass, TenureProof, TrailProof},
+        SealedOwner, SegmentProof, Selection, TableClass, TenancyProof, TenureProof, TrailProof},
     frame_header::FrameStream,
-    mark_fold::{FoldLeaf, OwnerRow, TableLeaf},
-    merkle::RangeProof,
+    mark_fold::{FoldLeaf, OwnerRow, TableLeaf, TenancyLeaf},
+    merkle::{RangeProof, TreeRoot},
 };
 use rtdb_value::{cell::CellRange, coord::Version, error::{Anomaly, Result}};
 use rtdb_writer::errors::INCOMPLETE;
@@ -95,6 +95,18 @@ fn selection_at(opening: &TrailOpening, selection: &Selection, kind: &ReadKind) 
     Some((classes, Some(placement), owners))
 }
 
+/// The two neighbours of the selected hull establish vacant gaps as well as occupied cells.
+fn tenancy_proof(leaves: &[TenancyLeaf], root: TreeRoot, windows: &[CellRange]) -> Option<TenancyProof> {
+    let left = windows.iter().map(|window| window.start).min()?;
+    let right = windows.iter().map(CellRange::end_wide).max()?;
+    let first = leaves.partition_point(|leaf| leaf.cells.end_wide() <= u128::from(left)).saturating_sub(1);
+    let end = (leaves.partition_point(|leaf| u128::from(leaf.cells.start) < right) + 1).min(leaves.len());
+    let run = leaves.get(first..end)?;
+    let proof = proof(leaves, first, run.len())?;
+    let hashes = run.iter().map(FoldLeaf::leaf).collect::<Vec<_>>();
+    proof.verifies(&hashes, &root).then(|| TenancyProof { leaves: run.to_vec(), proof })
+}
+
 fn owner_opening(
     state: &MarkFoldState, judge: &MarkOpening, current: OwnerRow, frame: certificate::SealedFrame,
 ) -> Option<SealedOwner> {
@@ -130,7 +142,7 @@ impl crate::ShardReads {
         let home = self.readers.get(&ShardId::HOME).and_then(|reader| reader.head());
         let placement = home.as_ref().map(|head| head.meta.shard_placement())
             .filter(|placement| placement.mark_w() > self.placement.mark_w());
-        build(logs, database, placement.unwrap_or(&self.placement), home.as_ref().map(|head| head.catalog().as_ref()),
+        build(logs, database, placement.unwrap_or(&self.placement), home.as_ref(),
             version, selection, kind, incarnation_lsn).await
     }
 }
@@ -300,7 +312,7 @@ fn archive_owner_cut_stops_before_a_handoff_and_opens_the_boundary_on_the_next_p
 /// Builds and verifies the certificate against the exact selection the caller used.
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn build(
-    databases: &dyn CertificateFrames, database: Uuid, placement: &ShardPlacement, home: Option<&BoundedCatalog>, version: Version,
+    databases: &dyn CertificateFrames, database: Uuid, placement: &ShardPlacement, home: Option<&HeadState>, version: Version,
     selection: &Selection, kind: &ReadKind, incarnation_lsn: u64,
 ) -> Result<Certificate> {
     let missing = || required(version);
@@ -314,8 +326,21 @@ pub(crate) async fn build(
     };
     let (opening, at_version) = trail_at(state, judge, version.0, feed_after).ok_or_else(missing)?;
     let (tables, placement_proof, selected) = selection_at(opening, selection, kind).ok_or_else(missing)?;
+    let tenancy = if matches!(kind, ReadKind::Tenancy) {
+        let entry = at_version.leaves.iter().rev().find(|entry| entry.version <= version.0).ok_or_else(missing)?;
+        match entry.tenancy.filter(|root| root.size() != 0) {
+            Some(root) => {
+                let leaves = home.ok_or_else(missing)?.meta.tenancy_leaves_at(version)?;
+                Some(tenancy_proof(&leaves, root, &selection.windows).ok_or_else(missing)?)
+            }
+            None => None,
+        }
+    } else {
+        None
+    };
     // The Place already contributes a fence. Until home adopts, a pre-Place grant can still land.
     // Key this by shard since a succession can move the pending merge to another database.
+    let home = home.map(HeadState::catalog);
     let unadopted_givers: BTreeSet<_> = placement.merged_streams()
         .filter(|(_, merge)| merge.ended().is_none() && !home.is_some_and(|home| home.merge_composed(Version(merge.place()))))
         .map(|(_, merge)| merge.shard())
@@ -351,7 +376,7 @@ pub(crate) async fn build(
     }
     let certificate = Certificate {
         version: version.0, judge: HomeProof { frame: judge_frame, fold: judge.fold.clone() },
-        at_version, tables, placement: placement_proof, owners, undone: judge.undone.clone(), tenancy: None,
+        at_version, tables, placement: placement_proof, owners, undone: judge.undone.clone(), tenancy,
     };
     let mut client = ClientState { incarnation_lsn, ..ClientState::default() };
     certificate::verify(&certificate, database.into_bytes(), version.0, selection, kind, &mut client)
@@ -444,6 +469,27 @@ mod tests {
             };
             Ok(frame.filter(|frame| (from.0..=through.0).contains(&frame.open().unwrap().version)).cloned())
         }
+    }
+
+    #[test]
+    fn tenancy_certificate_opens_vacant_neighbours_and_rejects_another_edition() {
+        use rtdb_history::mark_fold::tree_of;
+
+        let cell = |start, end| CellRange { start, end: Some(end) };
+        let leaf = |start, end, tenure| TenancyLeaf {
+            cells: cell(start, end), participant: [1; 32], tenure, decision: [2; 32],
+            seated_database: [3; 16], seated_marker: 0, claims_required: true,
+        };
+        let leaves = [leaf(0, 10, 4), leaf(20, 40, 4), leaf(50, 60, 4), leaf(70, 90, 4)];
+        let root = tree_of(&leaves);
+        let vacant = tenancy_proof(&leaves, root, &[cell(43, 45)]).unwrap();
+        assert_eq!(vacant.proof.first, 1);
+        assert_eq!(vacant.leaves, leaves[1..3]);
+        let clipped = tenancy_proof(&leaves, root, &[cell(54, 57)]).unwrap();
+        assert!(clipped.leaves.contains(&leaves[2]));
+        let mut changed = leaves;
+        changed[2].tenure = 5;
+        assert!(tenancy_proof(&changed, root, &[cell(54, 57)]).is_none());
     }
 
     #[tokio::test]

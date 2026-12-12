@@ -4024,6 +4024,14 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: custody tenancy §R4.2 (SL3), SHARD-v2 R57 and X4.
 - mutation-controls: skip the retained check, treat the arm's own earlier write as vacant, write an unchecked tombstone, and accept a sliced put on a shard that does not own its cell.
 
+## Custody tenancy step 3′ proof construction
+
+- status: todo
+- files: `rust/crates/fold-persisted/src/history/tenancy.rs`, `rust/crates/shard/src/multi/reads/certificate.rs`, `spec/shard.allium`.
+- obligation: The home register at a retained cut opens exactly under that cut's trail root and the proof run contains both vacancy witnesses where they exist.
+- maps-to: custody tenancy §A.7 step 3′, SP7′ and R79 CR6.
+- mutation-controls: open the current edition for a retained cut, omit a neighbour of the selection, or accept a run under the wrong root.
+
 ## Custody tenancy SP8′ authenticated owner progress
 
 - status: todo

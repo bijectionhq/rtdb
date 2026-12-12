@@ -16510,6 +16510,18 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("tenancy-completeness", law, original, mutants)
 
+    def test_tenancy_proof_builder_opens_the_retained_edition_and_its_neighbours(self):
+        for law, original, mutant in (
+            ("step 3′ the proof builder opens vacant neighbours against the committed root",
+             "partition_point(|leaf| leaf.cells.end_wide() <= u128::from(left)).saturating_sub(1)",
+             "partition_point(|leaf| leaf.cells.end_wide() <= u128::from(left))"),
+            ("step 3′ the proof builder opens vacant neighbours against the committed root",
+             "proof.verifies(&hashes, &root).then", "true.then"),
+            ("step 3′ the proof builder uses the retained edition at the requested version",
+             ".meta.tenancy_leaves_at(version)?;", ".meta.tenancy_leaves_at(w)?;"),
+        ):
+            self.check_rejected_replacements("tenancy-trail", law, original, (mutant,))
+
     def test_tenancy_trail_checks_roots_clips_proofs_and_keeps_unrelated_feeds_open(self):
         for law, original, mutants in (
             ('legacy trail bytes end before any tenancy root (SP7′)',
