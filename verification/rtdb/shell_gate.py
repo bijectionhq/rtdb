@@ -24132,8 +24132,12 @@ class ShellTests(unittest.TestCase):
             "let selected_receipt = |at, key| selected.contains(&EventPosition { at: Version(at), key });",
             ("let selected_receipt = |_, _| true;",))
         owner_page = "a hosted owner page seeks each constituent cursor and stops at its last examined matching receipt (R74)"
-        self.check_rejected_replacements(shell, owner_page, "(range, after.unconsumed())",
-            ("(range, lane.retained_after().unconsumed())",))
+        self.check_rejected_replacements(shell, owner_page, "(range, request.scan_after(after))",
+            ("(range, request.scan_after(lane.retained_after()))",))
+        seek = "a keyed owner seeks from the stricter lane or transport frontier (R74)"
+        self.check_rejected_replacements(shell, seek, "transport.max(after).unconsumed()", ("after.unconsumed()",))
+        self.check_rejected_replacements(shell, seek, "transport > after && let Some(receipt)",
+            ("transport >= after && let Some(receipt)",))
         self.check_rejected_replacements(shell, owner_page, "if candidate > certified { break; }", ("",))
         self.check_rejected_replacements(shell, owner_page, "place, key, windows, certified.version()",
             ("place, &KeySelector::RowId, windows, certified.version()",))

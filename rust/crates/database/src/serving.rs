@@ -875,6 +875,26 @@ impl PlacedDatabase {
         }).await
     }
 
+    /// Reads a captured lane using the never-placed owner's signed postings and ordinary read admission.
+    pub async fn adapter_keyed_changes(
+        &self, request: crate::feeds::AdapterChangesRequest, place: &[u8], key: &rtdb_typed::changes::KeySelector,
+        lane: &rtdb_typed::changes::lanes::Lane<rtdb_typed::changes::WriterChangeCursor>,
+        cancellation: &CancellationToken,
+    ) -> Result<crate::feeds::AdapterChanges> {
+        self.serve(async {
+            cancellation.run_until_cancelled(async {
+                let head = self.current_head().await?;
+                let admission = self.handle.admit_replica_read(None).await?;
+                let head = admission.mask(&head);
+                let page = crate::feeds::read_adapter_keyed_changes(
+                    &head, &self.storage, &request, admission.floor_in_force().unwrap_or(0), place, key, lane,
+                ).await?;
+                self.handle.require_current_family(&InflightBasis::of(&head)).await?;
+                Ok(page)
+            }).await.ok_or_else(interrupted)?
+        }).await
+    }
+
     /// The typed change feed of a table placed across shards (SHARD-v2): every shard's stream read complete through one
     /// version (home's Mark, V5'), with touches read from their original owners or from the current custodians of carried
     /// history, merged by version, and the placement changes of the window beside them.

@@ -573,6 +573,8 @@ entity TypedFeedPage {
     -- A time floor includes every version at that timestamp unless a positional raise excludes it.
     -- Retained-history projection starts at the boundary's writer receipt before materializing its images.
     -- A keyed owner projection opens point histories for the admitted lane receipts, with each constituent window sought at its own frontier.
+    -- A never-placed hosted history admits the keyed owner window on its applied line under the current family mask, floor and restore bounds.
+    -- Each posting seek starts at its exclusive constituent frontier or the later transport resume, preserving the transport's inclusive receipt when it is later.
     -- A hosted lane cursor orders a whole commit after every signed receipt in that commit.
     -- The owner stops at the last examined receipt when a further matching receipt would exceed its page allowance.
     -- An exhausted lane page can advance through the certified frontier even when no image is visible.

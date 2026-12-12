@@ -12,4 +12,4 @@ pub use adapter_changes::{AdapterChange, AdapterChanges, AdapterChangesRequest, 
 pub use adapter_changes::{KeyedOwnerPage, KeyedOwnerReceipt, KeyedOwnerWindow, read_keyed_lane_owner_page, read_keyed_owner_touches};
 pub use follower_read::MultiFollowerProgress;
 pub(crate) use adapter_read::{certificate_selection, ScopedRegistry, capture_indexed_interest, read_typed_at, registry_definitions};
-pub(crate) use adapter_changes::read_adapter_progress;
+pub(crate) use adapter_changes::{read_adapter_keyed_changes, read_adapter_progress};

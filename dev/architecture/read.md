@@ -487,6 +487,9 @@ A lane with unequal constituent frontiers after a merge seeks each hash range at
 Its history pin covers the least advanced frontier, and the same expiry and warning behavior applies as on ordinary Changes.
 Each hosted typed row event carries a writer receipt with its commit cut and an opaque event key.
 The hosted owner point reader seeks a keyed lane's constituent windows in the owner postings and merges them in original receipt order.
+A never-placed attachment derives the exact place coordinate locally and admits the signed postings at the applied cut under the current family mask.
+The owner's keyed read uses the same floor and restore window as ordinary Changes.
+Each constituent seek starts at its exclusive frontier or at the later transport resume, with the resume receipt included when a later interest can still need it.
 The certified routing caller supplies the authorized historical owner receipts and the common window bound.
 `Interest.keyed_rows` names the key and hash range at an exact place, and can bind the durable guard of a reaction lane.
 `InterestRegistered.lane_cursor` carries all constituent windows when a registration binds a reaction lane.

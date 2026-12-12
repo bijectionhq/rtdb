@@ -12,7 +12,7 @@
 //! restore's position, as `Lineage::feed_bound` decides. A cursor below the retained history reads the floor and the
 //! newest restore whose record lies at or below it, as `Lineage::restore_coverage` decides.
 
-use std::{collections::{BTreeMap, BTreeSet}, ops::RangeInclusive, sync::Arc};
+use std::{collections::{BTreeMap, BTreeSet}, ops::{Bound, RangeInclusive}, sync::Arc};
 
 use rtdb_format::{event::{ChangeEventOrder, StoredEvent, StoredOperation, change_event_key, is_exact_image_change_key, writer_change_key}, log_record::shard::ShardId};
 use rtdb_value::id::RowIids;
@@ -79,6 +79,18 @@ impl AdapterChangesRequest {
     fn retains_event(&self, at: u64, receipt: [u8; 32]) -> bool {
         at > self.after || (at == self.after && self.after_event.is_some_and(|after| receipt >= after))
     }
+
+    fn scan_after(&self, after: WriterChangeCursor) -> Bound<(Version, [u8; 32])> {
+        let transport = match self.after_event {
+            Some(receipt) => WriterChangeCursor::event(Version(self.after), receipt),
+            None => WriterChangeCursor::commit(Version(self.after)),
+        };
+        if transport > after && let Some(receipt) = transport.receipt() {
+            Bound::Included((transport.version(), receipt))
+        } else {
+            transport.max(after).unconsumed()
+        }
+    }
 }
 
 /// A point route admitted by the historical owner scan at its original receipt.
@@ -116,7 +128,7 @@ pub async fn read_keyed_lane_owner_page<Fut: Future<Output = Result<Timestamp>> 
         |position| WriterChangeCursor::event(position.at, position.key),
     );
     let index = head.fold().meta.index();
-    let windows = lane.windows().map(|(range, after)| (range, after.unconsumed()));
+    let windows = lane.windows().map(|(range, after)| (range, request.scan_after(after)));
     let candidates = index.keyed_lane_row_addresses(&request.table, place, key, windows, certified.version());
     let maximum = rtdb_typed::changes::ChangeLimits::default().event_limit();
     let limit = request.scan_events.unwrap_or(maximum).clamp(1, maximum);
@@ -267,16 +279,64 @@ pub async fn read_adapter_changes_from_floor(
     }
     let touches = collect_touches(head, storage, request, &mut budget, after, after_time, through, through_time, frontier, &time, &head.fold().meta).await?;
     let markers = read_address_markers([(ShardId::HOME, index)], request, through, frontier, &touches, &mut budget)?;
+    let times = page_times(&touches, &markers, through, through_time, &time).await?;
+    Ok(AdapterChanges::Touches {
+        seen, through, touches, markers, times, memory: Arc::new(budget), placements: Vec::new(),
+        through_event: frontier.map(|position| position.key),
+    })
+}
+
+/// Read a keyed lane on a never-placed history under the ordinary feed's floor and restore bounds.
+pub(crate) async fn read_adapter_keyed_changes(
+    head: &CapturedHead, storage: &DatabaseFiles, request: &AdapterChangesRequest, min_floor: u64,
+    place: &[u8], key: &KeySelector, lane: &Lane<WriterChangeCursor>,
+) -> Result<AdapterChanges> {
+    if !head.shard_placement().is_absent() {
+        return Err(Anomaly::from_code(rtdb_writer::errors::INCOMPLETE, "Keyed Changes requires certified historical owner coverage"));
+    }
+    let (after_time, through, through_time) = match change_window(
+        head, storage, request.after, request.after_event.is_some(), request.through, min_floor, None,
+    ).await? {
+        ChangeWindow::Stopped(stopped) => return Ok(stopped),
+        ChangeWindow::Open { after_time, through, through_time } => (after_time, through, through_time),
+    };
+    let current = head.cut();
+    let seen = current.basis.position();
+    let time = |position| batch_time_at(head, storage, current, position);
+    let order = &head.fold().meta;
+    let index = order.index();
+    let place = head.fold().snapshot().lineage_keys().change_place(&request.table, place);
+    let window = KeyedOwnerWindow {
+        after_time,
+        through: rtdb_value::coord::TimedCut { basis: Basis::new(current.basis.database_id(), through), system_time: through_time },
+        frontier: None,
+    };
+    let mut budget = storage.read_budget()?;
+    let route = |at: Version, _: &KeyedRowAddress| {
+        let basis = Basis::new(current.basis.database_id(), at.0);
+        Ok(index.definition(&request.table, basis).filter(|definition| !definition.dropped)
+            .map(|definition| Access { governed: definition.visibility.is_some() }))
+    };
+    let page = read_keyed_lane_owner_page(head, storage, request, &mut budget, window, place, key, lane, route, &time, order).await?;
+    let at = page.through.version().0;
+    let through_time = if at == through { through_time } else { time(at).await? };
+    let times = page_times(&page.touches, &page.markers, at, through_time, &time).await?;
+    Ok(AdapterChanges::Touches {
+        seen, through: at, touches: page.touches, markers: page.markers, times,
+        memory: Arc::new(budget), placements: Vec::new(), through_event: page.through.receipt(),
+    })
+}
+
+async fn page_times<F: Future<Output = Result<Timestamp>>>(
+    touches: &[AdapterTouch], markers: &[Marker], through: u64, through_time: Timestamp, time: &impl Fn(u64) -> F,
+) -> Result<BTreeMap<u64, Timestamp>> {
     let mut times = BTreeMap::from([(through, through_time)]);
     for at in touches.iter().map(|touch| touch.at).chain(markers.iter().map(|marker| marker.position.at.0)) {
         if let std::collections::btree_map::Entry::Vacant(entry) = times.entry(at) {
             entry.insert(time(at).await?);
         }
     }
-    Ok(AdapterChanges::Touches {
-        seen, through, touches, markers, times, memory: Arc::new(budget), placements: Vec::new(),
-        through_event: frontier.map(|position| position.key),
-    })
+    Ok(times)
 }
 
 /// Indexed SealedChanges uses the same floor and restore bounds as the row page.
@@ -1182,6 +1242,20 @@ mod tests {
             |_, _| Ok(Some(Access::default())), &time_at, &head.fold().meta).await.unwrap();
         assert_eq!(page.through, WriterChangeCursor::commit(Version(3)));
         assert_eq!(page.markers.iter().map(|marker| marker.position.at).collect::<Vec<_>>(), [Version(3)]);
+    }
+
+    #[test]
+    fn a_hosted_lane_seeks_at_the_stricter_of_its_frontier_and_the_transport_resume() {
+        let boundary = [8; 32];
+        let mut request = AdapterChangesRequest {
+            table: TableRef::new("app", "jobs"), ranges: Vec::new(), after: 3, after_event: Some(boundary),
+            scan_events: Some(1), through: None, scope: ReaderScope::Unrestricted,
+        };
+        assert_eq!(request.scan_after(WriterChangeCursor::commit(Version(2))), Bound::Included((Version(3), boundary)));
+        assert_eq!(request.scan_after(WriterChangeCursor::event(Version(3), boundary)), Bound::Excluded((Version(3), boundary)));
+        assert_eq!(request.scan_after(WriterChangeCursor::commit(Version(4))), Bound::Excluded((Version(4), [u8::MAX; 32])));
+        request.after_event = None;
+        assert_eq!(request.scan_after(WriterChangeCursor::event(Version(3), boundary)), Bound::Excluded((Version(3), [u8::MAX; 32])));
     }
 
     #[tokio::test]
