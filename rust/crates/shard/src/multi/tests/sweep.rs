@@ -92,23 +92,23 @@ async fn an_owner_sweeps_only_the_rows_whose_cells_it_owns() {
 #[tokio::test]
 async fn an_owner_arms_from_its_own_index_minimum_and_lowers_it_as_its_appends_arm() {
     let (_database, mut home) = sweeping(Arc::new(AtomicI64::new(LOWER))).await;
-    assert_eq!(home.row_expiry_due(), Some(i64::MIN), "a new writer reads its index's minimum at once");
+    assert_eq!(home.row_expiry_due(), Some(Timestamp(i64::MIN)), "a new writer reads its index's minimum at once");
     let later = 9_000_000_000;
     let held = typed(&home, 2, Vec::new(), put_expiring(b"home", b"later", Some(Instant::At(later))));
     assert!(applied(&judged(&mut home, held).await));
     assert!(!home.sweep_row_expiry_page().await.unwrap());
-    assert_eq!(home.row_expiry_due(), Some(later), "the owner arms at the minimum its own index holds");
+    assert_eq!(home.row_expiry_due(), Some(Timestamp(later)), "the owner arms at the minimum its own index holds");
 
     let sooner = 8_000_000_000;
     let earlier = typed(&home, 3, Vec::new(), put_expiring(b"home", b"sooner", Some(Instant::At(sooner))));
     assert!(applied(&judged(&mut home, earlier).await));
-    assert_eq!(home.row_expiry_due(), Some(sooner), "an append that arms an earlier deadline lowers the timer without a read");
+    assert_eq!(home.row_expiry_due(), Some(Timestamp(sooner)), "an append that arms an earlier deadline lowers the timer without a read");
 
     // A handoff that moved cells, or a successor that took the seat, reads the minimum again.
     home.reopen_row_expiry();
-    assert_eq!(home.row_expiry_due(), Some(i64::MIN));
+    assert_eq!(home.row_expiry_due(), Some(Timestamp(i64::MIN)));
     assert!(!home.sweep_row_expiry_page().await.unwrap());
-    assert_eq!(home.row_expiry_due(), Some(sooner));
+    assert_eq!(home.row_expiry_due(), Some(Timestamp(sooner)));
 }
 
 #[tokio::test]
@@ -122,6 +122,6 @@ async fn an_owner_nominates_through_the_keepers_witnessed_lower_bound_never_the_
         assert!(!home.sweep_row_expiry_page().await.unwrap());
     }
     assert_eq!(indexed_rows(&database.log), vec![row(b"home", b"held")], "nothing beyond the witnessed lower bound is nominated");
-    assert_eq!(home.row_expiry_due(), Some(deadline));
+    assert_eq!(home.row_expiry_due(), Some(Timestamp(deadline)));
     assert!(home.row_expiry_delay().is_some_and(|delay| delay > std::time::Duration::ZERO), "the timer waits a clock retry");
 }

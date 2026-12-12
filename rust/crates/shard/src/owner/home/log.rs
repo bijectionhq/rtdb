@@ -248,13 +248,13 @@ pub trait HomeLog: Send + Sync {
 
     /// The first `limit` automatic expiries due at or before `through`, in time order (SHARD-v2 R69, R48). None from a log
     /// that settles no deadlines.
-    async fn fired_automatic_expiries(&self, through: i64, limit: std::num::NonZeroUsize) -> Result<Vec<ExpiryDeadline>> {
+    async fn fired_automatic_expiries(&self, through: Timestamp, limit: std::num::NonZeroUsize) -> Result<Vec<ExpiryDeadline>> {
         let _ = (through, limit);
         Ok(Vec::new())
     }
 
     /// The earliest automatic expiry this log's database's index holds, due or not (SHARD-v2 R69).
-    async fn next_automatic_expiry(&self) -> Result<Option<i64>> { Ok(None) }
+    async fn next_automatic_expiry(&self) -> Result<Option<Timestamp>> { Ok(None) }
 
     /// The reaction enrollments this log's database holds in its custody root (SHARD-v2 R73): what a handoff carries to the
     /// receiver, every custody owner holding them with their stock. A log that settles no deadlines holds none.
@@ -483,14 +483,14 @@ impl HomeLog for SegmentHomeLog {
         index.moved_automatic_expiries(roots, &|row| moved.holds(row)).await
     }
 
-    async fn fired_automatic_expiries(&self, through: i64, limit: std::num::NonZeroUsize) -> Result<Vec<ExpiryDeadline>> {
+    async fn fired_automatic_expiries(&self, through: Timestamp, limit: std::num::NonZeroUsize) -> Result<Vec<ExpiryDeadline>> {
         let Some((index, roots)) = self.open_index().await? else { return Ok(Vec::new()) };
-        index.fired_automatic_expiries(roots, through, limit).await
+        index.fired_automatic_expiries(roots, through.0, limit).await
     }
 
-    async fn next_automatic_expiry(&self) -> Result<Option<i64>> {
+    async fn next_automatic_expiry(&self) -> Result<Option<Timestamp>> {
         let Some((index, roots)) = self.open_index().await? else { return Ok(None) };
-        index.next_automatic_expiry(roots).await
+        Ok(index.next_automatic_expiry(roots).await?.map(Timestamp))
     }
 
     /// Stages `erased` over the custody root the head holds and publishes it in one head CAS, after any reservation an earlier
@@ -1308,11 +1308,11 @@ impl HomeLog for MemoryHomeLog {
         Ok(())
     }
 
-    async fn fired_automatic_expiries(&self, through: i64, limit: std::num::NonZeroUsize) -> Result<Vec<ExpiryDeadline>> {
-        Ok(self.deadlines.fired_expiries(through, limit))
+    async fn fired_automatic_expiries(&self, through: Timestamp, limit: std::num::NonZeroUsize) -> Result<Vec<ExpiryDeadline>> {
+        Ok(self.deadlines.fired_expiries(through.0, limit))
     }
 
-    async fn next_automatic_expiry(&self) -> Result<Option<i64>> { Ok(self.deadlines.next_expiry()) }
+    async fn next_automatic_expiry(&self) -> Result<Option<Timestamp>> { Ok(self.deadlines.next_expiry().map(Timestamp)) }
 
     /// Links each frame's stand-in evidence, a digest of its position, coordinates and record, since a memory log holds
     /// no encoded frame.

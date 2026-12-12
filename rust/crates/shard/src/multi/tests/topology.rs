@@ -860,7 +860,7 @@ async fn a_split_carries_the_moved_cells_automatic_expiries_to_the_receiver_and_
     two.carry_slots(giver_log.as_ref(), handoff.place, &handoff.places).await.unwrap();
     let moved = crate::HandedExpiries::from([expiry(b"moved", 10), expiry(b"moved", 40)]);
     assert_eq!(expiries_of(receiver_log.as_ref()).await, moved, "the moved cells' automatic expiries travel with their slots, by cell (R69, R57)");
-    assert_eq!(receiver_log.next_automatic_expiry().await.unwrap(), Some(10), "the receiver arms from its own index's minimum");
+    assert_eq!(receiver_log.next_automatic_expiry().await.unwrap(), Some(rtdb_value::timestamp::Timestamp(10)), "the receiver arms from its own index's minimum");
     assert_eq!(expiries_of(giver_log.as_ref()).await, crate::HandedExpiries::from([expiry(b"kept", 20)]),
         "the giver released what it handed over, and keeps the expiries of the cells it keeps");
 

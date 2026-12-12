@@ -363,11 +363,11 @@ impl crate::OwnerPort for Link {
         self.inner.stage_automatic_expiries(edits).await
     }
 
-    async fn fired_automatic_expiries(&self, through: i64, limit: std::num::NonZeroUsize) -> Result<Vec<rtdb_fold_persisted::row_deadlines::ExpiryDeadline>> {
+    async fn fired_automatic_expiries(&self, through: Timestamp, limit: std::num::NonZeroUsize) -> Result<Vec<rtdb_fold_persisted::row_deadlines::ExpiryDeadline>> {
         self.inner.fired_automatic_expiries(through, limit).await
     }
 
-    async fn next_automatic_expiry(&self) -> Result<Option<i64>> { self.inner.next_automatic_expiry().await }
+    async fn next_automatic_expiry(&self) -> Result<Option<Timestamp>> { self.inner.next_automatic_expiry().await }
 
     async fn keeper_lower(&self) -> Result<rtdb_value::timestamp::Timestamp> { self.inner.keeper_lower().await }
 }

@@ -30,7 +30,7 @@ use {
     rtdb_tx::transact::GuardedWrite,
 };
 use rtdb_tx::{transact::HeadState, typed::placer::{Locator, TypedPlaces}};
-use rtdb_value::{cell::Cell, error::Result, id::{Place, TableRef}};
+use rtdb_value::{cell::Cell, coord::Version, error::Result, id::{Place, TableRef}, timestamp::Timestamp};
 use rtdb_writer::expiry::{ArmingClock, CLOCK_RETRY_MICROS, sweep_error};
 use rtdb_writer::writer::row_deadlines::AutomaticExpiryEdits;
 
@@ -55,21 +55,21 @@ pub fn row_cell_by(locator: &Locator, table: &TableRef, row_key: &[u8]) -> Cell 
 pub(crate) struct OwnedExpiry {
     /// The earliest deadline the owner's index held when last read, lowered by every deadline armed since; `None` while
     /// the index is to be read again, which is due at once.
-    next: Option<Option<i64>>,
-    retry_at: Option<i64>,
+    next: Option<Option<Timestamp>>,
+    retry_at: Option<Timestamp>,
 }
 
 impl OwnedExpiry {
     /// When the next page is due: the earliest known deadline, or now while the minimum is to be read again.
-    fn due(&self) -> Option<i64> {
+    fn due(&self) -> Option<Timestamp> {
         match self.next {
-            None => Some(i64::MIN),
+            None => Some(Timestamp::MIN),
             Some(next) => next,
         }
     }
 
     /// Lowers the timer to `deadline`, which an append or a publication of this owner armed.
-    pub(crate) fn arm(&mut self, deadline: i64) {
+    pub(crate) fn arm(&mut self, deadline: Timestamp) {
         if let Some(next) = &mut self.next
             && next.is_none_or(|known| deadline < known)
         {
@@ -79,7 +79,7 @@ impl OwnedExpiry {
     }
 
     /// The minimum the owner's index holds now.
-    fn observed(&mut self, next: Option<i64>) {
+    fn observed(&mut self, next: Option<Timestamp>) {
         self.next = Some(next);
         self.retry_at = None;
     }
@@ -110,7 +110,7 @@ impl ShardWriter {
     /// When this owner's next sweep page is due, in the microseconds of its wall clock: the minimum its index held when last
     /// read, lowered by every deadline armed since, or now while it is to be read again. `None` where the writer has no
     /// arming clock or is fenced, or its index holds no expiry.
-    pub(crate) fn row_expiry_due(&self) -> Option<i64> {
+    pub(crate) fn row_expiry_due(&self) -> Option<Timestamp> {
         self.arming.as_ref()?;
         if self.fenced() {
             return None;
@@ -122,29 +122,29 @@ impl ShardWriter {
     pub(crate) fn row_expiry_delay(&self) -> Option<Duration> {
         let at = self.row_expiry_due()?;
         let at = self.row_expiry.retry_at.map_or(at, |retry| at.max(retry));
-        Some(Duration::from_micros(at.saturating_sub((self.arming.as_ref()?)()).max(0) as u64))
+        Some(Duration::from_micros(at.0.saturating_sub((self.arming.as_ref()?)()).max(0) as u64))
     }
 
     /// Defers the next page by a clock retry: a read or a decision failed, the grant's time was behind a nominated expiry, or
     /// a due expiry lies beyond the keepers' witnessed lower bound or at a row this owner does not own yet.
     pub(crate) fn defer_row_expiry(&mut self) {
         if let Some(clock) = &self.arming {
-            self.row_expiry.retry_at = Some(clock().saturating_add(CLOCK_RETRY_MICROS));
+            self.row_expiry.retry_at = Some(Timestamp(clock().saturating_add(CLOCK_RETRY_MICROS)));
         }
     }
 
     /// The automatic-expiry delta the pipeline staged for the decision at `position`, which travels to this owner's own
     /// append beside the decision's frame (SHARD-v2 R69).
-    pub(super) fn staged_expiries(&self, position: u64) -> Result<AutomaticExpiryEdits> {
-        let (_, staged) = self.pipeline.newest_staged().filter(|(staged, _)| *staged == position).ok_or_else(|| {
+    pub(super) fn staged_expiries(&self, version: Version) -> Result<AutomaticExpiryEdits> {
+        let (_, staged) = self.pipeline.newest_staged().filter(|(staged, _)| *staged == version.0).ok_or_else(|| {
             rtdb_value::error::Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "The decided append has no staged write at its version")
         })?;
-        Ok(AutomaticExpiryEdits::staged(staged.automatic_expiries().clone(), self.restore_marker()))
+        Ok(AutomaticExpiryEdits::staged(staged.automatic_expiries().clone(), self.restore_marker().0))
     }
 
     /// The restore marker of this owner's head, which an index its delta first arms is covered at.
-    fn restore_marker(&self) -> u64 {
-        self.head().meta.restores().last().map_or(0, |mark| mark.at)
+    fn restore_marker(&self) -> Version {
+        self.head().meta.restores().last().map_or(Version(0), |mark| Version(mark.at))
     }
 
     /// Notes the automatic-expiry delta of a write this owner folded rather than staged under its own append, to publish
@@ -154,7 +154,7 @@ impl ShardWriter {
         if staged.automatic_expiries().is_empty() {
             return;
         }
-        let edits = AutomaticExpiryEdits::staged(staged.automatic_expiries().clone(), self.restore_marker());
+        let edits = AutomaticExpiryEdits::staged(staged.automatic_expiries().clone(), self.restore_marker().0);
         self.folded_expiries.push(edits);
     }
 
@@ -174,7 +174,7 @@ impl ShardWriter {
             return Ok(());
         }
         let edits = std::mem::take(&mut self.folded_expiries);
-        let armed = edits.iter().filter_map(AutomaticExpiryEdits::earliest_armed).min();
+        let armed = edits.iter().filter_map(AutomaticExpiryEdits::earliest_armed).map(Timestamp).min();
         if let Err(error) = self.port.stage_automatic_expiries(edits.clone()).await {
             let later = std::mem::replace(&mut self.folded_expiries, edits);
             self.folded_expiries.extend(later);
@@ -204,7 +204,7 @@ impl ShardWriter {
     }
 
     /// Arms this owner's timer at the earliest deadline `frames` arm, once the append that holds them is durable.
-    pub(super) fn arm_appended(&mut self, armed: Option<i64>) {
+    pub(super) fn arm_appended(&mut self, armed: Option<Timestamp>) {
         if let Some(at) = armed {
             self.row_expiry.arm(at);
         }
@@ -223,12 +223,12 @@ impl ShardWriter {
     pub(crate) async fn sweep_row_expiry_page(&mut self) -> Result<bool> {
         let clock = self.arming.clone().ok_or_else(|| sweep_error("A shard sweeps expiry against an arming clock"))?;
         let Some(due) = self.row_expiry_due() else { return Ok(false) };
-        let now = clock();
+        let now = Timestamp(clock());
         if due > now {
             return Ok(false);
         }
         self.publish_folded_expiries().await?;
-        let through = self.port.keeper_lower().await?.0;
+        let through = self.port.keeper_lower().await?;
         let fired = self.port.fired_automatic_expiries(through, PAGE).await?;
         let head = self.head().clone();
         let fired_count = fired.len();

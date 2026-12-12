@@ -424,14 +424,14 @@ pub trait OwnerPort: Send + Sync {
 
     /// The first `limit` automatic expiries due at or before `through`, in time order, from the index of the database this
     /// port appends to: the owner's next sweep page (SHARD-v2 R69, R48). None from a port that holds no index.
-    async fn fired_automatic_expiries(&self, through: i64, limit: std::num::NonZeroUsize) -> Result<Vec<ExpiryDeadline>> {
+    async fn fired_automatic_expiries(&self, through: Timestamp, limit: std::num::NonZeroUsize) -> Result<Vec<ExpiryDeadline>> {
         let _ = (through, limit);
         Ok(Vec::new())
     }
 
     /// The earliest automatic expiry the index of the database this port appends to holds, due or not: the minimum the owner
     /// arms its sweep at (SHARD-v2 R69). None from a port that holds no index.
-    async fn next_automatic_expiry(&self) -> Result<Option<i64>> { Ok(None) }
+    async fn next_automatic_expiry(&self) -> Result<Option<Timestamp>> { Ok(None) }
 
     /// The keepers' witnessed lower bound on now, taken from a fresh keeper round of the log this port appends to: the bound
     /// an owner's sweep nominates through, as the single owner's does (SHARD-v2 R69, §6). A port without a keeper round

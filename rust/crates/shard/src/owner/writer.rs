@@ -688,7 +688,7 @@ impl ShardWriter {
             };
             if !frames.is_empty() || !released.is_empty() {
                 // The earliest automatic expiry the frames arm, which the timer arms at once their append is durable (R69).
-                let armed = frames.iter().filter_map(|frame| frame.expiries.earliest_armed()).min();
+                let armed = frames.iter().filter_map(|frame| frame.expiries.earliest_armed()).map(Timestamp).min();
                 // Where this writer's stream stood before the submission: a reopen reads what landed above it.
                 let before = self.stream_applied();
                 let batch = FrameBatch {
@@ -1198,7 +1198,7 @@ impl ShardWriter {
                         return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A decision appends at the version it was granted"));
                     }
                     // The automatic-expiry delta this decision staged travels to the owner's own append (SHARD-v2 R69).
-                    let expiries = self.staged_expiries(position)?;
+                    let expiries = self.staged_expiries(grant.version)?;
                     let changes_table_placement = self.shard == ShardId::HOME
                         && (self.pipeline.newest_staged().is_some_and(|(_, write)| write.renews_tables())
                             || matches!(TransactionRecord::from_entry(&entry)?,

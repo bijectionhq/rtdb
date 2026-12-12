@@ -2009,11 +2009,11 @@ impl crate::OwnerPort for Home {
         self.log.stage_automatic_expiries(edits).await
     }
 
-    async fn fired_automatic_expiries(&self, through: i64, limit: std::num::NonZeroUsize) -> Result<Vec<rtdb_fold_persisted::row_deadlines::ExpiryDeadline>> {
+    async fn fired_automatic_expiries(&self, through: Timestamp, limit: std::num::NonZeroUsize) -> Result<Vec<rtdb_fold_persisted::row_deadlines::ExpiryDeadline>> {
         self.log.fired_automatic_expiries(through, limit).await
     }
 
-    async fn next_automatic_expiry(&self) -> Result<Option<i64>> { self.log.next_automatic_expiry().await }
+    async fn next_automatic_expiry(&self) -> Result<Option<Timestamp>> { self.log.next_automatic_expiry().await }
 
     /// A fresh keeper round of home's own log (SHARD-v2 R69, §6).
     async fn keeper_lower(&self) -> Result<Timestamp> { Ok(self.log.commit_window(Timestamp::MAX).await?.0) }

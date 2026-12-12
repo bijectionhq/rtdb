@@ -1361,7 +1361,7 @@ impl ShardWriter {
         // nothing, and the `Refuse` that follows is not bound.
         let terms = AppendTerms { admit_before: if committing { work.before() } else { None } };
         // The earliest automatic expiry the writes below `v` arm (SHARD-v2 R69); the `Xact`'s own share publishes its own as it folds.
-        let armed = frames.iter().filter_map(|frame| frame.expiries.earliest_armed()).min();
+        let armed = frames.iter().filter_map(|frame| frame.expiries.earliest_armed()).map(Timestamp).min();
         // The writes below `v` and the `Xact` are one append: nothing of this stream lies above `v` before the `Xact` (X4).
         let mut frames = frames;
         frames.push(ShardFrame::record(xact_at, record).with_guarded(if committing { guarded } else { GuardedElsewhere::default() }));

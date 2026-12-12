@@ -13,7 +13,7 @@ use std::{collections::BTreeMap, sync::{Arc, Mutex}};
 use rtdb_fold_persisted::catalog::ShardRoot;
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_value::coord::WriterEpoch;
-use rtdb_value::{error::Result, coord::{Lsn, Version}};
+use rtdb_value::{error::Result, coord::{Lsn, Version}, timestamp::Timestamp};
 
 use crate::{Bound, FrameBatch, Forwarded, GrantAsk, Granted, Reopened, ShardWriter, StreamRound};
 
@@ -127,11 +127,11 @@ impl<P: crate::OwnerPort + ?Sized> crate::OwnerPort for UnpublishedGate<P> {
         self.port.stage_automatic_expiries(edits).await
     }
 
-    async fn fired_automatic_expiries(&self, through: i64, limit: std::num::NonZeroUsize) -> Result<Vec<rtdb_fold_persisted::row_deadlines::ExpiryDeadline>> {
+    async fn fired_automatic_expiries(&self, through: Timestamp, limit: std::num::NonZeroUsize) -> Result<Vec<rtdb_fold_persisted::row_deadlines::ExpiryDeadline>> {
         self.port.fired_automatic_expiries(through, limit).await
     }
 
-    async fn next_automatic_expiry(&self) -> Result<Option<i64>> { self.port.next_automatic_expiry().await }
+    async fn next_automatic_expiry(&self) -> Result<Option<Timestamp>> { self.port.next_automatic_expiry().await }
 
     async fn custody_firing(&self, custodian: Option<uuid::Uuid>, interest: uuid::Uuid, place: &[u8]) -> Result<Option<uuid::Uuid>> {
         self.port.custody_firing(custodian, interest, place).await
