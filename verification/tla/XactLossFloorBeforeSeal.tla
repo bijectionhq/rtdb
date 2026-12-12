@@ -1,42 +1,57 @@
 ------------------- MODULE XactLossFloorBeforeSeal -------------------
 EXTENDS Integers
 CONSTANT Mutation
-VARIABLES known, bound, floor, tieFirst, barrier, verified, sealed
-vars == <<known, bound, floor, tieFirst, barrier, verified, sealed>>
+VARIABLES bound, target, open, joinedTime, floor, barrier, verified, sealed
+vars == <<bound, target, open, joinedTime, floor, barrier, verified, sealed>>
+
+Normal(v) == IF v \in {2, 4, 6} THEN v - 1 ELSE v
+Cap(v, x) == IF v < x THEN v ELSE x - 1
 
 Init ==
-    /\ known \in BOOLEAN
-    /\ bound \in 4..6
-    /\ floor \in 3..5
-    /\ tieFirst \in 3..bound
+    /\ bound \in 1..7
+    /\ target \in 3..7
+    /\ open \in {4, 8}
+    /\ joinedTime \in 1..8
+    /\ floor = 0
     /\ ~barrier
     /\ ~verified
     /\ ~sealed
 
+InstallFloor ==
+    /\ floor = 0
+    /\ ~barrier
+    /\ LET capped == IF Mutation = "IgnoreOpenXact" THEN target ELSE Cap(target, open)
+       IN floor' = IF Mutation = "SkipFixedPoint" THEN capped ELSE Normal(capped)
+    /\ UNCHANGED <<bound, target, open, joinedTime, barrier, verified, sealed>>
+
 PublishIntent ==
     /\ ~barrier
+    /\ floor # 0
     /\ barrier' = TRUE
-    /\ UNCHANGED <<known, bound, floor, tieFirst, verified, sealed>>
+    /\ UNCHANGED <<bound, target, open, joinedTime, floor, verified, sealed>>
 
 Preflight ==
     /\ ~verified
+    /\ floor # 0
     /\ (barrier \/ Mutation = "ReadBeforeBarrier")
-    /\ (known \/ Mutation = "TrustMissingTime")
-    /\ (IF Mutation = "SkipTie" THEN bound > floor ELSE tieFirst > floor)
+    /\ (bound >= floor \/ Mutation = "SkipFloor")
+    /\ (joinedTime >= floor \/ Mutation = "SkipJoinedTime")
     /\ verified' = TRUE
-    /\ UNCHANGED <<known, bound, floor, tieFirst, barrier, sealed>>
+    /\ UNCHANGED <<bound, target, open, joinedTime, floor, barrier, sealed>>
 
 Seal ==
     /\ ~sealed
     /\ (verified \/ Mutation = "SealBeforePreflight")
     /\ sealed' = TRUE
-    /\ UNCHANGED <<known, bound, floor, tieFirst, barrier, verified>>
+    /\ UNCHANGED <<bound, target, open, joinedTime, floor, barrier, verified>>
 
-Next == PublishIntent \/ Preflight \/ Seal
+Next == InstallFloor \/ PublishIntent \/ Preflight \/ Seal
 Spec == Init /\ [][Next]_vars
 
+FloorFixedPoint == Normal(floor) = floor
+FloorBelowOpenXact == floor < open
 PreflightRequiresBarrier == verified => barrier
 SealRequiresPreflight == sealed => verified
-SealRequiresKnownTime == sealed => known
-SealRespectsHistoryFloor == sealed => tieFirst - 1 >= floor
+SealRespectsHistoryFloor == sealed => Normal(bound) >= floor
+SealRespectsJoinedTime == sealed => joinedTime >= floor
 ==========================================================================

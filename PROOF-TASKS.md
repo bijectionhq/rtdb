@@ -5019,3 +5019,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
   A never-placed database emits no periodic Mark.
 - maps-to: R87 §2.3 R96, C.1 HC3′ and OP4, SHARD-v2 §3, §6 and §9, `owner-idle-time-floor`.
 - mutation-controls: No Mark while idle, use the keeper upper bound, take the earliest matching seal, or raise time at an uncovered owner.
+
+### R87 X.28 Z3 fixed-floor loss preflight
+
+- status: todo
+- files: `rust/crates/shard/src/multi/loss/xacts.rs`, `verification/tla/XactLossFloorBeforeSeal.tla`.
+- obligation: Given a fixed retained floor established at Z8 or Z3 and complete CUT-L/CUT-C inputs, the preflight permits equality with the floor and refuses an earlier candidate or joined time before the seal. Show normalisation cannot take an allowed bound below the fixed floor even when the resumed Home cannot read a lost owner's tied batch times. The loss writer still has to establish the ordered premises before calling this calculation.
+- maps-to: R87 X.28 Z3, X.27, RC5-B, `loss-preflight-after-home-failover`.
+- mutation-controls: ReadBeforeBarrier, SealBeforePreflight, SkipFixedPoint, IgnoreOpenXact, SkipFloor, SkipJoinedTime or use a strict comparison at the fixed point.
+- shell classifications: MOVED — loss-floor-tie-preflight becomes loss-preflight-after-home-failover. Its missing-time and tie checks move to the fixed-point premise per Z3. LOST — none.

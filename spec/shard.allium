@@ -2008,9 +2008,10 @@ entity HolderTerminalAfterReopen {
 
 -- R87 X.27, CUT-C, CUT-L, RC5 and RC6. A declared loss requires preflight before Keeper seals any lost head.
 -- The durable epoch barrier precedes the read of unsettled Xacts.
--- The candidate cut is the minimum of the recovered bound, any joined restore cut and the predecessors of the unsettled Xacts of the loss.
--- Under V11 the candidate's tie group starts strictly above a raised floor exactly when the candidate's time is later than the floor's time.
--- A proved violation refuses loss-cut-below-floor, and a missing time observation cannot authorize a seal.
+-- R87 X.28 Z3 moves the time and undo proof to the recorded floor before the loss procedure.
+-- The candidate cut is the minimum of the recovered bound and the predecessors of the unsettled Xacts of the loss.
+-- A candidate below the fixed floor, or a joined restore time below its time, refuses loss-cut-below-floor.
+-- The loss preflight needs no time observation from the lost owner.
 -- MOVED (holder-lost-mid-hold): the existing cut and post-snap refusal use the same unsettled bound extraction.
 
 -- R87 X.28 Z3. The next placed floor is prepared from the batch coordinates of all retained owner views, including merged givers.

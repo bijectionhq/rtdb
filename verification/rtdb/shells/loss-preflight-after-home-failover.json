@@ -1,0 +1,17 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/loss/xacts.rs"
+      ],
+      "require": {
+        "The preflight checks both lost holders and every unsettled Xact of a lost coordinator": "lost\\.contains\\(&holder\\) \\|\\| lost\\.contains\\(&hold\\.coordinator\\)[\\s\\S]*?lost\\.contains\\(&coordinator\\)\\.then_some\\(v\\)[\\s\\S]*?held\\.chain\\(unfinished\\)\\.min\\(\\)",
+        "The preflight checks the earliest recoverable or unsettled cut": "let candidate = cut_before_unsettled\\(lost, held, unsettled\\)\\?\\s*\\.map_or\\(recovery_bound, \\|cut\\| recovery_bound\\.min\\(cut\\)\\);",
+        "The fixed floor bounds both the candidate version and any joined restore time": "if candidate < Version\\(floor\\.position\\) \\|\\| joined_time\\.is_some_and\\(\\|time\\| time < floor\\.time\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::LOSS_CUT_BELOW_FLOOR,"
+      },
+      "forbid": {
+        "The preflight needs no local or remote candidate time observation": "\\btime_at\\b"
+      }
+    }
+  ]
+}

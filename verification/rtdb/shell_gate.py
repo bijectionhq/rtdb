@@ -27396,23 +27396,22 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
-    def test_r87_loss_floor_preflight_checks_the_worst_case_tie(self):
-        shell = "loss-floor-tie-preflight"
+    def test_r87_loss_preflight_compares_the_fixed_floor_without_reading_candidate_time(self):
+        shell = "loss-preflight-after-home-failover"
         for law, original, mutants in (
-            ("The preflight checks the earliest recoverable, unsettled or joined cut",
-             ".chain(joined_at)", (".chain(None)",)),
+            ("The preflight checks the earliest recoverable or unsettled cut",
+             "let candidate = cut_before_unsettled(lost, held, unsettled)?\n        .map_or(recovery_bound, |cut| recovery_bound.min(cut));",
+             ("let candidate = recovery_bound;",
+              "let candidate = cut_before_unsettled(lost, held, unsettled)?\n        .map_or(recovery_bound, |cut| recovery_bound.max(cut));")),
             ("The preflight checks both lost holders and every unsettled Xact of a lost coordinator",
              "lost.contains(&holder) || lost.contains(&hold.coordinator)",
              ("lost.contains(&holder)", "lost.contains(&hold.coordinator)")),
             ("The preflight checks both lost holders and every unsettled Xact of a lost coordinator",
              "held.chain(unfinished).min()", ("held.min()",)),
-            ("An unavailable time cannot certify the tie and equality with the raised floor refuses",
-             "if candidate <= Version(floor.position)", ("if candidate < Version(floor.position)",)),
-            ("An unavailable time cannot certify the tie and equality with the raised floor refuses",
-             "time_at(candidate).await?.ok_or_else(|| Anomaly::from_code(rtdb_log::errors::LOG_UNAVAILABLE,",
-             ("Some(Timestamp::MAX).ok_or_else(|| Anomaly::from_code(rtdb_log::errors::LOG_UNAVAILABLE,",)),
-            ("An unavailable time cannot certify the tie and equality with the raised floor refuses",
-             "if time <= floor.time", ("if time < floor.time",)),
+            ("The fixed floor bounds both the candidate version and any joined restore time",
+             "candidate < Version(floor.position) || joined_time.is_some_and(|time| time < floor.time)",
+             ("candidate <= Version(floor.position) || joined_time.is_some_and(|time| time < floor.time)",
+              "candidate < Version(floor.position)", "joined_time.is_some_and(|time| time < floor.time)")),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
