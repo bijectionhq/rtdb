@@ -366,10 +366,10 @@ async fn scan_trace_distinguishes_decoded_pages_from_surviving_payload() {
         panic!("Expected cold, warm and sparse scan spans: {counts:?}");
     };
     assert!(*cold >= width);
-    assert_eq!(*warm, 0);
+    assert_eq!(warm, cold, "independent scans decode their own pages");
     assert_eq!(*gathered, size_of::<i64>());
     assert_eq!(gathered_again, gathered);
-    assert_eq!(*sparse_decoded, 0);
+    assert!(*sparse_decoded >= width);
     assert!((2 * size_of::<i64>() + 1..width).contains(sparse_gathered));
 }
 

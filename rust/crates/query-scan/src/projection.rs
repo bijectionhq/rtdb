@@ -7,7 +7,7 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_format::event::PutText;
 use rtdb_fold_persisted::live::IndexBatch;
 use rtdb_plan::Field;
-use rtdb_columnar::{Column, ColumnBatch, StoredVector, gather_cells, times};
+use rtdb_columnar::{Column, ColumnBatch, SelectedColumn, StoredVector, gather_cells, times};
 use rtdb_fold_core::temporal::ResolvedRow;
 use rtdb_format::SystemColumn;
 use rtdb_value::{time::EventPosition, error::{Anomaly, Result}, logical::LogicalType, timestamp::Timestamp};
@@ -113,6 +113,14 @@ fn stored(sources: &[Source], cells: &Arc<Vec<(usize, usize)>>, name: &str) -> R
         Some((Arc::clone(source.put.column(index)), Arc::clone(&fields[index]), source.batch.put_field_type(index).cloned(),
             Some(Arc::clone(source.batch.arrow_reservation()))))
     }).collect();
+    // A contiguous slice retains the source allocation. Keep its original
+    // reservation attached even when the query runs under a smaller budget.
+    if let [Some((_, _, _, Some(_)))] = children.as_slice()
+        && let Some(&(0, start)) = cells.first()
+        && cells.iter().copied().eq((start..).take(cells.len()).map(|row| (0, row)))
+    {
+        return Ok(Column::Selected(SelectedColumn::new(children, Arc::clone(cells))));
+    }
     gather_cells(children, cells, name)
 }
 
