@@ -220,6 +220,7 @@ impl Runner for Adapter {
                 cursor_pin_id: None,
                 through: None,
                 pin_id: None,
+                reuse_certificates: false,
             })),
         })
         .await?;

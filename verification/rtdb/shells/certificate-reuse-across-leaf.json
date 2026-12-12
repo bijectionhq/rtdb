@@ -15,6 +15,14 @@
       "require": {
         "R105 cached evidence is expanded before applying the shared verifier to the new selection and cut": "core::verify_and_remember_page\\(certificate,\\s+page_digest\\(wire\\),\\s+database,\\s+v,\\s+selection,\\s+kind,\\s+state\\)"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/protocol/verbs.rs"
+      ],
+      "require": {
+        "R105 stream delivery resets certificate evidence when a placement or tenancy boundary lands": "if\\s+page\\.placement_boundary\\s+\\|\\|\\s+page\\.tenancy_boundary\\s+\\{\\s+pages\\.at_boundary\\(\\);\\s+return\\s+Ok\\(\\(\\)\\);"
+      }
     }
   ]
 }

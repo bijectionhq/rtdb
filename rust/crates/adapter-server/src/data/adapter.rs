@@ -639,7 +639,17 @@ impl ReadCall {
             let state = head.shard_placement().mark_fold_state();
             next_feed_boundary(state.trail().values(), request.after, state.placed_from(), selection)
         });
-        let cap = boundary.map(|at| if request.after.checked_add(1) == Some(at) { at } else { at - 1 });
+        let proof_boundary = if request.open.reuse_certificates {
+            evidence_head.as_ref().and_then(|head| {
+                let state = head.shard_placement().mark_fold_state();
+                state.trail().values().find(|leaf| leaf.version > request.after && leaf.version >= state.placed_from())
+                    .map(|leaf| leaf.version)
+            })
+        } else {
+            None
+        };
+        let cap = boundary.into_iter().chain(proof_boundary).min()
+            .map(|at| if request.after.checked_add(1) == Some(at) { at } else { at - 1 });
         let cap = cap.into_iter().chain(request.open.through).min();
         let polled = if request.interests.tables().next().is_none() && request.interests.keyed().next().is_none() {
             use rtdb_database::feeds::AdapterChanges;

@@ -532,6 +532,7 @@ pub fn change_feed<P: ChangeFeedPort>(
         let mut witness_expiry = None;
         let mut witness_position = position;
         let mut pending_invalidations = BTreeMap::<InterestId, proto::WitnessInvalidated>::new();
+        let mut certificate_pages = rtdb_adapter_api::evidence::certificate::PageCertificates::default();
         let mut awaiting_certificate = false;
         loop {
             let reading = !interests.is_empty();
@@ -682,12 +683,15 @@ pub fn change_feed<P: ChangeFeedPort>(
                             Err(internal_status("the change feed's port lapsed no live interest", RefusalEffect::NotApplied))?;
                         }
                     }
-                    Ok(FeedPage::Read(RowChangeResponse::Page(page), advances)) => {
+                    Ok(FeedPage::Read(RowChangeResponse::Page(mut page), advances)) => {
                         data::change_page(&page, &open, position, after_event.as_ref(), &interests)?;
                         awaiting_certificate = false;
                         let through = page.through.as_ref().map_or(position, |cut| cut.position);
                         owed = through > position || page.through_event != after_event;
                         if owed {
+                            if open.reuse_certificates {
+                                reduce_feed_certificate(&mut page, &mut certificate_pages)?;
+                            }
                             position = through;
                             after_event = page.through_event.clone();
                             yield reply(Reply::Page(page));
@@ -1189,6 +1193,28 @@ pub async fn pool_envelope(
         Err(reason) => Outcome::Refusal(proto::Refusal::for_verb(Verb::PoolEnvelope, reason, true)),
     };
     Ok(proto::PoolEnvelopeReply { outcome: Some(outcome) })
+}
+
+fn reduce_feed_certificate(
+    page: &mut proto::RowChangePage, pages: &mut rtdb_adapter_api::evidence::certificate::PageCertificates,
+) -> Result<(), Status> {
+    if page.placement_boundary || page.tenancy_boundary {
+        pages.at_boundary();
+        return Ok(());
+    }
+    let evidence = match &mut page.certificate {
+        Some(certificate) => Some(certificate),
+        None => page.owner_complete_through.as_mut().and_then(|owner| owner.certificate.as_mut()),
+    };
+    if let Some(certificate) = evidence {
+        pages.reduce_feed(certificate, page.after).map_err(|error| {
+            tracing::debug!(%error, "could not reduce a delivered change certificate");
+            internal_status("invalid delivered change certificate", RefusalEffect::NotApplied)
+        })?;
+    } else {
+        pages.at_boundary();
+    }
+    Ok(())
 }
 
 /// One pool's route changes after an exclusive pool-local cursor (`rtdb.cell.v1` `RouteChanges`, wave 46 R14).

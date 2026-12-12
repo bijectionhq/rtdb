@@ -29,7 +29,7 @@
         "rust/crates/fold-persisted/src/history/shard_placement/mark_fold.rs"
       ],
       "require": {
-        "the retained trail proof opens the same tiling, tables, and owner rows as the durable trail (R79 §3.1, CR6)": "placement: tree_of\\(&opening\\.placement\\), tables: self\\.mark_fold\\.table_root, owners: self\\.owner_index\\(\\)\\.tree\\.tree_root\\(\\)[\\s\\S]*?Arc::make_mut\\(&mut self\\.mark_fold\\.openings\\)\\.insert\\(index, Arc::new\\(opening\\)\\);"
+        "the retained trail proof opens the same tiling, tables, and owner rows as the durable trail (R79 §3.1, CR6)": "placement: opening\\.placement_tree\\.tree_root\\(\\), tables: self\\.mark_fold\\.table_root,\\s*owners: opening\\.owners\\.tree\\.tree_root\\(\\)[\\s\\S]*?Arc::make_mut\\(&mut self\\.mark_fold\\.openings\\)\\.insert\\(index, Arc::new\\(opening\\)\\);"
       }
     },
     {
@@ -37,7 +37,7 @@
         "rust/crates/adapter-server/src/data/adapter.rs"
       ],
       "require": {
-        "a placed feed caps each page before the next trail leaf or serves that leaf on a single-version boundary page (R79 §3.3)": "let cap = boundary.map\\(\\|at\\| if request.after.checked_add\\(1\\) == Some\\(at\\) \\{ at \\} else \\{ at - 1 \\}\\);[\\s\\S]*?through: cap,[\\s\\S]*?ReadKind::FeedBoundary \\{ after: request.after \\}[\\s\\S]*?page.certificate = Some\\(rtdb_adapter_api::evidence::certificate::encode",
+        "a placed feed caps each page before the next trail leaf or serves that leaf on a single-version boundary page (R79 §3.3)": "let cap = boundary\\.into_iter\\(\\)\\.chain\\(proof_boundary\\)\\.min\\(\\)\\s*\\.map\\(\\|at\\| if request.after.checked_add\\(1\\) == Some\\(at\\) \\{ at \\} else \\{ at - 1 \\}\\);[\\s\\S]*?through: cap,[\\s\\S]*?ReadKind::FeedBoundary \\{ after: request.after \\}[\\s\\S]*?page.certificate = Some\\(rtdb_adapter_api::evidence::certificate::encode",
         "R112 SF1 skips a leaf that misses the very selection certified by the page": "next_feed_boundary\\(state\\.trail\\(\\)\\.values\\(\\), request\\.after, state\\.placed_from\\(\\), selection\\)[\\s\\S]*?adapter_certificate\\(through\\.position, selection, &kind,[\\s\\S]*?\\.find\\(\\|leaf\\| rtdb_history::certificate::affects_selection\\(leaf, &selection\\.windows\\)\\)"
       }
     },

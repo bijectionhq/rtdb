@@ -1010,6 +1010,9 @@ entity OwnerCensusAppend {
 -- The first window starts at the requested lower cell, and every following window starts where its predecessor ended.
 -- A page can reuse a verified predecessor from the same database only under the same indexed trail leaf.
 -- Recheck completeness under the current page cut for every reconstructed owner proof.
+-- Live change feeds opt in to reused evidence when they open.
+-- An opted-in page stops at a trail leaf, and an explicit placement or tenancy boundary clears the reusable predecessor.
+-- Only a delivered page changes the stream's preceding certificate.
 
 
 -- R87 §2.13-C HC3′: under the sequencer lock, the Mark captures w and records the maximum of the line time and keeper-witnessed lower bound.

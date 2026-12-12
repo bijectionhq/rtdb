@@ -70,23 +70,38 @@ fn take_present(bytes: &mut &[u8]) -> Option<bool> {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TrailOpening {
     pub placement: Vec<PlacementLeaf>,
+    placement_tree: MerkleTree,
     pub tables: Vec<TableLeaf>,
-    pub owners: Vec<OwnerRow>,
+    owners: OwnerRows,
 }
 
 impl TrailOpening {
+    fn new(placement: Vec<PlacementLeaf>, tables: Vec<TableLeaf>, owners: OwnerRows) -> Self {
+        let placement_tree = MerkleTree::of(&placement.iter().map(FoldLeaf::leaf).collect::<Vec<_>>());
+        Self { placement, placement_tree, tables, owners }
+    }
+
+    pub fn prove_placement(&self, first: usize, count: usize) -> Option<RangeProof> {
+        self.placement_tree.prove(first as u64, count as u64)
+    }
+
+    pub fn owner(&self, shard: u32) -> Option<(OwnerRow, RangeProof)> { self.owners.open(shard) }
+
+    pub fn owners(&self) -> impl ExactSizeIterator<Item = &OwnerRow> { self.owners.rows.iter() }
+
     fn put(&self, bytes: &mut Vec<u8>) {
         put_list(bytes, self.placement.iter(), put_leaf);
         put_list(bytes, self.tables.iter(), put_leaf);
-        put_list(bytes, self.owners.iter(), put_leaf);
+        put_list(bytes, self.owners(), put_leaf);
     }
 
     fn take(bytes: &mut &[u8]) -> Option<Self> {
-        Some(Self { placement: take_list(bytes)?, tables: take_list(bytes)?, owners: take_list(bytes)? })
+        Some(Self::new(take_list(bytes)?, take_list(bytes)?, OwnerRows::of(take_list(bytes)?)))
     }
 
     fn matches(&self, leaf: &TrailLeaf) -> bool {
-        tree_of(&self.placement) == leaf.placement && tree_of(&self.tables) == leaf.tables && tree_of(&self.owners) == leaf.owners
+        self.placement_tree.tree_root() == leaf.placement && tree_of(&self.tables) == leaf.tables
+            && self.owners.tree.tree_root() == leaf.owners
     }
 }
 
@@ -103,10 +118,7 @@ pub struct MarkOpening {
 impl MarkOpening {
     pub fn owners(&self) -> impl ExactSizeIterator<Item = &OwnerRow> { self.owners.rows.iter() }
 
-    pub fn owner(&self, shard: u32) -> Option<(OwnerRow, RangeProof)> {
-        let index = *self.owners.positions.get(&shard)?;
-        Some((self.owners.rows[index], self.owners.tree.prove(index as u64, 1)?))
-    }
+    pub fn owner(&self, shard: u32) -> Option<(OwnerRow, RangeProof)> { self.owners.open(shard) }
 
     fn put(&self, bytes: &mut Vec<u8>) {
         put_leaf_bytes(bytes, &self.fold.encode());
@@ -144,6 +156,11 @@ impl OwnerRows {
         let positions = rows.iter().enumerate().map(|(index, row)| (row.shard, index)).collect();
         let tree = MerkleTree::of(&rows.iter().map(FoldLeaf::leaf).collect::<Vec<_>>());
         Self { positions, rows: rows.into_iter().collect(), tree }
+    }
+
+    fn open(&self, shard: u32) -> Option<(OwnerRow, RangeProof)> {
+        let index = *self.positions.get(&shard)?;
+        Some((self.rows[index], self.tree.prove(index as u64, 1)?))
     }
 
     fn set_grant(&mut self, shard: u32, last_grant: u64) {
@@ -529,10 +546,10 @@ impl ShardPlacement {
     }
 
     fn push_trail_with_tenancy(&mut self, kind: TrailKind, at: u64, tenancy: Option<TreeRoot>) {
-        let opening = TrailOpening { placement: self.placement_leaves(), tables: self.table_leaves(), owners: self.owner_rows() };
+        let opening = TrailOpening::new(self.placement_leaves(), self.table_leaves(), self.owner_index().clone());
         let leaf = TrailLeaf {
-            version: at, kind, placement: tree_of(&opening.placement), tables: self.mark_fold.table_root, owners: self.owner_index().tree.tree_root(),
-            tenancy,
+            version: at, kind, placement: opening.placement_tree.tree_root(), tables: self.mark_fold.table_root,
+            owners: opening.owners.tree.tree_root(), tenancy,
         };
         let index = self.mark_fold.trail_hashes.len() as u64;
         let hash = leaf.leaf();

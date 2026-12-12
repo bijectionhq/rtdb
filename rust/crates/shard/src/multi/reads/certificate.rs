@@ -37,9 +37,9 @@ fn proof<L: FoldLeaf>(rows: &[L], first: usize, n: usize) -> Option<RangeProof> 
     RangeProof::prove(&rows.iter().map(FoldLeaf::leaf).collect::<Vec<_>>(), first as u64, n as u64)
 }
 
-fn row(rows: &[OwnerRow], shard: u32) -> Option<ProvenRow> {
-    let index = rows.binary_search_by_key(&shard, |row| row.shard).ok()?;
-    Some(ProvenRow { row: rows[index], proof: proof(rows, index, 1)? })
+fn row(opening: &TrailOpening, shard: u32) -> Option<ProvenRow> {
+    let (row, proof) = opening.owner(shard)?;
+    Some(ProvenRow { row, proof })
 }
 
 fn judge_row(judge: &MarkOpening, shard: u32) -> Option<ProvenRow> {
@@ -84,19 +84,20 @@ fn selection_at(opening: &TrailOpening, selection: &Selection, kind: &ReadKind) 
     if !placed {
         return Some((classes, None, owners));
     }
-    let mut covered = opening.placement.iter().enumerate().filter(|(_, leaf)| {
-        let span = CellRange { start: leaf.start, end: leaf.end };
-        selection.windows.iter().any(|window| span.intersect(window).is_some())
-    });
-    let (first, first_leaf) = covered.next()?;
-    owners.insert(first_leaf.shard);
-    let mut last = first;
-    for (index, leaf) in covered {
-        owners.insert(leaf.shard);
-        last = index;
+    let mut first = opening.placement.len();
+    let mut end = 0;
+    for window in &selection.windows {
+        let start = opening.placement.partition_point(|leaf| leaf.end_wide() <= u128::from(window.start));
+        let stop = opening.placement.partition_point(|leaf| u128::from(leaf.start) < window.end_wide());
+        let run = opening.placement.get(start..stop)?;
+        if !run.is_empty() {
+            first = first.min(start);
+            end = end.max(stop);
+            owners.extend(run.iter().map(|leaf| leaf.shard));
+        }
     }
-    let run = opening.placement[first..=last].to_vec();
-    let placement = PlacementProof { proof: proof(&opening.placement, first, run.len())?, leaves: run };
+    let run = opening.placement.get(first..end)?;
+    let placement = PlacementProof { proof: opening.prove_placement(first, run.len())?, leaves: run.to_vec() };
     Some((classes, Some(placement), owners))
 }
 
@@ -123,7 +124,7 @@ fn owner_opening(
     if shard.get() != current.shard { return None; }
     let row_at_u = if current.database == [0; 16] || opened.version < current.epoch_from {
         let (at, trail) = trail_at(state, judge, Version(opened.version), None)?;
-        Some(RowAtU { trail, row: row(&at.owners, shard.get())? })
+        Some(RowAtU { trail, row: row(at, shard.get())? })
     } else {
         None
     };
@@ -150,6 +151,18 @@ impl crate::ShardReads {
         build(logs, database, placement.unwrap_or(&self.placement), home.as_ref(),
             version, selection, kind, incarnation_lsn).await
     }
+
+    /// Proves the completed cell window of a strict scan at the scan's pinned cut.
+    pub async fn authenticated_scan_page(
+        &self, database: Uuid, version: Version, requested: &Selection, completed: CellRange,
+        covered_from: u64, incarnation_lsn: u64,
+    ) -> Result<Certificate> {
+        let selection = certificate::scan_page_selection(requested, completed, covered_from)
+            .map_err(certificate::Invalid::anomaly)?;
+        let kind = ReadKind::ScanPage { covered_from };
+        self.authenticated_cut(database, version, &selection, &kind, incarnation_lsn).await
+    }
+
 }
 
 impl crate::ShardReads {
@@ -165,7 +178,7 @@ impl crate::ShardReads {
         let size = usize::try_from(fold.trail.size()).map_err(|_| missing())?;
         let (&first, _) = state.trail().iter().next().ok_or_else(missing)?;
         let leaves: Vec<_> = state.trail().range(first..size as u64).map(|(_, step)| *step).collect();
-        let historical = (first..size as u64).map(|index| state.trail_opening(index).map(|step| step.owners.clone()))
+        let historical = (first..size as u64).map(|index| state.trail_opening(index).map(|step| step.owners().copied().collect()))
             .collect::<Option<Vec<_>>>().ok_or_else(missing)?;
         let proof = RangeProof::prove(state.trail_hashes().get(..size).ok_or_else(missing)?, first, leaves.len() as u64)
             .ok_or_else(missing)?;
@@ -189,7 +202,7 @@ impl crate::ShardReads {
         };
         let state = self.placement.mark_fold_state();
         let (&index, _) = state.trail().iter().rfind(|(_, step)| step.version <= at).ok_or_else(unavailable)?;
-        let rows = &state.trail_opening(index).ok_or_else(unavailable)?.owners;
+        let rows = state.trail_opening(index).ok_or_else(unavailable)?.owners();
         let mut fault = None;
         for row in rows {
             if receipt.xact_opening.as_ref().is_some_and(|opening| opening.coordinator != row.shard) { continue; }
@@ -282,7 +295,7 @@ impl crate::LogShardDatabases {
             let proof = build(self, database, placement, Some(home), limit, selection, &kind, incarnation).await?;
             return Ok(ArchiveOwnerCut::Boundary(proof));
         }
-        let at_v = row(&opening.owners, owner.0).ok_or_else(missing)?;
+        let at_v = row(opening, owner.0).ok_or_else(missing)?;
         let at_j = judge_row(judge, owner.0).ok_or_else(missing)?;
         let owner_database = if owner == ShardId::HOME { database } else { Uuid::from_bytes(at_v.row.database) };
         let newest = self.latest_owner_certificate_frame(owner_database, owner, top, None, &[]).await?.ok_or_else(missing)?;
@@ -463,7 +476,7 @@ pub(crate) async fn build(
         .collect();
     let mut owners = Vec::new();
     for shard in selected {
-        let at_v = row(&opening.owners, shard).ok_or_else(missing)?;
+        let at_v = row(opening, shard).ok_or_else(missing)?;
         let at_j = judge_row(judge, shard).ok_or_else(missing)?;
         let owed = Version(at_j.row.last_grant.min(version.0));
         let owner_db = if shard == 0 { database } else { Uuid::from_bytes(at_v.row.database) };
@@ -585,6 +598,25 @@ mod tests {
             };
             Ok(frame.filter(|frame| (from.0..=through.0).contains(&frame.open().unwrap().version)).cloned())
         }
+    }
+
+    #[test]
+    fn scoped_scan_opens_only_the_placement_leaves_its_page_meets() {
+        let spans = (1_u64..=40).map(|index| PlaceRange::of_cells(index * 20, u128::from(index * 20 + 10))).collect();
+        let placement = ShardPlacement::default().fold_record(&ShardRecord::Place {
+            places: spans, shard: GIVER_SHARD, epoch: 1, seat: None,
+        }, 10).unwrap().with_placed_tables(BTreeSet::from([7]), 11);
+        let state = placement.mark_fold_state();
+        let (&index, leaf) = state.trail().last_key_value().unwrap();
+        let opening = state.trail_opening(index).unwrap();
+        let window = CellRange { start: 406, end: Some(409) };
+        let scoped = Selection { tables: vec![7], windows: vec![window] };
+        let (_, proof, owners) = selection_at(opening, &scoped, &ReadKind::ScanPage { covered_from: 406 }).unwrap();
+        let proof = proof.unwrap();
+        assert_eq!(proof.leaves.len(), 1);
+        assert_eq!(owners, BTreeSet::from([0, GIVER_SHARD.0]));
+        assert!(leaf.placement.size > 40);
+        assert!(proof.proof.verifies(&[proof.leaves[0].leaf()], &leaf.placement));
     }
 
     #[test]

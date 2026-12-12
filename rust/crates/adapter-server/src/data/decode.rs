@@ -411,6 +411,7 @@ pub struct DecodedChangesOpen {
     pub(crate) cursor_pin_id: Option<u64>,
     pub(crate) through: Option<u64>,
     pub(crate) pin_id: Option<u64>,
+    pub(crate) reuse_certificates: bool,
 }
 
 impl TryFrom<&proto::ChangesOpen> for DecodedChangesOpen {
@@ -425,6 +426,7 @@ impl TryFrom<&proto::ChangesOpen> for DecodedChangesOpen {
         require(open.through.is_none_or(|through| open.after < through), "a bounded change feed ends after its opening cursor")?;
         require(open.pin_id.is_none() || open.cursor_pin_id.is_none(), "a change feed binds at most one pin")?;
         let evidence = open.require_seal_evidence || open.through.is_some();
+        require(!open.reuse_certificates || evidence, "certificate reuse requires seal evidence")?;
         let seal = open.seal_evidence();
         require(seal == proto::SealKind::Covering || evidence,
             "an exact adapter seal is asked for with the seal evidence")?;
@@ -440,6 +442,7 @@ impl TryFrom<&proto::ChangesOpen> for DecodedChangesOpen {
             cursor_pin_id: open.cursor_pin_id,
             through: open.through,
             pin_id: open.pin_id,
+            reuse_certificates: open.reuse_certificates,
         })
     }
 }
@@ -886,6 +889,7 @@ mod tests {
             cursor_pin_id: Some(0),
             through: None,
             pin_id: None,
+            reuse_certificates: true,
             require_seal_evidence: true,
             seal_evidence: proto::SealKind::Exact.into(),
         };
@@ -897,6 +901,7 @@ mod tests {
         assert_eq!(admitted.event_limits, Some(ChangeLimits { groups: 0, events: 9, bytes: 4096 }));
         assert_eq!(admitted.cursor_pin_id, Some(0));
         assert_eq!(admitted.seal, Some(proto::SealKind::Exact));
+        assert!(admitted.reuse_certificates);
 
         open.after = 0;
         assert!(DecodedChangesOpen::try_from(&open).is_err());

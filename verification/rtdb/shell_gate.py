@@ -498,6 +498,17 @@ OWNER_CODES = (
 
 
 class ShellTests(unittest.TestCase):
+    def test_r105_scan_and_feed_prover_mutants(self):
+        for shell, law, original, mutant in (
+            ('scan-page-window-proof', 'R105 the prover opens only the leaves between the completed window boundaries',
+             'let placement = PlacementProof { proof: opening.prove_placement(first, run.len())?, leaves: run.to_vec() };',
+             'let placement = PlacementProof { proof: opening.prove_placement(0, opening.placement.len())?, leaves: opening.placement.clone() };'),
+            ('certificate-reuse-across-leaf', 'R105 stream delivery resets certificate evidence when a placement or tenancy boundary lands',
+             'if page.placement_boundary || page.tenancy_boundary {\n        pages.at_boundary();\n        return Ok(());',
+             'if page.placement_boundary || page.tenancy_boundary {\n        return Ok(());'),
+        ):
+            self.check_rejected_replacements(shell, law, original, (mutant,))
+
     def test_r105_scan_and_reuse_mutants(self):
         for shell, law, original, mutant in (
             ('scan-page-window-proof', 'R105 every scan proof starts at the covered boundary and stays within the requested cells',

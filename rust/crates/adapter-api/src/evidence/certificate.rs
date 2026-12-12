@@ -654,6 +654,18 @@ impl PageCertificates {
     ) -> Result<proto::CutCertificate> {
         let mut wire = encode(&certificate)?;
         wire.scan_window = window.map(|window| proto::CellWindow { start: window.start, end: window.end });
+        self.reduce(&mut wire, certificate, window, after);
+        Ok(wire)
+    }
+
+    /// Shortens an already verified full feed certificate at the delivery point.
+    pub fn reduce_feed(&mut self, wire: &mut proto::CutCertificate, after: u64) -> Result<()> {
+        let certificate = decode(wire)?;
+        self.reduce(wire, certificate, None, Some(after));
+        Ok(())
+    }
+
+    fn reduce(&mut self, wire: &mut proto::CutCertificate, certificate: Certificate, window: Option<CellRange>, after: Option<u64>) {
         if let Some((digest, prior)) = &self.prior
             && (after == Some(prior.version) || window.is_some() && certificate.version == prior.version)
             && prior.same_page_leaf(certificate.version)
@@ -666,7 +678,8 @@ impl PageCertificates {
             wire.tables = None;
             let mut rows = Vec::new();
             let mut frames = Vec::new();
-            for (owner, (row, frame)) in certificate.owners.iter().zip(wire.rows.into_iter().zip(wire.owners)) {
+            let evidence = std::mem::take(&mut wire.rows).into_iter().zip(std::mem::take(&mut wire.owners));
+            for (owner, (row, frame)) in certificate.owners.iter().zip(evidence) {
                 let previous = prior.owners.binary_search_by_key(&frame.shard, |held| held.at_v.row.shard);
                 if previous.is_ok_and(|index| &prior.owners[index] == owner) {
                     wire.reused_owners.push(frame.shard);
@@ -678,8 +691,7 @@ impl PageCertificates {
             wire.rows = rows;
             wire.owners = frames;
         }
-        self.prior = Some((page_digest(&wire), certificate));
-        Ok(wire)
+        self.prior = Some((page_digest(wire), certificate));
     }
 
     pub fn at_boundary(&mut self) { self.prior = None; }

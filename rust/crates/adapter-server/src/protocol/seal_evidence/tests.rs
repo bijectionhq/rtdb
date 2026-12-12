@@ -625,6 +625,40 @@ fn restore_chain_from_head_refuses_first_entry_differing_from_last_restore() {
     );
 }
 
+#[test]
+fn a_delivered_feed_certificate_reuses_only_an_adjacent_verified_page() {
+    use rtdb_adapter_api::evidence::certificate::{PageCertificates, verify_wire};
+    use rtdb_history::certificate::{ClientState, ReadKind, Selection};
+    let database = [9; 16];
+    let certificate = |version| {
+        let mut wire = placed_cut_certificate(database, version, rtdb_history::mark_fold::Incarnation::default());
+        wire.rows.truncate(1);
+        wire.owners.truncate(1);
+        wire.placement = None;
+        wire
+    };
+    let mut pages = PageCertificates::default();
+    let selection = Selection::default();
+    let mut state = ClientState::default();
+    let mut first = certificate(35);
+    pages.reduce_feed(&mut first, 34).unwrap();
+    assert!(first.judge.is_some());
+    verify_wire(&first, database, 35, &selection, &ReadKind::Feed { after: 34 }, &mut state).unwrap();
+
+    let mut second = certificate(36);
+    pages.reduce_feed(&mut second, 35).unwrap();
+    assert!(second.judge.is_none() && second.reuse_of.is_some());
+    assert_eq!(second.reused_owners, [0]);
+    let kind = ReadKind::Feed { after: 35 };
+    assert!(verify_wire(&second, database, 36, &selection, &kind, &mut ClientState::default()).is_err());
+    verify_wire(&second, database, 36, &selection, &kind, &mut state).unwrap();
+
+    pages.at_boundary();
+    let mut boundary = certificate(37);
+    pages.reduce_feed(&mut boundary, 36).unwrap();
+    assert!(boundary.judge.is_some() && boundary.reuse_of.is_none());
+}
+
 /// A full-coverage Mark in a physical batch whose LSN differs from the certified version and judge version.
 pub(crate) fn placed_cut_certificate(
     database: [u8; 16], version: u64, incarnation: rtdb_history::mark_fold::Incarnation,

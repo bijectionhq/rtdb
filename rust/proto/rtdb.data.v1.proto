@@ -2644,6 +2644,8 @@ message ChangesOpen {
   optional uint64 through = 11;
   // A named PinFeed hold of the opener, already admitted through the selected history.
   optional uint64 pin_id = 12;
+  // Accept reuse of preceding placed certificates on this stream.
+  bool reuse_certificates = 13;
 }
 
 message ChangePageOptions {

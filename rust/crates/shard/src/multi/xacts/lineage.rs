@@ -31,7 +31,7 @@ pub(crate) fn coordinator_lineage(
         return Unknown;
     };
     let row_at = |index| fold.trail_opening(index)?
-        .owners.iter().find(|row| row.shard == coordinator.0);
+        .owners().find(|row| row.shard == coordinator.0);
     let Some(row) = row_at(start) else { return Unknown };
     let database = Uuid::from_bytes(row.database);
     if database.is_nil() || row.epoch != epoch || row.epoch_from > decision_at.0 {

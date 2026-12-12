@@ -3321,6 +3321,7 @@
    "rtdb.data.v1.ChangesOpen.limit_groups=3",
    "rtdb.data.v1.ChangesOpen.pin_id=12",
    "rtdb.data.v1.ChangesOpen.require_seal_evidence=4",
+   "rtdb.data.v1.ChangesOpen.reuse_certificates=13",
    "rtdb.data.v1.ChangesOpen.seal_evidence=5",
    "rtdb.data.v1.ChangesOpen.through=11",
    "rtdb.data.v1.ChangesReply.cursor_acknowledged=14",
