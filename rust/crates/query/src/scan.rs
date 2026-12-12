@@ -976,6 +976,32 @@ use rtdb_query_operators::expression_execution::OuterRows;
         request.snapshot.trie_catalog().trie(&request.scan.table.name.table, trie).expect("the fixture catalogues its trie")
     }
 
+    fn published_fixture_trie(key: &TrieKey, data_size: usize, first_object: u64) -> CatalogTrie {
+        use rtdb_fold_persisted::catalog::proto::publication;
+        use rtdb_value::object::PhysicalObjectName;
+
+        let producer: PhysicalObjectName = "~objects/00000000000040008000000000000001/00".parse().unwrap();
+        let object = |sequence, length| Some(publication::PhysicalObject {
+            name: Some(PhysicalObjectName { sequence, ..producer }.history_name().into()),
+            length,
+            ..Default::default()
+        });
+        CatalogTrie::published(&publication::File {
+            data: object(first_object, Some(data_size as u64)),
+            metadata: object(first_object + 1, None),
+            trie_key: Some(key.to_string()),
+            ..Default::default()
+        }).unwrap()
+    }
+
+    fn fixture_data_key(state: &PartitionState, table: &TableRef) -> ObjectKey {
+        let captured = state.value();
+        let snapshot = captured.snapshot();
+        let trie = fixture_l0(captured.live());
+        let slug = &snapshot.table_entry(table).unwrap().slug;
+        snapshot.trie_catalog().trie(table, &trie).unwrap().data_key(slug).unwrap()
+    }
+
     async fn persisted_page_fixture() -> (PartitionState, TableRef, Vec<StoredEvent>, Arc<UnitStore>, usize) {
         persisted_pages(false).await
     }
@@ -1068,7 +1094,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         let captured = state.value();
         let snapshot = captured.snapshot();
         let slug = snapshot.table_entry(&table).unwrap().slug.clone();
-        let trie = CatalogTrie::notification(fixture_l0(captured.live()), 0, None).unwrap();
+        let trie = published_fixture_trie(&fixture_l0(captured.live()), 0, 16);
         let key = trie.data_key(&slug).unwrap();
         for (index, event) in events.iter_mut().enumerate() {
             let StoredOperation::Put(document) = &mut event.operation else { panic!("Expected a put") };
@@ -1152,14 +1178,16 @@ use rtdb_query_operators::expression_execution::OuterRows;
         assert_eq!(probe.used_bytes(), 0);
 
         let store = Arc::clone(units.writer());
-        let mut addition = CatalogTrie::notification(trie.clone(), data.len() as i64, Some(statistics)).unwrap();
+        let mut addition = published_fixture_trie(&trie, data.len(), 16);
+        addition.metadata = Some(statistics);
         if publish_directory {
             addition.metadata_file_size = Some(meta.len() as u64);
             addition.run_index = run_index;
         }
         let nascent = CatalogTrie::notification("l01-r20200101-b00".parse().unwrap(), 0, None).unwrap();
-        rtdb_unit_store::memory::put(&store, &ObjectKey::new(table_entry.slug.metadata_key(&trie)).unwrap(), &ARROW_FILE, meta.into()).await.unwrap();
-        rtdb_unit_store::memory::put(&store, &ObjectKey::new(table_entry.slug.data_key(&trie)).unwrap(), &ARROW_FILE, data.into()).await.unwrap();
+        let metadata_paging: &dyn rtdb_seal::layout::Paging = if publish_directory { &rtdb_seal::layout::FIXED } else { &ARROW_FILE };
+        rtdb_unit_store::memory::put(&store, &addition.metadata_key(&table_entry.slug).unwrap(), metadata_paging, meta.into()).await.unwrap();
+        rtdb_unit_store::memory::put(&store, &addition.data_key(&table_entry.slug).unwrap(), &ARROW_FILE, data.into()).await.unwrap();
         state.add_tries(&BTreeMap::from([(table.clone(), vec![addition, nascent])]), Timestamp(200)).unwrap();
         (state, table, events, store, metadata_charge)
     }
@@ -1188,10 +1216,11 @@ use rtdb_query_operators::expression_execution::OuterRows;
         let memory = MemoryBudget::new(1 << 20);
         let file = rtdb_format::ipc::inspect_file(&mut Cursor::new(data.as_slice())).unwrap();
         assert!(file.page_decoding_bounds[0] > memory.limit_bytes());
-        let addition = CatalogTrie::notification(trie.clone(), data.len() as i64, Some(statistics)).unwrap();
+        let mut addition = published_fixture_trie(&trie, data.len(), 16);
+        addition.metadata = Some(statistics);
         let store = rtdb_unit_store::memory::writer();
-        rtdb_unit_store::memory::put(&store, &ObjectKey::new(table_entry.slug.metadata_key(&trie)).unwrap(), &ARROW_FILE, metadata.write().unwrap().into()).await.unwrap();
-        let key = ObjectKey::new(table_entry.slug.data_key(&trie)).unwrap();
+        rtdb_unit_store::memory::put(&store, &addition.metadata_key(&table_entry.slug).unwrap(), &ARROW_FILE, metadata.write().unwrap().into()).await.unwrap();
+        let key = addition.data_key(&table_entry.slug).unwrap();
         rtdb_unit_store::memory::put(&store, &key, &ARROW_FILE, data.into()).await.unwrap();
         let nascent = CatalogTrie::notification("l01-r20200101-b00".parse().unwrap(), 0, None).unwrap();
         state.add_tries(&BTreeMap::from([(table.clone(), vec![addition, nascent])]), Timestamp(200)).unwrap();
@@ -1251,8 +1280,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
     async fn a_cold_point_scan_returns_arrow_after_reading_the_selected_page() {
         let units = MemoryUnits::new();
         let (state, table, events, store, _) = persisted_pages_on(&units, false, false).await;
-        let data = store.list(None).await.unwrap().into_iter()
-            .find(|object| object.key.as_str().contains("/data/")).unwrap().key;
+        let data = fixture_data_key(&state, &table);
         let bytes = store.read_object(&data, ObjectRead::Whole).await.unwrap();
         let tail = bytes.len() - 10;
         let footer = tail - arrow_ipc::reader::read_footer_length(bytes[tail..].try_into().unwrap()).unwrap();
@@ -1279,8 +1307,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
     async fn published_page_directory_opens_cold_point_and_dense_scans_directly() {
         let units = MemoryUnits::new();
         let (state, table, events, inner, _) = persisted_pages_on(&units, false, true).await;
-        let data = inner.list(None).await.unwrap().into_iter()
-            .find(|object| object.key.as_str().contains("/data/")).unwrap().key;
+        let data = fixture_data_key(&state, &table);
         let bytes = inner.read_object(&data, ObjectRead::Whole).await.unwrap();
         let tail = bytes.len() - 10;
         let footer = tail - arrow_footer_length(&bytes[tail..]).unwrap();
@@ -1313,7 +1340,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         let snapshot = state.value().snapshot();
         let record = snapshot.trie_catalog().iter_tries(&table).find(|trie| trie.state == TrieState::Live).unwrap();
         let index = record.run_index.unwrap();
-        let key = ObjectKey::new(snapshot.table_entry(&table).unwrap().slug.metadata_key(&record.key)).unwrap();
+        let key = record.metadata_key(&snapshot.table_entry(&table).unwrap().slug).unwrap();
         let probe = Probe::new();
         let observed = Arc::new(units.reader(|blob| probe.decorate(blob)));
         let storage = Arc::new(BufferPool::new(Arc::clone(&observed), 8 << 20, rtdb_effects::system::monotonic()));
@@ -1347,8 +1374,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
         let units = MemoryUnits::new();
         let (state, table, events, inner, _) = persisted_pages_on(&units, false, true).await;
         let snapshot = state.value().snapshot();
-        let data = inner.list(None).await.unwrap().into_iter()
-            .find(|object| object.key.as_str().contains("/data/")).unwrap().key;
+        let data = fixture_data_key(&state, &table);
         let probe = Probe::new();
         let observed = Arc::new(units.reader(|blob| probe.decorate(blob)));
         let storage = Arc::new(BufferPool::new(observed, 8 << 20, rtdb_effects::system::monotonic()));
@@ -1370,8 +1396,7 @@ use rtdb_query_operators::expression_execution::OuterRows;
     async fn scan_read_ahead_coalesces_adjacent_tasks_and_delivers_verified_pages() {
         let units = MemoryUnits::new();
         let (state, table, _, inner, _) = persisted_pages_on(&units, false, true).await;
-        let key = inner.list(None).await.unwrap().into_iter()
-            .find(|object| object.key.as_str().contains("/data/")).unwrap().key;
+        let key = fixture_data_key(&state, &table);
         let base = absorbed_fixture_snapshot(&state);
         let mut overlay = TransactionBuffer::new(base,
             TransactionKey { tx_id: TxId(1), system_time: Timestamp(200) }, MemoryBudget::new(1 << 20)).unwrap();
@@ -1451,8 +1476,10 @@ use rtdb_query_operators::expression_execution::OuterRows;
         let value = state.value();
         let entry = value.table_catalog().entry(&table).unwrap();
         let trie = fixture_l0(value.live());
-        let key = ObjectKey::new(entry.slug.data_key(&trie)).unwrap();
-        let metadata_key = ObjectKey::new(entry.slug.metadata_key(&trie)).unwrap();
+        let fixture = value.snapshot();
+        let stored = fixture.trie_catalog().trie(&table, &trie).unwrap();
+        let key = stored.data_key(&entry.slug).unwrap();
+        let metadata_key = stored.metadata_key(&entry.slug).unwrap();
         let put_fields = value.live().tables()[&table].column_types().clone();
         let mut first = events[..2].to_vec();
         for event in &mut first { event.recency = Some(Timestamp(100)); }
@@ -1554,11 +1581,12 @@ use rtdb_query_operators::expression_execution::OuterRows;
         let mut builder = MetadataBuilder::new(false, false, rtdb_keys::memory::stats_seed());
         builder.write_leaf(&page).unwrap();
         let (metadata, summary) = builder.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS).unwrap();
-        let addition = CatalogTrie::notification(trie.clone(), data.len() as i64, Some(summary)).unwrap();
+        let mut addition = published_fixture_trie(&trie, data.len(), 16);
+        addition.metadata = Some(summary);
         let store = rtdb_unit_store::memory::writer();
-        let key = ObjectKey::new(entry.slug.data_key(&trie)).unwrap();
+        let key = addition.data_key(&entry.slug).unwrap();
         rtdb_unit_store::memory::put(&store, &key, &ARROW_FILE, data.into()).await.unwrap();
-        let metadata_key = ObjectKey::new(entry.slug.metadata_key(&trie)).unwrap();
+        let metadata_key = addition.metadata_key(&entry.slug).unwrap();
         rtdb_unit_store::memory::put(&store, &metadata_key, &ARROW_FILE, metadata.write().unwrap().into()).await.unwrap();
         state.add_tries(&BTreeMap::from([(table.clone(), vec![addition])]), Timestamp(200)).unwrap();
         let storage = Arc::new(BufferPool::new(store, 16 << 20, rtdb_effects::system::monotonic()));
@@ -1606,10 +1634,11 @@ use rtdb_query_operators::expression_execution::OuterRows;
         let mut builder = MetadataBuilder::new(false, false, rtdb_keys::memory::stats_seed());
         builder.write_leaf(&page).unwrap();
         let (metadata, summary) = builder.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS).unwrap();
-        let addition = CatalogTrie::notification(trie.clone(), data.len() as i64, Some(summary)).unwrap();
+        let mut addition = published_fixture_trie(&trie, data.len(), 16);
+        addition.metadata = Some(summary);
         let store = rtdb_unit_store::memory::writer();
-        rtdb_unit_store::memory::put(&store, &ObjectKey::new(entry.slug.data_key(&trie)).unwrap(), &ARROW_FILE, data.into()).await.unwrap();
-        rtdb_unit_store::memory::put(&store, &ObjectKey::new(entry.slug.metadata_key(&trie)).unwrap(), &ARROW_FILE, metadata.write().unwrap().into()).await.unwrap();
+        rtdb_unit_store::memory::put(&store, &addition.data_key(&entry.slug).unwrap(), &ARROW_FILE, data.into()).await.unwrap();
+        rtdb_unit_store::memory::put(&store, &addition.metadata_key(&entry.slug).unwrap(), &ARROW_FILE, metadata.write().unwrap().into()).await.unwrap();
         state.add_tries(&BTreeMap::from([(table.clone(), vec![addition])]), Timestamp(200)).unwrap();
         let storage = Arc::new(BufferPool::new(store, 16 << 20, rtdb_effects::system::monotonic()));
         let snapshot = state.snapshot();
@@ -1639,7 +1668,9 @@ use rtdb_query_operators::expression_execution::OuterRows;
         let value = state.value();
         let entry = value.table_catalog().entry(&table).unwrap();
         let trie = fixture_l0(value.live());
-        units.retire(&ObjectKey::new(entry.slug.data_key(&trie)).unwrap()).await.unwrap();
+        let fixture = value.snapshot();
+        let stored = fixture.trie_catalog().trie(&table, &trie).unwrap();
+        units.retire(&stored.data_key(&entry.slug).unwrap()).await.unwrap();
         let storage = Arc::new(BufferPool::new(store, 1 << 20, rtdb_effects::system::monotonic()));
         let snapshot = value.snapshot();
         let (scan, execution, memory) = descriptor_scan(snapshot.clone(), table, storage.clone());
@@ -1703,10 +1734,11 @@ use rtdb_query_operators::expression_execution::OuterRows;
         let expected = [tail as u64..bytes.len() as u64, footer as u64..tail as u64, decoder.page_metadata_range(0).unwrap()];
         let units = MemoryUnits::new();
         let inner = Arc::clone(units.writer());
-        let data = ObjectKey::new(entry.slug.data_key(&trie)).unwrap();
-        let addition = CatalogTrie::notification(trie.clone(), bytes.len() as i64, Some(statistics)).unwrap();
+        let mut addition = published_fixture_trie(&trie, bytes.len(), 16);
+        addition.metadata = Some(statistics);
+        let data = addition.data_key(&entry.slug).unwrap();
         rtdb_unit_store::memory::put(&inner, &data, &ARROW_FILE, bytes.into()).await.unwrap();
-        rtdb_unit_store::memory::put(&inner, &ObjectKey::new(entry.slug.metadata_key(&trie)).unwrap(), &ARROW_FILE, metadata.write().unwrap().into()).await.unwrap();
+        rtdb_unit_store::memory::put(&inner, &addition.metadata_key(&entry.slug).unwrap(), &ARROW_FILE, metadata.write().unwrap().into()).await.unwrap();
         state.add_tries(&BTreeMap::from([(table.clone(), vec![addition])]), Timestamp(200)).unwrap();
 
         let probe = Probe::new();

@@ -8,10 +8,8 @@ use std::{collections::BTreeMap, sync::Arc};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_format::{event::StoredOperation, batch::build_event_batch, ipc::write_file, metadata::MetadataBuilder};
 use rtdb_format::table_keys::TrieKey;
-use rtdb_fold_persisted::catalog::CatalogTrie;
 use rtdb_fold_persisted::live::TransactionBuffer;
 use rtdb_plan::{Expr, TemporalFilter};
-use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_unit_store::memory;
 use rtdb_value::{time::Interval, error::Result, ordered::StructFields, logical::TimeUnit, timestamp::Timestamp, position::{TransactionKey, TxId}, value::Value};
@@ -54,16 +52,17 @@ async fn recency_at_cut_keeps_the_compacted_historical_winner() -> Result<()> {
     let fields = head.live().tables()[&table].column_types();
     let store = memory::writer();
     let mut tries = Vec::new();
-    for (name, event) in [("l01-r19700102-b00", &historical), ("l01-rc-b00", &current)] {
+    for (sequence, name, event) in [(16, "l01-r19700102-b00", &historical), (18, "l01-rc-b00", &current)] {
         let trie: TrieKey = name.parse()?;
         let page = build_event_batch(std::slice::from_ref(event), Some(fields.clone()), None)?;
         let data = write_file(page.schema_ref(), std::slice::from_ref(&page))?;
         let mut builder = MetadataBuilder::new(false, false, rtdb_keys::memory::stats_seed());
         builder.write_leaf(&page)?;
         let (metadata, summary) = builder.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS)?;
-        memory::put(&store, &ObjectKey::new(slug.metadata_key(&trie))?, &ARROW_FILE, metadata.write()?.into()).await?;
-        let addition = CatalogTrie::notification(trie.clone(), data.len() as i64, Some(summary))?;
-        memory::put(&store, &ObjectKey::new(slug.data_key(&trie))?, &ARROW_FILE, data.into()).await?;
+        let mut addition = super::published_fixture_trie(&trie, data.len(), sequence);
+        addition.metadata = Some(summary);
+        memory::put(&store, &addition.metadata_key(slug)?, &ARROW_FILE, metadata.write()?.into()).await?;
+        memory::put(&store, &addition.data_key(slug)?, &ARROW_FILE, data.into()).await?;
         tries.push(addition);
     }
     state.add_tries(&BTreeMap::from([(table.clone(), tries)]), superseded)?;
