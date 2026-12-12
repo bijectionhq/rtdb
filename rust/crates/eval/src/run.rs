@@ -336,6 +336,26 @@ impl<'a> ProgramRun<'a> {
         }
     }
 
+    /// Evaluate an operand only on rows whose already evaluated selector demands it.
+    fn eval_selected(
+        &mut self,
+        node: &ProgramNode,
+        batch: EvalInput<'_>,
+        mask: &RowMask,
+        selector: &[Value],
+        demanded: impl Fn(&Value) -> bool,
+        ctx: &EvalContext<'_>,
+    ) -> Result<Vec<Value>> {
+        let active: Vec<_> = mask.iter().enumerate().zip(selector)
+            .filter_map(|(position, value)| demanded(value).then_some(position)).collect();
+        let rows = RowMask::Indices(active.iter().map(|&(_, row)| row).collect());
+        let mut output = vec![Value::Null; mask.len()];
+        for ((position, _), value) in active.into_iter().zip(self.eval_node_masked(node, batch, &rows, ctx)?) {
+            output[position] = value;
+        }
+        Ok(output)
+    }
+
     fn eval_lowered(
         &mut self,
         node: &LoweredNode,
@@ -428,6 +448,9 @@ impl<'a> ProgramRun<'a> {
             }
 
             LoweredNode::Binary { op: BinaryOp::Concat, left, right, .. } => {
+                if is_null_literal(left) || (is_null_literal(right) && !selects_payload(left)) {
+                    return Ok(vec![Value::Null; mask.len()]);
+                }
                 let left = self.eval_node_masked(left, batch, mask, ctx)?;
                 let rows = RowMask::Indices(mask.iter().zip(&left)
                     .filter_map(|(row, value)| (!is_null(value)).then_some(row)).collect());
@@ -446,6 +469,11 @@ impl<'a> ProgramRun<'a> {
                 if matches!(op, BinaryOp::Add | BinaryOp::Subtract | BinaryOp::Multiply | BinaryOp::Divide | BinaryOp::Modulo)
                     && ((is_null_literal(left) && matches!(right.data_type(), LogicalType::Scalar(_)))
                         || (is_null_literal(right) && matches!(left.data_type(), LogicalType::Scalar(_))))
+                {
+                    return Ok(vec![Value::Null; mask.len()]);
+                }
+                if matches!(op, BinaryOp::Eq | BinaryOp::NotEq | BinaryOp::Lt | BinaryOp::LtEq | BinaryOp::Gt | BinaryOp::GtEq)
+                    && (is_null_literal(left) || (is_null_literal(right) && !selects_payload(left)))
                 {
                     return Ok(vec![Value::Null; mask.len()]);
                 }
@@ -721,6 +749,15 @@ impl<'a> ProgramRun<'a> {
             return self.eval_regex_predicate(args, batch, mask, ctx);
         }
         let scalar = dispatch.scalar_id();
+        use rtdb_lang::ScalarId as S;
+        if matches!(scalar, S::Power | S::Log | S::Substring | S::Replace | S::StringToArray | S::FormatType)
+            && let Some(null) = args.iter().position(is_null_literal)
+        {
+            for arg in args[..null].iter().filter(|arg| selects_payload(arg)) {
+                self.eval_node_masked(arg, batch, mask, ctx)?;
+            }
+            return Ok(vec![Value::Null; mask.len()]);
+        }
         if scalar.is_bitwise() && args.iter().any(is_null_literal) {
             return Ok(vec![Value::Null; mask.len()]);
         }
@@ -748,8 +785,17 @@ impl<'a> ProgramRun<'a> {
             return Ok(vec![Value::Binary(handle); mask.len()]);
         }
         let mut eval_args = Vec::with_capacity(args.len());
-        if dispatch.scalar_id() == rtdb_lang::ScalarId::DateBin
-            && let [stride, source, origin @ ..] = args
+        if scalar == S::Round && let [input, scale] = args {
+            let input = self.eval_node_masked(input, batch, mask, ctx)?;
+            let scale = self.eval_selected(scale, batch, mask, &input, |value| {
+                rtdb_value::numeric::number(value).is_some_and(f64::is_finite)
+            }, ctx)?;
+            eval_args.extend([input, scale]);
+        } else if scalar == S::Log && let [base, input] = args {
+            let input = self.eval_node_masked(input, batch, mask, ctx)?;
+            let base = self.eval_selected(base, batch, mask, &input, |value| !is_null(value), ctx)?;
+            eval_args.extend([base, input]);
+        } else if scalar == S::DateBin && let [stride, source, origin @ ..] = args
         {
             let strides = self.eval_node_masked(stride, batch, mask, ctx)?;
             let origins = origin.first().map(|origin| self.eval_node_masked(origin, batch, mask, ctx)).transpose()?;

@@ -68,6 +68,7 @@ impl<'a> ExpressionState<'a> {
 enum EffectDemand {
     Scalar,
     Projection,
+    Coalesce,
     NullOnly,
 }
 
@@ -370,7 +371,7 @@ impl ExpressionBinder<'_, '_> {
                 Expr::Literal(Value::I64(i64::MIN))
             }
             ast::ExprKind::Unary { op, expr } => {
-                let expr = self.expr_bound(expr, input, replacements)?;
+                let expr = self.expr_with_demand(expr, input, replacements, EffectDemand::NullOnly)?;
                 match op {
                     ast::UnaryOp::Plus => expr,
                     ast::UnaryOp::Minus => negated(expr),
@@ -462,7 +463,7 @@ impl ExpressionBinder<'_, '_> {
                 crate::period::predicate(period_predicate_name(*kind), left, right)?
             }
             ast::ExprKind::Cast { expr, data_type } => Expr::cast_target(
-                self.expr_bound(expr, input, replacements)?,
+                self.expr_with_demand(expr, input, replacements, EffectDemand::NullOnly)?,
                 self.cast_target(data_type)?,
             ),
             ast::ExprKind::AtTimeZone { expr, zone } => {
@@ -547,13 +548,21 @@ impl ExpressionBinder<'_, '_> {
                                 Ok(Expr::Literal(Value::Utf8(trunc_field(expr)?)))
                             } else {
                                 let demand = if !can_reach
-                                    || matches!(scalar.builtin(), Some(B::Mod | B::ColDescription | B::PgIndexamHasProperty))
+                                    || matches!(scalar.builtin(), Some(B::Mod | B::ColDescription | B::PgIndexamHasProperty
+                                        | B::Abs | B::Length | B::CurrentSchemas | B::CurrentSetting
+                                        | B::UriScheme | B::UriUserInfo | B::UriHost | B::UriPort
+                                        | B::UriPath | B::UriQuery | B::UriFragment | B::Greatest | B::Least))
                                 {
                                     EffectDemand::NullOnly
-                                } else if index == 0 && matches!(scalar.builtin(), Some(B::Coalesce | B::Nullif))
+                                } else if scalar.is(B::Coalesce) && matches!(demand, EffectDemand::Projection) {
+                                    EffectDemand::Coalesce
+                                } else if index == 0 && scalar.is(B::Nullif)
                                     || index > 0 && scalar.is(B::Format)
                                 {
-                                    demand
+                                    match demand {
+                                        EffectDemand::Coalesce => EffectDemand::Projection,
+                                        demand => demand,
+                                    }
                                 } else {
                                     EffectDemand::Scalar
                                 };
@@ -602,7 +611,7 @@ impl ExpressionBinder<'_, '_> {
                                 input.attach(ExpressionAttachment::Effect { dispatch, args, output })?;
                                 value
                             }
-                            EffectDemand::NullOnly if result_type == LogicalType::Null => Expr::Literal(Value::Null),
+                            EffectDemand::NullOnly | EffectDemand::Coalesce if result_type == LogicalType::Null => Expr::Literal(Value::Null),
                             _ => call(B::Sleep, args)?,
                         }
                     }

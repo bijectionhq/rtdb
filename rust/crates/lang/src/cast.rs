@@ -361,6 +361,7 @@ fn cast_to_scalar(value: &Value, scalar: &ScalarType, ctx: &EvalContext<'_>) -> 
         S::U16 => cast_to_i128(value).and_then(|v| u16::try_from(v).map(Value::U16).map_err(|_| overflow())),
         S::U32 => cast_to_i128(value).and_then(|v| u32::try_from(v).map(Value::U32).map_err(|_| overflow())),
         S::U64 => cast_to_i128(value).and_then(|v| u64::try_from(v).map(Value::U64).map_err(|_| overflow())),
+        S::F32 | S::F64 if matches!(value, Value::Utf8(_)) => rtdb_value::numeric::cast_number(value, scalar),
         S::F32 => cast_to_f64(value).map(|v| Value::F32(v as f32)),
         S::F64 => cast_to_f64(value).map(Value::F64),
         S::Decimal { precision, scale, bit_width } => cast_to_decimal(value, *precision, *scale, *bit_width, DecimalRounding::HalfUp),
@@ -458,10 +459,6 @@ fn cast_to_f64(value: &Value) -> Result<f64> {
     }
     match value {
         Value::Decimal(d) => Ok(decimal_bytes_to_f64(&d.unscaled, d.scale)),
-        Value::Utf8(s) => s
-            .trim()
-            .parse::<f64>()
-            .map_err(|_| cast_err(format!("Invalid float text: {s}"))),
         _ => Err(cast_err("Cannot cast value to float")),
     }
 }

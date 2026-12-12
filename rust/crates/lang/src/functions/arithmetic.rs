@@ -261,10 +261,16 @@ fn eval_round(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
             Ok(Value::F64(x.round()))
         }
         [a, scale] => {
-            if is_null(a) || is_null(scale) {
+            if is_null(a) {
                 return Ok(Value::Null);
             }
             let x = number(a).ok_or_else(|| type_mismatch("ROUND requires numeric operand"))?;
+            if !x.is_finite() {
+                return Ok(Value::F64(x));
+            }
+            if is_null(scale) {
+                return Ok(Value::Null);
+            }
             let s = integer(scale).ok_or_else(|| type_mismatch("ROUND scale must be integer"))?;
             let factor = 10f64.powi(s.clamp(-308, 308) as i32);
             Ok(Value::F64((x * factor).round() / factor))
