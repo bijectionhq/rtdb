@@ -205,7 +205,9 @@ pub fn verify(
         return Err(invalid());
     }
     let mut placed = BTreeSet::new();
-    if let Some(tables) = &certificate.tables {
+    if let Some(proto::cut_certificate::Opening::CriticalPlaced(opening)) = &certificate.opening
+        && let Some(tables) = &opening.tables
+    {
         for class in super::certificate::decode_table_classes(tables)? {
             // The R79 verifier checks this positive table opening against the authenticated trail.
             if matches!(class.run.as_slice(), [leaf] if leaf.oid == class.oid) {

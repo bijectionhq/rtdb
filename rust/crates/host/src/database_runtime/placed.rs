@@ -20,6 +20,10 @@ const DIAL_WITHIN: Duration = Duration::from_secs(10);
 pub(super) struct Extension;
 
 impl super::Extension for Extension {
+    fn cut_decoder(&self) -> &'static dyn CutExtension {
+        &rtdb_adapter_api::evidence::certificate::PlacedCutDecoder
+    }
+
     fn plane(&self, node: Option<&NodeId>) -> Arc<dyn Plane> {
         Arc::new(ShardPlane { node: node.map(|node| node.as_str().to_owned()), ..Default::default() })
     }

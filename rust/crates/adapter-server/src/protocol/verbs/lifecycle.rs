@@ -128,7 +128,7 @@ pub(crate) fn forked(
         return Err(internal("adapter fork birth evidence names another decision"));
     }
     let birth_incarnation = forked.birth.parent_certificate.as_ref()
-        .map(rtdb_adapter_api::evidence::certificate::decode).transpose()
+        .map(rtdb_adapter_api::evidence::certificate::decode_placed).transpose()
         .map_err(|_| internal("adapter fork has invalid parent certificate"))?
         .map(|certificate| rtdb_value::coord::Lsn(certificate.judge.fold.incarnation.marker_lsn));
     if birth_incarnation != certified_incarnation {
@@ -233,7 +233,9 @@ pub(crate) fn restore_done(done: &proto::RestoreDone, scope: ScopeRef, to: Termi
         (None, None, None) if predecessor == successor => {
             if in_place {
                 done.cut.as_ref().filter(|cut| matches_target(cut)).ok_or_else(invalid)?;
-                let mut state = rtdb_history::certificate::ClientState::default();
+                let mut state = rtdb_adapter_api::evidence::certificate::ClientState::with_extension(
+                    &rtdb_adapter_api::evidence::certificate::PlacedCutDecoder, Default::default(),
+                );
                 rtdb_adapter_api::evidence::certificate::verify_restore(done, database, &mut state)
                     .map_err(|_| invalid())?.ok_or_else(invalid)?;
             }

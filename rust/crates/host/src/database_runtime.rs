@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use rtdb_adapter_api::evidence::certificate::{ClientState, CutExtension};
 use rtdb_adapter_server::cell::heads::route::NodeHeads;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_cell::agent::Agent;
@@ -54,12 +55,21 @@ pub(crate) struct PoolRuntime<'a> {
 }
 
 trait Extension: Send + Sync {
+    fn cut_decoder(&self) -> &'static dyn CutExtension;
     fn plane(&self, node: Option<&NodeId>) -> Arc<dyn Plane>;
     fn connect_node(&self, pool: PoolRuntime<'_>, home: ShardHome) -> Result<Box<dyn NodeExtension>>;
     fn connect_follower(&self, pool: PoolRuntime<'_>) -> Result<Arc<dyn FollowerHome>>;
 }
 
 impl Installation {
+    pub fn evidence_client(&self) -> ClientState {
+        match &self.extension {
+            Some(extension) => ClientState::with_extension(extension.cut_decoder(), Default::default()),
+            None => ClientState::default(),
+        }
+    }
+
+
     pub fn pool_ports(
         &self, registers: &Registers, pool: &Pool, node: &NodeId, domain: &StorageDomain,
         lease: Arc<dyn LeaseClock>,

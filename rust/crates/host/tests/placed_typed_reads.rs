@@ -731,7 +731,7 @@ async fn a_certified_follower_replays_a_placed_count_page_over_every_pinned_owne
 async fn exact_point_footprint_can_certify_a_version_committed_by_the_other_half() {
     use rtdb_adapter_api::{data::v1 as proto, evidence::{certificate, read_selection}};
     use rtdb_database::feeds::AdapterReadEvidence::Exact;
-    use rtdb_history::certificate::{ClientState, Verdict};
+    use rtdb_history::certificate::Verdict;
     use rtdb_value::{cell::Cell, place::row_key};
 
     let (writer, cell, clock, epoch) = seeded_with_shards(3).await;
@@ -789,12 +789,12 @@ async fn exact_point_footprint_can_certify_a_version_committed_by_the_other_half
             cut: Some(cut), evidence: Some(proto::ReadCutEvidence { certificate: Some(wire), ..Default::default() }),
             ..Default::default()
         };
-        let Some(Verdict::Certified(verified)) = certificate::verify_row_image_page(&page, database, &bound, &mut ClientState::default()).unwrap()
+        let Some(Verdict::Certified(verified)) = certificate::verify_row_image_page(&page, database, &bound, &mut rtdb_host::database_runtime::install().evidence_client()).unwrap()
         else { panic!("expected verified point image") };
         bound.require_fired_owner(&verified, 2).unwrap();
         assert!(bound.require_fired_owner(&verified, 1).is_err());
         assert_eq!(verified.owner_leaves.len(), 1);
         page.evidence.as_mut().unwrap().anchor = Some(proto::read_cut_evidence::Anchor::Genesis(proto::Empty {}));
-        assert!(certificate::verify_row_image_page(&page, database, &bound, &mut ClientState::default()).is_err());
+        assert!(certificate::verify_row_image_page(&page, database, &bound, &mut rtdb_host::database_runtime::install().evidence_client()).is_err());
     }
 }

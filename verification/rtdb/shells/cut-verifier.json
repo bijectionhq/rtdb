@@ -23,8 +23,9 @@
       ],
       "require": {
         "the wire verifier is the one verifier (R79 \u00a73.3)": "core::verify\\(certificate,\\s+database,\\s+v,\\s+selection,\\s+kind,\\s+state\\)\\.map_err\\(Invalid::anomaly\\)[\\s\\S]*?core::judge\\(evidence,\\s+database,\\s+v,\\s+selection,\\s+kind,\\s+state\\)\\.map_err\\(Invalid::anomaly\\)",
-        "wire decoding requires the judge, trail and paired owner evidence (R79 \u00a73.3)": "let judge = decode_home_proof\\(required\\(&wire\\.judge\\)\\?\\)\\?;\\s*let at_version = trail\\(required\\(&wire\\.at_version\\)\\?\\)\\?;\\s*let owners = decode_owners\\(wire\\)\\?;[\\s\\S]*?fn decode_owners\\(wire: &proto::CutCertificate\\)[\\s\\S]*?if wire\\.rows\\.len\\(\\) != wire\\.owners\\.len\\(\\) \\{\\s*return Err\\(Invalid::Malformed\\.anomaly\\(\\)\\);\\s*\\}\\s*wire\\.rows\\.iter\\(\\)\\.zip\\(&wire\\.owners\\)\\.map\\(\\|\\(rows, frame\\)\\| \\{\\s*let at_v = row\\(required\\(&rows\\.at_version\\)\\?\\)\\?;\\s*let at_j = row\\(required\\(&rows\\.at_judge\\)\\?\\)\\?;\\s*if frame\\.shard != at_v\\.row\\.shard \\|\\| frame\\.shard != at_j\\.row\\.shard \\{\\s*return Err\\(Invalid::Malformed\\.anomaly\\(\\)\\);",
-        "wire verification passes the decoded R79 message to the shared verifier (R79 \u00a73.3)": "let certificate = decode_page\\(wire, database, v, kind, state\\)\\?;\\s*core::verify_and_remember_page\\(certificate, page_digest\\(wire\\), database, v, selection, kind, state\\)"
+        "wire decoding requires the judge, trail and paired owner evidence (R79 \u00a73.3)": "let judge = decode_home_proof\\(required\\(&opening\\.judge\\)\\?\\)\\?;\\s*let at_version = trail\\(required\\(&opening\\.at_version\\)\\?\\)\\?;\\s*let owners = decode_owners\\(opening\\)\\?;[\\s\\S]*?fn decode_owners\\(wire: &proto::PlacedCutCertificate\\)[\\s\\S]*?if wire\\.rows\\.len\\(\\) != wire\\.owners\\.len\\(\\) \\{\\s*return Err\\(Invalid::Malformed\\.anomaly\\(\\)\\);\\s*\\}\\s*wire\\.rows\\.iter\\(\\)\\.zip\\(&wire\\.owners\\)\\.map\\(\\|\\(rows, frame\\)\\| \\{\\s*let at_v = row\\(required\\(&rows\\.at_version\\)\\?\\)\\?;\\s*let at_j = row\\(required\\(&rows\\.at_judge\\)\\?\\)\\?;\\s*if frame\\.shard != at_v\\.row\\.shard \\|\\| frame\\.shard != at_j\\.row\\.shard \\{\\s*return Err\\(Invalid::Malformed\\.anomaly\\(\\)\\);",
+        "wire verification passes the decoded R79 message to the shared verifier (R79 \u00a73.3)": "let certificate = state\\.require_extension\\(\\)\\?\\.decode_page\\(wire, database, v, kind, &state\\.history\\)\\?;\\s*core::verify_and_remember_page\\(certificate, page_digest\\(wire\\), database, v, selection, kind, &mut state\\.history\\)",
+        "a critical placed opening requires the installed decoder before verification": "Opening::CriticalPlaced\\(_\\) => \\{\\s*let certificate = state\\.require_extension\\(\\)\\?\\.decode_page\\("
       }
     },
     {
@@ -32,7 +33,8 @@
         "rust/proto/rtdb.data.v1.proto"
       ],
       "require": {
-        "the retired R58 cut certificate fields reserve their tags and names": "message CutCertificate \\{\\s*reserved 2 to 4;\\s*reserved \"mark_w\", \"mark_grants\", \"seals\";"
+        "the retired R58 cut certificate fields reserve their tags and names": "message CutCertificate \\{\\s*reserved 2 to 4;\\s*reserved \"mark_w\", \"mark_grants\", \"seals\";",
+        "the Exact and critical placed openings are exclusive and the retired R79 fields are reserved": "message CutCertificate \\{\\s*reserved 2 to 4;\\s*reserved \"mark_w\", \"mark_grants\", \"seals\";\\s*reserved 5 to 10, 13, 14;\\s*reserved \"judge\", \"at_version\", \"rows\", \"owners\", \"placement\", \"tables\", \"reuse_of\", \"reused_owners\";(?:(?!message )[\\s\\S])*?oneof opening \\{[\\s\\S]*?OwnerFrame\\.Sealed single_log = 16;\\s*PlacedCutCertificate critical_placed = 17;"
       }
     },
     {

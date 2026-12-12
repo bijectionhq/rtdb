@@ -415,7 +415,7 @@ async fn owner_page_rows_equal_home_feed_rows_clipped_to_the_cells() {
 #[cfg(feature = "shard")]
 async fn an_idle_owner_advances_the_archives_witness_at_the_same_version() {
     use rtdb_adapter_api::evidence::certificate::verify_owner_change_page;
-    use rtdb_history::certificate::{ClientState, Selection, TimeWitness};
+    use rtdb_history::certificate::{Selection, TimeWitness};
     use rtdb_cell::head_access::ArchiveOwnerCut;
     use rtdb_shard::WriterShards;
     use rtdb_value::coord::Version;
@@ -457,7 +457,7 @@ async fn an_idle_owner_advances_the_archives_witness_at_the_same_version() {
     }).await.expect("Home's backstop must publish a new time with no transactions");
     assert!(page.groups.is_empty());
     assert_eq!(page.through.as_ref().unwrap().position, version);
-    let mut state = ClientState::default();
+    let mut state = rtdb_host::database_runtime::install().evidence_client();
     let verified = verify_owner_change_page(&page, fixture.database.0.into_bytes(), version, &selection, seat.shard.0, &mut state).unwrap();
     assert_eq!(verified.owner_page.unwrap().time, Some(witnessed));
 }
@@ -465,7 +465,8 @@ async fn an_idle_owner_advances_the_archives_witness_at_the_same_version() {
 #[tokio::test]
 async fn never_placed_sealed_changes_certifies_home_from_the_retained_single_log() {
     use rtdb_adapter_api::evidence::certificate::verify_owner_change_page;
-    use rtdb_history::certificate::{ClientState, Selection, SINGLE_LOG_TILE};
+    use rtdb_adapter_api::evidence::certificate::ClientState;
+    use rtdb_history::certificate::{Selection, SINGLE_LOG_TILE};
     use rtdb_value::cell::CellRange;
 
     let clock = Arc::new(AtomicI64::new(100));
@@ -606,11 +607,11 @@ async fn parked_owner_archive_certifies_the_giver_before_returning_its_merge_bou
     assert_eq!(prefix.through.as_ref().unwrap().position, predecessor);
     let home_proof = prefix.owner_complete_through.unwrap();
     assert_eq!((home_proof.owner, home_proof.version), (0, predecessor));
-    assert!(home_proof.certificate.unwrap().single_log.is_some());
+    assert!(matches!(home_proof.certificate.unwrap().opening, Some(proto::cut_certificate::Opening::SingleLog(_))));
     let first_boundary = sealed_changes(&authorized, home_request(predecessor)).await.unwrap();
     assert!(first_boundary.placement_boundary && first_boundary.groups.is_empty());
     assert_eq!(first_boundary.through.unwrap().position, split.place.0);
-    assert!(first_boundary.certificate.unwrap().single_log.is_none());
+    assert!(matches!(first_boundary.certificate.unwrap().opening, Some(proto::cut_certificate::Opening::CriticalPlaced(_))));
     assert!(matches!(sealed_changes(&authorized, home_request(split.place.0)).await, Err(Reason::ShardMoved(_))));
 
     let mut pinned = request(split.place.0);
@@ -1922,7 +1923,7 @@ async fn erase_descendant_bindings_by_name(placed: bool) {
 async fn first_placement_junction_opens_the_live_home_predecessor_and_the_split_window() {
     use rtdb_adapter_api::evidence::certificate;
     use rtdb_database::DatabaseHandle;
-    use rtdb_history::{certificate::{ClientState, ReadKind, Selection}, mark_fold::{PlacementLeaf, UndoneLeaf}};
+    use rtdb_history::{certificate::{ReadKind, Selection}, mark_fold::{PlacementLeaf, UndoneLeaf}};
     use rtdb_cell::head_access::ArchiveOwnerCut;
     use rtdb_value::{cell::CellRange, coord::Version};
 
@@ -1939,8 +1940,8 @@ async fn first_placement_junction_opens_the_live_home_predecessor_and_the_split_
     let ArchiveOwnerCut::Boundary(edge) = archive.certify(
         Version(after), Version(fixture.through), &selection, Some(home.shard), None, false,
     ).await.unwrap() else { panic!("expected the first placement boundary") };
-    let mut state = ClientState::default();
-    let boundary = certificate::verify(&edge, database, fixture.after, &selection, &ReadKind::FeedBoundary { after }, &mut state).unwrap();
+    let mut state = rtdb_host::database_runtime::install().evidence_client();
+    let boundary = certificate::verify(&edge, database, fixture.after, &selection, &ReadKind::FeedBoundary { after }, &mut state.history).unwrap();
     assert!(boundary.boundary.unwrap().first_placement);
 
     let driver = rtdb_database::serving::HostedDatabase::new(Arc::new(DatabaseHandle::open(Arc::clone(&fixture.writer))),
@@ -1968,7 +1969,7 @@ async fn first_placement_junction_opens_the_live_home_predecessor_and_the_split_
     let before = certificate::verify_handoff_predecessor(&page, database, after, &boundary, window, &mut state).unwrap();
     assert_eq!(before.owner_windows, [PlacementLeaf { shard: 0, start: window.start, end: window.end }]);
     assert_eq!(before.rows.iter().map(|row| (row.shard, row.database, row.epoch)).collect::<Vec<_>>(), [(0, database, 0)]);
-    assert_eq!(state.single_log_high, after);
+    assert_eq!(state.history.single_log_high, after);
     assert!(certificate::verify_handoff_predecessor(&page, database, after - 1, &boundary, window, &mut state).is_err());
     let mut later = boundary.clone();
     later.boundary.as_mut().unwrap().first_placement = false;

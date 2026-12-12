@@ -1,7 +1,8 @@
 //! Opens a tenancy page at the selected cut and checks its projection and continuation.
 
 use bytes::Bytes;
-use rtdb_history::certificate::{ClientState, Invalid, ReadKind, Selection, VerifiedTenancy};
+use super::certificate::ClientState;
+use rtdb_history::certificate::{Invalid, ReadKind, Selection, VerifiedTenancy};
 use rtdb_value::{cell::KeyHashRange, error::Result, place::FamilyKey};
 
 use crate::{data::v1 as proto, typed::tenancy::{TenancyQuery, tenancy_cursor}};

@@ -3,7 +3,8 @@ use std::{collections::BTreeSet, num::NonZeroU32, sync::{Mutex, atomic::{AtomicI
 use rtdb_adapter_api::evidence::{certificate, read_selection};
 use rtdb_crypto::{ConnectionProof, signed::Signed};
 use rtdb_format::log_record::shard::{PlaceRange, ShardId};
-use rtdb_history::certificate::{ClientState, ReadKind, Verdict};
+use rtdb_adapter_api::evidence::certificate::ClientState;
+use rtdb_history::certificate::{ReadKind, Verdict};
 use rtdb_net::Network;
 #[cfg(feature = "shard")]
 use rtdb_shard::WriterShards as _;
@@ -190,7 +191,7 @@ async fn strict_scan_across_two_owners_verifies_with_the_client() {
     let page = fixture.page(&query).await;
     assert!(page.complete);
     assert_eq!(scan_certificate(&page).scan_window, Some(proto::CellWindow { start: 0, end: None }));
-    let Verdict::Certified(verified) = fixture.verify(&page, &query, 0, &mut ClientState::default()) else {
+    let Verdict::Certified(verified) = fixture.verify(&page, &query, 0, &mut rtdb_host::database_runtime::install().evidence_client()) else {
         panic!("expected a verified Mark");
     };
     assert_eq!(verified.owners, vec![0, 1]);
@@ -211,7 +212,7 @@ async fn strict_scan_reuses_the_preceding_windows_certificate() {
     let mut query = fixture.query(1);
     let first = fixture.page(&query).await;
     assert!(!first.complete);
-    let mut client = ClientState::default();
+    let mut client = rtdb_host::database_runtime::install().evidence_client();
     fixture.verify(&first, &query, 0, &mut client);
     let end = scan_certificate(&first).scan_window.as_ref().unwrap().end.unwrap();
     let Some(proto::answer::Answer::SectionPage(section)) = &first.answers[0].answer else {
@@ -222,6 +223,7 @@ async fn strict_scan_reuses_the_preceding_windows_certificate() {
     assert_eq!(next.cut, first.cut);
     let proof = scan_certificate(&next);
     assert_eq!(proof.scan_window.as_ref().unwrap().start, end);
+    let Some(proto::cut_certificate::Opening::CriticalPlaced(proof)) = &proof.opening else { panic!("expected placed evidence") };
     assert!(proof.reuse_of.is_some());
     assert!(proof.reused_owners.contains(&0));
     fixture.verify(&next, &query, end, &mut client);
@@ -234,7 +236,7 @@ async fn strict_scan_on_one_log_verifies_home_and_its_window() {
     let query = fixture.query(64);
     let page = fixture.page(&query).await;
     let proof = scan_certificate(&page);
-    assert!(page.complete && proof.single_log.is_some());
+    assert!(page.complete && matches!(proof.opening, Some(proto::cut_certificate::Opening::SingleLog(_))));
     assert!(matches!(fixture.verify(&page, &query, 0, &mut ClientState::default()), Verdict::SingleLog { .. }));
     let cut = page.cut.as_ref().unwrap();
     let selection = read_selection::verify(cut, proof, &[query], "cell", "pool", &fixture.signer).unwrap();

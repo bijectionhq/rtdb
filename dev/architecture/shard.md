@@ -238,3 +238,12 @@ The pass merges overlapping seated spans at a physical prefix, including spans o
 It sends one Place per straddling hull through A20-P, moving the cells outside the majority owner and breaking ties by the lowest shard id.
 The drain checks every family's boundaries and validates the derived move again before taking its version.
 The runtime tries up to two passes before waiting for a change or a retry backoff and records no separate intent.
+
+
+## Cut certificate opening
+
+The public `rtdb.data.v1.CutCertificate` identifies the opening before the client verifies a cut.
+`single_log` keeps field 16 and its existing wire bytes.
+`critical_placed` is field 17 and carries the R79 judge, trail, owner and reuse proofs.
+Clients construct their evidence state with the application-installed decoder for this arm.
+An uninstalled critical opening returns the typed `rtdb.adapter/unsupported-cut-extension` anomaly before any watermark advances.

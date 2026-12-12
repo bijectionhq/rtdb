@@ -269,10 +269,13 @@ pub fn verify_fork_birth_with_genesis(
     let birth = header.birth().and_then(Birth::forked).ok_or(SealRefused::Malformed)?;
     if birth.child().0 != genesis.db.db.0.to_be_bytes() { return Err(SealRefused::Discontinuous); }
     if let Some(certificate) = &evidence.parent_certificate {
-        let certificate = rtdb_adapter_api::evidence::certificate::decode(certificate).map_err(|_| SealRefused::Discontinuous)?;
-        let mut state = rtdb_history::certificate::ClientState {
-            incarnation_lsn: certificate.judge.fold.incarnation.marker_position(), ..Default::default()
-        };
+        let certificate = rtdb_adapter_api::evidence::certificate::decode_placed(certificate).map_err(|_| SealRefused::Discontinuous)?;
+        let mut state = rtdb_adapter_api::evidence::certificate::ClientState::with_extension(
+            &rtdb_adapter_api::evidence::certificate::PlacedCutDecoder,
+            rtdb_history::certificate::ClientState {
+                incarnation_lsn: certificate.judge.fold.incarnation.marker_position(), ..Default::default()
+            },
+        );
         rtdb_adapter_api::evidence::certificate::verify_fork_birth(evidence, birth.child().0, &mut state)
             .map_err(|_| SealRefused::Discontinuous)?;
     }

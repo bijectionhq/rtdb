@@ -260,7 +260,7 @@ pub(crate) fn birth_evidence(
 #[test]
 fn a_fork_of_a_known_placed_cut_cannot_strip_the_parent_certificate() {
     use rtdb_adapter_api::evidence::certificate;
-    use rtdb_history::certificate::ClientState;
+    use rtdb_adapter_api::evidence::certificate::ClientState;
 
     let child = [7; 16];
     let birth = birth_evidence(child, [3; 16], 20, Some(21), None);
@@ -268,10 +268,10 @@ fn a_fork_of_a_known_placed_cut_cannot_strip_the_parent_certificate() {
     let opened = certificate::verify_fork_birth(&birth, child, &mut state).unwrap();
     assert_eq!(opened.branch().unwrap().cut.basis.position(), 20);
     assert_eq!(opened.branch().unwrap().cut.basis.database_id(), [3; 16]);
-    state.placed_from = Some(10);
+    state.history.placed_from = Some(10);
     let before = state.clone();
     assert_eq!(certificate::verify_fork_birth(&birth, child, &mut state).unwrap_err().code, certificate::CERTIFICATE_INVALID);
-    assert_eq!(state, before);
+    assert_eq!(state.history, before.history);
 }
 
 #[test]
@@ -633,36 +633,44 @@ fn restore_chain_from_head_refuses_first_entry_differing_from_last_restore() {
 
 #[test]
 fn a_delivered_feed_certificate_reuses_only_an_adjacent_verified_page() {
-    use rtdb_adapter_api::evidence::certificate::{PageCertificates, verify_wire};
-    use rtdb_history::certificate::{ClientState, ReadKind, Selection};
+    use rtdb_adapter_api::evidence::certificate::{ClientState, PageCertificates, PlacedCutDecoder, verify_wire};
+    use rtdb_history::certificate::{ReadKind, Selection};
+    use rtdb_adapter_api::data::v1::cut_certificate::Opening;
+
+    fn placed(wire: &proto::CutCertificate) -> &proto::PlacedCutCertificate {
+        let Some(Opening::CriticalPlaced(placed)) = &wire.opening else { panic!("expected placed evidence") };
+        placed
+    }
+
     let database = [9; 16];
     let certificate = |version| {
         let mut wire = placed_cut_certificate(database, version, rtdb_history::mark_fold::Incarnation::default());
-        wire.rows.truncate(1);
-        wire.owners.truncate(1);
-        wire.placement = None;
+        let Some(Opening::CriticalPlaced(placed)) = &mut wire.opening else { panic!("expected placed evidence") };
+        placed.rows.truncate(1);
+        placed.owners.truncate(1);
+        placed.placement = None;
         wire
     };
     let mut pages = PageCertificates::default();
     let selection = Selection::default();
-    let mut state = ClientState::default();
+    let mut state = ClientState::with_extension(&PlacedCutDecoder, Default::default());
     let mut first = certificate(35);
     pages.reduce_feed(&mut first, 34).unwrap();
-    assert!(first.judge.is_some());
+    assert!(placed(&first).judge.is_some());
     verify_wire(&first, database, 35, &selection, &ReadKind::Feed { after: 34 }, &mut state).unwrap();
 
     let mut second = certificate(36);
     pages.reduce_feed(&mut second, 35).unwrap();
-    assert!(second.judge.is_none() && second.reuse_of.is_some());
-    assert_eq!(second.reused_owners, [0]);
+    assert!(placed(&second).judge.is_none() && placed(&second).reuse_of.is_some());
+    assert_eq!(placed(&second).reused_owners, [0]);
     let kind = ReadKind::Feed { after: 35 };
-    assert!(verify_wire(&second, database, 36, &selection, &kind, &mut ClientState::default()).is_err());
+    assert!(verify_wire(&second, database, 36, &selection, &kind, &mut ClientState::with_extension(&PlacedCutDecoder, Default::default())).is_err());
     verify_wire(&second, database, 36, &selection, &kind, &mut state).unwrap();
 
     pages.at_boundary();
     let mut boundary = certificate(37);
     pages.reduce_feed(&mut boundary, 36).unwrap();
-    assert!(boundary.judge.is_some() && boundary.reuse_of.is_none());
+    assert!(placed(&boundary).judge.is_some() && placed(&boundary).reuse_of.is_none());
 }
 
 /// A full-coverage Mark in a physical batch whose LSN differs from the certified version and judge version.
@@ -742,7 +750,7 @@ fn read_tenancy_wire_authenticates_the_single_log_page_and_cursor() {
         typed::tenancy::{TenancyQuery, encode_tenancy_cursor},
     };
     use rtdb_history::{
-        certificate::{ClientState, SealedFrame, TenancyOwner, TenancyProof, VerifiedTenancy},
+        certificate::{SealedFrame, TenancyOwner, TenancyProof, VerifiedTenancy},
         frame_header::{ContinuingHeader, ContinuingTime, FrameHeader, FrameOpening, TenancyCommitment},
         mark_fold::{FoldLeaf, TenancyLeaf, tree_of},
         merkle::RangeProof,
@@ -777,7 +785,7 @@ fn read_tenancy_wire_authenticates_the_single_log_page_and_cursor() {
     let path = logkeeper_contract::PlainBatch { seal, commits: vec![commitment] }.path(Lsn(version)).unwrap();
     let signed = SealedFrame { genesis, seal, opening, path };
     let wire = certificate::encode_single_log(version, &signed, Some(&TenancyProof { leaves, proof })).unwrap();
-    assert!(wire.tenancy.is_some() && wire.single_log.is_some());
+    assert!(wire.tenancy.is_some() && matches!(wire.opening, Some(proto::cut_certificate::Opening::SingleLog(_))));
     let span = VerifiedTenancy { span: seat, seated: true, owners: vec![TenancyOwner { shard: 0, epoch: 0, cells: vec![cells] }] };
     let mut page = proto::TenancyPage {
         version, family_id: Bytes::copy_from_slice(&family.0), spans: vec![tenancy_entry(&span)],
@@ -787,14 +795,14 @@ fn read_tenancy_wire_authenticates_the_single_log_page_and_cursor() {
         database, table: rtdb_typed::model::TableName::new("app", "sliced").unwrap(), family: b"seat".to_vec(),
         window: KeyHashRange::new(0, 20).unwrap(), at: Some(version), limit: std::num::NonZeroUsize::MIN,
     };
-    let mut state = ClientState::default();
+    let mut state = certificate::ClientState::default();
     assert_eq!(verify_tenancy_page(&query, 7, key, &page, &mut state).unwrap(), [span]);
-    assert_eq!(state.single_log_high, version);
+    assert_eq!(state.history.single_log_high, version);
     let before = state.clone();
     page.spans[0].seated = false;
     assert!(verify_tenancy_page(&query, 7, key, &page, &mut state).is_err());
     page.spans[0].seated = true;
     page.next = None;
     assert!(verify_tenancy_page(&query, 7, key, &page, &mut state).is_err());
-    assert_eq!(state, before);
+    assert_eq!(state.history, before.history);
 }

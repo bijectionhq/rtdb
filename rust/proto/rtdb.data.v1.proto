@@ -2501,32 +2501,41 @@ message TenancyOwner {
   repeated CellWindow cells = 3;
 }
 
-// A home-authenticated cut on the version line (R79).
+// An authenticated cut on the version line.
 message CutCertificate {
   reserved 2 to 4;
   reserved "mark_w", "mark_grants", "seals";
+  reserved 5 to 10, 13, 14;
+  reserved "judge", "at_version", "rows", "owners", "placement", "tables", "reuse_of", "reused_owners";
 
   uint64 version = 1;
+  // The tenancy run under the trail entry or Exact header, with neighbours proving vacancy.
+  RangeProof tenancy = 11;
+  // The portion of the requested cells completed by one strict scan page.
+  CellWindow scan_window = 12;
+  // The pool attests the original queries and these bindings at this cut.
+  ReadSelectionBindings read_selection = 15;
+
+  // A verifier requires an opening and refuses a critical arm it does not support.
+  oneof opening {
+    // The Exact frame and seal for a single-log owner page, strict scan or tenancy read.
+    OwnerFrame.Sealed single_log = 16;
+    PlacedCutCertificate critical_placed = 17;
+  }
+}
+
+// R79 proof interpreted by the placed-cut extension.
+message PlacedCutCertificate {
   HomeProof judge = 5;
   TrailProof at_version = 6;
   repeated OwnerRow rows = 7;
   repeated OwnerFrame owners = 8;
   RangeProof placement = 9;
   TableProof tables = 10;
-  // The tenancy run under the trail entry or Exact Home header, with neighbours proving vacancy.
-  RangeProof tenancy = 11;
-  // The portion of the requested cells completed by one strict scan page.
-  CellWindow scan_window = 12;
   // Digest of the immediately preceding verified page certificate on the same trail entry.
   optional bytes reuse_of = 13;
   // Owners found unchanged in that certificate, in increasing shard order.
   repeated uint32 reused_owners = 14;
-  // The pool attests the original queries and these bindings at this cut.
-  // Required for a placed typed read with queries.
-  ReadSelectionBindings read_selection = 15;
-  // Home's Exact frame and seal for a single-log owner page, strict scan or tenancy read.
-  // A strict scan also carries its signed window and query bindings.
-  OwnerFrame.Sealed single_log = 16;
 }
 
 message ReadSelectionBindings {

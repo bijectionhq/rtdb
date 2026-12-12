@@ -559,7 +559,8 @@ async fn never_placed_changes_opens_an_owner_pass_and_reads_it_from_home() {
         data::service::PoolData,
     };
     use rtdb_cell::head_access::{HeadAccess, SealedChangesReader};
-    use rtdb_history::certificate::{ClientState, Selection, SINGLE_LOG_TILE};
+    use rtdb_adapter_api::evidence::certificate::ClientState;
+    use rtdb_history::certificate::{Selection, SINGLE_LOG_TILE};
     use rtdb_store::register::{Cell as CellId, Db, Pool};
     use rtdb_trust::trust_roots::TrustRootFreshness;
     use rtdb_typed::{model::{TableDef, TableName}, submit::{Mutation, PutRow, Submit, SubmitSeal}};
