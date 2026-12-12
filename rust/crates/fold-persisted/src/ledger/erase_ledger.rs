@@ -527,7 +527,7 @@ async fn publish_entry_keys(
     for (publisher, set) in written.scoped_partitions {
         keys.extend(DigestPages::new(domain, issuer, position).for_publisher(publisher).keys(units, set).await?);
     }
-    units.publish_erase_closure(keys).await?;
+    units.publish_erase_closure(issuer, position, keys).await?;
     Ok(publishers)
 }
 
