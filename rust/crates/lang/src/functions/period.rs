@@ -19,27 +19,30 @@ fn period_err(msg: &str) -> Anomaly {
     Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH, msg)
 }
 
-fn to_micros(value: &Value, default_bound: i64) -> Result<i64> {
+fn to_micros(value: &Value, default_bound: i64, ctx: &EvalContext<'_>) -> Result<i64> {
     if is_null(value) {
         return Ok(default_bound);
     }
+    if let Some(day) = value.date_days() {
+        return crate::cast::date_timestamp_ticks(day, TimeUnit::Microsecond, Some(&ctx.timezone));
+    }
     match value {
         Value::Timestamp { value, unit, .. } => unit.rescale_ticks(*value, TimeUnit::Microsecond),
-        _ => Err(period_err("PERIOD endpoints must be timestamps or NULL")),
+        _ => Err(period_err("PERIOD endpoints must be dates, timestamps or NULL")),
     }
 }
 
-fn eval_period(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+fn eval_period(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
     let [from, to] = args else { return Err(period_err("PERIOD expects 2 arguments")); };
-    let lower = to_micros(from, i64::MIN)?;
-    let upper = to_micros(to, i64::MAX)?;
+    let lower = to_micros(from, i64::MIN, ctx)?;
+    let upper = to_micros(to, i64::MAX, ctx)?;
     if lower >= upper {
         return Err(Anomaly::from_code(crate::errors::INVALID_PERIOD, "PERIOD start must be strictly before end"));
     }
     Ok(Value::TimestampTzRange { lower, upper })
 }
 
-fn eval_period_lower(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+pub(super) fn eval_period_lower(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
     let [a] = args else { return Err(period_err("Period lower expects 1 argument")); };
     if is_null(a) { return Ok(Value::Null); }
     let Value::TimestampTzRange { lower, .. } = a else { return Err(period_err("Expected period")); };
@@ -50,7 +53,7 @@ fn eval_period_lower(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
     }
 }
 
-fn eval_period_upper(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+pub(super) fn eval_period_upper(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
     let [a] = args else { return Err(period_err("Period upper expects 1 argument")); };
     if is_null(a) { return Ok(Value::Null); }
     let Value::TimestampTzRange { upper, .. } = a else { return Err(period_err("Expected period")); };
@@ -163,10 +166,14 @@ fn period_ty() -> LogicalType {
     }
 }
 
-fn tstz_nullable() -> ResultRule {
-    ResultRule::FixedNullable(LogicalType::Scalar(ScalarType::Timestamp {
-        unit: TimeUnit::Microsecond,
-        timezone: Some("UTC".into()),
+pub(super) fn period_bound_type() -> ResultRule {
+    ResultRule::Derived(|args| Ok(match args[0] {
+        LogicalType::Nothing => LogicalType::Nothing,
+        LogicalType::Null => LogicalType::Null,
+        _ => LogicalType::Scalar(ScalarType::Timestamp {
+            unit: TimeUnit::Microsecond,
+            timezone: Some("UTC".into()),
+        }).maybe(),
     }))
 }
 
@@ -196,7 +203,7 @@ pub fn defs() -> Vec<FunctionDef> {
                 params: Params::fixed([TypePattern::Any, TypePattern::Any]),
                 result: ResultRule::Fixed(period_ty()),
                 kernel: Kernel::Elementwise(eval_period),
-                volatility: Volatility::Immutable,
+                volatility: Volatility::Stable,
             }]),
         },
         FunctionDef {
@@ -204,7 +211,7 @@ pub fn defs() -> Vec<FunctionDef> {
             names: Nameable::SyntaxOnly,
             body: Body::Compute(vec![ComputeOverload {
                 params: Params::fixed([TypePattern::Period]),
-                result: tstz_nullable(),
+                result: period_bound_type(),
                 kernel: Kernel::Elementwise(eval_period_lower),
                 volatility: Volatility::Immutable,
             }]),
@@ -214,7 +221,7 @@ pub fn defs() -> Vec<FunctionDef> {
             names: Nameable::SyntaxOnly,
             body: Body::Compute(vec![ComputeOverload {
                 params: Params::fixed([TypePattern::Period]),
-                result: tstz_nullable(),
+                result: period_bound_type(),
                 kernel: Kernel::Elementwise(eval_period_upper),
                 volatility: Volatility::Immutable,
             }]),

@@ -4,7 +4,7 @@ use arrow_array::{Array, ArrayRef, Float32Array, Float64Array, UnionArray};
 use arrow_schema::{DataType, Field, UnionMode};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-use crate::{error::{Anomaly, Result}, scalar_list::ScalarList, logical::{LogicalType, ScalarType}, value::Value, numeric_list::{self, NumericCell, NumericList, NumericListBuilder}};
+use crate::{error::{Anomaly, Result}, scalar_list::ScalarList, logical::{LogicalType, ScalarType, TimeUnit}, value::Value, numeric_list::{self, NumericCell, NumericList, NumericListBuilder}};
 
 #[derive(Clone)]
 pub struct ListValue(Storage);
@@ -17,6 +17,7 @@ enum Storage {
     Union(Arc<UnionArray>),
     Numeric(NumericList),
     Scalars(ScalarList),
+    TimeBins(TimeBins),
 }
 
 #[derive(Clone, Copy)]
@@ -27,6 +28,62 @@ pub enum ListView<'a> {
     Union(&'a UnionArray),
     Numeric(&'a NumericList),
     Scalars(&'a ScalarList),
+    TimeBins(&'a TimeBins),
+}
+
+/// Fixed-width bins over a half-open range, expressed as UTC microseconds.
+#[derive(Clone, Copy, Debug)]
+pub struct TimeBins {
+    lower: i64,
+    upper: i64,
+    first: i64,
+    width: i64,
+    length: usize,
+}
+
+impl TimeBins {
+    fn new(lower: i64, upper: i64, width: i64, origin: i64) -> Result<Self> {
+        let overflow = || Anomaly::from_code(crate::errors::OVERFLOW_ERROR, "Time bins exceed the timestamp or list bounds");
+        let delta = i128::from(lower) - i128::from(origin);
+        let wide = i128::from(width);
+        let first = i128::from(origin) + delta.div_euclid(wide) * wide;
+        let length = (i128::from(upper) - first + wide - 1) / wide;
+        let end = first + length * wide;
+        i64::try_from(end).map_err(|_| overflow())?;
+        let first = i64::try_from(first).map_err(|_| overflow())?;
+        let length = i32::try_from(length).map_err(|_| overflow())? as usize;
+        Ok(Self { lower, upper, first, width, length })
+    }
+
+    fn boundary(self, index: usize) -> i64 {
+        (i128::from(self.first) + i128::from(self.width) * index as i128) as i64
+    }
+
+    fn value(self, index: usize) -> Value {
+        let from = self.boundary(index);
+        let to = self.boundary(index + 1);
+        let overlap = i128::from(to.min(self.upper)) - i128::from(from.max(self.lower));
+        let duration = i128::from(self.upper) - i128::from(self.lower);
+        let time = |value| Value::Timestamp {
+            value, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()),
+        };
+        Value::Struct(crate::ordered::StructFields::from([
+            ("_from".into(), time(from)),
+            ("_to".into(), time(to)),
+            ("_weight".into(), Value::F64(overlap as f64 / duration as f64)),
+        ]))
+    }
+
+    pub fn element_type() -> LogicalType {
+        let time = LogicalType::Scalar(ScalarType::Timestamp {
+            unit: TimeUnit::Microsecond, timezone: Some("UTC".into()),
+        });
+        LogicalType::Struct(crate::ordered::StructFields::from([
+            ("_from".into(), time.clone()),
+            ("_to".into(), time),
+            ("_weight".into(), LogicalType::Scalar(ScalarType::F64)),
+        ]))
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -79,6 +136,7 @@ impl<'a> ListView<'a> {
             Self::Union(values) => values.len(),
             Self::Numeric(values) => values.array().len(),
             Self::Scalars(values) => values.array().len(),
+            Self::TimeBins(bins) => bins.length,
         }
     }
 
@@ -105,7 +163,7 @@ impl<'a> ListView<'a> {
                     FloatComponent::read(array.as_ref(), index)
                 }
             }
-            Self::Scalars(_) => None,
+            Self::Scalars(_) | Self::TimeBins(_) => None,
             Self::Values(values) => match &values[index] {
                 Value::Null => Some(FloatComponent::Null),
                 Value::F32(value) => Some(FloatComponent::F32(*value)),
@@ -121,6 +179,7 @@ impl<'a> ListView<'a> {
             Self::Values(values) => Cow::Borrowed(&values[index]),
             Self::Numeric(values) => Cow::Owned(values.value(index)),
             Self::Scalars(values) => Cow::Owned(values.value(index)),
+            Self::TimeBins(bins) => Cow::Owned(bins.value(index)),
             Self::F32(values) => Cow::Owned(if values.is_null(index) { Value::Null } else { Value::F32(values.value(index)) }),
             Self::F64(values) => Cow::Owned(if values.is_null(index) { Value::Null } else { Value::F64(values.value(index)) }),
             Self::Union(values) => {
@@ -155,7 +214,7 @@ impl<'a> ListView<'a> {
         }
     }
 
-    pub fn is_packed_numeric(self) -> bool { !matches!(self, Self::Values(_) | Self::Scalars(_)) }
+    pub fn is_packed_numeric(self) -> bool { !matches!(self, Self::Values(_) | Self::Scalars(_) | Self::TimeBins(_)) }
 
     pub fn numeric_component(self, index: usize) -> NumericCell {
         match self {
@@ -171,7 +230,7 @@ impl<'a> ListView<'a> {
             }
             Self::Numeric(values) => values.numeric_component(index),
             Self::Values(values) => NumericCell::from_value(&values[index]).expect("numeric component"),
-            Self::Scalars(_) => panic!("expected a numeric list"),
+            Self::Scalars(_) | Self::TimeBins(_) => panic!("expected a numeric list"),
         }
     }
 
@@ -187,7 +246,7 @@ impl<'a> ListView<'a> {
             Self::F32(values) => (!values.is_null(index)).then(|| f64::from(values.value(index))),
             Self::F64(values) => (!values.is_null(index)).then(|| values.value(index)),
             Self::Union(values) => primitive(values.child(values.type_id(index)).as_ref(), values.value_offset(index)),
-            Self::Numeric(_) | Self::Values(_) | Self::Scalars(_) => None,
+            Self::Numeric(_) | Self::Values(_) | Self::Scalars(_) | Self::TimeBins(_) => None,
         }
     }
 
@@ -206,6 +265,17 @@ impl<'a> ListView<'a> {
 }
 
 impl ListValue {
+    /// Retains only the interval geometry until a caller asks for a bin.
+    pub fn time_bins(lower: i64, upper: i64, width: i64, origin: i64) -> Result<Self> {
+        if width <= 0 {
+            return Err(Anomaly::from_code(crate::errors::INVALID_TEMPORAL_RANGE, "Time bin width must be positive"));
+        }
+        if lower >= upper {
+            return Ok(Self(Storage::Values(Vec::new())));
+        }
+        Ok(Self(Storage::TimeBins(TimeBins::new(lower, upper, width, origin)?)))
+    }
+
     /// Retains a non-null canonical ID column, including the original signed integer widths.
     pub fn from_entity_id_arrow(field: Arc<Field>, values: ArrayRef) -> Option<Self> {
         let valid = match field.data_type() {
@@ -281,6 +351,7 @@ impl ListValue {
             Storage::Union(values) => ListView::Union(values),
             Storage::Numeric(values) => ListView::Numeric(values),
             Storage::Scalars(values) => ListView::Scalars(values),
+            Storage::TimeBins(bins) => ListView::TimeBins(bins),
         }
     }
 
@@ -297,13 +368,13 @@ impl ListValue {
                 if !matches!(slice.array().data_type(), DataType::Union(..)) && slice.array().null_count() == length { Self::from_numeric_arrow(Arc::new(Field::new("null", DataType::Null, true)), Arc::new(arrow_array::NullArray::new(length))) }
                 else { Some(Self(Storage::Scalars(slice))) }
             },
-            Storage::Values(_) => None,
+            Storage::Values(_) | Storage::TimeBins(_) => None,
         }
     }
 
     pub fn array(&self) -> Option<&dyn Array> {
         match &self.0 {
-            Storage::Values(_) => None,
+            Storage::Values(_) | Storage::TimeBins(_) => None,
             Storage::F32(values) => Some(values.as_ref()),
             Storage::F64(values) => Some(values.as_ref()),
             Storage::Union(values) => Some(values.as_ref()),
@@ -318,7 +389,7 @@ impl ListValue {
 
     pub fn packed_column(&self) -> Option<(Arc<Field>, ArrayRef)> {
         let array: ArrayRef = match &self.0 {
-            Storage::Values(_) => return None,
+            Storage::Values(_) | Storage::TimeBins(_) => return None,
             Storage::F32(array) => array.clone(),
             Storage::F64(array) => array.clone(),
             Storage::Union(array) => array.clone(),
@@ -356,6 +427,7 @@ impl ListValue {
             Storage::Union(values) => ListView::Union(&values).iter().map(Cow::into_owned).collect(),
             Storage::Numeric(values) => ListView::Numeric(&values).iter().map(Cow::into_owned).collect(),
             Storage::Scalars(values) => ListView::Scalars(&values).iter().map(Cow::into_owned).collect(),
+            Storage::TimeBins(bins) => ListView::TimeBins(&bins).iter().map(Cow::into_owned).collect(),
         }
     }
 
@@ -371,6 +443,7 @@ impl ListValue {
             Storage::Union(values) => Ok(values.get_array_memory_size()),
             Storage::Numeric(values) => values.array().get_array_memory_size().checked_add(values.field().size()).ok_or_else(overflow),
             Storage::Scalars(values) => values.array().get_array_memory_size().checked_add(values.field().size()).ok_or_else(overflow),
+            Storage::TimeBins(_) => Ok(0),
         }
     }
 
@@ -388,6 +461,7 @@ impl ListValue {
             }
             Storage::Numeric(values) => values.observed_type(),
             Storage::Scalars(values) => values.observed_type(),
+            Storage::TimeBins(_) => TimeBins::element_type(),
             Storage::F32(values) => packed(ScalarType::F32, values.len(), values.null_count()),
             Storage::F64(values) => packed(ScalarType::F64, values.len(), values.null_count()),
             Storage::Union(values) => {

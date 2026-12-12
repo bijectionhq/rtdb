@@ -135,36 +135,6 @@ fn eval_upper_text(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
     }
 }
 
-fn eval_period_lower(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
-    let [a] = args else { return Err(str_err("LOWER(period) expects 1 argument")); };
-    if is_null(a) { return Ok(Value::Null); }
-    match a {
-        Value::TimestampTzRange { lower, .. } => {
-            if *lower == i64::MIN {
-                Ok(Value::Null)
-            } else {
-                Ok(Value::Timestamp { value: *lower, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) })
-            }
-        }
-        _ => Err(str_err("LOWER requires period input")),
-    }
-}
-
-fn eval_period_upper(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
-    let [a] = args else { return Err(str_err("UPPER(period) expects 1 argument")); };
-    if is_null(a) { return Ok(Value::Null); }
-    match a {
-        Value::TimestampTzRange { upper, .. } => {
-            if *upper == i64::MAX {
-                Ok(Value::Null)
-            } else {
-                Ok(Value::Timestamp { value: *upper, unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) })
-            }
-        }
-        _ => Err(str_err("UPPER requires period input")),
-    }
-}
-
 fn eval_trim(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
     match args {
         [Value::Null | Value::Undefined, ..] => Ok(Value::Null),
@@ -469,13 +439,6 @@ fn bool_nullable() -> ResultRule {
     ResultRule::FixedNullable(LogicalType::Scalar(ScalarType::Bool))
 }
 
-fn tstz_nullable() -> ResultRule {
-    ResultRule::FixedNullable(LogicalType::Scalar(ScalarType::Timestamp {
-        unit: TimeUnit::Microsecond,
-        timezone: Some("UTC".into()),
-    }))
-}
-
 pub fn defs() -> Vec<FunctionDef> {
     vec![
         FunctionDef {
@@ -562,8 +525,8 @@ pub fn defs() -> Vec<FunctionDef> {
                 },
                 ComputeOverload {
                     params: Params::fixed([TypePattern::Period]),
-                    result: tstz_nullable(),
-                    kernel: Kernel::Elementwise(eval_period_lower),
+                    result: super::period::period_bound_type(),
+                    kernel: Kernel::Elementwise(super::period::eval_period_lower),
                     volatility: Volatility::Immutable,
                 },
             ]),
@@ -580,8 +543,8 @@ pub fn defs() -> Vec<FunctionDef> {
                 },
                 ComputeOverload {
                     params: Params::fixed([TypePattern::Period]),
-                    result: tstz_nullable(),
-                    kernel: Kernel::Elementwise(eval_period_upper),
+                    result: super::period::period_bound_type(),
+                    kernel: Kernel::Elementwise(super::period::eval_period_upper),
                     volatility: Volatility::Immutable,
                 },
             ]),

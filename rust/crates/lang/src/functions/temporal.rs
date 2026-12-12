@@ -380,6 +380,16 @@ fn add_bin_days(ticks: i64, unit: TimeUnit, timezone: Option<&str>, months: i64,
     seconds.checked_mul(hz).and_then(|seconds| seconds.checked_add(ticks.rem_euclid(hz))).ok_or_else(overflow)
 }
 
+fn bin_stride_parts(stride: &Value) -> Result<(i32, i32, i128)> {
+    Ok(match stride {
+        Value::IntervalMonthDayMicro { months, days, nanoseconds }
+        | Value::IntervalMonthDayNano { months, days, nanoseconds } => (*months, *days, i128::from(*nanoseconds)),
+        Value::IntervalDayTime { days, milliseconds } => (0, *days, i128::from(*milliseconds) * 1_000_000),
+        Value::Duration { value, unit } => (0, 0, i128::from(*value) * i128::from(1_000_000_000 / unit.units_per_second())),
+        _ => return Err(time_err("DATE_BIN requires a duration or day-time interval")),
+    })
+}
+
 fn eval_date_bin(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
     if args.iter().any(is_null) { return Ok(Value::Null); }
     let (Some(stride), Some(source)) = (args.first(), args.get(1)) else {
@@ -397,13 +407,7 @@ fn eval_date_bin(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
 
     let stride_unit = bin_stride_type(&stride.logical_type()).ok_or_else(|| time_err("DATE_BIN requires a duration or day-time interval"))?;
     let output_unit = if origin.date_days().is_some() { stride_unit } else { origin_unit.max(stride_unit) };
-    let (months, days, nanos) = match stride {
-        Value::IntervalMonthDayMicro { months, days, nanoseconds }
-        | Value::IntervalMonthDayNano { months, days, nanoseconds } => (*months, *days, i128::from(*nanoseconds)),
-        Value::IntervalDayTime { days, milliseconds } => (0, *days, i128::from(*milliseconds) * 1_000_000),
-        Value::Duration { value, unit } => (0, 0, i128::from(*value) * i128::from(1_000_000_000 / unit.units_per_second())),
-        _ => return Err(time_err("DATE_BIN requires a duration or day-time interval")),
-    };
+    let (months, days, nanos) = bin_stride_parts(stride)?;
     if months > 0 {
         return Err(Anomaly::from_code(crate::errors::CANNOT_NORMALIZE_INTERVAL_WITH_MONTHS, "Cannot convert the stride's month component to a fixed number of ticks"));
     }
@@ -421,6 +425,23 @@ fn eval_date_bin(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
     let ticks = nanos.div_euclid(i128::from(1_000_000_000 / output_unit.units_per_second()));
     let value = i64::try_from(i128::from(shifted) + ticks).map_err(|_| overflow())?;
     Ok(Value::Timestamp { value, unit: output_unit, timezone: origin_zone.map(str::to_owned) })
+}
+
+fn eval_integer_date_bin(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    if args.iter().any(is_null) {
+        return Ok(Value::Null);
+    }
+    let [stride, source, origin] = args else {
+        return Err(time_err("Integer DATE_BIN expects a stride, source and origin"));
+    };
+    let (Some(stride), Some(source), Some(origin)) = (integer(stride), integer(source), integer(origin)) else {
+        return Err(time_err("Integer DATE_BIN requires integers"));
+    };
+    if stride == 0 {
+        return Err(Anomaly::from_code(crate::errors::DIVISION_BY_ZERO, "DATE_BIN stride is zero"));
+    }
+    let bin = origin + (source - origin) / stride * stride;
+    i64::try_from(bin).map(Value::I64).map_err(|_| overflow())
 }
 
 fn age_type(args: &[LogicalType]) -> Result<LogicalType> {
@@ -473,12 +494,46 @@ fn eval_age(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
     })
 }
 
-fn eval_range_bins(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+fn eval_range_bins(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
     if args.iter().any(is_null) {
         return Ok(Value::Null);
     }
-    let _ = args;
-    Ok(Value::list(Vec::new()))
+    let (stride, from, to, origin) = match args {
+        [stride, from, to] => (stride, from, to, None),
+        [stride, from, to, origin] => (stride, from, to, Some(origin)),
+        _ => return Err(time_err("RANGE_BINS expects a stride, two bounds and an optional origin")),
+    };
+    let (months, days, nanos) = bin_stride_parts(stride)?;
+    if months != 0 {
+        return Err(Anomaly::from_code(crate::errors::CANNOT_NORMALIZE_INTERVAL_WITH_MONTHS,
+            "RANGE_BINS requires a stride without months"));
+    }
+    let nanos = i128::from(days) * 86_400_000_000_000 + nanos;
+    if nanos <= 0 || nanos % 1_000 != 0 {
+        return Err(time_err("RANGE_BINS requires a positive stride in whole microseconds"));
+    }
+    let stride = i64::try_from(nanos / 1_000).map_err(|_| overflow())?;
+    let coordinate = |value: &Value| {
+        if let Some(day) = value.date_days() {
+            return crate::cast::date_timestamp_ticks(day, TimeUnit::Microsecond, Some(&ctx.timezone));
+        }
+        let Value::Timestamp { value, unit, timezone } = value else {
+            return Err(time_err("RANGE_BINS bounds and origin must be dates or timestamps"));
+        };
+        if timezone.is_some() {
+            return unit.rescale_ticks(*value, TimeUnit::Microsecond);
+        }
+        let hz = unit.units_per_second();
+        let seconds = value.div_euclid(hz);
+        let nanos = (value.rem_euclid(hz) * (1_000_000_000 / hz)) as u32;
+        let local = CivilDateTime::from_epoch_second(seconds, nanos)?;
+        let instant = ctx.timezone.resolve_local(local, None)?;
+        clock_ticks(instant.seconds(), instant.nanos(), 6).map(|(ticks, _)| ticks)
+    };
+    let from = coordinate(from)?;
+    let to = coordinate(to)?;
+    let origin = origin.map(coordinate).transpose()?.unwrap_or(0);
+    rtdb_value::list_value::ListValue::time_bins(from, to, stride, origin).map(Value::List)
 }
 
 fn eval_epoch_nanos_be(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
@@ -669,6 +724,12 @@ pub fn defs() -> Vec<FunctionDef> {
                     kernel: Kernel::Elementwise(eval_date_bin),
                     volatility: Volatility::Immutable,
                 },
+                ComputeOverload {
+                    params: Params::fixed([TypePattern::Int, TypePattern::Int, TypePattern::Int]),
+                    result: ResultRule::FixedNullable(LogicalType::Scalar(ScalarType::I64)),
+                    kernel: Kernel::Elementwise(eval_integer_date_bin),
+                    volatility: Volatility::Immutable,
+                },
             ]),
         },
         FunctionDef {
@@ -692,12 +753,12 @@ pub fn defs() -> Vec<FunctionDef> {
         FunctionDef {
             id: ScalarId::RangeBins,
             names: Nameable::named("range_bins"),
-            body: Body::Compute(vec![ComputeOverload {
-                params: Params::Variadic { min: 2, pattern: TypePattern::Any },
+            body: Body::Compute([3, 4].into_iter().map(|arity| ComputeOverload {
+                params: Params::fixed(vec![TypePattern::Any; arity]),
                 result: ResultRule::FixedNullable(LogicalType::list(range_bin_element_type())),
                 kernel: Kernel::Elementwise(eval_range_bins),
-                volatility: Volatility::Immutable,
-            }]),
+                volatility: Volatility::Stable,
+            }).collect()),
         },
         FunctionDef {
             id: ScalarId::EpochNanosBe,
@@ -759,15 +820,7 @@ pub fn defs() -> Vec<FunctionDef> {
 
 /// Struct element type produced by `RANGE_BINS`.
 pub fn range_bin_element_type() -> LogicalType {
-    let ts = LogicalType::Scalar(ScalarType::Timestamp {
-        unit: TimeUnit::Microsecond,
-        timezone: Some("UTC".into()),
-    });
-    LogicalType::Struct(rtdb_value::ordered::StructFields::from([
-        ("_from".into(), ts.clone()),
-        ("_to".into(), ts),
-        ("_weight".into(), LogicalType::Scalar(ScalarType::F64)),
-    ]))
+    rtdb_value::list_value::TimeBins::element_type()
 }
 
 /// Validates and parses a timezone string for `DATE_TRUNC`.

@@ -351,7 +351,11 @@ fn contains_struct(value: &Value) -> bool {
         Value::Struct(_) => true,
         Value::Set(values) => values.iter().any(contains_struct),
         Value::List(values) | Value::FixedSizeList(values) => {
-            matches!(values.view(), ListView::Values(values) if values.iter().any(contains_struct))
+            match values.view() {
+                ListView::Values(values) => values.iter().any(contains_struct),
+                ListView::TimeBins(_) => true,
+                _ => false,
+            }
         }
         Value::Map { entries, .. } => entries.iter().any(|(_, value)| contains_struct(value)),
         _ => false,

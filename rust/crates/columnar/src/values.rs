@@ -513,7 +513,7 @@ fn build_packed_lists(item: &Arc<Field>, width: Option<i32>, values: &[impl Borr
                     ListView::Union(array) => (Field::new(item.name(), array.data_type().clone(), false), Arc::new(array.clone())),
                     ListView::Scalars(values) => (values.field().as_ref().clone(), Arc::clone(values.array())),
                     ListView::Values(_) if list.is_empty() => (item.as_ref().clone(), arrow_array::new_empty_array(item.data_type())),
-                    ListView::Values(_) => return Ok(None),
+                    ListView::Values(_) | ListView::TimeBins(_) => return Ok(None),
                 };
                 let array = if source.is_empty() { arrow_array::new_empty_array(item.data_type()) } else {
                     let Ok((_, array)) = crate::relayout_arrow_column(source, &source_field, item) else { return Ok(None); };

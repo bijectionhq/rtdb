@@ -24,7 +24,7 @@ pub fn float_vector_kind(value: &Value) -> Option<ListKind> {
         _ => return None,
     };
     let eligible = match list.view() {
-        ListView::Scalars(_) => false,
+        ListView::Scalars(_) | ListView::TimeBins(_) => false,
         ListView::Values(values) => values.iter().all(|value| matches!(value, Value::Null | Value::F32(_) | Value::F64(_))),
         ListView::Numeric(_) => list.element_type().legs().iter().all(|leg| {
             matches!(leg, LogicalType::Null | LogicalType::Scalar(ScalarType::F32 | ScalarType::F64))

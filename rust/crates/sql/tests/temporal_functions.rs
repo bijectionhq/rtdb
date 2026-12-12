@@ -43,6 +43,8 @@ async fn subtracting_a_date_column_and_literal_returns_signed_days() {
 #[tokio::test]
 async fn sql_range_bins_lower_period_bounds_and_support_lazy_cardinality() {
     assert_eq!(query("SELECT CARDINALITY(RANGE_BINS(INTERVAL '15' MINUTE,PERIOD(TIMESTAMP '2020-01-01T00:13Z',TIMESTAMP '2020-01-01T00:38Z')))","UTC").await.unwrap(),[vec![V::I32(3)]]);
+    let year = "SELECT CARDINALITY(RANGE_BINS(INTERVAL '1' SECOND,PERIOD(TIMESTAMP '2000-01-01T00:00Z',TIMESTAMP '2001-01-01T00:00Z')))";
+    assert_eq!(query(year, "UTC").await.unwrap(), [vec![V::I32(31_622_400)]]);
     assert_eq!(query("SELECT CARDINALITY(RANGE_BINS(INTERVAL '1' SECOND,PERIOD(TIMESTAMP '2020-01-01T00:00Z',NULL)))","UTC").await.unwrap(),[vec![V::Null]]);
 }
 

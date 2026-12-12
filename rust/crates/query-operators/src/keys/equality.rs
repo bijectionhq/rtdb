@@ -51,6 +51,7 @@ fn holds_temporal(value: &Value) -> bool {
                 matches!(leg, LogicalType::Scalar(rtdb_value::logical::ScalarType::Timestamp { .. }
                     | rtdb_value::logical::ScalarType::DateDay | rtdb_value::logical::ScalarType::DateMilli))),
             rtdb_value::list_value::ListView::Union(_) => values.iter().any(|value| holds_temporal(value.as_ref())),
+            rtdb_value::list_value::ListView::TimeBins(_) => true,
             _ => false,
         },
         Value::Struct(fields) => fields.values().any(holds_temporal),
