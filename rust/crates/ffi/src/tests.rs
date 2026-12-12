@@ -156,7 +156,7 @@ fn a_database_attached_again_by_name_serves_what_it_was_written() {
 
 #[test]
 fn structured_commit_keeps_the_abort_after_the_session_closes() {
-    let mut native = Native::open();
+    let mut native = Native::open_ephemeral();
     let operation = native.operation();
     let mut error = 0;
     let mut result = RtdbCommitResult::default();
@@ -164,20 +164,31 @@ fn structured_commit_keeps_the_abort_after_the_session_closes() {
     assert_eq!(result.kind, 0);
     assert_eq!(result.diagnostic, 0);
 
+    let expiry = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() + 300;
     let rw = rtdb_wire::session::v1::TxnCharacteristics {
         access: Some(rtdb_wire::session::v1::txn_characteristics::Access::ReadWrite(
-            rtdb_wire::session::v1::ReadWriteCharacteristics { key: None },
+            rtdb_wire::session::v1::ReadWriteCharacteristics {
+                key: Some(rtdb_wire::session::v1::ClientKey {
+                    nonce: b"structured-commit".to_vec(),
+                    not_after: Some(prost_types::Timestamp { seconds: expiry.try_into().unwrap(), nanos: 0 }),
+                }),
+            },
         )),
     }
     .encode_to_vec();
-    ok(unsafe {
-        (abi().session_configure)(native.session, operation, std::ptr::null(), 0, rw.as_ptr(), rw.len(), &mut error)
-    }, error);
-    let assertion = native.statement("ASSERT FALSE");
     let mut affected = 0;
-    ok(unsafe { (abi().statement_update)(assertion, operation, &mut affected, &mut error) }, error);
-    ok(unsafe { (abi().session_commit_result)(native.session, operation, 0, &mut result, &mut error) }, error);
-    assert_eq!(result.kind, 3);
+    for (sql, kind) in [
+        ("INSERT INTO docs (_id, v) VALUES (1, 'original')", 2),
+        ("INSERT INTO docs (_id, v) VALUES (2, 'different')", 3),
+    ] {
+        ok(unsafe {
+            (abi().session_configure)(native.session, operation, std::ptr::null(), 0, rw.as_ptr(), rw.len(), &mut error)
+        }, error);
+        let statement = native.statement(sql);
+        ok(unsafe { (abi().statement_update)(statement, operation, &mut affected, &mut error) }, error);
+        ok(unsafe { (abi().session_commit_result)(native.session, operation, 0, &mut result, &mut error) }, error);
+        assert_eq!(result.kind, kind);
+    }
     assert_ne!(result.diagnostic, 0);
     ok(unsafe { (abi().close)(native.database, &mut error) }, error);
 
@@ -186,7 +197,7 @@ fn structured_commit_keeps_the_abort_after_the_session_closes() {
     let decoded = rtdb_wire::error_codec::decode_error_bytes(unsafe {
         std::slice::from_raw_parts(slice.data, slice.length)
     }).unwrap();
-    assert_eq!(decoded.kind, rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::OptimisticConflict));
+    assert_eq!(decoded.kind, rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::Conflict));
     assert_eq!(decoded.code, decoded.kind.code(), "no code name crosses the ABI");
     ok(unsafe { (abi().release)(result.diagnostic, &mut error) }, error);
 }
