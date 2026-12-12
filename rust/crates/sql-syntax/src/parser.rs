@@ -1198,18 +1198,11 @@ impl<'b> Parser<'b> {
             }
             let placement = if self.eat_kw("PLACE") {
                 self.expect_kw("BY")?;
-                let column = if self.eat_punct(Punct::LParen) {
-                    let col = self.parse_ident()?;
-                    self.expect_punct(Punct::RParen)?;
-                    col
-                } else {
-                    self.parse_ident()?
-                };
+                self.expect_punct(Punct::LParen)?;
+                let column = self.parse_ident()?;
+                self.expect_punct(Punct::RParen)?;
                 if self.eat_kw("IN") {
                     self.expect_kw("GROUP")?;
-                    let group = self.parse_ident()?;
-                    Some(PlacementSpec::Group { name: group, column })
-                } else if self.eat_kw("GROUP") {
                     let group = self.parse_ident()?;
                     Some(PlacementSpec::Group { name: group, column })
                 } else {

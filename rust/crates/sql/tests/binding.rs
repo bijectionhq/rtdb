@@ -231,6 +231,7 @@ fn create_table_places_a_table_by_a_column_or_in_a_locality_group() {
         "CREATE TABLE orders PLACE BY customer",
         "CREATE TABLE orders PLACE BY (customer, region)",
         "CREATE TABLE orders PLACE BY (customer) IN regions",
+        "CREATE TABLE orders PLACE BY (customer) GROUP regions",
         "CREATE TABLE orders PLACE BY (customer) IN GROUP",
         "CREATE TABLE orders PLACE BY (_valid_from)",
         "CREATE TABLE orders PLACE BY (customer) extra",
