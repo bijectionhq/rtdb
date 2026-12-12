@@ -1027,7 +1027,7 @@ mod tests {
 
         let namespaced = WirePlaceBy {
             slice: Slice::MemberCoordinate as i32,
-            tenancy_namespace: Some(vec![7; 32]),
+            tenancy_namespace: Some(vec![7; 32].into()),
         };
         let bytes = namespaced.encode_to_vec();
         assert_eq!(&bytes[..4], &[0x10, 1, 0x1a, 32]);
