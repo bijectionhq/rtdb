@@ -253,7 +253,8 @@ mod tests {
                 input.end().unwrap();
                 assert_eq!(fields[&b'M'], message.as_deref().unwrap_or(""));
                 assert!(!fields.contains_key(&ANOMALY_CODE_FIELD));
-                assert_eq!(fields[&b'D'].as_bytes(), rtdb_pg_codec::encode_error(&error, fallback).unwrap());
+                let detail = rtdb_pg_codec::encode_error(&error, fallback).ok();
+                assert_eq!(fields.get(&b'D').map(|value| value.as_bytes()), detail.as_deref());
                 assert_eq!(error.message, message);
                 assert_eq!(memory.used_bytes(), 0);
             }

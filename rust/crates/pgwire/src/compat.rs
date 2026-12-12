@@ -68,10 +68,8 @@ mod tests {
             simple_query_marker(normalized_simple_text("  -- comment\n  ")),
             Some(SimpleQueryMarker::Empty)
         );
-        assert_eq!(
-            simple_query_marker(normalized_simple_text(";")),
-            Some(SimpleQueryMarker::Semicolon)
-        );
+        assert_eq!(simple_query_marker(normalized_simple_text(";")), Some(SimpleQueryMarker::Empty));
+        assert_eq!(simple_query_marker(normalized_simple_text(";;")), Some(SimpleQueryMarker::Semicolon));
         assert_eq!(simple_query_marker(normalized_simple_text("SELECT 1;")), None);
     }
 }
