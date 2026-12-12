@@ -151,6 +151,7 @@ pub(super) async fn split_armed(
         return Err(invalid("A split gives only cell ranges its giver owns"));
     }
     let epoch = 1;
+    arm.require_tenancy_split()?;
     // R87 §2.7.3: fold using the pre-Place owners, before a parent in the moving range changes owners.
     giver.fold_own_headroom().await?;
     let Bound { through, .. } = arm.place(epoch, seat).await?;

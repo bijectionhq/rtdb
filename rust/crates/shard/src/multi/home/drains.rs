@@ -124,8 +124,10 @@ fn require_tenancy_boundaries(meta: &DbHead, cut: Version, record: &Record) -> R
         let coordinate = boundary as u32;
         if coordinate == 0 { continue; }
         let prefix = ((boundary >> 32) as u32).to_be_bytes();
-        let span = meta.tenancies_at(prefix, cut).find_map(|(_, state)| state.covering(coordinate));
-        if !span.is_some_and(|span| span.range.start() < coordinate && span.is_seated(incarnation)) {
+        let inside_seat = meta.tenancies_at(prefix, cut)
+            .filter_map(|(_, state)| state.covering(coordinate))
+            .any(|span| span.range.start() < coordinate && span.is_seated(incarnation));
+        if !inside_seat {
             continue;
         }
         let left = Cell::At(boundary - 1);
@@ -225,6 +227,15 @@ impl PlacementArm {
 
     pub(crate) fn places(&self) -> &[PlaceRange] {
         &self.request.places
+    }
+
+    /// Refuse a split across a seat before preparing the receiver. The ordered drain checks again.
+    pub(crate) fn require_tenancy_split(&self) -> Result<()> {
+        let state = self.request.pending.home.lock();
+        let record = Record::Shard(ShardRecord::Place {
+            places: self.request.places.clone(), shard: self.request.receiver, epoch: 1, seat: None,
+        });
+        require_tenancy_boundaries(&state.meta, state.sequencer.last(), &record)
     }
 
     pub(crate) async fn place(&self, epoch: u64, seat: Option<String>) -> Result<crate::Bound> {
@@ -356,7 +367,7 @@ mod tests {
     use rtdb_fold_persisted::{catalog::roots::host_inventory, history::TenancyEdits};
     use rtdb_format::log_record::shard::PlaceRange;
     use rtdb_typed::tenancy::{SeatEdit, TenancySeat};
-    use rtdb_value::{cell::KeyHashRange, coord::{Cut, TimedCut}, timestamp::Timestamp};
+    use rtdb_value::{cell::KeyHashRange, coord::{Cut, TimedCut}, place::{FamilyId, FamilyKey}, timestamp::Timestamp};
 
     #[test]
     fn a_placement_boundary_cannot_cut_a_seated_span() -> Result<()> {
@@ -371,7 +382,12 @@ mod tests {
                 range: KeyHashRange::new(10, 20).unwrap(), participant: [2; 32], claims_required: true,
             }],
         };
-        let edits = TenancyEdits::new(base.fence_incarnation(), [(rtdb_value::place::FamilyKey { prefix: [0; 4], family: rtdb_value::place::FamilyId([1; 32]) }, edit)].into()).unwrap();
+        let mut abutting = edit.clone();
+        abutting.seats[0].range = KeyHashRange::new(15, 20).unwrap();
+        let edits = TenancyEdits::new(base.fence_incarnation(), [
+            (FamilyKey { prefix: [0; 4], family: FamilyId([0; 32]) }, abutting),
+            (FamilyKey { prefix: [0; 4], family: FamilyId([1; 32]) }, edit),
+        ].into()).unwrap();
         let held = base.with_home_tenancy_edits(&edits)?;
         let placement = |start: u64, end: u64, shard| Record::Shard(ShardRecord::Place {
             places: vec![PlaceRange::Cells { start: start.to_be_bytes(), end: Some(end.to_be_bytes()) }],

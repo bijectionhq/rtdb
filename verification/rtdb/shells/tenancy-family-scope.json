@@ -75,6 +75,30 @@
       "require": {
         "R5.2 archive seat matching includes the expected family": "leaf\\.family == expected\\.family && leaf\\.cells\\.covers\\(window\\)"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home/drains.rs"
+      ],
+      "require": {
+        "R5.3 SP4′ placement checks seated spans of every family at the prefix": "let inside_seat = meta\\.tenancies_at\\(prefix, cut\\)\\s*\\.filter_map\\(\\|\\(_, state\\)\\| state\\.covering\\(coordinate\\)\\)\\s*\\.any\\(\\|span\\| span\\.range\\.start\\(\\) < coordinate && span\\.is_seated\\(incarnation\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/topology.rs"
+      ],
+      "require": {
+        "R5.3 split planning pre-checks tenancy before folding the giver": "arm\\.require_tenancy_split\\(\\)\\?;[\\s\\S]*?giver\\.fold_own_headroom\\(\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/remote/topology.rs"
+      ],
+      "require": {
+        "R5.3 split planning pre-checks tenancy before folding the giver": "arm\\.require_tenancy_split\\(\\)\\?;[\\s\\S]*?giving\\.fold_own_headroom\\(\\)\\.await\\?;"
+      }
     }
   ]
 }
