@@ -863,34 +863,6 @@ message Selector {
   }
 }
 
-// Foreign-source ingestion is retired. These messages reserve their former fields.
-message SourceSpec {
-  reserved 1 to 6;
-  reserved "kind", "settings", "credential", "decode_env", "mapper", "refusal_policy";
-}
-
-message SourceCursor {
-  reserved 1 to 6;
-  reserved "pg_snapshot", "pg_stream", "partitions", "pg", "kafka", "lanes";
-
-  message PgUpstream {
-    reserved 1, 2;
-    reserved "system_id", "database";
-  }
-  message KafkaUpstream {
-    reserved 1, 2;
-    reserved "cluster_id", "topic";
-  }
-  message Mark {
-    reserved 1, 2;
-    reserved "at", "snapshot_batch_seq";
-  }
-  message LaneEntry {
-    reserved 1, 2;
-    reserved "partition", "through";
-  }
-}
-
 message Created {
   bytes database_id = 1;
   rtdb.data.v1.ServingScope scope = 2;
@@ -1284,36 +1256,6 @@ message SealTerminalReply {
     TerminalSealed sealed = 1;
     rtdb.data.v1.Refusal refusal = 2;
   }
-}
-
-message BindSourceRequest {
-  reserved 1 to 4;
-  reserved "database_id", "retry_key", "source", "cursor";
-}
-
-message SourceBound {
-  reserved 1, 2;
-  reserved "database_id", "bound_at";
-}
-
-message BindSourceReply {
-  reserved 1, 2, 100;
-  reserved "bound", "refusal", "database_id";
-}
-
-message UnbindSourceRequest {
-  reserved 1, 2;
-  reserved "database_id", "retry_key";
-}
-
-message SourceUnbound {
-  reserved 1;
-  reserved "database_id";
-}
-
-message UnbindSourceReply {
-  reserved 1, 2, 100;
-  reserved "unbound", "refusal", "database_id";
 }
 
 // ServingScope.
