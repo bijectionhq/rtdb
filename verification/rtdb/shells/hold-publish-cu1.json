@@ -1,0 +1,12 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/plane.rs"
+      ],
+      "require": {
+        "H.2.9 a Publish keeps CU1 adopt's two lines verbatim, then is coordinated as any erase and acknowledged after its mark (\u00a72.10-H.2.9)": "if\\s*request\\.transact\\(\\)\\.seats_tenancy\\(\\)\\s*\\{[\\s\\S]*?let\\s*transact\\s*=\\s*request\\.transact\\(\\)\\.clone\\(\\)\\.with_binding_adoption\\(adoption\\);\\s*\\*request\\.transact_mut\\(\\)\\s*=\\s*core\\.erasure\\(\\)\\.admit_erase_ancestry\\(\\&transact\\)\\.await\\?;\\s*(?://[^\\n]*\\n\\s*)*let\\s*receipt\\s*=\\s*order_shard_request\\(core,\\s*request\\)\\.await;\\s*let\\s*receipt\\s*=\\s*match\\s*receipt\\s*\\{\\s*Ok\\(receipt\\)\\s*if\\s*receipt\\.erasure\\.is_some\\(\\)\\s*=>\\s*core\\.ledger_sharded_erase\\(receipt\\)\\.await,\\s*other\\s*=>\\s*other,\\s*\\};\\s*core\\.sharded_or_refuse\\(\\)\\?\\.finish_publish_across\\(\\&ground,\\s*\\&buffers,\\s*receipt\\)"
+      }
+    }
+  ]
+}

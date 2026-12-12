@@ -293,7 +293,7 @@ async fn a_quiesced_owner_still_delivers_the_preexisting_xact_obligations() {
     let writer = database.writer_on(holder, 1, Arc::clone(&holder_port)).await;
     let routes = Arc::new(Routes::new(Arc::clone(&database.home)));
     let gate = Arc::new(UnpublishedGate::new(holder_port, 1 << 20));
-    let lane = Lane::spawn(writer, routes.open(holder), Arc::clone(&routes), gate, Arc::new(tokio::sync::Notify::new()));
+    let lane = Lane::spawn(writer, routes.open(holder), Arc::clone(&routes), gate, Arc::new(tokio::sync::Notify::new()), None);
     lane.halt();
     let (reply, mut pending) = tokio::sync::oneshot::channel();
     routes.dispatch(Job { request: crate::ShardRequest::Plain(delete(b"still-queued", TWO)).into(), hops: 0, reply: Reply::Receipt(reply) });

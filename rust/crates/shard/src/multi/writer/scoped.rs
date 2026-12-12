@@ -31,6 +31,7 @@ use rtdb_value::{ coord::Version, error::{Anomaly, Result}, id::Place, unit_dige
 use crate::{AskEraseTurn, AwaitEraseTurn, EraseDeferred, ErasePlan, EraseTicket, EraseTurn, EraseTurnAnswer, FrozenErase, ScopedAsk, ShardPort};
 use crate::multi::erase_turn::{EraseCross, EraseWork};
 use super::{ShardWriter, cross, entry::Ready, row_cells};
+use super::hold::{HoldOpened, HoldRequest, HoldSnapshot};
 
 pub(crate) const RENEW_EVERY: Duration = Duration::from_millis(100);
 
@@ -41,6 +42,18 @@ enum ScopedWork<'s, 'a> {
 
 fn retry_erase(error: &Anomaly) -> bool {
     error.code == UNIT_ERASING || error.code == crate::errors::PLACE_DRAINING || crate::is_moved(error) || crate::is_stale(error)
+        || hold_retry(error)
+}
+
+/// §2.10-H.2.3, H.2.6, H.19 U6, U10: a lost hold CAS, a hold of the family in the way, a capture that cannot complete yet, and an
+/// ancestor's instance gating this run's own appends all end the turn as a retryable refusal; the run asks again under E.13.
+fn hold_retry(error: &Anomaly) -> bool {
+    use rtdb_value::error::{BusyKind, Kind};
+    error.code == Kind::Busy(BusyKind::ErasureFenced).code() || error.code == rtdb_unit_store::errors::HOLD_GATED
+}
+
+fn refused(receipt: &Receipt) -> bool {
+    matches!(&receipt.outcome, rtdb_tx::transaction_api::settlement::Outcome::Refused { .. })
 }
 
 fn refused_retry(receipt: &Receipt) -> bool {
@@ -65,6 +78,9 @@ async fn renew_while<T>(port: Arc<dyn ShardPort>, watch: AwaitEraseTurn, work: i
 pub(in crate) struct ScopedDecision {
     pub ask: ScopedAsk,
     pub attempt: FreezeAttempt,
+    /// The run's hold instance and its captures, bound to that instance (§2.10-H.15.5): any close discards them, and the next
+    /// turn captures again under a new instance, even under the same freeze attempt.
+    pub hold: Option<HoldSnapshot>,
 }
 
 struct Snapshot {
@@ -81,6 +97,8 @@ pub(crate) struct ScopedRun {
     ticket: Option<EraseTicket>,
     extra: BTreeSet<ShardId>,
     snapshot: Option<Snapshot>,
+    /// The legal hold the run's request carries, read once at its entry (§2.10-H.2.2).
+    hold: Option<HoldRequest>,
 }
 
 #[derive(Default)]
@@ -139,7 +157,15 @@ impl ShardWriter {
             let prefix = self.transact_batch(neighbours).await;
             return (prefix, WriteOutcome::Parked(ParkedWrite::Waiting(units)));
         }
-        let run = self.scoped_run(units.into_iter().collect(), plan, None);
+        let mut run = self.scoped_run(units.into_iter().collect(), plan, None);
+        run.hold = match HoldRequest::of(ready) {
+            Ok(hold) => hold,
+            Err(error) => {
+                self.scoped_runs.0.remove(&plan);
+                let prefix = self.transact_batch(neighbours).await;
+                return (prefix, WriteOutcome::Answered(Err(error)));
+            }
+        };
         let gates = neighbours.iter().any(|write| self.shard == ShardId::HOME && super::may_gate(&write.transact));
         let mut joined = cross::Joined { writes: neighbours, replies: Vec::new() };
         if gates || self.uncertain || super::reacts(&ready.transact) {
@@ -173,15 +199,25 @@ impl ShardWriter {
         }
     }
 
-    async fn finish_scoped(&mut self, run: ScopedRun) {
+    async fn finish_scoped(&mut self, mut run: ScopedRun) {
         self.scoped_runs.0.remove(&run.run.plan);
+        // A run that ends holds no instance below `Granted` (§2.10-H.2.2).
+        self.release_hold(&mut run.snapshot).await;
         run.withdraw(self).await;
+    }
+
+    /// Removes the run's hold instance while it is below `Granted` and discards its captures (§2.10-H.2.2, H.15.5): every
+    /// non-grant exit of a turn, so a parked run holds no fence (E5).
+    async fn release_hold(&self, snapshot: &mut Option<Snapshot>) {
+        if let Some(held) = snapshot.as_mut().and_then(|snapshot| snapshot.decision.hold.take()) {
+            self.close_hold(&held.fence).await;
+        }
     }
 
     fn scoped_run(&self, units: Vec<UnitAnchorKey>, plan: [u8; 32], resolves: Option<([u8; 16], u64)>) -> ScopedRun {
         ScopedRun {
             units, run: ErasePlan { coordinator: self.shard, plan }, coordinator_epoch: self.epoch, resolves,
-            ticket: None, extra: BTreeSet::new(), snapshot: None,
+            ticket: None, extra: BTreeSet::new(), snapshot: None, hold: None,
         }
     }
 
@@ -251,17 +287,41 @@ impl ShardWriter {
         self.catch_up().await?;
         if let ScopedWork::Client(ready) = work {
             self.route(&ready.transact)?;
+            // §2.10-H.2.8 (b): a retried hold erase whose `Xact` committed answers from its receipt on this coordinator's durable
+            // head, the anchor's owner, with no turn, no instance and no capture.
+            if pending.hold.is_some() && let Some(receipt) = self.hold_receipt(ready).await? {
+                self.release_hold(&mut pending.snapshot).await;
+                return Ok(Some(receipt));
+            }
         }
-        let ScopedRun { units, run, resolves, ticket, extra, snapshot, .. } = pending;
-        let turn = match self.take_erase_turn(work, units, *run, *resolves, ticket, extra, snapshot).await {
+        let ScopedRun { units, run, resolves, ticket, extra, snapshot, hold, .. } = pending;
+        let turn = match self.take_erase_turn(work, units, *run, *resolves, ticket, extra, snapshot, hold.is_some()).await {
             Ok(Some(turn)) => turn,
             Ok(None) => return Ok(None),
-            Err(error) if retry_erase(&error) && !self.fenced() => return Ok(None),
-            Err(error) => return Err(error),
+            Err(error) if retry_erase(&error) && !self.fenced() => {
+                self.release_hold(snapshot).await;
+                return Ok(None);
+            }
+            Err(error) => {
+                self.release_hold(snapshot).await;
+                return Err(error);
+            }
         };
         let watch = self.watch_turn(*run, turn.ticket, Some(turn.k));
         let port = Arc::clone(&self.port);
-        let result = renew_while(port, watch, self.erase_in_turn(work, units, watch, turn, *resolves, extra, snapshot, joined)).await;
+        let result = renew_while(port, watch,
+            self.erase_in_turn(work, units, watch, turn, *resolves, extra, snapshot, hold.as_ref(), joined)).await;
+        // §2.10-H.2.2, H.15.4, H.19 G4: a committed decision makes the hold instance its mask's publication; a new turn granted in
+        // the grant's stead keeps it, to follow the ticket; every other exit closes it while it is below `Granted`.
+        match &result {
+            Ok(EraseCross::Done(receipt)) if !refused(receipt) => {
+                if let Some(held) = snapshot.as_mut().and_then(|snapshot| snapshot.decision.hold.take()) {
+                    self.publish_granted_hold(&held.fence, receipt.basis.version()).await;
+                }
+            }
+            Ok(EraseCross::Deferred(EraseDeferred::Current(EraseTurnAnswer::Turn(_)))) => {}
+            _ => self.release_hold(snapshot).await,
+        }
         match result {
             Ok(EraseCross::Done(receipt)) if refused_retry(&receipt) => *snapshot = None,
             Ok(EraseCross::Done(receipt)) => return Ok(Some(receipt)),
@@ -297,9 +357,11 @@ impl ShardWriter {
         AwaitEraseTurn { run, coordinator_epoch: self.epoch, ticket, k_seen }
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn take_erase_turn(
         &mut self, work: &ScopedWork<'_, '_>, units: &[UnitAnchorKey], run: ErasePlan,
         resolves: Option<([u8; 16], u64)>, ticket: &mut Option<EraseTicket>, extra: &BTreeSet<ShardId>, snapshot: &mut Option<Snapshot>,
+        holds: bool,
     ) -> Result<Option<EraseTurn>> {
         let answer = match *ticket {
             Some(current) => self.port.await_erase_turn(self.watch_turn(run, current, None)).await?,
@@ -311,7 +373,7 @@ impl ShardWriter {
                 participants.extend(extra);
                 self.port.ask_erase_turn(AskEraseTurn {
                     run, coordinator_epoch: self.epoch, home_epoch: self.home_epoch, units: units.to_vec(),
-                    places_hint: scope.places, participants,
+                    places_hint: scope.places, participants, holds,
                 }).await?
             }
         };
@@ -322,43 +384,59 @@ impl ShardWriter {
                 Ok(Some(turn))
             }
             EraseTurnAnswer::Parked(current) => {
+                self.release_hold(snapshot).await;
                 snapshot.take();
                 *ticket = Some(current);
                 Ok(None)
             }
             EraseTurnAnswer::Granted(current) => {
+                self.release_hold(snapshot).await;
                 *ticket = Some(current);
                 Ok(None)
             }
             EraseTurnAnswer::AskAgain => {
+                self.release_hold(snapshot).await;
                 *ticket = None;
                 Ok(None)
             }
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn erase_in_turn(
         &mut self, work: &ScopedWork<'_, '_>, units: &[UnitAnchorKey], watch: AwaitEraseTurn, turn: EraseTurn,
-        resolves: Option<([u8; 16], u64)>, extra: &BTreeSet<ShardId>, snapshot: &mut Option<Snapshot>,
+        resolves: Option<([u8; 16], u64)>, extra: &BTreeSet<ShardId>, snapshot: &mut Option<Snapshot>, hold: Option<&HoldRequest>,
         joined: &mut cross::Joined<'_, '_>,
     ) -> Result<EraseCross> {
         let run = watch.run;
         if snapshot.as_ref().is_some_and(|snapshot| snapshot.freeze.attempt.epoch != self.epoch) {
+            self.release_hold(snapshot).await;
             *snapshot = None;
         }
-        let hold = match work {
-            ScopedWork::Client(ready) if ready.transact.hold_units().is_some() =>
-                Some(ready.transact.logical_sha256()?),
-            _ => None,
-        };
-        if let Some(snapshot) = snapshot {
-            return self.allocate_scoped(work, EraseWork { run, turn, units, frozen: Some(snapshot.freeze), hold }, &snapshot.decision, extra, joined).await;
+        if let Some(current) = snapshot.as_mut() {
+            // §2.10-H.15.4: the run's instance follows it onto this turn; one the due closed is opened again as a new instance and
+            // captured again, under the same freeze attempt (H.15.5).
+            if let (Some(hold), ScopedWork::Client(ready)) = (hold, work) {
+                let follows = match &current.decision.hold {
+                    Some(held) => self.follow_hold(held, turn).await?,
+                    None => false,
+                };
+                if !follows {
+                    current.decision.hold = None;
+                    match self.open_hold(ready, hold, current.freeze.attempt, turn).await? {
+                        HoldOpened::Captured(held) => current.decision.hold = Some(held),
+                        HoldOpened::Answered(receipt) => return Ok(EraseCross::Done(receipt)),
+                    }
+                }
+            }
+            let held = current.decision.hold.as_ref().map(|held| &held.fence);
+            return self.allocate_scoped(work, EraseWork { run, turn, units, frozen: Some(current.freeze), hold: held }, &current.decision, extra, joined).await;
         }
         let attempt = FreezeAttempt {
             coordinator: self.shard, epoch: self.epoch,
             h: self.pipeline.durable().cut().basis.position(),
         };
-        let auth = EraseWork { run, turn, units, frozen: None, hold };
+        let auth = EraseWork { run, turn, units, frozen: None, hold: None };
         let placement = self.head().meta.shard_placement();
         let mut anchor_owners: BTreeSet<_> = units.iter().map(|unit| placement.owner(unit.cell()).shard).collect();
         anchor_owners.insert(self.shard);
@@ -375,13 +453,24 @@ impl ShardWriter {
         self.catch_up().await?;
         self.arm_folded_freeze_clears().await?;
         let places = self.family_of(units, frozen.basis.version()).await?;
+        // §2.10-H.2.2 (HC1): the hold instance opens only now, inside the turn, once the attempt's freeze landed at every anchor
+        // owner, and its captures are taken before the snapshot's allocation.
+        let held = match (hold, work) {
+            (Some(hold), ScopedWork::Client(ready)) => match self.open_hold(ready, hold, attempt, turn).await? {
+                HoldOpened::Captured(held) => Some(held),
+                HoldOpened::Answered(receipt) => return Ok(EraseCross::Done(receipt)),
+            },
+            _ => None,
+        };
         let scoped = ScopedDecision {
             ask: ScopedAsk { scope: ScopedErase { units: units.to_vec(), plan: run.plan, resolves }, places },
             attempt,
+            hold: held,
         };
         let freeze = FrozenErase { attempt, since: frozen.system_time };
         let snapshot = snapshot.insert(Snapshot { decision: scoped, freeze });
-        self.allocate_scoped(work, EraseWork { frozen: Some(freeze), ..auth }, &snapshot.decision, extra, joined).await
+        let held = snapshot.decision.hold.as_ref().map(|held| &held.fence);
+        self.allocate_scoped(work, EraseWork { frozen: Some(freeze), hold: held, ..auth }, &snapshot.decision, extra, joined).await
     }
 
     async fn allocate_scoped(

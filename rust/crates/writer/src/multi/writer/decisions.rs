@@ -1,6 +1,7 @@
 //! Owns write admission and selects the decision at the writer predecessor.
 
 use super::*;
+use rtdb_unit_store::crypt::lineage::hold_fence::{FencePhase, HoldFence};
 
 impl WriteView<'_> {
     /// Reserves unpublished room after receipt lookup and before assigning time.
@@ -528,15 +529,22 @@ impl WriterCore {
         refreshed?;
         self.require_transaction_order(request, order).await?;
         if let Some((fence, request, _capture)) = self.prepare_family_hold(request).await? {
-            let result = Box::pin(self.resolve_admitted_serial_transaction(&request, order, basis)).await;
+            let result = Box::pin(self.resolve_admitted_serial_transaction(&request, order, basis, Some(&fence))).await;
             if result.is_err() {
                 self.writes().recover_writer().await.map_err(interrupted)?;
+                // H.19 G4: a hold erase that landed leaves the entry it owes; its instance becomes the publication of that
+                // mark before anything publishes it. One that did not land is removed below.
+                if let Some(position) = self.state().transactions.owed_notice().map(|owed| owed.at().0) {
+                    fence.publish_hold(self.store.as_ref(), |phase| *phase == FencePhase::Captured, position).await
+                        .map_err(interrupted)?;
+                }
                 self.erasure_work().finish_owed_erasure().await.map_err(interrupted)?;
             }
+            // Removes the hold instance where it did not become its publication; a no-op where it did.
             self.close_family_hold(&fence).await.map_err(interrupted)?;
             return result;
         }
-        self.resolve_admitted_serial_transaction(request, order, basis).await
+        self.resolve_admitted_serial_transaction(request, order, basis, None).await
     }
 
     async fn resolve_admitted_serial_transaction(
@@ -544,6 +552,7 @@ impl WriterCore {
         request: &GuardedWrite,
         order: TransactionOrder<'_>,
         basis: Option<SpeculativeGeneration>,
+        hold: Option<&HoldFence>,
     ) -> Result<SerialReceipt> {
         let scope = order.scope();
         let claims = verify_claims_in(
@@ -599,6 +608,13 @@ impl WriterCore {
         let (_, receipts) = self.writes().commit_one(writer_epoch, write).await?;
         let receipt = receipt_for(receipts, self.state().stream.version(original)?.0, &request.key)?;
         if request.uses_erasure() {
+            // H.19 G4: an N = 1 hold erase committed at v becomes the publication of v's mark by one CAS of its own Captured
+            // instance, so the mask publishes under every-unit gating and the hold is never removed after publishing.
+            if let Some(fence) = hold
+                && self.state().transactions.owed_notice().is_some_and(|owed| owed.at().0 == receipt.basis.position())
+            {
+                fence.publish_hold(self.store.as_ref(), |phase| *phase == FencePhase::Captured, receipt.basis.position()).await?;
+            }
             self.discard_stages_closed_at(receipt.basis.position()).await?;
             self.erasure().write_owed_ledger_entry(receipt.basis.position()).await?;
             // A cut older than the erase hides its rows only through the ledger, so its reads take the entry before

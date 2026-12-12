@@ -197,26 +197,91 @@ pub(super) async fn ledger_scoped_erase(core: &mut WriterCore, receipt: Receipt)
     Ok(receipt)
 }
 
-pub(super) async fn finish_pending_scoped_masks(core: &mut WriterCore) -> Result<()> {
+/// The `HoldFenceClose` due's one firing at this issuer's Home (§2.10-H.2.5, as amended by H.19 G3, G4): the slot is read once,
+/// outside any lock, and only the instances this database issued are judged, each by its full identity, against this Home's
+/// own ticket table and owed map; another issuer's instance is never touched here (HC7).
+/// - `Granted{v}`, `v` undecided: it stands until the next firing. Decided `Commit`: replaced by the publication of `v`'s mark,
+///   which publishes in K8 order and is removed once its mark is visible. Decided `Refuse` or `Void`, or passed by the mark: removed.
+/// - `Publishing{mark}`: driven to its mark once every grant through it is decided, then removed (HG6, H.19 U5).
+/// - Below `Granted`: removed unless its ticket holds a live turn or grant at this Home's epoch, for the same coordinator; an
+///   instance naming no coordinator is an N = 1 issuer's from before the first split, whose writer is gone.
+///
+/// Answers whether an instance of this issuer still stands, for which the due fires again after ρ.
+pub(super) async fn close_hold_fences(core: &mut WriterCore) -> Result<bool> {
+    use rtdb_unit_store::crypt::lineage::hold_fence::{FencePhase, HoldFence, SlotRecord};
+
     let home = Arc::clone(&core.sharded_or_refuse()?.home);
-    let placement = home.placement();
-    if let Some((&through, _)) = placement.unit_scopes().grants().last_key_value() {
-        let through = Version(through);
-        if home.scoped_owed(through).is_none() {
-            return Err(rtdb_unit_store::crypt::lineage::hold_fence::fenced());
+    let store = Arc::clone(core.unit_store());
+    let (family, issuer) = (core.family_lineage(), core.options().database);
+    let own: Vec<_> = SlotRecord::current(&store, family).await?.instances.into_iter()
+        .filter(|instance| instance.identity.issuer == issuer).collect();
+    let mut standing = false;
+    for instance in own {
+        let fence = HoldFence::of_instance(family, &instance);
+        match instance.phase {
+            FencePhase::Granted { v } => match home.scoped_owed(v) {
+                None => standing = true,
+                Some(owed) => match owed.iter().find(|erase| erase.v == v).map(|erase| erase.end) {
+                    Some(crate::XactEnd::Commit) => {
+                        fence.publish_hold(&store, |phase| *phase == FencePhase::Granted { v }, v.0).await?;
+                        standing |= !drive_publication(core, v).await?;
+                    }
+                    Some(crate::XactEnd::Refuse | crate::XactEnd::Void) => fence.close(&store).await?,
+                    // The mark passed `v`: decided, and its mask, if any, published.
+                    None if home.scoped_marked_through() >= v => fence.close(&store).await?,
+                    // No grant of `v` folded at this Home yet: undecided as far as it knows (HC2).
+                    None => standing = true,
+                },
+            },
+            FencePhase::Publishing { mark } => {
+                if home.scoped_owed(Version(mark)).is_none() {
+                    standing = true;
+                } else {
+                    standing |= !drive_publication(core, Version(mark)).await?;
+                }
+            }
+            FencePhase::Arming | FencePhase::Capturing | FencePhase::Captured => match (instance.coordinator, instance.ticket) {
+                (Some(coordinator), Some(ticket)) if home.erase_ticket_live(coordinator, ticket) => standing = true,
+                _ => fence.close_ungranted(&store).await?,
+            },
         }
-        publish_scoped_masks(core, through).await?;
     }
-    Ok(())
+    Ok(standing)
 }
 
-pub(super) async fn recover_scoped_hold(core: &mut WriterCore) -> Result<()> {
+/// Publishes the scoped erases owed through `through` (K8) and removes this issuer's publications whose marks are visible
+/// (HG6): `true` once the mark passed `through`.
+async fn drive_publication(core: &mut WriterCore, through: Version) -> Result<bool> {
     use rtdb_unit_store::crypt::lineage::hold_fence::HoldFence;
 
-    let epoch = core.home_writer_epoch()?;
-    if let Some(fence) = HoldFence::through_writer(core.unit_store(), core.family_lineage(), core.options().database, epoch).await? {
-        finish_pending_scoped_masks(core).await?;
-        core.close_family_hold(&fence).await?;
+    publish_scoped_masks(core, through).await?;
+    let issuer = core.options().database;
+    let marks = core.options().masking_marks.clone().ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::ERASE_LEDGER,
+        "Scoped erasure requires a durable masking mark"))?;
+    let Some(marked) = marks.read(issuer).await?.erase else { return Ok(false) };
+    HoldFence::release_published(core.unit_store(), core.family_lineage(), issuer, marked).await?;
+    Ok(marked >= through.0)
+}
+
+/// §2.10-H.19 G4, G3: before the scoped erases owed through `owed` publish, each hold instance of this issuer granted at one of
+/// them is settled by its decided end, by its full identity: a committed one is replaced, in one CAS, by the publication of its
+/// mark, so the mask publishes through that very instance under every-unit gating and no hold instance outlives its publication;
+/// a refused or voided one is removed. An undecided `Granted{v}` is never touched (HC2).
+async fn settle_granted_holds(core: &WriterCore, owed: &[crate::ScopedOwed]) -> Result<()> {
+    use rtdb_unit_store::crypt::lineage::hold_fence::{FencePhase, HoldFence, SlotRecord};
+
+    let store = core.unit_store();
+    let (family, issuer) = (core.family_lineage(), core.options().database);
+    for instance in SlotRecord::current(store, family).await?.instances.iter().filter(|instance| instance.identity.issuer == issuer) {
+        let FencePhase::Granted { v } = instance.phase else { continue };
+        let Some(erase) = owed.iter().find(|erase| erase.v == v) else { continue };
+        let fence = HoldFence::of_instance(family, instance);
+        match erase.end {
+            crate::XactEnd::Commit => {
+                fence.publish_hold(store, |phase| *phase == FencePhase::Granted { v }, v.0).await?;
+            }
+            crate::XactEnd::Refuse | crate::XactEnd::Void => fence.close(store).await?,
+        }
     }
     Ok(())
 }
@@ -229,6 +294,8 @@ pub(super) async fn publish_scoped_masks(core: &mut WriterCore, through: Version
     if owed.is_empty() {
         return Ok(());
     }
+    // H.19 G4: a hold's mask publishes only through the publication its granted instance becomes.
+    settle_granted_holds(core, &owed).await?;
     // K6: each committed erase discards, at every owner, the staged parts that carry its units, with the closure its copies
     // folded, before the acknowledgement; a Publish's settlements did so already, and a repeat finds none.
     let closed: BTreeSet<rtdb_value::unit_digest::UnitDigest> = owed.iter().filter(|erase| erase.end == crate::XactEnd::Commit)

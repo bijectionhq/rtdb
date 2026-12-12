@@ -5,9 +5,9 @@
         "rust/crates/writer/src/multi/erasure/hold.rs"
       ],
       "require": {
-        "G10 every settled descendant member's undone intervals are captured over its retained history at its settled cut (\u00a72.10-H.19 G10)": "let\\s*head\\s*=\\s*with_capture_masks\\(head,\\s*\\&masks\\);[\\s\\S]*?self\\.capture_undone_cuts\\(core,\\s*member,\\s*\\&head,\\s*reader_log\\.as_ref\\(\\),\\s*units,\\s*admission,\\s*\\&mut\\s*captured\\)\\s*\\.await\\?;",
-        "G10 the issuer's undone intervals are captured as before (\u00a72.10-H.19 G10)": "self\\.capture_undone_cuts\\(core,\\s*member,\\s*\\&head,\\s*Some\\(core\\.segment_log\\(\\)\\),\\s*units,\\s*admission,\\s*\\&mut\\s*captured\\)\\s*\\.await\\?;",
-        "G10 an undone placed incarnation's owners are read by the certified owner reader, never from the roots its root lists (\u00a72.10-H.19 G10, H.3)": "if\\s*!before\\.meta\\.shard_placement\\(\\)\\.held_by_home\\(\\)\\s*\\{\\s*let\\s*placed\\s*=\\s*placed\\.ok_or_else\\(hold_fence::fenced\\)\\?;\\s*let\\s*owners\\s*=\\s*core\\.plane\\(\\)\\s*\\.family_hold_undone_owner_heads\\(core,\\s*placed,\\s*\\&before,\\s*Lsn\\(restore\\.through\\),\\s*Version\\(restore\\.at\\)\\)\\s*\\.await\\?;"
+        "G10 every settled descendant member's undone intervals are captured over its retained history at its settled cut (\u00a72.10-H.19 G10)": "let\\s*head\\s*=\\s*with_capture_masks\\(head,\\s*\\&masks\\);[\\s\\S]*?self\\.capture_undone_cuts\\(member,\\s*\\&head,\\s*reader_log\\.as_ref\\(\\),\\s*units,\\s*admission,\\s*\\&mut\\s*captured\\)\\s*\\.await\\?;",
+        "G10 the issuer's undone intervals are captured as before (\u00a72.10-H.19 G10)": "self\\.capture_undone_cuts\\(member,\\s*\\&head,\\s*Some\\(\\&self\\.home_log\\),\\s*units,\\s*admission,\\s*\\&mut\\s*captured\\)\\s*\\.await\\?;",
+        "G10 an undone placed incarnation's owners are read by the certified owner reader, never from the roots its root lists (\u00a72.10-H.19 G10, H.3)": "if\\s*!before\\.meta\\.shard_placement\\(\\)\\.held_by_home\\(\\)\\s*\\{\\s*let\\s*placed\\s*=\\s*placed\\.ok_or_else\\(hold_fence::fenced\\)\\?;\\s*let\\s*owners\\s*=\\s*self\\.plane\\s*\\.family_hold_undone_owner_heads\\(self,\\s*placed,\\s*\\&before,\\s*Lsn\\(restore\\.through\\),\\s*Version\\(restore\\.at\\)\\)\\s*\\.await\\?;"
       }
     },
     {

@@ -1,0 +1,28 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home/drains/tickets.rs"
+      ],
+      "require": {
+        "H.15.3 hold erases of a family hold a turn one at a time, the eldest first: the virtual party HOLD(lineage) (\u00a72.10-H.15.3)": "if\\s*ticket\\.holds\\s*\\&\\&\\s*\\(hold_taken\\s*\\|\\|\\s*eldest_hold\\s*!=\\s*Some\\(\\*plan\\)\\)\\s*\\{\\s*continue;\\s*\\}\\s*hold_taken\\s*\\|=\\s*ticket\\.holds;\\s*ticket\\.start_turn\\(now\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/writer/scoped.rs"
+      ],
+      "require": {
+        "H.15.3 a hold erase's ask takes HOLD(lineage) (\u00a72.10-H.15.3)": "places_hint:\\s*scope\\.places,\\s*participants,\\s*holds,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home/grants.rs"
+      ],
+      "require": {
+        "H.15.3 a ticket Home registers again at the grant keeps HOLD(lineage) (\u00a72.10-H.15.3)": "participants:\\s*ask\\.participants\\.clone\\(\\),\\s*holds:\\s*erase\\.holds,"
+      }
+    }
+  ]
+}

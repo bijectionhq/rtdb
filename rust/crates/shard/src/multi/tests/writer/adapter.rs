@@ -473,6 +473,38 @@ async fn a_scoped_legal_hold_captures_the_issuer_owner_and_its_fork() {
     assert!(slot.instances.is_empty());
 }
 
+/// §2.10-H.2.5, H.19 G3 (unrun; GUESSED fixtures: the split `0x40..0x80`, and that `close_hold_fences` is reached on the writer
+/// as a `ShardedCore` method): Home's due removes the hold instance this issuer left whose ticket holds no live turn here, and
+/// never touches an instance another issuer of the family added.
+#[tokio::test]
+async fn home_due_closes_only_its_own_dead_hold_instances() {
+    use crate::multi::sharded::ShardedCore as _;
+    use rtdb_format::log_record::shard::{FreezeAttempt, PlaceRange, ShardId};
+    use rtdb_unit_store::crypt::lineage::hold_fence::{HoldFence, HoldOpen, SlotRecord};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut root = cell.writer(DATABASE, 1).await;
+    let plane = ShardPlane::default();
+    plane.start(&mut root, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    root.split_shard(ShardId::HOME, ShardId(1), vec![PlaceRange::Prefixes {
+        start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]),
+    }], None).await.unwrap();
+    let store = std::sync::Arc::clone(root.unit_store());
+    let attempt = FreezeAttempt { coordinator: ShardId(1), epoch: 1, h: 0 };
+    let dead = HoldFence::hold(DATABASE, DATABASE, [1; 32], attempt, BTreeSet::new());
+    let HoldOpen::Opened(_) = dead.open_hold(&store, Vec::new(), Some((ShardId(1), 1)), Some((1, 99))).await.unwrap() else {
+        panic!("the slot is empty");
+    };
+    let mut foreign = HoldFence::publication(DATABASE, CHILD, 7);
+    let foreign = foreign.open_publication(&store, Vec::new()).await.unwrap();
+    let standing = root.close_hold_fences().await.unwrap();
+    assert!(!standing, "no instance of this issuer stands");
+    let slot = SlotRecord::current(&store, DATABASE).await.unwrap();
+    assert!(slot.instance(&dead.identity()).is_none(), "a dead ticket's instance below Granted is removed (H.2.5)");
+    assert!(slot.instance(&foreign.identity).is_some(), "another issuer's instance is never judged here (H.19 G3, HC7)");
+}
+
 /// SHARD-v2 wave 46 I1 (unrun; GUESSED fixtures: the placed table's ordered index, the split `0x40..0x80`, that
 /// `merge_shard` leaves the typed frames in home's `Adopted` tail unflushed): a replay of home's log folds an `Adopted`
 /// tail that holds a typed write to a placed table with an ordered index (`fold_adopted` prefetches each frame's index

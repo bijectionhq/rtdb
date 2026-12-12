@@ -211,11 +211,16 @@ pub(crate) struct Lane {
 impl Lane {
     /// Runs `writer` as its own task, answering the requests of `queue`. After each batch it signals `due` when the
     /// shard is over `U`, which asks a flush that only writers at rest can run.
-    pub(crate) fn spawn(mut writer: ShardWriter, queue: Queue, routes: Arc<Routes>, trim: Arc<UnpublishedGate>, due: Arc<Notify>) -> Self {
+    pub(crate) fn spawn(
+        mut writer: ShardWriter, queue: Queue, routes: Arc<Routes>, trim: Arc<UnpublishedGate>, due: Arc<Notify>,
+        hold_capture: Option<Arc<dyn crate::HoldCapturePort>>,
+    ) -> Self {
         let reader = writer.reader();
         // Every running writer reads the others at the version below a decision's, and is read by them (SHARD-v1 §6).
         routes.register(reader.clone());
         writer.read_peers(Arc::clone(&routes) as Arc<dyn PeerReads>);
+        // A scoped coordinator captures a legal hold's family through the same process's reader (§2.10-H.2.1).
+        writer.capture_holds(hold_capture);
         let intake = CancellationToken::new();
         let take = CancellationToken::new();
         let (ready, quiesced) = oneshot::channel();

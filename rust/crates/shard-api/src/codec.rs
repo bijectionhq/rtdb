@@ -214,6 +214,7 @@ pub fn ask_erase_turn(key: Option<pb::Call>, ask: AskEraseTurn) -> pb::AskEraseT
             rtdb_value::id::Place::At(prefix) => prefix.to_vec(),
         }).collect(),
         participants: ask.participants.into_iter().map(|shard| shard.0).collect(),
+        holds: ask.holds,
     }
 }
 
@@ -238,6 +239,7 @@ pub fn ask_erase_turn_from(wire: pb::AskEraseTurnRequest) -> Result<AskEraseTurn
             _ => Err(malformed("erase place hint")),
         }).collect::<Result<_>>()?,
         participants: wire.participants.into_iter().map(ShardId).collect(),
+        holds: wire.holds,
     })
 }
 
@@ -309,6 +311,7 @@ pub fn erase_xact_ask(ask: &EraseXactAsk) -> pb::XactAsk {
     wire.erase_turn = Some(pb::EraseXactTurn {
         turn: Some(erase_turn(ask.turn)), plan: ask.run.plan.to_vec(),
         units: ask.units.iter().map(|unit| pb::EraseUnit { digest: unit.digest().0.to_vec(), cell: unit.cell_number() }).collect(),
+        holds: ask.holds,
     });
     if let (Some(scope), Some(frozen)) = (&mut wire.scoped, ask.frozen) {
         scope.freeze_attempt = Some(pb::FreezeAttempt {
@@ -333,7 +336,7 @@ pub fn erase_xact_ask_from(wire: &pb::XactAsk) -> Result<EraseXactAsk> {
         })
     }).transpose()?;
     Ok(EraseXactAsk {
-        xact: xact_ask_from(wire)?, run: erase_plan(wire.shard, &auth.plan)?, turn, frozen,
+        xact: xact_ask_from(wire)?, run: erase_plan(wire.shard, &auth.plan)?, turn, frozen, holds: auth.holds,
         units: auth.units.iter().map(|unit| {
             let digest: [u8; 32] = unit.digest.as_slice().try_into().map_err(|_| malformed("erase unit digest"))?;
             Ok(UnitAnchorKey::from_parts(unit.cell, UnitDigest(digest)))

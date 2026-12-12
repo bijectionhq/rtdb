@@ -402,6 +402,17 @@ impl super::HomeState {
 }
 
 impl Home {
+    /// Whether `ticket` of the coordinator `(shard, epoch)` holds a live turn or grant at Home's current epoch (§2.10-H.2.5): the
+    /// `HoldFenceClose` due's judgment of a hold instance below `Granted`, read under Home's lock from the in-memory table alone.
+    pub(crate) fn erase_ticket_live(&self, coordinator: (rtdb_format::log_record::shard::ShardId, u64), ticket: (u64, u64)) -> bool {
+        let mut state = self.lock();
+        if state.sequencer.home_epoch().0 != ticket.0 {
+            return false;
+        }
+        state.refresh_erase_turns();
+        state.drains.erase_ticket_live(coordinator, ticket)
+    }
+
     /// Registers or rejoins the soft ticket for this coordinator and plan.
     pub fn ask_erase_turn(&self, mut ask: AskEraseTurn) -> Result<EraseTurnAnswer> {
         let mut state = self.lock();

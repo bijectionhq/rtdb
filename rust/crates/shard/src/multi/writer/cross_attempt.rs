@@ -33,8 +33,8 @@ impl ShardWriter {
     pub(in super::super) async fn transact_erase_cross(
         &mut self, work: CrossWork<'_, '_>, participants: BTreeSet<ShardId>, erase: EraseWork<'_>, joined: &mut Joined<'_, '_>,
     ) -> Result<EraseCross> {
-        if let Some(id) = erase.hold {
-            self.family.require_hold_turn(id, erase.turn.ticket.home_epoch.0).await?;
+        // §2.10-H.2.3: a hold's instance is bound to its decision by the CAS at its grant, not by a check here.
+        if erase.hold.is_some() {
             self.read_committed_masks().await?;
         } else {
             self.hold_family().await?;
@@ -111,6 +111,7 @@ impl ShardWriter {
         let granted = if let Some(erase) = erase {
             match self.port.grant_erase_xact(crate::EraseXactAsk {
                 xact: request, run: erase.run, turn: erase.turn, units: erase.units.to_vec(), frozen: erase.frozen,
+                holds: erase.hold.is_some(),
             }).await? {
                 crate::EraseGrant::Framed(granted) => granted,
                 crate::EraseGrant::Deferred { disposition, joined: plain } => {
@@ -134,6 +135,13 @@ impl ShardWriter {
             None => return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A grant answers every ask")),
         };
         if let Err(error) = self.check_grant(&grant) {
+            return Err(self.refuse_granted(&granted, transaction, participants, error).await);
+        }
+        // §2.10-H.2.3 (HC2): the run's hold instance is bound to `v` by one CAS of its own identity before any X2 read. A lost CAS,
+        // the instance closed by Home's due or superseded, refuses `v` at once; the turn runs again under the E.13 budget.
+        if let Some(fence) = erase.and_then(|erase| erase.hold)
+            && let Err(error) = self.grant_hold(fence, grant.version).await
+        {
             return Err(self.refuse_granted(&granted, transaction, participants, error).await);
         }
         debug_assert!(grant.time.map_or(true, |time| time >= grant.commit_ts && time >= grant.witnessed_lo));
@@ -162,7 +170,7 @@ impl ShardWriter {
                 Ok(Decided::Answered(Err(Anomaly::from_code(rtdb_tx::errors::WINDOW_EXPIRED, "The transaction window has expired"))))
             } else {
                 match work {
-                    CrossWork::Write(ready) | CrossWork::Scoped { ready, .. } => self.decide_cross(ready, grant, &mut admission, floor, &*opened, participants, work.scoped_attempt()).await,
+                    CrossWork::Write(ready) | CrossWork::Scoped { ready, .. } => self.decide_cross(ready, grant, &mut admission, floor, &*opened, participants, work.scoped_attempt(), work.hold_copies()).await,
                     CrossWork::Router { kernel, .. } => self.decide_router_cross(kernel, grant, &mut admission, participants, work.scoped_attempt()).await
                         .map_err(|error| if work.stage_bindings().is_some() { binding_error(error) } else { error }),
                 }

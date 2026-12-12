@@ -13,7 +13,7 @@ use rtdb_log::{DatabaseLog, segment_log::SegmentLog};
 use rtdb_tx::{log_entry::RecordLog, transact::TransactState};
 use rtdb_unit_store::crypt::lineage::hold_fence::{FenceInstance, fenced};
 use rtdb_value::{coord::Version, error::{Anomaly, Result}};
-use rtdb_writer::{WriterCore, erasure::{SettledStream, StreamTakeover, capture_blocked, settle_stream}};
+use rtdb_writer::erasure::{FamilyCapture, SettledStream, StreamTakeover, capture_blocked, settle_stream};
 use uuid::Uuid;
 
 use crate::{
@@ -105,31 +105,28 @@ async fn certified_owner_reads(
     Ok(reads)
 }
 
-/// The shard databases of the placed member whose Home log is `log`, read as the capture's reader.
-fn member_databases(core: &WriterCore, log: &SegmentLog) -> Result<LogShardDatabases> {
-    let store = core.unit_store();
+/// The shard databases of the placed member whose Home log is `log`, read as the capture's reader. They are built per capture
+/// under the member's own record protection, which `log` carries, and dropped after (§2.10-H.15.9).
+fn member_databases(capture: &FamilyCapture, log: &SegmentLog) -> Result<LogShardDatabases> {
+    let store = capture.store();
     let home_log = &log.seat().ok_or_else(fenced)?.log;
     let protection = log.protection().ok_or_else(fenced)?;
-    let owners = core
+    let owners = capture
         .owner_pool_resolver()
         .cloned()
         .unwrap_or_else(|| Arc::new(home_log.pool()));
-    let monotonic = core.monotonic();
-    let archives = rtdb_writer::cut_evidence::ArchiveSource {
-        store: Arc::clone(store),
-        domain: core.options().domain.clone(),
-        units: core.options().units.clone(),
-    };
+    let monotonic = capture.monotonic();
+    let archives = capture.archive_source();
     let databases = LogShardDatabases::new(
         home_log.clone(),
         owners,
         Arc::clone(store),
         protection,
         Arc::new(move || monotonic.now().into_std()),
-        core.options().limits.unpublished_bytes,
+        capture.unpublished_bytes(),
         archives,
-        core.options().erase_ledger_bytes,
-    ).with_hold_fold(core.buffers(), Arc::clone(&core.options().memory));
+        capture.erase_ledger_bytes(),
+    ).with_hold_fold(capture.buffers(), Arc::clone(capture.memory()));
     Ok(databases)
 }
 
@@ -143,24 +140,24 @@ struct SettledOwner {
 
 /// Settles every owner stream of the placed member `home` heads for `instance` (§2.10-H.15.2, H.16).
 async fn settle_owners(
-    core: &WriterCore, databases: &LogShardDatabases, home: &HeadState, instance: &FenceInstance,
+    capture: &FamilyCapture, databases: &LogShardDatabases, home: &HeadState, instance: &FenceInstance,
 ) -> Result<Vec<SettledOwner>> {
-    let family = Uuid::from_bytes(core.options().units.lineage().0);
+    let family = Uuid::from_bytes(capture.units().lineage().0);
     let placement = home.meta.shard_placement();
     let mut owners = Vec::new();
     for shard in placement.shards().filter(|shard| !placement.ranges_of(*shard).is_empty()) {
         let stream = placement.stream_of(shard).ok_or_else(fenced)?;
         let physical = databases.log_of(stream.database()).await?;
-        let settled = settle_stream(core.unit_store(), family, instance, &physical, core.options().hold_lease, StreamTakeover::OwnerFailover).await?;
+        let settled = settle_stream(capture.store(), family, instance, &physical, capture.hold_lease(), StreamTakeover::OwnerFailover).await?;
         owners.push(SettledOwner { shard, database: stream.database(), log: physical, settled });
     }
     Ok(owners)
 }
 
 /// Settles every owner stream of the placed member whose Home log is `log` for `instance` (§2.10-H.15.2, H.16).
-pub(crate) async fn settle_owner_streams(core: &WriterCore, log: &SegmentLog, home: &HeadState, instance: &FenceInstance) -> Result<()> {
-    let databases = member_databases(core, log)?;
-    settle_owners(core, &databases, home, instance).await.map(drop)
+pub(crate) async fn settle_owner_streams(capture: &FamilyCapture, log: &SegmentLog, home: &HeadState, instance: &FenceInstance) -> Result<()> {
+    let databases = member_databases(capture, log)?;
+    settle_owners(capture, &databases, home, instance).await.map(drop)
 }
 
 /// H.3 caller (a): the owners of the placed member whose Home log is `log`, `home` being its head at its settled Home position
@@ -168,10 +165,10 @@ pub(crate) async fn settle_owner_streams(core: &WriterCore, log: &SegmentLog, ho
 /// settle; the owners are read certified there with the completeness wait; and every owner of the member's retained window
 /// that left the placement is read too (H.2.4, H.14, H.19 U11).
 pub(crate) async fn placed_capture_heads(
-    core: &WriterCore, log: &SegmentLog, home: &HeadState, end: Lsn, instance: &FenceInstance,
+    capture: &FamilyCapture, log: &SegmentLog, home: &HeadState, end: Lsn, instance: &FenceInstance,
 ) -> Result<Vec<HeadState>> {
-    let dbs = member_databases(core, log)?;
-    let settled = settle_owners(core, &dbs, home, instance).await?;
+    let dbs = member_databases(capture, log)?;
+    let settled = settle_owners(capture, &dbs, home, instance).await?;
     let at = capture_cut(&dbs, home, &settled).await?;
     let (judged, live) = complete_owner_reads(&dbs, home, end, at).await?;
     let floor = Version(judged.meta.raised_floor().map_or(0, |floor| floor.position));
@@ -332,9 +329,9 @@ fn held_by_receiver(
 /// that restore. `before` is the member's root at `through`, the newest below the restore; home's frames above it and below the
 /// restore give the incarnation's last Marks. The incarnation is frozen, so no wait can complete a cut it does not certify.
 pub(crate) async fn undone_owner_heads(
-    core: &WriterCore, log: &SegmentLog, before: &HeadState, through: Lsn, restore_at: Version,
+    capture: &FamilyCapture, log: &SegmentLog, before: &HeadState, through: Lsn, restore_at: Version,
 ) -> Result<Vec<HeadState>> {
-    let dbs = member_databases(core, log)?;
+    let dbs = member_databases(capture, log)?;
     let cut = Version(restore_at.0.checked_sub(1).ok_or_else(fenced)?);
     let mut prefix = Vec::new();
     for (lsn, frame) in dbs.retained_home_after(through).await? {

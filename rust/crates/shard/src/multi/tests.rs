@@ -788,7 +788,7 @@ async fn four_shard_writers_run_as_their_own_tasks_each_appending_to_its_own_log
         let port = database.port(ShardId(u32::try_from(shard).unwrap())).await;
         writer.submit_through(Arc::new(Together { port, barrier: Arc::clone(&barrier) }));
         let queue = routes.open(ShardId(u32::try_from(shard).unwrap()));
-        lanes.push(Lane::spawn(writer, queue, Arc::clone(&routes), Arc::clone(&trim), Arc::clone(&due)));
+        lanes.push(Lane::spawn(writer, queue, Arc::clone(&routes), Arc::clone(&trim), Arc::clone(&due), None));
     }
     let anchors = [Place::Home, ONE, TWO, Place::At([0xd0, 0, 0, 0])];
     let mut versions: Vec<Vec<u64>> = vec![Vec::new(); 4];

@@ -5,7 +5,7 @@
         "rust/crates/shard/src/multi/writer/scoped.rs"
       ],
       "require": {
-        "E2 the coordinator obtains a turn before it freezes": "let turn = match self\\.take_erase_turn\\(work, units, \\*run, \\*resolves, ticket, extra, snapshot\\)\\.await \\{\\s*Ok\\(Some\\(turn\\)\\) => turn,"
+        "E2 the coordinator obtains a turn before it freezes": "let turn = match self\\.take_erase_turn\\(work, units, \\*run, \\*resolves, ticket, extra, snapshot, hold\\.is_some\\(\\)\\)\\.await \\{\\s*Ok\\(Some\\(turn\\)\\) => turn,"
       }
     },
     {

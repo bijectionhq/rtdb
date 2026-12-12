@@ -82,6 +82,8 @@ message EraseXactTurn {
   EraseTurn turn = 1;
   bytes plan = 2;
   repeated EraseUnit units = 3;
+  // §2.10-H.15.3, additive: as AskEraseTurnRequest.holds, for a ticket Home registers again at the grant.
+  bool holds = 4;
 }
 
 message FreezeAttempt {
@@ -124,6 +126,9 @@ message AskEraseTurnRequest {
   repeated EraseUnit units = 6;
   repeated bytes places_hint = 7;
   repeated uint32 participants = 8;
+  // §2.10-H.15.3, additive: the erase carries a legal hold, so its ticket takes the virtual party HOLD(lineage) in Home's
+  // FIFO, and hold erases of one family never hold a turn at once.
+  bool holds = 9;
 }
 
 message AwaitEraseTurnRequest {

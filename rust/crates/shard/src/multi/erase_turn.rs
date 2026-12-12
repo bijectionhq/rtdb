@@ -31,6 +31,8 @@ pub struct AskEraseTurn {
     pub units: Vec<UnitAnchorKey>,
     pub places_hint: BTreeSet<Place>,
     pub participants: BTreeSet<ShardId>,
+    /// The erase carries a legal hold: its ticket takes the virtual party `HOLD(lineage)` in Home's FIFO (§2.10-H.15.3).
+    pub holds: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -56,6 +58,8 @@ pub struct EraseXactAsk {
     pub turn: EraseTurn,
     pub units: Vec<UnitAnchorKey>,
     pub frozen: Option<FrozenErase>,
+    /// As [`AskEraseTurn::holds`], for a ticket Home registers again at the grant.
+    pub holds: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -90,7 +94,8 @@ pub(in crate) struct EraseWork<'a> {
     pub turn: EraseTurn,
     pub units: &'a [UnitAnchorKey],
     pub frozen: Option<FrozenErase>,
-    pub hold: Option<[u8; 32]>,
+    /// The run's hold instance, bound to the decision by one CAS once Home granted `v` (§2.10-H.2.3).
+    pub hold: Option<&'a rtdb_unit_store::crypt::lineage::hold_fence::HoldFence>,
 }
 
 pub(in crate) enum EraseCross {

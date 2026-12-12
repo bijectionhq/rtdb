@@ -367,6 +367,7 @@ impl Home {
                         answer = state.drains.ask_erase(crate::AskEraseTurn {
                             run: erase.run, coordinator_epoch: ask.epoch, home_epoch, units: erase.units.clone(),
                             places_hint: places.cloned().unwrap_or_default(), participants: ask.participants.clone(),
+                            holds: erase.holds,
                         }, &placement, now);
                         Some(EraseDeferred::Current(answer))
                     } else if answer != EraseTurnAnswer::Turn(erase.turn) {

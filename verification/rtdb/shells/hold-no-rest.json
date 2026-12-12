@@ -1,0 +1,37 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/writer/scoped.rs"
+      ],
+      "require": {
+        "H.2.8 (b) a retried hold erase answers from its receipt on the coordinator's durable head before it asks a turn (\u00a72.10-H.2.8)": "if\\s*pending\\.hold\\.is_some\\(\\)\\s*\\&\\&\\s*let\\s*Some\\(receipt\\)\\s*=\\s*self\\.hold_receipt\\(ready\\)\\.await\\?\\s*\\{[\\s\\S]*?return\\s*Ok\\(Some\\(receipt\\)\\);\\s*\\}\\s*\\}\\s*let\\s*ScopedRun\\s*\\{[^}]*\\}\\s*=\\s*pending;\\s*let\\s*turn\\s*=\\s*match\\s*self\\.take_erase_turn\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/writer/hold.rs"
+      ],
+      "require": {
+        "H.2.8 (b) the receipt is read on the coordinator's own durable head (\u00a72.10-H.2.8)": "let\\s*state:\\s*\\&TransactState\\s*=\\s*self\\.pipeline\\.durable\\(\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/plane.rs"
+      ],
+      "forbid": {
+        "H.2.8 the front rests no lane and replays no receipt for a hold erase (\u00a72.10-H.2.8)": "pub\\(crate\\) async fn shard_ordinary[^\\n]*\\{(?:(?!\\n\\}\\n)[\\s\\S])*?\\.rest\\(\\)|has_adapter_receipt"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/**/*.rs",
+        "rust/crates/writer/src/**/*.rs"
+      ],
+      "forbid": {
+        "H.2.1 the front's hold write and its recovery hooks are gone (\u00a72.10-H.2.1)": "\\b(?:scoped_hold_write|recover_scoped_hold|finish_pending_scoped_masks|prepare_scoped_family_hold|require_hold_turn|require_erase_turn|through_writer)\\b"
+      }
+    }
+  ]
+}

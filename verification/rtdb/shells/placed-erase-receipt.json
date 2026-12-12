@@ -92,7 +92,7 @@
         "rust/crates/writer/src/multi/erasure.rs"
       ],
       "require": {
-        "a masking mark is published inside the settled exclusive publication fence (REDESIGNED \u00a72.10-H.16.1, HG6: a Publishing instance in the family slot, settled by every subtree lease)": "let instance = fence\\.open_publication\\(store, Vec::new\\(\\)\\)\\.await\\?;\\s*self\\.database\\.family_capture\\(\\)\\.settle_subtree\\(self\\.database, issuer, &instance\\)\\.await\\?;\\s*let marked = ledger\\.publish_and_mark\\(position\\)\\.await\\?;[\\s\\S]*?fence\\.close\\(store\\)\\.await\\?;\\s*Ok\\(marked\\)"
+        "a masking mark is published inside the settled exclusive publication fence (REDESIGNED \u00a72.10-H.16.1, HG6: a Publishing instance in the family slot, settled by every subtree lease)": "let instance = fence\\.open_publication\\(store, Vec::new\\(\\)\\)\\.await\\?;\\s*self\\.database\\.family_capture\\(\\)\\.settle_subtree\\(issuer, &instance\\)\\.await\\?;\\s*let marked = ledger\\.publish_and_mark\\(position\\)\\.await\\?;[\\s\\S]*?fence\\.close\\(store\\)\\.await\\?;\\s*Ok\\(marked\\)"
       }
     }
   ]

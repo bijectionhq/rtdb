@@ -166,6 +166,8 @@ pub struct Sharded {
     /// Where each shard's writer arms the dues of the scoped-erase jobs it owes or orders (SHARD-v2 §5.1 R56): the pool's due
     /// reporter under this database. `None` where the writer has none.
     scope_dues: Option<crate::ScopeDues>,
+    /// The family capture a scoped coordinator of this process reads a legal hold's descendants through (§2.10-H.2.1).
+    hold_capture: Option<Arc<dyn crate::HoldCapturePort>>,
     limits: Limits,
     /// The domain's collection and erase passes, which hold each database's standing against its removal deadlines (SHARD-v2 §5.1
     /// K11, X20): a shard's writer admits its writes behind the standing of the database its stream lives in, which the removal
@@ -1119,7 +1121,8 @@ impl Sharded {
         }
         for (shard, writer) in std::mem::take(&mut self.writers) {
             let queue = self.queues.remove(&shard).unwrap_or_else(|| self.routes.open(shard));
-            let lane = Lane::spawn(writer.with_arming_clock(Arc::clone(&self.arming)), queue, Arc::clone(&self.routes), self.gate_of(shard), Arc::clone(&self.due));
+            let lane = Lane::spawn(writer.with_arming_clock(Arc::clone(&self.arming)), queue, Arc::clone(&self.routes), self.gate_of(shard), Arc::clone(&self.due),
+                self.hold_capture.clone());
             self.lanes.insert(shard, lane);
             self.home.resume_owner_intake(shard);
         }
@@ -1550,8 +1553,9 @@ pub trait ShardedCore: Send + Sync {
     /// before the next, and answers `receipt` only once the mark is at or above its version.
     async fn ledger_scoped_erase(&mut self, receipt: Receipt) -> Result<Receipt>;
     async fn publish_scoped_masks(&mut self, through: Version) -> Result<()>;
-    async fn finish_pending_scoped_masks(&mut self) -> Result<()>;
-    async fn recover_scoped_hold(&mut self) -> Result<()>;
+    /// One firing of this issuer's `HoldFenceClose` due (§2.10-H.2.5, H.19 G3, G4): answers whether an instance it issued still
+    /// stands.
+    async fn close_hold_fences(&mut self) -> Result<bool>;
     /// Flushes every shard and publishes the root of roots ([`Sharded::flush_all`]); answers where the `RootPublish`
     /// landed in home's log.
     async fn shard_flush(&mut self) -> Result<Option<logkeeper_contract::Lsn>>;
@@ -1808,6 +1812,7 @@ impl ShardedCore for WriterCore {
             memory: Arc::clone(&self.options().memory), arming: self.arming_clock(), limits: self.options().limits,
             reclaim: Arc::clone(&self.options().reclaim),
             scope_dues,
+            hold_capture: Some(Arc::new(self.family_capture()) as Arc<dyn crate::HoldCapturePort>),
             own: databases, own_ports: BTreeMap::new(), trimmed: BTreeMap::new(), carries_folded: Version(0), endpoint: std::sync::OnceLock::new(),
             node: config.node.clone(), serving: config.serving.clone(), front: None,
             seat_intents: config.seat_intents.clone(), seat_candidates: config.seat_candidates.clone(), _failover: None,
@@ -1911,8 +1916,10 @@ impl ShardedCore for WriterCore {
                 return Err(error);
             }
         }
-        if placement.scopes_erasure() && let Err(error) = self.recover_scoped_hold().await {
-            tracing::warn!(code = %error.code.name, "The preceding writer's family hold has unsettled scoped evidence");
+        // §2.10-H.2.5: at Home's seat open, one read of the family slot judges every instance this issuer left; one still
+        // standing is judged again by the due.
+        if placement.scopes_erasure() && let Err(error) = self.close_hold_fences().await {
+            tracing::warn!(code = %error.code.name, "A hold instance of this issuer stands until its due fires again");
         }
         Ok(())
     }
@@ -2013,12 +2020,8 @@ impl ShardedCore for WriterCore {
         custody::ledger_scoped_erase(self, receipt).await
     }
 
-    async fn finish_pending_scoped_masks(&mut self) -> Result<()> {
-        custody::finish_pending_scoped_masks(self).await
-    }
-
-    async fn recover_scoped_hold(&mut self) -> Result<()> {
-        custody::recover_scoped_hold(self).await
+    async fn close_hold_fences(&mut self) -> Result<bool> {
+        custody::close_hold_fences(self).await
     }
 
     async fn publish_scoped_masks(&mut self, through: Version) -> Result<()> {

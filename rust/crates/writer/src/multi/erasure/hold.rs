@@ -22,7 +22,7 @@ use rtdb_typed::submit::{FamilyHoldVersion, Mutation};
 use rtdb_unit_store::crypt::{
     lineage::{
         self,
-        hold_fence::{self, Closes, FenceInstance, HoldFence, HoldGate, HoldLease, HoldLeaseState, HoldMarks},
+        hold_fence::{self, Closes, FenceInstance, FencePhase, HoldFence, HoldGate, HoldLease, HoldLeaseState, HoldMarks, HoldOpen},
     },
     lineage_secrets::lineage_of,
 };
@@ -36,7 +36,11 @@ use uuid::Uuid;
 
 use crate::multi::{AppendAuthority, WriterCore};
 
-/// Passive reader of the versions protected by a family hold.
+/// Passive reader of the versions protected by a family hold (§2.10-H.2.1). It holds no writer borrow, so a coordinator lane
+/// holds one as its `HoldCapturePort` beside its peer reads, in the writer's process or on a seat of
+/// another node (H.15.9). It keeps no per-member state: each capture opens every member's readers, under that member's own
+/// record protection, and drops them after.
+#[derive(Clone)]
 pub struct FamilyCapture {
     database: Uuid,
     store: Arc<UnitStore>,
@@ -52,6 +56,18 @@ pub struct FamilyCapture {
     buffers: Arc<BufferPool>,
     /// The pool's due set, through which a stalled stream's takeover is requested (§2.10-H.19 G6).
     due_reporter: Option<Arc<dyn crate::due::DueReporter>>,
+    /// The issuer's log: each family member's log is its sibling.
+    log: Option<DatabaseLog>,
+    /// The issuer's own log as its writer or reader holds it: a placed issuer's undone incarnations are read through it.
+    home_log: SegmentLog,
+    /// The issuer's ledgers, whose closures its own undone intervals are read under.
+    erasure_reader: Arc<ErasureReader>,
+    hold_lease: Duration,
+    /// The shard runtime's readers of a placed member's owners (§2.10-H.3).
+    plane: Arc<dyn crate::multi::plane::Plane>,
+    owner_pools: Option<Arc<dyn crate::OwnerPoolResolver>>,
+    unpublished_bytes: u64,
+    memory: Arc<rtdb_budget::memory::MemoryBudget>,
 }
 
 impl WriterCore {
@@ -70,6 +86,15 @@ impl WriterCore {
             erase_ledger_bytes: self.options.erase_ledger_bytes,
             buffers: Arc::clone(&self.buffers),
             due_reporter: self.options.due_reporter.clone(),
+            log: self.db_log.seat().map(|seat| seat.log.clone())
+                .or_else(|| self.seat.fresh.as_ref().map(|fresh| fresh.log().clone())),
+            home_log: self.db_log.clone(),
+            erasure_reader: Arc::clone(&self.erasure_reader),
+            hold_lease: self.options.hold_lease,
+            plane: Arc::clone(&self.options.plane),
+            owner_pools: self.owner_pool_resolver().cloned(),
+            unpublished_bytes: self.options.limits.unpublished_bytes,
+            memory: Arc::clone(&self.options.memory),
         }
     }
 
@@ -127,6 +152,12 @@ impl WriterCore {
         if let Some(fence) = HoldFence::previous_writer(
             self.store.as_ref(), self.family_lineage(), self.options.database, writer.epoch.0,
         ).await? {
+            // H.19 G4: the same choice the stopped writer made, from the log. Its hold erase committed when it left the entry
+            // it owes: the hold becomes the publication of that mark in one CAS, which `finish_owed_erasure` then drives (or
+            // releases, its mark already published). Otherwise the instance is removed.
+            if let Some(position) = self.state().transactions.owed_notice().map(|owed| owed.at().0) {
+                fence.publish_hold(self.store.as_ref(), |phase| phase.is_hold(), position).await?;
+            }
             self.close_family_hold(&fence).await?;
         }
         Ok(())
@@ -141,7 +172,8 @@ impl WriterCore {
             return Ok(None);
         };
 
-        let database = self.options.database;
+        // A fork issues as the founder does (H.17, H.19 G2): its instance takes the family's one slot, and its own streams
+        // are never gated by it nor in its worklist.
         if self.is_sharded()
             || self
                 .durable_transactions()
@@ -149,13 +181,6 @@ impl WriterCore {
                 .meta
                 .shard_placement()
                 .registers_units()
-            || lineage_of(self.store.as_ref(), database).await? != database
-            || !self
-                .durable_transactions()
-                .head()
-                .meta
-                .ancestors()
-                .is_empty()
         {
             return Ok(None);
         }
@@ -169,37 +194,20 @@ impl WriterCore {
             })
             .await?;
         let head = self.durable_transactions().head();
-        self.prepare_hold(request, head, units, retry, Some(self.authority()?))
+        self.prepare_hold(request, head, units, retry, self.authority()?)
             .await
             .map(Some)
     }
 
-    /// The scoped decision captures the issuer's live owners at the granted predecessor.
-    /// Home protects the descendants and the immutable pre-restore roots before dispatch.
-    pub async fn prepare_scoped_family_hold(
-        &self,
-        request: &GuardedWrite,
-        head: &rtdb_tx::transact::HeadState,
-        units: BTreeSet<Vec<u8>>,
-    ) -> Result<(HoldFence, GuardedWrite, Admission)> {
-        if !head.meta.shard_placement().scopes_erasure()
-            || !head.meta.ancestors().is_empty()
-            || lineage_of(self.store.as_ref(), self.options.database).await?
-                != self.options.database
-        {
-            return Err(hold_fence::fenced());
-        }
-        self.require_admitted(rtdb_tx::request::RequestKind::Erasure)?;
-        self.prepare_hold(request, head, units, false, None).await
-    }
-
+    /// The N = 1 issuer's hold (H.1.5, H.15.8): its instance names no coordinator and no ticket, moves Arming → Capturing →
+    /// Captured, and after the local commit at v becomes the publication of v's mark (H.19 G4).
     async fn prepare_hold(
         &self,
         request: &GuardedWrite,
         head: &rtdb_tx::transact::HeadState,
         units: BTreeSet<Vec<u8>>,
         retry: bool,
-        local_writer: Option<AppendAuthority>,
+        local_writer: AppendAuthority,
     ) -> Result<(HoldFence, GuardedWrite, Admission)> {
         let captures = request
             .adapter_submit()
@@ -221,21 +229,19 @@ impl WriterCore {
             })
             .collect();
         let mut admission = Admission::read(&self.options.memory)?;
-        let epoch = local_writer
-            .or_else(|| self.seated_authority())
-            .ok_or_else(rtdb_log::no_writer)?
-            .epoch
-            .0;
-        let attempt = FreezeAttempt { coordinator: ShardId::HOME, epoch, h: 0 };
+        let attempt = FreezeAttempt { coordinator: ShardId::HOME, epoch: local_writer.epoch.0, h: 0 };
         let fence = HoldFence::hold(self.family_lineage(), self.options.database, request.logical_sha256()?, attempt, captures);
         // H.8: the instance is written before any member's lease is read, and the walk below is the one
-        // post-create re-scan of the registry (H.19 G7).
-        let instance = fence.open_hold(self.store.as_ref(), Vec::new(), None, None).await?;
+        // post-create re-scan of the registry (H.19 G7). Another hold of the family is an ordinary retry (H.19 U6).
+        let instance = match fence.open_hold(self.store.as_ref(), Vec::new(), None, None).await? {
+            HoldOpen::Opened(instance) => instance,
+            HoldOpen::Wait { .. } | HoldOpen::Busy { .. } => return Err(hold_fence::hold_busy()),
+        };
         if retry {
             return Ok((fence, request.clone(), admission));
         }
         match self.family_capture()
-            .capture_family(self, &fence, &instance, head, local_writer.is_some(), &units, &mut admission)
+            .capture_family(&fence, &instance, head, true, &units, &mut admission)
             .await
         {
             Ok(versions) => Ok((fence, request.clone().with_hold_family(versions), admission)),
@@ -252,6 +258,42 @@ impl WriterCore {
 }
 
 impl FamilyCapture {
+    pub fn store(&self) -> &Arc<UnitStore> { &self.store }
+
+    /// The issuing database.
+    pub fn database(&self) -> Uuid { self.database }
+
+    /// The family lineage, which keys the family's one fence slot (H.17).
+    pub fn family(&self) -> Uuid { Uuid::from_bytes(self.units.lineage().0) }
+
+    pub fn domain(&self) -> &str { &self.domain }
+
+    pub fn units(&self) -> &LineageStore { &self.units }
+
+    pub fn monotonic(&self) -> Arc<dyn rtdb_effects::Monotonic> { Arc::clone(&self.monotonic) }
+
+    pub fn owner_pool_resolver(&self) -> Option<&Arc<dyn crate::OwnerPoolResolver>> { self.owner_pools.as_ref() }
+
+    pub fn unpublished_bytes(&self) -> u64 { self.unpublished_bytes }
+
+    pub fn erase_ledger_bytes(&self) -> u64 { self.erase_ledger_bytes }
+
+    pub fn buffers(&self) -> Arc<BufferPool> { Arc::clone(&self.buffers) }
+
+    pub fn memory(&self) -> &Arc<rtdb_budget::memory::MemoryBudget> { &self.memory }
+
+    pub fn hold_lease(&self) -> Duration { self.hold_lease }
+
+    /// A placed coordinator's capture of a hold instance, inside its turn after the freeze landed (§2.10-H.2.2): every strict
+    /// descendant settled and captured at its settled cut, and the issuer's undone intervals (HC5′, H.19 G10), the instance
+    /// moving Arming → Capturing → Captured. The issuer's live owners are captured at the grant, inside the `Xact` (H.2.4).
+    pub async fn capture_descendants(
+        &self, fence: &HoldFence, instance: &FenceInstance, issuer: &rtdb_tx::transact::HeadState, units: &BTreeSet<Vec<u8>>,
+    ) -> Result<Vec<FamilyHoldVersion>> {
+        let mut admission = Admission::read(&self.memory)?;
+        self.capture_family(fence, instance, issuer, false, units, &mut admission).await
+    }
+
     /// The archive inputs are also used by the placed member's certified owner reader.
     pub fn archive_source(&self) -> crate::cut_evidence::ArchiveSource {
         crate::cut_evidence::ArchiveSource {
@@ -263,7 +305,6 @@ impl FamilyCapture {
 
     async fn capture_family(
         &self,
-        core: &WriterCore,
         fence: &HoldFence,
         instance: &FenceInstance,
         issuer: &rtdb_tx::transact::HeadState,
@@ -273,7 +314,10 @@ impl FamilyCapture {
     ) -> Result<Vec<FamilyHoldVersion>> {
         let database = self.database;
         let store = self.store.as_ref();
-        let log = &core.db_log.seat().ok_or_else(rtdb_log::no_writer)?.log;
+        let log = self.log.as_ref().ok_or_else(rtdb_log::no_writer)?;
+        if !fence.advance(store, |phase| *phase == FencePhase::Arming, FencePhase::Capturing).await? {
+            return Err(hold_fence::fenced());
+        }
         let mut captured = Vec::new();
         let mut visited = BTreeSet::new();
         let mut pending = vec![database];
@@ -292,8 +336,8 @@ impl FamilyCapture {
             }
             pending.extend(children);
             if member == database {
-                let head = with_capture_masks(issuer, &core.erasure_reader.current());
-                self.capture_undone_cuts(core, member, &head, Some(core.segment_log()), units, admission, &mut captured)
+                let head = with_capture_masks(issuer, &self.erasure_reader.current());
+                self.capture_undone_cuts(member, &head, Some(&self.home_log), units, admission, &mut captured)
                     .await?;
                 if capture_issuer {
                     self.capture_hold_head(&head, units, admission, &mut captured)
@@ -301,11 +345,11 @@ impl FamilyCapture {
                 }
                 continue;
             }
-            if lineage_of(store, member).await? != database {
+            if lineage_of(store, member).await? != fence.family() {
                 return Err(hold_fence::fenced());
             }
             let sibling = family_member_address(log.sibling(member)).await?;
-            let (state, reader_log) = self.read_family_member(sibling, fence.family(), instance, core.options.hold_lease).await?;
+            let (state, reader_log) = self.read_family_member(sibling, fence.family(), instance, self.hold_lease).await?;
             let head = state.transactions.head();
             let ancestors = head
                 .meta
@@ -334,13 +378,13 @@ impl FamilyCapture {
                 .await?;
             let head = with_capture_masks(head, &masks);
             // H.19 G10: every settled member's undone intervals, over its retained history at its settled cut.
-            self.capture_undone_cuts(core, member, &head, reader_log.as_ref(), units, admission, &mut captured)
+            self.capture_undone_cuts(member, &head, reader_log.as_ref(), units, admission, &mut captured)
                 .await?;
             if !head.meta.shard_placement().held_by_home() {
                 let reader_log = reader_log.as_ref().ok_or_else(hold_fence::fenced)?;
-                let owners = core
-                    .plane()
-                    .family_hold_owner_heads(core, reader_log, &head, state.head, instance)
+                let owners = self
+                    .plane
+                    .family_hold_owner_heads(self, reader_log, &head, state.head, instance)
                     .await?;
                 for owner in owners {
                     self.capture_hold_head(
@@ -364,7 +408,6 @@ impl FamilyCapture {
     #[allow(clippy::too_many_arguments)]
     pub async fn capture_undone_cuts(
         &self,
-        core: &WriterCore,
         member: Uuid,
         head: &rtdb_tx::transact::HeadState,
         placed: Option<&SegmentLog>,
@@ -419,8 +462,8 @@ impl FamilyCapture {
             // its restore (§2.10-H.3), never from the owner roots its root lists.
             if !before.meta.shard_placement().held_by_home() {
                 let placed = placed.ok_or_else(hold_fence::fenced)?;
-                let owners = core.plane()
-                    .family_hold_undone_owner_heads(core, placed, &before, Lsn(restore.through), Version(restore.at))
+                let owners = self.plane
+                    .family_hold_undone_owner_heads(self, placed, &before, Lsn(restore.through), Version(restore.at))
                     .await?;
                 for owner in owners {
                     self.capture_hold_head(&with_capture_masks(&owner, masks), units, admission, &mut undone).await?;
@@ -482,10 +525,10 @@ impl FamilyCapture {
 
     /// H.16, H.15.2: settles every stream of each strict descendant of `issuer` for `instance`, found by one registry
     /// walk after the instance was added (H.19 G7). The issuer's own streams are never in its own worklist (H.19 G2).
-    pub async fn settle_subtree(&self, core: &WriterCore, issuer: Uuid, instance: &FenceInstance) -> Result<()> {
+    pub async fn settle_subtree(&self, issuer: Uuid, instance: &FenceInstance) -> Result<()> {
         let store = self.store.as_ref();
         let family = Uuid::from_bytes(self.units.lineage().0);
-        let log = &core.db_log.seat().ok_or_else(rtdb_log::no_writer)?.log;
+        let log = self.log.as_ref().ok_or_else(rtdb_log::no_writer)?;
         let mut visited = BTreeSet::new();
         let mut pending: Vec<Uuid> = lineage::children(store, issuer).await?.into_iter().collect();
         while let Some(member) = pending.pop() {
@@ -495,7 +538,7 @@ impl FamilyCapture {
             pending.extend(lineage::children(store, member).await?);
             let sibling = family_member_address(log.sibling(member)).await?;
             let takeover = StreamTakeover::Wake(self.due_reporter.as_deref());
-            let settled = settle_stream(store, family, instance, &sibling, core.options.hold_lease, takeover).await?;
+            let settled = settle_stream(store, family, instance, &sibling, self.hold_lease, takeover).await?;
             // A pending rewind's fenced segment, an ended log: no stream of the member appends.
             let SettledStream::Head { head, epoch, through } = settled else { continue };
             if matches!(head, Head::End { .. }) {
@@ -505,7 +548,7 @@ impl FamilyCapture {
             let head = state.transactions.head();
             if !head.meta.shard_placement().held_by_home() {
                 let reader_log = reader_log.as_ref().ok_or_else(hold_fence::fenced)?;
-                core.plane().family_hold_settle_owners(core, reader_log, head, instance).await?;
+                self.plane.family_hold_settle_owners(self, reader_log, head, instance).await?;
             }
         }
         Ok(())

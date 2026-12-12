@@ -803,6 +803,9 @@ pub struct SeatedFactory {
     /// `domainStorage.legalErasureBound`, which every shard writer's decisions stamp an erase's deadline with.
     legal_erasure_bound: std::time::Duration,
     scope_dues: Option<crate::ScopeDues>,
+    /// The seat's family capture (§2.10-H.15.9): built over this node's reader core of the database, it resolves each member's
+    /// record protection on demand and opens each member's readers per capture.
+    hold_capture: Arc<dyn crate::HoldCapturePort>,
 }
 
 /// What a writer of a shard that runs on another node is built from.
@@ -846,6 +849,7 @@ impl SeatedCore for WriterCore {
             erasure_reader: Arc::clone(self.erasure_reader()),
             legal_erasure_bound: self.options().legal_erasure_bound,
             scope_dues: self.options().due_reporter.clone().map(|reporter| crate::ScopeDues::new(reporter, database)),
+            hold_capture: Arc::new(self.family_capture()),
         }
     }
 }
@@ -970,6 +974,8 @@ pub async fn start_seated(
     let home_epoch = home.home_epoch().await?;
     let (parts, gate) = factory.parts(shard, seat.epoch, home_epoch, durable, frontier, port as Arc<dyn ShardPort>)?;
     let mut writer = ShardWriter::new(parts)?.with_scope_dues(factory.scope_dues.clone());
+    // A coordinator seated here captures a legal hold's family through this node's reader (§2.10-H.15.9).
+    writer.capture_holds(Some(Arc::clone(&factory.hold_capture)));
     *writer.reader().lock_trim().await = trim_floor;
     if base.is_some() {
         writer.adopt_base();

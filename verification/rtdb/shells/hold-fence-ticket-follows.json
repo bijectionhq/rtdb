@@ -1,0 +1,28 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/writer/scoped.rs"
+      ],
+      "require": {
+        "H.15.4 the run's instance follows it onto a new turn, or is re-opened and captured again (\u00a72.10-H.15.4)": "let\\s*follows\\s*=\\s*match\\s*\\&current\\.decision\\.hold\\s*\\{\\s*Some\\(held\\)\\s*=>\\s*self\\.follow_hold\\(held,\\s*turn\\)\\.await\\?,\\s*None\\s*=>\\s*false,\\s*\\};"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/unit-store/src/crypt/lineage/hold_fence.rs"
+      ],
+      "require": {
+        "H.15.4 the instance's ticket is updated by CAS, below Granted only (\u00a72.10-H.15.4)": "if\\s*!matches!\\(instance\\.phase,\\s*FencePhase::Arming\\s*\\|\\s*FencePhase::Capturing\\s*\\|\\s*FencePhase::Captured\\)\\s*\\{\\s*return\\s*Ok\\(SlotEdit::Keep\\(false\\)\\);\\s*\\}\\s*if\\s*instance\\.ticket\\s*==\\s*Some\\(ticket\\)\\s*\\{\\s*return\\s*Ok\\(SlotEdit::Keep\\(true\\)\\);\\s*\\}\\s*instance\\.ticket\\s*=\\s*Some\\(ticket\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/sharded/custody.rs"
+      ],
+      "require": {
+        "H.15.4 the due judges an instance by the ticket it records, against this Home's table (\u00a72.10-H.15.4, H.2.5)": "match\\s*\\(instance\\.coordinator,\\s*instance\\.ticket\\)\\s*\\{"
+      }
+    }
+  ]
+}

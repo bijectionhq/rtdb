@@ -637,7 +637,7 @@ async fn ticketed_freeze_parks_after_reservation_growth_and_grants_joined_writes
     let run = ErasePlan { coordinator: c, plan: [5; 32] };
     let EraseTurnAnswer::Turn(turn) = home.ask_erase_turn(AskEraseTurn {
         run, coordinator_epoch: 1, home_epoch: HOME_EPOCH, units: units.clone(),
-        places_hint: BTreeSet::new(), participants: BTreeSet::from([c]),
+        places_hint: BTreeSet::new(), participants: BTreeSet::from([c]), holds: false,
     }).unwrap() else { panic!("no placement holds the coordinator"); };
 
     let moving = home.begin_placement(Record::Shard(ShardRecord::Place {
@@ -645,7 +645,7 @@ async fn ticketed_freeze_parks_after_reservation_growth_and_grants_joined_writes
     })).await.unwrap();
     let write = Ask { floor: Timestamp(1_000), time: TimeReq::Observed(1_000), window: rtdb_tx::time_window::TimeWindow::OPEN, global: false };
     let reply = home.grant_erase_xact(EraseXactAsk {
-        run, turn, units, frozen: None, xact: XactAsk {
+        run, turn, units, frozen: None, holds: false, xact: XactAsk {
             shard: c, epoch: 1, home_epoch: HOME_EPOCH, globals_through: Version(0), applied_through: Version(0),
             vector_seen: 0, ask: write, joined: vec![write], transaction: TRANSACTION, participants: BTreeSet::from([c, other]),
             span: None, scoped: None,

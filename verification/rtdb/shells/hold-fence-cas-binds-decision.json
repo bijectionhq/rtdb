@@ -1,0 +1,29 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/writer/cross_attempt.rs"
+      ],
+      "require": {
+        "HC2 the instance is bound to v by one CAS of its own identity before any X2 read; a lost CAS refuses v (\u00a72.10-H.2.3)": "if\\s*let\\s*Some\\(fence\\)\\s*=\\s*erase\\.and_then\\(\\|erase\\|\\s*erase\\.hold\\)\\s*\\&\\&\\s*let\\s*Err\\(error\\)\\s*=\\s*self\\.grant_hold\\(fence,\\s*grant\\.version\\)\\.await\\s*\\{\\s*return\\s*Err\\(self\\.refuse_granted\\(\\&granted,\\s*transaction,\\s*participants,\\s*error\\)\\.await\\);\\s*\\}[\\s\\S]*?let decide = async \\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/unit-store/src/crypt/lineage/hold_fence.rs"
+      ],
+      "require": {
+        "HC2 Granted{v} is reached only from Captured, by the instance's own identity (\u00a72.10-H.2.3)": "pub\\s*async\\s*fn\\s*grant\\(\\&self,\\s*store:\\s*\\&UnitStore,\\s*v:\\s*Version\\)\\s*\\->\\s*Result<\\(\\)>\\s*\\{\\s*if\\s*self\\.advance\\(store,\\s*\\|phase\\|\\s*\\*phase\\s*==\\s*FencePhase::Captured,\\s*FencePhase::Granted\\s*\\{\\s*v\\s*\\}\\)\\.await\\?\\s*\\{",
+        "HC2 a turn's close never removes a Granted{v} instance (\u00a72.10-H.2.2, H.2.3)": "slot\\.instances\\.retain\\(\\|instance\\|\\s*!\\(instance\\.identity\\s*==\\s*self\\.identity\\s*\\&\\&\\s*matches!\\(instance\\.phase,\\s*FencePhase::Arming\\s*\\|\\s*FencePhase::Capturing\\s*\\|\\s*FencePhase::Captured\\)\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/owner/writer/cross.rs"
+      ],
+      "require": {
+        "HC2 a hold is never decided without its instance's captures (\u00a72.10-H.2.2, H.2.4)": "\\(Some\\(_\\),\\s*_\\)\\s*=>\\s*return\\s*Err\\(rtdb_unit_store::crypt::lineage::hold_fence::fenced\\(\\)\\),"
+      }
+    }
+  ]
+}

@@ -23,7 +23,7 @@
         "rust/crates/shard/src/multi/family_hold.rs"
       ],
       "require": {
-        "G6 a placed owner stream is taken over by its Home's owner failover (\u00a72.10-H.19 G6)": "settle_stream\\(core\\.unit_store\\(\\), family, instance, &physical, core\\.options\\(\\)\\.hold_lease, StreamTakeover::OwnerFailover\\)"
+        "G6 a placed owner stream is taken over by its Home's owner failover (\u00a72.10-H.19 G6)": "settle_stream\\(capture\\.store\\(\\), family, instance, &physical, capture\\.hold_lease\\(\\), StreamTakeover::OwnerFailover\\)"
       }
     }
   ]

@@ -5,7 +5,7 @@
         "rust/crates/writer/src/multi/erasure.rs"
       ],
       "require": {
-        "HG6 every mask publication adds its own Publishing instance and settles the issuer's subtree before the mark (\u00a72.10-H.16.1)": "let mut fence = HoldFence::publication\\(self\\.database\\.family_lineage\\(\\), issuer, position\\);\\s*let instance = fence\\.open_publication\\(store, Vec::new\\(\\)\\)\\.await\\?;\\s*self\\.database\\.family_capture\\(\\)\\.settle_subtree\\(self\\.database, issuer, &instance\\)\\.await\\?;\\s*let marked = ledger\\.publish_and_mark\\(position\\)\\.await\\?;",
+        "HG6 every mask publication adds its own Publishing instance and settles the issuer's subtree before the mark (\u00a72.10-H.16.1)": "let mut fence = HoldFence::publication\\(self\\.database\\.family_lineage\\(\\), issuer, position\\);\\s*let instance = fence\\.open_publication\\(store, Vec::new\\(\\)\\)\\.await\\?;\\s*self\\.database\\.family_capture\\(\\)\\.settle_subtree\\(issuer, &instance\\)\\.await\\?;\\s*let marked = ledger\\.publish_and_mark\\(position\\)\\.await\\?;",
         "HG6 a Publishing instance is removed only after its mark is visible (\u00a72.10-H.19 U5)": "if marked < position \\{[\\s\\S]*?return Err\\([\\s\\S]*?\\}\\s*fence\\.close\\(store\\)\\.await\\?;"
       }
     },
@@ -14,7 +14,8 @@
         "rust/crates/unit-store/src/crypt/lineage/hold_fence.rs"
       ],
       "require": {
-        "H.18 a publication is added beside any instance; holds stay mutually exclusive": "if slot\\.instances\\.iter\\(\\)\\.any\\(FenceInstance::is_hold\\) \\{\\s*return Err\\(hold_busy\\(\\)\\);\\s*\\}"
+        "H.18 a publication is added beside any instance; holds stay mutually exclusive (REDESIGNED \u00a72.10-H.19 U6: a standing hold answers Busy, never an instance beside it)": "if let Some\\(standing\\) = slot\\.instances\\.iter\\(\\)\\.find\\(\\|instance\\| instance\\.is_hold\\(\\)\\) \\{[\\s\\S]*?return Ok\\(if superseded \\{ SlotEdit::Write\\(busy\\) \\} else \\{ SlotEdit::Keep\\(busy\\) \\}\\);\\s*\\}",
+        "H.19 G4 a committed hold becomes its mark's publication in one CAS: a fresh instance gating every unit (\u00a72.10-H.19 G4, U5)": "let\\s*hold\\s*=\\s*slot\\.instances\\.remove\\(at\\);\\s*slot\\.instances\\.push\\(FenceInstance\\s*\\{\\s*identity:\\s*fresh_identity\\(issuer,\\s*request,\\s*hold\\.identity\\.attempt\\),\\s*added_at:\\s*0,\\s*phase:\\s*publishing,\\s*held:\\s*HeldUnits::All,\\s*subtree:\\s*hold\\.subtree,\\s*coordinator:\\s*None,\\s*ticket:\\s*None,"
       }
     },
     {
@@ -22,7 +23,8 @@
         "rust/crates/writer/src/multi/erasure/hold.rs"
       ],
       "require": {
-        "H.19 G2 the issuer settles only its strict descendants' streams, found after the instance was added": "let mut pending: Vec<Uuid> = lineage::children\\(store, issuer\\)\\.await\\?\\.into_iter\\(\\)\\.collect\\(\\);"
+        "H.19 G2 the issuer settles only its strict descendants' streams, found after the instance was added": "let mut pending: Vec<Uuid> = lineage::children\\(store, issuer\\)\\.await\\?\\.into_iter\\(\\)\\.collect\\(\\);",
+        "H.19 G4 a stopped N = 1 writer's committed hold becomes its publication before the owed entry publishes (\u00a72.10-H.19 G4)": "fence\\.publish_hold\\(self\\.store\\.as_ref\\(\\),\\s*\\|phase\\|\\s*phase\\.is_hold\\(\\),\\s*position\\)\\.await\\?;\\s*\\}\\s*self\\.close_family_hold\\(\\&fence\\)\\.await\\?;"
       }
     },
     {
@@ -31,6 +33,31 @@
       ],
       "require": {
         "H.16.1 a Publishing instance gates every unit": "HeldUnits::All => gating\\.all = true,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/sharded/custody.rs"
+      ],
+      "require": {
+        "H.19 G4 a hold's mask publishes only through the publication its granted instance becomes (\u00a72.10-H.19 G4)": "let\\s*owed\\s*=\\s*home\\.await_scoped_owed\\(through\\)\\.await\\?;\\s*if\\s*owed\\.is_empty\\(\\)\\s*\\{\\s*return\\s*Ok\\(\\(\\)\\);\\s*\\}\\s*(?://[^\\n]*\\n\\s*)*settle_granted_holds\\(core,\\s*\\&owed\\)\\.await\\?;",
+        "H.19 G4 the due replaces a committed Granted{v} before it drives the publication (\u00a72.10-H.19 G4)": "Some\\(crate::XactEnd::Commit\\)\\s*=>\\s*\\{\\s*fence\\.publish_hold\\(\\&store,\\s*\\|phase\\|\\s*\\*phase\\s*==\\s*FencePhase::Granted\\s*\\{\\s*v\\s*\\},\\s*v\\.0\\)\\.await\\?;\\s*standing\\s*\\|=\\s*!drive_publication\\(core,\\s*v\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/writer/decisions.rs"
+      ],
+      "require": {
+        "H.19 G4 an N = 1 hold committed at v becomes v's publication before it publishes (\u00a72.10-H.19 G4, H.15.8)": "fence\\.publish_hold\\(self\\.store\\.as_ref\\(\\),\\s*\\|phase\\|\\s*\\*phase\\s*==\\s*FencePhase::Captured,\\s*receipt\\.basis\\.position\\(\\)\\)\\.await\\?;\\s*\\}\\s*self\\.discard_stages_closed_at\\(receipt\\.basis\\.position\\(\\)\\)\\.await\\?;\\s*self\\.erasure\\(\\)\\.write_owed_ledger_entry\\(receipt\\.basis\\.position\\(\\)\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi.rs"
+      ],
+      "require": {
+        "H.19 G4 a successor settles the stopped writer's hold before its owed entry publishes (\u00a72.10-H.19 G4)": "self\\.settle_previous_family_hold\\(writer_epoch\\)\\.await\\?;\\s*self\\.erasure_work\\(\\)\\.finish_owed_erasure\\(\\)\\.await\\s*\\}\\.await;"
       }
     }
   ]

@@ -23,7 +23,7 @@
       ],
       "require": {
         "G11 a pending private rewind is captured from its base's registered retained root, never waiting on exposure or the restorer (\u00a72.10-H.19 G11 step 3)": "SettledStream::PrivateRewind\\s*\\{\\s*base,\\s*\\.\\.\\s*\\}\\s*=>\\s*Ok\\(\\(self\\.read_restore_base\\(log\\.database\\(\\),\\s*\\&base\\)\\.await\\?,\\s*None\\)\\),[\\s\\S]*?let\\s*image\\s*=\\s*ColdImage::of_cold_head\\(base\\)\\.ok_or_else\\(hold_fence::fenced\\)\\?;[\\s\\S]*?RegisteredRetainedRoot::require\\(\\s*self\\.store\\.as_ref\\(\\),\\s*member,\\s*Lsn\\(root\\.root_publish\\.through\\.0\\),\\s*root\\.root_publish\\.root,\\s*\\)\\.await\\?;\\s*\\}\\s*Committed::from_cold\\(member,\\s*\\&self\\.catalogs,\\s*self\\.adapter_receipt_retention,\\s*\\&cold\\)\\.await",
-        "G10 G11 a settled member's capture, a rewinding one's base included, covers its undone intervals (\u00a72.10-H.19 G11 step 3)": "let\\s*\\(state,\\s*reader_log\\)\\s*=\\s*self\\.read_family_member\\(sibling,\\s*fence\\.family\\(\\),\\s*instance,\\s*core\\.options\\.hold_lease\\)\\.await\\?;[\\s\\S]*?self\\.capture_undone_cuts\\(core,\\s*member,\\s*\\&head,\\s*reader_log\\.as_ref\\(\\),\\s*units,\\s*admission,\\s*\\&mut\\s*captured\\)"
+        "G10 G11 a settled member's capture, a rewinding one's base included, covers its undone intervals (\u00a72.10-H.19 G11 step 3)": "let\\s*\\(state,\\s*reader_log\\)\\s*=\\s*self\\.read_family_member\\(sibling,\\s*fence\\.family\\(\\),\\s*instance,\\s*self\\.hold_lease\\)\\.await\\?;[\\s\\S]*?self\\.capture_undone_cuts\\(member,\\s*\\&head,\\s*reader_log\\.as_ref\\(\\),\\s*units,\\s*admission,\\s*\\&mut\\s*captured\\)"
       }
     }
   ]

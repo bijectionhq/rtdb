@@ -1,0 +1,29 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/remote/seated.rs"
+      ],
+      "require": {
+        "H.15.9 a coordinator seated on another node captures through that node's family reader (\u00a72.10-H.15.9)": "writer\\.capture_holds\\(Some\\(Arc::clone\\(\\&factory\\.hold_capture\\)\\)\\);",
+        "H.15.9 the seat's family reader is built over its own reader core (\u00a72.10-H.15.9)": "hold_capture:\\s*Arc::new\\(self\\.family_capture\\(\\)\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/lane.rs"
+      ],
+      "require": {
+        "H.2.1 the coordinator's capture port is injected at Lane::spawn beside its peer reads (\u00a72.10-H.2.1)": "writer\\.read_peers\\(Arc::clone\\(\\&routes\\)\\s*as\\s*Arc<dyn\\s*PeerReads>\\);\\s*//\\s*A\\s*scoped\\s*coordinator\\s*captures\\s*a\\s*legal\\s*hold's\\s*family\\s*through\\s*the\\s*same\\s*process's\\s*reader\\s*\\(\u00a72\\.10\\-H\\.2\\.1\\)\\.\\s*writer\\.capture_holds\\(hold_capture\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/erasure/hold.rs"
+      ],
+      "require": {
+        "H.15.9 each member is read under its own record protection (\u00a72.10-H.15.9)": "\\.with_record_protection\\(Arc::new\\(\\s*self\\.record_keys\\.protection\\(member,\\s*family\\),\\s*\\)\\)"
+      }
+    }
+  ]
+}

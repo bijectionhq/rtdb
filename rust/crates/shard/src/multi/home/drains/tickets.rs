@@ -20,6 +20,8 @@ pub(super) struct Ticket {
     units: Vec<UnitAnchorKey>,
     places: BTreeSet<Place>,
     reserved: BTreeSet<ShardId>,
+    /// The virtual party `HOLD(lineage)` (§2.10-H.15.3): hold erases of the family hold a turn one at a time, in FIFO order.
+    holds: bool,
     turns: u8,
     k: u64,
     state: TicketState,
@@ -140,11 +142,31 @@ impl Drains {
                 }
             }
         }
-        for ticket in self.tickets.values_mut() {
+        // HOLD(lineage) (§2.10-H.15.3): a hold ticket starts a turn only while no other hold ticket holds one, and only the
+        // eldest waiting hold ticket starts.
+        let mut hold_taken = self.tickets.values().any(|ticket| ticket.holds && !matches!(ticket.state, TicketState::Parked));
+        let eldest_hold = self.tickets.iter()
+            .filter(|(_, ticket)| ticket.holds && matches!(ticket.state, TicketState::Parked) && ticket.eligible(&self.arms))
+            .min_by_key(|(_, ticket)| ticket.id.seq).map(|(plan, _)| *plan);
+        for (plan, ticket) in self.tickets.iter_mut() {
             if matches!(ticket.state, TicketState::Parked) && ticket.eligible(&self.arms) {
+                if ticket.holds && (hold_taken || eldest_hold != Some(*plan)) {
+                    continue;
+                }
+                hold_taken |= ticket.holds;
                 ticket.start_turn(now);
             }
         }
+    }
+
+    /// Whether `ticket` of the coordinator `(shard, epoch)` holds a live turn or a grant (§2.10-H.2.5): the only tickets a
+    /// standing hold instance below `Granted` may belong to. Read under Home's lock, from the in-memory table alone.
+    pub(in crate::multi) fn erase_ticket_live(&self, coordinator: (ShardId, u64), ticket: (u64, u64)) -> bool {
+        self.tickets.iter().any(|(plan, held)| {
+            plan.coordinator == coordinator.0 && held.epoch == coordinator.1
+                && held.id.home_epoch.0 == ticket.0 && held.id.seq == ticket.1
+                && matches!(held.state, TicketState::Turn { .. } | TicketState::Granted(_))
+        })
     }
 
     pub(super) fn can_drain(&self, seq: u64) -> bool {
@@ -169,12 +191,13 @@ impl Drains {
             Ticket {
                 id: EraseTicket { home_epoch: ask.home_epoch, seq }, first_sequence: seq,
                 epoch: ask.coordinator_epoch, units: ask.units.clone(), places: BTreeSet::new(),
-                reserved: BTreeSet::from([ask.run.coordinator]), turns: 0, k: 0, state: TicketState::Parked,
+                reserved: BTreeSet::from([ask.run.coordinator]), holds: ask.holds, turns: 0, k: 0, state: TicketState::Parked,
             }
         });
         if ticket.epoch != ask.coordinator_epoch || ticket.units != ask.units {
             return EraseTurnAnswer::AskAgain;
         }
+        ticket.holds |= ask.holds;
         ticket.places.extend(ask.places_hint);
         ticket.reserved.extend(ask.participants);
         self.refresh(placement, now);
@@ -262,8 +285,40 @@ mod tests {
         AskEraseTurn {
             run: ErasePlan { coordinator: COORDINATOR, plan: [7; 32] }, coordinator_epoch: 1, home_epoch: HOME_EPOCH,
             units: vec![UnitAnchorKey::from_parts(50, UnitDigest([3; 32]))],
-            places_hint: BTreeSet::new(), participants: BTreeSet::from([COORDINATOR]),
+            places_hint: BTreeSet::new(), participants: BTreeSet::from([COORDINATOR]), holds: false,
         }
+    }
+
+    fn hold_ask(plan: u8, seq_units: u64) -> AskEraseTurn {
+        AskEraseTurn {
+            run: ErasePlan { coordinator: COORDINATOR, plan: [plan; 32] }, units: vec![UnitAnchorKey::from_parts(seq_units, UnitDigest([plan; 32]))],
+            holds: true, ..ask()
+        }
+    }
+
+    /// §2.10-H.15.3 (unrun): hold erases of one family never hold a turn at once; they are served FIFO, a plain erase beside
+    /// them is not held back, and a ticket's turn is live for the due only in `Turn` or `Granted` at its own coordinator epoch.
+    #[test]
+    fn hold_erases_take_the_hold_party_in_fifo_order() {
+        let placement = placement();
+        let now = Instant::now();
+        let mut drains = Drains::default();
+        let first = turned(drains.ask_erase(hold_ask(1, 50), &placement, now));
+        assert!(drains.erase_ticket_live((COORDINATOR, 1), (HOME_EPOCH.0, first.ticket.seq)));
+        assert!(!drains.erase_ticket_live((COORDINATOR, 2), (HOME_EPOCH.0, first.ticket.seq)), "another coordinator epoch");
+        let EraseTurnAnswer::Parked(second) = drains.ask_erase(hold_ask(2, 60), &placement, now) else { panic!("HOLD(lineage) is taken"); };
+        let EraseTurnAnswer::Parked(third) = drains.ask_erase(hold_ask(3, 70), &placement, now) else { panic!("HOLD(lineage) is taken"); };
+        assert!(!drains.erase_ticket_live((COORDINATOR, 1), (HOME_EPOCH.0, second.seq)), "a parked ticket holds no live turn");
+        let plain = turned(drains.ask_erase(AskEraseTurn { run: ErasePlan { coordinator: COORDINATOR, plan: [9; 32] },
+            units: vec![UnitAnchorKey::from_parts(80, UnitDigest([9; 32]))], ..ask() }, &placement, now));
+        assert_ne!(plain.ticket, first.ticket, "an erase without a hold is not held back by HOLD(lineage)");
+        drains.grant_erase(hold_ask(1, 50).run, Version(8));
+        drains.observe_erase_ends(|_| Some(XactEnd::Commit));
+        drains.refresh(&placement, now);
+        assert!(matches!(drains.poll_erase(AwaitEraseTurn { run: hold_ask(2, 60).run, coordinator_epoch: 1, ticket: second, k_seen: None },
+            &placement, now), EraseTurnAnswer::Turn(_)), "the eldest waiting hold goes next");
+        assert_eq!(drains.poll_erase(AwaitEraseTurn { run: hold_ask(3, 70).run, coordinator_epoch: 1, ticket: third, k_seen: None },
+            &placement, now), EraseTurnAnswer::Parked(third));
     }
 
     fn awaiting(turn: EraseTurn) -> AwaitEraseTurn {

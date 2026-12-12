@@ -4009,6 +4009,58 @@ async fn legal_hold_sources(root: &WriterCore) -> Vec<Value> {
     }).collect()
 }
 
+/// §2.10-H.19 G4, H.15.8 (unrun; GUESSED: no other instance of the family is added or removed during the erase): an N = 1 hold
+/// erase's instance becomes its mark's publication in one CAS after the local commit, so the family slot sees exactly three
+/// gating changes (the hold added, replaced by its publication, the publication removed), never a separate publication beside a
+/// hold removed after publishing.
+#[tokio::test(start_paused = true)]
+async fn an_n1_hold_erase_publishes_through_its_own_instance() {
+    use rtdb_fold_persisted::persisted::history::ForkFrom;
+    use rtdb_unit_store::crypt::lineage::hold_fence::SlotRecord;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut root, epoch) = writer_with_history(&cell).await;
+    let (mut child, child_epoch) = forked_writer(&cell, &mut root, CHILD, ForkFrom::Head).await;
+    assert!(!put_refused(&cell, &mut child, child_epoch, 1, b"child-only", UNIT).await);
+    child.flush_writer().park().await.unwrap();
+    drop(child);
+    let before = SlotRecord::current(cell.store.as_ref(), DATABASE).await.unwrap().gating_gen;
+    let erase = submission(&cell, &root, 1, vec![], vec![hold_unit_erase()]);
+    assert!(matches!(submit(&mut root, epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
+    let slot = SlotRecord::current(cell.store.as_ref(), DATABASE).await.unwrap();
+    assert!(slot.instances.is_empty());
+    assert_eq!(slot.gating_gen, before + 3, "hold added, replaced by its publication, publication removed (H.19 G4)");
+    assert_eq!(legal_hold_sources(&root).await, [Value::Binary(b"child-only".to_vec())]);
+}
+
+/// §2.10-H.19 G2 (unrun; GUESSED: the fork's gate renews within one lease after the instance is added): a fork's own hold instance
+/// never gates the fork's own writes, while its descendant's write of a held unit is refused until the instance closes.
+#[tokio::test]
+async fn a_fork_issuers_own_instance_gates_only_its_descendants() {
+    use rtdb_fold_persisted::persisted::history::ForkFrom;
+    use rtdb_format::log_record::shard::{FreezeAttempt, ShardId};
+    use rtdb_unit_store::crypt::lineage::hold_fence::{HoldFence, HoldOpen};
+    use rtdb_value::{error::{BusyKind, Kind}, unit_digest::UnitDigest};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut root, _) = writer_with_history(&cell).await;
+    let (mut child, child_epoch) = forked_writer(&cell, &mut root, CHILD, ForkFrom::Head).await;
+    let (mut grandchild, grandchild_epoch) = forked_writer(&cell, &mut child, OTHER, ForkFrom::Head).await;
+    let attempt = FreezeAttempt { coordinator: ShardId::HOME, epoch: child_epoch, h: 0 };
+    let fence = HoldFence::hold(DATABASE, CHILD, [4; 32], attempt, [(b"legal-hold".to_vec(), [UnitDigest::of(UNIT).0].into())].into());
+    let HoldOpen::Opened(_) = fence.open_hold(cell.store.as_ref(), Vec::new(), None, None).await.unwrap() else { panic!("the slot is empty") };
+    tokio::time::sleep(child.options().hold_lease).await;
+
+    assert!(!put_refused(&cell, &mut child, child_epoch, 1, b"issuer-own", UNIT).await,
+        "the issuer is never gated by its own instance (H.19 G2, HG5)");
+    let put = submission(&cell, &grandchild, 1, vec![], vec![put_unit(b"racing", b"row", UNIT)]);
+    let write = grandchild.writes().adapter_submit(grandchild_epoch, PRINCIPAL, put, rtdb_value::labels::DecisionVisibility::unrestricted()).await;
+    assert_eq!(write.unwrap_err().kind, Kind::Busy(BusyKind::ErasureFenced), "a strict descendant of the issuer is gated");
+    fence.close(cell.store.as_ref()).await.unwrap();
+}
+
 fn hold_unit_erase() -> adapter::Mutation {
     adapter::Mutation::Erase(adapter::EraseUnits {
         units: [UNIT.to_vec()].into(),

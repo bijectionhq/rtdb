@@ -769,6 +769,11 @@ impl<'r, 'a> CrossWork<'r, 'a> {
     fn scoped_attempt(&self) -> Option<FreezeAttempt> {
         self.scoped_decision().map(|scoped| scoped.attempt)
     }
+
+    /// The descendant and undone copies the run's hold instance captured (§2.10-H.15.5), which its decision carries.
+    fn hold_copies(&self) -> Option<&'r [rtdb_typed::submit::FamilyHoldVersion]> {
+        self.scoped_decision().and_then(|scoped| scoped.hold.as_ref()).map(|hold| hold.copies.as_slice())
+    }
 }
 
 impl CrossWork<'_, '_> {
@@ -869,6 +874,9 @@ impl ShardWriter {
     /// Sends this writer's reads of the other shards through `peers` from now on (SHARD-v1 §6.3 step 3); the shard
     /// runtime calls it before the writer runs. A writer without peers reads its own places only.
     pub(crate) fn read_peers(&mut self, peers: Arc<dyn PeerReads>) { self.peers = Some(peers); }
+
+    /// The reader this writer, as a scoped coordinator, captures a legal hold's descendants through (§2.10-H.2.1, H.15.9).
+    pub(crate) fn capture_holds(&mut self, capture: Option<Arc<dyn crate::HoldCapturePort>>) { self.hold_capture = capture; }
 
     /// The shards a cross-shard transaction of `ready` holds as participants (SHARD-v2 §4 X1): this writer and every shard
     /// owning a place of a row it writes, by this writer's placement map. A shard the transaction only reads is no
@@ -1293,26 +1301,30 @@ impl ShardWriter {
     /// appends into each participant's share by the places its rows lie at, by this writer's placement map. A write on
     /// a shard outside `participants` is a miss. The transaction's receipt row is in the share of the shard owning its
     /// anchor, this one, which always has a share.
+    #[allow(clippy::too_many_arguments)]
     async fn decide_cross(
         &mut self, ready: &Ready<'_>, grant: crate::ShardGrant, admission: &mut Admission, floor: Timestamp,
         opened: &dyn ClaimVerifier, participants: &BTreeSet<ShardId>, scoped_attempt: Option<FreezeAttempt>,
+        hold_copies: Option<&[rtdb_typed::submit::FamilyHoldVersion]>,
     ) -> Result<Decided> {
         let request: &GuardedWrite = &ready.transact;
         let buffers = Arc::clone(&self.buffers);
         let claims: &dyn ClaimVerifier = opened;
         let memory = Arc::clone(self.pipeline.durable().memory());
         let peers = peer_context(self.peers.as_ref(), &self.port, self.shard, grant.version, memory, participants.clone());
+        // §2.10-H.2.2, H.2.4: a hold's copies are its instance's descendant and undone captures, taken in the turn, and the issuer's
+        // live owners read here at `v − 1`. A hold decided without its instance's captures would mask what it never copied.
         let captured;
-        let request = if let (Some(_), Some(descendants), Some(units)) =
-            (scoped_attempt, request.hold_family(), request.hold_units())
-        {
-            let mut versions = descendants.to_vec();
-            let own = self.pipeline.read_head(request)?;
-            self.capture_hold_at_grant(&own, grant.version, peers.as_ref(), &units, admission, &mut versions).await?;
-            captured = request.clone().with_hold_family(versions);
-            &captured
-        } else {
-            request
+        let request = match (request.hold_units(), hold_copies) {
+            (Some(units), Some(descendants)) if scoped_attempt.is_some() => {
+                let mut versions = descendants.to_vec();
+                let own = self.pipeline.read_head(request)?;
+                self.capture_hold_at_grant(&own, grant.version, peers.as_ref(), &units, admission, &mut versions).await?;
+                captured = request.clone().with_hold_family(versions);
+                &captured
+            }
+            (Some(_), _) => return Err(rtdb_unit_store::crypt::lineage::hold_fence::fenced()),
+            (None, _) => request,
         };
         let tenancy;
         let request = if self.shard != ShardId::HOME && request.reads_tenancy(self.head()) {
@@ -1426,35 +1438,6 @@ impl ShardWriter {
         let owners = peer_context(self.peers.as_ref(), &self.port, self.shard, grant.version, Arc::clone(self.pipeline.durable().memory()), participants.clone());
         let shares = self.with_owner_corrections(shares, owners.as_ref(), &buffers).await?;
         self.encoded(shares, &tx, participants)
-    }
-
-    async fn capture_hold_at_grant(
-        &self, head: &HeadState, grant: Version, peers: Option<&PeerContext<'_>>, units: &BTreeSet<Vec<u8>>,
-        admission: &mut Admission, versions: &mut Vec<rtdb_typed::submit::FamilyHoldVersion>,
-    ) -> Result<()> {
-        use rtdb_unit_store::crypt::lineage::hold_fence::fenced;
-
-        let placement = head.meta.shard_placement();
-        let owners: BTreeSet<_> = super::custody_owners(placement).collect();
-        if placement.independent_streams().any(|(shard, _)| !owners.contains(&shard)) {
-            return Err(fenced());
-        }
-        for owner in owners {
-            let peer;
-            let head = if owner == self.shard {
-                head
-            } else {
-                peer = peers.ok_or_else(fenced)?.state_at(owner, &self.buffers).await
-                    .map_err(|_| fenced())?.0;
-                peer.head()
-            };
-            if head.cut().basis.version() >= grant {
-                return Err(fenced());
-            }
-            let head = crate::owner::family::admit_owner(head, &self.erasures);
-            versions.extend(rtdb_tx::transact::retained_hold_versions(&head, &self.buffers, admission, units).await?);
-        }
-        Ok(())
     }
 
     /// Decides `kernel`, a router change of a place several shards own, at `grant` (SHARD-v2 R57 §3), and splits the decision

@@ -1,0 +1,30 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/sharded/custody.rs"
+      ],
+      "require": {
+        "H.2.5 the due removes an instance below Granted only when its ticket holds no live turn at this Home (\u00a72.10-H.2.5)": "\\(Some\\(coordinator\\),\\s*Some\\(ticket\\)\\)\\s*if\\s*home\\.erase_ticket_live\\(coordinator,\\s*ticket\\)\\s*=>\\s*standing\\s*=\\s*true,\\s*_\\s*=>\\s*fence\\.close_ungranted\\(\\&store\\)\\.await\\?,",
+        "HC2 the due leaves Granted{v} standing while v is undecided (\u00a72.10-H.2.5)": "FencePhase::Granted\\s*\\{\\s*v\\s*\\}\\s*=>\\s*match\\s*home\\.scoped_owed\\(v\\)\\s*\\{\\s*None\\s*=>\\s*standing\\s*=\\s*true,",
+        "HC2 a Granted{v} is removed undecided never: only once the mark passed v, or v is decided (\u00a72.10-H.2.5, H.2.3)": "None if home\\.scoped_marked_through\\(\\) >= v => fence\\.close\\(&store\\)\\.await\\?,\\s*(?://[^\\n]*\\n\\s*)*None => standing = true,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/sharded.rs"
+      ],
+      "require": {
+        "H.2.5 Home's seat open runs the due over the instances this issuer left (\u00a72.10-H.2.5)": "if\\s*placement\\.scopes_erasure\\(\\)\\s*\\&\\&\\s*let\\s*Err\\(error\\)\\s*=\\s*self\\.close_hold_fences\\(\\)\\.await\\s*\\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home/drains/tickets.rs"
+      ],
+      "require": {
+        "H.2.5 a ticket is live only in Turn or Granted at its own coordinator epoch (\u00a72.10-H.2.5)": "plan\\.coordinator\\s*==\\s*coordinator\\.0\\s*\\&\\&\\s*held\\.epoch\\s*==\\s*coordinator\\.1\\s*\\&\\&\\s*held\\.id\\.home_epoch\\.0\\s*==\\s*ticket\\.0\\s*\\&\\&\\s*held\\.id\\.seq\\s*==\\s*ticket\\.1\\s*\\&\\&\\s*matches!\\(held\\.state,\\s*TicketState::Turn\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*TicketState::Granted\\(_\\)\\)"
+      }
+    }
+  ]
+}

@@ -1,0 +1,24 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/writer/scoped.rs"
+      ],
+      "require": {
+        "HC1 a hold instance opens only inside its turn, once the attempt's freeze landed and the family was read under it (\u00a72.10-H.2.2)": "let\\s*places\\s*=\\s*self\\.family_of\\(units,\\s*frozen\\.basis\\.version\\(\\)\\)\\.await\\?;[\\s\\S]*?\\(Some\\(hold\\),\\s*ScopedWork::Client\\(ready\\)\\)\\s*=>\\s*match\\s*self\\.open_hold\\(ready,\\s*hold,\\s*attempt,\\s*turn\\)\\.await\\?\\s*\\{",
+        "E5 every non-grant exit of a turn closes the instance below Granted (\u00a72.10-H.2.2)": "Ok\\(EraseCross::Deferred\\(EraseDeferred::Current\\(EraseTurnAnswer::Turn\\(_\\)\\)\\)\\)\\s*=>\\s*\\{\\}\\s*_\\s*=>\\s*self\\.release_hold\\(snapshot\\)\\.await,",
+        "E5 a parked run holds no fence (\u00a72.10-H.2.2)": "EraseTurnAnswer::Parked\\(current\\)\\s*=>\\s*\\{\\s*self\\.release_hold\\(snapshot\\)\\.await;\\s*snapshot\\.take\\(\\);",
+        "H.15.5 a re-opened instance captures again; captures never outlive their instance (\u00a72.10-H.15.5)": "if\\s*!follows\\s*\\{\\s*current\\.decision\\.hold\\s*=\\s*None;\\s*match\\s*self\\.open_hold\\(ready,\\s*hold,\\s*current\\.freeze\\.attempt,\\s*turn\\)\\.await\\?\\s*\\{\\s*HoldOpened::Captured\\(held\\)\\s*=>\\s*current\\.decision\\.hold\\s*=\\s*Some\\(held\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/plane.rs",
+        "rust/crates/shard/src/multi/sharded/custody.rs"
+      ],
+      "forbid": {
+        "HC1 the front never opens a hold instance (\u00a72.10-H.2.1, H.2.2)": "\\.open_hold\\(|prepare_scoped_family_hold"
+      }
+    }
+  ]
+}

@@ -147,6 +147,10 @@ impl Home {
 
     /// The grant's mark home holds now (SHARD-v2 §5.1 K9).
     pub fn erased_through(&self) -> Option<Version> { self.lock().erased_through }
+
+    /// The version through which the masking mark passed every scoped erase home owed (K8): each one at or below it is decided
+    /// and, committed, published (§2.10-H.2.5).
+    pub(crate) fn scoped_marked_through(&self) -> Version { self.lock().scoped_marked }
 }
 
 /// The youngest admissible freeze must leave room for a Control append and a hold round.

@@ -12,20 +12,51 @@ use rtdb_value::{error::{Anomaly, ConflictKind, Kind, NotFoundKind, Result, Unsu
 use rtdb_fold_persisted::row_deadlines::ExpiryDeadline;
 use rtdb_writer::writer::row_deadlines::{AutomaticExpiryEdits, GuardedElsewhere};
 
-/// A coordinator's passive reader of descendant and undone legal-hold versions.
+/// A scoped coordinator's passive reader of a hold instance's descendant and undone versions (§2.10-H.2.1). It is injected
+/// into the coordinator's lane as [`crate::PeerReads`] is, at `Lane::spawn`: `WriterCore::family_capture` of the database's
+/// writer in its process, and the seated reader core's on a seat of another node, which reads each member under that member's
+/// own record protection and keeps no per-member state (H.15.9).
 #[async_trait::async_trait]
 pub trait HoldCapturePort: Send + Sync {
+    /// Where the hold's instances live: the family's one fence slot (H.17), and the issuing database.
+    fn hold_slot(&self) -> HoldSlot;
+
+    /// Settles every strict descendant of the issuer for `instance` and captures its held versions at its settled cut, and the
+    /// issuer's undone intervals at `issuer`, its head; the instance moves Arming → Capturing → Captured (H.2.2, HC5′). A capture
+    /// that cannot complete answers retryably (H.2.6), never a partial capture.
     async fn settle_and_capture_descendants(
         &self,
         fence: &rtdb_unit_store::crypt::lineage::hold_fence::HoldFence,
-        units: &std::collections::BTreeSet<Vec<u8>>,
-    ) -> Result<Vec<rtdb_typed::submit::FamilyHoldVersion>>;
-
-    async fn capture_undone_cuts(
-        &self,
+        instance: &rtdb_unit_store::crypt::lineage::hold_fence::FenceInstance,
         issuer: &rtdb_fold_persisted::head::HeadState,
         units: &std::collections::BTreeSet<Vec<u8>>,
     ) -> Result<Vec<rtdb_typed::submit::FamilyHoldVersion>>;
+}
+
+/// The fence slot of an issuer's family (§2.10-H.17, H.19.0): the unit store it lives in, the family lineage that keys it, and
+/// the issuing database, whose instances its coordinator adds.
+#[derive(Clone)]
+pub struct HoldSlot {
+    pub store: std::sync::Arc<rtdb_unit_store::unit_store::UnitStore>,
+    pub family: uuid::Uuid,
+    pub issuer: uuid::Uuid,
+}
+
+#[async_trait::async_trait]
+impl HoldCapturePort for rtdb_writer::erasure::FamilyCapture {
+    fn hold_slot(&self) -> HoldSlot {
+        HoldSlot { store: std::sync::Arc::clone(self.store()), family: self.family(), issuer: self.database() }
+    }
+
+    async fn settle_and_capture_descendants(
+        &self,
+        fence: &rtdb_unit_store::crypt::lineage::hold_fence::HoldFence,
+        instance: &rtdb_unit_store::crypt::lineage::hold_fence::FenceInstance,
+        issuer: &rtdb_fold_persisted::head::HeadState,
+        units: &std::collections::BTreeSet<Vec<u8>>,
+    ) -> Result<Vec<rtdb_typed::submit::FamilyHoldVersion>> {
+        self.capture_descendants(fence, instance, issuer, units).await
+    }
 }
 
 /// The code of the definite refusal home gives a grant or a frame whose `(shard, epoch)` or home epoch is no longer

@@ -369,9 +369,16 @@ rule EraseByUnit {
     -- H.10.1: A placed checkpoint carries its nonempty trail in the lazy PlacementTrailSnapshot family.
     -- Restoring a placed checkpoint without that family refuses rtdb/log-corrupted.
     -- A database that has never placed emits no trail section and keeps its pre-H.10 placement schema and checkpoint identities (PO-1).
-    -- In a placed issuer, Home protects the descendant cuts with the same fence before dispatch.
+    -- In a placed issuer, the erase's coordinator adds the hold instance only inside its turn, after its freeze landed, naming itself and the ticket, and captures the descendants there; the front never opens one.
+    -- Hold erases of one issuer hold a turn one at a time in Home's FIFO (HOLD(lineage)); across issuers the slot's hold queue orders them.
+    -- Once Home grants v, the coordinator moves its instance from Captured to Granted{v} by one CAS of its full identity before any read at v-1; a lost CAS refuses v.
+    -- Every other exit of the turn removes the instance while it is below Granted, so a parked erase holds no fence; a Granted{v} instance stands until v is decided.
+    -- A new turn of the same run updates the instance's ticket by CAS, or re-opens a new instance and captures again; captures never outlive their instance.
     -- The issuer's scoped erase turn holds its owners and captures their versions at the predecessor of the scoped grant.
-    -- The scoped Xact carries the held copies and unit closures together, and Home publishes the family mask before releasing the fence.
+    -- The scoped Xact carries the held copies and unit closures together.
+    -- A committed hold's Granted{v} instance becomes a fresh Publishing{v} instance by one CAS before its mask publishes; a refused one is removed by its full identity.
+    -- The issuer's Home due judges only that issuer's instances: below Granted by its own ticket table, Granted{v} by its owed map, Publishing by driving it to its mark.
+    -- A retried hold erase answers from the receipt on its coordinator's durable head, with no lane rest at the front.
     -- Capture scans retained primary history and opens matching versions under their retained table generation and source visibility rule.
     -- For each undone restore interval of every settled member and of the issuer, capture opens the predecessor catalog bound to the restore record's root digest.
     -- An undone incarnation that placed owners is read by the certified owner reader at the cut below its restore.
@@ -379,8 +386,8 @@ rule EraseByUnit {
     -- It decodes the undone versions under the definitions of that incarnation and applies the current lineage masks.
     -- Missing predecessor roots, owner coverage or restore-chain evidence refuse before masking.
     -- It refuses before masking if any member's cut, owner coverage, registry membership or retained definition cannot be established.
-    -- The writer closes the fence after publishing the committed mask, or after a definite refusal.
-    -- The same request can resume at the same writer epoch, and a successor settles any owed mask from the committed prefix before releasing the predecessor's fence.
+    -- An N = 1 writer replaces its Captured instance by the publication of v's mark after the local commit at v, and removes it after a definite refusal.
+    -- The same request can resume at the same writer epoch, and a successor first makes a stopped writer's committed hold its publication, or removes an uncommitted one, then publishes the owed mask.
     -- An inherited version shared across several cuts or forks contributes one copy, and versions written independently on sibling forks retain distinct identities.
     -- Capture requires read authority under the version's source table visibility rule.
     -- The canonical image preserves the original row, including all its units.

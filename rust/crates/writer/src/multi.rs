@@ -569,8 +569,10 @@ impl WriterCore {
             }
             self.writes().admit_schemas(writer_epoch).await?;
             self.retire_staged_payload_keys().await?;
-            self.erasure_work().finish_owed_erasure().await?;
-            self.settle_previous_family_hold(writer_epoch).await
+            // H.19 G4: a stopped writer's hold is first made the publication its committed erase owes, or removed; only then
+            // does the owed entry publish, through that one instance.
+            self.settle_previous_family_hold(writer_epoch).await?;
+            self.erasure_work().finish_owed_erasure().await
         }.await;
         if started.is_err() {
             self.writes().withdraw_writer();

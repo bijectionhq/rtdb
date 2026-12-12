@@ -72,6 +72,8 @@ pub use row_expiry::{row_cell, row_cell_by};
 mod resolve;
 mod routers;
 mod row_expiry;
+#[path = "../multi/writer/hold.rs"]
+mod hold;
 #[path = "../multi/writer/scope_jobs.rs"]
 mod scope_jobs;
 #[path = "../multi/writer/scoped.rs"]
@@ -207,6 +209,13 @@ pub struct ShardWriter {
     /// Where this writer arms the dues of the scoped-erase jobs it owes or orders (SHARD-v2 §5.1 R56). `None` arms none.
     scope_dues: Option<scope_jobs::ScopeDues>,
     scoped_runs: scoped::CoordinatorRuns,
+    /// The reader a scoped coordinator captures a legal hold's descendants and undone intervals through (§2.10-H.2.1), injected
+    /// at `Lane::spawn` beside `peers`. `None` captures nothing: a hold erase then waits, retryably (H.2.6).
+    hold_capture: Option<Arc<dyn crate::HoldCapturePort>>,
+    /// The consecutive turns whose hold capture could not complete (§2.10-H.2.6): the third raises `hold-capture-blocked`.
+    hold_blocked: u32,
+    /// The foreign head of the family's hold queue this writer last saw and since when, on its own monotonic clock (H.19 U6).
+    hold_head_seen: Option<(rtdb_unit_store::crypt::lineage::hold_fence::HoldWaiter, tokio::time::Instant)>,
 }
 
 /// The answers of a batch: each request's planned reply, or the receipt its landed frame produced. A request committed
@@ -265,6 +274,9 @@ impl ShardWriter {
             cascaded: BTreeSet::new(),
             scope_dues: None,
             scoped_runs: Default::default(),
+            hold_capture: None,
+            hold_blocked: 0,
+            hold_head_seen: None,
         })
     }
 

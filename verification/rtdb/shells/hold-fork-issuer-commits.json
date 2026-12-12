@@ -1,0 +1,21 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/erasure/hold.rs"
+      ],
+      "require": {
+        "G2 a fork issues a hold as the founder does, at N = 1 (\u00a72.10-H.19 G2)": "\\.registers_units\\(\\)\\s*\\{\\s*return\\s*Ok\\(None\\);\\s*\\}\\s*self\\.require_admitted\\(rtdb_tx::request::RequestKind::Erasure\\)\\?;",
+        "G2 a fork issuer's members are those of the family lineage the slot is keyed by (\u00a72.10-H.17, H.19 G2)": "if\\s*lineage_of\\(store,\\s*member\\)\\.await\\?\\s*!=\\s*fence\\.family\\(\\)\\s*\\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/unit-store/src/crypt/lineage/hold_fence/gate.rs"
+      ],
+      "require": {
+        "HG5 the issuer's own appends are never gated by its own instances (\u00a72.10-H.19 G2)": "applicable:\\s*slot\\.instances\\.iter\\(\\)\\.filter\\(\\|instance\\|\\s*self\\.ancestors\\.contains\\(\\&instance\\.identity\\.issuer\\)\\)"
+      }
+    }
+  ]
+}

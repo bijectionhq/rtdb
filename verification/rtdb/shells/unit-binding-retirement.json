@@ -23,7 +23,7 @@
         "rust/crates/shard/src/plane.rs"
       ],
       "require": {
-        "AD1 placed Publish admits the adopted request before dispatch": "PublicationOp::Publish \\{ id, manifest, tail, within, visibility, expiry, turn, edep_stamp, adoption \\} => \\{(?:(?!\\n            \\})[\\s\\S])*?let transact = request\\.transact\\(\\)\\.clone\\(\\)\\.with_binding_adoption\\(adoption\\);\\s*\\*request\\.transact_mut\\(\\) = core\\.erasure\\(\\)\\.admit_erase_ancestry\\(&transact\\)\\.await\\?;\\s*let receipt = match request\\.transact\\(\\)\\.hold_units\\(\\) \\{"
+        "AD1 placed Publish admits the adopted request before dispatch": "PublicationOp::Publish \\{ id, manifest, tail, within, visibility, expiry, turn, edep_stamp, adoption \\} => \\{(?:(?!\\n            \\})[\\s\\S])*?let transact = request\\.transact\\(\\)\\.clone\\(\\)\\.with_binding_adoption\\(adoption\\);\\s*\\*request\\.transact_mut\\(\\) = core\\.erasure\\(\\)\\.admit_erase_ancestry\\(&transact\\)\\.await\\?;\\s*(?://[^\\n]*\\n\\s*)*let receipt = order_shard_request\\(core, request\\)\\.await;"
       }
     },
     {

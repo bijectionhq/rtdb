@@ -322,7 +322,7 @@ impl ErasureView<'_> {
         let issuer = self.database.options.database;
         let mut fence = HoldFence::publication(self.database.family_lineage(), issuer, position);
         let instance = fence.open_publication(store, Vec::new()).await?;
-        self.database.family_capture().settle_subtree(self.database, issuer, &instance).await?;
+        self.database.family_capture().settle_subtree(issuer, &instance).await?;
         let marked = ledger.publish_and_mark(position).await?;
         if marked < position {
             // H.19 U5: a publication is never removed unpublished.

@@ -164,7 +164,7 @@ async fn home_accepts_a_commit_while_the_first_split_scan_waits_on_a_file() {
     records.hold_first_split_root(held.database, held.epoch, held.root).await.unwrap();
     let routes = Arc::new(Routes::new(Arc::clone(&database.home)));
     let gate = Arc::new(UnpublishedGate::new(database.port(ShardId::HOME).await, 1 << 20));
-    let lane = Lane::spawn(home, routes.open(ShardId::HOME), Arc::clone(&routes), gate, Arc::new(Notify::new()));
+    let lane = Lane::spawn(home, routes.open(ShardId::HOME), Arc::clone(&routes), gate, Arc::new(Notify::new()), None);
     let scan = RunningScan::spawn(
         head, PausedFile { entered: Arc::clone(&entered), release: Arc::clone(&release) }, units.clone(), None, Arc::clone(&routes), held,
         ScanWork { places: Vec::new(), staged: true }, Arc::new(Notify::new()),

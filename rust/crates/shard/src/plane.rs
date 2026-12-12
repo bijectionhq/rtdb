@@ -245,9 +245,7 @@ impl Plane for ShardPlane {
     }
 
     async fn ledger_erase(&self, core: &mut WriterCore, receipt: Receipt) -> Result<Receipt> {
-        let receipt = core.ledger_sharded_erase(receipt).await?;
-        core.recover_scoped_hold().await?;
-        Ok(receipt)
+        core.ledger_sharded_erase(receipt).await
     }
 
     async fn calibrate_routers(&self, core: &mut WriterCore) -> Result<usize> {
@@ -312,23 +310,24 @@ impl Plane for ShardPlane {
     }
 
     async fn family_hold_owner_heads(
-        &self, core: &WriterCore, log: &rtdb_log::segment_log::SegmentLog, home: &HeadState, end: Lsn,
+        &self, capture: &rtdb_writer::erasure::FamilyCapture, log: &rtdb_log::segment_log::SegmentLog, home: &HeadState, end: Lsn,
         instance: &rtdb_unit_store::crypt::lineage::hold_fence::FenceInstance,
     ) -> Result<Vec<HeadState>> {
-        crate::multi::family_hold::placed_capture_heads(core, log, home, end, instance).await
+        crate::multi::family_hold::placed_capture_heads(capture, log, home, end, instance).await
     }
 
     async fn family_hold_undone_owner_heads(
-        &self, core: &WriterCore, log: &rtdb_log::segment_log::SegmentLog, before: &HeadState, through: Lsn, restore_at: Version,
+        &self, capture: &rtdb_writer::erasure::FamilyCapture, log: &rtdb_log::segment_log::SegmentLog, before: &HeadState,
+        through: Lsn, restore_at: Version,
     ) -> Result<Vec<HeadState>> {
-        crate::multi::family_hold::undone_owner_heads(core, log, before, through, restore_at).await
+        crate::multi::family_hold::undone_owner_heads(capture, log, before, through, restore_at).await
     }
 
     async fn family_hold_settle_owners(
-        &self, core: &WriterCore, log: &rtdb_log::segment_log::SegmentLog, home: &HeadState,
+        &self, capture: &rtdb_writer::erasure::FamilyCapture, log: &rtdb_log::segment_log::SegmentLog, home: &HeadState,
         instance: &rtdb_unit_store::crypt::lineage::hold_fence::FenceInstance,
     ) -> Result<()> {
-        crate::multi::family_hold::settle_owner_streams(core, log, home, instance).await
+        crate::multi::family_hold::settle_owner_streams(capture, log, home, instance).await
     }
 
     async fn cursor_pin(&self, core: &WriterCore, name: &str, order: CursorPinOrder) -> Result<()> {
@@ -406,9 +405,12 @@ impl Plane for ShardPlane {
                 }
                 let transact = request.transact().clone().with_binding_adoption(adoption);
                 *request.transact_mut() = core.erasure().admit_erase_ancestry(&transact).await?;
-                let receipt = match request.transact().hold_units() {
-                    Some(units) => scoped_hold_write(core, request, units).await,
-                    None => order_shard_request(core, request).await,
+                // §2.10-H.2.9: a Publish carrying a hold erase is coordinated like any client hold erase; its coordinator owns the
+                // instance, and its acknowledgement waits for the mark as every erase's does.
+                let receipt = order_shard_request(core, request).await;
+                let receipt = match receipt {
+                    Ok(receipt) if receipt.erasure.is_some() => core.ledger_sharded_erase(receipt).await,
+                    other => other,
                 };
                 core.sharded_or_refuse()?.finish_publish_across(&ground, &buffers, receipt).await.map(PublicationAnswer::Published)
             }
@@ -740,10 +742,10 @@ pub(crate) async fn raise_floor_sharded(core: &mut WriterCore, requested: Versio
 /// `request` to the shard writer, whose decision, and a cross-shard coordinator's reads of every other shard, refuse a row
 /// it hides (SHARD-v2 §4). An erase by unit is acknowledged only once its ledger entry is written and its family-resolution
 /// due is armed from it (SHARD-v2 R5c), as the unsharded path does before it answers.
+///
+/// A hold erase takes this same path (§2.10-H.2.1): its coordinator runs the hold instance inside its turn, a retry is answered
+/// from the receipt there (H.2.8), and the front rests no lane for it.
 pub(crate) async fn shard_ordinary(database: &mut WriterCore, request: ShardRequest, reply: Reply<Receipt>) {
-    if let Some(units) = request.transact().hold_units() {
-        return drop(reply.send(scoped_hold_write(database, request, units).await));
-    }
     if !request.transact().uses_erasure() {
         return database.shard_dispatch(request, ShardReply::Receipt(reply));
     }
@@ -759,68 +761,6 @@ async fn order_shard_request(database: &mut WriterCore, request: ShardRequest) -
     let (reply, answer) = oneshot::channel();
     database.shard_dispatch(request, ShardReply::Receipt(reply));
     answer.await.map_err(|_| rtdb_writer::writer::pipeline_closed())?
-}
-
-async fn scoped_hold_write(
-    database: &mut WriterCore, mut request: ShardRequest, units: BTreeSet<Vec<u8>>,
-) -> Result<Receipt> {
-    use rtdb_unit_store::crypt::lineage::hold_fence::fenced;
-    use rtdb_unit_store::crypt::tokens::VerifiedClaims;
-    use rtdb_tx::transact::Resolved;
-    use rtdb_value::error::{BusyKind, Kind};
-
-    database.recover_scoped_hold().await?;
-    database.finish_pending_scoped_masks().await?;
-    let sharded = database.sharded_or_refuse()?;
-    sharded.rest().await?;
-    let home = sharded.home_head().ok_or_else(fenced)?;
-    let transaction = request.transact();
-    let owner = sharded.placement().owner(transaction.anchor.anchor_cell()).shard;
-    let head = sharded.writer(owner).ok_or_else(fenced)?.head().clone();
-    let memory = Arc::clone(&database.options().memory);
-    let mut admission = Admission::read(&memory)?;
-    let state = TransactState::new(head, memory)
-        .with_adapter_receipt_retention(database.options().adapter_receipt_retention);
-    let key = TransactState::anchored_receipt_read_key(&transaction.key, None, transaction.anchor);
-    let (retry, reads) = read_until(state.head(), &database.buffers(), &mut admission, BTreeSet::from([key]),
-        |reads| state.has_adapter_receipt(reads, transaction)).await?;
-    if retry {
-        let now = database.keeper_time().await?.upper();
-        if let ShardRequest::Granted { expiry, .. } = &request
-            && now >= *expiry
-        {
-            return Err(Anomaly::from_code(rtdb_writer::errors::WORKLOAD_GRANT,
-                "The workload grant expired before the writer decision"));
-        }
-        let at = state.cut().basis.position().checked_add(1).ok_or_else(fenced)?;
-        return match state.resolve(transaction, &reads, at, now, rtdb_writer::writer::FEATURES, &VerifiedClaims::default())? {
-            Resolved::Answered(receipt) => Ok(receipt),
-            _ => Err(fenced()),
-        };
-    }
-    drop(reads);
-    drop(admission);
-
-    let (fence, transaction, _capture) = database.prepare_scoped_family_hold(transaction, &home, units).await?;
-    *request.transact_mut() = transaction;
-    let receipt = match order_shard_request(database, request).await {
-        Ok(receipt) => receipt,
-        Err(error) => {
-            if crate::is_definite(&error) || error.is(&Kind::Busy(BusyKind::ErasureFenced)) {
-                database.finish_pending_scoped_masks().await?;
-                database.close_family_hold(&fence).await?;
-            }
-            return Err(error);
-        }
-    };
-    let receipt = if receipt.erasure.is_some() {
-        database.ledger_sharded_erase(receipt).await?
-    } else {
-        database.finish_pending_scoped_masks().await?;
-        receipt
-    };
-    database.close_family_hold(&fence).await?;
-    Ok(receipt)
 }
 
 /// Routes a queued write of a database of more than one shard to the queues of its shard writers, each running as its
@@ -847,8 +787,14 @@ pub(crate) async fn shard_write(database: &mut WriterCore, seal_jobs: &mpsc::Unb
                 Ok(request) => request,
                 Err(error) => return drop(reply.send(Err(error))),
             };
-            if let Some(units) = request.transact().hold_units() {
-                let result = match scoped_hold_write(database, request, units).await {
+            // A hold erase is coordinated as any erase (§2.10-H.2.1) and acknowledged once its entry is written and its mark passed
+            // it (K8), as before the switch.
+            if request.transact().hold_units().is_some() {
+                let receipt = match order_shard_request(database, request).await {
+                    Ok(receipt) if receipt.erasure.is_some() => database.ledger_sharded_erase(receipt).await,
+                    other => other,
+                };
+                let result = match receipt {
                     Ok(receipt) if seal == rtdb_typed::submit::SubmitSeal::Exact => database.shard_seal(receipt).await,
                     Ok(receipt) => Ok((receipt, None)),
                     Err(error) => Err(error),

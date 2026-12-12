@@ -559,9 +559,9 @@ fn scoped_erase_soft_turn_messages_round_trip() {
     let ask = AskEraseTurn {
         run, coordinator_epoch: 4, home_epoch: ticket.home_epoch,
         units: vec![UnitAnchorKey::from_parts(34, UnitDigest([2; 32]))],
-        places_hint: [Place::Home, Place::At([1, 2, 3, 4])].into(), participants: [ShardId(1), ShardId(2)].into(),
+        places_hint: [Place::Home, Place::At([1, 2, 3, 4])].into(), participants: [ShardId(1), ShardId(2)].into(), holds: true,
     };
-    assert_eq!(codec::ask_erase_turn_from(codec::ask_erase_turn(None, ask.clone())).unwrap(), ask);
+    assert_eq!(codec::ask_erase_turn_from(codec::ask_erase_turn(None, ask.clone())).unwrap(), ask, "HOLD(lineage) travels (§2.10-H.15.3)");
     let watch = AwaitEraseTurn { run, coordinator_epoch: 4, ticket, k_seen: Some(3) };
     assert_eq!(codec::await_erase_turn_from(codec::await_erase_turn(watch)).unwrap(), watch);
     for answer in [

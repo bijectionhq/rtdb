@@ -56,8 +56,13 @@ pub struct FenceInstance {
     pub ticket: Option<(u64, u64)>,
 }
 
+impl FencePhase {
+    /// A hold's phases; a publication is the one other.
+    pub fn is_hold(&self) -> bool { !matches!(self, FencePhase::Publishing { .. }) }
+}
+
 impl FenceInstance {
-    pub fn is_hold(&self) -> bool { !matches!(self.phase, FencePhase::Publishing { .. }) }
+    pub fn is_hold(&self) -> bool { self.phase.is_hold() }
 }
 
 /// A hold create waiting behind another issuer's hold (H.19 U6).
@@ -209,6 +214,19 @@ async fn write_hold_record(
     })
 }
 
+/// What a hold create found (H.2.2, H.19 U6).
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum HoldOpen {
+    /// The instance stands in `Arming`.
+    Opened(FenceInstance),
+    /// This request's earlier attempt is `Granted { v }`, or already publishing `v`'s mask: the coordinator waits within its
+    /// turn for `v` to be decided and its instance removed, then answers from the receipt (H.2.8).
+    Wait { v: Version },
+    /// Another request's hold stands, or heads the queue. `foreign` when its issuer is another database: this request is
+    /// then queued, and the foreign issuer's own due is what removes a stale instance (H.19 U6, U7).
+    Busy { issuer: Uuid, foreign: bool },
+}
+
 /// The eraser's handle on its own instance of the family slot.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct HoldFence {
@@ -239,25 +257,152 @@ impl HoldFence {
 
     pub fn held(&self) -> &HeldUnits { &self.held }
 
-    /// Adds this hold instance in `Arming`, before any lease is read (H.8). Hold instances of one family stay mutually
-    /// exclusive (H.18): another hold answers [`hold_busy`]. Publications never stand in the way.
+    /// The handle of an instance read from the slot: the due and recovery act on it by its full identity (H.12, H.19 G3).
+    pub fn of_instance(family: Uuid, instance: &FenceInstance) -> Self {
+        Self { family, identity: instance.identity, held: instance.held.clone() }
+    }
+
+    /// Adds this hold instance in `Arming`, before any lease is read (H.8), by one CAS on the slot (H.2.2, H.19 U6):
+    /// - the same request's instance below `Granted` is superseded (its later CAS to `Granted` fails, H.2.3);
+    /// - the same request's `Granted { v }`, or the `Publishing` instance that replaced it, answers [`HoldOpen::Wait`];
+    /// - another hold answers [`HoldOpen::Busy`]: hold instances of one family stay mutually exclusive (H.18), and a hold of
+    ///   another issuer enqueues this request once in `hold_queue`, with no `gating_gen` change;
+    /// - with no hold standing, the create is admitted only while the queue is empty or headed by this request.
+    ///
+    /// Publications never stand in the way.
     pub async fn open_hold(
         &self, store: &UnitStore, subtree: Vec<Uuid>, coordinator: Option<(ShardId, u64)>, ticket: Option<(u64, u64)>,
-    ) -> Result<FenceInstance> {
-        let (_, slot) = SlotRecord::update(store, self.family, |slot| {
+    ) -> Result<HoldOpen> {
+        let issuer = self.identity.issuer;
+        let request = self.identity.request_id;
+        let (open, slot) = SlotRecord::update(store, self.family, |slot| {
             if slot.instance(&self.identity).is_some() {
-                return Ok(SlotEdit::Keep(()));
+                return Ok(SlotEdit::Keep(None));
             }
-            if slot.instances.iter().any(FenceInstance::is_hold) {
-                return Err(hold_busy());
+            let own = |instance: &FenceInstance| instance.identity.issuer == issuer && instance.identity.request_id == request;
+            for instance in slot.instances.iter().filter(|instance| own(*instance)) {
+                match instance.phase {
+                    FencePhase::Granted { v } => return Ok(SlotEdit::Keep(Some(HoldOpen::Wait { v }))),
+                    FencePhase::Publishing { mark } => return Ok(SlotEdit::Keep(Some(HoldOpen::Wait { v: Version(mark) }))),
+                    FencePhase::Arming | FencePhase::Capturing | FencePhase::Captured => {}
+                }
+            }
+            let before = slot.instances.len();
+            slot.instances.retain(|instance| !own(instance));
+            let superseded = slot.instances.len() != before;
+            let queued = slot.hold_queue.iter().any(|waiter| waiter.issuer == issuer && waiter.request_id == request);
+            let waiter = HoldWaiter { issuer, request_id: request, enqueued_version: slot.version.saturating_add(1) };
+            if let Some(standing) = slot.instances.iter().find(|instance| instance.is_hold()) {
+                let foreign = standing.identity.issuer != issuer;
+                let busy = Some(HoldOpen::Busy { issuer: standing.identity.issuer, foreign });
+                if foreign && !queued {
+                    slot.hold_queue.push(waiter);
+                    return Ok(SlotEdit::Write(busy));
+                }
+                return Ok(if superseded { SlotEdit::Write(busy) } else { SlotEdit::Keep(busy) });
+            }
+            if let Some(head) = slot.hold_queue.first()
+                && (head.issuer != issuer || head.request_id != request)
+            {
+                let busy = Some(HoldOpen::Busy { issuer: head.issuer, foreign: head.issuer != issuer });
+                if !queued {
+                    slot.hold_queue.push(waiter);
+                    return Ok(SlotEdit::Write(busy));
+                }
+                return Ok(if superseded { SlotEdit::Write(busy) } else { SlotEdit::Keep(busy) });
+            }
+            if !slot.hold_queue.is_empty() {
+                slot.hold_queue.remove(0);
             }
             slot.instances.push(FenceInstance {
                 identity: self.identity, added_at: 0, phase: FencePhase::Arming, held: self.held.clone(),
                 subtree: subtree.clone(), coordinator, ticket,
             });
+            Ok(SlotEdit::Write(None))
+        }).await?;
+        match open {
+            Some(open) => Ok(open),
+            None => slot.instance(&self.identity).cloned().map(HoldOpen::Opened).ok_or_else(fenced),
+        }
+    }
+
+    /// Records the turn this instance now runs in (H.15.4): `false` once the instance is gone or past `Captured`, when the
+    /// coordinator re-opens a new instance and captures again.
+    pub async fn follow_ticket(&self, store: &UnitStore, ticket: (u64, u64)) -> Result<bool> {
+        let (followed, _) = SlotRecord::update(store, self.family, |slot| {
+            let Some(instance) = slot.instances.iter_mut().find(|instance| instance.identity == self.identity) else {
+                return Ok(SlotEdit::Keep(false));
+            };
+            if !matches!(instance.phase, FencePhase::Arming | FencePhase::Capturing | FencePhase::Captured) {
+                return Ok(SlotEdit::Keep(false));
+            }
+            if instance.ticket == Some(ticket) {
+                return Ok(SlotEdit::Keep(true));
+            }
+            instance.ticket = Some(ticket);
+            Ok(SlotEdit::Write(true))
+        }).await?;
+        Ok(followed)
+    }
+
+    /// Binds this instance to the decision at `v` (H.2.3, HC2): one CAS from `Captured`, its own full identity, to
+    /// `Granted { v }`. Refused [`fenced`] once the instance was closed or superseded: the coordinator then refuses `v`.
+    pub async fn grant(&self, store: &UnitStore, v: Version) -> Result<()> {
+        if self.advance(store, |phase| *phase == FencePhase::Captured, FencePhase::Granted { v }).await? {
+            return Ok(());
+        }
+        Err(fenced())
+    }
+
+    /// Removes this instance only while it is below `Granted` (H.2.2): every non-grant exit of a turn. A `Granted { v }`
+    /// instance outlives the turn until `v` is decided (HC2).
+    pub async fn close_ungranted(&self, store: &UnitStore) -> Result<()> {
+        SlotRecord::update(store, self.family, |slot| {
+            let before = slot.instances.len();
+            slot.instances.retain(|instance| !(instance.identity == self.identity
+                && matches!(instance.phase, FencePhase::Arming | FencePhase::Capturing | FencePhase::Captured)));
+            Ok(if slot.instances.len() == before { SlotEdit::Keep(()) } else { SlotEdit::Write(()) })
+        }).await?;
+        Ok(())
+    }
+
+    /// Replaces this hold instance, in a phase `from` admits, by the publication of its erase's mask at `mark` (H.19 G4):
+    /// one CAS removes it and adds a fresh `Publishing { mark }` instance of the same issuer and request, gating every unit,
+    /// so the gating is never absent in between (H.19 U5). `true` once that publication stands; `false` if neither does.
+    pub async fn publish_hold(&self, store: &UnitStore, from: impl Fn(&FencePhase) -> bool, mark: u64) -> Result<bool> {
+        let publishing = FencePhase::Publishing { mark };
+        let issuer = self.identity.issuer;
+        let request = self.identity.request_id;
+        let (replaced, _) = SlotRecord::update(store, self.family, |slot| {
+            if slot.instances.iter().any(|instance| instance.identity.issuer == issuer
+                && instance.identity.request_id == request && instance.phase == publishing)
+            {
+                return Ok(SlotEdit::Keep(true));
+            }
+            let Some(at) = slot.instances.iter().position(|instance| instance.identity == self.identity && from(&instance.phase)) else {
+                return Ok(SlotEdit::Keep(false));
+            };
+            let hold = slot.instances.remove(at);
+            slot.instances.push(FenceInstance {
+                identity: fresh_identity(issuer, request, hold.identity.attempt), added_at: 0, phase: publishing,
+                held: HeldUnits::All, subtree: hold.subtree, coordinator: None, ticket: None,
+            });
+            Ok(SlotEdit::Write(true))
+        }).await?;
+        Ok(replaced)
+    }
+
+    /// Removes `waiter`, the queue's head, which a poller saw stand without creating for longer than `TURN_CAP` + X8
+    /// (H.19 U6): liveness only, since admission is the slot's CAS.
+    pub async fn drop_stale_head(store: &UnitStore, family: Uuid, waiter: &HoldWaiter) -> Result<()> {
+        SlotRecord::update(store, family, |slot| {
+            if slot.hold_queue.first() != Some(waiter) {
+                return Ok(SlotEdit::Keep(()));
+            }
+            slot.hold_queue.remove(0);
             Ok(SlotEdit::Write(()))
         }).await?;
-        slot.instance(&self.identity).cloned().ok_or_else(fenced)
+        Ok(())
     }
 
     /// Adds this publication's instance beside whatever stands (H.18), or resumes the issuer's instance publishing the
@@ -330,11 +475,6 @@ impl HoldFence {
         Self::left_by(store, family, issuer, |held| held < epoch).await
     }
 
-    /// The hold instance a writer of `issuer` at or below writer epoch `epoch` left.
-    pub async fn through_writer(store: &UnitStore, family: Uuid, issuer: Uuid, epoch: u64) -> Result<Option<Self>> {
-        Self::left_by(store, family, issuer, |held| held <= epoch).await
-    }
-
     async fn left_by(store: &UnitStore, family: Uuid, issuer: Uuid, epoch: impl Fn(u64) -> bool) -> Result<Option<Self>> {
         Ok(SlotRecord::current(store, family).await?.instances.into_iter()
             .find(|instance| instance.is_hold() && instance.identity.issuer == issuer && epoch(instance.identity.attempt.epoch))
@@ -371,19 +511,6 @@ pub fn hold_busy() -> Anomaly {
         Kind::Busy(BusyKind::ErasureFenced).code(),
         "Another legal hold of the family is capturing",
     )
-}
-
-/// Only `issuer`'s scoped erase under this request and Home tenure may use its captured hold instance.
-pub async fn require_erase_turn(store: &UnitStore, issuer: Uuid, id: [u8; 32], epoch: u64) -> Result<()> {
-    let family = crate::crypt::lineage_secrets::lineage_of(store, issuer).await?;
-    let slot = SlotRecord::current(store, family).await?;
-    if slot.instances.iter().any(|instance| {
-        instance.identity.issuer == issuer && instance.identity.request_id == id
-            && instance.identity.attempt.epoch == epoch && instance.phase == FencePhase::Captured
-    }) {
-        return Ok(());
-    }
-    Err(fenced())
 }
 
 /// The writes a gated frame can expose or mask.
@@ -546,17 +673,19 @@ mod tests {
         let family = Uuid::from_u128(1);
         let attempt = FreezeAttempt { coordinator: ShardId::HOME, epoch: 1, h: 0 };
         let hold = HoldFence::hold(family, family, [2; 32], attempt, [(b"hold".to_vec(), [[7; 32]].into())].into());
-        let held = hold.open_hold(&store, Vec::new(), None, None).await.unwrap();
+        let HoldOpen::Opened(held) = hold.open_hold(&store, Vec::new(), None, None).await.unwrap() else { panic!("opened") };
         assert_eq!(held.added_at, 1);
         let mut publication = HoldFence::publication(family, family, 9);
         let published = publication.open_publication(&store, Vec::new()).await.unwrap();
         assert_eq!(published.added_at, 2, "a publication is added beside a standing hold (H.18)");
         let other = HoldFence::hold(family, Uuid::from_u128(2), [3; 32], attempt, BTreeSet::new());
-        assert_eq!(other.open_hold(&store, Vec::new(), None, None).await.unwrap_err().code, hold_busy().code);
+        assert_eq!(other.open_hold(&store, Vec::new(), None, None).await.unwrap(), HoldOpen::Busy { issuer: family, foreign: true });
+        let queued = SlotRecord::current(&store, family).await.unwrap();
+        assert_eq!((queued.hold_queue.len(), queued.gating_gen), (1, 2), "a foreign waiter is queued once, with no gating change (H.19 U6)");
         assert!(hold.advance(&store, |phase| *phase == FencePhase::Arming, FencePhase::Capturing).await.unwrap());
         hold.seal_capture(&store).await.unwrap();
         let slot = SlotRecord::current(&store, family).await.unwrap();
-        assert_eq!((slot.gating_gen, slot.version), (2, 4), "phase moves change the version, never the generation (H.19 G1)");
+        assert_eq!((slot.gating_gen, slot.version), (2, 5), "phase moves change the version, never the generation (H.19 G1)");
         let mut resumed = HoldFence::publication(family, family, 9);
         assert_eq!(resumed.open_publication(&store, Vec::new()).await.unwrap().identity, published.identity);
         HoldFence::release_published(&store, family, family, 9).await.unwrap();
@@ -565,7 +694,46 @@ mod tests {
         assert!(slot.instances.is_empty());
         assert_eq!(slot.gating_gen, 4, "the record stays, and its generation only grows (H.19.0)");
         let reopened = HoldFence::hold(family, family, [2; 32], attempt, BTreeSet::new());
-        assert_eq!(reopened.open_hold(&store, Vec::new(), None, None).await.unwrap().added_at, 5);
+        assert_eq!(reopened.open_hold(&store, Vec::new(), None, None).await.unwrap(), HoldOpen::Busy { issuer: Uuid::from_u128(2), foreign: true },
+            "the queue's head goes first (H.19 U6)");
+        let HoldOpen::Opened(first) = other.open_hold(&store, Vec::new(), None, None).await.unwrap() else { panic!("the head opens") };
+        assert_eq!(first.added_at, 5);
+    }
+
+    /// §2.10-H.2.2, H.2.3, H.15.4, H.19 G4: a hold follows its ticket, binds to `v` by one CAS of its own identity, survives
+    /// a non-grant close once granted, and becomes a fresh publication of `v`'s mark in one CAS.
+    #[tokio::test]
+    async fn a_hold_is_bound_to_its_decision_and_replaced_by_its_publication() {
+        let store = crate::memory::units();
+        let family = Uuid::from_u128(1);
+        let attempt = FreezeAttempt { coordinator: ShardId(1), epoch: 1, h: 0 };
+        let hold = HoldFence::hold(family, family, [2; 32], attempt, [(b"hold".to_vec(), [[7; 32]].into())].into());
+        let HoldOpen::Opened(_) = hold.open_hold(&store, Vec::new(), Some((ShardId(1), 1)), Some((1, 1))).await.unwrap() else { panic!() };
+        assert!(hold.follow_ticket(&store, (2, 7)).await.unwrap(), "a home failover's new ticket is recorded (H.15.4)");
+        assert_eq!(hold.grant(&store, Version(9)).await.unwrap_err().code, fenced().code, "only a Captured instance is granted");
+        hold.seal_capture(&store).await.unwrap();
+        let superseded = HoldFence::hold(family, family, [2; 32], attempt, BTreeSet::new());
+        let HoldOpen::Opened(_) = superseded.open_hold(&store, Vec::new(), None, None).await.unwrap() else { panic!("same request supersedes") };
+        assert_eq!(hold.grant(&store, Version(9)).await.unwrap_err().code, fenced().code, "the superseded attempt's CAS fails (H.2.3)");
+        superseded.seal_capture(&store).await.unwrap();
+        superseded.grant(&store, Version(9)).await.unwrap();
+        superseded.close_ungranted(&store).await.unwrap();
+        assert!(!superseded.follow_ticket(&store, (2, 8)).await.unwrap());
+        let slot = SlotRecord::current(&store, family).await.unwrap();
+        assert_eq!(slot.instance(&superseded.identity()).unwrap().phase, FencePhase::Granted { v: Version(9) },
+            "a non-grant close never removes Granted{v} (HC2)");
+        let retry = HoldFence::hold(family, family, [2; 32], attempt, BTreeSet::new());
+        assert_eq!(retry.open_hold(&store, Vec::new(), None, None).await.unwrap(), HoldOpen::Wait { v: Version(9) });
+        let before = slot.gating_gen;
+        assert!(superseded.publish_hold(&store, |phase| *phase == FencePhase::Granted { v: Version(9) }, 9).await.unwrap());
+        let slot = SlotRecord::current(&store, family).await.unwrap();
+        assert_eq!(slot.instances.len(), 1);
+        let publishing = &slot.instances[0];
+        assert_eq!((publishing.phase, publishing.held.clone(), publishing.added_at), (FencePhase::Publishing { mark: 9 }, HeldUnits::All, before + 1),
+            "one CAS replaces the hold by a fresh Publishing instance gating every unit (H.19 G4, U5)");
+        assert_ne!(publishing.identity, superseded.identity());
+        assert!(superseded.publish_hold(&store, |_| true, 9).await.unwrap(), "the loser of the replace finds its request publishing");
+        assert_eq!(retry.open_hold(&store, Vec::new(), None, None).await.unwrap(), HoldOpen::Wait { v: Version(9) });
     }
 
     #[test]
