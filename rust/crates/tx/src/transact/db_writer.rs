@@ -392,6 +392,10 @@ impl<'a> Reads<'a> {
     /// ([`ReadSet::across`]).
     pub(crate) fn across(&self) -> Option<u64> { self.set.across() }
 
+    pub(crate) fn reaction_keys(&self) -> Option<&rtdb_typed::submit::reaction::DeclaredReactionKeys> {
+        self.set.reaction_keys()
+    }
+
     pub(crate) fn deadline_identity(&self, armed: rtdb_history::row_deadline::Armed) -> Option<rtdb_history::row_deadline::Armed> {
         self.set.deadline_identity(armed)
     }

@@ -41,7 +41,7 @@ pub async fn retained_hold_versions(
     let mut versions = Vec::new();
     for table in tables {
         let Some(name) = TableName::new(&table.schema, &table.table) else { continue };
-        if name.is_legal_hold() || name == typed::erase::binding::table() || rtdb_typed::bound::is_bound_table(&name) {
+        if name.is_legal_hold() || name == rtdb_typed::erase::binding::table() || rtdb_typed::bound::is_bound_table(&name) {
             continue;
         }
         if head.catalog().retirement(&table).is_some() && definitions.contains_key(&table) {

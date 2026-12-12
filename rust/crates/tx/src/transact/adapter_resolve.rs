@@ -2069,7 +2069,7 @@ pub(super) fn check_record(tx: &ResolvedTransact, view: &rtdb_fold_persisted::he
             let escrow = escrow_order.is_some();
             match (escrow_order, frame.escrow()) {
                 (Some(order), Some(result)) if *branch == adapter::Branch::Primary
-                    && escrow_matches(order, result, writes, cut, principal, due) => {}
+                    && escrow_matches(&order, result, writes, cut, principal, due) => {}
                 (Some(rtdb_typed::escrow::Order::Reservation { fit, .. }), None)
                     if *branch == adapter::Branch::Alternative && fit_denials.as_slice() == std::slice::from_ref(&fit.bound)
                         && writes.iter().all(|write| bound_write(write, &fit.bound.bound_key().id())) => {}
@@ -2510,7 +2510,7 @@ fn check_binding_writes(
 }
 
 fn escrow_matches(
-    order: rtdb_typed::escrow::Order<'_>, result: rtdb_typed::escrow::Receipt,
+    order: &rtdb_typed::escrow::Order<'_>, result: rtdb_typed::escrow::Receipt,
     writes: &[adapter::Write], cut: Cut, principal: &[u8; 32],
     due: Option<Timestamp>,
 ) -> bool {
@@ -2529,7 +2529,7 @@ fn escrow_matches(
     {
         return false;
     }
-    match order {
+    match *order {
         Order::Standalone(movement) if matches!(movement.request.action, Action::SettleCapacity { .. }) => {
             if !other.iter().all(|write| match write {
                 adapter::Write::Put { table, row } => *table == bound::bound_blocks_table().table
