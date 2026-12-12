@@ -538,10 +538,11 @@ impl DueRunner {
     /// changes, the shard review instant and cancellation (Pass C §1.5, §3.3). It fires no shard it does not own: each
     /// owned shard runs as one tenure, reconciled from that shard alone when it is acquired (audit 7 S8).
     pub async fn run(self: Arc<Self>, cancellation: CancellationToken) {
+        let timers = self.registers.timers();
         loop {
             tokio::select! {
                 () = cancellation.cancelled() => return,
-                result = self.registers.timers().purge_retired_scope_jobs(&self.pool) => match result {
+                result = timers.purge_retired_scope_jobs(&self.pool) => match result {
                     Ok(()) => break,
                     Err(error) => tracing::warn!(pool = %self.pool, code = %error.code, "The due queue waits for its scope-key cutover"),
                 },

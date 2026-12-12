@@ -123,7 +123,7 @@ impl Seats {
                 match &fork.evidence {
                     ForkParentEvidence::LogSeal(seal) => self.verify_fork_log_cut(parent, fork.cut, seal).await?,
                     ForkParentEvidence::Certified(_) => {
-                        let held = existing.parent_certificate(&self.log(child).db).map_err(log_error)?;
+                        let held = existing.parent_certificate().map_err(log_error)?;
                         require_incarnation(held.as_ref(), version, incarnation)?;
                     }
                 }
