@@ -11,6 +11,12 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
   The persisted-name ledger records the deleted descriptor identities only as retirement history under `renames` from `6396adc466`.
   The transaction, restore, cell due, and adapter RPC paths remain in the final pass.
 
+- cg-fix crate dependency cutover.
+  Run `python3 tools/crate-graph/ideal.py --self-test` and `bash dev/lint-vocabulary.sh`.
+  Run `cargo test --locked -p rtdb-identity --lib cell_accounts_are_independent`, `cargo test --locked -p rtdb-adapter-server --lib descendant_probe`, and `cargo test --locked -p rtdb-adapter-server --lib a_certified_replica_read`.
+  Run `cargo test --locked -p rtdb-host --features hosted --test sealed_changes owner_page_rows_equal_home_feed_rows_clipped_to_the_cells` and `cargo test --locked -p rtdb-host --features hosted --test sealed_changes an_idle_owner_advances_the_archives_witness_at_the_same_version`.
+  Check the host feature sets with `cargo check --locked -p rtdb-host`, `cargo check --locked -p rtdb-host --features multi`, and `cargo check --locked -p rtdb-host --features hosted`.
+
 - wr-order R38 exact vector page replay (unrun): `cargo test --locked -p rtdb-typed --lib an_exact_vector_answer_guard_compares_the_ranked_continuation`, `PATH=/private/tmp/claude-501/rgshim:$PATH bash dev/lint-vocabulary.sh` and `python3 tools/crate-graph/persisted.py --check` (the last two invoke Cargo).
 - wr-order R40 submit yield tokens (unrun): `cargo test --locked -p rtdb-adapter-server --lib a_submit_decodes_yielded_classes_as_an_opaque_set`, `PATH=/private/tmp/claude-501/rgshim:$PATH bash dev/lint-vocabulary.sh` and `python3 tools/crate-graph/persisted.py --check` (the last two invoke Cargo).
 - wr-order R38 ordered row section pages (unrun): `cargo test --locked -p rtdb-typed --lib an_ordered_section_guard_observes_the_tail_and_reopens_its_continuation`, `PATH=/private/tmp/claude-501/rgshim:$PATH bash dev/lint-vocabulary.sh` and `python3 tools/crate-graph/persisted.py --check` (the last two invoke Cargo).
