@@ -1350,7 +1350,7 @@ impl ShardWriter {
                 Ok(()) => match self.pipeline.durable_mut().apply_prefetched_staged(&self.buffers, v.0, share).await {
                     Ok(applied) => {
                         self.note_folded(&applied);
-                        self.arm_applied_freeze_clears(&applied).await;
+                        self.arm_applied_scope_jobs(&applied).await;
                         Ok(())
                     }
                     Err(error) => Err(error),

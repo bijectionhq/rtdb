@@ -253,14 +253,31 @@ impl ShardWriter {
         Ok(())
     }
 
-    pub(super) async fn arm_applied_freeze_clears(&self, applied: &rtdb_tx::transact::Applied) {
+    /// Arms from a durable owner share after it has folded the changed anchors.
+    pub(crate) async fn arm_applied_scope_jobs(&self, applied: &rtdb_tx::transact::Applied) {
         use rtdb_fold_persisted::history::AnchorChange;
         use rtdb_tx::transact::Effect;
+
+        let Some(dues) = &self.scope_dues else { return };
 
         if applied.effects.iter().any(|effect| matches!(effect, Effect::Anchor { change: AnchorChange::Erasing { .. }, .. }))
             && let Err(error) = self.arm_folded_freeze_clears().await
         {
             tracing::warn!(code = %error.code, shard = self.shard.0, "A folded freeze's clear could not be rearmed");
+        }
+        let placement = self.head().meta.shard_placement();
+        let closed: BTreeSet<_> = applied.effects.iter().filter_map(|effect| match effect {
+            Effect::Anchor { unit, change: AnchorChange::Close { at, .. } }
+                if placement.owner(unit.cell()).shard == self.shard
+                    && placement.unit_scopes().anchor(unit).is_some_and(|anchor| anchor.closed == Some(*at) && !anchor.compacted) => Some(*at),
+            _ => None,
+        }).collect();
+        for erase in closed {
+            if let Some((issuer, due)) = self.scope_due(OwedScope::Compaction, self.shard, erase)
+                && let Err(error) = dues.reporter.arm_scope_job(issuer, due, 0).await
+            {
+                tracing::warn!(code = %error.code, shard = self.shard.0, erase, "A folded closure's compaction due could not be rearmed");
+            }
         }
     }
 

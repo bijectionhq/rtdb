@@ -1262,3 +1262,6 @@ entity CertifiedOwnerPage {
 -- An unlisted owner root cannot settle the job.
 -- After compacting the head, an owner reroots only while the listed catalog holds an older row of that erase.
 -- A reroot checks for Home's durable listing confirmation before answering done.
+
+-- R87 C.3 SJ2. Owners also arm compaction when they fold a durable closure of one of their anchors.
+-- The due names the closed anchor's erase at its current stream database, and the runner checks the purge receipt after arming.

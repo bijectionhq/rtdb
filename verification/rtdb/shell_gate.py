@@ -16297,7 +16297,7 @@ class ShellTests(unittest.TestCase):
             ("an owner's timer arms at the earliest deadline its durable append armed (SHARD-v2 R69)",
              "self.settle_live();\n                    self.arm_appended(armed);", "self.settle_live();"),
             ("a coordinator's own Xact share, folded after its append, publishes its delta as a copy does (SHARD-v2 R69)",
-             "self.note_folded(&applied);\n                        self.arm_applied_freeze_clears", "self.arm_applied_freeze_clears"),
+             "self.note_folded(&applied);\n                        self.arm_applied_scope_jobs", "self.arm_applied_scope_jobs"),
             ("an owner's append stages its frame's automatic-expiry delta under that append's reservation (SHARD-v2 R69)",
              "&frame.sections, &frame.expiries, &sink.keys", "&frame.sections, &Default::default(), &sink.keys"),
             ("an own-log append carries each frame's automatic-expiry delta to its log (SHARD-v2 R69)",
@@ -25364,8 +25364,15 @@ class ShellTests(unittest.TestCase):
             ("SJ2 seat recovery advances the due of each closed erase before serving",
              "dues.reporter.arm_scope_job(issuer, due, 0).await?;",
              ("dues.reporter.arm_scope_job(issuer, due, i64::MAX).await?;",)),
+            ("SJ2 the participant arms only after folding its durable share",
+             "self.arm_applied_scope_jobs(&applied).await;",
+             ("let _ = applied;",)),
+            ("SJ2 the closed row and its ownership are checked in the newly folded head",
+             "if placement.owner(unit.cell()).shard == self.shard\n                    && placement.unit_scopes().anchor(unit)",
+             ("if placement.unit_scopes().anchor(unit)",)),
         ):
-            self.check_rejected_replacements(shell, law, original, mutants)
+            self.check_rejected_replacements(shell, law, original, mutants,
+                occurrences=3 if law == "SJ2 the participant arms only after folding its durable share" else 1)
 
     def test_r87_owner_page_handoff_and_time_sources(self):
         for shell, law, original, mutants in (

@@ -4040,3 +4040,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: R87 C.11 D3 SJ6, C.3 M8 and SJ3, `scope-root-settlement`, `ScopeDueAdvance`, `spec/shard.allium`.
 - mutation-controls: settle on head alone, settle from an unlisted root, or reroot a clean listed catalog.
 - shell classifications: MOVED — `anchor-table-compaction` binds the preserved anchor-table root obligation at the durable Home listing and binds the same pre-answer flush at the reroot branch. LOST — none.
+
+## R87 C.3 live closure arming (SJ2)
+
+- status: todo
+- files: `rust/crates/shard/src/multi/writer/{scope_jobs.rs,adoption.rs}`, `rust/crates/shard/src/owner/writer{.rs,/cross.rs}`, `verification/tla/ScopeDueReseat.tla`.
+- obligation: Arm from the durable terminal fold of every newly closed owned anchor, including when a landed copy is recovered. A non-owner or an older already-closed erase cannot substitute its due.
+- maps-to: R87 C.3 J1 SJ2; `scope-due-reseat`, `spec/shard.allium`.
+- mutation-controls: skip arming on the participant fold, arm an anchor no longer owned, or substitute a different erase's due.
+- shell classifications: MOVED — `refused-holes` and `shard-sweep` bind the same post-fold call, which still arms local freezes and retains the expiry-delta ordering. LOST — none.

@@ -366,6 +366,30 @@ async fn a_seat_rearms_only_its_own_freezes_and_closed_anchors() {
     ]);
 }
 
+#[tokio::test]
+async fn an_owner_arms_only_the_newly_folded_closure_of_its_own_anchor() {
+    use rtdb_tx::transact::{Applied, Effect};
+
+    let (_database, mut home, mut two) = defined().await;
+    register_units(&mut home, &mut two).await;
+    let local = key(&unit_anchored_at(&home, ShardId::HOME));
+    let remote = key(&unit_anchored_at(&home, ShardId(2)));
+    let change = AnchorChange::Close { plan: [7; 32], at: 9, attempt: AnchorAttempt::Unqualified };
+    inject(&mut home, &local, change.clone());
+    inject(&mut home, &remote, change.clone());
+    let applied = Applied { receipt: None, effects: vec![
+        Effect::Anchor { unit: local, change: change.clone() },
+        Effect::Anchor { unit: remote, change },
+    ], staged: None };
+    let reporter = Arc::new(Armed::default());
+    let issuer = uuid::Uuid::from_u128(0xd0);
+    let home = home.with_scope_dues(Some(ScopeDues::new(reporter.clone(), issuer)));
+    home.arm_applied_scope_jobs(&applied).await;
+    let jobs = reporter.jobs();
+    let [(armed_issuer, due, at)] = jobs.as_slice() else { panic!("one owned close: {jobs:?}") };
+    assert_eq!((*armed_issuer, due.shard(), due.job, due.erase, *at), (issuer, Some(ShardId::HOME), OwedScope::Compaction, 9, 0));
+}
+
 fn jobs_over(purges: Arc<Purges>) -> ScopeJobs { ScopeJobs { receipts: purges } }
 
 /// SHARD-v2 §5.1 K4, X8, R56 (unrun): a coordinator arms the clear of a freeze at the owner of each anchor it is about to freeze, for
