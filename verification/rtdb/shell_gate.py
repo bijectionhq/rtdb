@@ -18065,6 +18065,9 @@ class ShellTests(unittest.TestCase):
 
     def test_receipt_seals_follow_the_original_cut_until_its_pack_retires(self):
         for law, original, replacement in (
+            ("a local frame cannot be substituted for a retained Xact opening",
+             "if receipt.xact_opening.is_some() || !matches!(receipt.adapter, Some(adapter::Evidence::Applied { .. })) {",
+             "if !matches!(receipt.adapter, Some(adapter::Evidence::Applied { .. })) {"),
             ("exact submit retries use the original receipt position",
              "let seal = self.cut_evidence(self.cut_lsn(receipt.basis.position())?, None).await?;", "let seal = None;"),
             ("the pack lands before the segment key is released",

@@ -357,6 +357,7 @@ rule CommitTransaction {
 -- Recovery of a redemption reads the old holder's ordered receipt by its anchored retry key without entering the ordering queue.
 -- Exact recovery opens the retained receipt's original committing frame and returns its inclusion proof.
 -- A placed cross-owner receipt identifies its coordinator and participant set for opening the decision frame.
+-- When that coordinator's frame is unavailable, the original Xact evidence is unavailable even if a different stream holds the receipt's version.
 -- Recovery reconfirms the Store incarnation and the receipt's surviving cut after opening the evidence.
 -- An absent retained outcome is distinguishable from an unavailable read and does not run redemption.
 -- An overdue linked charge blocks a negative capacity verdict until its reservation is settled in order.

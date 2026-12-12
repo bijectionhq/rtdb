@@ -2256,6 +2256,21 @@ async fn a_submit_asking_for_an_exact_seal_always_gets_one_for_the_batch_it_ends
 }
 
 #[tokio::test]
+async fn a_single_stream_exact_lookup_cannot_open_an_xact_receipt_at_its_decision_version() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let (mut writer, epoch) = writer_with_history(&cell).await;
+    let write = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"v")]);
+    let mut receipt = submit(&mut writer, epoch, write).await;
+    let version = receipt.basis.position();
+    assert!(writer.write_view().adapter_exact_seal(&receipt).await.unwrap().is_some());
+    receipt.xact_opening = Some(rtdb_history::certificate::XactOpening {
+        version, coordinator: 1, participants: vec![0, 1],
+    });
+    assert!(writer.write_view().adapter_exact_seal(&receipt).await.unwrap().is_none());
+}
+
+#[tokio::test]
 async fn a_read_asking_for_an_exact_seal_inside_a_batch_gets_the_seal_of_that_batch() {
     let cell = Cell::new();
     cell.create(DATABASE).await;

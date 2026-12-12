@@ -194,10 +194,10 @@ async fn drive(
     // The named history holds home's floor mail hands every owner (R76), pulled on start, so a seat that took over keeps what its
     // predecessor's stream holds and takes what it missed, and at every wake; a pull that failed is asked again after `HOME_RETRY`.
     let mut floors_due = true;
+    let mut quota_restatements = crate::owner::writer::quota_restatement_timer();
     // What home owes the seat is pulled on start (an edit a predecessor appended and never acknowledged is redelivered) and at
     // every wake; one that failed is asked again after `HOME_RETRY`.
     let mut staging_due = true;
-    let mut quota_restatements = crate::owner::writer::quota_restatement_timer();
     loop {
         if staging_due {
             staging_due = deliver_staging(&mut writer, home.as_ref()).await.is_err();
