@@ -473,7 +473,7 @@ impl CellService {
         let principal = Arc::clone(admitted.principal());
         let origin = admitted.origin();
         let mut replies = verbs::watch_session(commands, memory, move |request, memory| {
-            let (route, service, principal) = (Arc::clone(&route), service.clone(), Arc::clone(&principal));
+            let (route, service, principal, origin) = (Arc::clone(&route), service.clone(), Arc::clone(&principal), origin.clone());
             async move {
                 let chain = request.capability_chain();
                 let principal = if chain.is_empty() {

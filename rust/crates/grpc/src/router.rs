@@ -6,10 +6,11 @@ use std::{
 };
 
 use rtdb_value::error::Anomaly;
+use rtdb_wire::grpc::pool::owner_feed_path;
 use tonic::{body::Body, server::NamedService};
 use tower::{Service, util::BoxCloneSyncService};
 
-use crate::{admission::AdmittedService, origin::{CellIngressConnection, take_routed_client}, server::ConnectionExtensions};
+use crate::{admission::AdmittedService, origin::{CellIngressConnection, routed_origin_refused, take_routed_client}, server::ConnectionExtensions};
 
 type HttpService = BoxCloneSyncService<http::Request<Body>, http::Response<Body>, Infallible>;
 type Response = Result<http::Response<Body>, Infallible>;
@@ -68,6 +69,9 @@ where
         }
         let ingress = request.extensions_mut().remove::<CellIngressConnection>();
         match take_routed_client(request.headers_mut(), ingress) {
+            Ok(Some(origin)) if origin.authorized_pool.is_some() && !owner_feed_path(request.uri().path()) => {
+                return Box::pin(async { Ok(routed_origin_refused().into_http()) });
+            }
             Ok(Some(origin)) => { request.extensions_mut().insert(origin); }
             Ok(None) => {}
             Err(status) => return Box::pin(async move { Ok(status.into_http()) }),
@@ -164,6 +168,23 @@ mod tests {
             assert_eq!(anomaly.effect(), rtdb_value::error::OutcomeEffect::NotApplied, "{method}");
             assert_eq!(anomaly.message.as_deref(), Some("The request has no answer-egress fence"));
         }
+    }
+
+    #[tokio::test]
+    async fn a_cross_pool_origin_cannot_reach_flight_session_admission() {
+        let mut router = GrpcPathRouter::default();
+        router.register_flight::<_, Fence>(FlightProbe);
+        let mut request = http::Request::builder()
+            .uri("/arrow.flight.protocol.FlightService/Handshake")
+            .body(Body::empty())
+            .unwrap();
+        let target = "owner".to_owned().try_into().unwrap();
+        let home = "home".to_owned().try_into().unwrap();
+        crate::origin::set_routed_client(request.headers_mut(), &target, &home, [7; 32], None);
+        request.extensions_mut().insert(CellIngressConnection(target));
+        request.extensions_mut().insert(Fence);
+        let response = router.call(request).await.unwrap();
+        assert_eq!(tonic::Status::from_header_map(response.headers()).unwrap().code(), tonic::Code::PermissionDenied);
     }
 
 }

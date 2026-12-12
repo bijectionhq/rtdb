@@ -44,11 +44,11 @@ impl ServerHandle {
     pub fn watch_status(&self) -> watch::Receiver<ServerStatus> { self.status.clone() }
 
     pub fn accept_pool_relay(&self, stream: NetStream, proof: ConnectionProof, remote: Option<SocketAddr>) -> Result<()> {
-        self.serve_pooled(stream, RequestOrigin { proof, remote, relayed: true })
+        self.serve_pooled(stream, RequestOrigin { proof, remote, relayed: true, authorized_pool: None })
     }
 
     pub fn serve_connection(&self, stream: NetStream, remote: Option<SocketAddr>, proof: ConnectionProof) -> Result<()> {
-        self.serve_pooled(stream, RequestOrigin { proof, remote, relayed: false })
+        self.serve_pooled(stream, RequestOrigin { proof, remote, relayed: false, authorized_pool: None })
     }
 
     fn serve_pooled(&self, stream: NetStream, origin: RequestOrigin) -> Result<()> {

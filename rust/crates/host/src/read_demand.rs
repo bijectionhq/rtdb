@@ -145,7 +145,7 @@ mod tests {
     use rtdb_observe::{CatalogMetric, CatalogMetrics};
 
     fn origin(relayed: bool) -> RequestOrigin {
-        RequestOrigin { proof: rtdb_crypto::ConnectionProof::Anonymous, remote: None, relayed }
+        RequestOrigin { relayed, ..RequestOrigin::default() }
     }
 
     fn published(registry: &rtdb_metrics::Registry) -> Vec<(BTreeMap<String, String>, f64)> {

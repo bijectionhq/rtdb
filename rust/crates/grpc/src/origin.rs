@@ -19,11 +19,14 @@ pub const ISOLATED_WATCH_FORWARD: &str = "isolated-watch";
 
 /// The transport facts admission reads: the key the TLS handshake proved, the peer address, and whether a pool
 /// member relayed the connection on behalf of its client.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct RequestOrigin {
     pub proof: ConnectionProof,
     pub remote: Option<SocketAddr>,
     pub relayed: bool,
+    /// The client certificate's pool when the ingress addressed a different pool.
+    /// A target handler must verify the database's authoritative home and the owner scope before serving.
+    pub authorized_pool: Option<PoolName>,
 }
 
 pub(crate) const ROUTED_CLIENT_HEADER: &str = "x-rtdb-routed-client-bin";
@@ -33,11 +36,14 @@ pub(crate) const ROUTED_CLIENT_HEADER: &str = "x-rtdb-routed-client-bin";
 pub struct CellIngressConnection(pub PoolName);
 
 /// Convey the admitted TLS key on the authenticated ingress-to-pool channel.
-pub fn set_routed_client(headers: &mut http::HeaderMap, pool: &PoolName, key: KeyDigest, remote: Option<SocketAddr>) {
+pub fn set_routed_client(
+    headers: &mut http::HeaderMap, pool: &PoolName, authorized_pool: &PoolName, key: KeyDigest, remote: Option<SocketAddr>,
+) {
     let client = RoutedClient {
         key: key.to_vec(),
         address: remote.map(|address| address.to_string()).unwrap_or_default(),
         pool: pool.as_str().to_owned(),
+        authorized_pool: authorized_pool.as_str().to_owned(),
     };
     let mut metadata = MetadataMap::from_headers(std::mem::take(headers));
     metadata.insert_bin(ROUTED_CLIENT_HEADER, MetadataValue::from_bytes(&client.encode_to_vec()));
@@ -63,6 +69,11 @@ pub(crate) fn take_routed_client(headers: &mut http::HeaderMap, connection: Opti
     if client.pool != connection.0.as_str() {
         return Err(routed_origin_refused());
     }
+    let authorized_pool = if client.authorized_pool.is_empty() || client.authorized_pool == client.pool {
+        None
+    } else {
+        Some(PoolName::try_from(client.authorized_pool).map_err(|_| routed_origin_refused())?)
+    };
     let key = client.key.try_into().map_err(|_| routed_origin_refused())?;
     let remote = if client.address.is_empty() { None } else {
         Some(client.address.parse().map_err(|_| routed_origin_refused())?)
@@ -70,10 +81,10 @@ pub(crate) fn take_routed_client(headers: &mut http::HeaderMap, connection: Opti
     metadata.remove_bin(ROUTED_CLIENT_HEADER);
     *headers = metadata.into_headers();
     // The cell ingress itself terminates client TLS. A same-pool member relay cannot assert this origin.
-    Ok(Some(RequestOrigin { proof: ConnectionProof::Keyed(key), remote, relayed: false }))
+    Ok(Some(RequestOrigin { proof: ConnectionProof::Keyed(key), remote, relayed: false, authorized_pool }))
 }
 
-fn routed_origin_refused() -> Status {
+pub(crate) fn routed_origin_refused() -> Status {
     let anomaly = rtdb_value::error::Anomaly::from_code(crate::errors::STATUS_FORBIDDEN, "Invalid cell ingress request origin");
     rtdb_wire::grpc::anomaly(anomaly)
 }
@@ -89,13 +100,36 @@ mod tests {
         let client = [7; 32];
         let remote = "192.0.2.1:12345".parse().unwrap();
         let mut headers = http::HeaderMap::new();
-        set_routed_client(&mut headers, &pool, client, Some(remote));
+        set_routed_client(&mut headers, &pool, &pool, client, Some(remote));
         assert!(take_routed_client(&mut headers.clone(), None).is_err());
         assert!(take_routed_client(&mut headers.clone(), Some(CellIngressConnection(other))).is_err());
         let connection = CellIngressConnection(pool);
         let origin = take_routed_client(&mut headers, Some(connection.clone())).unwrap().unwrap();
         assert_eq!(origin.proof, ConnectionProof::Keyed(client));
         assert_eq!(origin.remote, Some(remote));
+        assert_eq!(origin.authorized_pool, None);
         assert!(take_routed_client(&mut headers, Some(connection)).is_err());
+    }
+
+    #[test]
+    fn a_cross_pool_origin_requires_one_header_from_the_ingress_to_the_exact_target() {
+        let target = PoolName::try_from("owner".to_owned()).unwrap();
+        let home = PoolName::try_from("home".to_owned()).unwrap();
+        let key = [7; 32];
+        let mut headers = http::HeaderMap::new();
+        set_routed_client(&mut headers, &target, &home, key, None);
+        assert!(take_routed_client(&mut headers.clone(), None).is_err());
+        assert!(take_routed_client(&mut headers.clone(), Some(CellIngressConnection(home.clone()))).is_err());
+        let connection = CellIngressConnection(target);
+
+        let mut repeated = headers.clone();
+        let value = repeated[ROUTED_CLIENT_HEADER].clone();
+        repeated.append(ROUTED_CLIENT_HEADER, value);
+        assert!(take_routed_client(&mut repeated, Some(connection.clone())).is_err());
+        let origin = take_routed_client(&mut headers, Some(connection)).unwrap().unwrap();
+        assert_eq!(origin.authorized_pool, Some(home));
+        assert_eq!(origin.proof, ConnectionProof::Keyed(key));
+        assert!(!origin.relayed);
+        assert!(!headers.contains_key(ROUTED_CLIENT_HEADER));
     }
 }

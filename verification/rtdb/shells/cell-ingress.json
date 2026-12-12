@@ -23,13 +23,26 @@
     {
       "paths": ["rust/crates/grpc/src/origin.rs"],
       "require": {
-        "the relay refuses a request naming a different pool": "if client\\.pool != connection\\.0\\.as_str\\(\\) \\{\\s*return Err\\(routed_origin_refused\\(\\)\\);"
+        "the relay refuses a request naming a different pool": "if client\\.pool != connection\\.0\\.as_str\\(\\) \\{\\s*return Err\\(routed_origin_refused\\(\\)\\);",
+        "the relay decodes the certified home when it differs from the target": "if client\\.authorized_pool\\.is_empty\\(\\) \\|\\| client\\.authorized_pool == client\\.pool \\{\\s*None\\s*\\} else \\{\\s*Some\\(PoolName::try_from\\(client\\.authorized_pool\\)\\.map_err\\(\\|_\\| routed_origin_refused\\(\\)\\)\\?\\)\\s*\\};[\\s\\S]*?ConnectionProof::Keyed\\(key\\), remote, relayed: false, authorized_pool"
+      }
+    },
+    {
+      "paths": ["rust/crates/grpc/src/router.rs"],
+      "require": {
+        "a cross-pool origin reaches only an owner feed path": "Ok\\(Some\\(origin\\)\\) if origin\\.authorized_pool\\.is_some\\(\\) && !owner_feed_path\\(request\\.uri\\(\\)\\.path\\(\\)\\) => \\{\\s*return Box::pin\\(async \\{ Ok\\(routed_origin_refused\\(\\)\\.into_http\\(\\)\\) \\}\\);"
+      }
+    },
+    {
+      "paths": ["rust/crates/grpc/src/admission.rs"],
+      "require": {
+        "a cross-pool origin requires an owner feed handler": "if origin\\.authorized_pool\\.is_some\\(\\) && !matches!\\(route, Route::OwnerChanges \\| Route::OwnerSealedChanges\\) \\{\\s*return Err\\(routed_origin_refused\\(\\)\\);"
       }
     },
     {
       "paths": ["rust/crates/host/src/routed_ingress.rs"],
       "require": {
-        "every RPC authorizes its exact pool before a node is contacted": "let pool = take_target\\(\\&mut metadata\\)\\?;[\\s\\S]*?let key = client\\.authorize\\(\\&pool, now\\)\\.map_err\\(anomaly\\)\\?;[\\s\\S]*?set_routed_client\\(request\\.headers_mut\\(\\), \\&pool, key, remote\\);\\s*let mut channel = self\\.channel\\(\\&pool, hint, watch\\)\\.await\\?;",
+        "every RPC authorizes its exact pool before a node is contacted": "let pool = take_target\\(\\&mut metadata\\)\\?;[\\s\\S]*?let key = client\\.authorize\\(\\&pool, now\\)\\.map_err\\(anomaly\\)\\?;[\\s\\S]*?set_routed_client\\(request\\.headers_mut\\(\\), \\&pool, \\&pool, key, remote\\);\\s*let mut channel = self\\.channel\\(\\&pool, hint, watch\\)\\.await\\?;",
         "the client socket inherits the pool answer cutoff before returning the reply": "self\\.admit_answer\\(\\&response, read, fence\\)\\?;[\\s\\S]*?fence\\.restrict\\(cutoff\\)\\.map_err"
       }
     },

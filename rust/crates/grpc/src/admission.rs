@@ -24,7 +24,7 @@ use rtdb_auth::chain::ChainAdmission;
 
 use super::{
     login::{self, Credentials},
-    origin::{GATEWAY_ANSWER_DEADLINE_HEADER, ISOLATED_WATCH_FORWARD, RequestOrigin},
+    origin::{GATEWAY_ANSWER_DEADLINE_HEADER, ISOLATED_WATCH_FORWARD, RequestOrigin, routed_origin_refused},
 };
 
 type BoxFuture<T> = Pin<Box<dyn std::future::Future<Output = T> + Send + 'static>>;
@@ -41,6 +41,11 @@ pub enum Route {
     Read,
     /// A writer call, which a pool member may also relay on its client's behalf.
     Writer,
+    /// A live change feed that verifies cross-pool owner scope and placement in its handler.
+    /// A pool member may also use the existing same-pool writer relay.
+    OwnerChanges,
+    /// A sealed change feed that verifies cross-pool owner scope and placement in its handler.
+    OwnerSealedChanges,
     /// A long-lived watch session: a direct keyed TLS connection only, charged to the bounded watch memory scope and
     /// outside the concurrent-call limit.
     Watch,
@@ -91,7 +96,7 @@ impl Admitted {
     }
 
     pub fn origin(&self) -> RequestOrigin {
-        self.origin
+        self.origin.clone()
     }
 
     /// Whether a gateway routes this call's answers, so each answer is fenced by a routed cutoff.
@@ -203,8 +208,11 @@ impl AdmissionLayer {
         if inner.cancellation.is_cancelled() {
             return Err(Status::unavailable("The listener is stopping"));
         }
-        let origin = origin.copied().ok_or_else(|| Status::unavailable("The call arrived on no accepted connection"))?;
-        if origin.relayed && !matches!(route, Route::Read | Route::Writer) {
+        let origin = origin.cloned().ok_or_else(|| Status::unavailable("The call arrived on no accepted connection"))?;
+        if origin.authorized_pool.is_some() && !matches!(route, Route::OwnerChanges | Route::OwnerSealedChanges) {
+            return Err(routed_origin_refused());
+        }
+        if origin.relayed && !matches!(route, Route::Read | Route::Writer | Route::OwnerChanges) {
             return Err(Status::permission_denied("The peer relay serves only data reads and writer calls"));
         }
         let delivery_route = headers.get(GATEWAY_ANSWER_DEADLINE_HEADER);
@@ -215,7 +223,7 @@ impl AdmissionLayer {
                 }
                 (&inner.watch_memory, None)
             }
-            Route::Public | Route::Ordinary | Route::Read | Route::Writer => {
+            Route::Public | Route::Ordinary | Route::Read | Route::Writer | Route::OwnerChanges | Route::OwnerSealedChanges => {
                 let permit = Arc::clone(&inner.permits).try_acquire_owned()
                     .map_err(|_| anomaly(Anomaly::overloaded(Overload::Connections, "The concurrent-call limit is reached")))?;
                 (&inner.memory, Some(permit))
@@ -226,7 +234,7 @@ impl AdmissionLayer {
         });
         let reservation = memory.reserve(header_bytes).map_err(|error| anomaly(match route {
             Route::Watch => Anomaly::overloaded(Overload::WatchSessionBytes, "The watch-session memory limit is reached"),
-            Route::Public | Route::Ordinary | Route::Read | Route::Writer => error,
+            Route::Public | Route::Ordinary | Route::Read | Route::Writer | Route::OwnerChanges | Route::OwnerSealedChanges => error,
         }))?;
         let scope = Arc::new(CallScope {
             cancellation: inner.cancellation.child_token(),
@@ -403,6 +411,7 @@ mod tests {
             proof,
             remote: Some(SocketAddr::from(([127, 0, 0, 1], 9))),
             relayed,
+            authorized_pool: None,
         });
         request
     }
@@ -518,7 +527,7 @@ mod tests {
         use rtdb_wire::grpc::decode_status_anomaly;
 
         let layer = layer().await;
-        let origin = RequestOrigin { proof: ConnectionProof::Keyed([7; 32]), remote: None, relayed: false };
+        let origin = RequestOrigin { proof: ConnectionProof::Keyed([7; 32]), ..RequestOrigin::default() };
         let headers = http::HeaderMap::new();
         let permits: Vec<_> = (0..4).map(|_| Arc::clone(&layer.0.permits).try_acquire_owned().unwrap()).collect();
         let refused = layer.admission(&headers, Some(&origin), Route::Ordinary).await.err().unwrap();
@@ -533,5 +542,21 @@ mod tests {
 
         let watch = layer.admission(&headers, Some(&origin), Route::Watch).await.err().unwrap();
         assert_eq!(decode_status_anomaly(&watch).unwrap().overload(), Some(Overload::WatchSessionBytes));
+    }
+
+    #[tokio::test]
+    async fn a_cross_pool_origin_requires_an_owner_feed_handler() {
+        let layer = layer().await;
+        let origin = RequestOrigin {
+            proof: ConnectionProof::Keyed([7; 32]),
+            remote: Some(SocketAddr::from(([127, 0, 0, 1], 9))),
+            authorized_pool: Some("home".to_owned().try_into().unwrap()),
+            ..RequestOrigin::default()
+        };
+        let request = request("/t.T/Read", false, origin.proof);
+        for route in [Route::Public, Route::Ordinary, Route::Read, Route::Writer, Route::Watch] {
+            let refusal = layer.admission(request.headers(), Some(&origin), route).await.err().unwrap();
+            assert_eq!(refusal.code(), tonic::Code::PermissionDenied, "{route:?}");
+        }
     }
 }

@@ -28,6 +28,9 @@ Its separately configured client CA certifies one `urn:rtdb:client-cell:<cell>` 
 Routing admits only a certified pool and preserves the proved key for the target pool's capability admission.
 The Cell-owned ingress process uses the reserved `ingress` identity and the cell's client DNS wildcard.
 Under `rtdb-pool-http2/1` a data node accepts a relay from that cell's ingress identity and checks the pool and client key carried by each routed RPC.
+The relayed client metadata also names the pool the ingress authorized against the client certificate.
+When that pool differs from the node's pool, only `Changes` and `SealedChanges` handlers that verify the owner scope can admit the request.
+Those handlers must check the home recorded by the cell route register and the installed owner head before serving.
 The ingress identity carries no storage domain or operator authority.
 Clients multiplex calls to multiple pools on the same HTTPS connection and keep one target for each RPC stream.
 The initial SNI selects the client DNS endpoint and contributes to member ranking over the pool named in the RPC.

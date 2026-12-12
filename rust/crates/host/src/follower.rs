@@ -301,7 +301,7 @@ mod tests {
     }
 
     fn relayed() -> RequestOrigin {
-        RequestOrigin { proof: rtdb_crypto::ConnectionProof::Anonymous, remote: None, relayed: true }
+        RequestOrigin { relayed: true, ..RequestOrigin::default() }
     }
 
     #[tokio::test]

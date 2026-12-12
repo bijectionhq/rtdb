@@ -101,7 +101,7 @@ impl RoutedIngress {
         if !watch {
             request.headers_mut().insert(GATEWAY_ANSWER_DEADLINE_HEADER, http::HeaderValue::from_static("forward"));
         }
-        set_routed_client(request.headers_mut(), &pool, key, remote);
+        set_routed_client(request.headers_mut(), &pool, &pool, key, remote);
         let mut channel = self.channel(&pool, hint, watch).await?;
         let ready = channel.ready().await.map_err(|_| Status::unavailable("The target pool connection is unavailable"))?;
         let mut response = ready.call(request.map(Body::new)).await

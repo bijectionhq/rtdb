@@ -27257,6 +27257,17 @@ class ShellTests(unittest.TestCase):
         self.check_rejected_replacements(shell, "client issuer trust belongs to the ingress identity's cell",
             "if !scope.is_ingress() || &scope.cell != clients.cell() {", ("if !scope.is_ingress() {",))
 
+    def test_cell_ingress_cross_pool_origin_restricts_target_dispatch(self):
+        for law, original, mutant in (
+            ("the relay decodes the certified home when it differs from the target",
+             "Some(PoolName::try_from(client.authorized_pool).map_err(|_| routed_origin_refused())?)", "None"),
+            ("a cross-pool origin reaches only an owner feed path",
+             "origin.authorized_pool.is_some() && !owner_feed_path(request.uri().path())", "false"),
+            ("a cross-pool origin requires an owner feed handler",
+             "!matches!(route, Route::OwnerChanges | Route::OwnerSealedChanges)", "false"),
+        ):
+            self.check_rejected_replacements("cell-ingress", law, original, (mutant,))
+
     def test_cell_ingress_checks_the_exact_pool_before_dispatch_and_fences_the_answer(self):
         for law, original, mutant in (
             ("every RPC authorizes its exact pool before a node is contacted",

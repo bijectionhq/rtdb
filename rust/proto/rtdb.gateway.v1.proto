@@ -8,6 +8,9 @@ import "google/protobuf/timestamp.proto";
 // The target stays fixed for the lifetime of that RPC, including its stream.
 message PoolTarget {
   string pool = 1;
+  // A routed owner feed names its database's home pool here and the owner pool in pool.
+  // The client certificate must grant this pool.
+  optional string authorized_pool = 2;
 }
 
 // Request metadata on the authenticated cell-ingress-to-node channel only.
@@ -15,6 +18,7 @@ message RoutedClient {
   bytes key = 1;      // SHA-256 of the client certificate key's DER SPKI.
   string address = 2;  // Client socket address when known.
   string pool = 3;     // Must equal the certified destination node's pool.
+  string authorized_pool = 4;  // The pool the ingress checked against the client certificate.
 }
 
 // Frame sent from an RTDB node to an mTLS-authenticated gateway listener over the reserved pgwire tag.

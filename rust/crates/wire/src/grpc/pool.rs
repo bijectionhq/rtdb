@@ -10,8 +10,13 @@ pub const POOL_TARGET_HEADER: &str = "x-rtdb-pool-target-bin";
 
 /// Selects the pool for this RPC on a shared ingress channel.
 pub fn target<T>(request: &mut Request<T>, pool: &PoolName) {
-    let target = PoolTarget { pool: pool.as_str().to_owned() };
+    let target = PoolTarget { pool: pool.as_str().to_owned(), authorized_pool: None };
     request.metadata_mut().insert_bin(POOL_TARGET_HEADER, MetadataValue::from_bytes(&target.encode_to_vec()));
+}
+
+/// The feed RPC paths that can address a different pool through a certified home pool.
+pub fn owner_feed_path(path: &str) -> bool {
+    matches!(path, "/rtdb.data.v1.Data/Changes" | "/rtdb.data.v1.Data/SealedChanges")
 }
 
 /// Decodes and consumes the sole request selector before any pool is contacted.

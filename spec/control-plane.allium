@@ -461,6 +461,17 @@ rule CellIngressRelayBindsTheRequestOrigin {
         addressed_pool
 }
 
+rule CellIngressRelayCarriesHomePool {
+    -- Routing metadata carries the authenticated client key and the certificate-authorized pool.
+    -- A pool distinct from the authenticated destination is carried only to a Changes or SealedChanges handler that verifies owner scope and placement.
+    -- The target checks the authoritative home in the cell route register and the installed owner head before serving.
+    when: CellIngressCrossPoolOriginDispatched(ingress_peer, same_cell, addressed_pool, owner_feed_handler)
+    requires: ingress_peer and same_cell and addressed_pool and owner_feed_handler
+
+    ensures:
+        owner_feed_handler
+}
+
 rule CellIngressDispatchesEachAuthorizedRpc {
     -- One HTTP/2 session carries concurrent RPCs for several pools, with one fixed target for each RPC stream.
     -- SNI selects the client DNS endpoint and provides a routing hint for choosing a member.
