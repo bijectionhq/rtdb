@@ -57,6 +57,9 @@ pub(super) struct Registry {
     undecided: BTreeMap<ShardId, Vec<crate::UndecidedGrant>>,
     /// R87 X.37.2: whether the round's answers still wait to be folded into the ledger. Home grants nothing until they are.
     unfolded: bool,
+    /// R87 X.37.2, X.37.5: whether home's own answer is still to come: the durable `Held`s of home and of every owner whose
+    /// stream lies in home's log, read from home's data stream ([`Home::relearn_home_log_helds`]). The round folds after it.
+    home_log: bool,
 }
 
 impl Registry {
@@ -64,7 +67,7 @@ impl Registry {
     /// owner to answer has nothing to fold: home's own `Held`s are relearned from its data stream as it resumes.
     pub(super) fn seeded(shards: BTreeSet<ShardId>) -> Self {
         let unfolded = !shards.is_empty();
-        Self { awaiting: shards, loss_evidence: BTreeMap::new(), undecided: BTreeMap::new(), unfolded }
+        Self { awaiting: shards, loss_evidence: BTreeMap::new(), undecided: BTreeMap::new(), unfolded, home_log: unfolded }
     }
 
     /// Whether some shard has not registered, or the round's answers are not folded yet: home grants nothing (X.37.2).
@@ -311,6 +314,63 @@ impl Home {
         }
     }
 
+    /// R87 X.37.2, X.37.5: home's own V9′ answer. Home and every owner whose stream lies in home's log hold their `Held`s on
+    /// home's data stream, which only home appends, so nothing is in flight on them once home resumed (SL′). Home reads each
+    /// such stream back, recovers its one unresolved durable `Held`, and relearns it exactly as it relearns a registering
+    /// owner's ([`XactLedger::relearn_held`](super::super::xacts::XactLedger::relearn_held)): at its own slots, at the time its
+    /// frame header carries (X.37.5), under the seat epoch it was written under. While that seat keeps the epoch, the
+    /// terminal slot stays outstanding and the terminal lands at t_p; a moved epoch released it (X.4).
+    ///
+    /// A home-log owner's epoch is its frame's seat epoch. Home's own stream carries none, so home's epoch at a `Held` is the
+    /// newest `Lease` below it on its stream: a take that reserves home's slots names a coordinator writing its own log, so
+    /// it waited for a lease of the granting home (V7). A `Held` with no lease below it was written under no epoch this home
+    /// holds, and its slots are released. The round folds only once this answer is in ([`Registry`]). A resumed home calls
+    /// this once, as it beacons ([`Home::beacon`]); a second call answers nothing.
+    pub(crate) async fn relearn_home_log_helds(self: &Arc<Self>) -> Result<()> {
+        let (shards, undone) = {
+            let state = self.lock();
+            if !state.registry.home_log {
+                return Ok(());
+            }
+            let placement = state.meta.shard_placement();
+            let shards: Vec<ShardId> = std::iter::once(ShardId::HOME).chain(placement.shards().filter(|shard| {
+                *shard != ShardId::HOME && placement.stream_of(*shard).is_none() && placement.epoch(*shard).is_some()
+            })).collect();
+            (shards, placement.mark_fold_state().undone().to_vec())
+        };
+        let mut listed = Vec::new();
+        for shard in shards {
+            let frames = self.log.stream_end(shard, Version(0)).await?;
+            let Some(hold) = UnsettledHold::recover(shard, &frames, &undone)? else { continue };
+            let corrupted = |message: &str| Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED, message.to_owned())
+                .with_context("shard", shard.0.into()).with_context("version", hold.slots.held_at.0.into());
+            let stamp = self.log.frame_stamp(shard, hold.slots.held_at).await?
+                .ok_or_else(|| corrupted("The listed Held's frame is not on its stream in home's log"))?;
+            let time = stamp.time.ok_or_else(|| corrupted("A Held's frame header carries no committed time"))?;
+            let epoch = if shard == ShardId::HOME { home_epoch_at(&frames, hold.slots.held_at) } else { Some(stamp.epoch) };
+            listed.push((shard, hold, epoch, time));
+        }
+        let folded = {
+            let mut state = self.lock();
+            if !state.registry.home_log {
+                return Ok(());
+            }
+            for (shard, hold, held_epoch, time) in &listed {
+                let seat = Self::seat_epoch(&state, *shard);
+                // A `Held` under no epoch this home can name is relearned held, its slots released (X.4).
+                let held_epoch = held_epoch.unwrap_or_else(|| seat.map_or(0, |seat| seat.wrapping_add(1)));
+                if let Some(terminal_at) = state.xacts.relearn_held(*shard, hold, held_epoch, *time, seat)? {
+                    state.outstanding.entry(*shard).or_default().insert(terminal_at);
+                }
+            }
+            state.registry.home_log = false;
+            // A round that does not fold keeps every grant refused (X.37.2).
+            state.fold_round_if_complete()
+        };
+        self.globals_committed.send_modify(|count| *count = count.wrapping_add(1));
+        folded
+    }
+
     /// R87 X.37.5: `coordinator`'s V9′ answer, the grants it took for framed decisions whose `Xact` its stream does not hold,
     /// read after its in-flight settlement and sent before it registers. Kept until the round folds it with the holders'
     /// `Held`s (X.37.2). A coordinator this home does not await (a fresh home, or one already registered) has nothing to fold.
@@ -507,12 +567,21 @@ impl Home {
     }
 }
 
+/// R87 X.37.2: the home epoch home's own stream was appended under at `held_at`: that of the newest `Lease` below it on the
+/// stream ([`Home::relearn_home_log_helds`]). `None` where no lease lies below it.
+fn home_epoch_at(frames: &[crate::CommittedFrame], held_at: Version) -> Option<u64> {
+    frames.iter().filter(|frame| frame.version < held_at).filter_map(|frame| match &frame.record {
+        Record::Shard(rtdb_format::log_record::shard::ShardRecord::Lease { home_epoch, .. }) => Some(*home_epoch),
+        _ => None,
+    }).last()
+}
+
 impl HomeState {
     /// R87 X.37.2: once every owner answered this home's V9′ round (registered, or was failed over and its successor
     /// registered), folds the coordinators' listings with the holders' `Held`s into the ledger. Only then does home grant
     /// anything ([`Registry::holds`]). A round that does not fold (`LOG_CORRUPTED`, `xact-digest-mismatch`) grants nothing.
     pub(super) fn fold_round_if_complete(&mut self) -> Result<()> {
-        if !self.registry.awaiting.is_empty() || !self.registry.unfolded {
+        if !self.registry.awaiting.is_empty() || self.registry.home_log || !self.registry.unfolded {
             return Ok(());
         }
         let discharged = self.xacts.fold_round(&self.registry.undecided)?;
@@ -643,6 +712,67 @@ mod tests {
         home.registered(survivor);
         home.await_loss_registration(&losing, Duration::ZERO).await?;
         assert_eq!(home.unregistered(), [lost]);
+        Ok(())
+    }
+
+    /// Shell `resumed-home-relearns-slots` (R87 X.37.2, X.37.5), home's own answer: a resumed home relearns its own durable
+    /// `Held` from its data stream, at its slots and at the time its frame header carries. Under the epoch of the `Lease` below
+    /// it, still home's, the terminal slot stays outstanding; the round folds only after this answer and the owner's.
+    /// UNRUN, guessed fixture: one append lays the lease and the `Held` at consecutive positions from 4.
+    async fn resumed_home_with_own_held(home_epoch: u64, lease_epoch: u64) -> Result<Arc<Home>> {
+        use rtdb_history::frame_header::FrameStream;
+        let coordinator = ShardId(2);
+        let database = uuid::Uuid::from_u128(2);
+        let meta = DbHead::genesis([1; 16])
+            .fold_shard_record(&ShardRecord::Prepare { shard: coordinator, database }, 1)?
+            .fold_shard_record(&ShardRecord::Stream { shard: coordinator, database }, 2)?
+            .fold_shard_record(&ShardRecord::Place {
+                shard: coordinator, epoch: 1, seat: None, places: vec![PlaceRange::of_cells(1, 5)],
+            }, 3)?;
+        let log = Arc::new(crate::MemoryHomeLog::starting_at(Lsn(4)));
+        let lease = crate::LoggedFrame::record(
+            FrameCoordinates { offset: 1, ordinal: 0, stream: FrameStream::Home },
+            Record::Shard(ShardRecord::Lease { lease_v: 30, lease_t: 300, lease_r: 0, issued: Vec::new(), home_epoch: lease_epoch, tenure_from: None }),
+        );
+        let mut held = crate::LoggedFrame::record(
+            FrameCoordinates { offset: 3, ordinal: 0, stream: FrameStream::Home },
+            Record::Shard(ShardRecord::Held {
+                hold: None, v: 12, coordinator, coordinator_epoch: 1, transaction: [4; 32], terminal_at: 15, terminal_time: Timestamp(215),
+            }),
+        );
+        held.time = Some(Timestamp(208));
+        crate::HomeLog::append(log.as_ref(), vec![lease, held]).await?;
+        let home = Home::new(log, FrameCoordinates::default(), WriterEpoch(home_epoch), Version(30), meta);
+        home.lock().registry = Registry::seeded(BTreeSet::from([coordinator]));
+        Ok(home)
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn x37_a_resumed_home_relearns_its_own_held_slots_and_time_from_its_data_stream() -> Result<()> {
+        let home = resumed_home_with_own_held(7, 7).await?;
+        home.registered(ShardId(2));
+        assert!(home.lock().registry.holds(), "the round waits for home's own answer");
+        home.relearn_home_log_helds().await?;
+        let state = home.lock();
+        assert!(!state.registry.holds(), "the round folded once home's own answer was in");
+        assert!(state.xacts.is_held(Version(12), ShardId::HOME));
+        let slots = state.xacts.reserved(Version(12), ShardId::HOME).expect("the slots stay outstanding under home's epoch");
+        assert_eq!((slots.versions.held_at, slots.versions.terminal_at), (Version(8), Version(15)));
+        assert_eq!((slots.held_time, slots.terminal_time), (Timestamp(208), Timestamp(215)));
+        assert!(state.outstanding.get(&ShardId::HOME).is_some_and(|outstanding| outstanding.contains(&Version(15))));
+        Ok(())
+    }
+
+    /// Mutant "slots kept across a fence", home's side: a `Held` under an earlier home epoch is relearned held, its slots
+    /// released (X.4).
+    #[tokio::test(start_paused = true)]
+    async fn x37_a_resumed_home_releases_its_own_held_slots_of_an_earlier_epoch() -> Result<()> {
+        let home = resumed_home_with_own_held(8, 7).await?;
+        home.relearn_home_log_helds().await?;
+        let state = home.lock();
+        assert!(state.xacts.is_held(Version(12), ShardId::HOME));
+        assert_eq!(state.xacts.reserved(Version(12), ShardId::HOME), None);
+        assert!(!state.outstanding.get(&ShardId::HOME).is_some_and(|outstanding| outstanding.contains(&Version(15))));
         Ok(())
     }
 }

@@ -18964,6 +18964,9 @@ class ShellTests(unittest.TestCase):
                     "coordinator is answered hold-dead")
         never = "R87 X.37.2 XD a Mark-only transaction its answering coordinator does not list and no holder held is discharged never-held"
         answers = "R87 X.37.5 a coordinator answers its undecided grants after its in-flight settlement and before it registers"
+        home_log = ("R87 X.37.2 X.37.5 home's own answer: the Helds of home and of every owner whose stream lies in home's log are "
+                    "relearned from home's data stream at their header time and seat epoch, and the round folds only after it")
+        beacons = "R87 X.37.2 a resumed home gives its own answer as it beacons, before it decides what its log leaves open"
         for law, original, mutants in (
             # admit a grant before the round folds holder answers.
             (gate, "!self.awaiting.is_empty() || self.unfolded }", ("!self.awaiting.is_empty() }",)),
@@ -18977,6 +18980,11 @@ class ShellTests(unittest.TestCase):
              ("open.released.insert(holder);", "open.dead.insert(holder);")),
             (never, "&& !named.contains(*v)", ("",)),
             (answers, "        home.undecided_grants(self.shard, self.undecided().await?).await?;\n", ("",)),
+            # home's own answer: skipped by the fold, its epoch read from a header that carries none, or never given.
+            (home_log, "|| self.registry.home_log ||", ("||",)),
+            (home_log, "{ home_epoch_at(&frames, hold.slots.held_at) }", ("{ Some(stamp.epoch) }",)),
+            (home_log, "placement.stream_of(*shard).is_none() && ", ("false && ",)),
+            (beacons, "        self.relearn_home_log_helds().await?;\n", ("",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 

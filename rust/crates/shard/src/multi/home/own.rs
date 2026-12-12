@@ -351,6 +351,8 @@ impl Home {
     /// and first decides the transactions its log leaves open ([`Home::resolve_resumed`]).
     pub async fn beacon(self: &Arc<Self>) -> Result<()> {
         if self.placement().is_absent() { return Ok(()); }
+        // R87 X.37.2: home's own V9′ answer, the `Held`s on home's data stream, before the round can fold.
+        self.relearn_home_log_helds().await?;
         self.resolve_resumed().await?;
         self.ensure_lease().await?;
         // SHARD-v2 §7 condition 4, A21: a gating global the old home began and the installed end does not hold keeps its

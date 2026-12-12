@@ -1058,8 +1058,10 @@ impl XactLedger {
         for (version, shard, record) in frames {
             match record {
                 // R87 X.37.2: home's own durable `Held`, read from its data stream, is its V9′ answer: the transaction re-enters at
-                // the `Held`'s slots, held and acknowledged once it lands below. The home epoch moved, so a fence released those
-                // slots (T1): the terminal takes this home's first granted version (X.4), and no reserved slot is outstanding.
+                // the `Held`'s slots, held and acknowledged once it lands below. Whether its slots are still outstanding, and at
+                // which times, is the V9′ round's to relearn from the frame's epoch and header ([`Home::relearn_home_log_helds`]).
+                //
+                // [`Home::relearn_home_log_helds`]: super::home::Home::relearn_home_log_helds
                 Record::Shard(ShardRecord::Held { v, coordinator, coordinator_epoch, transaction, terminal_at, .. }) => {
                     let open = ledger.open.entry(Version(*v)).or_insert_with(|| fresh(*coordinator, BTreeSet::from([*coordinator])));
                     open.transaction = *transaction;

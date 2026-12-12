@@ -5817,3 +5817,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: A resumed home grants nothing until every owner answered and the round folded. A holder re-enters held and acknowledged only by its own durable unresolved Held (slots, held_time from the frame header), outstanding at its terminal slot only while its seat keeps the Held's epoch; home's own Held is relearned from its data stream with its slots released (X.4). A coordinator-listed holder without a Held is released (owes nothing, coordinator answered hold-dead, no commit admitted); disagreeing slots are LOG_CORRUPTED, another digest xact-digest-mismatch; a Mark-only Xact its answering coordinator does not list and nobody held is discharged Void. A Mark alone acknowledges nobody.
 - maps-to: R87 X.37.2, X.37.5, X.5 M4a–M4c, T1, XD, X.21.2, `resumed-home-relearns-slots`.
 - mutation-controls: admit a grant before the round folds, round never folded, Mark acknowledges holders, slots kept across a fence, coordinator/holder slot disagreement accepted, unheld listed holder not dead or still owing, Mark-only never-held kept open, coordinator answer skipped.
+
+### R87 X.37.2 / X.37.5 home's own V9′ answer (home and home-log owners)
+
+- status: todo
+- files: `rust/crates/shard/src/multi/home/failover.rs` (`Registry::{seeded, home_log}`, `Home::relearn_home_log_helds`, `home_epoch_at`, `fold_round_if_complete`), `rust/crates/shard/src/multi/home/own.rs` (`Home::beacon`).
+- obligation: The round folds only once home's own answer is in. Home and every placed owner whose stream lies in home's log relearn their one unresolved durable Held from home's data stream at its slots and its frame header's time, under its seat epoch (a home-log owner's frame epoch; home's, the newest Lease below the Held on its stream). The terminal slot stays outstanding iff the seat still holds that epoch; otherwise the slots are released (X.4). A Held with no lease below it on home's stream is released.
+- maps-to: R87 X.37.2 source 1, X.37.5, T1, `resumed-home-relearns-slots`, `version-lease`.
+- mutation-controls: fold ignores home's answer, home's epoch read from a header that carries none, home-log owners skipped, beacon never answers.
