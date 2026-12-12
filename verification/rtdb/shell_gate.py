@@ -25473,6 +25473,26 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_r87_cutover_scan_classifies_kind_absent(self):
+        shell = "cutover-scan-classifies-kind-absent"
+        for law, original, mutants in (
+            ("The cutover scan reads only the known placed operation schema",
+             "if !Self::reads(section.schema()) {", ("if false {",)),
+            ("A cutover classification propagates malformed data before returning KindAbsent",
+             "let Record::Shard(_) = Record::try_from(wire)? else {",
+             ("let Ok(Record::Shard(_)) = Record::try_from(wire) else {",)),
+            ("Only an absent kind is classified as legacy",
+             "match kind.role.as_ref().ok_or_else(",
+             ("match kind.role.as_ref().unwrap_or_else(",)),
+            ("An absent kind does not hide a later malformed role",
+             "absent = true;\n                continue;",
+             ("absent = true;\n                return Ok(absent);",)),
+            ("The placed Xact share reserves the optional kind at its additive tag",
+             'message, optional, tag = "4")]\n    kind: Option<WireShareKind>',
+             ('message, optional, tag = "3")]\n    kind: Option<WireShareKind>',)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
     def test_r87_xact_void_reader(self):
         shell = "xact-void-reader"
         for law, original, mutants in (

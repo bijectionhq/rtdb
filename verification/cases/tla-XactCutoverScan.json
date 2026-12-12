@@ -1,0 +1,22 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "source": "verification/tla/XactCutoverScan.tla"
+  },
+  "cases": [
+    {
+      "name": "tlc-xact-cutover-scan",
+      "config": "verification/tla/XactCutoverScan.cfg"
+    },
+    {
+      "name": "tlc-xact-cutover-scan-errors-count-as-in-flight",
+      "config": "verification/tla/XactCutoverScanErrorsCountAsInFlight.cfg",
+      "violation": "OnlyWellFormedKindAbsenceClassifies"
+    },
+    {
+      "name": "tlc-xact-cutover-scan-missing-hides-corruption",
+      "config": "verification/tla/XactCutoverScanMissingHidesCorruption.cfg",
+      "violation": "OnlyWellFormedKindAbsenceClassifies"
+    }
+  ]
+}

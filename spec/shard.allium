@@ -1207,6 +1207,20 @@ entity XactVoidOpening {
     }
 }
 
+-- R87 §2.4-X X.11 and X.16: the first-open scan classifies the placed operation without returning a legacy decision to replay.
+-- An absent kind is distinguished only after checking section identity, the canonical envelope and all other record fields.
+-- The kind writer, mandatory kind decoder and activation of the first-open refusal land together.
+entity XactCutoverClassification {
+    classified: Boolean
+    valid_section: Boolean
+    kind_absent: Boolean
+    reports_kind_absent: Boolean
+
+    invariant OnlyWellFormedKindAbsenceClassifies {
+        classified implies valid_section and reports_kind_absent = kind_absent
+    }
+}
+
 -- R87 §2.4-X X1-S and X.17: the layout of a single take orders both sets of holder slots by shard id.
 -- Held slots precede the joined frames, followed by the contiguous transaction and decision versions, then terminal slots.
 -- The coordinator and guards take no holder slot.

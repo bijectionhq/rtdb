@@ -2076,3 +2076,7 @@ verification/tla/XactVoidReaderReadOtherStream.cfg	-	tla	keep	r87-xact	X.11 Xact
 verification/tla/XactVoidReaderOpenAtDecision.cfg	-	tla	keep	r87-xact	X.11 Xact Void reader OpenAtDecision	design	active
 verification/tla/XactVoidReaderAcceptVoidPayload.cfg	-	tla	keep	r87-xact	X.11 Xact Void reader AcceptVoidPayload	design	active
 verification/tla/XactVoidReaderFoldVoidShare.cfg	-	tla	keep	r87-xact	X.11 Xact Void reader FoldVoidShare	design	active
+verification/tla/XactCutoverScan.tla	-	tla	keep	r87-xact	X.11 scan-only share classification	design	active
+verification/tla/XactCutoverScan.cfg	-	tla	keep	r87-xact	X.11 cutover scan positive case	design	active
+verification/tla/XactCutoverScanErrorsCountAsInFlight.cfg	-	tla	keep	r87-xact	X.11 cutover scan ErrorsCountAsInFlight	design	active
+verification/tla/XactCutoverScanMissingHidesCorruption.cfg	-	tla	keep	r87-xact	X.11 cutover scan MissingHidesCorruption	design	active

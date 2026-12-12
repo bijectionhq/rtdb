@@ -71,6 +71,12 @@ impl Record {
         Self { kind: Some(shard::encode(record)) }
     }
 
+    pub(super) fn share_kind_absent(&self) -> Result<bool> {
+        match &self.kind {
+            Some(Kind::Xact(xact)) => xact.share_kind_absent(),
+            _ => Ok(false),
+        }
+    }
 }
 
 impl TryFrom<Record> for super::Record {

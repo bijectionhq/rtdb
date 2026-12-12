@@ -4,7 +4,7 @@ mod wire;
 
 use prost::Message;
 use crate::log_record::shard::{RecordScope, ShardRecord};
-use rtdb_value::{error::{Anomaly, Result}, schema::{Schema, SchemaId}};
+use rtdb_value::{error::{Anomaly, Result}, schema::{Framed, Schema, SchemaId, behind_schema}};
 
 const RECORD_HEADER: &[u8] = b"RTDBS\x01";
 
@@ -60,6 +60,35 @@ impl Schema for ShardRecord {
         };
         if record.encode()? != bytes { return Err(invalid("Noncanonical shard operation")); }
         Ok(record)
+    }
+}
+
+/// Classification used only by the placed Xact cutover scan.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum XactCutoverScan {
+    Ready,
+    KindAbsent,
+}
+
+impl ShardRecord {
+    /// Classify one operation section without returning a legacy Xact to a replay reader.
+    pub fn scan_xact_cutover(section: &Framed) -> Result<XactCutoverScan> {
+        if section.family() != Self::NAME {
+            return Err(Anomaly::from_code(rtdb_value::errors::WRONG_FAMILY, "The Xact cutover scan expects a shard operation"));
+        }
+        if !Self::reads(section.schema()) {
+            return Err(behind_schema(section.family(), section.schema()));
+        }
+        let bytes = section.bytes();
+        let wire = wire::Record::decode(bytes).map_err(|error| invalid(error.to_string()))?;
+        if wire.encode_to_vec() != bytes {
+            return Err(invalid("Noncanonical shard operation at the Xact cutover"));
+        }
+        let absent = wire.share_kind_absent()?;
+        let Record::Shard(_) = Record::try_from(wire)? else {
+            return Err(invalid("A shard operation section lacks its operation"));
+        };
+        Ok(if absent { XactCutoverScan::KindAbsent } else { XactCutoverScan::Ready })
     }
 }
 
