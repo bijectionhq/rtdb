@@ -45,6 +45,7 @@ Preflight ==
     /\ (bound >= floor \/ Mutation = "SkipFloor")
     /\ (holderDebt > floor \/ Mutation = "IgnoreLostHolderDebt")
     /\ (joinedTime >= floor \/ Mutation = "SkipJoinedTime")
+    /\ (Mutation # "RequireAboveFloor" \/ bound > floor)
     /\ verified' = TRUE
     /\ UNCHANGED <<bound, target, open, holderDebt, joinedTime, floor, barrier, survivorReported, sealed>>
 
@@ -65,4 +66,7 @@ SealRequiresPreflight == sealed => verified
 SealRespectsHistoryFloor == sealed => Normal(bound) >= floor
 SealRespectsJoinedTime == sealed => joinedTime >= floor
 SealRespectsLostHolderDebt == sealed => floor < holderDebt
+PreflightAcceptsTheExactFloor ==
+    (barrier /\ survivorReported /\ ~verified /\ bound = floor /\ floor < holderDebt /\ floor <= joinedTime)
+    => ENABLED Preflight
 ==========================================================================

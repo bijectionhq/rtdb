@@ -47,14 +47,21 @@ pub(crate) fn preflight_owner_loss(
 ) -> Result<Version> {
     let candidate = cut_before_unsettled(lost, held, unsettled)?
         .map_or(recovery_bound, |cut| recovery_bound.min(cut));
-    let Some(floor) = history_floor else { return Ok(candidate) };
+    if let Some(floor) = history_floor {
+        check_fixed_loss_floor(floor, candidate, joined_time)?;
+    }
+    Ok(candidate)
+}
+
+/// A fixed point at or below the candidate survives every later downward normalisation.
+pub(in crate::multi) fn check_fixed_loss_floor(floor: RaisedFloor, candidate: Version, joined_time: Option<Timestamp>) -> Result<()> {
     if candidate < Version(floor.position) || joined_time.is_some_and(|time| time < floor.time) {
         return Err(Anomaly::from_code(crate::errors::LOSS_CUT_BELOW_FLOOR,
             "The cut required by the owner loss or joined restore precedes the retained history floor")
             .with_context("bound", candidate.0.to_string().into())
             .with_context("floor", floor.position.to_string().into()));
     }
-    Ok(candidate)
+    Ok(())
 }
 
 fn cut_before_unsettled(

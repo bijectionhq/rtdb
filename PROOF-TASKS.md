@@ -5392,3 +5392,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: R87 X.29, R60 L1, `loss-batch-per-owner`, `AnswerOnlyNamedLoss`.
 - mutation-controls: ProjectOtherSuccessor, project the first outcome instead of the selected owner, discard the requested successor during projection.
 - shell classifications: MOVED — `shard-lifecycle-guard` takes the same sharded procedure and projects only the selected owner and successor. LOST — none.
+
+### R87 Z3 compare the checked history floor during the loss preflight
+
+- status: todo
+- files: `rust/crates/shard/src/multi/{sharded/loss.rs,loss/xacts.rs}`, `verification/tla/XactLossFloorBeforeSeal.tla`.
+- obligation: A completed cutover makes the fixed floor sufficient to check a candidate owner-loss version without candidate time evidence, including equality at the floor. A joined restore is checked against the fixed floor's time before sealing.
+- maps-to: R87 X.28 Z3 and Z8, `loss-preflight-after-home-failover`, `PreflightAcceptsTheExactFloor`, `SealRespectsHistoryFloor`, `SealRespectsJoinedTime`.
+- mutation-controls: RequireAboveFloor, compare the ledger's snapped version, accept a floor below the marker, ignore the joined restore time.
+- shell classifications: MOVED — `shard-owner-loss`, `loss-settles-before-rest`, and `loss-preflight-after-home-failover` bind floor dispatch and continue to protect the old preseal check. LOST — none.

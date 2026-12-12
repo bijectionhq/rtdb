@@ -1,6 +1,12 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/shard/src/multi/sharded/loss.rs"],
+      "require": {
+        "A checked floor admits loss using the original version bound and the joined time": "check_loss_floors\\(home_head, bounded, bounded\\.map\\(\\|_\\| c0\\), time\\)\\?;[\\s\\S]*?if let Some\\(\\(marker, _\\)\\) = home\\.meta\\.shard_placement\\(\\)\\.xact_cutover\\(\\) \\{\\s*let floor = home\\.meta\\.raised_floor\\(\\)\\.filter\\(\\|floor\\| floor\\.position >= marker\\.0\\)[\\s\\S]*?return check_fixed_loss_floor\\(floor, bound\\.unwrap_or\\(Version\\(u64::MAX\\)\\), joined_time\\);"
+      }
+    },
+    {
       "paths": [
         "rust/crates/shard/src/multi/loss/xacts.rs"
       ],

@@ -6023,8 +6023,8 @@ class ShellTests(unittest.TestCase):
             ("c0 is the lowest bound, snapped below the ties home's ledger holds (SHARD-v2 R60 L1, RC6)",
              "declared.iter().map(|(_, _, _, c0, _)| *c0).min()", ("declared.iter().map(|(_, _, _, c0, _)| *c0).max()",)),
             ("The loss checks the snapped bound and joined time before the irreversible Keeper seal",
-             "check_loss_floors(home_head, bounded.map(|_| c0), time)?;",
-             ("", "check_loss_floors(home_head, bounded.map(|_| c0), None)?;")),
+             "check_loss_floors(home_head, bounded, bounded.map(|_| c0), time)?;",
+             ("", "check_loss_floors(home_head, bounded, bounded.map(|_| c0), None)?;")),
             ("The loss checks the snapped bound and joined time before the irreversible Keeper seal",
              "home.meta.check_retained_version(bound)?;", ("",)),
             ("every survivor gives its keyed answer before the survivors flush and the cut is chosen (SHARD-v2 R60 L1, M1)",
@@ -27764,6 +27764,11 @@ class ShellTests(unittest.TestCase):
              "candidate < Version(floor.position) || joined_time.is_some_and(|time| time < floor.time)",
              ("candidate <= Version(floor.position) || joined_time.is_some_and(|time| time < floor.time)",
               "candidate < Version(floor.position)", "joined_time.is_some_and(|time| time < floor.time)")),
+            ("A checked floor admits loss using the original version bound and the joined time",
+             "return check_fixed_loss_floor(floor, bound.unwrap_or(Version(u64::MAX)), joined_time);",
+             ("return check_fixed_loss_floor(floor, snapped.unwrap_or(Version(u64::MAX)), joined_time);", "return Ok(());")),
+            ("A checked floor admits loss using the original version bound and the joined time",
+             "filter(|floor| floor.position >= marker.0)", ("filter(|_| true)",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 

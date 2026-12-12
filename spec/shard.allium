@@ -2202,6 +2202,9 @@ entity CheckedCutoverFloor {
 -- An unavailable read provides no evidence of either outcome.
 
 -- R87 X.27 checks the proposed owner-loss bound and a joined restore time against retained history before any Keeper seal.
+-- After Z8 publishes a fixed floor, Z3 compares the preflight bound as a version and a joined restore against that floor's time.
+-- An owner loss cannot proceed while a checked cutover still lacks its fixed floor.
+-- MOVED (shard-owner-loss, loss-settles-before-rest): the preseal check dispatches between the legacy snapped bound and the checked fixed floor.
 -- The fixed-point and unsettled-holder inputs refine this same preflight.
 
 -- R87 X.11 and Z8 recover the physical owner roster for the cutover scan from the authenticated Home data suffix.

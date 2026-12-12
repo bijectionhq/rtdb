@@ -34,6 +34,11 @@
       "violation": "SealRespectsHistoryFloor"
     },
     {
+      "name": "tlc-xact-loss-floor-before-seal-require-above-floor",
+      "config": "verification/tla/XactLossFloorBeforeSealRequireAboveFloor.cfg",
+      "violation": "PreflightAcceptsTheExactFloor"
+    },
+    {
       "name": "tlc-xact-loss-floor-before-seal-skipjoinedtime",
       "config": "verification/tla/XactLossFloorBeforeSealSkipJoinedTime.cfg",
       "violation": "SealRespectsJoinedTime"
