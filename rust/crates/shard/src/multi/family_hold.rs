@@ -376,7 +376,7 @@ mod tests {
     use rtdb_value::timestamp::Timestamp;
 
     fn held(at: u64, v: u64, terminal_at: u64) -> CommittedFrame {
-        CommittedFrame::record(Version(at), Lsn(at), Record::Shard(ShardRecord::Held {
+        CommittedFrame::record(Version(at), Lsn(at), Record::Shard(ShardRecord::Held { hold: None,
             v, terminal_at, coordinator: ShardId(1), coordinator_epoch: 7,
             transaction: [4; 32], terminal_time: Timestamp(207),
         }))

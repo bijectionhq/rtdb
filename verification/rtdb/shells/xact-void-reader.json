@@ -6,7 +6,7 @@
       ],
       "require": {
         "Void has its own placed Xact outcome code": "const VOID: u32 = 3;[\\s\\S]*XactOutcome::Void => VOID,[\\s\\S]*VOID => XactOutcome::Void,",
-        "A Void can carry neither a share nor an erase scope": "if outcome == XactOutcome::Void\\s*&& \\(xact\\.scoped\\.is_some\\(\\) \\|\\| xact\\.writes\\.iter\\(\\)\\.any\\(\\|share\\| !share\\.payload\\.is_empty\\(\\) \\|\\| !share\\.sections\\.is_empty\\(\\)\\)\\)\\s*\\{\\s*return Err\\(invalid"
+        "A Void can carry neither a share nor an erase scope": "if outcome == XactOutcome::Void\\s*&& \\(xact\\.scoped\\.is_some\\(\\) \\|\\| xact\\.writes\\.iter\\(\\)\\.any\\(\\|share\\| !share\\.payload\\.is_empty\\(\\) \\|\\| !share\\.sections\\.is_empty\\(\\) \\|\\| share\\.hold\\.is_some\\(\\)\\)\\)\\s*\\{\\s*return Err\\(invalid"
       }
     },
     {

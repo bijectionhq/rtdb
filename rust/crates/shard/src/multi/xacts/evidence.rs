@@ -295,7 +295,7 @@ mod tests {
         let held = hold(ShardId::HOME);
         let decision = |outcome| Record::Shard(ShardRecord::Xact {
             v: held.v.0, transaction: held.transaction, coordinator: held.coordinator, outcome, scoped: None,
-            writes: vec![Share { shard: holder, payload: vec![], sections: vec![] }],
+            writes: vec![Share { hold: None, shard: holder, payload: vec![], sections: vec![] }],
         });
         let commit = decision(XactOutcome::Commit);
         let opened = CoordinatorRead::OwnLog { end: CoordinatorEnd::Open, slot: DecisionSlot::Present(EvidenceFrame {

@@ -1331,7 +1331,7 @@ async fn a_shard_stream_folds_a_cross_shard_share_at_its_version_and_nothing_els
 
     let xact = Record::Shard(ShardRecord::Xact {
         v: 5, transaction: [2; 32], coordinator: ShardId::HOME, outcome: XactOutcome::Commit,
-        writes: vec![Share { shard: ShardId::HOME, payload: share, sections: Vec::new() }, Share { shard: ShardId(1), payload: vec![9], sections: Vec::new() }],
+        writes: vec![Share { hold: None, shard: ShardId::HOME, payload: share, sections: Vec::new() }, Share { hold: None, shard: ShardId(1), payload: vec![9], sections: Vec::new() }],
         scoped: None,
     });
     let (folds_at, _) = crate::owner::writer::stream_record(Version(6), &xact, &rtdb_history::Entry::default(), home.head(), ShardId::HOME).unwrap().unwrap();

@@ -516,7 +516,7 @@ mod tests {
             FrameCoordinates { offset: 9, ordinal: 0, stream: FrameStream::Shard {
                 shard: std::num::NonZeroU32::new(holder.0).unwrap(), epoch: 1, home_epoch: 6,
             }},
-            Record::Shard(ShardRecord::Held {
+            Record::Shard(ShardRecord::Held { hold: None,
                 v: 20, coordinator: lost, coordinator_epoch: 1, transaction: [6; 32],
                 terminal_at: 22, terminal_time: Timestamp(24),
             }),

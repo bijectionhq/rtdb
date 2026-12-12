@@ -15,7 +15,7 @@
       ],
       "require": {
         "Only an absent kind is classified as legacy": "let Some\\(kind\\) = &share\\.kind else \\{\\s*absent = true;\\s*continue;\\s*\\};\\s*match kind\\.role\\.as_ref\\(\\)\\.ok_or_else\\(",
-        "An absent kind does not hide a later malformed role": "absent = true;\\s*continue;[\\s\\S]*?WireShareRole::Guard\\(_\\) if share\\.shard != self\\.coordinator\\s*&& share\\.payload\\.is_empty\\(\\) && share\\.sections\\.is_empty\\(\\) => \\{\\}[\\s\\S]*?Ok\\(absent\\)",
+        "An absent kind does not hide a later malformed role": "absent = true;\\s*continue;[\\s\\S]*?WireShareRole::Guard\\(_\\) if share\\.shard != self\\.coordinator\\s*&& share\\.payload\\.is_empty\\(\\) && share\\.sections\\.is_empty\\(\\) && share\\.hold\\.is_none\\(\\) => \\{\\}[\\s\\S]*?Ok\\(absent\\)",
         "The placed Xact share reserves the optional kind at its additive tag": "#\\[prost\\(message, optional, tag = \\\"4\\\"\\)\\]\\s*kind: Option<WireShareKind>",
         "A cutover classification propagates malformed data before returning KindAbsent": "let absent = xact\\.share_kind_absent\\(\\)\\?;\\s*let DecodedXact \\{ v, coordinator, \\.\\. \\} = read_xact\\(xact\\)\\?;\\s*if absent \\{\\s*return Ok\\(XactCutoverScan::KindAbsent\\);"
       }

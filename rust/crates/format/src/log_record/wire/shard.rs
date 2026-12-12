@@ -1,11 +1,11 @@
 //! The wire messages of the placed-only shard operations in the record envelope.
 
 use prost::{Message, Oneof};
-use rtdb_value::{coord::{Lsn, Version}, error::Result, object::{ObjectName, ObjectRef, ObjectSpace}, reservation::Requirement, schema::{Framed, SchemaId}, timestamp::Timestamp};
+use rtdb_value::{coord::{Lsn, Version}, error::{Anomaly, Result}, object::{ObjectName, ObjectRef, ObjectSpace}, reservation::Requirement, schema::{Framed, SchemaId}, timestamp::Timestamp};
 
 use super::{Kind, invalid};
 use crate::log_record::shard::{
-    AdoptedTail, CopyKind, FlushedGiver, LastGrant, LossBatchOwner as BatchOwner, LossDecision, LossRefutation, MarkGrant, MarkIssued, PlaceRange, ReservationEvent, ScopedErase, Share, ShardId, ShardRecord,
+    AdoptedTail, CopyKind, FlushedGiver, HoldSpec, LastGrant, LossBatchOwner as BatchOwner, LossDecision, LossRefutation, MarkGrant, MarkIssued, PlaceRange, ReservationEvent, ScopedErase, Share, ShardId, ShardRecord,
     XactOutcome,
 };
 
@@ -76,6 +76,44 @@ struct WireShare {
     sections: Vec<WireSection>,
     #[prost(message, optional, tag = "4")]
     kind: Option<WireShareKind>,
+    #[prost(message, optional, tag = "5")]
+    hold: Option<WireHoldSpec>,
+}
+
+#[derive(Message)]
+struct WireHoldSpec {
+    #[prost(string, optional, tag = "1")]
+    name: Option<String>,
+    #[prost(uint64, optional, tag = "2")]
+    cut: Option<u64>,
+    #[prost(int64, optional, tag = "3")]
+    time: Option<i64>,
+    #[prost(bytes = "vec", optional, tag = "4")]
+    selection: Option<Vec<u8>>,
+}
+
+impl From<&HoldSpec> for WireHoldSpec {
+    fn from(hold: &HoldSpec) -> Self {
+        Self {
+            name: Some(hold.name.clone()),
+            cut: Some(hold.cut.0),
+            time: Some(hold.time.0),
+            selection: Some(hold.selection.clone()),
+        }
+    }
+}
+
+impl TryFrom<WireHoldSpec> for HoldSpec {
+    type Error = Anomaly;
+
+    fn try_from(hold: WireHoldSpec) -> Result<Self> {
+        Ok(Self {
+            name: hold.name.ok_or_else(|| invalid("A placed history hold requires its name"))?,
+            cut: Version(hold.cut.ok_or_else(|| invalid("A placed history hold requires its cut"))?),
+            time: Timestamp(hold.time.ok_or_else(|| invalid("A placed history hold requires its time"))?),
+            selection: hold.selection.ok_or_else(|| invalid("A placed history hold requires its selection"))?,
+        })
+    }
 }
 
 #[derive(Message)]
@@ -122,7 +160,7 @@ impl Xact {
                     && slots.held_at > 0 && slots.held_at < self.v
                     && self.v.checked_add(1).is_some_and(|decision| slots.terminal_at > decision) => {}
                 WireShareRole::Guard(_) if share.shard != self.coordinator
-                    && share.payload.is_empty() && share.sections.is_empty() => {}
+                    && share.payload.is_empty() && share.sections.is_empty() && share.hold.is_none() => {}
                 _ => return Err(invalid("An Xact share violates its coordinator, holder or guard role")),
             }
         }
@@ -141,7 +179,7 @@ mod cutover_tests {
 
     fn xact() -> Xact {
         let share = |shard, role| WireShare {
-            shard, payload: vec![], sections: vec![], kind: Some(WireShareKind { role: Some(role) }),
+            shard, payload: vec![], sections: vec![], kind: Some(WireShareKind { role: Some(role) }), hold: None,
         };
         Xact {
             v: 10, coordinator: 1, transaction: vec![4; 32], outcome: COMMIT, scoped: None,
@@ -255,6 +293,8 @@ pub(super) struct Held {
     terminal_at: u64,
     #[prost(int64, optional, tag = "6")]
     terminal_time: Option<i64>,
+    #[prost(message, optional, tag = "7")]
+    hold: Option<WireHoldSpec>,
 }
 
 /// SHARD-v2 §4 X4: a participant's copy of the decision at `v`, keyed by `v`.
@@ -573,12 +613,14 @@ pub(super) fn encode(record: &ShardRecord) -> Kind {
             },
             writes: writes.iter().map(|share| WireShare {
                 shard: share.shard.0, payload: share.payload.clone(), sections: wire_sections(&share.sections), kind: None,
+                hold: share.hold.as_ref().map(WireHoldSpec::from),
             }).collect(),
             scoped: scoped.as_ref().map(wire_scoped),
         }),
-        ShardRecord::Held { v, coordinator, coordinator_epoch, transaction, terminal_at, terminal_time } => Kind::Held(Held {
+        ShardRecord::Held { v, coordinator, coordinator_epoch, transaction, terminal_at, terminal_time, hold } => Kind::Held(Held {
             v: *v, coordinator: coordinator.0, coordinator_epoch: *coordinator_epoch,
             transaction: transaction.to_vec(), terminal_at: *terminal_at, terminal_time: Some(terminal_time.0),
+            hold: hold.as_ref().map(WireHoldSpec::from),
         }),
         ShardRecord::ScopedGrant { v, coordinator, participants, scope, marked } => Kind::ScopedGrant(ScopedGrant {
             v: *v, coordinator: coordinator.0, participants: participants.iter().map(|shard| shard.0).collect(),
@@ -955,7 +997,7 @@ fn read_xact(xact: Xact) -> Result<DecodedXact> {
         _ => return Err(invalid("A cross-shard Xact has an unknown outcome")),
     };
     if outcome == XactOutcome::Void
-        && (xact.scoped.is_some() || xact.writes.iter().any(|share| !share.payload.is_empty() || !share.sections.is_empty()))
+        && (xact.scoped.is_some() || xact.writes.iter().any(|share| !share.payload.is_empty() || !share.sections.is_empty() || share.hold.is_some()))
     {
         return Err(invalid("An Xact Void carries no writes or erase scope"));
     }
@@ -963,7 +1005,10 @@ fn read_xact(xact: Xact) -> Result<DecodedXact> {
         v: xact.v, transaction: transaction(xact.transaction)?, coordinator: ShardId(xact.coordinator), outcome,
         writes: xact.writes.into_iter().map(|share| {
             let sections = read_sections(&share.payload, share.sections)?;
-            Ok(Share { shard: ShardId(share.shard), payload: share.payload, sections })
+            Ok(Share {
+                shard: ShardId(share.shard), payload: share.payload, sections,
+                hold: share.hold.map(HoldSpec::try_from).transpose()?,
+            })
         }).collect::<Result<_>>()?,
         scoped: xact.scoped.map(scoped_erase).transpose()?,
     })
@@ -993,6 +1038,7 @@ pub(super) fn held(held: Held) -> Result<ShardRecord> {
         v: held.v, coordinator: ShardId(held.coordinator), coordinator_epoch: held.coordinator_epoch,
         transaction: transaction(held.transaction)?, terminal_at: held.terminal_at,
         terminal_time: Timestamp(held.terminal_time.ok_or_else(|| invalid("A Held names its granted terminal time"))?),
+        hold: held.hold.map(HoldSpec::try_from).transpose()?,
     })
 }
 

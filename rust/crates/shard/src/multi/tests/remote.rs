@@ -78,7 +78,7 @@ fn xact_ask(coordinator: ShardId, participants: BTreeSet<ShardId>) -> XactAsk {
 fn committed_xact(v: Version, coordinator: ShardId, participants: &BTreeSet<ShardId>) -> Record {
     Record::Shard(ShardRecord::Xact {
         v: v.0, transaction: TRANSACTION, coordinator, outcome: XactOutcome::Commit,
-        writes: participants.iter().map(|shard| Share {
+        writes: participants.iter().map(|shard| Share { hold: None,
             shard: *shard, payload: vec![1, 2], sections: Vec::new()
         }).collect(),
         scoped: None,

@@ -723,7 +723,7 @@ mod tests {
         let frame_version = Version(v.0 + 1);
         CommittedFrame::record(frame_version, at, Record::Shard(ShardRecord::Xact {
             v: v.0, transaction: [v.0 as u8; 32], coordinator: ShardId(coordinator), outcome,
-            writes: writes.into_iter().map(|(shard, payload)| Share { shard: ShardId(shard), payload: payload.to_vec(), sections: Vec::new() }).collect(), scoped: None,
+            writes: writes.into_iter().map(|(shard, payload)| Share { hold: None, shard: ShardId(shard), payload: payload.to_vec(), sections: Vec::new() }).collect(), scoped: None,
         }))
     }
 
@@ -853,7 +853,7 @@ mod tests {
             xact(Version(18), Lsn(19), 2, vec![(1, b"")], XactOutcome::Commit),
         ];
         let owed = owed_copies(ShardId(1), Version(10), Version(30), &[], &coordinators);
-        assert_eq!(owed, BTreeMap::from([(Version(12), Share { shard: ShardId(1), payload: b"owed".to_vec(), sections: Vec::new() })]));
+        assert_eq!(owed, BTreeMap::from([(Version(12), Share { hold: None, shard: ShardId(1), payload: b"owed".to_vec(), sections: Vec::new() })]));
     }
 
     #[test]
@@ -861,7 +861,7 @@ mod tests {
         let coordinators = [xact(Version(12), Lsn(13), 2, vec![(1, b"earlier")], XactOutcome::Commit), xact(Version(20), Lsn(21), 2, vec![(1, b"later")], XactOutcome::Commit)];
         let retained = [copy(Version(20), Version(22), Lsn(22), b"later")];
         assert_eq!(owed_copies(ShardId(1), Version(10), Version(30), &retained, &coordinators),
-            BTreeMap::from([(Version(12), Share { shard: ShardId(1), payload: b"earlier".to_vec(), sections: Vec::new() })]));
+            BTreeMap::from([(Version(12), Share { hold: None, shard: ShardId(1), payload: b"earlier".to_vec(), sections: Vec::new() })]));
         assert!(owed_copies(ShardId(1), Version(14), Version(30), &retained, &coordinators).is_empty());
     }
 
@@ -884,7 +884,7 @@ mod tests {
         let decision = xact(cut, Lsn(13), 2, vec![(2, b"coordinator"), (1, b"participant")], XactOutcome::Commit);
         let coordinator_frames = [decision.clone()];
         let owed = owed_copies(ShardId(1), rooted, cut, &[], &coordinator_frames);
-        assert_eq!(owed, BTreeMap::from([(cut, Share { shard: ShardId(1), payload: b"participant".to_vec(), sections: Vec::new() })]));
+        assert_eq!(owed, BTreeMap::from([(cut, Share { hold: None, shard: ShardId(1), payload: b"participant".to_vec(), sections: Vec::new() })]));
         let participant_frames = [copy(cut, cut, Lsn(12), &owed[&cut].payload)];
 
         let coordinator_replay = frames_through_cut(&coordinator_frames, rooted, cut).unwrap();
@@ -916,7 +916,7 @@ mod tests {
         let other_copy = copy(v, Version(14), Lsn(14), b"already copied");
         let coordinators = [decision.clone(), other_copy.clone()];
         let rooted = Version(10);
-        assert_eq!(owed_copies(participant, rooted, v, &[], &coordinators), BTreeMap::from([(v, Share { shard: participant, payload: b"owed".to_vec(), sections: Vec::new() })]));
+        assert_eq!(owed_copies(participant, rooted, v, &[], &coordinators), BTreeMap::from([(v, Share { hold: None, shard: participant, payload: b"owed".to_vec(), sections: Vec::new() })]));
 
         for kind in [CopyKind::Xact { share: b"owed".to_vec(), sections: Vec::new() }, CopyKind::Refuse, CopyKind::Void] {
             let own_copy = CommittedFrame::record(Version(15), Lsn(5), Record::Shard(ShardRecord::Copy { v: v.0, kind }));
@@ -978,7 +978,7 @@ mod tests {
 
         let terminal_at = Version(v.0 + 3);
         let log = Arc::new(crate::MemoryHomeLog::starting_at(Lsn(base.root().through.0 + 2)));
-        let held = CommittedFrame::record(Version(v.0 - 1), Lsn(base.root().through.0 + 1), Record::Shard(ShardRecord::Held {
+        let held = CommittedFrame::record(Version(v.0 - 1), Lsn(base.root().through.0 + 1), Record::Shard(ShardRecord::Held { hold: None,
             v: v.0, coordinator: ShardId::HOME, coordinator_epoch: 0, transaction: [12; 32],
             terminal_at: terminal_at.0, terminal_time: Timestamp(1_000_003),
         }));
@@ -1013,7 +1013,7 @@ mod tests {
             coordinated: vec![CommittedFrame::record(last, Lsn(3), Record::Beacon)],
         };
         for version in [Version(16), last] {
-            let share = |payload: &[u8]| Share { shard: ShardId(1), payload: payload.to_vec(), sections: Vec::new() };
+            let share = |payload: &[u8]| Share { hold: None, shard: ShardId(1), payload: payload.to_vec(), sections: Vec::new() };
             let owed = BTreeMap::from([(version, share(b"owed")), (Version(20), share(b"later"))]);
             let error = seat.append_birth_copies(1, WriterEpoch(1), &owed).await.unwrap_err();
             assert_eq!(error.code, rtdb_history::errors::STREAM_MISALIGNED);

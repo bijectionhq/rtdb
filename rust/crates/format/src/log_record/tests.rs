@@ -107,7 +107,7 @@ fn held_round_trips_in_the_shard_family_and_requires_a_later_terminal_slot() {
     use shard::{ShardId, ShardRecord};
     use rtdb_value::timestamp::Timestamp;
 
-    let held = |v, terminal_at, terminal_time| ShardRecord::Held {
+    let held = |v, terminal_at, terminal_time| ShardRecord::Held { hold: None,
         v, coordinator: ShardId(2), coordinator_epoch: 7, transaction: [4; 32], terminal_at, terminal_time,
     };
     let record = held(10, 12, Timestamp(0));
@@ -140,6 +140,43 @@ fn held_round_trips_in_the_shard_family_and_requires_a_later_terminal_slot() {
 }
 
 #[test]
+fn r90_hold_spec_round_trips_in_the_holder_and_coordinator_streams() {
+    use shard::{HoldSpec, Share, ShardId, ShardRecord, XactOutcome};
+    use rtdb_value::{coord::Version, timestamp::Timestamp};
+
+    let spec = HoldSpec { name: "history".into(), cut: Version(2), time: Timestamp(0), selection: vec![1, 0, 3] };
+    let coordinator = ShardId(1);
+    let participant = ShardId(2);
+    let records = [
+        ShardRecord::Held {
+            v: 10, coordinator, coordinator_epoch: 7, transaction: [4; 32],
+            terminal_at: 12, terminal_time: Timestamp(22), hold: Some(spec.clone()),
+        },
+        ShardRecord::Xact {
+            v: 10, coordinator, transaction: [4; 32], outcome: XactOutcome::Commit, scoped: None,
+            writes: vec![
+                Share { shard: coordinator, payload: vec![], sections: vec![], hold: None },
+                Share { shard: participant, payload: vec![], sections: vec![], hold: Some(spec) },
+            ],
+        },
+    ];
+    for record in records {
+        let framed = rtdb_value::schema::Framed::encode(&record).unwrap();
+        assert_eq!(framed.into_untyped().decode::<ShardRecord>().unwrap(), record);
+    }
+
+    let mut body = Vec::new();
+    prost::encoding::uint64::encode(1, &10, &mut body);
+    prost::encoding::bytes::encode(4, &vec![4u8; 32], &mut body);
+    prost::encoding::uint64::encode(5, &12, &mut body);
+    prost::encoding::int64::encode(6, &22, &mut body);
+    prost::encoding::bytes::encode(7, &Vec::<u8>::new(), &mut body);
+    let mut incomplete = Vec::new();
+    prost::encoding::bytes::encode(67, &body, &mut incomplete);
+    assert_eq!(ShardRecord::try_decode(&incomplete).unwrap_err().code, crate::errors::INVALID_LOG_ENVELOPE);
+}
+
+#[test]
 fn a_record_of_a_retired_tag_is_refused_without_a_kind() {
     for field in [1u32, 2, 3, 6, 9, 10, 11, 12, 13, 14, 20, 21, 22, 23, 25, 27, 30, 31, 36, 37, 38, 42, 52, 55] {
         let mut retired = RECORD_HEADER.to_vec();
@@ -169,11 +206,11 @@ fn shard_records() -> Vec<shard::ShardRecord> {
     vec![
         ShardRecord::Xact {
             v: 9, transaction: [1; 32], coordinator: ShardId::HOME, outcome: XactOutcome::Commit,
-            writes: vec![Share { shard: ShardId::HOME, payload: vec![1, 2], sections: Vec::new() }, Share { shard: ShardId(2), payload: vec![3], sections: Vec::new() }],
+            writes: vec![Share { hold: None, shard: ShardId::HOME, payload: vec![1, 2], sections: Vec::new() }, Share { hold: None, shard: ShardId(2), payload: vec![3], sections: Vec::new() }],
             scoped: None,
         },
         ShardRecord::Copy { v: 9, kind: CopyKind::Xact { share: vec![3], sections: Vec::new() } },
-        ShardRecord::Held { v: 9, coordinator: ShardId::HOME, coordinator_epoch: 2, transaction: [1; 32], terminal_at: 12, terminal_time: rtdb_value::timestamp::Timestamp(22) },
+        ShardRecord::Held { hold: None, v: 9, coordinator: ShardId::HOME, coordinator_epoch: 2, transaction: [1; 32], terminal_at: 12, terminal_time: rtdb_value::timestamp::Timestamp(22) },
         ShardRecord::Copy { v: 9, kind: CopyKind::Void },
         ShardRecord::Place {
             places: vec![PlaceRange::Home, PlaceRange::Prefixes { start: [0, 0, 0, 0], end: Some([0x80, 0, 0, 0]) },
@@ -228,7 +265,7 @@ fn scoped_records() -> Vec<shard::ShardRecord> {
     vec![
         ShardRecord::Xact {
             v: 12, transaction: [2; 32], coordinator: ShardId(1), outcome: XactOutcome::Commit,
-            writes: vec![Share { shard: ShardId(1), payload: vec![4], sections: Vec::new() }, Share { shard: ShardId(3), payload: vec![], sections: Vec::new() }],
+            writes: vec![Share { hold: None, shard: ShardId(1), payload: vec![4], sections: Vec::new() }, Share { hold: None, shard: ShardId(3), payload: vec![], sections: Vec::new() }],
             scoped: Some(issued.clone()),
         },
         ShardRecord::ScopedGrant { v: 12, coordinator: ShardId(1), participants: vec![ShardId(1), ShardId(3)], scope: issued, marked: 4 },
@@ -241,7 +278,7 @@ fn an_unscoped_xact_writes_no_byte_of_the_scope() {
     use shard::{ScopedErase, Share, ShardId, ShardRecord, XactOutcome};
     let xact = |scoped: Option<ScopedErase>| Record::Shard(ShardRecord::Xact {
         v: 9, transaction: [1; 32], coordinator: ShardId(1), outcome: XactOutcome::Commit,
-        writes: vec![Share { shard: ShardId(1), payload: vec![1], sections: Vec::new() }], scoped,
+        writes: vec![Share { hold: None, shard: ShardId(1), payload: vec![1], sections: Vec::new() }], scoped,
     });
     let unscoped = xact(None).encode().unwrap();
     let scoped = xact(Some(ScopedErase { units: vec![anchor_key(5)], plan: [8; 32], resolves: None })).encode().unwrap();
@@ -376,7 +413,7 @@ fn xact_void_is_a_non_folding_placed_decision() {
     use shard::{Share, ShardId, ShardRecord, XactOutcome};
     let make = |payload, scoped| Record::Shard(ShardRecord::Xact {
         v: 8, transaction: [4; 32], coordinator: ShardId(1), outcome: XactOutcome::Void,
-        writes: vec![Share { shard: ShardId(1), payload, sections: Vec::new() }],
+        writes: vec![Share { hold: None, shard: ShardId(1), payload, sections: Vec::new() }],
         scoped,
     });
     let valid = make(Vec::new(), None);

@@ -92,7 +92,7 @@ mod tests {
         let frame = CommittedFrame::record(Version(18), Lsn(12), Record::Shard(ShardRecord::Xact {
             v: 10, transaction: [0; 32], coordinator, outcome: XactOutcome::Void, scoped: None,
             writes: [coordinator, holder].into_iter()
-                .map(|shard| Share { shard, payload: Vec::new(), sections: Vec::new() }).collect(),
+                .map(|shard| Share { hold: None, shard, payload: Vec::new(), sections: Vec::new() }).collect(),
         }));
         let obligations = coordinator_decisions(coordinator, &[frame]);
         assert_eq!(obligations, BTreeMap::from([(Version(10), BTreeSet::from([holder]))]));
@@ -112,13 +112,13 @@ mod tests {
         };
         let frames = [
             decision(10, XactOutcome::Commit, vec![
-                Share { shard: coordinator, payload: vec![1], sections: Vec::new() },
-                Share { shard: writer, payload: vec![2], sections: Vec::new() },
-                Share { shard: reader, payload: vec![], sections: Vec::new() },
+                Share { hold: None, shard: coordinator, payload: vec![1], sections: Vec::new() },
+                Share { hold: None, shard: writer, payload: vec![2], sections: Vec::new() },
+                Share { hold: None, shard: reader, payload: vec![], sections: Vec::new() },
             ]),
             decision(20, XactOutcome::Refuse, vec![
-                Share { shard: coordinator, payload: vec![], sections: Vec::new() },
-                Share { shard: reader, payload: vec![], sections: Vec::new() },
+                Share { hold: None, shard: coordinator, payload: vec![], sections: Vec::new() },
+                Share { hold: None, shard: reader, payload: vec![], sections: Vec::new() },
             ]),
         ];
         let obligations = coordinator_decisions(coordinator, &frames);
@@ -142,7 +142,7 @@ mod tests {
             version: Version(v + 1), lsn: Lsn(v + 1), sections: Default::default(),
             record: Record::Shard(ShardRecord::Xact {
                 v, transaction: [0; 32], coordinator, outcome: XactOutcome::Refuse,
-                writes: participants.iter().map(|&shard| Share { shard, payload: vec![], sections: Vec::new() }).collect(), scoped: None,
+                writes: participants.iter().map(|&shard| Share { hold: None, shard, payload: vec![], sections: Vec::new() }).collect(), scoped: None,
             }),
         };
         let frames = [refusal(10, &[coordinator, first, second]), refusal(20, &[coordinator, first])];

@@ -28584,6 +28584,20 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 
+    def test_r90_hold_spec_records_both_placed_copies(self):
+        for law, original, mutant in (
+            ("The Xact share and the owner Held both round-trip the exact spec",
+             "hold: hold.as_ref().map(WireHoldSpec::from),", "hold: None,"),
+            ("The Xact share and the owner Held both round-trip the exact spec",
+             "hold: share.hold.as_ref().map(WireHoldSpec::from),", "hold: None,"),
+            ("A present spec requires its name, exact cut and selection",
+             "hold.cut.ok_or_else(|| invalid(\"A placed history hold requires its cut\"))?",
+             "hold.cut.unwrap_or_default()"),
+            ("Recovery retains the spec of the outstanding Held on its own stream",
+             "}, hold.as_ref()));", "}, None));"),
+        ):
+            self.check_rejected_replacements("placed-hold-spec", law, original, (mutant,))
+
     def test_r90_history_hold_requires_coverage_and_fold_before_unpin(self):
         shell = "scoped-history-hold-pin"
         for law, original, mutant in (

@@ -355,7 +355,7 @@ async fn a_lost_participant_copy_is_settled_before_a_later_append_on_the_same_se
         database.home.xact_ready(grant.version).await.unwrap();
         let refusal = Record::Shard(ShardRecord::Xact {
             v: grant.version.0, transaction: [6; 32], coordinator: home, outcome: XactOutcome::Refuse,
-            writes: participants.into_iter().map(|shard| Share { shard, payload: vec![], sections: Vec::new() }).collect(), scoped: None,
+            writes: participants.into_iter().map(|shard| Share { hold: None, shard, payload: vec![], sections: Vec::new() }).collect(), scoped: None,
         });
         database.home.submit(FrameBatch {
             terms: Default::default(), shard: home, epoch: HOME_EPOCH.0, home_epoch: HOME_EPOCH,
@@ -386,7 +386,7 @@ async fn resealing_a_terminal_and_held_batch_retries_only_the_unsettled_suffix()
     );
     let held = LoggedFrame::record(
         FrameCoordinates { stream, offset: 31, ordinal: 0 },
-        Record::Shard(ShardRecord::Held {
+        Record::Shard(ShardRecord::Held { hold: None,
             v: 44, coordinator: ShardId::HOME, coordinator_epoch: HOME_EPOCH.0,
             transaction: [6; 32], terminal_at: 46, terminal_time: rtdb_value::timestamp::Timestamp(80),
         }),

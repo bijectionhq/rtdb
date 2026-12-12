@@ -115,10 +115,20 @@ pub enum XactOutcome {
     Void,
 }
 
+/// The exact cut and canonical selection a placed history hold keeps.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HoldSpec {
+    pub name: String,
+    pub cut: Version,
+    pub time: Timestamp,
+    pub selection: Vec<u8>,
+}
+
 /// A participant's writes in a coordinator's `Xact`: the encoded transaction record of its share, empty for a participant
 /// that writes nothing.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Share {
+    pub hold: Option<HoldSpec>,
     pub shard: ShardId,
     pub payload: Vec<u8>,
     pub sections: Vec<rtdb_value::schema::Framed>,
@@ -296,6 +306,7 @@ pub enum ShardRecord {
         transaction: [u8; 32],
         terminal_at: u64,
         terminal_time: Timestamp,
+        hold: Option<HoldSpec>,
     },
     /// SHARD-v2 §4 X4: a participant's copy of the decision at `v`, written before any later frame of its stream.
     /// Idempotent, keyed by `v`.

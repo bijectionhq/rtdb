@@ -540,7 +540,7 @@ impl TransactionRecord {
             sections.push(Framed::encode(&stamp)?.into_untyped());
         }
         let payload = Self::Tx(record).encode()?;
-        Ok(rtdb_format::log_record::shard::Share { shard, payload: payload.to_vec(), sections })
+        Ok(rtdb_format::log_record::shard::Share { hold: None, shard, payload: payload.to_vec(), sections })
     }
 
     pub(crate) fn from_share(share: rtdb_format::log_record::shard::ShareRef<'_>) -> Result<Self> {

@@ -1566,7 +1566,7 @@ mod stage_2_tests {
         let mut state = Committed::over(head, &catalogs, std::time::Duration::from_secs(60), Lsn(3), None).await.unwrap();
         assert!(!state.sharded());
         let held = |v| Entry {
-            record: Record::Shard(ShardRecord::Held {
+            record: Record::Shard(ShardRecord::Held { hold: None,
                 v, coordinator: ShardId(1), coordinator_epoch: 4, transaction: [4; 32], terminal_at: v + 2, terminal_time: rtdb_value::timestamp::Timestamp(25),
             }),
             epoch: WriterEpoch(7), fork: None, sections: Default::default(), witnessed: Vec::new(),

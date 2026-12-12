@@ -915,7 +915,7 @@ mod tenure_fences {
         let stream = FrameStream::Shard { shard: std::num::NonZeroU32::new(holder.0).unwrap(), epoch: 1, home_epoch: 2 };
         let log = MemoryHomeLog::starting_at(Lsn(10));
         log.append(vec![
-            LoggedFrame::record(FrameCoordinates { stream, offset: 1, ordinal: 0 }, Record::Shard(ShardRecord::Held {
+            LoggedFrame::record(FrameCoordinates { stream, offset: 1, ordinal: 0 }, Record::Shard(ShardRecord::Held { hold: None,
                 v: 12, coordinator, coordinator_epoch: 1, transaction: [6; 32], terminal_at: 14, terminal_time: Timestamp(20),
             })),
             LoggedFrame::record(FrameCoordinates { stream, offset: 3, ordinal: 0 }, Record::Shard(ShardRecord::Copy {

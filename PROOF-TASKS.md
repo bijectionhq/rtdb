@@ -5735,3 +5735,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: If a reader last renewed at the predecessor, the successor cannot begin retention work until the predecessor's TTL plus the skew bound has expired. Local reads may take new leases during this interval.
 - maps-to: R87 §2.5, X.35.1, `reseat-lease-wait`.
 - mutation-controls: trim immediately at reseat; wait the TTL without skew; allow predecessor renewal at the successor.
+
+### R90 X.35.2 recovery independently of the coordinator
+
+- status: todo
+- files: `rust/crates/format/src/log_record/{shard.rs,wire/shard.rs}`, `rust/crates/shard/src/multi/xacts/held.rs`.
+- obligation: Preserve the exact R90 hold selection and cut in the owner's durable Held as well as in the coordinator's decision. A successor can recover the unsettled hold input from its own authenticated data stream before a coordinator decision.
+- maps-to: R87 §4 H-scope, X6′, X.35.2, `placed-hold-spec`, `HeldHasSpec`, `CanRecoverBeforeDecision`.
+- mutation-controls: omit either copy of the specification, decode without the position, recover only from the coordinator.

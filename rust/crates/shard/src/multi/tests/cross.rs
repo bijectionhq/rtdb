@@ -159,7 +159,7 @@ fn cross_frames(database: &Database) -> Vec<(u32, Version, ShardRecord)> {
 fn xact_of(grant: ShardGrant, transaction: [u8; 32], outcome: XactOutcome, home: Vec<u8>, own: Vec<u8>) -> Record {
     Record::Shard(ShardRecord::Xact {
         v: grant.version.0, transaction, coordinator: PARTICIPANT, outcome,
-        writes: vec![Share { shard: ShardId::HOME, payload: home, sections: Vec::new() }, Share { shard: PARTICIPANT, payload: own, sections: Vec::new() }],
+        writes: vec![Share { hold: None, shard: ShardId::HOME, payload: home, sections: Vec::new() }, Share { hold: None, shard: PARTICIPANT, payload: own, sections: Vec::new() }],
         scoped: None,
     })
 }
@@ -272,7 +272,7 @@ async fn an_xact_from_another_shard_or_epoch_or_transaction_is_refused_stale_and
     assert_eq!(copy.code, rtdb_writer::errors::SHARD_STALE, "no writer appends a participant's copy");
     let partial = Record::Shard(ShardRecord::Xact {
         v: grant.version.0, transaction: TRANSACTION, coordinator: PARTICIPANT, outcome: XactOutcome::Commit,
-        writes: vec![Share { shard: PARTICIPANT, payload: Vec::new(), sections: Vec::new() }],
+        writes: vec![Share { hold: None, shard: PARTICIPANT, payload: Vec::new(), sections: Vec::new() }],
         scoped: None,
     });
     assert_eq!(submit_xact(&database, grant, partial).await.unwrap_err().code, rtdb_writer::errors::SHARD_STALE, "an Xact names every participant");
@@ -551,9 +551,9 @@ async fn a_read_only_participant_takes_no_copy_and_its_own_writes_are_not_blocke
     let record = Record::Shard(ShardRecord::Xact {
         v: v.0, transaction: TRANSACTION, coordinator: PARTICIPANT, outcome: XactOutcome::Commit,
         writes: vec![
-            Share { shard: ShardId::HOME, payload: vec![1, 2], sections: Vec::new() },
-            Share { shard: PARTICIPANT, payload: Vec::new(), sections: Vec::new() },
-            Share { shard: READER, payload: Vec::new(), sections: Vec::new() },
+            Share { hold: None, shard: ShardId::HOME, payload: vec![1, 2], sections: Vec::new() },
+            Share { hold: None, shard: PARTICIPANT, payload: Vec::new(), sections: Vec::new() },
+            Share { hold: None, shard: READER, payload: Vec::new(), sections: Vec::new() },
         ],
         scoped: None,
     });

@@ -1,6 +1,6 @@
 //! Recovery of a holder's open obligation from its committed data stream.
 
-use rtdb_format::log_record::{Record, shard::{CopyKind, ShardId, ShardRecord}};
+use rtdb_format::log_record::{Record, shard::{CopyKind, HoldSpec, ShardId, ShardRecord}};
 use rtdb_history::mark_fold::UndoneLeaf;
 use rtdb_value::{coord::{Version, WriterEpoch}, error::{Anomaly, Result}, timestamp::Timestamp};
 
@@ -22,10 +22,17 @@ impl UnsettledHold {
     /// Only a terminal of the same transaction or a durable restore interval resolves its Held.
     /// A later frontier by itself leaves the original slots outstanding.
     pub(crate) fn recover(holder: ShardId, frames: &[CommittedFrame], undone: &[UndoneLeaf]) -> Result<Option<Self>> {
-        let mut open: Option<Self> = None;
+        Self::recover_with_spec(holder, frames, undone).map(|hold| hold.map(|(hold, _)| hold))
+    }
+
+    /// The installed owner can recover the pin from its own stream while the coordinator has no decision.
+    pub(crate) fn recover_with_spec<'a>(
+        holder: ShardId, frames: &'a [CommittedFrame], undone: &[UndoneLeaf],
+    ) -> Result<Option<(Self, Option<&'a HoldSpec>)>> {
+        let mut open: Option<(Self, Option<&HoldSpec>)> = None;
         for frame in frames {
             match &frame.record {
-                Record::Shard(ShardRecord::Held { v, coordinator, coordinator_epoch, transaction, terminal_at, terminal_time }) => {
+                Record::Shard(ShardRecord::Held { v, coordinator, coordinator_epoch, transaction, terminal_at, terminal_time, hold }) => {
                     if undone.iter().any(|interval| interval.holds(*v)) {
                         continue;
                     }
@@ -39,15 +46,15 @@ impl UnsettledHold {
                         return Err(Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED,
                             "A Held on the holder data stream must bracket the coordinator's decision"));
                     }
-                    open = Some(Self {
+                    open = Some((Self {
                         v: Version(*v), coordinator: *coordinator, coordinator_epoch: *coordinator_epoch,
                         transaction: *transaction,
                         slots: HolderSlots { held_at: frame.version, terminal_at: Version(*terminal_at) },
                         terminal_time: *terminal_time,
-                    });
+                    }, hold.as_ref()));
                 }
                 Record::Shard(ShardRecord::Copy { v, .. }) => {
-                    let Some(hold) = open.filter(|hold| hold.v.0 == *v) else { continue };
+                    let Some((hold, _)) = open.filter(|(hold, _)| hold.v.0 == *v) else { continue };
                     if frame.version < hold.slots.terminal_at {
                         return Err(Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED,
                             "A holder's terminal precedes its reserved terminal version"));
@@ -214,7 +221,7 @@ impl HoldOffer {
             None => HoldAdmission::Append(HolderFrame {
                 at: slots.held_at,
                 time: self.grant.held_time,
-                record: ShardRecord::Held {
+                record: ShardRecord::Held { hold: None,
                     v: self.hold.v.0, coordinator: self.hold.coordinator, coordinator_epoch: self.hold.coordinator_epoch,
                     transaction: self.hold.transaction, terminal_at: slots.terminal_at.0,
                     terminal_time: self.grant.terminal_time,
@@ -243,7 +250,7 @@ mod tests {
     use logkeeper_contract::Lsn;
 
     fn held(at: u64, v: u64, terminal_at: u64) -> CommittedFrame {
-        CommittedFrame::record(Version(at), Lsn(at - 2), Record::Shard(ShardRecord::Held {
+        CommittedFrame::record(Version(at), Lsn(at - 2), Record::Shard(ShardRecord::Held { hold: None,
             v, terminal_at, coordinator: ShardId(1), coordinator_epoch: 7, transaction: [4; 32], terminal_time: Timestamp(207),
         }))
     }
@@ -264,6 +271,21 @@ mod tests {
             home_epoch: WriterEpoch(5),
             disposition,
         }
+    }
+
+    #[test]
+    fn r90_successor_recovers_the_original_selection_from_its_own_open_held() -> Result<()> {
+        let mut frame = held(8, 10, 15);
+        let spec = HoldSpec { name: "history".into(), cut: Version(2), time: Timestamp(19), selection: vec![3] };
+        let Record::Shard(ShardRecord::Held { hold, .. }) = &mut frame.record else { unreachable!() };
+        *hold = Some(spec.clone());
+        let frames = [frame, terminal(15, 10, CopyKind::Void)];
+        let holder = ShardId(2);
+        let (open, recovered) = UnsettledHold::recover_with_spec(holder, &frames[..1], &[])?.unwrap();
+        assert_eq!(open.v, Version(10));
+        assert_eq!(recovered, Some(&spec));
+        assert!(UnsettledHold::recover_with_spec(holder, &frames, &[])?.is_none());
+        Ok(())
     }
 
     #[test]

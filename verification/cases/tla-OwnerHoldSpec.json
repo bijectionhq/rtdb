@@ -1,0 +1,8 @@
+{
+  "defaults": { "tool": "tlc", "source": "verification/tla/OwnerHoldSpec.tla" },
+  "cases": [
+    { "name": "tlc-owner-hold-spec", "config": "verification/tla/OwnerHoldSpec.cfg" },
+    { "name": "tlc-owner-hold-spec-drop-spec", "config": "verification/tla/OwnerHoldSpecDropSpec.cfg", "violation": "HeldHasSpec" },
+    { "name": "tlc-owner-hold-spec-coordinator-only", "config": "verification/tla/OwnerHoldSpecCoordinatorOnly.cfg", "violation": "CanRecoverBeforeDecision" }
+  ]
+}

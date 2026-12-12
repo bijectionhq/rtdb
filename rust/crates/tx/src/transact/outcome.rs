@@ -1145,7 +1145,7 @@ mod tests {
         let payload = TransactionRecord::Tx(share).encode().unwrap().to_vec();
         let xact = ShardRecord::Xact {
             v: 9, transaction: [1; 32], coordinator: ShardId(1), outcome: XactOutcome::Commit,
-            writes: vec![Share { shard: ShardId(2), payload: payload.clone(), sections: Vec::new() }],
+            writes: vec![Share { hold: None, shard: ShardId(2), payload: payload.clone(), sections: Vec::new() }],
             scoped: None,
         };
         let copy = ShardRecord::Copy { v: 9, kind: CopyKind::Xact { share: payload.clone(), sections: Vec::new() } };

@@ -1030,7 +1030,7 @@ mod tests {
         });
         let records = [
             Record::Beacon,
-            Record::Shard(ShardRecord::Held {
+            Record::Shard(ShardRecord::Held { hold: None,
                 v: 10, terminal_at: 12, coordinator: ShardId(1), coordinator_epoch: 1,
                 transaction: [1; 32], terminal_time: Timestamp(12),
             }),
@@ -1416,7 +1416,7 @@ mod tests {
         assert!(!agrees(mark, &header(control(ControlKind::Xact, [7; 32]))), "another control kind");
         let xact = Record::Shard(ShardRecord::Xact {
             v: 7, transaction: [1; 32], coordinator: ShardId(1), outcome: XactOutcome::Refuse,
-            writes: vec![Share { shard: ShardId(1), payload: Vec::new(), sections: Vec::new() }, Share { shard: ShardId(2), payload: Vec::new(), sections: Vec::new() }], scoped: None,
+            writes: vec![Share { hold: None, shard: ShardId(1), payload: Vec::new(), sections: Vec::new() }, Share { hold: None, shard: ShardId(2), payload: Vec::new(), sections: Vec::new() }], scoped: None,
         });
         let digest = xact_control_digest(Version(7), 1, &[1, 2]);
         assert!(agrees(xact.clone(), &header(control(ControlKind::Xact, digest))));
@@ -1488,7 +1488,7 @@ mod tests {
         assert_eq!(masking(&copy.record).unwrap_err().code.name, SHARD_SHARE_INVALID, "a share is one resolved transaction");
         assert_eq!(commits_beyond_erasure(&copy).unwrap_err().code.name, SHARD_SHARE_INVALID);
         let xact = entry_of(Record::Shard(ShardRecord::Xact {
-            v: 7, transaction: [1; 32], coordinator: ShardId(1), outcome: XactOutcome::Commit, writes: vec![Share { shard: ShardId(1), payload: invalid_share, sections: Vec::new() }],
+            v: 7, transaction: [1; 32], coordinator: ShardId(1), outcome: XactOutcome::Commit, writes: vec![Share { hold: None, shard: ShardId(1), payload: invalid_share, sections: Vec::new() }],
             scoped: None,
         }));
         assert_eq!(masking(&xact.record).unwrap_err().code.name, SHARD_SHARE_INVALID, "an xact's shares are resolved transactions");
@@ -1630,7 +1630,7 @@ mod tests {
         use rtdb_format::log_record::shard::ShardId;
         use rtdb_history::frame_header::{ControlCommitment, ControlKind, HeaderCommitment};
 
-        let held = ShardRecord::Held {
+        let held = ShardRecord::Held { hold: None,
             v: 10, coordinator: ShardId(2), coordinator_epoch: 7, transaction: [4; 32], terminal_at: 12, terminal_time: rtdb_value::timestamp::Timestamp(60),
         };
         let record = Record::Shard(held.clone());
@@ -1714,7 +1714,7 @@ mod tests {
         ] {
             let record = Record::Shard(ShardRecord::Xact {
                 v: 10, transaction: [4; 32], coordinator, outcome: XactOutcome::Void,
-                writes: vec![Share { shard: coordinator, payload: vec![], sections: vec![] }], scoped: None,
+                writes: vec![Share { hold: None, shard: coordinator, payload: vec![], sections: vec![] }], scoped: None,
             });
             let bytes = encode_continuing(&record, &HistoryEntry::default()).unwrap();
             let commitment = control_of(&record).map(HeaderCommitment::Control);

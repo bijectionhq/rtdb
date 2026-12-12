@@ -2414,3 +2414,7 @@ entity PendingOwnerHistoryHold {
 -- R87 X.35.1: a successor seat can admit reads as soon as it installs.
 -- Retention work on the successor waits until the read lease TTL plus the configured clock-skew bound has elapsed since install.
 -- A predecessor lease cannot renew in the successor epoch.
+
+-- R87 R90 X.35.2 carries a history hold's exact name, cut and selection on the owner's Held and on its Xact share.
+-- An owner can recover the specification from its retained Held while the coordinator has no decision.
+-- MOVED (cutover-scan-classifies-kind-absent, xact-void-reader): guard and Void roles cannot carry a history hold specification.

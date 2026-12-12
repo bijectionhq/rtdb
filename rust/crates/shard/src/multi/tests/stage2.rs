@@ -247,7 +247,7 @@ async fn a_cross_shard_transaction_commits_across_separate_logs() {
 
         let xact = Record::Shard(ShardRecord::Xact {
             v: v.0, transaction: TRANSACTION, coordinator, outcome: XactOutcome::Commit,
-            writes: participants.iter().map(|shard| Share {
+            writes: participants.iter().map(|shard| Share { hold: None,
                 shard: *shard, payload: vec![1, 2], sections: Vec::new()
             }).collect(),
             scoped: None,
@@ -302,7 +302,7 @@ async fn a_quiesced_owner_still_delivers_the_preexisting_xact_obligations() {
     tokio::time::timeout(patience, port.xact_ready(grant.version)).await.unwrap().unwrap();
     let refused = Record::Shard(ShardRecord::Xact {
         v: grant.version.0, transaction: TRANSACTION, coordinator, outcome: XactOutcome::Refuse,
-        writes: [coordinator, holder].into_iter().map(|shard| Share { shard, payload: vec![], sections: vec![] }).collect(),
+        writes: [coordinator, holder].into_iter().map(|shard| Share { hold: None, shard, payload: vec![], sections: vec![] }).collect(),
         scoped: None,
     });
     port.submit(FrameBatch {

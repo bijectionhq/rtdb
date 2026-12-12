@@ -1715,7 +1715,7 @@ fn xact_record(
 ) -> Record {
     let writes = participants.iter().map(|&shard| {
         shares.iter().find(|share| share.shard == shard).cloned()
-            .unwrap_or_else(|| Share { shard, payload: Vec::new(), sections: Vec::new() })
+            .unwrap_or_else(|| Share { hold: None, shard, payload: Vec::new(), sections: Vec::new() })
     }).collect();
     // A committed scoped erase's `Xact` carries its scope (SHARD-v2 §5.1 K5); a `Refuse` carries none.
     Record::Shard(ShardRecord::Xact { v: v.0, transaction, coordinator, outcome, writes, scoped: scoped.map(|scoped| scoped.scope.clone()) })

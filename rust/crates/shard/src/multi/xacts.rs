@@ -782,7 +782,7 @@ mod tests {
     fn xact(v: u64, outcome: XactOutcome, writes: &[(u32, &[u8])]) -> Record {
         Record::Shard(ShardRecord::Xact {
             v, transaction: [4; 32], coordinator: ShardId(1), outcome,
-            writes: writes.iter().map(|(shard, payload)| Share { shard: ShardId(*shard), payload: payload.to_vec(), sections: Vec::new() }).collect(),
+            writes: writes.iter().map(|(shard, payload)| Share { hold: None, shard: ShardId(*shard), payload: payload.to_vec(), sections: Vec::new() }).collect(),
             scoped: None,
         })
     }
@@ -818,7 +818,7 @@ mod tests {
         for coordinator in [ShardId::HOME, ShardId(1)] {
             let record = |outcome| Record::Shard(ShardRecord::Xact {
                 v: v.0, transaction: [4; 32], coordinator, outcome, scoped: None,
-                writes: [coordinator, holder].into_iter().map(|shard| Share { shard, payload: vec![], sections: vec![] }).collect(),
+                writes: [coordinator, holder].into_iter().map(|shard| Share { hold: None, shard, payload: vec![], sections: vec![] }).collect(),
             });
             let mut first_ack = XactLedger::default();
             open(&mut first_ack, v.0, coordinator.0, &[coordinator.0, holder.0]);
@@ -1076,7 +1076,7 @@ mod tests {
         let frames = vec![
             (Version(21), ShardId(2), Record::Shard(ShardRecord::Xact {
                 v: 20, transaction: [20; 32], coordinator: ShardId(2), outcome: XactOutcome::Commit,
-                writes: vec![Share { shard: ShardId(1), payload: vec![7], sections: Vec::new() }, Share { shard: ShardId(2), payload: vec![6], sections: Vec::new() }],
+                writes: vec![Share { hold: None, shard: ShardId(1), payload: vec![7], sections: Vec::new() }, Share { hold: None, shard: ShardId(2), payload: vec![6], sections: Vec::new() }],
                 scoped: None,
             })),
         ];
