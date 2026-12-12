@@ -30,7 +30,7 @@ use std::{collections::BTreeSet, num::NonZeroUsize};
 
 use rtdb_fold_persisted::history::ShardPlacement;
 use rtdb_format::log_record::shard::ShardId;
-use rtdb_value::{cell::CellRange, coord::Version, error::{Anomaly, Result}};
+use rtdb_value::{cell::CellRange, coord::Version, error::{Anomaly, Result}, timestamp::Timestamp};
 use sha2::{Digest, Sha256};
 
 use rtdb_history::certificate::{self, Certificate, ClientState, ReadKind, Selection};
@@ -111,7 +111,7 @@ impl OwnerCoverage {
 pub struct OwnerDues {
     pub owner: ShardId,
     pub lineage: [u8; 16],
-    pub earliest_micros: i64,
+    pub earliest_micros: Timestamp,
 }
 
 /// What reads an owner's due index for the inventory: the earliest pending (fired, unclaimed) due the slot index of `database`
@@ -119,7 +119,7 @@ pub struct OwnerDues {
 /// row-deadline head (`RowDeadlineIndex`), as the pending-dues page reads it.
 #[async_trait::async_trait]
 pub trait OwnerDueSource: Send + Sync {
-    async fn earliest_pending(&self, owner: ShardId, database: uuid::Uuid, at: Version) -> Result<Option<i64>>;
+    async fn earliest_pending(&self, owner: ShardId, database: uuid::Uuid, at: Version) -> Result<Option<Timestamp>>;
 }
 
 /// Where a page of an inventory resumes: after the covering owner `after`, at the cut `version` whose coverage digests to
@@ -180,16 +180,16 @@ pub struct DueInventoryPage {
 impl DueInventoryPage {
     /// Checks the page against the authenticated roster, followed by its continuation and owner span.
     pub fn verify(
-        &self, lineage: [u8; 16], resumed: Option<&InventoryCursor>, placed_from: Option<u64>, state: &mut ClientState,
+        &self, lineage: [u8; 16], resumed: Option<&InventoryCursor>, placed_from: Option<Version>, state: &mut ClientState,
     ) -> Result<()> {
         self.verify_span(lineage, resumed)?;
         let owners: Vec<u32> = self.coverage.shards().map(|shard| shard.0).collect();
-        let version = self.coverage.version.0;
+        let version = self.coverage.version;
         match &self.certificate {
             Some(proof) => {
                 let mut next = state.clone();
                 let selection = Selection { tables: Vec::new(), windows: vec![CellRange::ALL] };
-                let verified = certificate::verify(proof, self.database, version, &selection, &ReadKind::Coverage, &mut next)
+                let verified = certificate::verify(proof, self.database, version.0, &selection, &ReadKind::Coverage, &mut next)
                     .map_err(|error| error.anomaly())?;
                 let placement = proof.placement.as_ref().ok_or_else(|| invalid("The certificate has no cell tiling"))?;
                 let mut proved = std::collections::BTreeMap::<u32, Vec<CellRange>>::new();
@@ -352,14 +352,14 @@ mod tests {
 
     /// The earliest pending due each owner index holds, keyed by (owner, database), and every ask in order.
     struct Dues {
-        earliest: BTreeMap<(ShardId, Uuid), i64>,
+        earliest: BTreeMap<(ShardId, Uuid), Timestamp>,
         asked: std::sync::Mutex<Vec<(ShardId, Uuid)>>,
     }
 
     impl Dues {
         fn new(earliest: &[(u32, Uuid, i64)]) -> Self {
             Self {
-                earliest: earliest.iter().map(|(shard, db, at)| ((ShardId(*shard), *db), *at)).collect(),
+                earliest: earliest.iter().map(|(shard, db, at)| ((ShardId(*shard), *db), Timestamp(*at))).collect(),
                 asked: std::sync::Mutex::new(Vec::new()),
             }
         }
@@ -367,7 +367,7 @@ mod tests {
 
     #[async_trait::async_trait]
     impl OwnerDueSource for Dues {
-        async fn earliest_pending(&self, owner: ShardId, database: Uuid, _: Version) -> Result<Option<i64>> {
+        async fn earliest_pending(&self, owner: ShardId, database: Uuid, _: Version) -> Result<Option<Timestamp>> {
             self.asked.lock().unwrap().push((owner, database));
             Ok(self.earliest.get(&(owner, database)).copied())
         }
@@ -393,10 +393,10 @@ mod tests {
         let page = inventory_page(
             &ShardPlacement::default(), H, LINEAGE, coverage, None, None, limit(8), &BINDING, &dues,
         ).await.unwrap();
-        assert_eq!(page.owners, vec![OwnerDues { owner: ShardId::HOME, lineage: LINEAGE, earliest_micros: 40 }]);
+        assert_eq!(page.owners, vec![OwnerDues { owner: ShardId::HOME, lineage: LINEAGE, earliest_micros: Timestamp(40) }]);
         assert_eq!((page.through, page.next), (ShardId::HOME, None));
         page.verify(LINEAGE, None, None, &mut ClientState::default()).unwrap();
-        assert_eq!(page.verify(LINEAGE, None, Some(4), &mut ClientState::default()).unwrap_err().code, DUE_INVENTORY_INVALID);
+        assert_eq!(page.verify(LINEAGE, None, Some(Version(4)), &mut ClientState::default()).unwrap_err().code, DUE_INVENTORY_INVALID);
     }
 
     #[tokio::test]
@@ -408,7 +408,7 @@ mod tests {
         let first = inventory_page(
             &placement, H, LINEAGE, coverage.clone(), None, None, limit(2), &BINDING, &dues,
         ).await.unwrap();
-        assert_eq!(first.owners.iter().map(|entry| (entry.owner, entry.earliest_micros)).collect::<Vec<_>>(), vec![(ShardId::HOME, 50), (ShardId(1), 20)]);
+        assert_eq!(first.owners.iter().map(|entry| (entry.owner, entry.earliest_micros)).collect::<Vec<_>>(), vec![(ShardId::HOME, Timestamp(50)), (ShardId(1), Timestamp(20))]);
         first.verify_span(LINEAGE, None).unwrap();
         let cursor = first.next.unwrap();
         cursor.open(*H.as_bytes(), &BINDING).unwrap();
@@ -418,7 +418,7 @@ mod tests {
         let last = inventory_page(
             &placement, H, LINEAGE, coverage.clone(), None, Some(cursor.after), limit(2), &BINDING, &dues,
         ).await.unwrap();
-        assert_eq!(last.owners, vec![OwnerDues { owner: ShardId(3), lineage: LINEAGE, earliest_micros: 30 }]);
+        assert_eq!(last.owners, vec![OwnerDues { owner: ShardId(3), lineage: LINEAGE, earliest_micros: Timestamp(30) }]);
         assert_eq!((last.through, last.next), (ShardId(3), None));
         last.verify_span(LINEAGE, Some(&cursor)).unwrap();
         assert!(!dues.asked.lock().unwrap().contains(&(ShardId(2), H)), "an owner whose slots lie in home's index is asked through home's entry");
@@ -436,7 +436,7 @@ mod tests {
         let mut gap = page.clone();
         gap.coverage.owners.retain(|answer| answer.shard != ShardId(3));
         assert_eq!(gap.verify_span(LINEAGE, None).unwrap_err().code, DUE_INVENTORY_INVALID, "an omitted owner leaves a gap");
-        assert_eq!(page.verify(LINEAGE, None, Some(10), &mut ClientState::default()).unwrap_err().code, DUE_INVENTORY_INVALID);
+        assert_eq!(page.verify(LINEAGE, None, Some(Version(10)), &mut ClientState::default()).unwrap_err().code, DUE_INVENTORY_INVALID);
         let mut early = page.clone();
         early.through = ShardId(1);
         assert_eq!(early.verify_span(LINEAGE, None).unwrap_err().code, DUE_INVENTORY_INVALID, "a page ending early continues");

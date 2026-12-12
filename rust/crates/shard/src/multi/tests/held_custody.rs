@@ -32,7 +32,7 @@ async fn a_floor_retires_the_manifest_and_every_part_together() {
     let (custody, _databases) = custody();
     let old = custody.hold(4, parts()).await.unwrap();
     let kept = custody.hold(6, parts()).await.unwrap();
-    custody.retire_before(6).await.unwrap();
+    custody.retire_before(Version(6)).await.unwrap();
     assert!(custody.redeem(old).await.is_err(), "below the floor: lapsed at home and every owner");
     assert!(custody.redeem(kept).await.is_ok(), "at the floor: retained");
 }
@@ -108,6 +108,6 @@ async fn a_set_survives_its_owners_retirement_until_the_floor() {
     databases.held(Uuid::from_u128(12)).unwrap().purge().await.unwrap();
     let (_, record) = custody.redeem(address).await.unwrap();
     assert_eq!(record, b"home ranges one ranges two ranges", "the retired owner's part is read from home");
-    custody.retire_before(6).await.unwrap();
+    custody.retire_before(Version(6)).await.unwrap();
     assert!(custody.redeem(address).await.is_err(), "and lapses with the floor");
 }

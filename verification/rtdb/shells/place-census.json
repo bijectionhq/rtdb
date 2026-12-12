@@ -146,7 +146,7 @@
         "rust/crates/shard/src/owner/reads/census.rs"
       ],
       "require": {
-        "the ordered census guard merges every owner's custody and conflicts on a place first put above the census (R77, SHARD-v2 R43)": "let\\s*merged\\s*=\\s*merged_occupancy\\(\\&owners,\\s*placement,\\s*buffers,\\s*buffers\\.read_memory\\(\\),\\s*\\&table,\\s*\\&range,\\s*before\\)\\.await\\?;\\s*let\\s*new\\s*=\\s*occupancy::count_new\\(\\&merged\\.read\\(\\),\\s*\\&range,\\s*premise\\.generation,\\s*since\\)\\?;\\s*Ok\\(OwnerJudgment::Checked\\s*\\{\\s*first:\\s*\\(new\\s*!=\\s*0\\)\\.then_some\\(before\\),\\s*expiry:\\s*None\\s*\\}\\)"
+        "the ordered census guard merges every owner's custody and conflicts on a place first put above the census (R77, SHARD-v2 R43)": "let\\s*merged\\s*=\\s*merged_occupancy\\(\\&owners,\\s*placement,\\s*buffers,\\s*buffers\\.read_memory\\(\\),\\s*\\&table,\\s*\\&range,\\s*before\\)\\.await\\?;\\s*let\\s*new\\s*=\\s*occupancy::count_new\\(\\&merged\\.read\\(\\),\\s*\\&range,\\s*premise\\.generation,\\s*since\\.0\\)\\?;\\s*Ok\\(OwnerJudgment::Checked\\s*\\{\\s*first:\\s*\\(new\\s*!=\\s*0\\)\\.then_some\\(before\\),\\s*expiry:\\s*None\\s*\\}\\)"
       }
     },
     {
@@ -286,7 +286,7 @@
         "rust/crates/shard/src/owner/reads/census.rs"
       ],
       "require": {
-        "the ordered range guard holds every owner to the hold the page was issued under (R81, SHARD-v2 R76)": "(?s)let\\s*held\\s*=\\s*common_hold\\(owners\\.iter\\(\\)\\.map\\(\\|\\(_,\\s*head\\)\\|\\s*head\\),\\s*\\&page\\.hold\\.name\\);\\s*if\\s*!predecessor\\.admits_range\\(\\&table,\\s*page,\\s*since,\\s*held\\.as_ref\\(\\)\\)\\s*\\{"
+        "the ordered range guard holds every owner to the hold the page was issued under (R81, SHARD-v2 R76)": "(?s)let\\s*held\\s*=\\s*common_hold\\(owners\\.iter\\(\\)\\.map\\(\\|\\(_,\\s*head\\)\\|\\s*head\\),\\s*\\&page\\.hold\\.name\\);\\s*if\\s*!predecessor\\.admits_range\\(\\&table,\\s*page,\\s*since\\.0,\\s*held\\.as_ref\\(\\)\\)\\s*\\{"
       }
     },
     {
@@ -302,7 +302,7 @@
         "rust/crates/shard/src/owner/reads/census.rs"
       ],
       "require": {
-        "the ordered range guard certifies every owner's cells at the predecessor (R81, SHARD-v2 R43)": "(?s)if\\s*!predecessor\\.admits_range\\(\\&table,\\s*page,\\s*since,\\s*held\\.as_ref\\(\\)\\)\\s*\\{\\s*return\\s*Ok\\(OwnerJudgment::Invalid\\);\\s*\\}\\s*certify_inventory\\(placement,\\s*owners\\.iter\\(\\)\\.map\\(\\|\\(shard,\\s*head\\)\\|\\s*\\(\\*shard,\\s*head\\)\\),\\s*before\\)\\?;"
+        "the ordered range guard certifies every owner's cells at the predecessor (R81, SHARD-v2 R43)": "(?s)if\\s*!predecessor\\.admits_range\\(\\&table,\\s*page,\\s*since\\.0,\\s*held\\.as_ref\\(\\)\\)\\s*\\{\\s*return\\s*Ok\\(OwnerJudgment::Invalid\\);\\s*\\}\\s*certify_inventory\\(placement,\\s*owners\\.iter\\(\\)\\.map\\(\\|\\(shard,\\s*head\\)\\|\\s*\\(\\*shard,\\s*head\\)\\),\\s*before\\)\\?;"
       }
     },
     {
@@ -310,7 +310,7 @@
         "rust/crates/shard/src/owner/reads/census.rs"
       ],
       "require": {
-        "the ordered range guard merges every owner's postings of the passed range and judges them once (R81, SHARD-v2 R43)": "(?s)let\\s*mut\\s*frontier\\s*=\\s*Frontier::for_guard\\(\\);\\s*offer_owner_occupancy\\(\\s*\\&mut\\s*frontier,\\s*page\\.census\\.generation,\\s*\\&owners,\\s*placement,\\s*buffers,\\s*buffers\\.read_memory\\(\\),\\s*\\&table,\\s*\\&page\\.range,\\s*before,\\s*\\)\\.await\\?;\\s*let\\s*judgment\\s*=\\s*predecessor\\.judge_range\\(\\&table,\\s*page,\\s*since,\\s*held\\.as_ref\\(\\),\\s*\\|_,\\s*_,\\s*since\\|\\s*frontier\\.has_new\\(since\\)\\)\\?;"
+        "the ordered range guard merges every owner's postings of the passed range and judges them once (R81, SHARD-v2 R43)": "(?s)let\\s*mut\\s*frontier\\s*=\\s*Frontier::for_guard\\(\\);\\s*offer_owner_occupancy\\(\\s*\\&mut\\s*frontier,\\s*page\\.census\\.generation,\\s*\\&owners,\\s*placement,\\s*buffers,\\s*buffers\\.read_memory\\(\\),\\s*\\&table,\\s*\\&page\\.range,\\s*before,\\s*\\)\\.await\\?;\\s*let\\s*judgment\\s*=\\s*predecessor\\.judge_range\\(\\&table,\\s*page,\\s*since\\.0,\\s*held\\.as_ref\\(\\),\\s*\\|_,\\s*_,\\s*since\\|\\s*frontier\\.has_new\\(since\\)\\)\\?;"
       }
     },
     {

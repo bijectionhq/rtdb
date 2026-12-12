@@ -134,7 +134,7 @@ fn placed_by_cell(head: &HeadState, table: &TableRef) -> bool {
 /// Every owner's retained occupancy postings of one table at one cut, each kept to the cells the owner holds there, read together.
 pub struct OwnerOccupancy {
     sections: Vec<Section>,
-    at: u64,
+    at: Version,
     mask: EraseMask,
     /// The owners' admitted reads, holding their memory charge while the merged postings live.
     _held: Vec<IndexSections>,
@@ -142,7 +142,7 @@ pub struct OwnerOccupancy {
 
 impl OwnerOccupancy {
     /// The merged postings at the cut: [`occupancy::extents`] over it yields one extent per place, across owners.
-    pub fn read(&self) -> IndexRead<'_> { IndexRead::new(&self.sections, self.at, &self.mask) }
+    pub fn read(&self) -> IndexRead<'_> { IndexRead::new(&self.sections, self.at.0, &self.mask) }
 }
 
 /// The retained occupancy of `table` within `range` at `at`, merged across `owners` (each `(shard, head)`, the head admitted under
@@ -164,7 +164,7 @@ pub async fn merged_occupancy(
         sections.push(kept);
         held.push(read);
     }
-    Ok(OwnerOccupancy { sections, at: at.0, mask: EraseMask::default(), _held: held })
+    Ok(OwnerOccupancy { sections, at, mask: EraseMask::default(), _held: held })
 }
 
 /// The postings of one admitted sorted run that `shard` holds in custody by `custody`, in the run's order: a posting of a cell another
@@ -246,7 +246,7 @@ pub(crate) async fn judge_placed_census(
     certify_inventory(placement, owners.iter().map(|(shard, head)| (*shard, head)), before)?;
     let range = occupancy::after(None);
     let merged = merged_occupancy(&owners, placement, buffers, buffers.read_memory(), &table, &range, before).await?;
-    let new = occupancy::count_new(&merged.read(), &range, premise.generation, since)?;
+    let new = occupancy::count_new(&merged.read(), &range, premise.generation, since.0)?;
     Ok(OwnerJudgment::Checked { first: (new != 0).then_some(before), expiry: None })
 }
 
@@ -266,7 +266,7 @@ pub(crate) async fn judge_placed_census_range(
         return Ok(OwnerJudgment::Invalid);
     };
     let held = common_hold(owners.iter().map(|(_, head)| head), &page.hold.name);
-    if !predecessor.admits_range(&table, page, since, held.as_ref()) {
+    if !predecessor.admits_range(&table, page, since.0, held.as_ref()) {
         return Ok(OwnerJudgment::Invalid);
     }
     certify_inventory(placement, owners.iter().map(|(shard, head)| (*shard, head)), before)?;
@@ -274,7 +274,7 @@ pub(crate) async fn judge_placed_census_range(
     offer_owner_occupancy(
         &mut frontier, page.census.generation, &owners, placement, buffers, buffers.read_memory(), &table, &page.range, before,
     ).await?;
-    let judgment = predecessor.judge_range(&table, page, since, held.as_ref(), |_, _, since| frontier.has_new(since))?;
+    let judgment = predecessor.judge_range(&table, page, since.0, held.as_ref(), |_, _, since| frontier.has_new(since))?;
     Ok(match judgment {
         Judgment::Invalid => OwnerJudgment::Invalid,
         Judgment::Checked { conflict } => OwnerJudgment::Checked { first: conflict, expiry: None },
@@ -287,7 +287,7 @@ struct Ordered<'a> {
     owners: Vec<(ShardId, HeadState)>,
     table: TableRef,
     /// The position of the witness's cut.
-    since: u64,
+    since: Version,
     /// The table, erasure and authority evidence at the predecessor.
     predecessor: Predecessor<'a>,
 }
@@ -307,9 +307,9 @@ fn ordered_owners<'a>(
     })?;
     let meta = &home.meta;
     let minted = witness.cut().basis;
-    let since = minted.position();
+    let since = minted.version();
     let table = witness.selection().table.table_ref();
-    if since > before.0
+    if since > before
         || witness.check_context(home.cut().basis.database_id(), meta.incarnation_at(home.cut().basis.position()), scope).is_err()
         || retired_below(meta.raised_floor(), minted.version()).is_err()
     {

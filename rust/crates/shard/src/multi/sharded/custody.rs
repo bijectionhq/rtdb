@@ -13,7 +13,7 @@ impl Sharded {
     /// Retires the held answers of `home`'s database and of every owner's below `floor`, the authoritative history floor a
     /// raise recorded (SHARD-v2 R42): a held set lasts while its cut is retained, and lapses at every owner at once.
     pub(crate) async fn retire_held_answers(&self, home: uuid::Uuid, floor: Version) -> Result<()> {
-        self.held_custody(home).retire_before(floor.0).await
+        self.held_custody(home).retire_before(floor).await
     }
 
     /// Logs home's global `CarriesFolded{through}` once P2′ holds past a `Place` (SHARD-v2 R60 P1 K-a): `through` is the newest

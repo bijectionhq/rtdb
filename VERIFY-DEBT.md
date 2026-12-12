@@ -4894,3 +4894,5 @@ Each row names a commit whose `Verify:` trailer cites removed crates or tests; t
 
 - shard-scales handoff coordinates (unrun): `cargo test --locked -p rtdb-shard --lib handoff`; `cargo test --locked -p rtdb-shard --lib adopted`; `python3 -B verification/rtdb/shell_gate.py --selftest`.
 - R74 embedded declared-key receipt postings (unrun): `cargo test --locked -p rtdb-embedded --lib embedded_keyed_postings_keep_declared_receipts_after_images_are_purged`; `cargo test --locked -p rtdb-embedded --lib keyed_changes_keep_original_receipts_and_page_only_matching_ids`; `PATH=/private/tmp/claude-501/rgshim:$PATH bash dev/lint-vocabulary.sh` (invokes Cargo); `python3 tools/crate-graph/persisted.py --check` with fresh workspace metadata.
+
+- shard-scales read and due coordinates (unrun): `cargo test --locked -p rtdb-shard --lib due_inventory`; `cargo test --locked -p rtdb-shard --lib held_custody`; `cargo test --locked -p rtdb-shard --lib census`; `cargo test --locked -p rtdb-shard --lib a_dynamic_family_witness_pins_every_owner_of_its_window`; `python3 -B verification/rtdb/shell_gate.py --selftest`.

@@ -95,10 +95,10 @@ impl HeldCustody {
 
     /// Retires every hold, manifests and parts, below the cut `floor` at home and at every owner: a set lapses at every owner at
     /// once, since each of its records carries the one cut.
-    pub async fn retire_before(&self, floor: u64) -> Result<()> {
+    pub async fn retire_before(&self, floor: Version) -> Result<()> {
         for database in self.owners.values().copied().collect::<std::collections::BTreeSet<Uuid>>() {
             if let Some(held) = self.databases.held(database) {
-                held.retire_before(floor).await?;
+                held.retire_before(floor.0).await?;
             }
         }
         Ok(())

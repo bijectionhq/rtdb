@@ -296,28 +296,28 @@ impl ShardReads {
         &self, source: &SectionSource, witness: &WitnessEvidence<WitnessSelection, SummaryWitness>,
         locate: &(dyn Fn(&TableRef, &[u8]) -> Place + Sync), registry: &mut dyn RegistryAdmission, at: Version,
     ) -> Result<PinnedCut> {
-        let since = witness.cut().basis.position().min(at.0);
+        let since = witness.cut().basis.version().min(at);
         let predicate = witness.selection().predicate();
         // A dynamic family can name a place on any owner in the window, independently of any membership group (R86).
         if !predicate.families.is_empty() {
             let mut owners = self.owners_across(since, at)?;
             for membership in witness.footprint().memberships() {
                 let place = locate(&membership.section.table, &membership.place);
-                owners.extend(self.placement.owners_between(place, since, at.0)?);
+                owners.extend(self.placement.owners_between(place, since.0, at.0)?);
             }
             return self.pin_cut(&owners, at).await;
         }
         self.pin_cut_for_membership(
-            source, &predicate.table.table_ref(), &predicate.places, witness.footprint().membership(), locate, registry, since, at,
+            source, &predicate.table.table_ref(), &predicate.places, witness.footprint().membership(), locate, registry, since.0, at,
         ).await
     }
 
     /// Every shard that owned any cell at `since` or at any version up to `at` (R86): the current owners and each giver and
     /// receiver of a `Place` in `(since, at]`. A trail trimmed below `since` is refused `PLACEMENT_TRIMMED`, never judged without it.
-    pub fn owners_across(&self, since: u64, at: Version) -> Result<BTreeSet<ShardId>> {
-        self.placement.owner_at(rtdb_value::cell::Cell::Home, since.min(at.0))?;
+    pub fn owners_across(&self, since: Version, at: Version) -> Result<BTreeSet<ShardId>> {
+        self.placement.owner_at(rtdb_value::cell::Cell::Home, since.min(at).0)?;
         let mut shards = self.every_shard();
-        for change in self.placement.changes(since.min(at.0), at.0) {
+        for change in self.placement.changes(since.min(at).0, at.0) {
             shards.extend(change.from.iter().copied());
             shards.insert(change.to.shard);
         }
@@ -344,7 +344,8 @@ impl ShardReads {
         &self, source: &SectionSource, data: &TableRef, places: &BTreeSet<Vec<u8>>, membership: Option<&MembershipRange>,
         locate: &(dyn Fn(&TableRef, &[u8]) -> Place + Sync), registry: &mut dyn RegistryAdmission, since: u64, at: Version,
     ) -> Result<PinnedCut> {
-        let owners_of = |table: &TableRef, name: &[u8]| self.placement.owners_between(locate(table, name), since.min(at.0), at.0);
+        let since = Version(since);
+        let owners_of = |table: &TableRef, name: &[u8]| self.placement.owners_between(locate(table, name), since.min(at).0, at.0);
         let mut shards = BTreeSet::new();
         // Only a selector with neither explicit places nor a membership group reads the whole data table. An indexed selector
         // under registry scope reads the members its group admits at the cut, so discovery below opens exactly their owners
