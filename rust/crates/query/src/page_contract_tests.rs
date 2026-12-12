@@ -510,10 +510,15 @@ async fn mixed_values_copies_exact_bound_columns_without_decoding_their_paramete
         (3, vec![Value::Null; 3]),
         (4, vec![Value::F32(-0.0); 3]),
     ] {
+        let baseline = memory.used_bytes();
         let nulls = rtdb_query_operators::literals::bound_values_nulls(&rows, position, &execution.expressions()).unwrap().unwrap();
-        let (_, bound) = rtdb_query_operators::literals::pack_bound_values_column(&rows, position, nulls, &execution.expressions()).unwrap();
-        let (_, evaluated) = rtdb_columnar::pack_evaluated_column(&values, &memory).unwrap();
-        assert_eq!(bound.bytes(), evaluated.bytes());
+        let (column, charge) = rtdb_query_operators::literals::pack_bound_values_column(&rows, position, nulls, &execution.expressions()).unwrap();
+        assert!(memory.used_bytes() > baseline);
+        for (row, value) in values.iter().enumerate() {
+            assert_eq!(column.value(row).unwrap(), *value);
+        }
+        drop((column, charge));
+        assert_eq!(memory.used_bytes(), baseline);
     }
     let schema = Schema::new([types[1].clone(), int, types[2].clone(), types[1].clone(), types[4].clone()]
         .into_iter().enumerate().map(|(index, data_type)| Field {

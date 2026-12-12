@@ -411,7 +411,7 @@ fn corpus() -> Vec<(&'static str, Arc<Relation>, bool)> {
         ("lateral left ungrouped aggregate", apply(&customers(), Arc::clone(&ungrouped_count), by_customer(), ApplyKind::Left, None), true),
         ("lateral single ungrouped aggregate", apply(&customers(), ungrouped_count, by_customer(), ApplyKind::Single, None), true),
         ("lateral ungrouped aggregate with having", apply(&customers(), ungrouped_having, by_customer(), ApplyKind::Inner, None), true),
-        ("lateral ungrouped collecting aggregate keeps apply", apply(&customers(), ungrouped_array_agg, by_customer(), ApplyKind::Inner, None), false),
+        ("lateral ungrouped collecting aggregate", apply(&customers(), ungrouped_array_agg, by_customer(), ApplyKind::Inner, None), true),
         ("lateral correlated projection over uncorrelated distinct limit", apply(&customers(), uncorr_distinct_limit_corr_proj, vec![(0, customer_region().expression())], ApplyKind::Inner, None), true),
         ("lateral unnest", unnested(false, None), true),
         ("lateral unnest with ordinality", unnested(true, None), true),
@@ -1034,7 +1034,7 @@ async fn left_unnest_reuses_apply_for_a_page_with_an_incompatible_list_layout() 
 }
 
 #[tokio::test]
-async fn left_unnest_batches_dense_unions_and_keeps_fallible_mixed_ordering_on_apply() {
+async fn left_unnest_batches_dense_unions_and_refuses_mixed_ordering_at_bind_time() {
     use arrow_array::RecordBatch;
     use arrow_schema::Schema as ArrowSchema;
     use rtdb_columnar::{FundedBatch, build_array, to_field};
@@ -1042,7 +1042,7 @@ async fn left_unnest_batches_dense_unions_and_keeps_fallible_mixed_ordering_on_a
 
     let ordinal = typed(42, "n", int());
     let context = context();
-    let left_unnest = |element: &Field, parents: &[Value], predicates: Vec<Expr>| {
+    let left_unnest = |element: &Field, parents: &[Value], predicates: Vec<Expr>| -> rtdb_value::error::Result<Arc<Relation>> {
         let list_type = LogicalType::from_legs([LogicalType::list(element.data_type.clone()), bool_type()]);
         let list = typed(40, "items", list_type);
         let schema = Arc::new(ArrowSchema::new(vec![to_field("items", &list.data_type).unwrap()]));
@@ -1057,10 +1057,10 @@ async fn left_unnest_batches_dense_unions_and_keeps_fallible_mixed_ordering_on_a
         let table = Arc::new(Relation::new(Schema::new(vec![element.clone()]).unwrap(),
             RelationNode::ColumnTable { expr: parameter(0, &list), element: element.clone() }).unwrap());
         let table = Arc::new(table.with_ordinality(ordinal.clone(), rtdb_plan::OrdinalityScope::Page).unwrap());
-        let dependent = predicates.into_iter().fold(table, select);
+        let dependent = predicates.into_iter().try_fold(table, |input, predicate| input.filter(predicate).map(Arc::new))?;
         let relation = apply(&input, dependent, vec![(0, list.expression())], ApplyKind::Left, None);
         let output = [element.id, ordinal.id].map(|id| relation.schema().get(id).unwrap().clone());
-        keep(relation, &output)
+        Ok(keep(relation, &output))
     };
 
     let boundary = 1_i64 << 53;
@@ -1073,7 +1073,7 @@ async fn left_unnest_batches_dense_unions_and_keeps_fallible_mixed_ordering_on_a
     ];
     let exact = Expr::binary(BinaryOp::Gt, integers.expression(), literal(boundary));
     let later_ordinal = Expr::binary(BinaryOp::Gt, ordinal.expression(), literal(1));
-    let (correlated, rewritten) = both_ways(&left_unnest(&integers, &numeric_parents, vec![exact, later_ordinal.clone()]));
+    let (correlated, rewritten) = both_ways(&left_unnest(&integers, &numeric_parents, vec![exact, later_ordinal.clone()]).unwrap());
     assert_eq!(count_nodes(rewritten.relation(), &|node| matches!(node, RelationNode::Apply { kind: ApplyKind::LeftUnnest, .. })), 1);
     let expected = ["[I64(9007199254740993), I64(4)]", "[Null, Null]"];
     assert_eq!(run_in_order(&correlated).await.unwrap(), expected);
@@ -1087,7 +1087,7 @@ async fn left_unnest_batches_dense_unions_and_keeps_fallible_mixed_ordering_on_a
         Value::list(vec![Value::Bool(false)]),
     ];
     let total = Expr::binary(BinaryOp::Or, Expr::unary(UnaryOp::IsNull, element.expression()), equals(ordinal.expression(), literal(1)));
-    let (correlated, rewritten) = both_ways(&left_unnest(&element, &mixed_parents, vec![total]));
+    let (correlated, rewritten) = both_ways(&left_unnest(&element, &mixed_parents, vec![total]).unwrap());
     assert_eq!(count_nodes(rewritten.relation(), &|node| matches!(node, RelationNode::Apply { kind: ApplyKind::LeftUnnest, .. })), 1);
     let expected = ["[I32(-1), I64(1)]", "[Null, I64(3)]", "[Bool(false), I64(1)]"];
     assert_eq!(run_in_order(&correlated).await.unwrap(), expected);
@@ -1095,16 +1095,8 @@ async fn left_unnest_batches_dense_unions_and_keeps_fallible_mixed_ordering_on_a
 
     let fallible = Expr::binary(BinaryOp::Gt, element.expression(), literal(0));
     let positive_ordinal = Expr::binary(BinaryOp::Gt, ordinal.expression(), literal(0));
-    let fallible = left_unnest(&element, &mixed_parents, vec![fallible, positive_ordinal]);
-    let limited = Arc::new(Arc::clone(&fallible).limit(None, Some(literal(1))).unwrap());
-    let (correlated, rewritten) = both_ways(&limited);
-    assert_eq!(applies(rewritten.relation()), 1);
-    assert_eq!(run_in_order(&correlated).await.unwrap(), ["[I64(1), I64(2)]"]);
-    assert_eq!(run_in_order(&rewritten).await.unwrap(), ["[I64(1), I64(2)]"]);
-    let (correlated, rewritten) = both_ways(&fallible);
-    let error = Err("rtdb.lang/function-type-mismatch".to_owned());
-    assert_eq!(run_in_order(&correlated).await, error);
-    assert_eq!(run_in_order(&rewritten).await, error);
+    let error = left_unnest(&element, &mixed_parents, vec![fallible, positive_ordinal]).unwrap_err();
+    assert_eq!(error.code.name, "rtdb.lang/function-type-mismatch");
 }
 
 fn chain(count: usize) -> Arc<Relation> {

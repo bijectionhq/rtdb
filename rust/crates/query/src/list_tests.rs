@@ -59,9 +59,12 @@ fn direct_unnest_borrows_variable_and_fixed_child_ranges_with_their_original_cus
     };
     let list = Column::Selected(SelectedColumn::new(vec![vector(Arc::new(variable)), vector(Arc::new(fixed))],
         Arc::new(vec![(0, 1), (0, 2), (0, 3), (1, 1)])));
-    let (parent, _charge) = rtdb_columnar::pack_evaluated_column(&[10, 20, 30, 40].map(Value::I64), memory).unwrap();
+    let parent = Column::Arrow {
+        array: Arc::new(Int64Array::from(vec![10, 20, 30, 40])),
+        field: Arc::new(ArrowField::new("parent", DataType::Int64, false)),
+        logical: Some(LogicalType::Scalar(ScalarType::I64)),
+    };
     let input = ColumnBatch::settled(vec![parent, list], 4, memory.reserve(8192).unwrap()).unwrap();
-    drop(_charge);
     let output = rtdb_query_operators::unnest::expand_list(&input, 1, Some("n"), true, context).unwrap().unwrap();
     drop(input);
 
@@ -230,6 +233,7 @@ async fn filtered_unnest_borrows_sliced_dense_union_list_and_element_spans() {
         Some(vec![0, 0, 1, 0, 2, 0, 3, 0].into()), vec![
             Arc::new(lists), Arc::new(BooleanArray::from(vec![true])), Arc::new(NullArray::new(1)),
         ]).unwrap().slice(1, 7);
+    let items = Arc::clone(lists.child(3).as_any().downcast_ref::<ListArray>().unwrap().values());
     let list_field = Arc::new(ArrowField::new("xs", lists.data_type().clone(), false));
     let field = |id, name: &str, data_type| Field {
         id: ColumnId(id), name: name.into(), qualifier: None, qualified_only: false, unnamed: false, data_type,
