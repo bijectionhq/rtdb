@@ -150,8 +150,13 @@ impl Expr {
             _ => None,
         };
         let mut legs = source.legs().into_iter().filter(|leg| *leg != LogicalType::Null);
-        let (Some(scale), Some(LogicalType::Scalar(ScalarType::Decimal { precision, bit_width, .. })), None) =
-            (scale, legs.next(), legs.next()) else { return Ok(None) };
+        let (Some(LogicalType::Scalar(ScalarType::Decimal { precision, bit_width, .. })), None) =
+            (legs.next(), legs.next()) else { return Ok(None) };
+        if matches!(args, [_, Self::Literal(Value::Null)]) {
+            return Ok(None);
+        }
+        let scale = scale.ok_or_else(|| Anomaly::from_code(crate::errors::TYPE_ERROR,
+            "Decimal ROUND requires an integer literal scale"))?;
         let scale = i32::try_from(scale).map_err(|_| {
             Anomaly::from_code(rtdb_lang::errors::OVERFLOW_ERROR, "Decimal ROUND scale exceeds signed 32 bits")
         })?;

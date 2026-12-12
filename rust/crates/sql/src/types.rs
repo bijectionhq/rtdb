@@ -22,7 +22,7 @@ pub(crate) fn cast_target(data_type: &ast::DataType, timezone: Option<&str>) -> 
                     Ok(precision as i64)
                 })
                 .transpose()?;
-            rtdb_plan::CastTarget::decimal(precision, *scale)
+            rtdb_plan::CastTarget::decimal_with_rounding(precision, *scale, rtdb_lang::DecimalRounding::HalfEven)
         }
         D::Array(element) => Ok(rtdb_plan::CastTarget::List(Box::new(cast_target(element, timezone)?))),
         D::Time { precision, with_time_zone } => {
