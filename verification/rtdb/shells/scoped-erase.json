@@ -366,7 +366,7 @@
         "rust/crates/shard/src/multi/writer/scoped.rs"
       ],
       "require": {
-        "a scoped erase holds every owner of a cell its transaction guards, reads or claims, beside its family, anchors, writes and stages (SHARD-v2 §5.1 K5, R71)": "participants\\.extend\\(row_cells\\(&ready\\.transact,\\s*self\\.head\\(\\)\\)\\.into_iter\\(\\)\\.map\\(\\|cell\\|\\s*placement\\.owner\\(cell\\)\\.shard\\)\\);\\s*(?://[^\\n]*\\n\\s*)*guards\\.extend\\(self\\.scoped_read_owners\\(ready\\)\\.await\\);"
+        "a scoped erase names guard-only owners separately from owners that write or fold (X22, SHARD-v2 §5.1 K5, R71)": "participants\\.extend\\(row_cells\\(&ready\\.transact,\\s*self\\.head\\(\\)\\)\\.into_iter\\(\\)\\.map\\(\\|cell\\|\\s*placement\\.owner\\(cell\\)\\.shard\\)\\);\\s*(?://[^\\n]*\\n\\s*)*guards\\.extend\\(self\\.scoped_read_owners\\(ready\\)\\.await\\);"
       }
     },
     {

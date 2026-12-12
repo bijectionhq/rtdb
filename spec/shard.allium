@@ -2436,3 +2436,6 @@ entity PendingOwnerHistoryHold {
 -- Adopted frames authenticate the original coordinator through the giver.
 -- A Void always carries typed participant kinds.
 -- MOVED (cutover-scan-classifies-kind-absent, cutover-refuses-orphan-mark-debt): the scan preserves decision identity to check its position and owner before the legacy refusal.
+
+-- MOVED (xact-ledger, placed-row-keys, global-gate): the held coordinator and armed global still gate both grant paths before they take versions.
+-- MOVED (scoped-erase, owner-page-mark): coverage checks distinguish guard and write owners, and the park mutant removes the gate from the live take.

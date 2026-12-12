@@ -14160,8 +14160,8 @@ class ShellTests(unittest.TestCase):
             ("placed-row-keys", "home grants a coordinator no slot while it holds an open cross-shard transaction"),
             ("global-gate", "a cross-shard grant takes the same gate"),
         ):
-            held = "state.require_unheld(ask.shard)?;\n                if let Some(blocked)"
-            self.check_rejected_replacements(shell, law, held, ("if let Some(blocked)",))
+            held = "state.require_unheld(ask.shard)?;\n                let blocked ="
+            self.check_rejected_replacements(shell, law, held, ("let blocked =",))
             self.check_rejected_replacements(shell, law,
                 "state.armed.gates(shard) || (shard != ask.shard && state.intake_closed(shard))",
                 ("state.armed.gates(ask.shard) || (shard != ask.shard && state.intake_closed(shard))",))
@@ -30487,7 +30487,8 @@ class ShellTests(unittest.TestCase):
             ("park writes the covering Control Mark only after successful merge and only after Prepare",
              "self.home.write_park_mark().await?;", ("",)),
             ("an in-flight park Mark closes grant admission",
-             "state.park_mark.admit_grant()?;", ("",)),
+             "state.park_mark.admit_grant()?;\n        if state.meta.shard_placement().has_fence_intent(seat.shard, seat.epoch) {",
+             ("if state.meta.shard_placement().has_fence_intent(seat.shard, seat.epoch) {",)),
             ("a durable park Mark is the last entry in the Control stream",
              "state.park_mark = ParkMark::Sealed;", ("state.park_mark = ParkMark::Open;",)),
             ("park checks both unsettled grants and owed copies",
