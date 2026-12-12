@@ -8,17 +8,19 @@
         "R60 P1 §4: the child's catalog composes home's image with every P* owner's root at its share, by owned-cells masks": "let\\s*listed:\\s*Vec<\\(\\&BoundedCatalog,\\s*CellMask\\)>\\s*=\\s*owners\\.iter\\(\\)\\s*\\.map\\(\\|owner\\|\\s*\\(owner\\.head\\.catalog\\(\\)\\.as_ref\\(\\),\\s*owner\\.share\\.clone\\(\\)\\)\\)\\s*\\.collect\\(\\);\\s*parent\\.compose_birth\\(child,\\s*child_birth_version\\(at\\),\\s*\\&listed\\)\\.await",
         "R60 P1 §4: an owner's share is the cells it owns at u = w, the current placement's version": "birth_listings_at\\(home,\\s*roots,\\s*placement,\\s*c,\\s*Version\\(placement\\.version\\(\\)\\)\\)\\.await[\\s\\S]*?let\\s*share\\s*=\\s*CellMask::of\\(placement\\.cells_of_at\\(shard,\\s*u\\.0\\)\\?\\);",
         "R60 P1 §4: P* names every owner other than home that holds a cell at u": "for\\s*shard\\s*in\\s*placement\\.shards\\(\\)\\.filter\\(\\|\\&shard\\|\\s*shard\\s*!=\\s*ShardId::HOME\\)\\s*\\{\\s*let\\s*share\\s*=\\s*CellMask::of\\(placement\\.cells_of_at\\(shard,\\s*u\\.0\\)\\?\\);\\s*if\\s*share\\.is_empty\\(\\)\\s*\\{\\s*continue;",
-        "R60 P1 §4: every P* owner lists a root at or above its fork frontier, or the fork is refused": "let\\s*needed\\s*=\\s*fork_frontier_at\\(placement,\\s*shard,\\s*c,\\s*u\\);\\s*let\\s*root\\s*=\\s*roots\\.iter\\(\\)\\.filter\\(\\|root\\|\\s*root\\.shard\\s*==\\s*shard\\s*\\&\\&\\s*root\\.frontier\\s*>=\\s*needed\\)[\\s\\S]*?\\.ok_or_else\\(\\|\\|\\s*Anomaly::from_code\\(crate::errors::FORK_UNFLUSHED,",
+        "R60 P1 §4: every P* owner lists a root at or above its fork frontier, or the fork is refused": "let\\s*needed\\s*=\\s*fork_frontier_at\\(placement,\\s*shard,\\s*c,\\s*u\\);\\s*let\\s*root\\s*=\\s*roots\\.listings\\(\\)\\.filter\\(\\|root\\|\\s*root\\.root\\(\\)\\.shard\\s*==\\s*shard\\s*&&\\s*root\\.root\\(\\)\\.frontier\\s*>=\\s*needed\\)[\\s\\S]*?\\.ok_or_else\\(\\|\\|\\s*Anomaly::from_code\\(crate::errors::FORK_UNFLUSHED,",
         "R60 §8 and HP-5: a never-placed root with no anchors forks byte for byte": "if\\s*owners\\.is_empty\\(\\)\\s*\\&\\&\\s*parent\\.places\\(\\)\\.is_none\\(\\)\\s*\\&\\&\\s*parent\\.shard_roots\\(\\)\\.is_empty\\(\\)\\s*\\&\\&\\s*parent\\.anchor_table\\(\\)\\.is_empty\\(\\)\\s*\\{\\s*return\\s*Ok\\(ComposedBirth\\s*\\{\\s*catalog:\\s*parent\\.clone\\(\\),\\s*cap_floor:\\s*Version\\(0\\)\\s*\\}\\);"
-      }
+      },
+      "note": "Rebound for R104 RC-K11 G1 (scale limits rev 3 §7.1) on the SHARD-v2 lifecycle."
     },
     {
       "paths": [
         "rust/crates/shard/src/multi/sharded.rs"
       ],
       "require": {
-        "R60 P1 §4: an awake fork composes home's head with every P* owner's listed root at one u = w": "let\\s*listings\\s*=\\s*birth_listings\\(\\&home_head,\\s*\\&self\\.roots\\(\\),\\s*\\&placement,\\s*position\\)\\.await\\?;\\s*let\\s*composed\\s*=\\s*child_catalog\\(home_head\\.catalog\\(\\),\\s*\\&listings,\\s*rtdb_fold_persisted::catalog::database_id\\(child\\),\\s*at\\)\\.await\\?;"
-      }
+        "R60 P1 §4: an awake fork composes home's head with every P* owner's listed root at one u = w": "let\\s*listings\\s*=\\s*birth_listings\\(\\&home_head,\\s*\\&registered,\\s*\\&placement,\\s*position\\)\\.await\\?;\\s*let\\s*composed\\s*=\\s*child_catalog\\(home_head\\.catalog\\(\\),\\s*\\&listings,\\s*rtdb_fold_persisted::catalog::database_id\\(child\\),\\s*at\\)\\.await\\?;"
+      },
+      "note": "Rebound for R104 RC-K11 G1 (scale limits rev 3 §7.1) on the SHARD-v2 lifecycle."
     }
   ]
 }

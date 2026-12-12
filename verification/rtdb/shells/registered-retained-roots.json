@@ -16,8 +16,9 @@
       "require": {
         "the capability requires an exact root in the K11 register or a fork edge": "let target = \\(through\\.0, digest\\);[\\s\\S]*?register\\.walked\\(\\)\\.any\\(\\|root\\| \\*root == target\\)[\\s\\S]*?edge\\.pinned\\(\\)\\.any\\(\\|root\\| \\*root == target\\)[\\s\\S]*?return Ok\\(Self \\{ database, through, digest \\}\\)",
         "cold selection takes a published identity from the inventory": "read_root_register\\(database\\)\\.await\\?;\\s*Ok\\(register\\.and_then\\(\\|register\\| register\\.root_published\\(\\)\\.max\\(\\)\\)",
-        "an image must match the admitted physical position and catalog digest": "root\\.through == self\\.through\\s*&& \\(root\\.root_publish\\.through\\.0, root\\.root_publish\\.root\\) == self\\.identity\\(\\)"
-      }
+        "an image must match the admitted physical position and catalog digest": "\\(root\\.root_publish\\.through\\.0, root\\.root_publish\\.root\\) == self\\.identity\\(\\)\\s*&& \\(root\\.through == self\\.through \\|\\| root\\.through\\.0\\.checked_sub\\(1\\) == Some\\(self\\.through\\.0\\)\\)"
+      },
+      "note": "Rebound for R104 RC-K11 G1 (scale limits rev 3 §7.1) on the SHARD-v2 lifecycle."
     },
     {
       "paths": [

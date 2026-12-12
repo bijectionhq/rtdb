@@ -1788,3 +1788,32 @@ entity MixedGlobalOwnerGrant {
         granted_above_decision implies decision_applied
     }
 }
+
+-- R104 RC-K11 G1 (scale limits rev 3, §7.1) and SHARD-v2 §1 and R60 §2, §4, P1.
+-- Home registers each root of roots before it appends the publication that names the root.
+-- The root of roots binds each listed owner's physical catalog by its exact address and digest.
+-- A fork, kept fork, restore or loss successor uses a registered Home root and only the owner catalogs authenticated by its listings.
+-- A fork edge preserves the chosen Home root for the child.
+-- A placed Home catalog's physical address is the beacon, and its keeper checkpoint covers the immediately following publication.
+-- An owner trim registers its checkpoint before it drops history.
+-- D′ begins replay from the authenticated lost Home checkpoint's owner listing whenever the listing covers the owner's retained prefix.
+-- If that listing falls short, D′ takes a covering listing from the registered Home inventory for the same owner database or refuses BasisRetired.
+-- A root object appearing in storage does not grant eligibility.
+-- A transient replay carries forward the owner state it built from an admitted source and does not reopen a replacement root by address.
+
+entity PlacedPredecessorAdmission {
+    installed: Boolean
+    home_registered: Boolean
+    owner_listing_authenticated: Boolean
+    survivor: Boolean
+    frontier: Integer
+    retained_floor: Integer
+
+    invariant RegisteredPlacedOwner {
+        installed implies (home_registered and owner_listing_authenticated)
+    }
+
+    invariant SurvivorPrefixCovered {
+        (installed and survivor) implies frontier >= retained_floor
+    }
+}

@@ -158,7 +158,15 @@ pub struct ComposedSuccessor {
 pub struct SuccessorSources {
     pub cut: rtdb_value::coord::TimedCut,
     pub certificate: Option<Box<rtdb_history::certificate::Certificate>>,
-    pub roots: Vec<(Uuid, rtdb_fold_persisted::catalog::ShardRoot)>,
+    pub owners: Vec<SuccessorOwner>,
+}
+
+/// An owner catalog already opened through the successor's registered source and replayed to the cut.
+#[derive(Clone, Debug)]
+pub struct SuccessorOwner {
+    pub database: Uuid,
+    pub root: rtdb_fold_persisted::catalog::ShardRoot,
+    pub head: HeadState,
 }
 
 /// What a writer's pipeline asks of the shard runtime. The runtime's state lives in the writer core

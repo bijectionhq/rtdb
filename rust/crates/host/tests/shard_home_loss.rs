@@ -77,7 +77,7 @@ async fn a_lost_home_of_two_shards_is_succeeded_by_one_composed_at_its_cut() {
     // checkpoint's log position, nor from home's checkpoint alone.
     let sources = sources.expect("a placed lost home's successor answers its deadline sources");
     let cut = sources.cut.basis.version();
-    assert!(sources.roots.iter().any(|(_, root)| root.shard == ShardId(1) && root.frontier >= cut),
+    assert!(sources.owners.iter().any(|owner| owner.root.shard == ShardId(1) && owner.root.frontier >= cut),
         "the surviving shard's root at C is a listing of D′'s deadline state");
     let ColdRoot::Fork(fork) = cold.decode().unwrap() else { panic!("D′ is born on a fork root") };
     assert_eq!(fork.parent, DATABASE);
@@ -162,7 +162,7 @@ async fn a_place_split_across_home_and_a_survivor_names_both_as_custodians_at_d_
     let sources = sources.expect("a placed lost home's successor answers its deadline sources");
 
     let home = reader.applied_head().await.expect("the reader holds the lost checkpoint's head");
-    let birth = rtdb_shard::BirthDeadlineSources::of_successor(home, DATABASE, sources.cut, &sources.roots).await.unwrap()
+    let birth = rtdb_shard::BirthDeadlineSources::of_successor(home, DATABASE, sources.cut, &sources.owners).await.unwrap()
         .expect("two shards held cells at C");
     let split = rtdb_value::id::Place::At([0x50, 0, 0, 0]);
     assert_eq!(birth.deadlines.reaction_holders(split), [ShardId::HOME, ShardId(1)].into(), "a place two shards held names both custodians");
@@ -189,6 +189,6 @@ async fn a_giver_merged_above_the_cut_is_listed_from_its_retired_database_at_d_p
     let (_, _, sources) = reader.fork_lost(&log, &durable, SUCCESSOR, Timestamp(300)).await.expect("a lost home with a giver merged above C is succeeded");
     let sources = sources.expect("a placed lost home's successor answers its deadline sources");
     let cut = sources.cut.basis.version();
-    assert!(sources.roots.iter().any(|(database, root)| *database == giver && root.shard == ShardId(1) && root.frontier >= cut),
-        "the merged giver's root at C lies in its retired database {giver}: {:?}", sources.roots);
+    assert!(sources.owners.iter().any(|owner| owner.database == giver && owner.root.shard == ShardId(1) && owner.root.frontier >= cut),
+        "the merged giver's root at C lies in its retired database {giver}: {:?}", sources.owners);
 }

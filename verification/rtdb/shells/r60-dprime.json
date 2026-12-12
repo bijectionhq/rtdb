@@ -117,11 +117,12 @@
       ],
       "require": {
         "a giver merged above C is a survivor on its retired database, given an H2 transient seat (SHARD-v2 R60 P1 §4, §7.1 H2)": "let\\s*merged_above\\s*=\\s*placement\\.merged_streams\\(\\)\\s*\\.filter\\(\\|\\(database,\\s*merged\\)\\|\\s*merged\\.held_at\\(cut\\.0\\)\\s*\\&\\&\\s*!own\\.values\\(\\)\\.any\\(\\|current\\|\\s*current\\s*==\\s*database\\)\\)[\\s\\S]*?let\\s*survivors\\s*=\\s*current\\.chain\\(merged_above\\)\\.collect\\(\\);",
-        "D′ lists each owner at C from the root of the database that held its stream at C, at or above C (SHARD-v2 R60 P1 §4)": "let\\s*database\\s*=\\s*placement\\.database_at\\(shard,\\s*cut\\.0\\);\\s*let\\s*root\\s*=\\s*roots\\.iter\\(\\)\\s*\\.filter\\(\\|\\(at,\\s*root\\)\\|\\s*Some\\(\\*at\\)\\s*==\\s*database\\s*\\&\\&\\s*root\\.shard\\s*==\\s*shard\\s*\\&\\&\\s*root\\.frontier\\s*>=\\s*cut\\)",
+        "D′ lists each owner at C from the root of the database that held its stream at C, at or above C (SHARD-v2 R60 P1 §4)": "let\\s*database\\s*=\\s*placement\\.database_at\\(shard,\\s*cut\\.0\\);\\s*let\\s*owner\\s*=\\s*roots\\.iter\\(\\)\\s*\\.filter\\(\\|owner\\|\\s*Some\\(owner\\.database\\)\\s*==\\s*database\\s*&&\\s*owner\\.root\\.shard\\s*==\\s*shard\\s*&&\\s*owner\\.root\\.frontier\\s*>=\\s*cut\\)",
         "D′ refuses a cut below a pre-K2 replace carry before it composes anything, then composes at u = C (SHARD-v2 R60 P1 K-c, §4)": "require_versioned_listings\\(\\&home\\.meta,\\s*\\&metas,\\s*placement,\\s*cut\\)\\?;\\s*let\\s*composed\\s*=\\s*crate::child_catalog\\(home\\.catalog\\(\\),\\s*listings,\\s*rtdb_fold_persisted::catalog::database_id\\(child\\),\\s*point\\.at\\)\\.await\\?;\\s*crate::birth_head_at\\(home,\\s*listings,\\s*composed,\\s*placement,\\s*locator,\\s*point,\\s*child,\\s*limits,\\s*cut\\)",
         "every listing, home's included, is checked against every Place that handed it cells (SHARD-v2 R60 P1 K-c)": "home\\.require_versioned_carries\\(cut,\\s*carry_places\\(placement,\\s*ShardId::HOME\\)\\)\\?;\\s*for\\s*\\(shard,\\s*meta\\)\\s*in\\s*listings\\s*\\{\\s*meta\\.require_versioned_carries\\(cut,\\s*carry_places\\(placement,\\s*\\*shard\\)\\)\\?;",
         "D′ projects the physical checkpoint into the child's first version only (SHARD-v2 R60 RV2)": "let above = ceiling\\.unwrap_or_default\\(\\)\\.max\\(inherited\\)\\.max\\(self\\.cut\\)\\s*\\.max\\(crate::multi::fork::child_birth_version\\(checkpoint\\)\\)"
-      }
+      },
+      "note": "Rebound for R104 RC-K11 G1 (scale limits rev 3 §7.1) on the SHARD-v2 lifecycle."
     },
     {
       "paths": [
@@ -136,8 +137,9 @@
         "rust/crates/tx/src/replay.rs"
       ],
       "require": {
-        "D′'s replay fixes its stream at F′ from its birth succession before any frame folds (SHARD-v2 R60 RV2, A6)": "let\\s+succession\\s+=\\s+head\\.meta\\.birth_succession\\(\\);\\s+let\\s+mut\\s+state\\s+=\\s+Self::over\\(head,[^;]*;(?:\\s*//[^\\n]*)*\\s*let\\s+first_lsn\\s+=\\s+next\\(Lsn\\(fork\\.at\\)\\)\\?;\\s+if\\s+let\\s+Some\\(first\\)\\s+=\\s+succession\\.or_else\\(\\|\\|\\s+state\\.transactions\\.head\\(\\)\\.meta\\.fork_line_start\\(rtdb_value::coord::Lsn\\(first_lsn\\.0\\)\\)\\)\\s+\\{\\s+state\\.stream\\s+=\\s+FrameCoordinates::aligned_at\\(first_lsn,\\s+first\\)\\?;\\s+state\\.stream_fixed\\s+=\\s+true;\\s+\\}"
-      }
+        "D′'s replay fixes its stream at F′ from its birth succession before any frame folds (SHARD-v2 R60 RV2, A6)": "let\\s+succession\\s+=\\s+head\\.meta\\.birth_succession\\(\\);\\s+let\\s+first_lsn\\s+=\\s+next\\(birth\\.image\\(\\)\\.through\\)\\?;\\s*let\\s+mut\\s+state\\s+=\\s+Self::over\\(head, catalogs, receipt_retention, first_lsn, None\\)\\.await\\?;(?:\\s*//[^\\n]*)*\\s+if\\s+let\\s+Some\\(first\\)\\s+=\\s+succession\\.or_else\\(\\|\\|\\s+state\\.transactions\\.head\\(\\)\\.meta\\.fork_line_start\\(rtdb_value::coord::Lsn\\(first_lsn\\.0\\)\\)\\)\\s+\\{\\s+state\\.stream\\s+=\\s+FrameCoordinates::aligned_at\\(first_lsn,\\s+first\\)\\?;\\s+state\\.stream_fixed\\s+=\\s+true;\\s+\\}"
+      },
+      "note": "Rebound for R104 RC-K11 G1 (scale limits rev 3 §7.1) on the SHARD-v2 lifecycle."
     },
     {
       "paths": [
@@ -164,8 +166,9 @@
         "every survivor's database is taken over, fencing its orphaned writer, before any frame of it is read (SHARD-v2 R60 §2 H2)": "for\\s+survivor\\s+in\\s+&bound\\.survivors\\s+\\{\\s+match\\s+databases\\.take_over\\(survivor\\.database\\)\\.await\\s+\\{[\\s\\S]*?for\\s+seat\\s+in\\s+&mut\\s+seats\\s+\\{[\\s\\S]*?seat\\.coordinated\\s+=\\s+own_tail\\(",
         "a survivor's transient seat flushes to a root at or above C, replaying only its frames through C by fold version (SHARD-v2 R60 H2, R87 X0)": "let through = frames_through_cut\\(&self\\.coordinated, base\\.frontier, cut\\)\\?;[\\s\\S]*?writer\\.close_through\\(cut\\);[\\s\\S]*?if root\\.shard != shard \\|\\| root\\.frontier < cut \\{[\\s\\S]*?\\.filter\\(\\|frame\\| frame\\.version > rooted && fold_version\\(frame\\) <= cut\\)",
         "a transient seat settles only committed decisions naming it with an unrooted and uncopied share at or below C (SHARD-v2 R60 H2, X6, R87 X0)": "Record::Shard\\(ShardRecord::Xact \\{ v, coordinator, outcome: XactOutcome::Commit, writes, \\.\\. \\}\\)[\\s\\S]*?if \\*coordinator == participant \\|\\| v <= rooted \\|\\| v > cut \\|\\| copied\\.contains\\(&v\\) \\{[\\s\\S]*?writes\\.iter\\(\\)\\.find\\(\\|share\\| share\\.shard == participant && !share\\.payload\\.is_empty\\(\\)\\)",
-        "F′ lies above the lost head's version ceiling and every version a surviving stream holds (SHARD-v2 R60 RV2)": "highest\\s+=\\s+highest\\.max\\(seat\\.coordinated\\.iter\\(\\)\\.map\\(\\|frame\\|\\s+frame\\.version\\)\\.filter\\(\\|version\\| \\*version > rooted\\)\\.max\\(\\)[\\s\\S]*?let\\s+ceiling\\s+=\\s+lost\\.log\\.version_ceiling\\(\\)\\.await[^;]*;\\s+let\\s+first\\s+=\\s+plan\\.first_version\\(ceiling,\\s+highest,\\s+root_at\\)\\?;"
-      }
+        "F′ lies above the lost head's version ceiling and every version a surviving stream holds (SHARD-v2 R60 RV2)": "highest\\s+=\\s+highest\\.max\\(seat\\.coordinated\\.iter\\(\\)\\.map\\(\\|frame\\|\\s+frame\\.version\\)\\.filter\\(\\|version\\| \\*version > rooted\\)\\.max\\(\\)[\\s\\S]*?let\\s+ceiling\\s+=\\s+lost\\.log\\.version_ceiling\\(\\)\\.await[^;]*;\\s+let\\s+first\\s+=\\s+plan\\.first_version\\(ceiling,\\s+highest,\\s+RootLsn\\(lost\\.durable\\.through\\.0\\)\\)\\?;"
+      },
+      "note": "Rebound for R104 RC-K11 G1 (scale limits rev 3 §7.1) on the SHARD-v2 lifecycle."
     },
     {
       "paths": [
@@ -181,8 +184,9 @@
         "rust/crates/cell/src/lifecycle/seats/fork.rs"
       ],
       "require": {
-        "D′'s deadline state is composed at u = C from every owner's root its composition flushed, never from home's checkpoint alone nor at fork.at (SHARD-v2 R60 P1 §4, seam D)": "ForkCut::DeclaredLoss\\s*\\{\\s*lost\\s*\\}\\s*=>\\s*\\{[\\s\\S]*?let\\s+sources\\s+=\\s+successor\\.ok_or_else\\([\\s\\S]*?rtdb_shard::BirthDeadlineSources::of_successor\\(home,\\s+lost,\\s+sources\\.cut,\\s+&sources\\.roots\\)\\.await"
-      }
+        "D′'s deadline state is composed at u = C from every owner's root its composition flushed, never from home's checkpoint alone nor at fork.at (SHARD-v2 R60 P1 §4, seam D)": "ForkCut::DeclaredLoss\\s*\\{\\s*lost\\s*\\}\\s*=>\\s*\\{[\\s\\S]*?let\\s+sources\\s+=\\s+successor\\.ok_or_else\\([\\s\\S]*?rtdb_shard::BirthDeadlineSources::of_successor\\(home,\\s+lost,\\s+sources\\.cut,\\s+&sources\\.owners\\)\\.await"
+      },
+      "note": "Rebound for R104 RC-K11 G1 (scale limits rev 3 §7.1) on the SHARD-v2 lifecycle."
     },
     {
       "paths": [
@@ -206,10 +210,11 @@
       ],
       "require": {
         "X6 reads home's stream and every survivor's from the first retained position, below the checkpoint and the root as above (SHARD-v2 R60 §2 H2, X6, X9)": "let\\s+\\(home_through, prefix\\)\\s+=\\s+databases\\.retained_home\\(\\)\\.await\\?;\\s+let\\s+retained\\s+=\\s+prefix\\.iter\\(\\)\\.filter\\(\\|\\(_, frame\\)\\| frame\\.coordinates\\.stream == FrameStream::Home\\)[\\s\\S]*?seat\\.coordinated\\s+=\\s+own_tail\\(seat\\.log\\.as_ref\\(\\),\\s+seat\\.survivor\\.shard,\\s+Version\\(0\\),\\s+Version\\(u64::MAX\\)\\)\\.await\\?;[\\s\\S]*?seat\\.coordinated\\.iter\\(\\)\\.cloned\\(\\)\\)\\.chain\\(retained\\.iter\\(\\)\\.cloned\\(\\)\\)",
-        "a survivor's root frontier covers copies and its retained stream supplies evidence for the rest (SHARD-v2 R60 H2, X5, X6, R87 X0)": "let rooted = seat\\.base\\.as_ref\\(\\)\\.map_or\\(Version\\(0\\), \\|root\\| root\\.frontier\\);\\s*let owed = owed_copies\\(shard, rooted, bound\\.cut, &seat\\.coordinated, &coordinators\\);[\\s\\S]*?let copied: BTreeSet<Version> = own_stream\\.iter\\(\\)\\.filter_map\\(\\|frame\\| match &frame\\.record \\{\\s*Record::Shard\\(ShardRecord::Copy \\{ v, \\.\\. \\}\\) => Some\\(Version\\(\\*v\\)\\),\\s*_ => None,",
+        "a survivor's root frontier covers copies and its retained stream supplies evidence for the rest (SHARD-v2 R60 H2, X5, X6, R87 X0)": "let rooted = seat\\.base\\.as_ref\\(\\)\\.map_or\\(Version\\(0\\), \\|root\\| root\\.root\\(\\)\\.frontier\\);\\s*let owed = owed_copies\\(shard, rooted, bound\\.cut, &seat\\.coordinated, &coordinators\\);[\\s\\S]*?let copied: BTreeSet<Version> = own_stream\\.iter\\(\\)\\.filter_map\\(\\|frame\\| match &frame\\.record \\{\\s*Record::Shard\\(ShardRecord::Copy \\{ v, \\.\\. \\}\\) => Some\\(Version\\(\\*v\\)\\),\\s*_ => None,",
         "a survivor's transient replay folds home's retained global records through C, never a shard record the checkpoint's map holds (SHARD-v2 R60 §2 H2)": "frame\\.version\\s+<=\\s+cut\\s+&&\\s+!matches!\\(frame\\.record,\\s+Record::Shard\\(_\\)\\)\\s+&&\\s+crate::multi::home::ships_to_shards\\(",
         "a survivor's replay folds those records above its base root, through C (SHARD-v2 R60 §2 H2)": "let\\s+above:\\s+Vec<GlobalRecord>\\s+=\\s+globals\\.iter\\(\\)\\.filter\\(\\|global\\|\\s+global\\.version\\s+>\\s+base\\.frontier\\)\\.cloned\\(\\)\\.collect\\(\\);\\s+writer\\.replay_stream_bounded\\(&through,\\s+above,\\s+cut,\\s+Some\\(cut\\)\\)\\.await\\?;"
-      }
+      },
+      "note": "Rebound for R104 RC-K11 G1 (scale limits rev 3 §7.1) on the SHARD-v2 lifecycle."
     },
     {
       "paths": [

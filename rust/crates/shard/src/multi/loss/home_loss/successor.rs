@@ -10,8 +10,7 @@
 //!    appended lands after this, so the stream read back is final, and no acknowledgement of it is made after the fence. An owner
 //!    whose database already ended was lost too, and lowers `C` to the frontier of the root home lists for it. Then each survivor
 //!    holding cells at `C`:
-//!    - starts from its newest root: the one home's checkpoint lists, or the newer one its own trim wrote, below which its own log
-//!      may have been dropped;
+//!    - starts from the newest owner root listed by the lost Home's registered checkpoint or its newest registered publication;
 //!    - receives a copy of each retained committed decision at or below `C` whose nonempty share is neither in its base root nor
 //!      in its retained stream (X6);
 //!    - replays its own frames through `C` by fold version (CUT-T) under the map of home's checkpoint, which every `Place` at or
@@ -36,12 +35,14 @@ use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroU32, sync::Arc};
 
 use logkeeper_contract::Lsn;
 use rtdb_fold_persisted::{catalog::ShardRoot, head::HeadState, history::{DbHead, ShardPlacement}, meta::HeadLimits};
+use rtdb_fold_persisted::placed_roots::retained::RegisteredRetainedRoot;
+use crate::multi::registered_roots::{RegisteredHomeRoot, RegisteredOwnerRoot};
 use rtdb_format::log_record::{Record, shard::{CopyKind, Share, ShardId, ShardRecord, XactOutcome}};
 use rtdb_history::frame_header::{FrameCoordinates, FrameStream};
 use rtdb_tx::transact::TransactState;
 use rtdb_typed::fence::FenceRegister;
 use rtdb_value::{coord::{Lsn as RootLsn, TimedCut, Version, WriterEpoch}, error::{Anomaly, Result}, timestamp::Timestamp};
-use rtdb_writer::{WriterCore, plane::{ComposedSuccessor, LostHome}};
+use rtdb_writer::{WriterCore, plane::{ComposedSuccessor, LostHome, SuccessorOwner}};
 use uuid::Uuid;
 
 use crate::{
@@ -106,7 +107,7 @@ pub(crate) async fn compose(core: &mut WriterCore, lost: LostHome) -> Result<Opt
         return Err(Anomaly::from_code(rtdb_writer::errors::RESTORE_AWAKE,
             "A declared-loss successor continues a home that runs nowhere; this writer runs the database's shards"));
     }
-    let home = core.state().transactions.head().clone();
+    let opening = core.state().transactions.head().clone();
     let lost_database = lost.log.database();
     let store = Arc::clone(core.unit_store());
     let databases = Arc::new(LogShardDatabases::over_reader(core, lost.log.clone())?);
@@ -118,12 +119,23 @@ pub(crate) async fn compose(core: &mut WriterCore, lost: LostHome) -> Result<Opt
             version: frame.version(*lsn)?, lsn: *lsn, record: frame.record.clone(), sections: frame.sections.clone(),
         })).collect::<Result<Vec<_>>>()?;
     let tail: Vec<CommittedFrame> = retained.iter().filter(|frame| frame.version > lost.frontier).cloned().collect();
-    let past = PlacementPast::fold(home.meta.shard_placement(), &tail)?;
+    let past = PlacementPast::fold(opening.meta.shard_placement(), &tail)?;
     if !past.placed() {
         return Ok(None);
     }
+    let registered = RegisteredRetainedRoot::require(store.as_ref(), lost_database, Lsn(lost.at), lost.root).await?;
+    let checkpoint = RegisteredHomeRoot::open(opening.catalog(), registered).await?;
+    let home = checkpoint.head(&opening)?;
+    let newest = match RegisteredRetainedRoot::newest_published(store.as_ref(), lost_database).await? {
+        Some(root) if root.identity() != registered.identity() => {
+            let (at, digest) = root.identity();
+            rtdb_unit_store::crypt::lineage::root_edge(store.as_ref(), lost_database, lost.child, at, digest).await?;
+            Some(RegisteredHomeRoot::open(home.catalog(), root).await?)
+        }
+        _ => None,
+    };
     let checkpoint_map = home.meta.shard_placement().clone();
-    let listed: Vec<ShardRoot> = home.catalog().shard_roots().to_vec();
+    let listed: Vec<ShardRoot> = checkpoint.catalog().shard_roots().to_vec();
     // 2, 3. The survivors at the bound, each fenced before anything of it is read (H2). An owner whose database ended was lost
     //    with home: its listed root's frontier bounds the cut.
     let mut lost_owners: BTreeMap<ShardId, Version> = BTreeMap::new();
@@ -145,7 +157,8 @@ pub(crate) async fn compose(core: &mut WriterCore, lost: LostHome) -> Result<Opt
     //    The stream is read from its first retained position: the frames above its base root replay, and every one, below the root
     //    too, may be a decision it coordinated that a participant's copy is still owed (X9 keeps it).
     for seat in &mut seats {
-        seat.base = base_root(store.as_ref(), &checkpoint_map, &listed, &seat.survivor, home.catalog().database_id()).await?;
+        let retained_floor = databases.retained_floor(seat.survivor.database).await?;
+        seat.base = base_root(&checkpoint, newest.as_ref(), &seat.survivor, retained_floor)?;
         seat.coordinated = own_tail(seat.log.as_ref(), seat.survivor.shard, Version(0), Version(u64::MAX)).await?;
     }
     // X6: each coordinator's retained stream whole, home's included, below its checkpoint as above it.
@@ -154,7 +167,7 @@ pub(crate) async fn compose(core: &mut WriterCore, lost: LostHome) -> Result<Opt
     let home_epoch = WriterEpoch(lost.log.head().await.map_err(rtdb_log::log_anomaly)?.version.0);
     let factory = core.seated_factory();
     let buffers = core.buffers();
-    let mut roots: Vec<(Uuid, ShardRoot)> = Vec::new();
+    let mut roots: Vec<SuccessorOwner> = Vec::new();
     let mut heads: Vec<(ShardId, HeadState)> = vec![(ShardId::HOME, home.clone())];
     let root_at = RootLsn(lost.at);
     let mut highest = lost.frontier;
@@ -162,7 +175,7 @@ pub(crate) async fn compose(core: &mut WriterCore, lost: LostHome) -> Result<Opt
     for seat in &mut seats {
         let shard = seat.survivor.shard;
         // The base root holds every copy at or below its frontier (X5).
-        let rooted = seat.base.as_ref().map_or(Version(0), |root| root.frontier);
+        let rooted = seat.base.as_ref().map_or(Version(0), |root| root.root().frontier);
         let owed = owed_copies(shard, rooted, bound.cut, &seat.coordinated, &coordinators);
         let epoch = checkpoint_map.epoch(shard).or(seat.survivor.epoch).unwrap_or(0);
         let last = seat.coordinated.last().map(|frame| frame.version);
@@ -172,21 +185,22 @@ pub(crate) async fn compose(core: &mut WriterCore, lost: LostHome) -> Result<Opt
         if !bound.placed.contains_key(&shard) {
             // No row listing at C. The survivor's head root can still hold fence evidence (R84 RC7).
             if let Some(base) = &seat.base {
-                let head = home.shard_root_head(base).await?;
+                let head = base.head(&home).await?;
                 surviving_fences.push(head.meta.fence_floors().clone());
             }
             continue;
         }
-        let base = seat.base.clone().ok_or_else(|| unflushed(shard))?;
-        let root = seat.flush_to(&factory, &home, &base, &checkpoint_map, &globals, epoch, home_epoch, bound.cut).await?;
-        heads.push((shard, home.shard_root_head(&root).await?));
-        roots.push((seat.survivor.database, root));
+        let base = seat.base.as_ref().ok_or_else(crate::multi::registered_roots::retired)?;
+        let (root, head) = seat.flush_to(&factory, &home, base, &checkpoint_map, &globals, epoch, home_epoch, bound.cut).await?;
+        heads.push((shard, head.clone()));
+        roots.push(SuccessorOwner { database: seat.survivor.database, root, head });
     }
     // A lost owner's listing is the root home's checkpoint lists for it, at its `f_s`.
     for (shard, _) in &lost_owners {
         if let Some((database, root)) = listed_root(&checkpoint_map, &listed, *shard) {
-            heads.push((*shard, home.shard_root_head(&root).await?));
-            roots.push((database, root));
+            let head = checkpoint.owner(&root)?.head(&home).await?;
+            heads.push((*shard, head.clone()));
+            roots.push(SuccessorOwner { database, root, head });
         }
     }
     // 4. RC6 over the owners' batch times, then `F′` above the ceiling, every surviving stream and the root of roots' position.
@@ -195,9 +209,9 @@ pub(crate) async fn compose(core: &mut WriterCore, lost: LostHome) -> Result<Opt
     let cut = plan.cut;
     let time = crate::multi::sharded::restore::line_time(&heads, &buffers, cut).await?;
     let ceiling = lost.log.version_ceiling().await.map_err(rtdb_log::write_anomaly)?;
-    let first = plan.first_version(ceiling, highest, root_at)?;
+    let first = plan.first_version(ceiling, highest, RootLsn(lost.durable.through.0))?;
     // 5. The birth at u = C.
-    let listings = successor_listings(&home, &roots, &past.placement, cut).await?;
+    let listings = successor_listings(&roots, &past.placement, cut)?;
     let birth_cut = TimedCut { basis: rtdb_value::coord::Cut::new(*lost_database.as_bytes(), cut.0), system_time: time };
     // D′'s cap judges every inherited file on the version line, through f_H and every surviving stream, all below F′.
     let capped = lost.frontier.max(highest);
@@ -220,7 +234,7 @@ pub(crate) async fn compose(core: &mut WriterCore, lost: LostHome) -> Result<Opt
     let (_, judged) = crate::HomeResume::of_frames(&prefix[after_checkpoint..], home.meta.as_ref().clone())?;
     let evidence = LossCertificateFrames { databases: &databases, home_through };
     let certificate = crate::authenticate_retained_cut(&evidence, lost_database, judged.shard_placement(), cut).await?;
-    let sources = rtdb_writer::plane::SuccessorSources { cut: birth_cut, roots, certificate };
+    let sources = rtdb_writer::plane::SuccessorSources { cut: birth_cut, owners: roots, certificate };
     Ok(Some(ComposedSuccessor { composed, first, retired: plan.retired, predecessors, sources }))
 }
 
@@ -276,7 +290,7 @@ struct TransientSeat {
     survivor: Survivor,
     log: Arc<dyn HomeLog>,
     /// The newest root the seat starts from ([`base_root`]).
-    base: Option<ShardRoot>,
+    base: Option<RegisteredOwnerRoot>,
     /// Every retained frame of the fenced stream in log order, including settled copies appended by this seat.
     coordinated: Vec<CommittedFrame>,
 }
@@ -286,15 +300,16 @@ impl TransientSeat {
     /// map, then flushed. Only a stream with no frame above `base` folding at or below `cut` keeps `base`.
     #[allow(clippy::too_many_arguments)]
     async fn flush_to(
-        &self, factory: &crate::SeatedFactory, home: &HeadState, base: &ShardRoot, map: &ShardPlacement, globals: &[GlobalRecord], epoch: u64,
+        &self, factory: &crate::SeatedFactory, home: &HeadState, registered: &RegisteredOwnerRoot, map: &ShardPlacement, globals: &[GlobalRecord], epoch: u64,
         home_epoch: WriterEpoch, cut: Version,
-    ) -> Result<ShardRoot> {
+    ) -> Result<(ShardRoot, HeadState)> {
+        let base = registered.root();
+        let mut head = registered.head(home).await?;
         let through = frames_through_cut(&self.coordinated, base.frontier, cut)?;
         if through.is_empty() {
-            return Ok(covering(base, cut));
+            return Ok((covering(base, cut), head));
         }
         let shard = self.survivor.shard;
-        let mut head = home.shard_root_head(base).await?;
         head.meta = Arc::new(head.meta.with_shard_placement(map.clone()));
         let durable = TransactState::new(head, Arc::clone(factory.memory()));
         let parts = factory.transient_parts(shard, epoch, home_epoch, durable, base.frontier, Arc::new(TransientPort))?;
@@ -308,7 +323,8 @@ impl TransientSeat {
         if root.shard != shard || root.frontier < cut {
             return Err(unflushed(shard));
         }
-        Ok(root)
+        let head = writer.head().flushed_image()?.ok_or_else(|| unflushed(shard))?;
+        Ok((root, head))
     }
 }
 
@@ -350,32 +366,19 @@ fn covering(base: &ShardRoot, cut: Version) -> ShardRoot {
     ShardRoot { frontier: base.frontier.max(cut), ..base.clone() }
 }
 
-/// The newest root `survivor` starts from (SHARD-v2 R60 §2 H2): the one home's checkpoint lists for its shard while its stream lay
-/// in the survivor's database, or the newer one the survivor's own trim wrote as a root object of its database, below which its
-/// own log may have been dropped. `None` where neither is.
-async fn base_root(
-    store: &rtdb_unit_store::unit_store::UnitStore, map: &ShardPlacement, listed: &[ShardRoot], survivor: &Survivor, home_id: rtdb_value::coord::SpaceId,
-) -> Result<Option<ShardRoot>> {
-    let listed = listed_root(map, listed, survivor.shard).filter(|(database, _)| *database == survivor.database).map(|(_, root)| root);
-    let own = match rtdb_fold_persisted::placed_roots::newest_object(store, survivor.database).await? {
-        Some(image) => match image.decode()? {
-            rtdb_fold_persisted::placed_roots::ColdRoot::Root(root) => Some(ShardRoot {
-                shard: survivor.shard,
-                places: listed.as_ref().map(|root| root.places.clone()).unwrap_or_default(),
-                root: rtdb_value::object::ObjectRef {
-                    name: rtdb_fold_persisted::catalog::root_name(
-                        rtdb_fold_persisted::catalog::shard_catalog_id(home_id, survivor.shard), root.root_publish.through,
-                    ),
-                    digest: root.root_publish.root,
-                },
-                frontier: root.root_publish.frontier,
-                through: root.root_publish.through,
-            }),
-            _ => None,
-        },
-        None => None,
-    };
-    Ok(listed.into_iter().chain(own).max_by_key(|root| (root.frontier, root.through)))
+/// Use the checkpoint's owner listing if it covers the retained prefix.
+/// A later registered Home listing must name the same owner database and cover that prefix.
+fn base_root(
+    checkpoint: &RegisteredHomeRoot, newest: Option<&RegisteredHomeRoot>, survivor: &Survivor, retained_floor: Version,
+) -> Result<Option<RegisteredOwnerRoot>> {
+    let checked = |home: &RegisteredHomeRoot| home.owner_in(survivor.shard, survivor.database);
+    let at_checkpoint = checked(checkpoint)?;
+    if at_checkpoint.as_ref().map_or(Version(0), |root| root.root().frontier) >= retained_floor {
+        return Ok(at_checkpoint);
+    }
+    let own = newest.map(checked).transpose()?.flatten()
+        .filter(|root| root.root().frontier >= retained_floor);
+    own.map(Some).ok_or_else(crate::multi::registered_roots::retired)
 }
 
 /// The newest root home's checkpoint lists for `shard`, with the database its stream lies in by `map`, the checkpoint's.
@@ -636,7 +639,8 @@ mod tests {
             assert!(plan.survivors.iter().any(|survivor| survivor.shard == extra));
             assert!(!plan.placed.contains_key(&extra));
         }
-        let listings = successor_listings(&home, &[(A, root)], &placement, plan.cut).await.unwrap();
+        let listed = SuccessorOwner { database: A, head: home.shard_root_head(&root).await.unwrap(), root };
+        let listings = successor_listings(&[listed], &placement, plan.cut).unwrap();
         assert_eq!(listings.iter().map(|listing| listing.shard).collect::<Vec<_>>(), [owner]);
         let time = crate::multi::sharded::restore::line_time(&heads, &buffers, plan.cut).await.unwrap();
         let cut = TimedCut { basis: Cut::new(*parent.as_bytes(), plan.cut.0), system_time: time };
@@ -665,12 +669,53 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn registered_roots_dprime_ignores_a_newer_owner_object_in_storage() {
+        use crate::{ShardedCore, test_support::{Cell, DATABASE}};
+        use rtdb_fold_persisted::placed_roots::{ColdRoot, RootObject, RootRef, object_at, root_object};
+        use rtdb_writer::plane::Plane;
+
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut core = cell.writer(DATABASE, 1).await;
+        let shard = ShardId(1);
+        let places = vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }];
+        crate::ShardPlane::default().start(&mut core, NonZeroU32::new(2).unwrap()).await.unwrap();
+        core.split_shard(ShardId::HOME, shard, places, None).await.unwrap();
+        core.shard_flush().await.unwrap();
+
+        let sharded = core.sharded().unwrap();
+        let home = sharded.home_head().unwrap();
+        let database = sharded.own_port(shard).unwrap().database();
+        let store = core.unit_store().as_ref();
+        let registered = RegisteredRetainedRoot::newest_published(store, DATABASE).await.unwrap().unwrap();
+        let (_, publication) = registered.image(store).await.unwrap();
+        let checkpoint = RegisteredHomeRoot::open(home.catalog(), registered).await.unwrap();
+        let listed = checkpoint.owner_in(shard, database).unwrap().unwrap();
+        let frontier = listed.root().frontier;
+        let stray_at = Lsn(listed.root().through.0 + 100);
+        let mut root_publish = publication.root_publish;
+        root_publish.through = RootLsn(stray_at.0);
+        root_publish.frontier = Version(frontier.0 + 100);
+        root_publish.root = [0xf1; 32];
+        let stray = ColdRoot::Root(RootRef { root_publish, through: stray_at, last_masking: Lsn(0), depth: 0 });
+        let object = RootObject { root: stray.encode().unwrap(), basis: logkeeper_contract::RootBasis::Empty };
+        root_object(database, stray_at).unwrap().write(store, object.encode().unwrap()).await.unwrap();
+        assert_eq!(object_at(store, database, stray_at).await.unwrap().through, stray_at);
+
+        let survivor = Survivor { shard, database, epoch: None, merged: None };
+        let selected = base_root(&checkpoint, None, &survivor, frontier).unwrap().unwrap();
+        assert_eq!(selected.root(), listed.root());
+        let error = base_root(&checkpoint, None, &survivor, Version(frontier.0 + 1)).unwrap_err();
+        assert_eq!(error.code, rtdb_fold_persisted::errors::BASIS_RETIRED);
+    }
+
+    #[tokio::test]
     async fn a_successor_keeps_the_birth_cut_and_every_replayed_copy_position() {
         use rtdb_tx::transact::{GuardedWrite, RowEffect, TransactionRecord};
         use rtdb_value::id::{EntityId, Place, TableRef};
         use rtdb_writer::plane::Plane;
 
-        use crate::{WriterShards, test_support::{Cell, DATABASE}};
+        use crate::{ShardedCore, test_support::{Cell, DATABASE}};
 
         for count in [1u8, 2] {
             let cell = Cell::new();
@@ -712,14 +757,17 @@ mod tests {
             let epoch = map.epoch(shard).unwrap();
             let home_epoch = core.sharded().unwrap().home().home_epoch();
             let last_lsn = frames.last().unwrap().lsn;
+            let registered = RegisteredRetainedRoot::newest_published(core.unit_store().as_ref(), core.options().database)
+                .await.unwrap().unwrap();
+            let registered_home = RegisteredHomeRoot::open(home.catalog(), registered).await.unwrap();
+            let base = registered_home.owner(&base).unwrap();
             let seat = TransientSeat {
                 survivor: Survivor { shard, database: own.database(), epoch: Some(epoch), merged: None },
                 log, base: Some(base.clone()), coordinated: frames,
             };
-            let root = seat.flush_to(&core.seated_factory(), &home, &base, map, &[], epoch, home_epoch, cut).await.unwrap();
+            let (root, survivor) = seat.flush_to(&core.seated_factory(), &home, &base, map, &[], epoch, home_epoch, cut).await.unwrap();
             assert_eq!(root.frontier, cut);
             assert_eq!(root.through.0, last_lsn.0);
-            let survivor = home.shard_root_head(&root).await.unwrap();
             assert_eq!(survivor.catalog().last_write(&table), Some(cut));
             assert!(!survivor.catalog().tries(&table).await.unwrap().files().is_empty());
             let heads = [(ShardId::HOME, home), (shard, survivor)];

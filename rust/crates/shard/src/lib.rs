@@ -99,7 +99,7 @@ pub use owner::flush::{ShardFlush, Unpublished};
 /// Accounts for unpublished bytes on a coordinated shard port.
 pub type UnpublishedGate = owner::flush::UnpublishedGate<dyn ShardPort>;
 pub use multi::fork::{
-    BirthPoint, FORK_UNFLUSHED, OwnerListing, birth_head, birth_head_at, birth_listings, birth_listings_at, birth_owner_databases, child_catalog, fork_frontier,
+    BirthPoint, FORK_UNFLUSHED, OwnerListing, birth_head, birth_head_at, birth_owner_databases, child_catalog, fork_frontier,
     fork_frontier_at, restore,
     roots_for_fork, shards_to_flush,
 };

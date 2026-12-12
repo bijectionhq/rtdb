@@ -31,6 +31,8 @@ use rtdb_value::{
 };
 
 use crate::{Bound, Home, ShardFlush, ShardWriter};
+use crate::multi::registered_roots::RegisteredHomeRoot;
+use rtdb_fold_persisted::placed_roots::retained::RegisteredRetainedRoot;
 
 /// The code of the refusal of a fork at a version some shard's newest root does not reach, where no writer of that
 /// shard was given to flush it.
@@ -99,7 +101,7 @@ pub struct OwnerListing {
 /// cell at `u`, the version of `placement`, the current one, with the newest of `roots` that reaches its [`fork_frontier`],
 /// installed through `home`, home's head at rest, and its cells at `u` as its share. Refused [`FORK_UNFLUSHED`] where such an owner
 /// lists no root reaching it: a child born short of one would miss that owner's rows below `c`. None at N = 1.
-pub async fn birth_listings(home: &HeadState, roots: &[ShardRoot], placement: &ShardPlacement, c: Version) -> Result<Vec<OwnerListing>> {
+pub(crate) async fn birth_listings(home: &HeadState, roots: &RegisteredHomeRoot, placement: &ShardPlacement, c: Version) -> Result<Vec<OwnerListing>> {
     birth_listings_at(home, roots, placement, c, Version(placement.version())).await
 }
 
@@ -108,8 +110,8 @@ pub async fn birth_listings(home: &HeadState, roots: &[ShardRoot], placement: &S
 /// adopted at or below `u`. A child's deadline state is composed after its catalog, from home's head as it stands then, and reads
 /// each listing at the birth's `u`, never at the map's head. Refused [`FORK_UNFLUSHED`] as [`birth_listings`] is, and
 /// `PLACEMENT_TRIMMED` where the trail no longer reaches `u`.
-pub async fn birth_listings_at(
-    home: &HeadState, roots: &[ShardRoot], placement: &ShardPlacement, c: Version, u: Version,
+pub(crate) async fn birth_listings_at(
+    home: &HeadState, roots: &RegisteredHomeRoot, placement: &ShardPlacement, c: Version, u: Version,
 ) -> Result<Vec<OwnerListing>> {
     let mut listings = Vec::new();
     for shard in placement.shards().filter(|&shard| shard != ShardId::HOME) {
@@ -118,12 +120,12 @@ pub async fn birth_listings_at(
             continue;
         }
         let needed = fork_frontier_at(placement, shard, c, u);
-        let root = roots.iter().filter(|root| root.shard == shard && root.frontier >= needed)
-            .max_by_key(|root| (root.frontier, root.through)).cloned()
+        let root = roots.listings().filter(|root| root.root().shard == shard && root.root().frontier >= needed)
+            .max_by_key(|root| (root.root().frontier, root.root().through))
             .ok_or_else(|| Anomaly::from_code(crate::errors::FORK_UNFLUSHED,
                 format!("Shard {} lists no root reaching the fork's version; flush it and fork again", shard.0)))?;
-        let head = home.shard_root_head(&root).await?;
-        listings.push(OwnerListing { shard, root, head, share });
+        let head = root.head(home).await?;
+        listings.push(OwnerListing { shard, root: root.root().clone(), head, share });
     }
     Ok(listings)
 }
@@ -269,10 +271,10 @@ pub fn birth_owner_databases(placement: &ShardPlacement) -> std::collections::BT
 
 /// Every listing of `home`, a root of roots loaded with no shard runtime (SHARD-v2 R60 P1 §8): home's own head first, then each
 /// owner's root it lists, installed through it.
-async fn listed_heads(home: &HeadState) -> Result<Vec<(ShardId, HeadState)>> {
+async fn listed_heads(home: &HeadState, registered: &RegisteredHomeRoot) -> Result<Vec<(ShardId, HeadState)>> {
     let mut heads = vec![(ShardId::HOME, home.clone())];
-    for root in home.catalog().shard_roots() {
-        heads.push((root.shard, home.shard_root_head(root).await?));
+    for root in registered.listings() {
+        heads.push((root.root().shard, root.head(home).await?));
     }
     Ok(heads)
 }
@@ -281,10 +283,12 @@ async fn listed_heads(home: &HeadState) -> Result<Vec<(ShardId, HeadState)>> {
 /// places owners other than home (SHARD-v2 R60 P1 §8): resolved over home's head and every owner's root it lists
 /// ([`crate::multi::sharded::line_cut`]), as an awake fork resolves it over every owner's head.
 pub async fn listed_cut(
-    home: &HeadState, database: uuid::Uuid, from: rtdb_fold_persisted::persisted::history::ForkFrom,
+    home: &HeadState, root: RegisteredRetainedRoot, from: rtdb_fold_persisted::persisted::history::ForkFrom,
     buffers: &Arc<rtdb_unit_store::cache::BufferPool>,
 ) -> Result<TimedCut> {
-    crate::multi::sharded::line_cut(database, from, &listed_heads(home).await?, buffers).await
+    let registered = RegisteredHomeRoot::open(home.catalog(), root).await?;
+    let home = registered.head(home)?;
+    crate::multi::sharded::line_cut(root.database(), from, &listed_heads(&home, &registered).await?, buffers).await
 }
 
 /// The birth of `child` at `from` composed from `home`, the root of roots of `parent` published at `root` (its position and
@@ -296,15 +300,19 @@ pub async fn listed_cut(
 /// and the child references every owner database the root's trail names (§6).
 #[allow(clippy::too_many_arguments)]
 pub async fn compose_listed(
-    home: &HeadState, parent: uuid::Uuid, child: uuid::Uuid, from: rtdb_fold_persisted::persisted::history::ForkFrom,
-    root: (Lsn, [u8; 32]), buffers: &Arc<rtdb_unit_store::cache::BufferPool>, limits: HeadLimits,
+    home: &HeadState, child: uuid::Uuid, from: rtdb_fold_persisted::persisted::history::ForkFrom,
+    root: RegisteredRetainedRoot, buffers: &Arc<rtdb_unit_store::cache::BufferPool>, limits: HeadLimits,
 ) -> Result<rtdb_writer::ComposedChild> {
-    let heads = listed_heads(home).await?;
+    let parent = root.database();
+    let registered = RegisteredHomeRoot::open(home.catalog(), root).await?;
+    let home = &registered.head(home)?;
+    let heads = listed_heads(home, &registered).await?;
     let cut = crate::multi::sharded::line_cut(parent, from, &heads, buffers).await?;
     let root_time = heads.iter().map(|(_, head)| head.cut().system_time).fold(home.cut().system_time, Timestamp::max);
     let placement = home.meta.shard_placement().clone();
-    let (at, digest) = root;
-    let listings = birth_listings(home, home.catalog().shard_roots(), &placement, cut.basis.version()).await?;
+    let (at, digest) = root.identity();
+    let at = Lsn(at);
+    let listings = birth_listings(home, &registered, &placement, cut.basis.version()).await?;
     let composed = child_catalog(home.catalog(), &listings, database_id(child), at).await?;
     let locator = Locator::new(home, rtdb_tx::typed::placer::declared_place);
     let point = BirthPoint { parent, at, root: digest, cut, capped: root_frontier(home, &listings), root_time };
@@ -385,8 +393,10 @@ fn reaction_restore_inexact(shard: ShardId, message: &str) -> Anomaly {
 
 /// Restores a database of more than one shard by home's global `sections`, carrying a Pass B `Restored` section (SHARD-v2 R60 §4):
 /// [`restore_with`] with nothing to claim at the record's version.
-pub async fn restore(home: &Arc<Home>, writers: &mut [ShardWriter], sections: rtdb_history::Entry) -> Result<Bound> {
-    restore_with(home, writers, sections, |_| async { Ok(()) }).await
+pub async fn restore(
+    home: &Arc<Home>, writers: &mut [ShardWriter], registered: RegisteredRetainedRoot, sections: rtdb_history::Entry,
+) -> Result<Bound> {
+    restore_with(home, writers, registered, sections, |_| async { Ok(()) }).await
 }
 
 /// Restores a database of more than one shard by home's global `sections`, carrying a Pass B `Restored` section (SHARD-v2 R60 §4).
@@ -399,7 +409,7 @@ pub async fn restore(home: &Arc<Home>, writers: &mut [ShardWriter], sections: rt
 /// its next grant, before any later version. The restored database is a new incarnation (R59): every writer here folds its headroom
 /// back into each parent, and home folds the blocks of any owner the restored placement no longer names.
 pub(crate) async fn restore_with<F, Fut>(
-    home: &Arc<Home>, writers: &mut [ShardWriter], sections: rtdb_history::Entry, claim: F,
+    home: &Arc<Home>, writers: &mut [ShardWriter], registered: RegisteredRetainedRoot, sections: rtdb_history::Entry, claim: F,
 ) -> Result<Bound>
 where
     F: FnOnce(Version) -> Fut,
@@ -408,6 +418,9 @@ where
     let Some(restored) = sections.decode_section::<rtdb_history::lineage::Restored>()? else {
         return Err(Anomaly::from_code(crate::errors::TOPOLOGY_INVALID, "A restore of shards is home's Restored entry"));
     };
+    if registered.identity() != (restored.at.0, restored.root) {
+        return Err(crate::multi::registered_roots::retired());
+    }
     let cap = rtdb_value::timestamp::Timestamp(restored.cap);
     for writer in writers.iter() {
         writer.check_restorable(restored.position)?;

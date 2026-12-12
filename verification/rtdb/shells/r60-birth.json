@@ -46,8 +46,9 @@
         "rust/crates/tx/src/replay.rs"
       ],
       "require": {
-        "a fork child's replay fixes its line from its birth root's cap, as D′'s from F′ (SHARD-v2 R60 P1 §4, RV2)": "let first_lsn = next\\(Lsn\\(fork\\.at\\)\\)\\?;\\s+if let Some\\(first\\) = succession\\.or_else\\(\\|\\| state\\.transactions\\.head\\(\\)\\.meta\\.fork_line_start\\(rtdb_value::coord::Lsn\\(first_lsn\\.0\\)\\)\\) \\{\\s+state\\.stream = FrameCoordinates::aligned_at\\(first_lsn, first\\)\\?;\\s+state\\.stream_fixed = true;"
-      }
+        "a fork child's replay fixes its line from its birth root's cap, as D′'s from F′ (SHARD-v2 R60 P1 §4, RV2)": "let first_lsn = next\\(birth\\.image\\(\\)\\.through\\)\\?;[\\s\\S]*?if let Some\\(first\\) = succession\\.or_else\\(\\|\\| state\\.transactions\\.head\\(\\)\\.meta\\.fork_line_start\\(rtdb_value::coord::Lsn\\(first_lsn\\.0\\)\\)\\) \\{\\s+state\\.stream = FrameCoordinates::aligned_at\\(first_lsn, first\\)\\?;\\s+state\\.stream_fixed = true;"
+      },
+      "note": "Rebound for R104 RC-K11 G1 (scale limits rev 3 §7.1) on the SHARD-v2 lifecycle."
     },
     {
       "paths": [

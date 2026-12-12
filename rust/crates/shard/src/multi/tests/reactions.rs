@@ -497,7 +497,7 @@ async fn a_restore_of_shards_adopts_each_owner_s_exact_reaction_checkpoint_at_th
     assert!(database.log.reaction_slots().is_empty() && database.log.reaction_enrollments().await.unwrap().is_empty());
     assert_eq!(one.reaction_restore_basis(cut).await.unwrap(), None, "shard 1 holds no reaction custody of its own");
 
-    crate::multi::fork::restore(&database.home, std::slice::from_mut(&mut one), restored_at(&database, cap, cut).await).await.unwrap();
+    super::topology::restore_with_fixture(&database, std::slice::from_mut(&mut one), restored_at(&database, cap, cut).await).await.unwrap();
 
     assert_eq!(database.log.reaction_enrollments().await.unwrap(), enrolled_at_cut, "the enrollment and its stock are the checkpoint's");
     let slots = database.log.reaction_slots();
@@ -517,7 +517,7 @@ async fn a_restore_of_shards_refuses_reaction_custody_it_cannot_adopt_exactly() 
     let put = typed(&home, 2, Vec::new(), vec![put_lasting(b"r1", "ada", None)]);
     assert!(applied(&judged(&mut home, put).await));
     let before = database.log.reaction_slots();
-    let refused = crate::multi::fork::restore(&database.home, &mut [], restored_at(&database, cap, cut).await).await.unwrap_err();
+    let refused = super::topology::restore_with_fixture(&database, &mut [], restored_at(&database, cap, cut).await).await.unwrap_err();
     assert_eq!(refused.code, crate::errors::REACTION_RESTORE_INEXACT);
     assert_eq!(database.log.reaction_slots(), before, "nothing of the refused restore was adopted");
 
@@ -527,12 +527,12 @@ async fn a_restore_of_shards_refuses_reaction_custody_it_cannot_adopt_exactly() 
     let cap = home.head().cut().system_time;
     database.home.place(vec![quarter(0x80)], ShardId(2), 1).await.unwrap();
     let mut writers = vec![one];
-    let refused = crate::multi::fork::restore(&database.home, &mut writers, restored_at(&database, cap, cut).await).await.unwrap_err();
+    let refused = super::topology::restore_with_fixture(&database, &mut writers, restored_at(&database, cap, cut).await).await.unwrap_err();
     assert_eq!(refused.code, crate::errors::REACTION_RESTORE_INEXACT, "shard 2's own custody root cannot be read here");
     writers.push(database.writer(ShardId(2), 1).await);
     let home_enrolled = database.log.reaction_enrollments().await.unwrap();
     // SHARD-v2 R73, R60 §4: a `Place` above home's checkpoint is no longer refused; the restore carries the custody it moved again.
-    crate::multi::fork::restore(&database.home, &mut writers, restored_at(&database, cap, cut).await).await
+    super::topology::restore_with_fixture(&database, &mut writers, restored_at(&database, cap, cut).await).await
         .expect("a restore at a cut a handoff touched rebuilds the custody the handoff moved");
     assert_eq!(database.log.reaction_enrollments().await.unwrap(), home_enrolled, "home's custody is its checkpoint's");
     // GUESSED: shard 2 runs its own custody root, so the handoff's receiver now holds home's enrollments with their stock.

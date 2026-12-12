@@ -39,6 +39,8 @@ use rtdb_unit_store::{reclaim_ledger::CollectionRecords, unit_store::UnitStore};
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, schema::Framed, timestamp::Timestamp};
 
 use super::{Sharded, invalid};
+use crate::multi::registered_roots::{RegisteredHomeRoot, require_home, retired as retired_root};
+use rtdb_fold_persisted::placed_roots::retained::RegisteredRetainedRoot;
 use crate::ShardDatabases as _;
 use crate::multi::failover::driver::DETECTION_INTERVAL;
 use rtdb_fold_persisted::catalog::ShardRoot;
@@ -369,7 +371,8 @@ impl Sharded {
             child: kept.child, at: rtdb_value::coord::Lsn(home_root.through.0), root: home_root.root.digest,
         };
         meta.fold_control(&Framed::encode(&pinned)?.into_untyped(), meta.head().basis.position())?;
-        self.protect_pin(context.store.as_ref(), context.commit_time, &pinned).await?;
+        let registered = require_home(&context.store, context.database, home_root).await?;
+        self.protect_pin(context.store.as_ref(), context.commit_time, registered, &pinned).await?;
         Ok(kept)
     }
 
@@ -377,11 +380,20 @@ impl Sharded {
     /// S1, P1 §6): the child's edge on that root of roots in this database's lineage, so home's current roots hold it, and home's
     /// reference to every owner database of the placement, current and retired, so each owner's collection, which runs outside
     /// home's lineage, keeps every object of its own that the pinned root of roots reaches through the owner roots it lists.
-    pub(crate) async fn protect_pin(&self, store: &UnitStore, now: Timestamp, pinned: &rtdb_history::lineage::ForkPinned) -> Result<()> {
-        let (child, at, root) = (pinned.child.uuid(), pinned.at.0, pinned.root);
+    async fn protect_pin(
+        &self, store: &UnitStore, now: Timestamp, registered: RegisteredRetainedRoot, pinned: &rtdb_history::lineage::ForkPinned,
+    ) -> Result<()> {
+        let (at, root) = registered.identity();
+        if registered.database() != self.database || (at, root) != (pinned.at.0, pinned.root) {
+            return Err(retired_root());
+        }
+        let current = self.home_head().ok_or_else(|| invalid("Home's writer runs while shards do"))?;
+        let root_of_roots = RegisteredHomeRoot::open(current.catalog(), registered).await?;
+        let root_head = root_of_roots.catalog().head_image()?.ok_or_else(retired_root)?;
+        let child = pinned.child.uuid();
         rtdb_unit_store::crypt::lineage::open_edge(store, self.database, child, now.0, Some((at, root))).await?;
         rtdb_unit_store::crypt::lineage::root_edge(store, self.database, child, at, root).await?;
-        for owner in crate::birth_owner_databases(&self.home.placement()) {
+        for owner in crate::birth_owner_databases(root_head.shard_placement()) {
             self.own.reference(None, owner).await?;
         }
         Ok(())
@@ -392,7 +404,8 @@ impl Sharded {
     /// into home's head.
     pub(crate) async fn pin_fork(&mut self, store: &UnitStore, now: Timestamp, pinned: rtdb_history::lineage::ForkPinned) -> Result<()> {
         self.rest().await?;
-        self.protect_pin(store, now, &pinned).await?;
+        let registered = RegisteredRetainedRoot::require(store, self.database, logkeeper_contract::Lsn(pinned.at.0), pinned.root).await?;
+        self.protect_pin(store, now, registered, &pinned).await?;
         let section = Framed::encode(&pinned)?.into_untyped();
         let home_writer = self.writers.get_mut(&ShardId::HOME).ok_or_else(|| invalid("Home's writer runs while shards do"))?;
         home_writer.append_home_sections(rtdb_history::Entry::new(vec![section])?).await?;
@@ -431,9 +444,11 @@ impl Sharded {
             }
         }
         let home_head = self.home_head().ok_or_else(|| invalid("Home's writer runs while shards do"))?;
+        let registered = require_home(self.flush.units(), self.database, &home_root).await?;
+        let registered_home = RegisteredHomeRoot::open(home_head.catalog(), registered).await?;
         let mut heads: Vec<(ShardId, HeadState)> = self.writers.iter().map(|(shard, writer)| (*shard, writer.head().clone())).collect();
-        for root in self.roots().into_iter().filter(|root| remote.contains(&root.shard)) {
-            heads.push((root.shard, home_head.shard_root_head(&root).await?));
+        for root in registered_home.listings().filter(|root| remote.contains(&root.root().shard)) {
+            heads.push((root.root().shard, root.head(&home_head).await?));
         }
         Ok((home_root, heads))
     }
@@ -448,6 +463,8 @@ impl Sharded {
         causes: Vec<Cause>, lost: &[ShardId], kept: Option<rtdb_history::lineage::KeptFork>,
     ) -> Result<RestoredShards> {
         let home_head = self.home_head().ok_or_else(|| invalid("Home's writer runs while shards do"))?;
+        let registered = require_home(&context.store, context.database, home_root).await?;
+        let (through, digest) = registered.identity();
         // Restoration keeps today's placement. Every destination must already hold its cells' slots and retained files.
         let placement = self.home.placement();
         let placed_at = self.home.stream_head(ShardId::HOME).unwrap_or(home_root.frontier).max(Version(placement.version()));
@@ -457,7 +474,7 @@ impl Sharded {
         let previous_marker = home_head.meta.last_restore_marker();
         require_predecessor(previous_marker, context.predecessor)?;
         let restore: rtdb_fold_persisted::history::RestoreRecord = rtdb_fold_persisted::history::Restore {
-            position: cut.0, cap, at: 0, through: home_root.through.0, root: home_root.root.digest,
+            position: cut.0, cap, at: 0, through, root: digest,
             kept: kept.as_ref().map(|kept| rtdb_fold_persisted::history::KeptFork { child: kept.child.0, name: kept.name.clone() }),
             scope_change: None, previous_marker: previous_marker.map(|marker| marker.0),
         };
@@ -476,7 +493,7 @@ impl Sharded {
         }
         context.publication.keys.publish().await?;
         let section = rtdb_history::lineage::Restored {
-            cap: cap.0, position: cut, at: rtdb_value::coord::Lsn(home_root.through.0), root: home_root.root.digest, kept: kept.clone(),
+            cap: cap.0, position: cut, at: rtdb_value::coord::Lsn(through), root: digest, kept: kept.clone(),
             scope_change: None, previous_marker,
         };
         // S7: why the restore happened, and the owners with a write above the cut, beside the `Restored` it explains.
@@ -492,7 +509,7 @@ impl Sharded {
             Framed::encode(&cause)?.into_untyped(),
         ])?;
         let mut writers: Vec<_> = std::mem::take(&mut self.writers).into_values().collect();
-        let bound = crate::multi::fork::restore_with(&self.home, &mut writers, sections, |version| {
+        let bound = crate::multi::fork::restore_with(&self.home, &mut writers, registered, sections, |version| {
             let store = Arc::clone(&context.store);
             let database = context.database;
             let keys = keys.clone();

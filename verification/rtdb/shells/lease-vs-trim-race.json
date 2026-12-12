@@ -5,16 +5,18 @@
         "rust/crates/shard/src/multi/remote/seated.rs"
       ],
       "require": {
-        "the seated owner registers at Home before trimming (R107)": "if\\s+let\\s+Err\\(error\\)\\s+=\\s+home\\.begin_trim\\(writer\\.shard\\(\\),\\s+writer\\.epoch\\(\\),\\s+root\\.frontier\\)\\.await\\s+\\{[^}]*return;\\s*\\}\\s*\\*trim_floor\\s+=\\s+\\(\\*trim_floor\\)\\.max\\(root\\.frontier\\);\\s+match\\s+self\\.databases\\.trim\\(self\\.database,\\s+\\&root\\)\\.await"
-      }
+        "the seated owner registers at Home before trimming (R107)": "if\\s+let\\s+Err\\(error\\)\\s+=\\s+home\\.begin_trim\\(writer\\.shard\\(\\),\\s+writer\\.epoch\\(\\),\\s+root\\.frontier\\)\\.await\\s+\\{[^}]*return;\\s*\\}\\s*\\*trim_floor\\s+=\\s+\\(\\*trim_floor\\)\\.max\\(root\\.frontier\\);\\s+match\\s+self\\.databases\\.trim\\(self\\.database,\\s+\\&root,\\s*&head\\)\\.await"
+      },
+      "note": "Rebound for R104 RC-K11 G1 (scale limits rev 3 §7.1) on the SHARD-v2 lifecycle."
     },
     {
       "paths": [
         "rust/crates/shard/src/multi/sharded/roots.rs"
       ],
       "require": {
-        "an in-process owner registers at Home before trimming (R107)": "if\\s+let\\s+Err\\(error\\)\\s+=\\s+self\\.home\\.begin_trim\\(shard,\\s+reader\\.epoch\\(\\),\\s+root\\.frontier\\)\\s+\\{[^}]*continue;\\s*\\}\\s*\\*trim_floor\\s+=\\s+\\(\\*trim_floor\\)\\.max\\(root\\.frontier\\);\\s+match\\s+databases\\.trim\\(database,\\s+\\&root\\)\\.await"
-      }
+        "an in-process owner registers at Home before trimming (R107)": "if\\s+let\\s+Err\\(error\\)\\s+=\\s+self\\.home\\.begin_trim\\(shard,\\s+reader\\.epoch\\(\\),\\s+root\\.frontier\\)\\s+\\{[^}]*continue;\\s*\\}\\s*\\*trim_floor\\s+=\\s+\\(\\*trim_floor\\)\\.max\\(root\\.frontier\\);\\s+match\\s+databases\\.trim\\(database,\\s+\\&root,\\s*&home_head\\)\\.await"
+      },
+      "note": "Rebound for R104 RC-K11 G1 (scale limits rev 3 §7.1) on the SHARD-v2 lifecycle."
     },
     {
       "paths": [

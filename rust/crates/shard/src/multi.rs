@@ -17,6 +17,7 @@ pub(crate) mod own;
 pub(crate) mod port;
 pub(crate) mod reads;
 pub(crate) mod remote;
+pub(crate) mod registered_roots;
 pub(crate) mod row_restore;
 pub(crate) mod sharded;
 pub(crate) mod topology;

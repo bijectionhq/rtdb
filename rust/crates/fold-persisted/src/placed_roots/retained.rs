@@ -41,15 +41,22 @@ impl RegisteredRetainedRoot {
     pub fn identity(self) -> (u64, [u8; 32]) { (self.through.0, self.digest) }
 
     pub async fn image(self, store: &UnitStore) -> Result<(ColdImage, RootRef)> {
-        let image = object_at(store, self.database, self.through).await?;
+        let image = match object_at(store, self.database, self.through).await {
+            Err(error) if error.code == rtdb_blob::error::MISSING_OBJECT => {
+                // In a placed Home batch the RootPublish closes the batch immediately after its catalog's beacon.
+                let at = Lsn(self.through.0.checked_add(1).ok_or_else(unregistered)?);
+                object_at(store, self.database, at).await?
+            }
+            result => result?,
+        };
         let root = self.bind(&image)?;
         Ok((image, root))
     }
 
     pub fn bind(self, image: &ColdImage) -> Result<RootRef> {
         if let ColdRoot::Root(root) = image.decode()?
-            && root.through == self.through
             && (root.root_publish.through.0, root.root_publish.root) == self.identity()
+            && (root.through == self.through || root.through.0.checked_sub(1) == Some(self.through.0))
         {
             return Ok(root);
         }

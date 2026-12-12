@@ -134,8 +134,8 @@ impl HomeLossPlan {
 /// ([`ShardPlacement::database_at`]: a giver merged above `cut` is its retired database) whose frontier reaches `cut`, installed
 /// through `home`, and its cells at `cut` as its share. Refused `rtdb.shard/fork-unflushed` where such an owner lists no root at or
 /// above `cut`: H2 flushes every survivor to `C`, and a lost owner's `f_s` is at or above it.
-pub async fn successor_listings(
-    home: &rtdb_fold_persisted::head::HeadState, roots: &[(Uuid, ShardRoot)], placement: &ShardPlacement, cut: Version,
+pub fn successor_listings(
+    roots: &[rtdb_writer::plane::SuccessorOwner], placement: &ShardPlacement, cut: Version,
 ) -> Result<Vec<crate::OwnerListing>> {
     // `u = C`: each owner's share is the cells it held at the birth's one version.
     let u = cut;
@@ -146,14 +146,12 @@ pub async fn successor_listings(
             continue;
         }
         let database = placement.database_at(shard, cut.0);
-        let root = roots.iter()
-            .filter(|(at, root)| Some(*at) == database && root.shard == shard && root.frontier >= cut)
-            .map(|(_, root)| root)
-            .max_by_key(|root| (root.frontier, root.through)).cloned()
+        let owner = roots.iter()
+            .filter(|owner| Some(owner.database) == database && owner.root.shard == shard && owner.root.frontier >= cut)
+            .max_by_key(|owner| (owner.root.frontier, owner.root.through))
             .ok_or_else(|| Anomaly::from_code(crate::errors::FORK_UNFLUSHED,
                 format!("Shard {} lists no root at or above the successor's cut; flush it under its transient seat", shard.0)))?;
-        let head = home.shard_root_head(&root).await?;
-        listings.push(crate::OwnerListing { shard, root, head, share });
+        listings.push(crate::OwnerListing { shard, root: owner.root.clone(), head: owner.head.clone(), share });
     }
     Ok(listings)
 }

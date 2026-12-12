@@ -30,7 +30,10 @@ use logkeeper_contract::{
 };
 use rtdb_fold_persisted::catalog::publish::RootPublish;
 use rtdb_fold_persisted::catalog::ShardRoot;
-use rtdb_fold_persisted::placed_roots::{ColdImage, ColdRoot, RootRef, publication, put_birth_root, recovery::{Won, walk}};
+use rtdb_fold_persisted::placed_roots::{
+    ColdImage, ColdRoot, RootRef, birth_object, publication, put_birth_root, recovery::{Won, walk},
+    retained::RegisteredRetainedRoot,
+};
 use rtdb_log::{DatabaseLog, seat::Seat, WitnessedTime, log_anomaly, write_anomaly};
 use rtdb_log::segment_log::{DropCoveredError, FreshHead, SeatedLog, SegmentLog, commitment::RecordProtection, log_error, segment_log_error};
 use rtdb_store::register::Db;
@@ -199,6 +202,33 @@ impl LogShardDatabases {
             expiries: Default::default(), guarded: Default::default(),
         })).collect();
         Ok((end, frames))
+    }
+
+    async fn owner_checkpoint(&self, registered: RegisteredRetainedRoot) -> Result<(logkeeper_contract::Checkpoint, Version)> {
+        let (image, root) = registered.image(self.store.as_ref()).await?;
+        let RootBasis::Checkpoint(checkpoint) = image.basis else {
+            return Err(crate::multi::registered_roots::retired());
+        };
+        if Uuid::from_u128(checkpoint.db.db.0) != registered.database()
+            || !checkpoint.names(&image.root) || checkpoint.last_masking != root.last_masking
+        {
+            return Err(Anomaly::from_code(rtdb_fold_persisted::errors::ROOT_MISMATCH,
+                "The registered owner's checkpoint names another database or root image"));
+        }
+        Ok((*checkpoint, root.root_publish.frontier))
+    }
+
+    /// The fixed empty birth can establish a zero floor before the owner has ever trimmed.
+    async fn require_empty_owner(&self, log: &DatabaseLog, head: &Versioned<Head>) -> Result<()> {
+        let history = rtdb_log::restorable_floor::RetainedHistory::from_head(head).map_err(log_anomaly)?;
+        let birth = birth_object(self.store.as_ref(), log.database()).await?;
+        if history.collected_before > 1
+            || !birth.is_some_and(|image| matches!(image.basis, RootBasis::Empty))
+            || log.segment_holding_from(&head.value, Lsn(1)).await.map_err(log_anomaly)?.is_none()
+        {
+            return Err(crate::multi::registered_roots::retired());
+        }
+        Ok(())
     }
 
     /// A read-only seat on the segment `log`'s head names, `database`'s, above the fenced segments down to its newest root object:
@@ -498,6 +528,13 @@ impl ShardDatabases for LogShardDatabases {
                 "A shard database no writer holds lost nothing; only a seated owner's database is declared lost")),
             Head::Hot { .. } => {}
         }
+        let durable = match RegisteredRetainedRoot::newest_published(self.store.as_ref(), lost).await? {
+            Some(registered) => Some(self.owner_checkpoint(registered).await?.0),
+            None => {
+                self.require_empty_owner(&log, &current).await?;
+                None
+            }
+        };
         // The successor first, as an N = 1 loss's: the `End` names a database that exists. Born empty like every owner database,
         // since its shard opens from the root home lists, which is the durable state the loss continues (R60 L4).
         let successor_log = self.owners.bind_owner_birth(Db(self.home.database()), successor).await?.database(successor);
@@ -507,8 +544,6 @@ impl ShardDatabases for LogShardDatabases {
             Ok(_) | Err(WriteError::Definite(Refusal::Exists)) => {}
             Err(error) => return Err(write_anomaly(error)),
         }
-        let durable = rtdb_fold_persisted::placed_roots::durable_point(self.store.as_ref(), lost).await?
-            .and_then(|(point, _)| point.checkpoint().cloned());
         let next = Next::End(logkeeper_contract::Ending::Lost {
             evidence,
             durable,
@@ -571,15 +606,13 @@ impl ShardDatabases for LogShardDatabases {
     }
 
     async fn retained_floor(&self, database: Uuid) -> Result<Version> {
-        use rtdb_fold_persisted::placed_roots::newest_object;
-        let root = newest_object(self.store.as_ref(), database).await?
-            .ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::ROOT_MISSING, "The selected owner's log has no retained root"))?;
-        match root.decode()? {
-            ColdRoot::Root(root) => Ok(root.root_publish.frontier),
-            ColdRoot::Empty { .. } => Ok(Version(0)),
-            ColdRoot::Fork(_) => Err(Anomaly::from_code(rtdb_fold_persisted::errors::ROOT_MISMATCH,
-                "An owner's own log has a fork root")),
+        if let Some(registered) = RegisteredRetainedRoot::newest_published(self.store.as_ref(), database).await? {
+            return Ok(self.owner_checkpoint(registered).await?.1);
         }
+        let log = self.log_of(database).await?;
+        let head = log.head().await.map_err(log_anomaly)?;
+        self.require_empty_owner(&log, &head).await?;
+        Ok(Version(0))
     }
 
     /// Writes `root` as a root object of `database` on the checkpoint the newest writer's seat takes at its `through`,
@@ -588,7 +621,24 @@ impl ShardDatabases for LogShardDatabases {
     /// it, since the shard opens from the root home's root of roots lists. A `through` the seat cannot checkpoint, a
     /// position that is no committed batch end of its segment or of a segment it sealed, is refused and drops nothing.
     /// A dropped segment's records are not archived: a shard database keeps no history of its own below its root.
-    async fn trim(&self, database: Uuid, root: &ShardRoot) -> Result<()> {
+    async fn trim(&self, database: Uuid, root: &ShardRoot, home: &rtdb_fold_persisted::head::HeadState) -> Result<()> {
+        use crate::multi::registered_roots::{RegisteredHomeRoot, retired};
+        let store = self.store.as_ref();
+        let registered = RegisteredRetainedRoot::newest_published(store, self.home.database()).await?.ok_or_else(retired)?;
+        let home = RegisteredHomeRoot::open(home.catalog(), registered).await?;
+        let owner = home.owner_in(root.shard, database)?.filter(|owner| owner.root() == root).ok_or_else(retired)?;
+        self.trim_registered(database, owner).await
+    }
+}
+
+impl LogShardDatabases {
+    async fn trim_registered(&self, database: Uuid, registered: crate::multi::registered_roots::RegisteredOwnerRoot) -> Result<()> {
+        let root = registered.root();
+        if RegisteredRetainedRoot::newest_published(self.store.as_ref(), database).await?
+            .is_some_and(|registered| registered.identity().0 > root.through.0)
+        {
+            return Ok(());
+        }
         let db_log = self.seats.lock().unwrap_or_else(|error| error.into_inner()).get(&database).cloned()
             .ok_or_else(rtdb_log::no_writer)?;
         let seat = db_log.seat().ok_or_else(rtdb_log::no_writer)?;
@@ -610,7 +660,11 @@ impl ShardDatabases for LogShardDatabases {
         let checkpoint = seat.writer.checkpoint(through, digest, last_masking).await
             .map_err(|error| segment_log_error(log_error(error)))?;
         publication::put_root(self.store.as_ref(), database, seat.epoch.0, &covered, checkpoint.clone()).await?;
+        let inventory = CollectionRecords::new(self.store.as_ref());
+        inventory.write_root_register(database, seat.epoch.0, [(root.through.0, root.root.digest)], None).await?;
+        let registered = RegisteredRetainedRoot::require(self.store.as_ref(), database, through, root.root.digest).await?;
         let image = ColdImage::of(&ColdRoot::Root(covered), RootBasis::Checkpoint(Box::new(checkpoint.clone())))?;
+        registered.bind(&image)?;
         let fetch = Covering(FetchedRoot {
             bytes: image.root.clone(), db: checkpoint.db.clone(), through: image.through, chain: image.chain(), basis: image.basis.clone(),
         });

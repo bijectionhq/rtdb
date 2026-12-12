@@ -37,7 +37,7 @@
 
 use std::{collections::BTreeSet, sync::Arc};
 
-use rtdb_fold_persisted::{catalog::ShardRoot, head::HeadState, history::DbHead};
+use rtdb_fold_persisted::{head::HeadState, history::DbHead};
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_history::lineage::Cause;
 use rtdb_tx::transact::TransactState;
@@ -46,12 +46,14 @@ use rtdb_value::{coord::Version, error::{Anomaly, Result}, timestamp::Timestamp}
 use super::restore::{RestoreContext, RestoredShards, line_batch_at, line_time, snap_ties, surviving};
 use super::{OwnLogPort, ShardWriter, Sharded, invalid};
 use crate::multi::failover::driver::DETECTION_INTERVAL;
+use crate::multi::registered_roots::{RegisteredHomeRoot, RegisteredOwnerRoot, retired as retired_root};
+use rtdb_fold_persisted::placed_roots::retained::RegisteredRetainedRoot;
 
 /// Where a lost owner's successor continues from (R60 L4, L8).
 #[derive(Clone, Debug)]
 enum Durable {
     /// The newest root of it home's durable root of roots lists: `f_s` is the root's frontier.
-    Root(ShardRoot),
+    Root(RegisteredOwnerRoot),
     /// No root of it was listed yet (R60 L8): it is a split's receiver, whose durable state is the base its `Place` gives it and the
     /// giver's tail through the `Place`. `f_s` is the `Place`.
     Received(crate::Handoff),
@@ -61,7 +63,7 @@ impl Durable {
     /// `f_s`: the frontier of the durable state the successor continues.
     fn frontier(&self) -> Version {
         match self {
-            Self::Root(root) => root.frontier,
+            Self::Root(root) => root.root().frontier,
             Self::Received(handoff) => handoff.place,
         }
     }
@@ -83,11 +85,18 @@ impl Sharded {
     /// before its first root reached home (R60 L8): its durable state is the `Place` that gave it its places, read from home's log.
     async fn durable_state(&self, home: &HeadState, shard: ShardId) -> Result<Durable> {
         if let Some(root) = home.catalog().shard_roots().iter().filter(|root| root.shard == shard).max_by_key(|root| root.frontier) {
-            return Ok(Durable::Root(root.clone()));
+            let registered = self.registered_loss_home(home).await?;
+            return Ok(Durable::Root(registered.owner(root)?));
         }
         crate::multi::remote::topology::received_handoff(&self.home.placement(), self.log.as_ref(), shard).await?
             .map(Durable::Received)
             .ok_or_else(|| invalid("A lost owner with no listed root received its places by a Place home's log holds"))
+    }
+
+    async fn registered_loss_home(&self, home: &HeadState) -> Result<RegisteredHomeRoot> {
+        let registered = RegisteredRetainedRoot::newest_published(self.flush.units(), self.database)
+            .await?.ok_or_else(retired_root)?;
+        RegisteredHomeRoot::open(home.catalog(), registered).await
     }
 
     /// `c_s` of a lost owner (R60 §1): `None`, the line's head, where its durable issued bound is at or below `f_s`, so nothing of
@@ -331,7 +340,9 @@ impl Sharded {
         &mut self, shard: ShardId, successor: uuid::Uuid, epoch: u64, handoff: crate::Handoff, declared: &BTreeSet<ShardId>,
     ) -> Result<()> {
         let home_head = self.home_head().ok_or_else(|| invalid("Home's writer runs while shards do"))?;
-        let base = crate::multi::remote::seated::adopted_base(&home_head, &handoff, shard).await?
+        let registered = self.registered_loss_home(&home_head).await?;
+        let authenticated = registered.head(&home_head)?;
+        let base = crate::multi::remote::seated::adopted_base(&authenticated, &handoff, shard).await?
             .ok_or_else(|| Anomaly::from_code(crate::errors::SHARD_ROOT_UNLISTED,
                 "A lost receiver's giver lists no root its base is rebuilt from; flush the giver and declare again"))?;
         let frontier = base.catalog().frontier();
@@ -341,7 +352,7 @@ impl Sharded {
                 let root = home_head.catalog().shard_roots().iter().filter(|root| root.shard == handoff.giver)
                     .max_by_key(|root| root.frontier).cloned()
                     .ok_or_else(|| Anomaly::from_code(crate::errors::SHARD_ROOT_UNLISTED, "A lost receiver's giver lists no root"))?;
-                home_head.shard_root_head(&root).await?
+                registered.owner(&root)?.head(&home_head).await?
             }
         };
         let log = self.own.take_over(successor).await?;
@@ -400,9 +411,10 @@ impl Sharded {
     /// earlier seat of it appends, its state the root's, home's global records above the root caught up. Before it serves anything
     /// the inherited root is re-purged of every erase whose rewrite it may predate (RE5(b)); while that fails the successor does
     /// not open. The successor serves nothing before the `Restored` the procedure appends next.
-    async fn open_rooted_successor(&mut self, shard: ShardId, lost: uuid::Uuid, successor: uuid::Uuid, epoch: u64, root: ShardRoot) -> Result<()> {
+    async fn open_rooted_successor(&mut self, shard: ShardId, lost: uuid::Uuid, successor: uuid::Uuid, epoch: u64, registered: RegisteredOwnerRoot) -> Result<()> {
+        let root = registered.root().clone();
         let home_head = self.home_head().ok_or_else(|| invalid("Home's writer runs while shards do"))?;
-        let head = home_head.shard_root_head(&root).await?;
+        let head = registered.head(&home_head).await?;
         // RE5(b): the inherited files are re-purged before the successor serves. A shard's catalog is keyed by home's lineage keys,
         // and home's erase ledger is the one every erase that reaches it is issued from.
         let time = rtdb_log::KeeperTime::new(&self.own.database_log(successor).await?.ok_or_else(rtdb_log::no_writer)?);
@@ -459,6 +471,30 @@ mod tenure_fences {
     use rtdb_value::coord::DatabaseId;
 
     use super::*;
+
+    #[tokio::test]
+    async fn registered_roots_owner_loss_refuses_a_deregistered_home_listing() {
+        use crate::{ShardedCore, test_support::{Cell, DATABASE}};
+        use rtdb_format::log_record::shard::PlaceRange;
+        use rtdb_writer::plane::Plane;
+
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut core = cell.writer(DATABASE, 1).await;
+        let shard = ShardId(1);
+        let places = vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }];
+        crate::ShardPlane::default().start(&mut core, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+        core.split_shard(ShardId::HOME, shard, places, None).await.unwrap();
+        core.shard_flush().await.unwrap();
+
+        let runtime = core.sharded().unwrap();
+        let home = runtime.home_head().unwrap();
+        assert!(matches!(runtime.durable_state(&home, shard).await.unwrap(), Durable::Root(_)));
+        rtdb_unit_store::reclaim_ledger::CollectionRecords::new(core.unit_store().as_ref())
+            .delete_root_register(DATABASE).await.unwrap();
+        let error = runtime.durable_state(&home, shard).await.unwrap_err();
+        assert_eq!(error.code, rtdb_fold_persisted::errors::BASIS_RETIRED);
+    }
 
     #[test]
     fn tenure_fence_succession_joins_the_durable_heads_and_clears_confirmations() {

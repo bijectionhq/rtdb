@@ -208,9 +208,10 @@ impl Forks<'_> {
             head.meta = Arc::new(head.meta.materialized_through(capped));
         }
         let database = self.database.options.database;
+        let registered = self.registered_root(RootLsn(at.0), root).await?;
         rtdb_unit_store::crypt::lineage::open_edge(self.database.store.as_ref(), database, child, self.database.options.wall.now().as_micros(), Some((at.0, root))).await?;
         rtdb_unit_store::crypt::lineage::root_edge(self.database.store.as_ref(), database, child, at.0, root).await?;
-        let parent = self.root_checkpoint(Lsn(at.0)).await?;
+        let parent = self.root_checkpoint(registered).await?;
         let window = rtdb_fold_persisted::placed_roots::birth_window(window.unwrap_or(head.meta.readable_window()).min(window_cap))?;
         let (position, time) = (composed_cut.basis.position(), composed_cut.system_time);
         let fork = ForkRoot {
@@ -218,7 +219,7 @@ impl Forks<'_> {
             birth_time, filtered: None, shared: None,
         };
         check_filtered_cut(fork.parent, Some(composed_cut.basis.version()), cut)?;
-        let parent_root = rtdb_fold_persisted::placed_roots::object_at(self.database.store.as_ref(), database, parent.through).await?;
+        let (parent_root, _) = registered.image(self.database.store.as_ref()).await?;
         self.database.erasure_work().refresh_ledgers_now().await?;
         self.filtered_root(child, fork, &parent, parent_root, head, filter, cut, staging).await
     }
@@ -405,10 +406,11 @@ impl Forks<'_> {
         let ComposedChild { at, root, cut, head, owners } = composed;
         let store = Arc::clone(&self.database.store);
         let database = self.database.options.database;
+        let registered = self.registered_root(RootLsn(at.0), root).await?;
         rtdb_unit_store::crypt::lineage::open_edge(store.as_ref(), database, child, self.database.options.wall.now().as_micros(), Some((at.0, root))).await?;
         rtdb_unit_store::crypt::lineage::root_edge(store.as_ref(), database, child, at.0, root).await?;
         rtdb_unit_store::crypt::lineage::reference_owners(store.as_ref(), child, owners).await?;
-        let parent = self.root_checkpoint(Lsn(at.0)).await?;
+        let parent = self.root_checkpoint(registered).await?;
         let window = rtdb_fold_persisted::placed_roots::birth_window(window)?;
         let depth = head.meta.fork_depth();
         let (position, time) = (cut.basis.position(), cut.system_time);
@@ -756,17 +758,18 @@ impl Forks<'_> {
         let plane = self.database.plane();
         let point = plane.fork_point(self.database, from).await?;
         let database = self.database.options.database;
+        let registered = self.registered_root(RootLsn(point.at.0), point.root).await?;
         rtdb_unit_store::crypt::lineage::open_edge(self.database.store.as_ref(), database, child, self.database.options.wall.now().as_micros(), Some((point.at.0, point.root))).await?;
         rtdb_unit_store::crypt::lineage::root_edge(self.database.store.as_ref(), database, child, point.at.0, point.root).await?;
-        let parent = self.root_checkpoint(Lsn(point.at.0)).await?;
+        let parent = self.root_checkpoint(registered).await?;
         let birth_time = self.database.keeper_time().await?.upper();
         let (version, time) = (point.cut.basis.version(), point.cut.system_time);
         Ok(ChildBasis { point: point.pinned(time)?, parent, exact: Some((version, time)), birth_time })
     }
 
     /// The checkpoint this database's root object at `through` carries: the one its flush took there.
-    async fn root_checkpoint(&self, through: Lsn) -> Result<Checkpoint> {
-        let image = rtdb_fold_persisted::placed_roots::object_at(self.database.store.as_ref(), self.database.options.database, through).await?;
+    async fn root_checkpoint(&self, registered: RegisteredRetainedRoot) -> Result<Checkpoint> {
+        let (image, _) = registered.image(self.database.store.as_ref()).await?;
         checkpoint(image)
     }
 

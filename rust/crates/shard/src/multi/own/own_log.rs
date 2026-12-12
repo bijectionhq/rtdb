@@ -70,8 +70,8 @@ pub trait ShardDatabases: crate::HeldParts {
     /// (SHARD-v1 §8 "Trim, stage 2"): every record at or below the root's `through`, a position of this log, may go,
     /// since the shard's replay resumes after it. The shard's replay starts above it.
     /// A log that keeps every record answers without trimming.
-    async fn trim(&self, database: Uuid, root: &ShardRoot) -> Result<()> {
-        let _ = (database, root);
+    async fn trim(&self, database: Uuid, root: &ShardRoot, home: &HeadState) -> Result<()> {
+        let _ = (database, root, home);
         Ok(())
     }
 
@@ -1298,7 +1298,7 @@ impl ShardDatabases for MemoryShardDatabases {
     }
 
     /// Drops every frame of `database`'s log at or below the root's `through`.
-    async fn trim(&self, database: Uuid, root: &ShardRoot) -> Result<()> {
+    async fn trim(&self, database: Uuid, root: &ShardRoot, _home: &HeadState) -> Result<()> {
         let owner = self.database(database)?;
         let mut floor = locked(&owner.retained_floor);
         *floor = (*floor).max(root.frontier);

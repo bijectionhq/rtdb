@@ -133,8 +133,9 @@
         "rust/crates/shard/src/multi/fork.rs"
       ],
       "require": {
-        "a listed fork resolves the cut on the version line of the heads it composes": "crate::multi::sharded::line_cut\\(database,\\s*from,\\s*\\&listed_heads\\(home\\)\\.await\\?,\\s*buffers\\)\\.await"
-      }
+        "a listed fork resolves the cut on the version line of the heads it composes": "crate::multi::sharded::line_cut\\(root\\.database\\(\\),\\s*from,\\s*\\&listed_heads\\(&home, &registered\\)\\.await\\?,\\s*buffers\\)\\.await"
+      },
+      "note": "Rebound for R104 RC-K11 G1 (scale limits rev 3 §7.1) on the SHARD-v2 lifecycle."
     },
     {
       "paths": [

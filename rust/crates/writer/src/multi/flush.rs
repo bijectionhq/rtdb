@@ -1028,7 +1028,7 @@ impl FlushRead<'_> {
         let through = Lsn(root_publish.through.0);
         debug_assert!(end.0 == through.0 + 1, "only the `RootPublish` follows the beacon the root names, and it folds no state");
         let last_masking = self.last_masking().await?.min(through);
-        let root = RootRef { root_publish, through, last_masking, depth };
+        let root = RootRef { root_publish, through: end, last_masking, depth };
         let digest = logkeeper_contract::root_digest(&rtdb_fold_persisted::placed_roots::ColdRoot::Root(root.clone()).encode()?);
         let seat = self.database.db_log.seat().ok_or_else(no_writer)?;
         let checkpoint = seat.writer.checkpoint(end, digest, last_masking).await

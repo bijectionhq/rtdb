@@ -594,6 +594,31 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements('placed-publication-edep', law, original, (mutant,))
 
+    def test_placed_registered_roots(self):
+        shell = "placed-registered-roots"
+        self.check_forbidden_replacements(
+            shell, "select a root from a storage listing",
+            "let own = newest.map(checked).transpose()?.flatten()",
+            ("let own = rtdb_fold_persisted::placed_roots::newest_object(store, survivor.database).await?",),
+        )
+        for law, original, mutant in (
+            ("Home registers its root before publication and promotes it after append",
+             "inventory.write_root_register(database, epoch, prior, Some((through.0, root.digest))).await?;", ""),
+            ("D′ obtains its alternate owner source from Home registration and checks floor coverage",
+             ".filter(|root| root.root().frontier >= retained_floor);", ";"),
+            ("transient replay opens its checked base and passes forward the rebuilt state",
+             "let mut head = registered.head(home).await?;", "let mut head = home.shard_root_head(base).await?;"),
+            ("installable owner listings come from the digest-bound Home catalog for their database",
+             "if owner != Some(database) {", "if false {"),
+            ("a kept or explicit fork pin must name a registered predecessor before opening its edge",
+             "(at, root) != (pinned.at.0, pinned.root)", "false"),
+            ("a placed restore carries its checked predecessor to the ordered append",
+             "restore_with(&self.home, &mut writers, registered, sections,", "restore_with(&self.home, &mut writers, sections,"),
+            ("owner trim opens the registered Home listing and registers its checkpoint before dropping",
+             "inventory.write_root_register(database, seat.epoch.0, [(root.through.0, root.root.digest)], None).await?;", ""),
+        ):
+            self.check_rejected_replacements(shell, law, original, (mutant,))
+
     def test_r103_edep_mask_mutants(self):
         for law, original, mutant in (
             ('R103 a scoped ledger entry carries its trusted stamp before raising the mark',
@@ -5504,7 +5529,7 @@ class ShellTests(unittest.TestCase):
              "                    rtdb_unit_store::crypt::lineage::close_edge(self.database.store.as_ref(), self.database.options.database, child).await?;\n",
              ("",)),
             ("a loss successor's placement decides its path: the shard runtime composes D′ where the lost root or its log places a cell, and a refusal closes the opened edge (SHARD-v2 R60 §2 H3, S5)", "            if let Some(successor) = composed {", ("            if let Some(successor) = composed.filter(|_| false) {",)),
-            ("the lost head's placement is the checkpoint's plus the placement records its log holds past it, and a database never placed has the N = 1 successor (SHARD-v2 R60 H3, G2)", "        return Ok(None);\n    }\n    let checkpoint_map", ("    }\n    let checkpoint_map",)),
+            ("the lost head's placement is the checkpoint's plus the placement records its log holds past it, and a database never placed has the N = 1 successor (SHARD-v2 R60 H3, G2)", "        return Ok(None);\n    }\n    let registered = RegisteredRetainedRoot::require", ("    }\n    let registered = RegisteredRetainedRoot::require",)),
             ('a never-flushed loss whose log places a cell past its birth is refused successor-unrooted, retryably, before its successor root is written; a reservation event places nothing (SHARD-v2 R60 H3, G2)', "*at <= birth", ("*at < birth",)),
             ('a never-flushed loss whose log places a cell past its birth is refused successor-unrooted, retryably, before its successor root is written; a reservation event places nothing (SHARD-v2 R60 H3, G2)', "frame.coordinates.stream != FrameStream::Home", ("false",)),
             ('a never-flushed loss whose log places a cell past its birth is refused successor-unrooted, retryably, before its successor root is written; a reservation event places nothing (SHARD-v2 R60 H3, G2)', "if !matches!(record, ShardRecord::Reservation { .. }))", ("if matches!(record, ShardRecord::Reservation { .. }))",)),
@@ -5824,14 +5849,14 @@ class ShellTests(unittest.TestCase):
             ("R60 P1 §4: P* names every owner other than home that holds a cell at u",
              "        if share.is_empty() {\n            continue;\n        }\n", ("",)),
             ("R60 P1 §4: every P* owner lists a root at or above its fork frontier, or the fork is refused",
-             "root.shard == shard && root.frontier >= needed)", ("root.shard == shard)", "root.frontier >= needed)")),
+             "root.root().shard == shard && root.root().frontier >= needed)", ("root.root().shard == shard)", "root.root().frontier >= needed)")),
             ("R60 P1 §4: every P* owner lists a root at or above its fork frontier, or the fork is refused",
              ".ok_or_else(|| Anomaly::from_code(crate::errors::FORK_UNFLUSHED,", (".ok_or_else(|| Anomaly::from_code(crate::errors::TOPOLOGY_INVALID,",)),
             ("R60 §8 and HP-5: a never-placed root with no anchors forks byte for byte",
              "if owners.is_empty() && parent.places().is_none() && parent.shard_roots().is_empty() && parent.anchor_table().is_empty() {",
              ("if false {", "if owners.is_empty() {", "if owners.is_empty() && parent.places().is_none() && parent.shard_roots().is_empty() {")),
             ("R60 P1 §4: an awake fork composes home's head with every P* owner's listed root at one u = w",
-             "birth_listings(&home_head, &self.roots(), &placement, position)", ("birth_listings(&home_head, &[], &placement, position)",)),
+             "birth_listings(&home_head, &registered, &placement, position)", ("birth_listings(&home_head, &[], &placement, position)",)),
         ):
             self.check_rejected_replacements(shell, law, original, replacements)
 
@@ -5944,8 +5969,8 @@ class ShellTests(unittest.TestCase):
             ("a shared and a filtered birth compose before they read home's root (SHARD-v2 R60 P1 §4)",
              "            return self.composed_root(child, composed, window, origin.birth_time, staging).await;\n", ("            drop(composed);\n",)),
             ("a filtered birth of a database of shards selects over the composed head at the cut (SHARD-v2 R60 P1 §4)",
-             "        check_filtered_cut(fork.parent, Some(composed_cut.basis.version()), cut)?;\n        let parent_root = rtdb_fold_persisted::placed_roots::object_at(self.database.store.as_ref(), database, parent.through)",
-             ("        let parent_root = rtdb_fold_persisted::placed_roots::object_at(self.database.store.as_ref(), database, parent.through)",)),
+             "        check_filtered_cut(fork.parent, Some(composed_cut.basis.version()), cut)?;\n        let (parent_root, _) = registered.image(self.database.store.as_ref())",
+             ("        let (parent_root, _) = registered.image(self.database.store.as_ref())",)),
             ("a cold fork of a root placing owners resolves its cut exact on the version line over every root it lists (SHARD-v2 R60 P1 §8)",
              "            let (cap, exact) = if places_owners(self.database.state().transactions.head()) {",
              ("            let (cap, exact) = if false {",)),
@@ -5954,17 +5979,17 @@ class ShellTests(unittest.TestCase):
             ("a fork point flushes every owner, resolves the cut on the line and publishes home's root of roots with every P* owner at its fork frontier (SHARD-v2 R60 S1, P1 §4)",
              "let home_root = self.fork_roots(cut.basis.version()).await?;", ("let home_root = self.publish().await?;",)),
             ("a fork point's root of roots is written on its checkpoint before a child's basis names it (SHARD-v2 R60 S1)",
-             "        let ForkPoint { at, root, cut, root_time, home } = self.sharded_or_refuse()?.fork_point(from, &buffers).await?;\n        let epoch = self.authority()?;\n        self.publish_home_checkpoint(epoch).await?;",
-             ("        let ForkPoint { at, root, cut, root_time, home } = self.sharded_or_refuse()?.fork_point(from, &buffers).await?;",)),
+             "        let ForkPoint { at, root, cut, root_time, home, .. } = self.sharded_or_refuse()?.fork_point(from, &buffers).await?;\n        let epoch = self.authority()?;\n        self.publish_home_checkpoint(epoch).await?;",
+             ("        let ForkPoint { at, root, cut, root_time, home, .. } = self.sharded_or_refuse()?.fork_point(from, &buffers).await?;",)),
             ("a fork at the head cuts at the line's head, the greatest version and time any owner's head holds (SHARD-v2 R60 §1)",
              "        ForkFrom::Head => (head_version, head_time),", ("        ForkFrom::Head => (heads[0].1.cut().basis.version(), heads[0].1.cut().system_time),",)),
             ("a fork's position or time is resolved on the version line over every owner, and one with no time is refused (SHARD-v2 R60 §1)",
              "    if time == Timestamp::MIN {\n        return Err(Anomaly::from_code(rtdb_fold_persisted::errors::FORK_POSITION,", ("    if false {\n        return Err(Anomaly::from_code(rtdb_fold_persisted::errors::FORK_POSITION,",)),
             ("a cold fork of a root of roots composes home's image with every owner root it lists at the root's placement, each reaching its fork frontier (SHARD-v2 R60 P1 §8)",
-             "birth_listings(home, home.catalog().shard_roots(), &placement, cut.basis.version())",
+             "birth_listings(home, &registered, &placement, cut.basis.version())",
              ("birth_listings(home, &[], &placement, cut.basis.version())",)),
             ("a cold composition resolves the cut over home's head and every owner root the root of roots lists (SHARD-v2 R60 P1 §8)",
-             "        heads.push((root.shard, home.shard_root_head(root).await?));\n", ("",)),
+             "        heads.push((root.root().shard, root.head(home).await?));\n", ("",)),
             ("a cold composition references every owner database the root's trail names (SHARD-v2 R60 P1 §6)",
              "owners: birth_owner_databases(&placement) })", ("owners: Default::default() })",)),
             ("a fork pin of a database of shards is appended by home's writer through the shard runtime, after the checks a pin at N = 1 makes (SHARD-v2 R60 S1)",
@@ -5975,11 +6000,11 @@ class ShellTests(unittest.TestCase):
             ("a pin of a database of shards is protected before any record naming it: the child's edge on the root of roots and home's reference to every owner database (SHARD-v2 R60 S1, P1 §6)",
              "        rtdb_unit_store::crypt::lineage::root_edge(store, self.database, child, at, root).await?;\n", ("",)),
             ("a pin of a database of shards is protected, then appended by home's writer (SHARD-v2 R60 S1)",
-             "        self.protect_pin(store, now, &pinned).await?;\n", ("",)),
+             "        self.protect_pin(store, now, registered, &pinned).await?;\n", ("",)),
             ("a restore of shards keeping its undone head pins A2's root of roots for the kept fork, protected before the Restored record names it (SHARD-v2 R60 §4)",
-             "        self.protect_pin(context.store.as_ref(), context.commit_time, &pinned).await?;\n", ("",)),
+             "        self.protect_pin(context.store.as_ref(), context.commit_time, registered, &pinned).await?;\n", ("",)),
             ("the Restored record and its fold name the kept fork (SHARD-v2 R60 §4)",
-             "root: home_root.root.digest, kept: kept.clone(),", ("root: home_root.root.digest, kept: None,",)),
+             "root: digest, kept: kept.clone(),", ("root: digest, kept: None,",)),
             ("the Restored record and its fold name the kept fork (SHARD-v2 R60 §4)",
              "            kept: kept.as_ref().map(|kept| rtdb_fold_persisted::history::KeptFork { child: kept.child.0, name: kept.name.clone() }),\n",
              ("            kept: None,\n",)),
@@ -11625,11 +11650,11 @@ class ShellTests(unittest.TestCase):
              "if !trim_due(&root, self.since, last, reader.pinned(), None) {"))
         self.check_rejected_replacements(
             shell, "a seated trim computes X9 and preserves its log when durable evidence cannot be read (R87 X9)",
-            "let open = match self.trim_evidence(home, writer.shard(), root.frontier).await {",
-            ("let open = match Ok::<_, Anomaly>(None) {",))
+            "let (head, open) = match self.trim_evidence(home, writer.shard(), root.frontier).await {",
+            ("let (head, open) = match Ok::<_, Anomaly>(None) {",))
         self.check_rejected_replacements(
             shell, "a seated trim drops through the database's trim, which drops every segment through the drop-intent journal (SHARD-v2 R1)",
-            "match self.databases.trim(self.database, &root).await {\n            Ok(()) => *self.trimmed",
+            "match self.databases.trim(self.database, &root, &head).await {\n            Ok(()) => *self.trimmed",
             ("match Ok::<(), Anomaly>(()) {\n            Ok(()) => *self.trimmed",))
         self.check_rejected_replacements(
             shell, "a shard database's trim drops each covered segment through drop_journalled_segment, so the settled extents tile the log and the collection evidence advances (SHARD-v2 R1)",
@@ -12283,8 +12308,8 @@ class ShellTests(unittest.TestCase):
             ("the one trim floor (a pin, the Stream, once per root) is shared by home's trim and a seated node's (SHARD-v2 R1)",
              "trimmed.is_none_or(|through| through < root.through)", "true"),
             ("an own log's trimmed-through advances only after its drop succeeded",
-             "match databases.trim(database, &root).await {\n                Ok(()) => { self.trimmed.insert(shard, root.through); }",
-             "self.trimmed.insert(shard, root.through);\n            match databases.trim(database, &root).await {\n                Ok(()) => {}"),
+             "match databases.trim(database, &root, &home_head).await {\n                Ok(()) => { self.trimmed.insert(shard, root.through); }",
+             "self.trimmed.insert(shard, root.through);\n            match databases.trim(database, &root, &home_head).await {\n                Ok(()) => {}"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -14128,7 +14153,7 @@ class ShellTests(unittest.TestCase):
              'let Some(cut) = line_batch_at(heads, &context.buffers, time).await? else {',
              'let Some(cut) = self.home.last_global().into() else {'),
             ('a listed fork resolves the cut on the version line of the heads it composes',
-             'crate::multi::sharded::line_cut(database, from, &listed_heads(home).await?, buffers).await',
+             'crate::multi::sharded::line_cut(root.database(), from, &listed_heads(&home, &registered).await?, buffers).await',
              'crate::multi::sharded::line_cut(database, from, &[], buffers).await'),
             ('D-prime replays shipped globals only through its cut',
              '!matches!(frame.record, Record::Shard(_)) && crate::multi::home::ships_to_shards(&frame.record, &frame.sections)',
@@ -14425,9 +14450,9 @@ class ShellTests(unittest.TestCase):
             ("a birth's holders are each cell's at u, judged on pieces no Place bound cuts (SHARD-v2 R60 P1 §4)",
              'for (a, b) in split_by_places(placement, from, to, at) {', 'for (a, b) in [(from, to)] {'),
             ("a fork's deadline holders refuse an unadopted owner and D′'s take the giver (SHARD-v2 R60 P1 §4, owner's ruling)",
-             'Self::of(home, lost, cut.basis.version(), cut, Unadopted::Giver, Some(roots))', 'Self::of(home, lost, cut.basis.version(), cut, Unadopted::Refuse, Some(roots))'),
+             'BirthDeadlines::at(&placement, &evidence, lost, u, Unadopted::Giver)', 'BirthDeadlines::at(&placement, &evidence, lost, u, Unadopted::Refuse)'),
             ("a fork's deadline holders refuse an unadopted owner and D′'s take the giver (SHARD-v2 R60 P1 §4, owner's ruling)",
-             'Self::of(home, parent, u, cut, Unadopted::Refuse, None)', 'Self::of(home, parent, u, cut, Unadopted::Giver, None)'),
+             'BirthDeadlines::at(&placement, root.catalog().shard_roots(), parent, u, Unadopted::Refuse)', 'BirthDeadlines::at(&placement, root.catalog().shard_roots(), parent, u, Unadopted::Giver)'),
             ("a reaction custody slot is held by every holder of a cell of its member place at u (SHARD-v2 R60 P1 §4)",
              '.filter(|listing| listing.share.meets(&window))', '.filter(|listing| listing.share.holds(place.anchor_cell()))'),
             ("a row's folded deadlines at the cut are read from the listing that holds its slots, home's at Cell::Home, a holder with no catalog listing leaving its cells to the listing that owns them (SHARD-v2 R60 P1 §4)",
@@ -14455,12 +14480,12 @@ class ShellTests(unittest.TestCase):
             ("a fork reads the placement version from the digest-pinned root of roots (SHARD-v2 R60 P1 §4 D-a) (cell)",
              'of_fork(home, fork.parent, placement, cut)', 'of_fork(home, fork.parent, Version(fork.at), cut)'),
             ("a fork reads the placement version from the digest-pinned root of roots (SHARD-v2 R60 P1 §4 D-a) (cell)",
-             'BirthPlacementVersion::from_root(home.catalog(), retained.database(), rtdb_value::coord::Lsn(at), root)',
-             'BirthPlacementVersion::from_root(home.catalog(), retained.database(), rtdb_value::coord::Lsn(at), [0; 32])'),
+             'BirthPlacementVersion::from_root(home.catalog(), retained)',
+             'BirthPlacementVersion::from_root(home.catalog(), other_root)'),
             ("the physical root address and digest select the folded placement version (SHARD-v2 R60 P1 §4 D-a)",
-             'Ok(Self(Version(head.shard_placement().version())))', 'Ok(Self(Version(at.0)))'),
+             'Ok(Self(Version(head.shard_placement().version()), registered))', 'Ok(Self(Version(registered.identity().0), registered))'),
             ("the physical root address and digest select the folded placement version (SHARD-v2 R60 P1 §4 D-a)",
-             'let head = root.head_image()?', 'let head = catalog.head_image()?'),
+             'let head = root.catalog().head_image()?', 'let head = catalog.head_image()?'),
             ("a row's folded deadlines at the cut are read from the catalog listing whose share holds its cell (SHARD-v2 R60 P1 §4) (cell)",
              'filter(|(row, _)| share.selects(row) && selected(row))', 'filter(|(row, _)| selected(row))'),
             ("each holder listing gives the slots of the cells it held at u, rewound to exactly the cut (SHARD-v2 R60 P1 §4) (cell)",
@@ -14641,8 +14666,8 @@ class ShellTests(unittest.TestCase):
             ("a giver merged above C is a survivor on its retired database, given an H2 transient seat (SHARD-v2 R60 P1 §4, §7.1 H2)",
              ".filter(|(database, merged)| merged.held_at(cut.0) &&", ".filter(|(database, merged)| false &&"),
             ("D′ lists each owner at C from the root of the database that held its stream at C, at or above C (SHARD-v2 R60 P1 §4)",
-             ".filter(|(at, root)| Some(*at) == database && root.shard == shard && root.frontier >= cut)",
-             ".filter(|(_, root)| root.shard == shard && root.frontier >= cut)"),
+             ".filter(|owner| Some(owner.database) == database && owner.root.shard == shard && owner.root.frontier >= cut)",
+             ".filter(|owner| owner.root.shard == shard && owner.root.frontier >= cut)"),
             ("D′ refuses a cut below a pre-K2 replace carry before it composes anything, then composes at u = C (SHARD-v2 R60 P1 K-c, §4)",
              "    require_versioned_listings(&home.meta, &metas, placement, cut)?;\n", "    let _ = &metas;\n"),
             ("D′ refuses a cut below a pre-K2 replace carry before it composes anything, then composes at u = C (SHARD-v2 R60 P1 K-c, §4)",
@@ -14689,8 +14714,8 @@ class ShellTests(unittest.TestCase):
             (settles, "outcome: XactOutcome::Commit, writes, ..", "writes, .."),
             (settles, "|| v <= rooted || v > cut || copied.contains(&v) {", "|| v <= rooted || copied.contains(&v) {"),
             (settles, "share.shard == participant && !share.payload.is_empty()", "share.shard == participant"),
-            ("F′ lies above the lost head's version ceiling and every version a surviving stream holds (SHARD-v2 R60 RV2)", "let first = plan.first_version(ceiling, highest, root_at)?;", "let first = plan.first_version(None, highest, root_at)?;"),
-            ("F′ lies above the lost head's version ceiling and every version a surviving stream holds (SHARD-v2 R60 RV2)", "let first = plan.first_version(ceiling, highest, root_at)?;", "let first = plan.first_version(ceiling, Version(0), root_at)?;"),
+            ("F′ lies above the lost head's version ceiling and every version a surviving stream holds (SHARD-v2 R60 RV2)", "let first = plan.first_version(ceiling, highest, RootLsn(lost.durable.through.0))?;", "let first = plan.first_version(None, highest, RootLsn(lost.durable.through.0))?;"),
+            ("F′ lies above the lost head's version ceiling and every version a surviving stream holds (SHARD-v2 R60 RV2)", "let first = plan.first_version(ceiling, highest, RootLsn(lost.durable.through.0))?;", "let first = plan.first_version(ceiling, Version(0), RootLsn(lost.durable.through.0))?;"),
             ('D′ references every owner database and retires every prepared one before its catalog is durable (SHARD-v2 R60 §6, H5)', "        rtdb_unit_store::crypt::lineage::reference_owners(store.as_ref(), child, owners.iter().copied()).await?;\n", ""),
             ("D′'s inherited files are re-purged against every listing's predecessor before it serves (SHARD-v2 R60 RE5(b))", "            self.database.options.reclaim.repurge_inherited(&time, &inherited).await?;\n", "            let _ = (&time, &inherited);\n"),
         ):
@@ -14794,7 +14819,7 @@ class ShellTests(unittest.TestCase):
             ("CUT-T in-place restore keeps the content cut's time and version in lineage",
              "(cap, position) >= (head.system_time, head.basis.position())", "position >= head.basis.position()"),
             ("CUT-T fork requires a root covering at least the requested cut",
-             "root.shard == shard && root.frontier >= needed", "root.shard == shard && root.through.0 >= needed.0"),
+             "root.root().shard == shard && root.root().frontier >= needed", "root.root().shard == shard && root.root().through.0 >= needed.0"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -14855,7 +14880,7 @@ class ShellTests(unittest.TestCase):
         """SHARD-v2 R60 P1 §4 seam D, RV2: D′'s deadline sources are its composition's at u = C, and every birth's cap is a version."""
         shell = "r60-dprime"
         for law, original, replacement in (
-            ("D′'s deadline state is composed at u = C from every owner's root its composition flushed, never from home's checkpoint alone nor at fork.at (SHARD-v2 R60 P1 §4, seam D)", "of_successor(home, lost, sources.cut, &sources.roots)", "of_successor(home, lost, sources.cut, &[])"),
+            ("D′'s deadline state is composed at u = C from every owner's root its composition flushed, never from home's checkpoint alone nor at fork.at (SHARD-v2 R60 P1 §4, seam D)", "of_successor(home, lost, sources.cut, &sources.owners)", "of_successor(home, lost, sources.cut, &[])"),
             ("a birth's cap judges its inherited files on the version line, never at home's log position (SHARD-v2 R60 P1 §4, RV2)", "require_capped(composed.cap_floor, capped)?;", "require_capped(composed.cap_floor, at)?;"),
             ("a birth's cap judges its inherited files on the version line, never at home's log position (SHARD-v2 R60 P1 §4, RV2)", "let cap = ForkCap { at: capped.0,", "let cap = ForkCap { at: at.0,"),
             ('D′ caps every inherited file through f_H and every surviving stream, below F′ (SHARD-v2 R60 RV2)', "let capped = lost.frontier.max(highest);", "let capped = Version(lost.at);"),
@@ -26097,7 +26122,7 @@ class ShellTests(unittest.TestCase):
         shell = "root-of-roots-retirement"
         for law, original, mutants in (
             ("a root of roots records what it retires before its RootPublish is appended (SHARD-v2 §2, K11)",
-             "CollectionRecords::new(&publication.store).write_retirement(database, &retirement).await?;",
+             "inventory.write_retirement(database, &retirement).await?;",
              ("",)),
             ("a root of roots retires against the image and root it superseded (SHARD-v2 §2, K11)",
              "root_changes(&since, &image, previous, &root, image.names(), &publication.store).await?",
@@ -27352,7 +27377,7 @@ class ShellTests(unittest.TestCase):
         shell = "handed-trim"
         for law, original, mutants in (
             ("no own log is trimmed while a placed receiver's durable checkpoint does not cover the Adopted of a Place it received (SHARD-v2 R60 §1 F1, R6)",
-             'if home.handoff_trim_blocked(shard).await? {\n            return Ok(Some(Version(0)));\n        }', ('if false {\n            return Ok(Some(Version(0)));\n        }',)),
+             'if home.handoff_trim_blocked(shard).await? {\n            return Ok(None);\n        }', ('if false {\n            return Ok(None);\n        }',)),
             ("a receiver's checkpoint covers its Adopted only with a listed root above the Place (SHARD-v2 R60 §1 F1, R63)",
              'listed.is_none_or(|frontier| frontier.0 <= place)', ('listed.is_none()',)),
             ("a seated trim asks Home only for the published receiver's handoff evidence (R87 X9 and R60 F1)",

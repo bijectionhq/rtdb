@@ -141,7 +141,8 @@ async fn collected_before_advances_after_a_participant_is_failed_over() {
     let successor = loopback.node_of(2, loopback.side(home)).await;
     serve_until_closed(&loopback, &successor, PARTICIPANT, 2, COORDINATOR).await;
     assert!(due(home.oldest_pending_copy(COORDINATOR)), "the floor advanced: the trim is due");
-    loopback.databases.trim(database, &root).await.unwrap();
+    let home_writer = loopback.database.writer(ShardId::HOME, HOME_EPOCH.0).await;
+    loopback.databases.trim(database, &root, home_writer.head()).await.unwrap();
     loopback.databases.collect_below(database, logkeeper_contract::Lsn(root.through.0 + 1));
     let storage: OwnStorage = loopback.shards().storage(database).await.unwrap();
     let view = ShardStorageView {

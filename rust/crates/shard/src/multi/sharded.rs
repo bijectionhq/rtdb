@@ -36,7 +36,9 @@ use rtdb_value::schema::Framed;
 use rtdb_tx::transact::{Receipt, GuardedWrite, TransactState};
 use rtdb_value::{error::{Anomaly, Result}, coord::{DatabaseId, Lsn, Version}, timestamp::Timestamp};
 
-use rtdb_fold_persisted::persisted::history::ForkFrom;
+use rtdb_fold_persisted::{persisted::history::ForkFrom, placed_roots::retained::RegisteredRetainedRoot};
+use crate::multi::fork::birth_listings;
+use crate::multi::registered_roots::{RegisteredHomeRoot, require_home, retired as retired_root};
 use rtdb_writer::{ComposedChild, ShardedPoint, WriterCore, flush::Publications};
 use crate::{multi::lane::{Job, Lane, Queue, Routes, Work}, owner::reply::Reply};
 use crate::multi::first_split::{HeldScanRoot, RunningScan, ScanWait, ScanWork};
@@ -48,7 +50,7 @@ use crate::owner::runtime::{RuntimeCore as _, ShardFactory};
 use crate::multi::own::own_db::OwnDbCore as _;
 use crate::{
     Bound, CatalogFlush, FailedOver, Handoff, Home, HomeLog, Merged, OwnLogPort, SegmentHomeLog, ShardDatabases, ShardFlush,
-    ShardPort, ShardReads, ShardRequest, ShardWriter, ShardWriterParts, UnpublishedGate, birth_head, birth_listings,
+    ShardPort, ShardReads, ShardRequest, ShardWriter, ShardWriterParts, UnpublishedGate, birth_head,
     birth_owner_databases, child_catalog,
     appended_split, merged_at, dispose_prepared, fail_over_own, own_tail, parks_as_one,
     roots_for_fork, merge_remote, DatabaseHeads, HomeView, StreamTail,
@@ -90,6 +92,7 @@ pub struct ForkPoint {
     pub root: [u8; 32],
     pub cut: rtdb_value::coord::TimedCut,
     pub root_time: Timestamp,
+    registered: RegisteredRetainedRoot,
     pub home: rtdb_fold_persisted::head::HeadState,
 }
 
@@ -1253,7 +1256,8 @@ impl Sharded {
         let root_time = heads.iter().map(|(_, head)| head.cut().system_time).max().unwrap_or(cut.system_time);
         let home_root = self.fork_roots(cut.basis.version()).await?;
         let home = self.writers.get(&ShardId::HOME).ok_or_else(|| invalid("Home's writer runs while shards do"))?.head().clone();
-        Ok(ForkPoint { at: home_root.through, root: home_root.root.digest, cut, root_time, home })
+        let registered = require_home(self.flush.units(), self.database, &home_root).await?;
+        Ok(ForkPoint { at: home_root.through, root: home_root.root.digest, cut, root_time, registered, home })
     }
 
     /// The birth of the fork child `child` at `from` (SHARD-v2 R60 P1 §4, `u = w`, the current placement version): the fork point
@@ -1270,7 +1274,8 @@ impl Sharded {
         let locator = home_writer.locator();
         let home_head = point.home.clone();
         let (at, position, cut) = (point.at, point.cut.basis.version(), point.cut);
-        let listings = birth_listings(&home_head, &self.roots(), &placement, position).await?;
+        let registered = RegisteredHomeRoot::open(home_head.catalog(), point.registered).await?;
+        let listings = birth_listings(&home_head, &registered, &placement, position).await?;
         let composed = child_catalog(home_head.catalog(), &listings, rtdb_fold_persisted::catalog::database_id(child), at).await?;
         let capped = crate::multi::fork::root_frontier(&home_head, &listings);
         let birth = crate::multi::fork::BirthPoint { parent: self.database, at, root: point.root, cut, capped, root_time: point.root_time };
@@ -2095,13 +2100,22 @@ impl ShardedCore for WriterCore {
     async fn publish_home_checkpoint(&mut self, epoch: rtdb_writer::AppendAuthority) -> Result<()> {
         self.refresh().await?;
         let Some((_, newest)) = self.state().root_publishes.clone() else { return Ok(()) };
-        let covered = rtdb_fold_persisted::placed_roots::newest_checkpoint(self.unit_store().as_ref(), self.options().database).await?
-            .is_some_and(|checkpoint| checkpoint.through >= newest.at);
-        if covered {
-            return Ok(());
+        let through = logkeeper_contract::Lsn(newest.root_publish.through.0);
+        let digest = newest.root_publish.root;
+        let store = Arc::clone(self.unit_store());
+        let registered = RegisteredRetainedRoot::require(store.as_ref(), self.options().database, through, digest).await?;
+        match registered.image(store.as_ref()).await {
+            Ok(_) => {}
+            Err(error) if error.code == rtdb_blob::error::MISSING_OBJECT => {
+                let depth = self.state().transactions.head().meta.fork_depth();
+                self.flush_read().put_root_object_at(epoch, newest.root_publish, depth, newest.at).await?;
+                registered.image(store.as_ref()).await?;
+            }
+            Err(error) => return Err(error),
         }
-        let depth = self.state().transactions.head().meta.fork_depth();
-        self.flush_read().put_root_object_at(epoch, newest.root_publish.clone(), depth, newest.at).await
+        CollectionRecords::new(store.as_ref()).write_root_register(
+            self.options().database, self.home_writer_epoch()?, [registered.identity()], None,
+        ).await
     }
 
     async fn cut_overtaken_roots(&mut self, root: ShardRoot) -> Result<ShardRoot> {
@@ -2231,7 +2245,7 @@ impl ShardedCore for WriterCore {
 
     async fn shard_fork_point(&mut self, from: ForkFrom) -> Result<ShardedPoint> {
         let buffers = self.buffers();
-        let ForkPoint { at, root, cut, root_time, home } = self.sharded_or_refuse()?.fork_point(from, &buffers).await?;
+        let ForkPoint { at, root, cut, root_time, home, .. } = self.sharded_or_refuse()?.fork_point(from, &buffers).await?;
         let epoch = self.authority()?;
         self.publish_home_checkpoint(epoch).await?;
         Ok(ShardedPoint { at, root, cut, through: root_time, home })
@@ -2245,13 +2259,21 @@ impl ShardedCore for WriterCore {
 
     async fn shard_listed_cut(&self, from: ForkFrom) -> Result<rtdb_value::coord::TimedCut> {
         let home = self.state().transactions.head().clone();
-        crate::multi::fork::listed_cut(&home, self.options().database, from, &self.buffers()).await
+        let published = self.state().newest_root().ok_or_else(retired_root)?;
+        let root = &published.root_publish;
+        let registered = RegisteredRetainedRoot::require(
+            self.unit_store().as_ref(), self.options().database, logkeeper_contract::Lsn(root.through.0), root.root,
+        ).await?;
+        crate::multi::fork::listed_cut(&home, registered, from, &self.buffers()).await
     }
 
     async fn shard_compose_listed(&mut self, child: uuid::Uuid, from: ForkFrom, root: (Lsn, [u8; 32])) -> Result<ComposedChild> {
         let home = self.state().transactions.head().clone();
         let limits = self.catalogs().fold_meta_limits;
-        crate::multi::fork::compose_listed(&home, self.options().database, child, from, root, &self.buffers(), limits).await
+        let registered = RegisteredRetainedRoot::require(
+            self.unit_store().as_ref(), self.options().database, logkeeper_contract::Lsn(root.0.0), root.1,
+        ).await?;
+        crate::multi::fork::compose_listed(&home, child, from, registered, &self.buffers(), limits).await
     }
 
     async fn restore_shards(&mut self, time: rtdb_value::timestamp::Timestamp, keep_undone: Option<String>) -> Result<rtdb_writer::Restored> {

@@ -4683,3 +4683,10 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: Bind grant identity across the distinction between Keeper append authority and placed-owner epoch. The production reopen paths can take a new Keeper seat under the same placement epoch. A process restart there loses its old offer, and the recovered Held supplies a terminal version but no terminal timestamp. The original slot may be used only with its original granted time and valid authority. A successor slot requires proof the old slot cannot still be written. The same check must preserve an in-place SL′ reseal's original slot.
 - maps-to: R87 X.2 steps 3 and 7, X.4, X.5, X.17, X.19 and XT-TIME
 - mutation-controls: use a new timestamp at the original version, allocate a new version while the old slot is owned, or treat an in-place reseal as a lost slot.
+## R104 placed retained-root admission
+
+- status: todo
+- files: `rust/crates/shard/src/{catalog_flush.rs,multi/{registered_roots.rs,fork.rs,loss/home_loss/successor.rs,own/own_db.rs,sharded/restore.rs,sharded/loss.rs}}`, `rust/crates/fold-persisted/src/placed_roots/retained.rs`, `rust/crates/tx/src/replay.rs`, `spec/shard.allium`.
+- obligation: Every installable placed predecessor is the registered Home catalog or one of its exact owner listings. Prove that a publication or keeper-checkpoint retry preserves the prior recovery basis until the replacement exists, that a pin keeps every selected listing in K11's walk, and that recovery uses the committed checkpoint position while the catalog address remains the beacon. D′ must cover the survivor's registered trim frontier before replay and use the exact restored or replayed owner state for its birth.
+- maps-to: scale limits rev 3 §7.1 R104 RC-K11 G1/G2, SHARD-v2 §1 and R60 §2 H1–H5, §4 A2, P1 §4, R87 X0 CUT-T, `placed-registered-roots`.
+- mutation-controls: select a root from a storage listing; skip matching the owner database or catalog digest; publish a Home root or trim an owner before registering; admit a restore whose physical predecessor differs; reopen an unregistered replacement during successor deadline composition.

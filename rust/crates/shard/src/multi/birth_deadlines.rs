@@ -18,10 +18,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_format::log_record::shard::ShardId;
-use rtdb_fold_persisted::{catalog::{BoundedCatalog, ShardRoot, database_id, root_name}, head::HeadState, history::ShardPlacement};
+use rtdb_fold_persisted::{catalog::{BoundedCatalog, ShardRoot}, head::HeadState, history::ShardPlacement};
 use rtdb_history::row_deadline::RowAddress;
 use rtdb_value::{
-    cell::{Cell, CellMask, CellRange}, coord::{Lsn, TimedCut, Version}, error::{Anomaly, Result}, id::Place, object::ObjectRef,
+    cell::{Cell, CellMask, CellRange}, coord::{TimedCut, Version}, error::{Anomaly, Result}, id::Place,
 };
 use uuid::Uuid;
 
@@ -220,15 +220,17 @@ pub struct BirthDeadlineSources {
 
 /// The placement version recorded in the parent root of roots a fork pins.
 #[derive(Clone, Copy)]
-pub struct BirthPlacementVersion(Version);
+pub struct BirthPlacementVersion(Version, rtdb_fold_persisted::placed_roots::retained::RegisteredRetainedRoot);
 
 impl BirthPlacementVersion {
     /// Opens the digest-pinned root by its physical address and reads its folded placement.
-    pub async fn from_root(catalog: &BoundedCatalog, parent: Uuid, at: Lsn, digest: [u8; 32]) -> Result<Self> {
-        let root = catalog.install_listed(ObjectRef { name: root_name(database_id(parent), at), digest }).await?;
-        let head = root.head_image()?.ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::ROOT_MISMATCH,
+    pub async fn from_root(
+        catalog: &BoundedCatalog, registered: rtdb_fold_persisted::placed_roots::retained::RegisteredRetainedRoot,
+    ) -> Result<Self> {
+        let root = crate::multi::registered_roots::RegisteredHomeRoot::open(catalog, registered).await?;
+        let head = root.catalog().head_image()?.ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::ROOT_MISMATCH,
             "The pinned fork root records no head"))?;
-        Ok(Self(Version(head.shard_placement().version())))
+        Ok(Self(Version(head.shard_placement().version()), registered))
     }
 }
 
@@ -237,34 +239,35 @@ impl BirthDeadlineSources {
     /// stands now (at or above the birth's root): its map's trail reaches `u`, and the roots it lists reach the cut and each owner's
     /// last `Place` adopted by `u` ([`crate::birth_listings_at`]). A cell an owner had not adopted at `u` is refused retryably.
     /// `None` where no shard other than home held a cell at `u`.
-    pub async fn of_fork(home: HeadState, parent: Uuid, BirthPlacementVersion(u): BirthPlacementVersion, cut: TimedCut) -> Result<Option<Self>> {
-        Self::of(home, parent, u, cut, Unadopted::Refuse, None).await
-    }
-
-    /// The sources of D′, the successor of the lost home `lost`, at `u = C` and cut `cut`, from `home`, the lost home's durable head,
-    /// and `roots`, each owner's root at or above `C` with the database it lies in ([`crate::successor_listings`]). A cell whose owner
-    /// had not adopted its `Place` by `C` takes the giver's slots (the owner's ruling). `None` where no shard other than home held a
-    /// cell at `C`.
-    pub async fn of_successor(home: HeadState, lost: Uuid, cut: TimedCut, roots: &[(Uuid, ShardRoot)]) -> Result<Option<Self>> {
-        Self::of(home, lost, cut.basis.version(), cut, Unadopted::Giver, Some(roots)).await
-    }
-
-    async fn of(
-        home: HeadState, parent: Uuid, u: Version, cut: TimedCut, unadopted: Unadopted, successor: Option<&[(Uuid, ShardRoot)]>,
+    pub async fn of_fork(
+        home: HeadState, parent: Uuid, BirthPlacementVersion(u, registered): BirthPlacementVersion, cut: TimedCut,
     ) -> Result<Option<Self>> {
+        let root = crate::multi::registered_roots::RegisteredHomeRoot::open(home.catalog(), registered).await?;
+        let home = root.head(&home)?;
         let placement = home.meta.shard_placement().clone();
-        let roots = home.catalog().shard_roots().to_vec();
-        // Every root a listing reads is evidence of adoption too, where its frontier lies at or below `u`.
-        let evidence: Vec<ShardRoot> = roots.iter().cloned()
-            .chain(successor.into_iter().flatten().map(|(_, root)| root.clone()))
-            .collect();
-        let Some(deadlines) = BirthDeadlines::at(&placement, &evidence, parent, u, unadopted)? else { return Ok(None) };
-        let owners = match successor {
-            Some(listed) => crate::successor_listings(&home, listed, &placement, u).await?,
-            None => crate::birth_listings_at(&home, &roots, &placement, cut.basis.version(), u).await?,
+        let Some(deadlines) = BirthDeadlines::at(&placement, root.catalog().shard_roots(), parent, u, Unadopted::Refuse)? else {
+            return Ok(None);
         };
+        let owners = crate::multi::fork::birth_listings_at(&home, &root, &placement, cut.basis.version(), u).await?;
+        Ok(Some(Self::with_owners(home, cut, u, owners, deadlines)))
+    }
+
+    /// The already-opened sources of D′, at its one selected cut.
+    pub async fn of_successor(
+        home: HeadState, lost: Uuid, cut: TimedCut, sources: &[rtdb_writer::plane::SuccessorOwner],
+    ) -> Result<Option<Self>> {
+        let u = cut.basis.version();
+        let placement = home.meta.shard_placement().clone();
+        let evidence: Vec<_> = home.catalog().shard_roots().iter().cloned()
+            .chain(sources.iter().map(|source| source.root.clone())).collect();
+        let Some(deadlines) = BirthDeadlines::at(&placement, &evidence, lost, u, Unadopted::Giver)? else { return Ok(None) };
+        let owners = crate::successor_listings(sources, &placement, u)?;
+        Ok(Some(Self::with_owners(home, cut, u, owners, deadlines)))
+    }
+
+    fn with_owners(home: HeadState, cut: TimedCut, u: Version, owners: Vec<OwnerListing>, deadlines: BirthDeadlines) -> Self {
         let locator = rtdb_tx::typed::placer::Locator::new(&home, rtdb_tx::typed::placer::declared_place);
-        Ok(Some(Self { u, cut, home, owners, deadlines, locator }))
+        Self { u, cut, home, owners, deadlines, locator }
     }
 
     /// Every listing a row's folded deadlines at the cut are read from, with its share at `u` and whether it is home's: the listing of

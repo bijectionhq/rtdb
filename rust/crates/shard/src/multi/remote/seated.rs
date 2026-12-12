@@ -586,8 +586,9 @@ impl SeatedTrim {
         if !trim_due(&root, self.since, last, writer.reader().pinned(), None) {
             return;
         }
-        let open = match self.trim_evidence(home, writer.shard(), root.frontier).await {
-            Ok(open) => open,
+        let (head, open) = match self.trim_evidence(home, writer.shard(), root.frontier).await {
+            Ok(Some(evidence)) => evidence,
+            Ok(None) => return,
             Err(error) => {
                 tracing::warn!(code = %error.code, shard = writer.shard().0,
                     "The shard could not read trim evidence; the next flush tries again");
@@ -609,21 +610,22 @@ impl SeatedTrim {
             return;
         }
         *trim_floor = (*trim_floor).max(root.frontier);
-        match self.databases.trim(self.database, &root).await {
+        match self.databases.trim(self.database, &root, &head).await {
             Ok(()) => *self.trimmed.lock().unwrap_or_else(|error| error.into_inner()) = Some(root.through),
             Err(error) => tracing::warn!(code = %error.code, shard = writer.shard().0,
                 "A seated shard's own log was not trimmed below its root; the next flush tries again"),
         }
     }
 
-    async fn trim_evidence(&self, home: &dyn HomeSide, shard: ShardId, through: Version) -> Result<Option<Version>> {
+    async fn trim_evidence(&self, home: &dyn HomeSide, shard: ShardId, through: Version) -> Result<Option<(HeadState, Option<Version>)>> {
         if home.handoff_trim_blocked(shard).await? {
-            return Ok(Some(Version(0)));
+            return Ok(None);
         }
         let log = self.databases.reader(self.database).await?;
         let decisions = own_tail(log.as_ref(), shard, self.since, through).await?;
         let (head, tail) = self.view.view().await?;
-        crate::multi::trim::local_xact_floor(shard, &decisions, self.databases.as_ref(), &head, tail.as_ref()).await
+        let floor = crate::multi::trim::local_xact_floor(shard, &decisions, self.databases.as_ref(), &head, tail.as_ref()).await?;
+        Ok(Some((head, floor)))
     }
 }
 

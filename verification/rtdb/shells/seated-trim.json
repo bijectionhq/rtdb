@@ -8,9 +8,10 @@
         "a seated node trims its shard's own log only below a root home's root of roots lists, held with the seat epoch it was published at, and only as that seat (SHARD-v2 R1, R4)": "let\\s+Some\\(root\\)\\s*=\\s*listed\\.at\\(writer\\.epoch\\(\\)\\)\\s*else\\s*\\{\\s*return\\s*\\};",
         "the listed root is recorded only by the flush that saw home list it, and is read back only for the seat's own epoch (SHARD-v2 R1, R4)": "\\.filter\\(\\|\\(held,\\s*_\\)\\|\\s*\\*held\\s*==\\s*epoch\\)",
         "a seated trim takes home's trim floors: a pinned reader, the Stream and the last trim, through the one shared function (SHARD-v2 R1, ix-interface 2)": "let\\s+mut\\s+trim_floor\\s+=\\s+reader\\.lock_trim\\(\\)\\.await;\\s+if\\s+!trim_due\\(\\&root,\\s+self\\.since,\\s+last,\\s+reader\\.pinned\\(\\),\\s+open\\)\\s+\\{\\s+return;\\s+\\}",
-        "a seated trim drops through the database's trim, which drops every segment through the drop-intent journal (SHARD-v2 R1)": "match\\s+self\\.databases\\.trim\\(self\\.database,\\s*&root\\)\\.await\\s*\\{\\s*Ok\\(\\(\\)\\)\\s*=>\\s*\\*self\\.trimmed",
-        "a seated trim computes X9 and preserves its log when durable evidence cannot be read (R87 X9)": "let open = match self\\.trim_evidence\\(home, writer\\.shard\\(\\), root\\.frontier\\)\\.await \\{\\s*Ok\\(open\\) => open,\\s*Err\\(error\\) => \\{[^}]*return;\\s*\\}\\s*\\};"
-      }
+        "a seated trim drops through the database's trim, which drops every segment through the drop-intent journal (SHARD-v2 R1)": "match\\s+self\\.databases\\.trim\\(self\\.database,\\s*&root,\\s*&head\\)\\.await\\s*\\{\\s*Ok\\(\\(\\)\\)\\s*=>\\s*\\*self\\.trimmed",
+        "a seated trim computes X9 and preserves its log when durable evidence cannot be read (R87 X9)": "let \\(head, open\\) = match self\\.trim_evidence\\(home, writer\\.shard\\(\\), root\\.frontier\\)\\.await \\{\\s*Ok\\(Some\\(evidence\\)\\) => evidence,\\s*Ok\\(None\\) => return,\\s*Err\\(error\\) => \\{[^}]*return;\\s*\\}\\s*\\};"
+      },
+      "note": "Rebound for R104 RC-K11 G1 (scale limits rev 3 §7.1) on the SHARD-v2 lifecycle."
     },
     {
       "paths": [

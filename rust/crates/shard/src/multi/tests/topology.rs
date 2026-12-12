@@ -6,7 +6,8 @@ use rtdb_fold_persisted::catalog::{ShardRoot, root_name};
 use rtdb_history::frame_header::FrameCoordinates;
 
 use super::*;
-use crate::{OwnerListing, birth_listings, birth_owner_databases, child_catalog};
+use crate::{OwnerListing, birth_owner_databases, child_catalog};
+use crate::multi::{fork::birth_listings, registered_roots::RegisteredHomeRoot};
 use rtdb_fold_persisted::history::PlacedRange;
 use rtdb_value::cell::CellMask;
 
@@ -463,7 +464,12 @@ async fn placed_fork_deadlines_use_the_pinned_placement_version() -> Result<()> 
 
     let latest = parent_meta.fold_shard_record(&place(ShardId::HOME, places), 60)?;
     let home = home.with_meta(Arc::new(latest));
-    let placement = crate::BirthPlacementVersion::from_root(home.catalog(), parent, at, pinned.digest).await?;
+    let refused = rtdb_fold_persisted::placed_roots::retained::RegisteredRetainedRoot::require(
+        &database.store, parent, Lsn(at.0), pinned.digest,
+    ).await.unwrap_err();
+    assert_eq!(refused.code, rtdb_fold_persisted::errors::BASIS_RETIRED);
+    let registered = fixture_registration(&database.store, parent, at.0, pinned.digest).await;
+    let placement = crate::BirthPlacementVersion::from_root(home.catalog(), registered).await?;
     let sources = crate::BirthDeadlineSources::of_fork(home, parent, placement, cut(42)).await?.unwrap();
     assert_eq!(sources.u, Version(43));
     assert_eq!(sources.cut, cut(42));
@@ -506,7 +512,9 @@ async fn birth_root_listed_fork_caps_at_the_owner_version_even_when_home_lsn_is_
     let home = home.with_catalog(Arc::new(catalog));
     let buffers = Arc::new(rtdb_unit_store::cache::BufferPool::new(Arc::clone(&database.store), 1 << 20, rtdb_effects::system::monotonic()));
 
-    let birth = crate::multi::fork::compose_listed(&home, parent, child, ForkFrom::Head, (at, [7; 32]), &buffers, HeadLimits::default()).await?;
+    let (home_root, _) = write_root(&home.image()?.with_frontier(Version(4), at), home.catalog(), at, &database.store).await?;
+    let registered = fixture_registration(&database.store, parent, at.0, home_root.digest).await;
+    let birth = crate::multi::fork::compose_listed(&home, child, ForkFrom::Head, registered, &buffers, HeadLimits::default()).await?;
     assert_eq!(birth.cut, owner.cut());
     assert_eq!(birth.head.meta.birth_root_lsn(), Some(at));
     assert_eq!(birth.head.meta.inherited_birth_version(), Some(frontier));
@@ -589,7 +597,7 @@ async fn restore_fork_and_dprime_install_home_prefix_anchors_at_home() {
 async fn a_fork_child_s_catalog_at_one_shard_is_the_parent_s_image_byte_for_byte() {
     let alone = Database::new();
     let parent = alone.writer(ShardId::HOME, HOME_EPOCH.0).await;
-    let listings = birth_listings(parent.head(), &[], &alone.home.placement(), Version(1)).await.unwrap();
+    let listings = Vec::new();
     assert!(listings.is_empty(), "a database of one shard has no owner but home");
     let image = child_catalog(parent.head().catalog(), &listings, SpaceId([9; 32]), RootLsn(1)).await.unwrap().catalog;
     assert_eq!(image.top_digest().unwrap(), parent.head().catalog().top_digest().unwrap(),
@@ -611,13 +619,29 @@ async fn a_birth_lists_every_p_star_owner_and_refuses_one_whose_root_falls_short
 
     // GUESSED fixture: a root of shard 2, which P* does not place (a merged giver's last root), and shard 1's root below its frontier.
     let merged = ShardRoot { shard: ShardId(2), places: vec![quarter(0xc0)], ..listed_root(one.head(), ShardId(1), c) };
-    let refused = birth_listings(home.head(), &[merged], &placement, c).await.err().expect("a merged owner is refused");
+    async fn home_listing(database: &Database, home: &HeadState, roots: Vec<ShardRoot>, at: RootLsn) -> RegisteredHomeRoot {
+        use rtdb_fold_persisted::catalog::{database_id, roots::write_root};
+        let parent = uuid::Uuid::from_bytes([1; 16]);
+        let catalog = home.image().unwrap().with_catalog_id(database_id(parent)).with_shard_roots(roots).unwrap();
+        let (root, _) = write_root(&catalog, &catalog, at, &database.store).await.unwrap();
+        let registered = fixture_registration(&database.store, parent, at.0, root.digest).await;
+        RegisteredHomeRoot::open(&catalog, registered).await.unwrap()
+    }
+    let registered = home_listing(&database, home.head(), vec![merged], RootLsn(10)).await;
+    let refused = birth_listings(home.head(), &registered, &placement, c).await.err().expect("a merged owner is refused");
     assert_eq!(refused.code, crate::errors::FORK_UNFLUSHED, "a P* owner with no listed root is refused; another shard's root stands for none");
     let behind = ShardRoot { frontier: Version(0), ..listed_root(one.head(), ShardId(1), c) };
-    let refused = birth_listings(home.head(), &[behind], &placement, c).await.err().expect("an owner behind the cut is refused");
+    let registered = home_listing(&database, home.head(), vec![behind], RootLsn(11)).await;
+    let refused = birth_listings(home.head(), &registered, &placement, c).await.err().expect("an owner behind the cut is refused");
     assert_eq!(refused.code, crate::errors::FORK_UNFLUSHED, "every P* owner lists a root at or above its fork frontier");
-    let refused = birth_listings(home.head(), &[], &placement, c).await.err().expect("a missing owner is refused");
+    let registered = home_listing(&database, home.head(), vec![], RootLsn(12)).await;
+    let refused = birth_listings(home.head(), &registered, &placement, c).await.err().expect("a missing owner is refused");
     assert_eq!(refused.code, crate::errors::FORK_UNFLUSHED, "a placed owner with no listed root is refused");
+}
+
+pub(super) async fn restore_with_fixture(database: &Database, writers: &mut [ShardWriter], entry: rtdb_history::Entry) -> Result<Bound> {
+    let root = fixture_registration(&database.store, uuid::Uuid::from_bytes([1; 16]), 0, [0; 32]).await;
+    crate::multi::fork::restore(&database.home, writers, root, entry).await
 }
 
 async fn restored(database: &Database, cap: i64, position: Version, shards: &[ShardId]) -> rtdb_history::Entry {
@@ -632,6 +656,17 @@ async fn restored(database: &Database, cap: i64, position: Version, shards: &[Sh
 }
 
 #[tokio::test]
+async fn registered_roots_restore_refuses_a_registered_digest_for_another_position() {
+    let database = Database::new();
+    let predecessor = fixture_registration(&database.store, uuid::Uuid::from_bytes([1; 16]), 1, [0; 32]).await;
+    let entry = restored(&database, 500, Version(0), &[ShardId::HOME]).await;
+    let before = database.log.frames().len();
+    let error = crate::multi::fork::restore(&database.home, &mut [], predecessor, entry).await.unwrap_err();
+    assert_eq!(error.code, rtdb_fold_persisted::errors::BASIS_RETIRED);
+    assert_eq!(database.log.frames().len(), before);
+}
+
+#[tokio::test]
 async fn a_restore_of_shards_is_a_global_record_each_applies_before_a_later_version() {
     let database = Database::new();
     database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
@@ -641,7 +676,7 @@ async fn a_restore_of_shards_is_a_global_record_each_applies_before_a_later_vers
     ok(two.transact(&[delete(b"a", TWO)]).await);
 
     // SHARD-v2 R60 A2: a shard holding rows above the cut is refused before any record is begun, so nothing waits on it.
-    let refused = restore(&database.home, std::slice::from_mut(&mut two), restored(&database, 500, Version(0), &[ShardId::HOME, ShardId(1), ShardId(2)]).await).await.unwrap_err();
+    let refused = restore_with_fixture(&database, std::slice::from_mut(&mut two), restored(&database, 500, Version(0), &[ShardId::HOME, ShardId(1), ShardId(2)]).await).await.unwrap_err();
     assert_eq!(refused.code, rtdb_writer::errors::RESTORE_UNFLUSHED);
     let granted = tokio::time::timeout(std::time::Duration::from_secs(5), own_port(&database, ShardId(1)).await.grant(ask(ShardId(1), 1, HOME_EPOCH)))
         .await.expect("a released Restored gates no grant").unwrap();
@@ -649,10 +684,10 @@ async fn a_restore_of_shards_is_a_global_record_each_applies_before_a_later_vers
         shard: ShardId(1), epoch: 1, home_epoch: HOME_EPOCH, frames: Vec::new(), released: vec![granted.grants[0].version],
     };
     own_port(&database, ShardId(1)).await.submit(release).await.unwrap();
-    assert_eq!(restore(&database.home, &mut [], rtdb_history::Entry::default()).await.unwrap_err().code, crate::errors::TOPOLOGY_INVALID);
+    assert_eq!(restore_with_fixture(&database, &mut [], rtdb_history::Entry::default()).await.unwrap_err().code, crate::errors::TOPOLOGY_INVALID);
 
     // Restored to a time after every batch: no shard has a row to undo, and each takes the record at its version.
-    let bound = restore(&database.home, std::slice::from_mut(&mut one), restored(&database, 1_000_000_000, Version(u64::from(u32::MAX)), &[ShardId::HOME, ShardId(1), ShardId(2)]).await).await.unwrap();
+    let bound = restore_with_fixture(&database, std::slice::from_mut(&mut one), restored(&database, 1_000_000_000, Version(u64::from(u32::MAX)), &[ShardId::HOME, ShardId(1), ShardId(2)]).await).await.unwrap();
     assert_eq!(one.globals_through(), bound.through, "a given writer applies the Restored at once");
     let later = ok(two.transact(&[delete(b"b", TWO)]).await);
     assert!(later > bound.through.0);
@@ -686,7 +721,7 @@ async fn a_restore_undoes_a_definition_an_idle_shard_applied_after_the_cap() {
         "the shard's replica is stamped at the time home's record took");
 
     // Shard 1 is idle since before the cap: it has no row to undo, but the definition it applied after the cap is undone.
-    let bound = restore(&database.home, std::slice::from_mut(&mut one), restored(&database, cap.0, Version(written), &[ShardId::HOME, ShardId(1)]).await).await.unwrap();
+    let bound = restore_with_fixture(&database, std::slice::from_mut(&mut one), restored(&database, cap.0, Version(written), &[ShardId::HOME, ShardId(1)]).await).await.unwrap();
     assert_eq!(one.globals_through(), bound.through);
     assert_eq!(one.head().cut().basis.position(), written, "the idle shard's own rows stay");
     assert!(one.head().meta.defined_at(&table).is_none(), "the restore takes the shard's definitions back to the cap, as home's");
@@ -726,7 +761,7 @@ async fn a_restore_raises_home_time_above_cap_across_live_grants_and_resume() {
     ok(two.transact(&[delete(b"a", TWO)]).await);
 
     let cap = 1_000_000_000;
-    let bound = restore(&database.home, std::slice::from_mut(&mut one),
+    let bound = restore_with_fixture(&database, std::slice::from_mut(&mut one),
         restored(&database, cap, Version(u64::from(u32::MAX)), &[ShardId::HOME, ShardId(1), ShardId(2)]).await).await.unwrap();
     assert_eq!(one.head().meta.census_fold().time(), Timestamp(cap));
 

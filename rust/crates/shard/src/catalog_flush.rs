@@ -285,6 +285,7 @@ impl CatalogFlush {
         let since = self.since(ShardId::HOME, head.catalog());
         let previous = self.previous(ShardId::HOME, head.catalog());
         let database = self.database;
+        let epoch = home_handle.home_epoch().0;
         let publication = self.publications.publication();
         // Home's sketch drop is a record of its stream, after its `Publish` records, as today's root appends it. It is
         // read off the head with the publications folded, as the root will name it: a publication registers its table
@@ -301,6 +302,10 @@ impl CatalogFlush {
             .ok_or_else(|| Anomaly::from_code(rtdb_writer::errors::FLUSH_CHAIN, "The log was trimmed with no published root"))?;
         // Home seals the chain into the `RootPublish` once the records before it are durable (`append_exclusive`).
         let home = Arc::clone(&home_handle);
+        let inventory = CollectionRecords::new(self.units());
+        let mut live: Vec<_> = inventory.read_root_register(database).await?
+            .iter().flat_map(|register| register.root_published()).collect();
+        let prior = live.clone();
         let (bound, (published, root), sealed) = home_handle.append_exclusive(count, Some(chain), |slots: Vec<(Version, logkeeper_contract::Lsn)>| async move {
             // The root names the state a replay holds after the record before its `RootPublish`, which folded the
             // witnesses of every frame of the log, the group's first frame carrying those no frame carried yet.
@@ -336,9 +341,11 @@ impl CatalogFlush {
             // collection reclaims a shard's superseded pages and the compacted files of its catalog (SHARD-v2 §2, K11).
             let changes = root_changes(&since, &image, previous, &root, image.names(), &publication.store).await?;
             let mut added = changes.added;
-            added.insert(placed_roots::root_key(database, logkeeper_contract::Lsn(through.0))?);
+            added.insert(placed_roots::root_key(database, logkeeper_contract::Lsn(through.0 + 1))?);
             let retirement = Retirement::from_keys(through.0, root.digest, changes.retired, added)?;
-            CollectionRecords::new(&publication.store).write_retirement(database, &retirement).await?;
+            let inventory = CollectionRecords::new(&publication.store);
+            inventory.write_retirement(database, &retirement).await?;
+            inventory.write_root_register(database, epoch, prior, Some((through.0, root.digest))).await?;
             let root_publish = RootPublish {
                 frontier: beacon, through, root: root.digest, codec: CATALOG_CODEC, chain: [0; 32], fold: image.fold_digest()?,
                 t_through: meta.head().system_time, reader_lease_floor: Timestamp::MIN, writer_history_floor: history_floor.0,
@@ -363,12 +370,15 @@ impl CatalogFlush {
             Ok((appended, (published, (root, image))))
         }).await?;
         let (root, image) = root;
+        let identity = (bound.lsn.0 - 1, root.digest);
         let sealed = sealed.ok_or_else(|| Anomaly::from_code(rtdb_writer::errors::FLUSH_CHAIN, "Home's root group sealed no chain"))?;
         *self.chain.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some((sealed, bound.lsn));
         // Noted first: the rebase publishes the head its fresh reads see, which the `RootPublish` moved.
         writer.note_frame(bound.through, bound.lsn);
         writer.rebase(published)?;
         self.rooted(ShardId::HOME, root, image);
+        live.push(identity);
+        inventory.write_root_register(database, epoch, live, None).await?;
         let beacon = Version(bound.through.0 - 1);
         Ok(ShardRoot { shard: ShardId::HOME, places: vec![PlaceRange::Home], root, frontier: beacon, through: Lsn(bound.lsn.0 - 1) })
     }

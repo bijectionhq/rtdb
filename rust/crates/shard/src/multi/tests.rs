@@ -137,6 +137,15 @@ struct Database {
     ports: std::sync::Mutex<std::collections::BTreeMap<ShardId, Arc<OwnLogPort>>>,
 }
 
+async fn fixture_registration(
+    store: &UnitStore, database: uuid::Uuid, through: u64, digest: [u8; 32],
+) -> rtdb_fold_persisted::placed_roots::retained::RegisteredRetainedRoot {
+    use rtdb_fold_persisted::placed_roots::retained::RegisteredRetainedRoot;
+    rtdb_unit_store::reclaim_ledger::CollectionRecords::new(store)
+        .write_root_register(database, HOME_EPOCH.0, [(through, digest)], None).await.unwrap();
+    RegisteredRetainedRoot::require(store, database, Lsn(through), digest).await.unwrap()
+}
+
 /// The id of the own database of `shard` in a [`Database`].
 /// The root of `shard` that `home`'s root of roots lists: what a merge composes from (SHARD-v2 R60 P1 §3, M0).
 fn listed_root(home: &ShardWriter, shard: ShardId) -> Option<rtdb_fold_persisted::catalog::ShardRoot> {

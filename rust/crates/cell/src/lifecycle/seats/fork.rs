@@ -379,8 +379,7 @@ impl Seats {
                 let retained = RegisteredRetainedRoot::require(
                     buffers.object_store().as_ref(), fork.parent, Lsn(fork.at), fork.root,
                 ).await?;
-                let (at, root) = retained.identity();
-                let placement = rtdb_shard::BirthPlacementVersion::from_root(home.catalog(), retained.database(), rtdb_value::coord::Lsn(at), root).await?;
+                let placement = rtdb_shard::BirthPlacementVersion::from_root(home.catalog(), retained).await?;
                 rtdb_shard::BirthDeadlineSources::of_fork(home, fork.parent, placement, cut).await
             }
             ForkCut::DeclaredLoss { lost } => {
@@ -395,7 +394,7 @@ impl Seats {
                 // lost home's successor is composed in the same birth that reads this, so its sources are always at hand here.
                 let sources = successor.ok_or_else(|| Anomaly::from_code(crate::errors::LOSS_DURABLE_PENDING,
                     "A lost home of shards' successor composes its deadline state from its composition's listings; declare the loss again"))?;
-                rtdb_shard::BirthDeadlineSources::of_successor(home, lost, sources.cut, &sources.roots).await
+                rtdb_shard::BirthDeadlineSources::of_successor(home, lost, sources.cut, &sources.owners).await
             }
             _ => Ok(None),
         }

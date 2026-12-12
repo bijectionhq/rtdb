@@ -351,11 +351,11 @@ impl Committed {
                     head.meta = Arc::new(DbHead::clone(&head.meta).succeeding_loss(*lost.as_bytes()));
                 }
                 let succession = head.meta.birth_succession();
-                let mut state = Self::over(head, catalogs, receipt_retention, next(Lsn(fork.at))?, None).await?;
+                let first_lsn = next(birth.image().through)?;
+                let mut state = Self::over(head, catalogs, receipt_retention, first_lsn, None).await?;
                 // SHARD-v2 R60 RV2: the successor `D′` of a lost home of shards places its first frame at `F′`, through the aligned
                 // offset its birth fixes (A6), above every version the lost line used. Other shared forks must start
                 // above their inherited cut and caps, including a one-stream fork of a parent with an aligned offset.
-                let first_lsn = next(Lsn(fork.at))?;
                 if let Some(first) = succession.or_else(|| state.transactions.head().meta.fork_line_start(rtdb_value::coord::Lsn(first_lsn.0))) {
                     state.stream = FrameCoordinates::aligned_at(first_lsn, first)?;
                     state.stream_fixed = true;

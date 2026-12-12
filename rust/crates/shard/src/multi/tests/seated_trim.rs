@@ -454,7 +454,7 @@ async fn an_existing_owner_trim_refuses_a_lease_above_homes_history_floor_after_
     let root = seated.root();
     let below = Version(root.frontier.0 - 1);
     // Stand in for a checkpoint left by an owner on the pre-R107 trim path.
-    seated.loopback.databases.trim(seated.database, &root).await.unwrap();
+    seated.loopback.databases.trim(seated.database, &root, seated.writer.head()).await.unwrap();
     let database = &seated.loopback.database;
     let reseated = reseat_in_memory_home(&database.home, &database.log, DbHead::genesis([1; 16])).unwrap();
     let home = seated.loopback.side(&reseated);

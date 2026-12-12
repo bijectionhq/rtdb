@@ -1,0 +1,53 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/catalog_flush.rs"
+      ],
+      "note": "R104 RC-K11 G1 (scale limits rev 3 §7.1), SHARD-v2 §1 and R60.",
+      "require": {
+        "Home registers its root before publication and promotes it after append": "inventory\\.write_root_register\\(database, epoch, prior, Some\\(\\(through\\.0, root\\.digest\\)\\)\\)\\.await\\?;[\\s\\S]*?appended\\.push\\(rtdb_history::Entry::single\\(&RootPublishSection\\(root_publish\\)\\)\\?\\);[\\s\\S]*?inventory\\.write_root_register\\(database, epoch, live, None\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/loss/home_loss/successor.rs"
+      ],
+      "require": {
+        "D′ obtains its alternate owner source from Home registration and checks floor coverage": "RegisteredRetainedRoot::newest_published\\(store\\.as_ref\\(\\), lost_database\\)\\.await\\?[\\s\\S]*?base_root\\(&checkpoint, newest\\.as_ref\\(\\), &seat\\.survivor, retained_floor\\)\\?;[\\s\\S]*?let own = newest\\.map\\(checked\\)\\.transpose\\(\\)\\?\\.flatten\\(\\)\\s*\\.filter\\(\\|root\\| root\\.root\\(\\)\\.frontier >= retained_floor\\);",
+        "transient replay opens its checked base and passes forward the rebuilt state": "registered: &RegisteredOwnerRoot,[\\s\\S]*?let mut head = registered\\.head\\(home\\)\\.await\\?;[\\s\\S]*?let head = writer\\.head\\(\\)\\.flushed_image\\(\\)\\?\\.ok_or_else\\(\\|\\| unflushed\\(shard\\)\\)\\?;\\s*Ok\\(\\(root, head\\)\\)"
+      },
+      "forbid": {
+        "select a root from a storage listing": "\\b(?:newest_object|root_images|root_objects|list|list_page)\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/registered_roots.rs"
+      ],
+      "require": {
+        "installable owner listings come from the digest-bound Home catalog for their database": "home\\.install_listed\\(root_ref\\(registered\\.database\\(\\), through, digest\\)\\)\\.await\\?;[\\s\\S]*?self\\.catalog\\.shard_roots\\(\\)\\.iter\\(\\)\\.cloned\\(\\)\\.map\\(RegisteredOwnerRoot\\)[\\s\\S]*?if owner != Some\\(database\\) \\{\\s*return Ok\\(None\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/sharded/restore.rs"
+      ],
+      "require": {
+        "a kept or explicit fork pin must name a registered predecessor before opening its edge": "async fn protect_pin\\([\\s\\S]*?registered: RegisteredRetainedRoot,[\\s\\S]*?registered\\.database\\(\\) != self\\.database \\|\\| \\(at, root\\) != \\(pinned\\.at\\.0, pinned\\.root\\)[\\s\\S]*?RegisteredHomeRoot::open\\(current\\.catalog\\(\\), registered\\)\\.await\\?;[\\s\\S]*?lineage::open_edge",
+        "a placed restore carries its checked predecessor to the ordered append": "let registered = require_home\\(&context\\.store, context\\.database, home_root\\)\\.await\\?;\\s*let \\(through, digest\\) = registered\\.identity\\(\\);[\\s\\S]*?restore_with\\(&self\\.home, &mut writers, registered, sections,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/own/own_db.rs"
+      ],
+      "require": {
+        "owner trim opens the registered Home listing and registers its checkpoint before dropping": "let owner = home\\.owner_in\\(root\\.shard, database\\)\\?\\.filter\\(\\|owner\\| owner\\.root\\(\\) == root\\)\\.ok_or_else\\(retired\\)\\?;\\s*self\\.trim_registered\\(database, owner\\)\\.await[\\s\\S]*?inventory\\.write_root_register\\(database, seat\\.epoch\\.0, \\[\\(root\\.through\\.0, root\\.root\\.digest\\)\\], None\\)\\.await\\?;[\\s\\S]*?resume_segment_drops"
+      },
+      "forbid": {
+        "owner checkpoint and floor selection cannot use object listings": "\\b(?:newest_object|durable_point)\\("
+      }
+    }
+  ]
+}

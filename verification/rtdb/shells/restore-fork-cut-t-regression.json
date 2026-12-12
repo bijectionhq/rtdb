@@ -21,8 +21,9 @@
         "rust/crates/shard/src/multi/fork.rs"
       ],
       "require": {
-        "CUT-T fork requires a root covering at least the requested cut": "fn fork_frontier_at\\([^\\n]+\\{\\s*Version\\(placement\\.adopted_places\\(shard\\)\\.filter\\(\\|place\\| \\*place <= u\\.0\\)\\.max\\(\\)\\.unwrap_or\\(0\\)\\.max\\(c\\.0\\)\\)[\\s\\S]*?let needed = fork_frontier_at\\(placement, shard, c, u\\);\\s*let root = roots\\.iter\\(\\)\\.filter\\(\\|root\\| root\\.shard == shard && root\\.frontier >= needed\\)"
-      }
+        "CUT-T fork requires a root covering at least the requested cut": "fn fork_frontier_at\\([^\\n]+\\{\\s*Version\\(placement\\.adopted_places\\(shard\\)\\.filter\\(\\|place\\| \\*place <= u\\.0\\)\\.max\\(\\)\\.unwrap_or\\(0\\)\\.max\\(c\\.0\\)\\)[\\s\\S]*?let needed = fork_frontier_at\\(placement, shard, c, u\\);\\s*let root = roots\\.listings\\(\\)\\.filter\\(\\|root\\|\\s*root\\.root\\(\\)\\.shard\\s*==\\s*shard\\s*&&\\s*root\\.root\\(\\)\\.frontier\\s*>=\\s*needed\\)"
+      },
+      "note": "Rebound for R104 RC-K11 G1 (scale limits rev 3 §7.1) on the SHARD-v2 lifecycle."
     }
   ]
 }

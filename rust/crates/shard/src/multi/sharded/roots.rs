@@ -133,7 +133,7 @@ impl Sharded {
                 continue;
             }
             *trim_floor = (*trim_floor).max(root.frontier);
-            match databases.trim(database, &root).await {
+            match databases.trim(database, &root, &home_head).await {
                 Ok(()) => { self.trimmed.insert(shard, root.through); }
                 Err(error) => tracing::warn!(code = %error.code, database = %database, shard = shard.0,
                     "A shard's own log was not trimmed below its root; the next root of roots tries again"),

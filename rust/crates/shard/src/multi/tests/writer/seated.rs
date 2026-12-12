@@ -913,12 +913,44 @@ async fn birth_root_listed_fork_accepts_a_cut_above_the_parked_root_position() {
     drop(writer);
     assert!(!parked.meta.shard_placement().ranges_of(ShardId(1)).is_empty());
     assert!(owned_version > point.at.0);
+    let registered = rtdb_fold_persisted::placed_roots::retained::RegisteredRetainedRoot::require(
+        cell.store.as_ref(), DATABASE, Lsn(point.at.0), point.root,
+    ).await.unwrap();
     let birth = crate::multi::fork::compose_listed(
-        &parked, DATABASE, CHILD, ForkFrom::Position(owned_version), (point.at, point.root), &buffers, limits,
+        &parked, CHILD, ForkFrom::Position(owned_version), registered, &buffers, limits,
     ).await.unwrap();
     assert_eq!(birth.cut.basis.position(), owned_version);
     assert_eq!(birth.head.cut().basis.position(), point.at.0);
     assert!(birth.head.catalog().shard_roots().is_empty());
+}
+
+#[tokio::test]
+async fn registered_roots_awake_fork_pin_cannot_register_a_stray_digest() {
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (mut writer, _) = placed_birth_with_unaligned_home(&cell, &log).await;
+    let buffers = writer.buffers();
+    let point = writer.sharded_or_refuse().unwrap().fork_point(ForkFrom::Head, &buffers).await.unwrap();
+    let pin = rtdb_history::lineage::ForkPinned {
+        child: rtdb_value::coord::DatabaseId::from(CHILD), at: point.at, root: [0xf1; 32],
+    };
+    let error = writer.shard_pin_fork(pin).await.unwrap_err();
+    assert_eq!(error.code, rtdb_fold_persisted::errors::BASIS_RETIRED);
+    let lineage = rtdb_unit_store::crypt::lineage::lineage(cell.store.as_ref(), DATABASE).await.unwrap();
+    assert!(!lineage.edges.contains_key(&rtdb_unit_store::crypt::lineage::edge_key(CHILD)));
+}
+
+#[tokio::test]
+async fn registered_roots_cold_fork_refuses_a_checkpoint_removed_from_inventory() {
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (mut writer, _) = placed_birth_with_unaligned_home(&cell, &log).await;
+    let point = writer.shard_fork_point(ForkFrom::Head).await.unwrap();
+    let checkpoint = rtdb_fold_persisted::placed_roots::newest_checkpoint(cell.store.as_ref(), DATABASE).await.unwrap().unwrap();
+    assert_eq!(checkpoint.through, Lsn(point.at.0 + 1));
+    rtdb_unit_store::reclaim_ledger::CollectionRecords::new(cell.store.as_ref()).delete_root_register(DATABASE).await.unwrap();
+    let error = writer.shard_listed_cut(ForkFrom::Head).await.unwrap_err();
+    assert_eq!(error.code, rtdb_fold_persisted::errors::BASIS_RETIRED);
 }
 
 #[tokio::test]
@@ -2590,7 +2622,9 @@ async fn a_trim_the_seat_s_checkpoint_refuses_drops_nothing_from_the_shard_s_own
     let before = frames().await;
 
     let beyond = rtdb_fold_persisted::catalog::ShardRoot { through: rtdb_value::coord::Lsn(root.through.0 + 1_000_000), ..root.clone() };
-    assert!(databases.trim(database, &beyond).await.is_err(), "a root beyond every committed batch is refused by the seat's checkpoint");
+    let home = writer.sharded().unwrap().home_head().unwrap();
+    let refused = databases.trim(database, &beyond, &home).await.unwrap_err();
+    assert_eq!(refused.code, rtdb_fold_persisted::errors::BASIS_RETIRED);
     let after = frames().await;
     assert_eq!(after.len(), before.len(), "a refused trim drops no frame");
     assert!(matches!(databases.log_of(database).await.unwrap().head().await.unwrap().value, Head::Hot { .. }), "the shard's database still serves");
@@ -2804,7 +2838,8 @@ async fn an_owner_writer_archives_its_full_packs_in_its_own_database_before_it_a
     let owner_log = databases.log_of(owner).await.unwrap();
     assert!(owner_log.segment_holding(Lsn(first)).await.unwrap().is_some());
     databases.take_over(owner).await.unwrap();
-    databases.trim(owner, &root).await.unwrap();
+    flush.publish_roots(&mut runtime.home_writer, vec![root.clone()]).await.unwrap();
+    databases.trim(owner, &root, runtime.home_writer.head()).await.unwrap();
     assert!(owner_log.segment_holding(Lsn(first)).await.unwrap().is_none());
 
     let served = rtdb_writer::cut_evidence::read_kept_cut(units.as_ref(), "test", owner, Lsn(first))
