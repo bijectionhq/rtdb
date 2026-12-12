@@ -166,7 +166,7 @@ fn activity_uncertain(head: &HeadState, after: u64) -> bool {
     use rtdb_value::schema::Schema;
 
     // Erasure, placement or retained-history boundaries require the ordinary witness judgment.
-    !head.meta.erases_above(after).is_empty()
+    !head.erases_above(after).is_empty()
         || head.meta.shard_placement().version() > after
         || head.meta.restores().last().is_some_and(|restore| restore.at > after)
         || head.meta.raised_floor().is_some_and(|floor| floor.position > after)
