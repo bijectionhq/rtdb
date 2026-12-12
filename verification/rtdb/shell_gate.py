@@ -8215,9 +8215,9 @@ class ShellTests(unittest.TestCase):
         shell = "shard-flush-erasure"
         written = "a shard's files are frozen masked under the erasures last handed, and their mark is merged into the unrooted mark by its earliest"
         rooted = "after home's root of roots the shards' unrooted mark is merged before cover_unrooted runs, and the punctures follow"
-        appended = "                self.sharded_or_refuse()?.append_home_sections(rtdb_history::Entry::new(vec![section])?).await?;\n"
-        recorded = ("                let publication = self.flush_read().publications()?.publication();\n"
-                    "                rtdb_fold_persisted::ledger::erase_ledger::record_logged_puncture(publication.store.as_ref(), &domain, issuer, erase, database).await?;\n")
+        appended = "            core.sharded_or_refuse()?.append_home_sections(rtdb_history::Entry::new(vec![section])?).await?;\n"
+        recorded = ("            let publication = core.flush_read().publications()?.publication();\n"
+                    "            rtdb_fold_persisted::ledger::erase_ledger::record_logged_puncture(publication.store.as_ref(), &domain, issuer, erase, database).await?;\n")
         for law, original, replacement in (
             (written, "let frozen = live.freeze(hi)?.masking_erased(&erased, &self.memory)?;", "let frozen = live.freeze(hi)?;"),
             (written, "|held| held.earliest(&mark)", "|_| mark.clone()"),
@@ -8229,14 +8229,14 @@ class ShellTests(unittest.TestCase):
             ("masked_under merges a mark into the database's unrooted mark by its earliest",
              "Some(unrooted) => unrooted.earliest(mark),", "Some(_) => mark.clone(),"),
             ("a shard flush reads the ledgers afresh before it flushes, and runs what a root runs once the roots are cut",
-             "self.erasure_work().refresh_ledgers_now().await?;\n        self.resolve_family_before_flush().await?;\n        let mut root = self.sharded_or_refuse()?.flush_all().await?;",
-             "self.resolve_family_before_flush().await?;\n        let mut root = self.sharded_or_refuse()?.flush_all().await?;"),
+             "core.erasure_work().refresh_ledgers_now().await?;\n    core.resolve_family_before_flush().await?;\n    let mut root = core.sharded_or_refuse()?.flush_all().await?;",
+             "core.resolve_family_before_flush().await?;\n    let mut root = core.sharded_or_refuse()?.flush_all().await?;"),
             ("a shard flush reads the ledgers afresh before it flushes, and runs what a root runs once the roots are cut",
-             "self.resolve_family_before_flush().await?;\n        let mut root = self.sharded_or_refuse()?.flush_all().await?;",
-             "let mut root = self.sharded_or_refuse()?.flush_all().await?;"),
+             "core.resolve_family_before_flush().await?;\n    let mut root = core.sharded_or_refuse()?.flush_all().await?;",
+             "let mut root = core.sharded_or_refuse()?.flush_all().await?;"),
             ("a database of shards finishes its owed erase entry before a flush and waits on no member's resolution (SHARD-v2 R52, §5.1 K12)",
-             "self.erasure_work().finish_owed_erasure().await\n    }\n\n    async fn shard_enforce_flush",
-             "Ok(())\n    }\n\n    async fn shard_enforce_flush"),
+             "self.erasure_work().finish_owed_erasure().await",
+             "Ok(())"),
             ("a park resolves its family erases while the shard runtime runs, before it merges the shards",
              "self.erasure_work().refresh_ledgers_now().await?;\n        self.resolve_family_before_flush().await?;\n\n        let staging",
              "self.erasure_work().refresh_ledgers_now().await?;\n\n        let staging"),
@@ -8247,7 +8247,7 @@ class ShellTests(unittest.TestCase):
              "        self.rest().await?;\n        for shard in owed {", "        for shard in owed {"),
             ("a shard's rows are frozen over writers at rest, so no resolution lands between its freeze and its fold",
              "    pub async fn flush_all(&mut self) -> Result<ShardRoot> {\n        self.rest().await?;\n", "    pub async fn flush_all(&mut self) -> Result<ShardRoot> {\n"),
-            (rooted, "            self.erasure_work().masked_under(&mark);\n", "            let _ = mark;\n"),
+            (rooted, "        core.erasure_work().masked_under(&mark);\n", "        let _ = mark;\n"),
             ("each puncture is appended on home's stream before it is recorded as logged", appended + recorded, recorded + appended),
             ("earliest is the issuer-wise min of two marks, None lowest",
              "self.newest(db).min(other.newest(db))", "self.newest(db).max(other.newest(db))"),
