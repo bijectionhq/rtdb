@@ -1,6 +1,8 @@
 -- allium: 3
 
 -- S3 conditional reads, create-only puts, tag replacement and tagged deletion use Logkeeper's S3 object adapter.
+-- S3 blob and register listings use Logkeeper's bounded object page before projecting keys and metadata.
+-- A truncated S3 page without an advancing continuation refuses the listing.
 -- An unchanged conditional read carries no body and a lost precondition grants no write authority.
 -- A provider's opaque tag is the exact native precondition token, including the live generation on GCS.
 -- Storage subsystem: sealed unit publication, image publication, conditional directory registers,

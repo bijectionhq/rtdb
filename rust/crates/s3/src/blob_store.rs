@@ -32,7 +32,7 @@ use aws_sdk_s3::{
 use base64::Engine as _;
 use bytes::Bytes;
 use sha2::{Digest, Sha256};
-use logkeeper_net::S3Objects;
+use logkeeper_net::{Continuation, ListError, S3Objects, list_page};
 use logkeeper_proto::{Condition, Objects as _, RegisterError, TaggedObject};
 use rtdb_blob::{
     BlobMeta, BlobRetirement, BlobStore, CreateOutcome, Durability, EraseOutcome, Holds, IoRegion,
@@ -597,28 +597,34 @@ impl BlobStore for S3BlobStore {
             (None, Some(sub)) => Some(format!("{}/", sub.as_str())),
             (None, None) => None,
         };
-        let max_keys = i32::try_from(limit.clamp(1, 1000)).unwrap_or(1000);
+        let limit = limit.clamp(1, 1000);
         let client = self.client.clone();
         let bucket = self.bucket.clone();
-        let token = continuation.map(|c| c.as_str().to_owned());
         let base_prefix = self.prefix.clone();
         let err_key = prefix.cloned().unwrap_or_else(|| ObjectKey::new("list").expect("valid"));
+        let invalid = |error: ListError| Error::Remote {
+            key: err_key.to_string(),
+            message: error.to_string(),
+        };
+        let token = continuation
+            .map(|after| Continuation::new(after.as_str()))
+            .transpose()
+            .map_err(invalid)?;
         self.io
             .run_async(ctx, async move {
-                let mut req = client.list_objects_v2().bucket(&bucket).max_keys(max_keys);
-                if let Some(p) = physical_prefix.as_deref() {
-                    req = req.prefix(p);
-                }
-                if let Some(t) = token {
-                    req = req.continuation_token(t);
-                }
-                let page = req.send().await.map_err(|error| map_sdk_error(&err_key, error))?;
+                let page = list_page(&client, &bucket, physical_prefix.as_deref().unwrap_or(""), token, limit)
+                    .await
+                    .map_err(|error| match error {
+                        ListError::Request(error) => map_sdk_error(&err_key, *error),
+                        error => Error::Remote { key: err_key.to_string(), message: error.to_string() },
+                    })?;
                 let mut entries = Vec::new();
-                for obj in page.contents() {
-                    let raw_key = obj.key();
-                    let Some(logical) = ObjectKey::from_provider_listing(raw_key, base_prefix.as_ref(), physical_prefix.as_deref(), &err_key)? else { continue };
-                    let tag = require_strong_etag(&logical, obj.e_tag())?;
-                    let size = s3_size(obj.size(), &logical)?;
+                for obj in page.keys_with_metadata {
+                    let Some(logical) = ObjectKey::from_provider_listing(
+                        Some(&obj.key), base_prefix.as_ref(), physical_prefix.as_deref(), &err_key,
+                    )? else { continue };
+                    let tag = require_strong_etag(&logical, obj.e_tag.as_deref())?;
+                    let size = s3_size(obj.size, &logical)?;
                     entries.push(BlobMeta {
                         key: logical,
                         size,
@@ -627,11 +633,7 @@ impl BlobStore for S3BlobStore {
                         version: None,
                     });
                 }
-                let next = page
-                    .is_truncated()
-                    .filter(|t| *t)
-                    .and_then(|_| page.next_continuation_token())
-                    .map(ListContinuation::new);
+                let next = page.next.map(|next| ListContinuation::new(next.into_string()));
                 Ok(ListPage { entries, next })
             })
             .await
