@@ -493,7 +493,6 @@ async fn a_worker_refuses_retiring_key_providers() {
         identity: node.identity,
         certification: node.certification,
         registers: node.registers,
-        heads: rtdb_log::scoped_head::HeadCensus::new(media.heads.clone()),
         storage: node.domain.storage,
         network: node.network,
     });
