@@ -39,8 +39,8 @@ impl OpeningRange {
 
 #[derive(Debug)]
 pub struct Header {
-    pub first: u64,
-    pub last: u64,
+    pub first: Lsn,
+    pub last: Lsn,
     count: u32,
     genesis_bytes: u32,
     opening_bytes: u32,
@@ -56,20 +56,20 @@ impl Header {
         let (genesis_bytes, rest) = rest.split_first_chunk::<4>().ok_or_else(malformed)?;
         let (opening_bytes, birth) = rest.split_first_chunk::<4>().ok_or_else(malformed)?;
         let header = Self {
-            first: u64::from_be_bytes(*first),
-            last: u64::from_be_bytes(*last),
+            first: Lsn(u64::from_be_bytes(*first)),
+            last: Lsn(u64::from_be_bytes(*last)),
             count: u32::from_be_bytes(*count),
             genesis_bytes: u32::from_be_bytes(*genesis_bytes),
             opening_bytes: u32::from_be_bytes(*opening_bytes),
             birth: match birth { [0] => false, [1] => true, _ => return Err(malformed()) },
         };
-        if header.first == 0 || header.last < header.first || header.count == 0
-            || header.last - header.first >= MAX_RECORDS
-            || u64::from(header.count) > header.last - header.first + 1
+        if header.first == Lsn(0) || header.last < header.first || header.count == 0
+            || header.last.0 - header.first.0 >= MAX_RECORDS
+            || u64::from(header.count) > header.last.0 - header.first.0 + 1
         {
             return Err(malformed());
         }
-        let frames = header.last - header.first + 1;
+        let frames = header.last.0 - header.first.0 + 1;
         let min_openings = if header.birth {
             FrameOpening::MIN_GENESIS_BYTES as u64 + (frames - 1) * FrameOpening::MIN_CONTINUING_BYTES as u64
         } else {
@@ -91,19 +91,19 @@ impl Header {
     }
 
     fn offsets_end(&self) -> u64 {
-        self.index().end + (self.last - self.first + 2) * 4
+        self.index().end + (self.last.0 - self.first.0 + 2) * 4
     }
 
-    pub fn opening_offsets(&self, first: u64, last: u64) -> Result<Range<u64>> {
+    pub fn opening_offsets(&self, first: Lsn, last: Lsn) -> Result<Range<u64>> {
         if first < self.first || first > last || last > self.last { return Err(malformed()); }
         let start = self.index().end;
-        Ok(start + (first - self.first) * 4..start + (last - self.first + 2) * 4)
+        Ok(start + (first.0 - self.first.0) * 4..start + (last.0 - self.first.0 + 2) * 4)
     }
 
-    pub fn opening_ranges(&self, first: u64, last: u64, offsets: &[u8]) -> Result<Vec<OpeningRange>> {
+    pub fn opening_ranges(&self, first: Lsn, last: Lsn, offsets: &[u8]) -> Result<Vec<OpeningRange>> {
         if first < self.first || first > last || last > self.last { return Err(malformed()); }
         let (offsets, rem) = offsets.as_chunks::<4>();
-        if !rem.is_empty() || offsets.len() as u64 != last - first + 2 { return Err(malformed()); }
+        if !rem.is_empty() || offsets.len() as u64 != last.0 - first.0 + 2 { return Err(malformed()); }
         let base = self.offsets_end();
         offsets.windows(2).enumerate().map(|(index, ends)| {
             let start = u32::from_be_bytes(ends[0]);
@@ -111,7 +111,7 @@ impl Header {
             let len = end.checked_sub(start).ok_or_else(malformed)?;
             if end > self.opening_bytes { return Err(malformed()); }
             let range = base + u64::from(start)..base + u64::from(end);
-            if self.birth && first + index as u64 == self.first {
+            if self.birth && first == self.first && index == 0 {
                 if (len as usize) < FrameOpening::MIN_GENESIS_BYTES { return Err(malformed()); }
                 Ok(OpeningRange::Genesis(range))
             } else {
@@ -121,15 +121,15 @@ impl Header {
         }).collect()
     }
 
-    pub fn seals_at(&self, index: &[u8], position: u64, max: usize) -> Result<Range<u64>> {
+    pub fn seals_at(&self, index: &[u8], position: Lsn, max: usize) -> Result<Range<u64>> {
         let (ends, rest) = index.as_chunks::<8>();
         if !rest.is_empty() || ends.len() != self.count.div_ceil(INDEX_STRIDE) as usize
-            || ends.last().copied().map(u64::from_be_bytes) != Some(self.last)
+            || ends.last().copied().map(|end| Lsn(u64::from_be_bytes(end))) != Some(self.last)
             || !(self.first..=self.last).contains(&position)
         {
             return Err(malformed());
         }
-        let block = ends.partition_point(|end| u64::from_be_bytes(*end) < position);
+        let block = ends.partition_point(|end| Lsn(u64::from_be_bytes(*end)) < position);
         self.seals(block as u32 * INDEX_STRIDE, max.saturating_add(INDEX_STRIDE as usize - 1))
     }
 
@@ -180,7 +180,7 @@ pub fn encode(genesis: &SegmentGenesis, seals: &[BatchSeal], openings: &[FrameOp
         offsets.push(u32::try_from(payload.len()).map_err(|_| malformed())?);
     }
     let header = Header {
-        first: first.0, last: last.0, count, genesis_bytes: u32::try_from(genesis_bytes.len()).map_err(|_| malformed())?,
+        first, last, count, genesis_bytes: u32::try_from(genesis_bytes.len()).map_err(|_| malformed())?,
         opening_bytes: *offsets.last().ok_or_else(malformed)?, birth,
     };
     let length = usize::try_from(header.seals(0, seals.len())?.end).map_err(|_| malformed())?;
@@ -204,11 +204,11 @@ pub fn encode(genesis: &SegmentGenesis, seals: &[BatchSeal], openings: &[FrameOp
 
 /// Verifies a window starting at the seal that contains `position`.
 pub fn evidence(
-    header: &Header, genesis: &[u8], seals: &[u8], database: uuid::Uuid, segment: u128, position: u64, max: usize,
+    header: &Header, genesis: &[u8], seals: &[u8], database: uuid::Uuid, segment: u128, position: Lsn, max: usize,
 ) -> Result<Vec<WriterSeal>> {
     let genesis = SegmentGenesis::decode(genesis).ok_or_else(malformed)?;
-    if !genesis.well_formed() || genesis.id().0 != segment || genesis.base.0 > header.first
-        || (header.birth && genesis.base.0 != header.first)
+    if !genesis.well_formed() || genesis.id().0 != segment || genesis.base > header.first
+        || (header.birth && genesis.base != header.first)
         || crate::log_address::database(&genesis.db) != database
     {
         return Err(malformed());
@@ -216,15 +216,15 @@ pub fn evidence(
     let (batches, rest) = seals.as_chunks::<BATCH_SEAL_BYTES>();
     if !rest.is_empty() { return Err(malformed()); }
     let first = batches.partition_point(|batch| {
-        BatchSeal::decode(batch).is_some_and(|seal| seal.last.0 < position)
+        BatchSeal::decode(batch).is_some_and(|seal| seal.last < position)
     });
     let mut previous = None;
     let window = batches.get(first..).filter(|window| !window.is_empty()).ok_or_else(malformed)?;
     window.iter().take(max).map(|bytes| {
         let batch = BatchSeal::decode(bytes).ok_or_else(malformed)?;
-        if !batch.span_valid(genesis.base) || batch.last.0 > header.last || !batch.verifies_batch(&genesis.header())
-            || batch.previous_last.0 < header.first - 1
-            || !previous.as_ref().map_or_else(|| batch.holds(Lsn(position)), |before| batch.links_onto(before))
+        if !batch.span_valid(genesis.base) || batch.last > header.last || !batch.verifies_batch(&genesis.header())
+            || batch.previous_last.0 < header.first.0 - 1
+            || !previous.as_ref().map_or_else(|| batch.holds(position), |before| batch.links_onto(before))
         {
             return Err(malformed());
         }
@@ -296,9 +296,9 @@ mod tests {
         let index = [256u64, 512, 513].into_iter().flat_map(u64::to_be_bytes).collect::<Vec<_>>();
         let start = header.offsets_end() + u64::from(header.opening_bytes);
         let size = BATCH_SEAL_BYTES as u64;
-        assert_eq!(header.seals_at(&index, 256, 2).unwrap(), start..start + 257 * size);
-        assert_eq!(header.seals_at(&index, 257, 2).unwrap(), start + 256 * size..start + 513 * size);
-        assert_eq!(header.seals_at(&index, 513, 2).unwrap(), start + 512 * size..start + 513 * size);
+        assert_eq!(header.seals_at(&index, Lsn(256), 2).unwrap(), start..start + 257 * size);
+        assert_eq!(header.seals_at(&index, Lsn(257), 2).unwrap(), start + 256 * size..start + 513 * size);
+        assert_eq!(header.seals_at(&index, Lsn(513), 2).unwrap(), start + 512 * size..start + 513 * size);
     }
 
     #[test]
@@ -326,12 +326,12 @@ mod tests {
 
         let offsets: Vec<u8> = [0u32, genesis_min, genesis_min + continuing_min, genesis_min + 2 * continuing_min]
             .into_iter().flat_map(u32::to_be_bytes).collect();
-        let slots = birth_pack.opening_ranges(1, 3, &offsets).unwrap();
+        let slots = birth_pack.opening_ranges(Lsn(1), Lsn(3), &offsets).unwrap();
         assert!(matches!(slots.as_slice(), [OpeningRange::Genesis(_), OpeningRange::Continuing(_), OpeningRange::Continuing(_)]));
 
         let short_genesis: Vec<u8> = [0u32, continuing_min, 2 * continuing_min, genesis_min + 2 * continuing_min]
             .into_iter().flat_map(u32::to_be_bytes).collect();
-        assert_eq!(birth_pack.opening_ranges(1, 3, &short_genesis).unwrap_err().code.name, "rtdb.adapter/cut-evidence");
+        assert_eq!(birth_pack.opening_ranges(Lsn(1), Lsn(3), &short_genesis).unwrap_err().code.name, "rtdb.adapter/cut-evidence");
 
         let signer = Signer::generate().unwrap();
         let genesis = test_genesis(&signer, Lsn(1));
@@ -372,8 +372,8 @@ mod tests {
         let packed = encode(&genesis, &[first_seal, second_seal], &[birth_opening.clone(), untimed_opening.clone()]).unwrap();
         let decoded_header = Header::decode(&packed[..HEADER_BYTES as usize]).unwrap();
         assert!(decoded_header.birth);
-        let offsets_range = decoded_header.opening_offsets(1, 2).unwrap();
-        let slots = decoded_header.opening_ranges(1, 2, &packed[offsets_range.start as usize..offsets_range.end as usize]).unwrap();
+        let offsets_range = decoded_header.opening_offsets(Lsn(1), Lsn(2)).unwrap();
+        let slots = decoded_header.opening_ranges(Lsn(1), Lsn(2), &packed[offsets_range.start as usize..offsets_range.end as usize]).unwrap();
         assert_eq!(slots.len(), 2);
         let first_bytes = &packed[slots[0].range().start as usize..slots[0].range().end as usize];
         let second_bytes = &packed[slots[1].range().start as usize..slots[1].range().end as usize];
@@ -385,8 +385,8 @@ mod tests {
         let continuing_pack = encode(&genesis, &[second_seal], &[untimed_opening.clone()]).unwrap();
         let continuing_header = Header::decode(&continuing_pack[..HEADER_BYTES as usize]).unwrap();
         assert!(!continuing_header.birth);
-        let offsets_range = continuing_header.opening_offsets(2, 2).unwrap();
-        let slots = continuing_header.opening_ranges(2, 2, &continuing_pack[offsets_range.start as usize..offsets_range.end as usize]).unwrap();
+        let offsets_range = continuing_header.opening_offsets(Lsn(2), Lsn(2)).unwrap();
+        let slots = continuing_header.opening_ranges(Lsn(2), Lsn(2), &continuing_pack[offsets_range.start as usize..offsets_range.end as usize]).unwrap();
         assert!(matches!(slots.as_slice(), [OpeningRange::Continuing(_)]));
         let bytes = &continuing_pack[slots[0].range().start as usize..slots[0].range().end as usize];
         assert_eq!(slots[0].decode(bytes).unwrap(), untimed_opening);
@@ -437,8 +437,8 @@ mod tests {
             plain_root(Lsn(2), commits).unwrap(), Lsn(3));
         let packed = encode(&genesis, &[seal], &openings).unwrap();
         let header = Header::decode(&packed[..HEADER_BYTES as usize]).unwrap();
-        let offsets = header.opening_offsets(2, 3).unwrap();
-        let slots = header.opening_ranges(2, 3, &packed[offsets.start as usize..offsets.end as usize]).unwrap();
+        let offsets = header.opening_offsets(Lsn(2), Lsn(3)).unwrap();
+        let slots = header.opening_ranges(Lsn(2), Lsn(3), &packed[offsets.start as usize..offsets.end as usize]).unwrap();
         let reopened = slots.into_iter().map(|slot| {
             let range = slot.range();
             slot.decode(&packed[range.start as usize..range.end as usize]).unwrap()

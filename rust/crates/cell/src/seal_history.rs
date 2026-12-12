@@ -203,12 +203,12 @@ impl SealHistory {
         let mut result = Vec::new();
         while at < through && result.len() < max {
             let count = max - result.len();
-            let kept = archive.seals_after(at.0, through.0, count).await?;
+            let kept = archive.seals_after(at, through, count).await?;
             let next = if kept.is_empty() {
                 let read = Self::live_seals(log, at, count).await?;
                 if read.is_empty() {
                     // A roll can publish the pack and remove its key during the keeper read.
-                    archive.seals_after(at.0, through.0, count).await?
+                    archive.seals_after(at, through, count).await?
                 } else {
                     read
                 }
@@ -240,7 +240,7 @@ impl SealHistory {
         let matches = |genesis: &SegmentGenesis| genesis.db == log.db && genesis.well_formed()
             && genesis.base == first && genesis.id() == segment && chain_base(genesis.id()) == chain;
         let archived = || async {
-            Ok::<_, Anomaly>(archive.seals_after(position.0, first.0, 1).await?.pop().map(|entry| entry.witness.genesis))
+            Ok::<_, Anomaly>(archive.seals_after(position, first, 1).await?.pop().map(|entry| entry.witness.genesis))
         };
         if let Some(genesis) = archived().await? {
             return matches(&genesis).then_some(genesis).ok_or(HistoryError::Discontinuous);

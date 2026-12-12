@@ -1,27 +1,60 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/log/src/restorable_floor.rs"],
+      "paths": [
+        "rust/crates/log/src/restorable_floor.rs"
+      ],
       "require": {
         "a floor raise carries its physical bound into the same annex write": "self\\.install_restorable_floor\\(observed, floor, at, Some\\(at\\)\\)\\.await[\\s\\S]*?annex\\.floor = floor;\\s+annex\\.floor_lsn = archive_boundary;\\s+match self\\.heads\\.set_annex"
       }
     },
     {
-      "paths": ["rust/crates/log/src/head_annex.rs"],
+      "paths": [
+        "rust/crates/log/src/head_annex.rs"
+      ],
       "require": {
         "a floor's physical boundary has a distinct persisted annex tag": "bytes\\.strip_prefix\\(TAG_V7\\)[\\s\\S]*?Some\\(Lsn\\(u64::from_be_bytes\\(\\*at\\)\\)\\)[\\s\\S]*?if let Some\\(at\\) = self\\.floor_lsn \\{\\s*bytes\\.extend_from_slice\\(TAG_V7\\);\\s*bytes\\.extend_from_slice\\(&at\\.0\\.to_be_bytes\\(\\)\\);"
       }
     },
     {
-      "paths": ["rust/crates/erasure/src/passes/collection.rs"],
+      "paths": [
+        "rust/crates/erasure/src/passes/collection.rs"
+      ],
       "require": {
         "archive retirement resolves a legacy logical floor through a signed opening": "RestorableFloor::recorded_lsn\\(head\\)[\\s\\S]*?Ok\\(Some\\(at\\)\\)[\\s\\S]*?archive\\.home_frame\\(rtdb_value::coord::Version\\(floor\\.position\\), head\\.value\\.recorded\\(\\)\\)\\.await\\?;\\s+frame\\.map\\(\\|frame\\| frame\\.position\\(\\)\\)\\.transpose\\(\\)"
       }
     },
     {
-      "paths": ["rust/crates/unit-store/src/seal_archive.rs"],
+      "paths": [
+        "rust/crates/unit-store/src/seal_archive.rs"
+      ],
       "require": {
-        "an archive upload at the floor is retained by its physical end": "pub async fn retired\\(&self, floor: Lsn\\)[\\s\\S]*?manifest\\.seek\\(floor\\.0\\)[\\s\\S]*?pub fn expired_upload\\(&self, key: &ObjectKey, floor: Lsn\\)[\\s\\S]*?Lsn\\(range\\.last\\) < floor"
+        "an archive upload at the floor is retained by its physical end": "pub async fn retired\\(&self, floor: Lsn\\)[\\s\\S]*?manifest\\.seek\\(floor\\)[\\s\\S]*?pub fn expired_upload\\(&self, key: &ObjectKey, floor: Lsn\\)[\\s\\S]*?range\\.last < floor"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/unit-store/src/seal_archive.rs"
+      ],
+      "require": {
+        "pack ranges carry physical coordinates through archive callers": "pub struct SegmentRange \\{\\s+pub first: Lsn,\\s+pub last: Lsn,[\\s\\S]*?pub async fn first_unarchived\\(&self, range: SegmentRange\\) -> Result<Option<Lsn>>",
+        "archive paging carries physical endpoints": "pub async fn seals_after\\(&self, mut after: Lsn, through: Lsn, max: usize\\) -> Result<Vec<SealedFrames>>"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/seal_pack.rs"
+      ],
+      "require": {
+        "the pack header and decoder take frame LSNs separately from object byte ranges": "pub struct Header \\{\\s+pub first: Lsn,\\s+pub last: Lsn,[\\s\\S]*?fn opening_offsets\\(&self, first: Lsn, last: Lsn\\) -> Result<Range<u64>>[\\s\\S]*?fn opening_ranges\\(&self, first: Lsn, last: Lsn, offsets: &\\[u8\\]\\)[\\s\\S]*?fn seals_at\\(&self, index: &\\[u8\\], position: Lsn, max: usize\\) -> Result<Range<u64>>[\\s\\S]*?pub fn evidence\\(\\s*header: &Header, genesis: &\\[u8\\], seals: &\\[u8\\], database: uuid::Uuid, segment: u128, position: Lsn,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/seal_history.rs"
+      ],
+      "require": {
+        "kept evidence paging uses the observed physical end": "fn read_page\\(\\s*archive: &Archive<\\x27_>, log: &DatabaseLog, start: HistoryStart, mut at: Lsn, through: Lsn, max: usize,\\s*\\)[\\s\\S]*?archive\\.seals_after\\(at, through, count\\)\\.await\\?;[\\s\\S]*?archive\\.seals_after\\(at, through, count\\)\\.await\\?"
       }
     }
   ]

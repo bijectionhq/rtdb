@@ -90,7 +90,7 @@
         "rust/crates/unit-store/src/seal_archive.rs"
       ],
       "require": {
-        "archive retirement applies to birth packs": "(?=[\\s\\S]*partition_point\\(\\|pack\\| pack\\.range\\.last < position\\))(?=[\\s\\S]*pub async fn retired\\(&self, floor: Lsn\\)[^\\n]*\\{\\s*if floor == Lsn\\(0\\) \\{ return Ok\\(Vec::new\\(\\)\\); \\}\\s*let \\(manifest, _\\) = self\\.manifest\\(\\)\\.await\\?;\\s*manifest\\.packs\\[\\.\\.manifest\\.seek\\(floor\\.0\\)\\]\\.iter\\(\\)\\.map\\(\\|pack\\| self\\.key\\(pack\\.range\\)\\)\\.collect\\(\\))",
+        "archive retirement applies to birth packs": "(?=[\\s\\S]*partition_point\\(\\|pack\\| pack\\.range\\.last < position\\))(?=[\\s\\S]*pub async fn retired\\(&self, floor: Lsn\\)[^\\n]*\\{\\s*if floor == Lsn\\(0\\) \\{ return Ok\\(Vec::new\\(\\)\\); \\}\\s*let \\(manifest, _\\) = self\\.manifest\\(\\)\\.await\\?;\\s*manifest\\.packs\\[\\.\\.manifest\\.seek\\(floor\\)\\]\\.iter\\(\\)\\.map\\(\\|pack\\| self\\.key\\(pack\\.range\\)\\)\\.collect\\(\\))",
         "birth replay reads the singleton batch and its retained authenticated opening": "let Some\\(pack\\) = manifest\\.packs\\.first\\(\\)\\.filter\\(\\|pack\\| pack\\.birth\\) else \\{ return Ok\\(None\\); \\};\\s*let range = pack\\.range;\\s*let Some\\(mut page\\) = self\\.page\\(range, &self\\.key\\(range\\)\\?, range\\.first, 1\\)\\.await\\? else \\{ return Ok\\(None\\); \\};\\s*let SealedFrames \\{ witness, mut frames \\} = page\\.pop\\(\\)\\.ok_or_else\\(seal_pack::malformed\\)\\?;\\s*let frame = frames\\.pop\\(\\)\\.filter\\(\\|frame\\| frames\\.is_empty\\(\\) && frame\\.opening\\.header\\.birth\\(\\)\\.is_some\\(\\)\\)"
       }
     },

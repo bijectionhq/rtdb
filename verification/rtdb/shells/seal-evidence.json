@@ -278,7 +278,7 @@
         "rust/crates/log/src/seal_pack.rs"
       ],
       "require": {
-        "archived Exact evidence requires the frame signed batch": "!batch\\.span_valid\\(genesis\\.base\\) \\|\\| batch\\.last\\.0 > header\\.last \\|\\| !batch\\.verifies_batch\\(&genesis\\.header\\(\\)\\)[\\s\\S]*?map_or_else\\(\\|\\| batch\\.holds\\(Lsn\\(position\\)\\), \\|before\\| batch\\.links_onto\\(before\\)\\)"
+        "archived Exact evidence requires the frame signed batch": "!batch\\.span_valid\\(genesis\\.base\\) \\|\\| batch\\.last > header\\.last \\|\\| !batch\\.verifies_batch\\(&genesis\\.header\\(\\)\\)[\\s\\S]*?map_or_else\\(\\|\\| batch\\.holds\\(position\\), \\|before\\| batch\\.links_onto\\(before\\)\\)"
       }
     },
     {
@@ -286,7 +286,7 @@
         "rust/crates/unit-store/src/seal_archive.rs"
       ],
       "require": {
-        "collection retires packs strictly below the published floor": "(?=[\\s\\S]*partition_point\\(\\|pack\\| pack\\.range\\.last < position\\))(?=[\\s\\S]*manifest\\.packs\\[\\.\\.manifest\\.seek\\(floor\\.0\\)\\])"
+        "collection retires packs strictly below the published floor": "(?=[\\s\\S]*partition_point\\(\\|pack\\| pack\\.range\\.last < position\\))(?=[\\s\\S]*manifest\\.packs\\[\\.\\.manifest\\.seek\\(floor\\)\\])"
       }
     },
     {

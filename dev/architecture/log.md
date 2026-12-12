@@ -7,6 +7,8 @@ Spec: [log.allium](../../spec/log.allium) · Lean namespace: `RTDB.Log` · Crate
 `rtdb-log` owns ordered database segment operations, witnessed keeper time (`KeeperTime`), sealed frame headers, evidence verification, head feeds, declared loss (`lost_end`), restorable floor publication, and terminal records over the `LogContract` premise.
 `rtdb-history` shares writer signature, span and chain checks between native log operations and clients.
 The history checkpoint binder checks the database, epoch, cut and chain, while native fence evidence verifies the bound checkpoint against trusted keeper identities.
+Seal pack headers, archive ranges and page cursors carry `Lsn` across the log, unit store, writer and lifecycle ports.
+The pack decoder derives object byte ranges from those LSNs and the encoded opening index.
 The Logkeeper R88 pin admits only log format 22 and segment wire version `0xDB`.
 Every genesis and segment header commits to its storage domain.
 Each node holds one Logkeeper client for its certificate's pool and the domain bound by the pool's `PoolDomain` record.

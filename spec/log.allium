@@ -47,6 +47,8 @@
 -- Ordinary readers continue to use the published head.
 -- A sealed Control Mark contributes no batch time when recovering the recorded cut.
 -- Seal packs open frames in physical order without comparing the times of Home and Control.
+-- Seal pack endpoints and the requested frame position are on the physical log line.
+-- The decoder projects those positions into byte ranges only within the encoded pack.
 
 use "./rtdb.allium" as rtdb
 use "./history.allium" as history

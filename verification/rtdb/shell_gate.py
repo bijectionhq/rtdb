@@ -18312,7 +18312,7 @@ class ShellTests(unittest.TestCase):
         )
 
     def test_scoped_birth_proof_survives_archive_collection(self):
-        retired = "manifest.packs[..manifest.seek(floor.0)].iter()"
+        retired = "manifest.packs[..manifest.seek(floor)].iter()"
         for law, original, replacement in (
             ("closing the first fork edge leaves the separate reverse reference",
              "edit(store, parent, |lineage| Ok(lineage.edges.remove(&child).is_some())).await",
@@ -19213,12 +19213,33 @@ class ShellTests(unittest.TestCase):
              "archive.home_frame(rtdb_value::coord::Version(floor.position), head.value.recorded()).await?",
              "archive.cut(Lsn(floor.position)).await?"),
             ("an archive upload at the floor is retained by its physical end",
-             "Lsn(range.last) < floor", "Lsn(range.last) <= floor"),
+             "range.last < floor", "range.last <= floor"),
             ("a floor's physical boundary has a distinct persisted annex tag",
              "bytes.extend_from_slice(TAG_V7);\n            bytes.extend_from_slice(&at.0.to_be_bytes());",
              ""),
         ):
             self.check_rejected_replacements("archive-floor-coordinates", law, original, (mutant,))
+
+    def test_archive_ports_use_lsns_for_pack_ranges_and_paging(self):
+        for law, original, mutant in (
+            ("pack ranges carry physical coordinates through archive callers",
+             "pub struct SegmentRange {\n    pub first: Lsn,", "pub struct SegmentRange {\n    pub first: u64,"),
+            ("pack ranges carry physical coordinates through archive callers",
+             "first_unarchived(&self, range: SegmentRange) -> Result<Option<Lsn>>",
+             "first_unarchived(&self, range: SegmentRange) -> Result<Option<u64>>"),
+            ("archive paging carries physical endpoints",
+             "mut after: Lsn, through: Lsn", "mut after: Lsn, through: u64"),
+            ("the pack header and decoder take frame LSNs separately from object byte ranges",
+             "fn opening_offsets(&self, first: Lsn, last: Lsn)", "fn opening_offsets(&self, first: u64, last: u64)"),
+            ("kept evidence paging uses the observed physical end",
+             "let kept = archive.seals_after(at, through, count).await?;",
+             "let kept = archive.seals_after(at, Lsn(history_version.0), count).await?;"),
+        ):
+            self.check_rejected_replacements("archive-floor-coordinates", law, original, (mutant,))
+        self.check_rejected_replacements(
+            "seal-evidence", "archived Exact evidence requires the frame signed batch",
+            "|| batch.last > header.last", ("|| false",),
+        )
 
     def test_reclamation_uses_the_logical_frontier_for_the_floor_anchor(self):
         for law, original, mutant in (

@@ -865,7 +865,7 @@ async fn seals_after_pages_from_the_archive_into_the_live_segment_and_refuses_a_
     let packed = rtdb_log::seal_pack::encode(&first.genesis, &old, &openings).unwrap();
     assert!(!packed.windows(32).any(|window| window == [6; 32]));
     assert!(!packed.windows(b"fixture ciphertext".len()).any(|window| window == b"fixture ciphertext"));
-    let packed = archive.keep(store.as_ref(), SegmentRange { first: 1, last: 2, segment: first.id.0 }, packed).await.unwrap();
+    let packed = archive.keep(store.as_ref(), SegmentRange { first: Lsn(1), last: Lsn(2), segment: first.id.0 }, packed).await.unwrap();
     assert!(archive.cut(Lsn(1)).await.unwrap().is_none());
     archive.publish(packed).await.unwrap();
     let log = fixture.logs.of(&pool).unwrap().database(db.0);
@@ -1918,7 +1918,7 @@ async fn heads_reads_the_retained_exact_parked_seal_after_segment_drop() {
     let opening = rtdb_log::segment_log::commitment::StoredFrame::decode(&record.bytes).unwrap().opening;
     let pack = rtdb_log::seal_pack::encode(&segment.genesis, &[seal], &[opening]).unwrap();
     let archive = Archive::new(store.as_ref(), "domain", db.0);
-    let pack = archive.keep(store.as_ref(), SegmentRange { first: 1, last: 1, segment: segment.id.0 }, pack).await.unwrap();
+    let pack = archive.keep(store.as_ref(), SegmentRange { first: Lsn(1), last: Lsn(1), segment: segment.id.0 }, pack).await.unwrap();
     archive.publish(pack).await.unwrap();
     let observed = log.observe_head().await.unwrap();
     let key = head_key(&address);

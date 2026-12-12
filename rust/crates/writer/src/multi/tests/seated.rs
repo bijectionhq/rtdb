@@ -470,7 +470,7 @@ async fn park_archives_only_the_tail_of_a_partly_archived_segment() {
     let segment = writer.db_log.seat().unwrap().segment();
     let first = segment.genesis.base.0;
     let last = first + PACK_RECORDS - 1;
-    let prefix = SegmentRange { first, last, segment: segment.id.0 };
+    let prefix = SegmentRange { first: Lsn(first), last: Lsn(last), segment: segment.id.0 };
     let units = cell.units();
     let archive = Archive::new(units.as_ref(), "test", DATABASE);
 
@@ -484,9 +484,9 @@ async fn park_archives_only_the_tail_of_a_partly_archived_segment() {
     let parked = writer.seat_lifecycle().park_cold().await.unwrap();
     let end = parked.root.through.0;
     writer.seat_lifecycle().seal_parked(parked).await.unwrap();
-    assert!(archive.contains(SegmentRange { first: last + 1, last: end, segment: segment.id.0 }).await.unwrap());
+    assert!(archive.contains(SegmentRange { first: Lsn(last + 1), last: Lsn(end), segment: segment.id.0 }).await.unwrap());
 
-    let page = archive.seals_after(last - 1, end, 2).await.unwrap();
+    let page = archive.seals_after(Lsn(last - 1), Lsn(end), 2).await.unwrap();
     let before = page[0].witness.seal.unwrap();
     let after = page[1].witness.seal.unwrap();
     assert_eq!((before.last, after.last), (Lsn(last), Lsn(last + 1)));
