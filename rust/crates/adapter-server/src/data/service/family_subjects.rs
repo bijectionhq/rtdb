@@ -1,0 +1,724 @@
+//! One public page of an issuance-bounded family scan and its same-pool member exchange.
+
+use std::{sync::Arc, time::Duration};
+
+use bytes::Bytes;
+use rtdb_adapter_api::{evidence::member_read, typed};
+use rtdb_database::{
+    feeds::AdapterReadGrant,
+    serving::{MemberRead, PlacedDatabase},
+};
+use rtdb_grpc::{admission::PublicCall, origin::RequestOrigin};
+use rtdb_trust::trust_roots::AdmittedCapability;
+use rtdb_typed::filter::{Predicate, ValidSelect};
+use rtdb_value::{
+    error::{Kind, NotFoundKind},
+    labels::ProtectedRowUnreadable,
+};
+use sha2::{Digest, Sha256};
+
+use super::*;
+use crate::data::adapter::{FamilyMemberRouting, FamilyMemberTarget};
+
+pub(super) const FEATURE: &str = "typed.family-subject-scan";
+const MAX_TIME: Duration = Duration::from_secs(30);
+const DEFAULT_SKEW_CEIL: Duration = Duration::from_secs(5);
+const COORDINATE_BYTES: usize = 24;
+const MAX_MEMBERS: usize = (1 << 20) / COORDINATE_BYTES - 128;
+
+fn invalid_cursor() -> Status {
+    invalid_request_status("Invalid family subject cursor")
+}
+
+struct Cursor {
+    members: Vec<(DatabaseId, u64)>,
+    current: usize,
+    keyset: Option<proto::Keyset>,
+}
+
+impl Cursor {
+    fn encode(&self, context: &[u8; 32]) -> Vec<u8> {
+        let mut bytes = context.to_vec();
+        bytes.extend_from_slice(&(self.members.len() as u32).to_be_bytes());
+        bytes.extend_from_slice(&(self.current as u32).to_be_bytes());
+        for (database, position) in &self.members {
+            bytes.extend_from_slice(&database.0);
+            bytes.extend_from_slice(&position.to_be_bytes());
+        }
+        if let Some(keyset) = &self.keyset {
+            keyset
+                .encode(&mut bytes)
+                .expect("a Vec has capacity for a keyset");
+        }
+        bytes
+    }
+
+    fn decode(bytes: &[u8], context: &[u8; 32]) -> Option<Self> {
+        let (found, bytes) = bytes.split_first_chunk::<32>()?;
+        let (count, bytes) = bytes.split_first_chunk::<4>()?;
+        let (current, bytes) = bytes.split_first_chunk::<4>()?;
+        let count = u32::from_be_bytes(*count) as usize;
+        let current = u32::from_be_bytes(*current) as usize;
+        if found != context || count > MAX_MEMBERS || current >= count {
+            return None;
+        }
+        let (entries, keyset) = bytes.split_at_checked(count.checked_mul(COORDINATE_BYTES)?)?;
+        let members = entries
+            .chunks_exact(COORDINATE_BYTES)
+            .map(|entry| {
+                (
+                    DatabaseId(entry[..16].try_into().unwrap()),
+                    u64::from_be_bytes(entry[16..].try_into().unwrap()),
+                )
+            })
+            .collect::<Vec<_>>();
+        if !members.windows(2).all(|pair| pair[0].0 < pair[1].0) {
+            return None;
+        }
+        let keyset = if keyset.is_empty() {
+            None
+        } else {
+            Some(proto::Keyset::decode(keyset).ok()?)
+        };
+        Some(Self {
+            members,
+            current,
+            keyset,
+        })
+    }
+
+    fn advance(&mut self, keyset: Option<proto::Keyset>) {
+        if keyset.is_none() {
+            self.current += 1;
+        }
+        self.keyset = keyset;
+    }
+}
+
+struct Selection {
+    routes: Predicate,
+    subject: [u8; 32],
+    limit: u32,
+}
+
+impl Selection {
+    fn open(request: &proto::ReadRequest) -> Result<(Self, &[u8]), Status> {
+        let [query] = request.queries.as_slice() else {
+            return Err(invalid_request_status(
+                "A family subject scan is the only query in its Read",
+            ));
+        };
+        let Some(proto::query::Shape::FamilySubjects(scan)) = &query.shape else {
+            return Err(invalid_request_status(
+                "This read does not select family subjects",
+            ));
+        };
+        if request.selector.is_some()
+            || request.writer_epoch.is_some()
+            || request.require_cut_evidence
+            || request.seal_evidence != 0
+            || query.staged.is_some()
+            || query.section_after.is_some()
+        {
+            return Err(invalid_request_status(
+                "A family subject scan requires an unscoped head Read",
+            ));
+        }
+        let routes = typed::predicate(query.predicate.as_ref())?;
+        if routes.table != rtdb_typed::erase::binding::table()
+            || routes.every_place()
+            || routes.filter.is_some()
+            || routes.has_membership()
+            || routes.valid != ValidSelect::All
+        {
+            return Err(invalid_request_status(
+                "Select exact routes or route families of sys.unit_bindings",
+            ));
+        }
+        let subject = scan
+            .subject
+            .as_ref()
+            .try_into()
+            .map_err(|_| invalid_request_status("A binding subject is 32 bytes"))?;
+        Ok((
+            Self {
+                routes,
+                subject,
+                limit: scan.limit,
+            },
+            &scan.after,
+        ))
+    }
+}
+
+struct MemberAuthority<'a> {
+    capability: AdmittedCapability,
+    account: Option<&'a str>,
+    delegation: member_read::VerifiedDelegation,
+}
+
+enum Delivery {
+    Local(AdapterReadGrant),
+    Relayed(DeliveryCutoff),
+}
+
+impl Delivery {
+    fn cutoff(&self) -> Option<DeliveryCutoff> {
+        match self {
+            Self::Local(grant) => grant.transport().transport_deadline(),
+            Self::Relayed(cutoff) => Some(cutoff.clone()),
+        }
+    }
+
+    fn handoff(
+        self,
+        egress: &ConnectionEgress,
+        cutoff: Option<DeliveryCutoff>,
+    ) -> Result<(), Status> {
+        match self {
+            Self::Local(grant) => super::handoff(egress, grant.into_transport(), cutoff),
+            Self::Relayed(relay) => {
+                let cutoff = cutoff.map_or_else(|| relay.clone(), |cutoff| cutoff.earlier(&relay));
+                egress.restrict(cutoff).map_err(|_| relay_read_deadline())
+            }
+        }
+    }
+}
+
+struct MemberPage {
+    reply: proto::FamilyMemberPageReply,
+    delivery: Delivery,
+}
+
+fn member_error(error: Anomaly) -> Status {
+    use crate::protocol::status::reason_for_anomaly;
+    let reason = match error.kind {
+        Kind::NotFound(NotFoundKind::CutRetired) => {
+            Reason::BasisRetired(proto::refusal::BasisRetired {
+                cause: proto::refusal::RetiredCause::Floor.into(),
+                floor: error.context.get("floor").and_then(|floor| floor.as_u64()),
+                guard_index: None,
+            })
+        }
+        Kind::Forbidden(_) => Reason::ProtectedRowUnreadable(proto::Empty {}),
+        Kind::NotFound(_) | Kind::Route(_) | Kind::Unavailable(_) => {
+            Reason::Busy(proto::refusal::Busy {
+                code: rtdb_writer::errors::INCOMPLETE.name.to_owned(),
+            })
+        }
+        _ => reason_for_anomaly(&error),
+    };
+    status_from_refusal(
+        proto::Refusal::new(reason, RefusalEffect::NotApplied),
+        "The family subject scan was refused",
+    )
+}
+
+fn protected() -> Status {
+    member_error(ProtectedRowUnreadable.into())
+}
+
+fn incomplete() -> Status {
+    member_error(Anomaly::from_code(
+        rtdb_writer::errors::INCOMPLETE,
+        "A family member is incomplete",
+    ))
+}
+
+fn timeout(metadata: &MetadataMap) -> Duration {
+    let Some(value) = metadata
+        .get("grpc-timeout")
+        .and_then(|value| value.to_str().ok())
+    else {
+        return MAX_TIME;
+    };
+    let Some((unit, amount)) = value.as_bytes().split_last() else {
+        return MAX_TIME;
+    };
+    let Some(amount) = std::str::from_utf8(amount)
+        .ok()
+        .and_then(|number| number.parse::<u64>().ok())
+    else {
+        return MAX_TIME;
+    };
+    let duration = match unit {
+        b'H' => Duration::from_secs(amount.saturating_mul(3600)),
+        b'M' => Duration::from_secs(amount.saturating_mul(60)),
+        b'S' => Duration::from_secs(amount),
+        b'm' => Duration::from_millis(amount),
+        b'u' => Duration::from_micros(amount),
+        b'n' => Duration::from_nanos(amount),
+        _ => MAX_TIME,
+    };
+    duration.min(MAX_TIME)
+}
+
+impl DataService {
+    pub(super) fn family_member_routing(&self) -> Option<&dyn FamilyMemberRouting> {
+        self.ingress()
+            .and_then(|ingress| ingress.family_member_routing())
+            .filter(|_| self.0.chains.is_some())
+    }
+
+    pub(super) async fn family_subject_read(
+        &self,
+        admitted: Admitted,
+        metadata: MetadataMap,
+        body: proto::ReadRequest,
+        egress: Arc<ConnectionEgress>,
+        charged: Arc<MemoryReservation>,
+        report: &ReadReport,
+    ) -> Result<Response<Replies<proto::ReadReply>>, Status> {
+        let routing = self
+            .family_member_routing()
+            .ok_or_else(|| unsupported_status(FEATURE, "Family reads require a pool member"))?;
+        let (selection, after) = Selection::open(&body)?;
+        let capability = admitted.principal().capability().ok_or_else(protected)?;
+        self.admit(&admitted, &body.database, Right::Read)?;
+        let grant = metadata
+            .get(rtdb_auth::CAPABILITY_CHAIN_HEADER)
+            .ok_or_else(protected)?
+            .as_encoded_bytes();
+        let signer = capability.pool_signer().ok_or_else(incomplete)?;
+        let account = admitted.principal().user_id();
+        let mut principal = capability.subject_key().to_vec();
+        if let Some(account) = account {
+            principal.extend_from_slice(account.as_bytes());
+        }
+        let not_after = self
+            .0
+            .wall
+            .now()
+            .saturating_add(timeout(&metadata))
+            .as_micros();
+        let request_digest = member_read::request_digest(&body);
+        let (root, tokens) = routing
+            .family_root(&body.database, account)
+            .await
+            .map_err(member_error)?;
+        if let Some(id) = &body.database_id {
+            crate::protocol::database::admit(root, id).map_err(read_index_refusal)?;
+        }
+        routing
+            .admit_family_member(root, account, capability.coverage())
+            .await
+            .map_err(member_error)?;
+
+        let mut context_input = body.clone();
+        let Some(proto::query::Shape::FamilySubjects(shape)) = &mut context_input.queries[0].shape
+        else {
+            unreachable!()
+        };
+        shape.after.clear();
+        let mut context = Sha256::new_with_prefix(b"rtdb.read/family-subjects/context/v1\0");
+        context.update(member_read::request_digest(&context_input));
+        context.update(admitted.principal().receipt_namespace().into_bytes());
+        context.update(capability.pool().as_str().as_bytes());
+        let context = context.finalize().into();
+        let run_member = |member: DatabaseId, ceiling, keyset| {
+            let mut delegation = proto::MemberReadDelegation {
+                principal: Bytes::copy_from_slice(&principal),
+                grant_chain: Bytes::copy_from_slice(grant),
+                request_digest: Bytes::copy_from_slice(&request_digest),
+                member: Bytes::copy_from_slice(&member.0),
+                not_after,
+                signature: Bytes::new(),
+            };
+            let sealed = member_read::seal(
+                &mut delegation,
+                capability.cell().as_str(),
+                capability.pool().as_str(),
+                &signer,
+            );
+            let request = proto::FamilyMemberPageRequest {
+                delegation: Some(delegation),
+                query: Some(body.clone()),
+                ceiling,
+                keyset,
+            };
+            let origin = admitted.origin();
+            let cancellation = admitted.cancellation();
+            let selection = &selection;
+            async move {
+                sealed.map_err(member_error)?;
+                self.read_family_member(routing, request, member, selection, origin, cancellation)
+                    .await
+            }
+        };
+
+        let mut selected = None;
+        let mut edep_max = 0;
+        let cursor = if after.is_empty() {
+            let members = routing.family_members(root).await.map_err(member_error)?;
+            if members.len() > MAX_MEMBERS {
+                return Err(incomplete());
+            }
+            let mut cursor = Cursor {
+                members: Vec::with_capacity(members.len()),
+                current: 0,
+                keyset: None,
+            };
+            for member in members {
+                let page = run_member(member, None, None).await?;
+                edep_max = edep_max.max(page.reply.edep_max);
+                cursor.members.push((member, page.reply.ceiling));
+                if selected.is_none() {
+                    let has_page = !page.reply.units.is_empty() || page.reply.keyset.is_some();
+                    cursor.advance(page.reply.keyset.clone());
+                    if has_page {
+                        selected = Some(page);
+                    }
+                }
+            }
+            cursor
+        } else {
+            let payload = tokens
+                .open_family_subject_cursor(after)
+                .await
+                .map_err(|_| invalid_cursor())?;
+            let mut cursor = Cursor::decode(&payload, &context).ok_or_else(invalid_cursor)?;
+            while let Some(&(member, ceiling)) = cursor.members.get(cursor.current) {
+                let page = run_member(member, Some(ceiling), cursor.keyset.take()).await?;
+                edep_max = edep_max.max(page.reply.edep_max);
+                let has_page = !page.reply.units.is_empty() || page.reply.keyset.is_some();
+                cursor.advance(page.reply.keyset.clone());
+                if has_page {
+                    selected = Some(page);
+                    break;
+                }
+            }
+            cursor
+        };
+        report.observe_edep(edep_max);
+        capability.check(self.0.wall.now()).map_err(member_error)?;
+        let next = if cursor.current < cursor.members.len() {
+            tokens
+                .seal_family_subject_cursor(&cursor.encode(&context))
+                .await
+                .map_err(member_error)?
+                .into()
+        } else {
+            Bytes::new()
+        };
+        let (units, delivery) = selected.map_or_else(
+            || (Vec::new(), None),
+            |page| (page.reply.units, Some(page.delivery)),
+        );
+        let cutoff = routed_answer_cutoff(
+            delivery.as_ref().and_then(Delivery::cutoff),
+            true,
+            Arc::clone(&self.0.monotonic),
+            Arc::clone(&self.0.wall),
+        );
+        let reply = proto::ReadReply {
+            database_id: to_wire(root),
+            outcome: Some(proto::read_reply::Outcome::Page(proto::ReadPage {
+                complete: next.is_empty(),
+                edep_max: Some(edep_max),
+                answers: vec![proto::Answer {
+                    answer: Some(proto::answer::Answer::FamilySubjects(
+                        proto::answer::FamilySubjectPage { units, next },
+                    )),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            })),
+        };
+        let wire_cutoff = admitted.routed_delivery().then(|| cutoff.clone()).flatten();
+        let mut response = Response::new(Box::pin(async_stream::try_stream! {
+            let _charged = charged;
+            if let Some(delivery) = delivery {
+                delivery.handoff(&egress, cutoff)?;
+            }
+            yield reply;
+        }) as Replies<proto::ReadReply>);
+        if let Some(cutoff) = wire_cutoff {
+            set_cutoff(response.metadata_mut(), &cutoff)?;
+        }
+        Ok(response)
+    }
+
+    async fn member_authority<'a>(
+        &self,
+        delegation: &'a proto::MemberReadDelegation,
+        query: &proto::ReadRequest,
+        member: DatabaseId,
+    ) -> Result<MemberAuthority<'a>, Status> {
+        let (key, account) = delegation
+            .principal
+            .split_first_chunk::<32>()
+            .ok_or_else(protected)?;
+        let account = if account.is_empty() {
+            None
+        } else {
+            Some(std::str::from_utf8(account).map_err(|_| protected())?)
+        };
+        let chains = self.0.chains.as_ref().ok_or_else(protected)?;
+        let (chain, roots) = chains
+            .member_grant_roots(&delegation.grant_chain)
+            .await
+            .map_err(member_error)?;
+        let pool = self.ingress().ok_or_else(protected)?.pool();
+        let now = self.0.wall.now();
+        let slot = roots
+            .pool_signer_slot()
+            .map_err(member_error)?
+            .ok_or_else(incomplete)?;
+        let delegation = member_read::verify(
+            delegation,
+            query,
+            member.0,
+            chain.cell().as_str(),
+            pool,
+            &slot,
+        )
+        .map_err(member_error)?;
+        let capability = roots.admit(&chain, *key, now).map_err(member_error)?;
+        if capability.pool().as_str() != pool || !capability.rights().contains(Right::Read) {
+            return Err(protected());
+        }
+        Ok(MemberAuthority {
+            capability,
+            account,
+            delegation,
+        })
+    }
+
+    async fn read_family_member(
+        &self,
+        routing: &dyn FamilyMemberRouting,
+        request: proto::FamilyMemberPageRequest,
+        member: DatabaseId,
+        selection: &Selection,
+        origin: RequestOrigin,
+        cancellation: &tokio_util::sync::CancellationToken,
+    ) -> Result<MemberPage, Status> {
+        let delegation = request.delegation.as_ref().ok_or_else(protected)?;
+        let query = request.query.as_ref().ok_or_else(protected)?;
+        let authority = self.member_authority(delegation, query, member).await?;
+        routing
+            .admit_family_member(member, authority.account, authority.capability.coverage())
+            .await
+            .map_err(member_error)?;
+        let skew_ceil = routing
+            .member_read_skew(member)
+            .await
+            .map_err(member_error)?
+            .unwrap_or(DEFAULT_SKEW_CEIL);
+        let skew_ceil_micros = i64::try_from(skew_ceil.as_micros()).map_err(|_| incomplete())?;
+        authority
+            .delegation
+            .require_live(self.0.wall.now().as_micros(), skew_ceil_micros)
+            .map_err(member_error)?;
+        let keyset = request.keyset.as_ref().map(typed::keyset).transpose()?;
+        let routed = origin.relayed;
+        match routing
+            .family_member_target(member, origin)
+            .await
+            .map_err(member_error)?
+        {
+            FamilyMemberTarget::Writer(WriterTarget::Peer(peer)) if !routed => {
+                let mut client = relay(peer).await.map_err(|_| incomplete())?;
+                let response = client.family_member_page(request).await.map_err(|error| {
+                    if error.code() == tonic::Code::Unavailable
+                        || error.code() == tonic::Code::Unknown
+                    {
+                        incomplete()
+                    } else {
+                        error
+                    }
+                })?;
+                let cutoff = response
+                    .metadata()
+                    .get(GATEWAY_ANSWER_DEADLINE_HEADER)
+                    .and_then(|value| value.to_str().ok()?.parse().ok())
+                    .and_then(|until| {
+                        DeliveryCutoff::from_wire_nanos(
+                            until,
+                            Arc::clone(&self.0.monotonic),
+                            Arc::clone(&self.0.wall),
+                        )
+                    })
+                    .ok_or_else(relay_read_deadline)?;
+                Ok(MemberPage {
+                    reply: response.into_inner(),
+                    delivery: Delivery::Relayed(cutoff),
+                })
+            }
+            FamilyMemberTarget::Writer(WriterTarget::Local {
+                catalog,
+                hold: _hold,
+            }) => {
+                let attachment = self.0.catalog.serving(&catalog).map_err(|_| incomplete())?;
+                if attachment.placed().database_id() != member.0 {
+                    return Err(protected());
+                }
+                let page = self
+                    .local_family_subject_page(
+                        attachment.placed(),
+                        MemberRead::Writer,
+                        &authority,
+                        selection,
+                        request.ceiling,
+                        keyset,
+                        cancellation,
+                    )
+                    .await?;
+                attachment
+                    .placed()
+                    .authorize_provisioned(authority.account)
+                    .map_err(member_error)?;
+                self.0
+                    .catalog
+                    .require_current(&attachment)
+                    .map_err(|_| incomplete())?;
+                routing
+                    .admit_family_member(member, authority.account, authority.capability.coverage())
+                    .await
+                    .map_err(member_error)?;
+                Ok(page)
+            }
+            FamilyMemberTarget::Dormant(database) if !routed => {
+                if database.database_id() != member.0 {
+                    return Err(protected());
+                }
+                let page = self
+                    .local_family_subject_page(
+                        &database,
+                        MemberRead::Dormant,
+                        &authority,
+                        selection,
+                        request.ceiling,
+                        keyset,
+                        cancellation,
+                    )
+                    .await?;
+                routing
+                    .admit_family_member(member, authority.account, authority.capability.coverage())
+                    .await
+                    .map_err(member_error)?;
+                Ok(page)
+            }
+            _ => Err(incomplete()),
+        }
+    }
+
+    async fn local_family_subject_page(
+        &self,
+        database: &PlacedDatabase,
+        source: MemberRead,
+        authority: &MemberAuthority<'_>,
+        selection: &Selection,
+        ceiling: Option<u64>,
+        keyset: Option<rtdb_typed::filter::Keyset>,
+        cancellation: &tokio_util::sync::CancellationToken,
+    ) -> Result<MemberPage, Status> {
+        let (page, delivery) = database
+            .family_subject_page(
+                source,
+                &authority.capability.reader_scope(),
+                &selection.routes,
+                selection.subject,
+                ceiling,
+                selection.limit,
+                keyset,
+                cancellation,
+            )
+            .await
+            .map_err(member_error)?;
+        authority
+            .capability
+            .check(self.0.wall.now())
+            .map_err(member_error)?;
+        let grant = delivery.grant(cancellation).await.map_err(member_error)?;
+        if !grant.is_bounded() {
+            return Err(relay_read_deadline());
+        }
+        Ok(MemberPage {
+            reply: proto::FamilyMemberPageReply {
+                ceiling: page.ceiling,
+                units: page.units.into_iter().map(Bytes::from).collect(),
+                keyset: page.next.as_ref().map(typed::keyset_to_wire),
+                edep_max: page.edep_max,
+            },
+            delivery: Delivery::Local(grant),
+        })
+    }
+
+    pub(super) async fn family_member_page(
+        &self,
+        request: Request<proto::FamilyMemberPageRequest>,
+    ) -> Result<Response<proto::FamilyMemberPageReply>, Status> {
+        let routing = self.family_member_routing().ok_or_else(incomplete)?;
+        let peer = PublicCall::of(&request)?;
+        let egress =
+            rtdb_grpc::router::require_egress::<Arc<ConnectionEgress>>(request.extensions())?
+                .clone();
+        let _charged = charge(peer.memory(), request.get_ref().encoded_len(), 32)?;
+        let origin = RequestOrigin {
+            relayed: true,
+            ..Default::default()
+        };
+        let body = request.into_inner();
+        let member = body
+            .delegation
+            .as_ref()
+            .and_then(|d| DatabaseId::from_slice(&d.member))
+            .ok_or_else(protected)?;
+        let (selection, _) = Selection::open(body.query.as_ref().ok_or_else(protected)?)?;
+        let page = peer
+            .cancellation()
+            .run_until_cancelled(self.read_family_member(
+                routing,
+                body,
+                member,
+                &selection,
+                origin,
+                peer.cancellation(),
+            ))
+            .await
+            .ok_or_else(incomplete)??;
+        let cutoff = page.delivery.cutoff().ok_or_else(relay_read_deadline)?;
+        let mut response = Response::new(page.reply);
+        set_cutoff(response.metadata_mut(), &cutoff)?;
+        page.delivery.handoff(&egress, Some(cutoff))?;
+        Ok(response)
+    }
+}
+
+fn set_cutoff(metadata: &mut MetadataMap, cutoff: &DeliveryCutoff) -> Result<(), Status> {
+    let value = cutoff
+        .wire_nanos()
+        .ok_or_else(relay_read_deadline)?
+        .to_string()
+        .parse()
+        .map_err(|_| relay_read_deadline())?;
+    metadata.insert(GATEWAY_ANSWER_DEADLINE_HEADER, value);
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cursor_keeps_every_intake_ceiling_and_exclusive_keyset() {
+        let members = vec![(DatabaseId([1; 16]), 20), (DatabaseId([2; 16]), 5)];
+        let mut cursor = Cursor {
+            members: members.clone(),
+            current: 0,
+            keyset: None,
+        };
+        cursor.advance(None);
+        let after = typed::keyset_to_wire(&rtdb_typed::filter::Keyset(vec![
+            rtdb_typed::model::Value::Binary(vec![1]),
+        ]));
+        cursor.advance(Some(after.clone()));
+        let sealed = cursor.encode(&[3; 32]);
+        let cursor = Cursor::decode(&sealed, &[3; 32]).unwrap();
+        assert_eq!(cursor.current, 1);
+        assert_eq!(cursor.members, members);
+        assert_eq!(cursor.keyset, Some(after));
+        assert!(Cursor::decode(&sealed, &[4; 32]).is_none());
+    }
+}

@@ -1955,6 +1955,16 @@ message Query {
     // The page can finish a whole cell or stop earlier at a placement boundary.
     uint32 limit = 3;
   }
+  // Scan live bindings on the selected routes throughout a family.
+  // Use as the only query of a head Read on the family root.
+  message FamilySubjects {
+    // Exactly 32 bytes. The predicate names sys.unit_bindings and the routes.
+    bytes subject = 1;
+    // Zero selects the server default; at most 4096.
+    uint32 limit = 2;
+    // Echo Answer.FamilySubjectPage.next to continue the same member set and ceilings.
+    bytes after = 3;
+  }
   message Aggregate {
     repeated string group_by = 1;
     repeated Measure measures = 2;
@@ -2108,6 +2118,7 @@ message Query {
     LiveMin live_min = 29;
     EmptyRange empty_range = 30;
     StrictScan strict_scan = 31;
+    FamilySubjects family_subjects = 32;
   }
   Staged staged = 8;
   SectionCursor section_after = 22;
@@ -2165,6 +2176,31 @@ message ReadIndexReply {
   uint32 followers = 2;
   uint64 ticket = 3;
   SealEvidence covering_seal = 4;
+}
+
+// Internal exchange between members of the same pool.
+message MemberReadDelegation {
+  bytes principal = 1;
+  bytes grant_chain = 2;
+  bytes request_digest = 3;
+  bytes member = 4;
+  sint64 not_after = 5;
+  bytes signature = 6;
+}
+
+message FamilyMemberPageRequest {
+  MemberReadDelegation delegation = 1;
+  ReadRequest query = 2;
+  // Absent at intake, which captures this member's ceiling.
+  optional uint64 ceiling = 3;
+  Keyset keyset = 4;
+}
+
+message FamilyMemberPageReply {
+  uint64 ceiling = 1;
+  repeated bytes units = 2;
+  Keyset keyset = 3;
+  uint64 edep_max = 4;
 }
 
 message PlaceRequest {
@@ -2479,6 +2515,10 @@ message Described {
 }
 
 message Answer {
+  message FamilySubjectPage {
+    repeated bytes units = 1;
+    bytes next = 2;
+  }
   message EmptyRange {
     // Absent if the range stayed empty. Then summary_footprint.derived
     // authenticates the interval for Guard.witnessed and Interest.witnessed.
@@ -2558,6 +2598,7 @@ message Answer {
     SectionPage section_page = 23;
     Described described = 25;
     EmptyRange empty_range = 28;
+    FamilySubjectPage family_subjects = 29;
   }
   // Present for a section-served or witnessed count, group aggregate or total.
   ReadFootprint summary_footprint = 22;
@@ -4544,6 +4585,7 @@ service Data {
   rpc SwapFenceLineage(SwapFenceLineageRequest) returns (SwapFenceLineageReply);
   rpc Read(ReadRequest) returns (stream ReadReply);
   rpc ReadIndex(ReadIndexRequest) returns (ReadIndexReply);
+  rpc FamilyMemberPage(FamilyMemberPageRequest) returns (FamilyMemberPageReply);
   rpc WatchIndexCoverage(WatchIndexCoverageRequest) returns (WatchIndexCoverageReply);
   rpc Place(PlaceRequest) returns (PlaceReply);
   rpc PlaceCensus(PlaceCensusRequest) returns (PlaceCensusReply);

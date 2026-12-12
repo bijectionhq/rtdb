@@ -81,6 +81,23 @@ impl Windows {
     }
 }
 
+/// Checked startup authority for both retirement setters.
+#[derive(Clone, Copy, Debug)]
+pub struct EnabledRetirement(Windows);
+
+impl EnabledRetirement {
+    pub fn authorize(windows: Windows, producers: &BTreeSet<String>) -> Result<Self> {
+        check_erase_retirement(true)?;
+        if !producers.contains("typed.family-subject-scan") || !producers.contains("typed.unit-binding-adoption") {
+            return Err(Anomaly::from_code(crate::errors::FORMAT_UNSUPPORTED,
+                "Erase retirement requires both family subject scan and unit binding adoption producers"));
+        }
+        Ok(Self(windows))
+    }
+
+    pub fn windows(self) -> Windows { self.0 }
+}
+
 fn erase_retirement_safe() -> bool {
     let landing_adoption_checks_unit_liveness = false;
     let erase_by_name_scans_descendant_bindings = false;

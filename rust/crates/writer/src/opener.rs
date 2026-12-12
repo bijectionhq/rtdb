@@ -255,6 +255,30 @@ impl DatabaseOpener {
         &self.store
     }
 
+    /// Reads the skew allowance in force and any larger allowance a member's lineage used.
+    pub async fn member_read_skew(&self, member: Uuid) -> Result<Option<Duration>> {
+        use rtdb_fold_persisted::ledger::retirement;
+        use rtdb_unit_store::crypt::lineage;
+
+        let mut skew = self.reclaim.erase_retirement_windows().map(|windows| windows.skew);
+        let mut seen = std::collections::BTreeSet::from([member]);
+        let mut ancestors = Vec::new();
+        let mut next = lineage::lineage(&self.store, member).await?.parent();
+        while let Some(ancestor) = next {
+            if !seen.insert(ancestor) {
+                return Err(Anomaly::from_code(rtdb_unit_store::errors::LINEAGE_CYCLE, "A database's lineage contains a parent cycle"));
+            }
+            ancestors.push(ancestor);
+            next = lineage::lineage(&self.store, ancestor).await?.parent();
+        }
+        for issuer in rtdb_maintenance::jobs::lineage_chain(&self.store, member, ancestors).await? {
+            if let Some((_, windows)) = retirement::frontier_with_windows(&self.store, self.domain.as_str(), issuer).await? {
+                skew = Some(skew.map_or(windows.skew_ceil, |skew| skew.max(windows.skew_ceil)));
+            }
+        }
+        Ok(skew)
+    }
+
     pub fn keys(&self) -> &Arc<dyn KeyService> {
         &self.keys
     }
@@ -442,6 +466,16 @@ impl DatabaseOpener {
         rtdb_log::checked_head(&log, &head.value)?;
         let mut database = self.reader_state(log.database()).await?;
         database.seat_lifecycle().open_sealed_reader(log, head).await?;
+        Ok(WriterHandle::new(database))
+    }
+
+    /// Replays an ended member's checked final prefix into a read-only attachment.
+    pub async fn ended_member_reader(
+        &self, log: rtdb_log::DatabaseLog, head: logkeeper_contract::Versioned<logkeeper_contract::Head>,
+    ) -> Result<WriterHandle> {
+        rtdb_log::checked_head(&log, &head.value)?;
+        let mut database = self.reader_state(log.database()).await?;
+        database.seat_lifecycle().open_ended_member_reader(log, head, self.store.as_ref()).await?;
         Ok(WriterHandle::new(database))
     }
 

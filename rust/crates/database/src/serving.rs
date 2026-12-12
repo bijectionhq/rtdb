@@ -1,6 +1,8 @@
 //! Kernel-facing serving for a placed database.
 
 mod work_gate;
+mod family_member;
+pub use family_member::{CROSS_POOL, MemberRead, SubjectPage};
 pub use work_gate::WriterWorkGate;
 
 use rtdb_typed::{filter::WitnessSelection, summary_witness::SummaryWitness};

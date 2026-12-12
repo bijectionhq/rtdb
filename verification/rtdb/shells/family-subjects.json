@@ -1,0 +1,66 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/data/service/family_subjects.rs"
+      ],
+      "require": {
+        "FS1 captures every fixed member and propagates its refusal": "for\\s+member\\s+in\\s+members\\s+\\{\\s+let\\s+page\\s+=\\s+run_member\\(member,\\s+None,\\s+None\\)\\.await\\?;",
+        "FS1 resumption reads the cursor member at its original ceiling": "while\\s+let\\s+Some\\(\\&\\(member,\\s+ceiling\\)\\)\\s+=\\s+cursor\\.members\\.get\\(cursor\\.current\\)\\s+\\{\\s+let\\s+page\\s+=\\s+run_member\\(member,\\s+Some\\(ceiling\\),\\s+cursor\\.keyset\\.take\\(\\)\\)\\.await\\?;",
+        "MR reads dormant members without a writer": "\\&database,\\s+MemberRead::Dormant,\\s+\\&authority,\\s+selection,",
+        "MR derives the reader scope from the verified member authority": "source,\\s+\\&authority\\.capability\\.reader_scope\\(\\),\\s+\\&selection\\.routes,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/pool_reads/family.rs"
+      ],
+      "require": {
+        "MR checks the member audience before reading": "if\\s+!audience\\s+\\{\\s+return\\s+Err\\(ProtectedRowUnreadable\\.into\\(\\)\\);\\s+\\}",
+        "MR refuses a member moved across pools": "Head::End\\s+\\{\\s+cause:\\s+EndCause::Moved\\s+\\{\\s+\\.\\.\\s+\\},\\s+\\.\\.\\s+\\}\\s+\\)\\s+\\{\\s+return\\s+Err\\(cross_pool\\(\\)\\);\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-api/src/evidence/member_read.rs"
+      ],
+      "require": {
+        "MR verifies the pool scope in the signed statement": "if\\s+statement\\.cell\\s+!=\\s+cell\\s+\\|\\|\\s+statement\\.pool\\s+!=\\s+pool\\s+\\|\\|\\s+statement\\.activation\\s+!=\\s+slot\\.version\\(\\)",
+        "MR verifies the canonical request digest": "\\|\\|\\s+delegation\\.request_digest\\.as_ref\\(\\)\\s+!=\\s+request_digest\\(request\\)\\.as_slice\\(\\)",
+        "MR allows the skew ceiling at expiry": "now\\s+>\\s+self\\.not_after\\.saturating_add\\(skew_ceil_micros\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/serving/family_member.rs"
+      ],
+      "require": {
+        "MR refuses every placed registration before projecting binding rows": "if\\s+head\\.shard_placement\\(\\)\\.registers_units\\(\\)\\s+\\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/ledger/retirement.rs"
+      ],
+      "require": {
+        "The retirement authority requires readiness and both declared producers": "check_erase_retirement\\(true\\)\\?;\\s+if\\s+!producers\\.contains\\(\"typed\\.family\\-subject\\-scan\"\\)\\s+\\|\\|\\s+!producers\\.contains\\(\"typed\\.unit\\-binding\\-adoption\"\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/erasure_bridge.rs"
+      ],
+      "require": {
+        "The domain collector setter requires checked retirement authority": "pub\\s+fn\\s+with_retirement_windows\\(mut\\s+self,\\s+windows:\\s+Option<rtdb_fold_persisted::ledger::retirement::EnabledRetirement>\\)\\s+\\->\\s+Self\\s+\\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/erasure/src/storage.rs"
+      ],
+      "require": {
+        "The erasure storage setter requires checked retirement authority": "pub\\s+fn\\s+with_retirement_windows\\(mut\\s+self,\\s+windows:\\s+Option<rtdb_fold_persisted::ledger::retirement::EnabledRetirement>\\)\\s+\\->\\s+Self\\s+\\{"
+      }
+    }
+  ]
+}

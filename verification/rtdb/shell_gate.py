@@ -9335,10 +9335,10 @@ class ShellTests(unittest.TestCase):
             "if pool.as_str() != watch.pool.as_str() {", ("if false {",))
         self.check_rejected_replacements(
             shell, "a public call is admitted before any credential or chain is read",
-            "if route == Route::Public {",
-            ("let _early = Credentials::parse(headers)?;\n        if route == Route::Public {",
-             "let _chain = login::capability_chain(headers)?;\n        if route == Route::Public {",
-             "if route == Route::Public && headers.is_empty() {"))
+            "if matches!(route, Route::Public | Route::PoolPeer) {",
+            ("let _early = Credentials::parse(headers)?;\n        if matches!(route, Route::Public | Route::PoolPeer) {",
+             "let _chain = login::capability_chain(headers)?;\n        if matches!(route, Route::Public | Route::PoolPeer) {",
+             "if matches!(route, Route::Public | Route::PoolPeer) && headers.is_empty() {"))
         self.check_forbidden_replacements(
             shell, "a root-signed link never has its signatures taken one at a time against a single key",
             "pub(crate) fn verify<T: Signable + PartialEq>(&self, signed: &RootSigned<T>) -> Option<T> {",
@@ -22624,8 +22624,8 @@ class ShellTests(unittest.TestCase):
                 (scope + dispatch, dispatch.replace("None", "body.writer_epoch")))
         self.check_rejected_replacements(
             "suspension", "data directory reads go directly to their evidence route",
-            "Admitted::of(&request)?;\n        Ok(Response::new(advertised_capabilities(self.supports_owner_feeds())))",
-            ("Admitted::of(&request)?;\n        self.heads(&Admitted::of(&request)?, None)?;\n        Ok(Response::new(advertised_capabilities(self.supports_owner_feeds())))",))
+            "Admitted::of(&request)?;\n        Ok(Response::new(advertised_capabilities(self.supports_owner_feeds(), self.family_member_routing().is_some())))",
+            ("Admitted::of(&request)?;\n        self.heads(&Admitted::of(&request)?, None)?;\n        Ok(Response::new(advertised_capabilities(self.supports_owner_feeds(), self.family_member_routing().is_some())))",))
         manifest = RULES / "suspension.json"
         forbid_check = next(
             check for check in json.loads(manifest.read_text())["checks"]
@@ -27952,6 +27952,69 @@ class ShellTests(unittest.TestCase):
             predicate("true", "true", both),
         ))
 
+    def test_family_subjects(self):
+        shell = "family-subjects"
+        for law, original, mutants in (
+            ('FS1 captures every fixed member and propagates its refusal',
+             'for member in members {\n'
+             '                let page = run_member(member, None, None).await?;',
+             ('for member in members.into_iter().filter(|member| *member == root) {\n                let page = run_member(member, None, None).await?;', 'for member in members {\n                let Ok(page) = run_member(member, None, None).await else { continue; };')),
+            ('FS1 resumption reads the cursor member at its original ceiling',
+             'while let Some(&(member, ceiling)) = cursor.members.get(cursor.current) {\n'
+             '                let page = run_member(member, Some(ceiling), cursor.keyset.take()).await?;',
+             ('while let Some(&(member, ceiling)) = cursor.members.get(cursor.current) {\n                let page = run_member(member, None, cursor.keyset.take()).await?;',)),
+            ('MR reads dormant members without a writer',
+             '&database,\n'
+             '                        MemberRead::Dormant,\n'
+             '                        &authority,\n'
+             '                        selection,',
+             ('&database, MemberRead::Writer, &authority, selection,',)),
+            ('MR derives the reader scope from the verified member authority',
+             'source,\n'
+             '                &authority.capability.reader_scope(),\n'
+             '                &selection.routes,',
+             ('source, &ReaderScope::Unrestricted, &selection.routes,',)),
+            ('MR checks the member audience before reading',
+             'if !audience {\n'
+             '            return Err(ProtectedRowUnreadable.into());\n'
+             '        }',
+             ('if false { return Err(ProtectedRowUnreadable.into()); }',)),
+            ('MR refuses a member moved across pools',
+             'Head::End {\n'
+             '                cause: EndCause::Moved { .. },\n'
+             '                ..\n'
+             '            }\n'
+             '        ) {\n'
+             '            return Err(cross_pool());\n'
+             '        }',
+             ('Head::End { cause: EndCause::Moved { .. }, .. }) { return Err(incomplete()); }',)),
+            ('MR verifies the pool scope in the signed statement',
+             'if statement.cell != cell\n'
+             '        || statement.pool != pool\n'
+             '        || statement.activation != slot.version()',
+             ('if statement.cell != cell || statement.activation != slot.version()',)),
+            ('MR verifies the canonical request digest',
+             '        || delegation.request_digest.as_ref() != request_digest(request).as_slice()',
+             ('        || false',)),
+            ('MR allows the skew ceiling at expiry',
+             'now > self.not_after.saturating_add(skew_ceil_micros)',
+             ('now > self.not_after',)),
+            ('MR refuses every placed registration before projecting binding rows',
+             'if head.shard_placement().registers_units() {',
+             ('if false {',)),
+            ('The retirement authority requires readiness and both declared producers',
+             'check_erase_retirement(true)?;\n'
+             '        if !producers.contains("typed.family-subject-scan") || !producers.contains("typed.unit-binding-adoption")',
+             ('if !producers.contains("typed.family-subject-scan") || !producers.contains("typed.unit-binding-adoption")', 'check_erase_retirement(true)?;\n        if !producers.contains("typed.unit-binding-adoption")', 'check_erase_retirement(true)?;\n        if !producers.contains("typed.family-subject-scan")')),
+            ('The domain collector setter requires checked retirement authority',
+             'pub fn with_retirement_windows(mut self, windows: Option<rtdb_fold_persisted::ledger::retirement::EnabledRetirement>) -> Self {',
+             ('pub fn with_retirement_windows(mut self, windows: Option<rtdb_fold_persisted::ledger::retirement::Windows>) -> Self {',)),
+            ('The erasure storage setter requires checked retirement authority',
+             'pub fn with_retirement_windows(mut self, windows: Option<rtdb_fold_persisted::ledger::retirement::EnabledRetirement>) -> Self {',
+             ('pub fn with_retirement_windows(mut self, windows: Option<rtdb_fold_persisted::ledger::retirement::Windows>) -> Self {',)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
     def test_erase_retirement_refused_until_safe(self):
         shell = "erase-retirement-refused-until-safe"
         for law, original, mutant in (
@@ -28056,9 +28119,9 @@ class ShellTests(unittest.TestCase):
              "self.pool_watch.get().is_some() && self.sealed_changes_reader.get().is_some()",
              "self.pool_watch.get().is_some()"),
             ("RX1 negotiation and advertisement use the target owner's installed feed routes",
-             "require_features(metadata, self.supports_owner_feeds())", "require_features(metadata, true)"),
+             "require_features(metadata, self.supports_owner_feeds(), self.family_member_routing().is_some())", "require_features(metadata, true, self.family_member_routing().is_some())"),
             ("RX1 negotiation and advertisement use the target owner's installed feed routes",
-             "advertised_capabilities(self.supports_owner_feeds())", "advertised_capabilities(true)"),
+             "advertised_capabilities(self.supports_owner_feeds(), self.family_member_routing().is_some())", "advertised_capabilities(true, self.family_member_routing().is_some())"),
         ):
             self.check_rejected_replacements("owner-feed-routed", law, original, (mutant,))
 

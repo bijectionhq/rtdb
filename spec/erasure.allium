@@ -436,6 +436,27 @@ rule ErasedUnitsStayClosed {
     -- The binding records its subject and original issuance position in the same commit that creates it.
     -- A subject scan fixes its admitted place selection and upper issuance position at intake.
     -- The exclusive row keyset remains a valid boundary if its row closes, and an incarnation issued later lies above the bound.
+    -- FS1 (CU0) extends subject scans from one database to an entire family.
+    -- Data Read accepts Query.family_subjects alone at a database with no open ancestor.
+    -- The predicate selects sys.unit_bindings and explicit places or families.
+    -- Intake fixes the root and the recursive children, disposing children until their disposal receipt settles, and declared-loss successors.
+    -- Each fixed member has its own issuance ceiling at its settled intake cut.
+    -- The sealed continuation carries the fixed member set, every ceiling, the current member and the exclusive row keyset.
+    -- A later member inherits covered history from its parent and its subsequent issuances lie outside the scan.
+    -- The read walks the fixed member IDs in order and applies each member's current family mask.
+    -- A serving writer supplies a hot member's linearizable head.
+    -- A cold or ended member opens the newest checked root and settles any fenced log suffix without waking a writer.
+    -- The admitting node signs the canonical request digest, member ID, authenticated principal, exact grant chain and deadline under its pool key.
+    -- The receiving side verifies its own pool's signature, member and request, admits until not_after plus the skew ceiling, and reopens the chain under its pool roots.
+    -- The chain must cover the member's database audience and tenant.
+    -- Every selected route must be readable under the member's own catalog and labels.
+    -- Within the pool a node holding a grant chain can act for its authenticated principal.
+    -- A cross-pool move or a placed member before the certified CU0-S owner receiver refuses Unsupported.
+    -- An unreadable selection refuses ProtectedRowUnreadable, an unavailable member refuses incomplete Busy, and a member below its floor refuses BasisRetired.
+    -- No unavailable or refusing member is skipped.
+    -- A page returns only units and an opaque continuation.
+    -- FS1 covers live bindings in each member's current history and excludes bindings confined to undone intervals.
+    -- The erase-by-name producer consumes the complete family scan, then submits the units through root erase by digest.
     -- Bound puts keep supplied wrapping-generation attachments subject to the same generation floor.
     -- The ordered read of a binding is internal to the selected arm and uses the binding write grant.
     -- A closure at append rejudges a bound unit only if the applied arm named its binding.

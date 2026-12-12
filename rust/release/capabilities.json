@@ -49,6 +49,7 @@
     "typed.external-escrow-settle-due",
     "typed.external-escrow-tenure",
     "typed.family-admission",
+    "typed.family-subject-scan",
     "typed.generation-floor",
     "typed.generation-units",
     "typed.generation-units-multi",

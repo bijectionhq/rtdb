@@ -81,12 +81,37 @@ pub trait AdapterIngress: Debug + Send + Sync {
     async fn writer(&self, name: &str, principal: &Principal, origin: RequestOrigin, purpose: WriterPurpose) -> rtdb_value::error::Result<WriterTarget>;
 
     fn read_indexes(&self) -> Option<&dyn ReadIndexRouting> { None }
+    fn family_member_routing(&self) -> Option<&dyn FamilyMemberRouting> { None }
 
     async fn recheck_certified_read(
         &self, _name: &str, _database: DatabaseId, _principal: &Principal,
     ) -> rtdb_value::error::Result<()> {
         Err(Anomaly::from_code(rtdb_writer::errors::FOLLOWER_UNAVAILABLE, "This process serves no certified read"))
     }
+}
+
+#[async_trait::async_trait]
+pub trait FamilyMemberRouting: Send + Sync {
+    async fn member_read_skew(&self, member: DatabaseId) -> rtdb_value::error::Result<Option<Duration>>;
+
+    async fn family_root(
+        &self, name: &str, account: Option<&str>,
+    ) -> rtdb_value::error::Result<(DatabaseId, rtdb_database::read_tokens::ReadTokens)>;
+
+    async fn family_members(&self, root: DatabaseId) -> rtdb_value::error::Result<std::collections::BTreeSet<DatabaseId>>;
+
+    async fn admit_family_member(
+        &self, member: DatabaseId, account: Option<&str>, coverage: &Coverage,
+    ) -> rtdb_value::error::Result<()>;
+
+    async fn family_member_target(
+        &self, member: DatabaseId, origin: RequestOrigin,
+    ) -> rtdb_value::error::Result<FamilyMemberTarget>;
+}
+
+pub enum FamilyMemberTarget {
+    Writer(WriterTarget),
+    Dormant(PlacedDatabase),
 }
 
 /// Placement for the pool node that initiates and certifies head reads.

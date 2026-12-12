@@ -1639,3 +1639,94 @@ async fn indexed_sealed_changes_stop_before_the_registry_commit_and_reopen_at_it
     assert!(rows.groups.is_empty());
     assert_eq!(page.registry_frontier.unwrap().cut, rows.through);
 }
+
+#[tokio::test]
+async fn family_subject_scan_finds_a_parked_child_binding_for_root_erasure() {
+    use rtdb_cell::pool_reads::{FamilyMember, PoolReads, PoolReadsParts};
+    use rtdb_database::{DatabaseHandle, serving::{MemberRead, PlacedDatabase}};
+    use rtdb_typed::{
+        erase::binding::{self, BindingIntent, BindingRef, BoundUnit},
+        filter::{Predicate, ValidSelect},
+    };
+    use rtdb_value::{cell::Cell as RowCell, coord::{DatabaseId, LogId}, labels::{ReaderScope, Visibility}};
+    use tokio_util::sync::CancellationToken;
+
+    let clock = Arc::new(AtomicI64::new(100));
+    let cell = PlacedCell::new({
+        let clock = Arc::clone(&clock);
+        Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
+    });
+    let parent_id = Uuid::from_u128(77);
+    let child_id = Uuid::from_u128(78);
+    let batch = |database, retry, ops| adapter::Submit {
+        database_id: LogId::of(DatabaseId::from(database)).bytes(), retry_key: vec![retry; 16],
+        guards: vec![], ops, alternative: None, within: None,
+    };
+    cell.create(parent_id).await;
+    let parent = Arc::new(cell.writer(parent_id, 1).await);
+    let parent_epoch = parent.adapter_writer().await.unwrap().epoch;
+    parent.adapter_submit(parent_epoch, [4; 32], batch(parent_id, 1, vec![
+        define(),
+        adapter::Mutation::DefineGoverned { def: binding::definition(), visibility: Visibility { column: "_place".into() } },
+    ]), adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
+    let (at, root) = parent.retained_root(None).await.unwrap();
+    parent.fork_at(DatabaseId::from(child_id), at).await.unwrap();
+    cell.logs().bear_fork(child_id, parent_id, at, root, ForkCut::Head, DEFAULT_HISTORY_WINDOW).await.unwrap();
+
+    let child = Arc::new(cell.writer(child_id, 2).await);
+    let child_epoch = child.adapter_writer().await.unwrap().epoch;
+    let subject = [42; 32];
+    let place = b"child".to_vec();
+    let key = rtdb_value::place::row_key(&place, &subject);
+    let (RowCell::At(cell_number), _) = rtdb_tx::typed::placer::place_row(
+        &child.confirmed_head().await.unwrap(), &binding::table(), &key,
+    ).unwrap() else { panic!("binding uses a placed row key") };
+    let unit = BoundUnit::new(cell_number, [19; 16]);
+    let binding = BindingRef { place: place.clone(), subject, intent: BindingIntent::Propose(unit) };
+    let adapter::Mutation::Put { table, mut row } = put(b"child-row", b"value", b"fixture") else { unreachable!() };
+    row.units.clear();
+    clock.store(120, Ordering::SeqCst);
+    child.adapter_submit(child_epoch, [4; 32], batch(child_id, 1, vec![
+        adapter::Mutation::PutBound { table, row, bindings: vec![binding] },
+    ]), adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
+    let child_attachment = PlacedDatabase::new(Arc::new(DatabaseHandle::open(Arc::clone(&child))), Arc::clone(&cell.memory));
+    let routes = Predicate { table: binding::table(), places: [place].into(), families: Default::default(), valid: ValidSelect::All, filter: None };
+    let cancel = CancellationToken::new();
+    let root_attachment = PlacedDatabase::new(Arc::new(DatabaseHandle::open(Arc::clone(&parent))), Arc::clone(&cell.memory));
+    let (root_page, _) = root_attachment.family_subject_page(MemberRead::Writer, &ReaderScope::Unrestricted, &routes,
+        subject, None, 10, None, &cancel).await.unwrap();
+    assert!(root_page.units.is_empty());
+    let (hot, _) = child_attachment.family_subject_page(MemberRead::Writer, &ReaderScope::Unrestricted, &routes,
+        subject, None, 10, None, &cancel).await.unwrap();
+    assert_eq!(hot.units, vec![unit.bytes()]);
+    child.park().await.unwrap();
+
+    let pool = Pool::new("pool");
+    let logs = CellLogs(cell.logs().clone()).of(&pool).unwrap();
+    let reads = PoolReads::new(PoolReadsParts {
+        cell: Cell::new("cell"), pool, registers: Registers::new(rtdb_store::register::RegisterStore::in_memory().space().clone()),
+        log: logs.clone(), opener: cell.storage().clone(), max_followed: 2, home: None,
+    });
+    let child = DatabaseId::from(child_id);
+    assert_eq!(reads.family_members(DatabaseId::from(parent_id)).await.unwrap(),
+        [DatabaseId::from(parent_id), child].into());
+    let root_only = rtdb_trust::capability::Coverage::Database {
+        id: DatabaseId::from(parent_id).0, birth_key: Vec::new(), labels: rtdb_trust::capability::LabelCoverage::All,
+    };
+    assert!(reads.admit_family_member(DatabaseId::from(parent_id), None, &root_only).await.is_ok());
+    assert!(reads.admit_family_member(child, None, &root_only).await.is_err());
+    let read_parked = async |ceiling| {
+        let FamilyMember::Dormant(handle) = reads.family_member(child).await.unwrap() else { panic!("child must stay parked") };
+        let attachment = PlacedDatabase::new(handle, Arc::clone(&cell.memory));
+        attachment.family_subject_page(MemberRead::Dormant, &ReaderScope::Unrestricted, &routes,
+            subject, ceiling, 10, None, &cancel).await.unwrap().0
+    };
+    let parked = read_parked(Some(hot.ceiling)).await;
+    assert_eq!(parked.units, vec![unit.bytes()]);
+    clock.store(130, Ordering::SeqCst);
+    parent.adapter_submit(parent_epoch, [4; 32], batch(parent_id, 2, vec![
+        adapter::Mutation::Erase(adapter::EraseUnits { units: parked.units.into_iter().collect(), permit: [8; 32], hold: None }),
+    ]), adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()).await.unwrap();
+    assert!(read_parked(Some(hot.ceiling)).await.units.is_empty());
+    assert!(matches!(logs.database(child_id).head().await.unwrap().value, Head::Cold(_)));
+}

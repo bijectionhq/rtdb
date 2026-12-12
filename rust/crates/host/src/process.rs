@@ -104,11 +104,8 @@ pub fn node_domain(
         incidents: Arc::clone(&incidents),
         terminals: Some(rtdb_cell::databases::terminal_retention(seat.registers, seat.cell)),
         objects: rtdb_unit_store::retirement::ObjectRetirement::new(objects_retirement),
-    }).with_retirement_windows(configuration.domain_storage.erase_retirement.map(|windows| {
-        rtdb_fold_persisted::ledger::retirement::Windows {
-            witness: windows.witness_window, decision: windows.decision_lease, skew: windows.skew,
-        }
-    })));
+    }).with_retirement_windows(configuration.domain_storage.erase_retirement.as_ref()
+        .map(crate::config::EraseRetirementSettings::authorize).transpose()?));
     let ports = rtdb_cell::databases::pool_ports(seat.registers, seat.pool, seat.node, &domain, Arc::clone(opened.units.keys().clock()));
     let opener = DatabaseOpener::new(OpenerParts {
         domain: domain.clone(),
@@ -238,6 +235,7 @@ fn open_domain(
 ) -> Result<OpenedDomain> {
     let settings = &configuration.domain_storage;
     rtdb_fold_persisted::ledger::retirement::check_erase_retirement(settings.erase_retirement.is_some())?;
+    if let Some(retirement) = &settings.erase_retirement { retirement.authorize()?; }
     let plaintext_tier = match &settings.plaintext_cache {
         None => PlaintextTier::Off,
         Some(cache) => PlaintextTier::enabled(
@@ -338,6 +336,8 @@ impl rtdb_adapter_server::data::adapter::AdapterIngress for PoolAdapter {
 
     fn read_indexes(&self) -> Option<&dyn rtdb_adapter_server::data::adapter::ReadIndexRouting> { Some(self) }
 
+    fn family_member_routing(&self) -> Option<&dyn rtdb_adapter_server::data::adapter::FamilyMemberRouting> { Some(self) }
+
     /// A client's bounded read counts as its pool's read demand ([`PoolReadDemand::place`]), then goes to the follower
     /// the pool places its database's reads on; a relayed one, uncounted, or one whose pool has no follower that accepts
     /// it, is served here from this node's followed replica once it has applied the read's cut. A linearizable read
@@ -381,6 +381,55 @@ impl rtdb_adapter_server::data::adapter::AdapterIngress for PoolAdapter {
             AdapterWriter::Local { catalog, hold } => WriterTarget::Local { catalog, hold: Box::new(hold) },
             AdapterWriter::Peer(stream) => WriterTarget::Peer(stream),
         })
+    }
+}
+
+#[async_trait::async_trait]
+impl rtdb_adapter_server::data::adapter::FamilyMemberRouting for PoolAdapter {
+    async fn member_read_skew(&self, member: rtdb_value::coord::DatabaseId) -> Result<Option<std::time::Duration>> {
+        self.agent()?.residency().reads().member_read_skew(member).await
+    }
+
+    async fn family_root(
+        &self, name: &str, account: Option<&str>,
+    ) -> Result<(rtdb_value::coord::DatabaseId, rtdb_database::read_tokens::ReadTokens)> {
+        self.agent()?.residency().reads().family_root(name, account).await
+    }
+
+    async fn family_members(
+        &self, root: rtdb_value::coord::DatabaseId,
+    ) -> Result<std::collections::BTreeSet<rtdb_value::coord::DatabaseId>> {
+        self.agent()?.residency().reads().family_members(root).await
+    }
+
+    async fn admit_family_member(
+        &self, member: rtdb_value::coord::DatabaseId, account: Option<&str>, coverage: &rtdb_auth::Coverage,
+    ) -> Result<()> {
+        self.agent()?.residency().reads().admit_family_member(member, account, coverage).await
+    }
+
+    async fn family_member_target(
+        &self, member: rtdb_value::coord::DatabaseId, origin: rtdb_grpc::origin::RequestOrigin,
+    ) -> Result<rtdb_adapter_server::data::adapter::FamilyMemberTarget> {
+        use rtdb_adapter_server::data::adapter::{FamilyMemberTarget, WriterTarget};
+        use rtdb_cell::pool_reads::FamilyMember;
+
+        let agent = self.agent()?;
+        match agent.residency().reads().family_member(member).await? {
+            FamilyMember::Dormant(handle) => Ok(FamilyMemberTarget::Dormant(
+                rtdb_database::serving::PlacedDatabase::new(handle, Arc::clone(&self.memory)))),
+            FamilyMember::Hot => {
+                let origin = if origin.relayed { AdapterOrigin::Relay }
+                    else { AdapterOrigin::Client { proof: origin.proof, remote: origin.remote } };
+                let writer = agent.mover().adapter_writer(member, origin, None).await
+                    .map_err(|_| Anomaly::from_code(rtdb_writer::errors::INCOMPLETE, "A hot family member's serving writer is unavailable"))?;
+                let target = match writer {
+                    AdapterWriter::Local { catalog, hold } => WriterTarget::Local { catalog, hold: Box::new(hold) },
+                    AdapterWriter::Peer(peer) => WriterTarget::Peer(peer),
+                };
+                Ok(FamilyMemberTarget::Writer(target))
+            }
+        }
     }
 }
 

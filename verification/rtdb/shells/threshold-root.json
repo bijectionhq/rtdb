@@ -32,7 +32,7 @@
         "rust/crates/grpc/src/admission.rs"
       ],
       "require": {
-        "a public call is admitted before any credential or chain is read": "async\\ fn\\ admission\\((?:(?!Credentials::parse|capability_chain)[\\s\\S])*?if\\s+route\\s*==\\s*Route::Public\\s*\\{\\s*return\\s+Ok\\(Entered::Public\\(PublicCall\\s*\\{\\s*memory:\\s*Arc::clone\\(memory\\),\\s*scope\\s*\\}\\)\\);\\s*\\}\\s*let\\s+credentials\\s*=\\s*Credentials::parse\\(headers\\)\\?;"
+        "a public call is admitted before any credential or chain is read": "async\\ fn\\ admission\\((?:(?!Credentials::parse|capability_chain)[\\s\\S])*?if\\s+matches!\\(route, Route::Public \\| Route::PoolPeer\\)\\s*\\{\\s*return\\s+Ok\\(Entered::Public\\(PublicCall\\s*\\{\\s*memory:\\s*Arc::clone\\(memory\\),\\s*scope\\s*\\}\\)\\);\\s*\\}\\s*let\\s+credentials\\s*=\\s*Credentials::parse\\(headers\\)\\?;"
       }
     },
     {

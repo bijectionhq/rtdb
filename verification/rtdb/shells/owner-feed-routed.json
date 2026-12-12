@@ -85,7 +85,7 @@
         "rust/crates/adapter-server/src/data/service.rs"
       ],
       "require": {
-        "RX1 negotiation and advertisement use the target owner's installed feed routes": "(?s)reply\\.features\\.retain\\(\\|name\\| listener_supports_feature\\(name, owner_feeds\\)\\);.*?if !listener_supports_feature\\(name, owner_feeds\\).*?matches!\\(&self\\.0\\.routes, DataRoutes::Pool\\(routes\\) if routes\\.heads\\.supports_owner_feeds\\(\\)\\).*?require_features\\(metadata, self\\.supports_owner_feeds\\(\\)\\).*?advertised_capabilities\\(self\\.supports_owner_feeds\\(\\)\\)"
+        "RX1 negotiation and advertisement use the target owner's installed feed routes": "(?s)reply\\.features\\.retain\\(\\|name\\| listener_supports_feature\\(name, owner_feeds, family_subjects\\)\\);.*?if !listener_supports_feature\\(name, owner_feeds, family_subjects\\).*?matches!\\(&self\\.0\\.routes, DataRoutes::Pool\\(routes\\) if routes\\.heads\\.supports_owner_feeds\\(\\)\\).*?require_features\\(metadata, self\\.supports_owner_feeds\\(\\), self\\.family_member_routing\\(\\)\\.is_some\\(\\)\\).*?advertised_capabilities\\(self\\.supports_owner_feeds\\(\\), self\\.family_member_routing\\(\\)\\.is_some\\(\\)\\)"
       }
     }
   ]

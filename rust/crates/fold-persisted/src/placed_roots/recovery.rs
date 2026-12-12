@@ -55,7 +55,8 @@ pub async fn walk_recorded(log: &DatabaseLog, store: &UnitStore, current: &Segme
     walk_through(log, store, current, Some(current.genesis.predecessor_end())).await
 }
 
-async fn walk_through(
+/// Opens the newest published root at or below a checked settled suffix.
+pub async fn walk_through(
     log: &DatabaseLog, store: &UnitStore, current: &SegmentRef, through: Option<Lsn>,
 ) -> Result<(ColdImage, Vec<SegmentRef>)> {
     let reads = log.segments.as_ref();

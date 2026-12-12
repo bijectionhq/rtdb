@@ -258,6 +258,37 @@ impl SeatLifecycle<'_> {
         Ok(())
     }
 
+    /// Opens an ended member whose checked final cut names a fenced suffix instead of a root.
+    pub(crate) async fn open_ended_member_reader(
+        &mut self, log: DatabaseLog, head: Versioned<Head>, store: &UnitStore,
+    ) -> Result<()> {
+        let Head::End { end, .. } = &head.value else { return Err(rtdb_log::no_writer()); };
+        if ColdImage::of_end_head(&head.value).is_some() {
+            return self.open_sealed_reader(log, head).await;
+        }
+        let through = *end;
+        let incomplete = || Anomaly::from_code(crate::errors::INCOMPLETE, "The ended member has no settled readable suffix");
+        let segment = log.segment_holding_from(&head.value, through).await.map_err(rtdb_log::log_error)?
+            .ok_or_else(incomplete)?;
+        let (image, tail) = rtdb_fold_persisted::placed_roots::recovery::walk_through(&log, store, &segment, Some(through)).await?;
+        let database = &mut *self.database;
+        let root = image.decode()?;
+        let state = Committed::from_cold(log.database(), &database.catalogs, database.options.adapter_receipt_retention, &root).await?;
+        let monotonic = Arc::clone(&database.options.monotonic);
+        let reader = database.db_log.clone().seated(SeatedLog {
+            log, writer: Arc::new(Seat::reading(segment, tail, move || monotonic.now().into_std())),
+            epoch: WriterEpoch(head.version.0), witnessed: Arc::clone(&database.seat.witnessed),
+        });
+        let state = Committed::read_through(&reader, &database.catalogs, database.options.adapter_receipt_retention,
+            through, Some(state)).await.map_err(|error| match error {
+                rtdb_tx::replay::ReplayError::Regressed(error) | rtdb_tx::replay::ReplayError::Failed { error, .. } => error,
+            })?;
+        if state.head != through { return Err(incomplete()); }
+        database.seat.opening_root = Some(root);
+        database.install_committed(state);
+        database.erasure_work().refresh_ledgers_now().await
+    }
+
     pub fn seat_grant(&self) -> super::SeatGrant { self.database.seat.grant }
 
     /// Installs `grant` and opens the writer seat, reporting the initial `DueSet` before returning

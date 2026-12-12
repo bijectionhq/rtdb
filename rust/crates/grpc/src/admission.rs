@@ -35,6 +35,8 @@ pub enum Route {
     /// A call that needs no connection credential. Its handler either reads public material or forwards a statement
     /// that carries its own authority. It uses the ordinary concurrent-call limit.
     Public,
+    /// An authenticated same-pool relay whose body carries its own delegation.
+    PoolPeer,
     /// A call a direct client makes, under the concurrent-call limit.
     Ordinary,
     /// A data read, which a pool member may also relay on its client's behalf.
@@ -212,7 +214,10 @@ impl AdmissionLayer {
         if origin.authorized_pool.is_some() && !matches!(route, Route::OwnerChanges | Route::OwnerSealedChanges) {
             return Err(routed_origin_refused());
         }
-        if origin.relayed && !matches!(route, Route::Read | Route::Writer | Route::OwnerChanges) {
+        if route == Route::PoolPeer && !origin.relayed {
+            return Err(Status::permission_denied("The exchange requires a same-pool peer relay"));
+        }
+        if origin.relayed && !matches!(route, Route::Read | Route::Writer | Route::OwnerChanges | Route::PoolPeer) {
             return Err(Status::permission_denied("The peer relay serves only data reads and writer calls"));
         }
         let delivery_route = headers.get(GATEWAY_ANSWER_DEADLINE_HEADER);
@@ -223,7 +228,7 @@ impl AdmissionLayer {
                 }
                 (&inner.watch_memory, None)
             }
-            Route::Public | Route::Ordinary | Route::Read | Route::Writer | Route::OwnerChanges | Route::OwnerSealedChanges => {
+            Route::Public | Route::Ordinary | Route::Read | Route::Writer | Route::OwnerChanges | Route::OwnerSealedChanges | Route::PoolPeer => {
                 let permit = Arc::clone(&inner.permits).try_acquire_owned()
                     .map_err(|_| anomaly(Anomaly::overloaded(Overload::Connections, "The concurrent-call limit is reached")))?;
                 (&inner.memory, Some(permit))
@@ -234,14 +239,14 @@ impl AdmissionLayer {
         });
         let reservation = memory.reserve(header_bytes).map_err(|error| anomaly(match route {
             Route::Watch => Anomaly::overloaded(Overload::WatchSessionBytes, "The watch-session memory limit is reached"),
-            Route::Public | Route::Ordinary | Route::Read | Route::Writer | Route::OwnerChanges | Route::OwnerSealedChanges => error,
+            Route::Public | Route::Ordinary | Route::Read | Route::Writer | Route::OwnerChanges | Route::OwnerSealedChanges | Route::PoolPeer => error,
         }))?;
         let scope = Arc::new(CallScope {
             cancellation: inner.cancellation.child_token(),
             _reservation: reservation,
             _permit: permit,
         });
-        if route == Route::Public {
+        if matches!(route, Route::Public | Route::PoolPeer) {
             return Ok(Entered::Public(PublicCall { memory: Arc::clone(memory), scope }));
         }
         let credentials = Credentials::parse(headers)?;

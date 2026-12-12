@@ -59,7 +59,7 @@ pub struct DomainCollection {
     incidents: Arc<dyn IncidentSink>,
     terminals: Option<Arc<dyn TerminalRetentionReader>>,
     objects: ObjectRetirement,
-    retirement_windows: Option<rtdb_fold_persisted::ledger::retirement::Windows>,
+    retirement_windows: Option<rtdb_fold_persisted::ledger::retirement::EnabledRetirement>,
 }
 
 /// The erase and collection settings of a domain whose databases are opened with `settings`.
@@ -87,7 +87,7 @@ impl DomainCollection {
         Self { reach, domain, units, store, keys, options, families, registers, incidents, terminals, objects, retirement_windows: None }
     }
 
-    pub fn with_retirement_windows(mut self, windows: Option<rtdb_fold_persisted::ledger::retirement::Windows>) -> Self {
+    pub fn with_retirement_windows(mut self, windows: Option<rtdb_fold_persisted::ledger::retirement::EnabledRetirement>) -> Self {
         self.retirement_windows = windows;
         self
     }
@@ -163,7 +163,7 @@ impl DomainCollection {
 #[async_trait::async_trait]
 impl DomainReclaim for DomainCollection {
     fn erase_retirement_windows(&self) -> Option<rtdb_fold_persisted::ledger::retirement::Windows> {
-        self.retirement_windows
+        self.retirement_windows.map(rtdb_fold_persisted::ledger::retirement::EnabledRetirement::windows)
     }
 
     async fn collect(&self, opener: &DatabaseOpener, log: &DatabaseLog, head: &Versioned<Head>) -> Result<()> {

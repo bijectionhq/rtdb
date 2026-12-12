@@ -128,8 +128,8 @@ impl ErasureStorage {
         self
     }
 
-    pub fn with_retirement_windows(mut self, windows: Option<rtdb_fold_persisted::ledger::retirement::Windows>) -> Self {
-        self.retirement_windows = windows;
+    pub fn with_retirement_windows(mut self, windows: Option<rtdb_fold_persisted::ledger::retirement::EnabledRetirement>) -> Self {
+        self.retirement_windows = windows.map(rtdb_fold_persisted::ledger::retirement::EnabledRetirement::windows);
         self
     }
 

@@ -33,6 +33,16 @@ impl ChainAdmission {
         Self { authenticator, roots }
     }
 
+    /// Reads the listener's own pool roots for a separately authenticated member read.
+    pub async fn member_grant_roots(
+        &self, raw: &[u8],
+    ) -> Result<(rtdb_trust::capability::Chain, Arc<rtdb_trust::trust_roots::TrustRootFreshness>)> {
+        let chain = super::decode_chain(raw)?;
+        let versions = rtdb_trust::capability::RootVersions::naming(chain.root(), chain.root_version());
+        let roots = self.roots.roots_for(chain.cell().as_str(), versions).await?;
+        Ok((chain, roots))
+    }
+
     /// The bearer a login gives a chain: an account only when the rule's method proved one.
     pub async fn bearer(&self, login: ChainLogin<'_>) -> Result<ChainBearer> {
         let outcome = match login {

@@ -772,6 +772,7 @@ pub fn query(query: &proto::Query) -> Result<DecodedQuery, Status> {
                 limit: scan.limit,
             }
         }
+        Wire::FamilySubjects(_) => return Err(invalid("a family subject scan requires the family Read path")),
         Wire::Count(_) => Shape::Count,
         Wire::CompleteCount(_) => Shape::CompleteCount,
         Wire::LiveMin(minimum) => Shape::LiveMin { index: minimum.index.clone(), column: minimum.column.clone() },

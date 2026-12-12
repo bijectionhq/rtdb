@@ -22,6 +22,9 @@ use rtdb_database::attached::TenantAccess;
 use crate::records::{NameRecord};
 use crate::registers::Registers;
 
+mod family;
+pub use family::FamilyMember;
+
 /// What a pool member's reads are built over.
 pub struct PoolReadsParts {
     pub cell: Cell,

@@ -1,4 +1,4 @@
-use std::{path::PathBuf, time::Duration};
+use std::{collections::BTreeSet, path::PathBuf, time::Duration};
 
 use super::yaml::{Yaml, YamlFields};
 use rtdb_value::error::Result;
@@ -57,11 +57,12 @@ const ERASE_WINDOW_SECS: u64 = 24 * 60 * 60;
 const ERASE_REWRITE_THROUGHPUT: u64 = 64 << 20;
 
 /// Authoritative window bounds for a domain whose producers mint a new unit for each incarnation.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EraseRetirementSettings {
     pub witness_window: Duration,
     pub decision_lease: Duration,
     pub skew: Duration,
+    pub producers: BTreeSet<String>,
 }
 
 impl EraseRetirementSettings {
@@ -71,11 +72,21 @@ impl EraseRetirementSettings {
         let decision_lease = duration(&mut fields, "decisionLease", 0)?;
         let skew = fields.string("skew")?.ok_or_else(|| invalid("domainStorage.eraseRetirement.skew is required"))?;
         let skew = super::parse_duration(&skew)?;
+        let producers = fields.sequence("producers")?.unwrap_or_default().into_iter()
+            .map(|value| super::yaml::scalar_string(&value, "domainStorage.eraseRetirement.producers"))
+            .collect::<Result<BTreeSet<_>>>()?;
         fields.finish()?;
         if witness_window.is_zero() || decision_lease.is_zero() {
             return Err(invalid("domainStorage.eraseRetirement requires positive witnessWindow and decisionLease"));
         }
-        Ok(Self { witness_window, decision_lease, skew })
+        Ok(Self { witness_window, decision_lease, skew, producers })
+    }
+
+    pub(crate) fn authorize(&self) -> Result<rtdb_fold_persisted::ledger::retirement::EnabledRetirement> {
+        use rtdb_fold_persisted::ledger::retirement::{EnabledRetirement, Windows};
+        EnabledRetirement::authorize(Windows {
+            witness: self.witness_window, decision: self.decision_lease, skew: self.skew,
+        }, &self.producers)
     }
 }
 
@@ -105,6 +116,7 @@ impl DomainSettings {
         let erase_retirement = fields.take_nullable("eraseRetirement");
         rtdb_fold_persisted::ledger::retirement::check_erase_retirement(erase_retirement.is_some())?;
         let erase_retirement = erase_retirement.map(EraseRetirementSettings::decode).transpose()?;
+        if let Some(retirement) = &erase_retirement { retirement.authorize()?; }
         fields.finish()?;
         if collection_interval.is_zero() {
             return Err(invalid("domainStorage.collectionInterval must be positive"));
@@ -162,6 +174,16 @@ mod tests {
         assert!(decode("{witnessWindow: P2D, decisionLease: PT1H}").is_err());
         assert!(decode("{witnessWindow: P2D, skew: PT3S}").is_err());
         assert!(decode("{decisionLease: PT1H, skew: PT3S}").is_err());
+    }
+
+    #[test]
+    fn retirement_decodes_the_declared_producers() {
+        let yaml = super::super::yaml::parse_yaml(
+            "{witnessWindow: P2D, decisionLease: PT1H, skew: PT3S, producers: [typed.family-subject-scan, typed.unit-binding-adoption]}",
+        ).unwrap();
+        let settings = EraseRetirementSettings::decode(yaml).unwrap();
+        assert!(settings.producers.contains("typed.family-subject-scan"));
+        assert!(settings.producers.contains("typed.unit-binding-adoption"));
     }
 
     #[test]
