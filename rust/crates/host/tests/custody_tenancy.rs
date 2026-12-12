@@ -167,6 +167,14 @@ async fn hosted_tenancy_colocation_adopts_both_live_givers() {
     let head = writer.confirmed_head().await.unwrap();
     assert!(head.catalog().merge_composed(rtdb_value::coord::Version(place)));
     let driver = PlacedDatabase::new(DatabaseHandle::open(Arc::new(fixture.writer)), Arc::clone(&fixture.cell.memory));
+    let tenancy = driver.read_tenancy(
+        &table.table_ref(), FAMILY, range(), std::num::NonZeroUsize::MIN, rtdb_value::coord::Version(place),
+        &ReaderScope::Unrestricted, None,
+    ).await.unwrap();
+    assert!(matches!(tenancy.evidence, rtdb_history::certificate::CutEvidence::Certified(_)));
+    assert_eq!(tenancy.spans.len(), 1);
+    assert_eq!(tenancy.spans[0].span.participant, digest(b"keeper"));
+    assert_eq!(tenancy.spans[0].owners[0].shard, ShardId::HOME.0);
     let query = Query {
         predicate: Predicate {
             table, places: members.into_iter().map(<[u8]>::to_vec).collect(), families: Default::default(),
@@ -267,4 +275,25 @@ async fn hosted_publish_refuses_a_part_staged_under_the_previous_tenure() {
     ).await.unwrap_err();
     assert_eq!(refused.code, rtdb_typed::errors::TENANCY_TENURE);
     assert_eq!(refused.context.get("tenure").and_then(|value| value.as_u64()), Some(current.basis.position()));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn read_tenancy_refuses_a_legacy_header_over_a_nonempty_single_log_edition() {
+    use rtdb_database::{DatabaseHandle, serving::PlacedDatabase};
+    use rtdb_history::certificate::CutEvidence;
+    use rtdb_value::{coord::Version, labels::ReaderScope};
+
+    let fixture = open().await;
+    let table = table("single_log");
+    let definition = send(&fixture, &fixture.writer, LEFT, 1, vec![define(&table, LEFT)], vec![]).await.unwrap();
+    let seat = send(&fixture, &fixture.writer, LEFT, 2, vec![edit(&table, fixture.issuer, None, Some(b"keeper"))], vec![]).await.unwrap();
+    let driver = PlacedDatabase::new(DatabaseHandle::open(Arc::new(fixture.writer)), Arc::clone(&fixture.cell.memory));
+    let table = table.table_ref();
+    let read = |version| driver.read_tenancy(&table, FAMILY, range(), std::num::NonZeroUsize::MIN, Version(version),
+        &ReaderScope::Unrestricted, None);
+    let empty = read(definition.basis.position()).await.unwrap();
+    assert!(empty.spans.is_empty());
+    assert!(matches!(empty.evidence, CutEvidence::SingleLog { tenancy: None, .. }));
+    let Err(error) = read(seat.basis.position()).await else { panic!("a legacy header cannot certify a nonempty fold") };
+    assert_eq!(error.code, rtdb_shard::CERTIFICATE_REQUIRED);
 }

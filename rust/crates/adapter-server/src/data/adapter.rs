@@ -366,6 +366,23 @@ impl ReadCall {
         self.attachment().adapter_read_index(scope, self.mark_principal()).await.map_err(|error| refusal_of(&error))
     }
 
+    pub(crate) async fn read_tenancy(
+        &self, query: &rtdb_adapter_api::typed::tenancy::TenancyQuery,
+    ) -> Outcome<rtdb_database::serving::TenancyRead> {
+        self.bound_scope().await?;
+        let version = match query.at {
+            Some(at) => at,
+            None => self.certify_read_index().await?.position(),
+        };
+        let scope = self.principal.reader_scope(self.database.name());
+        let read = self.attachment().read_tenancy(
+            &query.table.table_ref(), &query.family, query.window, query.limit,
+            rtdb_value::coord::Version(version), &scope, self.mark_principal(),
+        ).await.map_err(|error| refusal_of(&error))?;
+        self.bound_scope().await?;
+        Ok(read)
+    }
+
     pub(crate) async fn confirmed_fences(&self) -> Outcome<(
         rtdb_value::coord::TimedCut,
         rtdb_typed::fence::FenceIncarnation,

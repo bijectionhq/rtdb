@@ -26,7 +26,7 @@
       ],
       "require": {
         "SP1′ the scoped edit reaches its predecessor owners and Home receives the whole decision": "placement\\.owners_at\\(place, before\\.0\\)\\?[\\s\\S]*?copies\\.insert\\(ShardId::HOME, self\\.clone\\(\\)\\);",
-        "SP1′ an owner edits every old or new span meeting its cells": "let meets = \\|range\\| owned\\.meets\\(&tenancy_cells\\(key\\.prefix, range\\)\\);\\s*if !affected\\(\\)\\.any\\(meets\\) \\{ continue; \\}\\s*let seats: Vec<_> = change\\.seats\\.iter\\(\\)\\.copied\\(\\)\\.filter\\(\\|seat\\| meets\\(seat\\.range\\)\\)\\.collect\\(\\);\\s*let replaced = change\\.replaced\\.iter\\(\\)\\.copied\\(\\)\\.filter\\(\\|old\\| meets\\(old\\.range\\)\\)\\.collect\\(\\);"
+        "SP1′ an owner edits every old or new span meeting its cells": "let meets = \\|range: KeyHashRange\\| owned\\.meets\\(&range\\.in_place\\(key\\.prefix\\)\\);\\s*if !affected\\(\\)\\.any\\(meets\\) \\{ continue; \\}\\s*let seats: Vec<_> = change\\.seats\\.iter\\(\\)\\.copied\\(\\)\\.filter\\(\\|seat\\| meets\\(seat\\.range\\)\\)\\.collect\\(\\);\\s*let replaced = change\\.replaced\\.iter\\(\\)\\.copied\\(\\)\\.filter\\(\\|old\\| meets\\(old\\.range\\)\\)\\.collect\\(\\);"
       }
     },
     {

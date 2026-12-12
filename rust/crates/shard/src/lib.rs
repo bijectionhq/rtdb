@@ -82,7 +82,7 @@ pub use multi::erase_turn::{AskEraseTurn, AwaitEraseTurn, EraseDeferred, EraseGr
 pub use multi::port::{CoordinationPort as ShardPort, ReadLeaseGrant, Registration, ScopedAsk, XactAsk};
 pub use multi::xacts::XactEnd;
 pub use multi::marks::{MarkVector, Marks};
-pub use multi::reads::certificate::authenticate_retained_cut;
+pub use multi::reads::certificate::{authenticate_retained_cut, single_log_tenancy_proof};
 pub use owner::reads::evidence::CertificateFrames;
 pub use due_inventory::{DueInventoryPage, InventoryCursor, OwnerCoverage, OwnerDueSource, OwnerDues, inventory_page};
 pub use placement::tiling::Answer;

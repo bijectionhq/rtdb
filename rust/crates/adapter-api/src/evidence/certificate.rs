@@ -796,11 +796,12 @@ fn decode_single_log_frame(wire: &proto::CutCertificate, frame: &proto::owner_fr
 }
 
 /// Encodes an owner cut using Home's existing single-log evidence.
-pub fn encode_single_log(version: u64, frame: &SealedFrame) -> Result<proto::CutCertificate> {
+pub fn encode_single_log(version: u64, frame: &SealedFrame, tenancy: Option<&TenancyProof>) -> Result<proto::CutCertificate> {
     let (sealed, frame) = encode_frame(frame)?;
     Ok(proto::CutCertificate {
         version,
         single_log: Some(proto::owner_frame::Sealed { sealed: Some(sealed), frame: Some(frame), ..Default::default() }),
+        tenancy: tenancy.map(|run| encode_range(&run.leaves, &run.proof)),
         ..Default::default()
     })
 }

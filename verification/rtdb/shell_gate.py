@@ -570,7 +570,7 @@ class ShellTests(unittest.TestCase):
             'let home_root = self.publish().await?;', ('let home_root = self.planned_root()?;',))
 
         self.check_rejected_replacements(shell, 'R5.5 the live receiver takes whole tenure shares at the Place',
-            'filter(|span| cells.meets(&tenancy_cells(key.prefix, span.range)))',
+            'filter(|span| cells.meets(&span.range.in_place(key.prefix)))',
             ('filter(|_| false)',))
         self.check_rejected_replacements(shell, 'R5.5 the live receiver installs the recorded tenancy without reissuing tenure',
             'let carried = composed.meta.with_flushed_tenancy_shares(place, &moved, &tenancies)?;',
@@ -604,6 +604,22 @@ class ShellTests(unittest.TestCase):
             ('SP7′ verifies the unplaced frame and known placement bound before opening the tree',
              'state.require_single_log(v)?;\n    let opened = open_single_log(frame, database, v)?;',
              ('let opened = open_single_log(frame, database, v)?;',)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_read_tenancy_mutants(self):
+        shell = 'tenancy-single-log'
+        for law, original, mutants in (
+            ('SP7-N1 serves only the signed retained edition and marker',
+             'if root.size == 0 && commitment.is_none() {',
+             ('if commitment.is_none() {', 'if root.size == 0 {')),
+            ('SP7-N1 serves only the signed retained edition and marker',
+             'commitment.tree != root || commitment.incarnation_marker.0 != home.meta.incarnation_at(version.0)',
+             ('commitment.tree != previous_root', 'commitment.tree != root', 'false')),
+            ('SP7′ ReadTenancy judges both evidence carriers and matches the planned spans',
+             'if verified.tenancy.len() != count {', ('if false {',)),
+            ('SP7′ a terminal tenancy page proves the remaining window and matches its projection',
+             'None => query.window,', ('None => last_seat_window,',)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
@@ -5172,10 +5188,10 @@ class ShellTests(unittest.TestCase):
              "let point = database + (1 + 10) + (1 + 10) + (2 + 32);",
              ("let point = database + (1 + 10) + (1 + 10);",)),
             ("the continuing frame overhead is derived from the header's fields",
-             "const CONTINUING_FRAME_HEADER_MAX_BYTES: usize = (1 + 1 + 32) + 1 + 8 + 8 + (4 + 8 + 8) + 4 + (1 + 32);",
+             "const CONTINUING_FRAME_HEADER_MAX_BYTES: usize = (1 + 1 + 32) + 1 + 8 + 8 + (4 + 8 + 8) + 4 + TENANCY_BYTES + (1 + 32);",
              ("const CONTINUING_FRAME_HEADER_MAX_BYTES: usize = (1 + 1 + 32) + 1 + 8 + 8 + (4 + 8 + 8) + 4;",)),
             ("the genesis header overhead includes the coordinates and the canonical birth",
-             "+ 4 + Birth::MAX_CANONICAL_BYTES;", ("+ 4;",)),
+             "+ 4 + TENANCY_BYTES + Birth::MAX_CANONICAL_BYTES;", ("+ 4;",)),
             ("the universal header bound covers both header variants",
              "    GENESIS_FRAME_HEADER_MAX_BYTES\n} else {\n    CONTINUING_FRAME_HEADER_MAX_BYTES\n};",
              ("    CONTINUING_FRAME_HEADER_MAX_BYTES\n} else {\n    CONTINUING_FRAME_HEADER_MAX_BYTES\n};",)),
@@ -28395,8 +28411,8 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             'first-placement-junction', 'MB2 every opened single-log cut is below the known first Place',
-            'CutEvidence::SingleLog(frame) => {\n            state.require_single_log(v)?;',
-            ('CutEvidence::SingleLog(frame) => {',),
+            'CutEvidence::SingleLog { frame, tenancy } => {\n            state.require_single_log(v)?;',
+            ('CutEvidence::SingleLog { frame, tenancy } => {',),
         )
 
     def test_owner_single_log_evidence_mutants(self):
@@ -28410,7 +28426,7 @@ class ShellTests(unittest.TestCase):
             ("SHARD-v2 §9 the single-log frame witnesses its own signed time",
              "(Some(time), Some(TimeWitness::Judge)) => Some(time),", "(Some(_), Some(TimeWitness::Judge)) => Some(Timestamp(0)),"),
             ("SHARD-v2 §9 a pass with a single-log opening verifies the existing read frame",
-             "core::verify_single_log_owner_cut(&frame, database, cut.position, selection, &kind, state)",
+             "core::verify_single_log_owner_cut(&frame, None, database, cut.position, selection, &kind, state)",
              "trust_owner_tiling(&frame, database, cut.position, selection, &kind, state)"),
         ):
             self.check_rejected_replacements("owner-single-log", law, original, (mutant,))

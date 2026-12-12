@@ -31,7 +31,7 @@
         "rust/crates/fold-persisted/src/history/tenancy.rs"
       ],
       "require": {
-        "R5.2 SP7″ openings follow register key order and include the digest": "for &key in self\\.index\\.tenancy\\.0\\.keys\\(\\) \\{\\s*let Some\\(state\\) = self\\.tenancy_at\\(key, at\\)[^\\n]*\\n\\s*for span in state\\.spans\\(\\) \\{\\s*leaves\\.push\\(TenancyLeaf \\{\\s*cells: tenancy_cells\\(key\\.prefix, span\\.range\\), family: key\\.family,"
+        "R5.2 SP7″ openings follow register key order and include the digest": "for &key in self\\.index\\.tenancy\\.0\\.keys\\(\\) \\{\\s*let Some\\(state\\) = self\\.tenancy_at\\(key, at\\)[^\\n]*\\n\\s*for span in state\\.spans\\(\\) \\{\\s*leaves\\.push\\(TenancyLeaf \\{\\s*cells: span\\.range\\.in_place\\(key\\.prefix\\), family: key\\.family,"
       }
     },
     {

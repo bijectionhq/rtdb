@@ -357,6 +357,20 @@ impl BoundHeads {
         Ok(proto::DatabaseRoute { pool: route.pool.to_string(), route_generation: route.generation.0 })
     }
 
+    pub(crate) async fn tenancy_database_name(&self, database: DatabaseId) -> Reply<String> {
+        let id = uuid::Uuid::from_bytes(database.0);
+        let binding = if let Some(capability) = self.principal.capability() {
+            let watch = self.heads.pool_watch.get().ok_or(Reason::Unavailable(Empty {}))?;
+            watch.confirm_database(&self.heads, &self.principal, id, capability.label_coverage())
+                .await.map_err(|error| refusal(&error))?;
+            self.heads.access.binding(id, self.principal.user_id(), |_| true)
+                .await.map_err(|error| refusal(&error))?.map_err(|_| Reason::Unauthorized(Default::default()))?
+        } else {
+            self.heads.resolve_database(&self.principal, id, None).await.map_err(|error| refusal(&error))??
+        };
+        binding.name.ok_or(Reason::Unauthorized(Default::default()))
+    }
+
     pub async fn serving_scope(&self, database: DatabaseId) -> Reply<proto::ServingScope> {
         let db = uuid::Uuid::from_bytes(database.0);
         let (db, pool) = if let Some(capability) = self.principal.capability() {

@@ -2257,6 +2257,43 @@ message ReadCutEvidence {
   SealEvidence frame_sealed = 6;
 }
 
+// Authenticated tenancy spans of one declared sliced table's family.
+message ReadTenancyRequest {
+  bytes database_id = 1;
+  Table table = 2;
+  bytes family = 3;
+  CoordinateRange window = 4;
+  optional uint64 at = 5;
+  // Pass the preceding page's next token unchanged to continue at that version.
+  optional bytes after = 6;
+  // Zero uses the service default.
+  uint32 limit = 7;
+}
+
+message TenancyPage {
+  uint64 version = 1;
+  bytes family_id = 2;
+  repeated TenancyEntry spans = 3;
+  CutCertificate certificate = 4;
+  optional bytes next = 5;
+}
+
+message TenancyEntry {
+  CoordinateRange range = 1;
+  bytes participant_digest = 2;
+  uint64 tenure = 3;
+  bytes decision_digest = 4;
+  bool seated = 5;
+  bool claims_required = 6;
+  repeated TenancyOwner owners = 7;
+}
+
+message TenancyOwner {
+  uint32 shard = 1;
+  uint64 epoch = 2;
+  repeated CellWindow cells = 3;
+}
+
 // A home-authenticated cut on the version line (R79).
 message CutCertificate {
   reserved 2 to 4;
@@ -2269,7 +2306,7 @@ message CutCertificate {
   repeated OwnerFrame owners = 8;
   RangeProof placement = 9;
   TableProof tables = 10;
-  // The tenancy run under the cut's trail entry, with neighbours proving vacancy.
+  // The tenancy run under the trail entry or Exact Home header, with neighbours proving vacancy.
   RangeProof tenancy = 11;
   // The portion of the requested cells completed by one strict scan page.
   CellWindow scan_window = 12;
@@ -2280,7 +2317,7 @@ message CutCertificate {
   // The pool attests the original queries and these bindings at this cut.
   // Required for a placed typed read with queries.
   ReadSelectionBindings read_selection = 15;
-  // Home's existing Exact frame and seal for a single-log owner page or strict scan.
+  // Home's Exact frame and seal for a single-log owner page, strict scan or tenancy read.
   // A strict scan also carries its signed window and query bindings.
   OwnerFrame.Sealed single_log = 16;
 }
@@ -4598,6 +4635,7 @@ service Data {
   rpc SwapFenceLineage(SwapFenceLineageRequest) returns (SwapFenceLineageReply);
   rpc Read(ReadRequest) returns (stream ReadReply);
   rpc ReadIndex(ReadIndexRequest) returns (ReadIndexReply);
+  rpc ReadTenancy(ReadTenancyRequest) returns (TenancyPage);
   rpc FamilyMemberPage(FamilyMemberPageRequest) returns (FamilyMemberPageReply);
   rpc WatchIndexCoverage(WatchIndexCoverageRequest) returns (WatchIndexCoverageReply);
   rpc Place(PlaceRequest) returns (PlaceReply);

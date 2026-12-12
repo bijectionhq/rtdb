@@ -8,7 +8,7 @@ use rtdb_history::{
     certificate::{self, Certificate, ClientState, HomeProof, OwnerEvidence, OwnerProof, OwnerTenancy, PlacementProof, ProvenRow, ReadKind, RowAtU,
         SealedOwner, SegmentProof, Selection, TableClass, TenancyProof, TenureProof, TrailProof},
     frame_header::FrameStream,
-    mark_fold::{FoldLeaf, OwnerRow, PlacementLeaf, TableLeaf, TenancyLeaf, TrailKind, TrailLeaf},
+    mark_fold::{FoldLeaf, OwnerRow, PlacementLeaf, TableLeaf, TenancyLeaf, TrailKind, TrailLeaf, tree_of},
     merkle::{RangeProof, TreeRoot},
 };
 use rtdb_value::{cell::CellRange, coord::{Lsn, Version}, error::{Anomaly, Result}};
@@ -114,6 +114,25 @@ fn tenancy_proof(
     let proof = proof(leaves, first, run.len())?;
     let hashes = run.iter().map(FoldLeaf::leaf).collect::<Vec<_>>();
     proof.verifies(&hashes, &root).then(|| TenancyProof { leaves: run.to_vec(), proof })
+}
+
+/// Opens the retained fold against a signed single-log root.
+pub fn single_log_tenancy_proof(
+    home: &HeadState, version: Version, frame: &certificate::SealedFrame, selection: &Selection,
+    family: rtdb_value::place::FamilyId,
+) -> Result<Option<TenancyProof>> {
+    let leaves = home.meta.tenancy_leaves_at(version)?;
+    let root = tree_of(&leaves);
+    let commitment = frame.opening.header.tenancy();
+    if root.size == 0 && commitment.is_none() {
+        return Ok(None);
+    }
+    let commitment = commitment.ok_or_else(|| required(version))?;
+    if commitment.tree != root || commitment.incarnation_marker.0 != home.meta.incarnation_at(version.0) {
+        return Err(required(version));
+    }
+    tenancy_proof(&leaves, commitment.tree, &selection.windows, family)
+        .map(Some).ok_or_else(|| required(version))
 }
 
 fn owner_opening(

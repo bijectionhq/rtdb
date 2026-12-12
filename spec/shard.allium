@@ -1763,6 +1763,15 @@ entity PlacedFamilyMemberPage {
 -- A signed header without the tenancy commitment denotes the empty tree.
 -- The client admits a single-log tenancy certificate only below its known first Place.
 -- Both modes use the same family-bound verifier.
+-- Custody tenancy §R6.2 (SP7-N1): a Home frame before first Place commits the post-effect family-major tenancy root, size and incarnation marker exactly when the tree is nonempty.
+-- A placed frame carries no tenancy header commitment.
+-- Append, restore and birth emission of the single-log commitment awaits the Bijection repin.
+-- Until emission is active, a retained nonempty edition without that commitment cannot answer ReadTenancy.
+-- ReadTenancy requires Read on the declared sliced table, and the full read scope where the table is visibility-governed.
+-- The selection binds the declared tenancy namespace and physical family prefix at the cut.
+-- Each page opens its effective coordinate window under CutCertificate, including the final vacant suffix.
+-- The exclusive continuation names the last emitted span's end and the original cut version.
+-- The client checks the projected spans, owner cells and continuation against the authenticated family key and table selection.
 -- The run includes the neighbouring leaves that prove vacant gaps and must open the tenancy root of the trail entry at the cut.
 
 -- Custody tenancy §A.8 (SP8′): each certified owner page for a tenancy proves the requested seated participant and tenure over its whole clipped cell window.

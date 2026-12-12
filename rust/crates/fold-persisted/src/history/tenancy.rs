@@ -79,7 +79,7 @@ impl TenancyEdits {
             let changed = CellMask::of(affected().map(coordinate_cells));
             for (shard, cells) in cells {
                 let owned = CellMask::of(cells);
-                let meets = |range| owned.meets(&tenancy_cells(key.prefix, range));
+                let meets = |range: KeyHashRange| owned.meets(&range.in_place(key.prefix));
                 if !affected().any(meets) { continue; }
                 let seats: Vec<_> = change.seats.iter().copied().filter(|seat| meets(seat.range)).collect();
                 let replaced = change.replaced.iter().copied().filter(|old| meets(old.range)).collect();
@@ -103,11 +103,6 @@ impl TenancyEdits {
 
 fn coordinate_cells(range: KeyHashRange) -> CellRange {
     CellRange { start: u64::from(range.start()), end: Some(range.end()) }
-}
-
-fn tenancy_cells(prefix: [u8; 4], range: KeyHashRange) -> CellRange {
-    let place = u64::from(u32::from_be_bytes(prefix)) << 32;
-    CellRange { start: place + u64::from(range.start()), end: u64::try_from(u128::from(place) + u128::from(range.end())).ok() }
 }
 
 /// A checkpoint keeps the editions needed to read a retained cut and rewind to it.
@@ -340,7 +335,7 @@ impl DbHead {
             let Some(state) = self.tenancy_at(key, at) else { continue };
             for span in state.spans() {
                 leaves.push(TenancyLeaf {
-                    cells: tenancy_cells(key.prefix, span.range), family: key.family, participant: span.participant, tenure: span.tenure.get(), decision: span.decision,
+                    cells: span.range.in_place(key.prefix), family: key.family, participant: span.participant, tenure: span.tenure.get(), decision: span.decision,
                     seated_database: span.seated_in.database.0, seated_marker: span.seated_in.marker.0,
                     claims_required: span.claims_required,
                 });
@@ -361,10 +356,10 @@ impl DbHead {
         for key in keys {
             let before = own.at(key, predecessor);
             let mut spans: Vec<_> = before.into_iter().flat_map(Tenancy::spans).copied()
-                .filter(|span| !moved.meets(&tenancy_cells(key.prefix, span.range))).collect();
+                .filter(|span| !moved.meets(&span.range.in_place(key.prefix))).collect();
             for (giver, cells) in givers {
                 spans.extend(giver.tenancy_at(key, predecessor).into_iter().flat_map(Tenancy::spans).copied()
-                    .filter(|span| cells.meets(&tenancy_cells(key.prefix, span.range))));
+                    .filter(|span| cells.meets(&span.range.in_place(key.prefix))));
             }
             spans.sort_unstable_by_key(|span| span.range.start());
             spans.dedup();
@@ -440,7 +435,7 @@ impl DbHead {
 
 impl crate::head::HeadState {
     /// The declared namespace is the authority for the family and part of both its addresses.
-    fn tenancy_family(&self, table: &TableRef, namespace: FenceNamespace, family: &[u8]) -> FamilyKey {
+    pub fn tenancy_family(&self, table: &TableRef, namespace: FenceNamespace, family: &[u8]) -> FamilyKey {
         let snapshot = self.snapshot();
         let group = snapshot.placement(table).group();
         FamilyKey {
@@ -475,7 +470,7 @@ impl crate::head::HeadState {
         };
         let key = self.tenancy_family(&table, namespace, &edit.family);
         let selected = CellMask::of(edit.edit.seats.iter().map(|seat| seat.range).chain(edit.edit.vacate.iter().copied())
-            .map(|range| tenancy_cells(key.prefix, range)));
+            .map(|range| range.in_place(key.prefix)));
         let mut owners: std::collections::BTreeSet<_> = placement.partition_cells_at(&selected, placement.version())?.into_keys().collect();
         owners.insert(ShardId::HOME);
         Ok(owners)

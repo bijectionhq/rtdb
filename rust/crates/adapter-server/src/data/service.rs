@@ -15,6 +15,7 @@ mod globals;
 mod index_coverage;
 mod reaction_lanes;
 mod family_subjects;
+mod tenancy;
 
 use rtdb_adapter_api::status::invalid_request_status;
 use crate::protocol::database::to_wire;
@@ -142,7 +143,7 @@ impl AdmittedRoutes for DataService {
             | data_paths::HANDOFF | data_paths::RAISE_FLOOR | data_paths::READ_INDEX | data_paths::SWAP_FENCE_LINEAGE => Some(Route::Writer),
             data_paths::READ | data_paths::PLACE | data_paths::PLACE_CENSUS | data_paths::READ_FENCES
             | data_paths::READ_GLOBAL_GENERATIONS | data_paths::SUBSCRIBE_GLOBAL_CHANGES
-            | data_paths::WATCH_INDEX_COVERAGE | data_paths::LOOKUP_REACTION_LANE => Some(Route::Read),
+            | data_paths::WATCH_INDEX_COVERAGE | data_paths::LOOKUP_REACTION_LANE | data_paths::READ_TENANCY => Some(Route::Read),
             data_paths::SEALED_READ | data_paths::PENDING_ROW_DUES
             | data_paths::RETAINED_FOOTPRINT | data_paths::RESTORABLE_FLOORS | data_paths::RETAINED_FLOOR | data_paths::LOGICAL_CENSUS
             | data_paths::CAPABILITIES | data_paths::LIST_FENCE_ENROLLMENTS => Some(Route::Ordinary),
@@ -1516,6 +1517,7 @@ impl Service<http::Request<Body>> for DataService {
                 })
             }
             data_paths::ABANDON => unary!(service, request, abandon, proto::AbandonRequest, proto::AbandonReply),
+            data_paths::READ_TENANCY => unary!(service, request, read_tenancy, proto::ReadTenancyRequest, proto::TenancyPage),
             data_paths::READ_INDEX => unary!(service, request, read_index, proto::ReadIndexRequest, proto::ReadIndexReply),
             data_paths::FAMILY_MEMBER_PAGE => unary!(service, request, family_member_page, proto::FamilyMemberPageRequest, proto::FamilyMemberPageReply),
             data_paths::PLACE => unary!(service, request, place, proto::PlaceRequest, proto::PlaceReply),

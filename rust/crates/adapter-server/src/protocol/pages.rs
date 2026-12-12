@@ -527,7 +527,7 @@ pub(crate) fn strict_scan_evidence(
             let seal = witness.seal.clone().ok_or_else(|| Invalid::SingleLog.anomaly())?;
             certificate::encode_single_log(position, &SealedFrame {
                 genesis: witness.genesis.clone(), seal, opening: frame.opening.clone(), path: frame.path.clone(),
-            })?
+            }, None)?
         }
     };
     let opening = certificate::reduce_scan(&mut certificate, scan.window, scan.predecessor.as_ref());

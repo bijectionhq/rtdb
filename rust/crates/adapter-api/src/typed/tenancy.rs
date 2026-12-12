@@ -1,6 +1,8 @@
 //! Additive Data wire operands for an ordered tenancy edit.
 
-use std::num::NonZeroU64;
+use std::num::{NonZeroU64, NonZeroUsize};
+
+use bytes::Bytes;
 
 use rtdb_typed::{model::MAX_KEY_BYTES, tenancy::{SeatEdit, SetTenancy, TenancyClaim, TenancyMatch, TenancySeat, digest}};
 use rtdb_value::cell::KeyHashRange;
@@ -32,6 +34,55 @@ fn family(value: &[u8]) -> Result<Vec<u8>, Status> {
 
 fn tenure(value: u64) -> Result<NonZeroU64, Status> {
     NonZeroU64::new(value).ok_or_else(|| invalid("a tenancy tenure must be a positive version"))
+}
+
+/// A selected tenancy page and the retained version a continuation names.
+pub struct TenancyQuery {
+    pub database: [u8; 16],
+    pub table: rtdb_typed::model::TableName,
+    pub family: Vec<u8>,
+    pub window: KeyHashRange,
+    pub at: Option<u64>,
+    pub limit: NonZeroUsize,
+}
+
+impl TryFrom<&proto::ReadTenancyRequest> for TenancyQuery {
+    type Error = Status;
+
+    fn try_from(wire: &proto::ReadTenancyRequest) -> Result<Self, Status> {
+        let database = wire.database_id.as_ref().try_into().map_err(|_| invalid("a tenancy read requires a database id"))?;
+        let table = super::table(wire.table.as_ref())?;
+        let family = family(&wire.family)?;
+        let mut window = span_range(wire.window.as_ref())?;
+        let mut at = wire.at;
+        if let Some(after) = &wire.after {
+            let (version, start) = tenancy_cursor(after).ok_or_else(|| invalid("invalid tenancy cursor"))?;
+            if at.is_some_and(|at| at != version) || start <= window.start() {
+                return Err(invalid("the tenancy cursor does not advance this window at its requested version"));
+            }
+            window = KeyHashRange::new(start, window.end()).ok_or_else(|| invalid("the tenancy cursor is outside the window"))?;
+            at = Some(version);
+        }
+        let limit = match wire.limit {
+            0 => 128,
+            1..=1024 => wire.limit as usize,
+            _ => return Err(invalid("a tenancy page may request at most 1024 spans")),
+        };
+        Ok(Self { database, table, family, window, at, limit: NonZeroUsize::new(limit).expect("a positive limit") })
+    }
+}
+
+/// Encodes the exclusive end of the last returned span at the selected version.
+pub fn encode_tenancy_cursor(version: u64, next: u32) -> Bytes {
+    let mut bytes = [0; 12];
+    bytes[..8].copy_from_slice(&version.to_be_bytes());
+    bytes[8..].copy_from_slice(&next.to_be_bytes());
+    Bytes::copy_from_slice(&bytes)
+}
+
+pub(crate) fn tenancy_cursor(bytes: &[u8]) -> Option<(u64, u32)> {
+    let (version, next) = bytes.split_first_chunk::<8>()?;
+    Some((u64::from_be_bytes(*version), u32::from_be_bytes(next.try_into().ok()?)))
 }
 
 pub fn claim(wire: &proto::TenancyClaim) -> Result<TenancyClaim, Status> {
@@ -68,6 +119,27 @@ pub fn set_tenancy(wire: &proto::SetTenancy) -> Result<SetTenancy, Status> {
         table, family, issued_under,
         edit: SeatEdit { replaced, seats, vacate, decision: digest(&wire.decision) },
     })
+}
+
+#[cfg(test)]
+#[test]
+fn read_tenancy_cursor_pins_the_version_and_rejects_an_outside_coordinate() {
+    let mut request = proto::ReadTenancyRequest {
+        database_id: Bytes::from_static(&[1; 16]),
+        table: Some(proto::Table { schema: "app".into(), name: "sliced".into() }),
+        family: Bytes::from_static(b"tenant"),
+        window: Some(proto::CoordinateRange { start: 5, end: 15 }),
+        after: Some(encode_tenancy_cursor(9, 10)),
+        ..Default::default()
+    };
+    let decoded = TenancyQuery::try_from(&request).unwrap();
+    assert_eq!(decoded.at, Some(9));
+    assert_eq!(decoded.window, KeyHashRange::new(10, 15).unwrap());
+    request.at = Some(8);
+    assert!(TenancyQuery::try_from(&request).is_err());
+    request.at = None;
+    request.after = Some(encode_tenancy_cursor(9, 15));
+    assert!(TenancyQuery::try_from(&request).is_err());
 }
 
 #[cfg(test)]

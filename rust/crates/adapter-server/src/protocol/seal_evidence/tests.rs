@@ -734,3 +734,67 @@ pub(crate) fn placed_cut_certificate(
     };
     rtdb_adapter_api::evidence::certificate::encode(&certificate).unwrap()
 }
+
+#[test]
+fn read_tenancy_wire_authenticates_the_single_log_page_and_cursor() {
+    use rtdb_adapter_api::{
+        evidence::{certificate, tenancy::{tenancy_entry, verify_tenancy_page}},
+        typed::tenancy::{TenancyQuery, encode_tenancy_cursor},
+    };
+    use rtdb_history::{
+        certificate::{ClientState, SealedFrame, TenancyOwner, TenancyProof, VerifiedTenancy},
+        frame_header::{ContinuingHeader, ContinuingTime, FrameHeader, FrameOpening, TenancyCommitment},
+        mark_fold::{FoldLeaf, TenancyLeaf, tree_of},
+        merkle::RangeProof,
+    };
+    use rtdb_value::{cell::{CellRange, KeyHashRange}, coord::Version, place::{FamilyId, FamilyKey}};
+
+    let signer = Signer::from_seed(&[9; 32]);
+    let genesis = genesis(&signer, 1, Predecessor::Empty);
+    let version = 9;
+    let database = genesis.db.db.0.to_be_bytes();
+    let family = FamilyId([1; 32]);
+    let key = FamilyKey { prefix: [0; 4], family };
+    let cells = CellRange { start: 5, end: Some(12) };
+    let seat = TenancyLeaf {
+        cells, family, participant: [2; 32], tenure: 4, decision: [3; 32],
+        seated_database: database, seated_marker: 0, claims_required: true,
+    };
+    let later = TenancyLeaf { cells: CellRange { start: 14, end: Some(16) }, ..seat };
+    let leaves = vec![seat, later];
+    let proof = RangeProof::prove(&[seat.leaf(), later.leaf()], 0, 2).unwrap();
+    let opening = FrameOpening {
+        header: FrameHeader::Continuing(ContinuingHeader {
+            time: ContinuingTime::Untimed, coordinates: Default::default(), digest: [7; 32], placed: false,
+            commitment: None, tenancy: Some(TenancyCommitment { tree: tree_of(&leaves), incarnation_marker: Version(0) }),
+        }),
+        record_leaf: [8; 32],
+    };
+    let commitment = opening.commitment().unwrap();
+    let root = logkeeper_contract::plain_root(Lsn(version), [commitment].into_iter()).unwrap();
+    let chain = chain_base(genesis.id());
+    let seal = BatchSeal::sign_batch(&signer, genesis.id(), Lsn(version), Lsn(version - 1), chain, chain, root, Lsn(version));
+    let path = logkeeper_contract::PlainBatch { seal, commits: vec![commitment] }.path(Lsn(version)).unwrap();
+    let signed = SealedFrame { genesis, seal, opening, path };
+    let wire = certificate::encode_single_log(version, &signed, Some(&TenancyProof { leaves, proof })).unwrap();
+    assert!(wire.tenancy.is_some() && wire.single_log.is_some());
+    let span = VerifiedTenancy { span: seat, seated: true, owners: vec![TenancyOwner { shard: 0, epoch: 0, cells: vec![cells] }] };
+    let mut page = proto::TenancyPage {
+        version, family_id: Bytes::copy_from_slice(&family.0), spans: vec![tenancy_entry(&span)],
+        next: Some(encode_tenancy_cursor(version, 12)), certificate: Some(wire),
+    };
+    let query = TenancyQuery {
+        database, table: rtdb_typed::model::TableName::new("app", "sliced").unwrap(), family: b"seat".to_vec(),
+        window: KeyHashRange::new(0, 20).unwrap(), at: Some(version), limit: std::num::NonZeroUsize::MIN,
+    };
+    let mut state = ClientState::default();
+    assert_eq!(verify_tenancy_page(&query, 7, key, &page, &mut state).unwrap(), [span]);
+    assert_eq!(state.single_log_high, version);
+    let before = state.clone();
+    page.spans[0].seated = false;
+    assert!(verify_tenancy_page(&query, 7, key, &page, &mut state).is_err());
+    page.spans[0].seated = true;
+    page.next = None;
+    assert!(verify_tenancy_page(&query, 7, key, &page, &mut state).is_err());
+    assert_eq!(state, before);
+}

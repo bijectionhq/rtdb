@@ -35,6 +35,9 @@ use crate::{
 };
 use work_gate::{GateEntry, WritePermit, closing_anomaly};
 
+mod tenancy_read;
+pub use tenancy_read::TenancyRead;
+
 /// A named local attachment that supplies a placed database to kernel-facing services.
 pub trait ServingAttachment: crate::attached::LocalAttachment {
     fn placed(&self) -> &PlacedDatabase;
@@ -43,12 +46,18 @@ pub trait ServingAttachment: crate::attached::LocalAttachment {
 /// A provider of the current attachment for requests that need only its serving ports.
 pub trait ServingCatalog: Send + Sync {
     fn serving(&self, name: &str) -> Result<Arc<dyn ServingAttachment>>;
+    fn serving_database(&self, database: [u8; 16]) -> Option<Arc<dyn ServingAttachment>>;
     fn require_current(&self, attachment: &Arc<dyn ServingAttachment>) -> Result<()>;
 }
 
 impl<A: ServingAttachment> ServingCatalog for crate::attached::LocalCatalog<A> {
     fn serving(&self, name: &str) -> Result<Arc<dyn ServingAttachment>> {
         self.database(name).map(|attachment| attachment as Arc<dyn ServingAttachment>)
+    }
+
+    fn serving_database(&self, database: [u8; 16]) -> Option<Arc<dyn ServingAttachment>> {
+        self.open_database_map().values().find(|attachment| attachment.placed().database_id() == database)
+            .map(|attachment| Arc::clone(attachment) as Arc<dyn ServingAttachment>)
     }
 
     fn require_current(&self, attachment: &Arc<dyn ServingAttachment>) -> Result<()> {

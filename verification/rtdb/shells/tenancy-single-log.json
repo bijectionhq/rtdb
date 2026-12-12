@@ -19,6 +19,30 @@
         "SP7′ uses the frame marker when deciding whether a span is seated": "let marker = commitment\\.map_or\\(0, \\|commitment\\| commitment\\.incarnation_marker\\.0\\);[\\s\\S]*?span\\.seated_database == database && span\\.seated_marker == marker",
         "SP7′ verifies the unplaced frame and known placement bound before opening the tree": "pub fn verify_single_log_owner_cut\\([\\s\\S]*?state\\.require_single_log\\(v\\)\\?;\\s*let opened = open_single_log\\(frame, database, v\\)\\?;[\\s\\S]*?let commitment = opened\\.header\\.tenancy\\(\\);"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/reads/certificate.rs"
+      ],
+      "require": {
+        "SP7-N1 serves only the signed retained edition and marker": "let leaves = home\\.meta\\.tenancy_leaves_at\\(version\\)\\?;\\s*let root = tree_of\\(&leaves\\);\\s*let commitment = frame\\.opening\\.header\\.tenancy\\(\\);\\s*if root\\.size == 0 && commitment\\.is_none\\(\\) \\{\\s*return Ok\\(None\\);\\s*\\}\\s*let commitment = commitment\\.ok_or_else\\([^;]+;\\s*if commitment\\.tree != root \\|\\| commitment\\.incarnation_marker\\.0 != home\\.meta\\.incarnation_at\\(version\\.0\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/serving/tenancy_read.rs"
+      ],
+      "require": {
+        "SP7′ ReadTenancy judges both evidence carriers and matches the planned spans": "let evidence = if placed \\{\\s*let certificate = self\\.adapter_certificate\\(version\\.0, &selection, &kind, principal\\)\\.await\\?;[\\s\\S]*?single_log_tenancy_proof\\(home, version, &frame, &selection, key\\.family\\)\\?;[\\s\\S]*?certificate::judge\\(&evidence, database, version\\.0, &selection, &kind, &mut client\\)[\\s\\S]*?if verified\\.tenancy\\.len\\(\\) != count"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-api/src/evidence/tenancy.rs"
+      ],
+      "require": {
+        "SP7′ a terminal tenancy page proves the remaining window and matches its projection": "let window = match &page\\.next \\{\\s*None => query\\.window,[\\s\\S]*?verify_wire\\(wire, query\\.database, page\\.version, &selection, &kind, &mut next\\)\\?;\\s*if !verified\\.tenancy\\.iter\\(\\)\\.map\\(tenancy_entry\\)\\.eq\\(page\\.spans\\.iter\\(\\)\\.cloned\\(\\)\\)"
+      }
     }
   ]
 }

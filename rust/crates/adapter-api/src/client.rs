@@ -24,6 +24,7 @@ use crate::{cell::v1 as cell, data::v1 as data};
 pub mod data_paths {
     pub const SERVICE: &str = "rtdb.data.v1.Data";
     pub const READ: &str = "/rtdb.data.v1.Data/Read";
+    pub const READ_TENANCY: &str = "/rtdb.data.v1.Data/ReadTenancy";
     pub const READ_INDEX: &str = "/rtdb.data.v1.Data/ReadIndex";
     pub const FAMILY_MEMBER_PAGE: &str = "/rtdb.data.v1.Data/FamilyMemberPage";
     pub const PLACE: &str = "/rtdb.data.v1.Data/Place";
@@ -202,6 +203,7 @@ where
             ProstCodec::default()).await
     }
 
+    unary!(read_tenancy, data_paths::READ_TENANCY, data::ReadTenancyRequest, data::TenancyPage);
     unary!(read_index, data_paths::READ_INDEX, data::ReadIndexRequest, data::ReadIndexReply);
     unary!(family_member_page, data_paths::FAMILY_MEMBER_PAGE, data::FamilyMemberPageRequest, data::FamilyMemberPageReply);
     unary!(place, data_paths::PLACE, data::PlaceRequest, data::PlaceReply);

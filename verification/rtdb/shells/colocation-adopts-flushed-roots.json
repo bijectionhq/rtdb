@@ -62,7 +62,7 @@
         "rust/crates/fold-persisted/src/history/tenancy.rs"
       ],
       "require": {
-        "R5.5 the live receiver takes whole tenure shares at the Place": "with_flushed_tenancy_shares[\\s\\S]*?giver\\.tenancy_at\\(key, predecessor\\)[\\s\\S]*?filter\\(\\|span\\| cells\\.meets\\(&tenancy_cells\\(key\\.prefix, span\\.range\\)\\)\\)[\\s\\S]*?Arc::make_mut\\(history\\)\\.insert\\(place, Arc::new\\(edition\\)\\);"
+        "R5.5 the live receiver takes whole tenure shares at the Place": "with_flushed_tenancy_shares[\\s\\S]*?giver\\.tenancy_at\\(key, predecessor\\)[\\s\\S]*?filter\\(\\|span\\| cells\\.meets\\(&span\\.range\\.in_place\\(key\\.prefix\\)\\)\\)[\\s\\S]*?Arc::make_mut\\(history\\)\\.insert\\(place, Arc::new\\(edition\\)\\);"
       }
     },
     {

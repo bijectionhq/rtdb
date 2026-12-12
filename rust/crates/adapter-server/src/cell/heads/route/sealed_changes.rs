@@ -307,7 +307,7 @@ pub(super) async fn render_owner_page<A: Sync>(
                         time_micros: verified.time.map(|time| time.0),
                         certificate: Some(match &certificate {
                             ArchiveOwnerCertificate::SingleLog { frame, .. } =>
-                                rtdb_adapter_api::evidence::certificate::encode_single_log(version, frame),
+                                rtdb_adapter_api::evidence::certificate::encode_single_log(version, frame, None),
                             ArchiveOwnerCertificate::Placed(certificate) =>
                                 rtdb_adapter_api::evidence::certificate::encode(certificate),
                         }.map_err(archive_refusal)?),

@@ -16,6 +16,15 @@ impl KeyHashRange {
     pub fn start(self) -> u32 { self.start }
     pub fn end(self) -> u64 { self.end }
 
+    /// Lifts these coordinates into one physical place.
+    pub fn in_place(self, prefix: [u8; 4]) -> super::CellRange {
+        let start = u64::from(u32::from_be_bytes(prefix)) << 32;
+        super::CellRange {
+            start: start + u64::from(self.start),
+            end: u64::try_from(u128::from(start) + u128::from(self.end)).ok(),
+        }
+    }
+
     /// Whether `coordinate` lies in the half-open window.
     pub fn contains(self, coordinate: u32) -> bool { self.start <= coordinate && u64::from(coordinate) < self.end }
 }
