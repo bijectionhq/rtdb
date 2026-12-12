@@ -7,7 +7,7 @@
 //!   `RunConstSlot` inside them) are never evaluated.
 //! - Always returns `Result<ChargedColumn>` — zero probing, zero decline, zero row interpreter.
 
-use std::{cmp::Ordering, sync::Arc};
+use std::{borrow::Cow, cmp::Ordering, sync::Arc};
 
 use arrow_array::BooleanArray;
 use arrow_buffer::BooleanBufferBuilder;
@@ -190,14 +190,23 @@ impl<'a> ProgramRun<'a> {
     ) -> Result<(ChargedColumn, LogicalType)> {
         ctx.check_cancelled()?;
         let len = batch.len;
+        let program = self.program;
+        let declared = match &program.root {
+            ProgramNode::Lowered(LoweredNode::Cast { plan, .. })
+                if matches!(plan.target, rtdb_lang::CastTarget::Timestamp { timezone: rtdb_lang::CastTimezone::Session, .. }) =>
+            {
+                Cow::Owned(plan.target.bind_timezone(&ctx.timezone.to_string()).result_type(&plan.source))
+            }
+            _ => Cow::Borrowed(&program.result_type),
+        };
         if len == 0 {
-            let ty = normalize_output_type(&self.program.result_type, &[]);
+            let ty = normalize_output_type(&declared, &[]);
             let array = rtdb_columnar::build_array(&ty, &[])?;
             return Ok((ChargedColumn::built(array, ctx.budget)?, ty));
         }
         let mask = RowMask::All(len);
         let values = self.eval_node_masked(&self.program.root, EvalInput::Batch(batch), &mask, ctx)?;
-        let ty = normalize_output_type(&self.program.result_type, &values);
+        let ty = normalize_output_type(&declared, &values);
         let array = rtdb_columnar::build_array(&ty, &values)?;
         Ok((ChargedColumn::built(array, ctx.budget)?, ty))
     }
@@ -619,6 +628,28 @@ impl<'a> ProgramRun<'a> {
             }
             eval_args.extend([strides, sources]);
             eval_args.extend(origins);
+        } else if dispatch.scalar_id() == rtdb_lang::ScalarId::Age && let [left, right] = args {
+            let deferred = |node: &ProgramNode| matches!(node, ProgramNode::Lowered(LoweredNode::Cast { input, .. }) if !input.data_type().nullable());
+            let left_first = !deferred(left) || deferred(right);
+            let (first, second) = if left_first { (left, right) } else { (right, left) };
+            let first_values = self.eval_node_masked(first, batch, mask, ctx)?;
+            let second_values = if deferred(second) {
+                let mut selected = Vec::new();
+                let mut positions = Vec::new();
+                for ((position, row), value) in mask.iter().enumerate().zip(&first_values) {
+                    if !matches!(value, Value::Null | Value::Undefined) {
+                        selected.push(row);
+                        positions.push(position);
+                    }
+                }
+                let mut values = vec![Value::Null; mask.len()];
+                let reached = self.eval_node_masked(second, batch, &RowMask::Indices(selected), ctx)?;
+                for (position, value) in positions.into_iter().zip(reached) { values[position] = value; }
+                values
+            } else {
+                self.eval_node_masked(second, batch, mask, ctx)?
+            };
+            eval_args.extend(if left_first { [first_values, second_values] } else { [second_values, first_values] });
         } else {
             for arg in args {
                 eval_args.push(self.eval_node_masked(arg, batch, mask, ctx)?);

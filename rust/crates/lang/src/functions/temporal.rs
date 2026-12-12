@@ -89,9 +89,9 @@ fn to_civil_datetime(value: &Value, zone: ZoneId) -> Result<(CivilDateTime, Opti
             let secs = ticks.div_euclid(per_sec);
             let nanos = (ticks.rem_euclid(per_sec) * (1_000_000_000 / per_sec)) as u32;
             if timezone.is_some() {
-                let inst = Instant::new(secs, nanos)?;
                 let offset = zone.offset_at(secs)?.seconds();
-                Ok((zone.local_datetime(inst)?, Some(offset)))
+                let local = secs.checked_add(i64::from(offset)).ok_or_else(overflow)?;
+                Ok((CivilDateTime::from_epoch_second(local, nanos)?, Some(offset)))
             } else {
                 Ok((CivilDateTime::from_epoch_second(secs, nanos)?, None))
             }
@@ -110,7 +110,11 @@ fn eval_extract(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
     let Value::Utf8(field_name) = field else {
         return Err(time_err("EXTRACT field must be text"));
     };
-    let (local, offset_secs) = to_civil_datetime(source, ctx.timezone)?;
+    let zone = match source {
+        Value::Timestamp { timezone: Some(zone), .. } => ZoneId::parse(zone)?,
+        _ => ctx.timezone,
+    };
+    let (local, offset_secs) = to_civil_datetime(source, zone)?;
     let (year, month, day) = local.date().ymd();
     let sec_of_day = local.second_of_day();
     let hour = sec_of_day / 3600;
@@ -129,6 +133,10 @@ fn eval_extract(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
         "millisecond" | "milliseconds" => i64::from(second) * 1_000 + i64::from(nano / 1_000_000),
         "microsecond" | "microseconds" => i64::from(second) * 1_000_000 + i64::from(nano / 1_000),
         "nanosecond" | "nanoseconds" => i64::from(second) * 1_000_000_000 + i64::from(nano),
+        "week" => {
+            let thursday = local.date().plus_days(4 - i64::from(local.date().iso_day_of_week()))?;
+            i64::from((thursday.day_of_year() - 1) / 7 + 1)
+        }
         "doy" => i64::from(local.date().day_of_year()),
         "isodow" => i64::from(local.date().iso_day_of_week()),
         "dow" => i64::from(local.date().iso_day_of_week() % 7),
@@ -399,27 +407,53 @@ fn eval_date_bin(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
     Ok(Value::Timestamp { value, unit: output_unit, timezone: origin_zone.map(str::to_owned) })
 }
 
+fn age_type(args: &[LogicalType]) -> Result<LogicalType> {
+    let nanos = args.iter().flat_map(LogicalType::legs).any(|ty| {
+        matches!(ty, LogicalType::Scalar(ScalarType::Timestamp { unit: TimeUnit::Nanosecond, .. }))
+    });
+    let ty = if nanos { ScalarType::Interval(IntervalUnit::MonthDayNano) } else { ScalarType::IntervalMonthDayMicro };
+    let ty = LogicalType::Scalar(ty);
+    Ok(if args.iter().any(LogicalType::nullable) { ty.maybe() } else { ty })
+}
+
 fn eval_age(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
-    if args.iter().any(is_null) {
-        return Ok(Value::Null);
-    }
-    let (left, right) = match args {
-        [a, b] => (a.clone(), b.clone()),
-        [a] => {
-            let today = eval_current_date(&[], ctx)?;
-            (today, a.clone())
-        }
+    if args.iter().any(is_null) { return Ok(Value::Null); }
+    let today;
+    let (end, start) = match args {
+        [end, start] => (end, start),
+        [start] => { today = eval_current_date(&[], ctx)?; (&today, start) }
         _ => return Err(time_err("AGE expects 1 or 2 arguments")),
     };
-    let (l, _) = to_civil_datetime(&left, ctx.timezone)?;
-    let (r, _) = to_civil_datetime(&right, ctx.timezone)?;
-    let diff_nanos = l.epoch_nanos() - r.epoch_nanos();
-    let days = (diff_nanos / 86_400_000_000_000) as i32;
-    let rem = (diff_nanos % 86_400_000_000_000) as i64;
-    Ok(Value::IntervalMonthDayMicro {
-        months: 0,
-        days,
-        nanoseconds: rem,
+    let nanos = [end, start].into_iter().any(|value| matches!(value, Value::Timestamp { unit: TimeUnit::Nanosecond, .. }));
+    let local = |value| to_civil_datetime(value, ctx.timezone).map(|(local, _)| local);
+    let end = local(end)?;
+    let start = local(start)?;
+    let (ey, em, ed) = end.date().ymd();
+    let (sy, sm, sd) = start.date().ymd();
+    let mut months = (i64::from(ey) - i64::from(sy)) * 12 + i64::from(em) - i64::from(sm);
+    let mut days = i64::from(ed) - i64::from(sd);
+    if months > 0 && days < 0 {
+        months -= 1;
+        days = end.date().epoch_day() - start.date().plus_months(months)?.epoch_day();
+    } else if months < 0 && days > 0 {
+        months += 1;
+        days -= i64::from(CivilDate::month_length(ey, em));
+    }
+    let negative = months < 0 || days < 0;
+    if negative && start.nano_of_day() < end.nano_of_day() {
+        days += 1;
+    } else if !negative && days != 0 && start.nano_of_day() > end.nano_of_day() {
+        days -= 1;
+    }
+    let total_nanos = end.epoch_nanos() - start.epoch_nanos();
+    let duration_days = total_nanos.div_euclid(1_000_000_000) / 86_400;
+    let clock = i64::try_from(total_nanos - duration_days * 86_400_000_000_000).map_err(|_| overflow())?;
+    let months = i32::try_from(months).map_err(|_| overflow())?;
+    let days = i32::try_from(days).map_err(|_| overflow())?;
+    Ok(if nanos {
+        Value::IntervalMonthDayNano { months, days, nanoseconds: clock }
+    } else {
+        Value::IntervalMonthDayMicro { months, days, nanoseconds: clock.div_euclid(1_000) * 1_000 }
     })
 }
 
@@ -627,13 +661,13 @@ pub fn defs() -> Vec<FunctionDef> {
             body: Body::Compute(vec![
                 ComputeOverload {
                     params: Params::fixed([TypePattern::Temporal]),
-                    result: ResultRule::FixedNullable(LogicalType::Scalar(ScalarType::IntervalMonthDayMicro)),
+                    result: ResultRule::Derived(age_type),
                     kernel: Kernel::Elementwise(eval_age),
                     volatility: Volatility::Stable,
                 },
                 ComputeOverload {
                     params: Params::fixed([TypePattern::Temporal, TypePattern::Temporal]),
-                    result: ResultRule::FixedNullable(LogicalType::Scalar(ScalarType::IntervalMonthDayMicro)),
+                    result: ResultRule::Derived(age_type),
                     kernel: Kernel::Elementwise(eval_age),
                     volatility: Volatility::Stable,
                 },
