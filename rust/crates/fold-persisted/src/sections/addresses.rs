@@ -128,6 +128,16 @@ impl RowAddresses {
         Some(routed.rows[start..].iter().zip(receipts[start..].iter().copied()))
     }
 
+    /// Physical writer positions. The ordinary feed projects ledger entries and repairs from its erase history.
+    pub fn positioned_writer_rows_from(&self, first: Option<[u8; 32]>) -> Option<impl ExactSizeIterator<Item = (&RowAddress, [u8; 32])>> {
+        let Events::Routed(routed) = &self.events else { return None; };
+        let receipts = &routed.writer_receipts;
+        let lower = receipts.partition_point(|receipt| receipt[0] == 0);
+        let upper = lower + receipts[lower..].partition_point(rtdb_format::event::is_writer_change_key);
+        let start = first.map_or(lower, |key| lower + receipts[lower..upper].partition_point(|receipt| *receipt < key));
+        Some(routed.rows[start..upper].iter().zip(receipts[start..upper].iter().copied()))
+    }
+
     pub fn local_slots(&self) -> Option<&[RowSlot]> {
         match &self.events {
             Events::Local(slots) => Some(slots),

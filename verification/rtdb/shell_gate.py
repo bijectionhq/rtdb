@@ -20246,7 +20246,7 @@ class ShellTests(unittest.TestCase):
     def test_hosted_positioned_change_pages_stop_at_the_admitted_owner_frontier(self):
         for law, original, mutant in (
             ("positioned feed scans signed historical owners at its inclusive receipt with bounded work",
-             "commit.positioned_rows_from(after).into_iter().flatten()", "commit.positioned_rows().into_iter().flatten()"),
+             "commit.positioned_writer_rows_from(after).into_iter().flatten()", "commit.positioned_writer_rows_from(None).into_iter().flatten()"),
             ("positioned feed scans signed historical owners at its inclusive receipt with bounded work",
              "bytes: u64::MAX, examined };", "bytes: u64::MAX, examined: usize::MAX };"),
             ("an owner page that stops early bounds the positioned feed before image materialization",
@@ -25080,6 +25080,19 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_keyed_placed_erasure_mutants(self):
+        shell = "keyed-placed-erasure"
+        routed = "placed exact erasure routes carry the row cell, owner and marker admission at the erase version"
+        self.check_rejected_replacements(shell, routed,
+            "let cell = kept_event_cell(base, table, route.iid);", ("let cell = super::RowCell::Home;",))
+        self.check_rejected_replacements(shell, routed,
+            "row_addresses.push((address, route.writer_receipt));", ("drop(address);",))
+        self.check_rejected_replacements(shell, routed,
+            "row_addresses.sort_unstable_by_key(|(_, receipt)| *receipt);", ("",))
+        self.check_rejected_replacements(shell, "ordinary Changes seeks only the bounded writer phase of a routed commit",
+            "let upper = lower + receipts[lower..].partition_point(rtdb_format::event::is_writer_change_key);",
+            ("let upper = receipts.len();",))
+
     def test_keyed_changes_mutants(self):
         shell = "keyed-changes"
         receipt_columns = "a signed put and delete retain the bound column coordinate (R74)"
@@ -25089,11 +25102,11 @@ class ShellTests(unittest.TestCase):
             "None => columns.predecessor_coordinates(base, histories, table, key, header.iid)?,",
             ("None => BTreeMap::new(),",))
         self.check_rejected_replacements(shell,
-            "an exact single-owner erase signs the ledger and repair routes before folding the receipt index (R74)",
+            "an exact erase signs the ledger and repair routes before folding the receipt index (R74)",
             "let [ledger, repair] = [ChangeEventOrder::Ledger, ChangeEventOrder::ExactImage]",
             ("let [ledger, repair] = [ChangeEventOrder::Ledger, ChangeEventOrder::Ledger]",))
         self.check_rejected_replacements(shell,
-            "an exact single-owner erase signs the ledger and repair routes before folding the receipt index (R74)",
+            "an exact erase signs the ledger and repair routes before folding the receipt index (R74)",
             "route.column_coordinates = coordinates.clone();", ("",))
         self.check_rejected_replacements(shell,
             "SL1 keyed row and exact-erase coordinates use the folded slice at the written cut",

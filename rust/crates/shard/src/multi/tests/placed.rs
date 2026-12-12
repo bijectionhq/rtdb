@@ -139,6 +139,49 @@ async fn a_placed_typed_write_appends_the_payload_free_address_of_its_row_with_t
     assert_eq!(events[0].address.cell, row.cell);
 }
 
+// Unrun fixture assumes the scoped erase copies the exact version marks to the writing owner.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn placed_exact_erase_copies_both_keyed_receipts_at_the_erase_version() {
+    use rtdb_format::event::{ChangeEventOrder, change_event_key};
+    use rtdb_typed::changes::KeySelector;
+    use rtdb_value::cell::{KeyHashRange, PLACE_CELLS};
+
+    let (_database, mut home, mut two) = defined().await;
+    register_units(&mut home, &mut two).await;
+    let table = placed().table_ref();
+    let far = name_in(two.head().snapshot().lineage_keys(), 0x80);
+    let unit = unit_anchored_at(&two, ShardId::HOME);
+    let write = anchored(&two, typed(&two, 2, Vec::new(), vec![put_with(&far, b"r1", &[&unit], None)]));
+    let put = two.run(&[write]).await.remove(0).unwrap();
+    home.catch_up().await.unwrap();
+
+    let erase = typed(&home, 3, Vec::new(), vec![adapter::Mutation::Erase(adapter::EraseUnits {
+        units: [unit].into(), permit: [1; 32], hold: None,
+    })]);
+    let erased = home.run(&[erase]).await.remove(0).unwrap();
+    assert!(applied(erased.adapter.as_ref().unwrap()));
+    two.catch_up().await.unwrap();
+
+    let start = put.basis.version();
+    let at = erased.basis.version();
+    let keys = two.head().snapshot().lineage_keys();
+    let index = two.head().meta.index();
+    let digest = keys.change_place(&table, &far);
+    let starting = std::ops::Bound::Excluded((start, [u8::MAX; 32]));
+    let range = KeyHashRange::new(0, PLACE_CELLS).unwrap();
+    let routes: Vec<_> = index.keyed_row_addresses(&table, digest, range, &KeySelector::RowId, starting, at).collect();
+    assert_eq!(routes.len(), 2);
+    let iid = routes[0].1.iid;
+    let expected = [ChangeEventOrder::Ledger, ChangeEventOrder::ExactImage]
+        .map(|order| (at, change_event_key(&table, order, &[&iid.0])));
+    assert_eq!(routes.iter().map(|(version, route)| (*version, route.writer_receipt)).collect::<Vec<_>>(), expected);
+    assert_eq!(routes[1].1.iid, iid);
+    let record = index.row_addresses(at..=at).next().unwrap();
+    assert!(record.positioned_rows().unwrap().filter(|(row, _)| row.table == table)
+        .all(|(row, _)| row.owner == 2 && row.cell == rtdb_value::cell::Cell::At(iid.cell())));
+    assert_eq!(record.positioned_writer_rows_from(None).unwrap().count(), 0);
+}
+
 #[tokio::test]
 async fn a_stale_route_of_a_placed_typed_submission_answers_moved() {
     let (_database, mut home, two) = defined().await;

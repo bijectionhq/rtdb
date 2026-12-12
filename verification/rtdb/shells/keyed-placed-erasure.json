@@ -1,0 +1,16 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/tx/src/transact/db_writer.rs"],
+      "require": {
+        "placed exact erasure routes carry the row cell, owner and marker admission at the erase version": "(?s)if address_admitted \\{\\s*let sliced = .*?keyed_exact_erase_addresses\\(keys, effects, sliced\\)\\?.*?let cell = kept_event_cell\\(base, table, route\\.iid\\);\\s*let address = ChangeAddress \\{\\s*table: table\\.clone\\(\\),\\s*cell,\\s*owner: before\\.shard_placement\\(\\)\\.owner\\(cell\\)\\.shard\\.0,\\s*governed: meta\\.visibility\\(table\\)\\.is_some\\(\\),\\s*\\};\\s*row_addresses\\.push\\(\\(address, route\\.writer_receipt\\)\\);.*?row_addresses\\.sort_unstable_by_key\\(\\|\\(_, receipt\\)\\| \\*receipt\\).*?cut\\.basis\\.database_id\\(\\), rtdb_value::coord::Version\\(cut\\.basis\\.position\\(\\)\\), row_addresses"
+      }
+    },
+    {
+      "paths": ["rust/crates/fold-persisted/src/sections/addresses.rs"],
+      "require": {
+        "ordinary Changes seeks only the bounded writer phase of a routed commit": "(?s)fn positioned_writer_rows_from.*?let lower = receipts\\.partition_point\\(\\|receipt\\| receipt\\[0\\] == 0\\);\\s*let upper = lower \\+ receipts\\[lower\\.\\.\\]\\.partition_point\\(rtdb_format::event::is_writer_change_key\\);.*?receipts\\[lower\\.\\.upper\\]\\.partition_point.*?routed\\.rows\\[start\\.\\.upper\\]"
+      }
+    }
+  ]
+}

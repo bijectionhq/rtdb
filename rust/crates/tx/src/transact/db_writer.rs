@@ -1104,7 +1104,7 @@ fn stage_over(
         RecordTextWrites::Author | RecordTextWrites::AuthorOwner(_) => None,
     };
     crate::typed::derive::fold_total_clearance(base, &mut meta, effects, &index, histories)?;
-    if address_admitted && before.shard_placement().is_absent() {
+    if address_admitted {
         let sliced = |table: &TableRef| meta.index().tenancy_namespace(table, cut.basis).is_some();
         for (table, key, mut routes) in keyed_exact_erase_addresses(keys, effects, sliced)? {
             if let Some(columns) = receipt_keys.and_then(|selected| selected.0.get(table)) {
@@ -1114,11 +1114,23 @@ fn stage_over(
                 }
             }
             for route in routes {
-                row_slots.push(RowSlot { table: table.clone(), writer_receipt: route.writer_receipt });
+                if before.shard_placement().is_absent() {
+                    row_slots.push(RowSlot { table: table.clone(), writer_receipt: route.writer_receipt });
+                } else {
+                    let cell = kept_event_cell(base, table, route.iid);
+                    let address = ChangeAddress {
+                        table: table.clone(),
+                        cell,
+                        owner: before.shard_placement().owner(cell).shard.0,
+                        governed: meta.visibility(table).is_some(),
+                    };
+                    row_addresses.push((address, route.writer_receipt));
+                }
                 keyed_rows.push(route);
             }
         }
         row_slots.sort_unstable_by_key(|slot| slot.writer_receipt);
+        row_addresses.sort_unstable_by_key(|(_, receipt)| *receipt);
     }
     if !row_slots.is_empty() {
         sections.row_addresses = Some(RowAddresses::from_local_slots(

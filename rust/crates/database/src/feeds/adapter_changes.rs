@@ -596,7 +596,7 @@ fn scan_routed_addresses<'a>(
         let events = head.row_addresses(first..=through).flat_map(|commit| {
             let at = commit.version();
             let after = request.after_event.filter(|_| at.0 == request.after);
-            commit.positioned_rows_from(after).into_iter().flatten().map(move |(row, key)| {
+            commit.positioned_writer_rows_from(after).into_iter().flatten().map(move |(row, key)| {
                 ScanEvent {
                     address: EventAddress { position: EventPosition { at, key }, cell: row.cell },
                     table: row.table.clone(),
@@ -662,7 +662,7 @@ fn collect_address_markers<'a>(
             continue;
         }
         let after = request.after_event.filter(|_| at.0 == request.after);
-        let Some(rows) = commit.positioned_rows_from(after) else { continue; };
+        let Some(rows) = commit.positioned_writer_rows_from(after) else { continue; };
         for (row, key) in rows {
             let position = EventPosition { at, key };
             if frontier.is_some_and(|end| position > end) { break; }
