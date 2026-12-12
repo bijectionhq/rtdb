@@ -12,6 +12,7 @@
 -- Binary LIKE applies wildcard substitutions to hexadecimal text. ILIKE is text-only and matches all four forms of dotted and dotless I.
 -- SQL scalar comparisons coerce text literals to the temporal operand type. NULLIF applies that coercion to its second argument when its first argument is temporal.
 -- GREATEST and LEAST evaluate arguments in order and yield null when they reach a null argument.
+-- LIKE_REGEX reads literal flags, evaluates nonliteral flag controls, and compiles selected patterns before consuming matching inputs.
 -- Common value operands of SQL predicates need parentheses around boolean predicates.
 -- A query cast to the exact type of a struct or special collection preserves its concrete representation.
 -- SQL array subscripts index from one; integer JSON access indexes from zero.

@@ -62,6 +62,12 @@ impl Expr {
 
     /// Builds a compute-only [`Expr::Call`] via an explicit [`FunctionCatalog`].
     pub fn call_with_catalog(catalog: &FunctionCatalog, mut id: ScalarId, mut args: Vec<Expr>) -> Result<Self> {
+        if id == ScalarId::LikeRegex
+            && args.len() == 2
+            && args.iter().any(|arg| matches!(arg, Self::Literal(Value::Null | Value::Undefined)))
+        {
+            args.push(Self::Literal(Value::Utf8(String::new())));
+        }
         let indexed = match (id, args.as_slice()) {
             (ScalarId::Cardinality, [series]) | (ScalarId::Nth, [series, _]) => {
                 matches!(series, Self::Call { dispatch, return_type, .. }

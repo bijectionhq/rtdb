@@ -613,6 +613,66 @@ impl<'a> ProgramRun<'a> {
         }
     }
 
+    fn eval_regex_predicate(
+        &mut self,
+        args: &[ProgramNode],
+        batch: EvalInput<'_>,
+        mask: &RowMask,
+        ctx: &EvalContext<'_>,
+    ) -> Result<Vec<Value>> {
+        use rtdb_lang::{errors, regex::RegexProgram};
+
+        let [text, pattern, flag] = args else {
+            return Err(Anomaly::from_code(errors::FUNCTION_TYPE_MISMATCH, "LIKE_REGEX requires text, pattern and flags"));
+        };
+        let mut result = vec![Value::Null; mask.len()];
+        if args.iter().any(is_null_literal) {
+            return Ok(result);
+        }
+
+        let flags = match flag {
+            ProgramNode::Lowered(LoweredNode::Literal { value: Value::Utf8(flags), .. }) => flags.as_str(),
+            _ => "",
+        };
+        let selected_flags = selects_payload(flag).then(|| self.eval_node_masked(flag, batch, mask, ctx)).transpose()?;
+        let rows: Vec<_> = mask.iter().enumerate()
+            .filter(|&(position, _)| selected_flags.as_ref().is_none_or(|values| !is_null(&values[position])))
+            .collect();
+        let wanted = RowMask::Indices(rows.iter().map(|&(_, row)| row).collect());
+        let patterns = self.eval_node_masked(pattern, batch, &wanted, ctx)?;
+        let mut compiled = std::collections::HashMap::<&str, RegexProgram>::new();
+        let mut matched = Vec::new();
+        for ((position, row), pattern) in rows.into_iter().zip(&patterns) {
+            let Value::Utf8(pattern) = pattern else {
+                if is_null(pattern) { continue; }
+                return Err(Anomaly::from_code(errors::FUNCTION_TYPE_MISMATCH, "LIKE_REGEX requires a text pattern"));
+            };
+            let program = match compiled.entry(pattern.as_str()) {
+                std::collections::hash_map::Entry::Occupied(entry) => entry.get().clone(),
+                std::collections::hash_map::Entry::Vacant(entry) => {
+                    let program = RegexProgram::compile(pattern, flags, Some(ctx.allocation)).map_err(|error| {
+                        if error.code == errors::INVALID_PATTERN {
+                            Anomaly::from_code(errors::ILLEGAL_ARGUMENT_EXCEPTION, error.to_string())
+                        } else {
+                            error
+                        }
+                    })?;
+                    entry.insert(program).clone()
+                },
+            };
+            matched.push((position, row, program));
+        }
+        let wanted = RowMask::Indices(matched.iter().map(|&(_, row, _)| row).collect());
+        for ((position, _, program), text) in matched.into_iter().zip(self.eval_node_masked(text, batch, &wanted, ctx)?) {
+            result[position] = match text {
+                Value::Utf8(text) => Value::Bool(program.search(&text, Some(ctx.allocation))?),
+                Value::Null | Value::Undefined => Value::Null,
+                _ => return Err(Anomaly::from_code(errors::FUNCTION_TYPE_MISMATCH, "LIKE_REGEX requires text input")),
+            };
+        }
+        Ok(result)
+    }
+
     fn eval_call(
         &mut self,
         dispatch: &ComputeDispatch,
@@ -622,6 +682,9 @@ impl<'a> ProgramRun<'a> {
         mask: &RowMask,
         ctx: &EvalContext<'_>,
     ) -> Result<Vec<Value>> {
+        if dispatch.scalar_id() == rtdb_lang::ScalarId::LikeRegex {
+            return self.eval_regex_predicate(args, batch, mask, ctx);
+        }
         if dispatch.scalar_id().is_bitwise() && args.iter().any(is_null_literal) {
             return Ok(vec![Value::Null; mask.len()]);
         }

@@ -83,6 +83,12 @@ fn fold_node(
             Ok(Expr::Binary { op: *op, left: Box::new(left), right: Box::new(right) })
         }
 
+        Expr::Call { dispatch, .. }
+            if matches!(dispatch.scalar_id(), rtdb_lang::ScalarId::LikeRegex | rtdb_lang::ScalarId::Greatest | rtdb_lang::ScalarId::Least) =>
+        {
+            Ok(expr.clone())
+        }
+
         Expr::Call { dispatch, args, return_type } => {
             let folded_args = args
                 .iter()

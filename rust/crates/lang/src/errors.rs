@@ -164,6 +164,10 @@ pub const INCOMPARABLE_MIN_MAX_TYPES: Code = Code::new(
     "rtdb.query-operators/incomparable-min-max-types",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
+pub const ILLEGAL_ARGUMENT_EXCEPTION: Code = Code::new(
+    "rtdb.lang/illegal-argument-exception",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
 pub const INVALID_FLAG: Code = Code::new(
     "rtdb.regex/invalid-flag",
     Kind::Incorrect(IncorrectKind::Invalid),
