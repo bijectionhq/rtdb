@@ -146,9 +146,43 @@ impl Mover {
         self.residency.prune_history(db, parked).await
     }
 
+    pub(crate) async fn maintain(&self, db: Db) -> Result<crate::due_runner::FireOutcome> {
+        use crate::due_runner::FireOutcome;
+
+        let database = DatabaseId::from(db.0);
+        let (verdict, hold) = self.residency.maintenance_seat(database).await?;
+        let owed = match (verdict, hold) {
+            (Verdict::Accept { .. }, Some(hold)) => self.residency.maintain_held(hold).await?,
+            (Verdict::Redirect { to: Some(NodeRef { addr: Some(addr), .. }) }, None) => {
+                match self.dialer.request(&addr, &Request::Maintain { db }).await?.0 {
+                    Answer::Maintenance { owed } => owed,
+                    Answer::Refused(error) => return Err(error),
+                    _ => return Err(not_held()),
+                }
+            }
+            _ => return Ok(FireOutcome::Rerouted),
+        };
+        if !owed { return Ok(FireOutcome::Done); }
+        let now = crate::wall_millis(self.wall.as_ref());
+        let delay = i64::try_from(self.residency.maintenance_retry().as_millis()).unwrap_or(i64::MAX);
+        Ok(FireOutcome::Later { at: now.saturating_add(delay) })
+    }
+
+    /// The current local writer serves the pool's already-claimed obligation.
+    pub(crate) async fn maintain_here(&self, db: Db, claimant: &rtdb_store::register::NodeId) -> Result<bool> {
+        let seats = self.residency.seats();
+        let now = crate::wall_millis(self.wall.as_ref());
+        if !seats.registers().timers().holds_maintenance_claim(seats.pool(), db, claimant, now).await? {
+            return Err(Anomaly::from_code(crate::errors::DUE_EXECUTOR, "The peer holds no maintenance claim"));
+        }
+        let hold = self.residency.use_holding_for(DatabaseId::from(db.0), WakeKind::Demand)?.ok_or_else(not_held)?;
+        self.residency.maintain_held(hold).await
+    }
+
     /// A planned move to the member `to` at `addr`: this node stops, drains and fences its segment, then asks `to` to
     /// seal the head to itself. If `to` does not, the database waits for the `awake` timer's failover.
     async fn hand_over(&self, db_id: DatabaseId, to: KeyDigest, addr: &str) -> Result<()> {
+        self.residency.plan_jobs(db_id).await?;
         if self.residency.acts().move_writer(Db(db_id.uuid()), to).await? != (Outcome::Redirect { writer: to }) { return Ok(()); }
         match self.dialer.request(addr, &Request::Takeover { db_id }).await?.0 {
             Answer::Verdict(Verdict::Accept { .. }) => Ok(()),

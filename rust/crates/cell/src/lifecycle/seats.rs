@@ -568,6 +568,10 @@ impl Seats {
     ) -> Result<Versioned<Head>> {
         // The cover can predate an admitted write. Report from the fenced root before making it Cold.
         let reported = async {
+            if parked.owes_maintenance {
+                let marker = DueMarker::of_db(self.pool.clone(), 0, DueKind::Maintenance, db);
+                self.registers.timers().arm(&marker, self.node.as_str()).await?;
+            }
             let current = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
             self.report_due(db, ReportPosition::cover(current.head.version.0 + 1), &parked.due).await
         }.await;

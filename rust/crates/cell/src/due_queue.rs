@@ -89,6 +89,8 @@ pub enum DueKind {
     Erasure,
     /// Collection of retired files (GC by reachability).
     Collect,
+    /// Compaction, missing sections, artefacts and router work for a writer.
+    Maintenance,
     /// The erasure-verification sample.
     Sweep,
     /// `pin_expiry/<db>`: a history pin's folded expiry. Reach the database's writer, waking it if parked, so that a
@@ -109,9 +111,9 @@ pub enum DueKind {
 }
 
 impl DueKind {
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 18] = [
         Self::Orphan, Self::Awake, Self::Unbound, Self::Fork, Self::ForkStaging, Self::ForkEdge, Self::Dispose, Self::Fence, Self::Erasure,
-        Self::Collect, Self::Sweep, Self::PinExpiry, Self::RegisterDisposal, Self::RowDeadline,
+        Self::Collect, Self::Maintenance, Self::Sweep, Self::PinExpiry, Self::RegisterDisposal, Self::RowDeadline,
         Self::RowExpiry, Self::AfterErase, Self::ScopeJob,
     ];
 
@@ -127,6 +129,7 @@ impl DueKind {
             Self::Fence => "fence",
             Self::Erasure => "erasure",
             Self::Collect => "collect",
+            Self::Maintenance => "maintenance",
             Self::Sweep => "sweep",
             Self::PinExpiry => "pin_expiry",
             Self::RegisterDisposal => "register_disposal",
@@ -146,7 +149,7 @@ impl DueKind {
     /// still refers to the source objects that its invitation was armed to check.
     fn follows_database(self) -> bool {
         match self {
-            Self::Erasure | Self::Collect | Self::Sweep | Self::PinExpiry
+            Self::Erasure | Self::Collect | Self::Maintenance | Self::Sweep | Self::PinExpiry
             | Self::RowDeadline | Self::RowExpiry | Self::AfterErase | Self::ScopeJob => true,
             Self::Orphan | Self::Fence | Self::Awake | Self::Unbound | Self::Fork | Self::ForkStaging
             | Self::ForkEdge | Self::Dispose | Self::RegisterDisposal => false,
@@ -156,7 +159,7 @@ impl DueKind {
     /// For these invitations the subject's token is part of the obligation's identity.
     fn keeps_id_when_retimed(self) -> bool {
         matches!(self, Self::RegisterDisposal | Self::RowDeadline
-            | Self::AfterErase | Self::ScopeJob)
+            | Self::AfterErase | Self::ScopeJob | Self::Maintenance)
     }
 }
 
@@ -627,7 +630,7 @@ fn armed_occurrence(index: &MarkerIndex, marker: &DueMarker, item: &str, body: &
     let untokened = marker.id == marker.subject();
     index.iter()
         .filter_map(|(key, entry)| Some((key, entry, DueMarker::from_index(&marker.pool, marker.subject(), key)?)))
-        .find(|(_, entry, armed)| armed.kind == marker.kind && ((matches!(marker.kind, DueKind::AfterErase | DueKind::ScopeJob) && armed.id == marker.id)
+        .find(|(_, entry, armed)| armed.kind == marker.kind && ((matches!(marker.kind, DueKind::AfterErase | DueKind::ScopeJob | DueKind::Maintenance) && armed.id == marker.id)
             || (untokened && entry.body.deadline == body.deadline)))
         .map(|(key, _, armed)| (key.clone(), armed))
 }
@@ -846,6 +849,16 @@ impl DueRegisters<'_> {
                 return Ok(true);
             }
         }
+    }
+
+    pub(crate) async fn holds_maintenance_claim(&self, pool: &Pool, db: Db, node: &NodeId, now: Millis) -> Result<bool> {
+        let subject = db.to_string();
+        let key = subject_key(pool, &subject)?;
+        let Some(index) = read_env::<MarkerIndex>(self.store, &key, DUE_FORMAT).await? else { return Ok(false); };
+        Ok(index.value.iter().any(|(key, entry)| {
+            entry.body.claim.as_ref().is_some_and(|claim| claim.node == *node)
+                && DueMarker::from_index(pool, &subject, key).is_some_and(|marker| marker.kind == DueKind::Maintenance && now < marker.at)
+        }))
     }
 
     async fn entry(&self, marker: &DueMarker) -> Result<Option<IndexedMarker>> {
@@ -1291,7 +1304,8 @@ impl DueRegisters<'_> {
 
     /// Ends a fire's claim. A scoped job advanced during the claim is eligible again at once.
     pub(crate) async fn retime_fire(&self, work: &DueWork, now: Millis, at: Millis, attempt: Attempt<'_>) -> Result<Option<Retimed>> {
-        self.retime_occurrence(work, at, attempt, (work.marker.kind == DueKind::ScopeJob).then_some(now)).await
+        let rearm = matches!(work.marker.kind, DueKind::ScopeJob | DueKind::Maintenance).then_some(now);
+        self.retime_occurrence(work, at, attempt, rearm).await
     }
 
     async fn retime_occurrence(&self, work: &DueWork, at: Millis, attempt: Attempt<'_>, rearm_at: Option<Millis>) -> Result<Option<Retimed>> {
@@ -1783,6 +1797,26 @@ mod tests {
         let rebuilt = timers.rebuild(&pool, successor.shard()).await.unwrap();
         assert_eq!(rebuilt, [successor.clone()], "a new shard owner publishes what the summary announced");
         assert!(timers.current(&successor).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn maintenance_rearmed_during_a_claim_survives_its_settlement() {
+        let registers = Registers::in_memory();
+        let pool = Pool::new("p");
+        let database = db(3);
+        let node = NodeId::new("n");
+        let timers = registers.timers();
+        let first = DueMarker::of_db(pool.clone(), 20, DueKind::Maintenance, database);
+        timers.arm(&first, node.as_str()).await.unwrap();
+        let work = timers.due(&pool, &first.prefix(), 20, 1).await.unwrap().pop().unwrap();
+        let claim = timers.retime(&work, 100, Attempt::Claim { by: &node }).await.unwrap().unwrap();
+        assert!(timers.holds_maintenance_claim(&pool, database, &node, 21).await.unwrap());
+        let next = DueMarker::of_db(pool.clone(), 25, DueKind::Maintenance, database);
+        timers.arm(&next, node.as_str()).await.unwrap();
+        timers.settle(&claim.work, 22).await.unwrap();
+        assert!(!timers.holds_maintenance_claim(&pool, database, &node, 22).await.unwrap());
+        let owed = timers.markers_of(&pool, first.subject()).await.unwrap();
+        assert_eq!(owed, [DueMarker::of_db(pool, 22, DueKind::Maintenance, database)]);
     }
 
     #[tokio::test]

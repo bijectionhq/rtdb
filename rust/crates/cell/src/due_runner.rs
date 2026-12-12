@@ -286,6 +286,7 @@ pub trait DueExecutor: Send + Sync {
     async fn head_state(&self, db: Db) -> Result<HeadFireState>;
     async fn park_if_idle(&self, db: Db) -> Result<()>;
     async fn reseat(&self, db: Db) -> Result<()>;
+    async fn maintain(&self, db: Db) -> Result<FireOutcome>;
     async fn fire_row_deadline(&self, db: Db, row: &RowDeadlineDue) -> Result<()>;
     /// Runs any generic pool-level or wake-based purpose (`Erase`, `Collect`, `App`, `Dispose`, ...).
     async fn run_purpose(&self, db: Db, purpose: &DuePurpose) -> Result<FireOutcome>;

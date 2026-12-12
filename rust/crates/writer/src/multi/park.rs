@@ -27,6 +27,7 @@ pub struct ColdParked {
     pub root: RootRef,
     pub chain: Digest32,
     pub due: DueSet,
+    pub owes_maintenance: bool,
     pub(super) recorded: RecordedCut,
 }
 
@@ -65,6 +66,7 @@ impl SeatLifecycle<'_> {
     /// An end past the root, which an append that timed out yet reached a keeper causes, refuses
     /// `rtdb/park-tail-moving`: the fenced writer cannot fold it, so the database fails over instead.
     pub async fn park_cold(&mut self) -> Result<ColdParked> {
+        let merged_owners = self.database.is_sharded();
         let writer_epoch = match self.database.prepare_park().await {
             Ok(writer_epoch) => writer_epoch,
             Err(error) => return Err(self.tail_moving_or(error).await),
@@ -73,7 +75,10 @@ impl SeatLifecycle<'_> {
         let opened = self.begin_parking()?;
         let parked = async {
             self.database.erasure_work().finish_owed_erasure().await?;
-            while self.database.flush_writer().flush_as(writer_epoch, Trigger::Park).await?.is_some() {}
+            let mut owes_maintenance = merged_owners;
+            while self.database.flush_writer().flush_as(writer_epoch, Trigger::Park).await?.is_some() {
+                owes_maintenance = true;
+            }
             self.database.refresh().await?;
             if !self.database.flush_read().settled_for_flush(writer_epoch)? {
                 return Err(Anomaly::from_code(crate::errors::PARK_UNSETTLED,
@@ -106,7 +111,7 @@ impl SeatLifecycle<'_> {
             if fenced != end {
                 return Err(tail_moving());
             }
-            Ok(ColdParked { due, root, chain: recovered, recorded })
+            Ok(ColdParked { due, root, chain: recovered, owes_maintenance, recorded })
         }.await;
         self.end_parking(parked.is_ok());
         match parked {

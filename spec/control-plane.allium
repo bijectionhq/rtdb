@@ -1190,6 +1190,9 @@ entity DueShardTenure {
     -- An announcement and its range revision are committed by the same compare-and-set.
     -- A tenure pages again when the summary revision advances or when its local invitations report a lost interval.
     -- No node lists every due report of its pool at start or on a topology change.
+    -- Writer progress and roots produced by a park arm one durable maintenance obligation per database.
+    -- A maintenance claim runs a pass at the current admitted writer, including after parking or takeover.
+    -- A completed pass retires its obligation only when no work remains and no new demand met the claim.
     shard: String
     node: String
     ranks_first: Boolean

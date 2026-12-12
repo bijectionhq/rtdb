@@ -60,6 +60,8 @@ pub trait PoolDueWork: Send + Sync {
     async fn dispose(&self, ended: LogEnded) -> Result<Option<Millis>>;
     /// Erasure verification reclaim pass on the writer currently held by this node.
     async fn reclaim(&self, db: Db) -> Result<()>;
+    /// Executes the pass at the current writer on behalf of the durable due claim.
+    async fn maintain(&self, db: Db) -> Result<FireOutcome>;
     /// Closes an abandoned fork edge `parent -> child` from the parent's lineage manifest alone.
     async fn close_fork_edge(&self, parent: Db, child: Db) -> Result<()>;
     /// Drains and settles an abandoned fork staging attempt (T9a).
@@ -499,6 +501,13 @@ fn router_retirement_pending() -> Anomaly {
 
 #[async_trait]
 impl PoolDueWork for NodePoolDueWork {
+    async fn maintain(&self, db: Db) -> Result<FireOutcome> {
+        let peers = self.family_peers.as_ref().ok_or_else(|| {
+            Anomaly::from_code(crate::errors::DUE_EXECUTOR, "The maintenance claim has no writer route")
+        })?;
+        peers.maintain(db).await
+    }
+
     async fn erase(&self, db: Db) -> Result<()> {
         let time = KeeperTime::new(&self.log.database(db.0));
         self.databases.collection().run_erasures(self.databases.opener(), &time, db.0).await.map(drop)
@@ -1049,6 +1058,15 @@ impl DueExecutor for NodeDueExecutor {
             let _ = self.acts.wake(db, false, SeatKind::Serving).await?;
         }
         Ok(())
+    }
+
+    async fn maintain(&self, db: Db) -> Result<FireOutcome> {
+        match self.classify_head(db).await? {
+            HeadFireState::Hot | HeadFireState::Cold => self.work.maintain(db).await,
+            HeadFireState::Suspended => Ok(FireOutcome::Deferred),
+            HeadFireState::EndMoved => Ok(FireOutcome::Rerouted),
+            HeadFireState::EndDropped | HeadFireState::OtherEnd => Ok(FireOutcome::Superseded),
+        }
     }
 
     async fn fire_row_deadline(&self, db: Db, row: &RowDeadlineDue) -> Result<()> {

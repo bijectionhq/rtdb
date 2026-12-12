@@ -872,6 +872,10 @@ struct RecordingPoolWork {
 
 #[async_trait]
 impl rtdb_cell::due_runner::PoolDueWork for RecordingPoolWork {
+    async fn maintain(&self, db: Db) -> Result<rtdb_cell::due_runner::FireOutcome> {
+        self.ops.lock().push(format!("maintain:{db}"));
+        Ok(rtdb_cell::due_runner::FireOutcome::Done)
+    }
     async fn erase(&self, db: Db) -> Result<()> {
         self.ops.lock().push(format!("erase:{db}"));
         if *self.staging_held.lock() {

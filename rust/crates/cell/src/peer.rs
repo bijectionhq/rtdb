@@ -148,6 +148,7 @@ pub enum Request {
     CreatePlaced { order: crate::records::ReceiptKey, request: crate::control::PlacedCreate },
     AttachPlaced(crate::control::PlacedAttach),
     FenceRecovery(crate::fences::rebuild::peer::FenceRecoveryRequest),
+    Maintain { db: Db },
 }
 
 /// A node another process can dial: its id and, when known, its peer address.
@@ -180,6 +181,7 @@ pub enum Answer {
     Refused(Anomaly),
     RoutesAppended(crate::records::JournalReply),
     FenceRecovery(crate::fences::rebuild::peer::FenceRecoveryAnswer),
+    Maintenance { owed: bool },
 }
 
 impl Answer {
@@ -200,7 +202,7 @@ pub fn admits(own: &PoolAddress, peer: &Certified, request: &Request) -> bool {
         return false;
     }
     match request {
-        Request::Takeover { .. } | Request::SealHandoff { .. } =>
+        Request::Takeover { .. } | Request::SealHandoff { .. } | Request::Maintain { .. } =>
             !own.is_control() && peer.scope.same_pool(own),
         Request::DisposeRegisters { .. } | Request::RetirePool { .. } | Request::RotateGrantRoot(_)
         | Request::ClaimRoute { .. } | Request::SucceedRoute { .. } | Request::CreatePlaced { .. } | Request::AttachPlaced(_) =>

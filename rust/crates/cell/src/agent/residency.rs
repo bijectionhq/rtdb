@@ -16,7 +16,9 @@ use rtdb_value::timestamp::Timestamp;
 
 use crate::{
     databases::WriterDatabases,
-    decide::{self, Outcome, Place}, due_runner::{Deadlines, MIN_TICK},
+    decide::{self, Outcome, Place},
+    due_queue::{DueKind, DueMarker},
+    due_runner::{Deadlines, MIN_TICK},
     lifecycle::{
         acts::{Handed, LifecycleActs},
         seats::{Reopening, Rolled, SeatKind, Seats, ServingEnds, erase_only_refusal},
@@ -28,7 +30,6 @@ use crate::{
 use super::{
     AgentOptions,
     admission::{Activation, Admission, Admitted, Load, store_prefix},
-    maintenance::{self, MaintenanceQueue, MaintenanceTarget},
     NodePresence,
 };
 
@@ -69,39 +70,20 @@ impl Tenancy {
 
 #[derive(PartialEq, Eq)]
 struct JobInputs {
-    home: JobRoot,
+    home: Option<JobRoot>,
     owners: Vec<JobRoot>,
     appended: Option<Instant>,
 }
 
-/// The job demand and its root belong to the same attachment.
+/// The inputs for which this seat has already published durable maintenance demand.
 enum JobPlan {
     Deferred { recovering: bool },
-    Watching { inputs: JobInputs, target: Arc<MaintenanceTarget> },
+    Reported(JobInputs),
 }
 
 impl JobPlan {
     fn wants_root(&self, wrote: bool) -> bool {
         !matches!(self, Self::Deferred { recovering: false }) || wrote
-    }
-
-    fn observe(&mut self, serving: &Arc<Seat>, inputs: JobInputs) -> Result<Option<Arc<MaintenanceTarget>>> {
-        if let Self::Watching { inputs: planned, target } = self
-            && !target.cancelled()
-        {
-            if *planned == inputs { return Ok(None); }
-            *planned = inputs;
-            return Ok(Some(Arc::clone(target)));
-        }
-        let target = Arc::new(MaintenanceTarget::new(serving, serving.bind_maintenance()?));
-        *self = Self::Watching { inputs, target: Arc::clone(&target) };
-        Ok(Some(target))
-    }
-
-    fn cancel(&self, database: DatabaseId, queue: &MaintenanceQueue) {
-        if let Self::Watching { target, .. } = self {
-            queue.cancel(database, target);
-        }
     }
 }
 
@@ -266,7 +248,7 @@ pub struct Residency {
     rescheduled: Notify,
     admission: Admission,
     cover_failures: AtomicU64,
-    maintenance: MaintenanceQueue,
+    job_delay: Duration,
     tick: Duration,
 }
 
@@ -304,7 +286,7 @@ impl Residency {
             rescheduled: Notify::new(),
             admission,
             cover_failures: AtomicU64::new(0),
-            maintenance: MaintenanceQueue::new(options.job_every, options.job_every * JOB_RETRY_INTERVALS),
+            job_delay: options.job_every,
             tick: options.reseal_every.max(MIN_TICK),
         }
     }
@@ -620,10 +602,23 @@ impl Residency {
         Ok(hold)
     }
 
-    pub(super) async fn run_maintenance(
-        &self, cancellation: tokio_util::sync::CancellationToken, exit: tokio_util::sync::CancellationToken,
-    ) {
-        maintenance::run(&self.maintenance, &self.jobs, self.monotonic.as_ref(), cancellation, exit).await;
+    pub(super) async fn maintenance_seat(&self, database: DatabaseId) -> Result<(Verdict, Option<InUse>)> {
+        self.wake_admitted(database, WakeKind::Demand).await
+    }
+
+    pub(super) async fn maintain_held(&self, hold: InUse) -> Result<bool> {
+        let db = Db(hold.db_id.uuid());
+        let seat = hold.attachment.upgrade().ok_or_else(not_held)?;
+        let cancellation = seat.bind_maintenance()?;
+        seat.writer().flush().await?;
+        let owed = self.jobs.pass(db.0, seat.writer(), &cancellation).await?;
+        if cancellation.is_cancelled() { return Err(not_held()); }
+        let _hold = hold;
+        Ok(owed)
+    }
+
+    pub(super) fn maintenance_retry(&self) -> Duration {
+        self.job_delay * JOB_RETRY_INTERVALS
     }
 
     pub(super) async fn prune_history(&self, db: Db, parked: bool) -> Result<()> {
@@ -659,15 +654,14 @@ impl Residency {
     /// Ends this node's serving of `db_id` once its seat ends ([`ServingEnd`]): out of the map and view closed; the
     /// seat then shuts the writer down, which stops its write pipeline and jobs.
     async fn end_serving(&self, db_id: DatabaseId) {
-        if let Some(tenancy) = self.holdings.lock().remove(&db_id) {
-            tenancy.jobs.cancel(db_id, &self.maintenance);
-        }
+        self.holdings.lock().remove(&db_id);
         self.close_view(db_id).await;
     }
 
     /// Park of a held database (a drain, a displaced node): `LifecycleActs::park`, whose plan reports what the parked
     /// database owes before and after its seal.
     pub async fn park(&self, db_id: DatabaseId) -> Result<()> {
+        self.plan_jobs(db_id).await?;
         self.acts.park(Db(db_id.uuid())).await.map(drop)
     }
 
@@ -724,6 +718,11 @@ impl Residency {
             let Some(tenancy) = holdings.get(&db_id) else { return; };
             (tenancy.usage, tenancy.erase_only.is_some(), (tenancy.usage == Usage::Serving(0)).then_some(now))
         };
+        if !transient_erase && usage != Usage::Parking && let Err(error) = self.plan_jobs(db_id).await {
+            tracing::warn!(%db, code = %error.code.name, "Could not publish writer maintenance demand");
+            self.visit_soon(db_id);
+            return;
+        }
         if park_due.is_some_and(|due| due <= now) {
             match self.park_idle(db_id, transient_erase).await {
                 Ok(true) => return,
@@ -737,13 +736,6 @@ impl Residency {
         }
         if transient_erase || usage == Usage::Parking { return; }
         let again = self.chores(db).await;
-        let again = match self.plan_jobs(db_id).await {
-            Ok(()) => again,
-            Err(error) => {
-                tracing::warn!(%db, code = %error.code.name, "Could not read the writer's job root");
-                again || error.category() == rtdb_value::error::AnomalyCategory::Unavailable
-            }
-        };
         let now = self.monotonic.now().into_tokio();
         let notify = {
             let mut holdings = self.holdings.lock();
@@ -761,22 +753,33 @@ impl Residency {
         }
     }
 
-    /// Starts job planning once a writer makes progress or takes over an unparked segment with a root.
-    async fn plan_jobs(&self, db_id: DatabaseId) -> Result<()> {
-        let held = self.holdings.lock().get(&db_id).filter(|tenancy| tenancy.jobs.wants_root(tenancy.appended.is_some()))
+    /// Publishes an obligation on real writer progress or a recovering seat before that seat can park.
+    pub(super) async fn plan_jobs(&self, db_id: DatabaseId) -> Result<()> {
+        let held = self.holdings.lock().get(&db_id).filter(|tenancy| tenancy.erase_only.is_none()
+            && tenancy.jobs.wants_root(tenancy.appended.is_some()))
             .map(|tenancy| (Arc::clone(&tenancy.serving), tenancy.appended));
         let Some((serving, appended)) = held else { return Ok(()); };
-        let Some(home) = serving.writer().job_root().await? else { return Ok(()); };
+        let db = Db(db_id.uuid());
+        let Some(tenancy) = self.acts.residency().get(db) else { return Ok(()); };
+        let _turn = tenancy.lock_turn().await;
+        let home = serving.writer().job_root().await?;
         let mut owners = serving.writer().owner_job_roots().await?;
         owners.sort_unstable_by_key(|root| root.owner());
-        let Some(tenancy) = self.acts.residency().get(Db(db_id.uuid())) else { return Ok(()) };
-        let _turn = tenancy.lock_turn().await;
+        let inputs = JobInputs { home, owners, appended };
+        {
+            let holdings = self.holdings.lock();
+            let Some(current) = holdings.get(&db_id).filter(|tenancy| Arc::ptr_eq(&tenancy.serving, &serving)) else {
+                return Ok(());
+            };
+            if matches!(&current.jobs, JobPlan::Reported(previous) if *previous == inputs) { return Ok(()); }
+        }
+        let now = crate::wall_millis(self.presence.wall.as_ref());
+        let delay = i64::try_from(self.job_delay.as_millis()).unwrap_or(i64::MAX);
+        let marker = DueMarker::of_db(self.seats.pool().clone(), now.saturating_add(delay), DueKind::Maintenance, db);
+        self.seats.registers().timers().arm(&marker, self.presence.node().as_str()).await?;
         let mut holdings = self.holdings.lock();
-        let Some(tenancy) = holdings.get_mut(&db_id).filter(|tenancy| Arc::ptr_eq(&tenancy.serving, &serving)) else {
-            return Ok(());
-        };
-        if let Some(target) = tenancy.jobs.observe(&serving, JobInputs { home, owners, appended })? {
-            self.maintenance.demand(db_id, &target, self.monotonic.now().into_tokio());
+        if let Some(current) = holdings.get_mut(&db_id).filter(|tenancy| Arc::ptr_eq(&tenancy.serving, &serving)) {
+            current.jobs = JobPlan::Reported(inputs);
         }
         Ok(())
     }

@@ -24,6 +24,7 @@
 -- An erasure receipt still waits for home to settle the erase ledger before it is returned at ingress.
 -- A cold park archives Exact evidence through the proposed cut while the seated segment is still readable.
 -- The park invalidates the segment lease before asking the keepers to fence and returns a parked root only if the fence recovers the archived end.
+-- A park that flushes pending writes or merges placed owners reports maintenance debt before installing the cold head.
 
 entity PublicationStage {
     durable: Boolean

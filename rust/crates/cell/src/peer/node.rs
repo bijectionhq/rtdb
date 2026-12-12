@@ -151,6 +151,14 @@ impl Handler for NodeHandler {
                 }
             }
             Request::SealHandoff { .. } => Answer::refused(&Anomaly::from_code(crate::errors::TAKEOVER_POOL, "Only a node of this pool seals over a handoff")),
+            Request::Maintain { db } if self.node.admits_pool_node(&peer).await => {
+                let claimant = NodeId::new(peer.node.to_string());
+                match self.node.mover().maintain_here(db, &claimant).await {
+                    Ok(owed) => Answer::Maintenance { owed },
+                    Err(error) => Answer::refused(&error),
+                }
+            }
+            Request::Maintain { .. } => Answer::refused(&peer::unauthenticated()),
             Request::Drain => {
                 let node = Arc::clone(&self.node);
                 tokio::spawn(async move { node.mover().drain().await });
@@ -299,7 +307,7 @@ impl Handler for FollowerHandler {
                 Answer::Done
             }
             Request::Move { .. } | Request::Takeover { .. } | Request::SealHandoff { .. } | Request::Drain
-            | Request::Act(_) | Request::Read(_) | Request::FenceRecovery(_) => {
+            | Request::Act(_) | Request::Read(_) | Request::FenceRecovery(_) | Request::Maintain { .. } => {
                 Answer::refused(&Anomaly::from_code(crate::errors::FOLLOWER_READS, "A read follower writes, holds and moves no database"))
             }
             Request::Admin(_) | Request::DisposeRegisters { .. } | Request::RetirePool { .. } | Request::RotateGrantRoot(_)
