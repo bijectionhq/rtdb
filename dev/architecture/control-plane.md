@@ -41,6 +41,7 @@ Lifecycle seals record the exact due set at the committed head version and LSN f
 A writer-derived exact report uses the applied LSN for ordering within a head version, including on an offset log.
 For a cold restore that LSN identifies the restore marker; the requested historical version identifies the surviving cut.
 Cell.Restore decodes the serving scope, same-database target, retry key and optional kept name before lifecycle dispatch.
+The recorded head's fold supplies the version for cold-restore admission, the no-op check and the kept fork.
 The adapter checks the returned predecessor scope and signed rewind evidence against that admission.
 For an in-place rewind, the full-coverage Mark authenticates the surviving version, the undone interval ending at the marker version, and the home LSN that identifies the new incarnation within the same serving epoch.
 For a cold rewind, the marker frame opens both logical versions and its physical home LSN.

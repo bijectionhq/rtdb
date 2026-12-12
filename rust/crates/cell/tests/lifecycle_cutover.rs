@@ -33,7 +33,7 @@ use rtdb_cell::standing::{Standing, TerminalDecision};
 use rtdb_format::census::CensusRegister;
 use rtdb_value::place::Selector;
 use rtdb_history::fork_filter::{ForkFilter, ForkFilterEntry};
-use rtdb_value::coord::TerminalCut;
+use rtdb_value::coord::{TerminalCut, Version, WriterEpoch};
 use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_value::id::TableRef;
@@ -85,6 +85,13 @@ impl HeadAuthority for FakeHeads {
         Ok(self.heads.lock().get(&db).map_or((0, 0, Standing::default()), |(v, l, _, s)| (*v, *l, s.clone())))
     }
 
+    async fn restore_frontier(&self, db: Db, expected: logkeeper_contract::HeadVersion) -> Result<(Version, WriterEpoch)> {
+        let heads = self.heads.lock();
+        let (generation, lsn, writer_epoch, _) = heads.get(&db).unwrap();
+        assert_eq!(*generation, expected.0);
+        Ok((Version(*lsn), WriterEpoch(*writer_epoch)))
+    }
+
     async fn locate(&self, db: Db) -> Result<Option<(u64, Place)>> {
         let hot = self.hot_dbs.lock().contains(&db);
         Ok(self.heads.lock().get(&db).map(|(v, _, _, s)| {
@@ -122,7 +129,7 @@ impl HeadAuthority for FakeHeads {
                 let pred_epoch = entry.2;
                 let source_through = entry.1;
                 entry.0 += 1;
-                entry.1 = target_position;
+                entry.1 = target_position.0;
                 entry.2 += 1;
                 entry.3 = next_standing;
                 let receipt = RestoreReceipt {
@@ -137,7 +144,7 @@ impl HeadAuthority for FakeHeads {
                         cell: Cell::new("c1"),
                     },
                     restored: Some(RestoredCut {
-                        mark: RestoreMark { cap: target_position, at: source_through + 1, cap_time_micros: Some(500) },
+                        mark: RestoreMark { cap: target_position.0, at: source_through + 1, cap_time_micros: Some(500) },
                         source_through,
                         source_root: [7; 32],
                         proof: rtdb_history::lineage::restore::RestoreCutProof::Genesis,
@@ -203,7 +210,7 @@ impl HeadAuthority for FakeHeads {
     ) -> Result<(u64, rtdb_shard::RestoredShards)> {
         unreachable!("these scenarios do not declare a shard owner lost")
     }
-    async fn restore_shards(&self, _: Db, _: u64) -> Result<Option<(u64, rtdb_shard::RestoredShards)>> { Ok(None) }
+    async fn restore_shards(&self, _: Db, _: Version) -> Result<Option<(u64, rtdb_shard::RestoredShards)>> { Ok(None) }
     async fn restore_points(&self, _db: Db) -> Result<RestorePoints> {
         Ok(RestorePoints {
             readable_floor: ReadableFloor { system_time_micros: 0, history_window_secs: 60 },

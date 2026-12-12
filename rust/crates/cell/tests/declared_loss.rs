@@ -23,7 +23,7 @@ use rtdb_cell::standing::{Standing, TerminalDecision};
 use rtdb_effects::Monotonic;
 use rtdb_format::census::CensusRegister;
 use rtdb_store::register::{Cell, Db, Pool};
-use rtdb_value::coord::TerminalCut;
+use rtdb_value::coord::{TerminalCut, Version, WriterEpoch};
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 const NOT_FOUND: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb/not-found", rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::NotFound));
@@ -66,6 +66,12 @@ impl HeadAuthority for QuietHeads {
             .cloned()
             .ok_or_else(|| Anomaly::from_code(NOT_FOUND, "missing"))
     }
+    async fn restore_frontier(&self, db: Db, expected: logkeeper_contract::HeadVersion) -> Result<(Version, WriterEpoch)> {
+        let (generation, lsn, _) = self.read_standing(db).await?;
+        assert_eq!(generation, expected.0);
+        Ok((Version(lsn), WriterEpoch(0)))
+    }
+
     async fn locate(&self, db: Db) -> Result<Option<(u64, Place)>> {
         Ok(self.standings.lock().get(&db).map(|(v, _, s)| match s {
             Standing::Ended(_) => (*v, Place::Ended { moved: None }),
@@ -100,7 +106,7 @@ impl HeadAuthority for QuietHeads {
     ) -> Result<(u64, rtdb_shard::RestoredShards)> {
         unreachable!("these scenarios declare database loss, never shard owner loss")
     }
-    async fn restore_shards(&self, _: Db, _: u64) -> Result<Option<(u64, rtdb_shard::RestoredShards)>> { Ok(None) }
+    async fn restore_shards(&self, _: Db, _: Version) -> Result<Option<(u64, rtdb_shard::RestoredShards)>> { Ok(None) }
     async fn restore_points(&self, _: Db) -> Result<RestorePoints> { unreachable!() }
     async fn head_view(&self, db: Db) -> Result<Option<HeadView>> {
         Ok(self.standings.lock().get(&db).cloned().map(|(v, p, s)| HeadView {

@@ -33,7 +33,7 @@ use rtdb_log::fence_backed::FenceBacked;
 use rtdb_log::scoped_head::HeadObservation;
 use rtdb_log::writer_seal::WriterSeal;
 use rtdb_log::{DatabaseLog, PoolLog, log_address, log_error, write_error};
-use rtdb_value::coord::TerminalCut;
+use rtdb_value::coord::{TerminalCut, Version, WriterEpoch};
 use rtdb_store::fork_upload::staging::{WritingForkStaging, staging_pending};
 use rtdb_store::register::{Cell, Db, NodeId, Pool};
 use rtdb_store::register::CasOutcome;
@@ -621,6 +621,23 @@ impl Seats {
     // ---------------------------------------------------------------------------------------------
     // Restore
 
+    pub(super) async fn restore_frontier(&self, db: Db, expected: HeadVersion) -> Result<(Version, WriterEpoch)> {
+        let observed = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
+        if observed.head.version != expected {
+            return Err(head_moved(db, "the restore's recorded head changed"));
+        }
+        let cold = RootImage::of_cold_head(&observed.head.value).map(|image| image.decode()).transpose()?;
+        let reader = self.databases.opener().recorded_reader_at_head(self.log(db), observed.head).await?;
+        let head = reader.applied_head().await?;
+        let version = match cold {
+            Some(ColdRoot::Fork(_)) => head.meta.inherited_birth_version().ok_or_else(|| {
+                Anomaly::from_code(rtdb_writer::errors::RESTORE_EVIDENCE, "The fork birth has no inherited version")
+            })?,
+            _ => head.cut().basis.version(),
+        };
+        Ok((version, WriterEpoch(observed.writer_epoch)))
+    }
+
     /// Restores `db`, parked at `version`, to `target_position`: storage rewinds the cold cut and seals the
     /// restored head (`Cold{R} → Cold{R′}`), recording the scope change under `retry_digest` (carrying `kept`
     /// when a pre-restore fork was preserved), so a retry finds the restore and its cut proof.
@@ -628,7 +645,7 @@ impl Seats {
         &self,
         db: Db,
         version: u64,
-        target_position: u64,
+        target_position: Version,
         retry_digest: [u8; 32],
         kept: Option<Db>,
     ) -> Result<SealOutcome> {
@@ -639,8 +656,8 @@ impl Seats {
         if !matches!(observed.head.value, Head::Cold(..)) {
             return Err(Anomaly::from_code(rtdb_database::errors::DATABASE_NOT_HELD, format!("{db} is not parked; its writer parks it first")));
         }
-        let time_micros = self.cut_time(db, target_position).await?;
-        let to = TerminalCut { position: target_position, time_micros };
+        let time_micros = self.cut_time(db, target_position.0).await?;
+        let to = TerminalCut { position: target_position.0, time_micros };
         let successor_epoch = version.checked_add(1)
             .ok_or_else(|| Anomaly::from_code(crate::errors::RESTORE_EPOCH, "The restore head version is exhausted"))?;
         let scope_change = RestoreScopeChange {
@@ -1376,13 +1393,13 @@ impl Seats {
     /// Rewinds `db` in place to `version` of home's line on the writer this node holds, where it runs a shard runtime (SHARD-v2 R60
     /// §4): the runtime pauses, flushes every owner, appends home's `Restored` at the version and publishes its marker. Answers the
     /// writer's epoch, which a restore in place keeps, and what the rewind did; `None` where the writer runs one shard.
-    pub async fn restore_shards(&self, db: Db, version: u64) -> Result<Option<(u64, rtdb_shard::RestoredShards)>> {
+    pub async fn restore_shards(&self, db: Db, version: Version) -> Result<Option<(u64, rtdb_shard::RestoredShards)>> {
         use rtdb_shard::WriterShards as _;
         let serving = self.writer_for(db)?;
         if !serving.writer().is_sharded() {
             return Ok(None);
         }
-        let restored = serving.writer().restore_shards_to(rtdb_value::coord::Version(version)).await?;
+        let restored = serving.writer().restore_shards_to(version).await?;
         let observed = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
         Ok(Some((observed.writer_epoch, restored)))
     }

@@ -11,7 +11,7 @@ use std::time::Duration;
 use rtdb_history::fork_filter::ForkFilter;
 use rtdb_store::register::{Db, Pool};
 use rtdb_store::register::CasOutcome;
-use rtdb_value::coord::Lsn;
+use rtdb_value::coord::{Lsn, Version};
 use rtdb_value::error::{Anomaly, Result};
 
 use rtdb_format::census::CensusRegister;
@@ -91,7 +91,7 @@ impl LifecycleActs {
             LifecycleAct::DiscardFork { child, order, target } => self.discard_fork(child, order, target).await,
             LifecycleAct::Drop { name, db, record, scope } => self.drop_database(db, &name, record, scope).await,
             LifecycleAct::Restore { db, target_position, keep_as, window, retry_digest, .. } => {
-                self.restore(db, target_position, keep_as, window, retry_digest).await
+                self.restore(db, Version(target_position), keep_as, window, retry_digest).await
             }
             LifecycleAct::Suspend { db, identity, .. } => {
                 let parked = self.heads.derive(db, Disposition::Parked).await?;
@@ -718,7 +718,7 @@ impl LifecycleActs {
     pub async fn restore(
         &self,
         db: Db,
-        target_position: u64,
+        target_position: Version,
         keep_as: Option<(DatabaseName, Db)>,
         window: Duration,
         retry_digest: [u8; 32],
@@ -749,18 +749,19 @@ impl LifecycleActs {
         {
             return Ok(outcome);
         }
-        if target_position > lsn {
-            return Err(Anomaly::from_code(crate::errors::RESTORE_TARGET, format!("{db} cannot restore to {target_position}, past its head at {lsn}")));
+        let (frontier, writer_epoch) = self.heads.restore_frontier(db, logkeeper_contract::HeadVersion(version)).await?;
+        if target_position > frontier {
+            return Err(Anomaly::from_code(crate::errors::RESTORE_TARGET, format!("{db} cannot restore to version {target_position}, past its head at {frontier}")));
         }
         let kept = match keep_as {
             Some((name, kept)) => {
-                self.fork(db, kept, &name, lsn, None, window).await?;
+                self.fork(db, kept, &name, frontier.0, None, window).await?;
                 Some(kept)
             }
             None => None,
         };
-        if target_position == lsn {
-            let epoch = self.heads.head_view(db).await?.map_or(0, |view| view.writer_epoch);
+        if target_position == frontier {
+            let epoch = writer_epoch.0;
             let scope = ServingScope {
                 r#ref: ScopeRef { database_id: db, writer_epoch: epoch },
                 pool: self.pool.clone(),

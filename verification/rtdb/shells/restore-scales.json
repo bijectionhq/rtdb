@@ -2,6 +2,23 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/cell/src/lifecycle/acts.rs"
+      ],
+      "require": {
+        "the lifecycle restore crosses its storage port as a version": "Restore \\{\\s+expected_version: u64,\\s+target_position: Version,",
+        "the recorded restore frontier is typed separately from the head CAS generation": "async fn restore_frontier\\(&self, db: Db, expected: logkeeper_contract::HeadVersion\\) -> Result<\\(Version, WriterEpoch\\)>;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/seats.rs"
+      ],
+      "require": {
+        "the restore frontier is opened at the expected head generation and projected in versions": "if observed\\.head\\.version != expected \\{[\\s\\S]*?recorded_reader_at_head\\(self\\.log\\(db\\), observed\\.head\\)\\.await\\?;\\s+let head = reader\\.applied_head\\(\\)\\.await\\?;[\\s\\S]*?Some\\(ColdRoot::Fork\\(_\\)\\) => head\\.meta\\.inherited_birth_version\\(\\)[\\s\\S]*?_ => head\\.cut\\(\\)\\.basis\\.version\\(\\),"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/tx/src/restore_proof.rs"
       ],
       "require": {
@@ -170,7 +187,8 @@
         "rust/crates/cell/src/lifecycle/acts/verbs.rs"
       ],
       "require": {
-        "a database of shards served here rewinds in place to the version asked, before the one-log head check (SHARD-v2 R60 §4)": "if keep_as\\.is_none\\(\\)\\s+&& let Some\\(outcome\\) = self\\.rewind_served_shards\\(db, target_position\\)\\.await\\?\\s+\\{\\s+return Ok\\(outcome\\);\\s+\\}\\s+if target_position > lsn \\{"
+        "a database of shards served here rewinds in place to the version asked, before the one-log head check (SHARD-v2 R60 §4)": "if keep_as\\.is_none\\(\\)\\s+&& let Some\\(outcome\\) = self\\.rewind_served_shards\\(db, target_position\\)\\.await\\?\\s+\\{\\s+return Ok\\(outcome\\);\\s+\\}\\s+let \\(frontier, writer_epoch\\) = self\\.heads\\.restore_frontier\\(db, logkeeper_contract::HeadVersion\\(version\\)\\)\\.await\\?;\\s+if target_position > frontier \\{",
+        "an unchanged restore and its optional kept fork use the recorded frontier version": "self\\.fork\\(db, kept, &name, frontier\\.0, None, window\\)\\.await\\?;[\\s\\S]*?if target_position == frontier \\{\\s+let epoch = writer_epoch\\.0;"
       }
     },
     {

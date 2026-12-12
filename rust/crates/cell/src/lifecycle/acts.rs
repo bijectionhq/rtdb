@@ -30,7 +30,7 @@ use crate::records::{
 use crate::decide::{LossEvidence, Place};
 use crate::lifecycle::desk::HeadView;
 use crate::lifecycle::pool_heads::RetireOutcome;
-use rtdb_value::coord::{Lsn, TerminalCut};
+use rtdb_value::coord::{Lsn, TerminalCut, Version, WriterEpoch};
 use crate::lifecycle::restore_points::RestorePoints;
 use crate::lifecycle::seats::{Reopening, Rolled};
 use crate::residency::{Residency, Tenancy, TenancyState};
@@ -110,7 +110,7 @@ pub enum SealOp {
     /// writer when hot, `Cold{R} -> Cold{R'}` when parked.
     Restore {
         expected_version: u64,
-        target_position: u64,
+        target_position: Version,
         next_standing: Standing,
         retry_digest: [u8; 32],
         kept: Option<Db>,
@@ -214,6 +214,8 @@ pub enum SealOutcome {
 pub trait HeadAuthority: Send + Sync {
     /// The committed head's version, log position and `Standing`.
     async fn read_standing(&self, db: Db) -> Result<(u64, u64, Standing)>;
+    /// The logical frontier and writer epoch of the recorded head at `expected`.
+    async fn restore_frontier(&self, db: Db, expected: logkeeper_contract::HeadVersion) -> Result<(Version, WriterEpoch)>;
     /// The committed head's version and where it is from this node; `None` when `db` does not exist.
     async fn locate(&self, db: Db) -> Result<Option<(u64, Place)>>;
     async fn apply_seal(&self, db: Db, op: SealOp) -> Result<SealOutcome>;
@@ -247,7 +249,7 @@ pub trait HeadAuthority: Send + Sync {
     /// Rewinds `db`, served here as a database of shards, in place to `version` of home's line on the writer this node holds
     /// (SHARD-v2 R60 §4), answering the writer's epoch, which a restore in place keeps, and what the rewind did; `None` where the
     /// writer this node holds runs one shard, whose rewind is the cold restore of its log.
-    async fn restore_shards(&self, db: Db, version: u64) -> Result<Option<(u64, rtdb_shard::RestoredShards)>>;
+    async fn restore_shards(&self, db: Db, version: Version) -> Result<Option<(u64, rtdb_shard::RestoredShards)>>;
     /// The readable floor and restorable range, read on the writer this node holds of `db`.
     async fn restore_points(&self, db: Db) -> Result<RestorePoints>;
     /// The committed head of `db` and the `Standing` it carries; `None` before its birth.
@@ -604,6 +606,7 @@ mod tests {
         fail_next_exact_report: Mutex<bool>,
         fail_next_hygiene: Mutex<bool>,
         restore_marker_lsn: Mutex<Option<u64>>,
+        restore_frontier: Mutex<Option<Version>>,
         epoch: Mutex<u64>,
         births: Mutex<Vec<(Db, BirthPlan)>>,
         windows: Mutex<Vec<(Db, Duration)>>,
@@ -644,6 +647,12 @@ mod tests {
     impl HeadAuthority for Trace {
         async fn read_standing(&self, _db: Db) -> Result<(u64, u64, Standing)> {
             Ok(self.standing.lock().clone())
+        }
+
+        async fn restore_frontier(&self, _db: Db, expected: logkeeper_contract::HeadVersion) -> Result<(Version, WriterEpoch)> {
+            let standing = self.standing.lock();
+            assert_eq!(standing.0, expected.0);
+            Ok((self.restore_frontier.lock().unwrap_or(Version(standing.1)), WriterEpoch(*self.epoch.lock())))
         }
 
         async fn locate(&self, _db: Db) -> Result<Option<(u64, Place)>> {
@@ -708,7 +717,7 @@ mod tests {
                 SealOp::Restore { expected_version, target_position, next_standing, .. } => {
                     assert_eq!(state.0, expected_version, "restore expected_version mismatch");
                     state.0 += 1;
-                    state.1 = (*self.restore_marker_lsn.lock()).unwrap_or(target_position);
+                    state.1 = (*self.restore_marker_lsn.lock()).unwrap_or(target_position.0);
                     state.2 = next_standing;
                     self.events.lock().push(format!("restore:v{}:@{target_position}", state.0));
                 }
@@ -795,7 +804,7 @@ mod tests {
             Err(Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED, "This test's writer runs one shard"))
         }
 
-        async fn restore_shards(&self, _db: Db, _version: u64) -> Result<Option<(u64, rtdb_shard::RestoredShards)>> {
+        async fn restore_shards(&self, _db: Db, _version: Version) -> Result<Option<(u64, rtdb_shard::RestoredShards)>> {
             Ok(None)
         }
 
@@ -1268,9 +1277,31 @@ mod tests {
         let db = Db(Uuid::from_u128(31));
         *trace.restore_marker_lsn.lock() = Some(11);
 
-        acts.restore(db, 6, None, Duration::from_secs(60), [1; 32]).await.unwrap();
+        acts.restore(db, Version(6), None, Duration::from_secs(60), [1; 32]).await.unwrap();
 
         assert_eq!(*trace.reports.lock(), [ReportPosition::cover(5), ReportPosition::sealed(5, Lsn(11))]);
+    }
+
+    #[tokio::test]
+    async fn restore_judges_the_target_and_kept_fork_on_the_recorded_version_line() {
+        let (trace, acts, records, _) = harness((4, 10, Standing::default()));
+        let db = Db(Uuid::from_u128(31));
+        let kept = Db(Uuid::from_u128(32));
+        let window = Duration::from_secs(60);
+        *trace.restore_frontier.lock() = Some(Version(50));
+        *trace.restore_marker_lsn.lock() = Some(11);
+
+        let unchanged = acts.restore(db, Version(50), None, window, [1; 32]).await.unwrap();
+        assert!(matches!(unchanged, LifecycleOutcome::Restored { marker_position: 10, receipt: Some(_), .. }));
+        assert!(trace.events.lock().is_empty());
+
+        let past = acts.restore(db, Version(51), None, window, [2; 32]).await.unwrap_err();
+        assert_eq!(past.code, crate::errors::RESTORE_TARGET);
+
+        let restored = acts.restore(db, Version(40), Some((name("orders-before"), kept)), window, [3; 32]).await.unwrap();
+        assert!(matches!(restored, LifecycleOutcome::Restored { marker_position: 11, kept: Some(kept_db), .. } if kept_db == kept));
+        let binding = records.binding(&Cell::new("c1"), kept).await.unwrap().unwrap();
+        assert_eq!(binding.birth.fork_source.unwrap().cut.position, 50);
     }
 
     #[tokio::test]

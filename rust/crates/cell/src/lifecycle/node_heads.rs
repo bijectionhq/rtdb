@@ -19,7 +19,7 @@ use super::acts::{BirthPlan, Born, HeadAuthority, PreparedFork, SealOp, SealOutc
 use super::desk::HeadView;
 use super::restore_points::RestorePoints;
 use super::shard_topology::ShardSplit;
-use rtdb_value::coord::{Lsn, TerminalCut};
+use rtdb_value::coord::{Lsn, TerminalCut, Version, WriterEpoch};
 use super::pool_heads::{PoolHeads, RetireOutcome};
 use super::seats::{Reopening, Rolled, Seats};
 use crate::PoolLogs;
@@ -70,6 +70,10 @@ impl NodeHeads {
 impl HeadAuthority for NodeHeads {
     async fn read_standing(&self, db: Db) -> Result<(u64, u64, Standing)> {
         self.heads.read_standing(db).await
+    }
+
+    async fn restore_frontier(&self, db: Db, expected: logkeeper_contract::HeadVersion) -> Result<(Version, WriterEpoch)> {
+        self.seats.restore_frontier(db, expected).await
     }
 
     async fn locate(&self, db: Db) -> Result<Option<(u64, Place)>> {
@@ -183,7 +187,7 @@ impl HeadAuthority for NodeHeads {
         self.seats.declare_owner_lost(db, shard, successor, evidence).await
     }
 
-    async fn restore_shards(&self, db: Db, version: u64) -> Result<Option<(u64, rtdb_shard::RestoredShards)>> {
+    async fn restore_shards(&self, db: Db, version: Version) -> Result<Option<(u64, rtdb_shard::RestoredShards)>> {
         self.seats.restore_shards(db, version).await
     }
 

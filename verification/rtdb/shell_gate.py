@@ -6000,6 +6000,25 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 
+    def test_a_cold_restore_checks_and_keeps_the_frontier_version(self):
+        for law, original, mutant in (
+            ("the lifecycle restore crosses its storage port as a version",
+             "target_position: Version,", "target_position: u64,"),
+            ("the recorded restore frontier is typed separately from the head CAS generation",
+             "-> Result<(Version, WriterEpoch)>;", "-> Result<(u64, WriterEpoch)>;"),
+            ("the restore frontier is opened at the expected head generation and projected in versions",
+             "if observed.head.version != expected {", "if false {"),
+            ("the restore frontier is opened at the expected head generation and projected in versions",
+             "_ => head.cut().basis.version(),", "_ => Version(recorded_lsn.0),"),
+            ("a database of shards served here rewinds in place to the version asked, before the one-log head check (SHARD-v2 R60 §4)",
+             "if target_position > frontier {", "if target_position.0 > lsn {"),
+            ("an unchanged restore and its optional kept fork use the recorded frontier version",
+             "if target_position == frontier {", "if target_position.0 == lsn {"),
+            ("an unchanged restore and its optional kept fork use the recorded frontier version",
+             "self.fork(db, kept, &name, frontier.0, None, window)", "self.fork(db, kept, &name, lsn, None, window)"),
+        ):
+            self.check_rejected_replacements("restore-scales", law, original, (mutant,))
+
     def test_a_sharded_restore_names_its_authenticated_predecessor_by_version(self):
         """SHARD-v2 R60 §4, L6, engine audit A9: a restore of shards names the newest restore home folded, by its version, only once it
         resolves through the restore index to its signed opening or is the successor's birth mark."""

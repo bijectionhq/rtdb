@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use rtdb_format::census::CensusRegister;
 use rtdb_store::register::Db;
+use rtdb_value::coord::Version;
 use rtdb_value::error::{Anomaly, Result};
 
 use super::{LifecycleActs, SealOutcome, WriterSeat};
@@ -76,7 +77,7 @@ impl LifecycleActs {
     /// line, under the database's turn, on its serving writer, which keeps its epoch; the receipt names the version, the undone
     /// interval with the owners that had a write in it, the cause, and the committed marker's home LSN. `None` where this node
     /// serves no writer of `db`, or its writer runs one shard: the rewind is then the cold restore of its log.
-    pub(super) async fn rewind_served_shards(&self, db: Db, version: u64) -> Result<Option<LifecycleOutcome>> {
+    pub(super) async fn rewind_served_shards(&self, db: Db, version: Version) -> Result<Option<LifecycleOutcome>> {
         let tenancy = self.residency.tenancy(db);
         let rewound = {
             let _turn = tenancy.lock_turn().await;

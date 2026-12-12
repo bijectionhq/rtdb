@@ -80,7 +80,7 @@ use rtdb_cell::records::{
 use rtdb_cell::standing::SuspensionId;
 use rtdb_format::census::CensusRegister;
 use rtdb_cell::peer::{self, Verdict, catalog_name, node::NodeHandler};
-use rtdb_value::coord::DatabaseId;
+use rtdb_value::coord::{DatabaseId, Version};
 use rtdb_cell::databases::WriterDatabases;
 use rtdb_host::assemble::assemble;
 use rtdb_host::config::NodeConfiguration;
@@ -1090,7 +1090,7 @@ impl Node {
             d[..16].copy_from_slice(uuid::Uuid::new_v4().as_bytes());
             d
         });
-        match self.acts().restore(db, target_position, None, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, digest).await? {
+        match self.acts().restore(db, Version(target_position), None, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, digest).await? {
             LifecycleOutcome::Restored { receipt, .. } => Ok(receipt.map(|r| *r)),
             other => Err(Anomaly::from_code(RESTORE, format!("restore answered {other:?}"))),
         }
