@@ -25936,6 +25936,22 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_r87_xact_holder_settlement(self):
+        shell = "xact-holder-settlement"
+        for law, original, mutants in (
+            ("The durable holder frontier covers the terminal slot",
+             "head >= slots.terminal_at", ("head >= slots.held_at",)),
+            ("A confirmed trim covers Held, and a merge is later than the terminal",
+             "at > slots.terminal_at", ("at >= slots.terminal_at",)),
+            ("Negative Held evidence opens after proven completeness through the terminal",
+             "read_held_slot(witness, slots.held_at).await?, RetainedSlot::Vacant",
+             ("read_held_slot(stale, slots.held_at).await?, RetainedSlot::Vacant",
+              "read_held_slot(witness, slots.held_at).await?, RetainedSlot::Vacant | RetainedSlot::Unreadable")),
+            ("An unresolved Held survives trimming at its slot",
+             "root < held.slots.held_at", ("root <= held.slots.held_at",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
     def test_r87_cutover_refuses_orphan_mark_debt(self):
         shell = "cutover-refuses-orphan-mark-debt"
         for law, original, mutants in (

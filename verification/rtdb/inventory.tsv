@@ -2111,3 +2111,8 @@ verification/tla/XactCutoverDebt.cfg	-	tla	keep	r87-xact	X.20 Xact cutover debt	
 verification/tla/XactCutoverDebtInferFromTrim.cfg	-	tla	keep	r87-xact	X.20 Xact cutover debt	design	active
 verification/tla/XactCutoverDebtUseAnotherOwner.cfg	-	tla	keep	r87-xact	X.20 Xact cutover debt	design	active
 verification/tla/XactCutoverDebtIgnoreLedger.cfg	-	tla	keep	r87-xact	X.20 Xact cutover debt	design	active
+verification/tla/XactHolderSettlement.tla	-	tla	keep	r87-xact	X9-E and P-TRIM evidence	design	active
+verification/tla/XactHolderSettlement.cfg	-	tla	keep	r87-xact	X9-E and P-TRIM evidence	design	active
+verification/tla/XactHolderSettlementHeadAtV.cfg	-	tla	keep	r87-xact	X9-E and P-TRIM evidence	design	active
+verification/tla/XactHolderSettlementVacancyBeforeCompleteness.cfg	-	tla	keep	r87-xact	X9-E and P-TRIM evidence	design	active
+verification/tla/XactHolderSettlementTrimHeldFrontier.cfg	-	tla	keep	r87-xact	X9-E and P-TRIM evidence	design	active

@@ -1467,3 +1467,7 @@ entity CertifiedOwnerPage {
 -- R87 E.4, E10 and T1. The owner fences grant replies from its old Home before reporting its last received terminal at registration.
 -- The new Home reads the coordinator's own stream and voids an unreceived scoped grant absent from that stream, even if no Mark listed it.
 -- The registry releases the unreceived suffix of the old lease before it lets new grants through.
+
+-- R87 X9-E. A holder settles by a durable frontier at its terminal slot, a confirmed trim rooted at or above its Held slot, a durable undo, or a merge after its terminal slot.
+-- Otherwise absence at the Held slot settles the holder only from a retained stream read at or after proof that it is complete through its terminal slot.
+-- P-TRIM keeps an unresolved Held even at a root whose frontier equals the Held's version.

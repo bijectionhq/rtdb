@@ -4337,3 +4337,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: NOTE-final §2.10-E E.4, E10 and R87 T1, X7 and K8, `erase-home-failover-matrix`.
 - mutation-controls: leave the unreceived scoped allocation open, or accept an old reply after releasing its range.
 - shell classifications: MOVED — V9′ local and remote registration, lease completeness, and K7/X7 resumed-ledger construction rebound to the owner report and durable scoped grant. LOST — none.
+
+### R87 X9-E and P-TRIM holder evidence
+
+- status: todo
+- files: rust/crates/shard/src/multi/trim/holders.rs, spec/shard.allium, verification/tla/XactHolderSettlement.tla
+- obligation: Prove each allowed settlement witness rules out an unsettled Held and that participant trim cannot discard an unresolved Held. Bind the same judgement to coordinator trim, disposal and CUT-C at activation.
+- maps-to: R87 §2.4-X X.2 steps 10–11, X9-E and P-TRIM, xact-holder-settlement.
+- mutation-controls: HeadAtV, VacancyBeforeCompleteness, TrimHeldFrontier, accept unavailable Held-slot evidence, and merge at the terminal slot.

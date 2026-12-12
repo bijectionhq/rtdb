@@ -9,6 +9,10 @@ use rtdb_value::{coord::Version, error::{Anomaly, Result}};
 
 use crate::{CommittedFrame, ShardDatabases, StreamTail, own_tail};
 
+// The placed holder slots enter X9 and P-TRIM atomically under X.19.
+#[allow(dead_code)]
+pub(super) mod holders;
+
 /// The greatest evidence a participant's own durable stream and published root
 /// provide. The same own-log read backs participant reads and this check, which
 /// needs its version without folding any row values.

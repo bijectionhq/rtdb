@@ -1,0 +1,27 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "source": "verification/tla/XactHolderSettlement.tla"
+  },
+  "cases": [
+    {
+      "name": "tlc-xact-holder-settlement",
+      "config": "verification/tla/XactHolderSettlement.cfg"
+    },
+    {
+      "name": "tlc-xact-holder-settlement-headatv",
+      "config": "verification/tla/XactHolderSettlementHeadAtV.cfg",
+      "violation": "TrimOnlySettled"
+    },
+    {
+      "name": "tlc-xact-holder-settlement-vacancybeforecompleteness",
+      "config": "verification/tla/XactHolderSettlementVacancyBeforeCompleteness.cfg",
+      "violation": "TrimOnlySettled"
+    },
+    {
+      "name": "tlc-xact-holder-settlement-trimheldfrontier",
+      "config": "verification/tla/XactHolderSettlementTrimHeldFrontier.cfg",
+      "violation": "KeepUnsettledHeld"
+    }
+  ]
+}

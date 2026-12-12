@@ -1,0 +1,15 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/trim/holders.rs"
+      ],
+      "require": {
+        "The durable holder frontier covers the terminal slot": "retention\\.durable_frontier\\.is_some_and\\(\\|head\\| head >= slots\\.terminal_at\\)",
+        "A confirmed trim covers Held, and a merge is later than the terminal": "retention\\.trimmed_root\\.is_some_and\\(\\|root\\| root >= slots\\.held_at\\)[\\s\\S]*?retention\\.merged_at\\.is_some_and\\(\\|at\\| at > slots\\.terminal_at\\)",
+        "Negative Held evidence opens after proven completeness through the terminal": "let Some\\(witness\\) = completed_through\\(slots\\.terminal_at\\)\\.await\\? else \\{ return Ok\\(false\\) \\};\\s*Ok\\(matches!\\(read_held_slot\\(witness, slots\\.held_at\\)\\.await\\?, RetainedSlot::Vacant\\)\\)",
+        "An unresolved Held survives trimming at its slot": "recovered\\.is_none_or\\(\\|held\\| root < held\\.slots\\.held_at\\)"
+      }
+    }
+  ]
+}
