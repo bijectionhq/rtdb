@@ -11491,8 +11491,12 @@ class ShellTests(unittest.TestCase):
             ("the Prepare capacity survives a checkpoint and later Prepare cannot change it (SHARD decision 10)",
              "if next.capacity.is_some_and(|held| held != capacity) {", ("if false {",)),
             ("writable reopen uses recorded Prepare capacity (SHARD decision 10)",
-             "if let Some(capacity) = placement.capacity() {\n            return Some(capacity);\n        }",
-             ("", "return placement.prepared().next().and_then(|(shard, _)| std::num::NonZeroU32::new(shard.0 + 1));")),
+             ".map(|count| placement.capacity().unwrap_or(count))",
+             ("", ".map(|count| placement.prepared().next().and_then(|(shard, _)| std::num::NonZeroU32::new(shard.0 + 1)).unwrap_or(count))")),
+            ("retrying Split starts with the recorded Prepare capacity and refuses growth (SHARD decision 10)",
+             "let capacity = placement.capacity().unwrap_or(shards);", ("let capacity = shards;",)),
+            ("retrying Split starts with the recorded Prepare capacity and refuses growth (SHARD decision 10)",
+             "if shards > capacity {", ("if false {",)),
             ("home resumes its lanes after Prepare and holds the catalog before launching the scan (R87 §8(b))",
              "let head = home.head().clone();\n        self.resume();", ("let head = home.head().clone();",)),
             ("home resumes its lanes after Prepare and holds the catalog before launching the scan (R87 §8(b))",
@@ -12969,7 +12973,7 @@ class ShellTests(unittest.TestCase):
             ("start_shards_with asks the writer's plane to start",
              "self.plane().start(self, shards).await", "Ok(())"),
             ("start_shards_with sets the count and calls the one start_shards",
-             "core.set_shards(shards);\n        core.start_shards(self).await", "core.start_shards(self).await"),
+             "core.set_shards(capacity);\n        core.start_shards(self).await", "core.start_shards(self).await"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
         self.check_forbidden_replacements(

@@ -682,16 +682,14 @@ impl WriterCore {
         Ok((aggregate, moment_time))
     }
 
-    /// Home's recorded capacity governs writable reopen, even while the first split's receiver has no stream yet.
-    /// An explicitly configured startup can still run before it has written a Prepare.
+    /// The width to start at a writable open that already names or configures a topology.
+    /// A retry of the split that prepared a receiver before its first Place uses the same durable width through `Plane::start`.
     pub fn placed_shards(&self) -> Option<std::num::NonZeroU32> {
         let placement = self.state().transactions.head().meta.shard_placement();
-        if let Some(capacity) = placement.capacity() {
-            return Some(capacity);
-        }
         let named = placement.shards().map(|shard| shard.0 + 1).max().unwrap_or(1);
         let count = self.options.shards.get().max(named);
         std::num::NonZeroU32::new(count).filter(|count| count.get() > 1)
+            .map(|count| placement.capacity().unwrap_or(count))
     }
 
     /// Starts the shard runtime of this seated writer for a database of `shards` shards, home included: the one

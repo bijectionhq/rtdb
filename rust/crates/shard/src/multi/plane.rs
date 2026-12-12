@@ -144,7 +144,12 @@ impl Plane for ShardPlane {
                 Err(Anomaly::from_code(crate::errors::RUNTIME_RUNNING, "The shard runtime runs fewer shards than asked"))
             };
         }
-        core.set_shards(shards);
+        let placement = core.state().transactions.head().meta.shard_placement();
+        let capacity = placement.capacity().unwrap_or(shards);
+        if shards > capacity {
+            return Err(Anomaly::from_code(crate::errors::RUNTIME_RUNNING, "Home's Prepare recorded fewer shards than asked"));
+        }
+        core.set_shards(capacity);
         core.start_shards(self).await
     }
 

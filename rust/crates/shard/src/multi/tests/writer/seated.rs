@@ -1842,7 +1842,7 @@ async fn a_wake_with_no_configured_shards_starts_exactly_what_home_s_placement_n
 }
 
 #[tokio::test]
-async fn a_prepared_home_reopens_at_the_recorded_split_width() {
+async fn a_reopened_prepare_bounds_the_retried_split() {
     use rtdb_format::log_record::shard::ShardId;
     use std::num::NonZeroU32;
 
@@ -1862,6 +1862,9 @@ async fn a_prepared_home_reopens_at_the_recorded_split_width() {
     let won = reseal(&cell, &mut first).await;
     let mut reopened = writer_database(&cell).await;
     reopened.seat_lifecycle().open_writer(won).await.unwrap();
+    assert_eq!(plane.start(&mut reopened, NonZeroU32::new(9).unwrap()).await.unwrap_err().code,
+        crate::errors::RUNTIME_RUNNING);
+    plane.start(&mut reopened, NonZeroU32::new(2).unwrap()).await.unwrap();
     assert_eq!(reopened.sharded().unwrap().shard_count(), width);
     reopened.split_shard(ShardId::HOME, ShardId(1), shard_one_places(), None).await.unwrap();
     assert_eq!(plane.start(&mut reopened, NonZeroU32::new(9).unwrap()).await.unwrap_err().code,
