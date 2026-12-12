@@ -529,6 +529,7 @@ impl DataService {
         let verified = self
             .member_authority(delegation, member_read::request_digest(query), member, Right::Read)
             .await?;
+        let routed = origin.relayed;
         let (target, skew_ceil_micros) = self.authorized_member(routing, member, &verified, origin).await?;
         let authority = OwnerGrant {
             authority: verified,
@@ -538,7 +539,6 @@ impl DataService {
             skew_ceil_micros,
         };
         let keyset = request.keyset.as_ref().map(typed::keyset).transpose()?;
-        let routed = origin.relayed;
         match target {
             FamilyMemberTarget::Writer(WriterTarget::Peer(peer)) if !routed => {
                 let mut client = relay(peer).await.map_err(|_| incomplete())?;
