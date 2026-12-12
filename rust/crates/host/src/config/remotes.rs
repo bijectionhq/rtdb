@@ -4,8 +4,7 @@ use super::yaml::{Yaml, YamlFields};
 use rtdb_value::error::Result;
 use super::invalid;
 
-/// A named object-store remote. Sources take their connections only from typed key-home credentials (pass F §3.2,
-/// I10-03), so there is no Kafka remote and no property bag.
+/// A named object-store remote and its storage credentials.
 #[derive(Clone, Debug)]
 pub enum RemoteConfig {
     S3 { access_key: Secret, secret_key: Secret },

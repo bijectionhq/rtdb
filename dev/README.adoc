@@ -60,3 +60,5 @@ dev/lint-vocabulary.sh
 == Releasing
 
 See link:../rust/release/README.adoc[Rust release packaging] for release builds and packaging.
+
+The historical SHARD-v1 differential fixture capture recipe is preserved at https://github.com/bijectionhq/rtdb/tree/16f4027ce5a86b9f2d2409e01b4f72ec603d18d5/dev/differential/shard-n1[RTDB revision 16f4027ce5] for baseline `1a6f6bab45`.

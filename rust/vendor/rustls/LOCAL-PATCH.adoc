@@ -7,7 +7,7 @@ The manifest SHA-256 is `0357340433a76253e46bed7ab1e5b1b6efed92a89e7515e583fb9af
 The source cache did not contain an archive checksum; the manifest identifies the available source without asserting an independently verified release archive.
 The Apache-2.0, ISC, and MIT licenses are retained alongside the source.
 
-The workspace patches the crates.io package so direct Kafka, reqwest, and tokio-rustls consumers use one Rustls crate identity.
+The workspace patches the crates.io package so its direct and transitive TLS consumers use one Rustls crate identity.
 The local adapter adds `client::ClientCertificateRequest` and the defaulted `ResolvesClientCert::resolve_with_request` method.
 The borrowed request exposes the peer's certificate signature preferences separately from its protocol-compatible CertificateVerify schemes, and preserves TLS 1.2 certificate-type bytes.
 TLS 1.3 parses `signature_algorithms_cert` and falls back to the unfiltered `signature_algorithms` list when the former is absent.
@@ -19,9 +19,7 @@ It adds no independently scheduled work or retained connection state.
 TLS 1.2 temporarily maps the at-most-255 certificate-type enum values to wire bytes during that invocation.
 The common resolver still requires a key capable of producing a CertificateVerify signature from the protocol-compatible scheme list.
 
-Source audit covers every workspace client and resolver, Rustls's built-in resolvers, and reqwest 0.13.4's client identity and preconfigured-client paths.
-Kafka's Registry client is the workspace's only custom client-certificate resolver.
-The pgwire, pg-source, and server consumers retain their existing default resolver behavior.
+The XTDB-era consumer audit is archived at https://github.com/bijectionhq/rtdb/blob/96296767365ab708ee9aabcc1997f8b472591853/rust/vendor/rustls/XTDB.adoc[RTDB revision 96296767365].
 The published Cargo package omits upstream `src/testdata` and integration-test assets; those omissions are unchanged.
 Focused request parser and resolver adapter regression sources are included in the existing unit-test modules.
 Builds and test execution remain subject to the repository's source-completeness gate.

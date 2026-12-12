@@ -19,7 +19,7 @@
 //!
 //! A workload is a request stream of `GuardedWrite`s and flushes at fixed clock readings. [`capture`] runs one through
 //! today's writer on an in-memory placed cell and records it as JSON; [`compare`] diffs that against the golden
-//! fixture the capture tool (`dev/differential/shard-n1/capture_n1.rs`) records on a checkout of [`BASELINE`].
+//! fixture the [historical capture tool](https://github.com/bijectionhq/rtdb/blob/16f4027ce5a86b9f2d2409e01b4f72ec603d18d5/dev/differential/shard-n1/capture_n1.rs) records on a checkout of [`BASELINE`].
 //! The fixtures live in [`fixture_dir`].
 
 use rtdb_keys::StorageDomain;
@@ -52,7 +52,7 @@ const UNSTABLE: Code = Code::new("rtdb.shard-testkit/unstable", Kind::Fault(Faul
 pub const BASELINE: &str = "1a6f6bab45";
 
 /// The two later commits that are not SHARD's but change N = 1 bytes, ported onto [`BASELINE`] before its fixtures are
-/// captured (`dev/differential/shard-n1/baseline-ports-490599fcea-9199ae8352.patch`), so that the differential
+/// captured using the [historical patch](https://github.com/bijectionhq/rtdb/blob/16f4027ce5a86b9f2d2409e01b4f72ec603d18d5/dev/differential/shard-n1/baseline-ports-490599fcea-9199ae8352.patch), so that the differential
 /// isolates SHARD: `490599fcea` opens a created database's log with a `Created` birth record, moving every later
 /// position up by one; `9199ae8352` records each batch's keeper-witnessed `commit_ts` after its `admitted_at`.
 pub const BASELINE_PORTS: &[&str] = &["490599fcea", "9199ae8352"];
