@@ -633,10 +633,11 @@ impl ReadCall {
         } else {
             None
         };
-        let boundary = evidence_head.as_ref().and_then(|head| {
+        let selection = evidence_head.as_ref().filter(|head| head.shard_placement().mark_fold_state().placed_from() > 0)
+            .map(|head| feed_certificate_selection(head, request.interests)).transpose()?;
+        let boundary = evidence_head.as_ref().zip(selection.as_ref()).and_then(|(head, selection)| {
             let state = head.shard_placement().mark_fold_state();
-            state.trail().values().find(|leaf| leaf.version > request.after && leaf.version >= state.placed_from())
-                .map(|leaf| leaf.version)
+            next_feed_boundary(state.trail().values(), request.after, state.placed_from(), selection)
         });
         let cap = boundary.map(|at| if request.after.checked_add(1) == Some(at) { at } else { at - 1 });
         let polled = if request.interests.tables().next().is_none() && request.interests.keyed().next().is_none() {
@@ -679,36 +680,15 @@ impl ReadCall {
         if let Some((kind, head)) = request.open.seal.zip(evidence_head.as_ref()) {
             let through = page.through.clone().ok_or_else(|| Reason::IncompleteHistory(proto::Empty {}))?;
             let placed_from = head.shard_placement().mark_fold_state().placed_from();
-            if placed_from > 0 && through.position >= placed_from {
-                use rtdb_history::certificate::{ReadKind, Selection};
-                use rtdb_value::cell::CellRange;
-                use crate::protocol::interests::TableRead;
-                let mut selection = Selection::default();
-                for table in request.interests.tables() {
-                    let table_ref = table.table_ref();
-                    let Some(entry) = head.state().snapshot().table_entry(&table_ref) else {
-                        return Err(Reason::IncompleteHistory(proto::Empty {}));
-                    };
-                    selection.tables.push(entry.oid);
-                    let iids = head.row_iids(&table_ref);
-                    if !iids.class().is_home() {
-                        let windows = match request.interests.table_read(table) {
-                            TableRead::Whole => vec![CellRange::ALL],
-                            TableRead::Places(ranges) => rtdb_value::place::places_of_ranges(&ranges).map_or_else(
-                                || vec![CellRange::ALL],
-                                |names| names.into_iter().filter_map(|name| iids.place(&rtdb_value::id::EntityId::Binary(name)).cells()).collect(),
-                            ),
-                        };
-                        selection.windows.extend(windows);
-                    }
-                }
+            if let Some(selection) = selection.as_ref().filter(|_| through.position >= placed_from) {
+                use rtdb_history::certificate::ReadKind;
                 page.placement_boundary = boundary == Some(through.position) && request.after.checked_add(1) == Some(through.position);
                 let kind = if page.placement_boundary {
                     ReadKind::FeedBoundary { after: request.after }
                 } else {
                     ReadKind::Feed { after: request.after }
                 };
-                let certificate = self.attachment().adapter_certificate(through.position, &selection, &kind, self.mark_principal()).await
+                let certificate = self.attachment().adapter_certificate(through.position, selection, &kind, self.mark_principal()).await
                     .map_err(|error| read_cut_refusal(database, Some(through.position), &error))?;
                 page.certificate = Some(rtdb_adapter_api::evidence::certificate::encode(&certificate)
                     .map_err(|error| read_cut_refusal(database, Some(through.position), &error))?);
@@ -733,6 +713,44 @@ impl ReadCall {
     }
 
 
+}
+
+fn feed_certificate_selection(
+    head: &rtdb_database::read_capture::CapturedHead, interests: &InterestIndex<ReadCall>,
+) -> Outcome<rtdb_history::certificate::Selection> {
+    use crate::protocol::interests::TableRead;
+    use rtdb_history::certificate::Selection;
+    use rtdb_value::cell::CellRange;
+
+    let mut selection = Selection::default();
+    for table in interests.tables() {
+        let table_ref = table.table_ref();
+        let Some(entry) = head.state().snapshot().table_entry(&table_ref) else {
+            return Err(Reason::IncompleteHistory(proto::Empty {}));
+        };
+        selection.tables.push(entry.oid);
+        let iids = head.row_iids(&table_ref);
+        if !iids.class().is_home() {
+            let windows = match interests.table_read(table) {
+                TableRead::Whole => vec![CellRange::ALL],
+                TableRead::Places(ranges) => rtdb_value::place::places_of_ranges(&ranges).map_or_else(
+                    || vec![CellRange::ALL],
+                    |names| names.into_iter().filter_map(|name| iids.place(&rtdb_value::id::EntityId::Binary(name)).cells()).collect(),
+                ),
+            };
+            selection.windows.extend(windows);
+        }
+    }
+    Ok(selection)
+}
+
+fn next_feed_boundary<'a>(
+    leaves: impl Iterator<Item = &'a rtdb_history::mark_fold::TrailLeaf>, after: u64, placed_from: u64,
+    selection: &rtdb_history::certificate::Selection,
+) -> Option<u64> {
+    leaves.filter(|leaf| leaf.version > after && leaf.version >= placed_from)
+        .find(|leaf| rtdb_history::certificate::affects_selection(leaf, &selection.windows))
+        .map(|leaf| leaf.version)
 }
 
 impl WriteCall {
@@ -1305,6 +1323,24 @@ mod tests {
     use rtdb_budget::memory::MemoryBudget;
 
     use super::*;
+
+    #[test]
+    fn feed_caps_only_at_a_trail_leaf_that_affects_the_selection() {
+        use rtdb_history::{certificate::Selection, mark_fold::{TrailKind, TrailLeaf}, merkle::TreeRoot};
+        use rtdb_value::cell::CellRange;
+
+        let leaf = TrailLeaf {
+            version: 6, kind: TrailKind::Tenancy { changed: CellRange { start: 5, end: Some(20) } },
+            placement: TreeRoot::empty(), tables: TreeRoot::empty(), owners: TreeRoot::empty(), tenancy: None,
+        };
+        let leaves = [leaf, TrailLeaf { version: 8, kind: TrailKind::Place, ..leaf }];
+        let boundary = |start, end| next_feed_boundary(leaves.iter(), 5, 1, &Selection {
+            tables: vec![1], windows: vec![CellRange { start, end: Some(end) }],
+        });
+        assert_eq!(boundary(20, 30), Some(8));
+        assert_eq!(boundary(19, 30), Some(6));
+        assert_eq!(next_feed_boundary(leaves.iter(), 5, 1, &Selection { tables: vec![2], windows: Vec::new() }), Some(8));
+    }
 
     #[test]
     fn external_tenure_scope_is_exact_and_successor_recovery_uses_the_stable_issuer() {

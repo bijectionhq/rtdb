@@ -26415,6 +26415,13 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements(shell, law, original, mutants,
                 occurrences=3 if law == "SJ2 the participant arms only after folding its durable share" else 1)
 
+    def test_r112_feed_boundary_filters_the_certified_selection(self):
+        self.check_rejected_replacements(
+            "cut-certificate", "R112 SF1 skips a leaf that misses the very selection certified by the page",
+            ".find(|leaf| rtdb_history::certificate::affects_selection(leaf, &selection.windows))",
+            (".find(|_| true)",),
+        )
+
     def test_r112_authenticated_stream_markers(self):
         for law, original, mutants in (
             ("SF1 exposes the authenticated boundary kind", "kind: e_v.kind",

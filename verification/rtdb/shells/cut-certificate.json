@@ -37,7 +37,8 @@
         "rust/crates/adapter-server/src/data/adapter.rs"
       ],
       "require": {
-        "a placed feed caps each page before the next trail leaf or serves that leaf on a single-version boundary page (R79 §3.3)": "let cap = boundary.map\\(\\|at\\| if request.after.checked_add\\(1\\) == Some\\(at\\) \\{ at \\} else \\{ at - 1 \\}\\);[\\s\\S]*?through: cap,[\\s\\S]*?ReadKind::FeedBoundary \\{ after: request.after \\}[\\s\\S]*?page.certificate = Some\\(rtdb_adapter_api::evidence::certificate::encode"
+        "a placed feed caps each page before the next trail leaf or serves that leaf on a single-version boundary page (R79 §3.3)": "let cap = boundary.map\\(\\|at\\| if request.after.checked_add\\(1\\) == Some\\(at\\) \\{ at \\} else \\{ at - 1 \\}\\);[\\s\\S]*?through: cap,[\\s\\S]*?ReadKind::FeedBoundary \\{ after: request.after \\}[\\s\\S]*?page.certificate = Some\\(rtdb_adapter_api::evidence::certificate::encode",
+        "R112 SF1 skips a leaf that misses the very selection certified by the page": "next_feed_boundary\\(state\\.trail\\(\\)\\.values\\(\\), request\\.after, state\\.placed_from\\(\\), selection\\)[\\s\\S]*?adapter_certificate\\(through\\.position, selection, &kind,[\\s\\S]*?\\.find\\(\\|leaf\\| rtdb_history::certificate::affects_selection\\(leaf, &selection\\.windows\\)\\)"
       }
     },
     {

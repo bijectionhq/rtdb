@@ -1523,6 +1523,7 @@ entity CertifiedOwnerPage {
 -- An outstanding grant caps the archive cut at that frame, and the next trail leaf caps an ordinary owner page below the boundary.
 -- A dedicated boundary page opens the new placement at its own version.
 -- OP2 opens Home and the selected stream passively, with no writer epoch.
+-- R112 live feed page caps use the same test for a selected trail leaf as the certificate verifier.
 -- A finished merge's durable Home root may serve the retained rows it carried.
 -- Retained puts and deletes are clipped to the certified cell window before projection, masking and pagination.
 -- An archive checks the current family closure again before returning the page.
