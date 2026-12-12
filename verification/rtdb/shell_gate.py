@@ -29223,6 +29223,18 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("reseat-lease-wait", law, original, (mutant,))
 
+    def test_r120_owner_lease_tenure_comes_from_the_installed_log(self):
+        for law, original, mutant in (
+            ("The lease epoch records both placement and the installed writer epoch",
+             "pub(crate) installed: WriterEpoch,", ""),
+            ("A new install replaces lease identity while preserving physical retention",
+             "if epoch > self.epoch {", "if epoch.placement > self.epoch.placement {"),
+            ("The seated writer seeds retention from the installed log",
+             "writer.reader().install_retention(trim_floor, port.log().installed_epoch()).await;",
+             "writer.reader().install_retention(trim_floor, None).await;"),
+        ):
+            self.check_rejected_replacements("owner-lease-install", law, original, (mutant,))
+
     def test_r120_lease_retake_is_a_continuation_during_grace(self):
         for law, original, mutant in (
             ("A new lease checks both the raised floor and the physical floor",
@@ -31402,7 +31414,7 @@ class ShellTests(unittest.TestCase):
              "storage.retained_floor(database).await?",
              ("Version(0)",)),
             ("a local pin checks the retained frontier under the trim lock (R107)",
-             "require_retained(at, *floor)?;",
+             "require_retained(at, floor.retained())?;",
              ("drop(floor);",)),
         ):
             self.check_rejected_replacements("lease-vs-trim-race", law, original, mutants)

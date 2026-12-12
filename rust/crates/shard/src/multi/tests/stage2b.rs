@@ -217,6 +217,8 @@ impl ShardDatabases for Losing {
 
 #[async_trait::async_trait]
 impl HomeLog for LosingSeat {
+    fn installed_epoch(&self) -> Option<WriterEpoch> { self.seat.installed_epoch() }
+
     fn next(&self) -> logkeeper_contract::Lsn { self.seat.next() }
 
     async fn register_owner(&self, registrar: Arc<dyn rtdb_log::seat::SegmentRegistrar>, shard: ShardId, epoch: u64) -> Result<()> {

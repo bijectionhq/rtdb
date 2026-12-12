@@ -688,7 +688,7 @@ impl SeatedTrim {
             tracing::debug!(code = %error.code, shard = writer.shard().0, "Home deferred the shard's trim");
             return;
         }
-        *trim_floor = (*trim_floor).max(root.frontier);
+        trim_floor.advance_retained(root.frontier);
         match self.databases.trim(self.database, &root, &head).await {
             Ok(()) => *self.trimmed.lock().unwrap_or_else(|error| error.into_inner()) = Some(root.through),
             Err(error) => tracing::warn!(code = %error.code, shard = writer.shard().0,
@@ -972,11 +972,11 @@ pub async fn start_seated(
     let recorded_seat = home_head.meta.shard_placement().seat_of(shard).map(str::to_owned);
     let port = Arc::new(OwnLogPort::over(shard, Arc::clone(&home), databases, seat.database, log).await?.at_seat(recorded_seat));
     let home_epoch = home.home_epoch().await?;
-    let (parts, gate) = factory.parts(shard, seat.epoch, home_epoch, durable, frontier, port as Arc<dyn ShardPort>)?;
+    let (parts, gate) = factory.parts(shard, seat.epoch, home_epoch, durable, frontier, Arc::clone(&port) as Arc<dyn ShardPort>)?;
     let mut writer = ShardWriter::new(parts)?.with_scope_dues(factory.scope_dues.clone());
     // A coordinator seated here captures a legal hold's family through this node's reader (§2.10-H.15.9).
     writer.capture_holds(Some(Arc::clone(&factory.hold_capture)));
-    *writer.reader().lock_trim().await = trim_floor;
+    writer.reader().install_retention(trim_floor, port.log().installed_epoch()).await;
     if base.is_some() {
         writer.adopt_base();
     }

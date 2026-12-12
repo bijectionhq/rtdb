@@ -176,6 +176,7 @@ impl RuntimeCore for WriterCore {
             globals_through: last,
             family: Arc::clone(&family),
         })?;
+        home_writer.reader().install_retention(Version(0), log.installed_epoch()).await;
         // From here home is the one appender of the log.
         self.start_sharded_reads();
         let factory = ShardFactory {

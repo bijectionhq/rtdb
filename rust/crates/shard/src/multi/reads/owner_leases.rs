@@ -2,7 +2,7 @@
 
 use std::{collections::BTreeMap, sync::Arc, time::{Duration, Instant}};
 
-use rtdb_value::{coord::Version, error::{Anomaly, Result}, timestamp::Timestamp};
+use rtdb_value::{coord::{Version, WriterEpoch}, error::{Anomaly, Result}, timestamp::Timestamp};
 use rtdb_writer::read_pins::{ReadPin, ReadPins};
 
 use crate::owner::reads::fresh::require_retained;
@@ -24,12 +24,20 @@ pub(crate) const RESEAT_TRIM_WAIT: Duration = Duration::from_nanos(
 /// The longest a lease lives from the call that took it, whatever renews it.
 pub const READ_LEASE_MAX: Duration = Duration::from_secs(600);
 
+/// Placement may stay fixed when the owner's Logkeeper seat is fenced and installed again.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct OwnerLeaseEpoch {
+    pub(crate) placement: u64,
+    pub(crate) installed: WriterEpoch,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct OwnerLeaseKey {
-    pub(crate) epoch: u64,
+    pub(crate) epoch: OwnerLeaseEpoch,
     pub(crate) id: u64,
 }
 
+#[derive(Debug)]
 struct Lease {
     _pin: ReadPin,
     until: Instant,
@@ -37,9 +45,9 @@ struct Lease {
 }
 
 /// One seat's renewable leases pin the same version and time floors its local readers use.
-#[allow(dead_code)] // Installed on the owner seat when the owner lease port is connected.
+#[derive(Debug)]
 pub(crate) struct OwnerReadLeases {
-    epoch: u64,
+    epoch: OwnerLeaseEpoch,
     next: u64,
     pins: Arc<ReadPins>,
     retained: Version,
@@ -49,17 +57,30 @@ pub(crate) struct OwnerReadLeases {
 
 #[allow(dead_code)]
 impl OwnerReadLeases {
-    pub(crate) fn new(epoch: u64, pins: Arc<ReadPins>, retained: Version) -> Self {
+    pub(crate) fn new(epoch: OwnerLeaseEpoch, pins: Arc<ReadPins>, retained: Version) -> Self {
         Self { epoch, next: 0, pins, retained, held: BTreeMap::new(), retention_after: None }
     }
 
     pub(crate) fn reseated(
-        epoch: u64, pins: Arc<ReadPins>, retained: Version, installed: Instant,
+        epoch: OwnerLeaseEpoch, pins: Arc<ReadPins>, retained: Version, installed: Instant,
     ) -> Self {
         Self {
             retention_after: Some(installed + RESEAT_TRIM_WAIT),
             ..Self::new(epoch, pins, retained)
         }
+    }
+
+    pub(crate) fn install(&mut self, epoch: OwnerLeaseEpoch, retained: Version, installed: Instant) {
+        self.advance_retained(retained);
+        if epoch > self.epoch {
+            *self = Self::reseated(epoch, Arc::clone(&self.pins), self.retained, installed);
+        }
+    }
+
+    pub(crate) fn retained(&self) -> Version { self.retained }
+
+    pub(crate) fn advance_retained(&mut self, frontier: Version) {
+        self.retained = self.retained.max(frontier);
     }
 
     /// The new seat serves reads immediately. Retention work waits for every predecessor lease to expire.
@@ -134,15 +155,19 @@ impl OwnerReadLeases {
 mod tests {
     use super::*;
 
+    fn epoch(placement: u64, installed: u64) -> OwnerLeaseEpoch {
+        OwnerLeaseEpoch { placement, installed: WriterEpoch(installed) }
+    }
+
     #[test]
     fn r87_reseated_read_leases_admit_reads_and_wait_for_ttl_rate_and_margin_before_trimming() {
         let pins = Arc::new(ReadPins::default());
         let installed = Instant::now();
-        let mut previous = OwnerReadLeases::new(1, Arc::clone(&pins), Version(4));
+        let mut previous = OwnerReadLeases::new(epoch(1, 1), Arc::clone(&pins), Version(4));
         let (old, _) = previous.take(Version(5), Timestamp(50), Version(0), installed).unwrap();
         drop(previous);
 
-        let mut current = OwnerReadLeases::reseated(2, pins, Version(4), installed);
+        let mut current = OwnerReadLeases::reseated(epoch(2, 1), pins, Version(4), installed);
         let (new, _) = current.take(Version(5), Timestamp(50), Version(0), installed).unwrap();
         assert_eq!(current.renew(old, installed).unwrap_err().code, rtdb_writer::errors::CUT_RETIRED);
         current.release(new);
@@ -158,7 +183,7 @@ mod tests {
     fn r87_owner_lease_pins_both_floors_and_orders_trim() {
         let pins = Arc::new(ReadPins::default());
         let now = Instant::now();
-        let mut leases = OwnerReadLeases::new(1, Arc::clone(&pins), Version(4));
+        let mut leases = OwnerReadLeases::new(epoch(1, 1), Arc::clone(&pins), Version(4));
         let (key, ttl) = leases.take(Version(5), Timestamp(50), Version(0), now).unwrap();
         assert_eq!(ttl, READ_LEASE_TTL);
         assert_eq!(pins.floor(), Some(Version(5)));
@@ -180,22 +205,22 @@ mod tests {
         let raised = Version(6);
         let cut = Version(5);
         let time = Timestamp(50);
-        let predecessor = OwnerReadLeases::new(1, Arc::clone(&pins), physical)
+        let predecessor = OwnerReadLeases::new(epoch(1, 1), Arc::clone(&pins), physical)
             .take(cut, time, physical, installed).unwrap().0;
-        let mut successor = OwnerReadLeases::reseated(2, Arc::clone(&pins), physical, installed);
+        let mut successor = OwnerReadLeases::reseated(epoch(2, 1), Arc::clone(&pins), physical, installed);
         let grace_ends = installed + RESEAT_TRIM_WAIT;
         let during_grace = grace_ends - Duration::from_nanos(1);
 
         assert_eq!(successor.take(cut, time, raised, during_grace).unwrap_err().code, rtdb_writer::errors::CUT_RETIRED);
         assert_eq!(successor.retake(Version(3), time, predecessor, during_grace).unwrap_err().code,
             rtdb_writer::errors::CUT_RETIRED);
-        for epoch in [2, 3] {
-            let other = OwnerLeaseKey { epoch, id: predecessor.id };
+        for placement in [2, 3] {
+            let other = OwnerLeaseKey { epoch: epoch(placement, 1), id: predecessor.id };
             assert_eq!(successor.retake(cut, time, other, during_grace).unwrap_err().code,
                 rtdb_writer::errors::CUT_RETIRED);
         }
         let (key, _) = successor.retake(cut, time, predecessor, during_grace).unwrap();
-        assert_eq!(key.epoch, 2);
+        assert_eq!(key.epoch, epoch(2, 1));
         assert_eq!(pins.floor(), Some(cut));
         assert_eq!(pins.floor_time(), Some(time));
         assert_eq!(successor.begin_trim(raised, grace_ends).unwrap_err().code, rtdb_writer::errors::INCOMPLETE);
@@ -205,11 +230,30 @@ mod tests {
     }
 
     #[test]
+    fn r120_owner_lease_distinguishes_installs_at_the_same_placement_epoch() {
+        let pins = Arc::new(ReadPins::default());
+        let installed = Instant::now();
+        let mut leases = OwnerReadLeases::new(epoch(1, 1), Arc::clone(&pins), Version(4));
+        let (old, _) = leases.take(Version(5), Timestamp(50), Version(4), installed).unwrap();
+        leases.install(epoch(1, 2), Version(4), installed);
+
+        assert_eq!(leases.renew(old, installed).unwrap_err().code, rtdb_writer::errors::CUT_RETIRED);
+        assert!(pins.floor().is_none());
+        let (continued, _) = leases.retake(Version(5), Timestamp(50), old, installed).unwrap();
+        assert_eq!(old.id, continued.id);
+        leases.release(old);
+        assert_eq!(pins.floor(), Some(Version(5)));
+        let after_grace = installed + RESEAT_TRIM_WAIT;
+        leases.install(epoch(1, 2), Version(4), after_grace);
+        assert!(leases.require_retention_ready(after_grace).is_ok());
+    }
+
+    #[test]
     fn r87_owner_lease_from_old_seat_cannot_renew_or_release_the_new_seats_pin() {
         let pins = Arc::new(ReadPins::default());
         let now = Instant::now();
-        let old_key = OwnerReadLeases::new(1, Arc::clone(&pins), Version(0)).take(Version(4), Timestamp(40), Version(0), now).unwrap().0;
-        let mut active = OwnerReadLeases::new(2, Arc::clone(&pins), Version(0));
+        let old_key = OwnerReadLeases::new(epoch(1, 1), Arc::clone(&pins), Version(0)).take(Version(4), Timestamp(40), Version(0), now).unwrap().0;
+        let mut active = OwnerReadLeases::new(epoch(2, 1), Arc::clone(&pins), Version(0));
         let (key, _) = active.take(Version(7), Timestamp(70), Version(0), now).unwrap();
         assert_eq!(old_key.id, key.id);
         active.release(old_key);

@@ -134,7 +134,7 @@ impl Sharded {
                 tracing::debug!(code = %error.code, shard = shard.0, "Home deferred the shard's trim");
                 continue;
             }
-            *trim_floor = (*trim_floor).max(root.frontier);
+            trim_floor.advance_retained(root.frontier);
             match databases.trim(database, &root, &home_head).await {
                 Ok(()) => { self.trimmed.insert(shard, root.through); }
                 Err(error) => tracing::warn!(code = %error.code, database = %database, shard = shard.0,

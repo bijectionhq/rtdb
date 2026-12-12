@@ -1450,6 +1450,8 @@ impl crate::HeldParts for MemoryShardDatabases {
 
 #[async_trait::async_trait]
 impl HomeLog for MemorySeat {
+    fn installed_epoch(&self) -> Option<WriterEpoch> { (self.seat != 0).then_some(WriterEpoch(self.seat)) }
+
     fn next(&self) -> Lsn { self.database.log.next() }
 
     /// A memory seat is one segment, named by its database and seat number, based where its first append lands; a fenced seat

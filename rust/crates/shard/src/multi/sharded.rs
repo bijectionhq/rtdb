@@ -274,7 +274,7 @@ impl Sharded {
         let durable = TransactState::new(head, Arc::clone(&self.memory));
         let parts = self.own_parts(shard, epoch, durable, frontier, &port)?;
         let mut writer = ShardWriter::new(parts)?.with_scope_dues(self.scope_dues.clone());
-        *writer.reader().lock_trim().await = trim_floor;
+        writer.reader().install_retention(trim_floor, port.log().installed_epoch()).await;
         let covers_own_log = listed.as_ref().is_some_and(|root| writer.note_listed_root(root, since));
         writer.replay_stream(&frames, globals, globals_through).await?;
         home.raise_time(writer.head().cut().system_time);
@@ -662,6 +662,7 @@ impl Sharded {
         let durable = TransactState::new(base, Arc::clone(&self.memory));
         let parts = self.own_parts(receiver, handoff.epoch, durable, frontier, &port)?;
         let mut writer = ShardWriter::new(parts)?.with_scope_dues(self.scope_dues.clone());
+        writer.reader().install_retention(Version(0), port.log().installed_epoch()).await;
         // The staged parts of the moved cells reach the receiver on the ground the writer supplied for this split (SHARD-v2 R57 §7).
         writer.supply_staging(self.staging.clone());
         // The giver hands over its tail read from the log its stream lives in: its own database's, or home's where home gives.
@@ -1255,7 +1256,10 @@ impl Sharded {
         if let Some(old) = old {
             let globals_through = old.globals_through();
             let parts = self.own_parts(shard, failed_over.epoch, old.end(), globals_through, &port)?;
-            let successor = ShardWriter::open(parts).await?.with_scope_dues(self.scope_dues.clone());
+            let mut successor = ShardWriter::new(parts)?.with_scope_dues(self.scope_dues.clone());
+            let retained = self.own.retained_floor(database).await?;
+            successor.reader().install_retention(retained, port.log().installed_epoch()).await;
+            successor.catch_up().await?;
             self.writers.insert(shard, successor);
         }
         self.own_ports.insert(shard, port);

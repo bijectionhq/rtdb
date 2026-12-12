@@ -142,6 +142,9 @@ pub trait HomeLog: Send + Sync {
     /// The log position the next append starts at.
     fn next(&self) -> Lsn;
 
+    /// The epoch of this particular installed Logkeeper seat.
+    fn installed_epoch(&self) -> Option<WriterEpoch> { None }
+
     /// Appends `frames` at consecutive log positions from [`Self::next`] as one group, and returns home's committed
     /// seal for it and the keepers' witness at it once the group is durable.
     async fn append(&self, frames: Vec<LoggedFrame>) -> Result<HomeAppended>;
@@ -473,6 +476,8 @@ impl SegmentHomeLog {
 
 #[async_trait::async_trait]
 impl HomeLog for SegmentHomeLog {
+    fn installed_epoch(&self) -> Option<WriterEpoch> { self.db_log.seat().map(|seat| seat.epoch) }
+
     fn gates_family_holds(&self) -> bool { self.hold_gate.is_some() }
 
     fn hold_gate(&self) -> Option<Arc<HoldGate>> { self.hold_gate.clone() }

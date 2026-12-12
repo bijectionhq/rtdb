@@ -13,7 +13,7 @@
 //!
 //! At N = 1 a read touches one shard, home, whose grants are the database writer's own reservations: nothing waits.
 
-use std::{collections::{BTreeMap, BTreeSet}, sync::{Arc, atomic::{AtomicU64, Ordering}}, time::Duration};
+use std::{collections::{BTreeMap, BTreeSet}, sync::{Arc, atomic::{AtomicU64, Ordering}}, time::{Duration, Instant}};
 
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_fold_persisted::{head::HeadState, history::ShardPlacement};
@@ -24,7 +24,7 @@ use tokio::sync::watch;
 use rtdb_fold_core::erasure::LineageErasures;
 use rtdb_typed::submit::global_changes::{Cursor, Page};
 
-use crate::ShardPort;
+use crate::{OwnerLeaseEpoch, OwnerReadLeases, ShardPort};
 
 #[path = "../../multi/reads/reader_lease.rs"]
 mod reader_lease;
@@ -92,7 +92,7 @@ pub struct ShardProgress {
     /// ([`ReadPin`]).
     pins: Arc<ReadPins>,
     /// Serialises local pin admission with a trim and remembers the lowest cut still eligible for a pin.
-    trim_floor: tokio::sync::Mutex<Version>,
+    trim_floor: tokio::sync::Mutex<OwnerReadLeases>,
     /// Whether the shard's writer runs on another node, or the progress is a follower's: its state is read through its database
     /// ([`crate::RemotePeers`]), and no trim or compaction of that database reads [`ShardProgress::pin`]. A cut over it holds its
     /// retention as a read lease at home instead ([`crate::ReadLease`], SHARD-v2 ix-interface 2).
@@ -101,17 +101,21 @@ pub struct ShardProgress {
 
 impl ShardProgress {
     pub fn new(applied: Version, epoch: u64) -> Arc<Self> {
-        Arc::new(Self {
-            progress: watch::channel(Progress { applied, ..Progress::default() }).0, published: watch::channel(None).0,
-            epoch: AtomicU64::new(epoch), pins: Arc::new(ReadPins::default()), trim_floor: Default::default(), remote: false,
-        })
+        Self::with_location(applied, epoch, false)
     }
 
     /// The progress of a shard whose writer runs elsewhere, as a coordinator or follower reads it ([`ShardProgress::is_remote`]).
     pub fn remote(applied: Version, epoch: u64) -> Arc<Self> {
+        Self::with_location(applied, epoch, true)
+    }
+
+    fn with_location(applied: Version, epoch: u64, remote: bool) -> Arc<Self> {
+        let pins = Arc::new(ReadPins::default());
+        let lease_epoch = OwnerLeaseEpoch { placement: epoch, installed: WriterEpoch(0) };
+        let trim_floor = tokio::sync::Mutex::new(OwnerReadLeases::new(lease_epoch, Arc::clone(&pins), Version(0)));
         Arc::new(Self {
             progress: watch::channel(Progress { applied, ..Progress::default() }).0, published: watch::channel(None).0,
-            epoch: AtomicU64::new(epoch), pins: Arc::new(ReadPins::default()), trim_floor: Default::default(), remote: true,
+            epoch: AtomicU64::new(epoch), pins, trim_floor, remote,
         })
     }
 
@@ -123,7 +127,7 @@ impl ShardProgress {
     /// below the pinned version's system time ([`ShardProgress::pinned_floor_time`]).
     pub async fn pin(self: &Arc<Self>, at: Version) -> Result<ReadPin> {
         let floor = self.trim_floor.lock().await;
-        require_retained(at, *floor)?;
+        require_retained(at, floor.retained())?;
         let time = self.published.borrow().as_ref().map(|applied| applied.head.meta.head())
             .filter(|cut| cut.basis.position() <= at.0).map_or(Timestamp::MIN, |cut| cut.system_time);
         Ok(self.pins.pin(at, time))
@@ -303,8 +307,19 @@ impl ShardReader {
     pub async fn pin(&self, at: Version) -> Result<ReadPin> { self.progress.pin(at).await }
 
     /// Holds local pin admission closed across the owner trim.
-    pub(crate) async fn lock_trim(&self) -> tokio::sync::MutexGuard<'_, Version> {
+    pub(crate) async fn lock_trim(&self) -> tokio::sync::MutexGuard<'_, OwnerReadLeases> {
         self.progress.trim_floor.lock().await
+    }
+
+    pub(crate) async fn install_retention(&self, retained: Version, installed: Option<WriterEpoch>) {
+        let mut retention = self.lock_trim().await;
+        match installed {
+            Some(installed) => {
+                let epoch = OwnerLeaseEpoch { placement: self.epoch(), installed };
+                retention.install(epoch, retained, Instant::now());
+            }
+            None => retention.advance_retained(retained),
+        }
     }
 
     /// Whether this reader reads a shard that runs on another node, or a follower of it ([`ShardProgress::is_remote`]).
