@@ -32,6 +32,11 @@
       "name": "tlc-owner-page-handoff-past-terminal",
       "config": "verification/tla/OwnerPageHandoffPastTerminal.cfg",
       "violation": "TimeHasAuthenticatedSource"
+    },
+    {
+      "name": "tlc-owner-page-handoff-wrong-open",
+      "config": "verification/tla/OwnerPageHandoffWrongOpen.cfg",
+      "violation": "OpenNamesOneOwner"
     }
   ]
 }

@@ -4188,3 +4188,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
   Tagged units outside that set and units in a never-placed candidate still consult the Home marker.
 - maps-to: NOTE-rev3 B.1 and B.8, UB2″, UB12, and `spec/erasure.allium`.
 - mutation-controls: omit passing the selected verdicts, infer liveness for every unit, or reuse the verdict to skip the marker in a never-placed database.
+
+## R87 C.1 archive scope admission (OP1)
+
+- status: todo
+- files: `rust/crates/shard/src/multi/reads/certificate.rs`, `verification/tla/OwnerPageHandoff.tla`
+- obligation: An archive scope tiles to one owner at its cursor and its optional hint names that owner before either ordinary or boundary evidence can be served.
+- maps-to: R87 C.1 P1 OP1 and C.11 D1, `owner-page-handoff`, `spec/shard.allium`.
+- mutation-controls: bypass admission on the boundary path, admit a straddling range, or ignore a stale owner hint.
+- shell classifications: MOVED — none. LOST — none.

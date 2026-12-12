@@ -8,7 +8,7 @@ use rtdb_history::{
     certificate::{self, Certificate, ClientState, HomeProof, OwnerEvidence, OwnerProof, PlacementProof, ProvenRow, ReadKind, RowAtU,
         SealedOwner, SegmentProof, Selection, TableClass, TenancyProof, TenureProof, TrailProof},
     frame_header::FrameStream,
-    mark_fold::{FoldLeaf, OwnerRow, TableLeaf, TenancyLeaf},
+    mark_fold::{FoldLeaf, OwnerRow, PlacementLeaf, TableLeaf, TenancyLeaf},
     merkle::{RangeProof, TreeRoot},
 };
 use rtdb_value::{cell::CellRange, coord::Version, error::{Anomaly, Result}};
@@ -247,20 +247,14 @@ impl crate::LogShardDatabases {
         let top = Version(judge.fold.w);
         let before = state.trail().range(..judge.fold.trail.size()).find_map(|(_, leaf)| (leaf.version > after.0).then_some(leaf.version));
         let (limit, boundary) = owner_page_end(after, through.min(top), before).ok_or_else(missing)?;
+        let (opening, _) = trail_at(state, judge, after.0, None).ok_or_else(missing)?;
+        if !opening.tables.iter().any(|table| table.oid == *oid) { return Err(missing()); }
+        let owner = archive_scope_owner(&opening.placement, window, owner_hint)?;
         let incarnation = judge.fold.incarnation.marker_lsn;
         if boundary {
             let kind = ReadKind::FeedBoundary { after: after.0 };
-            let proof = build(self, database, placement, Some(home.catalog()), limit, selection, &kind, incarnation).await?;
+            let proof = build(self, database, placement, Some(home), limit, selection, &kind, incarnation).await?;
             return Ok(ArchiveOwnerCut::Boundary(proof));
-        }
-        let (opening, _) = trail_at(state, judge, after.0, None).ok_or_else(missing)?;
-        if !opening.tables.iter().any(|table| table.oid == *oid) { return Err(missing()); }
-        let mut owners = opening.placement.iter().filter(|leaf| {
-            (CellRange { start: leaf.start, end: leaf.end }).intersect(window).is_some()
-        }).map(|leaf| ShardId(leaf.shard));
-        let owner = owners.next().ok_or_else(missing)?;
-        if owners.any(|other| other != owner) || owner_hint.is_some_and(|hint| hint != owner) {
-            return Err(crate::stale("The archive scope does not have the requested owner"));
         }
         let at_v = row(&opening.owners, owner.0).ok_or_else(missing)?;
         let at_j = row(&judge.owners, owner.0).ok_or_else(missing)?;
@@ -271,7 +265,7 @@ impl crate::LogShardDatabases {
         let cut = if idle { limit } else { limit.min(sealed) };
         if cut <= after { return Err(missing()); }
         let no_time = ReadKind::OwnerPage { after: after.0, owner: owner.0, witness: None };
-        let proof = build(self, database, placement, Some(home.catalog()), cut, selection, &no_time, incarnation).await?;
+        let proof = build(self, database, placement, Some(home), cut, selection, &no_time, incarnation).await?;
         let witness = if cut == top && idle && proof.judge.frame.opening.header.system_time().is_some() {
             Some(certificate::TimeWitness::Judge)
         } else {
@@ -287,6 +281,18 @@ impl crate::LogShardDatabases {
         let owner = verified.owner_page.ok_or_else(missing)?;
         Ok(ArchiveOwnerCut::Page { certificate: proof, owner, witness })
     }
+}
+
+fn archive_scope_owner(placement: &[PlacementLeaf], window: &CellRange, hint: Option<ShardId>) -> Result<ShardId> {
+    let moved = || Anomaly::from_code(crate::errors::SHARD_MOVED, "The archive scope does not have one matching owner");
+    let mut owners = placement.iter().filter(|leaf| {
+        (CellRange { start: leaf.start, end: leaf.end }).overlaps(window)
+    }).map(|leaf| ShardId(leaf.shard));
+    let owner = owners.next().ok_or_else(moved)?;
+    if owners.any(|other| other != owner) || hint.is_some_and(|hint| hint != owner) {
+        return Err(moved());
+    }
+    Ok(owner)
 }
 
 fn owner_page_end(after: Version, limit: Version, next_leaf: Option<u64>) -> Option<(Version, bool)> {
@@ -307,6 +313,19 @@ fn archive_owner_cut_stops_before_a_handoff_and_opens_the_boundary_on_the_next_p
     assert_eq!(page(60, 65, None), Some((Version(65), false)));
     assert_eq!(page(55, 58, Some(60)), Some((Version(58), false)));
     assert_eq!(page(60, 60, None), None);
+}
+
+#[cfg(test)]
+#[test]
+fn archive_scope_refuses_straddling_or_stale_owner_hints() {
+    let placement = [
+        PlacementLeaf { start: 0, end: Some(50), shard: 1 },
+        PlacementLeaf { start: 50, end: None, shard: 2 },
+    ];
+    let giver = CellRange { start: 25, end: Some(50) };
+    assert_eq!(archive_scope_owner(&placement, &giver, Some(ShardId(1))).unwrap(), ShardId(1));
+    assert_eq!(archive_scope_owner(&placement, &giver, Some(ShardId(2))).unwrap_err().code, crate::errors::SHARD_MOVED);
+    assert_eq!(archive_scope_owner(&placement, &CellRange::ALL, None).unwrap_err().code, crate::errors::SHARD_MOVED);
 }
 
 /// Builds and verifies the certificate against the exact selection the caller used.

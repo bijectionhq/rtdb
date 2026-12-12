@@ -1,7 +1,7 @@
 ------------------------------ MODULE OwnerPageHandoff ------------------------------
 EXTENDS Integers
 
-CONSTANTS AllowBoundaryAsOwnerPage, AllowForeignTime, AllowOwedMark, DefaultUntimed, AllowPastTerminal
+CONSTANTS AllowBoundaryAsOwnerPage, AllowForeignTime, AllowOwedMark, DefaultUntimed, AllowPastTerminal, AllowWrongOpen
 Giver == 1
 Receiver == 2
 Handoff == 3
@@ -9,9 +9,9 @@ NoTime == -1
 Terminal == Handoff - 2
 
 VARIABLES through, pageOwner, witness, frameOwner, frameAt, frameTime,
-          judgeTop, ownerSealed, ownerGrant, fenced, retired, accepted, time
+          judgeTop, ownerSealed, ownerGrant, fenced, retired, hint, straddles, accepted, time
 vars == <<through, pageOwner, witness, frameOwner, frameAt, frameTime,
-          judgeTop, ownerSealed, ownerGrant, fenced, retired, accepted, time>>
+          judgeTop, ownerSealed, ownerGrant, fenced, retired, hint, straddles, accepted, time>>
 
 Init ==
     /\ through \in {Handoff - 1, Handoff}
@@ -25,12 +25,15 @@ Init ==
     /\ ownerGrant \in 1..judgeTop
     /\ fenced \in BOOLEAN
     /\ retired \in BOOLEAN
+    /\ hint \in {0, Giver, Receiver}
+    /\ straddles \in BOOLEAN
     /\ accepted = FALSE
     /\ time = NoTime
 
 Verify ==
     /\ ~accepted
     /\ pageOwner = Giver
+    /\ (((hint = 0 \/ hint = pageOwner) /\ ~straddles) \/ AllowWrongOpen)
     /\ through <= judgeTop
     /\ through < Handoff \/ AllowBoundaryAsOwnerPage
     /\ (fenced \/ ownerSealed >= (IF ownerGrant <= through THEN ownerGrant ELSE through))
@@ -44,10 +47,11 @@ Verify ==
                                 /\ ownerSealed >= ownerGrant \/ AllowOwedMark
                                 /\ time' = 2
     /\ accepted' = TRUE
-    /\ UNCHANGED <<through, pageOwner, witness, frameOwner, frameAt, frameTime, judgeTop, ownerSealed, ownerGrant, fenced, retired>>
+    /\ UNCHANGED <<through, pageOwner, witness, frameOwner, frameAt, frameTime, judgeTop, ownerSealed, ownerGrant, fenced, retired, hint, straddles>>
 
 Spec == Init /\ [][Verify]_vars
 GiverPagePrecedesBoundary == accepted => through < Handoff
+OpenNamesOneOwner == accepted => (hint = 0 \/ hint = pageOwner) /\ ~straddles
 TimeHasAuthenticatedSource == accepted =>
     CASE witness = "none" -> time = NoTime
       [] witness = "frame" -> /\ frameOwner = pageOwner /\ frameAt <= through
