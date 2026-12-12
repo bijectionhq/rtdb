@@ -508,13 +508,20 @@ impl CollectionVectors {
     }
 
     async fn percentiles(self, groups: usize, kind: PercentileKind, fraction: f64, descending: bool, input_type: LogicalType,
-        _output: &rtdb_plan::Field, execution: &impl AggregateWork) -> Result<(Column, Arc<rtdb_budget::memory::MemoryReservation>)> {
+        output: &rtdb_plan::Field, execution: &impl AggregateWork) -> Result<(Column, Arc<rtdb_budget::memory::MemoryReservation>)> {
         let context = execution;
         let memory = context.memory();
-        let bytes = groups.checked_mul(2 * std::mem::size_of::<Value>()).and_then(|bytes| bytes.checked_add(512))
+        let continuous = kind == PercentileKind::Continuous;
+        let borrow_winners = !continuous && match rtdb_columnar::plain_scalar(&output.data_type) {
+            None | Some(ScalarType::Keyword | ScalarType::Uri | ScalarType::Utf8 | ScalarType::Binary) => true,
+            _ => false,
+        };
+        let item_bytes = if borrow_winners { std::mem::size_of::<Option<(usize, usize)>>() } else { std::mem::size_of::<Value>() };
+        let bytes = groups.checked_mul(item_bytes).and_then(|bytes| bytes.checked_add(512))
             .ok_or_else(|| invalid(crate::errors::AGGREGATE_SIZE, "Percentile results exceed addressable memory"))?;
         let mut reservation = memory.reserve(bytes)?;
-        let mut values = Vec::with_capacity(groups);
+        let mut values = Vec::with_capacity(if borrow_winners { 0 } else { groups });
+        let mut winners = Vec::with_capacity(if borrow_winners { groups } else { 0 });
         let batches = Arc::new(self.batches);
         let mut positions = self.groups.into_iter();
         let read = |(batch, row): (usize, usize)| Rows { batch: &batches[batch], projected: self.projected, memory }.value(row, Some(0));
@@ -527,7 +534,7 @@ impl CollectionVectors {
             context.check_cancelled_at(group)?;
             let rows = positions.next().unwrap_or_default();
             if rows.is_empty() {
-                values.push(Value::Null);
+                if borrow_winners { winners.push(None); } else { values.push(Value::Null); }
                 continue;
             }
             let (low, high, weight) = percentile_ranks(kind, fraction, rows.len() as i32)?;
@@ -552,7 +559,7 @@ impl CollectionVectors {
                 })?;
                 (rows[indices.values[low as usize]], rows[indices.values[high as usize]])
             };
-            if kind == PercentileKind::Continuous {
+            if continuous {
                 let lower = read_number(lower)?;
                 let value = if low == high {
                     lower
@@ -563,17 +570,28 @@ impl CollectionVectors {
                 values.push(Value::F64(value));
                 continue;
             }
-            let scope = execution.scope()?;
-            let lower = read(lower)?;
-            let value = lower.as_ref();
-            scope.reserve(value.retained_bytes()?.checked_mul(2).ok_or_else(|| invalid(crate::errors::AGGREGATE_SIZE, "Percentile output overflow"))?)?;
-            let value = execution.evaluate_constant(&scope, &rtdb_plan::Expr::Literal(value.clone())).await?;
-            let lease = Arc::get_mut(&mut reservation).expect("The percentile aggregate owns its result reservation");
-            lease.grow_to(lease.bytes().checked_add(value.retained_bytes()?).ok_or_else(|| invalid(crate::errors::AGGREGATE_SIZE, "Percentile output overflow"))?)?;
-            values.push(value);
+            let (batch, row) = lower;
+            if let Some(Some((array, field, _, row))) = batches[batch].columns[0].arrow_cell(row) {
+                rtdb_columnar::ArrowCell { array, field, row }.physical()?.validate_decimal_precision()?;
+            }
+            if borrow_winners {
+                winners.push(Some(lower));
+            } else {
+                let selected = read(lower)?;
+                let value = selected.as_ref();
+                let lease = Arc::get_mut(&mut reservation).expect("The percentile owns its result reservation");
+                lease.grow_to(lease.bytes().checked_add(value.retained_bytes()?)
+                    .ok_or_else(|| invalid(crate::errors::AGGREGATE_SIZE, "Percentile output overflow"))?)?;
+                values.push(value.clone());
+            }
         }
+        let result = if borrow_winners {
+            rtdb_columnar::gather_nullable_column(|batch| &batches[batch], &winners, 0, memory)
+        } else {
+            rtdb_columnar::pack_evaluated_column(&values, memory)
+        };
         drop(reservation);
-        rtdb_columnar::pack_evaluated_column(&values, memory)
+        result
     }
 
     async fn spilled_ranks<W: AggregateWork>(input: PercentileInput<W>, low: u64, high: u64,
