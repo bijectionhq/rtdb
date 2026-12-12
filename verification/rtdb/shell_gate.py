@@ -6197,7 +6197,16 @@ class ShellTests(unittest.TestCase):
 
     def test_a_witnessed_write_is_assigned_after_its_speculative_predecessor_at_its_next_position(self):
         shell = "witnessed-assignment"
-        group = '                    grant.frame().with_witnessed_lower(witnessed.lower()).with_commit_ts(commit_ts),\n                    now,\n                    rtdb_tx::decide::WriteContext::new(features, claims, None).with_visibility(visibility.as_ref())\n                        .with_answer_replays(&answer_replays),'
+        one = (
+            "            grant.frame().with_witnessed_lower(witnessed.lower()).with_commit_ts(commit_ts), now,\n"
+            "            write_ctx.with_counter_epoch(writer_epoch.epoch));"
+        )
+        group = (
+            "                    grant.frame().with_witnessed_lower(witnessed.lower()).with_commit_ts(commit_ts),\n"
+            "                    now,\n"
+            "                    rtdb_tx::decide::WriteContext::new(features, claims, None).with_visibility(visibility.as_ref())\n"
+            "                        .with_answer_replays(&answer_replays).with_counter_epoch(writer_epoch.epoch),"
+        )
         for law, original, replacement in (
             ("a witnessed time is the verified automatic assignment over the witnessed upper bound and the predecessor",
              "assign(None, predecessor,", "assign(None, None,"),
@@ -6214,12 +6223,15 @@ class ShellTests(unittest.TestCase):
             ("every seated write is witnessed by the keepers",
              "writer.keeper_time.bounded().await.map(Some)", "Ok(None)"),
             ("a single witnessed write decides at its witnessed grant's frame",
-             "grant.frame().with_witnessed_lower(witnessed.lower()).with_commit_ts(commit_ts), now, write_ctx)",
-             "Frame::at(grant.version).with_witnessed_lower(witnessed.lower()).with_commit_ts(commit_ts), now, write_ctx)"),
+             one, one.replace("grant.frame()", "Frame::at(grant.version)")),
+            ("a single witnessed write decides at its witnessed grant's frame",
+             one, one.replace(".with_witnessed_lower(witnessed.lower())", "")),
             ("a grouped witnessed write decides at its witnessed grant's frame",
              group, group.replace("grant.frame()", "Frame::at(grant.version)")),
             ("a grouped witnessed write decides at its witnessed grant's frame",
              group, group.replace(".with_commit_ts(commit_ts)", "")),
+            ("a grouped witnessed write decides at its witnessed grant's frame",
+             group, group.replace(".with_witnessed_lower(witnessed.lower())", "")),
             ("a grouped witnessed write decides at its witnessed grant's frame",
              "let kernel = Request::Write(Box::new(self.database.with_local_fence_gate(admitted, head)?));",
              "let kernel = Request::Write(Box::new(request.clone()));"),
