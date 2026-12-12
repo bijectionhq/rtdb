@@ -14,7 +14,7 @@ async fn scalar_aliases_bind_null_parameters_without_losing_nonnull_result_types
     let context = QueryContext::new(catalog,MemoryBudget::new(1 << 25),Timestamp(0),"UTC",QueryOptions::default(),&CancellationToken::new()).unwrap();
     let input = Arc::new(Relation::new(Schema::default(),RelationNode::Values { rows: vec![vec![]] }).unwrap());
     let mut expressions = Vec::new();
-    for (index,name) in ["is_true","is_false","distinct_from","_meta_double","compare_nulls_first","compare_nulls_last","compare"].into_iter().enumerate() {
+    for (index,name) in ["true?","false?","distinct_from","_meta_double","compare_nulls_first","compare_nulls_last","compare"].into_iter().enumerate() {
         let mut args = vec![Expr::Parameter { index: 0,data_type: L::Scalar(S::I64) }];
         if name == "distinct_from" || name.starts_with("compare") { args.push(Expr::Literal(V::I64(1))); }
         let expr = Expr::call_named(name, args).unwrap();
