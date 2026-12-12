@@ -556,7 +556,7 @@ fn exact_generation_purge_reaches_held_images_in_a_fork_without_removing_a_succe
     assert_eq!(held_count(&child), Answer::Count(1));
     child.purge(Timestamp(6)).unwrap();
     let held = &child.state.tables[&legal_hold_definition().table];
-    let remaining: Vec<_> = held.rows.values().flatten().filter_map(|event| event.row.as_ref()).collect();
+    let remaining: Vec<_> = held.rows.values().flatten().filter_map(Event::row).collect();
     assert_eq!(remaining.len(), 1);
     assert!(remaining[0].units.contains(&next.to_unit()));
 }
@@ -605,7 +605,7 @@ fn a_held_erase_captures_distinct_fork_versions_and_a_dropped_tables_retained_ve
     let before_drop = left.head;
     let images = [&issuer, &left, &right].into_iter().zip([issuer.head, before_drop, right.head])
         .flat_map(|(db, at)| db.history[&at].state.tables[&table()].rows.values().flatten())
-        .filter_map(|event| event.row.as_ref())
+        .filter_map(Event::row)
         .map(|row| Value::Binary(rtdb_typed::erase::held_image(row)))
         .collect::<BTreeSet<_>>();
     assert_eq!(images.len(), 4);
@@ -792,7 +792,7 @@ fn a_held_copy_survives_the_subject_erase_that_creates_it_and_disappears_on_hold
     assert_eq!(held_count(&db), Answer::Count(0));
     assert_eq!(held_count(&child), Answer::Count(0));
     child.purge(Timestamp(6)).unwrap();
-    assert!(child.state.tables[&legal_hold_definition().table].rows.values().flatten().all(|event| event.row.is_none()));
+    assert!(child.state.tables[&legal_hold_definition().table].rows.values().flatten().all(|event| event.row().is_none()));
 }
 
 #[test]
@@ -2548,6 +2548,69 @@ fn memory_changes_deliver_before_and_after_rows_in_commit_order() {
 }
 
 #[test]
+fn memory_delete_before_images_use_the_same_receipt_after_family_mask_and_purge() {
+    use rtdb_typed::changes::lanes::LanePartition;
+    use rtdb_value::{cell::KeyHashRange, labels::LabelScope};
+
+    let mut root = MemoryDatabase::create([1; 16], [9; 32]);
+    let Mutation::Define(def) = definition() else { panic!("a table definition") };
+    apply(&mut root, 1, vec![Mutation::DefineGoverned { def, visibility: Visibility { column: rtdb_typed::model::PLACE.into() } }]);
+    apply(&mut root, 2, vec![put(1, "older", b"unit/keep")]);
+    apply(&mut root, 3, vec![put(1, "last", b"unit/erase")]);
+    let mut db = root.fork([2; 16], 3, [8; 32], None).unwrap();
+    apply(&mut db, 4, vec![Mutation::Delete { table: table(), place: b"one".to_vec(), id: vec![1] }]);
+
+    let coordinate = db.row_iids.row_coordinate(&table().table_ref(), &rtdb_value::place::row_key(b"one", &[1]));
+    let range = KeyHashRange::new(coordinate, u64::from(coordinate) + 1).unwrap();
+    let keyed = KeyedSelection::row_id(table(), b"one".to_vec(), range, false).unwrap();
+    let start = ChangeCursor::Commit(Version(3));
+    let lanes = LanePartition::new(range, start, Version(3));
+    let ordinary = Selection { table: table(), places: BTreeSet::from([b"one".to_vec()]), families: BTreeSet::new(), filter: None, ids_only: false };
+    let scoped = ReaderScope::scoped(LabelScope { read: BTreeSet::from([b"one".to_vec()]), ..LabelScope::default() });
+    let read = |db: &MemoryDatabase, scope: &ReaderScope| {
+        let limits = ChangeLimits::default();
+        let through = Some(4);
+        let plain = db.changes(start, through, limits, &ordinary, scope).unwrap();
+        let point = db.keyed_changes(start, through, limits, &keyed, scope).unwrap();
+        let lane = db.keyed_lane_changes(lanes.lane(coordinate).unwrap(), through, limits, &keyed, scope).unwrap();
+        let groups = |page| match page {
+            Changes::Page { cursor, groups, .. } => {
+                assert_eq!(cursor, ChangeCursor::Commit(Version(4)));
+                groups
+            }
+            Changes::Restored { .. } => panic!("a retained feed page"),
+        };
+        let groups = [groups(plain), groups(point), groups(lane)];
+        assert_eq!(groups[0], groups[1]);
+        assert_eq!(groups[0], groups[2]);
+        groups.into_iter().next().unwrap()
+    };
+    let visible = read(&db, &scoped);
+    let [deleted] = visible[0].events.as_slice() else { panic!("the delete") };
+    assert_eq!(deleted.change.action, ChangeAction::Delete);
+    assert_eq!(deleted.change.before.len(), 1);
+    assert_eq!(deleted.change.before[0].columns["body"], Value::Utf8("last".into()));
+    assert!(deleted.change.before[0].units.is_empty());
+
+    apply(&mut root, 5, vec![Mutation::Erase(EraseUnits {
+        units: BTreeSet::from([b"unit/erase".to_vec()]), permit: [9; 32], hold: None,
+    })]);
+    assert!(read(&db, &scoped).is_empty());
+    let masked = read(&db, &ReaderScope::Unrestricted);
+    let [erased] = masked[0].events.as_slice() else { panic!("the address") };
+    assert_eq!(erased.receipt, deleted.receipt);
+    assert_eq!(erased.change.action, ChangeAction::ErasedAddress);
+    assert!(erased.change.place.is_empty() && erased.change.id.is_empty() && erased.change.before.is_empty());
+
+    db.purge(Timestamp(6)).unwrap();
+    assert_eq!(read(&db, &ReaderScope::Unrestricted), masked);
+    let storage = &db.state.tables[&table()];
+    let history = &storage.rows[&rtdb_value::place::row_key(b"one", &[1])];
+    assert!(matches!(history[1].operation, EventOperation::Erased));
+    assert!(storage.feed_before(&history[..2], ValidTime::ALWAYS, true, &BTreeSet::new()).is_none());
+}
+
+#[test]
 fn keyed_changes_keep_original_receipts_and_page_only_matching_ids() {
     use rtdb_value::cell::KeyHashRange;
 
@@ -2992,7 +3055,7 @@ fn memory_purge_waits_for_each_fork_and_removes_retained_change_images() {
     assert_eq!(erased, erased_at);
     assert_eq!(observed, Timestamp(5));
     assert_eq!(evidence.databases, [DatabaseId(root.id), DatabaseId(fork.id)]);
-    assert!(fork.history.values().flat_map(|entry| entry.state.events()).all(|event| event.row.is_none()));
+    assert!(fork.history.values().flat_map(|entry| entry.state.events()).all(|event| event.row().is_none()));
 }
 
 #[test]
@@ -3874,7 +3937,7 @@ fn inherited_grouped_carries_use_the_ancestor_clock_and_survive_purge() {
     member.purge(Timestamp(14)).unwrap();
     assert_eq!(totals(&member, None), expected);
     assert_eq!(totals(&member, Some(captured)), expected);
-    assert!(member.state.events().filter(|event| event.row.is_some()).all(|event| !event.erased(&[UnitDigest::of(b"unit/unit")].into())));
+    assert!(member.state.events().filter(|event| event.row().is_some()).all(|event| !event.erased(&[UnitDigest::of(b"unit/unit")].into())));
     let descendant = member.fork([4; 16], member.head, [6; 32], None).unwrap();
     assert_eq!(totals(&descendant, None), expected);
     member.purge(Timestamp(15)).unwrap();

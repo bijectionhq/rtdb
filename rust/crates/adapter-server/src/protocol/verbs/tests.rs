@@ -3463,7 +3463,17 @@ fn a_sealed_changes_reply_carries_an_exact_seal_of_its_cut_and_relays_a_refusal(
         certificate: None, frame: None, frame_sealed: None, placement_boundary: false, owner_complete_through: None,
         after: 1,
         through: Some(cut(3)),
-        groups: Vec::new(),
+        groups: vec![proto::RowChangeGroup {
+            at: 3,
+            rows: Vec::new(),
+            events: vec![proto::RowEvent {
+                interest: 9,
+                table: Some(table.clone()),
+                event: Some(proto::row_event::Event::ErasedAddress(proto::Empty {})),
+                writer_receipt: Some(proto::ChangeWriterReceipt { commit: Some(cut(3)), event_key: vec![6; 32].into() }),
+                ..Default::default()
+            }],
+        }],
         sealed,
         after_event: None, through_event: None,
         range_completeness: Vec::new(),
@@ -3482,6 +3492,11 @@ fn a_sealed_changes_reply_carries_an_exact_seal_of_its_cut_and_relays_a_refusal(
     };
     assert_eq!(returned.through, Some(cut(3)));
     assert_eq!(returned.sealed.as_ref().unwrap().kind(), proto::SealKind::Exact);
+    assert_eq!(returned.groups, page(None).groups);
+
+    let mut invalid_address = returned;
+    invalid_address.groups[0].events[0].before.push(0);
+    assert!(directory::sealed_change_page(&invalid_address, range, &interests()).is_err());
 
     let zero_request = SealedChangeRange { after: 0, through: Some(0), ..range };
     let zero_page = proto::RowChangePage {

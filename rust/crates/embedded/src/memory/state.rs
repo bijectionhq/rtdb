@@ -135,7 +135,7 @@ impl State {
                         let changed = changes.entry(table.clone()).or_default();
                         changed.wholesale = Some(Version(at));
                         changed.images.extend(events.iter().filter(|event| versions.contains(&version_at(event.version)))
-                            .filter_map(|event| event.row.clone()).map(|row| (Version(at), row)));
+                            .filter_map(|event| event.row().cloned()).map(|row| (Version(at), row)));
                         if let Some((place, id)) = rtdb_value::place::split_key(key) {
                             feed.push(StoredChange { visibility: table_state.visibility.clone(), change: RowChange {
                                 table: table.clone(), place: place.to_vec(), id: id.to_vec(), before: Vec::new(), action: ChangeAction::Erased,
@@ -221,13 +221,15 @@ impl State {
         }
         changed.images.extend(row.iter().cloned().map(|row| (Version(at), row)));
         let (place, id) = rtdb_value::place::split_key(&key).expect("a judged key names its place and id");
-        let before = storage.rows.get(&key).map(|events|
-            storage.images(events, valid, |event| event.erased(erased)).into_iter().map(|(row, _)| row).collect()
-        ).unwrap_or_default();
+        let history = storage.rows.get(&key).map_or(&[][..], Vec::as_slice);
+        let (before, action) = match storage.feed_before(history, valid, row.is_none(), erased) {
+            Some(before) => (before, row.as_ref().map_or(ChangeAction::Delete, |row| ChangeAction::Put(row.clone()))),
+            None => (Vec::new(), ChangeAction::ErasedAddress),
+        };
         feed.push(StoredChange { visibility: storage.visibility.clone(), change: RowChange {
-            table: table.clone(), place: place.to_vec(), id: id.to_vec(), before,
-            action: row.as_ref().map_or(ChangeAction::Delete, |row| ChangeAction::Put(row.clone())),
+            table: table.clone(), place: place.to_vec(), id: id.to_vec(), before, action,
         } });
-        storage.append(key, Event { version, at, owner: database, valid, row }, erased, (at, time), delta);
+        let operation = row.map_or(EventOperation::Delete, EventOperation::Put);
+        storage.append(key, Event { version, at, owner: database, valid, operation }, erased, (at, time), delta);
     }
 }

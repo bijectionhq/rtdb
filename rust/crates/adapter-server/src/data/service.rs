@@ -1562,6 +1562,13 @@ mod tests {
         assert_eq!(decoded.home_unit_prefix, Some(HOME_UNIT_PREFIX));
     }
 
+    #[test]
+    fn capabilities_publish_delete_before_images() {
+        let reply = verbs::capabilities();
+        let decoded = proto::Capabilities::decode(reply.encode_to_vec().as_slice()).unwrap();
+        assert!(decoded.features.iter().any(|name| name == "typed.delete-before-image"));
+    }
+
     fn erase() -> SubmitRequest {
         SubmitRequest {
             database_id: to_wire(rtdb_value::coord::DatabaseId([9; 16])),

@@ -23,7 +23,7 @@ use rtdb_value::{
 use sha2::{Digest as _, Sha256};
 
 use rtdb_typed::{
-    changes::{CHANGE_WINDOW, ChangeAction, ChangeCursor, ChangeGroup, ChangeLimits, ChangeReceipt, Changes, FeedWindow, KeyedSelection, ReceiptedChange, RowChange, feed_window, group_limit, lanes::Lane, prior_images, range_completeness, retain_latest_rows},
+    changes::{CHANGE_WINDOW, ChangeAction, ChangeCursor, ChangeGroup, ChangeLimits, ChangeReceipt, Changes, FeedWindow, KeyedSelection, PriorImage, ReceiptedChange, RowChange, change_before_images, feed_window, group_limit, lanes::Lane, prior_images, range_completeness, retain_latest_rows},
     index_projection::{Image, index_targets, maintained_keys},
     erase::ErasedUnits,
     filter::{Predicate, ValidSelect, WitnessSelection},
@@ -256,7 +256,14 @@ struct Event {
     at: u64,
     owner: [u8; 16],
     valid: ValidTime,
-    row: Option<Row>,
+    operation: EventOperation,
+}
+
+#[derive(Clone)]
+enum EventOperation {
+    Put(Row),
+    Delete,
+    Erased,
 }
 
 fn erasure_fingerprint(erased: &BTreeSet<UnitDigest>) -> Digest {
@@ -737,7 +744,7 @@ impl MemoryDatabase {
                 let access = scope.for_table(label.is_some());
                 table.into_iter().flat_map(|table| table.rows.values().flatten())
                     .find(|version| version.version == signed.version)
-                    .and_then(|event| event.row.as_ref())
+                    .and_then(Event::row)
                     .is_some_and(|row| valid.admits(&row.valid) && live_at.is_none_or(|time| row.live_at(time.0))
                         && access.admits(label.and_then(|label| row.visibility_label(&label.column))))
             };
@@ -832,8 +839,15 @@ fn fingerprint(submit: &Submit) -> Result<Digest, Refusal> {
 fn span(valid: ValidTime) -> (i64, i64) { (valid.from, valid.to.unwrap_or(i64::MAX)) }
 
 impl Event {
+    fn row(&self) -> Option<&Row> {
+        match &self.operation {
+            EventOperation::Put(row) => Some(row),
+            EventOperation::Delete | EventOperation::Erased => None,
+        }
+    }
+
     fn erased(&self, erased: &BTreeSet<UnitDigest>) -> bool {
-        self.row.as_ref().is_some_and(|row| row_erased(row, erased))
+        self.row().is_some_and(|row| row_erased(row, erased))
     }
 
     fn origin(&self, database: [u8; 16]) -> AdapterOrigin {
@@ -849,7 +863,7 @@ impl Event {
     }
 
     fn stored_row(&self, def: &Defined) -> Option<Row> {
-        let mut row = self.row.clone()?;
+        let mut row = self.row()?.clone();
         if def.def.reads_written() && let Ok(written) = i64::try_from(self.at) {
             row.columns.insert(rtdb_typed::model::WRITTEN_COLUMN.to_owned(), Value::Int64(written));
         }
@@ -886,18 +900,23 @@ impl StoredChange {
             ChangeAction::Delete | ChangeAction::Erased => access == RowAccess::All
                 || visibility.is_some_and(|label| label.column == rtdb_typed::model::PLACE && access.admits(Some(&change.place)))
                 || change.before.iter().any(admitted),
-            ChangeAction::Touched | ChangeAction::Schema => access == RowAccess::All,
+            ChangeAction::Touched | ChangeAction::ErasedAddress | ChangeAction::Schema => access == RowAccess::All,
         };
         change.before.retain(admitted);
         change.select_valid(selection, valid, visible, time.0)
     }
 
     fn mask(change: &mut RowChange, erased: &BTreeSet<UnitDigest>) {
-        if matches!(&change.action, ChangeAction::Put(row) if row_erased(row, erased)) {
-            change.action = ChangeAction::Erased;
-            change.before.clear();
-        } else {
-            change.before.retain(|row| !row_erased(row, erased));
+        match &change.action {
+            ChangeAction::Put(row) if row_erased(row, erased) => {
+                change.action = ChangeAction::Erased;
+                change.before.clear();
+            }
+            ChangeAction::Delete if change.before.iter().any(|row| row_erased(row, erased)) => {
+                change.action = ChangeAction::ErasedAddress;
+                change.before.clear();
+            }
+            _ => change.before.retain(|row| !row_erased(row, erased)),
         }
     }
 }
@@ -945,6 +964,23 @@ impl Table {
         self.images(events, ValidTime::ALWAYS, hidden)
     }
 
+    fn feed_before(&self, events: &[Event], valid: ValidTime, deleting: bool, erased: &BTreeSet<UnitDigest>) -> Option<Vec<Row>> {
+        let edits = events.iter().rev().map(|event| {
+            let image = match &event.operation {
+                EventOperation::Put(row) if row_erased(row, erased) => Some(PriorImage::Masked),
+                EventOperation::Put(_) => Some(PriorImage::Readable(event)),
+                EventOperation::Erased => Some(PriorImage::Masked),
+                EventOperation::Delete => None,
+            };
+            (event.valid, image)
+        });
+        Some(change_before_images(edits, valid, deleting)?.into_iter().map(|(valid, event)| {
+            let mut row = event.stored_row(&self.def).expect("a readable predecessor is a put");
+            row.valid = valid;
+            row
+        }).collect())
+    }
+
     fn append(
         &mut self, key: Vec<u8>, event: Event, erased: &BTreeSet<UnitDigest>, stamp: (u64, i64), delta: &mut IndexDelta,
     ) {
@@ -955,7 +991,7 @@ impl Table {
         let targets = index_targets(&self.def, self.generation, stamp.1).collect::<Vec<_>>();
         let image = event.image(&self.def);
         derive_event(&mut held, span(event.valid), image, Some(stamp), &targets, delta);
-        if let Some(row) = &event.row {
+        if let Some(row) = event.row() {
             let table = &self.def.def.table;
             let units = &row.units;
             self.unit_keys.extend(units.iter().map(|unit| rtdb_typed::seek::units_key(unit, &key)));

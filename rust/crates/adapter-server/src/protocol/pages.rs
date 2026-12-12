@@ -179,7 +179,7 @@ async fn project_change_window<A>(
             };
             let change = match &touch.change {
                 AdapterChange::ErasedImage if read.event_pages.is_some() => HostedChange::ErasedAddress { table: name.clone() },
-                AdapterChange::ErasedDelete => HostedChange::ErasedAddress { table: name.clone() },
+                AdapterChange::ErasedDelete => row_change(ChangeAction::ErasedAddress)?,
                 AdapterChange::Erase { end } if !end.as_deref().is_some_and(|end| end.strip_suffix(&[0]) == Some(touch.key.as_slice())) => {
                     HostedChange::ErasedRange { table: name.clone(), place: place.to_vec(), id: id.to_vec(), end: end.clone() }
                 }
@@ -209,28 +209,26 @@ async fn project_change_window<A>(
                 }
             }
         }
-        if read.event_pages.is_some() {
-            for marker in markers {
-                let at = marker.position.at.0;
-                let key = marker.position.key;
-                if marker.table != name.table_ref() || !within_scan(at, key) || at < read.after
-                    || (at == read.after && read.after_event.is_none())
-                {
+        for marker in markers {
+            let at = marker.position.at.0;
+            let key = marker.position.key;
+            if marker.table != name.table_ref() || !within_scan(at, key) || at < read.after
+                || (at == read.after && read.after_event.is_none())
+            {
+                continue;
+            }
+            let selected = keyed.map(|(id, _)| (id, scope));
+            let ordinary = keyed.is_none().then(|| read.interests.reading_markers(name)).into_iter().flatten();
+            for (interest, read_as) in selected.into_iter().chain(ordinary) {
+                if read_as != scope || (at == read.after && read.after_event.is_some_and(|after| {
+                    (key.as_slice(), interest) <= (after.event_key.as_ref(), after.interest)
+                })) {
                     continue;
                 }
-                let selected = keyed.map(|(id, _)| (id, scope));
-                let ordinary = keyed.is_none().then(|| read.interests.reading_markers(name)).into_iter().flatten();
-                for (interest, read_as) in selected.into_iter().chain(ordinary) {
-                    if read_as != scope || (at == read.after && read.after_event.is_some_and(|after| {
-                        (key.as_slice(), interest) <= (after.event_key.as_ref(), after.interest)
-                    })) {
-                        continue;
-                    }
-                    groups.entry(at).or_default().push(InterestChange {
-                        interest, change: HostedChange::ErasedAddress { table: name.clone() },
-                        writer_receipt: Some(writer_receipt(at, key)?),
-                    });
-                }
+                groups.entry(at).or_default().push(InterestChange {
+                    interest, change: HostedChange::ErasedAddress { table: name.clone() },
+                    writer_receipt: Some(writer_receipt(at, key)?),
+                });
             }
         }
     }
@@ -844,6 +842,12 @@ mod tests {
         assert!(event.id.is_empty() && event.place.is_empty() && event.before.is_empty());
         assert!(second.groups[0].rows.is_empty());
         assert!(second.through_event.is_none());
+
+        let read = TypedChangesRead { interests: &interests, after: 0, through: Some(1), limit_groups: 0, after_event: None, event_pages: None };
+        let RowChangeResponse::Page(whole) = project_typed_changes(&source, db, read).await.unwrap()
+            else { panic!("expected a whole-commit page") };
+        assert_eq!(whole.groups[0].events, [first.groups[0].events[0].clone(), event.clone()]);
+        assert!(whole.groups[0].rows.is_empty());
     }
 
     struct BoundedOwnerSource;

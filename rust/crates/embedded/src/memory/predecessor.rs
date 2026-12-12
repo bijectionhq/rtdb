@@ -276,14 +276,14 @@ impl Predecessor for PredecessorView<'_> {
             let table = &membership.section.table;
             TableName::new(&table.schema, &table.table).and_then(|name| before.tables.get(&name))
                 .is_some_and(|registry| registry.rows.values().flatten().any(|event| {
-                    event.erased(self.erased) && event.row.as_ref().is_some_and(|row| row.place == membership.place)
+                    event.erased(self.erased) && event.row().is_some_and(|row| row.place == membership.place)
                 }))
         });
         let possible = answer.staged_expired_at(time, access, label)
             || self.db.match_witness(witness, Use::Unchanged, self.scope, answer.clock_at_ordering(time), answer.is_aggregate_page()).map_err(invalid)?.is_some()
             || membership_erased
             || (!self.erased.is_empty() || !is_total && table.def.def.expires) && before.tables.get(name).is_some_and(|table| {
-                table.rows.values().flatten().any(|event| event.row.as_ref().is_some_and(|row| {
+                table.rows.values().flatten().any(|event| event.row().is_some_and(|row| {
                     if is_total {
                         event.erased(self.erased) && query.predicate.admits_place(&row.place)
                     } else {

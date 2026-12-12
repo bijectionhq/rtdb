@@ -34,6 +34,7 @@
     "typed.complete-group-witness",
     "typed.count-contributor-redemption",
     "typed.count-contributor-witness",
+    "typed.delete-before-image",
     "typed.describe",
     "typed.empty-range-witness",
     "typed.external-escrow-authenticated-tenure",

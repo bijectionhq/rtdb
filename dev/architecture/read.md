@@ -636,6 +636,9 @@ The adapter codec places readable before and put images in one Arrow stream per 
 An ordinary hosted delete carries the last predecessor image of each replaced valid-time slice admitted by the reader and selection (R113).
 The hosted range and keyed paths use the retained history already loaded for the receipt, so before-images require no additional row or file lookup.
 A delete with a masked predecessor delivers the R61 address-only shape under marker admission, including on whole-commit pages.
+Embedded range and keyed lane readers apply this same predecessor projection and preserve the original ordinal after family masking and purge.
+The Data API advertises `typed.delete-before-image` through `Capabilities.features` and uses `RowEvent.before` and `RowEvent.erased_address` on Changes and SealedChanges.
+For a predecessor retained only on a former cell owner, SHARD must supply the authenticated replaced slices at the original delete receipt under the same retained cut and family mask.
 
 ## The masking mark
 

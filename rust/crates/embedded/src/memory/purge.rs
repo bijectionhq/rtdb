@@ -22,7 +22,7 @@ use rtdb_typed::{
 };
 use rtdb_index::{derive::ProjectableImage, kept_total::KeptTotalIdentity, projection::{Kind as ProjectionKind, Ordered}};
 
-use super::{CarryBook, Effects, Event, MemoryDatabase, Result, State, StoredChange, Table, row_erased, version_at};
+use super::{CarryBook, Effects, Event, EventOperation, MemoryDatabase, Result, State, StoredChange, Table, row_erased, version_at};
 
 #[derive(Default)]
 pub(super) struct Family {
@@ -154,7 +154,7 @@ impl Family {
         if units.is_empty() { return Vec::new(); }
         let digests = units.iter().map(|unit| UnitDigest::of(unit)).collect();
         let closed = self.closed_units(issuer);
-        let holds = |event: &Event| event.row.as_ref().is_some_and(|row| !row.units.is_disjoint(units));
+        let holds = |event: &Event| event.row().is_some_and(|row| !row.units.is_disjoint(units));
         let mut seen: BTreeSet<_> = head.tables.values().flat_map(|table| table.unit_events(&digests))
             .filter(|event| holds(event) && !event.erased(&closed)).map(|event| event.version).collect();
         let mut copies = Vec::new();
@@ -384,7 +384,7 @@ impl MemoryDatabase {
                     });
                 }
                 for event in state.tables.values_mut().flat_map(|table| table.rows.values_mut().flatten()) {
-                    if versions.contains(&event.version) { event.row = None; }
+                    if versions.contains(&event.version) { event.operation = EventOperation::Erased; }
                 }
                 for section in state.sections.values_mut() {
                     if section.entries().iter().any(|signed| versions.contains(&signed.version)) {

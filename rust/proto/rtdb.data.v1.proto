@@ -2720,6 +2720,9 @@ message RowEvent {
   bytes id = 4;
   // Row indices in this table's stream for the readable valid-time slices
   // replaced by the event. Empty for keys-only interests and erases.
+  // With typed.delete-before-image, delete includes the selected images from
+  // the latest replaced versions held in the receipt owner's row history.
+  // If a replaced image is masked, the admitted delete instead uses erased_address.
   repeated uint32 before = 11;
   ChangeWriterReceipt writer_receipt = 12;
   oneof event {

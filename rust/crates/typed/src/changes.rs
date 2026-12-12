@@ -241,6 +241,8 @@ pub enum ChangeAction {
     Touched,
     Delete,
     Erased,
+    /// An admitted receipt whose removed image is masked. The selected change has no row address.
+    ErasedAddress,
     Schema,
 }
 
@@ -251,7 +253,7 @@ impl RowChange {
         match self.action {
             ChangeAction::Put(_) | ChangeAction::Touched | ChangeAction::Delete | ChangeAction::Erased =>
                 Some(rtdb_value::place::row_key(&self.place, &self.id)),
-            ChangeAction::Schema => None,
+            ChangeAction::ErasedAddress | ChangeAction::Schema => None,
         }
     }
 
@@ -265,6 +267,12 @@ impl RowChange {
             || (!matches!(self.action, ChangeAction::Schema) && !selection.admits_place(&self.place))
         {
             return None;
+        }
+        if matches!(self.action, ChangeAction::ErasedAddress) {
+            self.place.clear();
+            self.id.clear();
+            self.before.clear();
+            return visible.then_some(self);
         }
         let matches = |row: &Row| valid.admits(&row.valid) && row.live_at(at) && selection.matches(row);
         self.before.retain(matches);

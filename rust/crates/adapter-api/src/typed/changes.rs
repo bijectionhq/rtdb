@@ -52,6 +52,12 @@ pub fn to_wire(group: ChangeGroup<InterestChange>, tables: &BTreeMap<TableName, 
                     ChangeAction::Touched => Event::Touched(proto::Empty {}),
                     ChangeAction::Delete => Event::Delete(proto::Empty {}),
                     ChangeAction::Erased => Event::Erased(proto::Empty {}),
+                    ChangeAction::ErasedAddress => {
+                        if writer_receipt.is_none() || !place.is_empty() || !id.is_empty() || !before.is_empty() {
+                            return Err(invalid());
+                        }
+                        Event::ErasedAddress(proto::Empty {})
+                    }
                     ChangeAction::Schema => Event::Schema(proto::Empty {}),
                 };
                 (table, place, id, before, event)
@@ -181,12 +187,16 @@ mod tests {
                 table: table.clone(), place: after.place.clone(), id: after.id.clone(), before, action: ChangeAction::Put(after),
             }),
         };
-        let group = ChangeGroup { at: Version(9), events: vec![
-            event(vec![row(1, "before")], row(1, "after")), event(Vec::new(), row(2, "second")),
-        ] };
+        let mut delete = event(Vec::new(), row(2, "last version"));
+        let HostedChange::Row(change) = &mut delete.change else { panic!("a row change") };
+        change.before.push(row(2, "last version"));
+        change.action = ChangeAction::Delete;
+        let group = ChangeGroup { at: Version(9), events: vec![event(vec![row(1, "before")], row(1, "after")), delete] };
         let mut wire = to_wire(group.clone(), &tables).unwrap();
         assert_eq!(wire.events[0].before, [0]);
         assert_eq!(wire.events[0].event, Some(proto::row_event::Event::Put(1)));
+        assert_eq!(wire.events[1].before, [2]);
+        assert_eq!(wire.events[1].event, Some(proto::row_event::Event::Delete(proto::Empty {})));
         assert_eq!(from_wire(&wire, &tables).unwrap(), group);
 
         wire.events[0].writer_receipt.as_mut().unwrap().commit.as_mut().unwrap().position = 8;
