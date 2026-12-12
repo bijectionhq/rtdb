@@ -1738,11 +1738,11 @@ async fn erase_descendant_bindings_by_name(placed: bool) {
         cell
     };
     let cell_number = binding_cell(&place, subject);
-    let unit = BoundUnit::new(cell_number, [19; 16]);
+    let unit = BoundUnit::new_dated(cell_number, 0, [19; 10]).unwrap();
     let binding = BindingRef { place: place.clone(), subject, intent: BindingIntent::Propose(unit) };
     let home_place = b"bindings\x00b0000000".to_vec();
     let home_cell = binding_cell(&home_place, subject);
-    let home_unit = BoundUnit::new(home_cell, [20; 16]);
+    let home_unit = BoundUnit::new_dated(home_cell, 0, [20; 10]).unwrap();
     let adapter::Mutation::Put { table, mut row } = put(b"child-row", b"value", b"fixture") else { unreachable!() };
     row.units.clear();
     clock.store(105, Ordering::SeqCst);
@@ -1794,7 +1794,7 @@ async fn erase_descendant_bindings_by_name(placed: bool) {
         let placement = child.confirmed_head().await.unwrap();
         assert_eq!(RowCell::At(cell_number).place(), RowCell::At(other_cell).place());
         assert_eq!(placement.meta.shard_placement().owner(RowCell::At(other_cell)).shard, ShardId::HOME);
-        let other_unit = BoundUnit::new(other_cell, [21; 16]);
+        let other_unit = BoundUnit::new_dated(other_cell, 0, [21; 10]).unwrap();
         let carrier = BindingRef { place: place.clone(), subject: other_subject, intent: BindingIntent::Propose(other_unit) };
         let adapter::Mutation::Put { table, mut row } = put(b"other-half", b"value", b"fixture") else { unreachable!() };
         row.units.clear();
@@ -1810,8 +1810,8 @@ async fn erase_descendant_bindings_by_name(placed: bool) {
         let points = [
             adopt(subject, unit),
             adopt(other_subject, other_unit),
-            adopt(absent_subject, BoundUnit::new(binding_cell(&place, absent_subject), [22; 16])),
-            adopt(subject, BoundUnit::new(cell_number, [23; 16])),
+            adopt(absent_subject, BoundUnit::new_dated(binding_cell(&place, absent_subject), 0, [22; 10]).unwrap()),
+            adopt(subject, BoundUnit::new_dated(cell_number, 0, [23; 10]).unwrap()),
         ];
         let visibility = DecisionVisibility::unrestricted();
         let (verdicts, _) = child_attachment.descendant_binding_probe(

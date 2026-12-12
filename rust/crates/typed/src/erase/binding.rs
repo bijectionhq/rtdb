@@ -447,24 +447,28 @@ impl AdoptionEvidence {
     }
 }
 
-/// An opaque unit for one incarnation.
+/// A dated unit for one binding incarnation.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct BoundUnit {
     cell: u64,
-    encoding: UnitEncoding,
+    mint_ms: [u8; 6],
+    random10: [u8; 10],
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 struct UnitFields {
     cell: u64,
-    #[serde(flatten)]
-    encoding: UnitEncoding,
+    mint_ms: [u8; 6],
+    random10: [u8; 10],
 }
 
 impl serde::Serialize for BoundUnit {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
         if serializer.is_human_readable() {
-            serde::Serialize::serialize(&UnitFields { cell: self.cell, encoding: self.encoding }, serializer)
+            serde::Serialize::serialize(&UnitFields {
+                cell: self.cell, mint_ms: self.mint_ms, random10: self.random10,
+            }, serializer)
         } else {
             serde::Serialize::serialize(&self.encoded(), serializer)
         }
@@ -474,20 +478,13 @@ impl serde::Serialize for BoundUnit {
 impl<'de> serde::Deserialize<'de> for BoundUnit {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> std::result::Result<Self, D::Error> {
         if deserializer.is_human_readable() {
-            let UnitFields { cell, encoding } = <UnitFields as serde::Deserialize>::deserialize(deserializer)?;
-            Ok(Self { cell, encoding })
+            let UnitFields { cell, mint_ms, random10 } = <UnitFields as serde::Deserialize>::deserialize(deserializer)?;
+            Ok(Self { cell, mint_ms, random10 })
         } else {
             let bytes = <[u8; 32] as serde::Deserialize>::deserialize(deserializer)?;
             Self::from_bytes(&bytes).ok_or_else(|| serde::de::Error::custom("invalid binding unit tag"))
         }
     }
-}
-
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, serde::Serialize, serde::Deserialize)]
-#[serde(untagged)]
-enum UnitEncoding {
-    V1 { random: [u8; 16] },
-    V2 { mint_ms: [u8; 6], random10: [u8; 10] },
 }
 
 /// The immutable mint-time allowance of the RTDBIND2 format.
@@ -509,42 +506,31 @@ impl BindingTime {
     }
 
     pub fn admits_proposal(self, unit: BoundUnit) -> bool {
-        self.horizon_micros.is_none_or(|horizon| unit.mint_micros().is_some_and(|mint| mint >= horizon))
+        self.horizon_micros.is_none_or(|horizon| unit.mint_micros() >= horizon)
     }
 
     pub fn admits_create(self, unit: BoundUnit) -> bool {
-        unit.mint_micros().is_none_or(|mint| {
-            self.witnessed_lower.is_some_and(|lower| mint <= i128::from(lower.0) + MINT_SKEW.as_micros() as i128)
+        self.witnessed_lower.is_some_and(|lower| {
+            unit.mint_micros() <= i128::from(lower.0) + MINT_SKEW.as_micros() as i128
         })
     }
 }
 
 impl BoundUnit {
-    const V1: &'static [u8; 8] = b"RTDBIND1";
     const V2: &'static [u8; 8] = b"RTDBIND2";
-
-    /// Constructs a legacy undated unit using caller-supplied CSPRNG bytes.
-    pub fn new(cell: u64, random: [u8; 16]) -> Self {
-        Self { cell, encoding: UnitEncoding::V1 { random } }
-    }
 
     /// Constructs a dated unit from Unix milliseconds and caller-supplied CSPRNG bytes.
     pub fn new_dated(cell: u64, mint_ms: u64, random: [u8; 10]) -> Option<Self> {
         let [0, 0, a, b, c, d, e, f] = mint_ms.to_be_bytes() else { return None };
-        Some(Self { cell, encoding: UnitEncoding::V2 { mint_ms: [a, b, c, d, e, f], random10: random } })
+        Some(Self { cell, mint_ms: [a, b, c, d, e, f], random10: random })
     }
 
     pub fn from_bytes(bytes: &[u8]) -> Option<Self> {
         let bytes: &[u8; 32] = bytes.try_into().ok()?;
         let (cell, rest) = bytes.split_at(8);
         let cell = u64::from_be_bytes(cell.try_into().ok()?);
-        let encoding = if let Some(random) = rest.strip_prefix(Self::V1) {
-            UnitEncoding::V1 { random: random.try_into().ok()? }
-        } else {
-            let (mint_ms, random) = rest.strip_prefix(Self::V2)?.split_at(6);
-            UnitEncoding::V2 { mint_ms: mint_ms.try_into().ok()?, random10: random.try_into().ok()? }
-        };
-        Some(Self { cell, encoding })
+        let (mint_ms, random) = rest.strip_prefix(Self::V2)?.split_at(6);
+        Some(Self { cell, mint_ms: mint_ms.try_into().ok()?, random10: random.try_into().ok()? })
     }
 
     pub fn bytes(self) -> Vec<u8> { self.encoded().to_vec() }
@@ -552,31 +538,21 @@ impl BoundUnit {
     fn encoded(self) -> [u8; 32] {
         let mut bytes = [0; 32];
         bytes[..8].copy_from_slice(&self.cell.to_be_bytes());
-        match self.encoding {
-            UnitEncoding::V1 { random } => {
-                bytes[8..16].copy_from_slice(Self::V1);
-                bytes[16..].copy_from_slice(&random);
-            },
-            UnitEncoding::V2 { mint_ms, random10 } => {
-                bytes[8..16].copy_from_slice(Self::V2);
-                bytes[16..22].copy_from_slice(&mint_ms);
-                bytes[22..].copy_from_slice(&random10);
-            },
-        }
+        bytes[8..16].copy_from_slice(Self::V2);
+        bytes[16..22].copy_from_slice(&self.mint_ms);
+        bytes[22..].copy_from_slice(&self.random10);
         bytes
     }
 
-    pub fn mint_ms(self) -> Option<u64> {
-        match self.encoding {
-            UnitEncoding::V1 { .. } => None,
-            UnitEncoding::V2 { mint_ms: [a, b, c, d, e, f], .. } => Some(u64::from_be_bytes([0, 0, a, b, c, d, e, f])),
-        }
+    pub fn mint_ms(self) -> u64 {
+        let [a, b, c, d, e, f] = self.mint_ms;
+        u64::from_be_bytes([0, 0, a, b, c, d, e, f])
     }
 
-    fn mint_micros(self) -> Option<i128> { self.mint_ms().map(|millis| i128::from(millis) * 1_000) }
+    fn mint_micros(self) -> i128 { i128::from(self.mint_ms()) * 1_000 }
 
     pub fn minted_after(self, birth_upper: Timestamp) -> bool {
-        self.mint_micros().is_some_and(|mint| mint > i128::from(birth_upper.0) + MINT_SKEW.as_micros() as i128)
+        self.mint_micros() > i128::from(birth_upper.0) + MINT_SKEW.as_micros() as i128
     }
 
     pub fn anchor(self) -> UnitAnchorKey {
@@ -667,43 +643,43 @@ mod tests {
 
     #[test]
     fn dated_bound_units_round_trip_in_byte_order_and_keep_the_same_anchor_cell() {
-        let legacy = BoundUnit::new(POINT.cell, [255; 16]);
         let dated = BoundUnit::new_dated(POINT.cell, 0x0102_0304_0506, [7; 10]).unwrap();
         let next = BoundUnit::new_dated(POINT.cell, 0x0102_0304_0507, [0; 10]).unwrap();
-        let other_cell = BoundUnit::new(POINT.cell + 1, [0; 16]);
+        let other_cell = BoundUnit::new_dated(POINT.cell + 1, 0, [0; 10]).unwrap();
         assert_eq!(&dated.bytes()[..22], b"\x12\x34\x56\x78\xaa\xbb\xcc\xddRTDBIND2\x01\x02\x03\x04\x05\x06");
-        assert_eq!(dated.mint_ms(), Some(0x0102_0304_0506));
-        assert_eq!(legacy.mint_ms(), None);
+        assert_eq!(dated.mint_ms(), 0x0102_0304_0506);
         assert_eq!(dated.anchor().cell(), unit_anchor_cell(&dated.bytes()).unwrap());
         assert!(BoundUnit::new_dated(POINT.cell, 1 << 48, [0; 10]).is_none());
-        for unit in [legacy, dated, next, other_cell] {
+        for unit in [dated, next, other_cell] {
             assert_eq!(BoundUnit::from_bytes(&unit.bytes()), Some(unit));
             let mut short = unit.bytes();
             short.pop();
             assert_eq!(BoundUnit::from_bytes(&short), None);
         }
-        for pair in [legacy, dated, next, other_cell].windows(2) {
+        for pair in [dated, next, other_cell].windows(2) {
             assert!(pair[0] < pair[1]);
             assert!(pair[0].bytes() < pair[1].bytes());
         }
     }
 
     #[test]
-    fn both_binding_units_use_their_canonical_bytes_in_binary_receipts() {
-        let legacy = BoundUnit::new(POINT.cell, [1; 16]);
+    fn binding_receipts_only_decode_dated_units() {
         let dated = BoundUnit::new_dated(POINT.cell, 1_000, [2; 10]).unwrap();
-        for unit in [legacy, dated] {
-            let binary = bincode::serialize(&unit).unwrap();
-            assert_eq!(binary, unit.bytes());
-            assert_eq!(bincode::deserialize::<BoundUnit>(&binary).unwrap(), unit);
-            let json = serde_json::to_value(unit).unwrap();
-            assert_eq!(json["cell"], POINT.cell);
-            assert!(json.get(if unit.mint_ms().is_some() { "mint_ms" } else { "random" }).is_some());
-            assert_eq!(serde_json::from_value::<BoundUnit>(json).unwrap(), unit);
-        }
-        let mut bad = dated.bytes();
-        bad[8] ^= 1;
-        assert!(bincode::deserialize::<BoundUnit>(&bad).is_err());
+        let binary = bincode::serialize(&dated).unwrap();
+        assert_eq!(binary, dated.bytes());
+        assert_eq!(bincode::deserialize::<BoundUnit>(&binary).unwrap(), dated);
+        let json = serde_json::to_value(dated).unwrap();
+        assert_eq!(json["cell"], POINT.cell);
+        assert_eq!(json["mint_ms"], serde_json::json!([0, 0, 0, 0, 3, 232]));
+        assert_eq!(serde_json::from_value::<BoundUnit>(json).unwrap(), dated);
+
+        let mut undated = binary;
+        undated[8..16].copy_from_slice(b"RTDBIND1");
+        assert_eq!(BoundUnit::from_bytes(&undated), None);
+        assert!(bincode::deserialize::<BoundUnit>(&undated).is_err());
+        assert!(serde_json::from_value::<BoundUnit>(serde_json::json!({
+            "cell": POINT.cell, "random": vec![1; 16],
+        })).is_err());
     }
 
     #[test]
@@ -721,10 +697,9 @@ mod tests {
     }
 
     #[test]
-    fn the_proposal_horizon_keeps_the_exact_boundary_and_refuses_undated_units() {
+    fn the_proposal_horizon_keeps_the_exact_boundary() {
         let time = BindingTime::new(Some(Timestamp(39_000_000)),
             Some((Timestamp(40_000_000), Duration::from_secs(12), Duration::from_secs(2))));
-        assert!(!time.admits_proposal(BoundUnit::new(POINT.cell, [1; 16])));
         assert!(!time.admits_proposal(BoundUnit::new_dated(POINT.cell, 34_999, [1; 10]).unwrap()));
         assert!(time.admits_proposal(BoundUnit::new_dated(POINT.cell, 35_000, [1; 10]).unwrap()));
     }
@@ -733,7 +708,6 @@ mod tests {
     fn adoption_falls_back_to_a_live_child_only_probe_when_the_birth_basis_is_old() {
         let parent = DatabaseId([1; 16]);
         let descendant = DatabaseId([2; 16]);
-        let legacy = BoundUnit::new(POINT.cell, [1; 16]);
         let at_birth = BoundUnit::new_dated(POINT.cell, 6_000, [1; 10]).unwrap();
         let later = BoundUnit::new_dated(POINT.cell, 6_001, [1; 10]).unwrap();
         let basis = BTreeMap::from([(parent, Version(8))]);
@@ -747,11 +721,10 @@ mod tests {
         };
         assert_eq!(evidence.witness(&binding(later), later, descendant).map(|_| ()), Ok(()));
         assert_eq!(evidence.witness(&binding(at_birth), at_birth, descendant).map(|_| ()), Err(AdoptionRefusal::ProbeRequired));
-        assert_eq!(evidence.witness(&binding(legacy), legacy, descendant).map(|_| ()), Err(AdoptionRefusal::ProbeRequired));
         evidence.frontiers.insert(parent, Version(11));
         assert_eq!(evidence.witness(&binding(later), later, descendant).map(|_| ()), Err(AdoptionRefusal::ProbeRequired));
         let live = |issued, mark| DescendantBindingProbe::Live {
-            unit: legacy, issued: Version(issued), basis: [(parent, Version(mark))].into(),
+            unit: at_birth, issued: Version(issued), basis: [(parent, Version(mark))].into(),
         };
         for (probe, expected) in [
             (live(9, 11), Err(AdoptionRefusal::Closed)),
@@ -760,14 +733,14 @@ mod tests {
             (DescendantBindingProbe::Freezing, Err(AdoptionRefusal::Freezing)),
             (DescendantBindingProbe::NotLive, Err(AdoptionRefusal::Closed)),
         ] {
-            evidence.probes.insert(binding(legacy), probe);
-            assert_eq!(evidence.witness(&binding(legacy), legacy, descendant).map(|_| ()), expected);
+            evidence.probes.insert(binding(at_birth), probe);
+            assert_eq!(evidence.witness(&binding(at_birth), at_birth, descendant).map(|_| ()), expected);
         }
     }
 
     #[test]
     fn a_binding_point_distinguishes_logical_keys_at_the_same_cell() {
-        let unit = BoundUnit::new(POINT.cell, [1; 16]);
+        let unit = BoundUnit::new_dated(POINT.cell, 0, [1; 10]).unwrap();
         let first = BindingRef { place: b"first".to_vec(), subject: [3; 32], intent: BindingIntent::Propose(unit) };
         let second = BindingRef { place: b"second".to_vec(), ..first.clone() };
         assert_ne!(first.point(POINT.cell), second.point(POINT.cell));
@@ -777,12 +750,12 @@ mod tests {
 
     #[test]
     fn proposals_create_exact_bytes_and_live_retries_cannot_change_them() {
-        let unit = BoundUnit::new(POINT.cell, [3; 16]);
+        let unit = BoundUnit::new_dated(POINT.cell, 0, [3; 10]).unwrap();
         assert_eq!(POINT.decide(BindingIntent::Propose(unit), BindingState::Vacant),
             Ok(BindingDecision::Create(unit)));
         assert_eq!(POINT.decide(BindingIntent::Propose(unit), BindingState::Live(unit)),
             Ok(BindingDecision::Existing(unit)));
-        let competitor = BoundUnit::new(POINT.cell, [4; 16]);
+        let competitor = BoundUnit::new_dated(POINT.cell, 0, [4; 10]).unwrap();
         assert_eq!(POINT.decide(BindingIntent::Propose(competitor), BindingState::Live(unit)),
             Err(BindingRefusal::Conflict { current: unit }));
         assert_eq!(BoundUnit::from_bytes(&unit.bytes()), Some(unit));
@@ -793,12 +766,12 @@ mod tests {
 
     #[test]
     fn a_closed_proposal_and_a_missing_required_binding_cannot_create() {
-        let old = BoundUnit::new(POINT.cell, [1; 16]);
+        let old = BoundUnit::new_dated(POINT.cell, 0, [1; 10]).unwrap();
         assert_eq!(POINT.decide(BindingIntent::Propose(old), BindingState::Closed),
             Err(BindingRefusal::Closed));
         assert_eq!(POINT.decide(BindingIntent::Existing(old), BindingState::Vacant),
             Err(BindingRefusal::Closed));
-        let successor = BoundUnit::new(POINT.cell, [2; 16]);
+        let successor = BoundUnit::new_dated(POINT.cell, 0, [2; 10]).unwrap();
         assert_eq!(POINT.decide(BindingIntent::Propose(successor), BindingState::Vacant),
             Ok(BindingDecision::Create(successor)));
         let other_cell = BindingPoint { cell: POINT.cell + 1, ..POINT };
@@ -810,7 +783,7 @@ mod tests {
     fn a_binding_at_the_numeric_home_prefix_keeps_its_point_and_anchors_at_home() {
         use rtdb_value::{cell::Cell, unit_digest::HOME_UNIT_PREFIX};
 
-        let unit = BoundUnit::new(HOME_UNIT_PREFIX, [1; 16]);
+        let unit = BoundUnit::new_dated(HOME_UNIT_PREFIX, 0, [1; 10]).unwrap();
         let point = BindingPoint { cell: HOME_UNIT_PREFIX, ..POINT };
         assert_eq!(unit.anchor().cell(), Cell::Home);
         assert_ne!(Cell::At(point.cell), unit.anchor().cell());
@@ -824,7 +797,7 @@ mod tests {
 
         let subject = [3; 32];
         let binding = |place: &[u8], subject, random, issued| {
-            let unit = BoundUnit::new(POINT.cell, [random; 16]);
+            let unit = BoundUnit::new_dated(POINT.cell, 0, [random; 10]).unwrap();
             BindingRef { place: place.to_vec(), subject, intent: BindingIntent::Propose(unit) }.live_row(unit, issued)
         };
         let first = binding(b"held\0a", subject, 1, 7);

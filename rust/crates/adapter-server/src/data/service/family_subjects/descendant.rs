@@ -272,11 +272,17 @@ mod tests {
     fn descendant_probe_replies_bind_the_exact_units_and_have_unique_issuer_marks() {
         let issuer = DatabaseId([1; 16]);
         let member = DatabaseId([2; 16]);
-        let unit = BoundUnit::new(10, [2; 16]);
+        let unit = BoundUnit::new_dated(10, 0, [2; 10]).unwrap();
         let binding = BindingRef { place: vec![1], subject: [2; 32], intent: BindingIntent::Adopt { unit, descendant: member } };
         let live = DescendantBindingProbe::Live { unit, issued: Version(10), basis: [(issuer, Version(8))].into() };
         let mut reply = encode(vec![live.clone()]).unwrap();
         assert_eq!(decode(reply.clone(), std::slice::from_ref(&binding)).unwrap(), vec![live]);
+        let mut undated = reply.clone();
+        let Some(State::Live(live)) = undated.bindings[0].state.as_mut() else { unreachable!() };
+        let mut bytes = live.unit.to_vec();
+        bytes[8..16].copy_from_slice(b"RTDBIND1");
+        live.unit = bytes.into();
+        assert_eq!(decode(undated, std::slice::from_ref(&binding)).unwrap_err().code(), incomplete().code());
         reply.basis.push(reply.basis[0].clone());
         assert!(decode(reply, &[binding]).is_err());
     }

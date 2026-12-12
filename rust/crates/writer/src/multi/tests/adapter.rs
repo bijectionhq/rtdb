@@ -36,8 +36,8 @@ async fn ordered_binding_survives_retry_and_refuses_the_erased_incarnation() {
     let (rtdb_value::cell::Cell::At(binding_cell), _) =
         rtdb_tx::typed::placer::place_row(&writer.head(), &binding::table(), &key).unwrap()
         else { panic!("the binding has a numeric cell"); };
-    let old = BoundUnit::new(binding_cell, [1; 16]);
-    let fresh = BoundUnit::new(binding_cell, [2; 16]);
+    let old = BoundUnit::new_dated(binding_cell, 0, [1; 10]).unwrap();
+    let fresh = BoundUnit::new_dated(binding_cell, 0, [2; 10]).unwrap();
     let binding = BindingRef { place, subject, intent: BindingIntent::Propose(old) };
     let blind = ReaderScope::PublicOnly.for_decision().with_write_labels(WriteLabels::Only([binding.place.clone()].into()));
     let carrier = |id: &[u8], binding: BindingRef| {

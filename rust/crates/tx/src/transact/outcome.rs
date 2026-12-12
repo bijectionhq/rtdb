@@ -736,7 +736,7 @@ pub(super) fn effect_of(effect: proto::Effect) -> Result<Effect> {
                 }
             }
             let witness = match Route::try_from(attach.route) {
-                Ok(Route::Birth) if unit.mint_ms().is_some() => AdoptionWitness::Birth(basis),
+                Ok(Route::Birth) => AdoptionWitness::Birth(basis),
                 Ok(Route::Probe) => AdoptionWitness::Probe(basis),
                 _ => return Err(invalid_record()),
             };
@@ -840,6 +840,10 @@ mod tests {
             let verdict = Effect::LineageAttach(LineageAttach { unit, descendant, witness });
             let encoded = effect(&verdict);
             assert_eq!(effect_of(encoded.clone()).unwrap(), verdict);
+            let mut undated = encoded.clone();
+            let Some(proto::effect::Kind::LineageAttach(attach)) = undated.kind.as_mut() else { unreachable!() };
+            attach.unit.as_mut().unwrap()[8..16].copy_from_slice(b"RTDBIND1");
+            assert!(effect_of(undated).is_err());
             let mut invalid = encoded;
             let Some(proto::effect::Kind::LineageAttach(attach)) = invalid.kind.as_mut() else { unreachable!() };
             attach.route = 0;
@@ -858,7 +862,7 @@ mod tests {
         use rtdb_typed::erase::binding::{BindingDecision, BindingPoint, BoundUnit};
         use rtdb_value::cell::Cell;
         let point = BindingPoint { cell: 0x3000_0000_0000_0000, subject: [42; 32] };
-        let created = BindingDecision::Create(BoundUnit::new(point.cell, [3; 16]));
+        let created = BindingDecision::Create(BoundUnit::new_dated(point.cell, 0, [3; 10]).unwrap());
         let effects = vec![
             Effect::BindingPremise { carrier: Cell::At(0x4000_0000_0000_0002), point, decision: created, adopted_from: None },
             Effect::BindingPremise { carrier: Cell::Home, point, decision: BindingDecision::Existing(created.unit()),

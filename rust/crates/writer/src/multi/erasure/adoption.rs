@@ -187,7 +187,7 @@ mod tests {
             place: b"customers".to_vec(),
             subject: [subject; 32],
             intent: BindingIntent::Adopt {
-                unit: BoundUnit::new(1, [2; 16]),
+                unit: BoundUnit::new_dated(1, 0, [2; 10]).unwrap(),
                 descendant: DatabaseId([3; 16]),
             },
         }
@@ -250,7 +250,7 @@ mod tests {
 
         assert_eq!(refused_probe(Ok(vec![NotLive])).await.code, crate::errors::INCOMPLETE);
         assert_eq!(refused_probe(Ok(vec![NotLive, Freezing])).await.code, rtdb_fold_persisted::errors::UNIT_ERASING);
-        let wrong_unit = Live { unit: BoundUnit::new(1, [9; 16]), issued: Version(2), basis: BTreeMap::new() };
+        let wrong_unit = Live { unit: BoundUnit::new_dated(1, 0, [9; 10]).unwrap(), issued: Version(2), basis: BTreeMap::new() };
         assert_eq!(refused_probe(Ok(vec![NotLive, wrong_unit])).await.code, crate::errors::INCOMPLETE);
     }
 

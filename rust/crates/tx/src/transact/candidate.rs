@@ -1305,7 +1305,7 @@ mod registration_tests {
     fn only_a_selected_placed_binding_verdict_replaces_the_home_marker_read() {
         use rtdb_typed::erase::{ErasedUnits, binding::{BindingDecision, BindingPoint, BoundUnit, CarrierBinding, CarrierBindingVerdict}};
 
-        let unit = BoundUnit::new(0x0102_0304_0000_0005, [8; 16]);
+        let unit = BoundUnit::new_dated(0x0102_0304_0000_0005, 0, [8; 10]).unwrap();
         let verdict = CarrierBinding {
             carrier: rtdb_typed::submit::Key { table: TableRef::new("app", "carrier"), bytes: vec![1].into() },
             point: BindingPoint { cell: unit.anchor().cell_number(), subject: [2; 32] },

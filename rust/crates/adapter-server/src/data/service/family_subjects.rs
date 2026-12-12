@@ -962,7 +962,7 @@ mod tests {
         let place = Bytes::from_static(b"family\0member");
         let hit = proto::FamilySubjectHit {
             member_database_id: to_wire(member),
-            unit: Bytes::from(BoundUnit::new(1, [5; 16]).bytes()),
+            unit: Bytes::from(BoundUnit::new_dated(1, 0, [5; 10]).unwrap().bytes()),
             place: place.clone(),
             label: place,
         };
@@ -988,6 +988,11 @@ mod tests {
         let mut wrong_label = reply.clone();
         wrong_label.hits[0].label = Bytes::from_static(b"family");
         assert!(check(&wrong_label).is_err());
+        let mut undated = reply.clone();
+        let mut bytes = undated.hits[0].unit.to_vec();
+        bytes[8..16].copy_from_slice(b"RTDBIND1");
+        undated.hits[0].unit = bytes.into();
+        assert!(check(&undated).is_err());
         let mut outside_family = reply;
         outside_family.hits[0].place = Bytes::from_static(b"private\0member");
         outside_family.hits[0].label = outside_family.hits[0].place.clone();

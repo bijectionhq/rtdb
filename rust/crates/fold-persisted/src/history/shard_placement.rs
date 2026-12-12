@@ -3256,7 +3256,7 @@ mod tests {
     #[test]
     fn binding_premise_requires_a_marker_and_cannot_reappear_after_closure_retirement() {
         let point = BindingPoint { cell: 0x3000_0000_0000_0000, subject: [9; 32] };
-        let unit = BoundUnit::new(point.cell, [3; 16]);
+        let unit = BoundUnit::new_dated(point.cell, 0, [3; 10]).unwrap();
         let digest = unit.anchor().digest().0;
         let carrier = Place::At([0x40, 0, 0, 0]);
         let prior = ShardPlacement::default();

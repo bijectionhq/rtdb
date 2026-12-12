@@ -174,6 +174,16 @@ fn defined() -> View {
     View { definitions: [(table(), Defined::fresh(def()))].into(), ..View::default() }
 }
 
+fn binding_view() -> View {
+    use rtdb_typed::erase::binding::{self, BindingTime};
+
+    let mut view = defined();
+    view.definitions.insert(binding::table(), Defined::fresh(binding::definition()));
+    view.label_columns.insert(binding::table(), "_place".into());
+    view.binding_time = BindingTime::new(Some(Timestamp(120)), None);
+    view
+}
+
 fn submit(ops: Vec<Mutation>) -> Submit {
     Submit { database_id: DATABASE_ID.bytes(), retry_key: vec![9; 16], guards: Vec::new(), ops, alternative: None, within: None }
 }
@@ -1142,10 +1152,8 @@ fn ordered_binding_blindly_attaches_one_incarnation_and_preserves_generation_uni
     use rtdb_value::{labels::{ReaderScope, WriteLabels}, unit_digest::GenerationUnit};
 
     let binding = BindingRef { place: b"singleton".to_vec(), subject: [42; 32],
-        intent: BindingIntent::Propose(BoundUnit::new(54, [19; 16])) };
-    let mut view = defined();
-    view.definitions.insert(binding::table(), Defined::fresh(binding::definition()));
-    view.label_columns.insert(binding::table(), "_place".into());
+        intent: BindingIntent::Propose(BoundUnit::new_dated(54, 0, [19; 10]).unwrap()) };
+    let mut view = binding_view();
     let point = binding.point(54);
     view.bindings.insert(binding.key(), BindingEvidence::Vacant { point });
     let scope = ReaderScope::PublicOnly.for_decision().with_write_labels(WriteLabels::Only([binding.place.clone()].into()));
@@ -1199,16 +1207,14 @@ fn ordered_binding_blindly_attaches_one_incarnation_and_preserves_generation_uni
 
 #[test]
 fn ordered_binding_does_not_read_an_unused_arm() {
-    use rtdb_typed::erase::binding::{self, BindingIntent, BindingRef, BoundUnit};
-    let mut view = defined();
-    view.definitions.insert(binding::table(), Defined::fresh(binding::definition()));
-    view.label_columns.insert(binding::table(), "_place".into());
+    use rtdb_typed::erase::binding::{BindingIntent, BindingRef, BoundUnit};
+    let view = binding_view();
     let Mutation::Put { table, row } = put(b"a", "writer") else { unreachable!() };
     let mut request = submit(vec![put(b"b", "selected")]);
     request.alternative = Some(Alternative {
         condition: Condition::Guards(AssertionGroup::new(vec![Guard::Absent { predicate: owner_is("absent") }]).unwrap()),
         on_false: vec![Mutation::PutBound { table, row, bindings: vec![BindingRef {
-            place: b"unread".to_vec(), subject: [42; 32], intent: BindingIntent::Propose(BoundUnit::new(54, [3; 16])),
+            place: b"unread".to_vec(), subject: [42; 32], intent: BindingIntent::Propose(BoundUnit::new_dated(54, 0, [3; 10]).unwrap()),
         }] }],
     });
     let Resolution::Append(batch) = decide_with(&view, &request).unwrap() else { panic!("expected selected put") };
@@ -1218,11 +1224,9 @@ fn ordered_binding_does_not_read_an_unused_arm() {
 #[test]
 fn ordered_binding_refuses_a_stale_proposal_before_reading_and_checks_every_dated_create() {
     use std::time::Duration;
-    use rtdb_typed::erase::binding::{self, BindingEvidence, BindingIntent, BindingRef, BindingTime, BoundUnit};
+    use rtdb_typed::erase::binding::{BindingEvidence, BindingIntent, BindingRef, BindingTime, BoundUnit};
 
-    let mut view = defined();
-    view.definitions.insert(binding::table(), Defined::fresh(binding::definition()));
-    view.label_columns.insert(binding::table(), "_place".into());
+    let mut view = binding_view();
     let fresh = BoundUnit::new_dated(54, 35_000, [1; 10]).unwrap();
     let stale = BoundUnit::new_dated(54, 34_999, [1; 10]).unwrap();
     let binding = BindingRef { place: b"point".to_vec(), subject: [42; 32], intent: BindingIntent::Propose(fresh) };
@@ -1234,10 +1238,8 @@ fn ordered_binding_refuses_a_stale_proposal_before_reading_and_checks_every_date
     };
     view.binding_time = BindingTime::new(Some(Timestamp(39_000_000)),
         Some((Timestamp(40_000_000), Duration::from_secs(12), Duration::from_secs(2))));
-    for rejected in [stale, BoundUnit::new(54, [1; 16])] {
-        assert_eq!(decide_with(&view, &propose(rejected)).unwrap_err(),
-            Refusal::BindingProposalExpired { mutation: 0, binding_ref_index: 0 });
-    }
+    assert_eq!(decide_with(&view, &propose(stale)).unwrap_err(),
+        Refusal::BindingProposalExpired { mutation: 0, binding_ref_index: 0 });
     let point = binding.point(54);
     view.bindings.insert(binding.key(), BindingEvidence::Vacant { point });
     assert!(matches!(decide_with(&view, &propose(fresh)), Ok(Resolution::Append(_))));
@@ -1245,6 +1247,9 @@ fn ordered_binding_refuses_a_stale_proposal_before_reading_and_checks_every_date
     view.binding_time = BindingTime::new(Some(Timestamp(1_000_000)), None);
     let future = BoundUnit::new_dated(54, 6_001, [0; 10]).unwrap();
     assert_eq!(decide_with(&view, &propose(future)).unwrap_err(), Refusal::InvalidMutation { mutation: 0 });
+    view.binding_time = BindingTime::default();
+    assert_eq!(decide_with(&view, &propose(BoundUnit::new_dated(54, 0, [1; 10]).unwrap())).unwrap_err(),
+        Refusal::InvalidMutation { mutation: 0 });
     assert_eq!(decide_with(&view, &submit(vec![put_in(b"a", &[&fresh.bytes()])])).unwrap_err(),
         Refusal::InvalidMutation { mutation: 0 });
 }
@@ -1254,11 +1259,9 @@ fn ordered_adoption_requires_live_descendant_evidence_and_checks_parent_closure(
     use rtdb_typed::erase::binding::{self, AdoptionBirth, AdoptionEvidence, BindingEvidence, BindingIntent, BindingRef, BoundUnit, DescendantBindingProbe};
     use rtdb_value::coord::DatabaseId;
 
-    let mut view = defined();
-    view.definitions.insert(binding::table(), Defined::fresh(binding::definition()));
-    view.label_columns.insert(binding::table(), "_place".into());
+    let mut view = binding_view();
     let descendant = DatabaseId([3; 16]);
-    let unit = BoundUnit::new(54, [3; 16]);
+    let unit = BoundUnit::new_dated(54, 0, [3; 10]).unwrap();
     let binding = BindingRef { place: b"point".to_vec(), subject: [42; 32], intent: BindingIntent::Adopt { unit, descendant } };
     let Mutation::Put { table, row } = put(b"a", "writer") else { unreachable!() };
     let request = submit(vec![Mutation::PutBound { table, row, bindings: vec![binding.clone()] }]);
@@ -1287,18 +1290,16 @@ fn ordered_adoption_requires_live_descendant_evidence_and_checks_parent_closure(
 
 #[test]
 fn ordered_binding_parks_both_blind_intents_until_the_incumbent_settles() {
-    use rtdb_typed::erase::binding::{self, BindingEvidence, BindingIntent, BindingRef, BoundUnit};
+    use rtdb_typed::erase::binding::{BindingEvidence, BindingIntent, BindingRef, BoundUnit};
     use rtdb_value::labels::{ReaderScope, WriteLabels};
 
     let binding = BindingRef { place: b"singleton".to_vec(), subject: [42; 32],
-        intent: BindingIntent::Propose(BoundUnit::new(54, [19; 16])) };
+        intent: BindingIntent::Propose(BoundUnit::new_dated(54, 0, [19; 10]).unwrap()) };
     let point = binding.point(54);
-    let old = BoundUnit::new(54, [3; 16]);
+    let old = BoundUnit::new_dated(54, 0, [3; 10]).unwrap();
     let exact = BindingRef { intent: BindingIntent::Existing(old), ..binding.clone() };
     let scope = ReaderScope::PublicOnly.for_decision().with_write_labels(WriteLabels::Only([binding.place.clone()].into()));
-    let mut view = defined();
-    view.definitions.insert(binding::table(), Defined::fresh(binding::definition()));
-    view.label_columns.insert(binding::table(), "_place".into());
+    let mut view = binding_view();
     let request = |binding| {
         let Mutation::Put { table, row } = put(b"carrier", "writer") else { unreachable!() };
         submit(vec![Mutation::PutBound { table, row, bindings: vec![binding] }])
@@ -1339,22 +1340,20 @@ fn ordered_binding_parks_both_blind_intents_until_the_incumbent_settles() {
 
 #[test]
 fn ordered_binding_conflict_names_the_reference_in_carrier_order() {
-    use rtdb_typed::erase::binding::{self, BindingEvidence, BindingIntent, BindingRef, BoundUnit};
+    use rtdb_typed::erase::binding::{BindingEvidence, BindingIntent, BindingRef, BoundUnit};
 
     let first = BindingRef {
         place: b"singleton".to_vec(),
         subject: [9; 32],
-        intent: BindingIntent::Propose(BoundUnit::new(54, [1; 16])),
+        intent: BindingIntent::Propose(BoundUnit::new_dated(54, 0, [1; 10]).unwrap()),
     };
     let conflicting = BindingRef {
         subject: [7; 32],
-        intent: BindingIntent::Propose(BoundUnit::new(55, [2; 16])),
+        intent: BindingIntent::Propose(BoundUnit::new_dated(55, 0, [2; 10]).unwrap()),
         ..first.clone()
     };
-    let current = BoundUnit::new(55, [3; 16]);
-    let mut view = defined();
-    view.definitions.insert(binding::table(), Defined::fresh(binding::definition()));
-    view.label_columns.insert(binding::table(), "_place".into());
+    let current = BoundUnit::new_dated(55, 0, [3; 10]).unwrap();
+    let mut view = binding_view();
     view.bindings.insert(first.key(), BindingEvidence::Vacant { point: first.point(54) });
     view.bindings.insert(conflicting.key(), BindingEvidence::Live { point: conflicting.point(55), unit: current });
 
@@ -1369,18 +1368,16 @@ fn ordered_binding_conflict_names_the_reference_in_carrier_order() {
 
 #[test]
 fn ordered_binding_closed_names_the_reference_in_carrier_order() {
-    use rtdb_typed::erase::binding::{self, BindingEvidence, BindingIntent, BindingRef, BoundUnit};
+    use rtdb_typed::erase::binding::{BindingEvidence, BindingIntent, BindingRef, BoundUnit};
 
     let first = BindingRef {
         place: b"singleton".to_vec(),
         subject: [9; 32],
-        intent: BindingIntent::Propose(BoundUnit::new(54, [1; 16])),
+        intent: BindingIntent::Propose(BoundUnit::new_dated(54, 0, [1; 10]).unwrap()),
     };
-    let unit = BoundUnit::new(55, [2; 16]);
+    let unit = BoundUnit::new_dated(55, 0, [2; 10]).unwrap();
     let closed = BindingRef { subject: [7; 32], intent: BindingIntent::Propose(unit), ..first.clone() };
-    let mut view = defined();
-    view.definitions.insert(binding::table(), Defined::fresh(binding::definition()));
-    view.label_columns.insert(binding::table(), "_place".into());
+    let mut view = binding_view();
     view.bindings.insert(first.key(), BindingEvidence::Vacant { point: first.point(54) });
     view.bindings.insert(closed.key(), BindingEvidence::Closed);
 

@@ -104,6 +104,7 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
     let binding_commit = commit_ts.unwrap_or_else(|| {
         assigned.unwrap_or(view.cut.system_time).max(view.meta().census_fold().moment_time())
     });
+    // Retirement sets a lower mint bound for proposals. Every create needs the keeper witness.
     predecessor.binding_time = rtdb_typed::erase::binding::BindingTime::new(witnessed_lower,
         adapter.binding_retirement.map(|windows| (binding_commit, windows.w_floor, windows.skew_ceil)));
     predecessor.global_through = Version(position.saturating_sub(1));

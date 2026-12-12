@@ -5,7 +5,7 @@
         "rust/crates/adapter-api/src/typed/append.rs"
       ],
       "require": {
-        "AD1 an undated binding is refused on every wire intent": "(?s)pub fn binding_ref_from_wire.*?invalid_request_status\\(.*?intent: BindingIntent::from_unit\\(\\s*BoundUnit::from_bytes\\(&binding\\.proposed_unit\\)\\s*\\.filter\\(\\|unit\\| unit\\.mint_ms\\(\\)\\.is_some\\(\\)\\)\\s*\\.ok_or_else\\(invalid\\)\\?,\\s*binding\\.must_exist,.*?binding\\.descendant.*?binding\\.attach_only"
+        "AD1 an undated binding is refused on every wire intent": "(?s)pub fn binding_ref_from_wire.*?invalid_request_status\\(.*?intent: BindingIntent::from_unit\\(\\s*BoundUnit::from_bytes\\(&binding\\.proposed_unit\\)\\.ok_or_else\\(invalid\\)\\?,\\s*binding\\.must_exist,.*?binding\\.descendant.*?binding\\.attach_only"
       }
     },
     {
@@ -14,8 +14,12 @@
       ],
       "require": {
         "AD1 the bound-unit parser recognizes the dated tag": "const V2: [^\\n]*b\"RTDBIND2\";[\\s\\S]*?let \\(mint_ms, random\\) = rest\\.strip_prefix\\(Self::V2\\)\\?\\.split_at\\(6\\);",
-        "AD1 the proposal horizon is computed from commit time and both policy extrema": "i128::from\\(commit\\.0\\) - w_floor\\.as_micros\\(\\) as i128 \\+ MINT_SKEW\\.as_micros\\(\\) as i128 \\+ skew_ceil\\.as_micros\\(\\) as i128[\\s\\S]*?unit\\.mint_micros\\(\\)\\.is_some_and\\(\\|mint\\| mint >= horizon\\)",
-        "AD1 mint admission reads the keeper lower bound independently of the horizon": "pub fn admits_create\\(self, unit: BoundUnit\\) -> bool \\{\\s*unit\\.mint_micros\\(\\)\\.is_none_or\\(\\|mint\\| \\{\\s*self\\.witnessed_lower\\.is_some_and\\(\\|lower\\| mint <= i128::from\\(lower\\.0\\) \\+ MINT_SKEW\\.as_micros\\(\\) as i128\\)\\s*\\}\\)"
+        "AD1 the proposal horizon is computed from commit time and both policy extrema": "i128::from\\(commit\\.0\\) - w_floor\\.as_micros\\(\\) as i128 \\+ MINT_SKEW\\.as_micros\\(\\) as i128 \\+ skew_ceil\\.as_micros\\(\\) as i128[\\s\\S]*?self\\.horizon_micros\\.is_none_or\\(\\|horizon\\| unit\\.mint_micros\\(\\) >= horizon\\)",
+        "AD1 mint admission reads the keeper lower bound independently of the horizon": "pub fn admits_create\\(self, unit: BoundUnit\\) -> bool \\{\\s*self\\.witnessed_lower\\.is_some_and\\(\\|lower\\| \\{\\s*unit\\.mint_micros\\(\\) <= i128::from\\(lower\\.0\\) \\+ MINT_SKEW\\.as_micros\\(\\) as i128\\s*\\}\\)",
+        "AD1 binary and human-readable bindings require a mint": "(?s)pub struct BoundUnit \\{\\s*cell: u64,\\s*mint_ms: \\[u8; 6\\],\\s*random10: \\[u8; 10\\],\\s*\\}.*?#\\[serde\\(deny_unknown_fields\\)\\]\\s*struct UnitFields \\{\\s*cell: u64,\\s*mint_ms: \\[u8; 6\\],\\s*random10: \\[u8; 10\\],\\s*\\}.*?if deserializer\\.is_human_readable\\(\\) \\{\\s*let UnitFields \\{ cell, mint_ms, random10 \\} = <UnitFields as serde::Deserialize>::deserialize\\(deserializer\\)\\?;\\s*Ok\\(Self \\{ cell, mint_ms, random10 \\}\\)\\s*\\} else \\{\\s*let bytes = <\\[u8; 32\\] as serde::Deserialize>::deserialize\\(deserializer\\)\\?;\\s*Self::from_bytes\\(&bytes\\)"
+      },
+      "forbid": {
+        "AD1 no undated binding encoder or decoder": "(?s)\\A(?:(?!#\\[cfg\\(test\\)\\]).)*(?:RTDBIND1|enum UnitEncoding|rest\\.strip_prefix\\(Self::V1\\))"
       }
     },
     {
@@ -31,7 +35,7 @@
         "rust/crates/shard/src/plane.rs"
       ],
       "require": {
-        "AD1 placed Publish admits the adopted request before dispatch": "PublicationOp::Publish \\{ id, manifest, tail, within, visibility, expiry, turn, edep_stamp, adoption \\} => \\{(?:(?!\\n            \\})[\\s\\S])*?let transact = request\\.transact\\(\\)\\.clone\\(\\)\\.with_binding_adoption\\(adoption\\);\\s*\\*request\\.transact_mut\\(\\) = core\\.erasure\\(\\)\\.admit_erase_ancestry\\(&transact\\)\\.await\\?;\\s*(?://[^\\n]*\\n\\s*)*let receipt = order_shard_request\\(core, request\\)\\.await;"
+        "AD1 placed Publish admits the adopted request before dispatch": "PublicationOp::Publish \\{ id, manifest, tail, within, visibility, expiry, turn, edep_stamp, adoption \\} => \\{(?:(?!\\n            \\})[\\s\\S])*?let transact = request\\.transact\\(\\)\\.clone\\(\\)\\.with_binding_adoption\\(adoption\\);\\s*\\*request\\.transact_mut\\(\\) = core\\.erasure\\(\\)\\.admit_erase_ancestry\\(&transact\\)\\.await\\?;\\s*(?://[^\\n]*\\n\\s*)*let counter_home = counter_home\\(core, &request\\);\\s*let receipt = order_shard_request\\(core, request\\)\\.await;"
       }
     },
     {
@@ -39,9 +43,9 @@
         "rust/crates/typed/src/judge.rs"
       ],
       "require": {
-        "AD1 a stale or undated proposal refuses before the carrier reads binding state": "(?s)if let BindingIntent::Propose\\(unit\\) = binding\\.intent\\s*&& !binding_time\\.admits_proposal\\(unit\\)\\s*\\{\\s*return Err\\(Refusal::BindingProposalExpired \\{ mutation, binding_ref_index \\}\\);\\s*\\}\\s*\\}\\s*for \\(binding_ref_index, binding\\) in bindings\\.iter\\(\\)\\.enumerate\\(\\) \\{(?:(?!\\n\\}).)*?let evidence = overlay\\.view\\.view\\.unit_binding",
-        "AD1 every ordered creation runs the mint admission check": "let append_binding = matches!\\(decision, BindingDecision::Create\\(_\\)\\) && !binding\\.intent\\.attach_only\\(\\);[\\s\\S]*?if append_binding \\{\\s*if !binding_time\\.admits_create\\(unit\\) \\{ return Err\\(invalid\\(\\)\\); \\}\\s*let issued_at",
-        "AD1 a plain Put refuses both bound-unit formats": "Mutation::Put \\{ table, row \\} \\| Mutation::PutBound \\{ table, row, \\.\\. \\} => \\{[\\s\\S]*?if crate::erase::binding::is_system_table\\(table\\) \\|\\| row\\.units\\.iter\\(\\)\\.any\\(\\|unit\\| crate::erase::binding::BoundUnit::from_bytes\\(unit\\)\\.is_some\\(\\)\\) \\{\\s*return Err\\(Refusal::InvalidMutation \\{ mutation \\}\\);"
+        "AD1 every ordered creation runs the mint admission check": "let append_binding = matches!\\(decision, BindingDecision::Create\\(_\\)\\) && !binding\\.intent\\.attach_only\\(\\);[\\s\\S]*?if append_binding \\{\\s*if !binding_time\\.admits_create\\(unit\\) \\{\\s*return Err\\(invalid\\(\\)\\);\\s*\\}\\s*let issued_at",
+        "AD1 a stale proposal refuses before the carrier reads binding state": "(?s)if let BindingIntent::Propose\\(unit\\) = binding\\.intent\\s*&& !binding_time\\.admits_proposal\\(unit\\)\\s*\\{\\s*return Err\\(Refusal::BindingProposalExpired \\{ mutation, binding_ref_index \\}\\);\\s*\\}\\s*\\}\\s*for \\(binding_ref_index, binding\\) in bindings\\.iter\\(\\)\\.enumerate\\(\\) \\{(?:(?!\\n\\}).)*?let evidence = overlay\\.view\\.view\\.unit_binding",
+        "AD1 a plain Put refuses a reserved dated binding unit": "Mutation::Put \\{ table, row \\} \\| Mutation::PutBound \\{ table, row, \\.\\. \\} => \\{[\\s\\S]*?if crate::erase::binding::is_system_table\\(table\\) \\|\\| row\\.units\\.iter\\(\\)\\.any\\(\\|unit\\| crate::erase::binding::BoundUnit::from_bytes\\(unit\\)\\.is_some\\(\\)\\) \\{\\s*return Err\\(Refusal::InvalidMutation \\{ mutation \\}\\);"
       }
     },
     {
@@ -50,6 +54,30 @@
       ],
       "require": {
         "AD1 embedded decisions carry the witnessed lower bound and ordered proposal horizon": "let binding_time = rtdb_typed::erase::binding::BindingTime::new\\(\\s*self\\.retention\\.witnessed_lower\\(\\),\\s*self\\.binding_proposal_window\\.map\\(\\|\\(window, skew\\)\\| \\(time, window, skew\\)\\),\\s*\\);[\\s\\S]*?let mut view = PredecessorView::new\\([^\\n]*binding_time\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/adapter_resolve/judgment.rs"
+      ],
+      "require": {
+        "AD1 hosted creation carries its own witness even with retirement disabled": "predecessor\\.binding_time = rtdb_typed::erase::binding::BindingTime::new\\(witnessed_lower,\\s*adapter\\.binding_retirement\\.map\\(\\|windows\\| \\(binding_commit, windows\\.w_floor, windows\\.skew_ceil\\)\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/outcome.rs"
+      ],
+      "require": {
+        "AD1 both recorded attachment routes decode a dated unit before accepting the witness": "(?s)Kind::LineageAttach\\(attach\\) => \\{.*?let unit = attach\\.unit\\.as_deref\\(\\)\\.and_then\\(BoundUnit::from_bytes\\)\\.ok_or_else\\(invalid_record\\)\\?;(?:(?!\\n        \\}).)*?Ok\\(Route::Birth\\) => AdoptionWitness::Birth\\(basis\\),\\s*Ok\\(Route::Probe\\) => AdoptionWitness::Probe\\(basis\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/data/service/family_subjects/descendant.rs"
+      ],
+      "require": {
+        "AD1 descendant Live requires the exact dated binding unit": "let unit = BoundUnit::from_bytes\\(&live\\.unit\\)\\.filter\\(\\|unit\\| \\*unit == binding\\.intent\\.unit\\(\\)\\)\\.ok_or_else\\(incomplete\\)\\?;"
       }
     },
     {

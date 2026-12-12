@@ -619,7 +619,7 @@ mod tests {
             left.number().unwrap().max(right.number().unwrap()).checked_add(1)).unwrap();
         let common = b"shared unit".to_vec();
         let other = b"other unit".to_vec();
-        let binding = BoundUnit::new(37, [5; 16]);
+        let binding = BoundUnit::new_dated(37, 0, [5; 10]).unwrap();
         let part = Part::new(Vec::new(), Vec::new(), Some(Alternative {
             condition: Condition::Adds(BoundedAddGroup::new(vec![BoundedAdd {
                 table: table.clone(), place: place.to_vec(), id: b"left".to_vec(), column: "count".into(),

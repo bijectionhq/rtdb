@@ -53,7 +53,9 @@ An operation that requires retired erase evidence receives the retryable `EraseR
 
 The shared binding judgement takes positive liveness at the append's predecessor.
 The caller seals the carrier under an exact unit and sends those same bytes as its proposal.
-The unit encodes the big-endian R97 cell, the ASCII tag `RTDBIND1` and 16 bytes of minter entropy.
+The unit encodes the big-endian R97 cell, the ASCII tag `RTDBIND2`, six big-endian bytes of Unix milliseconds and ten bytes of minter entropy.
+Submit and Stage refuse an undated binding reference as `InvalidRequest` with `NotApplied`, regardless of intent.
+Replay, binding storage and descendant evidence require the dated format.
 Standalone units and units minted for Home rows use the big-endian `HOME_UNIT_PREFIX` published by the Data API.
 A row with numeric cell `0xFFFF_FFFF_FFFF_FFFF` still routes by that cell, and a unit minted with its prefix anchors at Home through the cross-owner attachment path.
 A vacancy creates the proposed unit, and a live match attaches idempotently.
@@ -129,7 +131,7 @@ The carrier can reuse a premise with a marker for its own carrier place.
 An erase copy removes its unit's premise as it folds the closure, so closure retirement cannot restore liveness.
 Placement invalidates premises at a place when its owner set changes.
 The receiver can install current premises with the transferred markers before adoption.
-CU1 checks every dated binding creation against the keeper-witnessed lower bound and applies the durable proposal horizon at the ordered Submit or Publish cut.
+CU1 checks every binding creation against the keeper-witnessed lower bound and applies the durable proposal horizon at the ordered Submit or Publish cut.
 Embedded databases use the same check against their explicit time witness and apply the same proposal horizon when opened with a witness window and maximum skew.
 Adopt first checks the descendant's witnessed birth and inherited ledger prefixes.
 An older adoption uses the authorized member-read route to get the live binding's issuance version and applied erase-ledger marks.

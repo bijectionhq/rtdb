@@ -3065,8 +3065,8 @@ mod waiting_tests {
         let admission = PublicationAdmission { writer: binding, grant: None };
         let id = PublicationId { database: binding.db_log, principal: [1; 32], key: vec![2; 16] };
         let key = PartKey { cell: PartCell::HOME, name: b"part".to_vec() };
-        let old = BoundUnit::new(37, [5; 16]);
-        let fresh = BoundUnit::new(37, [6; 16]);
+        let old = BoundUnit::new_dated(37, 0, [5; 10]).unwrap();
+        let fresh = BoundUnit::new_dated(37, 0, [6; 10]).unwrap();
         let erase = GuardedWrite::adapter(id.principal, Submit {
             database_id: id.database.bytes(), retry_key: vec![3; 16], guards: vec![], alternative: None, within: None,
             ops: vec![adapter::Mutation::Erase(EraseUnits { units: [old.bytes()].into(), permit: [1; 32], hold: None })],
@@ -3123,7 +3123,7 @@ mod waiting_tests {
         let (rtdb_value::cell::Cell::At(binding_cell), _) =
             rtdb_tx::typed::placer::place_row(&writer.head(), &binding::table(), &binding_key).unwrap()
             else { panic!("binding point has a numeric cell"); };
-        let unit = BoundUnit::new(binding_cell, [5; 16]);
+        let unit = BoundUnit::new_dated(binding_cell, 0, [5; 10]).unwrap();
         let closed = BindingRef { place: place.clone(), subject, intent: BindingIntent::Existing(unit) };
         let first_subject = [8; 32];
         let first_key = rtdb_value::place::row_key(&place, &first_subject);
@@ -3131,7 +3131,7 @@ mod waiting_tests {
             rtdb_tx::typed::placer::place_row(&writer.head(), &binding::table(), &first_key).unwrap()
             else { panic!("binding point has a numeric cell"); };
         let first = BindingRef {
-            place: place.clone(), subject: first_subject, intent: BindingIntent::Propose(BoundUnit::new(first_cell, [6; 16])),
+            place: place.clone(), subject: first_subject, intent: BindingIntent::Propose(BoundUnit::new_dated(first_cell, 0, [6; 10]).unwrap()),
         };
         let part = Part::new(vec![], vec![adapter::Mutation::PutBound {
             table: table(), row: PutRow {
@@ -3211,7 +3211,7 @@ mod waiting_tests {
             let (CellAddress::At(cell), _) =
                 rtdb_tx::typed::placer::place_row(&writer.head(), &binding::table(), &key).unwrap()
                 else { panic!("binding point has a numeric cell"); };
-            BindingRef { place: place.clone(), subject, intent: BindingIntent::Propose(BoundUnit::new(cell, [nonce; 16])) }
+            BindingRef { place: place.clone(), subject, intent: BindingIntent::Propose(BoundUnit::new_dated(cell, 0, [nonce; 10]).unwrap()) }
         };
         let incumbent = proposal([7; 32], 1);
         let conflicting = proposal([7; 32], 2);

@@ -334,7 +334,7 @@ mod tests {
         let binding_ref = BindingRef {
             place: b"singleton".to_vec(),
             subject: [42; 32],
-            intent: BindingIntent::Existing(BoundUnit::new(54, [1; 16])),
+            intent: BindingIntent::Existing(BoundUnit::new_dated(54, 0, [1; 10]).unwrap()),
         };
         let closed = wire::refusal::BindingClosed {
             mutation_ordinal: Some(2),
@@ -360,9 +360,9 @@ mod tests {
         let binding_ref = BindingRef {
             place: b"singleton".to_vec(),
             subject: [42; 32],
-            intent: BindingIntent::Existing(BoundUnit::new(54, [1; 16])),
+            intent: BindingIntent::Existing(BoundUnit::new_dated(54, 0, [1; 10]).unwrap()),
         };
-        let current = BoundUnit::new(54, [2; 16]);
+        let current = BoundUnit::new_dated(54, 0, [2; 10]).unwrap();
         let conflict = wire::refusal::BindingConflict {
             mutation_ordinal: Some(2),
             current_unit: current.bytes().into(),

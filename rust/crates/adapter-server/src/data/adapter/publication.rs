@@ -355,10 +355,10 @@ mod tests {
             id: b"row".to_vec(), place: b"tenant".to_vec(), units: Default::default(),
             valid_from: None, valid_to: None, expires: None, columns: Default::default(),
         };
-        let unit = BoundUnit::new(54, [1; 16]);
+        let unit = BoundUnit::new_dated(54, 0, [1; 10]).unwrap();
         let closed = BindingRef { place: row.place.clone(), subject: [7; 32], intent: BindingIntent::Existing(unit) };
         let first = BindingRef {
-            subject: [8; 32], intent: BindingIntent::Propose(BoundUnit::new(55, [2; 16])), ..closed.clone()
+            subject: [8; 32], intent: BindingIntent::Propose(BoundUnit::new_dated(55, 0, [2; 10]).unwrap()), ..closed.clone()
         };
         let primary = vec![Mutation::Put { table: table.clone(), row: row.clone() }];
         let fallback = vec![Mutation::PutBound { table, row, bindings: vec![first, closed.clone(), closed.clone()] }];

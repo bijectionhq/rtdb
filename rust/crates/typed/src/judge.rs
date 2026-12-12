@@ -993,7 +993,9 @@ fn bind_carrier(
             }
             _ => {
                 if append_binding {
-                    if !binding_time.admits_create(unit) { return Err(invalid()); }
+                    if !binding_time.admits_create(unit) {
+                        return Err(invalid());
+                    }
                     let issued_at = i64::try_from(position.0).map_err(|_| invalid())?;
                     issued.insert(key, unit);
                     emitted.push(Write::Put { table: table.clone(), row: binding.live_row(unit, issued_at) });

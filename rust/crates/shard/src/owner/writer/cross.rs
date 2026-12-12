@@ -1748,7 +1748,7 @@ mod tests {
     fn binding_partb_decodes_the_home_anchor_separately_from_the_numeric_cell() {
         use rtdb_value::{cell::Cell, unit_digest::HOME_UNIT_PREFIX};
 
-        let unit = rtdb_typed::erase::binding::BoundUnit::new(HOME_UNIT_PREFIX, [1; 16]);
+        let unit = rtdb_typed::erase::binding::BoundUnit::new_dated(HOME_UNIT_PREFIX, 0, [1; 10]).unwrap();
         let point = rtdb_typed::erase::binding::BindingPoint { cell: HOME_UNIT_PREFIX, subject: [2; 32] };
         assert_eq!(binding_read_cell(&ReadKey::Anchor { unit: unit.anchor() }), Some(Cell::Home));
         assert_eq!(binding_read_cell(&ReadKey::BindingPremise { point, carrier: Cell::At(point.cell) }), Some(Cell::At(HOME_UNIT_PREFIX)));

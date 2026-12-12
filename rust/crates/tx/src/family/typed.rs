@@ -1081,7 +1081,7 @@ fn mutation_of(mutation: proto::Mutation) -> Result<Mutation> {
             use rtdb_typed::erase::binding::{BindingIntent, BindingRef, BoundUnit};
             let bindings = bound.bindings.into_iter().map(|binding| {
                 let unit = BoundUnit::from_bytes(&required(binding.proposed_unit, "a binding proposal")?)
-                    .ok_or_else(|| invalid("A binding proposal must be an R97 binding unit"))?;
+                    .ok_or_else(|| invalid("A binding proposal must be a dated RTDBIND2 unit"))?;
                 Ok::<_, rtdb_value::error::Anomaly>(BindingRef {
                     place: required(binding.place, "a binding place")?,
                     subject: array(required(binding.subject, "a binding subject")?, "binding subject")?,
@@ -1973,6 +1973,35 @@ mod tests {
                 on_false: vec![Mutation::DropTable { table: notes(), permit: [8; 32] }],
             }),
             within: HistoryWindow::between(Timestamp(1), Timestamp(2)),
+        }
+    }
+
+    #[test]
+    fn the_transaction_family_refuses_an_undated_binding_in_each_intent() {
+        use rtdb_typed::erase::binding::{BindingIntent, BindingRef, BoundUnit};
+        use rtdb_value::coord::DatabaseId;
+
+        let unit = BoundUnit::new_dated(54, 100, [7; 10]).unwrap();
+        let descendant = DatabaseId([6; 16]);
+        for intent in [
+            BindingIntent::Propose(unit),
+            BindingIntent::Existing(unit),
+            BindingIntent::Adopt { unit, descendant },
+            BindingIntent::Attach { unit, descendant },
+        ] {
+            let op = Mutation::PutBound {
+                table: notes(),
+                row: PutRow {
+                    id: b"a".to_vec(), place: b"p".to_vec(), units: Default::default(),
+                    valid_from: None, valid_to: None, expires: None, columns: Default::default(),
+                },
+                bindings: vec![BindingRef { place: b"p".to_vec(), subject: [3; 32], intent }],
+            };
+            let mut encoded = mutation(&op).unwrap();
+            assert_eq!(mutation_of(encoded.clone()).unwrap(), op);
+            let Some(proto::mutation::Kind::PutBound(bound)) = encoded.kind.as_mut() else { unreachable!() };
+            bound.bindings[0].proposed_unit.as_mut().unwrap()[8..16].copy_from_slice(b"RTDBIND1");
+            assert_eq!(mutation_of(encoded).unwrap_err().code, invalid("").code);
         }
     }
 

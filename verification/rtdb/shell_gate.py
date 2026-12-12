@@ -6093,19 +6093,31 @@ class ShellTests(unittest.TestCase):
 
     def test_unit_binding_retirement_mutants(self):
         shell = "unit-binding-retirement"
+        self.check_forbidden_replacements(shell, "AD1 no undated binding encoder or decoder",
+            "        let (mint_ms, random) = rest.strip_prefix(Self::V2)?.split_at(6);",
+            ('        if rest.starts_with(b"RTDBIND1") { return Self::new_dated(cell, 0, [0; 10]); }\n'
+             "        let (mint_ms, random) = rest.strip_prefix(Self::V2)?.split_at(6);",))
         for law, original, mutant in (
             ("AD1 an undated binding is refused on every wire intent",
-             ".filter(|unit| unit.mint_ms().is_some())", ""),
+             "BoundUnit::from_bytes(&binding.proposed_unit).ok_or_else(invalid)?",
+             "BoundUnit::new_dated(0, 0, [0; 10]).ok_or_else(invalid)?"),
             ("AD1 the bound-unit parser recognizes the dated tag",
              'const V2: &\'static [u8; 8] = b"RTDBIND2";',
              'const V2: &\'static [u8; 8] = b"RTDBIND3";'),
+            ("AD1 binary and human-readable bindings require a mint",
+             "#[serde(deny_unknown_fields)]\nstruct UnitFields", "struct UnitFields"),
             ("AD1 the proposal horizon is computed from commit time and both policy extrema",
-             "unit.mint_micros().is_some_and(|mint| mint >= horizon)",
-             "unit.mint_micros().is_none_or(|mint| mint >= horizon)"),
+             "unit.mint_micros() >= horizon", "true"),
             ("AD1 mint admission reads the keeper lower bound independently of the horizon",
              "self.witnessed_lower.is_some_and(|lower|", "self.horizon_micros.is_some_and(|lower|"),
             ("AD1 embedded decisions carry the witnessed lower bound and ordered proposal horizon",
              "self.binding_proposal_window.map(|(window, skew)| (time, window, skew)),", "None,"),
+            ("AD1 hosted creation carries its own witness even with retirement disabled",
+             "BindingTime::new(witnessed_lower,", "BindingTime::new(None,"),
+            ("AD1 both recorded attachment routes decode a dated unit before accepting the witness",
+             "attach.unit.as_deref().and_then(BoundUnit::from_bytes)", "BoundUnit::new_dated(0, 0, [0; 10])"),
+            ("AD1 descendant Live requires the exact dated binding unit",
+             "BoundUnit::from_bytes(&live.unit)", "Some(binding.intent.unit())"),
             ("AD1 a shard grant's frame carries the keeper-witnessed lower bound",
              ".with_witnessed_lower(self.witnessed_lo)", ""),
             ("AD1 placed Publish admits the adopted request before dispatch",
@@ -6113,7 +6125,7 @@ class ShellTests(unittest.TestCase):
             ("AD1 placed Publish admits the adopted request before dispatch",
              "*request.transact_mut() = core.erasure().admit_erase_ancestry(&transact).await?;",
              "*request.transact_mut() = transact;"),
-            ("AD1 a stale or undated proposal refuses before the carrier reads binding state",
+            ("AD1 a stale proposal refuses before the carrier reads binding state",
              "&& !binding_time.admits_proposal(unit)", "&& false"),
             ("AD1 every ordered creation runs the mint admission check",
              "if !binding_time.admits_create(unit)", "if false"),

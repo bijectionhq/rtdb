@@ -14999,6 +14999,13 @@
     "serde.variant Phase::Capturing"
    ],
    "reason": "SHARD-v2 \u00a72.10-H.19.0: the family fence slot record replaces the single-capture fence phases"
+  },
+  {
+   "names": [
+    "wire.literal BoundUnit.RTDBIND1",
+    "wire.literal BoundUnit.human_readable.cell+random"
+   ],
+   "reason": "Coordinator O6 removes undated binding units. Ordered creation, replay, receipts and descendant proofs require the mint in RTDBIND2."
   }
  ]
 }

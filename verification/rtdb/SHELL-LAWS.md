@@ -328,3 +328,13 @@ The existing readiness checks at configuration decode, domain assembly and datab
 | LW scan after an attachment becomes a binding | Strengthened | Family pages read both relations at one retained member cut and merge them with the same exclusive keyset under the current mask. |
 | AD1 and AD2 | Moved | The existing mint, frontier and exact-point checks carry a route witness, and both backends use the common probe result and complete-batch checks. |
 | PO-1 | Updated | The shared TxBatch descriptor advances for lineage attachment on both single-owner and placed databases. |
+
+### Dated binding cutover (coordinator O6)
+
+| Law | Disposition | Binding |
+| --- | --- | --- |
+| The unit binding codec admits undated RTDBIND1 bytes and untagged receipts | **GONE BY DESIGN** | Coordinator O6 removes undated binding units so every binding has a provable mint time. AD1 now binds dated-only wire, receipt and replay admission, including both descendant witness routes. |
+| An undated proposal is refused at the ordered horizon | Moved | The checked RTDBIND2 decoder refuses undated references before any intent, retirement policy or probe is interpreted. The ordered horizon still refuses stale dated proposals. |
+| Creation can skip the mint witness on an undated unit | **GONE BY DESIGN** | Coordinator O6 makes mint time mandatory. Embedded and hosted creation require a lower time witness independently of the horizon. |
+| A plain Put refuses both bound-unit formats | Moved | RTDBIND2 remains the reserved binding format for plain Put admission. RTDBIND1 is no longer a binding format under O6. |
+| Placed Publish admits the adopted request before dispatch | Moved | The control follows the admitted request through the intervening Home counter lookup. |

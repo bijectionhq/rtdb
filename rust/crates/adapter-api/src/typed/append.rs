@@ -530,9 +530,7 @@ pub fn binding_ref_from_wire(binding: &proto::UnitBindingRef) -> Result<BindingR
         place: binding.place.to_vec(),
         subject: binding.subject.as_ref().try_into().map_err(|_| invalid())?,
         intent: BindingIntent::from_unit(
-            BoundUnit::from_bytes(&binding.proposed_unit)
-                .filter(|unit| unit.mint_ms().is_some())
-                .ok_or_else(invalid)?,
+            BoundUnit::from_bytes(&binding.proposed_unit).ok_or_else(invalid)?,
             binding.must_exist,
             binding.descendant.as_deref().map(|id| rtdb_value::coord::DatabaseId::from_slice(id).ok_or_else(invalid)).transpose()?,
             binding.attach_only,

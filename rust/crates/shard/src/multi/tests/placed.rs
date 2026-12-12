@@ -821,9 +821,13 @@ fn put_bound(place: &[u8], id: &[u8], bindings: Vec<rtdb_typed::erase::binding::
 }
 
 async fn binding_fixture() -> (Database, ShardWriter, ShardWriter, Vec<u8>, Vec<rtdb_typed::erase::binding::BindingRef>) {
+    use std::sync::atomic::AtomicI64;
     use rtdb_typed::erase::binding::{self, BindingIntent, BindingRef, BoundUnit};
 
-    let (database, mut home, mut two) = defined().await;
+    let lower = Arc::new(AtomicI64::new(0));
+    let database = windowed(&lower, 5_000);
+    database.home.place(vec![quarter(0x80)], ShardId(2), 1).await.unwrap();
+    let (mut home, mut two) = defined_over(&database, None).await;
     register_units(&mut home, &mut two).await;
     let declare = typed(&home, 200, vec![], vec![adapter::Mutation::DefineGoverned {
         def: binding::definition(), visibility: rtdb_value::labels::Visibility { column: "_place".into() },
@@ -839,7 +843,7 @@ async fn binding_fixture() -> (Database, ShardWriter, ShardWriter, Vec<u8>, Vec<
         let key = rtdb_value::place::row_key(&place, &subject);
         let (rtdb_value::cell::Cell::At(cell), _) = rtdb_tx::typed::placer::place_row(home.head(), &binding::table(), &key).unwrap()
             else { panic!("a placed binding has a numeric cell") };
-        BindingRef { place, subject, intent: BindingIntent::Propose(BoundUnit::new(cell, [range; 16])) }
+        BindingRef { place, subject, intent: BindingIntent::Propose(BoundUnit::new_dated(cell, 0, [range; 10]).unwrap()) }
     }).collect();
     (database, home, two, carrier, bindings)
 }
@@ -917,7 +921,10 @@ async fn binding_partb_remote_freeze_parks_then_conflict_and_closure_keep_typed_
     }).unwrap();
     two.rebase(live.clone().with_meta(Arc::new(frozen))).unwrap();
 
-    let different = BindingRef { intent: BindingIntent::Propose(BoundUnit::new(unit.anchor().cell_number(), [99; 16])), ..incumbent.clone() };
+    let different = BindingRef {
+        intent: BindingIntent::Propose(BoundUnit::new_dated(unit.anchor().cell_number(), 0, [99; 10]).unwrap()),
+        ..incumbent.clone()
+    };
     let conflict = || put_bound(&carrier, b"conflict", vec![different.clone()]);
     let parked = anchored(&home, typed(&home, 211, vec![], vec![conflict()]));
     assert_eq!(home.run(&[parked]).await.remove(0).unwrap_err().code, rtdb_tx::errors::BINDING_REPLAN);
@@ -959,7 +966,7 @@ async fn binding_partb_publish_preserves_the_refused_reference_and_the_staged_pa
     let incumbent = &bindings[0];
     let current = incumbent.intent.unit();
     let conflicting = BindingRef {
-        intent: BindingIntent::Propose(BoundUnit::new(current.anchor().cell_number(), [99; 16])),
+        intent: BindingIntent::Propose(BoundUnit::new_dated(current.anchor().cell_number(), 0, [99; 10]).unwrap()),
         ..incumbent.clone()
     };
     let (ground, id) = (ground(), publication(&home));

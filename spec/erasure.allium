@@ -468,15 +468,15 @@ rule ErasedUnitsStayClosed {
     -- Placement invalidates premises supported by the former owner set and admits only the carry or a new ordered verdict.
     -- The writer seals the carrier under an exact unit before ordering, and the request commits to that proposal at the binding point.
     -- The writer can open the binding's minting cell under its exact place write grant without observing the binding row.
-    -- The proposal carries the binding cell, the binding unit domain tag and fresh random bytes from the minter.
-    -- Public binding references carry RTDBIND2 with an unsigned six-byte Unix millisecond mint time after the cell and tag.
+    -- Every binding unit encodes the big-endian R97 cell, the RTDBIND2 tag, an unsigned six-byte Unix millisecond mint time and ten bytes of fresh minter entropy.
     -- Public Propose, Existing, Adopt and Attach references with undated units refuse InvalidRequest with NotApplied before entering ordering or reading a descendant probe.
-    -- Every creation of a dated unit checks its mint time against the keeper-witnessed lower bound plus the format's fixed five seconds, even when retirement is disabled (AD1).
-    -- A domain retirement policy or a committed retirement head on any issuer in the lineage chain activates the proposal horizon.
+    -- Binding records, receipts, staged parts, snapshots and probe evidence admit only RTDBIND2.
+    -- Every binding creation requires a witnessed lower bound and checks the mandatory mint time against that bound plus the format's fixed five seconds, even when retirement is disabled (AD1).
+    -- A hosted domain retirement policy or a committed retirement head on any issuer in the lineage chain activates the proposal horizon.
     -- A committed head keeps that horizon active after configuration is removed.
     -- Embedded admission uses the same proposal horizon at its deciding timestamp when a proposal window is configured, and requires a witnessed lower bound for creation with or without that window.
     -- The embedded proposal window follows forks and remains in force across restores.
-    -- Before reading binding state, the selected carrier refuses an undated proposal or a mint time below commit time minus the minimum witness window plus five seconds and the maximum skew allowance.
+    -- Before reading binding state, the selected carrier refuses a Propose mint time below commit time minus the minimum witness window plus five seconds and the maximum skew allowance.
     -- BindingProposalExpired identifies the mutation and the binding reference and requires a newly minted unit and resealed carrier before retry.
     -- Adopt names a linked descendant and passes the ordinary binding closure check at the selected arm's ordered predecessor.
     -- A disposal admission disqualifies the descendant from either adoption route.
