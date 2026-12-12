@@ -543,6 +543,134 @@ fn unread_heads() -> Arc<rtdb_adapter_server::cell::heads::route::NodeHeads> {
 }
 
 #[tokio::test]
+async fn never_placed_changes_opens_an_owner_pass_and_reads_it_from_home() {
+    use crate::fixtures::cell_logs::CellLogs;
+    use rtdb_adapter_api::evidence::certificate::{verify_owner_change_page, verify_owner_pass_cut};
+    use rtdb_adapter_server::{
+        cell::heads::route::NodeHeads,
+        data::service::PoolData,
+    };
+    use rtdb_cell::head_access::{HeadAccess, SealedChangesReader};
+    use rtdb_history::certificate::{ClientState, Selection, SINGLE_LOG_TILE};
+    use rtdb_store::register::{Cell as CellId, Db, Pool};
+    use rtdb_trust::trust_roots::TrustRootFreshness;
+    use rtdb_typed::{model::{TableDef, TableName}, submit::{Mutation, PutRow, Submit, SubmitSeal}};
+    use rtdb_value::{cell::CellRange, coord::LogId};
+
+    struct OwnerLogs(CellLogs);
+    impl rtdb_cell::PoolLogs for OwnerLogs {
+        fn of(&self, pool: &Pool) -> rtdb_value::error::Result<rtdb_log::PoolLog> {
+            assert_eq!(pool.as_str(), "pool");
+            Ok(rtdb_log::PoolLog::new(Arc::new(self.0.handle(0)), self.0.verifier(), rtdb_log::CellLimits::TEST_DEFAULT, CellLogs::scope()))
+        }
+    }
+
+    let writer = Running::start_with_data(Some("secret"), FlightTransport::default(), FlightPorts::default(),
+        DataRoutes::Catalog, &["tenant"]).await;
+    let db = Db(uuid::Uuid::from_bytes(writer.database_id("tenant")));
+    let database = DatabaseId(*db.0.as_bytes());
+    let pool = Pool::new("pool");
+    let cell = CellId::new("cell");
+    let registers = rtdb_cell::registers::Registers::in_memory();
+    let records = registers.control_records();
+    use rtdb_cell::records::{NameRecord, NamedRecord};
+    records.create_named(&cell, db, &NamedRecord::new("tenant")).await.unwrap();
+    records.claim_route(&cell, "tenant", &pool, db, true).await.unwrap();
+    records.put_name(&pool, "tenant", None, &NameRecord::bound(db)).await.unwrap();
+    let heads = NodeHeads::new(HeadAccess::new(registers, Arc::new(OwnerLogs(writer.cell.logs().clone())), None, cell));
+    let monotonic = rtdb_effects::system::monotonic();
+    let roots = Arc::new(TrustRootFreshness::new(Arc::clone(&monotonic)));
+    heads.attach_pool_watch("pool".into(), monotonic, rtdb_effects::system::wall(), roots);
+    heads.attach_sealed_changes_reader(SealedChangesReader::new(pool, writer.cell.storage().clone()));
+
+    let seat = writer.seat("tenant");
+    let handle = seat.handle().as_ref();
+    let epoch = handle.adapter_writer().await.unwrap().epoch;
+    let table = TableName::new("public", "owner_rows").unwrap();
+    let submit = |retry, op| handle.adapter_submit(
+        epoch, [7; 32], Submit { database_id: LogId::of(database).bytes(),
+            retry_key: vec![retry; 16], ops: vec![op], guards: vec![], alternative: None, within: None },
+        SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted(),
+    );
+    let after = submit(1, Mutation::Define(TableDef {
+        table: table.clone(), columns: vec![], indexes: vec![], valid_time: false, expires: false, place_by: None,
+    })).await.unwrap().0.basis.position();
+    let receipt = submit(2, Mutation::Put { table: table.clone(), row: PutRow {
+        id: b"one".to_vec(), place: b"orders".to_vec(), columns: Default::default(), units: Default::default(),
+        valid_from: None, valid_to: None, expires: None,
+    }}).await.unwrap().0;
+    let through = receipt.basis.position();
+    let head = handle.current_head().await.unwrap();
+    assert!(head.shard_placement().is_absent());
+    let oid = head.state().snapshot().table_entry(&table.table_ref()).unwrap().oid;
+    let selection = Selection { tables: vec![oid], windows: vec![CellRange::ALL] };
+    let mut read_client = Data::connect(&writer.server, Some("rtdb:secret")).await;
+    let exact = |at| proto::ReadRequest {
+        database: "tenant".into(),
+        database_id: Some(Bytes::copy_from_slice(&database.0)),
+        selector: Some(proto::read_request::Selector::At(at)),
+        require_cut_evidence: true, seal_evidence: proto::SealKind::Exact.into(), ..Default::default()
+    };
+    let proto::read_reply::Outcome::Page(opening) = read_client.read_outcome(exact(after)).await else {
+        panic!("expected an opening cut");
+    };
+    let proto::read_reply::Outcome::Page(ceiling) = read_client.read_outcome(exact(through)).await else {
+        panic!("expected an upper cut");
+    };
+    let mut state = ClientState::default();
+    let opening = verify_owner_pass_cut(&opening, database.0, &selection, &mut state).unwrap();
+    let ceiling = verify_owner_pass_cut(&ceiling, database.0,
+        &Selection { tables: vec![], windows: vec![CellRange::ALL] }, &mut state).unwrap();
+    assert_eq!(opening.owner_windows, [SINGLE_LOG_TILE]);
+    assert_eq!(ceiling.owner_windows, [SINGLE_LOG_TILE]);
+    let [tile] = opening.owner_windows.as_slice() else { unreachable!() };
+
+    let receiver = Running::start_with_data(Some("secret"), FlightTransport::default(), FlightPorts::default(),
+        DataRoutes::Pool(PoolData {
+            ingress: Arc::new(PoolRoute { writer: writer.server.clone(), readers: Arc::clone(&writer.cell) }),
+            heads, successor: None,
+        }), &[]).await;
+    let mut client = Data::connect(&receiver.server, Some("rtdb:secret")).await;
+    let table = proto::Table { schema: "public".into(), name: "owner_rows".into() };
+    use proto::{changes_command::Command, changes_reply::Outcome};
+    let commands = [
+        Command::Open(proto::ChangesOpen {
+            database: "tenant".into(), database_id: Bytes::copy_from_slice(&database.0), after: opening.version,
+            through: Some(ceiling.version), reuse_certificates: true,
+            owner_scope: Some(proto::OwnerScope {
+                table: Some(table.clone()), cells: Some(proto::CellWindow { start: tile.start, end: tile.end }),
+                owner_hint: Some(tile.shard), tenancy: None,
+            }), ..Default::default()
+        }),
+        Command::RegisterInterest(proto::RegisterInterest {
+            interest: Some(proto::Interest { id: 1, target: Some(proto::interest::Target::Selection(proto::Selection {
+                table: Some(table), places: vec![Bytes::from_static(b"orders")], ..Default::default()
+            })) }),
+            authority: Some(proto::InterestAuthority::default()),
+        }),
+    ];
+    let (send, received) = futures::channel::mpsc::unbounded();
+    for command in commands {
+        send.unbounded_send(proto::ChangesCommand { command: Some(command) }).unwrap();
+    }
+    let request = client.request(received);
+    let mut replies = client.client.changes(request).await.unwrap().into_inner();
+    let (registered, page) = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        (replies.message().await.unwrap().unwrap(), replies.message().await.unwrap().unwrap())
+    }).await.unwrap();
+    assert!(matches!(registered.outcome, Some(Outcome::Registered(_))));
+    let Some(Outcome::Page(page)) = page.outcome else { panic!("expected an owner page") };
+    let verified = verify_owner_change_page(&page, database.0, opening.version, &selection, tile.shard, &mut state).unwrap();
+    assert_eq!(verified.version, ceiling.version);
+    assert_eq!(verified.owner_page.unwrap().time, Some(receipt.system_time));
+    assert_eq!(page.groups[0].events[0].id.as_ref(), b"one");
+    assert_eq!(handle.current_head().await.unwrap().cut(), head.cut());
+    drop((read_client, client, replies, send));
+    receiver.stop().await;
+    writer.stop().await;
+}
+
+#[tokio::test]
 async fn pool_data_calls_route_many_databases_locally_and_relay_the_write() {
     let writer = Running::start_with_data(
         Some("secret"), FlightTransport::default(), FlightPorts::default(), DataRoutes::Catalog, &["tenant"],

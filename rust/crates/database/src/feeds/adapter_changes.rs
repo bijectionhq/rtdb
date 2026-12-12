@@ -453,11 +453,11 @@ pub async fn read_adapter_changes_merged(
 /// Projects a single certified owner archive. Cell membership comes from the stored IID or the signed row address before
 /// the page strips erased coordinates. A carried owner head can hold other owners' rows.
 pub async fn read_adapter_owner_changes(
-    home: &CapturedHead, owner: OwnerFeed<'_>, cells: rtdb_value::cell::CellRange, storage: &DatabaseFiles,
+    home: &CapturedHead, owner: OwnerFeed<'_>, cells: Option<rtdb_value::cell::CellRange>, storage: &DatabaseFiles,
     request: &AdapterChangesRequest, complete: u64, min_floor: u64, line: &dyn LineClock,
 ) -> Result<AdapterChanges> {
     read_adapter_change_window(home, &[owner], Some(line), storage, request, complete, |_, _| Ok(true),
-        home.shard_placement(), min_floor, Some(cells)).await
+        home.shard_placement(), min_floor, cells).await
 }
 
 async fn read_adapter_change_window(

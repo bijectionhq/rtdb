@@ -784,6 +784,10 @@ pub fn judge(
 
 /// CR5: single-log evidence is home's frame of `database` at `v`, and never a placed one.
 pub fn single_log(frame: &SealedFrame, database: [u8; 16], v: u64) -> Result<u64, Invalid> {
+    open_single_log(frame, database, v).map(|opened| opened.at)
+}
+
+fn open_single_log(frame: &SealedFrame, database: [u8; 16], v: u64) -> Result<OpenedFrame, Invalid> {
     let opened = frame.open()?;
     let coordinates = opened.header.coordinates();
     if opened.database != database || opened.version != v || coordinates.stream != FrameStream::Home || coordinates.ordinal != 0 {
@@ -792,7 +796,56 @@ pub fn single_log(frame: &SealedFrame, database: [u8; 16], v: u64) -> Result<u64
     if opened.header.placed() {
         return Err(Invalid::Downgrade);
     }
-    Ok(opened.at)
+    Ok(opened)
+}
+
+/// The implicit placement authenticated by a Home frame on the single-log version line.
+pub const SINGLE_LOG_TILE: PlacementLeaf = PlacementLeaf { start: 0, end: None, shard: 0 };
+
+/// Admits the single-log instance of an owner page or a pass's opening cut.
+pub fn verify_single_log_owner_cut(
+    frame: &SealedFrame, database: [u8; 16], v: u64, selection: &Selection, kind: &ReadKind, state: &mut ClientState,
+) -> Result<Verified, Invalid> {
+    let opened = open_single_log(frame, database, v)?;
+    if state.placed_from.is_some() || state.known_loss.is_some() {
+        return Err(Invalid::Downgrade);
+    }
+    let line_time = opened.header.system_time();
+    let (feed_after, owner_page) = match kind {
+        ReadKind::OwnerPage { after, owner, witness, tenancy } => {
+            if *after > v { return Err(Invalid::Feed); }
+            if *owner != SINGLE_LOG_TILE.shard || selection.tables.len() != 1 || selection.windows != [CellRange::ALL] {
+                return Err(Invalid::Owners);
+            }
+            if tenancy.is_some() { return Err(Invalid::Tenancy); }
+            let time = match (line_time, witness) {
+                (Some(time), Some(TimeWitness::Judge)) => Some(time),
+                (None, None) => None,
+                (None, Some(TimeWitness::OwnerFrame(owner))) => {
+                    if owner.row_at_u.is_some() || owner.segment.is_some() || owner.tenure.is_some() {
+                        return Err(Invalid::Identity);
+                    }
+                    let at = owner.frame.open()?.version;
+                    if at >= v || (v >= state.incarnation_lsn.0 && at < state.incarnation_lsn.0) {
+                        return Err(Invalid::Feed);
+                    }
+                    let timed = open_single_log(&owner.frame, database, at)?;
+                    Some(timed.header.system_time().ok_or(Invalid::Judge)?)
+                }
+                _ => return Err(Invalid::Judge),
+            };
+            (Some(*after), Some(VerifiedOwnerPage { owner: *owner, epoch: 0, time }))
+        }
+        ReadKind::Pinned | ReadKind::Coverage => (None, None),
+        _ => return Err(Invalid::Downgrade),
+    };
+    state.page_certificate = None;
+    Ok(Verified {
+        database, version: v, feed_after, boundary: None,
+        rows: vec![OwnerIdentity { shard: SINGLE_LOG_TILE.shard, database, epoch: 0, epoch_from: 0, fenced_through: 0 }],
+        w: v, home_epoch: 0, judge_time: line_time, owners: vec![SINGLE_LOG_TILE.shard],
+        owner_windows: vec![SINGLE_LOG_TILE], owner_page, tenancy: Vec::new(),
+    })
 }
 
 /// Verifies `certificate` for a reply at `v` on `database` (R79 §3.3), raising `state` only on success.

@@ -249,9 +249,32 @@ pub async fn authenticate_retained_cut(
 
 /// A certified archive cut before a handoff, or the dedicated page at the boundary.
 pub enum ArchiveOwnerCut {
-    Page { certificate: Certificate, owner: certificate::VerifiedOwnerPage, witness: Option<certificate::TimeWitness> },
+    Page { certificate: ArchiveOwnerCertificate, owner: certificate::VerifiedOwnerPage, witness: Option<certificate::TimeWitness> },
     Boundary(Certificate),
     TenancyBoundary(Certificate),
+}
+
+pub enum ArchiveOwnerCertificate {
+    SingleLog { version: u64, frame: Box<certificate::SealedFrame> },
+    Placed(Box<Certificate>),
+}
+
+impl ArchiveOwnerCertificate {
+    pub fn version(&self) -> u64 {
+        match self {
+            Self::SingleLog { version, .. } => *version,
+            Self::Placed(certificate) => certificate.version,
+        }
+    }
+
+    pub fn owner_database(&self, owner: ShardId) -> Option<Uuid> {
+        match self {
+            Self::SingleLog { frame, .. } if owner == ShardId::HOME => Some(Uuid::from_u128(frame.genesis.db.db.0)),
+            Self::SingleLog { .. } => None,
+            Self::Placed(certificate) => certificate.owners.iter().find(|row| row.at_v.row.shard == owner.0)
+                .map(|row| Uuid::from_bytes(row.at_v.row.database)),
+        }
+    }
 }
 
 impl crate::LogShardDatabases {
@@ -266,16 +289,33 @@ impl crate::LogShardDatabases {
         let database = Uuid::from_bytes(home.cut().basis.database_id());
         let placement = home.meta.shard_placement();
         let state = placement.mark_fold_state();
+        if state.placed_from() == 0 {
+            let owner = single_log_scope_owner(window, owner_hint)?;
+            let (cut, _) = plan_owner_page(after, through.min(home.cut().basis.version()), None, partial).ok_or_else(missing)?;
+            home.check_not_undone(cut.0)?;
+            let frame = CertificateFrames::certificate_frame(self, database, owner, cut, cut, None).await?.ok_or_else(missing)?;
+            let witness = if frame.opening.header.system_time().is_some() {
+                Some(certificate::TimeWitness::Judge)
+            } else {
+                let marker = home.meta.index().last_restore_marker().filter(|marker| *marker <= cut.0).unwrap_or(0);
+                self.latest_owner_certificate_frame(database, owner, cut, Some(Version(marker)), state.undone()).await?
+                    .map(|frame| certificate::TimeWitness::OwnerFrame(Box::new(SealedOwner {
+                        frame, row_at_u: None, segment: None, tenure: None,
+                    })))
+            };
+            let kind = ReadKind::OwnerPage { after: after.0, owner: owner.0, witness: witness.clone(), tenancy };
+            let mut client = ClientState::default();
+            let verified = certificate::verify_single_log_owner_cut(&frame, database.into_bytes(), cut.0, selection, &kind, &mut client)
+                .map_err(certificate::Invalid::anomaly)?;
+            let owner = verified.owner_page.ok_or_else(missing)?;
+            let certificate = ArchiveOwnerCertificate::SingleLog { version: cut.0, frame: Box::new(frame) };
+            return Ok(ArchiveOwnerCut::Page { certificate, owner, witness });
+        }
         let judge = state.judge().ok_or_else(missing)?;
         let top = Version(judge.fold.w);
         let next = next_owner_boundary(state.trail().range(..judge.fold.trail.size()).map(|(_, leaf)| leaf), after, window);
         let limit = through.min(top);
-        // An event cursor still owes the rest of its commit before reporting any later handoff.
-        let (limit, boundary) = if partial && after <= limit {
-            (after, false)
-        } else {
-            owner_page_end(after, limit, next.map(|leaf| Version(leaf.version))).ok_or_else(missing)?
-        };
+        let (limit, boundary) = plan_owner_page(after, limit, next.map(|leaf| Version(leaf.version)), partial).ok_or_else(missing)?;
         let (opening, _) = trail_at(state, judge, after, None).ok_or_else(missing)?;
         if !opening.tables.iter().any(|table| table.oid == *oid) { return Err(missing()); }
         let owner = archive_scope_owner(&opening.placement, window, owner_hint)?;
@@ -328,7 +368,8 @@ impl crate::LogShardDatabases {
         let verified = certificate::verify(&proof, database.into_bytes(), cut.0, selection, &kind, &mut client)
             .map_err(certificate::Invalid::anomaly)?;
         let owner = verified.owner_page.ok_or_else(missing)?;
-        Ok(ArchiveOwnerCut::Page { certificate: proof, owner, witness })
+        let certificate = ArchiveOwnerCertificate::Placed(Box::new(proof));
+        Ok(ArchiveOwnerCut::Page { certificate, owner, witness })
     }
 
     /// Resolves the stream selected at the cursor from Home's durable placement opening.
@@ -339,6 +380,9 @@ impl crate::LogShardDatabases {
         let missing = || required(after);
         let placement = home.meta.shard_placement();
         let state = placement.mark_fold_state();
+        if state.placed_from() == 0 {
+            return Ok((single_log_scope_owner(window, None)?, Uuid::from_bytes(home.cut().basis.database_id())));
+        }
         let judge = state.judge().ok_or_else(missing)?;
         let (opening, _) = trail_at(state, judge, after, None).ok_or_else(missing)?;
         let owner = archive_scope_owner(&opening.placement, window, None)?;
@@ -354,17 +398,15 @@ impl crate::LogShardDatabases {
     /// Opens the rows of the certified stream from its durable root and retained tail.
     /// After a merge, Home's listed root may carry that stream's retained history.
     pub async fn archive_owner_head(
-        &self, opener: &rtdb_writer::DatabaseOpener, home: &HeadState, cut: &Certificate, owner: ShardId,
+        &self, opener: &rtdb_writer::DatabaseOpener, home: &HeadState, cut: &ArchiveOwnerCertificate, owner: ShardId,
     ) -> Result<HeadState> {
-        let needed = || required(Version(cut.version));
-        let owner_row = cut.owners.iter().find(|row| row.at_v.row.shard == owner.0).ok_or_else(needed)?;
+        let database = cut.owner_database(owner).ok_or_else(|| required(Version(cut.version())))?;
         if owner == ShardId::HOME {
             return Ok(home.clone());
         }
         let placement = home.meta.shard_placement();
-        let database = Uuid::from_bytes(owner_row.at_v.row.database);
         if placement.merged_stream(database).is_some_and(|merge| {
-            cut.version < merge.place() && (merge.ended().is_some() || home.catalog().merge_composed(Version(merge.place())))
+            cut.version() < merge.place() && (merge.ended().is_some() || home.catalog().merge_composed(Version(merge.place())))
         }) {
             return Ok(home.clone());
         }
@@ -427,6 +469,18 @@ fn archive_scope_owner(placement: &[PlacementLeaf], window: &CellRange, hint: Op
         return Err(moved());
     }
     Ok(owner)
+}
+
+fn single_log_scope_owner(window: &CellRange, hint: Option<ShardId>) -> Result<ShardId> {
+    if *window != CellRange::ALL {
+        return Err(certificate::Invalid::Placement.anomaly());
+    }
+    archive_scope_owner(&[certificate::SINGLE_LOG_TILE], window, hint)
+}
+
+fn plan_owner_page(after: Version, limit: Version, next: Option<Version>, partial: bool) -> Option<(Version, bool)> {
+    // An event cursor still owes the rest of its commit before reporting any later handoff.
+    if partial && after <= limit { Some((after, false)) } else { owner_page_end(after, limit, next) }
 }
 
 fn owner_page_end(after: Version, limit: Version, next_leaf: Option<Version>) -> Option<(Version, bool)> {

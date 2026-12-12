@@ -349,7 +349,7 @@ async fn an_owner_seat_binds_the_pin_from_its_own_named_floor() {
 
 struct OwnerFixtureClock<'a> {
     archive: &'a rtdb_cell::head_access::OwnerArchive,
-    certificate: &'a rtdb_history::certificate::Certificate,
+    certificate: &'a rtdb_shard::ArchiveOwnerCertificate,
     seat: &'a rtdb_cell::head_access::LiveOwner,
     head: &'a rtdb_database::read_capture::CapturedHead,
 }
@@ -378,11 +378,11 @@ async fn owner_page_rows_equal_home_feed_rows_clipped_to_the_cells() {
     let rtdb_shard::ArchiveOwnerCut::Page { certificate, .. } = archive.certify(
         Version(fixture.after), Version(fixture.through), &selection, Some(seat.shard), None, false,
     ).await.unwrap() else { panic!("expected an owner page") };
-    assert_eq!(certificate.version, fixture.through);
+    assert_eq!(certificate.version(), fixture.through);
     let rtdb_shard::ArchiveOwnerCut::Page { certificate: partial, .. } = archive.certify(
         Version(fixture.owner_at), Version(fixture.through), &selection, Some(seat.shard), None, true,
     ).await.unwrap() else { panic!("expected partial owner commit") };
-    assert_eq!(partial.version, fixture.owner_at);
+    assert_eq!(partial.version(), fixture.owner_at);
     let home = PlacedDatabase::new(Arc::new(DatabaseHandle::open(Arc::clone(&fixture.writer))), Arc::clone(&fixture.cell.memory));
     let clock = OwnerFixtureClock { archive: &archive, certificate: &certificate, seat: &seat, head: &owner };
     let selected_key = rtdb_value::place::row_key(PLACE, b"owned");
@@ -396,13 +396,74 @@ async fn owner_page_rows_equal_home_feed_rows_clipped_to_the_cells() {
         let AdapterChanges::Touches { touches: home_rows, .. } = home.adapter_changes(request.clone(), &cancellation).await.unwrap()
             else { panic!("expected Home changes") };
         let AdapterChanges::Touches { touches: owner_rows, .. } = read_adapter_owner_changes(
-            archive.home(), OwnerFeed { shard: seat.shard, head: &owner }, fixture.cells, &archive.files(),
-            &request, certificate.version, archive.floor().position, &clock,
+            archive.home(), OwnerFeed { shard: seat.shard, head: &owner }, Some(fixture.cells), &archive.files(),
+            &request, certificate.version(), archive.floor().position, &clock,
         ).await.unwrap() else { panic!("expected owner changes") };
         let expected = home_rows.into_iter().filter(|row| row.key == selected_key).collect::<Vec<_>>();
         assert_eq!(owner_rows, expected);
         assert_eq!(owner_rows.iter().filter(|row| row.visible).count(), usize::from(allowed));
     }
+}
+
+#[tokio::test]
+async fn never_placed_sealed_changes_certifies_home_from_the_retained_single_log() {
+    use rtdb_adapter_api::evidence::certificate::verify_owner_change_page;
+    use rtdb_history::certificate::{ClientState, Selection, SINGLE_LOG_TILE};
+    use rtdb_value::cell::CellRange;
+
+    let clock = Arc::new(AtomicI64::new(100));
+    let cell = PlacedCell::new({
+        let clock = Arc::clone(&clock);
+        Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
+    });
+    let registers = Registers::in_memory();
+    let db = Db(Uuid::from_u128(0x4e31));
+    register_database(&registers, "orders", db).await;
+    cell.create(db.0).await;
+    let writer = cell.writer(db.0, 1).await;
+    let epoch = writer.adapter_writer().await.unwrap().epoch;
+    let database = *db.0.as_bytes();
+    let database_id = rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(database)).bytes();
+    let submit = |retry, ops| writer.adapter_submit(
+        epoch, [4; 32],
+        adapter::Submit { database_id, retry_key: vec![retry; 16], guards: vec![], ops, alternative: None, within: None },
+        adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted(),
+    );
+    let after = submit(1, vec![define()]).await.unwrap().0.basis.position();
+    clock.store(120, Ordering::SeqCst);
+    let receipt = submit(2, vec![put(b"one", b"value", b"unit")]).await.unwrap().0;
+    let through = receipt.basis.position();
+    let oid = writer.confirmed_head().await.unwrap().snapshot().table_entry(&table().table_ref()).unwrap().oid;
+    writer.park().await.unwrap();
+    drop(writer);
+
+    let logs = Arc::new(CellLogs(cell.logs().clone()));
+    cell.logs().set_time(125);
+    seal_with_hold(&logs, &registers, "orders", db, Db(Uuid::from_u128(0x4e32)), None, Some(Timestamp(1_000))).await;
+    let route = NodeHeads::new(HeadAccess::new(registers, logs, None, Cell::new("cell")));
+    route.attach_sealed_changes_reader(SealedChangesReader::new(Pool::new("pool"), cell.storage().clone()));
+    let authorized = route.bind(reader(&["orders"]).await, None);
+    let mut request = sealed_request(db, after, Some(through), 10);
+    request.owner_scope = Some(proto::OwnerScope {
+        table: Some(proto::Table { schema: "app".into(), name: "rows".into() }),
+        cells: Some(proto::CellWindow { start: 0, end: None }),
+        owner_hint: Some(0),
+        tenancy: None,
+    });
+    let page = sealed_changes(&authorized, request).await.unwrap();
+    assert_eq!(events(&page), [(through, b"one".to_vec(), "put")]);
+    let selection = Selection { tables: vec![oid], windows: vec![CellRange::ALL] };
+    let mut state = ClientState::default();
+    let verified = verify_owner_change_page(&page, database, after, &selection, 0, &mut state).unwrap();
+    assert_eq!(verified.owner_windows, [SINGLE_LOG_TILE]);
+    let progress = verified.owner_page.unwrap();
+    assert_eq!((progress.owner, progress.epoch, verified.version, progress.time), (0, 0, through, Some(receipt.system_time)));
+
+    let mut tampered = page.clone();
+    tampered.owner_complete_through.as_mut().unwrap().time_micros = Some(receipt.system_time.0 + 1);
+    assert!(verify_owner_change_page(&tampered, database, after, &selection, 0, &mut state).is_err());
+    state.placed_from = Some(through);
+    assert!(verify_owner_change_page(&page, database, after, &selection, 0, &mut state).is_err());
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

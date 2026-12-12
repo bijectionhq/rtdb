@@ -137,10 +137,6 @@ impl OwnerSnapshot {
         let reader = heads.sealed_changes_reader.get().ok_or(Reason::Unavailable(Empty {}))?;
         let archive = heads.access.open_owner_feed_archive(reader, &authority.binding.pool, authority.binding.database)
             .await.map_err(sealed_error)?;
-        let home = archive.home();
-        if home.shard_placement().mark_fold_state().placed_from() == 0 {
-            return Err(invalid_owner_feed());
-        }
         let floor = archive.floor();
         if after < floor.position {
             return Err(cursor_expired(proto::Cut {
@@ -288,7 +284,8 @@ impl OwnerFeedPort {
         let certificate = match certificate {
             Ok(certificate) => certificate,
             Err(error) if error.code == rtdb_shard::CERTIFICATE_REQUIRED => {
-                if let Some(home) = self.heads.owner_feed_home.get()
+                if snapshot.archive.home().shard_placement().mark_fold_state().placed_from() != 0
+                    && let Some(home) = self.heads.owner_feed_home.get()
                     && let Some((_, principal)) = read.interests.authorities().next()
                 {
                     let principal = principal.user_id().map_or_else(

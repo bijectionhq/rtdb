@@ -2192,7 +2192,7 @@ message ReadCutEvidence {
   SealEvidence frame_sealed = 6;
 }
 
-// A home-authenticated cut on the placed version line (R79).
+// A home-authenticated cut on the version line (R79).
 message CutCertificate {
   reserved 2 to 4;
   reserved "mark_w", "mark_grants", "seals";
@@ -2215,6 +2215,9 @@ message CutCertificate {
   // The pool attests the original queries and these bindings at this cut.
   // Required for a placed typed read with queries.
   ReadSelectionBindings read_selection = 15;
+  // Home's existing Exact frame and seal for a single-log owner page.
+  // This form carries no placement, Mark or other owner proof fields.
+  OwnerFrame.Sealed single_log = 16;
 }
 
 message ReadSelectionBindings {
@@ -2982,6 +2985,7 @@ message TenancyRef {
 
 message TimeWitness {
   oneof source {
+    // The certificate's own signed time, from its Mark or single-log frame.
     Empty judge = 1;
     OwnerFrame.Sealed owner_frame = 2;
   }
@@ -3119,7 +3123,8 @@ message SealedChangesRequest {
   // If supplied, it must match the newly admitted registry at that cut under the same indexed interests and scope.
   // Omit to open a new window.
   optional bytes expected_registry_digest = 11;
-  // Reads one placed owner from retained sealed sources. The request has no writer epoch.
+  // Reads one owner from retained sealed sources. A single-log Home uses the whole keyspace.
+  // The request has no writer epoch.
   OwnerScope owner_scope = 12;
   // A named PinFeed hold of the caller, checked before and after each page read.
   optional uint64 pin_id = 13;

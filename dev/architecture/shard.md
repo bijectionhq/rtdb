@@ -52,7 +52,7 @@ The sequencer resume bound covers both streams.
 Per-owner tails, deadline hints, and Home data witnesses select the versioned stream.
 The cut verifier accepts a signed Control Mark whose header version equals its fold's `w`, as well as a legacy Home Mark with the same commitment.
 The pinned verifier decodes Control before the writer emits it.
-Cut certificates require the R79 judge and trail, with each owner frame bound to its rows at the cut and at the judge.
+Placed cut certificates require the R79 judge and trail, with each owner frame bound to its rows at the cut and at the judge.
 For a merge giver, the server uses its Place fence only after Home's catalog shows the merge composed at Adopted or the giver's stream has ended.
 A retained certificate built from placement alone requires a sealed frame for an unended merge giver or refuses Busy `rtdb.shard/incomplete`.
 The R58 field numbers and names are reserved, and a certificate carrying only that evidence refuses as certificate-invalid.
@@ -208,6 +208,9 @@ Stream preparation, the Place, and any merge detachment drain and settle their o
 ## Routed owner changes
 
 An owner-scoped Changes open binds one table and cell window to the logical database's published route and the installed owner stream.
+Before the first Place, owner-scoped Changes and SealedChanges use the same archive and page renderer with a single whole-keyspace Home tile.
+An Exact Home frame certifies that cut and its time witness comes from the signed single-log version line.
+The owner pass verifies its opening and upper cuts through the existing read evidence, so it can also open on that tile.
 For cross-pool Changes and SealedChanges, the target compares the ingress-authorized pool with that logical route and returns Moved when the installed owner is elsewhere.
 The target Data listener advertises and accepts the owner-relay feature once its pool watch and owner archive reader are attached.
 The opener and each live interest derive their rights and label scope from capability chains admitted against the same client key under the cell roots.

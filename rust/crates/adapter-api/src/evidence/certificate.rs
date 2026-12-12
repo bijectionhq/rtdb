@@ -303,7 +303,7 @@ pub fn encode_home_proof(judge: &HomeProof) -> Result<proto::HomeProof> {
 
 /// Decodes only the authenticated R79 fields. Use [`verify_wire`] to check a reply.
 pub fn decode(wire: &proto::CutCertificate) -> Result<Certificate> {
-    if wire.reuse_of.is_some() || !wire.reused_owners.is_empty() {
+    if wire.single_log.is_some() || wire.reuse_of.is_some() || !wire.reused_owners.is_empty() {
         return Err(Invalid::Malformed.anomaly());
     }
     let judge = decode_home_proof(required(&wire.judge)?)?;
@@ -400,6 +400,13 @@ fn page_window(wire: &proto::CutCertificate) -> Option<CellRange> {
 pub fn verify_wire(
     wire: &proto::CutCertificate, database: [u8; 16], v: u64, selection: &Selection, kind: &ReadKind, state: &mut ClientState,
 ) -> Result<Verified> {
+    if let Some(frame) = &wire.single_log {
+        if wire.version != v || !matches!(kind, ReadKind::OwnerPage { .. }) {
+            return Err(Invalid::Malformed.anomaly());
+        }
+        let frame = decode_single_log(wire, frame)?;
+        return core::verify_single_log_owner_cut(&frame, database, v, selection, kind, state).map_err(Invalid::anomaly);
+    }
     let scanned;
     let selection = match (kind, page_window(wire)) {
         (ReadKind::ScanPage { covered_from }, Some(window)) => {
@@ -451,17 +458,55 @@ pub fn verify_read_page(
     match &evidence.anchor {
         Some(proto::read_cut_evidence::Anchor::Genesis(_)) if cut.position == 0
             && evidence.frame.is_none() && evidence.sealed.is_none() && evidence.frame_sealed.is_none() => Ok(None),
-        Some(proto::read_cut_evidence::Anchor::Record(anchor)) => {
-            let sealed = evidence.frame_sealed.as_ref().or(evidence.sealed.as_ref()).ok_or_else(invalid)?;
-            let frame = sealed_frame(sealed, required(&evidence.frame)?)?;
-            if anchor.frame_digest.as_ref() != frame.opening.header.digest() {
-                return Err(invalid());
-            }
-            let evidence = CutEvidence::SingleLog(Box::new(frame));
+        Some(proto::read_cut_evidence::Anchor::Record(_)) => {
+            let evidence = CutEvidence::SingleLog(Box::new(read_cut_frame(evidence)?));
             judge(&evidence, database, cut.position, selection, kind, state).map(Some)
         }
         _ => Err(invalid()),
     }
+}
+
+fn read_cut_frame(evidence: &proto::ReadCutEvidence) -> Result<SealedFrame> {
+    let invalid = || Invalid::Malformed.anomaly();
+    let Some(proto::read_cut_evidence::Anchor::Record(anchor)) = &evidence.anchor else { return Err(invalid()) };
+    let sealed = evidence.frame_sealed.as_ref().or(evidence.sealed.as_ref()).ok_or_else(invalid)?;
+    let frame = sealed_frame(sealed, required(&evidence.frame)?)?;
+    if anchor.frame_digest.as_ref() != frame.opening.header.digest() {
+        return Err(invalid());
+    }
+    Ok(frame)
+}
+
+/// Opens an owner pass at a retained read cut, authenticating the selected tiling.
+/// A selection with no tables requests the full database's coverage.
+pub fn verify_owner_pass_cut(
+    page: &proto::ReadPage, database: [u8; 16], selection: &Selection, state: &mut ClientState,
+) -> Result<Verified> {
+    let kind = if selection.tables.is_empty() { ReadKind::Coverage } else { ReadKind::Pinned };
+    let evidence = required(&page.evidence)?;
+    let cut = required(&page.cut)?;
+    if cut.database_id.as_ref() != database {
+        return Err(Invalid::Malformed.anomaly());
+    }
+    if evidence.certificate.is_some() {
+        let mut next = state.clone();
+        let Some(Verdict::Certified(verified)) = verify_read_page(page, database, selection, &kind, &mut next)? else {
+            return Err(Invalid::Placement.anomaly());
+        };
+        if verified.owner_windows.is_empty() {
+            return Err(Invalid::Placement.anomaly());
+        }
+        *state = next;
+        return Ok(verified);
+    }
+    if page.placed_from.is_some() {
+        return Err(Invalid::Downgrade.anomaly());
+    }
+    let frame = read_cut_frame(evidence)?;
+    if frame.opening.header.system_time().is_some_and(|time| Some(time.0) != cut.time_micros) {
+        return Err(Invalid::Judge.anomaly());
+    }
+    core::verify_single_log_owner_cut(&frame, database, cut.position, selection, &kind, state).map_err(Invalid::anomaly)
 }
 
 /// Verifies a requested change page and its exact resume position.
@@ -620,6 +665,27 @@ fn encode_sealed_owner(owner: &core::SealedOwner) -> Result<proto::owner_frame::
     })
 }
 
+fn decode_single_log(wire: &proto::CutCertificate, frame: &proto::owner_frame::Sealed) -> Result<SealedFrame> {
+    if wire.judge.is_some() || wire.at_version.is_some() || !wire.rows.is_empty() || !wire.owners.is_empty()
+        || wire.placement.is_some() || wire.tables.is_some() || wire.tenancy.is_some() || wire.scan_window.is_some()
+        || wire.reuse_of.is_some() || !wire.reused_owners.is_empty() || wire.read_selection.is_some()
+        || frame.row_at_frame.is_some() || frame.segment.is_some() || frame.tenure.is_some()
+    {
+        return Err(Invalid::Malformed.anomaly());
+    }
+    sealed_frame(required(&frame.sealed)?, required(&frame.frame)?)
+}
+
+/// Encodes an owner cut using Home's existing single-log evidence.
+pub fn encode_single_log(version: u64, frame: &SealedFrame) -> Result<proto::CutCertificate> {
+    let (sealed, frame) = encode_frame(frame)?;
+    Ok(proto::CutCertificate {
+        version,
+        single_log: Some(proto::owner_frame::Sealed { sealed: Some(sealed), frame: Some(frame), ..Default::default() }),
+        ..Default::default()
+    })
+}
+
 /// Projects a writer's certificate to the authenticated wire fields.
 pub fn encode(certificate: &Certificate) -> Result<proto::CutCertificate> {
     use proto::owner_frame::Evidence;
@@ -647,7 +713,7 @@ pub fn encode(certificate: &Certificate) -> Result<proto::CutCertificate> {
         version: certificate.version, judge: Some(judge), at_version: Some(encode_trail(&certificate.at_version)), rows, owners,
         placement: certificate.placement.as_ref().map(|at| encode_range(&at.leaves, &at.proof)), tables: Some(tables),
         tenancy: certificate.tenancy.as_ref().map(|at| encode_range(&at.leaves, &at.proof)),
-        scan_window: None, reuse_of: None, reused_owners: Vec::new(), read_selection: None,
+        scan_window: None, reuse_of: None, reused_owners: Vec::new(), read_selection: None, single_log: None,
     })
 }
 
@@ -670,6 +736,11 @@ impl PageCertificates {
 
     /// Shortens an already verified full feed certificate at the delivery point.
     pub fn reduce_feed(&mut self, wire: &mut proto::CutCertificate, after: u64) -> Result<()> {
+        if let Some(frame) = &wire.single_log {
+            decode_single_log(wire, frame)?;
+            self.at_boundary();
+            return Ok(());
+        }
         let certificate = decode(wire)?;
         self.reduce(wire, certificate, None, Some(after));
         Ok(())

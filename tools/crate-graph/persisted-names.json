@@ -3414,6 +3414,7 @@
    "rtdb.data.v1.CutCertificate.reused_owners=14",
    "rtdb.data.v1.CutCertificate.rows=7",
    "rtdb.data.v1.CutCertificate.scan_window=12",
+   "rtdb.data.v1.CutCertificate.single_log=16",
    "rtdb.data.v1.CutCertificate.tables=10",
    "rtdb.data.v1.CutCertificate.tenancy=11",
    "rtdb.data.v1.CutCertificate.version=1",

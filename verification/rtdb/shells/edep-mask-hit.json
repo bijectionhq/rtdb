@@ -13,7 +13,7 @@
         "rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs"
       ],
       "require": {
-        "R103 owner archive evidence includes the admission mask as well as the versioned register": "let\\s+edep\\s+=\\s+head\\.state\\(\\)\\.meta\\.index\\(\\)\\.edep_at\\(Version\\(certificate\\.version\\)\\)\\s+\\.max\\(head\\.state\\(\\)\\.snapshot\\(\\)\\.lineage_erasures\\(\\)\\.admitted_edep\\(\\)\\);[\\s\\S]*?page\\.owner_complete_through = Some\\(proto::OwnerCompleteThrough \\{[\\s\\S]*?\\n\\s*edep,\\s*\\}\\);"
+        "R103 owner archive evidence includes the admission mask as well as the versioned register": "let\\s+edep\\s+=\\s+head\\.state\\(\\)\\.meta\\.index\\(\\)\\.edep_at\\(Version\\(version\\)\\)\\s+\\.max\\(head\\.state\\(\\)\\.snapshot\\(\\)\\.lineage_erasures\\(\\)\\.admitted_edep\\(\\)\\);[\\s\\S]*?page\\.owner_complete_through = Some\\(proto::OwnerCompleteThrough \\{[\\s\\S]*?\\n\\s*edep,\\s*\\}\\);"
       }
     }
   ]

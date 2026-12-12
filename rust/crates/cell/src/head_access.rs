@@ -192,7 +192,7 @@ impl OwnerArchive {
     }
 
     pub async fn owner_head(
-        &self, cut: &rtdb_history::certificate::Certificate, owner: rtdb_format::log_record::shard::ShardId,
+        &self, cut: &rtdb_shard::ArchiveOwnerCertificate, owner: rtdb_format::log_record::shard::ShardId,
     ) -> Result<CapturedHead> {
         let head = self.databases.archive_owner_head(&self.opener, self.home.state(), cut, owner).await?;
         Ok(self.admission.admit_owner(&CapturedHead::from(head)))
@@ -213,10 +213,15 @@ impl OwnerArchive {
     }
 
     pub async fn cursor_time(
-        &self, cut: &rtdb_history::certificate::Certificate, owner: rtdb_format::log_record::shard::ShardId,
+        &self, cut: &rtdb_shard::ArchiveOwnerCertificate, owner: rtdb_format::log_record::shard::ShardId,
         through: rtdb_value::coord::Version,
     ) -> Result<Option<rtdb_value::timestamp::Timestamp>> {
-        self.databases.archive_owner_cursor_time(self.home.state(), cut, owner, through).await
+        match cut {
+            rtdb_shard::ArchiveOwnerCertificate::SingleLog { .. } =>
+                rtdb_fold_persisted::persisted::recorded_time(self.home.state(), &self.opener.buffers(), through).await,
+            rtdb_shard::ArchiveOwnerCertificate::Placed(cut) =>
+                self.databases.archive_owner_cursor_time(self.home.state(), cut, owner, through).await,
+        }
     }
 
     pub async fn check_family_closure(&self) -> Result<()> {
@@ -498,7 +503,7 @@ impl HeadAccess {
         Ok(KeeperTime::new(&log).witness(rtdb_log::time::fresh_nonce()).await?.lower())
     }
 
-    /// Opens a placed owner archive without waking Home or taking either writer seat.
+    /// Opens an owner archive without waking Home or taking either writer seat.
     pub async fn open_owner_archive(
         &self, reader: &SealedChangesReader, pool: &str, database: Uuid,
     ) -> std::result::Result<OwnerArchive, SealedChangesError> {

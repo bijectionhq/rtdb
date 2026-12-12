@@ -5,7 +5,7 @@ use rtdb_database::feeds::{AdapterChanges, AdapterChangesRequest, LineClock, Own
 use rtdb_database::read_capture::CapturedHead;
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_history::certificate::Selection;
-use rtdb_shard::ArchiveOwnerCut;
+use rtdb_shard::{ArchiveOwnerCertificate, ArchiveOwnerCut};
 use rtdb_value::cell::CellRange;
 use rtdb_typed::interest::RegistryPin;
 use rtdb_typed::model::{Defined, TableName};
@@ -191,9 +191,6 @@ impl BoundHeads {
                 database_id: Bytes::copy_from_slice(&request.database.0), position: floor.position, time_micros: floor.time_micros,
             }, None));
         }
-        if home.shard_placement().mark_fold_state().placed_from() == 0 {
-            return Err(Reason::InvalidRequest(Empty {}));
-        }
         home.check_not_undone(request.after).map_err(|error| refusal(&error))?;
         let table = owner.table.table_ref();
         let oid = home.state().snapshot().table_entry(&table).ok_or(Reason::Unindexed(Empty {}))?.oid;
@@ -243,22 +240,25 @@ pub(super) async fn render_owner_page<A: Sync>(
         ArchiveOwnerCut::TenancyBoundary(certificate) => boundary_page(certificate, true)?,
         ArchiveOwnerCut::Page { certificate, owner: verified, witness } => {
             let owner_id = ShardId(verified.owner);
+            let version = certificate.version();
             let head = if let Some((seat, head)) = live {
-                let stream = certificate.owners.iter().find(|row| row.at_v.row.shard == verified.owner)
-                    .ok_or(Reason::IncompleteHistory(Empty {}))?;
-                if seat.shard != owner_id || seat.database.as_bytes() != &stream.at_v.row.database {
+                if seat.shard != owner_id || Some(seat.database) != certificate.owner_database(owner_id) {
                     return Err(Reason::IncompleteHistory(Empty {}));
                 }
                 head.clone()
             } else {
                 archive.owner_head(&certificate, owner_id).await.map_err(archive_refusal)?
             };
-            let edep = head.state().meta.index().edep_at(Version(certificate.version))
+            let edep = head.state().meta.index().edep_at(Version(version))
                 .max(head.state().snapshot().lineage_erasures().admitted_edep());
             let catalog = if live.is_some() { &head } else { archive.home() };
-            let source = OwnerChanges { archive, head: &head, catalog, owner: owner_id, cells: owner.cells, certificate: &certificate };
+            let cells = match &certificate {
+                ArchiveOwnerCertificate::SingleLog { .. } => None,
+                ArchiveOwnerCertificate::Placed(_) => Some(owner.cells),
+            };
+            let source = OwnerChanges { archive, head: &head, catalog, owner: owner_id, cells, certificate: &certificate };
             let response = project_typed_changes(&source, database, TypedChangesRead {
-                through: Some(certificate.version), ..read
+                through: Some(version), ..read
             }).await?;
             match response {
                 RowChangeResponse::Page(mut page) => {
@@ -268,9 +268,14 @@ pub(super) async fn render_owner_page<A: Sync>(
                     // Cell completeness is carried by the owner proof, not by an interest's lexical row ranges.
                     page.range_completeness.clear();
                     page.owner_complete_through = Some(proto::OwnerCompleteThrough {
-                        owner: verified.owner, epoch: verified.epoch, version: certificate.version,
+                        owner: verified.owner, epoch: verified.epoch, version,
                         time_micros: verified.time.map(|time| time.0),
-                        certificate: Some(rtdb_adapter_api::evidence::certificate::encode(&certificate).map_err(archive_refusal)?),
+                        certificate: Some(match &certificate {
+                            ArchiveOwnerCertificate::SingleLog { frame, .. } =>
+                                rtdb_adapter_api::evidence::certificate::encode_single_log(version, frame),
+                            ArchiveOwnerCertificate::Placed(certificate) =>
+                                rtdb_adapter_api::evidence::certificate::encode(certificate),
+                        }.map_err(archive_refusal)?),
                         time_witness: witness.as_ref().map(rtdb_adapter_api::evidence::certificate::encode_time_witness)
                             .transpose().map_err(archive_refusal)?,
                         tenancy: owner.tenancy.map(rtdb_adapter_api::evidence::certificate::encode_owner_tenancy),
@@ -326,8 +331,8 @@ struct OwnerChanges<'a> {
     head: &'a CapturedHead,
     catalog: &'a CapturedHead,
     owner: ShardId,
-    cells: CellRange,
-    certificate: &'a rtdb_history::certificate::Certificate,
+    cells: Option<CellRange>,
+    certificate: &'a ArchiveOwnerCertificate,
 }
 
 #[async_trait::async_trait]
@@ -349,7 +354,7 @@ impl TypedChangeSource for OwnerChanges<'_> {
 
     async fn touches(&self, request: AdapterChangesRequest) -> crate::protocol::Outcome<AdapterChanges> {
         read_adapter_owner_changes(self.archive.home(), OwnerFeed { shard: self.owner, head: self.head },
-            self.cells, &self.archive.files(), &request, self.certificate.version, self.archive.floor().position, self)
+            self.cells, &self.archive.files(), &request, self.certificate.version(), self.archive.floor().position, self)
             .await.map_err(archive_refusal)
     }
 }

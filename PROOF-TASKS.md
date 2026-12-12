@@ -4880,3 +4880,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: Every posting of a sliced row takes the row's member cell and derives its own checked identity from its posting key.
 - maps-to: custody tenancy §A.1 SL1 and SL3
 - mutation-controls: use the member name as the posting key's digest input or open an ordered posting as a row key.
+
+### SHARD-v2 §9 single-log owner cut
+
+- status: todo
+- files: `rust/crates/history/src/certificate.rs`, `rust/crates/shard/src/multi/reads/certificate.rs`, `rust/crates/adapter-api/src/evidence/certificate.rs`.
+- obligation: Specialize the owner-page and pass cut judgments to one Home stream, with its Exact frame furnishing completeness at the cut and authenticating the implicit whole-keyspace tile. The resulting time witness is the signed time of that frame or an earlier timed frame of that Home. This specialization cannot certify a placed frame, a non-Home owner or a tenancy.
+- maps-to: SHARD-v2 §3 and §9, R79 CR5, R87 C.1 OP1–OP6, `owner-single-log`.
+- mutation-controls: Refuse never-placed, advance beyond the captured Home head, accept a foreign tile, use an unsigned time or omit the pass's Exact opening.

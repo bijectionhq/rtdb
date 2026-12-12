@@ -1632,6 +1632,11 @@ entity ScopeCompactionFire {
 -- Time evidence is absent, a timed Mark at the page end where the scope owner is sealed through its last grant, or a timed frame of that owner at or below the page end.
 -- An owner time frame must be after the incarnation marker, outside undone intervals, and authenticated under the judge.
 -- The verifier checks the time witness before it advances any client floor.
+-- SHARD-v2 §9: before the first Place, the same owner reader admits the whole keyspace as one Home tile with epoch zero.
+-- The single-log durable head bounds owner completeness and an Exact Home frame authenticates the selected cut.
+-- Its signed time, or a retained timed Home frame on the same line, supplies the time witness.
+-- A pass opening or upper cut uses its existing single-log read evidence to authenticate the same Home tile.
+-- Single-log owner reads write no Mark, Place or other durable state.
 entity CertifiedOwnerPage {
     after: Integer
     through: Integer

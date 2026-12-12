@@ -703,10 +703,10 @@ class ShellTests(unittest.TestCase):
              '}, ready.kept_totals, ready.purged_generations, ready.edep_stamp,\n                grant.publishers.into_iter().map(|publisher| publisher.0).collect()).await?;',
              '}, ready.kept_totals, ready.purged_generations, None,\n                grant.publishers.into_iter().map(|publisher| publisher.0).collect()).await?;'),
             ('R103 owner archive evidence includes the admission mask as well as the versioned register',
-             'let edep = head.state().meta.index().edep_at(Version(certificate.version))\n                .max(head.state().snapshot().lineage_erasures().admitted_edep());',
-             'let edep = head.state().meta.index().edep_at(Version(certificate.version));'),
+             'let edep = head.state().meta.index().edep_at(Version(version))\n                .max(head.state().snapshot().lineage_erasures().admitted_edep());',
+             'let edep = head.state().meta.index().edep_at(Version(version));'),
             ('R103 owner archive evidence includes the admission mask as well as the versioned register',
-             'let edep = head.state().meta.index().edep_at(Version(certificate.version))\n                .max(head.state().snapshot().lineage_erasures().admitted_edep());',
+             'let edep = head.state().meta.index().edep_at(Version(version))\n                .max(head.state().snapshot().lineage_erasures().admitted_edep());',
              'let edep = head.state().snapshot().lineage_erasures().admitted_edep();'),
         ):
             self.check_rejected_replacements('edep-mask-hit', law, original, (mutant,))
@@ -27660,6 +27660,35 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("sub-reader-pin-bound", law, original, mutants)
 
+    def test_owner_single_log_refuse_never_placed(self):
+        shell = "owner-single-log"
+        law = "SHARD-v2 §9 owner reads do not refuse never-placed databases"
+        for original, refusal in (
+            ("let floor = archive.floor();\n        if after < floor.position {",
+             "if archive.home().shard_placement().mark_fold_state().placed_from() == 0 { return Err(invalid_owner_feed()); }"),
+            ("home.check_not_undone(request.after).map_err(|error| refusal(&error))?;",
+             "if home.shard_placement().mark_fold_state().placed_from() == 0 { return Err(Reason::InvalidRequest(Empty {})); }"),
+            ("let database = Uuid::from_bytes(home.cut().basis.database_id());\n        let placement = home.meta.shard_placement();\n        let state = placement.mark_fold_state();\n        if state.placed_from() == 0 {\n            let owner",
+             "if home.meta.shard_placement().mark_fold_state().placed_from() == 0 { return Err(missing()); }"),
+        ):
+            self.check_forbidden_replacements(shell, law, original, (f"{refusal}\n        {original}",))
+
+    def test_owner_single_log_evidence_mutants(self):
+        for law, original, mutant in (
+            ("SHARD-v2 §9 Home completeness is capped at the captured durable head and opens its Exact frame",
+             "through.min(home.cut().basis.version())", "through"),
+            ("SHARD-v2 §9 a solitary Home owns the whole keyspace",
+             "archive_scope_owner(&[certificate::SINGLE_LOG_TILE], window, hint)", "Ok(ShardId::HOME)"),
+            ("SHARD-v2 §9 the verified Home tiling derives from an authenticated single-log frame",
+             "owner_windows: vec![SINGLE_LOG_TILE]", "owner_windows: Vec::new()"),
+            ("SHARD-v2 §9 the single-log frame witnesses its own signed time",
+             "(Some(time), Some(TimeWitness::Judge)) => Some(time),", "(Some(_), Some(TimeWitness::Judge)) => Some(Timestamp(0)),"),
+            ("SHARD-v2 §9 a pass with a single-log opening verifies the existing read frame",
+             "core::verify_single_log_owner_cut(&frame, database, cut.position, selection, &kind, state)",
+             "trust_owner_tiling(&frame, database, cut.position, selection, &kind, state)"),
+        ):
+            self.check_rejected_replacements("owner-single-log", law, original, (mutant,))
+
     def test_r112_hash_ranges_follow_the_certified_owner_boundaries(self):
         for shell, law, original, mutants in (
             ("hash-range-owner-split", "R112 expose only placement clipped from the authenticated tiling",
@@ -27754,7 +27783,7 @@ class ShellTests(unittest.TestCase):
             ("owner-page-ct", "OP3 an outstanding grant caps the archive at the sealed owner frame",
              "let cut = if idle { limit } else { limit.min(sealed) };", ("let cut = limit;",)),
             ("owner-page-ct", "OP3 row delivery is bounded by the planned owner certificate",
-             "through: Some(certificate.version), ..read",
+             "through: Some(version), ..read",
              ("through: read.through, ..read",)),
             ("owner-page-ct", "OP4 owner progress time and witness come from verification",
              "time_micros: verified.time.map(|time| time.0),", ("time_micros: Some(0),",)),

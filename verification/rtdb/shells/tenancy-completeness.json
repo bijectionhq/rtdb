@@ -24,7 +24,7 @@
       ],
       "require": {
         "SP8′ archive certificates open tenancy for a requested owner seat": "let tenancy = if let Some\\(family\\) = kind\\.tenancy_family\\(\\) \\{[\\s\\S]*?tenancy_proof\\(&leaves, root, &selection\\.windows, family\\)",
-        "SP8′ the archive clips the page before a relevant tenure boundary": "let next = next_owner_boundary[\\s\\S]*?owner_page_end\\(after, limit, next\\.map\\(\\|leaf\\| Version\\(leaf\\.version\\)\\)\\)[\\s\\S]*?return Ok\\(ArchiveOwnerCut::TenancyBoundary\\(proof\\)\\);"
+        "SP8′ the archive clips the page before a relevant tenure boundary": "let next = next_owner_boundary[\\s\\S]*?plan_owner_page\\(after, limit, next\\.map\\(\\|leaf\\| Version\\(leaf\\.version\\)\\), partial\\)[\\s\\S]*?return Ok\\(ArchiveOwnerCut::TenancyBoundary\\(proof\\)\\);[\\s\\S]*?else \\{ owner_page_end\\(after, limit, next\\) \\}"
       }
     },
     {
