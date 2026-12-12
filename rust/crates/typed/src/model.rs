@@ -533,17 +533,24 @@ impl std::fmt::Display for TableName {
     }
 }
 
-/// A table placed across owners (SHARD-v2): each of its rows, and each entry of its index tables, lies at the place the
-/// owner of its key's own [`PLACE`] serves. The marker's presence is the whole placement: a typed table is placed by its
-/// key's place and by no other column, so a row's place follows from its key and never changes with an update.
-/// It lowers to the catalog's `Declaration::Place(PlacementClass::PlaceBy { column: KEY_PLACE_COLUMN })` that SQL
-/// `PLACE BY` declares.
+/// A typed table whose keys determine its placement.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PlaceBy {}
+pub struct PlaceBy {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    tenancy_namespace: Option<crate::fence::FenceNamespace>,
+}
 
 impl PlaceBy {
-    /// The placement a typed table placed by its key's place declares.
-    pub fn place() -> Self { Self {} }
+    pub fn place() -> Self { Self { tenancy_namespace: None } }
+
+    /// The family prefix and member coordinate of a sliced placement belong to this namespace.
+    pub fn sliced(namespace: crate::fence::FenceNamespace) -> Self {
+        Self { tenancy_namespace: Some(namespace) }
+    }
+
+    pub fn tenancy_namespace(&self) -> Option<crate::fence::FenceNamespace> {
+        self.tenancy_namespace
+    }
 }
 
 /// A table's whole definition.

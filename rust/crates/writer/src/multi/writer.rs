@@ -724,7 +724,8 @@ impl Work {
 
     fn batchable(&self) -> bool {
         !self.request.uses_erasure() && !self.request.validates_only() && self.request.turn().is_none()
-            && !self.request.adapter_submit().is_some_and(|(_, submit)| submit.has_reaction_edits() || submit.has_issued_fence_writes())
+            && !self.request.adapter_submit().is_some_and(|(_, submit)| submit.has_reaction_edits()
+                || submit.has_issued_fence_writes() || submit.declares_sliced_placement())
     }
 }
 

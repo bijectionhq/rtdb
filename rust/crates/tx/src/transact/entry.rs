@@ -53,6 +53,11 @@ impl Metadata {
     /// The definitions it sets, in the order it set them.
     pub fn defines(&self) -> &[(TableRef, BranchTable)] { &self.defines }
 
+    pub(super) fn definition_namespace(&self, table: &TableRef) -> Option<rtdb_typed::fence::FenceNamespace> {
+        let ordinal = self.defines.iter().rposition(|(defined, _)| defined == table)?;
+        self.sliced.as_ref()?.namespace(ordinal)
+    }
+
     pub fn is_empty(&self) -> bool { self.is_empty_except_generation_floors() && self.generation_floors.is_none() }
 
     pub(crate) fn is_empty_except_generation_floors(&self) -> bool {
@@ -138,6 +143,15 @@ impl Metadata {
     /// Sets `definition` of `table`, after the definitions it already sets.
     pub(crate) fn define(&mut self, table: TableRef, definition: BranchTable) {
         self.defines.push((table, definition));
+    }
+
+    pub(crate) fn define_sliced(
+        &mut self, table: TableRef, definition: BranchTable, namespace: rtdb_typed::fence::FenceNamespace,
+    ) -> Result<()> {
+        let ordinal = u32::try_from(self.defines.len()).map_err(|_| invalid_record())?;
+        self.sliced.get_or_insert_with(Default::default).insert(ordinal, namespace);
+        self.define(table, definition);
+        Ok(())
     }
 
     /// Folds it into `head` at the head's cut: its definitions above the history floor `floor`, then its hold, keyed

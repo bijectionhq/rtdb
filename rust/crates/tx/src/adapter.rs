@@ -32,7 +32,8 @@ pub(crate) fn fingerprint(submit: &Submit) -> Result<Digest, Refusal> {
     use prost::Message as _;
     let mut digest = Sha256::new();
     digest.update(b"rtdb.data.v1/submit\0");
-    digest.update(crate::family::typed::submit(submit).encode_to_vec());
+    let payload = crate::family::typed::submit(submit).encode_to_vec();
+    digest.update(crate::typed::sliced::qualify(submit.all_ops(), payload));
     Ok(digest.finalize().into())
 }
 

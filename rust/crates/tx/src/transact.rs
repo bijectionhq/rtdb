@@ -903,6 +903,10 @@ impl GuardedWrite {
 
     pub fn canonical_request(&self) -> Result<CanonicalRequest> {
         let payload = crate::family::request::guarded_write(self).encode_to_vec();
+        let payload = match self.adapter.as_ref() {
+            Some(adapter) => crate::typed::sliced::qualify(adapter.submit.all_ops(), payload),
+            None => payload,
+        };
         let payload = stamp_payload(payload, self.adapter.as_ref().and_then(|submission| submission.edep_stamp));
         Ok(CanonicalRequest(match self.anchor {
             Place::Home => payload,
@@ -915,12 +919,18 @@ impl GuardedWrite {
     pub fn decode_canonical_request(bytes: &[u8]) -> Result<Self> {
         let (anchor, payload) = split_anchor(bytes);
         let (stamp, payload) = split_edep(payload)?;
+        let (sliced, payload) = crate::typed::sliced::open(payload).ok_or_else(invalid_record)?;
         let mut request = crate::family::proto::GuardedWrite::decode(payload)
             .map_err(|error| Anomaly::from_code(crate::errors::TRANSACTION_ENCODING, error.to_string()))
             .and_then(|message| crate::family::request::guarded_write_of(message).map_err(|error| {
                 Anomaly::from_code(crate::errors::TRANSACTION_ENCODING, error.message.unwrap_or_default())
             }))?;
         request.anchor = anchor;
+        if !sliced.is_empty() {
+            let submit = &mut request.adapter.as_mut().ok_or_else(invalid_record)?.submit;
+            let ops = submit.ops.iter_mut().chain(submit.alternative.iter_mut().flat_map(|branch| &mut branch.on_false));
+            crate::typed::sliced::restore(ops, sliced).ok_or_else(invalid_record)?;
+        }
         if stamp.is_some() {
             request = request.with_edep_stamp(stamp)?;
         }
@@ -989,7 +999,8 @@ impl CanonicalRequest {
     pub fn anchor(&self) -> Place { split_anchor(&self.0).0 }
 
     fn payload(&self) -> Result<&[u8]> {
-        Ok(split_edep(split_anchor(&self.0).1)?.1)
+        let payload = split_edep(split_anchor(&self.0).1)?.1;
+        crate::typed::sliced::open(payload).map(|(_, payload)| payload).ok_or_else(invalid_record)
     }
     fn edep_stamp(&self) -> Result<Option<u64>> { Ok(split_edep(split_anchor(&self.0).1)?.0) }
     pub fn as_bytes(&self) -> &[u8] { &self.0 }

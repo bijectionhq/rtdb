@@ -21,7 +21,7 @@
         "rust/crates/adapter-api/src/typed.rs"
       ],
       "require": {
-        "a sliced declaration cannot fall through to ordinary typed placement (tenancy §A.1)": "pub fn definition\\(def: &proto::TableDef\\)[^\\n]*\\n[^\\n]*\\n\\s*if def\\.place_by\\.as_ref\\(\\)\\.is_some_and\\(\\|placement\\| \\{\\s*placement\\.slice != proto::table_def::place_by::Slice::Row as i32 \\|\\| placement\\.tenancy_namespace\\.is_some\\(\\)\\s*\\}\\) \\{\\s*return Err\\(invalid\\(\"Sliced placement requires durable sliced table declarations\"\\)\\);"
+        "SL1 the adapter requires a namespace for member-coordinate placement": "\\(Ok\\(Slice::MemberCoordinate\\), Some\\(namespace\\)\\) => \\{\\s*let namespace = namespace\\.try_into\\(\\)\\.map_err\\([\\s\\S]*?Ok\\(PlaceBy::sliced\\(FenceNamespace\\(namespace\\)\\)\\)"
       }
     },
     {
@@ -211,6 +211,30 @@
       ],
       "require": {
         "SL1 Stage requires the exact qualified cell to lie within its scope": "if !scope\\.contains\\(cell\\) \\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/entry.rs"
+      ],
+      "require": {
+        "PO-2 the writer binds the sliced definition by its actual ordinal": "let ordinal = u32::try_from\\(self\\.defines\\.len\\(\\)\\)\\.map_err\\(\\|_\\| invalid_record\\(\\)\\)\\?;\\s*self\\.sliced\\.get_or_insert_with\\(Default::default\\)\\.insert\\(ordinal, namespace\\);\\s*self\\.define\\(table, definition\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/adapter_resolve.rs"
+      ],
+      "require": {
+        "SL1 the derived backing definitions keep the declared namespace": "columns: system_schema\\(\\), namespace \\}\\);[\\s\\S]*?columns: index_schema\\(places_entries\\), namespace \\}\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/typed/sliced.rs"
+      ],
+      "require": {
+        "PO-2 canonical requests bind each sliced operation and namespace": "qualifiers\\.extend_from_slice\\(&\\(ordinal as u64\\)\\.to_be_bytes\\(\\)\\);\\s*qualifiers\\.extend_from_slice\\(&namespace\\.0\\);"
       }
     }
   ]

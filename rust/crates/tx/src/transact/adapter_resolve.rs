@@ -39,7 +39,9 @@ use rtdb_typed::recorded_answer::RecordedAnswer;
 pub(super) enum LoweredOp {
     Catalog(CatalogEffect),
     /// A typed table's row or index storage uses binary keys and its own definition registry.
-    TypedStorage { table: TableRef, columns: StructFields<LogicalType> },
+    TypedStorage {
+        table: TableRef, columns: StructFields<LogicalType>, namespace: Option<rtdb_typed::fence::FenceNamespace>,
+    },
     Row(RowEffect),
     EraseVersions {
         table: TableRef,
@@ -1368,14 +1370,15 @@ pub(super) fn lower(
                 }
                 if def.place_by.is_some() { defined_placed.insert(table.clone()); }
                 let places_entries = def.place_by.is_some() || placed(&table);
-                ops.push(LoweredOp::TypedStorage { table: table.clone(), columns: system_schema() });
+                let namespace = def.place_by.as_ref().and_then(typed::PlaceBy::tenancy_namespace);
+                ops.push(LoweredOp::TypedStorage { table: table.clone(), columns: system_schema(), namespace });
                 if let Some(visibility) = visibility {
                     ops.push(LoweredOp::Catalog(CatalogEffect::Declare {
                         table, change: Declaration::Visibility(visibility.clone()),
                     }));
                 }
                 for kind in Index::ALL {
-                    ops.push(LoweredOp::TypedStorage { table: kind.of(&def.table), columns: index_schema(places_entries) });
+                    ops.push(LoweredOp::TypedStorage { table: kind.of(&def.table), columns: index_schema(places_entries), namespace });
                 }
                 let id = cells::definition_id(&def.table);
                 let stored = cells::encode_definition(&lineage.defined(def.clone(), position, uncovered_fields.clone()))?;
@@ -1549,7 +1552,8 @@ pub(super) fn check_record(tx: &ResolvedTransact, view: &rtdb_fold_persisted::he
         || frame.publication_manifest() != manifest
         || tx.metadata.staging().is_some_and(|edit| manifest.is_none() || edit.next.charged_bytes() >= edit.predecessor.charged_bytes())
         || ((manifest.is_some() || adapter.visibility.reader_scope_token().is_some() || !adapter.fences.is_empty()
-            || submit.names_external_escrow().is_some() || submit.binding_points().next().is_some() || adapter.edep_stamp.is_some())
+            || submit.names_external_escrow().is_some() || submit.binding_points().next().is_some() || adapter.edep_stamp.is_some()
+            || submit.declares_sliced_placement())
             && crate::adapter::ordered_fingerprint(adapter, submit)
                 .map(|digest| adapter.visibility.bind_submit_fingerprint(digest)).ok().as_ref() != Some(&tx.fingerprint))
         || frame.principal() != principal || frame.retry_key() != submit.retry_key.as_slice()
@@ -1769,7 +1773,20 @@ pub(super) fn check_record(tx: &ResolvedTransact, view: &rtdb_fold_persisted::he
                             && matches!(cells.get("_id"), Some(Value::Binary(key)) if *key == id) => Some(cells),
                         _ => None,
                     }).ok_or_else(invalid_record)?;
-                    if &cells::decode_definition(ground)?.uncovered_fields != uncovered_fields { return Err(invalid_record()); }
+                    let stored = cells::decode_definition(ground)?;
+                    let namespace = stored.def.place_by.as_ref().and_then(typed::PlaceBy::tenancy_namespace);
+                    if &stored.uncovered_fields != uncovered_fields
+                        || std::iter::once(def.table.table_ref()).chain(Index::ALL.map(|kind| kind.of(&def.table)))
+                            .any(|table| tx.metadata.definition_namespace(&table) != namespace)
+                    {
+                        return Err(invalid_record());
+                    }
+                    if let Some(requested) = ops.iter().filter_map(adapter::Mutation::definition)
+                        .find(|requested| requested.table == def.table)
+                        && requested.place_by.as_ref().and_then(typed::PlaceBy::tenancy_namespace) != namespace
+                    {
+                        return Err(invalid_record());
+                    }
                 }
                 if let adapter::Write::Define { def, visibility: Some(expected), .. } = write {
                     let table = def.table.table_ref();
@@ -1796,7 +1813,8 @@ pub(super) fn check_record(tx: &ResolvedTransact, view: &rtdb_fold_persisted::he
                         .ok_or_else(invalid_record)?;
                     return Ok(crate::typed::bound_places::block_holder(placement, ShardId(holder)) == owner);
                 }
-                let cell = if escrow_share && let Some(namespace) = meta.index().tenancy_namespace(table, head.basis) {
+                let cell = if let Some(namespace) = tx.metadata.definition_namespace(table)
+                    .or_else(|| meta.index().tenancy_namespace(table, head.basis)) {
                     let EntityId::Binary(key) = id else { return Err(invalid_record()); };
                     let (iid, _) = crate::typed::placer::sliced_address(snapshot.lineage_keys(), class, namespace, table, key)?;
                     rtdb_value::cell::Cell::At(iid.cell())

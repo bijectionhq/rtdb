@@ -78,6 +78,8 @@ pub use restore::{FeedRestore, KeptFork, MAX_RESTORES, Restore, RestoreCoverage,
 pub use schema::{DeclaredSchema, TEMPORAL_COLUMNS, TableSchema};
 pub use snapshots::{CatalogHead, HeadCut, HeadWitness, logical_fields, logical_fields_of};
 pub use sliced::SlicedDefinitions;
+/// The two lazy families opened by a sliced definition.
+pub const SLICED_DEFINITION_FAMILIES: &[&str] = &[SlicedDefinitions::NAME, SlicedDefinitionsSnapshot::NAME];
 pub use tenancy::TenancyEdits;
 pub(crate) use tenancy::TenancySnapshot;
 pub(crate) use sliced::SlicedDefinitionsSnapshot;

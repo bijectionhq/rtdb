@@ -228,14 +228,18 @@ impl Part {
     /// The canonical typed payload for durable part storage. Its enclosing stage record binds the publication and name.
     pub fn encode(&self) -> Vec<u8> {
         use prost::Message as _;
-        crate::family::typed::publication_part(self).encode_to_vec()
+        let payload = crate::family::typed::publication_part(self).encode_to_vec();
+        crate::typed::sliced::qualify(self.primary.iter().chain(&self.on_false), payload)
     }
 
     /// Open a durable part's exact canonical bytes.
     pub fn decode(bytes: &[u8]) -> Result<Self, PartError> {
         use prost::Message as _;
-        let encoded = crate::family::proto::PublicationPart::decode(bytes).map_err(|_| PartError::InvalidEncoding)?;
-        let part = crate::family::typed::publication_part_of(encoded)?;
+        let (sliced, payload) = crate::typed::sliced::open(bytes).ok_or(PartError::InvalidEncoding)?;
+        let encoded = crate::family::proto::PublicationPart::decode(payload).map_err(|_| PartError::InvalidEncoding)?;
+        let mut part = crate::family::typed::publication_part_of(encoded)?;
+        crate::typed::sliced::restore(part.primary.iter_mut().chain(&mut part.on_false), sliced)
+            .ok_or(PartError::InvalidEncoding)?;
         if part.encode() != bytes { return Err(PartError::InvalidEncoding); }
         Ok(part)
     }

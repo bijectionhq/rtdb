@@ -4855,3 +4855,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - mutation-controls: let a versioned declaration overtake the held slot, infer Void from absent keepers, or clear a Held before durable undo.
 
 - R87 X.26 shell classification: MOVED — owner-page-mark now binds park admission before the fence-intent refusal and sequencer proposal. LOST — none.
+
+### Sliced definition lowering
+
+- status: todo
+- files: rust/crates/tx/src/transact/entry.rs, rust/crates/tx/src/transact/adapter_resolve.rs, rust/crates/tx/src/typed/sliced.rs
+- obligation: Durable lowering binds each qualified backing definition to the selected declaration's namespace, with the same ordinal upon replay.
+- maps-to: custody tenancy §R4.1 PO-1 and PO-2, §A.1 SL1
+- mutation-controls: drop the namespace, bind every section qualifier to ordinal zero, or apply ordinary placement to an index of a sliced table.

@@ -292,11 +292,6 @@ pub fn reader_scope_token(bytes: &[u8]) -> Result<ReaderScopeToken, Status> {
 
 pub fn definition(def: &proto::TableDef) -> Result<DecodedDefinition, Status> {
     use proto::index_def::Kind;
-    if def.place_by.as_ref().is_some_and(|placement| {
-        placement.slice != proto::table_def::place_by::Slice::Row as i32 || placement.tenancy_namespace.is_some()
-    }) {
-        return Err(invalid("Sliced placement requires durable sliced table declarations"));
-    }
     let visibility = def.visibility.as_ref().map(|vis| Visibility { column: vis.column.clone() });
     let uncovered_fields: std::collections::BTreeSet<_> = def.uncovered_fields.iter().cloned().collect();
     if uncovered_fields.len() != def.uncovered_fields.len() { return Err(invalid("duplicate uncovered field")); }
@@ -369,10 +364,24 @@ pub fn definition(def: &proto::TableDef) -> Result<DecodedDefinition, Status> {
         }).collect::<Result<_, Status>>()?,
         valid_time: def.valid_time,
         expires: def.expires,
-        place_by: def.place_by.as_ref().map(|_| PlaceBy::place()),
+        place_by: def.place_by.as_ref().map(declared_placement).transpose()?,
     };
     def.validate().map_err(|_| invalid("an invalid typed table definition"))?;
     Ok(DecodedDefinition { def, visibility, uncovered_fields })
+}
+
+fn declared_placement(placement: &proto::table_def::PlaceBy) -> Result<PlaceBy, Status> {
+    use proto::table_def::place_by::Slice;
+    use rtdb_typed::fence::FenceNamespace;
+
+    match (Slice::try_from(placement.slice), placement.tenancy_namespace.as_deref()) {
+        (Ok(Slice::Row), None) => Ok(PlaceBy::place()),
+        (Ok(Slice::MemberCoordinate), Some(namespace)) => {
+            let namespace = namespace.try_into().map_err(|_| invalid("A tenancy namespace holds 32 bytes"))?;
+            Ok(PlaceBy::sliced(FenceNamespace(namespace)))
+        }
+        _ => Err(invalid("Member-coordinate placement requires a tenancy namespace")),
+    }
 }
 
 pub fn definition_to_wire(def: &TableDef, visibility: Option<&str>) -> proto::TableDef {
@@ -445,7 +454,16 @@ pub fn definition_with_coverage_to_wire(def: &TableDef, visibility: Option<&str>
         valid_time: def.valid_time,
         expires: def.expires,
         visibility: visibility.map(|column| proto::table_def::Visibility { column: column.to_owned() }),
-        place_by: def.place_by.as_ref().map(|_| proto::table_def::PlaceBy::default()),
+        place_by: def.place_by.as_ref().map(|placement| {
+            use proto::table_def::place_by::Slice;
+            match placement.tenancy_namespace() {
+                Some(namespace) => proto::table_def::PlaceBy {
+                    slice: Slice::MemberCoordinate as i32,
+                    tenancy_namespace: Some(Bytes::copy_from_slice(&namespace.0)),
+                },
+                None => proto::table_def::PlaceBy::default(),
+            }
+        }),
         uncovered_fields: uncovered_fields.iter().cloned().collect(),
     }
 }
@@ -1039,7 +1057,13 @@ mod tests {
         assert_eq!(WirePlaceBy::decode(bytes.as_slice()).unwrap(), namespaced);
 
         let table = Some(table_to_wire(&TableName::new("app", "placed").unwrap()));
-        for placement in [namespaced.clone(), WirePlaceBy { tenancy_namespace: None, ..namespaced.clone() },
+        let sliced = proto::TableDef { table: table.clone(), place_by: Some(namespaced.clone()), ..Default::default() };
+        let def = definition(&sliced).unwrap().def;
+        assert_eq!(def.place_by, Some(PlaceBy::sliced(rtdb_typed::fence::FenceNamespace([7; 32]))));
+        assert_eq!(definition_to_wire(&def, None), sliced);
+
+        for placement in [WirePlaceBy { tenancy_namespace: None, ..namespaced.clone() },
+            WirePlaceBy { tenancy_namespace: Some(vec![7; 31].into()), ..namespaced.clone() },
             WirePlaceBy { slice: Slice::Row as i32, ..namespaced }, WirePlaceBy { slice: 42, ..Default::default() }]
         {
             assert!(definition(&proto::TableDef { table: table.clone(), place_by: Some(placement), ..Default::default() }).is_err());

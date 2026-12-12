@@ -210,9 +210,16 @@ impl AdmittedSchemas {
     /// The admission of every lazy family `candidate` writes that this database has not admitted at its write schema,
     /// if any: what the first path to write one appends, once.
     pub fn lazy_admissions(&self, candidate: &SchemaInventory) -> Result<Option<SchemaAdmitted>> {
+        self.lazy_admissions_for(candidate, |_| true)
+    }
+
+    /// The missing lazy schemas used by the current write path.
+    pub fn lazy_admissions_for(
+        &self, candidate: &SchemaInventory, uses: impl Fn(&str) -> bool,
+    ) -> Result<Option<SchemaAdmitted>> {
         candidate.require_reads(&self.0)?;
         let schemas: BTreeMap<_, _> = candidate.lazy_write_schemas().filter(|(family, schema)| {
-            self.0.0.get(*family) != Some(schema)
+            uses(family) && self.0.0.get(*family) != Some(schema)
         }).map(|(family, schema)| (family.into(), schema)).collect();
         Ok((!schemas.is_empty()).then_some(SchemaAdmitted(schemas)))
     }

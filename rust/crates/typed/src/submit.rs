@@ -400,6 +400,23 @@ pub enum Mutation {
 }
 
 impl Mutation {
+    /// The table definition carried by a schema mutation.
+    pub fn definition(&self) -> Option<&TableDef> {
+        match self {
+            Self::Define(def) | Self::DefineGoverned { def, .. } | Self::DefineWithCoverage { def, .. }
+            | Self::PrepareIndex { def, .. } => Some(def),
+            _ => None,
+        }
+    }
+
+    pub fn definition_mut(&mut self) -> Option<&mut TableDef> {
+        match self {
+            Self::Define(def) | Self::DefineGoverned { def, .. } | Self::DefineWithCoverage { def, .. }
+            | Self::PrepareIndex { def, .. } => Some(def),
+            _ => None,
+        }
+    }
+
     pub fn observation(&self) -> Option<&Guard> {
         match self {
             Self::Observe(guard) => Some(guard),
@@ -785,6 +802,11 @@ impl Submit {
             Branch::Primary => Some(&self.ops),
             Branch::Alternative => self.alternative.as_ref().map(|alternative| alternative.on_false.as_slice()),
         }
+    }
+
+    pub fn declares_sliced_placement(&self) -> bool {
+        self.all_ops().any(|op| op.definition().and_then(|def| def.place_by.as_ref())
+            .and_then(crate::model::PlaceBy::tenancy_namespace).is_some())
     }
 
     /// Every operation of either branch.

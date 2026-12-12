@@ -26,8 +26,12 @@ impl SlicedDefinitions {
         (!qualifiers.is_empty()).then_some(Self(qualifiers))
     }
 
-    pub(super) fn namespace(&self, ordinal: usize) -> Option<FenceNamespace> {
+    pub fn namespace(&self, ordinal: usize) -> Option<FenceNamespace> {
         self.0.get(&u32::try_from(ordinal).ok()?).copied()
+    }
+
+    pub fn insert(&mut self, ordinal: u32, namespace: FenceNamespace) {
+        self.0.insert(ordinal, namespace);
     }
 
     pub fn validate_count(&self, definitions: usize) -> Result<()> {

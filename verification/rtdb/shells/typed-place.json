@@ -6,7 +6,7 @@
       ],
       "require": {
         "a table's placement is part of its definition and never changes: a define that adds, changes or drops it is refused (SHARD-v2 typed place_by)": "if\\s+self\\.place_by\\s+!=\\s+current\\.place_by\\s+\\{\\s+return\\s+Err\\(format!\\(\\\"Table\\s+\\{table\\}\\s+cannot\\s+change\\s+how\\s+it\\s+is\\s+placed\\\"\\)\\);\\s+\\}",
-        "a typed table's placement names no column: it is placed by its key's own place and the marker carries nothing else (SHARD-v2 typed place_by, data.v1 PlaceBy presence-only)": "pub\\s+struct\\s+PlaceBy\\s+\\{\\}"
+        "a typed placement fixes the key place and carries a namespace only for member coordinates (custody tenancy §R4.1)": "pub\\s+struct\\s+PlaceBy\\s+\\{\\s*#\\[serde\\([^\\n]*\\)\\]\\s*tenancy_namespace: Option<crate::fence::FenceNamespace>,\\s*\\}"
       }
     },
     {

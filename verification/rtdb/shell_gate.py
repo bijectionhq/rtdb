@@ -528,6 +528,19 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 
+    def test_sliced_declaration_mutants(self):
+        for law, original, mutant in (
+            ('SL1 the adapter requires a namespace for member-coordinate placement',
+             'Ok(PlaceBy::sliced(FenceNamespace(namespace)))', 'Ok(PlaceBy::place())'),
+            ('PO-2 the writer binds the sliced definition by its actual ordinal',
+             '.insert(ordinal, namespace);', '.insert(0, namespace);'),
+            ('SL1 the derived backing definitions keep the declared namespace',
+             'columns: index_schema(places_entries), namespace', 'columns: index_schema(places_entries), namespace: None'),
+            ('PO-2 canonical requests bind each sliced operation and namespace',
+             'qualifiers.extend_from_slice(&namespace.0);', 'qualifiers.extend_from_slice(&[0; 32]);'),
+        ):
+            self.check_rejected_replacements('sliced-places', law, original, (mutant,))
+
     def test_tenancy_colocation_mutants(self):
         shell = 'tenancy-colocation'
         for law, original, mutant in (

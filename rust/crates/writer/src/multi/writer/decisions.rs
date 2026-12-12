@@ -115,6 +115,16 @@ impl Writes<'_> {
         if basis.is_some() && let Some(receipt) = self.database.write_view().retry_receipt(request, scope).await? {
             return Ok(Planned::Answer(receipt));
         }
+        if request.adapter_submit().is_some_and(|(_, submit)| submit.declares_sliced_placement()) {
+            let inventory = rtdb_fold_persisted::catalog::roots::host_inventory();
+            let families = rtdb_fold_persisted::history::SLICED_DEFINITION_FAMILIES;
+            let missing = self.database.durable_transactions().head().meta.admitted_schemas()
+                .lazy_admissions_for(&inventory, |family| families.contains(&family))?;
+            if let Some(admission) = missing {
+                let authority = self.database.authority()?;
+                self.append_sections(authority, rtdb_history::Entry::single(&admission)?).await?;
+            }
+        }
         let mut admission = self.database.write_view().admit(request)?;
         let reaction_edits = request.adapter_submit().is_some_and(|(_, submit)| submit.has_reaction_edits());
         if reaction_edits {

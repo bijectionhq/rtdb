@@ -369,9 +369,22 @@ impl<'a> Candidate<'a> {
 
     /// Sets `definition` of `table` at the arm's cut, above the head's history floor, as staging the record folds it.
     fn define(&mut self, table: &TableRef, definition: &BranchTable) -> Result<()> {
+        let namespace = self.tenancy_namespace(table).filter(|_| !definition.dropped);
+        self.define_qualified(table, definition, namespace)
+    }
+
+    fn define_qualified(
+        &mut self, table: &TableRef, definition: &BranchTable, namespace: Option<rtdb_typed::fence::FenceNamespace>,
+    ) -> Result<()> {
         let floor = self.view.head.catalog().fold().read_floor();
-        self.meta = self.meta.define(table.clone(), definition.clone(), floor)?;
-        self.metadata.define(table.clone(), definition.clone());
+        if let Some(namespace) = namespace {
+            let qualifiers = rtdb_fold_persisted::history::SlicedDefinitions::new([(0, namespace)].into());
+            self.meta = self.meta.with_table_definitions(&[(table.clone(), definition.clone())], qualifiers.as_ref(), floor)?;
+            self.metadata.define_sliced(table.clone(), definition.clone(), namespace)?;
+        } else {
+            self.meta = self.meta.define(table.clone(), definition.clone(), floor)?;
+            self.metadata.define(table.clone(), definition.clone());
+        }
         Ok(())
     }
 
@@ -415,7 +428,7 @@ impl<'a> Candidate<'a> {
         for op in ops {
             match op {
                 super::adapter_resolve::LoweredOp::Catalog(effect) => self.execute_catalog(effect, true)?,
-                super::adapter_resolve::LoweredOp::TypedStorage { table, columns } => self.define_typed_storage(table, columns)?,
+                super::adapter_resolve::LoweredOp::TypedStorage { table, columns, namespace } => self.define_typed_storage(table, columns, *namespace)?,
                 super::adapter_resolve::LoweredOp::Row(effect) => {
                     if let RowEffect::Put { table, rows, .. } = effect
                         && *table == rtdb_typed::erase::binding::table().table_ref()
@@ -862,7 +875,9 @@ impl<'a> Candidate<'a> {
 
     /// Installs the backing storage of a typed table or index without applying the document-schema key contract.
     /// Typed keys and user columns are admitted against their registry row.
-    fn define_typed_storage(&mut self, table: &TableRef, columns: &StructFields<LogicalType>) -> Result<()> {
+    fn define_typed_storage(
+        &mut self, table: &TableRef, columns: &StructFields<LogicalType>, namespace: Option<rtdb_typed::fence::FenceNamespace>,
+    ) -> Result<()> {
         self.require_unrestricted()?;
         validate_table(table)?;
         self.fold_tallies()?;
@@ -872,7 +887,7 @@ impl<'a> Candidate<'a> {
             definition.history = rtdb_fold_persisted::meta::HistoryAccess::Current;
         }
         definition.erasable = true;
-        self.define(table, &definition)?;
+        self.define_qualified(table, &definition, namespace)?;
         self.declared.insert(table.clone());
         Ok(())
     }
@@ -1282,6 +1297,40 @@ mod registration_tests {
             candidate.closing.insert(unit.anchor().digest().0);
             assert!(candidate.is_erased(&unit.bytes()).unwrap());
         }
+    }
+
+    #[test]
+    fn sliced_lowering_folds_the_qualifier_for_the_table_and_each_index() -> Result<()> {
+        use rtdb_fold_persisted::{catalog::roots::host_inventory, history::SLICED_DEFINITION_FAMILIES, persisted::ReadSet};
+        use rtdb_typed::{fence::FenceNamespace, model::{PlaceBy, TableDef, TableName}, seek::Index, submit::{Lineage, Write}};
+        use super::super::adapter_resolve::{LoweredOp, lower};
+
+        let head = head(false, &[], false);
+        let inventory = host_inventory();
+        let admissions = head.meta.admitted_schemas().lazy_admissions_for(&inventory, |family| {
+            SLICED_DEFINITION_FAMILIES.contains(&family)
+        })?.unwrap();
+        let head = head.with_meta(Arc::new(head.meta.admit_schemas(admissions, &inventory)?));
+        let set = ReadSet::empty(head.cut());
+        let reads = Reads::new(&set, &head);
+        let view = View { head: &head, cut: head.cut(), reads: &reads };
+        let decided = Cut { basis: rtdb_value::coord::Cut::new([1; 16], 1), system_time: Timestamp(10) };
+        let table = TableName::new("app", "custody").unwrap();
+        let namespace = FenceNamespace([5; 32]);
+        let def = TableDef {
+            table: table.clone(), columns: vec![], indexes: vec![], valid_time: false, expires: false,
+            place_by: Some(PlaceBy::sliced(namespace)),
+        };
+        let ops = lower(&[Write::Define { def, lineage: Lineage::Fresh, visibility: None, uncovered_fields: Default::default() }],
+            &BTreeSet::new(), 1, decided.system_time, &|_| false)?;
+        let mut candidate = Candidate::new(&view, decided, None)?;
+        let storage: Vec<_> = ops.into_iter().filter(|op| matches!(op, LoweredOp::TypedStorage { .. })).collect();
+        candidate.execute_adapter(&storage, b"define", None)?;
+        let folded = candidate.into_decided().metadata.fold_global(&head.meta, 1, decided.system_time)?;
+        for storage in std::iter::once(table.table_ref()).chain(Index::ALL.map(|kind| kind.of(&table))) {
+            assert_eq!(folded.index().tenancy_namespace(&storage, decided.basis), Some(namespace));
+        }
+        Ok(())
     }
 
     #[tokio::test]

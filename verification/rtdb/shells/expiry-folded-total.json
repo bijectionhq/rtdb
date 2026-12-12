@@ -13,7 +13,7 @@
         "rust/crates/tx/src/transact/adapter_resolve.rs"
       ],
       "require": {
-        "the replayed definition row carries the coverage named by the ordered write": "(?s)Write::Define \\{ def, uncovered_fields, \\.\\. \\} = write.*?definition_id\\(&def\\.table\\).*?decode_definition\\(ground\\)\\?\\.uncovered_fields != uncovered_fields \\{ return Err\\(invalid_record\\(\\)\\); \\}"
+        "the replayed definition row carries the coverage named by the ordered write": "(?s)Write::Define \\{ def, uncovered_fields, \\.\\. \\} = write.*?definition_id\\(&def\\.table\\).*?let stored = cells::decode_definition\\(ground\\)\\?;[\\s\\S]*?if &stored\\.uncovered_fields != uncovered_fields"
       }
     },
     {

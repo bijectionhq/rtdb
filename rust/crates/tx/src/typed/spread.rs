@@ -144,7 +144,13 @@ pub fn reach(snapshot: &Snapshot, submit: &Submit) -> Reach {
         return Reach::default();
     }
     let keys = snapshot.lineage_keys();
-    let namespace = |table: &TableName| snapshot.tenancy_namespace(&table.table_ref());
+    let sliced: std::collections::BTreeMap<_, _> = submit.all_ops().filter_map(|op| {
+        let def = op.definition()?;
+        let namespace = def.place_by.as_ref()?.tenancy_namespace()?;
+        Some((&def.table, namespace))
+    }).collect();
+    let namespace = |table: &TableName| sliced.get(table).copied()
+        .or_else(|| snapshot.tenancy_namespace(&table.table_ref()));
     let gating = submit.all_ops().any(|op| matches!(op,
         Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::PrepareIndex { .. } | Mutation::ExpireIndexStage(_) | Mutation::DropTable { .. }));
     let erasing = submit.all_ops().any(|op| matches!(op, Mutation::Erase(_)));

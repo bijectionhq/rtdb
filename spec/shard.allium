@@ -1290,7 +1290,11 @@ entity DPrimeCopyAppend {
 -- Pending due windows, including suspended writes' armed deadlines, use the same cell's member coordinate (M13, R78).
 -- A coordinate window is left-inclusive and right-exclusive, with the exclusive end at most 2^32.
 -- The data API reserves fields 2 and 3 of PlaceBy for the slice and its tenancy namespace.
--- A reader of the wire declaration refuses either field's sliced form until it can preserve it in a durable definition.
+-- A sliced declaration requires a 32-byte tenancy namespace and member-coordinate placement.
+-- Ordinary row placement admits no tenancy namespace.
+-- The ordered definition writes its namespace beside every qualified backing-table definition, including the derived indexes.
+-- The canonical Submit and Stage bytes bind every sliced definition to its operation and namespace.
+-- The first single-log sliced write admits both lazy sliced definition families before the batch.
 -- Custody tenancy §R4.2 (SL3): an event page may have a key_check column containing the 24-byte keyed digest remainder.
 -- If present, every row has a check, including tombstones, and the page cannot also carry raw entity keys.
 -- Event projections preserve the key check independently of the projected document fields.
