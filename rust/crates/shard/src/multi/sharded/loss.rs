@@ -108,7 +108,7 @@ pub enum OwnerLossOutcome {
 
 impl OwnerLossOutcome {
     fn refused(shard: ShardId, error: Anomaly) -> Self {
-        if error.code.kind == Kind::Conflict(ConflictKind::LossRefuted) {
+        if error.code == rtdb_log::errors::NOT_LOST || error.code.kind == Kind::Conflict(ConflictKind::LossRefuted) {
             return Self::Refuted(error);
         }
         Self::Unreachable(Anomaly::from_code(crate::errors::OWNER_UNREACHABLE,
@@ -714,6 +714,16 @@ mod tenure_fences {
         assert!(matches!(&batch.owners[&refuted], OwnerLossOutcome::Refuted(error) if error.code == loss_refuted));
         assert!(matches!(&batch.owners[&unreachable], OwnerLossOutcome::Unreachable(error) if error.code == crate::errors::OWNER_UNREACHABLE));
         assert_eq!(batch.restoration.unwrap_err().code, crate::errors::OWNER_UNREACHABLE);
+    }
+
+    #[test]
+    fn keeper_quorum_refutes_an_owner_loss_receipt() {
+        let shard = ShardId(2);
+        let refusal = rtdb_log::write_anomaly(logkeeper_contract::WriteError::Definite(logkeeper_contract::Refusal::NotLost));
+        assert!(matches!(OwnerLossOutcome::refused(shard, refusal),
+            OwnerLossOutcome::Refuted(error) if error.code == rtdb_log::errors::NOT_LOST));
+        let wrong_members = Anomaly::from_code(rtdb_log::errors::UNPROVEN_LOSS, "The evidence names other keepers");
+        assert!(matches!(OwnerLossOutcome::refused(shard, wrong_members), OwnerLossOutcome::Unreachable(_)));
     }
 
     #[test]

@@ -28256,6 +28256,12 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_r87_keeper_not_lost_refutes_an_owner_receipt(self):
+        self.check_rejected_replacements(
+            "loss-refutation-receipt", "Keeper NotLost yields a refuted per-owner receipt",
+            "error.code == rtdb_log::errors::NOT_LOST || ", ("",),
+        )
+
     def test_r87_loss_batch_keeps_every_per_owner_result(self):
         shell = "loss-batch-per-owner"
         for law, original, mutant in (

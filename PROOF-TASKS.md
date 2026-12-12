@@ -5544,3 +5544,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: The placed Home Control projection preserves roster evidence bytes and the observed per-owner outcome, cannot admit the records on a data stream, and has no N = 1 production path.
 - maps-to: R87 X.34, X.34.1, X.34.2.
 - mutation-controls: Accept a roster or decision on a placed data frame.
+
+### R87 X.29 and X.32 typed Keeper refutation
+
+- status: todo
+- files: `rust/crates/shard/src/multi/sharded/loss.rs`, `verification/tla/XactLossFloorBeforeSeal.tla`
+- obligation: A definitive Keeper NotLost outcome remains a refuted owner in the batch result. An UnprovenLoss refusal does not establish a refuting fence.
+- maps-to: R87 X.29, X.32 LP-2 and `loss-refutation-receipt`.
+- mutation-controls: Treat Keeper NotLost as an unavailable owner.
