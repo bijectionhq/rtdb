@@ -156,14 +156,13 @@ pub struct SubjectPage {
     pub ceiling: u64,
     pub hits: Vec<SubjectHit>,
     pub next: Option<Keyset>,
-    pub edep_max: u64,
+    pub edep_cover: Option<rtdb_history::edep::EdepCoverStamp>,
 }
 
 #[derive(Default)]
 pub struct SubjectRows {
     pub rows: Vec<(Keyset, SubjectHit)>,
     pub next: Option<Keyset>,
-    pub edep_max: u64,
 }
 
 impl SubjectRows {
@@ -175,7 +174,6 @@ impl SubjectRows {
         let mut more = false;
         for mut part in parts {
             more |= part.next.is_some();
-            page.edep_max = page.edep_max.max(part.edep_max);
             page.rows.append(&mut part.rows);
         }
         let order = SubjectScan::order();
@@ -189,12 +187,12 @@ impl SubjectRows {
         page
     }
 
-    pub fn into_page(self, ceiling: u64) -> SubjectPage {
+    pub fn into_page(self, ceiling: u64, edep_cover: Option<rtdb_history::edep::EdepCoverStamp>) -> SubjectPage {
         SubjectPage {
             ceiling,
             hits: self.rows.into_iter().map(|(_, hit)| hit).collect(),
             next: self.next,
-            edep_max: self.edep_max,
+            edep_cover,
         }
     }
 }

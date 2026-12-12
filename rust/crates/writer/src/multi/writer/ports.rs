@@ -28,7 +28,7 @@ use {
 
 use super::*;
 use crate::{
-    ColdParked, Drained, EquivocationReport, ChildBasis, PinnedRoot, Narrowing, ReadTo, RecordedRestore, Restored,
+    ColdParked, Drained, EquivocationReport, ChildBasis, PinnedRoot, Narrowing, ReadTo, RecordedHeadRestore, RecordedRestore, Restored,
     Roll, SeatGrant, SegmentReading,
 };
 use crate::publication::StagedPart;
@@ -127,11 +127,13 @@ pub(super) enum WriterControl {
     FilteredBirth { child: Uuid, origin: Box<ChildBasis>, window: Duration, filter: ForkFilter, cut: Cut, staging: Option<WritingForkStaging>, reply: Reply<ColdImage> },
     SharedBirth { child: Uuid, origin: Box<ChildBasis>, window: Duration, staging: Option<WritingForkStaging>, reply: Reply<ColdImage> },
     RequireUnplacedSince { log: DatabaseLog, after: Lsn, reply: Reply<()> },
-    ForkLost { log: DatabaseLog, durable: Checkpoint, child: Uuid, birth_time: Timestamp, reply: Reply<(ColdImage, RootBasis, Option<crate::plane::SuccessorSources>)> },
+    ForkLost { log: DatabaseLog, durable: Checkpoint, child: Uuid, birth_time: Timestamp, edep_cover: Option<rtdb_history::edep::EdepCoverStamp>, reply: Reply<(ColdImage, RootBasis, Option<crate::plane::SuccessorSources>)> },
     ResolveRestoreTime { log: DatabaseLog, time: Timestamp, reply: Reply<TerminalCut> },
+    RecordedHeadRestore { log: DatabaseLog, retry: [u8; 32], reply: Reply<Option<RecordedHeadRestore>> },
     RecordedRestore { retry: [u8; 32], reply: Reply<Option<RecordedRestore>> },
     CheckRestoreAtHead { log: DatabaseLog, to: TerminalCut, reply: Reply<bool> },
     RestoreColdCut {
+        edep_cover: Option<rtdb_history::edep::EdepCoverStamp>,
         log: DatabaseLog,
         to: TerminalCut,
         expected: HeadVersion,
@@ -177,7 +179,7 @@ pub(super) enum AfterCutControl {
         seal: SubmitSeal,
         /// The reservation turn the assembled decision is ordered by (SHARD-v2 R40).
         turn: rtdb_typed::reservation::Turn,
-        edep_stamp: Option<u64>,
+        edep_cover: Option<rtdb_history::edep::EdepCoverStamp>,
         adoption: rtdb_typed::erase::binding::AdoptionEvidence,
         reply: Reply<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)>,
     },
@@ -546,12 +548,16 @@ impl WriterControl {
                 let result = db.forks().require_unplaced_since(&log, after).await;
                 finish(db, status, reply, result);
             }
-            Self::ForkLost { log, durable, child, birth_time, reply } => {
-                let result = db.forks().fork_lost(&log, &durable, child, birth_time).await;
+            Self::ForkLost { log, durable, child, birth_time, edep_cover, reply } => {
+                let result = db.forks().fork_lost(&log, &durable, child, birth_time, edep_cover).await;
                 finish(db, status, reply, result);
             }
             Self::ResolveRestoreTime { log, time, reply } => {
                 let result = db.fork_history().resolve_restore_time(&log, time).await;
+                finish(db, status, reply, result);
+            }
+            Self::RecordedHeadRestore { log, retry, reply } => {
+                let result = db.fork_history().visible_stamped_head(&log, retry).await;
                 finish(db, status, reply, result);
             }
             Self::RecordedRestore { retry, reply } => {
@@ -567,8 +573,8 @@ impl WriterControl {
                 .await;
                 finish(db, status, reply, result);
             }
-            Self::RestoreColdCut { log, to, expected, scope, reply } => {
-                let result = db.forks().restore_cold_cut(&log, to, expected, scope).await;
+            Self::RestoreColdCut { log, to, expected, scope, edep_cover, reply } => {
+                let result = db.forks().restore_cold_cut(&log, to, expected, scope, edep_cover).await;
                 finish(db, status, reply, result);
             }
             Self::RestoreCold { log, time, expected, reply } => {
@@ -614,9 +620,9 @@ impl AfterCutControl {
                 let result = db.stage_publication_part(admission, &id, key, expected, part, staging_limit).await;
                 finish(db, status, reply, result);
             }
-            Self::PublishParts { admission, id, manifest, tail, within, visibility, seal, turn, edep_stamp, adoption, reply } => {
+            Self::PublishParts { admission, id, manifest, tail, within, visibility, seal, turn, edep_cover, adoption, reply } => {
                 let result = async {
-                    let receipt = db.publish_publication_ordered(admission, &id, manifest, tail.as_ref(), within, visibility, turn, edep_stamp, None, adoption).await?;
+                    let receipt = db.publish_publication_ordered(admission, &id, manifest, tail.as_ref(), within, visibility, turn, edep_cover, adoption).await?;
                     // A database of shards seals its receipt as every sharded typed submit's (SHARD-v2 R37).
                     if db.is_sharded() {
                         return match seal {
@@ -749,7 +755,7 @@ impl WriterHandle {
     pub async fn publish_publication_with_edep(
         &self, admission: PublicationAdmission, id: PublicationId, manifest: [u8; 32], tail: Option<Part>,
         within: Option<HistoryWindow>, visibility: DecisionVisibility, seal: SubmitSeal, turn: rtdb_typed::reservation::Turn,
-        edep_stamp: Option<u64>,
+        edep_cover: Option<rtdb_history::edep::EdepCoverStamp>,
         descendant_reader: Option<Arc<dyn crate::erasure::DescendantBindingReader>>,
     ) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
         use crate::erasure::{ProbeProgress, ProbeRound};
@@ -761,7 +767,7 @@ impl WriterHandle {
             let mut applied = self.watch_applied();
             let result = self.call_after_cut(|reply| AfterCutControl::PublishParts {
                 admission, id: id.clone(), manifest, tail: tail.clone(), within, visibility: visibility.clone(), seal,
-                turn: turn.clone(), edep_stamp, adoption: probes.evidence(), reply,
+                turn: turn.clone(), edep_cover: edep_cover.clone(), adoption: probes.evidence(), reply,
             }).await;
             match result {
                 Err(error) if error.code == rtdb_tx::errors::BINDING_REPLAN => {
@@ -1178,14 +1184,18 @@ impl WriterHandle {
 
     /// The declared-loss successor `child` of `log`'s database, born on `durable`, its newest checkpoint ([`crate::Forks::fork_lost`]):
     /// at N = 1 the checkpoint's root inherited whole, and for a lost home of a database of shards `D′`, composed at its cut.
-    pub async fn fork_lost(&self, log: &DatabaseLog, durable: &Checkpoint, child: Uuid, birth_time: Timestamp) -> Result<(ColdImage, RootBasis, Option<crate::plane::SuccessorSources>)> {
+    pub async fn fork_lost(&self, log: &DatabaseLog, durable: &Checkpoint, child: Uuid, birth_time: Timestamp, edep_cover: Option<rtdb_history::edep::EdepCoverStamp>) -> Result<(ColdImage, RootBasis, Option<crate::plane::SuccessorSources>)> {
         let (log, durable) = (log.clone(), durable.clone());
-        self.call_control(|reply| WriterControl::ForkLost { log, durable, child, birth_time, reply }).await
+        self.call_control(|reply| WriterControl::ForkLost { log, durable, child, birth_time, edep_cover, reply }).await
     }
 
     pub async fn resolve_restore_time(&self, log: &DatabaseLog, time: Timestamp) -> Result<TerminalCut> {
         let log = log.clone();
         self.call_control(|reply| WriterControl::ResolveRestoreTime { log, time, reply }).await
+    }
+
+    pub async fn recorded_stamped_head(&self, log: DatabaseLog, retry: [u8; 32]) -> Result<Option<RecordedHeadRestore>> {
+        self.call_control(|reply| WriterControl::RecordedHeadRestore { log, retry, reply }).await
     }
 
     pub async fn recorded_restore(&self, retry: [u8; 32]) -> Result<Option<RecordedRestore>> {
@@ -1198,10 +1208,10 @@ impl WriterHandle {
     }
 
     pub async fn restore_cold_cut(
-        &self, log: &DatabaseLog, to: TerminalCut, expected: HeadVersion, scope: RestoreScopeChange,
+        &self, log: &DatabaseLog, to: TerminalCut, expected: HeadVersion, scope: RestoreScopeChange, edep_cover: Option<rtdb_history::edep::EdepCoverStamp>,
     ) -> Result<(Versioned<Head>, Option<RecordedRestore>)> {
         let log = log.clone();
-        self.call_control(|reply| WriterControl::RestoreColdCut { log, to, expected, scope, reply }).await
+        self.call_control(|reply| WriterControl::RestoreColdCut { log, to, expected, scope, edep_cover, reply }).await
     }
 
     pub async fn restore_cold(

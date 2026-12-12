@@ -58,6 +58,7 @@ fn birth_conflict(db: Db) -> Anomaly {
 /// What a create births: its history window, class and census register.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Created {
+    pub edep_cover: Option<rtdb_history::edep::EdepCoverStamp>,
     pub window: Duration,
     pub class: DatabaseClass,
     pub census: CensusRegister,
@@ -79,20 +80,20 @@ impl LifecycleActs {
             LifecycleAct::RetirePool { .. } => {
                 Err(Anomaly::from_code(crate::errors::CONTROL_POOL, "Only the control lifecycle desk retires a pool"))
             }
-            LifecycleAct::Create { name, db, window, class, census, claim } => {
-                self.create(db, &name, Created { window, class, census, claim }).await
+            LifecycleAct::Create { name, db, window, class, census, claim, edep_cover } => {
+                self.create(db, &name, Created { window, class, census, claim, edep_cover }).await
             }
-            LifecycleAct::Fork { child, db, parent, cut_position, filter, window } => {
-                self.fork(parent, db, &child, cut_position, filter, window).await
+            LifecycleAct::Fork { child, db, parent, cut_position, filter, window, edep_cover } => {
+                self.fork(parent, db, &child, cut_position, filter, window, edep_cover).await
             }
-            LifecycleAct::PrepareFork { parent, child, cut, evidence, filter, feed_key, window, expires_at } => {
-                self.prepare_fork(child, PreparedFork { parent, cut, evidence, filter, feed_key, window, expires_at }).await
+            LifecycleAct::PrepareFork { parent, child, cut, evidence, filter, feed_key, window, expires_at, edep_cover } => {
+                self.prepare_fork(child, PreparedFork { parent, cut, evidence, filter, feed_key, window, expires_at, edep_cover }).await
             }
             LifecycleAct::Attach { name, db } => self.attach(db, name.as_ref()).await,
             LifecycleAct::DiscardFork { child, order, target } => self.discard_fork(child, order, target).await,
             LifecycleAct::Drop { name, db, record, scope } => self.drop_database(db, &name, record, scope).await,
-            LifecycleAct::Restore { db, target_position, keep_as, window, retry_digest, .. } => {
-                self.restore(db, Version(target_position), keep_as, window, retry_digest).await
+            LifecycleAct::Restore { db, target_position, keep_as, window, retry_digest, edep_cover, .. } => {
+                self.restore(db, Version(target_position), keep_as, window, retry_digest, edep_cover).await
             }
             LifecycleAct::Suspend { db, identity, .. } => {
                 let parked = self.heads.derive(db, Disposition::Parked).await?;
@@ -114,8 +115,8 @@ impl LifecycleActs {
             }
             LifecycleAct::ClearQuarantine { db, seal, .. } => self.clear_quarantine(db, &seal).await,
             LifecycleAct::SealTerminal { db, evidence, .. } => self.seal_terminal(db, evidence).await,
-            LifecycleAct::DeclareLost { name, db, successor, window, evidence } => {
-                self.declare_lost(db, &name, successor, window, evidence).await
+            LifecycleAct::DeclareLost { name, db, successor, window, evidence, edep_cover } => {
+                self.declare_lost(db, &name, successor, window, evidence, edep_cover).await
             }
         }
     }
@@ -234,9 +235,9 @@ impl LifecycleActs {
 
     /// Create: births `db` `Cold(Empty)` under its window and census register, and binds `name` to it with its class, fixed for the database's life.
     pub async fn create(&self, db: Db, name: &DatabaseName, created: Created) -> Result<LifecycleOutcome> {
-        let Created { window, class, census, claim } = created;
+        let Created { window, class, census, claim, edep_cover } = created;
         let named = NamedRecord { class, ..NamedRecord::new(name.as_str()) };
-        let born = self.execute_birth(db, BirthPlan::Created { window, census }, named, claim).await?;
+        let born = self.execute_birth(db, BirthPlan::Created { window, census, edep_cover }, named, claim).await?;
         Ok(LifecycleOutcome::Created {
             database: db,
             writer_epoch: born.writer_epoch,
@@ -255,6 +256,7 @@ impl LifecycleActs {
         cut_position: u64,
         filter: Option<ForkFilter>,
         window: Duration,
+        edep_cover: Option<rtdb_history::edep::EdepCoverStamp>,
     ) -> Result<LifecycleOutcome> {
         if let Some(filter) = &filter {
             admit_fork_filter(filter)?;
@@ -267,7 +269,7 @@ impl LifecycleActs {
             }),
             ..NamedRecord::new(name.as_str())
         };
-        let plan = BirthPlan::Forked { parent, cut_position, filter, window };
+        let plan = BirthPlan::Forked { parent, cut_position, filter, window, edep_cover };
         let born = self.execute_birth(child, plan, named, IdClaim::Again).await?;
         Ok(LifecycleOutcome::Forked {
             child,
@@ -678,6 +680,7 @@ impl LifecycleActs {
         successor: (DatabaseName, Db),
         window: Duration,
         evidence: LossEvidence,
+        edep_cover: Option<rtdb_history::edep::EdepCoverStamp>,
     ) -> Result<LifecycleOutcome> {
         let (successor_name, successor) = successor;
         let (version, lsn, current) = self.heads.read_standing(db).await?;
@@ -687,7 +690,7 @@ impl LifecycleActs {
             if *sealed != successor.0 {
                 return Err(ended(db));
             }
-            let born = self.heads.birth(successor, BirthPlan::LossSuccessor { lost: db, window }).await?;
+            let born = self.heads.birth(successor, BirthPlan::LossSuccessor { lost: db, window, edep_cover }).await?;
             self.finish_standing_seal(db, version, *end_position, &after, records(born.loss_cut.clone())).await?;
             return Ok(loss_outcome(db, successor, *end_position, born));
         }
@@ -696,7 +699,7 @@ impl LifecycleActs {
         self.records.require_rebuildable(&self.cell, db).await?;
         self.heads.await_quiet(db).await?;
         let named = NamedRecord { succeeds: Some(db), ..NamedRecord::new(successor_name.as_str()) };
-        let born = self.execute_birth(successor, BirthPlan::LossSuccessor { lost: db, window }, named, IdClaim::Again).await?;
+        let born = self.execute_birth(successor, BirthPlan::LossSuccessor { lost: db, window, edep_cover }, named, IdClaim::Again).await?;
         let standing = self.heads.derive(db, self.standing_disposition(db)).await?;
         let plan = SealPlan::bracketed(
             &standing,
@@ -725,6 +728,7 @@ impl LifecycleActs {
         keep_as: Option<(DatabaseName, Db)>,
         window: Duration,
         retry_digest: [u8; 32],
+        edep_cover: Option<rtdb_history::edep::EdepCoverStamp>,
     ) -> Result<LifecycleOutcome> {
         let (version, lsn, current) = self.heads.read_standing(db).await?;
         if let Standing::Ended(_) = current {
@@ -736,7 +740,7 @@ impl LifecycleActs {
         self.records.require_rebuildable(&self.cell, db).await?;
         if let Some((recorded_kept, receipt)) = self.heads.recorded_restore(db, retry_digest).await? {
             let marker_position = receipt.restored.as_ref().map(crate::records::RestoredCut::marker_lsn)
-                .transpose()?.map_or(lsn, |at| at.0);
+                .transpose()?.or(receipt.marker_home_lsn).map_or(lsn, |at| at.0);
             let writer_epoch = receipt.successor.r#ref.writer_epoch;
             return Ok(LifecycleOutcome::Restored {
                 database: db,
@@ -749,7 +753,7 @@ impl LifecycleActs {
         // SHARD-v2 R60 §4: a database of shards this node serves rewinds awake, in place to the version asked on home's line, and
         // its receipt names that version and the marker's home LSN. Keeping the undone head forks it first, through the cold path.
         if keep_as.is_none()
-            && let Some(outcome) = self.rewind_served_shards(db, target_position).await?
+            && let Some(outcome) = self.rewind_served_shards(db, target_position, retry_digest, edep_cover.clone()).await?
         {
             return Ok(outcome);
         }
@@ -759,12 +763,12 @@ impl LifecycleActs {
         }
         let kept = match keep_as {
             Some((name, kept)) => {
-                self.fork(db, kept, &name, frontier.0, None, window).await?;
+                self.fork(db, kept, &name, frontier.0, None, window, None).await?;
                 Some(kept)
             }
             None => None,
         };
-        if target_position == frontier {
+        if target_position == frontier && edep_cover.is_none() {
             let epoch = writer_epoch.0;
             let scope = ServingScope {
                 r#ref: ScopeRef { database_id: db, writer_epoch: epoch },
@@ -784,7 +788,7 @@ impl LifecycleActs {
         let after = self.heads.derive(db, Disposition::Parked).await?;
         let plan = SealPlan {
             cover: Some(standing.join(&after)),
-            seal: SealOp::Restore { expected_version: version, target_position, next_standing: current, retry_digest, kept },
+            seal: SealOp::Restore { expected_version: version, target_position, next_standing: current, retry_digest, kept, edep_cover },
             exact: after,
             successor_version: version + 1,
         };
@@ -794,7 +798,7 @@ impl LifecycleActs {
                 let (kept, receipt, marker_position, writer_epoch) = match recorded {
                     Some((recorded_kept, receipt)) => {
                         let pos = receipt.restored.as_ref().map(crate::records::RestoredCut::marker_lsn)
-                            .transpose()?.map_or(marker_position, |at| at.0);
+                            .transpose()?.or(receipt.marker_home_lsn).map_or(marker_position, |at| at.0);
                         let epoch = receipt.successor.r#ref.writer_epoch;
                         (recorded_kept.or(kept), Some(Box::new(receipt)), pos, epoch)
                     }

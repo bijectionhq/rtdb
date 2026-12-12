@@ -5,7 +5,7 @@
         "rust/crates/shard/src/owner/reads/pinned.rs"
       ],
       "require": {
-        "R103 the cut takes the maximum of every admitted selected owner at the read version": "self\\.parts\\.values\\(\\)\\.filter_map\\(\\|part\\|\\s+part\\.head\\(\\)\\.meta\\.index\\(\\)\\.edep_at\\(self\\.version\\)\\)\\.max\\(\\)"
+        "R103 the cut takes the maximum of every admitted selected owner at the read version": "(?s)let\\ owners\\ =\\ self\\.parts\\.values\\(\\)\\.filter_map\\(\\|part\\|\\ part\\.head\\(\\)\\.meta\\.index\\(\\)\\.edep_cover_at\\(self\\.version\\)\\);"
       }
     },
     {
@@ -13,7 +13,7 @@
         "rust/crates/shard/src/owner/reads/pinned.rs"
       ],
       "require": {
-        "R103 time-only streams contribute no register to the selected window": "Ok\\(self\\.parts\\.values\\(\\)\\.filter_map\\(\\|part\\|\\s+part\\.head\\(\\)\\.meta\\.index\\(\\)\\.edep_at\\(self\\.version\\)\\)\\.max\\(\\)\\)"
+        "R103 time-only streams contribute no register to the selected window": "(?s)let\\ owners\\ =\\ self\\.parts\\.values\\(\\)\\.filter_map\\(\\|part\\|\\ part\\.head\\(\\)\\.meta\\.index\\(\\)\\.edep_cover_at\\(self\\.version\\)\\);"
       }
     }
   ]

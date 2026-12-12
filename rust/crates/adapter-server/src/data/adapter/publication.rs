@@ -196,6 +196,8 @@ impl WriteCall {
         let asserted = request.reader_scope_token.as_deref().map(rtdb_adapter_api::typed::reader_scope_token).transpose()?;
         let visibility = self.principal.decision_visibility(self.database.name(), asserted);
         let wire_bytes = request.encoded_len();
+        let edep_cover = rtdb_adapter_api::evidence::edep::admit(request.edep_cover.as_ref(), None)
+            .map_err(|error| writer_refusal(Verb::Publish, error))?;
         let terminal = publication_terminal(request.terminal, request.expect_global, target.expected_incarnation);
         let terminal = terminal.map(|part| {
             let part = lower_part(Verb::Publish, &target, part, wire_bytes)?
@@ -206,7 +208,7 @@ impl WriteCall {
         }).transpose()?;
         let (receipt, exact) = self.attachment().adapter_publish(
             AdapterWriter { db_log: writer.db_log, epoch: writer.epoch.0 }, submit_grant(&self.principal),
-            id, manifest, terminal.as_ref(), within, visibility, seal, turn, request.edep_stamp, self.descendant_reader.clone(), &self.cancellation,
+            id, manifest, terminal.as_ref(), within, visibility, seal, turn, edep_cover, self.descendant_reader.clone(), &self.cancellation,
         )
             .await.map_err(|error| writer_refusal(Verb::Publish, error))?;
         let mut result = self.submit_receipt(writer.database, &receipt, exact, kind).await

@@ -212,7 +212,7 @@ impl HeadAuthority for FakeHeads {
     ) -> Result<(u64, rtdb_shard::RestoredShards)> {
         unreachable!("these scenarios do not declare a shard owner lost")
     }
-    async fn restore_shards(&self, _: Db, _: Version) -> Result<Option<(u64, rtdb_shard::RestoredShards)>> { Ok(None) }
+    async fn restore_shards(&self, _: Db, _: Version, _: [u8; 32], _: Option<rtdb_history::edep::EdepCoverStamp>) -> Result<Option<(u64, rtdb_shard::RestoredShards)>> { Ok(None) }
     async fn restore_points(&self, _db: Db) -> Result<RestorePoints> {
         Ok(RestorePoints {
             readable_floor: ReadableFloor { system_time_micros: 0, history_window_secs: 60 },
@@ -349,6 +349,7 @@ async fn two_phase_fork_prepares_without_name_and_attach_binds_and_records_dispo
 
     // Filtered prepare without an exact cut time is refused before dispatch.
     let bad_prepare = LifecycleRequest::PrepareFork {
+        edep_cover: None,
         parent: DatabaseName::parse("orders").unwrap(),
         parent_db: parent,
         child,
@@ -365,6 +366,7 @@ async fn two_phase_fork_prepares_without_name_and_attach_binds_and_records_dispo
 
     // Valid filtered prepare succeeds, creates NamedRecord, and leaves pool name unbound.
     let prepare = LifecycleRequest::PrepareFork {
+        edep_cover: None,
         parent: DatabaseName::parse("orders").unwrap(),
         parent_db: parent,
         child,
@@ -437,6 +439,7 @@ async fn unnamed_attach_publishes_one_id_route_and_replays_the_same_reservation(
     let caller = CallerScope::Pool { principal: "alice".into(), pool: pool.clone() };
     let fork = ReceiptKey { issued_at_millis: 1_000, principal: "alice".into(), key: "fork".into() };
     let request = LifecycleRequest::PrepareFork {
+        edep_cover: None,
         parent: DatabaseName::parse("orders").unwrap(), parent_db: parent, child, pool: pool.clone(),
         cut: TerminalCut { position: 12, time_micros: Some(500) }, evidence: rtdb_cell::lifecycle::acts::ForkParentEvidence::LogSeal(b"seal".to_vec()),
         filter: None, feed_key: b"opaque-birth-key".to_vec(), history_window: None, expires_at: 9_000,
@@ -484,6 +487,7 @@ async fn prepare_fork_refuses_ledger_and_discarded_child_and_attach_unbinds_if_c
     let caller = CallerScope::Pool { principal: "alice".into(), pool: Pool::new("p1") };
     let key = ReceiptKey { issued_at_millis: 2_000, principal: "alice".into(), key: "led-fork".into() };
     let req = LifecycleRequest::PrepareFork {
+        edep_cover: None,
         parent: DatabaseName::parse("led").unwrap(),
         parent_db: ledger,
         child: Db(Uuid::from_u128(201)),
@@ -679,6 +683,7 @@ async fn restore_returns_cut_proof_receipt_handles_at_head_and_refuses_while_sus
             &at_head_key,
             4_000,
             LifecycleRequest::Restore {
+                edep_cover: None,
                 name: DatabaseName::parse("orders").unwrap(),
                 pool: Pool::new("p1"),
                 db,
@@ -704,6 +709,7 @@ async fn restore_returns_cut_proof_receipt_handles_at_head_and_refuses_while_sus
             &rewind_key,
             4_010,
             LifecycleRequest::Restore {
+                edep_cover: None,
                 name: DatabaseName::parse("orders").unwrap(),
                 pool: Pool::new("p1"),
                 db,
@@ -742,6 +748,7 @@ async fn restore_returns_cut_proof_receipt_handles_at_head_and_refuses_while_sus
             &susp_key,
             4_020,
             LifecycleRequest::Restore {
+                edep_cover: None,
                 name: DatabaseName::parse("orders").unwrap(),
                 pool: Pool::new("p1"),
                 db: suspended_db,
@@ -770,6 +777,7 @@ async fn discard_fork_checks_parent_cut_filter_feed_key_and_handles_born_child()
         &prep_key,
         5_000,
         LifecycleRequest::PrepareFork {
+            edep_cover: None,
             parent: DatabaseName::parse("orders").unwrap(),
             parent_db: parent,
             child,

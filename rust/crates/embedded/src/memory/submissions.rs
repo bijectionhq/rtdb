@@ -13,12 +13,12 @@ impl MemoryDatabase {
     }
 
     pub fn submit(&mut self, request: &Submit, principal: Digest, visibility: &DecisionVisibility, time: Timestamp) -> Result<Evidence, Refusal> {
-        self.submit_stamped(request, principal, visibility, time, ErasureStamp::default())
+        self.submit_stamped(request, principal, visibility, time, None)
     }
 
-    fn submit_stamped(&mut self, request: &Submit, principal: Digest, visibility: &DecisionVisibility, time: Timestamp, stamp: ErasureStamp) -> Result<Evidence, Refusal> {
+    fn submit_stamped(&mut self, request: &Submit, principal: Digest, visibility: &DecisionVisibility, time: Timestamp, cover: Option<&EdepCoverStamp>) -> Result<Evidence, Refusal> {
         self.reservations.lapse(time);
-        match self.decide_ordered(request, principal, visibility, time, None, &Standing::default(), stamp)? {
+        match self.decide_ordered(request, principal, visibility, time, None, &Standing::default(), cover)? {
             OrderedDecision::Settled(evidence) => Ok(evidence),
             OrderedDecision::Deferred { until } => Err(Refusal::ReservationDeferred { until }),
         }
@@ -81,16 +81,16 @@ impl MemoryDatabase {
         &mut self, request: &Submit, principal: Digest, visibility: &DecisionVisibility, time: Timestamp,
         order: &reservation::Order<'_>,
     ) -> SubmitOrder {
-        self.submit_ordered_with_erasure(request, principal, visibility, time, order, ErasureStamp::default())
+        self.submit_ordered_with_erasure(request, principal, visibility, time, order, None)
     }
 
     /// Order the submit with erasure-family evidence bound to its retained receipt.
     pub fn submit_ordered_with_erasure(
         &mut self, request: &Submit, principal: Digest, visibility: &DecisionVisibility, time: Timestamp,
-        order: &reservation::Order<'_>, stamp: ErasureStamp,
+        order: &reservation::Order<'_>, cover: Option<&EdepCoverStamp>,
     ) -> SubmitOrder {
         if self.receipts.contains_key(&(principal, request.retry_key.clone())) {
-            return match self.submit_stamped(request, principal, visibility, time, stamp) {
+            return match self.submit_stamped(request, principal, visibility, time, cover) {
                 Ok(evidence) => SubmitOrder::Settled(evidence),
                 Err(refusal) => SubmitOrder::Refused(refusal),
             };
@@ -99,7 +99,7 @@ impl MemoryDatabase {
             Ok(turn) => turn,
             Err(refusal) => return SubmitOrder::ReservationRefused(refusal),
         };
-        match self.decide_ordered(request, principal, visibility, time, turn, &order.standing, stamp) {
+        match self.decide_ordered(request, principal, visibility, time, turn, &order.standing, cover) {
             Ok(OrderedDecision::Settled(evidence)) => {
                 self.reservations.finish(turn);
                 SubmitOrder::Settled(evidence)
@@ -123,7 +123,7 @@ impl MemoryDatabase {
 
     fn decide_ordered(
         &mut self, request: &Submit, principal: Digest, visibility: &DecisionVisibility, time: Timestamp,
-        turn: Option<u64>, standing: &Standing, stamp: ErasureStamp,
+        turn: Option<u64>, standing: &Standing, cover: Option<&EdepCoverStamp>,
     ) -> Result<OrderedDecision, Refusal> {
         if let Some(mutation) = request.all_ops().position(|op| matches!(op, Mutation::Fence(_) | Mutation::SetTenancy(_) | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_))
             || matches!(op, Mutation::SetGlobal { .. }) && *visibility.read_scope() != ReaderScope::Unrestricted) {
@@ -149,7 +149,7 @@ impl MemoryDatabase {
         let clearance = self.state.reflected_clearance(&erased, family.erase_epoch()).map_err(|_| Refusal::EvidenceUnavailable)?;
         let mut view = PredecessorView::new(self, &reflected, &clearance, request, &erased, &family, visibility, binding_time)?;
         let resolution = loop {
-            let verdict = SubmitJudge::judge_at(&view, visibility, principal, request, time, |request| fingerprint(request, stamp), |previous| {
+            let verdict = SubmitJudge::judge_at(&view, visibility, principal, request, time, |request| fingerprint(request, cover), |previous| {
                 if let Some(previous) = previous && time.0 <= previous {
                     return Err(Refusal::NotAfterPredecessor { predecessor: Timestamp(previous) });
                 }
@@ -193,12 +193,11 @@ impl MemoryDatabase {
         if let Some(until) = check.defer_with_occupancy(&effects.changes, &effects.delta, &occupied) {
             return Ok(OrderedDecision::Deferred { until });
         }
-        if let Evidence::Applied { branch, erasures, .. } = &evidence {
+        if let Evidence::Applied { branch, .. } = &evidence {
             let ops = request.selected_ops(*branch).expect("a judged branch was submitted");
             state.generation_floors.join(&rtdb_typed::generation_floor::GenerationFloors::of_arm(ops));
-            let records_erasure = !erasures.is_empty() || (stamp.primary_survivor && *branch == rtdb_typed::submit::Branch::Primary);
-            let own = if records_erasure { position } else { 0 };
-            state.edep_max = state.edep_max.max(stamp.inherited).max(own);
+            state.edep_cover = EdepCoverStamp::join_all(state.edep_cover.iter().chain(cover))
+                .map_err(|_| Refusal::EvidenceUnavailable)?;
         }
         if (reaction_edits || !state.reactions.is_empty())
             && let BatchOutcome::Writes { branch, writes, .. } = prepared.outcome()
@@ -218,7 +217,7 @@ impl MemoryDatabase {
             self.masked_armings.extend(self.state.erased_armings(&effects.closed));
             family.record(self.timed_cut(position, &state), erasures, std::mem::take(&mut effects.closed), effects.held,
                 std::mem::take(&mut effects.kept_totals), rtdb_typed::generation_floor::purged_generations(selected),
-                stamp.inherited.max(position));
+                cover).map_err(|_| Refusal::EvidenceUnavailable)?;
             true
         } else {
             false

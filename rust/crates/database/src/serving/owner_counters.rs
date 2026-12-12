@@ -14,7 +14,7 @@ pub struct CounterCoverage {
     pub cut: Cut,
     pub incarnation: FenceIncarnation,
     pub last_restore: Option<RestoreMark>,
-    pub erasure_dependency: u64,
+    pub erasure_dependency: Option<rtdb_history::edep::EdepCoverStamp>,
     pub page: CounterPage,
 }
 
@@ -147,7 +147,7 @@ fn coverage(
             .rev()
             .find(|restore| restore.at <= through.0)
             .map(|restore| restore.mark()),
-        erasure_dependency: owner.index().edep_at(through).unwrap_or_default(),
+        erasure_dependency: owner.index().edep_cover_at(through).cloned(),
         page: owner.owner_counter_page(tenure, through, floor, due_through, after),
     }
 }

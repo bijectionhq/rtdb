@@ -72,7 +72,7 @@ async fn a_lost_home_of_two_shards_is_succeeded_by_one_composed_at_its_cut() {
     let log = cell.logs().observer(DATABASE);
 
     let reader = cell.reader(DATABASE).await;
-    let (cold, _, sources) = reader.fork_lost(&log, &durable, SUCCESSOR, Timestamp(300)).await.expect("a lost home of shards is succeeded by D′");
+    let (cold, _, sources) = reader.fork_lost(&log, &durable, SUCCESSOR, Timestamp(300), None).await.expect("a lost home of shards is succeeded by D′");
     // Seam D: D′'s deadline state is composed at u = C from the owners' roots the composition flushed, never at `fork.at`, the lost
     // checkpoint's log position, nor from home's checkpoint alone.
     let sources = sources.expect("a placed lost home's successor answers its deadline sources");
@@ -102,7 +102,7 @@ async fn a_restore_of_the_loss_successor_names_the_first_version_its_signed_birt
     cell.logs().replace_keepers(200);
     let log = cell.logs().observer(DATABASE);
     let reader = cell.reader(DATABASE).await;
-    let (cold, _, _) = reader.fork_lost(&log, &durable, SUCCESSOR, Timestamp(300)).await.unwrap();
+    let (cold, _, _) = reader.fork_lost(&log, &durable, SUCCESSOR, Timestamp(300), None).await.unwrap();
     cell.logs().bear(SUCCESSOR, &cold).await.unwrap();
 
     let successor = cell.writer(SUCCESSOR, 1).await;
@@ -139,7 +139,7 @@ async fn a_transient_seat_fences_the_survivors_orphaned_writer() {
     let durable = rtdb_fold_persisted::placed_roots::newest_checkpoint(cell.store().as_ref(), DATABASE).await.unwrap().unwrap();
     let log = cell.logs().observer(DATABASE);
     let reader = cell.reader(DATABASE).await;
-    reader.fork_lost(&log, &durable, SUCCESSOR, Timestamp(300)).await.unwrap();
+    reader.fork_lost(&log, &durable, SUCCESSOR, Timestamp(300), None).await.unwrap();
     // The orphaned writer's next flush of shard 1 appends to a fenced segment.
     assert!(writer.flush().await.is_err(), "the survivor's own log was taken over by the transient seat");
 }
@@ -158,7 +158,7 @@ async fn a_place_split_across_home_and_a_survivor_names_both_as_custodians_at_d_
     cell.logs().replace_keepers(200);
     let log = cell.logs().observer(DATABASE);
     let reader = cell.reader(DATABASE).await;
-    let (_, _, sources) = reader.fork_lost(&log, &durable, SUCCESSOR, Timestamp(300)).await.expect("a lost home of shards is succeeded by D′");
+    let (_, _, sources) = reader.fork_lost(&log, &durable, SUCCESSOR, Timestamp(300), None).await.expect("a lost home of shards is succeeded by D′");
     let sources = sources.expect("a placed lost home's successor answers its deadline sources");
 
     let home = reader.applied_head().await.expect("the reader holds the lost checkpoint's head");
@@ -186,7 +186,7 @@ async fn a_giver_merged_above_the_cut_is_listed_from_its_retired_database_at_d_p
     cell.logs().replace_keepers(200);
     let log = cell.logs().observer(DATABASE);
     let reader = cell.reader(DATABASE).await;
-    let (_, _, sources) = reader.fork_lost(&log, &durable, SUCCESSOR, Timestamp(300)).await.expect("a lost home with a giver merged above C is succeeded");
+    let (_, _, sources) = reader.fork_lost(&log, &durable, SUCCESSOR, Timestamp(300), None).await.expect("a lost home with a giver merged above C is succeeded");
     let sources = sources.expect("a placed lost home's successor answers its deadline sources");
     let cut = sources.cut.basis.version();
     assert!(sources.owners.iter().any(|owner| owner.database == giver && owner.root.shard == ShardId(1) && owner.root.frontier >= cut),

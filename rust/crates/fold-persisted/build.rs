@@ -55,8 +55,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ("STAGING_ROOT_EDIT", "staging.proto", "StagingRootEdit"),
         ("TEXT_SAMPLE_PUBLISHED", "text_sample.proto", "TextSamplePublished"),
         ("GLOBAL_GENERATIONS", "global_generations.proto", "GlobalGenerations"),
-        ("EDEP_STAMP", "edep.proto", "EdepStamp"),
-        ("EDEP", "edep.proto", "Edep"),
+        ("EDEP_HEAD_RESTORE", "edep_restore.proto", "EdepHeadRestore"),
         ("EDEP_COVER_STAMP", "edep_cover.proto", "EdepCoverStamp"),
         ("EDEP_COVER_REGISTER", "edep_cover.proto", "EdepCoverRegister"),
         ("SET_GLOBALS", "global_generations.proto", "SetGlobals"),
@@ -76,7 +75,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ("VERSIONED_CARRIES", "kept_versions.proto", "VersionedCarries"),
         ("CARRIES_FOLDED", "carries_folded.proto", "CarriesFolded"),
     ];
-    let paths = ["retention.proto", "erasure.proto", "census.proto", "publication.proto", "catalog.proto", "rows.proto", "registers.proto", "placement.proto", "placement_trail.proto", "edits.proto", "text_epochs.proto", "text_erase.proto", "text_writes.proto", "staging.proto", "addresses.proto", "address_history.proto", "text_sample.proto", "expiry_carries.proto", "purge.proto", "kept_versions.proto", "carries_folded.proto", "generation_floors.proto", "global_generations.proto", "owner_counters.proto", "edep.proto", "edep_cover.proto", "fence_floors.proto", "fence_edits.proto", "fences_enrolled.proto", "sliced.proto", "anchor_attempts.proto", "tenancy.proto"]
+    let paths = ["retention.proto", "erasure.proto", "census.proto", "publication.proto", "catalog.proto", "rows.proto", "registers.proto", "placement.proto", "placement_trail.proto", "edits.proto", "text_epochs.proto", "text_erase.proto", "text_writes.proto", "staging.proto", "addresses.proto", "address_history.proto", "text_sample.proto", "expiry_carries.proto", "purge.proto", "kept_versions.proto", "carries_folded.proto", "generation_floors.proto", "global_generations.proto", "owner_counters.proto", "edep_cover.proto", "edep_restore.proto", "fence_floors.proto", "fence_edits.proto", "fences_enrolled.proto", "sliced.proto", "anchor_attempts.proto", "tenancy.proto"]
         .map(|file| PathBuf::from("proto").join(file));
     let descriptors = config.load_fds(&paths, &["proto", "../tx/proto", "../format/proto"])?;
     let mut schemas = String::new();

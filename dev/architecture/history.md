@@ -42,10 +42,10 @@ A catalog owned by another database has a reverse reference that names the exact
 An unflushed loss successor checks the lost child's registered birth before opening a new edge or reusing its projected catalog.
 Embedded fork and restore select admitted entries from the in-memory history map.
 
-The R103 owner erasure dependency register records the client stamp's strict increases along the retained version line.
-A stamped transaction carries its stamp in the lazy `EdepStamp` section alongside its batch.
-The owner's `IndexHead::edep_at` reads the last increase at or below a selected version.
-A root checkpoints a nonempty register in the lazy `Edep` section, and a birth repeats the admission of the lazy families its root carries.
+The R123 owner erasure dependency register records the enrolled cover and its strict increases along the retained version line.
+A stamped transaction carries its stamp in the lazy `EdepCoverStamp` section alongside its batch.
+The owner's `IndexHead::edep_cover_at` reads the last increase at or below a selected version.
+A root checkpoints a nonempty register in the lazy `EdepCoverRegister` section, and a birth repeats the admission of the lazy families its root carries.
 A restore or fork caps the register with its data cut, and a raised floor keeps the value in force at that floor.
 
 The R123 shared owner register folds a coverage floor and at most four survivor-prefix requirements.

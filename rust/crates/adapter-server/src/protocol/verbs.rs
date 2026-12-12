@@ -244,7 +244,7 @@ where
                 fields::seal_kind(evidence.and_then(|evidence| evidence.sealed.as_ref()), seal_kind)?;
             }
             let admitted = basis.get_or_insert_with(|| {
-                (cut.clone(), evidence.cloned(), page.register_version, page.register_digest.clone(), speculative, page.edep_max)
+                (cut.clone(), evidence.cloned(), page.register_version, page.register_digest.clone(), speculative, page.edep_cover.clone())
             });
             if cut.database_id.as_ref() != bound.0
                 || expected_at.is_some_and(|position| position != cut.position)
@@ -253,12 +253,15 @@ where
                 || admitted.1.as_ref() != evidence
                 || admitted.2 != page.register_version
                 || admitted.3 != page.register_digest
-                || admitted.5 != page.edep_max
+                || admitted.5 != page.edep_cover
             {
                 Err(internal_status("adapter read changed its admitted cut or evidence", RefusalEffect::NotApplied))?;
             }
             let complete = page.complete;
-            work.observe_edep(page.edep_max.unwrap_or_default());
+            let cover = rtdb_adapter_api::evidence::edep::admit(page.edep_cover.as_ref(), None)
+                .map_err(|error| super::status::status_from_anomaly(error, RefusalEffect::NotApplied))?;
+            work.observe_cover(cover.as_ref())
+                .map_err(|error| super::status::status_from_anomaly(error, RefusalEffect::NotApplied))?;
             yield reply(Outcome::Page(page));
             if complete || strict_scan {
                 break;
@@ -324,7 +327,7 @@ impl FeedPage {
 pub(crate) fn changes_read_refusal(reason: proto::refusal::Reason, report: &ReadReport) -> proto::Refusal {
     let mut refusal = proto::Refusal::for_verb(Verb::Changes, reason, true);
     let evidence = report.evidence();
-    if !evidence.registry_owners.is_empty() {
+    if evidence.cover.is_some() || !evidence.registry_covers.is_empty() {
         attach_read_evidence(&mut refusal, evidence);
     }
     refusal

@@ -244,6 +244,7 @@ async fn a_create_claims_its_id_on_its_receipts_first_dispatch_only() {
     let caller = CallerScope::Pool { principal: "alice".into(), pool: Pool::new("p1") };
     let key = ReceiptKey { issued_at_millis: 1_000, principal: "alice".into(), key: "claim-1".into() };
     let request = LifecycleRequest::Create {
+        edep_cover: None,
         name: DatabaseName::parse("orders").unwrap(),
         pool: Pool::new("p1"),
         history_window: None,
@@ -275,6 +276,7 @@ async fn desk_checks_policy_access_idempotence_and_key_conflicts() {
     let key = ReceiptKey { issued_at_millis: 1_000, principal: "alice".into(), key: "req-1".into() };
     let db = Db(Uuid::from_u128(10));
     let req = LifecycleRequest::Create {
+        edep_cover: None,
         name: DatabaseName::parse("orders").unwrap(),
         pool: Pool::new("p1"),
         history_window: Some(Duration::from_secs(7200)),
@@ -294,6 +296,7 @@ async fn desk_checks_policy_access_idempotence_and_key_conflicts() {
 
     // Different request under the same key conflicts.
     let conflict = LifecycleRequest::Create {
+        edep_cover: None,
         name: DatabaseName::parse("billing").unwrap(),
         pool: Pool::new("p1"),
         history_window: None,
@@ -305,6 +308,7 @@ async fn desk_checks_policy_access_idempotence_and_key_conflicts() {
 
     // Window exceeding policy is refused before dispatch.
     let bad_window = LifecycleRequest::Create {
+        edep_cover: None,
         name: DatabaseName::parse("big").unwrap(),
         pool: Pool::new("p1"),
         history_window: Some(Duration::from_secs(90_000)),
@@ -326,6 +330,7 @@ async fn desk_checks_policy_access_idempotence_and_key_conflicts() {
         rtdb_history::erasure_time::LEGAL_ERASURE_BOUND,
     );
     let req3 = LifecycleRequest::Create {
+        edep_cover: None,
         name: DatabaseName::parse("secret").unwrap(),
         pool: Pool::new("p1"),
         history_window: None,
@@ -386,6 +391,7 @@ async fn concurrent_retry_race_returns_the_recorded_outcome_to_both_callers() {
     let key = ReceiptKey { issued_at_millis: 2_000, principal: "alice".into(), key: "race-1".into() };
     let db = Db(Uuid::from_u128(42));
     let req = LifecycleRequest::Create {
+        edep_cover: None,
         name: DatabaseName::parse("orders").unwrap(),
         pool: Pool::new("p1"),
         history_window: None,
@@ -497,6 +503,7 @@ async fn expired_key_retry_is_refused_and_not_redispatched_even_across_stale_wat
     let caller = CallerScope::Pool { principal: "alice".into(), pool: pool.clone() };
     let expired_key = ReceiptKey { issued_at_millis: 4_000, principal: "alice".into(), key: "old-1".into() };
     let req = LifecycleRequest::Create {
+        edep_cover: None,
         name: DatabaseName::parse("orders").unwrap(),
         pool: pool.clone(),
         history_window: None,
@@ -597,6 +604,7 @@ async fn a_pool_move_replays_its_receipt_to_finish_the_source_marker_without_res
 #[test]
 fn the_request_fingerprint_binds_every_field_that_changes_the_act() {
     let base = LifecycleRequest::Fork {
+        edep_cover: None,
         parent: DatabaseName::parse("orders").unwrap(),
         parent_db: Db(Uuid::from_u128(1)),
         cut_position: 10,
@@ -609,7 +617,7 @@ fn the_request_fingerprint_binds_every_field_that_changes_the_act() {
     let LifecycleRequest::Fork { parent, parent_db, filter, child, pool, history_window, planned, .. } = base.clone() else {
         unreachable!()
     };
-    let moved_cut = LifecycleRequest::Fork { parent, parent_db, cut_position: 11, filter, child, pool, history_window, planned };
+    let moved_cut = LifecycleRequest::Fork { edep_cover: None, parent, parent_db, cut_position: 11, filter, child, pool, history_window, planned };
     assert_ne!(base.fingerprint().unwrap(), moved_cut.fingerprint().unwrap());
     assert_eq!(base.fingerprint().unwrap(), base.clone().fingerprint().unwrap());
 }
@@ -629,6 +637,7 @@ fn a_quarantine_acceptance_fingerprint_binds_the_held_seal_it_accepts() {
 #[test]
 fn a_create_fingerprint_binds_its_database_class() {
     let data = LifecycleRequest::Create {
+        edep_cover: None,
         name: DatabaseName::parse("orders").unwrap(),
         pool: Pool::new("p1"),
         history_window: None,
@@ -640,6 +649,7 @@ fn a_create_fingerprint_binds_its_database_class() {
         unreachable!()
     };
     let ledger = LifecycleRequest::Create {
+        edep_cover: None,
         name: name.clone(),
         pool: pool.clone(),
         history_window,
@@ -664,6 +674,7 @@ async fn a_desk_refuses_a_fork_restore_or_declared_loss_of_a_ledger_before_any_r
     let journal = DatabaseName::parse("journal").unwrap();
 
     let fork = LifecycleRequest::Fork {
+        edep_cover: None,
         parent: journal.clone(),
         parent_db: ledger,
         cut_position: 10,
@@ -674,6 +685,7 @@ async fn a_desk_refuses_a_fork_restore_or_declared_loss_of_a_ledger_before_any_r
         planned: Db(Uuid::from_u128(81)),
     };
     let restore = LifecycleRequest::Restore {
+        edep_cover: None,
         name: journal.clone(),
         pool: Pool::new("p1"),
         db: ledger,
@@ -684,7 +696,7 @@ async fn a_desk_refuses_a_fork_restore_or_declared_loss_of_a_ledger_before_any_r
     let LifecycleRequest::DeclareLost { pool, successor, history_window, evidence, .. } = declared_loss(complete_evidence()) else {
         unreachable!()
     };
-    let lost = LifecycleRequest::DeclareLost { name: journal, pool, db: ledger, successor, history_window, evidence };
+    let lost = LifecycleRequest::DeclareLost { edep_cover: None, name: journal, pool, db: ledger, successor, history_window, evidence };
     for (index, request) in [fork, restore, lost].into_iter().enumerate() {
         let key = ReceiptKey { issued_at_millis: 1_000, principal: "alice".into(), key: format!("ledger-{index}") };
         let refused = desk.admit(&caller, &key, 1_000, request).await.unwrap_err();
@@ -795,6 +807,7 @@ async fn an_operator_split_and_merge_reach_the_writer_as_acts_and_a_repeat_under
 
 fn declared_loss(evidence: LossEvidence) -> LifecycleRequest {
     LifecycleRequest::DeclareLost {
+        edep_cover: None,
         name: DatabaseName::parse("orders").unwrap(),
         pool: Pool::new("p1"),
         db: Db(Uuid::from_u128(1)),

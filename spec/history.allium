@@ -143,18 +143,13 @@ entity HistoryFold {
     -- The census declaration in force at the head and the one the index head's live rows are counted under (Pass B §3.4, TB-37).
     census_declared: Integer
     census_counted: Integer
-    -- R103: one opaque client stamp per owner, represented by its retained strict increases.
-    -- An admitted stamped transaction joins the current maximum with its stamp at the transaction's version.
-    -- Restore and fork take the value at their selected cap, and a floor raise keeps its predecessor value.
-    -- A placed handoff joins the giver's retained value at the Place version into the receiver's register.
-    -- A composed birth uses the maximum of the selected inherited owners at its cut.
-    owner_edep: Map<Version, Integer>
-
-    invariant OwnerEdepIncreasesOnTheSurvivingLine {
-        for earlier in owner_edep.keys():
-            for later in owner_edep.keys() where earlier.value < later.value:
-                owner_edep[earlier] < owner_edep[later]
-    }
+    -- R123: each owner records its enrolled cover and later strict increases along the retained version line.
+    -- A stamped commit joins the admitted client cover at its version.
+    -- Restore and fork take the retained register at their selected cap, and a floor raise keeps its predecessor value.
+    -- A split copies the giver's register at Place, and ordinary merge joins the giver's register through its authenticated end.
+    -- A composed birth joins its selected inherited owners at the certified cut.
+    -- Every later increase strictly covers every earlier retained increase under the cover-plus-floor order.
+    owner_edep: Map<Version, EdepCoverStamp>
 
     invariant FoldMatchesImagePlusSuffix {
         -- Checkpoint + suffix law: installing any complete root image and replaying its admitted suffix yields the exact fold of the prefix.
@@ -497,6 +492,9 @@ rule RecordInPlaceRestore {
     -- A chain whose oldest entry names a loss successor's first version F′ ends at that successor's signed SucceedsLoss birth, whose frame places its own line at F′ above its log position; no Restored record holds F′, and the incarnation it opened is the birth.
     -- A restore requested by time selects the last surviving version at or before that time.
     -- At the inherited floor's time a later surviving version wins over the inherited cut.
+    -- R123b: a restore to the current head appends one Beacon at the next assigned version when it carries a client stamp.
+    -- The Beacon binds the admitted cover and retry digest, joins the owner register and preserves the incarnation and masks.
+    -- An unstamped restore to head appends no record.
     -- A scoped cold restore marker is the first frame after the root it restores in the home log.
     -- Replay checks adjacency in log positions and records the marker and surviving cut in database versions.
     -- Exposing or retrying a parked restore requires the parked head to record the marker's signed LSN.

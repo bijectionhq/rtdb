@@ -30,8 +30,12 @@ pub(crate) async fn read_strict_scan_at(
     let table = query.predicate.table.table_ref();
     let version = cut.basis.version();
     let evidence = head.owner_read_evidence();
-    let edep = if shard_read.is_none() { evidence.edep_at(version) } else { evidence.mask_edep() };
-    report.observe_edep(edep.unwrap_or_default());
+    let cover = if shard_read.is_none() {
+        evidence.edep_at(version)?
+    } else {
+        rtdb_history::edep::EdepCoverStamp::join_all(evidence.mask_covers())?
+    };
+    report.observe_cover(cover.as_ref())?;
     let context = SectionCursor::scan_context(query, scope.read_fingerprint(), head.erasure_fingerprint(),
         head.incarnation_at(head.cut().basis.position()));
     let (start, predecessor) = match &query.section_after {
@@ -70,7 +74,6 @@ pub(crate) async fn read_strict_scan_at(
     let mut end = Some(start);
     let mut examined = 0;
     let mut delivered = Vec::new();
-    let mut owner_edep_max = None;
     for (run, owner) in runs {
         let Some(target) = NonZeroUsize::new(limit.saturating_sub(examined)) else { break; };
         let held = match (&pin, shard_read) {
@@ -80,9 +83,7 @@ pub(crate) async fn read_strict_scan_at(
             }
             _ => head.clone(),
         };
-        let register = held.fold().meta.index().edep_at(version);
-        owner_edep_max = owner_edep_max.max(register);
-        report.observe_edep(register.max(held.owner_read_evidence().mask_edep()).unwrap_or_default());
+        report.observe_cover(held.owner_read_evidence().edep_at(version)?.as_ref())?;
         let captured = OrderedRanges::open(&held, storage, at_owner(&held, cut), &tables).await?;
         let rows = captured.seek_iid_window(&table, run, target, &mut budget).await?;
         end = rows.next.or(run.end);
@@ -129,11 +130,11 @@ pub(crate) async fn read_strict_scan_at(
         uncovered_fields: BTreeSet::new(), answer, section_footprint: None, row_erasure: None, count_contributors: None,
     }];
     Ok(AdapterRows {
-        cut, incarnation: head.incarnation_at(version.0), local_sections: shard_read.is_none(), edep_max: report.edep_max(),
+        cut, incarnation: head.incarnation_at(version.0), local_sections: shard_read.is_none(), edep_cover: report.evidence().cover,
         register, answers, recorded_answers: Vec::new(), fuse_records: Default::default(), frame_digest: None, exact_seal: None, certificate: None,
         read_bindings: certificate_bindings(head, std::slice::from_ref(query), cut)?,
         scan: Some(ScanPage { window, predecessor }), coverage_publications: Vec::new(), frame: None,
-        placed_from: None, ack_roster: None, work, owner_edep_max, global_generations: None,
+        placed_from: None, ack_roster: None, work, global_generations: None,
         memory: Arc::new(budget), _ranked_pins: Vec::new(), _placed_pin: pin, answer_owners: None,
     })
 }

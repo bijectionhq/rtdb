@@ -120,8 +120,7 @@ pub fn host_inventory() -> rtdb_history::admission::SchemaInventory {
     inventory.add_lazy::<crate::history::SetGlobals>().expect("unique schema family");
     inventory.add_lazy::<crate::history::OwnerCounterEdit>().expect("unique schema family");
     inventory.add_lazy::<crate::history::OwnerCounterSnapshot>().expect("unique schema family");
-    inventory.add_lazy::<crate::history::EdepStamp>().expect("unique schema family");
-    inventory.add_lazy::<crate::history::edep::Edep>().expect("unique schema family");
+    inventory.add_lazy::<crate::history::edep_cover::EdepHeadRestore>().expect("unique schema family");
     inventory.add_lazy::<crate::history::edep_cover::EdepCoverSection>().expect("unique schema family");
     inventory.add_lazy::<crate::history::edep_cover::EdepRegister>().expect("unique schema family");
     inventory.add::<crate::history::GenerationFloorSection>().expect("unique schema family");

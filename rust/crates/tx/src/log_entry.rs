@@ -82,12 +82,12 @@ pub enum GenesisAppend {
 /// The verified plaintext layout selected by the signed frame header.
 #[derive(Debug)]
 pub enum OpenedBody {
-    Created,
-    EmptyLoss(rtdb_history::lineage::ForkedBirth),
+    Created(HistoryEntry),
+    EmptyLoss(rtdb_history::lineage::ForkedBirth, HistoryEntry),
     Forked {
         genesis: ForkGenesis,
         opening: Option<ForkFilterOpening>,
-        admission: Option<rtdb_history::admission::SchemaAdmitted>,
+        sections: HistoryEntry,
     },
     Sections(HistoryEntry),
     Shard(ShardRecord),
@@ -151,30 +151,23 @@ impl RecordLog for SegmentLog {
     async fn encode_genesis(
         &self, lsn: Lsn, stream: FrameCoordinates, entry: &mut Entry<Record>, genesis: &GenesisAppend, tenancy_tree: TreeRoot,
     ) -> Result<PreparedFrame> {
-        use rtdb_history::admission::SchemaAdmitted;
         let coordinates = stream.require_aligned()?;
+        let sections = genesis_qualifiers(&entry.sections, matches!(genesis, GenesisAppend::Forked { .. }))?;
         let (birth, fork, body, filter) = match genesis {
             GenesisAppend::Created => (
-                Birth::Created { database: self.database.into(), writer_epoch: entry.epoch }, None, HistoryEntry::default(), None,
+                Birth::Created { database: self.database.into(), writer_epoch: entry.epoch }, None, sections, None,
             ),
             GenesisAppend::EmptyLoss => {
                 let birth = self.fork_birth().ok_or_else(|| Anomaly::from_code(crate::errors::FORK_HEADER, "The loss successor has no authenticated birth"))?;
                 if !matches!(birth.origin(), rtdb_history::lineage::ForkOrigin::SucceedsLoss { start: rtdb_history::lineage::LossStart::Empty, .. }) {
                     return Err(invalid_genesis());
                 }
-                (Birth::Forked(birth), None, HistoryEntry::default(), None)
+                (Birth::Forked(birth), None, sections, None)
             }
             GenesisAppend::Forked { catalog, opening } => {
                 let birth = self.fork_birth().ok_or_else(|| Anomaly::from_code(crate::errors::FORK_HEADER, "The fork has no authenticated parent cut"))?;
                 let (fork, body) = ForkGenesis::encode(birth, *catalog, opening.as_ref())?;
-                let body = if entry.sections.is_empty() {
-                    body
-                } else {
-                    let [section] = entry.sections.sections() else { return Err(invalid_genesis()); };
-                    let admission = section.decode::<SchemaAdmitted>()?;
-                    if admission.is_empty() { return Err(invalid_genesis()); }
-                    HistoryEntry::new(body.sections().iter().cloned().chain(std::iter::once(section.clone())).collect())?
-                };
+                let body = HistoryEntry::new(body.sections().iter().cloned().chain(sections.sections().iter().cloned()).collect())?;
                 (Birth::Forked(birth), Some(fork), body, opening.as_ref().map(|opening| &opening.filter))
             }
         };
@@ -188,7 +181,6 @@ impl RecordLog for SegmentLog {
         let version = coordinates.version(lsn)?.0;
         let at_birth = version == lsn.0 || (placed_at_point && version > lsn.0);
         if !matches!(entry.record, Record::Beacon) || birth.database().0 != self.database.into_bytes()
-            || (fork.is_none() && !entry.sections.is_empty())
             || (birth.created().is_some() && (lsn != Lsn(1) || self.database.is_nil() || entry.epoch.0 == 0))
             || (is_empty_loss && lsn != Lsn(1))
             || (fork.is_some_and(|fork| fork.catalog().through.0.checked_add(1) != Some(lsn.0)))
@@ -214,11 +206,8 @@ impl RecordLog for SegmentLog {
         let (record, fork, sections) = match decode_body(&framed.record, &header, at)? {
             OpenedBody::Shard(operation) => (Record::Shard(operation), None, HistoryEntry::default()),
             OpenedBody::Sections(sections) => (Record::Beacon, None, sections),
-            OpenedBody::Created | OpenedBody::EmptyLoss(_) => (Record::Beacon, None, HistoryEntry::default()),
-            OpenedBody::Forked { genesis, admission, .. } => (
-                Record::Beacon, Some(genesis),
-                admission.as_ref().map(HistoryEntry::single).transpose()?.unwrap_or_default(),
-            ),
+            OpenedBody::Created(sections) | OpenedBody::EmptyLoss(_, sections) => (Record::Beacon, None, sections),
+            OpenedBody::Forked { genesis, sections, .. } => (Record::Beacon, Some(genesis), sections),
         };
         check_idle_witness(&header, at, &framed.witnessed, &record, &sections)?;
         Ok(Entry { epoch: framed.epoch, record, witnessed: framed.witnessed, fork, sections, coordinates: header.coordinates() })
@@ -390,25 +379,45 @@ pub fn payload_body(plain: &[u8], header: &FrameHeader, at: Lsn) -> Result<(Writ
     Ok((framed.epoch, body))
 }
 
+fn genesis_qualifier(family: &str) -> bool {
+    use rtdb_fold_persisted::history::edep_cover::{EdepCoverSection, EdepHeadRestore};
+    use rtdb_history::admission::SchemaAdmitted;
+
+    matches!(family, SchemaAdmitted::NAME | EdepCoverSection::NAME | EdepHeadRestore::NAME)
+}
+
+fn genesis_qualifiers(entry: &HistoryEntry, forked: bool) -> Result<HistoryEntry> {
+    use rtdb_fold_persisted::history::edep_cover::{EdepCoverSection, EdepHeadRestore};
+    use rtdb_history::admission::SchemaAdmitted;
+
+    if entry.sections().iter().any(|section| !genesis_qualifier(section.family())) {
+        return Err(invalid_genesis());
+    }
+    if entry.decode_section::<SchemaAdmitted>()?.is_some_and(|admitted| !forked || admitted.is_empty()) {
+        return Err(invalid_genesis());
+    }
+    if EdepHeadRestore::read(entry)?.is_some() != entry.section(EdepCoverSection::NAME).is_some() {
+        return Err(invalid_genesis());
+    }
+    Ok(entry.clone())
+}
+
 fn decode_body(bytes: &[u8], header: &FrameHeader, at: Lsn) -> Result<OpenedBody> {
     match header.birth() {
-        Some(Birth::Created { .. }) if bytes.is_empty() => Ok(OpenedBody::Created),
-        Some(Birth::Created { .. }) => Err(invalid_genesis()),
-        Some(Birth::Forked(birth)) if birth.point().is_none() => {
-            if bytes.is_empty() { Ok(OpenedBody::EmptyLoss(birth)) } else { Err(invalid_genesis()) }
-        }
+        Some(Birth::Created { .. }) => Ok(OpenedBody::Created(
+            genesis_qualifiers(&HistoryEntry::try_decode(bytes).map_err(|_| invalid_genesis())?, false)?,
+        )),
+        Some(Birth::Forked(birth)) if birth.point().is_none() => Ok(OpenedBody::EmptyLoss(
+            birth, genesis_qualifiers(&HistoryEntry::try_decode(bytes).map_err(|_| invalid_genesis())?, false)?,
+        )),
         Some(Birth::Forked(birth)) => {
-            use rtdb_history::admission::SchemaAdmitted;
             let entry = HistoryEntry::try_decode(bytes).map_err(|_| invalid_genesis())?;
-            let admission = entry.decode_section::<SchemaAdmitted>()?;
-            let lineage = if let Some(admission) = &admission {
-                if admission.is_empty() { return Err(invalid_genesis()); }
-                HistoryEntry::new(entry.sections().iter().filter(|section| section.family() != SchemaAdmitted::NAME).cloned().collect())?
-            } else {
-                entry
-            };
+            let (qualifiers, lineage): (Vec<_>, Vec<_>) = entry.sections().iter().cloned()
+                .partition(|section| genesis_qualifier(section.family()));
+            let sections = genesis_qualifiers(&HistoryEntry::new(qualifiers)?, true)?;
+            let lineage = HistoryEntry::new(lineage)?;
             let (genesis, opening) = ForkGenesis::decode(birth, &lineage).map_err(|_| invalid_genesis())?;
-            Ok(OpenedBody::Forked { genesis, opening, admission })
+            Ok(OpenedBody::Forked { genesis, opening, sections })
         }
         None => {
             let (record, sections) = decode_continuing(bytes)?;
@@ -539,9 +548,9 @@ pub fn agrees_with_header(
     restore_digest: impl FnOnce(&rtdb_history::frame_header::RestoredControlFields) -> Result<[u8; 32]>,
 ) -> Result<bool> {
     match (body, header) {
-        (OpenedBody::Created, FrameHeader::Genesis { birth: Birth::Created { .. }, .. }) =>
+        (OpenedBody::Created(_), FrameHeader::Genesis { birth: Birth::Created { .. }, .. }) =>
             created_header_matches(database, Lsn(at), epoch, header),
-        (OpenedBody::EmptyLoss(body_birth), FrameHeader::Genesis { birth: Birth::Forked(header_birth), .. }) => Ok(
+        (OpenedBody::EmptyLoss(body_birth, _), FrameHeader::Genesis { birth: Birth::Forked(header_birth), .. }) => Ok(
             body_birth == header_birth
                 && header_birth.child().0 == database.into_bytes()
                 && header_birth.point().is_none()
@@ -982,6 +991,9 @@ pub fn gates_shard_grants(entry: &Entry<Record>) -> Result<bool> {
     if sections_masking(&entry.sections)? {
         return Ok(true);
     }
+    if entry.sections.section(<rtdb_fold_persisted::history::edep_cover::EdepHeadRestore as Schema>::NAME).is_some() {
+        return Ok(true);
+    }
     // SHARD-v2 §5, A13, A21: a history floor raise is visible-class. R1's contract is that once a raise is answered no
     // read below the floor is served on any shard, and "a shard trims only after folding" protects storage, not
     // readability: no other shard is granted above the raise before it folded it, and the raise is answered only once
@@ -1157,7 +1169,7 @@ mod tests {
             coordinates: FrameCoordinates::default(),
             digest: [0; 32],
         };
-        assert!(matches!(decode_body(&[], &header, Lsn(1)).unwrap(), OpenedBody::Created));
+        assert!(matches!(decode_body(&[], &header, Lsn(1)).unwrap(), OpenedBody::Created(sections) if sections.is_empty()));
         let extra = HistoryEntry::new(vec![
             rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryWindow { micros: 1 }).unwrap().into_untyped(),
         ]).unwrap().encode().unwrap();
@@ -1244,15 +1256,37 @@ mod tests {
 
         let body = decode_body(&HistoryEntry::new(sections.clone())?.encode()?, &header, Lsn(5))?;
         assert!(agrees_with_header(database, 5, WriterEpoch(2), &body, &header, || [0; 32], |_| unreachable!())?);
-        let OpenedBody::Forked { genesis, opening: None, admission: Some(decoded) } = body else {
+        let OpenedBody::Forked { genesis, opening: None, sections: qualifiers } = body else {
             panic!("the genesis carries the admission");
         };
-        assert_eq!((genesis, decoded), (expected, admission));
+        assert_eq!(genesis, expected);
+        assert_eq!(qualifiers.decode_section::<rtdb_history::admission::SchemaAdmitted>()?, Some(admission));
         sections.remove(0);
         assert!(decode_body(&HistoryEntry::new(sections)?.encode()?, &header, Lsn(5)).is_err());
-        let OpenedBody::Forked { admission: None, .. } = decode_body(&base.encode()?, &header, Lsn(5))? else {
+        let OpenedBody::Forked { sections, .. } = decode_body(&base.encode()?, &header, Lsn(5))? else {
             panic!("a plain genesis carries no admission");
         };
+        assert!(sections.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn stamped_head_genesis_keeps_its_birth_and_one_cover() -> Result<()> {
+        use rtdb_fold_persisted::history::edep_cover::{EdepCoverStamp, EdepHeadRestore};
+
+        let database = uuid::Uuid::from_u128(17);
+        let epoch = WriterEpoch(2);
+        let header = FrameHeader::Genesis {
+            coordinates: FrameCoordinates::default(), tenancy: None,
+            birth: Birth::Created { database: database.into(), writer_epoch: epoch }, digest: [0; 32],
+        };
+        let order = EdepHeadRestore { cut: Version(0), retry_digest: [7; 32] };
+        let cover = EdepCoverStamp::default();
+        let body = decode_body(&order.entry(cover.clone())?.encode()?, &header, Lsn(1))?;
+        assert!(agrees_with_header(database, 1, epoch, &body, &header, || [0; 32], |_| unreachable!())?);
+        let OpenedBody::Created(sections) = body else { panic!("expected the signed birth") };
+        assert_eq!(EdepHeadRestore::read(&sections)?, Some((order, cover)));
+        assert!(decode_body(&HistoryEntry::single(&order)?.encode()?, &header, Lsn(1)).is_err());
         Ok(())
     }
 

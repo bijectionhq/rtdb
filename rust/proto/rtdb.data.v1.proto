@@ -1275,7 +1275,9 @@ message OwnerCounterPage {
   Cut through = 1;
   uint64 owner_epoch = 2;
   ChangesRestored last_restore = 3;
-  uint64 erasure_dependency = 4;
+  reserved 4;
+  reserved "erasure_dependency";
+  EdepStamp edep_cover = 9;
   repeated Counter counters = 5;
   bytes continuation = 6;
   bool deferred = 7;
@@ -1494,6 +1496,19 @@ message ExternalTenureAttestation {
   repeated bytes signatures = 2;
 }
 
+// A witnessed custody coverage floor and up to four survivor-prefix requirements above it.
+// A positive input floor requires an admitted signed witness from the installation's verifier.
+message EdepStamp {
+  uint64 c = 1;
+  message Entry {
+    fixed32 bits = 1;
+    uint32 depth = 2;
+    uint64 version = 3;
+  }
+  repeated Entry entries = 2;
+  optional bytes floor_witness = 3;
+}
+
 message SubmitRequest {
   bytes database_id = 1;
   // Stable across sessions. The authenticated principal scopes this key.
@@ -1537,8 +1552,9 @@ message SubmitRequest {
   ExternalTenureAttestation external_tenure = 23;
   // Common to both arms, judged at the ordered predecessor.
   repeated TenancyClaim tenancy_claims = 24;
-  // Opaque client erasure dependency stamp for all writes and erases of this decision.
-  optional uint64 edep_stamp = 25;
+  reserved 25;
+  reserved "edep_stamp";
+  EdepStamp edep_cover = 26;
 }
 
 message PublicationTarget {
@@ -1628,8 +1644,9 @@ message PublishRequest {
   repeated TokenSet standing = 10;
   // Common guards on the whole publication, also allowed without a terminal part.
   repeated ExpectGlobal expect_global = 11;
-  // Opaque client erasure dependency stamp for the assembled decision.
-  optional uint64 edep_stamp = 12;
+  reserved 12;
+  reserved "edep_stamp";
+  EdepStamp edep_cover = 13;
 }
 
 // Commitment to the canonical SubmitReply, including its original commit version,
@@ -1690,8 +1707,9 @@ message PlaceCensusReply {
   // With pin_id, each page carries the Guard.witnessed seal for the range it passed.
   // The pinned census ends when the reply carries no continuation.
   optional bytes range_witness = 5;
-  // Maximum erasure dependency of the owners and masks admitted for this page.
-  optional uint64 edep_max = 6;
+  reserved 6;
+  reserved "edep_max";
+  EdepStamp edep_cover = 7;
 }
 
 // Capabilities takes Empty and returns Capabilities with no rows.
@@ -2335,7 +2353,9 @@ message FamilyMemberPageReply {
   reserved "units";
   reserved 3;
   reserved "keyset";
-  uint64 edep_max = 4;
+  reserved 4;
+  reserved "edep_max";
+  EdepStamp edep_cover = 9;
   repeated FamilySubjectHit hits = 5;
   // Echoes the admitted logical member even on an empty page.
   bytes member_database_id = 6;
@@ -2674,8 +2694,9 @@ message ReadFootprint {
   optional bytes count_contributor_digest = 7;
   // The fixed 32-byte signed contributor digest authenticated by a complete Groups or Total witness.
   optional bytes aggregate_contributor_digest = 8;
-  // Erasure dependency evidence of the admitted read that returned this witness.
-  optional uint64 edep_max = 9;
+  reserved 9;
+  reserved "edep_max";
+  EdepStamp edep_cover = 10;
 }
 
 message VectorServed {
@@ -2932,8 +2953,9 @@ message ReadPage {
   optional uint64 placed_from = 12;
   // An evidenced zero-query head read refreshes the authenticated Exact acknowledgement roster.
   AckRoster ack_roster = 13;
-  // Maximum of the admitted owner registers and family masks. Zero for an empty read set.
-  optional uint64 edep_max = 14;
+  reserved 14;
+  reserved "edep_max";
+  EdepStamp edep_cover = 15;
 }
 
 message AckRoster {
@@ -3289,8 +3311,9 @@ message RowChangePage {
   OwnerCompleteThrough owner_complete_through = 12;
   // An intersecting tenancy edit at through.position. This boundary does not advance owner completeness.
   bool tenancy_boundary = 13;
-  // Maximum erasure dependency at the reported through cut under this page's admitted mask.
-  optional uint64 edep_max = 14;
+  reserved 14;
+  reserved "edep_max";
+  EdepStamp edep_cover = 15;
 }
 
 message OwnerCompleteThrough {
@@ -3303,8 +3326,9 @@ message OwnerCompleteThrough {
   TimeWitness time_witness = 6;
   // The seated span whose clipped cells the certificate covers.
   TenancyRef tenancy = 7;
-  // The maximum dependency at this owner's certified cut, including its admission mask.
-  optional uint64 edep = 8;
+  reserved 8;
+  reserved "edep";
+  EdepStamp edep_cover = 9;
 }
 
 message TenancyRef {
@@ -3365,7 +3389,9 @@ message ChangesReply {
 message WitnessInvalidated {
   uint64 id = 1;
   Cut observed = 2;
-  optional uint64 edep_max = 3;
+  reserved 3;
+  reserved "edep_max";
+  EdepStamp edep_cover = 4;
 }
 
 // The restorable floors of the feed's database rose: its own floor, or the
@@ -4826,14 +4852,16 @@ message Refusal {
   // order. A Submit reports one entry with its submit counters. Present only
   // while the same reader scope and erase mask admit the report.
   repeated QueryWork work = 94;
-  // On read-like calls, maximum erasure dependency examined before refusal.
-  // Present even when the maximum is zero.
-  optional uint64 edep_max = 134;
+  reserved 134;
+  reserved "edep_max";
+  EdepStamp edep_cover = 140;
   // The registry owners examined by placed discovery, with each owner's dependency at the admitted cut.
   // A refused open of an owner's posting section still includes that owner's evidence.
   message RegistryOwnerEvidence {
     uint32 owner = 1;
-    uint64 edep = 2;
+    reserved 2;
+    reserved "edep";
+    EdepStamp edep_cover = 3;
   }
   repeated RegistryOwnerEvidence registry_owners = 135;
 }

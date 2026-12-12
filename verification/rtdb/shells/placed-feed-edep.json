@@ -15,7 +15,7 @@
         "rust/crates/database/src/serving.rs"
       ],
       "require": {
-        "R103 an invalidation joins the judging pin and its family mask": "(?s)let mut mask_edep = pin\\.family\\(\\)\\.admitted_edep\\(\\);\\s*for part in pin\\.parts\\(\\) \\{.*?mask_edep = mask_edep\\.max\\(part\\.snapshot\\(\\)\\.lineage_erasures\\(\\)\\.admitted_edep\\(\\)\\);\\s*\\}.*?let edep = pin\\.owner_edep_max\\(\\)\\?\\.max\\(mask_edep\\);"
+        "R103 an invalidation joins the judging pin and its family mask": "(?s)let\\ judged\\ =\\ placed\\.reads\\.live_witness_at\\(\\&pin,.*?report\\.observe_cover\\(pin\\.erasure_dependency\\(\\)\\?\\.as_ref\\(\\)\\)\\?;.*?Ok\\(\\(judged,\\ report\\.evidence\\(\\)\\.cover\\)\\)"
       }
     },
     {
@@ -23,7 +23,7 @@
         "rust/crates/adapter-server/src/data/adapter/change_feed.rs"
       ],
       "require": {
-        "R103 the feed emits the stamp supplied by the invalidation judgment": "id,\\s+observed:\\s+Some\\(reported_cut\\.clone\\(\\)\\),\\s+edep_max,"
+        "R103 the feed emits the stamp supplied by the invalidation judgment": "(?s)id,\\ observed:\\ Some\\(reported_cut\\.clone\\(\\)\\),\\ edep_cover:\\ cover\\.as_ref\\(\\)\\.map\\(rtdb_adapter_api::evidence::edep::encode\\),"
       }
     }
   ]

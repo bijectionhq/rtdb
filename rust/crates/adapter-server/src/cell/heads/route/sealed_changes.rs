@@ -122,8 +122,9 @@ impl BoundHeads {
                 let rows = if interests.is_empty() {
                     RowChangeResponse::Page(proto::RowChangePage {
                         after: request.after, through: Some(wire_cut(window.through)),
-                        edep_max: Some(sealed.head().shard_placement().is_absent()
-                            .then(|| sealed.head().owner_read_evidence().edep_at(window.through.basis.version())).flatten().unwrap_or_default()),
+                        edep_cover: sealed.head().shard_placement().is_absent()
+                            .then(|| sealed.head().owner_read_evidence().edep_at(window.through.basis.version()))
+                            .transpose().map_err(|error| refusal(&error))?.flatten().as_ref().map(rtdb_adapter_api::evidence::edep::encode),
                         ..Default::default()
                     })
                 } else {
@@ -269,7 +270,7 @@ pub(super) async fn render_owner_page<A: Sync>(
             through: Some(proto::Cut { database_id: Bytes::copy_from_slice(&database.0), position: certificate.version, time_micros: None }),
             placement_boundary: !tenancy_boundary,
             tenancy_boundary,
-            edep_max: Some(0),
+            edep_cover: None,
             certificate: Some(rtdb_adapter_api::evidence::certificate::encode(&certificate).map_err(archive_refusal)?),
             ..Default::default()
         }))
@@ -288,9 +289,8 @@ pub(super) async fn render_owner_page<A: Sync>(
             } else {
                 archive.owner_head(&certificate, owner_id).await.map_err(archive_refusal)?
             };
-            let edep = head.state().meta.index().edep_at(Version(version))
-                .max(head.state().snapshot().lineage_erasures().admitted_edep());
-            let edep = Some(edep.unwrap_or_default());
+            let edep_cover = head.owner_read_evidence().edep_at(Version(version))
+                .map_err(archive_refusal)?.as_ref().map(rtdb_adapter_api::evidence::edep::encode);
             let catalog = if live.is_some() { &head } else { archive.home() };
             let cells = match &certificate {
                 ArchiveOwnerCertificate::SingleLog { .. } => (owner.cells != CellRange::ALL).then_some(owner.cells),
@@ -319,7 +319,7 @@ pub(super) async fn render_owner_page<A: Sync>(
                         time_witness: witness.as_ref().map(rtdb_adapter_api::evidence::certificate::encode_time_witness)
                             .transpose().map_err(archive_refusal)?,
                         tenancy: owner.tenancy.map(rtdb_adapter_api::evidence::certificate::encode_owner_tenancy),
-                        edep,
+                        edep_cover,
                     });
                     RowChangeResponse::Page(page)
                 }

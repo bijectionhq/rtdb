@@ -538,7 +538,6 @@ impl DataService {
         };
 
         let mut selected = None;
-        let mut edep_max = 0;
         let mut visits = selection.work.member_visits.min(256);
         let mut rows = selection.work.rows_scanned.min(rtdb_typed::read::SECTION_PAGE_WORK as u32);
         let mut progress = if after.is_empty() {
@@ -560,7 +559,7 @@ impl DataService {
                     visits -= 1;
                     let page = run_member(*member, None, 0, None).await?;
                     *ceiling = page.reply.ceiling;
-                    edep_max = edep_max.max(page.reply.edep_max);
+                    super::observe_wire_cover(report, page.reply.edep_cover.as_ref())?;
                     cursor.intaken += 1;
                 }
                 while visits > 0 && rows > 0 && let Some(&(member, ceiling)) = cursor.members.get(cursor.current) {
@@ -568,7 +567,7 @@ impl DataService {
                     let position = cursor.position.take();
                     let page = run_member(member, Some(ceiling), rows, position.clone()).await?;
                     selection.check_member_reply(&page.reply, member, Some(ceiling), rows, position.as_ref())?;
-                    edep_max = edep_max.max(page.reply.edep_max);
+                    super::observe_wire_cover(report, page.reply.edep_cover.as_ref())?;
                     rows -= page.reply.rows_scanned;
                     cursor.advance(page.reply.next.clone());
                     if !page.reply.hits.is_empty() {
@@ -579,7 +578,6 @@ impl DataService {
                 cursor.current == cursor.members.len() && visits > 0 && rows > 0
             }
         };
-        report.observe_edep(edep_max);
         capability.check(self.0.wall.now()).map_err(member_error)?;
         let next = if !complete {
             tokens
@@ -604,7 +602,7 @@ impl DataService {
             database_id: to_wire(root),
             outcome: Some(proto::read_reply::Outcome::Page(proto::ReadPage {
                 complete: next.is_empty(),
-                edep_max: Some(edep_max),
+                edep_cover: report.evidence().cover.as_ref().map(rtdb_adapter_api::evidence::edep::encode),
                 answers: vec![proto::Answer {
                     answer: Some(proto::answer::Answer::FamilySubjects(
                         proto::answer::FamilySubjectPage { hits, next },
@@ -869,7 +867,7 @@ impl DataService {
                 ceiling: page.ceiling,
                 next: page.next.map(wire_position),
                 rows_scanned: page.rows_scanned,
-                edep_max: page.edep_max,
+                edep_cover: page.edep_cover.as_ref().map(rtdb_adapter_api::evidence::edep::encode),
                 hits: page.hits.into_iter().map(|hit| proto::FamilySubjectHit {
                     member_database_id: to_wire(hit.member_database_id),
                     unit: Bytes::from(hit.unit.bytes()),
@@ -970,7 +968,7 @@ mod tests {
             ceiling: 9,
             next: None,
             rows_scanned: 1,
-            edep_max: 0,
+            edep_cover: None,
             hits: vec![hit],
             member_database_id: to_wire(member),
         };

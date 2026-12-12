@@ -2090,3 +2090,7 @@ entity ScopeDueAdvance {
 -- It records completion only after all three representations are clean.
 -- A malformed key in the running queue fails closed.
 -- Scope jobs use one key per issuer, job, erase and owner stream.
+
+-- R123b: Data and Cell ingress admit structured erasure dependency stamps before dispatch.
+-- A client stamp appears in the lifecycle retry fingerprint even when its entries are empty.
+-- A stamped restore to head keeps the serving scope and appends one Beacon, retaining its receipt under the same retry identity.

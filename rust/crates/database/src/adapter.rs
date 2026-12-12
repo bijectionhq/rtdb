@@ -156,10 +156,10 @@ impl DatabaseHandle {
         &self, epoch: u64, principal: [u8; 32], submit: Submit, seal: SubmitSeal,
         grant: Option<rtdb_typed::submit::SubmitGrant>, visibility: rtdb_value::labels::DecisionVisibility,
         turn: rtdb_typed::reservation::Turn, work: Option<rtdb_typed::submit::SubmitWork>, speculation: rtdb_writer::adapter_submit::SpeculativeSubmit,
-        fences: rtdb_tx::transact::FencePremises, tenancy_claims: Vec<rtdb_typed::tenancy::TenancyClaim>, edep_stamp: Option<u64>,
+        fences: rtdb_tx::transact::FencePremises, tenancy_claims: Vec<rtdb_typed::tenancy::TenancyClaim>, edep_cover: Option<rtdb_history::edep::EdepCoverStamp>,
         descendant_reader: Option<Arc<dyn rtdb_writer::erasure::DescendantBindingReader>>,
     ) -> Result<(AdapterReceipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
-        let (receipt, seal) = self.writes.adapter_submit_with_fences(epoch, principal, submit, seal, grant, visibility, turn, work, speculation, fences, tenancy_claims, edep_stamp, descendant_reader).await?;
+        let (receipt, seal) = self.writes.adapter_submit_with_fences(epoch, principal, submit, seal, grant, visibility, turn, work, speculation, fences, tenancy_claims, edep_cover, descendant_reader).await?;
         Ok((AdapterReceipt {
             basis: receipt.basis, system_time: receipt.system_time, adapter: receipt.adapter, reservation_guard: receipt.reservation_guard,
             xact_opening: receipt.xact_opening,
@@ -185,10 +185,10 @@ impl DatabaseHandle {
 
     pub(crate) async fn publish_publication(
         &self, admission: PublicationAdmission, id: PublicationId, manifest: Digest, terminal: Option<&Part>, within: Option<HistoryWindow>,
-        visibility: DecisionVisibility, seal: SubmitSeal, turn: rtdb_typed::reservation::Turn, edep_stamp: Option<u64>,
+        visibility: DecisionVisibility, seal: SubmitSeal, turn: rtdb_typed::reservation::Turn, edep_cover: Option<rtdb_history::edep::EdepCoverStamp>,
         descendant_reader: Option<Arc<dyn rtdb_writer::erasure::DescendantBindingReader>>,
     ) -> Result<(AdapterReceipt, Option<SealedFrame>)> {
-        let (receipt, seal) = self.writes.publish_publication_with_edep(admission, id, manifest, terminal.cloned(), within, visibility, seal, turn, edep_stamp, descendant_reader).await?;
+        let (receipt, seal) = self.writes.publish_publication_with_edep(admission, id, manifest, terminal.cloned(), within, visibility, seal, turn, edep_cover, descendant_reader).await?;
         Ok((AdapterReceipt {
             basis: receipt.basis, system_time: receipt.system_time, adapter: receipt.adapter, reservation_guard: receipt.reservation_guard,
             xact_opening: receipt.xact_opening,

@@ -7,6 +7,37 @@ use serde::{Deserialize, Serialize};
 use crate::lifecycle::restore_points::RestorePoints;
 pub use crate::lifecycle::shard_topology::PrefixRange;
 
+/// Requested erasure dependencies for a loss successor.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EdepStamp {
+    pub c: u64,
+    pub entries: Vec<EdepEntry>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub floor_witness: Option<Vec<u8>>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EdepEntry {
+    pub bits: u32,
+    pub depth: u8,
+    pub version: u64,
+}
+
+impl EdepStamp {
+    pub(crate) fn admit(self) -> rtdb_value::error::Result<rtdb_history::edep::EdepCoverStamp> {
+        use rtdb_history::edep::{EdepCoverStamp, EdepEntry, SurvivorPrefix};
+        if self.c != 0 {
+            return EdepCoverStamp::from_client(self.c, &[], None);
+        }
+        let entries = self.entries.into_iter().map(|entry| {
+            Ok(EdepEntry { prefix: SurvivorPrefix::new(entry.bits, entry.depth)?, version: entry.version })
+        }).collect::<rtdb_value::error::Result<Vec<_>>>()?;
+        EdepCoverStamp::from_client(0, &entries, None)
+    }
+}
+
 /// An operator's admin request.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "operation", rename_all = "snake_case", deny_unknown_fields)]
@@ -59,6 +90,8 @@ pub enum Request {
         confirmed: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         shard: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        edep_stamp: Option<EdepStamp>,
     },
     /// Point `name`'s route at `pool`, which must bind it: repairs a route a crashed create or move left. Answers `Routed`.
     Route { name: String, pool: Pool },

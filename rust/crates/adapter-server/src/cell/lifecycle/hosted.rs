@@ -123,6 +123,7 @@ impl LifecycleApi {
         };
         let (now, key) = self.receipt_key(caller, &[]);
         let req = LifecycleRequest::Create {
+            edep_cover: None,
             name,
             pool: self.pool.clone(),
             history_window: None,
@@ -242,6 +243,7 @@ impl LifecycleApi {
                     feed_key: req.feed_key,
                     history_window: None,
                     expires_at,
+                    edep_cover: req.edep_cover,
                 };
                 match self.desk.admit(caller, &key, now, cell_req).await {
                     Ok(outcome) => self.render_outcome(&outcome, None).await.unwrap_or_else(|e| Err(refusal(&e))),
@@ -295,6 +297,7 @@ impl LifecycleApi {
                     pool: self.pool.clone(),
                     db,
                     target_position: req.target.position,
+                    edep_cover: req.edep_cover,
                     keep_as,
                     history_window: None,
                 };
@@ -519,7 +522,7 @@ impl LifecycleApi {
                     cut_evidence,
                     marker_evidence,
                     kept_database_id: kept.map(wire),
-                    marker_home_lsn: receipt.marker_home_lsn.map(|at| at.0),
+                    marker_home_lsn: receipt.marker_home_lsn.filter(|_| receipt.cut.is_some()).map(|at| at.0),
                     predecessor: Some(scope_proto(&receipt.predecessor)),
                     successor: Some(scope_proto(&receipt.successor)),
                     cut,

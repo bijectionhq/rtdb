@@ -50,7 +50,8 @@ impl MemoryDatabase {
         let member = DatabaseId(self.id);
         let epoch = {
             let family = self.erasures.lock().expect("memory erase ledger");
-            report.observe_edep(self.state.edep_max.max(family.mask_edep(member)));
+            report.observe_cover(held.edep_cover.as_ref())?;
+            report.observe_cover(family.mask_cover(member)?.as_ref())?;
             family.erase_epoch()
         };
         let mut parts = Vec::new();
@@ -77,9 +78,8 @@ impl MemoryDatabase {
             let kind = Kind::Unavailable(rtdb_value::error::UnavailableKind::Unavailable);
             return Err(Anomaly::from_code(kind.code(), "The family erase mask moved during the subject scan"));
         }
-        let mut rows = SubjectRows::merge(parts, limit);
-        rows.edep_max = rows.edep_max.max(report.edep_max());
-        Ok(rows.into_page(ceiling))
+        let rows = SubjectRows::merge(parts, limit);
+        Ok(rows.into_page(ceiling, report.evidence().cover))
     }
 
     async fn read_subject_rows(
@@ -95,7 +95,6 @@ impl MemoryDatabase {
             let mut read = self.read_at(
                 std::slice::from_ref(&query), ceiling, scope, budget, now, None, report,
             ).await?;
-            page.edep_max = read.edep_max;
             let (rows, section) = match read.result.answers.pop().ok_or_else(malformed)?.answer {
                 Answer::Rows { rows, resume } => {
                     page.next = resume;
@@ -147,7 +146,8 @@ impl MemoryDatabase {
             let family = self.erasures.lock().expect("memory erase ledger");
             let id = DatabaseId(self.id);
             if !queries.is_empty() {
-                report.observe_edep(state.edep_max.max(family.mask_edep(id)));
+                report.observe_cover(state.edep_cover.as_ref())?;
+                report.observe_cover(family.mask_cover(id)?.as_ref())?;
             }
             (family.closed_units(id), family.reflect(id, state)?)
         };
@@ -178,11 +178,11 @@ impl MemoryDatabase {
             let family = self.erasures.lock().expect("memory erase ledger");
             let id = DatabaseId(self.id);
             let current = family.closed_units(id);
-            report.observe_edep(family.mask_edep(id));
+            report.observe_cover(family.mask_cover(id)?.as_ref())?;
             observation.erasure().check(|unit| current.contains(unit), |_, _| false)?;
             return Ok(MemoryRead {
                 cut, result, witnesses: vec![None], recorded_answers: vec![None], fuse_records: BTreeMap::new(),
-                edep_max: report.edep_max(), evidence: CutEvidence::Embedded,
+                edep_cover: report.evidence().cover, evidence: CutEvidence::Embedded,
             });
         }
         let witnesses = result.answers.iter().zip(queries).map(|(answer, query)| {
@@ -211,11 +211,11 @@ impl MemoryDatabase {
             let family = self.erasures.lock().expect("memory erase ledger");
             let id = DatabaseId(self.id);
             if family.closed_units(id) != erased {
-                report.observe_edep(family.mask_edep(id));
+                report.observe_cover(family.mask_cover(id)?.as_ref())?;
                 return Err(DerivedReadToken::invalid());
             }
         }
-        Ok(MemoryRead { cut, result, witnesses, recorded_answers, fuse_records, edep_max: report.edep_max(), evidence: CutEvidence::Embedded })
+        Ok(MemoryRead { cut, result, witnesses, recorded_answers, fuse_records, edep_cover: report.evidence().cover, evidence: CutEvidence::Embedded })
     }
 
     pub async fn read(

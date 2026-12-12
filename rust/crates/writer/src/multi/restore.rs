@@ -255,7 +255,7 @@ impl Forks<'_> {
             successor_epoch: successor_epoch(expected)?, pool: log.db.pool.as_str().into(), cell: log.db.cell.as_str().into(),
             cut_time_micros: None, proof: None, kept_database: None,
         };
-        let (head, recorded) = self.restore_cold_cut(log, to, expected, scope).await?;
+        let (head, recorded) = self.restore_cold_cut(log, to, expected, scope, None).await?;
         Ok((head, Restored {
             cap: recorded.map_or(time, |recorded| recorded.restore.cap),
             at: parked.root_publish.through.0, root: parked.root_publish.root, kept: None,
@@ -266,19 +266,21 @@ impl Forks<'_> {
     /// the fence recovered. The cut proof and the Exact marker are durable before the successor becomes visible.
     pub async fn restore_cold_cut(
         &mut self, log: &DatabaseLog, to: TerminalCut, expected: HeadVersion, scope: RestoreScopeChange,
+        edep_cover: Option<rtdb_history::edep::EdepCoverStamp>,
     ) -> Result<(Versioned<Head>, Option<RecordedRestore>)> {
         let log = log.for_restore(RestoreTurn {
             db: log.db.clone(), retry: scope.retry_digest, predecessor_epoch: scope.predecessor_epoch, parking: false,
         });
         // §2.10-H.19 G10: a parked issuer's restore takes `HOLD(lineage)` as an awake one's does.
         let party = self.database.take_restore_hold_party().await?;
-        let restored = Box::pin(self.restore_private(&log, to, expected, scope)).await;
+        let restored = Box::pin(self.restore_private(&log, to, expected, scope, edep_cover)).await;
         party.release().await;
         restored
     }
 
     async fn restore_private(
         &mut self, log: &DatabaseLog, to: TerminalCut, expected: HeadVersion, scope: RestoreScopeChange,
+        edep_cover: Option<rtdb_history::edep::EdepCoverStamp>,
     ) -> Result<(Versioned<Head>, Option<RecordedRestore>)> {
         if self.database.write_state.writer.is_some() {
             return Err(Anomaly::from_code(crate::errors::RESTORE_AWAKE, "An awake writer restores with restore_to"));
@@ -289,6 +291,7 @@ impl Forks<'_> {
         self.database.check_quarantine(log).await?;
         let retry = scope.retry_digest;
         let mut saved = self.database.fork_history().recorded_restore(retry).await?;
+        let saved_head = self.database.fork_history().recorded_stamped_head(retry).await?;
         let pending = match log.scoped_heads.as_ref() {
             Some(registers) => registers.restore_state(&log.db, retry, scope.predecessor_epoch).await.map_err(log_anomaly)?,
             None => None,
@@ -296,7 +299,7 @@ impl Forks<'_> {
         let (base, working) = match pending {
             Some(heads) => heads,
             None => {
-                if saved.is_some() { return Ok((log.head().await.map_err(log_anomaly)?, saved)); }
+                if saved.is_some() || saved_head.is_some() { return Ok((log.head().await.map_err(log_anomaly)?, saved)); }
                 match &log.scoped_heads {
                     Some(registers) => registers.begin_restore(&log.db, expected, retry, scope.predecessor_epoch)
                         .await.map_err(log_anomaly)?,
@@ -309,6 +312,10 @@ impl Forks<'_> {
             }
         };
         if working.version > base.version && matches!(working.value, Head::Cold(..)) {
+            if let Some(recorded) = &saved_head {
+                self.expose_stamped_head(log, &working, recorded).await?;
+                return Ok((working, None));
+            }
             if saved.is_none() {
                 saved = self.database.fork_history().recorded_restore(retry).await?;
             }
@@ -318,7 +325,19 @@ impl Forks<'_> {
         }
         let scope = RestoreScopeChange { successor_epoch: successor_epoch(base.version)?, ..scope };
 
-        let parked = match self.open_restore_base(log, &base).await {
+        let opened = self.open_restore_base(log, &base).await;
+        if opened.is_ok() && self.database.fork_history().at_restore_head(Version(to.position)) && let Some(cover) = edep_cover.as_ref() {
+            let exact = self.database.fork_history().exact_restore_cut(log, to).await;
+            if exact.as_ref().is_err_and(|error| matches!(error.category(), AnomalyCategory::NotFound | AnomalyCategory::Incorrect))
+                && let Some(registers) = &log.scoped_heads
+            {
+                registers.cancel_unstarted_restore(&log.db, retry).await.map_err(log_anomaly)?;
+            }
+            let (time, _) = exact?;
+            let head = self.append_stamped_head(log, &base, working, opened?.as_ref(), &scope, Version(to.position), time, cover.clone()).await?;
+            return Ok((head, None));
+        }
+        let parked = match opened {
             Ok(Some(parked)) => parked,
             Ok(None) => {
                 let exact = self.database.fork_history().exact_restore_cut(log, to).await;
@@ -418,10 +437,15 @@ impl Forks<'_> {
                         shard: rtdb_format::log_record::shard::ShardId::HOME, digest,
                     }],
                 };
-                let sections = rtdb_history::Entry::new(vec![
+                let mut sections = vec![
                     rtdb_value::schema::Framed::encode(&restored_section)?.into_untyped(),
                     rtdb_value::schema::Framed::encode(&census_section)?.into_untyped(),
-                ])?;
+                ];
+                if let Some(cover) = edep_cover {
+                    use rtdb_fold_persisted::history::edep_cover::EdepCoverSection;
+                    sections.push(rtdb_value::schema::Framed::encode(&EdepCoverSection(cover))?.into_untyped());
+                }
+                let sections = rtdb_history::Entry::new(sections)?;
                 let mut entry = Entry {
                     epoch: WriterEpoch(scope.successor_epoch), witnessed: Vec::new(), fork: None, sections, coordinates: Default::default(),
                     record: Record::Beacon,
@@ -459,28 +483,7 @@ impl Forks<'_> {
         state.apply(at, entry, charge).await?;
         state.read_back(stored, digest);
 
-        if let Some(checkpoint) = base.value.checkpoint()
-            && let Some(segment) = log.parked_undropped(checkpoint).await.map_err(log_anomaly)?
-        {
-            let roots = std::sync::Arc::clone(&self.database.options.parent_roots);
-            let _restore = log.scope_restore_register();
-            logkeeper_contract::admit_drop(log.head_reads.as_ref(), log.segments.as_ref(), &segment, checkpoint, log.verifier.as_ref(), roots.as_ref())
-                .await.map_err(log_anomaly)?;
-            drop(_restore);
-            self.database.write_view().puncture_segment_records(log, &segment, checkpoint.through, checkpoint).await?;
-            use rtdb_log::segment_log::{DropCoveredError, DropDisposition, segment_log_error};
-            let disposition = self.database.write_view().drop_admitted_history(log, &segment, checkpoint.through, checkpoint).await
-                .map_err(|error| match error {
-                    DropCoveredError::Evidence(error) => error,
-                    DropCoveredError::Log(error) => segment_log_error(error),
-                })?;
-            // Still needed: the drop left no pending record, and the restore refuses as the drop did before the journal.
-            if matches!(disposition, DropDisposition::StillNeeded) {
-                return Err(segment_log_error(rtdb_log::segment_log::log_error(logkeeper_contract::Refusal::Needed {
-                    through: checkpoint.through,
-                })));
-            }
-        }
+        self.drop_parked_restore_segment(log, &base).await?;
         let (hot, segment, keeper_chain) = match recovered {
             Some((segment, chain, _)) => (working, segment, chain),
             None => Self::commit_restore_frame(log, working, at, frame, hold_gate.as_deref(), retry).await?,
@@ -557,6 +560,172 @@ impl Forks<'_> {
             sealed
         };
         Ok((sealed, Some(recorded)))
+    }
+
+    async fn drop_parked_restore_segment(&mut self, log: &DatabaseLog, base: &Versioned<Head>) -> Result<()> {
+        if let Some(checkpoint) = base.value.checkpoint()
+            && let Some(segment) = log.parked_undropped(checkpoint).await.map_err(log_anomaly)?
+        {
+            let roots = std::sync::Arc::clone(&self.database.options.parent_roots);
+            let _restore = log.scope_restore_register();
+            logkeeper_contract::admit_drop(log.head_reads.as_ref(), log.segments.as_ref(), &segment, checkpoint, log.verifier.as_ref(), roots.as_ref())
+                .await.map_err(log_anomaly)?;
+            drop(_restore);
+            self.database.write_view().puncture_segment_records(log, &segment, checkpoint.through, checkpoint).await?;
+            use rtdb_log::segment_log::{DropCoveredError, DropDisposition, segment_log_error};
+            let disposition = self.database.write_view().drop_admitted_history(log, &segment, checkpoint.through, checkpoint).await
+                .map_err(|error| match error {
+                    DropCoveredError::Evidence(error) => error,
+                    DropCoveredError::Log(error) => segment_log_error(error),
+                })?;
+            // Still needed: the drop left no pending record, and the restore refuses as the drop did before the journal.
+            if matches!(disposition, DropDisposition::StillNeeded) {
+                return Err(segment_log_error(rtdb_log::segment_log::log_error(logkeeper_contract::Refusal::Needed {
+                    through: checkpoint.through,
+                })));
+            }
+        }
+        Ok(())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn append_stamped_head(
+        &mut self, log: &DatabaseLog, base: &Versioned<Head>, working: Versioned<Head>,
+        parked: Option<&rtdb_fold_persisted::placed_roots::RootRef>, scope: &RestoreScopeChange,
+        cut: Version, time: Option<Timestamp>, cover: rtdb_history::edep::EdepCoverStamp,
+    ) -> Result<Versioned<Head>> {
+        use rtdb_fold_persisted::history::edep_cover::EdepHeadRestore;
+
+        let Head::Cold(cold_head) = &base.value else { return Err(invalid_restore()) };
+        let through = cold_head.cut.through;
+        let at = next(through)?;
+        let cold = ColdImage::of_cold_head(&base.value).ok_or_else(invalid_restore)?.decode()?;
+        let seed = parked.map_or_else(
+            || rtdb_fold_core::digest::chain_seed(rtdb_fold_persisted::catalog::database_id(log.database())),
+            |root| root.root_publish.chain,
+        );
+        let marker = EdepHeadRestore { cut, retry_digest: scope.retry_digest };
+        let sections = marker.entry(cover.clone())?;
+        let recovered = Self::recover_restore_frame(log, &working, at).await?;
+        let gate = self.database.family_hold_gate(log.database(), scope.successor_epoch, through);
+        if recovered.is_none() && working.value.segment().is_some() && let Some(gate) = gate.as_deref() {
+            match rewind_ticket(gate, at).await {
+                Ok(ticket) => ticket.unsent(),
+                Err(error) => {
+                    if let Some(registers) = &log.scoped_heads {
+                        registers.cancel_fenced_empty_restore(&log.db, scope.retry_digest, at, through).await.map_err(log_anomaly)?;
+                    }
+                    return Err(error);
+                }
+            }
+        }
+        let (frame, accepted) = if let Some((segment, _, frame)) = &recovered {
+            let batch = log.segments.plain_batch(segment, at).await.map_err(log_anomaly)?;
+            let accepted = self.database.db_log.open_frame(at, frame, segment, &batch).await
+                .map_err(rtdb_log::segment_log::segment_log_error)?.ok_or_else(invalid_restore)?;
+            (frame.clone(), accepted)
+        } else {
+            let mut entry = Entry {
+                epoch: WriterEpoch(scope.successor_epoch), record: Record::Beacon, sections,
+                witnessed: Vec::new(), fork: None, coordinates: Default::default(),
+            };
+            let tenancy = (!self.database.db_log.placed()).then(|| rtdb_history::frame_header::TenancyCommitment {
+                tree: self.database.head().meta.tenancy_tree_at(cut),
+                incarnation_marker: self.database.head().meta.fence_incarnation().marker,
+            });
+            let birth_version = self.database.head().meta.inherited_birth_version();
+            let first = self.database.prepare_birth_append(&cold, birth_version, time, parked.is_none()).await?;
+            let stream = self.database.state().stream;
+            let frame = if let Some(first) = first {
+                if matches!(first, rtdb_tx::log_entry::GenesisAppend::Forked { .. })
+                    && let Some(admission) = self.database.head().meta.inherited_birth_admission()?
+                {
+                    let mut sections = entry.sections.sections().to_vec();
+                    sections.push(rtdb_value::schema::Framed::encode(&admission)?.into_untyped());
+                    entry.sections = rtdb_history::Entry::new(sections)?;
+                }
+                self.database.db_log.encode_genesis(at, stream, &mut entry, &first, self.database.head().meta.tenancy_tree()).await?
+            } else {
+                self.database.db_log.encode(at, stream, &mut entry, tenancy).await?
+            };
+            (frame.record, frame.accepted)
+        };
+        let (entry, charge) = self.database.db_log.decode_charged(at, &accepted)?;
+        if frame.masking || entry.record != Record::Beacon || EdepHeadRestore::read(&entry.sections)? != Some((marker, cover)) {
+            return Err(invalid_restore());
+        }
+        let stored = rtdb_fold_core::digest::stored_frame_digest(&accepted);
+        let digest = rtdb_log::segment_log::commitment::frame_evidence(&accepted)?.0;
+        let state = self.database.seat.health.ready_mut().ok_or_else(rtdb_log::no_writer)?;
+        state.make_resident(at, &entry).await?;
+        state.apply(at, entry, charge).await?;
+        state.read_back(stored, digest);
+        self.drop_parked_restore_segment(log, base).await?;
+        let (hot, segment, keeper_chain) = match recovered {
+            Some((segment, chain, _)) => (working, segment, chain),
+            None => Self::commit_restore_frame(log, working, at, frame, gate.as_deref(), scope.retry_digest).await?,
+        };
+        let seal = {
+            let _restore = log.scope_restore_register();
+            log.segments.seal_holding(&segment, at).await.map_err(log_anomaly)?
+        };
+        if seal.previous_last != through || seal.last != at || seal.chain != keeper_chain
+            || !seal.verifies_batch(&segment.genesis.header())
+        {
+            return Err(invalid_restore());
+        }
+
+        let epoch = AppendAuthority { epoch: WriterEpoch(scope.successor_epoch) };
+        let chain = rtdb_fold_core::digest::chain_link(seed, digest);
+        let floor = RestorableFloor::from_head(base).map_err(log_anomaly)?.position;
+        let lane = self.require_restorable_lane_history(log, base, cut, floor).await?;
+        let root = self.database.flush_writer().cut_root(epoch, at, chain, cold_head.cut.last_masking, floor, lane).await?;
+        let publication = self.database.flush_read().publications_under(epoch).publication();
+        let options = &self.database.options;
+        let archive = rtdb_unit_store::seal_archive::Archive::new(self.database.store.as_ref(), &options.domain, options.database);
+        let opening = rtdb_log::segment_log::commitment::StoredFrame::opening(&accepted)?;
+        let range = archive_range(&segment, at);
+        if !archive.contains(range).await? {
+            let opening = opening.clone();
+            let pack = rtdb_log::seal_pack::encode(&segment.genesis, &[seal], &[opening])?;
+            let pack = archive.keep(publication.store.as_ref(), range, pack).await?;
+            archive.repair_pack_name(&pack, options.units.keys(), &publication.keys).await?;
+            publication.keys.publish().await?;
+            archive.publish(pack).await?;
+        }
+        if opening.header.birth().is_some() && let Some(registers) = &log.scoped_heads {
+            let witness = WriterSeal { genesis: segment.genesis, seal: Some(seal) };
+            let batch = rtdb_log::sealed_frame::SealedFrames::open(witness, vec![opening])?;
+            let birth = SealedBirth::from_batch(batch)?;
+            registers.publish_private_birth(&birth, scope.retry_digest).await.map_err(log_anomaly)?;
+        }
+        let recorded = RecordedHeadRestore {
+            database: *log.database().as_bytes(), retry: scope.retry_digest, at: at.0,
+            time_micros: time.map(|time| time.0), frame_digest: digest, publication_epoch: scope.successor_epoch,
+            serving_epoch: scope.predecessor_epoch,
+        };
+        receipt_seals::record_restore(publication.store.as_ref(), &options.domain, options.database, &recorded.retry, recorded.encode()?).await?;
+        publication.keys.publish().await?;
+        let sealed = log.seal_parked(hot.version, root.park(keeper_chain)?, recorded.cut()).await.map_err(write_anomaly)?;
+        self.expose_stamped_head(log, &sealed, &recorded).await?;
+        Ok(sealed)
+    }
+
+    async fn expose_stamped_head(&self, log: &DatabaseLog, head: &Versioned<Head>, recorded: &RecordedHeadRestore) -> Result<()> {
+        if head.value.recorded().0 != recorded.at {
+            return Err(invalid_restore());
+        }
+        let image = ColdImage::of_cold_head(&head.value).ok_or_else(invalid_restore)?;
+        rtdb_fold_persisted::placed_roots::publication::put_cold_if_missing(
+            self.database.store.as_ref(), log.database(), recorded.publication_epoch, &image,
+        ).await?;
+        let ColdRoot::Root(root) = image.decode()? else { return Err(invalid_restore()); };
+        let epoch = AppendAuthority { epoch: WriterEpoch(recorded.publication_epoch) };
+        self.database.flush_read().register_parked_root(epoch, (root.root_publish.through.0, root.root_publish.root), head).await?;
+        if let Some(registers) = &log.scoped_heads {
+            registers.expose_stamped_head(&log.db, recorded.retry, head.version, recorded.cut()).await.map_err(log_anomaly)?;
+        }
+        Ok(())
     }
 
     async fn require_restorable_lane_history(
@@ -793,6 +962,40 @@ impl Forks<'_> {
 }
 
 const RESTORE_RECEIPT_FORMAT: &[u8] = b"RTDB-RESTORED\x04";
+
+const STAMPED_HEAD_FORMAT: &[u8] = b"RTDB-STAMPED-HEAD\x01";
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RecordedHeadRestore {
+    database: [u8; 16],
+    retry: [u8; 32],
+    pub at: u64,
+    time_micros: Option<i64>,
+    frame_digest: [u8; 32],
+    publication_epoch: u64,
+    pub serving_epoch: u64,
+}
+
+impl RecordedHeadRestore {
+    fn encode(&self) -> Result<bytes::Bytes> {
+        let mut bytes = STAMPED_HEAD_FORMAT.to_vec();
+        ciborium::into_writer(self, &mut bytes).map_err(|_| invalid_restore())?;
+        Ok(bytes.into())
+    }
+
+    fn decode(bytes: &[u8], database: Uuid, retry: [u8; 32]) -> Result<Option<Self>> {
+        let Some(mut input) = bytes.strip_prefix(STAMPED_HEAD_FORMAT) else { return Ok(None) };
+        let receipt: Self = ciborium::from_reader(&mut input).map_err(|_| invalid_restore())?;
+        if !input.is_empty() || receipt.database != *database.as_bytes() || receipt.retry != retry {
+            return Err(invalid_restore());
+        }
+        Ok(Some(receipt))
+    }
+
+    fn cut(&self) -> RecordedCut {
+        RecordedCut::parked(self.time_micros, self.frame_digest)
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RecordedRestore {
@@ -1106,7 +1309,22 @@ impl ForkHistory<'_> {
     pub async fn recorded_restore(&self, retry: [u8; 32]) -> Result<Option<RecordedRestore>> {
         let options = &self.database.options;
         receipt_seals::restore(self.database.store.as_ref(), &options.domain, options.database, &retry).await?
+            .filter(|bytes| !bytes.starts_with(STAMPED_HEAD_FORMAT))
             .map(|bytes| RecordedRestore::decode(&bytes, options.database, retry)).transpose()
+    }
+
+    pub async fn recorded_stamped_head(&self, retry: [u8; 32]) -> Result<Option<RecordedHeadRestore>> {
+        let options = &self.database.options;
+        match receipt_seals::restore(self.database.store.as_ref(), &options.domain, options.database, &retry).await? {
+            Some(bytes) => RecordedHeadRestore::decode(&bytes, options.database, retry),
+            None => Ok(None),
+        }
+    }
+
+    pub async fn visible_stamped_head(&self, log: &DatabaseLog, retry: [u8; 32]) -> Result<Option<RecordedHeadRestore>> {
+        let Some(receipt) = self.recorded_stamped_head(retry).await? else { return Ok(None) };
+        let observed = log.observe_head().await.map_err(log_anomaly)?;
+        Ok((observed.head.value.recorded().0 >= receipt.at).then_some(receipt))
     }
 
     /// The cut time published with a parked head and checked by terminal sealing.

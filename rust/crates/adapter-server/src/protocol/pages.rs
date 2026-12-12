@@ -9,6 +9,7 @@
 
 use rtdb_adapter_api::typed::{self as typed_wire, changes::{HostedChange, InterestChange}};
 use std::collections::BTreeMap;
+use rtdb_history::edep::EdepCoverStamp;
 
 use {
     rtdb_database::feeds::{AdapterChange, AdapterChanges, AdapterChangesRequest, AdapterRows},
@@ -58,9 +59,9 @@ pub async fn project_typed_changes<A>(
         return Err(Reason::InvalidRequest(proto::Empty {}));
     }
     let mut scanned = None;
-    let mut mask_edep = None;
+    let mut mask_covers = Vec::new();
     loop {
-        match project_change_window(source, database, &read, scanned, &mut mask_edep).await? {
+        match project_change_window(source, database, &read, scanned, &mut mask_covers).await? {
             ProjectedChanges::Answer(answer) => return Ok(answer),
             ProjectedChanges::Continue(end) => {
                 if scanned.is_some_and(|previous| end <= previous) {
@@ -85,7 +86,7 @@ enum CommitEnd {
 
 async fn project_change_window<A>(
     source: &dyn TypedChangeSource, database: DatabaseId, read: &TypedChangesRead<'_, A>, scanned: Option<(u64, [u8; 32])>,
-    mask_edep: &mut Option<u64>,
+    mask_covers: &mut Vec<EdepCoverStamp>,
 ) -> Outcome<ProjectedChanges> {
     let after_event = read.after_event.map(|after| after.event_key.as_ref().try_into()).transpose()
         .map_err(|_| Reason::InvalidRequest(proto::Empty {}))?;
@@ -147,7 +148,7 @@ async fn project_change_window<A>(
             // select by place, so the placement events (`placements`) need no re-routing here and the page's wire shape is unchanged.
             AdapterChanges::Touches { seen: table_seen, through: table_through, through_event, touches, markers, times: table_times, memory, owner_evidence, .. } => {
                 if let Some(owner) = owner_evidence {
-                    *mask_edep = (*mask_edep).max(owner.mask_edep());
+                    mask_covers.extend(owner.mask_covers().cloned());
                     owners.push(owner);
                 }
                 seen = seen.min(table_seen);
@@ -291,7 +292,9 @@ async fn project_change_window<A>(
     let time = times.get(&last).ok_or_else(incomplete)?;
     let range_completeness = read.interests.range_completeness(last, through_event.is_some()).collect();
     let page = proto::RowChangePage {
-        edep_max: Some(owners.iter().filter_map(|owner| owner.edep_at(Version(last))).max().max(*mask_edep).unwrap_or_default()),
+        edep_cover: EdepCoverStamp::join_all(
+            owners.iter().flat_map(|owner| owner.covers_at(Version(last))).chain(mask_covers.iter()),
+        ).map_err(|error| crate::cell::lifecycle::refusal(&error))?.as_ref().map(rtdb_adapter_api::evidence::edep::encode),
         certificate: None, frame: None, frame_sealed: None, placement_boundary: false, owner_complete_through: None, tenancy_boundary: false,
         after: read.after,
         through: Some(proto::Cut { database_id: to_wire(database), position: last, time_micros: (last > 0).then_some(time.0) }),
@@ -423,7 +426,7 @@ pub async fn typed_read_page(
         };
         let mut wire = typed_wire::sealed_answer_to_wire(answer, witnesses.get(index).and_then(Option::as_deref), resume)
             .map_err(|_| Reason::Unavailable(proto::Empty {}))?;
-        set_witness_edep(&mut wire, Some(read.edep_max));
+        set_witness_edep(&mut wire, read.edep_cover.as_ref());
         answers.push(wire);
     }
     let mut defined = std::collections::BTreeSet::new();
@@ -443,14 +446,14 @@ pub async fn typed_read_page(
         speculative: None,
         placed_from: read.placed_from,
         ack_roster: read.ack_roster.as_ref().map(rtdb_adapter_api::evidence::certificate::encode_ack_roster),
-        edep_max: Some(read.edep_max),
+        edep_cover: read.edep_cover.as_ref().map(rtdb_adapter_api::evidence::edep::encode),
     })
 }
 
-fn set_witness_edep(answer: &mut proto::Answer, edep_max: Option<u64>) {
+fn set_witness_edep(answer: &mut proto::Answer, cover: Option<&EdepCoverStamp>) {
     use proto::answer::Answer;
     if let Some(footprint) = &mut answer.summary_footprint {
-        footprint.edep_max = edep_max;
+        footprint.edep_cover = cover.map(rtdb_adapter_api::evidence::edep::encode);
     }
     let footprint = match &mut answer.answer {
         Some(Answer::Rows(rows) | Answer::Ranked(rows)) => rows.footprint.as_mut(),
@@ -463,7 +466,7 @@ fn set_witness_edep(answer: &mut proto::Answer, edep_max: Option<u64>) {
         _ => None,
     };
     if let Some(footprint) = footprint {
-        footprint.edep_max = edep_max;
+        footprint.edep_cover = cover.map(rtdb_adapter_api::evidence::edep::encode);
     }
 }
 

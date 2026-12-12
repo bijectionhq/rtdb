@@ -508,6 +508,7 @@ impl TryFrom<proto::CreateRequest> for DecodedCreate {
         let invalid = |error| Invalid { database, error };
         let name = DatabaseName::parse(&request.name).map_err(invalid)?;
         let placement = PlacedCreate {
+            edep_cover: rtdb_adapter_api::evidence::edep::admit(request.edep_stamp.as_ref(), None).map_err(invalid)?,
             name,
             pool_class,
             history_window: request.window_micros.map(Duration::from_micros),
@@ -568,6 +569,7 @@ pub(crate) struct DecodedAttach {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct DecodedFork {
+    pub(crate) edep_cover: Option<rtdb_history::edep::EdepCoverStamp>,
     pub(crate) child: Db,
     pub(crate) parent: Db,
     pub(crate) cut: TerminalCut,
@@ -615,6 +617,8 @@ impl TryFrom<&proto::ForkRequest> for DecodedFork {
             parent,
             cut: TerminalCut { position: cut.position, time_micros: cut.time_micros },
             filter,
+            edep_cover: rtdb_adapter_api::evidence::edep::admit(request.edep_stamp.as_ref(), None)
+                .map_err(|error| crate::protocol::status::status_from_anomaly(error, crate::protocol::status::RefusalEffect::NotApplied))?,
             mode: proto::LifecycleMode::try_from(request.mode).ok(),
             feed_key: request.feed_key.to_vec(),
             retry_key,
@@ -696,6 +700,7 @@ impl TryFrom<proto::DropRequest> for DecodedDrop {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct DecodedRestore {
+    pub(crate) edep_cover: Option<rtdb_history::edep::EdepCoverStamp>,
     pub(crate) scope: ScopeRef,
     pub(crate) target: TerminalCut,
     pub(crate) keep_name: Option<DatabaseName>,
@@ -722,6 +727,8 @@ impl TryFrom<proto::RestoreRequest> for DecodedRestore {
         Ok(Self {
             scope,
             target: TerminalCut { position: to.position, time_micros: to.time_micros },
+            edep_cover: rtdb_adapter_api::evidence::edep::admit(request.edep_stamp.as_ref(), None)
+                .map_err(|error| Invalid { database: scope.database_id, error })?,
             keep_name,
             retry_key: request.retry_key,
         })
@@ -976,6 +983,7 @@ mod tests {
         let chain = chain_base(genesis.id());
         let batch = seal(&signer, &genesis, 0, 3, chain, chain, 3);
         let mut request = proto::ForkRequest {
+            edep_stamp: None,
             child_database_id: Bytes::copy_from_slice(&12_u128.to_be_bytes()),
             parent_cut: Some(proto::Cut {
                 database_id: Bytes::copy_from_slice(&7_u128.to_be_bytes()),
@@ -1045,6 +1053,7 @@ mod tests {
     fn restore_decodes_the_scoped_target_and_optional_kept_name() {
         let database_id = Bytes::from_static(&[5; 16]);
         let mut request = proto::RestoreRequest {
+            edep_stamp: None,
             scope: Some(proto::ScopeRef { database_id: database_id.clone(), writer_epoch: 7 }),
             to: Some(proto::Cut { database_id: database_id.clone(), position: 11, time_micros: Some(50) }),
             retry_key: Bytes::from_static(&[6; 24]),

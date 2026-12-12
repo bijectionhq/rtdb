@@ -716,7 +716,7 @@ async fn an_owner_folds_a_published_bulk_mask_before_acknowledging_a_restore() {
     let unit = [5; 32];
     ledger.write_bulk(database.store.as_ref(), BulkImport {
         position: 14, id: [7; 32], t_e: Timestamp(60), erase_by: Timestamp(95), scope: vec![issuer], shards: Vec::new(),
-        inflight: rtdb_fold_core::erasure::EraseInflight::DEFAULT, digests: &[unit], excluded: &[], edep_stamp: None,
+        inflight: rtdb_fold_core::erasure::EraseInflight::DEFAULT, digests: &[unit], excluded: &[], edep_cover: None,
     }).await.unwrap();
     ledger.publish_and_mark(14).await.unwrap();
     assert!(!owner.held_erasures().closes(&unit));

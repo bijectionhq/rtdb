@@ -46,6 +46,46 @@ impl Schema for EdepCoverSection {
     }
 }
 
+/// The restore order whose cut was already head when this Beacon was admitted.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct EdepHeadRestore {
+    pub cut: Version,
+    pub retry_digest: [u8; 32],
+}
+
+impl Schema for EdepHeadRestore {
+    const NAME: &'static str = crate::schemas::EDEP_HEAD_RESTORE_NAME;
+    const ID: SchemaId = crate::schemas::EDEP_HEAD_RESTORE_ID;
+
+    fn encode(&self) -> Result<Vec<u8>> {
+        Ok(proto::EdepHeadRestore { cut: self.cut.0, retry_digest: self.retry_digest.to_vec() }.encode_to_vec())
+    }
+
+    fn try_decode(bytes: &[u8]) -> Result<Self> {
+        let wire = proto::EdepHeadRestore::decode(bytes).map_err(malformed)?;
+        let retry_digest = wire.retry_digest.try_into().map_err(|_| invalid("A stamped head restore has an invalid retry digest"))?;
+        Ok(Self { cut: Version(wire.cut), retry_digest })
+    }
+}
+
+impl EdepHeadRestore {
+    pub fn entry(self, cover: EdepCoverStamp) -> Result<rtdb_history::Entry> {
+        use rtdb_value::schema::Framed;
+
+        rtdb_history::Entry::new(vec![
+            Framed::encode(&self)?.into_untyped(),
+            Framed::encode(&EdepCoverSection(cover))?.into_untyped(),
+        ])
+    }
+
+    pub fn read(entry: &rtdb_history::Entry) -> Result<Option<(Self, EdepCoverStamp)>> {
+        let Some(marker) = entry.decode_section::<Self>()? else { return Ok(None) };
+        let cover = entry.decode_section::<EdepCoverSection>()?
+            .ok_or_else(|| invalid("A stamped head restore requires its cover"))?;
+        Ok(Some((marker, cover.0)))
+    }
+}
+
 /// The owner's first stamped value and the strict increases on its retained version line.
 /// Decode only after authenticating the checkpoint containing this register.
 #[derive(Clone, Debug, Default)]
@@ -258,6 +298,41 @@ impl DbHead {
         let Some(stamp) = stamp else { return Ok(self.clone()) };
         let mut next = self.clone();
         next.index_mut().join_edep_cover_at(at, stamp, &crate::catalog::roots::host_inventory())?;
+        Ok(next)
+    }
+
+    pub fn with_stamped_restore_head(&self, at: Version, stamp: &EdepCoverStamp, birth: bool) -> Result<Self> {
+        use rtdb_value::coord::{Cut, TimedCut};
+
+        let head = self.head();
+        let advanced = self.advance(TimedCut {
+            basis: Cut::new(head.basis.database_id(), at.0),
+            system_time: head.system_time,
+        })?.admit_schemas(
+            SchemaAdmitted::from_single(EdepHeadRestore::NAME, EdepHeadRestore::ID),
+            &crate::catalog::roots::host_inventory(),
+        )?;
+        if birth {
+            advanced.with_edep_cover_at_birth(at, stamp)
+        } else {
+            advanced.with_edep_cover_at(at, Some(stamp))
+        }
+    }
+
+    fn with_edep_cover_at_birth(&self, at: Version, stamp: &EdepCoverStamp) -> Result<Self> {
+        let Some((version, held)) = self.index().edep_cover.0.last() else {
+            return self.with_edep_cover_at(at, Some(stamp));
+        };
+        if *version != at {
+            return self.with_edep_cover_at(at, Some(stamp));
+        }
+        let joined = held.join(stamp)?;
+        if !held.strictly_covered_by(&joined) {
+            return Ok(self.clone());
+        }
+        let mut next = self.clone();
+        let increases = Arc::make_mut(&mut next.index_mut().edep_cover.0);
+        increases.last_mut().expect("the unwritten birth has a cover").1 = joined;
         Ok(next)
     }
 

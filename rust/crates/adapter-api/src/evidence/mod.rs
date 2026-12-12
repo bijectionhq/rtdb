@@ -15,3 +15,5 @@ pub mod purge;
 pub mod read_selection;
 pub mod member_read;
 pub mod tenancy;
+
+pub mod edep;

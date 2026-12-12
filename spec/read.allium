@@ -32,7 +32,7 @@
 -- rtdb-embedded supplies MemoryDatabase's retained state and admitted reader scope to the shared typed paging and token evidence logic.
 -- A fork's census covers inherited puts through the fork cut under its inheritance filter and its own puts through the census cut.
 -- At a placed database the census pins every owner of the database at one cut, whose cells must tile the whole cell space by each owner's own pinned map, or the census refuses incomplete.
--- The census page carries the R103 maximum examined in the retained occupancy read, including the Home and pinned-owner registers and their admitted masks.
+-- The census page carries the R123 cover observed in the retained occupancy read, including the Home and pinned-owner registers and their admitted masks.
 -- Each owner contributes only the postings of the cells it owns at the cut, and one place's postings at several owners merge into one extent whose first surviving put is the earliest of any owner's.
 -- A placed continuation and witness also bind every owner's cells at the cut, its retained files, the committed family mask's closed units and each owner's erases at or below the cut.
 -- R81 PlaceCensus with pin_id binds the caller's live R76 named feed pin, including its original enrollment and lower version H.
@@ -147,12 +147,12 @@ entity ReadSession {
 }
 
 entity TypedRead {
-    -- R103 uses the selected cut to read the owner register and joins it with the admitted family mask.
+    -- R123 uses the selected cut to read the owner register and joins it with the admitted family mask.
     -- A witness carries the same evidence as the read that authored it.
     -- The family mask's contribution includes a stamped entry even when its erase lies above the selected cut.
-    -- R103 point reads carry their maximum even when a key is absent or masked.
-    -- A read with no queries reports zero.
-    edep_max: Integer
+    -- Point reads carry their observed cover even when a key is absent or masked.
+    -- A read with no queries observes no cover.
+    edep_cover: history/EdepCoverStamp?
     -- One adapter read of typed tables: every query answered at one cut over its table's visible rows.
     -- A bounded binary row window walks its exclusive storage-key range at the read's cut and stops at its requested identity count.
     -- Identities with no surviving version count toward the window's work.
@@ -317,8 +317,8 @@ entity TypedRead {
     -- The membership table's reader scope applies independently of the data table's scope.
     -- For a placed read, the registry and its nominated data owners are held at the admitted frame position and line time.
     -- Owner discovery admits the registry rows under the reader's registry scope at each discovery owner's admitted head before any grant nominates a destination, so a hidden grant opens no owner.
-    -- R103 discovery records each registry owner's identity and admitted dependency before opening its posting section.
-    -- A refusal returns the examined registry owners and their dependencies, including the owner whose section refused, and joins them into its edep_max.
+    -- R123 discovery records each registry owner's identity and admitted dependency before opening its posting section.
+    -- A refusal returns the examined registry owners and their dependencies, including the owner whose section refused, and joins them into its cover.
     -- An empty result still holds the registry owners until answer projection.
     -- Each owner contributes signed sections and row versions only for the cells it owns at the frame.
     -- The operand names a Binary or Id column in the ordered index whose value names a logical place in the family.
@@ -592,11 +592,11 @@ entity EmbeddedKeyedFeedPage {
 }
 
 entity TypedFeedPage {
-    -- R103 uses the page's delivered through cut after group and event bounds.
+    -- R123 uses the page's delivered through cut after group and event bounds.
     -- A named place's receiving owner contributes its register once the delivered window reaches that tenure.
     -- A receiver serving a retired giver's history contributes from the first covered tenure.
     -- The stamp includes mask evidence from the scans that admitted the returned prefix.
-    edep_max: Integer
+    edep_cover: history/EdepCoverStamp?
     -- One page of the typed change feed: the row changes in (after, through], by batch, of each interest that reads
     -- them, each event naming its interest's id.
     -- R61. The writer receipt binds the database, commit version and opaque identity of the event inside the commit.

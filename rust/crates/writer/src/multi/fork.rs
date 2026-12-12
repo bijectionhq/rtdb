@@ -807,7 +807,7 @@ impl Forks<'_> {
     /// the root whole, at N = 1, as it always did. A writer whose shard runtime runs here is the database's live home, and is refused
     /// [`RESTORE_AWAKE`](crate::errors::RESTORE_AWAKE) before any read.
     pub async fn fork_lost(
-        &mut self, lost: &rtdb_log::DatabaseLog, durable: &Checkpoint, child: Uuid, birth_time: Timestamp,
+        &mut self, lost: &rtdb_log::DatabaseLog, durable: &Checkpoint, child: Uuid, birth_time: Timestamp, edep_cover: Option<rtdb_history::edep::EdepCoverStamp>,
     ) -> Result<(ColdImage, RootBasis, Option<super::plane::SuccessorSources>)> {
         Box::pin(async move {
             if self.database.is_sharded() {
@@ -837,11 +837,11 @@ impl Forks<'_> {
                 }
             };
             if let Some(successor) = composed {
-                return self.successor_birth(lost, durable, child, point, successor, birth_time).await;
+                return self.successor_birth(lost, durable, child, point, successor, birth_time, edep_cover).await;
             }
             let basis = ChildBasis { point, parent: durable.clone(), exact: None, birth_time };
             // The successor continues the lost database's history, so it keeps its window.
-            let cold = basis.child_root(ForkCut::DeclaredLoss { lost: self.database.options.database }, point.window)?;
+            let cold = basis.child_root(ForkCut::DeclaredLoss { lost: self.database.options.database }, point.window)?.with_birth_edep_cover(edep_cover)?;
             let witnessed = rtdb_log::KeeperTime::new(lost).witness(rtdb_log::time::fresh_nonce()).await?;
             rtdb_fold_persisted::placed_roots::put_birth_root(
                 self.database.store.as_ref(), child, &cold, Some(BirthEvidence::Witnessed(witnessed)),
@@ -864,7 +864,7 @@ impl Forks<'_> {
     ///    listings, and each predecessor's completions are judged against it. While a re-purge fails, `D′`'s birth is refused.
     async fn successor_birth(
         &mut self, lost: &rtdb_log::DatabaseLog, durable: &Checkpoint, child: Uuid, point: PinnedRoot,
-        successor: super::plane::ComposedSuccessor, birth_time: Timestamp,
+        successor: super::plane::ComposedSuccessor, birth_time: Timestamp, edep_cover: Option<rtdb_history::edep::EdepCoverStamp>,
     ) -> Result<(ColdImage, RootBasis, Option<super::plane::SuccessorSources>)> {
         use rtdb_fold_persisted::catalog::roots::write_root;
         use rtdb_value::coord::Cut as Basis;
@@ -898,7 +898,7 @@ impl Forks<'_> {
         let fork = ForkRoot {
             parent: lost_database, at: at.0, root, cut: ForkCut::DeclaredLoss { lost: lost_database }, depth: point.depth, window: point.window,
             birth_time, filtered: None, shared: Some(CappedFork { owner: child, time, digest: written.digest }),
-            edep_cover: None,
+            edep_cover,
         };
         let basis = RootBasis::Fork { parent: Box::new(durable.clone()), cap: durable.through };
         let cold = ColdImage::of(&ColdRoot::Fork(fork), basis.clone())?;

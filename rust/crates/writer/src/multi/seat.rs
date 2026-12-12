@@ -192,6 +192,68 @@ impl SeatStatus<'_> {
     }
 }
 
+impl WriterCore {
+    pub(super) async fn prepare_birth_append(
+        &mut self, cold: &ColdRoot, cold_birth_version: Option<Version>,
+        cold_cut_time: Option<Timestamp>, unwritten: bool,
+    ) -> Result<Option<rtdb_tx::log_entry::GenesisAppend>> {
+        match cold {
+            ColdRoot::Fork(fork) => {
+                let version = cold_birth_version.ok_or_else(|| Anomaly::from_code(crate::errors::FORK_PARENT, "The fork birth has no inherited version"))?;
+                let time_micros = match fork.cut {
+                    rtdb_fold_persisted::placed_roots::ForkCut::Exact { time, .. } => Some(time.0),
+                    rtdb_fold_persisted::placed_roots::ForkCut::DeclaredLoss { .. } =>
+                        fork.as_of().or(cold_cut_time).map(|time| time.0),
+                    _ => fork.as_of().map(|time| time.0),
+                };
+                let child = self.options.database;
+                use rtdb_history::lineage::{ForkOrigin, ForkPoint, ForkedBirth, LossStart};
+                use rtdb_value::coord::{Cut, TimedCut};
+                let selected = fork.filtered_child(fork.parent, child);
+                let staged = selected.map(|image| image.sealed_filter.clone());
+                let point = ForkPoint {
+                    cut: TimedCut {
+                        basis: Cut::new(fork.parent.into_bytes(), version.0),
+                        system_time: selected.map_or_else(|| time_micros.map_or(Timestamp::MIN, Timestamp), |image| image.time),
+                    },
+                    filter: selected.map(|image| image.filter_digest.into()),
+                };
+                let origin = match fork.cut {
+                    rtdb_fold_persisted::placed_roots::ForkCut::DeclaredLoss { lost } =>
+                        ForkOrigin::SucceedsLoss { lost: lost.into(), start: LossStart::At(point) },
+                    _ => ForkOrigin::Branch { from: point },
+                };
+                self.db_log.set_fork_birth(ForkedBirth::new(child.into(), origin)?, staged);
+            }
+            ColdRoot::Empty { lost: Some(lost), .. } => {
+                use rtdb_history::lineage::{ForkOrigin, ForkedBirth, LossStart};
+                let child = self.options.database;
+                let birth = ForkedBirth::new(child.into(), ForkOrigin::SucceedsLoss {
+                    lost: (*lost).into(), start: LossStart::Empty,
+                })?;
+                self.db_log.set_fork_birth(birth, None);
+            }
+            _ => {}
+        }
+        Ok(match cold {
+            ColdRoot::Empty { lost: None, .. } if unwritten => Some(rtdb_tx::log_entry::GenesisAppend::Created),
+            ColdRoot::Empty { lost: Some(_), .. } if unwritten => Some(rtdb_tx::log_entry::GenesisAppend::EmptyLoss),
+            ColdRoot::Fork(fork) if unwritten => {
+                let child = self.options.database;
+                let opening = self.options.record_keys.open_staged_fork_filter(child, fork).await?;
+                if opening.is_none() && fork.filtered_child(fork.parent, child).is_some() {
+                    return Err(rtdb_log::seal_pack::malformed());
+                }
+                let catalog = rtdb_history::lineage::ForkCatalog {
+                    through: rtdb_value::coord::Lsn(fork.at), root: fork.root, cap_time: fork.as_of().map(|cap| cap.0),
+                };
+                Some(rtdb_tx::log_entry::GenesisAppend::Forked { catalog, opening })
+            }
+            _ => None,
+        })
+    }
+}
+
 impl SeatLifecycle<'_> {
     /// Opens a read-only seat from a checked head and its committed tail, optionally replaying from an older root.
     pub(crate) async fn open_reader(
@@ -451,63 +513,9 @@ impl SeatLifecycle<'_> {
         if matches!(cold, ColdRoot::Root(_)) && matches!(root.basis, RootBasis::Checkpoint(_)) {
             rtdb_fold_persisted::placed_roots::publication::put_cold_if_missing(self.database.store.as_ref(), self.database.options.database, writer_epoch.epoch.0, &root).await?;
         }
-        match &cold {
-            ColdRoot::Fork(fork) => {
-                let version = cold_birth_version.ok_or_else(|| Anomaly::from_code(crate::errors::FORK_PARENT, "The fork birth has no inherited version"))?;
-                let time_micros = match fork.cut {
-                    rtdb_fold_persisted::placed_roots::ForkCut::Exact { time, .. } => Some(time.0),
-                    rtdb_fold_persisted::placed_roots::ForkCut::DeclaredLoss { .. } =>
-                        fork.as_of().or(cold_cut_time).map(|time| time.0),
-                    _ => fork.as_of().map(|time| time.0),
-                };
-                let child = self.database.options.database;
-                use rtdb_history::lineage::{ForkOrigin, ForkPoint, ForkedBirth, LossStart};
-                use rtdb_value::coord::{Cut, TimedCut};
-                let selected = fork.filtered_child(fork.parent, child);
-                let staged = selected.map(|image| image.sealed_filter.clone());
-                let point = ForkPoint {
-                    cut: TimedCut {
-                        basis: Cut::new(fork.parent.into_bytes(), version.0),
-                        system_time: selected.map_or_else(|| time_micros.map_or(Timestamp::MIN, Timestamp), |image| image.time),
-                    },
-                    filter: selected.map(|image| image.filter_digest.into()),
-                };
-                let origin = match fork.cut {
-                    rtdb_fold_persisted::placed_roots::ForkCut::DeclaredLoss { lost } =>
-                        ForkOrigin::SucceedsLoss { lost: lost.into(), start: LossStart::At(point) },
-                    _ => ForkOrigin::Branch { from: point },
-                };
-                self.database.db_log.set_fork_birth(ForkedBirth::new(child.into(), origin)?, staged);
-            }
-            ColdRoot::Empty { lost: Some(lost), .. } => {
-                use rtdb_history::lineage::{ForkOrigin, ForkedBirth, LossStart};
-                let child = self.database.options.database;
-                let birth = ForkedBirth::new(child.into(), ForkOrigin::SucceedsLoss {
-                    lost: (*lost).into(), start: LossStart::Empty,
-                })?;
-                self.database.db_log.set_fork_birth(birth, None);
-            }
-            _ => {}
-        }
-        let is_fork = matches!(cold, ColdRoot::Fork(_) | ColdRoot::Empty { lost: Some(_), .. });
-        let is_created = matches!(cold, ColdRoot::Empty { lost: None, .. });
-        let first = match cold {
-            ColdRoot::Empty { lost: None, .. } if unwritten => Some(rtdb_tx::log_entry::GenesisAppend::Created),
-            ColdRoot::Empty { lost: Some(_), .. } if unwritten => Some(rtdb_tx::log_entry::GenesisAppend::EmptyLoss),
-            ColdRoot::Fork(fork) if unwritten => {
-                let child = self.database.options.database;
-                let opening = self.database.options.record_keys.open_staged_fork_filter(child, &fork).await?;
-                if opening.is_none() && fork.filtered_child(fork.parent, child).is_some() {
-                    return Err(rtdb_log::seal_pack::malformed());
-                }
-                let catalog = rtdb_history::lineage::ForkCatalog {
-                    through: rtdb_value::coord::Lsn(fork.at), root: fork.root, cap_time: fork.as_of().map(|cap| cap.0),
-                };
-                Some(rtdb_tx::log_entry::GenesisAppend::Forked { catalog, opening })
-            }
-            _ => None,
-        };
-        let birth_at = (is_fork || is_created).then(|| rtdb_log::segment_log::next(opened)).transpose()?;
+        let is_birth = !matches!(cold, ColdRoot::Root(_));
+        let first = self.database.prepare_birth_append(&cold, cold_birth_version, cold_cut_time, unwritten).await?;
+        let birth_at = is_birth.then(|| rtdb_log::segment_log::next(opened)).transpose()?;
         self.database.start_writer(writer_epoch, first, birth_at).await?;
         // Home takes the log over, and every shard home's root of roots lists opens from its root (SHARD-v1 §0). The count
         // is the configured one or, in production, what home's folded placement names (SHARD-v2 R4): the one constructor

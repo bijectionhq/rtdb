@@ -72,6 +72,7 @@ pub(crate) struct RestoreContext {
 pub struct RestoredShards {
     pub restored: rtdb_writer::Restored,
     pub marker: Option<logkeeper_contract::Lsn>,
+    pub stamped_head: Option<logkeeper_contract::Lsn>,
     /// The cut `C` and the time it reads at.
     pub cut: Option<(Version, Timestamp)>,
     /// The undone interval `(C, vr]`, `vr` the `Restored` record's own version, and the owners with a write in it.
@@ -85,12 +86,12 @@ pub struct RestoredShards {
 /// version of home's line, the lifecycle Rewind.
 enum RestoreTo {
     Time { time: Timestamp, keep_undone: Option<String> },
-    Version(Version),
+    Version { version: Version, retry_digest: [u8; 32] },
 }
 
 impl RestoredShards {
     /// A restore that undid nothing: nothing is later than the cut asked.
-    fn unchanged(restored: rtdb_writer::Restored) -> Self { Self { restored, marker: None, cut: None, undone: None, causes: Vec::new(), certificate: None } }
+    fn unchanged(restored: rtdb_writer::Restored) -> Self { Self { restored, marker: None, stamped_head: None, cut: None, undone: None, causes: Vec::new(), certificate: None } }
 }
 
 /// The cut of a restore to `time` on the version line (R60 §1 "Restore to T", RC6): the lowest, over `heads` whose own head is later
@@ -245,12 +246,12 @@ impl Sharded {
     /// the line, or one whose time another owner's later batch shares, so a time cap would keep that batch (RC6, V11), is refused
     /// `rtdb.multi/restore-cut`. A repeat of a rewind that landed, with nothing written above its record since, answers the restore it
     /// made. A declared loss of an owner in progress refuses the rewind `rtdb.shard/restoring`: its procedure fixes its own cut.
-    pub(crate) async fn restore_to_version(&mut self, context: RestoreContext, version: Version) -> Result<RestoredShards> {
+    pub(crate) async fn restore_to_version(&mut self, context: RestoreContext, version: Version, retry_digest: [u8; 32]) -> Result<RestoredShards> {
         self.invalidate_first_split_scan().await;
         if self.home.loss_roster_is_open() || !self.home.declared_losses().is_empty() {
             return Err(Anomaly::from_code(crate::errors::RESTORING, "A declared loss of an owner fixes its own cut; rewind once it finished"));
         }
-        self.restore_in_pause(&context, RestoreTo::Version(version)).await
+        self.restore_in_pause(&context, RestoreTo::Version { version, retry_digest }).await
     }
 
     /// Steps 1 and 2 of every restore in place (A1, A2): the pause, held whatever the restore answers, every owner settled, and every
@@ -270,11 +271,27 @@ impl Sharded {
     async fn restore_paused(&mut self, context: &RestoreContext, to: RestoreTo, owners: &BTreeSet<ShardId>) -> Result<RestoredShards> {
         self.home.await_owners_settled(owners, DETECTION_INTERVAL).await?;
         self.rest().await?;
+        if let RestoreTo::Version { version, retry_digest } = &to {
+            let line_head = owners.iter().filter_map(|owner| {
+                self.writers.get(owner).map(|writer| writer.head().cut().basis.version())
+                    .or_else(|| self.home.stream_head(*owner))
+            }).max().unwrap_or(Version(0));
+            let home = self.home_head().ok_or_else(|| invalid("Home's writer runs while shards do"))?;
+            if let Some(root) = RegisteredRetainedRoot::newest_published(&context.store, context.database).await? {
+                let (at, digest) = root.identity();
+                let summary = rtdb_writer::Restored {
+                    cap: home.cut().system_time, at: at.0, root: digest, kept: None,
+                };
+                if let Some(answer) = self.restore_at_line_head(context, *version, *retry_digest, line_head, summary).await? {
+                    return Ok(answer);
+                }
+            }
+        }
         // 2. Every owner's rows into files, and the root of roots listing each owner's root.
         let (home_root, heads) = self.flush_owners(owners).await?;
         match to {
             RestoreTo::Time { time, keep_undone } => self.restore_flushed(context, time, &home_root, &heads, keep_undone).await,
-            RestoreTo::Version(version) => self.rewind_flushed(context, version, &home_root, &heads).await,
+            RestoreTo::Version { version, retry_digest } => self.rewind_flushed(context, version, retry_digest, &home_root, &heads).await,
         }
     }
 
@@ -303,16 +320,16 @@ impl Sharded {
     }
 
     async fn rewind_flushed(
-        &mut self, context: &RestoreContext, version: Version, home_root: &ShardRoot, heads: &[(ShardId, HeadState)],
+        &mut self, context: &RestoreContext, version: Version, retry_digest: [u8; 32], home_root: &ShardRoot, heads: &[(ShardId, HeadState)],
     ) -> Result<RestoredShards> {
         let line_head = heads.iter().map(|(_, head)| head.cut().basis.version()).max().unwrap_or(Version(0));
-        if version >= line_head {
-            // Nothing lies above the version asked: the rewind changes nothing, keeps nothing and reports the line's time there.
-            let time = line_time(heads, &context.buffers, line_head).await?;
-            return Ok(RestoredShards::unchanged(rtdb_writer::Restored { cap: time, at: home_root.through.0, root: home_root.root.digest, kept: None }));
+        let time = line_time(heads, &context.buffers, line_head).await?;
+        let summary = rtdb_writer::Restored { cap: time, at: home_root.through.0, root: home_root.root.digest, kept: None };
+        if let Some(answer) = self.restore_at_line_head(context, version, retry_digest, line_head, summary).await? {
+            return Ok(answer);
         }
         let home_head = self.home_head().ok_or_else(|| invalid("Home's writer runs while shards do"))?;
-        if let Some(answered) = self.rewound_already(&home_head.meta, version, line_head).await? {
+        if let Some(answered) = self.rewound_already(&home_head.meta, version, line_head, context.edep_cover.as_ref()).await? {
             return Ok(answered);
         }
         // 3. The cut is the version asked, exact on the line (RC1, RC5, RC6).
@@ -334,11 +351,63 @@ impl Sharded {
         self.commit_restore(context, version, time, home_root, heads, vec![Cause::Restore { to_micros: time.0 }], &[], None).await
     }
 
+    async fn restore_at_line_head(
+        &mut self, context: &RestoreContext, cut: Version, retry_digest: [u8; 32], through: Version,
+        summary: rtdb_writer::Restored,
+    ) -> Result<Option<RestoredShards>> {
+        use rtdb_fold_persisted::history::edep_cover::EdepHeadRestore;
+
+        let mut answer = RestoredShards::unchanged(summary);
+        if let Some(cover) = &context.edep_cover
+            && let Some(lsn) = self.stamped_head_retry(cut, retry_digest, through, cover).await?
+        {
+            for writer in self.writers.values_mut() {
+                writer.catch_up().await?;
+            }
+            answer.stamped_head = Some(lsn);
+            return Ok(Some(answer));
+        }
+        if cut < through {
+            return Ok(None);
+        }
+        if let Some(cover) = &context.edep_cover {
+            if cut != through {
+                return Err(Anomaly::from_code(rtdb_writer::errors::RESTORE_CUT, "The restore target lies above the head"));
+            }
+            let marker = EdepHeadRestore { cut, retry_digest };
+            let bound = self.home.begin_global_after_slot(marker.entry(cover.clone())?).await?.commit().await?;
+            for writer in self.writers.values_mut() {
+                writer.catch_up().await?;
+            }
+            answer.stamped_head = Some(bound.lsn);
+        }
+        Ok(Some(answer))
+    }
+
+    async fn stamped_head_retry(
+        &self, cut: Version, retry_digest: [u8; 32], through: Version,
+        cover: &rtdb_history::edep::EdepCoverStamp,
+    ) -> Result<Option<logkeeper_contract::Lsn>> {
+        use rtdb_fold_persisted::history::edep_cover::EdepHeadRestore;
+
+        if cut >= through {
+            return Ok(None);
+        }
+        for frame in crate::own_tail(self.home_log().as_ref(), ShardId::HOME, cut, through).await? {
+            let Some((marker, recorded)) = EdepHeadRestore::read(&frame.sections)? else { continue };
+            if marker == (EdepHeadRestore { cut, retry_digest }) && &recorded == cover {
+                return Ok(Some(frame.lsn));
+            }
+        }
+        Ok(None)
+    }
+
     /// The receipt of the rewind to `version` home's head folded last, where nothing was written above its record since (`line_head`
     /// is its marker): a repeat of a rewind that landed answers the restore it made, read back off home's own frame at the marker,
     /// its `RestoreCause` naming the causes and the owners with a write in the undone interval. `None` for any other head.
     async fn rewound_already(
         &self, meta: &rtdb_fold_persisted::history::DbHead, version: Version, line_head: Version,
+        cover: Option<&rtdb_history::edep::EdepCoverStamp>,
     ) -> Result<Option<RestoredShards>> {
         let Some(last) = meta.restores().last() else { return Ok(None) };
         let marker = Version(last.at);
@@ -351,10 +420,15 @@ impl Sharded {
                 continue;
             }
             let Some(cause) = frame.sections.decode_section::<RestoreCause>()? else { continue };
+            let recorded = frame.sections.decode_section::<rtdb_fold_persisted::history::edep_cover::EdepCoverSection>()?;
+            if recorded.as_ref().map(|section| &section.0) != cover {
+                return Ok(None);
+            }
             self.home.await_restore_applied(marker, DETECTION_INTERVAL).await?;
             return Ok(Some(RestoredShards {
                 restored: rtdb_writer::Restored { cap: last.cap, at: last.through, root: last.root, kept: None },
                 marker: Some(frame.lsn),
+                stamped_head: None,
                 cut: Some((version, last.cap)),
                 undone: Some((version, marker, cause.undone_owners)),
                 causes: cause.causes,
@@ -537,6 +611,7 @@ impl Sharded {
         Ok(RestoredShards {
             restored: rtdb_writer::Restored { cap, at: home_root.through.0, root: home_root.root.digest, kept },
             marker: Some(bound.lsn),
+            stamped_head: None,
             cut: Some((cut, cap)),
             undone: Some((cut, bound.through, undone_owners)),
             causes,

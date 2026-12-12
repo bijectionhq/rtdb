@@ -37,7 +37,7 @@
         "rust/crates/typed/src/read/work.rs"
       ],
       "require": {
-        "CO-EDEP refusal exposes both the joined cover and each registry contribution": "ReadRefusal\\s*\\{\\s*reason,\\s*edep_max,\\s*registry_owners,\\s*cover,\\s*registry_covers\\s*\\}"
+        "CO-EDEP refusal exposes both the joined cover and each registry contribution": "(?s)ReadRefusal\\ \\{\\ reason,\\ cover,\\ registry_covers\\ \\}"
       }
     }
   ]

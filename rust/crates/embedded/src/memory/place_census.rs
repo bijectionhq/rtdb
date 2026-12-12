@@ -47,7 +47,7 @@ impl MemoryDatabase {
             }
         };
         let state = self.retained(at)?;
-        report.observe_edep(state.edep_max);
+        report.observe_cover(state.edep_cover.as_ref())?;
         let table = state.tables.get(&request.table).ok_or_else(|| rtdb_typed::read::unknown_table(&request.table))?;
         if scope.for_table(table.visibility.is_some()) != RowAccess::All {
             return Err(Anomaly::from_code(Kind::Forbidden(ForbiddenKind::PermissionDenied).code(),
@@ -56,7 +56,7 @@ impl MemoryDatabase {
         let erased = {
             let family = self.erasures.lock().expect("memory erase ledger");
             let id = DatabaseId(self.id);
-            report.observe_edep(family.mask_edep(id));
+            report.observe_cover(family.mask_cover(id)?.as_ref())?;
             family.closed_units(id)
         };
         let census = Census {
@@ -85,7 +85,7 @@ impl MemoryDatabase {
                 sealer.seal::<DerivedReadToken>(0, &self.key, &bytes).map(|seal| seal.into_bytes())
             })),
         ).await?;
-        Ok(ObservedPage { page, edep_max: report.edep_max() })
+        Ok(ObservedPage { page, edep_cover: report.evidence().cover })
     }
 
     fn census_hold(&self, name: String) -> Result<PlaceCensusHold> {

@@ -652,7 +652,7 @@ impl TransactState {
     /// so a check that needs prior rows or receipts is the leader's, made when it resolved.
     fn check_record(&self, position: u64, tx: &ResolvedTransact) -> Result<()> {
         tx.check_anchor_attempts(&self.head.meta)?;
-        tx.check_edep_stamp()?;
+        tx.check_edep_cover()?;
         let receipt = &tx.receipt;
         let head = self.cut();
         // An erase's receipt states the deadline of the bound in force at its commit, which a follower holds no configuration to
@@ -850,7 +850,7 @@ fn taints(
         })
     }).collect()));
     let owed = owed.filter(|_| !scoped).map(|notice| -> Result<_> {
-        Ok(notice.with_purged_generations(tx.purged_generations()?).with_anchors(tx.erased_anchor_keys()?).with_edep_stamp(tx.edep_stamp()).with_edep_cover(tx.edep_cover().cloned()))
+        Ok(notice.with_purged_generations(tx.purged_generations()?).with_anchors(tx.erased_anchor_keys()?).with_edep_cover(tx.edep_cover().cloned()))
     }).transpose()?;
     Ok((taints.into_iter().map(|event| (at, event)).collect(), owed))
 }

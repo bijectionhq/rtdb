@@ -158,7 +158,7 @@ impl DataService {
                 at: Some(restore.at),
                 cap_time_micros: (restore.position != 0).then_some(restore.cap.0),
             }),
-            erasure_dependency: held.erasure_dependency,
+            edep_cover: held.erasure_dependency.as_ref().map(rtdb_adapter_api::evidence::edep::encode),
             counters: held
                 .page
                 .counters

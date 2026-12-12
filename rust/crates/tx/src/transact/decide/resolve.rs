@@ -29,7 +29,7 @@ pub(in crate::transact) fn validate_admission(tx: &ResolvedTransact) -> Result<(
         || tx.receipt_namespace != Some(resolution_namespace())
         || tx.adapter_frame.is_some()
         || tx.admitted_at > tx.receipt.system_time
-        || !tx.metadata.is_empty_except_edep_stamp()
+        || !tx.metadata.is_empty_except_edep_cover()
     {
         return Err(invalid_record());
     }
@@ -52,8 +52,6 @@ pub(crate) fn decide_resolution(view: &View<'_>, resolution: &FamilyResolution, 
     candidate.resolve_family(&resolution.erase, &key.key, scoped_attempt)?;
     let Decided { mut metadata, mut effects } = candidate.into_decided();
     effects.extend(super::router::erase_models(view, &resolution.erase.units, Version(position))?);
-    let stamp = view.head.snapshot().lineage_erasures().edep_stamp(resolution.erase.issuer, resolution.erase.position);
-    metadata.set_edep_stamp(stamp, &effects);
     let cover = view.head.snapshot().lineage_erasures().edep_cover(resolution.erase.issuer, resolution.erase.position)?;
     metadata.set_edep_cover(cover.as_ref(), &effects);
     let receipt = Receipt {
@@ -69,7 +67,7 @@ pub(crate) fn decide_resolution(view: &View<'_>, resolution: &FamilyResolution, 
         not_after: None,
     };
     let payload = cover_payload([ADMISSION_DOMAIN, &resolution.admission()].concat(), cover.as_ref())?;
-    let request = CanonicalRequest(stamp_payload(payload, stamp));
+    let request = CanonicalRequest(payload);
     let tx = ResolvedTransact {
         fingerprint,
         receipt,

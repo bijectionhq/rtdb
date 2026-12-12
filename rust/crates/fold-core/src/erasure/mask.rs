@@ -147,7 +147,6 @@ pub struct LineageErasures {
     /// The ledger masks after binding their source coordinates to the receiving history.
     projected: Option<Arc<BTreeMap<TableRef, ErasedIids>>>,
     boundaries: BTreeMap<TableRef, BTreeMap<Iid, BTreeSet<LedgerBoundary>>>,
-    edep_stamps: BTreeMap<([u8; 16], u64), u64>,
     edep_covers: BTreeMap<([u8; 16], u64, [u8; 32]), rtdb_history::edep::EdepCoverStamp>,
     issuers: BTreeSet<[u8; 16]>,
     /// The erases by unit another database of the chain issued, by issuer and position, each with its units: what the
@@ -339,21 +338,6 @@ impl LineageErasures {
         self.boundaries.get(table)
     }
 
-    /// Retains the stamp of the ledger entry whose mask this admission holds.
-    pub fn record_edep_stamp(&mut self, issuer: [u8; 16], version: u64, stamp: u64) {
-        let value = self.edep_stamps.entry((issuer, version)).or_insert(stamp);
-        *value = (*value).max(stamp);
-    }
-
-    pub fn edep_stamp(&self, issuer: [u8; 16], version: u64) -> Option<u64> {
-        self.edep_stamps.get(&(issuer, version)).copied()
-    }
-
-    /// The coarse owner contribution of the family mask captured at admission.
-    pub fn admitted_edep(&self) -> Option<u64> {
-        self.edep_stamps.values().copied().max()
-    }
-
     /// Keep each authenticated ledger contribution through projection and rewind of the owner history.
     pub fn record_edep_cover(&mut self, issuer: [u8; 16], version: u64, stamp: rtdb_history::edep::EdepCoverStamp) {
         self.edep_covers.insert((issuer, version, stamp.commitment()), stamp);
@@ -536,14 +520,6 @@ impl LineageErasures {
             digest.update(database);
             digest.update(position.to_be_bytes());
         }
-        if !self.edep_stamps.is_empty() {
-            digest.update(b"rtdb.read/edep\0");
-            for ((database, version), stamp) in &self.edep_stamps {
-                digest.update(database);
-                digest.update(version.to_be_bytes());
-                digest.update(stamp.to_be_bytes());
-            }
-        }
         if !self.edep_covers.is_empty() {
             digest.update(b"rtdb.read/edep-cover\0");
             for (database, version, cover) in self.edep_covers.keys() {
@@ -613,9 +589,6 @@ impl LineageErasures {
             self.record_inflight_until(*t_e, *until);
         }
         self.issuers.extend(other.issuers.iter().copied());
-        for (&(issuer, version), &stamp) in &other.edep_stamps {
-            self.record_edep_stamp(issuer, version, stamp);
-        }
         self.edep_covers.extend(other.edep_covers.clone());
         for (table, rows) in &other.boundaries {
             let boundaries = self.boundaries.entry(table.clone()).or_default();
@@ -784,7 +757,7 @@ impl LineageErasures {
                 LedgerTarget::Exact(sources) => 1 + sources.len(),
             }
         }).sum();
-        masked + boundaries + self.closed.len() + self.edep_stamps.len() + self.edep_covers.len() + self.bulk.values().map(|mask| mask.units.len()).sum::<usize>()
+        masked + boundaries + self.closed.len() + self.edep_covers.len() + self.bulk.values().map(|mask| mask.units.len()).sum::<usize>()
     }
 
     /// One table's erases grouped by mark, each the set of iids whose latest erase it is.

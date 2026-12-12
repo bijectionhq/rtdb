@@ -1448,7 +1448,7 @@ fn scoped_evidence(
     share: &rtdb_tx::transact::ResolvedTransact, meta: &rtdb_fold_persisted::history::DbHead, owner: uuid::Uuid,
 ) -> Result<rtdb_writer::erasure::scoped::ScopedEraseEvidence> {
     let mut evidence = rtdb_writer::erasure::scoped::ScopedEraseEvidence {
-        purged_generations: share.purged_generations()?, edep_stamp: share.edep_stamp(), edep_cover: share.edep_cover().cloned(), ..Default::default()
+        purged_generations: share.purged_generations()?, edep_cover: share.edep_cover().cloned(), ..Default::default()
     };
     for effect in share.effects() {
         if let rtdb_tx::transact::Effect::EraseVersions { table, iid, versions, kept_counts, .. } = effect {
@@ -1643,7 +1643,7 @@ pub trait ShardedCore: Send + Sync {
     async fn declare_owners_lost(&mut self, losses: Vec<OwnerLoss>) -> Result<OwnerLossBatch>;
     /// Rewinds the database of shards in place to `version` of home's line (SHARD-v2 R60 §4, [`Sharded::restore_to_version`]); then
     /// publishes the restore marker. Answers the receipt's cut, undone interval, causes and the marker's home LSN.
-    async fn restore_shards_to(&mut self, version: Version) -> Result<RestoredShards>;
+    async fn restore_shards_to(&mut self, version: Version, retry_digest: [u8; 32], edep_cover: Option<rtdb_history::edep::EdepCoverStamp>) -> Result<RestoredShards>;
     /// Makes the split the placement policy proposes, if any ([`Sharded::apply_placement_policy`]).
     async fn apply_placement_policy(&mut self) -> Result<Option<Handoff>>;
     /// Ends the shard runtime for either park (SHARD-v1 §8, SHARD-v2 §2).
@@ -1668,9 +1668,10 @@ async fn lose_owners(core: &mut WriterCore, losses: Vec<OwnerLoss>) -> Result<Ow
 }
 
 /// Rewinds every shard of the database to `version` in place (SHARD-v2 R60 §4), under the restore's `HOLD(lineage)`.
-async fn rewind_shards_to(core: &mut WriterCore, version: Version) -> Result<RestoredShards> {
-    let context = restore_context(core).await?;
-    let mut restored = core.sharded_or_refuse()?.restore_to_version(context, version).await?;
+async fn rewind_shards_to(core: &mut WriterCore, version: Version, retry_digest: [u8; 32], edep_cover: Option<rtdb_history::edep::EdepCoverStamp>) -> Result<RestoredShards> {
+    let mut context = restore_context(core).await?;
+    context.edep_cover = edep_cover;
+    let mut restored = core.sharded_or_refuse()?.restore_to_version(context, version, retry_digest).await?;
     restore::publish_marker(core, &restored).await?;
     core.sharded_or_refuse()?.certify_restore(&mut restored).await?;
     Ok(restored)
@@ -2254,10 +2255,10 @@ impl ShardedCore for WriterCore {
         batch
     }
 
-    async fn restore_shards_to(&mut self, version: Version) -> Result<RestoredShards> {
+    async fn restore_shards_to(&mut self, version: Version, retry_digest: [u8; 32], edep_cover: Option<rtdb_history::edep::EdepCoverStamp>) -> Result<RestoredShards> {
         // §2.10-H.19 G10, U13: a rewind at an issuer takes `HOLD(lineage)` for its whole run, as a restore does.
         let party = self.take_restore_hold_party().await?;
-        let restored = rewind_shards_to(self, version).await;
+        let restored = rewind_shards_to(self, version, retry_digest, edep_cover).await;
         party.release().await;
         restored
     }

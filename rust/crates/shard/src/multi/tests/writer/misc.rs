@@ -19,7 +19,7 @@ async fn r87_rewind_waits_for_homes_granted_work_before_resting() {
             window: rtdb_tx::time_window::TimeWindow::OPEN, global: false }],
         vector_seen: 0, adopt_place: None,
     }).await.unwrap();
-    let mut rewinding = Box::pin(writer.restore_shards_to(Version(u64::MAX)));
+    let mut rewinding = Box::pin(writer.restore_shards_to(Version(u64::MAX), [0; 32], None));
     tokio::time::timeout(Duration::from_secs(5), async {
         tokio::select! {
             result = rewinding.as_mut() => panic!("Rewind answered before Home settled: {result:?}"),

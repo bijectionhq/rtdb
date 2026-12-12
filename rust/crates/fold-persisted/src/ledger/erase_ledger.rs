@@ -108,9 +108,6 @@ pub struct Entry {
     /// Highest exact generation purged per protection digest, for descendants' commit admission.
     #[serde(default, skip_serializing_if = "rtdb_value::unit_digest::PurgedGenerations::is_empty")]
     pub purged_generations: rtdb_value::unit_digest::PurgedGenerations,
-    /// The client stamp recorded with the erase or inherited from the erase this entry resolves.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub edep_stamp: Option<u64>,
     /// The lazy structured dependency in the authenticated mask.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub edep_cover: Option<Vec<u8>>,
@@ -149,9 +146,6 @@ impl Entry {
     ) -> Result<()> {
         let deadline = self.inflight()?.deadline(self.t_e);
         erased.record_boundaries(*issuer.as_bytes(), subjects);
-        if let Some(stamp) = self.edep_stamp {
-            erased.record_edep_stamp(*issuer.as_bytes(), position, stamp);
-        }
         if let Some(cover) = &self.edep_cover {
             erased.record_edep_cover(*issuer.as_bytes(), position, EdepCoverSection::try_decode(cover)?.0);
         }
@@ -651,11 +645,11 @@ pub fn family_mask_digest(issuer: Uuid, units: &[[u8; 32]], subjects: &ErasedSub
 async fn write(
     sealing: &UnitStore, domain: &str, issuer: Uuid, position: u64, t_e: Timestamp, erase_by: Timestamp,
     erased: &[(TableRef, Iid, u64)], versions: &[(TableRef, Iid, EraseMark)], units: &[[u8; 32]],
-    resolves: &[([u8; 16], u64)], scope: &[Uuid], edep_stamp: Option<u64>, inflight: EraseInflight,
+    resolves: &[([u8; 16], u64)], scope: &[Uuid], edep_cover: Option<&EdepCoverStamp>, inflight: EraseInflight,
 ) -> Result<()> {
     write_entry(
         sealing, domain, issuer, position, t_e, erase_by, erased, versions, units, BTreeSet::new(), resolves, scope, &[],
-        inflight, BTreeSet::new(), BTreeSet::new(), Default::default(), edep_stamp, None, BTreeMap::new(),
+        inflight, BTreeSet::new(), BTreeSet::new(), Default::default(), edep_cover, BTreeMap::new(),
     ).await
 }
 
@@ -668,7 +662,6 @@ async fn write_entry(
     kept_totals: BTreeSet<rtdb_index::kept_total::KeptTotalIdentity>,
     confirmed_kept_totals: BTreeSet<rtdb_index::kept_total::KeptTotalIdentity>,
     purged_generations: rtdb_value::unit_digest::PurgedGenerations,
-    edep_stamp: Option<u64>,
     edep_cover: Option<&EdepCoverStamp>,
     scoped_partitions: BTreeMap<u32, DigestSet>,
 ) -> Result<()> {
@@ -705,7 +698,7 @@ async fn write_entry(
     let edep_cover = edep_cover.map(|cover| EdepCoverSection(cover.clone()).encode()).transpose()?;
     ciborium::into_writer(&Entry {
         tables, t_e, erase_by, scope, inflight_micros, units, anchors, resolves, shards,
-        kept_totals, confirmed_kept_totals, purged_generations, edep_stamp, edep_cover, bulk_closure: None, scoped_partitions,
+        kept_totals, confirmed_kept_totals, purged_generations, edep_cover, bulk_closure: None, scoped_partitions,
     }, &mut bytes).map_err(corrupt)?;
     match put_unit(sealing, entry_key(domain, issuer, position)?, Bytes::from(bytes)).await {
         // The entry is create-only: one a racing writer sealed first stands, and every read takes its bound and scope.
@@ -745,7 +738,7 @@ pub struct BulkImport<'a> {
     pub inflight: EraseInflight,
     pub digests: &'a [[u8; 32]],
     pub excluded: &'a [[u8; 32]],
-    pub edep_stamp: Option<u64>,
+    pub edep_cover: Option<&'a EdepCoverStamp>,
 }
 
 /// Passive: the single writer of one database's erase ledger (pass D §2 `EraseLedger`): its entries, their keys'
@@ -778,7 +771,7 @@ impl EraseLedger {
     /// Writes `owed` through `sealing`, a writer under a publication keyring of the database's fork family; a retry
     /// rewrites the same entry, and one a racing writer sealed first stands.
     pub async fn write(&self, sealing: &UnitStore, owed: OwedEntry<'_>) -> Result<()> {
-        self.write_with_kept_totals(sealing, owed, BTreeSet::new(), Default::default(), None, None).await
+        self.write_with_kept_totals(sealing, owed, BTreeSet::new(), Default::default(), None).await
     }
 
     /// Seals the applied carry confirmations in the same entry as the erase.
@@ -786,13 +779,12 @@ impl EraseLedger {
         &self, sealing: &UnitStore, owed: OwedEntry<'_>,
         kept_totals: BTreeSet<rtdb_index::kept_total::KeptTotalIdentity>,
         purged_generations: rtdb_value::unit_digest::PurgedGenerations,
-        edep_stamp: Option<u64>,
-        edep_cover: Option<&EdepCoverStamp>,
+            edep_cover: Option<&EdepCoverStamp>,
     ) -> Result<()> {
         retirement::require_entry(&self.store, &self.domain, self.database, owed.position).await?;
         write_entry(
             sealing, &self.domain, self.database, owed.position, owed.t_e, owed.erase_by, owed.erased, owed.versions, owed.units, owed.anchors,
-            owed.resolves, &owed.scope, &owed.shards, owed.inflight, kept_totals, BTreeSet::new(), purged_generations, edep_stamp, edep_cover, BTreeMap::new(),
+            owed.resolves, &owed.scope, &owed.shards, owed.inflight, kept_totals, BTreeSet::new(), purged_generations, edep_cover, BTreeMap::new(),
         ).await
     }
 
@@ -801,7 +793,7 @@ impl EraseLedger {
         &self, sealing: &UnitStore, owed: OwedEntry<'_>,
         confirmed_kept_totals: BTreeSet<rtdb_index::kept_total::KeptTotalIdentity>,
         purged_generations: rtdb_value::unit_digest::PurgedGenerations,
-        edep_stamp: Option<u64>, edep_cover: Option<&EdepCoverStamp>, publishers: BTreeSet<u32>,
+        edep_cover: Option<&EdepCoverStamp>, publishers: BTreeSet<u32>,
     ) -> Result<()> {
         retirement::require_entry(&self.store, &self.domain, self.database, owed.position).await?;
         let digests: Vec<_> = owed.units.iter().copied().collect::<BTreeSet<_>>().into_iter().collect();
@@ -814,7 +806,7 @@ impl EraseLedger {
         write_entry(
             sealing, &self.domain, self.database, owed.position, owed.t_e, owed.erase_by, owed.erased, owed.versions, owed.units, owed.anchors,
             owed.resolves, &owed.scope, &owed.shards, owed.inflight, BTreeSet::new(), confirmed_kept_totals, purged_generations,
-            edep_stamp, edep_cover, partitions,
+            edep_cover, partitions,
         ).await
     }
 
@@ -870,6 +862,7 @@ impl EraseLedger {
         let set = pages.write(sealing, bulk.digests).await?;
         let excluded = if bulk.excluded.is_empty() { None } else { Some(pages.write(sealing, bulk.excluded).await?) };
         let closure = BulkClosure { id: bulk.id, set, excluded };
+        let edep_cover = bulk.edep_cover.map(|cover| EdepCoverSection(cover.clone()).encode()).transpose()?;
         let entry = Entry {
             tables: Vec::new(), t_e: bulk.t_e, erase_by: bulk.erase_by,
             scope: bulk.scope.into_iter().map(Uuid::into_bytes).collect(),
@@ -877,7 +870,7 @@ impl EraseLedger {
             units: Vec::new(), anchors: BTreeSet::new(), resolves: Vec::new(),
             shards: bulk.shards.into_iter().map(Uuid::into_bytes).collect(),
             kept_totals: BTreeSet::new(), confirmed_kept_totals: BTreeSet::new(), purged_generations: Default::default(),
-            edep_stamp: bulk.edep_stamp, edep_cover: None, bulk_closure: Some(closure.clone()), scoped_partitions: BTreeMap::new(),
+            edep_cover: edep_cover.clone(), bulk_closure: Some(closure.clone()), scoped_partitions: BTreeMap::new(),
         };
         let mut bytes = Vec::new();
         ciborium::into_writer(&entry, &mut bytes).map_err(corrupt)?;
@@ -886,7 +879,7 @@ impl EraseLedger {
             Ok(()) => Ok(closure),
             Err(rtdb_blob::error::Error::ConflictingObject(_)) => {
                 let prior = written_entry(sealing, &self.domain, self.database, bulk.position).await?;
-                if prior.is_some_and(|prior| prior.bulk_closure.as_ref() == Some(&closure) && prior.edep_stamp == bulk.edep_stamp) {
+                if prior.is_some_and(|prior| prior.bulk_closure.as_ref() == Some(&closure) && prior.edep_cover == edep_cover) {
                     Ok(closure)
                 } else {
                     Err(corrupt("A different erase already occupies the bulk closure position"))
@@ -1236,6 +1229,11 @@ pub async fn chain_erasures(store: &UnitStore, domain: &str, chain: &[Uuid], mar
 
 #[cfg(test)]
 mod tests {
+    fn cover(version: u64) -> EdepCoverStamp {
+        use rtdb_history::edep::{EdepEntry, SurvivorPrefix};
+        EdepCoverStamp::from_client(0, &[EdepEntry { prefix: SurvivorPrefix::ROOT, version }], None).unwrap()
+    }
+
     #[test]
     fn a_family_mask_digest_binds_each_exact_generation_and_subject_coordinate() {
         let issuer = Uuid::from_bytes([1; 16]);
@@ -1283,7 +1281,7 @@ mod tests {
             shards: Vec::new(),
             kept_totals: BTreeSet::new(),
             confirmed_kept_totals: BTreeSet::new(), purged_generations: Default::default(),
-            edep_stamp: None, edep_cover: None, bulk_closure: None, scoped_partitions: BTreeMap::new(),
+            edep_cover: None, bulk_closure: None, scoped_partitions: BTreeMap::new(),
         };
         let mut bytes = Vec::new();
         ciborium::into_writer(&entry, &mut bytes).unwrap();
@@ -1357,7 +1355,7 @@ mod tests {
         let closure = ledger.write_bulk(sealing.as_ref(), BulkImport {
             position, id: [4; 32], t_e: Timestamp(60), erase_by: Timestamp(95),
             scope: path.to_vec(), shards: Vec::new(), inflight: EraseInflight::DEFAULT,
-            digests: &digests, excluded: &held, edep_stamp: Some(12),
+            digests: &digests, excluded: &held, edep_cover: Some(&cover(12)),
         }).await.unwrap();
         let before = read.refresh(&path, limit, AncestorMarks::Fresh).await.unwrap();
         assert!(!before.closes(&held[0]));
@@ -1368,7 +1366,7 @@ mod tests {
         assert!(!after.closes(&[255; 32]));
         assert!(!after.closes_on_member(&held[0]));
         assert!(after.inherited_unit_masks_advanced_since(&before));
-        assert_eq!(after.admitted_edep(), Some(12));
+        assert_eq!(EdepCoverStamp::join_all(after.admitted_edep_covers()).unwrap(), Some(cover(12)));
         assert_eq!(ledger.bulk_resolution_page(position, 0).await.unwrap().unwrap().len(), 4095);
         assert_eq!(ledger.bulk_resolution_page(position, 1).await.unwrap(), Some(vec![digests[4097]]));
         assert_eq!(ledger.bulk_resolution_page(position, 2).await.unwrap(), None);
@@ -1396,7 +1394,7 @@ mod tests {
         let closure = ledger.write_bulk(sealing.as_ref(), BulkImport {
             position, id: [4; 32], t_e: Timestamp(60), erase_by: Timestamp(95),
             scope: vec![issuer], shards: Vec::new(), inflight: EraseInflight::DEFAULT,
-            digests: &digests, excluded: &held, edep_stamp: None,
+            digests: &digests, excluded: &held, edep_cover: None,
         }).await.unwrap();
         keys.publish().await.unwrap();
         let candidate = BTreeSet::from([held[0]]);
@@ -1467,11 +1465,11 @@ mod tests {
             position: 9, t_e: Timestamp(60), erase_by: Timestamp(95), erased: &[], versions: &[],
             units: &[[9; 32]], anchors: Default::default(), resolves: &[], scope: vec![issuer], shards: vec![participant, unrelated],
             inflight: EraseInflight::DEFAULT,
-        }, BTreeSet::from([confirmation.clone()]), Default::default(), Some(12), None, BTreeSet::from([1, 2])).await.unwrap();
+        }, BTreeSet::from([confirmation.clone()]), Default::default(), Some(&cover(12)), BTreeSet::from([1, 2])).await.unwrap();
         ledger.publish_and_mark(9).await.unwrap();
         let standing = entry(units.as_ref(), "test", issuer, 9).await.unwrap();
         assert!(standing.kept_totals.is_empty());
-        assert_eq!(standing.edep_stamp, Some(12));
+        assert_eq!(standing.edep_cover, Some(EdepCoverSection(cover(12)).encode().unwrap()));
         assert_eq!(standing.ordinary_purge_units(), Some([[9; 32]].as_slice()));
         assert_eq!(standing.receipt_kept_totals().cloned().collect::<Vec<_>>(), vec![confirmation]);
     }
@@ -1501,7 +1499,7 @@ mod tests {
             position: 9, t_e: Timestamp(60), erase_by: Timestamp(95), erased: &[], versions: &[],
             units: &[[3; 32], [4; 32]], anchors: BTreeSet::from([key]), resolves: &[], scope: vec![issuer],
             shards: Vec::new(), inflight: EraseInflight::DEFAULT,
-        }, BTreeSet::new(), Default::default(), None, None, BTreeSet::from([1, 2])).await.unwrap();
+        }, BTreeSet::new(), Default::default(), None, BTreeSet::from([1, 2])).await.unwrap();
         let captured = |through| LedgerMark(vec![(*issuer.as_bytes(), Some(through))]);
         let open = |owner: PlaceOwner, anchor, at| {
             assert_eq!((owner.shard, owner.epoch, anchor, at), (ShardId(1), Some(1), key, 8));
@@ -1806,9 +1804,9 @@ mod tests {
         let limit = 1024 * SUBJECT_BYTES;
         let before = member.refresh(&[fork, root], limit, AncestorMarks::Fresh).await.unwrap();
         let held = member.read_mark().unwrap();
-        assert_eq!(before.admitted_edep(), None);
+        assert_eq!(EdepCoverStamp::join_all(before.admitted_edep_covers()).unwrap(), None);
         for (position, digest, stamp) in [(6, committed, 800), (9, prepared, 901)] {
-            write(store.as_ref(), "test", root, position, Timestamp(10), Timestamp(90), &[], &[], &[digest], &[], &[root, fork], Some(stamp), EraseInflight::default())
+            write(store.as_ref(), "test", root, position, Timestamp(10), Timestamp(90), &[], &[], &[digest], &[], &[root, fork], Some(&cover(stamp)), EraseInflight::default())
                 .await.unwrap();
         }
         marks.advance(root, MaskingMark { erase: Some(6) }).await.unwrap();
@@ -1817,13 +1815,13 @@ mod tests {
             member.remasked(&held, &before, limit).await.unwrap().unwrap()] {
             assert!(masks.closes(&committed));
             assert!(!masks.closes(&prepared));
-            assert_eq!(masks.admitted_edep(), Some(800));
-            assert_eq!(masks.edep_stamp(*root.as_bytes(), 6), Some(800));
+            assert_eq!(EdepCoverStamp::join_all(masks.admitted_edep_covers()).unwrap(), Some(cover(800)));
+            assert_eq!(masks.edep_cover(*root.as_bytes(), 6).unwrap(), Some(cover(800)));
         }
         marks.advance(root, MaskingMark { erase: Some(9) }).await.unwrap();
         let current = member.refresh(&[fork, root], limit, AncestorMarks::Fresh).await.unwrap();
         assert!(current.closes(&prepared));
-        assert_eq!(current.admitted_edep(), Some(901));
+        assert_eq!(EdepCoverStamp::join_all(current.admitted_edep_covers()).unwrap(), Some(cover(901)));
         marks.advance(root, MaskingMark { erase: Some(10) }).await.unwrap();
         assert!(member.refresh(&[fork, root], limit, AncestorMarks::Fresh).await.is_err());
     }

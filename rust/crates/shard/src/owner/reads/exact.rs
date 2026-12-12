@@ -131,6 +131,13 @@ async fn fold_global(state: &mut TransactState, buffers: &Arc<BufferPool>, globa
                 let inventory = rtdb_fold_persisted::catalog::roots::host_inventory();
                 state.fold_control(|owner| owner.admit_schemas(admission, &inventory))?;
             }
+            <rtdb_fold_persisted::history::edep_cover::EdepHeadRestore as Schema>::NAME
+                if global.version > state.cut().basis.version() =>
+            {
+                if let Some((_, cover)) = rtdb_fold_persisted::history::edep_cover::EdepHeadRestore::read(&global.sections)? {
+                    state.fold_control(|head| head.with_stamped_restore_head(global.version, &cover, false))?;
+                }
+            }
             <rtdb_history::lineage::Restored as Schema>::NAME => {
                 let rtdb_history::lineage::Restored { cap, position, at, root, kept, scope_change, previous_marker } = section.decode()?;
                 let snapshot: rtdb_fold_persisted::sections::CensusSnapshot = global.sections

@@ -349,7 +349,7 @@ fn decode_status_refusal_rejects_missing_or_unspecified_refusals() {
         recorded_cut: None,
         effect: Effect::Unspecified.into(),
         work: Vec::new(),
-        edep_max: None,
+        edep_cover: None,
         registry_owners: Vec::new(),
     };
     let bad_effect = Status::with_details_and_metadata(
@@ -366,7 +366,7 @@ fn decode_status_refusal_rejects_missing_or_unspecified_refusals() {
         recorded_cut: None,
         effect: Effect::NotApplied.into(),
         work: Vec::new(),
-        edep_max: None,
+        edep_cover: None,
         registry_owners: Vec::new(),
     };
     let no_reason = Status::with_details_and_metadata(
@@ -767,21 +767,28 @@ fn adapter_server_production_code_constructs_status_and_refusal_only_through_pro
 
 #[test]
 fn read_status_preserves_and_joins_refusal_evidence() {
+    use rtdb_adapter_api::evidence::edep;
+    use rtdb_history::edep::{EdepCoverStamp, EdepEntry, SurvivorPrefix};
+
+    let stamp = |bits, version| EdepCoverStamp::from_client(
+        0, &[EdepEntry { prefix: SurvivorPrefix::new(bits, 1).unwrap(), version }], None,
+    ).unwrap();
+    let first = stamp(0, 41);
+    let second = stamp(0x8000_0000, 7);
+    let joined = first.join(&second).unwrap();
     let status = status_from_refusal(Refusal::new(Reason::Withheld(Empty {}), RefusalEffect::NotApplied), "withheld");
     let refused = |status| decode_status_refusal(&status).unwrap();
-    assert_eq!(refused(read_status(status.clone(), &ReadReport::default())).edep_max, Some(0));
+    assert_eq!(refused(read_status(status.clone(), &ReadReport::default())).edep_cover, None);
     let remote = ReadReport::default();
-    remote.observe_registry_owner(2, 41);
+    remote.observe_registry_cover(2, Some(&first)).unwrap();
     let peer = read_status(status, &remote);
     let local = ReadReport::default();
-    local.observe_registry_owner(2, 7);
-    local.observe_registry_owner(3, 0);
-    let reply = refused(read_status(peer.clone(), &local));
-    assert_eq!(reply.edep_max, Some(41));
+    local.observe_registry_cover(2, Some(&second)).unwrap();
+    local.observe_registry_cover(3, None).unwrap();
+    let reply = refused(read_status(peer, &local));
+    assert_eq!(reply.edep_cover, Some(edep::encode(&joined)));
     assert_eq!(reply.registry_owners, [
-        crate::protocol::proto::refusal::RegistryOwnerEvidence { owner: 2, edep: 41 },
-        crate::protocol::proto::refusal::RegistryOwnerEvidence { owner: 3, edep: 0 },
+        crate::protocol::proto::refusal::RegistryOwnerEvidence { owner: 2, edep_cover: Some(edep::encode(&joined)) },
+        crate::protocol::proto::refusal::RegistryOwnerEvidence { owner: 3, edep_cover: None },
     ]);
-    local.observe_edep(90);
-    assert_eq!(refused(read_status(peer, &local)).edep_max, Some(90));
 }

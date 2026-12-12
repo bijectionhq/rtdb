@@ -174,7 +174,7 @@ enum Placed<C = WriteCall> {
 }
 
 fn pre(error: Anomaly) -> Status {
-    status_from_anomaly(error, RefusalEffect::NotApplied)
+    crate::protocol::status::status_from_anomaly(error, RefusalEffect::NotApplied)
 }
 
 /// Charges a request's bytes, `expansion` times over, to the call's memory scope for as long as the reservation lives.
@@ -480,9 +480,7 @@ impl DataService {
                 let mut request = relayed(&metadata, body);
                 request.metadata_mut().insert(GATEWAY_ANSWER_DEADLINE_HEADER, tonic::metadata::MetadataValue::from_static("forward"));
                 let mut reply = relayed_reply(run(&admitted, client.place_census(request), RefusalEffect::NotApplied).await)?;
-                let edep_max = reply.get_ref().edep_max
-                    .ok_or_else(|| internal_status("Missing census erasure dependency", RefusalEffect::NotApplied))?;
-                report.observe_edep(edep_max);
+                observe_wire_cover(report, reply.get_ref().edep_cover.as_ref())?;
                 let wire = reply.metadata().get(GATEWAY_ANSWER_DEADLINE_HEADER).ok_or_else(relay_read_deadline)?;
                 let serving_deadline = wire.to_str().ok().and_then(|value| value.parse().ok())
                     .and_then(|until| DeliveryCutoff::from_wire_nanos(until, Arc::clone(&self.0.monotonic), Arc::clone(&self.0.wall)))
@@ -503,7 +501,7 @@ impl DataService {
             Some(place_census_request::Start::At(at)) => Start::At(at),
             Some(place_census_request::Start::Continuation(token)) => Start::Resume(token.to_vec()),
         };
-        let (ObservedPage { page, edep_max }, delivery) = run(&admitted, call.place_census(table, start, limit, body.pin_id, report), RefusalEffect::NotApplied)
+        let (ObservedPage { page, edep_cover }, delivery) = run(&admitted, call.place_census(table, start, limit, body.pin_id, report), RefusalEffect::NotApplied)
             .await?.map_err(refused)?;
         let grant = read_grant(&admitted, delivery.as_ref()).await?;
         self.check_read(&admitted, call.database())?;
@@ -518,7 +516,7 @@ impl DataService {
             cut: Some(proto::Cut { database_id: to_wire(database), position: page.cut.basis.position(), time_micros: Some(page.cut.system_time.0) }),
             places: page.places.into_iter().map(Into::into).collect(), next,
             range_witness,
-            edep_max: Some(edep_max),
+            edep_cover: edep_cover.as_ref().map(rtdb_adapter_api::evidence::edep::encode),
         });
         let cutoff = if admitted.routed_delivery() {
             let cutoff = routed_answer_cutoff(grant.transport().transport_deadline(), true,
@@ -998,15 +996,18 @@ impl DataService {
         let routed = admitted.routed_delivery();
         let replies: Replies<proto::ReadReply> = Box::pin(async_stream::try_stream! {
             while let Some(reply) = next(&admitted, &mut replies, RefusalEffect::NotApplied).await? {
-                let edep_max = match &reply.outcome {
-                    Some(proto::read_reply::Outcome::Page(page)) => page.edep_max,
-                    Some(proto::read_reply::Outcome::Refusal(refusal)) => refusal.edep_max,
-                    None => None,
-                }.ok_or_else(|| internal_status("Missing read erasure dependency", RefusalEffect::NotApplied))?;
-                report.observe_edep(edep_max);
+                let cover = match &reply.outcome {
+                    Some(proto::read_reply::Outcome::Page(page)) => page.edep_cover.as_ref(),
+                    Some(proto::read_reply::Outcome::Refusal(refusal)) => refusal.edep_cover.as_ref(),
+                    None => Err(internal_status("Missing read reply outcome", RefusalEffect::NotApplied))?,
+                };
+                observe_wire_cover(&report, cover)?;
                 if let Some(proto::read_reply::Outcome::Refusal(refusal)) = &reply.outcome {
                     for owner in &refusal.registry_owners {
-                        report.observe_registry_owner(owner.owner, owner.edep);
+                        let cover = rtdb_adapter_api::evidence::edep::admit(owner.edep_cover.as_ref(), None)
+                            .map_err(|error| crate::protocol::status::status_from_anomaly(error, RefusalEffect::NotApplied))?;
+                        report.observe_registry_cover(owner.owner, cover.as_ref())
+                            .map_err(|error| crate::protocol::status::status_from_anomaly(error, RefusalEffect::NotApplied))?;
                     }
                 }
                 if matches!(&reply.outcome, Some(proto::read_reply::Outcome::Page(_))) && !fenced {
@@ -1964,4 +1965,10 @@ mod tests {
         assert!(!erases_only(&alternative(vec![delete])), "an alternative that writes never wakes it");
         assert!(!erases_only(&alternative(Vec::new())), "a submit with no mutation erases nothing");
     }
+}
+
+fn observe_wire_cover(report: &ReadReport, cover: Option<&proto::EdepStamp>) -> Result<(), Status> {
+    let normalize = |error| crate::protocol::status::status_from_anomaly(error, RefusalEffect::NotApplied);
+    let admitted = rtdb_adapter_api::evidence::edep::admit(cover, None).map_err(normalize)?;
+    report.observe_cover(admitted.as_ref()).map_err(normalize)
 }

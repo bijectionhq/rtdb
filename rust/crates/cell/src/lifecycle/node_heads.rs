@@ -135,9 +135,9 @@ impl HeadAuthority for NodeHeads {
                     self.heads.end_parked(db, version, &decision).await
                 }
             }
-            SealOp::Restore { expected_version, target_position, next_standing, retry_digest, kept } => {
+            SealOp::Restore { expected_version, target_position, next_standing, retry_digest, kept, edep_cover } => {
                 let version = self.parked_version(db, expected_version).await?;
-                let restored = self.seats.restore(db, version, target_position, retry_digest, kept).await?;
+                let restored = self.seats.restore(db, version, target_position, retry_digest, kept, edep_cover).await?;
                 self.with_standing(db, restored, &next_standing).await
             }
             SealOp::Adopt { from_pool, next_standing } => {
@@ -192,8 +192,8 @@ impl HeadAuthority for NodeHeads {
         self.seats.declare_owner_lost(db, shard, successor, evidence).await
     }
 
-    async fn restore_shards(&self, db: Db, version: Version) -> Result<Option<(u64, rtdb_shard::RestoredShards)>> {
-        self.seats.restore_shards(db, version).await
+    async fn restore_shards(&self, db: Db, version: Version, retry_digest: [u8; 32], edep_cover: Option<rtdb_history::edep::EdepCoverStamp>) -> Result<Option<(u64, rtdb_shard::RestoredShards)>> {
+        self.seats.restore_shards(db, version, retry_digest, edep_cover).await
     }
 
     async fn restore_points(&self, db: Db) -> Result<RestorePoints> {

@@ -104,7 +104,7 @@ async fn fork_restore_and_declared_loss_of_a_database_of_shards_are_refused() {
     assert!(kept.kept.is_none(), "a restore that undoes nothing keeps no fork");
     // SHARD-v2 R60 §2 H1–H5: a declared loss of home composes D′ on a reader of the lost database; this writer is the database's live
     // home, whose runtime runs, so it is refused before any read (D′ itself: `shard_home_loss.rs`).
-    let awake = writer.fork_lost(&log, &durable, CHILD, defined).await.unwrap_err();
+    let awake = writer.fork_lost(&log, &durable, CHILD, defined, None).await.unwrap_err();
     assert_eq!(awake.code, rtdb_writer::errors::RESTORE_AWAKE, "{awake:?}");
     // G1, lifted (R60 S1): a retained root flushes every owner and publishes home's root of roots through the shard runtime, the
     // one appender, never on the database's own writer.
@@ -229,7 +229,7 @@ async fn a_rewind_of_shards_to_a_version_names_it_and_the_marker_home_lsn() {
     }
     let version = kept.unwrap();
 
-    let restored = writer.restore_shards_to(version).await.expect("a rewind of a database of shards runs in place");
+    let restored = writer.restore_shards_to(version, [0; 32], None).await.expect("a rewind of a database of shards runs in place");
     let (cut, time) = restored.cut.expect("the receipt names the version asked");
     assert_eq!(cut, version);
     assert_eq!(time, Timestamp(300), "the cut reads at its own batch's time");
@@ -243,10 +243,24 @@ async fn a_rewind_of_shards_to_a_version_names_it_and_the_marker_home_lsn() {
     assert_eq!(published.marker_position(), marker, "the published opening binds the receipt's home LSN");
     assert_eq!(published.marker_version(), through, "and the undone interval's end is the record's own version");
 
-    assert_eq!(writer.restore_shards_to(version).await.unwrap(), restored, "a repeat answers the rewind it made");
+    assert_eq!(writer.restore_shards_to(version, [0; 32], None).await.unwrap(), restored, "a repeat answers the rewind it made");
     let head = writer.applied_head().await.unwrap().meta.last_restore_marker().unwrap();
-    let unchanged = writer.restore_shards_to(head).await.unwrap();
+    let unchanged = writer.restore_shards_to(head, [0; 32], None).await.unwrap();
     assert!(unchanged.marker.is_none() && unchanged.cut.is_none(), "a rewind to the line's head undoes nothing");
+
+    use rtdb_history::edep::{EdepCoverStamp, EdepEntry, SurvivorPrefix};
+    let cover = EdepCoverStamp::from_client(0, &[EdepEntry { prefix: SurvivorPrefix::ROOT, version: 101 }], None).unwrap();
+    let stamped = writer.restore_shards_to(head, [3; 32], Some(cover.clone())).await.unwrap();
+    let at = stamped.stamped_head.expect("the stamped restore appended its Beacon");
+    assert!(stamped.marker.is_none() && stamped.cut.is_none());
+    assert_eq!(last_marker(&cell).await, Some(marker.0));
+    let state = writer.applied_head().await.unwrap();
+    assert_eq!(state.meta.index().edep_cover_at(head), None);
+    assert_eq!(state.meta.index().edep_cover_at(state.cut().basis.version()), Some(&cover));
+
+    let retried = writer.restore_shards_to(head, [3; 32], Some(cover)).await.unwrap();
+    assert_eq!(retried.stamped_head, Some(at));
+
 }
 
 /// SHARD-v2 R60 §2 L1–L6, S4, S7, round 54 (UNRUN; fixture guessed: replacing the keepers leaves the shard database's segment

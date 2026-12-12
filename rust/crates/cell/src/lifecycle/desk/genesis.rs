@@ -100,6 +100,7 @@ impl LifecycleDesk {
                 }
                 self.records.require_open_route_pool(&self.cell, pool).await?;
                 let outcome = self.dispatch(pool, LifecycleAct::Create {
+                    edep_cover: None,
                     name: name.clone(),
                     db: *database_id,
                     window: self.policy.resolve(None)?,

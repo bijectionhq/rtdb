@@ -29,9 +29,10 @@ impl LifecycleDesk {
 
         // Check HistoryPolicy at admission before writing a receipt or dispatching an act (T6).
         let act = match &request {
-            LifecycleRequest::Create { name, history_window, planned, class, census, .. } => {
+            LifecycleRequest::Create { name, history_window, planned, class, census, edep_cover, .. } => {
                 let window = self.policy.resolve(*history_window)?;
                 LifecycleAct::Create {
+                    edep_cover: edep_cover.clone(),
                     name: name.clone(),
                     db: *planned,
                     window,
@@ -40,12 +41,13 @@ impl LifecycleDesk {
                     claim: IdClaim::First,
                 }
             }
-            LifecycleRequest::Fork { parent_db, cut_position, filter, child, history_window, planned, .. } => {
+            LifecycleRequest::Fork { parent_db, cut_position, filter, child, history_window, planned, edep_cover, .. } => {
                 if let Some(filter) = filter {
                     rtdb_history::fork_filter::admit_fork_filter(filter)?;
                 }
                 let window = self.policy.resolve(*history_window)?;
                 LifecycleAct::Fork {
+                    edep_cover: edep_cover.clone(),
                     child: child.clone(),
                     db: *planned,
                     parent: *parent_db,
@@ -55,7 +57,7 @@ impl LifecycleDesk {
                 }
             }
             LifecycleRequest::PrepareFork {
-                parent_db, child, cut, evidence, filter, feed_key, history_window, expires_at, ..
+                parent_db, child, cut, evidence, filter, feed_key, history_window, expires_at, edep_cover, ..
             } => {
                 if parent_db == child {
                     return Err(Anomaly::from_code(crate::errors::FORK, "A fork requires a distinct child database"));
@@ -73,6 +75,7 @@ impl LifecycleDesk {
                     return Err(Anomaly::from_code(crate::errors::FORK_DISCARD_SELECTED, "Discard owns the reserved fork"));
                 }
                 LifecycleAct::PrepareFork {
+                    edep_cover: edep_cover.clone(),
                     parent: *parent_db,
                     child: *child,
                     cut: *cut,
@@ -110,9 +113,10 @@ impl LifecycleDesk {
             LifecycleRequest::Drop { name, db, record, scope, .. } => {
                 LifecycleAct::Drop { name: name.clone(), db: *db, record: record.clone(), scope: *scope }
             }
-            LifecycleRequest::Restore { name, db, target_position, keep_as, history_window, .. } => {
+            LifecycleRequest::Restore { name, db, target_position, keep_as, history_window, edep_cover, .. } => {
                 let window = self.policy.resolve(*history_window)?;
                 LifecycleAct::Restore {
+                    edep_cover: edep_cover.clone(),
                     name: name.clone(),
                     db: *db,
                     target_position: *target_position,
@@ -146,10 +150,11 @@ impl LifecycleDesk {
                 }
                 LifecycleAct::SealTerminal { name: name.clone(), db: *db, evidence: evidence.clone() }
             }
-            LifecycleRequest::DeclareLost { name, db, successor, history_window, evidence, .. } => {
+            LifecycleRequest::DeclareLost { name, db, successor, history_window, evidence, edep_cover, .. } => {
                 check_loss_evidence(evidence)?;
                 let window = self.policy.resolve(*history_window)?;
                 LifecycleAct::DeclareLost {
+                    edep_cover: edep_cover.clone(),
                     name: name.clone(),
                     db: *db,
                     successor: successor.clone(),

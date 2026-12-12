@@ -483,7 +483,7 @@ impl WriterHandle {
         &self, epoch: u64, principal: [u8; 32], submit: rtdb_typed::submit::Submit, seal: rtdb_typed::submit::SubmitSeal,
         grant: Option<rtdb_typed::submit::SubmitGrant>, visibility: rtdb_value::labels::DecisionVisibility,
         turn: rtdb_typed::reservation::Turn, work: Option<rtdb_typed::submit::SubmitWork>, speculation: SpeculativeSubmit,
-        fences: rtdb_tx::transact::FencePremises, tenancy_claims: Vec<rtdb_typed::tenancy::TenancyClaim>, edep_stamp: Option<u64>,
+        fences: rtdb_tx::transact::FencePremises, tenancy_claims: Vec<rtdb_typed::tenancy::TenancyClaim>, edep_cover: Option<rtdb_history::edep::EdepCoverStamp>,
         descendant_reader: Option<Arc<dyn super::erasure::DescendantBindingReader>>,
     ) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
         use super::erasure::{ProbeProgress, ProbeRound};
@@ -495,7 +495,7 @@ impl WriterHandle {
             .with_span(speculation.span)
             .with_fence_premises(fences)?
             .with_tenancy_claims(tenancy_claims)?
-            .with_edep_stamp(edep_stamp)?
+            .with_edep_cover(edep_cover)?
             .open_adapter_witnesses(database, self.tokens.as_ref(), holds).await;
         let mut speculation = speculation;
         let binding_end = binding_caller_end(request.adapter_submit().and_then(|(_, submit)| submit.within), grant);
@@ -1962,7 +1962,11 @@ impl Writes<'_> {
     pub(super) async fn append_genesis(
         &mut self, writer_epoch: AppendAuthority, genesis: rtdb_tx::log_entry::GenesisAppend,
     ) -> Result<()> {
-        let inherited = self.database.state().transactions.head().meta.inherited_birth_admission()?;
+        let inherited = if matches!(genesis, rtdb_tx::log_entry::GenesisAppend::Forked { .. }) {
+            self.database.state().transactions.head().meta.inherited_birth_admission()?
+        } else {
+            None
+        };
         let mut write = self.reserve_control(writer_epoch, Record::Beacon)?;
         if let Some(admission) = inherited {
             write.entry.sections = rtdb_history::Entry::single(&admission)?;
@@ -2581,14 +2585,14 @@ mod waiting_tests {
             attempt: Some(Ticket::new(basis.database_id(), issued.ticket.sequence() + 9, issued.lapse)), standing: Default::default(),
         };
         let refused = writer.publish_publication_ordered(
-            admission, &id, staged.manifest, None, None, DecisionVisibility::unrestricted(), unknown, None, None, Default::default(),
+            admission, &id, staged.manifest, None, None, DecisionVisibility::unrestricted(), unknown, None, Default::default(),
         ).await.unwrap_err();
         assert_eq!(refused.code, rtdb_tx::errors::RESERVATION_INVALID, "the book holds no live turn for the ticket");
         assert_eq!(writer.head().meta.staging_root().charged_bytes(), held, "a refused publication settles nothing");
 
         let own = Turn { attempt: Some(issued.ticket.clone()), standing: Default::default() };
         let receipt = writer.publish_publication_ordered(
-            admission, &id, staged.manifest, None, None, DecisionVisibility::unrestricted(), own, None, None, Default::default(),
+            admission, &id, staged.manifest, None, None, DecisionVisibility::unrestricted(), own, None, Default::default(),
         ).await.unwrap();
         assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })), "{receipt:?}");
         assert_eq!(writer.head().meta.staging_root().charged_bytes(), 0);

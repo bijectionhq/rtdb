@@ -1,46 +1,46 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/fold-persisted/src/history/edep.rs"],
+      "paths": ["rust/crates/fold-persisted/src/history/edep_cover.rs"],
       "require": {
-        "R103 only a strictly greater stamp raises the owner register": "if self\\.0\\.last\\(\\)\\.is_none_or\\(\\|\\(_, previous\\)\\| stamp\\.0 > \\*previous\\) \\{\\s*Arc::make_mut\\(&mut self\\.0\\)\\.push\\(\\(version, stamp\\.0\\)\\);",
-        "R103 a read uses the retained prefix at its cut": "let through = self\\.0\\.partition_point\\(\\|\\(at, _\\)\\| \\*at <= version\\);\\s*self\\.0\\[\\.\\.through\\]\\.last\\(\\)"
+        "R103 only a strictly greater stamp raises the owner register": "let\\s*joined\\s*=\\s*held\\.map_or_else\\(\\|\\|\\s*Ok\\(stamp\\.clone\\(\\)\\),\\s*\\|held\\|\\s*held\\.join\\(stamp\\)\\)\\?;\\s+\\s*\\s*\\s*\\s*\\s*\\s*\\s*\\s*if\\s*held\\.is_some_and\\(\\|held\\|\\s*!held\\.strictly_covered_by\\(\\&joined\\)\\)\\s*\\{\\s+\\s*\\s*\\s*\\s*\\s*\\s*\\s*\\s*\\s*\\s*\\s*\\s*return\\s*Ok\\(false\\);",
+        "R103 a read uses the retained prefix at its cut": "let\\s*through\\s*=\\s*self\\.0\\.partition_point\\(\\|\\(at,\\s*_\\)\\|\\s*\\*at\\s*<=\\s*cut\\);\\s+\\s*\\s*\\s*\\s*\\s*\\s*\\s*\\s*self\\.0\\[\\.\\.through\\]\\.last\\(\\)"
       }
     },
     {
       "paths": ["rust/crates/fold-persisted/src/history/restore.rs"],
       "require": {
-        "R103 restore rewinds the owner register to the data cap": "index\\.edep\\.rewind\\(rtdb_value::coord::Version\\(position\\)\\);"
+        "R103 restore rewinds the owner register to the data cap": "index\\.edep_cover\\.rewind\\(rtdb_value::coord::Version\\(position\\)\\);"
       }
     },
     {
       "paths": ["rust/crates/tx/src/transact/entry.rs"],
       "require": {
-        "R103 replay requires the section to equal the ordered stamp": "if self\\.metadata\\.edep_stamp != expected \\|\\|"
+        "R103 replay requires the section to equal the ordered stamp": "if\\s*self\\.edep_cover\\(\\)\\s*!=\\s*expected\\s*\\{"
       }
     },
     {
       "paths": ["rust/crates/fold-persisted/src/ledger/erase_ledger.rs"],
       "require": {
-        "R103 only an admitted ledger entry contributes its stamp": "erased\\.record_boundaries\\(\\*issuer\\.as_bytes\\(\\), subjects\\);\\s*if let Some\\(stamp\\) = self\\.edep_stamp \\{\\s*erased\\.record_edep_stamp\\(\\*issuer\\.as_bytes\\(\\), position, stamp\\);"
+        "R103 only an admitted ledger entry contributes its stamp": "erased\\.record_boundaries\\(\\*issuer\\.as_bytes\\(\\),\\s*subjects\\);\\s+\\s*\\s*\\s*\\s*\\s*\\s*\\s*\\s*if\\s*let\\s*Some\\(cover\\)\\s*=\\s*\\&self\\.edep_cover\\s*\\{\\s+\\s*\\s*\\s*\\s*\\s*\\s*\\s*\\s*\\s*\\s*\\s*\\s*erased\\.record_edep_cover\\(\\*issuer\\.as_bytes\\(\\),\\s*position,\\s*EdepCoverSection::try_decode\\(cover\\)\\?\\.0\\);"
       }
     },
     {
       "paths": ["rust/crates/database/src/read_capture.rs"],
       "require": {
-        "R103 a read joins the owner value at its cut with the admitted mask": "self\\.owners\\.iter\\(\\)\\.filter\\(\\|\\(first, _\\)\\| \\*first <= cut\\)\\s*\\.filter_map\\(\\|\\(_, owner\\)\\| owner\\.edep_at\\(cut\\)\\)\\.max\\(\\)\\.max\\(self\\.mask_edep\\)"
+        "R103 a read joins the owner value at its cut with the admitted mask": "self\\.owners\\.iter\\(\\)\\.filter\\(move\\s*\\|\\(first,\\s*_\\)\\|\\s*\\*first\\s*<=\\s*cut\\)\\s+\\s*\\s*\\s*\\s*\\s*\\s*\\s*\\s*\\s*\\s*\\s*\\s*\\.filter_map\\(move\\s*\\|\\(_,\\s*owner\\)\\|\\s*owner\\.edep_cover_at\\(cut\\)\\)\\.chain\\(self\\.mask_covers\\(\\)\\)"
       }
     },
     {
-      "paths": ["rust/crates/database/src/read_capture.rs"],
+      "paths": ["rust/crates/shard/src/owner/reads/pinned.rs"],
       "require": {
-        "R103 a placed read joins the selected registers with their admitted masks": "let register = pin\\.owner_edep_max\\(\\)\\?;\\s*let masks = pin\\.parts\\(\\)\\.filter_map\\(\\|part\\| part\\.head\\(\\)\\.snapshot\\(\\)\\.lineage_erasures\\(\\)\\.admitted_edep\\(\\)\\)\\.max\\(\\);\\s*report\\.observe_edep\\(register\\.max\\(masks\\)\\.max\\(pin\\.family\\(\\)\\.admitted_edep\\(\\)\\)\\.unwrap_or_default\\(\\)\\);"
+        "R103 a placed read joins the selected registers with their admitted masks": "EdepCoverStamp::join_all\\(owners\\.chain\\(masks\\)\\.chain\\(self\\.family\\.admitted_edep_covers\\(\\)\\)\\)"
       }
     },
     {
       "paths": ["rust/crates/adapter-server/src/protocol/pages.rs"],
       "require": {
-        "R103 the changes page uses the delivered through cut and every admitted mask": "edep_max: Some\\(owners\\.iter\\(\\)\\.filter_map\\(\\|owner\\| owner\\.edep_at\\(Version\\(last\\)\\)\\)\\.max\\(\\)\\.max\\(\\*mask_edep\\)\\.unwrap_or_default\\(\\)\\),"
+        "R103 the changes page uses the delivered through cut and every admitted mask": "owners\\.iter\\(\\)\\.flat_map\\(\\|owner\\|\\s*owner\\.covers_at\\(Version\\(last\\)\\)\\)\\.chain\\(mask_covers\\.iter\\(\\)\\)"
       }
     }
   ]

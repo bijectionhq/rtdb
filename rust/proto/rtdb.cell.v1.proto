@@ -845,6 +845,7 @@ message CreateRequest {
   // The placement class of the serving pools. The release classes are "cell" and "installation".
   // RTDB chooses an Open pool of the requested class.
   string pool_class = 11;
+  rtdb.data.v1.EdepStamp edep_stamp = 12;
 }
 
 // What a database is for, recorded immutably with its birth.
@@ -996,6 +997,7 @@ message ForkRequest {
   // Full-coverage proof of the parent's database version in parent_cut.
   // Set exactly one of parent_seal and parent_certificate.
   rtdb.data.v1.CutCertificate parent_certificate = 14;
+  rtdb.data.v1.EdepStamp edep_stamp = 15;
 }
 
 // The rows of one table at the places a selector admits, with ids in an
@@ -1110,11 +1112,13 @@ message RestoreRequest {
   rtdb.data.v1.Cut to = 6;
   // Keeps the undone head as a fork under a name. Absent discards it.
   KeepUndone keep_undone = 4;
+  rtdb.data.v1.EdepStamp edep_stamp = 7;
 }
 
 message RestoreDone {
-  // The marker every feed crossing it receives. Absent for a restore to the
-  // head, which undoes nothing and records nothing.
+  // The rewind marker every feed crossing it receives.
+  // A restore to head undoes nothing and leaves this absent.
+  // With edep_stamp it appends one Beacon. Without edep_stamp it writes no record.
   rtdb.data.v1.ChangesRestored restored = 1;
   // The fork that keeps the undone head, when keep_undone was given.
   optional bytes kept_database_id = 2;

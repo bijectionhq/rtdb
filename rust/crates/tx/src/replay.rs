@@ -1109,6 +1109,7 @@ impl Committed {
             self.advance(lsn, entry.epoch, entry.record, entry.sections, charge);
             return Ok(None);
         }
+        let is_unwritten_birth = self.root.is_none() && lsn == self.log_floor;
         if let Some(fork) = entry.fork {
             let parent = Uuid::from(fork.parent());
             let catalog = fork.catalog();
@@ -1361,11 +1362,26 @@ impl Committed {
                         return Err(invalid("A transaction owner section requires its batch"));
                     }
                 }
+                <rtdb_fold_persisted::history::edep_cover::EdepHeadRestore as rtdb_value::schema::Schema>::NAME => {
+                    use rtdb_fold_persisted::history::edep_cover::EdepHeadRestore;
+                    let (marker, cover) = EdepHeadRestore::read(&entry.sections)?
+                        .ok_or_else(|| invalid("A stamped restore Beacon requires a restore order"))?;
+                    if entry.record != Record::Beacon || marker.cut >= frame_version {
+                        return Err(invalid("A stamped restore Beacon must follow its cut"));
+                    }
+                    if !self.rooted(frame_version) {
+                        self.transactions.fold_control(|head| head.with_stamped_restore_head(frame_version, &cover, is_unwritten_birth))?;
+                    }
+                }
                 <rtdb_fold_persisted::history::edep_cover::EdepCoverSection as rtdb_value::schema::Schema>::NAME => {
-                    let is_tx = entry.sections.section(<rtdb_fold_persisted::sections::TxBatch as rtdb_value::schema::Schema>::NAME).is_some();
-                    let is_restore = entry.sections.section(<rtdb_history::lineage::Restored as rtdb_value::schema::Schema>::NAME).is_some();
-                    if is_tx == is_restore {
-                        return Err(invalid("A cover section requires one transaction or restore"));
+                    use rtdb_value::schema::Schema;
+                    let carriers = [
+                        rtdb_fold_persisted::sections::TxBatch::NAME,
+                        rtdb_history::lineage::Restored::NAME,
+                        rtdb_fold_persisted::history::edep_cover::EdepHeadRestore::NAME,
+                    ];
+                    if carriers.into_iter().filter(|family| entry.sections.section(family).is_some()).count() != 1 {
+                        return Err(invalid("A cover section requires one committing carrier"));
                     }
                 }
                 <rtdb_fold_persisted::sections::TextEraseCorrections as rtdb_value::schema::Schema>::NAME => {

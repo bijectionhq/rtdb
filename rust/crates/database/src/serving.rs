@@ -104,7 +104,7 @@ impl crate::delivery::PlaintextReleaseCheck for SpeculativeReadRelease {
         Box::pin(async {
             let current = self.database.admit_speculative_read(self.generation, self.position, self.epoch, self.pool.as_deref()).await?;
             if current.family_closure().read_fingerprint() != self.mask {
-                self.report.observe_edep(current.family_closure().admitted_edep().unwrap_or_default());
+                self.report.observe_cover(rtdb_history::edep::EdepCoverStamp::join_all(current.family_closure().admitted_edep_covers())?.as_ref())?;
                 return Err(Anomaly::from_code(rtdb_fold_core::errors::ERASED_SINCE_BASIS,
                     "The speculative read missed a committed erasure; re-open it"));
             }
@@ -1175,7 +1175,7 @@ impl PlacedDatabase {
     pub async fn adapter_live_witness(
         &self, observed: &AdapterWitnessHead, witness: &rtdb_index::witness::WitnessEvidence<WitnessSelection, SummaryWitness>,
         scope: &rtdb_value::labels::ReaderScope, now: Timestamp, report: &rtdb_typed::read::ReadReport,
-    ) -> Result<(rtdb_tx::transact::LiveWitness, Option<u64>)> {
+    ) -> Result<(rtdb_tx::transact::LiveWitness, Option<rtdb_history::edep::EdepCoverStamp>)> {
         self.serve(async {
             let head = &observed.head;
             let mut memberships = witness.footprint().memberships().peekable();
@@ -1184,8 +1184,8 @@ impl PlacedDatabase {
                 || !witness.selection().families.is_empty();
             let Some(placed) = observed.placed.as_ref().filter(|_| requires_owners) else {
                 let judged = head.live_witness(&self.storage, witness, scope, now).await?;
-                let edep = head.owner_read_evidence().edep_at(observed.cut.basis.version());
-                return Ok((judged, Some(edep.unwrap_or_default())));
+                let cover = head.owner_read_evidence().edep_at(observed.cut.basis.version())?;
+                return Ok((judged, cover));
             };
             witness.check_context(observed.cut.basis.database_id(), observed.incarnation(), scope)?;
             let tables: Vec<_> = std::iter::once(witness.selection().table.table_ref())
@@ -1205,19 +1205,17 @@ impl PlacedDatabase {
             if pin.time(&placed.source).await? != observed.cut.system_time {
                 return Err(missing_witness_owner());
             }
-            let mut mask_edep = pin.family().admitted_edep();
             for part in pin.parts() {
                 let part = part.head();
                 let cut = Cut { basis: Basis::new(part.cut().basis.database_id(), pin.version().0), ..observed.cut };
                 rtdb_fold_persisted::read::check_erasure_pending(part, cut, &tables).await?;
-                mask_edep = mask_edep.max(part.snapshot().lineage_erasures().admitted_edep());
             }
             // R86: clock-only expiry across owners is judged at the caller's admitted instant where no newer commit advanced the
             // pinned line past it.
             let judged = placed.reads.live_witness_at(&pin, &placed.source, witness, scope, &locate, now).await?;
             self.handle.require_current_family(&InflightBasis::of(head)).await?;
-            let edep = pin.owner_edep_max()?.max(mask_edep);
-            Ok((judged, Some(edep.unwrap_or_default().max(report.edep_max()))))
+            report.observe_cover(pin.erasure_dependency()?.as_ref())?;
+            Ok((judged, report.evidence().cover))
         }).await
     }
 
@@ -1327,12 +1325,12 @@ impl PlacedDatabase {
         &self, epoch: u64, principal: [u8; 32], submit: rtdb_typed::submit::Submit, seal: rtdb_typed::submit::SubmitSeal,
         grant: Option<rtdb_typed::submit::SubmitGrant>, visibility: rtdb_value::labels::DecisionVisibility,
         turn: rtdb_typed::reservation::Turn, work: Option<rtdb_typed::submit::SubmitWork>, speculation: rtdb_writer::adapter_submit::SpeculativeSubmit,
-        fences: rtdb_tx::transact::FencePremises, tenancy_claims: Vec<rtdb_typed::tenancy::TenancyClaim>, edep_stamp: Option<u64>,
+        fences: rtdb_tx::transact::FencePremises, tenancy_claims: Vec<rtdb_typed::tenancy::TenancyClaim>, edep_cover: Option<rtdb_history::edep::EdepCoverStamp>,
         descendant_reader: Option<Arc<dyn rtdb_writer::erasure::DescendantBindingReader>>,
         cancellation: &CancellationToken,
     ) -> Result<(rtdb_typed::submit::AdapterReceipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
         self.serve(async {
-            cancellation.run_until_cancelled(self.handle.adapter_submit_ordered(epoch, principal, submit, seal, grant, visibility, turn, work, speculation, fences, tenancy_claims, edep_stamp, descendant_reader))
+            cancellation.run_until_cancelled(self.handle.adapter_submit_ordered(epoch, principal, submit, seal, grant, visibility, turn, work, speculation, fences, tenancy_claims, edep_cover, descendant_reader))
                 .await.ok_or_else(interrupted)?
         }).await
     }
@@ -1365,13 +1363,13 @@ impl PlacedDatabase {
         id: rtdb_tx::publication::PublicationId,
         manifest: rtdb_value::hash::Digest, terminal: Option<&rtdb_tx::publication::Part>, within: Option<rtdb_typed::submit::HistoryWindow>,
         visibility: rtdb_value::labels::DecisionVisibility, seal: rtdb_typed::submit::SubmitSeal,
-        turn: rtdb_typed::reservation::Turn, edep_stamp: Option<u64>,
+        turn: rtdb_typed::reservation::Turn, edep_cover: Option<rtdb_history::edep::EdepCoverStamp>,
         descendant_reader: Option<Arc<dyn rtdb_writer::erasure::DescendantBindingReader>>,
         cancellation: &CancellationToken,
     ) -> Result<(rtdb_typed::submit::AdapterReceipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
         let admission = rtdb_writer::publication::PublicationAdmission { writer, grant };
         self.serve(async {
-            cancellation.run_until_cancelled(self.handle.publish_publication(admission, id, manifest, terminal, within, visibility, seal, turn, edep_stamp, descendant_reader))
+            cancellation.run_until_cancelled(self.handle.publish_publication(admission, id, manifest, terminal, within, visibility, seal, turn, edep_cover, descendant_reader))
                 .await.ok_or_else(interrupted)?
         }).await
     }

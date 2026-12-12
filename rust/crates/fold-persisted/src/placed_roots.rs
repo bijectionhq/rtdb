@@ -974,7 +974,7 @@ async fn inherited_loss_version(store: &UnitStore, lost: Uuid) -> Result<Version
 /// naming `lost` too.
 /// Either is recorded in `lost`'s manifest as born of its declared loss, and joins `lost`'s fork family.
 pub async fn put_unflushed_loss_successor(
-    store: &UnitStore, lost: Uuid, successor: Uuid, witnessed: Witnessed,
+    store: &UnitStore, lost: Uuid, successor: Uuid, witnessed: Witnessed, edep_cover: Option<rtdb_history::edep::EdepCoverStamp>,
 ) -> Result<(ColdImage, RootBasis)> {
     let birth = object_at(store, lost, Lsn(0)).await?;
     let cold = match (birth.decode()?, &birth.basis) {
@@ -992,6 +992,7 @@ pub async fn put_unflushed_loss_successor(
         }
         _ => return Err(malformed("a birth root object is not on its birth basis")),
     };
+    let cold = cold.with_birth_edep_cover(edep_cover)?;
     put_birth_root(store, successor, &cold, Some(BirthEvidence::Witnessed(witnessed))).await?;
     let basis = cold.basis.clone();
     Ok((cold, basis))

@@ -9,7 +9,7 @@
     {
       "paths": ["rust/crates/cell/src/lifecycle/acts/verbs.rs"],
       "require": {
-        "initial restore and its retry report the authenticated marker LSN": "let marker_position = receipt\\.restored\\.as_ref\\(\\)\\.map\\(crate::records::RestoredCut::marker_lsn\\)\\s*\\.transpose\\(\\)\\?\\.map_or\\(lsn, \\|at\\| at\\.0\\);[\\s\\S]*?let pos = receipt\\.restored\\.as_ref\\(\\)\\.map\\(crate::records::RestoredCut::marker_lsn\\)\\s*\\.transpose\\(\\)\\?\\.map_or\\(marker_position, \\|at\\| at\\.0\\);"
+        "initial restore and its retry report the authenticated marker LSN": "let marker_position = receipt\\.restored\\.as_ref\\(\\)\\.map\\(crate::records::RestoredCut::marker_lsn\\)\\s*\\.transpose\\(\\)\\?\\.or\\(receipt\\.marker_home_lsn\\)\\.map_or\\(lsn, \\|at\\| at\\.0\\);[\\s\\S]*?let pos = receipt\\.restored\\.as_ref\\(\\)\\.map\\(crate::records::RestoredCut::marker_lsn\\)\\s*\\.transpose\\(\\)\\?\\.or\\(receipt\\.marker_home_lsn\\)\\.map_or\\(marker_position, \\|at\\| at\\.0\\);"
       }
     },
     {

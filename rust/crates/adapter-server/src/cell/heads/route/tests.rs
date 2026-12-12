@@ -746,7 +746,7 @@ async fn a_crash_after_recording_the_restore_releases_only_the_saved_successor_o
     let to = TerminalCut { position: 0, time_micros: None };
     store.refuse.store(true, Ordering::SeqCst);
     let restorer = storage.reader_database(db).await.unwrap();
-    assert!(restorer.restore_cold_cut(&log, to, predecessor.version, change.clone()).await.is_err());
+    assert!(restorer.restore_cold_cut(&log, to, predecessor.version, change.clone(), None).await.is_err());
     drop(restorer);
     assert_eq!(log.head_with_epoch().await, Err(Refusal::Busy));
     let (_, prepared) = registers.restore_state(&log.db, retry, change.predecessor_epoch).await.unwrap().unwrap();
@@ -755,7 +755,7 @@ async fn a_crash_after_recording_the_restore_releases_only_the_saved_successor_o
     let restarted = storage.reader_database(db).await.unwrap();
     let saved = restarted.recorded_restore(retry).await.unwrap().unwrap();
     assert_eq!(saved.restore.at, prepared.value.recorded().0);
-    let (published, replayed) = restarted.restore_cold_cut(&other, to, predecessor.version, change.clone()).await.unwrap();
+    let (published, replayed) = restarted.restore_cold_cut(&other, to, predecessor.version, change.clone(), None).await.unwrap();
     assert_eq!(replayed, Some(saved.clone()));
     assert_eq!(published, prepared);
     let observed = other.observe_head().await.unwrap();

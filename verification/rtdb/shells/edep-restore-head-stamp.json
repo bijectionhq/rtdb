@@ -1,0 +1,28 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/sharded/restore.rs"
+      ],
+      "require": {
+        "R123b a placed restore appends its admitted stamp once after the head": "(?s)self\\.stamped_head_retry\\(cut,\\ retry_digest,\\ through,\\ cover\\)\\.await\\?.*?if\\ let\\ Some\\(cover\\)\\ =\\ \\&context\\.edep_cover\\ \\{.*?let\\ marker\\ =\\ EdepHeadRestore\\ \\{\\ cut,\\ retry_digest\\ \\};.*?self\\.home\\.begin_global_after_slot\\(marker\\.entry\\(cover\\.clone\\(\\)\\)\\?\\)\\.await\\?\\.commit\\(\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/restore.rs"
+      ],
+      "require": {
+        "R123b a parked restore appends only with an admitted stamp": "(?s)if\\ opened\\.is_ok\\(\\)\\ \\&\\&\\ self\\.database\\.fork_history\\(\\)\\.at_restore_head\\(Version\\(to\\.position\\)\\)\\ \\&\\&\\ let\\ Some\\(cover\\)\\ =\\ edep_cover\\.as_ref\\(\\)\\ \\{.*?self\\.append_stamped_head\\(log,\\ \\&base,\\ working,\\ opened\\?\\.as_ref\\(\\),\\ \\&scope,\\ Version\\(to\\.position\\),\\ time,\\ cover\\.clone\\(\\)\\)\\.await\\?;.*?if\\ exact\\.is_err\\(\\)\\ \\|\\|\\ unchanged\\ \\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/replay.rs"
+      ],
+      "require": {
+        "R123b the Beacon joins the cover at the new version without rewinding": "(?s)EdepHeadRestore::read\\(\\&entry\\.sections\\)\\?.*?!self\\.rooted\\(frame_version\\).*?with_stamped_restore_head\\(frame_version,\\ \\&cover,\\ is_unwritten_birth\\)"
+      }
+    }
+  ]
+}

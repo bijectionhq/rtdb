@@ -302,19 +302,35 @@ pub fn status_from_refusal(refusal: Refusal, message: impl Into<String>) -> Stat
 pub(crate) fn read_status(error: Status, report: &ReadReport) -> Status {
     let error = status_from_external(error, RefusalEffect::NotApplied);
     let mut refusal = decode_status_refusal(&error).expect("a normalized status carries a refusal");
-    attach_read_evidence(&mut refusal, report.evidence());
+    let evidence = match relayed_read_evidence(&refusal, report.evidence()) {
+        Ok(evidence) => evidence,
+        Err(error) => return status_from_anomaly(error, RefusalEffect::NotApplied),
+    };
+    attach_read_evidence(&mut refusal, evidence);
     status_with_metadata(error.code(), error.message(), refusal, error.metadata().clone())
 }
 
-pub(crate) fn attach_read_evidence(refusal: &mut Refusal, evidence: ReadEvidence) {
-    let ReadEvidence { edep_max, mut registry_owners, .. } = evidence;
-    refusal.edep_max = Some(refusal.edep_max.unwrap_or_default().max(edep_max));
-    for crate::protocol::proto::refusal::RegistryOwnerEvidence { owner, edep } in refusal.registry_owners.drain(..) {
-        let observed = registry_owners.entry(owner).or_default();
-        *observed = (*observed).max(edep);
+fn relayed_read_evidence(
+    refusal: &Refusal, mut local: ReadEvidence,
+) -> rtdb_value::error::Result<ReadEvidence> {
+    use rtdb_adapter_api::evidence::edep;
+    use rtdb_history::edep::EdepCoverStamp;
+
+    let relayed = edep::admit(refusal.edep_cover.as_ref(), None)?;
+    local.cover = EdepCoverStamp::join_all(local.cover.iter().chain(relayed.as_ref()))?;
+    for owner in &refusal.registry_owners {
+        let relayed = edep::admit(owner.edep_cover.as_ref(), None)?;
+        let observed = local.registry_covers.entry(owner.owner).or_default();
+        *observed = EdepCoverStamp::join_all(observed.iter().chain(relayed.as_ref()))?;
     }
-    refusal.registry_owners = registry_owners.into_iter().map(|(owner, edep)| {
-        crate::protocol::proto::refusal::RegistryOwnerEvidence { owner, edep }
+    Ok(local)
+}
+
+pub(crate) fn attach_read_evidence(refusal: &mut Refusal, evidence: ReadEvidence) {
+    use rtdb_adapter_api::evidence::edep;
+    refusal.edep_cover = evidence.cover.as_ref().map(edep::encode);
+    refusal.registry_owners = evidence.registry_covers.into_iter().map(|(owner, stamp)| {
+        crate::protocol::proto::refusal::RegistryOwnerEvidence { owner, edep_cover: stamp.as_ref().map(edep::encode) }
     }).collect();
 }
 

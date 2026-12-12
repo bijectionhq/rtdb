@@ -1085,7 +1085,7 @@ entity OwnerCensusAppend {
     }
 }
 
--- R103 CO-EDEP and CO-CARRY: the coarse register carries one stamp per owner.
+-- R123 CO-EDEP and CO-CARRY: the cover register holds the retained increases for one owner.
 -- At a Place or merge, the receiving owner joins the giver's as-of stamp at the placement boundary before publishing Adopted.
 -- A read's owner contribution is the maximum of the retained values of its selected owners at the read cut.
 -- A pinned stream held only to establish the cut's clock contributes no stamp.
@@ -2492,3 +2492,6 @@ entity PendingOwnerHistoryHold {
 -- A restore marker rewinds each owner to the certified cut and then joins the client cover at the marker.
 -- Mask covers follow the admitted lineage and remain outside the restore rewind.
 -- Unstamped birth objects and restore entries omit the optional cover.
+
+-- R123b §10.x.2: an in-place restore at head appends a global Beacon only when the request carries a cover.
+-- Each owner joins the Beacon cover at its assigned version, and a redelivery returns the original marker position.

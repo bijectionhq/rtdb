@@ -565,6 +565,14 @@ impl ScopedHeadRegisters {
     }
 
     pub async fn publish_birth(&self, birth: &crate::sealed_frame::SealedBirth) -> ReadResult<()> {
+        self.publish_birth_for(birth, None).await
+    }
+
+    pub async fn publish_private_birth(&self, birth: &SealedBirth, retry: [u8; 32]) -> ReadResult<()> {
+        self.publish_birth_for(birth, Some(retry)).await
+    }
+
+    async fn publish_birth_for(&self, birth: &SealedBirth, retry: Option<[u8; 32]>) -> ReadResult<()> {
         if !birth.is_created() && !birth.is_forked() {
             return Err(Refusal::Corrupted);
         }
@@ -573,15 +581,25 @@ impl ScopedHeadRegisters {
         let key = head_key(db);
         for _ in 0..MAX_HEAD_CAS_ATTEMPTS {
             let (bytes, tag) = self.store.get(&key).await.map_err(read_error)?.ok_or(Refusal::NotFound)?;
-            let (prior, _) = split_birth(&bytes).ok_or(Refusal::Corrupted)?;
+            let pending = PendingRestore::decode(&bytes);
+            let visible = match (pending.as_ref(), retry) {
+                (Some(pending), Some(retry)) if pending.retry == retry => pending.working,
+                (None, None) => bytes.as_ref(),
+                _ => return Err(Refusal::Busy),
+            };
+            let (prior, _) = split_birth(visible).ok_or(Refusal::Corrupted)?;
             if !prior.birth.is_empty() {
                 return if prior.birth == evidence.as_slice() { Ok(()) } else { Err(Refusal::Corrupted) };
             }
-            let (head, epoch, cut, raw, last_seal) = decode(&bytes).ok_or(Refusal::Corrupted)?;
+            let (head, epoch, cut, raw, last_seal) = decode(visible).ok_or(Refusal::Corrupted)?;
             if !matches!(&head.head, Head::Hot { .. }) || head.db != *db || head.feed_key != birth.witness.genesis.feed_key {
                 return Err(Refusal::Busy);
             }
             let next = encode_with_birth(epoch, cut, raw, BirthEvidence { birth: &evidence, ..prior }, last_seal);
+            let next = match pending {
+                Some(pending) => PendingRestore { working: next.as_ref(), ..pending }.encode().map_err(read_error)?,
+                None => next,
+            };
             match self.write_head(&key, next, Condition::Matches(tag)).await {
                 Ok(_) => return Ok(()),
                 Err(RegisterError::Lost) => continue,
@@ -764,6 +782,34 @@ impl ScopedHeadRegisters {
             encode_with_birth(epoch, cut, raw, BirthEvidence { restores: &next_restores, ..prior }, last_seal),
             Condition::Matches(tag),
         ).await.map_err(read_error)?;
+        Ok(())
+    }
+
+    /// Exposes a parked checkpoint that added a dependency without rewinding the serving scope.
+    pub async fn expose_stamped_head(
+        &self, db: &DbRef, retry: [u8; 32], expected: HeadVersion, evidence: RecordedCut,
+    ) -> ReadResult<()> {
+        let key = head_key(db);
+        let (bytes, tag) = self.store.get(&key).await.map_err(read_error)?.ok_or(Refusal::NotFound)?;
+        let Some(pending) = PendingRestore::decode(&bytes) else {
+            let (head, _, _, _, _) = decode(&bytes).ok_or(Refusal::Corrupted)?;
+            return if head.version >= expected { Ok(()) } else { Err(Refusal::Busy) };
+        };
+        let base = pending.base(db).ok_or(Refusal::Corrupted)?;
+        let (working, epoch, cut, raw, last_seal) = decode(pending.working).ok_or(Refusal::Corrupted)?;
+        let (Head::Cold(before), Head::Cold(after)) = (&base.head, &working.head) else { return Err(Refusal::Busy) };
+        if pending.retry != retry || working.db != *db || working.version != expected || working.version <= base.version {
+            return Err(Refusal::Busy);
+        }
+        if base.version.0.checked_add(1) != Some(epoch) || cut != evidence
+            || before.cut.through.0.checked_add(1) != Some(after.cut.through.0)
+            || before.cut.last_masking != after.cut.last_masking
+        {
+            return Err(Refusal::Corrupted);
+        }
+        let birth = split_birth(pending.working).ok_or(Refusal::Corrupted)?.0;
+        self.write_head(&key, encode_with_birth(pending.predecessor_epoch, cut, raw, birth, last_seal),
+            Condition::Matches(tag)).await.map_err(read_error)?;
         Ok(())
     }
 

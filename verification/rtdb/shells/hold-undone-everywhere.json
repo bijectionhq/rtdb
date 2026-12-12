@@ -35,7 +35,7 @@
       ],
       "require": {
         "G10 an awake restore at an issuer holds HOLD(lineage) from before its first read to after its last write (\u00a72.10-H.19 G10, U13)": "let\\s*party\\s*=\\s*self\\.database\\.take_restore_hold_party\\(\\)\\.await\\?;\\s*let\\s*restored\\s*=\\s*self\\.restore_under_party\\(time,\\s*keep_undone\\)\\.await;\\s*party\\.release\\(\\)\\.await;",
-        "G10 a parked issuer's restore takes HOLD(lineage) as an awake one's does (\u00a72.10-H.19 G10)": "let\\s*party\\s*=\\s*self\\.database\\.take_restore_hold_party\\(\\)\\.await\\?;\\s*let\\s*restored\\s*=\\s*Box::pin\\(self\\.restore_private\\(\\&log,\\s*to,\\s*expected,\\s*scope\\)\\)\\.await;\\s*party\\.release\\(\\)\\.await;"
+        "G10 a parked issuer's restore takes HOLD(lineage) as an awake one's does (\u00a72.10-H.19 G10)": "let\\s+party\\s+=\\s+self\\.database\\.take_restore_hold_party\\(\\)\\.await\\?;\\s+let\\s+restored\\s+=\\s+Box::pin\\(self\\.restore_private\\(\\&log,\\s+to,\\s+expected,\\s+scope,\\s+edep_cover\\)\\)\\.await;\\s+party\\.release\\(\\)\\.await;"
       }
     },
     {
@@ -43,7 +43,7 @@
         "rust/crates/shard/src/multi/sharded.rs"
       ],
       "require": {
-        "G10 a rewind of a database of shards takes HOLD(lineage) for its whole run (\u00a72.10-H.19 G10, U13)": "let\\s*party\\s*=\\s*self\\.take_restore_hold_party\\(\\)\\.await\\?;\\s*let\\s*restored\\s*=\\s*rewind_shards_to\\(self,\\s*version\\)\\.await;\\s*party\\.release\\(\\)\\.await;",
+        "G10 a rewind of a database of shards takes HOLD(lineage) for its whole run (\u00a72.10-H.19 G10, U13)": "let\\s+party\\s+=\\s+self\\.take_restore_hold_party\\(\\)\\.await\\?;\\s+let\\s+restored\\s+=\\s+rewind_shards_to\\(self,\\s+version,\\s+retry_digest,\\s+edep_cover\\)\\.await;\\s+party\\.release\\(\\)\\.await;",
         "G10 a declared owner loss's restoration takes HOLD(lineage) as a restore does (\u00a72.10-H.19 G10)": "let\\s*party\\s*=\\s*self\\.take_restore_hold_party\\(\\)\\.await\\?;\\s*let\\s*batch\\s*=\\s*lose_owners\\(self,\\s*losses\\)\\.await;\\s*party\\.release\\(\\)\\.await;"
       }
     },

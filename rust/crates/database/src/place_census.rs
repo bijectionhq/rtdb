@@ -79,7 +79,7 @@ pub(crate) async fn page(
     table: TableName, cut: TimedCut, resume: Option<Cursor>, limit: NonZeroUsize, hold_name: Option<String>,
     owners: Option<&ShardReads>, report: &rtdb_typed::read::ReadReport,
 ) -> Result<ObservedPage> {
-    report.observe_edep(head.owner_read_evidence().edep_at(cut.basis.version()).unwrap_or_default());
+    report.observe_cover(head.owner_read_evidence().edep_at(cut.basis.version())?.as_ref())?;
     let name = table.table_ref();
     let definition = head.fold().meta.definition_at_version(&name, cut.basis.version())
         .filter(|definition| !definition.dropped).ok_or_else(|| rtdb_typed::read::unknown_table(&table))?;
@@ -161,5 +161,5 @@ pub(crate) async fn page(
         |cursor| async move { tokens.seal_place_census_cursor(&cursor).await },
         |evidence| async move { tokens.seal_witness(&evidence).await?.ok_or_else(DerivedReadToken::invalid) },
     ).await?;
-    Ok(ObservedPage { page, edep_max: report.edep_max() })
+    Ok(ObservedPage { page, edep_cover: report.evidence().cover })
 }

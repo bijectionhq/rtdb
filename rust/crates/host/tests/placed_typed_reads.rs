@@ -529,6 +529,10 @@ async fn stamped_placed_publish_and_merged_changes_use_the_selected_owners() {
     use rtdb_value::{coord::{DatabaseId, LogId, Version}, place::{place_key_range, row_key}};
     use rtdb_writer::publication::PublicationAdmission;
 
+    let cover = |version| {
+        use rtdb_history::edep::{EdepCoverStamp, EdepEntry, SurvivorPrefix};
+        EdepCoverStamp::from_client(0, &[EdepEntry { prefix: SurvivorPrefix::ROOT, version }], None).unwrap()
+    };
     let (writer, cell, clock, _) = seeded().await;
     let bind = writer.adapter_writer().await.unwrap();
     let admission = PublicationAdmission { writer: bind, grant: None };
@@ -571,7 +575,7 @@ async fn stamped_placed_publish_and_merged_changes_use_the_selected_owners() {
         clock.fetch_add(10, Ordering::SeqCst);
         let (receipt, _) = writer.publish_publication_with_edep(
             admission, id, manifest.unwrap(), None, None, DecisionVisibility::unrestricted(),
-            adapter::SubmitSeal::ReceiptOnly, Default::default(), Some(u64::from(stamp)), None,
+            adapter::SubmitSeal::ReceiptOnly, Default::default(), Some(cover(u64::from(stamp))), None,
         ).await.unwrap();
         assert!(matches!(receipt.adapter, Some(adapter::Evidence::Applied { .. })));
         versions.push(receipt.basis.version());
@@ -583,9 +587,9 @@ async fn stamped_placed_publish_and_merged_changes_use_the_selected_owners() {
     let heads = reads.fresh(&BTreeSet::from([ShardId::HOME, ShardId(1)]), Some(*raised)).await.unwrap();
     for owner in heads.heads {
         let index = owner.head.meta.index();
-        assert_eq!(index.edep_at(Version(before)), None);
-        assert_eq!(index.edep_at(*published), Some(41));
-        assert_eq!(index.edep_at(*raised), Some(if owner.shard == ShardId::HOME { 41 } else { 83 }));
+        assert_eq!(index.edep_cover_at(Version(before)), None);
+        assert_eq!(index.edep_cover_at(*published), Some(&cover(41)));
+        assert_eq!(index.edep_cover_at(*raised), Some(&cover(if owner.shard == ShardId::HOME { 41 } else { 83 })));
     }
 
     let near = place_key_range(&near).unwrap();
@@ -603,7 +607,7 @@ async fn stamped_placed_publish_and_merged_changes_use_the_selected_owners() {
             panic!("expected placed change evidence");
         };
         assert_eq!(delivered, through);
-        assert_eq!(evidence.edep_at(Version(delivered)), Some(stamp));
+        assert_eq!(evidence.edep_at(Version(delivered)).unwrap(), Some(cover(stamp)));
     }
 }
 

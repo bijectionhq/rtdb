@@ -5916,3 +5916,13 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: Prove each unit's replayable frames are contained in the page's per-line windows, and show that whole-subtree exclusion covers each member, including post-census births.
 - maps-to: audit 15 §1.4–1.6 and §16.5, W1, RS-P, MM1–MM3, PageCover.tla
 - mutation-controls: check only the holder, truncate descendant windows at the origin's cut, exempt equality, replace exact marks with surviving postings, or exempt an ancestor line by the origin's mint bound.
+
+### R123 stamped restore at head and wire cutover
+
+- status: todo
+- files: `rust/crates/writer/src/multi/restore.rs`, `rust/crates/log/src/scoped_head.rs`, `rust/crates/shard/src/multi/sharded/restore.rs`, `rust/crates/tx/src/replay.rs`, `rust/crates/tx/src/log_entry.rs`, `rust/proto/rtdb.data.v1.proto`, `rust/proto/rtdb.cell.v1.proto`
+- obligation: A restore to head with a client stamp binds the request to one authenticated Beacon and joins it at its version across the owners.
+  Omitting the stamp skips the append, and an admitted Beacon changes neither the incarnation nor the admitted masks.
+  Reopening a parked or placed head preserves the cover and recognizes the same retry without a duplicate append.
+- maps-to: R123b §10.x.2, CO-EDEP, PO-1, `edep-restore-head-stamp`, `edep-wire-cutover`
+- mutation-controls: Omit the stamped Beacon, append a Beacon without a stamp, rewind the register on the Beacon, reappend after a retry, or reuse a retired scalar tag.

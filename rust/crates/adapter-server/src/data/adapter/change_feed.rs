@@ -177,8 +177,8 @@ impl FeedPort {
             for (id, witness, scope) in interests.witnesses() {
                 let report = ReadReport::default();
                 match self.opened.attachment().adapter_live_witness(head, witness, scope, now, &report).await {
-                    Ok((LiveWitness::Invalidated, edep_max)) => advances.invalidated.push(proto::WitnessInvalidated {
-                        id, observed: Some(reported_cut.clone()), edep_max,
+                    Ok((LiveWitness::Invalidated, cover)) => advances.invalidated.push(proto::WitnessInvalidated {
+                        id, observed: Some(reported_cut.clone()), edep_cover: cover.as_ref().map(rtdb_adapter_api::evidence::edep::encode),
                     }),
                     Ok((LiveWitness::Stable { expiry }, _)) => {
                         advances.next_expiry = advances.next_expiry.into_iter()

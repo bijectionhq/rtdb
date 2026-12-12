@@ -1,3 +1,4 @@
+use rtdb_history::edep::EdepCoverStamp;
 use rtdb_typed::summary_witness::SummaryWitness;
 use rtdb_typed::filter::WitnessSelection;
 use rtdb_unit_store::unit_store::UnitStore;
@@ -20,33 +21,33 @@ pub struct CapturedHead(HeadState);
 #[derive(Clone, Debug)]
 pub struct OwnerReadEvidence {
     owners: Vec<(Version, Arc<rtdb_fold_persisted::history::IndexHead>)>,
-    mask_edep: Option<u64>,
+    masks: Vec<EdepCoverStamp>,
 }
 
 impl OwnerReadEvidence {
-    pub fn edep_at(&self, cut: Version) -> Option<u64> {
-        self.owners.iter().filter(|(first, _)| *first <= cut)
-            .filter_map(|(_, owner)| owner.edep_at(cut)).max().max(self.mask_edep)
+    pub fn covers_at(&self, cut: Version) -> impl Iterator<Item = &EdepCoverStamp> {
+        self.owners.iter().filter(move |(first, _)| *first <= cut)
+            .filter_map(move |(_, owner)| owner.edep_cover_at(cut)).chain(self.mask_covers())
+    }
+
+    pub fn edep_at(&self, cut: Version) -> Result<Option<EdepCoverStamp>> {
+        EdepCoverStamp::join_all(self.covers_at(cut))
     }
 
     pub(crate) fn join(mut self, other: Self) -> Self {
         self.owners.extend(other.owners);
-        self.mask_edep = self.mask_edep.max(other.mask_edep);
+        self.masks.extend(other.masks);
         self
     }
 
-    pub fn mask_edep(&self) -> Option<u64> { self.mask_edep }
+    pub fn mask_covers(&self) -> impl Iterator<Item = &EdepCoverStamp> { self.masks.iter() }
 }
 
 /// Record a pinned owner's state before consuming any of its sections.
 pub(crate) fn observe_pinned_edep(
     report: &rtdb_typed::read::ReadReport, pin: &rtdb_shard::PinnedCut,
 ) -> Result<()> {
-    let register = pin.owner_edep_max()?;
-    let masks = pin.parts().filter_map(|part| part.head().snapshot().lineage_erasures().admitted_edep()).max();
-    report.observe_edep(register.max(masks).max(pin.family().admitted_edep()).unwrap_or_default());
-    report.observe_cover(pin.erasure_dependency()?.as_ref())?;
-    Ok(())
+    report.observe_cover(pin.erasure_dependency()?.as_ref())
 }
 
 impl CapturedHead {
@@ -109,7 +110,7 @@ impl CapturedHead {
     pub(crate) fn owner_read_evidence_from(&self, first: Option<Version>) -> OwnerReadEvidence {
         OwnerReadEvidence {
             owners: first.into_iter().map(|version| (version, Arc::clone(self.0.meta.index()))).collect(),
-            mask_edep: self.0.snapshot().lineage_erasures().admitted_edep(),
+            masks: self.0.snapshot().lineage_erasures().admitted_edep_covers().cloned().collect(),
         }
     }
 
@@ -511,37 +512,37 @@ mod tests {
 
     #[test]
     fn owner_read_evidence_joins_the_mask_with_the_selected_cut() -> Result<()> {
-        use rtdb_fold_persisted::history::{DbHead, EdepStamp};
+        use rtdb_fold_persisted::history::DbHead;
         use rtdb_value::{coord::Version, timestamp::Timestamp};
 
         let database = [7; 16];
         let cut = |version| Cut { basis: Basis::new(database, version), system_time: Timestamp(version as i64) };
         let head = DbHead::genesis(database)
-            .advance(cut(1))?.with_edep_stamp(EdepStamp(10))?
-            .advance(cut(2))?.with_edep_stamp(EdepStamp(31))?;
-        let admitted = OwnerReadEvidence { owners: vec![(Version(0), Arc::clone(head.index()))], mask_edep: Some(19) };
-        assert_eq!(admitted.edep_at(Version(1)), Some(19));
-        assert_eq!(admitted.edep_at(Version(2)), Some(31));
+            .advance(cut(1))?.with_edep_cover_stamp(&test_cover(10))?
+            .advance(cut(2))?.with_edep_cover_stamp(&test_cover(31))?;
+        let admitted = OwnerReadEvidence { owners: vec![(Version(0), Arc::clone(head.index()))], masks: vec![test_cover(19).0] };
+        assert_eq!(admitted.edep_at(Version(1))?, Some(test_cover(19).0));
+        assert_eq!(admitted.edep_at(Version(2))?, Some(test_cover(31).0));
         Ok(())
     }
 
     #[test]
     fn merged_change_evidence_uses_each_owners_register_at_the_delivered_position() -> Result<()> {
-        use rtdb_fold_persisted::history::{DbHead, EdepStamp};
+        use rtdb_fold_persisted::history::DbHead;
         use rtdb_value::{coord::Version, timestamp::Timestamp};
 
         let owner = |database, position, stamp| {
             let cut = Cut { basis: Basis::new(database, position), system_time: Timestamp(position as i64) };
-            DbHead::genesis(database).advance(cut)?.with_edep_stamp(EdepStamp(stamp))
+            DbHead::genesis(database).advance(cut)?.with_edep_cover_stamp(&test_cover(stamp))
         };
         let one = owner([1; 16], 4, 17)?;
         let two = owner([2; 16], 6, 32)?;
-        let read = OwnerReadEvidence { owners: vec![(Version(0), Arc::clone(one.index()))], mask_edep: None }
-            .join(OwnerReadEvidence { owners: vec![(Version(8), Arc::clone(two.index()))], mask_edep: Some(13) });
-        assert_eq!(read.edep_at(Version(3)), Some(13));
-        assert_eq!(read.edep_at(Version(4)), Some(17));
-        assert_eq!(read.edep_at(Version(7)), Some(17));
-        assert_eq!(read.edep_at(Version(8)), Some(32));
+        let read = OwnerReadEvidence { owners: vec![(Version(0), Arc::clone(one.index()))], masks: Vec::new() }
+            .join(OwnerReadEvidence { owners: vec![(Version(8), Arc::clone(two.index()))], masks: vec![test_cover(13).0] });
+        assert_eq!(read.edep_at(Version(3))?, Some(test_cover(13).0));
+        assert_eq!(read.edep_at(Version(4))?, Some(test_cover(17).0));
+        assert_eq!(read.edep_at(Version(7))?, Some(test_cover(17).0));
+        assert_eq!(read.edep_at(Version(8))?, Some(test_cover(32).0));
         Ok(())
     }
 
@@ -552,4 +553,10 @@ mod tests {
         assert_eq!(refused.code.name, "rtdb/overloaded-awake-state");
         assert_eq!(refused.category(), rtdb_value::error::AnomalyCategory::Busy);
     }
+}
+
+#[cfg(test)]
+fn test_cover(version: u64) -> rtdb_fold_persisted::history::edep_cover::EdepCoverSection {
+    use rtdb_fold_persisted::history::edep_cover::{EdepCoverSection, EdepEntry, SurvivorPrefix};
+    EdepCoverSection(EdepCoverStamp::from_client(0, &[EdepEntry { prefix: SurvivorPrefix::ROOT, version }], None).unwrap())
 }

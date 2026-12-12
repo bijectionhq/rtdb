@@ -106,7 +106,7 @@ impl HeadAuthority for QuietHeads {
     ) -> Result<(u64, rtdb_shard::RestoredShards)> {
         unreachable!("these scenarios declare database loss, never shard owner loss")
     }
-    async fn restore_shards(&self, _: Db, _: Version) -> Result<Option<(u64, rtdb_shard::RestoredShards)>> { Ok(None) }
+    async fn restore_shards(&self, _: Db, _: Version, _: [u8; 32], _: Option<rtdb_history::edep::EdepCoverStamp>) -> Result<Option<(u64, rtdb_shard::RestoredShards)>> { Ok(None) }
     async fn restore_points(&self, _: Db) -> Result<RestorePoints> { unreachable!() }
     async fn head_view(&self, db: Db) -> Result<Option<HeadView>> {
         Ok(self.standings.lock().get(&db).cloned().map(|(v, p, s)| HeadView {

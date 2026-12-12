@@ -145,7 +145,6 @@ impl DbHead {
             catalog: _, // (2): the child's catalog folds its own records
             owner_counters: _, // The parent owns its counters and their delivery.
             global_generations, // (1): the definitions of named globals at the selected cut
-            edep, // (1): the owner register at the selected cut
             edep_cover, // (1): the owner cover register at the selected cut
             tenancy, // (1): inherited spans keep the incarnation where they were seated
             generation_floors, // (1): an older data cut cannot lower the parent's admission floor
@@ -219,7 +218,6 @@ impl DbHead {
             erasure: erasure_at_birth,
             grouped_expiry_carries: grouped_expiry_carries.through(selected),
             global_generations: global_generations.through(selected.basis.version()),
-            edep: edep.through(selected.basis.version()),
             edep_cover: edep_cover.through(selected.basis.version()),
             tenancy: tenancy.through(selected.basis.version()),
             live,

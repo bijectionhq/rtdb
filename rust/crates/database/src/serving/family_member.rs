@@ -65,7 +65,7 @@ pub struct MemberSubjectPage {
     pub ceiling: u64,
     pub hits: Vec<SubjectHit>,
     pub next: Option<MemberSubjectPosition>,
-    pub edep_max: u64,
+    pub edep_cover: Option<rtdb_history::edep::EdepCoverStamp>,
     pub rows_scanned: u32,
 }
 
@@ -669,8 +669,8 @@ impl PlacedDatabase {
                                     }
                                     readable[index] = exists(cut.basis);
                                 }
-                                let edep_max = head.owner_read_evidence().edep_at(cut.basis.version()).unwrap_or_default();
-                                let mut result = MemberSubjectPage { ceiling, edep_max, ..Default::default() };
+                                let edep_cover = head.owner_read_evidence().edep_at(cut.basis.version())?;
+                                let mut result = MemberSubjectPage { ceiling, edep_cover, ..Default::default() };
                                 let MemberSubjectWork::Scan { position, rows, .. } = work else { return Ok(result) };
                                 let start = position.table as usize;
                                 if start >= tables.len() { return Err(incomplete()); }
@@ -745,7 +745,7 @@ impl PlacedDatabase {
                                     };
                                     result.hits = page.hits;
                                     result.rows_scanned = page.rows_scanned;
-                                    result.edep_max = result.edep_max.max(page.edep_max);
+                                    result.edep_cover = rtdb_history::edep::EdepCoverStamp::join_all(result.edep_cover.iter().chain(page.edep_cover.as_ref()))?;
                                     let table = index as u32;
                                     result.next = if page.next.is_some() {
                                         Some(MemberSubjectPosition { table, part, after: page.next })

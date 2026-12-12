@@ -1,0 +1,9 @@
+syntax = "proto3";
+
+package rtdb.fold;
+
+// Binds a stamp-carrying Beacon to a restore order at the stream head.
+message EdepHeadRestore {
+  uint64 cut = 1;
+  bytes retry_digest = 2;
+}

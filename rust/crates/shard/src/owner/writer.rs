@@ -1513,6 +1513,11 @@ impl ShardWriter {
                     let inventory = rtdb_fold_persisted::catalog::roots::host_inventory();
                     self.pipeline.fold_control(|owner| owner.admit_schemas(admission.clone(), &inventory))?;
                 }
+                <rtdb_fold_persisted::history::edep_cover::EdepHeadRestore as Schema>::NAME => {
+                    if let Some((_, cover)) = rtdb_fold_persisted::history::edep_cover::EdepHeadRestore::read(&global.sections)? {
+                        self.pipeline.fold_control(|head| head.with_stamped_restore_head(global.version, &cover, false))?;
+                    }
+                }
                 <rtdb_history::lineage::Restored as Schema>::NAME => {
                     self.apply_restored(global.version, &global.sections).await?;
                 }

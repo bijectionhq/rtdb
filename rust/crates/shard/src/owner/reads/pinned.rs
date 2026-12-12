@@ -158,13 +158,6 @@ impl PinnedCut {
     /// The version every part is complete through and read at.
     pub fn version(&self) -> Version { self.version }
 
-    /// The coarse R103 dependency of the owners selected for this window at the pinned cut.
-    /// A stream held only to establish the cut's clock contributes no stamp.
-    pub fn owner_edep_max(&self) -> Result<Option<u64>> {
-        self.require_held()?;
-        Ok(self.parts.values().filter_map(|part| part.head().meta.index().edep_at(self.version)).max())
-    }
-
     /// Join the selected owners at this cut and the masks admitted with their snapshots.
     pub fn erasure_dependency(&self) -> Result<Option<EdepCoverStamp>> {
         self.require_held()?;
@@ -412,9 +405,6 @@ impl ShardReads {
         let discovery = self.pin_cut(&group, at).await?;
         let time = discovery.time(source).await?;
         for part in discovery.parts() {
-            let register = part.head().meta.index().edep_at(part.version());
-            let mask = part.head().snapshot().lineage_erasures().admitted_edep();
-            report.observe_registry_owner(part.shard().0, register.max(mask).unwrap_or_default());
             let owner = part.head().meta.index().edep_cover_at(part.version());
             let masks = part.head().snapshot().lineage_erasures().admitted_edep_covers();
             let cover = EdepCoverStamp::join_all(owner.into_iter().chain(masks).chain(discovery.family().admitted_edep_covers()))?;

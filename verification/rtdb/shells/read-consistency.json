@@ -165,7 +165,7 @@
         "rust/crates/database/src/serving.rs"
       ],
       "require": {
-        "speculative release re-admits the same position and compares the masks the answer held": "impl crate::delivery::PlaintextReleaseCheck for SpeculativeReadRelease \\{(?s:.*?)let current = self\\.database\\.admit_speculative_read\\(self\\.generation, self\\.position, self\\.epoch, self\\.pool\\.as_deref\\(\\)\\)\\.await\\?;\\s*if current\\.family_closure\\(\\)\\.read_fingerprint\\(\\) != self\\.mask \\{\\s*self\\.report\\.observe_edep\\(current\\.family_closure\\(\\)\\.admitted_edep\\(\\)\\.unwrap_or_default\\(\\)\\);\\s*return Err\\(Anomaly::from_code\\(rtdb_fold_core::errors::ERASED_SINCE_BASIS,"
+        "speculative release re-admits the same position and compares the masks the answer held": "impl\\s+crate::delivery::PlaintextReleaseCheck\\s+for\\s+SpeculativeReadRelease\\s+\\{\\s+fn\\s+require_current\\(\\&self\\)\\s+\\->\\s+std::pin::Pin<Box<dyn\\s+Future<Output\\s+=\\s+Result<\\(\\)>>\\s+\\+\\s+Send\\s+\\+\\s+'_>>\\s+\\{\\s+Box::pin\\(async\\s+\\{\\s+let\\s+current\\s+=\\s+self\\.database\\.admit_speculative_read\\(self\\.generation,\\s+self\\.position,\\s+self\\.epoch,\\s+self\\.pool\\.as_deref\\(\\)\\)\\.await\\?;\\s+if\\s+current\\.family_closure\\(\\)\\.read_fingerprint\\(\\)\\s+!=\\s+self\\.mask\\s+\\{\\s+self\\.report\\.observe_cover\\(rtdb_history::edep::EdepCoverStamp::join_all\\(current\\.family_closure\\(\\)\\.admitted_edep_covers\\(\\)\\)\\?\\.as_ref\\(\\)\\)\\?;\\s+return\\s+Err\\(Anomaly::from_code\\(rtdb_fold_core::errors::ERASED_SINCE_BASIS,"
       }
     },
     {
