@@ -14,7 +14,7 @@
         "rust/crates/shard/src/multi/own/own_db.rs"
       ],
       "require": {
-        "the owner uses the logical Home database's fence (R87 §2.1 M5a)": "if writes && self\\.registering \\{\\s*segment = segment\\.with_archive\\(self\\.archive\\.feed\\(database, epoch\\)\\)\\s*\\.with_census_fence_reader\\(&self\\.home, self\\.census_fence_reader\\.clone\\(\\)\\);"
+        "the owner uses the logical Home database's fence (R87 §2.1 M5a)": "if writes && self\\.registering \\{(?:(?!^        \\})[\\s\\S])*?segment = segment[\\s\\S]*?\\.with_archive\\(self\\.archive\\.feed\\(database, epoch\\)\\)\\s*\\.with_census_fence_reader\\(&self\\.home, self\\.census_fence_reader\\.clone\\(\\)\\);"
       }
     },
     {

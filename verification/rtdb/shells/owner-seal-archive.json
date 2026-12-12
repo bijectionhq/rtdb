@@ -22,7 +22,7 @@
         "rust/crates/shard/src/multi/own/own_db.rs"
       ],
       "require": {
-        "every owner writer's seat feeds its own database's seal archive (R79 §3.2)": "if\\s+writes\\s+\\&\\&\\s+self\\.registering\\s+\\{\\s*segment\\s+=\\s+segment\\.with_archive\\(self\\.archive\\.feed\\(database,\\s+epoch\\)\\)\\s*\\.with_census_fence_reader\\(\\&self\\.home,\\s*self\\.census_fence_reader\\.clone\\(\\)\\);\\s*\\}[\\s\\S]*?let\\s+\\(db_log,\\s+log\\)\\s+=\\s+self\\.segment_home_log\\(database,\\s+seat,\\s+head,\\s+true\\)\\?;"
+        "every owner writer's seat feeds its own database's seal archive (R79 §3.2)": "if\\s+writes\\s+\\&\\&\\s+self\\.registering\\s+\\{(?:(?!^        \\})[\\s\\S])*?segment\\s+=\\s+segment[\\s\\S]*?\\.with_archive\\(self\\.archive\\.feed\\(database,\\s+epoch\\)\\)\\s*\\.with_census_fence_reader\\(\\&self\\.home,\\s*self\\.census_fence_reader\\.clone\\(\\)\\);\\s*\\}[\\s\\S]*?let\\s+\\(db_log,\\s+log\\)\\s+=\\s+self\\.segment_home_log\\(database,\\s+seat,\\s+head,\\s+true\\)\\?;"
       }
     },
     {

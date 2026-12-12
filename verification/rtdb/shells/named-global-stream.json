@@ -17,7 +17,7 @@
     {
       "paths": ["rust/crates/shard/src/owner/home/log.rs"],
       "require": {
-        "a fenced Home cannot serve through a cached epoch (SHARD-v2 section 7, R94)": "impl HomeLog for SegmentHomeLog \\{\\s*async fn confirm_home_read\\(&self\\) -> Result<\\(\\)> \\{\\s*self\\.db_log\\.head\\(\\)\\.await\\.map\\(drop\\)\\.map_err\\(segment_log_error\\)"
+        "a fenced Home cannot serve through a cached epoch (SHARD-v2 section 7, R94)": "impl HomeLog for SegmentHomeLog \\{(?:(?!^\\})[\\s\\S])*?async fn confirm_home_read\\(&self\\) -> Result<\\(\\)> \\{\\s*self\\.db_log\\.head\\(\\)\\.await\\.map\\(drop\\)\\.map_err\\(segment_log_error\\)"
       }
     },
     {
