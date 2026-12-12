@@ -36,7 +36,7 @@ pub(in crate::transact) fn validate_admission(tx: &ResolvedTransact) -> Result<(
     Ok(())
 }
 
-pub(crate) fn decide_resolution(view: &View<'_>, resolution: &FamilyResolution, frame: Frame, now: Timestamp, legal_erasure_bound: std::time::Duration, scoped_attempt: Option<rtdb_fold_persisted::history::FreezeAttempt>,
+pub(crate) fn decide_resolution(view: &View<'_>, resolution: &FamilyResolution, frame: Frame, now: Timestamp, legal_erasure_bound: std::time::Duration, scoped_attempt: Option<rtdb_format::log_record::shard::FreezeAttempt>,
 ) -> Result<Decision> {
     if let Some(receipt) = retry_receipt(view, resolution)? {
         return Ok(Decision::Answer(receipt));

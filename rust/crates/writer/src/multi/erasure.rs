@@ -11,7 +11,7 @@ mod adoption;
 pub use adoption::DescendantBindingReader;
 pub(super) use adoption::{ProbeProgress, ProbeRound};
 mod hold;
-pub use hold::settled_family_cut;
+pub use hold::{FamilyCapture, settled_family_cut};
 
 pub struct ErasureView<'a> {
     pub(super) database: &'a WriterCore,

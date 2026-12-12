@@ -8,7 +8,8 @@ use std::{
 
 use async_trait::async_trait;
 use rtdb_fold_core::erasure::FamilyErase;
-use rtdb_fold_persisted::history::{AnchorAttempt, AnchorChange, FreezeAttempt, UnitAnchor};
+use rtdb_fold_persisted::history::{AnchorAttempt, AnchorChange, UnitAnchor};
+use rtdb_format::log_record::shard::FreezeAttempt;
 use rtdb_format::log_record::shard::XactOutcome;
 use rtdb_tx::{anchors::AnchorCommit, request::FamilyResolution};
 use rtdb_value::unit_digest::UnitAnchorKey;

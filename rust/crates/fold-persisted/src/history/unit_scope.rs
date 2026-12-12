@@ -28,7 +28,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rtdb_format::log_record::shard::{ScopedErase, ShardId};
+use rtdb_format::log_record::shard::{FreezeAttempt, ScopedErase, ShardId};
 use rtdb_typed::erase::binding::{BindingPoint, BoundUnit};
 use rtdb_value::{cell::Cell, error::{Anomaly, Result}, id::Place, unit_digest::UnitAnchorKey};
 use serde::{Deserialize, Serialize};
@@ -38,20 +38,6 @@ use crate::errors::ANCHOR_INVALID;
 /// The place a row lies in as a unit's registration names it: `Home` for a row of a table no placement places, otherwise
 /// its iid place prefix.
 pub fn registered_place(cell: Cell) -> Place { cell.place() }
-
-/// The coordinator's identity and durable head when it starts a scoped erase attempt.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-pub struct FreezeAttempt {
-    pub coordinator: ShardId,
-    pub epoch: u64,
-    pub h: u64,
-}
-
-impl FreezeAttempt {
-    pub fn supersedes(self, old: Self) -> bool {
-        self.coordinator == old.coordinator && self > old
-    }
-}
 
 /// The qualifier of an anchor effect. A clear can explicitly name an attemptless freeze.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]

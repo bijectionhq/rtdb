@@ -298,6 +298,14 @@ pub struct PlacementChange {
     pub to: Owner,
 }
 
+/// A shard's continuous ownership of at least one selected cell, clipped to the requested window.
+/// Both endpoints are inclusive.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Tenure {
+    pub from: Version,
+    pub to: Version,
+}
+
 /// One state of the placement map in the trail of its `Place` folds: the ranges and epochs from `version` until the
 /// next step.
 #[derive(Clone, Debug)]
@@ -1433,10 +1441,49 @@ impl ShardPlacement {
             .filter_map(|step| step.change.clone()).collect()
     }
 
+    /// Owners of any selected place in the inclusive retained window, including givers that left placement.
+    /// The caller checks that the requested window starts at or above the placement trail floor.
+    pub fn historical_owners(
+        &self, places: &BTreeSet<Place>, from: Version, to: Version,
+    ) -> BTreeSet<(ShardId, Tenure)> {
+        let mut history = BTreeSet::new();
+        if from > to || from.0 < self.trail_floor() {
+            return history;
+        }
+        let owners = |ranges: &RangeMap| {
+            places.iter().flat_map(|place| match place.cells() {
+                Some(cells) => Self::givers_in(ranges, cells.start, cells.end_wide()),
+                None => BTreeSet::from([ShardId::HOME]),
+            }).collect::<BTreeSet<_>>()
+        };
+        let steps = &self.trail.0;
+        let first = steps.partition_point(|step| step.version <= from.0);
+        let ranges = first.checked_sub(1).map_or(&self.ranges, |i| &steps[i].ranges);
+        let mut open: BTreeMap<_, _> = owners(ranges).into_iter().map(|shard| (shard, from)).collect();
+        for step in steps[first..].iter().take_while(|step| step.version <= to.0) {
+            let now = owners(&step.ranges);
+            open.retain(|&shard, start| {
+                if now.contains(&shard) {
+                    return true;
+                }
+                history.insert((shard, Tenure { from: *start, to: Version(step.version - 1) }));
+                false
+            });
+            for shard in now {
+                open.entry(shard).or_insert(Version(step.version));
+            }
+        }
+        history.extend(open.into_iter().map(|(shard, from)| (shard, Tenure { from, to })));
+        history
+    }
+
     /// The shards that own any cell in `[start, end)` now, home where no range covers it.
     fn givers(&self, start: u64, end: u128) -> impl Iterator<Item = ShardId> + '_ {
-        shard_runs(&self.ranges, u128::from(start), end).into_iter().map(|(_, _, shard)| ShardId(shard))
-            .collect::<BTreeSet<_>>().into_iter()
+        Self::givers_in(&self.ranges, start, end).into_iter()
+    }
+
+    fn givers_in(ranges: &RangeMap, start: u64, end: u128) -> BTreeSet<ShardId> {
+        shard_runs(ranges, u128::from(start), end).into_iter().map(|(_, _, shard)| ShardId(shard)).collect()
     }
 
     /// The shards that own any cell of `range` now, home where no range covers a cell of it: who a `Place` of `range` takes
@@ -2356,6 +2403,24 @@ mod tests {
     fn cell(prefix: u32, coordinate: u32) -> Cell { Cell::At(u64::from(prefix) << 32 | u64::from(coordinate)) }
 
     fn cells(start: u64, end: Option<u64>) -> PlacedRange { PlacedRange::Cells { start, end } }
+
+    #[test]
+    fn historical_owners_keep_the_giver_of_half_a_place_until_its_merge() -> Result<()> {
+        let mut map = ShardPlacement::default();
+        let whole = prefixes(7, Some(8));
+        let upper = cells((7u64 << 32) + 1, Some(8 << 32));
+        map.place(&[whole], ShardId(1), 1, 10)?;
+        map.place(&[upper], ShardId(2), 1, 20)?;
+        map.place(&[upper], ShardId::HOME, 0, 30)?;
+        let tenure = |from, to| Tenure { from: Version(from), to: Version(to) };
+        assert_eq!(map.historical_owners(&BTreeSet::from([at(7)]), Version(6), Version(35)), BTreeSet::from([
+            (ShardId::HOME, tenure(6, 9)),
+            (ShardId(1), tenure(10, 35)),
+            (ShardId(2), tenure(20, 29)),
+            (ShardId::HOME, tenure(30, 35)),
+        ]));
+        Ok(())
+    }
 
     #[test]
     fn an_unplaced_database_has_no_placement_and_everything_is_home_s() {

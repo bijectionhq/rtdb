@@ -105,6 +105,7 @@ pub struct LogShardDatabases {
     /// The database's unpublished-bytes bound U, which each shard database's Logkeeper quota backstops (SHARD-v2 R59).
     unpublished: u64,
     erase_ledger_bytes: u64,
+    hold_fold: Option<(Arc<rtdb_unit_store::cache::BufferPool>, Arc<rtdb_budget::memory::MemoryBudget>)>,
     /// The newest writer's seat on each shard database, which a trim drops that database's segments through.
     seats: Mutex<BTreeMap<Uuid, SegmentLog>>,
     /// Where the shard databases' seal archives lie (R79 §3.2): every owner seat feeds its own database's.
@@ -170,8 +171,46 @@ impl LogShardDatabases {
     ) -> Self {
         Self {
             home, owners, store, protection, runtime_now, deadlines: None, unpublished, seats: Mutex::new(BTreeMap::new()), registering: true,
-            archive, erase_ledger_bytes, census_fence_reader: None,
+            archive, erase_ledger_bytes, hold_fold: None, census_fence_reader: None,
         }
+    }
+
+    pub(crate) fn with_hold_fold(
+        self, buffers: Arc<rtdb_unit_store::cache::BufferPool>, memory: Arc<rtdb_budget::memory::MemoryBudget>,
+    ) -> Self {
+        Self { hold_fold: Some((buffers, memory)), ..self }
+    }
+
+    pub(crate) fn hold_fold(&self) -> Result<&(Arc<rtdb_unit_store::cache::BufferPool>, Arc<rtdb_budget::memory::MemoryBudget>)> {
+        self.hold_fold.as_ref().ok_or_else(|| Anomaly::from_code(crate::CERTIFICATE_REQUIRED,
+            "The family hold reader lacks its owner fold"))
+    }
+
+    pub(crate) async fn hold_root_at(
+        &self, home: &rtdb_fold_persisted::head::HeadState, database: Uuid, at: Version,
+    ) -> Result<(rtdb_fold_persisted::head::HeadState, Lsn, Version)> {
+        let missing = || Anomaly::from_code(crate::CERTIFICATE_REQUIRED,
+            "A certified owner has no registered root at or below the hold cut")
+            .with_context("cut", at.0.into()).with_context("owner-database", database.to_string().into());
+        let store = self.store.as_ref();
+        let register = CollectionRecords::new(store).read_root_register(database).await?.ok_or_else(missing)?;
+        let mut published: Vec<_> = register.root_published().collect();
+        published.sort_unstable_by(|a, b| b.cmp(a));
+        for (through, digest) in published {
+            let registered = RegisteredRetainedRoot::require(store, database, Lsn(through), digest).await?;
+            let (checkpoint, frontier) = self.owner_checkpoint(registered).await?;
+            if frontier > at {
+                continue;
+            }
+            let catalog = registered.open_catalog(home.catalog()).await?;
+            if catalog.frontier() != frontier {
+                return Err(Anomaly::from_code(rtdb_fold_persisted::errors::ROOT_MISMATCH,
+                    "The registered owner's catalog and checkpoint have different frontiers"));
+            }
+            let head = home.clone().with_catalog(Arc::new(catalog)).flushed_image()?.ok_or_else(missing)?;
+            return Ok((head, checkpoint.through, frontier));
+        }
+        Err(missing())
     }
 
     /// These databases, each settling the row deadlines its frames edit into `deadlines` (SHARD-v2 R12).

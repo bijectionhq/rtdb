@@ -122,7 +122,7 @@ pub struct DecisionContext<'a> {
     pub now: Timestamp,
     pub write: WriteContext<'a>,
     pub compaction_horizon: Timestamp,
-    pub scoped_attempt: Option<rtdb_fold_persisted::history::FreezeAttempt>,
+    pub scoped_attempt: Option<rtdb_format::log_record::shard::FreezeAttempt>,
 }
 
 impl<'a> DecisionContext<'a> {
@@ -131,7 +131,7 @@ impl<'a> DecisionContext<'a> {
         DecisionContext { write: WriteContext { committed_fence_head: Some(head), ..self.write }, ..self }
     }
 
-    pub fn with_scoped_attempt(mut self, attempt: Option<rtdb_fold_persisted::history::FreezeAttempt>) -> Self {
+    pub fn with_scoped_attempt(mut self, attempt: Option<rtdb_format::log_record::shard::FreezeAttempt>) -> Self {
         self.scoped_attempt = attempt;
         self
     }

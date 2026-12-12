@@ -68,7 +68,7 @@ pub use multi::topology::handoff::{DeadlineSlots, HandedExpiries, MovedPlaces};
 pub use multi::row_restore::RowRestore;
 pub use owner::home::log::{DeadlineSink, HomeAppended, HomeLog, LoggedFrame, MemoryHomeLog, SegmentHomeLog};
 pub use owner::port::{
-    OwnerPort,
+    HoldCapturePort, OwnerPort,
     AppendTerms, Ask, Bound, CommittedFrame, FenceGrant, ReserveAsk, TurnAsk, TurnCheckAsk, FrameBatch, Forwarded, GlobalRecord, GrantAsk, GrantVector, Granted, Reopened, SHARD_HOME_ONLY_ANCHOR_ELSEWHERE, SHARD_LATE, SHARD_MISROUTED, SHARD_MOVED,
     SHARD_STALE, SHARD_UNSUPPORTED, ShardFrame, ShardGrant, StagingGround, StreamRound, is_database_gone, is_definite, is_fenced, is_moved, is_stale, is_unsupported,
 };

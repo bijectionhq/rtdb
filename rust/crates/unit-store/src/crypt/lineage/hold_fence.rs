@@ -1,10 +1,103 @@
 //! A family root's open legal-hold fence. It contains selectors, never row images.
 
 use super::*;
+use rtdb_format::log_record::shard::{FreezeAttempt, ShardId};
+use rtdb_value::coord::{Lsn, Version};
 use rtdb_value::error::{BusyKind, Kind};
 use std::sync::Arc;
 
 const FORMAT: u8 = 1;
+const FENCE_FORMAT: u8 = 2;
+const LEASE_FORMAT: u8 = 1;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FenceIdentity {
+    pub request_id: [u8; 32],
+    pub attempt: FreezeAttempt,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Record2 {
+    pub fence: HoldFence,
+    pub identity: FenceIdentity,
+    pub coordinator: (ShardId, u64),
+    pub ticket: (u64, u64),
+    pub phase: FencePhase,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub enum FencePhase {
+    Arming,
+    Capturing { births: BTreeSet<Uuid> },
+    Captured { members: BTreeSet<Uuid> },
+    Granted { v: Version },
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HoldLease {
+    pub epoch: u64,
+    pub seq: u64,
+    pub state: HoldLeaseState,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub enum HoldLeaseState {
+    Opening { sent_through: Lsn },
+    Open { fence_seen: Option<FenceIdentity>, sent_through: Lsn },
+    Ended { last: Lsn },
+}
+
+impl Record2 {
+    pub async fn read(store: &UnitStore, root: Uuid) -> Result<Option<(Self, Tag)>> {
+        read_hold_record(store, &key(root)?, FENCE_FORMAT, "A family hold fence").await
+    }
+
+    pub async fn write(&self, store: &UnitStore, root: Uuid, expected: Option<&Tag>) -> Result<Option<Tag>> {
+        write_hold_record(store, &key(root)?, expected, FENCE_FORMAT, self).await
+    }
+}
+
+impl HoldLease {
+    pub async fn read(store: &UnitStore, root: Uuid, stream: Uuid) -> Result<Option<(Self, Tag)>> {
+        read_hold_record(store, &lease_key(root, stream)?, LEASE_FORMAT, "A stream hold lease").await
+    }
+
+    pub async fn write(&self, store: &UnitStore, root: Uuid, stream: Uuid, expected: Option<&Tag>) -> Result<Option<Tag>> {
+        write_hold_record(store, &lease_key(root, stream)?, expected, LEASE_FORMAT, self).await
+    }
+}
+
+fn lease_key(root: Uuid, stream: Uuid) -> Result<ObjectKey> {
+    Ok(Passthrough::register_entry(Register::Lineage, &format!("{}/hold-leases/{}", root.simple(), stream.simple()))?
+        .key().clone())
+}
+
+async fn read_hold_record<T: serde::de::DeserializeOwned>(
+    store: &UnitStore, key: &ObjectKey, format: u8, name: &str,
+) -> Result<Option<(T, Tag)>> {
+    let Some((bytes, tag)) = store.get_tagged(key).await? else { return Ok(None) };
+    let body = unframed(&bytes, format, crate::errors::FORMAT_UNSUPPORTED, name)?;
+    Ok(Some((serde_json::from_slice(body).map_err(|_| malformed())?, tag)))
+}
+
+async fn write_hold_record(
+    store: &UnitStore, key: &ObjectKey, expected: Option<&Tag>, format: u8, record: &impl Serialize,
+) -> Result<Option<Tag>> {
+    let bytes = framed(format, &serde_json::to_vec(record).map_err(|_| malformed())?);
+    if let Some(tag) = expected {
+        return Ok(match store.replace(key, tag, bytes).await? {
+            ReplaceOutcome::Replaced(tag) => Some(tag),
+            ReplaceOutcome::Conflict => None,
+        });
+    }
+    Ok(match store.create(key, bytes).await? {
+        CreateOutcome::Created(tag) => Some(tag),
+        CreateOutcome::Occupied => None,
+    })
+}
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -337,5 +430,38 @@ pub async fn append_claims(store: &UnitStore, stream: Uuid) -> Result<Vec<(u64, 
             return Ok(claims);
         }
         after = page.into_iter().last().map(|object| object.key);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hold_lease_round_trips_the_opening_boundary_and_fence_identity() {
+        let identity = FenceIdentity {
+            request_id: [7; 32],
+            attempt: FreezeAttempt { coordinator: ShardId(2), epoch: 5, h: 12 },
+        };
+        for state in [
+            HoldLeaseState::Opening { sent_through: Lsn(13) },
+            HoldLeaseState::Open { fence_seen: Some(identity), sent_through: Lsn(17) },
+            HoldLeaseState::Ended { last: Lsn(19) },
+        ] {
+            let lease = HoldLease { epoch: 4, seq: 3, state };
+            let encoded = serde_json::to_vec(&lease).unwrap();
+            assert_eq!(serde_json::from_slice::<HoldLease>(&encoded).unwrap(), lease);
+        }
+    }
+
+    #[test]
+    fn format_two_fence_rejects_the_legacy_record() {
+        let legacy = Record {
+            fence: HoldFence::new([7; 32], 2, BTreeSet::new()),
+            phase: Phase::Capturing { births: BTreeSet::new() },
+        };
+        let bytes = encode(&legacy).unwrap();
+        let error = unframed(&bytes, FENCE_FORMAT, crate::errors::FORMAT_UNSUPPORTED, "A family hold fence").unwrap_err();
+        assert_eq!(error.code, crate::errors::FORMAT_UNSUPPORTED);
     }
 }

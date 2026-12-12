@@ -35,7 +35,7 @@ pub(in crate::transact) struct AdapterResolve<'a> {
     pub(in crate::transact) binding_xact: Option<crate::decide::BindingXact<'a>>,
     pub(in crate::transact) answer_replays: Option<&'a super::super::answer_replay::AnswerReplays>,
     pub(in crate::transact) committed_fence_head: Option<&'a rtdb_fold_persisted::history::DbHead>,
-    pub(in crate::transact) scoped_attempt: Option<rtdb_fold_persisted::history::FreezeAttempt>,
+    pub(in crate::transact) scoped_attempt: Option<rtdb_format::log_record::shard::FreezeAttempt>,
 }
 
 /// One adapter submission, decided at `view`. A submission that resolves to writes records them, and its submit frame,

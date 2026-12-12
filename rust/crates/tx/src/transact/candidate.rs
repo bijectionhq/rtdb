@@ -1,6 +1,7 @@
 //! One arm of a decision: its operations as effects, read back through its own writes.
 
-use rtdb_fold_persisted::history::{AnchorAttempt, AnchorChange, FreezeAttempt};
+use rtdb_fold_persisted::history::{AnchorAttempt, AnchorChange};
+use rtdb_format::log_record::shard::FreezeAttempt;
 use rtdb_value::{coord::TimedCut as Cut, labels::DecisionVisibility};
 use super::db_writer::{Effect, DbHead, PlacedWrite, Reads, Version, visible};
 use super::state::{Rows, View, current_generation};

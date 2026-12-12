@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/fold-persisted/src/history/unit_scope.rs"
+        "rust/crates/format/src/log_record/shard.rs"
       ],
       "require": {
         "E.9 only the same coordinator may replace its old attempt": "self\\.coordinator\\s+==\\s+old\\.coordinator\\s+\\&\\&\\s+self\\s+>\\s+old"

@@ -43,7 +43,7 @@ use super::scoped::ScopedDecision;
 
 #[path = "../../multi/writer/cross_attempt.rs"]
 mod cross_attempt;
-use rtdb_fold_persisted::history::FreezeAttempt;
+use rtdb_format::log_record::shard::FreezeAttempt;
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
 
 use rtdb_budget::memory::MemoryBudget;

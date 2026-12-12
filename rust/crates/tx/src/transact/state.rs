@@ -873,7 +873,7 @@ pub(crate) struct Input<'a> {
     pub(crate) visibility: Option<&'a rtdb_value::labels::DecisionVisibility>,
     pub(crate) answer_replays: Option<&'a super::answer_replay::AnswerReplays>,
     pub(crate) committed_fence_head: Option<&'a DbHead>,
-    pub(crate) scoped_attempt: Option<rtdb_fold_persisted::history::FreezeAttempt>,
+    pub(crate) scoped_attempt: Option<rtdb_format::log_record::shard::FreezeAttempt>,
     /// The shard deciding a single shard's write (SHARD-v2 R59, [`crate::decide::WriteContext::single_shard`]).
     pub(crate) single_shard: Option<rtdb_format::log_record::shard::ShardId>,
     pub(crate) binding_xact: Option<crate::decide::BindingXact<'a>>,

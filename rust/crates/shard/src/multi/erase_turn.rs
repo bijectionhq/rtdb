@@ -60,7 +60,7 @@ pub struct EraseXactAsk {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FrozenErase {
-    pub attempt: rtdb_fold_persisted::history::FreezeAttempt,
+    pub attempt: rtdb_format::log_record::shard::FreezeAttempt,
     pub since: rtdb_value::timestamp::Timestamp,
 }
 

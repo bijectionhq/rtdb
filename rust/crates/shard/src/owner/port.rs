@@ -12,6 +12,22 @@ use rtdb_value::{error::{Anomaly, ConflictKind, Kind, NotFoundKind, Result, Unsu
 use rtdb_fold_persisted::row_deadlines::ExpiryDeadline;
 use rtdb_writer::writer::row_deadlines::{AutomaticExpiryEdits, GuardedElsewhere};
 
+/// A coordinator's passive reader of descendant and undone legal-hold versions.
+#[async_trait::async_trait]
+pub trait HoldCapturePort: Send + Sync {
+    async fn settle_and_capture_descendants(
+        &self,
+        fence: &rtdb_unit_store::crypt::lineage::hold_fence::HoldFence,
+        units: &std::collections::BTreeSet<Vec<u8>>,
+    ) -> Result<Vec<rtdb_typed::submit::FamilyHoldVersion>>;
+
+    async fn capture_undone_cuts(
+        &self,
+        issuer: &rtdb_fold_persisted::head::HeadState,
+        units: &std::collections::BTreeSet<Vec<u8>>,
+    ) -> Result<Vec<rtdb_typed::submit::FamilyHoldVersion>>;
+}
+
 /// The code of the definite refusal home gives a grant or a frame whose `(shard, epoch)` or home epoch is no longer
 /// current (V9), or a frame whose version is not above the last one appended for its own stream (V1). Nothing it names
 /// was appended, so the shard re-admits the work.

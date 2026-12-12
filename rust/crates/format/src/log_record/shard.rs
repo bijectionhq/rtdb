@@ -26,6 +26,20 @@ impl ShardId {
     pub const HOME: Self = Self(0);
 }
 
+/// The coordinator's identity and durable head when it starts a scoped erase attempt.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
+pub struct FreezeAttempt {
+    pub coordinator: ShardId,
+    pub epoch: u64,
+    pub h: u64,
+}
+
+impl FreezeAttempt {
+    pub fn supersedes(self, old: Self) -> bool {
+        self.coordinator == old.coordinator && self > old
+    }
+}
+
 /// A unit of ownership: the 4-byte iid prefixes of the placed tables in `[start, end)`, `end` `None` reaching the top
 /// of the prefix space, a range of 64-bit cells (SHARD-v2 R57), or `Home`, which owns every row of an undeclared table.
 ///

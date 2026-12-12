@@ -22,6 +22,7 @@ pub const DATABASE_REFERENCE_FORMAT: Code =
 pub const DISPOSAL_TOMBSTONE: Code = Code::new("rtdb/disposal-tombstone", Kind::Fault(FaultKind::Internal));
 pub const EMPTY_RECORD: Code = Code::new("rtdb.unit-store/empty-record", Kind::Fault(FaultKind::Internal));
 pub const FILE_SIZE: Code = Code::new("rtdb.store/file-size", Kind::Unsupported(UnsupportedKind::Unsupported));
+pub const FORMAT_UNSUPPORTED: Code = Code::new("rtdb/format-unsupported", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const FORK_EDGE_MISSING: Code = Code::new("rtdb/fork-edge-missing", Kind::Fault(FaultKind::Internal));
 pub const FORK_PARENT_CONFLICT: Code = Code::new("rtdb/fork-parent-conflict", Kind::Fault(FaultKind::Internal));
 pub const FORK_ROOT_REFERENCE_FORMAT: Code = Code::new("rtdb/fork-root-reference-format", Kind::Unsupported(UnsupportedKind::Unsupported));

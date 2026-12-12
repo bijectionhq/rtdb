@@ -320,7 +320,7 @@ pub fn erase_xact_ask(ask: &EraseXactAsk) -> pb::XactAsk {
 }
 
 pub fn erase_xact_ask_from(wire: &pb::XactAsk) -> Result<EraseXactAsk> {
-    use rtdb_fold_persisted::history::FreezeAttempt;
+    use rtdb_format::log_record::shard::FreezeAttempt;
     use rtdb_value::unit_digest::{UnitAnchorKey, UnitDigest};
     let auth = wire.erase_turn.as_ref().ok_or_else(|| malformed("erase turn"))?;
     let turn = erase_turn_from(auth.turn.clone().ok_or_else(|| malformed("erase turn"))?)?;

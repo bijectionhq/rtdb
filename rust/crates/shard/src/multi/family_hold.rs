@@ -9,14 +9,47 @@ use rtdb_history::frame_header::FrameStream;
 use rtdb_log::segment_log::SegmentLog;
 use rtdb_tx::{log_entry::RecordLog, transact::TransactState};
 use rtdb_unit_store::crypt::lineage::hold_fence::fenced;
-use rtdb_value::{coord::Version, error::Result};
+use rtdb_value::{coord::Version, error::{Anomaly, Result}};
 use rtdb_writer::{WriterCore, erasure::settled_family_cut};
+use uuid::Uuid;
 
 use crate::{
     CommittedFrame, GlobalRecord, LogShardDatabases,
-    multi::{home::ships_to_shards, xacts::held::UnsettledHold},
+    multi::{home::ships_to_shards, remote::topology::ReadTail, topology::global_records, xacts::held::UnsettledHold},
     stream_shard,
 };
+
+/// Folds the certified owners' retained roots and physical suffixes at the same placed cut.
+pub(crate) async fn certified_owner_heads(dbs: &LogShardDatabases, home: &HeadState, at: Version) -> Result<Vec<HeadState>> {
+    let database = Uuid::from_bytes(home.cut().basis.database_id());
+    let missing = || Anomaly::from_code(crate::CERTIFICATE_REQUIRED, "The family hold cut has no certified owner coverage")
+        .with_context("cut", at.0.into());
+    let certificate = crate::authenticate_retained_cut(dbs, database, home.meta.shard_placement(), at)
+        .await?.ok_or_else(missing)?;
+    let (buffers, memory) = dbs.hold_fold()?;
+    let mut heads = Vec::new();
+    for owner in certificate.owners {
+        let row = owner.at_v.row;
+        let shard = ShardId(row.shard);
+        let physical = if shard == ShardId::HOME { database } else { Uuid::from_bytes(row.database) };
+        let log = dbs.log_of(physical).await?;
+        let (root, root_lsn, frontier) = dbs.hold_root_at(home, physical, at).await?;
+        let frames = dbs.family_point_suffix(log, shard, root_lsn).await?;
+        if UnsettledHold::recover(shard, &frames, &[])?.is_some() {
+            return Err(fenced());
+        }
+        let globals = if shard == ShardId::HOME {
+            Vec::new()
+        } else {
+            global_records(&ReadTail(dbs.home_reader().await?), frontier, at).await?
+        };
+        let root = rtdb_tx::typed::derive::TypedProjections.restore_owner_total_clearance(&root, buffers, memory, shard).await?;
+        let mut state = TransactState::new(root, Arc::clone(memory));
+        crate::fold_exact(&mut state, buffers, &frames, &globals, at, shard).await?;
+        heads.push(state.head().clone());
+    }
+    Ok(heads)
+}
 
 pub(crate) async fn owner_heads(
     core: &WriterCore,
@@ -46,7 +79,7 @@ pub(crate) async fn owner_heads(
         core.options().limits.unpublished_bytes,
         archives,
         core.options().erase_ledger_bytes,
-    );
+    ).with_hold_fold(core.buffers(), Arc::clone(&core.options().memory));
     let (floor, home_tail) = log
         .read_retained(end, |at, bytes| log.decode(at, bytes))
         .await?;

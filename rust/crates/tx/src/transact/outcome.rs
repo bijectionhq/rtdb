@@ -995,7 +995,8 @@ mod tests {
 
     #[test]
     fn anchor_attempt_ordinal_pairs_with_entries_and_xact_copies_without_changing_the_payload() {
-        use rtdb_fold_persisted::history::{AnchorAttempt, AnchorAttempts, AnchorChange, DbHead, FreezeAttempt};
+        use rtdb_fold_persisted::history::{AnchorAttempt, AnchorAttempts, AnchorChange, DbHead};
+        use rtdb_format::log_record::shard::FreezeAttempt;
         use rtdb_format::log_record::shard::{CopyKind, ShardId, ShardRecord, XactOutcome};
 
         let unit = UnitAnchorKey::from_parts(17, UnitDigest([17; 32]));

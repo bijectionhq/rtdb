@@ -4,7 +4,7 @@ use prost::Message as _;
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_value::{error::{Anomaly, Result}, schema::{Schema, SchemaId}};
 
-use super::FreezeAttempt;
+use rtdb_format::log_record::shard::FreezeAttempt;
 use crate::{errors::ANCHOR_INVALID, proto, schemas::{ANCHOR_ATTEMPTS_ID, ANCHOR_ATTEMPTS_NAME}};
 
 /// Attempt identities by ordinal in one placed record. A present row with no ID

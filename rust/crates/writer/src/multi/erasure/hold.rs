@@ -1,11 +1,11 @@
 //! Collects a legal-hold cut while the family admission fence is open.
 
-use std::{collections::BTreeSet, sync::Arc};
+use std::{collections::BTreeSet, sync::Arc, time::Duration};
 
 use logkeeper_contract::{EndCause, Head, Lsn};
 use rtdb_fold_persisted::{
-    catalog::Admission,
-    ledger::erase_ledger::{AncestorMarks, ErasureReader},
+    catalog::{Admission, roots::Catalogs},
+    ledger::erase_ledger::{AncestorMarks, ErasureReader, MaskingMarks},
     placed_roots::{ColdImage, ColdRoot, object_at, recovery::walk},
 };
 use rtdb_log::{
@@ -17,7 +17,7 @@ use rtdb_tx::{
     replay::{Committed, ReplayError},
     transact::{GuardedWrite, TransactState, read_until},
 };
-use rtdb_typed::submit::Mutation;
+use rtdb_typed::submit::{FamilyHoldVersion, Mutation};
 use rtdb_unit_store::crypt::{
     lineage::{
         self,
@@ -25,6 +25,7 @@ use rtdb_unit_store::crypt::{
     },
     lineage_secrets::lineage_of,
 };
+use rtdb_unit_store::{cache::BufferPool, unit_store::{LineageStore, UnitStore}};
 use rtdb_value::{
     coord::WriterEpoch,
     error::{Kind, NotFoundKind, Result},
@@ -34,7 +35,40 @@ use uuid::Uuid;
 
 use crate::multi::{AppendAuthority, WriterCore};
 
+/// Passive reader of the versions protected by a family hold.
+pub struct FamilyCapture {
+    database: Uuid,
+    store: Arc<UnitStore>,
+    domain_objects: Arc<UnitStore>,
+    catalogs: Catalogs,
+    monotonic: Arc<dyn rtdb_effects::Monotonic>,
+    record_keys: crate::DomainRecordKeys,
+    domain: String,
+    units: LineageStore,
+    adapter_receipt_retention: Duration,
+    masking_marks: Option<MaskingMarks>,
+    erase_ledger_bytes: u64,
+    buffers: Arc<BufferPool>,
+}
+
 impl WriterCore {
+    pub fn family_capture(&self) -> FamilyCapture {
+        FamilyCapture {
+            database: self.options.database,
+            store: Arc::clone(&self.store),
+            domain_objects: Arc::clone(&self.options.domain_objects),
+            catalogs: self.catalogs.clone(),
+            monotonic: Arc::clone(&self.options.monotonic),
+            record_keys: self.options.record_keys.clone(),
+            domain: self.options.domain.clone(),
+            units: self.options.units.clone(),
+            adapter_receipt_retention: self.options.adapter_receipt_retention,
+            masking_marks: self.options.masking_marks.clone(),
+            erase_ledger_bytes: self.options.erase_ledger_bytes,
+            buffers: Arc::clone(&self.buffers),
+        }
+    }
+
     pub(in crate::multi) fn family_hold_mask_read(&self) -> Option<u64> {
         self.erasure_reader
             .mark()
@@ -180,8 +214,8 @@ impl WriterCore {
         if retry {
             return Ok((fence, request.clone(), admission));
         }
-        match self
-            .capture_family(&fence, head, local_writer.is_some(), &units, &mut admission)
+        match self.family_capture()
+            .capture_family(self, &fence, head, local_writer.is_some(), &units, &mut admission)
             .await
         {
             Ok(versions) => Ok((fence, request.clone().with_hold_family(versions), admission)),
@@ -197,18 +231,30 @@ impl WriterCore {
             .close(self.store.as_ref(), self.options.database)
             .await
     }
+}
+
+impl FamilyCapture {
+    /// The archive inputs are also used by the placed member's certified owner reader.
+    pub fn archive_source(&self) -> crate::cut_evidence::ArchiveSource {
+        crate::cut_evidence::ArchiveSource {
+            store: Arc::clone(&self.store),
+            domain: self.domain.clone(),
+            units: self.units.clone(),
+        }
+    }
 
     async fn capture_family(
         &self,
+        core: &WriterCore,
         fence: &HoldFence,
         issuer: &rtdb_tx::transact::HeadState,
         capture_issuer: bool,
         units: &BTreeSet<Vec<u8>>,
         admission: &mut Admission,
-    ) -> Result<Vec<rtdb_typed::submit::FamilyHoldVersion>> {
-        let database = self.options.database;
+    ) -> Result<Vec<FamilyHoldVersion>> {
+        let database = self.database;
         let store = self.store.as_ref();
-        let log = &self.db_log.seat().ok_or_else(rtdb_log::no_writer)?.log;
+        let log = &core.db_log.seat().ok_or_else(rtdb_log::no_writer)?.log;
         let mut captured = Vec::new();
         let mut visited = BTreeSet::new();
         let mut pending = vec![database];
@@ -227,7 +273,7 @@ impl WriterCore {
             }
             pending.extend(children);
             if member == database {
-                let head = with_capture_masks(issuer, &self.erasure_reader.current());
+                let head = with_capture_masks(issuer, &core.erasure_reader.current());
                 self.capture_undone_cuts(member, &head, units, admission, &mut captured)
                     .await?;
                 if capture_issuer {
@@ -249,21 +295,21 @@ impl WriterCore {
                 .map(|ancestor| Uuid::from_bytes(ancestor.database_id))
                 .collect();
             let chain = rtdb_maintenance::jobs::lineage_chain(
-                self.options.domain_objects.as_ref(),
+                self.domain_objects.as_ref(),
                 member,
                 ancestors,
             )
             .await?;
             let reader = ErasureReader::new(
                 Arc::clone(&self.store),
-                self.options.domain.clone(),
+                self.domain.clone(),
                 member,
-                self.options.masking_marks.clone(),
+                self.masking_marks.clone(),
             );
             let masks = reader
                 .refresh(
                     &chain,
-                    self.options.erase_ledger_bytes,
+                    self.erase_ledger_bytes,
                     AncestorMarks::Fresh,
                 )
                 .await?;
@@ -272,9 +318,9 @@ impl WriterCore {
                 .await?;
             if !head.meta.shard_placement().held_by_home() {
                 let reader_log = reader_log.as_ref().ok_or_else(hold_fence::fenced)?;
-                let owners = self
+                let owners = core
                     .plane()
-                    .family_hold_owner_heads(self, reader_log, &head, state.head)
+                    .family_hold_owner_heads(core, reader_log, &head, state.head)
                     .await?;
                 for owner in owners {
                     self.capture_hold_head(
@@ -293,13 +339,13 @@ impl WriterCore {
         Ok(captured)
     }
 
-    async fn capture_undone_cuts(
+    pub async fn capture_undone_cuts(
         &self,
         member: Uuid,
         head: &rtdb_tx::transact::HeadState,
         units: &BTreeSet<Vec<u8>>,
         admission: &mut Admission,
-        captured: &mut Vec<rtdb_typed::submit::FamilyHoldVersion>,
+        captured: &mut Vec<FamilyHoldVersion>,
     ) -> Result<()> {
         let masks = head.snapshot().lineage_erasures();
         let mut previous = None;
@@ -387,7 +433,7 @@ impl WriterCore {
         head: &rtdb_tx::transact::HeadState,
         units: &BTreeSet<Vec<u8>>,
         admission: &mut Admission,
-        captured: &mut Vec<rtdb_typed::submit::FamilyHoldVersion>,
+        captured: &mut Vec<FamilyHoldVersion>,
     ) -> Result<()> {
         captured.extend(
             rtdb_tx::transact::retained_hold_versions(head, &self.buffers, admission, units)
@@ -411,10 +457,10 @@ impl WriterCore {
             Head::Hot { .. } => {
                 let segment = head.segment().ok_or_else(hold_fence::fenced)?;
                 let (image, tail) = walk(&log, self.store.as_ref(), &segment).await?;
-                let monotonic = Arc::clone(&self.options.monotonic);
+                let monotonic = Arc::clone(&self.monotonic);
                 let reader = SegmentLog::new(member)
                     .with_record_protection(Arc::new(
-                        self.options.record_keys.protection(member, founder),
+                        self.record_keys.protection(member, founder),
                     ))
                     .seated(SeatedLog {
                         log,
@@ -431,7 +477,7 @@ impl WriterCore {
         let mut state = Committed::from_cold(
             member,
             &self.catalogs,
-            self.options.adapter_receipt_retention,
+            self.adapter_receipt_retention,
             &image.decode()?,
         )
         .await?;
@@ -439,7 +485,7 @@ impl WriterCore {
             state = Committed::read_through(
                 reader,
                 &self.catalogs,
-                self.options.adapter_receipt_retention,
+                self.adapter_receipt_retention,
                 through,
                 Some(state),
             )

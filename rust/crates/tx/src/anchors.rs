@@ -8,7 +8,8 @@
 //! client reads. Nothing here runs at N = 1, where no unit registers.
 
 use sha2::{Digest, Sha256};
-use rtdb_fold_persisted::history::{FreezeAttempt, StagingRootEdit};
+use rtdb_fold_persisted::history::StagingRootEdit;
+use rtdb_format::log_record::shard::FreezeAttempt;
 use rtdb_format::log_record::shard::ShardId;
 
 use std::{borrow::Cow, collections::BTreeMap};

@@ -59,7 +59,7 @@ pub(crate) use purge::PurgeFrontiers;
 pub(crate) use kept_versions::VersionedCarries;
 pub use kept_versions::CarriesFolded;
 pub use unit_scope::{
-    AnchorAttempt, FreezeAttempt,
+    AnchorAttempt,
     AnchorChange, AnchorRefusal, CarriedScopes, Erasing, Registration, ScopedGrantEntry, UnitAnchor, UnitScopes, path_refusal,
     registered_place, reparent_cycle,
 };
@@ -86,7 +86,7 @@ pub use tenancy::TenancyEdits;
 pub(crate) use tenancy::TenancySnapshot;
 pub(crate) use sliced::SlicedDefinitionsSnapshot;
 pub use shard_placement::{
-    Custody, LiveReservation, MarkOpening, MarkFoldState, TrailOpening, MergedStream, OwnStream, OwnerDatabases, Owner as PlaceOwner, PLACEMENT_INVALID, PlacedRange, PlacementChange, RedemptionState, ReservationRedemption, ShardPlacement,
+    Custody, LiveReservation, MarkOpening, MarkFoldState, TrailOpening, MergedStream, OwnStream, OwnerDatabases, Owner as PlaceOwner, PLACEMENT_INVALID, PlacedRange, PlacementChange, RedemptionState, ReservationRedemption, ShardPlacement, Tenure,
     VersionLease,
 };
 

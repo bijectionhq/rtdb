@@ -22,7 +22,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
 
 use async_trait::async_trait;
 use rtdb_value::unit_digest::UnitAnchorKey;
-use rtdb_fold_persisted::history::FreezeAttempt;
+use rtdb_format::log_record::shard::FreezeAttempt;
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_tx::anchors::AnchorCommit;
 use rtdb_value::{coord::Version, error::Result, timestamp::Timestamp};
