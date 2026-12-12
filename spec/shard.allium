@@ -1700,7 +1700,9 @@ entity CertifiedOwnerPage {
 -- Local and remote split planners pre-check the same rule before preparing the receiver.
 -- SP4″: Home derives components from all currently seated spans at a prefix and joins spans only when they overlap.
 -- Home moves the component's cells outside its majority owner through the placement drain, breaking ties by the lowest shard id.
--- Home rechecks the current plan after the drain, and re-derives it after tenancy folds, placement and stream commits, and resume.
+-- The plan partitions the moved cells by their predecessor givers.
+-- Home rechecks the component, target and giver partitions after the drain, and re-derives the plan after tenancy folds, placement and stream commits, and resume.
+-- A copy from a single giver refuses a handoff containing cells of different predecessor owners.
 -- With fair drain service, a straddle closes within two co-location passes unless its component changes or its target becomes unavailable.
 -- The pass re-targets an unavailable owner and persists no intent.
 -- A boundary in a vacant range or at a span edge may move, and a move may eliminate an existing boundary.

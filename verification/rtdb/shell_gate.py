@@ -533,6 +533,14 @@ class ShellTests(unittest.TestCase):
         for law, original, mutant in (
             ('R5.3 SP4″ Home commits the closing Place through its ordered drain',
              'Ok(pending) => pending.commit().await.map(|_| ())', 'Ok(_pending) => Ok(())'),
+            ('R5.3 SP4″ the closing plan retains the predecessor giver partitions',
+             'let givers = meta.shard_placement().partition_cells_at(&moved, at.0)?;',
+             'let givers = BTreeMap::new();'),
+            ('R5.3 SP4″ partition every moved run at the predecessor',
+             'let (ranges, _) = self.maps_at(at)?;\n        let mut parts = BTreeMap::<ShardId, Vec<CellRange>>::new();',
+             'let (ranges, _) = self.maps_at(self.version())?;\n        let mut parts = BTreeMap::<ShardId, Vec<CellRange>>::new();'),
+            ('R5.3 SP4″ a single-giver copy cannot acknowledge a mixed handoff',
+             'if givers.len() > 1 {', 'if givers.is_empty() {'),
             ('R5.3 SP4″ target the owner with most cells and break ties by shard id',
              '(Reverse(*count), *shard)', '(*count, *shard)'),
             ('R5.3 SP4″ move only the unowned part of the complete overlap component',
@@ -545,8 +553,8 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements(shell, law, original, (mutant,))
         self.check_forbidden_replacements(
             shell, 'R5.3 SP4″ intentions are derived from the fold and never persisted',
-            'pass.moves.push(ColocationMove { hull, receiver, epoch, places });',
-            ('persist_colocation_intent(meta, hull, receiver)?;\n        pass.moves.push(ColocationMove { hull, receiver, epoch, places });',),
+            'pass.moves.push(ColocationMove { hull, receiver, epoch, places, givers });',
+            ('persist_colocation_intent(meta, hull, receiver)?;\n        pass.moves.push(ColocationMove { hull, receiver, epoch, places, givers });',),
         )
 
     def test_tenancy_family_scope_mutants(self):

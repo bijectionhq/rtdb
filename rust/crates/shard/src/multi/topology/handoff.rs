@@ -21,7 +21,7 @@ use rtdb_history::row_deadline::RowAddress;
 use rtdb_history::row_deadline::Slots;
 use rtdb_tx::typed::placer::Locator;
 use rtdb_typed::submit::reaction::ReactionAddress;
-use rtdb_value::{cell::{Cell, CellRange}, coord::Version, error::{Anomaly, Result}, id::{Place, TableRef}};
+use rtdb_value::{cell::{Cell, CellMask, CellRange}, coord::Version, error::{Anomaly, Result}, id::{Place, TableRef}};
 
 /// The slots of some rows, as a head holds them.
 pub type DeadlineSlots = BTreeMap<RowAddress, Slots>;
@@ -126,12 +126,21 @@ impl MovedPlaces {
         }
     }
 
-    /// The shard that gives the cells of this handoff, as the placement map left them just below the `Place` at `place`
-    /// (SHARD-v2 R57 §3.1): the owner of the first moved cell then. A handoff has one giver.
+    /// The predecessor owner of a single-giver handoff, including all its cell runs.
     pub fn giver(&self, placement: &ShardPlacement, place: Version) -> Result<Option<ShardId>> {
-        let Some(first) = self.ranges.first() else { return Ok(None) };
-        let cell = first.bounds().map_or(Cell::Home, |(start, _)| Cell::At(start));
-        Ok(Some(placement.owner_at(cell, place.0.saturating_sub(1))?.shard))
+        let selected = CellMask::of(self.ranges.iter().filter_map(PlacedRange::cells));
+        let mut givers = if selected.is_empty() {
+            std::collections::BTreeSet::new()
+        } else {
+            placement.partition_cells_at(&selected, place.0.saturating_sub(1))?.into_keys().collect()
+        };
+        if self.ranges.contains(&PlacedRange::Home) {
+            givers.insert(ShardId::HOME);
+        }
+        if givers.len() > 1 {
+            return Err(super::invalid("A single-giver handoff cannot carry cells from multiple predecessor owners"));
+        }
+        Ok(givers.pop_first())
     }
 
     /// Whether `shard` owned any cell of `place` just below the `Place` at `at`: the receiver that did holds a partial of the
@@ -283,6 +292,25 @@ mod tests {
     /// SHARD-v2 R73: a reaction custody slot of a split place stays with a giver that keeps a cell of the place, and moves with
     /// its last cell. Guessed fixture: `alpha` of `app.placed` lies at place 0x50 (`ONE`), whose upper half of cells shard 1
     /// took from home at version 10.
+    #[test]
+    fn a_single_giver_handoff_refuses_a_place_with_multiple_predecessor_owners() {
+        use rtdb_format::log_record::shard::ShardRecord;
+
+        let cells = |start: u64, end: u64| PlaceRange::Cells { start: start.to_be_bytes(), end: Some(end.to_be_bytes()) };
+        let placement = ShardPlacement::default().fold_record(&ShardRecord::Place {
+            places: vec![cells(20, 30)], shard: ShardId(1), epoch: 1, seat: None,
+        }, 10).unwrap().fold_record(&ShardRecord::Place {
+            places: vec![cells(15, 25)], shard: ShardId(2), epoch: 1, seat: None,
+        }, 20).unwrap();
+        let loc = locator(placed_alpha);
+        let moved = MovedPlaces::new(&[cells(15, 25)], loc.clone());
+        assert_eq!(moved.partials(&placement, ShardId(2), Version(20)).err().unwrap().code, crate::errors::TOPOLOGY_INVALID);
+        let remote = MovedPlaces::new(&[cells(20, 25)], loc.clone());
+        assert_eq!(remote.giver(&placement, Version(20)).unwrap(), Some(ShardId(1)));
+        let home = MovedPlaces::new(&[cells(15, 20)], loc);
+        assert_eq!(home.giver(&placement, Version(20)).unwrap(), Some(ShardId::HOME));
+    }
+
     #[test]
     fn a_reaction_custody_slot_moves_with_the_givers_last_cell_of_its_place() {
         use rtdb_format::log_record::shard::ShardRecord;

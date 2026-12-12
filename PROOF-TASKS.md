@@ -4748,12 +4748,13 @@ Model reseal as replacement by an injective generation unit and prove that closi
 ## Custody tenancy co-location
 
 - status: todo
-- files: `rust/crates/shard/src/multi/home/{colocation,drains}.rs`, `rust/crates/fold-persisted/src/history/tenancy.rs`, `spec/shard.allium`.
+- files: `rust/crates/shard/src/multi/home/{colocation,drains}.rs`, `rust/crates/shard/src/multi/topology/handoff.rs`, `rust/crates/fold-persisted/src/history/{shard_placement,tenancy}.rs`, `spec/shard.allium`.
 - obligation: Maximal strict-overlap components contain every seated span whose interior their hull touches, and their closing Place cannot cut one.
   Under fair drain service, close each straddle within TENANCY_COLOCATE_ROUNDS completed passes while its component and available target remain stable.
   A retiling, restore, owner change or fence invalidates a stale plan before grant.
+  The predecessor givers partition the exact moved mask, including cells Home gives, and a single-giver copy cannot acknowledge another giver's cells.
 - maps-to: NOTE-rev3 §R5.3 and §R5.4, SP4″.
-- mutation-controls: Omit the Place, select the owner holding the fewest cells, plan one span instead of its component, include an unseated span, omit the post-drain recheck, or persist the intent.
+- mutation-controls: Omit the Place, select the owner holding the fewest cells, plan one span instead of its component, include an unseated span, ignore changed giver partitions, adopt multiple givers through a single-giver copy, omit the post-drain recheck, or persist the intent.
 
 ### R106 fenced append point admission
 

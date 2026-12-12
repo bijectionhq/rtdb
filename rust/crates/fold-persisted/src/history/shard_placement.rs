@@ -15,7 +15,7 @@ use prost::Message;
 use rtdb_format::log_record::shard::{LastGrant, MarkIssued, PlaceRange, ReservationEvent, ShardId, ShardRecord};
 use rtdb_value::schema::{Framed, Schema, SchemaId};
 use rtdb_history::{Register, Section};
-use rtdb_value::{cell::{Cell, CellRange}, error::{Anomaly, Result}, id::Place, timestamp::Timestamp, unit_digest::UnitAnchorKey};
+use rtdb_value::{cell::{Cell, CellMask, CellRange}, error::{Anomaly, Result}, id::Place, timestamp::Timestamp, unit_digest::UnitAnchorKey};
 use serde::{Deserialize, Serialize};
 
 use crate::{proto, schemas::{SHARD_PLACEMENT_SNAPSHOT_ID, SHARD_PLACEMENT_SNAPSHOT_NAME}};
@@ -1268,6 +1268,20 @@ impl ShardPlacement {
         let (ranges, _) = self.maps_at(at)?;
         Ok(shard_runs(ranges, 0, TOP).into_iter().filter(|&(_, _, of)| of == shard.0)
             .filter_map(|(first, last, _)| CellRange::wide(first, last)).collect())
+    }
+
+    /// Partitions the selected cells by their owners at the retained cut.
+    /// Home owns the gaps between named shards' ranges.
+    pub fn partition_cells_at(&self, selected: &CellMask, at: u64) -> Result<BTreeMap<ShardId, CellMask>> {
+        let (ranges, _) = self.maps_at(at)?;
+        let mut parts = BTreeMap::<ShardId, Vec<CellRange>>::new();
+        for run in selected.runs() {
+            for (start, end, shard) in shard_runs(ranges, u128::from(run.start), run.end_wide()) {
+                let cells = CellRange::wide(start, end).expect("a placement run is a nonempty cell range");
+                parts.entry(ShardId(shard)).or_default().push(cells);
+            }
+        }
+        Ok(parts.into_iter().map(|(shard, cells)| (shard, CellMask::of(cells))).collect())
     }
 
     /// Every shard that owned `place` at `after` or at some version of `(after, through]` (SHARD-v2 R58): the owners a

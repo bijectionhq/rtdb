@@ -20,6 +20,7 @@ pub(in crate::multi) struct ColocationMove {
     receiver: ShardId,
     epoch: u64,
     places: Vec<PlaceRange>,
+    givers: BTreeMap<ShardId, CellMask>,
 }
 
 impl ColocationMove {
@@ -104,7 +105,8 @@ fn plan_prefix(
         let places = moved.runs().iter().map(|cells| PlaceRange::Cells {
             start: cells.start.to_be_bytes(), end: cells.end.map(u64::to_be_bytes),
         }).collect();
-        pass.moves.push(ColocationMove { hull, receiver, epoch, places });
+        let givers = meta.shard_placement().partition_cells_at(&moved, at.0)?;
+        pass.moves.push(ColocationMove { hull, receiver, epoch, places, givers });
     }
     Ok(())
 }
@@ -223,6 +225,33 @@ mod tests {
         }
         assert_eq!(placement.owner(Cell::At(60)).shard, ShardId(1));
         assert!(home.lock().colocation_pass([PREFIX])?.moves.is_empty());
+        Ok(())
+    }
+
+    #[test]
+    fn tenancy_colocation_rechecks_the_givers_of_an_unchanged_cell_mask() -> Result<()> {
+        let place = |start, end, shard| ShardRecord::Place {
+            places: vec![cells(start, end)], shard: ShardId(shard), epoch: 1, seat: None,
+        };
+        let meta = seated(&[(10, 70)], vec![cells(25, 45)])?
+            .fold_shard_record(&place(45, 50, 2), 3)?;
+        let planned = |meta: &DbHead, at| {
+            let mut pass = Pass::default();
+            plan_prefix(meta, PREFIX, Version(at), |_| Some(1), &mut pass)?;
+            Ok::<_, Anomaly>(pass.moves.pop().unwrap())
+        };
+        let initial = planned(&meta, 3)?;
+        assert_eq!(initial.receiver, ShardId::HOME);
+        assert_eq!(initial.places, [cells(25, 50)]);
+        assert_eq!(initial.givers, BTreeMap::from([
+            (ShardId(1), CellMask::of([CellRange::new(25, Some(45))?])),
+            (ShardId(2), CellMask::of([CellRange::new(45, Some(50))?])),
+        ]));
+
+        let changed = meta.fold_shard_record(&place(40, 50, 2), 4)?;
+        let replanned = planned(&changed, 4)?;
+        assert_eq!((initial.receiver, &initial.places), (replanned.receiver, &replanned.places));
+        assert_ne!(initial, replanned);
         Ok(())
     }
 
