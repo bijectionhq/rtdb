@@ -8,12 +8,14 @@ use rtdb_sql_syntax::ast;
 use rtdb_value::{
     error::{Anomaly, Result},
     logical::{LogicalType, ScalarType},
+    order::OrderKey,
     value::Value,
+    zone::ZoneId,
 };
 
 use crate::bind::{aggregate_relation, error};
 use crate::column_bindings::{ColumnBindings, HiddenColumn};
-use crate::expression::{ExpressionBinder, Replacements};
+use crate::expression::{EffectDemand, ExpressionBinder, Replacements};
 use crate::plan_ids::PlanIds;
 
 pub(crate) enum SubqueryValue {
@@ -288,10 +290,19 @@ impl ExpressionBinder<'_, '_> {
         let scalar = values.len() <= 8 && constructors.iter().all(Option::is_none);
         if scalar {
             let mut scalar = ExpressionInput::Scalar(input.scope());
-            let values = values
-                .iter()
-                .map(|value| self.expr_bound(value, &mut scalar, &Replacements::new()))
-                .collect::<Result<Vec<_>>>()?;
+            let mut matched = false;
+            let values = values.iter().map(|value| {
+                let demand = if matched { EffectDemand::NullOnly } else { EffectDemand::Scalar };
+                let value = self.expr_with_demand(value, &mut scalar, &Replacements::new(), demand)?;
+                if let (Expr::Literal(needle), Expr::Literal(candidate)) = (&needle, &value)
+                    && needle.logical_type() == candidate.logical_type()
+                    && let (Ok(needle), Ok(candidate)) = (OrderKey::from_value(needle, ZoneId::utc()),
+                        OrderKey::from_value(candidate, ZoneId::utc()))
+                {
+                    matched |= needle.sql_eq(&candidate) == Some(true);
+                }
+                Ok(value)
+            }).collect::<Result<Vec<_>>>()?;
             return Ok(values
                 .into_iter()
                 .map(|value| crate::expression::comparison(BinaryOp::Eq, needle.clone(), value))

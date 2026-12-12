@@ -65,7 +65,7 @@ impl<'a> ExpressionState<'a> {
 }
 
 #[derive(Clone, Copy)]
-enum EffectDemand {
+pub(crate) enum EffectDemand {
     Scalar,
     Projection,
     Coalesce,
@@ -171,7 +171,7 @@ impl ExpressionBinder<'_, '_> {
         self.expr_with_demand(expression, input, replacements, EffectDemand::Projection)
     }
 
-    fn expr_with_demand(
+    pub(crate) fn expr_with_demand(
         &mut self,
         expression: &ast::Expr,
         input: &mut ExpressionInput<'_>,
@@ -553,8 +553,11 @@ impl ExpressionBinder<'_, '_> {
                                         | B::Abs | B::Length | B::CurrentSchemas | B::CurrentSetting | B::Greatest | B::Least))
                                 {
                                     EffectDemand::NullOnly
-                                } else if scalar.is(B::Coalesce) && matches!(demand, EffectDemand::Projection) {
-                                    EffectDemand::Coalesce
+                                } else if scalar.is(B::Coalesce) {
+                                    match demand {
+                                        EffectDemand::Projection => EffectDemand::Coalesce,
+                                        demand => demand,
+                                    }
                                 } else if index == 0 && scalar.is(B::Nullif)
                                     || index > 0 && scalar.is(B::Format)
                                 {

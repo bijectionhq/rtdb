@@ -434,7 +434,6 @@ pub async fn correlated_batch_mark(
         let metadata = execution.scope()?;
         let invocation = execution.prepare_expression(comparison, schema, &metadata)?;
         compare_page(&probe, &page, &invocation, &mut mark, false, keys, execution).await?;
-        if mark == Some(true) { break; }
     }
     Ok(mark)
 }
