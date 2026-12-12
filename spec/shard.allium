@@ -2397,3 +2397,7 @@ entity PendingOwnerHistoryHold {
 -- R87 X.11 and X.24 scan a read-only open through the same selected physical Home prefix as replay.
 -- Frames after that prefix do not affect that opening's classification.
 -- A closing root without a running reader still supplies the checked physical cut for the scan.
+
+-- R87 X1-S admits all versions and times in one take before the sequencer advances.
+-- A take with independently stored holders fits the lease and every durable issued bound through the last holder terminal.
+-- The holder's current epoch, intake and armed global gates are checked before any reserved slot is assigned.

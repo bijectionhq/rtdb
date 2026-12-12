@@ -5685,3 +5685,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: The scan classifies the exact selected Home prefix, including a sealed prefix opened without a live seat. It admits a clean selected prefix even if a later commit uses the old format, and refuses a kindless share inside the selected prefix.
 - maps-to: R87 X.11, X.20, X.23, X.24, `cutover-reader-selected-prefix`
 - mutation-controls: Scan through the moving latest head, skip a selected sealed prefix, or classify a shorter prefix than replay.
+
+### X1-S and R60 F1 bounds of the one framed take
+
+- status: todo
+- files: `rust/crates/shard/src/multi/home/{grants,own}.rs`, `verification/tla/XactTakeTerminalBounds.tla`
+- obligation: If any independently stored owner receives a slot, the take respects the Home lease and issued bounds through the greatest terminal version and the final assigned time. The refused proposal advances neither the sequencer nor its outstanding grants.
+- maps-to: R87 X.2 X1-S, X.28 Z2/Z11, SHARD-v2 R60 F1, `xact-take-terminal-bounds`
+- mutation-controls: Check only the coordinator's lease or issued bound, drop the time bound, or grant through closed holder intake.
+- shell classifications: MOVED — version-lease and version-ceiling retain the shared bound check now called by the plain and reserved take. LOST — none.

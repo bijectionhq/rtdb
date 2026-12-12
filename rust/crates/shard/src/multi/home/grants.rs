@@ -23,6 +23,51 @@ impl Home {
         }
     }
 
+    /// Checks one placed take through its last holder terminal before Home can take any of it.
+    #[allow(dead_code)] // Installed with the durable holder protocol at X.19.
+    pub(super) fn prepare_reserved_xact_take(
+        &self, state: &mut HomeState, coordinator: Seat, joined: &[GrantRequest], decision: GrantRequest,
+        holders: &BTreeMap<ShardId, u64>,
+    ) -> Result<crate::multi::xacts::take::PreparedXactTake> {
+        use crate::multi::xacts::take::{PreparedXactTake, XactTakePlan};
+
+        state.park_mark.admit_grant()?;
+        let epoch = state.sequencer.home_epoch();
+        for (shard, seat_epoch) in std::iter::once((coordinator.shard, coordinator.epoch))
+            .chain(holders.iter().map(|(&shard, &epoch)| (shard, epoch)))
+        {
+            if !Self::current(state, &state.meta, shard, seat_epoch, epoch)
+                || state.meta.shard_placement().has_fence_intent(shard, seat_epoch)
+            {
+                return Err(Anomaly::from_code(rtdb_log::errors::WRITER_FENCED,
+                    "An Xact slot needs a current owner epoch that Home has not barred"));
+            }
+            if shard != coordinator.shard && state.intake_closed(shard) {
+                return Err(Anomaly::from_code(crate::errors::TAKE_DEFERRED,
+                    "An Xact holder is quiescing or resting").with_context("shard", shard.0.into()));
+            }
+        }
+        state.require_unheld(coordinator.shard)?;
+        let after = Predecessor { next_lsn: self.log.next(), time: state.previous };
+        let take = match PreparedXactTake::plan(&state.sequencer, self.stream, after, &state.armed, coordinator, joined, decision, holders)? {
+            XactTakePlan::Ready(take) => take,
+            XactTakePlan::ParkedOn(shard) => return Err(Anomaly::from_code(crate::errors::TAKE_DEFERRED,
+                "An armed global gates an Xact slot").with_context("shard", shard.0.into())),
+        };
+        let holders: Vec<_> = holders.keys().copied().collect();
+        let issued = state.issued_shards(coordinator.shard, &holders);
+        if !issued.is_empty() {
+            if let Err(error) = self.check_lease_through(state, take.last, take.last_time.unwrap_or(Timestamp::MIN)) {
+                if own::is_lease_due(&error) {
+                    state.want_issued(&issued, take.last);
+                }
+                return Err(error);
+            }
+            self.check_issued(state, &issued, take.last)?;
+        }
+        Ok(take)
+    }
+
     /// Grants `asks` to `seat` and takes the grant at once, so no other shard is granted the same versions (V1).
     /// A grant that assigns no time (a control record's) leaves the database-wide predecessor where it was. `named` are the
     /// shards other than the seat at which the versions owe or receive a record (a transaction's participants, a `Place`'s
@@ -507,5 +552,53 @@ impl Home {
                 return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "Home stopped while a cross-shard grant waited"));
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn held_slot_preflight_checks_the_version_and_time_of_the_last_terminal() -> Result<()> {
+        let owner = ShardId(1);
+        let database = uuid::Uuid::from_u128(2);
+        let meta = DbHead::genesis([1; 16])
+            .fold_shard_record(&ShardRecord::Prepare { shard: owner, database }, 1)?
+            .fold_shard_record(&ShardRecord::Stream { shard: owner, database }, 2)?
+            .fold_shard_record(&ShardRecord::Place {
+                places: vec![PlaceRange::Prefixes { start: 5u32.to_be_bytes(), end: Some(6u32.to_be_bytes()) }],
+                shard: owner, epoch: 1, seat: None,
+            }, 3)?;
+        let log = Arc::new(crate::MemoryHomeLog::starting_at(Lsn(4)));
+        let home = Home::new(log, FrameCoordinates::default(), WriterEpoch(7), Version(3), meta);
+        let coordinator = Seat { shard: ShardId::HOME, epoch: 7 };
+        let request = GrantRequest::observed(Timestamp(200), true);
+        let holders = BTreeMap::from([(owner, 1)]);
+        let mut state = home.lock();
+        state.own.renewing = true;
+        state.own.ceiling = Some(Version(100));
+
+        for (lease_v, lease_t) in [(6, Timestamp(300)), (100, Timestamp(201))] {
+            state.own.wanted = None;
+            state.own.lease = Some(own::Lease { through: Version(lease_v), time: lease_t, reservation: 100 });
+            let refusal = home.prepare_reserved_xact_take(&mut state, coordinator, &[], request, &holders).unwrap_err();
+            assert!(own::is_lease_due(&refusal));
+            let (last, time) = state.own.wanted.unwrap();
+            assert_eq!(last, Version(7));
+            assert!(time > Timestamp(201));
+            assert_eq!(state.sequencer.last(), Version(3));
+        }
+
+        state.own.wanted = None;
+        state.own.lease = Some(own::Lease { through: Version(100), time: Timestamp(300), reservation: 100 });
+        let refusal = home.prepare_reserved_xact_take(&mut state, coordinator, &[], request, &holders).unwrap_err();
+        assert!(own::is_lease_due(&refusal));
+        assert!(state.own.wanted.is_none());
+        assert_eq!(state.issued_listing(false, None), vec![
+            rtdb_format::log_record::shard::MarkIssued { shard: owner, version: 100 },
+        ]);
+        assert_eq!(state.sequencer.last(), Version(3));
+        Ok(())
     }
 }

@@ -215,6 +215,10 @@ impl Home {
         let Some(last) = grants.iter().map(|grant| grant.last()).max() else { return Ok(()) };
         let time = grants.iter().filter_map(|grant| grant.time.ok()).max()
             .unwrap_or(Timestamp::MIN);
+        self.check_lease_through(state, last, time)
+    }
+
+    pub(super) fn check_lease_through(&self, state: &mut HomeState, last: Version, time: Timestamp) -> Result<()> {
         // R60 RV3: no grant above the version ceiling, whatever lease home holds.
         let ceiled = state.own.ceiling.is_some_and(|ceiling| last <= ceiling);
         match state.own.lease {

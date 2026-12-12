@@ -1,0 +1,22 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "source": "verification/tla/XactTakeTerminalBounds.tla"
+  },
+  "cases": [
+    {
+      "name": "tlc-xact-take-terminal-bounds",
+      "config": "verification/tla/XactTakeTerminalBounds.cfg"
+    },
+    {
+      "name": "tlc-xact-take-terminal-bounds-coordinator-lease",
+      "config": "verification/tla/XactTakeTerminalBoundsCoordinatorLease.cfg",
+      "violation": "TerminalFitsLease"
+    },
+    {
+      "name": "tlc-xact-take-terminal-bounds-coordinator-issued",
+      "config": "verification/tla/XactTakeTerminalBoundsCoordinatorIssued.cfg",
+      "violation": "TerminalFitsIssued"
+    }
+  ]
+}

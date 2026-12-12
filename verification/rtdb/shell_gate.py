@@ -28632,6 +28632,18 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_r87_xact_take_bounds_include_the_last_holder_terminal(self):
+        for law, original, mutants in (
+            ("Every slot including the last holder terminal must fit the lease and time ceiling",
+             "self.check_lease_through(state, take.last, take.last_time.unwrap_or(Timestamp::MIN))",
+             ("self.check_lease(state, &take.coordinator)", "self.check_lease_through(state, take.last, Timestamp::MIN)")),
+            ("The take also fits the durable issued bound of each independent owner",
+             "self.check_issued(state, &issued, take.last)?;", ("self.check_issued(state, &issued, decision_version)?;",)),
+            ("Home checks holder intake and the epoch before preparing any slots",
+             "shard != coordinator.shard && state.intake_closed(shard)", ("false",)),
+        ):
+            self.check_rejected_replacements("xact-take-terminal-bounds", law, original, mutants)
+
     def test_r87_xact_holder_append_plan(self):
         shell = "xact-holder-append-plan"
         for law, original, mutants in (
