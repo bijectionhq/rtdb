@@ -829,6 +829,7 @@ rule AttachPublishesAReservedFork {
     -- A placed child birth retains a certificate for the same parent version and incarnation as the request.
     -- The fork retry identity is a nonnegative big-endian Unix millisecond timestamp followed by a 24-byte nonce.
     -- DiscardFork takes the original order, and a Fork reply binds its signed child birth to the admitted parent cut and filter presence.
+    -- Before the child seals a birth, DiscardFork binds the registered birth image to the checked head and compares the requested version with the ancestry opened from that image.
     -- Cell.Attach decodes the reserved child, original fork retry key, optional name, and grants before dispatch.
     -- A successful reply must prove the fork birth of that child.
     -- Attach claims the fork's original principal and retry key against discard.

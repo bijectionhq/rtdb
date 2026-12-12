@@ -18979,6 +18979,18 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("terminal-successor", law, original, (replacement,))
 
+    def test_unsigned_discard_uses_the_checked_birth_version(self):
+        law = "unsigned discard opens the inherited version of the checked registered birth"
+        for original, mutant in (
+            ("folded.meta.inherited_birth_version() != Some(requested)",
+             "folded.meta.birth_root_lsn().map(|lsn| Version(lsn.0)) != Some(requested)"),
+            ("Head::Cold(cold) if cold.root == image.root => &cold.basis,",
+             "Head::Cold(cold) => &cold.basis,"),
+            ("if *through == image.through && *digest == logkeeper_contract::root_digest(&image.root) => basis,",
+             "if *through == image.through => basis,"),
+        ):
+            self.check_rejected_replacements("fork-discard-fence", law, original, (mutant,))
+
     def test_cut_evidence_keeps_versions_typed_at_the_log_and_stream_ports(self):
         for law, original, mutant in (
             ("fork birth evidence authenticates a logical version",

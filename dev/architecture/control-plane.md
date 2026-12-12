@@ -212,6 +212,7 @@ Its high 64 bits come from the name binding, and its low 64 bits are zero before
 The read confirms that the same name generation still binds the database before releasing the head and its writer epoch.
 A prepared fork holds its signed birth and reservation without a route.
 Fork and DiscardFork share a decoder for the reserved child, exact parent evidence, filter, feed key and retry key.
+Before the child seals its birth, discard checks the registered birth image against its head and opens the image's inherited version.
 The adapter admits one parent proof and checks the signed child birth before answering Fork.
 For an unplaced cut, Cell checks the Exact seal at the physical position obtained from the parent's version map.
 For a placed cut, `ForkRequest.parent_certificate` proves full coverage of `parent_cut.position` on the version line.

@@ -794,37 +794,64 @@ impl Seats {
         let log = self.log(child);
         let expected_key = rtdb_log::feed_key::at_birth(&target.feed_key, child.0);
         let feed_key = logkeeper_contract::FeedKey::new(expected_key).ok_or_else(conflict)?;
-        if let Some(bytes) = self.fork_birth(child).await? {
-            let birth = rtdb_log::sealed_frame::SealedBirth::decode(&bytes)?;
+        let Some(observed) = self.observe(child).await? else { return Ok(None); };
+        let birth = if log.scoped_heads.is_some() {
+            observed.fork_birth(&log.db).map_err(log_error)?
+        } else {
+            log.fork_birth_evidence(&observed.head.value).await?
+        };
+        let requested = Version(target.cut.position);
+        if let Some(birth) = birth {
             let point = birth.branch().ok_or_else(conflict)?;
             if birth.witness.genesis.db != log.db
                 || birth.witness.genesis.feed_key != feed_key
                 || point.cut.basis.database.0 != target.parent.0.into_bytes()
-                || point.cut.basis.version.0 != target.cut.position
+                || point.cut.basis.version() != requested
                 || point.time_micros() != target.cut.time_micros
                 || point.filter.is_some() != target.filter.is_some()
             {
                 return Err(conflict());
             }
-            return Ok(Some(bytes));
+            return Ok(Some(birth.encode()?));
         }
-        if let Some(observed) = self.observe(child).await? {
-            let basis = match &observed.head.value {
-                Head::Cold(image) => Some(&image.basis),
-                Head::Hot { genesis, .. } => match &genesis.predecessor {
-                    Predecessor::Root { basis, .. } => Some(basis),
-                    Predecessor::Empty | Predecessor::Checkpoint(_) | Predecessor::Segment { .. } => None,
-                },
-                Head::End { basis, .. } => Some(basis),
-            };
-            let matches_basis = matches!(
-                basis,
-                Some(RootBasis::Fork { parent, cap })
-                    if log_address::database(&parent.db) == target.parent.0 && cap.0 == target.cut.position
-            );
-            if !matches_basis {
-                return Err(conflict());
-            }
+        let storage = self.databases.opener();
+        let buffers = storage.buffers();
+        let registered = rtdb_fold_persisted::placed_roots::retained::RegisteredForkBirth::current(
+            buffers.object_store().as_ref(), child.0,
+        ).await?.ok_or_else(conflict)?;
+        let image = registered.image();
+        let basis = match &observed.head.value {
+            Head::Cold(cold) if cold.root == image.root => &cold.basis,
+            Head::Hot { genesis, .. } if genesis.feed_key == feed_key => match &genesis.predecessor {
+                Predecessor::Root { basis, digest, through, .. }
+                    if *through == image.through && *digest == logkeeper_contract::root_digest(&image.root) => basis,
+                _ => return Err(conflict()),
+            },
+            Head::End { root, end, basis, .. } if *end == image.through
+                && root.as_ref().is_none_or(|root| root == &image.root) => basis,
+            _ => return Err(conflict()),
+        };
+        let fork = registered.fork();
+        use rtdb_fold_persisted::placed_roots::ForkCut;
+        if basis != &image.basis || fork.parent != target.parent.0 || matches!(fork.cut, ForkCut::DeclaredLoss { .. }) {
+            return Err(conflict());
+        }
+        let time_micros = match fork.cut {
+            ForkCut::Exact { time, .. } => Some(time.0),
+            _ => fork.as_of().map(|time| time.0),
+        };
+        let time_micros = fork.filtered_child(fork.parent, child.0).map(|filtered| filtered.time.0).or(time_micros);
+        let staged = storage.record_keys().open_staged_fork_filter(child.0, fork).await?;
+        if time_micros != target.cut.time_micros
+            || fork.filtered.is_some() != target.filter.is_some()
+            || staged.as_ref().map(|opening| &opening.filter) != target.filter.as_ref()
+        {
+            return Err(conflict());
+        }
+        let reader = storage.reader_state(child.0).await?;
+        let folded = rtdb_fold_persisted::catalog::roots::open_fork_birth(&registered, reader.catalogs()).await?;
+        if folded.meta.inherited_birth_version() != Some(requested) {
+            return Err(conflict());
         }
         Ok(None)
     }

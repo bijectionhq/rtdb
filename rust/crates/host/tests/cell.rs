@@ -2185,6 +2185,36 @@ async fn a_fork_of_an_awake_parent_at_a_cut_inside_its_history_carries_the_exact
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn discard_of_an_unsigned_fork_checks_the_selected_version_instead_of_the_root_lsn() {
+    use rtdb_cell::{lifecycle::acts::BirthPlan, records::ForkDiscardTarget};
+    use rtdb_value::coord::TerminalCut;
+
+    let cell = Cell::new();
+    let node = cell.start_node().await.unwrap();
+    let parent = node.create("parent").await.unwrap();
+    let (version, time) = node.put_recorded(parent, &[(1, "kept")]).await.unwrap();
+    node.put(parent, &[(2, "past the fork")]).await.unwrap();
+    node.park(parent).await.unwrap();
+
+    let child = Db(uuid::Uuid::new_v4());
+    let born = node.seats().birth(child, &BirthPlan::Forked {
+        parent, cut_position: version, filter: None, window: rtdb_history::history_pin::MAX_HISTORY_WINDOW,
+    }).await.unwrap();
+    assert!(born.birth_bytes.is_empty());
+    assert!(born.lsn > version);
+
+    let mut target = ForkDiscardTarget {
+        parent, cut: TerminalCut { position: version, time_micros: Some(time) },
+        filter: None, feed_key: Vec::new(),
+    };
+    assert_eq!(node.seats().verify_discard_birth(child, &target).await.unwrap(), None);
+    target.cut.position = born.lsn;
+    let error = node.seats().verify_discard_birth(child, &target).await.unwrap_err();
+    assert_eq!(error.code.name, rtdb_log::errors::FORK_DISPOSITION.name);
+    node.kill().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_filtered_fork_hides_id_bounds_until_its_birth_record_is_opened() {
     use rtdb_cell::head_evidence::{ConfirmedKind, ParkedEvidence};
     use rtdb_value::coord::TerminalCut;
