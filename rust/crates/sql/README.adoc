@@ -6,7 +6,8 @@ Floating-point seconds and the existing duration-text formats follow the shared 
 `tests/volatile.rs` retains the `pg2_test.clj/pg-sleep-test` and `pg-sleep-for-test` inputs, lazy conditional branches, null/error cases and rejection of expression-only RANDOM calls.
 Timing tests use a paused Tokio clock and remain unexecuted.
 
-Aggregate preparation retains supported factory spellings such as `BOOL_AND` and `EVERY` and distinguishes integer percentile literals from floating-point literals in EXPLAIN.
+Aggregate preparation accepts `BOOL_AND` and `EVERY` and EXPLAIN reports their shared aggregate factory.
+EXPLAIN distinguishes integer percentile literals from floating-point literals.
 Computed aggregate inputs and ARRAY_AGG ordering keys run in a projection before FILTER masks.
 Each parsed aggregate occurrence receives separate input and output fields, including repeated calls with identical text in SELECT and HAVING.
 The passive binding replacement keys distinguish source-span aggregate identities from structural grouping and window substitutions.

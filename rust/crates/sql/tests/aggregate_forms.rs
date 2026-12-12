@@ -159,10 +159,11 @@ fn aggregate_forms(rows: &[Vec<Value>]) -> Vec<String> {
 }
 
 #[tokio::test]
-async fn supported_sql_aggregate_aliases_and_integer_percentile_literals_retain_their_forms() {
+async fn sql_aggregate_aliases_share_a_factory_and_percentile_literals_keep_their_types() {
     let context = context();
     let forms = aggregate_forms(&sql(&context, "EXPLAIN SELECT BOOL_AND(v), EVERY(v), BOOL_OR(v) FROM (VALUES (TRUE),(FALSE)) t(v)").await.unwrap());
-    for prefix in ["(bool_and ", "(every ", "(bool_or "] { assert!(forms.iter().any(|form| form.starts_with(prefix)), "{forms:?}"); }
+    assert_eq!(forms.iter().filter(|form| form.starts_with("(every ")).count(), 2, "{forms:?}");
+    assert_eq!(forms.iter().filter(|form| form.starts_with("(bool_or ")).count(), 1, "{forms:?}");
     assert_eq!(sql(&context, "SELECT BOOL_AND(v), EVERY(v), BOOL_OR(v) FROM (VALUES (TRUE),(FALSE)) t(v)").await.unwrap(), [vec![Value::Bool(false), Value::Bool(false), Value::Bool(true)]]);
     for (fraction, spelling, expected) in [("1", "1", 20), ("1.0", "1.0", 20)] {
         let query = format!("SELECT PERCENTILE_DISC({fraction}) WITHIN GROUP (ORDER BY v) FROM (VALUES (10),(20)) t(v)");
@@ -237,23 +238,26 @@ async fn repeated_aggregate_occurrences_in_nested_expressions_having_and_explain
 }
 
 #[tokio::test]
-async fn xtql_factory_spelling_and_explicit_all_quantifiers_survive_explanation() {
+async fn xtql_factory_aliases_explain_the_canonical_aggregate_and_quantifier() {
     let context = context();
     for name in ["sum_all", "sum-all", "sum-distinct", "array_agg", "array-agg", "array-agg-distinct", "array_agg-distinct", "row-count", "row_count", "SUM_ALL", "sUm-DiStInCt", "ArRaY_aGg-DiStInCt", "RoW-CoUnT"] {
         let normalized = name.to_ascii_lowercase().replace('-', "_");
         let args = if normalized.starts_with("row") { "" } else { " v" };
         let source = format!("(-> (rel [{{:v 1}} {{:v 1}}] [v]) (aggregate {{:result ({name}{args})}}))");
         let mut prepared = rtdb_xtql::compile_in(&source, &context.catalog, &rtdb_xtql::CompileOptions::default(), &rtdb_budget::memory::MemoryBudget::new(1 << 24)).unwrap();
-        let expected = match normalized.as_str() {
-            "sum_all" | "row_count" => Value::I64(2), "sum_distinct" => Value::I64(1),
-            "array_agg" => Value::list(vec![Value::I64(1), Value::I64(1)]), "array_agg_distinct" => Value::list(vec![Value::I64(1)]),
+        let (factory, expected) = match normalized.as_str() {
+            "sum_all" => ("sum", Value::I64(2)),
+            "row_count" => ("row-count", Value::I64(2)),
+            "sum_distinct" => ("sum_distinct", Value::I64(1)),
+            "array_agg" => ("array-agg", Value::list(vec![Value::I64(1), Value::I64(1)])),
+            "array_agg_distinct" => ("array-agg_distinct", Value::list(vec![Value::I64(1)])),
             _ => unreachable!(),
         };
         assert_eq!(collect(&context, prepared.clone()).await.unwrap(), [vec![expected]], "{name}");
         let Statement::Query(relation) = prepared.statement else { panic!("Expected query") };
         prepared.statement = Statement::Explain { relation, mode: ExplainMode::Plan };
         let forms = aggregate_forms(&collect(&context, prepared).await.unwrap());
-        assert!(forms[0].starts_with(&format!("({name}")), "{forms:?}");
+        assert_eq!(forms[0].trim_start_matches('(').split([' ', ')']).next(), Some(factory), "{name}: {forms:?}");
     }
     for name in ["average", "any", "vec_agg_distinct", "bool_and_all", "var_pop_distinct"] {
         let source = format!("(-> (rel [{{:v 1}}] [v]) (aggregate {{:result ({name} v)}}))");
