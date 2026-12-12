@@ -586,8 +586,8 @@ async fn node(mut settings: NodeSettings, domain: DomainMedia) -> Result<(HostHa
     // The storage domain is opened from the configuration as given, before the node's own adjustments below.
     let storage_configuration = settings.configuration.clone();
     // The node's own listeners are reached only through its client front, which terminates client TLS.
-    if let Some(server) = settings.configuration.server.as_mut() { server.host = "127.0.0.1".into(); server.ssl = None; }
-    if let Some(flight) = settings.configuration.flight_sql.as_mut() { flight.host = "127.0.0.1".into(); }
+    if let Some(server) = settings.configuration.server.as_mut() { server.host = std::net::Ipv6Addr::LOCALHOST.to_string(); server.ssl = None; }
+    if let Some(flight) = settings.configuration.flight_sql.as_mut() { flight.host = std::net::Ipv6Addr::LOCALHOST.to_string(); }
     if settings.configuration.disk_cache.is_none() {
         settings.configuration.disk_cache = Some(crate::config::DiskCacheSettings { path: settings.cache_dir.clone(), maximum_bytes: Some(1 << 30), maximum_ratio: 0.5 });
     }

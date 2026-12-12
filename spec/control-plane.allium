@@ -545,6 +545,7 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- The AWS ingress NLB admits the trusted IPv6 list and reaches ingress targets over IPv6 for requests and health checks.
 -- RTDB node, worker, follower, control and ingress IPv6 socket binds accept only IPv6.
 -- Deployed Cell services bind and dial only native IPv6.
+-- Node and follower engines bind their internal pgwire and Flight SQL listeners to IPv6 loopback.
 -- IPv4 literals, IPv4-mapped IPv6 and member DNS answers containing IPv4 are refused with the MemberIpv4 kind.
 -- Member address admission applies to the member record, a joined membership view and incoming authenticated peer transport.
 -- The AWS cell module passes private IPv6-enabled keeper subnets and the trusted IPv6 prefix list to Logkeeper.

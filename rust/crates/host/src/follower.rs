@@ -141,8 +141,8 @@ pub(crate) async fn start_follower(sections: FollowerSections, providers: Follow
     // The storage domain is opened from the configuration as given, before the follower's own adjustments below.
     let storage_configuration = configuration.clone();
     // The serving engine is reached only through the peer relay.
-    if let Some(server) = configuration.server.as_mut() { server.host = "127.0.0.1".into(); server.ssl = None; }
-    if let Some(flight) = configuration.flight_sql.as_mut() { flight.host = "127.0.0.1".into(); }
+    if let Some(server) = configuration.server.as_mut() { server.host = std::net::Ipv6Addr::LOCALHOST.to_string(); server.ssl = None; }
+    if let Some(flight) = configuration.flight_sql.as_mut() { flight.host = std::net::Ipv6Addr::LOCALHOST.to_string(); }
     if configuration.disk_cache.is_none() {
         configuration.disk_cache = Some(crate::config::DiskCacheSettings { path: cache_dir, maximum_bytes: Some(1 << 30), maximum_ratio: 0.5 });
     }

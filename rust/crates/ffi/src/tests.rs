@@ -74,10 +74,18 @@ fn a_node_reports_the_listeners_its_configuration_binds() {
     assert!(pgwire > 0, "a node always serves pgwire behind its client front");
     let (mut host, mut length) = ([0u8; 64], 0usize);
     ok(unsafe { (abi().database_pgwire_client_host)(native.database, host.as_mut_ptr(), host.len(), &mut length, &mut error) }, error);
-    assert_eq!(&host[..length], b"127.0.0.1");
-    assert!(std::net::TcpStream::connect(("127.0.0.1", pgwire as u16)).is_ok());
-    for other in [port(abi().database_flight_sql_port), port(abi().database_read_only_pgwire_port), port(abi().database_healthz_port)] {
-        assert!(other == -1 || std::net::TcpStream::connect(("127.0.0.1", other as u16)).is_ok());
+    assert_eq!(&host[..length], b"::1");
+    let loopback = std::net::Ipv6Addr::LOCALHOST;
+    assert!(std::net::TcpStream::connect((loopback, pgwire as u16)).is_ok());
+    for other in [port(abi().database_flight_sql_port), port(abi().database_read_only_pgwire_port)] {
+        assert!(other == -1 || std::net::TcpStream::connect((loopback, other as u16)).is_ok());
+    }
+    let health = port(abi().database_healthz_port);
+    if health != -1 {
+        let database = handles::database(native.database).unwrap();
+        let address = database.0.server.addresses().health.as_ref().unwrap().as_tcp().unwrap();
+        assert_eq!(address.port(), health as u16);
+        assert!(std::net::TcpStream::connect(address).is_ok());
     }
     ok(unsafe { (abi().close)(native.database, &mut error) }, error);
     let status = unsafe { (abi().database_healthz_port)(native.database, std::ptr::null_mut(), &mut error) };
