@@ -7,7 +7,7 @@ use rtdb_format::log_record::shard::ShardId;
 use rtdb_history::{mark_fold::{TenancyLeaf, TrailKind, tree_of}, merkle::TreeRoot};
 use rtdb_typed::{
     fence::FenceIncarnation,
-    tenancy::{SeatEdit, Tenancy, TenancyMatch, TenancySeat, TenancySpan},
+    tenancy::{FamilyId, FamilyKey, SeatEdit, Tenancy, TenancyMatch, TenancySeat, TenancySpan},
 };
 use rtdb_value::{
     cell::{CellMask, CellRange, KeyHashRange},
@@ -26,25 +26,24 @@ use crate::{
     schemas::{TENANCY_EDITS_ID, TENANCY_EDITS_NAME, TENANCY_SNAPSHOT_ID, TENANCY_SNAPSHOT_NAME},
 };
 
-type PlacePrefix = [u8; 4];
-type PlaceHistory = BTreeMap<Version, Arc<Tenancy>>;
+type FamilyHistory = BTreeMap<Version, Arc<Tenancy>>;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct TenancyEdits {
     incarnation: FenceIncarnation,
-    changes: BTreeMap<PlacePrefix, SeatEdit>,
+    changes: BTreeMap<FamilyKey, SeatEdit>,
 }
 
 impl TenancyEdits {
-    pub fn new(incarnation: FenceIncarnation, changes: BTreeMap<PlacePrefix, SeatEdit>) -> Option<Self> {
+    pub fn new(incarnation: FenceIncarnation, changes: BTreeMap<FamilyKey, SeatEdit>) -> Option<Self> {
         (!changes.is_empty()).then_some(Self { incarnation, changes })
     }
 
     fn changed_cells(&self) -> Result<CellRange> {
         let mut start = None;
         let mut end = 0;
-        for (&prefix, change) in &self.changes {
-            let place = u64::from(u32::from_be_bytes(prefix)) << 32;
+        for (&key, change) in &self.changes {
+            let place = u64::from(u32::from_be_bytes(key.prefix)) << 32;
             for range in change.seats.iter().map(|seat| seat.range).chain(change.vacate.iter().copied()) {
                 let first = place | u64::from(range.start());
                 start = Some(start.map_or(first, |prior: u64| prior.min(first)));
@@ -57,9 +56,9 @@ impl TenancyEdits {
     /// Projects a judged edit over the placement at its deciding predecessor. Home keeps the full edit.
     /// Other owners keep a whole span whenever any of its cells are theirs.
     pub fn owner_copies(&self, placement: &ShardPlacement, before: Version) -> Result<BTreeMap<ShardId, Self>> {
-        let mut copies = BTreeMap::<ShardId, BTreeMap<PlacePrefix, SeatEdit>>::new();
-        for (&prefix, change) in &self.changes {
-            let place = Place::At(prefix);
+        let mut copies = BTreeMap::<ShardId, BTreeMap<FamilyKey, SeatEdit>>::new();
+        for (&key, change) in &self.changes {
+            let place = Place::At(key.prefix);
             let affected = || change.seats.iter().map(|seat| seat.range).chain(change.vacate.iter().copied());
             let mut cells = BTreeMap::<ShardId, Vec<CellRange>>::new();
             for (range, owner) in placement.owners_at(place, before.0)? {
@@ -70,7 +69,7 @@ impl TenancyEdits {
             let changed = CellMask::of(affected().map(coordinate_cells));
             for (shard, cells) in cells {
                 let owned = CellMask::of(cells);
-                let meets = |range| owned.meets(&tenancy_cells(prefix, range));
+                let meets = |range| owned.meets(&tenancy_cells(key.prefix, range));
                 if !affected().any(meets) { continue; }
                 let seats: Vec<_> = change.seats.iter().copied().filter(|seat| meets(seat.range)).collect();
                 let replaced = change.replaced.iter().copied().filter(|old| meets(old.range)).collect();
@@ -82,7 +81,7 @@ impl TenancyEdits {
                     run.end.and_then(|end| KeyHashRange::new(run.start as u32, end))
                         .ok_or_else(|| invalid("A projected vacancy must lie within its place"))
                 }).collect::<Result<_>>()?;
-                copies.entry(shard).or_default().insert(prefix, SeatEdit { replaced, seats, vacate, decision: change.decision });
+                copies.entry(shard).or_default().insert(key, SeatEdit { replaced, seats, vacate, decision: change.decision });
             }
         }
         let mut copies = copies.into_iter().map(|(shard, changes)| (shard, Self { incarnation: self.incarnation, changes }))
@@ -96,38 +95,42 @@ fn coordinate_cells(range: KeyHashRange) -> CellRange {
     CellRange { start: u64::from(range.start()), end: Some(range.end()) }
 }
 
-fn tenancy_cells(prefix: PlacePrefix, range: KeyHashRange) -> CellRange {
+fn tenancy_cells(prefix: [u8; 4], range: KeyHashRange) -> CellRange {
     let place = u64::from(u32::from_be_bytes(prefix)) << 32;
     CellRange { start: place + u64::from(range.start()), end: u64::try_from(u128::from(place) + u128::from(range.end())).ok() }
 }
 
 /// A checkpoint keeps the editions needed to read a retained cut and rewind to it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct TenancySnapshot(BTreeMap<PlacePrefix, Arc<PlaceHistory>>);
+pub(crate) struct TenancySnapshot(BTreeMap<FamilyKey, Arc<FamilyHistory>>);
 
 impl TenancySnapshot {
     pub(super) fn is_empty(&self) -> bool { self.0.is_empty() }
 
-    fn at(&self, place: PlacePrefix, at: Version) -> Option<&Tenancy> {
-        self.0.get(&place)?.range(..=at).next_back().map(|(_, spans)| spans.as_ref())
+    fn at(&self, key: FamilyKey, at: Version) -> Option<&Tenancy> {
+        Self::edition_at(self.0.get(&key)?, at)
+    }
+
+    fn edition_at(history: &FamilyHistory, at: Version) -> Option<&Tenancy> {
+        history.range(..=at).next_back().map(|(_, spans)| spans.as_ref())
     }
 
     fn apply(&mut self, edit: &TenancyEdits, at: Version, max_spans: usize) -> Result<()> {
         let version = tenure(at.0)?;
         let mut staged = Vec::new();
-        for (&place, change) in &edit.changes {
-            let history = self.0.get(&place);
+        for (&key, change) in &edit.changes {
+            let history = self.0.get(&key);
             if history.and_then(|history| history.last_key_value()).is_some_and(|(&prior, _)| at <= prior) {
                 return Err(invalid("A tenancy edition must advance its prior version"));
             }
             let empty = Tenancy::default();
-            let before = self.at(place, at).unwrap_or(&empty);
+            let before = self.at(key, at).unwrap_or(&empty);
             let seats = before.replace(change, version, edit.incarnation, max_spans)
                 .map_err(|refusal| invalid(format!("A committed tenancy edit fails its compare-and-replace: {refusal:?}")))?;
-            staged.push((place, Arc::new(seats)));
+            staged.push((key, Arc::new(seats)));
         }
-        for (place, spans) in staged {
-            Arc::make_mut(self.0.entry(place).or_default()).insert(at, spans);
+        for (key, spans) in staged {
+            Arc::make_mut(self.0.entry(key).or_default()).insert(at, spans);
         }
         Ok(())
     }
@@ -199,8 +202,8 @@ impl Schema for TenancyEdits {
     const ID: SchemaId = TENANCY_EDITS_ID;
 
     fn encode(&self) -> Result<Vec<u8>> {
-        let changes = self.changes.iter().map(|(place, edit)| wire::Change {
-            place: place.to_vec(), decision_digest: edit.decision.to_vec(),
+        let changes = self.changes.iter().map(|(key, edit)| wire::Change {
+            place: key.prefix.to_vec(), family: key.family.0.to_vec(), decision_digest: edit.decision.to_vec(),
             replaced: edit.replaced.iter().map(|span| proto::TenancyExpected {
                 range: Some(range_wire(span.range)), participant_digest: span.participant.to_vec(), tenure: span.tenure.get(),
             }).collect(),
@@ -215,15 +218,15 @@ impl Schema for TenancyEdits {
         let incarnation = FenceIncarnation::from_bytes(fixed(wire.incarnation)?);
         let mut changes = BTreeMap::new();
         for change in wire.changes {
-            let place = fixed(change.place)?;
-            if changes.last_key_value().is_some_and(|(&held, _)| held >= place) {
-                return Err(invalid("Tenancy edits require distinct places in cell order"));
+            let key = FamilyKey { prefix: fixed(change.place)?, family: FamilyId(fixed(change.family)?) };
+            if changes.last_key_value().is_some_and(|(&held, _)| held >= key) {
+                return Err(invalid("Tenancy edits require distinct family keys in order"));
             }
             let replaced = change.replaced.into_iter().map(|span| Ok(TenancyMatch {
                 range: range_of(required(span.range, "a replaced tenancy range")?)?,
                 participant: fixed(span.participant_digest)?, tenure: tenure(span.tenure)?,
             })).collect::<Result<_>>()?;
-            changes.insert(place, SeatEdit {
+            changes.insert(key, SeatEdit {
                 replaced,
                 seats: change.seats.into_iter().map(seat_of).collect::<Result<_>>()?,
                 vacate: change.vacate.into_iter().map(range_of).collect::<Result<_>>()?,
@@ -239,12 +242,12 @@ impl Schema for TenancySnapshot {
     const ID: SchemaId = TENANCY_SNAPSHOT_ID;
 
     fn encode(&self) -> Result<Vec<u8>> {
-        let editions = self.0.iter().flat_map(|(place, history)| history.iter().map(move |(&version, state)| {
+        let editions = self.0.iter().flat_map(|(key, history)| history.iter().map(move |(&version, state)| {
             let spans = state.spans().map(|span| snapshot::Span {
                 seat: Some(seat_wire(TenancySeat { range: span.range, participant: span.participant, claims_required: span.claims_required })),
                 tenure: span.tenure.get(), decision_digest: span.decision.to_vec(), seated_in: span.seated_in.bytes().to_vec(),
             }).collect();
-            snapshot::Edition { place: place.to_vec(), version: version.0, spans }
+            snapshot::Edition { place: key.prefix.to_vec(), family: key.family.0.to_vec(), version: version.0, spans }
         })).collect();
         Ok(proto::TenancySnapshot { editions }.encode_to_vec())
     }
@@ -254,9 +257,9 @@ impl Schema for TenancySnapshot {
         let mut state = Self::default();
         let mut last = None;
         for edition in wire.editions {
-            let place = fixed(edition.place)?;
+            let key = FamilyKey { prefix: fixed(edition.place)?, family: FamilyId(fixed(edition.family)?) };
             let version = Version(tenure(edition.version)?.get());
-            if last.is_some_and(|key| key >= (place, version)) {
+            if last.is_some_and(|previous| previous >= (key, version)) {
                 return Err(invalid("Tenancy snapshots require ordered, distinct editions"));
             }
             let spans = edition.spans.into_iter().map(|row| {
@@ -271,8 +274,8 @@ impl Schema for TenancySnapshot {
                 })
             }).collect::<Result<Vec<_>>>()?;
             let spans = Tenancy::from_ordered_spans(spans).map_err(|_| invalid("A tenancy edition's spans overlap or are out of order"))?;
-            Arc::make_mut(state.0.entry(place).or_default()).insert(version, Arc::new(spans));
-            last = Some((place, version));
+            Arc::make_mut(state.0.entry(key).or_default()).insert(version, Arc::new(spans));
+            last = Some((key, version));
         }
         if state.is_empty() {
             return Err(invalid("An empty tenancy snapshot is omitted"));
@@ -299,23 +302,33 @@ impl IndexHead {
 }
 
 impl DbHead {
-    pub fn tenancy_at(&self, place: PlacePrefix, at: Version) -> Option<&Tenancy> {
-        self.index.tenancy.at(place, at)
+    pub fn tenancy_at(&self, key: FamilyKey, at: Version) -> Option<&Tenancy> {
+        self.index.tenancy.at(key, at)
+    }
+
+    /// The editions of every family at one physical cell prefix.
+    pub fn tenancies_at(&self, prefix: [u8; 4], at: Version) -> impl Iterator<Item = (FamilyId, &Tenancy)> {
+        let first = FamilyKey { prefix, family: FamilyId([0; 32]) };
+        let last = FamilyKey { prefix, family: FamilyId([u8::MAX; 32]) };
+        self.index.tenancy.0.range(first..=last).filter_map(move |(key, history)| {
+            Some((key.family, TenancySnapshot::edition_at(history, at)?))
+        })
     }
 
     /// The retained home register in authenticated cell order at the selected version.
     pub fn tenancy_leaves_at(&self, at: Version) -> Result<Vec<TenancyLeaf>> {
         let mut leaves = Vec::new();
-        for &prefix in self.index.tenancy.0.keys() {
-            let Some(state) = self.tenancy_at(prefix, at) else { continue };
+        for &key in self.index.tenancy.0.keys() {
+            let Some(state) = self.tenancy_at(key, at) else { continue };
             for span in state.spans() {
                 leaves.push(TenancyLeaf {
-                    cells: tenancy_cells(prefix, span.range), participant: span.participant, tenure: span.tenure.get(), decision: span.decision,
+                    cells: tenancy_cells(key.prefix, span.range), participant: span.participant, tenure: span.tenure.get(), decision: span.decision,
                     seated_database: span.seated_in.database.0, seated_marker: span.seated_in.marker.0,
                     claims_required: span.claims_required,
                 });
             }
         }
+        leaves.sort_by_key(|leaf| leaf.cells.start);
         Ok(leaves)
     }
 
@@ -396,11 +409,14 @@ impl crate::head::HeadState {
         let incarnation = self.meta.fence_incarnation();
         SeatPredecessor { namespace, incarnation, fences: self.meta.fence_floors() }
             .authorize(principal, expected, issued_under)?;
-        let place = self.snapshot().lineage_keys().slice_place(class.group(), &namespace.0, &family);
+        let key = FamilyKey {
+            prefix: self.snapshot().lineage_keys().slice_place(class.group(), &namespace.0, &family),
+            family: FamilyId::derive(class.group(), &namespace.0, &family),
+        };
         let vacant = Tenancy::default();
-        let held = self.meta.tenancy_at(place, before.version()).unwrap_or(&vacant);
+        let held = self.meta.tenancy_at(key, before.version()).unwrap_or(&vacant);
         held.replace(&edit, version, incarnation, self.meta.limits().tenancy_spans_per_place)?;
-        Ok(TenancyEdits { incarnation, changes: [(place, edit)].into() })
+        Ok(TenancyEdits { incarnation, changes: [(key, edit)].into() })
     }
 }
 
@@ -410,6 +426,10 @@ mod tests {
     use rtdb_value::{coord::{Cut, TimedCut}, schema::Framed, timestamp::Timestamp};
 
     use super::*;
+
+    fn family(prefix: [u8; 4], id: u8) -> FamilyKey {
+        FamilyKey { prefix, family: FamilyId([id; 32]) }
+    }
     use crate::{catalog::{publish::ForkEdge, roots::host_inventory}, history::Restore, meta::HeadLimits, sections::TxBatch};
 
     #[test]
@@ -433,13 +453,13 @@ mod tests {
             replaced: vec![TenancyMatch { range: original.range, participant: original.participant, tenure: original.tenure }],
             seats: vec![seat(10, 20, [3; 32]), seat(20, 30, [4; 32])], vacate: vec![], decision: [5; 32],
         };
-        let edits = TenancyEdits::new(incarnation, [([0; 4], split.clone())].into()).unwrap();
+        let edits = TenancyEdits::new(incarnation, [(family([0; 4], 1), split.clone())].into()).unwrap();
         let copies = edits.owner_copies(placed.shard_placement(), Version(3))?;
         assert_eq!(copies.keys().copied().collect::<Vec<_>>(), [ShardId::HOME, ShardId(1), ShardId(2)]);
         assert_eq!(copies[&ShardId::HOME], edits);
         let prior = Tenancy::from_ordered_spans([original]).unwrap();
         for (shard, held, vacant) in [(ShardId(1), 19, 20), (ShardId(2), 20, 19)] {
-            let edit = &copies[&shard].changes[&[0; 4]];
+            let edit = &copies[&shard].changes[&family([0; 4], 1)];
             assert_eq!(edit.replaced, split.replaced);
             let next = prior.replace(edit, tenure(4)?, incarnation, 2).unwrap();
             assert_eq!(next.covering(held).unwrap().tenure.get(), 4);
@@ -459,7 +479,7 @@ mod tests {
         let inventory = host_inventory();
         let open = genesis.admit_schemas(genesis.admitted_schemas().lazy_admissions(&inventory)?.unwrap(), &inventory)?;
         let range = KeyHashRange::new(u32::MAX, 1 << 32).unwrap();
-        let place = [u8::MAX; 4];
+        let place = family([u8::MAX; 4], 1);
         let participant = tenancy::digest(b"participant");
         let change = |replaced, seats, vacate| TenancyEdits::new(open.fence_incarnation(), [(place, SeatEdit {
             replaced, seats, vacate, decision: tenancy::digest(b"decision"),
@@ -541,10 +561,58 @@ mod tests {
             Err(TenancyRefusal::LineageSuperseded));
         let edits = judge(namespace, Some(incarnation), change.clone()).unwrap();
         let after = head.meta.advance(cut(2))?.with_tenancy_edits(&edits)?;
-        let prefix = head.snapshot().lineage_keys().slice_place("", &namespace.0, &change.family);
-        assert_eq!(after.tenancy_at(prefix, Version(2)).unwrap().covering(10).unwrap().tenure.get(), 2);
+        let key = FamilyKey {
+            prefix: head.snapshot().lineage_keys().slice_place("", &namespace.0, &change.family),
+            family: FamilyId::derive("", &namespace.0, &change.family),
+        };
+        assert_eq!(after.tenancy_at(key, Version(2)).unwrap().covering(10).unwrap().tenure.get(), 2);
         assert_eq!(head.with_meta(Arc::new(after)).judge_set_tenancy(namespace, Some(incarnation), tenure(3)?, change),
             Err(TenancyRefusal::ExpectMismatch));
+        Ok(())
+    }
+
+    #[test]
+    fn tenancy_codecs_keep_colliding_families_independent_and_require_the_digest() -> Result<()> {
+        let home = DbHead::genesis([1; 16]);
+        let left = family([0; 4], 1);
+        let right = family([0; 4], 2);
+        let range = KeyHashRange::new(0, 40).unwrap();
+        let seat = |participant| TenancySeat { range, participant: [participant; 32], claims_required: true };
+        let change = |participant| SeatEdit {
+            replaced: vec![], seats: vec![seat(participant)], vacate: vec![], decision: [participant; 32],
+        };
+        let edits = TenancyEdits::new(home.fence_incarnation(), [(left, change(3)), (right, change(4))].into()).unwrap();
+        let encoded = edits.encode()?;
+        assert_eq!(TenancyEdits::try_decode(&encoded)?, edits);
+        let mut wire = proto::TenancyEdits::decode(encoded.as_slice()).unwrap();
+        wire.changes.swap(0, 1);
+        assert!(TenancyEdits::try_decode(&wire.encode_to_vec()).is_err());
+        wire.changes.swap(0, 1);
+        wire.changes[1].family.clear();
+        assert!(TenancyEdits::try_decode(&wire.encode_to_vec()).is_err());
+
+        let mut register = TenancySnapshot::default();
+        register.apply(&edits, Version(1), 1)?;
+        let remove = SeatEdit {
+            seats: vec![], vacate: vec![range], replaced: vec![TenancyMatch {
+                range, participant: seat(3).participant, tenure: NonZeroU64::MIN,
+            }], decision: [9; 32],
+        };
+        let other = TenancyEdits::new(home.fence_incarnation(), [(right, remove.clone())].into()).unwrap();
+        assert!(register.apply(&other, Version(2), 1).is_err());
+        let remove = TenancyEdits::new(home.fence_incarnation(), [(left, remove)].into()).unwrap();
+        register.apply(&remove, Version(2), 1)?;
+        let encoded = register.encode()?;
+        let decoded = TenancySnapshot::try_decode(&encoded)?;
+        assert_eq!(decoded, register);
+        assert!(decoded.at(left, Version(2)).unwrap().covering(0).is_none());
+        assert_eq!(decoded.at(right, Version(2)).unwrap().covering(0).unwrap().participant, seat(4).participant);
+        let mut wire = proto::TenancySnapshot::decode(encoded.as_slice()).unwrap();
+        wire.editions.reverse();
+        assert!(TenancySnapshot::try_decode(&wire.encode_to_vec()).is_err());
+        wire.editions.reverse();
+        wire.editions[0].family.truncate(31);
+        assert!(TenancySnapshot::try_decode(&wire.encode_to_vec()).is_err());
         Ok(())
     }
 
@@ -557,7 +625,7 @@ mod tests {
         let inventory = host_inventory();
         let admission = open.admitted_schemas().lazy_admissions(&inventory)?.unwrap();
         let open = open.admit_schemas(admission, &inventory)?;
-        let place = [1, 2, 3, 4];
+        let place = family([1, 2, 3, 4], 1);
         let range = KeyHashRange::new(0, 40).unwrap();
         let participant = tenancy::digest(b"participant");
         let incarnation = open.fence_incarnation();
@@ -579,7 +647,7 @@ mod tests {
         let at_one = loaded.tenancy_leaves_at(Version(1))?;
         assert_eq!(at_one.len(), 1);
         assert_eq!(at_one[0].tenure, 1);
-        assert_eq!(at_one[0].cells.start, u64::from(u32::from_be_bytes(place)) << 32);
+        assert_eq!(at_one[0].cells.start, u64::from(u32::from_be_bytes(place.prefix)) << 32);
         assert_eq!(loaded.tenancy_leaves_at(Version(2))?[0].tenure, 2);
 
         let rewind = Restore {

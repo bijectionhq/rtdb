@@ -124,7 +124,7 @@ fn require_tenancy_boundaries(meta: &DbHead, cut: Version, record: &Record) -> R
         let coordinate = boundary as u32;
         if coordinate == 0 { continue; }
         let prefix = ((boundary >> 32) as u32).to_be_bytes();
-        let span = meta.tenancy_at(prefix, cut).and_then(|state| state.covering(coordinate));
+        let span = meta.tenancies_at(prefix, cut).find_map(|(_, state)| state.covering(coordinate));
         if !span.is_some_and(|span| span.range.start() < coordinate && span.is_seated(incarnation)) {
             continue;
         }
@@ -371,7 +371,7 @@ mod tests {
                 range: KeyHashRange::new(10, 20).unwrap(), participant: [2; 32], claims_required: true,
             }],
         };
-        let edits = TenancyEdits::new(base.fence_incarnation(), [([0; 4], edit)].into()).unwrap();
+        let edits = TenancyEdits::new(base.fence_incarnation(), [(rtdb_value::place::FamilyKey { prefix: [0; 4], family: rtdb_value::place::FamilyId([1; 32]) }, edit)].into()).unwrap();
         let held = base.with_home_tenancy_edits(&edits)?;
         let placement = |start: u64, end: u64, shard| Record::Shard(ShardRecord::Place {
             places: vec![PlaceRange::Cells { start: start.to_be_bytes(), end: Some(end.to_be_bytes()) }],

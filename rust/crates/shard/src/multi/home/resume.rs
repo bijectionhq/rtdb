@@ -264,7 +264,7 @@ mod tests {
             replaced: vec![], vacate: vec![], decision: [3; 32],
             seats: vec![TenancySeat { range: KeyHashRange::new(5, 20).unwrap(), participant: [2; 32], claims_required: true }],
         };
-        let edits = TenancyEdits::new(home.fence_incarnation(), [([0; 4], edit)].into()).unwrap();
+        let edits = TenancyEdits::new(home.fence_incarnation(), [(rtdb_value::place::FamilyKey { prefix: [0; 4], family: rtdb_value::place::FamilyId([1; 32]) }, edit)].into()).unwrap();
         let section = Framed::encode(&edits)?.into_untyped();
         let copy = Record::Shard(ShardRecord::Copy { v: 9, kind: CopyKind::Xact {
             share: vec![1], sections: vec![section.clone()],

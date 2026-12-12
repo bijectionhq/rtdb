@@ -1354,7 +1354,7 @@ fn tenancy_metadata_remains_outside_the_transaction_record_in_entries_and_shares
     use rtdb_typed::{fence::FenceIncarnation, tenancy::{SeatEdit, TenancySeat, digest}};
     use rtdb_value::{cell::KeyHashRange, coord::{DatabaseId, Version}, schema::Schema};
 
-    let edits = TenancyEdits::new(FenceIncarnation { database: DatabaseId([1; 16]), marker: Version(0) }, [([2; 4], SeatEdit {
+    let edits = TenancyEdits::new(FenceIncarnation { database: DatabaseId([1; 16]), marker: Version(0) }, [(rtdb_value::place::FamilyKey { prefix: [2; 4], family: rtdb_value::place::FamilyId([1; 32]) }, SeatEdit {
         seats: vec![TenancySeat { range: KeyHashRange::new(0, 40).unwrap(), participant: digest(b"p"), claims_required: true }],
         replaced: vec![], vacate: vec![], decision: digest(b"d"),
     })].into()).unwrap();

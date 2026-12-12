@@ -12,6 +12,7 @@ message TenancyEdits {
     repeated TenancySeat seats = 3;
     repeated TenancyRange vacate = 4;
     bytes decision_digest = 5;
+    bytes family = 6; // Required 32-byte FamilyId.
   }
 
   repeated Change changes = 2;
@@ -46,6 +47,7 @@ message TenancySnapshot {
     bytes place = 1;
     uint64 version = 2;
     repeated Span spans = 3;
+    bytes family = 4; // Required 32-byte FamilyId.
   }
 
   repeated Edition editions = 1;

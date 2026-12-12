@@ -521,6 +521,18 @@ class ShellTests(unittest.TestCase):
             ('R5.2 SL2′ binds the v2 prefix to the namespace', 'context.update(namespace);'),
         ):
             self.check_rejected_replacements('tenancy-family-scope', law, original, ('',))
+        for law, original, mutant in (
+            ('R5.2 SP2″ the register is keyed by FamilyKey',
+             'struct TenancySnapshot(BTreeMap<FamilyKey, Arc<FamilyHistory>>);',
+             'struct TenancySnapshot(BTreeMap<[u8; 4], Arc<FamilyHistory>>);'),
+            ('R5.2 SP9‴ the authorized namespace supplies the CAS key',
+             'family: FamilyId::derive(class.group(), &namespace.0, &family),',
+             'family: requested_family,'),
+            ('R5.2 PO-2 replay requires the family digest and canonical key order',
+             'family: FamilyId(fixed(change.family)?)',
+             'family: FamilyId([0; 32])'),
+        ):
+            self.check_rejected_replacements('tenancy-family-scope', law, original, (mutant,))
 
     def test_r106_bulk_closure_mutants(self):
         for shell, law, original, mutant in (

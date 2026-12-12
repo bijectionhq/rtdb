@@ -1600,6 +1600,9 @@ entity CertifiedOwnerPage {
 
 -- Custody tenancy §A.2 through §A.6 (SP1′–SP3 and SP5′–SP6′): the per-family predecessor supplies the exact spans affected by an edit.
 -- New seats and vacancies are disjoint, every replaced span is fully covered, and the resulting seat count stays within the tier limit.
+-- R5.2 (SP2″): The physical prefix and FamilyId key each register independently, so two families at one prefix may hold overlapping seats.
+-- The lazy edits and snapshots encode their family digests and refuse missing digests and unordered or duplicate keys.
+-- R5.2 (SP9‴): The same declared namespace supplies the CAS key and the authority check.
 -- A newly seated span carries the commit version, the declared incarnation and the server-computed digests.
 -- The local authority judgement requires the declared namespace, the expected incarnation, and the issued lineage passing the ordered R84 P1 floor.
 -- A claim names the exact span at the predecessor and the span must belong to this incarnation.

@@ -370,13 +370,13 @@
   "rtdb.fold.TenancyEdits": {
    "crate": "rtdb-fold-persisted",
    "type": "TenancyEdits",
-   "schema_id": "proto:e1d743cf9a585db73d604629f0cb89f0bac33739b39fe60aada8d0f8991b7dc9",
+   "schema_id": "proto:d637d581c8ac29cd8f543faaa50b4e974a7fcbf6e86c777814b4610d4463a710",
    "proto_scope": "rtdb.fold.TenancyEdits"
   },
   "rtdb.fold.TenancySnapshot": {
    "crate": "rtdb-fold-persisted",
    "type": "TenancySnapshot",
-   "schema_id": "proto:e1d743cf9a585db73d604629f0cb89f0bac33739b39fe60aada8d0f8991b7dc9",
+   "schema_id": "proto:d637d581c8ac29cd8f543faaa50b4e974a7fcbf6e86c777814b4610d4463a710",
    "proto_scope": "rtdb.fold.TenancySnapshot"
   }
  },
@@ -5260,6 +5260,7 @@
    "rtdb.fold.TableSchemaEntry.declared=2",
    "rtdb.fold.TableSchemaEntry.open=1",
    "rtdb.fold.TenancyEdits.Change.decision_digest=5",
+   "rtdb.fold.TenancyEdits.Change.family=6",
    "rtdb.fold.TenancyEdits.Change.place=1",
    "rtdb.fold.TenancyEdits.Change.replaced=2",
    "rtdb.fold.TenancyEdits.Change.seats=3",
@@ -5274,6 +5275,7 @@
    "rtdb.fold.TenancySeat.claims_required=3",
    "rtdb.fold.TenancySeat.participant_digest=2",
    "rtdb.fold.TenancySeat.range=1",
+   "rtdb.fold.TenancySnapshot.Edition.family=4",
    "rtdb.fold.TenancySnapshot.Edition.place=1",
    "rtdb.fold.TenancySnapshot.Edition.spans=3",
    "rtdb.fold.TenancySnapshot.Edition.version=2",

@@ -15,6 +15,16 @@
       "require": {
         "R5.2 SL2′ binds the v2 prefix to the namespace": "pub fn slice_place[^\\n]*\\{[\\s\\S]*?context\\.update\\(b\"rtdb/slice/v2\\\\0\"\\);\\s*context\\.update\\(&\\(group.len\\(\\) as u64\\).to_be_bytes\\(\\)\\);\\s*context\\.update\\(group.as_bytes\\(\\)\\);\\s*context\\.update\\(namespace\\);\\s*context\\.update\\(&\\(family.len\\(\\) as u64\\).to_be_bytes\\(\\)\\);"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/tenancy.rs"
+      ],
+      "require": {
+        "R5.2 SP2″ the register is keyed by FamilyKey": "pub\\(crate\\) struct TenancySnapshot\\(BTreeMap<FamilyKey, Arc<FamilyHistory>>\\);[\\s\\S]*?Self::edition_at\\(self\\.0\\.get\\(&key\\)\\?, at\\)",
+        "R5.2 SP9‴ the authorized namespace supplies the CAS key": "SeatPredecessor \\{ namespace, incarnation, fences: self\\.meta\\.fence_floors\\(\\) \\}\\s*\\.authorize\\(principal, expected, issued_under\\)\\?;\\s*let key = FamilyKey \\{\\s*prefix: self\\.snapshot\\(\\)\\.lineage_keys\\(\\)\\.slice_place\\(class\\.group\\(\\), &namespace\\.0, &family\\),\\s*family: FamilyId::derive\\(class\\.group\\(\\), &namespace\\.0, &family\\),\\s*\\};[\\s\\S]*?tenancy_at\\(key, before\\.version\\(\\)\\)",
+        "R5.2 PO-2 replay requires the family digest and canonical key order": "family: FamilyId\\(fixed\\(change\\.family\\)\\?\\) \\};\\s*if changes\\.last_key_value\\(\\)\\.is_some_and\\(\\|\\(&held, _\\)\\| held >= key\\)[\\s\\S]*?family: FamilyId\\(fixed\\(edition\\.family\\)\\?\\) \\};\\s*let version = Version\\(tenure\\(edition\\.version\\)\\?\\.get\\(\\)\\);\\s*if last\\.is_some_and\\(\\|previous\\| previous >= \\(key, version\\)\\)"
+      }
     }
   ]
 }
