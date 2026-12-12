@@ -225,9 +225,9 @@ impl<'a> ProgramRun<'a> {
     }
 
     /// Captures a reached list without unpacking its Arrow cells.
-    pub fn eval_capture(&mut self, row: &dyn RowInput, ctx: &EvalContext<'_>) -> Result<OverlayValue> {
+    pub fn eval_capture(&mut self, row: ExpressionRow<'_>, ctx: &EvalContext<'_>) -> Result<OverlayValue> {
         ctx.check_cancelled()?;
-        let input = EvalInput::Row(ExpressionRow::Borrowed(row));
+        let input = EvalInput::Row(row);
         let mask = RowMask::All(1);
         let mut captured = self.eval_captured_node(&self.program.root, input, &mask, ctx)?;
         Ok(captured.pop().unwrap_or(OverlayValue::Scalar(Value::Null)))
@@ -244,6 +244,18 @@ impl<'a> ProgramRun<'a> {
                 {
                     return Ok(vec![OverlayValue::Arrow(binding)]);
                 }
+            }
+            ProgramNode::Lowered(LoweredNode::Parameter { index, .. }) => {
+                if let Some((cell, owner)) = self.parameters.parameter_arrow_cell(*index)
+                    && let Some(binding) = ArrowBinding::from_list_cell(cell, owner, self.program.result_type(), ctx.budget)?
+                {
+                    return Ok(vec![OverlayValue::Arrow(binding)]);
+                }
+            }
+            ProgramNode::Lowered(LoweredNode::RunConst { inner, .. }) => {
+                // Capture evaluates one virtual row. Keep its Arrow backing without
+                // materializing the scalar normally stored in a run-constant slot.
+                return self.eval_captured_node(inner, input, mask, ctx);
             }
             ProgramNode::Lowered(LoweredNode::Selection(SelectionNode::Case { branches, otherwise, .. })) => {
                 let rows = mask.iter().collect::<Vec<_>>();

@@ -214,26 +214,16 @@ impl ExpressionExecution {
         program: &Program,
         row: &OuterInput,
     ) -> Result<OverlayValue> {
-        self.with_invocation(scope, program, |run, ctx| run.eval_capture(row, ctx))
+        self.evaluate_list_capture(scope, program, ExpressionRow::Borrowed(row))
     }
 
-    pub async fn evaluate_list_invocation(
+    pub fn evaluate_list_capture(
         &self,
         scope: &rtdb_budget::allocation::AllocationScope,
         program: &Program,
         row: ExpressionRow<'_>,
-    ) -> Result<Vec<Value>> {
-        let value = self.evaluate_invocation_row(scope, program, row).await?;
-        match value {
-            Value::Null | Value::Undefined => Ok(Vec::new()),
-            Value::List(list) | Value::FixedSizeList(list) => Ok(list
-                .view()
-                .iter()
-                .map(|v| v.into_owned())
-                .collect()),
-            Value::Set(items) => Ok(items),
-            _ => Err(Anomaly::from_code(rtdb_lang::errors::FUNCTION_TYPE_MISMATCH, "UNNEST requires a list or set value")),
-        }
+    ) -> Result<OverlayValue> {
+        self.with_invocation(scope, program, |run, ctx| run.eval_capture(row, ctx))
     }
 
     pub async fn append_numeric_list_items(
@@ -343,12 +333,12 @@ pub struct ExpressionInputs<'a> {
 }
 
 impl ParameterValues for ExpressionInputs<'_> {
-    fn parameter_value(&self, index: ParameterIndex) -> Result<Value> {
-        self.parameters.parameter_value(index)
-    }
-
     fn parameter_arrow_cell(&self, index: ParameterIndex) -> Option<(rtdb_columnar::ArrowCell<'_>, &Arc<MemoryReservation>)> {
         self.parameters.parameter_arrow_cell(index)
+    }
+
+    fn parameter_value(&self, index: ParameterIndex) -> Result<Value> {
+        self.parameters.parameter_value(index)
     }
 
     fn correlated_value(&self, depth: usize, id: ColumnId) -> Result<Option<Value>> {

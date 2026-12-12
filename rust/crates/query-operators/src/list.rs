@@ -51,6 +51,7 @@ pub fn batch_from_packed_list(
 
 enum ListSource {
     Values(Vec<Value>),
+    Packed { array: ArrayRef, field: Arc<ArrowField>, backing: Arc<MemoryReservation> },
     Expressions { cells: Vec<Program>, execution: ExpressionExecution },
     Series(Series),
 }
@@ -66,6 +67,10 @@ pub struct ListCursor<W> {
 impl<W: BatchWork + Send + 'static> ListCursor<W> {
     pub fn from_values(values: Vec<Value>, reservation: Option<Arc<MemoryReservation>>, page_rows: usize, context: Arc<W>) -> Self {
         Self { source: ListSource::Values(values), _reservation: reservation, offset: 0, page_rows: page_rows.max(1), context }
+    }
+
+    pub fn from_packed(array: ArrayRef, field: Arc<ArrowField>, backing: Arc<MemoryReservation>, page_rows: usize, context: Arc<W>) -> Self {
+        Self { source: ListSource::Packed { array, field, backing }, _reservation: None, offset: 0, page_rows: page_rows.max(1), context }
     }
 
     pub fn from_series(source: Series, reservation: Option<Arc<MemoryReservation>>, page_rows: usize, context: Arc<W>) -> Self {
@@ -89,6 +94,14 @@ impl<W: BatchWork + Send + 'static> BatchCursor for ListCursor<W> {
                 if slice.is_empty() { return Ok(None); }
                 let (column, charge) = pack_evaluated_column(slice, memory)?;
                 (column, charge, slice.len())
+            }
+            ListSource::Packed { array, field, backing } => {
+                let len = (array.len() - self.offset).min(self.page_rows);
+                if len == 0 { return Ok(None); }
+                let reservation = memory.reserve(512)?;
+                let page = batch_from_packed_list(array.slice(self.offset, len), Arc::clone(field), reservation, Some(Arc::clone(backing)))?;
+                self.offset += len;
+                return Ok(Some(page));
             }
             ListSource::Expressions { cells, execution } => {
                 let end = self.offset.saturating_add(self.page_rows).min(cells.len());
@@ -138,6 +151,7 @@ impl<W: BatchWork + Send + 'static> BatchCursor for ListCursor<W> {
         self.context.check_cancelled()?;
         let (remaining, indexed) = match &self.source {
             ListSource::Values(values) => (values.len() - self.offset, false),
+            ListSource::Packed { array, .. } => (array.len() - self.offset, false),
             ListSource::Series(Series::Integer(series)) => (series.row_count() - self.offset, true),
             ListSource::Expressions { .. } | ListSource::Series(_) => return Ok(0),
         };

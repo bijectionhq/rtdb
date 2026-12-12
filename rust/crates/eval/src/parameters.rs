@@ -290,6 +290,11 @@ impl ArrowBinding {
         }))
     }
 
+    /// The reached list cell and the reservation keeping its children funded.
+    pub fn list_cell(&self) -> Option<(ArrowCell<'_>, &Arc<MemoryReservation>)> {
+        Some((self.cell()?, self.batch.column_reservation(self.column)))
+    }
+
     fn cell(&self) -> Option<ArrowCell<'_>> {
         self.batch.columns[self.column].expression_cell(self.row)
     }

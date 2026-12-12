@@ -210,13 +210,15 @@ impl BatchCursor for BatchUnnest {
             let ordinality = self.ordinality.as_deref();
             let output = if let Some(position) = self.position {
                 crate::unnest::expand_list(&batch, position, ordinality, self.outer, context.as_ref())?
-            } else {
+            } else if matches!(self.expr, Expr::List(_)) {
                 let (column, owner) = match crate::expressions::lists::numeric_constructor(&self.expr, &self.schema, &batch, &self.execution).await? {
                     Some(column) => column,
                     None => self.execution.eval_expr_column(&self.expr, &self.schema, &batch)?,
                 };
                 let expanded = crate::unnest::expand_list_column(&batch, (&column, &owner), ordinality, self.outer, context.as_ref())?;
                 Some(expanded.ok_or_else(|| rtdb_value::error::Anomaly::from_code(crate::errors::LIST_RESULT, "An Arrow list constructor produced an unreadable list"))?)
+            } else {
+                None
             };
             if let Some(output) = output {
                 if output.len != 0 { return Ok(Some(output)); }
@@ -233,7 +235,12 @@ impl BatchCursor for BatchUnnest {
 
 impl BatchUnnest {
     async fn expand_expression(&mut self, batch: &ColumnBatch) -> Result<Option<ColumnBatch>> {
-        use {crate::expressions::BatchRow, rtdb_columnar::{UnnestRows, pack_evaluated_column}};
+        use {
+            crate::{expressions::BatchRow, list::batch_from_packed_list},
+            rtdb_columnar::{UnnestRows, pack_evaluated_column, size_error},
+            rtdb_eval::parameters::OverlayValue,
+            rtdb_value::{error::Anomaly, value::Value},
+        };
 
         let context = self.execution.context.as_ref();
         let memory = context.memory();
@@ -247,15 +254,43 @@ impl BatchUnnest {
             context.check_cancelled_at(row)?;
             let evaluation = self.execution.scope()?;
             let input = BatchRow { batch, row, admit_dates: self.projected };
-            let elements = self.execution.evaluate_list_invocation(
+            let child = match self.execution.evaluate_list_capture(
                 &evaluation, &invocation, rtdb_eval::ExpressionRow::Borrowed(&input),
-            ).await?;
-            let count = elements.len();
-            if count == 0 {
+            )? {
+                OverlayValue::Arrow(binding) => {
+                    let span = binding.list_cell().and_then(|(cell, backing)| {
+                        cell.sequence_range().map(|(field, array, rows)| (field, array, rows, backing))
+                    });
+                    if let Some((field, array, rows, backing)) = span.filter(|(_, _, rows, _)| !rows.is_empty()) {
+                        let bytes = field.size().checked_add(512).ok_or_else(size_error)?;
+                        let reservation = memory.reserve(bytes)?;
+                        Some(batch_from_packed_list(array.slice(rows.start, rows.len()), Arc::new(field.clone()), reservation, Some(Arc::clone(backing)))?)
+                    } else {
+                        None
+                    }
+                }
+                OverlayValue::Scalar(value) => {
+                    let elements = match value {
+                        Value::Null | Value::Undefined => Vec::new(),
+                        Value::List(items) | Value::FixedSizeList(items) => items.into_values(),
+                        Value::Set(items) => items,
+                        _ => return Err(Anomaly::from_code(rtdb_lang::errors::FUNCTION_TYPE_MISMATCH, "UNNEST requires a list or set value")),
+                    };
+                    if elements.is_empty() {
+                        None
+                    } else {
+                        let (column, custody) = pack_evaluated_column(&elements, memory)?;
+                        let mut child = ColumnBatch::settled(Vec::new(), elements.len(), memory.reserve(256)?)?;
+                        child.append_column(column, custody, memory)?;
+                        Some(child)
+                    }
+                }
+            };
+            let Some(child) = child else {
                 if self.outer { runs.push(row, None, self.ordinality.is_some(), memory)?; }
                 continue;
-            }
-            runs.push(row, Some((children.len() + 1, 0..count)), self.ordinality.is_some(), memory)?;
+            };
+            runs.push(row, Some((children.len() + 1, 0..child.len)), self.ordinality.is_some(), memory)?;
             if children.len() == children.capacity() {
                 let capacity = children.capacity().checked_mul(2).ok_or_else(too_large)?.max(1);
                 let bytes = capacity.checked_mul(std::mem::size_of::<ColumnBatch>())
@@ -264,9 +299,6 @@ impl BatchUnnest {
                 children.reserve_exact(capacity - children.len());
                 inventory = charge;
             }
-            let (column, custody) = pack_evaluated_column(&elements, memory)?;
-            let mut child = ColumnBatch::settled(Vec::new(), count, memory.reserve(256)?)?;
-            child.append_column(column, custody, memory)?;
             children.push(child);
         }
         let output = crate::unnest::expand_evaluated_lists(&batch, runs, &children, self.ordinality.as_deref(), self.outer, context);

@@ -1258,17 +1258,27 @@ impl Execution {
             return Ok(ListCursor::from_values(Vec::new(), None, page_rows, Arc::clone(&self.context)));
         }
         let program = self.prepare_expression(&expression, &schema, &scope)?;
-        let values = match self.evaluate_invocation(&scope, &program, &[]).await? {
-            Value::List(items) | Value::FixedSizeList(items) => {
-                if items.scalar_values().is_none() {
-                    use rtdb_budget::allocation::{checked_add, checked_mul};
-                    let slots = checked_mul(items.len(), std::mem::size_of::<Value>())?;
-                    scope.reserve(checked_add(slots, items.retained_payload_bytes()?)?)?;
+        use rtdb_eval::{ExpressionRow, parameters::OverlayValue};
+        let values = match self.expressions().evaluate_list_capture(&scope, &program, ExpressionRow::Values(&[]))? {
+            OverlayValue::Arrow(binding) => {
+                if let Some((cell, backing)) = binding.list_cell()
+                    && let Some((field, array, rows)) = cell.sequence_range()
+                {
+                    let metadata = field.size().checked_add(512).ok_or_else(rtdb_columnar::size_error)?;
+                    let backing = self.context.memory.reserve_with_backing(metadata, [Arc::clone(backing)].into_iter())?;
+                    return Ok(ListCursor::from_packed(array.slice(rows.start, rows.len()), Arc::new(field.clone()), backing, page_rows, Arc::clone(&self.context)));
+                }
+                Vec::new()
+            }
+            OverlayValue::Scalar(Value::List(items) | Value::FixedSizeList(items)) => {
+                if let Some((field, array)) = items.packed_column() {
+                    let backing = self.context.memory.reserve(items.retained_payload_bytes()?)?;
+                    return Ok(ListCursor::from_packed(array, field, backing, page_rows, Arc::clone(&self.context)));
                 }
                 items.into_values()
             }
-            Value::Set(items) => items,
-            _ => Vec::new(),
+            OverlayValue::Scalar(Value::Set(items)) => items,
+            OverlayValue::Scalar(_) => Vec::new(),
         };
         Ok(ListCursor::from_values(values, scope.into_reservation()?, page_rows, Arc::clone(&self.context)))
     }
