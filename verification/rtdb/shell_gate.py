@@ -22793,7 +22793,13 @@ class ShellTests(unittest.TestCase):
         self.check_rejected_replacements(
             shell, "fork carries shared state and Home anchors and starts database local subfolds fresh (HP-2)",
             "            fresh_placement.with_anchors(anchors),\n        );",
-            ("            parent.shard_placement().clone(),\n        );",),
+            ("            parent.shard_placement().clone(),\n        );",
+             "            fresh_placement,\n        );"),
+        )
+        self.check_rejected_replacements(
+            shell, "fork carries shared state and Home anchors and starts database local subfolds fresh (HP-2)",
+            ".filter(|(unit, _)| unit.cell().is_home())",
+            ("", ".filter(|(unit, _)| !unit.cell().is_home())"),
         )
         self.check_rejected_replacements(
             shell, "restore adds its cap while preserving monotone subfolds",

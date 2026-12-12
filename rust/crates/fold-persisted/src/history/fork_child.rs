@@ -410,20 +410,26 @@ mod tests {
         Ok(())
     }
 
-    /// SHARD-v2 §5.1 §2 (R56, fork anchor): the child's head carries none of the parent's anchors, a frozen plan included, and
-    /// its own first registration starts from an empty table. (Unrun; fixture guessed.)
     #[test]
-    fn a_fork_child_starts_with_no_anchors_and_registers_its_own_rows() -> Result<()> {
+    fn a_fork_child_inherits_home_anchors_and_registers_its_own_placed_rows() -> Result<()> {
         use crate::history::AnchorChange;
-        use rtdb_value::id::Place;
+        use rtdb_value::{id::Place, unit_digest::UnitAnchorKey};
+        let home = UnitAnchorKey::of(&[0xff; 8])?;
+        let placed = UnitAnchorKey::of(&[1; 8])?;
+        let child_placed = UnitAnchorKey::of(&[2; 8])?;
         let parent = parent()?
-            .fold_anchor(&rtdb_value::unit_digest::UnitAnchorKey::of(&[1; 8]).unwrap(), &AnchorChange::Register { place: Place::At([0x5a, 0x6b, 0x7c, 0x8d]) })?
-            .fold_anchor(&rtdb_value::unit_digest::UnitAnchorKey::of(&[1; 8]).unwrap(), &AnchorChange::Erasing { plan: [7; 32], since_micros: 5, attempt: crate::history::AnchorAttempt::Unqualified })?;
-        assert!(!parent.shard_placement().unit_scopes().anchors().is_empty());
+            .fold_anchor(&home, &AnchorChange::Register { place: Place::Home })?
+            .fold_anchor(&placed, &AnchorChange::Register { place: Place::At([1; 4]) })?
+            .fold_anchor(&placed, &AnchorChange::Erasing { plan: [7; 32], since_micros: 5, attempt: crate::history::AnchorAttempt::Unqualified })?;
+        let parent_anchors = parent.shard_placement().unit_scopes().anchors();
+        assert!(parent_anchors.contains_key(&placed));
         let child = DbHead::fork_child(&parent, PARENT, CHILD, 3, None, lineage(3), HeadLimits::default())?;
-        assert!(child.shard_placement().unit_scopes().anchors().is_empty(), "the parent's frozen plan stays with the parent");
-        let child = child.fold_anchor(&rtdb_value::unit_digest::UnitAnchorKey::of(&[2; 8]).unwrap(), &AnchorChange::Register { place: Place::Home })?;
-        assert_eq!(child.shard_placement().unit_scopes().anchors().keys().copied().collect::<Vec<_>>(), [rtdb_value::unit_digest::UnitAnchorKey::of(&[2; 8]).unwrap()]);
+        let child_anchors = child.shard_placement().unit_scopes().anchors();
+        assert_eq!(child_anchors.keys().copied().collect::<Vec<_>>(), [home]);
+        assert_eq!(child_anchors.get(&home), parent_anchors.get(&home));
+
+        let child = child.fold_anchor(&child_placed, &AnchorChange::Register { place: Place::At([2; 4]) })?;
+        assert_eq!(child.shard_placement().unit_scopes().anchors().keys().copied().collect::<Vec<_>>(), [child_placed, home]);
         Ok(())
     }
 
