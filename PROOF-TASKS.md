@@ -5200,3 +5200,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: R87 X.11 R3-3, X.16 and `cutover-scan-classifies-kind-absent`.
 - mutation-controls: ReplayBeforeClassification, ErrorsCountAsInFlight, MissingHidesCorruption, bypass body validation or accept a foreign schema.
 - shell classifications: MOVED — `cutover-scan-classifies-kind-absent` follows the same validation through the dedicated wire scan. LOST — none.
+
+### R87 X.30 Z2 bar the old owner before quiescing or sealing
+
+- status: todo
+- files: `rust/crates/shard/src/multi/{home.rs,home/control.rs,sharded.rs,own/own_log.rs,remote/topology.rs}`, `verification/tla/XactFenceOrder.tla`.
+- obligation: Local failover persists the old epoch barrier before quiescing. An independent failover takes over the same physical database after the intent is durable. A Home-hosted reopen uses an intent before its replacement Place. An erasure witness creates no placement fence. Compose with X.26 replay and the X.25 held-end obligation once activation is live.
+- maps-to: R87 X.26, X.28 Z2, X.30(2), `fail-over-writes-fence-intent-before-rest`.
+- mutation-controls: RestFirst, SealFirst, ReopenWithoutIntent, BarWitness, use another epoch or install a Place without its intent.
+- shell classifications: MOVED — `copied-tail`, `lost-own`, `lost-resolution`, `shard-seat` `shard-remote-run`, `home-failover`, `reader-epoch` and `x6-coordinator-read` preserve takeover, lost resolution and durable seating along the exact epoch path. LOST — none.

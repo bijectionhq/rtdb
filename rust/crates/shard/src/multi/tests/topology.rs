@@ -337,7 +337,7 @@ async fn a_failover_fences_the_dead_writer_and_ranks_its_successor_s_node_on_the
     let database_id = uuid::Uuid::from_u128(5);
     let failed = successor_node(database_id, ShardId(1), 2, &nodes, "").unwrap().clone();
     let databases = Arc::clone(&database.databases) as Arc<dyn ShardDatabases>;
-    let (over, successor_port) = fail_over_own(&database.home, Arc::clone(&databases), shard_database(ShardId(1)), ShardId(1), &nodes, &failed)
+    let (over, successor_port) = fail_over_own(&database.home, Arc::clone(&databases), shard_database(ShardId(1)), ShardId(1), 1, &nodes, &failed)
         .await.unwrap();
     assert_eq!((over.shard, over.epoch), (ShardId(1), 2));
     let node = over.node.clone().unwrap();
@@ -353,7 +353,7 @@ async fn a_failover_fences_the_dead_writer_and_ranks_its_successor_s_node_on_the
     assert!(old.fenced());
     let mut successor = database.writer_on(ShardId(1), over.epoch, Arc::new(successor_port) as Arc<dyn ShardPort>).await;
     ok(successor.transact(&[delete(b"b", ONE)]).await);
-    let home_over = fail_over_own(&database.home, databases, shard_database(ShardId::HOME), ShardId::HOME, &nodes, &node).await.err().unwrap();
+    let home_over = fail_over_own(&database.home, databases, shard_database(ShardId::HOME), ShardId::HOME, 1, &nodes, &node).await.err().unwrap();
     assert_eq!(home_over.code, crate::errors::TOPOLOGY_INVALID, "home's own failover is the database's, not a shard's");
 }
 
@@ -1169,7 +1169,8 @@ async fn a_seat_taken_over_at_a_later_epoch_refuses_the_old_seat_its_router_chan
     let database = Database::new();
     database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
     let mut old = database.writer(ShardId(1), 1).await.with_typed_places(router_places);
-    assert_eq!(database.home.fence(ShardId(1), None).await.unwrap(), 2);
+    database.home.bar_owner_epoch(ShardId(1), 1).await.unwrap();
+    assert_eq!(database.home.fence(ShardId(1), 1, None).await.unwrap(), 2);
     let refused = stage_router(&mut old, b"alpha").await.unwrap_err();
     assert!(is_stale(&refused), "the old epoch's grant is refused for good: {refused:?}");
     assert!(old.fenced());

@@ -1,0 +1,32 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "source": "verification/tla/XactFenceOrder.tla"
+  },
+  "cases": [
+    {
+      "name": "tlc-xact-fence-order",
+      "config": "verification/tla/XactFenceOrder.cfg"
+    },
+    {
+      "name": "tlc-xact-fence-order-restfirst",
+      "config": "verification/tla/XactFenceOrderRestFirst.cfg",
+      "violation": "IntentPrecedesRest"
+    },
+    {
+      "name": "tlc-xact-fence-order-sealfirst",
+      "config": "verification/tla/XactFenceOrderSealFirst.cfg",
+      "violation": "IntentPrecedesSeal"
+    },
+    {
+      "name": "tlc-xact-fence-order-reopenwithoutintent",
+      "config": "verification/tla/XactFenceOrderReopenWithoutIntent.cfg",
+      "violation": "IntentPrecedesPlace"
+    },
+    {
+      "name": "tlc-xact-fence-order-barwitness",
+      "config": "verification/tla/XactFenceOrderBarWitness.cfg",
+      "violation": "WitnessNeverBars"
+    }
+  ]
+}

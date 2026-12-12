@@ -5,7 +5,7 @@
         "rust/crates/shard/src/multi/home.rs"
       ],
       "require": {
-        "X6 selects the coordinator reader and requires a successful read before applying the installed end": "async\\s*fn\\s*install_end\\([\\s\\S]*?let\\s*log\\s*=\\s*if\\s*coordinator\\s*==\\s*ShardId::HOME\\s*\\{\\s*Arc::clone\\(&self\\.log\\)\\s*\\}\\s*else\\s*\\{\\s*self\\.lock\\(\\)\\.own\\.readers\\.get\\(&coordinator\\)\\.cloned\\(\\)\\.ok_or_else\\([\\s\\S]*?\\)\\?\\s*\\};\\s*let\\s*frames\\s*=\\s*log\\.stream_end\\(coordinator,\\s*Version\\(first\\.0\\.saturating_sub\\(1\\)\\)\\)\\.await\\?;[\\s\\S]*?state\\.xacts\\.installed\\(coordinator,\\s*epoch\\);"
+        "X6 selects the coordinator reader and requires a successful read before applying the installed end": "async\\s*fn\\s*install_end\\([\\s\\S]*?let\\s*log\\s*=\\s*\\{\\s*let state = self\\.lock\\(\\);\\s*let placement = state\\.meta\\.shard_placement\\(\\);\\s*if coordinator == ShardId::HOME\\s*\\|\\| \\(placement\\.stream_of\\(coordinator\\)\\.is_none\\(\\) && !placement\\.ranges_of\\(coordinator\\)\\.is_empty\\(\\)\\)\\s*\\{\\s*Arc::clone\\(&self\\.log\\)\\s*\\}\\s*else\\s*\\{\\s*state\\.own\\.readers\\.get\\(&coordinator\\)\\.cloned\\(\\)\\.ok_or_else\\([\\s\\S]*?\\)\\?\\s*\\}\\s*\\};\\s*let\\s*frames\\s*=\\s*log\\.stream_end\\(coordinator,\\s*Version\\(first\\.0\\.saturating_sub\\(1\\)\\)\\)\\.await\\?;[\\s\\S]*?state\\.xacts\\.installed\\(coordinator,\\s*epoch\\);"
       }
     }
   ]

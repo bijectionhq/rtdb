@@ -15,7 +15,7 @@
       ],
       "require": {
         "a split seats the receiver's writer in the Place that gives it its ranges": "arm\\.place\\(epoch,\\s*Some\\(seat\\.to_owned\\(\\)\\)\\)",
-        "a failover seats the successor's node in the Place that bumps the epoch": "home\\.fence\\(shard,\\s*node\\.clone\\(\\)\\)"
+        "a failover seats the successor's node in the Place that bumps the epoch": "home\\.fence\\(shard,\\s*failed_epoch,\\s*node\\.clone\\(\\)\\)"
       }
     },
     {

@@ -463,11 +463,15 @@ pub async fn fail_over_remote(
     if let Some(seating) = seating {
         seating.record(shard, placement.ranges_of(shard), successor, next).await?;
     }
+    let barred = home.bar_owner_epoch(shard, failed_epoch).await?;
+    if barred != database {
+        return Err(Anomaly::from_code(rtdb_log::errors::WRITER_FENCED, "The fenced shard has moved to another database"));
+    }
     let log = databases.take_over(database).await?;
     let floor = home.lost_floor(shard);
     home.read_own_log(shard, Arc::clone(&log));
     // The successor's node is the shard's seat from the epoch the fence installs, in the fence's own record.
-    let epoch = home.fence(shard, node.clone()).await?;
+    let epoch = home.fence(shard, failed_epoch, node.clone()).await?;
     home.successor_registered(shard)?;
     // The dead writer never reopens: what it lost is resolved by the takeover and the fence (V9), read back from the
     // log whose end they fixed.

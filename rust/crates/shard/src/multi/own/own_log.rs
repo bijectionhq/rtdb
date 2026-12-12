@@ -786,16 +786,21 @@ pub(crate) async fn stream_to_own(
 /// writer registers its epoch with the sequencer: home's fence bumps it (V9), installs the end of every slot the shard
 /// coordinated from its own log (§6.6), and the successor reopens through the port answered here.
 pub async fn fail_over_own(
-    home: &Arc<Home>, databases: Arc<dyn ShardDatabases>, database: uuid::Uuid, shard: ShardId, nodes: &[String], failed: &str,
+    home: &Arc<Home>, databases: Arc<dyn ShardDatabases>, database: uuid::Uuid, shard: ShardId, failed_epoch: u64,
+    nodes: &[String], failed: &str,
 ) -> Result<(FailedOver, OwnLogPort)> {
     let owned = home.placement().stream_of(shard).map(|own| own.database());
     if owned != Some(database) {
         return Err(Anomaly::from_code(crate::errors::TOPOLOGY_INVALID, "The shard's stream does not live in that database"));
     }
+    let barred = home.bar_owner_epoch(shard, failed_epoch).await?;
+    if barred != database {
+        return Err(Anomaly::from_code(rtdb_log::errors::WRITER_FENCED, "The fenced shard has moved to another database"));
+    }
     let log = databases.take_over(database).await?;
     let floor = home.lost_floor(shard);
     let port = OwnLogPort::new(shard, Arc::clone(home), databases, database, Arc::clone(&log));
-    let epoch = home.fence(shard, None).await?;
+    let epoch = home.fence(shard, failed_epoch, None).await?;
     // The head CAS that installed the successor completed: it registers this home's epoch before it accepts a grant
     // (SHARD-v2 §7), and is owed the beacon its dead seat never appended.
     home.successor_registered(shard)?;

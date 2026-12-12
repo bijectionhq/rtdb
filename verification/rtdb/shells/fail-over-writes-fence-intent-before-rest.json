@@ -1,0 +1,58 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/sharded.rs"
+      ],
+      "note": "R87 X.26 and X.30 Z2",
+      "require": {
+        "The local failover persists the old owner intent before resting": "pub async fn fail_over\\([^\\n]*[\\s\\S]*?let failed_epoch = self\\.home\\.placement\\(\\)\\.epoch\\(shard\\)[^;]*;\\s*let database = self\\.home\\.bar_owner_epoch\\(shard, failed_epoch\\)\\.await\\?;\\s*self\\.rest\\(\\)\\.await\\?;\\s*let databases = Arc::clone\\(&self\\.own\\);\\s*let \\(failed_over, port\\) = fail_over_own\\(&self\\.home, databases, database, shard, failed_epoch, nodes, failed\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/own/own_log.rs"
+      ],
+      "note": "R87 X.26 and X.30 Z2",
+      "require": {
+        "The independent local takeover follows its exact durable barrier": "pub async fn fail_over_own\\([\\s\\S]*?let barred = home\\.bar_owner_epoch\\(shard, failed_epoch\\)\\.await\\?;\\s*if barred != database \\{[^{}]*\\}\\s*let log = databases\\.take_over\\(database\\)\\.await\\?;[\\s\\S]*?home\\.fence\\(shard, failed_epoch, None\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/remote/topology.rs"
+      ],
+      "note": "R87 X.26 and X.30 Z2",
+      "require": {
+        "The independent remote takeover follows its exact durable barrier": "pub async fn fail_over_remote\\([\\s\\S]*?let barred = home\\.bar_owner_epoch\\(shard, failed_epoch\\)\\.await\\?;\\s*if barred != database \\{[^{}]*\\}\\s*let log = databases\\.take_over\\(database\\)\\.await\\?;[\\s\\S]*?home\\.fence\\(shard, failed_epoch, node\\.clone\\(\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home.rs"
+      ],
+      "note": "R87 X.26 and X.30 Z2",
+      "require": {
+        "Home refuses to place a fence without the current epoch's durable intent": "fn fence\\([^\\n]*\\n[^}]*if placement\\.epoch\\(shard\\) != Some\\(epoch\\) \\|\\| !placement\\.has_fence_intent\\(shard, epoch\\) \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_log::errors::WRITER_FENCED,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home.rs"
+      ],
+      "note": "R87 X.26 and X.30 Z2",
+      "require": {
+        "Reopening an owner hosted on Home writes its barrier before the Place": "fn fence_home_log_owner\\([^\\n]*\\n\\s*self\\.bar_home_log_owner_epoch\\(shard, epoch\\)\\.await\\?;\\s*self\\.fence\\(shard, epoch, None\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/sharded.rs"
+      ],
+      "note": "R87 X.26 and X.30 Z2",
+      "forbid": {
+        "An erasure witness does not bar any epoch": "fn fence_owners\\((?:(?!\\n    \\})[\\s\\S])*?(?:bar_owner_epoch|bar_home_log_owner_epoch|arm_owner_fence|FenceIntent)"
+      }
+    }
+  ]
+}

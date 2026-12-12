@@ -933,7 +933,7 @@ impl Runtime {
             return self.problem(format!("shard {} has no database of its own to fail over", shard.0));
         };
         let databases = Arc::clone(&self.databases) as Arc<dyn ShardDatabases>;
-        let epoch = match fail_over_own(&self.home, databases, database, shard, &nodes, "n1").await {
+        let epoch = match fail_over_own(&self.home, databases, database, shard, self.home.placement().epoch(shard).unwrap(), &nodes, "n1").await {
             Ok((over, port)) => {
                 self.ports.insert(shard, Arc::new(port));
                 over.epoch

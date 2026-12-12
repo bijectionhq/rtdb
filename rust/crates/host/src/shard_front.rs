@@ -279,17 +279,18 @@ mod tests {
     use super::*;
 
     /// Home of a database whose shard 1 owns the quarter from `0x40`, with its own database named in a `Stream`.
-    async fn endpoint() -> (HomeEndpoint, uuid::Uuid) {
+    async fn endpoint() -> (HomeEndpoint, uuid::Uuid, Arc<dyn ShardDatabases>) {
         let (home, _log) = in_memory_home(WriterEpoch(1), DbHead::genesis([1; 16]));
         let databases = Arc::new(MemoryShardDatabases::new());
         home.place_seated(vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }], ShardId(1), 1, "a".to_owned()).await.unwrap();
         let database = prepare_own(&home, ShardId(1), &*(Arc::clone(&databases) as Arc<dyn ShardDatabases>), uuid::Uuid::from_u128(7)).await.unwrap();
-        (HomeEndpoint::new(home, databases as Arc<dyn ShardDatabases>), database)
+        let databases: Arc<dyn ShardDatabases> = databases;
+        (HomeEndpoint::new(home, Arc::clone(&databases)), database, databases)
     }
 
     #[tokio::test]
     async fn a_follower_is_a_follower_and_only_a_member_names_a_shard() {
-        let (endpoint, _) = endpoint().await;
+        let (endpoint, ..) = endpoint().await;
         assert_eq!(role_of(PoolRole::Follower, "a", None, &endpoint).unwrap(), CallerRole::Follower);
         assert!(role_of(PoolRole::Follower, "a", Some(1), &endpoint).is_err(), "a follower is never a shard's writer");
         assert_eq!(role_of(PoolRole::Member, "z", None, &endpoint).unwrap(), CallerRole::Follower, "an unseated member is a follower, whatever its node");
@@ -301,7 +302,7 @@ mod tests {
     /// that placement corroborates is `Shard(id)`.
     #[tokio::test]
     async fn an_unseated_member_never_holds_a_shard_role() {
-        let (endpoint, _) = endpoint().await;
+        let (endpoint, ..) = endpoint().await;
         for node in ["a", "b", "z"] {
             assert_eq!(role_of(PoolRole::Member, node, None, &endpoint).unwrap(), CallerRole::Follower);
         }
@@ -310,7 +311,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_member_is_the_writer_of_a_shard_only_where_placement_seats_it() {
-        let (endpoint, _) = endpoint().await;
+        let (endpoint, ..) = endpoint().await;
         assert_eq!(role_of(PoolRole::Member, "a", Some(1), &endpoint).unwrap(), CallerRole::Shard(ShardId(1)));
         assert!(role_of(PoolRole::Member, "b", Some(1), &endpoint).is_err(), "a node placement does not seat is refused");
         assert!(role_of(PoolRole::Member, "z", Some(1), &endpoint).is_err(), "a node outside the pool is refused");
@@ -318,8 +319,9 @@ mod tests {
 
     #[tokio::test]
     async fn a_failover_moves_the_seat_and_the_old_seat_is_refused() {
-        let (endpoint, _) = endpoint().await;
-        endpoint.home().fence(ShardId(1), Some("b".to_owned())).await.unwrap();
+        let (endpoint, database, databases) = endpoint().await;
+        rtdb_shard::fail_over_remote(endpoint.home(), databases.as_ref(), database, ShardId(1), 1,
+            &["b".to_owned()], "a", None).await.unwrap();
         assert_eq!(role_of(PoolRole::Member, "b", Some(1), &endpoint).unwrap(), CallerRole::Shard(ShardId(1)),
             "the failover's Place seats the successor's node");
         assert!(role_of(PoolRole::Member, "a", Some(1), &endpoint).is_err(), "the dead seat's node is no longer the shard's writer");
@@ -345,7 +347,7 @@ mod tests {
     #[tokio::test]
     async fn the_writer_opens_the_front_and_its_drop_closes_it() {
         let front = ShardFront::new();
-        let (endpoint, database) = endpoint().await;
+        let (endpoint, database, _) = endpoint().await;
         let db_id = DatabaseId::from_uuid(database);
         ShardServing::open(&front, database, Arc::new(endpoint));
         assert!(front.serves(db_id), "the writer's wake serves the database");
@@ -375,7 +377,7 @@ mod tests {
     #[tokio::test]
     async fn a_parked_homes_front_opens_through_the_wake_on_the_first_dial() {
         let front = Arc::new(ShardFront::new());
-        let (endpoint, database) = endpoint().await;
+        let (endpoint, database, _) = endpoint().await;
         let db_id = DatabaseId::from_uuid(database);
         let wake = Arc::new(WakesIntoFront {
             front: Arc::downgrade(&front),

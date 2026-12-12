@@ -8174,7 +8174,7 @@ class ShellTests(unittest.TestCase):
         # RTDB.Multi.LostResolution laws and Controls; the fence's drop of the old epoch's outstanding versions is
         # shard-fence's, the definite set and the uncertain flag refused-holes'.
         shell = "lost-resolution"
-        fence = "            let epoch = home.fence(shard, None).await?;\n"
+        fence = "            let epoch = home.fence_home_log_owner(shard, epoch).await?;\n"
         read = "            (epoch, self.log.stream_end(shard, after).await?)\n"
         reopen = "a reopen refuses a writer whose epochs are not current, and fences a shard other than home before it reads the stream's end"
         answered = "a lost submission is reopened, what landed answered by its receipts and the rest by the submission's error"
@@ -11713,7 +11713,7 @@ class ShellTests(unittest.TestCase):
             ("a split seats the receiver's writer in the Place that gives it its ranges",
              "arm.place(epoch, Some(seat.to_owned()))", "arm.place(epoch, None)"),
             ("a failover seats the successor's node in the Place that bumps the epoch",
-             "home.fence(shard, node.clone())", "home.fence(shard, None)"),
+             "home.fence(shard, failed_epoch, node.clone())", "home.fence(shard, failed_epoch, None)"),
             ("a seated Place is the one record that carries the seat",
              "self.place_record(places, shard, epoch, Some(seat), true).await", "self.place_record(places, shard, epoch, None, true).await"),
             ("a split that runs here seats its receiver on this node in its Place",
@@ -11864,7 +11864,7 @@ class ShellTests(unittest.TestCase):
              "let _ = seating.record(receiver, named, seat, epoch).await;\n    }\n    let Bound { through, .. } = arm.place(epoch, Some(seat.to_owned())).await?;"))
         self.check_rejected_replacements(
             shell, "a remote failover records the successor's seat intent under the next epoch before the takeover and fence",
-            "seating.record(shard, placement.ranges_of(shard), successor, next).await?;\n    }\n    let log = databases.take_over(database).await?;",
+            "seating.record(shard, placement.ranges_of(shard), successor, next).await?;\n    }\n    let barred = home.bar_owner_epoch(shard, failed_epoch).await?;",
             ("let log = databases.take_over(database).await?;\n    if let (Some(seating), Some(successor)) = (seating, node.as_deref()) {\n        seating.record(shard, placement.ranges_of(shard), successor, next).await?;\n    }",))
         for law, path, original, replacement in (
             ("a split to another node goes through the seat journal when the node has one",
@@ -13222,9 +13222,9 @@ class ShellTests(unittest.TestCase):
             "log.stream_end(coordinator, Version(first.0.saturating_sub(1))).await?;",
             ("log.stream_end(coordinator, Version(first.0.saturating_sub(1))).await.unwrap_or_default();",))
         self.check_rejected_replacements(shell, law,
-            'self.lock().own.readers.get(&coordinator).cloned().ok_or_else(|| Anomaly::from_code(\n'
-            "                    rtdb_log::errors::LOG_UNAVAILABLE, \"The coordinator's stream has no registered reader\",\n"
-            '                ))?',
+            'state.own.readers.get(&coordinator).cloned().ok_or_else(|| Anomaly::from_code(\n'
+            "                        rtdb_log::errors::LOG_UNAVAILABLE, \"The coordinator's stream has no registered reader\",\n"
+            '                    ))?',
             ("self.stream_log(coordinator)",))
 
     def test_a_lost_or_refused_cross_shard_copy(self):
@@ -27779,6 +27779,30 @@ class ShellTests(unittest.TestCase):
              "CutoverFloor::require_birth_base(marker, seat.base.as_ref().map(|base| base.root().frontier))?;", ""),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
+
+    def test_r87_fail_over_writes_fence_intent_before_rest(self):
+        shell = "fail-over-writes-fence-intent-before-rest"
+        local = (
+            "let database = self.home.bar_owner_epoch(shard, failed_epoch).await?;\n"
+            "        self.rest().await?;"
+        )
+        self.check_rejected_replacements(shell,
+            "The local failover persists the old owner intent before resting", local,
+            ("self.rest().await?;\n        let database = self.home.bar_owner_epoch(shard, failed_epoch).await?;",))
+        for law in ("The independent local takeover follows its exact durable barrier",
+                    "The independent remote takeover follows its exact durable barrier"):
+            barrier = "let barred = home.bar_owner_epoch(shard, failed_epoch).await?;"
+            self.check_rejected_replacements(shell, law, barrier,
+                ("let barred = database;", "let barred = home.bar_owner_epoch(shard, failed_epoch + 1).await?;"))
+        self.check_rejected_replacements(shell,
+            "Home refuses to place a fence without the current epoch's durable intent",
+            "|| !placement.has_fence_intent(shard, epoch)", ("|| false",))
+        self.check_rejected_replacements(shell,
+            "Reopening an owner hosted on Home writes its barrier before the Place",
+            "self.bar_home_log_owner_epoch(shard, epoch).await?;", ("",))
+        self.check_forbidden_replacements(shell, "An erasure witness does not bar any epoch",
+            "let mut fenced = BTreeSet::new();",
+            ("self.home.bar_owner_epoch(ShardId(1), 1).await?;\n        let mut fenced = BTreeSet::new();",))
 
     def test_r87_fence_intent_replays_before_segment_registration(self):
         shell = "fence-intent-replayed-before-registration"

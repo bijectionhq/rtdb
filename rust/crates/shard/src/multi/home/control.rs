@@ -242,8 +242,7 @@ impl Home {
 
     /// X.30 Z2: an owner hosted on Home has no Keeper seal.
     /// Its epoch is still barred before the reopen path can replace the Place.
-    #[allow(dead_code)]
-    pub(in crate::multi) async fn bar_home_log_owner_epoch(self: &Arc<Self>, shard: ShardId, epoch: u64) -> Result<()> {
+    pub(super) async fn bar_home_log_owner_epoch(self: &Arc<Self>, shard: ShardId, epoch: u64) -> Result<()> {
         self.append_control(Control::FenceIntent { shard, epoch, database: None }).await?;
         let placement = self.placement();
         if !placement.has_fence_intent(shard, epoch) || placement.stream_of(shard).is_some() {
@@ -453,6 +452,32 @@ mod tests {
         let [(at, intent)] = frames.as_slice() else { panic!("One Control entry") };
         assert_eq!(intent.coordinates.stream, FrameStream::Control);
         assert_eq!(intent.version(*at)?, Version(2));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn home_log_reopen_bars_only_its_epoch_before_replacing_the_place() -> Result<()> {
+        use crate::owner::port::OwnerPort;
+        use rtdb_format::log_record::shard::PlaceRange;
+
+        let epoch = WriterEpoch(7);
+        let shard = ShardId(1);
+        let log = Arc::new(crate::MemoryHomeLog::starting_at(Lsn(1)));
+        let head = DbHead::genesis([1; 16]);
+        let home = Home::new(log.clone(), FrameCoordinates::default(), epoch, Version(0), head);
+        home.place(vec![PlaceRange::of_cells(1, 5)], shard, 1).await?;
+        let reopened = home.reopen(shard, 1, epoch, Version(0), Vec::new()).await?;
+        assert_eq!(reopened.epoch, 2);
+        let frames = log.frames();
+        let barrier = frames.iter().position(|(_, frame)| {
+            frame.coordinates.stream == FrameStream::Control
+                && matches!(frame.record, Record::Shard(ShardRecord::FenceIntent { shard: owner, epoch: 1 }) if owner == shard)
+        }).unwrap();
+        let placed = frames.iter().position(|(_, frame)| {
+            matches!(frame.record, Record::Shard(ShardRecord::Place { shard: owner, epoch: 2, .. }) if owner == shard)
+        }).unwrap();
+        assert!(barrier < placed);
+        assert!(home.reopen(shard, 1, epoch, Version(0), Vec::new()).await.is_err());
         Ok(())
     }
 

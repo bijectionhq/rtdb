@@ -290,7 +290,7 @@ async fn a_failed_over_own_stream_shard_is_fenced_and_its_undecided_transaction_
     old.xact_ready(v).await.unwrap();
 
     let nodes = vec!["a".to_owned(), "b".to_owned()];
-    let (failed, port) = fail_over_own(&database.home, Arc::clone(&databases) as Arc<dyn ShardDatabases>, database_of(1), ShardId(1),
+    let (failed, port) = fail_over_own(&database.home, Arc::clone(&databases) as Arc<dyn ShardDatabases>, database_of(1), ShardId(1), 1,
         &nodes, "a").await.unwrap();
     assert_eq!((failed.epoch, failed.node.as_deref()), (2, Some("b")));
     assert_eq!(database.home.xact_end(v).await.unwrap(), XactEnd::Void);

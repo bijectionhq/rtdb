@@ -2153,3 +2153,10 @@ entity CheckedCutoverFloor {
 -- The authenticated predecessor owners are exactly Home at epoch zero over the requested cells.
 -- The after owners come from the placed certificate's row identities and cell tiling.
 -- Single-log pages, the adjacent first Place boundary and subsequent placed pages form one line without a new baseline.
+
+-- R87 X.26 and X.30 Z2 require a durable FenceIntent for the exact owner epoch before a placement fence.
+-- A local placement failover records the intent before resting its lanes.
+-- Local and remote takeovers seal only after their intent is durable.
+-- Reopening a shard hosted on Home records the intent before the Place with no independent Keeper seal.
+-- An erasure fence witness does not change placement epochs and records no FenceIntent.
+-- MOVED (copied-tail, lost-own, lost-resolution, shard-seat, shard-remote-run, home-failover, reader-epoch, x6-coordinator-read): the same takeover, lost-append and seating laws bind the exact barred epoch.

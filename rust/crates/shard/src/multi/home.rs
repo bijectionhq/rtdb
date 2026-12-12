@@ -1046,16 +1046,15 @@ impl Home {
     ///
     /// A shard whose writer runs on another node names the successor's node as `seat`: the same `Place` that bumps the
     /// epoch records it (SHARD-v2 R4). A shard in home's process has none.
-    ///
-    /// A shard whose writer runs on another node names the successor's node as `seat`: the same `Place` that bumps the
-    /// epoch records it (SHARD-v2 R4). A shard in home's process has none.
-    pub async fn fence(self: &Arc<Self>, shard: ShardId, seat: Option<String>) -> Result<u64> {
-        let (places, epoch) = {
+    pub(in crate::multi) async fn fence(self: &Arc<Self>, shard: ShardId, epoch: u64, seat: Option<String>) -> Result<u64> {
+        let places = {
             let state = self.lock();
             let placement = state.meta.shard_placement();
-            let epoch = placement.epoch(shard).filter(|_| shard != ShardId::HOME)
-                .ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::PLACEMENT_INVALID, "Only a placed shard other than home is fenced"))?;
-            (placement.ranges_of(shard), epoch)
+            if placement.epoch(shard) != Some(epoch) || !placement.has_fence_intent(shard, epoch) {
+                return Err(Anomaly::from_code(rtdb_log::errors::WRITER_FENCED,
+                    "The placement fence requires a durable intent for the current owner epoch"));
+            }
+            placement.ranges_of(shard)
         };
         let next = epoch.checked_add(1).ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A shard's epoch is exhausted"))?;
         let places = places.iter().map(place_range).collect();
@@ -1071,6 +1070,12 @@ impl Home {
         // R60 M2: a successor seat answers for the shard again.
         self.lock().unreachable.remove(&shard);
         Ok(next)
+    }
+
+    /// Fences an owner hosted on Home, where Home already has exclusive append authority.
+    pub(in crate::multi) async fn fence_home_log_owner(self: &Arc<Self>, shard: ShardId, epoch: u64) -> Result<u64> {
+        self.bar_home_log_owner_epoch(shard, epoch).await?;
+        self.fence(shard, epoch, None).await
     }
 
     /// Seats `shard`'s writer on `node` when no `Place` seated it (a legacy placement, SHARD-v2 R4): a `Place` of the places
@@ -1099,12 +1104,18 @@ impl Home {
         let undecided = self.lock().xacts.undecided_of(coordinator);
         if let Some(first) = undecided {
             // X6, X7: absence is evidence only after reading the coordinator's own stream.
-            let log = if coordinator == ShardId::HOME {
-                Arc::clone(&self.log)
-            } else {
-                self.lock().own.readers.get(&coordinator).cloned().ok_or_else(|| Anomaly::from_code(
-                    rtdb_log::errors::LOG_UNAVAILABLE, "The coordinator's stream has no registered reader",
-                ))?
+            let log = {
+                let state = self.lock();
+                let placement = state.meta.shard_placement();
+                if coordinator == ShardId::HOME
+                    || (placement.stream_of(coordinator).is_none() && !placement.ranges_of(coordinator).is_empty())
+                {
+                    Arc::clone(&self.log)
+                } else {
+                    state.own.readers.get(&coordinator).cloned().ok_or_else(|| Anomaly::from_code(
+                        rtdb_log::errors::LOG_UNAVAILABLE, "The coordinator's stream has no registered reader",
+                    ))?
+                }
             };
             let frames = log.stream_end(coordinator, Version(first.0.saturating_sub(1))).await?;
             let mut state = self.lock();
@@ -1702,7 +1713,7 @@ impl crate::OwnerPort for Home {
             (epoch, landed)
         } else {
             let home = self.this.upgrade().ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "Home stopped while a shard reopened"))?;
-            let epoch = home.fence(shard, None).await?;
+            let epoch = home.fence_home_log_owner(shard, epoch).await?;
             (epoch, self.log.stream_end(shard, after).await?)
         };
         let mut state = self.lock();

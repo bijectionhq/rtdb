@@ -5,7 +5,7 @@
         "rust/crates/shard/src/multi/home.rs"
       ],
       "require": {
-        "a reopen refuses a writer whose epochs are not current, and fences a shard other than home before it reads the stream's end": "async\\s+fn\\s+reopen\\(\\&self,[\\s\\S]*?if\\s+!Self::current\\(\\&state,\\s+\\&state\\.meta,\\s+shard,\\s+epoch,\\s+home_epoch\\)\\s+\\{\\s+return\\s+Err\\(stale\\([\\s\\S]*?let\\s+epoch\\s+=\\s+home\\.fence\\(shard,\\s+None\\)\\.await\\?;\\s+\\(epoch,\\s+self\\.log\\.stream_end\\(shard,\\s+after\\)\\.await\\?\\)"
+        "a reopen refuses a writer whose epochs are not current, and fences a shard other than home before it reads the stream's end": "async\\s+fn\\s+reopen\\(\\&self,[\\s\\S]*?if\\s+!Self::current\\(\\&state,\\s+\\&state\\.meta,\\s+shard,\\s+epoch,\\s+home_epoch\\)\\s+\\{\\s+return\\s+Err\\(stale\\([\\s\\S]*?let\\s+epoch\\s+=\\s+home\\.fence_home_log_owner\\(shard,\\s+epoch\\)\\.await\\?;\\s+\\(epoch,\\s+self\\.log\\.stream_end\\(shard,\\s+after\\)\\.await\\?\\)"
       }
     },
     {

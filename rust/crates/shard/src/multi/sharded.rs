@@ -1164,11 +1164,12 @@ impl Sharded {
         if shard == ShardId::HOME {
             return Err(invalid("Home fails over by its writer epoch, not by a Place"));
         }
+        let failed_epoch = self.home.placement().epoch(shard)
+            .ok_or_else(|| invalid("The shard has no writer epoch"))?;
+        let database = self.home.bar_owner_epoch(shard, failed_epoch).await?;
         self.rest().await?;
         let databases = Arc::clone(&self.own);
-        let database = self.home.placement().stream_of(shard).map(|own| own.database())
-            .ok_or_else(|| invalid("The shard has no database of its own"))?;
-        let (failed_over, port) = fail_over_own(&self.home, databases, database, shard, nodes, failed).await?;
+        let (failed_over, port) = fail_over_own(&self.home, databases, database, shard, failed_epoch, nodes, failed).await?;
         let port = Arc::new(port);
         let old = self.writers.remove(&shard);
         self.own_ports.remove(&shard).ok_or_else(|| invalid("No database of its own holds the shard's stream"))?;

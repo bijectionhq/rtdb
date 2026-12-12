@@ -99,7 +99,7 @@ async fn a_dead_shard_is_failed_over_within_the_interval_and_grants_resume() {
 
     let nodes = vec!["a".to_owned(), "b".to_owned()];
     let (failed_over, successor) = fail_over_own(
-        &new_home, Arc::clone(&databases) as Arc<dyn ShardDatabases>, database_of(2), ShardId(2), &nodes, "a",
+        &new_home, Arc::clone(&databases) as Arc<dyn ShardDatabases>, database_of(2), ShardId(2), 1, &nodes, "a",
     ).await.unwrap();
     assert!(failed_over.epoch > 1, "the failover installed a successor under a later shard epoch");
     assert!(new_home.unregistered().is_empty(), "the successor registered before it accepts grants");

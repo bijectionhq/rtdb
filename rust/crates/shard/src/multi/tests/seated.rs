@@ -171,7 +171,9 @@ async fn a_seat_transfer_moves_the_writer_from_b_to_c_and_fences_b_even_if_it_ne
     b.reconcile(DB, &loopback.database.home.placement()).await.unwrap();
     version(&write(&b, shard, b"a").await[0]);
 
-    loopback.database.home.fence(shard, Some("node-c".to_owned())).await.unwrap();
+    let home = &loopback.database.home;
+    let database = home.placement().stream_of(shard).unwrap().database();
+    crate::fail_over_remote(home, &*loopback.shards(), database, shard, 1, &["node-c".to_owned()], "node-b", None).await.unwrap();
     let moved = loopback.database.home.placement();
     assert_eq!((moved.seat_of(shard), moved.epoch(shard)), (Some("node-c"), Some(2)));
     let on_c = Host::on("node-c", &loopback);

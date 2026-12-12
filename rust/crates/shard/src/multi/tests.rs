@@ -412,7 +412,8 @@ async fn a_fenced_epoch_is_refused_stale_and_its_successor_takes_over() {
     let mut old = database.writer(ShardId(1), 1).await;
     let written = version(&old.transact(&[delete(b"a", ONE)]).await[0]);
 
-    assert_eq!(database.home.fence(ShardId(1), None).await.unwrap(), 2);
+    database.home.bar_owner_epoch(ShardId(1), 1).await.unwrap();
+    assert_eq!(database.home.fence(ShardId(1), 1, None).await.unwrap(), 2);
     assert_eq!(database.home.route(ONE).epoch, Some(2));
     let refused = old.transact(&[delete(b"b", ONE)]).await;
     assert!(is_stale(refused[0].as_ref().unwrap_err()), "the old epoch's grant is refused for good once it sees the fence");

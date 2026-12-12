@@ -141,7 +141,7 @@ async fn a_follower_across_four_logs_takes_a_fence_and_a_new_home_s_beacon_as_pr
     let third = version(&three.transact(&[delete(b"c", Place::At([0xd0, 0, 0, 0]))]).await[0]);
     let first = version(&one.transact(&[delete(b"a", ONE)]).await[0]);
     let nodes = vec!["a".to_owned(), "b".to_owned()];
-    let (_, successor) = fail_over_own(&database.home, Arc::clone(&databases), database_of(2), ShardId(2), &nodes, "a").await.unwrap();
+    let (_, successor) = fail_over_own(&database.home, Arc::clone(&databases), database_of(2), ShardId(2), 1, &nodes, "a").await.unwrap();
     // The dead writer's port is fenced: its successor's appends what home owes shard 2 from now on.
     ports.insert(ShardId(2), Arc::new(successor));
     let (old_lease, _) = database.home.version_lease().unwrap();
@@ -325,7 +325,7 @@ async fn a_dead_writer_s_lost_own_append_is_resolved_by_its_failover() {
         assert!(!database.home.complete_through(shard, v));
 
         let nodes = vec!["a".to_owned(), "b".to_owned()];
-        let (failed, _successor) = fail_over_own(&database.home, Arc::clone(&databases), database_of(1), shard, &nodes, "a").await.unwrap();
+        let (failed, _successor) = fail_over_own(&database.home, Arc::clone(&databases), database_of(1), shard, 1, &nodes, "a").await.unwrap();
         assert_eq!(failed.epoch, 2);
         assert_eq!(database.home.lost_floor(shard), None, "the failover resolved the lost append (N = {shards})");
         assert!(database.home.complete_through(shard, v));

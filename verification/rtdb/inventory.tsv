@@ -2301,3 +2301,9 @@ verification/tla/XactOwnerLossSeal.cfg	-	tla	keep	r-shard-xact	Owner loss reconc
 verification/tla/XactOwnerLossSeal.tla	-	tla	keep	r-shard-xact	Owner loss reconciles the exact checked head and intended successor	design	active
 verification/tla/XactOwnerLossSealAcceptOtherSuccessor.cfg	-	tla	keep	r-shard-xact	Owner loss refuses a checked head sealed for a different successor	design	active
 verification/tla/XactOwnerLossSealInferFromFence.cfg	-	tla	keep	r-shard-xact	Owner loss requires matching head evidence after the fence	design	active
+verification/tla/XactFenceOrder.cfg	-	tla	keep	r-shard-xact	Epoch barriers precede placement failover quiescence and Keeper takeover	design	active
+verification/tla/XactFenceOrder.tla	-	tla	keep	r-shard-xact	Epoch barriers precede placement failover quiescence and Keeper takeover	design	active
+verification/tla/XactFenceOrderBarWitness.cfg	-	tla	keep	r-shard-xact	An erasure witness never bars an owner epoch (WitnessNeverBars)	design	active
+verification/tla/XactFenceOrderReopenWithoutIntent.cfg	-	tla	keep	r-shard-xact	The Home-hosted reopen persists its barrier before Place (IntentPrecedesPlace)	design	active
+verification/tla/XactFenceOrderRestFirst.cfg	-	tla	keep	r-shard-xact	The local placement failover bars its target before rest (IntentPrecedesRest)	design	active
+verification/tla/XactFenceOrderSealFirst.cfg	-	tla	keep	r-shard-xact	The independent placement failover bars its target before takeover (IntentPrecedesSeal)	design	active

@@ -71,10 +71,13 @@ async fn home_registers_a_segment_only_under_the_shard_s_current_epoch_and_seat(
 
 #[tokio::test]
 async fn a_fenced_epoch_s_zombie_seat_is_refused_and_the_successor_s_epoch_registers() {
-    let (database, _databases, _ports) = staged(2).await;
+    let (database, databases, _ports) = staged(2).await;
     let home = &database.home;
     home.register_segment(entry(1, 1, 30, 7), None).await.unwrap();
-    let epoch = home.fence(ShardId(1), None).await.unwrap();
+    let shard = ShardId(1);
+    assert_eq!(home.fence(shard, 1, None).await.unwrap_err().code, rtdb_log::errors::WRITER_FENCED);
+    let (successor, _) = fail_over_own(home, databases, database_of(1), shard, 1, &["a".to_owned(), "b".to_owned()], "a").await.unwrap();
+    let epoch = successor.epoch;
     assert!(refused(&home.register_segment(entry(1, 1, 60, 8), None).await.unwrap_err()), "the fenced epoch's seat is a zombie");
     home.register_segment(entry(1, epoch, 70, 9), None).await.unwrap();
     assert!(admits(home, 1, 1, 31, 7), "the old epoch's frames stay provable under the index (S1)");
@@ -134,7 +137,7 @@ async fn a_resumed_home_registers_segments_while_it_awaits_its_shards_and_a_fail
     ports[&ShardId(1)].follow(Arc::clone(&new_home)).await.unwrap();
     let nodes = vec!["a".to_owned(), "b".to_owned()];
     let (failed_over, successor) = fail_over_own(
-        &new_home, Arc::clone(&databases) as Arc<dyn ShardDatabases>, database_of(2), ShardId(2), &nodes, "a",
+        &new_home, Arc::clone(&databases) as Arc<dyn ShardDatabases>, database_of(2), ShardId(2), 1, &nodes, "a",
     ).await.unwrap();
     successor.forwarded(ShardId(2), Version(0), Version(0)).await.unwrap();
     assert!(new_home.placement().newest_segment(2, failed_over.epoch).is_some(), "the successor's segment registered under its epoch");

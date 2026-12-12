@@ -267,7 +267,11 @@ impl crate::OwnerPort for Interposed {
         let xact = batch.frames.iter().any(|frame| matches!(frame.record, Record::Shard(ShardRecord::Xact { .. })));
         if xact && self.armed.swap(false, std::sync::atomic::Ordering::SeqCst) {
             match self.interpose {
-                Interpose::Fence => { self.home().fence(batch.shard, None).await?; }
+                Interpose::Fence => {
+                    let home = self.home();
+                    home.bar_owner_epoch(batch.shard, batch.epoch).await?;
+                    home.fence(batch.shard, batch.epoch, None).await?;
+                }
                 Interpose::Reseat => {
                     let reseated = reseat_in_memory_home(&self.home(), &self.log, DbHead::genesis([1; 16]))?;
                     self.inner.follow(Arc::clone(&reseated)).await.unwrap();
