@@ -192,3 +192,141 @@ impl Sharded {
         self.publish().await
     }
 }
+
+pub(super) async fn shard_flush(core: &mut WriterCore) -> Result<Option<logkeeper_contract::Lsn>> {
+    core.sharded_or_refuse()?;
+    // A flush re-reads the lineage chain's ledgers, as today's cut does, so no version an entry written before it
+    // erases reaches the shards' files; the refresh hands them to the flush.
+    core.erasure_work().refresh_ledgers_now().await?;
+    core.resolve_family_before_flush().await?;
+    let mut root = core.sharded_or_refuse()?.flush_all().await?;
+    root = cut_overtaken_roots(core, root).await?;
+    shards_rooted(core).await;
+    trim_home(core).await;
+    // SHARD-v2 R60 P1 K-a: once P2′ holds past a `Place`, every owner folds its carries. A failure folds nothing and the next flush
+    // round tries again.
+    let checkpoint = rtdb_fold_persisted::placed_roots::newest_checkpointed_frontier(core.unit_store().as_ref(), core.options().database).await;
+    let folded = match checkpoint {
+        Ok(checkpoint) => core.sharded_or_refuse()?.fold_settled_carries(checkpoint).await,
+        Err(error) => Err(error),
+    };
+    if let Err(error) = folded {
+        tracing::warn!(code = %error.code.name, database = %core.options().database, "The settled carries were not folded; the next flush round tries again");
+    }
+    Ok(Some(logkeeper_contract::Lsn(root.through.0 + 1)))
+}
+
+pub(super) async fn shard_enforce_flush(core: &mut WriterCore) -> Result<()> {
+    core.sharded_or_refuse()?.scan_unmoved_cells().await?;
+    let flush_pending = core.sharded_or_refuse()?.flush_pending();
+    let colocating = core.sharded_or_refuse()?.colocation_due();
+    if !flush_pending && !colocating {
+        return Ok(());
+    }
+    core.erasure_work().refresh_ledgers_now().await?;
+    core.resolve_family_before_flush().await?;
+    let staging = if colocating { core.staging_ground().ok() } else { None };
+    let sharded = core.sharded_or_refuse()?;
+    if colocating {
+        sharded.run_colocation(staging).await;
+    }
+    if let Some(root) = sharded.enforce_flush().await? {
+        cut_overtaken_roots(core, root).await?;
+        shards_rooted(core).await;
+        trim_home(core).await;
+    }
+    Ok(())
+}
+
+pub(super) async fn trim_home(core: &mut WriterCore) {
+    // A reader pinned on home (SHARD-v2 ix-interface 2) holds its log: the next flush round trims it.
+    if core.sharded().is_some_and(|sharded| sharded.pinned(ShardId::HOME) || sharded.home.handoff_trim_blocked()) {
+        return;
+    }
+    // X9 (SHARD-v2 §4): home's log holds the `Xact` of every transaction home coordinates, kept until every
+    // participant's copy is durable. The drop is by the newest checkpoint, so it waits for the last such transaction.
+    if let Some(sharded) = core.sharded()
+        && let Err(error) = sharded.check_home_xact_trim().await
+    {
+        tracing::debug!(code = %error.code, "The home coordinator cannot trim its retained decisions yet");
+        return;
+    }
+    let result = match core.authority() {
+        Ok(epoch) => match publish_home_checkpoint(core, epoch).await {
+            Ok(()) => core.flush_writer().drop_covered_segments(epoch).await,
+            Err(error) => Err(error),
+        },
+        Err(error) => Err(error),
+    };
+    if let Err(error) = result {
+        tracing::warn!(code = %error.code, database = %core.options().database,
+            "Home's log was not trimmed below its root; the next flush round tries again");
+    }
+}
+
+pub(super) async fn publish_home_checkpoint(core: &mut WriterCore, epoch: rtdb_writer::AppendAuthority) -> Result<()> {
+    core.refresh().await?;
+    let Some((_, newest)) = core.state().root_publishes.clone() else { return Ok(()) };
+    let through = logkeeper_contract::Lsn(newest.root_publish.through.0);
+    let digest = newest.root_publish.root;
+    let store = Arc::clone(core.unit_store());
+    let registered = RegisteredRetainedRoot::require(store.as_ref(), core.options().database, through, digest).await?;
+    match registered.image(store.as_ref()).await {
+        Ok(_) => {}
+        Err(error) if error.is(&rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::MissingObject)) => {
+            let depth = core.state().transactions.head().meta.fork_depth();
+            core.flush_read().put_root_object_at(epoch, newest.root_publish, depth, newest.at).await?;
+            registered.image(store.as_ref()).await?;
+        }
+        Err(error) => return Err(error),
+    }
+    CollectionRecords::new(store.as_ref()).write_root_register(
+        core.options().database, core.home_writer_epoch()?, [(through.0, digest)], None,
+    ).await
+}
+
+pub(super) async fn cut_overtaken_roots(core: &mut WriterCore, root: ShardRoot) -> Result<ShardRoot> {
+    let mut root = root;
+    for _ in 0..rtdb_writer::flush::DROP_ATTEMPTS {
+        core.erasure_work().refresh_ledgers_now().await?;
+        if !core.sharded_or_refuse()?.roots_overtaken() {
+            return Ok(root);
+        }
+        root = core.sharded_or_refuse()?.flush_all().await?;
+    }
+    Err(Anomaly::from_code(rtdb_writer::errors::ROOT_OVERTAKEN,
+        "Erase ledger entries kept landing while the shards' roots were written; the roots are cut again later"))
+}
+
+pub(super) async fn shards_rooted(core: &mut WriterCore) {
+    if let Some(mark) = core.sharded().and_then(Sharded::take_unrooted) {
+        core.erasure_work().masked_under(&mark);
+    }
+    if let Err(error) = core.erasure_work().cover_unrooted().await {
+        tracing::error!(code = %error.code, database = %core.options().database,
+            "An erase newer than the versions a root holds could not be run for it");
+    }
+    if let Err(error) = shard_punctures(core).await {
+        tracing::warn!(code = %error.code, database = %core.options().database,
+            "The punctures of the chain's erase jobs were not logged; the next root logs them");
+    }
+}
+
+pub(super) async fn shard_punctures(core: &mut WriterCore) -> Result<()> {
+    let ancestors = core.state().transactions.head().meta.ancestors().iter()
+        .map(|ancestor| uuid::Uuid::from_bytes(ancestor.database_id)).collect();
+    let chain = core.chain_of(ancestors).await?;
+    let (store, domain, database) = (Arc::clone(core.unit_store()), core.options().domain.clone(), core.options().database);
+    for issuer in chain {
+        for erase in rtdb_fold_persisted::ledger::erase_ledger::unlogged_punctures(store.as_ref(), &domain, issuer, database).await? {
+            let section = Framed::encode(&Punctured {
+                issuer: issuer.into(), erase: Version(erase),
+            })?.into_untyped();
+            core.sharded_or_refuse()?.append_home_sections(rtdb_history::Entry::new(vec![section])?).await?;
+            let publication = core.flush_read().publications()?.publication();
+            rtdb_fold_persisted::ledger::erase_ledger::record_logged_puncture(publication.store.as_ref(), &domain, issuer, erase, database).await?;
+            publication.keys.publish().await?;
+        }
+    }
+    Ok(())
+}

@@ -1,0 +1,149 @@
+//! Settles interrupted appends and restores the writer from its fenced durable prefix.
+
+use super::*;
+
+impl Writes<'_> {
+    pub(super) async fn append_failed(&mut self, error: AttemptError) -> Anomaly {
+        if let AttemptError::SegmentLog(SegmentLogError::Equivocated { held, sent }) = error {
+            let incident = WriterEquivocation { database: self.database.options.database, held, sent };
+            let error = incident.raise(self.database.options.incidents.as_ref());
+            self.database.quarantine_writer(held, sent).await;
+            return error;
+        }
+        self.begin_write_recovery(error)
+    }
+
+    pub(in crate::multi) fn begin_write_recovery(&mut self, error: AttemptError) -> Anomaly {
+        // Logkeeper's contract: "Expired: nothing of this batch was appended; retry on a new segment at the same
+        // position."
+        let definite = matches!(error, AttemptError::SegmentLog(SegmentLogError::Expired | SegmentLogError::Ended { split: true, .. }) | AttemptError::BeforeAppend(_));
+        let expired = matches!(error, AttemptError::SegmentLog(SegmentLogError::Expired));
+        let anomaly = match error {
+            AttemptError::SegmentLog(
+                error @ (SegmentLogError::Fenced | SegmentLogError::Unauthorized | SegmentLogError::NotInScope | SegmentLogError::Ended { .. }),
+            ) => self.mutation_failed(error),
+            AttemptError::SegmentLog(error) => super::super::segment_log_error(error),
+            AttemptError::Local(error) | AttemptError::BeforeAppend(error) => error,
+        };
+        if definite && anomaly.is(&Kind::Conflict(ConflictKind::Quarantined)) {
+            self.withdraw_writer();
+            return anomaly;
+        }
+        let pressure = anomaly.is(&Kind::Busy(BusyKind::FlushPressure));
+        if pressure || self.database.db_log.quota_bytes().is_some() && anomaly.is(&Kind::Busy(BusyKind::LogFull)) {
+            self.note_flush_pressure();
+        }
+        let local_expired_reset = expired
+            && self.database.db_log.seat().is_some_and(|seat| seat.stand().fence_seen())
+            && self.database.seat.health.prefix().is_some();
+        let stream = local_expired_reset
+            .then(|| self.database.seat.health.prefix().map(|state| state.stream))
+            .flatten();
+        if let Some(writer) = &mut self.database.write_state.writer {
+            tracing::debug!(database = %self.database.options.database, epoch = ?writer.writer_epoch.epoch,
+                refusal = %anomaly.code.name, "Recovering the log writer after an interrupted write");
+            writer.pipeline.withdraw();
+            let resumed = stream.and_then(|stream| {
+                writer.pipeline.resume().ok()?;
+                let acknowledged = writer.acknowledged;
+                let decided = Version(writer.pipeline.decided_through()).max(stream.version(acknowledged).ok()?);
+                let next_lsn = next(acknowledged).ok()?.max(next(stream.own_lsn(decided).ok()?).ok()?);
+                writer.sequencer.resume(decided);
+                writer.next = next_lsn;
+                Some(())
+            });
+            writer.recovering = resumed.is_none();
+        }
+        if pressure || definite { anomaly } else { interrupted(anomaly) }
+    }
+
+    /// Recovers a writer that a failed write left recovering. The failed write keeps its own error. A recovery that
+    /// does not finish leaves the writer recovering, or withdraws it, so the next write retries it.
+    pub(in crate::multi) async fn recover_after_failure(&mut self) {
+        if let Err(error) = self.recover_writer().await {
+            tracing::warn!(database = %self.database.options.database, code = %error.code,
+                message = error.message.as_deref().unwrap_or(""), "Writer recovery after a failed write did not finish");
+        }
+    }
+
+    pub(in crate::multi) async fn recover_writer(&mut self) -> Result<()> {
+        Box::pin(async move {
+        let Some(writer) = self.database.write_state.writer.as_ref().filter(|writer| writer.recovering) else {
+            return Ok(());
+        };
+        let writer_epoch = writer.writer_epoch;
+        let acknowledged = writer.acknowledged;
+        self.database.require_authority(writer_epoch)?;
+        // A recovering writer reads the head under its own writer epoch: a fenced or ended log refuses it.
+        let Some(head) = self.database.db_log.fresh_head().await.and_then(|head| head.held_at(writer_epoch.epoch)).map_err(super::super::segment_log_error)? else {
+            self.database.seat.epoch = None;
+            self.withdraw_writer();
+            return Err(no_writer());
+        };
+        self.database.catch_up(head).await?;
+        self.database.require_authority(writer_epoch)?;
+        if let Some(seat) = self.database.db_log.seat() {
+            row_deadlines::settle(&seat.log).await?;
+        }
+        self.database.open_automatic_expiry().await?;
+        self.database.write_view().keep_rolled_evidence(writer_epoch).await?;
+        self.database.write_view().keep_full_evidence_packs(writer_epoch, head).await?;
+        let state = self.database.seat.health.prefix().ok_or_else(no_writer)?;
+        if head < acknowledged {
+            // The writer acknowledged commits the log no longer holds.
+            self.withdraw_writer();
+            return Err(rtdb_log::segment_log::log_head_regressed(head, acknowledged));
+        }
+        if state.epoch > writer_epoch.epoch || acknowledged.0.saturating_add(1) < state.floor.0 {
+            self.withdraw_writer();
+            return Err(no_writer());
+        }
+        let stream = state.stream;
+        let reload = state.entry_sections.iter().enumerate().any(|(offset, sections)| {
+            state.floor.0 + offset as u64 > acknowledged.0
+                && reload_writer_fold(sections)
+        });
+        if reload {
+            let pipeline = self.database.write_view().new_pipeline()?;
+            let writer = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?;
+            writer.pipeline = pipeline;
+            writer.next = next(head)?;
+            writer.sequencer.resume(stream.version(head)?);
+            writer.acknowledged = head;
+            writer.recovering = false;
+            return Ok(());
+        }
+        let writer = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?;
+        for (offset, record) in state.records.iter().enumerate() {
+            let position = state.floor.0 + offset as u64;
+            if position <= acknowledged.0 {
+                continue;
+            }
+            let logical = stream.version(Lsn(position))?.0;
+            let sections = &state.entry_sections[offset];
+            if let Some(record) = TransactionRecord::from_entry(sections)? {
+                writer.pipeline.recover_decoded(logical, record)?;
+            } else {
+                for anchor in control_anchors(record, sections, logical) {
+                    anchor.apply(&mut writer.pipeline)?;
+                }
+            }
+            writer.acknowledged = Lsn(position);
+        }
+        if let Some(lo) = state.transactions.head().meta.witnessed_lo() {
+            writer.pipeline.fold_control(|meta| Ok(meta.witnessed(lo)))?;
+        }
+        writer.pipeline.resume()?;
+        // A durable timed write keeps its terminal slot, which may lie past the log's end: the sequencer resumes after
+        // it, and the next log position follows the log's end and the slot's position.
+        let decided = Version(writer.pipeline.decided_through()).max(stream.version(head)?);
+        writer.sequencer.resume(decided);
+        writer.next = next(head)?.max(next(stream.own_lsn(decided)?)?);
+        if writer.pipeline.durable().cut() == state.transactions.cut() {
+            writer.pipeline.durable_mut().rebase(state.transactions.head().clone())?;
+        }
+        writer.recovering = false;
+        Ok(())
+        }).await
+    }
+}

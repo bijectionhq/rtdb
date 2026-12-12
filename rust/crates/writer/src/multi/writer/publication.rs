@@ -15,7 +15,8 @@ use rtdb_unit_store::{
 use rtdb_value::{error::Result, object::PhysicalObjectName, unit_digest::ProtectedUnits};
 use uuid::Uuid;
 
-use super::super::{WriterCore, flush::Publication};
+use super::super::flush::Publication;
+use super::{Anomaly, ConflictKind, DecisionVisibility, Kind, PublicationAdmission, Receipt, RequestKind, Timestamp, TransactState, TransactionOrder, WriterCore, misanswered, no_writer};
 
 /// Passive page allocation during one ordered edit of the staging root.
 pub(super) struct PublicationPages {
@@ -208,5 +209,308 @@ impl WriterCore {
     pub fn staging_ground(&self) -> Result<crate::publication::StagingGround> {
         let pages = self.publication_pages()?;
         Ok(self.ground_of(pages, self.options.staging_stock_bytes))
+    }
+}
+
+enum StagingRootInstall<'a> {
+    Stage { units: &'a rtdb_tx::publication::StageUnits, staging_limit: u64, lease_cutoff: Option<Timestamp> },
+    Abandon,
+}
+
+impl WriterCore {
+    /// Refuses reaction edits where the database settles no row deadlines durably (SHARD-v2 R73): the enrollments and custody
+    /// slots they edit live in the durable deadline index, as `Plane::write_reaction` requires of an inline Submit.
+    pub(super) fn require_reaction_index(&self) -> Result<()> {
+        if self.options.row_deadline_store.is_none() {
+            return Err(Anomaly::from_code(crate::errors::ROW_DEADLINE_TIMER, "Reaction edits require a durable deadline index"));
+        }
+        Ok(())
+    }
+
+    /// Stage one cell-keyed body against the caller's admitted staging stock.
+    pub(super) async fn stage_publication_part(
+        &mut self, admission: PublicationAdmission, id: &rtdb_tx::publication::PublicationId,
+        key: rtdb_tx::publication::PartKey, expected: Option<[u8; 32]>, part: rtdb_tx::publication::Part,
+        staging_limit: u64,
+    ) -> Result<crate::publication::StagedPart> {
+        use rtdb_tx::publication::StageLease;
+
+        self.begin_publication(admission, id).await?;
+        // SHARD-v2 R73, R37, R57 §7: a database of shards stages a part carrying reaction edits at its owner under the admission
+        // inline Submit takes at N > 1 (`Plane::write_reaction`); the edits settle at Publish, in the one `Xact` over every custody
+        // owner, whose assembled decision judges the publisher's read authority.
+        if self.is_sharded() && part.has_reaction_edits() {
+            self.require_reaction_index()?;
+        }
+        // A lease is admitted here, on the keepers' witness, before the part is staged anywhere; a database of shards enforces its
+        // cutoff at the owner's own append, judged on home's witnessed grant time (SHARD-v2 R37, R71).
+        let part = if let Some(lease) = part.stage_lease() {
+            const MAX_LEASE_MICROS: i64 = 30_000_000;
+            let until = match lease { StageLease::Requested { until } | StageLease::Admitted { until, .. } => until };
+            let witnessed = self.write_state.writer.as_ref().ok_or_else(no_writer)?.keeper_time.bounded().await?;
+            if until <= witnessed.upper() || until.0 > witnessed.lower().0.saturating_add(MAX_LEASE_MICROS) {
+                return Err(Anomaly::from_code(Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid).code(),
+                    "A stage lease must expire after the keeper witness and within thirty seconds"));
+            }
+            part.with_stage_lease(Some(StageLease::Admitted { until, witnessed_upper: witnessed.upper() }))
+        } else {
+            part
+        };
+        let head = self.head();
+        let snapshot = head.snapshot();
+        let staged_units = part.validate_stage(snapshot, key.cell).map_err(|error| {
+            use rtdb_tx::publication::PartError;
+            match error {
+                PartError::WriterControl => Anomaly::from_code(rtdb_fold_persisted::errors::INVALID_SECTION, "A staged part cannot carry erasure"),
+                PartError::UnitIdTooShort => rtdb_value::unit_digest::unit_id_too_short(),
+                PartError::MissingIncarnation => Anomaly::from_code(
+                    Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid).code(),
+                    "A global expectation needs the database incarnation",
+                ),
+                _ => Anomaly::from_code(rtdb_fold_persisted::errors::PLACEMENT_LOCALITY, "The staged writes are outside their part's cell range"),
+            }
+        })?;
+        self.require_staging_units_open(&staged_units).await?;
+        let receipt_key = rtdb_tx::publication::receipt_key(&id.principal, &id.key);
+        let read = TransactState::receipt_read_key(&receipt_key, None);
+        self.write_view().durable_lookup(BTreeSet::from([read]), |state, reads| {
+            state.require_open_publication(reads, &receipt_key)
+        }).await?;
+        let unchanged_prefix = if part.guards().any(|guard| matches!(guard,
+            rtdb_typed::submit::Guard::Absent { .. } | rtdb_typed::submit::Guard::Unchanged { .. })) {
+            let (prefix, _) = self.write_view().durable_lookup(TransactState::staged_guard_reads(), |state, reads| {
+                state.check_staged_guards(reads, &part)
+            }).await?;
+            prefix
+        } else {
+            None
+        };
+        let pages = self.publication_pages()?;
+        // A database of shards stages the part at the owner of its cells, through its shard runtime (SHARD-v2 R37, R57 §7).
+        // A protected part attaches its units at their anchors and captures its decision fold set at its owner there (R56 K3, K9);
+        // the marks are read after its units were checked open, as at one owner.
+        if self.is_sharded() {
+            let protected = if staged_units.is_empty() {
+                None
+            } else {
+                let registrations = staged_units.anchored_registrations().collect();
+                let anchor_keys = staged_units.anchor_keys().collect();
+                let units = staged_units.into_units();
+                let lineage = self.erasure_reader.read_mark().ok_or_else(no_writer)?;
+                let database_mark = lineage.newest(*self.options.database.as_bytes());
+                Some(crate::publication::ProtectedStage { units, registrations, anchor_keys, database_mark, lineage })
+            };
+            let ground = self.ground_of(pages, staging_limit);
+            let op = crate::publication::PublicationOp::Stage { id: id.clone(), key, expected, part, protected };
+            return match self.plane().publication(self, ground, op).await? {
+                crate::publication::PublicationAnswer::Staged(staged) => Ok(staged),
+                _ => Err(misanswered()),
+            };
+        }
+        let head = self.state().transactions.head();
+        if let Some(tenancy) = part.tenancy_stage(head.snapshot()) {
+            tenancy.judge(head, head.cut().basis)?;
+        }
+        let directory = crate::publication::Directory::new(&pages, &self.options.memory);
+        let meta = &self.state().transactions.head().meta;
+        let lease_cutoff = directory.stage_lease_cutoff(meta.staging_root(), id, &key, &part).await?;
+        let mut prepared = if staged_units.is_empty() {
+            part.into()
+        } else {
+            let lineage = self.erasure_reader.read_mark().ok_or_else(no_writer)?;
+            let mark = lineage.newest(*self.options.database.as_bytes());
+            crate::publication::PreparedStagePart::at_attach_grant(part, meta.shard_placement(), mark, lineage)?
+        };
+        prepared.unchanged_prefix = unchanged_prefix;
+        let (staged, edit) = directory.stage(meta.staging_root(), id, key, expected, prepared, staging_limit, meta.witnessed_lo()).await?;
+        if let Some(edit) = edit {
+            pages.finish().await?;
+            self.commit_staging_root(admission, id, edit, StagingRootInstall::Stage { units: &staged_units, staging_limit, lease_cutoff }).await?;
+        }
+        if expected.is_some() {
+            self.retire_staged_payload_keys().await?;
+        }
+        Ok(staged)
+    }
+
+    /// Abandon exactly the named publication manifest and answer the bytes released by its acknowledged edit.
+    pub(super) async fn abandon_publication(
+        &mut self, admission: PublicationAdmission, id: &rtdb_tx::publication::PublicationId, manifest: [u8; 32],
+    ) -> Result<u64> {
+        self.begin_publication(admission, id).await?;
+        let pages = self.publication_pages()?;
+        let directory = crate::publication::Directory::new(&pages, &self.options.memory);
+        let witnessed = self.write_state.writer.as_ref().ok_or_else(no_writer)?.keeper_time.bounded().await?;
+        let meta = &self.state().transactions.head().meta;
+        let retention = rtdb_tx::transact::adapter_receipt_retention(self.options.adapter_receipt_retention, meta.readable_window());
+        let micros = i64::try_from(retention.as_micros()).unwrap_or(i64::MAX);
+        let expires_at = Timestamp(witnessed.upper().0.saturating_add(micros));
+        // A database of shards releases the parts at every owner that holds them (SHARD-v2 R37, R57 §7).
+        if self.is_sharded() {
+            let ground = self.ground_of(pages, 0);
+            let op = crate::publication::PublicationOp::Abandon { id: id.clone(), manifest, witnessed_lo: witnessed.lower(), expires_at };
+            return match self.plane().publication(self, ground, op).await? {
+                crate::publication::PublicationAnswer::Abandoned(released) => Ok(released),
+                _ => Err(misanswered()),
+            };
+        }
+        let (released, edit) = directory.abandon(meta.staging_root(), id, manifest, witnessed.lower(), expires_at).await?;
+        if let Some(edit) = edit {
+            pages.finish().await?;
+            self.commit_staging_root(admission, id, edit, StagingRootInstall::Abandon).await?;
+        }
+        self.retire_staged_payload_keys().await?;
+        Ok(released)
+    }
+
+    async fn require_staging_units_open(&mut self, units: &rtdb_tx::publication::StageUnits) -> Result<()> {
+        if units.is_empty() { return Ok(()); }
+        self.erasure_work().refresh_ledgers_now().await?;
+        let reads = self.durable_transactions().staging_unit_reads(units);
+        self.write_view().durable_lookup(reads, |state, reads| state.require_staging_units_open(reads, units)).await?;
+        Ok(())
+    }
+
+    /// Orders all parts as one typed decision and releases their stock only with the applied receipt.
+    pub(super) async fn publish_publication(
+        &mut self, admission: PublicationAdmission, id: &rtdb_tx::publication::PublicationId,
+        manifest: [u8; 32], tail: Option<&rtdb_tx::publication::Part>, within: Option<rtdb_typed::submit::HistoryWindow>,
+        visibility: DecisionVisibility,
+    ) -> Result<Receipt> {
+        self.publish_publication_ordered(admission, id, manifest, tail, within, visibility, Default::default(), None).await
+    }
+
+    /// [`Self::publish_publication`] under the caller's reservation `turn` (SHARD-v2 R40): the assembled decision, at the single
+    /// log or at the owner or coordinator of a database of shards, is ordered by the database's one book like a submission, and
+    /// settles the turn with its receipt. A retry within the same incarnation answers a settled receipt without asking the book.
+    pub(in crate::multi) async fn publish_publication_ordered(
+        &mut self, admission: PublicationAdmission, id: &rtdb_tx::publication::PublicationId,
+        manifest: [u8; 32], tail: Option<&rtdb_tx::publication::Part>, within: Option<rtdb_typed::submit::HistoryWindow>,
+        visibility: DecisionVisibility, turn: rtdb_typed::reservation::Turn, edep_stamp: Option<u64>,
+    ) -> Result<Receipt> {
+        use rtdb_tx::publication::{publish_intent, receipt_key};
+
+        let order = self.begin_publication(admission, id).await?;
+        self.require_current_turn(&turn)?;
+        let key = receipt_key(&id.principal, &id.key);
+        let intent = rtdb_tx::adapter::bind_edep_fingerprint(visibility.bind_submit_fingerprint(publish_intent(manifest, tail, within)), edep_stamp);
+        let read = TransactState::receipt_read_key(&key, None);
+        let (retry, _) = self.write_view().durable_lookup(BTreeSet::from([read]), |state, reads| {
+            state.retry_publication(reads, &key, intent)
+        }).await?;
+        if let Some(receipt) = retry {
+            // A database of shards answers a retry of a Publish that erased by unit once the masking mark passed its scoped
+            // erase, as it answered the first time (SHARD-v2 §5.1 K8).
+            if self.is_sharded() && receipt.erasure.is_some() {
+                return self.plane().ledger_erase(self, receipt).await;
+            }
+            self.erasure_work().finish_owed_erasure().await?;
+            self.retire_staged_payload_keys().await?;
+            return Ok(receipt);
+        }
+        let pages = self.publication_pages()?;
+        // A database of shards publishes the parts every owner holds as one `Xact` decision, home's receipt, settled at each
+        // owner in its share (SHARD-v2 R37, R57 §7).
+        if self.is_sharded() {
+            if tail.is_some_and(rtdb_tx::publication::Part::has_reaction_edits) {
+                self.require_reaction_index()?;
+            }
+            let ground = self.ground_of(pages, self.options.staging_stock_bytes);
+            let expiry = match order {
+                TransactionOrder::Granted { expiry, .. } => Some(expiry),
+                _ => None,
+            };
+            let op = crate::publication::PublicationOp::Publish {
+                id: id.clone(), manifest, tail: tail.cloned(), within, visibility, expiry, turn, edep_stamp,
+            };
+            // A Publish whose terminal part erased by unit committed one scoped erase `Xact`: it is acknowledged only once its ledger
+            // entry is written and the masking mark passed it, in version order (SHARD-v2 §5.1 K7, K8).
+            return match self.plane().publication(self, ground, op).await? {
+                crate::publication::PublicationAnswer::Published(receipt) if receipt.erasure.is_some() => {
+                    self.plane().ledger_erase(self, receipt).await
+                }
+                crate::publication::PublicationAnswer::Published(receipt) => Ok(receipt),
+                _ => Err(misanswered()),
+            };
+        }
+        let directory = crate::publication::Directory::new(&pages, &self.options.memory);
+        let current = self.state().transactions.head();
+        let holds = rtdb_unit_store::held_answers::HeldAnswers::new(Arc::clone(self.buffers.object_store()), self.options.database);
+        let request = directory.prepare_publish(current.meta.staging_root(), id, manifest, tail, within, visibility, current.snapshot()).await?
+            .with_edep_stamp(edep_stamp)?
+            .open_adapter_witnesses(self.options.database, self.tokens.as_ref(), &holds).await
+            .with_turn(turn);
+        pages.finish().await?;
+        let resolved = self.apply_serial_transaction(&request, order, None).await?;
+        self.retire_staged_payload_keys().await?;
+        Ok(resolved.receipt)
+    }
+
+    async fn begin_publication(
+        &mut self, admission: PublicationAdmission, id: &rtdb_tx::publication::PublicationId,
+    ) -> Result<TransactionOrder<'static>> {
+        self.refresh_for_write().await?;
+        // A database of shards stages and publishes through its running shard runtime (SHARD-v2 R37); one configured for shards
+        // whose runtime has not started has no owner to stage at yet.
+        if !self.is_sharded() && self.options.shards.get() != 1 {
+            return Err(Anomaly::from_code(crate::errors::SHARD_UNSUPPORTED, "A sharded publication requires its running shard runtime"));
+        }
+        if !(16..=64).contains(&id.key.len()) {
+            return Err(Anomaly::from_code(rtdb_tx::errors::INVALID_IDEMPOTENCY_KEY, "A publication key must contain 16 to 64 bytes"));
+        }
+        if id.database != admission.writer.db_log || id.database != rtdb_value::coord::LogId::of(self.head().cut().basis.database) {
+            return Err(Anomaly::from_code(crate::errors::STAGING_ROOT_MOVED, "The publication belongs to another database"));
+        }
+        self.require_admitted(RequestKind::Write)?;
+        let epoch = admission.writer.epoch;
+        match admission.grant {
+            Some(rtdb_typed::submit::SubmitGrant { expiry, erases }) => {
+                self.require_scope_admitting(epoch, None, RequestKind::Write).await?;
+                self.require_grant_unexpired(expiry)?;
+                Ok(TransactionOrder::Granted { epoch, expiry, erases })
+            }
+            None => {
+                self.write_view().require_adapter_epoch(admission.writer.epoch)?;
+                Ok(TransactionOrder::Bound { epoch })
+            }
+        }
+    }
+
+    /// Commits the directory built by one Stage or Abandon over the current staging stock.
+    /// The caller stores the immutable directory before requesting this installation.
+    async fn commit_staging_root(
+        &mut self, admission: PublicationAdmission, id: &rtdb_tx::publication::PublicationId,
+        edit: rtdb_fold_persisted::history::StagingRootEdit, install: StagingRootInstall<'_>,
+    ) -> Result<()> {
+        let order = self.begin_publication(admission, id).await?;
+        let (staging_limit, lease_cutoff) = match install {
+            StagingRootInstall::Stage { units, staging_limit, lease_cutoff } => {
+                self.require_staging_units_open(units).await?;
+                if let TransactionOrder::Granted { expiry: expires_at, .. } = order {
+                    self.require_grant_unexpired(expires_at)?;
+                }
+                (staging_limit, lease_cutoff)
+            }
+            StagingRootInstall::Abandon => (0, None),
+        };
+        let epoch = self.authority()?;
+        let current = self.state().transactions.head().meta.staging_root();
+        if current == &edit.next { return Ok(()); }
+        if current != &edit.predecessor {
+            return Err(Anomaly::from_code(crate::errors::STAGING_ROOT_MOVED, "The staged-publication directory moved"));
+        }
+        let charged = current.charged_bytes();
+        if edit.next.charged_bytes().saturating_sub(charged) > staging_limit.saturating_sub(charged) {
+            return Err(Anomaly::from_code(crate::errors::STAGING_EXHAUSTED, "The staging stock has insufficient bytes"));
+        }
+        let sections = rtdb_history::Entry::single(&edit)?;
+        if let Some(cutoff) = lease_cutoff {
+            let witnessed = self.write_state.writer.as_ref().ok_or_else(no_writer)?.keeper_time.bounded().await?;
+            if witnessed.upper() >= cutoff {
+                return Err(Anomaly::from_code(Kind::Conflict(ConflictKind::PublicationMoved).code(),
+                    "The stage owner's append no longer admits the lease"));
+            }
+        }
+        self.writes().append_sections(epoch, sections).await
     }
 }

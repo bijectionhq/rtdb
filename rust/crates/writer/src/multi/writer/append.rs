@@ -345,3 +345,147 @@ impl AppendFailed {
 fn census_fence_advanced() -> Anomaly {
     Anomaly::from_code(crate::errors::READ_FENCE, "The census read fence advanced past the batch's commit time; retry")
 }
+
+impl Writes<'_> {
+    pub(in crate::multi) async fn publish_staged(
+        &mut self,
+        writer_epoch: AppendAuthority,
+        accepted: Acknowledged<Append>,
+        frame_digests: Vec<[u8; 32]>,
+    ) -> Result<Vec<Receipt>> {
+        self.database.require_quarantine_clear().await?;
+        let (cut, writes, charges, tail) = accepted.into_parts();
+        if frame_digests.len() != writes.len() {
+            return Err(order_error("The acknowledged group does not index every frame"));
+        }
+        if !acknowledged::belongs_to(&cut, self.database.db_log.number(), writer_epoch.epoch.0) {
+            return Err(order_error("The acknowledged group belongs to a different database log or writer epoch"));
+        }
+        let through = Lsn(cut.through);
+        let before = writes.first().ok_or_else(|| order_error("The acknowledged group is empty"))?.at.0 - 1;
+        let reload = writes.iter().any(|write| reload_writer_fold(&write.entry.sections));
+        let armed_expiry = writes.iter().filter_map(|write| write.armed_expiry_micros).min();
+        if self.database.seat.health.prefix().is_none() {
+            self.database.catch_up(through).await?;
+        }
+        let stream = self.database.state().stream;
+        let mut anchors = Vec::new();
+        for write in &writes {
+            anchors.extend(write.entry.witnessed.iter().map(|folded| Anchor::Witnessed(Timestamp(folded.witness.lo))));
+            let version = stream.version(write.at)?.0;
+            anchors.extend(control_anchors(&write.entry.record, &write.entry.sections, version));
+        }
+        let mut state = self.database.seat.health.take_ready().ok_or_else(no_writer)?;
+        // Each admission drops here, once its batch is in the live index.
+        for ((Append { at, entry, .. }, charge), exact) in writes.into_iter().zip(charges).zip(frame_digests) {
+            if at > state.head {
+                // A failed entry may have applied part of itself, so the state is no longer a prefix of the log.
+                let applied = match state.make_resident(at, &entry).await {
+                    Ok(()) => state.apply(at, entry, charge).await,
+                    Err(error) => Err(error),
+                };
+                #[cfg(test)]
+                let applied = match self.database.apply_fault.take() { Some(fault) => Err(fault), None => applied };
+                if let Err(error) = applied {
+                    self.withdraw_writer();
+                    return Err(error);
+                }
+                if at == through {
+                    state.read_back(tail, exact);
+                } else {
+                    state.index_frame(at, exact);
+                }
+            }
+        }
+        self.database.install_committed(state);
+        self.database.require_authority(writer_epoch)?;
+        if let Some(deadline) = armed_expiry {
+            self.database.row_expiry.arm(deadline);
+        }
+        let segment_base = self.database.db_log.seat().ok_or_else(no_writer)?.segment().genesis.predecessor_end().0;
+        // R79 §3.2: the packs a commit makes due, decided as every owner writer decides them (`ArchiveFeed::keep_committed`).
+        let (rolled, full) = super::super::cut_evidence::packs_due(before, through.0, segment_base);
+        if rolled {
+            self.database.write_view().keep_rolled_evidence(writer_epoch).await?;
+        }
+        if full {
+            self.database.write_view().keep_full_evidence_packs(writer_epoch, through).await?;
+        }
+        let stream = self.database.state().stream;
+        let folded = self.database.state().transactions.head().clone();
+        let reloaded = reload.then(|| self.database.write_view().new_pipeline()).transpose()?;
+        let writer = self.database.write_state
+            .writer
+            .as_mut()
+            .filter(|writer| !writer.recovering && writer.writer_epoch.epoch == writer_epoch.epoch)
+            .ok_or_else(no_writer)?;
+        if let Some(pipeline) = reloaded {
+            writer.pipeline = pipeline;
+            writer.acknowledged = through;
+            return Ok(Vec::new());
+        }
+        for anchor in anchors {
+            anchor.apply(&mut writer.pipeline)?;
+        }
+        match writer.pipeline.acknowledge(stream.version(through)?.0) {
+            Ok(receipts) => {
+                writer.acknowledged = through;
+                // Catalog records fold only through replay; the pipeline adopts the head that absorbed them.
+                if writer.pipeline.durable().cut() == folded.cut() {
+                    writer.pipeline.rebase_acknowledged(folded)?;
+                }
+                Ok(receipts)
+            }
+            Err(error) => {
+                self.withdraw_writer();
+                Err(error)
+            }
+        }
+    }
+
+    pub(in crate::multi) async fn commit_one(
+        &mut self,
+        writer_epoch: AppendAuthority,
+        write: Append,
+    ) -> Result<(Timestamp, Vec<Receipt>)> {
+        self.commit_one_reserving(writer_epoch, write, 0).await
+    }
+
+    pub(in crate::multi) async fn commit_one_reserving(
+        &mut self,
+        writer_epoch: AppendAuthority,
+        write: Append,
+        reserve: u64,
+    ) -> Result<(Timestamp, Vec<Receipt>)> {
+        Box::pin(async move {
+        self.database.write_view().require_append_admitted(&write.entry)?;
+        let mut authority = self.database.write_view().append_authority(writer_epoch.epoch)?;
+        let Appended { upper, accepted, frame_digests, .. } = match authority.append(vec![write], reserve).await {
+            Ok(appended) => appended,
+            Err(error) => return Err(self.append_failed(error).await),
+        };
+        let receipts = self
+            .publish_staged(writer_epoch, accepted, frame_digests)
+            .await
+            .map_err(|error| self.begin_write_recovery(AttemptError::Local(error)))?;
+        Ok((upper, receipts))
+        }).await
+    }
+
+    /// Appends one ordered group of control records and applies it on read-back.
+    pub(in crate::multi) async fn commit_group(&mut self, writer_epoch: AppendAuthority, writes: Vec<Append>) -> Result<Vec<Receipt>> {
+        Box::pin(async move {
+        for write in &writes {
+            self.database.write_view().require_append_admitted(&write.entry)?;
+        }
+        let mut authority = self.database.write_view().append_authority(writer_epoch.epoch)?;
+        let Appended { accepted, frame_digests, .. } = match authority.append(writes, 0).await {
+            Ok(appended) => appended,
+            Err(error) => return Err(self.append_failed(error).await),
+        };
+        self.publish_staged(writer_epoch, accepted, frame_digests)
+            .await
+            .map_err(|error| self.begin_write_recovery(AttemptError::Local(error)))
+        }).await
+    }
+}

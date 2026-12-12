@@ -1606,15 +1606,7 @@ impl ShardedCore for WriterCore {
     }
 
     async fn resolve_sharded_family(&mut self, resolution: &rtdb_tx::request::FamilyResolution) -> Result<Receipt> {
-        let receipt = self.sharded_or_refuse()?.resolve_family(resolution).await?;
-        // SHARD-v2 §5.1 K12: a derived erase's entry is the member's scoped entry, written in version order before it answers.
-        let receipt = if self.sharded().is_some_and(|sharded| sharded.home.placement().scopes_erasure()) {
-            self.ledger_scoped_erase(receipt).await?
-        } else {
-            receipt
-        };
-        self.applied_through(receipt.basis.position()).await?;
-        Ok(receipt)
+        custody::resolve_sharded_family(self, resolution).await
     }
 
     async fn apply_sharded_lineage_mask(
@@ -1849,17 +1841,7 @@ impl ShardedCore for WriterCore {
     }
 
     async fn shard_seal(&mut self, receipt: Receipt) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
-        self.applied_through(receipt.basis.position()).await?;
-        let seal = match self.sharded().map(Sharded::reads) {
-            Some(reads) if matches!(receipt.adapter, Some(rtdb_typed::submit::Evidence::Applied { .. }))
-                && reads.placement.mark_fold_state().placed_from() > 0
-                && receipt.basis.position() >= reads.placement.mark_fold_state().placed_from() =>
-            {
-                reads.exact_applied_frame(self.options().database, &receipt).await?
-            }
-            _ => self.write_view().adapter_exact_seal(&receipt).await?,
-        };
-        Ok((receipt, seal))
+        submission::shard_seal(self, receipt).await
     }
 
     fn shard_dispatch(&mut self, request: ShardRequest, reply: Reply) {
@@ -1878,186 +1860,42 @@ impl ShardedCore for WriterCore {
     async fn shard_granted(
         &self, epoch: u64, expiry: rtdb_value::timestamp::Timestamp, kind: rtdb_tx::request::RequestKind,
     ) -> Result<()> {
-        self.home_writer_epoch()?;
-        self.require_scope_admitting(epoch, None, kind).await?;
-        if self.keeper_time().await?.upper() >= expiry {
-            return Err(Anomaly::from_code(rtdb_writer::errors::WORKLOAD_GRANT,
-                "The workload grant expired before the writer decision"));
-        }
-        Ok(())
+        submission::shard_granted(self, epoch, expiry, kind).await
     }
 
     async fn shard_adapter(
         &self, epoch: u64, transact: GuardedWrite, grant: Option<rtdb_typed::submit::SubmitGrant>,
     ) -> Result<ShardRequest> {
-        let transact = self.erasure().admit_erase_ancestry(&self.anchor_typed(transact)?).await?;
-        match &grant {
-            Some(grant) => {
-                let kind = rtdb_writer::writer::granted_kind(&transact, grant.erases);
-                self.shard_granted(epoch, grant.expiry, kind).await?;
-            }
-            None => {
-                let home_epoch = self.home_writer_epoch()?;
-                if epoch != home_epoch {
-                    return Err(rtdb_writer::adapter_submit::fenced(Some(home_epoch)));
-                }
-            }
-        }
-        let transact = if transact.seats_tenancy()
-            || transact.adapter_submit().is_some_and(|(_, submit)| submit.has_issued_fence_writes()) {
-            let home = self.sharded().and_then(Sharded::home_head)
-                .ok_or_else(|| invalid("Home's writer runs while shards do"))?;
-            self.authorize_fence_writes(transact, &home.meta).await?
-        } else {
-            transact
-        };
-        Ok(match grant {
-            Some(grant) => ShardRequest::Granted { transact, expiry: grant.expiry },
-            None => ShardRequest::Plain(transact),
-        })
+        submission::shard_adapter(self, epoch, transact, grant).await
     }
 
-    fn anchor_typed(&self, mut transact: GuardedWrite) -> Result<GuardedWrite> {
-        let Some((_, submit)) = transact.adapter_submit() else { return Ok(transact) };
-        if submit.sweep_entries().is_some() {
-            return Ok(transact);
-        }
-        let head = self.state().transactions.head();
-        let reach = rtdb_tx::typed::spread::reach(head.snapshot(), submit);
-        if reach.is_home() {
-            return Ok(transact);
-        }
-        transact.anchor = reach.anchor(head.meta.shard_placement()).ok_or_else(crate::owner::writer::typed_global_mixed)?;
-        Ok(transact)
+    fn anchor_typed(&self, transact: GuardedWrite) -> Result<GuardedWrite> {
+        submission::anchor_typed(self, transact)
     }
 
 
     async fn ledger_sharded_erase(&mut self, receipt: Receipt) -> Result<Receipt> {
-        // SHARD-v2 §5.1 K7, K8: a database that scopes its erases writes each erase's entry from its `Xact`, home's owed map,
-        // in version order, and acknowledges once the mark passed it.
-        if self.sharded().is_some_and(|sharded| sharded.home.placement().scopes_erasure()) {
-            return self.ledger_scoped_erase(receipt).await;
-        }
-        self.applied_through(receipt.basis.position()).await?;
-        self.erasure_work().finish_owed_erasure().await?;
-        self.erasure().report_due().await;
-        Ok(receipt)
+        custody::ledger_sharded_erase(self, receipt).await
     }
 
     async fn ledger_scoped_erase(&mut self, receipt: Receipt) -> Result<Receipt> {
-        self.publish_scoped_masks(receipt.basis.version()).await?;
-        Ok(receipt)
+        custody::ledger_scoped_erase(self, receipt).await
     }
 
     async fn finish_pending_scoped_masks(&mut self) -> Result<()> {
-        let home = Arc::clone(&self.sharded_or_refuse()?.home);
-        let placement = home.placement();
-        if let Some((&through, _)) = placement.unit_scopes().grants().last_key_value() {
-            let through = Version(through);
-            if home.scoped_owed(through).is_none() {
-                return Err(rtdb_unit_store::crypt::lineage::hold_fence::fenced());
-            }
-            self.publish_scoped_masks(through).await?;
-        }
-        Ok(())
+        custody::finish_pending_scoped_masks(self).await
     }
 
     async fn recover_scoped_hold(&mut self) -> Result<()> {
-        use rtdb_unit_store::crypt::lineage::hold_fence::HoldFence;
-
-        let epoch = self.home_writer_epoch()?;
-        if let Some(fence) = HoldFence::through_writer(self.unit_store(), self.options().database, epoch).await? {
-            self.finish_pending_scoped_masks().await?;
-            self.close_family_hold(&fence).await?;
-        }
-        Ok(())
+        custody::recover_scoped_hold(self).await
     }
 
     async fn publish_scoped_masks(&mut self, through: Version) -> Result<()> {
-        let home = Arc::clone(&self.sharded_or_refuse()?.home);
-        // K8: every scoped grant at or below the erase is decided first: its `Xact` landed, or its coordinator's installed end
-        // voided it; never a timeout.
-        let owed = home.await_scoped_owed(through).await?;
-        if owed.is_empty() {
-            return Ok(());
-        }
-        // K6: each committed erase discards, at every owner, the staged parts that carry its units, with the closure its copies
-        // folded, before the acknowledgement; a Publish's settlements did so already, and a repeat finds none.
-        let closed: BTreeSet<rtdb_value::unit_digest::UnitDigest> = owed.iter().filter(|erase| erase.end == crate::XactEnd::Commit)
-            .flat_map(|erase| erase.scope.units.iter().map(|unit| unit.digest())).collect();
-        if !closed.is_empty() {
-            let ground = self.staging_ground()?;
-            let buffers = self.buffers();
-            self.sharded_or_refuse()?.discard_closed_staged(&ground, &buffers, &closed).await?;
-        }
-        let placement = home.placement();
-        let meta = self.state().transactions.head().meta.clone();
-        let shards: BTreeMap<ShardId, uuid::Uuid> = placement.own_streams().map(|(shard, stream)| (shard, stream.database())).collect();
-        let database = self.options().database;
-        let mut grants = Vec::with_capacity(owed.len());
-        let mut evidence = Vec::new();
-        for erase in &owed {
-            let Some(durable) = placement.unit_scopes().grants().get(&erase.v.0).cloned() else { continue };
-            // t_e is the erase's granted time, every share's receipt time.
-            let mut time = Timestamp(0);
-            for share in &erase.writes {
-                if share.payload.is_empty() { continue; }
-                let rtdb_tx::transact::TransactionRecord::Tx(tx) = rtdb_tx::log_entry::share_transaction(share.as_ref())?;
-                time = tx.receipt().system_time;
-                let owner = shards.get(&share.shard).copied().unwrap_or(database);
-                evidence.push((erase.v, share.shard, scoped_evidence(&tx, &meta, owner)?));
-            }
-            let publishers = placement.scoped_erase_publishers(erase.v.0, &durable)?;
-            grants.push(rtdb_writer::erasure::scoped::ScopedEraseGrant {
-                publishers, version: erase.v, time, erase_by: rtdb_history::erasure_time::legal_erase_by(time),
-                inflight: self.options().erase_inflight, durable, shards: shards.clone(),
-            });
-        }
-        let mut ledger = self.erasure().recover_scoped_erases(grants).await?;
-        for erase in &owed {
-            match erase.end {
-                crate::XactEnd::Commit => {}
-                crate::XactEnd::Refuse => ledger.observe_outcome(erase.v, rtdb_writer::erasure::scoped::ScopedEraseOutcome::Refuse)?,
-                crate::XactEnd::Void => ledger.observe_outcome(erase.v, rtdb_writer::erasure::scoped::ScopedEraseOutcome::Void)?,
-            }
-        }
-        // The participants' reports: each one's share of the `Xact`, the copy it folds at `v`, names what it erased (K6, K7).
-        for (v, participant, report) in evidence {
-            let scope = owed.iter().find(|erase| erase.v == v).map(|erase| erase.scope.clone())
-                .ok_or_else(|| invalid("A scoped erase's report names no owed erase"))?;
-            ledger.report_commit(v, participant, scope, report)?;
-        }
-        let marked = self.erasure().publish_scoped_erases(&mut ledger).await?;
-        // K8: the acknowledgement waits until the mark passed every committed erase through this one.
-        let last = owed.iter().filter(|erase| erase.end == crate::XactEnd::Commit).map(|erase| erase.v).max();
-        if last.is_some_and(|last| marked.is_none_or(|marked| marked < last)) {
-            return Err(Anomaly::from_code(rtdb_writer::errors::INCOMPLETE, "A scoped erase's entry is not published past its version yet"));
-        }
-        home.scoped_marked(through, last);
-        Ok(())
+        custody::publish_scoped_masks(self, through).await
     }
 
     async fn shard_flush(&mut self) -> Result<Option<logkeeper_contract::Lsn>> {
-        self.sharded_or_refuse()?;
-        // A flush re-reads the lineage chain's ledgers, as today's cut does, so no version an entry written before it
-        // erases reaches the shards' files; the refresh hands them to the flush.
-        self.erasure_work().refresh_ledgers_now().await?;
-        self.resolve_family_before_flush().await?;
-        let mut root = self.sharded_or_refuse()?.flush_all().await?;
-        root = self.cut_overtaken_roots(root).await?;
-        self.shards_rooted().await;
-        self.trim_home().await;
-        // SHARD-v2 R60 P1 K-a: once P2′ holds past a `Place`, every owner folds its carries. A failure folds nothing and the next flush
-        // round tries again.
-        let checkpoint = rtdb_fold_persisted::placed_roots::newest_checkpointed_frontier(self.unit_store().as_ref(), self.options().database).await;
-        let folded = match checkpoint {
-            Ok(checkpoint) => self.sharded_or_refuse()?.fold_settled_carries(checkpoint).await,
-            Err(error) => Err(error),
-        };
-        if let Err(error) = folded {
-            tracing::warn!(code = %error.code.name, database = %self.options().database, "The settled carries were not folded; the next flush round tries again");
-        }
-        Ok(Some(logkeeper_contract::Lsn(root.through.0 + 1)))
+        roots::shard_flush(self).await
     }
 
     async fn resolve_family_before_flush(&mut self) -> Result<()> {
@@ -2067,118 +1905,27 @@ impl ShardedCore for WriterCore {
     }
 
     async fn shard_enforce_flush(&mut self) -> Result<()> {
-        self.sharded_or_refuse()?.scan_unmoved_cells().await?;
-        let flush_pending = self.sharded_or_refuse()?.flush_pending();
-        let colocating = self.sharded_or_refuse()?.colocation_due();
-        if !flush_pending && !colocating {
-            return Ok(());
-        }
-        self.erasure_work().refresh_ledgers_now().await?;
-        self.resolve_family_before_flush().await?;
-        let staging = if colocating { self.staging_ground().ok() } else { None };
-        let sharded = self.sharded_or_refuse()?;
-        if colocating {
-            sharded.run_colocation(staging).await;
-        }
-        if let Some(root) = sharded.enforce_flush().await? {
-            self.cut_overtaken_roots(root).await?;
-            self.shards_rooted().await;
-            self.trim_home().await;
-        }
-        Ok(())
+        roots::shard_enforce_flush(self).await
     }
 
     async fn trim_home(&mut self) {
-        // A reader pinned on home (SHARD-v2 ix-interface 2) holds its log: the next flush round trims it.
-        if self.sharded().is_some_and(|sharded| sharded.pinned(ShardId::HOME) || sharded.home.handoff_trim_blocked()) {
-            return;
-        }
-        // X9 (SHARD-v2 §4): home's log holds the `Xact` of every transaction home coordinates, kept until every
-        // participant's copy is durable. The drop is by the newest checkpoint, so it waits for the last such transaction.
-        if let Some(sharded) = self.sharded()
-            && let Err(error) = sharded.check_home_xact_trim().await
-        {
-            tracing::debug!(code = %error.code, "The home coordinator cannot trim its retained decisions yet");
-            return;
-        }
-        let result = match self.authority() {
-            Ok(epoch) => match self.publish_home_checkpoint(epoch).await {
-                Ok(()) => self.flush_writer().drop_covered_segments(epoch).await,
-                Err(error) => Err(error),
-            },
-            Err(error) => Err(error),
-        };
-        if let Err(error) = result {
-            tracing::warn!(code = %error.code, database = %self.options().database,
-                "Home's log was not trimmed below its root; the next flush round tries again");
-        }
+        roots::trim_home(self).await
     }
 
     async fn publish_home_checkpoint(&mut self, epoch: rtdb_writer::AppendAuthority) -> Result<()> {
-        self.refresh().await?;
-        let Some((_, newest)) = self.state().root_publishes.clone() else { return Ok(()) };
-        let through = logkeeper_contract::Lsn(newest.root_publish.through.0);
-        let digest = newest.root_publish.root;
-        let store = Arc::clone(self.unit_store());
-        let registered = RegisteredRetainedRoot::require(store.as_ref(), self.options().database, through, digest).await?;
-        match registered.image(store.as_ref()).await {
-            Ok(_) => {}
-            Err(error) if error.is(&rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::MissingObject)) => {
-                let depth = self.state().transactions.head().meta.fork_depth();
-                self.flush_read().put_root_object_at(epoch, newest.root_publish, depth, newest.at).await?;
-                registered.image(store.as_ref()).await?;
-            }
-            Err(error) => return Err(error),
-        }
-        CollectionRecords::new(store.as_ref()).write_root_register(
-            self.options().database, self.home_writer_epoch()?, [(through.0, digest)], None,
-        ).await
+        roots::publish_home_checkpoint(self, epoch).await
     }
 
     async fn cut_overtaken_roots(&mut self, root: ShardRoot) -> Result<ShardRoot> {
-        let mut root = root;
-        for _ in 0..rtdb_writer::flush::DROP_ATTEMPTS {
-            self.erasure_work().refresh_ledgers_now().await?;
-            if !self.sharded_or_refuse()?.roots_overtaken() {
-                return Ok(root);
-            }
-            root = self.sharded_or_refuse()?.flush_all().await?;
-        }
-        Err(Anomaly::from_code(rtdb_writer::errors::ROOT_OVERTAKEN,
-            "Erase ledger entries kept landing while the shards' roots were written; the roots are cut again later"))
+        roots::cut_overtaken_roots(self, root).await
     }
 
     async fn shards_rooted(&mut self) {
-        if let Some(mark) = self.sharded().and_then(Sharded::take_unrooted) {
-            self.erasure_work().masked_under(&mark);
-        }
-        if let Err(error) = self.erasure_work().cover_unrooted().await {
-            tracing::error!(code = %error.code, database = %self.options().database,
-                "An erase newer than the versions a root holds could not be run for it");
-        }
-        if let Err(error) = self.shard_punctures().await {
-            tracing::warn!(code = %error.code, database = %self.options().database,
-                "The punctures of the chain's erase jobs were not logged; the next root logs them");
-        }
+        roots::shards_rooted(self).await
     }
 
     async fn shard_punctures(&mut self) -> Result<()> {
-        let ancestors = self.state().transactions.head().meta.ancestors().iter()
-            .map(|ancestor| uuid::Uuid::from_bytes(ancestor.database_id)).collect();
-        let chain = self.chain_of(ancestors).await?;
-        let (store, domain, database) = (Arc::clone(self.unit_store()), self.options().domain.clone(), self.options().database);
-        for issuer in chain {
-            for erase in rtdb_fold_persisted::ledger::erase_ledger::unlogged_punctures(store.as_ref(), &domain, issuer, database).await? {
-                let section = Framed::encode(&Punctured {
-                    issuer: issuer.into(), erase: Version(erase),
-                })?.into_untyped();
-                self.sharded_or_refuse()?.append_home_sections(rtdb_history::Entry::new(vec![section])?).await?;
-                let publication = self.flush_read().publications()?.publication();
-                rtdb_fold_persisted::ledger::erase_ledger::record_logged_puncture(publication.store.as_ref(), &domain, issuer, erase, database).await?;
-                publication.keys.publish().await?;
-            }
-        }
-        Ok(())
+        roots::shard_punctures(self).await
     }
 
     async fn split_scan_wait(

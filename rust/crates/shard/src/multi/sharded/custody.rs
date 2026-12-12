@@ -167,3 +167,120 @@ impl Sharded {
 fn shard_evidence_at_home_version(shard: ShardId, placement_epoch: u64, collected_before: Version) -> rtdb_writer::reclaim::ShardEvidence {
     rtdb_writer::reclaim::ShardEvidence { shard, placement_epoch, collected_before }
 }
+
+pub(super) async fn resolve_sharded_family(core: &mut WriterCore, resolution: &rtdb_tx::request::FamilyResolution) -> Result<Receipt> {
+    let receipt = core.sharded_or_refuse()?.resolve_family(resolution).await?;
+    // SHARD-v2 §5.1 K12: a derived erase's entry is the member's scoped entry, written in version order before it answers.
+    let receipt = if core.sharded().is_some_and(|sharded| sharded.home.placement().scopes_erasure()) {
+        ledger_scoped_erase(core, receipt).await?
+    } else {
+        receipt
+    };
+    core.applied_through(receipt.basis.position()).await?;
+    Ok(receipt)
+}
+
+pub(super) async fn ledger_sharded_erase(core: &mut WriterCore, receipt: Receipt) -> Result<Receipt> {
+    // SHARD-v2 §5.1 K7, K8: a database that scopes its erases writes each erase's entry from its `Xact`, home's owed map,
+    // in version order, and acknowledges once the mark passed it.
+    if core.sharded().is_some_and(|sharded| sharded.home.placement().scopes_erasure()) {
+        return ledger_scoped_erase(core, receipt).await;
+    }
+    core.applied_through(receipt.basis.position()).await?;
+    core.erasure_work().finish_owed_erasure().await?;
+    core.erasure().report_due().await;
+    Ok(receipt)
+}
+
+pub(super) async fn ledger_scoped_erase(core: &mut WriterCore, receipt: Receipt) -> Result<Receipt> {
+    core.publish_scoped_masks(receipt.basis.version()).await?;
+    Ok(receipt)
+}
+
+pub(super) async fn finish_pending_scoped_masks(core: &mut WriterCore) -> Result<()> {
+    let home = Arc::clone(&core.sharded_or_refuse()?.home);
+    let placement = home.placement();
+    if let Some((&through, _)) = placement.unit_scopes().grants().last_key_value() {
+        let through = Version(through);
+        if home.scoped_owed(through).is_none() {
+            return Err(rtdb_unit_store::crypt::lineage::hold_fence::fenced());
+        }
+        publish_scoped_masks(core, through).await?;
+    }
+    Ok(())
+}
+
+pub(super) async fn recover_scoped_hold(core: &mut WriterCore) -> Result<()> {
+    use rtdb_unit_store::crypt::lineage::hold_fence::HoldFence;
+
+    let epoch = core.home_writer_epoch()?;
+    if let Some(fence) = HoldFence::through_writer(core.unit_store(), core.options().database, epoch).await? {
+        finish_pending_scoped_masks(core).await?;
+        core.close_family_hold(&fence).await?;
+    }
+    Ok(())
+}
+
+pub(super) async fn publish_scoped_masks(core: &mut WriterCore, through: Version) -> Result<()> {
+    let home = Arc::clone(&core.sharded_or_refuse()?.home);
+    // K8: every scoped grant at or below the erase is decided first: its `Xact` landed, or its coordinator's installed end
+    // voided it; never a timeout.
+    let owed = home.await_scoped_owed(through).await?;
+    if owed.is_empty() {
+        return Ok(());
+    }
+    // K6: each committed erase discards, at every owner, the staged parts that carry its units, with the closure its copies
+    // folded, before the acknowledgement; a Publish's settlements did so already, and a repeat finds none.
+    let closed: BTreeSet<rtdb_value::unit_digest::UnitDigest> = owed.iter().filter(|erase| erase.end == crate::XactEnd::Commit)
+        .flat_map(|erase| erase.scope.units.iter().map(|unit| unit.digest())).collect();
+    if !closed.is_empty() {
+        let ground = core.staging_ground()?;
+        let buffers = core.buffers();
+        core.sharded_or_refuse()?.discard_closed_staged(&ground, &buffers, &closed).await?;
+    }
+    let placement = home.placement();
+    let meta = core.state().transactions.head().meta.clone();
+    let shards: BTreeMap<ShardId, uuid::Uuid> = placement.own_streams().map(|(shard, stream)| (shard, stream.database())).collect();
+    let database = core.options().database;
+    let mut grants = Vec::with_capacity(owed.len());
+    let mut evidence = Vec::new();
+    for erase in &owed {
+        let Some(durable) = placement.unit_scopes().grants().get(&erase.v.0).cloned() else { continue };
+        // t_e is the erase's granted time, every share's receipt time.
+        let mut time = Timestamp(0);
+        for share in &erase.writes {
+            if share.payload.is_empty() { continue; }
+            let rtdb_tx::transact::TransactionRecord::Tx(tx) = rtdb_tx::log_entry::share_transaction(share.as_ref())?;
+            time = tx.receipt().system_time;
+            let owner = shards.get(&share.shard).copied().unwrap_or(database);
+            evidence.push((erase.v, share.shard, scoped_evidence(&tx, &meta, owner)?));
+        }
+        let publishers = placement.scoped_erase_publishers(erase.v.0, &durable)?;
+        grants.push(rtdb_writer::erasure::scoped::ScopedEraseGrant {
+            publishers, version: erase.v, time, erase_by: rtdb_history::erasure_time::legal_erase_by(time),
+            inflight: core.options().erase_inflight, durable, shards: shards.clone(),
+        });
+    }
+    let mut ledger = core.erasure().recover_scoped_erases(grants).await?;
+    for erase in &owed {
+        match erase.end {
+            crate::XactEnd::Commit => {}
+            crate::XactEnd::Refuse => ledger.observe_outcome(erase.v, rtdb_writer::erasure::scoped::ScopedEraseOutcome::Refuse)?,
+            crate::XactEnd::Void => ledger.observe_outcome(erase.v, rtdb_writer::erasure::scoped::ScopedEraseOutcome::Void)?,
+        }
+    }
+    // The participants' reports: each one's share of the `Xact`, the copy it folds at `v`, names what it erased (K6, K7).
+    for (v, participant, report) in evidence {
+        let scope = owed.iter().find(|erase| erase.v == v).map(|erase| erase.scope.clone())
+            .ok_or_else(|| invalid("A scoped erase's report names no owed erase"))?;
+        ledger.report_commit(v, participant, scope, report)?;
+    }
+    let marked = core.erasure().publish_scoped_erases(&mut ledger).await?;
+    // K8: the acknowledgement waits until the mark passed every committed erase through this one.
+    let last = owed.iter().filter(|erase| erase.end == crate::XactEnd::Commit).map(|erase| erase.v).max();
+    if last.is_some_and(|last| marked.is_none_or(|marked| marked < last)) {
+        return Err(Anomaly::from_code(rtdb_writer::errors::INCOMPLETE, "A scoped erase's entry is not published past its version yet"));
+    }
+    home.scoped_marked(through, last);
+    Ok(())
+}

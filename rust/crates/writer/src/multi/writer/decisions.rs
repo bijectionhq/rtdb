@@ -459,3 +459,158 @@ pub(in crate::multi) async fn resolve_at_next(
     writer.took(stream, grant, &decision)?;
     Ok(decision)
 }
+
+impl WriterCore {
+    /// Applies a transaction inside an operation that already owns this database.
+    #[cfg(any(test, feature = "test-support"))]
+    pub async fn apply_transaction(&mut self, request: &GuardedWrite) -> Result<Receipt> {
+        self.apply_serial_transaction(request, TransactionOrder::Local, None).await.map(|resolved| resolved.receipt)
+    }
+
+    pub(in crate::multi) async fn apply_serial_transaction(
+        &mut self, request: &GuardedWrite, order: TransactionOrder<'_>, basis: Option<SpeculativeGeneration>,
+    ) -> Result<SerialReceipt> {
+        let mut attempts = 0usize;
+        let mut resolved = loop {
+            match Box::pin(self.resolve_serial_transaction(request, order, basis)).await {
+                Ok(resolved) => break resolved,
+                Err(error) if error.code == rtdb_tx::errors::BINDING_REPLAN => return Err(error),
+                Err(error) => {
+                    Box::pin(self.writes().recover_after_failure()).await;
+                    if error.is(&Kind::Conflict(ConflictKind::ReadFenceAdvanced)) && attempts < 3 {
+                        attempts += 1;
+                        continue;
+                    }
+                    return Err(error);
+                }
+            }
+        };
+        if !matches!(order, TransactionOrder::Granted { .. }) {
+            resolved.receipt = self.write_view().project_receipt(resolved.receipt, order.scope()).await?;
+        }
+        Ok(resolved)
+    }
+
+    /// A granted transaction's scope: the grant's writer epoch, and, unless the transaction is a granted erasure
+    /// ([`granted_kind`]), an unsuspended database. A suspension never blocks the right to erasure.
+    pub(in crate::multi) async fn require_granted_scope(&self, request: &GuardedWrite, epoch: u64, erases: bool) -> Result<()> {
+        self.require_scope_admitting(epoch, None, granted_kind(request, erases)).await
+    }
+
+    pub(super) async fn require_transaction_order(&self, request: &GuardedWrite, order: TransactionOrder<'_>) -> Result<()> {
+        if let TransactionOrder::Granted { epoch, expiry, erases } = order {
+            self.require_granted_scope(request, epoch, erases).await?;
+            self.require_grant_unexpired(expiry)?;
+        }
+        if let TransactionOrder::Bound { epoch } = order {
+            self.write_view().require_adapter_epoch(epoch)?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn require_grant_unexpired(&self, expiry: Timestamp) -> Result<()> {
+        if Timestamp(self.options.wall.now().as_micros()) >= expiry {
+            return Err(Anomaly::from_code(crate::errors::WORKLOAD_GRANT,
+                "The workload grant expired before the writer decision"));
+        }
+        Ok(())
+    }
+
+    async fn resolve_serial_transaction(
+        &mut self,
+        request: &GuardedWrite,
+        order: TransactionOrder<'_>, basis: Option<SpeculativeGeneration>,
+    ) -> Result<SerialReceipt> {
+        self.require_speculative_basis(basis)?;
+        if basis.is_some() && request.validates_only() {
+            return Err(Anomaly::from_code(Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid).code(),
+                "A speculative basis requires a write decision"));
+        }
+        let refreshed = if request.validates_only() { self.refresh().await } else { self.refresh_for_write().await };
+        self.require_speculative_basis(basis)?;
+        refreshed?;
+        self.require_transaction_order(request, order).await?;
+        if let Some((fence, request, _capture)) = self.prepare_family_hold(request).await? {
+            let result = Box::pin(self.resolve_admitted_serial_transaction(&request, order, basis)).await;
+            if result.is_ok() {
+                self.close_family_hold(&fence).await.map_err(interrupted)?;
+            }
+            return result;
+        }
+        if !request.validates_only() {
+            self.require_family_hold_admission().await?;
+        }
+        self.resolve_admitted_serial_transaction(request, order, basis).await
+    }
+
+    async fn resolve_admitted_serial_transaction(
+        &mut self,
+        request: &GuardedWrite,
+        order: TransactionOrder<'_>,
+        basis: Option<SpeculativeGeneration>,
+    ) -> Result<SerialReceipt> {
+        let scope = order.scope();
+        let claims = verify_claims_in(
+            self.options.database,
+            self.tokens.as_ref(),
+            request.claims(),
+            scope.map(|scope| scope.labels),
+        )
+        .await;
+        let planned = match self.writes().decide_one(request, scope, order.visibility(), &claims, None, basis).await {
+            Err(error) if error.is(&rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::KeyLost)) => {
+                self.erasure_work().follow_successors().await?;
+                // A key an ancestor's erase or revocation removed while this writer's read of its mark was leased.
+                self.erasure_work().refresh_ledgers_now().await?;
+                self.writes().decide_one(request, scope, order.visibility(), &claims, None, basis).await?
+            }
+            planned => planned?,
+        };
+        if let Err(error) = self.require_transaction_order(request, order).await {
+            return Err(match planned {
+                Planned::Answer(_) => error,
+                Planned::Append(_) => self.writes().begin_write_recovery(AttemptError::BeforeAppend(error)),
+            });
+        }
+        let write = match planned {
+            Planned::Answer(receipt) => {
+                if !receipt.replayed && let Some(ticket) = request.turn().and_then(|turn| turn.attempt.as_ref()) {
+                    if self.reservation_now() >= ticket.lapse() {
+                        return Err(rtdb_tx::transact::reservation_refused(rtdb_typed::reservation::Refusal::Expired));
+                    }
+                    let writer = self.authority()?;
+                    self.writes().append_control(writer, Record::Shard(ShardRecord::Reservation {
+                        sequence: ticket.sequence(), event: ReservationEvent::Ended,
+                    })).await?;
+                }
+                if receipt.erasure.is_some() {
+                    self.erasure_work().finish_owed_erasure().await?;
+                }
+                return Ok(SerialReceipt { receipt, new_position: None });
+            }
+            Planned::Append(write) => write,
+        };
+        let writer_epoch = self.authority()?;
+        let original = write.at;
+        if request.uses_erasure() {
+            self.write_state.writer.as_mut().ok_or_else(no_writer)?.pipeline.next_generation();
+        }
+        let (_, receipts) = self.writes().commit_one(writer_epoch, write).await?;
+        let receipt = receipt_for(receipts, self.state().stream.version(original)?.0, &request.key)?;
+        if request.uses_erasure() {
+            self.discard_stages_closed_at(receipt.basis.position()).await?;
+            self.erasure().write_owed_ledger_entry(receipt.basis.position()).await?;
+            // A cut older than the erase hides its rows only through the ledger, so its reads take the entry before
+            // the erase is acknowledged.
+            self.erasure_work().refresh_ledgers().await?;
+            self.publish_exact_mirror();
+            self.erasure().report_due().await;
+        }
+        Ok(SerialReceipt { new_position: Some(receipt.basis.position()), receipt })
+    }
+}
+
+pub(in crate::multi) struct SerialReceipt {
+    pub(in crate::multi) receipt: Receipt,
+    pub(super) new_position: Option<u64>,
+}
