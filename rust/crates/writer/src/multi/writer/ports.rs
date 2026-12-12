@@ -13,7 +13,10 @@ use rtdb_log::{DatabaseLog, FreshProbe, restorable_floor::RestorableFloor, write
 use rtdb_maintenance::jobs::{JobReply, JobRequest, JobRoot};
 use rtdb_history::history_pin::{CursorPinCommand, CursorPinGrant, HistoryPinState};
 use rtdb_tx::publication::{Part, PartKey, PublicationId};
-use rtdb_typed::submit::{HistoryWindow, SubmitSeal};
+use rtdb_typed::{
+    changes::{KeySelector, WriterChangeCursor, lanes::{Lane, LaneGuard}},
+    submit::{HistoryWindow, SubmitSeal, reaction::ReactionAddress},
+};
 use rtdb_value::coord::TerminalCut;
 use rtdb_store::{fork_upload::staging::WritingForkStaging};
 use crate::due::{Disposition, DueSet, ReportPosition};
@@ -78,6 +81,10 @@ pub(super) enum WriterControl {
     RequireScopeInPool { writer_epoch: u64, pool: Option<String>, reply: Reply<()> },
     HoldFeed { name: String, after: u64, until: Timestamp, reply: Reply<Cut> },
     UpdateCursorPin { name: String, command: CursorPinCommand, reply: Reply<CursorPinGrant> },
+    OpenReactionLane {
+        address: ReactionAddress, principal: rtdb_value::hash::Digest, guard: LaneGuard,
+        reply: Reply<(KeySelector, Lane<WriterChangeCursor>)>,
+    },
     EraseSite(Reply<crate::EraseSite>),
     ReadMasks(Reply<std::sync::Arc<rtdb_fold_core::erasure::LineageErasures>>),
     ObserveHead(Reply<()>),
@@ -354,6 +361,10 @@ impl WriterControl {
             Self::UpdateCursorPin { name, command, reply } => {
                 let result = db.forks().update_cursor_pin(name, command).await;
                 finish(db, status, reply, result);
+            }
+            Self::OpenReactionLane { address, principal, guard, reply } => {
+                let result = db.open_reaction_lane(&address, principal, guard).await;
+                let _ = reply.send(result);
             }
             Self::EraseSite(reply) => {
                 let result = Ok(db.erasure().erase_site());
@@ -860,6 +871,13 @@ impl WriterHandle {
 
     pub async fn update_cursor_pin(&self, name: String, command: CursorPinCommand) -> Result<CursorPinGrant> {
         self.call_control(|reply| WriterControl::UpdateCursorPin { name, command, reply }).await
+    }
+
+    /// Opens a durable keyed lane under the writer's applied predecessor and keeper deadline head.
+    pub async fn open_reaction_lane(
+        &self, address: ReactionAddress, principal: rtdb_value::hash::Digest, guard: LaneGuard,
+    ) -> Result<(KeySelector, Lane<WriterChangeCursor>)> {
+        self.call_control(|reply| WriterControl::OpenReactionLane { address, principal, guard, reply }).await
     }
 
     pub async fn erase_site(&self) -> Result<crate::EraseSite> {

@@ -895,6 +895,14 @@ impl PlacedDatabase {
         }).await
     }
 
+    /// Resolves the exact cursor revision named by a live keyed interest.
+    pub async fn open_reaction_lane(
+        &self, address: rtdb_typed::submit::reaction::ReactionAddress, principal: rtdb_value::hash::Digest,
+        guard: rtdb_typed::changes::lanes::LaneGuard,
+    ) -> Result<(rtdb_typed::changes::KeySelector, rtdb_typed::changes::lanes::Lane<rtdb_typed::changes::WriterChangeCursor>)> {
+        self.serve(self.handle.writes.open_reaction_lane(address, principal, guard)).await
+    }
+
     /// The typed change feed of a table placed across shards (SHARD-v2): every shard's stream read complete through one
     /// version (home's Mark, V5'), with touches read from their original owners or from the current custodians of carried
     /// history, merged by version, and the placement changes of the window beside them.

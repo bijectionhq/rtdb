@@ -16,11 +16,11 @@ use {
     rtdb_typed::{judge::BatchOutcome, submit::{Mutation, RowDeadlineEdit, RowDeadlineEdited}},
     rtdb_tx::{adapter::SubmitFrame, transact::TransactionRecord},
 };
-use rtdb_typed::{changes::{WriterChangeCursor, lanes::LaneCommit}, submit::reaction::{EnrollmentEdit, ReactionAddress, ReactionDecision, ReactionMutation, ReactionRegistry}};
+use rtdb_typed::{changes::{KeySelector, WriterChangeCursor, lanes::{Lane, LaneCommit, LaneGuard}}, submit::reaction::{EnrollmentEdit, ReactionAddress, ReactionDecision, ReactionMutation, ReactionRegistry}};
 use rtdb_value::{coord::Version, error::{Anomaly, ConflictKind, ForbiddenKind, Kind, Result}, hash::Digest, id::Iid, timestamp::Timestamp};
 use uuid::Uuid;
 
-use super::{Append, AttemptError, Authority};
+use super::{Append, AttemptError, Authority, WriterCore};
 use reactions::ReactionInterests;
 
 /// The row-deadline changes a record decides: the rows it removes, whose deadlines all end first
@@ -581,6 +581,31 @@ pub(super) struct OwnerReactions {
     head: rtdb_tx::transact::HeadState,
     registry: ReactionRegistry,
     can_arm: bool,
+}
+
+impl WriterCore {
+    pub(super) async fn open_reaction_lane(
+        &self, address: &ReactionAddress, principal: Digest, guard: LaneGuard,
+    ) -> Result<(KeySelector, Lane<WriterChangeCursor>)> {
+        self.require_reaction_index()?;
+        let authority = self.authority()?;
+        let head = self.head();
+        if !head.meta.shard_placement().is_absent() {
+            return Err(Anomaly::from_code(crate::errors::INCOMPLETE, "Keyed Changes requires certified historical owner coverage"));
+        }
+        let seat = self.segment_log().seat().ok_or_else(rtdb_log::no_writer)?;
+        let log = &seat.log;
+        let observed = log.observe_head().await.map_err(rtdb_log::log_error)?;
+        if observed.writer_epoch != authority.epoch.0 {
+            return Err(rtdb_log::no_writer());
+        }
+        let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&observed.head).await.map_err(rtdb_log::log_error)?
+            else { return Err(rtdb_log::no_writer()); };
+        let objects = self.options().row_deadline_store.as_ref().ok_or_else(timer_unavailable)?;
+        let pool = Pool::new(log.db.pool.as_str());
+        let index = RowDeadlineIndex::new(objects, &self.options().memory, &pool, Db(log.database()));
+        index.open_reaction_lane(roots, address, principal, head.cut().basis.version(), guard).await
+    }
 }
 
 impl Authority {

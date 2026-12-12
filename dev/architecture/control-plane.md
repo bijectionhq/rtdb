@@ -486,6 +486,8 @@ The lineage coordinate uses the canonical typed value with separate table and co
 HotKeySerialHandlerBound is one committing handler per reaction, logical place and key, because one key always lies wholly in one lane.
 The ordered enrollment's key selector and initial range survive canonical request replay and the deadline checkpoint.
 The authenticated deadline read derives the initial lane's cursor from the commit before enrollment and uses enrollment itself as the first revision.
+The never-placed serving attachment opens one guard under the active writer's keeper deadline root, using the authenticated enroller.
+A split or merge makes predecessor guards stale even when a successor retains a predecessor's hash start.
 Lane edits reopen the same binding and pass its selector into the successor receipt seek.
 The embedded ordered predecessor binds distinct declared columns from its active reaction registry and the table declaration at that cut.
 The never-placed hosted writer captures the same protected column set from the committed deadline root and supplies it to the typed predecessor.

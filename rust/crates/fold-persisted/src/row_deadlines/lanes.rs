@@ -4,10 +4,10 @@ use rtdb_history::row_deadline::{REACTION_PURPOSE, Slots};
 use rtdb_log::deadline::RowDeadlineRoots;
 use rtdb_store::register::{decode_envelope, encode_envelope};
 use rtdb_typed::{
-    changes::{KeySelector, WriterChangeCursor, lanes::{Lane, LaneCommit, LanePartition, LanePublication}},
+    changes::{KeySelector, WriterChangeCursor, lanes::{Lane, LaneCommit, LaneGuard, LanePartition, LanePublication}},
     submit::reaction::ReactionAddress,
 };
-use rtdb_value::{cell::KeyHashRange, coord::Version, error::Result, hash::Digest};
+use rtdb_value::{cell::KeyHashRange, coord::Version, error::{Anomaly, ConflictKind, Kind, Result}, hash::Digest};
 use uuid::Uuid;
 
 use super::{DueTarget, RowDeadlineIndex, RowDeadlineTimer, cow_tree, invalid, prefix_keys, strictly_after};
@@ -57,6 +57,17 @@ impl RowDeadlineIndex<'_> {
             LanePartition::new(range, WriterChangeCursor::commit(Version(first)), enrollment.enrolled_at)
         });
         Ok((keyed.key().clone(), partition))
+    }
+
+    /// Open one current lane for its enroller, at the same deadline root as its durable cursor.
+    pub async fn open_reaction_lane(
+        &self, roots: RowDeadlineRoots, address: &ReactionAddress, principal: Digest, at: Version, guard: LaneGuard,
+    ) -> Result<(KeySelector, Lane<WriterChangeCursor>)> {
+        let (key, partition) = self.reaction_lanes(roots, address, principal, at).await?;
+        let lane = partition.lane(guard.start).filter(|lane| lane.guard() == guard).ok_or_else(|| {
+            Anomaly::from_code(Kind::Conflict(ConflictKind::Conflict).code(), "The reaction lane guard is stale")
+        })?;
+        Ok((key, lane.clone()))
     }
 
     /// Stage the guarded cursor replacements and all successor wakes from the same deadline root.
@@ -180,6 +191,9 @@ mod tests {
         assert_eq!(partition.lane(0).unwrap().guard(), initial);
         assert_eq!(partition.lane(0).unwrap().retained_after(), WriterChangeCursor::commit(Version(0)));
         assert!(index.reaction_lanes(roots, &address, [0; 32], at).await.is_err());
+        let (_, opened) = index.open_reaction_lane(roots, &address, owner, at, initial).await.unwrap();
+        assert_eq!(&opened, partition.lane(0).unwrap());
+        assert!(index.open_reaction_lane(roots, &address, [0; 32], at, initial).await.is_err());
         let split = index.stage_reaction_lane(roots, &address, owner,
             LaneCommit::Split { lane: initial, at_hash: 40 }, Version(3), DueTarget::Unsharded,
             |selector, lane| {
@@ -194,6 +208,9 @@ mod tests {
         let (_, partition) = index.reaction_lanes(checkpoint, &address, owner, Version(3)).await.unwrap();
         let left = partition.lane(0).unwrap().guard();
         let right = partition.lane(40).unwrap().guard();
+        assert!(index.open_reaction_lane(split.roots, &address, owner, Version(3), initial).await.is_err());
+        let (_, opened) = index.open_reaction_lane(split.roots, &address, owner, Version(3), right).await.unwrap();
+        assert_eq!(&opened, partition.lane(40).unwrap());
         for start in [0, 40] {
             assert!(matches!(index.slots(checkpoint, address.lane(start).row()).await.unwrap().get(REACTION_PURPOSE), Some(Slot::Armed(_))));
         }
