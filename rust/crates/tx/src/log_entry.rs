@@ -1522,10 +1522,10 @@ mod tests {
 
     #[test]
     fn owner_loss_decision_opens_only_as_untimed_placed_control() {
-        use rtdb_format::log_record::shard::{LossDecision, ShardId};
+        use rtdb_format::log_record::shard::{LossDecision, LossRefutation, ShardId};
 
         let decision = ShardRecord::LossOwnerDecided {
-            batch: uuid::Uuid::from_u128(42), shard: ShardId(1), outcome: LossDecision::Refuted,
+            batch: uuid::Uuid::from_u128(42), shard: ShardId(1), outcome: LossDecision::Refuted(LossRefutation::Quorum),
         };
         let bytes = encode_continuing(&Record::Shard(decision.clone()), &HistoryEntry::default()).unwrap();
         let decode = |stream, placed, time| {

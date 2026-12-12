@@ -2216,6 +2216,7 @@ entity CheckedCutoverFloor {
 -- R87 X.34 and X.34.2 place the durable loss roster and Keeper outcomes on Home Control.
 -- The loss roster names each placed owner's epoch, proposed successor and operator evidence.
 -- An outcome records either Sealed or Refuted for one owner of that batch.
+-- X.34.3 records whether a refutation came from a Keeper quorum or evidence that no longer covers the owner head.
 -- A loss FenceIntent and a loss declaration can reference the roster by its batch identity.
 -- The Control records are untimed and gate no grant.
 -- MOVED (loss-batch-control-wire): the roster and outcomes require placed Home Control.

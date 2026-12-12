@@ -28243,6 +28243,13 @@ class ShellTests(unittest.TestCase):
             occurrences=2,
         )
 
+    def test_r87_loss_outcome_preserves_the_refutation_cause(self):
+        self.check_rejected_replacements(
+            "loss-batch-control-wire", "The loss outcome preserves the stale evidence cause on the wire",
+            "(2, Some(2)) => LossDecision::Refuted(LossRefutation::EvidenceStale)",
+            ("(2, Some(2)) => LossDecision::Refuted(LossRefutation::Quorum)",),
+        )
+
     def test_r87_owner_loss_evidence_admission(self):
         shell = "owner-loss-evidence-admission"
         for law, original, mutants in (

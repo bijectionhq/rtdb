@@ -5,7 +5,7 @@ use rtdb_value::{coord::{Lsn, Version}, error::Result, object::{ObjectName, Obje
 
 use super::{Kind, invalid};
 use crate::log_record::shard::{
-    AdoptedTail, CopyKind, FlushedGiver, LastGrant, LossBatchOwner as BatchOwner, LossDecision, MarkGrant, MarkIssued, PlaceRange, ReservationEvent, ScopedErase, Share, ShardId, ShardRecord,
+    AdoptedTail, CopyKind, FlushedGiver, LastGrant, LossBatchOwner as BatchOwner, LossDecision, LossRefutation, MarkGrant, MarkIssued, PlaceRange, ReservationEvent, ScopedErase, Share, ShardId, ShardRecord,
     XactOutcome,
 };
 
@@ -652,7 +652,12 @@ pub(super) fn encode(record: &ShardRecord) -> Kind {
         }),
         ShardRecord::LossOwnerDecided { batch, shard, outcome } => Kind::LossOwnerDecided(LossOwnerDecided {
             batch: batch.into_bytes().to_vec(), shard: shard.0,
-            outcome: match outcome { LossDecision::Sealed => 1, LossDecision::Refuted => 2 },
+            outcome: match outcome { LossDecision::Sealed => 1, LossDecision::Refuted(_) => 2 },
+            cause: match outcome {
+                LossDecision::Sealed => None,
+                LossDecision::Refuted(LossRefutation::Quorum) => Some(1),
+                LossDecision::Refuted(LossRefutation::EvidenceStale) => Some(2),
+            },
         }),
         ShardRecord::ScanCovered { places } => Kind::ScanCovered(ScanCovered { places: places.iter().map(wire_place_range).collect() }),
         ShardRecord::CutoverChecked { time } => Kind::CutoverChecked(CutoverChecked { time: Some(time.0) }),
@@ -795,16 +800,19 @@ pub(super) struct LossOwnerDecided {
     shard: u32,
     #[prost(uint32, tag = "3")]
     outcome: u32,
+    #[prost(uint32, optional, tag = "4")]
+    cause: Option<u32>,
 }
 
 pub(super) fn loss_owner_decided(record: LossOwnerDecided) -> Result<ShardRecord> {
     if record.shard == ShardId::HOME.0 || record.shard == u32::MAX {
         return Err(invalid("A loss outcome requires an independent owner"));
     }
-    let outcome = match record.outcome {
-        1 => LossDecision::Sealed,
-        2 => LossDecision::Refuted,
-        _ => return Err(invalid("A loss outcome must be sealed or refuted")),
+    let outcome = match (record.outcome, record.cause) {
+        (1, None) => LossDecision::Sealed,
+        (2, None | Some(1)) => LossDecision::Refuted(LossRefutation::Quorum),
+        (2, Some(2)) => LossDecision::Refuted(LossRefutation::EvidenceStale),
+        _ => return Err(invalid("A loss outcome must be sealed or refuted with a known cause")),
     };
     Ok(ShardRecord::LossOwnerDecided { batch: uuid(&record.batch)?, shard: ShardId(record.shard), outcome })
 }

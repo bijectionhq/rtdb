@@ -262,7 +262,14 @@ pub struct LossBatchOwner {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LossDecision {
     Sealed,
-    Refuted,
+    Refuted(LossRefutation),
+}
+
+/// Why Keeper refuted a roster owner's proposed loss.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LossRefutation {
+    Quorum,
+    EvidenceStale,
 }
 
 /// A record kind reserved for a database of more than one stream.

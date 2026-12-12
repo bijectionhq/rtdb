@@ -1,9 +1,19 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/tx/src/log_entry.rs"],
+      "paths": [
+        "rust/crates/tx/src/log_entry.rs"
+      ],
       "require": {
         "The roster and outcomes open only as untimed placed Control": "ShardRecord::LossBatch \\{ \\.\\. \\} \\| ShardRecord::LossOwnerDecided \\{ \\.\\. \\}\\) => \\{\\s*if !matches!\\(header, FrameHeader::Continuing\\(next\\)\\s*if next\\.placed && on_control && next\\.time == ContinuingTime::Untimed && next\\.commitment\\.is_none\\(\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/format/src/log_record/wire/shard.rs"
+      ],
+      "require": {
+        "The loss outcome preserves the stale evidence cause on the wire": "LossDecision::Refuted\\(LossRefutation::EvidenceStale\\) => Some\\(2\\)[\\s\\S]*?\\(2, Some\\(2\\)\\) => LossDecision::Refuted\\(LossRefutation::EvidenceStale\\)"
       }
     }
   ]

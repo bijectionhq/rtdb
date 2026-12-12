@@ -5163,3 +5163,5 @@ Each row names a commit whose `Verify:` trailer cites removed crates or tests; t
 - loss-x32 X.34/X.34.2 Control wire (unrun): `cargo test --locked -p rtdb-format --lib log_record::tests`; `cargo test --locked -p rtdb-tx --lib owner_loss_decision_opens_only_as_untimed_placed_control`; `python3 -B verification/rtdb/shell_gate.py loss-batch-control-wire` and `--selftest`; `dev/lint-vocabulary.sh`; `python3 -B tools/crate-graph/persisted.py --check` with native metadata.
 
 - loss-x32 X.29/X.32 refutation receipt (unrun): `cargo test --locked -p rtdb-shard --lib keeper_quorum_refutes_an_owner_loss_receipt`; `cargo test --locked -p rtdb-shard --lib a_loss_batch_receipt_keeps_the_seal_and_refusal_when_restoration_is_pending`; `python3 -B verification/rtdb/shell_gate.py loss-refutation-receipt loss-batch-per-owner` and `--selftest`; `dev/lint-vocabulary.sh`; `python3 -B tools/crate-graph/persisted.py --check` with native metadata.
+
+- loss-x32 X.34.3 refutation cause encoding (unrun): `cargo test --locked -p rtdb-format --lib log_record::tests`; `cargo test --locked -p rtdb-tx --lib owner_loss_decision_opens_only_as_untimed_placed_control`.

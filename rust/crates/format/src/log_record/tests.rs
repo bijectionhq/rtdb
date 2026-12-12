@@ -200,7 +200,8 @@ fn shard_records() -> Vec<shard::ShardRecord> {
             shard: ShardId(2), epoch: 6, successor: Uuid::from_u128(13), keepers: vec![1, u128::MAX], statement: vec![0, 255],
         }] },
         ShardRecord::LossOwnerDecided { batch: Uuid::from_u128(14), shard: ShardId(2), outcome: shard::LossDecision::Sealed },
-        ShardRecord::LossOwnerDecided { batch: Uuid::from_u128(14), shard: ShardId(3), outcome: shard::LossDecision::Refuted },
+        ShardRecord::LossOwnerDecided { batch: Uuid::from_u128(14), shard: ShardId(3), outcome: shard::LossDecision::Refuted(shard::LossRefutation::Quorum) },
+        ShardRecord::LossOwnerDecided { batch: Uuid::from_u128(14), shard: ShardId(4), outcome: shard::LossDecision::Refuted(shard::LossRefutation::EvidenceStale) },
         ShardRecord::CutoverChecked { time: rtdb_value::timestamp::Timestamp(0) },
         ShardRecord::ScanCovered { places: vec![PlaceRange::of_cells(1, 5)] },
         ShardRecord::Reservation { sequence: 7, event: ReservationEvent::Reserved {
