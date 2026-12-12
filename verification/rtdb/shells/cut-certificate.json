@@ -56,6 +56,24 @@
       "require": {
         "the inventory publishes client state only after the shared verifier and the authenticated coverage agree (R79 CR1)": "certificate::verify\\(proof, self\\.database, version\\.0, &selection, &ReadKind::Coverage, &mut next\\)[\\s\\S]*?verified.owners != owners[\\s\\S]*?CellRange::coalesce\\(cells\\) != owner.cells[\\s\\S]*?\\*state = next;"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/history/src/mark_fold.rs"
+      ],
+      "require": {
+        "the incarnation projects the physical Home position of the restore marker (R79 §6)": "pub fn marker_position\\(self\\) -> Lsn \\{ Lsn\\(self\\.marker_lsn\\) \\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/reads/certificate.rs"
+      ],
+      "require": {
+        "the certificate producer takes an incarnation LSN separately from the cut version (R79 §3.3 and §6)": "pub async fn authenticated_cut\\(\\s*&self, database: Uuid, version: Version, selection: &Selection, kind: &ReadKind, incarnation_lsn: Lsn,\\s*\\) -> Result<Certificate>",
+        "a retained cut takes its incarnation from the folded marker position (R79 §6)": "build\\(logs, database, placement, None, version, &selection, &ReadKind::Coverage, state\\.incarnation\\(\\)\\.marker_position\\(\\)\\)",
+        "the incarnation reaches the verifier unchanged (R79 §6)": "let mut client = ClientState \\{ incarnation_lsn: incarnation_lsn\\.0, \\.\\.ClientState::default\\(\\) \\};"
+      }
     }
   ]
 }

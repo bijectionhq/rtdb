@@ -804,7 +804,7 @@ impl PlacedDatabase {
                             _ => rtdb_history::certificate::ReadKind::Head,
                         };
                         let certificate = reads.authenticated_cut(uuid::Uuid::from_bytes(self.handle.database_id()), version, &selection, &kind,
-                            head.shard_placement().mark_fold_state().incarnation().marker_lsn)
+                            head.shard_placement().mark_fold_state().incarnation().marker_position())
                             .await.map_err(|error| {
                                 tracing::debug!(%error, "The admitted placed cut has no verifying certificate");
                                 required()
@@ -878,7 +878,7 @@ impl PlacedDatabase {
                 self.handle.mark_rounds.mark_for(&reads, version, principal).await?;
                 reads = self.handle.shard_reads_under(&admission).await?.ok_or_else(required)?;
             }
-            let incarnation = reads.placement.mark_fold_state().incarnation().marker_lsn;
+            let incarnation = reads.placement.mark_fold_state().incarnation().marker_position();
             reads.authenticated_cut(uuid::Uuid::from_bytes(self.handle.database_id()), version, selection, kind, incarnation).await
                 .map_err(|error| {
                     tracing::debug!(%error, "The adapter cut has no verifying certificate");

@@ -305,7 +305,7 @@ impl ShardReads {
             let cut = self.pin_cut(&coverage.shards().collect(), version).await?;
             cut.require_held()?;
             let selection = Selection { tables: Vec::new(), windows: vec![CellRange::ALL] };
-            let incarnation = self.placement.mark_fold_state().incarnation().marker_lsn;
+            let incarnation = self.placement.mark_fold_state().incarnation().marker_position();
             Some(self.authenticated_cut(home, version, &selection, &ReadKind::Coverage, incarnation).await?)
         } else {
             None

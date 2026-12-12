@@ -69,7 +69,7 @@ impl Seats {
                     .with_context("cut", cut.0.into())
             })?;
             let selection = rtdb_history::certificate::Selection { tables: Vec::new(), windows: vec![rtdb_value::cell::CellRange::ALL] };
-            let incarnation = reads.placement.mark_fold_state().incarnation().marker_lsn;
+            let incarnation = reads.placement.mark_fold_state().incarnation().marker_position();
             return reads.authenticated_cut(parent.0, cut, &selection, &rtdb_history::certificate::ReadKind::Coverage, incarnation)
                 .await.map(Box::new).map(Some);
         }

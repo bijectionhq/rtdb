@@ -19272,6 +19272,20 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("mark-fold-replay", law, original, mutants)
 
+    def test_certificate_producers_keep_the_incarnation_lsn_separate_from_the_cut_version(self):
+        for law, original, mutant in (
+            ("the incarnation projects the physical Home position of the restore marker (R79 §6)",
+             "Lsn(self.marker_lsn)", "Lsn(self.marker_version)"),
+            ("the certificate producer takes an incarnation LSN separately from the cut version (R79 §3.3 and §6)",
+             "&self, database: Uuid, version: Version, selection: &Selection, kind: &ReadKind, incarnation_lsn: Lsn,",
+             "&self, database: Uuid, version: Version, selection: &Selection, kind: &ReadKind, incarnation_lsn: Version,"),
+            ("a retained cut takes its incarnation from the folded marker position (R79 §6)",
+             "state.incarnation().marker_position()", "Lsn(version.0)"),
+            ("the incarnation reaches the verifier unchanged (R79 §6)",
+             "incarnation_lsn: incarnation_lsn.0,", "incarnation_lsn: version.0,"),
+        ):
+            self.check_rejected_replacements("cut-certificate", law, original, (mutant,))
+
     def test_r79_read_certificate_is_required_and_checked_before_serving(self):
         for law, original, mutants in (
             ("the reply certificate is verified for the requested selection before serving (R79 §3.3, CR1–CR4)",

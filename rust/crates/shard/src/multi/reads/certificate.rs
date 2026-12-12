@@ -11,7 +11,7 @@ use rtdb_history::{
     mark_fold::{FoldLeaf, OwnerRow, PlacementLeaf, TableLeaf, TenancyLeaf, TrailKind, TrailLeaf},
     merkle::{RangeProof, TreeRoot},
 };
-use rtdb_value::{cell::CellRange, coord::Version, error::{Anomaly, Result}};
+use rtdb_value::{cell::CellRange, coord::{Lsn, Version}, error::{Anomaly, Result}};
 use rtdb_writer::errors::INCOMPLETE;
 use uuid::Uuid;
 
@@ -140,7 +140,7 @@ fn owner_opening(
 impl crate::ShardReads {
     /// Certifies an admitted cut with the same verifier the wire reader uses.
     pub async fn authenticated_cut(
-        &self, database: Uuid, version: Version, selection: &Selection, kind: &ReadKind, incarnation_lsn: u64,
+        &self, database: Uuid, version: Version, selection: &Selection, kind: &ReadKind, incarnation_lsn: Lsn,
     ) -> Result<Certificate> {
         let logs = self.certificate_logs.as_deref().ok_or_else(|| required(version))?;
         // A newly durable Mark can already be visible in the home writer's published state.
@@ -148,7 +148,7 @@ impl crate::ShardReads {
         let placement = home.as_ref().map(|head| head.meta.shard_placement())
             .filter(|placement| placement.mark_w() > self.placement.mark_w());
         build(logs, database, placement.unwrap_or(&self.placement), home.as_ref(),
-            version, selection, kind, logkeeper_contract::Lsn(incarnation_lsn)).await
+            version, selection, kind, incarnation_lsn).await
     }
 }
 
@@ -227,7 +227,7 @@ pub async fn authenticate_retained_cut(
     let first = state.placed_from();
     if first == 0 || version.0 < first { return Ok(None); }
     let selection = Selection { tables: Vec::new(), windows: vec![CellRange::ALL] };
-    build(logs, database, placement, None, version, &selection, &ReadKind::Coverage, logkeeper_contract::Lsn(state.incarnation().marker_lsn))
+    build(logs, database, placement, None, version, &selection, &ReadKind::Coverage, state.incarnation().marker_position())
         .await.map(Box::new).map(Some)
 }
 
@@ -271,7 +271,7 @@ impl crate::LogShardDatabases {
                 return Err(certificate::Invalid::Tenancy.anomaly());
             }
         }
-        let incarnation = logkeeper_contract::Lsn(judge.fold.incarnation.marker_lsn);
+        let incarnation = judge.fold.incarnation.marker_position();
         if boundary {
             if next.is_some_and(|leaf| matches!(leaf.kind, TrailKind::Tenancy { .. })) {
                 let kind = ReadKind::TenancyBoundary { after: after.0 };
@@ -429,7 +429,7 @@ fn archive_scope_refuses_straddling_or_stale_owner_hints() {
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn build(
     databases: &dyn CertificateFrames, database: Uuid, placement: &ShardPlacement, home: Option<&HeadState>, version: Version,
-    selection: &Selection, kind: &ReadKind, incarnation_lsn: logkeeper_contract::Lsn,
+    selection: &Selection, kind: &ReadKind, incarnation_lsn: Lsn,
 ) -> Result<Certificate> {
     let missing = || required(version);
     let state = placement.mark_fold_state();

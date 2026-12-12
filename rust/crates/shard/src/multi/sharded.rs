@@ -479,7 +479,7 @@ impl Sharded {
         let selection = rtdb_history::certificate::Selection {
             tables: Vec::new(), windows: vec![rtdb_value::cell::CellRange::ALL],
         };
-        let incarnation = reads.placement.mark_fold_state().incarnation().marker_lsn;
+        let incarnation = reads.placement.mark_fold_state().incarnation().marker_position();
         reads.authenticated_cut(self.database, cut, &selection, &rtdb_history::certificate::ReadKind::Coverage, incarnation)
             .await.map(Box::new).map(Some)
     }

@@ -17,7 +17,7 @@
 //! - `tables`: the placed tables, by oid.
 //! - `undone`: the retained undone version intervals `(cap_version, marker_version]`, by `cap_version`.
 
-use rtdb_value::cell::CellRange;
+use rtdb_value::{cell::CellRange, coord::Lsn};
 
 use crate::frame_header::mark_fold_digest;
 use crate::merkle::{Hash, Peaks, TreeRoot, leaf_hash};
@@ -38,6 +38,9 @@ pub struct Incarnation {
 }
 
 impl Incarnation {
+    /// The physical Home position of the restore marker that began this incarnation.
+    pub fn marker_position(self) -> Lsn { Lsn(self.marker_lsn) }
+
     /// The incarnation a `Restored` marker begins, from the control fields its frame's header commits to
     /// ([`crate::frame_header::RestoredControlFields`], the value Bijection's lineage opens): the marker's home log
     /// position, its cap and its own version. The one map between the two, so the fold and the opened marker never drift.
