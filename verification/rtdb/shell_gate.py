@@ -2977,10 +2977,20 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements("erased-units", law, original, mutants)
 
     def test_fusion_cannot_drop_one_projections_dependencies(self):
+        law = "fusion carries the witnessed dependencies of every component read"
         self.check_rejected_replacements(
-            "derived-read-footprint", "fusion carries the witnessed dependencies of both component reads",
-            ".map(|(text, vector)| text.combine(vector));",
-            (".map(|(text, _)| text);", ".map(|(_, vector)| vector);"),
+            "derived-read-footprint", law,
+            ".map(|(left, right)| left.combine(right))",
+            (".map(|(left, _)| left)", ".map(|(_, right)| right)"),
+        )
+        self.check_rejected_replacements(
+            "derived-read-footprint", law,
+            "footprints.iter().map(|footprint| footprint.derived.clone())",
+            ("footprints.iter().take(2).map(|footprint| footprint.derived.clone())",),
+        )
+        self.check_rejected_replacements(
+            "derived-read-footprint", law, "if self.shares_fuse_selection() {",
+            ("if true {",),
         )
 
     def test_opening_a_derived_read_witness_needs_its_seal_and_read_context(self):
@@ -25675,8 +25685,14 @@ class ShellTests(unittest.TestCase):
             ("vector and fused replay use the signed serving scorers and the original logical cursor",
              "Self::Recorded(cut) => query.vector_replay_rank(def, cut),", "Self::Recorded(cut) => query.vector_rank(def, cut, generation),"),
             ("vector and fused replay use the signed serving scorers and the original logical cursor",
-             "RankBoundary::Recorded(_) => query.fuse_replay_rank(cut, text_page, vector_page, served),",
-             "RankBoundary::Recorded(_) => query.fuse_rank(cut, generation, text_page, vector_page, served),"),
+             "query.fuse_rank(cut, None, answers)",
+             "query.fuse_rank(cut, Some([0; 32]), answers)"),
+            ("vector and fused replay use the signed serving scorers and the original logical cursor",
+             "for component in query.fuse_queries().expect(\"fusion has components\") {",
+             "for component in query.fuse_queries().expect(\"fusion has components\").take(1) {"),
+            ("a fused guard resumes at its original logical cursor",
+             "None => RankedWindow::replay(RankOrder::Fused, cut.basis, after.as_ref(),",
+             "None => RankedWindow::replay(RankOrder::Fused, cut.basis, None,"),
             ("a router model or calibration change can reach a scoped ranked observation without changing rows",
              "router_model_change(view, answer)?", "None"),
             ("a router model or calibration change can reach a scoped ranked observation without changing rows",
@@ -25831,6 +25847,9 @@ class ShellTests(unittest.TestCase):
              "if !possible { return Ok(None); }", "if false { return Ok(None); }"),
             ("only staged additions observed at the cut can expire out of the answer",
              "|| corpus && self.query.predicate.valid.admits(&row.valid)", ""),
+            ("only staged additions observed at the cut can expire out of the answer",
+             "admitted_staged_rows(overlay, self.witness.cut().system_time, access, visibility)",
+             "admitted_staged_rows(&self.query, self.witness.cut().system_time, access, visibility)"),
         ):
             self.check_rejected_replacements("answer-guard", law, original, (replacement,))
 

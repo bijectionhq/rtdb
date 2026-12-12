@@ -157,3 +157,54 @@ impl Query {
         Ok(Answer::Fused { page: RankedPage { rows, resume, footprint }, served, footprints })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rtdb_index::{section::SectionKey, witness::DerivedFootprint};
+    use rtdb_value::{coord::Cut, timestamp::Timestamp};
+
+    #[test]
+    fn fusion_keeps_every_component_footprint_and_only_combines_shared_selections() {
+        let table = TableName::new("app", "docs").unwrap();
+        let predicate = Predicate {
+            table: table.clone(), places: [b"one".to_vec()].into(), families: Default::default(),
+            valid: crate::filter::ValidSelect::All, filter: None,
+        };
+        let components: Vec<_> = (1..=3).map(|number| FuseComponent {
+            predicate: predicate.clone(),
+            rank: FuseRank::Text { index: format!("index{number}"), query: "fox".into() },
+            weight: F64(if number == 3 { 0.0 } else { 1.0 }),
+            window: 4,
+            staged: Staged::default(),
+        }).collect();
+        let mut query = Query {
+            predicate: predicate.clone(),
+            shape: Shape::Fuse { components, project: Projection::All, limit: 4, after: None },
+            staged: Staged::default(), section_after: None,
+        };
+        let sections: Vec<_> = (1..=3).map(|number| SectionKey {
+            table: table.table_ref(), identity: [number; 32], generation: 1,
+        }).collect();
+        let cut = TimedCut { basis: Cut::new([1; 16], 4), system_time: Timestamp(10) };
+        let rank = |query: &Query| {
+            let inputs = query.predicates().zip(&sections).map(|(predicate, section)| {
+                let mut footprint = ReadFootprint::from(predicate);
+                footprint.derived = Some(DerivedFootprint::ranges(section.clone(), Vec::new()));
+                Answer::<(Row, ())>::Ranked(RankedPage { rows: Vec::new(), resume: None, footprint })
+            });
+            query.fuse_rank(cut, Some([1; 32]), inputs).unwrap()
+        };
+        let Answer::Fused { page, footprints, .. } = rank(&query) else { unreachable!() };
+        assert_eq!(page.footprint.derived.unwrap().sections().collect::<Vec<_>>(), sections.iter().collect::<Vec<_>>());
+        assert_eq!(footprints.len(), 3);
+
+        let Shape::Fuse { components, .. } = &mut query.shape else { unreachable!() };
+        components[2].predicate.places = [b"two".to_vec()].into();
+        let Answer::Fused { page, footprints, .. } = rank(&query) else { unreachable!() };
+        assert!(page.footprint.derived.is_none());
+        assert_eq!(footprints[2].places, std::collections::BTreeSet::from([b"two".to_vec()]));
+        assert_eq!(footprints.iter().flat_map(|input| input.derived.as_ref().unwrap().sections()).collect::<Vec<_>>(),
+            sections.iter().collect::<Vec<_>>());
+    }
+}

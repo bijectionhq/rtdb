@@ -770,6 +770,45 @@ mod tests {
     use rtdb_value::coord::Cut;
 
     #[test]
+    fn a_fused_guard_rechecks_only_staged_inputs_live_at_capture() {
+        use crate::{
+            filter::{Column, Compare, Filter, Predicate}, model::{ValidTime, Value},
+            query::{FuseComponent, FuseRank, Projection, Staged},
+        };
+
+        let predicate = Predicate {
+            table: TableName::new("app", "docs").unwrap(), places: [b"one".to_vec()].into(),
+            families: BTreeSet::new(), valid: ValidSelect::All,
+            filter: Some(Filter::Compare { column: Column::Id, op: Compare::Eq, value: Value::Id(b"target".to_vec()) }),
+        };
+        let staged = Staged::new(vec![Row {
+            id: b"only-in-corpus".to_vec(), place: b"one".to_vec(), valid: ValidTime::ALWAYS, expires: Some(40),
+            units: BTreeSet::new(), columns: [("body".into(), Value::Utf8("fox".into()))].into(),
+        }], Vec::new()).unwrap();
+        let component = FuseComponent {
+            predicate: predicate.clone(), rank: FuseRank::Text { index: "words".into(), query: "fox".into() },
+            weight: F64(1.0), window: 4, staged,
+        };
+        let query = Query {
+            predicate,
+            shape: Shape::Fuse { components: vec![component.clone(), component], project: Projection::All, limit: 4, after: None },
+            staged: Staged::default(), section_after: None,
+        };
+        let observation = |system_time| {
+            let cut = TimedCut { basis: Cut::new([1; 16], 4), system_time };
+            RecordedAnswer {
+                witness: WitnessEvidence::new(cut, 1, &ReaderScope::Unrestricted, (&query.predicate).into(),
+                    DerivedFootprint::place_selection(), system_time),
+                query: query.clone(), spans_places: false, digest: [0; 32], erasure: AnswerErasure::default(),
+                aggregate_page: false, signed_vector: false, live_summary: None,
+            }
+        };
+        assert!(!observation(Timestamp(39)).staged_expired_at(Timestamp(39), RowAccess::All, None));
+        assert!(observation(Timestamp(39)).staged_expired_at(Timestamp(40), RowAccess::All, None));
+        assert!(!observation(Timestamp(40)).staged_expired_at(Timestamp(41), RowAccess::All, None));
+    }
+
+    #[test]
     fn pre_cutover_held_image_answers_require_a_new_read() {
         let cut = TimedCut { basis: Cut::new([1; 16], 4), system_time: Timestamp(40) };
         let selective = WitnessSelection {

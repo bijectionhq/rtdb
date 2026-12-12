@@ -108,7 +108,7 @@
         "rust/crates/typed/src/query/fuse.rs"
       ],
       "require": {
-        "fusion carries the witnessed dependencies of both component reads": "(?s)let derived = text_page\\.footprint\\.derived\\.take\\(\\)\\.zip\\(vector_page\\.footprint\\.derived\\.take\\(\\)\\)\\s*\\.map\\(\\|\\(text, vector\\)\\| text\\.combine\\(vector\\)\\);.*?page\\.footprint\\.derived = derived;"
+        "fusion carries the witnessed dependencies of every component read": "(?s)for \\(index, \\(component, answer\\)\\) in components\\.iter\\(\\)\\.zip\\(answers\\)\\.enumerate\\(\\) \\{.*?footprints\\.push\\(page\\.footprint\\);\\s*if component\\.weight\\.0 == 0\\.0 \\{ continue; \\}.*?if self\\.shares_fuse_selection\\(\\) \\{\\s*page\\.footprint\\.derived = footprints\\.iter\\(\\)\\.map\\(\\|footprint\\| footprint\\.derived\\.clone\\(\\)\\)\\s*\\.reduce\\(\\|left, right\\| left\\.zip\\(right\\)\\.map\\(\\|\\(left, right\\)\\| left\\.combine\\(right\\)\\)\\)\\.flatten\\(\\);\\s*\\}.*?Ok\\(Answer::Fused \\{ page: RankedPage \\{ rows, resume, footprint \\}, served, footprints \\}\\)"
       }
     },
     {
