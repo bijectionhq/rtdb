@@ -16,15 +16,6 @@ pub enum HeaderInput<'a> {
     Restored { fields: RestoredControlFields, placed: bool, tenancy: Option<TenancyCommitment> },
 }
 
-impl<'a> HeaderInput<'a> {
-    pub fn filter(&self) -> Option<&'a ForkFilter> {
-        match self {
-            Self::Genesis { filter, .. } => *filter,
-            Self::Continuing { .. } | Self::Restored { .. } => None,
-        }
-    }
-}
-
 /// The control fields of a `Record::Restored` frame opened through `FrameHeader.restore_digest`.
 /// `restore_time_micros` is the shared restore-cap cut time already public in `Heads`, never a wall clock.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -148,14 +139,25 @@ impl RestoredRecordOpening {
         restore_digest(&self.salt, &self.fields)
     }
 
+    /// Checks the opening against an authenticated restore commitment.
+    pub fn verifies_digest(&self, digest: [u8; 32]) -> Result<bool> {
+        Ok(self.fields.valid() && self.digest()? == digest)
+    }
+
     pub fn verifies(&self, header: &FrameHeader) -> Result<bool> {
         if !self.fields.valid() || !matches!(header, FrameHeader::Continuing(next) if next.time == ContinuingTime::Untimed) {
             return Ok(false);
         }
         let coordinates = header.coordinates();
-        Ok(coordinates.stream == FrameStream::Home
-            && coordinates.version(self.fields.marker_position)? == self.fields.marker_version
-            && header.restore_digest() == Some(self.digest()?))
+        if coordinates.stream != FrameStream::Home
+            || coordinates.version(self.fields.marker_position)? != self.fields.marker_version
+        {
+            return Ok(false);
+        }
+        match header.restore_digest() {
+            Some(digest) => self.verifies_digest(digest),
+            None => Ok(false),
+        }
     }
 
     pub fn verify_plaintext(salt: &[u8; 32], plaintext: &[u8], header: &FrameHeader) -> Result<Self> {
@@ -1276,6 +1278,13 @@ mod tests {
         };
         let header = FrameHeader::Continuing(continuing.clone());
         assert!(opening.verifies(&header).unwrap());
+        assert!(opening.verifies_digest(digest).unwrap());
+        assert!(!opening.verifies_digest([0; 32]).unwrap());
+        let invalid = RestoredRecordOpening {
+            fields: RestoredControlFields { cap_position: fields.marker_version, ..fields },
+            salt: salt_r,
+        };
+        assert!(!invalid.verifies_digest(digest).unwrap());
 
         let encoded = opening.encode().unwrap();
         assert_eq!(RestoredRecordOpening::decode(&encoded).unwrap(), opening);

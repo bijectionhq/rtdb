@@ -221,10 +221,18 @@
     },
     {
       "paths": [
+        "rust/crates/log/src/segment_log.rs"
+      ],
+      "require": {
+        "the writer binds the derived fork digest to the signed birth": "let address = coordinates\\.address\\(lsn\\)\\?;\\s+let \\(opening, ciphertext, restore_opening\\) = match header \\{\\s+HeaderInput::Genesis \\{ birth, filter, tenancy \\} => \\{\\s+let filter = match filter \\{\\s+Some\\(filter\\) => \\{\\s+let staged = self\\.fork_birth\\.as_ref\\(\\)\\.and_then\\(\\|\\(_, staged\\)\\| staged\\.as_deref\\(\\)\\)\\s+\\.ok_or_else\\(crate::seal_pack::malformed\\)\\?;\\s+Some\\(\\(filter, staged\\)\\)\\s+\\}\\s+None => None,\\s+\\};\\s+let encode = \\|digest, derived\\| \\{\\s+if birth\\.filter_digest\\(\\) != derived \\{\\s+return Err\\(crate::seal_pack::malformed\\(\\)\\);\\s+\\}\\s+Ok\\(FrameHeader::Genesis \\{ tenancy, birth, coordinates, digest \\}\\)\\s+\\};\\s+protection\\.seal\\(lsn, address, SealHeader::Genesis \\{ filter, encode: &encode \\}, plain\\.bytes\\(\\)\\)\\.await\\?\\s+\\}"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/writer/src/record_protection.rs"
       ],
       "require": {
-        "the writer binds the derived fork digest to the signed birth": "let\\s+digest\\s+=\\s+payload\\.digest\\(\\);\\s+let\\s+\\(header,\\s+restore_opening\\)\\s+=\\s+match\\s+header\\s+\\{\\s+HeaderInput::Genesis\\s+\\{\\s+birth,\\s+filter,\\s+tenancy\\s+\\}\\s+=>\\s+\\{\\s+let\\s+derived\\s+=\\s+filter\\.map\\(\\|filter\\|\\s+payload\\.fork_filter_digest\\(filter\\)\\)\\.transpose\\(\\)\\?\\.map\\(Into::into\\);\\s+if\\s+birth\\.filter_digest\\(\\)\\s+!=\\s+derived\\s+\\{\\s+return\\s+Err\\(rtdb_log::seal_pack::malformed\\(\\)\\);\\s+\\}\\s+\\(FrameHeader::Genesis\\s+\\{\\s+tenancy,\\s+birth,\\s+coordinates,\\s+digest\\s+\\},\\s+None\\)\\s+\\}\\s+HeaderInput::Continuing\\s+\\{\\s+time,\\s+placed,\\s+control,\\s+tenancy\\s+\\}\\s+=>\\s+\\(\\s+FrameHeader::Continuing\\(ContinuingHeader\\s+\\{\\s+tenancy,\\s+time,\\s+coordinates,\\s+digest,\\s+placed,\\s+commitment:\\s+control\\.map\\(rtdb_history::frame_header::HeaderCommitment::Control\\),\\s+\\}\\),\\s+None,\\s+\\),\\s+HeaderInput::Restored\\s+\\{\\s+fields,\\s+placed,\\s+tenancy\\s+\\}\\s+=>\\s+\\{\\s+if\\s+fields\\.marker_position\\s+!=\\s+at\\s+\\|\\|\\s+coordinates\\.stream\\s+!=\\s+rtdb_history::frame_header::FrameStream::Home\\s+\\|\\|\\s+fields\\.marker_version\\s+!=\\s+coordinates\\.version\\(at\\)\\?\\s+\\{\\s+return\\s+Err\\(rtdb_log::seal_pack::malformed\\(\\)\\);\\s+\\}\\s+let\\s+restored\\s+=\\s+payload\\.restored_opening\\(fields\\)\\?;\\s+let\\s+header\\s+=\\s+FrameHeader::Continuing\\(ContinuingHeader\\s+\\{\\s+tenancy,\\s+time:\\s+ContinuingTime::Untimed,\\s+coordinates,\\s+digest,\\s+placed,\\s+commitment:\\s+Some\\(rtdb_history::frame_header::HeaderCommitment::Restore\\(restored\\.digest\\(\\)\\?\\)\\),\\s+\\}\\);\\s+\\(header,\\s+Some\\(restored\\)\\)\\s+\\}\\s+\\};\\s+let\\s+opening\\s+=\\s+FrameOpening\\s+\\{\\s+header,\\s+record_leaf:\\s+payload\\.leaf\\(\\)\\s+\\};\\s+Ok\\(\\(opening,\\s+sealed,\\s+restore_opening\\)\\)"
+        "the record sealer passes the same payload's fork digest to its birth header builder": "let digest = payload\\.digest\\(\\);\\s+let \\(header, restore_opening\\) = match header \\{\\s+SealHeader::Genesis \\{ filter, encode \\} => \\{\\s+let derived = filter\\.map\\(\\|\\(filter, _\\)\\| payload\\.fork_filter_digest\\(filter\\)\\)\\.transpose\\(\\)\\?\\.map\\(Into::into\\);\\s+\\(encode\\(digest, derived\\)\\?, None\\)\\s+\\}"
       }
     },
     {

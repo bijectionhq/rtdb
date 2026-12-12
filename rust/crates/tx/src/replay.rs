@@ -1022,6 +1022,20 @@ impl Committed {
     }
 
     pub async fn apply(&mut self, lsn: Lsn, entry: Entry<Record>, charge: u64) -> Result<Option<Receipt>> {
+        self.apply_with_version(lsn, entry, charge, Self::read_stream).await
+    }
+
+    /// Applies a record at the version already authenticated and ordered by the caller's stream.
+    pub async fn apply_at(
+        &mut self, lsn: Lsn, version: Version, entry: Entry<Record>, charge: u64,
+    ) -> Result<Option<Receipt>> {
+        self.apply_with_version(lsn, entry, charge, |_, _, _| Ok(version)).await
+    }
+
+    async fn apply_with_version(
+        &mut self, lsn: Lsn, entry: Entry<Record>, charge: u64,
+        resolve_version: impl FnOnce(&mut Self, Lsn, &Entry<Record>) -> Result<Version> + Send,
+    ) -> Result<Option<Receipt>> {
         if !replay_order::admits_entry(next(self.head)?.0, lsn.0, self.epoch.0, entry.epoch.0) {
             return Err(invalid("The log records are out of order"));
         }
@@ -1057,7 +1071,7 @@ impl Committed {
         {
             return Err(record.unsupported());
         }
-        let frame_version = self.read_stream(lsn, &entry)?;
+        let frame_version = resolve_version(self, lsn, &entry)?;
         for rtdb_log::FoldedWitness { through, witness } in &entry.witnessed {
             // The lower bound never falls, as the writer that folded it kept it.
             let lo = self.witnessed.as_ref().map_or(witness.lo, |folded| folded.lo.max(witness.lo));
@@ -1464,6 +1478,27 @@ mod schema_admission_tests {
         assert_eq!(state.stream, FrameCoordinates::default());
         assert!(!state.stream_fixed);
         assert!(state.transactions.head().meta.index().admitted().is_empty());
+    }
+
+    #[tokio::test]
+    async fn replay_at_a_supplied_version_still_requires_the_next_log_position() {
+        use super::*;
+
+        let database = Uuid::from_u128(42);
+        let catalogs = crate::follower::tests::test_catalogs();
+        let head = rtdb_fold_persisted::catalog::roots::empty(database, &catalogs);
+        let mut state = Committed::over(head, &catalogs, std::time::Duration::from_secs(60), Lsn(1), None).await.unwrap();
+        let entry = || Entry {
+            record: Record::Beacon, epoch: WriterEpoch(1), coordinates: FrameCoordinates::default(),
+            sections: rtdb_history::Entry::default(), fork: None, witnessed: Vec::new(),
+        };
+
+        let error = state.apply_at(Lsn(2), Version(18), entry(), 0).await.unwrap_err();
+        assert_eq!(error.code, crate::errors::MULTI_REPLAY);
+        assert_eq!(state.head, Lsn(0));
+        assert!(state.apply_at(Lsn(1), Version(17), entry(), 0).await.unwrap().is_none());
+        assert_eq!(state.head, Lsn(1));
+        assert!(!state.stream_fixed);
     }
 
     #[test]

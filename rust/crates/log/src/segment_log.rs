@@ -12,7 +12,10 @@ use logkeeper_contract::{
     BatchSeal, Fresh, Lsn, Record as KeeperRecord, Refusal, SegmentRef, TimeWitness, Unknown, UnknownCause,
     WriteError, WriteResult,
 };
-use rtdb_history::frame_header::FrameHeader;
+use rtdb_history::frame_header::{
+    ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, FrameOpening, HeaderCommitment,
+    HeaderInput, RestoredRecordOpening,
+};
 use rtdb_value::{coord::WriterEpoch, error::{Anomaly, AnomalyCategory, FaultKind, Kind, Result}};
 use uuid::Uuid;
 
@@ -278,6 +281,36 @@ pub struct PreparedFrame {
     pub digest: [u8; 32],
     pub witnessed: Vec<crate::FoldedWitness>,
     pub restore_opening: Option<rtdb_history::frame_header::RestoredRecordOpening>,
+}
+
+/// Framed plaintext and the witnesses that the accepted record must retain.
+pub struct PreparedPlain {
+    bytes: Vec<u8>,
+    witnessed: Vec<crate::FoldedWitness>,
+}
+
+impl PreparedPlain {
+    fn new(epoch: WriterEpoch, record: &[u8], witnessed: Vec<crate::FoldedWitness>) -> Result<Self> {
+        let record = pack_record(record)?;
+        let bytes = encode_entry(epoch.0, &witnessed, &record);
+        Ok(Self { bytes, witnessed })
+    }
+
+    pub fn bytes(&self) -> &[u8] {
+        &self.bytes
+    }
+
+    /// Builds both representations from one opening and charges replay for the stored size.
+    pub fn finish_frame(
+        self, opening: FrameOpening, ciphertext: Bytes, restore_opening: Option<RestoredRecordOpening>, masking: bool,
+    ) -> Result<PreparedFrame> {
+        let commit = opening.commitment()?;
+        let digest = opening.header.digest();
+        let sealed = commitment::StoredFrame { opening: opening.clone(), ciphertext: &ciphertext }.encode()?;
+        let accepted = commitment::StoredFrame { opening, ciphertext: &self.bytes }.encode_opened(sealed.len())?;
+        let record = if masking { KeeperRecord::masking(sealed, commit) } else { KeeperRecord::plain(sealed, commit) };
+        Ok(PreparedFrame { record, accepted, digest, witnessed: self.witnessed, restore_opening })
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -588,7 +621,6 @@ impl SegmentLog {
         &self, at: Lsn, coordinates: rtdb_history::frame_header::FrameCoordinates, epoch: WriterEpoch,
         record: &[u8], tenancy: Option<rtdb_history::frame_header::TenancyCommitment>, sample: IdleTimeSample,
     ) -> Result<PreparedFrame> {
-        use rtdb_history::frame_header::{ContinuingTime, HeaderInput};
         let seat = self.seated_on().map_err(segment_log_error)?;
         if sample.database != self.database || self.placed() {
             return Err(crate::no_writer());
@@ -598,7 +630,8 @@ impl SegmentLog {
         let lo = witnessed.iter().map(|folded| folded.witness.lo).max().expect("the Beacon carries its sample");
         let header = HeaderInput::Continuing { time: ContinuingTime::Idle(rtdb_value::timestamp::Timestamp(lo)), placed: false,
             control: None, tenancy };
-        self.frame_with_witnesses(at, coordinates, epoch, record, witnessed, false, header).await
+        let plain = PreparedPlain::new(epoch, record, witnessed)?;
+        self.seal_plain(at, coordinates, plain, false, header).await
     }
 
     /// The log record carrying `record`, a writer's encoded record, under `epoch` at `lsn`, with the witnesses it folds.
@@ -607,31 +640,62 @@ impl SegmentLog {
     /// witness replay will; one that does not `fold_witness` carries none.
     /// `masking` is the writer's classification of the record (CONTRACT §5a), which the log marks on the entry.
     pub async fn frame(
-        &self, lsn: Lsn, coordinates: rtdb_history::frame_header::FrameCoordinates, epoch: WriterEpoch, record: &[u8], fold_witness: bool,
-        masking: bool, header: rtdb_history::frame_header::HeaderInput<'_>,
+        &self, lsn: Lsn, coordinates: FrameCoordinates, epoch: WriterEpoch, record: &[u8], fold_witness: bool,
+        masking: bool, header: HeaderInput<'_>,
     ) -> Result<PreparedFrame> {
+        let plain = self.prepare_plain(lsn, epoch, record, fold_witness)?;
+        self.seal_plain(lsn, coordinates, plain, masking, header).await
+    }
+
+    /// Frames the record and folds the seat's outstanding witnesses when requested by the appender.
+    pub fn prepare_plain(&self, lsn: Lsn, epoch: WriterEpoch, record: &[u8], fold_witness: bool) -> Result<PreparedPlain> {
         let witnessed = match &self.seat {
             Some(seat) if fold_witness => seat.witnessed.unfolded(lsn),
             _ => Vec::new(),
         };
-        self.frame_with_witnesses(lsn, coordinates, epoch, record, witnessed, masking, header).await
+        PreparedPlain::new(epoch, record, witnessed)
     }
 
-    async fn frame_with_witnesses(
-        &self, lsn: Lsn, coordinates: rtdb_history::frame_header::FrameCoordinates, epoch: WriterEpoch, record: &[u8],
-        witnessed: Vec<crate::FoldedWitness>, masking: bool, header: rtdb_history::frame_header::HeaderInput<'_>,
+    async fn seal_plain(
+        &self, lsn: Lsn, coordinates: FrameCoordinates, plain: PreparedPlain, masking: bool, header: HeaderInput<'_>,
     ) -> Result<PreparedFrame> {
-        let record = pack_record(record)?;
-        let plain = encode_entry(epoch.0, &witnessed, &record);
+        use commitment::SealHeader;
+
         let protection = self.protection.as_ref().ok_or_else(crate::no_writer)?;
-        let staged = header.filter().and(self.fork_birth.as_ref()).and_then(|(_, staged)| staged.as_deref());
-        let (opening, ciphertext, restore_opening) = protection.seal(lsn, coordinates, header, staged, &plain).await?;
-        let commit = opening.commitment()?;
-        let digest = opening.header.digest();
-        let sealed = commitment::StoredFrame { opening: opening.clone(), ciphertext: &ciphertext }.encode()?;
-        let accepted = commitment::StoredFrame { opening, ciphertext: &plain }.encode_opened(sealed.len())?;
-        let record = if masking { KeeperRecord::masking(sealed, commit) } else { KeeperRecord::plain(sealed, commit) };
-        Ok(PreparedFrame { record, accepted, digest, witnessed, restore_opening })
+        let address = coordinates.address(lsn)?;
+        let (opening, ciphertext, restore_opening) = match header {
+            HeaderInput::Genesis { birth, filter, tenancy } => {
+                let filter = match filter {
+                    Some(filter) => {
+                        let staged = self.fork_birth.as_ref().and_then(|(_, staged)| staged.as_deref())
+                            .ok_or_else(crate::seal_pack::malformed)?;
+                        Some((filter, staged))
+                    }
+                    None => None,
+                };
+                let encode = |digest, derived| {
+                    if birth.filter_digest() != derived {
+                        return Err(crate::seal_pack::malformed());
+                    }
+                    Ok(FrameHeader::Genesis { tenancy, birth, coordinates, digest })
+                };
+                protection.seal(lsn, address, SealHeader::Genesis { filter, encode: &encode }, plain.bytes()).await?
+            }
+            HeaderInput::Continuing { time, placed, control, tenancy } => {
+                let encode = |digest| Ok(FrameHeader::Continuing(ContinuingHeader {
+                    tenancy, time, coordinates, digest, placed, commitment: control.map(HeaderCommitment::Control),
+                }));
+                protection.seal(lsn, address, SealHeader::Continuing(&encode), plain.bytes()).await?
+            }
+            HeaderInput::Restored { fields, placed, tenancy } => {
+                let encode = |digest, restore| Ok(FrameHeader::Continuing(ContinuingHeader {
+                    tenancy, time: ContinuingTime::Untimed, coordinates, digest, placed,
+                    commitment: Some(HeaderCommitment::Restore(restore)),
+                }));
+                protection.seal(lsn, address, SealHeader::Restored { fields, encode: &encode }, plain.bytes()).await?
+            }
+        };
+        plain.finish_frame(opening, ciphertext, restore_opening, masking)
     }
 
     pub async fn open_restore_opening(

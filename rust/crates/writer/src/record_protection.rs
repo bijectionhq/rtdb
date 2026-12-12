@@ -7,8 +7,8 @@ use rtdb_value::schema::Schema;
 use rtdb_tx::log_entry::OpenedBody;
 use rtdb_unit_store::crypt::lineage_secrets;
 use rtdb_unit_store::record_payload::{RecordKeys, RecordPayload};
-use rtdb_log::segment_log::commitment::RecordProtection;
-use {rtdb_value::error::{Anomaly, AnomalyCategory, Result}, rtdb_history::frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, FrameOpening, HeaderInput, RestoredRecordOpening}};
+use rtdb_log::segment_log::commitment::{RecordProtection, SealHeader};
+use {rtdb_value::error::{Anomaly, AnomalyCategory, Result}, rtdb_history::frame_header::{FrameAddress, FrameOpening, RestoredRecordOpening}};
 
 /// Passive: the log record keys of every database of a storage domain, each under the fork family its founder was
 /// born into, read from the domain's unconfined objects.
@@ -111,48 +111,35 @@ impl LogRecordProtection {
 #[async_trait::async_trait]
 impl RecordProtection for LogRecordProtection {
     async fn seal(
-        &self, at: Lsn, coordinates: FrameCoordinates, header: HeaderInput<'_>, staged_filter: Option<&[u8]>, plain: &[u8],
+        &self, at: Lsn, address: FrameAddress, header: SealHeader<'_>, plain: &[u8],
     ) -> Result<(FrameOpening, Bytes, Option<RestoredRecordOpening>)> {
-        let address = coordinates.address(at)?;
-        let (payload, sealed) = match (header.filter(), staged_filter) {
-            (Some(filter), Some(staged)) => self.keys.seal_fork_birth(address, filter, staged, plain).await?,
-            (None, None) => {
+        let (payload, sealed) = match &header {
+            SealHeader::Genesis { filter: Some((filter, staged)), .. } =>
+                self.keys.seal_fork_birth(address, filter, staged, plain).await?,
+            SealHeader::Genesis { filter: None, .. } | SealHeader::Continuing(_) | SealHeader::Restored { .. } => {
                 let payload = RecordPayload::new(plain)?;
                 let sealed = self.keys.seal(address, &payload).await?;
                 (payload, sealed)
             }
-            _ => return Err(rtdb_log::seal_pack::malformed()),
         };
         let digest = payload.digest();
         let (header, restore_opening) = match header {
-            HeaderInput::Genesis { birth, filter, tenancy } => {
-                let derived = filter.map(|filter| payload.fork_filter_digest(filter)).transpose()?.map(Into::into);
-                if birth.filter_digest() != derived {
-                    return Err(rtdb_log::seal_pack::malformed());
-                }
-                (FrameHeader::Genesis { tenancy, birth, coordinates, digest }, None)
+            SealHeader::Genesis { filter, encode } => {
+                let derived = filter.map(|(filter, _)| payload.fork_filter_digest(filter)).transpose()?.map(Into::into);
+                (encode(digest, derived)?, None)
             }
-            HeaderInput::Continuing { time, placed, control, tenancy } => (
-                FrameHeader::Continuing(ContinuingHeader {
-                    tenancy,
-                    time, coordinates, digest, placed, commitment: control.map(rtdb_history::frame_header::HeaderCommitment::Control),
-                }),
-                None,
-            ),
-            HeaderInput::Restored { fields, placed, tenancy } => {
-                if fields.marker_position != at || coordinates.stream != rtdb_history::frame_header::FrameStream::Home
-                    || fields.marker_version != coordinates.version(at)?
-                {
+            SealHeader::Continuing(encode) => (encode(digest)?, None),
+            SealHeader::Restored { fields, encode } => {
+                if fields.marker_position != at || address.stream != 0 || fields.marker_version != address.version {
                     return Err(rtdb_log::seal_pack::malformed());
                 }
                 let restored = payload.restored_opening(fields)?;
-                let header = FrameHeader::Continuing(ContinuingHeader {
-                    tenancy,
-                    time: ContinuingTime::Untimed, coordinates, digest, placed, commitment: Some(rtdb_history::frame_header::HeaderCommitment::Restore(restored.digest()?)),
-                });
-                (header, Some(restored))
+                (encode(digest, restored.digest()?)?, Some(restored))
             }
         };
+        if header.digest() != digest {
+            return Err(rtdb_log::seal_pack::malformed());
+        }
         let opening = FrameOpening { header, record_leaf: payload.leaf() };
         Ok((opening, sealed, restore_opening))
     }
@@ -200,12 +187,28 @@ impl RecordProtection for LogRecordProtection {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rtdb_log::segment_log::{SegmentLog, commitment::StoredFrame};
     use rtdb_keys::names::LineageId;
     use rtdb_format::log_record::Record;
-    use rtdb_history::frame_header::RestoredControlFields;
-    use rtdb_value::coord::{Lsn as PosLsn, Version};
+    use rtdb_history::frame_header::{FrameCoordinates, HeaderInput, RestoredControlFields};
+    use rtdb_value::coord::{Lsn as PosLsn, Version, WriterEpoch};
     use std::sync::Arc;
     use uuid::Uuid;
+
+    async fn restore_frame(
+        log: &SegmentLog, at: Lsn, fields: RestoredControlFields, record: &[u8],
+    ) -> (FrameOpening, Bytes, Option<RestoredRecordOpening>) {
+        let frame = log.frame(
+            at, FrameCoordinates::default(), WriterEpoch(1), record, false, false,
+            HeaderInput::Restored { fields, placed: false, tenancy: None },
+        ).await.unwrap();
+        let stored = StoredFrame::decode(&frame.record.bytes).unwrap();
+        assert_eq!(frame.record.plain_commit, stored.opening.commitment().unwrap());
+        assert_eq!(frame.digest, stored.opening.header.digest());
+        assert_eq!(rtdb_log::segment_log::opened_charge(&frame.accepted).unwrap(),
+            rtdb_log::segment_log::retained_charge(frame.record.bytes.len()));
+        (stored.opening, Bytes::copy_from_slice(stored.ciphertext), frame.restore_opening)
+    }
 
     #[tokio::test]
     async fn restore_digest_mismatch_is_a_writer_fault_and_restored_frames_are_never_punctured() {
@@ -216,10 +219,11 @@ mod tests {
         let lineages = Arc::new(rtdb_keys::keyrings::LineageSecrets::new(Arc::new(home), kms));
         let keyrings = Arc::new(rtdb_unit_store::keyrings::UnitKeyrings::new(lineages));
         let db = Uuid::from_u128(1);
-        let protection = LogRecordProtection {
+        let protection = Arc::new(LogRecordProtection {
             keys: RecordKeys::new(keyrings, LineageId([2; 16]), db),
             incidents: Arc::new(rtdb_observe::recording::IncidentRecorder::default()),
-        };
+        });
+        let log = SegmentLog::new(db).with_record_protection(protection.clone());
         let sections = rtdb_history::Entry::new(vec![
             rtdb_value::schema::Framed::encode(&rtdb_history::lineage::Restored {
                 cap: 200,
@@ -232,14 +236,8 @@ mod tests {
             }).unwrap().into_untyped(),
         ]).unwrap();
         let encoded_record = sections.encode().unwrap();
-        let mut plain = Vec::with_capacity(9 + encoded_record.len());
-        plain.extend_from_slice(&1_u64.to_be_bytes());
-        plain.push(0);
-        plain.extend_from_slice(&encoded_record);
         let fields = rtdb_tx::log_entry::restored_control_fields(Lsn(5), FrameCoordinates::default(), &sections).unwrap().unwrap();
-        let (opening, sealed, restored_opening) = protection.seal(
-            Lsn(5), FrameCoordinates::default(), HeaderInput::Restored { fields: fields, placed: false, tenancy: None }, None, &plain,
-        ).await.unwrap();
+        let (opening, sealed, restored_opening) = restore_frame(&log, Lsn(5), fields, &encoded_record).await;
         let restored_opening = restored_opening.expect("restored opening");
         let commit = opening.commitment().unwrap();
         assert_eq!(
@@ -256,9 +254,7 @@ mod tests {
 
         // A mismatched header.restore_digest (re-committed with wrong fields) faults the writer on open.
         let wrong_fields = RestoredControlFields { cap_position: rtdb_value::coord::Version(1), ..fields };
-        let (wrong_opening, wrong_sealed, _) = protection.seal(
-            Lsn(5), FrameCoordinates::default(), HeaderInput::Restored { fields: wrong_fields, placed: false, tenancy: None }, None, &plain,
-        ).await.unwrap();
+        let (wrong_opening, wrong_sealed, _) = restore_frame(&log, Lsn(5), wrong_fields, &encoded_record).await;
         let wrong_commit = wrong_opening.commitment().unwrap();
         assert!(matches!(
             protection.open_payload(Lsn(5), &wrong_opening, &wrong_commit, &wrong_sealed).await,
@@ -273,8 +269,6 @@ mod tests {
             PoolId, Predecessor, Record as KeeperRecord, SegmentGenesis, SegmentRef, Signer, Zone,
             chain_base, plain_root,
         };
-        use rtdb_log::segment_log::{SegmentLog, commitment::StoredFrame};
-
         let primary: Arc<dyn logkeeper_proto::Bucket> = Arc::new(keyhome::MemoryKeyBucket::new("primary"));
         let secondary: Arc<dyn logkeeper_proto::Bucket> = Arc::new(keyhome::MemoryKeyBucket::new("secondary"));
         let home = rtdb_keys::keyrings::PublicationKeyHome::open("test", primary, secondary).await.unwrap();
@@ -287,12 +281,9 @@ mod tests {
             keys: RecordKeys::new(keyrings, LineageId([2; 16]), db),
             incidents: incidents.clone(),
         });
+        let log = SegmentLog::new(db).with_record_protection(protection.clone());
 
         let encoded_record = Record::Beacon.encode().unwrap();
-        let mut plain = Vec::with_capacity(9 + encoded_record.len());
-        plain.extend_from_slice(&1_u64.to_be_bytes());
-        plain.push(0);
-        plain.extend_from_slice(&encoded_record);
 
         let claimed = RestoredControlFields {
             marker_position: Lsn(1),
@@ -302,9 +293,7 @@ mod tests {
             previous_marker: None,
             restore_time_micros: None,
         };
-        let (opening, sealed, _) = protection.seal(
-            Lsn(1), FrameCoordinates::default(), HeaderInput::Restored { fields: claimed, placed: false, tenancy: None }, None, &plain,
-        ).await.unwrap();
+        let (opening, sealed, _) = restore_frame(&log, Lsn(1), claimed, &encoded_record).await;
         assert!(opening.header.restore_digest().is_some());
         let commit = opening.commitment().unwrap();
         assert!(matches!(
@@ -344,8 +333,6 @@ mod tests {
         let segment = SegmentRef::new(genesis);
         let stored = StoredFrame { opening: opening.clone(), ciphertext: &sealed }.encode().unwrap();
         let keeper_record = KeeperRecord::plain(stored, commit);
-        let log = SegmentLog::new(db).with_record_protection(Arc::clone(&protection) as Arc<dyn RecordProtection>);
-
         let err = log.puncture_frame(Lsn(1), &keeper_record, &segment, &batch).await.unwrap_err();
         assert_eq!(err.code, rtdb_log::errors::WRITER_EQUIVOCATED);
         let recorded = incidents.take();
@@ -364,9 +351,7 @@ mod tests {
             previous_marker: None,
             restore_time_micros: None,
         };
-        let (direct_opening, direct_sealed, _) = protection.seal(
-            Lsn(2), FrameCoordinates::default(), HeaderInput::Restored { fields: direct_claimed, placed: false, tenancy: None }, None, &plain,
-        ).await.unwrap();
+        let (direct_opening, direct_sealed, _) = restore_frame(&log, Lsn(2), direct_claimed, &encoded_record).await;
         let direct_commit = direct_opening.commitment().unwrap();
         protection.puncture(Lsn(2), &direct_opening, &direct_sealed).await.unwrap();
         let direct_address = direct_opening.header.address(Lsn(2)).unwrap();

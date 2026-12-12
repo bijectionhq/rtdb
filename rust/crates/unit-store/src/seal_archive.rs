@@ -4,6 +4,7 @@ use crate::unit_store::UnitStore;
 use std::{collections::BTreeSet, ops::Range};
 
 use bytes::Bytes;
+use rtdb_history::frame_header::FrameCoordinates;
 use crate::keyrings::{PublicationKeys, UnitKeyrings};
 use rtdb_blob::{CreateOutcome, ReplaceOutcome, Tag};
 use rtdb_store::ObjectRead;
@@ -259,11 +260,30 @@ impl<'a> Archive<'a> {
         self.cut_in(pack.range, &self.key(pack.range)?, at).await
     }
 
+    /// Archive packs starting at or below `through`, in ascending log order.
+    pub async fn packs_through(&self, through: Lsn) -> Result<Vec<SegmentRange>> {
+        let (manifest, _) = self.manifest().await?;
+        Ok(manifest.packs.into_iter().map(|pack| pack.range).take_while(|range| range.first <= through).collect())
+    }
+
+    /// Opens an aligned version by physical position, given the authenticated stream alignment.
+    pub async fn version_frame(
+        &self, stream: FrameCoordinates, version: Version, through: Lsn,
+    ) -> Result<Option<SealedFrame>> {
+        let stream = stream.require_aligned()?;
+        let Some(at) = stream.lsn(version).filter(|at| *at > Lsn(0) && *at <= through) else {
+            return Ok(None);
+        };
+        let Some(frame) = self.cut(at).await? else { return Ok(None); };
+        if frame.version()? != version || frame.frame.opening.header.coordinates().require_aligned()? != stream {
+            return Err(seal_pack::malformed());
+        }
+        Ok(Some(frame))
+    }
+
     /// Looks up a logical home version within the physical bound of the observed head.
     pub async fn home_frame(&self, version: Version, through: Lsn) -> Result<Option<SealedFrame>> {
-        let (manifest, _) = self.manifest().await?;
-        for pack in manifest.packs.into_iter().rev().filter(|pack| pack.range.first <= through) {
-            let range = pack.range;
+        for range in self.packs_through(through).await?.into_iter().rev() {
             let key = self.key(range)?;
             if let Some(frame) = find_home_frame(self.database.into(), version, range.first, range.last.min(through), |at| {
                 self.cut_in(range, &key, at)
@@ -386,6 +406,61 @@ mod tests {
         assert!(!archive.contains(first.range).await.unwrap());
         assert!(archive.contains(second.range).await.unwrap());
         assert!(archive.contains(third.range).await.unwrap());
+        assert_eq!(archive.packs_through(Lsn(8)).await.unwrap(), vec![second.range]);
+        assert_eq!(archive.packs_through(Lsn(13)).await.unwrap(), vec![second.range, third.range]);
+    }
+
+    #[tokio::test]
+    async fn an_aligned_archive_cut_opens_the_signed_frame_at_its_physical_position() {
+        use logkeeper_contract::{
+            BatchSeal, CellId, DbId, DbRef, DomainId, FeedKey, KeeperId, LOG_FORMAT, Member, NodeId, PoolId,
+            Predecessor, SegmentGenesis, Signer, Zone, plain_root,
+        };
+        use rtdb_history::frame_header::{ContinuingHeader, ContinuingTime, FrameHeader, FrameOpening};
+
+        let store = crate::memory::units();
+        let archive = Archive::new(&store, "domain", Uuid::from_u128(7));
+        let signer = Signer::generate().unwrap();
+        let genesis = SegmentGenesis {
+            domain: DomainId::new("domain").unwrap(),
+            format: LOG_FORMAT,
+            feed_key: FeedKey::for_database(DbId(7)),
+            db: DbRef { cell: CellId::new("cell").unwrap(), pool: PoolId::new("pool").unwrap(), db: DbId(7) },
+            writer: [1; 32],
+            writer_node: NodeId(1),
+            segment_key: signer.public_key(),
+            base: Lsn(1),
+            predecessor: Predecessor::Empty,
+            members: (1..=3).map(|id| Member {
+                keeper: KeeperId(id), zone: Zone::new(format!("zone-{id}")).unwrap(),
+            }).collect(),
+            masking_base: Lsn(0),
+            nonce: 1,
+        };
+        let stream = FrameCoordinates::aligned(4);
+        let opening = FrameOpening {
+            header: FrameHeader::Continuing(ContinuingHeader {
+                coordinates: stream, time: ContinuingTime::Untimed, digest: [3; 32],
+                placed: false, tenancy: None, commitment: None,
+            }),
+            record_leaf: [4; 32],
+        };
+        let at = Lsn(2);
+        let root = plain_root(at, [opening.commitment().unwrap()].into_iter()).unwrap();
+        let seal = BatchSeal::sign_batch(&signer, genesis.id(), at, Lsn(1), [5; 32], [6; 32], root, at);
+        let packed = seal_pack::encode(&genesis, &[seal], std::slice::from_ref(&opening)).unwrap();
+        let range = SegmentRange { first: at, last: at, segment: genesis.id().0 };
+        let pack = archive.keep(&store, range, packed).await.unwrap();
+        archive.publish(pack).await.unwrap();
+
+        let frame = archive.version_frame(stream, Version(6), at).await.unwrap().unwrap();
+        assert_eq!(frame.position().unwrap(), at);
+        assert_eq!(frame.witness.seal, Some(seal));
+        assert_eq!(frame.frame.opening, opening);
+        assert!(archive.version_frame(stream, Version(6), Lsn(1)).await.unwrap().is_none());
+        assert!(archive.version_frame(stream, Version(4), at).await.unwrap().is_none());
+        let error = archive.version_frame(FrameCoordinates::aligned(3), Version(5), at).await.unwrap_err();
+        assert_eq!(error.code, rtdb_log::errors::CUT_EVIDENCE);
     }
 
     #[test]

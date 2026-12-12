@@ -28,7 +28,7 @@
     {
       "paths": ["rust/crates/tx/src/replay.rs"],
       "require": {
-        "X.11 records Home's Held at its sealed version without folding a transaction": "if let Record::Shard\\(ShardRecord::Held \\{ v, \\.\\. \\}\\) = &entry\\.record\\s*&& \\(!self\\.home_prepared\\(\\) \\|\\| entry\\.coordinates\\.version\\(lsn\\)\\?\\.0 >= \\*v\\)[\\s\\S]*let frame_version = self\\.read_stream\\(lsn, &entry\\)\\?;[\\s\\S]*Record::Shard\\(ShardRecord::Held \\{ \\.\\. \\}\\) => \\{\\}[\\s\\S]*self\\.advance\\(lsn, entry\\.epoch, entry\\.record, entry\\.sections, charge\\)"
+        "X.11 records Home's Held at its sealed version without folding a transaction": "if let Record::Shard\\(ShardRecord::Held \\{ v, \\.\\. \\}\\) = &entry\\.record\\s*&& \\(!self\\.home_prepared\\(\\) \\|\\| entry\\.coordinates\\.version\\(lsn\\)\\?\\.0 >= \\*v\\)[\\s\\S]*let frame_version = resolve_version\\(self, lsn, &entry\\)\\?;[\\s\\S]*Record::Shard\\(ShardRecord::Held \\{ \\.\\. \\}\\) => \\{\\}[\\s\\S]*self\\.advance\\(lsn, entry\\.epoch, entry\\.record, entry\\.sections, charge\\)"
       }
     },
     {

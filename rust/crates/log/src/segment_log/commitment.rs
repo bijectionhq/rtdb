@@ -2,17 +2,40 @@
 
 use bytes::Bytes;
 use logkeeper_contract::{BatchSeal, Lsn, PlainBatch, Record, SegmentRef};
-use rtdb_history::frame_header::{CONTINUING_FRAME_OVERHEAD_MAX, FRAME_OVERHEAD_MAX};
-use {rtdb_value::error::{Anomaly, Result}, rtdb_history::frame_header::{ContinuingTime, FrameCoordinates, FrameHeader, FrameOpening, HeaderInput, RestoredRecordOpening}, crate::sealed_frame::FrameProof};
+use rtdb_history::{
+    fork_filter::ForkFilter,
+    frame_header::{
+        CONTINUING_FRAME_OVERHEAD_MAX, FRAME_OVERHEAD_MAX, FrameAddress, RestoredControlFields,
+    },
+    lineage::FilterDigest,
+};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_history::frame_header::{ContinuingTime, FrameCoordinates, FrameHeader, FrameOpening, RestoredRecordOpening}, crate::sealed_frame::FrameProof};
 use uuid::Uuid;
 
 const MAGIC: &[u8] = b"RTDB-RECORD\x01";
 const OPENED: &[u8] = b"RTDB-OPENED\x01";
 
+type EncodeContinuing<'a> = &'a (dyn Fn([u8; 32]) -> Result<FrameHeader> + Sync);
+type EncodeGenesis<'a> = &'a (dyn Fn([u8; 32], Option<FilterDigest>) -> Result<FrameHeader> + Sync);
+type EncodeRestored<'a> = &'a (dyn Fn([u8; 32], [u8; 32]) -> Result<FrameHeader> + Sync);
+
+/// One append's header builder, supplied by the appender and invoked with commitments from the sealed payload.
+pub enum SealHeader<'a> {
+    Continuing(EncodeContinuing<'a>),
+    Genesis {
+        filter: Option<(&'a ForkFilter, &'a [u8])>,
+        encode: EncodeGenesis<'a>,
+    },
+    Restored {
+        fields: RestoredControlFields,
+        encode: EncodeRestored<'a>,
+    },
+}
+
 #[async_trait::async_trait]
 pub trait RecordProtection: Send + Sync {
     async fn seal(
-        &self, at: Lsn, coordinates: FrameCoordinates, header: HeaderInput<'_>, staged_filter: Option<&[u8]>, plain: &[u8],
+        &self, at: Lsn, address: FrameAddress, header: SealHeader<'_>, plain: &[u8],
     ) -> Result<(FrameOpening, Bytes, Option<RestoredRecordOpening>)>;
 
     async fn open(&self, at: Lsn, opening: &FrameOpening, commit: &[u8; 32], sealed: &[u8]) -> Result<Option<Bytes>>;
