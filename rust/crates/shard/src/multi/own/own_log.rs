@@ -115,7 +115,7 @@ pub trait ShardDatabases: crate::HeldParts {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OwnStorage {
     /// Every copy strictly below this position of the database's own log is dropped and settled.
-    Collected(u64),
+    Collected(Lsn),
     /// The database is erased: nothing of it is left to collect.
     Gone,
 }
@@ -1087,7 +1087,7 @@ struct MemoryShardDatabase {
     seat: tokio::sync::Mutex<u64>,
     disposed: Mutex<bool>,
     /// The position strictly below which the database's own log is collected, and whether its erasure finished.
-    collected: Mutex<u64>,
+    collected: Mutex<Lsn>,
     erased: Mutex<bool>,
 }
 
@@ -1141,7 +1141,7 @@ impl MemoryShardDatabases {
 
     /// Records that every copy of `database`'s own log strictly below `position` is collected, as a collection pass over a
     /// Logkeeper database certifies it. Monotone.
-    pub fn collect_below(&self, database: Uuid, position: u64) {
+    pub fn collect_below(&self, database: Uuid, position: Lsn) {
         if let Ok(database) = self.database(database) {
             let mut collected = database.collected.lock().unwrap_or_else(|error| error.into_inner());
             *collected = (*collected).max(position);
@@ -1188,7 +1188,7 @@ impl ShardDatabases for MemoryShardDatabases {
         };
         let created = Arc::new(MemoryShardDatabase {
             log, seat: tokio::sync::Mutex::new(1), disposed: Mutex::new(false),
-            collected: Mutex::new(0), erased: Mutex::new(false),
+            collected: Mutex::new(Lsn(0)), erased: Mutex::new(false),
         });
         databases.insert(database, Arc::clone(&created));
         Ok(Arc::new(MemorySeat { database: created, seat: 1, base: Lsn(1), registered: tokio::sync::Mutex::new(None) }))

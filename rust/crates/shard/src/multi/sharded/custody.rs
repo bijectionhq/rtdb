@@ -123,8 +123,8 @@ impl Sharded {
             let view = self.storage_view(&placement, shard).await;
             if let Some(collected_before) = crate::multi::collection_evidence::home_line(&view, raised) {
                 // A live cursor hold keeps history at and above its cut on every owner (SHARD-v2 R62): nothing is certified collected past it.
-                let collected_before = self.home.cursor_floor().map_or(collected_before, |cursor| collected_before.min(Lsn(cursor.0)));
-                evidence.push(rtdb_writer::reclaim::ShardEvidence { shard, placement_epoch, collected_before });
+                let collected_before = self.home.cursor_floor().map_or(collected_before, |cursor| collected_before.min(cursor));
+                evidence.push(shard_evidence_at_home_version(shard, placement_epoch, collected_before));
             }
         }
         evidence
@@ -157,4 +157,9 @@ impl Sharded {
         };
         ShardStorageView { current, retired }
     }
+}
+
+/// The writer collection port represents its Home version with an LSN-shaped field.
+fn shard_evidence_at_home_version(shard: ShardId, placement_epoch: u64, collected_before: Version) -> rtdb_writer::reclaim::ShardEvidence {
+    rtdb_writer::reclaim::ShardEvidence { shard, placement_epoch, collected_before: Lsn(collected_before.0) }
 }

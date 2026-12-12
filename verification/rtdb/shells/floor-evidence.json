@@ -7,9 +7,9 @@
       "require": {
         "a shard shows collection only while every retired incarnation of it is gone (SHARD-v2 R1)": "if\\s+!view\\.retired\\.iter\\(\\)\\.all\\(\\|retired\\|\\s+matches!\\(retired,\\s+Some\\(OwnStorage::Gone\\)\\)\\)\\s+\\{\\s+return\\s+None;\\s+\\}",
         "a shard whose database certified no position, or cannot be read, shows nothing (SHARD-v2 R1)": "let\\s+Some\\(OwnStorage::Collected\\(collected\\)\\)\\s+=\\s+current\\.storage\\s+else\\s+\\{\\s+return\\s+None\\s+\\};",
-        "a log collected past its root's checkpoint maps to the root's frontier, never beyond it (SHARD-v2 R1)": "Some\\(root\\)\\s+if\\s+collected\\s+>\\s+root\\.through\\.0\\s+=>\\s+Some\\(Lsn\\(root\\.frontier\\.0\\)\\),",
-        "a log collected short of its root's checkpoint claims no more than its Stream's version (SHARD-v2 R1)": "Some\\(_\\)\\s+=>\\s+Some\\(Lsn\\(current\\.since\\.0\\)\\),",
-        "an unrooted log maps its first uncollected frame, and an unreadable one shows nothing (SHARD-v2 R1)": "let\\s+frames\\s+=\\s+current\\.frames\\.as_ref\\(\\)\\?;\\s+Some\\(Lsn\\(frames\\.iter\\(\\)\\.find\\(\\|frame\\|\\s+frame\\.lsn\\.0\\s+>=\\s+collected\\)\\.map_or\\(raised\\.0,\\s+\\|frame\\|\\s+frame\\.version\\.0\\)\\)\\)"
+        "a log collected past its root's checkpoint maps to the root's frontier, never beyond it (SHARD-v2 R1)": "Some\\(root\\)\\s+if\\s+collected\\s+>\\s+Lsn\\(root\\.through\\.0\\)\\s+=>\\s+Some\\(root\\.frontier\\),",
+        "a log collected short of its root's checkpoint claims no more than its Stream's version (SHARD-v2 R1)": "Some\\(_\\)\\s+=>\\s+Some\\(current\\.since\\),",
+        "an unrooted log maps its first uncollected frame, and an unreadable one shows nothing (SHARD-v2 R1)": "let\\s+frames\\s+=\\s+current\\.frames\\.as_ref\\(\\)\\?;\\s+Some\\(frames\\.iter\\(\\)\\.find\\(\\|frame\\|\\s+frame\\.lsn\\s+>=\\s+collected\\)\\.map_or\\(raised,\\s+\\|frame\\|\\s+frame\\.version\\)\\)"
       }
     },
     {
@@ -36,7 +36,7 @@
         "rust/crates/shard/src/multi/own/own_db.rs"
       ],
       "require": {
-        "a shard database's collected position is the one its head certifies": "RetainedHistory::from_head\\(&head\\)\\s+\\.map\\(\\|history\\|\\s+OwnStorage::Collected\\(history\\.collected_before\\)\\)",
+        "a shard database's collected position is the one its head certifies": "RetainedHistory::from_head\\(&head\\)\\s+\\.map\\(\\|history\\|\\s+OwnStorage::Collected\\(Lsn\\(history\\.collected_before\\)\\)\\)",
         "a shard database is gone only on RTDB's settled disposal records, never on a NotFound head (SHARD-v2 R1)": "Err\\(Refusal::NotFound\\)\\s+=>\\s+self\\.gone_if_settled\\(&log,\\s+database\\)\\.await,[\\s\\S]*?Head::End\\s+\\{\\s+\\.\\.\\s+\\}\\)\\s+=>\\s+self\\.gone_if_settled\\(&log,\\s+database\\)\\.await,",
         "the shard reads only the permanent disposal marker and judges its lease deadline": "async fn disposal_settled\\([\\s\\S]*?let\\s+Some\\(settled\\)\\s*=\\s*records\\.disposal_settled\\(database\\)\\.await\\?\\s*else\\s*\\{\\s*return\\s+Ok\\(false\\)\\s*\\};\\s*let\\s+now\\s*=\\s*rtdb_log::KeeperTime::new\\(log\\)\\.bounded\\(\\)\\.await\\?;\\s*Ok\\(settled\\.lease_deadline\\.judge\\(now\\)\\s*==\\s*rtdb_log::Verdict::Past\\)"
       },

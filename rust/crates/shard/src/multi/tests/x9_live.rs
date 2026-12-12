@@ -142,13 +142,13 @@ async fn collected_before_advances_after_a_participant_is_failed_over() {
     serve_until_closed(&loopback, &successor, PARTICIPANT, 2, COORDINATOR).await;
     assert!(due(home.oldest_pending_copy(COORDINATOR)), "the floor advanced: the trim is due");
     loopback.databases.trim(database, &root).await.unwrap();
-    loopback.databases.collect_below(database, root.through.0 + 1);
+    loopback.databases.collect_below(database, logkeeper_contract::Lsn(root.through.0 + 1));
     let storage: OwnStorage = loopback.shards().storage(database).await.unwrap();
     let view = ShardStorageView {
         current: Some(CurrentIncarnation { storage: Some(storage), since: Version(since), root: Some(root.clone()), frames: None }),
         retired: Vec::new(),
     };
-    assert_eq!(home_line(&view, Version(root.frontier.0 + 10)), Some(rtdb_value::coord::Lsn(root.frontier.0)),
+    assert_eq!(home_line(&view, Version(root.frontier.0 + 10)), Some(root.frontier),
         "collected_before advanced to the root's frontier after the failover");
 }
 

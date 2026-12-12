@@ -154,11 +154,11 @@ async fn the_remote_shard_s_collection_evidence_advances_after_its_trims() {
     };
     let databases = seated.loopback.shards();
     let before = databases.storage(seated.database).await.unwrap();
-    assert_eq!(home_line(&view(before), Version(root.frontier.0 + 10)), Some(rtdb_value::coord::Lsn(seated.since)),
+    assert_eq!(home_line(&view(before), Version(root.frontier.0 + 10)), Some(Version(seated.since)),
         "trimmed but not yet collected: the evidence names only the Stream's version");
-    seated.loopback.databases.collect_below(seated.database, root.through.0 + 1);
+    seated.loopback.databases.collect_below(seated.database, logkeeper_contract::Lsn(root.through.0 + 1));
     let after = databases.storage(seated.database).await.unwrap();
-    assert_eq!(home_line(&view(after), Version(root.frontier.0 + 10)), Some(rtdb_value::coord::Lsn(root.frontier.0)),
+    assert_eq!(home_line(&view(after), Version(root.frontier.0 + 10)), Some(root.frontier),
         "collected past the root's through: the shard has collected below the root's frontier, so the receipt can settle");
 }
 

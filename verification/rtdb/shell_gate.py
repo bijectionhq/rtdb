@@ -8826,26 +8826,26 @@ class ShellTests(unittest.TestCase):
         self.check_rejected_replacements(
             shell, "a shard whose database certified no position, or cannot be read, shows nothing (SHARD-v2 R1)",
             "let Some(OwnStorage::Collected(collected)) = current.storage else { return None };",
-            ("let Some(OwnStorage::Collected(collected)) = current.storage else { return Some(Lsn(raised.0)) };",
-             "let collected = match current.storage { Some(OwnStorage::Collected(collected)) => collected, _ => u64::MAX };",))
+            ("let Some(OwnStorage::Collected(collected)) = current.storage else { return Some(raised) };",
+             "let collected = match current.storage { Some(OwnStorage::Collected(collected)) => collected, _ => Lsn(u64::MAX) };",))
         self.check_rejected_replacements(
             shell, "a log collected past its root's checkpoint maps to the root's frontier, never beyond it (SHARD-v2 R1)",
-            "Some(root) if collected > root.through.0 => Some(Lsn(root.frontier.0)),",
-            ("Some(root) if collected >= root.through.0 => Some(Lsn(root.frontier.0)),",
-             "Some(root) if collected > root.through.0 => Some(Lsn(raised.0)),",))
+            "Some(root) if collected > Lsn(root.through.0) => Some(root.frontier),",
+            ("Some(root) if collected >= Lsn(root.through.0) => Some(root.frontier),",
+             "Some(root) if collected > Lsn(root.through.0) => Some(raised),",))
         self.check_rejected_replacements(
             shell, "a log collected short of its root's checkpoint claims no more than its Stream's version (SHARD-v2 R1)",
-            "Some(_) => Some(Lsn(current.since.0)),",
-            ("Some(_) => Some(Lsn(raised.0)),",))
+            "Some(_) => Some(current.since),",
+            ("Some(_) => Some(raised),",))
         self.check_rejected_replacements(
             shell, "an unrooted log maps its first uncollected frame, and an unreadable one shows nothing (SHARD-v2 R1)",
-            "frames.iter().find(|frame| frame.lsn.0 >= collected).map_or(raised.0, |frame| frame.version.0)",
-            ("frames.iter().find(|frame| frame.lsn.0 >= collected).map_or(raised.0, |frame| raised.0)",
-             "frames.iter().find(|frame| frame.lsn.0 > collected).map_or(raised.0, |frame| frame.version.0)",))
+            "frames.iter().find(|frame| frame.lsn >= collected).map_or(raised, |frame| frame.version)",
+            ("frames.iter().find(|frame| frame.lsn >= collected).map_or(raised, |frame| raised)",
+             "frames.iter().find(|frame| frame.lsn > collected).map_or(raised, |frame| frame.version)",))
         self.check_rejected_replacements(
             shell, "each shard the placement names reports at its placement epoch, and one that shows nothing is left out (SHARD-v2 R1)",
             "if let Some(collected_before) = crate::multi::collection_evidence::home_line(&view, raised) {",
-            ("if let Some(collected_before) = crate::multi::collection_evidence::home_line(&view, raised).or(Some(Lsn(raised.0))) {",))
+            ("if let Some(collected_before) = crate::multi::collection_evidence::home_line(&view, raised).or(Some(raised)) {",))
         self.check_rejected_replacements(
             shell, "every storage incarnation a shard retired is read before the shard reports (SHARD-v2 R1)",
             "for database in placement.retired_of(shard) {",
@@ -8905,8 +8905,8 @@ class ShellTests(unittest.TestCase):
             ("Disposal::Absent => Ok(DisposalProgress::Gone),",))
         self.check_rejected_replacements(
             shell, "a shard database's collected position is the one its head certifies",
-            "OwnStorage::Collected(history.collected_before)",
-            ("OwnStorage::Collected(history.in_force.position)",))
+            "OwnStorage::Collected(Lsn(history.collected_before))",
+            ("OwnStorage::Collected(Lsn(history.in_force.position))",))
         self.check_rejected_replacements(
             shell, "shard databases that certify no collection refuse, and the shard shows nothing (SHARD-v2 R1)",
             "Err(Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED, \"These shard databases certify no collection\"))",

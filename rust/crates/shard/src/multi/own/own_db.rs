@@ -459,7 +459,7 @@ impl ShardDatabases for LogShardDatabases {
             Err(error) => Err(log_anomaly(error)),
             Ok(head) if matches!(head.value, Head::End { .. }) => self.gone_if_settled(&log, database).await,
             Ok(head) => rtdb_log::restorable_floor::RetainedHistory::from_head(&head)
-                .map(|history| OwnStorage::Collected(history.collected_before)).map_err(log_anomaly),
+                .map(|history| OwnStorage::Collected(Lsn(history.collected_before))).map_err(log_anomaly),
         }
     }
 
@@ -681,6 +681,7 @@ mod tests {
     use rtdb_format::log_record::{Record, shard::{AdoptedTail, ShardId, ShardRecord}};
     use rtdb_history::frame_header::{FrameCoordinates, FrameStream};
     use rtdb_log::{CellLimits, PoolLog, keeper::{LogTier, Placement}};
+
     use super::*;
     use crate::{multi::own::own_log::{copied_within, own_tail}, owner::home::log::LoggedFrame, test_support::{Cell, DATABASE}};
 
