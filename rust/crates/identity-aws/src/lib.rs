@@ -31,10 +31,11 @@ use rustls::pki_types::CertificateDer;
 
 use rtdb_effects::WallClock;
 use rtdb_outbound::{AwsHttpClient, HttpClient, Infrastructure, NonZeroTimeout};
-use rtdb_identity::{Certificate, Certified, ClientDomain, IdentityPort, NodeKey, NodeSubject, PoolAddress, SubjectCodec, Trust, Usage,
-    issuance::CertificateAuthority, subject::logkeeper::DOMAIN_SAN_PREFIX};
+use rtdb_identity::{Certificate, Certified, ClientDomain, IdentityPort, NodeKey, PoolAddress, SubjectCodec, Trust, Usage,
+    issuance::{CertificateAuthority, IssuableSubject}, subject::logkeeper::DOMAIN_SAN_PREFIX};
 
 pub mod accounts;
+pub mod ec2;
 pub mod issuance;
 pub mod errors;
 pub mod registers;
@@ -83,8 +84,9 @@ impl PrivateCa {
 /// The names a certificate carries after the issuer has checked the data pool's durable binding.
 async fn alternative_names(
     codec: &dyn SubjectCodec, clients: Option<&ClientDomain>, expected: &DomainName,
-    bindings: &dyn PoolDomainSource, subject: &NodeSubject,
+    bindings: &dyn PoolDomainSource, identity: &IssuableSubject,
 ) -> Result<Vec<GeneralName>> {
+    let subject = identity.subject();
     let domain = if subject.scope.is_data() {
         let bound = bindings.current(&subject.scope).await?
             .filter(|bound| bound == expected)
@@ -93,8 +95,7 @@ async fn alternative_names(
     } else {
         None
     };
-    Ok(codec
-        .encode(subject)
+    Ok(identity.uris(codec)?
         .into_iter()
         .map(|uri| GeneralName::builder().uniform_resource_identifier(uri).build())
         .chain(domain)
@@ -105,7 +106,7 @@ async fn alternative_names(
 
 #[async_trait]
 impl CertificateAuthority for PrivateCa {
-    async fn issue(&self, csr: &[u8], subject: &NodeSubject, not_after: SystemTime) -> Result<Certificate> {
+    async fn issue(&self, csr: &[u8], identity: &IssuableSubject, not_after: SystemTime) -> Result<Certificate> {
         let seconds = not_after
             .duration_since(UNIX_EPOCH)
             .map_err(|_| unavailable(crate::errors::PRIVATE_CA, "validity precedes 1970"))?
@@ -127,12 +128,12 @@ impl CertificateAuthority for PrivateCa {
                     .build(),
             )
             .key_usage(KeyUsage::builder().digital_signature(true).build());
-        for name in alternative_names(self.codec.as_ref(), self.clients.as_ref(), &self.domain, self.bindings.as_ref(), subject).await? {
+        for name in alternative_names(self.codec.as_ref(), self.clients.as_ref(), &self.domain, self.bindings.as_ref(), identity).await? {
             extensions = extensions.subject_alternative_names(name);
         }
         let passthrough = ApiPassthrough::builder()
             .extensions(extensions.build())
-            .subject(Asn1Subject::builder().common_name(subject.node.to_string()).build())
+            .subject(Asn1Subject::builder().common_name(identity.subject().node.to_string()).build())
             .build();
         let issued = self
             .client
@@ -230,37 +231,9 @@ impl FunctionUrlPort {
     async fn request(&self, key: &NodeKey) -> Result<Certificate> {
         let body = serde_json::to_vec(&Request::new(&key.csr()?))
             .map_err(|error| unavailable(crate::errors::ISSUANCE, error))?;
-        let credentials = self
-            .credentials
-            .provide_credentials()
-            .await
-            .map_err(|error| unavailable(crate::errors::ISSUANCE, error))?;
-        let identity: Identity = credentials.into();
-        let params: aws_sigv4::http_request::SigningParams<'_> = v4::SigningParams::builder()
-            .identity(&identity)
-            .region(&self.region)
-            .name("lambda")
-            .time(self.wall.now().to_system_time().unwrap_or(UNIX_EPOCH))
-            .settings(SigningSettings::default())
-            .build()
-            .map_err(|error| unavailable(crate::errors::ISSUANCE, error))?
-            .into();
-        let headers = [("content-type", "application/json")];
-        let signable = SignableRequest::new(
-            "POST",
-            self.url.as_str(),
-            headers.iter().copied(),
-            SignableBody::Bytes(&body),
-        )
-        .map_err(|error| unavailable(crate::errors::ISSUANCE, error))?;
-        let (instructions, _) = sign(signable, &params)
-            .map_err(|error| unavailable(crate::errors::ISSUANCE, error))?
-            .into_parts();
-        let mut request = http::Request::post(self.url.as_str());
-        for (name, value) in headers.iter().copied().chain(instructions.headers()) {
-            request = request.header(name, value);
-        }
-        let request = request.body(body.into())
+        let request = signed_post(&self.credentials, &self.region, "lambda", self.url.as_str(),
+            "application/json", self.wall.now().to_system_time().unwrap_or(UNIX_EPOCH), &body).await?
+            .body(body.into())
             .map_err(|error| unavailable(crate::errors::ISSUANCE, error))?;
         let response = self.http.stream(request, NonZeroTimeout::from_secs(30)?,
             std::num::NonZeroUsize::new(1 << 20).unwrap()).await
@@ -277,6 +250,30 @@ impl FunctionUrlPort {
             .map_err(|error| unavailable(crate::errors::ISSUANCE, error))?
             .certificate()
     }
+}
+
+async fn signed_post(
+    credentials: &SharedCredentialsProvider, region: &str, service: &str, url: &str,
+    content_type: &str, now: SystemTime, body: &[u8],
+) -> Result<http::request::Builder> {
+    let failed = |error: &dyn std::fmt::Display| unavailable(crate::errors::ISSUANCE, error);
+    let identity: Identity = credentials.provide_credentials().await.map_err(|error| failed(&error))?.into();
+    let params: aws_sigv4::http_request::SigningParams<'_> = v4::SigningParams::builder()
+        .identity(&identity)
+        .region(region)
+        .name(service)
+        .time(now)
+        .settings(SigningSettings::default())
+        .build().map_err(|error| failed(&error))?.into();
+    let headers = [("content-type", content_type)];
+    let signable = SignableRequest::new("POST", url, headers.iter().copied(), SignableBody::Bytes(body))
+        .map_err(|error| failed(&error))?;
+    let (instructions, _) = sign(signable, &params).map_err(|error| failed(&error))?.into_parts();
+    let mut request = http::Request::post(url);
+    for (name, value) in headers.into_iter().chain(instructions.headers()) {
+        request = request.header(name, value);
+    }
+    Ok(request)
 }
 
 #[async_trait]
@@ -297,6 +294,8 @@ impl IdentityPort for FunctionUrlPort {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rtdb_identity::NodeSubject;
+    use rtdb_value::names::AvailabilityZoneId;
 
     #[tokio::test]
     async fn issuance_posts_its_signed_request_over_pinned_https() {
@@ -377,11 +376,11 @@ mod tests {
         let domain = DomainName::try_from("storage-main".to_owned()).unwrap();
         let bindings = TestPoolDomains(std::sync::Mutex::new(Ok(Some(domain.clone()))));
 
-        let names = alternative_names(&codec, Some(&clients), &domain, &bindings, &member).await.unwrap();
+        let names = alternative_names(&codec, Some(&clients), &domain, &bindings, &IssuableSubject::task(member.clone()).unwrap()).await.unwrap();
         assert_eq!(names.iter().filter_map(GeneralName::dns_name).collect::<Vec<_>>(), ["orders.cell.example.com"]);
         for (subject, names) in [
             (member, names),
-            (follower.clone(), alternative_names(&codec, None, &domain, &bindings, &follower).await.unwrap()),
+            (follower.clone(), alternative_names(&codec, None, &domain, &bindings, &IssuableSubject::task(follower.clone()).unwrap()).await.unwrap()),
         ] {
             let uris = names.iter().filter_map(GeneralName::uniform_resource_identifier).collect::<Vec<_>>();
             assert_eq!(uris.iter().filter(|uri| uri.starts_with(DOMAIN_SAN_PREFIX)).copied().collect::<Vec<_>>(),
@@ -394,7 +393,7 @@ mod tests {
     async fn issuance_rechecks_the_domain_and_refuses_missing_foreign_or_unavailable_bindings() {
         let codec = rtdb_identity::subject::logkeeper::LogkeeperSubjectCodec;
         let node = rtdb_value::names::NodeId::new(uuid::Uuid::from_u128(1)).unwrap();
-        let subject = NodeSubject::member(node, PoolAddress::new("cell", "orders").unwrap());
+        let subject = IssuableSubject::task(NodeSubject::member(node, PoolAddress::new("cell", "orders").unwrap())).unwrap();
         let domain = DomainName::try_from("storage-main".to_owned()).unwrap();
         let bindings = TestPoolDomains(std::sync::Mutex::new(Ok(Some(domain.clone()))));
         assert!(alternative_names(&codec, None, &domain, &bindings, &subject).await.is_ok());
@@ -417,15 +416,34 @@ mod tests {
         let node = rtdb_value::names::NodeId::new(uuid::Uuid::from_u128(1)).unwrap();
         for (pool, dns) in [
             ("control", None),
-            (rtdb_identity::subject::logkeeper::KEEPERS_POOL, None),
             (rtdb_identity::INGRESS_POOL, Some("*.cell.example.com")),
         ] {
             let subject = NodeSubject::member(node, PoolAddress::new("cell", pool).unwrap());
-            let names = alternative_names(&codec, Some(&clients), &domain, &bindings, &subject).await.unwrap();
+            let identity = IssuableSubject::task(subject.clone()).unwrap();
+            let names = alternative_names(&codec, Some(&clients), &domain, &bindings, &identity).await.unwrap();
             assert_eq!(names.iter().find_map(GeneralName::dns_name), dns);
             let uris = names.iter().filter_map(GeneralName::uniform_resource_identifier).collect::<Vec<_>>();
             assert_eq!(uris.len(), 3);
             assert_eq!(codec.decode(&mut uris.into_iter()).unwrap(), subject);
         }
+    }
+
+    #[tokio::test]
+    async fn private_ca_keeper_names_are_the_four_logkeeper_uris() {
+        let codec = rtdb_identity::UrnSubjectCodec::rtdb();
+        let domain = DomainName::try_from("storage-main".to_owned()).unwrap();
+        let bindings = TestPoolDomains(std::sync::Mutex::new(Ok(None)));
+        let clients = ClientDomain::new("cell.example.com").unwrap();
+        let node = rtdb_value::names::NodeId::new(uuid::Uuid::from_u128(1)).unwrap();
+        let zone = AvailabilityZoneId::parse("euw1-az1").unwrap();
+        let keeper = IssuableSubject::keeper(node, "cell", zone).unwrap();
+        let names = alternative_names(&codec, Some(&clients), &domain, &bindings, &keeper).await.unwrap();
+        assert_eq!(names.len(), 4);
+        assert_eq!(names.iter().filter_map(GeneralName::uniform_resource_identifier).collect::<Vec<_>>(), [
+            "urn:logkeeper:node:00000000-0000-0000-0000-000000000001",
+            "urn:logkeeper:cell:cell",
+            "urn:logkeeper:pool:keepers",
+            "urn:logkeeper:zone:euw1-az1",
+        ]);
     }
 }

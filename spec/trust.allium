@@ -113,6 +113,12 @@ rule RetireTokenKeyGeneration {
 -- Outbound HTTP response bytes are bounded and requests do not follow redirects.
 -- An HTTP connection may be reused within its original grant, origin and TLS settings after its response body is consumed.
 -- A follower certificate carries its role under urn:rtdb:role:follower, alongside the Logkeeper identity SANs.
+-- The AWS issuer admits a keeper through the cell's configured EC2 instance role and uses the instance ID from the IAM-authenticated role session.
+-- A keeper's signed CSR carries exactly one urn:logkeeper:zone:<id>, read from IMDS placement/availability-zone-id.
+-- The issuer matches that claim against the regional EC2 control plane's Availability Zone ID for the exact caller account and instance.
+-- A keeper issuance without exactly one matching Availability Zone ID and any request for a zone by another role return issuance-refused before signing.
+-- The issuer writes exactly one zone URI alongside the keeper's node, cell and keepers pool URIs.
+-- Renewal repeats the placement check, preserving the instance-derived node and its zone.
 -- At keeper transport startup, the certificate's storage domain must agree with the domain of the pool's key home.
 -- A mutual TLS peer channel admits only through the earliest expiry in the presented certificate chain.
 -- Its next connection proves the renewed identity in a full handshake.

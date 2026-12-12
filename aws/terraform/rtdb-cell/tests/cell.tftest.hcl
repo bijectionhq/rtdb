@@ -539,8 +539,11 @@ run "the_cell_pins_aws_api_origins_for_tasks_and_the_issuer" {
       strcontains(output.pool_contract.launcher, "https://monitoring.eu-north-1.amazonaws.com") &&
       strcontains(output.pool_contract.launcher, "export RTDB_AWS_METADATA=ecs") &&
       aws_lambda_function.issuer[0].environment[0].variables.RTDB_AWS_HTTPS_CA_PEM == var.aws_https_ca_pem &&
-      toset(split(",", aws_lambda_function.issuer[0].environment[0].variables.RTDB_AWS_HTTPS_ORIGINS)) == toset([
+      aws_lambda_function.issuer[0].environment[0].variables.RTDB_ISSUER_KEEPER_ROLE == "${var.name}-keeper" &&
+      aws_lambda_function.issuer[0].environment[0].variables.RTDB_ISSUER_EC2_ENDPOINT == "https://ec2.eu-north-1.amazonaws.com" &&
+      toset(split(" ", aws_lambda_function.issuer[0].environment[0].variables.RTDB_AWS_HTTPS_ORIGINS)) == toset([
         "https://acm-pca.eu-north-1.amazonaws.com",
+        "https://ec2.eu-north-1.amazonaws.com",
         "https://s3.eu-north-1.amazonaws.com",
         "https://${aws_s3_bucket.registers.bucket}.s3.eu-north-1.amazonaws.com",
       ])

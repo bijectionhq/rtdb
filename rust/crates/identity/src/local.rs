@@ -22,7 +22,7 @@ use time::OffsetDateTime;
 
 use crate::{
     Certificate, Certified, ClientDomain, IdentityPort, NodeKey, NodeSubject, SubjectCodec, Trust, Usage,
-    issuance::CertificateAuthority,
+    issuance::{CertificateAuthority, IssuableSubject},
 };
 
 /// Ordinary, always-compiled in-memory certificate authority bound to an injected [`WallClock`].
@@ -110,20 +110,19 @@ impl LocalAuthority {
         }
     }
 
-    fn sign(&self, csr: &[u8], subject: &NodeSubject, not_after: SystemTime) -> Result<Certificate> {
+    fn sign(&self, csr: &[u8], identity: &IssuableSubject, not_after: SystemTime) -> Result<Certificate> {
         let request =
             CertificateSigningRequestParams::from_der(&CertificateSigningRequestDer::from(csr))
                 .map_err(|_| {
                     Anomaly::from_code(crate::errors::INVALID_CERTIFICATE, "The CSR is malformed or not signed by its key")
                 })?;
+        let subject = identity.subject();
         let mut params = CertificateParams::default();
         params.distinguished_name = DistinguishedName::new();
         params
             .distinguished_name
             .push(DnType::CommonName, subject.node.to_string());
-        params.subject_alt_names = self
-            .codec
-            .encode(subject)
+        params.subject_alt_names = identity.uris(self.codec.as_ref())?
             .into_iter()
             .map(|uri| Ia5String::try_from(uri).map(SanType::URI).map_err(fault))
             .chain(
@@ -157,7 +156,7 @@ impl CertificateAuthority for LocalAuthority {
     async fn issue(
         &self,
         csr: &[u8],
-        subject: &NodeSubject,
+        subject: &IssuableSubject,
         not_after: SystemTime,
     ) -> Result<Certificate> {
         self.sign(csr, subject, not_after)
@@ -179,7 +178,7 @@ impl LocalIdentityPort {
             .saturating_add(self.authority.lifetime)
             .to_system_time()
             .unwrap_or(SystemTime::UNIX_EPOCH);
-        self.authority.sign(&key.csr()?, &self.subject, not_after)
+        self.authority.sign(&key.csr()?, &IssuableSubject::task(self.subject.clone())?, not_after)
     }
 }
 

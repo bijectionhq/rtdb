@@ -4,3 +4,9 @@ Runs the cell's AWS certificate issuance function.
 The issuer reads the authenticated data pool's create-only PoolDomain and requires it to match `RTDB_ISSUER_STORAGE_DOMAIN` on every issuance and renewal.
 The signed certificate carries `urn:logkeeper:domain:<d>`.
 Deploy the issuer with Logkeeper R88, which admits the domain SAN in the Logkeeper certificate namespace.
+
+For keeper issuance, configure `RTDB_ISSUER_KEEPER_ROLE` as the home-account, EC2-only instance role and `RTDB_ISSUER_EC2_ENDPOINT` as the pinned regional EC2 origin.
+The role uses IMDSv2 credentials to SigV4-sign the same function URL request used for task issuance.
+Its base64 DER PKCS #10 CSR requests one `urn:logkeeper:zone:<id>` URI from IMDS `placement/availability-zone-id`.
+The issuer checks the authenticated instance's AWS placement and writes this SAN beside the Logkeeper node, cell and `keepers` pool URIs.
+The host extracts the node ID from the issued leaf at bootstrap and uses its existing key on renewal.

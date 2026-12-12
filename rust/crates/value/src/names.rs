@@ -7,6 +7,32 @@ use crate::error::{Anomaly, Result};
 /// The database chosen when a native session omits its catalog.
 pub const DEFAULT_DATABASE: &str = "rtdb";
 
+/// A regional AWS Availability Zone ID, such as `euw1-az1`.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct AvailabilityZoneId(String);
+
+impl AvailabilityZoneId {
+    pub fn parse(value: &str) -> Option<Self> {
+        let (region, ordinal) = value.split_once("-az")?;
+        let (prefix, number) = region.split_at(region.find(|c: char| c.is_ascii_digit())?);
+        if value.len() > 63
+            || prefix.is_empty()
+            || !prefix.bytes().all(|byte| byte.is_ascii_lowercase())
+            || !positive_digits(number)
+            || !positive_digits(ordinal)
+        {
+            return None;
+        }
+        Some(Self(value.to_owned()))
+    }
+
+    pub fn as_str(&self) -> &str { &self.0 }
+}
+
+fn positive_digits(value: &str) -> bool {
+    matches!(value.as_bytes().first(), Some(b'1'..=b'9')) && value.bytes().all(|byte| byte.is_ascii_digit())
+}
+
 fn valid_segment(name: &str) -> bool {
     (1..=63).contains(&name.len())
         && name.bytes().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
@@ -189,6 +215,16 @@ impl fmt::Display for NodeId {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn availability_zone_ids_are_canonical_regional_ids() {
+        for id in ["euw1-az1", "apne1-az4", "usgw1-az10"] {
+            assert_eq!(AvailabilityZoneId::parse(id).unwrap().as_str(), id);
+        }
+        for label in ["", "eu-west-1a", "Euw1-az1", "euw1-az0", "euw1-az01", "euw1-az1/a", "euw1-az1-az2"] {
+            assert_eq!(AvailabilityZoneId::parse(label), None, "{label}");
+        }
+    }
 
     #[test]
     fn cell_pool_domain_root_and_node_names_validate_at_parse_and_deserialization() {

@@ -1,8 +1,9 @@
 use super::{NodeSubject, SubjectCodec, UrnSubjectCodec};
-use rtdb_value::{error::Result, names::DomainName};
+use rtdb_value::{error::Result, names::{AvailabilityZoneId, DomainName}};
 
 pub const KEEPERS_POOL: &str = "keepers";
 pub const DOMAIN_SAN_PREFIX: &str = "urn:logkeeper:domain:";
+pub const ZONE_SAN_PREFIX: &str = "urn:logkeeper:zone:";
 const CODEC: UrnSubjectCodec = UrnSubjectCodec::new("urn:logkeeper:");
 
 pub struct LogkeeperSubjectCodec;
@@ -21,13 +22,18 @@ impl SubjectCodec for LogkeeperSubjectCodec {
         names
     }
 
-    /// RTDB reads the node subject and validates the shape of the separate Logkeeper domain SAN when present.
+    /// RTDB reads the node subject and validates the separate Logkeeper domain and zone SANs.
     fn decode<'a>(&self, names: &mut dyn Iterator<Item = &'a str>) -> Result<NodeSubject> {
         let mut domains = Vec::new();
+        let mut zones = Vec::new();
         let mut retired_follower = false;
         let subject = CODEC.decode(&mut names.filter(|name| {
             if let Some(domain) = name.strip_prefix(DOMAIN_SAN_PREFIX) {
                 domains.push(domain);
+                return false;
+            }
+            if let Some(zone) = name.strip_prefix(ZONE_SAN_PREFIX) {
+                zones.push(zone);
                 return false;
             }
             retired_follower |= *name == CODEC_FOLLOWER_ROLE;
@@ -35,6 +41,11 @@ impl SubjectCodec for LogkeeperSubjectCodec {
         }).map(|name| if name == FOLLOWER_ROLE { CODEC_FOLLOWER_ROLE } else { name }))?;
         if retired_follower {
             return Err(super::invalid("The follower certificate uses the retired role URI"));
+        }
+        match (subject.scope.pool() == KEEPERS_POOL, zones.as_slice()) {
+            (true, [zone]) if AvailabilityZoneId::parse(zone).is_some() => {}
+            (false, []) => {}
+            _ => return Err(super::invalid("Only keeper certificates carry exactly one AWS Availability Zone ID")),
         }
         match domains.as_slice() {
             [] => Ok(subject),
@@ -83,6 +94,9 @@ mod tests {
         for (pool, valid) in [("orders", true), ("control", false), ("ingress", false), (KEEPERS_POOL, false)] {
             let subject = NodeSubject::member(node, PoolAddress::new("cell-a", pool).unwrap());
             let mut names = LogkeeperSubjectCodec.encode(&subject);
+            if pool == KEEPERS_POOL {
+                names.push(format!("{ZONE_SAN_PREFIX}euw1-az1"));
+            }
             names.push(format!("{DOMAIN_SAN_PREFIX}blue"));
             let decoded = LogkeeperSubjectCodec.decode(&mut names.iter().map(String::as_str));
             if valid {
@@ -98,5 +112,25 @@ mod tests {
         names.pop();
         names.extend([format!("{DOMAIN_SAN_PREFIX}blue"), format!("{DOMAIN_SAN_PREFIX}green")]);
         assert!(LogkeeperSubjectCodec.decode(&mut names.iter().map(String::as_str)).is_err());
+    }
+
+    #[test]
+    fn exactly_one_zone_id_is_valid_for_a_keeper_and_none_for_other_pools() {
+        let node = NodeId::new(Uuid::from_u128(1)).unwrap();
+        let one = "urn:logkeeper:zone:euw1-az1";
+        for (pool, zones, valid) in [
+            (KEEPERS_POOL, &[][..], false),
+            (KEEPERS_POOL, &[one][..], true),
+            (KEEPERS_POOL, &[one, one][..], false),
+            (KEEPERS_POOL, &["urn:logkeeper:zone:eu-west-1a"][..], false),
+            ("orders", &[one][..], false),
+            ("control", &[one][..], false),
+            ("ingress", &[one][..], false),
+        ] {
+            let subject = NodeSubject::member(node, PoolAddress::new("cell-a", pool).unwrap());
+            let mut names = LogkeeperSubjectCodec.encode(&subject);
+            names.extend(zones.iter().map(|name| (*name).to_owned()));
+            assert_eq!(LogkeeperSubjectCodec.decode(&mut names.iter().map(String::as_str)).is_ok(), valid);
+        }
     }
 }

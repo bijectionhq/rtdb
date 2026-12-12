@@ -1,0 +1,31 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/identity/src/issuance.rs"],
+      "require": {
+        "the signed CSR supplies the zone claim before attestation and signing": "CertificateSigningRequestParams::from_der[\\s\\S]*?requested_zone\\(&request\\.params\\.subject_alt_names\\)\\?[\\s\\S]*?attest\\(identity, zone\\.as_ref\\(\\)\\)\\.await\\?[\\s\\S]*?subject\\.keeper_zone != zone[\\s\\S]*?ca\\.issue",
+        "a repeated zone or an account-local AZ name is refused": "if zones\\.next\\(\\)\\.is_some\\(\\) \\{\\s*return Err\\(forbidden[\\s\\S]*?AvailabilityZoneId::parse\\(zone\\)\\.map\\(Some\\)",
+        "one zone is added only to the attested keeper subject": "Some\\(zone\\) => \\{\\s*let mut uris = LogkeeperSubjectCodec\\.encode\\(&self\\.subject\\);\\s*uris\\.push\\(format!\\(\"\\{ZONE_SAN_PREFIX\\}\\{\\}\", zone\\.as_str\\(\\)\\)\\);"
+      }
+    },
+    {
+      "paths": ["rust/crates/identity-aws/src/issuance.rs"],
+      "require": {
+        "keeper issuance requires the home instance role, exactly one claim, and matching EC2 placement": "account == self\\.account\\.as_str\\(\\)\\s*&& role == keepers\\.role[\\s\\S]*?requested_zone\\.ok_or_else[\\s\\S]*?instance_id\\(session\\)\\?[\\s\\S]*?keepers\\.placement\\.zone\\(instance\\)\\.await\\?\\s*\\.filter\\(\\|actual\\| actual == zone\\)[\\s\\S]*?IssuableSubject::keeper\\(node, &self\\.cell, attested\\)",
+        "another role's zone claim is refused before signing": "if requested_zone\\.is_some\\(\\) \\{\\s*return Err\\(forbidden\\(\"Only the keeper role can request a zone URI\"\\)\\);"
+      }
+    },
+    {
+      "paths": ["rust/crates/identity-aws/src/ec2.rs"],
+      "require": {
+        "EC2 supplies the exact account and instance's AZ ID": "reservation\\.owner_id != account \\|\\| observed\\.instance_id != instance[\\s\\S]*?observed\\.placement\\.availability_zone_id\\.as_deref\\(\\)\\.and_then\\(AvailabilityZoneId::parse\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/identity-aws/src/lib.rs"],
+      "require": {
+        "the CA uses the issuer's SAN list with the API-passthrough template": "for name in alternative_names[\\s\\S]*?extensions\\.subject_alternative_names\\(name\\)[\\s\\S]*?\\.template_arn\\(TEMPLATE\\)\\s*\\.validity\\(validity\\)\\s*\\.api_passthrough\\(passthrough\\)"
+      }
+    }
+  ]
+}

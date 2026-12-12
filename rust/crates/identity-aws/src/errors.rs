@@ -6,6 +6,10 @@ pub const ISSUANCE: Code = Code::new(
     "rtdb.identity/issuance",
     Kind::Unavailable(UnavailableKind::Unavailable),
 );
+pub const KEEPER_PLACEMENT: Code = Code::new(
+    "rtdb.identity/keeper-placement",
+    Kind::Unavailable(UnavailableKind::Unavailable),
+);
 pub const PRIVATE_CA: Code = Code::new(
     "rtdb.identity/private-ca",
     Kind::Unavailable(UnavailableKind::Unavailable),

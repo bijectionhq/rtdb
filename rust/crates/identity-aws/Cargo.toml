@@ -20,12 +20,14 @@ aws-sigv4 = "1"
 aws-smithy-runtime-api = { version = "1", features = ["client"] }
 base64.workspace = true
 pem = "=4.0.0"
+quick-xml = { version = "=0.39.4", features = ["serialize"] }
 rtdb-effects.workspace = true
 rtdb-identity.workspace = true
 rtdb-value.workspace = true
 rustls = { version = "=0.23.46", default-features = false, features = ["std"] }
 serde.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
 tokio.workspace = true
 uuid.workspace = true
 

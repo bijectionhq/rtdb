@@ -35,6 +35,9 @@ impl AwsHttpClient {
         Self { http, timeout, maximum_response_bytes }
     }
 
+    /// Share the same pinned infrastructure grant with an AWS Query API client.
+    pub fn infrastructure_client(&self) -> HttpClient<Infrastructure> { self.http.clone() }
+
     /// Loads the process's explicit AWS origins and trust bundle.
     pub fn from_environment(network: Arc<dyn Network>, memory: Arc<MemoryBudget>) -> Result<Self> {
         let variable = |name| env::var(name).map_err(|error| {

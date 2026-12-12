@@ -19,6 +19,8 @@
 //! - `RTDB_ISSUER_STORAGE_DOMAIN`: the storage domain of this deployment. A data-pool binding must agree.
 //! - `RTDB_ISSUER_CA_ARN`: the cell's private CA.
 //! - `RTDB_ISSUER_SUBJECT_CODEC`: `rtdb` by default, or `logkeeper` for a cell backed by Logkeeper.
+//! - `RTDB_ISSUER_KEEPER_ROLE` and `RTDB_ISSUER_EC2_ENDPOINT`: the keeper's home-account EC2 instance role and
+//!   the pinned regional EC2 endpoint from which to attest its placement.
 //! - `RTDB_ISSUER_CLIENT_DOMAIN`: optional, the domain the cell's pools serve clients under. Every certificate of a
 //!   data pool `p` then also names `p.<domain>`, which its nodes present to clients; the control pool's names none.
 //!
@@ -28,7 +30,7 @@ use std::{process::ExitCode, time::SystemTime};
 
 use rtdb_identity::{PoolAddress, issuance::Issuance};
 use rtdb_value::cell_account::AccountId;
-use rtdb_identity_aws::{PrivateCa, accounts::S3CellAccounts, issuance::{AwsAttestation, handle}, registers::S3IssuerRegisters};
+use rtdb_identity_aws::{PrivateCa, accounts::S3CellAccounts, ec2::Ec2KeeperPlacement, issuance::{AwsAttestation, handle}, registers::S3IssuerRegisters};
 use rtdb_value::names::DomainName;
 
 mod pool_domains;
@@ -115,7 +117,7 @@ async fn configure() -> Result<(Issuance<AwsAttestation>, PrivateCa), String> {
     let network = Arc::new(rtdb_net::TcpNetwork::new(rtdb_effects::system::monotonic()));
     let memory = rtdb_budget::memory::MemoryBudget::new(2 << 20);
     let http = rtdb_outbound::AwsHttpClient::from_environment(network, memory).map_err(|error| error.to_string())?;
-    let config = aws_config::defaults(aws_config::BehaviorVersion::latest()).http_client(http).load().await;
+    let config = aws_config::defaults(aws_config::BehaviorVersion::latest()).http_client(http.clone()).load().await;
 
     let codec: Arc<dyn SubjectCodec> = match std::env::var("RTDB_ISSUER_SUBJECT_CODEC").as_deref() {
         Ok("rtdb") | Err(VarError::NotPresent) => Arc::new(UrnSubjectCodec::rtdb()),
@@ -131,5 +133,17 @@ async fn configure() -> Result<(Issuance<AwsAttestation>, PrivateCa), String> {
     let members = Arc::new(S3CellAccounts::new(Arc::clone(&registers), cell.clone()));
     let bindings = Arc::new(pool_domains::S3PoolDomains(registers));
     let ca = PrivateCa::new(aws_sdk_acmpca::Client::new(&config), authority, codec, clients, domain, bindings);
-    Ok((Issuance::new(AwsAttestation::new(account, members, cell)), ca))
+    let mut attestation = AwsAttestation::new(account.clone(), members, cell);
+    match (std::env::var("RTDB_ISSUER_KEEPER_ROLE"), std::env::var("RTDB_ISSUER_EC2_ENDPOINT")) {
+        (Ok(role), Ok(endpoint)) if !role.is_empty() && !endpoint.is_empty() => {
+            let region = config.region().ok_or("The keeper issuer requires an AWS region")?.as_ref().to_owned();
+            let credentials = config.credentials_provider().ok_or("The keeper issuer requires AWS credentials")?;
+            let placement = Ec2KeeperPlacement::new(http.infrastructure_client(), credentials, region.clone(), account,
+                endpoint, rtdb_effects::system::wall());
+            attestation = attestation.with_keepers(role, region, Arc::new(placement));
+        }
+        (Err(VarError::NotPresent), Err(VarError::NotPresent)) => {}
+        _ => return Err("Set both RTDB_ISSUER_KEEPER_ROLE and RTDB_ISSUER_EC2_ENDPOINT to admit keepers".into()),
+    }
+    Ok((Issuance::new(attestation), ca))
 }
