@@ -17,6 +17,7 @@ use rtdb_fold_persisted::{
     sections::{RowAddresses, TextEraseCorrections, TextWriteUpdates, TxBatch},
 };
 use rtdb_history::{Entry, Section};
+use rtdb_format::log_record::shard::ShardId;
 use rtdb_typed::generation_floor::GenerationFloors;
 use rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
 
@@ -126,7 +127,7 @@ impl Metadata {
 
     /// Folds it into `head` at the head's cut: its definitions above the history floor `floor`, then its hold, keyed
     /// over `addresses`, the catalog of the write that carries it.
-    pub(crate) fn fold(&self, head: &DbHead, floor: Timestamp, addresses: &Addresses<'_>) -> Result<DbHead> {
+    pub(crate) fn fold(&self, head: &DbHead, floor: Timestamp, addresses: &Addresses<'_>, owner: ShardId) -> Result<DbHead> {
         let mut head = head.with_table_definitions(&self.defines, self.sliced.as_ref(), floor)?;
         if let Some(HoldStep { command, observed_at, floor }) = &self.hold {
             head = head.hold(command.clone(), *observed_at, *floor, Some(addresses))?;
@@ -139,7 +140,11 @@ impl Metadata {
             head = head.with_fence_floors(folded.register);
         }
         if let Some(edits) = &self.tenancy {
-            head = head.with_tenancy_edits(edits)?;
+            head = if owner == ShardId::HOME {
+                head.with_home_tenancy_edits(edits)?
+            } else {
+                head.with_tenancy_edits(edits)?
+            };
         }
         if let Some(changes) = &self.set_globals {
             head = head.with_set_globals(changes)?;

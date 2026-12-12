@@ -16711,6 +16711,21 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("tenancy-trail", law, original, mutants)
 
+    def test_tenancy_trail_is_folded_at_home_and_follows_the_retained_edition(self):
+        for law, original, mutant in (
+            ("SP7′ only home's transaction copy publishes an edit leaf",
+             "head.with_tenancy_edits(edits)?", "head.with_home_tenancy_edits(edits)?"),
+            ("SP7′ the leaf opens the new edition and its edit hull",
+             "next.rest.1.push_tenancy_trail(at.0, edits.changed_cells()?, root);", "let _ = root;"),
+            ("SP7′ later roster leaves carry the current optional tenancy root",
+             "self.push_trail_with_tenancy(kind, at, tenancy);", "self.push_trail_with_tenancy(kind, at, None);"),
+            ("SP7′ the first Place commits the previously folded tenancy",
+             "TrailKind::Place, version, Version(version))?;", "TrailKind::Place, version, Version(0))?;"),
+            ("SP7′ the restore leaf opens the rewound tenancy edition",
+             "TrailKind::Restored, at, rtdb_value::coord::Version(position))?;", "TrailKind::Restored, at, rtdb_value::coord::Version(at))?;"),
+        ):
+            self.check_rejected_replacements("tenancy-trail", law, original, (mutant,))
+
     def test_a_cut_across_owners_carries_a_certificate_that_checks_the_mark_and_every_owner_s_seal(self):
         shell = "cut-certificate"
         for law, original, mutants in (

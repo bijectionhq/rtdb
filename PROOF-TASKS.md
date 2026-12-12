@@ -4284,3 +4284,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: restarting an owner resumes its physical replay checkpoint only from a listed root covering the current stream.
 - maps-to: SHARD-v2 §2, R60 L4 and R63.
 - mutation-controls: `own-wake` rejects treating a predecessor root as a checkpoint of the current incarnation.
+
+## Custody tenancy trail publication
+
+- status: todo
+- files: `rust/crates/fold-persisted/src/history/{tenancy.rs,restore.rs,shard_placement/mark_fold.rs}`, `rust/crates/tx/src/transact/entry.rs`, `spec/shard.allium`.
+- obligation: The first Place commits the previously folded tenancy, each placed home copy commits the new edition at its commit version, and a restore commits the edition at the restored cut.
+  A subsequent roster entry carries the root even when the edition is vacant.
+- maps-to: NOTE-rev3 §A.4, SP7′, and R79 CR6.
+- mutation-controls: Omit the home copy leaf, let an owner copy publish, discard an empty root, forget the pre-split edition, or use the restore marker's version instead of the cap.

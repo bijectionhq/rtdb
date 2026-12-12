@@ -2,6 +2,34 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/tx/src/transact/entry.rs",
+        "rust/crates/fold-persisted/src/history/tenancy.rs"
+      ],
+      "require": {
+        "SP7′ only home's transaction copy publishes an edit leaf": "if owner == ShardId::HOME \\{\\s*head\\.with_home_tenancy_edits\\(edits\\)\\?\\s*\\} else \\{\\s*head\\.with_tenancy_edits\\(edits\\)\\?",
+        "SP7′ the leaf opens the new edition and its edit hull": "let root = tree_of\\(&next\\.tenancy_leaves_at\\(at\\)\\?\\);\\s*next\\.rest\\.1\\.push_tenancy_trail\\(at\\.0, edits\\.changed_cells\\(\\)\\?, root\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/shard_placement/mark_fold.rs"
+      ],
+      "require": {
+        "SP7′ later roster leaves carry the current optional tenancy root": "let tenancy = self\\.mark_fold\\.trail\\.last_key_value\\(\\)\\.and_then\\(\\|\\(_, leaf\\)\\| leaf\\.tenancy\\);\\s*self\\.push_trail_with_tenancy\\(kind, at, tenancy\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history.rs",
+        "rust/crates/fold-persisted/src/history/restore.rs"
+      ],
+      "require": {
+        "SP7′ the first Place commits the previously folded tenancy": "placement\\.mark_fold_state\\(\\)\\.placed_from\\(\\) == 0 \\{\\s*next\\.stamp_tenancy_trail_root\\(rtdb_history::mark_fold::TrailKind::Place, version, Version\\(version\\)\\)\\?;",
+        "SP7′ the restore leaf opens the rewound tenancy edition": "index\\.tenancy\\.rewind\\(rtdb_value::coord::Version\\(position\\)\\);[\\s\\S]*?next\\.stamp_tenancy_trail_root\\(rtdb_history::mark_fold::TrailKind::Restored, at, rtdb_value::coord::Version\\(position\\)\\)\\?;"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/history/src/mark_fold.rs"
       ],
       "require": {

@@ -1372,6 +1372,9 @@ entity CertifiedOwnerPage {
 -- The verifier clips spans to the requested windows, tiles each clipped span with authenticated placement, and derives its owners and epochs from the same trail entry.
 -- A span is seated when its database and restore marker version match the authenticated incarnation.
 -- A certified feed opens the trail through its cut and crosses a tenancy edit only if its changed cell hull misses every selected window.
+-- The first Place commits the retained single-log tenancy edition when one exists.
+-- A home transaction copy of a tenancy edit commits the new edition and the changed cell hull at the transaction version.
+-- Other roster leaves carry the current tenancy root, and a Restored leaf commits the edition at the restored cut.
 
 -- Custody tenancy §R4.2 (SL3): writing or rebuilding a checked event page preserves the keyed digest remainder for every event.
 -- A checked page refuses ordinary events and carries no raw entity keys.

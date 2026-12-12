@@ -3,12 +3,13 @@
 use std::{collections::BTreeMap, num::NonZeroU64, sync::Arc};
 
 use prost::Message;
+use rtdb_history::{mark_fold::{TenancyLeaf, TrailKind, tree_of}, merkle::TreeRoot};
 use rtdb_typed::{
     fence::FenceIncarnation,
     tenancy::{SeatEdit, Tenancy, TenancyMatch, TenancySeat, TenancySpan},
 };
 use rtdb_value::{
-    cell::KeyHashRange,
+    cell::{CellRange, KeyHashRange},
     coord::Version,
     error::Result,
     schema::{Schema, SchemaId},
@@ -35,6 +36,20 @@ pub struct TenancyEdits {
 impl TenancyEdits {
     pub fn new(incarnation: FenceIncarnation, changes: BTreeMap<PlacePrefix, SeatEdit>) -> Option<Self> {
         (!changes.is_empty()).then_some(Self { incarnation, changes })
+    }
+
+    fn changed_cells(&self) -> Result<CellRange> {
+        let mut start = None;
+        let mut end = 0;
+        for (&prefix, change) in &self.changes {
+            let place = u64::from(u32::from_be_bytes(prefix)) << 32;
+            for range in change.seats.iter().map(|seat| seat.range).chain(change.vacate.iter().copied()) {
+                let first = place | u64::from(range.start());
+                start = Some(start.map_or(first, |prior: u64| prior.min(first)));
+                end = end.max(u128::from(place) + u128::from(range.end()));
+            }
+        }
+        CellRange::new(start.ok_or_else(|| invalid("A tenancy edit changes no cells"))?, u64::try_from(end).ok())
     }
 }
 
@@ -239,10 +254,7 @@ impl DbHead {
     }
 
     /// The retained home register in authenticated cell order at the selected version.
-    pub fn tenancy_leaves_at(&self, at: Version) -> Result<Vec<rtdb_history::mark_fold::TenancyLeaf>> {
-        use rtdb_history::mark_fold::TenancyLeaf;
-        use rtdb_value::cell::CellRange;
-
+    pub fn tenancy_leaves_at(&self, at: Version) -> Result<Vec<TenancyLeaf>> {
         let mut leaves = Vec::new();
         for &prefix in self.index.tenancy.0.keys() {
             let Some(state) = self.tenancy_at(prefix, at) else { continue };
@@ -264,6 +276,34 @@ impl DbHead {
         let mut next = self.clone();
         next.index_mut().fold_tenancy(edits)?;
         Ok(next)
+    }
+
+    /// The home transaction copy commits the new edition into the placement trail at its own version.
+    pub fn with_home_tenancy_edits(&self, edits: &TenancyEdits) -> Result<Self> {
+        let mut next = self.with_tenancy_edits(edits)?;
+        if next.shard_placement().mark_fold_state().placed_from() != 0 {
+            let at = next.head().basis.version();
+            let root = tree_of(&next.tenancy_leaves_at(at)?);
+            next.rest.1.push_tenancy_trail(at.0, edits.changed_cells()?, root);
+        }
+        Ok(next)
+    }
+
+    pub(super) fn tenancy_trail_root(&self, at: Version) -> Result<Option<TreeRoot>> {
+        let had_root = self.shard_placement().mark_fold_state().trail().last_key_value()
+            .is_some_and(|(_, leaf)| leaf.tenancy.is_some());
+        let has_edition = self.index.tenancy.0.values().any(|history| history.range(..=at).next_back().is_some());
+        if had_root || has_edition {
+            return Ok(Some(tree_of(&self.tenancy_leaves_at(at)?)));
+        }
+        Ok(None)
+    }
+
+    pub(super) fn stamp_tenancy_trail_root(&mut self, kind: TrailKind, version: u64, at: Version) -> Result<()> {
+        if let Some(root) = self.tenancy_trail_root(at)? {
+            self.rest.1.set_tenancy_trail_root(version, kind, root);
+        }
+        Ok(())
     }
 }
 
@@ -303,6 +343,57 @@ mod tests {
 
     use super::*;
     use crate::{catalog::{publish::ForkEdge, roots::host_inventory}, history::Restore, meta::HeadLimits, sections::TxBatch};
+
+    #[test]
+    fn the_tenancy_trail_uses_the_home_edition_at_split_copy_and_restore() -> Result<()> {
+        use rtdb_format::log_record::shard::{PlaceRange, ShardId, ShardRecord};
+        use rtdb_history::mark_fold::FoldLeaf;
+
+        let database = [1; 16];
+        let at = |version| TimedCut { basis: Cut::new(database, version), system_time: Timestamp(version as i64) };
+        let genesis = DbHead::genesis(database);
+        let inventory = host_inventory();
+        let open = genesis.admit_schemas(genesis.admitted_schemas().lazy_admissions(&inventory)?.unwrap(), &inventory)?;
+        let range = KeyHashRange::new(u32::MAX, 1 << 32).unwrap();
+        let place = [u8::MAX; 4];
+        let participant = tenancy::digest(b"participant");
+        let change = |replaced, seats, vacate| TenancyEdits::new(open.fence_incarnation(), [(place, SeatEdit {
+            replaced, seats, vacate, decision: tenancy::digest(b"decision"),
+        })].into()).unwrap();
+        let seat = TenancySeat { range, participant, claims_required: true };
+        let initial = open.advance(at(1))?.with_home_tenancy_edits(&change(vec![], vec![seat], vec![]))?;
+        assert!(initial.shard_placement().mark_fold_state().trail().is_empty());
+        let split = ShardRecord::Place {
+            places: vec![PlaceRange::Cells { start: u64::MAX.to_be_bytes(), end: None }],
+            shard: ShardId(1), epoch: 1, seat: None,
+        };
+        let placed = initial.fold_shard_record(&split, 2)?;
+        let expected = tree_of(&initial.tenancy_leaves_at(Version(1))?);
+        let last = |head: &DbHead| *head.shard_placement().mark_fold_state().trail().last_key_value().unwrap().1;
+        assert_eq!(last(&placed).tenancy, Some(expected));
+        assert_eq!(last(&open.fold_shard_record(&split, 2)?).encode().len(), 129);
+
+        let remove = change(vec![TenancyMatch { range, participant, tenure: tenure(1)? }], vec![], vec![range]);
+        let predecessor = placed.advance(at(3))?;
+        let owner = predecessor.with_tenancy_edits(&remove)?;
+        assert_eq!(last(&owner).version, 2);
+        let home = predecessor.with_home_tenancy_edits(&remove)?;
+        let leaf = last(&home);
+        assert_eq!(leaf.kind, TrailKind::Tenancy { changed: CellRange::new(u64::MAX, None)? });
+        assert_eq!(leaf.tenancy, Some(TreeRoot::empty()));
+        assert_eq!(leaf.encode().len(), 186);
+        assert_eq!(home.shard_placement().mark_fold_state().trail_hashes().last(), Some(&leaf.leaf()));
+
+        let streamed = home.fold_shard_record(&ShardRecord::Stream { shard: ShardId(1), database: uuid::Uuid::from_u128(2) }, 4)?;
+        assert_eq!(last(&streamed).tenancy, Some(TreeRoot::empty()));
+        let restored = streamed.restored(Restore {
+            position: 1, cap: Timestamp(1), at: 5, through: 4, root: [4; 32],
+            kept: None, scope_change: None, previous_marker: None,
+        })?;
+        assert_eq!(last(&restored).tenancy, Some(expected));
+        assert_eq!(last(&restored).kind, TrailKind::Restored);
+        Ok(())
+    }
 
     #[test]
     fn set_tenancy_judges_the_declared_namespace_and_home_stamp_before_recording() -> Result<()> {

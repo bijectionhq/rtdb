@@ -780,7 +780,7 @@ fn stage_over(
     for (table, definition) in metadata.defines() {
         buffer.declare_table(table.clone(), definition.schema.columns().into_keys())?;
     }
-    let mut meta = metadata.fold(&before.advance_at(cut, commit_ts)?, floor, &addresses)?;
+    let mut meta = metadata.fold(&before.advance_at(cut, commit_ts)?, floor, &addresses, kept_owner)?;
     if let Some(edit) = metadata.staging() {
         let section = rtdb_value::schema::Framed::encode(edit)?.into_untyped();
         meta = meta.fold_control(&section, cut.basis.position())?;
