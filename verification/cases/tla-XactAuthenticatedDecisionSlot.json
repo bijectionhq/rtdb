@@ -1,0 +1,27 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "source": "verification/tla/XactAuthenticatedDecisionSlot.tla"
+  },
+  "cases": [
+    {
+      "name": "tlc-xact-authenticated-decision-slot",
+      "config": "verification/tla/XactAuthenticatedDecisionSlot.cfg"
+    },
+    {
+      "name": "tlc-xact-authenticated-decision-slot-ignore-trim",
+      "config": "verification/tla/XactAuthenticatedDecisionSlotIgnoreTrim.cfg",
+      "violation": "SlotTruncationIsNotAbsence"
+    },
+    {
+      "name": "tlc-xact-authenticated-decision-slot-other-stream",
+      "config": "verification/tla/XactAuthenticatedDecisionSlotUseOtherStream.cfg",
+      "violation": "SlotOpeningAuthenticatesCoordinator"
+    },
+    {
+      "name": "tlc-xact-authenticated-decision-slot-other-epoch",
+      "config": "verification/tla/XactAuthenticatedDecisionSlotUseOtherEpoch.cfg",
+      "violation": "SlotOpeningAuthenticatesCoordinator"
+    }
+  ]
+}

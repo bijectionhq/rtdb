@@ -1523,6 +1523,27 @@ entity XactCoordinatorLineage {
     }
 }
 
+-- R87 X7′: a slot opens its authenticated data stream at the original coordinator epoch.
+-- A trim boundary at v+1 hides the decision slot.
+-- A vacant untruncated slot still requires settled end evidence.
+entity AuthenticatedDecisionSlot {
+    opening_present: Boolean
+    data_of_coordinator: Boolean
+    at_decision_slot: Boolean
+    original_epoch: Boolean
+    xact_frame: Boolean
+    below_retained_prefix: Boolean
+    classified_trimmed: Boolean
+
+    invariant SlotOpeningAuthenticatesCoordinator {
+        opening_present implies data_of_coordinator and at_decision_slot and original_epoch and xact_frame
+    }
+
+    invariant SlotTruncationIsNotAbsence {
+        below_retained_prefix implies classified_trimmed
+    }
+}
+
 -- An explicit Void comes from the coordinator's data stream at a later epoch and version.
 -- An absent decision slot proves Void only in an untrimmed own log with a fence or a later coordinator data frame.
 -- A durable undo resolves the hold without a terminal, and a succession that kept an unresolved transaction fails closed.

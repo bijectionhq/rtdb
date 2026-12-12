@@ -26899,6 +26899,26 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_r87_decision_slot_uses_the_authenticated_coordinator_epoch(self):
+        shell = "xact-authenticated-decision-slot"
+        for law, original, mutants in (
+            ("The decision's authenticated epoch follows its data stream",
+             "FrameStream::Shard { epoch, .. } => epoch,",
+             ("FrameStream::Shard { .. } => entry.epoch.0,",)),
+            ("The decision's authenticated epoch follows its data stream",
+             "version: entry.coordinates.version(at)?",
+             ("version: Version(at.0)",)),
+            ("The retained read preserves truncation even at equality",
+             "if trimmed_through >= at {", ("if trimmed_through > at {",)),
+            ("Only the coordinator's Xact at v plus one can open the slot",
+             "!data_of(&frame, hold.coordinator) || frame.version != at",
+             ("frame.version != at", "!data_of(&frame, hold.coordinator)")),
+            ("Only the coordinator's Xact at v plus one can open the slot",
+             "frame.epoch != hold.coordinator_epoch || !matches!(frame.record, Record::Shard(ShardRecord::Xact { .. }))",
+             ("!matches!(frame.record, Record::Shard(ShardRecord::Xact { .. }))",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
     def test_r87_void_run_crosses_successor_epochs(self):
         shell = "void-run-across-successor-chain"
         for law, original, mutants in (

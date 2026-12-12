@@ -14,12 +14,49 @@ pub(crate) struct EvidenceFrame<'a> {
     pub(crate) record: &'a Record,
 }
 
+impl<'a> EvidenceFrame<'a> {
+    /// Open coordinates from the authenticated data frame returned by the log reader.
+    pub(crate) fn from_entry(at: logkeeper_contract::Lsn, entry: &'a rtdb_log::segment_log::Entry<Record>) -> Result<Self> {
+        let stream = entry.coordinates.stream;
+        let epoch = match stream {
+            FrameStream::Shard { epoch, .. } => epoch,
+            FrameStream::Home | FrameStream::Control => entry.epoch.0,
+        };
+        Ok(Self {
+            stream, epoch, version: entry.coordinates.version(at)?, record: &entry.record,
+        })
+    }
+}
+
 pub(crate) enum DecisionSlot<'a> {
     /// An Xact opened at the ordinary decision slot.
     Present(EvidenceFrame<'a>),
     /// The untruncated read found no Xact at the decision slot.
     Absent,
     Trimmed,
+}
+
+/// Classify the exact slot in a retained prefix of the already selected physical coordinator database.
+/// The caller obtains the trim boundary and frames from the same observation.
+/// Absence here still needs the end evidence checked by `coordinator_evidence`.
+pub(crate) fn read_decision_slot<'a>(
+    hold: UnsettledHold, trimmed_through: Version, frames: impl IntoIterator<Item = Result<EvidenceFrame<'a>>>,
+) -> Result<DecisionSlot<'a>> {
+    let at = Version(hold.v.0.checked_add(1).ok_or_else(bad_decision)?);
+    if trimmed_through >= at {
+        return Ok(DecisionSlot::Trimmed);
+    }
+    for opened in frames {
+        let frame = opened?;
+        if !data_of(&frame, hold.coordinator) || frame.version != at {
+            continue;
+        }
+        if frame.epoch != hold.coordinator_epoch || !matches!(frame.record, Record::Shard(ShardRecord::Xact { .. })) {
+            return Err(bad_decision());
+        }
+        return Ok(DecisionSlot::Present(frame));
+    }
+    Ok(DecisionSlot::Absent)
 }
 
 /// Evidence that the coordinator can no longer fill an empty decision slot in its own log.
@@ -174,6 +211,44 @@ mod tests {
             slots: HolderSlots { held_at: Version(8), terminal_at: Version(15) },
             terminal_time: rtdb_value::timestamp::Timestamp(207),
         }
+    }
+
+    #[test]
+    fn coordinator_decision_slot_uses_the_authenticated_placement_epoch_and_data_stream() {
+        use logkeeper_contract::Lsn;
+        use rtdb_history::frame_header::FrameCoordinates;
+        use rtdb_value::coord::WriterEpoch;
+
+        let holder = ShardId(2);
+        let c = ShardId(1);
+        let held = hold(c);
+        let entry = |stream, offset, record| rtdb_log::segment_log::Entry {
+            epoch: WriterEpoch(7), record, fork: None, sections: Default::default(), witnessed: Vec::new(),
+            coordinates: FrameCoordinates { stream, offset, ordinal: 0 },
+        };
+        let xact = Record::Shard(ShardRecord::Xact {
+            v: 10, transaction: [4; 32], coordinator: c, outcome: XactOutcome::Refuse, writes: Vec::new(), scoped: None,
+        });
+        let owner = |epoch| FrameStream::Shard { shard: c.0.try_into().unwrap(), epoch, home_epoch: 7 };
+        let control = entry(FrameStream::Control, 6, Record::Beacon);
+        let wrong_epoch = entry(owner(7), 5, xact.clone());
+        let exact = entry(owner(2), 5, xact);
+        let frames = || [EvidenceFrame::from_entry(Lsn(5), &control), EvidenceFrame::from_entry(Lsn(6), &exact)];
+        let slot = read_decision_slot(held, Version(8), frames()).unwrap();
+        assert_eq!(coordinator_evidence(holder, held, &[], Ok(CoordinatorRead::OwnLog {
+            slot, end: CoordinatorEnd::Open,
+        })).unwrap(), CoordinatorEvidence::Terminal(CopyKind::Refuse));
+        assert!(read_decision_slot(held, Version(8), [EvidenceFrame::from_entry(Lsn(6), &wrong_epoch)]).is_err());
+        assert!(matches!(read_decision_slot(held, Version(11), frames()).unwrap(), DecisionSlot::Trimmed));
+        assert!(matches!(read_decision_slot(hold(ShardId::HOME), Version(8), frames()).unwrap(), DecisionSlot::Absent));
+        let home_xact = entry(FrameStream::Home, 5, Record::Shard(ShardRecord::Xact {
+            v: 10, transaction: [4; 32], coordinator: ShardId::HOME, outcome: XactOutcome::Refuse,
+            writes: Vec::new(), scoped: None,
+        }));
+        let home_hold = UnsettledHold { coordinator_epoch: 7, ..hold(ShardId::HOME) };
+        let observed = [EvidenceFrame::from_entry(Lsn(5), &control), EvidenceFrame::from_entry(Lsn(6), &home_xact)];
+        assert!(matches!(read_decision_slot(home_hold, Version(8), observed).unwrap(),
+            DecisionSlot::Present(EvidenceFrame { stream: FrameStream::Home, epoch: 7, version: Version(11), .. })));
     }
 
     #[test]

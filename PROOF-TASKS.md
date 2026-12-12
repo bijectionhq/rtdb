@@ -4677,6 +4677,15 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - mutation-controls: AllowWrongDatabase, SkipPlacedBeforeStream, SkipRetired, SkipDisposedCurrent, bypass the roster check.
 - shell classifications: MOVED — none. LOST — none.
 
+### R87 X7′ authenticated decision slot
+
+- status: todo
+- files: `rust/crates/shard/src/multi/xacts/evidence.rs`, `verification/tla/XactAuthenticatedDecisionSlot.tla`
+- obligation: Data frames on a remote owner's line open the placement epoch from the signed coordinates. Home data opens its writer epoch. An observed trim through v+1 classifies the slot as trimmed. Only the exact coordinator decision frame supplies a present decision.
+- maps-to: X7′, X.17, X.25, AuthenticatedDecisionSlot, xact-authenticated-decision-slot
+- mutation-controls: IgnoreTrim, UseOtherStream, UseOtherEpoch, substitute LSN for version.
+- shell classifications: MOVED — none. LOST — none.
+
 ### R87 X.19 Home as a holder during coordinator failover
 
 - status: todo
@@ -4684,6 +4693,7 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: Resolve the dependency cycle before activating Held. A remote coordinator dies after Home has appended Held. The existing logical epoch fence is a Home data Place. It waits behind Home's reserved terminal under V1-H, but the coordinator successor needs the logical fence to register and write its initial Void run. The physical takeover alone leaves an unended run, which X.21 requires the holder to keep waiting on. Prove progress without allowing the Place to overtake the held terminal or classifying the physical fence or an empty run as Void.
 - maps-to: R87 X.2 steps 6 and 9, X.3, X.17, X.19, X.21, V1-H, V9, CR9 and `EveryHeldResolves`
 - mutation-controls: publish the data Place over Home's terminal, accept an unregistered epoch, or decide from an unended Void run.
+- X.25 activation needs durable exclusion of CR9 for the fenced placement epoch before Home resolves absence. The production failover takes a Keeper seat before the Place, while seated startup and unknown-append recovery can still take a fresh Keeper seat and register it in the old placement epoch. Model a coordinator decision retry through that race and Home failure after its terminal but before the Place.
 
 ### R87 XT-TIME on a Keeper takeover under the same placement epoch
 

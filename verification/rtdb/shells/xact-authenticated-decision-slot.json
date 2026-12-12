@@ -1,0 +1,14 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/xacts/evidence.rs"
+      ],
+      "require": {
+        "The decision's authenticated epoch follows its data stream": "let epoch = match stream \\{\\s*FrameStream::Shard \\{ epoch, \\.\\. \\} => epoch,\\s*FrameStream::Home \\| FrameStream::Control => entry\\.epoch\\.0,\\s*\\};[\\s\\S]*?version: entry\\.coordinates\\.version\\(at\\)\\?",
+        "The retained read preserves truncation even at equality": "let at = Version\\(hold\\.v\\.0\\.checked_add\\(1\\)\\.ok_or_else\\(bad_decision\\)\\?\\);\\s*if trimmed_through >= at \\{\\s*return Ok\\(DecisionSlot::Trimmed\\);",
+        "Only the coordinator's Xact at v plus one can open the slot": "if !data_of\\(&frame, hold\\.coordinator\\) \\|\\| frame\\.version != at \\{\\s*continue;\\s*\\}\\s*if frame\\.epoch != hold\\.coordinator_epoch \\|\\| !matches!\\(frame\\.record, Record::Shard\\(ShardRecord::Xact \\{ \\.\\. \\}\\)\\) \\{\\s*return Err\\(bad_decision\\(\\)\\);\\s*\\}\\s*return Ok\\(DecisionSlot::Present\\(frame\\)\\);"
+      }
+    }
+  ]
+}
