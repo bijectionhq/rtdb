@@ -94,7 +94,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/adapter_submit.rs"
+        "rust/crates/writer/src/pipeline/adapter_submit.rs"
       ],
       "require": {
         "a fresh exact submit faults rather than replying without evidence": "if !receipt\\.replayed && seal\\.is_none\\(\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::SUBMIT_UNSEALED,[^\\n]*\\)\\);\\s*\\}\\s*Ok\\(seal\\)",
@@ -113,8 +113,8 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/adapter_submit.rs",
-        "rust/crates/writer/src/multi/cut_evidence.rs"
+        "rust/crates/writer/src/pipeline/adapter_submit.rs",
+        "rust/crates/writer/src/pipeline/cut_evidence.rs"
       ],
       "require": {
         "a fresh erase faults rather than replying without evidence": "pub\\s+async\\s+fn\\s+adapter_exact_seal\\(&self,\\s*receipt:\\s*&Receipt\\)\\s*->\\s*Result<Option<SealedFrame>>\\s*\\{\\s*if\\s+receipt\\.xact_opening\\.is_some\\(\\)\\s*\\|\\|\\s*!matches!\\(receipt\\.adapter,\\s*Some\\(adapter::Evidence::Applied\\s*\\{\\s*\\.\\.\\s*\\}\\)\\)\\s*\\{\\s*return\\s+Ok\\(None\\);\\s*\\}\\s*let\\s+seal\\s*=\\s*self\\.cut_evidence\\(self\\.cut_lsn\\(receipt\\.basis\\.version\\(\\)\\)\\?,\\s*None\\)\\.await\\?;\\s*if\\s+!receipt\\.replayed\\s*&&\\s*seal\\.is_none\\(\\)\\s*\\{\\s*return\\s+Err\\(Anomaly::from_code\\(crate::errors::SUBMIT_UNSEALED,",
@@ -189,7 +189,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/park.rs"
+        "rust/crates/writer/src/pipeline/park.rs"
       ],
       "require": {
         "parking keeps the exact fenced segment before exposing the park": "pub async fn park_cold\\([^\\n]*\\{[\\s\\S]*?let head = seat\\.log\\.head\\(\\)\\.await\\.map_err\\(rtdb_log::log_error\\)\\?;\\s*self\\.database\\.write_view\\(\\)\\.keep_segment_evidence\\(writer_epoch, &seat\\.log, &head, &seat\\.segment\\(\\), end\\)\\.await\\?;\\s*seat\\.stand\\(\\)\\.mark_fenced\\(\\);\\s*let \\(fenced, recovered\\) = fenced_end\\(seat\\.log\\.verifier\\.as_ref\\(\\), &seat\\.segment\\(\\),\\s*seat\\.log\\.maintenance\\.fence\\(&seat\\.segment\\(\\)\\)\\.await\\.map_err\\(write_anomaly\\)\\?\\)\\?;\\s*self\\.database\\.seat\\.epoch = None;\\s*self\\.database\\.writes\\(\\)\\.withdraw_writer\\(\\);\\s*if fenced != end \\{\\s*return Err\\(tail_moving\\(\\)\\);\\s*\\}\\s*Ok\\(ColdParked \\{ due, root, chain: recovered, owes_maintenance, recorded \\}\\)"
@@ -197,7 +197,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/cut_evidence.rs"
+        "rust/crates/writer/src/pipeline/cut_evidence.rs"
       ],
       "require": {
         "original cut evidence reads the original keeper seal or its pack": "if let Some\\(\\(log, segment\\)\\) = holding\\.filter\\(\\|\\(log, segment\\)\\| segment\\.genesis\\.db == log\\.db\\) \\{\\s*match log\\.frame_batch\\(&segment, at\\)\\.await \\{\\s*Ok\\(batch\\) => return batch\\.take\\(at\\)\\.map\\(Some\\),\\s*Err\\(error\\) if matches!\\(error\\.category\\(\\), AnomalyCategory::NotFound \\| AnomalyCategory::Unavailable\\) => \\{\\}\\s*Err\\(error\\) => return Err\\(error\\),\\s*\\}\\s*\\}\\s*(?://[^\\n]*\\s*)*if let Some\\(kept\\) = self\\.kept_cut\\(at\\)\\.await\\? \\{\\s*return Ok\\(Some\\(kept\\)\\);\\s*\\}",

@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/writer/src/multi/erasure/hold.rs"
+        "rust/crates/writer/src/pipeline/erasure/hold.rs"
       ],
       "require": {
         "G10 every settled descendant member's undone intervals are captured over its retained history at its settled cut (\u00a72.10-H.19 G10)": "let\\s*head\\s*=\\s*with_capture_masks\\(head,\\s*\\&masks\\);[\\s\\S]*?self\\.capture_undone_cuts\\(member,\\s*\\&head,\\s*reader_log\\.as_ref\\(\\),\\s*units,\\s*admission,\\s*\\&mut\\s*captured\\)\\s*\\.await\\?;",
@@ -31,7 +31,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/restore.rs"
+        "rust/crates/writer/src/pipeline/restore.rs"
       ],
       "require": {
         "G10 an awake restore at an issuer holds HOLD(lineage) from before its first read to after its last write (\u00a72.10-H.19 G10, U13)": "let\\s*party\\s*=\\s*self\\.database\\.take_restore_hold_party\\(\\)\\.await\\?;\\s*let\\s*restored\\s*=\\s*self\\.restore_under_party\\(time,\\s*keep_undone\\)\\.await;\\s*party\\.release\\(\\)\\.await;",

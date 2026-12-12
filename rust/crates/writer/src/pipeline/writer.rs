@@ -302,7 +302,7 @@ pub struct WriterHandle {
     applied: rtdb_log::AppliedWatch,
     restorable_floor: watch::Receiver<u64>,
     checked_read_floor: Option<u64>,
-    /// Whether the database is configured with more than one shard (`MultiOptions::shards`): only then does a read ask
+    /// Whether the database is configured with more than one shard (`WriterOptions::shards`): only then does a read ask
     /// the pipeline for its shard runtime's read side.
     sharded: Arc<std::sync::atomic::AtomicBool>,
 }
@@ -1530,7 +1530,7 @@ impl WriterCore {
 
 impl WriteView<'_> {
     /// A read-only query at the durable head, its prefetched rows reserved from the read budget.
-    pub(in crate::multi) async fn durable_lookup<T>(
+    pub(in crate::pipeline) async fn durable_lookup<T>(
         &self, first: BTreeSet<ReadKey>, mut query: impl FnMut(&TransactState, &ReadSet) -> Result<Lookup<T>>,
     ) -> Result<(T, ReadSet)> {
         let state = self.database.durable_transactions().clone();

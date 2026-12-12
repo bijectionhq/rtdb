@@ -2,8 +2,8 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/writer/src/multi/writer.rs",
-        "rust/crates/writer/src/multi/writer/publication.rs"
+        "rust/crates/writer/src/pipeline/writer.rs",
+        "rust/crates/writer/src/pipeline/writer/publication.rs"
       ],
       "require": {
         "a stage lease is admitted at the writer on the keepers' witnessed upper bound and within thirty seconds of their lower bound, never on a wall clock (SHARD-v2 R71)": "let witnessed = self\\.write_state\\.writer\\.as_ref\\(\\)\\.ok_or_else\\(no_writer\\)\\?\\.keeper_time\\.bounded\\(\\)\\.await\\?;\\s*if until <= witnessed\\.upper\\(\\) \\|\\| until\\.0 > witnessed\\.lower\\(\\)\\.0\\.saturating_add\\(MAX_LEASE_MICROS\\)"
@@ -188,8 +188,8 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/writer.rs",
-        "rust/crates/writer/src/multi/writer/publication.rs"
+        "rust/crates/writer/src/pipeline/writer.rs",
+        "rust/crates/writer/src/pipeline/writer/publication.rs"
       ],
       "forbid": {
         "a database of shards refuses no lease at the writer: its owner enforces the cutoff at its own append (SHARD-v2 R37, R71)": "The stage owner must support lease admission"

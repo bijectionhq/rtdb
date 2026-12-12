@@ -29,7 +29,7 @@ Production correspondence (`shells/shard-lanes.json`):
 - `rust/crates/shard/src/multi/lane.rs`: `Routes::{owner, dispatch, open, close}`, `Lane::{spawn, halt, rest}`,
   `drive`.
 - `rust/crates/shard/src/multi/sharded.rs`: `Sharded::{dispatch, transact, resume, rest}`.
-- `rust/crates/writer/src/multi/writer.rs`: `run`'s per-turn `resume` and the N > 1 routing.
+- `rust/crates/writer/src/pipeline/writer.rs`: `run`'s per-turn `resume` and the N > 1 routing.
 -/
 
 namespace RTDB.Multi.ShardLanes

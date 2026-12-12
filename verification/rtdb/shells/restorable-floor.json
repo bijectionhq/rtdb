@@ -29,7 +29,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/cut_evidence.rs"
+        "rust/crates/writer/src/pipeline/cut_evidence.rs"
       ],
       "require": {
         "a still-needed refusal withdraws only the intent it started": "let \\(retirement, started\\) = records\\.begin_segment_drop\\(log\\.database\\(\\), segment_id, extent\\)[\\s\\S]*?Err\\(logkeeper_contract::WriteError::Definite\\(Refusal::Needed \\{ \\.\\. \\}\\)\\) => \\{\\s*if started \\{\\s*records\\.withdraw_segment_drop\\(log\\.database\\(\\), segment_id\\)\\.await\\.map_err\\(DropCoveredError::Evidence\\)\\?;\\s*\\}\\s*return Ok\\(DropDisposition::StillNeeded\\);"
@@ -47,7 +47,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/flush.rs"
+        "rust/crates/writer/src/pipeline/flush.rs"
       ],
       "require": {
         "awake collection waits for the raise and passes its returned head": "let\\s+head\\s+=\\s+self\\.advance_history_floor\\(self\\.database\\.authority\\(\\)\\?\\)\\.await\\?;\\s+let\\s+reclaim\\s+=\\s+&self\\.database\\.options\\.reclaim;[\\s\\S]*?collect_with_shard_evidence\\(&seat\\.log,\\s+&head,\\s+&evidence\\)[\\s\\S]*?reclaim\\.collect\\(&seat\\.log,\\s+&head\\)\\.await",
@@ -101,7 +101,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/cut_evidence.rs"
+        "rust/crates/writer/src/pipeline/cut_evidence.rs"
       ],
       "require": {
         "the committed floor is the only floor that can skip a pack": "fn below_archive_floor\\(head: &Versioned<Head>, end: Lsn\\) -> Result<bool> \\{\\s+let floor = RestorableFloor::recorded_lsn\\(head\\)\\.map_err\\(log_error\\)\\?;\\s+Ok\\(floor\\.is_some_and\\(\\|floor\\| end < floor\\)\\)[\\s\\S]*?if below_archive_floor\\(head, through\\)\\? \\{\\s+return\\s+Ok\\(\\(\\)\\);\\s+\\}[\\s\\S]*?let Some\\(mut first\\) = archive\\.first_unarchived\\(archive_range\\(segment, through\\)\\)\\.await\\? else \\{ return Ok\\(\\(\\)\\); \\};",
@@ -118,7 +118,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/adapter_submit.rs"
+        "rust/crates/writer/src/pipeline/adapter_submit.rs"
       ],
       "require": {
         "a retry reads the original receipt position": "pub\\s+async\\s+fn\\s+adapter_exact_seal\\([^\\n]*\\n\\s+if\\s+receipt\\.xact_opening\\.is_some\\(\\)\\s*\\|\\|\\s*!matches!\\(receipt\\.adapter,\\s+Some\\(adapter::Evidence::Applied\\s+\\{\\s+\\.\\.\\s+\\}\\)\\)\\s+\\{\\s+return\\s+Ok\\(None\\);\\s+\\}\\s+let\\s+seal\\s*=\\s*self\\.cut_evidence\\(self\\.cut_lsn\\(receipt\\.basis\\.version\\(\\)\\)\\?,\\s*None\\)\\.await\\?;"

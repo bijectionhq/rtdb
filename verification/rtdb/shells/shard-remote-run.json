@@ -45,7 +45,7 @@
         "rust/crates/writer/src/opener.rs"
       ],
       "require": {
-        "a writer opened by the node carries the node's front": "plane:\\s*self\\.ports\\.plane\\.clone\\(\\)\\.unwrap_or_else\\(\\|\\|\\s*Arc::new\\(crate::multi::plane::NoPlane\\)\\)"
+        "a writer opened by the node carries the node's front": "plane:\\s*self\\.ports\\.plane\\.clone\\(\\)\\.unwrap_or_else\\(\\|\\|\\s*Arc::new\\(crate::pipeline::plane::NoPlane\\)\\)"
       }
     },
     {
@@ -140,7 +140,7 @@
         "rust/crates/writer/src/opener.rs"
       ],
       "require": {
-        "a writer opened by the node carries the node's seat journal": "plane:\\s*self\\.ports\\.plane\\.clone\\(\\)\\.unwrap_or_else\\(\\|\\|\\s*Arc::new\\(crate::multi::plane::NoPlane\\)\\)"
+        "a writer opened by the node carries the node's seat journal": "plane:\\s*self\\.ports\\.plane\\.clone\\(\\)\\.unwrap_or_else\\(\\|\\|\\s*Arc::new\\(crate::pipeline::plane::NoPlane\\)\\)"
       }
     },
     {

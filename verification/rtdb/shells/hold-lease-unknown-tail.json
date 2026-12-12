@@ -19,7 +19,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/writer/submission.rs"
+        "rust/crates/writer/src/pipeline/writer/submission.rs"
       ],
       "require": {
         "U3 a recovered not-landed batch is re-sent as a new gated send: it re-enters the send path, whose every batch is gate-checked (\u00a72.10-H.19 U3)": "gate\\.settle_recovered\\(writer\\.acknowledged\\)\\.await[\\s\\S]*?for batch in again\\.into_iter\\(\\)\\.rev\\(\\) \\{\\s*unclaimed\\.push_front\\(batch\\);\\s*\\}"
@@ -27,7 +27,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/writer/append.rs"
+        "rust/crates/writer/src/pipeline/writer/append.rs"
       ],
       "require": {
         "U3 every send, a re-send included, is gate-checked afresh before it is handed to the keeper (\u00a72.10-H.19 U3)": "let gated = match HoldGate::classify\\(batch\\.writes\\.iter\\(\\)\\.map\\(\\|write\\| \\{[\\s\\S]*?\\}\\)\\) \\{[\\s\\S]*?\\};\\s*match gate\\.check\\(&gated, \\|index, ancestor\\| batch\\.writes\\[index\\]\\.family_mask_read\\.newest\\(ancestor\\.into_bytes\\(\\)\\), Lsn\\(batch\\.cut\\.through\\)\\)\\.await \\{"
@@ -35,7 +35,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/writer/recovery.rs"
+        "rust/crates/writer/src/pipeline/writer/recovery.rs"
       ],
       "require": {
         "U8 an unknown append's recovery republishes the recovered end on its own, whatever a renewal saw (\u00a72.10-H.19 U8)": "if let Some\\(gate\\) = self\\.database\\.write_state\\.writer\\.as_ref\\(\\)\\.and_then\\(\\|writer\\| writer\\.hold_gate\\.as_ref\\(\\)\\) \\{\\s*gate\\.settle_recovered\\(head\\)\\.await\\?;"

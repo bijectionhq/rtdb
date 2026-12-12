@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/writer/src/multi/writer.rs"
+        "rust/crates/writer/src/pipeline/writer.rs"
       ],
       "require": {
         "reserve_control refuses every shard record but Place, Adopted and Reservation before reserving a position": "fn\\s+reserve_control\\(\\&mut\\s+self,\\s*writer_epoch:\\s*AppendAuthority,\\s*record:\\s*Record\\)\\s*\\->\\s*Result<Append>\\s*\\{\\s*self\\.database\\.authority\\(\\)\\?;(?:\\s*//[^\\n]*)*\\s*if\\s+let\\s+Record::Shard\\(record\\)\\s*=\\s*\\&record\\s*\\&\\&\\s*!matches!\\(record,\\s*ShardRecord::Place\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*ShardRecord::Adopted\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*ShardRecord::Reservation\\s*\\{\\s*\\.\\.\\s*\\}\\)\\s*\\{\\s*return\\s+Err\\(record\\.unsupported\\(\\)\\);\\s*\\}\\s*let\\s+writer\\s*=\\s*self\\.database\\.write_state\\.writer\\.as_mut\\(\\)\\.ok_or_else\\(no_writer\\)\\?;\\s*let\\s+at\\s*=\\s*writer\\.reserve\\(\\)\\?;\\s*writer\\.pipeline\\.next_generation\\(\\);",

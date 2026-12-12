@@ -10,7 +10,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/fork.rs"
+        "rust/crates/writer/src/pipeline/fork.rs"
       ],
       "require": {
         "a parked database's fork and loss successor are judged once its root is loaded, and a refusal closes the opened edge": "let result = async \\{\\s*self\\.database\\.install_committed\\(state\\?\\);[\\s\\S]*?\\}\\.await;\\s*if result\\.is_err\\(\\) \\{\\s*rtdb_unit_store::crypt::lineage::close_edge\\(self\\.database\\.store\\.as_ref\\(\\), parent, child\\)\\.await\\?;\\s*\\}\\s*result"
@@ -18,7 +18,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/restore.rs"
+        "rust/crates/writer/src/pipeline/restore.rs"
       ],
       "require": {
         "an awake restore of a running database of shards goes through the shard runtime's restore before it reads the head (SHARD-v2 R60 \u00a74)": "pub\\s+async\\s+fn\\s+restore_to\\(\\&mut\\s+self,\\s+time:\\s+Timestamp,\\s+keep_undone:\\s+Option<String>\\)\\s+\\->\\s+Result<Restored>\\s+\\{\\s+(?://[^\\n]*\\n\\s+)*let\\s+party\\s+=\\s+self\\.database\\.take_restore_hold_party\\(\\)\\.await\\?;\\s+let\\s+restored\\s+=\\s+self\\.restore_under_party\\(time,\\s+keep_undone\\)\\.await;\\s+party\\.release\\(\\)\\.await;\\s+restored\\s+\\}\\s+async\\s+fn\\s+restore_under_party\\(\\&mut\\s+self,\\s+time:\\s+Timestamp,\\s+keep_undone:\\s+Option<String>\\)\\s+\\->\\s+Result<Restored>\\s+\\{\\s+self\\.database\\.require_admitted\\(rtdb_tx::request::RequestKind::Write\\)\\?;\\s+(?://[^\\n]*\\n\\s+)*if\\s+self\\.database\\.is_sharded\\(\\)\\s+\\{\\s+let\\s+plane\\s+=\\s+self\\.database\\.plane\\(\\);\\s+return\\s+plane\\.restore\\(self\\.database,\\s+time,\\s+keep_undone\\)\\.await;\\s+\\}\\s+Box::pin\\(async\\s+move\\s+\\{"
@@ -50,7 +50,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/fork.rs"
+        "rust/crates/writer/src/pipeline/fork.rs"
       ],
       "require": {
         "a declared-loss successor of a database whose shard runtime runs here is refused RESTORE_AWAKE before any read: a home declared lost runs nowhere (SHARD-v2 R60 \u00a72 H1)": "Box::pin\\(async\\s+move\\s+\\{\\s+if\\s+self\\.database\\.is_sharded\\(\\)\\s+\\{\\s+return\\s+Err\\(Anomaly::from_code\\(crate::errors::RESTORE_AWAKE,",

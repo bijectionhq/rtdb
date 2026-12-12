@@ -11,7 +11,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/writer/publication.rs"
+        "rust/crates/writer/src/pipeline/writer/publication.rs"
       ],
       "require": {
         "the named allocation's punctures are witnessed before both regions settle (R87 §8(b).1)": "!ring\\.objects\\(\\)\\.any\\(\\|\\(ordinal, name\\)\\| ordinal == u32::from\\(seal\\.object\\) && name == object\\.as_str\\(\\)\\)[\\s\\S]*?if keys\\.lost_pages\\(&object, seal, page_count\\)\\.await\\?\\.len\\(\\) != page_count as usize \\{\\s*return Ok\\(false\\);\\s*\\}[\\s\\S]*?Ok\\(matches!\\(keys\\.settle\\(seal\\.ring\\(\\)\\)\\.await\\?, KeyringRegions::Live \\| KeyringRegions::Retired\\)\\)"

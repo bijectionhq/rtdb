@@ -24,14 +24,14 @@ version left unwritten opens the gate whether its decision answered, failed or i
 (f) At N = 1 the writer's grant takes the owner gate, which never stops a grant (`RTDB.Writer.Sequencer`).
 
 Production correspondence (`shells/global-gate.json`):
-- `rust/crates/writer/src/multi/sequencer.rs`: `GlobalGate::{Owner, Shard}`, `GlobalGate::ceiling`, the ceiling check in
+- `rust/crates/writer/src/pipeline/sequencer.rs`: `GlobalGate::{Owner, Shard}`, `GlobalGate::ceiling`, the ceiling check in
   `Sequencer::grant_on` (`RTDB.Writer.Sequencer.Gate`).
 - `rust/crates/shard/src/multi/home.rs`: `Home::{grant_for, grant_slot_for}` (`mayGrant`, `grantShips`),
   `Home::begin_record` and `grant_for`'s arming of home's own global write, `HomeState::settle_home` (`settle`),
   `Home::append_group` (settling, and `globals.push` of each committed record that ships), `Home::release`.
 - `rust/crates/shard/src/owner/writer.rs`: `ShardWriter::decide_granted` (`planAll`; `take_granted` first,
   `appliedAfter`), `may_gate` in `attempt`'s asks.
-- `rust/crates/writer/src/multi.rs`: `Speculation::grant` with `GlobalGate::Owner`.
+- `rust/crates/writer/src/pipeline.rs`: `Speculation::grant` with `GlobalGate::Owner`.
 
 Versions and shards are naturals; home is shard 0.
 -/

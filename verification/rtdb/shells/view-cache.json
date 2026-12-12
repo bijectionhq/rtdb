@@ -70,15 +70,15 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi.rs"
+        "rust/crates/writer/src/pipeline.rs"
       ],
       "require": {
-        "the residence makes its buffer pool from its confined unit store": "(?s)pub\\(crate\\) fn open\\(\\s*options: MultiOptions,\\s*db_log: SegmentLog,(?:(?!\\n    \\}).)*?let store = options\\.units\\.store\\(\\);\\s*let buffers = Arc::new\\(rtdb_unit_store::cache::BufferPool::with_budget\\(Arc::clone\\(&store\\), Arc::clone\\(&options\\.buffer_budget\\)\\)\\);(?:(?!\\n    \\}).)*?Ok\\(Self \\{\\s*db_log,\\s*options,\\s*store,\\s*buffers,"
+        "the residence makes its buffer pool from its confined unit store": "(?s)pub\\(crate\\) fn open\\(\\s*options: WriterOptions,\\s*db_log: SegmentLog,(?:(?!\\n    \\}).)*?let store = options\\.units\\.store\\(\\);\\s*let buffers = Arc::new\\(rtdb_unit_store::cache::BufferPool::with_budget\\(Arc::clone\\(&store\\), Arc::clone\\(&options\\.buffer_budget\\)\\)\\);(?:(?!\\n    \\}).)*?Ok\\(Self \\{\\s*db_log,\\s*options,\\s*store,\\s*buffers,"
       }
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/writer.rs"
+        "rust/crates/writer/src/pipeline/writer.rs"
       ],
       "require": {
         "the holder confirms the same settled writer head it returns": "(?s)pub async fn confirmed_head\\(&self\\) -> Result<HeadState> \\{\\s*Ok\\(self\\.planned_head\\(\\)\\.await\\?\\.0\\)\\s*\\}.*?pub async fn planned_head\\(&self\\) -> Result<\\(HeadState, PlannedPublisher<\\x27_>\\)> \\{\\s*let cut = self\\.fresh_cut\\(\\)\\.await\\?;\\s*let \\(head, mark\\) = self\\s*\\.request\\(\\|reply\\| Submission::Control\\(Box::new\\(ports::WriterControl::PlannedHead \\{ cut, reply \\}\\)\\)\\)\\s*\\.await\\?;"
@@ -86,7 +86,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/writer/ports.rs"
+        "rust/crates/writer/src/pipeline/writer/ports.rs"
       ],
       "require": {
         "planned head control confirms the same settled writer head it returns": "(?s)Self::PlannedHead \\{ cut, reply \\} => \\{.*?if let Some\\(home\\) = database\\.is_sharded\\(\\)\\.then\\(\\|\\| database\\.plane\\(\\)\\.home_head\\(database\\)\\)\\.flatten\\(\\) \\{\\s*return Ok\\(\\(home, database\\.erasure_reader\\.mark\\(\\)\\)\\);\\s*\\}\\s*if !matches!\\(database\\.role\\(\\), Role::Writer\\(_\\)\\) \\{\\s*return Err\\(no_writer\\(\\)\\);\\s*\\}\\s*database\\.seat_lifecycle\\(\\)\\.confirm_cut\\(cut\\)\\.await\\?;\\s*Ok\\(\\(database\\.head\\(\\), database\\.erasure_reader\\.mark\\(\\)\\)\\)"
@@ -211,7 +211,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/writer/ports.rs"
+        "rust/crates/writer/src/pipeline/writer/ports.rs"
       ],
       "require": {
         "receipt lookup waits on the actor before replying": "(?s)Self::TxStatus \\{ key, reply \\} => \\{\\s*let result = db\\.writes\\(\\)\\.tx_status\\(&key\\)\\.await;.*?pub async fn tx_status\\(&self, key: &\\[u8\\]\\) -> Result<Receipt> \\{\\s*let key = key\\.to_vec\\(\\);\\s*self\\.call_control\\(\\|reply\\| WriterControl::TxStatus \\{ key, reply \\}\\)\\.await"

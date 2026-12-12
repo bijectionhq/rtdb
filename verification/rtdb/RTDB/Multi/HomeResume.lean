@@ -53,7 +53,7 @@ Production correspondence (`shells/home-resume.json`):
   `Adopted` tail), `Home::{resuming, open, raise_time, current}`.
 - `rust/crates/tx/src/replay.rs`: `Committed::fold_adopted` (`shells/adopted-replay.json`, `home's cut time covers every
   adopted frame`).
-- `rust/crates/writer/src/multi/sequencer.rs`: `Sequencer::{home, grant_on}`'s first version.
+- `rust/crates/writer/src/pipeline/sequencer.rs`: `Sequencer::{home, grant_on}`'s first version.
 - `rust/crates/shard/src/lib.rs`: `reseat_in_memory_home`.
 - `rust/crates/shard/src/owner/runtime.rs`: `WriterCore::shard_runtime`.
 - `rust/crates/shard/src/multi/sharded.rs`: `WriterCore::start_shards` (`globals_through`, `raise_time`).

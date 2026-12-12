@@ -19,7 +19,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/writer/row_deadlines.rs"
+        "rust/crates/writer/src/pipeline/writer/row_deadlines.rs"
       ],
       "require": {
         "the pool arms and ends a deadline under the database the writer reports under, not the one whose head holds the roots (SHARD-v2 R4)": "reporter\\.arm_row_deadline\\(self\\.reported\\.0,\\s*timer\\)[\\s\\S]*?reporter\\.row_deadlines_ended\\(self\\.reported\\.0,\\s*&self\\.ended\\)",

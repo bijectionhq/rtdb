@@ -89,7 +89,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/erasure.rs"
+        "rust/crates/writer/src/pipeline/erasure.rs"
       ],
       "require": {
         "the live cell bound is a fallback only for unwritten entries": "for\\s+at\\s+in\\s+\\[position,\\s+position\\.saturating_sub\\(1\\)\\]\\s+\\{\\s+if\\s+let\\s+Some\\(entry\\)\\s+=\\s+rtdb_fold_persisted::ledger::erase_ledger::written_entry\\(store,\\s+domain,\\s+database,\\s+at\\)\\.await\\?\\s+\\{\\s+return\\s+entry\\.inflight\\(\\);\\s+\\}\\s+\\}\\s+Ok\\(self\\.database\\.options\\.erase_inflight\\)",
@@ -122,7 +122,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/writer/ports.rs"
+        "rust/crates/writer/src/pipeline/writer/ports.rs"
       ],
       "require": {
         "the actor resolves each missed erase at its recorded in-flight bound": "let erasure = db\\.erasure\\(\\);\\s+let \\(current, witnesses\\) = erasure\\.erase_inflight\\(\\);\\s+let mut bounds = BTreeMap::new\\(\\);\\s+for position in positions \\{\\s+bounds\\.insert\\(position, erasure\\.recorded_inflight\\(position\\)\\.await\\?\\);\\s+\\}\\s+Ok\\(\\(current, bounds, witnesses\\)\\)"

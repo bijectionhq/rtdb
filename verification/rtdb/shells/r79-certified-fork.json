@@ -19,7 +19,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/writer/ports.rs"
+        "rust/crates/writer/src/pipeline/writer/ports.rs"
       ],
       "require": {
         "the placed fork shares the writer's staging path and composes at the certified cut": "ForkImageCut::Certified \\{ proof, time \\} => \\{\\s*let composed = plane\\.compose_certified_fork\\(db, child, &proof\\)\\.await\\?;\\s*if composed\\.cut\\.basis != proof\\.basis\\(\\) \\|\\| composed\\.cut\\.system_time != time[\\s\\S]*?db\\.forks\\(\\)\\.composed_birth"

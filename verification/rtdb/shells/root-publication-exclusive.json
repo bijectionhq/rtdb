@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/writer/src/multi/erasure.rs"
+        "rust/crates/writer/src/pipeline/erasure.rs"
       ],
       "require": {
         "HG6 every mask publication adds its own Publishing instance and settles the issuer's subtree before the mark (\u00a72.10-H.16.1)": "let mut fence = HoldFence::publication\\(self\\.database\\.family_lineage\\(\\), issuer, position\\);\\s*let instance = fence\\.open_publication\\(store, Vec::new\\(\\)\\)\\.await\\?;\\s*self\\.database\\.family_capture\\(\\)\\.settle_subtree\\(issuer, &instance\\)\\.await\\?;\\s*let marked = ledger\\.publish_and_mark\\(position\\)\\.await\\?;",
@@ -20,7 +20,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/erasure/hold.rs"
+        "rust/crates/writer/src/pipeline/erasure/hold.rs"
       ],
       "require": {
         "H.19 G2 the issuer settles only its strict descendants' streams, found after the instance was added": "let mut pending: Vec<Uuid> = lineage::children\\(store, issuer\\)\\.await\\?\\.into_iter\\(\\)\\.collect\\(\\);",
@@ -46,7 +46,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/writer/decisions.rs"
+        "rust/crates/writer/src/pipeline/writer/decisions.rs"
       ],
       "require": {
         "H.19 G4 an N = 1 hold committed at v becomes v's publication before it publishes (\u00a72.10-H.19 G4, H.15.8)": "fence\\.publish_hold\\(self\\.store\\.as_ref\\(\\),\\s*\\|phase\\|\\s*\\*phase\\s*==\\s*FencePhase::Captured,\\s*receipt\\.basis\\.position\\(\\)\\)\\.await\\?;\\s*\\}\\s*self\\.discard_stages_closed_at\\(receipt\\.basis\\.position\\(\\)\\)\\.await\\?;\\s*self\\.erasure\\(\\)\\.write_owed_ledger_entry\\(receipt\\.basis\\.position\\(\\)\\)\\.await\\?;"
@@ -54,7 +54,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi.rs"
+        "rust/crates/writer/src/pipeline.rs"
       ],
       "require": {
         "H.19 G4 a successor settles the stopped writer's hold before its owed entry publishes (\u00a72.10-H.19 G4)": "self\\.settle_previous_family_hold\\(writer_epoch\\)\\.await\\?;\\s*self\\.erasure_work\\(\\)\\.finish_owed_erasure\\(\\)\\.await\\s*\\}\\.await;"

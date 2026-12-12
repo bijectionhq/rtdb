@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/writer/src/multi/erasure/scoped.rs"
+        "rust/crates/writer/src/pipeline/erasure/scoped.rs"
       ],
       "require": {
         "R103 a scoped ledger entry carries its trusted stamp before raising the mark": "(?s)\\},\\ ready\\.kept_totals,\\ ready\\.purged_generations,\\ ready\\.edep_cover\\.as_ref\\(\\),.*?grant\\.publishers\\.into_iter\\(\\)\\.map\\(\\|publisher\\|\\ publisher\\.0\\)\\.collect\\(\\)\\)\\.await\\?;"

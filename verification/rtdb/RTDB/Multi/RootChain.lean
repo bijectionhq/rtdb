@@ -27,10 +27,10 @@ Production correspondence (`shells/root-chain.json`):
 - `rust/crates/shard/src/owner/home/log.rs`: `SegmentHomeLog::chain` (and `HomeLog::chain`'s refusal);
 - `rust/crates/shard/src/catalog_flush.rs`: `CatalogFlush::flush_home` (the `RootPublish` at the beacon,
   the anchor moved to `(sealed, bound.lsn)`);
-- `rust/crates/writer/src/multi/flush.rs`: `FlushRead::{chain_from, chain_at}`;
+- `rust/crates/writer/src/pipeline/flush.rs`: `FlushRead::{chain_from, chain_at}`;
 - `rust/crates/shard/src/multi/sharded.rs`: `start_shards` takes the anchor from `chain_from`.
 The unit test `shards_flush_into_their_own_catalogs_and_home_publishes_the_root_of_roots_a_replay_opens`
-(`rust/crates/writer/src/multi/tests/seated.rs`) checks the sealed chain against a link over the log.
+(`rust/crates/writer/src/pipeline/tests/seated.rs`) checks the sealed chain against a link over the log.
 -/
 
 namespace RTDB.Multi.RootChain

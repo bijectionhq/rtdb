@@ -18,7 +18,7 @@ use rtdb_value::error::{AnomalyCategory, Kind};
 use super::*;
 use rtdb_fold_persisted::placed_roots::recovery::Won;
 use rtdb_fold_persisted::persisted::history::ForkFrom;
-use crate::multi::ColdParked;
+use crate::pipeline::ColdParked;
 
 const KEY: KeyDigest = [1; 32];
 
@@ -464,7 +464,7 @@ async fn restorable_floor_survives_a_crash_before_gc_and_can_be_restored_after_g
 
 #[tokio::test]
 async fn park_archives_only_the_tail_of_a_partly_archived_segment() {
-    use crate::multi::cut_evidence::PACK_RECORDS;
+    use crate::pipeline::cut_evidence::PACK_RECORDS;
     use rtdb_unit_store::seal_archive::{Archive, SegmentRange};
 
     let cell = Cell::new();
@@ -1360,7 +1360,7 @@ async fn a_writer_whose_member_is_lost_rolls_in_place_and_keeps_its_seat_and_eve
     log.lose_member(degraded.id);
     assert!(writer.seat_status().needs_reseal());
 
-    assert!(matches!(writer.seat_lifecycle().roll().await.unwrap(), crate::multi::Roll::InPlace(_)), "a lost member rolls in place");
+    assert!(matches!(writer.seat_lifecycle().roll().await.unwrap(), crate::pipeline::Roll::InPlace(_)), "a lost member rolls in place");
     let units = cell.units();
     let archive = rtdb_unit_store::seal_archive::Archive::new(units.as_ref(), "test", DATABASE);
     let witness = archive.cut(degraded.genesis.base).await.unwrap().unwrap().witness;
@@ -1384,7 +1384,7 @@ async fn a_fenced_writer_never_rolls_in_place() {
     handle.maintenance.fence(&fenced).await.expect("a fence of the writer's segment");
     assert!(writer.seat_status().needs_reseal());
 
-    assert_eq!(writer.seat_lifecycle().roll().await.unwrap(), crate::multi::Roll::Fenced, "it seals onward by teardown");
+    assert_eq!(writer.seat_lifecycle().roll().await.unwrap(), crate::pipeline::Roll::Fenced, "it seals onward by teardown");
     assert_eq!(segment(&handle).await.id, fenced.id, "the head is unchanged");
 }
 
@@ -2514,7 +2514,7 @@ async fn an_erase_acknowledged_while_a_cut_uploads_is_absorbed_by_its_publicatio
     first.apply_transaction(&put(1, 1, "erased")).await.unwrap();
     first.apply_transaction(&put(2, 2, "kept")).await.unwrap();
     let writer_epoch = first.authority().unwrap();
-    let upload = first.flush_writer().begin_cut(writer_epoch, crate::multi::flush::Trigger::Park).await.unwrap().expect("live rows are due");
+    let upload = first.flush_writer().begin_cut(writer_epoch, crate::pipeline::flush::Trigger::Park).await.unwrap().expect("live rows are due");
     first.apply_transaction(&super::erase(3, 1)).await.unwrap();
     let uploaded = upload.upload().await.unwrap();
     first.flush_writer().finish_cut(writer_epoch, uploaded).await.unwrap().expect("the cut publishes");

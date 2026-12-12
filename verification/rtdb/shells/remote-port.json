@@ -75,7 +75,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/writer/ports.rs"
+        "rust/crates/writer/src/pipeline/writer/ports.rs"
       ],
       "forbid": {
         "no lazy shard endpoint: the writer hands home's endpoint to no peer front on request, it opens the front itself when it wakes": "ShardEndpoint|shard_endpoint"

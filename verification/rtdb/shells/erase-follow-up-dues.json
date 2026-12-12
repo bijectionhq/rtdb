@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/writer/src/multi/erasure.rs"
+        "rust/crates/writer/src/pipeline/erasure.rs"
       ],
       "require": {
         "the writer that writes an erase's ledger entry arms each follow-up it owes as a due of the issuer targeted at its owner (SHARD-v2 R52, R53)": "for after in AfterErase::owed\\(issuer,\\s*position,\\s*OwesAfterErase \\{ routers, kept_totals: !entry\\.kept_totals\\.is_empty\\(\\), fence: !entry\\.units\\.is_empty\\(\\) \\},\\s*&shards,\\s*&owners\\) \\{\\s*reporter\\.arm_after_erase\\(issuer,\\s*after\\)\\.await\\?;",

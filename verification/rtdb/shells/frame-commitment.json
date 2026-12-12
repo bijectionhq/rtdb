@@ -109,7 +109,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/cut_evidence.rs"
+        "rust/crates/writer/src/pipeline/cut_evidence.rs"
       ],
       "require": {
         "segment puncture verifies the covering root at the keeper checkpoint and starts at the segment genesis base": "if\\s+log\\.database\\(\\)\\s*!=\\s*database\\s*\\|\\|\\s*logkeeper_contract::root_digest\\(\\&image\\.root\\)\\s*!=\\s*coverage\\.root\\s*\\{\\s*return\\s+Err\\(invalid_evidence\\(\\)\\);\\s*\\}\\s*let\\s+ColdRoot::Root\\(root\\)\\s*=\\s*image\\.decode\\(\\)\\?\\s*else\\s*\\{\\s*return\\s+Err\\(invalid_evidence\\(\\)\\);\\s*\\};\\s*if\\s+root\\.root_publish\\.through\\.0\\s*<\\s*through\\.0\\s*\\{\\s*return\\s+Err\\(invalid_evidence\\(\\)\\);\\s*\\}\\s*let\\s+mut\\s+next\\s*=\\s*segment\\.genesis\\.base;",
@@ -151,7 +151,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/restore.rs"
+        "rust/crates/writer/src/pipeline/restore.rs"
       ],
       "require": {
         "heads report the shared restore cap time": "return Ok\\(rtdb_history::lineage::restore::restore_cap_time_micros\\(restore\\.cap\\.0, restore\\.scope_change\\.as_ref\\(\\)\\)\\.map\\(Timestamp\\)\\);"

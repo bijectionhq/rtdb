@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/writer/src/multi/writer/row_deadlines.rs"
+        "rust/crates/writer/src/pipeline/writer/row_deadlines.rs"
       ],
       "require": {
         "an owner's append projects each frame's own share against the enrollments its custody root holds at that frame's record offset (SHARD-v2 R73)": "let projected = match &self\\.owner \\{\\s*Some\\(owner\\) => owner\\.decision\\(&index\\.reaction_enrollments\\(roots\\)\\.await\\?\\)\\?,\\s*None => None,\\s*\\};\\s*let reactions = projected\\.as_ref\\(\\)\\.or\\(self\\.reactions\\.as_ref\\(\\)\\);",
@@ -13,7 +13,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/writer/row_deadlines/reactions.rs"
+        "rust/crates/writer/src/pipeline/writer/row_deadlines/reactions.rs"
       ],
       "require": {
         "the shard owner projects its resolved row effects without a sole-owner check (SHARD-v2 R73)": "pub fn decide\\(&self, owner: &ResolvedTransact, keys: &LineageKeys\\) -> Result<ReactionDecision> \\{[\\s\\S]*?self\\.observe\\(owner, keys, &mut decision\\)\\?;[\\s\\S]*?observe\\(&self\\.0, owner, keys, decision\\)[\\s\\S]*?index\\.observe\\(decision, owner\\.effects\\(\\)\\.iter\\(\\)\\.filter_map\\(changed_key\\), \\|table, key\\| coordinate_of\\(keys, table, key, false\\)\\.expect\\(\"ordinary keys always have a digest coordinate\"\\)\\)"
@@ -123,8 +123,8 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/writer.rs",
-        "rust/crates/writer/src/multi/writer/publication.rs"
+        "rust/crates/writer/src/pipeline/writer.rs",
+        "rust/crates/writer/src/pipeline/writer/publication.rs"
       ],
       "require": {
         "a database of shards stages a part carrying reaction edits only over a durable deadline index (SHARD-v2 R73, R37)": "if self\\.is_sharded\\(\\) && part\\.has_reaction_edits\\(\\) \\{\\s*self\\.require_reaction_index\\(\\)\\?;\\s*\\}",
@@ -142,7 +142,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/writer.rs",
+        "rust/crates/writer/src/pipeline/writer.rs",
         "rust/crates/writer/src/publication/directory/across.rs"
       ],
       "forbid": {
@@ -183,7 +183,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/writer/row_deadlines.rs"
+        "rust/crates/writer/src/pipeline/writer/row_deadlines.rs"
       ],
       "require": {
         "a custody slot answers a pending firing only while it holds the cursor's firing fired and unconsumed (SHARD-v2 R73)": "pub fn pending_firing\\(slots: &Slots\\) -> Option<Uuid> \\{\\s*match slots\\.get\\(REACTION_PURPOSE\\) \\{\\s*Some\\(Slot::FiredPending\\(fired\\)\\) => Some\\(fired\\.armed\\.event_id\\),\\s*_ => None,"
@@ -226,7 +226,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/writer/row_deadlines.rs"
+        "rust/crates/writer/src/pipeline/writer/row_deadlines.rs"
       ],
       "require": {
         "the in-memory custody records a checkpoint at each decision that changes it, and restores the checkpoint at the cut once per marker (SHARD-v2 R73, R60 \u00a74)": "if staged != before \\{ checkpoints\\.push\\(\\(decision\\.version\\(\\), staged\\.clone\\(\\)\\)\\); \\}[\\s\\S]*?if checkpoints\\.last_key_value\\(\\)\\.is_none_or\\(\\|\\(latest, _\\)\\| \\*latest >= marker\\) \\{ return Vec::new\\(\\); \\}\\s*let historical = checkpoints\\.range\\(\\.\\.=cut\\)\\.next_back\\(\\)"
@@ -242,7 +242,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/writer/row_deadlines.rs"
+        "rust/crates/writer/src/pipeline/writer/row_deadlines.rs"
       ],
       "require": {
         "an erase that names no row wakes each interest whose selection holds a row it ends, at the erase's version, in the owner's custody (SHARD-v2 R73, \u00a75.1 K6, R52)": "let mut decision = ReactionDecision::new\\(self\\.at\\);\\n\\s*ReactionInterests::from_durable\\(enrollments\\)\\?\\n\\s*\\.observe_rows\\(self\\.rows\\.iter\\(\\)\\.map\\(\\|row\\| \\(&row\\.table, row\\.key\\.as_slice\\(\\)\\)\\), keys, &mut decision\\)\\?;"

@@ -29,7 +29,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/seat.rs"
+        "rust/crates/writer/src/pipeline/seat.rs"
       ],
       "require": {
         "A read-only or sealed opener computes the checked floor before answering": "async fn open_reader[\\s\\S]*?database\\.seat_lifecycle\\(\\)\\.finish_checked_read\\(&log\\)\\.await[\\s\\S]*?async fn open_sealed_reader[\\s\\S]*?database\\.seat_lifecycle\\(\\)\\.finish_checked_read\\(&log\\)\\.await[\\s\\S]*?let floor = database\\.plane\\(\\)\\.checked_read_floor\\(database, log\\)\\.await\\?;\\s*database\\.seat\\.checked_read_floor = floor;"
@@ -37,7 +37,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/writer/ports.rs"
+        "rust/crates/writer/src/pipeline/writer/ports.rs"
       ],
       "require": {
         "Read admission keeps the greater of the durable and checked floors": "Ok\\(durable\\.max\\(self\\.checked_read_floor\\)\\)"

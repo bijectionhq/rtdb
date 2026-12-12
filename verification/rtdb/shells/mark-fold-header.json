@@ -11,7 +11,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi.rs"
+        "rust/crates/writer/src/pipeline.rs"
       ],
       "require": {
         "a writer whose replay folded a Place seals every later home frame PLACED (R79 §3.1)": "if\\s+state\\.transactions\\.head\\(\\)\\.meta\\.shard_placement\\(\\)\\.mark_fold_state\\(\\)\\.placed_from\\(\\)\\s+>\\s+0\\s+\\{\\s*self\\.db_log\\.mark_placed\\(\\);"
@@ -19,7 +19,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/writer/append.rs"
+        "rust/crates/writer/src/pipeline/writer/append.rs"
       ],
       "require": {
         "PLACED follows each Place in the group and the committed prefix (R79 §3.1 and §R6.2)": "let mut placed = self\\.db_log\\.placed\\(\\);[\\s\\S]*?placed \\|= matches!\\(write\\.entry\\.record, Record::Shard\\(ShardRecord::Place \\{ \\.\\. \\} \\| ShardRecord::FlushedPlace \\{ \\.\\. \\}\\)\\);\\s*self\\.db_log\\.encode\\(write\\.at, self\\.stream, &mut write\\.entry, \\(!placed\\)\\.then_some\\(write\\.tenancy\\)\\)"

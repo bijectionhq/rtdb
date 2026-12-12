@@ -144,7 +144,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/writer/row_deadlines.rs"
+        "rust/crates/writer/src/pipeline/writer/row_deadlines.rs"
       ],
       "require": {
         "selected Submit lane commands carry their decided receipt index into the reserved append (R74)": "(?s)for \\(address, principal, edit\\) in decision\\.lane_edits\\(\\).*?let receipts = write\\.reaction_receipts\\.as_ref\\(\\)\\.ok_or_else\\(invalid_frame\\)\\?;.*?application = Some\\(Self::with_reaction_lane\\(application, OwnerLaneEdit \\{.*?commit: edit\\.commit, at: decision\\.version\\(\\),.*?receipts: Arc::clone\\(receipts\\),",
@@ -177,7 +177,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/writer/row_deadlines/reactions.rs"
+        "rust/crates/writer/src/pipeline/writer/row_deadlines/reactions.rs"
       ],
       "require": {
         "signed keyed observations settle at their current lane addresses (R74)": "(?s)for \\(table, route\\) in addresses\\.keyed_rows\\(\\).*?route\\.coordinate\\(keyed\\.key\\(\\)\\)\\.filter\\(\\|hash\\| keyed\\.range\\(\\)\\.contains\\(\\*hash\\)\\).*?observation\\.hashes\\.insert\\(hash\\);.*?index\\.reaction_lanes\\(roots, &place\\.address, place\\.principal, self\\.at\\)\\.await\\?;.*?partition\\.covering\\(hash\\).*?decision\\.observe\\(place\\.address\\.lane\\(lane\\.guard\\(\\)\\.start\\)\\);"

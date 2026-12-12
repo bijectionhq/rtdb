@@ -37,7 +37,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/writer.rs"
+        "rust/crates/writer/src/pipeline/writer.rs"
       ],
       "require": {
         "a job planned at a shard's root is published into that shard's catalog by its writer, never home's (SHARD-v2 §2, §5.1 K11)": "None => WriterHandle::publish_job\\(self, record, planned\\)\\.await,\\s*Some\\(owner\\) => self\\.publish_owner_job\\(rtdb_format::log_record::shard::ShardId\\(owner\\), record, planned\\)\\.await,"

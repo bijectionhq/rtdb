@@ -33,7 +33,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/erasure/hold.rs"
+        "rust/crates/writer/src/pipeline/erasure/hold.rs"
       ],
       "require": {
         "H.15.7 a live issuer version is never captured before the allocation: it is read at the grant (\u00a72.10-H.15.7, H.2.4)": "if\\s*capture_issuer\\s*\\{\\s*self\\.capture_hold_head\\(\\&head,\\s*units,\\s*admission,\\s*\\&mut\\s*captured\\)"

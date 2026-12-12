@@ -17,9 +17,9 @@ use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
-use crate::multi::WriterCore;
+use crate::pipeline::WriterCore;
 use crate::reclaim::DomainReclaim;
-use crate::{MultiOptions, WriterHandle};
+use crate::{WriterOptions, WriterHandle};
 
 /// What every database an opener opens shares. Each field is the deployment's choice, so none defaults.
 #[derive(Clone)]
@@ -37,18 +37,18 @@ pub struct DatabaseSettings {
     /// The lineage secret of each database the domain opens, from its key home. A fork child is asked by its own id
     /// and answers with its parent's lineage secret, so that it shares its parent's iids.
     pub lineage_secrets: Arc<dyn rtdb_keys::lineage::LineageSecrets>,
-    /// Each database's `MultiOptions::erase_backlog`; [`crate::DEFAULT_ERASE_BACKLOG`] unless a deployment names one.
+    /// Each database's `WriterOptions::erase_backlog`; [`crate::DEFAULT_ERASE_BACKLOG`] unless a deployment names one.
     pub erase_backlog: usize,
-    /// Each database's `MultiOptions::erase_ledger_bytes`; [`crate::DEFAULT_ERASE_LEDGER_BYTES`] unless a deployment
+    /// Each database's `WriterOptions::erase_ledger_bytes`; [`crate::DEFAULT_ERASE_LEDGER_BYTES`] unless a deployment
     /// names one.
     pub erase_ledger_bytes: u64,
     pub hold_lease: std::time::Duration,
-    /// Each database's `MultiOptions::adapter_receipt_retention`; [`crate::DEFAULT_ADAPTER_RECEIPT_RETENTION`] unless a
+    /// Each database's `WriterOptions::adapter_receipt_retention`; [`crate::DEFAULT_ADAPTER_RECEIPT_RETENTION`] unless a
     /// deployment names one.
     pub adapter_receipt_retention: Duration,
-    /// Each database's `MultiOptions::legal_erasure_bound`: `domainStorage.legalErasureBound`.
+    /// Each database's `WriterOptions::legal_erasure_bound`: `domainStorage.legalErasureBound`.
     pub legal_erasure_bound: Duration,
-    /// Each database's `MultiOptions::erase_inflight`.
+    /// Each database's `WriterOptions::erase_inflight`.
     pub erase_inflight: rtdb_fold_core::erasure::EraseInflight,
 }
 
@@ -141,7 +141,7 @@ pub struct PoolPorts {
     /// The shard runtime the opener's writers start when a database runs more than one shard (SHARD-v2 §2): the node's, which
     /// carries its name, its peer front, its seat journal and the pool's live nodes. A test opener may leave it out, and its
     /// databases run one shard.
-    pub plane: Option<Arc<dyn crate::multi::plane::Plane>>,
+    pub plane: Option<Arc<dyn crate::pipeline::plane::Plane>>,
 }
 
 /// What an opener is built from: each field is the assembly's.
@@ -330,7 +330,7 @@ impl DatabaseOpener {
     async fn open(&self, db_id: Uuid) -> Result<WriterCore> {
         rtdb_fold_persisted::ledger::retirement::check_erase_retirement(self.reclaim.retires_erase_ledger())?;
         let founder = lineage_secrets::lineage_of(self.store.as_ref(), db_id).await?;
-        let options = MultiOptions {
+        let options = WriterOptions {
             database: db_id,
             monotonic: Arc::clone(&self.settings.monotonic),
             wall: Arc::clone(&self.settings.wall),
@@ -368,7 +368,7 @@ impl DatabaseOpener {
             legal_erasure_bound: self.settings.legal_erasure_bound,
             erase_inflight: self.settings.erase_inflight,
             shards: std::num::NonZeroU32::MIN,
-            plane: self.ports.plane.clone().unwrap_or_else(|| Arc::new(crate::multi::plane::NoPlane)),
+            plane: self.ports.plane.clone().unwrap_or_else(|| Arc::new(crate::pipeline::plane::NoPlane)),
         };
         let db_log = SegmentLog::new(db_id).with_record_protection(Arc::new(options.record_keys.protection(db_id, founder)));
         WriterCore::open(options, db_log)
@@ -433,7 +433,7 @@ impl DatabaseOpener {
     ) -> Result<WriterCore> {
         rtdb_log::checked_head(&log, &head.value)?;
         let mut database = self.reader_state(log.database()).await?;
-        database.seat_lifecycle().open_reader(log, head, root_store, opening, crate::multi::seat::ReadHead::Latest).await?;
+        database.seat_lifecycle().open_reader(log, head, root_store, opening, crate::pipeline::seat::ReadHead::Latest).await?;
         Ok(database)
     }
 
@@ -457,7 +457,7 @@ impl DatabaseOpener {
     ) -> Result<WriterCore> {
         rtdb_log::checked_head(&log, &head.value)?;
         let mut database = self.reader_state(log.database()).await?;
-        database.seat_lifecycle().open_reader(log, head, self.store.as_ref(), None, crate::multi::seat::ReadHead::Recorded).await?;
+        database.seat_lifecycle().open_reader(log, head, self.store.as_ref(), None, crate::pipeline::seat::ReadHead::Recorded).await?;
         Ok(database)
     }
 
@@ -558,7 +558,7 @@ fn attach_root_objects(roots: &rtdb_fold_persisted::placed_roots::ParentRoots, s
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::multi::test_support::{Cell as TestCell, DATABASE};
+    use crate::pipeline::test_support::{Cell as TestCell, DATABASE};
     use rtdb_fold_persisted::{
         catalog::{Successors, roots::FollowedSuccessors},
         ledger::retirement::{EnabledRetirement, Windows},

@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/writer/src/multi/floor_raise.rs"
+        "rust/crates/writer/src/pipeline/floor_raise.rs"
       ],
       "note": "SHARD-v2 \u00a71 and R60 S1. Before its checkpoint is stored, a placed Home pin authenticates the RootPublish following its beacon.",
       "require": {
@@ -11,7 +11,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/floor_raise.rs"
+        "rust/crates/writer/src/pipeline/floor_raise.rs"
       ],
       "note": "SHARD-v2 \u00a71 and R60 RC5. A pending fork clamps retention at the frontier of its admitted root.",
       "require": {
@@ -82,7 +82,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/floor_raise.rs"
+        "rust/crates/writer/src/pipeline/floor_raise.rs"
       ],
       "require": {
         "a database of shards raises through the sharded path and the global gating raise, never a bare append (SHARD-v2 A13, A21)": "if\\s+self\\.is_sharded\\(\\)\\s+\\{\\s+return\\s+self\\.plane\\(\\)\\.raise_floor\\(self,\\s+requested\\)\\.await;\\s+\\}"

@@ -52,7 +52,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/seat.rs"
+        "rust/crates/writer/src/pipeline/seat.rs"
       ],
       "require": {
         "the seat version comes from a fresh head naming its segment": "let head = seat\\.log\\.head\\(\\)\\.await\\.map_err\\(log_anomaly\\)\\?;\\s*match head\\.value \\{\\s*Head::Hot \\{ segment, \\.\\. \\} if segment == seat\\.segment\\(\\)\\.id => Ok\\(head\\.version\\),\\s*_ => Err\\(rtdb_log::no_writer\\(\\)\\),"
@@ -60,7 +60,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/fresh.rs"
+        "rust/crates/writer/src/pipeline/fresh.rs"
       ],
       "require": {
         "confirming a different hot cut waits for the roll to settle": "let own = match \\(self\\.database\\.db_log\\.seat\\(\\), &cut\\) \\{\\s*\\(Some\\(seat\\), FreshCut::Hot \\{ segment, \\.\\. \\}\\) if \\*segment != seat\\.segment\\(\\)\\.id => Some\\(seat\\.writer\\.settled\\(\\)\\.await\\.segment\\.id\\),\\s*\\(seat, _\\) => seat\\.map\\(\\|seat\\| seat\\.segment\\(\\)\\.id\\),\\s*\\};\\s*match cut \\{\\s*FreshCut::Hot \\{ segment, target, \\.\\. \\} if Some\\(segment\\) == own"
@@ -68,7 +68,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/park.rs"
+        "rust/crates/writer/src/pipeline/park.rs"
       ],
       "require": {
         "park seals the fresh matching seat version": "let version = super::seat::seat_version\\(&seat\\)\\.await\\?;\\s*let writer_epoch = AppendAuthority \\{ epoch: rtdb_value::coord::WriterEpoch\\(version\\.0\\) \\};\\s*match seat\\.log\\.seal_parked\\(version, parked\\.root\\.park\\(parked\\.chain\\)\\?, parked\\.recorded\\)\\.await"
@@ -84,7 +84,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/adapter_submit.rs"
+        "rust/crates/writer/src/pipeline/adapter_submit.rs"
       ],
       "require": {
         "adapter handoff reports the fresh matching seat version": "let version = super::seat::seat_version\\(&seat\\)\\.await\\?\\.0;\\s*let last_writer = seat\\.segment\\(\\)\\.genesis\\.writer;\\s*self\\.database\\.seat\\.epoch = None;\\s*self\\.database\\.writes\\(\\)\\.withdraw_writer\\(\\);\\s*self\\.database\\.seat\\.mark_handed_off\\(\\);\\s*Ok\\(AdapterHandoff \\{ epoch, cut, version, last_writer \\}\\)"
@@ -92,7 +92,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/fork.rs"
+        "rust/crates/writer/src/pipeline/fork.rs"
       ],
       "require": {
         "a head fork that rolls uses the rolled end in application coordinates": "let rolled = match self\\.database\\.seat_lifecycle\\(\\)\\.roll\\(\\)\\.await\\? \\{\\s*super::seat::Roll::InPlace\\(end\\) => Some\\(end\\),\\s*super::seat::Roll::NotDue \\| super::seat::Roll::Fenced => None,\\s*super::seat::Roll::Lost => return Err\\(rtdb_log::no_writer\\(\\)\\),\\s*\\};\\s*self\\.database\\.refresh\\(\\)\\.await\\?;\\s*self\\.database\\.authority\\(\\)\\?;\\s*let from = match \\(from, rolled\\) \\{\\s*\\(ForkFrom::Head, Some\\(end\\)\\) => ForkFrom::Position\\(self\\.database\\.state\\(\\)\\.stream\\.version\\(end\\)\\?\\.0\\),\\s*\\(from, _\\) => from,"
@@ -119,7 +119,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/writer/ports.rs"
+        "rust/crates/writer/src/pipeline/writer/ports.rs"
       ],
       "require": {
         "the actor rolls its owned seat": "(?s)Self::Roll\\(reply\\) => \\{\\s*let result = db\\.seat_lifecycle\\(\\)\\.roll\\(\\)\\.await;.*?pub async fn roll\\(&self\\) -> Result<Roll> \\{\\s*self\\.call_control\\(WriterControl::Roll\\)\\.await"
@@ -127,7 +127,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/seat.rs"
+        "rust/crates/writer/src/pipeline/seat.rs"
       ],
       "require": {
         "database roll passes the current segment and its checkpoint to the seat": "if\\s+!seat\\.writer\\.unfenced\\(seat\\.log\\.segments\\.as_ref\\(\\)\\)\\.await\\s+\\{\\s+return\\s+Ok\\(Roll::Fenced\\);\\s+\\}[\\s\\S]*?newest_checkpoint_in\\(self\\.database\\.store\\.as_ref\\(\\),\\s+self\\.database\\.options\\.database,\\s+segment\\.id\\)\\.await\\?;[\\s\\S]*?match\\s+seat\\.writer\\.roll\\(segment\\.id,\\s+checkpoint\\)\\.await\\s+\\{"
@@ -135,7 +135,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/seat.rs"
+        "rust/crates/writer/src/pipeline/seat.rs"
       ],
       "require": {
         "the seat reports lost or fenced once and never retries the failed roll": "Err\\(_\\)\\s+if\\s+!seat\\.writer\\.holds\\(\\)\\.await\\s+=>\\s+Ok\\(Roll::Lost\\),[\\s\\S]*?Err\\(WriteError::Definite\\(Refusal::HeadMoved\\s+\\{\\s+\\.\\.\\s+\\}\\s+\\|\\s+Refusal::Fenced\\)\\)\\s+=>\\s+Ok\\(Roll::Fenced\\),[\\s\\S]*?Err\\(error\\)\\s+=>\\s+Err\\(write_anomaly\\(error\\)\\),"

@@ -12,7 +12,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/fork.rs"
+        "rust/crates/writer/src/pipeline/fork.rs"
       ],
       "require": {
         "the cold birth root keeps only the digest and ciphertext": "let\\s+at\\s+=\\s+rtdb_log::segment_log::next\\(Lsn\\(fork\\.at\\)\\)\\?;\\s+let\\s+\\(filter_digest,\\s+sealed_filter\\)\\s+=\\s+self\\.database\\.options\\.record_keys\\s+\\.stage_fork_filter\\(child,\\s+fork\\.parent,\\s+at,\\s+filter\\)\\.await\\?;\\s+fork\\.filtered\\s+=\\s+Some\\(FilteredFork\\s+\\{\\s+owner:\\s+child,\\s+digest:\\s+root\\.digest,\\s+position:\\s+cut\\.basis\\.position\\(\\),\\s+time:\\s+cut\\.system_time,\\s+filter_digest,\\s+sealed_filter,\\s+parent_root:\\s+parent_root\\.root,\\s+\\}\\);"

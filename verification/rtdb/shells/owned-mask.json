@@ -118,7 +118,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/fork.rs"
+        "rust/crates/writer/src/pipeline/fork.rs"
       ],
       "require": {
         "ForkMaterialized waits until no live file is read masked (SHARD-v2 R60 P1 §5)": "if\\s*rtdb_maintenance::masked_files_remain\\(head\\.catalog\\(\\)\\)\\s*\\|\\|"

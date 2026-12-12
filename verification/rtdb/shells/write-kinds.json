@@ -69,7 +69,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/writer.rs"
+        "rust/crates/writer/src/pipeline/writer.rs"
       ],
       "require": {
         "the actor seals a durable receipt between submissions": "Some\\(\\(receipt,\\s*reply\\)\\)\\s*=\\s*seals\\.recv\\(\\)\\s*=>\\s*\\{\\s*let\\s+result\\s*=\\s*Box::pin\\(database\\.plane\\(\\)\\.seal\\(&mut\\s+database,\\s*receipt\\)\\)\\.await;\\s*let\\s+_\\s*=\\s*reply\\.send\\(result\\);\\s*continue;\\s*\\}",

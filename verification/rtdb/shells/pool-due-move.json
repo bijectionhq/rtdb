@@ -61,7 +61,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/park.rs"
+        "rust/crates/writer/src/pipeline/park.rs"
       ],
       "require": {
         "a Cold park merges and certifies home history before cutting or fencing": "pub async fn park_cold\\(&mut self\\) -> Result<ColdParked> \\{\\s*let merged_owners = self\\.database\\.is_sharded\\(\\);\\s*let writer_epoch = match self\\.database\\.prepare_park\\(\\)\\.await \\{\\s*Ok\\(writer_epoch\\) => writer_epoch,\\s*Err\\(error\\) => return Err\\(self\\.tail_moving_or\\(error\\)\\.await\\),\\s*\\};\\s*let seat =",
@@ -70,7 +70,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/flush.rs"
+        "rust/crates/writer/src/pipeline/flush.rs"
       ],
       "require": {
         "the writer park uses the same merge and home-history certification as the Cold park": "pub async fn park\\(&mut self\\) -> Result<Parked> \\{\\s*let writer_epoch = self\\.database\\.prepare_park\\(\\)\\.await\\?;\\s*self\\.database\\.seat_lifecycle\\(\\)\\.begin_parking\\(\\)\\?;"

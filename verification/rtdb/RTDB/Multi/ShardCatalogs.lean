@@ -28,7 +28,7 @@ Production correspondence (`shells/shard-catalogs.json`):
 - `rust/crates/shard/src/catalog_flush.rs`: `CatalogFlush::{flush_shard, flush_home, publish_roots}`.
 - `rust/crates/fold-persisted/src/catalog/pages/shards.rs`: `shard_catalog_id`.
 - `rust/crates/shard/src/multi/home.rs`: `Home::{append_exclusive, append_rooted, take}`.
-- `rust/crates/writer/src/multi/sequencer.rs`: `Sequencer::grant_on` (consecutive versions for one-slot asks).
+- `rust/crates/writer/src/pipeline/sequencer.rs`: `Sequencer::grant_on` (consecutive versions for one-slot asks).
 - `rust/crates/shard/src/owner/writer.rs`: `ShardWriter::{note_frame, last_frame}`.
 - `rust/crates/tx/src/replay.rs`: `Committed::make_resident`, the root-of-roots read.
 

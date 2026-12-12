@@ -51,7 +51,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/cut_evidence.rs"
+        "rust/crates/writer/src/pipeline/cut_evidence.rs"
       ],
       "require": {
         "on a multiplexed log the cut's position is its frame's, never through home's aligned offset": "if\\s+state\\.sharded\\(\\)\\s*\\{\\s*return\\s+state\\.home\\.lsn\\(version\\)\\s*\\.ok_or_else\\("
@@ -59,9 +59,9 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/writer.rs",
-        "rust/crates/writer/src/multi/writer/decisions.rs",
-        "rust/crates/writer/src/multi/writer/submission.rs"
+        "rust/crates/writer/src/pipeline/writer.rs",
+        "rust/crates/writer/src/pipeline/writer/decisions.rs",
+        "rust/crates/writer/src/pipeline/writer/submission.rs"
       ],
       "require": {
         "a write's caller prefetches its reads at the writer's last published snapshot before queueing it": "(?s)async fn order<T>\\(.*?let mut work = Work \\{ request, claims, origin, prefetched: None \\};\\s*if work\\.batchable\\(\\) && work\\.origin\\.scope\\(\\)\\.is_none\\(\\) \\{\\s*match self\\.prefetch\\(&work\\.request, &work\\.claims, work\\.origin\\.visibility\\(\\)\\)\\.await \\{\\s*Ok\\(reads\\) => work\\.prefetched = reads,\\s*Err\\(error\\) => tracing::debug!\\([^\\n]+\\),\\s*\\}\\s*\\}\\s*self\\.input\\s*\\.send\\(Submission::Write\\(work\\)\\).*?async fn prefetch\\(&self,[^\\n]*\\n\\s*let Some\\(snapshot\\) = self\\.snapshot\\.borrow\\(\\)\\.clone\\(\\) else \\{ return Ok\\(None\\) \\};\\s*let snapshot = &snapshot\\.decision;\\s*let mut admission = Admission::read\\(&self\\.memory\\)\\?;\\s*let reads = snapshot\\.prefetch\\(request, self\\.write_features, claims, visibility, &self\\.buffers, &mut admission\\)\\.await\\?;\\s*Ok\\(Some\\(Prefetched \\{ mark: snapshot\\.mark, reads, admission \\}\\)\\)",
@@ -78,10 +78,10 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/writer/append.rs"
+        "rust/crates/writer/src/pipeline/writer/append.rs"
       ],
       "require": {
-        "rolling groups hold the pipeline and deadline groups hold it through reservation and settlement": "pub\\(in crate::multi\\) async fn send\\(&self, batch: Prepared, kind: AppendKind\\) -> Sending \\{\\s*let ticket = if let Some\\(gate\\) = &self\\.hold_gate \\{(?s:.*?)\\};\\s*if\\ batch\\.row_deadlines\\.is_some\\(\\)\\ \\{(?s:.*?)match\\ writer\\.append\\(deadlines,\\ \\&batch\\.records,\\ kind\\)\\.await\\ \\{(?s:.*?)return\\ Sending::Sent\\(Sent\\ \\{\\ holds:\\ true,\\ landed:\\ Box::pin\\(landed\\)\\ \\}\\);\\s*\\}(?s:.*?)let\\ holds\\ =\\ pending\\.holds\\(\\);(?s:.*?)Sending::Sent\\(Sent\\ \\{\\ holds,\\ landed:\\ Box::pin\\(landed\\)\\ \\}\\)"
+        "rolling groups hold the pipeline and deadline groups hold it through reservation and settlement": "pub\\(in crate::pipeline\\) async fn send\\(&self, batch: Prepared, kind: AppendKind\\) -> Sending \\{\\s*let ticket = if let Some\\(gate\\) = &self\\.hold_gate \\{(?s:.*?)\\};\\s*if\\ batch\\.row_deadlines\\.is_some\\(\\)\\ \\{(?s:.*?)match\\ writer\\.append\\(deadlines,\\ \\&batch\\.records,\\ kind\\)\\.await\\ \\{(?s:.*?)return\\ Sending::Sent\\(Sent\\ \\{\\ holds:\\ true,\\ landed:\\ Box::pin\\(landed\\)\\ \\}\\);\\s*\\}(?s:.*?)let\\ holds\\ =\\ pending\\.holds\\(\\);(?s:.*?)Sending::Sent\\(Sent\\ \\{\\ holds,\\ landed:\\ Box::pin\\(landed\\)\\ \\}\\)"
       }
     },
     {
@@ -120,7 +120,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/writer/row_deadlines.rs"
+        "rust/crates/writer/src/pipeline/writer/row_deadlines.rs"
       ],
       "require": {
         "deadline transitions fold in group order over the prior write's roots": "let\\ mut\\ roots\\ =\\ before;\\s*let\\ mut\\ timers\\ =\\ BTreeMap::new\\(\\);\\s*let\\ mut\\ ended\\ =\\ Vec::new\\(\\);\\s*for\\ edits\\ in\\ decisions\\.clone\\(\\)\\ \\{\\s*roots\\ =\\ edits\\.stage\\(\\&index,\\ roots,\\ \\&mut\\ timers,\\ \\&mut\\ ended\\)\\.await\\.map_err\\(before_append\\)\\?;\\s*\\}(?s:.*?)let\\ append\\ =\\ bind\\(roots\\)\\.ok_or_else\\(\\|\\|\\ before_append\\(invalid_frame\\(\\)\\)\\)\\?;\\s*match\\ log\\.reserve_row_deadline_append\\(observed,\\ append\\)\\.await\\ \\{",

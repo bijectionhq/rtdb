@@ -8,7 +8,7 @@
       }
     },
     {
-      "paths": ["rust/crates/writer/src/multi.rs"],
+      "paths": ["rust/crates/writer/src/pipeline.rs"],
       "require": {
         "writer publishes the applied LSN from the installed state": "applied: tokio::sync::watch::Sender<Lsn>,[\\s\\S]*?let head = state\\.head;\\s*let advanced = self\\.applied\\.send_if_modified"
       }

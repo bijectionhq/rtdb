@@ -5,12 +5,12 @@ import RTDB.Core.History.Time
 sequencer's aligned grant at N = 1 is today's reservation.
 
 Source, bound step by step in `shells/funded-clock-range.json`:
-- `writer/src/multi/sequencer.rs` (restored with SHARD-v1 at c5e8f8b299 and 67f2e3c84e): `Sequencer::{grant, grant_on,
+- `writer/src/pipeline/sequencer.rs` (restored with SHARD-v1 at c5e8f8b299 and 67f2e3c84e): `Sequencer::{grant, grant_on,
   took, resume}`, `Grant::{frame, last}`, `Slots`, `GrantRequest`, `GlobalGate`, the model's `grant`, `took` and
   `resume`.
-- `writer/src/multi.rs`: `Speculation::{reserve, grant, grant_witnessed, took}`; `resolve_at_next`
-  (`writer/src/multi/writer.rs`) decides at the grant's `frame` and then takes the grant.
-- `writer/src/multi/writer.rs`: the `Sequencer::resume` of `recover_writer`'s reload and replay resume and of
+- `writer/src/pipeline.rs`: `Speculation::{reserve, grant, grant_witnessed, took}`; `resolve_at_next`
+  (`writer/src/pipeline/writer.rs`) decides at the grant's `frame` and then takes the grant.
+- `writer/src/pipeline/writer.rs`: the `Sequencer::resume` of `recover_writer`'s reload and replay resume and of
   `begin_write_recovery`, and `install_writer`'s `Sequencer::home` at the head's version. `decide_terminal`'s `Refuse`
   was an instance until the two-record timed protocol was deleted (Pass E, 9d2d9492d5); no live caller frees versions
   by a `Refuse` any more.

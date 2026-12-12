@@ -8,7 +8,7 @@
       }
     },
     {
-      "paths": ["rust/crates/writer/src/multi/fork.rs"],
+      "paths": ["rust/crates/writer/src/pipeline/fork.rs"],
       "require": {
         "writer checks the registered fork image through cold admission": "pub async fn folded_fork_birth\\(&self, birth: &RegisteredForkBirth\\)[\\s\\S]*?Committed::from_cold\\([\\s\\S]*?&ColdRoot::Fork\\(birth\\.fork\\(\\)\\.clone\\(\\)\\),\\s*\\)\\.await\\?;\\s*Ok\\(Arc::clone\\(&opened\\.transactions\\.head\\(\\)\\.meta\\)\\)"
       }

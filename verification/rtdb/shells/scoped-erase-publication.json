@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/writer/src/multi/erasure/scoped.rs"
+        "rust/crates/writer/src/pipeline/erasure/scoped.rs"
       ],
       "require": {
         "recovery starts with the live mark and the installed grants": "let marked = marks\\.read\\(database\\)\\.await\\?\\.erase\\.map\\(Version\\);\\s*if let Some\\(through\\) = marked \\{\\s*self\\.finish_mark_publication\\(through\\.0\\)\\.await\\?;\\s*\\}\\s*ScopedEraseLedger::recover\\(database, marked, installed\\)",

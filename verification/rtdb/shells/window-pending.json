@@ -31,7 +31,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi.rs"
+        "rust/crates/writer/src/pipeline.rs"
       ],
       "require": {
         "only an appended decision takes the next log position": "fn\\s*took\\(&mut\\s*self,\\s*stream:\\s*FrameCoordinates,\\s*grant:\\s*Grant,\\s*decision:\\s*&Decision\\)\\s*->\\s*Result<\\(\\)>\\s*\\{\\s*if\\s*let\\s*Decision::Append\\s*\\{\\s*position,\\s*\\.\\.\\s*\\}\\s*=\\s*decision\\s*\\{(?:(?!\\n        \\}\\n)[\\s\\S])*?self\\.next\\s*=\\s*next\\(stream\\.own_lsn\\(grant\\.last\\(\\)\\)\\?\\)\\?;\\s*\\}\\s*Ok\\(\\(\\)\\)\\s*\\}"
@@ -39,7 +39,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/writer.rs"
+        "rust/crates/writer/src/pipeline/writer.rs"
       ],
       "require": {
         "every write is witnessed by the keepers": "async\\s*fn\\s*write_witness\\(&self,\\s*request:\\s*&GuardedWrite\\)\\s*->\\s*Result<Option<rtdb_log::Witnessed>>\\s*\\{\\s*let\\s*Some\\(writer\\)\\s*=\\s*self\\.database\\.write_state\\.writer\\.as_ref\\(\\)\\s*else\\s*\\{\\s*if\\s*request\\.validates_only\\(\\)\\s*\\{\\s*return\\s*Ok\\(None\\);\\s*\\}\\s*return\\s*Err\\(no_writer\\(\\)\\);\\s*\\};\\s*writer\\.keeper_time\\.bounded\\(\\)\\.await\\.map\\(Some\\)",
@@ -49,10 +49,10 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/writer/decisions.rs"
+        "rust/crates/writer/src/pipeline/writer/decisions.rs"
       ],
       "require": {
-        "a single write answers its durable receipt first, judges not_before on its witness's lower bound and is granted that witness's time": "pub\\(in crate::multi\\)\\s*async\\s*fn\\s*decide_one\\((?:(?!\\n    \\}\\n)[\\s\\S])*?\\)\\s*->\\s*Result<Planned>\\s*\\{\\s*self\\.database\\.require_speculative_basis\\(basis\\)\\?;\\s*if let Some\\(turn\\) = request\\.turn\\(\\) \\{\\s*self\\.database\\.require_current_turn\\(turn\\)\\?;\\s*\\}\\s*if\\s*basis\\.is_none\\(\\)\\s*&&\\s*let\\s*Some\\(receipt\\)\\s*=\\s*self\\.database\\.write_view\\(\\)\\.retry_receipt\\(request,\\s*scope\\)\\.await\\?\\s*\\{\\s*return\\s*Ok\\(Planned::Answer\\(receipt\\)\\);\\s*\\}(?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s*witnessed\\s*=\\s*self\\.database\\.write_view\\(\\)\\.write_witness\\(request\\)\\.await\\?;(?:(?!\\n    \\}\\n)[\\s\\S])*?Decision::NotYet\\s*\\{\\s*retry_after\\s*\\}\\s*=>\\s*Err\\(rtdb_tx::decide::window_pending\\(retry_after\\)\\),(?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s*witnessed\\s*=\\s*witnessed\\.ok_or_else\\(no_writer\\)\\?;\\s*let\\s*now\\s*=\\s*witnessed\\.lower\\(\\);(?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s*grant\\s*=\\s*writer\\.grant_witnessed\\(stream,\\s*&witnessed,\\s*commit_ts,\\s*rtdb_tx::time_window::TimeWindow::of\\(request\\)\\)\\?;(?:(?!\\n    \\}\\n)[\\s\\S])*?DecisionContext::for_write\\(\\s*grant\\.frame\\(\\)\\.with_witnessed_lower\\(witnessed\\.lower\\(\\)\\)\\.with_commit_ts\\(commit_ts\\),\\s*now,\\s*write_ctx\\.with_counter_epoch\\(writer_epoch\\.epoch\\)\\);(?:(?!\\n    \\}\\n)[\\s\\S])*?writer\\.took\\(stream,\\s*grant,\\s*&decision\\)\\?;\\s*let mut planned = plan\\(decision,\\s*writer_epoch,\\s*stream,\\s*writer\\.pipeline\\.newest_staged\\(\\),\\s*writer\\.pipeline\\.meta\\(\\),\\s*family_mask_read\\)",
+        "a single write answers its durable receipt first, judges not_before on its witness's lower bound and is granted that witness's time": "pub\\(in crate::pipeline\\)\\s*async\\s*fn\\s*decide_one\\((?:(?!\\n    \\}\\n)[\\s\\S])*?\\)\\s*->\\s*Result<Planned>\\s*\\{\\s*self\\.database\\.require_speculative_basis\\(basis\\)\\?;\\s*if let Some\\(turn\\) = request\\.turn\\(\\) \\{\\s*self\\.database\\.require_current_turn\\(turn\\)\\?;\\s*\\}\\s*if\\s*basis\\.is_none\\(\\)\\s*&&\\s*let\\s*Some\\(receipt\\)\\s*=\\s*self\\.database\\.write_view\\(\\)\\.retry_receipt\\(request,\\s*scope\\)\\.await\\?\\s*\\{\\s*return\\s*Ok\\(Planned::Answer\\(receipt\\)\\);\\s*\\}(?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s*witnessed\\s*=\\s*self\\.database\\.write_view\\(\\)\\.write_witness\\(request\\)\\.await\\?;(?:(?!\\n    \\}\\n)[\\s\\S])*?Decision::NotYet\\s*\\{\\s*retry_after\\s*\\}\\s*=>\\s*Err\\(rtdb_tx::decide::window_pending\\(retry_after\\)\\),(?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s*witnessed\\s*=\\s*witnessed\\.ok_or_else\\(no_writer\\)\\?;\\s*let\\s*now\\s*=\\s*witnessed\\.lower\\(\\);(?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s*grant\\s*=\\s*writer\\.grant_witnessed\\(stream,\\s*&witnessed,\\s*commit_ts,\\s*rtdb_tx::time_window::TimeWindow::of\\(request\\)\\)\\?;(?:(?!\\n    \\}\\n)[\\s\\S])*?DecisionContext::for_write\\(\\s*grant\\.frame\\(\\)\\.with_witnessed_lower\\(witnessed\\.lower\\(\\)\\)\\.with_commit_ts\\(commit_ts\\),\\s*now,\\s*write_ctx\\.with_counter_epoch\\(writer_epoch\\.epoch\\)\\);(?:(?!\\n    \\}\\n)[\\s\\S])*?writer\\.took\\(stream,\\s*grant,\\s*&decision\\)\\?;\\s*let mut planned = plan\\(decision,\\s*writer_epoch,\\s*stream,\\s*writer\\.pipeline\\.newest_staged\\(\\),\\s*writer\\.pipeline\\.meta\\(\\),\\s*family_mask_read\\)",
         "a grouped write answers its durable receipt first, judges not_before on its witness's lower bound and is granted that witness's time": "async\\s*fn\\s*decide_group\\((?:(?!\\n    \\}\\n)[\\s\\S])*?if\\s*let\\s*Some\\(receipt\\)\\s*=\\s*self\\.database\\.write_view\\(\\)\\.retry_receipt\\(request,\\s*None\\)\\.await\\?\\s*\\{\\s*return\\s*Ok\\(Planned::Answer\\(receipt\\)\\);\\s*\\}(?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s*witnessed\\s*=\\s*self\\.database\\.write_view\\(\\)\\.write_witness\\(request\\)\\.await\\?\\.ok_or_else\\(no_writer\\)\\?;(?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s*now\\s*=\\s*witnessed\\.lower\\(\\);(?:(?!\\n    \\}\\n)[\\s\\S])*?let\\s*grant\\s*=\\s*writer\\.grant_witnessed\\(stream,\\s*&witnessed,\\s*commit_ts,\\s*rtdb_tx::time_window::TimeWindow::of\\(request\\)\\)\\?;(?:(?!\\n    \\}\\n)[\\s\\S])*?DecisionContext::for_write\\(\\s*grant\\.frame\\(\\)\\.with_witnessed_lower\\(witnessed\\.lower\\(\\)\\)\\.with_commit_ts\\(commit_ts\\),\\s*now,(?:(?!\\n    \\}\\n)[\\s\\S])*?writer\\.took\\(stream,\\s*grant,\\s*&decision\\)\\?;\\s*plan\\(decision,\\s*writer_epoch,\\s*stream,\\s*writer\\.pipeline\\.newest_staged\\(\\),\\s*writer\\.pipeline\\.meta\\(\\),\\s*family_mask_read(?:\\.clone\\(\\))?\\)"
       }
     },
@@ -86,7 +86,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/writer/submission.rs"
+        "rust/crates/writer/src/pipeline/writer/submission.rs"
       ],
       "require": {
         "a staged write publishes in one record with no terminal slot": "Ok\\(Planned::Append\\(write\\)\\)\\s+=>\\s+staged\\.push_back\\(Staged\\s+\\{\\s+work,\\s+write,\\s+\\}\\),"

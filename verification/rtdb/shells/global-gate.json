@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/writer/src/multi/sequencer.rs"
+        "rust/crates/writer/src/pipeline/sequencer.rs"
       ],
       "require": {
         "home's gate has no ceiling and another shard's stops below the oldest uncommitted global record": "fn\\s+ceiling\\(self\\)\\s*\\->\\s*Option<Version>\\s*\\{\\s*match\\s+self\\s*\\{\\s*Self::Owner\\s*\\|\\s*Self::Shard\\s*\\{\\s*uncommitted:\\s*None\\s*\\}\\s*=>\\s*None,\\s*Self::Shard\\s*\\{\\s*uncommitted:\\s*Some\\(global\\)\\s*\\}\\s*=>\\s*Some\\(Version\\(global\\.0\\.saturating_sub\\(1\\)\\)\\),\\s*\\}\\s*\\}",
@@ -98,7 +98,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi.rs"
+        "rust/crates/writer/src/pipeline.rs"
       ],
       "require": {
         "at one shard the writer's grant takes the owner gate": "self\\.sequencer\\.grant\\(stream,\\s*after,\\s*GlobalGate::Owner,\\s*\\&\\[request\\]\\)"

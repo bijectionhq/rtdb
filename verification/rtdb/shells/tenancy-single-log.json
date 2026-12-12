@@ -57,7 +57,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/writer.rs"
+        "rust/crates/writer/src/pipeline/writer.rs"
       ],
       "require": {
         "SP7-N1 a local append uses the decided fold and the restore uses its cap and new marker": "write\\.tenancy = TenancyCommitment \\{\\s*tree: self\\.database\\.head\\(\\)\\.meta\\.tenancy_tree_at\\(cap\\),\\s*incarnation_marker: write\\.version,\\s*\\};[\\s\\S]*?fn head_tenancy\\([\\s\\S]*?tree: meta\\.tenancy_tree\\(\\), incarnation_marker: meta\\.fence_incarnation\\(\\)\\.marker[\\s\\S]*?Decision::Append \\{ position, entry \\} => Planned::Append\\(Append \\{\\s*genesis: None,\\s*tenancy: head_tenancy\\(meta\\),"
@@ -65,7 +65,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/writer/decisions.rs"
+        "rust/crates/writer/src/pipeline/writer/decisions.rs"
       ],
       "require": {
         "SP7-N1 a staged append takes tenancy from the resulting speculative fold": "writer\\.took\\(stream, grant, &decision\\)\\?;[\\s\\S]*?plan\\(decision, writer_epoch, stream, writer\\.pipeline\\.newest_staged\\(\\), writer\\.pipeline\\.meta\\(\\), family_mask_read\\)"

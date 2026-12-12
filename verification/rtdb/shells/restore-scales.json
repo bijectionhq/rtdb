@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/writer/src/multi/restore.rs"
+        "rust/crates/writer/src/pipeline/restore.rs"
       ],
       "note": "SHARD-v2 §1. The registered publication establishes awake restore coverage by version.",
       "forbid": {
@@ -11,7 +11,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/fork.rs"
+        "rust/crates/writer/src/pipeline/fork.rs"
       ],
       "require": {
         "timed fork and awake restore check the registered publication frontier": "async fn local_retained_root\\(&mut self, at: Option<rtdb_value::coord::Lsn>\\) -> Result<\\(RegisteredRetainedRoot, RootPublish\\)>[\\s\\S]*?let registered = self\\.registered_root\\(publish\\.through, publish\\.root\\)\\.await\\?;\\s+Ok\\(\\(registered, publish\\)\\)[\\s\\S]*?let \\(root, publish\\) = self\\.local_retained_root\\(None\\)\\.await\\?;\\s+let head = self\\.database\\.state\\(\\)\\.transactions\\.head\\(\\);\\s+if !publish\\.covers_version\\(head\\.cut\\(\\)\\.basis\\.version\\(\\)\\) \\{"
@@ -43,7 +43,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/fork.rs"
+        "rust/crates/writer/src/pipeline/fork.rs"
       ],
       "require": {
         "a filtered fork materializes the version selected by its parent fold": "let head = open_fork\\(child, registered, fork\\.as_of\\(\\), origin\\.exact, fork\\.birth_time, &self\\.database\\.catalogs\\)\\.await\\?;\\s+check_filtered_cut\\(fork\\.parent, head\\.meta\\.inherited_birth_version\\(\\), cut\\)\\?;[\\s\\S]*?fn check_filtered_cut\\(parent: Uuid, selected: Option<Version>, cut: Cut\\) -> Result<\\(\\)> \\{\\s+if cut\\.basis\\.database_id\\(\\) != \\*parent\\.as_bytes\\(\\) \\|\\| selected != Some\\(cut\\.basis\\.version\\(\\)\\)"
@@ -59,7 +59,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/seat.rs"
+        "rust/crates/writer/src/pipeline/seat.rs"
       ],
       "require": {
         "the writer signs the inherited version of its authenticated cold birth": "let\\s+cold_birth_version\\s+=\\s+state\\.transactions\\.head\\(\\)\\.meta\\.inherited_birth_version\\(\\);\\s+let\\s+cold_cut_time\\s+=\\s+\\{\\s+let\\s+cut\\s+=\\s+state\\.transactions\\.head\\(\\)\\.cut\\(\\);\\s+\\(cut\\.basis\\.position\\(\\)\\s+>\\s+0\\s+\\&\\&\\s+cut\\.system_time\\s+!=\\s+Timestamp::MIN\\)\\.then_some\\(cut\\.system_time\\)\\s+\\};\\s+self\\.database\\.install_committed\\(state\\);\\s+if\\s+let\\s+Some\\(basis\\)\\s+=\\s+\\&named\\s+\\{\\s+self\\.check_root_basis\\(\\&cold,\\s+basis\\)\\.await\\?;\\s+\\}\\s+self\\.database\\.recover_archive_prefix\\(opened\\)\\.await\\?;\\s+self\\.database\\.catch_up\\(through\\)\\.await\\?;\\s+self\\.database\\.erasure_work\\(\\)\\.refresh_ledgers\\(\\)\\.await\\?;\\s+self\\.database\\.seat\\.witnessed\\.resume\\(self\\.database\\.state\\(\\)\\.witnessed\\.clone\\(\\)\\);\\s+if\\s+self\\.database\\.state\\(\\)\\.epoch\\s+>\\s+writer_epoch\\.epoch\\s+\\{\\s+return\\s+Err\\(rtdb_log::no_writer\\(\\)\\);\\s+\\}\\s+self\\.database\\.write_view\\(\\)\\.keep_rolled_evidence\\(writer_epoch\\)\\.await\\?;\\s+self\\.database\\.seat\\.epoch\\s+=\\s+Some\\(writer_epoch\\);\\s+let\\s+unwritten\\s+=\\s+self\\.database\\.state\\(\\)\\.head\\s+==\\s+opened;\\s+if\\s+matches!\\(cold,\\s+ColdRoot::Empty\\s+\\{\\s+\\.\\.\\s+\\}\\)\\s+\\&\\&\\s+unwritten\\s+\\{\\s+//\\s+An\\s+empty\\s+birth\\s+has\\s+no\\s+inherited\\s+catalog\\s+to\\s+register\\s+before\\s+it\\s+opens\\.\\s+rtdb_fold_persisted::placed_roots::put_birth_root\\(self\\.database\\.store\\.as_ref\\(\\),\\s+self\\.database\\.options\\.database,\\s+\\&root,\\s+None\\)\\.await\\?;\\s+\\}\\s+if\\s+matches!\\(cold,\\s+ColdRoot::Root\\(_\\)\\)\\s+\\&\\&\\s+matches!\\(root\\.basis,\\s+RootBasis::Checkpoint\\(_\\)\\)\\s+\\{\\s+rtdb_fold_persisted::placed_roots::publication::put_cold_if_missing\\(self\\.database\\.store\\.as_ref\\(\\),\\s+self\\.database\\.options\\.database,\\s+writer_epoch\\.epoch\\.0,\\s+\\&root\\)\\.await\\?;\\s+\\}\\s+let\\s+is_birth\\s+=\\s+!matches!\\(cold,\\s+ColdRoot::Root\\(_\\)\\);\\s+let\\s+first\\s+=\\s+self\\.database\\.prepare_birth_append\\(\\&cold,\\s+cold_birth_version,\\s+cold_cut_time,\\s+unwritten\\)\\.await\\?;\\s+let\\s+birth_at\\s+=\\s+is_birth\\.then\\(\\|\\|\\s+rtdb_log::segment_log::next\\(opened\\)\\)\\.transpose\\(\\)\\?;"
@@ -67,7 +67,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/restore.rs"
+        "rust/crates/writer/src/pipeline/restore.rs"
       ],
       "require": {
         "unseated fork restore admits versions through the folded inherited frontier": "let frontier = if let Some\\(inherited\\) = self\\.unwoken_version\\(\\) \\{\\s+inherited\\s+\\} else \\{\\s+head\\.cut\\(\\)\\.basis\\.version\\(\\)\\.max\\(state\\.stream\\.version\\(state\\.head\\)\\?\\)\\s+\\};\\s+if target > frontier \\{",
@@ -111,7 +111,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/fork.rs"
+        "rust/crates/writer/src/pipeline/fork.rs"
       ],
       "require": {
         "an as-of fork stages the exact version the opened birth inherited": "let stage_cut = origin\\.exact\\.or_else\\(\\|\\| head\\.meta\\.inherited_birth_version\\(\\)\\.zip\\(fork\\.as_of\\(\\)\\)\\);"
@@ -128,7 +128,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/fork.rs"
+        "rust/crates/writer/src/pipeline/fork.rs"
       ],
       "require": {
         "the writer's exact child basis crosses the root opener as a version": "pub\\s+struct\\s+ChildBasis\\s*\\{\\s*pub\\s+point:\\s*PinnedRoot,\\s*pub\\s+parent:\\s*Checkpoint,\\s*pub\\s+exact:\\s*Option<\\(Version,\\s*Timestamp\\)>,[\\s\\S]*?open_fork\\(child, registered, fork\\.as_of\\(\\), origin\\.exact, fork\\.birth_time, &self\\.database\\.catalogs\\)\\.await\\?;"
@@ -144,7 +144,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/fork.rs"
+        "rust/crates/writer/src/pipeline/fork.rs"
       ],
       "require": {
         "floor projection compares the requested version against the applied version frontier": "let\\s+head_version\\s*=\\s*if\\s+state\\.sharded\\(\\)\\s*\\{\\s*state\\.stream_top\\(\\)\\.into_iter\\(\\)\\.chain\\(state\\.newest_root\\(\\)\\.map\\(\\|root\\|\\s*root\\.root_publish\\.frontier\\)\\)\\s*\\.max\\(\\)\\.unwrap_or_else\\(\\|\\|\\s*head\\.cut\\(\\)\\.basis\\.version\\(\\)\\)\\s*\\}\\s*else\\s*\\{\\s*state\\.stream\\.version\\(state\\.head\\)\\?\\s*\\};\\s*if\\s+Version\\(position\\)\\s*>\\s*head_version\\s*\\{\\s*return\\s+Ok\\(RestorableFloor::default\\(\\)\\);"

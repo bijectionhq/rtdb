@@ -110,8 +110,8 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/writer.rs",
-        "rust/crates/writer/src/multi/writer/publication.rs"
+        "rust/crates/writer/src/pipeline/writer.rs",
+        "rust/crates/writer/src/pipeline/writer/publication.rs"
       ],
       "require": {
         "a database of shards stages through its running runtime; one whose runtime has not started refuses (SHARD-v2 R37)": "if !self\\.is_sharded\\(\\) && self\\.options\\.shards\\.get\\(\\) != 1 \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::SHARD_UNSUPPORTED",

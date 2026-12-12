@@ -52,7 +52,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/seat.rs"
+        "rust/crates/writer/src/pipeline/seat.rs"
       ],
       "require": {
         "production starts the shards through the one constructor, from the count placement names": "match\\s+self\\.database\\.placed_shards\\(\\)\\s*\\{\\s*Some\\(shards\\)\\s*=>\\s*self\\.database\\.start_shards_with\\(shards\\)\\.await\\?,"
@@ -71,7 +71,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi.rs"
+        "rust/crates/writer/src/pipeline.rs"
       ],
       "require": {
         "N = 1 starts nothing: no count above one, no runtime": "std::num::NonZeroU32::new\\(count\\)\\.filter\\(\\|count\\|\\s*count\\.get\\(\\)\\s*>\\s*1\\)",

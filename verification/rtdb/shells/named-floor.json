@@ -62,7 +62,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/backup.rs"
+        "rust/crates/writer/src/pipeline/backup.rs"
       ],
       "require": {
         "a release frees every owner before it answers (R76)": "self\\.spread_named_floors\\(\\)\\.await\\?;\\s*self\\.database\\.flush_read\\(\\)\\.advance_history_floor\\(writer_epoch\\)",

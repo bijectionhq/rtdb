@@ -131,7 +131,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/writer.rs"
+        "rust/crates/writer/src/pipeline/writer.rs"
       ],
       "require": {
         "a request that erases is never throttled, whether or not it also writes (K11)": "if\\ request\\.adapter_submit\\(\\)\\.is_some_and\\(\\|\\(_,\\ submit\\)\\|\\ submit\\.erases\\(\\)\\)\\ \\{\\ Self::Never\\ \\}\\ else\\ \\{\\ Self::Always\\ \\}"
@@ -139,7 +139,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/writer/decisions.rs"
+        "rust/crates/writer/src/pipeline/writer/decisions.rs"
       ],
       "require": {
         "a never-throttled admission reaches the erasing gate (K11)": "Throttle::Never\\ =>\\ self\\.database\\.write_state\\.unpublished\\.admit_erasing\\(bytes,\\ max_l0\\),",
@@ -148,7 +148,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi.rs"
+        "rust/crates/writer/src/pipeline.rs"
       ],
       "require": {
         "a database's budget is throttled by its own standing alone (K11)": "UnpublishedBudget::behind\\(options\\.limits,\\ options\\.reclaim\\.erasure_behind\\(options\\.database\\)\\)\\?"
@@ -273,7 +273,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/writer.rs"
+        "rust/crates/writer/src/pipeline/writer.rs"
       ],
       "require": {
         "a database's decisions stamp its configured legal erasure bound (K11)": "state\\.transactions\\.clone\\(\\)\\.with_legal_erasure_bound\\(self\\.database\\.options\\.legal_erasure_bound\\);"

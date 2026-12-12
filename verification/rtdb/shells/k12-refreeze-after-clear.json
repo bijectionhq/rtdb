@@ -10,7 +10,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/flush.rs"
+        "rust/crates/writer/src/pipeline/flush.rs"
       ],
       "require": {
         "E.9 K12 flush requires the member's resolution": "erasure\\.resolve_family_erasures\\(\\)\\.await\\?;\\s+erasure\\.require_family_resolved\\(\\)"

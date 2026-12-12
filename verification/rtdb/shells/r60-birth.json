@@ -25,7 +25,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/fork.rs"
+        "rust/crates/writer/src/pipeline/fork.rs"
       ],
       "require": {
         "a composed child references every owner database before its catalog is durable (SHARD-v2 R60 P1 §6)": "rtdb_unit_store::crypt::lineage::reference_owners\\(store\\.as_ref\\(\\),\\s*child,\\s*owners\\)\\.await\\?;[\\s\\S]*?let\\s*\\(written,\\s*_\\)\\s*=\\s*write_root\\(\\&head\\.image\\(\\)\\?,\\s*head\\.catalog\\(\\),\\s*at,\\s*\\&output\\)\\.await\\?;",
@@ -69,7 +69,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/fork.rs"
+        "rust/crates/writer/src/pipeline/fork.rs"
       ],
       "require": {
         "a filtered composed child, whose rows are written anew, keeps no cap of the composed birth (SHARD-v2 R60 P1 §4)": "if let Some\\(capped\\) = head\\.meta\\.fork_caps\\(\\)\\.iter\\(\\)\\.map\\(\\|cap\\| cap\\.at\\)\\.max\\(\\) \\{\\s+head\\.meta = Arc::new\\(head\\.meta\\.materialized_through\\(capped\\)\\);\\s+\\}"

@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/writer/src/multi/seat.rs"
+        "rust/crates/writer/src/pipeline/seat.rs"
       ],
       "require": {
         "Latest and recorded reads replay the scanned prefix": "let through = match \\(read_head, seated\\)[\\s\\S]*?scan_first_open\\(database, &log, seated, &state, through\\)\\.await\\?;\\s*database\\.seat\\.opening_root = Some\\(root\\);\\s*database\\.install_committed\\(state\\);[\\s\\S]*?database\\.catch_up\\(through\\)\\.await\\?;[\\s\\S]*?else if database\\.db_log\\.seat\\(\\)\\.is_some\\(\\) \\{\\s*if database\\.state\\(\\)\\.head != through \\{\\s*database\\.catch_up\\(through\\)\\.await\\?;",

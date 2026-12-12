@@ -36,7 +36,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/writer/ports.rs"
+        "rust/crates/writer/src/pipeline/writer/ports.rs"
       ],
       "require": {
         "Stage leaves the ordered attempt to use the writer handle's bounded binding park": "(?s)pub async fn stage_publication_part.*?call_after_cut\\(\\|reply\\| AfterCutControl::StagePart \\{[^}]*\\}\\)\\.await;\\s*match result \\{\\s*Err\\(error\\) if error\\.code == rtdb_tx::errors::BINDING_REPLAN => \\{\\s*self\\.wait_to_rejudge_binding\\(&mut applied, &mut binding_deadline, binding_end\\)\\.await\\?;"

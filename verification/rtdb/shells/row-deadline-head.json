@@ -43,7 +43,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/writer/row_deadlines.rs"
+        "rust/crates/writer/src/pipeline/writer/row_deadlines.rs"
       ],
       "require": {
         "the reaction checkpoint is reserved with its decided frame and the restore reuses the slot tree (R73)": "let \\(next, rearmed\\) = index\\.stage_reaction_rewind\\(roots, rewind\\.position, rewind\\.cap, rewind\\.at\\)\\.await\\?;[\\s\\S]*?let \\(next, fired\\) = index\\.stage_rows_ending\\(roots, rows, self\\.transition\\)\\.await\\?;[\\s\\S]*?index\\.record_reaction_cut\\(next, reactions\\.version\\(\\)\\)\\.await\\?",

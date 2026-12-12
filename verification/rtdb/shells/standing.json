@@ -27,10 +27,10 @@
     {
       "paths": [
         "rust/crates/writer/src/record_protection.rs",
-        "rust/crates/writer/src/multi/quarantine.rs",
-        "rust/crates/writer/src/multi/admission.rs",
-        "rust/crates/writer/src/multi/suspension.rs",
-        "rust/crates/writer/src/multi/adapter_submit.rs",
+        "rust/crates/writer/src/pipeline/quarantine.rs",
+        "rust/crates/writer/src/pipeline/admission.rs",
+        "rust/crates/writer/src/pipeline/suspension.rs",
+        "rust/crates/writer/src/pipeline/adapter_submit.rs",
         "rust/crates/writer/src/opener.rs"
       ],
       "forbid": {

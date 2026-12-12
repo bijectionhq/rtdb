@@ -51,7 +51,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/writer.rs"
+        "rust/crates/writer/src/pipeline/writer.rs"
       ],
       "require": {
         "a router change on a database of shards is ordered by the shard that owns the place (SHARD-v2 ix-routers I3)": "let\\s+plane\\s*=\\s*self\\.database\\.plane\\(\\);\\s*return\\s+plane\\.commit_router\\(self\\.database,\\s*planned\\.clone\\(\\),\\s*request\\)\\.await;",

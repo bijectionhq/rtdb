@@ -34,7 +34,7 @@ use rtdb_value::{
 };
 use uuid::Uuid;
 
-use crate::multi::{AppendAuthority, WriterCore};
+use crate::pipeline::{AppendAuthority, WriterCore};
 
 /// Passive reader of the versions protected by a family hold (§2.10-H.2.1). It holds no writer borrow, so a coordinator lane
 /// holds one as its `HoldCapturePort` beside its peer reads, in the writer's process or on a seat of
@@ -65,7 +65,7 @@ pub struct FamilyCapture {
     erasure_reader: Arc<ErasureReader>,
     hold_lease: Duration,
     /// The shard runtime's readers of a placed member's owners (§2.10-H.3).
-    plane: Arc<dyn crate::multi::plane::Plane>,
+    plane: Arc<dyn crate::pipeline::plane::Plane>,
     owner_pools: Option<Arc<dyn crate::OwnerPoolResolver>>,
     unpublished_bytes: u64,
     memory: Arc<rtdb_budget::memory::MemoryBudget>,
@@ -101,7 +101,7 @@ impl WriterCore {
     }
 
     /// Every ledger of the chain as the decision's closure read it (§2.10-H.17.2(1), H.19 G8).
-    pub(in crate::multi) fn family_hold_mask_read(&self) -> rtdb_fold_core::erasure::LedgerMark {
+    pub(in crate::pipeline) fn family_hold_mask_read(&self) -> rtdb_fold_core::erasure::LedgerMark {
         self.erasure_reader.mark()
     }
 
@@ -171,7 +171,7 @@ impl WriterCore {
         }
     }
 
-    pub(in crate::multi) async fn settle_previous_family_hold(
+    pub(in crate::pipeline) async fn settle_previous_family_hold(
         &self,
         writer: AppendAuthority,
     ) -> Result<()> {
@@ -202,7 +202,7 @@ impl WriterCore {
     }
 
     /// Opens the fence and reads the family's retained versions before the issuer decides its mask.
-    pub(in crate::multi) async fn prepare_family_hold(
+    pub(in crate::pipeline) async fn prepare_family_hold(
         &mut self,
         request: &GuardedWrite,
     ) -> Result<Option<(HoldFence, GuardedWrite, Admission)>> {

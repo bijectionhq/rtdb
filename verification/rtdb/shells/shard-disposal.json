@@ -14,7 +14,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/cut_evidence.rs"
+        "rust/crates/writer/src/pipeline/cut_evidence.rs"
       ],
       "require": {
         "a segment drop records its admitted extent before Logkeeper deletes it, and settles its keys after (SHARD-v2 R1)": "async\\s+fn\\s+drop_journalled_segment\\([\\s\\S]*?records\\.begin_segment_drop\\(log\\.database\\(\\),\\s+segment_id,\\s+extent\\)[\\s\\S]*?log\\.maintenance\\.drop_segment\\(segment,\\s+coverage\\)\\.await[\\s\\S]*?Refusal::Needed[\\s\\S]*?records\\.withdraw_segment_drop\\(log\\.database\\(\\),\\s+segment_id\\)[\\s\\S]*?DropDisposition::StillNeeded[\\s\\S]*?records\\.acknowledge_segment_drop\\(log,\\s+segment_id\\)",

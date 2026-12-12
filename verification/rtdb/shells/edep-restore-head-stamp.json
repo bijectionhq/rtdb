@@ -10,7 +10,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/restore.rs"
+        "rust/crates/writer/src/pipeline/restore.rs"
       ],
       "require": {
         "R123b a parked restore appends only with an admitted stamp": "(?s)if\\ opened\\.is_ok\\(\\)\\ \\&\\&\\ self\\.database\\.fork_history\\(\\)\\.at_restore_head\\(Version\\(to\\.position\\)\\)\\ \\&\\&\\ let\\ Some\\(cover\\)\\ =\\ edep_cover\\.as_ref\\(\\)\\ \\{.*?self\\.append_stamped_head\\(log,\\ \\&base,\\ working,\\ opened\\?\\.as_ref\\(\\),\\ \\&scope,\\ Version\\(to\\.position\\),\\ time,\\ cover\\.clone\\(\\)\\)\\.await\\?;.*?if\\ exact\\.is_err\\(\\)\\ \\|\\|\\ unchanged\\ \\{"

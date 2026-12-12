@@ -13,7 +13,7 @@ impl Writes<'_> {
         self.begin_write_recovery(error)
     }
 
-    pub(in crate::multi) fn begin_write_recovery(&mut self, error: AttemptError) -> Anomaly {
+    pub(in crate::pipeline) fn begin_write_recovery(&mut self, error: AttemptError) -> Anomaly {
         // Logkeeper's contract: "Expired: nothing of this batch was appended; retry on a new segment at the same
         // position."
         let definite = matches!(error, AttemptError::SegmentLog(SegmentLogError::Expired | SegmentLogError::Ended { split: true, .. }) | AttemptError::BeforeAppend(_));
@@ -59,14 +59,14 @@ impl Writes<'_> {
 
     /// Recovers a writer that a failed write left recovering. The failed write keeps its own error. A recovery that
     /// does not finish leaves the writer recovering, or withdraws it, so the next write retries it.
-    pub(in crate::multi) async fn recover_after_failure(&mut self) {
+    pub(in crate::pipeline) async fn recover_after_failure(&mut self) {
         if let Err(error) = self.recover_writer().await {
             tracing::warn!(database = %self.database.options.database, code = %error.code,
                 message = error.message.as_deref().unwrap_or(""), "Writer recovery after a failed write did not finish");
         }
     }
 
-    pub(in crate::multi) async fn recover_writer(&mut self) -> Result<()> {
+    pub(in crate::pipeline) async fn recover_writer(&mut self) -> Result<()> {
         Box::pin(async move {
         let Some(writer) = self.database.write_state.writer.as_ref().filter(|writer| writer.recovering) else {
             return Ok(());

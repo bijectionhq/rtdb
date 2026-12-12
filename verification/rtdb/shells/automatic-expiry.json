@@ -8,7 +8,7 @@
       }
     },
     {
-      "paths": ["rust/crates/writer/src/multi/expiry/owner.rs"],
+      "paths": ["rust/crates/writer/src/pipeline/expiry/owner.rs"],
       "require": {
         "the single owner nominates exclusively from its fired deadline page (R69)": "let deadlines = \\{\\s*let index = self\\.automatic_expiry_index\\(&seat\\)\\?;\\s*let \\(\\_, roots\\) = open_roots\\(&seat\\)\\.await\\?;\\s*index\\.fired_automatic_expiries\\(roots, through, PAGE\\)\\.await\\?\\s*\\};"
       },

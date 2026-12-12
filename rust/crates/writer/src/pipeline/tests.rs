@@ -14,7 +14,7 @@ use rtdb_erasure::{Audit, Collected, Collector, DisposalProgress, LossReleaseRef
 use rtdb_fold_persisted::placed_roots::ForkCut;
 use crate::test_support::{Cell, CHILD, DATABASE, OTHER, SIBLING, collect_all, open_leaf};
 
-crate::multi::test_support::cases::writer_case_helpers!();
+crate::pipeline::test_support::cases::writer_case_helpers!();
 
 const COPY: Uuid = Uuid::from_u128(0x723456789abcdef0123456789abcdef0);
 #[tokio::test]

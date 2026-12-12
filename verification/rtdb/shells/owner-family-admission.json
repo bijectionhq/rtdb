@@ -74,7 +74,7 @@
         "rust/crates/database/src/read.rs",
         "rust/crates/database/src/feeds/adapter_read.rs",
         "rust/crates/session/src/serving/multi.rs",
-        "rust/crates/writer/src/multi/erasure.rs"
+        "rust/crates/writer/src/pipeline/erasure.rs"
       ],
       "forbid": {
         "no read path of an owner consults a resolution gate (SHARD-v2 R52)": "require_resolved_(?:in|at)\\(|needs_shard_read_resolution"

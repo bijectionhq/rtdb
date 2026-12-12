@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/writer/src/multi/fork.rs"
+        "rust/crates/writer/src/pipeline/fork.rs"
       ],
       "require": {
         "a retained root, a fork point and a fork root of a database of shards are home's root of roots with every owner flushed to it, chosen through the shard runtime (SHARD-v2 R60 S1)": "if\\s*self\\.database\\.is_sharded\\(\\)\\s*&&\\s*at\\.is_none\\(\\)\\s*\\{\\s*let\\s*plane\\s*=\\s*self\\.database\\.plane\\(\\);\\s*let\\s*point\\s*=\\s*plane\\.fork_point\\(self\\.database,\\s*ForkFrom::Head\\)\\.await\\?;\\s*return\\s*Ok\\(\\(point\\.at\\.0,\\s*point\\.root\\)\\);[\\s\\S]*?let\\s*point\\s*=\\s*plane\\.fork_point\\(self\\.database,\\s*ForkFrom::AsOf\\(time\\)\\)\\.await\\?;\\s*return\\s*point\\.pinned\\(time\\);[\\s\\S]*?if\\s*self\\.database\\.is_sharded\\(\\)\\s*\\{\\s*return\\s*self\\.sharded_fork_root\\(child,\\s*from\\)\\.await;\\s*\\}",
@@ -20,7 +20,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/writer/ports.rs"
+        "rust/crates/writer/src/pipeline/writer/ports.rs"
       ],
       "require": {
         "a filtered fork of a database of shards composes first and selects over the composed head (SHARD-v2 R60 P1 §4)": "let composed = match from \\{[\\s\\S]*?ForkImageCut::Ordinary\\(from\\) if db\\.is_sharded\\(\\) => plane\\.compose_fork\\(db, child, from\\)\\.await\\?,[\\s\\S]*?\\};\\s*match selection \\{\\s*Some\\(\\(filter, cut\\)\\) => \\{\\s*let birth_time = db\\.keeper_time\\(\\)\\.await\\?\\.upper\\(\\);\\s*db\\.forks\\(\\)\\.filtered_composed\\(child, composed,"
@@ -79,7 +79,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/restore.rs"
+        "rust/crates/writer/src/pipeline/restore.rs"
       ],
       "require": {
         "a parked root home holds whole restores cold as one shard's, and one still placing owners restores awake through its shard runtime (SHARD-v2 R60 P1 §8)": "let parked = if let ColdRoot::Root\\(root\\) = &cold \\{[\\s\\S]*?self\\.install_registered_root\\(registered, &image\\)\\.await\\?[\\s\\S]*?self\\.install_cold\\(&cold\\)\\.await\\?;\\s*None\\s*\\};\\s*(?://[^\\n]*\\n\\s*)*if\\s*super::fork::places_owners\\(self\\.database\\.state\\(\\)\\.transactions\\.head\\(\\)\\)\\s*\\{\\s*return\\s*Err\\(Anomaly::from_code\\(crate::errors::RESTORE_AWAKE,"

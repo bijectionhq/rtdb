@@ -31,7 +31,7 @@ Production correspondence (`shells/shard-runtime.json`):
 - `rust/crates/shard/src/multi/sharded.rs`: `Sharded::{dispatch, split, merge_for_park, flush_all}`,
   `MultiDatabase::start_shards`.
 - `rust/crates/shard/src/owner/runtime.rs`: `MultiDatabase::shard_runtime`.
-- `rust/crates/writer/src/multi/writer.rs`: `run`, the N > 1 routing.
+- `rust/crates/writer/src/pipeline/writer.rs`: `run`, the N > 1 routing.
 -/
 
 namespace RTDB.Multi.ShardRuntime

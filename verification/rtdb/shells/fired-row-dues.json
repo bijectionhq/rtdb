@@ -29,7 +29,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/writer/row_deadlines.rs"
+        "rust/crates/writer/src/pipeline/writer/row_deadlines.rs"
       ],
       "require": {
         "a write forgets the fired slots it ended only after its append settled": "settle\\(&self\\.log\\)\\.await\\?;\\s+if let Some\\(reporter\\) = self\\.reporter\\.filter\\(\\|_\\| !self\\.ended\\.is_empty\\(\\)\\)\\s+&& let Err\\(error\\) = reporter\\.row_deadlines_ended\\(self\\.reported\\.0, &self\\.ended\\)\\.await"
@@ -37,7 +37,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/writer/row_deadlines.rs"
+        "rust/crates/writer/src/pipeline/writer/row_deadlines.rs"
       ],
       "require": {
         "the settle that forgets ended fires follows the append": "let reserved = self\\.reserve\\((?s:.*?)\\)\\.await\\?;(?s:.*?)let\\ outcome\\ =\\ match\\ self\\.seat\\.writer\\.send\\(at,\\ packet,\\ kind\\)\\ \\{\\s*Ok\\(pending\\)\\ =>\\ pending\\.await,\\s*Err\\(error\\)\\ =>\\ Err\\(error\\),\\s*\\};\\s*match\\ outcome\\ \\{\\s*Ok\\(ack\\)\\ =>\\ \\{(?s:.*?)if\\ let\\ Some\\(reserved\\)\\ =\\ reserved\\ \\{\\s*reserved\\.settle\\(\\)\\.await\\.map_err\\(\\|error\\|\\ DeadlineAppendFailure::Unknown\\(AttemptError::Local\\(error\\)\\)\\)\\?;\\s*\\}"

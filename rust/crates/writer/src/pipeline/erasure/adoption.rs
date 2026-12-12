@@ -9,24 +9,24 @@ use rtdb_value::{coord::{DatabaseId, Version}, error::{Anomaly, OutcomeEffect, R
 
 use super::ErasureView;
 
-pub(in crate::multi) enum ProbeProgress { Return, Retry }
+pub(in crate::pipeline) enum ProbeProgress { Return, Retry }
 
-pub(in crate::multi) struct ProbeRound {
+pub(in crate::pipeline) struct ProbeRound {
     reader: Option<Arc<dyn DescendantBindingReader>>,
     probes: BTreeMap<BindingRef, DescendantBindingProbe>,
 }
 
 impl ProbeRound {
-    pub(in crate::multi) fn new(reader: Option<Arc<dyn DescendantBindingReader>>) -> Self {
+    pub(in crate::pipeline) fn new(reader: Option<Arc<dyn DescendantBindingReader>>) -> Self {
         Self { reader, probes: BTreeMap::new() }
     }
 
-    pub(in crate::multi) fn evidence(&self) -> AdoptionEvidence {
+    pub(in crate::pipeline) fn evidence(&self) -> AdoptionEvidence {
         AdoptionEvidence { probes: self.probes.clone(), ..Default::default() }
     }
 
     /// Reads after the ordered attempt releases its seat so a member can settle independently.
-    pub(in crate::multi) async fn after_refusal(&mut self, receipt: &Receipt) -> Result<ProbeProgress> {
+    pub(in crate::pipeline) async fn after_refusal(&mut self, receipt: &Receipt) -> Result<ProbeProgress> {
         let Some(Evidence::Unrecorded(Refusal::DescendantBindingUnread { bindings, .. })) = &receipt.adapter else {
             return Ok(ProbeProgress::Return);
         };

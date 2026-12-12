@@ -19,7 +19,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/erasure/hold.rs"
+        "rust/crates/writer/src/pipeline/erasure/hold.rs"
       ],
       "require": {
         "H.15.9 each member is read under its own record protection (\u00a72.10-H.15.9)": "\\.with_record_protection\\(Arc::new\\(\\s*self\\.record_keys\\.protection\\(member,\\s*family\\),\\s*\\)\\)"

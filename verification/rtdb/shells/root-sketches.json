@@ -34,7 +34,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/flush.rs"
+        "rust/crates/writer/src/pipeline/flush.rs"
       ],
       "require": {
         "today's drop attempts": "pub\\s*const\\s*DROP_ATTEMPTS:\\s*usize\\s*=\\s*4;"

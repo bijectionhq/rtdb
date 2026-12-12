@@ -29,20 +29,20 @@ with its index tables); a put of any transaction that is not the erasure kind, o
 decode, always commits beyond erasure.
 
 Production correspondence (`shells/suspension.json`):
-- `writer/src/multi/writer.rs` `transact_kind` and `WriteView`'s admission (`transactKind`, `admitsTransact`):
+- `writer/src/pipeline/writer.rs` `transact_kind` and `WriteView`'s admission (`transactKind`, `admitsTransact`):
   `transaction admission requires erase only operations` (it calls `erases_only`, `Submit.ErasesOnly`),
   `transaction admission is the write kind`.
 - `tx/src/adapter_request.rs` `erases_only` reads both branches (`Submit.allOps`):
   `a suspended transaction checks both operation branches`.
-- `writer/src/multi/admission.rs` `Admission::check` (`admits`): `suspended writers reject requests that do more than
+- `writer/src/pipeline/admission.rs` `Admission::check` (`admits`): `suspended writers reject requests that do more than
   erase`.
-- `writer/src/multi/adapter_submit.rs` `Writes::adapter_writer` (`bindingAdmits`): `an adapter binding admits the
+- `writer/src/pipeline/adapter_submit.rs` `Writes::adapter_writer` (`bindingAdmits`): `an adapter binding admits the
   erasure kind and reads no submit`.
-- `writer/src/multi/writer.rs` `granted_kind`, `require_granted_scope` and `shard/src/multi/sharded.rs`
+- `writer/src/pipeline/writer.rs` `granted_kind`, `require_granted_scope` and `shard/src/multi/sharded.rs`
   `shard_adapter` (`grantedKind`): `a granted erasure passes a suspended scope only under erase rights`, `a granted
   shard erasure passes a suspended scope only under erase rights`.
-- `writer/src/multi/grant.rs` `WriterAdmission::require_scope_for` (`scopeAdmits`): `a suspended scope admits the
-  erasure kind on its epoch alone`; `writer/src/multi/suspension.rs` `require_scope_in_pool`: `an ungranted scope
+- `writer/src/pipeline/grant.rs` `WriterAdmission::require_scope_for` (`scopeAdmits`): `a suspended scope admits the
+  erasure kind on its epoch alone`; `writer/src/pipeline/suspension.rs` `require_scope_in_pool`: `an ungranted scope
   check is the write kind`.
 - `adapter-server/src/data/adapter.rs` `submit_grant` (`submitGrant`): `a capability erases under the write right and a workload
   grant never erases`.

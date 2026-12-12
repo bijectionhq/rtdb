@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/writer/src/multi/writer.rs"
+        "rust/crates/writer/src/pipeline/writer.rs"
       ],
       "require": {
         "a read index submits the result of its shared fresh probe": "pub async fn certify_read_index\\([^\\n]*\\{\\s*let cut = self\\.fresh_cut\\(\\)\\.await\\?;\\s*self\\.request\\(\\|reply\\| Submission::Control\\(Box::new\\(ports::WriterControl::CertifyReadIndex \\{ cut, scope, reply \\}\\)\\)\\)\\.await\\s*\\}"
@@ -10,7 +10,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/fresh.rs"
+        "rust/crates/writer/src/pipeline/fresh.rs"
       ],
       "require": {
         "the writer certifies the round target under the confirmed seat": "(?s)pub\\(super\\) async fn certify_read_index\\([^\\n]*\\{(?:(?!\\n    \\}).)*?let held = self\\.database\\.authority\\(\\)\\?;(?:(?!\\n    \\}).)*?admission\\.require_scope\\(db, held\\.epoch\\.0, scope\\.epoch\\.0\\)\\?;\\s*\\} else \\{\\s*admission\\.require_unsuspended\\(db\\)\\?;\\s*\\}\\s*let target = self\\.confirm_cut\\(cut\\)\\.await\\?;\\s*self\\.database\\.require_authority\\(held\\)\\?;\\s*let version = self\\.database\\.state\\(\\)\\.stream\\.version\\(target\\)\\?;\\s*Ok\\(ReadIndex\\(Cut::new\\(self\\.database\\.database_id\\(\\), version\\.0\\)\\)\\)\\s*\\}"

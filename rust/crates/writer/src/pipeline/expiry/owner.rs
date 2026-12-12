@@ -10,20 +10,20 @@ use rtdb_tx::request::RequestKind;
 use rtdb_value::{coord::{DatabaseId, LogId, TimedCut}, error::Result, labels::DecisionVisibility};
 
 use super::{CLOCK_RETRY_MICROS, WriterCore, expiry_indexes, expiry_keys, sweep_error};
-use crate::multi::Role;
+use crate::pipeline::Role;
 
 const PAGE: NonZeroUsize = NonZeroUsize::new(SWEEP_PAGE_SIZE).unwrap();
 
 /// Passive timer state owned by the unsharded writer.
 /// A retired arm may leave an earlier wake, which the time index resolves at that wake.
 #[derive(Default)]
-pub(in crate::multi) struct OwnerExpiry {
+pub(in crate::pipeline) struct OwnerExpiry {
     next: Option<i64>,
     retry_at: Option<i64>,
 }
 
 impl OwnerExpiry {
-    pub(in crate::multi) fn arm(&mut self, deadline: i64) {
+    pub(in crate::pipeline) fn arm(&mut self, deadline: i64) {
         if self.next.is_none_or(|next| deadline < next) {
             self.next = Some(deadline);
             self.retry_at = None;
@@ -42,11 +42,11 @@ impl WriterCore {
     }
 
     /// The serving timer or the invitation that a park hands to the cell.
-    pub(in crate::multi) fn row_expiry_due(&self) -> Option<i64> {
+    pub(in crate::pipeline) fn row_expiry_due(&self) -> Option<i64> {
         self.owns_automatic_expiry().then_some(self.row_expiry.next).flatten()
     }
 
-    pub(in crate::multi) fn row_expiry_delay(&self) -> Option<Duration> {
+    pub(in crate::pipeline) fn row_expiry_delay(&self) -> Option<Duration> {
         if !matches!(self.role(), Role::Writer(_)) || self.require_admitted(RequestKind::Write).is_err() {
             return None;
         }
@@ -55,11 +55,11 @@ impl WriterCore {
         Some(Duration::from_micros(at.saturating_sub(self.options.wall.now().as_micros()).max(0) as u64))
     }
 
-    pub(in crate::multi) fn defer_row_expiry(&mut self) {
+    pub(in crate::pipeline) fn defer_row_expiry(&mut self) {
         self.row_expiry.retry_at = Some(self.options.wall.now().as_micros().saturating_add(CLOCK_RETRY_MICROS));
     }
 
-    pub(in crate::multi) async fn open_automatic_expiry(&mut self) -> Result<()> {
+    pub(in crate::pipeline) async fn open_automatic_expiry(&mut self) -> Result<()> {
         if !self.owns_automatic_expiry() || self.options.row_deadline_store.is_none() {
             return Ok(());
         }
@@ -89,13 +89,13 @@ impl WriterCore {
         Ok(())
     }
 
-    pub(in crate::multi) fn observe_automatic_expiry(&mut self, next: Option<i64>) {
+    pub(in crate::pipeline) fn observe_automatic_expiry(&mut self, next: Option<i64>) {
         self.row_expiry.observed(next);
     }
 
     /// Projects the folded expiry entries at a birth, first admission, or restore.
     /// The seat publishes the coverage marker with the complete root.
-    pub(in crate::multi) async fn seed_automatic_expiry(
+    pub(in crate::pipeline) async fn seed_automatic_expiry(
         &self, head: &HeadState, index: &RowDeadlineIndex<'_>, mut roots: RowDeadlineRoots, cut: TimedCut, restore: u64,
     ) -> Result<RowDeadlineRoots> {
         loop {
@@ -125,7 +125,7 @@ impl WriterCore {
         index.cover_automatic_expiry(roots, restore).await
     }
 
-    pub(in crate::multi) async fn sweep_row_expiry_page(&mut self) -> Result<bool> {
+    pub(in crate::pipeline) async fn sweep_row_expiry_page(&mut self) -> Result<bool> {
         self.require_admitted(RequestKind::Write)?;
         let Role::Writer(epoch) = self.role() else { return Err(rtdb_log::no_writer()); };
         let Some(next) = self.row_expiry_due() else { return Ok(false); };

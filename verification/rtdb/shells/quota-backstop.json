@@ -10,7 +10,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/seat.rs"
+        "rust/crates/writer/src/pipeline/seat.rs"
       ],
       "require": {
         "a writer opens only where its seat's cell quota backstops its U (SHARD-v2 R59, the Logkeeper backstop)": "pub\\s+async\\s+fn\\s+open_writer\\(&mut\\s+self,\\s+won:\\s+Won\\)\\s+->\\s+Result<Version>\\s+\\{\\s+(?://[^\\n]*\\n\\s+)*rtdb_log::backstop\\(won\\.log\\.limits\\.quota_bytes,\\s+self\\.database\\.options\\.limits\\.unpublished_bytes\\)\\?;"

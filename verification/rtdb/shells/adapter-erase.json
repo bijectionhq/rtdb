@@ -20,9 +20,9 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/writer.rs",
-        "rust/crates/writer/src/multi/writer/submission.rs",
-        "rust/crates/writer/src/multi/writer/decisions.rs"
+        "rust/crates/writer/src/pipeline/writer.rs",
+        "rust/crates/writer/src/pipeline/writer/submission.rs",
+        "rust/crates/writer/src/pipeline/writer/decisions.rs"
       ],
       "require": {
         "the writer decides a typed submit under its bound epoch, or under its grant's epoch, expiry and erase rights": "Self::Typed\\s*\\{\\s*epoch,\\s*grant:\\s*Some\\(grant\\),\\s*\\.\\.\\s*\\}\\s*=>\\s*\\{\\s*TransactionOrder::Granted\\s*\\{\\s*epoch:\\s*\\*epoch,\\s*expiry:\\s*grant\\.expiry,\\s*erases:\\s*grant\\.erases\\s*\\}\\s*\\}\\s*Self::Typed\\s*\\{\\s*epoch,\\s*grant:\\s*None,\\s*\\.\\.\\s*\\}\\s*=>\\s*TransactionOrder::Bound\\s*\\{\\s*epoch:\\s*\\*epoch\\s*\\},",

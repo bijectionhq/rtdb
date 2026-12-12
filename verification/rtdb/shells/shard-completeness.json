@@ -24,7 +24,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/sequencer.rs"
+        "rust/crates/writer/src/pipeline/sequencer.rs"
       ],
       "require": {
         "the sequencer's last only rises as versions are taken": "pub\\s*fn\\s*took\\(\\&mut\\s*self,\\s*last:\\s*Version\\)\\s*\\{\\s*self\\.last\\s*=\\s*self\\.last\\.max\\(last\\);\\s*\\}",

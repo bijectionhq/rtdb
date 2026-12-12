@@ -6489,9 +6489,9 @@ class ShellTests(unittest.TestCase):
             if "the writer performs no control-register I/O" in check.get("forbid", {})
         )
         for target_rel, injection in (
-            ("rust/crates/writer/src/multi/quarantine.rs", "\n// test: registers.quarantines()\n"),
-            ("rust/crates/writer/src/multi/suspension.rs", "\n// test: registers.suspensions()\n"),
-            ("rust/crates/writer/src/multi/adapter_submit.rs", "\n// test: domain_storage.directory_registers()\n"),
+            ("rust/crates/writer/src/pipeline/quarantine.rs", "\n// test: registers.quarantines()\n"),
+            ("rust/crates/writer/src/pipeline/suspension.rs", "\n// test: registers.suspensions()\n"),
+            ("rust/crates/writer/src/pipeline/adapter_submit.rs", "\n// test: domain_storage.directory_registers()\n"),
             ("rust/crates/writer/src/opener.rs", "\n// test: registers.terminals()\n"),
         ):
             with self.subTest(path=target_rel):
@@ -12971,7 +12971,7 @@ class ShellTests(unittest.TestCase):
             ("the front's wake path is the node's agent",
              "front.attach_wake(Arc::new(crate::shard_front::AgentWake(Arc::downgrade(&agent))));", ""),
             ("a writer opened by the node carries the node's front",
-             "plane: self.ports.plane.clone().unwrap_or_else(|| Arc::new(crate::multi::plane::NoPlane)),", "plane: Arc::new(crate::multi::plane::NoPlane),"),
+             "plane: self.ports.plane.clone().unwrap_or_else(|| Arc::new(crate::pipeline::plane::NoPlane)),", "plane: Arc::new(crate::pipeline::plane::NoPlane),"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
         self.check_forbidden_replacements(
@@ -13066,7 +13066,7 @@ class ShellTests(unittest.TestCase):
             ("a split to another node goes through the seat journal when the node has one",
              "rust/crates/shard/src/multi/sharded.rs", "node, seating, arm).await?", "node, None, arm).await?"),
             ("a writer opened by the node carries the node's seat journal",
-             "rust/crates/writer/src/opener.rs", "plane: self.ports.plane.clone().unwrap_or_else(|| Arc::new(crate::multi::plane::NoPlane)),", "plane: Arc::new(crate::multi::plane::NoPlane),"),
+             "rust/crates/writer/src/opener.rs", "plane: self.ports.plane.clone().unwrap_or_else(|| Arc::new(crate::pipeline::plane::NoPlane)),", "plane: Arc::new(crate::pipeline::plane::NoPlane),"),
             ("the node's writers record remote seat intents in the pool's private journal",
              "rust/crates/host/src/process.rs", "seat_intents: Some(rtdb_cell::shard_node::PoolSeatIntents::new(", "seat_intents: Some(rtdb_cell::shard_node::NoIntents::new("),
             ("a node forwarded a request by hint answers Moved with placement unless placement and its running writer both hold the hinted seat",

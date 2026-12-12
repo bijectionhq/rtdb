@@ -21,7 +21,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/erasure.rs"
+        "rust/crates/writer/src/pipeline/erasure.rs"
       ],
       "require": {
         "the admitted mask comes from fresh lineage marks with no resolution fence, at one shard and at every owner (SHARD-v2 R52)": "async fn read_masks\\(&self\\)[\\s\\S]*?self\\.database\\.erasure_reader\\.refresh\\(\\s*&chain, self\\.database\\.options\\.erase_ledger_bytes,\\s*rtdb_fold_persisted::ledger::erase_ledger::AncestorMarks::Fresh,\\s*\\)\\.await\\s*\\}"

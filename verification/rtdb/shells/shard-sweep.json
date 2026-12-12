@@ -64,7 +64,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/writer/row_deadlines.rs"
+        "rust/crates/writer/src/pipeline/writer/row_deadlines.rs"
       ],
       "require": {
         "a receiver's adoption of moved expiries only adds, so a handoff repeated after the giver's release loses nothing (SHARD-v2 R69)": "pub fn adopting\\(deadlines: impl IntoIterator<Item = ExpiryDeadline>\\) -> Self \\{\\s*Self::staged\\(deadlines\\.into_iter\\(\\)\\.map\\(\\|deadline\\|\\s*\\(deadline,\\s*true\\)\\)\\.collect\\(\\),\\s*0\\)",
@@ -90,7 +90,7 @@
     {
       "paths": [
         "rust/crates/shard/src/**/*.rs",
-        "rust/crates/writer/src/multi/expiry.rs"
+        "rust/crates/writer/src/pipeline/expiry.rs"
       ],
       "forbid": {
         "no owner walks a head's expiry index to serve: the shard page planner and its scanner are deleted (SHARD-v2 R69)": "\\bexpiry_step\\b|\\bWork::Armed\\b|\\bsweep_expiry_page\\b|\\bpub struct Schedule\\b"

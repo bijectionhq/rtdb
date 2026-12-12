@@ -11,7 +11,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/erasure.rs"
+        "rust/crates/writer/src/pipeline/erasure.rs"
       ],
       "require": {
         "retirement uses the fold deadline for the erase position": "let\\s+deadline\\s+=\\s+self\\.database\\.state\\(\\)\\.transactions\\.head\\(\\)\\.meta\\.erase_by\\(erase\\.0\\);\\s*rtdb_reclaim::retirement_deadline\\(deadline\\)\\.ok_or_else\\(\\|\\|\\s+rtdb_value::error::Anomaly::from_code\\(\\s*crate::errors::ERASURE_DEADLINE_UNKNOWN,",
@@ -43,7 +43,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/adapter_submit.rs"
+        "rust/crates/writer/src/pipeline/adapter_submit.rs"
       ],
       "require": {
         "hosted erase status uses the configured marks": "let entry = match &self\\.masking_marks \\{\\s*Some\\(marks\\) => marks\\.committed_entry\\(self\\.store\\.as_ref\\(\\), issuer, position\\)\\.await,[\\s\\S]*?\\}\\?;\\s*Ok\\(entry\\.map\\(CommittedErase\\)\\)",
@@ -89,7 +89,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/erasure.rs"
+        "rust/crates/writer/src/pipeline/erasure.rs"
       ],
       "require": {
         "a masking mark is published inside the settled exclusive publication fence (REDESIGNED \u00a72.10-H.16.1, HG6: a Publishing instance in the family slot, settled by every subtree lease)": "let instance = fence\\.open_publication\\(store, Vec::new\\(\\)\\)\\.await\\?;\\s*self\\.database\\.family_capture\\(\\)\\.settle_subtree\\(issuer, &instance\\)\\.await\\?;\\s*let marked = ledger\\.publish_and_mark\\(position\\)\\.await\\?;[\\s\\S]*?fence\\.close\\(store\\)\\.await\\?;\\s*Ok\\(marked\\)"

@@ -19,9 +19,9 @@ Production correspondence (`shells/window-pending.json`):
   grant's time.
 - `rust/crates/writer/src/speculation.rs`: `SpeculativeHead::decide_kernel` and `stage_decided` (`stageDecided`):
   only a `Decided` dispatch is staged; `deciding` holds a key until its record is acknowledged (`pending`).
-- `rust/crates/writer/src/multi.rs`: `Speculation::{grant_witnessed, took}`: a grant takes nothing, and `took` moves
+- `rust/crates/writer/src/pipeline.rs`: `Speculation::{grant_witnessed, took}`: a grant takes nothing, and `took` moves
   the next log position only for `Decision::Append` (`step`).
-- `rust/crates/writer/src/multi/writer.rs`: `WriteView::{retry_receipt, write_witness}`, `Writes::{decide_one,
+- `rust/crates/writer/src/pipeline/writer.rs`: `WriteView::{retry_receipt, write_witness}`, `Writes::{decide_one,
   decide_group}`: every seated write is witnessed, its `now` is the witness's `lo` and its grant the same witness's
   time; a group decides each request through the same step (`stepAll`).
 - `rust/crates/shard/src/owner/writer.rs`, `rust/crates/shard/src/owner/writer/cross.rs`: `ShardWriter::{decide_granted, decide_cross}` decide

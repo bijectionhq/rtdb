@@ -98,7 +98,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/restore.rs"
+        "rust/crates/writer/src/pipeline/restore.rs"
       ],
       "require": {
         "restore time resolves later versions before falling back to an inherited cut": "(?s)let position = rtdb_fold_persisted::persisted::batch_at\\(head, &self\\.database\\.buffers, time\\)\\.await\\?;\\s*let position = self\\.surviving_position\\(position\\.0\\);\\s*if let Some\\(inherited_cut\\) = inherited_cut\\.filter\\(\\|cut\\| position <= cut\\.position\\) \\{\\s*return Ok\\(inherited_cut\\);",
@@ -150,7 +150,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/fork.rs"
+        "rust/crates/writer/src/pipeline/fork.rs"
       ],
       "require": {
         "a fork by time records its resolved version in the birth image": "if let ForkCut::AsOf\\(cap\\) = fork\\.cut \\{\\s*fork\\.cut = ForkCut::Exact \\{ position: version\\.0, time, cap: Some\\(cap\\) \\};"

@@ -14,7 +14,7 @@
       }
     },
     {
-      "paths": ["rust/crates/writer/src/multi/writer/ports.rs"],
+      "paths": ["rust/crates/writer/src/pipeline/writer/ports.rs"],
       "require": {
         "writer's restore time port carries a logical version": "RestoreCapTime \\{ version: Version, reply: Reply<Option<Timestamp>> \\}[\\s\\S]*?Self::RestoreCapTime \\{ version, reply \\} => \\{\\s+let result = db\\.fork_history\\(\\)\\.restore_cap_time\\(version\\)"
       }

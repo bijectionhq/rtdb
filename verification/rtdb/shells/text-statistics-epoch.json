@@ -231,7 +231,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/lineage_masks.rs"
+        "rust/crates/writer/src/pipeline/lineage_masks.rs"
       ],
       "require": {
         "an unsharded lineage mask signs its correction against the same captured ancestor prefix": "(?s)let erases = self\\.unapplied_lineage_masks\\(&ledgers\\);.*?let subjects = self\\.lineage_text_subjects\\(&head\\.meta, &erases\\)\\.await\\?;.*?let evidence = head\\.meta\\.prepare_masked_text_erase\\(cut, &erases, &subjects\\)\\?\\.corrections;.*?sections\\.push\\(Framed::encode\\(&evidence\\)\\?\\.into_untyped\\(\\)\\);.*?sections\\.extend\\(\\[mask_section, census_section\\]\\);.*?append_lineage_mask\\(writer_epoch, sections, removals\\)\\.await\\?;.*?for \\(index, &\\(database, through\\)\\) in erases\\.iter\\(\\)\\.enumerate\\(\\) \\{.*?let issuer_slot = u32::try_from\\(index\\).*?let after = reflected_prefix\\(head, database\\);\\s*let suffix = self\\.erasure_reader\\.inherited_subjects\\(uuid::Uuid::from_bytes\\(database\\), after, through\\)\\.await\\?;\\s*record_masked_text_subjects\\(&mut subjects, issuer_slot, &suffix\\);"

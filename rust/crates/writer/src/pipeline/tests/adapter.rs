@@ -12,7 +12,7 @@ use rtdb_value::error::{ADAPTER_FENCED, ConflictKind, Kind};
 
 use super::*;
 
-crate::multi::test_support::cases::typed_submission_fixture!();
+crate::pipeline::test_support::cases::typed_submission_fixture!();
 
 /// The erasure unit the versions an erase reaches carry.
 const UNIT: &[u8] = b"unit/subject";
@@ -978,7 +978,7 @@ async fn in_flight_append_retries_above_an_advanced_census_read_fence() {
     let claims = rtdb_unit_store::crypt::tokens::verify_claims_in(
         writer.options.database, writer.tokens.as_ref(), std::iter::empty(), None,
     ).await;
-    let crate::multi::writer::Planned::Append(write) = writer.writes().decide_one(&request, None, None, &claims, None, None).await.unwrap()
+    let crate::pipeline::writer::Planned::Append(write) = writer.writes().decide_one(&request, None, None, &claims, None, None).await.unwrap()
         else { panic!("expected append plan") };
     let writer_epoch = writer.authority().unwrap();
     fence.advance(DirectoryCell::new("cell"), Db(DATABASE), 75_000);
@@ -1029,7 +1029,7 @@ async fn pipelined_decision_clamps_commit_time_to_speculative_head_after_keeper_
 
     // Stage the first batch in flight at keeper time 50_000 without acknowledging it yet.
     let first_req = put(1, 1, "staged-one");
-    let crate::multi::writer::Planned::Append(first) = writer.writes().decide_one(&first_req, None, None, &claims, None, None).await.unwrap()
+    let crate::pipeline::writer::Planned::Append(first) = writer.writes().decide_one(&first_req, None, None, &claims, None, None).await.unwrap()
         else { panic!("expected append plan") };
     assert_eq!(writer.head().meta.census_fold().moment_time(), Timestamp::MIN);
 
@@ -1037,7 +1037,7 @@ async fn pipelined_decision_clamps_commit_time_to_speculative_head_after_keeper_
     // must clamp to 50_000.
     cell.logs.replace_keeper(logkeeper_contract::KeeperId(1), 20_000);
     let second_req = put(2, 2, "staged-two");
-    let crate::multi::writer::Planned::Append(second) = writer.writes().decide_one(&second_req, None, None, &claims, None, None).await.unwrap()
+    let crate::pipeline::writer::Planned::Append(second) = writer.writes().decide_one(&second_req, None, None, &claims, None, None).await.unwrap()
         else { panic!("expected append plan") };
     let writer_epoch = writer.authority().unwrap();
     writer.writes().commit_group(writer_epoch, vec![first, second]).await.unwrap();
@@ -1635,7 +1635,7 @@ async fn the_open_writer_uses_current_control_limits_for_first_grants() {
     let logs = cell.logs.with_storage(cell.storage.reattached(|ports| ports.reservation_limits = Some(policy.clone())));
     let mut writer = logs.writer(DATABASE, 1).await.unwrap();
     let epoch = define_rows(&cell, &mut writer).await;
-    let conflict_at = |writer: &crate::multi::WriterCore, attempt| {
+    let conflict_at = |writer: &crate::pipeline::WriterCore, attempt| {
         let basis = writer.head().cut().basis;
         AfterConflict::admitted(DecidingConflict {
             database: basis.database_id(), principal: PRINCIPAL, scope: [1; 32], incarnation: 0,
@@ -1870,7 +1870,7 @@ async fn a_plain_write_and_a_typed_submit_queued_together_commit_in_one_batch() 
     let pipeline = crate::WriterHandle::new(writer);
 
     let (plain, typed) = tokio::join!(
-        pipeline.transact(crate::multi::tests::put(9, 1, "plain")),
+        pipeline.transact(crate::pipeline::tests::put(9, 1, "plain")),
         pipeline.adapter_submit(epoch, PRINCIPAL, typed, adapter::SubmitSeal::Exact, None, DecisionVisibility::unrestricted()),
     );
     let plain = plain.unwrap();
@@ -3368,7 +3368,7 @@ async fn generation_floor_is_judged_after_prefetch_and_raised_by_generation_purg
     let purge = submission(&cell, &writer, 2, vec![], vec![erase_unit(&generation(7, 4))]);
     assert!(matches!(submit(&mut writer, epoch, purge).await.adapter, Some(Evidence::Applied { .. })));
 
-    let crate::multi::writer::Planned::Answer(refused) = writer.writes().decide_one(&stale, None, None, &claims, Some(prefetched), None).await.unwrap()
+    let crate::pipeline::writer::Planned::Answer(refused) = writer.writes().decide_one(&stale, None, None, &claims, Some(prefetched), None).await.unwrap()
         else { panic!("a generation below the floor was staged") };
     assert_eq!(refused.adapter, Some(Evidence::Unrecorded(Refusal::GenerationBelowFloor {
         mutation: 0, protection: [7; 32], generation: 3, floor: GenerationFloor::AtLeast(5),
@@ -3444,7 +3444,7 @@ async fn an_erase_staged_after_a_puts_snapshot_refuses_the_put_and_a_put_ordered
     let typed = |submit| GuardedWrite::adapter(PRINCIPAL, submit);
 
     let before = typed(submission(&cell, &writer, 1, vec![], vec![put_unit(b"before", b"first", UNIT)]));
-    let crate::multi::writer::Planned::Append(before) = writer.writes().decide_one(&before, None, None, &claims, None, None).await.unwrap()
+    let crate::pipeline::writer::Planned::Append(before) = writer.writes().decide_one(&before, None, None, &claims, None, None).await.unwrap()
         else { panic!("a put ordered before the erase appends") };
     let writer_epoch = writer.authority().unwrap();
     writer.writes().commit_group(writer_epoch, vec![before]).await.unwrap();
@@ -3455,13 +3455,13 @@ async fn an_erase_staged_after_a_puts_snapshot_refuses_the_put_and_a_put_ordered
     let unrelated_reads = writer.writes().prefetch_at_snapshot(&unrelated, &claims).await.unwrap();
 
     let erase = typed(submission(&cell, &writer, 4, vec![], vec![erase_unit(UNIT)]));
-    let crate::multi::writer::Planned::Append(erased) = writer.writes().decide_one(&erase, None, None, &claims, None, None).await.unwrap()
+    let crate::pipeline::writer::Planned::Append(erased) = writer.writes().decide_one(&erase, None, None, &claims, None, None).await.unwrap()
         else { panic!("the erase appends") };
 
-    let crate::multi::writer::Planned::Answer(refused) = writer.writes().decide_one(&late, None, None, &claims, Some(late_reads), None).await.unwrap()
+    let crate::pipeline::writer::Planned::Answer(refused) = writer.writes().decide_one(&late, None, None, &claims, Some(late_reads), None).await.unwrap()
         else { panic!("the late put is answered refused, appending nothing") };
     assert_eq!(refused_erased(&refused).as_deref(), Some(UNIT), "{refused:?}");
-    let crate::multi::writer::Planned::Append(unrelated) = writer.writes().decide_one(&unrelated, None, None, &claims, Some(unrelated_reads), None).await.unwrap()
+    let crate::pipeline::writer::Planned::Append(unrelated) = writer.writes().decide_one(&unrelated, None, None, &claims, Some(unrelated_reads), None).await.unwrap()
         else { panic!("a put of an unrelated unit is unaffected by the erase staged since its snapshot") };
 
     writer.writes().commit_group(writer_epoch, vec![erased, unrelated]).await.unwrap();
@@ -3905,7 +3905,7 @@ async fn append_after_root_unit_erase(written: &[u8], with_hold: bool) -> (Resul
     let claims = rtdb_unit_store::crypt::tokens::verify_claims_in(
         CHILD, child.tokens.as_ref(), std::iter::empty(), None,
     ).await;
-    let crate::multi::writer::Planned::Append(write) =
+    let crate::pipeline::writer::Planned::Append(write) =
         child.writes().decide_one(&put, None, None, &claims, None, None).await.unwrap()
     else { panic!("the child plans its append before the erase"); };
 

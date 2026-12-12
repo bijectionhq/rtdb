@@ -43,7 +43,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/adapter_submit.rs"
+        "rust/crates/writer/src/pipeline/adapter_submit.rs"
       ],
       "require": {
         "the embedded writer passes the admitted visibility into the serial judge": "GuardedWrite::adapter_admitted\\(principal,\\s+submit,\\s+visibility\\)"

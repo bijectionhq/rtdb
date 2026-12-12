@@ -3,7 +3,7 @@ import Std
 /-!
 Reserved shard records under SHARD-v1 (`format/src/log_record/shard.rs` `ShardRecord`).
 
-Append: `reserve_control` and `append_group` (`writer/src/multi/writer.rs`) refuse every `Record::Shard` other
+Append: `reserve_control` and `append_group` (`writer/src/pipeline/writer.rs`) refuse every `Record::Shard` other
 than `Place` and `Adopted` with `ShardRecord::unsupported()` before a position is reserved, so a refused append
 leaves the writer as it was and every reserved shard record is a `Place` or an `Adopted`.
 

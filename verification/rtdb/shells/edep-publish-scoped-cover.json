@@ -10,7 +10,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/erasure/scoped.rs"
+        "rust/crates/writer/src/pipeline/erasure/scoped.rs"
       ],
       "require": {
         "R123 a scoped erase joins the stamp of every granted report including empty owners": "edep_cover:\\s*EdepCoverStamp::join_all\\(reports\\(\\)\\.filter_map\\(\\|report\\|\\s*report\\.edep_cover\\.as_ref\\(\\)\\)\\)\\?,"

@@ -31,11 +31,11 @@ Production correspondence (`shells/multi-replay.json`, the hand-back checks):
 - `rust/crates/tx/src/replay.rs`: `Committed::read_stream`, the multiplexed branch's `hand_back` under
   `FoldScope::Home` and its installation after `self.streams.push`;
 - `rust/crates/log/src/frame_header.rs`: `FrameCoordinates::{aligned, aligned_at, version}`;
-- `rust/crates/writer/src/multi/writer.rs`: `Sequencer::home(writer_epoch.epoch, state.stream.version(state.head)?)`;
-- `rust/crates/writer/src/multi/sequencer.rs`: `Sequencer::grant_on`'s first version
+- `rust/crates/writer/src/pipeline/writer.rs`: `Sequencer::home(writer_epoch.epoch, state.stream.version(state.head)?)`;
+- `rust/crates/writer/src/pipeline/sequencer.rs`: `Sequencer::grant_on`'s first version
   `max(last + 1, stream.version(after.next_lsn))`.
 The unit test `today_s_writer_resumes_after_a_park_as_stream_zero_at_the_last_frame_s_offset`
-(`rust/crates/writer/src/multi/tests/seated.rs`) runs the park and the write after it.
+(`rust/crates/writer/src/pipeline/tests/seated.rs`) runs the park and the write after it.
 -/
 
 namespace RTDB.Multi.ParkHandBack

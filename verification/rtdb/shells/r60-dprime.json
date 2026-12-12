@@ -172,7 +172,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/fork.rs"
+        "rust/crates/writer/src/pipeline/fork.rs"
       ],
       "require": {
         "D′ references every owner database and retires every prepared one before its catalog is durable (SHARD-v2 R60 §6, H5)": "reference_owners\\(store\\.as_ref\\(\\),\\s+child,\\s+owners\\.iter\\(\\)\\.copied\\(\\)\\)\\.await\\?;\\s+rtdb_unit_store::crypt::lineage::retire_lost_owners\\([^;]*;[\\s\\S]*?let\\s+\\(written,\\s+_\\)\\s+=\\s+write_root\\(",
@@ -218,7 +218,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/flush.rs"
+        "rust/crates/writer/src/pipeline/flush.rs"
       ],
       "require": {
         "a collection pass drives the retired owners of a lost home this database succeeds to disposal before it certifies the history floor (SHARD-v2 R60 §2 H5, R1)": "self\\.database\\.plane\\(\\)\\.dispose_lost_owners\\(self\\.database,\\s+reclaim\\.as_ref\\(\\)\\)\\.await;[\\s\\S]*?if\\s+self\\.database\\.is_sharded\\(\\)\\s+\\{"

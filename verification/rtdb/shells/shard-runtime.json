@@ -45,7 +45,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/writer.rs"
+        "rust/crates/writer/src/pipeline/writer.rs"
       ],
       "require": {
         "run routes to the shard writers only while a runtime runs": "let\\s*submission\\s*=\\s*if\\s*database\\.is_sharded\\(\\)\\s*\\{"

@@ -18,7 +18,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/grant.rs"
+        "rust/crates/writer/src/pipeline/grant.rs"
       ],
       "require": {
         "the retired floor and exact epoch are checked before suspended admission": "self\\.require_epoch\\(db,\\s*current_epoch,\\s*writer_epoch\\)\\?;\\s*self\\.require_unsuspended\\(db\\)[\\s\\S]*?fn\\s+require_epoch[^{]+\\{[\\s\\S]*?if\\s+self\\.retired_through\\(\\)\\s*!=\\s*0\\s*&&\\s*writer_epoch\\s*<=\\s*self\\.retired_through\\(\\)\\s*\\{\\s*Anomaly::gone[\\s\\S]*?else\\s+if\\s+writer_epoch\\s*!=\\s*current_epoch\\s*\\|\\|\\s*current_epoch\\s*==\\s*0\\s*\\{\\s*Anomaly::from_code\\(crate::errors::WRITER_EPOCH_STALE\\b[\\s\\S]*?else\\s*\\{\\s*return\\s+Ok\\(\\(\\)\\);",
@@ -62,7 +62,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/admission.rs"
+        "rust/crates/writer/src/pipeline/admission.rs"
       ],
       "require": {
         "suspended writers reject requests that do more than erase": "WriterAdmission::Suspended\\s+\\{\\s+\\.\\.\\s+\\}\\s+if\\s+!matches!\\(kind,\\s+RequestKind::Erasure\\)\\s+=>\\s+\\{\\s+Self::require_unsuspended\\(state,\\s+seat\\)\\s+\\}",
@@ -71,7 +71,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/suspension.rs"
+        "rust/crates/writer/src/pipeline/suspension.rs"
       ],
       "require": {
         "writer admission checks the same suspension state before ordering": "self\\.require_locally_clear\\(\\)\\?;\\s*Admission::check\\(\\&self\\.seat\\.admission,\\s+self\\.db_log\\.seat\\(\\),\\s+kind\\)",
@@ -109,21 +109,21 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/writer.rs",
-        "rust/crates/writer/src/multi/writer/append.rs"
+        "rust/crates/writer/src/pipeline/writer.rs",
+        "rust/crates/writer/src/pipeline/writer/append.rs"
       ],
       "require": {
         "transaction admission is the write kind": "pub\\(super\\)\\s+fn\\s+transact_kind\\(request:\\s+&GuardedWrite\\)\\s+->\\s+RequestKind\\s+\\{\\s+let\\s+Some\\(\\(_,\\s+submit\\)\\)\\s+=\\s+request\\.adapter_submit\\(\\)\\s+else\\s+\\{\\s+return\\s+RequestKind::Write\\s+\\};[^}]*?\\s+if\\s+erase_only\\s+\\{\\s+RequestKind::Erasure\\s+\\}\\s+else\\s+\\{\\s+RequestKind::Write\\s+\\}",
-        "both commit paths enforce the append backstop": "pub\\(in crate::multi\\)\\s+async\\s+fn\\s+commit_one_reserving\\([\\s\\S]*?self\\.database\\.write_view\\(\\)\\.require_append_admitted\\(\\&write\\.entry\\)\\?;\\s+let\\s+mut\\s+authority[\\s\\S]*?pub\\(in crate::multi\\)\\s+async\\s+fn\\s+commit_group\\([\\s\\S]*?for\\s+write\\s+in\\s+\\&writes\\s+\\{\\s+self\\.database\\.write_view\\(\\)\\.require_append_admitted\\(\\&write\\.entry\\)\\?;\\s+\\}\\s+let\\s+mut\\s+authority",
+        "both commit paths enforce the append backstop": "pub\\(in crate::pipeline\\)\\s+async\\s+fn\\s+commit_one_reserving\\([\\s\\S]*?self\\.database\\.write_view\\(\\)\\.require_append_admitted\\(\\&write\\.entry\\)\\?;\\s+let\\s+mut\\s+authority[\\s\\S]*?pub\\(in crate::pipeline\\)\\s+async\\s+fn\\s+commit_group\\([\\s\\S]*?for\\s+write\\s+in\\s+\\&writes\\s+\\{\\s+self\\.database\\.write_view\\(\\)\\.require_append_admitted\\(\\&write\\.entry\\)\\?;\\s+\\}\\s+let\\s+mut\\s+authority",
         "the erasure transaction kind requires erase-only operations": "pub\\(super\\)\\s+fn\\s+transact_kind\\(request:\\s+&GuardedWrite\\)\\s+->\\s+RequestKind\\s+\\{\\s+let\\s+Some\\(\\(_,\\s+submit\\)\\)\\s+=\\s+request\\.adapter_submit\\(\\)\\s+else\\s+\\{\\s+return\\s+RequestKind::Write\\s+\\};\\s+let\\s+erase_only\\s+=\\s+request\\.otherwise\\.is_empty\\(\\)\\s+&&\\s+rtdb_typed::submit::erases_only\\(&submit\\.ops,\\s+submit\\.alternative\\.as_ref\\(\\)\\);\\s+if\\s+erase_only\\s+\\{\\s+RequestKind::Erasure\\s+\\}\\s+else\\s+\\{\\s+RequestKind::Write\\s+\\}"
       }
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/writer/decisions.rs"
+        "rust/crates/writer/src/pipeline/writer/decisions.rs"
       ],
       "require": {
-        "transaction admission requires erase only operations": "pub\\(in crate::multi\\)\\s+fn\\s+admit\\(&self,\\s+request:\\s+&GuardedWrite\\)\\s+->\\s+Result<Admission>\\s+\\{\\s+self\\.database\\.require_admitted\\(transact_kind\\(request\\)\\)\\?;"
+        "transaction admission requires erase only operations": "pub\\(in crate::pipeline\\)\\s+fn\\s+admit\\(&self,\\s+request:\\s+&GuardedWrite\\)\\s+->\\s+Result<Admission>\\s+\\{\\s+self\\.database\\.require_admitted\\(transact_kind\\(request\\)\\)\\?;"
       }
     },
     {
@@ -136,7 +136,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/adapter_submit.rs"
+        "rust/crates/writer/src/pipeline/adapter_submit.rs"
       ],
       "require": {
         "an adapter binding admits the erasure kind and reads no submit": "pub\\s+async\\s+fn\\s+adapter_writer\\(&mut\\s+self\\)\\s+->\\s+Result<AdapterWriter>\\s+\\{\\s+self\\.database\\.refresh\\(\\)\\.await\\?;\\s+self\\.database\\.require_admitted\\(rtdb_tx::request::RequestKind::Erasure\\)\\?;"
@@ -163,7 +163,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/flush.rs"
+        "rust/crates/writer/src/pipeline/flush.rs"
       ],
       "require": {
         "dropping covered segments honours suspension retention": "let log = &database\\.db_log\\.seat\\(\\)\\.ok_or_else\\(no_writer\\)\\?\\.log;\\s*let head = log\\.head\\(\\)\\.await\\.map_err\\(rtdb_log::log_error\\)\\?;\\s*let roots = Arc::clone\\(&database\\.options\\.parent_roots\\);\\s*let head = &head;\\s*let checkpoint = &coverage;\\s*let result = database\\.db_log\\.drop_covered_with\\(\\&coverage,\\s*roots\\.as_ref\\(\\),\\s*database\\.drop_limit\\(\\),\\s*\\|segment,\\s*end\\|\\s*async move\\s*\\{\\s*let\\ writes\\ =\\ database\\.write_view\\(\\);\\s*writes\\.keep_segment_evidence\\(writer_epoch,\\ log,\\ head,\\ \\&segment,\\ end\\)\\.await\\.map_err\\(DropCoveredError::Evidence\\)\\?;\\s*writes\\.puncture_segment_records\\(log,\\ \\&segment,\\ end,\\ checkpoint\\)\\.await\\.map_err\\(DropCoveredError::Evidence\\)\\?;\\s*writes\\.drop_admitted_history\\(log,\\ \\&segment,\\ end,\\ checkpoint\\)\\.await\\s*\\}\\)\\.await;"
@@ -179,7 +179,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/restore.rs"
+        "rust/crates/writer/src/pipeline/restore.rs"
       ],
       "require": {
         "the cold restore refuses a head changed since admission": "async\\s+fn\\s+restore_private\\([\\s\\S]*?registers\\.restore_state\\(&log\\.db,\\s+retry,\\s+scope\\.predecessor_epoch\\)[\\s\\S]*?registers\\.begin_restore\\(&log\\.db, expected, retry, scope\\.predecessor_epoch\\)\\s*\\.await\\.map_err\\(log_anomaly\\)\\?[\\s\\S]*?Self::commit_restore_frame\\(log,\\s+working,\\s+at,\\s+frame,\\s+hold_gate\\.as_deref\\(\\),\\s+retry\\)\\.await\\?,[\\s\\S]*?log\\.seal\\(working\\.version,\\s+Next::Hot"
@@ -240,12 +240,12 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/writer.rs",
-        "rust/crates/writer/src/multi/writer/decisions.rs"
+        "rust/crates/writer/src/pipeline/writer.rs",
+        "rust/crates/writer/src/pipeline/writer/decisions.rs"
       ],
       "require": {
         "a granted erasure passes a suspended scope only under erase rights": "pub\\s+fn\\s+granted_kind\\(request:\\s+&GuardedWrite,\\s+erases:\\s+bool\\)\\s+->\\s+RequestKind\\s+\\{\\s+match\\s+transact_kind\\(request\\)\\s+\\{\\s+RequestKind::Erasure\\s+if\\s+erases\\s+=>\\s+RequestKind::Erasure,\\s+_\\s+=>\\s+RequestKind::Write,\\s+\\}\\s+\\}",
-        "a serial grant checks the scope using its erase rights": "pub\\(in crate::multi\\)\\s+async\\s+fn\\s+require_granted_scope\\(&self,\\s+request:\\s+&GuardedWrite,\\s+epoch:\\s+u64,\\s+erases:\\s+bool\\)\\s+->\\s+Result<\\(\\)>\\s+\\{\\s+self\\.require_scope_admitting\\(epoch,\\s+None,\\s+granted_kind\\(request,\\s+erases\\)\\)\\.await\\s+\\}\\s+pub\\(super\\)\\s+async\\s+fn\\s+require_transaction_order\\(&self,\\s+request:\\s+&GuardedWrite,\\s+order:\\s+TransactionOrder<'_>\\)\\s+->\\s+Result<\\(\\)>\\s+\\{\\s+if\\s+let\\s+TransactionOrder::Granted\\s+\\{\\s+epoch,\\s+expiry,\\s+erases\\s+\\}\\s+=\\s+order\\s+\\{\\s+self\\.require_granted_scope\\(request,\\s+epoch,\\s+erases\\)\\.await\\?;",
+        "a serial grant checks the scope using its erase rights": "pub\\(in crate::pipeline\\)\\s+async\\s+fn\\s+require_granted_scope\\(&self,\\s+request:\\s+&GuardedWrite,\\s+epoch:\\s+u64,\\s+erases:\\s+bool\\)\\s+->\\s+Result<\\(\\)>\\s+\\{\\s+self\\.require_scope_admitting\\(epoch,\\s+None,\\s+granted_kind\\(request,\\s+erases\\)\\)\\.await\\s+\\}\\s+pub\\(super\\)\\s+async\\s+fn\\s+require_transaction_order\\(&self,\\s+request:\\s+&GuardedWrite,\\s+order:\\s+TransactionOrder<'_>\\)\\s+->\\s+Result<\\(\\)>\\s+\\{\\s+if\\s+let\\s+TransactionOrder::Granted\\s+\\{\\s+epoch,\\s+expiry,\\s+erases\\s+\\}\\s+=\\s+order\\s+\\{\\s+self\\.require_granted_scope\\(request,\\s+epoch,\\s+erases\\)\\.await\\?;",
         "a granted submission gets its erase rights from the typed grant": "Self::Serving\\s*\\{\\s*epoch,\\s*expiry,\\s*\\.\\.\\s*\\}\\s*=>\\s*TransactionOrder::Granted\\s*\\{\\s*epoch:\\s*\\*epoch,\\s*expiry:\\s*\\*expiry,\\s*erases:\\s*false\\s*\\},\\s*Self::Typed\\s*\\{\\s*epoch,\\s*grant:\\s*Some\\(grant\\),\\s*\\.\\.\\s*\\}\\s*=>\\s*\\{\\s*TransactionOrder::Granted\\s*\\{\\s*epoch:\\s*\\*epoch,\\s*expiry:\\s*grant\\.expiry,\\s*erases:\\s*grant\\.erases\\s*\\}\\s*\\}"
       }
     },
@@ -260,7 +260,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/grant.rs"
+        "rust/crates/writer/src/pipeline/grant.rs"
       ],
       "require": {
         "a suspended scope admits the erasure kind on its epoch alone": "pub\\s+fn\\s+require_scope_for\\(self,\\s+db:\\s+&DbRef,\\s+current_epoch:\\s+u64,\\s+writer_epoch:\\s+u64,\\s+kind:\\s+rtdb_tx::request::RequestKind\\)\\s+->\\s+Result<\\(\\)>\\s+\\{\\s+match\\s+kind\\s+\\{\\s+rtdb_tx::request::RequestKind::Erasure\\s+=>\\s+self\\.require_epoch\\(db,\\s+current_epoch,\\s+writer_epoch\\),\\s+_\\s+=>\\s+self\\.require_scope\\(db,\\s+current_epoch,\\s+writer_epoch\\),\\s+\\}\\s+\\}"
@@ -268,7 +268,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/suspension.rs"
+        "rust/crates/writer/src/pipeline/suspension.rs"
       ],
       "require": {
         "an ungranted scope check is the write kind": "pub\\s+async\\s+fn\\s+require_scope_in_pool\\(&self,\\s+writer_epoch:\\s+u64,\\s+pool:\\s+Option<&str>\\)\\s+->\\s+Result<\\(\\)>\\s+\\{\\s+self\\.require_scope_admitting\\(writer_epoch,\\s+pool,\\s+rtdb_tx::request::RequestKind::Write\\)\\.await\\s+\\}"

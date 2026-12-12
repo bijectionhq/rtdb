@@ -62,7 +62,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/cut_evidence.rs"
+        "rust/crates/writer/src/pipeline/cut_evidence.rs"
       ],
       "require": {
         "the birth batch is archived with its original seal and opening": "let born = first == segment\\.genesis\\.base && birth;\\s*if born != openings\\.first\\(\\)\\.is_some_and\\(\\|frame\\| frame\\.header\\.birth\\(\\)\\.is_some\\(\\)\\) \\{ return Err\\(invalid_evidence\\(\\)\\); \\}\\s*let bytes = seal_pack::encode\\(&segment\\.genesis, &seals, &openings\\)\\?;[\\s\\S]*?archive\\.keep\\(publication\\.store\\.as_ref\\(\\), range, bytes\\)\\.await\\?;\\s*publication\\.keys\\.publish\\(\\)\\.await\\?;\\s*archive\\.repair_pack_name\\(&pack, self\\.source\\.units\\.keys\\(\\), &publication\\.keys\\)\\.await\\?;\\s*archive\\.publish\\(pack\\)\\.await\\?;",
@@ -79,7 +79,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/flush.rs"
+        "rust/crates/writer/src/pipeline/flush.rs"
       ],
       "require": {
         "the rolled segment archives evidence before its per-record punctures": "let\\ writes\\ =\\ database\\.write_view\\(\\);\\s*writes\\.keep_segment_evidence\\(writer_epoch,\\ log,\\ head,\\ \\&segment,\\ end\\)\\.await\\.map_err\\(DropCoveredError::Evidence\\)\\?;\\s*writes\\.puncture_segment_records\\(log,\\ \\&segment,\\ end,\\ checkpoint\\)\\.await\\.map_err\\(DropCoveredError::Evidence\\)\\?;\\s*writes\\.drop_admitted_history\\(log,\\ \\&segment,\\ end,\\ checkpoint\\)\\.await\\s*\\}\\)\\.await;"

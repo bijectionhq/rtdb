@@ -34,7 +34,7 @@ pub(super) struct PublicationPages {
 /// R57 §7), where a part lives at the owner of its cells, a handoff installs it at the receiver before the giver retires it,
 /// and a seat appends what home posted it. A payload any root names keeps its key; a newer writer's claim is left to that
 /// writer; a custody record of another lineage is refused.
-pub(in crate::multi) async fn retire_unheld_payloads(
+pub(in crate::pipeline) async fn retire_unheld_payloads(
     store: &Arc<UnitStore>, database: Uuid, epoch: u64, lineage: rtdb_keys::names::LineageId, roots: &[StagingRoot],
 ) -> Result<()> {
     let records = CollectionRecords::new(store);
@@ -68,7 +68,7 @@ pub(in crate::multi) async fn retire_unheld_payloads(
 impl WriterCore {
     /// The caller holds the single-log order point after settling all ambiguous appends.
     /// Compare custody with the installed root so a prepared edit, lost reply or older checkpoint cannot retire a live part.
-    pub(in crate::multi) async fn retire_staged_payload_keys(&self) -> Result<()> {
+    pub(in crate::pipeline) async fn retire_staged_payload_keys(&self) -> Result<()> {
         if self.is_sharded() || self.options.shards.get() != 1 { return Ok(()); }
         let authority = self.authority()?;
         if !self.flush_read().settled_for_flush(authority)? { return Err(rtdb_log::no_writer()); }
@@ -77,7 +77,7 @@ impl WriterCore {
     }
 
     /// Removes active parts that carry a unit closed by an ordered erase, then settles their keys and orphan allocations.
-    pub(in crate::multi) async fn discard_stages_closed_at(&mut self, position: u64) -> Result<()> {
+    pub(in crate::pipeline) async fn discard_stages_closed_at(&mut self, position: u64) -> Result<()> {
         if self.is_sharded() || self.options.shards.get() != 1 { return Ok(()); }
         let Some(owed) = self.state().transactions.owed_notice().filter(|owed| owed.at().0 == position) else {
             return Ok(());
@@ -383,7 +383,7 @@ impl WriterCore {
     /// [`Self::publish_publication`] under the caller's reservation `turn` (SHARD-v2 R40): the assembled decision, at the single
     /// log or at the owner or coordinator of a database of shards, is ordered by the database's one book like a submission, and
     /// settles the turn with its receipt. A retry within the same incarnation answers a settled receipt without asking the book.
-    pub(in crate::multi) async fn publish_publication_ordered(
+    pub(in crate::pipeline) async fn publish_publication_ordered(
         &mut self, admission: PublicationAdmission, id: &rtdb_tx::publication::PublicationId,
         manifest: [u8; 32], tail: Option<&rtdb_tx::publication::Part>, within: Option<rtdb_typed::submit::HistoryWindow>,
         visibility: DecisionVisibility, turn: rtdb_typed::reservation::Turn,

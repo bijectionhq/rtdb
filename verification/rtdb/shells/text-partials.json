@@ -213,7 +213,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/lineage_masks.rs"
+        "rust/crates/writer/src/pipeline/lineage_masks.rs"
       ],
       "require": {
         "a sharded mask record carries the rows its erases name, which every owner retires from its text sources (SHARD-v2 R57 \u00a73.1, R51)": "(?s)let subjects = self\\.lineage_text_subjects\\(&self\\.head\\(\\)\\.meta, &erases\\)\\.await\\?;\\s*self\\.plane\\(\\)\\.lineage_mask\\(self, erases, &masks, subjects\\).*?let suffix = self\\.erasure_reader\\.inherited_subjects\\(uuid::Uuid::from_bytes\\(database\\), after, through\\)\\.await\\?;\\s*record_masked_text_subjects\\(&mut subjects, issuer_slot, &suffix\\);"

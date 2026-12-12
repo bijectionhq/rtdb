@@ -17,7 +17,7 @@ use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, timestamp::Timestamp
 use uuid::Uuid;
 
 use rtdb_fold_persisted::placed_roots::ForkCut;
-use crate::{DatabaseOpener, DatabaseSettings, OpenerParts, PoolPorts, multi::WriterCore};
+use crate::{DatabaseOpener, DatabaseSettings, OpenerParts, PoolPorts, pipeline::WriterCore};
 
 use crate::cell_logs::CellLogs;
 

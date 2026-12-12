@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/writer/src/multi/flush.rs"
+        "rust/crates/writer/src/pipeline/flush.rs"
       ],
       "require": {
         "a flush's history floor never rises above the lowest pinned read's time (SHARD-v2 ix-interface 2)": "self\\.database\\.pinned_floor_time\\(\\)\\.map_or\\(floor,\\s*\\|pin\\|\\s*floor\\.min\\(pin\\)\\)",
@@ -23,7 +23,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi.rs"
+        "rust/crates/writer/src/pipeline.rs"
       ],
       "require": {
         "a pin at one shard holds the head's time at the head and every time below it": "let time = if cut\\.basis\\.position\\(\\) == at\\.0 \\{ cut\\.system_time \\} else \\{ Timestamp::MIN \\};\\s*Ok\\(\\(self\\.read_pins\\.pin\\(at,\\s*time\\),\\s*head\\)\\)"
@@ -76,7 +76,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi.rs"
+        "rust/crates/writer/src/pipeline.rs"
       ],
       "require": {
         "a database's pinned floor is the lowest of its own pins and home's": "let\\s+sharded\\s*=\\s*if\\s+self\\.is_sharded\\(\\)\\s*\\{\\s*self\\.plane\\(\\)\\.pinned_floor_time\\(self\\)\\s*\\}\\s*else\\s*\\{\\s*None\\s*\\};\\s*\\[self\\.read_pins\\.floor_time\\(\\),\\s*sharded\\]\\s*\\.into_iter\\(\\)\\.flatten\\(\\)\\.min\\(\\)"

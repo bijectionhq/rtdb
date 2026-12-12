@@ -129,7 +129,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/restore.rs"
+        "rust/crates/writer/src/pipeline/restore.rs"
       ],
       "require": {
         "a restore marker resolves its cap before the batch predecessor": "pub\\s+async\\s+fn\\s+restore_cap_time\\(\\&self,\\s+version:\\s+Version\\)\\s+\\->\\s+Result<Option<Timestamp>>\\s+\\{\\s+if\\s+let\\s+Some\\(restore\\)\\s+=\\s+self\\.database\\.state\\(\\)\\.transactions\\.head\\(\\)\\.meta\\.restores\\(\\)\\.iter\\(\\)\\.find\\(\\|restore\\|\\s+restore\\.at\\s+==\\s+version\\.0\\)\\s+\\{\\s+return\\s+Ok\\(rtdb_history::lineage::restore::restore_cap_time_micros\\(restore\\.cap\\.0,\\s+restore\\.scope_change\\.as_ref\\(\\)\\)\\.map\\(Timestamp\\)\\);\\s+\\}\\s+rtdb_fold_persisted::persisted::recorded_time\\(self\\.database\\.state\\(\\)\\.transactions\\.head\\(\\),\\s+\\&self\\.database\\.buffers,\\s+version\\)\\.await\\s+\\}",
@@ -147,7 +147,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/park.rs"
+        "rust/crates/writer/src/pipeline/park.rs"
       ],
       "require": {
         "parking resolves and installs the time at the parked root cut": "let\\s+frame\\s+=\\s+self\\.database\\.write_view\\(\\)\\.adapter_frame_digest\\(through\\.0\\)\\.await\\?;\\s+let\\s+time\\s+=\\s+self\\.database\\.fork_history\\(\\)\\.restore_cap_time\\(through\\)\\.await\\?;\\s+let\\s+recorded\\s+=\\s+RecordedCut::parked\\(time\\.map\\(\\|time\\|\\s+time\\.0\\),\\s+frame\\);[\\s\\S]*?Ok\\(ColdParked\\s+\\{\\s+due,\\s+root,\\s+chain:\\s+recovered,\\s+owes_maintenance,\\s+recorded\\s+\\}\\)[\\s\\S]*?match\\s+seat\\.log\\.seal_parked\\(version,\\s+parked\\.root\\.park\\(parked\\.chain\\)\\?,\\s+parked\\.recorded\\)\\.await\\s+\\{"

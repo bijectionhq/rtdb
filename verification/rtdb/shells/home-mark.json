@@ -29,7 +29,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/writer.rs"
+        "rust/crates/writer/src/pipeline/writer.rs"
       ],
       "forbid": {
         "a database of one stream writes no Mark (SHARD-v2 \u00a79): only home's own Mark writer builds the record": "ShardRecord::Mark\\s*\\{"

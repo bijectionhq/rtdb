@@ -11,14 +11,14 @@ One database whose head says forked or SucceedsLoss keeps its signed birth in it
 copy exists: the scoped head's birth slot when its heads are scoped, the seal Archive's birth pack otherwise.
 
 Production correspondence (`shells/inherited-restore.json`, `shells/terminal-successor.json`):
-- `rust/crates/writer/src/multi/cut_evidence.rs`: `keep_segment_evidence` runs `ensure_durable_fork_birth`
+- `rust/crates/writer/src/pipeline/cut_evidence.rs`: `keep_segment_evidence` runs `ensure_durable_fork_birth`
   (`keepBirth`), and `puncture_segment_records` runs `require_durable_fork_birth` before any prefix disposal
   (`Step.dispose`), covering `drop_covered_segments`, `drop_parked_segment` and the cold restore's undropped
   segments.
 - `rust/crates/log/src/scoped_head.rs`: `HeadObservation::for_adoption`, `AdoptedHead::verify` and the adopting
   `put` carry the source register's birth slot to the destination head (`Step.move`). Adoption goes through
   `ScopedHeadRegisters`, so a move is modelled for a scoped head.
-- `rust/crates/writer/src/multi/restore.rs`: `ForkHistory::fork_birth_proof -> Result<SealedBirth>` (`floor`): the
+- `rust/crates/writer/src/pipeline/restore.rs`: `ForkHistory::fork_birth_proof -> Result<SealedBirth>` (`floor`): the
   observed slot, else a refusal when scoped, else the Archive's birth, else the genesis batch on the log, else a
   refusal with `rtdb/birth-evidence-missing`.
 

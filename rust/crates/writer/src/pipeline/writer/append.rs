@@ -3,16 +3,16 @@
 use super::*;
 use rtdb_unit_store::crypt::lineage::hold_fence::{GateCheck, HoldGate};
 
-pub(in crate::multi) struct Append {
+pub(in crate::pipeline) struct Append {
     pub(super) genesis: Option<rtdb_tx::log_entry::GenesisAppend>,
     pub(super) idle_time: Option<rtdb_log::segment_log::IdleTimeSample>,
     /// The frame's post-effect tenancy edition, sampled before another decision can advance it.
     pub(super) tenancy: TenancyCommitment,
     /// The version the grant gave the frame, which its entry carries to the append (SHARD-v1 A17).
-    pub(in crate::multi) version: Version,
+    pub(in crate::pipeline) version: Version,
     /// The log position the frame is appended at: today the stream's position of `version`, checked again at append.
-    pub(in crate::multi) at: Lsn,
-    pub(in crate::multi) entry: Entry<Record>,
+    pub(in crate::pipeline) at: Lsn,
+    pub(in crate::pipeline) entry: Entry<Record>,
     /// Rows removed by this control decision's head transition.
     pub(super) head_removals: rtdb_fold_persisted::row_deadlines::RowRemovals,
     pub(super) automatic_expiries: BTreeMap<rtdb_fold_persisted::row_deadlines::ExpiryDeadline, bool>,
@@ -20,14 +20,14 @@ pub(in crate::multi) struct Append {
     pub(super) reaction_receipts: Option<Arc<rtdb_fold_persisted::history::IndexHead>>,
     /// An earlier automatic deadline armed by the exact acknowledged record.
     pub(super) armed_expiry_micros: Option<i64>,
-    pub(in crate::multi) admit_before: Option<Timestamp>,
+    pub(in crate::pipeline) admit_before: Option<Timestamp>,
     /// Every chain ledger's mark the decision read, an ancestor absent reading as never published (§2.10-H.19 G8).
     pub(super) family_mask_read: rtdb_fold_core::erasure::LedgerMark,
     /// The unpublished bytes this batch reserved at admission, released once it applies.
-    pub(in crate::multi) _admission: Option<Admission>,
+    pub(in crate::pipeline) _admission: Option<Admission>,
 }
 
-pub(in crate::multi) struct Authority {
+pub(in crate::pipeline) struct Authority {
     pub(super) db_log: SegmentLog,
     pub(super) hold_gate: Option<Arc<HoldGate>>,
     pub(super) row_deadline_store: Option<RegisterStore>,
@@ -37,14 +37,14 @@ pub(in crate::multi) struct Authority {
     pub(super) census_fence_reader: Option<Arc<dyn crate::CensusFenceReader>>,
     pub(super) memory: Arc<rtdb_budget::memory::MemoryBudget>,
     pub(super) due_reporter: Option<Arc<dyn crate::due::DueReporter>>,
-    pub(in crate::multi) writer_epoch: AppendAuthority,
+    pub(in crate::pipeline) writer_epoch: AppendAuthority,
     pub(super) next: Lsn,
     /// The writer's stream map, which places each frame it appends on the version line.
     pub(super) stream: FrameCoordinates,
     pub(super) budget: LogBudget,
 }
 
-pub(in crate::multi) struct Appended {
+pub(in crate::pipeline) struct Appended {
     /// The `hi` the keepers witnessed at this append: a before-T write's verdict. `MAX` where nothing witnessed it,
     /// which refuses every before-T write.
     pub(super) upper: Timestamp,
@@ -56,13 +56,13 @@ pub(in crate::multi) struct Appended {
 impl Authority {
     /// The newest keeper-witnessed lower bound on now: a before-T write is known late once it reaches T, with no clock
     /// of this node's read. `MIN` before anything was witnessed, which refuses nothing early.
-    pub(in crate::multi) fn witnessed_lower(&self) -> Timestamp {
+    pub(in crate::pipeline) fn witnessed_lower(&self) -> Timestamp {
         self.db_log.seat().and_then(|seat| seat.witnessed.latest()).map_or(Timestamp::MIN, |witness| Timestamp(witness.lo))
     }
 
     /// One batch with nothing of this authority's in flight: [`Self::prepare`], [`Self::send`] (waiting for room while
     /// the seat is full), then its outcome: the clock bound after the append and the digest of the last record's bytes.
-    pub(in crate::multi) async fn append(
+    pub(in crate::pipeline) async fn append(
         &mut self,
         writes: Vec<Append>,
         reserve: u64,
@@ -81,13 +81,13 @@ impl Authority {
     }
 
     /// Resolves once a send would claim (`SegmentLog::ready`): only with nothing of this authority's in flight.
-    pub(in crate::multi) async fn ready(&self) {
+    pub(in crate::pipeline) async fn ready(&self) {
         self.db_log.ready().await;
     }
 
     /// Encodes the next group without claiming positions and checks its clock, byte budget and census fence.
     /// Deadline transitions remain ordered alongside the sealed frames until the exact keeper group is sent.
-    pub(in crate::multi) async fn prepare(
+    pub(in crate::pipeline) async fn prepare(
         &mut self,
         writes: Vec<Append>,
         reserve: u64,
@@ -198,7 +198,7 @@ impl Authority {
 
     /// Claims the next unguarded group immediately (Logkeeper API-v1 §5.4).
     /// A due renewal first drains any sends whose acknowledgements this task is holding.
-    pub(in crate::multi) async fn send(&self, batch: Prepared, kind: AppendKind) -> Sending {
+    pub(in crate::pipeline) async fn send(&self, batch: Prepared, kind: AppendKind) -> Sending {
         let ticket = if let Some(gate) = &self.hold_gate {
             let gated = match HoldGate::classify(batch.writes.iter().map(|write| {
                 rtdb_tx::log_entry::HoldFrame(self.stream.stream, &write.entry.record, &write.entry.sections)
@@ -266,7 +266,7 @@ impl Authority {
 }
 
 /// A batch encoded and checked for the log by [`Authority::prepare`], not yet claimed.
-pub(in crate::multi) struct Prepared {
+pub(in crate::pipeline) struct Prepared {
     pub(super) records: Vec<(Lsn, logkeeper_contract::Record)>,
     pub(super) row_deadlines: Option<row_deadlines::DeadlineBatch>,
     pub(super) cut: acknowledged::Cut,
@@ -288,7 +288,7 @@ impl Prepared {
 }
 
 /// A prepared batch's claim on the log ([`Authority::send`]).
-pub(in crate::multi) enum Sending {
+pub(in crate::pipeline) enum Sending {
     Sent(Sent),
     /// Nothing claimed: the seat is rolling or its pipeline is full.
     Busy(Prepared),
@@ -297,7 +297,7 @@ pub(in crate::multi) enum Sending {
 }
 
 /// A batch in flight: its outcome resolves after every batch sent before it (Logkeeper API-v1 §5.4).
-pub(in crate::multi) struct Sent {
+pub(in crate::pipeline) struct Sent {
     /// Nothing may be sent behind it until it returns: the rest of it waits for a roll in place, or it settles a
     /// row-deadline reservation on the head.
     pub(super) holds: bool,
@@ -313,7 +313,7 @@ impl std::future::Future for Sent {
 }
 
 /// How a sent batch failed (Logkeeper API-v1 §5.4).
-pub(in crate::multi) enum AppendFailed {
+pub(in crate::pipeline) enum AppendFailed {
     /// No member holds any of it: it may be sent again, as prepared, from its first position.
     Definite { error: AttemptError, batch: Box<Prepared> },
     /// It, or part of it, may be held, or it landed and what follows its append failed: only the writer's recovery
@@ -335,7 +335,7 @@ fn census_fence_advanced() -> Anomaly {
 }
 
 impl Writes<'_> {
-    pub(in crate::multi) async fn publish_staged(
+    pub(in crate::pipeline) async fn publish_staged(
         &mut self,
         writer_epoch: AppendAuthority,
         accepted: Acknowledged<Append>,
@@ -435,7 +435,7 @@ impl Writes<'_> {
         }
     }
 
-    pub(in crate::multi) async fn commit_one(
+    pub(in crate::pipeline) async fn commit_one(
         &mut self,
         writer_epoch: AppendAuthority,
         write: Append,
@@ -443,7 +443,7 @@ impl Writes<'_> {
         self.commit_one_reserving(writer_epoch, write, 0).await
     }
 
-    pub(in crate::multi) async fn commit_one_reserving(
+    pub(in crate::pipeline) async fn commit_one_reserving(
         &mut self,
         writer_epoch: AppendAuthority,
         write: Append,
@@ -465,7 +465,7 @@ impl Writes<'_> {
     }
 
     /// Appends one ordered group of control records and applies it on read-back.
-    pub(in crate::multi) async fn commit_group(&mut self, writer_epoch: AppendAuthority, writes: Vec<Append>) -> Result<Vec<Receipt>> {
+    pub(in crate::pipeline) async fn commit_group(&mut self, writer_epoch: AppendAuthority, writes: Vec<Append>) -> Result<Vec<Receipt>> {
         Box::pin(async move {
         for write in &writes {
             self.database.write_view().require_append_admitted(&write.entry)?;

@@ -55,7 +55,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/flush.rs"
+        "rust/crates/writer/src/pipeline/flush.rs"
       ],
       "require": {
         "a database of shards collects with every shard's evidence, and a database of one shard with none (SHARD-v2 R1, N = 1)": "if\\s+self\\.database\\.is_sharded\\(\\)\\s+\\{[\\s\\S]*?self\\.database\\.plane\\(\\)\\.collection_evidence\\(self\\.database,\\s+reclaim\\.as_ref\\(\\)\\)\\.await;\\s+return\\s+reclaim\\.collect_with_shard_evidence\\(&seat\\.log,\\s+&head,\\s+&evidence\\)\\.await;\\s+\\}\\s+reclaim\\.collect\\(&seat\\.log,\\s+&head\\)\\.await"

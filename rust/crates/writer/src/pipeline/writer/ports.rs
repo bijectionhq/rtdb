@@ -1032,7 +1032,7 @@ impl WriterHandle {
     }
 
     /// Raises the database's history floor to the batch at `requested`, clamped below what still reads
-    /// ([`crate::multi::WriterCore::raise_floor`]).
+    /// ([`crate::pipeline::WriterCore::raise_floor`]).
     pub async fn raise_floor(&self, requested: u64) -> Result<rtdb_tx::floor::FloorRaise> {
         self.call_control(|reply| WriterControl::RaiseFloor { requested, reply }).await
     }

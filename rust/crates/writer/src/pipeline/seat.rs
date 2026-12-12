@@ -12,7 +12,7 @@ use rtdb_log::{DatabaseLog, checked_head, fence_refused, log_anomaly, write_anom
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp, coord::{Version, WriterEpoch}};
 use uuid::Uuid;
 
-use super::{WriterCore, MultiOptions, AppendAuthority};
+use super::{WriterCore, WriterOptions, AppendAuthority};
 use super::admission::AdmissionState;
 
 use rtdb_tx::replay::Committed;
@@ -69,7 +69,7 @@ pub(super) struct WriterState {
 }
 
 impl WriterState {
-    pub(super) fn unseated(options: &MultiOptions) -> Self {
+    pub(super) fn unseated(options: &WriterOptions) -> Self {
         Self {
             health: Health::Unloaded,
             witnessed: Arc::new(rtdb_log::WitnessedTime::new()),

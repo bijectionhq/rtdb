@@ -64,24 +64,24 @@ pub use flush::page_cache;
 pub use writer::{PlannedPublisher, WriterHandle, WriterStatus};
 
 /// How long an adapter receipt answers a retry in a deployment that names none
-/// (`MultiOptions::adapter_receipt_retention`), as long as the lifecycle's retry keys.
+/// (`WriterOptions::adapter_receipt_retention`), as long as the lifecycle's retry keys.
 pub const DEFAULT_ADAPTER_RECEIPT_RETENTION: Duration = rtdb_tx::transact::ADAPTER_RECEIPT_RETENTION;
 
-/// The legal erasure bound a deployment that names none runs with (`MultiOptions::legal_erasure_bound`): 30 days.
+/// The legal erasure bound a deployment that names none runs with (`WriterOptions::legal_erasure_bound`): 30 days.
 pub const DEFAULT_LEGAL_ERASURE_BOUND: Duration = rtdb_history::erasure_time::LEGAL_ERASURE_BOUND;
 
-/// The erase backlog a deployment that names none runs with (`MultiOptions::erase_backlog`).
+/// The erase backlog a deployment that names none runs with (`WriterOptions::erase_backlog`).
 pub const DEFAULT_ERASE_BACKLOG: usize = 64;
 
 /// The erase-ledger bytes a deployment that names none lets one database hold in memory
-/// (`MultiOptions::erase_ledger_bytes`).
+/// (`WriterOptions::erase_ledger_bytes`).
 pub const DEFAULT_ERASE_LEDGER_BYTES: u64 = 64 << 20;
 
 /// The data and search-run pages one erase job pass reads for its audit in a deployment that names none
 /// (`rtdb_erasure::ErasureOptions::erase_audit_pages`).
 pub const DEFAULT_ERASE_AUDIT_PAGES: usize = 16_384;
 
-pub struct MultiOptions {
+pub struct WriterOptions {
     pub monotonic: Arc<dyn rtdb_effects::Monotonic>,
     pub wall: Arc<dyn rtdb_effects::WallClock>,
     pub database: Uuid,
@@ -284,7 +284,7 @@ impl Speculation {
 
 /// One serialized database: a writer when it was given a writer epoch, else a scratch reader.
 pub struct WriterCore {
-    options: MultiOptions,
+    options: WriterOptions,
     db_log: SegmentLog,
     /// `options.units`, as an object store.
     store: Arc<UnitStore>,
@@ -318,10 +318,10 @@ pub struct WriterCore {
 }
 
 impl WriterCore {
-    pub fn options(&self) -> &MultiOptions { &self.options }
+    pub fn options(&self) -> &WriterOptions { &self.options }
 
     #[cfg(feature = "test-support")]
-    pub fn fixture_options(&mut self) -> &mut MultiOptions { &mut self.options }
+    pub fn fixture_options(&mut self) -> &mut WriterOptions { &mut self.options }
 
     #[cfg(feature = "test-support")]
     pub fn fixture_install_committed(&mut self, state: Committed) { self.install_committed(state); }
@@ -354,7 +354,7 @@ impl WriterCore {
 
     /// A database over `db_log`, built from `options`' separate ports. It only reads until [`crate::SeatLifecycle::open_writer`] seats it.
     pub(crate) fn open(
-        options: MultiOptions,
+        options: WriterOptions,
         db_log: SegmentLog,
     ) -> Result<Self> {
         let store = options.units.store();
@@ -436,7 +436,7 @@ impl WriterCore {
         self.flush_read().advance_history_floor(writer_epoch).await.map(drop)
     }
 
-    pub(in crate::multi) async fn persist_census_snapshot(
+    pub(in crate::pipeline) async fn persist_census_snapshot(
         &self, writer_epoch: AppendAuthority, at: u64, census: &rtdb_fold_persisted::census::CensusFold,
     ) -> Result<rtdb_value::hash::Digest> {
         let publication = self.flush_read().publications_under(writer_epoch).publication();

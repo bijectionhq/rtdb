@@ -49,7 +49,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/backup.rs"
+        "rust/crates/writer/src/pipeline/backup.rs"
       ],
       "require": {
         "the writer's ordered cursor pin is held on every owner through the plane, a database of one shard included (SHARD-v2 R62)": "self\\.database\\.plane\\(\\)\\.cursor_pin\\(self\\.database, &name, ordered\\)\\.await\\?;",
@@ -86,7 +86,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/backup.rs"
+        "rust/crates/writer/src/pipeline/backup.rs"
       ],
       "require": {
         "every owner is covered before the pin is ordered (SHARD-v2 R62)": "let cover = self\\.database\\.plane\\(\\)\\.cursor_cover\\(self\\.database, after\\)\\.await\\?;\\s*let grant = self\\.order_cursor_pin\\(&name, command, cover\\.certified, cover\\.time\\)\\.await\\?;",

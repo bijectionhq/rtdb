@@ -71,7 +71,7 @@ Production correspondence (`shells/sharded-serving.json`):
   no writer serves`, and, on `merged_changes`, `the merged feed's progress is bounded by every placed owner's provable
   version`; their mutants are `Controls.everyRunning`, `Controls.provableUnguarded` and the feed over the running
   readers' keys). Tests `a_stopped_owner_holds_back_the_feed_s_progress` and
-  `an_unbounded_read_at_two_shards_reads_every_shard_at_one_version` (`writer/src/multi/tests/seated.rs`).
+  `an_unbounded_read_at_two_shards_reads_every_shard_at_one_version` (`writer/src/pipeline/tests/seated.rs`).
 -/
 
 namespace RTDB.Multi.ShardedServing

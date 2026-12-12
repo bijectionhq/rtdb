@@ -29,7 +29,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/writer.rs"
+        "rust/crates/writer/src/pipeline/writer.rs"
       ],
       "require": {
         "a decided transaction's frame holds its transaction's entry alone": "Decision::Append\\s*\\{\\s*position,\\s*entry\\s*\\}\\s*=>\\s*Planned::Append\\(Append\\s*\\{(?:(?!\\n\\}\\n)[\\s\\S])*?record:\\s*Record::Beacon,\\s*fork:\\s*None,\\s*sections:\\s*entry,"

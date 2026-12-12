@@ -47,7 +47,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/sequencer.rs"
+        "rust/crates/writer/src/pipeline/sequencer.rs"
       ],
       "require": {
         "a grant's first version lies above every version taken": "let\\s*mut\\s*version\\s*=\\s*Version\\(self\\.last\\.0\\.checked_add\\(1\\)\\.ok_or_else\\(exhausted\\)\\?\\)\\.max\\(stream\\.version\\(after\\.next_lsn\\)\\?\\);",

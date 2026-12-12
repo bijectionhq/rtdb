@@ -6,7 +6,7 @@ use rtdb_unit_store::crypt::lineage::hold_fence::{FencePhase, HoldFence};
 impl WriteView<'_> {
     /// Reserves unpublished room after receipt lookup and before assigning time.
     /// The reservation stays live until the batch applies.
-    pub(in crate::multi) fn admit(&self, request: &GuardedWrite) -> Result<Admission> {
+    pub(in crate::pipeline) fn admit(&self, request: &GuardedWrite) -> Result<Admission> {
         self.database.require_admitted(transact_kind(request))?;
         self.require_available_for_admission()?;
         self.reserve_unpublished(request.tables().iter(), request.admission_bytes()?, Throttle::unless_erasing(request))
@@ -47,7 +47,7 @@ impl Writes<'_> {
     /// Decides and commits this database's resolution of a family erase (`spec/erasure.allium`
     /// `MemberResolvesFamilyEraseInOrder`), answering the receipt of the one it committed before where it did. It holds
     /// no family closure first: holding the closure is what resolves.
-    pub(in crate::multi) async fn apply_resolution(&mut self, resolution: &FamilyResolution) -> Result<Receipt> {
+    pub(in crate::pipeline) async fn apply_resolution(&mut self, resolution: &FamilyResolution) -> Result<Receipt> {
         let result = Box::pin(self.apply_resolution_once(resolution)).await;
         if result.is_err() {
             Box::pin(self.recover_after_failure()).await;
@@ -92,7 +92,7 @@ impl Writes<'_> {
 
     /// Decides `request` alone on the speculative head, from the reads its caller `prefetched` at a snapshot when it
     /// has them ([`first_reads`]).
-    pub(in crate::multi) async fn decide_one(
+    pub(in crate::pipeline) async fn decide_one(
         &mut self,
         request: &GuardedWrite,
         scope: Option<ScopedTransact<'_>>,
@@ -443,7 +443,7 @@ async fn order_local_candidate(
 
 /// Decides at the proposed versions and time, and takes them if the decision appends.
 #[allow(clippy::too_many_arguments)]
-pub(in crate::multi) async fn resolve_at_next(
+pub(in crate::pipeline) async fn resolve_at_next(
     writer: &mut Speculation,
     stream: FrameCoordinates,
     grant: super::super::sequencer::Grant,
@@ -466,7 +466,7 @@ impl WriterCore {
         self.apply_serial_transaction(request, TransactionOrder::Local, None).await.map(|resolved| resolved.receipt)
     }
 
-    pub(in crate::multi) async fn apply_serial_transaction(
+    pub(in crate::pipeline) async fn apply_serial_transaction(
         &mut self, request: &GuardedWrite, order: TransactionOrder<'_>, basis: Option<SpeculativeGeneration>,
     ) -> Result<SerialReceipt> {
         let mut attempts = 0usize;
@@ -492,7 +492,7 @@ impl WriterCore {
 
     /// A granted transaction's scope: the grant's writer epoch, and, unless the transaction is a granted erasure
     /// ([`granted_kind`]), an unsuspended database. A suspension never blocks the right to erasure.
-    pub(in crate::multi) async fn require_granted_scope(&self, request: &GuardedWrite, epoch: u64, erases: bool) -> Result<()> {
+    pub(in crate::pipeline) async fn require_granted_scope(&self, request: &GuardedWrite, epoch: u64, erases: bool) -> Result<()> {
         self.require_scope_admitting(epoch, None, granted_kind(request, erases)).await
     }
 
@@ -628,7 +628,7 @@ impl WriterCore {
     }
 }
 
-pub(in crate::multi) struct SerialReceipt {
-    pub(in crate::multi) receipt: Receipt,
+pub(in crate::pipeline) struct SerialReceipt {
+    pub(in crate::pipeline) receipt: Receipt,
     pub(super) new_position: Option<u64>,
 }

@@ -15,7 +15,7 @@ use rtdb_value::error::{Anomaly, Result};
 use uuid::Uuid;
 
 use rtdb_fold_persisted::placed_roots::{ColdImage, ColdRoot, ForkCut, ForkRoot, recovery::Won};
-use crate::{DatabaseOpener, multi::WriterCore};
+use crate::{DatabaseOpener, pipeline::WriterCore};
 
 /// The node that only reads the register: it seals nothing, so its key is never a segment's writer.
 const OBSERVER: u8 = 0;

@@ -21,7 +21,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/writer/row_deadlines.rs"
+        "rust/crates/writer/src/pipeline/writer/row_deadlines.rs"
       ],
       "require": {
         "the relocated shard runtime can settle deadline edits through the writer port": "pub struct DeadlineEdits\\b[\\s\\S]*?pub fn of_frame\\([\\s\\S]*?pub struct DeadlineBatch\\b[\\s\\S]*?pub fn from_frames\\([\\s\\S]*?pub struct DeadlineWriter\\b[\\s\\S]*?pub fn of_shard\\([\\s\\S]*?pub async fn append\\(",

@@ -11,8 +11,8 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/fork.rs",
-        "rust/crates/writer/src/multi/restore.rs"
+        "rust/crates/writer/src/pipeline/fork.rs",
+        "rust/crates/writer/src/pipeline/restore.rs"
       ],
       "forbid": {
         "fork and restore selection do not use a root object listing": "\\bnewest_object\\("
@@ -31,7 +31,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/fork.rs"
+        "rust/crates/writer/src/pipeline/fork.rs"
       ],
       "require": {
         "the cold fork pins and rechecks its registered image before installing the catalog": "async fn fork_over\\(\\s*&mut self, registered: RegisteredRetainedRoot, image: &ColdImage,[\\s\\S]*?\\blet root = registered\\.bind\\(image\\)\\?;[\\s\\S]*?registered\\.pin_fork\\([^;]*\\)\\.await\\?;[\\s\\S]*?self\\.database\\.install_committed",
@@ -40,7 +40,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/restore.rs"
+        "rust/crates/writer/src/pipeline/restore.rs"
       ],
       "require": {
         "cold restore binds the checked head to a registered catalog before installation": "checked_head\\(log, &head\\.value\\)\\?;[\\s\\S]*?let registered = RegisteredRetainedRoot::require\\(\\s*self\\.database\\.store\\.as_ref\\(\\), log\\.database\\(\\), Lsn\\(root\\.root_publish\\.through\\.0\\), root\\.root_publish\\.root,\\s*\\)\\.await\\?;\\s*Some\\(self\\.install_registered_root\\(registered, &image\\)\\.await\\?\\)",

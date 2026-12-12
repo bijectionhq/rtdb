@@ -19,7 +19,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi.rs"
+        "rust/crates/writer/src/pipeline.rs"
       ],
       "require": {
         "a witnessed grant proposes the writer's next log position in the active stream with the witnessed time": "let\\s+after\\s+=\\s+Predecessor\\s+\\{\\s+next_lsn:\\s+self\\.next,\\s+time:\\s+self\\.pipeline\\.grant_predecessor_time\\(\\)\\s+\\};\\s*let\\s+floor\\s+=\\s+commit_ts\\.max\\(witnessed\\.upper\\(\\)\\)\\.max\\(witnessed\\.lower\\(\\)\\);\\s*let\\s+request\\s*=\\s*GrantRequest\\s+\\{\\s*window,\\s*\\.\\.GrantRequest::observed\\(floor,\\s*false\\)\\s+\\};\\s*self\\.sequencer\\.grant\\(stream,\\s*after,\\s*GlobalGate::Owner,\\s*&\\[request\\]\\)\\?\\.pop\\(\\)",
@@ -28,7 +28,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/writer.rs"
+        "rust/crates/writer/src/pipeline/writer.rs"
       ],
       "require": {
         "every seated write is witnessed by the keepers": "async\\s*fn\\s*write_witness\\(\\&self,\\s*request:\\s*\\&GuardedWrite\\)\\s*\\->\\s*Result<Option<rtdb_log::Witnessed>>\\s*\\{\\s*let\\s*Some\\(writer\\)\\s*=\\s*self\\.database\\.write_state\\.writer\\.as_ref\\(\\)\\s*else\\s*\\{[\\s\\S]*?\\};\\s*writer\\.keeper_time\\.bounded\\(\\)\\.await\\.map\\(Some\\)"
@@ -36,7 +36,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/writer/decisions.rs"
+        "rust/crates/writer/src/pipeline/writer/decisions.rs"
       ],
       "require": {
         "a single witnessed write decides at its witnessed grant's frame": "let\\s*grant\\s*=\\s*writer\\.grant_witnessed\\(stream,\\s*\\&witnessed,\\s*commit_ts,\\s*rtdb_tx::time_window::TimeWindow::of\\(request\\)\\)\\?;\\s*let\\s*\\(head,\\s*keys\\)\\s*=\\s*writer\\.pipeline\\.read_keys_for\\(\\&kernel,\\s*scope\\)\\?;\\s*let\\s*prefetched\\s*=\\s*prefetched\\.filter\\(\\|_\\|\\s*scope\\.is_none\\(\\)\\);\\s*let\\s*reads\\s*=\\s*first_reads\\(\\&writer\\.pipeline,\\s*\\&head,\\s*\\&buffers,\\s*keys,\\s*prefetched,\\s*\\&mut\\s*admission\\)\\.await\\?;\\s*let\\s*context\\s*=\\s*rtdb_tx::decide::DecisionContext::for_write\\(\\s*grant\\.frame\\(\\)\\.with_witnessed_lower\\(witnessed\\.lower\\(\\)\\)\\.with_commit_ts\\(commit_ts\\),\\s*now,\\s*write_ctx\\.with_counter_epoch\\(writer_epoch\\.epoch\\)\\);\\s*let decision = resolve_reads\\([\\s\\S]*?\\|pipeline, reads\\| into_tx_decision\\(pipeline\\.decide_kernel\\(\\&kernel, reads, context\\)\\?\\),\\s*\\)\\.await\\?;\\s*writer\\.took\\(stream,\\s*grant,\\s*\\&decision\\)\\?;",

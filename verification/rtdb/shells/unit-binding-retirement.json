@@ -82,7 +82,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/erasure/adoption.rs"
+        "rust/crates/writer/src/pipeline/erasure/adoption.rs"
       ],
       "require": {
         "AD1 existing retirement heads activate the horizon when configuration is absent": "let mut windows = options\\.reclaim\\.erase_retirement_windows\\(\\)\\.map\\(RetirementWindows::from_config\\);\\s*let mut adoption = AdoptionEvidence::default\\(\\);\\s*for issuer in self\\.database\\.chain_of\\(ancestors\\)\\.await\\? \\{\\s*if let Some\\(\\(frontier, durable\\)\\) = retirement::frontier_with_windows[\\s\\S]*?windows = Some\\(windows\\.map_or\\(durable, \\|current\\| current\\.join\\(durable\\)\\)\\);",
@@ -132,7 +132,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/erasure/adoption.rs"
+        "rust/crates/writer/src/pipeline/erasure/adoption.rs"
       ],
       "require": {
         "AD2 a probe error leaves adoption evidence untouched": "let results = reader\\.probe\\(descendant, bindings\\)\\.await\\.map_err\\(\\|error\\| match error\\.kind\\.effect\\(\\) \\{\\s*OutcomeEffect::NotApplied => error,\\s*OutcomeEffect::MayHaveApplied => Anomaly::from_code\\(\\s*crate::errors::INCOMPLETE,[\\s\\S]*?\\}\\)\\?;[\\s\\S]*?self\\.probes\\.extend\\(bindings\\.iter\\(\\)\\.cloned\\(\\)\\.zip\\(results\\)\\);\\s*Ok\\(ProbeProgress::Retry\\)",
@@ -149,7 +149,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/writer.rs"
+        "rust/crates/writer/src/pipeline/writer.rs"
       ],
       "require": {
         "AD2 Submit propagates a failed probe without retrying the decision": "match probes\\.after_refusal\\(receipt\\)\\.await\\? \\{\\s*ProbeProgress::Return => \\{\\}\\s*ProbeProgress::Retry => continue,\\s*\\}"
@@ -157,7 +157,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/writer/ports.rs"
+        "rust/crates/writer/src/pipeline/writer/ports.rs"
       ],
       "require": {
         "AD2 Publish propagates a failed probe without retrying the decision": "match probes\\.after_refusal\\(&receipt\\)\\.await\\? \\{\\s*ProbeProgress::Return => return Ok\\(\\(receipt, exact\\)\\),\\s*ProbeProgress::Retry => \\{\\}\\s*\\}"
@@ -173,7 +173,7 @@
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/writer/decisions.rs"
+        "rust/crates/writer/src/pipeline/writer/decisions.rs"
       ],
       "require": {
         "AD1 a probe replan keeps its reservation": "let write = match planned \\{\\s*Planned::Answer\\(receipt\\) => \\{\\s*if matches!\\(&receipt\\.adapter, Some\\(rtdb_typed::submit::Evidence::Unrecorded\\(\\s*rtdb_typed::submit::Refusal::DescendantBindingUnread \\{ \\.\\. \\},\\s*\\)\\)\\) \\{\\s*return Ok\\(SerialReceipt \\{ receipt, new_position: None \\}\\);\\s*\\}\\s*if !receipt\\.replayed && let Some\\(ticket\\)"

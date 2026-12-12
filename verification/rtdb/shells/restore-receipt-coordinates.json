@@ -1,7 +1,7 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/writer/src/multi/restore.rs"],
+      "paths": ["rust/crates/writer/src/pipeline/restore.rs"],
       "require": {
         "persisted restore evidence binds the checkpoint LSN to the signed marker's predecessor": "let at = sealed_restore\\.marker_position\\(\\);[\\s\\S]*?next\\(Lsn\\(recorded\\.restore\\.through\\)\\)\\.map_err\\(\\|_\\| invalid_restore\\(\\)\\)\\? != at[\\s\\S]*?sealed_restore\\.marker_version\\(\\)\\.0 != recorded\\.restore\\.at"
       }
