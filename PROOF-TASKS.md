@@ -5153,3 +5153,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: R87 X.28 Z3 RC5-B, X.30(1), `floor-receipt-names-xact-and-tie-clamps`.
 - mutation-controls: ReportRequested, RefuseClamp, ignore the open cap, report the coordinator for a tie group or discard the final fixed point.
 - shell classifications: MOVED — `floor-raise-normalised-over-batch-times` binds the same cap to receipt selection. LOST — none.
+
+### R87 X.30 Z9 a transient D′ seat writes only birth copies
+
+- status: todo
+- files: `rust/crates/shard/src/multi/loss/home_loss/successor.rs`, `verification/tla/DPrimeCutT.tla`.
+- obligation: A survivor lacking its Home-coordinated committed share can append at the fold version below its reserved terminal slot. D′ replays the birth copy and neither reports a terminal nor runs continuing Held recovery. A retry sees the birth copy in its retiring stream and does not append twice. Cover the same distinction for a survivor-coordinated commit.
+- maps-to: R87 X.28 Z9, X.30(3), CUT-T, V1 and `dprime-birth-copy-is-not-a-terminal`.
+- mutation-controls: UseTerminalSlot, ReportBirthCopy, recover continuing holds on a retiring stream or permit a continuing submit through TransientPort.
+- shell classifications: MOVED — `dprime-cut-keeps-copy-above-cut` and `dprime-cut-at-v-keeps-coordinator-share` bind the same V1 guard and CUT-T replay through the transient seat. LOST — none.

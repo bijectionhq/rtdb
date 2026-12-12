@@ -52,6 +52,16 @@
       "name": "tlc-dprime-cut-t-append-out-of-order",
       "config": "verification/tla/DPrimeCutTAppendOutOfOrder.cfg",
       "violation": "AppendStrictlyIncreases"
+    },
+    {
+      "name": "tlc-dprime-cut-t-use-terminal-slot",
+      "config": "verification/tla/DPrimeCutTUseTerminalSlot.cfg",
+      "violation": "BirthCopyUsesFoldSlot"
+    },
+    {
+      "name": "tlc-dprime-cut-t-report-birth-copy",
+      "config": "verification/tla/DPrimeCutTReportBirthCopy.cfg",
+      "violation": "BirthCopySettlesNoHolder"
     }
   ]
 }

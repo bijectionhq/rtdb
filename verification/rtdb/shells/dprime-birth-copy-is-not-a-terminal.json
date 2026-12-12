@@ -1,0 +1,18 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/loss/home_loss/successor.rs"
+      ],
+      "note": "R87 X.30 Z9. The transient seat never resumes an Xact",
+      "require": {
+        "Only the transient seat appends a birth copy at its fold version": "impl TransientSeat \\{\\s*(?://[^\\n]*\\n\\s*)*async fn append_birth_copies\\(&mut self,[\\s\\S]*?i128::from\\(v\\.0\\) - i128::from\\(at\\.0\\)[\\s\\S]*?ShardRecord::Copy \\{ v: v\\.0, kind: CopyKind::Xact[\\s\\S]*?self\\.log\\.append\\(logged\\)\\.await\\?;\\s*self\\.coordinated\\.extend\\(frames\\);",
+        "Birth replay has no continuing owner port": "let parts = factory\\.transient_parts\\(shard, epoch, home_epoch, durable, base\\.frontier, Arc::new\\(TransientPort\\)\\)\\?;",
+        "A transient replay cannot submit any owner report or frame": "impl crate::OwnerPort for TransientPort \\{[\\s\\S]*?async fn submit\\(&self, _: FrameBatch\\) -> Result<Option<Bound>> \\{ Err\\(transient\\(\\)\\) \\}"
+      },
+      "forbid": {
+        "Birth code never reopens a continuing hold": "UnsettledHold::recover|\\.report_terminal\\("
+      }
+    }
+  ]
+}

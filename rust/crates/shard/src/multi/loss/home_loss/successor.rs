@@ -11,8 +11,9 @@
 //!    whose database already ended was lost too, and lowers `C` to the frontier of the root home lists for it. Then each survivor
 //!    holding cells at `C`:
 //!    - starts from the newest owner root listed by the lost Home's registered checkpoint or its newest registered publication;
-//!    - receives a copy of each retained committed decision at or below `C` whose nonempty share is neither in its base root nor
-//!      in its retained stream (X6);
+//!    - appends a birth copy for each retained committed decision at or below `C` whose nonempty share is neither in its base root nor
+//!      in its retained stream (X6, R87 X.30 Z9).
+//!      A birth copy folds into the new database and settles no continuing owner obligation.
 //!    - replays its own frames through `C` by fold version (CUT-T) under the map of home's checkpoint, which every `Place` at or
 //!      below `C` folded (the plan refuses a `Place` between `C` and the map), and flushes to a root covering `C`.
 //!      A survivor with no such frame above its base root keeps that root, which covers its fenced stream through `C`.
@@ -199,9 +200,7 @@ pub(crate) async fn compose(core: &mut WriterCore, lost: LostHome) -> Result<Opt
         let rooted = seat.base.as_ref().map_or(Version(0), |root| root.root().frontier);
         let owed = owed_copies(shard, rooted, bound.cut, &seat.coordinated, &coordinators);
         let epoch = checkpoint_map.epoch(shard).or(seat.survivor.epoch).unwrap_or(0);
-        let last = seat.coordinated.last().map(|frame| frame.version);
-        let copies = append_copies(seat.log.as_ref(), shard, epoch, home_epoch, last, &owed).await?;
-        seat.coordinated.extend(copies);
+        seat.append_birth_copies(epoch, home_epoch, &owed).await?;
         highest = highest.max(seat.coordinated.iter().map(|frame| frame.version).filter(|version| *version > rooted).max().unwrap_or(Version(0)));
         if !bound.placed.contains_key(&shard) {
             // No row listing at C. The survivor's head root can still hold fence evidence (R84 RC7).
@@ -312,11 +311,41 @@ struct TransientSeat {
     log: Arc<dyn HomeLog>,
     /// The newest root the seat starts from ([`base_root`]).
     base: Option<RegisteredOwnerRoot>,
-    /// Every retained frame of the fenced stream in log order, including settled copies appended by this seat.
+    /// Every retained frame of the fenced stream in log order, including birth copies.
     coordinated: Vec<CommittedFrame>,
 }
 
 impl TransientSeat {
+    /// Appends only birth copies after takeover, to the fenced stream that retires.
+    /// A birth copy keeps its fold version and is never reported as a holder terminal.
+    async fn append_birth_copies(&mut self, epoch: u64, home_epoch: WriterEpoch, owed: &BTreeMap<Version, Share>) -> Result<()> {
+        let Some((&first_version, _)) = owed.first_key_value() else {
+            return Ok(());
+        };
+        let shard = self.survivor.shard;
+        if let Some(last) = self.coordinated.last().map(|frame| frame.version) && first_version <= last {
+            return Err(Anomaly::from_code(rtdb_history::errors::STREAM_MISALIGNED,
+                format!("An owed copy at version {} does not follow shard {}'s last frame at {}", first_version.0, shard.0, last.0)));
+        }
+        let stream = NonZeroU32::new(shard.0)
+            .ok_or_else(|| Anomaly::from_code(crate::errors::TOPOLOGY_INVALID, "Home's stream is never a survivor's"))?;
+        let first = self.log.next();
+        let mut logged = Vec::with_capacity(owed.len());
+        let mut frames = Vec::with_capacity(owed.len());
+        for (index, (v, share)) in owed.iter().enumerate() {
+            let at = Lsn(first.0 + index as u64);
+            let offset = i64::try_from(i128::from(v.0) - i128::from(at.0)).map_err(|_| Anomaly::from_code(rtdb_history::errors::STREAM_MISALIGNED,
+                format!("A copy at version {} lies too far from its log position {}", v.0, at.0)))?;
+            let record = Record::Shard(ShardRecord::Copy { v: v.0, kind: CopyKind::Xact { share: share.payload.clone(), sections: share.sections.clone() } });
+            let coordinates = FrameCoordinates { stream: FrameStream::Shard { shard: stream, epoch, home_epoch: home_epoch.0 }, offset, ordinal: 0 };
+            logged.push(LoggedFrame::record(coordinates, record.clone()));
+            frames.push(CommittedFrame::record(*v, at, record));
+        }
+        self.log.append(logged).await?;
+        self.coordinated.extend(frames);
+        Ok(())
+    }
+
     /// Flushes this survivor to a root at `cut` (H2): its frames through `cut` replayed over `base` under `map`, home's checkpoint
     /// map, then flushed. Only a stream with no frame above `base` folding at or below `cut` keeps `base`.
     #[allow(clippy::too_many_arguments)]
@@ -430,36 +459,6 @@ fn owed_copies(
         }
     }
     owed
-}
-
-/// Appends `owed` to `log`, `shard`'s own log, as the copies home owed it, each at its decision's version under the shard's epochs
-/// (SHARD-v2 §4 X4, X6): one group, in version order, at consecutive positions. Answers them as committed frames.
-async fn append_copies(
-    log: &dyn HomeLog, shard: ShardId, epoch: u64, home_epoch: WriterEpoch, last: Option<Version>, owed: &BTreeMap<Version, Share>,
-) -> Result<Vec<CommittedFrame>> {
-    let Some((&first_version, _)) = owed.first_key_value() else {
-        return Ok(Vec::new());
-    };
-    if let Some(last) = last && first_version <= last {
-        return Err(Anomaly::from_code(rtdb_history::errors::STREAM_MISALIGNED,
-            format!("An owed copy at version {} does not follow shard {}'s last frame at {}", first_version.0, shard.0, last.0)));
-    }
-    let stream = NonZeroU32::new(shard.0)
-        .ok_or_else(|| Anomaly::from_code(crate::errors::TOPOLOGY_INVALID, "Home's stream is never a survivor's"))?;
-    let first = log.next();
-    let mut logged = Vec::with_capacity(owed.len());
-    let mut frames = Vec::with_capacity(owed.len());
-    for (index, (v, share)) in owed.iter().enumerate() {
-        let at = Lsn(first.0 + index as u64);
-        let offset = i64::try_from(i128::from(v.0) - i128::from(at.0)).map_err(|_| Anomaly::from_code(rtdb_history::errors::STREAM_MISALIGNED,
-            format!("A copy at version {} lies too far from its log position {}", v.0, at.0)))?;
-        let record = Record::Shard(ShardRecord::Copy { v: v.0, kind: CopyKind::Xact { share: share.payload.clone(), sections: share.sections.clone() } });
-        let coordinates = FrameCoordinates { stream: FrameStream::Shard { shard: stream, epoch, home_epoch: home_epoch.0 }, offset, ordinal: 0 };
-        logged.push(LoggedFrame::record(coordinates, record.clone()));
-        frames.push(CommittedFrame::record(*v, at, record));
-    }
-    log.append(logged).await?;
-    Ok(frames)
 }
 
 fn unflushed(shard: ShardId) -> Anomaly {
@@ -931,13 +930,46 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn dprime_birth_copy_keeps_its_fold_version_after_an_unsettled_held() {
+        let v = Version(12);
+        let terminal_at = Version(15);
+        let shard = ShardId(1);
+        let log = Arc::new(crate::MemoryHomeLog::starting_at(Lsn(4)));
+        let held = CommittedFrame::record(Version(11), Lsn(3), Record::Shard(ShardRecord::Held {
+            v: v.0, coordinator: ShardId::HOME, coordinator_epoch: 0, transaction: [12; 32],
+            terminal_at: terminal_at.0, terminal_time: Timestamp(25),
+        }));
+        let home_commit = xact(v, Lsn(13), 0, vec![(1, b"birth")], XactOutcome::Commit);
+        let mut seat = TransientSeat {
+            survivor: Survivor { shard, database: Uuid::from_bytes([1; 16]), epoch: Some(1), merged: None },
+            log: log.clone(), base: None, coordinated: vec![held],
+        };
+        let owed = owed_copies(shard, Version(10), v, &seat.coordinated, &[home_commit.clone()]);
+        seat.append_birth_copies(1, WriterEpoch(1), &owed).await.unwrap();
+        let appended = &seat.coordinated[1];
+        assert_eq!(appended.version, v);
+        assert!(appended.version < terminal_at);
+        assert_eq!(fold_version(appended), v);
+        let entries = log.frames();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].1.version(entries[0].0).unwrap(), v);
+        assert!(entries[0].1.sections.is_empty());
+        assert!(owed_copies(shard, Version(10), v, &seat.coordinated, &[home_commit]).is_empty());
+    }
+
+    #[tokio::test]
     async fn a_successor_refuses_an_owed_copy_that_does_not_follow_the_stream_end() {
-        let log = crate::MemoryHomeLog::starting_at(Lsn(4));
+        let log = Arc::new(crate::MemoryHomeLog::starting_at(Lsn(4)));
         let last = Version(18);
+        let mut seat = TransientSeat {
+            survivor: Survivor { shard: ShardId(1), database: Uuid::nil(), epoch: Some(1), merged: None },
+            log: log.clone(), base: None,
+            coordinated: vec![CommittedFrame::record(last, Lsn(3), Record::Beacon)],
+        };
         for version in [Version(16), last] {
             let share = |payload: &[u8]| Share { shard: ShardId(1), payload: payload.to_vec(), sections: Vec::new() };
             let owed = BTreeMap::from([(version, share(b"owed")), (Version(20), share(b"later"))]);
-            let error = append_copies(&log, ShardId(1), 1, WriterEpoch(1), Some(last), &owed).await.unwrap_err();
+            let error = seat.append_birth_copies(1, WriterEpoch(1), &owed).await.unwrap_err();
             assert_eq!(error.code, rtdb_history::errors::STREAM_MISALIGNED);
             assert_eq!(log.next(), Lsn(4));
             assert!(log.frames().is_empty());

@@ -2109,6 +2109,10 @@ entity CheckedCutoverFloor {
 -- A durable condemned Held releases its terminal reservation and retains the read gate until the durable Restored undo.
 -- Condemnation writes no terminal or Void.
 
+-- R87 X.30 Z9. A home-loss birth copy folds a missing nonempty committed share at its decision version.
+-- Only the transient seat appends this copy, after taking over its retiring stream.
+-- Birth composition reports no holder terminal and performs no continuing hold recovery on the retiring stream.
+
 -- Recovery boundary §1, RF4.
 -- A placed Rows or PrimaryRows query with explicit places and a bounded top-level id restriction binds each logical key to its R57 cell.
 -- The pool seal covers every key and cell and the corresponding sorted set of single-cell windows.

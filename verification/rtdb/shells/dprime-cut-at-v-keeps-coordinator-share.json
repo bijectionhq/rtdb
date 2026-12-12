@@ -5,7 +5,7 @@
         "rust/crates/shard/src/multi/loss/home_loss/successor.rs"
       ],
       "require": {
-        "CUT-T selects the coordinator Xact at an inclusive decision cut and replays appended participant copies": "let owed = owed_copies\\(shard, rooted, bound\\.cut, &seat\\.coordinated, &coordinators\\);[\\s\\S]*?let copies = append_copies\\([^;]+\\)\\.await\\?;\\s*seat\\.coordinated\\.extend\\(copies\\);[\\s\\S]*?seat\\.flush_to\\([^;]+\\)\\.await\\?;[\\s\\S]*?writer\\.replay_stream_bounded\\(&through, above, cut, Some\\(cut\\)\\)\\.await\\?;[\\s\\S]*?fold_version\\(frame\\) <= cut[\\s\\S]*?fn fold_version\\([^\\n]+\\n\\s*match &frame\\.record \\{\\s*Record::Shard\\(record\\) => record\\.share_of\\(\\)\\.map_or\\(frame\\.version, \\|\\(v, _\\)\\| Version\\(v\\)\\),\\s*_ => frame\\.version,"
+        "CUT-T selects the coordinator Xact at an inclusive decision cut and replays appended participant copies": "let owed = owed_copies\\(shard, rooted, bound\\.cut, &seat\\.coordinated, &coordinators\\);[\\s\\S]*?seat\\.append_birth_copies\\(epoch, home_epoch, &owed\\)\\.await\\?;[\\s\\S]*?seat\\.flush_to\\([^;]+\\)\\.await\\?;[\\s\\S]*?writer\\.replay_stream_bounded\\(&through, above, cut, Some\\(cut\\)\\)\\.await\\?;[\\s\\S]*?fold_version\\(frame\\) <= cut[\\s\\S]*?fn fold_version\\([^\\n]+\\n\\s*match &frame\\.record \\{\\s*Record::Shard\\(record\\) => record\\.share_of\\(\\)\\.map_or\\(frame\\.version, \\|\\(v, _\\)\\| Version\\(v\\)\\),\\s*_ => frame\\.version,"
       }
     },
     {

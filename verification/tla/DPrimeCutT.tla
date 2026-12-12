@@ -58,9 +58,12 @@ Owed ==
 LastFrame == Max({frame[1] : frame \in RetainedFrames("participant")} \cup {0})
 CanAppend == ~Owed \/ Mutation = "AppendOutOfOrder" \/ V > LastFrame
 
+BirthCopyFrame == IF Mutation = "UseTerminalSlot" THEN <<6, V>> ELSE <<V, V>>
+ReportsTerminal == appended /\ Mutation = "ReportBirthCopy"
+
 Frames(owner, addCopy) ==
     RetainedFrames(owner) \cup
-        (IF owner = "participant" /\ addCopy THEN {<<V, V>>} ELSE {})
+        (IF owner = "participant" /\ addCopy THEN {BirthCopyFrame} ELSE {})
 
 CutOrdered(owner, addCopy) ==
     \A earlier, later \in Frames(owner, addCopy) :
@@ -124,4 +127,6 @@ NonShareByFrameVersion == published => ((noShareAt \in ReplayedPositions("coordi
 OwnCopyEvidence == published /\ foreignCopy /\ NeedsCopy /\ copyAt = 0 => appended
 ReplayOrder == published => \A owner \in Owners : CutOrdered(owner, appended)
 AppendStrictlyIncreases == appended => V > LastFrame
+BirthCopyUsesFoldSlot == appended => BirthCopyFrame = <<V, V>>
+BirthCopySettlesNoHolder == ~ReportsTerminal
 ====

@@ -15049,6 +15049,22 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_r87_dprime_birth_copies_have_no_holder_seat(self):
+        shell = "dprime-birth-copy-is-not-a-terminal"
+        for law, original, mutant in (
+            ("Only the transient seat appends a birth copy at its fold version",
+             "i128::from(v.0) - i128::from(at.0)", "i128::from(terminal_at.0) - i128::from(at.0)"),
+            ("A transient replay cannot submit any owner report or frame",
+             "async fn submit(&self, _: FrameBatch) -> Result<Option<Bound>> { Err(transient()) }",
+             "async fn submit(&self, _: FrameBatch) -> Result<Option<Bound>> { Ok(None) }"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (mutant,))
+        self.check_forbidden_replacements(shell, "Birth code never reopens a continuing hold",
+            "seat.append_birth_copies(epoch, home_epoch, &owed).await?;", (
+                "UnsettledHold::recover(&seat.coordinated)?;",
+                "home.report_terminal(shard, epoch).await?;",
+            ))
+
     def test_dprime_keeps_a_copy_above_the_cut(self):
         shell = "dprime-cut-keeps-copy-above-cut"
         replay = "CUT-T keeps an above-cut Copy at its decision version and reuses the base only if replay is empty"
