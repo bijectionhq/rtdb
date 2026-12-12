@@ -2106,3 +2106,8 @@ verification/tla/XactFencedDigestDigestFromMark.cfg	-	tla	keep	r87-xact	X.21 fen
 verification/tla/XactFencedDigestPlaceholderDigest.cfg	-	tla	keep	r87-xact	X.21 fenced Xact digest recovery	design	active
 verification/tla/XactFencedDigestLeaveNeverHeldUndecided.cfg	-	tla	keep	r87-xact	X.21 fenced Xact digest recovery	design	active
 verification/tla/XactFencedDigestIgnoreDigestMismatch.cfg	-	tla	keep	r87-xact	X.21 fenced Xact digest recovery	design	active
+verification/tla/XactCutoverDebt.tla	-	tla	keep	r87-xact	X.20 Xact cutover debt	design	active
+verification/tla/XactCutoverDebt.cfg	-	tla	keep	r87-xact	X.20 Xact cutover debt	design	active
+verification/tla/XactCutoverDebtInferFromTrim.cfg	-	tla	keep	r87-xact	X.20 Xact cutover debt	design	active
+verification/tla/XactCutoverDebtUseAnotherOwner.cfg	-	tla	keep	r87-xact	X.20 Xact cutover debt	design	active
+verification/tla/XactCutoverDebtIgnoreLedger.cfg	-	tla	keep	r87-xact	X.20 Xact cutover debt	design	active

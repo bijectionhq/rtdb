@@ -47,6 +47,10 @@ pub(super) mod evidence;
 #[allow(dead_code)]
 pub(super) mod resume_void;
 
+// X.16 activates this first-open check in the same commit as the strict kind reader and writer.
+#[allow(dead_code)]
+pub(super) mod cutover;
+
 /// How many ended transactions the ledger remembers the end of, for a coordinator that asks after its participants ended.
 const REMEMBERED: usize = 4096;
 

@@ -25870,14 +25870,31 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_r87_cutover_refuses_orphan_mark_debt(self):
+        shell = "cutover-refuses-orphan-mark-debt"
+        for law, original, mutants in (
+            ("A cutover propagates read and decode errors",
+             "match ShardRecord::scan_xact_cutover(section)? {",
+             ("match ShardRecord::scan_xact_cutover(section).unwrap_or(XactCutoverScan::Ready) {",)),
+            ("A retained kindless decision blocks the cutover",
+             "XactCutoverScan::KindAbsent => return Err(in_flight(",
+             ("XactCutoverScan::KindAbsent => return Ok(in_flight(",)),
+            ("Only a retained decision from the coordinator data stream resolves debt",
+             "stream == FrameStream::Control || stream.ordinal() != coordinator.0",
+             ("stream.ordinal() == coordinator.0",)),
+            ("Remaining Mark or ledger debt refuses the cutover",
+             "if !debt.is_empty() {", ("if false {",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
     def test_r87_cutover_scan_classifies_kind_absent(self):
         shell = "cutover-scan-classifies-kind-absent"
         for law, original, mutants in (
             ("The cutover scan reads only the known placed operation schema",
              "if !Self::reads(section.schema()) {", ("if false {",)),
             ("A cutover classification propagates malformed data before returning KindAbsent",
-             "let Record::Shard(_) = Record::try_from(wire)? else {",
-             ("let Ok(Record::Shard(_)) = Record::try_from(wire) else {",)),
+             "let absent = wire.share_kind_absent()?;\n        let Record::Shard(record) = Record::try_from(wire)? else {",
+             ("let absent = wire.share_kind_absent()?;\n        let Ok(Record::Shard(record)) = Record::try_from(wire) else {",)),
             ("Only an absent kind is classified as legacy",
              "match kind.role.as_ref().ok_or_else(",
              ("match kind.role.as_ref().unwrap_or_else(",)),

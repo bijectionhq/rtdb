@@ -161,7 +161,8 @@ mod cutover_tests {
     #[test]
     fn cutover_distinguishes_tagged_shares_from_kind_absence() {
         let ready = section(xact(), ShardRecord::ID);
-        assert_eq!(ShardRecord::scan_xact_cutover(&ready).unwrap(), XactCutoverScan::Ready);
+        assert_eq!(ShardRecord::scan_xact_cutover(&ready).unwrap(),
+            XactCutoverScan::Decision { coordinator: ShardId(1), v: 10 });
 
         let mut legacy = xact();
         for share in &mut legacy.writes {

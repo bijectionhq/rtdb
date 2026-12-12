@@ -1,0 +1,27 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "source": "verification/tla/XactCutoverDebt.tla"
+  },
+  "cases": [
+    {
+      "name": "tlc-xact-cutover-debt",
+      "config": "verification/tla/XactCutoverDebt.cfg"
+    },
+    {
+      "name": "tlc-xact-cutover-debt-inferfromtrim",
+      "config": "verification/tla/XactCutoverDebtInferFromTrim.cfg",
+      "violation": "NoCutoverWithoutDecision"
+    },
+    {
+      "name": "tlc-xact-cutover-debt-useanotherowner",
+      "config": "verification/tla/XactCutoverDebtUseAnotherOwner.cfg",
+      "violation": "NoCutoverWithoutDecision"
+    },
+    {
+      "name": "tlc-xact-cutover-debt-ignoreledger",
+      "config": "verification/tla/XactCutoverDebtIgnoreLedger.cfg",
+      "violation": "NoCutoverWithoutDecision"
+    }
+  ]
+}

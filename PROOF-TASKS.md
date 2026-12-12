@@ -4310,3 +4310,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: After the complete V9′ round, show that the recovered Void has exactly the reported holder slots and a digest shared by all reports. With authoritative absence and no reports, prove that discharging the Mark leaves no unsettled holder.
 - maps-to: R87 §2.4-X X.5 and X.21 XD, and mark-only-xact-discharged-never-held.
 - mutation-controls: DigestFromMark, PlaceholderDigest, LeaveNeverHeldUndecided and IgnoreDigestMismatch. Activation still owes complete reports after settlement and the lineage-bound read.
+
+### R87 X.20 cutover debt
+
+- status: todo
+- files: rust/crates/shard/src/multi/xacts/cutover.rs, rust/crates/format/src/log_record.rs, verification/tla/XactCutoverDebt.tla, spec/shard.allium
+- obligation: Show that the first-open scan sees the union of Home's Mark and ledger debt and retained decisions from their owning data streams. A missing decision refuses the cutover without inferring an outcome.
+- maps-to: R87 §2.4-X X.11, X.16, X.20, cutover-refuses-orphan-mark-debt.
+- mutation-controls: InferFromTrim, UseAnotherOwner and IgnoreLedger. Activation still owes the raw retained stream binding and durable marker after success.

@@ -67,6 +67,7 @@ impl Schema for ShardRecord {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum XactCutoverScan {
     Ready,
+    Decision { coordinator: shard::ShardId, v: u64 },
     KindAbsent,
 }
 
@@ -85,10 +86,16 @@ impl ShardRecord {
             return Err(invalid("Noncanonical shard operation at the Xact cutover"));
         }
         let absent = wire.share_kind_absent()?;
-        let Record::Shard(_) = Record::try_from(wire)? else {
+        let Record::Shard(record) = Record::try_from(wire)? else {
             return Err(invalid("A shard operation section lacks its operation"));
         };
-        Ok(if absent { XactCutoverScan::KindAbsent } else { XactCutoverScan::Ready })
+        if absent {
+            return Ok(XactCutoverScan::KindAbsent);
+        }
+        Ok(match record {
+            ShardRecord::Xact { coordinator, v, .. } => XactCutoverScan::Decision { coordinator, v },
+            _ => XactCutoverScan::Ready,
+        })
     }
 }
 

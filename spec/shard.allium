@@ -1454,3 +1454,8 @@ entity CertifiedOwnerPage {
 -- An absent decision and no durable Held discharge the owed entry without writing a Void.
 -- A surviving Held gives the Void its digest and original slots, and disagreements among durable digests refuse recovery.
 -- A retained decision supplies its own outcome and digest.
+
+-- R87 X.20. A first-open cutover considers Home's owed Mark entries and outstanding ledger debt.
+-- Only a retained decision in the corresponding coordinator's data stream accounts for that debt.
+-- A retained kindless decision or debt without a retained decision refuses with xact-in-flight-at-cutover.
+-- A schema or read failure propagates its own error and does not establish an outcome.

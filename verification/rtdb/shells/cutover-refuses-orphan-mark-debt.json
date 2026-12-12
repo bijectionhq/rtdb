@@ -1,0 +1,15 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/xacts/cutover.rs"
+      ],
+      "require": {
+        "A cutover propagates read and decode errors": "let \\(stream, section\\) = entry\\?;\\s*match ShardRecord::scan_xact_cutover\\(section\\)\\? \\{",
+        "A retained kindless decision blocks the cutover": "XactCutoverScan::KindAbsent => return Err\\(in_flight\\(",
+        "Only a retained decision from the coordinator data stream resolves debt": "XactCutoverScan::Decision \\{ coordinator, v \\} => \\{\\s*if stream == FrameStream::Control \\|\\| stream\\.ordinal\\(\\) != coordinator\\.0 \\{[\\s\\S]*?debt\\.remove\\(&\\(coordinator, Version\\(v\\)\\)\\);",
+        "Remaining Mark or ledger debt refuses the cutover": "if !debt\\.is_empty\\(\\) \\{\\s*return Err\\(in_flight\\("
+      }
+    }
+  ]
+}
