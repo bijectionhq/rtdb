@@ -452,6 +452,9 @@ impl<'input> StatementBinder<'_, 'input> {
                     .columns
                     .iter()
                     .map(|col| {
+                        if col.nullable == Some(false) {
+                            return Err(error("CREATE TABLE does not support NOT NULL column constraints"));
+                        }
                         let name = identifier(&col.name).normalized();
                         if !seen.insert(name.clone()) {
                             return Err(error("CREATE TABLE repeats a column"));
