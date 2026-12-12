@@ -682,10 +682,14 @@ impl WriterCore {
         Ok((aggregate, moment_time))
     }
 
-    /// The number of shards this database runs, from the configuration or, above it, from the placement home's log folded:
-    /// one past the highest shard it names. `None` at N = 1 (no placement, one configured shard): nothing starts.
+    /// Home's recorded capacity governs writable reopen, even while the first split's receiver has no stream yet.
+    /// An explicitly configured startup can still run before it has written a Prepare.
     pub fn placed_shards(&self) -> Option<std::num::NonZeroU32> {
-        let named = self.state().transactions.head().meta.shard_placement().shards().map(|shard| shard.0 + 1).max().unwrap_or(1);
+        let placement = self.state().transactions.head().meta.shard_placement();
+        if let Some(capacity) = placement.capacity() {
+            return Some(capacity);
+        }
+        let named = placement.shards().map(|shard| shard.0 + 1).max().unwrap_or(1);
         let count = self.options.shards.get().max(named);
         std::num::NonZeroU32::new(count).filter(|count| count.get() > 1)
     }

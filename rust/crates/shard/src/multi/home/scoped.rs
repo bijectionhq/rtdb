@@ -72,7 +72,7 @@ mod tests {
     fn k5_keeps_a_home_copy_until_the_last_legacy_cell_has_been_scanned() {
         let moved = PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) };
         let placement = ShardPlacement::default()
-            .fold_record(&ShardRecord::Prepare { shard: ShardId(1), database: uuid::Uuid::from_u128(1) }, 1).unwrap()
+            .fold_record(&ShardRecord::Prepare { shard: ShardId(1), database: uuid::Uuid::from_u128(1), capacity: 16 }, 1).unwrap()
             .fold_record(&ShardRecord::ScanCovered { places: vec![moved.clone()] }, 2).unwrap()
             .fold_record(&ShardRecord::Place { places: vec![moved], shard: ShardId(1), epoch: 1, seat: None }, 3).unwrap();
         let unit = rtdb_value::unit_digest::UnitAnchorKey::of(b"Placement-key").unwrap();

@@ -95,7 +95,7 @@ mod tests {
 
         let head = DbHead::genesis([1; 16]);
         let prepared = head.fold_shard_record(&ShardRecord::Prepare {
-            shard: ShardId(1), database: uuid::Uuid::from_u128(2),
+            shard: ShardId(1), database: uuid::Uuid::from_u128(2), capacity: 16,
         }, 1).unwrap();
         assert!(prepared.check_retained_version(Version(2)).is_ok());
 

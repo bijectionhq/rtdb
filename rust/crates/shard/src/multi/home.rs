@@ -954,10 +954,10 @@ impl Home {
 
     /// Takes the next version for the `Prepare` of a new incarnation of `shard`'s database, which names the database by that
     /// version ([`crate::multi::remote::topology::database_of`], SHARD-v2 §2): the id is unique per `Prepare` and is durable with it.
-    pub fn begin_prepare(self: &Arc<Self>, shard: ShardId, home_database: uuid::Uuid) -> Result<(PendingGlobal, uuid::Uuid)> {
-        let mut pending = self.begin_global(Record::Shard(ShardRecord::Prepare { shard, database: uuid::Uuid::nil() }))?;
+    pub fn begin_prepare(self: &Arc<Self>, shard: ShardId, home_database: uuid::Uuid, capacity: u32) -> Result<(PendingGlobal, uuid::Uuid)> {
+        let mut pending = self.begin_global(Record::Shard(ShardRecord::Prepare { shard, database: uuid::Uuid::nil(), capacity }))?;
         let database = crate::multi::remote::topology::database_of(home_database, shard, pending.version);
-        pending.record = Some(Record::Shard(ShardRecord::Prepare { shard, database }));
+        pending.record = Some(Record::Shard(ShardRecord::Prepare { shard, database, capacity }));
         Ok((pending, database))
     }
 

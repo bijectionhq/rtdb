@@ -52,7 +52,7 @@ async fn split_to_node_b_carrying(carries: bool) -> Split {
     let written = version(&one.transact(&[delete(b"a", ONE)]).await[0]);
     let receiver = ShardId(2);
     let side = loopback.side(&loopback.database.home);
-    prepare_own(&loopback.database.home, receiver, &*loopback.shards(), HOME_DATABASE).await.unwrap();
+    prepare_own(&loopback.database.home, receiver, &*loopback.shards(), HOME_DATABASE, 16).await.unwrap();
     let handoff = split_remote(
         &loopback.database.home, loopback.database.log.as_ref(), &mut one, receiver, vec![prefixes(0x40, 0x60)], "node-b", None,
     ).await.unwrap();

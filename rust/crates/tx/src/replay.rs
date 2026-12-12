@@ -1549,7 +1549,7 @@ mod stage_2_tests {
         assert_eq!(state.head, Lsn(0));
         assert!(!state.sharded());
 
-        let prepare = frame(1, 2, 0, FrameStream::Home, ShardRecord::Prepare { shard: ShardId(1), database: Uuid::from_u128(2) });
+        let prepare = frame(1, 2, 0, FrameStream::Home, ShardRecord::Prepare { shard: ShardId(1), database: Uuid::from_u128(2), capacity: 16 });
         state.make_resident(Lsn(1), &prepare).await.unwrap();
         state.apply(Lsn(1), prepare, 0).await.unwrap();
         state.apply(Lsn(2), lease(2, 0), 0).await.unwrap();
@@ -1572,7 +1572,7 @@ mod stage_2_tests {
         let database = Uuid::from_u128(42);
         let catalogs = crate::follower::tests::test_catalogs();
         let head = rtdb_fold_persisted::catalog::roots::empty(database, &catalogs);
-        let prepare = ShardRecord::Prepare { shard: ShardId(1), database: Uuid::from_u128(2) };
+        let prepare = ShardRecord::Prepare { shard: ShardId(1), database: Uuid::from_u128(2), capacity: 16 };
         let prepared = head.meta.fold_shard_record(&prepare, 2).unwrap();
         let placement = prepared.shard_placement().clone();
         let head = head.with_meta(Arc::new(prepared));
@@ -1598,7 +1598,7 @@ mod stage_2_tests {
         let database = Uuid::from_u128(42);
         let catalogs = crate::follower::tests::test_catalogs();
         let head = rtdb_fold_persisted::catalog::roots::empty(database, &catalogs);
-        let prepare = ShardRecord::Prepare { shard: ShardId(1), database: Uuid::from_u128(2) };
+        let prepare = ShardRecord::Prepare { shard: ShardId(1), database: Uuid::from_u128(2), capacity: 16 };
         let prepared = head.meta.fold_shard_record(&prepare, 2).unwrap();
         let head = head.with_meta(Arc::new(prepared));
         let mut state = Committed::over(head, &catalogs, std::time::Duration::from_secs(60), Lsn(3), None).await.unwrap();
@@ -1623,7 +1623,7 @@ mod stage_2_tests {
         use rtdb_fold_persisted::history::{OwnStream, VersionLease};
         let database = Uuid::from_u128(5);
         let records = [
-            ShardRecord::Prepare { shard: ShardId(1), database },
+            ShardRecord::Prepare { shard: ShardId(1), database, capacity: 16 },
             ShardRecord::Stream { shard: ShardId(1), database },
             ShardRecord::Mark { time_floor: None, tenure_from: None, issued: Vec::new(), w: 90, lease_v: 90, lease_t: 7, lease_r: 0, last_grant: rtdb_format::log_record::shard::LastGrant::Delta(Vec::new()), home_epoch: 0, fold: [0; 32] },
         ];

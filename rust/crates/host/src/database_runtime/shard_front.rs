@@ -323,7 +323,7 @@ mod tests {
         let (home, _log) = in_memory_home(WriterEpoch(1), DbHead::genesis([1; 16]));
         let databases = Arc::new(MemoryShardDatabases::new());
         home.place_seated(vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }], ShardId(1), 1, "a".to_owned()).await.unwrap();
-        let database = prepare_own(&home, ShardId(1), &*(Arc::clone(&databases) as Arc<dyn ShardDatabases>), uuid::Uuid::from_u128(7)).await.unwrap();
+        let database = prepare_own(&home, ShardId(1), &*(Arc::clone(&databases) as Arc<dyn ShardDatabases>), uuid::Uuid::from_u128(7), 16).await.unwrap();
         let databases: Arc<dyn ShardDatabases> = databases;
         (HomeEndpoint::new(home, Arc::clone(&databases)), database, databases)
     }
@@ -372,7 +372,7 @@ mod tests {
         let (home, _log) = in_memory_home(WriterEpoch(1), DbHead::genesis([1; 16]));
         let databases = Arc::new(MemoryShardDatabases::new());
         home.place(vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }], ShardId(1), 1).await.unwrap();
-        prepare_own(&home, ShardId(1), &*(Arc::clone(&databases) as Arc<dyn ShardDatabases>), uuid::Uuid::from_u128(7)).await.unwrap();
+        prepare_own(&home, ShardId(1), &*(Arc::clone(&databases) as Arc<dyn ShardDatabases>), uuid::Uuid::from_u128(7), 16).await.unwrap();
         let endpoint = HomeEndpoint::new(home, databases as Arc<dyn ShardDatabases>);
         assert!(role_of(PoolRole::Member, "a", Some(1), &endpoint).is_err(), "a shard that runs in home's process is seated on no node");
     }

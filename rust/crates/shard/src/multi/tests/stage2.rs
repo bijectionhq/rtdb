@@ -34,7 +34,7 @@ async fn staged(shards: u32) -> (Database, Arc<MemoryShardDatabases>, BTreeMap<S
         let first = 0x40 * u8::try_from(shard).unwrap();
         database.home.place(vec![quarter(first)], ShardId(shard), 1).await.unwrap();
         let port = crate::multi::own::own_log::stream_to_own(
-            &database.home, ShardId(shard), Arc::clone(&databases) as Arc<dyn ShardDatabases>, database_of(shard), None,
+            &database.home, ShardId(shard), Arc::clone(&databases) as Arc<dyn ShardDatabases>, database_of(shard), 16, None,
         ).await.unwrap();
         ports.insert(ShardId(shard), Arc::new(port));
     }
@@ -165,7 +165,7 @@ async fn a_lease_renewal_that_fails_is_retried_and_lands() {
     let log = Arc::new(FailsRenewal { inner: Arc::clone(&inner), armed: std::sync::atomic::AtomicBool::new(true) });
     let home = Home::new(log.clone() as Arc<dyn HomeLog>, rtdb_history::frame_header::FrameCoordinates::default(), HOME_EPOCH, Version(0), DbHead::genesis([1; 16]));
     let database = Database::over(home, inner);
-    database.home.begin_prepare(ShardId(1), database_of(0)).unwrap().0.commit().await.unwrap();
+    database.home.begin_prepare(ShardId(1), database_of(0), 16).unwrap().0.commit().await.unwrap();
     assert!(database.home.version_lease().is_none(), "no lease before the first renewal");
     let (through, until) = tokio::time::timeout(std::time::Duration::from_secs(5), database.home.ensure_lease())
         .await.expect("a failed renewal does not strand its waiter").unwrap();
@@ -395,7 +395,7 @@ async fn a_prepared_database_no_stream_names_is_disposed_of() {
     let (database, databases, _) = staged(2).await;
     let orphan = database_of(9);
     database.home.place(vec![quarter(0x80)], ShardId(2), 1).await.unwrap();
-    database.home.begin_global(Record::Shard(ShardRecord::Prepare { shard: ShardId(2), database: orphan })).unwrap().commit().await.unwrap();
+    database.home.begin_global(Record::Shard(ShardRecord::Prepare { shard: ShardId(2), database: orphan, capacity: 16 })).unwrap().commit().await.unwrap();
     databases.create(orphan).await.unwrap();
     assert_eq!(dispose_prepared(&database.home, databases.as_ref()).await.unwrap(), vec![orphan]);
     assert!(!databases.live(orphan));
@@ -409,7 +409,7 @@ async fn a_prepared_database_no_stream_names_is_disposed_of() {
 async fn a_receiver_prepared_and_never_placed_holds_nothing_and_is_selected_for_disposal() {
     let (database, databases, ports) = staged(2).await;
     let orphan = database_of(9);
-    database.home.begin_global(Record::Shard(ShardRecord::Prepare { shard: ShardId(2), database: orphan })).unwrap().commit().await.unwrap();
+    database.home.begin_global(Record::Shard(ShardRecord::Prepare { shard: ShardId(2), database: orphan, capacity: 16 })).unwrap().commit().await.unwrap();
     databases.create(orphan).await.unwrap();
     assert!(databases.frames(orphan).unwrap().is_empty(), "a prepared receiver holds nothing but its empty genesis");
     let placement = database.home.placement();
@@ -419,7 +419,7 @@ async fn a_receiver_prepared_and_never_placed_holds_nothing_and_is_selected_for_
 
     // Streamed, and still unplaced: the receiver's writer refuses to carry slots, append `Adopted` or re-admit files.
     let port = Arc::new(crate::multi::own::own_log::stream_to_own(
-        &database.home, ShardId(3), Arc::clone(&databases) as Arc<dyn ShardDatabases>, database_of(3), None,
+        &database.home, ShardId(3), Arc::clone(&databases) as Arc<dyn ShardDatabases>, database_of(3), 16, None,
     ).await.unwrap());
     let mut three = database.writer_on(ShardId(3), 1, Arc::clone(&port) as Arc<dyn ShardPort>).await;
     let giver = ports[&ShardId(1)].log();
@@ -562,7 +562,7 @@ async fn a_resumed_home_raises_the_ceiling_its_predecessor_left_before_its_first
     let left = Version(5);
     let log = Arc::new(MemoryHomeLog::starting_at(logkeeper_contract::Lsn(1)).with_version_ceiling(left));
     let home = Home::new(Arc::clone(&log) as Arc<dyn HomeLog>, rtdb_history::frame_header::FrameCoordinates::default(), HOME_EPOCH, Version(0), DbHead::genesis([1; 16]));
-    home.begin_prepare(ShardId(1), database_of(0)).unwrap().0.commit().await.unwrap();
+    home.begin_prepare(ShardId(1), database_of(0), 16).unwrap().0.commit().await.unwrap();
     assert_eq!(home.version_ceiling(), None, "a new home knows no ceiling before its first lease");
     let (through, _) = home.ensure_lease().await.unwrap();
     let stride = Version(rtdb_log::version_ceiling::VERSION_CEILING_STRIDE);
@@ -620,7 +620,7 @@ async fn no_lease_is_written_until_the_ceiling_is_raised_over_it() {
         let inner = Arc::new(MemoryHomeLog::starting_at(logkeeper_contract::Lsn(1)));
         let log = Arc::new(CeilingFails { inner: Arc::clone(&inner), failing: std::sync::atomic::AtomicU32::new(failing) });
         let home = Home::new(log as Arc<dyn HomeLog>, rtdb_history::frame_header::FrameCoordinates::default(), HOME_EPOCH, Version(0), DbHead::genesis([1; 16]));
-        home.begin_prepare(ShardId(1), database_of(0)).unwrap().0.commit().await.unwrap();
+        home.begin_prepare(ShardId(1), database_of(0), 16).unwrap().0.commit().await.unwrap();
         let lease = tokio::time::timeout(std::time::Duration::from_millis(500), home.ensure_lease()).await;
         (home, inner, lease)
     }

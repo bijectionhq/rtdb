@@ -22,7 +22,7 @@ async fn seated() -> (Loopback, Arc<dyn HomeSide>, ShardWriter) {
     let loopback = Loopback::new();
     let home = Arc::clone(&loopback.database.home);
     home.place_seated(vec![quarter(0x80)], SEAT, 1, "node-b".to_owned()).await.unwrap();
-    prepare_own(&home, SEAT, &*loopback.shards(), HOME_DATABASE).await.unwrap();
+    prepare_own(&home, SEAT, &*loopback.shards(), HOME_DATABASE, 16).await.unwrap();
     let side = loopback.side(&home);
     let port = loopback.node_of(2, Arc::clone(&side)).await;
     let writer = loopback.database.writer_on(SEAT, 1, port as Arc<dyn ShardPort>).await;

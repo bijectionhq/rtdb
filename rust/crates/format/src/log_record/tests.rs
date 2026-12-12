@@ -97,6 +97,29 @@ fn malformed_record_envelopes_are_refused() {
 }
 
 #[test]
+fn prepare_requires_capacity_and_keeps_stream_bytes() {
+    use prost::encoding::{bytes, uint32};
+    use shard::{ShardId, ShardRecord};
+
+    let database = Uuid::from_u128(17);
+    let mut body = Vec::new();
+    uint32::encode(1, &1, &mut body);
+    bytes::encode(2, &database.as_bytes().to_vec(), &mut body);
+    let envelope = |tag, body: &Vec<u8>| {
+        let mut wire = RECORD_HEADER.to_vec();
+        bytes::encode(tag, body, &mut wire);
+        wire
+    };
+    assert_eq!(Record::decode(&envelope(49, &body)).unwrap_err().code, crate::errors::INVALID_LOG_ENVELOPE);
+    assert_eq!(Record::Shard(ShardRecord::Stream { shard: ShardId(1), database }).encode().unwrap(), envelope(50, &body));
+    uint32::encode(3, &1, &mut body);
+    assert_eq!(Record::decode(&envelope(49, &body)).unwrap_err().code, crate::errors::INVALID_LOG_ENVELOPE);
+
+    let prepared = Record::Shard(ShardRecord::Prepare { shard: ShardId(1), database, capacity: 8 });
+    assert_eq!(Record::decode(&prepared.encode().unwrap()).unwrap(), prepared);
+}
+
+#[test]
 fn a_beacon_has_no_body() {
     assert!(Record::Beacon.encode().unwrap().is_empty());
     assert_eq!(Record::decode(&[]).unwrap(), Record::Beacon);
@@ -229,7 +252,7 @@ fn shard_records() -> Vec<shard::ShardRecord> {
         },
         ShardRecord::Place { places: vec![PlaceRange::Home], shard: ShardId(2), epoch: 5, seat: None },
         ShardRecord::Adopted { place: 11, from: ShardId(2), root: Some([7; 32]), giver_cover: None, tail: AdoptedTail::Reference { first: 5, last: 10 } },
-        ShardRecord::Prepare { shard: ShardId(3), database: Uuid::from_u128(12) },
+        ShardRecord::Prepare { shard: ShardId(3), database: Uuid::from_u128(12), capacity: 16 },
         ShardRecord::Stream { shard: ShardId(3), database: Uuid::from_u128(12) },
         ShardRecord::Mark { time_floor: None, tenure_from: None, issued: Vec::new(), w: 40, lease_v: u64::MAX, lease_t: 150, lease_r: 0, last_grant: LastGrant::Delta(vec![
             MarkGrant { shard: ShardId(1), version: 31, owed: None }, MarkGrant { shard: ShardId(2), version: 38, owed: Some(ShardId(3)) },

@@ -165,6 +165,8 @@ message ShardPlacementSnapshot {
   // H.10.1: the trail has its own checkpoint family.
   reserved 26;
   reserved "trail";
+  // The first Prepare sets the capacity for Home's lifetime, including after merge and trim.
+  optional uint32 capacity = 27;
 }
 
 // SHARD-v2 R60 P1 §4 P2′: `database` held `shard`'s stream from the record at `since`; the merge whose `Place` is at `place` gave

@@ -829,6 +829,10 @@ entity HomePrefixPublication {
 -- SHARD-v2 §5.1 (R56) K1, K3, X12: every database is scoped from its first Place; there is no switch-over and no unscoped mode of a placed database.
 -- A database never placed registers no unit and its erase by unit is home's own, as at N = 1.
 -- Its first split's Prepare turns registration on (Registration Scanning): from it on every write and stage registers the units it lands.
+-- SHARD decision 10: the first durable Prepare carries the requested capacity, which includes the receiver and is fixed for the same Home.
+-- A Prepare without capacity is refused.
+-- The Home checkpoint preserves the recorded capacity through trim and merge.
+-- A surviving Home reopened in the prepared prefix resumes the first split at that capacity and refuses a request to grow it.
 -- Home publishes the rows below the first Prepare and applies the Prepare at rest.
 -- It resumes the lanes after the Prepare.
 -- The first split's registration scan reads the resulting snapshot off the writer and submits every batch of registrations through home's lane.

@@ -287,11 +287,11 @@ fn a_birth_s_deadline_holders_tile_the_cells_at_u_each_from_the_database_that_he
     let (home, a, b) = (uuid::Uuid::from_u128(1), uuid::Uuid::from_u128(0xa), uuid::Uuid::from_u128(0xb));
     let cells = |start: u64, end: u64| PlaceRange::Cells { start: start.to_be_bytes(), end: Some(end.to_be_bytes()) };
     let placement = ShardPlacement::default()
-        .fold_record(&ShardRecord::Prepare { shard: ShardId(1), database: a }, 1).unwrap()
+        .fold_record(&ShardRecord::Prepare { shard: ShardId(1), database: a, capacity: 16 }, 1).unwrap()
         .fold_record(&ShardRecord::Stream { shard: ShardId(1), database: a }, 2).unwrap()
         .fold_record(&ShardRecord::Place { places: vec![cells(0x50 << 56, 0x51 << 56)], shard: ShardId(1), epoch: 1, seat: None }, 10).unwrap()
         .fold_record(&ShardRecord::Adoption { place: 10, shard: ShardId(1) }, 14).unwrap()
-        .fold_record(&ShardRecord::Prepare { shard: ShardId(2), database: b }, 15).unwrap()
+        .fold_record(&ShardRecord::Prepare { shard: ShardId(2), database: b, capacity: 16 }, 15).unwrap()
         .fold_record(&ShardRecord::Stream { shard: ShardId(2), database: b }, 16).unwrap()
         .fold_record(&ShardRecord::Place { places: vec![cells((0x60 << 56) | 0x8000_0000, 0x61 << 56)], shard: ShardId(2), epoch: 1, seat: None }, 20)
         .unwrap();

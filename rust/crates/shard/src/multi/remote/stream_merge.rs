@@ -292,7 +292,7 @@ mod tests {
         use rtdb_format::log_record::shard::{LastGrant, MarkGrant};
         let mark = |version: u64, w: u64, last_grant: LastGrant| frame(version, ShardRecord::Mark { time_floor: None, tenure_from: None, issued: Vec::new(), w, lease_v: 0, lease_t: 0, lease_r: 0, last_grant, home_epoch: 0, fold: [0; 32] });
         let grant = |shard: u32, version: u64| MarkGrant { shard: ShardId(shard), version, owed: None };
-        let plain = |version: u64| frame(version, ShardRecord::Prepare { shard: ShardId(9), database: uuid::Uuid::nil() });
+        let plain = |version: u64| frame(version, ShardRecord::Prepare { shard: ShardId(9), database: uuid::Uuid::nil(), capacity: 16 });
         // Shard 2 wrote at 5 and is idle; shard 1 wrote at 18. Home's Mark at 20 lists both.
         let home = vec![plain(3), mark(11, 11, LastGrant::Full(vec![grant(1, 8), grant(2, 5)])), mark(20, 20, LastGrant::Delta(vec![grant(1, 18)]))];
         let marks = Marks::read(&home, None);

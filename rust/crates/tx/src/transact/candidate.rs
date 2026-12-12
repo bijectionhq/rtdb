@@ -1264,7 +1264,7 @@ mod registration_tests {
         let mut meta = DbHead::genesis([1; 16]);
         if registering {
             // The first split's `Prepare` turns registration on, for good (SHARD-v2 §5.1 K3).
-            meta = meta.fold_shard_record(&ShardRecord::Prepare { shard: ShardId(1), database: uuid::Uuid::from_u128(7) }, 1).unwrap();
+            meta = meta.fold_shard_record(&ShardRecord::Prepare { shard: ShardId(1), database: uuid::Uuid::from_u128(7), capacity: 16 }, 1).unwrap();
         }
         for change in anchor {
             meta = meta.fold_anchor(&key(), change).unwrap();

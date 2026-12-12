@@ -448,7 +448,7 @@ async fn placed_fork_deadlines_use_the_pinned_placement_version() -> Result<()> 
     let place = |shard, places| ShardRecord::Place { places, shard, epoch: 1, seat: None };
 
     let parent_meta = DbHead::genesis(*parent.as_bytes())
-        .fold_shard_record(&ShardRecord::Prepare { shard, database: owner_db }, 38)?
+        .fold_shard_record(&ShardRecord::Prepare { shard, database: owner_db, capacity: 16 }, 38)?
         .fold_shard_record(&ShardRecord::Stream { shard, database: owner_db }, 39)?
         .fold_shard_record(&place(shard, places.clone()), 40)?
         .fold_shard_record(&place(ShardId::HOME, vec![PlaceRange::Home]), 43)?
@@ -500,7 +500,7 @@ async fn birth_root_listed_fork_caps_at_the_owner_version_even_when_home_lsn_is_
     let head = |shard, meta| HeadState::empty(catalog_id(parent, shard), meta, &database.store, cache.clone(), Default::default(), keys.clone());
     let window = Framed::encode(&HistoryWindow { micros: 60 })?.into_untyped();
     let home = head(ShardId::HOME, DbHead::genesis(*parent.as_bytes())
-        .fold_shard_record(&ShardRecord::Prepare { shard, database: owner_db }, 1)?
+        .fold_shard_record(&ShardRecord::Prepare { shard, database: owner_db, capacity: 16 }, 1)?
         .fold_shard_record(&ShardRecord::Stream { shard, database: owner_db }, 2)?
         .fold_shard_record(&ShardRecord::Place { places: places.clone(), shard, epoch: 1, seat: None }, 3)?
         .fold_control(&window, 3)?

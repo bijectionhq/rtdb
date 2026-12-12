@@ -651,7 +651,7 @@ impl Sharded {
         if self.home.placement().epoch(receiver).is_none() && self.home.placement().stream_of(receiver).is_some() {
             arm.change_stream(receiver, uuid::Uuid::nil()).await?;
         }
-        let port = Arc::new(crate::multi::own::own_log::stream_to_own(&self.home, receiver, databases, database, Some(arm)).await?);
+        let port = Arc::new(crate::multi::own::own_log::stream_to_own(&self.home, receiver, databases, database, self.factory.shards().get(), Some(arm)).await?);
         // The receiver's base lists the giver's files by reference: its reference to the giver's own database stands before the
         // `Place` (SHARD-v2 R60 P1 §6).
         crate::multi::own::own_log::refer_to_giver(&self.home, self.own.as_ref(), giver, Some(database)).await?;
@@ -761,7 +761,7 @@ impl Sharded {
         let snapshot = self.publish().await?;
         if !self.home.placement().registers_units() && let Some(receiver) = receiver {
             self.home.admit_shard_schemas().await?;
-            let (prepare, database) = self.home.begin_prepare(receiver, self.database)?;
+            let (prepare, database) = self.home.begin_prepare(receiver, self.database, self.factory.shards().get())?;
             crate::multi::remote::topology::refuse_disposed(&self.home, self.own.as_ref(), database).await?;
             prepare.commit().await?;
         }
@@ -831,7 +831,7 @@ impl Sharded {
         }
         // The giver's tail the receiver adopts stays at most `U`: it flushes first, as a split here does.
         if giver == ShardId::HOME { self.publish().await?; } else { self.flush_shard(giver).await?; }
-        let database = prepare_own_stream(&self.home, receiver, self.own.as_ref(), self.database, Some(arm)).await?;
+        let database = prepare_own_stream(&self.home, receiver, self.own.as_ref(), self.database, self.factory.shards().get(), Some(arm)).await?;
         // The receiver's base lists the giver's files by reference: its reference to the giver's own database stands before the
         // `Place` (SHARD-v2 R60 P1 §6).
         crate::multi::own::own_log::refer_to_giver(&self.home, self.own.as_ref(), giver, Some(database)).await?;

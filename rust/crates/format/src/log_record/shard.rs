@@ -367,7 +367,7 @@ pub enum ShardRecord {
     /// Stage 2: home is about to create `shard`'s own database `database`. The first `Prepare` of a database is its first
     /// split's: from it on every write and stage registers the units it lands (SHARD-v2 §5.1 K3), for good, and home's
     /// registration scan runs before the first `Place` appends.
-    Prepare { shard: ShardId, database: Uuid },
+    Prepare { shard: ShardId, database: Uuid, capacity: u32 },
     /// Above this record's version, `shard`'s versions are in its own database `database`.
     Stream { shard: ShardId, database: Uuid },
     /// SHARD-v2 §3: home's completeness record. `w` is the highest version granted when it was written: every grant at

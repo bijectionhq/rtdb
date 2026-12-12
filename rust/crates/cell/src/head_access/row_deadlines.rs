@@ -832,7 +832,7 @@ mod tests {
     fn placement() -> ShardPlacement {
         let mut placement = ShardPlacement::default();
         for (at, record) in [
-            (1, ShardRecord::Prepare { shard: ShardId(1), database: OWN }),
+            (1, ShardRecord::Prepare { shard: ShardId(1), database: OWN, capacity: 16 }),
             (2, ShardRecord::Stream { shard: ShardId(1), database: OWN }),
             (3, ShardRecord::Place {
                 places: vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }],

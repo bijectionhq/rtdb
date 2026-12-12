@@ -194,7 +194,7 @@ async fn a_split_seated_on_another_node_folds_before_place_and_does_not_fold_aga
     let mut home = database.writer(ShardId::HOME, HOME_EPOCH.0).await;
     assert!(applied_receipt(&home.system_xact(borrow(ShardId::HOME, 0, 1)).await.unwrap()));
     assert!(quota_block(&mut home).await.is_some_and(|block| block.headroom > 0));
-    crate::prepare_own(&database.home, receiver, loopback.shards().as_ref(), super::remote_topology::HOME_DATABASE).await.unwrap();
+    crate::prepare_own(&database.home, receiver, loopback.shards().as_ref(), super::remote_topology::HOME_DATABASE, 16).await.unwrap();
     let before = home.applied_through();
     let handoff = crate::split_remote(&database.home, database.log.as_ref(), &mut home, receiver, vec![quarter(0x40)], "node-b", None)
         .await.unwrap();

@@ -67,7 +67,7 @@ async fn seated_on(loopback: &Loopback, node: &str) -> ShardId {
     let shard = ShardId(1);
     let home = &loopback.database.home;
     home.place_seated(vec![quarter(0x40)], shard, 1, node.to_owned()).await.unwrap();
-    prepare_own(home, shard, &*loopback.shards(), HOME_DATABASE).await.unwrap();
+    prepare_own(home, shard, &*loopback.shards(), HOME_DATABASE, 16).await.unwrap();
     shard
 }
 
@@ -82,7 +82,7 @@ async fn placement_assigns_a_node_exactly_the_shards_seated_on_it_and_n_equals_o
     {
         let home = &looped.database.home;
         home.place(vec![quarter(0x40)], shard, 1).await.unwrap();
-        prepare_own(home, shard, &*looped.shards(), HOME_DATABASE).await.unwrap();
+        prepare_own(home, shard, &*looped.shards(), HOME_DATABASE, 16).await.unwrap();
         assert!(assigned(&home.placement(), "node-a").is_empty(), "an unseated shard starts on no seated node: home seats it first");
         home.seat_unseated(shard, "node-a").await.unwrap();
         let placement = home.placement();

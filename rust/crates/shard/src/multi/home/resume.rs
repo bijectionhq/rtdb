@@ -296,7 +296,7 @@ mod tests {
     #[tokio::test]
     async fn home_resume_folds_control_without_advancing_the_home_stream() {
         let meta = DbHead::genesis([1; 16]);
-        let prepare = ShardRecord::Prepare { shard: ShardId(1), database: Uuid::from_u128(2) };
+        let prepare = ShardRecord::Prepare { shard: ShardId(1), database: Uuid::from_u128(2), capacity: 16 };
         let prepared = meta.fold_shard_record(&prepare, 2).unwrap();
         let lease = lease(Version(30), Some(Version(11)));
         let folded = prepared.fold_shard_control(&lease, 10).unwrap();
@@ -338,7 +338,7 @@ mod tests {
     #[test]
     fn x36_a_control_mark_certifies_below_its_position_and_replays_in_order() {
         let meta = DbHead::genesis([1; 16]);
-        let prepare = ShardRecord::Prepare { shard: ShardId(1), database: Uuid::from_u128(2) };
+        let prepare = ShardRecord::Prepare { shard: ShardId(1), database: Uuid::from_u128(2), capacity: 16 };
         let prepared = meta.fold_shard_record(&prepare, 2).unwrap();
         let lease = lease(Version(30), Some(Version(11)));
         let leased = prepared.fold_shard_control(&lease, 10).unwrap();

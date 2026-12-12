@@ -580,7 +580,7 @@ async fn own_shard_port(
 ) -> Arc<crate::OwnLogPort> {
     use rtdb_format::log_record::{Record, shard::ShardRecord};
     let database = uuid::Uuid::from_u128(0x8_0000 + u128::from(shard.0));
-    home.begin_global(Record::Shard(ShardRecord::Prepare { shard, database })).unwrap().commit().await.unwrap();
+    home.begin_global(Record::Shard(ShardRecord::Prepare { shard, database, capacity: 16 })).unwrap().commit().await.unwrap();
     let log = databases.create(database).await.unwrap();
     home.ensure_lease().await.unwrap();
     home.change_stream(shard, database).await.unwrap();
@@ -1841,6 +1841,33 @@ async fn a_wake_with_no_configured_shards_starts_exactly_what_home_s_placement_n
     assert_eq!(sharded.shards(), std::collections::BTreeSet::from([ShardId::HOME, ShardId(1)]), "exactly the shards placement names run");
 }
 
+#[tokio::test]
+async fn a_prepared_home_reopens_at_the_recorded_split_width() {
+    use rtdb_format::log_record::shard::ShardId;
+    use std::num::NonZeroU32;
+
+    let cell = Cell::new();
+    let log = Mem::new();
+    let (handle, cold) = born(&cell, &log).await;
+    let mut first = wake(&cell, &handle, cold).await;
+    let width = NonZeroU32::new(8).unwrap();
+    let plane = ShardPlane::default();
+    plane.start(&mut first, width).await.unwrap();
+    first.shard_flush().await.unwrap();
+    let home = first.sharded().unwrap().home();
+    home.admit_shard_schemas().await.unwrap();
+    home.begin_prepare(ShardId(1), DATABASE, width.get()).unwrap().0.commit().await.unwrap();
+    assert!(home.placement().stream_of(ShardId(1)).is_none());
+
+    let won = reseal(&cell, &mut first).await;
+    let mut reopened = writer_database(&cell).await;
+    reopened.seat_lifecycle().open_writer(won).await.unwrap();
+    assert_eq!(reopened.sharded().unwrap().shard_count(), width);
+    reopened.split_shard(ShardId::HOME, ShardId(1), shard_one_places(), None).await.unwrap();
+    assert_eq!(plane.start(&mut reopened, NonZeroU32::new(9).unwrap()).await.unwrap_err().code,
+        crate::errors::RUNTIME_RUNNING);
+}
+
 /// A database of two shards, shard 1 split off home, holding one write on shard 1 and a later one at home: the two
 /// versions and the split's handoff, with the log handle the writer was woken from.
 async fn two_shards_written(cell: &Cell, log: &Mem) -> (DatabaseLog, WriterCore, u64, u64, crate::Handoff) {
@@ -1966,13 +1993,13 @@ async fn prepare_waits_for_the_durable_placed_ever_flag() {
     let empty_units = Arc::new(rtdb_unit_store::memory::units());
     let unavailable = SegmentHomeLog::new(writer.segment_log().clone(), empty_units, home.home_epoch(), end).unwrap();
     let frame = LoggedFrame::record(FrameCoordinates::default(), Record::Shard(ShardRecord::Prepare {
-        shard: ShardId(1), database: Uuid::from_u128(42),
+        shard: ShardId(1), database: Uuid::from_u128(42), capacity: 2,
     }));
     assert_eq!(unavailable.append(vec![frame]).await.unwrap_err().code, LINEAGE_UNRESOLVED);
     assert_eq!(writer.segment_log().head().await.unwrap(), end);
     assert!(!lineage::lineage(cell.store.as_ref(), DATABASE).await.unwrap().placed_ever());
 
-    let (prepare, _) = home.begin_prepare(ShardId(1), DATABASE).unwrap();
+    let (prepare, _) = home.begin_prepare(ShardId(1), DATABASE, 2).unwrap();
     let prepare = prepare.commit().await.unwrap();
     assert!(writer.segment_log().head().await.unwrap() >= prepare.lsn);
     assert!(lineage::lineage(cell.store.as_ref(), DATABASE).await.unwrap().placed_ever());
@@ -1993,7 +2020,7 @@ async fn lost_append_reseals_in_place_with_the_logkeeper_contract_writer() {
     let old = log.seat().unwrap().segment();
     let epoch = home.home_epoch();
     let initial_end = log.head().await.unwrap();
-    let (prepare, _) = home.begin_prepare(ShardId(1), DATABASE).unwrap();
+    let (prepare, _) = home.begin_prepare(ShardId(1), DATABASE, 2).unwrap();
     let prepare = prepare.commit().await.unwrap();
 
     faults.inject(LogCall::Append, WriteError::unknown(UnknownCause::Append));
@@ -2027,7 +2054,7 @@ async fn an_unlanded_lease_renews_again_on_the_resealed_home() {
     let home = writer.shard_runtime().await.unwrap().home;
     let log = writer.segment_log();
     let old = log.seat().unwrap().segment();
-    let (prepare, _) = home.begin_prepare(ShardId(1), DATABASE).unwrap();
+    let (prepare, _) = home.begin_prepare(ShardId(1), DATABASE, 2).unwrap();
     let prepare = prepare.commit().await.unwrap();
 
     faults.inject(LogCall::Append, WriteError::unknown(UnknownCause::Append));

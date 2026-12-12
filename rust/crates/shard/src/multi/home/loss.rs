@@ -279,7 +279,7 @@ mod resume_tests {
         let declared = ShardRecord::ShardLossDeclared { shard, lost, successor, c0: 4, batch: None };
         let succeeded = ShardRecord::ShardSuccession { shard, database: successor, epoch: 2, cut: 4 };
         let meta = DbHead::genesis([1; 16])
-            .fold_shard_record(&ShardRecord::Prepare { shard, database: lost }, 1)?
+            .fold_shard_record(&ShardRecord::Prepare { shard, database: lost, capacity: 16 }, 1)?
             .fold_shard_record(&ShardRecord::Stream { shard, database: lost }, 2)?
             .fold_shard_record(&ShardRecord::Place { shard, epoch: 1, seat: None, places: vec![PlaceRange::of_cells(1, 5)] }, 3)?
             .fold_shard_record(&declared, 5)?.fold_shard_record(&succeeded, 6)?;

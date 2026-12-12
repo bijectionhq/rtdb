@@ -629,7 +629,7 @@ mod tests {
         let owner = ShardId(1);
         let database = uuid::Uuid::from_u128(2);
         let meta = DbHead::genesis([1; 16])
-            .fold_shard_record(&ShardRecord::Prepare { shard: owner, database }, 1)?
+            .fold_shard_record(&ShardRecord::Prepare { shard: owner, database, capacity: 16 }, 1)?
             .fold_shard_record(&ShardRecord::Stream { shard: owner, database }, 2)?
             .fold_shard_record(&ShardRecord::Place {
                 places: vec![PlaceRange::Prefixes { start: 5u32.to_be_bytes(), end: Some(6u32.to_be_bytes()) }],

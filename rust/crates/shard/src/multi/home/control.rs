@@ -456,7 +456,7 @@ mod tests {
         let databases = MemoryShardDatabases::new();
         let original = databases.create(owner_db).await?;
         let meta = DbHead::genesis([1; 16])
-            .fold_shard_record(&ShardRecord::Prepare { shard: old_owner, database: owner_db }, 1)?
+            .fold_shard_record(&ShardRecord::Prepare { shard: old_owner, database: owner_db, capacity: 16 }, 1)?
             .fold_shard_record(&ShardRecord::Stream { shard: old_owner, database: owner_db }, 2)?
             .fold_shard_record(&ShardRecord::Place {
                 places: vec![PlaceRange::of_cells(1, 5)], shard: old_owner, epoch: 1, seat: None,
@@ -495,7 +495,7 @@ mod tests {
         let shard = ShardId(1);
         let database = uuid::Uuid::from_u128(2);
         let meta = DbHead::genesis([1; 16])
-            .fold_shard_record(&ShardRecord::Prepare { shard, database }, 1)?
+            .fold_shard_record(&ShardRecord::Prepare { shard, database, capacity: 16 }, 1)?
             .fold_shard_record(&ShardRecord::Place {
                 places: vec![PlaceRange::of_cells(1, 5)], shard, epoch: 1, seat: None,
             }, 2)?;
@@ -627,7 +627,7 @@ mod tests {
             .with_lower(Arc::new(move || Timestamp(lower.load(Ordering::SeqCst)))));
         let coordinates = FrameCoordinates::default();
         let home = Home::new(log.clone(), coordinates, WriterEpoch(7), Version(0), DbHead::genesis([1; 16]));
-        let (prepare, _) = home.begin_prepare(ShardId(1), uuid::Uuid::from_u128(1)).unwrap();
+        let (prepare, _) = home.begin_prepare(ShardId(1), uuid::Uuid::from_u128(1), 16).unwrap();
         let prepared = prepare.commit().await.unwrap();
         clock.store(500, Ordering::SeqCst);
         let mark = home.write_mark().await.unwrap();
@@ -655,7 +655,7 @@ mod tests {
         let owner = ShardId(1);
         let database = uuid::Uuid::from_u128(2);
         let meta = DbHead::genesis([1; 16])
-            .fold_shard_record(&ShardRecord::Prepare { shard: owner, database }, 1)?
+            .fold_shard_record(&ShardRecord::Prepare { shard: owner, database, capacity: 16 }, 1)?
             .fold_shard_record(&ShardRecord::Stream { shard: owner, database }, 2)?
             .fold_shard_record(&ShardRecord::Place {
                 places: vec![PlaceRange::of_cells(1, 5)], shard: owner, epoch: 1, seat: None,
@@ -677,7 +677,7 @@ mod tests {
     async fn a_park_mark_waits_for_released_grants_and_covers_the_top_in_full() {
         let log = Arc::new(crate::MemoryHomeLog::starting_at(Lsn(1)));
         let home = Home::new(log.clone(), FrameCoordinates::default(), WriterEpoch(7), Version(0), DbHead::genesis([1; 16]));
-        let (prepare, _) = home.begin_prepare(ShardId(1), uuid::Uuid::from_u128(1)).unwrap();
+        let (prepare, _) = home.begin_prepare(ShardId(1), uuid::Uuid::from_u128(1), 16).unwrap();
         prepare.commit().await.unwrap();
         home.write_mark().await.unwrap();
         let issued = {
@@ -704,7 +704,7 @@ mod tests {
     async fn a_refused_registration_leaves_the_lease_and_mark_in_the_control_round() {
         let log = Arc::new(crate::MemoryHomeLog::starting_at(Lsn(1)));
         let home = Home::new(log.clone(), FrameCoordinates::default(), WriterEpoch(7), Version(0), DbHead::genesis([1; 16]));
-        let (prepare, _) = home.begin_prepare(ShardId(1), uuid::Uuid::from_u128(1)).unwrap();
+        let (prepare, _) = home.begin_prepare(ShardId(1), uuid::Uuid::from_u128(1), 16).unwrap();
         let prepared = prepare.commit().await.unwrap();
         let asks = [
             Control::Lease(Lease { through: Version(20), time: Timestamp(30), reservation: 10 }),

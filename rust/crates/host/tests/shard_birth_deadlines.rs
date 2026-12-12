@@ -306,7 +306,7 @@ async fn d_prime_reads_an_unadopted_cells_deadline_from_the_givers_listing() {
     let cell_of = rtdb_tx::typed::placer::declared_cell(&home, &row.table, &row.row_key);
     let RowCell::At(cell) = cell_of else { panic!("the duty is placed") };
     let placement = ShardPlacement::default()
-        .fold_record(&ShardRecord::Prepare { shard: ShardId(1), database: receiver }, 1).unwrap()
+        .fold_record(&ShardRecord::Prepare { shard: ShardId(1), database: receiver, capacity: 16 }, 1).unwrap()
         .fold_record(&ShardRecord::Stream { shard: ShardId(1), database: receiver }, 2).unwrap()
         .fold_record(&ShardRecord::Place {
             places: vec![PlaceRange::Cells { start: cell.to_be_bytes(), end: cell.checked_add(1).map(u64::to_be_bytes) }],

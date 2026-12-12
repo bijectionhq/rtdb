@@ -852,7 +852,7 @@ pub(crate) async fn refer_to_giver(home: &Home, databases: &dyn ShardDatabases, 
 /// `Prepare`, the database created born empty, a version lease (V7), and `Stream`. Answers its port.
 pub(crate) async fn stream_to_own(
     home: &Arc<Home>, shard: ShardId, databases: Arc<dyn ShardDatabases>, database: Uuid,
-    arm: Option<&crate::multi::home::PlacementArm>,
+    capacity: u32, arm: Option<&crate::multi::home::PlacementArm>,
 ) -> Result<OwnLogPort> {
     use rtdb_format::log_record::{Record, shard::ShardRecord};
     if shard == ShardId::HOME {
@@ -861,7 +861,7 @@ pub(crate) async fn stream_to_own(
     if home.placement().stream_of(shard).is_some() {
         return Err(Anomaly::from_code(crate::errors::TOPOLOGY_INVALID, "The shard's stream already lives in its own database"));
     }
-    home.begin_global(Record::Shard(ShardRecord::Prepare { shard, database }))?.commit().await?;
+    home.begin_global(Record::Shard(ShardRecord::Prepare { shard, database, capacity }))?.commit().await?;
     let log = databases.create(database).await?;
     home.ensure_lease().await?;
     change_stream(home, shard, database, arm).await?;

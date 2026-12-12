@@ -612,7 +612,7 @@ mod tests {
         let owner = ShardId(1);
         let database = uuid::Uuid::from_u128(2);
         let meta = DbHead::genesis([1; 16])
-            .fold_shard_record(&ShardRecord::Prepare { shard: owner, database }, 1)?
+            .fold_shard_record(&ShardRecord::Prepare { shard: owner, database, capacity: 16 }, 1)?
             .fold_shard_record(&ShardRecord::Stream { shard: owner, database }, 2)?
             .fold_shard_record(&ShardRecord::Place {
                 shard: owner, epoch: 1, seat: None, places: vec![PlaceRange::of_cells(1, 2)],
@@ -647,7 +647,7 @@ mod tests {
         let successor = uuid::Uuid::from_u128(3);
         let batch = uuid::Uuid::from_u128(4);
         let meta = DbHead::genesis([1; 16])
-            .fold_shard_record(&ShardRecord::Prepare { shard: holder, database }, 1)?
+            .fold_shard_record(&ShardRecord::Prepare { shard: holder, database, capacity: 16 }, 1)?
             .fold_shard_record(&ShardRecord::Stream { shard: holder, database }, 2)?
             .fold_shard_record(&ShardRecord::Place {
                 shard: holder, epoch: 1, seat: None, places: vec![PlaceRange::of_cells(1, 5)],
@@ -691,7 +691,7 @@ mod tests {
         for shard in [lost, survivor] {
             let database = uuid::Uuid::from_u128(u128::from(shard.0) + 1);
             let at = u64::from(shard.0) * 3;
-            meta = meta.fold_shard_record(&ShardRecord::Prepare { shard, database }, at - 2)?
+            meta = meta.fold_shard_record(&ShardRecord::Prepare { shard, database, capacity: 16 }, at - 2)?
                 .fold_shard_record(&ShardRecord::Stream { shard, database }, at - 1)?
                 .fold_shard_record(&ShardRecord::Place {
                     shard, epoch: 1, seat: None, places: vec![PlaceRange::of_cells(at, u128::from(at) + 1)],
@@ -724,7 +724,7 @@ mod tests {
         let coordinator = ShardId(2);
         let database = uuid::Uuid::from_u128(2);
         let meta = DbHead::genesis([1; 16])
-            .fold_shard_record(&ShardRecord::Prepare { shard: coordinator, database }, 1)?
+            .fold_shard_record(&ShardRecord::Prepare { shard: coordinator, database, capacity: 16 }, 1)?
             .fold_shard_record(&ShardRecord::Stream { shard: coordinator, database }, 2)?
             .fold_shard_record(&ShardRecord::Place {
                 shard: coordinator, epoch: 1, seat: None, places: vec![PlaceRange::of_cells(1, 5)],

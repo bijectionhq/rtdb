@@ -1834,7 +1834,7 @@ mod tests {
         use rtdb_format::log_record::shard::{ShardId, ShardRecord};
         let database = uuid::Uuid::from_u128(1);
         for record in [
-            ShardRecord::Prepare { shard: ShardId(1), database }, ShardRecord::Stream { shard: ShardId(1), database },
+            ShardRecord::Prepare { shard: ShardId(1), database, capacity: 16 }, ShardRecord::Stream { shard: ShardId(1), database },
             ShardRecord::Mark { time_floor: None, tenure_from: None, issued: Vec::new(), w: 9, lease_v: 9, lease_t: 1, lease_r: 0, last_grant: rtdb_format::log_record::shard::LastGrant::Delta(Vec::new()), home_epoch: 0, fold: [0; 32] },
         ] {
             let entry = entry_of(Record::Shard(record));

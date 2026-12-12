@@ -9,7 +9,7 @@
 //! shard that writes its own log, and whose last grants the map folds so that a home root checkpoint carries the full
 //! vector. A database that never moved a shard to stage 2 folds none of them, and encodes no byte of them.
 
-use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
+use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroU32, sync::Arc};
 
 use prost::Message;
 use rtdb_format::log_record::shard::{FlushedGiver, LastGrant, MarkIssued, PlaceRange, ReservationEvent, ShardId, ShardRecord};
@@ -175,6 +175,9 @@ pub struct ShardPlacement {
     /// disposes of one whose shard no `Place` names (SHARD-v1 §9 step 1).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     prepared: Arc<BTreeMap<u32, OwnStream>>,
+    /// The capacity of the first durable Prepare on this database's own version line.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    capacity: Option<NonZeroU32>,
     /// The lease of the newest durable `Mark` (V7).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     lease: Option<VersionLease>,
@@ -689,6 +692,9 @@ impl ShardPlacement {
     pub fn own_streams(&self) -> impl Iterator<Item = (ShardId, OwnStream)> + '_ {
         self.streams.iter().map(|(&shard, &stream)| (ShardId(shard), stream))
     }
+
+    /// The width recorded by Home's first Prepare, absent before that transition.
+    pub fn capacity(&self) -> Option<NonZeroU32> { self.capacity }
 
     /// Every database home prepared and has not named in a `Stream`, by shard.
     pub fn prepared(&self) -> impl Iterator<Item = (ShardId, OwnStream)> + '_ {
@@ -1703,8 +1709,14 @@ impl ShardPlacement {
                 next.require_flushed_place(Version(*place), ShardId::HOME, givers)?;
                 Arc::make_mut(&mut next.flushed_places).remove(&Version(*place));
             }
-            ShardRecord::Prepare { shard, database } => {
+            ShardRecord::Prepare { shard, database, capacity } => {
+                let capacity = NonZeroU32::new(*capacity).filter(|width| shard.0 < width.get())
+                    .ok_or_else(|| invalid_snapshot("A Prepare requires a capacity that includes its receiver"))?;
+                if next.capacity.is_some_and(|held| held != capacity) {
+                    return Err(invalid_snapshot("A Prepare cannot change Home's capacity"));
+                }
                 next.prepare(*shard, database.into_bytes(), at)?;
+                next.capacity = Some(capacity);
                 // SHARD-v2 §5.1 K3 (R56): from the first split's `Prepare` on every write and stage registers, for good.
                 next.scopes = Arc::new(next.scopes.registered(Registration::Scanning));
             }
@@ -1956,6 +1968,7 @@ impl ShardPlacement {
             epochs: self.epochs.iter().map(|(&shard, &epoch)| proto::ShardEpochEntry { shard: Some(shard), epoch: Some(epoch) }).collect(),
             streams: self.streams.iter().map(stream).collect(),
             prepared: self.prepared.iter().map(stream).collect(),
+            capacity: self.capacity.map(NonZeroU32::get),
             lease: self.lease.map(|lease| proto::VersionLeaseEntry {
                 through_version: Some(lease.through_version), through_micros: Some(lease.through_micros),
                 through_reservation: (lease.through_reservation > 0).then_some(lease.through_reservation),
@@ -2193,6 +2206,13 @@ impl ShardPlacement {
         if xact_cutover.is_some() && !scopes.registers() {
             return Err(invalid_snapshot("Only a prepared database records an Xact cutover check"));
         }
+        let capacity = snapshot.capacity.map(|width| NonZeroU32::new(width)
+            .filter(|width| width.get() > 1)
+            .ok_or_else(|| invalid_snapshot("A prepared Home's capacity includes at least two shards")))
+            .transpose()?;
+        if scopes.registration() == Registration::Scanning && capacity.is_none() {
+            return Err(invalid_snapshot("A first-split checkpoint requires the Prepare capacity"));
+        }
         let version = snapshot.version.ok_or_else(|| field("its version"))?;
         let trail = PlacementTrail::restore(trail, version, &ranges, &epochs)?;
         Ok(Self {
@@ -2201,6 +2221,7 @@ impl ShardPlacement {
             epochs,
             streams: Arc::new(own_streams),
             prepared: Arc::new(streams(snapshot.prepared)?),
+            capacity,
             lease: snapshot.lease.map(|lease| Ok::<_, Anomaly>(VersionLease {
                 through_version: lease.through_version.ok_or_else(|| field("a lease's version"))?,
                 through_micros: lease.through_micros.ok_or_else(|| field("a lease's time"))?,
@@ -3078,7 +3099,7 @@ mod tests {
     fn a_prepared_placement_requires_current_scan_coverage() {
         let moving = PlaceRange::of_cells(10, 30);
         let prepared = ShardPlacement::default().fold_record(
-            &ShardRecord::Prepare { shard: ShardId(1), database: uuid::Uuid::from_u128(1) }, 1,
+            &ShardRecord::Prepare { shard: ShardId(1), database: uuid::Uuid::from_u128(1), capacity: 16 }, 1,
         ).unwrap();
         let bytes = prepared.encode_placement().unwrap();
         let reopened = ShardPlacement::decode_placement(&bytes).unwrap();
@@ -3104,7 +3125,7 @@ mod tests {
             places: vec![PlaceRange::of_cells(1, 5)], shard, epoch, seat: Some("writer".to_owned()),
         };
         let open = ShardPlacement::default()
-            .fold_record(&ShardRecord::Prepare { shard, database }, 1).unwrap()
+            .fold_record(&ShardRecord::Prepare { shard, database, capacity: 16 }, 1).unwrap()
             .fold_record(&ShardRecord::Stream { shard, database }, 2).unwrap()
             .fold_record(&place(1), 3).unwrap()
             .fold_record(&ShardRecord::CutoverChecked { time: Timestamp(24) }, 4).unwrap();
@@ -3135,7 +3156,7 @@ mod tests {
         let shard = ShardId(1);
         let place = |shard, epoch| ShardRecord::Place { shard, epoch, places: vec![PlaceRange::of_cells(1, 5)], seat: None };
         let open = ShardPlacement::default()
-            .fold_record(&ShardRecord::Prepare { shard, database: uuid::Uuid::from_u128(2) }, 1).unwrap()
+            .fold_record(&ShardRecord::Prepare { shard, database: uuid::Uuid::from_u128(2), capacity: 16 }, 1).unwrap()
             .fold_record(&place(shard, 1), 2).unwrap();
         assert!(open.stream_of(shard).is_none());
         let intent = ShardRecord::FenceIntent { shard, epoch: 1, batch: None };
@@ -3160,7 +3181,7 @@ mod tests {
         assert!(never_wire.mark_fold.is_none());
 
         let prepared = never.fold_record(
-            &ShardRecord::Prepare { shard: ShardId(1), database: uuid::Uuid::from_u128(1) }, 1,
+            &ShardRecord::Prepare { shard: ShardId(1), database: uuid::Uuid::from_u128(1), capacity: 16 }, 1,
         ).unwrap();
         let before = prepared.encode_placement().unwrap();
         let wire_before = prepared.placement_snapshot().unwrap().0;
@@ -3194,7 +3215,7 @@ mod tests {
         let moving = PlaceRange::of_cells(10, 30);
         let keep = PlaceRange::of_cells(30, 40);
         let prepared = ShardPlacement::default().fold_record(
-            &ShardRecord::Prepare { shard: ShardId(1), database: uuid::Uuid::from_u128(1) }, 1,
+            &ShardRecord::Prepare { shard: ShardId(1), database: uuid::Uuid::from_u128(1), capacity: 16 }, 1,
         ).unwrap();
         let placement = prepared.fold_record(&ShardRecord::ScanCovered { places: vec![PlaceRange::of_cells(10, 20)] }, 2).unwrap()
             .fold_record(&ShardRecord::ScanCovered { places: vec![PlaceRange::of_cells(20, 30)] }, 3).unwrap()
@@ -3204,6 +3225,23 @@ mod tests {
         assert!(reopened.first_split_unscanned(&[moving]).unwrap().is_empty());
         assert_eq!(reopened.first_split_unscanned(&[PlaceRange::of_cells(20, 40), PlaceRange::Home]).unwrap(),
             vec![PlaceRange::Home, keep]);
+    }
+
+    #[test]
+    fn prepare_capacity_survives_a_checkpoint_without_a_stream() {
+        let first = ShardRecord::Prepare { shard: ShardId(1), database: uuid::Uuid::from_u128(4), capacity: 8 };
+        let placed = ShardPlacement::default().fold_record(&first, 1).unwrap();
+        assert_eq!(placed.own_streams().next(), None);
+        let restored = ShardPlacement::decode_placement(&placed.encode_placement().unwrap()).unwrap();
+        assert_eq!(restored.capacity(), NonZeroU32::new(8));
+        assert!(restored.registers_units());
+        let mut missing = placed.placement_snapshot().unwrap().0;
+        missing.capacity = None;
+        assert_eq!(ShardPlacement::from_snapshot(missing, None).unwrap_err().code, crate::errors::INVALID_PLACEMENT_SNAPSHOT);
+
+        let grow = ShardRecord::Prepare { shard: ShardId(3), database: uuid::Uuid::from_u128(6), capacity: 9 };
+        assert_eq!(restored.fold_record(&grow, 2).unwrap_err().code, crate::errors::INVALID_PLACEMENT_SNAPSHOT);
+        assert!(ShardPlacement::default().placement_snapshot().unwrap().0.capacity.is_none());
     }
 
     /// SHARD-v2 §5.1: a shard's scopes, its registration, its markers and home's owed grants survive a root snapshot.
@@ -3218,7 +3256,7 @@ mod tests {
         assert!(wire.mark_fold.is_none());
         assert!(!never.registers_units() && !never.scopes_erasure());
 
-        let prepared = never.fold_record(&ShardRecord::Prepare { shard: ShardId(1), database: uuid::Uuid::from_u128(9) }, 3).unwrap();
+        let prepared = never.fold_record(&ShardRecord::Prepare { shard: ShardId(1), database: uuid::Uuid::from_u128(9), capacity: 16 }, 3).unwrap();
         assert!(prepared.registers_units() && !prepared.scopes_erasure(), "the first split's scan runs before any erase is scoped");
         let placed = prepared.fold_record(&seated(1, 1, None), 4).unwrap();
         assert!(placed.registers_units() && placed.scopes_erasure());
@@ -3347,7 +3385,7 @@ mod tests {
         };
         let placed = empty.fold_record(&place, 5).unwrap();
         assert_eq!(owner(&placed, at(0x4000_0000)), Owner { shard: ShardId(1), epoch: Some(2) });
-        let staged = placed.fold_record(&ShardRecord::Prepare { shard: ShardId(1), database: uuid::Uuid::from_u128(7) }, 6).unwrap()
+        let staged = placed.fold_record(&ShardRecord::Prepare { shard: ShardId(1), database: uuid::Uuid::from_u128(7), capacity: 16 }, 6).unwrap()
             .fold_record(&ShardRecord::Stream { shard: ShardId(1), database: uuid::Uuid::from_u128(7) }, 7).unwrap()
             .fold_sealed(&ShardRecord::Mark { time_floor: None, tenure_from: None, issued: Vec::new(), w: 8, lease_v: 9, lease_t: 10, lease_r: 0, last_grant: LastGrant::Delta(vec![]), home_epoch: 1, fold: [0; 32] }, 8).unwrap()
             .fold_record(&ShardRecord::Copy { v: 3, kind: rtdb_format::log_record::shard::CopyKind::Void }, 9).unwrap();
@@ -3661,7 +3699,7 @@ mod tests {
     fn a_flushed_place_checkpoints_its_exact_giver_partition_until_adopted() {
         use rtdb_value::{coord::Lsn, object::{ObjectName, ObjectRef, ObjectSpace}};
 
-        let prepare = ShardRecord::Prepare { shard: ShardId(1), database: uuid::Uuid::from_bytes([7; 16]) };
+        let prepare = ShardRecord::Prepare { shard: ShardId(1), database: uuid::Uuid::from_bytes([7; 16]), capacity: 16 };
         let one = cells(10, Some(20));
         let two = cells(20, Some(30));
         let to = |range: PlacedRange, shard| ShardRecord::Place {

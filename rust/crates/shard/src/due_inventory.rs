@@ -341,11 +341,11 @@ mod tests {
 
     fn placement() -> ShardPlacement {
         ShardPlacement::default()
-            .fold_record(&ShardRecord::Prepare { shard: ShardId(1), database: A }, 1).unwrap()
+            .fold_record(&ShardRecord::Prepare { shard: ShardId(1), database: A, capacity: 16 }, 1).unwrap()
             .fold_record(&ShardRecord::Stream { shard: ShardId(1), database: A }, 2).unwrap()
             .fold_record(&place(100, 200, 1), 10).unwrap()
             .fold_record(&place(200, 300, 2), 20).unwrap()
-            .fold_record(&ShardRecord::Prepare { shard: ShardId(3), database: C }, 21).unwrap()
+            .fold_record(&ShardRecord::Prepare { shard: ShardId(3), database: C, capacity: 16 }, 21).unwrap()
             .fold_record(&ShardRecord::Stream { shard: ShardId(3), database: C }, 22).unwrap()
             .fold_record(&place(300, 400, 3), 30).unwrap()
     }

@@ -119,7 +119,7 @@
         "rust/crates/shard/src/multi/sharded.rs"
       ],
       "require": {
-        "home admits the lazy shard families before the first Prepare enables registration (X12)": "self\\.home\\.admit_shard_schemas\\(\\)\\.await\\?;\\s*\\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ let\\ \\(prepare,\\ database\\)\\ =\\ self\\.home\\.begin_prepare\\(receiver,\\ self\\.database\\)\\?;"
+        "home admits the lazy shard families before the first Prepare enables registration (X12)": "self\\.home\\.admit_shard_schemas\\(\\)\\.await\\?;\\s*\\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ \\ let\\ \\(prepare,\\ database\\)\\ =\\ self\\.home\\.begin_prepare\\(receiver,\\ self\\.database,\\ self\\.factory\\.shards\\(\\)\\.get\\(\\)\\)\\?;"
       }
     },
     {

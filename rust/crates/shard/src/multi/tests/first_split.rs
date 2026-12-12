@@ -56,7 +56,7 @@ async fn never_placed() -> (Database, ShardWriter) {
 
 /// Home appends the first split's `Prepare` for shard 1, as `stream_to_own` does, and its writer folds it.
 async fn prepare(database: &Database, home: &mut ShardWriter) {
-    database.home.begin_global(Record::Shard(ShardRecord::Prepare { shard: ShardId(1), database: uuid::Uuid::from_u128(0x51) }))
+    database.home.begin_global(Record::Shard(ShardRecord::Prepare { shard: ShardId(1), database: uuid::Uuid::from_u128(0x51), capacity: 16 }))
         .unwrap().commit().await.unwrap();
     home.catch_up().await.unwrap();
 }

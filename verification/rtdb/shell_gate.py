@@ -10995,8 +10995,8 @@ class ShellTests(unittest.TestCase):
             ("",))
         self.check_rejected_replacements(
             shell, "a split's receiver database is created empty after its Prepare and holds nothing till its Place (SHARD-v2 §2)",
-            "    home.begin_global(Record::Shard(ShardRecord::Prepare { shard, database }))?.commit().await?;\n    let log = databases.create(database).await?;",
-            ("    let log = databases.create(database).await?;\n    home.begin_global(Record::Shard(ShardRecord::Prepare { shard, database }))?.commit().await?;",))
+            "    home.begin_global(Record::Shard(ShardRecord::Prepare { shard, database, capacity }))?.commit().await?;\n    let log = databases.create(database).await?;",
+            ("    let log = databases.create(database).await?;\n    home.begin_global(Record::Shard(ShardRecord::Prepare { shard, database, capacity }))?.commit().await?;",))
         unplaced = "a database home prepared for a shard no Place names is driven to its disposal receipt by home's collection, from the Prepare record (SHARD-v2 §2)"
         self.check_rejected_replacements(
             shell, unplaced, "for (shard, prepared) in self.home.placement().unplaced() {",
@@ -11024,8 +11024,8 @@ class ShellTests(unittest.TestCase):
             ("    h.update(prepared_at.0.to_be_bytes());\n    h.update(receiver.0.to_be_bytes());",))
         taken = "a split's Prepare is taken by begin_prepare, so the id is derived from the Prepare's own version and never handed in (SHARD-v2 §2)"
         self.check_rejected_replacements(
-            shell, taken, "let (pending, database) = home.begin_prepare(shard, home_database)?;",
-            ("let (pending, database) = (home.begin_global(Record::Shard(ShardRecord::Prepare { shard, database: home_database }))?, home_database);",))
+            shell, taken, "let (pending, database) = home.begin_prepare(shard, home_database, capacity)?;",
+            ("let (pending, database) = (home.begin_global(Record::Shard(ShardRecord::Prepare { shard, database: home_database, capacity }))?, home_database);",))
         self.check_rejected_replacements(
             shell, taken, "            refuse_disposed(home, databases, database).await?;\n",
             ("",))
@@ -11483,6 +11483,16 @@ class ShellTests(unittest.TestCase):
     def test_first_split_live_scan(self):
         shell = "first-split-live-scan"
         for law, original, mutants in (
+            ("Prepare refuses absent capacity or a receiver outside capacity (SHARD decision 10)",
+             "prepare.capacity.filter(|&capacity| prepare.shard != 0 && prepare.shard < capacity)",
+             ("Some(prepare.capacity.unwrap_or(2))", "prepare.capacity")),
+            ("the Prepare capacity survives a checkpoint and later Prepare cannot change it (SHARD decision 10)",
+             "capacity: self.capacity.map(NonZeroU32::get),", ("capacity: None,",)),
+            ("the Prepare capacity survives a checkpoint and later Prepare cannot change it (SHARD decision 10)",
+             "if next.capacity.is_some_and(|held| held != capacity) {", ("if false {",)),
+            ("writable reopen uses recorded Prepare capacity (SHARD decision 10)",
+             "if let Some(capacity) = placement.capacity() {\n            return Some(capacity);\n        }",
+             ("", "return placement.prepared().next().and_then(|(shard, _)| std::num::NonZeroU32::new(shard.0 + 1));")),
             ("home resumes its lanes after Prepare and holds the catalog before launching the scan (R87 §8(b))",
              "let head = home.head().clone();\n        self.resume();", ("let head = home.head().clone();",)),
             ("home resumes its lanes after Prepare and holds the catalog before launching the scan (R87 §8(b))",
@@ -12936,7 +12946,7 @@ class ShellTests(unittest.TestCase):
              "split_armed(&self.home, giving, receiver, self.node.clone(), arm)",
              "split_armed(&self.home, giving, receiver, None, arm)"),
             ("a split to another node is home's side of the receiver's birth, then the seating Place",
-             "prepare_own_stream(&self.home, receiver, self.own.as_ref(), self.database, Some(arm)).await?;\n",
+             "prepare_own_stream(&self.home, receiver, self.own.as_ref(), self.database, self.factory.shards().get(), Some(arm)).await?;\n",
              ""),
             ("a node starts exactly the shards placement seats on it: a wake skips the ones seated elsewhere",
              "if sharded.runs_elsewhere(&placement, shard) {\n                continue;\n            }\n", ""),

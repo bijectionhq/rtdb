@@ -649,7 +649,18 @@ struct CopiedTail {
     frames: Vec<Vec<u8>>,
 }
 
-/// `Prepare` and `Stream`: a shard and the database that holds its own stream.
+/// `Prepare` also records the capacity of the logical database's Home runtime.
+#[derive(Message)]
+pub(super) struct Prepare {
+    #[prost(uint32, tag = "1")]
+    shard: u32,
+    #[prost(bytes = "vec", tag = "2")]
+    database: Vec<u8>,
+    #[prost(uint32, optional, tag = "3")]
+    capacity: Option<u32>,
+}
+
+/// `Stream`: a shard and the database that holds its own stream.
 #[derive(Message)]
 pub(super) struct ShardDatabase {
     #[prost(uint32, tag = "1")]
@@ -868,7 +879,9 @@ pub(super) fn encode(record: &ShardRecord) -> Result<Kind> {
         }),
         ShardRecord::ScanCovered { places } => Kind::ScanCovered(ScanCovered { places: places.iter().map(wire_place_range).collect() }),
         ShardRecord::CutoverChecked { time } => Kind::CutoverChecked(CutoverChecked { time: Some(time.0) }),
-        ShardRecord::Prepare { shard, database } => Kind::Prepare(ShardDatabase { shard: shard.0, database: database.as_bytes().to_vec() }),
+        ShardRecord::Prepare { shard, database, capacity } => Kind::Prepare(Prepare {
+            shard: shard.0, database: database.as_bytes().to_vec(), capacity: Some(*capacity),
+        }),
         ShardRecord::Stream { shard, database } => Kind::Stream(ShardDatabase { shard: shard.0, database: database.as_bytes().to_vec() }),
         ShardRecord::Mark { w, lease_v, lease_t, lease_r, last_grant, issued, home_epoch, fold, time_floor, tenure_from } => Kind::Mark(Mark {
             w: *w, lease_v: *lease_v, lease_t: *lease_t, lease_r: *lease_r, full: last_grant.is_full(),
@@ -1364,8 +1377,10 @@ pub(super) fn reservation(reservation: Reservation) -> Result<ShardRecord> {
     Ok(ShardRecord::Reservation { sequence: reservation.sequence, event })
 }
 
-pub(super) fn prepare(prepare: ShardDatabase) -> Result<ShardRecord> {
-    Ok(ShardRecord::Prepare { shard: ShardId(prepare.shard), database: uuid(&prepare.database)? })
+pub(super) fn prepare(prepare: Prepare) -> Result<ShardRecord> {
+    let capacity = prepare.capacity.filter(|&capacity| prepare.shard != 0 && prepare.shard < capacity)
+        .ok_or_else(|| invalid("A Prepare requires a capacity that includes its receiver"))?;
+    Ok(ShardRecord::Prepare { shard: ShardId(prepare.shard), database: uuid(&prepare.database)?, capacity })
 }
 
 pub(super) fn stream(stream: ShardDatabase) -> Result<ShardRecord> {

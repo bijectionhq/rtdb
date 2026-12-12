@@ -47,6 +47,30 @@
       "require": {
         "a scan registration skips units closed at the decision cut (R87 §8(b))": "if !closed_refuses && \\(view\\.head\\.snapshot\\(\\)\\.lineage_erasures\\(\\)\\.closes\\(&digest\\)\\s*\\|\\| view\\.meta\\(\\)\\.shard_placement\\(\\)\\.is_unit_erased\\(&digest\\)\\)\\s*\\{\\s*continue;"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/format/src/log_record/wire/shard.rs"
+      ],
+      "require": {
+        "Prepare refuses absent capacity or a receiver outside capacity (SHARD decision 10)": "let capacity = prepare\\.capacity\\.filter\\(\\|&capacity\\| prepare\\.shard != 0 && prepare\\.shard < capacity\\)\\s*\\.ok_or_else\\(\\|\\| invalid\\(\"A Prepare requires a capacity that includes its receiver\"\\)\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/shard_placement.rs"
+      ],
+      "require": {
+        "the Prepare capacity survives a checkpoint and later Prepare cannot change it (SHARD decision 10)": "if next\\.capacity\\.is_some_and\\(\\|held\\| held != capacity\\) \\{\\s*return Err\\(invalid_snapshot\\(\"A Prepare cannot change Home\\x27s capacity\"\\)\\);\\s*\\}[\\s\\S]*?next\\.capacity = Some\\(capacity\\);[\\s\\S]*?capacity: self\\.capacity\\.map\\(NonZeroU32::get\\),[\\s\\S]*?let capacity = snapshot\\.capacity\\.map[\\s\\S]*?\\bcapacity,\\s*lease:"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline.rs"
+      ],
+      "require": {
+        "writable reopen uses recorded Prepare capacity (SHARD decision 10)": "pub fn placed_shards\\(&self\\) -> Option<[^>]+> \\{\\s*let placement = self\\.state\\(\\)\\.transactions\\.head\\(\\)\\.meta\\.shard_placement\\(\\);\\s*if let Some\\(capacity\\) = placement\\.capacity\\(\\) \\{\\s*return Some\\(capacity\\);\\s*\\}"
+      }
     }
   ]
 }

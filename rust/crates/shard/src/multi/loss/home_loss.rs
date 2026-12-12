@@ -235,10 +235,10 @@ mod tests {
 
     fn placement(extra: bool) -> ShardPlacement {
         let mut map = ShardPlacement::default()
-            .fold_record(&ShardRecord::Prepare { shard: ShardId(1), database: A }, 1).unwrap()
+            .fold_record(&ShardRecord::Prepare { shard: ShardId(1), database: A, capacity: 16 }, 1).unwrap()
             .fold_record(&ShardRecord::Stream { shard: ShardId(1), database: A }, 2).unwrap()
             .fold_record(&place(100, 200, 1), 10).unwrap()
-            .fold_record(&ShardRecord::Prepare { shard: ShardId(2), database: B }, 11).unwrap()
+            .fold_record(&ShardRecord::Prepare { shard: ShardId(2), database: B, capacity: 16 }, 11).unwrap()
             .fold_record(&ShardRecord::Stream { shard: ShardId(2), database: B }, 12).unwrap()
             .fold_record(&place(200, 300, 2), 20).unwrap();
         if extra {
@@ -299,7 +299,7 @@ mod tests {
     #[test]
     fn every_database_a_prepare_created_is_retired() {
         let late = Uuid::from_u128(0xc);
-        let prepared_only = placement(false).fold_record(&ShardRecord::Prepare { shard: ShardId(3), database: Uuid::from_u128(0xd) }, 36).unwrap();
+        let prepared_only = placement(false).fold_record(&ShardRecord::Prepare { shard: ShardId(3), database: Uuid::from_u128(0xd), capacity: 16 }, 36).unwrap();
         let plan = HomeLossPlan::of(&prepared_only, &[], Version(40), &BTreeMap::new(), &[(ShardId(4), late)], identity).unwrap();
         assert_eq!(plan.retired, BTreeSet::from([A, B, Uuid::from_u128(0xd), late]),
             "the streams, the prepared and those of the Prepare records past the checkpoint");

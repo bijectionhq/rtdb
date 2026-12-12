@@ -93,13 +93,13 @@ pub(crate) async fn refuse_disposed(home: &Home, databases: &dyn ShardDatabases,
 /// (`home_database`), the shard and the version the `Prepare` takes. A repeat finds the `Prepare` (or the `Stream`) in
 /// the placement and answers its database, as long as that database still exists; one disposed of, or never created, is
 /// left to its disposal and a new `Prepare` names a new database. Answers the receiver's database.
-pub async fn prepare_own(home: &Arc<Home>, shard: ShardId, databases: &dyn ShardDatabases, home_database: Uuid) -> Result<Uuid> {
-    prepare_own_stream(home, shard, databases, home_database, None).await
+pub async fn prepare_own(home: &Arc<Home>, shard: ShardId, databases: &dyn ShardDatabases, home_database: Uuid, capacity: u32) -> Result<Uuid> {
+    prepare_own_stream(home, shard, databases, home_database, capacity, None).await
 }
 
 pub(crate) async fn prepare_own_stream(
     home: &Arc<Home>, shard: ShardId, databases: &dyn ShardDatabases, home_database: Uuid,
-    arm: Option<&crate::multi::home::PlacementArm>,
+    capacity: u32, arm: Option<&crate::multi::home::PlacementArm>,
 ) -> Result<Uuid> {
     if shard == ShardId::HOME {
         return Err(invalid("Home's stream is its own database's log"));
@@ -112,7 +112,7 @@ pub(crate) async fn prepare_own_stream(
     let database = match prepared {
         Some(database) if databases.reader(database).await.is_ok() => database,
         _ => {
-            let (pending, database) = home.begin_prepare(shard, home_database)?;
+            let (pending, database) = home.begin_prepare(shard, home_database, capacity)?;
             refuse_disposed(home, databases, database).await?;
             pending.commit().await?;
             database

@@ -359,7 +359,7 @@ mod tests {
 
     fn prepared() -> ShardPlacement {
         ShardPlacement::default().fold_record(&ShardRecord::Prepare {
-            shard: ShardId(1), database: uuid::Uuid::from_bytes([7; 16]),
+            shard: ShardId(1), database: uuid::Uuid::from_bytes([7; 16]), capacity: 16,
         }, 3).unwrap()
     }
 
@@ -379,7 +379,7 @@ mod tests {
         let log = writer.segment_log();
         let home = SegmentHomeLog::new(log.clone(), cell.units(), epoch, prefix)?;
         home.append(vec![LoggedFrame::record(FrameCoordinates::default(), Record::Shard(ShardRecord::Prepare {
-            shard: ShardId(1), database: Uuid::from_u128(17),
+            shard: ShardId(1), database: Uuid::from_u128(17), capacity: 16,
         }))]).await?;
         let selected = log.head().await.map_err(rtdb_log::segment_log::segment_log_error)?;
         let clean = cell.logs.reader(DATABASE).await?;
@@ -441,14 +441,14 @@ mod tests {
         let [home, active, merged, unused] = [1, 2, 3, 4].map(uuid::Uuid::from_u128);
         let place = |start, end| vec![PlaceRange::Prefixes { start: u32::to_be_bytes(start), end: Some(u32::to_be_bytes(end)) }];
         let placement = ShardPlacement::default()
-            .fold_record(&ShardRecord::Prepare { shard: ShardId(1), database: active }, 2).unwrap()
+            .fold_record(&ShardRecord::Prepare { shard: ShardId(1), database: active, capacity: 16 }, 2).unwrap()
             .fold_record(&ShardRecord::Place { places: place(1, 2), shard: ShardId(1), epoch: 1, seat: None }, 3).unwrap()
-            .fold_record(&ShardRecord::Prepare { shard: ShardId(2), database: merged }, 4).unwrap()
+            .fold_record(&ShardRecord::Prepare { shard: ShardId(2), database: merged, capacity: 16 }, 4).unwrap()
             .fold_record(&ShardRecord::Stream { shard: ShardId(2), database: merged }, 5).unwrap()
             .fold_record(&ShardRecord::Place { places: place(2, 3), shard: ShardId(2), epoch: 1, seat: None }, 6).unwrap()
             .fold_record(&ShardRecord::Place { places: place(2, 3), shard: ShardId::HOME, epoch: 0, seat: None }, 7).unwrap()
             .fold_record(&ShardRecord::Stream { shard: ShardId(2), database: Uuid::nil() }, 8).unwrap()
-            .fold_record(&ShardRecord::Prepare { shard: ShardId(3), database: unused }, 9).unwrap();
+            .fold_record(&ShardRecord::Prepare { shard: ShardId(3), database: unused, capacity: 16 }, 9).unwrap();
 
         let active_log = SegmentLog::new(active);
         let merged_log = SegmentLog::new(merged);
@@ -485,7 +485,7 @@ mod tests {
             let operation = ShardRecord::scan_xact_cutover(&frame).unwrap();
             CutoverFrame { stream, version: Version(version), operation }
         };
-        let prepare = |version, stream, database| decode_shard(version, stream, ShardRecord::Prepare { shard: owner, database });
+        let prepare = |version, stream, database| decode_shard(version, stream, ShardRecord::Prepare { shard: owner, database, capacity: 16 });
         let place = decode_shard(15, FrameStream::Home, ShardRecord::Place {
             places: vec![PlaceRange::of_cells(1, 5)], shard: owner, epoch: 1, seat: None,
         });
@@ -633,7 +633,7 @@ mod tests {
 
         let owner = ShardId(1);
         let database = uuid::Uuid::from_bytes([7; 16]);
-        let placement = ShardPlacement::default().fold_record(&ShardRecord::Prepare { shard: owner, database }, 3).unwrap()
+        let placement = ShardPlacement::default().fold_record(&ShardRecord::Prepare { shard: owner, database, capacity: 16 }, 3).unwrap()
             .fold_record(&ShardRecord::Stream { shard: owner, database }, 5).unwrap()
             .fold_record(&ShardRecord::Place {
                 places: vec![PlaceRange::Prefixes { start: 5u32.to_be_bytes(), end: Some(6u32.to_be_bytes()) }],

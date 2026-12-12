@@ -167,7 +167,7 @@ async fn a_hold_is_admitted_only_once_the_seated_owner_took_it_and_a_release_rea
     let loopback = Loopback::new();
     let home = &loopback.database.home;
     home.place_seated(vec![quarter(0x80)], SEAT, 1, "node-b".to_owned()).await.unwrap();
-    prepare_own(home, SEAT, &*loopback.shards(), HOME_DATABASE).await.unwrap();
+    prepare_own(home, SEAT, &*loopback.shards(), HOME_DATABASE, 16).await.unwrap();
     let side = loopback.side(home);
     let port = loopback.node_of(2, Arc::clone(&side)).await;
     let (_coordinator, mut seat) = defined_over(&loopback.database, Some(port as Arc<dyn ShardPort>)).await;

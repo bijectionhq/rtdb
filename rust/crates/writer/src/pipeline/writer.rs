@@ -3153,7 +3153,7 @@ mod waiting_tests {
         let attempt = AnchorAttempt::Unqualified;
         let pipeline = &mut writer.write_state.writer.as_mut().unwrap().pipeline;
         pipeline.fold_control(|head| head.fold_shard_record(
-            &ShardRecord::Prepare { shard: ShardId(1), database: Uuid::from_u128(7) }, cut.basis.position(),
+            &ShardRecord::Prepare { shard: ShardId(1), database: Uuid::from_u128(7), capacity: 16 }, cut.basis.position(),
         )?.fold_anchor(&unit.anchor(), &AnchorChange::Erasing {
             plan, since_micros: cut.system_time.0, attempt,
         })).unwrap();

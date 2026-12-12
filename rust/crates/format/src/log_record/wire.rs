@@ -22,7 +22,7 @@ enum Kind {
     #[prost(message, tag = "48")]
     Adopted(shard::Adopted),
     #[prost(message, tag = "49")]
-    Prepare(shard::ShardDatabase),
+    Prepare(shard::Prepare),
     #[prost(message, tag = "50")]
     Stream(shard::ShardDatabase),
     #[prost(message, tag = "52")]

@@ -5974,3 +5974,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
   Prove that successful registration precedes local frontier advancement and physical drop, without weakening the X.35.1/X.35.3 grace and clock bounds.
 - maps-to: shard-seam S0, R107, X.35.1/X.35.3, `OwnerChecksRetentionBeforeRegisteringTrim`, `lease-vs-trim-race`, `reseat-lease-wait`, `owner-read-lease-pins`.
 - mutation-controls: register at Home before the owner check, bypass Home, drop the local lock early, advance the local frontier after a Home refusal, omit local frontier advancement or skip the reseat grace.
+
+## SHARD decision 10: capacity survives a prepared Home reopen
+
+- status: todo
+- files: `rust/crates/format/src/log_record/wire/shard.rs` (`prepare`), `rust/crates/fold-persisted/src/history/shard_placement.rs` (`fold_frame`, `placement_snapshot`, `from_snapshot`), `rust/crates/writer/src/pipeline.rs` (`placed_shards`), `rust/crates/shard/src/multi/plane.rs` (`start`).
+- obligation: Preserve the chosen width on the logical database's own line from the durable first Prepare through a crash before Stream and through later checkpoints. The width includes the receiver. A Prepare without it refuses before registration can be folded, and neither a later Prepare nor an over-capacity Split can increase it.
+- maps-to: SHARD decision 10, SHARD-v2 §2 and §5.1 K3 and X12, `spec/shard.allium`, `FirstSplitLiveScan`.
+- mutation-controls: accept a missing field, discard the field at checkpoint, infer the width from the receiver, or admit a later Prepare at a larger width.

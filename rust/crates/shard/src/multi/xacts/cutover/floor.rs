@@ -104,7 +104,7 @@ mod tests {
     fn installed(owner: Uuid) -> ShardPlacement {
         let shard = ShardId(1);
         ShardPlacement::default()
-            .fold_record(&ShardRecord::Prepare { shard, database: owner }, 2).unwrap()
+            .fold_record(&ShardRecord::Prepare { shard, database: owner, capacity: 16 }, 2).unwrap()
             .fold_record(&ShardRecord::Place {
                 places: vec![PlaceRange::of_cells(1, 5)], shard, epoch: 1, seat: None,
             }, 3).unwrap()

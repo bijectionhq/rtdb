@@ -525,9 +525,9 @@ mod tests {
         let new_db = uuid::Uuid::from_u128(2);
         let places = || vec![PlaceRange::Prefixes { start: 5u32.to_be_bytes(), end: Some(6u32.to_be_bytes()) }];
         let old = ShardPlacement::default()
-            .fold_record(&ShardRecord::Prepare { shard: old_owner, database: old_db }, 1)?
+            .fold_record(&ShardRecord::Prepare { shard: old_owner, database: old_db, capacity: 16 }, 1)?
             .fold_record(&ShardRecord::Place { places: places(), shard: old_owner, epoch: 1, seat: None }, 2)?;
-        let new = old.fold_record(&ShardRecord::Prepare { shard: new_owner, database: new_db }, 3)?
+        let new = old.fold_record(&ShardRecord::Prepare { shard: new_owner, database: new_db, capacity: 16 }, 3)?
             .fold_record(&ShardRecord::Place { places: places(), shard: new_owner, epoch: 1, seat: None }, 4)?;
         let key = Cell::At(5u64 << 32);
         require_point_owner(&old, &new, old_owner, Version(3), key)?;

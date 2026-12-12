@@ -72,7 +72,7 @@ impl PlacementPast {
                 | ShardRecord::ShardSuccession { .. } | ShardRecord::CutoverChecked { .. }) {
                 continue;
             }
-            if let ShardRecord::Prepare { shard, database } = record {
+            if let ShardRecord::Prepare { shard, database, .. } = record {
                 prepared.push((*shard, *database));
             }
             placement = placement.fold_record(record, frame.version.0)?;
@@ -566,7 +566,7 @@ mod tests {
         let home = Uuid::from_u128(0xd);
         let shard = ShardId(1);
         let opening = |database| ShardPlacement::default()
-            .fold_record(&ShardRecord::Prepare { shard, database }, 1).unwrap()
+            .fold_record(&ShardRecord::Prepare { shard, database, capacity: 16 }, 1).unwrap()
             .fold_record(&ShardRecord::Place { places: vec![PlaceRange::of_cells(1, 5)], shard, epoch: 1, seat: None }, 2).unwrap()
             .fold_record(&ShardRecord::Stream { shard, database }, 3).unwrap();
         let checkpoint = opening(A);
@@ -605,7 +605,7 @@ mod tests {
         let birth = Lsn(40);
         let prepare = |stream, offset| LoggedFrame::record(
             FrameCoordinates { stream, offset, ordinal: 0 },
-            Record::Shard(ShardRecord::Prepare { shard: ShardId(1), database: A }),
+            Record::Shard(ShardRecord::Prepare { shard: ShardId(1), database: A, capacity: 16 }),
         );
         let before = (Lsn(39), prepare(FrameStream::Home, 10));
         let ordinary = (Lsn(41), LoggedFrame::record(FrameCoordinates::aligned(10), Record::Beacon));
@@ -694,7 +694,7 @@ mod tests {
 
         let window = Framed::encode(&rtdb_fold_persisted::sections::HistoryWindow { micros: 100 }).unwrap().into_untyped();
         let home_meta = DbHead::genesis(*parent.as_bytes())
-            .fold_shard_record(&ShardRecord::Prepare { shard: owner, database: A }, 1).unwrap()
+            .fold_shard_record(&ShardRecord::Prepare { shard: owner, database: A, capacity: 16 }, 1).unwrap()
             .fold_shard_record(&ShardRecord::Stream { shard: owner, database: A }, 2).unwrap()
             .fold_shard_record(&ShardRecord::Place { places: places(0x40, 0x80), shard: owner, epoch: 1, seat: None }, 4).unwrap()
             .fold_control(&window, 4).unwrap();
@@ -702,7 +702,7 @@ mod tests {
         if time_only_owner {
             let database = Uuid::from_u128(0xb);
             placement = placement
-                .fold_record(&ShardRecord::Prepare { shard: extra, database }, 5).unwrap()
+                .fold_record(&ShardRecord::Prepare { shard: extra, database, capacity: 16 }, 5).unwrap()
                 .fold_record(&ShardRecord::Stream { shard: extra, database }, 6).unwrap()
                 .fold_record(&ShardRecord::Place { places: places(0x80, 0xc0), shard: extra, epoch: 1, seat: None }, 18).unwrap();
         }
@@ -1091,7 +1091,7 @@ mod tests {
     #[test]
     fn the_lost_heads_placement_folds_the_tail_past_the_checkpoint() {
         let tail = vec![
-            CommittedFrame::record(Version(41), Lsn(41), Record::Shard(ShardRecord::Prepare { shard: ShardId(1), database: A })),
+            CommittedFrame::record(Version(41), Lsn(41), Record::Shard(ShardRecord::Prepare { shard: ShardId(1), database: A, capacity: 16 })),
             CommittedFrame::record(Version(42), Lsn(42), Record::Shard(ShardRecord::Stream { shard: ShardId(1), database: A })),
             CommittedFrame::record(Version(43), Lsn(43), Record::Shard(ShardRecord::Place {
                 places: vec![PlaceRange::Cells { start: 100u64.to_be_bytes(), end: Some(200u64.to_be_bytes()) }], shard: ShardId(1), epoch: 1, seat: None,
@@ -1114,7 +1114,7 @@ mod tests {
             version: Version(41), lsn: Lsn(41), record: Record::Beacon, sections: rtdb_history::Entry::single(&admission).unwrap(),
         }];
         assert!(matches!(SuccessorPath::from_history(&checkpoint, &tail).unwrap(), SuccessorPath::AdmissionWithoutPrepare));
-        tail.push(CommittedFrame::record(Version(42), Lsn(42), Record::Shard(ShardRecord::Prepare { shard: ShardId(1), database: A })));
+        tail.push(CommittedFrame::record(Version(42), Lsn(42), Record::Shard(ShardRecord::Prepare { shard: ShardId(1), database: A, capacity: 16 })));
         let SuccessorPath::Placed(past) = SuccessorPath::from_history(&checkpoint, &tail).unwrap() else {
             panic!("the durable Prepare requires placed composition")
         };
@@ -1168,7 +1168,7 @@ mod tests {
         writer.start_shards_with(NonZeroU32::new(2).unwrap()).await.unwrap();
         let home = writer.sharded().unwrap().home();
         home.admit_shard_schemas().await.unwrap();
-        let (prepare, prepared) = home.begin_prepare(ShardId(1), DATABASE).unwrap();
+        let (prepare, prepared) = home.begin_prepare(ShardId(1), DATABASE, 16).unwrap();
         prepare.commit().await.unwrap();
         assert!(cell.committed(DATABASE).await > durable.through);
         drop(writer);
@@ -1198,7 +1198,7 @@ mod tests {
     #[test]
     fn at_c_an_unadopted_owners_cells_take_the_givers_slots_and_a_transient_root_makes_them_its_own() {
         let map = ShardPlacement::default()
-            .fold_record(&ShardRecord::Prepare { shard: ShardId(1), database: A }, 1).unwrap()
+            .fold_record(&ShardRecord::Prepare { shard: ShardId(1), database: A, capacity: 16 }, 1).unwrap()
             .fold_record(&ShardRecord::Stream { shard: ShardId(1), database: A }, 2).unwrap()
             .fold_record(&ShardRecord::Place {
                 places: vec![PlaceRange::Cells { start: 100u64.to_be_bytes(), end: Some(200u64.to_be_bytes()) }], shard: ShardId(1), epoch: 1, seat: None,

@@ -357,9 +357,9 @@ mod tests {
     #[test]
     fn the_custody_a_place_carried_after_a_holders_last_checkpoint_is_carried_again_from_its_givers() {
         let placement = ShardPlacement::default()
-            .fold_record(&ShardRecord::Prepare { shard: ShardId(2), database: B }, 1).unwrap()
+            .fold_record(&ShardRecord::Prepare { shard: ShardId(2), database: B, capacity: 16 }, 1).unwrap()
             .fold_record(&ShardRecord::Stream { shard: ShardId(2), database: B }, 2).unwrap()
-            .fold_record(&ShardRecord::Prepare { shard: ShardId(1), database: A }, 3).unwrap()
+            .fold_record(&ShardRecord::Prepare { shard: ShardId(1), database: A, capacity: 16 }, 3).unwrap()
             .fold_record(&ShardRecord::Stream { shard: ShardId(1), database: A }, 4).unwrap()
             .fold_record(&ShardRecord::Place { places: vec![cells(200, 300)], shard: ShardId(2), epoch: 1, seat: None }, 8).unwrap()
             .fold_record(&ShardRecord::Place { places: vec![cells(100, 200)], shard: ShardId(1), epoch: 1, seat: None }, 10).unwrap()
