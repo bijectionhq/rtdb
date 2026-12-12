@@ -836,7 +836,7 @@ mod tests {
         assert!(!superseded.follow_ticket(&store, (2, 8)).await.unwrap());
         let slot = SlotRecord::current(&store, family).await.unwrap();
         assert_eq!(slot.instance(&superseded.identity()).unwrap().phase, FencePhase::Granted { v: Version(9) },
-            "a non-grant close never removes Granted{v} (HC2)");
+            "a non-grant close never removes Granted{{v}} (HC2)");
         let retry = HoldFence::hold(family, family, [2; 32], attempt, BTreeSet::new());
         assert_eq!(retry.open_hold(&store, Vec::new(), None, None).await.unwrap(), HoldOpen::Wait { v: Version(9) });
         let before = slot.gating_gen;

@@ -180,6 +180,7 @@ impl Query {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::query::ReadFootprint;
     use rtdb_index::{section::SectionKey, witness::DerivedFootprint};
     use rtdb_value::{coord::Cut, timestamp::Timestamp};
 

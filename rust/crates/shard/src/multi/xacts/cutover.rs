@@ -376,7 +376,7 @@ mod tests {
         let rtdb_writer::Role::Writer(epoch) = writer.role() else { panic!("The fixture needs an awake writer") };
         let prefix = writer.state().head;
         let log = writer.segment_log();
-        let home = SegmentHomeLog::new(log.clone(), epoch, prefix)?;
+        let home = SegmentHomeLog::new(log.clone(), cell.units(), epoch, prefix)?;
         home.append(vec![LoggedFrame::record(FrameCoordinates::default(), Record::Shard(ShardRecord::Prepare {
             shard: ShardId(1), database: Uuid::from_u128(17),
         }))]).await?;
