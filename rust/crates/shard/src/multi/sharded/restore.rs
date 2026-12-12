@@ -369,7 +369,7 @@ impl Sharded {
             child: kept.child, at: rtdb_value::coord::Lsn(home_root.through.0), root: home_root.root.digest,
         };
         meta.fold_control(&Framed::encode(&pinned)?.into_untyped(), meta.head().basis.position())?;
-        self.protect_pin(context.store.as_ref(), context.commit_time.0, &pinned).await?;
+        self.protect_pin(context.store.as_ref(), context.commit_time, &pinned).await?;
         Ok(kept)
     }
 
@@ -377,9 +377,9 @@ impl Sharded {
     /// S1, P1 §6): the child's edge on that root of roots in this database's lineage, so home's current roots hold it, and home's
     /// reference to every owner database of the placement, current and retired, so each owner's collection, which runs outside
     /// home's lineage, keeps every object of its own that the pinned root of roots reaches through the owner roots it lists.
-    pub(crate) async fn protect_pin(&self, store: &UnitStore, now: i64, pinned: &rtdb_history::lineage::ForkPinned) -> Result<()> {
+    pub(crate) async fn protect_pin(&self, store: &UnitStore, now: Timestamp, pinned: &rtdb_history::lineage::ForkPinned) -> Result<()> {
         let (child, at, root) = (pinned.child.uuid(), pinned.at.0, pinned.root);
-        rtdb_unit_store::crypt::lineage::open_edge(store, self.database, child, now, Some((at, root))).await?;
+        rtdb_unit_store::crypt::lineage::open_edge(store, self.database, child, now.0, Some((at, root))).await?;
         rtdb_unit_store::crypt::lineage::root_edge(store, self.database, child, at, root).await?;
         for owner in crate::birth_owner_databases(&self.home.placement()) {
             self.own.reference(None, owner).await?;
@@ -390,7 +390,7 @@ impl Sharded {
     /// Pins `pinned`, a root of roots home published, for its child (SHARD-v2 R60 S1, P1 §6): protected first
     /// ([`Sharded::protect_pin`]), then `ForkPinned` appended on home's stream by home's writer, the log's one appender, and folded
     /// into home's head.
-    pub(crate) async fn pin_fork(&mut self, store: &UnitStore, now: i64, pinned: rtdb_history::lineage::ForkPinned) -> Result<()> {
+    pub(crate) async fn pin_fork(&mut self, store: &UnitStore, now: Timestamp, pinned: rtdb_history::lineage::ForkPinned) -> Result<()> {
         self.rest().await?;
         self.protect_pin(store, now, &pinned).await?;
         let section = Framed::encode(&pinned)?.into_untyped();

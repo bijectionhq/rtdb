@@ -45,23 +45,23 @@ pub async fn fold_exact(
     own: ShardId,
 ) -> Result<()> {
     // Home's part carries the restores in its own frames; every other part in home's global records.
-    let undone: Vec<(u64, Version)> = frames.iter().map(|frame| (frame.version, &frame.sections))
+    let undone: Vec<(Version, Version)> = frames.iter().map(|frame| (frame.version, &frame.sections))
         .chain(globals.iter().map(|global| (global.version, &global.sections)))
         .filter(|(version, _)| *version <= v)
         .filter_map(|(version, sections)| {
             let section = sections.section(<rtdb_history::lineage::Restored as Schema>::NAME)?;
             let restored: rtdb_history::lineage::Restored = section.decode().ok()?;
-            Some((restored.position.0, version))
+            Some((restored.position, version))
         })
         .collect();
-    let reads_unwritten = |version: Version| undone.iter().any(|(position, at)| *position < version.0 && version < *at);
+    let reads_unwritten = |version: Version| undone.iter().any(|(position, at)| *position < version && version < *at);
     // Collected before the folds await: a filtering iterator held across an await keeps the future from being `Send`
     // for every lifetime (rustc's higher-ranked auto-trait check), which a spawned shard writer needs.
     let globals: Vec<&GlobalRecord> = globals.iter().filter(|global| global.version <= v).collect();
     let mut globals = globals.into_iter().peekable();
     // A share whose copy landed above the head is already in it where its slot is not above the head: a participant
     // takes no version above an open slot until the slot ends (SHARD-v1 §13 A2), so it folded the share at the slot.
-    let folded = Version(state.cut().basis.position());
+    let folded = state.cut().basis.version();
     let frames: Vec<&CommittedFrame> = frames.iter().filter(|frame| folds_at(frame) <= v && folds_at(frame) > folded).collect();
     // A cross-shard share folds at its slot's version (SHARD-v1 §6), however late its copy landed.
     for frame in frames {

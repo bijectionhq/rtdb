@@ -6,7 +6,7 @@
       ],
       "require": {
         "a giver's partial of a place moves only when every cell it owned of the place just below the Place lies in the moved ranges (SHARD-v2 R57 §3.1)": "Ok\\(!held\\.is_empty\\(\\) && held\\.iter\\(\\)\\.all\\(\\|range\\| moved\\.iter\\(\\)\\.any\\(\\|run\\| run\\.covers\\(range\\)\\)\\)\\)",
-        "the giver's cells are read from the placement map just below the Place, never at its head": "placement\\.cells_of_at\\(giver, at\\.saturating_sub\\(1\\)\\)\\?",
+        "the giver's cells are read from the placement map just below the Place, never at its head": "placement\\.cells_of_at\\(giver, at\\.0\\.saturating_sub\\(1\\)\\)\\?",
         "a receiver that owned a cell of the place absorbs the giver's partial and one that did not takes it as its own": "Some\\(self\\.moved\\.owned_before\\(self\\.placement, self\\.receiver, place, self\\.at\\)\\?\\)"
       }
     },

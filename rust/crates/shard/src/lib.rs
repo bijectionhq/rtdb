@@ -123,7 +123,7 @@ pub use plane::{ShardPlane, WriterShards, seated_factory, shard_databases};
 pub use owner::runtime::{RuntimeCore, ShardRuntime};
 pub use owner::lane::REROUTES;
 pub(crate) use owner::lane::Reply as ShardReply;
-pub use multi::sharded::{OwnerLoss, PlacementPolicy, ProposedSplit, RestoredShards, Sharded, ShardedCore};
+pub use multi::sharded::{ForkPoint, OwnerLoss, PlacementPolicy, ProposedSplit, RestoredShards, Sharded, ShardedCore};
 pub use placement::parts::{part_custodian, part_owners};
 pub use multi::topology::park::parks_as_one;
 pub use multi::topology::{

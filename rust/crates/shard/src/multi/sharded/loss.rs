@@ -183,7 +183,7 @@ impl Sharded {
             cut = cut.min(at);
         }
         if cut == Version(u64::MAX) {
-            cut = heads.iter().map(|(_, head)| Version(head.cut().basis.position())).max().unwrap_or(Version(0));
+            cut = heads.iter().map(|(_, head)| head.cut().basis.version()).max().unwrap_or(Version(0));
         }
         let cut = surviving(&home_head.meta, snap_ties(&heads, &context.buffers, cut).await?);
         home_head.meta.check_retained_version(cut)?;

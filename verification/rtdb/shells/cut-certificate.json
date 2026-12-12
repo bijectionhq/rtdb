@@ -53,7 +53,7 @@
         "rust/crates/shard/src/due_inventory.rs"
       ],
       "require": {
-        "the inventory publishes client state only after the shared verifier and the authenticated coverage agree (R79 CR1)": "certificate::verify\\(proof, self.database, version, &selection, &ReadKind::Coverage, &mut next\\)[\\s\\S]*?verified.owners != owners[\\s\\S]*?CellRange::coalesce\\(cells\\) != owner.cells[\\s\\S]*?\\*state = next;"
+        "the inventory publishes client state only after the shared verifier and the authenticated coverage agree (R79 CR1)": "certificate::verify\\(proof, self.database, version\\.0, &selection, &ReadKind::Coverage, &mut next\\)[\\s\\S]*?verified.owners != owners[\\s\\S]*?CellRange::coalesce\\(cells\\) != owner.cells[\\s\\S]*?\\*state = next;"
       }
     }
   ]

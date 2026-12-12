@@ -86,7 +86,7 @@ impl PeerContext<'_> {
         for _ in 0..HEAD_RACES {
             let head = reader.head().ok_or_else(|| not_running(shard))?;
             retired_below(head.meta.raised_floor(), self.before)?;
-            let after = Version(head.cut().basis.position());
+            let after = head.cut().basis.version();
             let forwarded = self.port.forwarded(shard, after, Version(u64::MAX)).await?;
             // The writer trims what home forwards only above a head it published first: an unchanged head means every
             // frame above it is still forwarded.

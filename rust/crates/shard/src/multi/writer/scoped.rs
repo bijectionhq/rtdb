@@ -251,7 +251,7 @@ impl ShardWriter {
         };
         self.catch_up().await?;
         self.arm_folded_freeze_clears().await?;
-        let places = self.family_of(units, Version(frozen.basis.position())).await?;
+        let places = self.family_of(units, frozen.basis.version()).await?;
         let scoped = ScopedDecision {
             ask: ScopedAsk { scope: ScopedErase { units: units.to_vec(), plan: run.plan, resolves }, places },
             attempt,

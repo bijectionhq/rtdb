@@ -20,7 +20,7 @@ async fn participant_frontier(
     databases: &dyn ShardDatabases, home: &HeadState, home_tail: &dyn StreamTail, shard: ShardId,
 ) -> Result<Version> {
     if shard == ShardId::HOME {
-        let checkpoint = Version(home.cut().basis.position());
+        let checkpoint = home.cut().basis.version();
         let frames = home_tail.tail(shard, checkpoint, Version(u64::MAX)).await?;
         return Ok(frames.last().map_or(checkpoint, |frame| frame.version));
     }

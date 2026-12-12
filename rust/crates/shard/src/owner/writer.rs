@@ -240,7 +240,7 @@ enum Planned {
 impl ShardWriter {
     pub fn new(parts: ShardWriterParts) -> Result<Self> {
         let ShardWriterParts { shard, epoch, home_epoch, durable, unpublished, buffers, port, claims, clock, globals_through, family } = parts;
-        let applied = Version(durable.cut().basis.position());
+        let applied = durable.cut().basis.version();
         let progress = ShardProgress::new(applied, epoch);
         progress.publish(durable.head(), applied);
         let mut pipeline = SpeculativeHead::new(durable, BATCH)?;
@@ -1524,7 +1524,7 @@ impl ShardWriter {
     fn settle_live(&self) {
         let durable = self.pipeline.durable();
         self.unpublished.set_live(durable.head().live().live_batch_bytes());
-        let applied = Version(durable.cut().basis.position()).max(self.last_frame.map_or(Version(0), |(version, _)| version));
+        let applied = durable.cut().basis.version().max(self.last_frame.map_or(Version(0), |(version, _)| version));
         self.progress.publish(durable.head(), applied);
     }
 

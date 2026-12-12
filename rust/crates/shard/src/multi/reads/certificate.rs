@@ -143,7 +143,7 @@ impl crate::ShardReads {
         let placement = home.as_ref().map(|head| head.meta.shard_placement())
             .filter(|placement| placement.mark_w() > self.placement.mark_w());
         build(logs, database, placement.unwrap_or(&self.placement), home.as_ref(),
-            version, selection, kind, incarnation_lsn).await
+            version, selection, kind, logkeeper_contract::Lsn(incarnation_lsn)).await
     }
 }
 
@@ -222,7 +222,7 @@ pub async fn authenticate_retained_cut(
     let first = state.placed_from();
     if first == 0 || version.0 < first { return Ok(None); }
     let selection = Selection { tables: Vec::new(), windows: vec![CellRange::ALL] };
-    build(logs, database, placement, None, version, &selection, &ReadKind::Coverage, state.incarnation().marker_lsn)
+    build(logs, database, placement, None, version, &selection, &ReadKind::Coverage, logkeeper_contract::Lsn(state.incarnation().marker_lsn))
         .await.map(Box::new).map(Some)
 }
 
@@ -266,7 +266,7 @@ impl crate::LogShardDatabases {
                 return Err(certificate::Invalid::Tenancy.anomaly());
             }
         }
-        let incarnation = judge.fold.incarnation.marker_lsn;
+        let incarnation = logkeeper_contract::Lsn(judge.fold.incarnation.marker_lsn);
         if boundary {
             let kind = ReadKind::FeedBoundary { after: after.0 };
             let proof = build(self, database, placement, Some(home), limit, selection, &kind, incarnation).await?;
@@ -294,7 +294,7 @@ impl crate::LogShardDatabases {
             }
         };
         let kind = ReadKind::OwnerPage { after: after.0, owner: owner.0, witness: witness.clone(), tenancy };
-        let mut client = ClientState { incarnation_lsn: incarnation, ..ClientState::default() };
+        let mut client = ClientState { incarnation_lsn: incarnation.0, ..ClientState::default() };
         let verified = certificate::verify(&proof, database.into_bytes(), cut.0, selection, &kind, &mut client)
             .map_err(certificate::Invalid::anomaly)?;
         let owner = verified.owner_page.ok_or_else(missing)?;
@@ -376,7 +376,7 @@ fn archive_scope_refuses_straddling_or_stale_owner_hints() {
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn build(
     databases: &dyn CertificateFrames, database: Uuid, placement: &ShardPlacement, home: Option<&HeadState>, version: Version,
-    selection: &Selection, kind: &ReadKind, incarnation_lsn: u64,
+    selection: &Selection, kind: &ReadKind, incarnation_lsn: logkeeper_contract::Lsn,
 ) -> Result<Certificate> {
     let missing = || required(version);
     let state = placement.mark_fold_state();
@@ -441,7 +441,7 @@ pub(crate) async fn build(
         version: version.0, judge: HomeProof { frame: judge_frame, fold: judge.fold.clone() },
         at_version, tables, placement: placement_proof, owners, undone: judge.undone.clone(), tenancy,
     };
-    let mut client = ClientState { incarnation_lsn, ..ClientState::default() };
+    let mut client = ClientState { incarnation_lsn: incarnation_lsn.0, ..ClientState::default() };
     certificate::verify(&certificate, database.into_bytes(), version.0, selection, kind, &mut client)
         .map_err(|error| missing().with_context("verification", format!("{error:?}").into()))?;
     Ok(certificate)

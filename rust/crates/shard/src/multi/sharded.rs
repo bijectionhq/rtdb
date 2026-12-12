@@ -78,6 +78,15 @@ pub(crate) fn starts_on(node: Option<&str>, seat: Option<&str>) -> bool {
     }
 }
 
+/// The placed fork's root of roots in Home's log, and the logical cut it admits.
+pub struct ForkPoint {
+    pub at: Lsn,
+    pub root: [u8; 32],
+    pub cut: rtdb_value::coord::TimedCut,
+    pub root_time: Timestamp,
+    pub home: rtdb_fold_persisted::head::HeadState,
+}
+
 /// Home as the merge of a shard on another node reads it: its writer's head at rest and the log it appends.
 pub(super) struct AtRestHome {
     pub(super) head: rtdb_fold_persisted::head::HeadState,
@@ -1311,7 +1320,7 @@ impl Sharded {
     /// them ([`Sharded::flush_owners`]); the cut `from` resolved on the version line over every owner's head ([`restore::line_cut`]);
     /// every `P*` owner's root flushed to [`crate::fork_frontier`] ([`Sharded::fork_roots`]), which republishes the root of roots;
     /// and home's head at rest at that root. What a retained root, a fork point, a fork root and a fork's birth read at N > 1.
-    pub async fn fork_point(&mut self, from: ForkFrom, buffers: &Arc<rtdb_unit_store::cache::BufferPool>) -> Result<ShardedPoint> {
+    pub async fn fork_point(&mut self, from: ForkFrom, buffers: &Arc<rtdb_unit_store::cache::BufferPool>) -> Result<ForkPoint> {
         self.rest().await?;
         let placement = self.home.placement();
         let owners: BTreeSet<ShardId> = placement.shards()
@@ -1319,10 +1328,10 @@ impl Sharded {
         let (_, heads) = self.flush_owners(&owners).await?;
         let cut = restore::line_cut(self.database, from, &heads, buffers).await?;
         // The line's time at the root: every owner's head is in its root once flushed, so a cap below it reads under the root.
-        let through = heads.iter().map(|(_, head)| head.cut().system_time).max().unwrap_or(cut.system_time);
+        let root_time = heads.iter().map(|(_, head)| head.cut().system_time).max().unwrap_or(cut.system_time);
         let home_root = self.fork_roots(cut.basis.version()).await?;
         let home = self.writers.get(&ShardId::HOME).ok_or_else(|| invalid("Home's writer runs while shards do"))?.head().clone();
-        Ok(ShardedPoint { at: home_root.through.0, root: home_root.root.digest, cut, through, home })
+        Ok(ForkPoint { at: home_root.through, root: home_root.root.digest, cut, root_time, home })
     }
 
     /// The birth of the fork child `child` at `from` (SHARD-v2 R60 P1 §4, `u = w`, the current placement version): the fork point
@@ -1338,11 +1347,11 @@ impl Sharded {
         let home_writer = self.writers.get(&ShardId::HOME).ok_or_else(|| invalid("Home's writer runs while shards do"))?;
         let locator = home_writer.locator();
         let home_head = point.home.clone();
-        let (at, position, cut) = (Lsn(point.at), point.cut.basis.version(), point.cut);
+        let (at, position, cut) = (point.at, point.cut.basis.version(), point.cut);
         let listings = birth_listings(&home_head, &self.roots(), &placement, position).await?;
         let composed = child_catalog(home_head.catalog(), &listings, rtdb_fold_persisted::catalog::database_id(child), at).await?;
         let capped = crate::multi::fork::root_frontier(&home_head, &listings);
-        let birth = crate::multi::fork::BirthPoint { parent: self.database, at, root: point.root, cut, capped, root_time: point.through };
+        let birth = crate::multi::fork::BirthPoint { parent: self.database, at, root: point.root, cut, capped, root_time: point.root_time };
         let head = birth_head(&home_head, &listings, composed, &placement, &locator, birth, child, limits)?;
         Ok(ComposedChild { at: at.0, root: point.root, cut, head, owners: birth_owner_databases(&placement) })
     }
@@ -1991,7 +2000,7 @@ impl ShardedCore for WriterCore {
     }
 
     async fn ledger_scoped_erase(&mut self, receipt: Receipt) -> Result<Receipt> {
-        let through = Version(receipt.basis.position());
+        let through = receipt.basis.version();
         let home = Arc::clone(&self.sharded_or_refuse()?.home);
         // K8: every scoped grant at or below the erase is decided first: its `Xact` landed, or its coordinator's installed end
         // voided it; never a timeout.
@@ -2303,15 +2312,15 @@ impl ShardedCore for WriterCore {
 
     async fn shard_fork_point(&mut self, from: ForkFrom) -> Result<ShardedPoint> {
         let buffers = self.buffers();
-        let point = self.sharded_or_refuse()?.fork_point(from, &buffers).await?;
+        let ForkPoint { at, root, cut, root_time, home } = self.sharded_or_refuse()?.fork_point(from, &buffers).await?;
         let epoch = self.authority()?;
         self.publish_home_checkpoint(epoch).await?;
-        Ok(point)
+        Ok(ShardedPoint { at: at.0, root, cut, through: root_time, home })
     }
 
     async fn shard_pin_fork(&mut self, pinned: rtdb_history::lineage::ForkPinned) -> Result<()> {
         let store = Arc::clone(self.unit_store());
-        let now = self.commit_time().await?.0;
+        let now = self.commit_time().await?;
         self.sharded_or_refuse()?.pin_fork(store.as_ref(), now, pinned).await
     }
 

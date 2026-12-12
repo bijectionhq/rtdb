@@ -803,7 +803,7 @@ pub async fn start_seated(
         head, &factory.buffers, &factory.memory, shard,
     ).await?;
     let durable = TransactState::new(head, Arc::clone(&factory.memory));
-    let globals_through = Version(home_head.cut().basis.position());
+    let globals_through = home_head.cut().basis.version();
     let log = databases.take_over(seat.database).await?;
     let frames = own_tail(log.as_ref(), shard, listed.as_ref().map_or(Version(0), |root| root.frontier), Version(u64::MAX)).await?;
     let globals = global_records(home_tail.as_ref(), frontier, globals_through).await?;
@@ -880,7 +880,7 @@ impl ParticipantHeads for GiverHeads {
         if shard != ShardId::HOME {
             return self.inner.durable_head(shard).await;
         }
-        Ok(ParticipantHead { head: self.home.clone(), applied: Version(self.home.cut().basis.position()), epoch: 0, adoption: Default::default() })
+        Ok(ParticipantHead { head: self.home.clone(), applied: self.home.cut().basis.version(), epoch: 0, adoption: Default::default() })
     }
 }
 
