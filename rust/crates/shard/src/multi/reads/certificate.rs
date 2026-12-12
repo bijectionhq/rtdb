@@ -47,7 +47,7 @@ fn judge_row(judge: &MarkOpening, shard: u32) -> Option<ProvenRow> {
     Some(ProvenRow { row, proof })
 }
 
-fn trail_at<'a>(
+pub(super) fn trail_at<'a>(
     state: &'a MarkFoldState, judge: &MarkOpening, version: Version, feed_after: Option<Version>,
 ) -> Option<(&'a TrailOpening, TrailProof)> {
     let size = usize::try_from(judge.fold.trail.size()).ok()?;
@@ -680,5 +680,14 @@ mod tests {
         let proof = authenticate_retained_cut(&frames, HOME, &placement, CUT).await.unwrap().unwrap();
         let owner = proof.owners.iter().find(|owner| owner.at_v.row.shard == GIVER_SHARD.0).unwrap();
         assert_eq!(owner.evidence, OwnerEvidence::Fenced);
+
+        // Unrun fixture shares the sealed Mark over the giver's cut and the later merge.
+        let cell = rtdb_value::cell::Cell::At(u64::from_be_bytes([5, 0, 0, 0, 0, 0, 0, 4]));
+        let window = CellRange { start: 5 << 56, end: Some((5 << 56) + 32) };
+        let historical = super::super::keyed::proven_trail(&placement, &proof, &[window], Version(MERGE)).unwrap();
+        let owner = super::super::keyed::owner_at;
+        assert_eq!(owner(&historical, cell, CUT), Some(GIVER_SHARD));
+        assert_eq!(owner(&historical, cell, Version(MERGE)), Some(ShardId::HOME));
+        assert_eq!(owner(&historical, rtdb_value::cell::Cell::At(window.start - 1), CUT), None);
     }
 }

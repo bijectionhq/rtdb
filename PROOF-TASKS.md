@@ -4615,6 +4615,14 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: SHARD-v2 R60 P1 §3, R61, R74, RTDB.Repr.Catalog.Readmit.Masked, keyed-merge-carriage.
 - mutation-controls: skip readmission, take another cell or a receipt at or above Place or below the floor, overwrite a share, silently accept conflicting copies, reopen a receipt beyond the placement line.
 
+## R74 certified historical routing
+
+- status: todo
+- files: rust/crates/shard/src/multi/reads/{keyed,certificate}.rs, spec/shard.allium
+- obligation: The R62 enrollment covers the oldest constituent and no source can retire this cut during projection. The R79 Mark authenticates a complete placement run at the lower cut and through the common frontier. A receipt is delivered once under its original marker authorization and from its origin or the adopted carrier.
+- maps-to: R62, R74, R79 §3.3, R87 §2.5 and R90, keyed-certified-history.
+- mutation-controls: cover only the newer cursor, certify the page instead of the pin, omit a placement opening, ignore the signed original owner, allow an unadopted carrier.
+
 ### R87 E.14 placement arm before lane rest
 
 - status: todo

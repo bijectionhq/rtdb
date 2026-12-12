@@ -1,0 +1,13 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/shard/src/multi/reads/keyed.rs"],
+      "require": {
+        "the oldest keyed frontier bounds the R62 pin and the exact R79 basis": "(?s)let at = cursor_cut\\(hold, lane\\)\\.ok_or_else\\(incomplete\\)\\?;.*?let lower = self\\.pin_cut\\(&owners, at\\)\\.await\\?;.*?let basis = build\\(logs, database, placement, Some\\(&home\\), at, &coverage, &ReadKind::Coverage, incarnation\\)\\.await\\?;.*?fn cursor_cut.*?hold\\.from <= lane\\.retained_after\\(\\)\\.version\\(\\)",
+        "the historical run is consecutive under the certified Mark and tiles the requested cells": "(?s)let root = basis\\.judge\\.fold\\.trail\\.tree_root\\(\\);.*?trail_at\\(state, judge, through, Some\\(Version\\(basis\\.version\\)\\)\\)\\?.*?!trail\\.proof\\.verifies\\(&hashes, &root\\).*?tree_of\\(&opening\\.placement\\) != leaf\\.placement.*?CellRange::tiles\\(&covered, wanted\\)\\.ok\\(\\)\\?",
+        "projection opens the signed original receipt and chooses one held custodian": "(?s)self\\.require_held\\(\\)\\?;.*?commit\\.keyed_row\\(row\\.writer_receipt\\) != Some\\(row\\).*?commit\\.positioned_rows_from\\(Some\\(row\\.writer_receipt\\)\\).*?signed\\.0\\.cell != cell.*?let original = owner_at\\(&self\\.trail, cell, at\\).*?original\\.0 != signed\\.0\\.owner.*?if self\\.page\\.part\\(original\\)\\.is_some\\(\\).*?owner_at\\(&self\\.trail, cell, self\\.page\\.version\\(\\)\\).*?custodian == shard",
+        "the certified window refuses a placement without a durable receiver copy": "(?s)require_carried_window\\(placement, retained_home, &cells, at, through\\)\\?;.*?fn require_carried_window.*?home\\.catalog\\(\\)\\.composed_merges\\(\\)\\.get\\(&Version\\(change\\.version\\)\\).*?merge\\.ended\\(\\)\\.is_some_and\\(\\|end\\| end <= through\\.0\\).*?placement\\.adopted\\(receiver, change\\.version\\).*?if !carried \\{ return Err\\(incomplete\\(\\)\\); \\}"
+      }
+    }
+  ]
+}

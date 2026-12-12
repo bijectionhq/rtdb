@@ -25206,6 +25206,20 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_keyed_certified_history_mutants(self):
+        shell = "keyed-certified-history"
+        pin = "the oldest keyed frontier bounds the R62 pin and the exact R79 basis"
+        self.check_rejected_replacements(shell, pin,
+            "hold.from <= lane.retained_after().version()", ("hold.from <= lane.windows().map(|(_, cursor)| cursor.version()).max().unwrap()",))
+        self.check_rejected_replacements(shell, pin,
+            "Some(&home), at, &coverage, &ReadKind::Coverage, incarnation", ("Some(&home), through, &coverage, &ReadKind::Coverage, incarnation",))
+        self.check_rejected_replacements(shell, "the historical run is consecutive under the certified Mark and tiles the requested cells",
+            "!trail.proof.verifies(&hashes, &root)", ("false",))
+        self.check_rejected_replacements(shell, "projection opens the signed original receipt and chooses one held custodian",
+            "original.0 != signed.0.owner", ("false",))
+        self.check_rejected_replacements(shell, "the certified window refuses a placement without a durable receiver copy",
+            "require_carried_window(placement, retained_home, &cells, at, through)?;", ("",))
+
     def test_keyed_merge_carriage_mutants(self):
         shell = "keyed-merge-carriage"
         self.check_rejected_replacements(shell,

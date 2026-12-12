@@ -194,7 +194,8 @@ impl RowAddresses {
             && rtdb_format::event::is_writer_change_key(&row.writer_receipt))
     }
 
-    pub(crate) fn keyed_row(&self, receipt: [u8; 32]) -> Option<&KeyedRowAddress> { self.keyed_rows.get(&receipt) }
+    /// The point route signed at this exact writer receipt.
+    pub fn keyed_row(&self, receipt: [u8; 32]) -> Option<&KeyedRowAddress> { self.keyed_rows.get(&receipt) }
 
     /// These addresses, keeping the rows `keep` holds; `None` where it keeps none.
     pub fn retaining(&self, mut keep: impl FnMut(&RowAddress) -> bool) -> Option<Self> {

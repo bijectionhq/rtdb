@@ -1252,6 +1252,11 @@ entity DPrimeCopyAppend {
 -- A placed exact row erasure carries both signed positions in the share for the erased row's cell at the decision version.
 -- Each position preserves the cell, original owner, and marker admission of its table.
 -- Ordinary Changes still scans the physical writer receipts and obtains erase events from its ledger projection.
+-- R74 certifies the retained cut of the live R62 hold at or before the oldest constituent cursor.
+-- It leases the participating owners at that cut before authenticating the R79 proof and holds retention through projection.
+-- The same Mark authenticates the placement run through the page frontier and every placement opening used to resolve original receipts.
+-- A route compares the signed cell and owner at the receipt's version and projects it at that owner or the proved carrier after handoff.
+-- A declared key's hash bounds the posting scan independently of physical cell placement.
 -- Deadline owner routing and automatic expiry locate a sliced row by its declared cell.
 -- Pending due windows, including suspended writes' armed deadlines, use the same cell's member coordinate (M13, R78).
 -- A coordinate window is left-inclusive and right-exclusive, with the exclusive end at most 2^32.
