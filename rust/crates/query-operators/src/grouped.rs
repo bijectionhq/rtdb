@@ -12,6 +12,7 @@ use rtdb_columnar::{BatchWork, Column, ColumnBatch};
 use rtdb_value::{
     error::{Anomaly, Result},
     logical::{LogicalType, ScalarType},
+    numeric_list::{NumericCell, NumericSpan},
     value::Value,
 };
 
@@ -106,6 +107,13 @@ impl<'a> Rows<'a> {
 
     pub fn len(&self) -> usize { self.batch.len }
 
+    fn numeric_cell(&self, row: usize, position: Option<usize>) -> Option<NumericCell> {
+        let Some((array, field, _, row)) = self.batch.columns[position?].arrow_cell(row)? else {
+            return Some(NumericCell::Null);
+        };
+        NumericSpan::selected(field, array, row..row + 1)?.get(0)
+    }
+
     pub fn value(&self, row: usize, position: Option<usize>) -> Result<AggregateCell<'a>> {
         let Some(position) = position else { return Ok(AggregateCell::Borrowed(&Value::Null)); };
         let column = &self.batch.columns[position];
@@ -170,6 +178,9 @@ impl<'a> Rows<'a> {
             && let Some(is_null) = self.batch.columns[position].null_at(row)
         {
             return Ok(is_null);
+        }
+        if let Some(cell) = self.numeric_cell(row, position) {
+            return Ok(matches!(cell, NumericCell::Null));
         }
         Ok(matches!(self.value(row, position)?.as_ref(), Value::Null | Value::Undefined))
     }
@@ -306,6 +317,19 @@ impl ScalarGroups {
             work.check_cancelled_at(index)?;
             if !selected(index) { continue; }
             let state = &mut self.values[group];
+            match page.numeric_cell(index, argument) {
+                Some(NumericCell::Decimal(coefficient, parameters)) => {
+                    if let Some(result) = summer.add_decimal_float(state, coefficient, parameters.scale) {
+                        result?;
+                        continue;
+                    }
+                }
+                Some(cell) => {
+                    summer.add(state, &cell.into_value(), index, &self.state)?;
+                    continue;
+                }
+                None => (),
+            }
             let value = page.value(index, argument)?;
             summer.add(state, value.as_ref(), index, &self.state)?;
         }
@@ -346,14 +370,16 @@ pub fn square_column(
     let mut squares = Vec::with_capacity(page.len());
     for row in 0..page.len() {
         work.check_cancelled()?;
-        let cell = page.value(row, argument)?;
-        let value = cell.as_ref();
-        squares.push(if matches!(value, Value::Null | Value::Undefined) {
-            None
+        let value = if let Some(cell) = page.numeric_cell(row, argument) {
+            cell.signed().as_f64()
         } else {
-            let value = vector_double(value)?;
-            Some(value * value)
-        });
+            let cell = page.value(row, argument)?;
+            match cell.as_ref() {
+                Value::Null | Value::Undefined => None,
+                value => Some(vector_double(value)?),
+            }
+        };
+        squares.push(value.map(|value| value * value));
     }
     Ok(squares)
 }

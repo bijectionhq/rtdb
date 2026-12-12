@@ -48,17 +48,21 @@ pub enum NumericCell {
 
 impl NumericCell {
     pub fn read_decimal_f32(cell: ArrowCell<'_>) -> Result<Self> {
-        use std::io::Write;
-
         let (parameters, mut coefficient) = cell.decimal_coefficient()?.ok_or_else(sum_state)?;
         let start = coefficient.len() - usize::from(parameters.bit_width / 8);
         let sign = if coefficient[start] & 0x80 == 0 { 0 } else { 0xff };
         coefficient[..start].fill(sign);
+        Self::decimal_f32(coefficient, parameters.scale)
+    }
+
+    fn decimal_f32(coefficient: [u8; 32], scale: i32) -> Result<Self> {
+        use std::io::Write;
+
         // The spelling fits 77 coefficient digits, punctuation, and a signed scale exponent.
         const TEXT_CAPACITY: usize = 96;
         let mut text = [0; TEXT_CAPACITY];
         let mut tail = text.as_mut_slice();
-        write!(tail, "{}", rtdb_value::decimal_arrow::decimal_coefficient_display(coefficient, parameters.scale))
+        write!(tail, "{}", rtdb_value::decimal_arrow::decimal_coefficient_display(coefficient, scale))
             .map_err(|_| sum_state())?;
         let len = TEXT_CAPACITY - tail.len();
         let decimal = std::str::from_utf8(&text[..len]).map_err(|_| sum_state())?;
@@ -487,6 +491,14 @@ impl<'a> SumFactory<'a> {
     pub fn new(input: &'a LogicalType,output: &'a LogicalType) -> Result<Self> {
         validate_sum_factory(input,without_nullability(output))?;
         Ok(Self { input,output: without_nullability(output) })
+    }
+    pub(crate) fn add_decimal_float(&self, state: &mut ScalarAccumulator, coefficient: [u8; 32], scale: i32) -> Option<Result<()>> {
+        let value = match self.output {
+            LogicalType::Scalar(ScalarType::F32) => NumericCell::decimal_f32(coefficient, scale),
+            LogicalType::Scalar(ScalarType::F64) => Ok(NumericCell::Float64(decimal_bytes_to_f64(&coefficient, scale))),
+            _ => return None,
+        };
+        Some(value.and_then(|value| state.add_numeric(value, self.output)))
     }
     pub fn add(&self, state: &mut ScalarAccumulator, value: &Value, index: usize, memory: &Arc<rtdb_budget::memory::MemoryBudget>) -> Result<()> {
         use ScalarType as S;
