@@ -66,7 +66,13 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 - seam-s1f F0 log frame call-down primitives.
   Run `cargo test --locked -p rtdb-history restored_record_opening_binds_header_digest_hides_record_salt_and_rejects_extra_bytes`, `cargo test --locked -p rtdb-writer record_protection::tests`, `cargo test --locked -p rtdb-tx replay::`, and `cargo test --locked -p rtdb-unit-store seal_archive::tests`.
+  Also run `cargo check --workspace --all-targets`, `cargo test --locked -p rtdb-tx --lib log_entry`, and `cargo test --locked -p rtdb-writer fork_birth`.
   The Cargo-backed vocabulary lint and shell mutation selftest remain unrun.
+
+- seam-f1 owner-page time judgement split (unrun).
+  Run `cargo test --locked -p rtdb-history --lib certificate::tests`, `cargo test --locked -p rtdb-adapter-api --lib evidence::certificate`, and `cargo test --locked -p rtdb-host --features shard --test sealed_changes`.
+  Run `python3 -B verification/rtdb/shell_gate.py --selftest` for the owner-page time mutants and `dev/lint-vocabulary.sh` with Cargo metadata available.
+  The single-log and placed judgements keep the existing signed openings and time rules.
 
 - y2-rtdb touch- and clock-selected witness judgment. Built: no. From the repository root, run `cargo test --locked -p rtdb-adapter-server --lib witnesses`, `cargo test --locked -p rtdb-tx --lib a_vector_witness_detects_new_router_activation_taint_or_retirement_at_its_places`, the sealed live witness tests and the change-feed and suspension mutation controls.
 
