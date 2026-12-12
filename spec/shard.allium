@@ -2216,3 +2216,8 @@ entity CheckedCutoverFloor {
 -- R87 X.28 Z1 and Z7 settle a fork's fixed prefix before taking back the writers.
 -- A fork waits for the terminal of every live Held whose reserved Held version precedes the cut.
 -- A holder that does not settle within the detection interval makes the fork retryable as owner-unreachable.
+
+-- R87 X.28 Z2 splits local owner quiescence from transfer of its writer.
+-- Quiescence stops client intake and lets the batch in flight finish.
+-- In the same phase a separate lane arm handles Xact obligations.
+-- Home waits for every lane's intake boundary before taking back any writer.

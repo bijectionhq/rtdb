@@ -272,6 +272,55 @@ async fn a_cross_shard_transaction_commits_across_separate_logs() {
     }
 }
 
+#[tokio::test]
+async fn a_quiesced_owner_still_delivers_the_preexisting_xact_obligations() {
+    use crate::{multi::lane::{Job, Lane, Routes}, owner::reply::Reply};
+
+    let (database, databases, ports) = staged(3).await;
+    let coordinator = ShardId(1);
+    let holder = ShardId(2);
+    let port = &ports[&coordinator];
+    let granted = port.grant_xact(XactAsk {
+        shard: coordinator, epoch: 1, home_epoch: HOME_EPOCH, globals_through: Version(0), applied_through: Version(0),
+        vector_seen: 0, span: None, joined: Vec::new(), scoped: None,
+        ask: Ask { floor: Timestamp(1_000), time: TimeReq::Observed(1_000), window: rtdb_tx::time_window::TimeWindow::OPEN, global: false },
+        transaction: TRANSACTION, participants: BTreeSet::from([coordinator, holder]),
+    }).await.unwrap();
+    let grant = granted.grants[0];
+    assert!(database.home.owes(holder));
+
+    let holder_port = Arc::clone(&ports[&holder]) as Arc<dyn ShardPort>;
+    let writer = database.writer_on(holder, 1, Arc::clone(&holder_port)).await;
+    let routes = Arc::new(Routes::new(Arc::clone(&database.home)));
+    let gate = Arc::new(UnpublishedGate::new(holder_port, 1 << 20));
+    let mut lane = Lane::spawn(writer, routes.open(holder), Arc::clone(&routes), gate, Arc::new(tokio::sync::Notify::new()));
+    lane.quiesce().await;
+    let (reply, mut pending) = tokio::sync::oneshot::channel();
+    routes.dispatch(Job { request: crate::ShardRequest::Plain(delete(b"still-queued", TWO)).into(), hops: 0, reply: Reply::Receipt(reply) });
+
+    let patience = std::time::Duration::from_secs(2);
+    tokio::time::timeout(patience, port.xact_ready(grant.version)).await.unwrap().unwrap();
+    let refused = Record::Shard(ShardRecord::Xact {
+        v: grant.version.0, transaction: TRANSACTION, coordinator, outcome: XactOutcome::Refuse,
+        writes: [coordinator, holder].into_iter().map(|shard| Share { shard, payload: vec![], sections: vec![] }).collect(),
+        scoped: None,
+    });
+    port.submit(FrameBatch {
+        terms: Default::default(), shard: coordinator, epoch: 1, home_epoch: HOME_EPOCH, released: Vec::new(),
+        frames: vec![ShardFrame::record(grant.terminal.unwrap(), refused)],
+    }).await.unwrap().unwrap();
+    tokio::time::timeout(patience, async {
+        while !own_records(&databases, holder.0).iter().any(|(_, record)| matches!(
+            record, Record::Shard(ShardRecord::Copy { v, kind: CopyKind::Refuse }) if *v == grant.version.0,
+        )) {
+            tokio::task::yield_now().await;
+        }
+    }).await.unwrap();
+    assert_eq!(pending.try_recv().unwrap_err(), tokio::sync::oneshot::error::TryRecvError::Empty);
+    let (_, mut queue) = lane.rest().await.unwrap();
+    assert!(queue.try_recv().is_ok());
+}
+
 /// Stage 2 failover (SHARD-v1 §9; X6, X7): the shard's database is taken over, which fences the dead writer's seat, and
 /// home's fence bumps the shard's epoch and installs the end of the transaction it coordinated, read from its own log:
 /// no `Xact` there, so it is voided on every participant, each in the log its stream lives in.

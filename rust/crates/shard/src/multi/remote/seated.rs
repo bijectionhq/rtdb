@@ -211,6 +211,9 @@ async fn drive(
     flushing: Option<Flushing>, scope: Option<ScopeJobs>,
 ) {
     let mut seen = home.pushed().await.unwrap_or(0);
+    let mut obligation_due = true;
+    let mut obligation_retry = tokio::time::interval(HOME_RETRY);
+    obligation_retry.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let mut scope_timer = tokio::time::interval(SCOPE_RETRY);
     scope_timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     // The flush home owes the seat (SHARD-v2 R60 S3) is pulled likewise, where the seat flushes its own root.
@@ -251,6 +254,15 @@ async fn drive(
         tokio::select! {
             biased;
             () = stop.cancelled() => break,
+            _ = obligation_retry.tick(), if obligation_due => {
+                obligation_due = match writer.catch_up().await {
+                    Ok(()) => false,
+                    Err(error) => {
+                        tracing::debug!(code = %error.code, shard = writer.shard().0, "A seated owner will retry its Xact obligations");
+                        true
+                    }
+                };
+            }
             closed = futures::future::poll_fn(|cx| {
                 parked.iter_mut().position(|(_, reply, _)| reply.poll_closed(cx).is_ready())
                     .map_or(std::task::Poll::Pending, std::task::Poll::Ready)
@@ -309,6 +321,30 @@ async fn drive(
                     }
                 }
             }
+            pushed = home.pushed_after(seen) => match pushed {
+                Ok(next) => {
+                    seen = next;
+                    staging_due = true;
+                    flush_due = flushing.is_some();
+                    adoption_due = flushing.is_some();
+                    floors_due = true;
+                    if let Err(error) = writer.catch_up().await {
+                        obligation_due = true;
+                        tracing::warn!(code = %error.code, shard = writer.shard().0, "A seated shard writer did not fold what home forwarded");
+                    } else {
+                        obligation_due = false;
+                    }
+                    // SHARD-v2 R60 §3: a `Restored` home shipped leaves this owner's escrow fold due; a failure leaves it due.
+                    if let Err(error) = writer.fold_after_restore().await {
+                        tracing::warn!(code = %error.code, shard = writer.shard().0, "A seated shard writer did not fold its headroom after a restore");
+                    }
+                    calibrate(&mut writer).await;
+                }
+                Err(error) => {
+                    tracing::debug!(code = %error.code, shard = writer.shard().0, "Home did not answer a seated shard writer; it asks again");
+                    tokio::time::sleep(HOME_RETRY).await;
+                }
+            },
             command = queue.recv() => match command {
                 Some(Command::Transact { work, answered }) => {
                     let (requests, replies): (Vec<_>, Vec<_>) = work.into_iter().map(|(request, reply)| (ShardRequest::Plain(request), reply)).unzip();
@@ -334,27 +370,6 @@ async fn drive(
                     }
                 }
                 None => break,
-            },
-            pushed = home.pushed_after(seen) => match pushed {
-                Ok(next) => {
-                    seen = next;
-                    staging_due = true;
-                    flush_due = flushing.is_some();
-                    adoption_due = flushing.is_some();
-                    floors_due = true;
-                    if let Err(error) = writer.catch_up().await {
-                        tracing::warn!(code = %error.code, shard = writer.shard().0, "A seated shard writer did not fold what home forwarded");
-                    }
-                    // SHARD-v2 R60 §3: a `Restored` home shipped leaves this owner's escrow fold due; a failure leaves it due.
-                    if let Err(error) = writer.fold_after_restore().await {
-                        tracing::warn!(code = %error.code, shard = writer.shard().0, "A seated shard writer did not fold its headroom after a restore");
-                    }
-                    calibrate(&mut writer).await;
-                }
-                Err(error) => {
-                    tracing::debug!(code = %error.code, shard = writer.shard().0, "Home did not answer a seated shard writer; it asks again");
-                    tokio::time::sleep(HOME_RETRY).await;
-                }
             },
         }
     }

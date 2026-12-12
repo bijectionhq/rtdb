@@ -1,0 +1,13 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/owner/writer/cross.rs"
+      ],
+      "note": "R87 X.28 Z2 and X8",
+      "require": {
+        "The coordinator bounds the existing Xact wait at X8": "tokio::time::timeout\\(SLOT_WINDOW_MAX, async \\{[\\s\\S]*?\\.await"
+      }
+    }
+  ]
+}

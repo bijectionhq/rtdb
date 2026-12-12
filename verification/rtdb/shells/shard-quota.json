@@ -106,7 +106,7 @@
         "rust/crates/shard/src/multi/fork.rs"
       ],
       "require": {
-        "a writer here runs its restore fold right after the restore (SHARD-v2 R60 \u00a73, R59)": "for\\s+writer\\s+in\\s+writers\\.iter_mut\\(\\)\\s+\\{\\s+writer\\.fold_after_restore\\(\\)\\.await\\?;\\s+\\}"
+        "a writer here runs its restore fold right after the restore (SHARD-v2 R60 §3, R59)": "for\\s+writer\\s+in\\s+writers\\.iter_mut\\(\\)\\s+\\{\\s+writer\\.fold_after_restore\\(\\)\\.await\\?;\\s+\\}"
       }
     },
     {
@@ -114,7 +114,7 @@
         "rust/crates/shard/src/multi/remote/seated.rs"
       ],
       "require": {
-        "a seat on another node runs its restore fold once home's shipped Restored is applied, after a push and after a batch (SHARD-v2 R60 \u00a73, S2)": "let outcomes = writer\\.run_queued\\(&requests\\)\\.await;[\\s\\S]*?after_writer_batch\\(&mut writer, flushing\\.as_ref\\(\\)\\)\\.await;[\\s\\S]*?writer\\.catch_up\\(\\)\\.await \\{[^}]*\\}\\s+(?://[^\\n]*\\n\\s+)*if let Err\\(error\\) = writer\\.fold_after_restore\\(\\)\\.await[\\s\\S]*?async fn after_writer_batch\\(writer: &mut ShardWriter, flushing: Option<&Flushing>\\) \\{\\s*if let Err\\(error\\) = writer\\.fold_after_restore\\(\\)\\.await"
+        "a seat on another node runs its restore fold once home's shipped Restored is applied, after a push and after a batch (SHARD-v2 R60 §3, S2)": "pushed = home\\.pushed_after\\(seen\\)[\\s\\S]*?writer\\.catch_up\\(\\)\\.await \\{[\\s\\S]*?if let Err\\(error\\) = writer\\.fold_after_restore\\(\\)\\.await[\\s\\S]*?let outcomes = writer\\.run_queued\\(&requests\\)\\.await;[\\s\\S]*?after_writer_batch\\(&mut writer, flushing\\.as_ref\\(\\)\\)\\.await;[\\s\\S]*?async fn after_writer_batch\\(writer: &mut ShardWriter, flushing: Option<&Flushing>\\) \\{\\s*if let Err\\(error\\) = writer\\.fold_after_restore\\(\\)\\.await"
       }
     }
   ]

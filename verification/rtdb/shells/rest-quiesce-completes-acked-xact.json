@@ -1,0 +1,30 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/lane.rs"
+      ],
+      "note": "R87 X.28 Z2",
+      "require": {
+        "Halt closes client intake while obligation delivery remains enabled": "if accepting => \\{\\s*if let Some\\(ready\\) = stop\\.ready\\.take\\(\\) \\{\\s*let _ = ready\\.send\\(\\(\\)\\);\\s*\\}\\s*continue;\\s*\\}\\s*\\(\\) = tokio::time::sleep_until\\(retry_obligation\\), if owes_xact => \\{[\\s\\S]*?writer\\.catch_up\\(\\)\\.await[\\s\\S]*?job = queue\\.recv\\(\\), if accepting =>",
+        "Taking back an individual writer still waits for the intake boundary": "pub\\(crate\\) async fn rest\\(mut self\\)[^\\n]*\\{\\s*self\\.quiesce\\(\\)\\.await;\\s*self\\.take\\.cancel\\(\\);\\s*self\\.task\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/sharded.rs"
+      ],
+      "require": {
+        "All lanes acknowledge closed intake before any writer is taken back": "for lane in self\\.lanes\\.values\\(\\) \\{\\s*lane\\.halt\\(\\);\\s*\\}\\s*for lane in self\\.lanes\\.values_mut\\(\\) \\{\\s*lane\\.quiesce\\(\\)\\.await;\\s*\\}[\\s\\S]*?match lane\\.rest\\(\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/remote/seated.rs"
+      ],
+      "require": {
+        "An idle seated owner retries an interrupted obligation without waiting for a client": "let mut obligation_due = true;\\s*let mut obligation_retry = tokio::time::interval\\(HOME_RETRY\\);[\\s\\S]*?obligation_retry\\.tick\\(\\), if obligation_due => \\{\\s*obligation_due = match writer\\.catch_up\\(\\)\\.await \\{[\\s\\S]*?pushed = home\\.pushed_after\\(seen\\)[\\s\\S]*?obligation_due = true;[\\s\\S]*?command = queue\\.recv\\("
+      }
+    }
+  ]
+}

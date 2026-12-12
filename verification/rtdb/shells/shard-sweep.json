@@ -76,7 +76,7 @@
         "rust/crates/shard/src/multi/lane.rs"
       ],
       "require": {
-        "each owner's lane runs its own sweep when its own next expiry is due (SHARD-v2 R11, R69)": "if\\s*expiry\\.is_some\\(\\)\\s*=>\\s*\\{\\s*match\\s*writer\\.sweep_row_expiry_page\\(\\)\\.await"
+        "each owner's lane runs its own sweep when its own next expiry is due (SHARD-v2 R11, R69)": "if\\s*accepting && expiry\\.is_some\\(\\)\\s*=>\\s*\\{\\s*match\\s*writer\\.sweep_row_expiry_page\\(\\)\\.await"
       }
     },
     {

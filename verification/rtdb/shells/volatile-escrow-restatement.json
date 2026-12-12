@@ -14,7 +14,7 @@
         "rust/crates/shard/src/multi/lane.rs"
       ],
       "require": {
-        "an idle colocated lane retries a reachable restatement": "let quota_parent = writer\\.quota_parent_owner\\(\\);[\\s\\S]*?_ = quota_restatements\\.tick\\(\\), if quota_parent\\.is_some\\(\\) => \\{\\s*if let Some\\(parent\\) = quota_parent \\{\\s*match writer\\.restate_requested_quota\\(parent\\)\\.await"
+        "an idle colocated lane retries a reachable restatement": "let quota_parent = writer\\.quota_parent_owner\\(\\);[\\s\\S]*?_ = quota_restatements\\.tick\\(\\), if accepting && quota_parent\\.is_some\\(\\) => \\{\\s*if let Some\\(parent\\) = quota_parent \\{\\s*match writer\\.restate_requested_quota\\(parent\\)\\.await"
       }
     },
     {

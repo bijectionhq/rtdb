@@ -17,7 +17,7 @@ use std::{collections::{BTreeMap, VecDeque}, sync::{Arc, Mutex, OnceLock, Weak}}
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_tx::transact::Receipt;
 use rtdb_value::error::{Anomaly, Result};
-use tokio::sync::{Notify, mpsc};
+use tokio::sync::{Notify, mpsc, oneshot};
 use tokio_util::{sync::CancellationToken, task::AbortOnDropHandle};
 
 use crate::owner::{
@@ -202,7 +202,9 @@ impl Routes {
 pub(crate) struct Lane {
     /// The writer's read side, taken when the task started: fresh reads on its places while it runs.
     reader: ShardReader,
-    stop: CancellationToken,
+    intake: CancellationToken,
+    take: CancellationToken,
+    quiesced: Option<oneshot::Receiver<()>>,
     task: AbortOnDropHandle<(ShardWriter, Queue)>,
 }
 
@@ -214,33 +216,53 @@ impl Lane {
         // Every running writer reads the others at the version below a decision's, and is read by them (SHARD-v1 §6).
         routes.register(reader.clone());
         writer.read_peers(Arc::clone(&routes) as Arc<dyn PeerReads>);
-        let stop = CancellationToken::new();
-        let task = AbortOnDropHandle::new(tokio::spawn(drive(writer, queue, routes, trim, due, stop.clone())));
-        Self { reader, stop, task }
+        let intake = CancellationToken::new();
+        let take = CancellationToken::new();
+        let (ready, quiesced) = oneshot::channel();
+        let stop = Quiesce { intake: intake.clone(), take: take.clone(), ready: Some(ready) };
+        let task = AbortOnDropHandle::new(tokio::spawn(drive(writer, queue, routes, trim, due, stop)));
+        Self { reader, intake, take, quiesced: Some(quiesced), task }
     }
 
     /// The running writer's read side (SHARD-v1 §4).
     pub(crate) fn reader(&self) -> ShardReader { self.reader.clone() }
 
-    /// Asks the task to stop once its batch in flight is answered; [`Lane::rest`] waits for it.
-    pub(crate) fn halt(&self) { self.stop.cancel(); }
+    /// Stops client intake after the batch in flight, leaving obligations enabled.
+    pub(crate) fn halt(&self) { self.intake.cancel(); }
+
+    pub(crate) async fn quiesce(&mut self) {
+        self.halt();
+        if let Some(quiesced) = self.quiesced.as_mut() {
+            let _ = quiesced.await;
+            self.quiesced = None;
+        }
+    }
 
     /// Stops the task once its batch in flight is answered, and hands back the writer and its queue, which keeps the
     /// requests not yet taken.
-    pub(crate) async fn rest(self) -> Result<(ShardWriter, Queue)> {
-        self.stop.cancel();
+    pub(crate) async fn rest(mut self) -> Result<(ShardWriter, Queue)> {
+        self.quiesce().await;
+        self.take.cancel();
         self.task.await.map_err(|error| Anomaly::from_code(crate::errors::SHARD_WRITER_TASK, format!("A shard writer's task ended early: {error}")))
     }
 }
 
+/// Queue intake and custody of the writer have independent stop conditions.
+struct Quiesce {
+    intake: CancellationToken,
+    take: CancellationToken,
+    ready: Option<oneshot::Sender<()>>,
+}
+
 /// A lane's task: one batch at a time, each of every request queued when it starts, up to the pipeline's speculative
-/// suffix. A stop is taken only between two batches, so every request a batch took is answered.
+/// suffix. After intake stops, the writer remains available for obligations until its owner takes it back.
 async fn drive(
-    mut writer: ShardWriter, mut queue: Queue, routes: Arc<Routes>, trim: Arc<UnpublishedGate>, due: Arc<Notify>, stop: CancellationToken,
+    mut writer: ShardWriter, mut queue: Queue, routes: Arc<Routes>, trim: Arc<UnpublishedGate>, due: Arc<Notify>, mut stop: Quiesce,
 ) -> (ShardWriter, Queue) {
     // Home appends a cross-shard copy on a participant's behalf (SHARD-v2 §4 X4); an idle writer folds
     // them at once, so its fresh reads and the coordinators reading it see its stream's head.
     let mut pushed = routes.home().pushed();
+    let mut retry_obligation = tokio::time::Instant::now();
     let mut parked: VecDeque<(Work, usize, Reply, ParkedWrite)> = VecDeque::new();
     let erase_wake = tokio::time::sleep(RENEW_EVERY);
     tokio::pin!(erase_wake);
@@ -250,9 +272,50 @@ async fn drive(
         // This owner's next automatic expiry, armed from its own index's minimum (SHARD-v2 R11, R69): a timer, never a decision input.
         let expiry = writer.row_expiry_delay();
         let has_parked = !parked.is_empty();
+        let accepting = stop.ready.is_some();
+        let owes_xact = routes.home().owes(writer.shard());
         let first = tokio::select! {
             biased;
-            () = stop.cancelled() => break,
+            () = stop.take.cancelled() => break,
+            () = stop.intake.cancelled(), if accepting => {
+                if let Some(ready) = stop.ready.take() {
+                    let _ = ready.send(());
+                }
+                continue;
+            }
+            () = tokio::time::sleep_until(retry_obligation), if owes_xact => {
+                retry_obligation = tokio::time::Instant::now() + RENEW_EVERY;
+                if let Err(error) = writer.catch_up().await {
+                    tracing::debug!(code = %error.code, shard = writer.shard().0, "An owner will retry its Xact obligations");
+                }
+                continue;
+            }
+            changed = pushed.changed() => {
+                if changed.is_err() {
+                    break;
+                }
+                let shard = writer.shard();
+                let owed = routes.home().owes_globals(shard);
+                if (owed || routes.home().stream_head(shard).is_some_and(|head| head > writer.stream_through()))
+                    && let Err(error) = writer.catch_up().await
+                {
+                    tracing::warn!(code = %error.code, shard = shard.0, "A shard writer did not fold the frames home appended on its behalf");
+                }
+                continue;
+            }
+            () = async { tokio::time::sleep(expiry.expect("an armed expiry")).await }, if accepting && expiry.is_some() => {
+                match writer.sweep_row_expiry_page().await {
+                    Ok(_) => {}
+                    Err(error) => {
+                        tracing::warn!(code = %error.code, shard = writer.shard().0, "The shard's row expiry sweep will retry");
+                        writer.defer_row_expiry();
+                    }
+                }
+                if trim.must_flush() {
+                    due.notify_one();
+                }
+                continue;
+            }
             closed = futures::future::poll_fn(|cx| {
                 parked.iter_mut().position(|(_, _, reply, _)| reply.poll_closed(cx).is_ready())
                     .map_or(std::task::Poll::Pending, std::task::Poll::Ready)
@@ -261,7 +324,7 @@ async fn drive(
                 writer.abandon_scoped(pending).await;
                 continue;
             }
-            () = &mut erase_wake, if has_parked => {
+            () = &mut erase_wake, if accepting && has_parked => {
                 erase_wake.set(tokio::time::sleep(RENEW_EVERY));
                 for _ in 0..parked.len() {
                     let (request, hops, reply, pending) = parked.pop_front().expect("a queued erase");
@@ -290,7 +353,7 @@ async fn drive(
                 }
                 continue;
             }
-            _ = quota_restatements.tick(), if quota_parent.is_some() => {
+            _ = quota_restatements.tick(), if accepting && quota_parent.is_some() => {
                 if let Some(parent) = quota_parent {
                     match writer.restate_requested_quota(parent).await {
                         Ok(true) if trim.must_flush() => due.notify_one(),
@@ -300,39 +363,10 @@ async fn drive(
                 }
                 continue;
             }
-            job = queue.recv() => match job {
+            job = queue.recv(), if accepting => match job {
                 Some(job) => job,
                 None => break,
             },
-            changed = pushed.changed() => {
-                if changed.is_err() {
-                    break;
-                }
-                let shard = writer.shard();
-                // Stage 2: home owes a shard writing its own log the frames it appends there, which its port appends
-                // as the writer catches up (`OwnLogPort::forwarded`).
-                // SHARD-v2 A13: and a global record home holds that this shard has not acknowledged (a history floor raise).
-                let owed = routes.home().owes(shard) || routes.home().owes_globals(shard);
-                if (owed || routes.home().stream_head(shard).is_some_and(|head| head > writer.stream_through()))
-                    && let Err(error) = writer.catch_up().await
-                {
-                    tracing::warn!(code = %error.code, shard = shard.0, "A shard writer did not fold the frames home appended on its behalf");
-                }
-                continue;
-            }
-            () = async { tokio::time::sleep(expiry.expect("an armed expiry")).await }, if expiry.is_some() => {
-                match writer.sweep_row_expiry_page().await {
-                    Ok(_) => {}
-                    Err(error) => {
-                        tracing::warn!(code = %error.code, shard = writer.shard().0, "The shard's row expiry sweep will retry");
-                        writer.defer_row_expiry();
-                    }
-                }
-                if trim.must_flush() {
-                    due.notify_one();
-                }
-                continue;
-            }
         };
         let mut jobs = vec![first];
         while jobs.len() < BATCH {

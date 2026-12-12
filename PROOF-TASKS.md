@@ -5313,3 +5313,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: R87 X.28 Z1 and Z7, R60 S1/P1 §4, `ForkRestNeverAwaitsSettlement`, `ForkAtHeldDoesNotWait`, `fork-settles-holders-before-rest`.
 - mutation-controls: RestWithoutSettlement, DecisionAsBoundary, wait on equality, wait on an undone hold, remove the timeout.
 - shell classifications: MOVED — `r60-fork-paths` and `birth-root-coordinates` bind the fixed live cut, flushed root time and root-of-roots publication through the split phases. LOST — none.
+
+### R87 Z2 service obligations during local quiescence
+
+- status: todo
+- files: `rust/crates/shard/src/multi/{lane.rs,remote/seated.rs,sharded.rs}`, `verification/tla/XactRest.tla`.
+- obligation: An owner can acknowledge the intake boundary with unopened client work queued and still answer the coordinator's obligation until the writer is taken. Active coordinator batches are governed by ordinary X8. Compose with grant deferral for new takes and holder-writer parking.
+- maps-to: R87 X.28 Z2, X8, `rest-quiesce-completes-acked-xact`, `rest-quiesce-bounded`, `RestTerminates`, `NoRefusalWithLiveParties`.
+- mutation-controls: StopObligations, RefuseAtHalt, take the first writer before the other lanes reach their intake boundaries, or require a client wake at a seated owner.
+- shell classifications: MOVED — `shard-lanes`, `scoped-erase`, `shard-sweep`, `volatile-escrow-restatement`, `shard-calibration`, and `shard-quota` rebind to the intake guard and reordered push and command arms. LOST — none.

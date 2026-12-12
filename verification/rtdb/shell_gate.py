@@ -1582,9 +1582,9 @@ class ShellTests(unittest.TestCase):
             ('the first freeze this owner holds passes the bound at its freeze instant plus X8, counting only open anchors it owns (SHARD-v2 §5.1 K4, R56)',
              '.filter(|(unit, anchor)| anchor.closed.is_none() && placement.owner(unit.cell()).shard == shard)\n        .filter_map(|(_, anchor)| anchor.erasing.map(|erasing| Timestamp(erasing.since_micros.saturating_add(bound))))\n        .min()',
              ('.filter(|(unit, anchor)| placement.owner(unit.cell()).shard == shard)\n        .filter_map(|(_, anchor)| anchor.erasing.map(|erasing| Timestamp(erasing.since_micros.saturating_add(bound))))\n        .min()', '.filter(|(unit, anchor)| anchor.closed.is_none())\n        .filter_map(|(_, anchor)| anchor.erasing.map(|erasing| Timestamp(erasing.since_micros.saturating_add(bound))))\n        .min()', '.filter(|(unit, anchor)| anchor.closed.is_none() && placement.owner(unit.cell()).shard == shard)\n        .filter_map(|(_, anchor)| anchor.erasing.map(|erasing| Timestamp(erasing.since_micros)))\n        .min()', '.filter(|(unit, anchor)| anchor.closed.is_none() && placement.owner(unit.cell()).shard == shard)\n        .filter_map(|(_, anchor)| anchor.erasing.map(|erasing| Timestamp(erasing.since_micros.saturating_add(bound))))\n        .max()')),
-            ("a lane keeps no clock for the scoped-erase jobs: its driver selects on its stop, its queue, home's push and its expiry, in that order and no other (SHARD-v2 §5.1 R56)",
-             '                continue;\n            }\n            () = async { tokio::time::sleep(expiry.expect("an armed expiry")).await }, if expiry.is_some() => {',
-             ('                continue;\n            }\n            () = async { tokio::time::sleep(std::time::Duration::from_secs(5)).await }, if writer.scope_jobs_due() => {\n                writer.run_scope_jobs().await;\n            }\n            () = async { tokio::time::sleep(expiry.expect("an armed expiry")).await }, if expiry.is_some() => {',)),
+            ("the lane has no standalone clock driving scoped erase jobs (SHARD-v2 §5.1 R56, R87 X.28 Z2)",
+             '                continue;\n            }\n            () = async { tokio::time::sleep(expiry.expect("an armed expiry")).await }, if accepting && expiry.is_some() => {',
+             ('                continue;\n            }\n            () = async { tokio::time::sleep(std::time::Duration::from_secs(5)).await }, if writer.scope_jobs_due() => {\n                writer.run_scope_jobs().await;\n            }\n            () = async { tokio::time::sleep(expiry.expect("an armed expiry")).await }, if accepting && expiry.is_some() => {',)),
             ('SJ2 a never-placed owner arms no compaction',
              "if !placement.registers_units() {\n            return Ok(());",
              ("if false {\n            return Ok(());",)),
@@ -12628,9 +12628,9 @@ class ShellTests(unittest.TestCase):
         law8 = 'a reply dropped unanswered is a fault, not a silent success'
         law9 = 'each turn of run resumes the lanes while a runtime runs'
         for law, original, replacement in (
-            (law0, '            () = stop.cancelled() => break,\n',
+            (law0, '            () = stop.take.cancelled() => break,\n',
              ''),
-            (law1, '        self.stop.cancel();\n        self.task.await',
+            (law1, '        self.take.cancel();\n        self.task.await',
              '        self.task.abort();\n        self.task.await'),
             (law2, '            None => Some(job),',
              '            None => None,'),
@@ -18491,7 +18491,7 @@ class ShellTests(unittest.TestCase):
              "self.return_quota().await?;\n        Ok(true)",
              ("Ok(true)",)),
             ("an idle colocated lane retries a reachable restatement",
-             "_ = quota_restatements.tick(), if quota_parent.is_some() => {",
+             "_ = quota_restatements.tick(), if accepting && quota_parent.is_some() => {",
              ("_ = quota_restatements.tick(), if false => {",)),
             ("an idle seated writer retries a reachable restatement",
              "_ = quota_restatements.tick(), if quota_parent.is_some() => {",
@@ -27861,6 +27861,26 @@ class ShellTests(unittest.TestCase):
         ))
         self.check_rejected_replacements(shell, "Park waits on the Mark's own settlement predicate within its bound",
                                          "match tokio::time::timeout(patience, wait).await {", ("match wait.await {",))
+
+    def test_r87_quiescing_owners_keep_responding_to_xacts(self):
+        for law, original, mutant in (
+            ("Halt closes client intake while obligation delivery remains enabled",
+             "if owes_xact => {", "if accepting && owes_xact => {"),
+            ("Halt closes client intake while obligation delivery remains enabled",
+             "job = queue.recv(), if accepting =>", "job = queue.recv() =>"),
+            ("Taking back an individual writer still waits for the intake boundary",
+             "self.quiesce().await;\n        self.take.cancel();", "self.take.cancel();"),
+            ("All lanes acknowledge closed intake before any writer is taken back",
+             "        for lane in self.lanes.values_mut() {\n            lane.quiesce().await;\n        }\n", ""),
+            ("An idle seated owner retries an interrupted obligation without waiting for a client",
+             "let mut obligation_due = true;",
+             "let mut obligation_due = false;"),
+        ):
+            self.check_rejected_replacements("rest-quiesce-completes-acked-xact", law, original, (mutant,))
+        self.check_rejected_replacements("rest-quiesce-bounded",
+            "The coordinator bounds the existing Xact wait at X8",
+            "tokio::time::timeout(SLOT_WINDOW_MAX, async {",
+            ("tokio::time::timeout(Duration::MAX, async {",))
 
     def test_r87_fork_waits_before_taking_back_its_writers(self):
         shell = "fork-settles-holders-before-rest"

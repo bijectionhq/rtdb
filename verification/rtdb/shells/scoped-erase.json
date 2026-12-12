@@ -301,7 +301,7 @@
         "rust/crates/shard/src/multi/lane.rs"
       ],
       "require": {
-        "a lane keeps no clock for the scoped-erase jobs: its driver selects on its stop, its queue, home's push and its expiry, in that order and no other (SHARD-v2 §5.1 R56)": "\\s*continue;\\s*\\}\\s*\\(\\)\\s*=\\s*async\\s*\\{\\s*tokio::time::sleep\\(expiry\\.expect\\(\"an\\s*armed\\s*expiry\"\\)\\)\\.await\\s*\\},\\s*if\\s*expiry\\.is_some\\(\\)\\s*=>\\s*\\{"
+        "the lane has no standalone clock driving scoped erase jobs (SHARD-v2 §5.1 R56, R87 X.28 Z2)": "\\s*continue;\\s*\\}\\s*\\(\\)\\s*=\\s*async\\s*\\{\\s*tokio::time::sleep\\(expiry\\.expect\\(\"an\\s*armed\\s*expiry\"\\)\\)\\.await\\s*\\},\\s*if\\s*accepting && expiry\\.is_some\\(\\)\\s*=>\\s*\\{"
       }
     },
     {

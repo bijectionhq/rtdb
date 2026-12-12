@@ -1075,6 +1075,9 @@ impl Sharded {
         for lane in self.lanes.values() {
             lane.halt();
         }
+        for lane in self.lanes.values_mut() {
+            lane.quiesce().await;
+        }
         let mut failed = None;
         for (shard, lane) in std::mem::take(&mut self.lanes) {
             match lane.rest().await {

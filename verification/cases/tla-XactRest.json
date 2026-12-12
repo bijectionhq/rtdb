@@ -1,0 +1,22 @@
+{
+  "defaults": {
+    "tool": "tlc",
+    "source": "verification/tla/XactRest.tla"
+  },
+  "cases": [
+    {
+      "name": "tlc-xact-rest",
+      "config": "verification/tla/XactRest.cfg"
+    },
+    {
+      "name": "tlc-xact-rest-stopped-obligations",
+      "config": "verification/tla/XactRestStopObligations.cfg",
+      "violation": "RestTerminates"
+    },
+    {
+      "name": "tlc-xact-rest-refuse-at-halt",
+      "config": "verification/tla/XactRestRefuseAtHalt.cfg",
+      "violation": "NoRefusalWithLiveParties"
+    }
+  ]
+}

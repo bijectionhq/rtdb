@@ -5,8 +5,8 @@
         "rust/crates/shard/src/multi/lane.rs"
       ],
       "require": {
-        "a lane checks its stop first, at the top of each iteration, between two batches": "let\\s*first\\s*=\\s*tokio::select!\\s*\\{\\s*biased;\\s*\\(\\)\\s*=\\s*stop\\.cancelled\\(\\)\\s*=>\\s*break,",
-        "a lane rests by asking its task to stop and awaiting it, which hands back the writer and the queue": "pub\\(crate\\)\\s*async\\s*fn\\s*rest\\(self\\)\\s*\\->\\s*Result<\\(ShardWriter,\\s*Queue\\)>\\s*\\{\\s*self\\.stop\\.cancel\\(\\);\\s*self\\.task\\.await",
+        "a lane checks its stop first, at the top of each iteration, between two batches": "let\\s*first\\s*=\\s*tokio::select!\\s*\\{\\s*biased;\\s*\\(\\)\\s*=\\s*stop\\.take\\.cancelled\\(\\)\\s*=>\\s*break,\\s*\\(\\) = stop\\.intake\\.cancelled\\(\\), if accepting =>",
+        "a lane rests by asking its task to stop and awaiting it, which hands back the writer and the queue": "pub\\(crate\\)\\s*async\\s*fn\\s*rest\\(mut self\\)\\s*->\\s*Result<\\(ShardWriter,\\s*Queue\\)>\\s*\\{\\s*self\\.quiesce\\(\\)\\.await;\\s*self\\.take\\.cancel\\(\\);\\s*self\\.task\\.await",
         "dispatch never waits: an unbounded send, a request no queue takes answered Moved": "Some\\(sender\\)\\s*=>\\s*sender\\.send\\(job\\)\\.err\\(\\)\\.map\\(\\|mpsc::error::SendError\\(job\\)\\|\\s*job\\),\\s*None\\s*=>\\s*Some\\(job\\),",
         "each shard's queue is unbounded": "let\\s*\\(sender,\\s*queue\\)\\s*=\\s*mpsc::unbounded_channel\\(\\);",
         "every request of a batch gets its writer's answer or is routed again": "for\\s*\\(\\(request,\\s*\\(hops,\\s*reply\\)\\),\\s*result\\)\\s*in\\s*requests\\.into_iter\\(\\)\\.zip\\(waiting\\)\\.zip\\(replies\\)\\s*\\{"
