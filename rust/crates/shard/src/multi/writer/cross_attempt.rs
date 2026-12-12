@@ -2,14 +2,19 @@
 
 use super::*;
 use super::super::{Admitted, Planned, replies_of};
-use crate::{AppendTerms, ShardFrame, XactAsk, late, multi::{erase_turn::{EraseCross, EraseWork}, xacts::XactEnd}};
+use crate::{AppendTerms, ShardFrame, XactAsk, late, multi::{erase_turn::EraseCross, xacts::XactEnd}};
 use rtdb_tx::time_window::WindowFit;
 
 impl ShardWriter {
     pub(in super::super) async fn transact_erase_cross(
         &mut self, work: CrossWork<'_, '_>, participants: BTreeSet<ShardId>, erase: EraseWork<'_>, joined: &mut Joined<'_, '_>,
     ) -> Result<EraseCross> {
-        self.hold_family().await?;
+        if let Some(id) = erase.hold {
+            self.family.require_hold_turn(id, erase.turn.ticket.home_epoch.0).await?;
+            self.read_committed_masks().await?;
+        } else {
+            self.hold_family().await?;
+        }
         if let Some(ready) = work.write() {
             self.hold_quota_for(joined.writes.iter().map(|ready| &*ready.transact).chain([&*ready.transact])).await?;
         }
@@ -44,7 +49,7 @@ impl ShardWriter {
         self.settle().await?;
         // The family mask this attempt's decisions read: the fold set the append checks against (SHARD-v2 §5.1 K9).
         let decided_under = Arc::clone(&self.erasures);
-        let mut admission = self.admit_work(work).await?;
+        let mut admission = self.admit_work(work, erase).await?;
         // SHARD-v2 R45: a constraint domain the writer does not clear is refused before any participant is held (X1) and
         // before any owner's partial or claim is read.
         if let Some(ready) = work.write() {

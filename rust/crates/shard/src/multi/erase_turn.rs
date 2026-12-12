@@ -90,6 +90,7 @@ pub(in crate) struct EraseWork<'a> {
     pub turn: EraseTurn,
     pub units: &'a [UnitAnchorKey],
     pub frozen: Option<FrozenErase>,
+    pub hold: Option<[u8; 32]>,
 }
 
 pub(in crate) enum EraseCross {

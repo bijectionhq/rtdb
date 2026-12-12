@@ -166,6 +166,10 @@ impl ShardWriter {
     /// Shared by a change ordered on this stream alone and by one this shard coordinates as an `Xact`.
     pub(super) async fn admit_router(&mut self, planned: &LedgerMark, kernel: &Request) -> Result<Admission> {
         self.hold_family().await?;
+        self.admit_router_under_masks(planned, kernel).await
+    }
+
+    pub(super) async fn admit_router_under_masks(&mut self, planned: &LedgerMark, kernel: &Request) -> Result<Admission> {
         if self.family.overtaken(planned) {
             return Err(rtdb_fold_persisted::ledger::erase_ledger::overtaken_refusal());
         }

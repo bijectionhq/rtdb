@@ -204,7 +204,11 @@ impl Plane for ShardPlane {
         }
     }
 
-    async fn ledger_erase(&self, core: &mut WriterCore, receipt: Receipt) -> Result<Receipt> { core.ledger_sharded_erase(receipt).await }
+    async fn ledger_erase(&self, core: &mut WriterCore, receipt: Receipt) -> Result<Receipt> {
+        let receipt = core.ledger_sharded_erase(receipt).await?;
+        core.recover_scoped_hold().await?;
+        Ok(receipt)
+    }
 
     async fn calibrate_routers(&self, core: &mut WriterCore) -> Result<usize> {
         core.sharded_or_refuse()?.calibrate_routers(&|| false).await
@@ -321,9 +325,31 @@ impl Plane for ShardPlane {
     async fn publication(
         &self, core: &mut WriterCore, ground: rtdb_writer::publication::StagingGround, op: rtdb_writer::publication::PublicationOp,
     ) -> Result<rtdb_writer::publication::PublicationAnswer> {
+        use rtdb_writer::publication::{PublicationAnswer, PublicationOp};
+
         let buffers = core.buffers();
         let guards = crate::multi::sharded::GuardKeys { database: core.options().database, tokens: core.token_keys() };
-        core.sharded_or_refuse()?.publication(ground, op, buffers, guards).await
+        let sharded = core.sharded_or_refuse()?;
+        sharded.rest().await?;
+        match op {
+            PublicationOp::Stage { id, key, expected, part, protected } => {
+                if part.stage_lease().is_some() {
+                    sharded.discard_lapsed_staged(&ground, &buffers).await?;
+                }
+                sharded.stage_part(&ground, &buffers, &id, key, expected, part, protected).await.map(PublicationAnswer::Staged)
+            }
+            PublicationOp::Abandon { id, manifest, witnessed_lo, expires_at } => {
+                sharded.abandon_across(&ground, &buffers, &id, manifest, witnessed_lo, expires_at).await.map(PublicationAnswer::Abandoned)
+            }
+            PublicationOp::Publish { id, manifest, tail, within, visibility, expiry, turn } => {
+                let request = sharded.prepare_publish_across(&ground, &buffers, &guards, &id, manifest, tail, within, visibility, expiry, turn).await?;
+                let receipt = match request.transact().hold_units() {
+                    Some(units) => scoped_hold_write(core, request, units).await,
+                    None => order_shard_request(core, request).await,
+                };
+                core.sharded_or_refuse()?.finish_publish_across(&ground, &buffers, receipt).await.map(PublicationAnswer::Published)
+            }
+        }
     }
 
     fn owner_job_roots(&self, core: &WriterCore, horizon: Timestamp, epoch: u64) -> Vec<rtdb_maintenance::jobs::JobRoot> {
@@ -644,12 +670,13 @@ pub(crate) async fn raise_floor_sharded(core: &mut WriterCore, requested: Versio
 /// it hides (SHARD-v2 §4). An erase by unit is acknowledged only once its ledger entry is written and its family-resolution
 /// due is armed from it (SHARD-v2 R5c), as the unsharded path does before it answers.
 pub(crate) async fn shard_ordinary(database: &mut WriterCore, request: ShardRequest, reply: Reply<Receipt>) {
+    if let Some(units) = request.transact().hold_units() {
+        return drop(reply.send(scoped_hold_write(database, request, units).await));
+    }
     if !request.transact().uses_erasure() {
         return database.shard_dispatch(request, ShardReply::Receipt(reply));
     }
-    let (receipt, answer) = oneshot::channel();
-    database.shard_dispatch(request, ShardReply::Receipt(receipt));
-    let answered = answer.await.unwrap_or_else(|_| Err(rtdb_writer::writer::pipeline_closed()));
+    let answered = order_shard_request(database, request).await;
     let result = match answered {
         Ok(receipt) if receipt.erasure.is_some() => database.ledger_sharded_erase(receipt).await,
         other => other,
@@ -657,12 +684,90 @@ pub(crate) async fn shard_ordinary(database: &mut WriterCore, request: ShardRequ
     drop(reply.send(result));
 }
 
+async fn order_shard_request(database: &mut WriterCore, request: ShardRequest) -> Result<Receipt> {
+    let (reply, answer) = oneshot::channel();
+    database.shard_dispatch(request, ShardReply::Receipt(reply));
+    answer.await.map_err(|_| rtdb_writer::writer::pipeline_closed())?
+}
+
+async fn scoped_hold_write(
+    database: &mut WriterCore, mut request: ShardRequest, units: BTreeSet<Vec<u8>>,
+) -> Result<Receipt> {
+    use rtdb_unit_store::crypt::lineage::hold_fence::fenced;
+    use rtdb_unit_store::crypt::tokens::VerifiedClaims;
+    use rtdb_tx::transact::Resolved;
+    use rtdb_value::error::{BusyKind, Kind};
+
+    database.recover_scoped_hold().await?;
+    database.finish_pending_scoped_masks().await?;
+    let sharded = database.sharded_or_refuse()?;
+    sharded.rest().await?;
+    let home = sharded.home_head().ok_or_else(fenced)?;
+    let transaction = request.transact();
+    let owner = sharded.placement().owner(transaction.anchor.anchor_cell()).shard;
+    let head = sharded.writer(owner).ok_or_else(fenced)?.head().clone();
+    let memory = Arc::clone(&database.options().memory);
+    let mut admission = Admission::read(&memory)?;
+    let state = TransactState::new(head, memory)
+        .with_adapter_receipt_retention(database.options().adapter_receipt_retention);
+    let key = TransactState::anchored_receipt_read_key(&transaction.key, None, transaction.anchor);
+    let (retry, reads) = read_until(state.head(), &database.buffers(), &mut admission, BTreeSet::from([key]),
+        |reads| state.has_adapter_receipt(reads, transaction)).await?;
+    if retry {
+        let now = database.keeper_time().await?.upper();
+        if let ShardRequest::Granted { expiry, .. } = &request
+            && now >= *expiry
+        {
+            return Err(Anomaly::from_code(rtdb_writer::errors::WORKLOAD_GRANT,
+                "The workload grant expired before the writer decision"));
+        }
+        let at = state.cut().basis.position().checked_add(1).ok_or_else(fenced)?;
+        return match state.resolve(transaction, &reads, at, now, rtdb_writer::writer::FEATURES, &VerifiedClaims::default())? {
+            Resolved::Answered(receipt) => Ok(receipt),
+            _ => Err(fenced()),
+        };
+    }
+    drop(reads);
+    drop(admission);
+
+    let (fence, transaction, _capture) = database.prepare_scoped_family_hold(transaction, &home, units).await?;
+    *request.transact_mut() = transaction;
+    let receipt = match order_shard_request(database, request).await {
+        Ok(receipt) => receipt,
+        Err(error) => {
+            if crate::is_definite(&error) || error.is(&Kind::Busy(BusyKind::ErasureFenced)) {
+                database.finish_pending_scoped_masks().await?;
+                database.close_family_hold(&fence).await?;
+            }
+            return Err(error);
+        }
+    };
+    let receipt = if receipt.erasure.is_some() {
+        database.ledger_sharded_erase(receipt).await?
+    } else {
+        database.finish_pending_scoped_masks().await?;
+        receipt
+    };
+    database.close_family_hold(&fence).await?;
+    Ok(receipt)
+}
+
 /// Routes a queued write of a database of more than one shard to the queues of its shard writers, each running as its
 /// own task and answering for itself (SHARD-v1 §3): a scoped write is refused, a serving write is checked against its
 /// grant at home's writer epoch, and a typed submit runs under its epoch with the seal it asked for.
 pub(crate) async fn shard_write(database: &mut WriterCore, seal_jobs: &mpsc::UnboundedSender<SealJob>, request: GuardedWrite, origin: Origin) {
-    if !request.validates_only() && let Err(error) = database.require_family_hold_admission().await {
-        return origin.refuse(error);
+    if !request.validates_only() && request.hold_units().is_none()
+        && let Err(error) = database.require_family_hold_admission().await
+    {
+        if error.kind != rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::ErasureFenced) {
+            return origin.refuse(error);
+        }
+        if let Err(error) = database.recover_scoped_hold().await {
+            return origin.refuse(error);
+        }
+        if let Err(error) = database.require_family_hold_admission().await {
+            return origin.refuse(error);
+        }
     }
     match origin {
         Origin::Scoped(_, reply) => {
@@ -673,6 +778,8 @@ pub(crate) async fn shard_write(database: &mut WriterCore, seal_jobs: &mpsc::Unb
         Origin::Admitted { visibility, reply } => shard_ordinary(database, ShardRequest::admitted(request, visibility), reply).await,
         Origin::Serving { epoch, expiry, reply } => {
             match database.shard_granted(epoch, expiry, rtdb_writer::writer::granted_kind(&request, false)).await {
+                Ok(()) if request.hold_units().is_some() =>
+                    shard_ordinary(database, ShardRequest::Granted { transact: request, expiry }, reply).await,
                 Ok(()) => database.shard_dispatch(ShardRequest::Granted { transact: request, expiry }, ShardReply::Receipt(reply)),
                 Err(error) => drop(reply.send(Err(error))),
             }
@@ -682,6 +789,14 @@ pub(crate) async fn shard_write(database: &mut WriterCore, seal_jobs: &mpsc::Unb
                 Ok(request) => request,
                 Err(error) => return drop(reply.send(Err(error))),
             };
+            if let Some(units) = request.transact().hold_units() {
+                let result = match scoped_hold_write(database, request, units).await {
+                    Ok(receipt) if seal == rtdb_typed::submit::SubmitSeal::Exact => database.shard_seal(receipt).await,
+                    Ok(receipt) => Ok((receipt, None)),
+                    Err(error) => Err(error),
+                };
+                return drop(reply.send(result));
+            }
             let (receipt, answer) = oneshot::channel();
             database.shard_dispatch(request, ShardReply::Receipt(receipt));
             let answer = async move { answer.await.unwrap_or_else(|_| Err(rtdb_writer::writer::pipeline_closed())) };

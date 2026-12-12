@@ -36,8 +36,12 @@ impl ShardRequest {
     }
 
     pub(crate) fn admit_span(&mut self, grant: rtdb_tx::transact::SpanGrant) {
+        self.transact_mut().admit_span(grant);
+    }
+
+    pub(crate) fn transact_mut(&mut self) -> &mut GuardedWrite {
         match self {
-            Self::Plain(transact) | Self::Restricted { transact, .. } | Self::Granted { transact, .. } => transact.admit_span(grant),
+            Self::Plain(transact) | Self::Restricted { transact, .. } | Self::Granted { transact, .. } => transact,
         }
     }
 

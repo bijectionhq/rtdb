@@ -104,6 +104,9 @@ impl Home {
     pub fn scoped_owed(&self, through: Version) -> Option<Vec<ScopedOwed>> {
         let state = self.lock();
         let marked = state.scoped_marked;
+        if through <= marked {
+            return Some(Vec::new());
+        }
         let mut owed = Vec::new();
         for (&v, grant) in state.meta.shard_placement().unit_scopes().grants().range(marked.0.saturating_add(1)..=through.0) {
             let landed = state.xacts.scoped_landed(Version(v))?;

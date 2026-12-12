@@ -659,6 +659,20 @@ impl GuardedWrite {
         self
     }
 
+    pub fn hold_family(&self) -> Option<&[rtdb_typed::submit::FamilyHoldVersion]> {
+        self.adapter.as_ref()?.hold_family.as_deref()
+    }
+
+    pub fn hold_units(&self) -> Option<BTreeSet<Vec<u8>>> {
+        let (_, submit) = self.adapter_submit()?;
+        let mut holds = submit.all_ops().filter_map(|op| match op {
+            rtdb_typed::submit::Mutation::Erase(erase) if erase.hold.is_some() => Some(&erase.units),
+            _ => None,
+        }).peekable();
+        holds.peek()?;
+        Some(holds.flatten().cloned().collect())
+    }
+
     pub fn with_submit_work(mut self, work: Option<rtdb_typed::submit::SubmitWork>) -> Self {
         if let Some(adapter) = &mut self.adapter {
             adapter.work = work;

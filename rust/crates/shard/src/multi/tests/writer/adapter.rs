@@ -390,6 +390,87 @@ async fn a_database_of_shards_resolves_a_family_erase_before_its_flush_and_befor
     }
 }
 
+#[tokio::test]
+async fn a_scoped_legal_hold_captures_the_issuer_owner_and_its_fork() {
+    use rtdb_fold_persisted::persisted::{ReadKey, history::ForkFrom, read_with_limit};
+    use rtdb_format::{event::StoredOperation, log_record::shard::{PlaceRange, ShardId}};
+    use rtdb_typed::model::PlaceBy;
+    use rtdb_value::id::{Place, PlacementClass};
+    use rtdb_writer::writer::Origin;
+    use tokio::sync::{mpsc, oneshot};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut root = cell.writer(DATABASE, 1).await;
+    let epoch = root.writes().adapter_writer().await.unwrap().epoch;
+    let mut definition = adapter_definition();
+    definition.place_by = Some(PlaceBy::place());
+    let define = submission(&cell, &root, 1, vec![], vec![adapter::Mutation::Define(definition)]);
+    assert!(matches!(submit(&mut root, epoch, define).await.adapter, Some(Evidence::Applied { .. })));
+    let (mut child, child_epoch) = forked_writer(&cell, &mut root, CHILD, ForkFrom::Head).await;
+    assert!(!put_refused(&cell, &mut child, child_epoch, 1, b"fork", UNIT).await);
+
+    let plane = ShardPlane::default();
+    plane.start(&mut root, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
+    root.split_shard(ShardId::HOME, ShardId(1), vec![PlaceRange::Prefixes {
+        start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]),
+    }], None).await.unwrap();
+    let epoch = root.sharded().unwrap().home().home_epoch().0;
+    let class = PlacementClass::PlaceBy { column: rtdb_value::id::KEY_PLACE_COLUMN.to_owned() };
+    let keys = root.head().snapshot().lineage_keys().clone();
+    let place = (0u32..).map(|number| format!("place-{number}").into_bytes())
+        .find(|name| matches!(rtdb_tx::typed::placer::place_in(&keys, &class, name), Place::At(prefix)
+            if (0x40..0x80).contains(&prefix[0])))
+        .unwrap();
+    let adapter::Mutation::Put { table, mut row } = put_unit(b"owner", b"value", UNIT) else { unreachable!() };
+    row.place = place;
+    let put = submission(&cell, &root, 2, vec![], vec![adapter::Mutation::Put { table, row }]);
+    let erase = submission(&cell, &root, 3, vec![], vec![adapter::Mutation::Erase(adapter::EraseUnits {
+        units: BTreeSet::from([UNIT.to_vec()]),
+        permit: [1; 32],
+        hold: Some(adapter::Hold { id: b"legal-hold".to_vec(), at: adapter::HoldAt::Source }),
+    })]);
+    let (seals, _) = mpsc::unbounded_channel();
+    let mut first_erase = None;
+    for (index, request) in [put, erase.clone(), erase].into_iter().enumerate() {
+        let (reply, result) = oneshot::channel();
+        plane.write(&mut root, &seals, GuardedWrite::adapter(PRINCIPAL, request), Origin::Typed {
+            epoch, grant: None, seal: adapter::SubmitSeal::ReceiptOnly, speculation: Default::default(), reply,
+        }).await;
+        let (receipt, _) = result.await.unwrap().unwrap();
+        assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })), "{receipt:?}");
+        if index == 1 {
+            assert_eq!(newest_erase(&root, DATABASE).await, receipt.basis.position());
+            first_erase = Some(receipt.basis);
+        } else if index == 2 {
+            assert!(receipt.replayed);
+            assert_eq!(Some(receipt.basis), first_erase);
+        }
+    }
+
+    let mut held = BTreeSet::new();
+    let mut copies = 0;
+    let table = rtdb_typed::model::legal_hold_definition().table.table_ref();
+    let range = ReadKey::Range { table: table.clone(), lo: Vec::new(), hi: Vec::new() };
+    let readers = root.sharded().unwrap().reads().readers;
+    for reader in readers.into_values() {
+        reader.fresh(None).await.unwrap();
+        let head = reader.head().unwrap();
+        let rows = read_with_limit(&head, &root.buffers(), &BTreeSet::from([range.clone()]), head.cut(), 1 << 20).await.unwrap();
+        for (_, events) in rows.range(&table, &[], &[]).unwrap() {
+            if let Some(StoredOperation::Put(cells)) = events.first().map(|event| &event.operation)
+                && let Some(Value::Binary(id)) = cells.get("source_id")
+            {
+                copies += 1;
+                held.insert(id.clone());
+            }
+        }
+    }
+    assert_eq!(copies, 2);
+    assert_eq!(held, BTreeSet::from([b"fork".to_vec(), b"owner".to_vec()]));
+    rtdb_unit_store::crypt::lineage::hold_fence::require_unfenced(root.unit_store(), DATABASE).await.unwrap();
+}
+
 /// SHARD-v2 wave 46 I1 (unrun; GUESSED fixtures: the placed table's ordered index, the split `0x40..0x80`, that
 /// `merge_shard` leaves the typed frames in home's `Adopted` tail unflushed): a replay of home's log folds an `Adopted`
 /// tail that holds a typed write to a placed table with an ordered index (`fold_adopted` prefetches each frame's index

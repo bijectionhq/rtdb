@@ -310,7 +310,7 @@ rule EraseByUnit {
     -- The hold also captures every non-held version newly hidden in an admitted retained cut of the issuer or a descendant.
     -- An erase with a hold requires a complete family cut protected through the mask decision; the judge refuses when that evidence is unavailable.
     -- The embedded decision holds the family lock from reading those cuts through publishing the held rows and closing the units.
-    -- The single-log durable writer publishes a family-root fence carrying the request digest, writer epoch, subject digests and hold identifiers before reading member cuts.
+    -- The durable writer publishes a family-root fence carrying the request digest, writer epoch, subject digests and hold identifiers before reading member cuts.
     -- Descendant append admission records the writer tenure and physical log extent before reading the fence afresh.
     -- Admission that finds an open fence refuses ErasureFenced.
     -- A definitive append result settles its admission, and an unknown result leaves it for a fresh keeper cut to cover.
@@ -322,6 +322,9 @@ rule EraseByUnit {
     -- The sealed fence refuses further births until the mask is published.
     -- The durable writer traverses the family registry and derives each member's owners from its settled placement records.
     -- Each independent owner contributes its authenticated listed root and settled log suffix after its placement transfers and cross-shard obligations are accounted for.
+    -- In a placed issuer, Home protects the descendant cuts with the same fence before dispatch.
+    -- The issuer's scoped erase turn holds its owners and captures their versions at the predecessor of the scoped grant.
+    -- The scoped Xact carries the held copies and unit closures together, and Home publishes the family mask before releasing the fence.
     -- Capture scans retained primary history and opens matching versions under their retained table generation and source visibility rule.
     -- For each undone restore interval, capture opens the predecessor catalog bound to the restore record's root digest and includes the covered owner catalogs.
     -- It decodes the undone versions under the definitions of that incarnation and applies the current lineage masks.

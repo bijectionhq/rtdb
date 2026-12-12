@@ -251,14 +251,19 @@ impl ShardWriter {
         if snapshot.as_ref().is_some_and(|snapshot| snapshot.freeze.attempt.epoch != self.epoch) {
             *snapshot = None;
         }
+        let hold = match work {
+            ScopedWork::Client(ready) if ready.transact.hold_units().is_some() =>
+                Some(ready.transact.logical_sha256()?),
+            _ => None,
+        };
         if let Some(snapshot) = snapshot {
-            return self.allocate_scoped(work, EraseWork { run, turn, units, frozen: Some(snapshot.freeze) }, &snapshot.decision, extra, joined).await;
+            return self.allocate_scoped(work, EraseWork { run, turn, units, frozen: Some(snapshot.freeze), hold }, &snapshot.decision, extra, joined).await;
         }
         let attempt = FreezeAttempt {
             coordinator: self.shard, epoch: self.epoch,
             h: self.pipeline.durable().cut().basis.position(),
         };
-        let auth = EraseWork { run, turn, units, frozen: None };
+        let auth = EraseWork { run, turn, units, frozen: None, hold };
         let placement = self.head().meta.shard_placement();
         let mut anchor_owners: BTreeSet<_> = units.iter().map(|unit| placement.owner(unit.cell()).shard).collect();
         anchor_owners.insert(self.shard);
@@ -321,7 +326,7 @@ impl ShardWriter {
             participants.extend(row_cells(&ready.transact, self.head()).into_iter().map(|cell| placement.owner(cell).shard));
             participants.extend(self.scoped_read_owners(ready).await);
             participants.extend(ready.transact.owner_settlements().into_iter().flat_map(|settlements| settlements.keys().copied()));
-            if super::reacts(&ready.transact) || ready.transact.span_grant().is_some() {
+            if super::reacts(&ready.transact) || ready.transact.span_grant().is_some() || ready.transact.hold_family().is_some() {
                 participants.extend(super::custody_owners(placement));
             }
         }

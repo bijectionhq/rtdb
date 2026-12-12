@@ -1481,6 +1481,9 @@ pub trait ShardedCore: Send + Sync {
     /// copies erased. It waits until every grant at or below the erase is decided, raises the masking mark past each entry
     /// before the next, and answers `receipt` only once the mark is at or above its version.
     async fn ledger_scoped_erase(&mut self, receipt: Receipt) -> Result<Receipt>;
+    async fn publish_scoped_masks(&mut self, through: Version) -> Result<()>;
+    async fn finish_pending_scoped_masks(&mut self) -> Result<()>;
+    async fn recover_scoped_hold(&mut self) -> Result<()>;
     /// Flushes every shard and publishes the root of roots ([`Sharded::flush_all`]); answers where the `RootPublish`
     /// landed in home's log.
     async fn shard_flush(&mut self) -> Result<Option<logkeeper_contract::Lsn>>;
@@ -1823,6 +1826,9 @@ impl ShardedCore for WriterCore {
         // SHARD-v2 R4: a wake with a shard seated on another node serves it at once; the writer owns the front.
         sharded.serve_seated_elsewhere();
         self.install_plane(Box::new(sharded));
+        if placement.scopes_erasure() && let Err(error) = self.recover_scoped_hold().await {
+            tracing::warn!(code = %error.code.name, "The preceding writer's family hold has unsettled scoped evidence");
+        }
         Ok(())
     }
 
@@ -1999,13 +2005,41 @@ impl ShardedCore for WriterCore {
     }
 
     async fn ledger_scoped_erase(&mut self, receipt: Receipt) -> Result<Receipt> {
-        let through = receipt.basis.version();
+        self.publish_scoped_masks(receipt.basis.version()).await?;
+        Ok(receipt)
+    }
+
+    async fn finish_pending_scoped_masks(&mut self) -> Result<()> {
+        let home = Arc::clone(&self.sharded_or_refuse()?.home);
+        let placement = home.placement();
+        if let Some((&through, _)) = placement.unit_scopes().grants().last_key_value() {
+            let through = Version(through);
+            if home.scoped_owed(through).is_none() {
+                return Err(rtdb_unit_store::crypt::lineage::hold_fence::fenced());
+            }
+            self.publish_scoped_masks(through).await?;
+        }
+        Ok(())
+    }
+
+    async fn recover_scoped_hold(&mut self) -> Result<()> {
+        use rtdb_unit_store::crypt::lineage::hold_fence::HoldFence;
+
+        let epoch = self.home_writer_epoch()?;
+        if let Some(fence) = HoldFence::through_writer(self.unit_store(), self.options().database, epoch).await? {
+            self.finish_pending_scoped_masks().await?;
+            self.close_family_hold(&fence).await?;
+        }
+        Ok(())
+    }
+
+    async fn publish_scoped_masks(&mut self, through: Version) -> Result<()> {
         let home = Arc::clone(&self.sharded_or_refuse()?.home);
         // K8: every scoped grant at or below the erase is decided first: its `Xact` landed, or its coordinator's installed end
         // voided it; never a timeout.
         let owed = home.await_scoped_owed(through).await?;
         if owed.is_empty() {
-            return Ok(receipt);
+            return Ok(());
         }
         // K6: each committed erase discards, at every owner, the staged parts that carry its units, with the closure its copies
         // folded, before the acknowledgement; a Publish's settlements did so already, and a repeat finds none.
@@ -2060,7 +2094,7 @@ impl ShardedCore for WriterCore {
             return Err(Anomaly::from_code(rtdb_writer::errors::INCOMPLETE, "A scoped erase's entry is not published past its version yet"));
         }
         home.scoped_marked(through, last);
-        Ok(receipt)
+        Ok(())
     }
 
     async fn shard_flush(&mut self) -> Result<Option<logkeeper_contract::Lsn>> {

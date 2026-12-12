@@ -46,10 +46,17 @@ impl HoldFence {
         root: Uuid,
         epoch: u64,
     ) -> Result<Option<Self>> {
+        let Some(previous) = epoch.checked_sub(1) else {
+            return Ok(None);
+        };
+        Self::through_writer(store, root, previous).await
+    }
+
+    pub async fn through_writer(store: &UnitStore, root: Uuid, epoch: u64) -> Result<Option<Self>> {
         Ok(read(store, &key(root)?)
             .await?
             .map(|(record, _)| record.fence)
-            .filter(|fence| fence.writer_epoch < epoch))
+            .filter(|fence| fence.writer_epoch <= epoch))
     }
 
     /// Commits the fence before any member cut is read. An identical request can resume it.
@@ -194,6 +201,25 @@ pub fn fenced() -> Anomaly {
 
 pub async fn require_unfenced(store: &UnitStore, root: Uuid) -> Result<()> {
     if read(store, &key(root)?).await?.is_some() {
+        return Err(fenced());
+    }
+    Ok(())
+}
+
+/// Only the root's scoped erase under this request and Home tenure may use the fence.
+pub async fn require_erase_turn(
+    store: &UnitStore,
+    database: Uuid,
+    id: [u8; 32],
+    epoch: u64,
+) -> Result<()> {
+    let Some((record, _)) = read(store, &key(database)?).await? else {
+        return Err(fenced());
+    };
+    if record.fence.id != id
+        || record.fence.writer_epoch != epoch
+        || !matches!(record.phase, Phase::Captured { .. })
+    {
         return Err(fenced());
     }
     Ok(())

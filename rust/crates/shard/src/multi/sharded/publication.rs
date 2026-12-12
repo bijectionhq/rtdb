@@ -36,12 +36,11 @@ use rtdb_tx::{anchors::{AnchorCommit, Attach}, publication::{Part, PartCell, Par
 use rtdb_typed::submit::HistoryWindow;
 use rtdb_value::{error::{Anomaly, Result}, hash::Digest, labels::DecisionVisibility, timestamp::Timestamp, unit_digest::UnitDigest};
 use rtdb_writer::publication::{
-    Holding, PreparedStagePart, ProtectedStage, PublicationAnswer, PublicationOp, StagedPart, StagingGround, manifest_across,
+    Holding, PreparedStagePart, ProtectedStage, StagedPart, StagingGround, manifest_across,
 };
-use tokio::sync::oneshot;
 
 use super::{AtRestHome, Sharded};
-use crate::{DatabaseHeads, HomeLog, HomeView, ParticipantHeads, ShardRequest, StreamTail, owner::lane::Reply};
+use crate::{DatabaseHeads, HomeLog, HomeView, ParticipantHeads, ShardRequest, StreamTail};
 
 fn moved(message: &'static str) -> Anomaly { Anomaly::from_code(rtdb_writer::errors::STAGING_ROOT_MOVED, message) }
 
@@ -52,32 +51,6 @@ pub(crate) struct GuardKeys {
 }
 
 impl Sharded {
-    /// Runs `op` over writers at rest with `ground`, the staging ground the writer supplied for it; `buffers` are the writer's, which
-    /// read an owner seated on another node at its durable head. `guards` are home's database and token keys, which open a
-    /// Publish's witness and answer guards.
-    pub(crate) async fn publication(
-        &mut self, ground: StagingGround, op: PublicationOp, buffers: Arc<BufferPool>, guards: GuardKeys,
-    ) -> Result<PublicationAnswer> {
-        self.rest().await?;
-        match op {
-            PublicationOp::Stage { id, key, expected, part, protected } => {
-                // A leased Stage first returns the stock of every lapsed part to its owner, so a lease never holds stock past
-                // its deadline (R71): its payload keys retire with the roots that named them.
-                if part.stage_lease().is_some() {
-                    self.discard_lapsed_staged(&ground, &buffers).await?;
-                }
-                self.stage_part(&ground, &buffers, &id, key, expected, part, protected).await.map(PublicationAnswer::Staged)
-            }
-            PublicationOp::Abandon { id, manifest, witnessed_lo, expires_at } => {
-                self.abandon_across(&ground, &buffers, &id, manifest, witnessed_lo, expires_at).await.map(PublicationAnswer::Abandoned)
-            }
-            PublicationOp::Publish { id, manifest, tail, within, visibility, expiry, turn } => {
-                self.publish_across(&ground, &buffers, &guards, &id, manifest, tail, within, visibility, expiry, turn).await
-                    .map(PublicationAnswer::Published)
-            }
-        }
-    }
-
     /// Reads the owners that run on other nodes as a follower reads a shard: through their own databases at their durable ends,
     /// with home's head at rest.
     fn remote_heads(&self, buffers: &Arc<BufferPool>) -> Result<DatabaseHeads> {
@@ -180,7 +153,7 @@ impl Sharded {
     }
 
     #[allow(clippy::too_many_arguments)]
-    async fn stage_part(
+    pub(crate) async fn stage_part(
         &mut self, ground: &StagingGround, buffers: &Arc<BufferPool>, id: &PublicationId, key: PartKey, expected: Option<Digest>, part: Part,
         protected: Option<ProtectedStage>,
     ) -> Result<StagedPart> {
@@ -277,7 +250,7 @@ impl Sharded {
         ground.pages.retire_unheld_payloads(&roots).await
     }
 
-    async fn abandon_across(
+    pub(crate) async fn abandon_across(
         &mut self, ground: &StagingGround, buffers: &Arc<BufferPool>, id: &PublicationId, manifest: Digest, witnessed_lo: Timestamp,
         expires_at: Timestamp,
     ) -> Result<u64> {
@@ -310,11 +283,11 @@ impl Sharded {
     }
 
     #[allow(clippy::too_many_arguments)]
-    async fn publish_across(
+    pub(crate) async fn prepare_publish_across(
         &mut self, ground: &StagingGround, buffers: &Arc<BufferPool>, guards: &GuardKeys, id: &PublicationId, manifest: Digest,
         tail: Option<Part>,
         within: Option<HistoryWindow>, visibility: DecisionVisibility, expiry: Option<Timestamp>, turn: rtdb_typed::reservation::Turn,
-    ) -> Result<Receipt> {
+    ) -> Result<ShardRequest> {
         let heads = self.heads(buffers).await?;
         let holdings = Self::holdings(ground, &heads, id).await?;
         let home = self.writers.get(&ShardId::HOME).map(|writer| writer.head().clone())
@@ -372,14 +345,15 @@ impl Sharded {
         // home's book before it holds an effect (a deferred or lapsed attempt withdraws the decision), at a remote owner or an
         // `Xact` as at home, and the turn ends with the receipt (`ShardWriter::finish_turns`).
         let request = request.with_turn(turn);
-        let request = match expiry {
+        Ok(match expiry {
             Some(expiry) => ShardRequest::Granted { transact: request, expiry },
             None => ShardRequest::admitted(request, visibility),
-        };
-        let (reply, answer) = oneshot::channel();
-        self.dispatch(request, Reply::Receipt(reply));
-        let receipt = answer.await
-            .unwrap_or_else(|_| Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A shard writer answers every request")));
+        })
+    }
+
+    pub(crate) async fn finish_publish_across(
+        &mut self, ground: &StagingGround, buffers: &Arc<BufferPool>, receipt: Result<Receipt>,
+    ) -> Result<Receipt> {
         self.rest().await?;
         self.enforce_flush().await?;
         let receipt = receipt?;

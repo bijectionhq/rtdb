@@ -74,6 +74,13 @@ impl FamilyClosure {
         rtdb_unit_store::crypt::lineage::hold_fence::require_unfenced(read.store.as_ref(), root).await
     }
 
+    pub(crate) async fn require_hold_turn(&self, id: [u8; 32], epoch: u64) -> Result<()> {
+        use rtdb_unit_store::crypt::lineage::hold_fence::{fenced, require_erase_turn};
+
+        let read = self.read.as_ref().ok_or_else(fenced)?;
+        require_erase_turn(read.store.as_ref(), read.database, id, epoch).await
+    }
+
     /// The chain's erasures held before a decision: a database whose chain holds another ledger re-reads every other
     /// ledger's masking mark afresh, and the ledgers where a mark moved, so the decision reads every erase by unit the
     /// family root acknowledged before it (its entry is written and its mark raised ahead of the acknowledgement). A

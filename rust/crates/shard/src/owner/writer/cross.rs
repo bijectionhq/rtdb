@@ -65,6 +65,7 @@ use rtdb_writer::writer::{FEATURES, resolve_prefetched, resolve_rounds};
 use rtdb_writer::writer::row_deadlines::{CursorFiring, GuardedElsewhere};
 use crate::claims::SHARD_CROSS_SHARD;
 use crate::{Ask, FrameBatch, Granted, ScopedAsk, is_definite, is_stale, moved, stale};
+use crate::multi::erase_turn::EraseWork;
 use crate::owner::reads::{fresh::retired_below, peers::{PeerContext, PeerReads, not_running, peer_context}};
 use super::entry::{Kind, Ready};
 use super::{READMISSIONS, ShardWriter, home_only, may_gate, row_cells, stream_record};
@@ -1148,9 +1149,11 @@ impl ShardWriter {
 
     /// Admission of `work` (§3 step 2): a write's by [`Self::admit_cross`], a router change's by the router port's own fences
     /// ([`Self::admit_router`]): the planned ledgers, the coordinator's authority over the place, and its quota.
-    async fn admit_work(&mut self, work: CrossWork<'_, '_>) -> Result<Admission> {
+    async fn admit_work(&mut self, work: CrossWork<'_, '_>, erase: Option<EraseWork<'_>>) -> Result<Admission> {
         match work {
             CrossWork::Write(ready) | CrossWork::Scoped { ready, .. } => self.admit_cross(&ready.transact).await,
+            CrossWork::Router { kernel, planned, .. } if erase.is_some_and(|erase| erase.hold.is_some()) =>
+                self.admit_router_under_masks(planned, kernel).await,
             CrossWork::Router { kernel, planned, .. } => self.admit_router(planned, kernel).await,
         }
     }
@@ -1263,6 +1266,18 @@ impl ShardWriter {
         let claims: &dyn ClaimVerifier = opened;
         let memory = Arc::clone(self.pipeline.durable().memory());
         let peers = peer_context(self.peers.as_ref(), &self.port, self.shard, grant.version, memory, participants.clone());
+        let captured;
+        let request = if let (Some(_), Some(descendants), Some(units)) =
+            (scoped_attempt, request.hold_family(), request.hold_units())
+        {
+            let mut versions = descendants.to_vec();
+            let own = self.pipeline.read_head(request)?;
+            self.capture_hold_at_grant(&own, grant.version, peers.as_ref(), &units, admission, &mut versions).await?;
+            captured = request.clone().with_hold_family(versions);
+            &captured
+        } else {
+            request
+        };
         let request = match self.bind_tenure_fences(request, grant) {
             Ok(request) => request,
             Err(error) => return Ok(Decided::Answered(Err(error))),
@@ -1361,6 +1376,35 @@ impl ShardWriter {
         let owners = peer_context(self.peers.as_ref(), &self.port, self.shard, grant.version, Arc::clone(self.pipeline.durable().memory()), participants.clone());
         let shares = self.with_owner_corrections(shares, owners.as_ref(), &buffers).await?;
         self.encoded(shares, &tx, participants)
+    }
+
+    async fn capture_hold_at_grant(
+        &self, head: &HeadState, grant: Version, peers: Option<&PeerContext<'_>>, units: &BTreeSet<Vec<u8>>,
+        admission: &mut Admission, versions: &mut Vec<rtdb_typed::submit::FamilyHoldVersion>,
+    ) -> Result<()> {
+        use rtdb_unit_store::crypt::lineage::hold_fence::fenced;
+
+        let placement = head.meta.shard_placement();
+        let owners: BTreeSet<_> = super::custody_owners(placement).collect();
+        if placement.independent_streams().any(|(shard, _)| !owners.contains(&shard)) {
+            return Err(fenced());
+        }
+        for owner in owners {
+            let peer;
+            let head = if owner == self.shard {
+                head
+            } else {
+                peer = peers.ok_or_else(fenced)?.state_at(owner, &self.buffers).await
+                    .map_err(|_| fenced())?.0;
+                peer.head()
+            };
+            if head.cut().basis.version() >= grant {
+                return Err(fenced());
+            }
+            let head = crate::owner::family::admit_owner(head, &self.erasures);
+            versions.extend(rtdb_tx::transact::retained_hold_versions(&head, &self.buffers, admission, units).await?);
+        }
+        Ok(())
     }
 
     /// Decides `kernel`, a router change of a place several shards own, at `grant` (SHARD-v2 R57 §3), and splits the decision

@@ -61,9 +61,18 @@ impl WriterCore {
         &self,
         writer: AppendAuthority,
     ) -> Result<()> {
-        let database = self.options.database;
+        if self
+            .durable_transactions()
+            .head()
+            .meta
+            .shard_placement()
+            .scopes_erasure()
+        {
+            return Ok(());
+        }
         if let Some(fence) =
-            HoldFence::previous_writer(self.store.as_ref(), database, writer.epoch.0).await?
+            HoldFence::previous_writer(self.store.as_ref(), self.options.database, writer.epoch.0)
+                .await?
         {
             self.close_family_hold(&fence).await?;
         }
@@ -75,34 +84,9 @@ impl WriterCore {
         &mut self,
         request: &GuardedWrite,
     ) -> Result<Option<(HoldFence, GuardedWrite, Admission)>> {
-        let Some((_, submit)) = request.adapter_submit() else {
+        let Some(units) = request.hold_units() else {
             return Ok(None);
         };
-        let holds: Vec<_> = submit
-            .all_ops()
-            .filter_map(|op| {
-                let Mutation::Erase(erase) = op else {
-                    return None;
-                };
-                Some((erase.hold.as_ref()?, &erase.units))
-            })
-            .collect();
-        if holds.is_empty() {
-            return Ok(None);
-        }
-        let units = holds
-            .iter()
-            .flat_map(|(_, units)| units.iter().cloned())
-            .collect();
-        let captures = holds
-            .into_iter()
-            .map(|(hold, units)| {
-                (
-                    hold.id.clone(),
-                    units.iter().map(|unit| UnitDigest::of(unit).0).collect(),
-                )
-            })
-            .collect();
 
         let database = self.options.database;
         if self.is_sharded()
@@ -123,8 +107,6 @@ impl WriterCore {
             return Ok(None);
         }
         self.require_admitted(rtdb_tx::request::RequestKind::Erasure)?;
-        let writer = self.authority()?;
-        let mut admission = Admission::read(&self.options.memory)?;
         self.erasure_work().finish_owed_erasure().await?;
         let read = TransactState::anchored_receipt_read_key(&request.key, None, request.anchor);
         let (retry, _) = self
@@ -133,17 +115,76 @@ impl WriterCore {
                 state.has_adapter_receipt(reads, request)
             })
             .await?;
-        let fence = HoldFence::new(request.logical_sha256()?, writer.epoch.0, captures);
-        fence.open(self.store.as_ref(), database).await?;
-        if retry {
-            return Ok(Some((fence, request.clone(), admission)));
+        let head = self.durable_transactions().head();
+        self.prepare_hold(request, head, units, retry, Some(self.authority()?))
+            .await
+            .map(Some)
+    }
+
+    /// The scoped decision captures the issuer's live owners at the granted predecessor.
+    /// Home protects the descendants and the immutable pre-restore roots before dispatch.
+    pub async fn prepare_scoped_family_hold(
+        &self,
+        request: &GuardedWrite,
+        head: &rtdb_tx::transact::HeadState,
+        units: BTreeSet<Vec<u8>>,
+    ) -> Result<(HoldFence, GuardedWrite, Admission)> {
+        if !head.meta.shard_placement().scopes_erasure()
+            || !head.meta.ancestors().is_empty()
+            || lineage_of(self.store.as_ref(), self.options.database).await?
+                != self.options.database
+        {
+            return Err(hold_fence::fenced());
         }
-        match self.capture_family(&fence, &units, &mut admission).await {
-            Ok(versions) => Ok(Some((
-                fence,
-                request.clone().with_hold_family(versions),
-                admission,
-            ))),
+        self.require_admitted(rtdb_tx::request::RequestKind::Erasure)?;
+        self.prepare_hold(request, head, units, false, None).await
+    }
+
+    async fn prepare_hold(
+        &self,
+        request: &GuardedWrite,
+        head: &rtdb_tx::transact::HeadState,
+        units: BTreeSet<Vec<u8>>,
+        retry: bool,
+        local_writer: Option<AppendAuthority>,
+    ) -> Result<(HoldFence, GuardedWrite, Admission)> {
+        let captures = request
+            .adapter_submit()
+            .ok_or_else(hold_fence::fenced)?
+            .1
+            .all_ops()
+            .filter_map(|op| match op {
+                Mutation::Erase(erase) => erase.hold.as_ref().map(|hold| {
+                    (
+                        hold.id.clone(),
+                        erase
+                            .units
+                            .iter()
+                            .map(|unit| UnitDigest::of(unit).0)
+                            .collect(),
+                    )
+                }),
+                _ => None,
+            })
+            .collect();
+        let mut admission = Admission::read(&self.options.memory)?;
+        let epoch = local_writer
+            .or_else(|| self.seated_authority())
+            .ok_or_else(rtdb_log::no_writer)?
+            .epoch
+            .0;
+        let fence = HoldFence::new(request.logical_sha256()?, epoch, captures);
+        fence
+            .open(self.store.as_ref(), self.options.database)
+            .await?;
+        if retry {
+            return Ok((fence, request.clone(), admission));
+        }
+        match self
+            .capture_family(&fence, head, local_writer.is_some(), &units, &mut admission)
+            .await
+        {
+            Ok(versions) => Ok((fence, request.clone().with_hold_family(versions), admission)),
             Err(error) => {
                 self.close_family_hold(&fence).await?;
                 Err(error)
@@ -151,7 +192,7 @@ impl WriterCore {
         }
     }
 
-    pub(in crate::multi) async fn close_family_hold(&self, fence: &HoldFence) -> Result<()> {
+    pub async fn close_family_hold(&self, fence: &HoldFence) -> Result<()> {
         fence
             .close(self.store.as_ref(), self.options.database)
             .await
@@ -160,6 +201,8 @@ impl WriterCore {
     async fn capture_family(
         &self,
         fence: &HoldFence,
+        issuer: &rtdb_tx::transact::HeadState,
+        capture_issuer: bool,
         units: &BTreeSet<Vec<u8>>,
         admission: &mut Admission,
     ) -> Result<Vec<rtdb_typed::submit::FamilyHoldVersion>> {
@@ -184,14 +227,13 @@ impl WriterCore {
             }
             pending.extend(children);
             if member == database {
-                let head = with_capture_masks(
-                    self.durable_transactions().head(),
-                    &self.erasure_reader.current(),
-                );
+                let head = with_capture_masks(issuer, &self.erasure_reader.current());
                 self.capture_undone_cuts(member, &head, units, admission, &mut captured)
                     .await?;
-                self.capture_hold_head(&head, units, admission, &mut captured)
-                    .await?;
+                if capture_issuer {
+                    self.capture_hold_head(&head, units, admission, &mut captured)
+                        .await?;
+                }
                 continue;
             }
             if lineage_of(store, member).await? != database {

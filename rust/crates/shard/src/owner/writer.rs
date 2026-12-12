@@ -598,6 +598,10 @@ impl ShardWriter {
     /// not any member resolved it. Nothing was submitted, so a failure here leaves no outcome unknown.
     pub(crate) async fn hold_committed(&mut self) -> Result<()> {
         self.family.require_hold_admission().await?;
+        self.read_committed_masks().await
+    }
+
+    async fn read_committed_masks(&mut self) -> Result<()> {
         let ancestors = self.pipeline.durable().head().meta.ancestors().iter()
             .map(|ancestor| uuid::Uuid::from_bytes(ancestor.database_id)).collect();
         let erasures = self.family.fence(ancestors).await?.for_write();
