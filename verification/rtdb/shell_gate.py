@@ -197,6 +197,10 @@ def check_shell(root, manifest):
 
 
 VISIBLE_DISPATCH = "at N > 1 a scoped write is refused and every other write reaches its shard writer carrying the admitted caller's visibility (SHARD-v2 §4)"
+PUBLISH_BINDING_REFUSALS = (
+    "if matches!(cause.site_and_cause().1, Refusal::BindingConflict { .. } | Refusal::BindingClosed { .. }\n"
+    "                    | Refusal::BindingProposalExpired { .. } | Refusal::DescendantBindingUnread { .. } | Refusal::BindingProbeRetired))"
+)
 
 
 # SHARD-v2 model laws (V5', V6', V7', V9', V10) bound to the checkers that carry them in the testkit model
@@ -5246,6 +5250,13 @@ class ShellTests(unittest.TestCase):
              "unit.mint_micros().is_none_or(|mint| mint >= horizon)"),
             ("AD1 mint admission reads the keeper lower bound independently of the horizon",
              "self.witnessed_lower.is_some_and(|lower|", "self.horizon_micros.is_some_and(|lower|"),
+            ("AD1 a shard grant's frame carries the keeper-witnessed lower bound",
+             ".with_witnessed_lower(self.witnessed_lo)", ""),
+            ("AD1 placed Publish admits the adopted request before dispatch",
+             ".with_binding_adoption(adoption);", ";"),
+            ("AD1 placed Publish admits the adopted request before dispatch",
+             "*request.transact_mut() = core.erasure().admit_erase_ancestry(&transact).await?;",
+             "*request.transact_mut() = transact;"),
             ("AD1 a stale or undated proposal refuses before the carrier reads binding state",
              "&& !binding_time.admits_proposal(unit)", "&& false"),
             ("AD1 every ordered creation runs the mint admission check",
@@ -5253,6 +5264,9 @@ class ShellTests(unittest.TestCase):
             ("AD1 existing retirement heads activate the horizon when configuration is absent",
              "windows = Some(windows.map_or(durable, |current| current.join(durable)));",
              "windows = windows.map(|current| current.join(durable));"),
+            ("AD1 a disposing or disposed descendant cannot admit an adoption",
+             "disposition.is_disposed(descendant.uuid()).await? || disposition.disposal_settled(descendant.uuid()).await?.is_some()",
+             "disposition.is_disposed(descendant.uuid()).await?"),
             ("AD1 the retirement head commits the minimum window and maximum skew with its frontier",
              "w_floor: self.w_floor.min(other.w_floor)", "w_floor: self.w_floor.max(other.w_floor)"),
             ("AD1 the retirement head commits the minimum window and maximum skew with its frontier",
@@ -5277,6 +5291,13 @@ class ShellTests(unittest.TestCase):
             ("AD2 a probe uses the authenticated label before opening the binding point",
              "binding.intent.descendant() != Some(member) || !visibility.admits_write_label(&binding.place)",
              "binding.intent.descendant() != Some(member)"),
+            ("AD2 a placed probe without owner dispatch refuses Unsupported",
+             'return Err(Anomaly::from_code(kind.code(), "The descendant binding probe needs all placed owners")\n'
+             '            .with_context("feature", "typed.unit-binding-adoption.placed".into()));',
+             "return Ok(vec![DescendantBindingProbe::NotLive; bindings.len()]);"),
+            ("AD2 a probe error leaves adoption evidence untouched",
+             "let results = reader.probe(descendant, bindings).await?;",
+             "let results = reader.probe(descendant, bindings).await.unwrap_or_else(|_| vec![DescendantBindingProbe::NotLive; bindings.len()]);"),
             ("AD1 carrier replay requires the exact recorded adoption premise",
              "&& *from == descendant", "&& true"),
             ("AD1 a probe replan keeps its reservation",
@@ -7357,14 +7378,19 @@ class ShellTests(unittest.TestCase):
             ("X3 a coordinated refusal preserves the unrecorded judge response",
              "Ok(Decided::Answered(reply)) => (XactOutcome::Refuse, Vec::new(), Ok(Attempted::Answered(reply))),",
              "Ok(Decided::Answered(reply)) => (XactOutcome::Refuse, Vec::new(), Err(stale(\"Refused\"))),"),
-            ("UB8 an unapplied Publish returns its binding refusal before staged retirement",
-             "if matches!(cause.site_and_cause().1, Refusal::BindingConflict { .. } | Refusal::BindingClosed { .. }))",
-             "if matches!(cause.site_and_cause().1, Refusal::BindingConflict { .. }))"),
-            ("UB8 an unapplied Publish returns its binding refusal before staged retirement",
-             "if matches!(cause.site_and_cause().1, Refusal::BindingConflict { .. } | Refusal::BindingClosed { .. }))",
-             "if matches!(cause.site_and_cause().1, Refusal::BindingClosed { .. }))"),
         ):
             self.check_rejected_replacements("binding-cross-owner", law, original, (mutant,))
+        self.check_rejected_replacements(
+            "binding-cross-owner", "UB8 an unapplied Publish returns its binding refusal before staged retirement",
+            PUBLISH_BINDING_REFUSALS,
+            tuple(PUBLISH_BINDING_REFUSALS.replace(arm, "") for arm in (
+                "Refusal::BindingConflict { .. } | ",
+                " | Refusal::BindingClosed { .. }",
+                "| Refusal::BindingProposalExpired { .. } ",
+                " | Refusal::DescendantBindingUnread { .. }",
+                " | Refusal::BindingProbeRetired",
+            )),
+        )
 
     def test_blind_binding_freeze_stays_internal(self):
         shell = "erased-units"
@@ -8132,6 +8158,9 @@ class ShellTests(unittest.TestCase):
             (VISIBLE_DISPATCH,
              "Origin::Local(reply) => shard_ordinary(database, ShardRequest::Plain(request), reply).await,",
              "Origin::Local(reply) => drop(reply),"),
+            (VISIBLE_DISPATCH,
+             "Ok(()) if request.hold_units().is_some() =>\n                    shard_ordinary(database, ShardRequest::Granted { transact: request, expiry }, reply).await,",
+             "Ok(()) if request.hold_units().is_some() => drop(reply),"),
             ("a serving grant names home's writer epoch, is admitted by the register, and is refused once the witnessed upper bound reaches its expiry",
              "if self.keeper_time().await?.upper() >= expiry {", "if self.keeper_time().await?.lower() >= expiry {"),
             ("an ungranted adapter submission must name home's writer epoch", "if epoch != home_epoch {", "if false {"),
@@ -10202,7 +10231,7 @@ class ShellTests(unittest.TestCase):
             ("a replacement, an abandonment and a Publish across owners retire the keys no owner's root names (R37, SHARD-v2 R37)",
              "        Self::retire_unheld(ground, &self.heads(buffers).await?).await?;\n        Ok(receipt)", ("        Ok(receipt)",)),
             ("a replacement, an abandonment and a Publish across owners retire the keys no owner's root names (R37, SHARD-v2 R37)",
-             "&& matches!(&receipt.adapter, Some(Evidence::Unrecorded(cause))\n                if matches!(cause.site_and_cause().1, Refusal::BindingConflict { .. } | Refusal::BindingClosed { .. }))",
+             "&& matches!(&receipt.adapter, Some(Evidence::Unrecorded(cause))\n                " + PUBLISH_BINDING_REFUSALS,
              ("", "&& false")),
             ("a part is staged at the owner of its span's first cell (SHARD-v2 R37, R57 §7)",
              "Some(span) => Cell::At(span.start),", ("Some(_) => Cell::Home,",)),
@@ -23081,8 +23110,8 @@ class ShellTests(unittest.TestCase):
              "self.visibility.get(table).map(String::as_str).or_else(|| self.view.view.label_column(table))",
              "self.visibility.get(table).map(String::as_str)"),
             ("a typed submit places the admitted principal scope on the writer decision",
-             "self.principal.decision_visibility(self.database.name(), order.reader_scope_token), turn, work, speculation, fences, tenancy_claims, order.edep_stamp, &self.cancellation",
-             "ReaderScope::Unrestricted.for_decision(), turn, work, speculation, fences, tenancy_claims, order.edep_stamp, &self.cancellation"),
+             "self.principal.decision_visibility(self.database.name(), order.reader_scope_token), turn, work, speculation, fences, tenancy_claims, order.edep_stamp, self.descendant_reader.clone(), &self.cancellation",
+             "ReaderScope::Unrestricted.for_decision(), turn, work, speculation, fences, tenancy_claims, order.edep_stamp, self.descendant_reader.clone(), &self.cancellation"),
         ):
             self.check_rejected_replacements("decisions-refuse", law, original, (replacement,))
 

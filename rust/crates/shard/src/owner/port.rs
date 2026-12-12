@@ -159,7 +159,7 @@ pub struct ShardGrant {
 impl ShardGrant {
     /// The frame the transaction is decided in.
     pub fn frame(self) -> Frame {
-        Frame::at(self.version).granted(self.time).with_commit_ts(self.commit_ts)
+        Frame::at(self.version).granted(self.time).with_witnessed_lower(self.witnessed_lo).with_commit_ts(self.commit_ts)
     }
 }
 

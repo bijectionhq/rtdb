@@ -12,6 +12,22 @@
     },
     {
       "paths": [
+        "rust/crates/shard/src/owner/port.rs"
+      ],
+      "require": {
+        "AD1 a shard grant's frame carries the keeper-witnessed lower bound": "impl ShardGrant \\{[^}]*?pub fn frame\\(self\\) -> Frame \\{\\s*Frame::at\\(self.version\\)\\.granted\\(self.time\\)\\.with_witnessed_lower\\(self.witnessed_lo\\)\\.with_commit_ts\\(self.commit_ts\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/plane.rs"
+      ],
+      "require": {
+        "AD1 placed Publish admits the adopted request before dispatch": "PublicationOp::Publish \\{ id, manifest, tail, within, visibility, expiry, turn, edep_stamp, adoption \\} => \\{(?:(?!\\n            \\})[\\s\\S])*?let transact = request\\.transact\\(\\)\\.clone\\(\\)\\.with_binding_adoption\\(adoption\\);\\s*\\*request\\.transact_mut\\(\\) = core\\.erasure\\(\\)\\.admit_erase_ancestry\\(&transact\\)\\.await\\?;\\s*let receipt = match request\\.transact\\(\\)\\.hold_units\\(\\) \\{"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/typed/src/judge.rs"
       ],
       "require": {
@@ -25,7 +41,8 @@
         "rust/crates/writer/src/multi/erasure/adoption.rs"
       ],
       "require": {
-        "AD1 existing retirement heads activate the horizon when configuration is absent": "let mut windows = options\\.reclaim\\.erase_retirement_windows\\(\\)\\.map\\(RetirementWindows::from_config\\);\\s*let mut adoption = AdoptionEvidence::default\\(\\);\\s*for issuer in self\\.database\\.chain_of\\(ancestors\\)\\.await\\? \\{\\s*if let Some\\(\\(frontier, durable\\)\\) = retirement::frontier_with_windows[\\s\\S]*?windows = Some\\(windows\\.map_or\\(durable, \\|current\\| current\\.join\\(durable\\)\\)\\);"
+        "AD1 existing retirement heads activate the horizon when configuration is absent": "let mut windows = options\\.reclaim\\.erase_retirement_windows\\(\\)\\.map\\(RetirementWindows::from_config\\);\\s*let mut adoption = AdoptionEvidence::default\\(\\);\\s*for issuer in self\\.database\\.chain_of\\(ancestors\\)\\.await\\? \\{\\s*if let Some\\(\\(frontier, durable\\)\\) = retirement::frontier_with_windows[\\s\\S]*?windows = Some\\(windows\\.map_or\\(durable, \\|current\\| current\\.join\\(durable\\)\\)\\);",
+        "AD1 a disposing or disposed descendant cannot admit an adoption": "if disposition\\.is_disposed\\(descendant\\.uuid\\(\\)\\)\\.await\\? \\|\\| disposition\\.disposal_settled\\(descendant\\.uuid\\(\\)\\)\\.await\\?\\.is_some\\(\\) \\{\\s*return Ok\\(None\\);"
       }
     },
     {
@@ -63,16 +80,32 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/transact/adapter_resolve.rs"
+        "rust/crates/tx/src/transact/adapter_resolve/binding.rs"
       ],
       "require": {
         "AD2 a probe uses the authenticated label before opening the binding point": "pub async fn probe_descendant_bindings[\\s\\S]*?if bindings\\.iter\\(\\)\\.any\\(\\|binding\\| \\{\\s*binding\\.intent\\.descendant\\(\\) != Some\\(member\\) \\|\\| !visibility\\.admits_write_label\\(&binding\\.place\\)[\\s\\S]*?return Err\\(rtdb_value::labels::ProtectedRowUnreadable\\.into\\(\\)\\);[\\s\\S]*?let rows = entity_rows\\(view, &def, &key\\)\\?;",
+        "AD2 a placed probe without owner dispatch refuses Unsupported": "if head\\.meta\\.shard_placement\\(\\)\\.registers_units\\(\\) \\{\\s*let kind = rtdb_value::error::Kind::Unsupported\\(rtdb_value::error::UnsupportedKind::Unsupported\\);\\s*return Err\\(Anomaly::from_code\\(kind\\.code\\(\\), [^\\n]+\\n\\s*\\.with_context\\([^\\n]+\\n\\s*\\}\\s*let table = binding::table"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/erasure/adoption.rs"
+      ],
+      "require": {
+        "AD2 a probe error leaves adoption evidence untouched": "let results = reader\\.probe\\(descendant, bindings\\)\\.await\\?;[\\s\\S]*?self\\.probes\\.extend\\(bindings\\.iter\\(\\)\\.cloned\\(\\)\\.zip\\(results\\)\\);\\s*Ok\\(ProbeProgress::Retry\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/adapter_resolve/replay.rs"
+      ],
+      "require": {
         "AD1 carrier replay requires the exact recorded adoption premise": "BindingPremise \\{ carrier: owner, point: held, decision, adopted_from: Some\\(from\\) \\}\\s*if \\*owner == carrier && \\*held == point && decision\\.unit\\(\\) == unit && \\*from == descendant"
       }
     },
     {
       "paths": [
-        "rust/crates/writer/src/multi/writer.rs"
+        "rust/crates/writer/src/multi/writer/decisions.rs"
       ],
       "require": {
         "AD1 a probe replan keeps its reservation": "let write = match planned \\{\\s*Planned::Answer\\(receipt\\) => \\{\\s*if matches!\\(&receipt\\.adapter, Some\\(rtdb_typed::submit::Evidence::Unrecorded\\(\\s*rtdb_typed::submit::Refusal::DescendantBindingUnread \\{ \\.\\. \\},\\s*\\)\\)\\) \\{\\s*return Ok\\(SerialReceipt \\{ receipt, new_position: None \\}\\);\\s*\\}\\s*if !receipt\\.replayed && let Some\\(ticket\\)"

@@ -402,7 +402,8 @@ impl Sharded {
         use rtdb_typed::submit::{Evidence, Refusal};
         if !self.placement().is_absent()
             && matches!(&receipt.adapter, Some(Evidence::Unrecorded(cause))
-                if matches!(cause.site_and_cause().1, Refusal::BindingConflict { .. } | Refusal::BindingClosed { .. }))
+                if matches!(cause.site_and_cause().1, Refusal::BindingConflict { .. } | Refusal::BindingClosed { .. }
+                    | Refusal::BindingProposalExpired { .. } | Refusal::DescendantBindingUnread { .. } | Refusal::BindingProbeRetired))
         {
             // This decision released no parts. Return its original reference and carrier index.
             return Ok(receipt);

@@ -4,7 +4,7 @@ use std::sync::Arc;
 use rtdb_fold_persisted::ledger::retirement::{self, RetirementWindows};
 use rtdb_tx::transact::{GuardedWrite, Receipt};
 use rtdb_typed::{erase::binding::{AdoptionBirth, AdoptionEvidence, BindingRef, DescendantBindingProbe}, submit::{Evidence, Mutation, Refusal}};
-use rtdb_unit_store::{crypt::lineage, unit_store::UnitStore};
+use rtdb_unit_store::{crypt::lineage, reclaim_ledger::CollectionRecords, unit_store::UnitStore};
 use rtdb_value::{coord::{DatabaseId, Version}, error::{Anomaly, Result}};
 
 use super::ErasureView;
@@ -100,6 +100,10 @@ async fn adoption_birth(
     let through = Version(parent.source_through);
     let path = source_path(store, descendant, through, Some(database)).await?;
     let Some(path) = path else { return Ok(None); };
+    let disposition = CollectionRecords::new(store);
+    if disposition.is_disposed(descendant.uuid()).await? || disposition.disposal_settled(descendant.uuid()).await?.is_some() {
+        return Ok(None);
+    }
     let mut basis = BTreeMap::new();
     for issuer in issuers {
         let mark = match path.get(&issuer) {
@@ -134,5 +138,79 @@ async fn source_path(
         }
         through = through.min(Version(parent.source_through));
         database = DatabaseId::from_uuid(parent.database);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use rtdb_tx::transaction_api::settlement::Outcome;
+    use rtdb_typed::{erase::binding::{BindingIntent, BoundUnit}, submit::Branch};
+    use rtdb_unit_store::reclaim_ledger::DisposalEnd;
+    use rtdb_value::{coord::Cut, error::{Kind, UnsupportedKind}, timestamp::Timestamp};
+    use uuid::Uuid;
+
+    use super::*;
+
+    struct PlacedDescendant;
+
+    #[async_trait::async_trait]
+    impl DescendantBindingReader for PlacedDescendant {
+        async fn probe(&self, _: DatabaseId, _: &[BindingRef]) -> Result<Vec<DescendantBindingProbe>> {
+            let kind = Kind::Unsupported(UnsupportedKind::Unsupported);
+            Err(Anomaly::from_code(kind.code(), "The descendant binding probe needs all placed owners"))
+        }
+    }
+
+    #[tokio::test]
+    async fn adopt_refuses_an_unsupported_placed_probe_without_recording_evidence() {
+        let binding = BindingRef {
+            place: b"customers".to_vec(),
+            subject: [1; 32],
+            intent: BindingIntent::Adopt {
+                unit: BoundUnit::new(1, [2; 16]),
+                descendant: DatabaseId([3; 16]),
+            },
+        };
+        let receipt = Receipt {
+            key: b"adopt".to_vec(),
+            basis: Cut::new([4; 16], 1),
+            system_time: Timestamp(10),
+            outcome: Outcome::Then,
+            replayed: false,
+            erasure: None,
+            adapter: Some(Evidence::Unrecorded(Refusal::DescendantBindingUnread {
+                bindings: vec![binding],
+                branch: Branch::Primary,
+            })),
+            reservation_guard: None,
+            xact_opening: None,
+            cancelled_deadlines: Vec::new(),
+            not_after: None,
+        };
+        let mut round = ProbeRound::new(Some(Arc::new(PlacedDescendant)));
+        let refused = round.after_refusal(&receipt).await.err().expect("ADOPT must refuse");
+        assert!(refused.is(&Kind::Unsupported(UnsupportedKind::Unsupported)));
+        assert!(round.evidence().probes.is_empty());
+    }
+
+    #[tokio::test]
+    async fn adoption_birth_projects_forks_and_losses_and_rejects_a_disposing_descendant() {
+        let store = crate::test_support::Cell::new().units();
+        let [parent, fork, successor, unrelated] = [1, 2, 3, 4].map(Uuid::from_u128);
+        let birth = lineage::Birth::Fork { at: 7, as_of: None };
+        lineage::record_child(&store, parent, fork, birth, Some(Timestamp(10))).await.unwrap();
+        lineage::record_loss(&store, fork, successor, 9, Some(Timestamp(20))).await.unwrap();
+
+        let [parent_id, fork_id, successor_id, unrelated_id] = [parent, fork, successor, unrelated].map(DatabaseId::from_uuid);
+        let witnessed = adoption_birth(&store, parent_id, successor_id, [parent_id, fork_id, unrelated_id].into_iter())
+            .await.unwrap().unwrap();
+        assert_eq!(witnessed.through, Version(9));
+        assert_eq!(witnessed.t_birth_hi, Some(Timestamp(20)));
+        assert_eq!(witnessed.basis, BTreeMap::from([(parent_id, Version(7)), (fork_id, Version(9))]));
+        assert!(adoption_birth(&store, parent_id, unrelated_id, std::iter::empty()).await.unwrap().is_none());
+
+        CollectionRecords::new(&store).write_tombstone(successor, Some(fork), DisposalEnd::Dropped { end: 15 }).await.unwrap();
+        assert!(lineage::has_child(&store, fork, successor).await.unwrap());
+        assert!(adoption_birth(&store, parent_id, successor_id, std::iter::empty()).await.unwrap().is_none());
     }
 }
