@@ -598,8 +598,12 @@ entity TypedFeedPage {
     -- Each owner of a placed page uses the shared closure, and delivery rechecks it after the owners' pages have been merged.
     -- An ancestor mask advance ends a live stream with incomplete history before a local apply or owner resolution is required.
     -- A historical event with an admitted address retains its receipt when an erase replaces its images with an address-only event.
-    -- On event pages the erased address contains only the table and writer receipt after the interest's place and visibility checks.
+    -- After the interest's place and visibility checks, an erased address contains only the table and writer receipt.
     -- Its place, row identifier and before-image references are empty.
+    -- R113. A hosted delete carries the selected predecessor image from the last version of each valid-time slice it removes.
+    -- A denied or deleted version still covers its slice and cannot expose an older image in its place.
+    -- When the erased family mask covers a replaced image, the delete is address-only under R61 marker admission, on both whole-commit and event pages.
+    -- The range and keyed readers take predecessors from the row history already loaded for the delete's receipt.
     -- The writer signs address slots with the same event identities as the corresponding images.
     -- A single-owner slot carries only its commit, table and writer receipt.
     -- A whole-table interest can admit the slot using the table definition at that commit, including its visibility.

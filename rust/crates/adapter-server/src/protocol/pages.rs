@@ -171,20 +171,21 @@ async fn project_change_window<A>(
             }
             let (place, id) = rtdb_value::place::split_key(&touch.key).ok_or_else(incomplete)?;
             let into_row = |valid, cells| rtdb_tx::typed::cells::row(def, &touch.key, valid, cells).map_err(|_| incomplete());
+            let row_change = |action| {
+                let before = touch.before.iter().map(|(valid, cells)| into_row(*valid, cells)).collect::<Outcome<Vec<_>>>()?;
+                Ok::<_, Reason>(HostedChange::Row(RowChange {
+                    table: name.clone(), place: place.to_vec(), id: id.to_vec(), before, action,
+                }))
+            };
             let change = match &touch.change {
                 AdapterChange::ErasedImage if read.event_pages.is_some() => HostedChange::ErasedAddress { table: name.clone() },
+                AdapterChange::ErasedDelete => HostedChange::ErasedAddress { table: name.clone() },
                 AdapterChange::Erase { end } if !end.as_deref().is_some_and(|end| end.strip_suffix(&[0]) == Some(touch.key.as_slice())) => {
                     HostedChange::ErasedRange { table: name.clone(), place: place.to_vec(), id: id.to_vec(), end: end.clone() }
                 }
-                change => {
-                    let action = match change {
-                        AdapterChange::Put { cells, valid } => ChangeAction::Put(into_row(*valid, cells)?),
-                        AdapterChange::Delete => ChangeAction::Delete,
-                        AdapterChange::Erase { .. } | AdapterChange::ErasedImage => ChangeAction::Erased,
-                    };
-                    let before = touch.before.iter().map(|(valid, cells)| into_row(*valid, cells)).collect::<Outcome<Vec<_>>>()?;
-                    HostedChange::Row(RowChange { table: name.clone(), place: place.to_vec(), id: id.to_vec(), before, action })
-                }
+                AdapterChange::Put { cells, valid } => row_change(ChangeAction::Put(into_row(*valid, cells)?))?,
+                AdapterChange::Delete => row_change(ChangeAction::Delete)?,
+                AdapterChange::Erase { .. } | AdapterChange::ErasedImage => row_change(ChangeAction::Erased)?,
             };
             let selected = keyed.map(|(id, interest)| (id, &interest.rows.selection, scope));
             let ordinary = keyed.is_none().then(|| read.interests.reading(name, place)).into_iter().flatten();
@@ -788,6 +789,29 @@ mod tests {
         assert!(event.id.is_empty() && event.place.is_empty() && event.before.is_empty());
         assert!(next.groups[0].rows.is_empty());
         assert!(next.through_event.is_none());
+    }
+
+    #[tokio::test]
+    async fn a_masked_delete_is_address_only_on_whole_commit_and_positioned_pages() {
+        let mut interests = InterestIndex::default();
+        interests.register(1, selection("items", &[b"home"]), Admission::request(ReaderScope::Unrestricted), None).unwrap();
+        interests.register(2, selection("items", &[b"elsewhere"]), Admission::request(ReaderScope::Unrestricted), None).unwrap();
+        let source = Recording(Mutex::default(), vec![rtdb_database::feeds::AdapterTouch {
+            at: 1, event_key: [5; 32], key: rtdb_value::place::row_key(b"home", b"gone"),
+            change: AdapterChange::ErasedDelete, before: Vec::new(), visible: true, withheld: false, latest_erasure: None,
+        }], Vec::new());
+
+        for event_pages in [None, Some(ChangeLimits::default())] {
+            let read = TypedChangesRead { interests: &interests, after: 0, through: Some(1), limit_groups: 0, after_event: None, event_pages };
+            let RowChangeResponse::Page(page) = project_typed_changes(&source, DatabaseId([1; 16]), read).await.unwrap()
+                else { panic!("the change page") };
+            let [event] = page.groups[0].events.as_slice() else { panic!("only the matching interest") };
+            assert_eq!(event.interest, 1);
+            assert_eq!(event.event, Some(proto::row_event::Event::ErasedAddress(proto::Empty {})));
+            assert_eq!(event.writer_receipt.as_ref().unwrap().event_key.as_ref(), &[5; 32]);
+            assert!(event.id.is_empty() && event.place.is_empty() && event.before.is_empty());
+            assert!(page.groups[0].rows.is_empty());
+        }
     }
 
     #[tokio::test]

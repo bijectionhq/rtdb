@@ -19301,8 +19301,8 @@ class ShellTests(unittest.TestCase):
 
     def test_erased_change_addresses_keep_receipts_and_reject_row_material(self):
         for law, original, replacement in (
-            ("an erased address is delivered only on positioned pages without a row key",
-             "!event_pages || !event.place.is_empty() || !event.id.is_empty()", "!event_pages"),
+            ("a receipt-bound erased address carries no row key",
+             "!event.place.is_empty() || !event.id.is_empty()", "!event.place.is_empty()"),
             ("the erased address wire shape requires its receipt and carries only its table",
              "event.writer_receipt.is_none() || !event.place.is_empty()", "!event.place.is_empty()"),
             ("the erased address wire shape requires its receipt and carries only its table",
@@ -21612,8 +21612,8 @@ class ShellTests(unittest.TestCase):
              "if after < min_floor {\n        return expired_floor(&history, floor().await?, &time)",
              "if after <= min_floor {\n        return expired_floor(&history, floor().await?, &time)"),
             ("erased puts and deletes are masked before projection and paging",
-             "StoredOperation::Put(_) | StoredOperation::Delete if hidden => AdapterChange::ErasedImage,",
-             "StoredOperation::Put(_) if hidden => AdapterChange::ErasedImage,"),
+             "StoredOperation::Delete if hidden => AdapterChange::ErasedDelete,",
+             "StoredOperation::Delete if hidden => AdapterChange::Delete,"),
             ("erased puts and deletes are masked before projection and paging",
              "StoredOperation::Redacted => AdapterChange::ErasedImage,",
              "StoredOperation::Redacted => AdapterChange::Delete,"),

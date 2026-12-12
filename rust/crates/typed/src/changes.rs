@@ -299,11 +299,12 @@ pub fn prior_images<T>(
 where
     T: Clone,
 {
+    let replaced_end = replaced.to.unwrap_or(i64::MAX);
     let mut covered = Vec::new();
     let mut images = Vec::new();
     for (valid, image) in edits {
         let lo = valid.from.max(replaced.from);
-        let hi = valid.to.unwrap_or(i64::MAX).min(replaced.to.unwrap_or(i64::MAX));
+        let hi = valid.to.unwrap_or(i64::MAX).min(replaced_end);
         if lo >= hi { continue; }
         if let Some(image) = image {
             images.extend(uncovered(&covered, lo, hi).into_iter().map(|(from, to)| {
@@ -311,6 +312,29 @@ where
             }));
         }
         cover(&mut covered, lo, hi);
+        if covered.as_slice() == [(replaced.from, replaced_end)] { break; }
     }
     images
+}
+
+#[derive(Clone, Copy)]
+pub enum PriorImage<T> {
+    Readable(T),
+    Masked,
+}
+
+/// A masked predecessor slice turns its delete into an address-only event.
+/// An actual deletion still covers older edits without contributing an image.
+pub fn change_before_images<T: Clone>(
+    edits: impl IntoIterator<Item = (ValidTime, Option<PriorImage<T>>)>, replaced: ValidTime, deleting: bool,
+) -> Option<Vec<(ValidTime, T)>> {
+    let mut before = Vec::new();
+    for (valid, image) in prior_images(edits, replaced) {
+        match image {
+            PriorImage::Readable(image) => before.push((valid, image)),
+            PriorImage::Masked if deleting => return None,
+            PriorImage::Masked => {}
+        }
+    }
+    Some(before)
 }

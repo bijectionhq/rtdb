@@ -633,6 +633,9 @@ It searches vectors exactly because it has no learned router.
 
 The typed change feed uses the same predecessor-image fold and interest projection in hosted and embedded reads.
 The adapter codec places readable before and put images in one Arrow stream per table and references them by index within a commit group.
+An ordinary hosted delete carries the last predecessor image of each replaced valid-time slice admitted by the reader and selection (R113).
+The hosted range and keyed paths use the retained history already loaded for the receipt, so before-images require no additional row or file lookup.
+A delete with a masked predecessor delivers the R61 address-only shape under marker admission, including on whole-commit pages.
 
 ## The masking mark
 

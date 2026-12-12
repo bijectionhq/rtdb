@@ -181,7 +181,7 @@ pub(crate) fn change_groups<A>(page: &proto::RowChangePage, interests: &Interest
             if table != Some(true) || event.event.is_none()
                 || (matches!(event.event, Some(Event::Put(_))) || !event.before.is_empty()) && selection.ids_only
                 || !event.before.is_empty() && !matches!(event.event, Some(Event::Put(_) | Event::Delete(_)))
-                || matches!(event.event, Some(Event::ErasedAddress(_))) && (!event_pages || !event.place.is_empty() || !event.id.is_empty())
+                || matches!(event.event, Some(Event::ErasedAddress(_))) && (!event.place.is_empty() || !event.id.is_empty())
             {
                 return Err(invalid());
             }
