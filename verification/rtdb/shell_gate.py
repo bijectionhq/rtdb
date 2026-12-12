@@ -1433,7 +1433,11 @@ class ShellTests(unittest.TestCase):
         for shell, law, original, mutants in (
             ('hold-lease-settle', 'HG3\u2032 (c) a lease settles an instance it saw at or after the add, through its sent extent (REDESIGNED \u00a72.10-H.19 G1)',
              'fence_seen >= instance.added_at && through.0 >= sent_through.0',
-             ('fence_seen == instance.added_at && through.0 >= sent_through.0', 'through.0 >= sent_through.0', 'fence_seen >= instance.added_at')),
+             ('fence_seen == instance.added_at && through.0 >= sent_through.0', 'through.0 >= sent_through.0', 'fence_seen >= instance.added_at',
+              # H.19 G1: case (c) requires the current generation (starves under slot churn)
+              'fence_seen >= slot.gating_gen && through.0 >= sent_through.0',
+              # H.19 G1: fence_seen compared with another instance's added_at
+              'fence_seen >= other.added_at && through.0 >= sent_through.0')),
             ('hold-lease-before-fence', 'HG3 an Opening lease settles only under the fixed-tenure rule (\u00a72.10-H.8)',
              'Some(HoldLeaseState::Opening { .. }) => false,', ('Some(HoldLeaseState::Opening { .. }) => true,',)),
             ('hold-lease-settle', 'HG3\u2032 the generation moves only when the instance set changes, and the slot is never deleted (\u00a72.10-H.19.0, G1)',
@@ -1903,6 +1907,49 @@ class ShellTests(unittest.TestCase):
              ('.cloned().collect();',)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_hold_h19_completion_mutants(self):
+        """\u00a72.10-H-h (H.15.1, H.15.10, H.19 U1, U3, U8, U12, G11): the H.19 shells H-h binds to landed code reject their mutants."""
+        for shell, law, original, mutants in (
+            ('hold-lease-unknown-tail', 'H.15.1 publishing a lease never waits on the stream: it records the sent extent every released ticket raised (\u00a72.10-H.15.1)',
+             'HoldLeaseState::Open { fence_seen: view.gating_gen, sent_through: Lsn(self.sent_through().0) }',
+             ('HoldLeaseState::Open { fence_seen: view.gating_gen, sent_through: Lsn(*self.settled.borrow()) }',)),
+            # lower sent_through without recovery
+            ('hold-lease-unknown-tail', 'H.15.1 the sent extent only rises with released tickets; only recovery republishes it at the recovered end (\u00a72.10-H.15.1, H.19 U1)',
+             'self.sent_through.fetch_max(last.0, Ordering::AcqRel);',
+             ('self.sent_through.store(last.0, Ordering::Release);',)),
+            # recovery re-sends outside the gate
+            ('hold-lease-unknown-tail', 'U3 every send, a re-send included, is gate-checked afresh before it is handed to the keeper (\u00a72.10-H.19 U3)',
+             'match gate.check(&gated, |index, ancestor| batch.writes[index].family_mask_read.newest(ancestor.into_bytes()), Lsn(batch.cut.through)).await {',
+             ('match Ok::<GateCheck, Anomaly>(GateCheck::Exempt) {',)),
+            ('hold-lease-unknown-tail', 'U3 a recovered not-landed batch is re-sent as a new gated send: it re-enters the send path, whose every batch is gate-checked (\u00a72.10-H.19 U3)',
+             '                        unclaimed.push_front(batch);\n',
+             ('                        let _ = batch;\n',)),
+            # recovery only after renew
+            ('hold-lease-unknown-tail', "U8 an unknown append's recovery republishes the recovered end on its own, whatever a renewal saw (\u00a72.10-H.19 U8)",
+             '            gate.settle_recovered(head).await?;\n',
+             ('            if *gate.recovery_due().borrow() { gate.settle_recovered(head).await?; }\n',)),
+            # a failed renew admits gated sends on a stale view
+            ('hold-gate-store-down', 'H.15.10 a renewal that fails refuses gated sends Busy until one succeeds; no gated send is admitted on a stale view (\u00a72.10-H.15.10)',
+             'state.read_at.is_some_and(|read_at| read_at.elapsed() < self.interval)',
+             ('state.read_at.is_some()',)),
+            ('hold-gate-store-down', 'H.15.10 a renewal that fails refuses gated sends Busy until one succeeds; no gated send is admitted on a stale view (\u00a72.10-H.15.10)',
+             '            self.renew().await.map_err(|_| fenced())?;',
+             ('            if self.renew().await.is_err() { return Ok(GateCheck::Exempt); }',)),
+            # coordinator's read only
+            ('hold-gate-per-unit', "U12 a committing Xact's mask read is the per-ancestor minimum over the coordinator's decision read and every share's prepare read (\u00a72.10-H.19 U12)",
+             '                xact.hold_mask = Some(rtdb_fold_core::erasure::LedgerMark::empty());\n',
+             ('',)),
+            # eraser re-sends the rewind
+            ('hold-private-rewind', 'G11 the eraser settles a pending private rewind by fencing its working segment and never sends the rewind itself (\u00a72.10-H.19 G11 step 2)',
+             '    Ok(Some(SettledStream::PrivateRewind { base: base.value, through }))',
+             ('    registers.commit_restore_frame(&log.db, through).await.map_err(rtdb_log::log_error)?;\n    Ok(Some(SettledStream::PrivateRewind { base: base.value, through }))',)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+        # renew waits for settlement under the lock
+        self.check_forbidden_replacements('hold-lease-unknown-tail', 'H.15.1 no renewal waits for settlement under the gate lock (\u00a72.10-H.15.1)',
+            "        let mut state = self.state.write().await;\n        if self.current(&state) { return Ok(()); }",
+            ("        let mut state = self.state.write().await;\n        let _ = self.settled.subscribe().wait_for(|settled| *settled >= self.sent_through()).await;\n        if self.current(&state) { return Ok(()); }",))
 
     def test_hold_certified_reader_mutants(self):
         """\u00a72.10-H-e (H.3, H.13.2, H.14, H.19 U11, G10, G11 step 3): each law rejects its mutant."""

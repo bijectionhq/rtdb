@@ -1,0 +1,45 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/unit-store/src/crypt/lineage/hold_fence/gate.rs"
+      ],
+      "require": {
+        "H.15.1 publishing a lease never waits on the stream: it records the sent extent every released ticket raised (\u00a72.10-H.15.1)": "HoldLeaseState::Open \\{ fence_seen: view\\.gating_gen, sent_through: Lsn\\(self\\.sent_through\\(\\)\\.0\\) \\}",
+        "H.15.1 the sent extent only rises with released tickets; only recovery republishes it at the recovered end (\u00a72.10-H.15.1, H.19 U1)": "impl Drop for GateTicket \\{\\s*fn drop\\(&mut self\\) \\{\\s*if let Some\\(last\\) = self\\.last \\{\\s*self\\.sent_through\\.fetch_max\\(last\\.0, Ordering::AcqRel\\);[\\s\\S]*?pub async fn settle_recovered\\(&self, through: KeeperLsn\\) -> Result<\\(\\)> \\{[\\s\\S]*?self\\.sent_through\\.store\\(through\\.0, Ordering::Release\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/unit-store/src/crypt/lineage/hold_fence/gate.rs"
+      ],
+      "forbid": {
+        "H.15.1 no renewal waits for settlement under the gate lock (\u00a72.10-H.15.1)": "wait_sent|\\.wait_for\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/writer/submission.rs"
+      ],
+      "require": {
+        "U3 a recovered not-landed batch is re-sent as a new gated send: it re-enters the send path, whose every batch is gate-checked (\u00a72.10-H.19 U3)": "gate\\.settle_recovered\\(writer\\.acknowledged\\)\\.await[\\s\\S]*?for batch in again\\.into_iter\\(\\)\\.rev\\(\\) \\{\\s*unclaimed\\.push_front\\(batch\\);\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/writer/append.rs"
+      ],
+      "require": {
+        "U3 every send, a re-send included, is gate-checked afresh before it is handed to the keeper (\u00a72.10-H.19 U3)": "let gated = match HoldGate::classify\\(batch\\.writes\\.iter\\(\\)\\.map\\(\\|write\\| \\{[\\s\\S]*?\\}\\)\\) \\{[\\s\\S]*?\\};\\s*match gate\\.check\\(&gated, \\|index, ancestor\\| batch\\.writes\\[index\\]\\.family_mask_read\\.newest\\(ancestor\\.into_bytes\\(\\)\\), Lsn\\(batch\\.cut\\.through\\)\\)\\.await \\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/writer/recovery.rs"
+      ],
+      "require": {
+        "U8 an unknown append's recovery republishes the recovered end on its own, whatever a renewal saw (\u00a72.10-H.19 U8)": "if let Some\\(gate\\) = self\\.database\\.write_state\\.writer\\.as_ref\\(\\)\\.and_then\\(\\|writer\\| writer\\.hold_gate\\.as_ref\\(\\)\\) \\{\\s*gate\\.settle_recovered\\(head\\)\\.await\\?;"
+      }
+    }
+  ]
+}

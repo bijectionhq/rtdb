@@ -24,6 +24,14 @@
       "require": {
         "HG2 an ancestor mark advance only refuses affected decisions writing a unit that ancestor closed (REDESIGNED \u00a72.10-H.1.3, H.17.2(1), H.19 G8)": "for \\(index, frame\\) in &frames\\.frames \\{\\s*let Some\\(units\\) = frame\\.written_units\\(\\) else \\{ continue \\};\\s*for \\(ancestor, mask\\) in &state\\.masks \\{\\s*if mask\\.mark <= mark_read\\(\\*index, \\*ancestor\\) \\{ continue; \\}\\s*if units\\.iter\\(\\)\\.any\\(\\|unit\\| \\(mask\\.closes\\)\\(unit\\)\\) \\{"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/writer/cross_attempt.rs"
+      ],
+      "require": {
+        "U12 a committing Xact's mask read is the per-ancestor minimum over the coordinator's decision read and every share's prepare read (\u00a72.10-H.19 U12)": "if committing && let Some\\(xact\\) = frames\\.last_mut\\(\\) \\{\\s*xact\\.hold_mask = Some\\(rtdb_fold_core::erasure::LedgerMark::empty\\(\\)\\);"
+      }
     }
   ]
 }

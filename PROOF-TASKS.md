@@ -5647,3 +5647,33 @@ Model reseal as replacement by an injective generation unit and prove that closi
   No record carries more than HOLD_INLINE_BYTES of copies, and an oversized capture terminates within three rounds or raises CaptureTooLarge (CaptureTerminates).
 - maps-to: §2.10-H.19.3 HC5′; H.15.7; H.19 U10, G9; `HoldGateXact`; `hold-capture-large`, `hold-after-older-erase`, `scoped-erase`.
 - mutation-controls: inline everything, non-deterministic copy key, pre-copy a live issuer version, no filter on pre-copies, own freeze refuses its pre-copy, any freeze admits a pre-copy, copy a pre-copied version again inline.
+
+### §2.10-H H-h `HoldGateXact`: HG3′ settle
+
+- status: todo
+- files: `verification/tla/HoldGateXact.tla` (new), `rust/crates/unit-store/src/crypt/lineage/hold_fence.rs`, `rust/crates/unit-store/src/crypt/lineage/hold_fence/gate.rs`, `rust/crates/writer/src/multi/erasure/hold.rs`
+- obligation: A stream of member D is settled for instance I iff, under the H.8 order (Opening before the slot read; the eraser's instance before its lease read, the lease read before its fresh keeper cut) and the G5 order (the slot before every ancestor mark), (a) there is no lease, (b) the lease is Ended with through >= last, (c) fence_seen >= I.added_at with through >= sent_through, or (d) a newer tenure, a Cold or End head, or a fenced private segment fixes its appends.
+  Once every stream of D is settled, no version of held(I) lands above the settled cut (HG3′), under slot churn (instances added and removed; gating_gen monotonic, removal permanent), unknown tails recovered by SL′ (U1, U3, U8) and the G6 takeover; nothing settles by age.
+- maps-to: §2.10-H.19.3 HG3′; H.8; H.15.1; H.19 G1, G5, G6, G11, U1, U2, U3, U8; `hold-lease-settle`, `hold-lease-before-fence`, `hold-lease-unknown-tail`, `hold-stream-takeover`, `hold-private-rewind`.
+- mutation-controls: case (c) requires the current generation (liveness: starves under churn), fence_seen compared with another instance's added_at, phase move bumps gating_gen, marks read before the slot, update sent_through after the guard drop, recovery re-sends outside the gate, settle a stale Open lease by age, settle at the base's head cut.
+
+### §2.10-H H-h `HoldGateXact`: HG5, HG6 and HC7
+
+- status: todo
+- files: `verification/tla/HoldGateXact.tla` (new), `rust/crates/unit-store/src/crypt/lineage/hold_fence.rs`, `rust/crates/unit-store/src/crypt/lineage/hold_fence/gate.rs`, `rust/crates/writer/src/multi/erasure.rs`, `rust/crates/shard/src/multi/writer/hold.rs`, `rust/crates/shard/src/multi/home.rs`, `rust/crates/cell/src/lifecycle/node_heads.rs`
+- obligation: An issuer is never gated by, nor settled for, its own instances; its own streams are covered at v-1 by the Xact's X1 holds and K9 at decision (HG5).
+  Every mask publication is the publication of a Publishing instance gating every unit; a committed hold's Granted{v} becomes Publishing{v} by one CAS, and a Publishing instance is removed only after its mark is visible; a reader that sees it removed reads a mark at or above the published one (HG6, U5, G4, G5).
+  A Home's due acts only on instances its own database issued, and no instance outlives its issuer's End (HC7, G3, U7).
+- maps-to: §2.10-H.19.3 HG5, HG6, HC7; H.19 G2, G3, G4, G5, U5, U7; `hold-fork-issuer-commits`, `root-publication-exclusive`, `hold-sibling-issuers`, `hold-issuer-handoff`.
+- mutation-controls: self in the gating set, due publishes under the hold instance, front publishes a hold receipt, N = 1 removes the hold instance after publishing, Publishing removed on timeout, drop a Publishing instance before its mark, due judges every instance, Granted matched by v alone, End with a live instance.
+
+### §2.10-H H-h `HoldGateXact`: liveness under fairness (CaptureTerminates, HeldUnitNeverAboveCapturedCut, NoGateBlockedObligation)
+
+- status: todo
+- files: `verification/tla/HoldGateXact.tla` (new), `rust/crates/shard/src/multi/writer/hold.rs`, `rust/crates/shard/src/multi/writer/scoped.rs`, `rust/crates/unit-store/src/crypt/lineage/hold_fence.rs`, `rust/crates/writer/src/multi/erasure/hold.rs`
+- obligation: Under weak fairness of renewals, recoveries, takeovers (seat available), Home's dues and turns, every hold capture ends: it commits, refuses retryably, or raises hold-capture-blocked within three rounds (CaptureTerminates; H.2.6, H.15.7); the slot's hold queue is FIFO with stale heads expiring, the re-scan runs once and births are never refused, so no cycle exists between publications and holds, restorers and instances, or a coordinator and its own freeze (U10) or its own instances (G2).
+  No held unit's version lands above a member's captured cut while the instance stands (HeldUnitNeverAboveCapturedCut, H.4).
+  No exempt obligation (Held, Copy, Refuse, Void, Control, idle Beacon, root publication, rewind exposure) is ever blocked by a gate (NoGateBlockedObligation, H.4, H.15.10).
+  HC3′ bounds every instance's lifetime by TURN_CAP + X8 + one failover + one mask publication + rho + HOLD_ARM_WAIT + X8 + one seat failover.
+- maps-to: §2.10-H.4; H.19.3 HC3′; H.19.5 liveness; H.15.7; H.19 G6, G7, U6, U8, U10; `hold-stream-takeover`, `hold-issuer-handoff`, `hold-sibling-issuers`, `hold-capture-large`, `hold-gate-exempt-frames`, `hold-gate-store-down`.
+- mutation-controls: wait for (d) without a takeover, re-scan until quiet, no queue, own freeze refuses its pre-copy, inline everything, recovery only after renew, a failed renew admits gated sends on a stale view, renew waits for settlement under the lock.
