@@ -2761,6 +2761,14 @@ message OwnerCompleteThrough {
   optional sint64 time_micros = 4;
   CutCertificate certificate = 5;
   TimeWitness time_witness = 6;
+  // The seated span whose clipped cells the certificate covers.
+  TenancyRef tenancy = 7;
+}
+
+message TenancyRef {
+  // The 32-byte RTDB digest of the participant.
+  bytes participant = 1;
+  uint64 tenure = 2;
 }
 
 message TimeWitness {

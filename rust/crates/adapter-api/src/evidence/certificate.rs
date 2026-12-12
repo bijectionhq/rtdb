@@ -411,11 +411,26 @@ pub fn verify_change_page(
 pub fn verify_owner_change_page(
     page: &proto::RowChangePage, database: [u8; 16], after: u64, selection: &Selection, owner: u32, state: &mut ClientState,
 ) -> Result<Verified> {
+    verify_owner_progress(page, database, after, selection, owner, None, state)
+}
+
+/// Verifies one owner's clipped window of a seated span. The caller supplies the requested tenancy.
+pub fn verify_tenancy_owner_change_page(
+    page: &proto::RowChangePage, database: [u8; 16], after: u64, selection: &Selection, owner: u32,
+    tenancy: &proto::TenancyRef, state: &mut ClientState,
+) -> Result<Verified> {
+    verify_owner_progress(page, database, after, selection, owner, Some(tenancy), state)
+}
+
+fn verify_owner_progress(
+    page: &proto::RowChangePage, database: [u8; 16], after: u64, selection: &Selection, owner: u32,
+    tenancy: Option<&proto::TenancyRef>, state: &mut ClientState,
+) -> Result<Verified> {
     let invalid = || Invalid::Malformed.anomaly();
     let cut = required(&page.through)?;
     let complete = required(&page.owner_complete_through)?;
     if cut.database_id.as_ref() != database || page.after != after || cut.position <= after || cut.position > complete.version
-        || complete.owner != owner || page.certificate.is_some() || page.placement_boundary
+        || complete.owner != owner || complete.tenancy.as_ref() != tenancy || page.certificate.is_some() || page.placement_boundary
         || page.sealed.is_some() || page.frame.is_some() || page.frame_sealed.is_some()
     {
         return Err(invalid());
@@ -428,8 +443,25 @@ pub fn verify_owner_change_page(
     if progress.epoch != complete.epoch || progress.time.map(|time| time.0) != complete.time_micros {
         return Err(invalid());
     }
+    if let Some(expected) = tenancy {
+        let [window] = selection.windows.as_slice() else { return Err(invalid()); };
+        if !tenancy_covers_owner(&verified.tenancy, expected, window, progress) {
+            return Err(Invalid::Tenancy.anomaly());
+        }
+    }
     *state = next;
     Ok(verified)
+}
+
+fn tenancy_covers_owner(
+    spans: &[core::VerifiedTenancy], expected: &proto::TenancyRef, window: &rtdb_value::cell::CellRange,
+    progress: &core::VerifiedOwnerPage,
+) -> bool {
+    let [seat] = spans else { return false; };
+    matches!(seat.owners.as_slice(), [owned] if owned.shard == progress.owner && owned.epoch == progress.epoch
+        && owned.cells == [*window])
+        && seat.seated && seat.span.tenure == expected.tenure
+        && seat.span.participant.as_slice() == expected.participant.as_ref()
 }
 
 fn decode_time_witness(wire: &proto::TimeWitness) -> Result<core::TimeWitness> {
@@ -612,6 +644,34 @@ mod tests {
         assert_eq!(verify_owner_change_page(&page, [1; 16], 10, &selection, 2, &mut state).unwrap_err().code, CERTIFICATE_INVALID);
         assert_eq!(verify_change_page(&page, [1; 16], 10, &selection, &mut state).unwrap_err().code, CERTIFICATE_INVALID);
         assert_eq!(state, ClientState::default());
+    }
+
+    #[test]
+    fn owner_tenancy_proof_must_cover_the_whole_clipped_window_with_the_expected_seat() {
+        use rtdb_history::mark_fold::TenancyLeaf;
+        use rtdb_value::cell::CellRange;
+
+        let window = CellRange { start: 5, end: Some(12) };
+        let expected = proto::TenancyRef { participant: Bytes::from_static(&[2; 32]), tenure: 3 };
+        let span = core::VerifiedTenancy {
+            span: TenancyLeaf {
+                cells: CellRange { start: 0, end: Some(20) }, participant: [2; 32], tenure: 3, decision: [3; 32],
+                seated_database: [1; 16], seated_marker: 0, claims_required: true,
+            },
+            seated: true,
+            owners: vec![core::TenancyOwner { shard: 2, epoch: 5, cells: vec![window] }],
+        };
+        let progress = core::VerifiedOwnerPage { owner: 2, epoch: 5, time: None };
+        assert!(tenancy_covers_owner(std::slice::from_ref(&span), &expected, &window, &progress));
+        assert!(!tenancy_covers_owner(&[], &expected, &window, &progress));
+        let changed = proto::TenancyRef { tenure: 4, ..expected.clone() };
+        assert!(!tenancy_covers_owner(std::slice::from_ref(&span), &changed, &window, &progress));
+        let mut clipped = span.clone();
+        clipped.owners[0].cells[0].end = Some(11);
+        assert!(!tenancy_covers_owner(&[clipped], &expected, &window, &progress));
+        let mut inherited = span;
+        inherited.seated = false;
+        assert!(!tenancy_covers_owner(&[inherited], &expected, &window, &progress));
     }
 
     #[test]

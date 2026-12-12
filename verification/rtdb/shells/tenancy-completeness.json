@@ -1,0 +1,13 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/adapter-api/src/evidence/certificate.rs"
+      ],
+      "require": {
+        "SP8′ an owner page echoes the requested tenure and is judged from its nested certificate": "let complete = required\\(&page\\.owner_complete_through\\)\\?;[\\s\\S]*?complete\\.tenancy\\.as_ref\\(\\) != tenancy[\\s\\S]*?let verified = verify_wire\\(required\\(&complete\\.certificate\\)\\?, database, complete\\.version, selection, &kind, &mut next\\)\\?;[\\s\\S]*?!tenancy_covers_owner\\(&verified\\.tenancy, expected, window, progress\\)[\\s\\S]*?\\*state = next;",
+        "SP8′ step 3′ must prove one seated span across the whole clipped window at the certified owner and epoch": "let \\[seat\\] = spans else \\{ return false; \\};\\s*matches!\\(seat\\.owners\\.as_slice\\(\\), \\[owned\\] if owned\\.shard == progress\\.owner && owned\\.epoch == progress\\.epoch\\s*&& owned\\.cells == \\[\\*window\\]\\)\\s*&& seat\\.seated && seat\\.span\\.tenure == expected\\.tenure\\s*&& seat\\.span\\.participant\\.as_slice\\(\\) == expected\\.participant\\.as_ref\\(\\)"
+      }
+    }
+  ]
+}

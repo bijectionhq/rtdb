@@ -4016,6 +4016,14 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: custody tenancy §R4.2 (SL3), SHARD-v2 R57 and X4.
 - mutation-controls: skip the retained check, treat the arm's own earlier write as vacant, write an unchecked tombstone, and accept a sliced put on a shard that does not own its cell.
 
+## Custody tenancy SP8′ authenticated owner progress
+
+- status: todo
+- files: `rust/crates/adapter-api/src/evidence/certificate.rs`, `rust/crates/history/src/certificate.rs`, `spec/shard.allium`.
+- obligation: An owner page proves one seated span covers every requested cell of its clipped window at the expected owner and epoch. The minimum over all clipped owner windows establishes the complete cut.
+- maps-to: custody tenancy §A.8 (SP8′), R87 §2.13.1 and R79 steps 3′ and 4.
+- mutation-controls: accept the echo alone, omit the tenure certificate, accept a partially covered window, allow another owner epoch or accept an inherited unseated span.
+
 ## Custody tenancy lazy sections and retained editions
 
 - status: todo

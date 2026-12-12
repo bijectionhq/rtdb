@@ -1292,6 +1292,10 @@ entity CertifiedOwnerPage {
 -- A later discharge can satisfy an earlier erase and re-arms any earlier compaction dues whose receipts land.
 -- A landing receipt advances its existing due keys, then advances the current closed-anchor owners from fresh durable placement.
 
+-- Custody tenancy §A.8 (SP8′): each certified owner page for a tenancy proves the requested seated participant and tenure over its whole clipped cell window.
+-- The tenancy and its owner epoch come from the nested cut certificate and step 3′ before the page advances the verified state.
+-- The complete-through of a straddling span is the minimum over its certified owner windows.
+
 -- Custody tenancy §R4.1 (PO-1 through PO-3): the lazy edit is part of an owner transaction and travels beside the record in its placed share.
 -- Checkpoints retain the ordered editions above the history floor and the edition in force at the floor.
 -- A fork or loss successor inherits the edition at the selected cut with its original seating identity and admits both lazy families in its own genesis.

@@ -16460,6 +16460,20 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("sliced-places", law, original, (mutant,))
 
+    def test_tenancy_owner_completeness_requires_the_certified_clipped_seat(self):
+        for law, original, mutants in (
+            ("SP8′ an owner page echoes the requested tenure and is judged from its nested certificate",
+             "complete.tenancy.as_ref() != tenancy", ("false",)),
+            ("SP8′ an owner page echoes the requested tenure and is judged from its nested certificate",
+             "!tenancy_covers_owner(&verified.tenancy, expected, window, progress)", ("false",)),
+            ("SP8′ step 3′ must prove one seated span across the whole clipped window at the certified owner and epoch",
+             "owned.shard == progress.owner && owned.epoch == progress.epoch\n        && owned.cells == [*window]",
+             ("owned.cells == [*window]", "owned.shard == progress.owner && owned.epoch == progress.epoch",)),
+            ("SP8′ step 3′ must prove one seated span across the whole clipped window at the certified owner and epoch",
+             "seat.seated && seat.span.tenure == expected.tenure", ("seat.span.tenure == expected.tenure",)),
+        ):
+            self.check_rejected_replacements("tenancy-completeness", law, original, mutants)
+
     def test_tenancy_trail_checks_roots_clips_proofs_and_keeps_unrelated_feeds_open(self):
         for law, original, mutants in (
             ('legacy trail bytes end before any tenancy root (SP7′)',
