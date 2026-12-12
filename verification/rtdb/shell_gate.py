@@ -1070,8 +1070,8 @@ class ShellTests(unittest.TestCase):
              'report.until = self.next_freeze_clear();\n                report.waiting = report.until.is_some();',
              ('report.until = None;\n                report.waiting = report.until.is_some();', 'report.until = self.next_freeze_clear();\n                report.waiting = false;')),
             ('the first freeze this owner holds passes the bound at its freeze instant plus X8, counting only open anchors it owns (SHARD-v2 §5.1 K4, R56)',
-             '.filter(|(unit, anchor)| anchor.closed.is_none() && placement.owner(unit.cell()).shard == shard)\n            .filter_map(|(_, anchor)| anchor.erasing.map(|erasing| Timestamp(erasing.since_micros.saturating_add(bound))))\n            .min()',
-             ('.filter(|(unit, anchor)| placement.owner(unit.cell()).shard == shard)\n            .filter_map(|(_, anchor)| anchor.erasing.map(|erasing| Timestamp(erasing.since_micros.saturating_add(bound))))\n            .min()', '.filter(|(unit, anchor)| anchor.closed.is_none())\n            .filter_map(|(_, anchor)| anchor.erasing.map(|erasing| Timestamp(erasing.since_micros.saturating_add(bound))))\n            .min()', '.filter(|(unit, anchor)| anchor.closed.is_none() && placement.owner(unit.cell()).shard == shard)\n            .filter_map(|(_, anchor)| anchor.erasing.map(|erasing| Timestamp(erasing.since_micros)))\n            .min()', '.filter(|(unit, anchor)| anchor.closed.is_none() && placement.owner(unit.cell()).shard == shard)\n            .filter_map(|(_, anchor)| anchor.erasing.map(|erasing| Timestamp(erasing.since_micros.saturating_add(bound))))\n            .max()')),
+             '.filter(|(unit, anchor)| anchor.closed.is_none() && placement.owner(unit.cell()).shard == shard)\n        .filter_map(|(_, anchor)| anchor.erasing.map(|erasing| Timestamp(erasing.since_micros.saturating_add(bound))))\n        .min()',
+             ('.filter(|(unit, anchor)| placement.owner(unit.cell()).shard == shard)\n        .filter_map(|(_, anchor)| anchor.erasing.map(|erasing| Timestamp(erasing.since_micros.saturating_add(bound))))\n        .min()', '.filter(|(unit, anchor)| anchor.closed.is_none())\n        .filter_map(|(_, anchor)| anchor.erasing.map(|erasing| Timestamp(erasing.since_micros.saturating_add(bound))))\n        .min()', '.filter(|(unit, anchor)| anchor.closed.is_none() && placement.owner(unit.cell()).shard == shard)\n        .filter_map(|(_, anchor)| anchor.erasing.map(|erasing| Timestamp(erasing.since_micros)))\n        .min()', '.filter(|(unit, anchor)| anchor.closed.is_none() && placement.owner(unit.cell()).shard == shard)\n        .filter_map(|(_, anchor)| anchor.erasing.map(|erasing| Timestamp(erasing.since_micros.saturating_add(bound))))\n        .max()')),
             ("a lane keeps no clock for the scoped-erase jobs: its driver selects on its stop, its queue, home's push and its expiry, in that order and no other (SHARD-v2 §5.1 R56)",
              '                continue;\n            }\n            () = async { tokio::time::sleep(expiry.expect("an armed expiry")).await }, if expiry.is_some() => {',
              ('                continue;\n            }\n            () = async { tokio::time::sleep(std::time::Duration::from_secs(5)).await }, if writer.scope_jobs_due() => {\n                writer.run_scope_jobs().await;\n            }\n            () = async { tokio::time::sleep(expiry.expect("an armed expiry")).await }, if expiry.is_some() => {',)),
@@ -9768,7 +9768,7 @@ class ShellTests(unittest.TestCase):
              ("// The old mail is gone.",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
-        self.check_rejected_replacements(
+        self.check_forbidden_replacements(
             "scope-mail-deleted", "D4 retired scope mail has no Rust entry point",
             "const SCOPE_RETRY: Duration =", ("pub fn post_scope_job() {}\nconst SCOPE_RETRY: Duration =",),
         )
@@ -26106,8 +26106,8 @@ class ShellTests(unittest.TestCase):
              "Ok(false) => return Ok(FireOutcome::NotYet),",
              ("Ok(false) => return Ok(FireOutcome::Done),", 'Ok(false) => return Err(scope_job_pending("Missing purge")),')),
             ("a missing or unreadable purge receipt waits before Home wakes",
-             "drop(self.acts.wake(issuer, false, SeatKind::Erasure).await?);",
-             ("drop(self.acts.wake(Db(due.database), false, SeatKind::Erasure).await?);",)),
+             "if matches!(self.acts.wake(issuer, false, SeatKind::Erasure).await?, Outcome::Redirect { .. }) {",
+             ("if matches!(self.acts.wake(Db(due.database), false, SeatKind::Erasure).await?, Outcome::Redirect { .. }) {",)),
             ("advance replaces an unclaimed occurrence only with an earlier one",
              "&& marker.at < armed.at", ("&& marker.at > armed.at",)),
             ("an advance while claimed sets the rearmed bit before the claim can retire",
