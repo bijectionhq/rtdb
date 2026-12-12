@@ -53,7 +53,7 @@ fn start_cmp(order: &[OrderKey], left: Option<&Keyset>, right: Option<&Keyset>) 
 
 impl Node {
     fn cmp(&self, order: &[OrderKey], bounds: &Bounds, id: InterestId) -> Ordering {
-        start_cmp(order, bounds.after.as_deref(), self.bounds.after.as_ref()).then(id.cmp(&self.id))
+        start_cmp(order, bounds.after.as_deref(), self.bounds.after.as_deref()).then(id.cmp(&self.id))
     }
 
     fn insert(node: Option<Box<Self>>, order: &[OrderKey], bounds: &Bounds, id: InterestId) -> Box<Self> {
