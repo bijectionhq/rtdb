@@ -4,7 +4,6 @@ usage: check.py   (exit 1 when any check fails; each check prints its own findin
 """
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import json
 import cg, cyclegate, ideal, persisted, purity, sealed, stalerefs
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -16,5 +15,5 @@ failed |= persisted.main(['--check'], loaded=(root, crates))
 failed |= purity.main(['--check'], loaded=(root, crates))
 failed |= sealed.main(['--check'], loaded=(root, crates))
 failed |= cyclegate.main([], loaded=(root, crates))
-failed |= ideal.check_main(json.load(open(meta)))
+failed |= ideal.check_main(ideal.resolved_metadata())
 sys.exit(failed)

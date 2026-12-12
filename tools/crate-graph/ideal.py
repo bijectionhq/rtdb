@@ -143,8 +143,6 @@ def permits(src_crate, dst_crate, kind):
         return target == 'Foundation'
     if src == 'edge':
         return target == 'Foundation'
-    if src in INGEST_ADAPTERS:
-        return target in {'Foundation', 'Storage and log'}
     if source == 'Query engine':
         if src in PLUGINS | {'query', 'resolve'}:
             return dst in QUERY_CORE | {'blob', 'keys', 'read-tiers', 'scratch', 'store', 'unit-store'} or target in LOWER_LAYERS[source]
@@ -366,13 +364,14 @@ def check_doc(target, allowed):
     return problems
 
 
+def resolved_metadata():
+    return json.loads(subprocess.check_output(
+        ['cargo', 'metadata', '--offline', '--format-version', '1'],
+        cwd=REPO, text=True,
+    ))
+
+
 def check_main(meta):
-    if not meta.get('resolve'):
-        resolved = subprocess.check_output(
-            ['cargo', 'metadata', '--offline', '--format-version', '1'],
-            cwd=REPO, text=True,
-        )
-        meta = json.loads(resolved)
     packages = workspace(meta)
     allowed = read_allow(ALLOW)
     found = inversions(packages) | forbidden_edges(packages, meta) | path_inversions(packages, REPO)
@@ -403,9 +402,9 @@ def report(out):
 
 if __name__ == '__main__':
     if not sys.argv[1:] or sys.argv[1:] == ['--check']:
-        meta = subprocess.check_output(['cargo', 'metadata', '--offline', '--format-version', '1'],
-                                       cwd=REPO, text=True)
-        sys.exit(check_main(json.loads(meta)))
+        sys.exit(check_main(resolved_metadata()))
     if sys.argv[1:] == ['--self-test']:
         sys.exit(subprocess.call([sys.executable, '-I', '-B', str(HERE / 'tools/test_ideal.py')]))
+    if len(sys.argv) == 3 and sys.argv[1] == '--meta':
+        sys.exit(check_main(json.loads(Path(sys.argv[2]).read_text())))
     report(sys.argv[1])

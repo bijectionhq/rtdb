@@ -1,4 +1,4 @@
-"""usage.py META OUT: measure every internal edge against the source of its dependent.
+"""usage.py [--meta] META OUT: measure every internal edge against the source of its dependent.
 
 For each declared edge (normal, dev, build) it counts references to the dependency's crate name, `use dep::{..}`
 trees included, split by region: prod, feature-gated (with the features), test, build. Writes OUT/edges.json and
@@ -9,7 +9,10 @@ import collections, json, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cg
 
-meta_path, out = sys.argv[1], cg.out_dir(sys.argv[1:])
+args = sys.argv[1:]
+if args[:1] == ['--meta']:
+    args = args[1:]
+meta_path, out = args[0], cg.out_dir(args)
 meta, root, crates = cg.load(meta_path)
 names = set(crates)
 edges = {}
