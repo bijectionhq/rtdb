@@ -27,7 +27,7 @@
     {
       "paths": ["rust/crates/shard/src/multi/topology.rs"],
       "require": {
-        "a split receiver starts with none of its giver's staged parts: they reach it by the handoff of their cells (SHARD-v2 R37, R57 §7)": "let meta = Arc::new\\(base\\.meta\\.without_staging\\(\\)\\);"
+        "a split receiver starts with none of its giver's staged parts: they reach it by the handoff of their cells (SHARD-v2 R37, R57 §7)": "let meta = Arc::new\\(base\\.meta\\.without_staging\\(\\)\\.without_owner_counters\\(\\)\\);\\s*Ok\\(base\\.with_catalog\\(Arc::new\\(catalog\\)\\)\\.with_meta\\(meta\\)\\)"
       }
     },
     {

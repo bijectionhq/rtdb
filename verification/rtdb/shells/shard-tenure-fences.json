@@ -52,7 +52,7 @@
       ],
       "require": {
         "D′ collects surviving head registers outside the row cut (R84 RC7)": "if !bound\\.placed\\.contains_key\\(&shard\\) \\{[\\s\\S]*?let head = base\\.head\\(&home\\)\\.await\\?;\\s*surviving_fences\\.push\\(head\\.meta\\.fence_floors\\(\\)\\.clone\\(\\)\\);",
-        "D′ joins the surviving head registers independently of the row cut (R84 RC7)": "inherit_surviving_fences\\(&head\\.meta, &heads, &surviving_fences\\)\\?[\\s\\S]*?birth\\.with_inherited_fence_floors\\(heads\\.iter\\(\\)\\.map\\(\\|\\(_, head\\)\\| head\\.meta\\.fence_floors\\(\\)\\)\\.chain\\(other_roots\\)\\)"
+        "D′ joins the surviving head registers independently of the row cut (R84 RC7)": "let mut counter_meta = head\\.meta\\.as_ref\\(\\)\\.clone\\(\\);\\s*for \\(_, source\\) in &heads \\{\\s*counter_meta = counter_meta\\.inherit_owner_counters\\(&source\\.meta, cut\\)\\?;\\s*\\}\\s*let meta = inherit_surviving_fences\\(&counter_meta, &heads, &surviving_fences\\)\\?[\\s\\S]*?birth\\.with_inherited_fence_floors\\(heads\\.iter\\(\\)\\.map\\(\\|\\(_, head\\)\\| head\\.meta\\.fence_floors\\(\\)\\)\\.chain\\(other_roots\\)\\)"
       },
       "note": "Rebound for R104 RC-K11 G1 (scale limits rev 3 §7.1) on the SHARD-v2 lifecycle."
     },
