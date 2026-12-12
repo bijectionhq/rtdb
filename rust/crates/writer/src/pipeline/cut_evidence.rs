@@ -350,7 +350,7 @@ pub async fn drop_journalled_segment(
         }
         Err(error) => return Err(DropCoveredError::Log(write_error(error))),
     }
-    records.acknowledge_segment_drop(log, segment_id).await.map_err(DropCoveredError::Evidence)?;
+    records.acknowledge_segment_drop(log, segment_id, extent).await.map_err(DropCoveredError::Evidence)?;
     Ok(DropDisposition::Dropped)
 }
 

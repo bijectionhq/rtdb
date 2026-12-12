@@ -164,6 +164,11 @@ entity LogTier {
     }
 }
 
+-- A seated writer can ship a fenced predecessor's original ciphertext.
+-- The installed successor's verified quorum fence binds the end and the full ciphertext chain.
+-- Recovery shipping publishes the manifest only after every chain-checked chunk is durable.
+-- The admitted drop journal settles the regional history copy and the regional key tombstones before recording settlement.
+
 ---- Rules
 
 rule SeatWriterAppendsFrame {

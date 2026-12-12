@@ -7,6 +7,9 @@ use logkeeper_proto::{Bucket, Condition, RegisterError, Versioning};
 use rtdb_blob::{ObjectKey, error::{Error, Result}};
 use tokio::sync::OnceCell;
 
+mod segments;
+pub use segments::SegmentShipper;
+
 // No history carrier has an empty encoding. A tombstone removes the bytes and permanently
 // reserves the name, including against a ship that was in flight at the time of retirement.
 const RETIRED: Bytes = Bytes::new();
@@ -43,14 +46,23 @@ impl RecoveryHistory {
         match self.bucket.put_if(key.as_str(), sealed.clone(), Condition::Absent).await {
             Ok(_) => Ok(()),
             Err(RegisterError::Lost | RegisterError::Ambiguous) => {
-                match self.bucket.get(key.as_str()).await.map_err(|error| unavailable(key, &error))? {
-                    Some((current, _)) if current == sealed => Ok(()),
-                    Some((current, _)) if current.is_empty() => Err(Error::ErasedUnderView),
-                    Some(_) => Err(Error::ConflictingObject(key.to_string())),
-                    None => Err(unavailable(key, &RegisterError::Ambiguous)),
+                if self.already_shipped(key, &sealed).await? {
+                    Ok(())
+                } else {
+                    Err(unavailable(key, &RegisterError::Ambiguous))
                 }
             }
             Err(error) => Err(unavailable(key, &error)),
+        }
+    }
+
+    async fn already_shipped(&self, key: &ObjectKey, bytes: &Bytes) -> Result<bool> {
+        self.require_unversioned(key).await?;
+        match self.bucket.get(key.as_str()).await.map_err(|error| unavailable(key, &error))? {
+            Some((current, _)) if current.is_empty() => Err(Error::ErasedUnderView),
+            Some((current, _)) if &current == bytes => Ok(true),
+            Some(_) => Err(Error::ConflictingObject(key.to_string())),
+            None => Ok(false),
         }
     }
 

@@ -1056,6 +1056,9 @@ impl Writer {
         // The flush cut whose files are uploading while groups go on committing, and the derived publications it holds back.
         let mut upload: Option<AbortOnDropHandle<Result<UploadedCut>>> = None;
         let mut waiting = Waiting::default();
+        let mut recovery_ship: Option<futures::future::BoxFuture<'static, (Arc<rtdb_log::seat::Stand>, Result<()>)>> = None;
+        let mut shipped_stand = None::<Arc<rtdb_log::seat::Stand>>;
+        let mut recovery_due = database.monotonic().now();
         #[cfg(test)]
         {
             waiting.held = Arc::clone(&database.write_state.waiting_held);
@@ -1076,6 +1079,14 @@ impl Writer {
             };
             let expiry_delay = database.row_expiry_delay();
             let monotonic = database.monotonic();
+            let recovery = database.db_log.seat().and_then(|seat| {
+                let shipper = seat.log.recovery_shipper()?.clone();
+                let stand = seat.stand();
+                if stand.tail.is_empty() || shipped_stand.as_ref().is_some_and(|shipped| Arc::ptr_eq(shipped, &stand)) {
+                    return None;
+                }
+                Some((shipper, stand, Arc::clone(&seat.log.verifier)))
+            });
             let submission = if let Some(control) = pending.take() {
                 match control {
                     Control::Shutdown(reply) => Submission::Shutdown(reply),
@@ -1103,6 +1114,25 @@ impl Writer {
                     uploaded = async { upload.as_mut().expect("guarded by the branch condition").await }, if upload.is_some() => {
                         upload = None;
                         Box::pin(finish_cut(&mut database, &status, uploaded, &mut waiting)).await;
+                        continue;
+                    }
+                    () = monotonic.sleep_until(recovery_due), if recovery.is_some() && recovery_ship.is_none() => {
+                        let (shipper, stand, verifier) = recovery.expect("armed recovery ship");
+                        recovery_ship = Some(Box::pin(async move {
+                            let result = shipper.ship_rolled(&stand, verifier.as_ref()).await;
+                            (stand, result)
+                        }));
+                        continue;
+                    }
+                    (stand, result) = async { recovery_ship.as_mut().expect("started recovery ship").await }, if recovery_ship.is_some() => {
+                        recovery_ship = None;
+                        match result {
+                            Ok(()) => shipped_stand = Some(stand),
+                            Err(error) => {
+                                recovery_due = monotonic.now() + std::time::Duration::from_secs(2);
+                                tracing::warn!(code = %error.code, "The sealed log segment could not ship to recovery history");
+                            }
+                        }
                         continue;
                     }
                     () = async { flush_due.as_ref().expect("guarded by the branch condition").notified().await }, if flush_due.is_some() => {

@@ -28,6 +28,7 @@ use rtdb_effects::Effects;
 use rtdb_log::{CellLimits, PoolLog};
 use rtdb_log::append_capacity::AppendCapacity;
 use rtdb_log::keeper::{KeeperBoundary, LogTier, Scale};
+use rtdb_log::recovery_history::{RecoveryHistory, SegmentShipper};
 use rtdb_value::error::{Anomaly, Result};
 use futures::FutureExt;
 
@@ -57,6 +58,7 @@ pub(crate) struct LogkeeperLogs {
     /// The pool this node writes, whose log places segments.
     own: PoolId,
     append_capacity: Arc<AppendCapacity>,
+    recovery: Option<SegmentShipper>,
     /// The held tail reads and head reads every pool-feed subscriber on this node shares.
     advances: advance_reads::AdvanceReads,
 }
@@ -106,9 +108,11 @@ impl LogkeeperLogs {
         scale: Scale,
         verifier: Arc<dyn IdentityVerifier>,
         segment_keys: Arc<dyn SegmentKeys>,
+        recovery_history: Option<RecoveryHistory>,
         effects: &Effects,
     ) -> Result<Arc<Self>> {
         let KeeperBoundary { port, placement } = keepers;
+        let recovery = recovery_history.map(|history| SegmentShipper::new(Arc::clone(&port), history));
         if port.key() != identity.key().digest() {
             return Err(Anomaly::from_code(crate::errors::WRITER_KEY_MISMATCH, "The keepers' transport presents a key digest other than the node certificate's"));
         }
@@ -201,6 +205,7 @@ impl LogkeeperLogs {
                 NonZeroUsize::new(pipeline_depth).expect("the log tier validated the pipeline depth"),
                 Arc::clone(effects.monotonic()),
             ).with_burst_capacity(scale.burst_capacity)),
+            recovery,
             advances: advance_reads::AdvanceReads::new(),
         }))
     }
@@ -217,6 +222,10 @@ impl PoolLogs for LogkeeperLogs {
         let own = pool == self.own;
         let log = PoolLog::new(log, Arc::clone(&self.verifier), self.limits, Scope { cell: self.cell_id.clone(), pool })
             .with_scoped_heads(self.tier.scoped_heads());
+        let log = match &self.recovery {
+            Some(shipper) => log.with_recovery_history(shipper.clone()),
+            _ => log,
+        };
         Ok(if own { log.with_append_capacity(Arc::clone(&self.append_capacity)) } else { log })
     }
 }

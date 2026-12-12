@@ -98,7 +98,10 @@ A puncture must settle in both key homes before the replica can count as erased.
 The erase writer ships each sealed closure object before publishing its keyring names and raising the masking mark.
 Retirement of a closure waits for an unversioned overwrite of its recovery copy with a byte-empty tombstone.
 The tombstone holds the name for good, so an in-flight create cannot reintroduce the sealed bytes.
-The bucket and grants also provide the destination for segment and checkpoint shipping.
+A seated writer ships the ciphertext of fenced predecessor segments through its authenticated keeper port.
+It checks the complete ciphertext chain against the installed successor’s quorum fence, copies the chunks under their original keys and publishes the manifest after the last chunk settles.
+The admitted drop journal settles the replica manifest and chunks before recording a completed drop.
+Register checkpoint shipping remains required to recover a prefix after the retained segments have been retired.
 
 ### Erasure across regions
 

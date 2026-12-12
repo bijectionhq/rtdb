@@ -15,6 +15,7 @@ use uuid::Uuid;
 use crate::{CellLimits, deadline::RowDeadlineRoots, restorable_floor::RestorableFloor, scoped_head::{BirthOrigin, HeadObservation, RecordedCut, RestoreTurn, ScopedHeadGuard, ScopedHeadRegisters}};
 use crate::log_address;
 use crate::append_capacity::AppendCapacity;
+use crate::recovery_history::SegmentShipper;
 
 /// One pool's log, as one node holds it: the roles of the pool's log handle, the verifier every head read through
 /// it is checked under, and the cell's limits its databases are written under.
@@ -32,6 +33,7 @@ pub struct PoolLog {
     pub scope: Scope,
     pub scoped_heads: Option<Arc<ScopedHeadRegisters>>,
     append_capacity: Option<Arc<AppendCapacity>>,
+    recovery: Option<SegmentShipper>,
 }
 
 impl PoolLog {
@@ -60,11 +62,17 @@ impl PoolLog {
             scope,
             scoped_heads: None,
             append_capacity: None,
+            recovery: None,
         }
     }
 
     pub fn with_scoped_heads(mut self, scoped_heads: Arc<ScopedHeadRegisters>) -> Self {
         self.scoped_heads = Some(scoped_heads);
+        self
+    }
+
+    pub fn with_recovery_history(mut self, shipper: SegmentShipper) -> Self {
+        self.recovery = Some(shipper);
         self
     }
 
@@ -101,6 +109,7 @@ impl PoolLog {
             db: log_address::db_ref(&self.scope, db),
             scoped_heads: self.scoped_heads.clone(),
             append_capacity: self.append_capacity.clone(),
+            recovery: self.recovery.clone(),
             restore: None,
         }
     }
@@ -122,6 +131,7 @@ pub struct DatabaseLog {
     pub db: DbRef,
     pub scoped_heads: Option<Arc<ScopedHeadRegisters>>,
     append_capacity: Option<Arc<AppendCapacity>>,
+    recovery: Option<SegmentShipper>,
     restore: Option<RestoreTurn>,
 }
 
@@ -156,6 +166,7 @@ impl DatabaseLog {
             scope: self.scope(),
             scoped_heads: self.scoped_heads.clone(),
             append_capacity: self.append_capacity.clone(),
+            recovery: self.recovery.clone(),
         }
     }
 
@@ -166,6 +177,10 @@ impl DatabaseLog {
 
     pub fn database(&self) -> Uuid {
         log_address::database(&self.db)
+    }
+
+    pub fn recovery_shipper(&self) -> Option<&SegmentShipper> {
+        self.recovery.as_ref()
     }
 
     /// Re-drives the key part of an already admitted, durably recorded drop.

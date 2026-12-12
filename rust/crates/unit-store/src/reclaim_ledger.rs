@@ -1098,8 +1098,12 @@ impl<'a> CollectionRecords<'a> {
         Ok(records)
     }
 
-    /// Records a drop acknowledgement only after the key home has settled both regions.
-    pub async fn acknowledge_segment_drop(&self, log: &rtdb_log::DatabaseLog, segment: Uuid) -> Result<()> {
+    /// Records a drop acknowledgement after both key homes and the recovery history copy settle.
+    pub async fn acknowledge_segment_drop(&self, log: &rtdb_log::DatabaseLog, segment: Uuid, extent: SegmentExtent) -> Result<()> {
+        if let Some(recovery) = log.recovery_shipper() {
+            recovery.retire(&log.db, logkeeper_contract::SegmentId(segment.as_u128()),
+                logkeeper_contract::Lsn(extent.base), logkeeper_contract::Lsn(extent.end)).await?;
+        }
         let until = log.segment_key_lease_deadline().await?;
         self.settle_segment_drop(log.database(), segment, until).await
     }
@@ -1145,7 +1149,7 @@ impl<'a> CollectionRecords<'a> {
                     if !key_deletion_acknowledged {
                         log.settle_admitted_segment_drop(segment).await?;
                     }
-                    self.acknowledge_segment_drop(log, segment).await?;
+                    self.acknowledge_segment_drop(log, segment, retirement.extent).await?;
                 }
             }
             dropped.push(segment);
