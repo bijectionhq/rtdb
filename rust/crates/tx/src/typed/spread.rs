@@ -262,7 +262,7 @@ mod tests {
 
     fn reaching(places: &[Place], open: bool) -> Reach {
         let cells = places.iter().map(|place| Cell::in_place(*place, 0)).collect();
-        Reach { placed: true, places: places.iter().copied().collect(), cells, reads: BTreeSet::new(), open, guards_open: open, gating: false, mixed_global: false, erasing: false }
+        Reach { placed: true, places: places.iter().copied().collect(), cells, reads: BTreeSet::new(), open, guards_open: open, gating: false, mixed_global: false, seats_tenancy: false, erasing: false }
     }
 
     fn global(places: &[Place]) -> Reach { Reach { gating: true, mixed_global: true, ..reaching(places, true) } }

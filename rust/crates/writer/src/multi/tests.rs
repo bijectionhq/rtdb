@@ -384,7 +384,7 @@ async fn a_fenced_old_segment_never_answers_the_exact_head() {
     let log = first.db_log.seat().unwrap().log.clone();
     let probe = rtdb_log::FreshProbe::new(log);
     let head = probe.quorum_head().await.unwrap();
-    assert!(head.head >= after.basis.position() && head.head > fenced_at.0, "the successor's head, never {fenced_at:?}");
+    assert!(head.head >= Lsn(after.basis.position()) && head.head > fenced_at, "the successor's head, never {fenced_at:?}");
 }
 
 #[tokio::test]
@@ -401,7 +401,7 @@ async fn a_fork_child_writes_from_the_pinned_parent_root_and_the_parent_is_unaff
 
     cell.child(DATABASE, at, root).await;
     let mut child = cell.writer(CHILD, 1).await;
-    assert_eq!(child.state().forked.map(|(parent, pin)| (parent, pin.at.0, pin.root)), Some((DATABASE, at, root)));
+    assert_eq!(child.state().forked.map(|(parent, pin)| (parent, pin.root_lsn.0, pin.root)), Some((DATABASE, at, root)));
     assert_eq!(child.head().cut().basis.position(), at);
     child.apply_transaction(&put(3, 3, "child only")).await.unwrap();
     child.flush_writer().park().await.unwrap();
@@ -634,7 +634,7 @@ async fn a_fork_child_opens_from_its_birth_root_alone() {
 
     cell.child(DATABASE, at, root).await;
     let mut child = cell.writer(CHILD, 1).await;
-    assert_eq!(child.state().forked.map(|(parent, pin)| (parent, pin.at.0, pin.root)), Some((DATABASE, at, root)));
+    assert_eq!(child.state().forked.map(|(parent, pin)| (parent, pin.root_lsn.0, pin.root)), Some((DATABASE, at, root)));
     assert!(child.writes().tx_status(&[1; 16]).await.is_ok(), "the child reads the parent's row through the basis its birth root names");
     cell.create(Uuid::from_u128(9)).await;
     assert!(cell.writer(Uuid::from_u128(9), 1).await.state().forked.is_none(), "a database born empty is no fork child");

@@ -1310,7 +1310,8 @@ mod registration_tests {
         let admissions = head.meta.admitted_schemas().lazy_admissions_for(&inventory, |family| {
             SLICED_DEFINITION_FAMILIES.contains(&family)
         })?.unwrap();
-        let head = head.with_meta(Arc::new(head.meta.admit_schemas(admissions, &inventory)?));
+        let meta = Arc::new(head.meta.admit_schemas(admissions, &inventory)?);
+        let head = head.with_meta(meta);
         let set = ReadSet::empty(head.cut());
         let reads = Reads::new(&set, &head);
         let view = View { head: &head, cut: head.cut(), reads: &reads };

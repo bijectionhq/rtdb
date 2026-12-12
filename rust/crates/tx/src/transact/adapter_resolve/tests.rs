@@ -344,7 +344,7 @@ fn a_placed_define_declares_its_placement_for_the_table_and_each_index_table_ahe
     assert_eq!(declared.iter().map(|(table, _)| table.clone()).collect::<BTreeSet<_>>(), tables);
     assert!(declared.iter().all(|(_, placed)| *placed == class), "every table declares the one placement SQL PLACE BY declares");
     let storage: Vec<_> = ops.iter().filter_map(|op| match op {
-        LoweredOp::TypedStorage { table, columns } => Some((table.clone(), columns.contains_key(typed::PLACE))),
+        LoweredOp::TypedStorage { table, columns, .. } => Some((table.clone(), columns.contains_key(typed::PLACE))),
         _ => None,
     }).collect();
     assert!(storage.iter().all(|(_, has_place)| *has_place), "every index table of a placed table stores the place cell");

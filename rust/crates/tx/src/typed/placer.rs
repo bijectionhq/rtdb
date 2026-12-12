@@ -371,7 +371,7 @@ mod tests {
         let Cell::At(cell) = expected else { unreachable!() };
         assert_eq!(place_row(&head, &table, &key)?, (expected, ShardId::HOME));
         assert_eq!(declared_cell(&head, &table.table_ref(), &key), expected);
-        assert_eq!(Locator::new(head.clone(), declared_place).cell(&table.table_ref(), &key), expected);
+        assert_eq!(Locator::new(&head, declared_place).cell(&table.table_ref(), &key), expected);
         assert_eq!(declared_place(&head, &table.table_ref(), b"custody\0deadbeef"), expected.place());
         let put = rtdb_typed::submit::Mutation::Put {
             table: table.clone(),

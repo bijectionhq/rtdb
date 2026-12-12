@@ -469,5 +469,3 @@ async fn fail(
     }
     status.publish(database);
 }
-
-#[expect(clippy::large_enum_variant, reason = "both variants are large, and a plan moves once from decision to append")]

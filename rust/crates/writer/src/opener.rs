@@ -531,7 +531,7 @@ mod tests {
             unreachable!()
         }
 
-        fn successors_through(&self, _: Arc<UnitStore>, _: UnitStore, _: &[Uuid]) -> Arc<dyn Successors> {
+        fn successors_through(&self, _: Arc<UnitStore>, _: UnitStore, _: Uuid, _: &[Uuid]) -> Arc<dyn Successors> {
             unreachable!()
         }
     }
