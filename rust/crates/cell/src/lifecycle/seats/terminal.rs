@@ -1,7 +1,8 @@
 //! Terminal successor and split child verification on [`Seats`] before sealing `End{Terminal}` or `End{Split}`.
 
-use logkeeper_contract::{EndCause, Head, Refusal};
+use logkeeper_contract::{EndCause, Head, Lsn, Refusal};
 use rtdb_log::log_error;
+use rtdb_log::scoped_head::{HeadObservation, RecordedCut};
 use rtdb_value::coord::TerminalCut;
 use rtdb_store::register::Db;
 use rtdb_unit_store::crypt::lineage::ChildBirth;
@@ -10,6 +11,10 @@ use rtdb_value::error::{Anomaly, Result};
 use super::{Seats, head_moved};
 use crate::decide::{self, SuccessorFork};
 use crate::records::TerminalSealEvidenceRecord;
+
+fn terminal_cut_at(observed: &HeadObservation, expected: Lsn) -> Option<RecordedCut> {
+    (observed.head.value.recorded() == expected).then_some(observed.cut)
+}
 
 impl Seats {
     /// Checks the same Cold head the terminal seal expects, including heads parked by earlier writers.
@@ -36,7 +41,22 @@ impl Seats {
         evidence: &TerminalSealEvidenceRecord,
         pools: &dyn crate::PoolLogs,
     ) -> Result<()> {
-        let recorded = self.cut_time(db, evidence.cut_position).await?;
+        let observed = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
+        let requested_lsn = Lsn(evidence.cut_position);
+        let recorded_cut = terminal_cut_at(&observed, requested_lsn)
+            .ok_or_else(|| head_moved(db, "the terminal seal's recorded cut changed"))?;
+        let log = self.log(db);
+        let recorded = if log.scoped_heads.is_some() {
+            recorded_cut.time_micros
+        } else {
+            let reader = self.databases.opener().recorded_reader_at_head(log, observed.head).await?;
+            let folded = reader.applied_head().await?;
+            let lsn = rtdb_value::coord::Lsn(requested_lsn.0);
+            let version = folded.meta.inherited_birth_version()
+                .filter(|_| folded.meta.birth_root_lsn() == Some(lsn))
+                .unwrap_or_else(|| folded.cut().basis.version());
+            reader.restore_cap_time(version).await?.map(|time| time.0)
+        };
         if !decide::expected_time_holds(evidence.cut_time_micros, recorded) {
             return Err(Anomaly::from_code(rtdb_log::errors::HEAD_MOVED, format!("{db}'s cut time does not match expected time")));
         }
@@ -112,5 +132,26 @@ impl Seats {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use logkeeper_contract::{ColdImage, Cut, EMPTY_CHAIN, HeadVersion, RootBasis, Versioned};
+
+    #[test]
+    fn terminal_time_comes_from_the_observation_at_the_exact_recorded_lsn() {
+        let head = Versioned {
+            version: HeadVersion(8), annex: Default::default(),
+            value: Head::Cold(ColdImage {
+                cut: Cut { through: Lsn(7), chain: EMPTY_CHAIN, last_masking: Lsn(0) },
+                root: Default::default(), basis: RootBasis::Empty,
+            }),
+        };
+        let observed = HeadObservation::from_parts(head, 6, HeadVersion(8), RecordedCut::parked(Some(113), [5; 32]));
+
+        assert_eq!(terminal_cut_at(&observed, Lsn(7)).unwrap().time_micros, Some(113));
+        assert_eq!(terminal_cut_at(&observed, Lsn(47)), None);
     }
 }

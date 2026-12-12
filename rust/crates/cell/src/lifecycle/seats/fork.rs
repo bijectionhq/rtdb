@@ -659,7 +659,7 @@ impl Seats {
         {
             return Err(evidence_mismatch());
         }
-        let time = self.cut_time(parent, cut.position).await?;
+        let time = self.cut_time(parent, Version(cut.position)).await?;
         if time != cut.time_micros {
             return Err(evidence_mismatch());
         }

@@ -743,14 +743,14 @@ async fn a_root_with_no_batch_at_or_below_its_cut_reads_no_recorded_time() {
 
     let mut reader = cell.storage.reader_state(DATABASE).await.unwrap();
     reader.forks().load_newest_root().await.unwrap();
-    assert_eq!(reader.fork_history().restore_cap_time(through).await.unwrap(), None);
-    assert_eq!(reader.fork_history().restore_cap_time(0).await.unwrap(), None);
+    assert_eq!(reader.fork_history().restore_cap_time(rtdb_value::coord::Version(through)).await.unwrap(), None);
+    assert_eq!(reader.fork_history().restore_cap_time(rtdb_value::coord::Version(0)).await.unwrap(), None);
 
     let parked = handle.head().await.unwrap();
     let mut writer = wake(&cell, &handle, parked).await;
     writer.apply_transaction(&put(1, 1, "timed")).await.unwrap();
     let written = writer.head().cut();
-    assert_eq!(writer.fork_history().restore_cap_time(written.basis.position()).await.unwrap(), Some(written.system_time));
+    assert_eq!(writer.fork_history().restore_cap_time(written.basis.version()).await.unwrap(), Some(written.system_time));
 }
 
 /// Where `db` lives in a memory log's cell and pool.

@@ -354,7 +354,7 @@ impl Forks<'_> {
                 let (time, proof) = exact?;
                 let proof = proof.ok_or_else(invalid_restore)?;
                 let cap = match (&proof, time) {
-                    (RestoreCutProof::ForkBirth(_), None) => history.restore_cap_time(to.position).await?,
+                    (RestoreCutProof::ForkBirth(_), None) => history.restore_cap_time(Version(to.position)).await?,
                     _ => time,
                 };
                 let record_scope = RestoreScopeChange { cut_time_micros: time.map(|time| time.0), proof: Some(proof), ..scope.clone() };
@@ -957,7 +957,7 @@ impl ForkHistory<'_> {
             return Ok(inherited_cut);
         }
         head.meta.check_retained_version(rtdb_value::coord::Version(position))?;
-        Ok(TerminalCut { position, time_micros: self.restore_cap_time(position).await?.map(|time| time.0) })
+        Ok(TerminalCut { position, time_micros: self.restore_cap_time(Version(position)).await?.map(|time| time.0) })
     }
 
     fn surviving_position(&self, position: u64) -> u64 {
@@ -1008,7 +1008,7 @@ impl ForkHistory<'_> {
         let time = if at_inherited_floor && (inherited.is_some() || floor.time_micros.is_some()) {
             floor.time_micros.map(Timestamp)
         } else {
-            self.restore_cap_time(position).await?
+            self.restore_cap_time(target).await?
         };
         if to.time_micros.is_some_and(|asked| time != Some(Timestamp(asked))) {
             return Err(Anomaly::from_code(crate::errors::RESTORE_CUT, "The restore cut's time disagrees with its recorded time"));
@@ -1047,11 +1047,11 @@ impl ForkHistory<'_> {
     /// The cut time published with a parked head and checked by terminal sealing.
     /// At a scoped restore marker it is the reported cut time, if the cut had one.
     /// Elsewhere it is the latest batch time through the cut, if any.
-    pub async fn restore_cap_time(&self, position: u64) -> Result<Option<Timestamp>> {
-        if let Some(restore) = self.database.state().transactions.head().meta.restores().iter().find(|restore| restore.at == position) {
+    pub async fn restore_cap_time(&self, version: Version) -> Result<Option<Timestamp>> {
+        if let Some(restore) = self.database.state().transactions.head().meta.restores().iter().find(|restore| restore.at == version.0) {
             return Ok(rtdb_history::lineage::restore::restore_cap_time_micros(restore.cap.0, restore.scope_change.as_ref()).map(Timestamp));
         }
-        rtdb_fold_persisted::persisted::recorded_time(self.database.state().transactions.head(), &self.database.buffers, position).await
+        rtdb_fold_persisted::persisted::recorded_time(self.database.state().transactions.head(), &self.database.buffers, version.0).await
     }
 
     /// The head's last restore, from its fold.

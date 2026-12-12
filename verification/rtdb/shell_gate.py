@@ -18968,6 +18968,21 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("terminal-successor", law, original, changes)
 
+    def test_terminal_time_uses_the_checked_recorded_position(self):
+        for law, original, mutant in (
+            ("a terminal timestamp is available only at the observed physical position",
+             "observed.head.value.recorded() == expected",
+             "observed.head.version.0 == expected.0"),
+            ("terminal uses the recorded time carried with the checked position",
+             "recorded_cut.time_micros", "Some(requested_lsn.0 as i64)"),
+            ("cell's cut time takes a logical version",
+             "cut_time(&self, db: Db, version: Version)", "cut_time(&self, db: Db, version: u64)"),
+            ("writer's restore time port carries a logical version",
+             "RestoreCapTime { version: Version, reply: Reply<Option<Timestamp>> }",
+             "RestoreCapTime { version: u64, reply: Reply<Option<Timestamp>> }"),
+        ):
+            self.check_rejected_replacements("terminal-cut-time", law, original, (mutant,))
+
     def test_terminal_restore_marker_agrees_with_heads(self):
         for law, original, replacement in (
             ("a restore marker resolves its cap before the batch predecessor",
@@ -18978,7 +18993,7 @@ class ShellTests(unittest.TestCase):
              "if let Some(scope) = scope_change {\n        scope.cut_time_micros\n    }",
              "if let Some(scope) = scope_change {\n        None\n    }"),
             ("parking resolves and installs the time at the parked root cut",
-             "let time = self.database.fork_history().restore_cap_time(through.0).await?;",
+             "let time = self.database.fork_history().restore_cap_time(through).await?;",
              "let time = Some(root.root_publish.t_through);"),
             ("cold restore stages a head with the resolved marker time",
              "Ok(RecordedCut::parked(opening.fields.cap_time_micros, frame_digest))",

@@ -363,7 +363,7 @@ async fn a_fork_at_a_past_cut_equals_its_parent_there_and_never_sees_its_later_w
 
     let (child, _) = node.fork_as_of(parent, "child", at).await.unwrap();
     let _ = node.fork(parent, "child-at", Some(before), None).await.unwrap();
-    assert_eq!(node.seats().cut_time(parent, before).await.unwrap(), Some(before_micros), "a fork at a position answers the parent's recorded time there");
+    assert_eq!(node.seats().cut_time(parent, rtdb_value::coord::Version(before)).await.unwrap(), Some(before_micros), "a fork at a position answers the parent's recorded time there");
     node.put(parent, &[(3, "after the fork")]).await.unwrap();
 
     let session = node.session(parent).await.unwrap();
@@ -389,7 +389,7 @@ async fn a_parked_parents_cut_time_is_its_batch_time_there() {
     let (kept, kept_micros) = node.put_recorded(parent, &[(1, "kept")]).await.unwrap();
     node.checkpoint(parent).await.unwrap();
     assert!(matches!(head(&node, parent).await, Head::Cold(..)), "parked");
-    assert_eq!(node.seats().cut_time(parent, kept).await.unwrap(), Some(kept_micros));
+    assert_eq!(node.seats().cut_time(parent, rtdb_value::coord::Version(kept)).await.unwrap(), Some(kept_micros));
     node.kill().await;
 }
 
@@ -566,7 +566,7 @@ async fn a_declared_loss_answers_the_prefix_its_successor_shares() {
     let LifecycleOutcome::Lost { end_position: position, .. } = node.declare_lost(db, "orders", Db(uuid::Uuid::new_v4()), evidence).await.unwrap() else {
         panic!("the declaration made no successor")
     };
-    let time_micros = node.seats().cut_time(db, position).await.unwrap();
+    let time_micros = node.seats().cut_time(db, rtdb_value::coord::Version(position)).await.unwrap();
     assert!((kept..lost_at).contains(&position), "the checkpoint's cut, {position}, holds {kept} and not {lost_at}");
     assert_eq!(time_micros, Some(kept_micros), "the last batch at or below the cut is the kept write");
     node.kill().await;
@@ -605,7 +605,7 @@ async fn rewind_loss_floor(move_pools: bool) {
     };
     let LifecycleOutcome::Lost { successor, end_position: surviving_pos, .. } = node.declare_lost(lost, "orders", Db(uuid::Uuid::new_v4()), evidence).await.unwrap()
         else { panic!("the declaration makes a successor"); };
-    let surviving_time = node.seats().cut_time(lost, surviving_pos).await.unwrap();
+    let surviving_time = node.seats().cut_time(lost, rtdb_value::coord::Version(surviving_pos)).await.unwrap();
     node.put(successor, &[(1, "changed by successor"), (3, "inserted by successor")]).await.unwrap();
     let destination = if move_pools {
         let destination = cell.start_node_in(OTHER_POOL).await.unwrap();
@@ -2313,7 +2313,7 @@ async fn a_terminal_seal_of_a_parked_or_awake_database_carries_the_exact_seal_at
     node.put(parked, &[(1, "kept")]).await.unwrap();
     node.park(parked).await.unwrap();
     let Register::Cold(logkeeper_contract::ColdImage { cut: logkeeper_contract::Cut { through, .. }, .. }) = head(&node, parked).await else { panic!("parked") };
-    let at = TerminalCut { position: through.0, time_micros: node.seats().cut_time(parked, through.0).await.unwrap() };
+    let at = TerminalCut { position: through.0, time_micros: node.head_evidence(parked).await.unwrap().time_micros };
     let (successor, _) = node.fork(parked, "successor", Some(at.position), None).await.unwrap();
     let outcome = seal_terminal(&node, parked, successor, at, 0).await.unwrap();
     assert!(matches!(outcome, LifecycleOutcome::TerminalSealed { database, .. } if database == parked));
@@ -2329,7 +2329,7 @@ async fn a_terminal_seal_of_a_parked_or_awake_database_carries_the_exact_seal_at
     assert_eq!(moved.code.name, rtdb_value::error::HEAD_MOVED);
     node.park(awake).await.unwrap();
     let Register::Cold(logkeeper_contract::ColdImage { cut: logkeeper_contract::Cut { through: awake_end, .. }, .. }) = head(&node, awake).await else { panic!("parked") };
-    let awake_cut = TerminalCut { position: awake_end.0, time_micros: node.seats().cut_time(awake, awake_end.0).await.unwrap() };
+    let awake_cut = TerminalCut { position: awake_end.0, time_micros: node.head_evidence(awake).await.unwrap().time_micros };
     let (successor, _) = node.fork(awake, "awakesuccessor", Some(awake_cut.position), None).await.unwrap();
     let outcome = seal_terminal(&node, awake, successor, awake_cut, 0).await.unwrap();
     assert!(matches!(outcome, LifecycleOutcome::TerminalSealed { database, .. } if database == awake));
@@ -2434,7 +2434,7 @@ async fn a_sealed_parent_forks_from_retained_exact_cuts_until_its_hold_expires()
     let parked = log.raise_restorable_floor(log.observe_head().await.unwrap(), floor, logkeeper_contract::Lsn(floor.position)).await.unwrap();
     let end = parked.value.recorded().0;
     assert!(end > position);
-    let expected = TerminalCut { position: end, time_micros: node.seats().cut_time(parent, end).await.unwrap() };
+    let expected = TerminalCut { position: end, time_micros: node.seats().cut_time(parent, rtdb_value::coord::Version(end)).await.unwrap() };
     let (successor, _) = node.fork(parent, "successor", Some(end), None).await.unwrap();
     let _ = seal_terminal(&node, parent, successor, expected, 60).await.unwrap();
     let LifecycleReadAnswer::Terminal(TerminalReplay::Sealed { evidence: end_record, .. }) =

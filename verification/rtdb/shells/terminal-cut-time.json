@@ -1,0 +1,23 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/cell/src/lifecycle/seats/terminal.rs"],
+      "require": {
+        "a terminal timestamp is available only at the observed physical position": "fn terminal_cut_at\\(observed: &HeadObservation, expected: Lsn\\) -> Option<RecordedCut> \\{\\s*\\(observed\\.head\\.value\\.recorded\\(\\) == expected\\)\\.then_some\\(observed\\.cut\\)",
+        "terminal uses the recorded time carried with the checked position": "let recorded_cut = terminal_cut_at\\(&observed, requested_lsn\\)[\\s\\S]*?let recorded = if log\\.scoped_heads\\.is_some\\(\\) \\{\\s+recorded_cut\\.time_micros\\s+\\} else \\{[\\s\\S]*?reader\\.restore_cap_time\\(version\\)\\.await\\?"
+      }
+    },
+    {
+      "paths": ["rust/crates/cell/src/lifecycle/seats.rs"],
+      "require": {
+        "cell's cut time takes a logical version": "pub async fn cut_time\\(&self, db: Db, version: Version\\)[\\s\\S]*?serving\\.writer\\(\\)\\.restore_cap_time\\(version\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/writer/src/multi/writer/ports.rs"],
+      "require": {
+        "writer's restore time port carries a logical version": "RestoreCapTime \\{ version: Version, reply: Reply<Option<Timestamp>> \\}[\\s\\S]*?Self::RestoreCapTime \\{ version, reply \\} => \\{\\s+let result = db\\.fork_history\\(\\)\\.restore_cap_time\\(version\\)"
+      }
+    }
+  ]
+}

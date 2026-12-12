@@ -688,7 +688,7 @@ impl<'a> ForkHistory<'a> {
         if Version(position) > head_version {
             return Ok(RestorableFloor::default());
         }
-        let time_micros = self.restore_cap_time(position).await?.map(|time| time.0);
+        let time_micros = self.restore_cap_time(Version(position)).await?.map(|time| time.0);
         Ok(RestorableFloor { position, time_micros })
     }
 }

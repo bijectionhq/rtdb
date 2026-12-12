@@ -98,7 +98,7 @@ impl SeatLifecycle<'_> {
             let root = self.database.flush_writer().cut_root(writer_epoch, end, chain, last_masking, history_floor).await?;
             let (_, due) = self.database.erasure().due_report(root.through != opened, Disposition::Parked).await?;
             let frame = self.database.write_view().adapter_frame_digest(through.0).await?;
-            let time = self.database.fork_history().restore_cap_time(through.0).await?;
+            let time = self.database.fork_history().restore_cap_time(through).await?;
             let recorded = RecordedCut::parked(time.map(|time| time.0), frame);
             // Until the park seal records the closed segment, Logkeeper serves its committed frames only before the fence.
             let head = seat.log.head().await.map_err(rtdb_log::log_error)?;

@@ -681,7 +681,7 @@ impl Seats {
         if !matches!(observed.head.value, Head::Cold(..)) {
             return Err(Anomaly::from_code(rtdb_database::errors::DATABASE_NOT_HELD, format!("{db} is not parked; its writer parks it first")));
         }
-        let time_micros = self.cut_time(db, target_position.0).await?;
+        let time_micros = self.cut_time(db, target_position).await?;
         let to = TerminalCut { position: target_position.0, time_micros };
         let successor_epoch = version.checked_add(1)
             .ok_or_else(|| Anomaly::from_code(crate::errors::RESTORE_EPOCH, "The restore head version is exhausted"))?;
@@ -855,15 +855,15 @@ impl Seats {
         Ok(None)
     }
 
-    /// The keeper-witnessed system time of `db`'s cut at `position`, from its writer here or its newest root.
-    pub async fn cut_time(&self, db: Db, position: u64) -> Result<Option<i64>> {
-        if position == 0 { return Ok(None) }
+    /// The keeper-witnessed system time of `db`'s cut at `version`, from its writer here or its newest root.
+    pub async fn cut_time(&self, db: Db, version: Version) -> Result<Option<i64>> {
+        if version == Version(0) { return Ok(None) }
         if let Some(serving) = self.held(db) {
-            return Ok(serving.writer().restore_cap_time(position).await?.map(|time| time.0));
+            return Ok(serving.writer().restore_cap_time(version).await?.map(|time| time.0));
         }
         let reader = self.databases.reader_database(DatabaseId::from(db.0)).await?;
         reader.load_newest_root().await?;
-        Ok(reader.restore_cap_time(position).await?.map(|time| time.0))
+        Ok(reader.restore_cap_time(version).await?.map(|time| time.0))
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -1238,7 +1238,7 @@ impl Seats {
         let selection = match filter {
             Some(filter) => {
                 rtdb_history::fork_filter::admit_fork_filter(filter)?;
-                let time_micros = self.cut_time(parent, cut_position).await?
+                let time_micros = self.cut_time(parent, Version(cut_position)).await?
                     .ok_or_else(|| Anomaly::from_code(crate::errors::FORK_EVIDENCE, "A filtered fork requires an exact cut time"))?;
                 let cut = rtdb_value::coord::TimedCut {
                     basis: rtdb_value::coord::Cut::new(*parent.0.as_bytes(), cut_position),

@@ -92,7 +92,7 @@ pub(super) enum WriterControl {
     ObserveHead(Reply<()>),
     Roll(Reply<Roll>),
     SealParked { parked: ColdParked, reply: Reply<Versioned<Head>> },
-    RestoreCapTime { position: u64, reply: Reply<Option<Timestamp>> },
+    RestoreCapTime { version: Version, reply: Reply<Option<Timestamp>> },
     SetHistoryWindow { window: Duration, reply: Reply<()> },
     RaiseFloor { requested: u64, reply: Reply<rtdb_tx::floor::FloorRaise> },
     EditCensusRegister { declaration: rtdb_format::census::CensusRegister, reply: Reply<()> },
@@ -397,8 +397,8 @@ impl WriterControl {
                 let result = db.seat_lifecycle().seal_parked(parked).await;
                 finish(db, status, reply, result);
             }
-            Self::RestoreCapTime { position, reply } => {
-                let result = db.fork_history().restore_cap_time(position).await;
+            Self::RestoreCapTime { version, reply } => {
+                let result = db.fork_history().restore_cap_time(version).await;
                 finish(db, status, reply, result);
             }
             Self::RaiseFloor { requested, reply } => {
@@ -985,8 +985,8 @@ impl WriterHandle {
         }).await
     }
 
-    pub async fn restore_cap_time(&self, position: u64) -> Result<Option<Timestamp>> {
-        self.call_control(|reply| WriterControl::RestoreCapTime { position, reply }).await
+    pub async fn restore_cap_time(&self, version: Version) -> Result<Option<Timestamp>> {
+        self.call_control(|reply| WriterControl::RestoreCapTime { version, reply }).await
     }
 
     pub async fn set_history_window(&self, window: Duration) -> Result<()> {

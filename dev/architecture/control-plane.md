@@ -52,6 +52,7 @@ For an in-place rewind, the full-coverage Mark authenticates the surviving versi
 For a cold rewind, the marker frame opens both logical versions and its physical home LSN.
 The marker must start the successor segment in a committed singleton batch immediately after the source root's physical frontier.
 Cell.SealTerminal admits the requested head and cause as typed terminal evidence, preserving the order of split children and any explicit source cut.
+It checks the time carried by the observation of the requested physical position.
 Replay reads the retained decision through the lifecycle desk, and replies are checked against the admitted request.
 
 ## Pool membership as a log
