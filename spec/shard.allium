@@ -1396,6 +1396,7 @@ entity XactVoidOpening {
 -- An absent kind is distinguished only after checking section identity, the canonical envelope and all other record fields.
 -- MOVED (cutover-refuses-orphan-mark-debt, copied-tail): scan-only traversal checks copied Adopted frames under the authenticated giver, including nested tails.
 -- MOVED (cutover-refuses-orphan-mark-debt): retained physical prefixes feed the scan-only decoder through each installed end, before ordinary replay can decode their Xacts.
+-- The scan validates the common Xact fields and classifies legacy kind absence before any normal record conversion.
 -- The kind writer, mandatory kind decoder and activation of the first-open refusal land together.
 entity XactCutoverClassification {
     classified: Boolean

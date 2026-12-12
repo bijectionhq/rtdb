@@ -6,7 +6,7 @@
       ],
       "require": {
         "The cutover scan reads only the known placed operation schema": "pub fn scan_xact_cutover\\(section: &Framed\\)[\\s\\S]*?if section\\.family\\(\\) != Self::NAME[\\s\\S]*?if !Self::reads\\(section\\.schema\\(\\)\\) \\{\\s*return Err\\(behind_schema\\(section\\.family\\(\\), section\\.schema\\(\\)\\)\\);",
-        "A cutover classification propagates malformed data before returning KindAbsent": "let wire = wire::Record::decode\\(bytes\\)\\.map_err\\(\\|error\\| invalid\\(error\\.to_string\\(\\)\\)\\)\\?;\\s*if wire\\.encode_to_vec\\(\\) != bytes \\{[\\s\\S]*?let absent = wire\\.share_kind_absent\\(\\)\\?;\\s*let Record::Shard\\(record\\) = Record::try_from\\(wire\\)\\? else \\{[\\s\\S]*?if absent \\{\\s*return Ok\\(XactCutoverScan::KindAbsent\\);"
+        "The scan tests canonical wire bytes before opening its dedicated decoder": "let wire = wire::Record::decode\\(bytes\\)\\.map_err\\(\\|error\\| invalid\\(error\\.to_string\\(\\)\\)\\)\\?;\\s*if wire\\.encode_to_vec\\(\\) != bytes \\{[\\s\\S]*?wire\\.scan_xact_cutover\\(\\)"
       }
     },
     {
@@ -16,7 +16,16 @@
       "require": {
         "Only an absent kind is classified as legacy": "let Some\\(kind\\) = &share\\.kind else \\{\\s*absent = true;\\s*continue;\\s*\\};\\s*match kind\\.role\\.as_ref\\(\\)\\.ok_or_else\\(",
         "An absent kind does not hide a later malformed role": "absent = true;\\s*continue;[\\s\\S]*?WireShareRole::Guard\\(_\\) if share\\.shard != self\\.coordinator\\s*&& share\\.payload\\.is_empty\\(\\) && share\\.sections\\.is_empty\\(\\) => \\{\\}[\\s\\S]*?Ok\\(absent\\)",
-        "The placed Xact share reserves the optional kind at its additive tag": "#\\[prost\\(message, optional, tag = \\\"4\\\"\\)\\]\\s*kind: Option<WireShareKind>"
+        "The placed Xact share reserves the optional kind at its additive tag": "#\\[prost\\(message, optional, tag = \\\"4\\\"\\)\\]\\s*kind: Option<WireShareKind>",
+        "A cutover classification propagates malformed data before returning KindAbsent": "let absent = xact\\.share_kind_absent\\(\\)\\?;\\s*let DecodedXact \\{ v, coordinator, \\.\\. \\} = read_xact\\(xact\\)\\?;\\s*if absent \\{\\s*return Ok\\(XactCutoverScan::KindAbsent\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/format/src/log_record/wire.rs"
+      ],
+      "require": {
+        "An Xact reaches the dedicated scan before the normal record conversion": "if let Some\\(Kind::Xact\\(xact\\)\\) = self\\.kind \\{\\s*return shard::scan_xact\\(xact\\);\\s*\\}\\s*let super::Record::Shard\\(record\\) = super::Record::try_from\\(self\\)\\?"
       }
     }
   ]

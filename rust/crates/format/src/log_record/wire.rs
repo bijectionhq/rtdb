@@ -79,11 +79,21 @@ impl Record {
         Self { kind: Some(shard::encode(record)) }
     }
 
-    pub(super) fn share_kind_absent(&self) -> Result<bool> {
-        match &self.kind {
-            Some(Kind::Xact(xact)) => xact.share_kind_absent(),
-            _ => Ok(false),
+    pub(super) fn scan_xact_cutover(self) -> Result<super::XactCutoverScan> {
+        use super::{ShardRecord, XactCutoverScan, shard::AdoptedTail};
+
+        if let Some(Kind::Xact(xact)) = self.kind {
+            return shard::scan_xact(xact);
         }
+        let super::Record::Shard(record) = super::Record::try_from(self)? else {
+            return Err(invalid("A shard operation section lacks its operation"));
+        };
+        Ok(match record {
+            ShardRecord::Mark { w, last_grant, .. } => XactCutoverScan::Mark { through: w, last_grant },
+            ShardRecord::ScopedGrant { v, coordinator, marked, .. } => XactCutoverScan::ScopedGrant { coordinator, v, marked },
+            ShardRecord::Adopted { from, tail: AdoptedTail::Copied(copied), .. } => XactCutoverScan::Adopted { from, copied },
+            _ => XactCutoverScan::Ready,
+        })
     }
 }
 

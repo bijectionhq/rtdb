@@ -17,6 +17,11 @@
       "name": "tlc-xact-cutover-scan-missing-hides-corruption",
       "config": "verification/tla/XactCutoverScanMissingHidesCorruption.cfg",
       "violation": "OnlyWellFormedKindAbsenceClassifies"
+    },
+    {
+      "name": "tlc-xact-cutover-scan-replay-before-classification",
+      "config": "verification/tla/XactCutoverScanReplayBeforeClassification.cfg",
+      "violation": "KindAbsenceIndependentOfReplay"
     }
   ]
 }

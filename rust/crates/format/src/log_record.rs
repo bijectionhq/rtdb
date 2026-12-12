@@ -88,21 +88,7 @@ impl ShardRecord {
         if wire.encode_to_vec() != bytes {
             return Err(invalid("Noncanonical shard operation at the Xact cutover"));
         }
-        let absent = wire.share_kind_absent()?;
-        let Record::Shard(record) = Record::try_from(wire)? else {
-            return Err(invalid("A shard operation section lacks its operation"));
-        };
-        if absent {
-            return Ok(XactCutoverScan::KindAbsent);
-        }
-        Ok(match record {
-            ShardRecord::Xact { coordinator, v, .. } => XactCutoverScan::Decision { coordinator, v },
-            ShardRecord::Mark { w, last_grant, .. } => XactCutoverScan::Mark { through: w, last_grant },
-            ShardRecord::ScopedGrant { v, coordinator, marked, .. } => XactCutoverScan::ScopedGrant { coordinator, v, marked },
-            ShardRecord::Adopted { from, tail: shard::AdoptedTail::Copied(copied), .. } =>
-                XactCutoverScan::Adopted { from, copied },
-            _ => XactCutoverScan::Ready,
-        })
+        wire.scan_xact_cutover()
     }
 }
 

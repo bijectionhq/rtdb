@@ -191,6 +191,24 @@ mod cutover_tests {
         let behind = section(xact(), SchemaId([0; 32]));
         assert_eq!(ShardRecord::scan_xact_cutover(&behind).unwrap_err().code, rtdb_value::errors::BEHIND_SCHEMA);
     }
+
+    #[test]
+    fn cutover_validates_a_kindless_xacts_sections_and_outcome() {
+        let mut malformed = xact();
+        malformed.writes[0].kind = None;
+        malformed.writes[1].payload.push(1);
+        malformed.writes[1].sections.push(WireSection {
+            family: "placed".into(), schema: vec![0; 31], body: Vec::new(),
+        });
+        let mut void_with_payload = xact();
+        void_with_payload.writes[0].kind = None;
+        void_with_payload.writes[1].payload.push(1);
+        void_with_payload.outcome = VOID;
+        for record in [malformed, void_with_payload] {
+            assert_eq!(ShardRecord::scan_xact_cutover(&section(record, ShardRecord::ID)).unwrap_err().code,
+                crate::errors::INVALID_LOG_ENVELOPE);
+        }
+    }
 }
 
 #[derive(Message)]
@@ -832,7 +850,16 @@ fn place(place: WirePlaceRange) -> Result<PlaceRange> {
     }
 }
 
-pub(super) fn xact(xact: Xact) -> Result<ShardRecord> {
+struct DecodedXact {
+    v: u64,
+    transaction: [u8; 32],
+    coordinator: ShardId,
+    outcome: XactOutcome,
+    writes: Vec<Share>,
+    scoped: Option<ScopedErase>,
+}
+
+fn read_xact(xact: Xact) -> Result<DecodedXact> {
     let outcome = match xact.outcome {
         COMMIT => XactOutcome::Commit,
         REFUSE => XactOutcome::Refuse,
@@ -844,7 +871,7 @@ pub(super) fn xact(xact: Xact) -> Result<ShardRecord> {
     {
         return Err(invalid("An Xact Void carries no writes or erase scope"));
     }
-    Ok(ShardRecord::Xact {
+    Ok(DecodedXact {
         v: xact.v, transaction: transaction(xact.transaction)?, coordinator: ShardId(xact.coordinator), outcome,
         writes: xact.writes.into_iter().map(|share| {
             let sections = read_sections(&share.payload, share.sections)?;
@@ -852,6 +879,22 @@ pub(super) fn xact(xact: Xact) -> Result<ShardRecord> {
         }).collect::<Result<_>>()?,
         scoped: xact.scoped.map(scoped_erase).transpose()?,
     })
+}
+
+pub(super) fn xact(xact: Xact) -> Result<ShardRecord> {
+    let DecodedXact { v, transaction, coordinator, outcome, writes, scoped } = read_xact(xact)?;
+    Ok(ShardRecord::Xact { v, transaction, coordinator, outcome, writes, scoped })
+}
+
+/// Validate the common Xact fields without constructing a replayable decision.
+pub(super) fn scan_xact(xact: Xact) -> Result<super::super::XactCutoverScan> {
+    use super::super::XactCutoverScan;
+    let absent = xact.share_kind_absent()?;
+    let DecodedXact { v, coordinator, .. } = read_xact(xact)?;
+    if absent {
+        return Ok(XactCutoverScan::KindAbsent);
+    }
+    Ok(XactCutoverScan::Decision { coordinator, v })
 }
 
 pub(super) fn held(held: Held) -> Result<ShardRecord> {

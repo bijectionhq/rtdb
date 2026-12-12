@@ -5189,3 +5189,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: R87 X.26, X.30(2), Z2, `home-log-owner-fence-intent`.
 - mutation-controls: LoseHomeLogIntent, omit the physical stream check, refuse every owner hosted on Home or retain the barrier after its merge.
 - shell classifications: MOVED — `fence-intent-before-keeper-seal` binds the same independent target and durable write after the control target gained a Home-hosted case. LOST — none.
+
+### R87 X.16 cutover scans independently of normal Xact conversion
+
+- status: todo
+- files: `rust/crates/format/src/log_record.rs`, `rust/crates/format/src/log_record/wire.rs`, `rust/crates/format/src/log_record/wire/shard.rs`, `verification/tla/XactCutoverScan.tla`.
+- obligation: Preserve malformed body, kind and schema errors in the scan. Show that a well-formed legacy operation still classifies as KindAbsent when normal conversion starts requiring a kind, without creating a replayable decision.
+- maps-to: R87 X.11 R3-3, X.16 and `cutover-scan-classifies-kind-absent`.
+- mutation-controls: ReplayBeforeClassification, ErrorsCountAsInFlight, MissingHidesCorruption, bypass body validation or accept a foreign schema.
+- shell classifications: MOVED — `cutover-scan-classifies-kind-absent` follows the same validation through the dedicated wire scan. LOST — none.
