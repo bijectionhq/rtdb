@@ -40,7 +40,7 @@ pub async fn source_cut(
     }
     let at = |position: u64| async move {
         let basis = Basis::new(current.basis.database_id(), position);
-        let cut = if position == current.basis.position() { current } else { Cut { basis, system_time: batch_time(head, storage, position).await? } };
+        let cut = if position == current.basis.position() { current } else { Cut { basis, system_time: batch_time(head, storage, rtdb_value::coord::Version(position)).await? } };
         Ok::<_, Anomaly>((cut, projected_basis(head, storage, memory, cut, scope).await?))
     };
     if at(current.basis.position()).await?.1 < projected.position() { return Err(basis_ahead()); }

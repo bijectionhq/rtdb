@@ -54,7 +54,7 @@ pub async fn fork_cap(
         ForkFrom::Position(position) => {
             head.check_not_undone(position)?;
             if position >= head.cut().basis.position() { return Ok(None); }
-            batch_time(head, storage, position).await?
+            batch_time(head, storage, rtdb_value::coord::Version(position)).await?
         }
     };
     let range = restorable_range(head, read_floor);

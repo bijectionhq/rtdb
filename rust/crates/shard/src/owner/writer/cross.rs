@@ -447,7 +447,7 @@ async fn line_time(
         let recorded = if current.basis.position() == version.0 {
             Some(current.system_time)
         } else {
-            rtdb_fold_persisted::persisted::recorded_time(head, buffers, version.0).await?
+            rtdb_fold_persisted::persisted::recorded_time(head, buffers, version).await?
         };
         time = time.max(recorded.unwrap_or(Timestamp::MIN));
     }

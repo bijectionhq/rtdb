@@ -334,7 +334,7 @@ struct OwnerChanges<'a> {
 impl LineClock for OwnerChanges<'_> {
     async fn time_at(&self, version: u64) -> rtdb_value::error::Result<Option<Timestamp>> {
         let files = self.archive.files();
-        if let Some(time) = rtdb_fold_persisted::persisted::recorded_time(self.head.state(), files.engine_files(), version).await? {
+        if let Some(time) = rtdb_fold_persisted::persisted::recorded_time(self.head.state(), files.engine_files(), Version(version)).await? {
             return Ok(Some(time));
         }
         self.archive.cursor_time(self.certificate, self.owner, Version(version)).await

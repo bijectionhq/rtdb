@@ -103,7 +103,7 @@ pub(crate) async fn line_batch_at(
         if head.cut().system_time <= time {
             continue;
         }
-        let at = Version(rtdb_fold_persisted::persisted::batch_at(head, buffers, time).await?);
+        let at = rtdb_fold_persisted::persisted::batch_at(head, buffers, time).await?;
         cut = Some(cut.map_or(at, |cut| cut.min(at)));
     }
     Ok(cut)
@@ -115,7 +115,7 @@ pub(crate) async fn line_time(
 ) -> Result<Timestamp> {
     let mut time = Timestamp::MIN;
     for (_, head) in heads {
-        if let Some(at) = rtdb_fold_persisted::persisted::recorded_time(head, buffers, cut.0).await? {
+        if let Some(at) = rtdb_fold_persisted::persisted::recorded_time(head, buffers, cut).await? {
             time = time.max(at);
         }
     }
@@ -163,7 +163,7 @@ pub(crate) async fn snap_ties(
     }
     let mut tied = false;
     for (_, head) in heads {
-        if head.cut().basis.position() > cut.0 && rtdb_fold_persisted::persisted::batch_at(head, buffers, time).await? > cut.0 {
+        if head.cut().basis.version() > cut && rtdb_fold_persisted::persisted::batch_at(head, buffers, time).await? > cut {
             tied = true;
         }
     }

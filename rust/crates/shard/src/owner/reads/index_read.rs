@@ -50,7 +50,7 @@ impl SectionSource {
     pub async fn cut_time(&self, head: &HeadState, cut: Version) -> Result<rtdb_value::timestamp::Timestamp> {
         let current = head.cut();
         if current.basis.position() == cut.0 { return Ok(current.system_time); }
-        Ok(rtdb_fold_persisted::persisted::recorded_time(head, &self.storage, cut.0).await?.unwrap_or(rtdb_value::timestamp::Timestamp::MIN))
+        Ok(rtdb_fold_persisted::persisted::recorded_time(head, &self.storage, cut).await?.unwrap_or(rtdb_value::timestamp::Timestamp::MIN))
     }
 
     /// The definitions of `head` as they stood at `cut` (SHARD-v2 ix-cut): the typed registry, each table's generation

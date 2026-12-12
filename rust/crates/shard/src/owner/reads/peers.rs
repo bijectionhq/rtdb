@@ -114,7 +114,7 @@ impl PeerContext<'_> {
         if let Some(time) = self.port.cut_time(self.before).await? {
             return Ok(time);
         }
-        Ok(rtdb_fold_persisted::persisted::recorded_time(state.head(), buffers, self.before.0).await?.unwrap_or(Timestamp::MIN))
+        Ok(rtdb_fold_persisted::persisted::recorded_time(state.head(), buffers, self.before).await?.unwrap_or(Timestamp::MIN))
     }
 }
 

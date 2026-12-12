@@ -358,7 +358,7 @@ struct OwnerFixtureClock<'a> {
 impl rtdb_database::feeds::LineClock for OwnerFixtureClock<'_> {
     async fn time_at(&self, version: u64) -> Result<Option<Timestamp>> {
         let files = self.archive.files();
-        if let Some(time) = rtdb_fold_persisted::persisted::recorded_time(self.head.state(), files.engine_files(), version).await? {
+        if let Some(time) = rtdb_fold_persisted::persisted::recorded_time(self.head.state(), files.engine_files(), rtdb_value::coord::Version(version)).await? {
             return Ok(Some(time));
         }
         self.archive.cursor_time(self.certificate, self.seat.shard, rtdb_value::coord::Version(version)).await

@@ -421,7 +421,7 @@ mod tests {
     #[async_trait::async_trait]
     impl ForkBatchTime for BatchTimes {
         async fn version_at(&self, head: &HeadState, storage: &Arc<BufferPool>, time: Timestamp) -> Result<Version> {
-            crate::persisted::batch_at(head, storage, time).await.map(Version)
+            crate::persisted::batch_at(head, storage, time).await
         }
     }
 

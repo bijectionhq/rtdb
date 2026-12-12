@@ -150,7 +150,7 @@ impl Forks<'_> {
             let head = self.database.state().transactions.head();
             let cut = match after {
                 Some(position) => position,
-                None => rtdb_fold_persisted::persisted::batch_at(head, &self.database.buffers, time).await?,
+                None => rtdb_fold_persisted::persisted::batch_at(head, &self.database.buffers, time).await?.0,
             };
             let log = &self.database.db_log.seat().ok_or_else(no_writer)?.log;
             let floor = RestorableFloor::from_head(&log.head().await.map_err(log_error)?).map_err(log_error)?;
@@ -235,7 +235,7 @@ impl Forks<'_> {
             return Err(refused);
         }
         let at = held.at.ok_or_else(|| Anomaly::from_code(crate::errors::PIN_POSITION, "A logged pin carries its record's position"))?;
-        let system_time = rtdb_fold_persisted::persisted::batch_time(&self.database.head(), &self.database.buffers, at).await?;
+        let system_time = rtdb_fold_persisted::persisted::batch_time(&self.database.head(), &self.database.buffers, rtdb_value::coord::Version(at)).await?;
         Ok(rtdb_value::coord::TimedCut { basis: Basis::new(self.database.database_id(), at), system_time })
     }
 }
@@ -248,7 +248,7 @@ impl ForkHistory<'_> {
         if basis.database_id() != self.database.database_id() || basis.position() > head.cut().basis.position() {
             return Err(basis_retired());
         }
-        rtdb_fold_persisted::persisted::batch_time(&head, &self.database.buffers, basis.position()).await
+        rtdb_fold_persisted::persisted::batch_time(&head, &self.database.buffers, basis.version()).await
     }
 }
 

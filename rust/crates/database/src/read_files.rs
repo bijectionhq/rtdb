@@ -102,19 +102,19 @@ impl DatabaseFiles {
     }
 
     pub async fn batch_time(&self, head: &CapturedHead, position: u64) -> Result<Timestamp> {
-        persisted::batch_time(head.fold(), &self.0, position).await
+        persisted::batch_time(head.fold(), &self.0, rtdb_value::coord::Version(position)).await
     }
 
     pub async fn recorded_time(&self, head: &CapturedHead, position: u64) -> Result<Option<Timestamp>> {
-        persisted::recorded_time(head.fold(), &self.0, position).await
+        persisted::recorded_time(head.fold(), &self.0, rtdb_value::coord::Version(position)).await
     }
 
     pub async fn batch_at(&self, head: &CapturedHead, time: Timestamp) -> Result<u64> {
-        persisted::batch_at(head.fold(), &self.0, time).await
+        persisted::batch_at(head.fold(), &self.0, time).await.map(|version| version.0)
     }
 
     pub async fn batch_written_at(&self, head: &CapturedHead, time: Timestamp) -> Result<u64> {
-        persisted::batch_written_at(head.fold(), &self.0, time).await
+        persisted::batch_written_at(head.fold(), &self.0, time).await.map(|version| version.0)
     }
 
     pub async fn projected(

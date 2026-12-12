@@ -920,6 +920,6 @@ impl rtdb_fold_persisted::catalog::roots::ForkBatchTime for ForkBatchTimes {
     async fn version_at(
         &self, head: &HeadState, storage: &Arc<rtdb_unit_store::cache::BufferPool>, time: Timestamp,
     ) -> Result<Version> {
-        rtdb_fold_persisted::persisted::batch_at(head, storage, time).await.map(Version)
+        rtdb_fold_persisted::persisted::batch_at(head, storage, time).await
     }
 }

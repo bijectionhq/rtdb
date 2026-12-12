@@ -970,7 +970,7 @@ impl ForkHistory<'_> {
             return inherited_cut.ok_or_else(|| rtdb_fold_persisted::persisted::history::before_history(range.from));
         }
         let position = rtdb_fold_persisted::persisted::batch_at(head, &self.database.buffers, time).await?;
-        let position = self.surviving_position(position);
+        let position = self.surviving_position(position.0);
         if let Some(inherited_cut) = inherited_cut.filter(|cut| position <= cut.position) {
             return Ok(inherited_cut);
         }
@@ -1069,7 +1069,7 @@ impl ForkHistory<'_> {
         if let Some(restore) = self.database.state().transactions.head().meta.restores().iter().find(|restore| restore.at == version.0) {
             return Ok(rtdb_history::lineage::restore::restore_cap_time_micros(restore.cap.0, restore.scope_change.as_ref()).map(Timestamp));
         }
-        rtdb_fold_persisted::persisted::recorded_time(self.database.state().transactions.head(), &self.database.buffers, version.0).await
+        rtdb_fold_persisted::persisted::recorded_time(self.database.state().transactions.head(), &self.database.buffers, version).await
     }
 
     /// The head's last restore, from its fold.

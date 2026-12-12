@@ -121,7 +121,7 @@ impl<'a> OrderedRanges<'a> {
     }
 
     pub async fn written_at(&self, time: Timestamp) -> Result<u64> {
-        rtdb_fold_persisted::persisted::batch_written_at(self.head.as_ref(), self.storage.engine_files(), time).await
+        rtdb_fold_persisted::persisted::batch_written_at(self.head.as_ref(), self.storage.engine_files(), time).await.map(|version| version.0)
     }
 }
 

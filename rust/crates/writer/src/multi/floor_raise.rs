@@ -45,7 +45,7 @@ impl WriterCore {
         let raised_to = clamp.map_or(requested, |clamp| clamp.at);
         let in_force = super::flush::history_floor_in_force(&self.db_log.seat().ok_or_else(no_writer)?.log).await?;
         if raised_to > in_force && head.meta.raised_floor().is_none_or(|raised| raised_to > raised.position) {
-            let time = rtdb_fold_persisted::persisted::batch_time(&head, &self.buffers, raised_to).await?;
+            let time = rtdb_fold_persisted::persisted::batch_time(&head, &self.buffers, Version(raised_to)).await?;
             let section = rtdb_value::schema::Framed::encode(&HistoryFloorRaised { position: Version(raised_to), time: time.0 })?
                 .into_untyped();
             head.meta.fold_control(&section, head.meta.head().basis.position())?;
@@ -69,7 +69,7 @@ impl WriterCore {
     pub(super) async fn floor_raise_pending(&self) -> Result<bool> {
         let head = self.state().transactions.head().clone();
         let Some(raised) = head.meta.raised_floor() else { return Ok(false) };
-        let expected = rtdb_fold_persisted::persisted::batch_written_at(&head, &self.buffers, raised.time).await?;
+        let expected = rtdb_fold_persisted::persisted::batch_written_at(&head, &self.buffers, raised.time).await?.0;
         let in_force = super::flush::history_floor_in_force(&self.db_log.seat().ok_or_else(no_writer)?.log).await?;
         let recorded = self.state().newest_root().map(|root| root.root_publish.writer_history_floor);
         Ok(in_force < expected || recorded.is_none_or(|recorded| recorded < expected))
@@ -126,15 +126,15 @@ impl WriterCore {
         for (_, pin) in head.meta.live_pins(None) {
             let at = match pin.after {
                 Some(after) => after,
-                None => rtdb_fold_persisted::persisted::batch_at(head, &self.buffers, pin.time).await?,
+                None => rtdb_fold_persisted::persisted::batch_at(head, &self.buffers, pin.time).await?.0,
             };
             hold(FloorHolder::Hold, at);
         }
         if let Some(floor) = head.meta.live_scoped_hold_floor(None) {
-            hold(FloorHolder::ScopedHold, rtdb_fold_persisted::persisted::batch_at(head, &self.buffers, floor).await?);
+            hold(FloorHolder::ScopedHold, rtdb_fold_persisted::persisted::batch_at(head, &self.buffers, floor).await?.0);
         }
         if let Some(time) = self.pinned_floor_time() {
-            hold(FloorHolder::PinnedCut, rtdb_fold_persisted::persisted::batch_at(head, &self.buffers, time).await?);
+            hold(FloorHolder::PinnedCut, rtdb_fold_persisted::persisted::batch_at(head, &self.buffers, time).await?.0);
         }
         for (_, pinned) in head.meta.fork_pins() {
             hold(FloorHolder::ForkBirth, pinned.at);

@@ -14297,6 +14297,16 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("control-writer", law, original, (replacement,))
 
+    def test_shared_batch_time_ports_stay_on_the_version_line(self):
+        for law, original, mutant in (
+            ("shared time lookup accepts only a logical version", "version: Version) -> Result<Option<Timestamp>> {",
+             "version: Lsn) -> Result<Option<Timestamp>> {"),
+            ("shared time selectors return logical versions",
+             "pub async fn batch_at(head: &impl ReadBasis, storage: &Arc<BufferPool>, time: Timestamp) -> Result<Version>",
+             "pub async fn batch_at(head: &impl ReadBasis, storage: &Arc<BufferPool>, time: Timestamp) -> Result<Lsn>"),
+        ):
+            self.check_rejected_replacements("version-time", law, original, (mutant,))
+
     def test_control_stream_preserves_version_indexed_readers(self):
         for law, original, replacement in (
             ('restore chooses its cut from the recorded batch times',
@@ -14324,7 +14334,7 @@ class ShellTests(unittest.TestCase):
              '&& matches!(frame.record, Record::Shard(ShardRecord::Copy { .. })))\n        .cloned().collect()',
              ')\n        .cloned().collect()'),
             ('batch-at finds recorded transaction times and ignores Control frames',
-             'let at = Version(rtdb_fold_persisted::persisted::batch_at(head, buffers, time).await?);',
+             'let at = rtdb_fold_persisted::persisted::batch_at(head, buffers, time).await?;',
              'let at = Version(head.meta.shard_placement().mark_w().unwrap_or_default());'),
         ):
             self.check_rejected_replacements("control-stream-sites", law, original, (replacement,))

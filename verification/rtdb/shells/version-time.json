@@ -2,6 +2,16 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/fold-persisted/src/persisted/batch_times.rs"
+      ],
+      "note": "SHARD-v2 \u00a76 V11 looks up time on the version line.",
+      "require": {
+        "shared time lookup accepts only a logical version": "pub async fn recorded_time\\(head: &impl ReadBasis, storage: &Arc<BufferPool>, version: Version\\) -> Result<Option<Timestamp>>",
+        "shared time selectors return logical versions": "pub async fn batch_at\\(head: &impl ReadBasis, storage: &Arc<BufferPool>, time: Timestamp\\) -> Result<Version>[\\s\\S]*?pub async fn batch_written_at\\(head: &impl ReadBasis, storage: &Arc<BufferPool>, time: Timestamp\\) -> Result<Version>"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/tx/src/transact/state.rs"
       ],
       "require": {
@@ -91,7 +101,7 @@
         "rust/crates/writer/src/multi/restore.rs"
       ],
       "require": {
-        "restore time resolves later versions before falling back to an inherited cut": "(?s)let position = rtdb_fold_persisted::persisted::batch_at\\(head, &self\\.database\\.buffers, time\\)\\.await\\?;\\s*let position = self\\.surviving_position\\(position\\);\\s*if let Some\\(inherited_cut\\) = inherited_cut\\.filter\\(\\|cut\\| position <= cut\\.position\\) \\{\\s*return Ok\\(inherited_cut\\);",
+        "restore time resolves later versions before falling back to an inherited cut": "(?s)let position = rtdb_fold_persisted::persisted::batch_at\\(head, &self\\.database\\.buffers, time\\)\\.await\\?;\\s*let position = self\\.surviving_position\\(position\\.0\\);\\s*if let Some\\(inherited_cut\\) = inherited_cut\\.filter\\(\\|cut\\| position <= cut\\.position\\) \\{\\s*return Ok\\(inherited_cut\\);",
         "an awake restore persists the validated version of its time cut": "(?s)let position = self\\.database\\.fork_history\\(\\)\\.resolve_restore_time\\(log, time\\)\\.await\\?\\.position;\\s*if position < floor\\.position.*?let restore = Restore \\{\\s*position, cap: point\\.cap,"
       },
       "forbid": {

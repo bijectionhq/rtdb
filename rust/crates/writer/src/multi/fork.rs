@@ -669,7 +669,7 @@ impl<'a> ForkHistory<'a> {
         history.fold_publish(through, window, oldest_pin);
         let time = history.read_floor();
         let mut position = if time == Timestamp::MIN { 0 } else {
-            rtdb_fold_persisted::persisted::batch_written_at(head, &self.database.buffers, time).await?
+            rtdb_fold_persisted::persisted::batch_written_at(head, &self.database.buffers, time).await?.0
         };
         if let Some(after) = lane {
             position = position.min(after.0);
@@ -677,7 +677,7 @@ impl<'a> ForkHistory<'a> {
         for (_, pin) in head.meta.live_pins(witnessed) {
             let held = match pin.after {
                 Some(after) => after,
-                None => rtdb_fold_persisted::persisted::batch_at(head, &self.database.buffers, pin.time).await?,
+                None => rtdb_fold_persisted::persisted::batch_at(head, &self.database.buffers, pin.time).await?.0,
             };
             position = position.min(held);
         }
@@ -975,7 +975,7 @@ impl Forks<'_> {
         }
         let from = match from {
             ForkFrom::Position(position) if position < head.cut().basis.position() => {
-                let time = rtdb_fold_persisted::persisted::batch_time(head, &self.database.buffers, position).await?;
+                let time = rtdb_fold_persisted::persisted::batch_time(head, &self.database.buffers, Version(position)).await?;
                 ForkFrom::Exact { position, time }
             }
             from => from,
@@ -989,7 +989,7 @@ impl Forks<'_> {
         };
         let basis = match (exact, cap) {
             (Some((version, _)), _) => version.0,
-            (None, Some(time)) => rtdb_fold_persisted::persisted::batch_at(head, &self.database.buffers, time).await?,
+            (None, Some(time)) => rtdb_fold_persisted::persisted::batch_at(head, &self.database.buffers, time).await?.0,
             (None, None) => head.cut().basis.position(),
         };
         rtdb_fold_persisted::ledger::retirement::require_lineage_basis(

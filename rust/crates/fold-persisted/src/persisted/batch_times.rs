@@ -4,7 +4,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_core::temporal::time_map::{BATCH_T, batch_iid, batches_table};
 use rtdb_format::event::StoredOperation;
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_value::{error::{Anomaly, Result}, logical::TimeUnit, position::TransactionKey, timestamp::Timestamp, value::Value};
+use rtdb_value::{coord::Version, error::{Anomaly, Result}, logical::TimeUnit, position::TransactionKey, timestamp::Timestamp, value::Value};
 use tokio_util::sync::CancellationToken;
 
 use crate::snapshot::{ReadBasis, Snapshot};
@@ -12,16 +12,16 @@ use crate::catalog::{Limits, UnpublishedBudget};
 
 use super::{ReadKey, page_reader::trie_predecessor, prefetch};
 
-/// The system time of `head`'s batch at `position`.
-pub async fn batch_time(head: &impl ReadBasis, storage: &Arc<BufferPool>, position: u64) -> Result<Timestamp> {
-    resident_batch_time(&with_batches(head).await?, storage, position).await
+/// The system time of `head`'s batch at `version`.
+pub async fn batch_time(head: &impl ReadBasis, storage: &Arc<BufferPool>, version: Version) -> Result<Timestamp> {
+    resident_batch_time(&with_batches(head).await?, storage, version.0).await
 }
 
-/// The system time of `head`'s last batch at or below `position`, `None` where no batch at or below it assigned one: an
+/// The system time of `head`'s last batch at or below `version`, `None` where no batch at or below it assigned one: an
 /// empty log's, or a root whose records are none of them batches.
-pub async fn recorded_time(head: &impl ReadBasis, storage: &Arc<BufferPool>, position: u64) -> Result<Option<Timestamp>> {
-    if position == 0 { return Ok(None); }
-    resident_recorded_time(&with_batches(head).await?, storage, position).await
+pub async fn recorded_time(head: &impl ReadBasis, storage: &Arc<BufferPool>, version: Version) -> Result<Option<Timestamp>> {
+    if version == Version(0) { return Ok(None); }
+    resident_recorded_time(&with_batches(head).await?, storage, version.0).await
 }
 
 /// `head` with its batch table's files resident: a head installed from a root has no table's leaves resident, and a
@@ -47,9 +47,9 @@ async fn resident_recorded_time(head: &impl ReadBasis, storage: &Arc<BufferPool>
 
 /// The last of `head`'s batches at or before `time` (SHARD-v2 V11): batch times do not fall with position, and versions
 /// that tie take the later position, so this bisects `[0, head]` for the last position whose time is at or below `time`.
-pub async fn batch_at(head: &impl ReadBasis, storage: &Arc<BufferPool>, time: Timestamp) -> Result<u64> {
+pub async fn batch_at(head: &impl ReadBasis, storage: &Arc<BufferPool>, time: Timestamp) -> Result<Version> {
     let current = head.cut();
-    if time >= current.system_time { return Ok(current.basis.position()); }
+    if time >= current.system_time { return Ok(current.basis.version()); }
     let head = &with_batches(head).await?;
     let (mut low, mut high) = (0, current.basis.position());
     while low < high {
@@ -60,14 +60,14 @@ pub async fn batch_at(head: &impl ReadBasis, storage: &Arc<BufferPool>, time: Ti
             high = middle - 1;
         }
     }
-    Ok(low)
+    Ok(Version(low))
 }
 
 /// The position of the batch that wrote a version at system time `time`, for a version that records no position (V11).
 /// Every version of a database that ties times records its position, so a position-less version's time is unique and
 /// the first position whose batch time reaches it is its batch. [`batch_at`] answers the last position at `time`, which
 /// may be a record after the batch that wrote nothing.
-pub async fn batch_written_at(head: &impl ReadBasis, storage: &Arc<BufferPool>, time: Timestamp) -> Result<u64> {
+pub async fn batch_written_at(head: &impl ReadBasis, storage: &Arc<BufferPool>, time: Timestamp) -> Result<Version> {
     let current = head.cut();
     let head = &with_batches(head).await?;
     let (mut low, mut high) = (0, current.basis.position());
@@ -75,7 +75,7 @@ pub async fn batch_written_at(head: &impl ReadBasis, storage: &Arc<BufferPool>, 
         let middle = low + (high - low) / 2;
         if resident_recorded_time(head, storage, middle).await?.is_some_and(|at| at >= time) { high = middle } else { low = middle + 1 }
     }
-    Ok(low)
+    Ok(Version(low))
 }
 
 /// Whether `basis` names an applied transaction (committed or aborted) recorded in `snapshot` at or below its cut.
@@ -137,7 +137,7 @@ mod tests {
     use rtdb_value::{id::TableRef, ordered::StructFields, position::TxId, time::Interval};
 
     #[tokio::test]
-    async fn a_time_selector_includes_the_last_of_multiple_commits_at_that_time() {
+    async fn a_time_selector_includes_the_last_tied_version_on_an_offset_stream() {
         use crate::{HeadState, catalog::PageCache, history::DbHead};
         use rtdb_value::coord::{Cut, SpaceId, TimedCut};
 
@@ -146,21 +146,24 @@ mod tests {
         let pool = Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic()));
         let keys = rtdb_keys::memory::lineage_keys();
         let state = crate::PartitionState::empty(Default::default(), keys.clone()).unwrap();
-        for (version, time) in [(1, 10), (2, 20), (3, 20), (4, 30)] {
+        for (version, time) in [(41, 10), (42, 20), (43, 20), (44, 30)] {
             let tx = TransactionKey { tx_id: TxId(version), system_time: Timestamp(time) };
             let buffer = crate::live::TransactionBuffer::new(state.snapshot(), tx, Arc::clone(&memory)).unwrap();
             state.apply(&buffer.stage().unwrap()).unwrap();
         }
         let meta = DbHead::genesis(database).advance(TimedCut {
-            basis: Cut::new(database, 4), system_time: Timestamp(30),
+            basis: Cut::new(database, 44), system_time: Timestamp(30),
         }).unwrap();
         let head = HeadState::empty(
             SpaceId([1; 32]), meta, &rtdb_unit_store::memory::writer(), PageCache::new(memory), Default::default(), keys,
         ).with_snapshot(state.snapshot());
 
-        assert_eq!(batch_at(&head, &pool, Timestamp(19)).await.unwrap(), 1);
-        assert_eq!(batch_at(&head, &pool, Timestamp(20)).await.unwrap(), 3);
-        assert_eq!(batch_at(&head, &pool, Timestamp(21)).await.unwrap(), 3);
+        assert_eq!(batch_at(&head, &pool, Timestamp(19)).await.unwrap(), Version(41));
+        assert_eq!(batch_at(&head, &pool, Timestamp(20)).await.unwrap(), Version(43));
+        assert_eq!(batch_at(&head, &pool, Timestamp(21)).await.unwrap(), Version(43));
+        assert_eq!(batch_written_at(&head, &pool, Timestamp(20)).await.unwrap(), Version(42));
+        assert_eq!(recorded_time(&head, &pool, Version(43)).await.unwrap(), Some(Timestamp(20)));
+        assert_eq!(recorded_time(&head, &pool, Version(3)).await.unwrap(), None);
     }
 
     #[tokio::test]
