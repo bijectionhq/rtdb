@@ -258,6 +258,43 @@ pub enum DecimalRounding {
     HalfEven,
 }
 
+/// A temporal precision that the source type may leave unused. The binding
+/// rule inspects the numeric option as a machine long, while the temporal
+/// conversion takes a checked long.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum DeferredPrecision {
+    Number { planning: i64, execution: Option<i64> },
+    Malformed,
+}
+
+pub const MALFORMED_XTQL_CAST: rtdb_value::error::Code = rtdb_value::error::Code::new(
+    "xtql/malformed-cast",
+    rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid),
+);
+
+impl DeferredPrecision {
+    fn planning(self) -> Result<i64> {
+        match self {
+            Self::Number { planning, .. } => Ok(planning),
+            Self::Malformed => Err(Self::malformed()),
+        }
+    }
+
+    pub(crate) fn execution(self) -> Result<i64> {
+        match self {
+            Self::Number { execution: Some(value), .. } => Ok(value),
+            Self::Number { execution: None, .. } => Err(Anomaly::from_code(
+                crate::errors::INVALID_FRACTIONAL_PRECISION, "Cast precision exceeds the signed 64-bit range",
+            )),
+            Self::Malformed => Err(Self::malformed()),
+        }
+    }
+
+    fn malformed() -> Anomaly {
+        Anomaly::from_code(MALFORMED_XTQL_CAST, "Cast numeric option requires a number")
+    }
+}
+
 /// Explicit cast target type shared by `rtdb-lang::cast`, `rtdb-plan::Expr::Cast`, SQL, and XTQL.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum CastTarget {
@@ -277,6 +314,7 @@ pub enum CastTarget {
     Oid,
     /// A written logical target whose nullability or run-end layout can refuse an identity cast.
     ExplicitLogical(LogicalType),
+    WithTemporalPrecision { target: Box<CastTarget>, precision: DeferredPrecision },
 }
 
 impl CastTarget {
@@ -364,6 +402,9 @@ impl CastTarget {
                 precision: *precision,
             },
             Self::List(element) => Self::List(Box::new(element.bind_timezone(timezone))),
+            Self::WithTemporalPrecision { target, precision } => Self::WithTemporalPrecision {
+                target: Box::new(target.bind_timezone(timezone)), precision: *precision,
+            },
             other => other.clone(),
         }
     }
@@ -372,6 +413,7 @@ impl CastTarget {
         match self {
             Self::Logical(ty) => ty.clone(),
             Self::ExplicitLogical(ty) => ty.unencoded(),
+            Self::WithTemporalPrecision { target, .. } => target.logical_type(),
             Self::DecimalDefault(_) => default_decimal_type(),
             Self::Decimal {
                 precision,
@@ -515,6 +557,13 @@ impl CastTarget {
                 Ok(())
             }
             Self::Interval(q) => q.validate_source(source),
+            Self::WithTemporalPrecision { target, precision } => {
+                target.validate_source(source)?;
+                if source.legs().iter().any(|leg| target.consumes_temporal_precision(leg)) {
+                    fractional_precision(precision.planning()?, false)?;
+                }
+                Ok(())
+            },
             Self::ExplicitLogical(written) => {
                 let target = written.unencoded();
                 for leg in source.legs().into_iter().filter(|leg| *leg != LogicalType::Null) {
@@ -546,6 +595,33 @@ impl CastTarget {
         }
     }
 
+    pub(crate) fn consumes_temporal_precision(&self, source: &LogicalType) -> bool {
+        matches!(source, LogicalType::Scalar(ScalarType::Utf8))
+            || matches!((self, source), (Self::Duration { .. }, LogicalType::Scalar(
+                ScalarType::Interval(IntervalUnit::MonthDayNano) | ScalarType::IntervalMonthDayMicro
+            )))
+    }
+
+    pub fn with_deferred_temporal_precision(self, precision: DeferredPrecision) -> Result<Self> {
+        match precision {
+            DeferredPrecision::Number { planning, execution: Some(execution) } if planning == execution => {
+                self.with_precision(execution)
+            },
+            _ => Ok(Self::WithTemporalPrecision { target: Box::new(self), precision }),
+        }
+    }
+
+    pub(crate) fn with_precision(&self, precision: i64) -> Result<Self> {
+        Ok(match self {
+            Self::Time { unit, .. } => Self::Time { unit: *unit, precision: Some(precision) },
+            Self::Timestamp { unit, timezone, .. } => Self::Timestamp {
+                unit: *unit, timezone: timezone.clone(), precision: Some(precision),
+            },
+            Self::Duration { unit, .. } => Self::Duration { unit: *unit, precision: Some(precision) },
+            _ => return Err(Anomaly::from_code(crate::errors::INVALID_CAST, "Temporal precision requires a temporal target")),
+        })
+    }
+
     pub fn retained_bytes(&self) -> Result<usize> {
         let base = std::mem::size_of::<Self>();
         let extra = match self {
@@ -554,7 +630,7 @@ impl CastTarget {
                 timezone: CastTimezone::Explicit(z),
                 ..
             } => z.capacity(),
-            Self::List(inner) => inner.retained_bytes()?,
+            Self::List(inner) | Self::WithTemporalPrecision { target: inner, .. } => inner.retained_bytes()?,
             _ => 0,
         };
         base.checked_add(extra).ok_or_else(|| {

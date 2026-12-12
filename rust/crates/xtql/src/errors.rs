@@ -70,10 +70,7 @@ pub const MALFORMED_CALL: Code = Code::new(
     "xtql/malformed-call",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
-pub const MALFORMED_CAST: Code = Code::new(
-    "xtql/malformed-cast",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
+pub const MALFORMED_CAST: Code = rtdb_lang::MALFORMED_XTQL_CAST;
 pub const MALFORMED_COL_SPEC: Code = Code::new(
     "xtql/malformed-col-spec",
     Kind::Incorrect(IncorrectKind::Invalid),

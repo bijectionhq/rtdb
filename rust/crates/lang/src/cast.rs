@@ -114,6 +114,9 @@ impl CastPlan {
 }
 
 fn leg_cast_volatility(leg: &LogicalType, target: &CastTarget) -> Result<Volatility> {
+    if let CastTarget::WithTemporalPrecision { target, .. } = target {
+        return leg_cast_volatility(leg, target);
+    }
     if matches!(target, CastTarget::RegClass | CastTarget::RegProc)
         || matches!(target, CastTarget::Timestamp { timezone: CastTimezone::Session, .. })
     {
@@ -279,6 +282,15 @@ fn apply_cast_value(value: &Value, target: &CastTarget, ctx: &EvalContext<'_>) -
             Ok(Value::list(items))
         }
         CastTarget::Logical(ty) => cast_to_logical(value, ty, ctx),
+        CastTarget::WithTemporalPrecision { target, precision } => {
+            let source = value.logical_type();
+            target.validate_source(&source)?;
+            if target.consumes_temporal_precision(&source) {
+                apply_cast_value(value, &target.with_precision(precision.execution()?)?, ctx)
+            } else {
+                apply_cast_value(value, target, ctx)
+            }
+        },
         CastTarget::ExplicitLogical(ty) => {
             target.validate_source(&value.logical_type())?;
             cast_to_logical(value, &ty.unencoded(), ctx)

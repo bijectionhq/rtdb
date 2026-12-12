@@ -23,14 +23,14 @@ fn expression_target(data_type: LogicalType, options: Option<&Edn>, list_element
         LogicalType::List { kind: ListKind::List, element } => CastTarget::List(Box::new(expression_target(*element, options, true)?)),
         LogicalType::Scalar(scalar @ (S::Time { .. } | S::Timestamp { .. } | S::Duration(_))) => {
             use rtdb_plan::CastTimezone;
-            let precision = options.and_then(|options| options.option("precision")).filter(|v| !matches!(v.kind, EdnKind::Nil | EdnKind::Bool(false))).map(option_long).transpose()?;
-            match scalar {
-                S::Time { unit, .. } => CastTarget::Time { unit, precision },
-                S::Timestamp { unit, timezone: None } => CastTarget::Timestamp { unit, timezone: CastTimezone::Local, precision },
-                S::Timestamp { unit, timezone: Some(zone) } => CastTarget::Timestamp { unit, timezone: CastTimezone::Explicit(zone), precision },
-                S::Duration(unit) => CastTarget::Duration { unit, precision },
+            let target = match scalar {
+                S::Time { unit, .. } => CastTarget::Time { unit, precision: None },
+                S::Timestamp { unit, timezone: None } => CastTarget::Timestamp { unit, timezone: CastTimezone::Local, precision: None },
+                S::Timestamp { unit, timezone: Some(zone) } => CastTarget::Timestamp { unit, timezone: CastTimezone::Explicit(zone), precision: None },
+                S::Duration(unit) => CastTarget::Duration { unit, precision: None },
                 _ => unreachable!(),
-            }
+            };
+            temporal_precision(target, options)?
         }
         LogicalType::Scalar(S::Interval(_) | S::IntervalMonthDayMicro) => interval_options(options)?,
         nullable @ LogicalType::Maybe(_) if list_element => CastTarget::fixed(nullable),
@@ -75,15 +75,35 @@ pub(crate) fn session_timestamp(options: Option<&Edn>) -> Result<CastTarget> {
     use rtdb_plan::CastTimezone;
     if options.is_some_and(|options| options.map().is_none() && !matches!(options.kind, EdnKind::Nil)) { return Err(error(crate::errors::MALFORMED_CAST, "Cast options must be a map")); }
     let unit = options.and_then(|options| options.option("unit")).map(unit).transpose()?.unwrap_or(TimeUnit::Microsecond);
-    let precision = options.and_then(|options| options.option("precision")).filter(|v| !matches!(v.kind, EdnKind::Nil | EdnKind::Bool(false))).map(option_long).transpose()?;
-    Ok(CastTarget::Timestamp { unit, timezone: CastTimezone::Session, precision })
+    temporal_precision(CastTarget::Timestamp { unit, timezone: CastTimezone::Session, precision: None }, options)
+}
+
+fn temporal_precision(target: CastTarget, options: Option<&Edn>) -> Result<CastTarget> {
+    use rtdb_lang::DeferredPrecision;
+    let option = options.and_then(|options| options.option("precision"));
+    let Some(option) = option.filter(|v| !matches!(v.kind, EdnKind::Nil | EdnKind::Bool(false))) else {
+        return Ok(target);
+    };
+    let precision = match &option.kind {
+        EdnKind::Integer(value) => DeferredPrecision::Number { planning: *value, execution: Some(*value) },
+        EdnKind::Float(value) => DeferredPrecision::Number { planning: *value as i64, execution: Some(*value as i64) },
+        EdnKind::Decimal(value) => {
+            let (planning, execution) = decimal_longs(value)?;
+            DeferredPrecision::Number { planning, execution }
+        },
+        EdnKind::BigInteger(value) => DeferredPrecision::Number {
+            planning: wrapping_decimal_integer(value), execution: value.parse().ok(),
+        },
+        _ => DeferredPrecision::Malformed,
+    };
+    target.with_deferred_temporal_precision(precision)
 }
 
 fn option_long(form: &Edn) -> Result<i64> {
     match &form.kind {
         EdnKind::Integer(value) => Ok(*value),
         EdnKind::Float(value) => Ok(*value as i64),
-        EdnKind::Decimal(value) => decimal_long(value),
+        EdnKind::Decimal(value) => decimal_longs(value).map(|(planning, _)| planning),
         EdnKind::BigInteger(value) => Ok(wrapping_decimal_integer(value)),
         _ => Err(error(crate::errors::MALFORMED_CAST, "Cast numeric option requires a number")),
     }
@@ -95,18 +115,24 @@ fn wrapping_decimal_integer(text: &str) -> i64 {
     if negative { value.wrapping_neg() as i64 } else { value as i64 }
 }
 
-fn decimal_long(text: &str) -> Result<i64> {
+fn decimal_longs(text: &str) -> Result<(i64, Option<i64>)> {
     use std::str::FromStr;
-    let value = bigdecimal::BigDecimal::from_str(text).map_err(|_| error(crate::errors::MALFORMED_CAST,"Invalid decimal option"))?;
-    let (coefficient,scale) = value.as_bigint_and_exponent();
+    let value = bigdecimal::BigDecimal::from_str(text).map_err(|_| error(crate::errors::MALFORMED_CAST, "Invalid decimal option"))?;
+    let (coefficient, scale) = value.as_bigint_and_exponent();
     let digits = coefficient.to_string();
-    if scale > 0 {
-        let count = digits.trim_start_matches('-').len();
-        if scale as u64 >= count as u64 { return Ok(0); }
-        return Ok(wrapping_decimal_integer(&digits[..digits.len() - scale as usize]));
+    if scale >= 0 {
+        if scale as u64 >= digits.trim_start_matches('-').len() as u64 { return Ok((0, Some(0))); }
+        let truncated = &digits[..digits.len() - scale as usize];
+        return Ok((wrapping_decimal_integer(truncated), truncated.parse().ok()));
     }
-    if scale <= -64 { return Ok(0); }
-    Ok(wrapping_decimal_integer(&digits).wrapping_mul(10i64.wrapping_pow((-scale) as u32)))
+    if digits == "0" { return Ok((0, Some(0))); }
+    let exponent = scale.unsigned_abs();
+    let planning = if exponent < 64 {
+        wrapping_decimal_integer(&digits).wrapping_mul(10i64.wrapping_pow(exponent as u32))
+    } else { 0 };
+    let execution = u32::try_from(exponent).ok().and_then(|exponent| 10i64.checked_pow(exponent))
+        .zip(digits.parse::<i64>().ok()).and_then(|(factor, coefficient)| coefficient.checked_mul(factor));
+    Ok((planning, execution))
 }
 
 fn option_text(form: &Edn) -> Result<String> {
