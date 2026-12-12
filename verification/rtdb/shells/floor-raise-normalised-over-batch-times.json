@@ -1,0 +1,14 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/shard/src/multi/sharded/floor_cut.rs"],
+      "note": "R87 X.28 Z3 RC5-B",
+      "require": {
+        "Cap the raise below the first unsettled Xact": "let mut cut = requested\\.min\\(first_unsettled\\.map_or\\(requested, \\|v\\| Version\\(v\\.0\\.saturating_sub\\(1\\)\\)\\)\\);",
+        "Snap ties and project undone cuts until the position is fixed": "let snapped = snap_ties\\(heads, buffers, cut, time\\)\\.await\\?;\\s*let surviving = surviving\\(home, snapped\\);\\s*if surviving == cut \\{\\s*return Ok\\(Some\\(RaisedFloor \\{ position: cut\\.0, time \\}\\)\\);\\s*\\}\\s*cut = surviving;",
+        "Only an actual batch beyond the cut makes its time group incomplete": "let upper = batch_at\\(head, buffers, time\\)\\.await\\?;\\s*let Some\\(\\(version, recorded\\)\\) = recorded_batch\\(head, buffers, upper\\)\\.await\\?[\\s\\S]*?if recorded == time \\{\\s*ends_after_cut \\|= version > cut;",
+        "Snap below the first actual batch of an incomplete time group": "first = first\\.min\\(batch_written_at\\(head, buffers, time\\)\\.await\\?\\);\\s*\\}\\s*Ok\\(Version\\(first\\.0\\.saturating_sub\\(1\\)\\)\\)"
+      }
+    }
+  ]
+}

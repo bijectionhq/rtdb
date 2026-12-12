@@ -94,7 +94,7 @@ pub fn receipt_anchor(id: &EntityId, namespace: Option<[u8; 32]>, key: &[u8]) ->
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TimeLookup {
     /// A batch in the live index answers it.
-    Live(Timestamp),
+    Live { position: u64, time: Timestamp },
     /// The answer is the `t` of the row with the greatest IID at or below `iid_hi` in `rtdb$batches`.
     Predecessor { iid_hi: Iid },
 }
@@ -103,9 +103,9 @@ pub enum TimeLookup {
 /// `live` holds the times of the batches above `flushed`, as `LiveIndex::batch_times` does.
 pub fn lookup(live: &BTreeMap<u64, Timestamp>, flushed: u64, pos: u64) -> TimeLookup {
     if pos > flushed
-        && let Some((_, &t)) = live.range(flushed + 1..=pos).next_back()
+        && let Some((&position, &time)) = live.range(flushed + 1..=pos).next_back()
     {
-        return TimeLookup::Live(t);
+        return TimeLookup::Live { position, time };
     }
     TimeLookup::Predecessor { iid_hi: batch_iid(pos.min(flushed)) }
 }
@@ -133,9 +133,9 @@ mod tests {
     #[test]
     fn a_cut_reads_its_time_from_the_live_index_above_the_flush_and_from_the_table_below() {
         let live = BTreeMap::from([(12, Timestamp(120)), (15, Timestamp(150))]);
-        assert_eq!(lookup(&live, 10, 15), TimeLookup::Live(Timestamp(150)));
-        assert_eq!(lookup(&live, 10, 14), TimeLookup::Live(Timestamp(120)));
-        assert_eq!(lookup(&live, 10, 99), TimeLookup::Live(Timestamp(150)));
+        assert_eq!(lookup(&live, 10, 15), TimeLookup::Live { position: 15, time: Timestamp(150) });
+        assert_eq!(lookup(&live, 10, 14), TimeLookup::Live { position: 12, time: Timestamp(120) });
+        assert_eq!(lookup(&live, 10, 99), TimeLookup::Live { position: 15, time: Timestamp(150) });
         assert_eq!(lookup(&live, 10, 11), TimeLookup::Predecessor { iid_hi: batch_iid(10) });
         assert_eq!(lookup(&live, 10, 7), TimeLookup::Predecessor { iid_hi: batch_iid(7) });
         assert_eq!(lookup(&BTreeMap::new(), u64::MAX, u64::MAX), TimeLookup::Predecessor { iid_hi: batch_iid(u64::MAX) });

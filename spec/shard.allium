@@ -1978,6 +1978,24 @@ entity HolderTerminalAfterReopen {
 -- A proved violation refuses loss-cut-below-floor, and a missing time observation cannot authorize a seal.
 -- MOVED (holder-lost-mid-hold): the existing cut and post-snap refusal use the same unsettled bound extraction.
 
+-- R87 X.28 Z3. The next placed floor is prepared from the batch coordinates of all retained owner views, including merged givers.
+-- Cap the target below the first Xact with unsettled holders.
+-- Apply the time tie snap and then the restore cut projection until the version is unchanged.
+-- A gap in one owner's version line is not a recorded batch.
+entity PlacedHistoryFloorCandidate {
+    position: Integer
+    requested: Integer
+    first_unsettled: Integer?
+    tie_fixed: Boolean
+    restore_fixed: Boolean
+
+    invariant PreparedFloorIsFixedAndCapped {
+        position <= requested
+        (first_unsettled != null) implies position < first_unsettled
+        tie_fixed and restore_fixed
+    }
+}
+
 -- R87 X.27 condemnation applies only above a coordinator's durable declaration cut.
 -- Each holder releases both reservations when the Held was never started and waits for Keeper settlement when its append is in flight.
 -- A durable condemned Held releases its terminal reservation and retains the read gate until the durable Restored undo.

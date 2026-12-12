@@ -645,8 +645,8 @@ impl Snapshot {
         Ok(next)
     }
 
-    pub(crate) fn staged_batch_time(&self, pos: u64) -> Option<Timestamp> {
-        self.visible.staged_times.range(..=pos).next_back().map(|(_, time)| *time)
+    pub(crate) fn staged_batch(&self, pos: u64) -> Option<(u64, Timestamp)> {
+        self.visible.staged_times.range(..=pos).next_back().map(|(&position, &time)| (position, time))
     }
 
     pub fn with_staged(&self, staged: &[Arc<StagedWrite>]) -> Result<Self> {

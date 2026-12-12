@@ -4963,3 +4963,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: Installing a complete disjoint partition of giver shares produces the same files, visible rows, and retained address evidence as reading the corresponding predecessor cells, and a repeated Adopted leaves the result unchanged.
 - maps-to: custody tenancy §R5.5 and R60 P1 §3.
 - mutation-controls: skip a giver, compose it outside its partition, settle the Place after the first giver, or admit the live giver's escrow blocks.
+
+### R87 X.28 Z3 fixed-point floor calculation
+
+- status: todo
+- files: `rust/crates/shard/src/multi/sharded/floor_cut.rs`, `rust/crates/fold-persisted/src/persisted/batch_times.rs`, `rust/crates/fold-persisted/src/persisted/read_set.rs`, `verification/tla/XactFloorFixedPoint.tla`.
+- obligation: Prepare a floor at or below the requested version and below the oldest unsettled Xact, iterating the persisted time snap and undo projection to a fixed point. The batch evidence must represent actual positions, including ties on two owners and sparse owner streams. Before wiring the calculation, establish coverage of installed owners and retained merged givers and the old floor's fixed point.
+- maps-to: R87 X.28 Z3, RC5-B, V11, `floor-raise-normalised-over-batch-times`, `FloorFixedPoint`, `FloorBelowOpenXact`.
+- mutation-controls: IgnoreTie, IgnoreUndo, IgnoreOpenXact, IgnoreMergedGiver, use the upper bound of a gap as a recorded batch position, or stop after one normalisation pass.
+- shell classifications: MOVED — none. LOST — none. The legacy preflight and its shell remain in force until the fixed-point floor is installed.

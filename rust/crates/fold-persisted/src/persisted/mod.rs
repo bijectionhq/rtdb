@@ -6,7 +6,7 @@ mod visible;
 
 use rtdb_format::event::{StoredEvent, StoredOperation};
 
-pub use batch_times::{batch_at, batch_time, batch_written_at, recorded_time, records_transaction};
+pub use batch_times::{batch_at, batch_time, batch_written_at, recorded_batch, recorded_time, records_transaction};
 mod read_demand;
 pub use read_demand::{basis_ahead, projected, read_admission, read_with_limit, source_cut, visible_to_labels};
 pub use page_reader::*;

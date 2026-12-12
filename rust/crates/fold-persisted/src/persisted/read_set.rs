@@ -13,7 +13,7 @@ use {rtdb_log::{DatabaseLog, deadline::RowDeadlineHead}, rtdb_history::row_deadl
 use rtdb_store::register::{Db, Pool, RegisterStore};
 use rtdb_value::coord::TimedCut as Cut;
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_fold_core::temporal::time_map::{self, TimeLookup, anchored_receipt_id, batch_iid, batches_table, receipts_table};
+use rtdb_fold_core::temporal::time_map::{self, TimeLookup, anchored_receipt_id, batch_iid, batch_pos, batches_table, receipts_table};
 use {
     rtdb_value::{labels::LabelScope, error::{Anomaly, BusyKind, Kind, Result}, id::{EntityId, Iid, TableRef, TypedRange}, ordered::StructFields, timestamp::Timestamp, value::Value},
     rtdb_budget::memory::{MemoryBudget, MemoryReservation},
@@ -970,6 +970,22 @@ pub async fn prefetch(
     }
     set.bytes = charge.bytes;
     Ok(set)
+}
+
+/// Read the batch's own position together with its time without changing the existing time-only read sets.
+pub(super) async fn batch_coordinate(
+    head: &impl ReadBasis, storage: &Arc<BufferPool>, pos: u64, admission: &mut Admission,
+) -> Result<Option<(u64, Timestamp)>> {
+    let memory = Arc::clone(admission.reservation_mut().budget());
+    let reader = Reader::new(head, storage, head.cut(), memory)?;
+    let mut charge = Charge { admission, bytes: 0 };
+    reader.batch(head, pos.min(head.cut().basis.position()), &mut |event| charge.event(event)).await?
+        .map(|(iid, time)| {
+            let position = batch_pos(iid).ok_or_else(|| Anomaly::from_code(
+                crate::errors::QUERY_BASIS, "The retained batch row lacks a version coordinate",
+            ))?;
+            Ok((position, time))
+        }).transpose()
 }
 
 /// Resolves the labels of the exact signed document versions selected by a bitemporal read.
@@ -2349,8 +2365,12 @@ impl<'a> Reader<'a> {
     }
 
     async fn batch_time(&self, head: &impl ReadBasis, pos: u64, charge: &mut ChargeEvent<'_>) -> Result<Option<Timestamp>> {
-        if let Some(time) = self.snapshot.staged_batch_time(pos.min(self.cut.basis.position())) {
-            return Ok(Some(time));
+        self.batch(head, pos, charge).await.map(|row| row.map(|(_, time)| time))
+    }
+
+    async fn batch(&self, head: &impl ReadBasis, pos: u64, charge: &mut ChargeEvent<'_>) -> Result<Option<(Iid, Timestamp)>> {
+        if let Some((position, time)) = self.snapshot.staged_batch(pos.min(self.cut.basis.position())) {
+            return Ok(Some((batch_iid(position), time)));
         }
         let live = head.snapshot().live();
         let flushed = match live.flushed() {
@@ -2360,7 +2380,7 @@ impl<'a> Reader<'a> {
             None => 0,
         };
         let target = match time_map::lookup(live.batch_times(), flushed, pos) {
-            TimeLookup::Live(time) => return Ok(Some(time)),
+            TimeLookup::Live { position, time } => return Ok(Some((batch_iid(position), time))),
             TimeLookup::Predecessor { iid_hi } => iid_hi,
         };
         let table = batches_table();
@@ -2383,7 +2403,7 @@ impl<'a> Reader<'a> {
         let Some(event) = found else { return Ok(None); };
         charge(&event)?;
         let StoredOperation::Put(cells) = &event.operation else { return Ok(None); };
-        Ok(time_cell(cells.get("t")))
+        Ok(time_cell(cells.get("t")).map(|time| (event.iid, time)))
     }
 }
 

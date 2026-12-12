@@ -27407,6 +27407,23 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_r87_floor_raise_normalises_over_persisted_batch_coordinates(self):
+        shell = "floor-raise-normalised-over-batch-times"
+        for law, original, mutants in (
+            ("Cap the raise below the first unsettled Xact",
+             "let mut cut = requested.min(first_unsettled.map_or(requested, |v| Version(v.0.saturating_sub(1))));",
+             ("let mut cut = requested;",)),
+            ("Snap ties and project undone cuts until the position is fixed",
+             "let surviving = surviving(home, snapped);", ("let surviving = snapped;",)),
+            ("Snap ties and project undone cuts until the position is fixed",
+             "if surviving == cut {", ("if surviving <= cut {",)),
+            ("Only an actual batch beyond the cut makes its time group incomplete",
+             "ends_after_cut |= version > cut;", ("ends_after_cut |= upper > cut;",)),
+            ("Snap below the first actual batch of an incomplete time group",
+             "Ok(Version(first.0.saturating_sub(1)))", ("Ok(first)",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
     def test_r87_fence_intent_replays_before_segment_registration(self):
         shell = "fence-intent-replayed-before-registration"
         for law, original, mutants in (

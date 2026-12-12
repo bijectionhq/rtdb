@@ -24,6 +24,21 @@ pub async fn recorded_time(head: &impl ReadBasis, storage: &Arc<BufferPool>, ver
     resident_recorded_time(&with_batches(head).await?, storage, version.0).await
 }
 
+/// The actual position and time of the last retained batch at or below `version`.
+/// A version gap does not turn its upper bound into a batch coordinate.
+pub async fn recorded_batch(
+    head: &impl ReadBasis, storage: &Arc<BufferPool>, version: Version,
+) -> Result<Option<(Version, Timestamp)>> {
+    if version == Version(0) { return Ok(None); }
+    let head = with_batches(head).await?;
+    let bytes = u64::try_from(storage.scan_byte_limit()).map_err(|error| {
+        Anomaly::from_code(crate::errors::SCAN_LIMIT, error.to_string())
+    })?;
+    let mut admission = UnpublishedBudget::new(Limits { unpublished_bytes: bytes, l0_files_per_table: u32::MAX })?.admit(0, 0)?;
+    super::read_set::batch_coordinate(&head, storage, version.0, &mut admission).await
+        .map(|row| row.map(|(position, time)| (Version(position), time)))
+}
+
 /// `head` with its batch table's files resident: a head installed from a root has no table's leaves resident, and a
 /// lookup reads only resident files.
 async fn with_batches<H: ReadBasis>(head: &H) -> Result<H> {
@@ -164,6 +179,9 @@ mod tests {
         assert_eq!(batch_written_at(&head, &pool, Timestamp(20)).await.unwrap(), Version(42));
         assert_eq!(recorded_time(&head, &pool, Version(43)).await.unwrap(), Some(Timestamp(20)));
         assert_eq!(recorded_time(&head, &pool, Version(3)).await.unwrap(), None);
+        assert_eq!(recorded_batch(&head, &pool, Version(50)).await.unwrap(), Some((Version(44), Timestamp(30))));
+        assert_eq!(recorded_batch(&head, &pool, Version(43)).await.unwrap(), Some((Version(43), Timestamp(20))));
+        assert_eq!(recorded_batch(&head, &pool, Version(40)).await.unwrap(), None);
     }
 
     #[tokio::test]
