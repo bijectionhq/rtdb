@@ -4,13 +4,14 @@
 # the sole key builder emitting `rtdb/<scope-kind>/<scope>/<class>/<owner>/<family>/...` relative to `registers/`.
 #
 # Terraform writes no statement of its own: `rtdb-deploy` renders the cell root's statements (ingress, control, the
-# control role's break-glass statement and the bucket policy) into `registers-policy.json.tftpl`
+# control role's break-glass statement and the bucket policy) into `registers-policy.generated.json.tftpl`
 # (`rtdb iam-policy cell`), and `cargo test -p rtdb-deploy` fails when the checked-in template differs from the
 # rendering. The member head swap statement is rendered once per storage domain from the PoolDomain map.
 # A pool's own role statements are the pool root's (rtdb-pool, `rtdb iam-policy pool`).
 
 locals {
   registers_arn = aws_s3_bucket.registers.arn
+  registers_policy_document = "${path.module}/registers-policy.generated.json.tftpl"
   registers_facts = {
     registers    = local.registers_arn
     cell         = var.cell
@@ -20,7 +21,7 @@ locals {
     pool         = local.pool_tag
     node_pools   = var.node_pools
   }
-  registers_policy = jsondecode(templatefile("${path.module}/registers-policy.json.tftpl", local.registers_facts))
+  registers_policy = jsondecode(templatefile(local.registers_policy_document, local.registers_facts))
   # BREAK-GLASS: allows control to delete a pool's domain binding only when explicitly enabled.
   control_statements = concat(
     local.registers_policy.control,
@@ -51,7 +52,7 @@ locals {
   pools_by_domain = { for pool, domain in var.node_pools : domain => pool... }
   member_head_swaps = flatten([
     for domain, pools in local.pools_by_domain : [
-      for statement in jsondecode(templatefile("${path.module}/registers-policy.json.tftpl",
+      for statement in jsondecode(templatefile(local.registers_policy_document,
         merge(local.registers_facts, { domain = domain })
       )).member_head_swap : merge(statement, {
         Sid       = "${statement.Sid}${index(keys(local.pools_by_domain), domain)}"

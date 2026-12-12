@@ -80,14 +80,14 @@ Head swaps use an explicit pool-to-storage-domain map:
 * Pool tasks join the node, worker or follower security group in their own VPC.
 * The edge's DNS name is one wildcard record, `*.<hostname>`.
 
-`rtdb iam-policy cell` renders the home register bucket's member statements, the ingress and control statements, and the control role's break-glass statement into `registers-policy.json.tftpl`.
+Generate the cell register policy input from the IAM owner with `rtdb iam-policy cell > aws/terraform/rtdb-cell/registers-policy.generated.json.tftpl`.
 The member statements use the task role's `rtdb_pool` tag where the pool root would use its own pool name.
 Run `rtdb bind-pool-domain --config FILE --pool POOL` under the home control role before deploying the pool.
 Run `rtdb pool-domains --config FILE --pools POOL[,POOL...]` with the full set of pools to produce the cell's JSON Terraform inputs for `node_pools`.
 Apply the cell root with those inputs, then use its refreshed `pool_contract` for the pool roots.
 Refresh the existing pool roles when the domain's pool set changes so every same-domain node has the new swap grants.
 For a break-glass domain rebind, drain the pool and revoke grants using the old binding before deleting it or admitting the pool under another binding.
-`cargo test -p rtdb-deploy` fails when the checked-in template differs from the rendering.
+`cargo test -p rtdb-deploy` checks that the generated policy matches the IAM owner's rendering.
 
 == Cell accounts
 

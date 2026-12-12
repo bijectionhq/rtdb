@@ -21,6 +21,7 @@ use std::collections::BTreeMap;
 use rtdb_blob::REGISTER_SPACE_PREFIX;
 use rtdb_cell::records::ControlFamily;
 use rtdb_identity::accounts::CELL_ACCOUNTS;
+use rtdb_log::scoped_head::HeadCensus;
 use rtdb_store::register::{GrantClass, ScopeKind};
 use serde_json::{Map, Value, json};
 
@@ -182,6 +183,8 @@ pub enum Resource {
     Scoped { kind: ScopeKind, reach: Reach, tail: String },
     /// Logkeeper's head registers `head/<pool>/*` of `reach`'s pools (`head/*` for every pool).
     Heads(Reach),
+    /// Every object in the physical Logkeeper head namespace.
+    AllHeadObjects,
     /// Logkeeper heads for pools bound to the node's storage domain.
     DomainHeads,
     /// Logkeeper's keeper hints `hint/<cell>/*`.
@@ -320,12 +323,12 @@ pub fn role_statements(principal: Principal) -> Vec<Statement> {
         ));
         statements.push(Statement::allow(
             "ControlFenceRecoveryHeads".into(), vec!["s3:GetObject"],
-            vec![Resource::Root("head/*")], None,
+            vec![Resource::AllHeadObjects], None,
         ));
         statements.push(Statement::allow(
             "ControlFenceRecoveryList".into(), vec!["s3:ListBucket"], vec![Resource::Bucket],
             Some(Condition::Prefixes(vec![
-                Resource::Root(rtdb_log::scoped_head::HeadCensus::PREFIX),
+                Resource::Root(HeadCensus::PREFIX),
                 Resource::Scoped {
                     kind: ScopeKind::Cell, reach: Reach::Scope,
                     tail: "cell-create/rtdb-cell/fence-enrollment".into(),
@@ -397,7 +400,7 @@ fn issuer_statements() -> Vec<Statement> {
 pub fn bucket_statements() -> Vec<Statement> {
     vec![
         Statement::deny("DenyInsecureTransport", vec!["s3:*"], vec![Resource::Bucket, Resource::Root("*")], Condition::InsecureTransport),
-        Statement::deny("DenyUnconditionalWrites", vec!["s3:PutObject"], vec![Resource::TypedRegisters, Resource::Root("head/*")], Condition::Unconditional),
+        Statement::deny("DenyUnconditionalWrites", vec!["s3:PutObject"], vec![Resource::TypedRegisters, Resource::AllHeadObjects], Condition::Unconditional),
         Statement::deny("DenyNodeProtectedCompareAndSet", vec!["s3:PutObject"], node_protected(), Condition::NodeCompareAndSet),
         Statement::deny("DenyNodeProtectedDelete", vec!["s3:DeleteObject", "s3:DeleteObjectVersion"], node_protected(), Condition::Node),
         Statement::deny("DenyForeignMemberAccountWrites", vec!["s3:PutObject"], vec![cell_accounts()], Condition::OutsideControl),
@@ -445,6 +448,13 @@ impl Root {
         match self {
             Self::Cell => "aws/terraform/rtdb-cell",
             Self::Pool => "aws/terraform/rtdb-pool",
+        }
+    }
+
+    pub const fn template_file(self) -> &'static str {
+        match self {
+            Self::Cell => "registers-policy.generated.json.tftpl",
+            Self::Pool => "registers-policy.json.tftpl",
         }
     }
 }
@@ -516,6 +526,7 @@ impl Resource {
                 scopes.into_iter().map(|scope| format!("{REGISTER_SPACE_PREFIX}/rtdb/{}/{scope}/{tail}", kind.as_str())).collect()
             }
             Self::Heads(reach) => pools(*reach).into_iter().map(|pool| format!("head/{pool}/*")).collect(),
+            Self::AllHeadObjects => vec![format!("{}*", HeadCensus::PREFIX)],
             Self::DomainHeads => facts.node_pools.iter()
                 .filter(|(_, domain)| *domain == &facts.domain)
                 .map(|(pool, _)| format!("head/{pool}/*"))
@@ -621,6 +632,7 @@ fn resource_expression(resource: &Resource, arn: bool) -> String {
         Resource::Scoped { kind: ScopeKind::Cell, tail, .. } => one(format!("{REGISTER_SPACE_PREFIX}/rtdb/cell/${{cell}}/{}", literal(tail))),
         Resource::Scoped { kind: ScopeKind::Domain, tail, .. } => one(format!("{REGISTER_SPACE_PREFIX}/rtdb/domain/${{domain}}/{}", literal(tail))),
         Resource::Heads(reach) => pooled(*reach, &|pool| format!("head/{pool}/*")),
+        Resource::AllHeadObjects => one(format!("{}*", HeadCensus::PREFIX)),
         Resource::DomainHeads => format!(r#"[for name, bound in node_pools : "{front}head/${{name}}/*" if bound == domain]"#),
         Resource::Hints => one("hint/${cell}/*".into()),
     }

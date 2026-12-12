@@ -385,11 +385,11 @@ fn control_fence_recovery_can_list_and_read_the_physical_heads() {
 #[test]
 fn each_roots_terraform_template_is_its_rendered_policy() {
     for root in Root::ALL {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..").join(root.module()).join("registers-policy.json.tftpl");
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..").join(root.module()).join(root.template_file());
         let checked_in = std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
         assert_eq!(
             checked_in, terraform_template(root),
-            "regenerate with `rtdb iam-policy {} > {}/registers-policy.json.tftpl`", root.as_str(), root.module(),
+            "regenerate with `rtdb iam-policy {} > {}/{}`", root.as_str(), root.module(), root.template_file(),
         );
     }
 }

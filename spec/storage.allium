@@ -35,6 +35,7 @@ value KeyGeneration {
 -- The home issuer reads the account admission register in the physical register space and cannot write it.
 -- Only the home Control role can conditionally write a member account record, and closure records cannot be deleted.
 -- Only home administers the domain KMS key.
+-- Fence recovery lists and reads the physical Logkeeper head namespace under the cell Control role.
 
 entity UnitStore {
     -- Owns sealed unit publication (Frames and Record AEAD) and conditional register CAS.
