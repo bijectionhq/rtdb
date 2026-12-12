@@ -308,7 +308,7 @@ fn the_reserved_shard_record_kinds_round_trip_at_their_own_tags() {
     records.push(ShardRecord::Copy { v: 9, kind: CopyKind::Refuse });
     records.push(ShardRecord::Adopted { place: 11, from: ShardId(2), root: None, tail: AdoptedTail::Copied(vec![vec![1], vec![]]) });
     records.extend(scoped_records());
-    let fields = [52u32, 56, 67, 56, 47, 47, 48, 49, 50, 57, 57, 65, 58, 62, 63, 64, 68, 71, 66, 59, 59, 59, 59, 52, 56, 48, 52, 60, 60];
+    let fields = [52u32, 56, 67, 56, 47, 47, 48, 49, 50, 57, 57, 65, 58, 62, 63, 64, 68, 68, 62, 72, 73, 73, 73, 71, 66, 59, 59, 59, 59, 52, 56, 48, 52, 60, 60];
     assert_eq!(records.len(), fields.len());
     for (field, record) in fields.into_iter().zip(records) {
         let record = Record::Shard(record);
