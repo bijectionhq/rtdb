@@ -10052,7 +10052,7 @@ class ShellTests(unittest.TestCase):
             ("a replacement, an abandonment and a Publish across owners retire the keys no owner's root names (R37, SHARD-v2 R37)",
              "        Self::retire_unheld(ground, &self.heads(buffers).await?).await?;\n        Ok(receipt)", ("        Ok(receipt)",)),
             ("a replacement, an abandonment and a Publish across owners retire the keys no owner's root names (R37, SHARD-v2 R37)",
-             "&& matches!(&receipt.adapter, Some(Evidence::Unrecorded(cause))\n                if matches!(cause.site_and_cause().1, Refusal::BindingConflict { .. }))",
+             "&& matches!(&receipt.adapter, Some(Evidence::Unrecorded(cause))\n                if matches!(cause.site_and_cause().1, Refusal::BindingConflict { .. } | Refusal::BindingClosed { .. }))",
              ("", "&& false")),
             ("a part is staged at the owner of its span's first cell (SHARD-v2 R37, R57 §7)",
              "Some(span) => Cell::At(span.start),", ("Some(_) => Cell::Home,",)),
