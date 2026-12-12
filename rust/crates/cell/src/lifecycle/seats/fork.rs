@@ -254,6 +254,7 @@ impl Seats {
         incarnation: Option<rtdb_value::coord::Lsn>,
     ) -> Result<()> {
         let registered = self.registered_fork_image(child, &root, &basis).await?;
+        self.check_registered_fork_floor(parent, &registered, cut).await?;
         let log = self.log(child);
         let folded = self.fold_fork_birth(&registered).await?;
         let roots = self.fork_reaction_roots(&registered, &folded, None).await?;
@@ -278,6 +279,24 @@ impl Seats {
             }
             Err(error) => Err(write_error(error)),
         }
+    }
+
+    /// Check the Keeper floor again before a staged fork can acquire its own head.
+    /// This observation is after lineage registration and bounds any raise racing the registration.
+    pub(super) async fn check_registered_fork_floor(
+        &self, parent: Db, registered: &RegisteredForkBirth, cut: Version,
+    ) -> Result<()> {
+        let log = self.log(parent);
+        let observed = self.observe(parent).await?.ok_or_else(evidence_mismatch)?;
+        if observed.placement_mark(&log.db).map_err(log_error)?.is_none() {
+            return Ok(());
+        }
+        let fork = registered.fork();
+        let store = self.databases.opener().buffers();
+        let store = store.object_store();
+        let source = RegisteredRetainedRoot::require(store.as_ref(), parent.0, Lsn(fork.at), fork.root).await?;
+        let parent_floor = RestorableFloor::from_head(&observed.head).map_err(log_error)?;
+        source.check_fork_floor(store.as_ref(), cut, Version(parent_floor.position)).await
     }
 
     pub(super) async fn registered_fork_image(&self, child: Db, root: &[u8], basis: &RootBasis) -> Result<RegisteredForkBirth> {

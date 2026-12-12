@@ -1167,6 +1167,9 @@ impl Seats {
             RootBasis::Empty => log.create(root).await,
             basis => {
                 let registered = self.registered_fork_image(db, &root, &basis).await?;
+                if let BirthPlan::Forked { parent, cut_position, .. } = plan {
+                    self.check_registered_fork_floor(*parent, &registered, rtdb_value::coord::Version(*cut_position)).await?;
+                }
                 let folded = self.fold_fork_birth(&registered).await?;
                 crate::fences::FenceEnrollments::new(self.registers.shared().objects().clone(), self.cell.clone())
                     .enroll_birth(DatabaseId::from_uuid(db.0), folded.fence_floors()).await?;

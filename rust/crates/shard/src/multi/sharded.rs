@@ -1362,6 +1362,8 @@ impl Sharded {
         let home_root = self.fork_roots_at_rest(cut.basis.version()).await?;
         let home = self.writers.get(&ShardId::HOME).ok_or_else(|| invalid("Home's writer runs while shards do"))?.head().clone();
         let registered = require_home(self.flush.units(), self.database, &home_root).await?;
+        let parent_floor = self.log.restorable_version().await?;
+        registered.check_fork_floor(self.flush.units(), cut.basis.version(), parent_floor).await?;
         Ok(ForkPoint { at: home_root.through, root: home_root.root.digest, cut, root_time, registered, home })
     }
 

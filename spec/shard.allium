@@ -2022,6 +2022,12 @@ entity PlacedPredecessorAdmission {
     }
 }
 
+-- R104 BF0 (scale limits rev 3 §7.2, corrected fork floor).
+-- A placed fork's selected cut is at or above the maximum of the birth root's floor and the parent's floor at registration.
+-- The post-registration Keeper observation may conservatively refuse a fork overtaken by a floor raise.
+-- A fork, restore, rewind or loss successor from a placed member cannot select a cut below that member's birth.
+-- The successor inherits files from its registered root and replays only the successor's own line.
+
 -- XT-TIME: the encoder admits an explicit holder slot time only on placed data.
 -- A timed terminal frame is above the coordinator's decision slot.
 -- Replay also admits the untimed terminal layout already present in retained history.

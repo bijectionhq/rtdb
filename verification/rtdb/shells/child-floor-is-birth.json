@@ -1,0 +1,58 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/fork_child.rs"
+      ],
+      "note": "R104 BF0 (scale limits rev 3 §7.2, corrected fork floor).",
+      "require": {
+        "a placed member refuses a cut below its birth": "pub fn check_birth_version\\(&self, cut: Version\\) -> Result<\\(\\)> \\{\\s*if let Some\\(birth\\) = self\\.inherited_birth_version\\(\\)\\.filter\\(\\|birth\\| cut < \\*birth\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::CUT_RETIRED"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/placed_roots/retained.rs"
+      ],
+      "note": "R104 BF0 (scale limits rev 3 §7.2, corrected fork floor).",
+      "require": {
+        "the fork floor joins the birth root and the parent at registration": "let floor = root_floor\\.max\\(parent_floor\\);\\s*if cut < floor \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::CUT_RETIRED"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/sharded/restore.rs"
+      ],
+      "note": "R104 BF0 (scale limits rev 3 §7.2, corrected fork floor).",
+      "require": {
+        "placed fork restore and rewind enforce the birth boundary": "home\\.meta\\.check_birth_version\\(position\\)\\?;[\\s\\S]*?home_head\\.meta\\.check_birth_version\\(cut\\)\\?;\\s*home_head\\.meta\\.check_retained_version\\(cut\\)\\?;[\\s\\S]*?home_head\\.meta\\.check_birth_version\\(version\\)\\?;\\s*home_head\\.meta\\.check_retained_version\\(version\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/seats/fork.rs"
+      ],
+      "note": "R104 BF0 (scale limits rev 3 §7.2, corrected fork floor).",
+      "require": {
+        "fork adoption checks the post-registration keeper floor before opening the child": "self\\.check_registered_fork_floor\\(parent, &registered, cut\\)\\.await\\?;\\s*let log = self\\.log\\(child\\);[\\s\\S]*?let parent_floor = RestorableFloor::from_head\\(&observed\\.head\\)\\.map_err\\(log_error\\)\\?;\\s*source\\.check_fork_floor\\(store\\.as_ref\\(\\), cut, Version\\(parent_floor\\.position\\)\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/sharded.rs"
+      ],
+      "note": "R104 BF0 (scale limits rev 3 §7.2, corrected fork floor).",
+      "require": {
+        "the placed writer checks both floors on the registered source": "let registered = require_home\\(self\\.flush\\.units\\(\\), self\\.database, &home_root\\)\\.await\\?;\\s*let parent_floor = self\\.log\\.restorable_version\\(\\)\\.await\\?;\\s*registered\\.check_fork_floor\\(self\\.flush\\.units\\(\\), cut\\.basis\\.version\\(\\), parent_floor\\)\\.await\\?;\\s*Ok\\(ForkPoint"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/loss/home_loss/successor.rs"
+      ],
+      "note": "R104 BF0 (scale limits rev 3 §7.2, corrected fork floor).",
+      "require": {
+        "a placed loss successor checks its final cut before composing the birth": "let cut = plan\\.cut;\\s*home\\.meta\\.check_birth_version\\(cut\\)\\?;\\s*let parent_floor = rtdb_writer::flush::history_floor_in_force\\(&lost\\.log\\)\\.await\\?;\\s*registered\\.check_fork_floor\\(store\\.as_ref\\(\\), cut, Version\\(parent_floor\\)\\)\\.await\\?;"
+      }
+    }
+  ]
+}

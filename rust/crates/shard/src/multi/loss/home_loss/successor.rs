@@ -227,6 +227,9 @@ pub(crate) async fn compose(core: &mut WriterCore, lost: LostHome) -> Result<Opt
     let snapped = crate::multi::sharded::restore::snap_ties(&heads, &buffers, bound.cut).await?;
     let plan = HomeLossPlan::of(&past.placement, &listed, lost.frontier, &lost_owners, &past.prepared, |_| Ok(snapped))?;
     let cut = plan.cut;
+    home.meta.check_birth_version(cut)?;
+    let parent_floor = rtdb_writer::flush::history_floor_in_force(&lost.log).await?;
+    registered.check_fork_floor(store.as_ref(), cut, Version(parent_floor)).await?;
     let time = crate::multi::sharded::restore::line_time(&heads, &buffers, cut).await?;
     let ceiling = lost.log.version_ceiling().await.map_err(rtdb_log::write_anomaly)?;
     let first = plan.first_version(ceiling, highest, RootLsn(lost.durable.through.0))?;

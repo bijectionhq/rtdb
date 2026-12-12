@@ -25,6 +25,15 @@ impl DbHead {
         self.index.lineage.ancestors().first().map(|parent| Version(parent.forked_at))
     }
 
+    /// Placed operations replay only this member's own line, starting at its authenticated birth cut.
+    pub fn check_birth_version(&self, cut: Version) -> Result<()> {
+        if let Some(birth) = self.inherited_birth_version().filter(|birth| cut < *birth) {
+            return Err(Anomaly::from_code(crate::errors::CUT_RETIRED, "The cut precedes the database's birth")
+                .with_context("position", cut.0.into()).with_context("floor", birth.0.into()));
+        }
+        Ok(())
+    }
+
     /// Re-identifies a filtered birth image for an unflushed child's declared-loss successor.
     pub(crate) fn rebase_fork_birth(&self, database: [u8; 16]) -> Result<Self> {
         let rebase = |basis: Basis| Basis::new(database, basis.position());
@@ -283,6 +292,8 @@ mod tests {
         let parent = parent()?;
         let root = BirthRoot { version: Version(5), time: Timestamp(300) };
         let child = DbHead::fork_child_at_root(&parent, PARENT, CHILD, Lsn(3), root, Some(timed(4, 300)), lineage(3), HeadLimits::default())?;
+        assert_eq!(child.check_birth_version(Version(3)).unwrap_err().code, crate::errors::CUT_RETIRED);
+        child.check_birth_version(Version(4))?;
         assert_eq!(child.fork_caps(), [ForkCap { at: 5, position: 4, system_time: Timestamp(300) }]);
         Ok(())
     }

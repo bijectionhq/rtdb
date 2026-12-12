@@ -6310,6 +6310,23 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, replacements)
 
+    def test_r104_birth_floor_rejects_replay_below_birth(self):
+        for law, original, mutant in (
+            ("a placed member refuses a cut below its birth",
+             ".filter(|birth| cut < *birth)", ".filter(|birth| cut < Version(birth.0.saturating_sub(1)))"),
+            ("the fork floor joins the birth root and the parent at registration",
+             "let floor = root_floor.max(parent_floor);", "let floor = root_floor;"),
+            ("placed fork restore and rewind enforce the birth boundary",
+             "home_head.meta.check_birth_version(cut)?;", ""),
+            ("fork adoption checks the post-registration keeper floor before opening the child",
+             "Version(parent_floor.position)).await", "Version(0)).await"),
+            ("the placed writer checks both floors on the registered source",
+             "cut.basis.version(), parent_floor).await?;", "cut.basis.version(), Version(0)).await?;"),
+            ("a placed loss successor checks its final cut before composing the birth",
+             "home.meta.check_birth_version(cut)?;", ""),
+        ):
+            self.check_rejected_replacements("child-floor-is-birth", law, original, (mutant,))
+
     def test_r104_root_pin_is_checked_after_the_edge_is_open(self):
         for law, original, mutant in (
             ("validation follows the provisional pin and precedes its admission",

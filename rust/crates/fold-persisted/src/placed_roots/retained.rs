@@ -2,7 +2,7 @@
 
 use logkeeper_contract::{Lsn, RootBasis};
 use rtdb_unit_store::{crypt::{lineage, lineage_secrets}, reclaim_ledger::CollectionRecords, unit_store::UnitStore};
-use rtdb_value::{coord::Lsn as CatalogLsn, error::{Anomaly, Result}};
+use rtdb_value::{coord::{Lsn as CatalogLsn, Version}, error::{Anomaly, Result}};
 use uuid::Uuid;
 
 use crate::catalog::{BoundedCatalog, root_ref};
@@ -41,6 +41,12 @@ impl RegisteredRetainedRoot {
             }
             if pin.admit(store).await? { return Ok(()); }
         }
+    }
+
+    /// The selected fork cut must cover the floor of its root and the parent's floor at registration.
+    pub async fn check_fork_floor(self, store: &UnitStore, cut: Version, parent_floor: Version) -> Result<()> {
+        let (_, root) = self.image(store).await?;
+        check_fork_floor(cut, Version(root.root_publish.writer_history_floor), parent_floor)
     }
 
     /// Picks a published candidate from the inventory. Pending uploads still protect files for K11,
@@ -131,6 +137,15 @@ impl RegisteredForkBirth {
     pub fn image(&self) -> &ColdImage { &self.image }
 }
 
+fn check_fork_floor(cut: Version, root_floor: Version, parent_floor: Version) -> Result<()> {
+    let floor = root_floor.max(parent_floor);
+    if cut < floor {
+        return Err(Anomaly::from_code(crate::errors::CUT_RETIRED, "The fork cut is below its birth floor")
+            .with_context("position", cut.0.into()).with_context("floor", floor.0.into()));
+    }
+    Ok(())
+}
+
 pub(super) fn unregistered() -> Anomaly {
     Anomaly::from_code(crate::errors::BASIS_RETIRED, "The root is absent from the retained-root inventory")
 }
@@ -139,6 +154,14 @@ pub(super) fn unregistered() -> Anomaly {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn placed_fork_floor_covers_the_root_and_the_parent_at_birth() {
+        for (root, parent) in [(25, 30), (30, 25)] {
+            assert_eq!(check_fork_floor(Version(29), Version(root), Version(parent)).unwrap_err().code, crate::errors::CUT_RETIRED);
+            assert!(check_fork_floor(Version(30), Version(root), Version(parent)).is_ok());
+        }
+    }
 
     #[tokio::test]
     async fn retained_root_after_purge_refuses_a_candidate_removed_before_its_pin() {

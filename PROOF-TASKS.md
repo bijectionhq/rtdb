@@ -5568,3 +5568,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: If selection races deregistration, K11 either walks the pinned root before it can be installed or the cold fork refuses it. An unvalidated provisional edge cannot serve as coverage for itself or a concurrent fork.
 - maps-to: scale limits rev 3 §7.1 RC-K11 G1 and `retained-root-after-purge`.
 - mutation-controls: check before pin, accept a provisional edge as source evidence, install without the checked pin.
+
+## R104 BF0 placed births
+
+- status: todo
+- files: `rust/crates/fold-persisted/src/{history/fork_child.rs,placed_roots/retained.rs}`, `rust/crates/shard/src/multi/{sharded.rs,sharded/restore.rs,loss/home_loss/successor.rs}`, `rust/crates/cell/src/lifecycle/seats/fork.rs`, `spec/shard.allium`.
+- obligation: A placed member never restores or forks below its selected birth version. A fork cut covers both floors at registration; the Keeper observation after registration upper-bounds a parent floor raised concurrently.
+- maps-to: scale limits rev 3 §7.2 BF0, R60, `child-floor-is-birth`.
+- mutation-controls: admit a child restore below birth; ignore the parent floor; omit the check at child adoption.

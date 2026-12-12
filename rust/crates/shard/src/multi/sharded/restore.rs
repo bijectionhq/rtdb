@@ -142,8 +142,11 @@ pub(crate) async fn line_cut(
             (position, line_time(heads, buffers, position).await?)
         }
     };
-    if let (ForkFrom::Position(_) | ForkFrom::Exact { .. }, Some((_, home))) = (from, heads.first()) {
-        home.meta.check_not_undone(position.0)?;
+    if let Some((_, home)) = heads.first() {
+        home.meta.check_birth_version(position)?;
+        if matches!(from, ForkFrom::Position(_) | ForkFrom::Exact { .. }) {
+            home.meta.check_not_undone(position.0)?;
+        }
     }
     if time == Timestamp::MIN {
         return Err(Anomaly::from_code(rtdb_fold_persisted::errors::FORK_POSITION, "The fork's version has no time on the database's line"));
@@ -285,6 +288,7 @@ impl Sharded {
         };
         let home_head = self.home_head().ok_or_else(|| invalid("Home's writer runs while shards do"))?;
         let cut = surviving(&home_head.meta, cut);
+        home_head.meta.check_birth_version(cut)?;
         home_head.meta.check_retained_version(cut)?;
         // Every acknowledgement held at admission is answered from here (L1).
         self.home.fix_cut(cut);
@@ -312,6 +316,7 @@ impl Sharded {
         }
         // 3. The cut is the version asked, exact on the line (RC1, RC5, RC6).
         home_head.meta.check_not_undone(version.0)?;
+        home_head.meta.check_birth_version(version)?;
         home_head.meta.check_retained_version(version)?;
         let time = line_time(heads, &context.buffers, version).await?;
         if time == Timestamp::MIN {
