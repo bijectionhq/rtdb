@@ -14575,6 +14575,30 @@ class ShellTests(unittest.TestCase):
             ),
         )
 
+    def test_staged_bindings_do_not_expose_an_undecided_erase(self):
+        freeze = "BindingUnitStatus::Freezing => return Err(crate::errors::binding_replan()),"
+        for law, original, mutant in (
+            ("local Stage reads the proposed binding anchors at its checked predecessor",
+             ".map(|unit| ReadKey::Anchor { unit: unit.anchor() })", ".map(|unit| ReadKey::Anchor { unit: unit.anchor() }).take(0)"),
+            ("an undecided staged binding freeze parks before any settled closure is returned",
+             freeze, "BindingUnitStatus::Freezing => return Err(Anomaly::erased(unit.bytes())),"),
+            ("an undecided staged binding freeze parks before any settled closure is returned",
+             freeze, "BindingUnitStatus::Freezing => return Err(Anomaly::from_code(rtdb_fold_persisted::errors::UNIT_ERASING, \"Unit is erasing\")),"),
+            ("local Publish rejudges a selected binding after a candidate closure before settling the staged parts",
+             "(true, false) => crate::errors::binding_replan(),", "(true, false) => error,"),
+            ("Stage parks outside the ordering loop under the same deadline as Publish",
+             "let binding_end = super::binding_caller_end(None, admission.grant);", "let binding_end = None;"),
+            ("Stage parks outside the ordering loop under the same deadline as Publish",
+             "Err(error) if error.code == rtdb_tx::errors::BINDING_REPLAN => {\n"
+             "                    self.wait_to_rejudge_binding(&mut applied, &mut binding_deadline, binding_end).await?;\n"
+             "                }\n                result => return result,",
+             "Err(error) if error.code == rtdb_tx::errors::BINDING_REPLAN => return Err(error),\n"
+             "                result => return result,"),
+            ("paged Publish waits for the same ordered judgement as unary Publish before emitting any pages",
+             "let reply = self.publish_parts(target, request).await?;", "let reply = self.publish_parts_without_ordering(target, request).await?;"),
+        ):
+            self.check_rejected_replacements("staged-publication", law, original, (mutant,))
+
     def test_staged_publication_folds_a_bound_manifest_and_judges_all_parts(self):
         shell = "staged-publication"
         for law, original, replacement in (
@@ -14725,8 +14749,8 @@ class ShellTests(unittest.TestCase):
             ("checkpoint retirement compares the old and new staging graphs",
              "into.retired.extend(old.difference(&new).cloned());", ""),
             ("the staging keyring publishes before ordering the root edit",
-             "            pages.finish().await?;\n            self.commit_staging_root(admission, id, edit, StagingRootInstall::Stage { units: &units, staging_limit, lease_cutoff }).await?;",
-             "            self.commit_staging_root(admission, id, edit, StagingRootInstall::Stage { units: &units, staging_limit, lease_cutoff }).await?;"),
+             "            pages.finish().await?;\n            self.commit_staging_root(admission, id, edit, StagingRootInstall::Stage { units: &staged_units, staging_limit, lease_cutoff }).await?;",
+             "            self.commit_staging_root(admission, id, edit, StagingRootInstall::Stage { units: &staged_units, staging_limit, lease_cutoff }).await?;"),
             ("Abandon publishes its keyring before ordering its release",
              "            pages.finish().await?;\n            self.commit_staging_root(admission, id, edit, StagingRootInstall::Abandon).await?;",
              "            self.commit_staging_root(admission, id, edit, StagingRootInstall::Abandon).await?;"),
@@ -14734,7 +14758,7 @@ class ShellTests(unittest.TestCase):
              "let order = self.begin_publication(admission, id).await?;\n        let (staging_limit, lease_cutoff) = match install",
              "let order = TransactionOrder::Local;\n        let (staging_limit, lease_cutoff) = match install"),
             ("a protected Stage checks closures before allocation and again at installation",
-             "        self.require_staging_units_open(&units).await?;\n", ""),
+             "        self.require_staging_units_open(&staged_units).await?;\n", ""),
             ("a protected Stage checks closures before allocation and again at installation",
              "                self.require_staging_units_open(units).await?;\n", ""),
             ("a protected Stage checks closures before allocation and again at installation",
@@ -14784,10 +14808,10 @@ class ShellTests(unittest.TestCase):
              "Some(crate::publication::ProtectedStage { units, registrations, anchor_keys, database_mark, lineage })",
              "Some(crate::publication::ProtectedStage { units, registrations, anchor_keys: Vec::new(), database_mark, lineage })"),
             ("a protected sharded Stage hands the shard runtime its registrations and the marks its units were checked open under (SHARD-v2 R37, R56 K3, K9)",
-             "let protected = if units.is_empty() {\n                None\n            } else {",
+             "let protected = if staged_units.is_empty() {\n                None\n            } else {",
              "let protected = if true {\n                None\n            } else {"),
             ("a protected sharded Stage hands the shard runtime its registrations and the marks its units were checked open under (SHARD-v2 R37, R56 K3, K9)",
-             "        self.require_staging_units_open(&units).await?;\n", ""),
+             "        self.require_staging_units_open(&staged_units).await?;\n", ""),
             ("protected Stage captures the decision fold set from the admitted owner and ledger",
              "crate::publication::PreparedStagePart::at_attach_grant(part, meta.shard_placement(), mark, lineage)?", "part.into()"),
             ("the part descriptor authenticates and charges its decision fold set",
@@ -14922,12 +14946,12 @@ class ShellTests(unittest.TestCase):
             ("Stage registers newly carried units in both arms and condition creates",
              "let mut attached = row.units.clone();", "let mut attached = BTreeSet::new();"),
             ("Stage registers newly carried units in both arms and condition creates",
-             "attached.extend(sealed_proposals(bindings));", ""),
+             "attached.extend(sealed_proposals(bindings).map(BoundUnit::bytes));", ""),
             ("the staging directory includes every sealed proposal in its protected unit set",
-             "units.extend(sealed_proposals(bindings));", ""),
+             "units.extend(sealed_proposals(bindings).map(BoundUnit::bytes));", ""),
             ("the staging directory includes every sealed proposal in its protected unit set",
-             "bindings.iter().map(|binding| binding.intent.unit().bytes())",
-             "bindings.iter().take(1).map(|binding| binding.intent.unit().bytes())"),
+             "bindings.iter().map(|binding| binding.intent.unit())",
+             "bindings.iter().take(1).map(|binding| binding.intent.unit())"),
             ("Stage registers newly carried units in both arms and condition creates",
              "        for add in self.condition_adds() {\n            collect(&add.table, &add.place, &add.id, &add.units_on_create);\n        }\n", ""),
             ("Stage registers newly carried units in both arms and condition creates",

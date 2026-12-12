@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_fold_persisted::{history::StagingPartRef, snapshot::Snapshot};
-use rtdb_typed::{erase::binding::BindingRef, fence::FenceIncarnation, model::TableName, submit::{Alternative, AssertionGroup, BoundedAdd, BoundedAddGroup, Branch, Condition, Guard, HistoryWindow, Mutation, Submit}};
+use rtdb_typed::{erase::binding::{BindingRef, BoundUnit}, fence::FenceIncarnation, model::TableName, submit::{Alternative, AssertionGroup, BoundedAdd, BoundedAddGroup, Branch, Condition, Guard, HistoryWindow, Mutation, Submit}};
 use rtdb_value::{cell::{Cell, CellRange}, coord::LogId, hash::Digest, id::{KEY_PLACE_COLUMN, PlacementClass, TableRef}, unit_digest::{UnitAnchorKey, UnitDigest}};
 use rtdb_value::labels::ReaderScopeToken;
 use rtdb_value::timestamp::Timestamp;
@@ -123,21 +123,28 @@ pub enum PartError {
 
 /// Protected staged rows grouped by unit and exact writing cell.
 /// The attach coordinator reads the owners of these cells at its grant.
-pub struct StageUnits(BTreeMap<Vec<u8>, (UnitAnchorKey, BTreeSet<Cell>)>);
+pub struct StageUnits {
+    attachments: BTreeMap<Vec<u8>, (UnitAnchorKey, BTreeSet<Cell>)>,
+    pub(crate) binding_proposals: BTreeSet<BoundUnit>,
+}
 
 impl StageUnits {
+    pub fn is_empty(&self) -> bool { self.attachments.is_empty() }
+
+    pub(crate) fn units(&self) -> impl Iterator<Item = &Vec<u8>> { self.attachments.keys() }
+
     /// Each unit's anchor key beside the writing cell of each attachment.
     pub fn anchored_registrations(&self) -> impl Iterator<Item = (UnitAnchorKey, Cell)> + '_ {
-        self.0.values().flat_map(|(anchor, cells)| cells.iter().map(move |cell| (*anchor, *cell)))
+        self.attachments.values().flat_map(|(anchor, cells)| cells.iter().map(move |cell| (*anchor, *cell)))
     }
 
     /// R97 routing evidence for each attached unit, including at the part custodian.
     pub fn anchor_keys(&self) -> impl Iterator<Item = UnitAnchorKey> + '_ {
-        self.0.values().map(|(anchor, _)| *anchor)
+        self.attachments.values().map(|(anchor, _)| *anchor)
     }
 
     /// The caller can still receive an erased-unit refusal naming one of its supplied units.
-    pub fn into_units(self) -> BTreeSet<Vec<u8>> { self.0.into_keys().collect() }
+    pub fn into_units(self) -> BTreeSet<Vec<u8>> { self.attachments.into_keys().collect() }
 }
 
 impl Part {
@@ -238,7 +245,7 @@ impl Part {
         let mut units = rtdb_typed::submit::new_units(self.ops(), self.condition_adds());
         for op in self.ops() {
             if let Mutation::PutBound { bindings, .. } = op {
-                units.extend(sealed_proposals(bindings));
+                units.extend(sealed_proposals(bindings).map(BoundUnit::bytes));
             }
         }
         units
@@ -285,6 +292,7 @@ impl Part {
         let placed = PlacementClass::PlaceBy { column: KEY_PLACE_COLUMN.into() };
         let keys = snapshot.lineage_keys();
         let mut units: BTreeMap<_, BTreeSet<_>> = BTreeMap::new();
+        let mut binding_proposals = BTreeSet::new();
         let mut collect = |table: &TableName, name: &[u8], id: &[u8], attached: &BTreeSet<Vec<u8>>| {
             if attached.is_empty() { return; }
             let table = table.table_ref();
@@ -298,7 +306,8 @@ impl Part {
                 Mutation::Put { table, row } => collect(table, &row.place, &row.id, &row.units),
                 Mutation::PutBound { table, row, bindings } => {
                     let mut attached = row.units.clone();
-                    attached.extend(sealed_proposals(bindings));
+                    attached.extend(sealed_proposals(bindings).map(BoundUnit::bytes));
+                    binding_proposals.extend(sealed_proposals(bindings));
                     collect(table, &row.place, &row.id, &attached);
                 }
                 Mutation::Add(add) => collect(&add.table, &add.place, &add.id, &add.units_on_create),
@@ -308,10 +317,11 @@ impl Part {
         for add in self.condition_adds() {
             collect(&add.table, &add.place, &add.id, &add.units_on_create);
         }
-        units.into_iter().map(|(unit, cells)| {
+        let attachments = units.into_iter().map(|(unit, cells)| {
             let anchor = UnitAnchorKey::of(&unit).map_err(|_| PartError::UnitIdTooShort)?;
             Ok((unit, (anchor, cells)))
-        }).collect::<Result<_, _>>().map(StageUnits)
+        }).collect::<Result<_, _>>()?;
+        Ok(StageUnits { attachments, binding_proposals })
     }
 
     /// Recheck a durable part under the complete publication's catalog declarations.
@@ -348,8 +358,8 @@ impl Part {
 }
 
 /// Stage protects the sealed bytes in either arm. Publish still judges the selected binding at its ordered predecessor.
-fn sealed_proposals(bindings: &[BindingRef]) -> impl Iterator<Item = Vec<u8>> + '_ {
-    bindings.iter().map(|binding| binding.intent.unit().bytes())
+fn sealed_proposals(bindings: &[BindingRef]) -> impl Iterator<Item = BoundUnit> + '_ {
+    bindings.iter().map(|binding| binding.intent.unit())
 }
 
 fn stage_class<'a>(

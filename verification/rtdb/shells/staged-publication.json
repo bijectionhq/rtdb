@@ -44,7 +44,7 @@
     {
       "paths": ["rust/crates/tx/src/transact/db_writer.rs"],
       "require": {
-        "stage settlement folds in the same transaction metadata as the receipt": "let mut meta = metadata\\.fold\\(&before\\.advance_at\\(cut, commit_ts\\)\\?, floor, &addresses\\)\\?;\\s*if let Some\\(edit\\) = metadata\\.staging\\(\\) \\{\\s*let section = rtdb_value::schema::Framed::encode\\(edit\\)\\?\\.into_untyped\\(\\);\\s*meta = meta\\.fold_control\\(&section, cut\\.basis\\.position\\(\\)\\)\\?;"
+        "stage settlement folds in the same transaction metadata as the receipt": "let mut meta = metadata\\.fold\\(&before\\.advance_at\\(cut, commit_ts\\)\\?, floor, &addresses, kept_owner\\)\\?;\\s*if let Some\\(edit\\) = metadata\\.staging\\(\\) \\{\\s*let section = rtdb_value::schema::Framed::encode\\(edit\\)\\?\\.into_untyped\\(\\);\\s*meta = meta\\.fold_control\\(&section, cut\\.basis\\.position\\(\\)\\)\\?;"
       }
     },
     {
@@ -65,7 +65,7 @@
         "rust/crates/writer/src/multi/writer/ports.rs"
       ],
       "require": {
-        "publication commands use the ordered after-cut actor queue": "(?s)self\\.call_after_cut\\(\\|reply\\| AfterCutControl::StagePart \\{ admission, id, key, expected, part, reply \\}\\)\\.await.*?self\\.call_after_cut\\(\\|reply\\| AfterCutControl::PublishParts \\{\\s*admission, id: id\\.clone\\(\\), manifest, tail: tail\\.clone\\(\\), within, visibility: visibility\\.clone\\(\\), seal,\\s*turn: turn\\.clone\\(\\), reply,\\s*\\}\\)\\.await.*?self\\.call_after_cut\\(\\|reply\\| AfterCutControl::AbandonParts \\{ admission, id, manifest, reply \\}\\)\\.await"
+        "publication commands use the ordered after-cut actor queue": "(?s)self\\.call_after_cut\\(\\|reply\\| AfterCutControl::StagePart \\{\\s*admission, id: id\\.clone\\(\\), key: key\\.clone\\(\\), expected, part: part\\.clone\\(\\), reply,\\s*\\}\\)\\.await.*?self\\.call_after_cut\\(\\|reply\\| AfterCutControl::PublishParts \\{\\s*admission, id: id\\.clone\\(\\), manifest, tail: tail\\.clone\\(\\), within, visibility: visibility\\.clone\\(\\), seal,\\s*turn: turn\\.clone\\(\\), reply,\\s*\\}\\)\\.await.*?self\\.call_after_cut\\(\\|reply\\| AfterCutControl::AbandonParts \\{ admission, id, manifest, reply \\}\\)\\.await"
       }
     },
     {
@@ -75,16 +75,16 @@
         "Publish checks the binding before consulting the terminal receipt": "let order = self\\.begin_publication\\(admission, id\\)\\.await\\?;\\s*self\\.require_current_turn\\(&turn\\)\\?;\\s*let key = receipt_key\\(&id\\.principal, &id\\.key\\);",
         "queued publication checks both the bound epoch and grant expiry": "let epoch = admission\\.writer\\.epoch;\\s*match admission\\.grant \\{\\s*Some\\(rtdb_typed::submit::SubmitGrant \\{ expiry, erases \\}\\) => \\{\\s*self\\.require_scope_admitting\\(epoch, None, RequestKind::Write\\)\\.await\\?;\\s*self\\.require_grant_unexpired\\(expiry\\)\\?;\\s*Ok\\(TransactionOrder::Granted \\{ epoch, expiry, erases \\}\\)\\s*\\}\\s*None => \\{\\s*self\\.write_view\\(\\)\\.require_adapter_epoch\\(admission\\.writer\\.epoch\\)\\?;",
         "an exact Publish retry answers before opening released staging pages": "(?s)state\\.retry_publication\\(reads, &key, intent\\).*?if let Some\\(receipt\\) = retry \\{\\s*(?://[^\\n]*\\s*)*if self\\.is_sharded\\(\\) && receipt\\.erasure\\.is_some\\(\\) \\{\\s*return self\\.plane\\(\\)\\.ledger_erase\\(self, receipt\\)\\.await;\\s*\\}\\s*self\\.erasure_work\\(\\)\\.finish_owed_erasure\\(\\)\\.await\\?;\\s*self\\.retire_staged_payload_keys\\(\\)\\.await\\?;\\s*return Ok\\(receipt\\);\\s*\\}\\s*let pages = self\\.publication_pages\\(\\)\\?;\\s*(?://[^\\n]*\\s*)*if self\\.is_sharded\\(\\) \\{.*?return match self\\.plane\\(\\)\\.publication\\(self, ground, op\\)\\.await\\? \\{.*?_ => Err\\(misanswered\\(\\)\\),\\s*\\};\\s*\\}\\s*let directory = crate::publication::Directory::new\\(&pages, &self\\.options\\.memory\\);\\s*let current = .*?;\\s*let request = directory\\.prepare_publish",
-        "the staging keyring publishes before ordering the root edit": "if let Some\\(edit\\) = edit \\{\\s*pages\\.finish\\(\\)\\.await\\?;\\s*self\\.commit_staging_root\\(admission, id, edit, StagingRootInstall::Stage \\{ units: &units, staging_limit, lease_cutoff \\}\\)\\.await\\?;",
+        "the staging keyring publishes before ordering the root edit": "if let Some\\(edit\\) = edit \\{\\s*pages\\.finish\\(\\)\\.await\\?;\\s*self\\.commit_staging_root\\(admission, id, edit, StagingRootInstall::Stage \\{ units: &staged_units, staging_limit, lease_cutoff \\}\\)\\.await\\?;",
         "Abandon publishes its keyring before ordering its release": "if let Some\\(edit\\) = edit \\{\\s*pages\\.finish\\(\\)\\.await\\?;\\s*self\\.commit_staging_root\\(admission, id, edit, StagingRootInstall::Abandon\\)\\.await\\?;",
         "staging root installation rechecks publication admission before append": "(?s)async fn commit_staging_root\\(.*?\\) -> Result<\\(\\)> \\{\\s*let order = self\\.begin_publication\\(admission, id\\)\\.await\\?;[^{}]*match install \\{.*?\\};\\s*let epoch = self\\.authority\\(\\)\\?;",
-        "a protected Stage checks closures before allocation and again at installation": "(?s)let staged_units = part\\.validate_stage\\(snapshot, key\\.cell\\).*?\\?;\\s*let registrations: Vec<_> = staged_units\\.anchored_registrations\\(\\)\\.collect\\(\\);\\s*let anchor_keys = staged_units\\.anchor_keys\\(\\)\\.collect\\(\\);\\s*let units = staged_units\\.into_units\\(\\);\\s*self\\.require_staging_units_open\\(&units\\)\\.await\\?;.*?async fn require_staging_units_open\\(.*?\\{\\s*if units\\.is_empty\\(\\) \\{ return Ok\\(\\(\\)\\); \\}\\s*self\\.erasure_work\\(\\)\\.refresh_ledgers_now\\(\\)\\.await\\?;\\s*let reads = self\\.durable_transactions\\(\\)\\.staging_unit_reads\\(units\\);\\s*self\\.write_view\\(\\)\\.durable_lookup\\(reads, \\|state, reads\\| state\\.require_staging_units_open\\(reads, units\\)\\)\\.await\\?;.*?StagingRootInstall::Stage \\{ units, staging_limit, lease_cutoff \\} => \\{\\s*self\\.require_staging_units_open\\(units\\)\\.await\\?;"
+        "a protected Stage checks closures before allocation and again at installation": "(?s)let staged_units = part\\.validate_stage\\(snapshot, key\\.cell\\).*?\\?;\\s*self\\.require_staging_units_open\\(&staged_units\\)\\.await\\?;.*?async fn require_staging_units_open\\(.*?\\{\\s*if units\\.is_empty\\(\\) \\{ return Ok\\(\\(\\)\\); \\}\\s*self\\.erasure_work\\(\\)\\.refresh_ledgers_now\\(\\)\\.await\\?;\\s*let reads = self\\.durable_transactions\\(\\)\\.staging_unit_reads\\(units\\);\\s*self\\.write_view\\(\\)\\.durable_lookup\\(reads, \\|state, reads\\| state\\.require_staging_units_open\\(reads, units\\)\\)\\.await\\?;.*?StagingRootInstall::Stage \\{ units, staging_limit, lease_cutoff \\} => \\{\\s*self\\.require_staging_units_open\\(units\\)\\.await\\?;"
       }
     },
     {
       "paths": ["rust/crates/tx/src/transact/adapter_resolve.rs"],
       "require": {
-        "staging uses the typed transaction closure predicate for every staged unit": "(?s)pub fn require_staging_units_open\\(.*?lookup_view\\(reads, self\\.head\\(\\), \\|view\\| \\{\\s*for unit in units \\{\\s*if erased_unit\\(view, unit\\)\\? \\{ return Err\\(Anomaly::erased\\(unit\\.clone\\(\\)\\)\\); \\}"
+        "staging uses the typed transaction closure predicate for every staged unit": "(?s)pub fn require_staging_units_open\\(.*?lookup_view\\(reads, self\\.head\\(\\), \\|view\\| \\{.*?for unit in units\\.units\\(\\) \\{\\s*if erased_unit\\(view, unit\\)\\? \\{ return Err\\(Anomaly::erased\\(unit\\.clone\\(\\)\\)\\); \\}"
       }
     },
     {
@@ -172,9 +172,9 @@
       "paths": ["rust/crates/tx/src/publication.rs"],
       "require": {
         "every part contributes guards, mutations and conditional effects to one decision": "for part in parts \\{\\s*part\\.require_expected_incarnation\\(\\)\\?;\\s*guards\\.extend_from_slice\\(&part\\.guards\\);\\s*ops\\.extend_from_slice\\(&part\\.primary\\);\\s*if let Some\\(member\\) = &part\\.condition \\{\\s*condition\\.append\\(member\\)\\?;\\s*\\}\\s*on_false\\.extend_from_slice\\(&part\\.on_false\\);",
-        "Stage registrations are opaque digests at exact cells": "(?s)self\\.0\\.values\\(\\)\\.flat_map\\(\\|\\(anchor, cells\\)\\| cells\\.iter\\(\\)\\.map\\(move \\|cell\\| \\(\\*anchor, \\*cell\\)\\)\\).*?let cell = crate::typed::placer::cell_in\\(keys, &table, place, &key\\);\\s*for unit in attached \\{ units\\.entry\\(unit\\.clone\\(\\)\\)\\.or_default\\(\\)\\.insert\\(cell\\); \\}.*?let anchor = UnitAnchorKey::of\\(&unit\\)\\.map_err\\(\\|_\\| PartError::UnitIdTooShort\\)\\?;\\s*Ok\\(\\(unit, \\(anchor, cells\\)\\)\\)",
-        "the staging directory includes every sealed proposal in its protected unit set": "(?s)pub fn new_units\\(&self\\) -> BTreeSet<Vec<u8>> \\{\\s*let mut units = rtdb_typed::submit::new_units\\(self\\.ops\\(\\), self\\.condition_adds\\(\\)\\);\\s*for op in self\\.ops\\(\\) \\{\\s*if let Mutation::PutBound \\{ bindings, \\.\\. \\} = op \\{\\s*units\\.extend\\(sealed_proposals\\(bindings\\)\\);\\s*\\}\\s*\\}\\s*units\\s*\\}.*?fn sealed_proposals\\(bindings: &\\[BindingRef\\]\\) -> impl Iterator<Item = Vec<u8>> \\+ '_ \\{\\s*bindings\\.iter\\(\\)\\.map\\(\\|binding\\| binding\\.intent\\.unit\\(\\)\\.bytes\\(\\)\\)",
-        "Stage registers newly carried units in both arms and condition creates": "(?s)fn ops\\(&self\\) -> impl Iterator<Item = &Mutation> \\{\\s*self\\.primary\\.iter\\(\\)\\.chain\\(&self\\.on_false\\).*?self\\.ops\\(\\)\\.any\\(\\|op\\| matches!\\(op, Mutation::Erase\\(_\\)\\)\\).*?pub fn validate_stage\\(.*?if self\\.carries_erasure\\(\\) \\{\\s*return Err\\(PartError::WriterControl\\);\\s*\\}.*?for op in self\\.ops\\(\\) \\{\\s*match op \\{\\s*Mutation::Put \\{ table, row \\} => collect\\(table, &row\\.place, &row\\.id, &row\\.units\\),\\s*Mutation::PutBound \\{ table, row, bindings \\} => \\{\\s*let mut attached = row\\.units\\.clone\\(\\);\\s*attached\\.extend\\(sealed_proposals\\(bindings\\)\\);\\s*collect\\(table, &row\\.place, &row\\.id, &attached\\);\\s*\\}\\s*Mutation::Add\\(add\\) => collect\\(&add\\.table, &add\\.place, &add\\.id, &add\\.units_on_create\\),.*?for add in self\\.condition_adds\\(\\) \\{\\s*collect\\(&add\\.table, &add\\.place, &add\\.id, &add\\.units_on_create\\);"
+        "Stage registrations are opaque digests at exact cells": "(?s)self\\.attachments\\.values\\(\\)\\.flat_map\\(\\|\\(anchor, cells\\)\\| cells\\.iter\\(\\)\\.map\\(move \\|cell\\| \\(\\*anchor, \\*cell\\)\\)\\).*?let cell = crate::typed::placer::cell_in\\(keys, &table, place, &key\\);\\s*for unit in attached \\{ units\\.entry\\(unit\\.clone\\(\\)\\)\\.or_default\\(\\)\\.insert\\(cell\\); \\}.*?let anchor = UnitAnchorKey::of\\(&unit\\)\\.map_err\\(\\|_\\| PartError::UnitIdTooShort\\)\\?;\\s*Ok\\(\\(unit, \\(anchor, cells\\)\\)\\)",
+        "the staging directory includes every sealed proposal in its protected unit set": "(?s)pub fn new_units\\(&self\\) -> BTreeSet<Vec<u8>> \\{\\s*let mut units = rtdb_typed::submit::new_units\\(self\\.ops\\(\\), self\\.condition_adds\\(\\)\\);\\s*for op in self\\.ops\\(\\) \\{\\s*if let Mutation::PutBound \\{ bindings, \\.\\. \\} = op \\{\\s*units\\.extend\\(sealed_proposals\\(bindings\\)\\.map\\(BoundUnit::bytes\\)\\);\\s*\\}\\s*\\}\\s*units\\s*\\}.*?fn sealed_proposals\\(bindings: &\\[BindingRef\\]\\) -> impl Iterator<Item = BoundUnit> \\+ '_ \\{\\s*bindings\\.iter\\(\\)\\.map\\(\\|binding\\| binding\\.intent\\.unit\\(\\)\\)",
+        "Stage registers newly carried units in both arms and condition creates": "(?s)fn ops\\(&self\\) -> impl Iterator<Item = &Mutation> \\{\\s*self\\.primary\\.iter\\(\\)\\.chain\\(&self\\.on_false\\).*?self\\.ops\\(\\)\\.any\\(\\|op\\| matches!\\(op, Mutation::Erase\\(_\\)\\)\\).*?pub fn validate_stage\\(.*?if self\\.carries_erasure\\(\\) \\{\\s*return Err\\(PartError::WriterControl\\);\\s*\\}.*?for op in self\\.ops\\(\\) \\{\\s*match op \\{\\s*Mutation::Put \\{ table, row \\} => collect\\(table, &row\\.place, &row\\.id, &row\\.units\\),\\s*Mutation::PutBound \\{ table, row, bindings \\} => \\{\\s*let mut attached = row\\.units\\.clone\\(\\);\\s*attached\\.extend\\(sealed_proposals\\(bindings\\)\\.map\\(BoundUnit::bytes\\)\\);\\s*binding_proposals\\.extend\\(sealed_proposals\\(bindings\\)\\);\\s*collect\\(table, &row\\.place, &row\\.id, &attached\\);\\s*\\}\\s*Mutation::Add\\(add\\) => collect\\(&add\\.table, &add\\.place, &add\\.id, &add\\.units_on_create\\),.*?for add in self\\.condition_adds\\(\\) \\{\\s*collect\\(&add\\.table, &add\\.place, &add\\.id, &add\\.units_on_create\\);"
       }
     },
     {
@@ -259,7 +259,7 @@
       "require": {
         "an acknowledged abandonment retires keys from the installed root even on retry": "(?s)commit_staging_root\\(admission, id, edit, StagingRootInstall::Abandon\\)\\.await\\?;\\s*\\}\\s*self\\.retire_staged_payload_keys\\(\\)\\.await\\?;\\s*Ok\\(released\\)",
         "a unit erase retires closed staging before it publishes its ledger entry": "(?s)self\\.discard_stages_closed_at\\(receipt\\.basis\\.position\\(\\)\\)\\.await\\?;\\s*self\\.erasure\\(\\)\\.write_owed_ledger_entry",
-        "a protected sharded Stage hands the shard runtime its registrations and the marks its units were checked open under (SHARD-v2 R37, R56 K3, K9)": "(?s)self\\.require_staging_units_open\\(&units\\)\\.await\\?;.*?if self\\.is_sharded\\(\\) \\{\\s*let protected = if units\\.is_empty\\(\\) \\{\\s*None\\s*\\} else \\{\\s*let lineage = self\\.erasure_reader\\.read_mark\\(\\)\\.ok_or_else\\(no_writer\\)\\?;\\s*let database_mark = lineage\\.newest\\(\\*self\\.options\\.database\\.as_bytes\\(\\)\\);\\s*Some\\(crate::publication::ProtectedStage \\{ units, registrations, anchor_keys, database_mark, lineage \\}\\)\\s*\\};.*?let op = crate::publication::PublicationOp::Stage \\{ id: id\\.clone\\(\\), key, expected, part, protected \\};"
+        "a protected sharded Stage hands the shard runtime its registrations and the marks its units were checked open under (SHARD-v2 R37, R56 K3, K9)": "(?s)self\\.require_staging_units_open\\(&staged_units\\)\\.await\\?;.*?if self\\.is_sharded\\(\\) \\{\\s*let protected = if staged_units\\.is_empty\\(\\) \\{\\s*None\\s*\\} else \\{\\s*let registrations = staged_units\\.anchored_registrations\\(\\)\\.collect\\(\\);\\s*let anchor_keys = staged_units\\.anchor_keys\\(\\)\\.collect\\(\\);\\s*let units = staged_units\\.into_units\\(\\);\\s*let lineage = self\\.erasure_reader\\.read_mark\\(\\)\\.ok_or_else\\(no_writer\\)\\?;\\s*let database_mark = lineage\\.newest\\(\\*self\\.options\\.database\\.as_bytes\\(\\)\\);\\s*Some\\(crate::publication::ProtectedStage \\{ units, registrations, anchor_keys, database_mark, lineage \\}\\)\\s*\\};.*?let op = crate::publication::PublicationOp::Stage \\{ id: id\\.clone\\(\\), key, expected, part, protected \\};"
       }
     },
     {
@@ -334,6 +334,32 @@
       ],
       "require": {
         "a checked absence ordinal can only certify its corresponding range guard": "(?s)for &index in &prefix\\.absent_guards \\{\\s*let Some\\(rtdb_typed::submit::Guard::Absent \\{ predicate \\}\\) = guards\\.get\\(index as usize\\)\\.copied\\(\\)\\s*else \\{ return Err\\(invalid_record\\(\\)\\); \\};\\s*if predicate\\.pinned_keys\\(\\)\\.is_some\\(\\) \\{ return Err\\(invalid_record\\(\\)\\); \\}.*?submission\\.staged_absent\\.entry\\(predicate\\.clone\\(\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/adapter_resolve.rs"
+      ],
+      "require": {
+        "local Stage reads the proposed binding anchors at its checked predecessor": "(?s)pub fn staging_unit_reads\\(.*?\\.chain\\(local_staged_binding_proposals\\(head\\.meta\\.shard_placement\\(\\), units\\)\\s*\\.map\\(\\|unit\\| ReadKey::Anchor \\{ unit: unit\\.anchor\\(\\) \\}\\)\\)",
+        "an undecided staged binding freeze parks before any settled closure is returned": "(?s)pub fn require_staging_units_open\\(.*?for unit in local_staged_binding_proposals\\(view\\.meta\\(\\)\\.shard_placement\\(\\), units\\) \\{\\s*match binding_unit_state\\(view, unit\\)\\? \\{\\s*BindingUnitStatus::Open => \\{\\}\\s*BindingUnitStatus::Freezing => return Err\\(crate::errors::binding_replan\\(\\)\\),\\s*BindingUnitStatus::Closed => \\{ closed\\.get_or_insert\\(unit\\); \\}\\s*\\}\\s*\\}\\s*if let Some\\(unit\\) = closed \\{ return Err\\(Anomaly::erased\\(unit\\.bytes\\(\\)\\)\\); \\}",
+        "local Publish rejudges a selected binding after a candidate closure before settling the staged parts": "(?s)then\\.execute_adapter\\(.*?let resolved = error\\.erased_unit\\(\\)\\.is_some_and\\(\\|unit\\| \\{\\s*bindings\\.iter\\(\\)\\.any\\(\\|verdict\\| verdict\\.decision\\.unit\\(\\)\\.bytes\\(\\) == unit\\)\\s*\\}\\);.*?\\(true, false\\) => crate::errors::binding_replan\\(\\),\\s*\\(false, _\\) => error,.*?\\}\\)\\?;.*?decided\\.metadata\\.settle_staging\\(settlement\\.clone\\(\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/writer/ports.rs"
+      ],
+      "require": {
+        "Stage parks outside the ordering loop under the same deadline as Publish": "(?s)pub async fn stage_publication_part\\((?:(?!pub async fn publish_publication).)*?let binding_end = super::binding_caller_end\\(None, admission\\.grant\\);\\s*let mut binding_deadline = None;\\s*loop \\{\\s*let mut applied = self\\.watch_applied\\(\\);\\s*let result = self\\.call_after_cut\\(\\|reply\\| AfterCutControl::StagePart \\{[^}]*\\}\\)\\.await;\\s*match result \\{\\s*Err\\(error\\) if error\\.code == rtdb_tx::errors::BINDING_REPLAN => \\{\\s*self\\.wait_to_rejudge_binding\\(&mut applied, &mut binding_deadline, binding_end\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/data/adapter/publication.rs"
+      ],
+      "require": {
+        "paged Publish waits for the same ordered judgement as unary Publish before emitting any pages": "(?s)pub\\(in crate::data\\) async fn publish_parts\\(.*?let \\(receipt, exact\\) = self\\.attachment\\(\\)\\.adapter_publish\\(.*?pub\\(in crate::data\\) async fn publish_reply_pages\\(.*?let reply = self\\.publish_parts\\(target, request\\)\\.await\\?;\\s*let mut pages = PublicationPages::of\\("
       }
     }
   ]

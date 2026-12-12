@@ -692,24 +692,45 @@ impl super::TransactState {
         })
     }
 
-    /// Point reads for the local closure markers of all units in a proposed Stage.
-    pub fn staging_unit_reads(&self, units: &BTreeSet<Vec<u8>>) -> BTreeSet<ReadKey> {
-        let lineage_keys = self.head().snapshot().lineage_keys();
+    /// Local closure markers and any binding anchors this owner can judge before installing a Stage.
+    pub fn staging_unit_reads(&self, units: &crate::publication::StageUnits) -> BTreeSet<ReadKey> {
+        let head = self.head();
+        let lineage_keys = head.snapshot().lineage_keys();
         let table = erased_units::marker_table();
-        units.iter().map(|unit| point(lineage_keys, &table, &erased_units::marker_id(unit))).collect()
+        units.units().map(|unit| point(lineage_keys, &table, &erased_units::marker_id(unit)))
+            .chain(local_staged_binding_proposals(head.meta.shard_placement(), units)
+                .map(|unit| ReadKey::Anchor { unit: unit.anchor() }))
+            .collect()
     }
 
     /// Uses the same folded closures as a typed row decision, at this Stage's held head.
     pub fn require_staging_units_open(
-        &self, reads: &rtdb_fold_persisted::persisted::ReadSet, units: &BTreeSet<Vec<u8>>,
+        &self, reads: &rtdb_fold_persisted::persisted::ReadSet, units: &crate::publication::StageUnits,
     ) -> Result<super::Lookup<()>> {
         super::receipts::lookup_view(reads, self.head(), |view| {
-            for unit in units {
+            let mut closed = None;
+            for unit in local_staged_binding_proposals(view.meta().shard_placement(), units) {
+                match binding_unit_state(view, unit)? {
+                    BindingUnitStatus::Open => {}
+                    BindingUnitStatus::Freezing => return Err(crate::errors::binding_replan()),
+                    BindingUnitStatus::Closed => { closed.get_or_insert(unit); }
+                }
+            }
+            if let Some(unit) = closed { return Err(Anomaly::erased(unit.bytes())); }
+            for unit in units.units() {
                 if erased_unit(view, unit)? { return Err(Anomaly::erased(unit.clone())); }
             }
             Ok(())
         })
     }
+}
+
+/// Before the first Place, Home holds every anchor. Placed Stage checks its anchors on the ordered attach path.
+fn local_staged_binding_proposals<'a>(
+    placement: &rtdb_fold_persisted::history::ShardPlacement, units: &'a crate::publication::StageUnits,
+) -> impl Iterator<Item = rtdb_typed::erase::binding::BoundUnit> + 'a {
+    let local = placement.registers_units() && !placement.has_placed_owners();
+    units.binding_proposals.iter().copied().filter(move |_| local)
 }
 
 impl Predecessor for ViewPredecessor<'_, '_> {
@@ -1661,11 +1682,13 @@ pub(super) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Res
                     let resolved = error.erased_unit().is_some_and(|unit| {
                         bindings.iter().any(|verdict| verdict.decision.unit().bytes() == unit)
                     });
-                    if resolved && (binding_xact.is_some() || single_shard.is_some()) {
-                        let digest = rtdb_value::unit_digest::UnitDigest::of(error.erased_unit().expect("checked above"));
-                        crate::errors::binding_closure(&digest.0)
-                    } else {
-                        error
+                    match (resolved, binding_xact.is_some() || single_shard.is_some()) {
+                        (true, true) => {
+                            let digest = rtdb_value::unit_digest::UnitDigest::of(error.erased_unit().expect("checked above"));
+                            crate::errors::binding_closure(&digest.0)
+                        }
+                        (true, false) => crate::errors::binding_replan(),
+                        (false, _) => error,
                     }
                 })?;
             then.record_binding_premises(bindings, binding_xact.map(|xact| xact.coordinator).or(single_shard))?;

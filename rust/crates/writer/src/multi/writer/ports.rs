@@ -683,7 +683,20 @@ impl WriterHandle {
         &self, admission: PublicationAdmission, id: PublicationId, key: PartKey, expected: Option<[u8; 32]>,
         part: Part,
     ) -> Result<StagedPart> {
-        self.call_after_cut(|reply| AfterCutControl::StagePart { admission, id, key, expected, part, reply }).await
+        let binding_end = super::binding_caller_end(None, admission.grant);
+        let mut binding_deadline = None;
+        loop {
+            let mut applied = self.watch_applied();
+            let result = self.call_after_cut(|reply| AfterCutControl::StagePart {
+                admission, id: id.clone(), key: key.clone(), expected, part: part.clone(), reply,
+            }).await;
+            match result {
+                Err(error) if error.code == rtdb_tx::errors::BINDING_REPLAN => {
+                    self.wait_to_rejudge_binding(&mut applied, &mut binding_deadline, binding_end).await?;
+                }
+                result => return result,
+            }
+        }
     }
 
     /// Decide a manifest as one ordered submission and return its requested evidence.

@@ -59,6 +59,9 @@ Stage checks and indexes the sealed proposal with the carrier's explicit attachm
 The closed refusal reports the mutation ordinal.
 An in-flight R97 freeze at the binding owner parks both intents in the writer, releasing the current ordering attempt.
 A parked binding stays an internal replan even when materialization follows a conditional arm selection.
+Local Stage checks the supplied proposals' anchor freezes before writing their bodies and again before installing the staging root.
+It preserves the existing closed-unit refusal for supplied bytes after closure and leaves the binding-point judgement to Publish.
+Unary and paged Publish enter the same ordered writer path and rejudge only the selected binding before settling the parts.
 A bound carrier that sees an anchor close or freeze during admission also returns to the binding judge.
 Commit or clear wakes the rejudgement at a current cut via applied-head progress or the poll interval.
 The park ends with ordinary Busy after X8 plus one failover, with the same code used for other incomplete predecessor evidence.

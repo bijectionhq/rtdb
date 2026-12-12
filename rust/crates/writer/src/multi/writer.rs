@@ -225,7 +225,7 @@ pub(super) enum TransactionOrder<'a> {
 }
 
 enum StagingRootInstall<'a> {
-    Stage { units: &'a BTreeSet<Vec<u8>>, staging_limit: u64, lease_cutoff: Option<Timestamp> },
+    Stage { units: &'a rtdb_tx::publication::StageUnits, staging_limit: u64, lease_cutoff: Option<Timestamp> },
     Abandon,
 }
 
@@ -298,10 +298,7 @@ impl WriterCore {
                 _ => Anomaly::from_code(rtdb_fold_persisted::errors::PLACEMENT_LOCALITY, "The staged writes are outside their part's cell range"),
             }
         })?;
-        let registrations: Vec<_> = staged_units.anchored_registrations().collect();
-        let anchor_keys = staged_units.anchor_keys().collect();
-        let units = staged_units.into_units();
-        self.require_staging_units_open(&units).await?;
+        self.require_staging_units_open(&staged_units).await?;
         let receipt_key = rtdb_tx::publication::receipt_key(&id.principal, &id.key);
         let read = TransactState::receipt_read_key(&receipt_key, None);
         self.write_view().durable_lookup(BTreeSet::from([read]), |state, reads| {
@@ -321,9 +318,12 @@ impl WriterCore {
         // A protected part attaches its units at their anchors and captures its decision fold set at its owner there (R56 K3, K9);
         // the marks are read after its units were checked open, as at one owner.
         if self.is_sharded() {
-            let protected = if units.is_empty() {
+            let protected = if staged_units.is_empty() {
                 None
             } else {
+                let registrations = staged_units.anchored_registrations().collect();
+                let anchor_keys = staged_units.anchor_keys().collect();
+                let units = staged_units.into_units();
                 let lineage = self.erasure_reader.read_mark().ok_or_else(no_writer)?;
                 let database_mark = lineage.newest(*self.options.database.as_bytes());
                 Some(crate::publication::ProtectedStage { units, registrations, anchor_keys, database_mark, lineage })
@@ -338,7 +338,7 @@ impl WriterCore {
         let directory = crate::publication::Directory::new(&pages, &self.options.memory);
         let meta = &self.state().transactions.head().meta;
         let lease_cutoff = directory.stage_lease_cutoff(meta.staging_root(), id, &key, &part).await?;
-        let mut prepared = if units.is_empty() {
+        let mut prepared = if staged_units.is_empty() {
             part.into()
         } else {
             let lineage = self.erasure_reader.read_mark().ok_or_else(no_writer)?;
@@ -349,7 +349,7 @@ impl WriterCore {
         let (staged, edit) = directory.stage(meta.staging_root(), id, key, expected, prepared, staging_limit, meta.witnessed_lo()).await?;
         if let Some(edit) = edit {
             pages.finish().await?;
-            self.commit_staging_root(admission, id, edit, StagingRootInstall::Stage { units: &units, staging_limit, lease_cutoff }).await?;
+            self.commit_staging_root(admission, id, edit, StagingRootInstall::Stage { units: &staged_units, staging_limit, lease_cutoff }).await?;
         }
         if expected.is_some() {
             self.retire_staged_payload_keys().await?;
@@ -387,7 +387,7 @@ impl WriterCore {
         Ok(released)
     }
 
-    async fn require_staging_units_open(&mut self, units: &BTreeSet<Vec<u8>>) -> Result<()> {
+    async fn require_staging_units_open(&mut self, units: &rtdb_tx::publication::StageUnits) -> Result<()> {
         if units.is_empty() { return Ok(()); }
         self.erasure_work().refresh_ledgers_now().await?;
         let reads = self.durable_transactions().staging_unit_reads(units);
@@ -4101,7 +4101,8 @@ mod waiting_tests {
             None,
         ).unwrap();
         let stage = StagingRootEdit { predecessor: StagingRoot::EMPTY, next: next.clone() };
-        let units = BTreeSet::new();
+        let units = rtdb_tx::publication::Part::new(vec![], vec![], None).unwrap()
+            .validate_stage(writer.head().snapshot(), rtdb_tx::publication::PartCell::HOME).unwrap();
         let install = |staging_limit| StagingRootInstall::Stage { units: &units, staging_limit, lease_cutoff: None };
         let refused = writer.commit_staging_root(admission, &id, stage.clone(), install(2047)).await.unwrap_err();
         assert_eq!(refused.code, crate::errors::STAGING_EXHAUSTED);
@@ -4330,6 +4331,81 @@ mod waiting_tests {
     }
 
     #[tokio::test]
+    async fn staged_binding_parks_stage_install_and_blind_publish_until_the_anchor_settles() {
+        use crate::test_support::{Cell, DATABASE};
+        use rtdb_fold_persisted::history::{AnchorAttempt, AnchorChange, StagingRootEdit};
+        use rtdb_format::log_record::shard::ShardId;
+        use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId};
+        use rtdb_typed::{erase::binding::{self, BindingIntent, BindingRef, BoundUnit}, model::TableDef, submit::PutRow};
+        use rtdb_value::labels::{ReaderScope, Visibility, WriteLabels};
+
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut writer = cell.writer(DATABASE, 1).await;
+        let writer_binding = writer.writes().adapter_writer().await.unwrap();
+        let admission = PublicationAdmission { writer: writer_binding, grant: None };
+        let id = PublicationId { database: writer_binding.db_log, principal: [1; 32], key: vec![2; 16] };
+        let define = GuardedWrite::adapter(id.principal, adapter::Submit {
+            database_id: id.database.bytes(), retry_key: vec![3; 16], guards: vec![], alternative: None, within: None,
+            ops: vec![
+                adapter::Mutation::Define(TableDef {
+                    table: table(), columns: vec![], indexes: vec![], valid_time: false, expires: false, place_by: None,
+                }),
+                adapter::Mutation::DefineGoverned {
+                    def: binding::definition(), visibility: Visibility { column: "_place".into() },
+                },
+            ],
+        });
+        assert!(matches!(writer.apply_transaction(&define).await.unwrap().adapter, Some(adapter::Evidence::Applied { .. })));
+        cell.reach(writer.head().cut().system_time.0 + 1);
+        let place = b"singleton".to_vec();
+        let subject = [7; 32];
+        let binding_key = rtdb_value::place::row_key(&place, &subject);
+        let (rtdb_value::cell::Cell::At(binding_cell), _) =
+            rtdb_tx::typed::placer::place_row(&writer.head(), &binding::table(), &binding_key).unwrap()
+            else { panic!("binding point has a numeric cell"); };
+        let unit = BoundUnit::new(binding_cell, [5; 16]);
+        let part = Part::new(vec![], vec![adapter::Mutation::PutBound {
+            table: table(), row: PutRow {
+                id: b"carrier".to_vec(), place: place.clone(), units: BTreeSet::new(),
+                valid_from: None, valid_to: None, expires: None, columns: Default::default(),
+            }, bindings: vec![BindingRef { place: place.clone(), subject, intent: BindingIntent::Existing(unit) }],
+        }], None).unwrap();
+        let key = PartKey { cell: PartCell::HOME, name: b"part".to_vec() };
+        let staged = writer.stage_publication_part(admission, &id, key.clone(), None, part.clone(), 8192).await.unwrap();
+        let units = part.validate_stage(writer.head().snapshot(), key.cell).unwrap();
+        let held = writer.head().meta.staging_root().clone();
+        let cut = writer.head().cut();
+        let plan = [9; 32];
+        let attempt = AnchorAttempt::Unqualified;
+        let pipeline = &mut writer.write_state.writer.as_mut().unwrap().pipeline;
+        pipeline.fold_control(|head| head.fold_shard_record(
+            &ShardRecord::Prepare { shard: ShardId(1), database: Uuid::from_u128(7) }, cut.basis.position(),
+        )?.fold_anchor(&unit.anchor(), &AnchorChange::Erasing {
+            plan, since_micros: cut.system_time.0, attempt,
+        })).unwrap();
+
+        let error = writer.stage_publication_part(admission, &id, key, None, part, 8192).await.unwrap_err();
+        assert_eq!(error.code, rtdb_tx::errors::BINDING_REPLAN);
+        let edit = StagingRootEdit { predecessor: held.clone(), next: held.clone() };
+        let install = StagingRootInstall::Stage { units: &units, staging_limit: 8192, lease_cutoff: None };
+        let error = writer.commit_staging_root(admission, &id, edit, install).await.unwrap_err();
+        assert_eq!(error.code, rtdb_tx::errors::BINDING_REPLAN);
+        let blind = ReaderScope::PublicOnly.for_decision().with_write_labels(WriteLabels::Only([place].into()));
+        let error = writer.publish_publication(admission, &id, staged.manifest, None, None, blind.clone()).await.unwrap_err();
+        assert_eq!(error.code, rtdb_tx::errors::BINDING_REPLAN);
+        assert_eq!(writer.head().cut(), cut);
+        assert_eq!(writer.head().meta.staging_root(), &held);
+
+        writer.write_state.writer.as_mut().unwrap().pipeline.fold_control(|head| {
+            head.fold_anchor(&unit.anchor(), &AnchorChange::Close { plan, at: cut.basis.position(), attempt })
+        }).unwrap();
+        let refused = writer.publish_publication(admission, &id, staged.manifest, None, None, blind).await.unwrap();
+        assert_eq!(refused.adapter, Some(adapter::Evidence::Unrecorded(adapter::Refusal::BindingClosed { mutation: 0 })));
+        assert_eq!(writer.head().meta.staging_root(), &held);
+    }
+
+    #[tokio::test]
     async fn a_unit_closed_after_stage_preparation_prevents_root_installation() {
         use crate::test_support::{Cell, DATABASE};
         use rtdb_fold_persisted::history::StagingRoot;
@@ -4347,7 +4423,7 @@ mod waiting_tests {
         let part = Part::new(Vec::new(), vec![adapter::Mutation::Add(BoundedAdd {
             units_on_create: [subject.clone()].into(), ..add()
         })], None).unwrap();
-        let units = part.new_units();
+        let units = part.validate_stage(writer.head().snapshot(), part_key.cell).unwrap();
         writer.require_staging_units_open(&units).await.unwrap();
         let pages = writer.publication_pages().unwrap();
         let directory = crate::publication::Directory::new(&pages, &writer.options.memory);
