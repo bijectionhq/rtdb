@@ -409,6 +409,21 @@ impl<'a> ProgramRun<'a> {
                 Ok(out)
             }
 
+            LoweredNode::Binary { op: BinaryOp::Concat, left, right, .. } => {
+                let left = self.eval_node_masked(left, batch, mask, ctx)?;
+                let rows = RowMask::Indices(mask.iter().zip(&left)
+                    .filter_map(|(row, value)| (!is_null(value)).then_some(row)).collect());
+                let right = self.eval_node_masked(right, batch, &rows, ctx)?;
+                let mut right = right.iter();
+                left.iter().map(|left| {
+                    ctx.check_cancelled()?;
+                    if is_null(left) { return Ok(Value::Null); }
+                    let right = right.next().expect("Concatenation evaluates the right side for each non-null left operand");
+                    if is_null(right) { return Ok(Value::Null); }
+                    eval_binary(BinaryOp::Concat, left, right, self.catalog, ctx)
+                }).collect()
+            }
+
             LoweredNode::Binary { op, left, right, .. } => {
                 let lvals = self.eval_node_masked(left, batch, mask, ctx)?;
                 let rvals = self.eval_node_masked(right, batch, mask, ctx)?;

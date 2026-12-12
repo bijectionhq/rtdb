@@ -44,6 +44,21 @@ fn eval_concat(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
     Ok(Value::Utf8(out))
 }
 
+fn eval_concat_binary(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
+    if args.iter().any(is_null) {
+        return Ok(Value::Null);
+    }
+    let [Value::Binary(left), Value::Binary(right)] = args else {
+        return Err(str_err("Binary concatenation requires two binary arguments"));
+    };
+    let len = rtdb_budget::allocation::checked_add(left.len(), right.len())?;
+    ctx.reserve(len)?;
+    let mut result = Vec::with_capacity(len);
+    result.extend_from_slice(left);
+    result.extend_from_slice(right);
+    Ok(Value::Binary(result))
+}
+
 fn eval_str(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
     let mut out = String::new();
     for arg in args {
@@ -475,12 +490,20 @@ pub fn defs() -> Vec<FunctionDef> {
         FunctionDef {
             id: ScalarId::Concat,
             names: Nameable::named("concat"),
-            body: Body::Compute(vec![ComputeOverload {
-                params: Params::Variadic { min: 1, pattern: TypePattern::Text },
-                result: utf8_nullable(),
-                kernel: Kernel::Elementwise(eval_concat),
-                volatility: Volatility::Immutable,
-            }]),
+            body: Body::Compute(vec![
+                ComputeOverload {
+                    params: Params::Variadic { min: 1, pattern: TypePattern::Text },
+                    result: utf8_nullable(),
+                    kernel: Kernel::Elementwise(eval_concat),
+                    volatility: Volatility::Immutable,
+                },
+                ComputeOverload {
+                    params: Params::fixed([TypePattern::Exact(ScalarType::Binary), TypePattern::Exact(ScalarType::Binary)]),
+                    result: ResultRule::FixedNullable(LogicalType::Scalar(ScalarType::Binary)),
+                    kernel: Kernel::Elementwise(eval_concat_binary),
+                    volatility: Volatility::Immutable,
+                },
+            ]),
         },
         FunctionDef {
             id: ScalarId::Str,
