@@ -644,6 +644,10 @@ invariant ABoundHeldInRowsConservesAndRefusesExactly {
 -- A retry while the giver's stream still exists resumes the pending merge from the durable placement, including when the giver was colocated.
 -- A giver that has merged into home spends nothing after its Place, while the parent still counts its block.
 -- Home composes the block rows with the durable Adopted and folds them before retiring an ordinary merge's giver stream.
+-- R74 composes the signed address shares of the moved cells from the listed giver root with the files named by Adopted.
+-- At a shared decision version the receiver keeps both owners' receipts in their original order and rejects conflicting copies of a receipt.
+-- Composition adds no receipt below the receiver's history floor or at or above the merge's Place.
+-- A receiver whose own transaction head trails these carried receipts retains them under its placed checkpoint.
 -- A borrow or reclaim reaching a parent still listing a merging giver answers retryable merge-folding from durable placement and the parent's listing.
 -- SHARD-v2 R59 and R87 §2.7.3: a split's giver folds its headroom back to the parent by a system Xact before the Place, while the parent is still at its pre-Place owner.
 -- A split receiver's base excludes the giver's escrow blocks from its catalog and live rows.

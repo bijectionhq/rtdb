@@ -565,7 +565,10 @@ impl HeadState {
             }
         }
         let snapshot = snapshot.with_trie_catalog(Arc::new(view));
-        let meta = own.meta.as_ref().clone().with_census_fold(census);
+        let moved = own.catalog().pending_merges().get(&place).ok_or_else(|| Anomaly::from_code(
+            crate::errors::MERGE_COMPOSE, "A composition requires the moved cells of its pending Place",
+        ))?;
+        let meta = own.meta.with_merged_row_addresses(&given.meta, moved, place)?.with_census_fold(census);
         Ok(Self::new(snapshot, Arc::new(catalog), Arc::new(meta)))
     }
 
@@ -1175,6 +1178,58 @@ mod tests {
         let joined = HeadState::birth_census(&[(&flushed, all), (&empty(&store), none)]).unwrap();
         assert_eq!(joined.aggregate(), alone.aggregate(), "a listing whose share holds no row adds nothing");
         assert_eq!(HeadState::birth_census(&[]).unwrap_err().code.name, crate::errors::BIRTH_COMPOSE.name);
+    }
+
+    #[tokio::test]
+    async fn merge_adoption_reopens_signed_keyed_receipts_from_both_owners() -> Result<()> {
+        use crate::sections::{KeyedRowAddress, RowAddress, RowAddresses};
+        use rtdb_format::log_record::shard::{PlaceRange, ShardId, ShardRecord};
+        use rtdb_typed::changes::KeySelector;
+        use rtdb_value::cell::{Cell, CellMask, CellRange, KeyHashRange};
+        use rtdb_value::coord::{Cut as Basis, TimedCut};
+        use rtdb_value::id::Iid;
+
+        let store = rtdb_unit_store::memory::writer();
+        let base = empty(&store);
+        let table = docs();
+        let moved = CellMask::of([CellRange::new(10, Some(20))?]);
+        let ranges = vec![PlaceRange::Cells { start: 10u64.to_be_bytes(), end: Some(20u64.to_be_bytes()) }];
+        let positioned = |at, rows: &[(u32, u64, u8)]| {
+            let addresses = rows.iter().map(|&(owner, cell, id)| (
+                RowAddress { table: table.clone(), cell: Cell::At(cell), owner, governed: owner != 0 }, [id; 32],
+            )).collect();
+            let keyed = rows.iter().map(|&(_, _, id)| KeyedRowAddress {
+                writer_receipt: [id; 32], iid: Iid([id; 16]), place_digest: Iid([7; 16]),
+                row_hash: u32::from(id), column_coordinates: [("tenant".to_owned(), u32::from(id))].into(),
+            }).collect();
+            RowAddresses::from_writer([1; 16], Version(at), addresses)?.with_keyed_rows(keyed)
+        };
+        let at = |version| TimedCut { basis: Basis::new([1; 16], version), system_time: Timestamp(version as i64) };
+        let owner = |shard, at, meta: &DbHead| meta.fold_shard_record(
+            &ShardRecord::Place { places: ranges.clone(), shard, epoch: 1, seat: None }, at,
+        );
+        // Unrun fixture assumes the in-memory catalog composes a merge with signed receipt stock and no files.
+        let mut own = owner(ShardId(1), 1, &base.meta)?.advance(at(2))?;
+        own.record_row_addresses(positioned(2, &[(0, 9, 1)])?)?;
+        let own = owner(ShardId::HOME, 5, &own)?;
+        let mut given = base.meta.advance(at(2))?;
+        given.record_row_addresses(positioned(2, &[(1, 11, 2), (1, 21, 3)])?)?;
+        let mut given = given.advance(at(3))?;
+        let late_route = positioned(3, &[(1, 12, 4)])?;
+        given.record_row_addresses(late_route.clone())?;
+        let giver = base.clone().with_meta(Arc::new(given));
+        let receiver = base.with_meta(Arc::new(own)).with_pending_merge(Version(5), moved);
+        let composed = receiver.composed(Version(5), Version(6), &giver).await?;
+        let repeated = composed.composed(Version(5), Version(7), &giver).await?;
+        let reopened = DbHead::restore(&repeated.meta.snapshots()?, &crate::catalog::roots::host_inventory())?;
+        assert_eq!(reopened.head().basis.version(), Version(2));
+        assert_eq!(reopened.index().row_addresses(Version(3)..=Version(3)).next(), Some(&late_route));
+        let range = KeyHashRange::new(1, 5).unwrap();
+        let receipts: Vec<_> = reopened.index().keyed_row_addresses(
+            &table, Iid([7; 16]), range, &KeySelector::DeclaredColumn("tenant".to_owned()), std::ops::Bound::Unbounded, Version(5),
+        ).map(|(at, row)| (at, row.writer_receipt)).collect();
+        assert_eq!(receipts, [(Version(2), [1; 32]), (Version(2), [2; 32]), (Version(3), [4; 32])]);
+        Ok(())
     }
 
     #[tokio::test]

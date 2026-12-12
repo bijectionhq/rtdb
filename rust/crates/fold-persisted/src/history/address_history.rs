@@ -4,7 +4,7 @@ use prost::Message;
 use rtdb_index::change_positions::HashRangeIndex;
 use rtdb_typed::changes::KeySelector;
 use rtdb_value::{
-    cell::KeyHashRange, coord::{Cut, Version}, error::Result, id::{Iid, TableRef}, schema::{Schema, SchemaId},
+    cell::{CellMask, KeyHashRange}, coord::{Cut, Version}, error::Result, id::{Iid, TableRef}, schema::{Schema, SchemaId},
 };
 
 use crate::{
@@ -41,6 +41,25 @@ impl RowAddressHistory {
 
     pub(crate) fn range(&self, versions: RangeInclusive<Version>) -> impl Iterator<Item = &RowAddresses> {
         self.commits.range(versions).map(|(_, addresses)| addresses.as_ref())
+    }
+
+    /// Re-admits the signed checkpoint shares of the moved cells, preserving the receiver's shares of the same decisions.
+    pub(crate) fn readmit(
+        &mut self, giver: &Self, database: [u8; 16], moved: &CellMask, floor: Version, place: Version,
+    ) -> Result<()> {
+        if floor >= place { return Ok(()); }
+        for (_, addresses) in giver.commits.range(floor..place) {
+            let Some(carried) = addresses.retaining(|row| moved.holds(row.cell)) else { continue; };
+            if carried.database() != database {
+                return Err(super::invalid("A merge carries row addresses from another database"));
+            }
+            let joined = match self.commits.get(&carried.version()) {
+                Some(held) => held.join_routed(&carried)?,
+                None => carried,
+            };
+            self.record(joined);
+        }
+        Ok(())
     }
 
     pub(crate) fn keyed(
@@ -100,9 +119,11 @@ impl RowAddressHistory {
         }
     }
 
-    pub(crate) fn validate(&self, cut: Cut, floor: Version) -> Result<()> {
+    pub(crate) fn validate(&self, cut: Cut, floor: Version, placement: Version) -> Result<()> {
         if self.is_empty() || self.commits.iter().any(|(version, record)| {
-            *version < floor || *version > cut.version() || record.database() != cut.database_id()
+            // A merge can carry a routed receipt later than the receiver's last transaction but below its Place.
+            let past_head = *version > cut.version() && (*version >= placement || record.local_slots().is_some());
+            *version < floor || past_head || record.database() != cut.database_id()
         }) {
             return Err(super::invalid("The row address checkpoint lies outside its retained version line"));
         }

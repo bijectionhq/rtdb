@@ -742,7 +742,8 @@ impl IndexHead {
         let row_addresses = match snapshots.decode_section::<RowAddressHistory>()? {
             Some(addresses) => {
                 let floor = retention.raised.map_or(0, |raised| raised.position);
-                addresses.validate(cut.basis, rtdb_value::coord::Version(floor))?;
+                let placement = snapshots.decode_section::<ShardPlacement>()?.map_or(0, |map| map.version());
+                addresses.validate(cut.basis, Version(floor), Version(placement))?;
                 addresses
             }
             None => RowAddressHistory::default(),
@@ -878,6 +879,15 @@ impl Head<HostRegisters> {
     /// Applies the same signed address section to the transaction's staged or replayed head.
     pub fn record_row_addresses(&mut self, record: RowAddresses) -> Result<()> {
         Arc::make_mut(&mut self.index).record_row_addresses(record)
+    }
+
+    /// Composes the giver's retained signed address shares when the receiver installs the moved files.
+    pub(crate) fn with_merged_row_addresses(&self, giver: &Self, moved: &rtdb_value::cell::CellMask, place: Version) -> Result<Self> {
+        let cut = self.head().basis;
+        let floor = Version(self.raised_floor().map_or(0, |raised| raised.position));
+        let mut next = self.clone();
+        next.index_mut().row_addresses.readmit(&giver.index.row_addresses, cut.database_id(), moved, floor, place)?;
+        Ok(next)
     }
 
     pub fn staging_root(&self) -> &StagingRoot { &self.index.staging }

@@ -25130,6 +25130,25 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
+    def test_keyed_merge_carriage_mutants(self):
+        shell = "keyed-merge-carriage"
+        self.check_rejected_replacements(shell,
+            "the merge checkpoint composes signed addresses from the same giver as its files",
+            "own.meta.with_merged_row_addresses(&given.meta, moved, place)?",
+            ("own.meta.as_ref().clone()",))
+        retained = "placed carriage keeps only moved cells in the retained prefix and unions existing shares"
+        self.check_rejected_replacements(shell, retained,
+            "giver.commits.range(floor..place)", ("giver.commits.range(..place)", "giver.commits.range(floor..=place)"))
+        self.check_rejected_replacements(shell, retained,
+            "addresses.retaining(|row| moved.holds(row.cell))", ("addresses.retaining(|_| true)",))
+        self.check_rejected_replacements(shell, retained,
+            "Some(held) => held.join_routed(&carried)?,", ("Some(_) => carried,",))
+        self.check_rejected_replacements(shell, "owner shares join at the same decision and refuse conflicting original receipts",
+            ".is_some_and(|held| held != route)", (".is_some_and(|_| false)",))
+        self.check_rejected_replacements(shell,
+            "only placed routed receipts may be ahead of the receiver's transaction head",
+            "(*version >= placement || record.local_slots().is_some())", ("false",))
+
     def test_keyed_placed_erasure_mutants(self):
         shell = "keyed-placed-erasure"
         routed = "placed exact erasure routes carry the row cell, owner and marker admission at the erase version"

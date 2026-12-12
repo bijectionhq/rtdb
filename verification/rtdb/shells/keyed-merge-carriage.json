@@ -1,0 +1,23 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/fold-persisted/src/head.rs"],
+      "require": {
+        "the merge checkpoint composes signed addresses from the same giver as its files": "(?s)pub async fn composed_with_census.*?let catalog = catalog\\.compose_merge\\(at, place, given\\.catalog\\(\\)\\).*?own\\.catalog\\(\\)\\.pending_merges\\(\\)\\.get\\(&place\\).*?own\\.meta\\.with_merged_row_addresses\\(&given\\.meta, moved, place\\)\\?"
+      }
+    },
+    {
+      "paths": ["rust/crates/fold-persisted/src/history/address_history.rs"],
+      "require": {
+        "placed carriage keeps only moved cells in the retained prefix and unions existing shares": "(?s)for \\(_, addresses\\) in giver\\.commits\\.range\\(floor\\.\\.place\\) \\{\\s*let Some\\(carried\\) = addresses\\.retaining\\(\\|row\\| moved\\.holds\\(row\\.cell\\)\\).*?Some\\(held\\) => held\\.join_routed\\(&carried\\)\\?,.*?self\\.record\\(joined\\);",
+        "only placed routed receipts may be ahead of the receiver's transaction head": "(?s)let past_head = \\*version > cut\\.version\\(\\) && \\(\\*version >= placement \\|\\| record\\.local_slots\\(\\)\\.is_some\\(\\)\\);\\s*\\*version < floor \\|\\| past_head \\|\\| record\\.database\\(\\) != cut\\.database_id\\(\\)"
+      }
+    },
+    {
+      "paths": ["rust/crates/fold-persisted/src/sections/addresses.rs"],
+      "require": {
+        "owner shares join at the same decision and refuse conflicting original receipts": "(?s)fn join_routed.*?self\\.database != other\\.database \\|\\| self\\.version != other\\.version.*?let mut routes = BTreeMap::new\\(\\);.*?routes\\.insert\\(receipt, route\\)\\.is_some_and\\(\\|held\\| held != route\\).*?return Err\\(invalid\\(\\)\\);.*?Self::from_writer\\(self\\.database, self\\.version, events\\)\\?\\.with_keyed_rows\\(keyed\\)"
+      }
+    }
+  ]
+}

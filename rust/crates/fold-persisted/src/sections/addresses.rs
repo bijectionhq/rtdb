@@ -213,6 +213,27 @@ impl RowAddresses {
         (!rows.is_empty()).then_some(Self { events: Events::Routed(Routed { rows, writer_receipts }), keyed_rows, ..*self })
     }
 
+    /// Two owners' signed shares of one decision. Repeated copies must agree on every common receipt.
+    pub(crate) fn join_routed(&self, other: &Self) -> Result<Self> {
+        if self.database != other.database || self.version != other.version {
+            return Err(invalid());
+        }
+        let rows = self.positioned_rows().ok_or_else(invalid)?;
+        let given = other.positioned_rows().ok_or_else(invalid)?;
+        let mut routes = BTreeMap::new();
+        for (commit, rows) in [(self, rows), (other, given)] {
+            for (row, receipt) in rows {
+                let route = (row, commit.keyed_row(receipt));
+                if routes.insert(receipt, route).is_some_and(|held| held != route) {
+                    return Err(invalid());
+                }
+            }
+        }
+        let events = routes.iter().map(|(receipt, (row, _))| ((**row).clone(), *receipt)).collect();
+        let keyed = routes.into_values().filter_map(|(_, row)| row.cloned()).collect();
+        Self::from_writer(self.database, self.version, events)?.with_keyed_rows(keyed)
+    }
+
     fn decode_rows(rows: Vec<proto::RowAddress>) -> Result<Vec<RowAddress>> {
         rows.into_iter().map(|row| Ok(RowAddress {
             table: TableRef::new(row.table_schema.ok_or_else(invalid)?, row.table_name.ok_or_else(invalid)?),

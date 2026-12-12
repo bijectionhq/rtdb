@@ -4606,6 +4606,14 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: `spec/erasure.allium` family read, BK1 and BK2, SHARD-v2 R52 and K2/K3.
 - mutation-controls: advance before publishing page keys, omit the bulk set at the marker check, skip held units in admission, and retire against the empty ordinary unit list.
 
+## R74 signed receipt carriage at merge
+
+- status: todo
+- files: rust/crates/fold-persisted/src/{head.rs,history/address_history.rs,sections/addresses.rs}, spec/shard.allium
+- obligation: Extend masked readmission with the signed receipt stock. Composition preserves the receiver's receipts and exactly the retained giver receipts for moved cells, joins identical copies, and refuses conflicting copies. Reopen preserves the original decision and receipt order even above the receiver's last transaction.
+- maps-to: SHARD-v2 R60 P1 §3, R61, R74, RTDB.Repr.Catalog.Readmit.Masked, keyed-merge-carriage.
+- mutation-controls: skip readmission, take another cell or a receipt at or above Place or below the floor, overwrite a share, silently accept conflicting copies, reopen a receipt beyond the placement line.
+
 ### R87 E.14 placement arm before lane rest
 
 - status: todo
