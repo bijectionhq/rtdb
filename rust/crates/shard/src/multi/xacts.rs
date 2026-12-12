@@ -119,6 +119,10 @@ struct OpenXact {
     copied: BTreeSet<ShardId>,
     /// Original slots learned from the take, the decision or a holder's registration.
     holder_slots: BTreeMap<ShardId, take::HolderSlots>,
+    /// R87 X.19: each holder's reserved, timed slots as the take granted them, under the holder's seat epoch then.
+    timed: BTreeMap<ShardId, take::TimedHolderSlots>,
+    /// R87 X.19, X1-D: the holders whose `Held` is durable on their own stream. A reserved holder acknowledges only by it.
+    held: BTreeSet<ShardId>,
     /// The erase by unit a scoped grant opened it for (SHARD-v2 §5.1 K5): its `Xact` carries exactly this scope.
     scope: Option<ScopedErase>,
     global: bool,
@@ -138,6 +142,8 @@ pub(crate) struct ScopedLanded {
 pub(crate) struct XactLedger {
     open: BTreeMap<Version, OpenXact>,
     waiting: Vec<Owed>,
+    /// R87 X.19: the `Held` frames home owes reserved holders at their hold slots, in the order of the take.
+    held_due: Vec<Owed>,
     /// The ends of transactions every participant copied, newest last.
     finished: BTreeMap<Version, XactEnd>,
     /// The copies whose append's outcome home lost, each with its participant's stream head before that append: home
@@ -174,9 +180,97 @@ impl XactLedger {
         acked.retain(|shard| participants.contains(shard));
         self.open.insert(v, OpenXact {
             transaction, coordinator, coordinator_epoch, participants, acked, end: None, writes: BTreeMap::new(), copied: BTreeSet::new(),
-            scope: None, global: false, dead: BTreeSet::new(), holder_slots: BTreeMap::new(),
+            scope: None, global: false, dead: BTreeSet::new(), holder_slots: BTreeMap::new(), timed: BTreeMap::new(), held: BTreeSet::new(),
         });
         Ok(())
+    }
+
+    /// R87 X.19, X1-S: records the slots the take reserved for each holder of the transaction at `v`, and owes each its
+    /// `Held` at its hold slot. Every holder named is a participant other than the coordinator, and the slots bracket the
+    /// decision `(v, v + 1)`.
+    #[allow(dead_code)] // The X.19 switch calls it from the Xact grant.
+    pub(crate) fn reserve(&mut self, v: Version, holders: &BTreeMap<ShardId, take::TimedHolderSlots>) -> Result<()> {
+        let open = self.open.get_mut(&v).ok_or_else(|| Anomaly::from_code(
+            rtdb_fold_persisted::errors::TRANSACTION_ORDER, "Holder slots are reserved for an open transaction"))?;
+        for (&holder, slots) in holders {
+            let versions = slots.versions;
+            if holder == open.coordinator || !open.participants.contains(&holder) || versions.held_at >= v
+                || v.0.checked_add(1).is_none_or(|decision| versions.terminal_at.0 <= decision)
+                || slots.held_time > slots.terminal_time
+            {
+                return Err(Anomaly::from_code(crate::errors::TOPOLOGY_INVALID,
+                    "A reserved holder is a participant other than the coordinator, with timed slots around the decision"));
+            }
+            open.timed.insert(holder, *slots);
+            open.holder_slots.insert(holder, versions);
+            open.acked.remove(&holder);
+        }
+        for &holder in holders.keys() {
+            self.held_due.push(Owed { shard: holder, v });
+        }
+        Ok(())
+    }
+
+    /// The reserved slots of `holder` in the transaction at `v`, as the take granted them.
+    pub(crate) fn reserved(&self, v: Version, holder: ShardId) -> Option<take::TimedHolderSlots> {
+        self.open.get(&v).and_then(|open| open.timed.get(&holder)).copied()
+    }
+
+    /// Whether `holder`'s `Held` of the transaction at `v` is durable.
+    pub(crate) fn is_held(&self, v: Version, holder: ShardId) -> bool {
+        self.open.get(&v).is_some_and(|open| open.held.contains(&holder))
+    }
+
+    /// The `Held` frames owed, taken out of the ledger: home mails those that are due and hands the rest back
+    /// ([`Self::owe_held`]).
+    pub(crate) fn take_held_due(&mut self) -> Vec<Owed> { std::mem::take(&mut self.held_due) }
+
+    /// Owes `owed`'s `Held` again, unless it is durable or the transaction closed.
+    pub(crate) fn owe_held(&mut self, owed: Owed) {
+        if self.open.get(&owed.v).is_some_and(|open| open.timed.contains_key(&owed.shard) && !open.held.contains(&owed.shard))
+            && !self.held_due.contains(&owed)
+        {
+            self.held_due.push(owed);
+        }
+    }
+
+    /// R87 X.19, X1-D: the `Held` `owed.shard` appends at its hold slot, sealed at the slot's granted time, while its seat is
+    /// the one the take reserved under. `None` once the `Held` is durable, or once a fence released the slot: a successor
+    /// epoch never writes an old epoch's `Held`.
+    pub(crate) fn held_frame(&self, owed: Owed, holder_epoch: u64) -> Option<(Version, rtdb_value::timestamp::Timestamp, Record)> {
+        let open = self.open.get(&owed.v)?;
+        let slots = open.timed.get(&owed.shard).filter(|slots| slots.seat_epoch == holder_epoch)?;
+        if open.held.contains(&owed.shard) {
+            return None;
+        }
+        Some((slots.versions.held_at, slots.held_time, Record::Shard(ShardRecord::Held {
+            v: owed.v.0, coordinator: open.coordinator, coordinator_epoch: open.coordinator_epoch, transaction: open.transaction,
+            terminal_at: slots.versions.terminal_at.0, terminal_time: slots.terminal_time, hold: None,
+        })))
+    }
+
+    /// R87 X.19, X4″, XT-TIME: where `owed.shard`'s terminal of `v` lands. `Some` with its reserved slot and that slot's time
+    /// while the holder's seat keeps the epoch the take reserved under (X.25.2); `None` where the holder holds no reserved
+    /// slot, or a fence released it, so its terminal takes the seat's first granted version (X.4).
+    pub(crate) fn terminal_slot(&self, owed: Owed, holder_epoch: u64) -> Option<(Version, rtdb_value::timestamp::Timestamp)> {
+        let slots = self.open.get(&owed.v)?.timed.get(&owed.shard)?;
+        (slots.seat_epoch == holder_epoch).then_some((slots.versions.terminal_at, slots.terminal_time))
+    }
+
+    /// R87 X.19, X1-S: a reserved holder whose `Held` never became durable owes no terminal once the transaction is decided
+    /// `Refuse` or `Void` and its slots were released (a fence, or home's own release): it is settled with nothing written.
+    /// A committed transaction never reaches here, since its every holder acknowledged by a durable `Held`.
+    pub(crate) fn discharge_unheld(&mut self, owed: Owed) -> bool {
+        let Some(open) = self.open.get_mut(&owed.v) else { return false };
+        if !matches!(open.end, Some(XactEnd::Refuse | XactEnd::Void)) || !open.timed.contains_key(&owed.shard)
+            || open.held.contains(&owed.shard)
+        {
+            return false;
+        }
+        open.copied.insert(owed.shard);
+        self.waiting.retain(|waiting| *waiting != owed);
+        self.close(owed.v);
+        true
     }
 
     pub(crate) fn mark_global(&mut self, v: Version) {
@@ -354,7 +448,8 @@ impl XactLedger {
 
     /// The versions of the transactions that hold `shard` and wait on its acknowledgement (X1).
     pub(crate) fn unacked(&self, shard: ShardId) -> Vec<Version> {
-        self.open.iter().filter(|(_, open)| open.participants.contains(&shard) && !open.acked.contains(&shard))
+        self.open.iter().filter(|(_, open)| open.participants.contains(&shard) && !open.acked.contains(&shard)
+            && !open.timed.contains_key(&shard))
             .map(|(v, _)| *v).collect()
     }
 
@@ -377,6 +472,10 @@ impl XactLedger {
         if open.dead.contains(&shard) {
             return Err(Self::hold_dead(shard, v));
         }
+        // R87 X.19: a reserved holder acknowledges only by its durable `Held` ([`Self::landed`]).
+        if open.timed.contains_key(&shard) {
+            return Ok(false);
+        }
         Ok(open.participants.contains(&shard) && open.acked.insert(shard))
     }
 
@@ -386,7 +485,8 @@ impl XactLedger {
 
     /// Owes `owed` again.
     pub(crate) fn owe(&mut self, owed: Owed) {
-        if !self.waiting.contains(&owed) {
+        // A copy settled meanwhile (a durable terminal, or a holder discharged unheld) is owed nothing.
+        if self.open.get(&owed.v).is_some_and(|open| !open.copied.contains(&owed.shard)) && !self.waiting.contains(&owed) {
             self.waiting.push(owed);
         }
     }
@@ -394,7 +494,8 @@ impl XactLedger {
     /// Whether `shard`'s copy of `v` may land now: the transaction is decided, and every lower open transaction it
     /// participates in has been copied on it, so its shares fold in version order.
     pub(crate) fn may_end(&self, shard: ShardId, v: Version) -> bool {
-        self.open.get(&v).is_some_and(|open| open.end.is_some())
+        self.open.get(&v).is_some_and(|open| open.end.is_some()
+            && (!open.timed.contains_key(&shard) || open.held.contains(&shard)))
             && !self.open.range(..v).any(|(_, open)| open.participants.contains(&shard) && !open.copied.contains(&shard))
     }
 
@@ -407,6 +508,10 @@ impl XactLedger {
                 let share = open.writes.get(&owed.shard).ok_or_else(|| Anomaly::from_code(
                     rtdb_fold_persisted::errors::TRANSACTION_ORDER, "An owed committed copy has a participant share"))?;
                 CopyKind::Xact { share: share.payload.clone(), sections: share.sections.clone() }
+            }
+            Some(XactEnd::Refuse | XactEnd::Void) | None if open.timed.contains_key(&owed.shard) && !open.held.contains(&owed.shard) => {
+                return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER,
+                    "A reserved holder's terminal follows its durable Held"));
             }
             Some(XactEnd::Refuse) => CopyKind::Refuse,
             Some(XactEnd::Void) | None => CopyKind::Void,
@@ -497,6 +602,19 @@ impl XactLedger {
                 self.close(v);
                 true
             }
+            ShardRecord::Held { v, .. } => {
+                // R87 X.19, X1-D: a durable `Held` is the holder's acknowledgement.
+                let v = Version(*v);
+                self.held_due.retain(|owed| *owed != Owed { shard, v });
+                let Some(open) = self.open.get_mut(&v) else { return false };
+                if open.participants.contains(&shard) && open.held.insert(shard) {
+                    if !open.dead.contains(&shard) {
+                        open.acked.insert(shard);
+                    }
+                    return true;
+                }
+                false
+            }
             ShardRecord::Copy { v, .. } => {
                 let v = Version(*v);
                 self.lost.remove(&(shard, v));
@@ -552,8 +670,10 @@ impl XactLedger {
         if end == XactEnd::Commit {
             open.writes = writes.iter().map(|share| (share.shard, share.clone())).collect();
             let coordinator = open.coordinator;
+            // R87 X.19: a reserved holder writes its terminal even for an empty share, at its reserved slot.
             let readers: Vec<ShardId> = open.participants.iter().copied()
-                .filter(|shard| *shard != coordinator && open.writes.get(shard).is_none_or(|share| share.payload.is_empty())).collect();
+                .filter(|shard| *shard != coordinator && !open.timed.contains_key(shard)
+                    && open.writes.get(shard).is_none_or(|share| share.payload.is_empty())).collect();
             open.copied.extend(readers);
         }
         let owed: Vec<Owed> = open.participants.iter().filter(|shard| !open.copied.contains(shard))
@@ -617,7 +737,7 @@ impl XactLedger {
         let acked: BTreeSet<ShardId> = acked.into_iter().chain([coordinator]).filter(|shard| participants.contains(shard)).collect();
         self.open.insert(v, OpenXact {
             transaction, coordinator, coordinator_epoch, participants, acked, end: None, writes: BTreeMap::new(), copied: BTreeSet::new(),
-            scope: Some(scope), global: false, dead: BTreeSet::new(), holder_slots: BTreeMap::new(),
+            scope: Some(scope), global: false, dead: BTreeSet::new(), holder_slots: BTreeMap::new(), timed: BTreeMap::new(), held: BTreeSet::new(),
         });
         Ok(())
     }
@@ -642,7 +762,7 @@ impl XactLedger {
             let open = self.open.entry(v).or_insert_with(|| OpenXact {
                 transaction: [0; 32], coordinator, coordinator_epoch: 0, participants: participants.clone(),
                 acked: BTreeSet::from([coordinator]), end: None, writes: BTreeMap::new(), copied: BTreeSet::new(),
-                scope: None, global: false, dead: BTreeSet::new(), holder_slots: BTreeMap::new(),
+                scope: None, global: false, dead: BTreeSet::new(), holder_slots: BTreeMap::new(), timed: BTreeMap::new(), held: BTreeSet::new(),
             });
             open.participants = participants;
             open.scope = Some(scope);
@@ -751,7 +871,7 @@ impl XactLedger {
         let fresh = |coordinator: ShardId, participants: BTreeSet<ShardId>| OpenXact {
             transaction: [0; 32], coordinator, coordinator_epoch: 0, acked: participants.clone(), participants, end: None,
             writes: BTreeMap::new(), copied: BTreeSet::new(), scope: None, global: false,
-            dead: BTreeSet::new(), holder_slots: BTreeMap::new(),
+            dead: BTreeSet::new(), holder_slots: BTreeMap::new(), timed: BTreeMap::new(), held: BTreeSet::new(),
         };
         for (v, prediction) in predicted {
             let mut participants = prediction.participants.clone();
@@ -828,6 +948,85 @@ mod tests {
 
         ledger.open.get_mut(&Version(12)).unwrap().copied.insert(holder);
         assert_eq!(ledger.fork_blocker(Version(12), &[]), None);
+    }
+
+    fn reserved_slots(seat_epoch: u64, held_at: u64, terminal_at: u64) -> take::TimedHolderSlots {
+        take::TimedHolderSlots {
+            seat_epoch, versions: take::HolderSlots { held_at: Version(held_at), terminal_at: Version(terminal_at) },
+            held_time: rtdb_value::timestamp::Timestamp(held_at as i64), terminal_time: rtdb_value::timestamp::Timestamp(terminal_at as i64),
+        }
+    }
+
+    /// R87 X.19, X1-D, X4″: a reserved holder acknowledges only by its durable `Held`, its terminal goes at its reserved slot
+    /// even for an empty share, and the transaction closes on that terminal.
+    #[test]
+    fn x19_a_reserved_holder_acks_by_its_held_and_ends_at_its_terminal_slot() {
+        let holder = ShardId(2);
+        let mut ledger = XactLedger::default();
+        open(&mut ledger, 12, 1, &[1, 2]);
+        ledger.reserve(Version(12), &BTreeMap::from([(holder, reserved_slots(5, 10, 15))])).unwrap();
+        assert!(ledger.unacked(holder).is_empty(), "no blind acknowledgement delivers a reserved hold");
+        assert!(!ledger.ack(holder, Version(12)).unwrap());
+        assert!(ledger.ready(Version(12)).is_none());
+        let owed = Owed { shard: holder, v: Version(12) };
+        assert_eq!(ledger.take_held_due(), vec![owed]);
+        assert_eq!(ledger.held_frame(owed, 6), None, "a successor epoch never writes the old epoch's Held");
+        let (at, time, held) = ledger.held_frame(owed, 5).unwrap();
+        assert_eq!((at, time), (Version(10), rtdb_value::timestamp::Timestamp(10)));
+        assert!(matches!(held, Record::Shard(ShardRecord::Held { v: 12, terminal_at: 15, .. })));
+        assert!(ledger.landed(holder, &held));
+        assert!(matches!(ledger.ready(Version(12)), Some(Ok(()))));
+        assert_eq!(ledger.held_frame(owed, 5), None);
+
+        ledger.landed(ShardId(1), &xact(12, XactOutcome::Commit, &[(1, b"c"), (2, b"")]));
+        assert!(ledger.holds(holder), "an empty share of a reserved holder still owes its terminal");
+        assert!(ledger.may_end(holder, Version(12)));
+        assert_eq!(ledger.terminal_slot(owed, 5), Some((Version(15), rtdb_value::timestamp::Timestamp(15))));
+        assert_eq!(ledger.terminal_slot(owed, 6), None, "a bumped epoch takes its first granted version");
+        let terminal = ledger.record(owed).unwrap();
+        assert_eq!(terminal, Record::Shard(ShardRecord::Copy { v: 12, kind: CopyKind::Xact { share: vec![], sections: vec![] } }));
+        assert!(ledger.landed(holder, &terminal));
+        assert!(!ledger.holds(holder));
+        assert_eq!(ledger.end(Version(12)), Some(XactEnd::Commit));
+    }
+
+    /// R87 X.19, X1-S: a refused transaction whose reserved holder never made its `Held` durable, and whose slots a fence
+    /// released, is settled with nothing written; a holder whose `Held` landed still writes its terminal.
+    #[test]
+    fn x19_an_unheld_reserved_holder_of_a_refused_xact_is_discharged() {
+        let holder = ShardId(2);
+        let mut ledger = XactLedger::default();
+        open(&mut ledger, 12, 1, &[1, 2]);
+        ledger.reserve(Version(12), &BTreeMap::from([(holder, reserved_slots(5, 10, 15))])).unwrap();
+        let owed = Owed { shard: holder, v: Version(12) };
+        assert!(!ledger.discharge_unheld(owed), "an undecided transaction discharges nothing");
+        ledger.landed(ShardId(1), &xact(12, XactOutcome::Refuse, &[(1, b""), (2, b"")]));
+        assert!(!ledger.may_end(holder, Version(12)), "a terminal waits for its Held");
+        assert!(ledger.record(owed).is_err());
+        assert!(ledger.discharge_unheld(owed));
+        assert!(!ledger.holds(holder));
+        assert_eq!(ledger.end(Version(12)), Some(XactEnd::Refuse));
+
+        let mut held = XactLedger::default();
+        open(&mut held, 12, 1, &[1, 2]);
+        held.reserve(Version(12), &BTreeMap::from([(holder, reserved_slots(5, 10, 15))])).unwrap();
+        let (_, _, record) = held.held_frame(owed, 5).unwrap();
+        held.landed(holder, &record);
+        held.landed(ShardId(1), &xact(12, XactOutcome::Refuse, &[(1, b""), (2, b"")]));
+        assert!(!held.discharge_unheld(owed), "a durable Held owes its terminal");
+        assert_eq!(held.record(owed).unwrap(), Record::Shard(ShardRecord::Copy { v: 12, kind: CopyKind::Refuse }));
+    }
+
+    #[test]
+    fn x19_reservation_refuses_slots_that_do_not_bracket_the_decision() {
+        let mut ledger = XactLedger::default();
+        open(&mut ledger, 12, 1, &[1, 2]);
+        for slots in [reserved_slots(5, 12, 15), reserved_slots(5, 10, 13)] {
+            assert_eq!(ledger.reserve(Version(12), &BTreeMap::from([(ShardId(2), slots)])).unwrap_err().code,
+                crate::errors::TOPOLOGY_INVALID);
+        }
+        assert!(ledger.reserve(Version(12), &BTreeMap::from([(ShardId(1), reserved_slots(5, 10, 15))])).is_err(),
+            "the coordinator holds no slots");
     }
 
     #[test]

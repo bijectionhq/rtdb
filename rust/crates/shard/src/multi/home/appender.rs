@@ -304,7 +304,7 @@ impl Home {
                 }
                 // A cross-shard record (SHARD-v2 §4) wakes whoever waits on its transaction: a participant's grant on
                 // its copy, a gating global on every `Xact` below it.
-                if let Record::Shard(ShardRecord::Xact { .. } | ShardRecord::Copy { .. }) = &record {
+                if let Record::Shard(ShardRecord::Xact { .. } | ShardRecord::Copy { .. } | ShardRecord::Held { .. }) = &record {
                     state.land_xact(shard, &record);
                     committed_globals = true;
                 }

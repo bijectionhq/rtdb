@@ -478,7 +478,7 @@ impl Home {
                 if state.own.unknown_through.get(&shard).is_some_and(|floor| frame.version > *floor) {
                     state.own.unknown_through.remove(&shard);
                 }
-                if let Record::Shard(ShardRecord::Xact { .. } | ShardRecord::Copy { .. }) = &frame.record {
+                if let Record::Shard(ShardRecord::Xact { .. } | ShardRecord::Copy { .. } | ShardRecord::Held { .. }) = &frame.record {
                     state.land_xact(shard, &frame.record);
                 }
                 // What home forwards the shard, as for a frame home appended itself: an `Xact`'s original, and the

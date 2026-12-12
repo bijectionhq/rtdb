@@ -1438,6 +1438,26 @@ impl Home {
     fn queue_due(&self, state: &mut HomeState) -> bool {
         let mut queued = false;
         let mut mailed = false;
+        // R87 X.19, X1-D: a reserved holder's `Held` goes at its hold slot first; its landing is the acknowledgement.
+        for owed in state.xacts.take_held_due() {
+            match self.held_batch(state, owed) {
+                Ok(HeldDue::Batch(batch)) if batch.shard != ShardId::HOME => {
+                    state.own.mail.entry(batch.shard).or_default().push(batch);
+                    mailed = true;
+                }
+                Ok(HeldDue::Batch(batch)) => {
+                    let (reply, _) = oneshot::channel();
+                    state.queue.push(Queued { batch, reply, on_behalf: true, fence_read: None });
+                    queued = true;
+                }
+                Ok(HeldDue::Wait) => state.xacts.owe_held(owed),
+                Ok(HeldDue::Released) => {}
+                Err(error) => {
+                    tracing::error!(%error, shard = owed.shard.0, "Home could not build a Held it owes a reserved holder");
+                    state.xacts.owe_held(owed);
+                }
+            }
+        }
         for behalf in state.xacts.take_waiting() {
             match self.behalf_batch(state, behalf) {
                 // A participant other than home writes its own log, which only its writer appends; its port delivers it.
@@ -1465,6 +1485,31 @@ impl Home {
         queued
     }
 
+    /// The current seat epoch of `shard`, home's own for home; `None` for a shard no longer placed.
+    fn seat_epoch(state: &HomeState, shard: ShardId) -> Option<u64> {
+        if shard == ShardId::HOME {
+            Some(state.sequencer.home_epoch().0)
+        } else {
+            state.meta.shard_placement().epoch(shard)
+        }
+    }
+
+    /// R87 X.19, X1-D: the `Held` `owed` names, at its reserved hold slot and sealed at that slot's time, once every lower
+    /// version granted to its holder has landed or was released (V1). A fence that bumped the holder's epoch released the
+    /// slot, and its successor never writes an old epoch's `Held`.
+    fn held_batch(&self, state: &HomeState, owed: Owed) -> Result<HeldDue> {
+        let home_epoch = state.sequencer.home_epoch();
+        let Some(epoch) = Self::seat_epoch(state, owed.shard) else { return Ok(HeldDue::Released) };
+        let Some((at, time, record)) = state.xacts.held_frame(owed, epoch) else { return Ok(HeldDue::Released) };
+        if state.outstanding.get(&owed.shard).and_then(|outstanding| outstanding.first()) != Some(&at) {
+            return Ok(HeldDue::Wait);
+        }
+        Ok(HeldDue::Batch(FrameBatch {
+            terms: Default::default(), shard: owed.shard, epoch, home_epoch,
+            frames: vec![ShardFrame::record(at, record).with_time(Some(time))], released: Vec::new(),
+        }))
+    }
+
     /// The batch of `behalf` if it is due now, under its shard's current epoch.
     fn behalf_batch(&self, state: &mut HomeState, behalf: Owed) -> Result<Option<FrameBatch>> {
         let shard = behalf.shard;
@@ -1477,6 +1522,27 @@ impl Home {
                 None => return Ok(None),
             }
         };
+        // R87 X.19, X1-S: a reserved holder whose `Held` never landed, and whose slots a fence released, owes nothing for a
+        // refused or voided transaction.
+        if state.xacts.reserved(behalf.v, shard).is_some_and(|slots| slots.seat_epoch != epoch)
+            && !state.xacts.is_held(behalf.v, shard) && state.xacts.discharge_unheld(behalf)
+        {
+            return Ok(None);
+        }
+        // R87 X.19, X4″, XT-TIME: a reserved holder's terminal goes at its terminal slot, sealed at the slot's time, once every
+        // lower version granted to it has landed (V1-H), while its seat keeps the epoch the take reserved under (X.25.2).
+        if let Some((at, time)) = state.xacts.terminal_slot(behalf, epoch) {
+            if !state.xacts.may_end(shard, behalf.v)
+                || state.outstanding.get(&shard).and_then(|outstanding| outstanding.first()) != Some(&at)
+            {
+                return Ok(None);
+            }
+            let record = state.xacts.record(behalf)?;
+            return Ok(Some(FrameBatch {
+                terms: Default::default(), shard, epoch, home_epoch,
+                frames: vec![ShardFrame::record(at, record).with_time(Some(time))], released: Vec::new(),
+            }));
+        }
         let outstanding = state.outstanding.get(&shard);
         if outstanding.is_some_and(|outstanding| !outstanding.is_empty()) || !state.xacts.may_end(shard, behalf.v)
             || state.armed.gates(shard)
@@ -1496,6 +1562,16 @@ impl Home {
         self.state.lock().unwrap_or_else(|error| error.into_inner())
     }
 
+}
+
+/// What home can do with a reserved holder's owed `Held` now (R87 X.19).
+enum HeldDue {
+    /// The `Held` at its hold slot, due now.
+    Batch(FrameBatch),
+    /// A lower version granted to the holder has not landed yet.
+    Wait,
+    /// The `Held` is durable, the transaction closed, or a fence released the slot: nothing is owed.
+    Released,
 }
 
 /// The most frames one group appends, as today's group commit holds at most `CAPACITY` transactions.

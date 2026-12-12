@@ -24,7 +24,7 @@ impl Home {
     }
 
     /// Checks one placed take through its last holder terminal before Home can take any of it.
-    #[allow(dead_code)] // Installed with the durable holder protocol at X.19.
+    #[allow(dead_code)] // The X.19 switch calls it through `take_reserved_xact`.
     pub(super) fn prepare_reserved_xact_take(
         &self, state: &mut HomeState, coordinator: Seat, joined: &[GrantRequest], decision: GrantRequest,
         holders: &BTreeMap<ShardId, u64>,
@@ -66,6 +66,48 @@ impl Home {
             self.check_issued(state, &issued, take.last)?;
         }
         Ok(take)
+    }
+
+    /// R87 X.19, X1-S: takes one prepared placed `Xact` take at once, so no other shard is granted any of its versions (V1):
+    /// the coordinator's joined writes and framed decision, and each holder's hold and terminal slots, every one timed on the
+    /// one version line. Each holder's slots are outstanding versions of its stream from here on, until its `Held` and
+    /// terminal land or a fence or release frees them.
+    #[allow(dead_code)] // The X.19 switch calls it from the Xact grant.
+    pub(super) fn take_reserved_xact(
+        &self, state: &mut HomeState, coordinator: Seat, joined: &[GrantRequest], decision: GrantRequest,
+        holders: &BTreeMap<ShardId, u64>,
+    ) -> Result<(Vec<rtdb_writer::sequencer::Grant>, BTreeMap<ShardId, crate::multi::xacts::take::TimedHolderSlots>)> {
+        let take = self.prepare_reserved_xact_take(state, coordinator, joined, decision, holders)?;
+        let in_gap = state.armed.in_gap();
+        state.armed.tick();
+        if in_gap {
+            self.globals_committed.send_modify(|count| *count = count.wrapping_add(1));
+        }
+        state.sequencer.took(take.last);
+        if let Some(time) = take.last_time {
+            state.previous = Some(time);
+        }
+        for grant in &take.coordinator {
+            if let Ok(time) = grant.time {
+                state.times.grant(grant.version, time);
+            }
+        }
+        if let Some(last) = take.coordinator.iter().map(|grant| grant.last()).max() {
+            state.grant_bounds.note(coordinator.shard, last);
+        }
+        let outstanding = state.outstanding.entry(coordinator.shard).or_default();
+        for grant in &take.coordinator {
+            outstanding.insert(grant.terminal.unwrap_or(grant.version));
+        }
+        for (&holder, slots) in &take.holders {
+            state.times.grant(slots.versions.held_at, slots.held_time);
+            state.times.grant(slots.versions.terminal_at, slots.terminal_time);
+            state.grant_bounds.note(holder, slots.versions.terminal_at);
+            let outstanding = state.outstanding.entry(holder).or_default();
+            outstanding.insert(slots.versions.held_at);
+            outstanding.insert(slots.versions.terminal_at);
+        }
+        Ok((take.coordinator, take.holders))
     }
 
     /// Grants `asks` to `seat` and takes the grant at once, so no other shard is granted the same versions (V1).

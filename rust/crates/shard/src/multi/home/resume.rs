@@ -97,7 +97,7 @@ impl HomeResume {
                     }
                     resume.stream = Some(version);
                     resume.observe(&frame.record, &frame.sections)?;
-                    if let Record::Shard(ShardRecord::Xact { .. } | ShardRecord::Copy { .. }) = &frame.record {
+                    if let Record::Shard(ShardRecord::Xact { .. } | ShardRecord::Copy { .. } | ShardRecord::Held { .. }) = &frame.record {
                         cross.push((version, ShardId::HOME, frame.record.clone()));
                     }
                     meta = admit_lazy_schemas(meta, &frame.sections)?;

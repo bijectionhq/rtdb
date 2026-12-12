@@ -14104,7 +14104,7 @@ class ShellTests(unittest.TestCase):
     def test_a_read_only_participant_takes_no_hold_no_copy_and_owes_no_version(self):
         """SHARD-v2 §4, R56: only the shards a transaction writes are held; a share that writes nothing owes no copy."""
         shell = "read-only-participant"
-        readers = "a participant of a committed transaction whose share is empty only read: it owes no copy and its hold lifts with the decision, and only a commit releases it"
+        readers = "a participant of a committed transaction whose share is empty only read: it owes no copy and its hold lifts with the decision, and only a commit releases it; a reserved holder always writes its terminal (R87 X.19)"
         for law, original, replacement in (
             ("a cross-shard transaction names as participants only the shards owning a cell it writes, never one it only reads",
              "row_cells(&ready.transact, self.head()).into_iter()",
@@ -14113,7 +14113,8 @@ class ShellTests(unittest.TestCase):
              "self.cells.iter().map(|cell| placement.owner(*cell).shard).collect();",
              "self.cells.iter().chain(&self.reads).map(|cell| placement.owner(*cell).shard).collect();"),
             (readers, "if end == XactEnd::Commit {\n            open.writes", "if end != XactEnd::Void {\n            open.writes"),
-            (readers, "*shard != coordinator && open.writes", "open.writes"),
+            (readers, "*shard != coordinator && !open.timed.contains_key(shard)", "!open.timed.contains_key(shard)"),
+            (readers, "*shard != coordinator && !open.timed.contains_key(shard)", "*shard != coordinator"),
             (readers, "open.writes.get(shard).is_none_or(|share| share.payload.is_empty())", "open.writes.get(shard).is_none()"),
             (readers, "open.copied.extend(readers);", "drop(readers);"),
         ):
@@ -18754,6 +18755,31 @@ class ShellTests(unittest.TestCase):
         self.check_rejected_replacements(
             "shard-fence", "a refused batch answers its refusal and appends nothing of itself",
             "frame.hold_mask.clone(), frame.time));", ("frame.hold_mask.clone(), None));",))
+
+    def test_x19_reserved_holder_protocol_mutants(self):
+        """R87 X.19: a reserved holder acknowledges by its durable Held and ends at its reserved, timed terminal slot."""
+        shell = "reserved-holder-protocol"
+        ack = ("R87 X.19 X1-D a reserved holder acknowledges only by its durable Held, and a barred holder's late Held "
+               "acknowledges nothing")
+        for law, original, mutants in (
+            (ack, "        if open.timed.contains_key(&shard) {\n            return Ok(false);\n        }\n", ("",)),
+            (ack, "                    if !open.dead.contains(&shard) {\n                        open.acked.insert(shard);\n                    }",
+             ("                    open.acked.insert(shard);",)),
+            ("R87 X.19 a reserved holder's terminal waits for its durable Held",
+             "&& (!open.timed.contains_key(&shard) || open.held.contains(&shard)))", (")",)),
+            ("R87 X.19 X1-S a reserved holder settles unwritten only for a refused or voided transaction it never held",
+             "Some(XactEnd::Refuse | XactEnd::Void)) || !open.timed", ("Some(_)) || !open.timed",)),
+            ("R87 X.19 a reserved slot is written only under the seat epoch the take reserved it under",
+             "(slots.seat_epoch == holder_epoch).then_some(", ("Some(",)),
+            ("R87 X.19 V1-H a Held goes at its hold slot, sealed at its time, only once every lower version of its holder landed",
+             "            return Ok(HeldDue::Wait);\n", ("            let _ = HeldDue::Wait;\n",)),
+            ("R87 X.19 X4″ XT-TIME a terminal goes at its reserved slot, sealed at its time, only once decided and every lower version landed",
+             "                || state.outstanding.get(&shard).and_then(|outstanding| outstanding.first()) != Some(&at)\n",
+             ("",)),
+            ("R87 X.19 X1-S a reserved take makes every holder slot outstanding to its holder and timed on the version line",
+             "            outstanding.insert(slots.versions.terminal_at);\n", ("",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
 
     def test_x36_mark_below_pending_terminal_mutants(self):
         """R87 X.36 and X.36.1: a Mark keeps its Control position and certifies only below every unfilled terminal slot."""
