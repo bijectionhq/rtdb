@@ -77,6 +77,39 @@ pub const SLOT_WINDOW_MAX: Duration = Duration::from_secs(5);
 /// grant names every shard.
 const MISSES_BEFORE_ALL: usize = 2;
 
+const BINDING_REPLANS_MAX: usize = 6;
+
+pub(super) fn has_bindings(request: &GuardedWrite) -> bool {
+    request.adapter_submit().is_some_and(|(_, submit)| submit.binding_points().next().is_some())
+}
+
+pub(in crate::owner) fn binding_incomplete() -> Anomaly {
+    Anomaly::from_code(rtdb_writer::errors::INCOMPLETE, "The ordered predecessor is incomplete")
+}
+
+fn binding_error(error: Anomaly) -> Anomaly {
+    if error.category() == rtdb_value::error::AnomalyCategory::Unavailable
+        || [rtdb_writer::errors::INCOMPLETE, crate::errors::OWNER_UNREACHABLE, rtdb_writer::errors::SHARD_UNSUPPORTED]
+            .contains(&error.code)
+    {
+        binding_incomplete()
+    } else {
+        error
+    }
+}
+
+fn binding_read_cell(key: &ReadKey) -> Option<rtdb_value::cell::Cell> {
+    use rtdb_value::cell::Cell;
+
+    match key {
+        ReadKey::Point { table, iid } if *table == rtdb_typed::erase::binding::table().table_ref() => Some(Cell::At(iid.cell())),
+        ReadKey::BindingPremise { carrier, .. } => Some(*carrier),
+        ReadKey::Anchor { unit } => Some(unit.cell()),
+        _ => None,
+    }
+}
+
+
 /// The shard each key of `keys` is read on by `head`'s placement map (§6.3 step 3): a point at its row's place, a
 /// receipt at its anchor's, a range, a seek or a count of a placed table on every shard, since its `_id` keys lie at every
 /// place, and anything of a home table, and a batch time of this stream's own, on the shard that owns it. The time of
@@ -118,6 +151,7 @@ pub(in crate) fn split_keys(head: &HeadState, keys: BTreeSet<ReadKey>, own: Shar
             // K2, K3): each is read there, at the decision's predecessor.
             ReadKey::Anchor { unit } => vec![placement.owner(unit.cell()).shard],
             ReadKey::Marker { cell, .. } => vec![placement.owner(*cell).shard],
+            ReadKey::BindingPremise { carrier, .. } => vec![placement.owner(*carrier).shard],
             ReadKey::CutTime { .. } => every.iter().copied().collect(),
             ReadKey::BatchTime { .. } => vec![own],
             ReadKey::Point { .. } | ReadKey::PointKeyCheck { .. } | ReadKey::Range { .. } | ReadKey::Seek { .. } | ReadKey::Count { .. } | ReadKey::Coverage { .. } =>
@@ -144,7 +178,7 @@ pub(in crate) fn require_peers_for(head: &HeadState, keys: &BTreeSet<ReadKey>, o
         ReadKey::CutTime { .. } => true,
         ReadKey::BatchTime { .. } => false,
         // Another owner's unit scopes (SHARD-v2 §5.1): an attach read as absent would register nothing it must.
-        ReadKey::Anchor { .. } | ReadKey::Marker { .. } => true,
+        ReadKey::Anchor { .. } | ReadKey::Marker { .. } | ReadKey::BindingPremise { .. } => true,
     };
     let split = split_keys(head, keys.clone(), own, &BTreeSet::from([own]));
     let blind = split.iter().any(|(shard, owned)| *shard != own && owned.iter().any(&reaches_placed));
@@ -584,6 +618,7 @@ async fn resolve_keys_across(
     // The coordinator folded every raise below its grant (A13): a decision whose `v - 1` lies below the floor is refused.
     if let Some(peers) = peers { retired_below(head.meta.raised_floor(), peers.before)?; }
     let cut = head.cut();
+    let binding = ordered.as_ref().is_some_and(|ordered| has_bindings(&ordered.request));
     let mut reads: Option<ReadSet> = None;
     let mut foreign: BTreeMap<ShardId, (TransactState, Cut)> = BTreeMap::new();
     loop {
@@ -596,10 +631,32 @@ async fn resolve_keys_across(
             round.read_across(peers.before.0);
             for (shard, keys) in split {
                 if !foreign.contains_key(&shard) {
-                    let state = peers.state_at(shard, buffers).await?;
+                    let state = if binding {
+                        tokio::time::timeout(SLOT_WINDOW_MAX, async {
+                            peers.peers.refresh_binding_peer(shard).await?;
+                            peers.state_at(shard, buffers).await
+                        }).await.map_err(|_| binding_incomplete())?.map_err(|_| binding_incomplete())?
+                    } else {
+                        peers.state_at(shard, buffers).await?
+                    };
                     foreign.insert(shard, state);
                 }
                 if let Some((state, at)) = foreign.get(&shard) {
+                    if binding {
+                        let map = head.meta.shard_placement();
+                        let source = state.head().meta.shard_placement();
+                        let reader = peers.peers.peer(shard).ok_or_else(binding_incomplete)?;
+                        for cell in keys.iter().filter_map(binding_read_cell) {
+                            let expected = map.owner_at(cell, peers.before.0).map_err(|_| binding_incomplete())?;
+                            let actual = source.owner_at(cell, peers.before.0).map_err(|_| binding_incomplete())?;
+                            if expected.shard != shard || actual != expected
+                                || expected.epoch.is_some_and(|epoch| epoch != reader.epoch())
+                                || state.cut().basis.position() > peers.before.0
+                            {
+                                return Err(binding_incomplete());
+                            }
+                        }
+                    }
                     round.adopt(prefetch(state.head(), buffers, &keys, *at, admission).await?)?;
                 }
             }
@@ -816,6 +873,61 @@ impl ShardWriter {
         }
         shards.insert(self.shard);
         Some(shards)
+    }
+
+    /// Replans an unframed binding discovery as R56 attach work. A freeze releases the grant and
+    /// returns to the writer handle's park so the lane can fold copies and run freeze-clear work.
+    pub(super) async fn transact_binding(&mut self, ready: &Ready<'_>, claimed: &BTreeSet<ShardId>) -> Result<Receipt> {
+        let mut extra = BTreeSet::new();
+        let mut plans = BTreeSet::new();
+        let mut closures = BTreeSet::new();
+        for _ in 0..=BINDING_REPLANS_MAX {
+            let placement = self.head().meta.shard_placement().version();
+            let mut participants = self.cross_participants(ready, claimed).unwrap_or_default();
+            if !extra.is_empty() {
+                participants.extend(extra.iter().copied());
+                participants.insert(self.shard);
+            }
+            let result = if participants.is_empty() {
+                let mut local = ready.again();
+                if let Some(settlement) = ready.transact.owner_settlements().and_then(|owners| owners.get(&self.shard)) {
+                    crate::staging::judge_owner_settlement(self.head(), settlement, ready.transact.reader_scope_token())?;
+                    local.transact = std::borrow::Cow::Owned(ready.transact.as_ref().clone().settle_at_owner(self.shard)?);
+                }
+                self.transact_batch(&[local]).await.pop().expect("one binding reply")
+            } else {
+                if self.peers.is_none() { return Err(binding_incomplete()); }
+                self.transact_cross(ready, participants).await
+            };
+            match result {
+                Err(error) if error.code == rtdb_tx::errors::BINDING_PARTICIPANTS => {
+                    let Some(owners) = error.context.get("participants").and_then(|owners| owners.as_array()) else {
+                        return Err(binding_incomplete());
+                    };
+                    let Some(owners) = owners.iter().map(|owner| {
+                        owner.as_u64().and_then(|owner| u32::try_from(owner).ok()).map(ShardId)
+                    }).collect::<Option<BTreeSet<_>>>() else {
+                        return Err(binding_incomplete());
+                    };
+                    if !plans.insert((placement, owners.clone())) {
+                        return Err(binding_incomplete());
+                    }
+                    extra = owners;
+                }
+                Err(error) if error.code == rtdb_tx::errors::BINDING_CLOSURE => {
+                    let Some(digest) = error.context.get("unit-digest").and_then(|digest| digest.as_str()) else {
+                        return Err(binding_incomplete());
+                    };
+                    if !closures.insert(digest.to_owned()) {
+                        return Err(binding_incomplete());
+                    }
+                    extra.clear();
+                    self.catch_up().await.map_err(binding_error)?;
+                }
+                result => return result.map_err(binding_error),
+            }
+        }
+        Err(binding_incomplete())
     }
 
     /// Runs `ready`, which writes on the shards `participants` beside this one, as a cross-shard transaction (SHARD-v2
@@ -1129,13 +1241,22 @@ impl ShardWriter {
         // R55: the sequencer judged the granted instant against the submission's window. A plain write whose window ended
         // before the line's time has no instant possible: it is refused by kind without reading any peer, and its `Xact` is
         // a `Refuse`. A typed submission's refusal is a receipt its decision gives, so it is decided as any other.
-        let decided = if grant.fit == WindowFit::Late && work.late_by_kind() {
-            Ok(Decided::Answered(Err(Anomaly::from_code(rtdb_tx::errors::WINDOW_EXPIRED, "The transaction window has expired"))))
-        } else {
-            match work {
-                CrossWork::Write(ready) | CrossWork::Scoped { ready, .. } => self.decide_cross(ready, grant, &mut admission, floor, &*opened, participants, work.scoped_attempt()).await,
-                CrossWork::Router { kernel, .. } => self.decide_router_cross(kernel, grant, &mut admission, participants, work.scoped_attempt()).await,
+        let binding = work.write().is_some_and(|ready| has_bindings(&ready.transact));
+        let binding_until = tokio::time::Instant::now() + SLOT_WINDOW_MAX;
+        let decide = async {
+            if grant.fit == WindowFit::Late && work.late_by_kind() {
+                Ok(Decided::Answered(Err(Anomaly::from_code(rtdb_tx::errors::WINDOW_EXPIRED, "The transaction window has expired"))))
+            } else {
+                match work {
+                    CrossWork::Write(ready) | CrossWork::Scoped { ready, .. } => self.decide_cross(ready, grant, &mut admission, floor, &*opened, participants, work.scoped_attempt()).await,
+                    CrossWork::Router { kernel, .. } => self.decide_router_cross(kernel, grant, &mut admission, participants, work.scoped_attempt()).await,
+                }
             }
+        };
+        let decided = if binding {
+            tokio::time::timeout_at(binding_until, decide).await.unwrap_or_else(|_| Err(binding_incomplete()))
+        } else {
+            decide.await
         };
         // SHARD-v2 §5.1 K6: a scoped erase closes its units at every participant, in each one's share, at `v`.
         let decided = match (decided, work.scoped()) {
@@ -1148,10 +1269,16 @@ impl ShardWriter {
         // The decision staged nothing this shard keeps: its own share comes back from its `Xact`. The writes below `v` stay.
         self.pipeline.withdraw_from(v.0);
         // X1, X2, X8: the `Xact` waits for every participant's answer; one that never answers makes it a `Refuse`.
-        let answered = match tokio::time::timeout(SLOT_WINDOW_MAX, self.port.xact_ready(v)).await {
-            Ok(answered) => answered,
-            Err(_) => Err(stale("A participant did not answer the hold within slot_window_max")),
+        let answered = if binding {
+            tokio::time::timeout_at(binding_until, self.port.xact_ready(v)).await
+                .map_err(|_| binding_incomplete()).and_then(|answer| answer.map_err(|_| binding_incomplete()))
+        } else {
+            match tokio::time::timeout(SLOT_WINDOW_MAX, self.port.xact_ready(v)).await {
+                Ok(answered) => answered,
+                Err(_) => Err(stale("A participant did not answer the hold within slot_window_max")),
+            }
         };
+
         // SHARD-v2 §6: the upper bound of a timed write's window, judged once here on home's witnessed upper bound.
         let timed = match work.before() {
             Some(before) if before <= grant.commit_ts => Err(late()),
@@ -1173,7 +1300,14 @@ impl ShardWriter {
                     Ok(Decided::Writes { shares, receipt }) => {
                         let request = work.write().map(|ready| &*ready.transact);
                         match folds.closed_in_xact(&shares, request) {
-                            Ok(Some(unit)) => Ok(Decided::Answered(Err(super::fold_set::erased_since_decision(&unit)))),
+                            Ok(Some(unit)) => {
+                                let error = if request.is_some_and(|request| super::fold_set::is_binding_proposal(request, &unit)) {
+                                    rtdb_tx::errors::binding_closure(&unit)
+                                } else {
+                                    super::fold_set::erased_since_decision(&unit)
+                                };
+                                Ok(Decided::Answered(Err(error)))
+                            }
                             Ok(None) => Ok(Decided::Writes { shares, receipt }),
                             Err(error) => Err(error),
                         }
@@ -1207,6 +1341,7 @@ impl ShardWriter {
             },
             decided => (decided, GuardedElsewhere::default()),
         };
+        let decided = if binding && answered.is_err() { Ok(Decided::Answered(Err(binding_incomplete()))) } else { decided };
         let (outcome, shares, attempted) = match decided {
             Ok(Decided::Withdrawn) => (XactOutcome::Refuse, Vec::new(), Ok(Attempted::Withdrawn)),
             Ok(Decided::Writes { shares, receipt }) => match (answered, timed) {
@@ -1416,7 +1551,7 @@ impl ShardWriter {
                 let base = if ordered { Some(pipeline.read_head(request)?) } else { None };
                 let kernel = Request::Write(Box::new(request.clone()));
                 let write = rtdb_tx::decide::WriteContext::new(FEATURES, claims, None)
-                    .with_visibility(ready.visibility).with_typed_places(typed_places);
+                    .with_visibility(ready.visibility).with_typed_places(typed_places).with_binding_xact(self.shard, participants);
                 let write = match answers {
                     Some(answers) => write.with_answer_replays(answers),
                     None => write,
@@ -1474,7 +1609,15 @@ impl ShardWriter {
                 return Ok(Decided::Answered(Err(error)));
             }
         }
-        let settling: BTreeSet<ShardId> = settlements.keys().copied().collect();
+        let mut settling: BTreeSet<ShardId> = settlements.keys().copied().collect();
+        let placement = head.meta.shard_placement();
+        for effect in tx.effects() {
+            if let Effect::BindingPremise { point, decision, .. } = effect {
+                let before = grant.version.0.saturating_sub(1);
+                settling.insert(placement.owner_at(rtdb_value::cell::Cell::At(point.cell), before)?.shard);
+                settling.insert(placement.unit_anchor_owner_at(decision.unit().anchor(), before)?.shard);
+            }
+        }
         let shares = match self.owner_shares(&head, &tx, stage, participants, &settling)? {
             Ok(shares) => shares,
             Err(missed) => return Ok(missed),

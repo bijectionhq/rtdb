@@ -471,9 +471,12 @@ impl<'a> Candidate<'a> {
             let carrier = *cells_by_key.get(&verdict.carrier).ok_or_else(super::invalid_record)?;
             let point = verdict.point;
             let decision = verdict.decision;
-            let held_here = local.is_some_and(|local| placement.owner(carrier).shard == local)
-                && placement.unit_scopes().binding_at(&point, carrier.place()) == Some(decision.unit());
-            if !held_here && recorded.insert((carrier, point)) {
+            let premise = if local.is_some_and(|local| placement.owner(carrier).shard == local) {
+                placement.unit_scopes().binding_at(&point, carrier.place())
+            } else {
+                self.view.reads.binding_premise(point, carrier)?
+            };
+            if premise != Some(decision.unit()) && recorded.insert((carrier, point)) {
                 self.effects.push(Effect::BindingPremise { carrier, point, decision });
             }
         }

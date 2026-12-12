@@ -152,7 +152,7 @@ impl BindingEvidence {
 }
 
 /// One storage address in an owner's binding index.
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, serde::Serialize, serde::Deserialize)]
 pub struct BindingPoint {
     pub cell: u64,
     pub subject: Digest,

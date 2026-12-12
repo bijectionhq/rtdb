@@ -357,7 +357,9 @@ rule ErasedUnitsStayClosed {
     -- The guarantee is per incarnation: an erased incarnation stays closed and a later write of the same subject uses a fresh, unrelated unit.
     -- A deployment retiring closed digests mints each unit once and admits use of an existing unit only through its live incarnation.
     -- For ordered binding, a placed carrier owner can reuse an authenticated binding premise and a matching carrier marker in its own fold at the predecessor.
-    -- If that evidence is absent, the binding cell's owner supplies the ordered state at the predecessor.
+    -- If that evidence is absent, the binding cell's owner supplies its authenticated, tenure-bound prefix at the predecessor of an attach Xact.
+    -- The selected arm's binding owners, carrier owners and decoded anchor owners are fixed by the grant before it observes remote bindings.
+    -- The same rule judges each binding of a composite carrier, and all its effects commit at one version.
     -- If the numeric binding cell equals the Home unit prefix, the first attachment needs Home's anchor at that cut even when the binding row has another owner.
     -- The premise is keyed by the exact cell and a digest of the complete binding key.
     -- The carrier share records the point, unit and create or existing verdict alongside the attachment.
@@ -372,6 +374,9 @@ rule ErasedUnitsStayClosed {
     -- A different live unit yields an unapplied binding conflict naming the incumbent, which lets the writer reseal.
     -- An undecided erase at the binding owner parks either intent internally before disclosing a binding outcome and releases the ordered attempt.
     -- The writer rejudges at a new predecessor after settlement and returns ordinary incompleteness if the park exhausts X8 plus one failover.
+    -- An owner outage has the same incomplete Busy answer as a park timeout, without an owner identifier or erase state.
+    -- A missing role replans once for the same placement and role set, a closure once per proposed unit, and at most six such replans per attempt.
+    -- A later append or Publish rejudges the same exact proposal under an advanced closure and never substitutes another unit.
     -- A settled erase refuses the closed proposal, and a fresh proposal can bind at the vacant point.
     -- A required match on a vacant point refuses closed, including after retirement of the erase record.
     -- Closed proposals are checked against the single-owner marker or the placed anchor tombstone, independently of the active binding.

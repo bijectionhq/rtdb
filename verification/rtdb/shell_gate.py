@@ -6432,8 +6432,8 @@ class ShellTests(unittest.TestCase):
             ("a bound put neither creates twice in its overlay nor attaches a unit the same arm closes",
              "if closing.contains(&bytes) { return Err(Refusal::BindingClosed { mutation }); }", ""),
             ("the binding cell's owner is checked at the ordered predecessor before resolving a point",
-             "let owner = placement.owner_at(Cell::At(cell), position.saturating_sub(1))?.shard",
-             "let owner = placement.owner_at(Cell::At(cell).place().anchor_cell(), position)?.shard"),
+             "let owner = placement.owner_at(Cell::At(cell), before)?.shard",
+             "let owner = placement.owner_at(Cell::At(cell).place().anchor_cell(), before)?.shard"),
         ):
             self.check_rejected_replacements("erased-units", law, original, (mutant,))
 
@@ -6483,10 +6483,10 @@ class ShellTests(unittest.TestCase):
         shell = "erased-units"
         for law, original, mutant in (
             ("steady binding reads the carrier's fold before the binding-owner path",
-             "placement.unit_scopes().binding_at(&point, carrier_cell.place())",
+             "placement.unit_scopes().binding_at(&point, carrier.place())",
              "read_binding_owner(&point)"),
             ("steady binding reads the carrier's fold before the binding-owner path",
-             "&& unit == proposed", "&& true"),
+             "Ok(premise == Some(proposed))", "Ok(premise.is_some())"),
             ("the carrier share folds the verdict at its named binding point",
              ".fold_binding_premise(*point, decision.unit(), carrier.place())?",
              ".fold_binding_premise(other_point, decision.unit(), carrier.place())?"),
@@ -6498,12 +6498,34 @@ class ShellTests(unittest.TestCase):
     def test_binding_decodes_its_anchor_before_judging_at_the_carrier_owner(self):
         for law, original, mutant in (
             ("a carrier-local binding consults an anchor only when its decoded owner is local",
-             "let evidence = if placement.owner_at(unit.anchor().cell(), position.saturating_sub(1))?.shard == local",
-             "let evidence = if placement.owner_at(Cell::At(cell), position.saturating_sub(1))?.shard == local"),
+             "let evidence = if placement.unit_anchor_owner_at(proposed.anchor(), before)?.shard == coordinator",
+             "let evidence = if placement.owner_at(Cell::At(cell), before)?.shard == coordinator"),
             ("a binding at the numeric Home prefix needs Home anchor evidence for first attachment",
-             "cell == HOME_UNIT_PREFIX && owner != ShardId::HOME", "cell == HOME_UNIT_PREFIX && owner == ShardId::HOME"),
+             "let anchor = placement.unit_anchor_owner_at(proposed.anchor(), before)?.shard;", "let anchor = owner;"),
         ):
             self.check_rejected_replacements("erased-units", law, original, (mutant,))
+
+    def test_cross_owner_binding(self):
+        for law, original, mutant in (
+            ("UB1 the predecessor evidence agrees with the granted cut and tenure",
+             "|| expected.epoch.is_some_and(|epoch| epoch != reader.epoch())", ""),
+            ("UB1 the predecessor evidence agrees with the granted cut and tenure",
+             "|| state.cut().basis.position() > peers.before.0", ""),
+            ("UB7 the ordered role and closure replans share a six-replan cap",
+             "for _ in 0..=BINDING_REPLANS_MAX", "loop"),
+            ("UB7 the ordered role and closure replans share a six-replan cap",
+             "if !closures.insert(digest.to_owned())", "if false"),
+            ("UB8 the role miss replans the selected arm only",
+             "submit.selected_ops(branch).ok_or_else(invalid_record)?, visibility)?",
+             "submit.ops.as_slice(), visibility)?"),
+            ("UB3 a W share is kept for the point owner and the decoded anchor owner",
+             "settling.insert(placement.owner_at(rtdb_value::cell::Cell::At(point.cell), before)?.shard);", ""),
+            ("UB3 a W share is kept for the point owner and the decoded anchor owner",
+             "settling.insert(placement.unit_anchor_owner_at(decision.unit().anchor(), before)?.shard);", ""),
+            ("UB6 and UB11 failed participants refuse with the same incomplete Busy",
+             "if binding && answered.is_err() { Ok(Decided::Answered(Err(binding_incomplete()))) }", "if false { decided }"),
+        ):
+            self.check_rejected_replacements("binding-cross-owner", law, original, (mutant,))
 
     def test_blind_binding_freeze_stays_internal(self):
         shell = "erased-units"

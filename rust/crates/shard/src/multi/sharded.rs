@@ -1761,11 +1761,15 @@ impl ShardedCore for WriterCore {
         let home_gate = Arc::new(UnpublishedGate::new(Arc::clone(&home) as Arc<dyn ShardPort>, self.options().limits.unpublished_bytes));
         home_writer.submit_through(Arc::clone(&home_gate) as Arc<dyn ShardPort>);
         let flush = CatalogFlush::new(self.options().database, Arc::clone(&home), publications, Arc::clone(&self.options().memory), chain);
+        let routes = Arc::new(Routes::new(Arc::clone(&home)));
+        if config.node.is_some() {
+            routes.read_seated(Arc::clone(&databases), log.clone(), Arc::clone(&self.options().memory), self.buffers());
+        }
         let mut sharded = Sharded {
             database: self.options().database, home: Arc::clone(&home), log, factory, gates: Mutex::new(BTreeMap::from([(ShardId::HOME, home_gate)])), flush,
             writers: BTreeMap::from([(ShardId::HOME, home_writer)]), staging: None, first_split_scan: None, first_split_catalog: None,
             queues: BTreeMap::new(), lanes: BTreeMap::new(),
-            routes: Arc::new(Routes::new(Arc::clone(&home))), due: home.roots_due(),
+            routes, due: home.roots_due(),
             roots: BTreeMap::new(), born: BTreeMap::new(), policy: None,
             memory: Arc::clone(&self.options().memory), arming: self.arming_clock(), limits: self.options().limits,
             reclaim: Arc::clone(&self.options().reclaim),

@@ -49,6 +49,9 @@ entity ShardedWriter {
 -- An ordered read round opens and collects the selected arm's observations at the same predecessor.
 -- An unselected observation never contributes a witness or an indexed registry selection.
 -- R56 keeps an ordinary observation owner that only reads outside the Xact participants.
+-- An ordered binding with a carrier-local premise reads it with the matching marker before consulting the binding owner.
+-- On a miss the binding owner and the decoded anchor owner are participants of the attach Xact, including Home for the reserved unit prefix.
+-- Its copy and the carrier share fold any binding row, registration, marker and premise at the same version.
 entity OrderedAlternativeEvidence {
     selection_guard_ordinals: Set<Integer>
     selected_observation_ordinals: Set<Integer>

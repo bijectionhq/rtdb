@@ -21,7 +21,8 @@ use {
 use rtdb_history::fork_filter::ForkFilter;
 use rtdb_index::section::SectionKey;
 use rtdb_index::total::clearance::{ClearanceSection, GroupSupport};
-use rtdb_typed::submit::reaction::DeclaredReactionKeys;
+use rtdb_typed::{erase::binding::{BindingPoint, BoundUnit}, submit::reaction::DeclaredReactionKeys};
+use rtdb_value::cell::Cell;
 use tokio_util::sync::CancellationToken;
 
 /// One read a resolve may make, fetched before it runs.
@@ -58,6 +59,8 @@ pub enum ReadKey {
     /// Whether the owner of `cell` holds the marker of `unit` at `cell`'s place (SHARD-v2 §5.1 K3): `unit` is registered
     /// there by a write of that owner. It reads no file.
     Marker { unit: [u8; 32], cell: rtdb_value::cell::Cell },
+    /// A positive ordered binding premise authenticated by the carrier's own marker.
+    BindingPremise { point: BindingPoint, carrier: Cell },
 }
 
 impl ReadKey {
@@ -67,7 +70,7 @@ impl ReadKey {
             Self::Point { table, .. } | Self::PointKeyCheck { table, .. } | Self::Range { table, .. } | Self::Seek { table, .. } | Self::Count { table, .. } | Self::Coverage { table, .. } => Some(table.clone()),
             Self::Receipt { .. } => Some(receipts_table()),
             Self::BatchTime { .. } | Self::CutTime { .. } => Some(batches_table()),
-            Self::Anchor { .. } | Self::Marker { .. } => None,
+            Self::Anchor { .. } | Self::Marker { .. } | Self::BindingPremise { .. } => None,
         }
     }
 }
@@ -180,6 +183,7 @@ pub struct ReadSet {
     anchors: BTreeMap<rtdb_value::unit_digest::UnitAnchorKey, Option<crate::history::UnitAnchor>>,
     /// Whether each owner read holds the marker of a unit at a cell's place (SHARD-v2 §5.1 K3).
     markers: BTreeMap<([u8; 32], rtdb_value::cell::Cell), bool>,
+    binding_premises: BTreeMap<(BindingPoint, Cell), Option<BoundUnit>>,
     settled_deadlines: BTreeMap<uuid::Uuid, Option<Armed>>,
     reaction_keys: Option<DeclaredReactionKeys>,
     /// Set when the set reads across shards for a decision at `below + 1` (SHARD-v1 §6.3 step 3): every other shard it
@@ -192,7 +196,7 @@ impl ReadSet {
     fn new(cut: Cut) -> Self {
         Self { cut, points: BTreeMap::new(), key_checks: BTreeMap::new(), ranges: BTreeMap::new(), seeks: BTreeMap::new(), counts: BTreeMap::new(), receipts: BTreeMap::new(),
             batch_times: BTreeMap::new(), cut_times: BTreeMap::new(), coverages: BTreeMap::new(), anchors: BTreeMap::new(),
-            markers: BTreeMap::new(), settled_deadlines: BTreeMap::new(), reaction_keys: None, across: None, bytes: 0,
+            markers: BTreeMap::new(), binding_premises: BTreeMap::new(), settled_deadlines: BTreeMap::new(), reaction_keys: None, across: None, bytes: 0,
             clearance: BTreeMap::new(), clearance_seeds: BTreeMap::new() }
     }
 
@@ -299,6 +303,7 @@ impl ReadSet {
             ReadKey::Coverage { table, identity, generation } => self.coverages.contains_key(&(table.clone(), *identity, *generation)),
             ReadKey::Anchor { unit } => self.anchors.contains_key(unit),
             ReadKey::Marker { unit, cell } => self.markers.contains_key(&(*unit, *cell)),
+            ReadKey::BindingPremise { point, carrier } => self.binding_premises.contains_key(&(*point, *carrier)),
         }
     }
 
@@ -310,6 +315,10 @@ impl ReadSet {
     /// Whether the owner of `cell` holds the marker of `unit` at `cell`'s place (SHARD-v2 §5.1 K3).
     pub fn marked(&self, unit: &[u8; 32], cell: rtdb_value::cell::Cell) -> Result<bool> {
         self.markers.get(&(*unit, cell)).copied().ok_or_else(miss)
+    }
+
+    pub fn binding_premise(&self, point: BindingPoint, carrier: Cell) -> Result<Option<BoundUnit>> {
+        self.binding_premises.get(&(point, carrier)).copied().ok_or_else(miss)
     }
 
     /// Adds a later round's reads, fetched at the same cut.
@@ -330,6 +339,7 @@ impl ReadSet {
         self.coverages.extend(other.coverages);
         self.anchors.extend(other.anchors);
         self.markers.extend(other.markers);
+        self.binding_premises.extend(other.binding_premises);
         self.across = self.across.or(other.across);
         self.bytes = self.bytes.saturating_add(other.bytes);
         Ok(())
@@ -412,6 +422,7 @@ impl ReadSet {
         for (key, marked) in other.markers {
             *self.markers.entry(key).or_insert(false) |= marked;
         }
+        self.binding_premises.extend(other.binding_premises);
         self.bytes = self.bytes.saturating_add(other.bytes);
         Ok(())
     }
@@ -621,6 +632,9 @@ impl ReadSet {
         for (unit, cell) in self.markers.keys() {
             touched.insert(ReadKey::Marker { unit: *unit, cell: *cell });
         }
+        for (point, carrier) in self.binding_premises.keys() {
+            touched.insert(ReadKey::BindingPremise { point: *point, carrier: *carrier });
+        }
         for pos in self.batch_times.keys().filter(|pos| **pos > snapshot) {
             touched.insert(ReadKey::BatchTime { pos: *pos });
         }
@@ -644,7 +658,7 @@ impl ReadSet {
             ReadKey::Point { table, .. } | ReadKey::Range { table, .. } | ReadKey::Seek { table, .. } => Some(table.clone()),
             ReadKey::Receipt { .. } => Some(receipts_table()),
             ReadKey::Count { .. } | ReadKey::Coverage { .. } | ReadKey::BatchTime { .. } | ReadKey::CutTime { .. }
-            | ReadKey::PointKeyCheck { .. } | ReadKey::Anchor { .. } | ReadKey::Marker { .. } => None,
+            | ReadKey::PointKeyCheck { .. } | ReadKey::Anchor { .. } | ReadKey::Marker { .. } | ReadKey::BindingPremise { .. } => None,
         }).collect();
         let mut events = BTreeMap::<TableRef, Option<Vec<StoredEvent>>>::new();
         for table in named {
@@ -721,7 +735,7 @@ impl ReadSet {
                     residual.insert(key);
                 }
                 // The owner's fold state at the new head: read again (SHARD-v2 §5.1).
-                ReadKey::PointKeyCheck { .. } | ReadKey::Anchor { .. } | ReadKey::Marker { .. } => {
+                ReadKey::PointKeyCheck { .. } | ReadKey::Anchor { .. } | ReadKey::Marker { .. } | ReadKey::BindingPremise { .. } => {
                     residual.insert(key);
                 }
             }
@@ -753,6 +767,7 @@ impl ReadSet {
         self.coverages.extend(fresh.coverages);
         self.anchors.extend(fresh.anchors);
         self.markers.extend(fresh.markers);
+        self.binding_premises.extend(fresh.binding_premises);
         self.across = self.across.or(fresh.across);
         self.bytes = self.bytes.saturating_add(fresh.bytes);
         Ok(self)
@@ -945,6 +960,11 @@ pub async fn prefetch(
                 charge.hold(std::mem::size_of::<(([u8; 32], rtdb_value::cell::Cell), bool)>() * 2)?;
                 let marked = head.shard_placement().unit_scopes().is_marked(unit, crate::history::registered_place(*cell));
                 set.markers.insert((*unit, *cell), marked);
+            }
+            ReadKey::BindingPremise { point, carrier } => {
+                charge.hold(std::mem::size_of::<((BindingPoint, Cell), Option<BoundUnit>)>() * 2)?;
+                let premise = head.shard_placement().unit_scopes().binding_at(point, carrier.place());
+                set.binding_premises.insert((*point, *carrier), premise);
             }
         }
     }

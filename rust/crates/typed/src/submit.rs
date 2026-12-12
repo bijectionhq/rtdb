@@ -1096,7 +1096,7 @@ pub enum Refusal {
     BindingConflict { mutation: usize, current: crate::erase::binding::BoundUnit },
     /// The selected arm requires a binding read at the same predecessor.
     #[serde(skip)]
-    BindingUnread { binding: crate::erase::binding::BindingRef, carrier: Key },
+    BindingUnread { binding: crate::erase::binding::BindingRef, carrier: Key, branch: Branch },
     /// Ordering control: retry the selected binding at a new predecessor after the outstanding decision settles.
     #[serde(skip)]
     BindingParked,

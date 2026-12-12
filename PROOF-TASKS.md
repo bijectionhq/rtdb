@@ -4113,3 +4113,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: R87 C.1 OP2–OP6 and C.11 D1; `owner-page-handoff`, `owner-page-time-three-valued`.
 - mutation-controls: certify at the handoff under the giver, regress a cursor, or use Mark time without sealed coverage of the owner's last grant.
 - shell classifications: MOVED — the authenticated terminal archive bound is shared by the forward certificate read and the newest owner witness read. LOST — none.
+
+## Binding Part B ordered attach
+
+- status: todo
+- files: `rust/crates/shard/src/owner/writer/{cross.rs,../writer.rs}`, `rust/crates/shard/src/multi/writer/fold_set.rs`, `rust/crates/tx/src/transact/{adapter_resolve,candidate}.rs`, `rust/crates/fold-persisted/src/persisted/read_set.rs`.
+- obligation: A selected binding either uses the carrier's positive premise and marker or takes the X2 predecessor from the granted binding and anchor owners, holding all effects until the Xact decides.
+  Match live, vacant, conflict, and closed against the same minter proposal across X6 resend and Publish, with an internal bounded park during a freeze and one public Busy on outage.
+- maps-to: NOTE-rev3 B.1–B.9, UB1′–UB12, RM2, PO-1, `binding-cross-owner`, `erased-units`, and `spec/erasure.allium`.
+- mutation-controls: read a newer or wrong-tenure prefix, trust absence as a carrier premise, omit Home for the reserved anchor prefix, let an unselected binding demand a role, bypass the closure replan cap, and return a participant-specific outage.

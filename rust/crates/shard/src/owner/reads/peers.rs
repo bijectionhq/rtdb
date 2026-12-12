@@ -19,9 +19,13 @@ const HEAD_RACES: usize = 16;
 
 /// What a coordinator reads the other shards of its database through (SHARD-v1 §6.3 step 3): each running shard
 /// writer's read side. The shard runtime registers every writer it runs.
+#[async_trait::async_trait]
 pub trait PeerReads: Send + Sync {
     /// The read side of `shard`'s running writer, `None` while no writer of it runs here.
     fn peer(&self, shard: ShardId) -> Option<ShardReader>;
+
+    /// Opens an ordered binding read on a seated owner without a local writer.
+    async fn refresh_binding_peer(&self, _shard: ShardId) -> Result<()> { Ok(()) }
 }
 
 /// The peer reads of one decision at version `before + 1`: every shard other than `own` read exactly at `before`.

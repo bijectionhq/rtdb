@@ -5,7 +5,7 @@
         "rust/crates/tx/src/transact/adapter_resolve.rs"
       ],
       "require": {
-        "steady binding reads the carrier's fold before the binding-owner path": "(?s)placement\\.owner_at\\(carrier_cell, position\\.saturating_sub\\(1\\)\\)\\?\\.shard == local\\s*&& let Some\\(unit\\) = placement\\.unit_scopes\\(\\)\\.binding_at\\(&point, carrier_cell\\.place\\(\\)\\)\\s*&& unit == proposed.*?return Ok\\(\\(\\)\\);.*?let owner = placement\\.owner_at\\(Cell::At\\(cell\\), position\\.saturating_sub\\(1\\)\\)"
+        "steady binding reads the carrier's fold before the binding-owner path": "(?s)let premise = if placement\\.owner_at\\(carrier, before\\)\\?\\.shard == coordinator \\{\\s*placement\\.unit_scopes\\(\\)\\.binding_at\\(&point, carrier\\.place\\(\\)\\)\\s*\\} else \\{\\s*self\\.view\\.reads\\.binding_premise\\(point, carrier\\)\\?\\s*\\};\\s*Ok\\(premise == Some\\(proposed\\)\\).*?self\\.steady_binding\\(point, carrier_cell, proposed, before, coordinator\\)\\?.*?return Ok\\(\\(\\)\\);.*?let owner = placement\\.owner_at\\(Cell::At\\(cell\\), before\\)"
       }
     },
     {
@@ -39,7 +39,7 @@
       "require": {
         "anchor closure gives vacancy and an undecided freeze parks": "(?s)BindingUnitStatus::Closed => Ok\\(BindingState::Vacant\\),\\s*BindingUnitStatus::Freezing => Ok\\(BindingState::Freezing\\),.*?if anchor\\.closed\\.is_some\\(\\) \\{ return Ok\\(BindingUnitStatus::Closed\\); \\}\\s*if anchor\\.erasing\\.is_some\\(\\) \\{ return Ok\\(BindingUnitStatus::Freezing\\); \\}",
         "a selected binding park does not produce an ordered refusal": "Err\\(Refusal::BindingParked\\) => return Err\\(crate::errors::binding_replan\\(\\)\\),",
-        "a frozen incumbent parks before a different proposal can disclose it": "(?s)BindingState::Live\\(unit\\) => BindingEvidence::Live \\{ point, unit \\},\\s*BindingState::Freezing => BindingEvidence::Freezing,.*?let evidence = if matches!\\(state, BindingState::Vacant \\| BindingState::Live\\(_\\)\\).*?BindingUnitStatus::Freezing => BindingEvidence::Freezing,",
+        "a frozen incumbent parks before a different proposal can disclose it": "(?s)BindingState::Live\\(unit\\) => BindingEvidence::Live \\{ point, unit \\},\\s*BindingState::Freezing => BindingEvidence::Freezing,.*?let evidence = if matches!\\(state, BindingState::Vacant \\| BindingState::Live\\(_\\)\\) && state != BindingState::Live\\(proposed\\).*?BindingUnitStatus::Freezing => BindingEvidence::Freezing,",
         "a closed proposal cannot create a new live binding": "(?s)match binding_unit_state\\(self\\.view, proposed\\)\\? \\{.*?BindingUnitStatus::Closed => BindingEvidence::Closed,.*?if anchor\\.closed\\.is_some\\(\\) \\{ return Ok\\(BindingUnitStatus::Closed\\); \\}.*?else if erased_unit\\(view, &unit\\.bytes\\(\\)\\)\\? \\{\\s*return Ok\\(BindingUnitStatus::Closed\\);"
       }
     },
@@ -87,7 +87,7 @@
         "binding write authority is checked before observing the point": "if !overlay\\.view\\.visibility\\.admits_write_label\\(&binding\\.place\\) \\{\\s*return Err\\(Refusal::ProtectedRowUnreadable\\);\\s*\\}\\s*let evidence = overlay\\.view\\.view\\.unit_binding\\(binding, &carrier_key\\)\\?;",
         "a selected carrier attaches its resolved unit and may create its live binding in the same arm": "(?s)if let Mutation::PutBound \\{ bindings, \\.\\. \\} = op && !defer_bindings \\{.*?bind_carrier\\(&overlay, table, bindings, &mut issued_bindings, &closing, &mut row, &mut emitted, &mut binding_verdicts, mutation, identity\\.position\\)\\?;\\s*\\}\\s*emitted\\.push\\(Write::Put \\{ table: table\\.clone\\(\\), row \\}\\);",
         "a bound put neither creates twice in its overlay nor attaches a unit the same arm closes": "(?s)evidence\\.decide\\(binding\\.intent, issued\\.get\\(&key\\)\\.copied\\(\\)\\).*?issued\\.insert\\(key, unit\\);\\s*emitted\\.push\\(Write::Put \\{ table: table\\.clone\\(\\), row: binding\\.live_row\\(unit, position\\) \\}\\);.*?if closing\\.contains\\(&bytes\\) \\{ return Err\\(Refusal::BindingClosed \\{ mutation \\}\\); \\}\\s*carrier\\.units\\.insert\\(bytes\\);",
-        "the binding cell's owner is checked at the ordered predecessor before resolving a point": "(?s)let owner = placement\\.owner_at\\(Cell::At\\(cell\\), position\\.saturating_sub\\(1\\)\\)\\?\\.shard;\\s*if owner != deciding_owner\\.unwrap_or\\(ShardId::HOME\\) \\|\\| deciding_owner\\.is_none\\(\\) && placement\\.has_placed_owners\\(\\) \\{\\s*return Err\\(unsupported\\(\\)\\);\\s*\\}.*?let rows = entity_rows\\(self\\.view, def, &key\\)\\?;"
+        "the binding cell's owner is checked at the ordered predecessor before resolving a point": "(?s)let owner = placement\\.owner_at\\(Cell::At\\(cell\\), before\\)\\?\\.shard;.*?\\[owner, anchor, carrier_owner\\]\\.into_iter\\(\\)\\.any\\(\\|shard\\| \\{\\s*shard != coordinator && xact\\.is_none_or\\(\\|xact\\| !xact\\.participants\\.contains\\(&shard\\)\\).*?let rows = entity_rows\\(self\\.view, def, &key\\)\\?;"
       }
     },
     {
@@ -106,7 +106,7 @@
       ],
       "require": {
         "canonical requests carry the sealed proposal bytes": "proposed_unit:\\ Some\\(binding\\.intent\\.unit\\(\\)\\.bytes\\(\\)\\),",
-        "replay binds the carrier to exactly the selected sealed proposals and its other units": "(?s)let expected: BTreeSet<_> = row\\.units\\.iter\\(\\)\\.cloned\\(\\)\\s*\\.chain\\(bindings\\.iter\\(\\)\\.map\\(\\|binding\\| binding\\.intent\\.unit\\(\\)\\.bytes\\(\\)\\)\\)\\.collect\\(\\);\\s*effect_has_units && !bindings\\.is_empty\\(\\) && applied\\.units == expected"
+        "replay binds the carrier to exactly the selected sealed proposals and its other units": "(?s)let expected: BTreeSet<_> = row\\.units\\.iter\\(\\)\\.cloned\\(\\)\\s*\\.chain\\(bindings\\.iter\\(\\)\\.map\\(\\|binding\\| binding\\.intent\\.unit\\(\\)\\.bytes\\(\\)\\)\\)\\.collect\\(\\);.*?effect_has_units && !bindings\\.is_empty\\(\\) && applied\\.units == expected"
       }
     },
     {
@@ -414,8 +414,8 @@
         "rust/crates/tx/src/transact/adapter_resolve.rs"
       ],
       "require": {
-        "a carrier-local binding consults an anchor only when its decoded owner is local": "let evidence = if placement\\.owner_at\\(unit\\.anchor\\(\\)\\.cell\\(\\), position\\.saturating_sub\\(1\\)\\)\\?\\.shard == local \\{\\s*match binding_unit_state\\(self\\.view, unit\\)\\?",
-        "a binding at the numeric Home prefix needs Home anchor evidence for first attachment": "if placement\\.registers_units\\(\\) && cell == HOME_UNIT_PREFIX && owner != ShardId::HOME \\{\\s*return Err\\(unsupported\\(\\)\\);"
+        "a carrier-local binding consults an anchor only when its decoded owner is local": "let evidence = if placement\\.unit_anchor_owner_at\\(proposed\\.anchor\\(\\), before\\)\\?\\.shard == coordinator \\{",
+        "a binding at the numeric Home prefix needs Home anchor evidence for first attachment": "(?s)let owner = placement\\.owner_at\\(Cell::At\\(cell\\), before\\)\\?\\.shard;\\s*let anchor = placement\\.unit_anchor_owner_at\\(proposed\\.anchor\\(\\), before\\)\\?\\.shard;.*?\\[owner, anchor, carrier_owner\\]"
       }
     }
   ]

@@ -1,0 +1,23 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/owner/writer/cross.rs"
+      ],
+      "require": {
+        "UB1 the predecessor evidence agrees with the granted cut and tenure": "(?s)let expected = map\\.owner_at\\(cell, peers\\.before\\.0\\).*?let actual = source\\.owner_at\\(cell, peers\\.before\\.0\\).*?expected\\.shard != shard \\|\\| actual != expected\\s*\\|\\| expected\\.epoch\\.is_some_and\\(\\|epoch\\| epoch != reader\\.epoch\\(\\)\\)\\s*\\|\\| state\\.cut\\(\\)\\.basis\\.position\\(\\) > peers\\.before\\.0",
+        "UB7 the ordered role and closure replans share a six-replan cap": "(?s)const BINDING_REPLANS_MAX: usize = 6;.*?for _ in 0\\.\\.=BINDING_REPLANS_MAX \\{.*?if !plans\\.insert\\(\\(placement, owners\\.clone\\(\\)\\)\\) \\{.*?if !closures\\.insert\\(digest\\.to_owned\\(\\)\\) \\{",
+        "UB3 a W share is kept for the point owner and the decoded anchor owner": "(?s)Effect::BindingPremise \\{ point, decision, \\.\\. \\} = effect \\{.*?settling\\.insert\\(placement\\.owner_at\\(rtdb_value::cell::Cell::At\\(point\\.cell\\), before\\)\\?\\.shard\\);\\s*settling\\.insert\\(placement\\.unit_anchor_owner_at\\(decision\\.unit\\(\\)\\.anchor\\(\\), before\\)\\?\\.shard\\);.*?self\\.owner_shares\\(&head, &tx, stage, participants, &settling\\)",
+        "UB6 and UB11 failed participants refuse with the same incomplete Busy": "(?s)timeout_at\\(binding_until, self\\.port\\.xact_ready\\(v\\)\\).*?if binding && answered\\.is_err\\(\\) \\{ Ok\\(Decided::Answered\\(Err\\(binding_incomplete\\(\\)\\)\\)\\) \\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/adapter_resolve.rs"
+      ],
+      "require": {
+        "UB8 the role miss replans the selected arm only": "(?s)Err\\(Refusal::BindingUnread \\{ binding, carrier, branch \\}\\) =>\\s*predecessor\\.read_unit_binding\\(.*?submit\\.selected_ops\\(branch\\)\\.ok_or_else\\(invalid_record\\)\\?, visibility\\)\\?"
+      }
+    }
+  ]
+}

@@ -86,6 +86,18 @@ pub(crate) fn written_units(tx: &ResolvedTransact) -> impl Iterator<Item = [u8; 
     })
 }
 
+pub(super) fn is_binding_proposal(request: &GuardedWrite, digest: &[u8; 32]) -> bool {
+    request.adapter_submit().is_some_and(|(_, submit)| {
+        submit.binding_points().any(|binding| binding.intent.unit().anchor().digest().0 == *digest)
+    })
+}
+
+fn entry_closes_binding(frame: &ShardFrame, digest: &[u8; 32]) -> Result<bool> {
+    let Some(TransactionRecord::Tx(tx)) = TransactionRecord::from_entry(&frame.sections)? else { return Ok(false); };
+    let request = tx.canonical_request().map(|request| request.decode()).transpose()?;
+    Ok(request.is_some_and(|request| is_binding_proposal(&request, digest)))
+}
+
 /// K9's refusal of a request that writes `unit`, closed between its decision and its append.
 pub(super) fn erased_since_decision(unit: &[u8; 32]) -> Anomaly {
     let digest: String = unit.iter().map(|byte| format!("{byte:02x}")).collect();
@@ -131,11 +143,11 @@ impl ShardWriter {
         let mut refused = None;
         for frame in &frames {
             if let Some(unit) = folds.closed_in_entry(&frame.sections)? {
-                refused = Some((frame.version, unit));
+                refused = Some((frame.version, unit, entry_closes_binding(frame, &unit)?));
                 break;
             }
         }
-        let Some((at, unit)) = refused else { return Ok((frames, released, false)) };
+        let Some((at, unit, binding)) = refused else { return Ok((frames, released, false)) };
         self.pipeline.withdraw_from(at.0);
         let (kept, withdrawn): (Vec<ShardFrame>, Vec<ShardFrame>) = frames.into_iter().partition(|frame| frame.version < at);
         released.extend(withdrawn.iter().map(|frame| frame.version));
@@ -145,7 +157,7 @@ impl ShardWriter {
                 continue;
             }
             let answer = if *version == at {
-                erased_since_decision(&unit)
+                if binding { rtdb_tx::errors::binding_closure(&unit) } else { erased_since_decision(&unit) }
             } else {
                 self.cascaded.insert(index);
                 decided_over_refused()

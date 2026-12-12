@@ -427,6 +427,13 @@ impl<'a> Reads<'a> {
         self.held(ReadKey::Marker { unit: *unit, cell })?;
         self.set.marked(unit, cell)
     }
+
+    pub(crate) fn binding_premise(
+        &self, point: rtdb_typed::erase::binding::BindingPoint, carrier: rtdb_value::cell::Cell,
+    ) -> Result<Option<rtdb_typed::erase::binding::BoundUnit>> {
+        self.held(ReadKey::BindingPremise { point, carrier })?;
+        self.set.binding_premise(point, carrier)
+    }
 }
 
 /// One effect of a resolved transaction on its rows, as the record carries it. Replaying the list onto a

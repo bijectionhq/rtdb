@@ -50,8 +50,16 @@ pub struct WriteContext<'a> {
     /// The shard deciding a single shard's write, which writes no row another shard holds (SHARD-v2 R59: an escrowed bound's parent or
     /// another owner's block); `None` for a database with one writer and for a cross-shard transaction, whose shares split by owner.
     pub single_shard: Option<rtdb_format::log_record::shard::ShardId>,
+    binding_xact: Option<BindingXact<'a>>,
     answer_replays: Option<&'a crate::transact::answer_replay::AnswerReplays>,
     committed_fence_head: Option<&'a rtdb_fold_persisted::history::DbHead>,
+}
+
+/// The coordinator and the participants named by the grant before any path W observation.
+#[derive(Clone, Copy)]
+pub(crate) struct BindingXact<'a> {
+    pub(crate) coordinator: rtdb_format::log_record::shard::ShardId,
+    pub(crate) participants: &'a BTreeSet<rtdb_format::log_record::shard::ShardId>,
 }
 
 impl<'a> WriteContext<'a> {
@@ -69,6 +77,7 @@ impl<'a> WriteContext<'a> {
             legal_erasure_bound: rtdb_history::erasure_time::LEGAL_ERASURE_BOUND,
             typed_places: crate::typed::placer::declared_place,
             single_shard: None,
+            binding_xact: None,
             answer_replays: None,
             committed_fence_head: None,
         }
@@ -88,6 +97,14 @@ impl<'a> WriteContext<'a> {
     /// refused [`crate::errors::BOUND_ELSEWHERE`], before anything is staged, for the writer to re-plan as an `Xact`.
     pub fn with_single_shard(mut self, shard: rtdb_format::log_record::shard::ShardId) -> Self {
         self.single_shard = Some(shard);
+        self
+    }
+
+    pub fn with_binding_xact(
+        mut self, coordinator: rtdb_format::log_record::shard::ShardId,
+        participants: &'a BTreeSet<rtdb_format::log_record::shard::ShardId>,
+    ) -> Self {
+        self.binding_xact = Some(BindingXact { coordinator, participants });
         self
     }
 
@@ -257,6 +274,7 @@ pub(crate) fn dispatch(
                 committed_fence_head: context.write.committed_fence_head,
                 typed_places: context.write.typed_places,
                 single_shard: context.write.single_shard,
+                binding_xact: context.write.binding_xact,
                 legal_erasure_bound: context.write.legal_erasure_bound,
                 scoped_attempt: context.scoped_attempt,
             };

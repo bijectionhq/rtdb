@@ -12,7 +12,7 @@
 //!   taken, and the next lane over it answers them.
 //! - An idle lane writes no completeness frame. Completeness reaches a follower through home's Mark (SHARD-v2 §3).
 
-use std::{collections::BTreeMap, sync::{Arc, Mutex}};
+use std::{collections::BTreeMap, sync::{Arc, Mutex, OnceLock, Weak}};
 
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_tx::transact::Receipt;
@@ -21,7 +21,8 @@ use tokio::sync::{Notify, mpsc, oneshot};
 use tokio_util::{sync::CancellationToken, task::AbortOnDropHandle};
 
 use super::writer::{BATCH, ShardRequest, home_only};
-use crate::{Home, PeerReads, ShardReader, ShardWriter, UnpublishedGate};
+use crate::{DatabaseHeads, Home, HomeView, PeerReads, RemotePeers, ShardReader, ShardWriter, UnpublishedGate};
+use crate::multi::{own::own_log::ShardDatabases, topology::StreamTail};
 
 /// How many times a request a writer answered `Moved` is routed again: once for the move it raced, once more for a
 /// second move landing meanwhile.
@@ -78,17 +79,55 @@ pub(crate) struct Routes {
     home: Arc<Home>,
     queues: Mutex<BTreeMap<ShardId, mpsc::UnboundedSender<Job>>>,
     readers: Mutex<BTreeMap<ShardId, ShardReader>>,
+    remote: OnceLock<RemotePeers>,
 }
 
+#[async_trait::async_trait]
 impl PeerReads for Routes {
     fn peer(&self, shard: ShardId) -> Option<ShardReader> {
-        self.readers.lock().unwrap_or_else(|error| error.into_inner()).get(&shard).cloned()
+        self.local_peer(shard).or_else(|| self.remote.get()?.peer(shard))
+    }
+
+    async fn refresh_binding_peer(&self, shard: ShardId) -> Result<()> {
+        if self.local_peer(shard).is_none() {
+            let remote = self.remote.get().ok_or_else(super::writer::binding_incomplete)?;
+            remote.refresh(shard).await?;
+        }
+        Ok(())
+    }
+}
+
+/// The current home reader and log, without keeping the lanes alive.
+struct RunningHome {
+    routes: Weak<Routes>,
+    tail: Arc<dyn StreamTail>,
+}
+
+#[async_trait::async_trait]
+impl HomeView for RunningHome {
+    async fn view(&self) -> Result<(rtdb_fold_persisted::head::HeadState, Arc<dyn StreamTail>)> {
+        let home = self.routes.upgrade().and_then(|routes| routes.local_peer(ShardId::HOME)).and_then(|reader| reader.head())
+            .ok_or_else(super::writer::binding_incomplete)?;
+        Ok((home, Arc::clone(&self.tail)))
     }
 }
 
 impl Routes {
     pub(crate) fn new(home: Arc<Home>) -> Self {
-        Self { home, queues: Mutex::new(BTreeMap::new()), readers: Mutex::new(BTreeMap::new()) }
+        Self { home, queues: Mutex::new(BTreeMap::new()), readers: Mutex::new(BTreeMap::new()), remote: OnceLock::new() }
+    }
+
+    pub(crate) fn read_seated(
+        self: &Arc<Self>, databases: Arc<dyn ShardDatabases>, tail: Arc<dyn StreamTail>,
+        memory: Arc<rtdb_budget::memory::MemoryBudget>, buffers: Arc<rtdb_unit_store::cache::BufferPool>,
+    ) {
+        let view = Arc::new(RunningHome { routes: Arc::downgrade(self), tail });
+        let heads = DatabaseHeads::new(databases, view, memory, buffers);
+        self.remote.get_or_init(|| RemotePeers::new(self.home.home_epoch(), self.home.clone(), Arc::new(heads)));
+    }
+
+    fn local_peer(&self, shard: ShardId) -> Option<ShardReader> {
+        self.readers.lock().unwrap_or_else(|error| error.into_inner()).get(&shard).cloned()
     }
 
     /// Records `reader` as its shard's running writer's read side, which replaces any earlier writer's.
@@ -119,7 +158,10 @@ impl Routes {
     }
 
     /// Forgets `shard`'s queue: a request routed to `shard` from now on is answered `Moved`.
-    pub(crate) fn close(&self, shard: ShardId) { self.lock().remove(&shard); }
+    pub(crate) fn close(&self, shard: ShardId) {
+        self.lock().remove(&shard);
+        self.readers.lock().unwrap_or_else(|error| error.into_inner()).remove(&shard);
+    }
 
     /// Background turns wait on home before joining any owner queue.
     pub(crate) fn enqueue(self: &Arc<Self>, job: Job) {

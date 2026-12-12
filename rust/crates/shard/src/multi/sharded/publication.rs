@@ -357,7 +357,10 @@ impl Sharded {
         if crate::owner::writer::reacts(&request) {
             involved.extend(crate::owner::writer::custody_owners(placement));
         }
-        let request = if !scoped && involved.iter().all(|shard| *shard == ShardId::HOME) {
+        // A binding miss can promote an otherwise local Publish to an attach Xact.
+        // Keep the owner settlement available for routing when that happens.
+        let binds = request.adapter_submit().is_some_and(|(_, submit)| submit.binding_points().next().is_some());
+        let request = if !scoped && !binds && involved.iter().all(|shard| *shard == ShardId::HOME) {
             for (shard, settlement) in request.owner_settlements().into_iter().flatten() {
                 crate::staging::judge_owner_settlement(&self.writers[shard].head().clone(), settlement, request.reader_scope_token())?;
             }

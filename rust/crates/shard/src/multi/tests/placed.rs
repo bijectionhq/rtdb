@@ -764,3 +764,125 @@ async fn a_handoff_of_a_place_moves_the_deadline_slot_kept_count_and_epoch_of_a_
     assert!(!moved.holds_carry(&placed().table_ref(), &near));
     assert!(!moved.holds_carry(&plain, &far));
 }
+
+fn put_bound(place: &[u8], id: &[u8], bindings: Vec<rtdb_typed::erase::binding::BindingRef>) -> adapter::Mutation {
+    let adapter::Mutation::Put { table, row } = put(place, id) else { unreachable!() };
+    adapter::Mutation::PutBound { table, row, bindings }
+}
+
+async fn binding_fixture() -> (Database, ShardWriter, ShardWriter, Vec<u8>, Vec<rtdb_typed::erase::binding::BindingRef>) {
+    use rtdb_typed::erase::binding::{self, BindingIntent, BindingRef, BoundUnit};
+
+    let (database, mut home, mut two) = defined().await;
+    register_units(&mut home, &mut two).await;
+    let declare = typed(&home, 200, vec![], vec![adapter::Mutation::DefineGoverned {
+        def: binding::definition(), visibility: rtdb_value::labels::Visibility { column: "_place".into() },
+    }]);
+    assert!(applied(&judged(&mut home, declare).await));
+    two.catch_up().await.unwrap();
+
+    let keys = home.head().snapshot().lineage_keys();
+    let carrier = name_in(keys, 0xC0);
+    let bindings = [0x80, 0x40].into_iter().map(|range| {
+        let place = name_in(keys, range);
+        let subject = [range; 32];
+        let key = rtdb_value::place::row_key(&place, &subject);
+        let (rtdb_value::cell::Cell::At(cell), _) = rtdb_tx::typed::placer::place_row(home.head(), &binding::table(), &key).unwrap()
+            else { panic!("a placed binding has a numeric cell") };
+        BindingRef { place, subject, intent: BindingIntent::Propose(BoundUnit::new(cell, [range; 16])) }
+    }).collect();
+    (database, home, two, carrier, bindings)
+}
+
+// Unrun fixture assumes the in-memory own-log reader publishes the participant's applied copy at catch_up.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn binding_partb_composite_attaches_atomically_and_uses_local_premises_without_the_remote_reader() {
+    let (database, mut home, mut two, carrier, bindings) = binding_fixture().await;
+    let request = anchored(&home, typed(&home, 201, vec![], vec![put_bound(&carrier, b"created", bindings.clone())]));
+    let receipt = home.run(&[request]).await.remove(0).unwrap();
+    assert!(applied(receipt.adapter.as_ref().unwrap()));
+    two.catch_up().await.unwrap();
+    let (coordinators, copies, voids) = streams_of(&database, receipt.basis.position());
+    assert_eq!((coordinators, copies, voids), (vec![0], vec![2], vec![]));
+    let carrier_place = place_in(home.head().snapshot().lineage_keys(), &class(), &carrier);
+    for (binding, owner) in bindings.iter().zip([&two, &home]) {
+        let unit = binding.intent.unit();
+        let scopes = owner.head().meta.shard_placement().unit_scopes();
+        let anchor = scopes.anchor(&unit.anchor()).expect("the owner copied the registration");
+        assert!(anchor.places.contains(&carrier_place));
+        assert!(anchor.places.contains(&unit.anchor().cell().place()));
+        assert_eq!(home.head().meta.shard_placement().unit_scopes()
+            .binding_at(&binding.point(unit.anchor().cell_number()), carrier_place), Some(unit));
+    }
+
+    struct NoPeer;
+    impl PeerReads for NoPeer {
+        fn peer(&self, _: ShardId) -> Option<ShardReader> { None }
+    }
+    home.read_peers(Arc::new(NoPeer));
+    let before = cross_frames(&database).len();
+    let steady = anchored(&home, typed(&home, 202, vec![], vec![put_bound(&carrier, b"steady", bindings.clone())]));
+    assert!(applied(&judged(&mut home, steady).await));
+    assert_eq!(cross_frames(&database).len(), before);
+
+    let other_carrier = name_in(home.head().snapshot().lineage_keys(), 0x00);
+    let missed = anchored(&home, typed(&home, 203, vec![], vec![put_bound(&other_carrier, b"missing", bindings.clone())]));
+    let error = home.run(&[missed]).await.remove(0).unwrap_err();
+    assert_eq!(error.code, rtdb_writer::errors::INCOMPLETE);
+    assert_eq!(error.message.as_deref(), Some("The ordered predecessor is incomplete"));
+    assert!(!written_at(&home, &other_carrier, b"missing").await);
+
+    let ShardRequest::Plain(request) =
+        typed(&home, 204, vec![], vec![put_bound(&other_carrier, b"unselected", bindings)]) else { unreachable!() };
+    let (principal, submit) = request.adapter_submit().unwrap();
+    let mut submit = submit.clone();
+    let predicate = rtdb_typed::filter::Predicate {
+        table: placed(), places: [carrier.clone()].into(), families: Default::default(),
+        valid: rtdb_typed::filter::ValidSelect::All, filter: None,
+    };
+    submit.alternative = Some(adapter::Alternative {
+        condition: adapter::Condition::Guards(adapter::AssertionGroup::new(vec![adapter::Guard::Absent { predicate }]).unwrap()),
+        on_false: vec![put(&carrier, b"alternative")],
+    });
+    let alternative = anchored(&home, ShardRequest::Plain(GuardedWrite::adapter(*principal, submit)));
+    let before = cross_frames(&database).len();
+    assert!(matches!(judged(&mut home, alternative).await,
+        adapter::Evidence::Applied { branch: adapter::Branch::Alternative, .. }));
+    assert_eq!(cross_frames(&database).len(), before);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn binding_partb_remote_freeze_parks_then_conflict_and_closure_keep_typed_outcomes() {
+    use rtdb_typed::{erase::binding::{BindingIntent, BindingRef, BoundUnit}, submit::{Evidence, Refusal}};
+
+    let (_database, mut home, mut two, carrier, bindings) = binding_fixture().await;
+    let incumbent = bindings[0].clone();
+    let unit = incumbent.intent.unit();
+    let first = anchored(&home, typed(&home, 210, vec![], vec![put_bound(&carrier, b"first", vec![incumbent.clone()])]));
+    assert!(applied(&judged(&mut home, first).await));
+    two.catch_up().await.unwrap();
+    let live = two.head().clone();
+    let frozen = live.meta.fold_anchor(&unit.anchor(), &rtdb_fold_persisted::history::AnchorChange::Erasing {
+        plan: [7; 32], since_micros: 1, attempt: rtdb_fold_persisted::history::AnchorAttempt::Unqualified,
+    }).unwrap();
+    two.rebase(live.clone().with_meta(Arc::new(frozen))).unwrap();
+
+    let different = BindingRef { intent: BindingIntent::Propose(BoundUnit::new(unit.anchor().cell_number(), [99; 16])), ..incumbent.clone() };
+    let conflict = || put_bound(&carrier, b"conflict", vec![different.clone()]);
+    let parked = anchored(&home, typed(&home, 211, vec![], vec![conflict()]));
+    assert_eq!(home.run(&[parked]).await.remove(0).unwrap_err().code, rtdb_tx::errors::BINDING_REPLAN);
+    assert!(!written_at(&home, &carrier, b"conflict").await);
+
+    two.rebase(live).unwrap();
+    let conflicting = anchored(&home, typed(&home, 212, vec![], vec![conflict()]));
+    assert!(matches!(judged(&mut home, conflicting).await,
+        Evidence::Unrecorded(Refusal::BindingConflict { mutation: 0, current }) if current == unit));
+
+    let erase = typed(&home, 213, vec![], vec![adapter::Mutation::Erase(adapter::EraseUnits {
+        units: [unit.bytes()].into(), permit: [1; 32], hold: None,
+    })]);
+    assert!(applied(&judged(&mut home, erase).await));
+    two.catch_up().await.unwrap();
+    let closed = anchored(&home, typed(&home, 214, vec![], vec![put_bound(&carrier, b"closed", vec![incumbent])]));
+    assert!(matches!(judged(&mut home, closed).await, Evidence::Unrecorded(Refusal::BindingClosed { mutation: 0 })));
+}

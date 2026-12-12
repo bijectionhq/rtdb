@@ -57,6 +57,7 @@ use crate::claims::{ClaimOpener, SHARD_CROSS_SHARD, placed};
 mod adoption;
 mod carries;
 mod cross;
+pub(in crate::owner) use cross::binding_incomplete;
 #[cfg(test)]
 pub(in crate) use cross::{owners_owed, require_every_owner, require_peers_for, split_keys};
 mod entry;
@@ -426,6 +427,14 @@ impl ShardWriter {
                     Ok(units) => self.transact_scoped(&ready, units).await,
                     Err(error) => Err(error),
                 });
+                continue;
+            }
+            if self.head().meta.shard_placement().registers_units() && cross::has_bindings(&ready.transact) {
+                let neighbours = std::mem::take(&mut batch);
+                if !neighbours.is_empty() {
+                    replies.extend(self.transact_batch(&neighbours).await);
+                }
+                replies.push(self.transact_binding(&ready, &claimed).await);
                 continue;
             }
             // SHARD-v2 R73: a reaction edit is an ordering barrier, as at N = 1: the writes queued before it run as their own
