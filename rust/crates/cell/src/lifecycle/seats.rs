@@ -1432,7 +1432,14 @@ impl Seats {
             successor: successor.0,
             evidence: decide::log_evidence(evidence),
         };
-        let restored = serving.writer().declare_owners_lost(vec![loss]).await?;
+        let owner = loss.shard;
+        let mut batch = serving.writer().declare_owners_lost(vec![loss]).await?;
+        if let Some(rtdb_shard::OwnerLossOutcome::Refuted(error) | rtdb_shard::OwnerLossOutcome::Unreachable(error))
+            = batch.owners.remove(&owner)
+        {
+            return Err(error);
+        }
+        let restored = batch.into_restore()?;
         let observed = self.observe(db).await?.ok_or_else(|| log_error(Refusal::NotFound))?;
         Ok((observed.writer_epoch, restored))
     }

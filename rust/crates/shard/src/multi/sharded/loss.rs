@@ -35,13 +35,13 @@
 //! A step that fails leaves the declaration standing and home *Restoring*: a repeat of the declaration, or a restore to a time,
 //! joins the procedure and finishes it (L7). At N = 1 no home runs, and nothing here exists.
 
-use std::{collections::BTreeSet, sync::Arc};
+use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_fold_persisted::{head::HeadState, history::DbHead};
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_history::lineage::Cause;
 use rtdb_tx::transact::TransactState;
-use rtdb_value::{coord::Version, error::{Anomaly, Result}, timestamp::Timestamp};
+use rtdb_value::{coord::Version, error::{Anomaly, ConflictKind, Kind, Result}, timestamp::Timestamp};
 
 use super::restore::{RestoreContext, RestoredShards, line_batch_at, line_time, snap_ties, surviving};
 use super::{OwnLogPort, ShardWriter, Sharded, invalid};
@@ -76,6 +76,50 @@ pub struct OwnerLoss {
     pub shard: ShardId,
     pub successor: uuid::Uuid,
     pub evidence: logkeeper_contract::LossEvidence,
+}
+
+/// Keeper's outcome for one physical owner in a batch.
+#[derive(Debug)]
+pub enum OwnerLossOutcome {
+    Declared { successor: uuid::Uuid },
+    Refuted(Anomaly),
+    Unreachable(Anomaly),
+}
+
+impl OwnerLossOutcome {
+    fn refused(shard: ShardId, error: Anomaly) -> Self {
+        if error.code.kind == Kind::Conflict(ConflictKind::LossRefuted) {
+            return Self::Refuted(error);
+        }
+        Self::Unreachable(Anomaly::from_code(crate::errors::OWNER_UNREACHABLE,
+            "The owner's Keeper loss attempt did not settle; retry its declaration")
+            .with_context("shard", shard.0.into()).with_context("cause", error.code.name.into()))
+    }
+}
+
+/// Per-owner loss evidence is returned even if the in-place restore still needs a retry.
+#[derive(Debug)]
+pub struct OwnerLossBatch {
+    pub owners: BTreeMap<ShardId, OwnerLossOutcome>,
+    pub restoration: Result<Option<RestoredShards>>,
+}
+
+impl OwnerLossBatch {
+    pub fn into_restore(self) -> Result<RestoredShards> {
+        if let Some(restored) = self.restoration? {
+            return Ok(restored);
+        }
+        Err(self.owners.into_values().find_map(|outcome| match outcome {
+            OwnerLossOutcome::Refuted(error) | OwnerLossOutcome::Unreachable(error) => Some(error),
+            OwnerLossOutcome::Declared { .. } => None,
+        }).unwrap_or_else(|| Anomaly::from_code(crate::errors::TOPOLOGY_INVALID, "No owner is declared lost")))
+    }
+}
+
+struct PlannedOwnerLoss {
+    request: OwnerLoss,
+    lost: uuid::Uuid,
+    c0: Version,
 }
 
 impl Sharded {
@@ -115,13 +159,13 @@ impl Sharded {
     /// restore to `time` if one is asked (L7). A repeat, or a restore asked while a declaration stands, finishes the procedure.
     pub(crate) async fn lose_owners(
         &mut self, context: RestoreContext, losses: Vec<OwnerLoss>, time: Option<Timestamp>,
-    ) -> Result<RestoredShards> {
+    ) -> Result<OwnerLossBatch> {
         self.invalidate_first_split_scan().await;
         let already_paused = self.home.restoring_cut().is_some();
         self.home.enter_restoring(Version(u64::MAX));
         self.resume();
         let planned = self.plan_owner_losses(&losses, time).await;
-        let (planned, c0) = match planned {
+        let planned = match planned {
             Ok(planned) => planned,
             Err(error) => {
                 if !already_paused {
@@ -131,28 +175,42 @@ impl Sharded {
             }
         };
 
-        for (loss, lost) in planned {
-            if let Err(error) = self.own.declare_lost(lost, loss.successor, loss.evidence).await {
-                if error.code.kind == rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::LossRefuted)
-                    && !already_paused && self.home.declared_losses().is_empty()
-                {
-                    self.home.leave_restoring();
+        let mut owners = BTreeMap::new();
+        let mut unfinished = None;
+        for PlannedOwnerLoss { request: loss, lost, c0 } in planned {
+            let outcome = match self.own.declare_lost(lost, loss.successor, loss.evidence).await {
+                Ok(()) => {
+                    if let Err(error) = self.home.declare_owner_lost(loss.shard, lost, loss.successor, c0).await {
+                        unfinished.get_or_insert(error);
+                    }
+                    OwnerLossOutcome::Declared { successor: loss.successor }
                 }
-                return Err(error);
-            }
-            self.home.declare_owner_lost(loss.shard, lost, loss.successor, c0).await?;
+                Err(error) => OwnerLossOutcome::refused(loss.shard, error),
+            };
+            owners.insert(loss.shard, outcome);
         }
-        self.lose_declared(&context, time).await
+        let restoration = if let Some(error) = unfinished {
+            Err(error)
+        } else if self.home.declared_losses().is_empty() {
+            if !already_paused {
+                self.home.leave_restoring();
+            }
+            Ok(None)
+        } else {
+            self.lose_declared(&context, time).await.map(Some)
+        };
+        Ok(OwnerLossBatch { owners, restoration })
     }
 
     async fn plan_owner_losses(
         &self, losses: &[OwnerLoss], time: Option<Timestamp>,
-    ) -> Result<(Vec<(OwnerLoss, uuid::Uuid)>, Version)> {
+    ) -> Result<Vec<PlannedOwnerLoss>> {
         if losses.is_empty() && self.home.declared_losses().is_empty() {
             return Err(Anomaly::from_code(crate::errors::TOPOLOGY_INVALID, "No owner is declared lost"));
         }
         let placement = self.home.placement();
         let mut owners = Vec::with_capacity(losses.len());
+        let mut seen = BTreeSet::new();
         for loss in losses {
             // Home's own loss is no owner's (R60 §2 "Home lost"): it is the database's, declared on the database itself (the desk's
             // `DeclareLost`), and its successor D′ is a new database born at one shard (H1–H5), never a successor seat of home here.
@@ -162,6 +220,10 @@ impl Sharded {
             }
             let epoch = placement.epoch(loss.shard).filter(|_| placement.stream_of(loss.shard).is_some())
                 .ok_or_else(|| Anomaly::from_code(crate::errors::TOPOLOGY_INVALID, "Only an owner writing a database of its own is declared lost"))?;
+            if !seen.insert(loss.shard) {
+                return Err(Anomaly::from_code(crate::errors::TOPOLOGY_INVALID, "The loss batch names an owner twice")
+                    .with_context("shard", loss.shard.0.into()));
+            }
             owners.push((loss, epoch));
         }
         let mut barred = Vec::with_capacity(owners.len());
@@ -174,20 +236,17 @@ impl Sharded {
         self.home.await_loss_registration(&accounted, DETECTION_INTERVAL).await?;
 
         let home_head = self.home_head().ok_or_else(|| invalid("Home's writer runs while shards do"))?;
-        let mut bounded = None::<Version>;
-        for (loss, _) in &barred {
+        let mut planned = Vec::with_capacity(barred.len());
+        check_loss_floors(&home_head, None, time)?;
+        for (loss, lost) in barred {
             let durable = self.durable_state(&home_head, loss.shard).await?;
-            let bound = self.loss_bound(loss.shard, durable.frontier())?;
-            if let Some(bound) = bound {
-                bounded = Some(bounded.map_or(bound, |previous| previous.min(bound)));
-            }
+            let bounded = self.loss_bound(loss.shard, durable.frontier())?;
+            // Only a sealed owner's bound participates in the final minimum.
+            let c0 = bounded.map_or(Version(u64::MAX), |bound| self.home.snap_ties(bound));
+            check_loss_floors(&home_head, bounded.map(|_| c0), time)?;
+            planned.push(PlannedOwnerLoss { request: loss.clone(), lost, c0 });
         }
-        // L1 step 4: `c0`, the lowest bound, snapped below the ties home's ledger of timed grants holds (RC6), so the hold covers them.
-        // Where no lost owner bounds anything the line's head bounds it: nothing is held, and the cut is fixed at the head.
-        let c0 = bounded.map_or(Version(u64::MAX), |c0| self.home.snap_ties(c0));
-        check_loss_floors(&home_head, bounded.map(|_| c0), time)?;
-
-        Ok((barred.into_iter().map(|(loss, lost)| (loss.clone(), lost)).collect(), c0))
+        Ok(planned)
     }
 
     /// The procedure after the declarations (R60 L1 step 5 to L6), over every owner home holds declared lost.
@@ -522,6 +581,27 @@ mod tenure_fences {
     use rtdb_value::coord::DatabaseId;
 
     use super::*;
+
+    #[test]
+    fn a_loss_batch_receipt_keeps_the_seal_and_refusal_when_restoration_is_pending() {
+        let successor = uuid::Uuid::from_u128(11);
+        let loss_refuted = Kind::Conflict(ConflictKind::LossRefuted).code();
+        let refuted = ShardId(2);
+        let unreachable = ShardId(3);
+        let batch = OwnerLossBatch {
+            owners: BTreeMap::from([
+                (ShardId(1), OwnerLossOutcome::Declared { successor }),
+                (refuted, OwnerLossOutcome::refused(refuted, Anomaly::from_code(loss_refuted, "Keeper found quorum"))),
+                (unreachable, OwnerLossOutcome::refused(unreachable,
+                    Anomaly::from_code(rtdb_log::errors::LOG_UNAVAILABLE, "Keeper head unavailable"))),
+            ]),
+            restoration: Err(Anomaly::from_code(crate::errors::OWNER_UNREACHABLE, "A surviving owner has not settled")),
+        };
+        assert!(matches!(batch.owners[&ShardId(1)], OwnerLossOutcome::Declared { successor: at } if at == successor));
+        assert!(matches!(&batch.owners[&refuted], OwnerLossOutcome::Refuted(error) if error.code == loss_refuted));
+        assert!(matches!(&batch.owners[&unreachable], OwnerLossOutcome::Unreachable(error) if error.code == crate::errors::OWNER_UNREACHABLE));
+        assert_eq!(batch.restoration.unwrap_err().code, crate::errors::OWNER_UNREACHABLE);
+    }
 
     #[tokio::test]
     async fn registered_roots_owner_loss_refuses_a_deregistered_home_listing() {

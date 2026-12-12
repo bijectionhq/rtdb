@@ -1,0 +1,7 @@
+{
+  "defaults": { "tool": "tlc", "source": "verification/tla/OwnerLossBatch.tla" },
+  "cases": [
+    { "name": "tlc-owner-loss-batch", "config": "verification/tla/OwnerLossBatch.cfg" },
+    { "name": "tlc-owner-loss-batch-abort-after-refusal", "config": "verification/tla/OwnerLossBatchAbortAfterRefusal.cfg", "violation": "SealsAreDeclared" }
+  ]
+}

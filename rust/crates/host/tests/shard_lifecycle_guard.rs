@@ -268,7 +268,7 @@ async fn a_declared_owner_loss_restores_the_database_in_place_and_advances_the_i
         statement: bytes::Bytes::from_static(b"terminated by the operator"),
     };
 
-    let restored = writer.declare_owners_lost(vec![rtdb_shard::OwnerLoss { shard: ShardId(1), successor, evidence }]).await
+    let restored = writer.declare_owners_lost(vec![rtdb_shard::OwnerLoss { shard: ShardId(1), successor, evidence }]).await.unwrap().into_restore()
         .expect("an owner's loss restores the database of shards in place");
     let (cut, _) = restored.cut.expect("the receipt names the cut");
     let (after_cut, through, _) = restored.undone.clone().expect("the receipt names the undone interval");

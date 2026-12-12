@@ -71,7 +71,7 @@ mod colocation;
 mod custody;
 mod loss;
 
-pub use loss::OwnerLoss;
+pub use loss::{OwnerLoss, OwnerLossBatch, OwnerLossOutcome};
 pub use restore::RestoredShards;
 #[cfg(test)]
 pub(crate) use restore::line_batch_at;
@@ -1553,7 +1553,7 @@ pub trait ShardedCore: Send + Sync {
     /// Declares `losses`, owners whose databases' keepers are gone, lost while home survives, and restores the database of shards
     /// in place to their cut (SHARD-v2 R60 §2 L1–L6, [`Sharded::lose_owners`]); then publishes the restore marker. Answers the
     /// receipt's cut, undone interval and causes (S7).
-    async fn declare_owners_lost(&mut self, losses: Vec<OwnerLoss>) -> Result<RestoredShards>;
+    async fn declare_owners_lost(&mut self, losses: Vec<OwnerLoss>) -> Result<OwnerLossBatch>;
     /// Rewinds the database of shards in place to `version` of home's line (SHARD-v2 R60 §4, [`Sharded::restore_to_version`]); then
     /// publishes the restore marker. Answers the receipt's cut, undone interval, causes and the marker's home LSN.
     async fn restore_shards_to(&mut self, version: Version) -> Result<RestoredShards>;
@@ -2119,12 +2119,19 @@ impl ShardedCore for WriterCore {
         Ok(restored.restored)
     }
 
-    async fn declare_owners_lost(&mut self, losses: Vec<OwnerLoss>) -> Result<RestoredShards> {
+    async fn declare_owners_lost(&mut self, losses: Vec<OwnerLoss>) -> Result<OwnerLossBatch> {
         let context = restore_context(self).await?;
-        let mut restored = self.sharded_or_refuse()?.lose_owners(context, losses, None).await?;
-        publish_marker(self, &restored).await?;
-        self.sharded_or_refuse()?.certify_restore(&mut restored).await?;
-        Ok(restored)
+        let mut batch = self.sharded_or_refuse()?.lose_owners(context, losses, None).await?;
+        if let Ok(Some(restored)) = &mut batch.restoration {
+            let publish = async {
+                publish_marker(self, restored).await?;
+                self.sharded_or_refuse()?.certify_restore(restored).await
+            };
+            if let Err(error) = publish.await {
+                batch.restoration = Err(error);
+            }
+        }
+        Ok(batch)
     }
 
     async fn restore_shards_to(&mut self, version: Version) -> Result<RestoredShards> {

@@ -2227,3 +2227,9 @@ entity CheckedCutoverFloor {
 -- Quiescence stops client intake and lets the batch in flight finish.
 -- In the same phase a separate lane arm handles Xact obligations.
 -- Home waits for every lane's intake boundary before taking back any writer.
+
+-- R87 X.29. The Keeper loss decision is per physical owner.
+-- Only a sealed owner's bound participates in the restoration cut.
+-- Home records every sealed owner even when another Keeper refutes its loss.
+-- The receipt preserves every owner outcome while an interrupted restoration remains retryable.
+-- MOVED (shard-owner-loss, loss-settles-before-rest): the preflight binds each seal and its own bound before the minimum over durable declarations.

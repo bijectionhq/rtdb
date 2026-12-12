@@ -5349,3 +5349,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: R87 X.28 Z8, SHARD-v2 R4, `shard-remote-run`.
 - mutation-controls: skip the eager front, install the runtime before finishing the checked cutover.
 - shell classifications: MOVED — `shard-remote-run` follows checked cutover completion between front startup and runtime installation. LOST — none.
+
+### R87 X.29 per-owner Keeper loss results
+
+- status: todo
+- files: `rust/crates/shard/src/multi/sharded/loss.rs`, `rust/crates/shard/src/plane.rs`, `verification/tla/OwnerLossBatch.tla`.
+- obligation: Every keeper seal produces its Home declaration even when another owner refutes loss. Only sealed owners contribute bounds, and an interrupted restore cannot hide a known seal from the batch caller.
+- maps-to: R87 X.29, R60 L1 and L7, `loss-batch-per-owner`, `SealsAreDeclared`, `BatchAnswersEveryOwner`.
+- mutation-controls: AbortAfterRefusal, return early after a single owner fails, hide a sealed owner because Home's restore is pending.
+- shell classifications: MOVED — `shard-owner-loss` and `loss-settles-before-rest` bind the per-owner preflight and the minimum over durable declarations. `owner-loss-l8` follows each owner’s recovery bound, and `shard-lifecycle-guard` follows the single owner through the batch receipt. LOST — none.

@@ -189,7 +189,7 @@ async fn a_giver_lost_between_its_merge_place_and_its_adopted_rolls_forward_befo
         keepers: vec![logkeeper_contract::KeeperId(1), logkeeper_contract::KeeperId(2)],
         statement: bytes::Bytes::from_static(b"terminated by the operator"),
     };
-    let restored = writer.declare_owners_lost(vec![crate::OwnerLoss { shard: ShardId(1), successor, evidence }]).await
+    let restored = writer.declare_owners_lost(vec![crate::OwnerLoss { shard: ShardId(1), successor, evidence }]).await.unwrap().into_restore()
         .expect("a giver lost mid-merge rolls forward and the database restores in place");
     assert!(restored.cut.is_some(), "the receipt names the cut");
 
@@ -265,7 +265,7 @@ async fn a_receiver_lost_before_any_root_of_it_was_listed_re_adopts_from_its_giv
         keepers: vec![logkeeper_contract::KeeperId(1), logkeeper_contract::KeeperId(2)],
         statement: bytes::Bytes::from_static(b"terminated by the operator"),
     };
-    let restored = writer.declare_owners_lost(vec![crate::OwnerLoss { shard: ShardId(1), successor, evidence }]).await
+    let restored = writer.declare_owners_lost(vec![crate::OwnerLoss { shard: ShardId(1), successor, evidence }]).await.unwrap().into_restore()
         .expect("a receiver lost before its first root re-adopts through its successor and the database restores in place");
     assert!(matches!(restored.causes.as_slice(),
         [rtdb_history::lineage::Cause::OwnerLost { shard: 1, successor: named, frontier, .. }] if *named == successor && *frontier == handoff.place.0),
@@ -306,7 +306,7 @@ async fn an_owner_seated_on_another_node_is_succeeded_here_and_handed_back_to_it
         keepers: vec![logkeeper_contract::KeeperId(1), logkeeper_contract::KeeperId(2)],
         statement: bytes::Bytes::from_static(b"terminated by the operator"),
     };
-    let restored = writer.declare_owners_lost(vec![crate::OwnerLoss { shard: ShardId(1), successor, evidence }]).await
+    let restored = writer.declare_owners_lost(vec![crate::OwnerLoss { shard: ShardId(1), successor, evidence }]).await.unwrap().into_restore()
         .expect("an owner seated on another node is declared lost, never refused unsupported");
     assert!(restored.cut.is_some(), "the receipt names the cut");
 

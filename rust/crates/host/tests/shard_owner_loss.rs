@@ -167,7 +167,7 @@ async fn a_receiver_lost_before_its_first_root_re_adopts_from_home_and_every_row
 
     cell.logs().replace_keepers(200);
     let successor = Uuid::from_u128(0x5348_4152_444c_4f54);
-    let restored = writer.declare_owners_lost(vec![rtdb_shard::OwnerLoss { shard: ShardId(1), successor, evidence: evidence() }]).await
+    let restored = writer.declare_owners_lost(vec![rtdb_shard::OwnerLoss { shard: ShardId(1), successor, evidence: evidence() }]).await.unwrap().into_restore()
         .expect("a receiver lost before its first root is succeeded and the database restores in place");
     assert!(matches!(restored.causes.as_slice(),
         [rtdb_history::lineage::Cause::OwnerLost { shard: 1, frontier, .. }] if *frontier == handoff.place.0), "f_s is the Place");
@@ -197,7 +197,10 @@ async fn a_receiver_and_its_giver_lost_together_restore_from_the_giver_s_durable
         rtdb_shard::OwnerLoss { shard: ShardId(1), successor: Uuid::from_u128(0x5348_4152_444c_4f55), evidence: evidence() },
         rtdb_shard::OwnerLoss { shard: ShardId(2), successor: Uuid::from_u128(0x5348_4152_444c_4f56), evidence: evidence() },
     ];
-    let restored = writer.declare_owners_lost(losses).await.expect("a receiver and its giver lost together restore in place");
+    let batch = writer.declare_owners_lost(losses).await.unwrap();
+    assert!(matches!(batch.owners[&ShardId(1)], rtdb_shard::OwnerLossOutcome::Declared { .. }));
+    assert!(matches!(batch.owners[&ShardId(2)], rtdb_shard::OwnerLossOutcome::Declared { .. }));
+    let restored = batch.into_restore().expect("a receiver and its giver lost together restore in place");
     let (cut, _) = restored.cut.expect("the receipt names the cut");
     assert!(cut <= handoff.place, "the cut lies at or below the receiver's Place");
     assert_eq!(restored.causes.len(), 2, "the receipt names both owners");

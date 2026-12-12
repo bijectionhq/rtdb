@@ -5990,11 +5990,11 @@ class ShellTests(unittest.TestCase):
             ("c_s is the line's head where the issued bound is at or below the durable frontier, else that frontier (SHARD-v2 R60 §1, F1)",
              "Some(issued) if issued <= frontier => Ok(None),", ("Some(issued) if issued >= frontier => Ok(None),",)),
             ("every lost head is sealed and every successor born before home declares the loss (SHARD-v2 R60 L1)",
-             "if let Err(error) = self.own.declare_lost(lost, loss.successor, loss.evidence).await {", ("if let Err(error) = Ok::<(), Anomaly>(()) {",)),
+             "let outcome = match self.own.declare_lost(lost, loss.successor, loss.evidence).await {", ("let outcome = match Ok::<(), Anomaly>(()) {",)),
             ("c0 is the lowest bound, snapped below the ties home's ledger holds (SHARD-v2 R60 L1, RC6)",
-             "self.home.snap_ties(c0)", ("c0",)),
+             "self.home.snap_ties(bound)", ("bound",)),
             ("c0 is the lowest bound, snapped below the ties home's ledger holds (SHARD-v2 R60 L1, RC6)",
-             "bounded.map_or(bound, |previous| previous.min(bound))", ("bounded.map_or(bound, |previous| previous.max(bound))",)),
+             "declared.iter().map(|(_, _, _, c0, _)| *c0).min()", ("declared.iter().map(|(_, _, _, c0, _)| *c0).max()",)),
             ("The loss checks the snapped bound and joined time before the irreversible Keeper seal",
              "check_loss_floors(&home_head, bounded.map(|_| c0), time)?;",
              ("", "check_loss_floors(&home_head, bounded.map(|_| c0), None)?;")),
@@ -6020,8 +6020,8 @@ class ShellTests(unittest.TestCase):
             ("every restore of shards writes its causes and the owners it undid beside its Restored (SHARD-v2 R60 S7)",
              "            Framed::encode(&cause)?.into_untyped(),\n", ("",)),
             ("a restore of shards and an owner's loss publish the restore marker of home's Restored, as one log's restore does (round 54)",
-             "        let mut restored = self.sharded_or_refuse()?.lose_owners(context, losses, None).await?;\n        publish_marker(self, &restored).await?;",
-             ("        let mut restored = self.sharded_or_refuse()?.lose_owners(context, losses, None).await?;",)),
+             "                publish_marker(self, restored).await?;",
+             ("",)),
             ("a restore of shards and an owner's loss publish the restore marker of home's Restored, as one log's restore does (round 54)",
              "        let restored = self.sharded_or_refuse()?.restore_to_time(context, time, keep_undone).await?;\n        publish_marker(self, &restored).await?;",
              ("        let restored = self.sharded_or_refuse()?.restore_to_time(context, time, keep_undone).await?;",)),
@@ -6033,8 +6033,8 @@ class ShellTests(unittest.TestCase):
         self.check_rejected_replacements(
             "shard-lifecycle-guard",
             "an owner's declared loss is lifted from the guard: it takes the shard runtime's in-place procedure, never the one-log loss successor (SHARD-v2 R60 S4)",
-            "        let restored = serving.writer().declare_owners_lost(vec![loss]).await?;",
-            ("        let restored = serving.writer().fork_lost(vec![loss]).await?;",),
+            "        let mut batch = serving.writer().declare_owners_lost(vec![loss]).await?;",
+            ("        let mut batch = serving.writer().fork_lost(vec![loss]).await?;",),
         )
 
     def test_home_s_own_loss_is_routed_to_the_database_s_declaration(self):
@@ -6087,7 +6087,7 @@ class ShellTests(unittest.TestCase):
             ("an owner no listed root holds is a split receiver whose f_s is the Place that gave it its places (SHARD-v2 R60 L8, §1)",
              "            Self::Received(handoff) => handoff.place,", "            Self::Received(_) => Version(u64::MAX),"),
             ("an owner no listed root holds is a split receiver whose f_s is the Place that gave it its places (SHARD-v2 R60 L8, §1)",
-             "let bound = self.loss_bound(loss.shard, durable.frontier())?;", "let bound = self.loss_bound(loss.shard, Version(0))?;"),
+             "let bounded = self.loss_bound(loss.shard, durable.frontier())?;", "let bound = self.loss_bound(loss.shard, Version(0))?;"),
             # The giver's own loss ignored: the lost giver's log would be read for a tail that no longer exists.
             (readopt, "if declared.contains(&handoff.giver) || crate::multi::own::own_log::giver_lost(", "if crate::multi::own::own_log::giver_lost("),
             # The live giver's tail skipped: the successor would lack every frame the giver-trim rule kept for it.
@@ -28005,6 +28005,18 @@ class ShellTests(unittest.TestCase):
              "past.require_cutover_roots(lost_database, lost.frontier, &checkpoint_map, &listed)?;", ""),
             ("dprime-after-cutover-reads-kinded-only", "Root coverage gates survivor takeover and replay",
              "CutoverFloor::require_birth_base(marker, seat.base.as_ref().map(|base| base.root().frontier))?;", ""),
+        ):
+            self.check_rejected_replacements(shell, law, original, (mutant,))
+
+    def test_r87_loss_batch_keeps_every_per_owner_result(self):
+        shell = "loss-batch-per-owner"
+        for law, original, mutant in (
+            ("An owner refusal is collected and the remaining seals are attempted",
+             "Err(error) => OwnerLossOutcome::refused(loss.shard, error),", "Err(error) => return Err(error),"),
+            ("A sealed owner is reported even if Home has to retry the declaration",
+             "unfinished.get_or_insert(error);", "return Err(error);"),
+            ("The receipt carries the sealed owners even while restore is incomplete",
+             "Ok(OwnerLossBatch { owners, restoration })", "restoration.map(drop)"),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 

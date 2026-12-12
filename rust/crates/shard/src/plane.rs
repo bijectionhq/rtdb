@@ -74,7 +74,7 @@ pub(crate) enum Answer {
     Started,
     Placement(PlaneAnswer),
     ScopeJob(super::JobsReport),
-    OwnersLost(super::RestoredShards),
+    OwnersLost(super::OwnerLossBatch),
     RestoredToVersion(super::RestoredShards),
 }
 
@@ -465,9 +465,9 @@ pub trait WriterShards {
     async fn merge_shard(&self, shard: ShardId) -> Result<Version>;
 
     /// Declares `losses`, owners whose databases' keepers are gone, lost while home survives (SHARD-v2 R60 §2, S4): the whole
-    /// database restores in place to their cut and each lost owner continues in its successor. Answers the restore's receipt
-    /// fields. A database of one shard has no owner to lose: refused. A repeat finishes a procedure a failure left standing.
-    async fn declare_owners_lost(&self, losses: Vec<super::OwnerLoss>) -> Result<super::RestoredShards>;
+    /// database restores in place to their cut and each lost owner continues in its successor. The receipt includes each owner's
+    /// Keeper outcome and the result of the restore. A repeat finishes a procedure a failure left standing.
+    async fn declare_owners_lost(&self, losses: Vec<super::OwnerLoss>) -> Result<super::OwnerLossBatch>;
 
     /// Rewinds the database of shards in place to `version`, an exact version of home's line (SHARD-v2 R60 §4), and publishes the
     /// restore marker: the lifecycle Rewind of a database of more than one shard. Answers the receipt's cut, undone interval, causes
@@ -538,7 +538,7 @@ impl WriterShards for WriterHandle {
         Sharded::merge_control(self, shard).await
     }
 
-    async fn declare_owners_lost(&self, losses: Vec<super::OwnerLoss>) -> Result<super::RestoredShards> {
+    async fn declare_owners_lost(&self, losses: Vec<super::OwnerLoss>) -> Result<super::OwnerLossBatch> {
         if !self.plane_running() {
             return Err(no_runtime());
         }

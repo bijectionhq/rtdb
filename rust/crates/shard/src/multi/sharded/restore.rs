@@ -223,7 +223,7 @@ impl Sharded {
     ) -> Result<RestoredShards> {
         self.invalidate_first_split_scan().await;
         if !self.home.declared_losses().is_empty() {
-            return self.lose_owners(context, Vec::new(), Some(time)).await;
+            return self.lose_owners(context, Vec::new(), Some(time)).await?.into_restore();
         }
         let home_head = self.home_head().ok_or_else(|| invalid("Home's writer runs while shards do"))?;
         let floor = home_head.catalog().fold().read_floor();
