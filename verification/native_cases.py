@@ -53,8 +53,8 @@ NODE = "rust/crates/session/src/node_runtime/database.rs"
 HISTORICAL = "a_checkpoint_preserves_pending_historical_promotion_for_each_block"
 COMPLETE = "four_iid_parts_promote_together_and_garbage_deletion_keeps_watermark_4946"
 CLOCK_PREDECESSOR = "(head.basis.position() > 0).then_some(head.system_time.0)"
-CLOCK_ASSIGNMENT = f"""            {CLOCK_PREDECESSOR},
-            crate::system_time::TimeReq::Observed(now.max(receiver_time).0),"""
+CLOCK_ASSIGNMENT = f"""                {CLOCK_PREDECESSOR},
+                crate::system_time::TimeReq::Observed(now.0),"""
 HISTORY_PROMOTION = """            for (shard, value) in &state.shards {
                 let (1, Some(recency), []) = (shard.level, shard.recency, shard.part.as_slice()) else { continue; };
                 for (block, trie) in &value.tries {
