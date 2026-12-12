@@ -259,6 +259,7 @@ impl PreparedQuery {
             || !self.is_parameter_projection() || !types.iter().all(direct_parameter_type) {
             return Ok(None);
         }
+        let context = context.execution_child_with_memory(Arc::clone(&context.memory));
         let operator = if context.tracing.query_tracer().is_some() {
             context.operator_scope()
         } else { Arc::clone(&context) };
@@ -379,6 +380,7 @@ impl PreparedQuery {
 
     async fn open_bound(&self, context: Arc<QueryContext>, schema: Arc<RuntimeSchema>, text: Option<&str>, fill_row_batches: bool,
         bind: impl FnOnce(&Arc<MemoryBudget>) -> Result<BoundParameters>) -> Result<QueryCursor> {
+        let context = context.execution_child_with_memory(Arc::clone(&context.memory));
         let query_span = crate::trace::QueryTrace::start(&context, text);
         let context = match &query_span {
             None if context.tracing.parent.is_none() => context,
