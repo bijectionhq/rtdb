@@ -652,7 +652,7 @@ impl ReadCall {
                     return Err(crate::protocol::pages::cursor_expired(floor, last_restore));
                 }
                 AdapterChanges::Touches { through, times, .. } => RowChangeResponse::Page(proto::RowChangePage {
-                    certificate: None, frame: None, frame_sealed: None, placement_boundary: false, owner_complete_through: None,
+                    certificate: None, frame: None, frame_sealed: None, placement_boundary: false, owner_complete_through: None, tenancy_boundary: false,
                     after: request.after,
                     through: Some(proto::Cut {
                         database_id: to_wire(database), position: through,

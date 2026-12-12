@@ -277,7 +277,7 @@ async fn project_change_window<A>(
     let time = times.get(&last).ok_or_else(incomplete)?;
     let range_completeness = read.interests.range_completeness(last, through_event.is_some()).collect();
     let page = proto::RowChangePage {
-        certificate: None, frame: None, frame_sealed: None, placement_boundary: false, owner_complete_through: None,
+        certificate: None, frame: None, frame_sealed: None, placement_boundary: false, owner_complete_through: None, tenancy_boundary: false,
         after: read.after,
         through: Some(proto::Cut { database_id: to_wire(database), position: last, time_micros: (last > 0).then_some(time.0) }),
         groups: wire_groups,

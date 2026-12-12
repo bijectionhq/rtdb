@@ -268,11 +268,13 @@ impl crate::LogShardDatabases {
         }
         let incarnation = logkeeper_contract::Lsn(judge.fold.incarnation.marker_lsn);
         if boundary {
-            let kind = ReadKind::FeedBoundary { after: after.0 };
-            let proof = build(self, database, placement, Some(home), limit, selection, &kind, incarnation).await?;
             if next.is_some_and(|leaf| matches!(leaf.kind, TrailKind::Tenancy { .. })) {
+                let kind = ReadKind::TenancyBoundary { after: after.0 };
+                let proof = build(self, database, placement, Some(home), limit, selection, &kind, incarnation).await?;
                 return Ok(ArchiveOwnerCut::TenancyBoundary(proof));
             }
+            let kind = ReadKind::FeedBoundary { after: after.0 };
+            let proof = build(self, database, placement, Some(home), limit, selection, &kind, incarnation).await?;
             return Ok(ArchiveOwnerCut::Boundary(proof));
         }
         let at_v = row(&opening.owners, owner.0).ok_or_else(missing)?;

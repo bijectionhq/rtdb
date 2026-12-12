@@ -1432,6 +1432,8 @@ entity CertifiedOwnerPage {
 -- The archive opens the retained tenancy proof when an owner page requests a seat.
 -- A tenancy edit that misses the selected cells leaves an owner page open.
 -- The archive ends the page before an edit that reaches the selection and identifies that boundary independently of a placement boundary.
+-- An owner scope that names a tenancy receives its echo only beside the certificate of that seat.
+-- A tenancy boundary carries evidence of the intersecting edit at its own version and carries no owner completeness.
 
 -- Custody tenancy §A.3 (SP4′): after the Home drain, an ordinary Place refuses a move that would leave a changed owner boundary inside a seated span.
 -- A boundary in a vacant range or at a span edge may move, and a move may eliminate an existing boundary.

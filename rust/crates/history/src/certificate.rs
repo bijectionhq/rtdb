@@ -528,6 +528,8 @@ pub enum ReadKind {
     Tenancy,
     /// A dedicated one-version feed page at a roster change.
     FeedBoundary { after: u64 },
+    /// A one-version notification at an intersecting edit of the selected tenancy.
+    TenancyBoundary { after: u64 },
     /// A feed page `(after, v]`.
     Feed { after: u64 },
     /// A page of a single owner, across no boundary that changes its selected cells.
@@ -651,7 +653,7 @@ pub fn judge(
 ) -> Result<Verdict, Invalid> {
     match evidence {
         CutEvidence::Certified(certificate) => verify(certificate, database, v, selection, kind, state).map(Verdict::Certified),
-        _ if matches!(kind, ReadKind::OwnerPage { .. }) => Err(Invalid::Downgrade),
+        _ if matches!(kind, ReadKind::OwnerPage { .. } | ReadKind::TenancyBoundary { .. }) => Err(Invalid::Downgrade),
         CutEvidence::SingleLog(frame) => single_log(frame, database, v).map(|at| Verdict::SingleLog { at }),
         CutEvidence::Embedded => Ok(Verdict::Embedded),
     }
@@ -794,6 +796,8 @@ pub fn verify(
         ReadKind::Head if v < state.head_watermark => return Err(Invalid::Head),
         ReadKind::FeedBoundary { after } if after.checked_add(1) != Some(v) || e_v.version != v => return Err(Invalid::Feed),
         ReadKind::FeedBoundary { .. } if !affects_selection(&e_v, &selection.windows) => return Err(Invalid::Feed),
+        ReadKind::TenancyBoundary { after } if after.checked_add(1) != Some(v) || e_v.version != v
+            || !matches!(e_v.kind, TrailKind::Tenancy { .. }) || !affects_selection(&e_v, &selection.windows) => return Err(Invalid::Tenancy),
         ReadKind::OwnerPage { after, owner, witness, tenancy: expected } => {
             if *after >= v {
                 return Err(Invalid::Feed);
@@ -816,7 +820,7 @@ pub fn verify(
                 return Err(Invalid::Ack);
             }
         }
-        ReadKind::Head | ReadKind::Pinned | ReadKind::Exact | ReadKind::Coverage | ReadKind::Tenancy | ReadKind::Feed { .. } | ReadKind::FeedBoundary { .. }
+        ReadKind::Head | ReadKind::Pinned | ReadKind::Exact | ReadKind::Coverage | ReadKind::Tenancy | ReadKind::Feed { .. } | ReadKind::FeedBoundary { .. } | ReadKind::TenancyBoundary { .. }
             | ReadKind::Ack(AckCommit::Single { .. }) => {}
     }
 

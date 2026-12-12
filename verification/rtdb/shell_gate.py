@@ -16825,6 +16825,16 @@ class ShellTests(unittest.TestCase):
              ("if matches!(kind, ReadKind::Tenancy)",)),
             ("SP8′ the archive clips the page before a relevant tenure boundary",
              "next.map(|leaf| Version(leaf.version))", ("None",)),
+            ("SP8′ the boundary authenticates an intersecting edit at its own version",
+             "!matches!(e_v.kind, TrailKind::Tenancy { .. }) || !affects_selection(&e_v, &selection.windows)",
+             ("!affects_selection(&e_v, &selection.windows)", "!matches!(e_v.kind, TrailKind::Tenancy { .. })")),
+            ("SP8′ the normal archive route opens the requested tenancy",
+             "archive.certify(after, target, &selection, owner.hint, owner.tenancy)", ("archive.certify(after, target, &selection, owner.hint, None)",)),
+            ("SP8′ a wire page only echoes tenancy beside its proof",
+             "progress.tenancy.is_none() || progress.certificate.as_ref().is_some_and(|proof| proof.tenancy.is_some())",
+             ("true",)),
+            ("SP8′ a wire boundary carries no owner progress",
+             "&& page.owner_complete_through.is_none()", ("",)),
         ):
             self.check_rejected_replacements("tenancy-completeness", law, original, mutants)
 

@@ -787,3 +787,27 @@ fn owner_tenancy_pages_prove_a_clipped_seat_across_only_unrelated_edits() {
     proof.at_version.proof = prove(&world.trail(), 2, 1);
     assert_eq!(check(&proof, 39, TOP + 10, expected), Err(Invalid::Membership));
 }
+
+#[test]
+fn a_tenancy_boundary_proves_the_intersecting_edit_at_its_version() {
+    let mut world = World::new();
+    let base = world.trail()[0];
+    let far = CellRange { start: TOP + 20, end: Some(TOP + 30) };
+    let near = CellRange { start: TOP, end: Some(TOP + 10) };
+    let spans = [span(&world, near), span(&world, far)];
+    world.tenancy_trail.push(TrailLeaf {
+        version: 40, kind: TrailKind::Tenancy { changed: near }, tenancy: Some(tree_of(&spans)), ..base
+    });
+    let trail = world.trail();
+    let mut proof = world.certificate(40);
+    proof.at_version = TrailProof { leaves: trail[1..].to_vec(), proof: prove(&trail, 1, 1) };
+    let check = |page, at, after, window| verify(page, database(HOME), at, &Selection { tables: vec![7], windows: vec![window] },
+        &ReadKind::TenancyBoundary { after }, &mut ClientState::default());
+    assert!(check(&proof, 40, 39, near).is_ok());
+    assert_eq!(check(&proof, 40, 39, far), Err(Invalid::Tenancy));
+    assert_eq!(check(&proof, 40, 38, near), Err(Invalid::Tenancy));
+
+    let mut placement = world.certificate(base.version);
+    placement.at_version = TrailProof { leaves: trail.clone(), proof: prove(&trail, 0, 2) };
+    assert_eq!(check(&placement, base.version, base.version - 1, near), Err(Invalid::Tenancy));
+}

@@ -2814,6 +2814,8 @@ message RowChangePage {
   bool placement_boundary = 10;
   // Single-owner feed progress. On these pages the certificate, if requested, is inside this field.
   OwnerCompleteThrough owner_complete_through = 12;
+  // An intersecting tenancy edit at through.position. This boundary does not advance owner completeness.
+  bool tenancy_boundary = 13;
 }
 
 message OwnerCompleteThrough {
@@ -2948,6 +2950,7 @@ message OwnerScope {
   Table table = 1;
   CellWindow cells = 2;
   optional uint32 owner_hint = 3;
+  TenancyRef tenancy = 4;
 }
 
 message SealedChangesRequest {

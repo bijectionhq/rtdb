@@ -52,8 +52,10 @@ pub(crate) fn sealed_change_page(
         return Err(invalid());
     }
     if request.owner_scoped {
-        let certified = if page.placement_boundary {
-            page.owner_complete_through.is_none()
+        let certified = if page.placement_boundary || page.tenancy_boundary {
+            page.placement_boundary != page.tenancy_boundary
+                && page.owner_complete_through.is_none()
+                && (!page.tenancy_boundary || page.groups.is_empty())
                 && page.after.checked_add(1) == Some(through)
                 && page.certificate.as_ref().is_some_and(|certificate| certificate.version == through)
         } else {
@@ -61,6 +63,8 @@ pub(crate) fn sealed_change_page(
                 progress.version >= through && request.through.is_none_or(|target| progress.version <= target)
                     && progress.certificate.as_ref().is_some_and(|proof| proof.version == progress.version)
                     && progress.time_micros.is_some() == progress.time_witness.is_some()
+                    && progress.tenancy == request.owner_tenancy.map(rtdb_adapter_api::evidence::certificate::encode_owner_tenancy)
+                    && (progress.tenancy.is_none() || progress.certificate.as_ref().is_some_and(|proof| proof.tenancy.is_some()))
             })
         };
         if !certified || page.sealed.is_some() || page.frame.is_some() || page.frame_sealed.is_some() || through <= page.after {
@@ -68,7 +72,7 @@ pub(crate) fn sealed_change_page(
         }
         return change_groups(page, interests, through, false);
     }
-    if page.owner_complete_through.is_some() { return Err(invalid()); }
+    if page.owner_complete_through.is_some() || page.tenancy_boundary { return Err(invalid()); }
     if through > 0 {
         sealed(page.sealed.as_ref(), through)?;
         seal_kind(page.sealed.as_ref(), proto::SealKind::Exact)?;

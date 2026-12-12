@@ -179,15 +179,20 @@ impl BoundHeads {
         let selection = Selection { tables: vec![oid], windows: vec![owner.cells] };
         let after = Version(request.after);
         let target = Version(request.through.unwrap_or(u64::MAX));
-        let certificate = archive.certify(after, target, &selection, owner.hint).await.map_err(archive_refusal)?;
-        let response = match certificate {
-            ArchiveOwnerCut::Boundary(certificate) | ArchiveOwnerCut::TenancyBoundary(certificate) => RowChangeResponse::Page(proto::RowChangePage {
+        let certificate = archive.certify(after, target, &selection, owner.hint, owner.tenancy).await.map_err(archive_refusal)?;
+        let boundary_page = |certificate: rtdb_history::certificate::Certificate, tenancy_boundary| -> Reply<RowChangeResponse> {
+            Ok(RowChangeResponse::Page(proto::RowChangePage {
                 after: after.0,
                 through: Some(proto::Cut { database_id: Bytes::copy_from_slice(&request.database.0), position: certificate.version, time_micros: None }),
-                placement_boundary: true,
+                placement_boundary: !tenancy_boundary,
+                tenancy_boundary,
                 certificate: Some(rtdb_adapter_api::evidence::certificate::encode(&certificate).map_err(archive_refusal)?),
                 ..Default::default()
-            }),
+            }))
+        };
+        let response = match certificate {
+            ArchiveOwnerCut::Boundary(certificate) => boundary_page(certificate, false)?,
+            ArchiveOwnerCut::TenancyBoundary(certificate) => boundary_page(certificate, true)?,
             ArchiveOwnerCut::Page { certificate, owner: verified, witness } => {
                 let owner_id = ShardId(verified.owner);
                 let head = archive.owner_head(&certificate, owner_id).await.map_err(archive_refusal)?;
@@ -209,7 +214,7 @@ impl BoundHeads {
                             certificate: Some(rtdb_adapter_api::evidence::certificate::encode(&certificate).map_err(archive_refusal)?),
                             time_witness: witness.as_ref().map(rtdb_adapter_api::evidence::certificate::encode_time_witness)
                                 .transpose().map_err(archive_refusal)?,
-                            tenancy: None,
+                            tenancy: owner.tenancy.map(rtdb_adapter_api::evidence::certificate::encode_owner_tenancy),
                         });
                         RowChangeResponse::Page(page)
                     }

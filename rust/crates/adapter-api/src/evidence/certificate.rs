@@ -390,20 +390,39 @@ pub fn verify_change_page(
 ) -> Result<Option<Verdict>> {
     let invalid = || Invalid::Malformed.anomaly();
     let cut = required(&page.through)?;
-    if cut.database_id.as_ref() != database || page.after != after || cut.position < after || page.owner_complete_through.is_some() {
+    if cut.database_id.as_ref() != database || page.after != after || cut.position < after || page.owner_complete_through.is_some()
+        || (page.tenancy_boundary && (page.placement_boundary || !page.groups.is_empty()))
+    {
         return Err(invalid());
     }
-    let kind = if page.placement_boundary { ReadKind::FeedBoundary { after } } else { ReadKind::Feed { after } };
+    let kind = if page.tenancy_boundary {
+        ReadKind::TenancyBoundary { after }
+    } else if page.placement_boundary {
+        ReadKind::FeedBoundary { after }
+    } else {
+        ReadKind::Feed { after }
+    };
     if let Some(certificate) = &page.certificate {
         return verify_wire(certificate, database, cut.position, selection, &kind, state).map(Verdict::Certified).map(Some);
     }
-    if page.placement_boundary { return Err(invalid()); }
+    if page.placement_boundary || page.tenancy_boundary { return Err(invalid()); }
     if cut.position == 0 && page.frame.is_none() && page.frame_sealed.is_none() && page.sealed.is_none() {
         return Ok(None);
     }
     let sealed = page.frame_sealed.as_ref().or(page.sealed.as_ref()).ok_or_else(invalid)?;
     let evidence = CutEvidence::SingleLog(Box::new(sealed_frame(sealed, required(&page.frame)?)?));
     judge(&evidence, database, cut.position, selection, &kind, state).map(Some)
+}
+
+pub fn decode_owner_tenancy(wire: &proto::TenancyRef) -> Result<core::OwnerTenancy> {
+    let invalid = || Invalid::Malformed.anomaly();
+    let participant = wire.participant.as_ref().try_into().map_err(|_| invalid())?;
+    if wire.tenure == 0 { return Err(invalid()); }
+    Ok(core::OwnerTenancy { participant, tenure: wire.tenure })
+}
+
+pub fn encode_owner_tenancy(tenancy: core::OwnerTenancy) -> proto::TenancyRef {
+    proto::TenancyRef { participant: Bytes::copy_from_slice(&tenancy.participant), tenure: tenancy.tenure }
 }
 
 /// Encodes the three-valued time proof attached to a certified owner page.
@@ -440,17 +459,14 @@ fn verify_owner_progress(
     let cut = required(&page.through)?;
     let complete = required(&page.owner_complete_through)?;
     if cut.database_id.as_ref() != database || page.after != after || cut.position <= after || cut.position > complete.version
-        || complete.owner != owner || complete.tenancy.as_ref() != tenancy || page.certificate.is_some() || page.placement_boundary
+        || complete.owner != owner || complete.tenancy.as_ref() != tenancy || page.certificate.is_some()
+        || page.placement_boundary || page.tenancy_boundary
         || page.sealed.is_some() || page.frame.is_some() || page.frame_sealed.is_some()
     {
         return Err(invalid());
     }
     let witness = complete.time_witness.as_ref().map(decode_time_witness).transpose()?;
-    let tenancy = tenancy.map(|value| {
-        let participant = value.participant.as_ref().try_into().map_err(|_| invalid())?;
-        if value.tenure == 0 { return Err(invalid()); }
-        Ok(core::OwnerTenancy { participant, tenure: value.tenure })
-    }).transpose()?;
+    let tenancy = tenancy.map(decode_owner_tenancy).transpose()?;
     let kind = ReadKind::OwnerPage { after, owner, witness, tenancy };
     let mut next = state.clone();
     let verified = verify_wire(required(&complete.certificate)?, database, complete.version, selection, &kind, &mut next)?;

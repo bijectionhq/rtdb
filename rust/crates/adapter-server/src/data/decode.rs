@@ -557,12 +557,14 @@ pub(crate) struct SealedChangeRange {
     pub(crate) limit_groups: u32,
     pub(crate) indexed: bool,
     pub(crate) owner_scoped: bool,
+    pub(crate) owner_tenancy: Option<rtdb_history::certificate::OwnerTenancy>,
 }
 
 pub(crate) struct DecodedOwnerScope {
     pub(crate) table: rtdb_typed::model::TableName,
     pub(crate) cells: rtdb_value::cell::CellRange,
     pub(crate) hint: Option<rtdb_format::log_record::shard::ShardId>,
+    pub(crate) tenancy: Option<rtdb_history::certificate::OwnerTenancy>,
 }
 
 impl TryFrom<&proto::OwnerScope> for DecodedOwnerScope {
@@ -574,7 +576,9 @@ impl TryFrom<&proto::OwnerScope> for DecodedOwnerScope {
         let cells = scope.cells.as_ref().ok_or_else(|| invalid_request_status("an owner scope names a cell window"))?;
         let cells = rtdb_value::cell::CellRange::new(cells.start, cells.end)
             .map_err(|_| invalid_request_status("an owner scope names a nonempty cell window"))?;
-        Ok(Self { table, cells, hint: scope.owner_hint.map(rtdb_format::log_record::shard::ShardId) })
+        let tenancy = scope.tenancy.as_ref().map(rtdb_adapter_api::evidence::certificate::decode_owner_tenancy)
+            .transpose().map_err(|_| invalid_request_status("an owner tenancy names a 32-byte participant digest and a positive tenure"))?;
+        Ok(Self { table, cells, hint: scope.owner_hint.map(rtdb_format::log_record::shard::ShardId), tenancy })
     }
 }
 
@@ -605,7 +609,8 @@ impl TryFrom<proto::SealedChangesRequest> for DecodedSealedChanges {
             array
         });
         let range = SealedChangeRange { database, after: request.after, through: request.through,
-            limit_groups: request.limit_groups, indexed: interests.is_indexed(), owner_scoped: owner_scope.is_some() };
+            limit_groups: request.limit_groups, indexed: interests.is_indexed(), owner_scoped: owner_scope.is_some(),
+            owner_tenancy: owner_scope.as_ref().and_then(|owner| owner.tenancy) };
         Ok(Self { range, interests, owner_scope, expected_registry_digest })
     }
 }

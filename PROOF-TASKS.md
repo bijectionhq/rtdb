@@ -4340,6 +4340,15 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: NOTE-rev3 §A.3 SP4′, R87 A20-P.
 - mutation-controls: Check before draining, accept a new interior cut, judge inherited spans as seated, or reject a co-location.
 
+## Custody tenancy owner-archive wire
+
+- status: todo
+- files: `rust/crates/{adapter-api,adapter-server,history}/src`, `rust/crates/shard/src/multi/reads/certificate.rs`, `spec/shard.allium`.
+- obligation: A tenancy boundary authenticates the intersecting tenure edit at its version without certifying owner progress.
+  An ordinary page's tenure matches the request and its proof.
+- maps-to: NOTE-rev3 §A.7 step 5′ and §A.8 SP8′.
+- mutation-controls: Use placement evidence for a tenancy boundary, omit the nested proof, or echo a different seat.
+
 ### R87 X.21 fenced Xact digest recovery
 
 - status: todo

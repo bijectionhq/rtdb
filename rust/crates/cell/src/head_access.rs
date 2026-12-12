@@ -177,8 +177,9 @@ impl OwnerArchive {
     pub async fn certify(
         &self, after: rtdb_value::coord::Version, through: rtdb_value::coord::Version,
         selection: &rtdb_history::certificate::Selection, hint: Option<rtdb_format::log_record::shard::ShardId>,
+        tenancy: Option<rtdb_history::certificate::OwnerTenancy>,
     ) -> Result<rtdb_shard::ArchiveOwnerCut> {
-        self.databases.certify_archive_owner_page(self.home.state(), after, through, selection, hint, None).await
+        self.databases.certify_archive_owner_page(self.home.state(), after, through, selection, hint, tenancy).await
     }
 
     pub async fn owner_head(
