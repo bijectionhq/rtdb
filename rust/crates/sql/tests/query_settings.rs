@@ -67,7 +67,16 @@ fn snapshot_settings_keep_lexical_parameter_indices_and_validate_literals_at_bin
 
 #[test]
 fn settings_are_top_level_query_prefixes_and_all_duplicate_occurrences_are_planned() {
-    for sql in ["SETTING CLOCK_TIME='2020-01-01Z' INSERT INTO foo (_id) VALUES (1)", "SELECT * FROM (SETTING CLOCK_TIME='2020-01-01Z' SELECT 1) x", "SETTING CLOCK_TIME '2020-01-01Z' SELECT 1"] { assert!(rtdb_sql::parse_in(sql, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).is_err()); }
+    for sql in [
+        "SETTING CLOCK_TIME='2020-01-01Z' INSERT INTO foo (_id) VALUES (1)",
+        "INSERT INTO foo (_id) SETTING CLOCK_TIME='2020-01-01Z' SELECT 1",
+        "SELECT * FROM (SETTING CLOCK_TIME='2020-01-01Z' SELECT 1) x",
+        "WITH x AS (SETTING CLOCK_TIME='2020-01-01Z' SELECT 1) SELECT * FROM x",
+        "SELECT (SETTING CLOCK_TIME='2020-01-01Z' SELECT 1)",
+        "SETTING CLOCK_TIME '2020-01-01Z' SELECT 1",
+    ] {
+        assert!(rtdb_sql::parse_in(sql, &rtdb_budget::memory::MemoryBudget::new(1 << 24)).is_err(), "{sql}");
+    }
     assert!(prepare("SETTING CLOCK_TIME=TIMESTAMP 'invalid',CLOCK_TIME='2020-01-01Z' SELECT 1", &context().catalog, &PrepareOptions::default()).is_err());
     let duplicate = prepare("SETTING CLOCK_TIME='2020-01-01Z',CLOCK_TIME='2021-01-01Z' SELECT CURRENT_TIMESTAMP", &context().catalog, &PrepareOptions::default()).unwrap();
     assert_eq!(duplicate.settings.clock_time, Some(SettingValue::Literal(V::Utf8("2021-01-01Z".into()))));

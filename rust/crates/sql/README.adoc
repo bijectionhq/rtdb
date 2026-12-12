@@ -129,7 +129,8 @@ Prepared-statement commands, COPY, and database lifecycle commands use the separ
 Table names, table aliases and their column lists, INSERT column lists, UPDATE assignment targets, and JOIN USING columns apply XTDB's reserved-word rules.
 Non-reserved keywords can appear unquoted in these positions, and double quotes delimit a reserved word or a case-sensitive name.
 INSERT columns, UPDATE assignment targets, and JOIN USING columns are unqualified.
-Query-level `SETTING` prefixes bind default valid/system extents into table scans, with explicit table extents taking precedence.
+A `SETTING` prefix belongs to the statement query.
+Its default valid/system extents reach nested scans, with explicit table extents taking precedence.
 The passive `QuerySettings` value retains clock, snapshot-token and snapshot-time metadata alongside the prepared relation; repeated settings are all planned and the last occurrence determines the value.
 Its passive `SettingValue` distinguishes literals, unadmitted `CLOCK_TIME` timestamp literals, parameters and unevaluated forms, retaining the parameter count of forms whose scalar type is never needed.
 Ignored snapshot-time settings and overwritten settings still validate expression operators, function names, arities and typed literal spelling without scalar type checking.

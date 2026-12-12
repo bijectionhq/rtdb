@@ -69,6 +69,9 @@ pub struct Parser<'b> {
 
 mod query;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum QueryPosition { Statement, Nested }
+
 impl<'b> Parser<'b> {
     pub fn new(tokens: Vec<Token>, budget: &'b mut ParseBudget) -> Self {
         Self {
@@ -291,7 +294,7 @@ impl<'b> Parser<'b> {
         if self.is_kw("XTQL") {
             return self.parse_embedded_xtql().map(Statement::Xtql);
         }
-        self.parse_query().map(|q| Statement::Query(Box::new(q)))
+        self.parse_query_in(QueryPosition::Statement).map(|q| Statement::Query(Box::new(q)))
     }
 
     // -----------------------------------------------------------------------
@@ -714,7 +717,7 @@ impl<'b> Parser<'b> {
         let target = if self.is_punct(Punct::LParen) {
             let open_paren_end = self.advance().span.end;
             let q_start = self.current().span;
-            let query = self.parse_query()?;
+            let query = self.parse_query_in(QueryPosition::Statement)?;
             let query_span = q_start.merge(self.prev_span());
             self.expect_punct(Punct::RParen)?;
             CopyTarget::Query {
@@ -802,16 +805,23 @@ impl<'b> Parser<'b> {
     // -----------------------------------------------------------------------
 
     fn parse_query(&mut self) -> Result<Query, ParseError> {
+        self.parse_query_in(QueryPosition::Nested)
+    }
+
+    fn parse_query_in(&mut self, position: QueryPosition) -> Result<Query, ParseError> {
         self.enter()?;
-        let res = self.parse_query_inner();
+        let res = self.parse_query_inner(position);
         self.leave();
         res
     }
 
-    fn parse_query_inner(&mut self) -> Result<Query, ParseError> {
+    fn parse_query_inner(&mut self, position: QueryPosition) -> Result<Query, ParseError> {
         let start = self.current().span;
         let mut settings = Vec::new();
         if self.eat_kw("SETTING") {
+            if position == QueryPosition::Nested {
+                return Err(self.detail_error(start, "SETTING must prefix a statement query"));
+            }
             loop {
                 let s_start = self.current().span;
                 if self.eat_kw("DEFAULT") {
