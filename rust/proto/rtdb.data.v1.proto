@@ -1252,6 +1252,7 @@ message OwnerCounterCursor {
   uint64 writer_epoch = 3;
   uint32 owner = 4;
   uint64 owner_epoch = 5;
+  int64 due_through_micros = 6;
 }
 
 message OwnerCounterPageRequest {
@@ -1260,6 +1261,8 @@ message OwnerCounterPageRequest {
   uint64 writer_epoch = 3;
   uint32 owner = 4;
   bytes continuation = 5;
+  // The due wake being swept. This is a selection bound, never a clock witness.
+  optional int64 due_through_micros = 6;
 }
 
 message OwnerCounterPage {

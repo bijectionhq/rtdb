@@ -53,13 +53,13 @@ fn folds_a_batch_once_and_preserves_every_amount_at_a_restore_cap() {
         .unwrap();
     assert!(
         counters
-            .page(TENURE, Version(2), Timestamp(19), None)
+            .page(TENURE, Version(2), Timestamp(19), Timestamp(30), None)
             .counters
             .is_empty()
     );
     assert_eq!(
         counters
-            .page(TENURE, Version(2), Timestamp(20), None)
+            .page(TENURE, Version(2), Timestamp(20), Timestamp(30), None)
             .counters[0]
             .amount,
         15
@@ -68,7 +68,7 @@ fn folds_a_batch_once_and_preserves_every_amount_at_a_restore_cap() {
     counters.rewind(Version(1));
     assert_eq!(
         counters
-            .page(TENURE, Version(2), Timestamp(20), None)
+            .page(TENURE, Version(2), Timestamp(20), Timestamp(30), None)
             .counters[0]
             .amount,
         8
@@ -81,11 +81,28 @@ fn folds_a_batch_once_and_preserves_every_amount_at_a_restore_cap() {
 }
 
 #[test]
+fn a_later_deadline_does_not_defer_an_earlier_wake() {
+    let mut counters = OwnerCounterSnapshot::default();
+    let later = Add {
+        close_at_micros: 30,
+        ..add(2, 1)
+    };
+    counters
+        .fold(&adds(vec![add(1, 1), later]), Timestamp(4), Version(1))
+        .unwrap();
+    let early = counters.page(TENURE, Version(1), Timestamp(19), Timestamp(20), None);
+    assert_eq!(early.next_due_micros, Some(20));
+    let due = counters.page(TENURE, Version(1), Timestamp(20), Timestamp(20), None);
+    assert_eq!(due.counters.len(), 1);
+    assert_eq!(due.next_due_micros, None);
+}
+
+#[test]
 fn pages_past_a_parked_counter_and_refuses_stale_settlement_independently() {
     let mut counters = OwnerCounterSnapshot::default();
     let adds = adds((0..=PAGE_SIZE as u8).map(|key| add(key, 1)).collect());
     counters.fold(&adds, Timestamp(4), Version(1)).unwrap();
-    let first = counters.page(TENURE, Version(1), Timestamp(20), None);
+    let first = counters.page(TENURE, Version(1), Timestamp(20), Timestamp(30), None);
     assert_eq!(first.counters.len(), PAGE_SIZE);
     let a = &first.counters[0];
     let b = &first.counters[1];
@@ -118,12 +135,18 @@ fn pages_past_a_parked_counter_and_refuses_stale_settlement_independently() {
             Version(3),
         )
         .unwrap();
-    let final_page = counters.page(TENURE, Version(3), Timestamp(22), first.next.as_ref());
+    let final_page = counters.page(
+        TENURE,
+        Version(3),
+        Timestamp(22),
+        Timestamp(30),
+        first.next.as_ref(),
+    );
     assert_eq!(final_page.counters.len(), 1);
     assert!(final_page.next.is_none());
     assert_eq!(
         counters
-            .page(TENURE, Version(3), Timestamp(22), None)
+            .page(TENURE, Version(3), Timestamp(22), Timestamp(30), None)
             .counters
             .len(),
         PAGE_SIZE - 2

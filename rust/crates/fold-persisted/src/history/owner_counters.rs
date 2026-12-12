@@ -266,6 +266,7 @@ impl OwnerCounterSnapshot {
         serving: Tenure,
         through: Version,
         floor: Timestamp,
+        due_through: Timestamp,
         after: Option<&Address>,
     ) -> CounterPage {
         let lower = after.map_or(Bound::Unbounded, Bound::Excluded);
@@ -290,7 +291,11 @@ impl OwnerCounterSnapshot {
                 },
             )) = images.last()
             {
-                if ready(address.tenure, serving, *due_micros, *attempt, floor) {
+                let due = counter_due(address.tenure, serving, *due_micros, *attempt);
+                if due > due_through.0 {
+                    continue;
+                }
+                if due <= floor.0 {
                     counters.push(ClosedCounter {
                         address: address.clone(),
                         revision: *revision,
@@ -298,9 +303,8 @@ impl OwnerCounterSnapshot {
                         attempt: *attempt,
                     });
                 } else {
-                    next_due_micros = Some(
-                        next_due_micros.map_or(*due_micros, |first: i64| first.min(*due_micros)),
-                    );
+                    next_due_micros =
+                        Some(next_due_micros.map_or(due, |first: i64| first.min(due)));
                 }
             }
         }
@@ -412,7 +416,15 @@ fn ready(
     attempt: u32,
     floor: Timestamp,
 ) -> bool {
-    (original != serving && attempt == 0) || due_micros <= floor.0
+    counter_due(original, serving, due_micros, attempt) <= floor.0
+}
+
+fn counter_due(original: Tenure, serving: Tenure, due_micros: i64, attempt: u32) -> i64 {
+    if original != serving && attempt == 0 {
+        Timestamp::MIN.0
+    } else {
+        due_micros
+    }
 }
 
 impl DbHead {
@@ -499,11 +511,12 @@ impl DbHead {
         serving: Tenure,
         through: Version,
         floor: Timestamp,
+        due_through: Timestamp,
         after: Option<&Address>,
     ) -> CounterPage {
         self.index
             .owner_counters
-            .page(serving, through, floor, after)
+            .page(serving, through, floor, due_through, after)
     }
 }
 

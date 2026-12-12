@@ -15,6 +15,11 @@ impl DataService {
         let admitted = Admitted::of(&request)?;
         let (metadata, _, body) = request.into_parts();
         let database = crate::data::decode::database(&body.database_id)?;
+        let due_through = body
+            .due_through_micros
+            .filter(|at| *at >= 0)
+            .map(rtdb_value::timestamp::Timestamp)
+            .ok_or_else(|| invalid_request_status("An owner counter sweep requires a due wake"))?;
         if body.writer_epoch == 0 || body.continuation.len() > MAX_OWNER_COUNTER_CURSOR_BYTES {
             return Err(invalid_request_status(
                 "Invalid owner counter sweep authority or continuation",
@@ -84,8 +89,12 @@ impl DataService {
         let owner = rtdb_format::log_record::shard::ShardId(body.owner);
         let held = run(
             &admitted,
-            call.attachment()
-                .owner_counter_page(owner, body.writer_epoch, after.as_ref()),
+            call.attachment().owner_counter_page(
+                owner,
+                body.writer_epoch,
+                due_through,
+                after.as_ref(),
+            ),
             RefusalEffect::NotApplied,
         )
         .await?
@@ -96,6 +105,7 @@ impl DataService {
                 || cursor.writer_epoch != body.writer_epoch
                 || cursor.owner != body.owner
                 || cursor.owner_epoch != held.tenure.epoch
+                || cursor.due_through_micros != due_through.0
         }) {
             return Err(refused(crate::protocol::pages::cursor_expired(
                 proto::Cut {
@@ -119,6 +129,7 @@ impl DataService {
                     writer_epoch: body.writer_epoch,
                     owner: body.owner,
                     owner_epoch: held.tenure.epoch,
+                    due_through_micros: due_through.0,
                 };
                 run(
                     &admitted,

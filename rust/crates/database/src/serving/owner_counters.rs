@@ -25,13 +25,14 @@ impl PlacedDatabase {
         &self,
         owner: ShardId,
         writer_epoch: u64,
+        due_through: Timestamp,
         after: Option<&Address>,
     ) -> Result<CounterCoverage> {
         self.serve(async {
             let captured = self
-                .capture_counter_page(owner, writer_epoch, after)
+                .capture_counter_page(owner, writer_epoch, due_through, after)
                 .await?;
-            if after.is_some() || captured.page.next_due_micros.is_none() {
+            if captured.page.next_due_micros.is_none() {
                 return Ok(captured);
             }
             if self.handle.writes.is_sharded() {
@@ -42,7 +43,8 @@ impl PlacedDatabase {
                     .advance_idle_owner_time(captured.cut.basis.version(), Version(u64::MAX))
                     .await?;
             }
-            self.capture_counter_page(owner, writer_epoch, after).await
+            self.capture_counter_page(owner, writer_epoch, due_through, after)
+                .await
         })
         .await
     }
@@ -51,6 +53,7 @@ impl PlacedDatabase {
         &self,
         owner: ShardId,
         writer_epoch: u64,
+        due_through: Timestamp,
         after: Option<&Address>,
     ) -> Result<CounterCoverage> {
         let read = self.adapter_witness_head().await?;
@@ -85,6 +88,7 @@ impl PlacedDatabase {
                 },
                 read.cut,
                 floor,
+                due_through,
                 after,
             );
             pin.require_held()?;
@@ -113,6 +117,7 @@ impl PlacedDatabase {
             },
             cut,
             floor,
+            due_through,
             after,
         ))
     }
@@ -124,6 +129,7 @@ fn coverage(
     tenure: Tenure,
     cut: Cut,
     floor: Timestamp,
+    due_through: Timestamp,
     after: Option<&Address>,
 ) -> CounterCoverage {
     let through = cut.basis.version();
@@ -142,6 +148,6 @@ fn coverage(
             .find(|restore| restore.at <= through.0)
             .map(|restore| restore.mark()),
         erasure_dependency: owner.index().edep_at(through).unwrap_or_default(),
-        page: owner.owner_counter_page(tenure, through, floor, after),
+        page: owner.owner_counter_page(tenure, through, floor, due_through, after),
     }
 }

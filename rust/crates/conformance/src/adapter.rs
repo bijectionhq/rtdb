@@ -531,7 +531,7 @@ impl Adapter {
         loop {
             let request = self.request(wire::OwnerCounterPageRequest {
                 database: self.target.name.clone(), database_id: Bytes::copy_from_slice(&self.target.id),
-                writer_epoch: epoch, owner: 0, continuation: continuation.clone(),
+                writer_epoch: epoch, owner: 0, continuation: continuation.clone(), due_through_micros: Some(close),
             });
             let page = self.data.owner_counter_page(request).await?.into_inner();
             if let Some(counter) = page.counters.iter().find(|row| row.address.as_ref().is_some_and(|address| address.scope.as_ref() == scope.as_slice())) {

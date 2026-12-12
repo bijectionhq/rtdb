@@ -1020,7 +1020,8 @@ rule RefuseIncompatibleDefinition {
 --
 -- A counter becomes deliverable under an authenticated time floor through its closure instant, or when its original tenure seals.
 -- A bounded sweep admits one current serving owner and reads a bounded number of addresses even when every address is open or retired.
--- The sweep continuation binds the database incarnation and both the serving and owner tenures.
+-- A sweep selects counters due through the wake deadline while using only the authenticated time floor for closure.
+-- The sweep continuation binds the database incarnation, both the serving and owner tenures, and the wake deadline.
 -- An empty page with a continuation leaves more addresses to visit.
 -- The committed keeper feed exposes the owner's earliest owed deadline to the subscriber.
 -- Recovery pages the same durable pending ranges, including after a feed gap.
