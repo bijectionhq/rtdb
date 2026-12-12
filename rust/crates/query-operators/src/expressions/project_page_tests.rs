@@ -119,13 +119,16 @@ async fn projection_evaluates_every_row_of_the_first_column_before_the_second_co
 }
 
 #[tokio::test]
-async fn empty_projection_pages_still_admit_each_expression_column() {
+async fn empty_projection_pages_preserve_the_output_columns() {
     let execution = execution();
-    let expression = Expr::binary(BinaryOp::Eq,Expr::Literal(Value::Set(vec![])),Expr::Literal(Value::Set(vec![])));
     let baseline = execution.context.memory().used_bytes();
-    let mut cursor = cursor(Some(vec![]),vec![expression],&execution);
-    assert_eq!(cursor.next_batch().await.err().unwrap().code.name,"rtdb.lang/set-equality");
-    drop(cursor);assert_eq!(execution.context.memory().used_bytes(),baseline);
+    let division = Expr::binary(BinaryOp::Divide, int(1), int(0));
+    let mut cursor = cursor(Some(vec![]), vec![division, int(2)], &execution);
+    let page = cursor.next_batch().await.unwrap().unwrap();
+    assert_eq!((page.len, page.columns.len()), (0, 2));
+    assert!(cursor.next_batch().await.unwrap().is_none());
+    drop((page, cursor));
+    assert_eq!(execution.context.memory().used_bytes(), baseline);
 }
 
 #[tokio::test]
@@ -139,27 +142,39 @@ async fn preceding_column_payload_failure_precedes_later_column_pattern_compilat
 }
 
 #[tokio::test]
-async fn empty_projection_page_compiles_pattern_but_absent_page_does_not() {
+async fn projection_only_compiles_a_pattern_for_a_reached_row() {
     let execution = execution();
     let baseline = execution.context.memory().used_bytes();
-    let mut empty = cursor(Some(vec![]),vec![invalid_pattern()],&execution);
-    assert_eq!(empty.next_batch().await.err().unwrap().code.name,"rtdb.lang/illegal-argument-exception");
-    drop(empty);assert_eq!(execution.context.memory().used_bytes(),baseline);
-    let mut absent = cursor(None,vec![invalid_pattern()],&execution);
+    let mut empty = cursor(Some(vec![]), vec![invalid_pattern()], &execution);
+    let page = empty.next_batch().await.unwrap().unwrap();
+    assert_eq!((page.len, page.columns.len()), (0, 1));
+    assert!(empty.next_batch().await.unwrap().is_none());
+    drop((page, empty));
+    let mut absent = cursor(None, vec![invalid_pattern()], &execution);
     assert!(absent.next_batch().await.unwrap().is_none());
-    drop(absent);assert_eq!(execution.context.memory().used_bytes(),baseline);
+    drop(absent);
+    let mut reached = cursor(Some(vec![1]), vec![invalid_pattern()], &execution);
+    assert_eq!(reached.next_batch().await.err().unwrap().code.name, "rtdb.regex/invalid-pattern");
+    drop(reached);
+    assert_eq!(execution.context.memory().used_bytes(), baseline);
 }
 
 #[tokio::test]
-async fn filter_prepares_pattern_for_an_empty_child_page() {
+async fn filter_only_compiles_a_pattern_for_a_reached_row() {
     let execution = execution();
-    let baseline = execution.context.memory().used_bytes();
-    let predicate = Expr::binary(BinaryOp::Eq,invalid_pattern(),Expr::Literal(Value::Utf8("x".into())));
-    let input = Box::new(Input { rows: Some(vec![]), memory: Arc::clone(execution.context.memory()) });
+    let memory = execution.context.memory();
+    let baseline = memory.used_bytes();
+    let predicate = Expr::binary(BinaryOp::Eq, invalid_pattern(), Expr::Literal(Value::Utf8("x".into())));
     let schema = Schema::new(vec![field(0, LogicalType::Scalar(ScalarType::I64))]).unwrap();
-    let mut filter = BatchFilter::new(input, schema, predicate, execution.clone()).unwrap();
-    assert_eq!(filter.next_batch().await.err().unwrap().code.name,"rtdb.lang/illegal-argument-exception");
-    drop(filter);assert_eq!(execution.context.memory().used_bytes(),baseline);
+    let mut empty = BatchFilter::new(Box::new(Input { rows: Some(vec![]), memory: Arc::clone(memory) }),
+        schema.clone(), predicate.clone(), execution.clone()).unwrap();
+    assert!(empty.next_batch().await.unwrap().is_none());
+    drop(empty);
+    let mut reached = BatchFilter::new(Box::new(Input { rows: Some(vec![1]), memory: Arc::clone(memory) }),
+        schema, predicate, execution.clone()).unwrap();
+    assert_eq!(reached.next_batch().await.err().unwrap().code.name, "rtdb.regex/invalid-pattern");
+    drop(reached);
+    assert_eq!(memory.used_bytes(), baseline);
 }
 
 #[tokio::test]
@@ -178,7 +193,7 @@ async fn projection_publishes_complete_rows_with_retained_cell_charges() {
 }
 
 #[tokio::test]
-async fn passthrough_aliases_reuse_selections_and_charge_value_copies() {
+async fn passthrough_aliases_reuse_selections_and_share_their_backing() {
     use arrow_array::StringArray;
     use {rtdb_columnar::{Column, SelectedColumn}, crate::single_batch};
 
@@ -197,17 +212,27 @@ async fn passthrough_aliases_reuse_selections_and_charge_value_copies() {
     let copied = "v".repeat(4096);
     let (copied_col, copied_charge) = rtdb_columnar::pack_evaluated_column(&[Value::Utf8(copied.clone())], memory).unwrap();
     batch.append_column(copied_col, copied_charge, memory).unwrap();
-    let kept = memory.used_bytes();
+    let selected_owner = Arc::downgrade(batch.column_reservation(0));
+    let copied_owner = Arc::downgrade(batch.column_reservation(1));
     let (unused_col, unused_charge) = rtdb_columnar::pack_evaluated_column(&[Value::Utf8("unused".repeat(1 << 14))], memory).unwrap();
     batch.append_column(unused_col, unused_charge, memory).unwrap();
+    let unused_owner = Arc::downgrade(batch.column_reservation(2));
 
     let pressure = memory.reserve(memory.available_bytes() - (16 << 10)).unwrap();
     let input = single_batch(Some(batch), Arc::clone(&execution.context));
     let mut project = BatchProject::new(input, vec![1, 0, 0, 1], Arc::clone(memory));
     let page = project.next_batch().await.unwrap().unwrap();
     drop(pressure);
-    assert!(memory.used_bytes() >= kept + copied.len());
-    assert!(memory.used_bytes() < kept + (16 << 10));
+    let selected_owner = selected_owner.upgrade().expect("Both aliases retain their source selection");
+    let copied_owner = copied_owner.upgrade().expect("Both aliases retain their source Arrow buffer");
+    for position in [1, 2] {
+        assert!(Arc::ptr_eq(page.column_reservation(position), &selected_owner));
+    }
+    for position in [0, 3] {
+        assert!(Arc::ptr_eq(page.column_reservation(position), &copied_owner));
+    }
+    assert!(unused_owner.upgrade().is_none());
+    drop((selected_owner, copied_owner));
     assert_eq!(page.columns.iter().map(|column| column.value(0).unwrap()).collect::<Vec<_>>(), [
         Value::Utf8(copied.clone()), Value::Utf8(payload.clone()), Value::Utf8(payload), Value::Utf8(copied),
     ]);

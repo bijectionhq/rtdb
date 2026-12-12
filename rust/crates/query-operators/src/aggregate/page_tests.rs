@@ -1040,14 +1040,20 @@ async fn complete_filter_mask_precedes_the_inner_accumulator_factory() {
 }
 
 #[tokio::test]
-async fn empty_semantic_pages_prepare_filters_and_absent_input_preserves_global_count() {
-    let execution = execution(1);let baseline = execution.context.memory.used_bytes();
-    let (mut empty,_) = cursor(&execution,schema(),vec![vec![]],vec![],vec![count(2,Some(bad_regex()))],None);
-    assert_eq!(empty.next_batch().await.err().unwrap().code.name,"rtdb.lang/illegal-argument-exception");drop(empty);
-    let (mut absent,_) = cursor(&execution,schema(),vec![],vec![],vec![count(2,Some(bad_regex()))],None);
-    let page = absent.next_batch().await.unwrap().unwrap();assert_eq!(batch_row(&page, 0),[Value::I64(0)]);
-    assert!(absent.next_batch().await.unwrap().is_none());drop(absent);drop(page);
-    assert_eq!(execution.context.memory.used_bytes(),baseline);assert_eq!(execution.context.spill_bytes(),0);
+async fn a_global_count_is_zero_until_a_row_reaches_the_filter() {
+    let execution = execution(1);
+    let baseline = execution.context.memory.used_bytes();
+    for input in [vec![vec![]], vec![]] {
+        let (mut cursor, _) = cursor(&execution, schema(), input, vec![], vec![count(2, Some(bad_regex()))], None);
+        let page = cursor.next_batch().await.unwrap().unwrap();
+        assert_eq!(batch_row(&page, 0), [Value::I64(0)]);
+        assert!(cursor.next_batch().await.unwrap().is_none());
+    }
+    let (mut reached, _) = cursor(&execution, schema(), vec![vec![row(1, 1)]], vec![], vec![count(2, Some(bad_regex()))], None);
+    assert_eq!(reached.next_batch().await.err().unwrap().code.name, "rtdb.regex/invalid-pattern");
+    drop(reached);
+    assert_eq!(execution.context.memory.used_bytes(), baseline);
+    assert_eq!(execution.context.spill_bytes(), 0);
 }
 
 fn dangling_escape_like() -> Expr {
