@@ -403,7 +403,11 @@ fn project_bound_column(node: &ProgramNode, batch: &ColumnBatch, memory: &Arc<Me
                 ProgramNode::Lowered(LoweredNode::Column { index, .. }) => Some(*index),
                 _ => None,
             }).collect::<Option<Vec<_>>>() else { return Ok(None); };
-            project_struct_columns(&indices, data_type, batch, memory)
+            let projected = project_struct_columns(&indices, data_type, batch, memory)?;
+            if let Some((Column::Arrow { field, array, .. }, _)) = &projected {
+                rtdb_columnar::validate_projected_decimals(field, array.as_ref())?;
+            }
+            Ok(projected)
         }
         LoweredNode::RowCopy { columns, data_type } => {
             let indices = columns.iter().map(|(index, _, _)| *index).collect::<Vec<_>>();

@@ -2116,42 +2116,10 @@ impl<'b> Parser<'b> {
         if (self.is_kw("OBJECT") || self.is_kw("RECORD")) && self.peek(1).kind == TokenKind::Punct(Punct::LParen) {
             self.advance();
             self.expect_punct(Punct::LParen)?;
-            let mut fields = Vec::new();
-            if !self.is_punct(Punct::RParen) {
-                loop {
-                    let key = self.parse_any_ident()?;
-                    self.expect_punct(Punct::Colon)?;
-                    let val = self.parse_expr_bp(0)?;
-                    fields.push((key, val));
-                    if !self.eat_punct(Punct::Comma) {
-                        break;
-                    }
-                }
-            }
-            let end = self.expect_punct(Punct::RParen)?;
-            return Ok(Expr {
-                kind: ExprKind::Record(fields),
-                span: start.merge(end),
-            });
+            return self.parse_record(start, Punct::RParen);
         }
         if self.eat_punct(Punct::LBrace) {
-            let mut fields = Vec::new();
-            if !self.is_punct(Punct::RBrace) {
-                loop {
-                    let key = self.parse_any_ident()?;
-                    self.expect_punct(Punct::Colon)?;
-                    let val = self.parse_expr_bp(0)?;
-                    fields.push((key, val));
-                    if !self.eat_punct(Punct::Comma) {
-                        break;
-                    }
-                }
-            }
-            let end = self.expect_punct(Punct::RBrace)?;
-            return Ok(Expr {
-                kind: ExprKind::Record(fields),
-                span: start.merge(end),
-            });
+            return self.parse_record(start, Punct::RBrace);
         }
 
         // Contiguous XTDB binary literal `X('hex')` (no space between X, '(', string, ')')
@@ -2266,6 +2234,30 @@ impl<'b> Parser<'b> {
             idx += 2;
         }
         self.peek(idx).kind == TokenKind::Punct(Punct::LParen)
+    }
+
+    fn parse_record(&mut self, start: Span, close: Punct) -> Result<Expr, ParseError> {
+        let mut fields = Vec::new();
+        if !self.is_punct(close) {
+            loop {
+                let key = match &self.current().kind {
+                    TokenKind::SingleQuotedString(value) => {
+                        let value = value.clone();
+                        let span = self.advance().span;
+                        Ident { value, quoted: true, span }
+                    }
+                    _ => self.parse_any_ident()?,
+                };
+                self.expect_punct(Punct::Colon)?;
+                let value = self.parse_expr_bp(0)?;
+                fields.push((key, value));
+                if !self.eat_punct(Punct::Comma) {
+                    break;
+                }
+            }
+        }
+        let end = self.expect_punct(close)?;
+        Ok(Expr { kind: ExprKind::Record(fields), span: start.merge(end) })
     }
 
     fn parse_optional_using_units(&mut self) -> Result<Option<Ident>, ParseError> {

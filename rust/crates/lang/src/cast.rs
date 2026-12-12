@@ -443,6 +443,9 @@ fn cast_to_f64(value: &Value) -> Result<f64> {
 fn cast_to_decimal(value: &Value, precision: i32, scale: i32, bit_width: u16, rounding: DecimalRounding) -> Result<Value> {
     let bd = match value {
         Value::Decimal(d) => {
+            if (d.precision, d.scale, d.bit_width) == (precision, scale, bit_width) {
+                return Ok(value.clone());
+            }
             let unscaled = BigInt::from_signed_bytes_be(&d.unscaled);
             bigdecimal::BigDecimal::new(unscaled, i64::from(d.scale))
         }

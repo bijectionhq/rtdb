@@ -150,15 +150,23 @@ impl Expr {
             _ => None,
         };
         let mut legs = source.legs().into_iter().filter(|leg| *leg != LogicalType::Null);
-        let (Some(LogicalType::Scalar(ScalarType::Decimal { precision, bit_width, .. })), None) =
-            (legs.next(), legs.next()) else { return Ok(None) };
+        let (precision, bit_width) = match (legs.next(), legs.next()) {
+            (Some(LogicalType::Scalar(ScalarType::Decimal { precision, bit_width, .. })), None) =>
+                (precision, bit_width),
+            (Some(LogicalType::Scalar(ScalarType::I8 | ScalarType::U8)), None) => (3, 128),
+            (Some(LogicalType::Scalar(ScalarType::I16 | ScalarType::U16)), None) => (5, 128),
+            (Some(LogicalType::Scalar(ScalarType::I32 | ScalarType::U32)), None) => (10, 128),
+            (Some(LogicalType::Scalar(ScalarType::I64)), None) => (19, 128),
+            (Some(LogicalType::Scalar(ScalarType::U64)), None) => (20, 128),
+            _ => return Ok(None),
+        };
         if matches!(args, [_, Self::Literal(Value::Null)]) {
             return Ok(None);
         }
         let scale = scale.ok_or_else(|| Anomaly::from_code(crate::errors::TYPE_ERROR,
-            "Decimal ROUND requires an integer literal scale"))?;
+            "ROUND of an exact number requires an integer literal scale"))?;
         let scale = i32::try_from(scale).map_err(|_| {
-            Anomaly::from_code(rtdb_lang::errors::OVERFLOW_ERROR, "Decimal ROUND scale exceeds signed 32 bits")
+            Anomaly::from_code(rtdb_lang::errors::OVERFLOW_ERROR, "ROUND scale exceeds signed 32 bits")
         })?;
         Ok(Some(rtdb_lang::CastTarget::Decimal {
             precision, scale, bit_width, rounding: rtdb_lang::DecimalRounding::HalfUp,
