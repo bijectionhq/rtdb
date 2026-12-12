@@ -167,15 +167,12 @@ impl ShardWriter {
     ) -> Result<HoldOpened> {
         let port = self.hold_port()?;
         let slot = port.hold_slot();
-        let ticket = Some((turn.ticket.home_epoch.0, turn.ticket.seq));
+        let ticket = (turn.ticket.home_epoch.0, turn.ticket.seq);
         let until = Instant::now() + TURN_CAP;
         let mut pause = None;
         let (fence, instance) = loop {
             let fence = HoldFence::hold(slot.family, slot.issuer, hold.id, attempt, hold.captures.clone());
-            match fence
-                .open_hold(&slot.store, Vec::new(), Some((self.shard, self.epoch)), ticket, || slot.wall.now().as_micros())
-                .await?
-            {
+            match port.open_coordinated_hold(&fence, (self.shard, self.epoch), ticket).await? {
                 HoldOpen::Opened(instance) => {
                     // H.2.2: the instance's owed close is its issuer's due, armed with the create, so a parked Home is woken for it.
                     self.wake_hold_issuer(slot.issuer).await;

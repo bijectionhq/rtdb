@@ -21,7 +21,8 @@
         "rust/crates/writer/src/pipeline/erasure/hold.rs"
       ],
       "require": {
-        "G7 one post-create re-scan: the subtree is walked from the registry once, after the instance was added (\u00a72.10-H.19 G7)": "let\\s*log\\s*=\\s*self\\.log\\.as_ref\\(\\)\\.ok_or_else\\(rtdb_log::no_writer\\)\\?;\\s*let\\s*mut\\s*visited\\s*=\\s*BTreeSet::new\\(\\);\\s*let\\s*mut\\s*pending:\\s*Vec<Uuid>\\s*=\\s*lineage::children\\(store,\\s*issuer\\)\\.await\\?\\.into_iter\\(\\)\\.collect\\(\\);\\s*while\\s*let\\s*Some\\(member\\)\\s*=\\s*pending\\.pop\\(\\)\\s*\\{"
+        "G7 one post-create re-scan: the subtree is walked from the registry once, after the instance was added (\u00a72.10-H.19 G7)": "let\\s*log\\s*=\\s*self\\.log\\.as_ref\\(\\)\\.ok_or_else\\(rtdb_log::no_writer\\)\\?;\\s*let\\s*mut\\s*visited\\s*=\\s*BTreeSet::new\\(\\);\\s*let\\s*mut\\s*pending:\\s*Vec<Uuid>\\s*=\\s*lineage::children\\(store,\\s*issuer\\)\\.await\\?\\.into_iter\\(\\)\\.collect\\(\\);\\s*while\\s*let\\s*Some\\(member\\)\\s*=\\s*pending\\.pop\\(\\)\\s*\\{",
+        "U6 a coordinated hold passes the injected civil clock to the fence (\u00a72.10-H.19 U6)": "fence\\.open_hold\\(self\\.store\\.as_ref\\(\\),\\s*Vec::new\\(\\),\\s*Some\\(coordinator\\),\\s*Some\\(ticket\\),\\s*\\|\\|\\s*\\{\\s*self\\.wall\\.now\\(\\)\\.as_micros\\(\\)\\s*\\}\\)\\.await"
       }
     },
     {
@@ -39,8 +40,9 @@
         "rust/crates/shard/src/owner/port.rs"
       ],
       "require": {
-        "H.17 the fence slot is keyed by the family lineage, never by the issuer database (\u00a72.10-H.17, H.19.0)": "HoldSlot\\s*\\{\\s*store:\\s*std::sync::Arc::clone\\(self\\.store\\(\\)\\),\\s*family:\\s*self\\.family\\(\\),\\s*issuer:\\s*self\\.database\\(\\),\\s*wall:\\s*std::sync::Arc::clone\\(self\\.wall\\(\\)\\),\\s*\\}"
-      }
+        "H.17 the fence slot is keyed by the family lineage, never by the issuer database (\u00a72.10-H.17, H.19.0)": "HoldSlot\\s*\\{\\s*store:\\s*std::sync::Arc::clone\\(self\\.store\\(\\)\\),\\s*family:\\s*self\\.family\\(\\),\\s*issuer:\\s*self\\.database\\(\\),\\s*\\}"
+      },
+      "note": "MOVED (SHARD-v2 \u00a71 and H.17): the slot still carries its family key and issuer. The civil clock now stays with the passive hold-fence adapter."
     },
     {
       "paths": [

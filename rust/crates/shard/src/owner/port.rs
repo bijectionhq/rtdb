@@ -10,6 +10,7 @@ use rtdb_value::coord::WriterEpoch;
 use rtdb_tx::{system_time::TimeReq, time_window::{TimeWindow, WindowFit}, transact::{Frame, GrantedTime}};
 use rtdb_value::{error::{Anomaly, ConflictKind, Kind, NotFoundKind, Result, UnsupportedKind}, coord::Version, timestamp::Timestamp};
 use rtdb_fold_persisted::row_deadlines::ExpiryDeadline;
+use rtdb_unit_store::crypt::lineage::hold_fence::{HoldFence, HoldOpen};
 use rtdb_writer::writer::row_deadlines::{AutomaticExpiryEdits, GuardedElsewhere};
 
 use crate::{SHARD_STALE, SHARD_UNSUPPORTED};
@@ -22,6 +23,11 @@ use crate::{SHARD_STALE, SHARD_UNSUPPORTED};
 pub trait HoldCapturePort: Send + Sync {
     /// Where the hold's instances live: the family's one fence slot (H.17), and the issuing database.
     fn hold_slot(&self) -> HoldSlot;
+
+    /// Opens a hold in the coordinator's turn, with queue expiry handled by the fence (H.19 U6).
+    async fn open_coordinated_hold(
+        &self, fence: &HoldFence, coordinator: (ShardId, u64), ticket: (u64, u64),
+    ) -> Result<HoldOpen>;
 
     /// Settles every strict descendant of the issuer for `instance` and captures its held versions at its settled cut, and the
     /// issuer's undone intervals at `issuer`, its head; the instance moves Arming → Capturing → Captured (H.2.2, HC5′). A capture
@@ -46,7 +52,6 @@ pub struct HoldSlot {
     pub store: std::sync::Arc<rtdb_unit_store::unit_store::UnitStore>,
     pub family: uuid::Uuid,
     pub issuer: uuid::Uuid,
-    pub wall: std::sync::Arc<dyn rtdb_effects::WallClock>,
 }
 
 #[async_trait::async_trait]
@@ -56,8 +61,13 @@ impl HoldCapturePort for rtdb_writer::erasure::FamilyCapture {
             store: std::sync::Arc::clone(self.store()),
             family: self.family(),
             issuer: self.database(),
-            wall: std::sync::Arc::clone(self.wall()),
         }
+    }
+
+    async fn open_coordinated_hold(
+        &self, fence: &HoldFence, coordinator: (ShardId, u64), ticket: (u64, u64),
+    ) -> Result<HoldOpen> {
+        rtdb_writer::erasure::FamilyCapture::open_coordinated_hold(self, fence, coordinator, ticket).await
     }
 
     async fn settle_and_capture_descendants(

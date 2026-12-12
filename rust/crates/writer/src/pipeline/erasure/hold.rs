@@ -320,7 +320,14 @@ impl RestoreHoldParty {
 }
 
 impl FamilyCapture {
-    pub fn wall(&self) -> &Arc<dyn rtdb_effects::WallClock> { &self.wall }
+    /// Opens the hold with the injected civil clock for the fence's queue expiry (H.19 U6).
+    pub async fn open_coordinated_hold(
+        &self, fence: &HoldFence, coordinator: (ShardId, u64), ticket: (u64, u64),
+    ) -> Result<HoldOpen> {
+        fence.open_hold(self.store.as_ref(), Vec::new(), Some(coordinator), Some(ticket), || {
+            self.wall.now().as_micros()
+        }).await
+    }
 
     pub fn store(&self) -> &Arc<UnitStore> { &self.store }
 

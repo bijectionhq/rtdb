@@ -473,6 +473,44 @@ async fn a_scoped_legal_hold_captures_the_issuer_owner_and_its_fork() {
     assert!(slot.instances.is_empty());
 }
 
+#[tokio::test]
+async fn a_coordinated_hold_expires_an_abandoned_head_on_the_injected_clock() {
+    use rtdb_format::log_record::shard::{FreezeAttempt, SLOT_WINDOW_MAX, ShardId, TURN_CAP};
+    use rtdb_unit_store::crypt::lineage::hold_fence::{HoldFence, HoldOpen};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let root = cell.writer(DATABASE, 1).await;
+    let capture = root.family_capture();
+    let port: &dyn crate::HoldCapturePort = &capture;
+    let slot = port.hold_slot();
+    let coordinator = (ShardId::HOME, 1);
+    let ticket = (1, 1);
+    let attempt = FreezeAttempt { coordinator: coordinator.0, epoch: coordinator.1, h: 0 };
+    let standing = HoldFence::hold(slot.family, slot.issuer, [1; 32], attempt, BTreeSet::new());
+    let abandoned = HoldFence::hold(slot.family, CHILD, [2; 32], attempt, BTreeSet::new());
+    let next = HoldFence::hold(slot.family, slot.issuer, [3; 32], attempt, BTreeSet::new());
+
+    assert!(matches!(port.open_coordinated_hold(&standing, coordinator, ticket).await.unwrap(), HoldOpen::Opened(_)));
+    assert_eq!(
+        abandoned.open_hold(&slot.store, Vec::new(), Some(coordinator), Some(ticket), || 0).await.unwrap(),
+        HoldOpen::Busy { issuer: slot.issuer, foreign: true },
+    );
+    standing.close_ungranted(&slot.store).await.unwrap();
+
+    let observed = 1_000_000;
+    let deadline = observed + (TURN_CAP + SLOT_WINDOW_MAX).as_micros() as i64;
+    let blocked = HoldOpen::Busy { issuer: CHILD, foreign: true };
+    cell.at(observed);
+    assert_eq!(port.open_coordinated_hold(&next, coordinator, ticket).await.unwrap(), blocked);
+    cell.at(deadline - 1);
+    cell.set_keeper_interval(observed, observed);
+    assert_eq!(port.open_coordinated_hold(&next, coordinator, ticket).await.unwrap(), blocked);
+    cell.at(deadline);
+    cell.set_keeper_interval(observed, observed);
+    assert!(matches!(port.open_coordinated_hold(&next, coordinator, ticket).await.unwrap(), HoldOpen::Opened(_)));
+}
+
 /// §2.10-H.2.5, H.19 G3 (unrun; GUESSED fixtures: the split `0x40..0x80`, and that `close_hold_fences` is reached on the writer
 /// as a `ShardedCore` method): Home's due removes the hold instance this issuer left whose ticket holds no live turn here, and
 /// never touches an instance another issuer of the family added.
