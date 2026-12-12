@@ -1040,6 +1040,18 @@ fn unreadable(error: Refusal) -> RegisterError {
     RegisterError::Failed(format!("Cannot record the fenced head cut: {error:?}"))
 }
 
+/// A Busy certificate step retains its progress in the borrowed prefix.
+async fn resume_certification<T>(
+    mut step: impl AsyncFnMut() -> Result<T, Refusal>,
+) -> Result<T, RegisterError> {
+    loop {
+        match step().await {
+            Err(Refusal::Busy) => tokio::task::yield_now().await,
+            result => return result.map_err(unreadable),
+        }
+    }
+}
+
 async fn recovered_cut(prefix: &FencedPrefix<'_>, segment: &SegmentRef, at: Lsn, previous: RecordedCut) -> Result<RecordedCut, RegisterError> {
     const PAGE: u64 = 32;
     let frame = |bytes: &[u8]| frame_evidence(bytes).map_err(|error| RegisterError::Failed(error.to_string()));
@@ -1047,17 +1059,17 @@ async fn recovered_cut(prefix: &FencedPrefix<'_>, segment: &SegmentRef, at: Lsn,
     let mut through = at;
     while through >= segment.genesis.base {
         let from = segment.genesis.base.0.max(through.0.saturating_sub(PAGE - 1));
-        let page = prefix.read(Lsn(from), (through.0 - from + 1) as usize).await.map_err(unreadable)?;
+        let page = resume_certification(|| prefix.read(Lsn(from), (through.0 - from + 1) as usize)).await?;
         let mut records: Vec<_> = page.records.into_iter().take_while(|(lsn, _)| *lsn <= through).collect();
         if records.last().is_none_or(|(lsn, _)| *lsn != through) || records.len() as u64 != through.0 - from + 1 {
             // Some batches exceed a read's byte limit. Read the required suffix directly in that case.
-            records = prefix.read(through, 1).await.map_err(unreadable)?.records;
+            records = resume_certification(|| prefix.read(through, 1)).await?.records;
             if records.first().is_none_or(|(lsn, _)| *lsn != through) { return Err(malformed()); }
             records.truncate(1);
         }
         let first = records.first().ok_or_else(malformed)?.0;
         for (lsn, record) in records.into_iter().rev() {
-            let batch = prefix.plain_batch(lsn).await.map_err(unreadable)?;
+            let batch = resume_certification(|| prefix.plain_batch(lsn)).await?;
             crate::segment_log::commitment::verify_opening(segment, lsn, &record, &batch)
                 .map_err(|error| RegisterError::Failed(error.to_string()))?;
             let (digest, time) = frame(&record.bytes)?;
@@ -1073,9 +1085,9 @@ async fn recovered_cut(prefix: &FencedPrefix<'_>, segment: &SegmentRef, at: Lsn,
                 }
                 FrameTime::Terminal(original) => {
                     let time = if original >= segment.genesis.base {
-                        let page = prefix.read(original, 1).await.map_err(unreadable)?;
+                        let page = resume_certification(|| prefix.read(original, 1)).await?;
                         let (_, record) = page.records.first().filter(|(lsn, _)| *lsn == original).ok_or_else(malformed)?;
-                        let batch = prefix.plain_batch(original).await.map_err(unreadable)?;
+                        let batch = resume_certification(|| prefix.plain_batch(original)).await?;
                         crate::segment_log::commitment::verify_opening(segment, original, record, &batch)
                             .map_err(|error| RegisterError::Failed(error.to_string()))?;
                         let (_, FrameTime::Pending(time)) = frame(&record.bytes)? else { return Err(malformed()); };
@@ -1244,6 +1256,14 @@ mod tests {
     use super::*;
     use logkeeper::MemoryRegisters;
     use logkeeper_contract::{CellId, DbId, EMPTY_CHAIN, PoolId, RootBasis};
+
+    #[tokio::test]
+    async fn busy_certification_resumes_the_same_operation() {
+        let mut steps = [Err(Refusal::Busy), Err(Refusal::Busy), Ok(Lsn(17))].into_iter();
+        let recovered = resume_certification(|| std::future::ready(steps.next().unwrap())).await;
+        assert!(matches!(recovered, Ok(Lsn(17))));
+        assert!(steps.next().is_none());
+    }
 
     #[test]
     fn a_head_without_the_unique_write_tag_is_refused() {
