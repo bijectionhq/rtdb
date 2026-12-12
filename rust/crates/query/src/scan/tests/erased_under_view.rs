@@ -44,7 +44,7 @@ async fn an_admitted_erasure_past_the_cut_masks_its_rows_and_keeps_the_others() 
     let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
     let key = TransactionKey {
         tx_id: TxId(0),
-        system_time: Timestamp(100),
+        system_time: Timestamp(80),
     };
     let mut write = TransactionBuffer::new(state.value().snapshot(), key, memory)?;
     for value in [Value::I64(1), Value::I64(2)] {
