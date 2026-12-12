@@ -445,12 +445,16 @@ impl ShardWriter {
         if commit.is_first_split_scan() {
             owners.insert(self.shard);
         }
-        if let AnchorCommit::Stage { attaches } = &commit {
+        if let AnchorCommit::Stage { attaches, .. } = &commit {
             owners.extend(attaches.iter().map(|attach| placement.owner(attach.cell).shard));
         }
+        if let AnchorCommit::InstallStage(install) = &commit {
+            owners.insert(install.owner());
+        }
+        let ordered_binding = commit.stage_bindings().is_some();
         let kernel = Request::Anchors(commit);
         let planned = self.family.mark();
-        if owners.iter().all(|owner| *owner == self.shard) {
+        if !ordered_binding && owners.iter().all(|owner| *owner == self.shard) {
             return self.commit_router_kernel(planned, kernel).await;
         }
         owners.insert(self.shard);

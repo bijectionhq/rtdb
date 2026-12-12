@@ -8,11 +8,12 @@
 //! client reads. Nothing here runs at N = 1, where no unit registers.
 
 use sha2::{Digest, Sha256};
-use rtdb_fold_persisted::history::FreezeAttempt;
+use rtdb_fold_persisted::history::{FreezeAttempt, StagingRootEdit};
+use rtdb_format::log_record::shard::ShardId;
 
-use std::borrow::Cow;
+use std::{borrow::Cow, collections::BTreeMap};
 
-use rtdb_value::{cell::Cell, timestamp::Timestamp, unit_digest::UnitAnchorKey};
+use rtdb_value::{cell::Cell, error::{Anomaly, Result}, schema::Schema, timestamp::Timestamp, unit_digest::UnitAnchorKey};
 
 use crate::transact::TxKey;
 
@@ -37,7 +38,54 @@ pub enum AnchorCommit {
     /// rows write, and at the cell the part is staged at, so the registered places contain the unit's staged parts as they
     /// contain its rows, in one record with the markers, at each cell's owner. Unlike the first split's scan, a unit closed on its anchor
     /// path refuses the whole attach `Erased`, as a write's attach does, and one frozen by an erase refuses it retryably.
-    Stage { attaches: Vec<Attach> },
+    Stage { attaches: Vec<Attach>, bindings: StageBindings },
+    /// Rechecks the staged proposals at the custodian's directory install grant.
+    InstallStage(StageInstall),
+}
+
+/// Exact sealed proposals and their first mutation ordinal in the part.
+pub type StageBindings = BTreeMap<UnitAnchorKey, u32>;
+
+/// A prepared root edit and the proposal checks that must precede its installation.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StageInstall {
+    cell: Cell,
+    owner: ShardId,
+    edit: StagingRootEdit,
+    lease_cutoff: Option<Timestamp>,
+    bindings: StageBindings,
+    retry: [u8; 32],
+}
+
+impl StageInstall {
+    pub fn new(cell: Cell, owner: ShardId, edit: StagingRootEdit, lease_cutoff: Option<Timestamp>, bindings: StageBindings) -> Result<Self> {
+        if bindings.is_empty() || edit.next == edit.predecessor {
+            return Err(Anomaly::from_code(rtdb_fold_persisted::errors::INVALID_SECTION, "A bound Stage install needs proposals and a directory edit"));
+        }
+        let mut digest = Sha256::new();
+        digest.update(b"rtdb/anchor-commit/stage-install/v1\0");
+        digest.update(Sha256::digest(edit.encode()?));
+        digest.update(owner.0.to_be_bytes());
+        hash_cell(&mut digest, cell);
+        digest.update([u8::from(lease_cutoff.is_some())]);
+        if let Some(cutoff) = lease_cutoff {
+            digest.update(cutoff.0.to_be_bytes());
+        }
+        for (unit, ordinal) in &bindings {
+            digest.update(unit.cell_number().to_be_bytes());
+            digest.update(unit.digest().0);
+            digest.update(ordinal.to_be_bytes());
+        }
+        Ok(Self { cell, owner, edit, lease_cutoff, bindings, retry: digest.finalize().into() })
+    }
+
+    pub fn cell(&self) -> Cell { self.cell }
+
+    pub fn owner(&self) -> ShardId { self.owner }
+
+    pub fn edit(&self) -> &StagingRootEdit { &self.edit }
+
+    pub fn lease_cutoff(&self) -> Option<Timestamp> { self.lease_cutoff }
 }
 
 /// One row-bearing cell a unit is attached at: as the first split's scan found it in home's files or staged parts, or as a
@@ -53,15 +101,16 @@ impl AnchorCommit {
     pub fn units(&self) -> Cow<'_, [UnitAnchorKey]> {
         match self {
             Self::Freeze { units, .. } | Self::Clear { units, .. } | Self::Compact { units, .. } => Cow::Borrowed(units),
-            Self::FirstSplitScan { attaches } | Self::Stage { attaches } => Cow::Owned(attaches.iter().map(|attach| attach.unit).collect()),
+            Self::FirstSplitScan { attaches } | Self::Stage { attaches, .. } => Cow::Owned(attaches.iter().map(|attach| attach.unit).collect()),
+            Self::InstallStage(install) => Cow::Owned(install.bindings.keys().copied().collect()),
         }
     }
 
     /// The (unit, cell) pairs it registers with their markers: the first split's scan's or a Stage's; `None` for a change of anchors alone.
     pub fn attaches(&self) -> Option<&[Attach]> {
         match self {
-            Self::FirstSplitScan { attaches } | Self::Stage { attaches } => Some(attaches),
-            Self::Freeze { .. } | Self::Clear { .. } | Self::Compact { .. } => None,
+            Self::FirstSplitScan { attaches } | Self::Stage { attaches, .. } => Some(attaches),
+            Self::Freeze { .. } | Self::Clear { .. } | Self::Compact { .. } | Self::InstallStage(_) => None,
         }
     }
 
@@ -88,19 +137,13 @@ impl AnchorCommit {
                 digest.update(b"compact\0");
                 digest.update(erase.to_be_bytes());
             }
-            Self::FirstSplitScan { attaches } | Self::Stage { attaches } => {
+            Self::FirstSplitScan { attaches } | Self::Stage { attaches, .. } => {
                 digest.update(if self.is_first_split_scan() { b"first-split-scan\0".as_slice() } else { b"stage\0".as_slice() });
                 for attach in attaches {
-                    digest.update(match attach.cell {
-                        Cell::Home => [0u8; 9],
-                        Cell::At(cell) => {
-                            let mut bytes = [1u8; 9];
-                            bytes[1..].copy_from_slice(&cell.to_be_bytes());
-                            bytes
-                        }
-                    });
+                    hash_cell(&mut digest, attach.cell);
                 }
             }
+            Self::InstallStage(install) => return TxKey { namespace: Some(anchor_namespace()), key: install.retry.to_vec() },
         }
         for unit in self.units().iter() {
             digest.update(unit.cell_number().to_be_bytes());
@@ -114,6 +157,24 @@ impl AnchorCommit {
 
     /// Whether it is the first split's registration scan, which lands markers at home besides anchor changes.
     pub fn is_first_split_scan(&self) -> bool { matches!(self, Self::FirstSplitScan { .. }) }
+
+    pub fn stage_bindings(&self) -> Option<&StageBindings> {
+        match self {
+            Self::Stage { bindings, .. } if !bindings.is_empty() => Some(bindings),
+            Self::InstallStage(install) => Some(&install.bindings),
+            _ => None,
+        }
+    }
+}
+
+fn hash_cell(digest: &mut Sha256, cell: Cell) {
+    match cell {
+        Cell::Home => digest.update([0; 9]),
+        Cell::At(cell) => {
+            digest.update([1]);
+            digest.update(cell.to_be_bytes());
+        }
+    }
 }
 
 fn hash_attempt(digest: &mut Sha256, attempt: FreezeAttempt) {
@@ -168,7 +229,7 @@ mod tests {
         assert_ne!(at(Cell::At(7)).retry(), at(Cell::At(8)).retry());
         assert_ne!(at(Cell::At(7)).retry(), at(Cell::Home).retry());
         assert_eq!(at(Cell::Home).units().as_ref(), &[unit()]);
-        let staged = AnchorCommit::Stage { attaches: vec![Attach { unit: unit(), cell: Cell::At(7) }] };
+        let staged = AnchorCommit::Stage { attaches: vec![Attach { unit: unit(), cell: Cell::At(7) }], bindings: Default::default() };
         assert_ne!(staged.retry(), at(Cell::At(7)).retry(), "a Stage's attach is never answered by the scan's receipt");
         assert_eq!(staged.attaches(), Some([Attach { unit: unit(), cell: Cell::At(7) }].as_slice()));
         assert!(!staged.is_first_split_scan());

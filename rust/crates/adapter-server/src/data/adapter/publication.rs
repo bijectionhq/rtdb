@@ -71,6 +71,17 @@ fn writer_refusal(verb: Verb, error: Anomaly) -> Status {
     status_from_anomaly(error, effect)
 }
 
+fn stage_refusal(error: Anomaly) -> Status {
+    let verb = Verb::AdmitPublicationPart;
+    if error.code == rtdb_tx::errors::BINDING_CLOSURE
+        && let Some(mutation_ordinal) = error.context.get("mutation-ordinal")
+            .and_then(|ordinal| ordinal.as_u64()).and_then(|ordinal| u32::try_from(ordinal).ok())
+    {
+        return refusal(verb, Reason::BindingClosed(proto::refusal::BindingClosed { mutation_ordinal: Some(mutation_ordinal) }), false);
+    }
+    writer_refusal(verb, error)
+}
+
 fn lower_part(verb: Verb, target: &PublicationTarget, part: proto::PublicationPart, wire_bytes: usize) -> Result<Part, Status> {
     lower_publication_part(&proto::SubmitRequest {
         database: target.name.clone(),
@@ -151,7 +162,7 @@ impl WriteCall {
             AdapterWriter { db_log: writer.db_log, epoch: writer.epoch.0 }, submit_grant(&self.principal),
             id, key, expected, part, &self.cancellation,
         )
-            .await.map_err(|error| writer_refusal(Verb::AdmitPublicationPart, error))?;
+            .await.map_err(stage_refusal)?;
         Ok(proto::AdmitPublicationPartReply {
             part_digest: Bytes::copy_from_slice(&staged.part), manifest: Bytes::copy_from_slice(&staged.manifest),
             lease_until_micros: request.lease_until_micros,

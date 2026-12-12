@@ -97,8 +97,14 @@ pub fn binding_closure(digest: &[u8; 32]) -> Anomaly {
         .with_context("unit-digest", digest.into())
 }
 
-pub(crate) fn binding_replan() -> Anomaly {
+pub fn binding_replan() -> Anomaly {
     Anomaly::from_code(BINDING_REPLAN, "The write needs a fresh ordered predecessor")
+}
+
+/// Internal Stage refusal projected as the existing typed BindingClosed refusal by the adapter.
+pub(crate) fn staged_binding_closed(ordinal: u32) -> Anomaly {
+    Anomaly::from_code(BINDING_CLOSURE, "A sealed binding proposal has closed")
+        .with_context("mutation-ordinal", u64::from(ordinal).into())
 }
 /// A submission that yields to an earlier live reservation whose footprint its decision would change (SHARD-v2 R40, K1): it holds
 /// no effect and is ordered after that turn ends or lapses, at the instant its context names. Retryable.

@@ -83,9 +83,9 @@
       }
     },
     {
-      "paths": ["rust/crates/tx/src/transact/adapter_resolve.rs"],
+      "paths": ["rust/crates/tx/src/transact/adapter_resolve/staged.rs"],
       "require": {
-        "staging uses the typed transaction closure predicate for every staged unit": "(?s)pub fn require_staging_units_open\\(.*?lookup_view\\(reads, self\\.head\\(\\), \\|view\\| \\{.*?for unit in units\\.units\\(\\) \\{\\s*if erased_unit\\(view, unit\\)\\? \\{ return Err\\(Anomaly::erased\\(unit\\.clone\\(\\)\\)\\); \\}"
+        "staging uses the typed transaction closure predicate for every staged unit": "(?s)pub fn require_staging_units_open\\(.*?lookup_view\\(reads, self\\.head\\(\\), \\|view\\| \\{.*?for unit in units\\.units\\(\\) \\{\\s*if view\\.meta\\(\\)\\.shard_placement\\(\\)\\.mark_fold_state\\(\\)\\.placed_from\\(\\) != 0.*?units\\.binding_proposals\\.contains\\(&unit\\).*?continue;\\s*\\}\\s*if erased_unit\\(view, unit\\)\\? \\{ return Err\\(Anomaly::erased\\(unit\\.clone\\(\\)\\)\\); \\}"
       }
     },
     {
@@ -339,11 +339,18 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/transact/adapter_resolve.rs"
+        "rust/crates/tx/src/transact/adapter_resolve/staged.rs"
       ],
       "require": {
         "local Stage reads the proposed binding anchors at its checked predecessor": "(?s)pub fn staging_unit_reads\\(.*?\\.chain\\(local_staged_binding_proposals\\(head\\.meta\\.shard_placement\\(\\), units\\)\\s*\\.map\\(\\|unit\\| ReadKey::Anchor \\{ unit: unit\\.anchor\\(\\) \\}\\)\\)",
-        "an undecided staged binding freeze parks before any settled closure is returned": "(?s)pub fn require_staging_units_open\\(.*?for unit in local_staged_binding_proposals\\(view\\.meta\\(\\)\\.shard_placement\\(\\), units\\) \\{\\s*match binding_unit_state\\(view, unit\\)\\? \\{\\s*BindingUnitStatus::Open => \\{\\}\\s*BindingUnitStatus::Freezing => return Err\\(crate::errors::binding_replan\\(\\)\\),\\s*BindingUnitStatus::Closed => \\{ closed\\.get_or_insert\\(unit\\); \\}\\s*\\}\\s*\\}\\s*if let Some\\(unit\\) = closed \\{ return Err\\(Anomaly::erased\\(unit\\.bytes\\(\\)\\)\\); \\}",
+        "an undecided staged binding freeze parks before any settled closure is returned": "(?s)pub fn require_staging_units_open\\(.*?for unit in local_staged_binding_proposals\\(view\\.meta\\(\\)\\.shard_placement\\(\\), units\\) \\{\\s*match binding_unit_state\\(view, unit\\)\\? \\{\\s*BindingUnitStatus::Open => \\{\\}\\s*BindingUnitStatus::Freezing => return Err\\(crate::errors::binding_replan\\(\\)\\),\\s*BindingUnitStatus::Closed => \\{ closed\\.get_or_insert\\(unit\\); \\}\\s*\\}\\s*\\}\\s*if let Some\\(unit\\) = closed \\{ return Err\\(Anomaly::erased\\(unit\\.bytes\\(\\)\\)\\); \\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/adapter_resolve.rs"
+      ],
+      "require": {
         "local Publish rejudges a selected binding after a candidate closure before settling the staged parts": "(?s)then\\.execute_adapter\\(.*?let resolved = error\\.erased_unit\\(\\)\\.is_some_and\\(\\|unit\\| \\{\\s*bindings\\.iter\\(\\)\\.any\\(\\|verdict\\| verdict\\.decision\\.unit\\(\\)\\.bytes\\(\\) == unit\\)\\s*\\}\\);.*?\\(true, false\\) => crate::errors::binding_replan\\(\\),\\s*\\(false, _\\) => error,.*?\\}\\)\\?;.*?decided\\.metadata\\.settle_staging\\(settlement\\.clone\\(\\)\\);"
       }
     },

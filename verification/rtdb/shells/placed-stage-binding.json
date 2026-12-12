@@ -1,0 +1,54 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/sharded/publication.rs"
+      ],
+      "require": {
+        "Placed Stage carries only its sealed proposals through both ordered attempts": "(?s)let bindings = if placement\\.mark_fold_state\\(\\)\\.placed_from\\(\\) != 0 \\{ part\\.stage_bindings\\(\\) \\}.*?self\\.attach_staged\\(key\\.cell, protected, &bindings\\)\\.await\\?;.*?let install = StageInstall::new\\(anchor_cell, custodian, edit, lease_cutoff, bindings\\)\\?;.*?self\\.install_bound_stage\\(install, buffers\\)\\.await\\?",
+        "Stage waits for the custodian copy before replying": "(?s)async fn install_bound_stage.*?AnchorCommit::InstallStage\\(install\\)\\)\\.await.*?heads\\.get\\(&owner\\)\\.is_some_and\\(\\|head\\| head\\.meta\\.staging_root\\(\\) == &expected\\).*?timeout\\(crate::owner::writer::SLOT_WINDOW_MAX, installed\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/decide/anchors.rs"
+      ],
+      "require": {
+        "An ordered Stage checks proposal anchors even when it can answer an earlier attach receipt": "(?s)fn decide_anchors.*?if let Some\\(bindings\\) = commit\\.stage_bindings\\(\\) \\{\\s*require_stage_bindings_open\\(view, bindings\\)\\?;\\s*\\}.*?retry_receipt",
+        "Only a settled proposal closure reaches BindingClosed and a freeze parks": "(?s)fn require_stage_bindings_open.*?match path_refusal\\(path\\.iter\\(\\)\\.map\\(Option::as_ref\\)\\) \\{\\s*Some\\(AnchorRefusal::Erasing\\) => return Err\\(crate::errors::binding_replan\\(\\)\\),\\s*Some\\(AnchorRefusal::Closed\\) => closed = .*?closed\\.map_or\\(Ok\\(\\(\\)\\), \\|ordinal\\| Err\\(crate::errors::staged_binding_closed\\(ordinal\\)\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/owner/writer/cross.rs"
+      ],
+      "require": {
+        "The install checks the custodian at the predecessor and emits only its root edit": "(?s)self\\.check_stage_custodian\\(install, anchors\\.as_ref\\(\\), &buffers, grant\\.version\\)\\.await\\?;.*?\\(owner == install\\.owner\\(\\)\\)\\.then\\(\\|\\| install\\.edit\\(\\)\\.clone\\(\\)\\);.*?share\\.with_owner_staging\\(edit\\).*?fn check_stage_custodian.*?state_at_from\\(&reader, buffers\\)\\.await.*?require_binding_owner\\(expected, source\\.owner_at\\(install\\.cell\\(\\), at\\)\\?.*?head\\.meta\\.staging_root\\(\\) != &install\\.edit\\(\\)\\.predecessor"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/writer/cross_attempt.rs"
+      ],
+      "require": {
+        "X8 bounds Stage anchor reads and K9 rejudges a newly masked exact proposal": "(?s)let binding = work\\.stage_bindings\\(\\)\\.is_some\\(\\) \\|\\|.*?timeout_at\\(binding_until, decide\\).*?timeout_at\\(binding_until, self\\.port\\.xact_ready\\(v\\)\\).*?bindings\\.keys\\(\\)\\.any\\(\\|unit\\| folds\\.closes\\(&unit\\.digest\\(\\)\\.0\\)\\).*?Decided::Answered\\(Err\\(rtdb_tx::errors::binding_replan\\(\\)\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/multi/writer/ports.rs"
+      ],
+      "require": {
+        "Stage leaves the ordered attempt to use the writer handle's bounded binding park": "(?s)pub async fn stage_publication_part.*?call_after_cut\\(\\|reply\\| AfterCutControl::StagePart \\{[^}]*\\}\\)\\.await;\\s*match result \\{\\s*Err\\(error\\) if error\\.code == rtdb_tx::errors::BINDING_REPLAN => \\{\\s*self\\.wait_to_rejudge_binding\\(&mut applied, &mut binding_deadline, binding_end\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/data/adapter/publication.rs"
+      ],
+      "require": {
+        "Stage uses BindingClosed only for the settled ordinal carried by the ordered decision": "(?s)fn stage_refusal.*?error\\.code == rtdb_tx::errors::BINDING_CLOSURE.*?error\\.context\\.get\\(\\\"mutation-ordinal\\\"\\).*?Reason::BindingClosed.*?await\\.map_err\\(stage_refusal\\)\\?"
+      }
+    }
+  ]
+}

@@ -3,23 +3,33 @@
 //! owner keeps and folds.
 
 use prost::Message as _;
-use rtdb_fold_persisted::history::{AnchorAttempt, AnchorChange};
+use rtdb_fold_persisted::history::{AnchorAttempt, AnchorChange, AnchorRefusal, UnitAnchor, path_refusal};
+use rtdb_value::unit_digest::UnitAnchorKey;
 
-use crate::{anchors::{AnchorCommit, anchor_namespace}, family::proto};
+use crate::{anchors::{AnchorCommit, StageBindings, anchor_namespace}, family::proto};
 
 use super::*;
 
 const ADMISSION_DOMAIN: &[u8] = b"\xffrtdb.anchor-commit.v1\0";
+const INSTALL_DOMAIN: &[u8] = b"\xffrtdb.stage-install.v1\0";
 
 /// Checks a record of the anchor namespace as its decision made it: its key is its fingerprint, it carries the key alone as its
 /// request, no metadata and no erasure, and only anchor changes.
 pub(in crate::transact) fn validate_admission(tx: &ResolvedTransact) -> Result<()> {
-    let payload = tx.request.as_ref().and_then(|request| request.as_bytes().strip_prefix(ADMISSION_DOMAIN))
-        .ok_or_else(invalid_record)?;
+    let request = tx.request.as_ref().ok_or_else(invalid_record)?.as_bytes();
+    let (payload, install) = match request.strip_prefix(INSTALL_DOMAIN) {
+        Some(payload) => (payload, true),
+        None => (request.strip_prefix(ADMISSION_DOMAIN).ok_or_else(invalid_record)?, false),
+    };
     let key = proto::RequestKey::decode(payload).map_err(|_| invalid_record())?.key;
+    let mut metadata = tx.metadata.clone();
+    if install {
+        metadata.set_staging(None);
+        if !tx.effects.is_empty() { return Err(invalid_record()); }
+    }
     if key.as_deref() != Some(tx.receipt.key.as_slice()) || tx.receipt.key.as_slice() != tx.fingerprint.as_slice()
         || tx.adapter_frame.is_some() || tx.receipt.erasure.is_some() || tx.admitted_at > tx.receipt.system_time
-        || !tx.metadata.is_empty() || !matches!(tx.receipt.outcome, Outcome::Then)
+        || !metadata.is_empty() || !matches!(tx.receipt.outcome, Outcome::Then)
         || !tx.effects.iter().all(|effect| matches!(effect, Effect::Anchor { .. } | Effect::Marker { .. }))
     {
         return Err(invalid_record());
@@ -43,6 +53,9 @@ pub(in crate::transact) fn validate_admission(tx: &ResolvedTransact) -> Result<(
 ///
 /// A change that changes no anchor still records its receipt, so its retry answers it.
 pub(crate) fn decide_anchors(view: &View<'_>, commit: &AnchorCommit, frame: Frame, now: Timestamp) -> Result<Decision> {
+    if let Some(bindings) = commit.stage_bindings() {
+        require_stage_bindings_open(view, bindings)?;
+    }
     let key = commit.retry();
     if let Some(receipt) = super::router::retry_receipt(view, &key)? { return Ok(Decision::Answer(receipt)); }
     let time = frame.time.ok_or_else(invalid_record)?.map_err(crate::system_time::time_refusal)?;
@@ -50,7 +63,7 @@ pub(crate) fn decide_anchors(view: &View<'_>, commit: &AnchorCommit, frame: Fram
     if let Some(attaches) = commit.attaches() {
         registration_effects(view, attaches, !commit.is_first_split_scan(), &mut effects)?;
     }
-    for unit in commit.units().iter().filter(|_| commit.attaches().is_none()) {
+    for unit in commit.units().iter().filter(|_| commit.attaches().is_none() && !matches!(commit, AnchorCommit::InstallStage(_))) {
         let anchor = view.reads.anchor(unit)?.unwrap_or_default();
         let change = match commit {
             AnchorCommit::Freeze { plan, attempt, .. } => {
@@ -75,7 +88,7 @@ pub(crate) fn decide_anchors(view: &View<'_>, commit: &AnchorCommit, frame: Fram
                     && erasing.since_micros < before.0 && anchor.closed.is_none())
                 .map(|_| AnchorChange::Clear { plan: *plan, attempt: attempt.map_or(AnchorAttempt::Attemptless, AnchorAttempt::Known) }),
             AnchorCommit::Compact { erase, .. } => (anchor.closed == Some(*erase) && !anchor.compacted).then_some(AnchorChange::Compact),
-            AnchorCommit::FirstSplitScan { .. } | AnchorCommit::Stage { .. } => None,
+            AnchorCommit::FirstSplitScan { .. } | AnchorCommit::Stage { .. } | AnchorCommit::InstallStage(_) => None,
         };
         if let Some(change) = change {
             effects.push(Effect::Anchor { unit: *unit, change });
@@ -85,6 +98,7 @@ pub(crate) fn decide_anchors(view: &View<'_>, commit: &AnchorCommit, frame: Fram
     let at = frame.position;
     let fingerprint = key.key.as_slice().try_into().map_err(|_| invalid_record())?;
     let canonical = proto::RequestKey { key: Some(key.key.clone()) }.encode_to_vec();
+    let domain = if matches!(commit, AnchorCommit::InstallStage(_)) { INSTALL_DOMAIN } else { ADMISSION_DOMAIN };
     let cut = Cut { basis: Basis::new(view.cut.basis.database_id(), at.0), system_time: time };
     let receipt = Receipt {
         key: key.key, basis: cut.basis, system_time: time, outcome: Outcome::Then, replayed: false,
@@ -92,7 +106,7 @@ pub(crate) fn decide_anchors(view: &View<'_>, commit: &AnchorCommit, frame: Fram
     };
     let tx = ResolvedTransact {
         fingerprint, receipt, metadata: Metadata::default(), effects, receipt_namespace: Some(anchor_namespace()),
-        admitted_at: now, commit_ts, request: Some(CanonicalRequest([ADMISSION_DOMAIN, &canonical].concat())),
+        admitted_at: now, commit_ts, request: Some(CanonicalRequest([domain, &canonical].concat())),
         adapter_frame: None, receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
     };
     Ok(Decision::Append { position: at.0, tx, cut })
@@ -100,6 +114,39 @@ pub(crate) fn decide_anchors(view: &View<'_>, commit: &AnchorCommit, frame: Fram
 
 /// The longest anchor path a registration reads: a unit and the ancestors its parent links name.
 const MAX_ANCHOR_PATH: usize = 64;
+
+fn anchor_path(view: &View<'_>, key: &UnitAnchorKey) -> Result<Vec<Option<UnitAnchor>>> {
+    let anchor = view.reads.anchor(key)?;
+    let mut next = anchor.as_ref().and_then(|anchor| anchor.parent);
+    let mut path = vec![anchor];
+    while let Some(ancestor) = next {
+        if path.len() >= MAX_ANCHOR_PATH {
+            return Err(Anomaly::from_code(rtdb_fold_persisted::errors::ANCHOR_INVALID, "A unit's anchor path is longer than any attach reads"));
+        }
+        let anchor = view.reads.anchor(&ancestor)?;
+        next = anchor.as_ref().and_then(|anchor| anchor.parent);
+        path.push(anchor);
+    }
+    Ok(path)
+}
+
+fn require_stage_bindings_open(view: &View<'_>, bindings: &StageBindings) -> Result<()> {
+    let mut closed = None;
+    for (unit, ordinal) in bindings {
+        let digest = unit.digest().0;
+        if view.head.snapshot().lineage_erasures().closes(&digest) || view.meta().shard_placement().is_unit_erased(&digest) {
+            closed = Some(closed.map_or(*ordinal, |old: u32| old.min(*ordinal)));
+            continue;
+        }
+        let path = anchor_path(view, unit)?;
+        match path_refusal(path.iter().map(Option::as_ref)) {
+            Some(AnchorRefusal::Erasing) => return Err(crate::errors::binding_replan()),
+            Some(AnchorRefusal::Closed) => closed = Some(closed.map_or(*ordinal, |old: u32| old.min(*ordinal))),
+            None => {}
+        }
+    }
+    closed.map_or(Ok(()), |ordinal| Err(crate::errors::staged_binding_closed(ordinal)))
+}
 
 /// The effects registering `attaches` (SHARD-v2 §5.1 K3, X12): for each (unit, cell) not yet marked at this owner, a marker
 /// at the cell and, where the unit's anchor does not name the cell's place yet, its registration, in the one record. A unit whose
@@ -109,7 +156,7 @@ const MAX_ANCHOR_PATH: usize = 64;
 /// (`closed_refuses`) refuses a closed path `Erased` instead, naming the unit by digest, as a write's attach refuses it: its part
 /// must not land (K2, R37).
 fn registration_effects(view: &View<'_>, attaches: &[crate::anchors::Attach], closed_refuses: bool, effects: &mut Vec<Effect>) -> Result<()> {
-    use rtdb_fold_persisted::history::{AnchorRefusal, path_refusal, registered_place};
+    use rtdb_fold_persisted::history::registered_place;
     let mut registered = std::collections::BTreeSet::new();
     let mut marked = std::collections::BTreeSet::new();
     for attach in attaches {
@@ -119,17 +166,7 @@ fn registration_effects(view: &View<'_>, attaches: &[crate::anchors::Attach], cl
         {
             continue;
         }
-        let own = view.reads.anchor(&attach.unit)?;
-        let mut path = vec![own.clone()];
-        let mut next = own.as_ref().and_then(|anchor| anchor.parent);
-        while let Some(ancestor) = next {
-            if path.len() >= MAX_ANCHOR_PATH {
-                return Err(Anomaly::from_code(rtdb_fold_persisted::errors::ANCHOR_INVALID, "A unit's anchor path is longer than any attach reads"));
-            }
-            let anchor = view.reads.anchor(&ancestor)?;
-            next = anchor.as_ref().and_then(|anchor| anchor.parent);
-            path.push(anchor);
-        }
+        let path = anchor_path(view, &attach.unit)?;
         match path_refusal(path.iter().map(Option::as_ref)) {
             Some(AnchorRefusal::Closed) if closed_refuses => return Err(Anomaly::erased(digest.to_vec())),
             Some(AnchorRefusal::Closed) => continue,
@@ -141,7 +178,7 @@ fn registration_effects(view: &View<'_>, attaches: &[crate::anchors::Attach], cl
             continue;
         }
         let place = registered_place(attach.cell);
-        if !own.is_some_and(|anchor| anchor.places.contains(&place)) && registered.insert((attach.unit, place)) {
+        if !path[0].as_ref().is_some_and(|anchor| anchor.places.contains(&place)) && registered.insert((attach.unit, place)) {
             effects.push(Effect::Anchor { unit: attach.unit, change: AnchorChange::Register { place } });
         }
         effects.push(Effect::Marker { unit: digest, cell: attach.cell });

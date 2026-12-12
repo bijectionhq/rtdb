@@ -405,7 +405,7 @@
         "rust/crates/shard/src/multi/writer/cross_attempt.rs"
       ],
       "require": {
-        "a cross-shard transaction's writes and staged parts are checked at its append, and one decided over a withdrawn write refuses and runs again (SHARD-v2 §5.1 K9, K10)": "_\\s*if\\s*withdrawn\\s*=>\\s*Ok\\(Decided::Withdrawn\\),\\s*Ok\\(Decided::Writes\\s*\\{\\s*shares,\\s*receipt\\s*\\}\\)\\s*=>\\s*\\{\\s*let\\s*request\\s*=\\s*work\\.write\\(\\)\\.map\\(\\|ready\\|\\s*\\&\\*ready\\.transact\\);\\s*match\\s*folds\\.closed_in_xact\\(\\&shares,\\s*request\\)\\s*\\{"
+        "a cross-shard transaction's writes and staged parts are checked at its append, and one decided over a withdrawn write refuses and runs again (SHARD-v2 §5.1 K9, K10)": "_\\s*if\\s*withdrawn\\s*=>\\s*Ok\\(Decided::Withdrawn\\),[\\s\\S]*?Ok\\(Decided::Writes\\s*\\{\\s*shares,\\s*receipt\\s*\\}\\)\\s*=>\\s*\\{\\s*let\\s*request\\s*=\\s*work\\.write\\(\\)\\.map\\(\\|ready\\|\\s*\\&\\*ready\\.transact\\);\\s*match\\s*folds\\.closed_in_xact\\(\\&shares,\\s*request\\)\\s*\\{"
       }
     },
     {

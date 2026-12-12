@@ -260,6 +260,19 @@ impl Part {
         self.primary.iter().chain(&self.on_false)
     }
 
+    /// The exact sealed proposals a placed Stage must check in both of its arms.
+    pub fn stage_bindings(&self) -> crate::anchors::StageBindings {
+        let mut proposals = crate::anchors::StageBindings::new();
+        for (ordinal, op) in self.ops().enumerate() {
+            if let Mutation::PutBound { bindings, .. } = op {
+                for proposal in sealed_proposals(bindings) {
+                    proposals.entry(proposal.anchor()).or_insert(ordinal as u32);
+                }
+            }
+        }
+        proposals
+    }
+
     pub fn carries_erasure(&self) -> bool {
         self.ops().any(|op| matches!(op, Mutation::Erase(_)))
     }

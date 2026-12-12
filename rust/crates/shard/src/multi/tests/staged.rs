@@ -316,7 +316,7 @@ pub(super) async fn stage_protected(
     let digest = rtdb_value::unit_digest::UnitAnchorKey::of(unit)?;
     let attaches: std::collections::BTreeSet<Attach> = registrations.iter().map(|(unit, cell)| Attach { unit: *unit, cell: *cell })
         .chain([Attach { unit: digest, cell: crate::placement::parts::part_anchor_cell(key.cell) }]).collect();
-    writer.commit_anchors(AnchorCommit::Stage { attaches: attaches.into_iter().collect() }).await?;
+    writer.commit_anchors(AnchorCommit::Stage { attaches: attaches.into_iter().collect(), bindings: Default::default() }).await?;
     let placement = writer.head().meta.shard_placement().clone();
     let prepared = rtdb_writer::publication::PreparedStagePart::at_attach_grant(
         part, &placement, None, rtdb_fold_core::erasure::LedgerMark::empty(),

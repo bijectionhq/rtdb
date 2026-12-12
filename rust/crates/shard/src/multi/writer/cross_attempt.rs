@@ -129,7 +129,7 @@ impl ShardWriter {
         // R55: the sequencer judged the granted instant against the submission's window. A plain write whose window ended
         // before the line's time has no instant possible: it is refused by kind without reading any peer, and its `Xact` is
         // a `Refuse`. A typed submission's refusal is a receipt its decision gives, so it is decided as any other.
-        let binding = work.write().is_some_and(|ready| has_bindings(&ready.transact));
+        let binding = work.stage_bindings().is_some() || work.write().is_some_and(|ready| has_bindings(&ready.transact));
         let binding_until = tokio::time::Instant::now() + SLOT_WINDOW_MAX;
         let decide = async {
             if grant.fit == WindowFit::Late && work.late_by_kind() {
@@ -137,7 +137,8 @@ impl ShardWriter {
             } else {
                 match work {
                     CrossWork::Write(ready) | CrossWork::Scoped { ready, .. } => self.decide_cross(ready, grant, &mut admission, floor, &*opened, participants, work.scoped_attempt()).await,
-                    CrossWork::Router { kernel, .. } => self.decide_router_cross(kernel, grant, &mut admission, participants, work.scoped_attempt()).await,
+                    CrossWork::Router { kernel, .. } => self.decide_router_cross(kernel, grant, &mut admission, participants, work.scoped_attempt()).await
+                        .map_err(|error| if work.stage_bindings().is_some() { binding_error(error) } else { error }),
                 }
             }
         };
@@ -179,7 +180,13 @@ impl ShardWriter {
 
         // SHARD-v2 §6: the upper bound of a timed write's window, judged once here on home's witnessed upper bound.
         let timed = match work.before() {
-            Some(before) if before <= grant.commit_ts => Err(late()),
+            Some(before) if before <= grant.commit_ts || (work.stage_install().is_some() && grant.fit != WindowFit::Inside) => {
+                Err(if work.stage_install().is_some() {
+                    Anomaly::from_code(rtdb_writer::errors::STAGE_LEASE_LAPSED, "The stage owner's append no longer admits the lease")
+                } else {
+                    late()
+                })
+            }
             _ => Ok(()),
         };
         // SHARD-v2 §5.1 K9, K10: the fold set at the append, read once the participants answered, right before the `Xact`. A write
@@ -195,6 +202,11 @@ impl ShardWriter {
                 };
                 let decided = match decided {
                     _ if withdrawn => Ok(Decided::Withdrawn),
+                    Ok(Decided::Writes { .. }) if work.stage_bindings()
+                        .is_some_and(|bindings| bindings.keys().any(|unit| folds.closes(&unit.digest().0))) =>
+                    {
+                        Ok(Decided::Answered(Err(rtdb_tx::errors::binding_replan())))
+                    }
                     Ok(Decided::Writes { shares, receipt }) => {
                         let request = work.write().map(|ready| &*ready.transact);
                         match folds.closed_in_xact(&shares, request) {
@@ -310,7 +322,11 @@ impl ShardWriter {
                     };
                     drop(self.port.submit(batch).await);
                 }
-                return Err(error);
+                return Err(if work.stage_install().is_some() && error.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::ShardLate)) {
+                    Anomaly::from_code(rtdb_writer::errors::STAGE_LEASE_LAPSED, "The stage owner's append no longer admits the lease")
+                } else {
+                    error
+                });
             }
             Err(error) => {
                 // The outcome is unknown: home fences this writer's epoch, the coordinator's installed end, and reads

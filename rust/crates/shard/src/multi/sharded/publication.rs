@@ -32,7 +32,7 @@ use std::sync::Arc;
 use rtdb_fold_persisted::{head::HeadState, history::{StagingRoot, StagingRootEdit}};
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_unit_store::cache::BufferPool;
-use rtdb_tx::{anchors::{AnchorCommit, Attach}, publication::{Part, PartCell, PartKey, PublicationId}, transact::Receipt};
+use rtdb_tx::{anchors::{AnchorCommit, Attach, StageBindings, StageInstall}, publication::{Part, PartCell, PartKey, PublicationId}, transact::Receipt};
 use rtdb_typed::submit::HistoryWindow;
 use rtdb_value::{error::{Anomaly, Result}, hash::Digest, labels::DecisionVisibility, timestamp::Timestamp, unit_digest::UnitDigest};
 use rtdb_writer::publication::{
@@ -43,6 +43,10 @@ use super::{AtRestHome, Sharded};
 use crate::{DatabaseHeads, HomeLog, HomeView, ParticipantHeads, ShardRequest, StreamTail};
 
 fn moved(message: &'static str) -> Anomaly { Anomaly::from_code(rtdb_writer::errors::STAGING_ROOT_MOVED, message) }
+
+fn stage_binding_moved(error: Anomaly) -> Anomaly {
+    if error.code == crate::errors::BINDING_MOVED { rtdb_tx::errors::binding_replan() } else { error }
+}
 
 /// What opens a Publish's witness and answer guards: home's database and the token keys its seals are made under.
 pub(crate) struct GuardKeys {
@@ -157,7 +161,9 @@ impl Sharded {
         &mut self, ground: &StagingGround, buffers: &Arc<BufferPool>, id: &PublicationId, key: PartKey, expected: Option<Digest>, part: Part,
         protected: Option<ProtectedStage>,
     ) -> Result<StagedPart> {
-        let custodian = crate::part_custodian(&self.home.placement(), key.cell);
+        let placement = self.home.placement();
+        let custodian = crate::part_custodian(&placement, key.cell);
+        let bindings = if placement.mark_fold_state().placed_from() != 0 { part.stage_bindings() } else { StageBindings::new() };
         let directory = ground.directory();
         let heads = self.heads(buffers).await?;
         for (shard, head) in &heads {
@@ -175,7 +181,7 @@ impl Sharded {
         // the writer checked its units under.
         let heads = match &protected {
             Some(protected) => {
-                self.attach_staged(key.cell, protected).await?;
+                self.attach_staged(key.cell, protected, &bindings).await?;
                 self.heads(buffers).await?
             }
             None => heads,
@@ -192,19 +198,27 @@ impl Sharded {
                 let closed = head.snapshot().lineage_erasures();
                 if let Some(unit) = protected.units.iter().find(|unit| {
                     let digest = UnitDigest::of(unit).0;
-                    placement.is_unit_erased(&digest) || closed.closes(&digest)
+                    let proposal = rtdb_value::unit_digest::UnitAnchorKey::of(unit).ok()
+                        .is_some_and(|anchor| bindings.contains_key(&anchor));
+                    !proposal && (placement.is_unit_erased(&digest) || closed.closes(&digest))
                 }) {
                     return Err(Anomaly::erased(unit.clone()));
                 }
                 PreparedStagePart::at_attach_grant(part, placement, protected.database_mark, protected.lineage)?
             }
         };
+        let anchor_cell = crate::placement::parts::part_anchor_cell(key.cell);
         let (staged, edit) = directory.stage(head.meta.staging_root(), id, key, expected, prepared, ground.limit, head.meta.witnessed_lo()).await?;
         let heads = match edit {
             Some(edit) => {
                 ground.pages.finish().await?;
-                self.commit_edits(vec![(custodian, edit)], lease_cutoff, buffers).await?;
-                self.heads(buffers).await?
+                if bindings.is_empty() {
+                    self.commit_edits(vec![(custodian, edit)], lease_cutoff, buffers).await?;
+                    self.heads(buffers).await?
+                } else {
+                    let install = StageInstall::new(anchor_cell, custodian, edit, lease_cutoff, bindings)?;
+                    self.install_bound_stage(install, buffers).await?
+                }
             }
             None => heads,
         };
@@ -219,26 +233,47 @@ impl Sharded {
     /// Attaches every unit `protected` carries before its part lands (SHARD-v2 §5.1 K2, K3, X12; R37): each unit at its anchor,
     /// with a marker at each cell its rows write and at `cell`'s anchor cell, where the part is staged, so the registered places
     /// contain the unit's staged parts as they contain its rows, and a scoped erase of the unit holds the part's custodian. One
-    /// [`AnchorCommit::Stage`] at the custodian's writer, with every lane running, so the `Xact` it may be holds its participants.
-    /// A unit closed on its anchor path refuses the Stage `Erased`, naming the unit as supplied; one an erase froze refuses it
-    /// retryably. Inert in a database that registers no unit: one never placed (N = 1).
-    async fn attach_staged(&mut self, cell: PartCell, protected: &ProtectedStage) -> Result<()> {
+    /// [`AnchorCommit::Stage`] with every lane running, so the `Xact` can hold its participants.
+    /// Home coordinates a bound part, including when its custodian is seated elsewhere.
+    /// An exact binding proposal on a frozen path parks internally and a settled proposal closure gives the typed refusal.
+    /// Inert in a database that registers no unit: one never placed (N = 1).
+    async fn attach_staged(&mut self, cell: PartCell, protected: &ProtectedStage, bindings: &StageBindings) -> Result<()> {
         if !self.home.placement().registers_units() {
             return Ok(());
         }
         let at = crate::placement::parts::part_anchor_cell(cell);
         let mut attaches: BTreeSet<Attach> = protected.registrations.iter().map(|(unit, cell)| Attach { unit: *unit, cell: *cell }).collect();
         attaches.extend(protected.anchor_keys.iter().map(|unit| Attach { unit: *unit, cell: at }));
-        let commit = AnchorCommit::Stage { attaches: attaches.into_iter().collect() };
-        match self.commit_anchors(at, commit).await {
+        let commit = AnchorCommit::Stage { attaches: attaches.into_iter().collect(), bindings: bindings.clone() };
+        let coordinator = if bindings.is_empty() { at } else { rtdb_value::cell::Cell::Home };
+        match self.commit_anchors(coordinator, commit).await {
             Ok(_) => Ok(()),
             Err(error) => {
+                let error = stage_binding_moved(error);
                 let named = error.erased_unit()
                     .and_then(|digest| protected.units.iter().find(|unit| UnitDigest::of(unit).0.as_slice() == digest))
                     .cloned();
                 Err(named.map_or(error, Anomaly::erased))
             }
         }
+    }
+
+    /// Waits for the custodian's directory copy before using its installed part in the reply.
+    async fn install_bound_stage(&mut self, install: StageInstall, buffers: &Arc<BufferPool>) -> Result<BTreeMap<ShardId, HeadState>> {
+        let owner = install.owner();
+        let expected = install.edit().next.clone();
+        self.commit_anchors(rtdb_value::cell::Cell::Home, AnchorCommit::InstallStage(install)).await.map_err(stage_binding_moved)?;
+        let installed = async {
+            loop {
+                let heads = self.heads(buffers).await?;
+                if heads.get(&owner).is_some_and(|head| head.meta.staging_root() == &expected) {
+                    return Ok(heads);
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        };
+        tokio::time::timeout(crate::owner::writer::SLOT_WINDOW_MAX, installed).await
+            .map_err(|_| Anomaly::from_code(rtdb_writer::errors::INCOMPLETE, "The staged directory is incomplete"))?
     }
 
     /// Retires the key custody of every protected payload that no owner's staging root names (R37, SHARD-v2 R37, R57 §7), with

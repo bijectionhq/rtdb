@@ -1101,8 +1101,10 @@ class ShellTests(unittest.TestCase):
              'self.cascaded.insert(index);\n                decided_over_refused()',
              ('decided_over_refused()',)),
             ("a cross-shard transaction's writes and staged parts are checked at its append, and one decided over a withdrawn write refuses and runs again (SHARD-v2 §5.1 K9, K10)",
-             '_ if withdrawn => Ok(Decided::Withdrawn),\n                    Ok(Decided::Writes { shares, receipt }) => {\n                        let request = work.write().map(|ready| &*ready.transact);\n                        match folds.closed_in_xact(&shares, request) {',
-             ('_ if false => Ok(Decided::Withdrawn),\n                    Ok(Decided::Writes { shares, receipt }) => {\n                        let request = work.write().map(|ready| &*ready.transact);\n                        match folds.closed_in_xact(&shares, request) {', '_ if withdrawn => Ok(Decided::Withdrawn),\n                    Ok(Decided::Writes { shares, receipt }) => {\n                        let request = work.write().map(|ready| &*ready.transact);\n                        match Ok::<Option<[u8; 32]>, Anomaly>(None) {',)),
+             '_ if withdrawn => Ok(Decided::Withdrawn),', ('_ if false => Ok(Decided::Withdrawn),',)),
+            ("a cross-shard transaction's writes and staged parts are checked at its append, and one decided over a withdrawn write refuses and runs again (SHARD-v2 §5.1 K9, K10)",
+             'match folds.closed_in_xact(&shares, request) {',
+             ('match Ok::<Option<[u8; 32]>, Anomaly>(None) {',)),
             ('the cross-shard fold set is read after every participant answered, right before the Xact (SHARD-v2 §5.1 K9)',
              'let (frames, released, decided) = match self.folds_at_append(&decided_under, granted.erased_through).await {',
              ('let (frames, released, decided) = match Ok::<Option<super::fold_set::AppendFolds>, Anomaly>(None) {',)),
@@ -9722,7 +9724,7 @@ class ShellTests(unittest.TestCase):
             ("a part is staged at the owner of its span's first cell (SHARD-v2 R37, R57 §7)",
              "placement.owner(part_anchor_cell(cell)).shard", ("placement.owner(Cell::Home).shard",)),
             ("a protected part's units attach at their anchors before it lands, and its fold set is captured at its custodian after (SHARD-v2 R56 K3, K9, X12)",
-             "                self.attach_staged(key.cell, protected).await?;\n", ("",)),
+             "                self.attach_staged(key.cell, protected, &bindings).await?;\n", ("",)),
             ("a protected part's units attach at their anchors before it lands, and its fold set is captured at its custodian after (SHARD-v2 R56 K3, K9, X12)",
              "PreparedStagePart::at_attach_grant(part, placement, protected.database_mark, protected.lineage)?",
              ("PreparedStagePart::from(part)",)),
@@ -9748,8 +9750,8 @@ class ShellTests(unittest.TestCase):
             ("a part a split left whole at two owners is fixed until it settles (SHARD-v2 R37, R57 §7)",
              "if *shard != custodian && directory.held_part(meta.staging_root(), id, &key).await?.is_some() {", ("if false {",)),
             ("a staged edit's pages are published before the edit is ordered (SHARD-v2 R37)",
-             "            Some(edit) => {\n                ground.pages.finish().await?;\n                self.commit_edits(vec![(custodian, edit)], lease_cutoff, buffers).await?;",
-             ("            Some(edit) => {\n                self.commit_edits(vec![(custodian, edit)], lease_cutoff, buffers).await?;",)),
+             "                ground.pages.finish().await?;\n                if bindings.is_empty() {",
+             ("                if bindings.is_empty() {",)),
             ("a shard's staging edit installs only over the root it was built over (SHARD-v2 R37)",
              "if held != edit.predecessor {", ("if false {",)),
             ("a replay folds the staging edits of the shard's own stream (SHARD-v2 R37)",
@@ -26471,6 +26473,32 @@ class ShellTests(unittest.TestCase):
              "root < held.slots.held_at", ("root <= held.slots.held_at",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_placed_stage_parks_binding_checks_before_installing(self):
+        shell = "placed-stage-binding"
+        for law, original, mutant in (
+            ("Placed Stage carries only its sealed proposals through both ordered attempts",
+             "part.stage_bindings()", "StageBindings::new()"),
+            ("Stage waits for the custodian copy before replying",
+             "head.meta.staging_root() == &expected", "true"),
+            ("An ordered Stage checks proposal anchors even when it can answer an earlier attach receipt",
+             "require_stage_bindings_open(view, bindings)?;", "let _ = bindings;"),
+            ("Only a settled proposal closure reaches BindingClosed and a freeze parks",
+             "Some(AnchorRefusal::Erasing) => return Err(crate::errors::binding_replan()),",
+             "Some(AnchorRefusal::Erasing) => return Err(crate::errors::staged_binding_closed(*ordinal)),"),
+            ("The install checks the custodian at the predecessor and emits only its root edit",
+             "(owner == install.owner()).then(|| install.edit().clone())", "Some(install.edit().clone())"),
+            ("The install checks the custodian at the predecessor and emits only its root edit",
+             "head.meta.staging_root() != &install.edit().predecessor", "false"),
+            ("X8 bounds Stage anchor reads and K9 rejudges a newly masked exact proposal",
+             "let binding = work.stage_bindings().is_some() ||", "let binding ="),
+            ("Stage leaves the ordered attempt to use the writer handle's bounded binding park",
+             "admission, id: id.clone(), key: key.clone(), expected, part: part.clone(), reply,\n            }).await;\n            match result {\n                Err(error) if error.code == rtdb_tx::errors::BINDING_REPLAN => {\n                    self.wait_to_rejudge_binding(&mut applied, &mut binding_deadline, binding_end).await?;",
+             "admission, id: id.clone(), key: key.clone(), expected, part: part.clone(), reply,\n            }).await;\n            match result {\n                Err(error) if error.code == rtdb_tx::errors::BINDING_REPLAN => {\n                    return Err(error);"),
+            ("Stage uses BindingClosed only for the settled ordinal carried by the ordered decision",
+             "error.code == rtdb_tx::errors::BINDING_CLOSURE", "error.code == rtdb_tx::errors::BINDING_REPLAN"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (mutant,))
 
     def test_r113_carried_delete_uses_the_predecessor_at_the_original_receipt(self):
         shell = "carried-delete-before-image"

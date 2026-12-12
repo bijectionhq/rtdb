@@ -895,6 +895,61 @@ async fn binding_partb_remote_freeze_parks_then_conflict_and_closure_keep_typed_
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn placed_stage_parks_both_attach_and_custodian_install_until_the_proposal_settles() {
+    use rtdb_fold_persisted::history::{AnchorAttempt, AnchorChange};
+    use rtdb_tx::{anchors::{AnchorCommit, Attach, StageInstall}, publication::{Part, PartCell, PartKey}};
+
+    let (_database, mut home, mut two, _, bindings) = binding_fixture().await;
+    let binding = bindings[0].clone();
+    let unit = binding.intent.unit().anchor();
+    let place = name_in(two.head().snapshot().lineage_keys(), 0x80);
+    let cell = super::staged::cell_of(&two, &place, b"stage");
+    let part = Part::new(vec![], vec![put_bound(&place, b"stage", vec![binding.clone()])], None).unwrap();
+    let stage_bindings = part.stage_bindings();
+    let attach = AnchorCommit::Stage { attaches: vec![Attach { unit, cell }], bindings: stage_bindings.clone() };
+    home.commit_anchors(attach.clone()).await.unwrap();
+    two.catch_up().await.unwrap();
+
+    let ground = super::staged::ground();
+    let key = PartKey { cell: PartCell::at(cell), name: b"part".to_vec() };
+    let id = super::staged::publication(&home);
+    let held = two.head().meta.staging_root().clone();
+    let (_, edit) = ground.directory().stage(&held, &id, key, None, part, ground.limit, None).await.unwrap();
+    ground.pages.finish().await.unwrap();
+    let edit = edit.unwrap();
+    let install = AnchorCommit::InstallStage(StageInstall::new(cell, ShardId(2), edit.clone(), None, stage_bindings).unwrap());
+
+    // The test registry exposes the injected anchor as shard 2's complete prefix, as in the binding fixture.
+    let live = two.head().clone();
+    let frozen = live.meta.fold_anchor(&unit, &AnchorChange::Erasing {
+        plan: [7; 32], since_micros: 1, attempt: AnchorAttempt::Unqualified,
+    }).unwrap();
+    two.rebase(live.clone().with_meta(Arc::new(frozen))).unwrap();
+    for work in [attach.clone(), install.clone()] {
+        let error = home.commit_anchors(work).await.unwrap_err();
+        assert_eq!(error.code, rtdb_tx::errors::BINDING_REPLAN);
+        assert!(error.context.is_empty());
+        assert_eq!(two.head().meta.staging_root(), &held);
+    }
+
+    two.rebase(live).unwrap();
+    home.commit_anchors(install.clone()).await.unwrap();
+    two.catch_up().await.unwrap();
+    assert_eq!(two.head().meta.staging_root(), &edit.next);
+
+    let live = two.head().clone();
+    let closed = live.meta.fold_anchor(&unit, &AnchorChange::Close {
+        plan: [7; 32], at: live.cut().basis.position(), attempt: AnchorAttempt::Unqualified,
+    }).unwrap();
+    two.rebase(live.with_meta(Arc::new(closed))).unwrap();
+    for work in [attach, install] {
+        let error = home.commit_anchors(work).await.unwrap_err();
+        assert_eq!(error.code, rtdb_tx::errors::BINDING_CLOSURE);
+        assert_eq!(error.context["mutation-ordinal"].as_u64(), Some(0));
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn binding_partb_non_home_carrier_reuses_its_binding_without_an_xact() {
     let (database, mut home, mut two, _, bindings) = binding_fixture().await;
     let carrier = name_in(two.head().snapshot().lineage_keys(), 0x80);

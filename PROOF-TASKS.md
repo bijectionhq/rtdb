@@ -4570,3 +4570,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: A Home Xact commits the global, receipt and every placed effect at the same logical version or none. Prove a later owner grant follows the fold, including after Home failover or copy recovery, and a restore or birth at a smaller cut cannot acquire the activation.
 - maps-to: NOTE-rev3 §4.2, GX1, GX2-A, SHARD-v2 §1 A20 and §4 X1–X10, global-xact-atomic and global-xact-gate.
 - mutation-controls: allow a global without the Home plan, omit an idle owner's share, treat a durable but unfolded copy as applied, order the share by its physical frame, and commit before a lower decision.
+
+## Placed Stage binding park and custodian install
+
+- status: todo
+- files: `rust/crates/tx/src/transact/decide/anchors.rs` (`require_stage_bindings_open`), `rust/crates/shard/src/owner/writer/cross.rs` (`check_stage_custodian`, `decide_router_cross`), `rust/crates/shard/src/multi/writer/cross_attempt.rs`, `verification/rtdb/RTDB/Multi/CrossSettle.lean`, `verification/rtdb/RTDB/Writer/Window.lean`
+- obligation: attachment and directory install judge the same sealed proposals using authenticated anchor prefixes at their respective predecessors. Freeze settles the attempt without a directory edit and the caller can retry from a new predecessor. Only the custodian's copy installs the edit, over the ordered predecessor root and within its lease. X8 and one failover bound the internal park without deciding a closure.
+- maps-to: `spec/shard.allium` placed Stage and X8, `spec/erasure.allium` staged ordered bindings, SHARD-v2 §4 X2–X8 and §5.1 K2, K3 and K9.
+- mutation-controls: skip install's anchor judgment, filter away the old-root compare, install on every participant, report BindingClosed from a frozen path, omit the X8 deadline.

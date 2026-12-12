@@ -11,7 +11,7 @@
         "RM2 a closure rejudges with the current roles unless placement moved": "(?s)Err\\(error\\) if error\\.code == rtdb_tx::errors::BINDING_CLOSURE => \\{(?:(?!extra\\.clear).)*?self\\.catch_up\\(\\)\\.await\\.map_err\\(binding_error\\)\\?;\\s*if self\\.head\\(\\)\\.meta\\.shard_placement\\(\\)\\.version\\(\\) > placement \\{\\s*extra\\.clear\\(\\);",
         "HP-3 binding anchor evidence routes by the decoded anchor cell": "ReadKey::Anchor \\{ unit \\} => Some\\(unit\\.cell\\(\\)\\),",
         "UB7 the ordered role and closure replans share a six-replan cap": "(?s)const BINDING_REPLANS_MAX: usize = 6;.*?for _ in 0\\.\\.=BINDING_REPLANS_MAX \\{.*?if !plans\\.insert\\(\\(placement, owners\\.clone\\(\\)\\)\\) \\{.*?if !closures\\.insert\\(digest\\.to_owned\\(\\)\\) \\{",
-        "UB3 a W share is kept for the point owner and the decoded anchor owner": "(?s)Effect::BindingPremise \\{ point, decision, \\.\\. \\} = effect \\{.*?settling\\.insert\\(placement\\.owner_at\\(rtdb_value::cell::Cell::At\\(point\\.cell\\), before\\)\\?\\.shard\\);\\s*settling\\.insert\\(placement\\.unit_anchor_owner_at\\(decision\\.unit\\(\\)\\.anchor\\(\\), before\\)\\?\\.shard\\);.*?self\\.owner_shares\\(&head, &tx, stage, participants, &settling\\)"
+        "UB3 a W share is kept for the point owner and the decoded anchor owner": "(?s)Effect::BindingPremise \\{ point, decision, \\.\\. \\} = effect \\{.*?settling\\.insert\\(placement\\.owner_at\\(rtdb_value::cell::Cell::At\\(point\\.cell\\), before\\)\\?\\.shard\\);\\s*settling\\.insert\\(placement\\.unit_anchor_owner_at\\(decision\\.unit\\(\\)\\.anchor\\(\\), before\\)\\?\\.shard\\);.*?self\\.owner_shares\\(&head, &tx, index_metadata, global, participants, &settling\\)"
       }
     },
     {

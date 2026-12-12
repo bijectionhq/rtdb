@@ -70,6 +70,12 @@ impl TransactState {
             }
             if let Some(unit) = closed { return Err(Anomaly::erased(unit.bytes())); }
             for unit in units.units() {
+                if view.meta().shard_placement().mark_fold_state().placed_from() != 0
+                    && rtdb_typed::erase::binding::BoundUnit::from_bytes(unit)
+                        .is_some_and(|unit| units.binding_proposals.contains(&unit))
+                {
+                    continue;
+                }
                 if erased_unit(view, unit)? { return Err(Anomaly::erased(unit.clone())); }
             }
             Ok(())
@@ -81,6 +87,6 @@ impl TransactState {
 fn local_staged_binding_proposals<'a>(
     placement: &rtdb_fold_persisted::history::ShardPlacement, units: &'a crate::publication::StageUnits,
 ) -> impl Iterator<Item = rtdb_typed::erase::binding::BoundUnit> + 'a {
-    let local = placement.registers_units() && !placement.has_placed_owners();
+    let local = placement.registers_units() && placement.mark_fold_state().placed_from() == 0;
     units.binding_proposals.iter().copied().filter(move |_| local)
 }

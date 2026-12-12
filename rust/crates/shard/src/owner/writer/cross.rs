@@ -574,7 +574,8 @@ pub(super) async fn resolve_across(
     let answers = if head.meta.shard_placement().is_absent() { AnswerReplays::new(memory) } else { AnswerReplays::across_owners(memory) };
     let mut ordered = OrderedGuards { request: request.clone(), answers, typed_places };
     judge_witnessed(&head, buffers, peers.as_ref(), own, &mut ordered.request, typed_places, GuardRound::Selection).await?;
-    resolve_keys_across(pipeline, buffers, peers.as_ref(), own, head, keys, Some(ordered), admission, |pipeline, reads, ordered| {
+    let binding = has_bindings(&ordered.request);
+    resolve_keys_across(pipeline, buffers, peers.as_ref(), own, head, keys, Some(ordered), binding, admission, |pipeline, reads, ordered| {
         let ordered = ordered.expect("ordered guard rounds for a write");
         decide(pipeline, reads, &ordered.request, Some(&ordered.answers))
     }).await
@@ -592,12 +593,13 @@ struct OrderedGuards {
 /// decision's, so the versions it erases are those of every shard's own rows and not home's alone. Without peers it
 /// reads this shard's head alone, as [`resolve_across`] does.
 pub(super) async fn resolve_kernel_across(
-    pipeline: &mut SpeculativeHead, buffers: &Arc<BufferPool>, peers: Option<PeerContext<'_>>, own: ShardId, kernel: &Request,
+    pipeline: &mut SpeculativeHead, buffers: &Arc<BufferPool>, peers: Option<&PeerContext<'_>>, own: ShardId, kernel: &Request,
     admission: &mut Admission, mut decide: impl FnMut(&mut SpeculativeHead, &ReadSet) -> Result<Decision>,
 ) -> Result<Decision> {
     let (head, keys) = pipeline.read_keys_for(kernel, None)?;
     match peers {
-        Some(peers) => resolve_keys_across(pipeline, buffers, Some(&peers), own, head, keys, None, admission,
+        Some(peers) => resolve_keys_across(pipeline, buffers, Some(peers), own, head, keys, None,
+            matches!(kernel, Request::Anchors(commit) if commit.stage_bindings().is_some()), admission,
             |pipeline, reads, _| decide(pipeline, reads)).await,
         None => {
             require_peers_for(&head, &keys, own)?;
@@ -624,13 +626,12 @@ fn failing_closed(
 /// The read rounds of [`resolve_across`], from the head the decision reads at and its first-round `keys`.
 async fn resolve_keys_across(
     pipeline: &mut SpeculativeHead, buffers: &Arc<BufferPool>, peers: Option<&PeerContext<'_>>, own: ShardId,
-    head: HeadState, mut keys: BTreeSet<ReadKey>, mut ordered: Option<OrderedGuards>, admission: &mut Admission,
+    head: HeadState, mut keys: BTreeSet<ReadKey>, mut ordered: Option<OrderedGuards>, binding: bool, admission: &mut Admission,
     mut decide: impl FnMut(&mut SpeculativeHead, &ReadSet, Option<&OrderedGuards>) -> Result<Decision>,
 ) -> Result<Decision> {
     // The coordinator folded every raise below its grant (A13): a decision whose `v - 1` lies below the floor is refused.
     if let Some(peers) = peers { retired_below(head.meta.raised_floor(), peers.before)?; }
     let cut = head.cut();
-    let binding = ordered.as_ref().is_some_and(|ordered| has_bindings(&ordered.request));
     let mut reads: Option<ReadSet> = None;
     let mut foreign: BTreeMap<ShardId, (TransactState, Cut, Option<u64>)> = BTreeMap::new();
     loop {
@@ -791,7 +792,9 @@ impl CrossWork<'_, '_> {
             Self::Write(ready) => Ask::of(&ready.transact, floor, global_xact(&ready.transact)),
             Self::Scoped { ready, .. } => Ask::of(&ready.transact, floor, false),
             Self::Router { .. } => Ask {
-                floor, time: rtdb_tx::system_time::TimeReq::Observed(floor.0), window: rtdb_tx::time_window::TimeWindow::OPEN, global: false,
+                floor, time: rtdb_tx::system_time::TimeReq::Observed(floor.0),
+                window: rtdb_tx::time_window::TimeWindow { not_before: None, before: self.before() },
+                global: false,
             },
         }
     }
@@ -808,7 +811,21 @@ impl CrossWork<'_, '_> {
     fn before(&self) -> Option<Timestamp> {
         match self {
             Self::Write(ready) | Self::Scoped { ready, .. } => ready.transact.window.before,
-            Self::Router { .. } => None,
+            Self::Router { .. } => self.stage_install().and_then(|install| install.lease_cutoff()),
+        }
+    }
+
+    fn stage_bindings(&self) -> Option<&rtdb_tx::anchors::StageBindings> {
+        match self {
+            Self::Router { kernel: Request::Anchors(commit), .. } => commit.stage_bindings(),
+            _ => None,
+        }
+    }
+
+    fn stage_install(&self) -> Option<&rtdb_tx::anchors::StageInstall> {
+        match self {
+            Self::Router { kernel: Request::Anchors(rtdb_tx::anchors::AnchorCommit::InstallStage(install)), .. } => Some(install),
+            _ => None,
         }
     }
 
@@ -1435,14 +1452,61 @@ impl ShardWriter {
         let anchors = matches!(kernel, Request::Anchors(_) | Request::Resolve(_))
             .then(|| peer_context(self.peers.as_ref(), &self.port, self.shard, grant.version, memory, participants.clone()))
             .flatten();
-        let decided = resolve_kernel_across(&mut self.pipeline, &buffers, anchors, self.shard, kernel, admission,
+        let install = match kernel {
+            Request::Anchors(rtdb_tx::anchors::AnchorCommit::InstallStage(install)) => Some(install),
+            _ => None,
+        };
+        let decided = resolve_kernel_across(&mut self.pipeline, &buffers, anchors.as_ref(), self.shard, kernel, admission,
             |pipeline, reads: &ReadSet| rtdb_writer::writer::into_tx_decision(pipeline.decide_kernel(kernel, reads, context)?)).await;
         let tx = match decided_transaction(decided, grant.version)? {
             Ok(tx) => tx,
             Err(answered) => return Ok(answered),
         };
         let head = self.head().clone();
-        self.shares_of(head, &tx, false, participants)
+        if let Some(install) = install {
+            self.check_stage_custodian(install, anchors.as_ref(), &buffers, grant.version).await?;
+            let shares = match self.owner_shares(&head, &tx, false, false, participants, &BTreeSet::from([install.owner()]))? {
+                Ok(shares) => shares,
+                Err(missed) => return Ok(missed),
+            };
+            let shares = shares.into_iter().map(|(owner, share)| {
+                let edit = (owner == install.owner()).then(|| install.edit().clone());
+                (owner, share.with_owner_staging(edit))
+            }).collect();
+            self.encoded(shares, &tx, participants)
+        } else {
+            self.shares_of(head, &tx, false, participants)
+        }
+    }
+
+    /// Validates the exact custodian and root at the same predecessor that judges the proposals.
+    async fn check_stage_custodian(
+        &self, install: &rtdb_tx::anchors::StageInstall, peers: Option<&PeerContext<'_>>,
+        buffers: &Arc<BufferPool>, grant: Version,
+    ) -> Result<()> {
+        let at = grant.0.saturating_sub(1);
+        let map = self.head().meta.shard_placement();
+        let expected = map.owner_at(install.cell(), at)?;
+        if expected.shard != install.owner() {
+            return Err(Anomaly::from_code(rtdb_writer::errors::STAGING_ROOT_MOVED, "The part custodian moved"));
+        }
+        let head = if install.owner() == self.shard {
+            self.head().clone()
+        } else {
+            let peers = peers.ok_or_else(binding_incomplete)?;
+            peers.peers.refresh_binding_peer(install.owner()).await.map_err(binding_error)?;
+            let reader = peers.peers.peer(install.owner()).ok_or_else(binding_incomplete)?;
+            let epoch = reader.epoch();
+            let (state, _) = peers.state_at_from(&reader, buffers).await.map_err(binding_error)?;
+            let source = state.head().meta.shard_placement();
+            require_binding_owner(expected, source.owner_at(install.cell(), at)?, install.owner(), epoch, source.version() > map.version())?;
+            if reader.epoch() != epoch || state.cut().basis.position() > at { return Err(binding_incomplete()); }
+            state.head().clone()
+        };
+        if head.meta.staging_root() != &install.edit().predecessor {
+            return Err(Anomaly::from_code(rtdb_writer::errors::STAGING_ROOT_MOVED, "The part custodian's directory moved"));
+        }
+        Ok(())
     }
 
     /// Splits `tx`, decided at this coordinator, into each participant's share by the cells its rows lie at and the places its
@@ -1471,7 +1535,7 @@ impl ShardWriter {
         let every: BTreeSet<ShardId> = placement.shards().chain([ShardId::HOME, self.shard]).chain(participants.iter().copied())
             .chain(tenancy.keys().copied()).collect();
         // A reaction edit is every participant's to apply to its own custody root, whatever rows it writes (SHARD-v2 R73).
-        let reacts = tx.canonical_request().map(|request| request.decode()).transpose()?
+        let reacts = tx.receipt().adapter.is_some() && tx.canonical_request().map(|request| request.decode()).transpose()?
             .is_some_and(|request| request.adapter_submit().is_some_and(|(_, submit)| submit.has_reaction_edits()));
         let mut shares = Vec::new();
         let mut missed = BTreeSet::new();
