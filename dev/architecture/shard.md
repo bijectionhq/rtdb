@@ -23,6 +23,17 @@ A database of one shard is the single writer's database: it records no placement
 Placement decisions run when explicitly requested.
 Rate-based automatic splitting remains open under SHARD-v1 §9.
 
+## Re-adding sharding (design principle)
+
+N = 1 is the product.
+If sharding is ever re-added, separate ordering from storage.
+One ordering log mints every version, and shards are derived stores that never mint versions.
+
+- Give each fact one authority.
+- Make safety a property of the data, independent of timing.
+- Re-examine the root decision when a third corrective round is needed.
+- Scale only from measured need, behind interfaces with a simple N = 1 implementation.
+
 ## Why a layer above the single-log writer
 
 The shard runtime used to be `writer/src/multi/shard*`, about half of `rtdb-writer`'s lines.
