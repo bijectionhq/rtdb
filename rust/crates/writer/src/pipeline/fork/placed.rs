@@ -2,7 +2,7 @@
 
 use std::{sync::Arc, time::Duration};
 
-use logkeeper_contract::RootBasis;
+use logkeeper_contract::{Checkpoint, RootBasis};
 use rtdb_fold_persisted::persisted::history::ForkFrom;
 use rtdb_fold_persisted::placed_roots::{BirthEvidence, CappedFork, ColdImage, ColdRoot, ForkCut, ForkRoot};
 use rtdb_history::fork_filter::ForkFilter;
