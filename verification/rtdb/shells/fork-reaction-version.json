@@ -1,0 +1,17 @@
+{
+  "checks": [
+    {
+      "paths": ["rust/crates/cell/src/lifecycle/seats/fork.rs"],
+      "require": {
+        "single stream fork reactions select the inherited version of the registered image": "let position = folded\\.inherited_birth_version\\(\\)\\.ok_or_else\\([\\s\\S]*?target\\.stage_fork_reactions\\(\\s*&source, RowDeadlineRoots \\{ slots: Some\\(slots\\), fired: None \\},\\s*position, logkeeper_contract::root_digest\\(root\\),",
+        "cell reads the fold of the same registered fork before staging its reactions": "fn fold_fork_birth\\([\\s\\S]*?registered: &RegisteredForkBirth,[\\s\\S]*?self\\.databases\\.opener\\(\\)\\.reader_state\\(registered\\.database\\(\\)\\)\\.await\\?\\.folded_fork_birth\\(registered\\)\\.await"
+      }
+    },
+    {
+      "paths": ["rust/crates/writer/src/multi/fork.rs"],
+      "require": {
+        "writer checks the registered fork image through cold admission": "pub async fn folded_fork_birth\\(&self, birth: &RegisteredForkBirth\\)[\\s\\S]*?Committed::from_cold\\([\\s\\S]*?&ColdRoot::Fork\\(birth\\.fork\\(\\)\\.clone\\(\\)\\),\\s*\\)\\.await\\?;\\s*Ok\\(Arc::clone\\(&opened\\.transactions\\.head\\(\\)\\.meta\\)\\)"
+      }
+    }
+  ]
+}

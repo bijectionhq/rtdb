@@ -11,7 +11,7 @@ use rtdb_fold_persisted::history::{DbHead, FencesEnrolled};
 use rtdb_store::register::Cell;
 use rtdb_tx::transact::{FenceAdmission, FenceGate, GuardedWrite};
 use rtdb_typed::{
-    fence::{FenceIncarnation, FenceIssuer, FenceNamespace, FenceRegister, FenceWrite, LineageStamp},
+    fence::{FenceIncarnation, FenceIssuer, FenceNamespace, FenceWrite, LineageStamp},
     submit::Mutation,
 };
 use rtdb_value::{coord::DatabaseId, error::{Anomaly, Result}};
@@ -117,13 +117,6 @@ impl super::WriterCore {
             }
         }
         Ok(())
-    }
-
-    pub async fn cold_fence_floors(&self, image: &rtdb_fold_persisted::placed_roots::ColdRoot) -> Result<FenceRegister> {
-        let opened = rtdb_tx::replay::Committed::from_cold(
-            self.options.database, &self.catalogs, self.options.adapter_receipt_retention, image,
-        ).await?;
-        Ok(opened.transactions.head().meta.fence_floors().clone())
     }
 
     /// Reads the tags the home's ordered FencesEnrolled global can carry for this open.

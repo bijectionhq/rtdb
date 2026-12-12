@@ -848,9 +848,8 @@ impl Seats {
         {
             return Err(conflict());
         }
-        let reader = storage.reader_state(child.0).await?;
-        let folded = rtdb_fold_persisted::catalog::roots::open_fork_birth(&registered, reader.catalogs()).await?;
-        if folded.meta.inherited_birth_version() != Some(requested) {
+        let folded = self.fold_fork_birth(&registered).await?;
+        if folded.inherited_birth_version() != Some(requested) {
             return Err(conflict());
         }
         Ok(None)
@@ -1170,11 +1169,10 @@ impl Seats {
             RootBasis::Empty => log.create(root).await,
             basis => {
                 let registered = self.registered_fork_image(db, &root, &basis).await?;
-                let reader = self.databases.opener().reader_state(db.0).await?;
-                let floors = reader.cold_fence_floors(&ColdRoot::Fork(registered.fork().clone())).await?;
+                let folded = self.fold_fork_birth(&registered).await?;
                 crate::fences::FenceEnrollments::new(self.registers.shared().objects().clone(), self.cell.clone())
-                    .enroll_birth(DatabaseId::from_uuid(db.0), &floors).await?;
-                let deadlines = self.fork_reaction_roots(&registered, successor.as_ref()).await?;
+                    .enroll_birth(DatabaseId::from_uuid(db.0), folded.fence_floors()).await?;
+                let deadlines = self.fork_reaction_roots(&registered, &folded, successor.as_ref()).await?;
                 let certificate = match plan {
                     BirthPlan::Forked { parent, cut_position, .. } =>
                         self.parent_certificate(*parent, rtdb_value::coord::Version(*cut_position)).await?,

@@ -487,6 +487,32 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_single_stream_fork_keeps_reactions_at_its_inherited_version() {
+        use crate::row_deadlines::RowDeadlineIndex;
+        use rtdb_log::deadline::RowDeadlineRoots;
+        use rtdb_store::register::{Db, Pool, RegisterStore};
+        use rtdb_typed::{model::TableName, submit::reaction::ReactionInterest};
+
+        let catalogs = catalogs();
+        let pin = pinned_at(&catalogs, &parent_meta(), Lsn(1)).await;
+        let fork = open_pinned_fork(pin, &catalogs).await.unwrap();
+        let objects = RegisterStore::in_memory();
+        let pool = Pool::new("pool");
+        let source = RowDeadlineIndex::new(&objects, &catalogs.memory, &pool, Db(PARENT));
+        let target = RowDeadlineIndex::new(&objects, &catalogs.memory, &pool, Db(CHILD));
+        let id = Uuid::from_u128(3);
+        let interest = ReactionInterest::new(id, TableName::new("public", "docs").unwrap(), None, None).unwrap();
+        let roots = source.stage_reaction_enroll(RowDeadlineRoots::default(), [1; 32], interest, Version(2)).await.unwrap();
+        let roots = source.record_reaction_cut(roots, Version(2)).await.unwrap();
+
+        let version = fork.meta.inherited_birth_version().unwrap();
+        let inherited = target.stage_fork_reactions(&source, roots, version, [2; 32], None).await.unwrap();
+        assert!(target.reaction_enrollment(inherited, id).await.unwrap().is_some());
+        assert!(target.reaction_cut(inherited, Version(1)).await.unwrap().is_none());
+        assert_eq!(target.reaction_cut(inherited, Version(2)).await.unwrap().unwrap().0, Version(2));
+    }
+
+    #[tokio::test]
     async fn a_projected_birth_root_opens_only_its_folded_version_above_the_lsn() {
         use crate::placed_roots::{CappedFork, ColdRoot, ForkCut, ForkRoot};
 

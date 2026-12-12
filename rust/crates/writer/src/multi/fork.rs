@@ -26,7 +26,7 @@ use uuid::Uuid;
 
 use super::{Lsn, WriterCore, AppendAuthority, flush::Trigger};
 use rtdb_fold_persisted::placed_roots::{CappedFork, ColdImage, ColdRoot, FilteredFork, ForkCut, ForkRoot};
-use rtdb_fold_persisted::placed_roots::retained::RegisteredRetainedRoot;
+use rtdb_fold_persisted::placed_roots::retained::{RegisteredForkBirth, RegisteredRetainedRoot};
 
 mod census;
 
@@ -135,6 +135,14 @@ pub struct Forks<'a> {
 impl WriterCore {
     pub fn forks(&mut self) -> Forks<'_> {
         Forks { database: self }
+    }
+
+    /// The fold of the registered image that the next child seat will open.
+    pub async fn folded_fork_birth(&self, birth: &RegisteredForkBirth) -> Result<Arc<rtdb_fold_persisted::history::DbHead>> {
+        let opened = rtdb_tx::replay::Committed::from_cold(
+            self.options.database, &self.catalogs, self.options.adapter_receipt_retention, &ColdRoot::Fork(birth.fork().clone()),
+        ).await?;
+        Ok(Arc::clone(&opened.transactions.head().meta))
     }
 }
 

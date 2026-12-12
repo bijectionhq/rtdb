@@ -62,7 +62,7 @@
         "rust/crates/cell/src/lifecycle/seats.rs"
       ],
       "require": {
-        "unsigned discard opens the inherited version of the checked registered birth": "let requested = Version\\(target\\.cut\\.position\\);[\\s\\S]*?RegisteredForkBirth::current\\([\\s\\S]*?Head::Cold\\(cold\\) if cold\\.root == image\\.root => &cold\\.basis,[\\s\\S]*?\\*through == image\\.through && \\*digest == logkeeper_contract::root_digest\\(&image\\.root\\)[\\s\\S]*?if basis != &image\\.basis \\|\\| fork\\.parent != target\\.parent\\.0[\\s\\S]*?open_fork_birth\\(&registered, reader\\.catalogs\\(\\)\\)\\.await\\?;\\s+if folded\\.meta\\.inherited_birth_version\\(\\) != Some\\(requested\\) \\{\\s+return Err\\(conflict\\(\\)\\);"
+        "unsigned discard opens the inherited version of the checked registered birth": "let requested = Version\\(target\\.cut\\.position\\);[\\s\\S]*?RegisteredForkBirth::current\\([\\s\\S]*?Head::Cold\\(cold\\) if cold\\.root == image\\.root => &cold\\.basis,[\\s\\S]*?\\*through == image\\.through && \\*digest == logkeeper_contract::root_digest\\(&image\\.root\\)[\\s\\S]*?if basis != &image\\.basis \\|\\| fork\\.parent != target\\.parent\\.0[\\s\\S]*?self\\.fold_fork_birth\\(&registered\\)\\.await\\?;\\s+if folded\\.inherited_birth_version\\(\\) != Some\\(requested\\) \\{\\s+return Err\\(conflict\\(\\)\\);"
       }
     }
   ]

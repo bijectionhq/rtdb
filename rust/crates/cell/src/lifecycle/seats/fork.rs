@@ -255,7 +255,8 @@ impl Seats {
     ) -> Result<()> {
         let registered = self.registered_fork_image(child, &root, &basis).await?;
         let log = self.log(child);
-        let roots = self.fork_reaction_roots(&registered, None).await?;
+        let folded = self.fold_fork_birth(&registered).await?;
+        let roots = self.fork_reaction_roots(&registered, &folded, None).await?;
         let certificate = self.parent_certificate(parent, cut).await?;
         require_incarnation(certificate.as_deref(), cut, incarnation)?;
         let image = registered.image();
@@ -284,10 +285,17 @@ impl Seats {
         RegisteredForkBirth::require_image(buffers.object_store().as_ref(), child.0, root, basis).await
     }
 
+    pub(super) async fn fold_fork_birth(
+        &self, registered: &RegisteredForkBirth,
+    ) -> Result<Arc<rtdb_fold_persisted::history::DbHead>> {
+        self.databases.opener().reader_state(registered.database()).await?.folded_fork_birth(registered).await
+    }
+
     /// `successor` is what `D′`'s composition answered (SHARD-v2 R60 P1 §4, `u = C`): the cut and every owner's root at it, `None`
     /// for every other birth.
     pub(super) async fn fork_reaction_roots(
-        &self, registered: &RegisteredForkBirth, successor: Option<&rtdb_writer::plane::SuccessorSources>,
+        &self, registered: &RegisteredForkBirth, folded: &rtdb_fold_persisted::history::DbHead,
+        successor: Option<&rtdb_writer::plane::SuccessorSources>,
     ) -> Result<rtdb_log::deadline::RowDeadlineRoots> {
         use rtdb_fold_persisted::{placed_roots::ForkCut, row_deadlines::RowDeadlineIndex};
         use rtdb_log::deadline::RowDeadlineRoots;
@@ -308,12 +316,13 @@ impl Seats {
             }
             return self.compose_birth_deadlines(child, root, &sources).await;
         }
-        let (parent, position) = match fork.cut {
-            ForkCut::DeclaredLoss { lost } => (Db(lost), fork.at),
-            ForkCut::Exact { position, .. } => (Db(fork.parent), position),
-            ForkCut::Head | ForkCut::AsOf(_) => (Db(fork.parent), fork.at),
-        };
-        let position = Version(fork.filtered_child(fork.parent, child.0).map_or(position, |image| image.position));
+        let parent = Db(match fork.cut {
+            ForkCut::DeclaredLoss { lost } => lost,
+            _ => fork.parent,
+        });
+        let position = folded.inherited_birth_version().ok_or_else(|| {
+            Anomaly::from_code(rtdb_writer::errors::FORK_PARENT, "The fork birth has no inherited version for its reactions")
+        })?;
         let parent_log = self.log(parent);
         let observed = parent_log.head().await.map_err(log_error)?;
         let Some(slots) = parent_log.retained_deadline_slots(&observed).await.map_err(log_error)? else {

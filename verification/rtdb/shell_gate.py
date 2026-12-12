@@ -18979,11 +18979,23 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("terminal-successor", law, original, (replacement,))
 
+    def test_single_stream_birth_reactions_use_the_logical_cut(self):
+        for law, original, mutant in (
+            ("single stream fork reactions select the inherited version of the registered image",
+             "let position = folded.inherited_birth_version().ok_or_else(|| {",
+             "let position = folded.birth_root_lsn().map(|lsn| Version(lsn.0)).ok_or_else(|| {"),
+            ("cell reads the fold of the same registered fork before staging its reactions",
+             "folded_fork_birth(registered).await", "folded_fork_birth(&another).await"),
+            ("writer checks the registered fork image through cold admission",
+             "&ColdRoot::Fork(birth.fork().clone())", "&ColdRoot::Fork(other.fork().clone())"),
+        ):
+            self.check_rejected_replacements("fork-reaction-version", law, original, (mutant,))
+
     def test_unsigned_discard_uses_the_checked_birth_version(self):
         law = "unsigned discard opens the inherited version of the checked registered birth"
         for original, mutant in (
-            ("folded.meta.inherited_birth_version() != Some(requested)",
-             "folded.meta.birth_root_lsn().map(|lsn| Version(lsn.0)) != Some(requested)"),
+            ("folded.inherited_birth_version() != Some(requested)",
+             "folded.birth_root_lsn().map(|lsn| Version(lsn.0)) != Some(requested)"),
             ("Head::Cold(cold) if cold.root == image.root => &cold.basis,",
              "Head::Cold(cold) => &cold.basis,"),
             ("if *through == image.through && *digest == logkeeper_contract::root_digest(&image.root) => basis,",
@@ -21703,7 +21715,7 @@ class ShellTests(unittest.TestCase):
     def test_tenure_fence_birth_and_move_keep_directory_custody(self):
         self.check_rejected_replacements(
             "tenure-fences", "a fence birth enrolls before the cold head is published (R84 F5)",
-            ".enroll_birth(DatabaseId::from_uuid(db.0), &floors).await?;", (";",),
+            ".enroll_birth(DatabaseId::from_uuid(db.0), folded.fence_floors()).await?;", (";",),
         )
         self.check_rejected_replacements(
             "tenure-fences", "a cross-cell move of a fence database is refused (R84 F6)",
