@@ -158,7 +158,7 @@ impl<'a> Candidate<'a> {
 
     pub(super) fn use_binding_verdicts(&mut self, verdicts: &[rtdb_typed::erase::binding::CarrierBinding]) {
         if self.meta.shard_placement().registers_units() {
-            self.judged_bindings.extend(verdicts.iter().map(|verdict| verdict.decision.unit().anchor().digest().0));
+            self.judged_bindings.extend(verdicts.iter().map(|verdict| verdict.verdict.unit().anchor().digest().0));
         }
     }
 
@@ -399,9 +399,8 @@ impl<'a> Candidate<'a> {
         if effects.tables().any(crate::typed::hold_places::is_legal_hold_storage) {
             return Err(Anomaly::from_code(crate::errors::SYSTEM_TABLE, "Legal hold storage requires the typed hold judge"));
         }
-        let binding_table = rtdb_typed::erase::binding::table().table_ref();
-        if effects.catalog.iter().any(|effect| *effect.table() == binding_table)
-            || effects.rows.iter().any(|effect| *effect.table() == binding_table)
+        if effects.tables().any(|table| rtdb_typed::model::TableName::new(&table.schema, &table.table)
+            .is_some_and(|table| rtdb_typed::erase::binding::is_system_table(&table)))
         {
             return Err(write_scope_error());
         }
@@ -432,10 +431,12 @@ impl<'a> Candidate<'a> {
                 super::adapter_resolve::LoweredOp::TypedStorage { table, columns, namespace } => self.define_typed_storage(table, columns, *namespace)?,
                 super::adapter_resolve::LoweredOp::Row(effect) => {
                     if let RowEffect::Put { table, rows, .. } = effect
-                        && *table == rtdb_typed::erase::binding::table().table_ref()
+                        && let Some(name) = rtdb_typed::model::TableName::new(&table.schema, &table.table)
+                        && let Some(def) = rtdb_typed::erase::binding::system_definition(&name)
                     {
+                        let def = rtdb_typed::model::Defined::fresh(def);
                         for row in rows {
-                            super::adapter_resolve::require_vacant_unit_binding(self.view, &row.id, cut.system_time)?;
+                            super::adapter_resolve::require_vacant_unit_binding(self.view, &def, &row.id, cut.system_time)?;
                         }
                     }
                     self.execute_row(effect, cut, &DecisionVisibility::unrestricted())?;
@@ -477,11 +478,23 @@ impl<'a> Candidate<'a> {
         &mut self, verdicts: &[rtdb_typed::erase::binding::CarrierBinding],
         local: Option<rtdb_format::log_record::shard::ShardId>,
     ) -> Result<()> {
+        use rtdb_typed::erase::binding::CarrierBindingVerdict;
+
+        let mut lineage = Vec::new();
         let placement = self.meta.shard_placement();
         let placed = placement.registers_units();
-        let verdicts: Vec<_> = verdicts.iter().filter(|verdict| placed || verdict.adopted_from.is_some()).collect();
+        let verdicts: Vec<_> = verdicts.iter().filter_map(|verdict| match &verdict.verdict {
+            CarrierBindingVerdict::LineageAttach(attach) => {
+                if !lineage.contains(&attach) { lineage.push(attach); }
+                None
+            }
+            CarrierBindingVerdict::Binding { decision, adopted_from } if placed || adopted_from.is_some() =>
+                Some((verdict, *decision, *adopted_from)),
+            CarrierBindingVerdict::Binding { .. } => None,
+        }).collect();
+        self.effects.extend(lineage.into_iter().map(|attach| Effect::LineageAttach(attach.clone())));
         if verdicts.is_empty() { return Ok(()); }
-        let carriers: BTreeSet<_> = verdicts.iter().map(|verdict| &verdict.carrier).collect();
+        let carriers: BTreeSet<_> = verdicts.iter().map(|(verdict, _, _)| &verdict.carrier).collect();
         let mut cells_by_key = BTreeMap::new();
         for effect in &self.effects {
             let Effect::Put { table, cells, .. } = effect else { continue; };
@@ -493,11 +506,9 @@ impl<'a> Candidate<'a> {
             }
         }
         let mut recorded = BTreeSet::new();
-        for verdict in verdicts {
+        for (verdict, decision, adopted_from) in verdicts {
             let carrier = *cells_by_key.get(&verdict.carrier).ok_or_else(super::invalid_record)?;
             let point = verdict.point;
-            let decision = verdict.decision;
-            let adopted_from = verdict.adopted_from;
             let premise = if !placed || adopted_from.is_some() {
                 None
             } else if local.is_some_and(|local| placement.owner(carrier).shard == local) {
@@ -1279,14 +1290,13 @@ mod registration_tests {
 
     #[test]
     fn only_a_selected_placed_binding_verdict_replaces_the_home_marker_read() {
-        use rtdb_typed::erase::{ErasedUnits, binding::{BindingDecision, BindingPoint, BoundUnit, CarrierBinding}};
+        use rtdb_typed::erase::{ErasedUnits, binding::{BindingDecision, BindingPoint, BoundUnit, CarrierBinding, CarrierBindingVerdict}};
 
         let unit = BoundUnit::new(0x0102_0304_0000_0005, [8; 16]);
         let verdict = CarrierBinding {
             carrier: rtdb_typed::submit::Key { table: TableRef::new("app", "carrier"), bytes: vec![1].into() },
             point: BindingPoint { cell: unit.anchor().cell_number(), subject: [2; 32] },
-            decision: BindingDecision::Existing(unit),
-            adopted_from: None,
+            verdict: CarrierBindingVerdict::Binding { decision: BindingDecision::Existing(unit), adopted_from: None },
         };
         for placed in [false, true] {
             let head = head(placed, &[], false);

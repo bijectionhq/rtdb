@@ -431,6 +431,15 @@ rule ErasedUnitsStayClosed {
     -- The deciding predecessor requires every retirement frontier at or below the probe's marks.
     -- An overtaken probe refuses EraseRetired so a retry captures a new member cut.
     -- The carrier's durable binding premise names the descendant whose birth or live probe admitted it.
+    -- Lineage attachment (LW) requires a point, a descendant and attach_only, and has the same write-label, linked-descendant, birth-or-probe and parent closure admission as Adopt.
+    -- The selected journal carrier registers the exact unit by K3 and leaves the parent's live binding unchanged.
+    -- It creates the masked sys.unit_lineage_attachments row at (logical place, unit digest), retaining the subject, unit, original parent issuance position and descendant.
+    -- A repeat attachment of the same unit at that point preserves the original record.
+    -- Only the ordered binding judge creates the record, and the Adopt verdict that creates the live binding removes the corresponding record atomically.
+    -- Replay consumes the exact recorded lineage-attachment verdict with its unit, descendant, birth-or-probe route and ledger marks.
+    -- An embedded deciding predecessor uses its held family directory and member state to supply the common adoption evidence under the authorized write label.
+    -- An embedded fork without a witnessed birth upper bound requires the same positive exact-point proof with issuance after birth, including after restore.
+    -- Lost evidence never fabricates a probe outcome or falls back to Propose.
     -- Vacancy admits the exact proposal unless the writer required an existing binding or the proposed unit was closed.
     -- A live binding equal to the proposal attaches idempotently.
     -- A different live unit yields an unapplied binding conflict naming the incumbent, the mutation ordinal and the exact submitted reference at its zero-based index in that carrier.
@@ -467,6 +476,9 @@ rule ErasedUnitsStayClosed {
     -- The sealed continuation carries the fixed member set, every ceiling, the current member and the exclusive row keyset.
     -- A later member inherits covered history from its parent and its subsequent issuances lie outside the scan.
     -- The read walks the fixed member IDs in order and applies each member's current family mask.
+    -- Each member merges the ordered bindings and lineage attachments at its fixed intake cut under the same exclusive keyset and admitted logical place scope.
+    -- The current family mask still applies, and adoption after intake cannot hide a retained attachment from that scan.
+    -- A surviving parent attachment makes the unit discoverable by subject after its descendant's restore, loss or disposal.
     -- A serving writer supplies a hot member's linearizable head.
     -- A cold or ended member opens the newest checked root and settles any fenced log suffix without waking a writer.
     -- The admitting node signs the canonical request digest, member ID, authenticated principal, exact grant chain and deadline under its pool key.

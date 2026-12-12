@@ -34,7 +34,7 @@
         "rust/crates/tx/src/transact/adapter_resolve/binding.rs"
       ],
       "require": {
-        "AD2 the owner reads the exact binding key and anchor on one bounded fold": "head\\.cut\\(\\)\\.basis\\.version\\(\\) > ceiling \\|\\| head\\.catalog\\(\\)\\.frontier\\(\\) > ceiling[\\s\\S]*?let first = BTreeSet::from\\(\\[ReadKey::Anchor \\{ unit: binding\\.intent\\.unit\\(\\)\\.anchor\\(\\) \\}\\]\\);\\s*let \\(result, _\\) = super::super::read_until\\(head, buffers, admission, first, \\|reads\\| \\{\\s*super::super::receipts::lookup_view\\(reads, head, \\|view\\| \\{\\s*let verdict = read_binding_probe\\(view, &def, binding, key, cell, birth, basis\\)\\?;[\\s\\S]*?let rows = entity_rows\\(view, def, key\\)\\?;\\s*match unit_binding_state\\(view, &rows, time, Some\\(binding\\.point\\(cell\\)\\)\\)\\? \\{\\s*BindingState::Freezing => Ok\\(DescendantBindingProbe::Freezing\\)",
+        "AD2 the owner reads the exact binding key and anchor on one bounded fold": "head\\.cut\\(\\)\\.basis\\.version\\(\\) > ceiling \\|\\| head\\.catalog\\(\\)\\.frontier\\(\\) > ceiling[\\s\\S]*?let first = BTreeSet::from\\(\\[ReadKey::Anchor \\{ unit: binding\\.intent\\.unit\\(\\)\\.anchor\\(\\) \\}\\]\\);\\s*let \\(result, _\\) = super::super::read_until\\(head, buffers, admission, first, \\|reads\\| \\{\\s*super::super::receipts::lookup_view\\(reads, head, \\|view\\| \\{\\s*let verdict = read_binding_probe\\(view, &def, binding, key, cell, birth, basis\\)\\?;[\\s\\S]*?let rows = entity_rows\\(view, def, key\\)\\?;\\s*let state = unit_binding_state\\(view, &rows, time, Some\\(binding\\.point\\(cell\\)\\)\\)\\?;\\s*rtdb_typed::erase::binding::descendant_probe\\(&rows, state, binding, time, birth, basis\\)",
         "AD2 positive evidence requires an admitted retained anchor and an issuance at or below the cut": "if let DescendantBindingProbe::Live \\{ unit, issued, \\.\\. \\} = &verdict \\{\\s*if \\*issued > ceiling \\{\\s*return Err\\(invalid_record\\(\\)\\);\\s*\\}\\s*if view\\.reads\\.anchor\\(&unit\\.anchor\\(\\)\\)\\?\\.is_none\\(\\) \\{\\s*return Err\\(Anomaly::from_code\\(rtdb_fold_persisted::errors::BASIS_UNRETAINED,"
       }
     },
@@ -52,6 +52,14 @@
       ],
       "require": {
         "AD2 a trimmed gap above the point root refuses the read": "let \\(floor, records\\) = log\\.read_retained\\(end, \\|lsn, bytes\\| log\\.decode\\(lsn, bytes\\)\\)\\.await\\?;\\s*if floor\\.0 > after\\.0\\.saturating_add\\(1\\) \\{\\s*return Err\\(missing\\(\\)\\);\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/erase/binding.rs"
+      ],
+      "require": {
+        "AD2 the common exact probe preserves Freezing and requires post-birth issuance": "pub fn descendant_probe\\([\\s\\S]*?BindingState::Freezing => Ok\\(DescendantBindingProbe::Freezing\\),\\s*BindingState::Live\\(unit\\) if unit == binding\\.intent\\.unit\\(\\) => \\{[\\s\\S]*?if issued <= birth \\{ return Ok\\(DescendantBindingProbe::NotLive\\); \\}"
       }
     }
   ]

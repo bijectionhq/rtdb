@@ -54,6 +54,7 @@ fn mutations(
     budget: &mut AppendBudget,
 ) -> Result<(), AppendEnvelopeError> {
     use proto::mutation::Op;
+    let mut mutation_index = 0;
     for mutation in mutations {
         match &mutation.op {
             Some(Op::Define(def)) => table(def.table.as_ref())?,
@@ -76,6 +77,16 @@ fn mutations(
             Some(Op::Put(put)) => table(put.table.as_ref())?,
             Some(Op::PutBound(bound)) => {
                 table(bound.carrier.as_ref().and_then(|put| put.table.as_ref()))?;
+                if bound.bindings.iter().any(|binding| {
+                    let has_descendant = binding.descendant.is_some();
+                    (binding.must_exist && has_descendant) || (binding.attach_only && !has_descendant)
+                        || (binding.must_exist && binding.attach_only)
+                }) {
+                    let reason = proto::refusal::Reason::InvalidMutation(proto::refusal::InvalidMutation { mutation_index });
+                    let refusal = proto::Refusal::new(reason, proto::RefusalEffect::NotApplied);
+                    return Err(Status::with_details(tonic::Code::InvalidArgument, "Incompatible binding intent fields",
+                        refusal.encode_to_vec().into()).into());
+                }
                 binding_refs(&bound.bindings)?;
             }
             Some(Op::Delete(row)) => table(row.table.as_ref())?,
@@ -128,6 +139,7 @@ fn mutations(
             None => return Err(invalid_request_status("missing adapter mutation").into()),
         }
         budget.operation(mutation)?;
+        mutation_index += 1;
     }
     Ok(())
 }
@@ -519,6 +531,7 @@ pub fn binding_ref_from_wire(binding: &proto::UnitBindingRef) -> Result<BindingR
             BoundUnit::from_bytes(&binding.proposed_unit).ok_or_else(invalid)?,
             binding.must_exist,
             binding.descendant.as_deref().map(|id| rtdb_value::coord::DatabaseId::from_slice(id).ok_or_else(invalid)).transpose()?,
+            binding.attach_only,
         ).ok_or_else(invalid)?,
     })
 }
@@ -530,6 +543,7 @@ pub fn binding_ref_to_wire(binding: &BindingRef) -> proto::UnitBindingRef {
         proposed_unit: binding.intent.unit().bytes().into(),
         must_exist: matches!(binding.intent, BindingIntent::Existing(_)),
         descendant: binding.intent.descendant().map(|id| Bytes::copy_from_slice(&id.0)),
+        attach_only: binding.intent.attach_only(),
     }
 }
 

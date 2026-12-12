@@ -22,7 +22,7 @@
         "rust/crates/embedded/src/memory/predecessor.rs"
       ],
       "require": {
-        "the embedded predecessor gives the ordered judge the keys bound by its registry (R74)": "(?s)let enrolled_keys = DeclaredReactionKeys::from_interests\\(db\\.state\\.reactions\\.enrollments\\(\\)\\.map\\(\\|entry\\| &entry\\.interest\\)\\);\\s*let reaction_keys = enrolled_keys\\.bind\\(\\|table\\| db\\.state\\.tables\\.get\\(table\\)\\.map\\(\\|stored\\| &stored\\.def\\.def\\)\\).*?units, observed_arm: None, reaction_keys,.*?fn declared_reaction_keys\\(&self, table: &TableName\\).*?self\\.reaction_keys\\.get\\(table\\)\\.map_or\\(&\\[\\], Vec::as_slice\\)"
+        "the embedded predecessor gives the ordered judge the keys bound by its registry (R74)": "(?s)let enrolled_keys = DeclaredReactionKeys::from_interests\\(db\\.state\\.reactions\\.enrollments\\(\\)\\.map\\(\\|entry\\| &entry\\.interest\\)\\);\\s*let reaction_keys = enrolled_keys\\.bind\\(\\|table\\| db\\.state\\.tables\\.get\\(table\\)\\.map\\(\\|stored\\| &stored\\.def\\.def\\)\\).*?units, observed_arm: None, adoption, reaction_keys,.*?fn declared_reaction_keys\\(&self, table: &TableName\\).*?self\\.reaction_keys\\.get\\(table\\)\\.map_or\\(&\\[\\], Vec::as_slice\\)"
       }
     },
     {
@@ -34,7 +34,9 @@
       }
     },
     {
-      "paths": ["rust/crates/tx/src/transact/db_writer.rs"],
+      "paths": [
+        "rust/crates/tx/src/transact/db_writer.rs"
+      ],
       "require": {
         "a signed put and delete retain the bound column coordinate (R74)": "(?s)let encoded = column\\.encode_row\\(&row\\)\\?;.*?lineage\\.change_column_coordinate\\(table, name, &encoded\\).*?address\\.column_coordinates = match effect.*?arm_coordinates\\.insert\\(row, coordinates\\.clone\\(\\)\\);.*?Some\\(coordinates\\) => coordinates\\.clone\\(\\),.*?None => columns\\.predecessor_coordinates\\(base, histories, table, key, header\\.iid\\)\\?,.*?keyed_rows\\.push\\(address\\);",
         "an exact erase signs the ledger and repair routes before folding the receipt index (R74)": "(?s)for \\(table, key, mut routes\\) in keyed_exact_erase_addresses\\(keys, effects, sliced\\)\\?.*?columns\\.predecessor_coordinates\\(base, histories, table, key, routes\\[0\\]\\.iid\\)\\?;.*?route\\.column_coordinates = coordinates\\.clone\\(\\);.*?row_slots\\.push\\(RowSlot \\{ table: table\\.clone\\(\\), writer_receipt: route\\.writer_receipt \\}\\);.*?keyed_rows\\.push\\(route\\);.*?with_keyed_rows\\(keyed_rows\\).*?meta\\.record_row_addresses\\(addresses\\.clone\\(\\)\\).*?fn keyed_exact_erase_addresses.*?Effect::EraseVersions \\{.*?\\[ChangeEventOrder::Ledger, ChangeEventOrder::ExactImage\\].*?keyed_address_for_key\\(keys, table, key, \\*iid, ledger, sliced\\(table\\)\\)\\? else.*?writer_receipt: repair, \\.\\.ledger\\.clone\\(\\)",
@@ -166,19 +168,25 @@
       }
     },
     {
-      "paths": ["rust/crates/adapter-server/src/data/adapter/change_feed.rs"],
+      "paths": [
+        "rust/crates/adapter-server/src/data/adapter/change_feed.rs"
+      ],
       "require": {
         "live keyed Changes requires certified history and the current bound lane (R74)": "(?s)call\\.attachment\\(\\)\\.require_keyed_history\\(\\)\\.await\\.map_err\\(\\|error\\| refusal_of\\(&error\\)\\)\\?;.*?let lane = call\\.open_bound_lane\\(rows\\)\\.await\\?;\\s*if after > lane\\.retained_after\\(\\).*?\\.adapter_keyed_changes\\(request, interest\\.place\\(\\), &interest\\.rows\\.key, &interest\\.lane, self\\.cancellation\\)"
       }
     },
     {
-      "paths": ["rust/crates/writer/src/multi/writer/row_deadlines/reactions.rs"],
+      "paths": [
+        "rust/crates/writer/src/multi/writer/row_deadlines/reactions.rs"
+      ],
       "require": {
         "signed keyed observations settle at their current lane addresses (R74)": "(?s)for \\(table, route\\) in addresses\\.keyed_rows\\(\\).*?route\\.coordinate\\(keyed\\.key\\(\\)\\)\\.filter\\(\\|hash\\| keyed\\.range\\(\\)\\.contains\\(\\*hash\\)\\).*?observation\\.hashes\\.insert\\(hash\\);.*?index\\.reaction_lanes\\(roots, &place\\.address, place\\.principal, self\\.at\\)\\.await\\?;.*?partition\\.covering\\(hash\\).*?decision\\.observe\\(place\\.address\\.lane\\(lane\\.guard\\(\\)\\.start\\)\\);"
       }
     },
     {
-      "paths": ["rust/crates/tx/src/transact/state.rs"],
+      "paths": [
+        "rust/crates/tx/src/transact/state.rs"
+      ],
       "require": {
         "the selected keyed enrollment supplies same-arm receipt coordinates (R74)": "(?s)let mut keys = set\\.reaction_keys\\(\\)\\.cloned\\(\\)\\.unwrap_or_default\\(\\);.*?let ops = submit\\.selected_ops\\(\\*branch\\)\\.ok_or_else\\(invalid_record\\)\\?;\\s*keys\\.extend\\(ops\\.iter\\(\\)\\.filter_map.*?ReactionMutation::Enroll\\(interest\\)\\) => Some\\(interest\\),.*?Some\\(ReceiptKeys::bind\\(&keys, definitions\\)\\?\\)"
       }

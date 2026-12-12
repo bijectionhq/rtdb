@@ -5,6 +5,10 @@ A member resolving that erase carries the same stamp in its own transaction and 
 An admitted mask includes stamps from the entries in its committed prefix, including entries above the selected data cut.
 
 The committed erase ledger supplies the family mask and the R53 purge receipt accounts for physical settlement across the family.
+A recovery journal can use a lineage attachment for a descendant-issued unit under the same ordered evidence as Adopt.
+The parent records the unit and subject in `sys.unit_lineage_attachments` until an Adopt creates the live binding.
+Family subject pages merge both relations at each member's fixed intake cut under its current erase mask.
+
 See [the erasure specification](../../spec/erasure.allium).
 
 The typed table, source-cell registration and first-split scan share the exact `sys.held` identity.

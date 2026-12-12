@@ -9,7 +9,9 @@ pub(in crate::transact) fn check_record(tx: &ResolvedTransact, view: &rtdb_fold_
     let meta = &view.meta;
     let Some(frame_bytes) = &tx.adapter_frame else {
         return if tx.receipt.adapter.is_some() || tx.metadata.staging().is_some() || tx.metadata.generation_floors().is_some()
-            || tx.metadata.fence_edits().is_some() || tx.metadata.sets_globals() { Err(invalid_record()) } else { Ok(()) };
+            || tx.metadata.fence_edits().is_some() || tx.metadata.sets_globals()
+            || tx.effects.iter().any(|effect| matches!(effect, Effect::LineageAttach(_)))
+        { Err(invalid_record()) } else { Ok(()) };
     };
     let request = tx.request.as_ref().ok_or_else(invalid_record)?.decode().map_err(|_| invalid_record())?;
     let (principal, submit) = request.adapter_submit().ok_or_else(invalid_record)?;
@@ -118,7 +120,8 @@ pub(in crate::transact) fn check_record(tx: &ResolvedTransact, view: &rtdb_fold_
                 adapter::Branch::Primary => submit.ops.as_slice(),
                 adapter::Branch::Alternative => &submit.alternative.as_ref().ok_or_else(invalid_record)?.on_false,
             };
-            check_binding_writes(ops, writes, &tx.effects, receipt.basis.version(), view, partial)?;
+            check_binding_writes(ops, writes, &tx.effects, receipt.basis.version(), view, partial,
+                tx.kept_owner.filter(|_| partial))?;
             if !tenancy_share || tx.kept_owner.is_some() {
                 let mut expected = view.recorded_tenancy_edits(head.basis, ops.iter().filter_map(|op| match op {
                     adapter::Mutation::SetTenancy(edit) => Some(edit),
@@ -384,7 +387,7 @@ pub(in crate::transact) fn check_record(tx: &ResolvedTransact, view: &rtdb_fold_
                 }
             }
             let effected = tx.effects.iter().filter(|effect| !effect.is_tally() && !matches!(effect,
-                Effect::Place { .. } | Effect::Marker { .. } | Effect::BindingPremise { .. }
+                Effect::Place { .. } | Effect::Marker { .. } | Effect::BindingPremise { .. } | Effect::LineageAttach(_)
                 | Effect::Anchor { change: rtdb_fold_persisted::history::AnchorChange::Register { .. }, .. }
             )).map(|effect| match effect {
                 Effect::Put { table, cells, .. } => match cells.get("_id") {
@@ -486,9 +489,15 @@ fn replay_delete_span(valid: Option<ValidTime>, from_commit: rtdb_value::time::I
 fn check_binding_writes(
     ops: &[adapter::Mutation], writes: &[adapter::Write], effects: &[Effect], position: Version,
     head: &rtdb_fold_persisted::head::HeadState, partial: bool,
+    owner: Option<rtdb_format::log_record::shard::ShardId>,
 ) -> Result<()> {
     use rtdb_typed::erase::binding::{self, BindingDecision, BoundUnit};
     let table = binding::table();
+    let attachments = binding::attachment_table();
+    let refs = || ops.iter().filter_map(|op| match op {
+        adapter::Mutation::PutBound { bindings, .. } => Some(bindings),
+        _ => None,
+    }).flatten();
     let mut created = BTreeMap::new();
     for write in writes {
         let adapter::Write::Put { table: target, row } = write else { continue; };
@@ -498,8 +507,8 @@ fn check_binding_writes(
         let key = row.key();
         let named = ops.iter().find_map(|op| match op {
             adapter::Mutation::PutBound { bindings, .. } =>
-                bindings.iter().find(|binding| !matches!(binding.intent, binding::BindingIntent::Existing(_)) && binding.intent.unit() == unit
-                    && binding.key() == key),
+                bindings.iter().find(|binding| matches!(binding.intent, binding::BindingIntent::Propose(_) | binding::BindingIntent::Adopt { .. })
+                    && binding.intent.unit() == unit && binding.key() == key),
             _ => None,
         }).ok_or_else(invalid_record)?;
         let position = i64::try_from(position.0).map_err(|_| invalid_record())?;
@@ -523,6 +532,58 @@ fn check_binding_writes(
             return Err(invalid_record());
         }
     }
+    let mut attached = BTreeSet::new();
+    let mut removed = BTreeSet::new();
+    for write in writes {
+        match write {
+            adapter::Write::Put { table, row } if *table == attachments => {
+                let key = row.key();
+                let issued = i64::try_from(position.0).map_err(|_| invalid_record())?;
+                if !attached.insert(key.clone()) || !refs().any(|binding| {
+                    matches!(binding.intent, binding::BindingIntent::Attach { descendant, .. }
+                        if *row == binding.attachment_row(descendant, issued))
+                }) {
+                    return Err(invalid_record());
+                }
+                let physical = cells::cells(row)?;
+                let put = effects.iter().find_map(|effect| match effect {
+                    Effect::Put { table, cells, .. } if *table == attachments.table_ref()
+                        && matches!(cells.get("_id"), Some(Value::Binary(id)) if *id == key) => Some(cells),
+                    _ => None,
+                });
+                if put.is_none_or(|cells| physical.iter().any(|(name, value)| cells.get(name) != Some(value)))
+                    && (!partial || put.is_some())
+                {
+                    return Err(invalid_record());
+                }
+            }
+            adapter::Write::Delete { table, key, valid } if *table == attachments => {
+                if *valid != adapter::DeleteValidTime::All || !removed.insert(key)
+                    || !refs().any(|binding| matches!(binding.intent, binding::BindingIntent::Adopt { .. })
+                        && binding.attachment_key() == *key
+                        && created.get(&binding.key()) == Some(&binding.intent.unit()))
+                {
+                    return Err(invalid_record());
+                }
+            }
+            _ => {}
+        }
+    }
+    let expected: BTreeSet<_> = refs().filter_map(|binding| match binding.intent {
+        binding::BindingIntent::Attach { unit, descendant } if owner.is_none_or(|owner| {
+            head.meta.shard_placement().owner(unit.anchor().cell()).shard == owner
+        }) => Some((unit, descendant)),
+        _ => None,
+    }).collect();
+    let mut recorded = BTreeSet::new();
+    for effect in effects {
+        if let Effect::LineageAttach(attach) = effect
+            && (!expected.contains(&(attach.unit, attach.descendant)) || !recorded.insert((attach.unit, attach.descendant)))
+        {
+            return Err(invalid_record());
+        }
+    }
+    if recorded != expected { return Err(invalid_record()); }
     for op in ops {
         let adapter::Mutation::PutBound { table, row, bindings } = op else { continue; };
         let key = rtdb_value::place::row_key(&row.place, &row.id);
@@ -548,8 +609,7 @@ fn check_binding_writes(
         if carrier_present {
             let carrier = crate::typed::placer::declared_cell(head, &carrier_table, &key);
             for binding in bindings {
-                let Some(descendant) = binding.intent.descendant() else { continue; };
-                let unit = binding.intent.unit();
+                let binding::BindingIntent::Adopt { descendant, unit } = binding.intent else { continue; };
                 let point = binding.point(unit.anchor().cell_number());
                 if !effects.iter().any(|effect| matches!(effect,
                     Effect::BindingPremise { carrier: owner, point: held, decision, adopted_from: Some(from) }
@@ -569,7 +629,8 @@ fn check_binding_writes(
             let key = rtdb_value::place::row_key(&row.place, &row.id);
             crate::typed::placer::declared_cell(head, &table, &key) == *carrier
                 && bindings.iter().any(|binding| {
-                    binding.point(unit.anchor().cell_number()) == *point && binding.intent.unit() == unit
+                    !binding.intent.attach_only()
+                        && binding.point(unit.anchor().cell_number()) == *point && binding.intent.unit() == unit
                         && binding.intent.descendant() == *adopted_from
                         && (!matches!(decision, BindingDecision::Create(_)) || created.get(&binding.key()) == Some(&unit))
                 })

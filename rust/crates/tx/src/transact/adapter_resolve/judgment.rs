@@ -143,7 +143,7 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
     let resolution = match resolved {
         Ok(resolution) => resolution,
         Err(Refusal::DescendantBindingUnread { bindings, branch }) => {
-            use rtdb_typed::erase::binding::{AdoptionRefusal, BindingIntent};
+            use rtdb_typed::erase::binding::AdoptionRefusal;
 
             let descendant = bindings.first().and_then(|binding| binding.intent.descendant()).ok_or_else(invalid_record)?;
             let evidence = predecessor.binding_adoption().ok_or_else(invalid_record)?;
@@ -151,9 +151,9 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
                 adapter::Mutation::PutBound { bindings, .. } => Some(bindings),
                 _ => None,
             }).flatten().filter(|binding| {
-                matches!(binding.intent, BindingIntent::Adopt { unit, descendant: member } if member == descendant
+                binding.intent.descendant() == Some(descendant)
                     && visibility.admits_write_label(&binding.place)
-                    && evidence.admits(binding, unit, member) == Err(AdoptionRefusal::ProbeRequired))
+                    && matches!(evidence.witness(binding, binding.intent.unit(), descendant), Err(AdoptionRefusal::ProbeRequired))
             }).cloned().collect::<BTreeSet<_>>();
             let refusal = Refusal::DescendantBindingUnread { bindings: pending.into_iter().collect(), branch };
             return Ok(Decision::Answer(answer(&request.key, view.cut, Evidence::Unrecorded(refusal))));
@@ -244,7 +244,7 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
             then.execute_adapter(&lower(writes, &closed, position, cut.system_time, &placed)?, &request.key, scoped_attempt)
                 .map_err(|error| {
                     let resolved = error.erased_unit().is_some_and(|unit| {
-                        bindings.iter().any(|verdict| verdict.decision.unit().bytes() == unit)
+                        bindings.iter().any(|verdict| verdict.verdict.unit().bytes() == unit)
                     });
                     match (resolved, binding_xact.is_some() || single_shard.is_some()) {
                         (true, true) => {

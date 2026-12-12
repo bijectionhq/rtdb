@@ -865,6 +865,7 @@ mod tests {
             subject: vec![4; 32].into(),
             proposed_unit: unit.bytes().into(),
             must_exist: true,
+            attach_only: false,
             descendant: None,
         };
         let decoded = binding_refs(std::slice::from_ref(&binding)).unwrap();

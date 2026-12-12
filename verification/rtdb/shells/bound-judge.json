@@ -235,7 +235,7 @@
         "rust/crates/embedded/src/memory/submissions.rs"
       ],
       "require": {
-        "the embedded judge consumes clearance reflected under the family epoch (R85)": "(?s)fn decide_ordered\\(.*?let erased = family\\.closed_units\\(id\\);\\s*let reflected = family\\.reflect\\(id, &self\\.state\\)\\.map_err\\(\\|_\\| Refusal::EvidenceUnavailable\\)\\?;\\s*let clearance = self\\.state\\.reflected_clearance\\(&erased, family\\.erase_epoch\\(\\)\\)\\.map_err\\(\\|_\\| Refusal::EvidenceUnavailable\\)\\?;\\s*let mut view = PredecessorView::new\\(self, &reflected, &clearance, request, &erased, &family, visibility\\.read_scope\\(\\)\\)\\?;\\s*let resolution = loop \\{\\s*let verdict = SubmitJudge::judge_at\\(&view, visibility, principal, request, time, \\|request\\| fingerprint\\(request, stamp\\),"
+        "the embedded judge consumes clearance reflected under the family epoch (R85)": "(?s)fn decide_ordered\\(.*?let erased = family\\.closed_units\\(id\\);\\s*let reflected = family\\.reflect\\(id, &self\\.state\\)\\.map_err\\(\\|_\\| Refusal::EvidenceUnavailable\\)\\?;\\s*let clearance = self\\.state\\.reflected_clearance\\(&erased, family\\.erase_epoch\\(\\)\\)\\.map_err\\(\\|_\\| Refusal::EvidenceUnavailable\\)\\?;\\s*let mut view = PredecessorView::new\\(self, &reflected, &clearance, request, &erased, &family, visibility\\)\\?;\\s*let resolution = loop \\{\\s*let verdict = SubmitJudge::judge_at\\(&view, visibility, principal, request, time, \\|request\\| fingerprint\\(request, stamp\\),"
       }
     },
     {

@@ -32,8 +32,8 @@
       ],
       "require": {
         "AD1 a stale or undated proposal refuses before the carrier reads binding state": "(?s)if let BindingIntent::Propose\\(unit\\) = binding\\.intent\\s*&& !binding_time\\.admits_proposal\\(unit\\)\\s*\\{\\s*return Err\\(Refusal::BindingProposalExpired \\{ mutation, binding_ref_index \\}\\);\\s*\\}\\s*\\}\\s*for \\(binding_ref_index, binding\\) in bindings\\.iter\\(\\)\\.enumerate\\(\\) \\{(?:(?!\\n\\}).)*?let evidence = overlay\\.view\\.view\\.unit_binding",
-        "AD1 every ordered creation runs the mint admission check": "BindingDecision::Create\\(unit\\) => \\{\\s*if !binding_time\\.admits_create\\(unit\\) \\{\\s*return Err\\(invalid\\(\\)\\);\\s*\\}\\s*let position",
-        "AD1 a plain Put refuses both bound-unit formats": "Mutation::Put \\{ table, row \\} \\| Mutation::PutBound \\{ table, row, \\.\\. \\} => \\{[\\s\\S]*?if \\*table == crate::erase::binding::table\\(\\) \\|\\| row\\.units\\.iter\\(\\)\\.any\\(\\|unit\\| crate::erase::binding::BoundUnit::from_bytes\\(unit\\)\\.is_some\\(\\)\\) \\{\\s*return Err\\(Refusal::InvalidMutation \\{ mutation \\}\\);"
+        "AD1 every ordered creation runs the mint admission check": "let append_binding = matches!\\(decision, BindingDecision::Create\\(_\\)\\) && !binding\\.intent\\.attach_only\\(\\);[\\s\\S]*?if append_binding \\{\\s*if !binding_time\\.admits_create\\(unit\\) \\{ return Err\\(invalid\\(\\)\\); \\}\\s*let issued_at",
+        "AD1 a plain Put refuses both bound-unit formats": "Mutation::Put \\{ table, row \\} \\| Mutation::PutBound \\{ table, row, \\.\\. \\} => \\{[\\s\\S]*?if crate::erase::binding::is_system_table\\(table\\) \\|\\| row\\.units\\.iter\\(\\)\\.any\\(\\|unit\\| crate::erase::binding::BoundUnit::from_bytes\\(unit\\)\\.is_some\\(\\)\\) \\{\\s*return Err\\(Refusal::InvalidMutation \\{ mutation \\}\\);"
       }
     },
     {
@@ -67,7 +67,7 @@
       ],
       "require": {
         "AD1 the birth route requires the witnessed date and all projected frontiers": "birth\\.t_birth_hi\\.is_some_and\\(\\|upper\\| unit\\.minted_after\\(upper\\)\\) && covers_frontiers\\(&birth\\.basis\\)",
-        "AD1 the fallback requires the exact unit, a new issuance, and a current probe basis": "DescendantBindingProbe::Live \\{ unit: live, issued, basis \\} if \\*live == unit && \\*issued > birth\\.through => \\{\\s*if covers_frontiers\\(basis\\) \\{ Ok\\(\\(\\)\\) \\} else \\{ Err\\(AdoptionRefusal::Retired\\) \\}"
+        "AD1 the fallback requires the exact unit, a new issuance, and a current probe basis": "DescendantBindingProbe::Live \\{ unit: live, issued, basis \\} if \\*live == unit && \\*issued > birth\\.through => \\{\\s*if covers_frontiers\\(basis\\) \\{ Ok\\(AdoptionWitness::Probe\\(basis\\.clone\\(\\)\\)\\) \\} else \\{ Err\\(AdoptionRefusal::Retired\\) \\}"
       }
     },
     {
@@ -92,7 +92,7 @@
       ],
       "require": {
         "AD2 a probe error leaves adoption evidence untouched": "let results = reader\\.probe\\(descendant, bindings\\)\\.await\\.map_err\\(\\|error\\| match error\\.kind\\.effect\\(\\) \\{\\s*OutcomeEffect::NotApplied => error,\\s*OutcomeEffect::MayHaveApplied => Anomaly::from_code\\(\\s*crate::errors::INCOMPLETE,[\\s\\S]*?\\}\\)\\?;[\\s\\S]*?self\\.probes\\.extend\\(bindings\\.iter\\(\\)\\.cloned\\(\\)\\.zip\\(results\\)\\);\\s*Ok\\(ProbeProgress::Retry\\)",
-        "AD2 missing, incomplete and freezing descendant probes refuse before recording evidence": "let reader = self\\.reader\\.as_ref\\(\\)\\.ok_or\\(rtdb_value::labels::ProtectedRowUnreadable\\)\\?;[\\s\\S]*?if results\\.len\\(\\) != bindings\\.len\\(\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::INCOMPLETE,[^\\n]*\\n\\s*\\}\\s*for \\(binding, result\\) in bindings\\.iter\\(\\)\\.zip\\(&results\\) \\{\\s*match result \\{\\s*DescendantBindingProbe::Live \\{ unit, \\.\\. \\} if \\*unit == binding\\.intent\\.unit\\(\\) => \\{\\}\\s*DescendantBindingProbe::NotLive => \\{\\}\\s*DescendantBindingProbe::Live \\{ \\.\\. \\} => return Err\\([\\s\\S]*?DescendantBindingProbe::Freezing => return Err\\(Anomaly::from_code\\(\\s*rtdb_fold_persisted::errors::UNIT_ERASING,[\\s\\S]*?self\\.probes\\.extend"
+        "AD2 missing, incomplete and freezing descendant probes refuse before recording evidence": "let reader = self\\.reader\\.as_ref\\(\\)\\.ok_or\\(rtdb_value::labels::ProtectedRowUnreadable\\)\\?;[\\s\\S]*?check_probe_batch\\(bindings, &results\\)\\.map_err\\(\\|error\\| match error \\{\\s*ProbeBatchError::Incomplete => Anomaly::from_code\\(\\s*crate::errors::INCOMPLETE,[\\s\\S]*?ProbeBatchError::Freezing => Anomaly::from_code\\(\\s*rtdb_fold_persisted::errors::UNIT_ERASING,[\\s\\S]*?\\}\\)\\?;\\s*self\\.probes\\.extend"
       }
     },
     {
@@ -133,6 +133,14 @@
       ],
       "require": {
         "AD1 a probe replan keeps its reservation": "let write = match planned \\{\\s*Planned::Answer\\(receipt\\) => \\{\\s*if matches!\\(&receipt\\.adapter, Some\\(rtdb_typed::submit::Evidence::Unrecorded\\(\\s*rtdb_typed::submit::Refusal::DescendantBindingUnread \\{ \\.\\. \\},\\s*\\)\\)\\) \\{\\s*return Ok\\(SerialReceipt \\{ receipt, new_position: None \\}\\);\\s*\\}\\s*if !receipt\\.replayed && let Some\\(ticket\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/typed/src/erase/binding.rs"
+      ],
+      "require": {
+        "AD2 a complete batch proves the ordered exact Live or NotLive outcomes": "pub fn check_probe_batch\\([^\\n]*\\{\\s*if bindings\\.len\\(\\) != results\\.len\\(\\) \\{ return Err\\(ProbeBatchError::Incomplete\\); \\}\\s*for \\(binding, result\\) in bindings\\.iter\\(\\)\\.zip\\(results\\) \\{\\s*match result \\{\\s*DescendantBindingProbe::Live \\{ unit, \\.\\. \\} if \\*unit == binding\\.intent\\.unit\\(\\) => \\{\\}\\s*DescendantBindingProbe::NotLive => \\{\\}\\s*DescendantBindingProbe::Live \\{ \\.\\. \\} => return Err\\(ProbeBatchError::Incomplete\\),\\s*DescendantBindingProbe::Freezing => return Err\\(ProbeBatchError::Freezing\\),"
       }
     }
   ]

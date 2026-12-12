@@ -5275,6 +5275,13 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - mutation-controls: Skip signed Write delegation re-admission, skip the member audience or label, return NotLive before any exact read, or replay an anchor change above the ceiling.
   Omit the retained anchor, report a member ledger mark above its ceiling, or release the batch without checking retained owners.
 
+### CU1 lineage attachment and embedded member adoption
+
+- Bind the LW verdict to the exact selected carrier, descendant route, projected ledger marks and parent closure at the ordered predecessor.
+- Show create-only attachment, K3 registration and atomic cleanup by Adopt across both single-owner and placed shares.
+- Show the fixed-ceiling family scan finds the surviving parent's subject record after descendant restore, loss or disposal, and that erasing the unit masks both the journal and its attachment.
+- Bind the embedded linked member cut and its exact post-birth point proof to the shared Adopt and LW judgments.
+
 ### CU1 descendant probe refusals
 
 - status: todo

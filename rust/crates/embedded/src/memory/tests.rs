@@ -215,6 +215,84 @@ fn embedded_family_subject_hits_keep_the_members_exact_labels_and_ceiling() {
 }
 
 #[test]
+fn lineage_attach_journals_child_units_and_adoption_replaces_only_its_attachment() {
+    use rtdb_typed::erase::binding::{self, BindingIntent, BindingRef, BoundUnit};
+    use rtdb_value::labels::WriteLabels;
+
+    let mut parent = MemoryDatabase::create([1; 16], [9; 32]);
+    let governed = |def| Mutation::DefineGoverned { def, visibility: Visibility { column: "_place".into() } };
+    apply(&mut parent, 1, vec![definition(), governed(binding::definition()), governed(binding::attachment_definition())]);
+    let birth = parent.cut().basis.position();
+    let mut child = parent.fork([2; 16], birth, [8; 32], None).unwrap();
+    let descendant = DatabaseId(child.id);
+    let subject = [7; 32];
+    let place = |n: u8| vec![n];
+    let unit = |n| BoundUnit::new(parent.binding_cell(&place(n), &subject), [n; 16]);
+    let [first, second] = [unit(1), unit(2)];
+    let bound_put = |id, place, intent| {
+        let Mutation::Put { table, mut row } = put(id, "journal", b"fixture") else { unreachable!() };
+        row.units.clear();
+        Mutation::PutBound { table, row, bindings: vec![BindingRef { place, subject, intent }] }
+    };
+    apply(&mut child, 2, vec![
+        bound_put(1, place(1), BindingIntent::Propose(first)),
+        bound_put(2, place(2), BindingIntent::Propose(second)),
+    ]);
+    let attach = |id, unit| bound_put(id, place(id), BindingIntent::Attach { unit, descendant });
+    let adopt = |id, unit| bound_put(id, place(id), BindingIntent::Adopt { unit, descendant });
+    let submit = |db: &mut MemoryDatabase, time: u8, ops, visibility: &DecisionVisibility| {
+        let request = Submit {
+            database_id: LogId::of(DatabaseId(db.id)).bytes(), retry_key: vec![time; 16],
+            guards: vec![], alternative: None, within: None, ops,
+        };
+        db.submit(&request, [4; 32], visibility, Timestamp(i64::from(time)))
+    };
+    let no_write = DecisionVisibility::unrestricted().with_write_labels(WriteLabels::Only(BTreeSet::new()));
+    assert_eq!(submit(&mut parent, 2, vec![attach(1, first)], &no_write), Err(Refusal::ProtectedRowUnreadable));
+    assert_eq!(parent.cut().basis.position(), birth);
+
+    apply(&mut parent, 2, vec![attach(1, first), attach(2, second)]);
+    apply(&mut parent, 3, vec![attach(1, first)]);
+    assert!(parent.state.tables[&binding::table()].rows.is_empty());
+    let attachment = &parent.state.tables[&binding::attachment_table()];
+    assert_eq!(attachment.rows.len(), 2);
+    assert!(attachment.rows.values().all(|events| events.len() == 1));
+
+    let routes = Predicate { table: binding::table(), places: [place(1), place(2)].into(),
+        families: BTreeSet::new(), valid: ValidSelect::All, filter: None };
+    let page = |db: &MemoryDatabase, ceiling, next| complete(db.family_subject_member_page(
+        &routes, subject, ceiling, 1, next, &ReaderScope::Unrestricted, 1 << 20,
+    )).unwrap();
+    let native = DecisionVisibility::unrestricted();
+    let raw_delete = Mutation::Delete { table: binding::attachment_table(), place: place(1), id: first.anchor().digest().0.to_vec() };
+    assert_eq!(submit(&mut parent, 4, vec![raw_delete], &native), Err(Refusal::InvalidMutation { mutation: 0 }));
+    let intake = parent.cut().basis.position();
+    apply(&mut parent, 4, vec![adopt(1, first)]);
+    let prior = page(&parent, Some(intake), None);
+    let remaining = page(&parent, Some(intake), prior.next);
+    assert_eq!([prior.hits[0].unit, remaining.hits[0].unit].into_iter().collect::<BTreeSet<_>>(),
+        BTreeSet::from([first, second]));
+    let live_binding = &parent.state.tables[&binding::table()];
+    assert_eq!(live_binding.rows.len(), 1);
+    let one = page(&parent, None, None);
+    assert_eq!(one.hits[0].unit, first);
+    let two = page(&parent, Some(one.ceiling), one.next);
+    assert_eq!(two.hits[0].unit, second);
+
+    child.restore(birth, Timestamp(3)).unwrap();
+    assert!(matches!(submit(&mut parent, 5, vec![adopt(2, second)], &native), Err(Refusal::BindingClosed { .. })));
+    child.drop_database();
+    assert_eq!(submit(&mut parent, 5, vec![attach(2, second)], &native), Err(Refusal::InvalidMutation { mutation: 0 }));
+    let one = page(&parent, None, None);
+    assert_eq!(page(&parent, Some(one.ceiling), one.next).hits[0].unit, second);
+
+    apply(&mut parent, 5, vec![Mutation::Erase(EraseUnits { units: [second.bytes()].into(), permit: [1; 32], hold: None })]);
+    let one = page(&parent, None, None);
+    assert_eq!(one.hits[0].unit, first);
+    assert!(page(&parent, Some(one.ceiling), one.next).hits.is_empty());
+}
+
+#[test]
 fn named_global_generation_mismatch_refuses_before_advancing_the_head() {
     use rtdb_typed::submit::GlobalRef;
 

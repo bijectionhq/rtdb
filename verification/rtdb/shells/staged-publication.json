@@ -390,7 +390,7 @@
         "rust/crates/tx/src/transact/adapter_resolve/judgment.rs"
       ],
       "require": {
-        "local Publish rejudges a selected binding after a candidate closure before settling the staged parts": "(?s)then\\.execute_adapter\\(.*?let resolved = error\\.erased_unit\\(\\)\\.is_some_and\\(\\|unit\\| \\{\\s*bindings\\.iter\\(\\)\\.any\\(\\|verdict\\| verdict\\.decision\\.unit\\(\\)\\.bytes\\(\\) == unit\\)\\s*\\}\\);.*?\\(true, false\\) => crate::errors::binding_replan\\(\\),\\s*\\(false, _\\) => error,.*?\\}\\)\\?;.*?decided\\.metadata\\.settle_staging\\(settlement\\.clone\\(\\)\\);"
+        "local Publish rejudges a selected binding after a candidate closure before settling the staged parts": "(?s)then\\.execute_adapter\\(.*?let resolved = error\\.erased_unit\\(\\)\\.is_some_and\\(\\|unit\\| \\{\\s*bindings\\.iter\\(\\)\\.any\\(\\|verdict\\| verdict\\.verdict\\.unit\\(\\)\\.bytes\\(\\) == unit\\)\\s*\\}\\);.*?\\(true, false\\) => crate::errors::binding_replan\\(\\),\\s*\\(false, _\\) => error,.*?\\}\\)\\?;.*?decided\\.metadata\\.settle_staging\\(settlement\\.clone\\(\\)\\);"
       }
     },
     {

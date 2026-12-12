@@ -286,19 +286,13 @@ async fn open_typed_sections<'a>(
     Ok((source, definitions, membership_clock))
 }
 
-pub(crate) struct SubjectRows {
-    pub(crate) rows: Vec<(rtdb_typed::filter::Keyset, rtdb_typed::erase::binding::SubjectHit)>,
-    pub(crate) next: Option<rtdb_typed::filter::Keyset>,
-    pub(crate) edep_max: u64,
-}
-
 /// Opens the logical catalog and evaluates one binding query against one owner.
 /// The physical window clips section entries and row hydration before pagination.
 pub(crate) async fn family_subject_rows(
     home: &CapturedHead, owner: &CapturedHead, storage: &DatabaseFiles, cut: Cut,
     scope: &ReaderScope, mut query: Query, window: Option<CellRange>,
-) -> Result<SubjectRows> {
-    use rtdb_typed::{erase::binding::SubjectHit, filter::Keyset, query::{Answer, Shape, effective_limit}};
+) -> Result<rtdb_typed::erase::binding::SubjectRows> {
+    use rtdb_typed::{erase::binding::{SubjectHit, SubjectRows}, filter::Keyset, query::{Answer, Shape, effective_limit}};
 
     let mut budget = storage.read_budget()?;
     let names = selection_tables(std::iter::once(&query.predicate));

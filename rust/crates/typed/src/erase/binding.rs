@@ -29,6 +29,18 @@ impl BindingRef {
         BindingPoint { cell, subject }
     }
 
+    pub fn attachment_key(&self) -> Vec<u8> {
+        rtdb_value::place::row_key(&self.place, &self.intent.unit().anchor().digest().0)
+    }
+
+    pub fn attachment_row(&self, descendant: DatabaseId, issued: i64) -> Row {
+        let unit = self.intent.unit();
+        let mut row = self.live_row(unit, issued);
+        row.id = unit.anchor().digest().0.to_vec();
+        row.columns.insert(DESCENDANT.into(), Value::Binary(descendant.0.to_vec()));
+        row
+    }
+
     pub fn live_row(&self, unit: BoundUnit, issued: i64) -> Row {
         let unit = unit.bytes();
         Row {
@@ -49,6 +61,7 @@ impl BindingRef {
 pub const UNIT: &str = "unit";
 pub const SUBJECT: &str = "subject";
 pub const ISSUED: &str = "issued";
+pub const DESCENDANT: &str = "descendant";
 
 /// Opens the one live binding row a storage predecessor resolved at the point.
 pub fn stored_unit(rows: &[Row], time: i64, point: Option<BindingPoint>) -> Result<Option<BoundUnit>, BindingRowError> {
@@ -69,6 +82,32 @@ pub struct BindingRowError;
 
 pub fn table() -> TableName {
     TableName::new("sys", "unit_bindings").expect("the binding table has a fixed name")
+}
+
+pub fn attachment_table() -> TableName {
+    TableName::new("sys", "unit_lineage_attachments").expect("the lineage attachment table has a fixed name")
+}
+
+pub fn is_system_table(name: &TableName) -> bool {
+    *name == table() || *name == attachment_table()
+}
+
+pub fn system_definition(name: &TableName) -> Option<TableDef> {
+    if *name == table() {
+        Some(definition())
+    } else if *name == attachment_table() {
+        Some(attachment_definition())
+    } else {
+        None
+    }
+}
+
+pub fn attachment_definition() -> TableDef {
+    let mut def = definition();
+    def.table = attachment_table();
+    def.columns.push(ColumnDef { name: DESCENDANT.into(), ty: ColumnType::Binary, nullable: false, backfill: None });
+    def.indexes.retain(|index| index.name == "by_subject_issued_unit");
+    def
 }
 
 /// Declared once with visibility governed by `_place`.
@@ -120,6 +159,46 @@ pub struct SubjectPage {
     pub edep_max: u64,
 }
 
+#[derive(Default)]
+pub struct SubjectRows {
+    pub rows: Vec<(Keyset, SubjectHit)>,
+    pub next: Option<Keyset>,
+    pub edep_max: u64,
+}
+
+impl SubjectRows {
+    pub fn merge(mut parts: Vec<Self>, limit: u32) -> Self {
+        if parts.len() == 1 {
+            return parts.pop().unwrap();
+        }
+        let mut page = Self::default();
+        let mut more = false;
+        for mut part in parts {
+            more |= part.next.is_some();
+            page.edep_max = page.edep_max.max(part.edep_max);
+            page.rows.append(&mut part.rows);
+        }
+        let order = SubjectScan::order();
+        page.rows.sort_by(|(left, _), (right, _)| Keyset::compare(&order, left, right));
+        let limit = crate::query::effective_limit(limit);
+        more |= page.rows.len() > limit;
+        page.rows.truncate(limit);
+        if more {
+            page.next = page.rows.last().map(|(key, _)| key.clone());
+        }
+        page
+    }
+
+    pub fn into_page(self, ceiling: u64) -> SubjectPage {
+        SubjectPage {
+            ceiling,
+            hits: self.rows.into_iter().map(|(_, hit)| hit).collect(),
+            next: self.next,
+            edep_max: self.edep_max,
+        }
+    }
+}
+
 /// A label-scoped scan must prove every exact route readable before opening the table.
 pub fn require_subject_routes(
     scope: &ReaderScope,
@@ -158,19 +237,30 @@ impl SubjectScan {
     }
 
     pub fn new(places: BTreeSet<Vec<u8>>, families: BTreeSet<Vec<u8>>, subject: Digest, through: Version) -> Option<Self> {
-        if places.is_empty() && families.is_empty() { return None; }
+        Self::for_table(table(), places, families, subject, through)
+    }
+
+    pub fn for_table(table: TableName, places: BTreeSet<Vec<u8>>, families: BTreeSet<Vec<u8>>, subject: Digest, through: Version) -> Option<Self> {
+        if !is_system_table(&table) || places.is_empty() && families.is_empty() { return None; }
         let through = i64::try_from(through.0).ok()?;
-        let filter = Filter::And(vec![
-            Filter::Compare { column: Column::Id, op: Compare::Eq, value: Value::Id(subject.to_vec()) },
+        let mut filters = vec![
             Filter::Compare { column: Column::Field(SUBJECT.into()), op: Compare::Eq, value: Value::Binary(subject.to_vec()) },
             Filter::Compare { column: Column::Field(ISSUED.into()), op: Compare::Le, value: Value::Int64(through) },
-        ]);
-        Some(Self { predicate: Predicate { table: table(), places, families, valid: ValidSelect::All, filter: Some(filter) } })
+        ];
+        if table == self::table() {
+            filters.push(Filter::Compare { column: Column::Id, op: Compare::Eq, value: Value::Id(subject.to_vec()) });
+        }
+        let filter = Filter::And(filters);
+        Some(Self { predicate: Predicate { table, places, families, valid: ValidSelect::All, filter: Some(filter) } })
+    }
+
+    fn order() -> Vec<OrderKey> {
+        [Column::Field(ISSUED.into()), Column::Field(UNIT.into()), Column::Id]
+            .into_iter().map(|column| OrderKey { column, descending: true }).collect()
     }
 
     pub fn page(&self, limit: u32, after: Option<Keyset>) -> Query {
-        let order = [Column::Field(ISSUED.into()), Column::Field(UNIT.into()), Column::Id]
-            .into_iter().map(|column| OrderKey { column, descending: true }).collect();
+        let order = Self::order();
         Query {
             predicate: self.predicate.clone(),
             shape: Shape::Rows { project: Projection::All, order, limit, after },
@@ -223,25 +313,29 @@ pub enum BindingIntent {
     Propose(BoundUnit),
     Existing(BoundUnit),
     Adopt { unit: BoundUnit, descendant: DatabaseId },
+    Attach { unit: BoundUnit, descendant: DatabaseId },
 }
 
 impl BindingIntent {
     pub fn unit(self) -> BoundUnit {
-        match self { Self::Propose(unit) | Self::Existing(unit) | Self::Adopt { unit, .. } => unit }
+        match self { Self::Propose(unit) | Self::Existing(unit) | Self::Adopt { unit, .. } | Self::Attach { unit, .. } => unit }
     }
 
-    pub fn from_unit(unit: BoundUnit, must_exist: bool, descendant: Option<DatabaseId>) -> Option<Self> {
-        match (must_exist, descendant) {
-            (true, Some(_)) => None,
-            (true, None) => Some(Self::Existing(unit)),
-            (false, None) => Some(Self::Propose(unit)),
-            (false, Some(descendant)) => Some(Self::Adopt { unit, descendant }),
+    pub fn from_unit(unit: BoundUnit, must_exist: bool, descendant: Option<DatabaseId>, attach_only: bool) -> Option<Self> {
+        match (must_exist, descendant, attach_only) {
+            (true, None, false) => Some(Self::Existing(unit)),
+            (false, None, false) => Some(Self::Propose(unit)),
+            (false, Some(descendant), false) => Some(Self::Adopt { unit, descendant }),
+            (false, Some(descendant), true) => Some(Self::Attach { unit, descendant }),
+            _ => None,
         }
     }
 
+    pub fn attach_only(self) -> bool { matches!(self, Self::Attach { .. }) }
+
     pub fn descendant(self) -> Option<DatabaseId> {
         match self {
-            Self::Adopt { descendant, .. } => Some(descendant),
+            Self::Adopt { descendant, .. } | Self::Attach { descendant, .. } => Some(descendant),
             Self::Propose(_) | Self::Existing(_) => None,
         }
     }
@@ -270,6 +364,26 @@ pub enum DescendantBindingProbe {
     NotLive,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ProbeBatchError {
+    Incomplete,
+    Freezing,
+}
+
+/// Accept a complete, ordered member reply before making any of it available to the judge.
+pub fn check_probe_batch(bindings: &[BindingRef], results: &[DescendantBindingProbe]) -> Result<(), ProbeBatchError> {
+    if bindings.len() != results.len() { return Err(ProbeBatchError::Incomplete); }
+    for (binding, result) in bindings.iter().zip(results) {
+        match result {
+            DescendantBindingProbe::Live { unit, .. } if *unit == binding.intent.unit() => {}
+            DescendantBindingProbe::NotLive => {}
+            DescendantBindingProbe::Live { .. } => return Err(ProbeBatchError::Incomplete),
+            DescendantBindingProbe::Freezing => return Err(ProbeBatchError::Freezing),
+        }
+    }
+    Ok(())
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AdoptionRefusal {
     InvalidDescendant,
@@ -280,19 +394,52 @@ pub enum AdoptionRefusal {
     Freezing,
 }
 
+pub type AdoptionBasis = BTreeMap<DatabaseId, Version>;
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum AdoptionWitness {
+    Birth(AdoptionBasis),
+    Probe(AdoptionBasis),
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct LineageAttach {
+    pub unit: BoundUnit,
+    pub descendant: DatabaseId,
+    pub witness: AdoptionWitness,
+}
+
+/// Interprets an exact, admitted binding point under the member's applied erase mask.
+pub fn descendant_probe(
+    rows: &[Row], state: BindingState, binding: &BindingRef, time: Timestamp,
+    birth: Version, basis: &AdoptionBasis,
+) -> Result<DescendantBindingProbe, BindingRowError> {
+    match state {
+        BindingState::Freezing => Ok(DescendantBindingProbe::Freezing),
+        BindingState::Live(unit) if unit == binding.intent.unit() => {
+            let row = rows.iter().find(|row| row.valid.contains(time.0)).ok_or(BindingRowError)?;
+            let Some(Value::Int64(issued)) = row.columns.get(ISSUED) else { return Err(BindingRowError); };
+            let issued = Version(u64::try_from(*issued).map_err(|_| BindingRowError)?);
+            if issued <= birth { return Ok(DescendantBindingProbe::NotLive); }
+            Ok(DescendantBindingProbe::Live { unit, issued, basis: basis.clone() })
+        }
+        BindingState::Live(_) | BindingState::Vacant | BindingState::Closed => Ok(DescendantBindingProbe::NotLive),
+    }
+}
+
 impl AdoptionEvidence {
-    pub fn admits(&self, binding: &BindingRef, unit: BoundUnit, descendant: DatabaseId) -> Result<(), AdoptionRefusal> {
+    pub fn witness(&self, binding: &BindingRef, unit: BoundUnit, descendant: DatabaseId) -> Result<AdoptionWitness, AdoptionRefusal> {
         if self.unavailable_births.contains(&descendant) { return Err(AdoptionRefusal::Unavailable); }
         let birth = self.births.get(&descendant).ok_or(AdoptionRefusal::InvalidDescendant)?;
         let covers_frontiers = |basis: &BTreeMap<DatabaseId, Version>| {
             self.frontiers.iter().all(|(issuer, frontier)| basis.get(issuer).is_some_and(|mark| frontier <= mark))
         };
         if birth.t_birth_hi.is_some_and(|upper| unit.minted_after(upper)) && covers_frontiers(&birth.basis) {
-            return Ok(());
+            return Ok(AdoptionWitness::Birth(birth.basis.clone()));
         }
         match self.probes.get(binding).ok_or(AdoptionRefusal::ProbeRequired)? {
             DescendantBindingProbe::Live { unit: live, issued, basis } if *live == unit && *issued > birth.through => {
-                if covers_frontiers(basis) { Ok(()) } else { Err(AdoptionRefusal::Retired) }
+                if covers_frontiers(basis) { Ok(AdoptionWitness::Probe(basis.clone())) } else { Err(AdoptionRefusal::Retired) }
             }
             DescendantBindingProbe::Live { .. } | DescendantBindingProbe::NotLive => Err(AdoptionRefusal::Closed),
             DescendantBindingProbe::Freezing => Err(AdoptionRefusal::Freezing),
@@ -476,15 +623,29 @@ impl BindingDecision {
 pub struct CarrierBinding {
     pub carrier: crate::submit::Key,
     pub point: BindingPoint,
-    pub decision: BindingDecision,
-    pub adopted_from: Option<DatabaseId>,
+    pub verdict: CarrierBindingVerdict,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum CarrierBindingVerdict {
+    Binding { decision: BindingDecision, adopted_from: Option<DatabaseId> },
+    LineageAttach(LineageAttach),
+}
+
+impl CarrierBindingVerdict {
+    pub fn unit(&self) -> BoundUnit {
+        match self {
+            Self::Binding { decision, .. } => decision.unit(),
+            Self::LineageAttach(verdict) => verdict.unit,
+        }
+    }
 }
 
 impl BindingPoint {
     pub fn decide(self, intent: BindingIntent, state: BindingState) -> Result<BindingDecision, BindingRefusal> {
         let proposed = intent.unit();
         match (intent, state) {
-            (BindingIntent::Adopt { .. }, _) => Err(BindingRefusal::Closed),
+            (BindingIntent::Adopt { .. } | BindingIntent::Attach { .. }, _) => Err(BindingRefusal::Closed),
             (_, BindingState::Freezing) => Err(BindingRefusal::Park),
             (_, BindingState::Closed) => Err(BindingRefusal::Closed),
             _ if proposed.cell != self.cell => Err(BindingRefusal::WrongCell),
@@ -584,11 +745,11 @@ mod tests {
         let binding = |unit| BindingRef {
             place: b"point".to_vec(), subject: [7; 32], intent: BindingIntent::Adopt { unit, descendant },
         };
-        assert_eq!(evidence.admits(&binding(later), later, descendant), Ok(()));
-        assert_eq!(evidence.admits(&binding(at_birth), at_birth, descendant), Err(AdoptionRefusal::ProbeRequired));
-        assert_eq!(evidence.admits(&binding(legacy), legacy, descendant), Err(AdoptionRefusal::ProbeRequired));
+        assert_eq!(evidence.witness(&binding(later), later, descendant).map(|_| ()), Ok(()));
+        assert_eq!(evidence.witness(&binding(at_birth), at_birth, descendant).map(|_| ()), Err(AdoptionRefusal::ProbeRequired));
+        assert_eq!(evidence.witness(&binding(legacy), legacy, descendant).map(|_| ()), Err(AdoptionRefusal::ProbeRequired));
         evidence.frontiers.insert(parent, Version(11));
-        assert_eq!(evidence.admits(&binding(later), later, descendant), Err(AdoptionRefusal::ProbeRequired));
+        assert_eq!(evidence.witness(&binding(later), later, descendant).map(|_| ()), Err(AdoptionRefusal::ProbeRequired));
         let live = |issued, mark| DescendantBindingProbe::Live {
             unit: legacy, issued: Version(issued), basis: [(parent, Version(mark))].into(),
         };
@@ -600,7 +761,7 @@ mod tests {
             (DescendantBindingProbe::NotLive, Err(AdoptionRefusal::Closed)),
         ] {
             evidence.probes.insert(binding(legacy), probe);
-            assert_eq!(evidence.admits(&binding(legacy), legacy, descendant), expected);
+            assert_eq!(evidence.witness(&binding(legacy), legacy, descendant).map(|_| ()), expected);
         }
     }
 

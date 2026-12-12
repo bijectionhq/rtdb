@@ -53,9 +53,9 @@
         "rust/crates/history/proto/entry.proto": "ae009f5e40a08886d3edf326fe5cea1b80281987af3df71b46d812ee215a9818",
         "rust/crates/history/proto/fork_entry.proto": "ec3e26ca0842c238061a777d0f2ecaea6537e07fc089ac915ccd905c7795bc7a",
         "rust/crates/history/proto/lineage.proto": "1f170431484ab1c7526cbf6be03b92e0c5bfe4a2d94adbc6626028d7e5b7f759",
-        "rust/crates/tx/proto/outcome.proto": "5a75458c732b0fb317e497f7e6118fcc44489340712436202aad46923549e513"
+        "rust/crates/tx/proto/outcome.proto": "6a6218746c7e2a1c50809b2487be3be72e8e93c709b3d5f886f2576467f13d14"
       },
-      "note": "Frozen non-lazy descriptor source closures, including TxBatch through outcome.proto (PO-1). CU1 changes the shared transaction descriptor for single-owner and placed adoption."
+      "note": "Frozen non-lazy descriptor source closures, including TxBatch through outcome.proto (PO-1). CU1 changes the shared transaction descriptor for single-owner and placed adoption. LW adds the shared lineage-attachment verdict."
     },
     {
       "paths": [
@@ -145,7 +145,7 @@
     "rtdb.fold.TextEraseCorrections": "ca3e5f7eb13f623a02ddac581a500b46daf46b586f18c340813ffb02db4de253",
     "rtdb.fold.TextSamplePublished": "5373b075182c575f8dac9a203fa9ac3b86a47bc03b8909894185f682994cec93",
     "rtdb.fold.TextWriteUpdates": "d8300c1a792d68f9e0c24eaf6280604c8809db26f04cb448263e5aadf9b5d14c",
-    "rtdb.fold.TxBatch": "2e5a9ba03f4b814e4e8ef5c74bf60a67bc3a4aaaf14d87e289f5832cd2b3454f",
+    "rtdb.fold.TxBatch": "cbf39742f53964108e08aeac611b90b13cd2095aa4ec843168d0f85a9ae114f1",
     "rtdb.history.Birth": "b481c8f491f12d0b77d8ca1ffb8735858ae537f8a072dcadceeb39271b887011",
     "rtdb.history.Entry": "320c5266cdd30ee27e571752e957a5f45993bea1a153361185489fff5afc38df",
     "rtdb.history.ForkCatalog": "db008146d447c8e7d4eee5a21c58e798e3b6dd92855e25d23ff524a9173bea15",
@@ -160,6 +160,6 @@
     "rtdb.fold.CatalogHeadSnapshot": "DS-692 (4dfe83d6c2) changes the ordinary SQL side-index stage lease in registers.proto. Its closure covers seven ordinary snapshot families and changes ScopedHoldEdit and TableDefinitions through edits.proto.",
     "rtdb.fold.RowAddressHistory": "The address history imports the ordinary R74 keyed coordinate descriptor from 43f70b2064.",
     "rtdb.fold.RowAddresses": "intended N = 1 format change: 43f70b2064 (R74 keyed lanes), ab6212c87a (A-13 binding verdicts); old IDs refused by 890d30b4a5",
-    "rtdb.fold.TxBatch": "intended N = 1 format change: 43f70b2064 (R74 keyed lanes), ab6212c87a (A-13 binding verdicts); old IDs refused by 890d30b4a5; R74 signed keyed enrollment adds its selector and initial range; Continuation 3 changes the N = 1 PutBound request descriptor to exact minter-proposed units; R74 adds signed never-placed reaction lane commands; incarnation-bound Publish (aaf90b5f42), ordinary index preparation and expiry (4dfe83d6c2, 35a69f6e0e), and removal of retired foreign-source definitions (fe866e64e7) change the outcome.proto closure; CU1 records binding adoption in a single-owner or placed transaction"
+    "rtdb.fold.TxBatch": "intended N = 1 format change: 43f70b2064 (R74 keyed lanes), ab6212c87a (A-13 binding verdicts); old IDs refused by 890d30b4a5; R74 signed keyed enrollment adds its selector and initial range; Continuation 3 changes the N = 1 PutBound request descriptor to exact minter-proposed units; R74 adds signed never-placed reaction lane commands; incarnation-bound Publish (aaf90b5f42), ordinary index preparation and expiry (4dfe83d6c2, 35a69f6e0e), and removal of retired foreign-source definitions (fe866e64e7) change the outcome.proto closure; CU1 records binding adoption and LW lineage witnesses in single-owner and placed transactions"
   }
 }

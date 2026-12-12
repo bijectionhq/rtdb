@@ -542,6 +542,9 @@ message UnitBindingRef {
   bool must_exist = 5;
   // Adopt the exact unit from this 16-byte descendant database ID. Mutually exclusive with must_exist.
   optional bytes descendant = 6;
+  // Attach a descendant-issued unit to this carrier without creating a local binding.
+  // Requires descendant and is mutually exclusive with must_exist.
+  bool attach_only = 7;
 }
 
 // An exact generation of a caller-assigned protection identity.

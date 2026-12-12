@@ -1543,6 +1543,7 @@ impl ResolvedTransact {
                 Effect::Anchor { unit, .. } => owns.cell(unit.cell()),
                 Effect::Marker { cell, .. } => owns.cell(*cell),
                 Effect::BindingPremise { carrier, .. } => owns.cell(*carrier),
+                Effect::LineageAttach(attach) => owns.cell(attach.unit.anchor().cell()),
                 // The coordinator puts a scoped erase's closure in each participant's share alone (SHARD-v2 §5.1 K6): whoever
                 // re-applies that share, a receiver of the participant's tail included, folds it.
                 Effect::Closure { .. } => true,
@@ -1740,7 +1741,7 @@ impl ResolvedTransact {
             Effect::Erase { .. } | Effect::EraseIid { .. } | Effect::EraseVersions { .. }
             | Effect::CountGroup { .. } | Effect::Place { .. }
             | Effect::CensusIndex { .. } | Effect::FamilyErase { .. } | Effect::FoldExpired { .. }
-            | Effect::Anchor { .. } | Effect::Marker { .. } | Effect::Closure { .. } | Effect::BindingPremise { .. } => None,
+            | Effect::Anchor { .. } | Effect::Marker { .. } | Effect::Closure { .. } | Effect::BindingPremise { .. } | Effect::LineageAttach(_) => None,
         }).collect()
     }
 
@@ -1749,7 +1750,7 @@ impl ResolvedTransact {
         !self.metadata.is_empty()
             || self.effects.iter().any(|effect| matches!(effect, Effect::Erase { .. } | Effect::EraseIid { .. } | Effect::EraseVersions { .. }
                 | Effect::FamilyErase { .. } | Effect::Place { .. } | Effect::Anchor { .. } | Effect::Marker { .. }
-                | Effect::Closure { .. } | Effect::BindingPremise { .. }))
+                | Effect::Closure { .. } | Effect::BindingPremise { .. } | Effect::LineageAttach(_)))
     }
 
     pub fn erases(&self) -> bool { self.effects.iter().any(Effect::is_erase) }

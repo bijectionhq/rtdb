@@ -1173,10 +1173,14 @@ fn ordered_binding_blindly_attaches_one_incarnation_and_preserves_generation_uni
     assert_eq!(bindings.len(), 2);
     assert_eq!(bindings[0].point, point);
     assert_eq!(bindings[0].carrier.bytes.as_ref(), first.key().as_slice());
-    assert_eq!(bindings[0].decision, BindingDecision::Create(unit));
+    assert_eq!(bindings[0].verdict, binding::CarrierBindingVerdict::Binding {
+        decision: BindingDecision::Create(unit), adopted_from: None,
+    });
     assert_eq!(bindings[1].point, point);
     assert_eq!(bindings[1].carrier.bytes.as_ref(), second.key().as_slice());
-    assert_eq!(bindings[1].decision, BindingDecision::Existing(unit));
+    assert_eq!(bindings[1].verdict, binding::CarrierBindingVerdict::Binding {
+        decision: BindingDecision::Existing(unit), adopted_from: None,
+    });
     let reserved = batch.clone().at_log_position(Version(10)).unwrap();
     assert!(matches!(reserved.outcome(), BatchOutcome::Writes { writes, .. }
         if matches!(&writes[0], Write::Put { row, .. } if row.columns[binding::ISSUED] == Value::Int64(10))));
@@ -1258,7 +1262,7 @@ fn ordered_adoption_requires_live_descendant_evidence_and_checks_parent_closure(
     let binding = BindingRef { place: b"point".to_vec(), subject: [42; 32], intent: BindingIntent::Adopt { unit, descendant } };
     let Mutation::Put { table, row } = put(b"a", "writer") else { unreachable!() };
     let request = submit(vec![Mutation::PutBound { table, row, bindings: vec![binding.clone()] }]);
-    assert_eq!(decide_with(&view, &request).unwrap_err(), Refusal::InvalidMutation { mutation: 0 });
+    assert_eq!(decide_with(&view, &request).unwrap_err(), Refusal::EvidenceUnavailable);
 
     view.binding_adoption = Some(AdoptionEvidence {
         births: [(descendant, AdoptionBirth { through: Version(7), t_birth_hi: None, basis: BTreeMap::new() })].into(),
@@ -1276,7 +1280,9 @@ fn ordered_adoption_requires_live_descendant_evidence_and_checks_parent_closure(
     view.bindings.insert(binding.key(), BindingEvidence::Vacant { point: binding.point(54) });
     let Resolution::Append(batch) = decide_with(&view, &request).unwrap() else { panic!("expected an adopted carrier") };
     let BatchOutcome::Writes { bindings, .. } = batch.outcome() else { panic!("expected writes") };
-    assert_eq!(bindings[0].adopted_from, Some(descendant));
+    assert_eq!(bindings[0].verdict, binding::CarrierBindingVerdict::Binding {
+        decision: binding::BindingDecision::Create(unit), adopted_from: Some(descendant),
+    });
 }
 
 #[test]

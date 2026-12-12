@@ -64,9 +64,8 @@ impl PreparedBatch {
         if let BatchOutcome::Writes { writes, row_deadlines, .. } = &mut self.outcome {
             use crate::erase::binding;
 
-            let binding_table = binding::table();
             for write in writes {
-                if let Write::Put { table, row } = write && *table == binding_table {
+                if let Write::Put { table, row } = write && binding::is_system_table(table) {
                     let issued = i64::try_from(position.0).ok()?;
                     *row.columns.get_mut(binding::ISSUED)? = Value::Int64(issued);
                 }
@@ -282,7 +281,7 @@ fn checked_add(def: &TableDef, add: &BoundedAdd, mutation: usize) -> Result<(), 
     int64_column(def, &add.column, mutation)?;
     if add.min > add.max { return Err(Refusal::CounterBound { mutation }); }
     if add.expires.is_some() && !def.expires { return Err(Refusal::InvalidMutation { mutation }); }
-    if def.table == crate::erase::binding::table()
+    if crate::erase::binding::is_system_table(&def.table)
         || add.units_on_create.iter().any(|unit| crate::erase::binding::BoundUnit::from_bytes(unit).is_some())
     {
         return Err(Refusal::InvalidMutation { mutation });
@@ -889,7 +888,9 @@ fn bind_carrier(
     mutation: usize,
     position: Version,
 ) -> Result<(), Refusal> {
-    use crate::erase::binding::{self, AdoptionRefusal, BindingDecision, BindingIntent, BindingRefusal};
+    use crate::erase::binding::{
+        self, AdoptionRefusal, BindingDecision, BindingIntent, BindingRefusal, CarrierBindingVerdict, LineageAttach,
+    };
     let invalid = || Refusal::InvalidMutation { mutation };
     if bindings.is_empty() || bindings.len() > crate::model::MAX_ROW_UNITS { return Err(invalid()); }
     let table = binding::table();
@@ -900,6 +901,7 @@ fn bind_carrier(
     }
     let carrier_key = Key { table: carrier_table.table_ref(), bytes: carrier.key().into() };
     let binding_time = overlay.view.view.binding_time();
+    let attachments = binding::attachment_table();
     for (binding_ref_index, binding) in bindings.iter().enumerate() {
         if binding.place.is_empty() || binding.place.len() > crate::model::MAX_KEY_BYTES {
             return Err(invalid());
@@ -919,22 +921,21 @@ fn bind_carrier(
             binding_ref_index,
             binding_ref: binding.clone(),
         };
-        let intent = match binding.intent {
-            BindingIntent::Adopt { unit, descendant } => {
-                overlay.view.view.binding_adoption().ok_or_else(invalid)?.admits(binding, unit, descendant)
-                    .map_err(|refusal| match refusal {
-                        AdoptionRefusal::InvalidDescendant => invalid(),
-                        AdoptionRefusal::Unavailable | AdoptionRefusal::Freezing => Refusal::EvidenceUnavailable,
-                        AdoptionRefusal::Closed => closed(),
-                        AdoptionRefusal::Retired => Refusal::BindingProbeRetired,
-                        AdoptionRefusal::ProbeRequired => Refusal::DescendantBindingUnread {
-                            bindings: vec![binding.clone()], branch: Branch::Primary,
-                        },
-                    })?;
-                BindingIntent::Propose(unit)
-            }
-            BindingIntent::Propose(_) | BindingIntent::Existing(_) => binding.intent,
-        };
+        let descendant = binding.intent.descendant();
+        let unit = binding.intent.unit();
+        let witness = descendant.map(|descendant| {
+            overlay.view.view.binding_adoption().ok_or(Refusal::EvidenceUnavailable)?
+                .witness(binding, unit, descendant).map_err(|refusal| match refusal {
+                    AdoptionRefusal::InvalidDescendant => invalid(),
+                    AdoptionRefusal::Unavailable | AdoptionRefusal::Freezing => Refusal::EvidenceUnavailable,
+                    AdoptionRefusal::Closed => closed(),
+                    AdoptionRefusal::Retired => Refusal::BindingProbeRetired,
+                    AdoptionRefusal::ProbeRequired => Refusal::DescendantBindingUnread {
+                        bindings: vec![binding.clone()], branch: Branch::Primary,
+                    },
+                })
+        }).transpose()?;
+        let intent = if witness.is_some() { BindingIntent::Propose(unit) } else { binding.intent };
         let evidence = overlay.view.view.unit_binding(binding, &carrier_key)?;
         let key = binding.key();
         let decision = evidence.decide(intent, issued.get(&key).copied()).map_err(|refusal| match refusal {
@@ -948,23 +949,62 @@ fn bind_carrier(
             BindingRefusal::WrongCell => invalid(),
             BindingRefusal::Park => Refusal::BindingParked,
         })?;
-        let unit = match decision {
-            BindingDecision::Existing(unit) => unit,
-            BindingDecision::Create(unit) => {
-                if !binding_time.admits_create(unit) {
-                    return Err(invalid());
-                }
-                let position = i64::try_from(position.0).map_err(|_| invalid())?;
-                issued.insert(key, unit);
-                emitted.push(Write::Put { table: table.clone(), row: binding.live_row(unit, position) });
-                unit
-            }
-        };
+        let unit = decision.unit();
         let bytes = unit.bytes();
         if closing.contains(&bytes) { return Err(closed()); }
-        carrier.units.insert(bytes);
         let point = evidence.point().ok_or(Refusal::EvidenceUnavailable)?;
-        verdicts.push(binding::CarrierBinding { carrier: carrier_key.clone(), point, decision, adopted_from: binding.intent.descendant() });
+        let append_binding = matches!(decision, BindingDecision::Create(_)) && !binding.intent.attach_only();
+        let mut attachment = None;
+        if binding.intent.attach_only() || append_binding && descendant.is_some() {
+            let definition = overlay.view.definition(&attachments)?;
+            if definition.as_ref().is_some_and(|defined| defined.def != binding::attachment_definition()
+                || overlay.label_column(&attachments) != Some(crate::model::PLACE))
+                || definition.is_none() && binding.intent.attach_only()
+            {
+                return Err(invalid());
+            }
+            if definition.is_some() {
+                let key = binding.attachment_key();
+                let row = emitted.iter().rev().find_map(|write| match write {
+                    Write::Put { table, row } if *table == attachments && row.key() == key => Some(Some(row.clone())),
+                    Write::Delete { table, key: deleted, .. } if *table == attachments && *deleted == key => Some(None),
+                    _ => None,
+                }).map_or_else(|| overlay.stored(&attachments, &key), Ok)?;
+                if let Some(row) = &row {
+                    if binding::stored_unit(std::slice::from_ref(row), overlay.view.time, None)
+                        .map_err(|_| Refusal::EvidenceUnavailable)? != Some(unit)
+                        || row.columns.get(binding::SUBJECT) != Some(&Value::Binary(binding.subject.to_vec()))
+                        || !matches!(row.columns.get(binding::DESCENDANT), Some(Value::Binary(id)) if id.len() == 16)
+                    {
+                        return Err(invalid());
+                    }
+                }
+                attachment = row.map(|_| key);
+            }
+        }
+        let verdict = match binding.intent {
+            BindingIntent::Attach { descendant, .. } => {
+                if attachment.is_none() {
+                    let issued = i64::try_from(position.0).map_err(|_| invalid())?;
+                    emitted.push(Write::Put { table: attachments.clone(), row: binding.attachment_row(descendant, issued) });
+                }
+                CarrierBindingVerdict::LineageAttach(LineageAttach { unit, descendant, witness: witness.ok_or_else(invalid)? })
+            }
+            _ => {
+                if append_binding {
+                    if !binding_time.admits_create(unit) { return Err(invalid()); }
+                    let issued_at = i64::try_from(position.0).map_err(|_| invalid())?;
+                    issued.insert(key, unit);
+                    emitted.push(Write::Put { table: table.clone(), row: binding.live_row(unit, issued_at) });
+                    if let Some(key) = attachment {
+                        emitted.push(Write::Delete { table: attachments.clone(), key, valid: DeleteValidTime::All });
+                    }
+                }
+                CarrierBindingVerdict::Binding { decision, adopted_from: descendant }
+            }
+        };
+        carrier.units.insert(bytes);
+        verdicts.push(binding::CarrierBinding { carrier: carrier_key.clone(), point, verdict });
     }
     if !crate::model::admitted_row_units(&carrier.units) { return Err(invalid()); }
     Ok(())
@@ -1038,7 +1078,7 @@ fn materialize<'v, V: Predecessor>(
                 };
                 let invalid = || Refusal::InvalidMutation { mutation };
                 let incompatible = || Refusal::IncompatibleDefinition { mutation, table: def.table.clone() };
-                if def.table == crate::erase::binding::table() && (def != &crate::erase::binding::definition()
+                if let Some(system_def) = crate::erase::binding::system_definition(&def.table) && (*def != system_def
                     || visibility.as_ref().is_none_or(|visibility| visibility.column != crate::model::PLACE)
                     || matches!(op, Mutation::PrepareIndex { .. } | Mutation::DefineWithCoverage { .. }))
                 { return Err(invalid()); }
@@ -1107,7 +1147,7 @@ fn materialize<'v, V: Predecessor>(
             }
             Mutation::DropTable { table, .. } => {
                 overlay.defined(table)?;
-                if *table == legal_hold_definition().table || *table == crate::erase::binding::table() { return Err(Refusal::InvalidMutation { mutation }); }
+                if *table == legal_hold_definition().table || crate::erase::binding::is_system_table(table) { return Err(Refusal::InvalidMutation { mutation }); }
                 if let Some(key) = view.declared_reaction_keys(table).first() {
                     return Err(Refusal::Reaction(Box::new(key.changed())));
                 }
@@ -1118,7 +1158,7 @@ fn materialize<'v, V: Predecessor>(
                 let row = identity.row(&def, row, mutation)?;
                 if !row.live_at(identity.time.0) { return Err(Refusal::Expired { mutation }); }
                 let mut row = row;
-                if *table == crate::erase::binding::table() || row.units.iter().any(|unit| crate::erase::binding::BoundUnit::from_bytes(unit).is_some()) {
+                if crate::erase::binding::is_system_table(table) || row.units.iter().any(|unit| crate::erase::binding::BoundUnit::from_bytes(unit).is_some()) {
                     return Err(Refusal::InvalidMutation { mutation });
                 }
                 if let Mutation::PutBound { bindings, .. } = op && !defer_bindings {
@@ -1128,7 +1168,7 @@ fn materialize<'v, V: Predecessor>(
                 emitted.push(Write::Put { table: table.clone(), row });
             }
             Mutation::Delete { table, place, id } => {
-                if *table == crate::erase::binding::table() { return Err(Refusal::InvalidMutation { mutation }); }
+                if crate::erase::binding::is_system_table(table) { return Err(Refusal::InvalidMutation { mutation }); }
                 let def = overlay.defined(table)?;
                 let key = row_key(place, id);
                 if matches!(submit.external_escrow(), Some(crate::escrow::Order::Release { .. })) {
@@ -1141,7 +1181,7 @@ fn materialize<'v, V: Predecessor>(
                 }
             }
             Mutation::Retract { table, place, id, from, to } => {
-                if *table == crate::erase::binding::table() { return Err(Refusal::InvalidMutation { mutation }); }
+                if crate::erase::binding::is_system_table(table) { return Err(Refusal::InvalidMutation { mutation }); }
                 let def = overlay.defined(table)?;
                 let invalid = || Refusal::InvalidMutation { mutation };
                 if !def.valid_time || place.is_empty() || id.is_empty()
@@ -1196,7 +1236,7 @@ fn materialize<'v, V: Predecessor>(
                 // slice; every other version of their rows stays as it was, history included.
                 let mut rows: BTreeMap<(TableName, Vec<u8>), (BTreeSet<VersionAt>, BTreeSet<Vec<u8>>)> = BTreeMap::new();
                 for source in view.unit_versions()?.iter().filter(|version| !version.row.units.is_disjoint(&erase.units)) {
-                    if let Some(hold) = &erase.hold && !source.table.is_legal_hold() && source.table != crate::erase::binding::table() {
+                    if let Some(hold) = &erase.hold && !source.table.is_legal_hold() && !crate::erase::binding::is_system_table(&source.table) {
                         judged.require_visible(&source.table, &source.row)?;
                         let copy = held_copy(hold, source, &closing, None);
                         emitted.push(Write::Put { table: legal_hold_definition().table, row: copy });
@@ -1208,7 +1248,7 @@ fn materialize<'v, V: Predecessor>(
                 if let Some((hold, family)) = erase.hold.as_ref().zip(family) {
                     for version in family {
                         let source = &version.source;
-                        if source.table == crate::erase::binding::table() { continue; }
+                        if crate::erase::binding::is_system_table(&source.table) { continue; }
                         judged.require_label(version.label_column.as_deref(), &source.row)?;
                         let copy = held_copy(hold, source, &closing, Some(version.database));
                         emitted.push(Write::Put { table: legal_hold_definition().table, row: copy });
@@ -1216,7 +1256,7 @@ fn materialize<'v, V: Predecessor>(
                 }
                 for ((table, key), (versions, units)) in rows {
                     let current = overlay.stored(&table, &key)?;
-                    if table != crate::erase::binding::table() && let Some(row) = &current {
+                    if !crate::erase::binding::is_system_table(&table) && let Some(row) = &current {
                         judged.require_visible(&table, row)?;
                     }
                     let ends_visible = current.as_ref().is_some_and(|row| !row.units.is_disjoint(&erase.units));

@@ -92,23 +92,11 @@ fn read_binding_probe(
     view: &View<'_>, def: &Defined, binding: &rtdb_typed::erase::binding::BindingRef, key: &[u8], cell: u64,
     birth: Version, basis: &ProbeBasis,
 ) -> Result<rtdb_typed::erase::binding::DescendantBindingProbe> {
-    use rtdb_typed::erase::binding::{BindingState, DescendantBindingProbe, ISSUED};
-
     let time = view.cut.system_time;
     let rows = entity_rows(view, def, key)?;
-    match unit_binding_state(view, &rows, time, Some(binding.point(cell)))? {
-        BindingState::Freezing => Ok(DescendantBindingProbe::Freezing),
-        BindingState::Live(unit) if unit == binding.intent.unit() => {
-            let row = rows.iter().find(|row| row.valid.contains(time.0)).ok_or_else(invalid_record)?;
-            let Some(typed::Value::Int64(issued)) = row.columns.get(ISSUED) else { return Err(invalid_record()); };
-            let issued = Version(u64::try_from(*issued).map_err(|_| invalid_record())?);
-            if issued <= birth {
-                return Ok(DescendantBindingProbe::NotLive);
-            }
-            Ok(DescendantBindingProbe::Live { unit, issued, basis: basis.clone() })
-        }
-        BindingState::Live(_) | BindingState::Vacant | BindingState::Closed => Ok(DescendantBindingProbe::NotLive),
-    }
+    let state = unit_binding_state(view, &rows, time, Some(binding.point(cell)))?;
+    rtdb_typed::erase::binding::descendant_probe(&rows, state, binding, time, birth, basis)
+        .map_err(|_| invalid_record())
 }
 
 pub(super) enum BindingUnitStatus { Open, Freezing, Closed }
@@ -132,11 +120,11 @@ pub(super) fn binding_unit_state(view: &View<'_>, unit: rtdb_typed::erase::bindi
     Ok(BindingUnitStatus::Open)
 }
 
-pub(in crate::transact) fn require_vacant_unit_binding(view: &View<'_>, id: &EntityId, time: Timestamp) -> Result<()> {
+pub(in crate::transact) fn require_vacant_unit_binding(
+    view: &View<'_>, def: &Defined, id: &EntityId, time: Timestamp) -> Result<()> {
     let EntityId::Binary(key) = id else { return Err(invalid_record()); };
     use rtdb_typed::erase::binding::BindingState;
-    let def = Defined::fresh(rtdb_typed::erase::binding::definition());
-    match unit_binding_state(view, &entity_rows(view, &def, key)?, time, None)? {
+    match unit_binding_state(view, &entity_rows(view, def, key)?, time, None)? {
         BindingState::Vacant => Ok(()),
         BindingState::Freezing | BindingState::Closed | BindingState::Live(_) => Err(crate::errors::binding_replan()),
     }
@@ -146,16 +134,16 @@ pub(in crate::transact) fn require_vacant_unit_binding(view: &View<'_>, id: &Ent
 pub(in crate::transact) fn check_binding_copy(view: &View<'_>, effects: &[Effect], time: Timestamp) -> Result<()> {
     use rtdb_typed::erase::binding;
 
-    let table = binding::table().table_ref();
     let mut created = BTreeSet::new();
     for effect in effects {
-        let Effect::Put { table: target, cells, .. } = effect else { continue; };
-        if *target != table { continue; }
+        let Effect::Put { table, cells, .. } = effect else { continue; };
+        let Some(name) = typed::TableName::new(&table.schema, &table.table) else { continue; };
+        let Some(def) = binding::system_definition(&name) else { continue; };
         let Some(Value::Binary(key)) = cells.get("_id") else { return Err(invalid_record()); };
-        if !created.insert(key) {
+        if !created.insert((table, key)) {
             return Err(binding_copy_conflict());
         }
-        let def = Defined::fresh(binding::definition());
+        let def = Defined::fresh(def);
         let rows = entity_rows(view, &def, key)?;
         let placement = view.meta().shard_placement();
         let family = view.head.snapshot().lineage_erasures();

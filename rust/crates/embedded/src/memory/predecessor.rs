@@ -1,7 +1,11 @@
 //! Reads the retained state at the transaction predecessor.
 
 use super::*;
-use rtdb_typed::{changes::DeclaredReactionKey, submit::reaction::DeclaredReactionKeys};
+use rtdb_typed::{
+    changes::DeclaredReactionKey,
+    erase::binding::{AdoptionEvidence, check_probe_batch},
+    submit::reaction::DeclaredReactionKeys,
+};
 
 pub(super) struct PredecessorView<'a> {
     pub(super) db: &'a MemoryDatabase,
@@ -14,6 +18,7 @@ pub(super) struct PredecessorView<'a> {
     indexed_guards: BTreeMap<(Predicate, Option<Version>), Result<IndexedGuardSelection, IndexedGuardError>>,
     units: Vec<UnitVersion>,
     observed_arm: Option<rtdb_typed::submit::Branch>,
+    adoption: AdoptionEvidence,
     reaction_keys: BTreeMap<TableName, Vec<DeclaredReactionKey>>,
 }
 
@@ -70,7 +75,7 @@ impl<'a> PredecessorView<'a> {
 
     pub(super) fn new(
         db: &'a MemoryDatabase, reflected: &'a CarryBook, clearance: &'a ClearanceIndex, submit: &Submit,
-        erased: &'a BTreeSet<UnitDigest>, family: &'a purge::Family, scope: &'a ReaderScope,
+        erased: &'a BTreeSet<UnitDigest>, family: &'a purge::Family, visibility: &'a DecisionVisibility,
     ) -> Result<Self, Refusal> {
         let requested = submit.erased_units();
         let mut units = Vec::new();
@@ -92,9 +97,16 @@ impl<'a> PredecessorView<'a> {
         let enrolled_keys = DeclaredReactionKeys::from_interests(db.state.reactions.enrollments().map(|entry| &entry.interest));
         let reaction_keys = enrolled_keys.bind(|table| db.state.tables.get(table).map(|stored| &stored.def.def))
             .map_err(|error| Refusal::Reaction(Box::new(error)))?;
+        let births = submit.binding_points().filter(|binding| visibility.admits_write_label(&binding.place))
+            .filter_map(|binding| binding.intent.descendant())
+            .collect::<BTreeSet<_>>().into_iter()
+            .filter_map(|descendant| Some((descendant, family.adoption_birth(DatabaseId(db.id), descendant)?)))
+            .collect();
+        let adoption = AdoptionEvidence { births, ..Default::default() };
+        let scope = visibility.read_scope();
         let mut view = Self {
             db, reflected, clearance, family, erased, scope, changes: Vec::new(), indexed_guards: BTreeMap::new(),
-            units, observed_arm: None, reaction_keys,
+            units, observed_arm: None, adoption, reaction_keys,
         };
         view.read_guards(submit.selection_guards());
         Ok(view)
@@ -103,6 +115,15 @@ impl<'a> PredecessorView<'a> {
     pub(super) fn observe_arm(&mut self, submit: &Submit, branch: rtdb_typed::submit::Branch) {
         self.read_guards(submit.arm_observations(branch));
         self.observed_arm = Some(branch);
+    }
+
+    pub(super) fn prove_bindings(
+        &mut self, bindings: &[rtdb_typed::erase::binding::BindingRef], visibility: &DecisionVisibility,
+    ) -> Result<(), Refusal> {
+        let results = self.family.probe_bindings(self.db, visibility, bindings)?;
+        check_probe_batch(bindings, &results).map_err(|_| Refusal::EvidenceUnavailable)?;
+        self.adoption.probes.extend(bindings.iter().cloned().zip(results));
+        Ok(())
     }
 
     fn read_guards<'guard>(&mut self, guards: impl Iterator<Item = &'guard Guard>) {
@@ -145,6 +166,8 @@ impl Predecessor for PredecessorView<'_> {
     fn binding_time(&self) -> rtdb_typed::erase::binding::BindingTime {
         rtdb_typed::erase::binding::BindingTime::new(Some(self.db.retention.witnessed_time()), None)
     }
+
+    fn binding_adoption(&self) -> Option<&AdoptionEvidence> { Some(&self.adoption) }
 
     fn unit_binding(
         &self, binding: &rtdb_typed::erase::binding::BindingRef, _: &rtdb_typed::submit::Key,

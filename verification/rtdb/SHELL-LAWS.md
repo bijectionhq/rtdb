@@ -319,3 +319,12 @@ REDESIGNED: `retirement-gate` requires the existing `family-subjects`, `placed-f
 The gate binds the private authority, the readiness call and both producer declarations in `EnabledRetirement::authorize`, both typed setters, and the typed eligibility check.
 Mutation controls drop each producer, skip readiness, bypass the checked authority and remove or break each required shell.
 The existing readiness checks at configuration decode, domain assembly and database open remain bound.
+
+### CU1 lineage attachment
+
+| Law | Disposition | Binding |
+| --- | --- | --- |
+| LW admission and atomic replacement | New | `unit-lineage-attach` binds the common descendant witness, closure, create-only subject record, Adopt cleanup, and the anchor owner's replay verdict. |
+| LW scan after an attachment becomes a binding | Strengthened | Family pages read both relations at one retained member cut and merge them with the same exclusive keyset under the current mask. |
+| AD1 and AD2 | Moved | The existing mint, frontier and exact-point checks carry a route witness, and both backends use the common probe result and complete-batch checks. |
+| PO-1 | Updated | The shared TxBatch descriptor advances for lineage attachment on both single-owner and placed databases. |

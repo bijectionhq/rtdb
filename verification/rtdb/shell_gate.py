@@ -5249,6 +5249,25 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_lineage_attachment_mutants(self):
+        for law, original, mutant in (
+            ("LW the exact descendant witness precedes ordered closure and attachment",
+             "if attachment.is_none() {", "if true {"),
+            ("LW adoption removes the corresponding subject record only when it creates a binding",
+             "emitted.push(Write::Delete { table: attachments.clone(), key, valid: DeleteValidTime::All });",
+             "let _ = key;"),
+            ("LW replay requires the exact recorded anchor-owner verdict",
+             "if recorded != expected { return Err(invalid_record()); }", "if false { return Err(invalid_record()); }"),
+            ("LW embedded shares exact probe admission before recording evidence",
+             "check_probe_batch(bindings, &results).map_err(|_| Refusal::EvidenceUnavailable)?;", ""),
+            ("LW embedded proves linked membership and checks labels before reading the exact retained point",
+             "!visibility.admits_write_label(&binding.place)", "false"),
+            ("LW hosted family pages scan bindings and lineage attachments under the same exclusive keyset",
+             "for name in [binding::table(), binding::attachment_table()] {",
+             "for name in [binding::table()] {"),
+        ):
+            self.check_rejected_replacements("unit-lineage-attach", law, original, (mutant,))
+
     def test_unit_binding_retirement_mutants(self):
         shell = "unit-binding-retirement"
         for law, original, mutant in (
@@ -5291,7 +5310,7 @@ class ShellTests(unittest.TestCase):
             ("AD1 the fallback requires the exact unit, a new issuance, and a current probe basis",
              "*issued > birth.through", "*issued >= birth.through"),
             ("AD1 the fallback requires the exact unit, a new issuance, and a current probe basis",
-             "if covers_frontiers(basis) { Ok(()) }", "if true { Ok(()) }"),
+             "if covers_frontiers(basis) { Ok(AdoptionWitness::Probe(basis.clone())) }", "if true { Ok(AdoptionWitness::Probe(basis.clone())) }"),
             ("AD2 a probe re-admits the member audience and write label before reading",
              "self.authorized_member(routing, member, &authority, origin).await?",
              "routing.family_member_target(member, origin).await.map_err(member_error)?"),
@@ -5312,12 +5331,10 @@ class ShellTests(unittest.TestCase):
             ("AD2 missing, incomplete and freezing descendant probes refuse before recording evidence",
              "let reader = self.reader.as_ref().ok_or(rtdb_value::labels::ProtectedRowUnreadable)?;",
              "let Some(reader) = self.reader.as_ref() else { return Ok(ProbeProgress::Retry); };"),
-            ("AD2 missing, incomplete and freezing descendant probes refuse before recording evidence",
-             "if results.len() != bindings.len() {", "if false {"),
-            ("AD2 missing, incomplete and freezing descendant probes refuse before recording evidence",
-             "DescendantBindingProbe::Freezing => return Err(Anomaly::from_code(\n"
-             '                    rtdb_fold_persisted::errors::UNIT_ERASING, "The descendant binding is freezing",\n'
-             "                )),",
+            ("AD2 a complete batch proves the ordered exact Live or NotLive outcomes",
+             "if bindings.len() != results.len() {", "if false {"),
+            ("AD2 a complete batch proves the ordered exact Live or NotLive outcomes",
+             "DescendantBindingProbe::Freezing => return Err(ProbeBatchError::Freezing),",
              "DescendantBindingProbe::Freezing => continue,"),
             ("AD2 a descendant transport failure ends the only member probe attempt",
              "let page = self.service.read_descendant_probe(request, false, cancellation).await.map_err(anomaly)?;",
@@ -28675,8 +28692,8 @@ class ShellTests(unittest.TestCase):
              'now > self.not_after.saturating_add(skew_ceil_micros)',
              ('now > self.not_after',)),
             ('MR sends placed registrations through the fixed certified owner tiling',
-             'let rows = if placed {',
-             ('let rows = if false {',)),
+             'if placed {\n                                        let (tables, windows)',
+             ('if false {\n                                        let (tables, windows)',)),
             ('MR sends placed registrations through the fixed certified owner tiling',
              'ceiling: cut.basis,',
              ('ceiling: current.basis,',)),
@@ -28689,7 +28706,7 @@ class ShellTests(unittest.TestCase):
             ('MR checks the physical pool and live history floor of every certified owner',
              'require_floor(at.0, floor.position)?;', ('let _ = floor;',)),
             ('MR merges windows by the exclusive logical row key',
-             '.sort_by(|(left, _), (right, _)| Keyset::compare(order, left, right));',
+             '.sort_by(|(left, _), (right, _)| Keyset::compare(&order, left, right));',
              ('.reverse();',)),
             ('MR clips ordered section entries to the certified cell window',
              'sections.retaining(|entry| window.contains(Cell::At(Iid(entry.version.iid).cell())))',

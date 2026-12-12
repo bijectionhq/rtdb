@@ -1,0 +1,45 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/typed/src/judge.rs"
+      ],
+      "require": {
+        "LW the exact descendant witness precedes ordered closure and attachment": "\\.witness\\(binding, unit, descendant\\)[\\s\\S]*?let evidence = overlay\\.view\\.view\\.unit_binding\\(binding, &carrier_key\\)\\?;[\\s\\S]*?if closing\\.contains\\(&bytes\\) \\{ return Err\\(closed\\(\\)\\); \\}[\\s\\S]*?BindingIntent::Attach \\{ descendant, \\.\\. \\} => \\{\\s*if attachment\\.is_none\\(\\)[\\s\\S]*?row: binding\\.attachment_row\\(descendant, issued\\)",
+        "LW adoption removes the corresponding subject record only when it creates a binding": "if append_binding \\{\\s*if !binding_time\\.admits_create\\(unit\\)[\\s\\S]*?binding\\.live_row\\(unit, issued_at\\)[\\s\\S]*?if let Some\\(key\\) = attachment \\{\\s*emitted\\.push\\(Write::Delete \\{ table: attachments\\.clone\\(\\), key, valid: DeleteValidTime::All \\}\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/adapter_resolve/replay.rs"
+      ],
+      "require": {
+        "LW replay requires the exact recorded anchor-owner verdict": "head\\.meta\\.shard_placement\\(\\)\\.owner\\(unit\\.anchor\\(\\)\\.cell\\(\\)\\)\\.shard == owner[\\s\\S]*?if recorded != expected \\{ return Err\\(invalid_record\\(\\)\\); \\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/embedded/src/memory/predecessor.rs"
+      ],
+      "require": {
+        "LW embedded shares exact probe admission before recording evidence": "let results = self\\.family\\.probe_bindings\\(self\\.db, visibility, bindings\\)\\?;\\s*check_probe_batch\\(bindings, &results\\).map_err\\(\\|_\\| Refusal::EvidenceUnavailable\\)\\?;\\s*self\\.adoption\\.probes\\.extend"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/embedded/src/memory/purge.rs"
+      ],
+      "require": {
+        "LW embedded proves linked membership and checks labels before reading the exact retained point": "!visibility\\.admits_write_label\\(&binding\\.place\\)[\\s\\S]*?self\\.adoption_birth\\(DatabaseId\\(parent\\.id\\), descendant\\)[\\s\\S]*?member\\.latest\\(\\)\\.ok_or\\(Refusal::EvidenceUnavailable\\)\\?;[\\s\\S]*?binding::descendant_probe\\(&rows, state, binding, time, birth\\.through, &basis\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/serving/family_member.rs"
+      ],
+      "require": {
+        "LW hosted family pages scan bindings and lineage attachments under the same exclusive keyset": "for name in \\[binding::table\\(\\), binding::attachment_table\\(\\)\\] \\{[\\s\\S]*?require_subject_routes\\(&scope, label, &routes\\.places, &routes\\.families\\)\\?;[\\s\\S]*?scan\\.page\\(limit, keyset\\.clone\\(\\)\\)[\\s\\S]*?SubjectRows::merge\\(member_parts, limit\\)"
+      }
+    }
+  ]
+}

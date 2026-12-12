@@ -495,7 +495,7 @@ impl MemoryDatabase {
                 .chain_update(self.id).chain_update(id).chain_update(at.to_be_bytes()).finalize().into();
             Arc::make_mut(&mut state).inherit_reactions(inherit, birth, Version(at))?;
         }
-        let member = family.join(DatabaseId(id), Some(DatabaseId(self.id)))?;
+        let member = family.join(DatabaseId(id), Some((DatabaseId(self.id), Version(at))))?;
         let mut child = Self::born(id, token_key, Arc::clone(&self.row_iids), at, state, Arc::clone(&self.erasures), member);
         child.reservation_limits = self.reservation_limits;
         let erased = family.closed_units(DatabaseId(id));

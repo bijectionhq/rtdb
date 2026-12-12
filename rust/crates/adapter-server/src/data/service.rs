@@ -210,7 +210,7 @@ fn handoff(egress: &ConnectionEgress, grant: DeliveryGrant, cutoff: Option<Deliv
 fn listener_supports_feature(feature: &str, owner_feeds: bool, family_subjects: bool) -> bool {
     match feature {
         OWNER_RELAY_FEATURE => owner_feeds,
-        family_subjects::FEATURE | "typed.unit-binding-adoption" => family_subjects,
+        family_subjects::FEATURE | "typed.unit-binding-adoption" | "typed.unit-binding-lineage" => family_subjects,
         _ => true,
     }
 }

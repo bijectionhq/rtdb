@@ -10,9 +10,8 @@ use rtdb_shard::{
     FamilyMemberPage, FamilyMemberPoint, FamilyMemberPoints, LogShardDatabases, ReadLease, ShardPort,
 };
 use rtdb_typed::{
-    erase::binding::{self, BindingRef, DescendantBindingProbe, SubjectPage, SubjectScan, require_subject_routes},
+    erase::binding::{self, BindingRef, DescendantBindingProbe, SubjectPage, SubjectRows, SubjectScan, require_subject_routes},
     filter::{Keyset, Predicate},
-    query::{Shape, effective_limit},
     read::ReadBinding,
 };
 use rtdb_unit_store::{HeldView, ReadContext};
@@ -29,7 +28,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::{
     ReadAdmission,
-    feeds::{AdapterReadDelivery, SubjectRows, certificate_bindings, family_subject_rows},
+    feeds::{AdapterReadDelivery, certificate_bindings, family_subject_rows},
     read_capture::CapturedHead,
     read_files::DatabaseFiles,
     serving::PlacedDatabase,
@@ -366,36 +365,6 @@ impl<'a> FamilyMemberOwnerPointRead for PointReader<'a> {
     }
 }
 
-fn merge_subject_rows(
-    mut parts: Vec<SubjectRows>,
-    limit: u32,
-    order: &[rtdb_typed::filter::OrderKey],
-) -> SubjectRows {
-    if parts.len() == 1 {
-        return parts.pop().unwrap();
-    }
-    let mut page = SubjectRows {
-        rows: Vec::new(),
-        next: None,
-        edep_max: 0,
-    };
-    let mut more = false;
-    for mut part in parts {
-        more |= part.next.is_some();
-        page.edep_max = page.edep_max.max(part.edep_max);
-        page.rows.append(&mut part.rows);
-    }
-    page.rows
-        .sort_by(|(left, _), (right, _)| Keyset::compare(order, left, right));
-    let limit = effective_limit(limit);
-    more |= page.rows.len() > limit;
-    page.rows.truncate(limit);
-    if more {
-        page.next = page.rows.last().map(|(key, _)| key.clone());
-    }
-    page
-}
-
 impl PlacedDatabase {
     /// Reads the member's binding points under one captured answer lease.
     pub async fn descendant_binding_probe(
@@ -633,8 +602,8 @@ impl PlacedDatabase {
                                 admission.require_cut(ceiling)?;
                                 head.fold().meta.check_retained_version(Version(ceiling))?;
                                 let placed = head.shard_placement().registers_units();
-                                let cut = if placed {
-                                    head.check_not_undone(ceiling)?;
+                                head.check_not_undone(ceiling)?;
+                                let cut = if ceiling != current.basis.position() {
                                     let time = storage
                                         .recorded_time(&head, ceiling)
                                         .await?
@@ -653,99 +622,84 @@ impl PlacedDatabase {
                                 } else {
                                     current
                                 };
-                                let table = binding::table().table_ref();
-                                for basis in [current.basis, cut.basis] {
-                                    let visibility = visibility_at_cut(&head, &table, basis)
-                                        .map(|column| column.column.as_str());
-                                    require_subject_routes(
-                                        &scope,
-                                        visibility,
-                                        &routes.places,
-                                        &routes.families,
-                                    )?;
-                                }
-                                if head
-                                    .fold()
-                                    .meta
-                                    .definition_at_version(&table, cut.basis.version())
-                                    .is_none_or(|d| d.dropped)
-                                {
-                                    return Ok(SubjectPage {
-                                        ceiling,
-                                        hits: Vec::new(),
-                                        next: None,
-                                        edep_max: 0,
-                                    });
-                                }
-                                let scan = SubjectScan::new(
-                                    routes.places.clone(),
-                                    routes.families.clone(),
-                                    subject,
-                                    Version(ceiling),
-                                )
-                                .ok_or_else(|| {
-                                    Anomaly::from_code(
-                                        rtdb_typed::errors::INVALID_PREDICATE,
-                                        "Invalid family binding selection",
-                                    )
-                                })?;
-                                let query = scan.page(limit, keyset);
-                                let rows = if placed {
-                                    let (tables, windows) =
-                                        ReadBinding::coverage(&certificate_bindings(
-                                            &head,
-                                            std::slice::from_ref(&query),
+                                let mut member_parts = Vec::new();
+                                for name in [binding::table(), binding::attachment_table()] {
+                                    let table = name.table_ref();
+                                    let exists = |basis: Cut| {
+                                        head.fold().meta.definition_at_version(&table, basis.version())
+                                            .is_some_and(|definition| !definition.dropped)
+                                    };
+                                    for basis in [current.basis, cut.basis] {
+                                        if name != binding::table() && !exists(basis) { continue; }
+                                        let label = visibility_at_cut(&head, &table, basis)
+                                            .map(|column| column.column.as_str());
+                                        if exists(basis) && label != Some(rtdb_typed::model::PLACE) {
+                                            return Err(ProtectedRowUnreadable.into());
+                                        }
+                                        require_subject_routes(&scope, label, &routes.places, &routes.families)?;
+                                    }
+                                    if !exists(cut.basis) { continue; }
+                                    let scan = SubjectScan::for_table(
+                                        name,
+                                        routes.places.clone(),
+                                        routes.families.clone(),
+                                        subject,
+                                        Version(ceiling),
+                                    ).ok_or_else(|| {
+                                        Anomaly::from_code(
+                                            rtdb_typed::errors::INVALID_PREDICATE,
+                                            "Invalid family binding selection",
+                                        )
+                                    })?;
+                                    let query = scan.page(limit, keyset.clone());
+                                    if placed {
+                                        let (tables, windows) =
+                                            ReadBinding::coverage(&certificate_bindings(
+                                                &head,
+                                                std::slice::from_ref(&query),
+                                                cut,
+                                            )?);
+                                        let selection = Selection {
+                                            tables,
+                                            windows: CellRange::coalesce(windows),
+                                        };
+                                        let databases = rtdb_shard::shard_databases(
+                                            &history.opener,
+                                            history.log.database(),
+                                            history.log.clone(),
+                                        )
+                                        .await?;
+                                        let reader = OwnerReader {
+                                            history,
+                                            databases: &databases,
+                                            home: &head,
+                                            selection: &selection,
+                                            admission,
+                                            storage: &self.storage,
+                                            context: &ctx,
                                             cut,
-                                        )?);
-                                    let selection = Selection {
-                                        tables,
-                                        windows: CellRange::coalesce(windows),
-                                    };
-                                    let databases = rtdb_shard::shard_databases(
-                                        &history.opener,
-                                        history.log.database(),
-                                        history.log.clone(),
-                                    )
-                                    .await?;
-                                    let reader = OwnerReader {
-                                        history,
-                                        databases: &databases,
-                                        home: &head,
-                                        selection: &selection,
-                                        admission,
-                                        storage: &self.storage,
-                                        context: &ctx,
-                                        cut,
-                                    };
-                                    let request = FamilyMemberPage {
-                                        ceiling: cut.basis,
-                                        selection: &selection,
-                                        query: &query,
-                                        delegation: &grant,
-                                    };
-                                    let parts = rtdb_shard::read_placed_family_member(
-                                        databases.as_ref(),
-                                        head.state(),
-                                        request,
-                                        &reader,
-                                    )
-                                    .await?;
-                                    let Shape::Rows { order, .. } = &query.shape else {
-                                        unreachable!()
-                                    };
-                                    merge_subject_rows(parts, limit, order)
-                                } else {
-                                    family_subject_rows(
-                                        &head, &head, &storage, cut, &scope, query, None,
-                                    )
-                                    .await?
-                                };
-                                Ok(SubjectPage {
-                                    ceiling,
-                                    hits: rows.rows.into_iter().map(|(_, hit)| hit).collect(),
-                                    next: rows.next,
-                                    edep_max: rows.edep_max,
-                                })
+                                        };
+                                        let request = FamilyMemberPage {
+                                            ceiling: cut.basis,
+                                            selection: &selection,
+                                            query: &query,
+                                            delegation: &grant,
+                                        };
+                                        let parts = rtdb_shard::read_placed_family_member(
+                                            databases.as_ref(),
+                                            head.state(),
+                                            request,
+                                            &reader,
+                                        )
+                                        .await?;
+                                        member_parts.extend(parts);
+                                    } else {
+                                        member_parts.push(family_subject_rows(
+                                            &head, &head, &storage, cut, &scope, query, None,
+                                        ).await?);
+                                    }
+                                }
+                                Ok(SubjectRows::merge(member_parts, limit).into_page(ceiling))
                             },
                         )
                         .await?;

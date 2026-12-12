@@ -852,7 +852,12 @@ impl Submit {
                 Mutation::Define(def) | Mutation::DefineGoverned { def, .. } | Mutation::DefineWithCoverage { def, .. } | Mutation::PrepareIndex { def, .. } => { tables.insert(def.table.clone()); }
                 Mutation::DropTable { table, .. } | Mutation::Put { table, .. } | Mutation::Delete { table, .. }
                 | Mutation::Retract { table, .. } => { tables.insert(table.clone()); }
-                Mutation::PutBound { table, .. } => { tables.extend([table.clone(), crate::erase::binding::table()]); }
+                Mutation::PutBound { table, bindings, .. } => {
+                    tables.extend([table.clone(), crate::erase::binding::table()]);
+                    if bindings.iter().any(|binding| binding.intent.descendant().is_some()) {
+                        tables.insert(crate::erase::binding::attachment_table());
+                    }
+                }
                 Mutation::SweepExpired(entries) => tables.extend(entries.iter().map(|entry| entry.table.clone())),
                 Mutation::ExpireIndexStage(expiry) => { tables.insert(expiry.table.clone()); }
                 Mutation::RowDeadline(edit) => tables.extend(edit.address.key.typed_table()),

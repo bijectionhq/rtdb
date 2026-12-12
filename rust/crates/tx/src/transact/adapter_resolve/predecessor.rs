@@ -439,10 +439,18 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
                 let Cell::At(cell) = locator.cell(&table, &binding.key()) else { continue; };
                 let point = binding.point(cell);
                 let unit = binding.intent.unit();
-                if unit.anchor().cell_number() == cell && !self.steady_binding(point, carrier, unit, before, coordinator)? {
+                let attachment = binding::attachment_table().table_ref();
+                let needs_attachment = binding.intent.descendant().is_some() && self.view.meta().table(&attachment).is_some();
+                if unit.anchor().cell_number() == cell
+                    && (needs_attachment || !self.steady_binding(point, carrier, unit, before, coordinator)?)
+                {
                     roles.insert(placement.owner_at(carrier, before)?.shard);
                     roles.insert(placement.owner_at(Cell::At(cell), before)?.shard);
                     roles.insert(placement.unit_anchor_owner_at(unit.anchor(), before)?.shard);
+                    if needs_attachment {
+                        let cell = locator.cell(&attachment, &binding.attachment_key());
+                        roles.insert(placement.owner_at(cell, before)?.shard);
+                    }
                 }
             }
         }
@@ -474,7 +482,11 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
             self.bindings.insert((binding.clone(), carrier.clone()), BindingEvidence::Vacant { point });
             return Ok(());
         }
-        if placement.registers_units() && self.view.meta().table(&carrier.table).is_some()
+        let attachment_table = binding::attachment_table();
+        let attachment = binding.intent.descendant().and_then(|_| self.definitions.get(&attachment_table))
+            .map(|def| (def, binding.attachment_key()));
+        if attachment.is_none()
+            && placement.registers_units() && self.view.meta().table(&carrier.table).is_some()
             && self.steady_binding(point, carrier_cell, proposed, before, coordinator)?
         {
             let evidence = if placement.unit_anchor_owner_at(proposed.anchor(), before)?.shard == coordinator {
@@ -494,7 +506,11 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
         let owner = placement.owner_at(Cell::At(cell), before)?.shard;
         let anchor = placement.unit_anchor_owner_at(proposed.anchor(), before)?.shard;
         let carrier_owner = placement.owner_at(carrier_cell, before)?.shard;
-        if [owner, anchor, carrier_owner].into_iter().any(|shard| {
+        let attachment_owner = attachment.as_ref().map(|(_, key)| {
+            let cell = locator.cell(&attachment_table.table_ref(), key);
+            placement.owner_at(cell, before).map(|owner| owner.shard)
+        }).transpose()?;
+        if [owner, anchor, carrier_owner].into_iter().chain(attachment_owner).any(|shard| {
             shard != coordinator && xact.is_none_or(|xact| !xact.participants.contains(&shard))
         }) {
             let roles = self.binding_roles(selected, visibility, locator, before, coordinator)?;
@@ -503,6 +519,10 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
                 .with_context("participants", roles.into()));
         }
 
+        if let Some((def, key)) = attachment {
+            let rows = entity_rows(self.view, def, &key)?;
+            self.rows.insert((attachment_table, key), rows);
+        }
         let def = self.definitions.get(&table).ok_or_else(invalid_record)?;
         let rows = entity_rows(self.view, def, &key)?;
         let state = unit_binding_state(self.view, &rows, time, Some(point))?;

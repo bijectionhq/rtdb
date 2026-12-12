@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use rtdb_fold_persisted::ledger::retirement::{self, RetirementWindows};
 use rtdb_tx::transact::{GuardedWrite, Receipt};
-use rtdb_typed::{erase::binding::{AdoptionBirth, AdoptionEvidence, BindingRef, DescendantBindingProbe}, submit::{Evidence, Mutation, Refusal}};
+use rtdb_typed::{erase::binding::{AdoptionBirth, AdoptionEvidence, BindingRef, DescendantBindingProbe, ProbeBatchError, check_probe_batch}, submit::{Evidence, Mutation, Refusal}};
 use rtdb_unit_store::{crypt::lineage, reclaim_ledger::CollectionRecords, unit_store::UnitStore};
 use rtdb_value::{coord::{DatabaseId, Version}, error::{Anomaly, OutcomeEffect, Result}};
 
@@ -46,21 +46,14 @@ impl ProbeRound {
                 crate::errors::INCOMPLETE, "The descendant probe failed before proving every requested binding",
             ),
         })?;
-        if results.len() != bindings.len() {
-            return Err(Anomaly::from_code(crate::errors::INCOMPLETE, "A descendant probe did not answer every requested binding"));
-        }
-        for (binding, result) in bindings.iter().zip(&results) {
-            match result {
-                DescendantBindingProbe::Live { unit, .. } if *unit == binding.intent.unit() => {}
-                DescendantBindingProbe::NotLive => {}
-                DescendantBindingProbe::Live { .. } => return Err(Anomaly::from_code(
-                    crate::errors::INCOMPLETE, "A descendant probe answered for another unit",
-                )),
-                DescendantBindingProbe::Freezing => return Err(Anomaly::from_code(
-                    rtdb_fold_persisted::errors::UNIT_ERASING, "The descendant binding is freezing",
-                )),
-            }
-        }
+        check_probe_batch(bindings, &results).map_err(|error| match error {
+            ProbeBatchError::Incomplete => Anomaly::from_code(
+                crate::errors::INCOMPLETE, "A descendant probe did not prove every requested binding",
+            ),
+            ProbeBatchError::Freezing => Anomaly::from_code(
+                rtdb_fold_persisted::errors::UNIT_ERASING, "The descendant binding is freezing",
+            ),
+        })?;
         self.probes.extend(bindings.iter().cloned().zip(results));
         Ok(ProbeProgress::Retry)
     }

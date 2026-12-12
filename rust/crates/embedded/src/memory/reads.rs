@@ -2,7 +2,7 @@
 
 use super::*;
 use rtdb_typed::{
-    erase::binding::{SubjectHit, SubjectPage, SubjectScan, require_subject_routes},
+    erase::binding::{self, SubjectHit, SubjectPage, SubjectRows, SubjectScan, require_subject_routes},
     filter::Keyset,
     query::{Answer, effective_limit},
 };
@@ -46,28 +46,54 @@ impl MemoryDatabase {
             return Err(invalid());
         }
         let ceiling = ceiling.unwrap_or(self.head);
-        self.retained(ceiling)?;
+        let held = self.retained(ceiling)?;
         let member = DatabaseId(self.id);
-        let mask_edep = self.erasures.lock().expect("memory erase ledger").mask_edep(member);
-        report.observe_edep(self.state.edep_max.max(mask_edep));
-        let table = self.state.tables.get(&routes.table);
-        let label_column = table.and_then(|table| table.visibility.as_ref())
-            .map(|visibility| visibility.column.as_str());
-        require_subject_routes(scope, label_column, &routes.places, &routes.families)?;
-        let mut page = SubjectPage { ceiling, hits: Vec::new(), next: None, edep_max: report.edep_max() };
-        if table.is_none() {
-            return Ok(page);
+        let epoch = {
+            let family = self.erasures.lock().expect("memory erase ledger");
+            report.observe_edep(self.state.edep_max.max(family.mask_edep(member)));
+            family.erase_epoch()
+        };
+        let mut parts = Vec::new();
+        for name in [binding::table(), binding::attachment_table()] {
+            for state in [self.state.as_ref(), held] {
+                let table = state.tables.get(&name);
+                if name != routes.table && table.is_none() { continue; }
+                let label_column = table.and_then(|table| table.visibility.as_ref())
+                    .map(|visibility| visibility.column.as_str());
+                if table.is_some() && label_column != Some(rtdb_typed::model::PLACE) {
+                    return Err(rtdb_value::labels::ProtectedRowUnreadable.into());
+                }
+                require_subject_routes(scope, label_column, &routes.places, &routes.families)?;
+            }
+            if !held.tables.contains_key(&name) { continue; }
+            let scan = SubjectScan::for_table(
+                name, routes.places.clone(), routes.families.clone(), subject, Version(ceiling),
+            ).ok_or_else(invalid)?;
+            let query = scan.page(limit, keyset.clone());
+            parts.push(self.read_subject_rows(query, member, ceiling, scope, budget, report).await?);
         }
-        let scan = SubjectScan::new(routes.places.clone(), routes.families.clone(), subject, Version(ceiling))
-            .ok_or_else(invalid)?;
-        let mut query = scan.page(limit, keyset);
+        let family = self.erasures.lock().expect("memory erase ledger");
+        if family.erase_epoch() != epoch {
+            let kind = Kind::Unavailable(rtdb_value::error::UnavailableKind::Unavailable);
+            return Err(Anomaly::from_code(kind.code(), "The family erase mask moved during the subject scan"));
+        }
+        let mut rows = SubjectRows::merge(parts, limit);
+        rows.edep_max = rows.edep_max.max(report.edep_max());
+        Ok(rows.into_page(ceiling))
+    }
+
+    async fn read_subject_rows(
+        &self, mut query: Query, member: DatabaseId, ceiling: u64,
+        scope: &ReaderScope, budget: usize, report: &read::ReadReport,
+    ) -> Result<SubjectRows> {
+        let mut page = SubjectRows::default();
         let now = self.cut().system_time;
         let malformed = || Anomaly::from_code(
             rtdb_typed::errors::INVALID_PREDICATE, "The binding section did not return an ordered page",
         );
         loop {
             let mut read = self.read_at(
-                std::slice::from_ref(&query), self.head, scope, budget, now, None, report,
+                std::slice::from_ref(&query), ceiling, scope, budget, now, None, report,
             ).await?;
             page.edep_max = read.edep_max;
             let (rows, section) = match read.result.answers.pop().ok_or_else(malformed)?.answer {
@@ -78,12 +104,12 @@ impl MemoryDatabase {
                 Answer::SectionRows { rows, resume } => (rows, Some(resume)),
                 _ => return Err(malformed()),
             };
-            let Shape::Rows { order, .. } = &query.shape else { unreachable!() };
+            let Shape::Rows { order, limit, .. } = &query.shape else { unreachable!() };
             for (row, _) in rows {
-                let key = Keyset::of_page(order, &row, routes.spans_places(), false);
+                let key = Keyset::of_page(order, &row, query.predicate.spans_places(), false);
                 let hit = SubjectHit::from_row(member, row, read.cut.system_time).ok_or_else(malformed)?;
-                page.hits.push(hit);
-                if page.hits.len() == effective_limit(limit) {
+                page.rows.push((key.clone(), hit));
+                if page.rows.len() == effective_limit(*limit) {
                     page.next = Some(key);
                     return Ok(page);
                 }

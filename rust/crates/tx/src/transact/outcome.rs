@@ -606,6 +606,25 @@ pub(super) fn effect(effect: &Effect) -> proto::Effect {
             carrier_cell: match carrier { rtdb_value::cell::Cell::Home => None, rtdb_value::cell::Cell::At(cell) => Some(*cell) },
             adopted_from: adopted_from.map(|id| id.0.to_vec()),
         }),
+        Effect::LineageAttach(attach) => {
+            use message::lineage_attach::{LedgerMark, Route};
+            use rtdb_typed::erase::binding::AdoptionWitness;
+
+            let (route, basis) = match &attach.witness {
+                AdoptionWitness::Birth(basis) => (Route::Birth, basis),
+                AdoptionWitness::Probe(basis) => (Route::Probe, basis),
+            };
+            Kind::LineageAttach(message::LineageAttach {
+                unit: Some(attach.unit.bytes()),
+                descendant: Some(attach.descendant.0.to_vec()),
+                route: route.into(),
+                marks: basis.iter().map(|(issuer, mark)| LedgerMark {
+                    ledger: Some(issuer.0.to_vec()),
+                    partition: Some(0),
+                    mark: Some(mark.0),
+                }).collect(),
+            })
+        }
         Effect::Closure { units } => Kind::Closure(message::Closure { units: units.iter().map(|unit| unit.to_vec()).collect() }),
         Effect::FoldExpired { table, place, projection, events } =>
             Kind::FoldedExpiry(family::typed::folded_expiry(table, place, projection, events)),
@@ -693,6 +712,28 @@ pub(super) fn effect_of(effect: proto::Effect) -> Result<Effect> {
                 .map(rtdb_value::coord::DatabaseId)).transpose()?;
             Effect::BindingPremise { carrier: premise.carrier_cell.map_or(Cell::Home, Cell::At), point, decision, adopted_from }
         }
+        Kind::LineageAttach(attach) => {
+            use proto::effect::lineage_attach::Route;
+            use rtdb_typed::erase::binding::{AdoptionWitness, BoundUnit, LineageAttach};
+            use rtdb_value::coord::{DatabaseId, Version};
+
+            let unit = attach.unit.as_deref().and_then(BoundUnit::from_bytes).ok_or_else(invalid_record)?;
+            let descendant = DatabaseId(array(required(attach.descendant, "the attaching descendant")?, "attaching descendant")?);
+            let mut basis = std::collections::BTreeMap::new();
+            for mark in attach.marks {
+                let issuer = DatabaseId(array(required(mark.ledger, "a lineage ledger")?, "lineage ledger")?);
+                let through = Version(required(mark.mark, "the lineage mark")?);
+                if mark.partition != Some(0) || basis.insert(issuer, through).is_some() {
+                    return Err(invalid_record());
+                }
+            }
+            let witness = match Route::try_from(attach.route) {
+                Ok(Route::Birth) if unit.mint_ms().is_some() => AdoptionWitness::Birth(basis),
+                Ok(Route::Probe) => AdoptionWitness::Probe(basis),
+                _ => return Err(invalid_record()),
+            };
+            Effect::LineageAttach(LineageAttach { unit, descendant, witness })
+        }
         Kind::Closure(closure) => Effect::Closure {
             units: closure.units.into_iter().map(|unit| array(unit, "closed unit")).collect::<Result<_>>()?,
         },
@@ -778,6 +819,30 @@ mod tests {
             Effect::Marker { unit: [0x11; 32], cell: rtdb_value::cell::Cell::Home },
             Effect::Closure { units: vec![[0x11; 32], [0x12; 32]] },
         ]
+    }
+
+    #[test]
+    fn lineage_attach_round_trips_and_refuses_a_malformed_witness() {
+        use rtdb_typed::erase::binding::{AdoptionWitness, BoundUnit, LineageAttach};
+
+        let unit = BoundUnit::new_dated(55, 10_000, [8; 10]).unwrap();
+        let marks = [(DatabaseId([1; 16]), LogVersion(9))].into();
+        let descendant = DatabaseId([2; 16]);
+        for witness in [AdoptionWitness::Birth(marks), AdoptionWitness::Probe(Default::default())] {
+            let verdict = Effect::LineageAttach(LineageAttach { unit, descendant, witness });
+            let encoded = effect(&verdict);
+            assert_eq!(effect_of(encoded.clone()).unwrap(), verdict);
+            let mut invalid = encoded;
+            let Some(proto::effect::Kind::LineageAttach(attach)) = invalid.kind.as_mut() else { unreachable!() };
+            attach.route = 0;
+            assert!(effect_of(invalid).is_err());
+        }
+        let mut duplicate = effect(&Effect::LineageAttach(LineageAttach {
+            unit, descendant, witness: AdoptionWitness::Probe([(descendant, LogVersion(10))].into()),
+        }));
+        let Some(proto::effect::Kind::LineageAttach(attach)) = duplicate.kind.as_mut() else { unreachable!() };
+        attach.marks.push(attach.marks[0].clone());
+        assert!(effect_of(duplicate).is_err());
     }
 
     #[test]

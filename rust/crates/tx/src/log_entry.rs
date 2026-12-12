@@ -759,7 +759,7 @@ fn effect_masks(effect: &Effect) -> bool {
         Effect::FoldExpired { .. } => false,
         // An anchor change or a marker changes no row a cut reads (SHARD-v2 §5.1).
         Effect::Anchor { .. } | Effect::Marker { .. } => false,
-        Effect::BindingPremise { .. } => false,
+        Effect::BindingPremise { .. } | Effect::LineageAttach(_) => false,
         // A scoped erase's closure hides nothing of itself: its share's version erases are what mask (SHARD-v2 §5.1 K6).
         Effect::Closure { .. } => false,
     }
@@ -779,7 +779,7 @@ pub(crate) fn effect_commits_beyond_erasure(effect: &Effect) -> bool {
         Effect::Marker { .. } | Effect::Anchor { change: rtdb_fold_persisted::history::AnchorChange::Register { .. }
             | rtdb_fold_persisted::history::AnchorChange::Parent { .. } | rtdb_fold_persisted::history::AnchorChange::Child { .. }, .. } => true,
         Effect::Anchor { .. } | Effect::Closure { .. } => false,
-        Effect::BindingPremise { .. } => true,
+        Effect::BindingPremise { .. } | Effect::LineageAttach(_) => true,
     }
 }
 

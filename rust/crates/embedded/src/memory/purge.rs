@@ -16,6 +16,9 @@ use rtdb_value::{
 
 use rtdb_typed::{
     changes::{ChangeAction, RowChange},
+    erase::binding::{self, AdoptionBirth, BindingRef, BindingState, DescendantBindingProbe},
+    model::PLACE,
+    submit::Refusal,
     index_projection::{keeps_on_erase, kept_group, maintained_keys},
     purge::{ErasureState, PurgeFacts},
     submit::{FamilyHoldVersion, TableChanges, UnitVersion, erasure_of},
@@ -31,7 +34,7 @@ pub(super) struct Family {
 }
 
 struct Member {
-    parent: Option<DatabaseId>,
+    parent: Option<(DatabaseId, Version)>,
     lease: Weak<MemberHistory>,
     terminal: bool,
     closed_units: BTreeSet<UnitDigest>,
@@ -61,6 +64,12 @@ impl MemberHistory {
     pub(super) fn forget_before(&self, floor: u64) {
         let mut cuts = self.0.lock().expect("memory member history");
         *cuts = cuts.split_off(&floor);
+    }
+
+    fn latest(&self) -> Option<(Version, Arc<State>)> {
+        let cuts = self.0.lock().expect("memory member history");
+        let (&position, state) = cuts.last_key_value()?;
+        Some((Version(position), state.upgrade()?))
     }
 
     fn newest_first(&self) -> Vec<Arc<State>> {
@@ -96,7 +105,7 @@ pub(super) struct PurgeWork {
 }
 
 impl Family {
-    pub(super) fn join(&mut self, id: DatabaseId, parent: Option<DatabaseId>) -> Result<Arc<MemberHistory>> {
+    pub(super) fn join(&mut self, id: DatabaseId, parent: Option<(DatabaseId, Version)>) -> Result<Arc<MemberHistory>> {
         if self.members.contains_key(&id) {
             return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(),
                 "A fork requires a distinct database identity"));
@@ -110,7 +119,64 @@ impl Family {
     }
 
     fn lineage(&self, id: DatabaseId) -> impl Iterator<Item = (DatabaseId, &Member)> {
-        std::iter::successors(Some(id), |id| self.members[id].parent).map(|id| (id, &self.members[&id]))
+        std::iter::successors(Some(id), |id| self.members[id].parent.map(|(parent, _)| parent)).map(|id| (id, &self.members[&id]))
+    }
+
+    pub(super) fn adoption_birth(&self, parent: DatabaseId, descendant: DatabaseId) -> Option<AdoptionBirth> {
+        let (_, through) = self.members.get(&descendant)?.parent?;
+        if parent == descendant { return None; }
+        for (id, member) in self.lineage(descendant) {
+            if id == parent {
+                // Memory forks take a retained cut and have no witnessed wall-clock upper bound for birth.
+                return Some(AdoptionBirth { through, t_birth_hi: None, basis: BTreeMap::new() });
+            }
+            if member.lease.strong_count() == 0 { return None; }
+        }
+        None
+    }
+
+    pub(super) fn probe_bindings(
+        &self, parent: &MemoryDatabase, visibility: &rtdb_value::labels::DecisionVisibility,
+        bindings: &[BindingRef],
+    ) -> Result<Vec<DescendantBindingProbe>, Refusal> {
+        let descendant = bindings.first().and_then(|binding| binding.intent.descendant())
+            .ok_or(Refusal::EvidenceUnavailable)?;
+        if bindings.iter().any(|binding| binding.intent.descendant() != Some(descendant)
+            || !visibility.admits_write_label(&binding.place))
+        {
+            return Err(Refusal::ProtectedRowUnreadable);
+        }
+        let birth = self.adoption_birth(DatabaseId(parent.id), descendant).ok_or(Refusal::EvidenceUnavailable)?;
+        let member = self.members[&descendant].lease.upgrade().ok_or(Refusal::EvidenceUnavailable)?;
+        let (position, state) = member.latest().ok_or(Refusal::EvidenceUnavailable)?;
+        let Some(table) = state.tables.get(&binding::table()) else {
+            return Ok(vec![DescendantBindingProbe::NotLive; bindings.len()]);
+        };
+        if table.def.def != binding::definition()
+            || table.visibility.as_ref().is_none_or(|visibility| visibility.column != PLACE)
+        {
+            return Err(Refusal::EvidenceUnavailable);
+        }
+        let erased = self.closed_units(descendant);
+        let lineage: BTreeSet<_> = self.lineage(descendant).map(|(issuer, _)| issuer).collect();
+        let basis = self.erases.keys().filter(|(issuer, through)| {
+            lineage.contains(issuer) && (*issuer != descendant || *through <= position)
+        }).copied().collect();
+        let time = state.time.unwrap_or(Timestamp::MIN);
+        bindings.iter().map(|binding| {
+            let rows = table.rows.get(&binding.key()).into_iter()
+                .flat_map(|events| table.visible(events, |event| event.erased(&erased)))
+                .map(|(row, _)| row).collect::<Vec<_>>();
+            let point = binding.point(parent.binding_cell(&binding.place, &binding.subject));
+            let state = binding::stored_unit(&rows, time.0, Some(point)).map_err(|_| Refusal::EvidenceUnavailable)?
+                .map_or(BindingState::Vacant, BindingState::Live);
+            let result = binding::descendant_probe(&rows, state, binding, time, birth.through, &basis)
+                .map_err(|_| Refusal::EvidenceUnavailable)?;
+            if matches!(result, DescendantBindingProbe::Live { issued, .. } if issued > position) {
+                return Err(Refusal::EvidenceUnavailable);
+            }
+            Ok(result)
+        }).collect()
     }
 
     pub(super) fn closed_units(&self, id: DatabaseId) -> BTreeSet<UnitDigest> {
