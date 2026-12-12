@@ -6,7 +6,9 @@ Implement `Runner` and call `run` for each vector to exercise the same contract 
 The runner supplies a fresh parent or the corpus's own tables in an empty scratch database.
 The crate also exports the complete refusal catalogue, including refusals that need injected clock, history or receipt states.
 
-The manually dispatched GitHub Actions workflow runs the memory suite, the server's refusal encoding checks and the live adapter suite.
-Provide a disposable RTDB cell at the workflow revision with maintenance and row-due signing enabled, an empty database, and credentials that can read unrestricted data, submit schema and row changes, erase, fork, attach, read the attached child and raise the parent's history floor.
-Discard the scratch cell after the run because the suite writes data, erases test units, creates a child and raises the history floor.
-Supply private CA and client TLS material through workflow secrets when the endpoint uses them.
+The [RTDB workflow](../../../.github/workflows/rtdb.yml) runs the memory suite and refusal coverage checks with the workspace tests.
+The manually dispatched [hosted workflow](../../../.github/workflows/typed-conformance.yml) asks Atlas to admit the signed native adapter case and supply its private fixture descriptor.
+The fixture's database credential must allow unrestricted reads, schema and row submits, erasure, fork, attach, reads of the attached child and raising the parent's history floor.
+Atlas owns the upstream TLS connection, the disposable cell and cleanup.
+The hosted case includes the owner-counter contract.
+The Bijection Store contract runs the fork retention vector once on the shared parent, where an earlier fork would change the observed floor.

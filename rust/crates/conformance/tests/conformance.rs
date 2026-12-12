@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use rtdb_conformance::{Memory, RefusalKind, refusal_catalogue, run, vectors};
+use rtdb_conformance::{HostedCase, Memory, RefusalKind, refusal_catalogue, run, vectors};
 use rtdb_typed::submit::Refusal;
 use rtdb_value::timestamp::Timestamp;
 
@@ -14,7 +14,7 @@ async fn memory_database() {
 }
 
 #[test]
-fn every_advertised_typed_feature_has_a_vector() {
+fn every_advertised_typed_feature_has_a_conformance_case() {
     let manifest: serde_json::Value =
         serde_json::from_str(include_str!("../../../release/capabilities.json")).unwrap();
     let advertised: BTreeSet<_> = manifest["features"]
@@ -28,6 +28,7 @@ fn every_advertised_typed_feature_has_a_vector() {
     let exercised: BTreeSet<_> = vectors
         .iter()
         .flat_map(|vector| vector.features.iter().copied())
+        .chain(HostedCase::ALL.map(HostedCase::feature))
         .collect();
     assert!(!advertised.is_empty());
     assert_eq!(exercised, advertised);

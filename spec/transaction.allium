@@ -1031,6 +1031,7 @@ rule RefuseIncompatibleDefinition {
 -- A counter's first wake is owed by its append and a retry wakes at its ordered deadline.
 --
 -- A settlement is its own decision and requires the exact pending revision and current incarnation.
+-- A settlement that names a different revision of an existing pending counter is an invalid request and applies nothing.
 -- It retires one counter, re-arms its immutable amount, or parks the amount with a cause.
 -- A failed settlement leaves its counter discoverable and does not change any other counter.
 -- Retained revisions rewind with restore and retired histories expire with the retained history floor.

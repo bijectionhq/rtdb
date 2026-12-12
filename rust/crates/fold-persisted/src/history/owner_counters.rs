@@ -10,7 +10,7 @@ use rtdb_history::admission::{AdmittedSchemas, SchemaAdmitted, SchemaInventory};
 use rtdb_typed::owner_counter::{Add, Address, Outcome, PAGE_SIZE, Settlement, Tenure};
 use rtdb_value::{
     coord::Version,
-    error::{Anomaly, ConflictKind, Kind, Result},
+    error::{Anomaly, ConflictKind, IncorrectKind, Kind, Result},
     schema::Schema,
     timestamp::Timestamp,
 };
@@ -222,15 +222,19 @@ impl OwnerCounterSnapshot {
                 else {
                     return Err(moved());
                 };
-                if *revision != settlement.revision
-                    || !ready(
-                        settlement.address.tenure,
-                        edit.tenure,
-                        *due_micros,
-                        *attempt,
-                        *witnessed_lo,
-                    )
-                {
+                if *revision != settlement.revision {
+                    return Err(Anomaly::from_code(
+                        Kind::Incorrect(IncorrectKind::Invalid).code(),
+                        "A settlement must name the exact pending owner counter revision",
+                    ));
+                }
+                if !ready(
+                    settlement.address.tenure,
+                    edit.tenure,
+                    *due_micros,
+                    *attempt,
+                    *witnessed_lo,
+                ) {
                     return Err(moved());
                 }
                 let image = match &settlement.outcome {

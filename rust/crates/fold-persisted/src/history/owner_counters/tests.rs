@@ -93,8 +93,7 @@ fn both_head_restore_paths_rewind_counters_to_the_selected_version() -> Result<(
     };
     let first = advance(&DbHead::genesis(TENURE.database.0), 1, 4)?
         .with_owner_counter_edit(&adds(vec![add(1, 8)]))?;
-    let head = advance(&first, 2, 5)?
-        .with_owner_counter_edit(&adds(vec![add(1, 7), add(2, 3)]))?;
+    let head = advance(&first, 2, 5)?.with_owner_counter_edit(&adds(vec![add(1, 7), add(2, 3)]))?;
     let restore = Restore {
         position: 1,
         cap: Timestamp(4),
@@ -106,8 +105,12 @@ fn both_head_restore_paths_rewind_counters_to_the_selected_version() -> Result<(
         previous_marker: None,
     };
 
-    for restored in [head.restored(restore.clone())?, head.restored_global_replica(restore)?] {
-        let page = restored.owner_counter_page(TENURE, Version(3), Timestamp(20), Timestamp(20), None);
+    for restored in [
+        head.restored(restore.clone())?,
+        head.restored_global_replica(restore)?,
+    ] {
+        let page =
+            restored.owner_counter_page(TENURE, Version(3), Timestamp(20), Timestamp(20), None);
         assert_eq!(page.counters.len(), 1);
         assert_eq!(page.counters[0].address.key, add(1, 8).key);
         assert_eq!(page.counters[0].revision, Version(1));
@@ -164,13 +167,29 @@ fn pages_past_a_parked_counter_and_refuses_stale_settlement_independently() {
             )
             .is_err()
     );
+    let wrong_revision = counters
+        .fold(
+            &settle(b.address.clone(), Version(2), Outcome::Retire),
+            Timestamp(22),
+            Version(3),
+        )
+        .unwrap_err();
+    assert!(wrong_revision.is(&Kind::Incorrect(IncorrectKind::Invalid)));
+    let retirement = settle(b.address.clone(), b.revision, Outcome::Retire);
+    let section = rtdb_value::schema::Framed::encode(&retirement)
+        .unwrap()
+        .into_untyped();
     counters
         .fold(
-            &settle(b.address.clone(), b.revision, Outcome::Retire),
+            &section.decode::<OwnerCounterEdit>().unwrap(),
             Timestamp(22),
             Version(3),
         )
         .unwrap();
+    assert_eq!(
+        counters.0.histories[&b.address].images.last(),
+        Some(&(Version(3), Image::Retired))
+    );
     let final_page = counters.page(
         TENURE,
         Version(3),

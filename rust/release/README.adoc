@@ -153,8 +153,15 @@ Key generations live in the storage domain's primary and replica key buckets und
 
 Each Linux platform requires its own execution evidence.
 The link:../crates/acceptance/[`rtdb-acceptance` crate] owns black-box cases.
-The manually dispatched RTDB typed conformance workflow runs against a disposable cell at the workflow's checkout revision.
-Its adapter runner checks the endpoint's `Capabilities` revision and required features before each vector starts.
+Dispatch the RTDB typed conformance workflow at the RTDB revision locked by the commissioned Bijection checkout.
+The commissioned Linux Atlas runner provides a Bijection repository containing the configured commit, the publisher-signed RTDB native adapter executable, the fault plan, a private evidence directory and the database-scoped authorization secret.
+Set the repository variables `ATLAS_BIJECTION_REVISION` to the commissioned Bijection commit and `RTDB_RELEASE_PUBLISHER_KEY` to the trusted publisher's lowercase hexadecimal public key.
+The workflow builds `stack` and the Bijection contract from a private checkout of that commit and supplies the trusted publisher key to Atlas.
+The publisher signs the digest of the `rtdb-conformance` adapter target built with the `adapter` feature at the released RTDB revision.
+Atlas verifies the signed release against the private checkout's Store tuple, owns the disposable cell and passes its `ATLAS_RTDB_FIXTURE` descriptor to both binaries under its case list.
+If the Bijection contract build fails, Atlas records its admission failure and still runs the signed native case.
+The native adapter case checks the endpoint's revision and required features before each vector and runs the owner-counter contract.
+The Bijection Store contract owns the fork retention vector on the shared parent.
 
 == Historical cutover prerequisites
 

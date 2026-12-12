@@ -820,6 +820,37 @@ mod tests {
     use super::*;
 
     #[test]
+    fn owner_counter_retirement_lowers_as_retirement() {
+        let wire = proto::OwnerCounterSettlement {
+            address: Some(proto::OwnerCounterAddress {
+                database_id: Bytes::copy_from_slice(&[1; 16]),
+                owner: 0,
+                epoch: 1,
+                window_end_micros: 10,
+                scope: Bytes::from_static(b"meter"),
+            }),
+            revision: 1,
+            serving_owner: 0,
+            outcome: Some(proto::owner_counter_settlement::Outcome::Retire(
+                proto::Empty {},
+            )),
+        };
+        let mutation = proto::Mutation {
+            op: Some(proto::mutation::Op::SettleOwnerCounter(wire)),
+        };
+        let lowered = lower_mutations(&[mutation], &Default::default()).unwrap();
+        assert!(matches!(
+            lowered.as_slice(),
+            [tx::Mutation::SettleOwnerCounter(
+                rtdb_typed::owner_counter::Settlement {
+                    outcome: rtdb_typed::owner_counter::Outcome::Retire,
+                    ..
+                }
+            )]
+        ));
+    }
+
+    #[test]
     fn set_tenancy_lowers_in_both_ordered_envelopes() {
         let wire = proto::SetTenancy {
             table: Some(proto::Table { schema: "app".into(), name: "custody".into() }),

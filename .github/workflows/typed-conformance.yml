@@ -2,21 +2,134 @@ name: RTDB typed conformance
 
 on:
   workflow_dispatch:
+    inputs:
+      bijection_checkout:
+        description: Absolute path to the commissioned Bijection checkout on the Atlas runner
+        required: true
+        type: string
+      fault_plan:
+        description: Absolute path to the Atlas fault plan for the signed RTDB release
+        required: true
+        type: string
+      native_adapter_executable:
+        description: Absolute path to the publisher-signed native RTDB adapter binary
+        required: true
+        type: string
+      evidence_directory:
+        description: Absolute path to a new private directory for Atlas evidence
+        required: true
+        type: string
 
 permissions:
   contents: read
 
 jobs:
   conformance:
-    name: Typed engine conformance
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
+    name: Hosted Atlas conformance
+    runs-on: [self-hosted, linux, atlas-rtdb]
+    timeout-minutes: 100
     env:
       CARGO_INCREMENTAL: '0'
       CARGO_PROFILE_TEST_DEBUG: '0'
       RUST_MIN_STACK: '16777216'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v5
-      - run: rustup toolchain install 1.94.1 --profile minimal
-      - name: Run vectors on MemoryDatabase
-        run: cargo +1.94.1 test --locked -p rtdb-conformance --test conformance
+        with:
+          persist-credentials: false
+      - name: Run the Atlas fixture and its conformance cases
+        shell: bash
+        env:
+          ATLAS_BIJECTION_CHECKOUT: ${{ inputs.bijection_checkout }}
+          ATLAS_FAULT_PLAN: ${{ inputs.fault_plan }}
+          ATLAS_BIJECTION_REVISION: ${{ vars.ATLAS_BIJECTION_REVISION }}
+          RTDB_RELEASE_PUBLISHER_KEY: ${{ vars.RTDB_RELEASE_PUBLISHER_KEY }}
+          ATLAS_NATIVE_ADAPTER: ${{ inputs.native_adapter_executable }}
+          ATLAS_EVIDENCE_DIRECTORY: ${{ inputs.evidence_directory }}
+          RTDB_STORE_TEST_AUTHORIZATION: ${{ secrets.RTDB_STORE_TEST_AUTHORIZATION }}
+        run: |
+          set -euo pipefail
+          authorization=${RTDB_STORE_TEST_AUTHORIZATION:?Atlas needs the fixture authorization}
+          unset RTDB_STORE_TEST_AUTHORIZATION
+          for path in "$ATLAS_BIJECTION_CHECKOUT" "$ATLAS_FAULT_PLAN" "$ATLAS_NATIVE_ADAPTER" "$ATLAS_EVIDENCE_DIRECTORY"; do
+            [[ "$path" == /* ]] || { echo "Atlas inputs must be absolute paths" >&2; exit 1; }
+          done
+          [[ "$ATLAS_BIJECTION_REVISION" =~ ^[0-9a-f]{40}$ && "$RTDB_RELEASE_PUBLISHER_KEY" =~ ^[0-9a-f]{64}$ ]] ||
+            { echo "Set the commissioned Bijection commit and trusted RTDB publisher key in repository variables" >&2; exit 1; }
+          rtdb_revision=$(git rev-parse --verify HEAD)
+          work=$(mktemp -d "$RUNNER_TEMP/rtdb-atlas.XXXXXXXX")
+          trap 'rm -rf -- "$work"' EXIT
+
+          git init --quiet "$work/bijection"
+          cd "$work/bijection"
+          git -c core.hooksPath=/dev/null fetch --no-tags --depth=1 "$ATLAS_BIJECTION_CHECKOUT" "$ATLAS_BIJECTION_REVISION"
+          git -c core.hooksPath=/dev/null checkout --quiet --detach "$ATLAS_BIJECTION_REVISION"
+          locked_rtdb=$(
+            sed -nE 's|^source = "git\+https://github\.com/bijectionhq/rtdb\.git\?rev=([0-9a-f]{40})#\1"$|\1|p' Cargo.lock |
+              sort -u
+          )
+          [[ "$locked_rtdb" == "$rtdb_revision" ]] ||
+            { echo "Dispatch from the RTDB revision locked by the commissioned Bijection commit" >&2; exit 1; }
+
+          (cd tools/stack && timeout --kill-after=10s 10m go build -mod=readonly -o "$work/stack" ./cmd/stack)
+          printf '%s\n' "$RTDB_RELEASE_PUBLISHER_KEY" > "$work/publisher.key"
+          timeout --kill-after=1s 10s python3 - "$ATLAS_FAULT_PLAN" "$work/publisher.key" > "$work/plan.json" <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          import stat
+          import sys
+
+          source = Path(os.path.normpath("/" + sys.argv[1].lstrip("/")))
+          limit = 64 << 10
+          with os.fdopen(os.open(source, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW), "rb") as stream:
+              if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+                  sys.exit("Atlas needs a regular fault plan file")
+              body = stream.read(limit + 1)
+          if len(body) > limit:
+              sys.exit("The Atlas plan exceeds Atlas's size bound")
+
+          def unique_object(pairs):
+              result = {}
+              names = set()
+              for key, value in pairs:
+                  name = key.casefold()
+                  if name in names:
+                      sys.exit("The Atlas plan repeats a field")
+                  names.add(name)
+                  result[key] = value
+              return result
+
+          def invalid_constant(token):
+              sys.exit(f"Invalid JSON constant in the Atlas plan: {token}")
+
+          plan = json.loads(body.decode("utf-8"), object_pairs_hook=unique_object, parse_constant=invalid_constant)
+          if not isinstance(plan, dict):
+              sys.exit("Expected one Atlas plan object")
+          paths = {"manifest", "signature", "native_adapter_signature", "compose", "ca_file"}
+          for key, value in list(plan.items()):
+              name = key.casefold()
+              if name == "publisher_key":
+                  if not isinstance(value, str):
+                      sys.exit("The Atlas plan publisher key path must be a string")
+                  del plan[key]
+              elif name in paths and isinstance(value, str) and value and not os.path.isabs(value):
+                  plan[key] = os.path.normpath(source.parent / value)
+          plan["publisher_key"] = sys.argv[2]
+          rewritten = json.dumps(plan, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8")
+          if len(rewritten) > limit:
+              sys.exit("The private Atlas plan exceeds Atlas's size bound")
+          sys.stdout.buffer.write(rewritten)
+          PY
+
+          contract="$work/contract-unavailable"
+          if built=$(
+            CARGO_TARGET_DIR="$work/cargo" timeout --kill-after=10s 15m cargo test --locked -p rtdb --lib --no-run --message-format=json |
+              jq -ers 'map(select(.reason == "compiler-artifact" and .profile.test and .executable != null) | .executable)
+                       | if length == 1 then .[0] else error("Expected one Bijection contract executable") end'
+          ); then
+            contract="$built"
+          else
+            echo "Bijection contract build failed. Atlas will still admit the signed native case." >&2
+          fi
+          RTDB_STORE_TEST_AUTHORIZATION="$authorization" \
+            "$work/stack" atlas rtdb-faults "$work/plan.json" "$contract" "$ATLAS_NATIVE_ADAPTER" "$ATLAS_EVIDENCE_DIRECTORY"

@@ -28,6 +28,22 @@ pub use vectors::vectors;
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 pub type Mark = &'static str;
 
+/// Cases that require the Atlas fixture alongside the portable vector corpus.
+#[derive(Clone, Copy, Debug)]
+pub enum HostedCase {
+    OwnerCounter,
+}
+
+impl HostedCase {
+    pub const ALL: [Self; 1] = [Self::OwnerCounter];
+
+    pub const fn feature(self) -> &'static str {
+        match self {
+            Self::OwnerCounter => rtdb_typed::owner_counter::FEATURE,
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Vector {
     pub name: &'static str,

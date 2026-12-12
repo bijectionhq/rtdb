@@ -1,3 +1,4 @@
+use futures::stream;
 use rtdb_adapter_api::{data::v1 as wire, typed};
 use rtdb_typed::{
     model::Defined,
@@ -7,11 +8,66 @@ use rtdb_value::{
     coord::{DatabaseId, LogCut, LogId, Version},
     timestamp::Timestamp,
 };
+use tonic::Status;
 
-use super::{Adapter, Reason, status_reason, stream};
+use super::{Adapter, Reason, status_reason};
 use crate::{Batch, Decision, Receipt, Result};
 
+pub(super) enum SubmitTerminal {
+    RefusalStatus(Status),
+    Reply(wire::SubmitReply, Option<u64>),
+}
+
 impl Adapter {
+    pub(super) async fn submit_terminal(
+        &mut self,
+        body: wire::SubmitRequest,
+    ) -> Result<SubmitTerminal> {
+        use wire::submit_reply::Outcome;
+
+        let has_alternative = body.alternative.is_some();
+        let request = self.request(stream::iter([body]));
+        let mut replies = match self.data.submit(request).await {
+            Ok(reply) => reply.into_inner(),
+            Err(status) => return Ok(SubmitTerminal::RefusalStatus(status)),
+        };
+        let mut decided = None;
+        let reply = loop {
+            let reply = match replies.message().await {
+                Ok(reply) => {
+                    reply.ok_or("adapter submit stream ended before its terminal reply")?
+                }
+                Err(status) => return Ok(SubmitTerminal::RefusalStatus(status)),
+            };
+            if reply.database_id.as_ref() != self.target.id {
+                return Err("submit replied for another database".into());
+            }
+            match &reply.outcome {
+                Some(Outcome::Decided(progress)) => {
+                    typed::speculative_generation(
+                        progress
+                            .generation
+                            .as_ref()
+                            .ok_or("Decided lacks its generation")?,
+                    )?;
+                    if progress.position == 0 || decided.replace(progress.position).is_some() {
+                        return Err("invalid Decided progress".into());
+                    }
+                }
+                Some(Outcome::Applied(applied)) if applied.took_alternative && !has_alternative => {
+                    return Err(
+                        "submit reported an alternative arm that the request did not supply".into(),
+                    );
+                }
+                _ => break reply,
+            }
+        };
+        if replies.message().await?.is_some() {
+            return Err("extra submit reply after the terminal outcome".into());
+        }
+        Ok(SubmitTerminal::Reply(reply, decided))
+    }
+
     pub(super) async fn submit_batch(&mut self, batch: &Batch) -> Result<Decision> {
         use wire::submit_reply::Outcome;
 
@@ -27,28 +83,12 @@ impl Adapter {
             within: batch.within,
         };
         let body = typed::submit_to_wire(&submit, database, &self.target.name, self.target.writer_epoch, wire::SealKind::Exact, None, None)?;
-        let request = self.request(stream::iter([body]));
-        let mut replies = match self.data.submit(request).await {
-            Ok(reply) => reply.into_inner(),
-            Err(status) => return Ok(Decision::Refused(cause(status_reason(&status)?)?)),
-        };
-        let mut decided = None;
-        let reply = loop {
-            let reply = match replies.message().await {
-                Ok(reply) => reply.ok_or("adapter submit stream ended before its terminal reply")?,
-                Err(status) => return Ok(Decision::Refused(cause(status_reason(&status)?)?)),
-            };
-            if reply.database_id.as_ref() != self.target.id { return Err("submit replied for another database".into()); }
-            if let Some(Outcome::Decided(progress)) = &reply.outcome {
-                typed::speculative_generation(progress.generation.as_ref().ok_or("Decided lacks its generation")?)?;
-                if progress.position == 0 || decided.replace(progress.position).is_some() {
-                    return Err("invalid Decided progress".into());
-                }
-            } else {
-                break reply;
+        let (reply, decided) = match self.submit_terminal(body).await? {
+            SubmitTerminal::Reply(reply, decided) => (reply, decided),
+            SubmitTerminal::RefusalStatus(status) => {
+                return Ok(Decision::Refused(cause(status_reason(&status)?)?));
             }
         };
-        if replies.message().await?.is_some() { return Err("extra submit reply after the terminal outcome".into()); }
         Ok(
             match reply.outcome.ok_or("missing adapter submit outcome")? {
                 Outcome::Applied(applied) if applied.batch_digest.is_empty()
@@ -68,7 +108,6 @@ impl Adapter {
                         .sealed
                         .ok_or("applied receipt lacks its exact seal")?;
                     if applied.frame.is_none()
-                        || applied.took_alternative
                         || decided.is_some_and(|position| position != cut.position)
                         || cut.database_id.as_ref() != self.target.id
                     {

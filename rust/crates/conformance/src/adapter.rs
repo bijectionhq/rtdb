@@ -8,7 +8,6 @@ use std::{
 };
 
 use bytes::Bytes;
-use futures::stream;
 use prost::Message as _;
 use rtdb_adapter_api::{
     CellClient, DataClient,
@@ -58,6 +57,8 @@ pub struct Adapter {
 }
 
 impl Adapter {
+    pub const ROW_DUE_WAIT: Duration = Duration::from_secs(30);
+
     pub fn new(
         channel: Channel,
         target: Target,
@@ -88,7 +89,7 @@ impl Adapter {
         Ok(())
     }
 
-    pub async fn require_pool(&mut self, expected: &str) -> Result<()> {
+    pub async fn serving_epoch(&mut self, expected: &str) -> Result<u64> {
         let request = self.request(cell::ServingScopeRequest {
             database_id: Bytes::copy_from_slice(&self.target.id),
             writer_epoch: self.target.writer_epoch,
@@ -97,13 +98,18 @@ impl Adapter {
         let Some(cell::serving_scope_reply::Outcome::Scope(scope)) = reply.outcome else {
             return Err("adapter refused the Atlas fixture's serving scope".into());
         };
+        let reference = scope
+            .r#ref
+            .ok_or("adapter omitted the fixture's serving reference")?;
         if reply.database_id.as_ref() != self.target.id
-            || scope.r#ref.as_ref().is_none_or(|scope| scope.database_id.as_ref() != self.target.id)
+            || reference.database_id.as_ref() != self.target.id
             || scope.pool != expected
         {
-            return Err("adapter serves a different database or pool than Atlas commissioned".into());
+            return Err(
+                "adapter serves a different database or pool than Atlas commissioned".into(),
+            );
         }
-        Ok(())
+        Ok(reference.writer_epoch)
     }
 
     fn request<T>(&self, body: T) -> Request<T> {
@@ -335,7 +341,7 @@ impl Runner for Adapter {
             writer_epoch: self.target.writer_epoch,
             ..Default::default()
         };
-        let until = tokio::time::Instant::now() + Duration::from_secs(30);
+        let until = tokio::time::Instant::now() + Self::ROW_DUE_WAIT;
         loop {
             let request = self.request(query.clone());
             let reply = self.data.pending_row_dues(request).await?.into_inner();
@@ -502,77 +508,224 @@ pub fn now() -> Timestamp {
     Timestamp(i64::try_from(since_epoch.as_micros()).expect("system time fits in microseconds"))
 }
 
+impl crate::HostedCase {
+    pub async fn run(self, adapter: &mut Adapter, pool: &str) -> Result<()> {
+        match self {
+            Self::OwnerCounter => adapter.owner_counter_contract(pool).await,
+        }
+    }
+}
+
 impl Adapter {
     /// R126 fold and sweep over the revision-bound Atlas fixture.
-    pub async fn owner_counter_contract(&mut self, pool: &str) -> Result<()> {
-        use rtdb_typed::{owner_counter::{Add, Key}, submit::Mutation};
-
-        let scope = self.cell.serving_scope(self.request(cell::ServingScopeRequest {
-            database_id: Bytes::copy_from_slice(&self.target.id), writer_epoch: None,
-        })).await?.into_inner();
-        let Some(cell::serving_scope_reply::Outcome::Scope(scope)) = scope.outcome else {
-            return Err("The owner counter fixture has no serving scope".into());
+    async fn owner_counter_contract(&mut self, pool: &str) -> Result<()> {
+        use rtdb_adapter_api::evidence::certificate::exact_applied_frame;
+        use rtdb_typed::{
+            owner_counter::{Add, Key},
+            submit::Mutation,
         };
-        let epoch = scope.r#ref.ok_or("The owner counter fixture has no serving epoch")?.writer_epoch;
-        if scope.pool != pool || epoch == 0 { return Err("The fixture moved before the owner counter case".into()); }
+        use submit::SubmitTerminal;
+        use wire::submit_reply::Outcome;
+
+        let epoch = self.serving_epoch(pool).await?;
+        if epoch == 0 {
+            return Err("The fixture moved before the owner counter case".into());
+        }
         let end = now().0 + 5_000_000;
         let close = end + 1_000_000;
         let scope = self.scope.as_bytes().to_vec();
         let counter = Mutation::AddOwnerCounter(Add {
-            key: Key { window_end_micros: end, scope: scope.clone() }, close_at_micros: close, amount: 7,
+            key: Key {
+                window_end_micros: end,
+                scope: scope.clone(),
+            },
+            close_at_micros: close,
+            amount: 7,
         });
-        let batch = Batch { at: now(), retry: 1, guards: Vec::new(), ops: vec![counter], within: None };
-        match (self.submit_batch(&batch).await?, self.submit_batch(&batch).await?) {
-            (Decision::Applied(first), Decision::Applied(retry)) if first.position == retry.position => {}
+        let batch = Batch {
+            at: now(),
+            retry: 1,
+            guards: Vec::new(),
+            ops: vec![counter],
+            within: None,
+        };
+        let position = match (
+            self.submit_batch(&batch).await?,
+            self.submit_batch(&batch).await?,
+        ) {
+            (Decision::Applied(first), Decision::Applied(retry))
+                if first.position == retry.position =>
+            {
+                first.position
+            }
             _ => return Err("The owner counter append did not replay the same decision".into()),
-        }
+        };
         let delay = u64::try_from(close.saturating_sub(now().0).max(0))?;
         tokio::time::sleep(Duration::from_micros(delay) + Duration::from_secs(2)).await;
-        let mut continuation = Bytes::new();
+        let sweep = wire::OwnerCounterPageRequest {
+            database: self.target.name.clone(),
+            database_id: Bytes::copy_from_slice(&self.target.id),
+            writer_epoch: epoch,
+            owner: 0,
+            continuation: Bytes::new(),
+            due_through_micros: Some(close),
+        };
+        let (counter, incarnation, owner_epoch) = self
+            .sweep_owner_counter(sweep.clone(), &scope, position, None, None)
+            .await?
+            .ok_or("The sweep did not find the committed owner counter")?;
+        let address = wire::OwnerCounterAddress {
+            database_id: sweep.database_id.clone(),
+            owner: sweep.owner,
+            epoch: owner_epoch,
+            window_end_micros: end,
+            scope: scope.clone().into(),
+        };
+        if counter.address.as_ref() != Some(&address)
+            || counter.revision != position
+            || counter.attempt != 0
+            || counter.amount.as_ref() != 7u128.to_be_bytes()
+        {
+            return Err(
+                "The sweep did not return the exact closed counter from the committed append"
+                    .into(),
+            );
+        }
+
+        let wrong = counter
+            .revision
+            .checked_add(1)
+            .ok_or("Owner counter revision exhausted")?;
+        let mut retired = None;
+        for (revision, retry) in [(wrong, 200), (counter.revision, 201)] {
+            let retry_key = [scope.as_slice(), &[retry]].concat().into();
+            let request = wire::SubmitRequest {
+                database: self.target.name.clone(),
+                database_id: Bytes::copy_from_slice(&self.target.id),
+                writer_epoch: Some(epoch),
+                retry_key,
+                seal_evidence: wire::SealKind::Exact as i32,
+                expected_incarnation: Some(incarnation.clone()),
+                mutations: vec![wire::Mutation {
+                    op: Some(wire::mutation::Op::SettleOwnerCounter(
+                        wire::OwnerCounterSettlement {
+                            address: Some(address.clone()),
+                            revision,
+                            serving_owner: 0,
+                            outcome: Some(wire::owner_counter_settlement::Outcome::Retire(
+                                wire::Empty {},
+                            )),
+                        },
+                    )),
+                }],
+                ..Default::default()
+            };
+            let (reply, decided) = match self.submit_terminal(request).await? {
+                SubmitTerminal::Reply(reply, decided) => (reply, decided),
+                SubmitTerminal::RefusalStatus(status) => return Err(status.into()),
+            };
+            match reply.outcome {
+                Some(Outcome::Applied(applied)) if revision == counter.revision => {
+                    let (settled, frame) = exact_applied_frame(&applied, self.target.id)?;
+                    if frame.shard() != address.owner
+                        || settled <= counter.revision
+                        || decided.is_some_and(|progress| progress != settled)
+                    {
+                        return Err(
+                            "Owner counter settlement did not advance to its recorded cut".into(),
+                        );
+                    }
+                    retired = Some(settled);
+                }
+                Some(Outcome::Refusal(refusal))
+                    if revision == wrong
+                        && decided.is_none()
+                        && refusal.effect() == wire::refusal::Effect::NotApplied
+                        && refusal.recorded_cut.is_none()
+                        && matches!(refusal.reason, Some(Reason::InvalidRequest(_))) => {}
+                outcome => {
+                    return Err(
+                        format!("Unexpected owner counter settlement outcome: {outcome:?}").into(),
+                    );
+                }
+            }
+        }
+        let retired = retired.ok_or("Missing exact owner counter retirement evidence")?;
+        let sweep = wire::OwnerCounterPageRequest {
+            due_through_micros: Some(i64::MAX),
+            ..sweep
+        };
+        if self
+            .sweep_owner_counter(sweep, &scope, retired, Some(incarnation), Some(owner_epoch))
+            .await?
+            .is_some()
+        {
+            return Err("The exact settlement left the owner counter pending".into());
+        }
+        Ok(())
+    }
+
+    async fn sweep_owner_counter(
+        &mut self,
+        mut sweep: wire::OwnerCounterPageRequest,
+        scope: &[u8],
+        through: u64,
+        mut incarnation: Option<Bytes>,
+        mut owner_epoch: Option<u64>,
+    ) -> Result<Option<(wire::owner_counter_page::Counter, Bytes, u64)>> {
         loop {
-            let request = self.request(wire::OwnerCounterPageRequest {
-                database: self.target.name.clone(), database_id: Bytes::copy_from_slice(&self.target.id),
-                writer_epoch: epoch, owner: 0, continuation: continuation.clone(), due_through_micros: Some(close),
-            });
+            let request = self.request(sweep.clone());
             let page = self.data.owner_counter_page(request).await?.into_inner();
-            if let Some(counter) = page.counters.iter().find(|row| row.address.as_ref().is_some_and(|address| address.scope.as_ref() == scope.as_slice())) {
-                if counter.amount.as_ref() != 7u128.to_be_bytes() {
-                    return Err("The retained retry changed the closed owner counter".into());
-                }
-                let settle = |revision, retry| wire::SubmitRequest {
-                    database: self.target.name.clone(), database_id: Bytes::copy_from_slice(&self.target.id),
-                    writer_epoch: Some(epoch), retry_key: vec![retry; 16].into(),
-                    seal_evidence: wire::SealKind::Covering as i32, expected_incarnation: Some(page.incarnation.clone()),
-                    mutations: vec![wire::Mutation {
-                        op: Some(wire::mutation::Op::SettleOwnerCounter(wire::OwnerCounterSettlement {
-                            address: counter.address.clone(), revision, serving_owner: 0,
-                            outcome: Some(wire::owner_counter_settlement::Outcome::Retire(wire::Empty {})),
-                        })),
-                    }],
-                    ..Default::default()
-                };
-                let stale = self.request(stream::iter([settle(counter.revision + 1, 200)]));
-                if let Ok(reply) = self.data.submit(stale).await {
-                    let mut replies = reply.into_inner();
-                    while let Ok(Some(reply)) = replies.message().await {
-                        if matches!(reply.outcome, Some(wire::submit_reply::Outcome::Applied(_))) {
-                            return Err("A different revision settled the owner counter".into());
-                        }
-                    }
-                }
-                let request = self.request(stream::iter([settle(counter.revision, 201)]));
-                let mut replies = self.data.submit(request).await?.into_inner();
-                while let Some(reply) = replies.message().await? {
-                    if matches!(reply.outcome, Some(wire::submit_reply::Outcome::Applied(_))) {
-                        return Ok(());
-                    }
-                }
-                return Err("The exact revision did not settle the owner counter".into());
+            let cut = page
+                .through
+                .ok_or("The owner counter sweep omitted its cut")?;
+            if cut.database_id != sweep.database_id
+                || cut.position < through
+                || page.incarnation.is_empty()
+                || page.owner_epoch == 0
+                || owner_epoch.is_some_and(|epoch| epoch != page.owner_epoch)
+                || incarnation
+                    .as_ref()
+                    .is_some_and(|expected| *expected != page.incarnation)
+            {
+                return Err("The owner counter sweep did not cover its cut and incarnation".into());
             }
-            if page.continuation.is_empty() || continuation == page.continuation {
-                return Err("The sweep did not find the committed owner counter".into());
+            if page.deferred {
+                return Err("The owner counter sweep contains deferred addresses".into());
             }
-            continuation = page.continuation;
+            if page.counters.len() > rtdb_typed::owner_counter::PAGE_SIZE {
+                return Err("The owner counter sweep exceeded its page size".into());
+            }
+            let mut matching = None;
+            for row in page.counters {
+                let address = typed::owner_counter::address_from_wire(
+                    row.address
+                        .as_ref()
+                        .ok_or("The owner counter sweep omitted a row's address")?,
+                )?;
+                if address.tenure.database.0 != self.target.id
+                    || row.revision == 0
+                    || row.revision > cut.position
+                    || row.amount.len() != 16
+                {
+                    return Err("The owner counter sweep returned an invalid row".into());
+                }
+                if address.key.scope.as_slice() == scope && matching.replace(row).is_some() {
+                    return Err("The owner counter sweep repeated the fixture counter".into());
+                }
+            }
+            if let Some(counter) = matching {
+                return Ok(Some((counter, page.incarnation, page.owner_epoch)));
+            }
+            if page.continuation.is_empty() {
+                return Ok(None);
+            }
+            if page.continuation == sweep.continuation {
+                return Err("The owner counter sweep did not advance".into());
+            }
+            incarnation = Some(page.incarnation);
+            owner_epoch = Some(page.owner_epoch);
+            sweep.continuation = page.continuation;
         }
     }
 }
