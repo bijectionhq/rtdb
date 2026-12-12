@@ -299,3 +299,7 @@ Rebound in place (same law, new code): `first-split.json` (the node's and each s
 | --- | --- | --- |
 | E1 coordinator joins | MOVED | `erase-run-joins` adds the in-process and seated ingress bindings to the existing one-ticket control. Equivalent authority and body are required for fanout of the leader's receipt. |
 | Framed cross-owner attempt and definitive refusal | MOVED | The attempt body and refusal submission live in `multi/writer/cross_attempt.rs`. The bound verdict, hold timeout, scoped closure, predecessor and X7 recovery checks follow that body. No new owner-area allowance is added. |
+
+| Existing law | Disposition | Binding |
+| --- | --- | --- |
+| E3, E6 and E7 snapshot identity and retry | MOVED | The attempt and its time stay with the snapshot for a stale allocation. Refreeze and parking invalidate the snapshot, and exact freeze refusal takes a new attempt. |

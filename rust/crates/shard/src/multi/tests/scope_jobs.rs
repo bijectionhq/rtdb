@@ -444,15 +444,16 @@ async fn r56_a_fired_job_runs_what_it_owes_and_answers_whether_work_is_left() {
     assert_eq!((second.cleared, second.waiting, second.until), (0, false, None), "nothing is left for a later fire");
 }
 
-struct ClearBeforeScopedGrant {
+struct BeforeScopedGrant {
     inner: Arc<dyn ShardPort>,
     owner: tokio::sync::Mutex<ShardWriter>,
     unit: UnitAnchorKey,
     attempts: Mutex<Vec<FreezeAttempt>>,
+    clear_first: bool,
 }
 
 #[async_trait]
-impl crate::OwnerPort for ClearBeforeScopedGrant {
+impl crate::OwnerPort for BeforeScopedGrant {
     async fn grant(&self, ask: GrantAsk) -> Result<Granted> { self.inner.grant(ask).await }
     async fn submit(&self, batch: FrameBatch) -> Result<Option<Bound>> { self.inner.submit(batch).await }
 
@@ -473,7 +474,7 @@ impl crate::OwnerPort for ClearBeforeScopedGrant {
 }
 
 #[async_trait]
-impl ShardPort for ClearBeforeScopedGrant {
+impl ShardPort for BeforeScopedGrant {
     async fn ask_erase_turn(&self, ask: crate::AskEraseTurn) -> Result<crate::EraseTurnAnswer> { self.inner.ask_erase_turn(ask).await }
     async fn await_erase_turn(&self, ask: crate::AwaitEraseTurn) -> Result<crate::EraseTurnAnswer> { self.inner.await_erase_turn(ask).await }
     async fn withdraw_erase_turn(&self, ask: crate::AwaitEraseTurn) -> Result<()> { self.inner.withdraw_erase_turn(ask).await }
@@ -487,6 +488,9 @@ impl ShardPort for ClearBeforeScopedGrant {
             if let Some(erasing) = erasing {
                 self.attempts.lock().unwrap().push(erasing.attempt.expect("the attempt crossed the owner copy"));
                 if first {
+                    if !self.clear_first {
+                        return Err(crate::stale("Injected stale scoped allocation"));
+                    }
                     owner.commit_anchors(AnchorCommit::Clear {
                         plan: erasing.plan, attempt: erasing.attempt, units: vec![self.unit],
                         before: Timestamp(erasing.since_micros + 1),
@@ -504,11 +508,11 @@ impl ShardPort for ClearBeforeScopedGrant {
 }
 
 async fn intercept_first_scoped_grant(database: &Database, coordinator: &mut ShardWriter, owner: ShardWriter,
-    unit: UnitAnchorKey,
-) -> Arc<ClearBeforeScopedGrant> {
-    let port = Arc::new(ClearBeforeScopedGrant {
+    unit: UnitAnchorKey, clear_first: bool,
+) -> Arc<BeforeScopedGrant> {
+    let port = Arc::new(BeforeScopedGrant {
         inner: database.port(coordinator.shard()).await, owner: tokio::sync::Mutex::new(owner),
-        unit, attempts: Mutex::new(Vec::new()),
+        unit, attempts: Mutex::new(Vec::new()), clear_first,
     });
     coordinator.submit_through(port.clone());
     port
@@ -526,12 +530,32 @@ async fn client_refreezes_after_clear_and_commits_on_the_second_attempt() {
         units: BTreeSet::from([unit.clone()]), permit: [1; 32], hold: None,
     });
     let request = typed(&home, 13, Vec::new(), vec![erase]);
-    let port = intercept_first_scoped_grant(&database, &mut home, two, key(&unit)).await;
+    let port = intercept_first_scoped_grant(&database, &mut home, two, key(&unit), true).await;
 
     assert!(applied(&judged(&mut home, request).await));
     let attempts = port.attempts.lock().unwrap();
     assert_eq!(attempts.len(), 2);
     assert!(attempts[1].supersedes(attempts[0]));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn client_reuses_the_standing_freeze_after_a_stale_allocation() {
+    let (database, mut home, mut two) = defined().await;
+    register_units(&mut home, &mut two).await;
+    let unit = unit_anchored_at(&two, ShardId(2));
+    let far = name_in(two.head().snapshot().lineage_keys(), 0x80);
+    let put = anchored(&two, typed(&two, 12, Vec::new(), vec![put_with(&far, b"refreeze", &[&unit], None)]));
+    assert!(applied(&judged(&mut two, put).await));
+    let erase = rtdb_tx::adapter::Mutation::Erase(rtdb_tx::adapter::EraseUnits {
+        units: BTreeSet::from([unit.clone()]), permit: [1; 32], hold: None,
+    });
+    let request = typed(&home, 13, Vec::new(), vec![erase]);
+    let port = intercept_first_scoped_grant(&database, &mut home, two, key(&unit), false).await;
+
+    assert!(applied(&judged(&mut home, request).await));
+    let attempts = port.attempts.lock().unwrap();
+    assert_eq!(attempts.len(), 2);
+    assert_eq!(attempts[1], attempts[0]);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -551,7 +575,7 @@ async fn k12_refreezes_after_clear_and_records_the_required_resolution() {
     let resolution = FamilyResolution { erase: FamilyErase {
         issuer: *root.as_bytes(), position: 4, units: BTreeSet::from([anchor.digest().0]), anchors: BTreeSet::from([anchor]),
     } };
-    let port = intercept_first_scoped_grant(&database, &mut home, two, anchor).await;
+    let port = intercept_first_scoped_grant(&database, &mut home, two, anchor, true).await;
 
     home.resolve_family(&resolution).await.unwrap();
     let attempts = port.attempts.lock().unwrap();

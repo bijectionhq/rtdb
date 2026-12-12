@@ -5,7 +5,31 @@
         "rust/crates/shard/src/multi/writer/scoped.rs"
       ],
       "require": {
-        "E3 the grant carries the attempt of the freeze used to read the family": "auth\\.frozen\\s+=\\s+Some\\(FrozenErase\\s+\\{\\s+attempt,\\s+since:\\s+frozen\\.system_time\\s+\\}\\);"
+        "E3 the grant carries the attempt of the freeze used to read the family": "let\\s+freeze\\s+=\\s+FrozenErase\\s+\\{\\s+attempt,\\s+since:\\s+frozen\\.system_time\\s+\\};\\s+let\\s+snapshot\\s+=\\s+snapshot\\.insert\\(Snapshot\\s+\\{\\s+decision:\\s+scoped,\\s+freeze\\s+\\}\\);\\s+self\\.allocate_scoped\\(work,\\s+EraseWork\\s+\\{\\s+frozen:\\s+Some\\(freeze\\),\\s+\\.\\.auth\\s+\\},\\s+\\&snapshot\\.decision,\\s+extra\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/writer/scoped.rs"
+      ],
+      "require": {
+        "E6 a stale allocation can reuse the standing attempt under a current turn": "if\\s+!crate::is_stale\\(\\&error\\)\\s+\\{\\s+snapshot\\s+=\\s+None;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/writer/scoped.rs"
+      ],
+      "require": {
+        "E4 Refreeze invalidates the previously retained snapshot": "EraseDeferred::Refreeze\\(current\\)\\s+=>\\s+\\{\\s+\\*ticket\\s+=\\s+Some\\(current\\.ticket\\);\\s+snapshot\\s+=\\s+None;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/writer/scoped.rs"
+      ],
+      "require": {
+        "E5 a parked turn invalidates the previously retained snapshot": "EraseDeferred::Current\\(EraseTurnAnswer::Parked\\(current\\)\\)\\s+=>\\s+\\{\\s+\\*ticket\\s+=\\s+Some\\(current\\);\\s+snapshot\\s+=\\s+None;"
       }
     }
   ]

@@ -66,6 +66,11 @@ pub(in crate) struct ScopedDecision {
     pub attempt: FreezeAttempt,
 }
 
+struct Snapshot {
+    decision: ScopedDecision,
+    freeze: FrozenErase,
+}
+
 impl ShardWriter {
     /// The units `ready` erases where this writer coordinates scoped erases (SHARD-v2 §5.1 K1): a typed submission that erases
     /// by unit in a database that scopes erasure, including after a merge back to one owner.
@@ -117,12 +122,13 @@ impl ShardWriter {
         resolves: Option<([u8; 16], u64)>, ticket: &mut Option<EraseTicket>,
     ) -> Result<Receipt> {
         let mut extra = BTreeSet::new();
+        let mut snapshot = None;
         loop {
             self.catch_up().await?;
             if let ScopedWork::Client(ready) = &work {
                 self.route(&ready.transact)?;
             }
-            let turn = match self.take_erase_turn(&work, units, run, resolves, ticket, &extra).await {
+            let turn = match self.take_erase_turn(&work, units, run, resolves, ticket, &extra, &mut snapshot).await {
                 Ok(turn) => turn,
                 Err(error) if retry_erase(&error) && !self.fenced() => {
                     tokio::time::sleep(RENEW_EVERY).await;
@@ -132,21 +138,31 @@ impl ShardWriter {
             };
             let watch = self.watch_turn(run, turn.ticket, Some(turn.k));
             let port = Arc::clone(&self.port);
-            let result = renew_while(port, watch, self.erase_in_turn(&work, units, watch, turn, resolves, &extra)).await;
+            let result = renew_while(port, watch, self.erase_in_turn(&work, units, watch, turn, resolves, &extra, &mut snapshot)).await;
             match result {
-                Ok(EraseCross::Done(receipt)) if refused_retry(&receipt) => {}
+                Ok(EraseCross::Done(receipt)) if refused_retry(&receipt) => snapshot = None,
                 Ok(EraseCross::Done(receipt)) => return Ok(receipt),
-                Ok(EraseCross::Replan(owners)) => extra.extend(owners),
+                Ok(EraseCross::Replan(owners)) => {
+                    extra.extend(owners);
+                    snapshot = None;
+                }
                 Ok(EraseCross::Deferred(deferred)) => match deferred {
-                    EraseDeferred::Current(EraseTurnAnswer::Turn(current)) | EraseDeferred::Refreeze(current) => {
-                        *ticket = Some(current.ticket);
-                    }
-                    EraseDeferred::Current(EraseTurnAnswer::Parked(current) | EraseTurnAnswer::Granted(current)) => {
+                    EraseDeferred::Current(EraseTurnAnswer::Turn(current)) => *ticket = Some(current.ticket),
+                    EraseDeferred::Current(EraseTurnAnswer::Granted(current)) => *ticket = Some(current),
+                    EraseDeferred::Current(EraseTurnAnswer::Parked(current)) => {
                         *ticket = Some(current);
+                        snapshot = None;
+                    }
+                    EraseDeferred::Refreeze(current) => {
+                        *ticket = Some(current.ticket);
+                        snapshot = None;
                     }
                     EraseDeferred::Current(EraseTurnAnswer::AskAgain) => *ticket = None,
                 },
                 Err(error) if retry_erase(&error) && !self.fenced() => {
+                    if !crate::is_stale(&error) {
+                        snapshot = None;
+                    }
                     // A standing freeze belongs to its exact attempt. An older different coordinator can
                     // continue to own it until the owner's clear due runs.
                     tokio::time::sleep(RENEW_EVERY).await;
@@ -162,7 +178,7 @@ impl ShardWriter {
 
     async fn take_erase_turn(
         &mut self, work: &ScopedWork<'_, '_>, units: &[UnitAnchorKey], run: ErasePlan,
-        resolves: Option<([u8; 16], u64)>, ticket: &mut Option<EraseTicket>, extra: &BTreeSet<ShardId>,
+        resolves: Option<([u8; 16], u64)>, ticket: &mut Option<EraseTicket>, extra: &BTreeSet<ShardId>, snapshot: &mut Option<Snapshot>,
     ) -> Result<EraseTurn> {
         loop {
             let answer = match *ticket {
@@ -185,7 +201,13 @@ impl ShardWriter {
                     *ticket = Some(turn.ticket);
                     return Ok(turn);
                 }
-                EraseTurnAnswer::Parked(current) | EraseTurnAnswer::Granted(current) => {
+                EraseTurnAnswer::Parked(current) => {
+                    snapshot.take();
+                    *ticket = Some(current);
+                    self.catch_up().await?;
+                    tokio::time::sleep(RENEW_EVERY).await;
+                }
+                EraseTurnAnswer::Granted(current) => {
                     *ticket = Some(current);
                     self.catch_up().await?;
                     tokio::time::sleep(RENEW_EVERY).await;
@@ -201,14 +223,20 @@ impl ShardWriter {
 
     async fn erase_in_turn(
         &mut self, work: &ScopedWork<'_, '_>, units: &[UnitAnchorKey], watch: AwaitEraseTurn, turn: EraseTurn,
-        resolves: Option<([u8; 16], u64)>, extra: &BTreeSet<ShardId>,
+        resolves: Option<([u8; 16], u64)>, extra: &BTreeSet<ShardId>, snapshot: &mut Option<Snapshot>,
     ) -> Result<EraseCross> {
         let run = watch.run;
+        if snapshot.as_ref().is_some_and(|snapshot| snapshot.freeze.attempt.epoch != self.epoch) {
+            *snapshot = None;
+        }
+        if let Some(snapshot) = snapshot {
+            return self.allocate_scoped(work, EraseWork { run, turn, units, frozen: Some(snapshot.freeze) }, &snapshot.decision, extra).await;
+        }
         let attempt = FreezeAttempt {
             coordinator: self.shard, epoch: self.epoch,
             h: self.pipeline.durable().cut().basis.position(),
         };
-        let mut auth = EraseWork { run, turn, units, frozen: None };
+        let auth = EraseWork { run, turn, units, frozen: None };
         let placement = self.head().meta.shard_placement();
         let mut anchor_owners: BTreeSet<_> = units.iter().map(|unit| placement.owner(unit.cell()).shard).collect();
         anchor_owners.insert(self.shard);
@@ -229,13 +257,20 @@ impl ShardWriter {
             ask: ScopedAsk { scope: ScopedErase { units: units.to_vec(), plan: run.plan, resolves }, places },
             attempt,
         };
-        auth.frozen = Some(FrozenErase { attempt, since: frozen.system_time });
+        let freeze = FrozenErase { attempt, since: frozen.system_time };
+        let snapshot = snapshot.insert(Snapshot { decision: scoped, freeze });
+        self.allocate_scoped(work, EraseWork { frozen: Some(freeze), ..auth }, &snapshot.decision, extra).await
+    }
+
+    async fn allocate_scoped(
+        &mut self, work: &ScopedWork<'_, '_>, auth: EraseWork<'_>, scoped: &ScopedDecision, extra: &BTreeSet<ShardId>,
+    ) -> Result<EraseCross> {
         let mut participants = self.work_owners(work, &scoped.ask).await;
         participants.extend(extra);
         let planned = self.family.mark();
         let work = match work {
-            ScopedWork::Client(ready) => cross::CrossWork::Scoped { ready, scoped: &scoped },
-            ScopedWork::Derived(kernel) => cross::CrossWork::Router { kernel, planned: &planned, scoped: Some(&scoped) },
+            ScopedWork::Client(ready) => cross::CrossWork::Scoped { ready, scoped },
+            ScopedWork::Derived(kernel) => cross::CrossWork::Router { kernel, planned: &planned, scoped: Some(scoped) },
         };
         self.transact_erase_cross(work, participants, auth).await
     }

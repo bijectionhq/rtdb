@@ -786,17 +786,31 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("erase-run-joins", law, original, mutants)
 
+    def test_erase_snapshot_retry_mutants(self):
+        for law, original, mutant in (
+            ('E6 a stale allocation can reuse the standing attempt under a current turn',
+             'if !crate::is_stale(&error) {\n                        snapshot = None;',
+             'snapshot = None;'),
+            ('E4 Refreeze invalidates the previously retained snapshot',
+             'EraseDeferred::Refreeze(current) => {\n                        *ticket = Some(current.ticket);\n                        snapshot = None;',
+             'EraseDeferred::Refreeze(current) => {\n                        *ticket = Some(current.ticket);'),
+            ('E5 a parked turn invalidates the previously retained snapshot',
+             'EraseDeferred::Current(EraseTurnAnswer::Parked(current)) => {\n                        *ticket = Some(current);\n                        snapshot = None;',
+             'EraseDeferred::Current(EraseTurnAnswer::Parked(current)) => {\n                        *ticket = Some(current);'),
+        ):
+            self.check_rejected_replacements("snapshot-under-attempt", law, original, (mutant,))
+
     def test_scoped_erase_grant_mutants(self):
         for shell, law, original, mutants in (
             ('freeze-durable-before-v', 'E2 the coordinator obtains a turn before it freezes',
-             'let turn = match self.take_erase_turn(&work, units, run, resolves, ticket, &extra).await {',
+             'let turn = match self.take_erase_turn(&work, units, run, resolves, ticket, &extra, &mut snapshot).await {',
              ('let turn = prior_turn;',)),
             ('freeze-durable-before-v', 'E2 the snapshot reads every anchor owner through the durable freeze',
              'let places = self.family_of(units, Version(frozen.basis.position())).await?;',
              ('let places = self.family_of(units, Version(0)).await?;',)),
             ('snapshot-under-attempt', 'E3 the grant carries the attempt of the freeze used to read the family',
-             'auth.frozen = Some(FrozenErase { attempt, since: frozen.system_time });',
-             ('auth.frozen = None;',)),
+             'let freeze = FrozenErase { attempt, since: frozen.system_time };\n        let snapshot = snapshot.insert(Snapshot { decision: scoped, freeze });\n        self.allocate_scoped(work, EraseWork { frozen: Some(freeze), ..auth }, &snapshot.decision, extra).await',
+             ('let freeze = FrozenErase { attempt, since: frozen.system_time };\n        let snapshot = snapshot.insert(Snapshot { decision: scoped, freeze });\n        self.allocate_scoped(work, EraseWork { frozen: None, ..auth }, &snapshot.decision, extra).await',)),
             ('scoped-grant-narrow', 'E4 Home parks or refreezes a ticket before it takes its framed grant',
              'Some(EraseDeferred::Refreeze(erase.turn))',
              ('None',)),
@@ -818,9 +832,9 @@ class ShellTests(unittest.TestCase):
     def test_scoped_erase_attempt_mutants(self):
         for shell, law, original, mutants in (
             ('refreeze-after-clear', 'E.9 each freeze retry key covers its attempt', 'Self::Freeze { plan, attempt, .. } => {\n                digest.update(b"freeze\\0");\n                digest.update(plan);\n                hash_attempt(&mut digest, *attempt);', ('Self::Freeze { plan, attempt, .. } => {\n                digest.update(b"freeze\\0");\n                digest.update(plan);',)),
-            ('E.9 a client decision losing its freeze takes a new attempt', 'Ok(EraseCross::Done(receipt)) if refused_retry(&receipt) => {}', ('Ok(EraseCross::Done(receipt)) if refused_retry(&receipt) => return Ok(receipt),',)),
+            ('E.9 a client decision losing its freeze takes a new attempt', 'Ok(EraseCross::Done(receipt)) if refused_retry(&receipt) => snapshot = None,', ('Ok(EraseCross::Done(receipt)) if refused_retry(&receipt) => return Ok(receipt),',)),
             ('refreeze-after-clear', 'E.9 the coordinator starts the attempt at its durable head', 'let attempt = FreezeAttempt {\n            coordinator: self.shard, epoch: self.epoch,\n            h: self.pipeline.durable().cut().basis.position(),\n        };', ('let attempt = FreezeAttempt { coordinator: self.shard, epoch: self.epoch, h: 0 };',)),
-            ("E.9 K12 re-freezes after the member's own decision refuses", 'Ok(EraseCross::Done(receipt)) if refused_retry(&receipt) => {}', ('Ok(EraseCross::Done(receipt)) if refused_retry(&receipt) => return Ok(receipt),',)),
+            ("E.9 K12 re-freezes after the member's own decision refuses", 'Ok(EraseCross::Done(receipt)) if refused_retry(&receipt) => snapshot = None,', ('Ok(EraseCross::Done(receipt)) if refused_retry(&receipt) => return Ok(receipt),',)),
             ('k12-refreeze-after-clear', "E.9 K12 flush requires the member's resolution", 'erasure.resolve_family_erasures().await?;\n        erasure.require_family_resolved()', ('erasure.resolve_family_erasures().await?;\n        Ok(())',)),
             ('k12-refreeze-after-clear', "E.9 a pending lineage mask does not substitute for the member's closure", 'self.closes(unit) && !self.family.iter().any(|(key, erase)| {\n            !self.resolved.contains(key) && erase.units.contains(unit)\n        })', ('self.closes(unit)',)),
             ('same-plan-other-coordinator-refused', 'E.9 only the same coordinator may replace its old attempt', 'self.coordinator == old.coordinator && self > old', ('self > old',)),

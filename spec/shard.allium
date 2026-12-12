@@ -841,6 +841,8 @@ entity PlacementDrainAtCut {
 -- An absent attempt matches no live attempt.
 -- The client erase and the K12 resolution re-freeze and resnapshot on a lost freeze.
 -- A same-Home void or refusal consumes the turn and retains the ticket sequence until its budget is spent.
+-- A stale allocation or unknown Home ticket can reuse a standing freeze under a new eligible turn while it remains young.
+-- A park, Refreeze, or decision that has lost its attempt discards the snapshot.
 -- Every participant's share carries the units' closure, which its copy folds at v with its writes.
 -- Home writes the erase's one ledger entry from its Xact and the participants' shares, in version order, once every grant at or below it is decided, and the acknowledgement waits until the masking mark passed it.
 -- A member's derived erase is the same Xact with no client write, its scope naming the family erase it resolves.

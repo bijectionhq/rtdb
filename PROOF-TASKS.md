@@ -4260,3 +4260,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: Equivalent authenticated retries at either ingress share one active run and receive its receipt after the durable result. A different authority or body continues through ordered admission.
 - maps-to: NOTE-final §2.10-E E1 and E.9, `erase-run-joins`.
 - mutation-controls: launch a second request, ignore body equality, ignore write or read authority, or bypass the join at either ingress.
+
+### R87 E6 snapshot reuse
+
+- status: todo
+- files: `rust/crates/shard/src/multi/writer/scoped.rs`, `rust/crates/shard/src/multi/home/scoped.rs`, `verification/tla/ShardScopedEraseGrant.tla`
+- obligation: Preserve the exact completed freeze across a stale allocation and a same-Home void until a renewed allocation rules it too old or the turn parks. A changed coordinator epoch, Refreeze, or a decision refusal must start another attempt.
+- maps-to: NOTE-final §2.10-E E4, E5, E6, E7, E10, m13 and m14.
+- mutation-controls: always discard the snapshot on stale admission, reuse a snapshot after Refreeze, reuse a snapshot across a park, or bypass the age check for a reused snapshot.
