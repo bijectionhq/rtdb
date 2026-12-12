@@ -7,6 +7,7 @@ use rtdb_auth::chain::ChainAdmission;
 use rtdb_cell::head_access::{LiveOwner, OwnerArchive};
 use rtdb_database::read_capture::CapturedHead;
 use rtdb_effects::{Monotonic, WallClock, WallTime};
+use rtdb_format::log_record::shard::ShardId;
 use rtdb_grpc::origin::RequestOrigin;
 use rtdb_auth::RightSet;
 use rtdb_history::history_pin::{CursorPinCommand, CursorPinGrant};
