@@ -547,6 +547,8 @@ rule ErasedUnitsStayClosed {
     -- A later member inherits covered history from its parent and its subsequent issuances lie outside the scan.
     -- The read walks the fixed member IDs in order and applies each member's current family mask.
     -- Each member scans bindings and lineage attachments at its fixed intake cut under the admitted logical place scope.
+    -- The hosted continuation keeps the table, owner window and exclusive candidate position together.
+    -- It advances to the next owner window only when the current window is exhausted and to lineage attachments only when all binding windows are exhausted.
     -- The current family mask still applies, and adoption after intake cannot hide a retained attachment from that scan.
     -- A surviving parent attachment makes the unit discoverable by subject after its descendant's restore, loss or disposal.
     -- A serving writer supplies a hot member's linearizable head.

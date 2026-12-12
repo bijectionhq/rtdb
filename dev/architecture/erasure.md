@@ -69,8 +69,8 @@ The database declares `sys.unit_bindings` with binary `unit` and `subject` colum
 The create records the deciding position in `issued`.
 The declaration indexes both `by_unit` and `by_subject_issued_unit`.
 Family erase-by-name uses `Query.family_subjects` on the root with its original exact and family routes, opaque subject and `x-rtdb-require: typed.family-subject-hits`.
-The serving node captures the recursive membership and a distinct issuance ceiling for every member, then authenticates those bounds and the current keyset in the continuation.
-Each member scans the ordinary `by_subject_issued_unit` index at its current admitted head under that ceiling.
+The serving node captures the recursive membership and a distinct intake cut for every member, then authenticates those cuts and the current scan position in the continuation.
+Each member scans the `by_subject_issued_unit` index over bindings and lineage attachments at its intake cut under the current family mask.
 The exclusive row keyset survives closure of the last row, and any internal section continuation stays at the held cut that issued it.
 Pool members relay hot reads to the serving writer.
 They open cold and ended reads from checked roots and settled suffixes through the read-only opener.
@@ -125,6 +125,7 @@ For a placed member, the receiving node uses SHARD's certified owner tiling at t
 It checks the member grant, catalog visibility and live retention before reading each clipped window under the current family mask.
 The owner page receiver admits its own archived head under the mask after checking the physical database's live floor.
 The cursor walks one table, owner window and place at a time and advances after the last examined candidate even when its row was filtered out.
+It preserves that exclusive position until the current place is exhausted and finishes each table's owner windows before starting the next table.
 A refusal from any selected window aborts the scan.
 Erase-by-name submits the units from the completed scan to the root's erase-by-digest path.
 The carrier can reuse a premise with a marker for its own carrier place.
