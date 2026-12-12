@@ -2079,3 +2079,8 @@ entity CheckedCutoverFloor {
 -- Recovery boundary §1, RF1 and RF2.
 -- The placed read pins Home and the union of the owners of its named row cells and the owners of its named broad places at the cut.
 -- A point footprint uses home's line clock or a timed frame exactly at the cut from its pinned owners.
+-- Recovery boundary §1, RF3 and RF5.
+-- A named placed cut with only row-cell bindings is certified by Pinned completeness without an Exact anchor.
+-- Other named cuts still require Exact evidence.
+-- Recovery admits an image only when the authenticated cell tiling names the fired owner at that cut.
+-- The whole authenticated leaves that meet the selected cells are available to derive the next owner scopes.

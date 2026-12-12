@@ -28160,6 +28160,31 @@ class ShellTests(unittest.TestCase):
 
     def test_exact_read_cell_footprint_mutants(self):
         self.check_rejected_replacements(
+            'exact-read-cell-footprint', 'RF5 every recovered row cell maps to the fired owner',
+            'leaf.shard == owner && leaf.start <= row.cell',
+            ('leaf.start <= row.cell',),
+        )
+        self.check_rejected_replacements(
+            'exact-read-cell-footprint', 'RF3 the verifier refuses an anchor on a cell-bound reply',
+            'if evidence.anchor.is_some() || evidence.sealed.is_some() || evidence.frame.is_some() || evidence.frame_sealed.is_some() {\n            return Err(downgrade());',
+            ('if false {\n            return Err(downgrade());',),
+        )
+        self.check_rejected_replacements(
+            'exact-read-cell-footprint', 'RF4 the verifier checks every logical key in its canonical position',
+            'if !row_cells.iter().map(|row| (&row.place, &row.id)).eq(keys.iter().map(|(place, id)| (place, id)))',
+            ('if row_cells.len() > keys.len()',),
+        )
+        self.check_rejected_replacements(
+            'exact-read-cell-footprint', 'RF4 the verifier requires exactly the signed row cells as windows',
+            '|| windows != RowCell::windows(&row_cells)',
+            ('|| false',),
+        )
+        self.check_rejected_replacements(
+            'exact-read-cell-footprint', 'RF3 a named point cut uses Pinned without searching for an Exact frame',
+            'if rtdb_typed::read::ReadBinding::all_cell_bound(&rows.read_bindings) =>\n                                rtdb_history::certificate::ReadKind::Pinned,',
+            ('if rtdb_typed::read::ReadBinding::all_cell_bound(&rows.read_bindings) => rtdb_history::certificate::ReadKind::Exact,',),
+        )
+        self.check_rejected_replacements(
             'exact-read-cell-footprint', 'RF1 point reads pin the owners of the row cells',
             'reads.owners_of_footprint(&footprint.places, &footprint.cells, at)?',
             ('reads.owners_of_places(Some(&footprint.places), at, at)?',),

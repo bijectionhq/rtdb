@@ -695,6 +695,8 @@ pub struct Verified {
     pub owners: Vec<u32>,
     /// The proved placement clipped to the selected cell windows.
     pub owner_windows: Vec<PlacementLeaf>,
+    /// Whole authenticated placement leaves meeting the selection.
+    pub owner_leaves: Vec<PlacementLeaf>,
     pub owner_page: Option<VerifiedOwnerPage>,
     pub tenancy: Vec<VerifiedTenancy>,
 }
@@ -857,7 +859,7 @@ pub fn verify_single_log_owner_cut(
         database, version: v, feed_after, boundary: None,
         rows: vec![OwnerIdentity { shard: SINGLE_LOG_TILE.shard, database, epoch: 0, epoch_from: 0, fenced_through: 0 }],
         w: v, home_epoch: 0, judge_time: line_time, owners: vec![SINGLE_LOG_TILE.shard],
-        owner_windows, owner_page, tenancy: Vec::new(),
+        owner_windows, owner_leaves: vec![SINGLE_LOG_TILE], owner_page, tenancy: Vec::new(),
     })
 }
 
@@ -1050,9 +1052,13 @@ pub fn verify(
             fenced_through: row.fenced_through,
         }
     }).collect();
+    let owner_leaves = certificate.placement.iter().flat_map(|proof| &proof.leaves).copied().filter(|leaf| {
+        let cells = CellRange { start: leaf.start, end: leaf.end };
+        selection.windows.iter().any(|window| cells.overlaps(window))
+    }).collect();
     Ok(Verified {
         database, version: v, feed_after, boundary, rows,
-        w: fold.w, home_epoch: fold.home_epoch, judge_time, owners: owners.into_iter().collect(), owner_windows, owner_page, tenancy,
+        w: fold.w, home_epoch: fold.home_epoch, judge_time, owners: owners.into_iter().collect(), owner_windows, owner_leaves, owner_page, tenancy,
     })
 }
 

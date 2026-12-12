@@ -23,6 +23,46 @@
       "require": {
         "RF1 point reads pin the owners of the row cells": "Some\\(footprint\\) => owners\\.extend\\(reads\\.owners_of_footprint\\(&footprint\\.places, &footprint\\.cells, at\\)\\?\\),[\\s\\S]*?let cut = match membership_pins[\\s\\S]*?None if point_cut => reads\\.pin_point_cut\\(&owners, at, &source\\)\\.await\\?"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/serving.rs"
+      ],
+      "require": {
+        "RF3 a named point cut uses Pinned without searching for an Exact frame": "TypedCut::Exact\\(_\\) \\| TypedCut::ExactApplied\\(_\\)\\s*if rtdb_typed::read::ReadBinding::all_cell_bound\\(&rows\\.read_bindings\\) =>\\s*rtdb_history::certificate::ReadKind::Pinned,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-api/src/evidence/read_selection.rs"
+      ],
+      "require": {
+        "RF4 the verifier requires exactly the signed row cells as windows": "if let Some\\(keys\\) = expected_keys \\{[\\s\\S]*?\\|\\| windows != RowCell::windows\\(&row_cells\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-api/src/evidence/read_selection.rs"
+      ],
+      "require": {
+        "RF4 the verifier checks every logical key in its canonical position": "let expected_keys = point_keys\\(&query,[\\s\\S]*?if !row_cells\\.iter\\(\\)\\.map\\(\\|row\\| \\(&row\\.place, &row\\.id\\)\\)\\.eq\\(keys\\.iter\\(\\)\\.map\\(\\|\\(place, id\\)\\| \\(place, id\\)\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-api/src/evidence/certificate.rs"
+      ],
+      "require": {
+        "RF3 the verifier refuses an anchor on a cell-bound reply": "if bound\\.cell_bound\\(\\) \\{\\s*if evidence\\.anchor\\.is_some\\(\\) \\|\\| evidence\\.sealed\\.is_some\\(\\) \\|\\| evidence\\.frame\\.is_some\\(\\) \\|\\| evidence\\.frame_sealed\\.is_some\\(\\) \\{\\s*return Err\\(downgrade\\(\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-api/src/evidence/read_selection.rs"
+      ],
+      "require": {
+        "RF5 every recovered row cell maps to the fired owner": "pub fn require_fired_owner\\([\\s\\S]*?leaf\\.shard == owner && leaf\\.start <= row\\.cell && u128::from\\(row\\.cell\\) < leaf\\.end_wide\\(\\)"
+      }
     }
   ]
 }

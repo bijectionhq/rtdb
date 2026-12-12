@@ -313,7 +313,13 @@ pub fn decode(wire: &proto::CutCertificate) -> Result<Certificate> {
     let placement = decode_placement(wire)?;
     let tables = required(&wire.tables)?;
     let undone = leaves::<UndoneLeaf>(&tables.undone)?;
-    let tables = tables.classes.iter().map(|class| {
+    let tables = decode_table_classes(tables)?;
+    let tenancy = decode_tenancy_proof(wire)?;
+    Ok(Certificate { version: wire.version, judge, at_version, tables, placement, owners, undone, tenancy })
+}
+
+pub(super) fn decode_table_classes(tables: &proto::TableProof) -> Result<Vec<TableClass>> {
+    tables.classes.iter().map(|class| {
         let (run, proof) = match &class.run {
             Some(wire) => {
                 let (run, proof) = range(wire)?;
@@ -322,9 +328,7 @@ pub fn decode(wire: &proto::CutCertificate) -> Result<Certificate> {
             None => (Vec::new(), None),
         };
         Ok(TableClass { oid: class.oid, run, proof })
-    }).collect::<Result<_>>()?;
-    let tenancy = decode_tenancy_proof(wire)?;
-    Ok(Certificate { version: wire.version, judge, at_version, tables, placement, owners, undone, tenancy })
+    }).collect()
 }
 
 fn decode_owners(wire: &proto::CutCertificate) -> Result<Vec<OwnerProof>> {
@@ -355,7 +359,7 @@ fn decode_tenancy_proof(wire: &proto::CutCertificate) -> Result<Option<TenancyPr
     }).transpose()
 }
 
-fn page_digest(wire: &proto::CutCertificate) -> [u8; 32] {
+pub(super) fn page_digest(wire: &proto::CutCertificate) -> [u8; 32] {
     let mut digest = Sha256::new();
     digest.update(b"rtdb/r105/page-certificate/v1\0");
     digest.update(wire.encode_to_vec());
@@ -483,6 +487,33 @@ pub fn verify_read_page(
         }
         _ => Err(invalid()),
     }
+}
+
+/// Verifies a named-position row read against the pool's signed selection.
+pub fn verify_row_image_page(
+    page: &proto::ReadPage, database: [u8; 16], bound: &super::read_selection::BoundSelection, state: &mut ClientState,
+) -> Result<Option<Verdict>> {
+    let downgrade = || Invalid::Downgrade.anomaly();
+    let evidence = page.evidence.as_ref().ok_or_else(downgrade)?;
+    let kind = if bound.cell_bound() {
+        if evidence.anchor.is_some() || evidence.sealed.is_some() || evidence.frame.is_some() || evidence.frame_sealed.is_some() {
+            return Err(downgrade());
+        }
+        ReadKind::Pinned
+    } else {
+        if !matches!(evidence.anchor, Some(proto::read_cut_evidence::Anchor::Record(_)))
+            || evidence.sealed.is_none() || evidence.frame.is_none()
+        {
+            return Err(downgrade());
+        }
+        ReadKind::Exact
+    };
+    let wire = evidence.certificate.as_ref().ok_or_else(downgrade)?;
+    let cut = required(&page.cut)?;
+    if !bound.opens(cut, wire) {
+        return Err(Invalid::Malformed.anomaly());
+    }
+    verify_read_page(page, database, bound.selection(), &kind, state)
 }
 
 fn read_cut_frame(evidence: &proto::ReadCutEvidence) -> Result<SealedFrame> {

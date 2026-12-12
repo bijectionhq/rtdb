@@ -18,6 +18,7 @@
     "pool.class-defaults",
     "pool.follower-autoscaling",
     "pool.read-followers",
+    "read.cell-footprint",
     "route.moved",
     "typed.aggregate-contributor-witness",
     "typed.answer-guards",

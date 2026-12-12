@@ -163,8 +163,8 @@ impl ScanFixture {
         let proof = scan_certificate(page);
         let selection = read_selection::verify(page.cut.as_ref().unwrap(), proof, std::slice::from_ref(query),
             "cell", "pool", &self.signer).unwrap();
-        assert_eq!(selection.windows, vec![CellRange::ALL]);
-        certificate::verify_read_page(page, TENANT.0, &selection, &ReadKind::ScanPage { covered_from: from }, client)
+        assert_eq!(selection.selection().windows, vec![CellRange::ALL]);
+        certificate::verify_read_page(page, TENANT.0, selection.selection(), &ReadKind::ScanPage { covered_from: from }, client)
             .unwrap().unwrap()
     }
 
@@ -233,7 +233,7 @@ async fn strict_scan_on_one_log_verifies_home_and_its_window() {
     assert!(matches!(fixture.verify(&page, &query, 0, &mut ClientState::default()), Verdict::SingleLog { .. }));
     let cut = page.cut.as_ref().unwrap();
     let selection = read_selection::verify(cut, proof, &[query], "cell", "pool", &fixture.signer).unwrap();
-    let verified = certificate::verify_wire(proof, TENANT.0, cut.position, &selection,
+    let verified = certificate::verify_wire(proof, TENANT.0, cut.position, selection.selection(),
         &ReadKind::ScanPage { covered_from: 0 }, &mut ClientState::default()).unwrap();
     assert_eq!(verified.owners, vec![0]);
     fixture.stop().await;

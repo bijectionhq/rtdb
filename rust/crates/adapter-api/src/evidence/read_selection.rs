@@ -6,9 +6,9 @@ use bytes::Bytes;
 use minicbor::{Decoder, Encoder};
 use prost::Message as _;
 use rtdb_crypto::signed::{Signable, Signed};
-use rtdb_history::certificate::{Invalid, Selection};
+use rtdb_history::certificate::{Invalid, Selection, Verified};
 use rtdb_trust::capability::{PoolSigner, PoolSignerSlot};
-use rtdb_typed::read::ReadBinding;
+use rtdb_typed::read::{ReadBinding, RowCell, point_keys};
 use rtdb_value::{cell::CellRange, error::Result};
 use sha2::{Digest as _, Sha256};
 
@@ -146,6 +146,41 @@ pub fn seal(
     Ok(())
 }
 
+/// Selection opened from the pool seal, tied to the exact cut and certificate it signed.
+pub struct BoundSelection {
+    selection: Selection,
+    row_cells: Vec<Vec<RowCell>>,
+    cut: proto::Cut,
+    certificate_digest: [u8; 32],
+}
+
+impl BoundSelection {
+    pub fn selection(&self) -> &Selection { &self.selection }
+
+    pub fn row_cells(&self) -> &[Vec<RowCell>] { &self.row_cells }
+
+    pub fn cell_bound(&self) -> bool {
+        !self.row_cells.is_empty() && self.row_cells.iter().all(|rows| !rows.is_empty())
+    }
+
+    pub(super) fn opens(&self, cut: &proto::Cut, wire: &proto::CutCertificate) -> bool {
+        &self.cut == cut && self.certificate_digest == super::certificate::page_digest(wire)
+    }
+
+    /// Requires every image key to belong to the owner of the fired index at the same cut.
+    pub fn require_fired_owner(&self, verified: &Verified, owner: u32) -> Result<()> {
+        if !self.cell_bound() || verified.database.as_slice() != self.cut.database_id.as_ref()
+            || verified.version != self.cut.position
+            || self.row_cells.iter().flatten().any(|row| !verified.owner_windows.iter().any(|leaf| {
+                leaf.shard == owner && leaf.start <= row.cell && u128::from(row.cell) < leaf.end_wide()
+            }))
+        {
+            return Err(Invalid::Owners.anomaly());
+        }
+        Ok(())
+    }
+}
+
 /// Opens the signed bindings for the original request.
 /// The caller uses the returned selection with the ordinary R79 cut verifier.
 pub fn verify(
@@ -155,7 +190,7 @@ pub fn verify(
     cell: &str,
     pool: &str,
     slot: &PoolSignerSlot,
-) -> Result<Selection> {
+) -> Result<BoundSelection> {
     let invalid = || Invalid::Malformed.anomaly();
     let bindings = certificate.read_selection.as_ref().ok_or_else(invalid)?;
     if queries.is_empty() || queries.len() != bindings.queries.len() {
@@ -168,6 +203,15 @@ pub fn verify(
         || statement.digest != digest(cut, certificate, query_digest(queries))?
     {
         return Err(invalid());
+    }
+    let mut placed = BTreeSet::new();
+    if let Some(tables) = &certificate.tables {
+        for class in super::certificate::decode_table_classes(tables)? {
+            // The R79 verifier checks this positive table opening against the authenticated trail.
+            if matches!(class.run.as_slice(), [leaf] if leaf.oid == class.oid) {
+                placed.insert(class.oid);
+            }
+        }
     }
     let mut oids = BTreeMap::new();
     let bindings = queries
@@ -203,6 +247,21 @@ pub fn verify(
             {
                 return Err(invalid());
             }
+            let expected_keys = point_keys(&query, tables.iter().any(|(name, oid)| {
+                *name == query.predicate.table && placed.contains(oid)
+            }));
+            let row_cells: Vec<_> = binding.row_cells.iter().map(|row| RowCell {
+                place: row.place.to_vec(), id: row.id.to_vec(), cell: row.cell,
+            }).collect();
+            if let Some(keys) = expected_keys {
+                if !row_cells.iter().map(|row| (&row.place, &row.id)).eq(keys.iter().map(|(place, id)| (place, id)))
+                    || windows != RowCell::windows(&row_cells)
+                {
+                    return Err(invalid());
+                }
+            } else if !row_cells.is_empty() {
+                return Err(invalid());
+            }
             match &query.shape {
                 rtdb_typed::query::Shape::StrictScan { cells, .. }
                     if queries.len() == 1 && certificate.scan_window.is_some() && windows == [*cells] => {}
@@ -213,7 +272,7 @@ pub fn verify(
             Ok(ReadBinding {
                 tables: tables.into_iter().collect(),
                 windows,
-                row_cells: Vec::new(),
+                row_cells,
             })
         })
         .collect::<Result<Vec<_>>>()?;
@@ -221,7 +280,12 @@ pub fn verify(
     if oids.into_values().collect::<BTreeSet<_>>().len() != tables.len() {
         return Err(invalid());
     }
-    Ok(Selection { tables, windows })
+    Ok(BoundSelection {
+        selection: Selection { tables, windows },
+        row_cells: bindings.into_iter().map(|binding| binding.row_cells).collect(),
+        cut: cut.clone(),
+        certificate_digest: super::certificate::page_digest(certificate),
+    })
 }
 
 #[cfg(test)]
@@ -273,8 +337,8 @@ mod tests {
             super::verify(cut, certificate, request, "cell", "pool", &slot)
         };
         let selected = verify(&cut, &certificate, &request).unwrap();
-        assert_eq!(selected.tables, [19]);
-        assert_eq!(selected.windows, windows);
+        assert_eq!(selected.selection().tables, [19]);
+        assert_eq!(selected.selection().windows, windows);
         assert!(
             verify(
                 &proto::Cut {
@@ -292,4 +356,47 @@ mod tests {
         certificate.read_selection.as_mut().unwrap().queries[0].tables[0].oid = 20;
         assert!(verify(&cut, &certificate, &request).is_err());
     }
+
+    #[test]
+    fn exact_point_footprint_refuses_a_signed_missing_key_or_different_cell_window() {
+        use rtdb_typed::{filter::{Column, Compare, Filter, Predicate, ValidSelect},
+            model::Value, query::{Projection, Query, Shape}};
+
+        let table = TableName::new("app", "rows").unwrap();
+        let query = Query {
+            predicate: Predicate {
+                table: table.clone(), places: [b"tenant-a".to_vec()].into(),
+                families: BTreeSet::new(), valid: ValidSelect::All,
+                filter: Some(Filter::Compare { column: Column::Id, op: Compare::Eq, value: Value::Id(b"target".to_vec()) }),
+            },
+            shape: Shape::Rows { project: Projection::All, order: vec![], limit: 1, after: None },
+            staged: Default::default(), section_after: None,
+        };
+        let request = [typed::query_to_wire(&query, None).unwrap()];
+        let cut = proto::Cut { database_id: Bytes::from_static(&[5; 16]), position: 7, time_micros: Some(42) };
+        let signer = PoolSigner::new(1, &[7; 32]);
+        let binding = ReadBinding {
+            tables: BTreeMap::from([(table, 19)]),
+            windows: vec![CellRange::new(1, Some(2)).unwrap()],
+            row_cells: vec![RowCell { place: b"tenant-a".to_vec(), id: b"target".to_vec(), cell: 1 }],
+        };
+        let opening = |binding: &ReadBinding| {
+            let mut proof = proto::CutCertificate {
+                version: 7,
+                tables: Some(proto::TableProof {
+                    classes: vec![proto::table_proof::Class { oid: 19, run: Some(proto::RangeProof {
+                        leaves: vec![Bytes::copy_from_slice(&19u32.to_be_bytes())], ..Default::default()
+                    }) }],
+                    ..Default::default()
+                }),
+                ..Default::default()
+            };
+            seal(&cut, &mut proof, query_digest(&request), std::slice::from_ref(binding), "cell", "pool", &signer).unwrap();
+            verify(&cut, &proof, &request, "cell", "pool", &signer.slot())
+        };
+        assert!(opening(&binding).unwrap().cell_bound());
+        assert!(opening(&ReadBinding { row_cells: vec![], ..binding.clone() }).is_err());
+        assert!(opening(&ReadBinding { windows: vec![CellRange::ALL], ..binding }).is_err());
+    }
+
 }

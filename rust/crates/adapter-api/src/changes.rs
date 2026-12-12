@@ -106,7 +106,7 @@ mod tests {
     fn page(version: u64, feed_after: Option<u64>, row: OwnerIdentity, boundary: Option<VerifiedBoundary>) -> Verified {
         Verified {
             database: [1; 16], version, feed_after, rows: vec![row], boundary,
-            w: 13, home_epoch: 4, judge_time: None, owners: vec![row.shard], owner_windows: Vec::new(), owner_page: None, tenancy: Vec::new(),
+            w: 13, home_epoch: 4, judge_time: None, owners: vec![row.shard], owner_windows: Vec::new(), owner_leaves: Vec::new(), owner_page: None, tenancy: Vec::new(),
         }
     }
 

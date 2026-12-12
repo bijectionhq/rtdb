@@ -127,6 +127,10 @@ pub struct ReadBinding {
 }
 
 impl ReadBinding {
+    pub fn all_cell_bound(bindings: &[Self]) -> bool {
+        !bindings.is_empty() && bindings.iter().all(|binding| !binding.row_cells.is_empty())
+    }
+
     pub fn coverage(bindings: &[Self]) -> (Vec<u32>, Vec<CellRange>) {
         let tables = bindings.iter().flat_map(|binding| binding.tables.values().copied())
             .collect::<BTreeSet<_>>().into_iter().collect();

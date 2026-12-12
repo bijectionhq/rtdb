@@ -861,6 +861,9 @@ impl PlacedDatabase {
                         let (tables, windows) = rtdb_typed::read::ReadBinding::coverage(&rows.read_bindings);
                         let selection = rtdb_history::certificate::Selection { tables, windows };
                         let kind = match at {
+                            TypedCut::Exact(_) | TypedCut::ExactApplied(_)
+                                if rtdb_typed::read::ReadBinding::all_cell_bound(&rows.read_bindings) =>
+                                rtdb_history::certificate::ReadKind::Pinned,
                             TypedCut::Exact(_) | TypedCut::ExactApplied(_) => rtdb_history::certificate::ReadKind::Exact,
                             _ => rtdb_history::certificate::ReadKind::Head,
                         };

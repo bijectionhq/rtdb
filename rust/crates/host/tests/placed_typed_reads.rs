@@ -721,3 +721,75 @@ async fn a_certified_follower_replays_a_placed_count_page_over_every_pinned_owne
     assert_eq!(named(&page), every_row(), "the follower redeems each contributor once, whichever owner held it");
     assert!(page.next_offset.is_none());
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn exact_point_footprint_can_certify_a_version_committed_by_the_other_half() {
+    use rtdb_adapter_api::{data::v1 as proto, evidence::{certificate, read_selection}};
+    use rtdb_database::feeds::AdapterReadEvidence::Exact;
+    use rtdb_history::certificate::{ClientState, Verdict};
+    use rtdb_value::{cell::Cell, place::row_key};
+
+    let (writer, cell, clock, epoch) = seeded_with_shards(3).await;
+    let head = writer.confirmed_head().await.unwrap();
+    let (index, moved) = (0..ROWS).find_map(|index| {
+        let key = row_key(format!("place-{index}").as_bytes(), format!("n-{index:02}").as_bytes());
+        let (Cell::At(cell), ShardId(1)) = rtdb_tx::typed::placer::place_row(&head, &placed(), &key).ok()? else { return None };
+        Some((index, cell))
+    }).unwrap();
+    let place = format!("place-{index}").into_bytes();
+    let id = format!("n-{index:02}").into_bytes();
+    writer.split_shard(ShardId(1), ShardId(2), vec![PlaceRange::of_cells(moved, u128::from(moved) + 1)]).await.unwrap();
+    let head = writer.confirmed_head().await.unwrap();
+    let other_id = (0..100).map(|n| format!("sibling-{n}").into_bytes()).find(|id| {
+        rtdb_tx::typed::placer::place_row(&head, &placed(), &row_key(&place, id)).is_ok_and(|(_, owner)| owner == ShardId(1))
+    }).unwrap();
+    let database = writer.database_id();
+    let database_id = rtdb_value::coord::LogId::of(rtdb_value::coord::DatabaseId(database)).bytes();
+    let submit = |retry, id| {
+        let mut op = put(index);
+        let Mutation::Put { row, .. } = &mut op else { unreachable!() };
+        row.id = id;
+        writer.adapter_submit(epoch, [4; 32],
+            adapter::Submit { database_id, retry_key: vec![retry; 16], guards: vec![], ops: vec![op], alternative: None, within: None },
+            adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted())
+    };
+    clock.fetch_add(10, Ordering::SeqCst);
+    let (moved_commit, _) = submit(210, id.clone()).await.unwrap();
+    clock.fetch_add(10, Ordering::SeqCst);
+    let (sibling_commit, _) = submit(211, other_id).await.unwrap();
+    let driver = PlacedDatabase::new(DatabaseHandle::open(Arc::clone(&writer)), Arc::clone(&cell.memory));
+    let mut point = query(Shape::Rows { project: Projection::All, order: vec![], limit: 1, after: None });
+    point.predicate.places = [place.clone()].into();
+    point.predicate.filter = Some(Filter::Compare { column: Column::Id, op: Compare::Eq, value: Value::Id(id.clone()) });
+    let wire_query = rtdb_adapter_api::typed::query_to_wire(&point, None).unwrap();
+    let signer = rtdb_trust::capability::PoolSigner::new(1, &[7; 32]);
+
+    for at in [moved_commit.basis.position(), sibling_commit.basis.position()] {
+        let (read, _) = driver.adapter_read(vec![point.clone()], Some(at), Exact, &ReaderScope::Unrestricted,
+            &CancellationToken::new(), false).await.unwrap();
+        let Answer::Rows { rows, resume } = &read.answers[0].answer else { panic!("expected point rows") };
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].0.id, id);
+        assert!(resume.is_none());
+        let core = read.certificate.as_ref().unwrap();
+        assert_eq!(core.owners.iter().map(|proof| proof.at_v.row.shard).collect::<Vec<_>>(), [0, 2]);
+        let mut wire = certificate::encode(core).unwrap();
+        let cut = proto::Cut { database_id: database.to_vec().into(), position: at, time_micros: Some(read.cut.system_time.0) };
+        let request = std::slice::from_ref(&wire_query);
+        read_selection::seal(&cut, &mut wire, read_selection::query_digest(request), &read.read_bindings,
+            "cell", "pool", &signer).unwrap();
+        let bound = read_selection::verify(&cut, &wire, request, "cell", "pool", &signer.slot()).unwrap();
+        assert_eq!(bound.row_cells()[0][0].cell, moved);
+        let mut page = proto::ReadPage {
+            cut: Some(cut), evidence: Some(proto::ReadCutEvidence { certificate: Some(wire), ..Default::default() }),
+            ..Default::default()
+        };
+        let Some(Verdict::Certified(verified)) = certificate::verify_row_image_page(&page, database, &bound, &mut ClientState::default()).unwrap()
+        else { panic!("expected verified point image") };
+        bound.require_fired_owner(&verified, 2).unwrap();
+        assert!(bound.require_fired_owner(&verified, 1).is_err());
+        assert_eq!(verified.owner_leaves.len(), 1);
+        page.evidence.as_mut().unwrap().anchor = Some(proto::read_cut_evidence::Anchor::Genesis(proto::Empty {}));
+        assert!(certificate::verify_row_image_page(&page, database, &bound, &mut ClientState::default()).is_err());
+    }
+}

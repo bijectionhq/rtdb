@@ -582,8 +582,12 @@ impl ReadCall {
             } else {
                 let evidence = match (read_evidence, &read.certificate) {
                     (AdapterReadEvidence::None, _) => None,
-                    (asked, Some(certificate)) => Some(certified_cut_evidence(certificate, asked == AdapterReadEvidence::Exact && at.exact().is_some())
-                        .map_err(|error| read_cut_refusal(database, Some(cut.position), &error))?),
+                    (asked, Some(certificate)) => {
+                        let exact = asked == AdapterReadEvidence::Exact && at.exact().is_some()
+                            && !rtdb_typed::read::ReadBinding::all_cell_bound(&read.read_bindings);
+                        Some(certified_cut_evidence(certificate, exact)
+                            .map_err(|error| read_cut_refusal(database, Some(cut.position), &error))?)
+                    }
                     (asked, None) => {
                         let exact = if cut.position == 0 { None } else { Some(sealed_exactly(read.exact_seal.clone(), &cut)?) };
                         let frame = read.frame.as_ref().map(crate::protocol::seal_evidence::frame_evidence).transpose()
