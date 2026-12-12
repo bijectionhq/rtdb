@@ -18252,7 +18252,7 @@ class ShellTests(unittest.TestCase):
         )
 
     def test_scoped_birth_proof_survives_archive_collection(self):
-        retired = "manifest.packs[..manifest.seek(floor)].iter()"
+        retired = "manifest.packs[..manifest.seek(floor.0)].iter()"
         for law, original, replacement in (
             ("closing the first fork edge leaves the separate reverse reference",
              "edit(store, parent, |lineage| Ok(lineage.edges.remove(&child).is_some())).await",
@@ -18270,6 +18270,9 @@ class ShellTests(unittest.TestCase):
              'for key in listed {\n            if ledger_kept && key.as_str().contains("/packs/") { continue; }\n            family.refresh(db_id).await?;'),
             ("orphan collection uses the committed archive floor or disposal", "expired.contains(*key) || family.disposed ||",
              "family.disposed ||"),
+            ("orphan collection uses the committed archive floor or disposal",
+             "let archive_floor = archive_floor_bound(&archive, head).await?.unwrap_or(Lsn(0));",
+             "let archive_floor = Lsn(u64::MAX);"),
             ("orphan collection uses the committed archive floor or disposal",
              "let evidence = if expired.contains(key) { &expired_claims } else { &claims };", "let evidence = &claims;"),
             ("the scoped birth proof is installed independently of the archive",
@@ -19496,7 +19499,8 @@ class ShellTests(unittest.TestCase):
              "SegmentRetirementState::Pending | SegmentRetirementState::Withdrawn => true,",
              "SegmentRetirementState::Pending => true,\n            SegmentRetirementState::Withdrawn => false,"),
             ("the collection receipt is bounded by the settled segment frontier",
-             "candidate = candidate.min(segment_collection_frontier(history.collected_before, now, retirements));", ""),
+             "let settled_lsn = segment_collection_frontier(logkeeper_contract::Lsn(0), now, retirements);",
+             "let settled_lsn = logkeeper_contract::Lsn(u64::MAX);"),
             ("only settled extents can prepare a whole-log disposal receipt",
              "let SegmentRetirementState::Settled(until) = record.state else { return None };",
              "let until = match record.state { SegmentRetirementState::Settled(until) => until,\n"

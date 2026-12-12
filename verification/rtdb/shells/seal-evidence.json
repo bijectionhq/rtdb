@@ -192,7 +192,7 @@
         "rust/crates/writer/src/multi/park.rs"
       ],
       "require": {
-        "parking keeps the exact fenced segment before exposing the park": "pub async fn park_cold\\([^\\n]*\\{[\\s\\S]*?let head = seat\\.log\\.head\\(\\)\\.await\\.map_err\\(rtdb_log::log_error\\)\\?;\\s*self\\.database\\.write_view\\(\\)\\.keep_segment_evidence\\(writer_epoch, &seat\\.log, &head, &seat\\.segment\\(\\), end\\)\\.await\\?;\\s*seat\\.stand\\(\\)\\.mark_fenced\\(\\);\\s*let \\(fenced, recovered\\) = fenced_end\\(seat\\.log\\.verifier\\.as_ref\\(\\), &seat\\.segment\\(\\),\\s*seat\\.log\\.maintenance\\.fence\\(&seat\\.segment\\(\\)\\)\\.await\\.map_err\\(write_anomaly\\)\\?\\)\\?;\\s*self\\.database\\.seat\\.epoch = None;\\s*self\\.database\\.writes\\(\\)\\.withdraw_writer\\(\\);\\s*if fenced != end \\{\\s*return Err\\(tail_moving\\(\\)\\);\\s*\\}\\s*Ok\\(ColdParked \\{ due, root, chain: recovered, recorded \\}\\)"
+        "parking keeps the exact fenced segment before exposing the park": "pub async fn park_cold\\([^\\n]*\\{[\\s\\S]*?let head = seat\\.log\\.head\\(\\)\\.await\\.map_err\\(rtdb_log::log_error\\)\\?;\\s*self\\.database\\.write_view\\(\\)\\.keep_segment_evidence\\(writer_epoch, &seat\\.log, &head, &seat\\.segment\\(\\), end\\)\\.await\\?;\\s*seat\\.stand\\(\\)\\.mark_fenced\\(\\);\\s*let \\(fenced, recovered\\) = fenced_end\\(seat\\.log\\.verifier\\.as_ref\\(\\), &seat\\.segment\\(\\),\\s*seat\\.log\\.maintenance\\.fence\\(&seat\\.segment\\(\\)\\)\\.await\\.map_err\\(write_anomaly\\)\\?\\)\\?;\\s*self\\.database\\.seat\\.epoch = None;\\s*self\\.database\\.writes\\(\\)\\.withdraw_writer\\(\\);\\s*if fenced != end \\{\\s*return Err\\(tail_moving\\(\\)\\);\\s*\\}\\s*Ok\\(ColdParked \\{ due, root, chain: recovered, owes_maintenance, recorded \\}\\)"
       }
     },
     {
@@ -286,7 +286,7 @@
         "rust/crates/unit-store/src/seal_archive.rs"
       ],
       "require": {
-        "collection retires packs strictly below the published floor": "(?=[\\s\\S]*partition_point\\(\\|pack\\| pack\\.range\\.last < position\\))(?=[\\s\\S]*manifest\\.packs\\[\\.\\.manifest\\.seek\\(floor\\)\\])"
+        "collection retires packs strictly below the published floor": "(?=[\\s\\S]*partition_point\\(\\|pack\\| pack\\.range\\.last < position\\))(?=[\\s\\S]*manifest\\.packs\\[\\.\\.manifest\\.seek\\(floor\\.0\\)\\])"
       }
     },
     {
