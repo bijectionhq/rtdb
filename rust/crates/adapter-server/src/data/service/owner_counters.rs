@@ -107,7 +107,7 @@ impl DataService {
                     .map(|restore| rtdb_database::feeds::ExpiredRestore {
                         cap: restore.position,
                         at: restore.at,
-                        cap_time: Some(restore.cap),
+                        cap_time: (restore.position != 0).then_some(restore.cap),
                     }),
             )));
         }
@@ -145,7 +145,7 @@ impl DataService {
             last_restore: held.last_restore.map(|restore| proto::ChangesRestored {
                 cap: Some(restore.position),
                 at: Some(restore.at),
-                cap_time_micros: Some(restore.cap.0),
+                cap_time_micros: (restore.position != 0).then_some(restore.cap.0),
             }),
             erasure_dependency: held.erasure_dependency,
             counters: held
