@@ -35,8 +35,10 @@ pub enum Route {
     /// A call that needs no connection credential. Its handler either reads public material or forwards a statement
     /// that carries its own authority. It uses the ordinary concurrent-call limit.
     Public,
-    /// An authenticated same-pool relay whose body carries its own delegation.
-    PoolPeer,
+    /// A signed same-pool exchange or a client-authenticated family member exchange.
+    FamilyMember,
+    /// A private ingress probe of the target listener's family relay feature.
+    FamilyRelayCapabilities,
     /// A call a direct client makes, under the concurrent-call limit.
     Ordinary,
     /// A data read, which a pool member may also relay on its client's behalf.
@@ -211,13 +213,13 @@ impl AdmissionLayer {
             return Err(Status::unavailable("The listener is stopping"));
         }
         let origin = origin.cloned().ok_or_else(|| Status::unavailable("The call arrived on no accepted connection"))?;
-        if origin.authorized_pool.is_some() && !matches!(route, Route::OwnerChanges | Route::OwnerSealedChanges) {
+        if origin.authorized_pool.is_some() && !matches!(route, Route::OwnerChanges | Route::OwnerSealedChanges | Route::FamilyMember | Route::FamilyRelayCapabilities) {
             return Err(routed_origin_refused());
         }
-        if route == Route::PoolPeer && !origin.relayed {
-            return Err(Status::permission_denied("The exchange requires a same-pool peer relay"));
+        if route == Route::FamilyMember && !origin.relayed && origin.authorized_pool.is_none() {
+            return Err(routed_origin_refused());
         }
-        if origin.relayed && !matches!(route, Route::Read | Route::Writer | Route::OwnerChanges | Route::PoolPeer) {
+        if origin.relayed && !matches!(route, Route::Read | Route::Writer | Route::OwnerChanges | Route::FamilyMember) {
             return Err(Status::permission_denied("The peer relay serves only data reads and writer calls"));
         }
         let delivery_route = headers.get(GATEWAY_ANSWER_DEADLINE_HEADER);
@@ -228,7 +230,7 @@ impl AdmissionLayer {
                 }
                 (&inner.watch_memory, None)
             }
-            Route::Public | Route::Ordinary | Route::Read | Route::Writer | Route::OwnerChanges | Route::OwnerSealedChanges | Route::PoolPeer => {
+            Route::Public | Route::Ordinary | Route::Read | Route::Writer | Route::OwnerChanges | Route::OwnerSealedChanges | Route::FamilyMember | Route::FamilyRelayCapabilities => {
                 let permit = Arc::clone(&inner.permits).try_acquire_owned()
                     .map_err(|_| anomaly(Anomaly::overloaded(Overload::Connections, "The concurrent-call limit is reached")))?;
                 (&inner.memory, Some(permit))
@@ -239,14 +241,17 @@ impl AdmissionLayer {
         });
         let reservation = memory.reserve(header_bytes).map_err(|error| anomaly(match route {
             Route::Watch => Anomaly::overloaded(Overload::WatchSessionBytes, "The watch-session memory limit is reached"),
-            Route::Public | Route::Ordinary | Route::Read | Route::Writer | Route::OwnerChanges | Route::OwnerSealedChanges | Route::PoolPeer => error,
+            Route::Public | Route::Ordinary | Route::Read | Route::Writer | Route::OwnerChanges | Route::OwnerSealedChanges | Route::FamilyMember | Route::FamilyRelayCapabilities => error,
         }))?;
         let scope = Arc::new(CallScope {
             cancellation: inner.cancellation.child_token(),
             _reservation: reservation,
             _permit: permit,
         });
-        if matches!(route, Route::Public | Route::PoolPeer) {
+        if route == Route::Public || route == Route::FamilyRelayCapabilities
+            || (route == Route::FamilyMember && origin.relayed
+                && !headers.contains_key(rtdb_auth::CAPABILITY_CHAIN_HEADER))
+        {
             return Ok(Entered::Public(PublicCall { memory: Arc::clone(memory), scope }));
         }
         let credentials = Credentials::parse(headers)?;
@@ -550,7 +555,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_cross_pool_origin_requires_an_owner_feed_handler() {
+    async fn a_cross_pool_origin_requires_a_scoped_handler() {
         let layer = layer().await;
         let origin = RequestOrigin {
             proof: ConnectionProof::Keyed([7; 32]),
@@ -564,4 +569,25 @@ mod tests {
             assert_eq!(refusal.code(), tonic::Code::PermissionDenied, "{route:?}");
         }
     }
+    #[tokio::test]
+    async fn routed_family_member_requires_the_callers_capability_chain() {
+        let layer = layer().await;
+        let mut origin = RequestOrigin {
+            proof: ConnectionProof::Keyed([7; 32]),
+            authorized_pool: Some("home".to_owned().try_into().unwrap()),
+            ..RequestOrigin::default()
+        };
+        let request = request("/t.T/Read", false, origin.proof);
+        let refused = layer.admission(&http::HeaderMap::new(), Some(&origin), Route::FamilyMember).await.err().unwrap();
+        assert_eq!(refused.code(), tonic::Code::Unauthenticated);
+
+        origin.authorized_pool = None;
+        let refused = layer.admission(request.headers(), Some(&origin), Route::FamilyMember).await.err().unwrap();
+        assert_eq!(refused.code(), tonic::Code::PermissionDenied);
+
+        origin.relayed = true;
+        assert!(matches!(layer.admission(&http::HeaderMap::new(), Some(&origin), Route::FamilyMember).await,
+            Ok(Entered::Public(_))));
+    }
+
 }

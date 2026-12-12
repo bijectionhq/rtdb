@@ -408,6 +408,21 @@ impl rtdb_adapter_server::data::adapter::FamilyMemberRouting for PoolAdapter {
         self.agent()?.residency().reads().family_members(root).await
     }
 
+    async fn family_member_pool(
+        &self, member: rtdb_value::coord::DatabaseId,
+    ) -> Result<rtdb_value::names::PoolName> {
+        let pool = self.agent()?.residency().reads().family_member_pool(member).await?;
+        rtdb_value::names::PoolName::try_from(pool.as_str().to_owned())
+    }
+
+    async fn admit_routed_family(
+        &self, root: rtdb_value::coord::DatabaseId, root_name: Option<&str>, member: rtdb_value::coord::DatabaseId,
+        home: &rtdb_value::names::PoolName, account: Option<&str>, coverage: &rtdb_auth::Coverage,
+    ) -> Result<()> {
+        let home = rtdb_store::register::Pool::new(home.as_str());
+        self.agent()?.residency().reads().admit_routed_family(root, root_name, member, &home, account, coverage).await
+    }
+
     async fn admit_family_member(
         &self, member: rtdb_value::coord::DatabaseId, account: Option<&str>, coverage: &rtdb_auth::Coverage,
     ) -> Result<()> {

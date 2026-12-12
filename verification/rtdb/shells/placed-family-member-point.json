@@ -26,7 +26,7 @@
         "rust/crates/adapter-server/src/data/service/family_subjects/descendant.rs"
       ],
       "require": {
-        "AD2 the point owner verifies the signed Write delegation and member audience and label": "let authority = self\\.service\\.member_authority\\(self\\.signed, self\\.digest, self\\.member, Right::Write\\)\\s*\\.await\\.map_err\\(anomaly\\)\\?;\\s*self\\.routing\\.admit_family_member\\(self\\.member, authority\\.account, authority\\.capability\\.coverage\\(\\)\\)\\.await\\?;[\\s\\S]*?authority\\.delegation\\.require_live\\(now\\.as_micros\\(\\), self\\.skew_ceil_micros\\)\\?;\\s*authority\\.capability\\.check\\(now\\)\\?;\\s*if !write_visibility\\(&authority\\.capability\\)\\.admits_write_label\\(&binding\\.place\\) \\{"
+        "AD2 the point owner verifies the signed Write delegation and member audience and label": "if let Some\\(\\(service, delegation, digest\\)\\) = self\\.delegated \\{\\s*service\\.member_authority\\(delegation, digest, self\\.authority\\.member, Right::Write\\)\\.await\\.map_err\\(anomaly\\)\\?;\\s*\\}\\s*self\\.authority\\.check\\(\\)\\.await\\?;\\s*if !write_visibility\\(self\\.authority\\.authority\\.capability\\(\\)\\)\\.admits_write_label\\(&binding\\.place\\) \\{"
       }
     },
     {

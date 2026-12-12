@@ -74,7 +74,13 @@ Pool members relay hot reads to the serving writer.
 They open cold and ended reads from checked roots and settled suffixes through the read-only opener.
 The pool signature attests the authenticated principal, presented grant chain, canonical Read digest, addressed member and deadline.
 The member verifies its pool's signature with expiry slack, opens the chain under its own pool roots and checks its tenancy, audience and catalog visibility.
-The operation refuses a cross-pool member.
+The root scan delegates same-pool members and sends cross-pool member steps through the original client's authenticated ingress call.
+Ingress negotiates `typed.family-member-relay` on the target listener and binds the caller's original query and credentials to each remote step.
+The target admits that chain against the routed TLS key under the cell's grant roots and verifies the root pool and name, descendant relationship, root and member readership, and local member state.
+The remote exchange carries no pool delegation.
+The root keeps the same ordered member cursor, original ceilings and exclusive keysets across pool routes.
+A remote refusal fails the scan, including when a target lacks the relay capability.
+The target's answer cutoff accompanies every remote page and bounds its delivery.
 Placed members use CU0-S to certify each owner window at the member cut and merge masked, clipped binding results in keyset order.
 Each returned hit binds its unit to the authenticated logical member ID and the exact place and label from the admitted binding row.
 The binding label is the full `_place` value, including any member suffix.
@@ -110,9 +116,9 @@ The carrier owner's placement snapshot preserves positive binding premises under
 
 ### Placed family subject scans
 
-The root scan delegates the caller's exact grant to each logical family member and records that member's intake ceiling.
+The root scan records each logical member's intake ceiling under its verified delegated or client grant.
 For a placed member, the receiving node uses SHARD's certified owner tiling at that ceiling and opens the retained owner roots without taking a writer seat.
-It checks the delegated grant, catalog visibility and live retention before reading each clipped window under the current family mask.
+It checks the member grant, catalog visibility and live retention before reading each clipped window under the current family mask.
 The owner page receiver admits its own archived head under the mask after checking the physical database's live floor.
 All windows use the same exclusive keyset, and the member merges them in the binding query's order before advancing the cursor.
 A refusal from any selected window aborts the scan.
@@ -125,7 +131,8 @@ CU1 checks every dated binding creation against the keeper-witnessed lower bound
 Adopt first checks the descendant's witnessed birth and inherited ledger prefixes.
 An older adoption uses the authorized member-read route to get the live binding's issuance version and applied erase-ledger marks.
 For a placed member, each point uses the certified owner of its binding cell at the settled member ceiling.
-The owner rechecks the signed Write delegation, member audience and write label, then reads the binding and anchor from the retained cut under the admitted family mask.
+The owner rechecks the member Write authority, member audience and write label, then reads the binding and anchor from the retained cut under the admitted family mask.
 Submit and Publish re-enter the decision only after the entire probe proves Live or NotLive for every requested point.
 Freezing, a missing receiver, transport failure or incomplete coverage returns a typed refusal without recording probe results or retrying.
+A client-authenticated cross-pool point probe uses the same ingress scope and exact write-label checks.
 The deciding writer rechecks those marks before attaching the unit and records the descendant with the carrier premise.

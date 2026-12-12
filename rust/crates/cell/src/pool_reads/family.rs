@@ -1,4 +1,4 @@
-//! Intake and no-wake routing for a same-pool member read.
+//! Family intake, authoritative pool routing, and no-wake member reads.
 
 use std::{collections::BTreeSet, sync::Arc};
 
@@ -96,6 +96,66 @@ impl PoolReads {
         Ok(members)
     }
 
+    /// The current route of a fixed logical member, independent of its intake ceiling.
+    pub async fn family_member_pool(&self, member: DatabaseId) -> Result<Pool> {
+        let route = self.registers.control_records().read_route(&self.cell, Db(member.uuid())).await?;
+        Ok(route.map_or_else(|| self.pool.clone(), |route| route.value.pool))
+    }
+
+    /// Rebind the client's authorized pool to the root and prove the member's lineage in this cell.
+    pub async fn admit_routed_family(
+        &self, root: DatabaseId, root_name: Option<&str>, member: DatabaseId, home: &Pool, account: Option<&str>,
+        coverage: &rtdb_trust::capability::Coverage,
+    ) -> Result<()> {
+        let records = self.registers.control_records();
+        let db = Db(root.uuid());
+        let route = records.read_route(&self.cell, db).await?.ok_or(ProtectedRowUnreadable)?;
+        let binding = records.binding(&self.cell, db).await?.ok_or(ProtectedRowUnreadable)?;
+        if route.value.pool != *home || *home == self.pool || root == member
+            || binding.access.is_some_and(|access| !access.admits(account))
+            || !self.family_member_covered(root, coverage).await?
+        {
+            return Err(ProtectedRowUnreadable.into());
+        }
+        let name = binding.birth.name.ok_or(ProtectedRowUnreadable)?;
+        if root_name.is_some_and(|wanted| wanted != name)
+            || records.name(home, &name).await?.and_then(|name| name.value.serving()) != Some(db)
+        {
+            return Err(ProtectedRowUnreadable.into());
+        }
+        let store = self.opener.store().as_ref();
+        let receipts = CollectionRecords::new(store);
+        let mut current = member.uuid();
+        let mut seen = BTreeSet::new();
+        while current != root.uuid() {
+            if !seen.insert(current) || receipts.disposal_settled(current).await?.is_some() {
+                return Err(ProtectedRowUnreadable.into());
+            }
+            let parent = lineage::lineage(store, current).await?.parent().ok_or(ProtectedRowUnreadable)?;
+            if !lineage::has_child(store, parent, current).await?
+                && !lineage::disposing_children(store, parent).await?.contains(&current)
+            {
+                return Err(ProtectedRowUnreadable.into());
+            }
+            current = parent;
+        }
+        Ok(())
+    }
+
+    async fn family_member_covered(
+        &self, member: DatabaseId, coverage: &rtdb_trust::capability::Coverage,
+    ) -> Result<bool> {
+        use rtdb_trust::capability::Coverage;
+        Ok(match coverage {
+            Coverage::Cell => true,
+            Coverage::Database { id, .. } => *id == member.0,
+            Coverage::KeyRanges { ranges } => {
+                let key = self.feed_key(member).await?;
+                ranges.iter().any(|range| range.contains(&key))
+            }
+        })
+    }
+
     async fn family_head(
         &self,
         member: DatabaseId,
@@ -135,16 +195,8 @@ impl PoolReads {
         account: Option<&str>,
         coverage: &rtdb_trust::capability::Coverage,
     ) -> Result<()> {
-        use rtdb_trust::capability::Coverage;
         self.family_head(member).await?;
-        let audience = match coverage {
-            Coverage::Cell => true,
-            Coverage::Database { id, .. } => *id == member.0,
-            Coverage::KeyRanges { ranges } => {
-                let key = self.feed_key(member).await?;
-                ranges.iter().any(|range| range.contains(&key))
-            }
-        };
+        let audience = self.family_member_covered(member, coverage).await?;
         if !audience {
             return Err(ProtectedRowUnreadable.into());
         }

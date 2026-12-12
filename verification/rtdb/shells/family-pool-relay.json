@@ -1,0 +1,69 @@
+{
+  "requires": [
+    "cell-ingress",
+    "family-subjects"
+  ],
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/data/service/family_subjects.rs"
+      ],
+      "require": {
+        "FX1 choose the member's route before constructing a same-pool delegation": "let pool = routing\\.family_member_pool\\(member\\)\\.await\\.map_err\\(member_error\\)\\?;\\s*if &pool != capability\\.pool\\(\\) \\{[\\s\\S]*?delegation: None,[\\s\\S]*?let result = relay\\.read\\(pool, request\\)\\.await\\?;[\\s\\S]*?return Ok\\(MemberPage \\{ reply, delivery: Delivery::Relayed\\(cutoff\\) \\}\\);\\s*\\}\\s*let signer = capability\\.pool_signer\\(\\)\\.ok_or_else\\(incomplete\\)\\?;[\\s\\S]*?member_read::seal\\(",
+        "FX2 the target admits only the original routed client's cell-root grant": "let capability = principal\\.capability\\(\\)\\.ok_or_else\\(protected\\)\\?;[\\s\\S]*?if !matches!\\(capability\\.root\\(\\), rtdb_trust::capability::RootRef::Operator\\(_\\)\\)\\s*\\|\\| capability\\.pool\\(\\)\\.as_str\\(\\) != local\\s*\\|\\| !capability\\.rights\\(\\)\\.contains\\(needed\\)\\s*\\|\\| origin\\.proof\\.key\\(\\) != Some\\(capability\\.subject_key\\(\\)\\)\\s*\\|\\| \\(!origin\\.relayed && origin\\.authorized_pool\\.as_ref\\(\\) != Some\\(&home\\)\\)",
+        "FX3 both delegated and client reads check current member authority before taking the read cut": "async fn check\\(&self\\)[\\s\\S]*?self\\.routing\\.admit_routed_family\\(\\*root, root_name\\.as_deref\\(\\), self\\.member, home, account, capability\\.coverage\\(\\)\\)\\.await\\?;\\s*\\}\\s*self\\.routing\\.admit_family_member\\(self\\.member, account, capability\\.coverage\\(\\)\\)\\.await\\?;[\\s\\S]*?authority\\.check\\(\\)\\.await\\.map_err\\(member_error\\)\\?;\\s*let target = routing\\.family_member_target",
+        "FX4 a remote reply agrees with the fixed member and ceiling and carries a delivery cutoff": "let result = relay\\.read\\(pool, request\\)\\.await\\?;\\s*let reply = result\\.page\\.ok_or_else\\(incomplete\\)\\?;\\s*selection\\.check_member_reply\\(&reply, member, ceiling\\)\\?;\\s*let cutoff = self\\.member_cutoff\\(result\\.answer_deadline_nanos\\)\\?;\\s*return Ok\\(MemberPage \\{ reply, delivery: Delivery::Relayed\\(cutoff\\) \\}\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/pool_reads/family.rs"
+      ],
+      "require": {
+        "FX3 the routed root is named in the authorized pool and reachable by a witnessed lineage path": "records\\.read_route\\(&self\\.cell, db\\)\\.await\\?\\.ok_or\\(ProtectedRowUnreadable\\)\\?;[\\s\\S]*?if route\\.value\\.pool != \\*home \\|\\| \\*home == self\\.pool \\|\\| root == member[\\s\\S]*?!self\\.family_member_covered\\(root, coverage\\)\\.await\\?[\\s\\S]*?records\\.name\\(home, &name\\)\\.await\\?[\\s\\S]*?while current != root\\.uuid\\(\\)[\\s\\S]*?!lineage::has_child\\(store, parent, current\\)\\.await\\?\\s*&& !lineage::disposing_children\\(store, parent\\)\\.await\\?\\.contains\\(&current\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/grpc/src/admission.rs"
+      ],
+      "require": {
+        "FX2 the receiving listener re-admits the chain against the routed proof": "route == Route::FamilyMember && origin\\.relayed\\s*&& !headers\\.contains_key\\(rtdb_auth::CAPABILITY_CHAIN_HEADER\\)[\\s\\S]*?let chain = login::capability_chain\\(headers\\)\\?;[\\s\\S]*?chains\\.admit\\(raw, origin\\.proof, bearer, inner\\.wall\\.now\\(\\)\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/host/src/routed_ingress/family.rs"
+      ],
+      "require": {
+        "FX1 an ingress family step carries the original query and credentials without any pool delegation": "if &target == home\\s*\\|\\| body\\.delegation\\.is_some\\(\\)[\\s\\S]*?body\\.query = Some\\(opening\\.clone\\(\\)\\);\\s*let mut call = Request::from_parts\\(metadata\\.clone\\(\\), Default::default\\(\\), body\\);\\s*target_family_member\\(&mut call, &target, home\\);[\\s\\S]*?let target = admit_route\\(&mut route, client, now, remote\\)\\?;[\\s\\S]*?let channel = self\\.channel\\(&target, hint, false\\)\\.await\\?;",
+        "FX1 an explicit member exchange refuses a pool delegation before forwarding": "fn require_client_member\\([\\s\\S]*?if delegation\\.is_some\\(\\) \\|\\| routed\\.is_none\\(\\) \\{\\s*return Err\\(Status::permission_denied",
+        "FX5 the addressed target must advertise family relay support before processing the remote page": "require_family_relay\\(&mut peer, call\\.metadata\\(\\)\\)\\.await\\?;\\s*let response = peer\\s*\\.family_member_page\\(call\\)[\\s\\S]*?async fn require_family_relay\\([\\s\\S]*?\\.family_relay_capabilities\\(probe\\)\\s*\\.await[\\s\\S]*?if !capabilities\\s*\\.features\\s*\\.iter\\(\\)\\s*\\.any\\(\\|name\\| name == FAMILY_RELAY_FEATURE\\)\\s*\\{\\s*return Err\\(absent\\(\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/grpc/src/router.rs"
+      ],
+      "require": {
+        "FX6 only a cell ingress connection can drive a scan or its capability probe": "if matches!\\(request\\.uri\\(\\)\\.path\\(\\), FAMILY_SCAN_PATH \\| FAMILY_RELAY_CAPABILITIES_PATH\\) && ingress\\.is_none\\(\\) \\{\\s*return Box::pin\\(async \\{ Ok\\(routed_origin_refused\\(\\)\\.into_http\\(\\)\\) \\}\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/wire/src/grpc/pool.rs"
+      ],
+      "require": {
+        "FX6 the path table permits exactly the family member exchanges and private capability probe": "pub fn authorized_pool_feature\\(path: &str\\) -> Option<&'static str> \\{\\s*if owner_feed_path\\(path\\) \\{\\s*return Some\\(OWNER_RELAY_FEATURE\\);\\s*\\}\\s*match path \\{\\s*FAMILY_RELAY_CAPABILITIES_PATH\\s*\\| \\\"/rtdb\\.data\\.v1\\.Data/FamilyMemberPage\\\" \\| \\\"/rtdb\\.data\\.v1\\.Data/DescendantBindingProbe\\\" => Some\\(FAMILY_RELAY_FEATURE\\),\\s*_ => None,\\s*\\}\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/data/service.rs"
+      ],
+      "require": {
+        "FX6 the ingress family Read uses the standard byte-budgeted Read codec": "pub async fn serve_forwarded_read[\\s\\S]*?Grpc::new\\(ReadCodec::default\\(\\)\\)\\s*\\.max_decoding_message_size\\(MAX_MESSAGE_BYTES\\)\\s*\\.max_encoding_message_size\\(MAX_MESSAGE_BYTES\\)\\s*\\.server_streaming\\(Method\\(Some\\(forward\\)\\), request\\)\\.await"
+      }
+    }
+  ]
+}

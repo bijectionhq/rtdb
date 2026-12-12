@@ -5376,7 +5376,7 @@ class ShellTests(unittest.TestCase):
             ("AD1 the fallback requires the exact unit, a new issuance, and a current probe basis",
              "if covers_frontiers(basis) { Ok(AdoptionWitness::Probe(basis.clone())) }", "if true { Ok(AdoptionWitness::Probe(basis.clone())) }"),
             ("AD2 a probe re-admits the member audience and write label before reading",
-             "self.authorized_member(routing, member, &authority, origin).await?",
+             "self.authorized_member(routing, member, authority, origin).await?",
              "routing.family_member_target(member, origin).await.map_err(member_error)?"),
             ("AD2 a probe re-admits the member audience and write label before reading",
              "binding.intent.descendant() != Some(member) || !visibility.admits_write_label(&binding.place)",
@@ -5401,9 +5401,9 @@ class ShellTests(unittest.TestCase):
              "DescendantBindingProbe::Freezing => return Err(ProbeBatchError::Freezing),",
              "DescendantBindingProbe::Freezing => continue,"),
             ("AD2 a descendant transport failure ends the only member probe attempt",
-             "let page = self.service.read_descendant_probe(request, false, cancellation).await.map_err(anomaly)?;",
-             "let page = match self.service.read_descendant_probe(request.clone(), false, cancellation).await {\n"
-             "            Err(_) => self.service.read_descendant_probe(request, false, cancellation).await,\n"
+             "let page = self.service.read_descendant_probe(request, RequestOrigin::default(), None, cancellation).await.map_err(anomaly)?;",
+             "let page = match self.service.read_descendant_probe(request.clone(), RequestOrigin::default(), None, cancellation).await {\n"
+             "            Err(_) => self.service.read_descendant_probe(request, RequestOrigin::default(), None, cancellation).await,\n"
              "            ok => ok,\n"
              "        }.map_err(anomaly)?;"),
             ("AD2 Submit propagates a failed probe without retrying the decision",
@@ -9591,10 +9591,10 @@ class ShellTests(unittest.TestCase):
             "if pool.as_str() != watch.pool.as_str() {", ("if false {",))
         self.check_rejected_replacements(
             shell, "a public call is admitted before any credential or chain is read",
-            "if matches!(route, Route::Public | Route::PoolPeer) {",
-            ("let _early = Credentials::parse(headers)?;\n        if matches!(route, Route::Public | Route::PoolPeer) {",
-             "let _chain = login::capability_chain(headers)?;\n        if matches!(route, Route::Public | Route::PoolPeer) {",
-             "if matches!(route, Route::Public | Route::PoolPeer) && headers.is_empty() {"))
+            "if route == Route::Public || route == Route::FamilyRelayCapabilities",
+            ("let _early = Credentials::parse(headers)?;\n        if route == Route::Public || route == Route::FamilyRelayCapabilities",
+             "let _chain = login::capability_chain(headers)?;\n        if route == Route::Public || route == Route::FamilyRelayCapabilities",
+             "if route == Route::Public && headers.is_empty() || route == Route::FamilyRelayCapabilities"))
         self.check_forbidden_replacements(
             shell, "a root-signed link never has its signatures taken one at a time against a single key",
             "pub(crate) fn verify<T: Signable + PartialEq>(&self, signed: &RootSigned<T>) -> Option<T> {",
@@ -24790,7 +24790,7 @@ class ShellTests(unittest.TestCase):
              ("require_limit(true, proto::refusal::LimitKind::ReadRequestBytes,",
               "require_limit(bytes <= READ_ENVELOPE_BYTES, proto::refusal::LimitKind::BatchSize,")),
             ("both read RPCs use the byte-budgeted wire codec",
-             "Grpc::new(ReadCodec::default())", ("Grpc::new(ProstCodec::default())",)),
+             "let mut grpc = Grpc::new(ReadCodec::default())", ("let mut grpc = Grpc::new(ProstCodec::default())",)),
             ("both read RPCs use the byte-budgeted wire codec",
              "proto::SealedReadReply, ReadCodec::default()", ("proto::SealedReadReply, ProstCodec::default()",)),
             ("a read frame checks its length before decoding protobuf",
@@ -28791,13 +28791,13 @@ class ShellTests(unittest.TestCase):
              "        ).await?;",
              ("let verdict = DescendantBindingProbe::NotLive;",)),
             ("AD2 the point owner verifies the signed Write delegation and member audience and label",
-             ".member_authority(self.signed, self.digest, self.member, Right::Write)",
-             (".reuse_initial_authority()", ".member_authority(self.signed, self.digest, self.member, Right::Read)")),
+             ".member_authority(delegation, digest, self.authority.member, Right::Write)",
+             (".reuse_initial_authority()", ".member_authority(delegation, digest, self.authority.member, Right::Read)")),
             ("AD2 the point owner verifies the signed Write delegation and member audience and label",
-             "self.routing.admit_family_member(self.member, authority.account, authority.capability.coverage()).await?;",
+             "self.authority.check().await?;",
              ("let _ = self.routing;",)),
             ("AD2 the point owner verifies the signed Write delegation and member audience and label",
-             "!write_visibility(&authority.capability).admits_write_label(&binding.place)", ("false",)),
+             "!write_visibility(self.authority.authority.capability()).admits_write_label(&binding.place)", ("false",)),
             ("AD2 the owner reads the exact binding key and anchor on one bounded fold",
              "let first = BTreeSet::from([ReadKey::Anchor { unit: binding.intent.unit().anchor() }]);",
              ("let first = BTreeSet::new();",)),
@@ -28872,8 +28872,9 @@ class ShellTests(unittest.TestCase):
         for law, original, mutants in (
             ('FS1 serves hits only to clients that require the hit reply',
              'require_hit_support(&metadata)?;', ('',)),
-            ('MR checks the returned hits and echoed member before selecting a relayed page',
-             'selection.check_member_reply(&reply, member, ceiling)?;', ('',)),
+            ('MR checks the returned hits and echoed member before selecting a peer page',
+             'let reply = response.into_inner();\n                selection.check_member_reply(&reply, member, ceiling)?;',
+             ('let reply = response.into_inner();',)),
             ('MR rejects a label or place outside the delegated selection',
              'hit.label != hit.place\n                    || !self.routes.admits_place(&hit.place)',
              ('!self.routes.admits_place(&hit.place)', 'hit.label != hit.place')),
@@ -28898,10 +28899,10 @@ class ShellTests(unittest.TestCase):
              '                        selection,',
              ('&database, MemberRead::Writer, &authority, selection,',)),
             ('MR derives the reader scope from the verified member authority',
-             'self.authority.capability.reader_scope()',
+             'self.authority.capability().reader_scope()',
              ('ReaderScope::Unrestricted',)),
             ('MR rechecks the delegated grant and member audience at owner admission',
-             'self.authority.delegation.require_live(now.as_micros(), self.skew_ceil_micros)?;',
+             'delegation.require_live(now.as_micros(), self.skew_ceil_micros)?;',
              ('',)),
             ('MR checks the member audience before reading',
              'if !audience {\n'
@@ -28960,6 +28961,44 @@ class ShellTests(unittest.TestCase):
              ('pub fn with_retirement_windows(mut self, windows: Option<rtdb_fold_persisted::ledger::retirement::Windows>) -> Self {',)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_cross_pool_family_relay(self):
+        for law, original, mutant in (
+            ("FX1 choose the member's route before constructing a same-pool delegation",
+             "if &pool != capability.pool() {", "if false {"),
+            ("FX1 an ingress family step carries the original query and credentials without any pool delegation",
+             "|| body.delegation.is_some()", "|| false"),
+            ("FX1 an ingress family step carries the original query and credentials without any pool delegation",
+             "body.query = Some(opening.clone());", "let _ = opening;"),
+            ("FX1 an ingress family step carries the original query and credentials without any pool delegation",
+             "let target = admit_route(&mut route, client, now, remote)?;", "let _ = client;"),
+            ("FX1 an explicit member exchange refuses a pool delegation before forwarding",
+             "if delegation.is_some() || routed.is_none() {", "if routed.is_none() {"),
+            ("FX2 the target admits only the original routed client's cell-root grant",
+             "if !matches!(capability.root(), rtdb_trust::capability::RootRef::Operator(_))", "if false"),
+            ("FX2 the target admits only the original routed client's cell-root grant",
+             "|| origin.proof.key() != Some(capability.subject_key())", "|| false"),
+            ("FX2 the receiving listener re-admits the chain against the routed proof",
+             "chains.admit(raw, origin.proof, bearer, inner.wall.now())",
+             "chains.admit(raw, ConnectionProof::Keyed([0; 32]), bearer, inner.wall.now())"),
+            ("FX3 the routed root is named in the authorized pool and reachable by a witnessed lineage path",
+             "if route.value.pool != *home || *home == self.pool || root == member", "if root == member"),
+            ("FX3 the routed root is named in the authorized pool and reachable by a witnessed lineage path",
+             "!lineage::has_child(store, parent, current).await?", "false"),
+            ("FX4 a remote reply agrees with the fixed member and ceiling and carries a delivery cutoff",
+             "let cutoff = self.member_cutoff(result.answer_deadline_nanos)?;", "let cutoff = default_cutoff;"),
+            ("FX5 the addressed target must advertise family relay support before processing the remote page",
+             ".any(|name| name == FAMILY_RELAY_FEATURE)", ".any(|_| true)"),
+            ("FX6 the path table permits exactly the family member exchanges and private capability probe",
+             '"/rtdb.data.v1.Data/DescendantBindingProbe" => Some(FAMILY_RELAY_FEATURE)',
+             '"/rtdb.data.v1.Data/DescendantBindingProbe" | "/rtdb.data.v1.Data/Read" => Some(FAMILY_RELAY_FEATURE)'),
+            ("FX6 the ingress family Read uses the standard byte-budgeted Read codec",
+             "Grpc::new(ReadCodec::default())\n        .max_decoding_message_size",
+             "Grpc::new(ProstCodec::default())\n        .max_decoding_message_size"),
+            ("FX6 only a cell ingress connection can drive a scan or its capability probe",
+             "&& ingress.is_none()", "&& false"),
+        ):
+            self.check_rejected_replacements("family-pool-relay", law, original, (mutant,))
 
     def test_erase_retirement_refused_until_safe(self):
         shell = "erase-retirement-refused-until-safe"
@@ -29644,10 +29683,10 @@ class ShellTests(unittest.TestCase):
         for law, original, mutant in (
             ("the relay decodes the certified home when it differs from the target",
              "Some(PoolName::try_from(client.authorized_pool).map_err(|_| routed_origin_refused())?)", "None"),
-            ("a cross-pool origin reaches only an owner feed path",
-             "origin.authorized_pool.is_some() && !owner_feed_path(request.uri().path())", "false"),
-            ("a cross-pool origin requires an owner feed handler",
-             "!matches!(route, Route::OwnerChanges | Route::OwnerSealedChanges)", "false"),
+            ("a cross-pool origin reaches only an allowlisted path",
+             "origin.authorized_pool.is_some() && authorized_pool_feature(request.uri().path()).is_none()", "false"),
+            ("a cross-pool origin requires a scoped handler",
+             "!matches!(route, Route::OwnerChanges | Route::OwnerSealedChanges | Route::FamilyMember | Route::FamilyRelayCapabilities)", "false"),
         ):
             self.check_rejected_replacements("cell-ingress", law, original, (mutant,))
 
@@ -29669,9 +29708,9 @@ class ShellTests(unittest.TestCase):
 
     def test_cell_ingress_owner_relay_rejects_an_unauthorized_home_verb_and_cell(self):
         for law, original, mutants in (
-            ("only owner feeds may select a home and every selected pool must be in the live certificate",
-             "Some(home) if owner_feed_path(request.uri().path()) => home,", ("Some(home) => home,",)),
-            ("only owner feeds may select a home and every selected pool must be in the live certificate",
+            ("only allowlisted RPCs may select a home and every selected pool must be in the live certificate",
+             "Some(home) if feature.is_some() => home,", ("Some(home) => home,",)),
+            ("only allowlisted RPCs may select a home and every selected pool must be in the live certificate",
              "let key = client.authorize(authorized_pool, now).map_err(anomaly)?;",
              ("let key = [0; 32];", "let key = client.authorize(&target.pool, now).map_err(anomaly)?;")),
             ("the owner relay allowlist names exactly Changes and SealedChanges",
@@ -29684,7 +29723,7 @@ class ShellTests(unittest.TestCase):
              "if peer.scope.cell != self.identity.scope().cell { return Err(unauthenticated()); }",
              ("if false { return Err(unauthenticated()); }",)),
             ("cross-pool calls require target support for interpreting the routed home",
-             'request.headers_mut().append("x-rtdb-require", http::HeaderValue::from_static(OWNER_RELAY_FEATURE));',
+             'request.headers_mut().append("x-rtdb-require", http::HeaderValue::from_static(feature));',
              ("",)),
         ):
             self.check_rejected_replacements("cell-ingress", law, original, mutants)

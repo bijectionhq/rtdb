@@ -26,6 +26,8 @@ pub mod data_paths {
     pub const READ: &str = "/rtdb.data.v1.Data/Read";
     pub const READ_TENANCY: &str = "/rtdb.data.v1.Data/ReadTenancy";
     pub const READ_INDEX: &str = "/rtdb.data.v1.Data/ReadIndex";
+    pub const FAMILY_RELAY_CAPABILITIES: &str = "/rtdb.data.v1.Data/FamilyRelayCapabilities";
+    pub const FAMILY_SCAN: &str = "/rtdb.data.v1.Data/FamilyScan";
     pub const FAMILY_MEMBER_PAGE: &str = "/rtdb.data.v1.Data/FamilyMemberPage";
     pub const DESCENDANT_BINDING_PROBE: &str = "/rtdb.data.v1.Data/DescendantBindingProbe";
     pub const PLACE: &str = "/rtdb.data.v1.Data/Place";
@@ -196,6 +198,15 @@ where
         self.inner.streaming(commands.into_streaming_request(), PathAndQuery::from_static(data_paths::CHANGES), ProstCodec::default()).await
     }
 
+    /// Drives one family Read from the private cell ingress connection.
+    pub async fn family_scan(
+        &mut self,
+        commands: impl IntoStreamingRequest<Message = data::FamilyScanCommand>,
+    ) -> Result<Response<Streaming<data::FamilyScanStep>>, Status> {
+        self.ready().await?;
+        self.inner.streaming(commands.into_streaming_request(), PathAndQuery::from_static(data_paths::FAMILY_SCAN), ProstCodec::default()).await
+    }
+
     pub async fn subscribe_global_changes(
         &mut self, request: impl IntoRequest<data::SubscribeGlobalChangesRequest>,
     ) -> Result<Response<Streaming<data::GlobalChangesPage>>, Status> {
@@ -206,6 +217,7 @@ where
 
     unary!(read_tenancy, data_paths::READ_TENANCY, data::ReadTenancyRequest, data::TenancyPage);
     unary!(read_index, data_paths::READ_INDEX, data::ReadIndexRequest, data::ReadIndexReply);
+    unary!(family_relay_capabilities, data_paths::FAMILY_RELAY_CAPABILITIES, data::Empty, data::Capabilities);
     unary!(family_member_page, data_paths::FAMILY_MEMBER_PAGE, data::FamilyMemberPageRequest, data::FamilyMemberPageReply);
     unary!(descendant_binding_probe, data_paths::DESCENDANT_BINDING_PROBE, data::DescendantBindingProbeRequest, data::DescendantBindingProbeReply);
     unary!(place, data_paths::PLACE, data::PlaceRequest, data::PlaceReply);

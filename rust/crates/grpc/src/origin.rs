@@ -25,7 +25,7 @@ pub struct RequestOrigin {
     pub remote: Option<SocketAddr>,
     pub relayed: bool,
     /// The client certificate's pool when the ingress addressed a different pool.
-    /// A target handler must verify the database's authoritative home and the owner scope before serving.
+    /// The target handler verifies the authoritative root or home and the addressed read scope.
     pub authorized_pool: Option<PoolName>,
 }
 

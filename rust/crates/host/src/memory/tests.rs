@@ -542,7 +542,7 @@ async fn a_pgwire_only_ingress_assembled_over_memory_media_serves_and_drains() {
 async fn one_cell_ingress_tls_session_serves_two_authorized_pools_and_refuses_the_sni_pool() {
     use rcgen::{BasicConstraints, CertificateParams, ExtendedKeyUsagePurpose, IsCa, Issuer, KeyPair, SanType};
     use rtdb_adapter_api::cell::v1::{PoolEnvelopeRequest, pool_envelope_reply::Outcome};
-    use rtdb_adapter_api::data::v1::refusal::Reason;
+    use rtdb_adapter_api::data::v1::{self as data, refusal::Reason};
     use rtdb_identity::ingress::ClientPoolTrust;
     use rtdb_net::Network;
     use rtdb_trust::{access::{Access, AssignmentRoot}, capability::{Coverage, PoolSigner}, rights::{Right, RightSet}};
@@ -606,7 +606,7 @@ async fn one_cell_ingress_tls_session_serves_two_authorized_pools_and_refuses_th
             let stream = socket.lock().unwrap().take();
             async move { stream.map(hyper_util::rt::TokioIo::new).ok_or_else(|| std::io::Error::from(std::io::ErrorKind::NotConnected)) }
         })).await.unwrap();
-    let mut client = rtdb_adapter_api::CellClient::new(channel);
+    let mut client = rtdb_adapter_api::CellClient::new(channel.clone());
     let holder = rtdb_crypto::ConnectionProof::from_x509_der(cert.der()).unwrap().key().unwrap();
     let chain = assignment_chain(&signer, holder, Coverage::Cell, RightSet::only(Right::Read), Access::READ, media.effects.wall().now());
     let call = |pool: &str| {
@@ -630,6 +630,70 @@ async fn one_cell_ingress_tls_session_serves_two_authorized_pools_and_refuses_th
     }
     assert_eq!(client.pool_envelope(call("pool-c")).await.unwrap_err().code(), tonic::Code::PermissionDenied);
     assert_eq!(client.pool_envelope(with_chain(PoolEnvelopeRequest {}, &chain)).await.unwrap_err().code(), tonic::Code::InvalidArgument);
+    let root = nodes[0].1.attach("family-root").await.unwrap();
+    let root_id = root.serving_scope().r#ref.database_id;
+    let child_id = rtdb_store::register::Db(uuid::Uuid::new_v4());
+    let child_name = rtdb_cell::name::DatabaseName::parse("family-child").unwrap();
+    let fork = nodes[1].1.node_agent().acts().fork(
+        root_id, child_id, &child_name, 0, None, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW,
+    ).await.unwrap();
+    assert!(matches!(fork, rtdb_cell::records::LifecycleOutcome::Forked { child, pool, .. }
+        if child == child_id && pool.as_str() == "pool-b"));
+
+    let mut data_client = rtdb_adapter_api::DataClient::new(channel);
+    let pool_a = PoolName::try_from("pool-a".to_owned()).unwrap();
+    let pool_b = PoolName::try_from("pool-b".to_owned()).unwrap();
+    let query = data::ReadRequest {
+        database: "family-root".into(),
+        database_id: Some(root_id.0.as_bytes().to_vec().into()),
+        queries: vec![data::Query {
+            predicate: Some(data::Predicate {
+                table: Some(rtdb_adapter_api::typed::table_to_wire(&rtdb_typed::erase::binding::table())),
+                families: vec![bytes::Bytes::from_static(b"bindings")],
+                ..Default::default()
+            }),
+            shape: Some(data::query::Shape::FamilySubjects(data::query::FamilySubjects {
+                subject: bytes::Bytes::from_static(&[5; 32]),
+                limit: 1,
+                after: Default::default(),
+            })),
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let family_read = |capability: &rtdb_trust::capability::Chain| {
+        let mut call = with_chain(query.clone(), capability);
+        call.metadata_mut().append("x-rtdb-require", "typed.family-subject-hits".parse().unwrap());
+        rtdb_wire::grpc::pool::target(&mut call, &pool_a);
+        call
+    };
+    let root_only = assignment_chain(&signer, holder, Coverage::Database {
+        id: *root_id.0.as_bytes(), birth_key: root_id.0.as_bytes().to_vec(), labels: rtdb_trust::capability::LabelCoverage::All,
+    }, RightSet::only(Right::Read), Access::READ, media.effects.wall().now());
+    let refused = match data_client.read(family_read(&root_only)).await {
+        Err(status) => status,
+        Ok(mut response) => response.get_mut().message().await.unwrap_err(),
+    };
+    assert_eq!(refused.code(), tonic::Code::PermissionDenied);
+    let mut pages = data_client.read(family_read(&chain)).await.unwrap().into_inner();
+    let response = pages.message().await.unwrap().unwrap();
+    assert!(matches!(response.outcome, Some(data::read_reply::Outcome::Page(page)) if page.complete));
+    assert!(pages.message().await.unwrap().is_none());
+
+    let mut point = with_chain(data::FamilyMemberPageRequest {
+        query: Some(query.clone()),
+        routed: Some(data::RoutedFamilyMember {
+            root: root_id.0.as_bytes().to_vec().into(),
+            member: child_id.0.as_bytes().to_vec().into(),
+            authorized_pool: pool_a.as_str().to_owned(),
+        }),
+        ..Default::default()
+    }, &chain);
+    rtdb_wire::grpc::pool::target_family_member(&mut point, &pool_b, &pool_a);
+    let member = data_client.family_member_page(point).await.unwrap().into_inner();
+    assert_eq!(member.member_database_id.as_ref(), child_id.0.as_bytes());
+    drop(data_client);
+    drop(root);
     drop(client);
     ingress.shutdown();
     ingress_run.await.unwrap().unwrap();

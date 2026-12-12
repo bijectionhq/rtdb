@@ -104,6 +104,13 @@ pub trait FamilyMemberRouting: Send + Sync {
 
     async fn family_members(&self, root: DatabaseId) -> rtdb_value::error::Result<std::collections::BTreeSet<DatabaseId>>;
 
+    async fn family_member_pool(&self, member: DatabaseId) -> rtdb_value::error::Result<rtdb_value::names::PoolName>;
+
+    async fn admit_routed_family(
+        &self, root: DatabaseId, root_name: Option<&str>, member: DatabaseId, home: &rtdb_value::names::PoolName,
+        account: Option<&str>, coverage: &Coverage,
+    ) -> rtdb_value::error::Result<()>;
+
     async fn admit_family_member(
         &self, member: DatabaseId, account: Option<&str>, coverage: &Coverage,
     ) -> rtdb_value::error::Result<()>;

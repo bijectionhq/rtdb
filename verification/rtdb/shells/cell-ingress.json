@@ -1,14 +1,18 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/identity/src/ingress.rs"],
+      "paths": [
+        "rust/crates/identity/src/ingress.rs"
+      ],
       "require": {
         "pool authority requires a signed client certificate of this cell": "self\\.verifier\\.verify_client\\(leaf, intermediates, UnixTime::since_unix_epoch\\(since_epoch\\)\\)[\\s\\S]*?if cell != Some\\(self\\.cell\\.as_str\\(\\)\\) \\|\\| pools\\.is_empty\\(\\) \\{\\s*return Err",
         "a request is authorized only for a live certificate's granted pool": "if now >= self\\.not_after \\|\\| !self\\.pools\\.contains\\(target\\) \\{\\s*return Err\\(invalid\\([^;]*;\\s*\\}\\s*Ok\\(self\\.key\\)"
       }
     },
     {
-      "paths": ["rust/crates/cell/src/peer.rs"],
+      "paths": [
+        "rust/crates/cell/src/peer.rs"
+      ],
       "require": {
         "only the same cell's ingress can assert a client origin": "own\\.is_data\\(\\) && own\\.cell == peer\\.scope\\.cell && peer\\.scope\\.is_ingress\\(\\) && peer\\.role == PoolRole::Member",
         "the dedicated ALPN checks that role before it serves": "if stream\\.alpn_protocol\\(\\) == Some\\(INGRESS_ALPN\\.as_bytes\\(\\)\\) \\{[\\s\\S]*?if !admits_ingress_http2\\(\\&scope, \\&peer\\) \\{\\s*return Err\\(open_forbidden\\(\\)\\);[\\s\\S]*?return ingress\\.accept_cell_ingress\\(stream, pool\\);",
@@ -16,49 +20,63 @@
       }
     },
     {
-      "paths": ["rust/crates/identity/src/node.rs"],
+      "paths": [
+        "rust/crates/identity/src/node.rs"
+      ],
       "require": {
         "client issuer trust belongs to the ingress identity's cell": "if !scope\\.is_ingress\\(\\) \\|\\| \\&scope\\.cell != clients\\.cell\\(\\) \\{\\s*return Err"
       }
     },
     {
-      "paths": ["rust/crates/grpc/src/origin.rs"],
+      "paths": [
+        "rust/crates/grpc/src/origin.rs"
+      ],
       "require": {
         "the relay refuses a request naming a different pool": "if client\\.pool != connection\\.0\\.as_str\\(\\) \\{\\s*return Err\\(routed_origin_refused\\(\\)\\);",
         "the relay decodes the certified home when it differs from the target": "if client\\.authorized_pool\\.is_empty\\(\\) \\|\\| client\\.authorized_pool == client\\.pool \\{\\s*None\\s*\\} else \\{\\s*Some\\(PoolName::try_from\\(client\\.authorized_pool\\)\\.map_err\\(\\|_\\| routed_origin_refused\\(\\)\\)\\?\\)\\s*\\};[\\s\\S]*?ConnectionProof::Keyed\\(key\\), remote, relayed: false, authorized_pool"
       }
     },
     {
-      "paths": ["rust/crates/grpc/src/router.rs"],
+      "paths": [
+        "rust/crates/grpc/src/router.rs"
+      ],
       "require": {
-        "a cross-pool origin reaches only an owner feed path": "Ok\\(Some\\(origin\\)\\) if origin\\.authorized_pool\\.is_some\\(\\) && !owner_feed_path\\(request\\.uri\\(\\)\\.path\\(\\)\\) => \\{\\s*return Box::pin\\(async \\{ Ok\\(routed_origin_refused\\(\\)\\.into_http\\(\\)\\) \\}\\);"
+        "a cross-pool origin reaches only an allowlisted path": "Ok\\(Some\\(origin\\)\\) if origin\\.authorized_pool\\.is_some\\(\\) && authorized_pool_feature\\(request\\.uri\\(\\)\\.path\\(\\)\\)\\.is_none\\(\\) => \\{\\s*return Box::pin\\(async \\{ Ok\\(routed_origin_refused\\(\\)\\.into_http\\(\\)\\) \\}\\);"
       }
     },
     {
-      "paths": ["rust/crates/grpc/src/admission.rs"],
+      "paths": [
+        "rust/crates/grpc/src/admission.rs"
+      ],
       "require": {
-        "a cross-pool origin requires an owner feed handler": "if origin\\.authorized_pool\\.is_some\\(\\) && !matches!\\(route, Route::OwnerChanges \\| Route::OwnerSealedChanges\\) \\{\\s*return Err\\(routed_origin_refused\\(\\)\\);"
+        "a cross-pool origin requires a scoped handler": "if origin\\.authorized_pool\\.is_some\\(\\) && !matches!\\(route, Route::OwnerChanges \\| Route::OwnerSealedChanges \\| Route::FamilyMember \\| Route::FamilyRelayCapabilities\\) \\{\\s*return Err\\(routed_origin_refused\\(\\)\\);"
       }
     },
     {
-      "paths": ["rust/crates/wire/src/grpc/pool.rs"],
+      "paths": [
+        "rust/crates/wire/src/grpc/pool.rs"
+      ],
       "require": {
         "the owner relay allowlist names exactly Changes and SealedChanges": "pub fn owner_feed_path\\(path: &str\\) -> bool \\{\\s*matches!\\(path, \"/rtdb\\.data\\.v1\\.Data/Changes\" \\| \"/rtdb\\.data\\.v1\\.Data/SealedChanges\"\\)\\s*\\}",
         "the required owner relay capability is changes.owner-relay": "pub const OWNER_RELAY_FEATURE: &str = \"changes\\.owner-relay\";"
       }
     },
     {
-      "paths": ["rust/crates/host/src/routed_ingress.rs"],
+      "paths": [
+        "rust/crates/host/src/routed_ingress.rs"
+      ],
       "require": {
         "each RPC authorizes its selected route before forwarding to the exact target": "let pool = admit_route\\(&mut request, client, now, remote\\)\\?;[\\s\\S]*?let mut channel = self\\.channel\\(&pool, hint, watch\\)\\.await\\?;[\\s\\S]*?fn admit_route<B>\\([\\s\\S]*?let target = take_target\\(&mut metadata\\)\\?;[\\s\\S]*?set_routed_client\\(request\\.headers_mut\\(\\), &target\\.pool, authorized_pool, key, remote\\);\\s*Ok\\(target\\.pool\\)",
-        "only owner feeds may select a home and every selected pool must be in the live certificate": "let authorized_pool = match target\\.authorized_pool\\.as_ref\\(\\) \\{\\s*Some\\(home\\) if owner_feed_path\\(request\\.uri\\(\\)\\.path\\(\\)\\) => home,\\s*Some\\(_\\) => return Err\\(Status::permission_denied\\(\"[^\"]*\"\\)\\),\\s*None => &target\\.pool,\\s*\\};\\s*let key = client\\.authorize\\(authorized_pool, now\\)\\.map_err\\(anomaly\\)\\?;",
-        "cross-pool calls require target support for interpreting the routed home": "if authorized_pool != &target\\.pool \\{\\s*request\\.headers_mut\\(\\)\\.append\\(\"x-rtdb-require\", http::HeaderValue::from_static\\(OWNER_RELAY_FEATURE\\)\\);\\s*\\}",
+        "only allowlisted RPCs may select a home and every selected pool must be in the live certificate": "let feature = authorized_pool_feature\\(request\\.uri\\(\\)\\.path\\(\\)\\);\\s*let authorized_pool = match target\\.authorized_pool\\.as_ref\\(\\) \\{\\s*Some\\(home\\) if feature\\.is_some\\(\\) => home,\\s*Some\\(_\\) => return Err\\(Status::permission_denied\\(\"[^\"]*\"\\)\\),\\s*None => &target\\.pool,\\s*\\};\\s*let key = client\\.authorize\\(authorized_pool, now\\)\\.map_err\\(anomaly\\)\\?;",
+        "cross-pool calls require target support for interpreting the routed home": "if authorized_pool != &target\\.pool && let Some\\(feature\\) = feature \\{\\s*request\\.headers_mut\\(\\)\\.append\\(\"x-rtdb-require\", http::HeaderValue::from_static\\(feature\\)\\);\\s*\\}",
         "the ingress dispatch channel is authenticated through the cell peer dialer": "cached\\.get_or_try_init\\(\\|\\| self\\.connect\\(pool\\.clone\\(\\), member\\)\\)\\.await;[\\s\\S]*?dialer\\.open_ingress_http2\\(&pool, &member\\)\\.await",
         "the client socket inherits the pool answer cutoff before returning the reply": "self\\.admit_answer\\(\\&response, read, fence\\)\\?;[\\s\\S]*?fence\\.restrict\\(cutoff\\)\\.map_err"
       }
     },
     {
-      "paths": ["rust/crates/edge/src/ingress.rs"],
+      "paths": [
+        "rust/crates/edge/src/ingress.rs"
+      ],
       "require": {
         "a client cannot bypass the routed HTTP/2 listener through the pgwire splice": "if !pgwire \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::FRONT_REFUSED,[^;]*;\\s*\\}[\\s\\S]*?self\\.offer\\(\\&candidates, \\&hello\\)"
       }

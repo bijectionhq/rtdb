@@ -75,7 +75,7 @@
         "rust/crates/adapter-server/src/data/service/family_subjects/descendant.rs"
       ],
       "require": {
-        "AD2 a probe re-admits the member audience and write label before reading": "\\.member_authority\\(\\s*delegation, member_read::descendant_probe_digest\\(&request\\), member, Right::Write,\\s*\\)\\.await\\?;[\\s\\S]*?authorized_member\\(routing, member, &authority, origin\\)\\.await\\?;[\\s\\S]*?!visibility\\.admits_write_label\\(&binding\\.place\\)[\\s\\S]*?return Err\\(protected\\(\\)\\);[\\s\\S]*?database\\.descendant_binding_probe\\(\\s*source, &history, &grant, &visibility"
+        "AD2 a probe re-admits the member audience and write label before reading": "\\.member_authority\\(\\s*delegation, member_read::descendant_probe_digest\\(&request\\), member, Right::Write,\\s*\\)\\.await\\?;[\\s\\S]*?authorized_member\\(routing, member, authority, origin\\)\\.await\\?;[\\s\\S]*?!visibility\\.admits_write_label\\(&binding\\.place\\)[\\s\\S]*?return Err\\(protected\\(\\)\\);[\\s\\S]*?database\\.descendant_binding_probe\\(\\s*source, &history, &grant, &visibility"
       }
     },
     {
@@ -100,7 +100,7 @@
         "rust/crates/adapter-server/src/data/service/family_subjects/descendant.rs"
       ],
       "require": {
-        "AD2 a descendant transport failure ends the only member probe attempt": "let cancellation = self\\.admitted\\.cancellation\\(\\);\\s*let page = self\\.service\\.read_descendant_probe\\(request, false, cancellation\\)\\.await\\.map_err\\(anomaly\\)\\?;\\s*if page\\.delivery\\.cutoff\\(\\)\\.is_none_or"
+        "AD2 a descendant transport failure ends the only member probe attempt": "let cancellation = self\\.admitted\\.cancellation\\(\\);\\s*let page = self\\.service\\.read_descendant_probe\\(request, RequestOrigin::default\\(\\), None, cancellation\\)\\.await\\.map_err\\(anomaly\\)\\?;\\s*if page\\.delivery\\.cutoff\\(\\)\\.is_none_or"
       }
     },
     {

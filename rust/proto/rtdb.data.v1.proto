@@ -2207,12 +2207,20 @@ message MemberReadDelegation {
   bytes signature = 6;
 }
 
+// A client-authenticated member exchange through the same cell's ingress.
+message RoutedFamilyMember {
+  bytes root = 1;
+  bytes member = 2;
+  string authorized_pool = 3;
+}
+
 message FamilyMemberPageRequest {
   MemberReadDelegation delegation = 1;
   ReadRequest query = 2;
   // Absent at intake, which captures this member's ceiling.
   optional uint64 ceiling = 3;
   Keyset keyset = 4;
+  RoutedFamilyMember routed = 5;
 }
 
 message FamilyMemberPageReply {
@@ -2222,15 +2230,46 @@ message FamilyMemberPageReply {
   Keyset keyset = 3;
   uint64 edep_max = 4;
   repeated FamilySubjectHit hits = 5;
-  // Echoes the verified delegation's member even on an empty page.
+  // Echoes the admitted logical member even on an empty page.
   bytes member_database_id = 6;
 }
 
-// Internal point probes use the same member authority as family pages.
+// Point probes use the same member authority as family pages.
 message DescendantBindingProbeRequest {
   MemberReadDelegation delegation = 1;
   bytes parent_request_digest = 2;
   repeated UnitBindingRef bindings = 3;
+  RoutedFamilyMember routed = 4;
+}
+
+// Private cell ingress exchange. Open is first, then one result per requested member.
+message FamilyScanCommand {
+  oneof command {
+    ReadRequest open = 1;
+    FamilyScanResult member = 2;
+  }
+}
+
+message FamilyScanResult {
+  FamilyMemberPageReply page = 1;
+  uint64 answer_deadline_nanos = 2;
+}
+
+message FamilyScanMember {
+  string pool = 1;
+  FamilyMemberPageRequest request = 2;
+}
+
+message FamilyScanStep {
+  oneof step {
+    FamilyScanMember member = 1;
+    FamilyScanFinished finished = 2;
+  }
+}
+
+message FamilyScanFinished {
+  ReadReply reply = 1;
+  optional uint64 answer_deadline_nanos = 2;
 }
 
 message DescendantBindingProbeReply {
@@ -4692,6 +4731,8 @@ service Data {
   rpc Read(ReadRequest) returns (stream ReadReply);
   rpc ReadIndex(ReadIndexRequest) returns (ReadIndexReply);
   rpc ReadTenancy(ReadTenancyRequest) returns (TenancyPage);
+  rpc FamilyRelayCapabilities(Empty) returns (.rtdb.data.v1.Capabilities);
+  rpc FamilyScan(stream FamilyScanCommand) returns (stream FamilyScanStep);
   rpc FamilyMemberPage(FamilyMemberPageRequest) returns (FamilyMemberPageReply);
   rpc DescendantBindingProbe(DescendantBindingProbeRequest) returns (DescendantBindingProbeReply);
   rpc WatchIndexCoverage(WatchIndexCoverageRequest) returns (WatchIndexCoverageReply);

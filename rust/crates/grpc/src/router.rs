@@ -6,7 +6,7 @@ use std::{
 };
 
 use rtdb_value::error::Anomaly;
-use rtdb_wire::grpc::pool::owner_feed_path;
+use rtdb_wire::grpc::pool::{FAMILY_RELAY_CAPABILITIES_PATH, FAMILY_SCAN_PATH, authorized_pool_feature};
 use tonic::{body::Body, server::NamedService};
 use tower::{Service, util::BoxCloneSyncService};
 
@@ -68,8 +68,11 @@ where
             request.extensions_mut().extend(extensions);
         }
         let ingress = request.extensions_mut().remove::<CellIngressConnection>();
+        if matches!(request.uri().path(), FAMILY_SCAN_PATH | FAMILY_RELAY_CAPABILITIES_PATH) && ingress.is_none() {
+            return Box::pin(async { Ok(routed_origin_refused().into_http()) });
+        }
         match take_routed_client(request.headers_mut(), ingress) {
-            Ok(Some(origin)) if origin.authorized_pool.is_some() && !owner_feed_path(request.uri().path()) => {
+            Ok(Some(origin)) if origin.authorized_pool.is_some() && authorized_pool_feature(request.uri().path()).is_none() => {
                 return Box::pin(async { Ok(routed_origin_refused().into_http()) });
             }
             Ok(Some(origin)) => { request.extensions_mut().insert(origin); }

@@ -6,13 +6,13 @@
       ],
       "require": {
         "FS1 serves hits only to clients that require the hit reply": "require_hit_support\\(&metadata\\)\\?;[\\s\\S]*?FamilySubjectPage \\{ hits, next \\}",
-        "MR checks the returned hits and echoed member before selecting a relayed page": "selection\\.check_member_reply\\(&reply, member, ceiling\\)\\?;",
+        "MR checks the returned hits and echoed member before selecting a peer page": "let cutoff = self\\.member_response_cutoff\\(response\\.metadata\\(\\)\\)\\?;\\s*let reply = response\\.into_inner\\(\\);\\s*selection\\.check_member_reply\\(&reply, member, ceiling\\)\\?;",
         "MR rejects a label or place outside the delegated selection": "hit\\.label != hit\\.place\\s*\\|\\| !self\\.routes\\.admits_place\\(&hit\\.place\\)",
         "FS1 captures every fixed member and propagates its refusal": "for\\s+member\\s+in\\s+members\\s+\\{\\s+let\\s+page\\s+=\\s+run_member\\(member,\\s+None,\\s+None\\)\\.await\\?;",
         "FS1 resumption reads the cursor member at its original ceiling": "while\\s+let\\s+Some\\(\\&\\(member,\\s+ceiling\\)\\)\\s+=\\s+cursor\\.members\\.get\\(cursor\\.current\\)\\s+\\{\\s+let\\s+page\\s+=\\s+run_member\\(member,\\s+Some\\(ceiling\\),\\s+cursor\\.keyset\\.take\\(\\)\\)\\.await\\?;",
         "MR reads dormant members without a writer": "\\&database,\\s+MemberRead::Dormant,\\s+\\&authority,\\s+selection,",
-        "MR derives the reader scope from the verified member authority": "fn reader_scope\\(&self\\) -> ReaderScope \\{\\s+self\\.authority\\.capability\\.reader_scope\\(\\)",
-        "MR rechecks the delegated grant and member audience at owner admission": "async fn check\\(&self\\)[\\s\\S]*?\\.admit_family_member\\(self\\.member, self\\.authority\\.account, self\\.authority\\.capability\\.coverage\\(\\)\\)[\\s\\S]*?self\\.authority\\.delegation\\.require_live\\(now\\.as_micros\\(\\), self\\.skew_ceil_micros\\)\\?;\\s+self\\.authority\\.capability\\.check\\(now\\)"
+        "MR derives the reader scope from the verified member authority": "fn reader_scope\\(&self\\) -> ReaderScope \\{\\s*self\\.authority\\.capability\\(\\)\\.reader_scope\\(\\)",
+        "MR rechecks the delegated grant and member audience at owner admission": "async fn check\\(&self\\)[\\s\\S]*?let capability = self\\.authority\\.capability\\(\\);\\s*let account = self\\.authority\\.account\\(\\);[\\s\\S]*?\\.admit_family_member\\(self\\.member, account, capability\\.coverage\\(\\)\\)\\.await\\?;[\\s\\S]*?if let MemberAuthority::Delegated \\{ delegation, \\.\\. \\} = &self\\.authority \\{\\s*delegation\\.require_live\\(now\\.as_micros\\(\\), self\\.skew_ceil_micros\\)\\?;\\s*\\}\\s*capability\\.check\\(now\\)"
       }
     },
     {

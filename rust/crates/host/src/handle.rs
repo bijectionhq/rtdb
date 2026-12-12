@@ -68,6 +68,11 @@ impl HostHandle {
         self.node.as_ref().map(|node| &node.server)
     }
 
+    #[cfg(test)]
+    pub(crate) fn node_agent(&self) -> &Arc<Agent> {
+        &self.node.as_ref().expect("a node fixture").agent
+    }
+
     /// The shard peer front, where this node serves the home of its databases to shards on other nodes
     /// ([`ShardHome::Remote`](crate::spec::ShardHome)); `None` for a node whose shards run in process.
     pub fn shard_front(&self) -> Option<&Arc<crate::shard_front::ShardFront>> {

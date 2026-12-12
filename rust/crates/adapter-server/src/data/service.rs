@@ -55,7 +55,7 @@ use rtdb_database::{
 use rtdb_effects::{Monotonic, WallClock};
 use rtdb_typed::read::ReadReport;
 use rtdb_value::{cell::Cell, coord::{Cut, DatabaseId}, error::Anomaly, labels::DecisionVisibility};
-use rtdb_wire::grpc::pool::OWNER_RELAY_FEATURE;
+use rtdb_wire::grpc::pool::{FAMILY_RELAY_FEATURE, OWNER_RELAY_FEATURE};
 use tonic::{
     Request, Response, Status, Streaming,
     body::Body,
@@ -137,11 +137,12 @@ impl NamedService for DataService {
 impl AdmittedRoutes for DataService {
     fn route(path: &str) -> Option<Route> {
         match path {
-            data_paths::FAMILY_MEMBER_PAGE | data_paths::DESCENDANT_BINDING_PROBE => Some(Route::PoolPeer),
+            data_paths::FAMILY_RELAY_CAPABILITIES => Some(Route::FamilyRelayCapabilities),
+            data_paths::FAMILY_MEMBER_PAGE | data_paths::DESCENDANT_BINDING_PROBE => Some(Route::FamilyMember),
             data_paths::SUBMIT | data_paths::ADMIT_PUBLICATION_PART | data_paths::PUBLISH | data_paths::PUBLISH_PAGES | data_paths::ABANDON
             | data_paths::ERASE_STATUS | data_paths::PIN_FEED | data_paths::RELEASE_FEED_PIN
             | data_paths::HANDOFF | data_paths::RAISE_FLOOR | data_paths::READ_INDEX | data_paths::SWAP_FENCE_LINEAGE => Some(Route::Writer),
-            data_paths::READ | data_paths::PLACE | data_paths::PLACE_CENSUS | data_paths::READ_FENCES
+            data_paths::READ | data_paths::FAMILY_SCAN | data_paths::PLACE | data_paths::PLACE_CENSUS | data_paths::READ_FENCES
             | data_paths::READ_GLOBAL_GENERATIONS | data_paths::SUBSCRIBE_GLOBAL_CHANGES
             | data_paths::WATCH_INDEX_COVERAGE | data_paths::LOOKUP_REACTION_LANE | data_paths::READ_TENANCY => Some(Route::Read),
             data_paths::SEALED_READ | data_paths::PENDING_ROW_DUES
@@ -210,7 +211,7 @@ fn handoff(egress: &ConnectionEgress, grant: DeliveryGrant, cutoff: Option<Deliv
 fn listener_supports_feature(feature: &str, owner_feeds: bool, family_subjects: bool) -> bool {
     match feature {
         OWNER_RELAY_FEATURE => owner_feeds,
-        family_subjects::FEATURE | "typed.unit-binding-adoption" | "typed.unit-binding-lineage" => family_subjects,
+        FAMILY_RELAY_FEATURE | family_subjects::FEATURE | "typed.unit-binding-adoption" | "typed.unit-binding-lineage" => family_subjects,
         _ => true,
     }
 }
@@ -716,7 +717,7 @@ impl DataService {
         let query_bytes = read_request_bytes(&mut body) - resume_bytes;
         let charged = charge(admitted.memory(), 32 * query_bytes + 4 * resume_bytes, 1)?;
         if body.queries.iter().any(|query| matches!(query.shape, Some(proto::query::Shape::FamilySubjects(_)))) {
-            return run(&admitted, self.family_subject_read(admitted.clone(), request_metadata, body, egress, charged, report),
+            return run(&admitted, self.family_subject_read(admitted.clone(), request_metadata, body, egress, charged, report, None),
                 RefusalEffect::NotApplied).await?;
         }
         let mut request = DecodedRead::try_from(&body)?;
@@ -1363,6 +1364,13 @@ impl DataService {
         Ok(Response::new(run(&admitted, verbs::logical_census(&backend, body), RefusalEffect::NotApplied).await??))
     }
 
+    async fn family_relay_capabilities(&self, request: Request<proto::Empty>) -> Result<Response<proto::Capabilities>, Status> {
+        rtdb_grpc::admission::PublicCall::of(&request)?;
+        self.require_features(request.metadata())?;
+        let family_subjects = self.family_member_routing().is_some();
+        Ok(Response::new(advertised_capabilities(false, family_subjects)))
+    }
+
     async fn capabilities(&self, request: Request<proto::Empty>) -> Result<Response<proto::Capabilities>, Status> {
         self.require_features(request.metadata())?;
         Admitted::of(&request)?;
@@ -1420,6 +1428,61 @@ macro_rules! unary {
             Ok(grpc.unary(Method(service), request).await)
         })
     }};
+}
+
+/// Decode and encode a Read forwarded by a cell ingress using the ordinary Read budgets.
+pub async fn serve_forwarded_read<F, Fut, S>(request: http::Request<Body>, forward: F) -> http::Response<Body>
+where
+    F: FnOnce(Request<proto::ReadRequest>) -> Fut,
+    Fut: Future<Output = Result<Response<S>, Status>>,
+    S: Stream<Item = Result<proto::ReadReply, Status>> + Send + 'static,
+{
+    struct Method<F>(Option<F>);
+    impl<F, Fut, S> ServerStreamingService<proto::ReadRequest> for Method<F>
+    where
+        F: FnOnce(Request<proto::ReadRequest>) -> Fut,
+        Fut: Future<Output = Result<Response<S>, Status>>,
+        S: Stream<Item = Result<proto::ReadReply, Status>> + Send + 'static,
+    {
+        type Response = proto::ReadReply;
+        type ResponseStream = S;
+        type Future = Fut;
+
+        fn call(&mut self, request: Request<proto::ReadRequest>) -> Fut {
+            self.0.take().expect("a Read has one request")(request)
+        }
+    }
+    Grpc::new(ReadCodec::default())
+        .max_decoding_message_size(MAX_MESSAGE_BYTES)
+        .max_encoding_message_size(MAX_MESSAGE_BYTES)
+        .server_streaming(Method(Some(forward)), request).await
+}
+
+/// Decode a routed member exchange at cell ingress before sending it to the target pool.
+pub async fn serve_forwarded_member<M, R, F, Fut>(request: http::Request<Body>, forward: F) -> http::Response<Body>
+where
+    M: Message + Default + Send + 'static,
+    R: Message + Send + 'static,
+    F: FnOnce(Request<M>) -> Fut,
+    Fut: Future<Output = Result<Response<R>, Status>>,
+{
+    struct Method<F>(Option<F>);
+    impl<M, R, F, Fut> UnaryService<M> for Method<F>
+    where
+        F: FnOnce(Request<M>) -> Fut,
+        Fut: Future<Output = Result<Response<R>, Status>>,
+    {
+        type Response = R;
+        type Future = Fut;
+
+        fn call(&mut self, request: Request<M>) -> Fut {
+            self.0.take().expect("a member exchange has one request")(request)
+        }
+    }
+    Grpc::new(ProstCodec::default())
+        .max_decoding_message_size(MAX_MESSAGE_BYTES)
+        .max_encoding_message_size(MAX_MESSAGE_BYTES)
+        .unary(Method(Some(forward)), request).await
 }
 
 impl Service<http::Request<Body>> for DataService {
@@ -1522,6 +1585,25 @@ impl Service<http::Request<Body>> for DataService {
             data_paths::ABANDON => unary!(service, request, abandon, proto::AbandonRequest, proto::AbandonReply),
             data_paths::READ_TENANCY => unary!(service, request, read_tenancy, proto::ReadTenancyRequest, proto::TenancyPage),
             data_paths::READ_INDEX => unary!(service, request, read_index, proto::ReadIndexRequest, proto::ReadIndexReply),
+            data_paths::FAMILY_RELAY_CAPABILITIES => unary!(service, request, family_relay_capabilities, proto::Empty, proto::Capabilities),
+            data_paths::FAMILY_SCAN => {
+                struct Method(DataService);
+                impl StreamingService<proto::FamilyScanCommand> for Method {
+                    type Response = proto::FamilyScanStep;
+                    type ResponseStream = Replies<proto::FamilyScanStep>;
+                    type Future = BoxFuture<Result<Response<Self::ResponseStream>, Status>>;
+                    fn call(&mut self, request: Request<Streaming<proto::FamilyScanCommand>>) -> Self::Future {
+                        let service = self.0.clone();
+                        Box::pin(async move { service.family_scan(request).await })
+                    }
+                }
+                Box::pin(async move {
+                    let mut grpc = Grpc::new(ProstCodec::default())
+                        .max_decoding_message_size(MAX_MESSAGE_BYTES)
+                        .max_encoding_message_size(MAX_MESSAGE_BYTES);
+                    Ok(grpc.streaming(Method(service), request).await)
+                })
+            }
             data_paths::FAMILY_MEMBER_PAGE => unary!(service, request, family_member_page, proto::FamilyMemberPageRequest, proto::FamilyMemberPageReply),
             data_paths::DESCENDANT_BINDING_PROBE => unary!(service, request, descendant_binding_probe, proto::DescendantBindingProbeRequest, proto::DescendantBindingProbeReply),
             data_paths::PLACE => unary!(service, request, place, proto::PlaceRequest, proto::PlaceReply),
@@ -1753,6 +1835,25 @@ mod tests {
         let error = require_features(&metadata, false, false).unwrap_err();
         let refusal = crate::protocol::status::decode_status_refusal(&error).unwrap();
         assert!(matches!(&refusal.reason, Some(Reason::Unsupported(feature)) if feature.feature == OWNER_RELAY_FEATURE));
+        assert_eq!(refusal.effect(), proto::refusal::Effect::NotApplied);
+    }
+
+    #[test]
+    fn family_relay_requires_the_target_member_listener() {
+        let mut metadata = MetadataMap::new();
+        metadata.append(REQUIRE_FEATURES, FAMILY_RELAY_FEATURE.parse().unwrap());
+        assert_eq!(data_paths::FAMILY_SCAN, rtdb_wire::grpc::pool::FAMILY_SCAN_PATH);
+        assert_eq!(data_paths::FAMILY_RELAY_CAPABILITIES, rtdb_wire::grpc::pool::FAMILY_RELAY_CAPABILITIES_PATH);
+        for path in [data_paths::FAMILY_MEMBER_PAGE, data_paths::DESCENDANT_BINDING_PROBE] {
+            assert_eq!(DataService::route(path), Some(Route::FamilyMember));
+            assert_eq!(rtdb_wire::grpc::pool::authorized_pool_feature(path), Some(FAMILY_RELAY_FEATURE));
+        }
+        require_features(&metadata, false, true).unwrap();
+        assert!(advertised_capabilities(false, true).features.iter().any(|name| name == FAMILY_RELAY_FEATURE));
+        assert!(advertised_capabilities(true, false).features.iter().all(|name| name != FAMILY_RELAY_FEATURE));
+        let error = require_features(&metadata, true, false).unwrap_err();
+        let refusal = crate::protocol::status::decode_status_refusal(&error).unwrap();
+        assert!(matches!(&refusal.reason, Some(Reason::Unsupported(feature)) if feature.feature == FAMILY_RELAY_FEATURE));
         assert_eq!(refusal.effect(), proto::refusal::Effect::NotApplied);
     }
 

@@ -27,13 +27,16 @@ The cell ingress route contract carries one `rtdb.gateway.v1.PoolTarget` in `x-r
 Its separately configured client CA certifies one `urn:rtdb:client-cell:<cell>` URI and one `urn:rtdb:client-pool:<pool>` URI for each allowed data pool.
 An ordinary route requires the certificate to name the target pool.
 For owner-scoped `Changes` and `SealedChanges`, the selector may name the certificate-authorized home as `authorized_pool` and the physical owner pool as `pool`.
+For `FamilyMemberPage` and `DescendantBindingProbe`, the selector may name the certificate-authorized root pool and the member’s physical pool.
 The ingress authenticates the target member in its own cell and preserves the client's proved key for the target pool's capability admission.
-On cross-pool requests the ingress appends `x-rtdb-require: changes.owner-relay`, which requires the target to support owner-feed admission.
+On cross-pool requests the ingress requires `changes.owner-relay` for feeds or `typed.family-member-relay` for family reads and probes.
+The ingress checks the family relay feature through a private capability exchange with the addressed member.
 The Cell-owned ingress process uses the reserved `ingress` identity and the cell's client DNS wildcard.
 Under `rtdb-pool-http2/1` a data node accepts a relay from that cell's ingress identity and checks the pool and client key carried by each routed RPC.
 The relayed client metadata also names the pool the ingress authorized against the client certificate.
-When that pool differs from the node's pool, only `Changes` and `SealedChanges` handlers that verify the owner scope can admit the request.
-Those handlers must check the home recorded by the cell route register and the installed owner head before serving.
+The owner-feed handlers check the home recorded by the cell route register and the installed owner head before serving.
+The family member handlers check the named root's recorded route and the addressed member, then require the client's own chain under the cell roots.
+A private ingress exchange drives the root's ordered family scan while the ingress supplies its original client's key and credentials to each remote sub-read.
 The ingress identity carries no storage domain or operator authority.
 Clients multiplex calls to multiple pools on the same HTTPS connection and keep one target for each RPC stream.
 The initial SNI selects the client DNS endpoint and contributes to member ranking over the pool named in the RPC.

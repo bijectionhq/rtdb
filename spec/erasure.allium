@@ -489,22 +489,29 @@ rule ErasedUnitsStayClosed {
     -- A surviving parent attachment makes the unit discoverable by subject after its descendant's restore, loss or disposal.
     -- A serving writer supplies a hot member's linearizable head.
     -- A cold or ended member opens the newest checked root and settles any fenced log suffix without waking a writer.
-    -- The admitting node signs the canonical request digest, member ID, authenticated principal, exact grant chain and deadline under its pool key.
+    -- For a member in the root pool the admitting node signs the canonical request digest, member ID, authenticated principal, exact grant chain and deadline under its pool key.
     -- The receiving side verifies its own pool's signature, member and request, admits until not_after plus the skew ceiling, and reopens the chain under its pool roots.
+    -- Each cross-pool step uses the original client's Read and chain through the cell ingress with the root's authorized pool.
+    -- The ingress refuses a step carrying a pool delegation and requires the target to advertise typed.family-member-relay.
+    -- The target re-admits the client's chain against the routed TLS key under the cell's grant roots and checks Read for the member.
+    -- The target verifies the authoritative root pool and name, root and member audience and tenancy, the member's lineage, and the member's current local head.
+    -- A same-pool writer relay of a client-authenticated step re-admits the same client chain and rechecks the route.
+    -- A client-authenticated point probe requires Write and the exact binding label at the target.
+    -- A pool-signed delegation can be used only in its signing pool.
     -- The chain must cover the member's database audience and tenant.
     -- Every selected route must be readable under the member's own catalog and labels.
     -- Within the pool a node holding a grant chain can act for its authenticated principal.
     -- A placed member certifies its owner windows at the fixed intake ceiling and reads every window after the same exclusive keyset.
-    -- Each owner admission checks the delegated grant, the owner catalog and window, and the live retention floor before projecting bindings under the current family mask.
+    -- Each owner admission checks the verified member grant, the owner catalog and window, and the live retention floor before projecting bindings under the current family mask.
     -- The member merges the resulting windows in binding order and advances by the last returned row key.
-    -- A cross-pool move refuses Unsupported.
+    -- A changed pool route is resolved before the next member exchange while the continuation retains that member's original ceiling and keyset.
     -- An unreadable selection refuses ProtectedRowUnreadable, an unavailable member refuses incomplete Busy, and a member below its floor refuses BasisRetired.
     -- No unavailable or refusing member is skipped.
     -- Each hit carries the unit, the authenticated logical member ID, and the exact place and visibility label of the admitted binding row.
     -- The binding table is governed by _place, so the exact label equals the full member place even on a family selector.
     -- A placed owner window reports the certified logical member ID even when a physical owner's ID differs.
     -- An inherited binding reports the member being read.
-    -- A relay reply must echo the delegated member even on an empty page, and every hit must belong to that member and to the selected routes.
+    -- A relay reply must echo the admitted member even on an empty page, and every hit must belong to that member and to the selected routes.
     -- The embedded caller fixes its member enumeration and admits each member's scope before using the same binding projection on a masked memory read.
     -- A page includes an opaque continuation.
     -- FS1 covers live bindings in each member's current history and excludes bindings confined to undone intervals.

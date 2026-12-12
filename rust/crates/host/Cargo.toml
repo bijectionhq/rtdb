@@ -9,7 +9,7 @@ publish.workspace = true
 
 [features]
 default = []
-hosted = ["multi", "dep:rtdb-blob", "dep:rtdb-edge", "dep:rtdb-log", "rtdb-log/memory", "dep:rtdb-store", "dep:logkeeper", "dep:logkeeper-contract", "dep:tonic", "dep:tower", "hyper/http2"]
+hosted = ["multi", "dep:rtdb-adapter-api", "dep:rtdb-blob", "dep:rtdb-edge", "dep:rtdb-log", "rtdb-log/memory", "dep:rtdb-store", "dep:logkeeper", "dep:logkeeper-contract", "dep:tonic", "dep:tower", "hyper/http2"]
 multi = ["dep:logkeeper-proto", "dep:rtdb-fold-core", "dep:rtdb-keys", "dep:rtdb-store-fs", "dep:rtdb-unit-store", "dep:rtdb-erasure", "dep:rtdb-adapter-server", "dep:rtdb-native-api", "rtdb-flight-sql/multi", "dep:rtdb-writer", "dep:rtdb-shard", "dep:rtdb-shard-api", "dep:rtdb-maintenance", "dep:rtdb-identity"]
 cloudwatch = ["dep:aws-config", "dep:aws-sdk-cloudwatch"]
 
@@ -46,6 +46,7 @@ rtdb-net.workspace = true
 rtdb-fold-core = { workspace = true, optional = true }
 rtdb-fold-persisted.workspace = true
 rtdb-adapter-server = { workspace = true, optional = true }
+rtdb-adapter-api = { workspace = true, optional = true }
 rtdb-native-api = { workspace = true, optional = true }
 rtdb-observe.workspace = true
 async-trait.workspace = true

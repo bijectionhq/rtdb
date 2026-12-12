@@ -443,7 +443,8 @@ rule IngressClientCertificateNamesPools {
     -- The cell ingress validates the client certificate chain against its configured client issuer anchors.
     -- The certificate names the cell and an explicit set of data pools in URI subject alternative names.
     -- A protected request's capability at the target pool remains bound to the same TLS client key.
-    -- For a routed owner feed the authorized pool is the named home; otherwise it is the target itself.
+    -- A routed owner feed or family member exchange authorizes the named home or root pool.
+    -- An ordinary request authorizes its target pool.
     when: CellIngressRequestAuthorized(certificate_live, correct_cell, authorized_pool_in_certificate)
     requires: certificate_live and correct_cell and authorized_pool_in_certificate
 
@@ -464,24 +465,27 @@ rule CellIngressRelayBindsTheRequestOrigin {
 
 rule CellIngressRelayCarriesHomePool {
     -- Routing metadata carries the authenticated client key and the certificate-authorized pool.
-    -- A pool distinct from the authenticated destination is carried only to a Changes or SealedChanges handler that verifies owner scope and placement.
-    -- The target checks the authoritative home in the cell route register and the installed owner head before serving.
-    when: CellIngressCrossPoolOriginDispatched(ingress_peer, same_cell, addressed_pool, owner_feed_handler)
-    requires: ingress_peer and same_cell and addressed_pool and owner_feed_handler
+    -- Only owner feeds and family member exchanges can carry an authorized pool distinct from the authenticated destination.
+    -- An owner feed checks the authoritative home in the cell route register and the installed owner head before serving.
+    -- A family member checks the authoritative root route, lineage and its own member head, and re-admits the caller's chain.
+    -- The family relay capability probe is private to the verified ingress connection.
+    when: CellIngressCrossPoolOriginDispatched(ingress_peer, same_cell, addressed_pool, scoped_handler)
+    requires: ingress_peer and same_cell and addressed_pool and scoped_handler
 
     ensures:
-        owner_feed_handler
+        scoped_handler
 }
 
 rule CellIngressDispatchesEachAuthorizedRpc {
     -- One HTTP/2 session carries concurrent RPCs for several pools, with one fixed target for each RPC stream.
     -- SNI selects the client DNS endpoint and provides a routing hint for choosing a member.
     -- The edge checks the requested pool against the live certificate before contacting any node.
-    -- Only Changes and SealedChanges can name a different home pool for that check.
-    -- A cross-pool call requires the changes.owner-relay capability at the target, so a node that cannot interpret the routed home refuses it.
+    -- Changes, SealedChanges, FamilyMemberPage and DescendantBindingProbe can name a different authorized pool.
+    -- The ingress requires changes.owner-relay for an owner feed and negotiates typed.family-member-relay for a family member exchange.
+    -- The ingress opens the root scan and forwards each requested member exchange with the original TLS key and credentials.
     -- The edge forwards to a registered member of the target pool in the ingress's own cell and installs any relayed answer cutoff before passing the response to the client socket.
-    when: CellIngressRpcDispatched(target_named, pool_authorized, member_authenticated, same_cell, via_home, changes_rpc, owner_relay_required)
-    requires: target_named and pool_authorized and member_authenticated and same_cell and (not via_home or (changes_rpc and owner_relay_required))
+    when: CellIngressRpcDispatched(target_named, pool_authorized, member_authenticated, same_cell, via_home, scoped_rpc, relay_required)
+    requires: target_named and pool_authorized and member_authenticated and same_cell and (not via_home or (scoped_rpc and relay_required))
 
     ensures:
         pool_authorized and same_cell

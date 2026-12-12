@@ -1,4 +1,4 @@
-//! One public page of an issuance-bounded family scan and its same-pool member exchange.
+//! An issuance-bounded family scan and the receiving member exchanges.
 
 use std::{sync::Arc, time::Duration};
 
@@ -19,6 +19,7 @@ use rtdb_typed::{
 use rtdb_value::{
     error::{Kind, NotFoundKind},
     labels::{ProtectedRowUnreadable, ReaderScope},
+    names::PoolName,
 };
 use sha2::{Digest, Sha256};
 
@@ -26,6 +27,8 @@ use super::*;
 use crate::data::adapter::{FamilyMemberRouting, FamilyMemberTarget};
 
 mod descendant;
+mod ingress;
+pub(super) use ingress::FamilyRelay;
 
 pub(super) const FEATURE: &str = "typed.family-subject-hits";
 const MAX_TIME: Duration = Duration::from_secs(30);
@@ -187,10 +190,34 @@ impl Selection {
     }
 }
 
-struct MemberAuthority<'a> {
-    capability: AdmittedCapability,
-    account: Option<&'a str>,
-    delegation: member_read::VerifiedDelegation,
+enum MemberAuthority<'a> {
+    Delegated {
+        capability: AdmittedCapability,
+        account: Option<&'a str>,
+        delegation: member_read::VerifiedDelegation,
+    },
+    Client {
+        capability: &'a AdmittedCapability,
+        account: Option<&'a str>,
+        root: DatabaseId,
+        root_name: Option<String>,
+        home: PoolName,
+    },
+}
+
+impl MemberAuthority<'_> {
+    fn capability(&self) -> &AdmittedCapability {
+        match self {
+            Self::Delegated { capability, .. } => capability,
+            Self::Client { capability, .. } => capability,
+        }
+    }
+
+    fn account(&self) -> Option<&str> {
+        match self {
+            Self::Delegated { account, .. } | Self::Client { account, .. } => *account,
+        }
+    }
 }
 
 struct OwnerGrant<'a> {
@@ -204,20 +231,25 @@ struct OwnerGrant<'a> {
 #[async_trait::async_trait]
 impl FamilySubjectGrant for OwnerGrant<'_> {
     fn reader_scope(&self) -> ReaderScope {
-        self.authority.capability.reader_scope()
+        self.authority.capability().reader_scope()
     }
 
     fn mark_principal(&self) -> Option<[u8; 32]> {
-        Some(self.authority.capability.subject_key())
+        Some(self.authority.capability().subject_key())
     }
 
     async fn check(&self) -> rtdb_value::error::Result<()> {
-        self.routing
-            .admit_family_member(self.member, self.authority.account, self.authority.capability.coverage())
-            .await?;
+        let capability = self.authority.capability();
+        let account = self.authority.account();
+        if let MemberAuthority::Client { root, root_name, home, .. } = &self.authority {
+            self.routing.admit_routed_family(*root, root_name.as_deref(), self.member, home, account, capability.coverage()).await?;
+        }
+        self.routing.admit_family_member(self.member, account, capability.coverage()).await?;
         let now = self.wall.now();
-        self.authority.delegation.require_live(now.as_micros(), self.skew_ceil_micros)?;
-        self.authority.capability.check(now)
+        if let MemberAuthority::Delegated { delegation, .. } = &self.authority {
+            delegation.require_live(now.as_micros(), self.skew_ceil_micros)?;
+        }
+        capability.check(now)
     }
 }
 
@@ -332,6 +364,7 @@ impl DataService {
         egress: Arc<ConnectionEgress>,
         charged: Arc<MemoryReservation>,
         report: &ReadReport,
+        mut relay: Option<FamilyRelay>,
     ) -> Result<Response<Replies<proto::ReadReply>>, Status> {
         require_hit_support(&metadata)?;
         let routing = self
@@ -344,7 +377,6 @@ impl DataService {
             .get(rtdb_auth::CAPABILITY_CHAIN_HEADER)
             .ok_or_else(protected)?
             .as_encoded_bytes();
-        let signer = capability.pool_signer().ok_or_else(incomplete)?;
         let account = admitted.principal().user_id();
         let mut principal = capability.subject_key().to_vec();
         if let Some(account) = account {
@@ -380,7 +412,30 @@ impl DataService {
         context.update(admitted.principal().receipt_namespace().into_bytes());
         context.update(capability.pool().as_str().as_bytes());
         let context = context.finalize().into();
-        let run_member = |member: DatabaseId, ceiling, keyset| {
+        let mut run_member = async |member: DatabaseId, ceiling, keyset| {
+            let pool = routing.family_member_pool(member).await.map_err(member_error)?;
+            if &pool != capability.pool() {
+                let relay = relay.as_mut().ok_or_else(|| {
+                    unsupported_status(FAMILY_RELAY_FEATURE, "Cross-pool family reads require cell ingress")
+                })?;
+                let request = proto::FamilyMemberPageRequest {
+                    delegation: None,
+                    query: None,
+                    ceiling,
+                    keyset,
+                    routed: Some(proto::RoutedFamilyMember {
+                        root: to_wire(root),
+                        member: to_wire(member),
+                        authorized_pool: capability.pool().as_str().to_owned(),
+                    }),
+                };
+                let result = relay.read(pool, request).await?;
+                let reply = result.page.ok_or_else(incomplete)?;
+                selection.check_member_reply(&reply, member, ceiling)?;
+                let cutoff = self.member_cutoff(result.answer_deadline_nanos)?;
+                return Ok(MemberPage { reply, delivery: Delivery::Relayed(cutoff) });
+            }
+            let signer = capability.pool_signer().ok_or_else(incomplete)?;
             let mut delegation = proto::MemberReadDelegation {
                 principal: Bytes::copy_from_slice(&principal),
                 grant_chain: Bytes::copy_from_slice(grant),
@@ -389,26 +444,21 @@ impl DataService {
                 not_after,
                 signature: Bytes::new(),
             };
-            let sealed = member_read::seal(
+            member_read::seal(
                 &mut delegation,
                 capability.cell().as_str(),
                 capability.pool().as_str(),
                 &signer,
-            );
+            ).map_err(member_error)?;
             let request = proto::FamilyMemberPageRequest {
                 delegation: Some(delegation),
                 query: Some(body.clone()),
                 ceiling,
                 keyset,
+                routed: None,
             };
-            let origin = admitted.origin();
-            let cancellation = admitted.cancellation();
-            let selection = &selection;
-            async move {
-                sealed.map_err(member_error)?;
-                self.read_family_member(routing, request, member, selection, origin, cancellation)
-                    .await
-            }
+            self.read_family_member(routing, request, &selection, admitted.origin(), None, admitted.cancellation())
+                .await
         };
 
         let mut selected = None;
@@ -543,42 +593,66 @@ impl DataService {
         if capability.pool().as_str() != pool || !capability.rights().contains(needed) {
             return Err(protected());
         }
-        Ok(MemberAuthority {
+        Ok(MemberAuthority::Delegated {
             capability,
             account,
             delegation,
         })
     }
 
+    fn client_member_authority<'a>(
+        &self, routed: &proto::RoutedFamilyMember, admitted: &'a Admitted, needed: Right,
+        query: Option<&proto::ReadRequest>,
+    ) -> Result<(DatabaseId, MemberAuthority<'a>), Status> {
+        let root = DatabaseId::from_slice(&routed.root).ok_or_else(protected)?;
+        let member = DatabaseId::from_slice(&routed.member).ok_or_else(protected)?;
+        let home = PoolName::try_from(routed.authorized_pool.clone()).map_err(|_| protected())?;
+        let origin = admitted.origin();
+        let principal = admitted.principal();
+        let capability = principal.capability().ok_or_else(protected)?;
+        let local = self.ingress().ok_or_else(protected)?.pool();
+        if !matches!(capability.root(), rtdb_trust::capability::RootRef::Operator(_))
+            || capability.pool().as_str() != local
+            || !capability.rights().contains(needed)
+            || origin.proof.key() != Some(capability.subject_key())
+            || (!origin.relayed && origin.authorized_pool.as_ref() != Some(&home))
+            || query.and_then(|query| query.database_id.as_ref()).is_some_and(|id| id.as_ref() != root.0.as_slice())
+        {
+            return Err(protected());
+        }
+        let root_name = query.map(|query| query.database.clone());
+        Ok((member, MemberAuthority::Client { capability, account: principal.user_id(), root, root_name, home }))
+    }
+
     async fn read_family_member(
         &self,
         routing: &dyn FamilyMemberRouting,
         request: proto::FamilyMemberPageRequest,
-        member: DatabaseId,
         selection: &Selection,
         origin: RequestOrigin,
+        client: Option<(&Admitted, MetadataMap)>,
         cancellation: &tokio_util::sync::CancellationToken,
     ) -> Result<MemberPage, Status> {
-        let delegation = request.delegation.as_ref().ok_or_else(protected)?;
         let query = request.query.as_ref().ok_or_else(protected)?;
-        let verified = self
-            .member_authority(delegation, member_read::request_digest(query), member, Right::Read)
-            .await?;
-        let routed = origin.relayed;
-        let (target, skew_ceil_micros) = self.authorized_member(routing, member, &verified, origin).await?;
-        let authority = OwnerGrant {
-            authority: verified,
-            routing,
-            wall: self.0.wall.as_ref(),
-            member,
-            skew_ceil_micros,
+        let (member, authority) = match (&request.delegation, &request.routed, client.as_ref()) {
+            (Some(delegation), None, None) => {
+                let member = DatabaseId::from_slice(&delegation.member).ok_or_else(protected)?;
+                let authority = self.member_authority(delegation, member_read::request_digest(query), member, Right::Read).await?;
+                (member, authority)
+            }
+            (None, Some(routed), Some((admitted, _))) => self.client_member_authority(routed, admitted, Right::Read, Some(query))?,
+            _ => return Err(protected()),
         };
+        let routed = origin.relayed;
+        let (target, authority) = self.authorized_member(routing, member, authority, origin).await?;
         let keyset = request.keyset.as_ref().map(typed::keyset).transpose()?;
         match target {
             FamilyMemberTarget::Writer(WriterTarget::Peer(peer)) if !routed => {
-                let mut client = relay(peer).await.map_err(|_| incomplete())?;
+                let mut peer = relay(peer).await.map_err(|_| incomplete())?;
                 let ceiling = request.ceiling;
-                let response = client.family_member_page(request).await.map_err(|error| {
+                let metadata = client.map(|(_, metadata)| metadata).unwrap_or_default();
+                let request = Request::from_parts(metadata, Default::default(), request);
+                let response = peer.family_member_page(request).await.map_err(|error| {
                     if error.code() == tonic::Code::Unavailable
                         || error.code() == tonic::Code::Unknown
                     {
@@ -587,18 +661,7 @@ impl DataService {
                         error
                     }
                 })?;
-                let cutoff = response
-                    .metadata()
-                    .get(GATEWAY_ANSWER_DEADLINE_HEADER)
-                    .and_then(|value| value.to_str().ok()?.parse().ok())
-                    .and_then(|until| {
-                        DeliveryCutoff::from_wire_nanos(
-                            until,
-                            Arc::clone(&self.0.monotonic),
-                            Arc::clone(&self.0.wall),
-                        )
-                    })
-                    .ok_or_else(relay_read_deadline)?;
+                let cutoff = self.member_response_cutoff(response.metadata())?;
                 let reply = response.into_inner();
                 selection.check_member_reply(&reply, member, ceiling)?;
                 Ok(MemberPage {
@@ -627,7 +690,7 @@ impl DataService {
                     .await?;
                 attachment
                     .placed()
-                    .authorize_provisioned(authority.authority.account)
+                    .authorize_provisioned(authority.authority.account())
                     .map_err(member_error)?;
                 self.0
                     .catalog
@@ -658,29 +721,36 @@ impl DataService {
         }
     }
 
-    async fn authorized_member(
-        &self,
-        routing: &dyn FamilyMemberRouting,
+    async fn authorized_member<'a>(
+        &'a self,
+        routing: &'a dyn FamilyMemberRouting,
         member: DatabaseId,
-        authority: &MemberAuthority<'_>,
+        authority: MemberAuthority<'a>,
         origin: RequestOrigin,
-    ) -> Result<(FamilyMemberTarget, i64), Status> {
-        routing
-            .admit_family_member(member, authority.account, authority.capability.coverage())
-            .await
-            .map_err(member_error)?;
-        let skew_ceil = routing
-            .member_read_skew(member)
-            .await
-            .map_err(member_error)?
-            .unwrap_or(DEFAULT_SKEW_CEIL);
-        let skew_ceil_micros = i64::try_from(skew_ceil.as_micros()).map_err(|_| incomplete())?;
-        authority
-            .delegation
-            .require_live(self.0.wall.now().as_micros(), skew_ceil_micros)
-            .map_err(member_error)?;
+    ) -> Result<(FamilyMemberTarget, OwnerGrant<'a>), Status> {
+        let skew_ceil_micros = if matches!(&authority, MemberAuthority::Delegated { .. }) {
+            routing.admit_family_member(member, authority.account(), authority.capability().coverage()).await.map_err(member_error)?;
+            let skew_ceil = routing.member_read_skew(member).await.map_err(member_error)?.unwrap_or(DEFAULT_SKEW_CEIL);
+            i64::try_from(skew_ceil.as_micros()).map_err(|_| incomplete())?
+        } else {
+            0
+        };
+        let authority = OwnerGrant { authority, routing, wall: self.0.wall.as_ref(), member, skew_ceil_micros };
+        authority.check().await.map_err(member_error)?;
         let target = routing.family_member_target(member, origin).await.map_err(member_error)?;
-        Ok((target, skew_ceil_micros))
+        Ok((target, authority))
+    }
+
+    fn member_cutoff(&self, deadline: u64) -> Result<DeliveryCutoff, Status> {
+        DeliveryCutoff::from_wire_nanos(deadline, Arc::clone(&self.0.monotonic), Arc::clone(&self.0.wall))
+            .ok_or_else(relay_read_deadline)
+    }
+
+    fn member_response_cutoff(&self, metadata: &MetadataMap) -> Result<DeliveryCutoff, Status> {
+        let until = metadata.get(GATEWAY_ANSWER_DEADLINE_HEADER)
+            .and_then(|value| value.to_str().ok()?.parse().ok())
+            .ok_or_else(relay_read_deadline)?;
+        self.member_cutoff(until)
     }
 
     async fn local_family_subject_page(
@@ -734,34 +804,26 @@ impl DataService {
         request: Request<proto::FamilyMemberPageRequest>,
     ) -> Result<Response<proto::FamilyMemberPageReply>, Status> {
         let routing = self.family_member_routing().ok_or_else(incomplete)?;
-        let peer = PublicCall::of(&request)?;
         let egress =
-            rtdb_grpc::router::require_egress::<Arc<ConnectionEgress>>(request.extensions())?
-                .clone();
-        let _charged = charge(peer.memory(), request.get_ref().encoded_len(), 32)?;
-        let origin = RequestOrigin {
-            relayed: true,
-            ..Default::default()
+            rtdb_grpc::router::require_egress::<Arc<ConnectionEgress>>(request.extensions())?.clone();
+        let (selection, _) = Selection::open(request.get_ref().query.as_ref().ok_or_else(protected)?)?;
+        let body_bytes = request.get_ref().encoded_len();
+        let page = if request.get_ref().routed.is_some() {
+            self.require_features(request.metadata())?;
+            let admitted = Admitted::of(&request)?;
+            let (metadata, _, body) = request.into_parts();
+            let _charged = charge(admitted.memory(), body_bytes, 32)?;
+            run(&admitted, self.read_family_member(
+                routing, body, &selection, admitted.origin(), Some((&admitted, metadata)), admitted.cancellation(),
+            ), RefusalEffect::NotApplied).await??
+        } else {
+            let peer = PublicCall::of(&request)?;
+            let _charged = charge(peer.memory(), body_bytes, 32)?;
+            let origin = RequestOrigin { relayed: true, ..Default::default() };
+            peer.cancellation().run_until_cancelled(self.read_family_member(
+                routing, request.into_inner(), &selection, origin, None, peer.cancellation(),
+            )).await.ok_or_else(incomplete)??
         };
-        let body = request.into_inner();
-        let member = body
-            .delegation
-            .as_ref()
-            .and_then(|d| DatabaseId::from_slice(&d.member))
-            .ok_or_else(protected)?;
-        let (selection, _) = Selection::open(body.query.as_ref().ok_or_else(protected)?)?;
-        let page = peer
-            .cancellation()
-            .run_until_cancelled(self.read_family_member(
-                routing,
-                body,
-                member,
-                &selection,
-                origin,
-                peer.cancellation(),
-            ))
-            .await
-            .ok_or_else(incomplete)??;
         let cutoff = page.delivery.cutoff().ok_or_else(relay_read_deadline)?;
         let mut response = Response::new(page.reply);
         set_cutoff(response.metadata_mut(), &cutoff)?;

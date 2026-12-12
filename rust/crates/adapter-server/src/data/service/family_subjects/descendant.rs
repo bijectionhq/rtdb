@@ -21,13 +21,8 @@ struct MemberProbe {
 }
 
 struct PointGrant<'a> {
-    service: &'a DataService,
-    routing: &'a dyn FamilyMemberRouting,
-    signed: &'a proto::MemberReadDelegation,
-    digest: [u8; 32],
-    member: DatabaseId,
-    principal: [u8; 32],
-    skew_ceil_micros: i64,
+    authority: &'a OwnerGrant<'a>,
+    delegated: Option<(&'a DataService, &'a proto::MemberReadDelegation, [u8; 32])>,
     bindings: &'a [BindingRef],
 }
 
@@ -42,20 +37,18 @@ fn write_visibility(capability: &AdmittedCapability) -> DecisionVisibility {
 #[async_trait::async_trait]
 impl FamilyPointGrant for PointGrant<'_> {
     fn mark_principal(&self) -> [u8; 32] {
-        self.principal
+        self.authority.authority.capability().subject_key()
     }
 
     async fn check_write(&self, ordinal: usize, binding: &BindingRef) -> rtdb_value::error::Result<()> {
-        if self.bindings.get(ordinal) != Some(binding) || binding.intent.descendant() != Some(self.member) {
+        if self.bindings.get(ordinal) != Some(binding) || binding.intent.descendant() != Some(self.authority.member) {
             return Err(ProtectedRowUnreadable.into());
         }
-        let authority = self.service.member_authority(self.signed, self.digest, self.member, Right::Write)
-            .await.map_err(anomaly)?;
-        self.routing.admit_family_member(self.member, authority.account, authority.capability.coverage()).await?;
-        let now = self.service.0.wall.now();
-        authority.delegation.require_live(now.as_micros(), self.skew_ceil_micros)?;
-        authority.capability.check(now)?;
-        if !write_visibility(&authority.capability).admits_write_label(&binding.place) {
+        if let Some((service, delegation, digest)) = self.delegated {
+            service.member_authority(delegation, digest, self.authority.member, Right::Write).await.map_err(anomaly)?;
+        }
+        self.authority.check().await?;
+        if !write_visibility(self.authority.authority.capability()).admits_write_label(&binding.place) {
             return Err(ProtectedRowUnreadable.into());
         }
         Ok(())
@@ -79,22 +72,29 @@ impl DataService {
     }
 
     async fn read_descendant_probe(
-        &self, request: proto::DescendantBindingProbeRequest, routed: bool,
+        &self, request: proto::DescendantBindingProbeRequest, origin: RequestOrigin,
+        client: Option<(&Admitted, MetadataMap)>,
         cancellation: &tokio_util::sync::CancellationToken,
     ) -> Result<MemberPage<proto::DescendantBindingProbeReply>, Status> {
         let routing = self.family_member_routing().ok_or_else(incomplete)?;
-        let delegation = request.delegation.as_ref().ok_or_else(protected)?;
-        let member = DatabaseId::from_slice(&delegation.member).ok_or_else(protected)?;
         if request.parent_request_digest.len() != 32 || request.bindings.is_empty() {
             return Err(protected());
         }
-        let authority = self.member_authority(
-            delegation, member_read::descendant_probe_digest(&request), member, Right::Write,
-        ).await?;
-        let origin = RequestOrigin { relayed: routed, ..Default::default() };
-        let (target, skew_ceil_micros) = self.authorized_member(routing, member, &authority, origin).await?;
+        let (member, authority) = match (&request.delegation, &request.routed, client.as_ref()) {
+            (Some(delegation), None, None) => {
+                let member = DatabaseId::from_slice(&delegation.member).ok_or_else(protected)?;
+                let authority = self.member_authority(
+                    delegation, member_read::descendant_probe_digest(&request), member, Right::Write,
+                ).await?;
+                (member, authority)
+            }
+            (None, Some(routed), Some((admitted, _))) => self.client_member_authority(routed, admitted, Right::Write, None)?,
+            _ => return Err(protected()),
+        };
+        let routed = origin.relayed;
+        let (target, authority) = self.authorized_member(routing, member, authority, origin).await?;
         let bindings = request.bindings.iter().map(binding_ref_from_wire).collect::<Result<Vec<_>, _>>()?;
-        let visibility = write_visibility(&authority.capability);
+        let visibility = write_visibility(authority.authority.capability());
         if bindings.iter().any(|binding| {
             binding.intent.descendant() != Some(member) || !visibility.admits_write_label(&binding.place)
         }) {
@@ -102,19 +102,17 @@ impl DataService {
         }
         let (database, attached, source, _hold) = match target {
             FamilyMemberTarget::Writer(WriterTarget::Peer(peer)) if !routed => {
-                let mut client = relay(peer).await.map_err(|_| incomplete())?;
-                let response = client.descendant_binding_probe(request).await?;
-                let cutoff = response.metadata().get(GATEWAY_ANSWER_DEADLINE_HEADER)
-                    .and_then(|value| value.to_str().ok()?.parse().ok())
-                    .and_then(|until| DeliveryCutoff::from_wire_nanos(
-                        until, Arc::clone(&self.0.monotonic), Arc::clone(&self.0.wall),
-                    )).ok_or_else(relay_read_deadline)?;
+                let mut peer = relay(peer).await.map_err(|_| incomplete())?;
+                let metadata = client.map(|(_, metadata)| metadata).unwrap_or_default();
+                let request = Request::from_parts(metadata, Default::default(), request);
+                let response = peer.descendant_binding_probe(request).await?;
+                let cutoff = self.member_response_cutoff(response.metadata())?;
                 return Ok(MemberPage { reply: response.into_inner(), delivery: Delivery::Relayed(cutoff) });
             }
             FamilyMemberTarget::Writer(WriterTarget::Local { catalog, hold }) => {
                 let attachment = self.0.catalog.serving(&catalog).map_err(|_| incomplete())?;
                 if attachment.placed().database_id() != member.0 { return Err(protected()); }
-                attachment.placed().authorize_provisioned(authority.account).map_err(member_error)?;
+                attachment.placed().authorize_provisioned(authority.authority.account()).map_err(member_error)?;
                 (None, Some(attachment), MemberRead::Writer, Some(hold))
             }
             FamilyMemberTarget::Dormant(database) if !routed => (Some(database), None, MemberRead::Dormant, None),
@@ -123,19 +121,16 @@ impl DataService {
         let database = attached.as_ref().map(|attachment| attachment.placed()).or(database.as_ref()).ok_or_else(incomplete)?;
         if database.database_id() != member.0 { return Err(protected()); }
         let history = routing.family_subject_history(member).map_err(member_error)?;
-        let grant = PointGrant {
-            service: self, routing, signed: delegation, digest: member_read::descendant_probe_digest(&request),
-            member, principal: authority.capability.subject_key(), skew_ceil_micros, bindings: &bindings,
-        };
+        let delegated = request.delegation.as_ref().map(|delegation| {
+            (self, delegation, member_read::descendant_probe_digest(&request))
+        });
+        let grant = PointGrant { authority: &authority, delegated, bindings: &bindings };
         let (results, delivery) = database.descendant_binding_probe(
             source, &history, &grant, &visibility, &bindings, cancellation,
         ).await.map_err(member_error)?;
-        let now = self.0.wall.now();
-        authority.delegation.require_live(now.as_micros(), skew_ceil_micros).map_err(member_error)?;
-        authority.capability.check(now).map_err(member_error)?;
-        routing.admit_family_member(member, authority.account, authority.capability.coverage()).await.map_err(member_error)?;
+        authority.check().await.map_err(member_error)?;
         if let Some(attachment) = &attached {
-            database.authorize_provisioned(authority.account).map_err(member_error)?;
+            database.authorize_provisioned(authority.authority.account()).map_err(member_error)?;
             self.0.catalog.require_current(attachment).map_err(|_| incomplete())?;
         }
         let grant = delivery.grant(cancellation).await.map_err(member_error)?;
@@ -146,12 +141,24 @@ impl DataService {
     pub(in crate::data::service) async fn descendant_binding_probe(
         &self, request: Request<proto::DescendantBindingProbeRequest>,
     ) -> Result<Response<proto::DescendantBindingProbeReply>, Status> {
-        let peer = PublicCall::of(&request)?;
         let egress = rtdb_grpc::router::require_egress::<Arc<ConnectionEgress>>(request.extensions())?.clone();
-        let _charged = charge(peer.memory(), request.get_ref().encoded_len(), 32)?;
-        let page = peer.cancellation().run_until_cancelled(
-            self.read_descendant_probe(request.into_inner(), true, peer.cancellation()),
-        ).await.ok_or_else(incomplete)??;
+        let body_bytes = request.get_ref().encoded_len();
+        let page = if request.get_ref().routed.is_some() {
+            self.require_features(request.metadata())?;
+            let admitted = Admitted::of(&request)?;
+            let (metadata, _, body) = request.into_parts();
+            let _charged = charge(admitted.memory(), body_bytes, 32)?;
+            run(&admitted, self.read_descendant_probe(
+                body, admitted.origin(), Some((&admitted, metadata)), admitted.cancellation(),
+            ), RefusalEffect::NotApplied).await??
+        } else {
+            let peer = PublicCall::of(&request)?;
+            let _charged = charge(peer.memory(), body_bytes, 32)?;
+            let origin = RequestOrigin { relayed: true, ..Default::default() };
+            peer.cancellation().run_until_cancelled(
+                self.read_descendant_probe(request.into_inner(), origin, None, peer.cancellation()),
+            ).await.ok_or_else(incomplete)??
+        };
         let cutoff = page.delivery.cutoff().ok_or_else(relay_read_deadline)?;
         let mut response = Response::new(page.reply);
         set_cutoff(response.metadata_mut(), &cutoff)?;
@@ -173,6 +180,7 @@ impl DescendantBindingReader for MemberProbe {
             delegation: None,
             parent_request_digest: Bytes::copy_from_slice(&self.request_digest),
             bindings: bindings.iter().map(binding_ref_to_wire).collect(),
+            routed: None,
         };
         let mut delegation = proto::MemberReadDelegation {
             principal: identity.into(),
@@ -185,7 +193,7 @@ impl DescendantBindingReader for MemberProbe {
         member_read::seal(&mut delegation, capability.cell().as_str(), capability.pool().as_str(), &signer)?;
         request.delegation = Some(delegation);
         let cancellation = self.admitted.cancellation();
-        let page = self.service.read_descendant_probe(request, false, cancellation).await.map_err(anomaly)?;
+        let page = self.service.read_descendant_probe(request, RequestOrigin::default(), None, cancellation).await.map_err(anomaly)?;
         if page.delivery.cutoff().is_none_or(|cutoff| !cutoff.is_live()) {
             return Err(anomaly(relay_read_deadline()));
         }

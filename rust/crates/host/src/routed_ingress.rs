@@ -12,10 +12,12 @@ use rtdb_grpc::origin::{GATEWAY_ANSWER_DEADLINE_HEADER, set_routed_client};
 use rtdb_identity::ingress::{ClientPoolTrust, IngressClient};
 use rtdb_net::{NetStream, listen::Listening};
 use rtdb_value::{error::{Anomaly, Result}, names::PoolName};
-use rtdb_wire::grpc::{anomaly, pool::{OWNER_RELAY_FEATURE, owner_feed_path, take_target}};
+use rtdb_wire::grpc::{anomaly, pool::{FAMILY_RELAY_CAPABILITIES_PATH, FAMILY_RELAY_FEATURE, FAMILY_SCAN_PATH, authorized_pool_feature, take_target}};
 use tokio::sync::OnceCell;
 use tonic::{Status, body::Body, codegen::Service, metadata::MetadataMap, transport::{Channel, Endpoint}};
 use tower::ServiceExt;
+
+mod family;
 
 const MAX_CHANNELS: usize = 1024;
 const MAX_STREAMS_PER_CLIENT: u32 = 128;
@@ -93,10 +95,17 @@ impl RoutedIngress {
         let pool = admit_route(&mut request, client, now, remote)?;
         let watch = request.uri().path() == WATCH_SESSION;
         let read = request.uri().path() == DATA_READ;
+        let family = read && family::requires_family_hits(request.headers());
         let report_deadline = request.headers().get(GATEWAY_ANSWER_DEADLINE_HEADER).is_some_and(|value| value == "forward");
         request.headers_mut().remove(GATEWAY_ANSWER_DEADLINE_HEADER);
         if !watch {
             request.headers_mut().insert(GATEWAY_ANSWER_DEADLINE_HEADER, http::HeaderValue::from_static("forward"));
+        }
+        if family {
+            return Ok(self.forward_family(request.map(Body::new), client, hint, remote, &pool, fence, report_deadline).await);
+        }
+        if authorized_pool_feature(request.uri().path()) == Some(FAMILY_RELAY_FEATURE) {
+            return Ok(self.forward_member_exchange(request.map(Body::new), &pool, hint, fence, report_deadline).await);
         }
         let mut channel = self.channel(&pool, hint, watch).await?;
         let ready = channel.ready().await.map_err(|_| Status::unavailable("The target pool connection is unavailable"))?;
@@ -173,15 +182,19 @@ fn admit_route<B>(
 ) -> std::result::Result<PoolName, Status> {
     let mut metadata = MetadataMap::from_headers(std::mem::take(request.headers_mut()));
     let target = take_target(&mut metadata)?;
+    if matches!(request.uri().path(), FAMILY_SCAN_PATH | FAMILY_RELAY_CAPABILITIES_PATH) {
+        return Err(Status::permission_denied("The family scan exchange is private to cell ingress"));
+    }
+    let feature = authorized_pool_feature(request.uri().path());
     let authorized_pool = match target.authorized_pool.as_ref() {
-        Some(home) if owner_feed_path(request.uri().path()) => home,
-        Some(_) => return Err(Status::permission_denied("An authorized home pool can route only Changes or SealedChanges")),
+        Some(home) if feature.is_some() => home,
+        Some(_) => return Err(Status::permission_denied("This RPC does not allow an authorized pool")),
         None => &target.pool,
     };
     let key = client.authorize(authorized_pool, now).map_err(anomaly)?;
     *request.headers_mut() = metadata.into_headers();
-    if authorized_pool != &target.pool {
-        request.headers_mut().append("x-rtdb-require", http::HeaderValue::from_static(OWNER_RELAY_FEATURE));
+    if authorized_pool != &target.pool && let Some(feature) = feature {
+        request.headers_mut().append("x-rtdb-require", http::HeaderValue::from_static(feature));
     }
     set_routed_client(request.headers_mut(), &target.pool, authorized_pool, key, remote);
     Ok(target.pool)
@@ -193,11 +206,11 @@ mod tests {
     use prost::Message;
     use rcgen::{BasicConstraints, CertificateParams, ExtendedKeyUsagePurpose, IsCa, Issuer, KeyPair, SanType};
     use rtdb_value::names::CellName;
-    use rtdb_wire::{gateway::v1::RoutedClient, grpc::pool::{POOL_TARGET_HEADER, target, target_owner_feed}};
+    use rtdb_wire::{gateway::v1::RoutedClient, grpc::pool::{OWNER_RELAY_FEATURE, POOL_TARGET_HEADER, target, target_owner_feed}};
     use std::time::{Duration, UNIX_EPOCH};
 
     #[test]
-    fn the_ingress_authorizes_the_database_pool_and_forwards_to_the_owner_pool() {
+    fn the_ingress_authorizes_the_root_pool_and_forwards_only_supported_cross_pool_routes() {
         let ca_key = KeyPair::generate().unwrap();
         let mut ca_params = CertificateParams::default();
         ca_params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
@@ -229,13 +242,18 @@ mod tests {
             request
         };
 
-        for path in ["/rtdb.data.v1.Data/Changes", "/rtdb.data.v1.Data/SealedChanges"] {
+        for (path, feature) in [
+            ("/rtdb.data.v1.Data/Changes", OWNER_RELAY_FEATURE),
+            ("/rtdb.data.v1.Data/SealedChanges", OWNER_RELAY_FEATURE),
+            ("/rtdb.data.v1.Data/FamilyMemberPage", FAMILY_RELAY_FEATURE),
+            ("/rtdb.data.v1.Data/DescendantBindingProbe", FAMILY_RELAY_FEATURE),
+        ] {
             let mut routed = request(path, &owner, Some(&home));
             assert_eq!(admit_route(&mut routed, &client, now, None).unwrap(), owner);
             let metadata = MetadataMap::from_headers(routed.into_parts().0.headers);
             assert!(metadata.get_bin(POOL_TARGET_HEADER).is_none());
             let features: Vec<_> = metadata.get_all("x-rtdb-require").iter().map(|value| value.to_str().unwrap()).collect();
-            assert_eq!(features, ["changes.pin-bound", OWNER_RELAY_FEATURE]);
+            assert_eq!(features, ["changes.pin-bound", feature]);
             let bytes = metadata.get_bin("x-rtdb-routed-client-bin").unwrap().to_bytes().unwrap();
             let forwarded = RoutedClient::decode(bytes).unwrap();
             assert_eq!(forwarded.pool, owner.as_str());
@@ -250,6 +268,10 @@ mod tests {
                 admit_route(&mut expired, &client, client.not_after(), None).unwrap_err().code(),
                 tonic::Code::PermissionDenied,
             );
+        }
+        for private in [FAMILY_SCAN_PATH, FAMILY_RELAY_CAPABILITIES_PATH] {
+            let mut attempted = request(private, &home, None);
+            assert_eq!(admit_route(&mut attempted, &client, now, None).unwrap_err().code(), tonic::Code::PermissionDenied);
         }
         for path in [DATA_READ, "/rtdb.data.v1.Data/Submit", WATCH_SESSION, "/rtdb.data.v1.Data/ChangesOther"] {
             let mut refused = request(path, &owner, Some(&home));
