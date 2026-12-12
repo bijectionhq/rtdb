@@ -155,7 +155,7 @@ impl crate::ShardReads {
     /// Proves the completed cell window of a strict scan at the scan's pinned cut.
     pub async fn authenticated_scan_page(
         &self, database: Uuid, version: Version, requested: &Selection, completed: CellRange,
-        covered_from: u64, incarnation_lsn: u64,
+        covered_from: u64, incarnation_lsn: Lsn,
     ) -> Result<Certificate> {
         let selection = certificate::scan_page_selection(requested, completed, covered_from)
             .map_err(certificate::Invalid::anomaly)?;
