@@ -30,10 +30,18 @@
     },
     {
       "paths": [
+        "rust/crates/shard/src/multi/lost_xact.rs"
+      ],
+      "require": {
+        "a lost copy is read above its previous frontier and through the settled end (R87 SL′)": "end:\\s+log\\.settled_end\\(\\)\\.await\\?,[\\s\\S]*?Pending::Copy\\s+\\{\\s+shard,\\s+after,\\s+\\.\\.\\s+\\}\\s+=>\\s+\\(shard,\\s+after\\),[\\s\\S]*?\\.stream_end_at\\(shard,\\s+after,\\s+settled_log\\.end\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/shard/src/multi/home.rs"
       ],
       "require": {
-        "a lost copy is read above its previous frontier and through the settled end (R87 SL′)": "let\\s+end\\s+=\\s+match\\s+self\\.log\\.settled_end\\(\\)\\.await\\s+\\{[\\s\\S]*?let\\s+lost\\s+=\\s+self\\.lock\\(\\)\\.xacts\\.lost\\(\\);[\\s\\S]*?let\\s+read\\s+=\\s+self\\.log\\.stream_end_at\\(shard,\\s+after,\\s+end\\)\\.await;"
+        "home reconciles each lost copy with its own saved frontier and the settled prefix (R87 SL′)": "let\\s+settled\\s+=\\s+match\\s+SettledLog::read\\(self\\.log\\.as_ref\\(\\)\\)\\.await\\s+\\{[\\s\\S]*?let\\s+lost\\s+=\\s+self\\.lock\\(\\)\\.xacts\\.lost\\(\\);\\s+for\\s+\\(shard,\\s+v,\\s+after\\)\\s+in\\s+lost\\s+\\{\\s+let\\s+outcome\\s+=\\s+reconcile\\(\\&settled,\\s+Pending::Copy\\s+\\{\\s+shard,\\s+v,\\s+after\\s+\\}\\)\\.await;\\s+pushed\\s+\\|=\\s+self\\.lock\\(\\)\\.apply_reconciliation\\(outcome\\);"
       }
     }
   ]

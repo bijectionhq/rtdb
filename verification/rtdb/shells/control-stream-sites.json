@@ -155,10 +155,10 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/multi/home.rs"
+        "rust/crates/shard/src/multi/lost_xact.rs"
       ],
       "require": {
-        "lost globals read back only from the Home stream": "let\\s+read\\s+=\\s+self\\.log\\.stream_end_at\\(ShardId::HOME,\\s+after,\\s+end\\)\\.await;[\\s\\S]*?state\\.recovered_global\\(version,\\s+frames\\.into_iter\\(\\)\\.find\\(\\|frame\\|\\s+frame\\.version\\s+==\\s+version\\)\\)"
+        "lost globals read back only from the Home stream": "Pending::Global\\s+\\{\\s+after,\\s+\\.\\.\\s+\\}\\s+=>\\s+\\(ShardId::HOME,\\s+after\\),[\\s\\S]*?\\.stream_end_at\\(shard,\\s+after,\\s+settled_log\\.end\\)[\\s\\S]*?Pending::Global\\s+\\{\\s+version,\\s+\\.\\.\\s+\\}\\s+=>\\s+Reconciliation::Global\\s+\\{\\s+version,\\s+landed:\\s+frames\\.into_iter\\(\\)\\.find\\(\\|frame\\|\\s+frame\\.version\\s+==\\s+version\\),"
       }
     },
     {

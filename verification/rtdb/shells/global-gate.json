@@ -54,10 +54,26 @@
     },
     {
       "paths": [
+        "rust/crates/shard/src/multi/lost_xact.rs"
+      ],
+      "require": {
+        "home reads back each lost global of its own above its stream's head before the lost group, and recovers it": "Pending::Global\\s+\\{\\s+after,\\s+\\.\\.\\s+\\}\\s+=>\\s+\\(ShardId::HOME,\\s+after\\),[\\s\\S]*?\\.stream_end_at\\(shard,\\s+after,\\s+settled_log\\.end\\)[\\s\\S]*?Pending::Global\\s+\\{\\s+version,\\s+\\.\\.\\s+\\}\\s+=>\\s+Reconciliation::Global\\s+\\{\\s+version,\\s+landed:\\s+frames\\.into_iter\\(\\)\\.find\\(\\|frame\\|\\s+frame\\.version\\s+==\\s+version\\),"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/shard/src/multi/home.rs"
       ],
       "require": {
-        "home reads back each lost global of its own above its stream's head before the lost group, and recovers it": "let\\s+read\\s+=\\s+self\\.log\\.stream_end_at\\(ShardId::HOME,\\s+after,\\s+end\\)\\.await;[\\s\\S]*?Ok\\(frames\\)\\s+=>\\s+state\\.recovered_global\\(version,\\s+frames\\.into_iter\\(\\)\\.find\\(\\|frame\\|\\s+frame\\.version\\s+==\\s+version\\)\\)"
+        "home reconciles every lost global using its saved pre-append frontier": "let\\s+lost_globals:\\s+Vec<_>\\s+=\\s+self\\.lock\\(\\)\\.lost_globals\\.iter\\(\\)\\.map\\(\\|\\(version,\\s+lost\\)\\|\\s+\\(\\*version,\\s+lost\\.after\\)\\)\\.collect\\(\\);\\s+for\\s+\\(version,\\s+after\\)\\s+in\\s+lost_globals\\s+\\{\\s+let\\s+outcome\\s+=\\s+reconcile\\(\\&settled,\\s+Pending::Global\\s+\\{\\s+version,\\s+after\\s+\\}\\)\\.await;\\s+self\\.lock\\(\\)\\.apply_reconciliation\\(outcome\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/home.rs"
+      ],
+      "require": {
+        "home applies the reconciled global under the version it recovered": "Reconciliation::Global\\s+\\{\\s+version,\\s+landed\\s+\\}\\s+=>\\s+\\{\\s+self\\.recovered_global\\(version,\\s+landed\\);"
       }
     },
     {

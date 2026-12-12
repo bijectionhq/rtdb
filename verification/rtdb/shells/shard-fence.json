@@ -67,6 +67,7 @@
       "paths": [
         "rust/crates/shard/src/multi/own/own_log.rs",
         "rust/crates/shard/src/multi/home.rs",
+        "rust/crates/shard/src/multi/lost_xact.rs",
         "rust/crates/shard/src/multi/tests/model/runtime.rs"
       ],
       "forbid": {
