@@ -2770,6 +2770,18 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("stale-work-bound", law, original, mutants)
 
+    def test_r130_retirement_waits_for_family_grants_and_publications(self):
+        for law, original, mutants in (
+            ("both granted and publishing instances constrain retirement",
+             "FencePhase::Granted { v } => v,", ("FencePhase::Granted { .. } => return false,",)),
+            ("both granted and publishing instances constrain retirement",
+             "FencePhase::Publishing { mark } => Version(mark),", ("FencePhase::Publishing { .. } => return false,",)),
+            ("the family slot blocks inclusive positions and incomparable issuers",
+             "instance.identity.issuer != issuer || position <= through",
+             ("instance.identity.issuer == issuer && position <= through", "instance.identity.issuer != issuer || position < through")),
+        ):
+            self.check_rejected_replacements("retired-after-publication", law, original, mutants)
+
     def test_r130_page_replay_windows(self):
         for shell, law, original, mutant in (
             ("page-residue-covers-subtree", "every member of the holder's subtree must clear the page",

@@ -5960,3 +5960,13 @@ Model reseal as replacement by an injective generation unit and prove that closi
   An undeclared bound never authorizes release.
 - maps-to: audit 15 §16.6–16.7 RN3-S and SWB3.
 - mutation-controls: Use the current bound or the witnessed upper bound, expire early, or allow an undeclared bound to expire.
+
+### R130 retirement against family holds
+
+- status: todo
+- files: `rust/crates/unit-store/src/crypt/lineage/hold_fence.rs`
+- obligation: Retirement must wait for every family slot instance granted or publishing at or below its cut.
+  Show that a foreign issuer's unrelated numeric position cannot stand in for proof that its instance is newer.
+  Bind the slot observation to the retirement swap at cutover.
+- maps-to: audit 15 §16.3 RN-H1 and H.19.0.
+- mutation-controls: Ignore either phase, admit equal positions, or discard foreign lines.

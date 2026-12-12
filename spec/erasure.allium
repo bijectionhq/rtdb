@@ -246,6 +246,8 @@ entity EraseStatusAnswer {
     -- PAGE-GC requires both an empty holder set and committed origin retirement, and a released roster entry cannot acquire new holders.
     -- SWB3 requires the keepers' witnessed lower bound to reach the retirement decision's commit instant plus the stale-work bound recorded at that decision.
     -- A later raise does not alter a committed fence's deadline, and a plain-unit fence decided with an undeclared bound stays for the lineage's life.
+    -- RN-H1 requires the family slot to have no Granted or Publishing instance at or below the retirement cut.
+    -- A Granted or Publishing instance on another issuer's line cannot be certified newer by comparing their numeric versions.
     -- A member stays in the floor calculation until its disposal has settled, and an unavailable member floor prevents retirement.
     -- A disposal publishes its retention edge before unlinking the live fork, and releases it only after the disposal receipt lands.
     -- Collection examines a prefix of committed entries and stops at the first one whose cut is at or above the family minimum or whose complete purge receipt is not archived.
