@@ -572,6 +572,8 @@ The place-addressed port requires one owner of a matched place until the SHARD c
 ## Due queue
 
 Each node's `DueRunner` fires only the due-queue shards it ranks first for, and fires each invitation under a claim: one CAS of the item's subject index retires the fired generation and indexes a successor one escalation ceiling ahead (`ClaimDueInvitation`).
+Acquiring a due range reconciles that range alone.
+When the pool directory reports a changed revision for that range, the tenure clears its repair cursor and schedules immediate repair.
 The firing module renews and settles the claim, while the due-report register applies the ordered per-database report after its invitations are armed.
 The source checks the move fence before claiming, before dispatch, and before settlement so staging can still find the invitation when a move overtakes a fire.
 An item is one chain across its generations: an arm finds the item under its own key or under the key a claim or back-off re-timed it to (same kind, same armed deadline), and re-enqueues it as it stands, so reports never add a second chain or re-time a backing-off one (`ArmJoinsTheItemsChain`).

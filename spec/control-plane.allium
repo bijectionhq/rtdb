@@ -1225,6 +1225,7 @@ entity DueShardTenure {
 
     invariant FiresOnlyWhileRankingFirst {
         -- A tenure asks whether its node still ranks first before every batch and again before every fire in it, and ends when it does not; a fire already claimed runs to its end under its claim.
+        -- Acquisition reconciles the owned range alone, and a change to that range's durable directory revision schedules its repair from the beginning.
         firing implies (ranks_first and reconciled)
     }
 }
