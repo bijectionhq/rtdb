@@ -2276,6 +2276,7 @@ async fn a_filtered_fork_hides_id_bounds_until_its_birth_record_is_opened() {
         feed_key: b"filtered-fork".to_vec(),
         window: rtdb_history::history_pin::MAX_HISTORY_WINDOW,
         expires_at: now_micros().div_euclid(1_000) + 60_000,
+        edep_cover: None,
     }).await.unwrap();
     let LifecycleOutcome::Forked { child: prepared_child, birth_bytes, .. } = outcome else {
         panic!("expected Forked outcome: {outcome:?}");
@@ -2548,6 +2549,7 @@ async fn a_plain_drop_cannot_supply_a_reserved_fork_even_with_exact_evidence() {
         feed_key: b"dropped-fork".to_vec(),
         window: rtdb_history::history_pin::MAX_HISTORY_WINDOW,
         expires_at: now_micros().div_euclid(1_000) + 60_000,
+        edep_cover: None,
     }).await;
     assert!(refused.is_err());
     node.kill().await;

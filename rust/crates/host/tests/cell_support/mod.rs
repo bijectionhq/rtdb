@@ -1032,6 +1032,7 @@ impl Node {
             class: DatabaseClass::Data,
             census: CensusRegister::ungrouped(),
             claim: IdClaim::First,
+            edep_cover: None,
         };
         match self.acts().create(db, &db_name, created).await? {
             LifecycleOutcome::Created { database, .. } => Ok(database),
@@ -1053,7 +1054,7 @@ impl Node {
         };
         let child = Db(uuid::Uuid::new_v4());
         let name = DatabaseName::parse(child_name)?;
-        match self.acts().fork(parent, child, &name, cut, filter, rtdb_history::history_pin::MAX_HISTORY_WINDOW).await? {
+        match self.acts().fork(parent, child, &name, cut, filter, rtdb_history::history_pin::MAX_HISTORY_WINDOW, None).await? {
             LifecycleOutcome::Forked { child, birth_bytes, .. } => Ok((child, birth_bytes)),
             other => Err(Anomaly::from_code(FORK, format!("fork answered {other:?}"))),
         }
@@ -1079,7 +1080,7 @@ impl Node {
             d[..16].copy_from_slice(uuid::Uuid::new_v4().as_bytes());
             d
         });
-        match self.acts().restore(db, Version(target_position), None, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, digest).await? {
+        match self.acts().restore(db, Version(target_position), None, rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW, digest, None).await? {
             LifecycleOutcome::Restored { receipt, .. } => Ok(receipt.map(|r| *r)),
             other => Err(Anomaly::from_code(RESTORE, format!("restore answered {other:?}"))),
         }
@@ -1101,6 +1102,7 @@ impl Node {
                 (db_name.clone(), successor),
                 rtdb_fold_persisted::meta::DEFAULT_HISTORY_WINDOW,
                 evidence,
+                None,
             )
             .await
     }
