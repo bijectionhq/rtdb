@@ -341,7 +341,8 @@ rule EraseByUnit {
     -- A definitive append result settles its admission, and an unknown result leaves it for a fresh keeper cut to cover.
     -- An awake member's protected cut covers every admitted extent in its tenure or proves that the extent's tenure ended.
     -- A parked member's seal settles the appends that preceded it.
-    -- A late append checks the issuer's published erasure evidence after admission so an erase completed since decision cannot be bypassed.
+    -- A descendant append checks the root's published mark against the marks its decisions read.
+    -- A newer mark invalidates a decision only where the refreshed mask closes a unit that decision writes.
     -- A fork joins the registry before publishing its head and adds its capture obligation to any open fence.
     -- Sealing the fence requires every admitted birth to be in the protected family cut.
     -- The sealed fence refuses further births until the mask is published.

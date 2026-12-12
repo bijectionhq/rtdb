@@ -3867,10 +3867,8 @@ async fn a_legal_hold_refuses_an_append_beyond_the_awake_members_settled_prefix(
     assert_eq!(legal_hold_sources(&root).await, [Value::Binary(b"child-only".to_vec())]);
 }
 
-#[tokio::test]
-async fn a_descendant_append_cannot_reuse_a_decision_from_before_a_completed_hold() {
+async fn append_after_root_unit_erase(written: &[u8], with_hold: bool) -> (Result<Vec<Receipt>>, Vec<Value>) {
     use rtdb_fold_persisted::persisted::history::ForkFrom;
-    use rtdb_value::error::BusyKind;
 
     let cell = Cell::new();
     cell.create(DATABASE).await;
@@ -3878,21 +3876,43 @@ async fn a_descendant_append_cannot_reuse_a_decision_from_before_a_completed_hol
     let (mut child, _) = forked_writer(&cell, &mut root, CHILD, ForkFrom::Head).await;
     assert!(!put_refused(&cell, &mut root, epoch, 1, b"before", UNIT).await);
     let put = GuardedWrite::adapter(
-        PRINCIPAL, submission(&cell, &child, 1, vec![], vec![put_unit(b"late", b"value", UNIT)]),
+        PRINCIPAL, submission(&cell, &child, 1, vec![], vec![put_unit(b"late", b"value", written)]),
     );
     let claims = rtdb_unit_store::crypt::tokens::verify_claims_in(
         CHILD, child.tokens.as_ref(), std::iter::empty(), None,
     ).await;
     let crate::multi::writer::Planned::Append(write) =
         child.writes().decide_one(&put, None, None, &claims, None, None).await.unwrap()
-    else { panic!("the child plans its append before the fence opens"); };
+    else { panic!("the child plans its append before the erase"); };
 
-    let erase = submission(&cell, &root, 2, vec![], vec![hold_unit_erase()]);
+    let mut erase = hold_unit_erase();
+    if let adapter::Mutation::Erase(erase) = &mut erase && !with_hold {
+        erase.hold = None;
+    }
+    let erase = submission(&cell, &root, 2, vec![], vec![erase]);
     assert!(matches!(submit(&mut root, epoch, erase).await.adapter, Some(Evidence::Applied { .. })));
     let writer = child.authority().unwrap();
-    let error = child.writes().commit_group(writer, vec![write]).await.unwrap_err();
-    assert_eq!(error.kind, Kind::Busy(BusyKind::ErasureFenced));
-    assert_eq!(legal_hold_sources(&root).await, [Value::Binary(b"before".to_vec())]);
+    let outcome = child.writes().commit_group(writer, vec![write]).await;
+    if outcome.is_ok() {
+        assert!(adapter_rows(&child).await.iter().any(|(id, _)| id == b"late"));
+    }
+    let sources = if with_hold { legal_hold_sources(&root).await } else { Vec::new() };
+    (outcome, sources)
+}
+
+#[tokio::test]
+async fn a_descendant_append_cannot_reuse_a_decision_from_before_a_completed_hold() {
+    let (outcome, sources) = append_after_root_unit_erase(UNIT, true).await;
+    assert_eq!(outcome.unwrap_err().code, rtdb_fold_persisted::errors::UNIT_ERASED_SINCE_DECISION);
+    assert_eq!(sources, [Value::Binary(b"before".to_vec())]);
+}
+
+#[tokio::test]
+async fn a_descendant_append_checks_only_its_units_after_an_ordinary_root_erase() {
+    let (outcome, _) = append_after_root_unit_erase(UNIT, false).await;
+    assert_eq!(outcome.unwrap_err().code, rtdb_fold_persisted::errors::UNIT_ERASED_SINCE_DECISION);
+    let (outcome, _) = append_after_root_unit_erase(b"unit/unrelated", false).await;
+    assert!(matches!(outcome.unwrap().as_slice(), [Receipt { adapter: Some(Evidence::Applied { .. }), .. }]));
 }
 
 #[tokio::test]

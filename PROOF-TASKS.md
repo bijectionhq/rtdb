@@ -5437,3 +5437,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: R87 X.28 Z2, `rest-quiesce-completes-acked-xact`, `ProbeDoesNotCrossRest`.
 - mutation-controls: CountRestAsSilence, suppress the rest transition, retain the earlier detection round after resume.
 - shell classifications: MOVED — none. LOST — none.
+
+### §2.10-H H-c per-unit descendant mask check
+
+- status: todo
+- files: `rust/crates/writer/src/multi/writer/append.rs`, `rust/crates/unit-store/src/crypt/lineage/hold_fence.rs`
+- obligation: Apply the root's refreshed closures to each pending decision whose mark is older.
+  A different unit's closure leaves the pending write admissible.
+- maps-to: §2.10-H HG2, SHARD-v2 §5.1 K9, `hold-gate-per-unit`.
+- mutation-controls: Refuse every changed mark, check the newest decision's mark for the whole group, include already-resolved family masks as row writes, or admit a write of the newly closed unit.

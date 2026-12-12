@@ -1796,6 +1796,8 @@ impl WriteView<'_> {
             db_log: self.database.db_log.clone(),
             hold_admission: self.database.family_hold_append_gate(self.database.options.database),
             domain: self.database.options.domain.clone(),
+            masking_marks: self.database.options.masking_marks.clone(),
+            erase_ledger_bytes: self.database.options.erase_ledger_bytes,
             row_deadline_store: self.database.options.row_deadline_store.clone(),
             reaction_head: (!self.database.is_sharded()).then(|| self.database.head()),
             owner_reactions: None,

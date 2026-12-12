@@ -333,6 +333,15 @@ pub enum GatedFrame {
     Restore,
 }
 
+impl GatedFrame {
+    fn written_units(&self) -> Option<&BTreeSet<[u8; 32]>> {
+        match self {
+            Self::Transaction(writes) | Self::Commit(writes) => Some(&writes.units),
+            Self::Restore => None,
+        }
+    }
+}
+
 pub trait FrameClass {
     fn gated(&self) -> Result<Option<GatedFrame>>;
 }
@@ -340,7 +349,7 @@ pub trait FrameClass {
 /// Classifies a group before its first append or claim.
 #[derive(Default)]
 pub struct HoldGate {
-    frames: Vec<GatedFrame>,
+    frames: Vec<(usize, GatedFrame)>,
 }
 
 impl HoldWrites {
@@ -352,27 +361,33 @@ impl HoldWrites {
 impl HoldGate {
     pub fn classify(frames: impl IntoIterator<Item = impl FrameClass>) -> Result<Self> {
         let mut gated = Self::default();
-        for frame in frames {
-            gated.frames.extend(frame.gated()?);
+        for (index, frame) in frames.into_iter().enumerate() {
+            if let Some(frame) = frame.gated()? {
+                gated.frames.push((index, frame));
+            }
         }
         Ok(gated)
     }
 
     pub fn is_exempt(&self) -> bool { self.frames.is_empty() }
 
-    pub fn units(&self) -> BTreeSet<[u8; 32]> {
-        self.frames.iter().filter_map(|frame| match frame {
-            GatedFrame::Transaction(writes) | GatedFrame::Commit(writes) => Some(writes),
-            GatedFrame::Restore => None,
-        }).flat_map(|writes| writes.units.iter().copied()).collect()
+    pub fn has_units(&self) -> bool {
+        self.frames.iter().filter_map(|(_, frame)| frame.written_units()).any(|units| !units.is_empty())
+    }
+
+    pub fn units(&self) -> BTreeSet<[u8; 32]> { self.units_where(|_| true) }
+
+    pub fn units_where(&self, mut include: impl FnMut(usize) -> bool) -> BTreeSet<[u8; 32]> {
+        self.frames.iter().filter(|(index, _)| include(*index))
+            .filter_map(|(_, frame)| frame.written_units()).flatten().copied().collect()
     }
 
     fn check_fence(&self, fence: &HoldFence) -> Result<()> {
         let held: BTreeSet<_> = fence.captures.iter().flat_map(|(_, units)| units.iter().copied()).collect();
-        if self.frames.iter().any(|frame| matches!(frame, GatedFrame::Commit(writes) if writes.touches(&held))) {
+        if self.frames.iter().any(|(_, frame)| matches!(frame, GatedFrame::Commit(writes) if writes.touches(&held))) {
             return Err(hold_gated());
         }
-        for frame in &self.frames {
+        for (_, frame) in &self.frames {
             match frame {
                 GatedFrame::Transaction(writes) if writes.touches(&held) => return Err(fenced()),
                 GatedFrame::Restore => return Err(fenced()),
@@ -518,7 +533,7 @@ mod tests {
         let other = [8; 32];
         let fence = HoldFence::new([2; 32], 1, [(b"hold".to_vec(), [held].into())].into());
         let writes = |unit| HoldWrites { units: [unit].into(), ..Default::default() };
-        let check = |frame| HoldGate { frames: vec![frame] }.check_fence(&fence);
+        let check = |frame| HoldGate { frames: vec![(0, frame)] }.check_fence(&fence);
         assert!(check(GatedFrame::Transaction(writes(other))).is_ok());
         assert!(check(GatedFrame::Commit(writes(other))).is_ok());
         assert_eq!(check(GatedFrame::Transaction(writes(held))).unwrap_err().code, fenced().code);

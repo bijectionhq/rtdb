@@ -1,7 +1,8 @@
 //! Prepares and acknowledges log appends under a single writer authority.
 
 use super::*;
-use rtdb_unit_store::crypt::lineage::hold_fence::{self, AppendClaim, AppendGate, HoldGate};
+use rtdb_fold_persisted::ledger::erase_ledger::{self, AncestorMarks, ErasureReader, MaskingMarks};
+use rtdb_unit_store::crypt::lineage::hold_fence::{AppendClaim, AppendGate, HoldGate};
 
 pub(in crate::multi) struct Append {
     pub(super) genesis: Option<rtdb_tx::log_entry::GenesisAppend>,
@@ -30,6 +31,8 @@ pub(in crate::multi) struct Authority {
     pub(super) db_log: SegmentLog,
     pub(super) hold_admission: Option<AppendGate>,
     pub(super) domain: String,
+    pub(super) masking_marks: Option<MaskingMarks>,
+    pub(super) erase_ledger_bytes: u64,
     pub(super) row_deadline_store: Option<RegisterStore>,
     pub(super) reaction_head: Option<rtdb_tx::transact::HeadState>,
     pub(super) owner_reactions: Option<row_deadlines::OwnerReactions>,
@@ -196,6 +199,29 @@ impl Authority {
         Ok(Prepared { records, row_deadlines, cut, writes, charges, tail, frame_digests, restore_opening })
     }
 
+    /// §2.10-H.1.3: the mask only invalidates writes of units closed since their decision's sample.
+    async fn check_family_mask(&self, gate: &AppendGate, gated: &HoldGate, writes: &[Append]) -> Result<()> {
+        if !gated.has_units() {
+            return Ok(());
+        }
+        let root = gate.root();
+        let current = match &self.masking_marks {
+            Some(marks) => marks.read(root).await?.erase,
+            None => erase_ledger::mark(gate.store(), &self.domain, &[root]).await?.newest(root.into_bytes()),
+        };
+        let units = gated.units_where(|index| writes[index].family_mask_read < current);
+        if units.is_empty() {
+            return Ok(());
+        }
+        let reader = ErasureReader::new(Arc::clone(gate.store()), self.domain.clone(), root, self.masking_marks.clone());
+        let mask = reader.refresh(&[root], self.erase_ledger_bytes, AncestorMarks::Fresh).await?;
+        if units.iter().any(|unit| mask.closes(unit)) {
+            return Err(Anomaly::from_code(rtdb_fold_persisted::errors::UNIT_ERASED_SINCE_DECISION,
+                "A unit this group writes was erased after its decision"));
+        }
+        Ok(())
+    }
+
     /// Claims the next unguarded group immediately (Logkeeper API-v1 §5.4).
     /// A group carrying deadline transitions holds the send queue while it reserves, appends and settles its packets.
     pub(in crate::multi) async fn send(&self, batch: Prepared, kind: AppendKind) -> Sending {
@@ -209,20 +235,9 @@ impl Authority {
             };
             match gate.admit(batch.cut.epoch, first, batch.cut.through, &gated).await {
                 Ok(Some(claim)) => {
-                    if let Some(read) = batch.writes.iter().filter(|write| {
-                        write.entry.sections.section(<rtdb_fold_persisted::sections::TxBatch as rtdb_value::schema::Schema>::NAME).is_some()
-                    }).map(|write| write.family_mask_read).min() {
-                        let current = rtdb_fold_persisted::ledger::erase_ledger::mark(gate.store(), &self.domain, &[gate.root()]).await;
-                        let checked = current.and_then(|mark| {
-                            if mark.newest(gate.root().into_bytes()) > read {
-                                return Err(hold_fence::fenced());
-                            }
-                            Ok(())
-                        });
-                        if let Err(error) = checked {
-                            claim.settle().await;
-                            return Sending::Refused(AttemptError::BeforeAppend(error), batch);
-                        }
+                    if let Err(error) = self.check_family_mask(gate, &gated, &batch.writes).await {
+                        claim.settle().await;
+                        return Sending::Refused(AttemptError::BeforeAppend(error), batch);
                     }
                     Some(claim)
                 }
