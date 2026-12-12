@@ -4197,3 +4197,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - maps-to: R87 C.1 P1 OP1 and C.11 D1, `owner-page-handoff`, `spec/shard.allium`.
 - mutation-controls: bypass admission on the boundary path, admit a straddling range, or ignore a stale owner hint.
 - shell classifications: MOVED — none. LOST — none.
+
+## Binding Part B park deadline
+
+- status: todo
+- files: `rust/crates/writer/src/multi/writer{.rs,/ports.rs}`, `rust/crates/tx/src/transact/candidate.rs`.
+- obligation: Submit and Publish rejudge the same proposal, stop parking at the earlier of the caller's deadline and X8 plus one failover, and expose only ordinary incomplete on timeout.
+  A clock adjustment can only shorten an established monotonic deadline.
+- maps-to: NOTE-rev3 B.2, B.3, UB7″, UB11, RM2 and `spec/erasure.allium`.
+- mutation-controls: ignore the typed window or grant expiry, extend a running park after the wall clock changes, or let a frozen bound attach proceed.

@@ -56,8 +56,10 @@
         "rust/crates/writer/src/multi/writer.rs"
       ],
       "require": {
-        "Submit rejudges a parked binding instead of returning it": "Err\\(error\\) if error\\.code == rtdb_tx::errors::BINDING_REPLAN => \\{\\s*self\\.wait_to_rejudge_binding\\(&mut applied, &mut binding_deadline\\)\\.await\\?;",
-        "a parked binding times out with ordinary incomplete Busy": "(?s)let deadline = \\*deadline\\.get_or_insert_with\\(\\|\\| now\\.saturating_add\\(PARK_LIMIT\\)\\);\\s*if now >= deadline \\{ return Err\\(binding_incomplete\\(\\)\\); \\}.*?if self\\.monotonic\\.now\\(\\) >= deadline \\{ return Err\\(binding_incomplete\\(\\)\\); \\}.*?fn binding_incomplete\\(\\) -> Anomaly \\{\\s*Anomaly::from_code\\(crate::errors::INCOMPLETE,"
+        "Submit rejudges a parked binding instead of returning it": "Err\\(error\\) if error\\.code == rtdb_tx::errors::BINDING_REPLAN => \\{\\s*self\\.wait_to_rejudge_binding\\(&mut applied, &mut binding_deadline, binding_end\\)\\.await\\?;",
+        "a parked binding times out with ordinary incomplete Busy": "(?s)let end = binding_park_end\\(now, self\\.wall\\.now\\(\\)\\.as_micros\\(\\), caller_end, \\*deadline\\);\\s*\\*deadline = Some\\(end\\);\\s*if now >= end \\{ return Err\\(binding_incomplete\\(\\)\\); \\}.*?if self\\.monotonic\\.now\\(\\) >= end \\{ return Err\\(binding_incomplete\\(\\)\\); \\}.*?fn binding_incomplete\\(\\) -> Anomaly \\{\\s*Anomaly::from_code\\(crate::errors::INCOMPLETE,",
+        "a parked Submit uses the typed caller deadline": "binding_caller_end\\(request\\.adapter_submit\\(\\)\\.and_then\\(\\|\\(_, submit\\)\\| submit\\.within\\), grant\\)",
+        "a parked binding uses the earliest caller deadline and never extends its park": "(?s)before\\.into_iter\\(\\)\\.chain\\(grant\\.map\\(\\|grant\\| grant\\.expiry\\)\\)\\.min\\(\\).*?Duration::from_secs\\(15\\).*?end\\.0\\.saturating_sub\\(wall_micros\\).*?previous_end\\.map_or\\(end, \\|previous\\| previous\\.min\\(end\\)\\)"
       }
     },
     {
@@ -65,7 +67,8 @@
         "rust/crates/writer/src/multi/writer/ports.rs"
       ],
       "require": {
-        "Publish rejudges a parked binding instead of returning it": "Err\\(error\\) if error\\.code == rtdb_tx::errors::BINDING_REPLAN => \\{\\s*self\\.wait_to_rejudge_binding\\(&mut applied, &mut binding_deadline\\)\\.await\\?;"
+        "Publish rejudges a parked binding instead of returning it": "Err\\(error\\) if error\\.code == rtdb_tx::errors::BINDING_REPLAN => \\{\\s*self\\.wait_to_rejudge_binding\\(&mut applied, &mut binding_deadline, binding_end\\)\\.await\\?;",
+        "a parked Publish uses the typed caller deadline": "super::binding_caller_end\\(within, admission\\.grant\\)"
       }
     },
     {

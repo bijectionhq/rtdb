@@ -373,7 +373,7 @@ rule ErasedUnitsStayClosed {
     -- A live binding equal to the proposal attaches idempotently.
     -- A different live unit yields an unapplied binding conflict naming the incumbent, which lets the writer reseal.
     -- An undecided erase at the binding owner parks either intent internally before disclosing a binding outcome and releases the ordered attempt.
-    -- The writer rejudges at a new predecessor after settlement and returns ordinary incompleteness if the park exhausts X8 plus one failover.
+    -- The writer rejudges at a new predecessor after settlement and returns ordinary incompleteness when either the caller's deadline or X8 plus one failover ends the park.
     -- An owner outage has the same incomplete Busy answer as a park timeout, without an owner identifier or erase state.
     -- A missing role replans once for the same placement and role set, a closure once per proposed unit, and at most six such replans per attempt.
     -- A later append or Publish rejudges the same exact proposal under an advanced closure and never substitutes another unit.

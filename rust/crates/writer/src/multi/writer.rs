@@ -922,6 +922,7 @@ impl WriterHandle {
             .with_fence_premises(fences)?
             .open_adapter_witnesses(database, self.tokens.as_ref(), holds).await;
         let mut speculation = speculation;
+        let binding_end = binding_caller_end(request.adapter_submit().and_then(|(_, submit)| submit.within), grant);
         let mut binding_deadline = None;
         loop {
             let mut applied = self.watch_applied();
@@ -934,7 +935,7 @@ impl WriterHandle {
             let (result, progress) = tokio::join!(submitted, progress);
             match result {
                 Err(error) if error.code == rtdb_tx::errors::BINDING_REPLAN => {
-                    self.wait_to_rejudge_binding(&mut applied, &mut binding_deadline).await?;
+                    self.wait_to_rejudge_binding(&mut applied, &mut binding_deadline, binding_end).await?;
                 }
                 Err(error) if error.code == rtdb_tx::errors::RESERVATION_DEFERRED => {
                     let Some(until) = error.context.get("until-micros").and_then(|until| until.as_i64()) else {
@@ -959,19 +960,19 @@ impl WriterHandle {
     /// Releases the append attempt while waiting for the local fold to advance or a remote owner to settle.
     async fn wait_to_rejudge_binding(
         &self, applied: &mut rtdb_log::AppliedWatch, deadline: &mut Option<rtdb_effects::monotonic::Tick>,
+        caller_end: Option<Timestamp>,
     ) -> Result<()> {
         const PARK_POLL: std::time::Duration = std::time::Duration::from_millis(100);
-        // X8 is five seconds and one owner failover detection interval is ten seconds.
-        const PARK_LIMIT: std::time::Duration = std::time::Duration::from_secs(15);
         let now = self.monotonic.now();
-        let deadline = *deadline.get_or_insert_with(|| now.saturating_add(PARK_LIMIT));
-        if now >= deadline { return Err(binding_incomplete()); }
-        let poll = now.saturating_add(PARK_POLL).min(deadline);
+        let end = binding_park_end(now, self.wall.now().as_micros(), caller_end, *deadline);
+        *deadline = Some(end);
+        if now >= end { return Err(binding_incomplete()); }
+        let poll = now.saturating_add(PARK_POLL).min(end);
         tokio::select! {
             result = applied.local_changed() => result.map_err(|_| binding_incomplete())?,
             () = self.monotonic.sleep_until(poll) => {}
         }
-        if self.monotonic.now() >= deadline { return Err(binding_incomplete()); }
+        if self.monotonic.now() >= end { return Err(binding_incomplete()); }
         Ok(())
     }
 
@@ -2088,6 +2089,34 @@ fn misanswered() -> Anomaly {
 
 fn binding_incomplete() -> Anomaly {
     Anomaly::from_code(crate::errors::INCOMPLETE, "The ordered predecessor is incomplete")
+}
+
+fn binding_caller_end(
+    within: Option<rtdb_typed::submit::HistoryWindow>, grant: Option<rtdb_typed::submit::SubmitGrant>,
+) -> Option<Timestamp> {
+    use rtdb_typed::submit::HistoryWindow;
+
+    let before = match within {
+        Some(HistoryWindow::Before(before) | HistoryWindow::Between { before, .. }) => Some(before),
+        Some(HistoryWindow::NotBefore(_)) | None => None,
+    };
+    before.into_iter().chain(grant.map(|grant| grant.expiry)).min()
+}
+
+fn binding_park_end(
+    now: rtdb_effects::monotonic::Tick, wall_micros: i64, caller_end: Option<Timestamp>,
+    previous_end: Option<rtdb_effects::monotonic::Tick>,
+) -> rtdb_effects::monotonic::Tick {
+    use std::time::Duration;
+
+    // X8 plus one owner failover interval.
+    const PARK_LIMIT: Duration = Duration::from_secs(15);
+    let room = caller_end.map_or(PARK_LIMIT, |end| {
+        let remaining = end.0.saturating_sub(wall_micros);
+        Duration::from_micros(u64::try_from(remaining).unwrap_or(0)).min(PARK_LIMIT)
+    });
+    let end = now.saturating_add(room);
+    previous_end.map_or(end, |previous| previous.min(end))
 }
 
 /// A discarded speculative decision whose append definitely did not land.
@@ -3664,6 +3693,27 @@ mod waiting_tests {
 
     use super::*;
     use super::transact_kind_tests::{add, erase, table};
+
+    #[test]
+    fn binding_park_honors_the_shorter_caller_deadline_without_extending_it() {
+        use rtdb_effects::monotonic::Tick;
+        use rtdb_typed::submit::{HistoryWindow, SubmitGrant};
+        use std::time::{Duration, Instant};
+
+        let now = Tick::from_std(Instant::now());
+        let grant = Some(SubmitGrant { expiry: Timestamp(201), erases: false });
+        let within = Some(HistoryWindow::Between { not_before: Timestamp(50), before: Timestamp(401) });
+        let caller_end = binding_caller_end(within, grant);
+        assert_eq!(caller_end, Some(Timestamp(201)));
+        assert_eq!(binding_caller_end(within, None), Some(Timestamp(401)));
+        assert_eq!(binding_caller_end(Some(HistoryWindow::NotBefore(Timestamp(50))), None), None);
+
+        let end = binding_park_end(now, 101, caller_end, None);
+        assert_eq!(end - now, Duration::from_micros(100));
+        assert_eq!(binding_park_end(now, 90, caller_end, Some(end)), end);
+        assert_eq!(binding_park_end(now, 201, caller_end, Some(end)), now);
+        assert_eq!(binding_park_end(now, 101, None, None) - now, Duration::from_secs(15));
+    }
 
     /// SHARD-v2 R73, R37: the admission a database of shards stages and publishes reaction edits under, as `Plane::write_reaction`
     /// admits an inline Submit's: a writer with no durable deadline index refuses them. GUESSED: the test cell's writer is unsharded,

@@ -702,6 +702,7 @@ impl WriterHandle {
         &self, admission: PublicationAdmission, id: PublicationId, manifest: [u8; 32], tail: Option<Part>,
         within: Option<HistoryWindow>, visibility: DecisionVisibility, seal: SubmitSeal, turn: rtdb_typed::reservation::Turn,
     ) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
+        let binding_end = super::binding_caller_end(within, admission.grant);
         let mut binding_deadline = None;
         loop {
             let mut applied = self.watch_applied();
@@ -711,7 +712,7 @@ impl WriterHandle {
             }).await;
             match result {
                 Err(error) if error.code == rtdb_tx::errors::BINDING_REPLAN => {
-                    self.wait_to_rejudge_binding(&mut applied, &mut binding_deadline).await?;
+                    self.wait_to_rejudge_binding(&mut applied, &mut binding_deadline, binding_end).await?;
                 }
                 Err(error) if error.code == rtdb_tx::errors::RESERVATION_DEFERRED => {
                     let Some(until) = error.context.get("until-micros").and_then(|until| until.as_i64()) else {
