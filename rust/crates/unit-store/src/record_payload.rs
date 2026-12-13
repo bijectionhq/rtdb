@@ -299,6 +299,8 @@ mod tests {
 
     #[test]
     fn restored_and_fork_openings_use_domain_separated_sub_salts_and_never_reveal_record_salt() {
+        use rtdb_history::frame_facts::RestoreCommitment;
+
         let keys = Keyring::new().unwrap();
         let plain = b"kept=secret-tenant-name;tenant_row=do-not-leak";
         let fields = RestoredControlFields {
@@ -321,6 +323,12 @@ mod tests {
             record_leaf: payload.leaf(),
         };
         let commit = frame_opening.commitment().unwrap();
+        let at = Lsn(7);
+        let restore_commitment = RestoreCommitment {
+            at,
+            version: frame_opening.header.coordinates().unwrap().version(at).unwrap(),
+            digest: frame_opening.header.restore_digest().unwrap().unwrap(),
+        };
         let (seal, name) = coordinate(0);
         let sealed = payload.seal(&LiveKeyring(&keys), seal, &name).unwrap();
 
@@ -335,7 +343,7 @@ mod tests {
         let encoded = restored.encode().unwrap();
         assert!(!encoded.windows(32).any(|w| w == payload.salt()), "encoded opening never contains record salt");
         assert!(!encoded.windows(b"secret-tenant-name".len()).any(|w| w == b"secret-tenant-name"), "opening never reveals other fields");
-        assert!(restored.verifies(&frame_opening.header).unwrap());
+        assert!(restored.verifies_commitment(&restore_commitment).unwrap());
 
         let opened = RecordPayload::open(&keys, &name, &sealed, &frame_opening.header, &commit).unwrap().unwrap();
         assert_eq!(opened.restored_opening(fields).unwrap(), restored);
@@ -343,9 +351,9 @@ mod tests {
 
         let tampered = RestoredControlFields { previous_marker: Some(rtdb_value::coord::Version(3)), ..fields };
         assert_ne!(frame_opening.header.restore_digest().unwrap(), Some(opened.restore_digest(&tampered).unwrap()));
-        assert!(!RestoredRecordOpening { fields: tampered, salt: salt_r }.verifies(&frame_opening.header).unwrap());
-        assert!(!RestoredRecordOpening { fields, salt: *payload.salt() }.verifies(&frame_opening.header).unwrap());
-        assert!(!RestoredRecordOpening { fields, salt: salt_f }.verifies(&frame_opening.header).unwrap());
+        assert!(!RestoredRecordOpening { fields: tampered, salt: salt_r }.verifies_commitment(&restore_commitment).unwrap());
+        assert!(!RestoredRecordOpening { fields, salt: *payload.salt() }.verifies_commitment(&restore_commitment).unwrap());
+        assert!(!RestoredRecordOpening { fields, salt: salt_f }.verifies_commitment(&restore_commitment).unwrap());
 
         // Fresh SystemRandom per payload: non-Restored payloads never take a salt from an opening.
         let other = RecordPayload::new(b"non-restored-tx").unwrap();
