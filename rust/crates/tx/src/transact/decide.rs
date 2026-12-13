@@ -22,7 +22,7 @@ pub(crate) enum Decision {
 }
 
 pub(crate) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_retention: std::time::Duration) -> Result<Decision> {
-    let Input { request, position, time, commit_ts, witnessed_lower, now, features, claims, authority, visibility, typed_places, single_shard, binding_xact, counter_epoch, legal_erasure_bound, answer_replays, committed_fence_head } = input;
+    let Input { request, position, time, commit_ts, witnessed_lower, now, features, claims, authority, visibility, typed_places, counter_epoch, legal_erasure_bound, answer_replays, committed_fence_head } = input;
     validate_key(&request.key)?;
     if let Some((_, submit)) = request.adapter_submit() {
         submit.validate_unit_ids()?;
@@ -36,7 +36,7 @@ pub(crate) fn decide_request(view: &View<'_>, input: Input<'_>, adapter_receipt_
     if let Some((principal, submit)) = request.adapter_submit() {
         return adapter_resolve::resolve_adapter(view, adapter_resolve::AdapterResolve {
             request, principal, submit, stored: stored.as_ref(), position, time, commit_ts, witnessed_lower, now,
-            canonical_request: request.canonical_request()?, receipt_retention: adapter_receipt_retention, typed_places, single_shard, binding_xact, counter_epoch, answer_replays,
+            canonical_request: request.canonical_request()?, receipt_retention: adapter_receipt_retention, typed_places, counter_epoch, answer_replays,
             committed_fence_head,
         });
     }

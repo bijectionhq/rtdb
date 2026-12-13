@@ -47,20 +47,9 @@ pub struct WriteContext<'a> {
     /// Locates a typed row's place name under its table: the one placer ([`crate::typed::placer::declared_place`]) by
     /// default (SHARD-v2 R33).
     pub typed_places: crate::typed::placer::TypedPlaces,
-    /// The shard deciding a single shard's write, which writes no row another shard holds (SHARD-v2 R59: an escrowed bound's parent or
-    /// another owner's block); `None` for a database with one writer and for a cross-shard transaction, whose shares split by owner.
-    pub single_shard: Option<u32>,
     counter_epoch: Option<rtdb_value::coord::WriterEpoch>,
-    binding_xact: Option<BindingXact<'a>>,
     answer_replays: Option<&'a crate::transact::answer_replay::AnswerReplays>,
     committed_fence_head: Option<&'a rtdb_fold_persisted::history::DbHead>,
-}
-
-/// The coordinator and the participants named by the grant before any path W observation.
-#[derive(Clone, Copy)]
-pub(crate) struct BindingXact<'a> {
-    pub(crate) coordinator: u32,
-    pub(crate) participants: &'a BTreeSet<u32>,
 }
 
 impl<'a> WriteContext<'a> {
@@ -77,8 +66,6 @@ impl<'a> WriteContext<'a> {
             adapter_receipt_retention: ADAPTER_RECEIPT_RETENTION,
             legal_erasure_bound: rtdb_history::erasure_time::LEGAL_ERASURE_BOUND,
             typed_places: crate::typed::placer::declared_place,
-            single_shard: None,
-            binding_xact: None,
             counter_epoch: None,
             answer_replays: None,
             committed_fence_head: None,
@@ -95,31 +82,12 @@ impl<'a> WriteContext<'a> {
         self
     }
 
-    /// This context, deciding a single shard's write at `shard` (SHARD-v2 R59): a decision that moves a bound row another shard holds is
-    /// refused [`crate::errors::BOUND_ELSEWHERE`], before anything is staged, for the writer to re-plan as an `Xact`.
-    pub fn with_single_shard(mut self, shard: u32) -> Self {
-        self.single_shard = Some(shard);
-        self
-    }
-
     pub fn with_counter_epoch(mut self, epoch: rtdb_value::coord::WriterEpoch) -> Self {
         self.counter_epoch = Some(epoch);
         self
     }
 
-    pub fn with_binding_xact(
-        mut self, coordinator: u32,
-        participants: &'a BTreeSet<u32>,
-    ) -> Self {
-        self.binding_xact = Some(BindingXact { coordinator, participants });
-        self
-    }
 
-    /// This context, with the typed places `places` locates a place name at, as a hold's source place is checked (SHARD-v2 R33).
-    pub fn with_typed_places(mut self, places: crate::typed::placer::TypedPlaces) -> Self {
-        self.typed_places = places;
-        self
-    }
 }
 
 /// Inputs supplied to [`dispatch`] alongside the prefetched state view.
@@ -272,8 +240,6 @@ pub(crate) fn dispatch(
                 answer_replays: context.write.answer_replays,
                 committed_fence_head: context.write.committed_fence_head,
                 typed_places: context.write.typed_places,
-                single_shard: context.write.single_shard,
-                binding_xact: context.write.binding_xact,
                 counter_epoch: context.write.counter_epoch,
                 legal_erasure_bound: context.write.legal_erasure_bound,
             };

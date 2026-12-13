@@ -380,9 +380,7 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
 
     pub(super) fn read_unit_binding(
         &mut self, binding: &rtdb_typed::erase::binding::BindingRef, carrier: &adapter::Key,
-        locator: &crate::typed::placer::Locator, position: u64, time: Timestamp,
-        deciding_owner: Option<u32>, xact: Option<crate::decide::BindingXact<'_>>,
-        selected: &[adapter::Mutation], visibility: &DecisionVisibility,
+        locator: &crate::typed::placer::Locator, time: Timestamp,
     ) -> Result<()> {
         use rtdb_typed::erase::binding::{self, BindingEvidence, BindingState};
         use rtdb_value::cell::Cell;

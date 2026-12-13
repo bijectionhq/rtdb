@@ -688,61 +688,6 @@ pub fn commits_beyond_erasure(entry: &Entry<Record>, facts: &dyn RecordFacts) ->
     Ok(beyond)
 }
 
-/// Whether `entry`, appended by home, is a global record of the visible class (SHARD-v1 V6), which no grant to another
-/// shard may pass until it commits: a definition or a table's placement class, a `Place` or a
-/// `Stream`, a `Restored`, any masking record, or an erase by unit, whose marker rows every shard's ledger of closed
-/// units folds at the record's version (SHARD-v2 A13, [`crate::erased_units::closed_by`]). Retention records (pins, holds, the window)
-/// are global but never gate a grant, except a history floor raise, which gates until every shard folded it (A13).
-pub fn gates_shard_grants(entry: &Entry<Record>, facts: &dyn RecordFacts) -> Result<bool> {
-    let projection = record_projection(&entry.record, facts)?;
-    if sections_masking(&entry.sections, facts)? {
-        return Ok(true);
-    }
-    if entry.sections.section(<rtdb_fold_persisted::history::custody_edep::EdepHeadRestore as Schema>::NAME).is_some() {
-        return Ok(true);
-    }
-    // SHARD-v2 §5, A13, A21: a history floor raise is visible-class. R1's contract is that once a raise is answered no
-    // read below the floor is served on any shard, and "a shard trims only after folding" protects storage, not
-    // readability: no other shard is granted above the raise before it folded it, and the raise is answered only once
-    // every shard acknowledged folding it (the writer's `raise_floor`).
-    if entry.sections.section(<rtdb_fold_persisted::sections::HistoryFloorRaised as Schema>::NAME).is_some() {
-        return Ok(true);
-    }
-    if entry.sections.section(<rtdb_fold_persisted::sections::CensusRegisterEdit as Schema>::NAME).is_some() {
-        return Ok(true);
-    }
-    if entry.sections.section(<rtdb_fold_persisted::history::GenerationFloorSection as Schema>::NAME).is_some() {
-        return Ok(true);
-    }
-    if entry.sections.section(<rtdb_fold_persisted::history::FenceEdits as Schema>::NAME).is_some() {
-        return Ok(true);
-    }
-    if entry.sections.section(<rtdb_fold_persisted::history::FencesEnrolled as Schema>::NAME).is_some() {
-        return Ok(true);
-    }
-    if crate::transact::read_trust_only(&entry.sections)?.is_some() {
-        return Ok(true);
-    }
-    if let Some(TransactionRecord::Tx(tx)) = TransactionRecord::from_entry(&entry.sections, facts)?
-        && (!tx.metadata().defines().is_empty() || tx.metadata().sets_globals()
-            || tx.effects().iter().any(|effect| effect_masks(effect) || matches!(effect, Effect::Place { .. }))
-            || !crate::erased_units::closed_by(tx.effects()).is_empty())
-    {
-        return Ok(true);
-    }
-    Ok(matches!(projection, RecordProjection::Structural { visible: true }))
-}
-
-/// Whether a shard's replay of home's log folds `entry`'s transaction, which home must therefore ship to every shard
-/// (SHARD-v1 V6, §7): metadata that names no row (a definition, a released hold, generation floors or fence edits,
-/// [`crate::transact::Metadata::folds_globally`]) or a placement class it declares, as `Committed::fold_global` and a
-/// live shard's `apply_global` fold them. A record that only retention changes shipped is global but gates no grant ([`gates_shard_grants`]); the live
-/// shard and its replay fold the same records.
-pub fn folds_on_shards(entry: &Entry<Record>, facts: &dyn RecordFacts) -> Result<bool> {
-    let Some(TransactionRecord::Tx(tx)) = TransactionRecord::from_entry(&entry.sections, facts)? else { return Ok(false) };
-    Ok(tx.metadata().folds_globally() || !tx.declared_placements().is_empty())
-}
-
 #[cfg(test)]
 mod tests {
 
@@ -1017,7 +962,6 @@ mod tests {
         };
         assert!(sections_masking(&lineage_mask.sections, &AlignedRecordFacts).unwrap(), "a lineage mask is masking");
         assert!(!commits_beyond_erasure(&lineage_mask, &AlignedRecordFacts).unwrap(), "a lineage mask is admitted on a suspended child as an erase effect");
-        assert!(gates_shard_grants(&lineage_mask, &AlignedRecordFacts).unwrap(), "a lineage mask is a visible-class global record");
     }
 
     fn entry_of(record: Record) -> Entry<Record> {
@@ -1033,28 +977,6 @@ mod tests {
             sections: HistoryEntry::new(vec![rtdb_value::schema::Framed::encode(section).unwrap().into_untyped()]).unwrap(),
             coordinates: FrameCoordinates::default(),
         }
-    }
-
-    #[test]
-    fn a_fence_edit_gates_the_other_owners() {
-        use rtdb_fold_persisted::history::{FenceEdits, FencesEnrolled};
-        use rtdb_typed::fence::{FenceIncarnation, FenceIssuer, FenceLineage, FenceNamespace, FenceWrite};
-        use rtdb_value::coord::DatabaseId;
-        use std::num::NonZeroU64;
-
-        let database = DatabaseId([6; 16]);
-        let lineage = FenceLineage::first(DatabaseId([7; 16]));
-        let issued_under = FenceIssuer { store_epoch: 0, generation: NonZeroU64::new(1).unwrap(), lineage };
-        let edits = FenceEdits::new(FenceNamespace([8; 32]), FenceIncarnation { database, marker: Version(0) },
-            vec![FenceWrite::Confirm { lineage, issued_under }]).unwrap();
-        assert!(gates_shard_grants(&section_entry(&edits), &AlignedRecordFacts).unwrap());
-        let open = FencesEnrolled {
-            incarnation: FenceIncarnation { database, marker: Version(0) },
-            open: NonZeroU64::MIN,
-            tags: Default::default(),
-        };
-        assert!(gates_shard_grants(&section_entry(&open), &AlignedRecordFacts).unwrap());
-        assert!(!gates_shard_grants(&entry_of(Record::Beacon), &AlignedRecordFacts).unwrap());
     }
 
     /// An unplaced database's continuing header binds its segment and digest

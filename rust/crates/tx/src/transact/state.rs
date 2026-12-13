@@ -580,7 +580,7 @@ impl TransactState {
         claims: &dyn ClaimVerifier, authority: Option<WriteAuthority<'_>>,
     ) -> Result<Resolved> {
         let visibility = authority.and_then(|authority| authority.labels).map(|labels| rtdb_value::labels::ReaderScope::scoped(labels.clone()).for_decision());
-        let input = Input { request, position, time: None, commit_ts: None, witnessed_lower: None, now, features, claims, authority, visibility: visibility.as_ref(), typed_places: crate::typed::placer::declared_place, single_shard: None, binding_xact: None, counter_epoch: None, legal_erasure_bound: self.legal_erasure_bound, answer_replays: None, committed_fence_head: Some(&self.head().meta) };
+        let input = Input { request, position, time: None, commit_ts: None, witnessed_lower: None, now, features, claims, authority, visibility: visibility.as_ref(), typed_places: crate::typed::placer::declared_place, counter_epoch: None, legal_erasure_bound: self.legal_erasure_bound, answer_replays: None, committed_fence_head: Some(&self.head().meta) };
         resolve(&self.head, &self.memory, self.adapter_receipt_retention, reads, input, self.record_facts())
     }
 
@@ -797,9 +797,6 @@ pub(crate) struct Input<'a> {
     pub(crate) visibility: Option<&'a rtdb_value::labels::DecisionVisibility>,
     pub(crate) answer_replays: Option<&'a super::answer_replay::AnswerReplays>,
     pub(crate) committed_fence_head: Option<&'a DbHead>,
-    /// The shard deciding a single shard's write (SHARD-v2 R59, [`crate::decide::WriteContext::single_shard`]).
-    pub(crate) single_shard: Option<u32>,
-    pub(crate) binding_xact: Option<crate::decide::BindingXact<'a>>,
     pub(crate) counter_epoch: Option<rtdb_value::coord::WriterEpoch>,
     /// Locates a typed row's place name under its table (SHARD-v2 R33).
     pub(crate) typed_places: crate::typed::placer::TypedPlaces,

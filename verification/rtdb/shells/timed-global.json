@@ -5,7 +5,7 @@
         "rust/crates/tx/src/transact/decide.rs"
       ],
       "require": {
-        "SHARD-v2 §6 and R127 judge an append deadline at its granted instant": "let\\s*system_time\\s*=\\s*match\\s*time\\s*\\{\\s*Some\\(granted\\)\\s*=>\\s*granted,[\\s\\S]*?let\\s*decision_time\\s*=\\s*if\\s+validation\\s*\\{\\s*now\\.max\\(cut\\.system_time\\)\\s*\\}\\s*else\\s*\\{\\s*cut\\.system_time\\s*\\};[\\s\\S]*?decide_ops\\(view,\\s*claims,\\s*OpsDecisionInput\\s*\\{\\s*request,\\s*cut,\\s*sample:\\s*now,\\s*time:\\s*decision_time,\\s*features,\\s*scope,\\s*visibility\\s*\\}\\)",
+        "SHARD-v2 \u00a76 and R127 judge an append deadline at its granted instant": "let\\s*system_time\\s*=\\s*match\\s*time\\s*\\{\\s*Some\\(granted\\)\\s*=>\\s*granted,[\\s\\S]*?let\\s*decision_time\\s*=\\s*if\\s+validation\\s*\\{\\s*now\\.max\\(cut\\.system_time\\)\\s*\\}\\s*else\\s*\\{\\s*cut\\.system_time\\s*\\};[\\s\\S]*?decide_ops\\(view,\\s*claims,\\s*OpsDecisionInput\\s*\\{\\s*request,\\s*cut,\\s*sample:\\s*now,\\s*time:\\s*decision_time,\\s*features,\\s*scope,\\s*visibility\\s*\\}\\)",
         "a write decided at or past its deadline is refused rtdb/window-expired": "if\\s*\\(crate::time_window::TimeWindow\\s*\\{\\s*not_before:\\s*None,\\s*before\\s*\\}\\)\\.fit\\(time\\)\\s*==\\s*crate::time_window::WindowFit::Late\\s*\\{\\s*return\\s*Err\\(Anomaly::from_code\\(crate::errors::WINDOW_EXPIRED,\\s*\"The\\s*transaction\\s*window\\s*has\\s*expired\"\\)\\);",
         "a caller error is refused with no effects and no metadata and still appended": "Err\\(error\\)\\s*if\\s*error\\.is_caller_error\\(\\)\\s*=>\\s*\\(Outcome::Refused\\s*\\{\\s*error\\s*\\},\\s*Decided::default\\(\\)\\),[\\s\\S]*?if\\s*validation\\s*\\{\\s*return\\s*Ok\\(Decision::Answer\\(receipt\\)\\);\\s*\\}[\\s\\S]*?Ok\\(Decision::Append\\s*\\{\\s*position,\\s*tx,\\s*cut\\s*\\}\\)"
       }
@@ -16,15 +16,6 @@
       ],
       "require": {
         "a conflict is a caller error": "pub\\s*fn\\s*is_caller_error\\(\\&self\\)\\s*\\->\\s*bool\\s*\\{\\s*matches!\\(self\\.kind\\.category\\(\\),\\s*AnomalyCategory::Incorrect\\s*\\|\\s*AnomalyCategory::Unsupported\\s*\\|\\s*AnomalyCategory::NotFound\\s*\\|\\s*AnomalyCategory::Forbidden\\s*\\|\\s*AnomalyCategory::Conflict\\)"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/tx/src/log_entry.rs"
-      ],
-      "require": {
-        "a transaction gates shard grants only by an effect that masks or places, or by a definition": "Some\\(TransactionRecord::Tx\\(tx\\)\\)\\s*=>\\s*tx\\.effects\\(\\)\\.iter\\(\\)\\.any\\(effect_masks\\),[\\s\\S]*?pub\\s*fn\\s*gates_shard_grants\\(entry:\\s*\\&Entry<Record>, facts: &dyn RecordFacts\\)\\s*\\->\\s*Result<bool>\\s*\\{\\s*let projection = record_projection\\(&entry\\.record, facts\\)\\?;\\s*if\\s*sections_masking\\(\\&entry\\.sections, facts\\)\\?\\s*\\{\\s*return\\s*Ok\\(true\\);\\s*\\}[\\s\\S]*?if\\s*let\\s*Some\\(TransactionRecord::Tx\\(tx\\)\\)\\s*=\\s*TransactionRecord::from_entry\\(\\&entry\\.sections, facts\\)\\?\\s*\\&\\&\\s*\\(!tx\\.metadata\\(\\)\\.defines\\(\\)\\.is_empty\\(\\)\\s*\\|\\|\\s*tx\\.metadata\\(\\)\\.sets_globals\\(\\)\\s*\\|\\|\\s*tx\\.effects\\(\\)\\.iter\\(\\)\\.any\\(\\|effect\\|\\s*effect_masks\\(effect\\)\\s*\\|\\|\\s*matches!\\(effect,\\s*Effect::Place\\s*\\{\\s*\\.\\.\\s*\\}\\)\\)(?:\\s*\\|\\|\\s*!crate::erased_units::closed_by\\(tx\\.effects\\(\\)\\)\\.is_empty\\(\\))?\\)\\s*\\{\\s*return\\s*Ok\\(true\\);\\s*\\}",
-        "every global a shard's replay folds is shipped to the live shard": "pub\\s*fn\\s*folds_on_shards\\(entry:\\s*&Entry<Record>, facts: &dyn RecordFacts\\)\\s*->\\s*Result<bool>\\s*\\{\\s*let\\s*Some\\(TransactionRecord::Tx\\(tx\\)\\)\\s*=\\s*TransactionRecord::from_entry\\(&entry\\.sections, facts\\)\\?\\s*else\\s*\\{\\s*return\\s*Ok\\(false\\)\\s*\\};\\s*Ok\\(tx\\.metadata\\(\\)\\.folds_globally\\(\\)\\s*\\|\\|\\s*!tx\\.declared_placements\\(\\)\\.is_empty\\(\\)\\)\\s*\\}"
       }
     },
     {

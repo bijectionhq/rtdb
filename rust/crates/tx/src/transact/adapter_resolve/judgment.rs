@@ -31,9 +31,6 @@ pub(in crate::transact) struct AdapterResolve<'a> {
     pub(in crate::transact) receipt_retention: std::time::Duration,
     /// Locates a typed row's place name under its table, as a hold's source place is checked (SHARD-v2 R33).
     pub(in crate::transact) typed_places: crate::typed::placer::TypedPlaces,
-    /// The shard deciding a single shard's write, which moves no bound row another shard holds (SHARD-v2 R59).
-    pub(in crate::transact) single_shard: Option<u32>,
-    pub(in crate::transact) binding_xact: Option<crate::decide::BindingXact<'a>>,
     pub(in crate::transact) counter_epoch: Option<rtdb_value::coord::WriterEpoch>,
     pub(in crate::transact) answer_replays: Option<&'a super::super::answer_replay::AnswerReplays>,
     pub(in crate::transact) committed_fence_head: Option<&'a rtdb_fold_persisted::history::DbHead>,
@@ -42,7 +39,7 @@ pub(in crate::transact) struct AdapterResolve<'a> {
 /// One adapter submission, decided at `view`. A submission that resolves to writes records them, and its submit frame,
 /// at `position`, at the time its grant assigned.
 pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolve<'_>) -> Result<Decision> {
-    let AdapterResolve { request, principal, submit, stored, position, time, commit_ts, witnessed_lower, now, receipt_retention, typed_places, single_shard, binding_xact, counter_epoch, answer_replays, committed_fence_head, .. } = input;
+    let AdapterResolve { request, principal, submit, stored, position, time, commit_ts, witnessed_lower, now, receipt_retention, typed_places, counter_epoch, answer_replays, committed_fence_head, .. } = input;
     let adapter = request.adapter.as_ref().ok_or_else(invalid_record)?;
     if let Some(stored) = stored {
         return retry_adapter(view.cut, view.meta(), request, stored, receipt_retention).map(Decision::Answer);
@@ -129,9 +126,8 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
                 predecessor.read_guards(adapter, submit.arm_observations(branch), assigned, answer_replays, BTreeSet::new())?;
                 predecessor.observed_arm = Some(branch);
             }
-            Err(Refusal::BindingUnread { binding, carrier, branch }) =>
-                predecessor.read_unit_binding(&binding, &carrier, &binding_locator, position, assigned.ok_or_else(invalid_record)?,
-                    single_shard, binding_xact, submit.selected_ops(branch).ok_or_else(invalid_record)?, visibility)?,
+            Err(Refusal::BindingUnread { binding, carrier, .. }) =>
+                predecessor.read_unit_binding(&binding, &carrier, &binding_locator, assigned.ok_or_else(invalid_record)?)?,
             Err(Refusal::BoundUnread { keys }) => {
                 if !predecessor.read_bound_rows(view, keys, folding)? {
                     return Err(Anomaly::from_code(crate::errors::BOUND_ELSEWHERE, "A spend of an escrowed bound needs a row another shard holds"));
@@ -243,14 +239,7 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
                     let resolved = error.erased_unit().is_some_and(|unit| {
                         bindings.iter().any(|verdict| verdict.verdict.unit().bytes() == unit)
                     });
-                    match (resolved, binding_xact.is_some() || single_shard.is_some()) {
-                        (true, true) => {
-                            let digest = rtdb_value::unit_digest::UnitDigest::of(error.erased_unit().expect("checked above"));
-                            crate::errors::binding_closure(&digest.0)
-                        }
-                        (true, false) => crate::errors::binding_replan(),
-                        (false, _) => error,
-                    }
+                    if resolved { crate::errors::binding_replan() } else { error }
                 })?;
             then.record_binding_premises(bindings)?;
             then.check_constraints(visibility)?;
@@ -262,10 +251,8 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
             if let Some(decision) = counter_decision(selected, witnessed_lower)? {
                 use rtdb_fold_persisted::history::OwnerCounterEdit;
                 use rtdb_typed::owner_counter::Tenure;
-                let owner = binding_xact.map(|xact| xact.coordinator).or(single_shard)
-                    .unwrap_or(HOME_OWNER);
                 let epoch = counter_epoch.filter(|epoch| epoch.0 != 0).ok_or_else(invalid_record)?;
-                let tenure = Tenure { database: cut.basis.database, owner: owner, epoch: epoch.0 };
+                let tenure = Tenure { database: cut.basis.database, owner: HOME_OWNER, epoch: epoch.0 };
                 let edit = OwnerCounterEdit { tenure, decision };
                 view.meta().check_owner_counter_edit(&edit, cut.system_time)?;
                 decided.metadata.set_owner_counter_edit(Some(edit));
@@ -287,24 +274,6 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
             (Outcome::Refused { error: recorded_refusal(cause) }, Decided { effects, ..Decided::default() })
         }
     };
-    // A movement whose escrow rows span owners is replanned as an Xact.
-    // Definitions already fold globally and delete each owner's ended blocks there.
-    if let Some(own) = single_shard {
-        let defines = !metadata.defines().is_empty();
-        let moving = effects.iter().filter(|effect| {
-            !defines || crate::typed::bound_places::definition_delete(view.head, effect).is_none()
-        });
-        let elsewhere = crate::typed::bound_places::bound_shards(moving, view.head, own);
-        if let Some(shard) = elsewhere.first() {
-            let code = if defines && !crate::typed::spread::can_commit_global(submit) {
-                crate::errors::GLOBAL_MIXED
-            } else {
-                crate::errors::BOUND_ELSEWHERE
-            };
-            return Err(Anomaly::from_code(code, "A spend of an escrowed bound moves a row another shard holds")
-                .with_context("shard", shard.into()));
-        }
-    }
     let receipt = Receipt {
         key: request.key.clone(), basis: cut.basis, system_time: cut.system_time, outcome, replayed: false,
         erasure: None, adapter: Some(evidence), reservation_guard: None, extension: None, cancelled_deadlines: Vec::new(), not_after: None,
@@ -315,7 +284,7 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
         tx: ResolvedTransact {
             fingerprint: *batch.fingerprint(), receipt, metadata, effects, receipt_namespace: None, admitted_at: now, commit_ts,
             request: Some(input.canonical_request),
-            adapter_frame: Some(frame), receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: single_shard, appended: None,
+            adapter_frame: Some(frame), receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
         },
         cut,
     })
