@@ -624,6 +624,7 @@ Their runtime and proof verification is recorded in `VERIFY-DEBT.md`.
   At cut 21 between restores 20 and 40, the signed owner time comes from frame 10 instead of frame 11.
   The witness and verified time serialize into `owner_complete_through`.
 - The aligned declared-loss birth, ordinary feed addresses and Home retirement owner keep their base bindings.
+- D3 delta. A Changes open carrying retired tag 13 (`reuse_certificates`) is refused with `InvalidArgument` before protobuf decoding.
 
 ### GONE-WITH-MECHANISM
 

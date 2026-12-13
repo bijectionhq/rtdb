@@ -353,6 +353,15 @@ mod placed_wire_tests {
     }
 
     #[test]
+    fn changes_refuses_the_retired_certificate_reuse_flag() {
+        let open = [13 << 3, 1];
+        assert!(check_request_fields::<data::ChangesOpen>(&[]).is_ok());
+        let refusal = check_request_fields::<data::ChangesOpen>(&open).unwrap_err();
+        assert_eq!(refusal.code(), tonic::Code::InvalidArgument);
+        assert_eq!(refusal.message(), "Message carries a retired protobuf field");
+    }
+
+    #[test]
     fn retired_placed_openings_refuse_before_prost_discards_them() {
         rejected::<data::CutCertificate>(17);
         rejected::<data::EdepEvidence>(2);

@@ -769,6 +769,7 @@ entity TypedFeedPage {
 
 entity TypedChangeFeed {
     -- Hosted Changes admits the database, starting cursor, page limits and seal request once at stream opening.
+    -- An opening carrying the retired reuse_certificates field is refused with InvalidArgument before protobuf decoding.
     -- The writer route, initial enrollment, page projection and reply checks use the admitted opening.
     -- A row change carries the readable before images over the valid-time slices replaced by the event and the readable put image, in ascending commit groups.
     -- The hosted and embedded feeds apply the same interest projection to these images.

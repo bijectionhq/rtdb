@@ -303,7 +303,7 @@ fn a_birth_header_verifies_without_the_record_key_or_salt() {
     let rtdb_history::frame_header::FrameHeader::Genesis { digest, .. } = &mut header else { panic!("genesis header") };
     digest[0] ^= 1;
     frame.header = header.encode().unwrap().into();
-    assert!(matches!(verify_fork_birth(&edited, None), Err(SealRefused::BadSignature)));
+    assert!(matches!(verify_fork_birth(&edited), Err(SealRefused::BadSignature)));
 }
 
 #[test]
@@ -317,17 +317,17 @@ fn a_fork_filter_opens_only_with_its_record_salt_and_canonical_selection() {
     ]).unwrap();
     let evidence = birth_evidence([6; 16], [8; 16], 21, Some(77), Some(filter.clone()));
     let opening = proto::ForkFilterOpening { canonical_filter: filter.split_bytes().unwrap().into(), salt: vec![4; 32].into() };
-    assert_eq!(verify_fork_filter_opening(&evidence, &opening, None).unwrap(), filter);
+    assert_eq!(verify_fork_filter_opening(&evidence, &opening).unwrap(), filter);
     let different_filter = ForkFilter::family(rtdb_value::id::TableRef::new("app", "rows"), b"patient-100").unwrap();
     let edited = proto::ForkFilterOpening { canonical_filter: different_filter.split_bytes().unwrap().into(), ..opening.clone() };
-    assert_eq!(verify_fork_filter_opening(&evidence, &edited, None), Err(SealRefused::BadSignature));
+    assert_eq!(verify_fork_filter_opening(&evidence, &edited), Err(SealRefused::BadSignature));
     let edited = proto::ForkFilterOpening { salt: vec![5; 32].into(), ..opening };
-    assert_eq!(verify_fork_filter_opening(&evidence, &edited, None), Err(SealRefused::BadSignature));
+    assert_eq!(verify_fork_filter_opening(&evidence, &edited), Err(SealRefused::BadSignature));
     let retired_single = proto::ForkFilterOpening {
         canonical_filter: br#"{"Prefix":[112,97,116,105,101,110,116]}"#.as_slice().into(),
         salt: vec![4; 32].into(),
     };
-    assert_eq!(verify_fork_filter_opening(&evidence, &retired_single, None), Err(SealRefused::Malformed));
+    assert_eq!(verify_fork_filter_opening(&evidence, &retired_single), Err(SealRefused::Malformed));
 }
 
 
@@ -354,7 +354,11 @@ fn seal_succession_birth(
     let root = logkeeper_contract::plain_root(Lsn(1), [opening.commitment().unwrap()].into_iter()).unwrap();
     let seal = BatchSeal::sign_batch(&signer, genesis.id(), Lsn(1), Lsn(0), chain_base(genesis.id()), [8; 32], root, Lsn(1));
     let witness = WriterSeal { genesis, seal: Some(seal) };
-    fork_birth(&SealedBirth::from_batch(SealedFrames::open(witness, vec![opening]).unwrap()).unwrap()).unwrap()
+    let birth = SealedBirth::from_batch(SealedFrames::open(witness, vec![opening]).unwrap()).unwrap();
+    proto::ForkBirthEvidence {
+        sealed: Some(seal_evidence(&birth.witness.genesis, birth.witness.seal.as_ref(), proto::SealKind::Exact)),
+        frame: Some(frame_evidence(&birth.frame).unwrap()),
+    }
 }
 
 #[test]
@@ -378,22 +382,46 @@ fn an_aligned_loss_successor_restore_chain_opens_its_exact_birth_without_an_exte
         entries: vec![sealed_aligned_restore_entry(&signer, &seg, fields, [0xc3; 32])],
         end: Some(End::Succession(birth.clone())),
     };
-    for facts in [&AlignedFacts as &dyn FrameFacts, &rtdb_history::frame_facts::AlignedFacts] {
-        assert_eq!(
-            verify_restore_chain_page(&child, RestoreChainStart::FromHead(Some(&fields)), &page_from_head, None, facts),
-            Ok((vec![fields], VerifiedChainEnd::Succession(4))),
-        );
-    }
+    assert_eq!(
+        verify_restore_chain_page(&child, RestoreChainStart::FromHead(Some(&fields)), &page_from_head, &AlignedFacts),
+        Ok((vec![fields], VerifiedChainEnd::Succession(4))),
+    );
     let page = proto::RestoreChainPage { entries: Vec::new(), end: Some(End::Succession(birth.clone())) };
     assert_eq!(
-        verify_restore_chain_page(&child, RestoreChainStart::FromMarker(4), &page, None, &AlignedFacts),
+        verify_restore_chain_page(&child, RestoreChainStart::FromMarker(4), &page, &AlignedFacts),
         Ok((Vec::new(), VerifiedChainEnd::Succession(4))),
     );
     assert_eq!(verify_succession_birth(&child, &birth, &rtdb_history::frame_facts::AlignedFacts), Ok(4));
-    assert!(verify_restore_chain_page(&child, RestoreChainStart::FromMarker(5), &page, None, &AlignedFacts).is_err());
+    assert!(verify_restore_chain_page(&child, RestoreChainStart::FromMarker(5), &page, &AlignedFacts).is_err());
     assert!(verify_succession_birth(&[9; 16], &birth, &AlignedFacts).is_err());
 }
 
+
+#[test]
+fn a_signed_extension_birth_is_refused_by_single_log_seal_verification() {
+    use proto::restore_chain_page::End;
+    use rtdb_history::{frame_facts::AlignedFacts, frame_header::{FrameCoordinates, FrameHeader}};
+    use rtdb_value::coord::Version;
+
+    let child = [7; 16];
+    let birth = seal_succession_birth(child, |birth, segment| {
+        let header = FrameHeader::Genesis {
+            segment,
+            birth: Birth::Forked(birth),
+            coordinates: FrameCoordinates::aligned_at(Lsn(1), Version(4)).unwrap(),
+            digest: [3; 32],
+        };
+        let mut bytes = header.encode().unwrap();
+        bytes[1] |= 0x80;
+        FrameHeader::decode(&bytes).unwrap()
+    });
+    let page = proto::RestoreChainPage { entries: Vec::new(), end: Some(End::Succession(birth.clone())) };
+    assert_eq!(verify_succession_birth(&child, &birth, &AlignedFacts), Err(SealRefused::UnsupportedExtension));
+    assert_eq!(
+        verify_restore_chain_page(&child, RestoreChainStart::FromMarker(4), &page, &AlignedFacts),
+        Err(SealRefused::UnsupportedExtension),
+    );
+}
 
 pub(crate) fn sealed_aligned_restore_entry(
     signer: &Signer,
@@ -502,11 +530,11 @@ fn restore_chain_refuses_entry_after_birth_terminated_link() {
         end: Some(End::Birth(proto::Empty {})),
     };
     assert_eq!(
-        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(Some(&fields_a)), &counterexample, None, &rtdb_history::frame_facts::AlignedFacts),
+        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(Some(&fields_a)), &counterexample, &rtdb_history::frame_facts::AlignedFacts),
         Err(SealRefused::Discontinuous),
     );
     assert_eq!(
-        verify_restore_chain_page(&db_id, RestoreChainStart::FromMarker(5), &counterexample, None, &rtdb_history::frame_facts::AlignedFacts),
+        verify_restore_chain_page(&db_id, RestoreChainStart::FromMarker(5), &counterexample, &rtdb_history::frame_facts::AlignedFacts),
         Err(SealRefused::Discontinuous),
     );
     assert_eq!(
@@ -519,7 +547,7 @@ fn restore_chain_refuses_entry_after_birth_terminated_link() {
         end: Some(End::Birth(proto::Empty {})),
     };
     assert_eq!(
-        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(Some(&fields_a)), &single_birth, None, &rtdb_history::frame_facts::AlignedFacts),
+        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(Some(&fields_a)), &single_birth, &rtdb_history::frame_facts::AlignedFacts),
         Ok((vec![fields_a], VerifiedChainEnd::Birth)),
     );
 
@@ -528,7 +556,7 @@ fn restore_chain_refuses_entry_after_birth_terminated_link() {
         end: Some(End::Floor(exact_floor_evidence(&writer, &seg, 10))),
     };
     assert_eq!(
-        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(Some(&fields_a)), &birth_with_floor, None, &rtdb_history::frame_facts::AlignedFacts),
+        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(Some(&fields_a)), &birth_with_floor, &rtdb_history::frame_facts::AlignedFacts),
         Err(SealRefused::Discontinuous),
     );
 
@@ -537,7 +565,7 @@ fn restore_chain_refuses_entry_after_birth_terminated_link() {
         end: Some(End::NextMarker(1)),
     };
     assert_eq!(
-        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(Some(&fields_a)), &birth_with_next, None, &rtdb_history::frame_facts::AlignedFacts),
+        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(Some(&fields_a)), &birth_with_next, &rtdb_history::frame_facts::AlignedFacts),
         Err(SealRefused::Discontinuous),
     );
 }
@@ -575,7 +603,7 @@ fn restore_chain_from_head_refuses_first_entry_differing_from_last_restore() {
         end: Some(End::Birth(proto::Empty {})),
     };
     assert_eq!(
-        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(Some(&second_fields)), &full_page, None, &rtdb_history::frame_facts::AlignedFacts),
+        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(Some(&second_fields)), &full_page, &rtdb_history::frame_facts::AlignedFacts),
         Ok((vec![second_fields, first_fields], VerifiedChainEnd::Birth)),
     );
 
@@ -584,11 +612,11 @@ fn restore_chain_from_head_refuses_first_entry_differing_from_last_restore() {
         end: Some(End::Birth(proto::Empty {})),
     };
     assert_eq!(
-        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(Some(&second_fields)), &older_first_page, None, &rtdb_history::frame_facts::AlignedFacts),
+        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(Some(&second_fields)), &older_first_page, &rtdb_history::frame_facts::AlignedFacts),
         Err(SealRefused::Discontinuous),
     );
     assert_eq!(
-        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(None), &older_first_page, None, &rtdb_history::frame_facts::AlignedFacts),
+        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(None), &older_first_page, &rtdb_history::frame_facts::AlignedFacts),
         Err(SealRefused::Discontinuous),
     );
 
@@ -597,11 +625,11 @@ fn restore_chain_from_head_refuses_first_entry_differing_from_last_restore() {
         end: Some(End::Birth(proto::Empty {})),
     };
     assert_eq!(
-        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(Some(&second_fields)), &empty_birth, None, &rtdb_history::frame_facts::AlignedFacts),
+        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(Some(&second_fields)), &empty_birth, &rtdb_history::frame_facts::AlignedFacts),
         Err(SealRefused::Discontinuous),
     );
     assert_eq!(
-        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(None), &empty_birth, None, &rtdb_history::frame_facts::AlignedFacts),
+        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(None), &empty_birth, &rtdb_history::frame_facts::AlignedFacts),
         Ok((Vec::new(), VerifiedChainEnd::Birth)),
     );
 
@@ -610,7 +638,7 @@ fn restore_chain_from_head_refuses_first_entry_differing_from_last_restore() {
         end: Some(End::Floor(exact_floor_evidence(&writer, &seg, 8))),
     };
     assert_eq!(
-        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(Some(&second_fields)), &empty_above_last_floor, None, &rtdb_history::frame_facts::AlignedFacts),
+        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(Some(&second_fields)), &empty_above_last_floor, &rtdb_history::frame_facts::AlignedFacts),
         Ok((Vec::new(), VerifiedChainEnd::Floor(8))),
     );
 
@@ -619,11 +647,11 @@ fn restore_chain_from_head_refuses_first_entry_differing_from_last_restore() {
         end: Some(End::Floor(exact_floor_evidence(&writer, &seg, 7))),
     };
     assert_eq!(
-        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(Some(&second_fields)), &empty_at_last_floor, None, &rtdb_history::frame_facts::AlignedFacts),
+        verify_restore_chain_page(&db_id, RestoreChainStart::FromHead(Some(&second_fields)), &empty_at_last_floor, &rtdb_history::frame_facts::AlignedFacts),
         Err(SealRefused::Discontinuous),
     );
     assert_eq!(
-        verify_restore_chain_page(&db_id, RestoreChainStart::FromMarker(0), &empty_above_last_floor, None, &rtdb_history::frame_facts::AlignedFacts),
+        verify_restore_chain_page(&db_id, RestoreChainStart::FromMarker(0), &empty_above_last_floor, &rtdb_history::frame_facts::AlignedFacts),
         Err(SealRefused::Discontinuous),
     );
 }
