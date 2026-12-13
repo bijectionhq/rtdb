@@ -77,6 +77,7 @@ entity PublicationReceipt {
 
 ---- Rules
 
+-- Node configuration admits named object-store remotes through the remotes map.
 -- AWS exchanges for S3 data, registers and key buckets and for KMS keys use the pooled streaming outbound transport.
 -- RTDB supplies Logkeeper's register and object ports and injects its AWS clients into the KMS wrapper used for Logkeeper segment keys.
 -- RTDB owns publication keyrings, page leaves, fork-family lineage secrets and custody group keys.

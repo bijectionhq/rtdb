@@ -14,7 +14,6 @@ pub(crate) const COMPONENT_STOPPED: Code = Code::new("rtdb.server/component-stop
 pub(crate) const CONNECTION_TASK: Code = Code::new("rtdb.health/connection-task", Kind::Fault(FaultKind::Internal));
 pub(crate) const INSTALLATION_ADMIN_PRINCIPAL: Code = Code::new("rtdb/installation-admin-principal", Kind::Forbidden(ForbiddenKind::PermissionDenied));
 pub(crate) const DISK_CACHE: Code = Code::new("rtdb.server/disk-cache", Kind::Unavailable(UnavailableKind::Unavailable));
-pub(crate) const DUPLICATE_REMOTE_ALIAS: Code = Code::new("rtdb.host/duplicate-remote-alias", Kind::Incorrect(IncorrectKind::Invalid));
 pub(crate) const EXPORT_SIZE: Code = Code::new("rtdb.metrics/export-size", Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::Program)));
 /// A shard peer's claim failed: its certificate does not name a role that may make it, or the ring does not seat it.
 pub(crate) const SHARD_FRONT_FORBIDDEN: Code = Code::new("rtdb.host/shard-front-forbidden", Kind::Forbidden(ForbiddenKind::PermissionDenied));

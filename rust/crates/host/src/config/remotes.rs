@@ -11,18 +11,13 @@ pub enum RemoteConfig {
     Azure { connection_string: Option<Secret>, storage_account_key: Option<Secret> },
 }
 
-pub(super) fn decode_maps(clusters: Option<Yaml>, remotes: Option<Yaml>) -> Result<BTreeMap<String, RemoteConfig>> {
-    let mut output = BTreeMap::new();
-    for (field, value) in [("logClusters", clusters), ("remotes", remotes)] {
-        if let Some(value) = value {
-            for (name, config) in YamlFields::new(value, field)?.into_entries() {
-                if output.contains_key(&name) { return Err(rtdb_value::error::Anomaly::from_code(crate::errors::DUPLICATE_REMOTE_ALIAS, format!("alias appears under both 'logClusters:' and 'remotes:': {name}"))); }
-                output.insert(name, decode(config)?);
-            }
-        }
-    }
-    Ok(output)
+pub(super) fn decode_map(remotes: Option<Yaml>) -> Result<BTreeMap<String, RemoteConfig>> {
+    let Some(remotes) = remotes else { return Ok(BTreeMap::new()) };
+    YamlFields::new(remotes, "remotes")?.into_entries().into_iter()
+        .map(|(name, config)| Ok((name, decode(config)?)))
+        .collect()
 }
+
 fn decode(value: Yaml) -> Result<RemoteConfig> {
     let (tag, mut fields) = YamlFields::tagged(value, "remote")?;
     let remote = match tag.as_str() {

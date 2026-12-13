@@ -180,7 +180,7 @@ impl NodeConfiguration {
     }
     fn from_value(value: Yaml, environment: &impl Fn(&str) -> Option<String>, ingest: bool, _wall: std::time::SystemTime) -> Result<Self> {
         let mut fields = YamlFields::new(value, "node")?;
-        let remotes = remotes::decode_maps(fields.take("logClusters"), fields.take("remotes"))?;
+        let remotes = remotes::decode_map(fields.take("remotes"))?;
         let memory_cache = fields.take("memoryCache").map(memory_cache).transpose()?.unwrap_or_default();
         let disk_cache = fields.take_nullable("diskCache").map(disk_cache).transpose()?;
         let peer_cache = fields.take("peerCache").map(peer_cache).transpose()?.unwrap_or_default();

@@ -830,7 +830,6 @@
    "rtdb.host/attach-role",
    "rtdb.host/certificate-role",
    "rtdb.host/component",
-   "rtdb.host/duplicate-remote-alias",
    "rtdb.host/follower-reads-only",
    "rtdb.host/illegal-arg",
    "rtdb.host/invalid-config",
@@ -15075,6 +15074,12 @@
     "serde.variant VirtualRelationFamily::LogInspection"
    ],
    "reason": "X-RT-4 retires the removed source and replica log inspection relations and their unavailable provider."
+  },
+  {
+   "names": [
+    "error.code rtdb.host/duplicate-remote-alias"
+   ],
+   "reason": "X-RT-5 retires the duplicate object-store remote declaration and its cross-map anomaly."
   }
  ]
 }

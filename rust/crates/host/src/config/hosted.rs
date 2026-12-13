@@ -73,7 +73,6 @@ mod tests {
             "remotes: {source: !S3 {accessKey: access, secretTypo: secret}}",
             "remotes: {source: !Kafka {bootstrapServers: broker}}",
             "remotes: {source: !Postgres {hostname: source, database: source, username: user, password: fixture}}",
-            "logClusters: {source: !Kafka {propertiesMap: {security.protocol: SSL}}}",
             "log: !Local {path: /log}",
             "storage: !Local {path: /objects}",
             "log: !Env LOG",

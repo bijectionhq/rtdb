@@ -302,9 +302,7 @@ fn oidc_accepts_optional_audience_and_refuses_workload_grants() {
 }
 
 #[test]
-fn startup_rejects_remote_alias_collisions_and_unknown_fields() {
-    let config = "logClusters:\n  shared: !AzureBlob {connectionString: secret}\nremotes:\n  shared: !S3 {accessKey: access, secretKey: secret}";
-    assert_eq!(decode(config).unwrap_err().code.name, "rtdb.host/duplicate-remote-alias");
+fn startup_rejects_unknown_fields() {
     assert!(decode("indexer: {logLmit: 5}").is_err());
     assert!(decode("server: {port: 65536}").is_err());
     assert!(decode("memoryCache: {maxSizeRatio: 1.1}").is_err());
