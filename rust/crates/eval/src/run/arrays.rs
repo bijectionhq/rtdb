@@ -90,7 +90,7 @@ impl ProgramRun<'_> {
                     let row = RowMask::Indices(vec![row]);
                     match (scalar, rest) {
                         (S::TrimArray, [count]) => {
-                            match self.prepare_trim(array, count, input, &row, ctx)? {
+                            match self.prepare_trim(array, count, input, &row, ctx, true)? {
                                 Some(array) => {
                                     let len = array.len;
                                     self.materialize_array(array, len, input, &row, ctx)
@@ -188,7 +188,7 @@ impl ProgramRun<'_> {
                 let [array, count] = args.as_slice() else {
                     unreachable!("bound TRIM_ARRAY arity");
                 };
-                return self.prepare_trim(array, count, input, row, ctx);
+                return self.prepare_trim(array, count, input, row, ctx, false);
             }
             _ => {}
         }
@@ -217,9 +217,17 @@ impl ProgramRun<'_> {
         input: EvalInput<'_>,
         row: &RowMask,
         ctx: &EvalContext<'_>,
+        materialize: bool,
     ) -> Result<Option<ArrayInput<'a>>> {
         let array = self.prepare_array(array, input, row, ctx)?;
-        let count = self.array_operand(count, input, row, ctx)?;
+        let count = if let Some(array) = &array
+            && materialize
+            && let Err(overflow) = checked_length(array.len)
+        {
+            self.trim_count_before_overflow(count, input, row, ctx, overflow)?
+        } else {
+            self.array_operand(count, input, row, ctx)?
+        };
         let Some(array) = array.filter(|_| !is_null(&count)) else {
             return Ok(None);
         };
@@ -228,6 +236,58 @@ impl ProgramRun<'_> {
             len,
             contents: ArrayContents::Trimmed(Box::new(array)),
         }))
+    }
+
+    /// Selects the count continuation before demanding the oversized source. A selected
+    /// non-null terminal makes the source mandatory before its count payload is evaluated.
+    fn trim_count_before_overflow(
+        &mut self,
+        count: &ProgramNode,
+        input: EvalInput<'_>,
+        row: &RowMask,
+        ctx: &EvalContext<'_>,
+        overflow: Anomaly,
+    ) -> Result<Value> {
+        match unwrap_const(count) {
+            ProgramNode::Lowered(LoweredNode::Selection(SelectionNode::Case {
+                branches,
+                otherwise,
+                ..
+            })) => {
+                let branch = self.selected_case_branch(branches, otherwise, input, row, ctx)?;
+                if !count.data_type().nullable() {
+                    return self.trim_count_before_overflow(branch, input, row, ctx, overflow);
+                }
+                let value = self.array_operand(branch, input, row, ctx)?;
+                if is_null(&value) {
+                    Ok(Value::Null)
+                } else {
+                    Err(overflow)
+                }
+            }
+            ProgramNode::Lowered(LoweredNode::Selection(SelectionNode::Coalesce {
+                items, ..
+            })) => {
+                let Some((last, candidates)) = items.split_last() else {
+                    return Ok(Value::Null);
+                };
+                for candidate in candidates {
+                    if !is_null(&self.array_operand(candidate, input, row, ctx)?) {
+                        return Err(overflow);
+                    }
+                }
+                self.trim_count_before_overflow(last, input, row, ctx, overflow)
+            }
+            _ if count.data_type().nullable() => {
+                let value = self.array_operand(count, input, row, ctx)?;
+                if is_null(&value) {
+                    Ok(Value::Null)
+                } else {
+                    Err(overflow)
+                }
+            }
+            _ => Err(overflow),
+        }
     }
 
     fn materialize_array(

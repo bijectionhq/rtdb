@@ -944,6 +944,21 @@ impl<'a> ProgramRun<'a> {
         Ok(out)
     }
 
+    fn selected_case_branch<'node>(
+        &mut self,
+        branches: &'node [(ProgramNode, ProgramNode)],
+        otherwise: &'node ProgramNode,
+        input: EvalInput<'_>,
+        row: &RowMask,
+        ctx: &EvalContext<'_>,
+    ) -> Result<&'node ProgramNode> {
+        for (condition, then) in branches {
+            let decision = self.eval_node_masked(condition, input, row, ctx)?;
+            if matches!(decision.as_slice(), [Value::Bool(true)]) { return Ok(then); }
+        }
+        Ok(otherwise)
+    }
+
     fn eval_case<T>(
         &mut self,
         branches: &[(ProgramNode, ProgramNode)],
@@ -953,39 +968,17 @@ impl<'a> ProgramRun<'a> {
         ctx: &EvalContext<'_>,
         mut evaluate: impl FnMut(&mut Self, &ProgramNode, EvalInput<'_>, &RowMask, &EvalContext<'_>) -> Result<Vec<T>>,
     ) -> Result<Vec<T>> {
-        let mut results: Vec<Option<T>> = std::iter::repeat_with(|| None).take(rows.len()).collect();
-        let mut remaining: Vec<usize> = (0..rows.len()).collect();
-        for (condition, then) in branches {
-            if remaining.is_empty() {
-                break;
-            }
-            let condition_rows = RowMask::Indices(remaining.iter().map(|&position| rows[position]).collect());
-            let decisions = self.eval_node_masked(condition, input, &condition_rows, ctx)?;
-            let mut matched = Vec::new();
-            let mut unmatched = Vec::new();
-            for (position, decision) in remaining.into_iter().zip(decisions) {
-                match decision {
-                    Value::Bool(true) => matched.push(position),
-                    _ => unmatched.push(position),
-                }
-            }
-            if !matched.is_empty() {
-                let branch_rows = RowMask::Indices(matched.iter().map(|&position| rows[position]).collect());
-                let answers = evaluate(self, then, input, &branch_rows, ctx)?;
-                for (position, answer) in matched.into_iter().zip(answers) {
-                    results[position] = Some(answer);
-                }
-            }
-            remaining = unmatched;
+        // Evaluate each selected payload before a later row reaches a competing branch.
+        let mut results = Vec::with_capacity(rows.len());
+        let mut row = RowMask::Indices(vec![0]);
+        for &index in rows {
+            let RowMask::Indices(indices) = &mut row else { unreachable!() };
+            indices[0] = index;
+            let branch = self.selected_case_branch(branches, otherwise, input, &row, ctx)?;
+            let mut answer = evaluate(self, branch, input, &row, ctx)?;
+            results.push(answer.pop().expect("CASE decides each reached row"));
         }
-        if !remaining.is_empty() {
-            let fallback_rows = RowMask::Indices(remaining.iter().map(|&position| rows[position]).collect());
-            let answers = evaluate(self, otherwise, input, &fallback_rows, ctx)?;
-            for (position, answer) in remaining.into_iter().zip(answers) {
-                results[position] = Some(answer);
-            }
-        }
-        Ok(results.into_iter().map(|value| value.expect("CASE decides each reached row")).collect())
+        Ok(results)
     }
 
     fn eval_selection(
