@@ -25,3 +25,13 @@ Row removal settles deadlines before history collection, which reclaims supersed
 Stage 1 merges input pages by ascending IID and descending system time with bitemporal resolution under bounded memory and sealed disk spill; Stage 2 normalises page sizes (~1024 rows) and writes data before metadata.
 Historical outputs (`r<date>`) store run-end encoded `_iid` and computed `_recency` bounds with optional recency cells (6 h / 24 h ladder); current outputs (`rc`) store plain 16-byte `_iid` without `_recency`.
 Every output preserves query answers at all admitted bases (`CompactionPreservesAnswers`).
+
+## Owner record for the private Redacted format cut
+
+The never-placed Arrow event validation changed in `acd189d5459d5be0bc0655a59c9dc5b7eb76e54f`.
+A redacted row requires a nonempty valid slice and its original position or authenticated origin.
+A positioned redaction can omit the entity key and origin columns.
+Binaries from before the change reject files with those newly admitted redactions on follower reads, rollback, restore and worker reads.
+The E0 deployment record for this cut is zero users and a clean reinstall at cutover.
+The cut allocated no public wire numbers.
+At `da19c298e53d64e416731350fad1e01349b4d042`, readers without table-wide row authority began projecting both already persisted and newly masked redactions to ordinary delete coverage across the serving routes.
