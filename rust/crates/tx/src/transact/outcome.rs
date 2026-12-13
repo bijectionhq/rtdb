@@ -882,14 +882,14 @@ mod tests {
         let bytes = TransactionRecord::Tx(rekeyed).encode().unwrap();
         assert_eq!(TransactionRecord::decode(&bytes, &rtdb_format::log_record::AlignedRecordFacts).unwrap_err().code.name, "rtdb/invalid-resolved-transaction");
 
-        let mut message = proto::TransactionRecord::decode(TransactionRecord::Tx(record(Vec::new(), Metadata::default())).encode().unwrap(), &rtdb_format::log_record::AlignedRecordFacts).unwrap();
+        let mut message = proto::TransactionRecord::decode(TransactionRecord::Tx(record(Vec::new(), Metadata::default())).encode().unwrap()).unwrap();
         message.request = None;
         assert_eq!(TransactionRecord::decode(&message.encode_to_vec(), &rtdb_format::log_record::AlignedRecordFacts).unwrap_err().code.name, family::INVALID);
     }
 
     #[test]
     fn a_record_whose_receipt_carries_adapter_evidence_is_refused() {
-        let mut message = proto::TransactionRecord::decode(TransactionRecord::Tx(record(Vec::new(), Metadata::default())).encode().unwrap(), &rtdb_format::log_record::AlignedRecordFacts).unwrap();
+        let mut message = proto::TransactionRecord::decode(TransactionRecord::Tx(record(Vec::new(), Metadata::default())).encode().unwrap()).unwrap();
         let evidence = Evidence::Refused(Refusal::KeyConflict);
         message.receipt.as_mut().unwrap().adapter = Some(super::evidence(&evidence).unwrap());
         assert_eq!(TransactionRecord::decode(&message.encode_to_vec(), &rtdb_format::log_record::AlignedRecordFacts).unwrap_err().code.name, "rtdb/invalid-resolved-transaction");
