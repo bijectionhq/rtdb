@@ -6,9 +6,9 @@ use logkeeper::seal_plan::{Planned, Recovered, check_planned, check_seal_inputs,
 use logkeeper_contract::{BatchSeal, BoxFuture, CheckpointEvidence, DbRef, Digest32, EndCause, Head, HeadRecord, HeadSlot, HeadVersion, Lsn, Predecessor, ReadResult, RootBasis, Scope, SegmentReads, Refusal, SegmentId, SegmentRef, UnbornFenceReceipt, Versioned};
 use logkeeper_contract::{Ending, IdentityVerifier, Next, RootFetch, Sealed, UnknownCause, WriteError, WriteResult};
 use logkeeper_proto::{CasOutcome, settle};
-use rtdb_history::frame_facts::{AlignedFacts, FenceTime, FrameFacts, LineKind, LinePosition};
+use rtdb_history::frame_facts::{AlignedFacts, FenceTime, FrameFacts};
 use rtdb_history::lineage::RestoreMark;
-use rtdb_value::coord::Version;
+use rtdb_value::coord::{Cut, Version};
 use rtdb_value::error::Anomaly;
 use crate::{sealed_frame::{SealedBirth, SealedFrame, SealedRestore}, writer_seal::WriterSeal};
 use uuid::Uuid;
@@ -265,12 +265,11 @@ impl HeadObservation {
             None if annex.floor.position == 0 => {}
             Some(frame) if annex.floor.position > 0 => {
                 let at = frame.position().map_err(|_| invalid())?;
-                let line = frame.line(self.facts()).map_err(|error| {
+                let cut = Cut::new(source.db.0.to_be_bytes(), annex.floor.position);
+                frame.require_home_cut(cut, at, self.facts()).map_err(|error| {
                     if error.code == rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED { error } else { invalid() }
                 })?;
-                let expected = LinePosition { version: Version(annex.floor.position), kind: LineKind::Anchor };
-                if at > through || line != expected
-                    || annex.floor_lsn.is_some_and(|bound| bound > at)
+                if at > through || annex.floor_lsn.is_some_and(|bound| bound > at)
                     || !frame.witness.genesis.db.same_database(source)
                 {
                     return Err(invalid());

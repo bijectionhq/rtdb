@@ -310,7 +310,8 @@ impl SealHistory {
             if frame.position()? != boundary || !frame.witness.genesis.db.same_database(&log.db) {
                 return Err(HistoryError::Discontinuous);
             }
-            if let Some(mark) = observed.undone_restore(&log.db, frame.line(log.facts())?.version)? {
+            let line = frame.checked_line(log.database().into(), boundary, log.facts())?;
+            if let Some(mark) = observed.undone_restore(&log.db, line.version)? {
                 return Err(HistoryError::Undone(mark));
             }
         }

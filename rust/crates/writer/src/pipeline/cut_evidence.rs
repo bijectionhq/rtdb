@@ -11,7 +11,7 @@ use uuid::Uuid;
 use super::writer::WriteView;
 use rtdb_log::segment_log::SeatedLog;
 use rtdb_unit_store::{publication::{UploadTag, WriterEpoch as PublicationEpoch}, unit_store::LineageStore};
-use rtdb_value::coord::{Version, WriterEpoch};
+use rtdb_value::coord::{Cut, Version, WriterEpoch};
 use std::sync::Arc;
 
 mod home_archive;
@@ -32,19 +32,26 @@ impl WriteView<'_> {
     /// Reads a retained frame with its inclusion proof under its batch's original seal.
     /// `None` means the frame committed and its seal is pending.
     pub async fn adapter_cut_evidence(&self, position: u64) -> Result<Option<SealedFrame>> {
-        self.cut_evidence(self.cut_lsn(Version(position))?, None).await
+        let cut = Cut::new(self.database.options.database.into_bytes(), position);
+        self.original_home_frame(cut, self.cut_lsn(cut.version())?, None).await
     }
 
-    /// The record a cut at `version` ends at, through the database's stream map: a seal and a frame are
-    /// held by log position (SHARD-v1 §11 F1). Home's multiplexed log (N > 1) holds the frame on whichever stream
-    /// carries the version, at the position home appended it in arrival order, which no one offset gives.
+    pub(super) async fn original_home_frame(&self, cut: Cut, at: Lsn, parked: Option<&DatabaseLog>) -> Result<Option<SealedFrame>> {
+        let frame = self.cut_evidence(at, parked).await?;
+        if let Some(frame) = &frame {
+            frame.require_home_cut(cut, at, self.database.db_log.facts())?;
+        }
+        Ok(frame)
+    }
+
+    /// Resolves the Home log position that the stream maps to the requested version.
     pub(super) fn cut_lsn(&self, version: Version) -> Result<Lsn> {
         let state = self.database.state();
         state.stream.own_lsn(version)
     }
 
     /// The evidence of the cut ending at the record `at`.
-    pub(super) async fn cut_evidence(&self, at: Lsn, parked: Option<&DatabaseLog>) -> Result<Option<SealedFrame>> {
+    async fn cut_evidence(&self, at: Lsn, parked: Option<&DatabaseLog>) -> Result<Option<SealedFrame>> {
         let state = self.database.state();
         if (at < state.log_floor || self.database.db_log.seat().is_none())
             && let Some(kept) = self.kept_cut(at).await?

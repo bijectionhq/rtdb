@@ -1332,25 +1332,9 @@ impl ForkHistory<'_> {
             return Err(missing_restore_evidence());
         } else {
             let view = self.database.write_view();
-            let facts = self.database.db_log.facts();
-            let evidence = if self.database.db_log.seat().is_none()
-                && self.database.options.database_runtimes.agreement(&head.meta).is_some()
-            {
-                rtdb_log::sealed_frame::find_line_frame(log.database().into(), target, Lsn(1), state.head, facts, |at| {
-                    let view = &view;
-                    async move {
-                        match view.cut_evidence(at, Some(log)).await {
-                            Err(error) if error.code == crate::errors::CUT_UNSEALABLE => Ok(None),
-                            result => result,
-                        }
-                    }
-                }).await?
-            } else {
-                view.cut_evidence(view.cut_lsn(target)?, Some(log)).await?
-            }.ok_or_else(|| Anomaly::from_code(crate::errors::SEAL_UNAVAILABLE, "The committed restore cut's seal is pending"))?;
-            if evidence.line(facts)?.version != target {
-                return Err(invalid_restore());
-            }
+            let cut = rtdb_value::coord::Cut::new(log.database().into_bytes(), target.0);
+            let evidence = view.original_home_frame(cut, view.cut_lsn(target)?, Some(log)).await?
+                .ok_or_else(|| Anomaly::from_code(crate::errors::SEAL_UNAVAILABLE, "The committed restore cut's seal is pending"))?;
             Some(RestoreCutProof::Exact(ExactRestoreCut {
                 frame: evidence.frame.encode()?,
                 seal: restore_seal(evidence.digest(), evidence.witness)?,

@@ -5,7 +5,7 @@
         "rust/crates/cell/src/seal_history.rs"
       ],
       "require": {
-        "the signed version of every history boundary is checked for undo": "if frame\\.position\\(\\)\\? != boundary \\|\\| !frame\\.witness\\.genesis\\.db\\.same_database\\(&log\\.db\\) \\{\\s+return Err\\(HistoryError::Discontinuous\\);\\s+\\}\\s+if let Some\\(mark\\) = observed\\.undone_restore\\(&log\\.db, frame\\.line\\(log\\.facts\\(\\)\\)\\?\\.version\\)\\?"
+        "the signed version of every history boundary is checked for undo": "if frame\\.position\\(\\)\\? != boundary \\|\\| !frame\\.witness\\.genesis\\.db\\.same_database\\(&log\\.db\\) \\{\\s+return Err\\(HistoryError::Discontinuous\\);\\s+\\}\\s+let line = frame\\.checked_line\\(log\\.database\\(\\)\\.into\\(\\), boundary, log\\.facts\\(\\)\\)\\?;\\s+if let Some\\(mark\\) = observed\\.undone_restore\\(&log\\.db, line\\.version\\)\\?"
       }
     },
     {
@@ -135,7 +135,7 @@
         "rust/crates/writer/src/pipeline/adapter_submit.rs"
       ],
       "require": {
-        "a retry reads the original receipt position": "pub\\s+async\\s+fn\\s+adapter_exact_seal\\([^\\n]*\\n\\s+if\\s+receipt\\.extension\\.is_some\\(\\)\\s*\\|\\|\\s*!matches!\\(receipt\\.adapter,\\s+Some\\(adapter::Evidence::Applied\\s+\\{\\s+\\.\\.\\s+\\}\\)\\)\\s+\\{\\s+return\\s+Ok\\(None\\);\\s+\\}\\s+let\\s+seal\\s*=\\s*self\\.cut_evidence\\(self\\.cut_lsn\\(receipt\\.basis\\.version\\(\\)\\)\\?,\\s*None\\)\\.await\\?;"
+        "a retry reads the original receipt position": "pub\\s+async\\s+fn\\s+adapter_exact_seal\\([^\\n]*\\n\\s+if\\s+receipt\\.extension\\.is_some\\(\\)\\s*\\|\\|\\s*!matches!\\(receipt\\.adapter,\\s+Some\\(adapter::Evidence::Applied\\s+\\{\\s+\\.\\.\\s+\\}\\)\\)\\s+\\{\\s+return\\s+Ok\\(None\\);\\s+\\}\\s+let\\s+seal\\s*=\\s*self\\.original_home_frame\\(receipt\\.basis,\\s*self\\.cut_lsn\\(receipt\\.basis\\.version\\(\\)\\)\\?,\\s*None\\)\\.await\\?;"
       }
     },
     {
@@ -183,7 +183,7 @@
         "rust/crates/erasure/src/passes/collection.rs"
       ],
       "require": {
-        "a parked floor raise is judged at the log position of the floor's signed home frame (engine audit A9)": "let Some\\(frame\\) = archive\\.signed_floor\\(rtdb_value::coord::Version\\(candidate\\.position\\), observed\\.head\\.value\\.recorded\\(\\), self\\.storage\\.frame_facts\\(\\)\\)\\.await\\? else \\{[\\s\\S]*?\\};\\s+let at = frame\\.position\\(\\)\\?;\\s+let raised = log\\.raise_restorable_floor\\(observed, candidate, at\\)"
+        "a parked floor raise is judged at the log position of the floor's signed home frame (engine audit A9)": "let Some\\(boundary\\) = archive\\.signed_floor\\(rtdb_value::coord::Version\\(candidate\\.position\\), observed\\.head\\.value\\.recorded\\(\\), self\\.storage\\.frame_facts\\(\\)\\)\\.await\\? else \\{[\\s\\S]*?\\};\\s+let at = boundary\\.position\\(\\);\\s+let raised = log\\.raise_restorable_floor\\(observed, candidate, at\\)"
       }
     },
     {

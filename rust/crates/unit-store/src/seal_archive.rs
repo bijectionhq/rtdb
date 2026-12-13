@@ -268,7 +268,7 @@ impl<'a> Archive<'a> {
     /// Looks up a logical home version within the physical bound of the observed head.
     pub async fn signed_floor(
         &self, version: Version, through: Lsn, facts: &dyn rtdb_history::frame_facts::FrameFacts,
-    ) -> Result<Option<SealedFrame>> {
+    ) -> Result<Option<rtdb_log::sealed_frame::SignedHomeBoundary>> {
         for range in self.packs_through(through).await?.into_iter().rev() {
             let key = self.key(range)?;
             if let Some(frame) = find_line_frame(self.database.into(), version, range.first, range.last.min(through), facts, |at| {

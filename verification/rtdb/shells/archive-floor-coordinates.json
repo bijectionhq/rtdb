@@ -5,7 +5,7 @@
         "rust/crates/log/src/sealed_frame.rs"
       ],
       "require": {
-        "archive floor matching authenticates line then requires a Home anchor": "let LinePosition \\{ version: found, kind \\} = frame\\.line\\(facts\\)\\?;\\s+if kind != LineKind::Off \\{\\s+if found == version && kind == LineKind::Anchor"
+        "archive floor matching authenticates line then requires a Home anchor": "let LinePosition \\{ version: found, kind \\} = frame\\.checked_line\\(database, at, facts\\)\\?;\\s+if kind != LineKind::Off \\{\\s+if found == version && kind == LineKind::Anchor"
       }
     },
     {
@@ -29,7 +29,7 @@
         "rust/crates/erasure/src/passes/collection.rs"
       ],
       "require": {
-        "archive retirement resolves a legacy logical floor through a signed opening": "RestorableFloor::recorded_lsn\\(head\\)[\\s\\S]*?Ok\\(Some\\(at\\)\\)[\\s\\S]*?archive\\.signed_floor\\(rtdb_value::coord::Version\\(floor\\.position\\), head\\.value\\.recorded\\(\\), facts\\)\\.await\\?;\\s+frame\\.map\\(\\|frame\\| frame\\.position\\(\\)\\)\\.transpose\\(\\)"
+        "archive retirement resolves a legacy logical floor through a signed opening": "RestorableFloor::recorded_lsn\\(head\\)[\\s\\S]*?Ok\\(Some\\(at\\)\\)[\\s\\S]*?archive\\.signed_floor\\(rtdb_value::coord::Version\\(floor\\.position\\), head\\.value\\.recorded\\(\\), facts\\)\\.await\\?;\\s+Ok\\(boundary\\.map\\(\\|bound\\| bound\\.position\\(\\)\\)\\)"
       }
     },
     {

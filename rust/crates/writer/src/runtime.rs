@@ -503,12 +503,13 @@ async fn search_floor_frame(
         if let Some(frame) = rtdb_log::sealed_frame::find_line_frame(log.database().into(), version, Lsn(1), through, log.facts(), |at| {
             live_frame(log, head, at)
         }).await? {
-            return Ok(Some(frame));
+            return Ok(Some(frame.into_frame()));
         }
     }
     match archive {
         Some(archive) => Ok(archive.signed_floor(version, through, log.facts()).await?
-            .filter(|frame| frame.witness.genesis.db.same_database(&log.db))),
+            .filter(|boundary| boundary.frame().witness.genesis.db.same_database(&log.db))
+            .map(rtdb_log::sealed_frame::SignedHomeBoundary::into_frame)),
         None => Ok(None),
     }
 }

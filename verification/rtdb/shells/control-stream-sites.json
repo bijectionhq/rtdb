@@ -13,7 +13,7 @@
         "rust/crates/log/src/sealed_frame.rs"
       ],
       "require": {
-        "exact Home evidence compares versions only on the Home stream": "let LinePosition \\{ version: found, kind \\} = frame\\.line\\(facts\\)\\?;\\s*if kind != LineKind::Off \\{"
+        "exact Home evidence compares versions only on the Home stream": "let LinePosition \\{ version: found, kind \\} = frame\\.checked_line\\(database, at, facts\\)\\?;\\s*if kind != LineKind::Off \\{"
       }
     },
     {

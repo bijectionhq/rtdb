@@ -6207,7 +6207,7 @@ class ShellTests(unittest.TestCase):
             ("restore caps and predecessor versions are ordered against the marker version",
              "self.cap_position < self.marker_version", "self.cap_position.0 < self.marker_position.0"),
             ("an Exact floor resolves a version to a signed home frame",
-             "let LinePosition { version: found, kind } = frame.line(facts)?;", "let LinePosition { version: _, kind } = frame.line(facts)?; let found = Version(frame.position()?.0);"),
+             "let LinePosition { version: found, kind } = frame.checked_line(database, at, facts)?;", "let LinePosition { version: _, kind } = frame.checked_line(database, at, facts)?; let found = Version(frame.position()?.0);"),
             ("archived Exact evidence requires an LSN for physical reads",
              "pub async fn cut(&self, at: Lsn)", "pub async fn cut(&self, at: u64)"),
             ("floor projection compares the requested version against the applied version frontier",
@@ -6224,7 +6224,7 @@ class ShellTests(unittest.TestCase):
             ("replay takes the pin's physical position from the signed fork catalog",
              "root_lsn: catalog.through, root: catalog.root", "root_lsn: rtdb_value::coord::Lsn(frame_version.0), root: catalog.root"),
             ("SealsAfter checks undone intervals in the signed endpoint version",
-             "observed.undone_restore(&log.db, frame.line(log.facts())?.version)",
+             "observed.undone_restore(&log.db, line.version)",
              "observed.undone_restore(&log.db, Version(boundary.0))"),
         ):
             self.check_rejected_replacements("restore-scales", law, original, (replacement,))
@@ -12058,11 +12058,13 @@ class ShellTests(unittest.TestCase):
 
     def test_receipt_seals_follow_the_original_cut_until_its_pack_retires(self):
         for law, original, replacement in (
+            ("hosted original evidence checks its nominated database and version",
+             "frame.require_home_cut(cut, at, self.database.db_log.facts())?;", ""),
             ("a local frame cannot be substituted for a retained Xact opening",
              "if receipt.extension.is_some() || !matches!(receipt.adapter, Some(adapter::Evidence::Applied { .. })) {",
              "if !matches!(receipt.adapter, Some(adapter::Evidence::Applied { .. })) {"),
             ("exact submit retries use the original receipt position",
-             "let seal = self.cut_evidence(self.cut_lsn(receipt.basis.version())?, None).await?;", "let seal = None;"),
+             "let seal = self.original_home_frame(receipt.basis, self.cut_lsn(receipt.basis.version())?, None).await?;", "let seal = None;"),
             ("the pack lands before the segment key is released",
              "archive.keep(publication.store.as_ref(), range, bytes).await?;", ""),
             ("collection retires packs strictly below the published floor",
@@ -12321,13 +12323,13 @@ class ShellTests(unittest.TestCase):
         for shell in ("row-deadline-move", "pool-due-move"):
             self.check_rejected_replacements(
                 shell, "a parked move independently authenticates an Anchor at its floor",
-                "kind: LineKind::Anchor", ("kind: LineKind::Home",),
+                "frame.require_home_cut(cut, at, self.facts())", ("Ok::<(), Anomaly>(())",),
             )
         for shell in ("restorable-floor", "floor-evidence", "hold-undone-everywhere"):
             self.check_rejected_replacements(
                 shell, "the signed version of every history boundary is checked for undo",
-                "if let Some(mark) = observed.undone_restore(&log.db, frame.line(log.facts())?.version)?",
-                ("if frame.line(log.facts())?.kind != LineKind::Off && let Some(mark) = observed.undone_restore(&log.db, frame.line(log.facts())?.version)?",),
+                "if let Some(mark) = observed.undone_restore(&log.db, line.version)?",
+                ("if frame.line(log.facts())?.kind != LineKind::Off && let Some(mark) = observed.undone_restore(&log.db, line.version)?",),
             )
         for shell in ("restore-chain", "restore-mark-versions", "seal-evidence"):
             self.check_rejected_replacements(
@@ -12622,7 +12624,7 @@ class ShellTests(unittest.TestCase):
             ("adoption verifies the inherited proof for the recorded origin under the empty annex",
              "if !has_floor { return Err(invalid()); }", ""),
             ("adoption bounds carried floor evidence by the moved cut",
-             "if at > through || line != expected", "if line != expected"),
+             "if at > through || annex.floor_lsn.is_some_and", "if annex.floor_lsn.is_some_and"),
             ("cold move rechecks the raised floor seal before the destination CAS",
              "&from_log, &old, Some(&history), Version(floor.position),", "&from_log, &old, Some(&history), Version(1),"),
             ("cold move rechecks the raised floor seal before the destination CAS",
@@ -12908,7 +12910,7 @@ class ShellTests(unittest.TestCase):
             (phys, "append.at() <= at", "append.at().0 <= floor.position"),
             (map_, "            return self.home.lsn_at_or_below(version)", "            return Some(Lsn(version.0))"),
             (map_, "found.checked_sub(1).map(|index| self.frames[index].0)", "self.frames.get(found).map(|&(at, _)| at)"),
-            (parked, "                let at = frame.position()?;\n", "                let at = Lsn(candidate.position);\n"),
+            (parked, "                let at = boundary.position();\n", "                let at = Lsn(candidate.position);\n"),
         ):
             self.check_rejected_replacements("restorable-floor", law, original, (replacement,))
 

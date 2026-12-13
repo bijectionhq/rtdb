@@ -6598,3 +6598,10 @@ Rust regressions and the new static mutation control are written and remain unru
 - Run `cargo test --locked -p rtdb-erasure --lib progress::tests::a_claims_window_and_a_settled_disposal_read_back_and_an_older_claim_decodes_without_a_window` for all prior member classes surviving a retry.
 - Run `cargo test --locked -p rtdb-erasure --lib a_router_surface_requires_a_retirement_from_the_owner_after_the_erase_for_every_model` and the existing retained-root, family receipt and R97 floor qualification.
 - Recapture the typed single-log erase ledger golden after removal of the formerly populated routing-anchor field. The Tx protobuf, bulk object names and Home masking mark bytes retain their current formats.
+
+## pc-d1 signed Home boundaries
+
+- Updated and unrun: `cargo test --locked -p rtdb-log --lib a_signed_frame_binds_its_version_to_its_own_log_position`.
+  Exercise a valid Home proof at unequal logical and physical coordinates and reject the wrong database, position and version.
+- Recheck adoption and archive retirement with `cargo test --locked -p rtdb-host --features hosted --test cell` for the move that preserves its floor and `cargo test --locked -p rtdb-erasure --lib a_collection_receipt_requires_the_physical_prefix_under_its_version`.
+- Recheck original receipt evidence and retry through park and rewind with `cargo test --locked -p rtdb-writer --lib cold_park_archives_exact_evidence_before_the_head_is_sealed` and `cargo test --locked -p rtdb-writer --lib an_exact_restore_cut_below_the_history_floor_is_retired`.

@@ -5,7 +5,7 @@ use logkeeper_contract::{PlainBatch, PlainCommitmentPath};
 
 use rtdb_history::lineage::{Birth, ForkPoint, ForkedBirth, RestoreMark};
 use rtdb_history::frame_facts::{FrameFacts, LineKind, LinePosition, VerifiedOpening};
-use rtdb_value::coord::{DatabaseId, Version, WriterEpoch};
+use rtdb_value::coord::{Cut, DatabaseId, Version, WriterEpoch};
 
 use {rtdb_value::error::Result, rtdb_history::frame_header::{FrameOpening, RestoredRecordOpening}, crate::{seal_pack::malformed, writer_seal::WriterSeal}};
 
@@ -110,13 +110,48 @@ impl SealedFrame {
     pub fn line(&self, facts: &dyn FrameFacts) -> Result<LinePosition> {
         facts.line(&self.frame.verify(&self.witness, self.position()?)?)
     }
+
+    /// Binds the opening to the database and physical position nominated by its reader.
+    pub fn checked_line(&self, database: DatabaseId, at: Lsn, facts: &dyn FrameFacts) -> Result<LinePosition> {
+        if self.position()? != at || self.witness.genesis.db.db.0.to_be_bytes() != database.0 {
+            return Err(malformed());
+        }
+        facts.line(&self.frame.verify(&self.witness, at)?)
+    }
+
+    /// An original-outcome reference names one exact Home frame.
+    pub fn require_home_cut(&self, cut: Cut, at: Lsn, facts: &dyn FrameFacts) -> Result<()> {
+        let line = self.checked_line(cut.database, at, facts)?;
+        if line != (LinePosition { version: cut.version(), kind: LineKind::Anchor }) {
+            return Err(malformed());
+        }
+        Ok(())
+    }
+}
+
+/// A signed Home anchor selected within the requested physical range.
+#[derive(Debug)]
+pub struct SignedHomeBoundary {
+    cut: Cut,
+    at: Lsn,
+    frame: SealedFrame,
+}
+
+impl SignedHomeBoundary {
+    pub fn cut(&self) -> Cut { self.cut }
+
+    pub fn position(&self) -> Lsn { self.at }
+
+    pub fn frame(&self) -> &SealedFrame { &self.frame }
+
+    pub fn into_frame(self) -> SealedFrame { self.frame }
 }
 
 /// Finds an authenticated home version in a physical range of retained frames.
 pub async fn find_line_frame<F>(
     database: DatabaseId, version: Version, first: Lsn, last: Lsn, facts: &dyn FrameFacts,
     read: impl Fn(Lsn) -> F + Send,
-) -> Result<Option<SealedFrame>>
+) -> Result<Option<SignedHomeBoundary>>
 where
     F: Future<Output = Result<Option<SealedFrame>>> + Send,
 {
@@ -131,13 +166,10 @@ where
                 low = at.0.checked_add(1).ok_or_else(malformed)?;
                 continue 'search;
             };
-            if frame.position()? != at || frame.witness.genesis.db.db.0.to_be_bytes() != database.0 {
-                return Err(malformed());
-            }
-            let LinePosition { version: found, kind } = frame.line(facts)?;
+            let LinePosition { version: found, kind } = frame.checked_line(database, at, facts)?;
             if kind != LineKind::Off {
                 if found == version && kind == LineKind::Anchor {
-                    return Ok(Some(frame));
+                    return Ok(Some(SignedHomeBoundary { cut: Cut { database, version }, at, frame }));
                 }
                 if found < version {
                     low = at.0.checked_add(1).ok_or_else(malformed)?;
@@ -527,7 +559,14 @@ pub(crate) mod tests {
         let located = super::find_line_frame(database, version, Lsn(1), Lsn(3), &rtdb_history::frame_facts::AlignedFacts, |at| {
             std::future::ready(batch.clone().take(at).map(Some))
         }).await.unwrap().unwrap();
-        assert_eq!(located.position().unwrap(), Lsn(2));
+        assert_eq!(located.position(), Lsn(2));
+        let cut = super::Cut { database, version };
+        assert_eq!(located.cut(), cut);
+        let facts = &rtdb_history::frame_facts::AlignedFacts;
+        assert!(located.frame().require_home_cut(cut, Lsn(2), facts).is_ok());
+        assert!(located.frame().require_home_cut(cut, Lsn(1), facts).is_err());
+        assert!(located.frame().require_home_cut(super::Cut::new([9; 16], version.0), Lsn(2), facts).is_err());
+        assert!(located.frame().require_home_cut(super::Cut { version: super::Version(2), ..cut }, Lsn(2), facts).is_err());
         assert!(super::find_line_frame(database, version, Lsn(1), Lsn(1), &rtdb_history::frame_facts::AlignedFacts, |at| {
             std::future::ready(batch.clone().take(at).map(Some))
         }).await.unwrap().is_none());

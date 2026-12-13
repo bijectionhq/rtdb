@@ -128,7 +128,8 @@ impl WriteView<'_> {
         let state = self.database.state();
         let at = state.stream.lsn(rtdb_value::coord::Version(position)).ok_or_else(frame_unavailable)?;
         if at > state.head { return Err(frame_unavailable()); }
-        self.cut_evidence(at, None).await?.map(|cut| cut.digest()).ok_or_else(frame_unavailable)
+        let cut = rtdb_value::coord::Cut::new(self.database.options.database.into_bytes(), position);
+        self.original_home_frame(cut, at, None).await?.map(|frame| frame.digest()).ok_or_else(frame_unavailable)
     }
 
     /// The writer's seal of the committed tip, signed now under its segment's key: no keeper is asked. `None` on a
@@ -184,12 +185,12 @@ impl WriteView<'_> {
     /// The receipt supplies the original frame position for both the live lookup and the packed archive.
     /// A submit is one frame of a group's batch: the batch's seal holds its position, `previous_last < position <= last`,
     /// and the frame's inclusion proof opens it under that seal. It is the Exact evidence a read at the submit's cut
-    /// returns ([`Self::cut_evidence`]), so a reply and a later read carry the same seal and frame.
+    /// returns ([`Self::original_home_frame`]), so a reply and a later read carry the same seal and frame.
     pub async fn adapter_exact_seal(&self, receipt: &Receipt) -> Result<Option<SealedFrame>> {
         if receipt.extension.is_some() || !matches!(receipt.adapter, Some(adapter::Evidence::Applied { .. })) {
             return Ok(None);
         }
-        let seal = self.cut_evidence(self.cut_lsn(receipt.basis.version())?, None).await?;
+        let seal = self.original_home_frame(receipt.basis, self.cut_lsn(receipt.basis.version())?, None).await?;
         if !receipt.replayed && seal.is_none() {
             return Err(Anomaly::from_code(crate::errors::SUBMIT_UNSEALED, "An adapter submit's batch has no stored seal, so its writer cannot seal it"));
         }

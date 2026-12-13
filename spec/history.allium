@@ -47,7 +47,11 @@
 -- A time floor compares against the selected recorded time, using the minimum timestamp for a known untimed cut.
 -- Exact evidence for a surviving restore cut opens a frame at its signed batch position.
 -- Its authenticated frame coordinates yield the cut version, and its hiding digest matches the receipt's digest.
--- An Exact floor carries the same signed position-to-version binding for a home frame.
+-- An Exact floor carries the same signed position-to-version binding for a Home frame.
+-- An archive floor opens its signed Home anchor within the observed physical bound.
+-- Collection takes the physical position for archive retirement from that opening, while its receipt advances the logical version.
+-- Move adoption checks carried floor evidence against the observed database, floor version and moved log extent.
+-- Original receipt lookup checks the original Home frame at its nominated physical position against the receipt database and version.
 -- A floor truncates the restore chain strictly below its signed version.
 -- Root collection and pool adoption resolve archived floor evidence by the signed version.
 -- For adoption the physical floor frame must lie at or below the moved log cut.
