@@ -8,7 +8,7 @@ use logkeeper_contract::Lsn;
 use rtdb_fold_core::erasure::{LedgerMark, LineageErasures};
 use rtdb_fold_persisted::{catalog::Admission, head::HeadState};
 use rtdb_fold_persisted::sections::HistoryFloorRaised;
-use rtdb_format::log_record::{Record, shard::{LossRefutation, PlaceRange, ShardId, ShardRecord}};
+use rtdb_format::log_record::{ContinuingRecord as Record, shard::{LossRefutation, PlaceRange, ShardId, ShardRecord}};
 use rtdb_log::{no_writer, restorable_floor::RestorableFloor};
 use rtdb_tx::{
     floor::{FloorClamp, FloorHolder, FloorRaise},
@@ -148,11 +148,15 @@ impl Plane for ShardPlane {
             .then_some(&crate::write::appender::PlacedAppender)
     }
 
+    fn placed_replay(&self) -> Option<&'static dyn rtdb_tx::replay::PlacedReplay> {
+        Some(&super::replay::HomeReplay)
+    }
+
     async fn continue_replay(
         &self, log: &rtdb_log::segment_log::SegmentLog, catalogs: &rtdb_fold_persisted::catalog::roots::Catalogs, retention: std::time::Duration,
-        at: logkeeper_contract::Lsn, through: logkeeper_contract::Lsn, resume: rtdb_tx::replay::Committed,
+        at: logkeeper_contract::Lsn, through: logkeeper_contract::Lsn, kind: rtdb_log::segment_log::ExtensionKind, resume: rtdb_tx::replay::Committed,
     ) -> std::result::Result<rtdb_tx::replay::Committed, rtdb_tx::replay::ReplayError> {
-        super::replay::resume_home(log, catalogs, retention, at, through, resume).await
+        super::replay::resume_home(log, catalogs, retention, at, through, kind, resume).await
     }
 
     async fn scan_first_open(
@@ -985,7 +989,7 @@ pub(crate) async fn shard_write(database: &mut WriterCore, seal_jobs: &mpsc::Unb
 pub(crate) async fn follower_shard_heads(
     core: &mut WriterCore, owner: &Arc<()>,
 ) -> Result<(Vec<(ShardId, HeadState, Version)>, Marks)> {
-    use rtdb_format::log_record::{Record, shard::{ShardId, ShardRecord}};
+    use rtdb_format::log_record::{ContinuingRecord as Record, shard::{ShardId, ShardRecord}};
     let state = core.follower_state(owner)?;
     let (end, home) = (state.head, state.transactions.head().clone());
     let through = state.stream.version(end)?;

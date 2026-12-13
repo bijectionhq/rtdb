@@ -124,7 +124,7 @@ fn a_scoped_read_uses_held_admission_without_register_reads_and_skips_the_head_u
         let suspensions = cell.marks.suspension_reads.load(Relaxed);
 
         let writer_epoch = writer.authority().unwrap();
-        writer.writes().append_control(writer_epoch, rtdb_format::log_record::Record::Beacon).await.unwrap();
+        writer.writes().append_control(writer_epoch, rtdb_format::log_record::ContinuingRecord::Beacon).await.unwrap();
         let before = heads.load(Relaxed);
         writer.require_scope(epoch.0).await.unwrap();
         writer.require_scope(epoch.0).await.unwrap();

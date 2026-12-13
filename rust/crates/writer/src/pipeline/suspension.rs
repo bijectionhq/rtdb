@@ -4,7 +4,7 @@
 
 use logkeeper_contract::Lsn;
 use super::grant::WriterAdmission;
-use rtdb_format::log_record::Record;
+use rtdb_format::log_record::ContinuingRecord as Record;
 use rtdb_log::{SegmentLogError, segment_log::{FindTxError, ScanError, next, segment_log_error}};
 use rtdb_value::{error::{Anomaly, FaultKind, Kind, Result}, coord::Version};
 

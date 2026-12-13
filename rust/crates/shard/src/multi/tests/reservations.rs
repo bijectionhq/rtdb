@@ -13,7 +13,7 @@ use rtdb_typed::{
     submit::TableChanges,
 };
 
-use rtdb_format::log_record::{Record, reservation::{ReservationEvent, ReservationRecord}};
+use rtdb_format::log_record::{ContinuingRecord as Record, reservation::{ReservationEvent, ReservationRecord}};
 
 use super::*;
 use super::topology::slot_places;

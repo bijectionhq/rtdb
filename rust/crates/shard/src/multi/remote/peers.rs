@@ -20,7 +20,7 @@ use std::{collections::BTreeMap, sync::{Arc, Mutex}};
 
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_persisted::{catalog::ShardRoot, head::HeadState};
-use rtdb_format::log_record::{Record, shard::{ShardId, ShardRecord}};
+use rtdb_format::log_record::{ContinuingRecord as Record, shard::{ShardId, ShardRecord}};
 use rtdb_tx::transact::TransactState;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{coord::{Version, WriterEpoch}, error::{Anomaly, Result}};

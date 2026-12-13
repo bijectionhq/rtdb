@@ -382,7 +382,7 @@ async fn merging_a_moved_shard_into_home_copies_its_tail_and_retires_its_databas
     let Record::Shard(ShardRecord::Adopted { tail: rtdb_format::log_record::shard::AdoptedTail::Copied(copied), .. }) = frame.record else {
         panic!("a stage-2 Adopted copies its tail");
     };
-    let versions: Vec<u64> = copied.iter().map(|bytes| rtdb_tx::log_entry::decode_copied(bytes).unwrap().0.0).collect();
+    let versions: Vec<u64> = copied.iter().map(|bytes| rtdb_tx::log_entry::decode_copied(bytes, &rtdb_shard_proof::PlacedRecordCodec).unwrap().0.0).collect();
     assert!(versions.contains(&written));
     let served = version(&home.transact(&[delete(b"b", ONE)]).await[0]);
     assert!(served > adopted.through.0, "home serves the merged places");

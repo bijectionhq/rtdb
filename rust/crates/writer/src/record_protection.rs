@@ -90,6 +90,10 @@ pub struct LogRecordProtection {
 
 /// The signed-header and opened-record rules installed for one stream.
 pub trait FrameAgreement: Send + Sync {
+    fn record_codec(&self) -> &'static dyn rtdb_format::log_record::RecordCodec {
+        &rtdb_format::log_record::AlignedRecordCodec
+    }
+
     fn coordinates(&self, header: &FrameHeader) -> Result<FrameCoordinates>;
     fn restore_commitment(&self, header: &FrameHeader) -> Result<Option<[u8; 32]>>;
     fn decode_body(&self, at: Lsn, header: &FrameHeader, bytes: &[u8]) -> Result<OpenedBody>;
@@ -150,6 +154,10 @@ impl LogRecordProtection {
 
 #[async_trait::async_trait]
 impl RecordProtection for LogRecordProtection {
+    fn record_codec(&self) -> &'static dyn rtdb_format::log_record::RecordCodec {
+        self.agreement.record_codec()
+    }
+
     fn coordinates(&self, header: &FrameHeader) -> Result<FrameCoordinates> {
         self.agreement.coordinates(header)
     }
@@ -237,7 +245,7 @@ mod tests {
     use super::*;
     use rtdb_log::segment_log::{SegmentLog, commitment::StoredFrame};
     use rtdb_keys::names::LineageId;
-    use rtdb_format::log_record::Record;
+    use rtdb_format::log_record::ContinuingRecord as Record;
     use rtdb_history::frame_header::{FrameCoordinates, RestoredControlFields};
     use rtdb_value::coord::{Lsn as PosLsn, Version, WriterEpoch};
     use std::sync::Arc;

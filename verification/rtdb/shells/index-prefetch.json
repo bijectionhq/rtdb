@@ -53,9 +53,7 @@
         "rust/crates/tx/src/replay.rs",
         "rust/crates/tx/src/replay/placed.rs"
       ],
-      "require": {
-        "an adopted tail's frames each apply after prefetching their index reads at the head the frame applies to": "self\\.transactions\\.apply_prefetched\\(&self\\.buffers,\\s*at\\.0,\\s*TransactionRecord::Tx\\(retained\\)\\)\\.await\\?;"
-      },
+      "require": {},
       "forbid": {
         "no adopted frame applies without its index reads": "self\\.transactions\\.apply\\(at\\.0,"
       }
@@ -76,6 +74,14 @@
       ],
       "forbid": {
         "no shard writer folds a decided write without its index reads": "durable_mut\\(\\)\\.apply\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/replay.rs"
+      ],
+      "require": {
+        "an adopted tail's frames each apply after prefetching their index reads at the head the frame applies to": "prefix\\.apply_copied\\(at,\\s*TransactionRecord::Tx\\(retained\\)\\)\\.await\\?;"
       }
     }
   ]

@@ -82,7 +82,7 @@
     },
     {
       "paths": [
-        "rust/crates/format/src/log_record/wire/shard.rs"
+        "rust/crates/shard-proof/src/record/wire/shard.rs"
       ],
       "require": {
         "a Mark names each shard's issued bound once, and none of home's (SHARD-v2 R60 §1 F1)": "if\\s*named\\.len\\(\\)\\s*!=\\s*issued\\.len\\(\\)\\s*\\|\\|\\s*named\\.contains\\(\\&ShardId::HOME\\)\\s*\\{"

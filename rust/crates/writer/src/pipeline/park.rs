@@ -88,7 +88,7 @@ impl SeatLifecycle<'_> {
             // An idle writer opened from the root at this position. Order a beacon so the
             // next park keeps the original root object and its checkpoint immutable.
             if self.database.state().head == opened {
-                self.database.writes().append_control(writer_epoch, rtdb_format::log_record::Record::Beacon).await?;
+                self.database.writes().append_control(writer_epoch, rtdb_format::log_record::ContinuingRecord::Beacon).await?;
             }
             let end = self.database.state().head;
             let through = self.database.state().stream.version(end)?;

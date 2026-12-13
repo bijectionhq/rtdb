@@ -678,12 +678,12 @@ impl FamilyCapture {
             if let Some(agreement) = self.plane.frame_agreement(&state.transactions.head().meta) {
                 *log = log.clone().with_record_protection(Arc::new(protection.with_agreement(agreement)));
             }
-            state = match Committed::read_through(log, &self.catalogs, self.adapter_receipt_retention, through, Some(state)).await {
-                Err(ReplayError::Extension { at, through, resume }) => {
+            state = match Committed::read_through(log, &self.catalogs, self.adapter_receipt_retention, through, Some(state), self.plane.placed_replay()).await {
+                Err(ReplayError::Extension { at, through, kind, resume }) => {
                     let agreement = self.plane.frame_agreement(&resume.transactions.head().meta)
-                        .ok_or_else(rtdb_history::frame_header::extension_unsupported)?;
+                        .ok_or_else(|| kind.anomaly())?;
                     *log = log.clone().with_record_protection(Arc::new(protection.with_agreement(agreement)));
-                    self.plane.continue_replay(log, &self.catalogs, self.adapter_receipt_retention, at, through, *resume).await
+                    self.plane.continue_replay(log, &self.catalogs, self.adapter_receipt_retention, at, through, kind, *resume).await
                 }
                 result => result,
             }.map_err(ReplayError::into_anomaly)?;

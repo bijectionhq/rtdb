@@ -4,7 +4,7 @@ use prost::{Message, Oneof};
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, schema::{Framed, SchemaId}, timestamp::Timestamp};
 
 use super::{Kind, invalid};
-use crate::log_record::shard::{
+use rtdb_format::log_record::shard::{
     AdoptedTail, CopyKind, HoldSpec, HolderSlots, LastGrant, LossBatchOwner as BatchOwner, LossDecision, LossRefutation, MarkGrant, MarkIssued, PlaceRange, ScopedErase, Share, ShareKind, ShardId, ShardRecord,
     XactOutcome,
 };
@@ -147,10 +147,10 @@ pub const SHARE_KIND_ABSENT: &str = "xact-share-kind-absent";
 pub const SHARE_KIND_UNKNOWN: &str = "xact-share-kind-unknown";
 
 fn kind_unsupported(reason: &'static str, message: &str) -> Anomaly {
-    Anomaly::from_code(crate::errors::FORMAT_UNSUPPORTED, message).with_context("reason", reason.into())
+    Anomaly::from_code(rtdb_format::errors::FORMAT_UNSUPPORTED, message).with_context("reason", reason.into())
 }
 
-fn corrupted(message: &str) -> Anomaly { Anomaly::from_code(crate::errors::LOG_CORRUPTED, message) }
+fn corrupted(message: &str) -> Anomaly { Anomaly::from_code(rtdb_format::errors::LOG_CORRUPTED, message) }
 
 impl Xact {
     /// R87 X.37.1: each share's kind, checked against the role table, `None` where the kind is absent. Only the cutover scan
@@ -202,7 +202,8 @@ impl Xact {
 #[cfg(test)]
 mod cutover_tests {
     use super::*;
-    use crate::log_record::{Record, XactCutoverScan};
+    use crate::record::{scan_xact_cutover, XactCutoverScan};
+    use rtdb_format::log_record::{Record, RecordCodec};
     use rtdb_value::schema::Schema;
 
     fn xact() -> Xact {
@@ -227,7 +228,7 @@ mod cutover_tests {
     #[test]
     fn cutover_distinguishes_tagged_shares_from_kind_absence() {
         let ready = section(xact(), Record::ID);
-        assert_eq!(ShardRecord::scan_xact_cutover(&ready).unwrap(),
+        assert_eq!(scan_xact_cutover(&ready).unwrap(),
             XactCutoverScan::Decision { coordinator: ShardId(1), v: 10 });
 
         let mut legacy = xact();
@@ -235,7 +236,7 @@ mod cutover_tests {
             share.kind = None;
         }
         let legacy = section(legacy, Record::ID);
-        assert_eq!(ShardRecord::scan_xact_cutover(&legacy).unwrap(), XactCutoverScan::KindAbsent {
+        assert_eq!(scan_xact_cutover(&legacy).unwrap(), XactCutoverScan::KindAbsent {
             coordinator: ShardId(1), v: 10,
         });
     }
@@ -252,16 +253,16 @@ mod cutover_tests {
         bad_transaction.writes[0].kind = None;
         bad_transaction.transaction.clear();
         // R87 X.37.1: a broken role is corruption, an unknown one behind-schema, and a bad field keeps its own code.
-        let error = ShardRecord::scan_xact_cutover(&section(bad_payload, Record::ID)).unwrap_err();
-        assert_eq!(error.code, crate::errors::LOG_CORRUPTED);
-        let error = ShardRecord::scan_xact_cutover(&section(bad_kind, Record::ID)).unwrap_err();
-        assert_eq!(error.code, crate::errors::FORMAT_UNSUPPORTED);
+        let error = scan_xact_cutover(&section(bad_payload, Record::ID)).unwrap_err();
+        assert_eq!(error.code, rtdb_format::errors::LOG_CORRUPTED);
+        let error = scan_xact_cutover(&section(bad_kind, Record::ID)).unwrap_err();
+        assert_eq!(error.code, rtdb_format::errors::FORMAT_UNSUPPORTED);
         assert_eq!(error.context.get("reason"), Some(&SHARE_KIND_UNKNOWN.into()));
-        let error = ShardRecord::scan_xact_cutover(&section(bad_transaction, Record::ID)).unwrap_err();
-        assert_eq!(error.code, crate::errors::INVALID_LOG_ENVELOPE);
+        let error = scan_xact_cutover(&section(bad_transaction, Record::ID)).unwrap_err();
+        assert_eq!(error.code, rtdb_format::errors::INVALID_LOG_ENVELOPE);
 
         let behind = section(xact(), SchemaId([0; 32]));
-        assert_eq!(ShardRecord::scan_xact_cutover(&behind).unwrap_err().code, rtdb_value::errors::BEHIND_SCHEMA);
+        assert_eq!(scan_xact_cutover(&behind).unwrap_err().code, rtdb_value::errors::BEHIND_SCHEMA);
     }
 
     #[test]
@@ -280,15 +281,14 @@ mod cutover_tests {
         void_without_kind.writes[0].kind = None;
         void_without_kind.outcome = VOID;
         for record in [malformed, void_with_payload, void_without_kind] {
-            assert_eq!(ShardRecord::scan_xact_cutover(&section(record, Record::ID)).unwrap_err().code,
-                crate::errors::INVALID_LOG_ENVELOPE);
+            assert_eq!(scan_xact_cutover(&section(record, Record::ID)).unwrap_err().code,
+                rtdb_format::errors::INVALID_LOG_ENVELOPE);
         }
     }
 
     fn decode(xact: Xact) -> Result<ShardRecord> {
         let record = Record::try_decode(&super::super::Record { kind: Some(Kind::Xact(xact)) }.encode_to_vec())?;
-        let Record::Shard(record) = record else { panic!("expected an Xact operation") };
-        Ok(record)
+        crate::PlacedRecordCodec.open(&record)
     }
 
     /// R87 X.37.1 (shell share-kind-strict): every decoder reads each share's one kind, and refuses an absent or unknown kind
@@ -316,7 +316,7 @@ mod cutover_tests {
 
         let unsupported = |xact: Xact, reason: &str| {
             let error = decode(xact).unwrap_err();
-            assert_eq!(error.code, crate::errors::FORMAT_UNSUPPORTED);
+            assert_eq!(error.code, rtdb_format::errors::FORMAT_UNSUPPORTED);
             assert_eq!(error.context.get("reason"), Some(&reason.into()));
         };
         for absent in 0..3 {
@@ -352,7 +352,7 @@ mod cutover_tests {
             role(1, holder(10, 12)),
             role(1, holder(9, 11)),
         ] {
-            assert_eq!(decode(corrupt).unwrap_err().code, crate::errors::LOG_CORRUPTED);
+            assert_eq!(decode(corrupt).unwrap_err().code, rtdb_format::errors::LOG_CORRUPTED);
         }
     }
 
@@ -373,7 +373,7 @@ mod cutover_tests {
             record(vec![share(ShareKind::Holder(slots), 2, vec![])]),
             record(vec![share(ShareKind::Coordinator, 1, vec![]), share(ShareKind::Holder(HolderSlots { held_at: Version(10), terminal_at: Version(12) }), 2, vec![])]),
         ] {
-            assert_eq!(encode(&broken).unwrap_err().code, crate::errors::LOG_CORRUPTED);
+            assert_eq!(encode(&broken).unwrap_err().code, rtdb_format::errors::LOG_CORRUPTED);
         }
     }
 
@@ -1323,13 +1323,13 @@ mod tests {
 
     #[test]
     fn lease_round_trips_its_bounds_without_a_fold() {
-        use crate::log_record::Record;
-        let lease = Record::Shard(ShardRecord::Lease {
+        let lease = ShardRecord::Lease {
             lease_v: 80, lease_t: 90, lease_r: 10, home_epoch: 3, tenure_from: Some(51),
             issued: vec![MarkIssued { shard: ShardId(1), version: 52 }],
-        });
-        let bytes = lease.encode().unwrap();
-        assert_eq!(Record::decode(&bytes).unwrap(), lease);
+        };
+        use rtdb_format::log_record::RecordCodec;
+        let operation = crate::PlacedRecordCodec.encode(&lease).unwrap();
+        assert_eq!(crate::PlacedRecordCodec.open(&operation).unwrap(), lease);
         let invalid = Lease {
             lease_v: 50, lease_t: 90, lease_r: 10, home_epoch: 3, tenure_from: Some(51), issued: vec![],
         };

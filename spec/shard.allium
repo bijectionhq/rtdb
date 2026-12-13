@@ -5,6 +5,9 @@
 -- It implements the writer's Plane port (ShardPlane) and hands the database layer the WriterShards handle.
 -- It sits above the single-log writer: writer.allium specifies one log's admission, staging and flush and names no shard.
 -- A database of one shard is the single writer's database and records no shard protocol (SHARD-v1 A18).
+-- An authenticated admission of a placed catalog family selects the shard runtime.
+-- Admission of the operation family or a dedicated turn edit leaves the selector unchanged.
+-- The shard runtime admits and folds placed operations, including the first Place and Adopted.
 -- Existing proofs of the shard laws live under the Lean namespace RTDB.Multi until they are renamed to RTDB.Shard.
 
 use "./history.allium" as history

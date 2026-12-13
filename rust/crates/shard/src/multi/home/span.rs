@@ -8,7 +8,7 @@ use std::{
     },
 };
 
-use rtdb_format::log_record::{Record, shard::{ShardId, ShardRecord}};
+use rtdb_format::log_record::{ContinuingRecord as Record, shard::{ShardId, ShardRecord}};
 use rtdb_tx::transact::SpanGrant;
 use rtdb_value::{coord::Version, error::{Anomaly, Result}};
 

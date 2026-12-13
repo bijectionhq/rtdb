@@ -50,7 +50,7 @@
     },
     {
       "paths": [
-        "rust/crates/format/src/log_record/wire/shard.rs"
+        "rust/crates/shard-proof/src/record/wire/shard.rs"
       ],
       "require": {
         "Prepare refuses absent capacity or a receiver outside capacity (SHARD decision 10)": "let capacity = prepare\\.capacity\\.filter\\(\\|&capacity\\| prepare\\.shard != 0 && prepare\\.shard < capacity\\)\\s*\\.ok_or_else\\(\\|\\| invalid\\(\"A Prepare requires a capacity that includes its receiver\"\\)\\)\\?;"

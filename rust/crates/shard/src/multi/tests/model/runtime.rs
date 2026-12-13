@@ -39,7 +39,7 @@ use logkeeper_contract::Lsn;
 use rtdb_value::coord::SpaceId;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_format::event::StoredOperation;
-use rtdb_format::log_record::Record;
+use rtdb_format::log_record::ContinuingRecord as Record;
 use rtdb_format::log_record::shard::{PlaceRange, ShardId, ShardRecord};
 use rtdb_fold_persisted::head::HeadState;
 use rtdb_fold_persisted::history::DbHead;

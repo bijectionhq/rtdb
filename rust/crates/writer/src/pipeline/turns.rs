@@ -156,7 +156,7 @@ impl super::WriterCore {
     pub(super) async fn redeem_local_conflict(
         &mut self, epoch: u64, conflict: AfterConflict, deadline: Timestamp,
     ) -> Result<Grant> {
-        use rtdb_format::log_record::{Record, reservation::{ReservationEvent, ReservationRecord}};
+        use rtdb_format::log_record::{ContinuingRecord as Record, reservation::{ReservationEvent, ReservationRecord}};
         use rtdb_typed::reservation::{Footprint, LiveCharge};
         use rtdb_fold_persisted::history::RedemptionState;
         use rtdb_value::error::Anomaly;

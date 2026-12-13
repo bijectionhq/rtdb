@@ -6,7 +6,7 @@
 use std::sync::Mutex;
 
 use async_trait::async_trait;
-use rtdb_format::log_record::{Record, shard::ShardRecord};
+use rtdb_format::log_record::{ContinuingRecord as Record, shard::ShardRecord};
 use rtdb_fold_persisted::history::{Registration, registered_place};
 use rtdb_value::{cell::Cell, error::Anomaly, unit_digest::UnitAnchorKey};
 
@@ -93,8 +93,13 @@ async fn the_first_split_scans_then_places() {
         assert!(marked(&home, &unit, cell) && anchored(&home, &unit, cell), "home registered ({unit:?}, {cell:?})");
     }
 
-    database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
+    let place = database.home.place(vec![quarter(0x40)], ShardId(1), 1).await.unwrap();
     home.catch_up().await.unwrap();
+    let placement = home.head().meta.shard_placement();
+    assert_eq!(placement.version(), place.through.0);
+    assert_eq!(placement.owner(first).shard, ShardId(1));
+    assert_eq!(placement.owner(first).epoch, Some(1));
+    assert_eq!(placement.owner(second).shard, ShardId::HOME);
     assert_eq!(home.head().meta.shard_placement().unit_scopes().registration(), Registration::Placed);
     assert!(home.head().meta.shard_placement().scopes_erasure(), "the first Place makes the database scoped, with no switch");
     assert_eq!(home.register_first_split(&files, None).await.unwrap_err().code, crate::errors::FIRST_SPLIT_UNSCANNED,

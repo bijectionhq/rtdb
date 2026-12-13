@@ -18,7 +18,7 @@
     },
     {
       "paths": [
-        "rust/crates/format/src/log_record/wire/shard.rs"
+        "rust/crates/shard-proof/src/record/wire/shard.rs"
       ],
       "require": {
         "R97 the durable scoped grant and outcome encode cells parallel to the closure digests (K5)": "units:\\ scoped\\.digests\\(\\)\\.map\\(\\|unit\\|\\ unit\\.to_vec\\(\\)\\)\\.collect\\(\\),\\s*\\ \\ \\ \\ \\ \\ \\ \\ unit_cells:\\ scoped\\.units\\.iter\\(\\)\\.map\\(\\|unit\\|\\ unit\\.cell_number\\(\\)\\)\\.collect\\(\\),"
@@ -26,7 +26,7 @@
     },
     {
       "paths": [
-        "rust/crates/format/src/log_record/wire/shard.rs"
+        "rust/crates/shard-proof/src/record/wire/shard.rs"
       ],
       "require": {
         "R97 grant replay pairs each closure digest with its cell and rejects missing cells (K5)": "if\\ wire\\.units\\.len\\(\\)\\ !=\\ wire\\.unit_cells\\.len\\(\\)\\ \\{\\s*\\ \\ \\ \\ \\ \\ \\ \\ return\\ Err\\(invalid\\(\"A\\ scoped\\ erase\\ needs\\ an\\ R97\\ cell\\ for\\ each\\ unit\"\\)\\);\\s*\\ \\ \\ \\ \\}\\s*\\ \\ \\ \\ let\\ mut\\ seen\\ =\\ std::collections::BTreeSet::new\\(\\);\\s*\\ \\ \\ \\ let\\ mut\\ units\\ =\\ Vec::with_capacity\\(wire\\.units\\.len\\(\\)\\);\\s*\\ \\ \\ \\ for\\ \\(unit,\\ cell\\)\\ in\\ wire\\.units\\.into_iter\\(\\)\\.zip\\(wire\\.unit_cells\\)\\ \\{"

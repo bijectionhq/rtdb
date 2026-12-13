@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/format/src/log_record/wire/shard.rs"
+        "rust/crates/shard-proof/src/record/wire/shard.rs"
       ],
       "require": {
         "The Xact share and the owner Held both round-trip the exact spec": "hold: share\\.hold\\.as_ref\\(\\)\\.map\\(WireHoldSpec::from\\),[\\s\\S]*?terminal_time: Some\\(terminal_time\\.0\\),\\s*hold: hold\\.as_ref\\(\\)\\.map\\(WireHoldSpec::from\\),[\\s\\S]*?hold: share\\.hold\\.map\\(HoldSpec::try_from\\)\\.transpose\\(\\)\\?,[\\s\\S]*?hold: held\\.hold\\.map\\(HoldSpec::try_from\\)\\.transpose\\(\\)\\?,",

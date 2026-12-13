@@ -2,16 +2,15 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/format/src/log_record.rs"
+        "rust/crates/shard-proof/src/record.rs"
       ],
       "require": {
-        "The cutover scan reads only the known placed operation schema": "pub fn scan_xact_cutover\\(section: &Framed\\)[\\s\\S]*?if section\\.family\\(\\) != Record::NAME[\\s\\S]*?if !Record::reads\\(section\\.schema\\(\\)\\) \\{\\s*return Err\\(behind_schema\\(section\\.family\\(\\), section\\.schema\\(\\)\\)\\);",
         "The scan tests canonical wire bytes before opening its dedicated decoder": "let wire = wire::Record::decode_live\\(bytes\\)\\?;\\s*if wire\\.encode_to_vec\\(\\) != bytes \\{[\\s\\S]*?wire\\.scan_xact_cutover\\(\\)"
       }
     },
     {
       "paths": [
-        "rust/crates/format/src/log_record/wire/shard.rs"
+        "rust/crates/shard-proof/src/record/wire/shard.rs"
       ],
       "require": {
         "Only an absent kind is classified as legacy": "let Some\\(kind\\) = &share\\.kind else \\{\\s*kinds\\.push\\(None\\);\\s*continue;\\s*\\};\\s*let role = kind\\.role\\.as_ref\\(\\)\\s*\\.ok_or_else\\(",
@@ -23,10 +22,18 @@
     },
     {
       "paths": [
-        "rust/crates/format/src/log_record/wire.rs"
+        "rust/crates/shard-proof/src/record/wire.rs"
       ],
       "require": {
-        "An Xact reaches the dedicated scan before the normal record conversion": "if let Some\\(Kind::Xact\\(xact\\)\\) = self\\.kind \\{\\s*return shard::scan_xact\\(xact\\);\\s*\\}\\s*let record = match super::Record::try_from\\(self\\)\\? \\{\\s*super::Record::Shard\\(record\\) => record,\\s*super::Record::Reservation\\(_\\) => return Err\\(invalid\\(\"A shard operation cannot carry a dedicated turn edit\"\\)\\),"
+        "An Xact reaches the dedicated scan before the normal record conversion": "if let Some\\(Kind::Xact\\(xact\\)\\) = self\\.kind \\{\\s*return shard::scan_xact\\(xact\\);\\s*\\}\\s*let record = ShardRecord::try_from\\(self\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard-proof/src/record.rs"
+      ],
+      "require": {
+        "The cutover scan reads only the known placed operation schema": "pub fn scan_xact_cutover\\(section: &Framed\\)[\\s\\S]*?if section\\.family\\(\\) != Record::NAME[\\s\\S]*?if !Record::reads\\(section\\.schema\\(\\)\\) \\{\\s*return Err\\(behind_schema\\(section\\.family\\(\\), section\\.schema\\(\\)\\)\\);"
       }
     }
   ]

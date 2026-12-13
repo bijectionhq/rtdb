@@ -2,20 +2,18 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/tx/src/replay.rs"
+        "rust/crates/shard/src/multi/replay.rs"
       ],
       "require": {
-        "outside a multiplexed log a cross-shard record is refused before the frame's stream is read and its witness folds": "if\\s*let\\s*Record::Shard\\(record\\)\\s*=\\s*&entry\\.record\\s*&&\\s*!matches!\\(record,\\s*ShardRecord::Place\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*ShardRecord::Adopted\\s*\\{\\s*\\.\\.\\s*\\}\\)\\s*&&\\s*!\\(self\\.sharded\\s*&&\\s*\\(cross_shard\\(record\\)\\s*\\|\\|\\s*stage_2\\(record\\)\\s*\\|\\|\\s*\\(control\\s*&&\\s*record\\.is_control_entry\\(\\)\\)\\)\\)\\s*\\{\\s*return\\s*Err\\(record\\.unsupported\\(\\)\\);\\s*\\}\\s*let\\s*frame_version\\s*=\\s*resolve_version\\(self,\\s*lsn,\\s*&entry\\)\\?;\\s*for\\s*folded\\s*in\\s*&entry\\.witnessed",
-        "an Xact folds its coordinator's share and a Copy the participant's, at the decision's version, unless a root holds the frame": "Record::Shard\\(shard_record\\s*@\\s*\\(ShardRecord::Xact\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*ShardRecord::Copy\\s*\\{\\s*\\.\\.\\s*\\}\\)\\)\\s*=>\\s*\\{\\s*if\\s*let\\s*Some\\(\\(v,\\s*share\\)\\)\\s*=\\s*shard_record\\.share_of\\(\\)\\s*\\&\\&\\s*!self\\.rooted\\(frame_version\\)\\s*\\{\\s*let\\s*record\\s*=\\s*crate::log_entry::share_for\\(share,\\s*self\\.transactions\\.head\\(\\),\\s*ShardId::HOME\\)\\?;\\s*receipt\\s*=\\s*self\\.transactions\\.apply\\(v,\\s*record\\)\\?;\\s*\\}\\s*\\}"
+        "an Xact folds its coordinator's share and a Copy the participant's, at the decision's version, unless a root holds the frame": "Record::Shard\\(shard_record\\s*@\\s*\\(ShardRecord::Xact\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*ShardRecord::Copy\\s*\\{\\s*\\.\\.\\s*\\}\\)\\)\\s*=>\\s*\\{\\s*if\\s*let\\s*Some\\(\\(v,\\s*share\\)\\)\\s*=\\s*shard_record\\.share_of\\(\\)\\s*\\&\\&\\s*!prefix\\.rooted\\(frame_version\\)\\s*\\{\\s*let\\s*record\\s*=\\s*rtdb_tx::log_entry::share_for\\(share,\\s*prefix\\.transactions\\.head\\(\\),\\s*ShardId::HOME\\)\\?;\\s*receipt\\s*=\\s*prefix\\.transactions\\.apply\\(v,\\s*record\\)\\?;\\s*\\}\\s*\\}"
       }
     },
     {
       "paths": [
-        "rust/crates/tx/src/replay/placed.rs"
+        "rust/crates/shard/src/multi/replay.rs"
       ],
       "require": {
-        "the cross-shard records are Xact, Copy and Held (R87 X.11)": "fn\\s*cross_shard\\(record:\\s*\\&ShardRecord\\)\\s*\\->\\s*bool\\s*\\{\\s*matches!\\(record,\\s*ShardRecord::Xact\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*ShardRecord::Copy\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*ShardRecord::Held\\s*\\{\\s*\\.\\.\\s*\\}\\)\\s*\\}",
-        "an adopted share is held at its giver frame's version and folds at the decision's version": "Record::Shard\\(record\\)\\s*=>\\s*match\\s*record\\.share_of\\(\\)\\s*\\{\\s*Some\\(\\(v,\\s*share\\)\\)\\s*=>\\s*Some\\(\\(held,\\s*Version\\(v\\),\\s*crate::log_entry::share_transaction\\(share\\)\\?\\)\\),\\s*None\\s*=>\\s*None,\\s*\\},"
+        "an adopted share is held at its giver frame's version and folds at the decision's version": "Record::Shard\\(record\\)\\s*=>\\s*match\\s*record\\.share_of\\(\\)\\s*\\{\\s*Some\\(\\(v,\\s*share\\)\\)\\s*=>\\s*Some\\(\\(held,\\s*Version\\(v\\),\\s*rtdb_tx::log_entry::share_transaction\\(share\\)\\?\\)\\),\\s*None\\s*=>\\s*None,\\s*\\},"
       }
     },
     {
@@ -59,6 +57,22 @@
       ],
       "require": {
         "the share decoder refuses an invalid payload with share-invalid": "let\\s+Self::Tx\\(mut\\s+tx\\)\\s+=\\s+Self::decode\\(share\\.payload\\)\\.map_err\\(\\|_\\|\\s+\\{\\s+Anomaly::from_code\\(crate::errors::SHARE_INVALID,\\s+\"A\\s+cross\\-shard\\s+share\\s+is\\s+one\\s+resolved\\s+transaction\"\\)\\s+\\}\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/replay.rs"
+      ],
+      "require": {
+        "outside a multiplexed log a cross-shard record is refused before the frame's stream is read and its witness folds": "if\\s*let\\s*Record::Shard\\(record\\)\\s*=\\s*&entry\\.record\\s*&&\\s*!matches!\\(record,\\s*ShardRecord::Place\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*ShardRecord::Adopted\\s*\\{\\s*\\.\\.\\s*\\}\\)\\s*&&\\s*!\\(prefix\\.sharded\\(\\)\\s*&&\\s*\\(cross_shard\\(record\\)\\s*\\|\\|\\s*stage_2\\(record\\)\\s*\\|\\|\\s*\\(control\\s*&&\\s*record\\.is_control_entry\\(\\)\\)\\)\\)\\s*\\{\\s*return\\s*Err\\(record\\.unsupported\\(\\)\\);\\s*\\}\\s*Ok\\(control_record\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/replay.rs"
+      ],
+      "require": {
+        "the cross-shard records are Xact, Copy and Held (R87 X.11)": "fn\\s*cross_shard\\(record:\\s*\\&ShardRecord\\)\\s*\\->\\s*bool\\s*\\{\\s*matches!\\(record,\\s*ShardRecord::Xact\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*ShardRecord::Copy\\s*\\{\\s*\\.\\.\\s*\\}\\s*\\|\\s*ShardRecord::Held\\s*\\{\\s*\\.\\.\\s*\\}\\)\\s*\\}"
       }
     }
   ]

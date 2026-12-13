@@ -34,7 +34,7 @@
 
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
 
-use rtdb_format::log_record::{Record, shard::ShardId};
+use rtdb_format::log_record::{ContinuingRecord as Record, shard::ShardId};
 use rtdb_value::{error::{Anomaly, Result}, coord::Version, timestamp::Timestamp};
 
 use crate::{FrameBatch, ShardFrame};

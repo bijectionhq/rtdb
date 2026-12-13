@@ -505,7 +505,7 @@ async fn home_appends_only_its_own_stream_to_its_seated_log_and_refuses_another_
 async fn assert_first_placement_admits_its_schema(log: &rtdb_log::segment_log::SegmentLog, before: Lsn, placed_at: Lsn) {
     use futures::StreamExt as _;
     use rtdb_fold_persisted::history::PlacementSnapshot;
-    use rtdb_format::log_record::{Record, shard::{ShardId, ShardRecord}};
+    use rtdb_format::log_record::{ContinuingRecord as Record, shard::{ShardId, ShardRecord}};
     use rtdb_history::{admission::SchemaAdmitted, frame_header::FrameStream};
     use rtdb_value::schema::Schema as _;
 
@@ -574,7 +574,7 @@ fn shard_delete(key: &[u8], anchor: rtdb_value::id::Place) -> rtdb_tx::transact:
 async fn own_shard_port(
     home: &Arc<crate::Home>, databases: Arc<dyn crate::ShardDatabases>, shard: rtdb_format::log_record::shard::ShardId,
 ) -> Arc<crate::OwnLogPort> {
-    use rtdb_format::log_record::{Record, shard::ShardRecord};
+    use rtdb_format::log_record::{ContinuingRecord as Record, shard::ShardRecord};
     let database = uuid::Uuid::from_u128(0x8_0000 + u128::from(shard.0));
     home.begin_global(Record::Shard(ShardRecord::Prepare { shard, database, capacity: 16 })).unwrap().commit().await.unwrap();
     let log = databases.create(database).await.unwrap();
@@ -637,7 +637,7 @@ async fn shards_flush_into_their_own_catalogs_and_home_publishes_the_root_of_roo
 
     // A replay from scratch reads home's log, finds the root of roots, and opens shard 1 from its root and its own database.
     let retention = writer.options().adapter_receipt_retention;
-    let Ok(reopened) = Committed::read_head(&writer.segment_log(), writer.catalogs(), retention, None).await else {
+    let Ok(reopened) = Committed::read_head(&writer.segment_log(), writer.catalogs(), retention, None, Some(&crate::multi::replay::HomeReplay)).await else {
         panic!("home's log replays from scratch");
     };
     assert!(reopened.sharded());
@@ -709,7 +709,7 @@ async fn a_shard_flush_root_records_the_restorable_floor_in_force_on_its_databas
 
     flush.publish_roots(&mut runtime.home_writer, vec![root]).await.unwrap();
     let retention = writer.options().adapter_receipt_retention;
-    let Ok(reopened) = Committed::read_head(&writer.segment_log(), writer.catalogs(), retention, None).await else {
+    let Ok(reopened) = Committed::read_head(&writer.segment_log(), writer.catalogs(), retention, None, Some(&crate::multi::replay::HomeReplay)).await else {
         panic!("home's log replays from scratch");
     };
     let (_, newest) = reopened.root_publishes.as_ref().unwrap();
@@ -790,7 +790,7 @@ async fn a_shard_s_flush_masks_an_erased_row_out_of_its_file_and_its_root_drops_
     use rtdb_tx::log_entry::RecordLog as _;
     use crate::CatalogFlush;
     use rtdb_fold_core::erasure::{EraseMark, LineageErasures};
-    use rtdb_format::log_record::Record;
+    use rtdb_format::log_record::ContinuingRecord as Record;
     use rtdb_value::{id::{EntityId, Place, TableRef}, timestamp::Timestamp};
 
     let cell = Cell::new();
@@ -1067,7 +1067,7 @@ async fn a_database_of_two_shards_routes_writes_flushes_parks_and_wakes_at_one_s
     let roots = writer.sharded().unwrap().roots();
     assert_eq!(roots.iter().map(|root| root.shard).collect::<Vec<_>>(), vec![ShardId(1)]);
     assert_eq!(roots[0].frontier, one, "shard 1's root covers its last write");
-    let replayed = Committed::read_head(&writer.segment_log(), writer.catalogs(), writer.options().adapter_receipt_retention, None)
+    let replayed = Committed::read_head(&writer.segment_log(), writer.catalogs(), writer.options().adapter_receipt_retention, None, Some(&crate::multi::replay::HomeReplay))
         .await.unwrap_or_else(|_| panic!("home's recorded census prefix replays"));
     writer.fixture_install_committed(replayed);
     let totals = writer.recorded_census(None).await.unwrap().ungrouped();
@@ -1148,7 +1148,7 @@ async fn replayed_docs(writer: &mut WriterCore) -> u64 {
     use rtdb_tx::replay::Committed;
 
     let retention = writer.options().adapter_receipt_retention;
-    let replayed = Committed::read_head(&writer.segment_log(), writer.catalogs(), retention, None)
+    let replayed = Committed::read_head(&writer.segment_log(), writer.catalogs(), retention, None, Some(&crate::multi::replay::HomeReplay))
         .await.unwrap_or_else(|_| panic!("home's log replays through the merge's Adopted"));
     writer.fixture_install_committed(replayed);
     super::visible_docs(writer).await
@@ -1474,7 +1474,7 @@ async fn a_shard_s_log_bytes_do_not_depend_on_other_shards_traffic() {
         }
         let frames = writer.shard_databases().unwrap().reader(database).await.unwrap().stream_end(shard, Version(0)).await.unwrap();
         let bytes = frames.iter()
-            .map(|frame| rtdb_tx::log_entry::copied_frame(frame.version, &frame.record, &frame.sections).unwrap().len()).sum::<usize>();
+            .map(|frame| rtdb_tx::log_entry::copied_frame(frame.version, &frame.record, &frame.sections, &rtdb_shard_proof::PlacedRecordCodec).unwrap().len()).sum::<usize>();
         // Home's log holds no frame of shard 1's stream.
         let end = writer.segment_log().head().await.unwrap();
         let mut records = writer.segment_log().records(Lsn(1)..=end);
@@ -1532,14 +1532,14 @@ async fn today_s_writer_resumes_after_a_park_as_stream_zero_at_the_last_frame_s_
         writer.shard_transact(&placed_put(10 + key, i64::from(10 + key), "at home", Place::Home)).await.unwrap();
     }
     let retention = writer.options().adapter_receipt_retention;
-    let Ok(sharded) = Committed::read_head(&writer.segment_log(), writer.catalogs(), retention, None).await else {
+    let Ok(sharded) = Committed::read_head(&writer.segment_log(), writer.catalogs(), retention, None, Some(&crate::multi::replay::HomeReplay)).await else {
         panic!("home's log replays");
     };
     let top = sharded.home.last().unwrap().1;
 
     writer.flush_writer().park().await.unwrap();
     writer.set_shards(std::num::NonZeroU32::new(1).unwrap());
-    let Ok(parked) = Committed::read_head(&writer.segment_log(), writer.catalogs(), retention, None).await else {
+    let Ok(parked) = Committed::read_head(&writer.segment_log(), writer.catalogs(), retention, None, Some(&crate::multi::replay::HomeReplay)).await else {
         panic!("the parked log replays");
     };
     let (lsn, version) = parked.home.last().unwrap();
@@ -1548,7 +1548,7 @@ async fn today_s_writer_resumes_after_a_park_as_stream_zero_at_the_last_frame_s_
 
     let receipt = writer.apply_transaction(&put(30, 30, "after the park")).await.unwrap();
     assert_eq!(receipt.basis.position(), version.0 + 1, "today's writer takes the version after the last frame's");
-    let Ok(after) = Committed::read_head(&writer.segment_log(), writer.catalogs(), retention, None).await else {
+    let Ok(after) = Committed::read_head(&writer.segment_log(), writer.catalogs(), retention, None, Some(&crate::multi::replay::HomeReplay)).await else {
         panic!("the log replays after the hand-back");
     };
     let (next_lsn, next_version) = after.home.last().unwrap();
@@ -1895,7 +1895,7 @@ async fn faulted(cell: &Cell) -> (Arc<FaultLog<MemoryLog>>, WriterCore) {
 #[tokio::test]
 async fn prepare_waits_for_the_durable_placed_ever_flag() {
     use crate::{HomeLog, LoggedFrame, SegmentHomeLog};
-    use rtdb_format::log_record::{Record, shard::{ShardId, ShardRecord}};
+    use rtdb_format::log_record::{ContinuingRecord as Record, shard::{ShardId, ShardRecord}};
     use rtdb_history::frame_header::FrameCoordinates;
     use rtdb_unit_store::{crypt::lineage, errors::LINEAGE_UNRESOLVED};
 
@@ -1921,7 +1921,7 @@ async fn prepare_waits_for_the_durable_placed_ever_flag() {
 
 #[tokio::test]
 async fn lost_append_reseals_in_place_with_the_logkeeper_contract_writer() {
-    use rtdb_format::log_record::{Record, shard::{ShardId, ShardRecord}};
+    use rtdb_format::log_record::{ContinuingRecord as Record, shard::{ShardId, ShardRecord}};
     use rtdb_history::frame_header::FrameStream;
     use rtdb_tx::log_entry::RecordLog;
     use rtdb_value::coord::Version;
@@ -1958,7 +1958,7 @@ async fn lost_append_reseals_in_place_with_the_logkeeper_contract_writer() {
 
 #[tokio::test]
 async fn an_unlanded_lease_renews_again_on_the_resealed_home() {
-    use rtdb_format::log_record::{Record, shard::{ShardId, ShardRecord}};
+    use rtdb_format::log_record::{ContinuingRecord as Record, shard::{ShardId, ShardRecord}};
     use rtdb_history::frame_header::FrameStream;
     use rtdb_tx::log_entry::RecordLog;
 
@@ -2039,7 +2039,7 @@ async fn a_participant_on_another_machine_is_read_over_a_flushed_root_and_the_fr
 
     let end = writer.segment_log().head().await.unwrap();
     let retention = writer.options().adapter_receipt_retention;
-    let Ok(reopened) = Committed::read_head(&writer.segment_log(), writer.catalogs(), retention, None).await else {
+    let Ok(reopened) = Committed::read_head(&writer.segment_log(), writer.catalogs(), retention, None, Some(&crate::multi::replay::HomeReplay)).await else {
         panic!("home's log replays from scratch");
     };
     let tail = Arc::new(SegmentHomeLog::new(writer.segment_log().clone(), cell.units(), rtdb_value::coord::WriterEpoch(0), end).unwrap()) as Arc<dyn StreamTail>;
@@ -2588,20 +2588,20 @@ async fn base_replay_hands_its_authenticated_prefix_to_home_at_the_first_extensi
     let placed = base.clone().with_record_protection(writer.stream_protection(&crate::write::agreement::PlacedAgreement));
     let catalogs = writer.catalogs().clone();
     let retention = writer.options().adapter_receipt_retention;
-    let prefix = Committed::read_head(&base, &catalogs, retention, None).await.ok().unwrap();
+    let prefix = Committed::read_head(&base, &catalogs, retention, None, None).await.ok().unwrap();
     assert!(!prefix.transactions.head().meta.placed());
 
     let writer = WriterHandle::fixture(writer);
     let handoff = writer.split_shard_to(ShardId::HOME, ShardId(1), shard_one_places(), None, NonZeroU32::new(2).unwrap()).await.unwrap();
     let end = placed.head().await.unwrap();
-    let Err(ReplayError::Extension { at, through, resume }) =
-        Committed::read_through(&base, &catalogs, retention, end, Some(prefix)).await
+    let Err(ReplayError::Extension { at, through, kind, resume }) =
+        Committed::read_through(&base, &catalogs, retention, end, Some(prefix), None).await
     else { panic!("the base replay must hand over a checked prefix") };
     assert_eq!(through, end);
     assert_eq!(at.0, resume.head.0 + 1);
     assert!(resume.transactions.head().meta.placed());
 
-    let replayed = ShardPlane::default().continue_replay(&placed, &catalogs, retention, at, through, *resume).await.ok().unwrap();
+    let replayed = ShardPlane::default().continue_replay(&placed, &catalogs, retention, at, through, kind, *resume).await.ok().unwrap();
     assert_eq!(replayed.head, end);
     assert_eq!(replayed.transactions.head().meta.shard_placement().mark_fold_state().placed_from(), handoff.place.0);
 }

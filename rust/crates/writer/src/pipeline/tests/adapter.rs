@@ -1169,7 +1169,7 @@ fn assert_filtered_genesis(
     use rtdb_tx::log_entry::RecordLog;
 
     let entry = log.decode(at, opened).unwrap();
-    assert_eq!(entry.record, rtdb_format::log_record::Record::Beacon);
+    assert_eq!(entry.record, rtdb_format::log_record::ContinuingRecord::Beacon);
     let genesis = entry.fork.unwrap();
     assert_eq!(genesis.parent(), rtdb_value::coord::DatabaseId::from(DATABASE));
     assert_eq!(genesis.catalog(), ForkCatalog {
@@ -2180,7 +2180,7 @@ async fn a_submission_after_a_beacon_uses_the_next_log_position() {
     let (mut writer, epoch) = writer_with_history(&cell).await;
     let data_cut = writer.head().cut();
     let writer_epoch = writer.authority().unwrap();
-    writer.writes().append_control(writer_epoch, rtdb_format::log_record::Record::Beacon).await.unwrap();
+    writer.writes().append_control(writer_epoch, rtdb_format::log_record::ContinuingRecord::Beacon).await.unwrap();
     let beacon = cell.committed(DATABASE).await;
     assert!(beacon.0 > data_cut.basis.position());
     assert_eq!(writer.head().cut(), data_cut);
@@ -2553,7 +2553,7 @@ async fn a_read_asking_for_an_exact_seal_inside_a_batch_gets_the_seal_of_that_ba
     cell.create(DATABASE).await;
     let (mut writer, _) = writer_with_history(&cell).await;
     let writer_epoch = writer.authority().unwrap();
-    let beacon = rtdb_format::log_record::Record::Beacon;
+    let beacon = rtdb_format::log_record::ContinuingRecord::Beacon;
     let end = writer.writes().append_group(writer_epoch, vec![beacon.clone(), beacon]).await.unwrap().0;
     let inside = seals_exactly(writer.write_view().exact_seal(end - 1).await.unwrap(), end - 1);
     let at_end = seals_exactly(writer.write_view().exact_seal(end).await.unwrap(), end);
@@ -2564,14 +2564,14 @@ async fn a_read_asking_for_an_exact_seal_inside_a_batch_gets_the_seal_of_that_ba
 
 #[tokio::test]
 async fn a_writer_of_one_stream_appends_no_reserved_shard_record_and_goes_on_serving() {
-    use rtdb_format::log_record::{Record, shard::{SHARD_RECORD_UNSUPPORTED, ShardRecord}};
+    use rtdb_format::log_record::{ContinuingRecord as Record, shard::ShardRecord};
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let (mut writer, _) = writer_with_history(&cell).await;
     let writer_epoch = writer.authority().unwrap();
     for record in [ShardRecord::Copy { v: 1, kind: rtdb_format::log_record::shard::CopyKind::Void }, ShardRecord::Mark { time_floor: None, tenure_from: None, issued: Vec::new(), w: 9, lease_v: 9, lease_t: 1, lease_r: 0, last_grant: rtdb_format::log_record::shard::LastGrant::Delta(Vec::new()), home_epoch: 0, fold: [0; 32] }] {
         let refused = writer.writes().append_group(writer_epoch, vec![Record::Beacon, Record::Shard(record)]).await.unwrap_err();
-        assert_eq!(refused.code.name, SHARD_RECORD_UNSUPPORTED);
+        assert_eq!(refused.code, rtdb_format::errors::RECORD_EXTENSION_UNSUPPORTED);
     }
     writer.writes().append_group(writer_epoch, vec![Record::Beacon]).await.unwrap();
 }

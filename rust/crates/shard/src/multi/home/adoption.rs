@@ -13,7 +13,7 @@
 
 use std::sync::Arc;
 
-use rtdb_format::log_record::{Record, shard::{ShardId, ShardRecord}};
+use rtdb_format::log_record::{ContinuingRecord as Record, shard::{ShardId, ShardRecord}};
 use rtdb_value::{coord::Version, error::Result};
 
 use crate::CommittedFrame;

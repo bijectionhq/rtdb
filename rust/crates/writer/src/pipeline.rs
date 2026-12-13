@@ -6,7 +6,7 @@ use std::{sync::Arc, time::Duration};
 
 use rtdb_keys::tokens::TokenKeyRing;
 use {rtdb_keys::database_keys::DatabaseKeys, rtdb_unit_store::crypt::{token_keys::StoredTokenKeys, tokens::StoredTokenKeyRing}};
-use rtdb_format::log_record::Record;
+use rtdb_format::log_record::ContinuingRecord as Record;
 use rtdb_fold_persisted::head::HeadState;
 use rtdb_fold_persisted::catalog::{Limits, UnpublishedBudget};
 use rtdb_value::coord::TimedCut as Cut;
@@ -800,7 +800,7 @@ impl WriterCore {
 
     fn install_committed(&mut self, state: Committed) {
         self.configure_frame_runtime(&state.transactions.head().meta);
-        let state = state.with_frame_facts(self.db_log.facts());
+        let state = state.with_frame_facts(self.db_log.facts()).with_placed_replay(self.options.plane.placed_replay());
         let head = state.head;
         let advanced = self.applied.send_if_modified(|applied| std::mem::replace(applied, head) != head);
         self.write_state.unpublished.set_live(state.transactions.head().live().live_batch_bytes());

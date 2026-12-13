@@ -10,7 +10,7 @@
     },
     {
       "paths": [
-        "rust/crates/format/src/log_record/wire/shard.rs"
+        "rust/crates/shard-proof/src/record/wire/shard.rs"
       ],
       "require": {
         "The loss outcome preserves the stale evidence cause on the wire": "LossDecision::Refuted\\(LossRefutation::EvidenceStale\\) => Some\\(2\\)[\\s\\S]*?\\(2, Some\\(2\\)\\) => LossDecision::Refuted\\(LossRefutation::EvidenceStale\\)"

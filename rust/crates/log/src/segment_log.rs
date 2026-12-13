@@ -87,6 +87,38 @@ impl Page {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExtensionKind {
+    Frame,
+    Record,
+}
+
+impl ExtensionKind {
+    pub fn from_anomaly(error: &Anomaly) -> Option<Self> {
+        if error.code == rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED {
+            Some(Self::Frame)
+        } else if error.code == rtdb_format::errors::RECORD_EXTENSION_UNSUPPORTED {
+            Some(Self::Record)
+        } else {
+            None
+        }
+    }
+
+    pub fn anomaly(self) -> Anomaly {
+        match self {
+            Self::Frame => rtdb_history::frame_header::extension_unsupported(),
+            Self::Record => rtdb_format::log_record::extension_unsupported(),
+        }
+    }
+
+    fn from_opening_error(error: Anomaly, at: Lsn) -> SegmentLogError {
+        match Self::from_anomaly(&error) {
+            Some(kind) => SegmentLogError::Extension { at, kind },
+            None => SegmentLogError::Corrupted,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SegmentLogError {
     /// A successor writes the history.
@@ -114,7 +146,7 @@ pub enum SegmentLogError {
     /// The head CAS judge refused publication before writing.
     JudgeRefused { code: String, detail: String },
     /// A sealed frame requires the selected stream interpreter.
-    Extension { at: Lsn },
+    Extension { at: Lsn, kind: ExtensionKind },
     /// Served data failed verification.
     Corrupted,
     /// Never retried: a keeper answered an append whose seal equivocates with one of this writer's key it holds, so a
@@ -341,6 +373,12 @@ impl SegmentLog {
     pub fn facts(&self) -> &'static dyn rtdb_history::frame_facts::FrameFacts {
         self.seat.as_ref().and_then(|seat| seat.log.scoped_heads.as_ref())
             .map_or(self.frame_facts, |registers| registers.facts)
+    }
+
+    pub fn record_codec(&self) -> &'static dyn rtdb_format::log_record::RecordCodec {
+        self.protection.as_deref().map_or(
+            &rtdb_format::log_record::AlignedRecordCodec, |protection| protection.record_codec(),
+        )
     }
 
     pub fn with_record_protection(self, protection: Arc<dyn commitment::RecordProtection>) -> Self {
@@ -743,8 +781,7 @@ impl SegmentLog {
             Ok(opening) => Ok(opening),
             Err(error) if error.is(&Kind::Fault(FaultKind::PlainCommitment)) => Err(self.commitment_fault(segment, at, batch.seal).await),
             Err(error) if error.category() == AnomalyCategory::Unavailable => Err(SegmentLogError::Unavailable),
-            Err(error) if error.code == rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED => Err(SegmentLogError::Extension { at }),
-            Err(_) => Err(SegmentLogError::Corrupted),
+            Err(error) => Err(ExtensionKind::from_opening_error(error, at)),
         }
     }
 
@@ -771,8 +808,7 @@ impl SegmentLog {
             Ok(plain) => Ok(plain),
             Err(error) if error.is(&Kind::Fault(FaultKind::PlainCommitment)) => Err(self.commitment_fault(segment, at, batch.seal).await),
             Err(error) if error.category() == AnomalyCategory::Unavailable => Err(SegmentLogError::Unavailable),
-            Err(error) if error.code == rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED => Err(SegmentLogError::Extension { at }),
-            Err(_) => Err(SegmentLogError::Corrupted),
+            Err(error) => Err(ExtensionKind::from_opening_error(error, at)),
         }
     }
 
@@ -786,13 +822,13 @@ impl SegmentLog {
         };
         let header = &frame.opening.header;
         let Some(protection) = self.protection.as_deref() else {
-            return Err(if header.requires_extension() { SegmentLogError::Extension { at } } else { SegmentLogError::Corrupted });
+            return Err(if header.requires_extension() { SegmentLogError::Extension { at, kind: ExtensionKind::Frame } } else { SegmentLogError::Corrupted });
         };
         if header.requires_extension() {
             match protection.coordinates(header).and_then(|coordinates| coordinates.address(at)) {
                 Ok(_) => (),
                 Err(error) if error.code == rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED =>
-                    return Err(SegmentLogError::Extension { at }),
+                    return Err(SegmentLogError::Extension { at, kind: ExtensionKind::Frame }),
                 Err(_) => return Err(self.commitment_fault(segment, at, batch.seal).await),
             }
         }
@@ -1255,7 +1291,7 @@ pub fn log_record_regressed(at: Lsn) -> Anomaly {
 
 pub fn segment_log_error(error: SegmentLogError) -> Anomaly {
     let code = match error {
-        SegmentLogError::Extension { .. } => return rtdb_history::frame_header::extension_unsupported(),
+        SegmentLogError::Extension { kind, .. } => return kind.anomaly(),
         SegmentLogError::JudgeRefused { code, detail } => return crate::refusal::judge_anomaly(&code, detail),
         SegmentLogError::Fenced | SegmentLogError::Unauthorized => crate::errors::WRITER_FENCED,
         SegmentLogError::NotInScope => crate::errors::LOG_SCOPE,
@@ -1300,7 +1336,9 @@ mod tests {
     #[derive(Default)]
     struct ProbeProtection {
         faults: std::sync::atomic::AtomicUsize,
+        opened: std::sync::atomic::AtomicUsize,
         rejects_contents: bool,
+        record_refusal: Option<Anomaly>,
     }
 
     #[async_trait::async_trait]
@@ -1319,13 +1357,14 @@ mod tests {
         }
 
         async fn open(&self, _: Lsn, _: &rtdb_history::frame_header::FrameOpening, _: &[u8; 32], _: &[u8]) -> Result<Option<Bytes>> {
-            panic!("a refused frame does not release plaintext")
+            self.opened.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            Err(self.record_refusal.clone().expect("unadmitted frame header passed verification"))
         }
 
         async fn open_restore_opening(
             &self, _: Lsn, _: &rtdb_history::frame_header::FrameOpening, _: &[u8; 32], _: &[u8],
         ) -> Result<Option<rtdb_history::frame_header::RestoredRecordOpening>> {
-            panic!("a refused frame does not release a restore opening")
+            Err(self.record_refusal.clone().expect("unadmitted frame header passed verification"))
         }
 
         async fn puncture(&self, _: Lsn, _: &rtdb_history::frame_header::FrameOpening, _: &[u8]) -> Result<()> {
@@ -1361,8 +1400,8 @@ mod tests {
         let protection = Arc::new(ProbeProtection::default());
         let log = SegmentLog::new(Uuid::from_u128(7)).with_record_protection(protection.clone());
 
-        assert_eq!(log.open_frame(at, &record, &segment, &batch).await, Err(SegmentLogError::Extension { at }));
-        assert_eq!(log.open_restore_opening(at, &record, &segment, &batch).await, Err(SegmentLogError::Extension { at }));
+        assert_eq!(log.open_frame(at, &record, &segment, &batch).await, Err(SegmentLogError::Extension { at, kind: ExtensionKind::Frame }));
+        assert_eq!(log.open_restore_opening(at, &record, &segment, &batch).await, Err(SegmentLogError::Extension { at, kind: ExtensionKind::Frame }));
         assert_eq!(log.puncture_frame(at, &record, &segment, &batch).await.unwrap_err().code,
             rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED);
         assert_eq!(protection.faults.load(Ordering::Relaxed), 0);
@@ -1378,6 +1417,54 @@ mod tests {
         let installed = Arc::new(ProbeProtection { rejects_contents: true, ..ProbeProtection::default() });
         let log = log.with_record_protection(installed.clone());
         let batch = PlainBatch { seal, commits: vec![commit] };
+        assert!(matches!(log.open_frame(at, &record, &segment, &batch).await, Err(SegmentLogError::Equivocated { .. })));
+        assert_eq!(installed.faults.load(Ordering::Relaxed), 1);
+    }
+
+    #[tokio::test]
+    async fn an_uninstalled_record_refuses_after_the_seal_and_does_not_authorise_puncture() {
+        use logkeeper_contract::{PlainBatch, Signer, chain_base, plain_root};
+        use rtdb_history::frame_header::{ContinuingHeader, ContinuingTime, FrameOpening};
+        use std::sync::atomic::Ordering;
+
+        let signer = Signer::from_seed(&[1; 32]);
+        let at = Lsn(1);
+        let segment = SegmentRef::new(crate::seal_pack::tests::test_genesis(&signer, at));
+        let opening = FrameOpening {
+            header: FrameHeader::Continuing(ContinuingHeader {
+                segment: segment.id, idle_rounds: Vec::new(), time: ContinuingTime::Untimed,
+                coordinates: FrameCoordinates::default(), digest: [7; 32], commitment: None,
+            }),
+            record_leaf: [9; 32],
+        };
+        let commit = opening.commitment().unwrap();
+        let root = plain_root(at, [commit].into_iter()).unwrap();
+        let chain = chain_base(segment.id);
+        let seal = BatchSeal::sign_batch(&signer, segment.id, at, Lsn(0), chain, chain, root, at);
+        let batch = PlainBatch { seal, commits: vec![commit] };
+        let stored = commitment::StoredFrame { opening, ciphertext: b"operation" }.encode().unwrap();
+        let record = KeeperRecord::plain(stored, commit);
+        let protection = Arc::new(ProbeProtection {
+            record_refusal: Some(rtdb_format::log_record::extension_unsupported()), ..ProbeProtection::default()
+        });
+        let log = SegmentLog::new(Uuid::from_u128(7)).with_record_protection(protection.clone());
+
+        let mut bad = record.clone();
+        bad.plain_commit[0] ^= 1;
+        assert!(matches!(log.open_frame(at, &bad, &segment, &batch).await, Err(SegmentLogError::Equivocated { .. })));
+        assert_eq!(protection.opened.load(Ordering::Relaxed), 0);
+        let expected = SegmentLogError::Extension { at, kind: ExtensionKind::Record };
+        assert_eq!(log.open_frame(at, &record, &segment, &batch).await, Err(expected.clone()));
+        assert_eq!(log.open_restore_opening(at, &record, &segment, &batch).await, Err(expected));
+        assert_eq!(log.puncture_frame(at, &record, &segment, &batch).await.unwrap_err().code,
+            rtdb_format::errors::RECORD_EXTENSION_UNSUPPORTED);
+        assert_eq!(protection.faults.load(Ordering::Relaxed), 1);
+
+        let installed = Arc::new(ProbeProtection {
+            record_refusal: Some(Anomaly::from_code(Kind::Fault(FaultKind::PlainCommitment).code(), "Invalid placed record")),
+            ..ProbeProtection::default()
+        });
+        let log = log.with_record_protection(installed.clone());
         assert!(matches!(log.open_frame(at, &record, &segment, &batch).await, Err(SegmentLogError::Equivocated { .. })));
         assert_eq!(installed.faults.load(Ordering::Relaxed), 1);
     }

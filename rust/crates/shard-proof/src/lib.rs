@@ -7,6 +7,7 @@ mod frame;
 mod judge;
 mod mark;
 mod proof;
+mod record;
 mod verifier;
 
 pub use certificate::{
@@ -14,6 +15,7 @@ pub use certificate::{
 };
 pub use frame::{AdmittedFrame, PlacedCommitment, PlacedFrameFacts, PlacedFrameHeader, PlacedTime, admit_for_decision, admit_retained_frame};
 pub use mark::{AdmittedMark, HomeProof, admit_mark};
+pub use record::{PlacedRecordCodec, XactCutoverScan, scan_xact_cutover};
 pub use proof::{
     OwnerEvidence, OwnerProof, PlacementProof, ProvenRow, RowAtU, SealedOwner, SegmentProof, TableClass, TenureProof, TimeWitness,
     TrailProof,

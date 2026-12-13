@@ -36,10 +36,10 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/replay.rs"
+        "rust/crates/shard/src/multi/replay.rs"
       ],
       "require": {
-        "a replay of an Adopted tail restricts each transaction to the cells home owns by the placement at the fold": "let\\s+placement\\s*=\\s*head\\.meta\\.shard_placement\\(\\)\\.clone\\(\\);\\s*let\\s+retained\\s*=\\s*tx\\.retaining_places_and_routers\\(&head,\\s*&crate::transact::OwnedBy\\s*\\{\\s*placement:\\s*&placement,\\s*shard:\\s*ShardId::HOME\\s*\\},\\s*crate::typed::placer::declared_place\\)\\?;\\s*self\\.transactions\\.apply_prefetched\\(&self\\.buffers,\\s*at\\.0,\\s*TransactionRecord::Tx\\(retained\\)\\)\\.await\\?;"
+        "a replay of an Adopted tail restricts each transaction to the cells home owns by the placement at the fold": "let\\s+placement\\s*=\\s*head\\.meta\\.shard_placement\\(\\)\\.clone\\(\\);\\s*let\\s+retained\\s*=\\s*tx\\.retaining_places_and_routers\\(&head,\\s*&rtdb_tx::transact::OwnedBy\\s*\\{\\s*placement:\\s*&placement,\\s*shard:\\s*ShardId::HOME\\s*\\},\\s*rtdb_tx::typed::placer::declared_place\\)\\?;\\s*prefix\\.apply_copied\\(at,\\s*TransactionRecord::Tx\\(retained\\)\\)\\.await\\?;"
       }
     },
     {

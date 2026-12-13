@@ -1076,7 +1076,7 @@ mod tests {
             table: marker_table(), valid: Interval::ALL, cells: StructFields::from([("_id".to_owned(), marker_id(unit).as_value())]),
         };
         let entry_of = |tx: ResolvedTransact| rtdb_log::segment_log::Entry {
-            epoch: rtdb_value::coord::WriterEpoch(1), record: rtdb_format::log_record::Record::Beacon, witnessed: Vec::new(), fork: None,
+            epoch: rtdb_value::coord::WriterEpoch(1), record: rtdb_format::log_record::ContinuingRecord::Beacon, witnessed: Vec::new(), fork: None,
             sections: TransactionRecord::Tx(tx).entry(&MetadataSections::default()).unwrap(),
             coordinates: rtdb_history::frame_header::FrameCoordinates::default(),
         };
@@ -1168,10 +1168,7 @@ mod tests {
             ShardRecord::Copy { v: 3, kind: CopyKind::Xact { share: share.payload, sections: share.sections } },
         ];
         for record in records {
-            let wire = rtdb_format::log_record::Record::Shard(record).encode().unwrap();
-            let rtdb_format::log_record::Record::Shard(decoded) = rtdb_format::log_record::Record::decode(&wire).unwrap()
-                else { panic!("a shard record") };
-            let (_, share) = decoded.share_of().unwrap();
+            let (_, share) = record.share_of().unwrap();
             let TransactionRecord::Tx(transaction) = crate::log_entry::share_transaction(share).unwrap();
             assert_eq!(transaction.effects(), tx(AnchorAttempt::Known(attempt)).effects());
         }

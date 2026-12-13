@@ -7,7 +7,7 @@
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_fold_persisted::history::{PlacedRange, ShardPlacement};
-use rtdb_format::log_record::{Record, shard::{PlaceRange, ShardId, ShardRecord}};
+use rtdb_format::log_record::{ContinuingRecord as Record, shard::{PlaceRange, ShardId, ShardRecord}};
 use rtdb_value::{coord::Version, error::{Anomaly, Result}};
 
 use tokio::time::Instant;

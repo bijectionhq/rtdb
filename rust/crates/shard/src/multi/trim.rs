@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_fold_persisted::head::HeadState;
-use rtdb_format::log_record::{Record, shard::{ShardId, ShardRecord}};
+use rtdb_format::log_record::{ContinuingRecord as Record, shard::{ShardId, ShardRecord}};
 use rtdb_value::{coord::Version, error::{Anomaly, Result}};
 
 use crate::{CommittedFrame, ShardDatabases, StreamTail, own_tail};

@@ -40,10 +40,10 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/replay.rs"
+        "rust/crates/shard/src/multi/replay.rs"
       ],
       "require": {
-        "replay folds a share at the decision's version with home's receipt": "let\\s*record\\s*=\\s*crate::log_entry::share_for\\(share,\\s*self\\.transactions\\.head\\(\\),\\s*ShardId::HOME\\)\\?;\\s*receipt\\s*=\\s*self\\.transactions\\.apply\\(v,\\s*record\\)\\?;"
+        "replay folds a share at the decision's version with home's receipt": "let\\s*record\\s*=\\s*rtdb_tx::log_entry::share_for\\(share,\\s*prefix\\.transactions\\.head\\(\\),\\s*ShardId::HOME\\)\\?;\\s*receipt\\s*=\\s*prefix\\.transactions\\.apply\\(v,\\s*record\\)\\?;"
       }
     },
     {

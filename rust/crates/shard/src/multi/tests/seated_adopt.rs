@@ -92,7 +92,7 @@ impl Split {
     }
 
     async fn adopted_frames(&self) -> usize {
-        use rtdb_format::log_record::{Record, shard::ShardRecord};
+        use rtdb_format::log_record::{ContinuingRecord as Record, shard::ShardRecord};
         self.frames().await.iter().filter(|frame| matches!(&frame.record, Record::Shard(ShardRecord::Adopted { .. }))).count()
     }
 }

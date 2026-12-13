@@ -7,7 +7,7 @@
 use rtdb_fold_persisted::durable_roots::{ColdImage, ColdRoot};
 use rtdb_fold_persisted::durable_roots::retained::RegisteredRetainedRoot;
 use rtdb_log::{checked_head, fenced_end, log_anomaly, restorable_floor::RestorableFloor, write_anomaly};
-use rtdb_format::log_record::Record;
+use rtdb_format::log_record::ContinuingRecord as Record;
 use rtdb_fold_persisted::history::Restore;
 use rtdb_unit_store::receipt_seals;
 use rtdb_history::frame_header::RestoredRecordOpening;

@@ -10,7 +10,7 @@
     },
     {
       "paths": [
-        "rust/crates/format/src/log_record/wire/shard.rs"
+        "rust/crates/shard-proof/src/record/wire/shard.rs"
       ],
       "require": {
         "the optional time floor has an additive wire tag and round-trips (R87 §2.3 R96)": "#\\[prost\\(int64, optional, tag = \"10\"\\)\\]\\s*time_floor: Option<i64>,[\\s\\S]*?fold: fold\\.to_vec\\(\\), time_floor: \\*time_floor,[\\s\\S]*?fold, time_floor: mark\\.time_floor,"

@@ -62,10 +62,10 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/replay.rs"
+        "rust/crates/shard/src/multi/replay.rs"
       ],
       "require": {
-        "replay composes only for a multiplexed log's Adopted naming a merged shard's root (SHARD-v2 R60 P1)": "if\\s+self\\.sharded\\s*&&\\s*let\\s+Record::Shard\\(ShardRecord::Adopted\\s*\\{\\s*place,\\s*from,\\s*root:\\s*Some\\(digest\\),\\s*\\.\\.\\s*\\}\\)\\s*=\\s*&entry\\.record[\\s\\S]*?let\\s+composed\\s*=\\s*head\\.composed\\(Version\\(\\*place\\),\\s*version,\\s*&giver\\)\\.await\\?;"
+        "replay composes only for a multiplexed log's Adopted naming a merged shard's root (SHARD-v2 R60 P1)": "if\\s+prefix\\.sharded\\(\\)\\s*&&\\s*let\\s+Record::Shard\\(ShardRecord::Adopted\\s*\\{\\s*place,\\s*from,\\s*root:\\s*Some\\(digest\\),\\s*\\.\\.\\s*\\}\\)\\s*=\\s*&entry\\.record[\\s\\S]*?let\\s+composed\\s*=\\s*head\\.composed\\(Version\\(\\*place\\),\\s*version,\\s*&giver\\)\\.await\\?;"
       }
     }
   ]

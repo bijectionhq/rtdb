@@ -140,7 +140,7 @@ impl DeadlineEdits {
     /// the owner did not decide (a copy home mailed it) carries none, and the owner publishes its share's delta when it folds
     /// the share ([`AutomaticExpiryEdits::staged`]).
     pub fn of_frame(
-        record: &rtdb_format::log_record::Record, sections: &rtdb_history::Entry, staged: &AutomaticExpiryEdits,
+        record: &rtdb_format::log_record::ContinuingRecord, sections: &rtdb_history::Entry, staged: &AutomaticExpiryEdits,
     ) -> Result<Option<Self>> {
         let Some(tx) = rtdb_tx::log_entry::frame_transaction(record, sections)? else { return Ok(None) };
         Self::of_frame_transaction(&tx, staged)
@@ -169,12 +169,12 @@ impl DeadlineEdits {
     /// holds, which that owner's held copy consumes: the decision covers its own slot of each instead of guarding it
     /// ([`GuardedElsewhere`]). A copy ignores it.
     pub fn of_owner_frame(
-        record: &rtdb_format::log_record::Record, sections: &rtdb_history::Entry, staged: &AutomaticExpiryEdits,
+        record: &rtdb_format::log_record::ContinuingRecord, sections: &rtdb_history::Entry, staged: &AutomaticExpiryEdits,
         keys: &rtdb_keys::lineage::LineageKeys, can_arm: bool, guarded: &GuardedElsewhere,
     ) -> Result<Option<Self>> {
         let Some(tx) = rtdb_tx::log_entry::frame_transaction(record, sections)? else { return Ok(None) };
         let custody = match record {
-            rtdb_format::log_record::Record::Shard(rtdb_format::log_record::shard::ShardRecord::Copy { .. }) => ReactionCustody::Copied,
+            rtdb_format::log_record::ContinuingRecord::Shard(rtdb_format::log_record::shard::ShardRecord::Copy { .. }) => ReactionCustody::Copied,
             _ => ReactionCustody::Decided(guarded.clone()),
         };
         let edits_registry = reaction_mutations(&tx)?.is_some_and(|(_, ops)| ops.iter().any(|edit| {

@@ -35,6 +35,10 @@ pub enum SealHeader<'a> {
 
 #[async_trait::async_trait]
 pub trait RecordProtection: Send + Sync {
+    fn record_codec(&self) -> &'static dyn rtdb_format::log_record::RecordCodec {
+        &rtdb_format::log_record::AlignedRecordCodec
+    }
+
     fn coordinates(&self, header: &FrameHeader) -> Result<FrameCoordinates> { header.coordinates() }
 
     fn check_opened(&self, header: &FrameHeader, _: Lsn, _: &[u8]) -> Result<()> {

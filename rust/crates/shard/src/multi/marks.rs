@@ -14,7 +14,7 @@
 
 use std::collections::BTreeMap;
 
-use rtdb_format::log_record::{Record, shard::{LastGrant, ShardId, ShardRecord}};
+use rtdb_format::log_record::{ContinuingRecord as Record, shard::{LastGrant, ShardId, ShardRecord}};
 use rtdb_value::{coord::Version, timestamp::Timestamp};
 
 use crate::CommittedFrame;

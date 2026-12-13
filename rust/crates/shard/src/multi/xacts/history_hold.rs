@@ -3,7 +3,7 @@
 use std::{collections::BTreeSet, sync::Arc};
 
 use logkeeper_contract::Lsn;
-use rtdb_format::log_record::{Record, shard::{CopyKind, HoldSpec, ShardId, ShardRecord}};
+use rtdb_format::log_record::{ContinuingRecord as Record, shard::{CopyKind, HoldSpec, ShardId, ShardRecord}};
 use rtdb_fold_persisted::{history::RaisedFloor, sections::HistoryPin};
 use rtdb_history::{history_pin::HistoryPinState, mark_fold::UndoneLeaf};
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, schema::{Framed, Schema}, timestamp::Timestamp};

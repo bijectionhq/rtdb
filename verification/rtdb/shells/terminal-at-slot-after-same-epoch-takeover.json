@@ -2,7 +2,7 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/format/src/log_record/wire/shard.rs"
+        "rust/crates/shard-proof/src/record/wire/shard.rs"
       ],
       "require": {
         "The placed Held requires the encoded terminal time even when zero": "#\\[prost\\(int64, optional, tag = \"6\"\\)\\]\\s*terminal_time: Option<i64>,[\\s\\S]*?terminal_time: Some\\(terminal_time\\.0\\),[\\s\\S]*?terminal_time: Timestamp\\(held\\.terminal_time\\.ok_or_else\\("

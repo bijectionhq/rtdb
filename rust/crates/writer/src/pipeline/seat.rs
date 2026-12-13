@@ -365,12 +365,12 @@ impl SeatLifecycle<'_> {
         database.plane().scan_first_open(database, &log, Some(&reader), &state, through).await?;
         use rtdb_tx::replay::ReplayError;
         let retention = database.options.adapter_receipt_retention;
-        let state = match Committed::read_through(&reader, &database.catalogs, retention, through, Some(state)).await {
-            Err(ReplayError::Extension { at, through, resume }) => {
+        let state = match Committed::read_through(&reader, &database.catalogs, retention, through, Some(state), database.options.plane.placed_replay()).await {
+            Err(ReplayError::Extension { at, through, kind, resume }) => {
                 let agreement = database.options.plane.frame_agreement(&resume.transactions.head().meta)
-                    .ok_or_else(rtdb_history::frame_header::extension_unsupported)?;
+                    .ok_or_else(|| kind.anomaly())?;
                 let reader = reader.with_record_protection(database.stream_protection(agreement));
-                database.options.plane.continue_replay(&reader, &database.catalogs, retention, at, through, *resume).await
+                database.options.plane.continue_replay(&reader, &database.catalogs, retention, at, through, kind, *resume).await
             }
             result => result,
         }.map_err(ReplayError::into_anomaly)?;

@@ -5,6 +5,12 @@
 -- The dedicated turn edit has its own base section in rtdb.fold.DedicatedTurnEdit.
 -- The record ending a turn can share a frame with the transaction the turn admitted.
 -- The retired reservation operation tag 59 refuses at the rtdb.format.ShardOperation boundary.
+-- The live ShardOperation tags are critical opaque operation fields in the base reader.
+-- The base checks the operation family, schema and exact length-delimited outer field and carries its original bytes.
+-- The frame chain commits to those bytes, which carry no separate stored digest.
+-- An admitted and authenticated operation with no installed interpreter refuses before releasing plaintext, applying or puncturing the operation or caching a successful verdict.
+-- An uninstalled interpreter refuses with RECORD_EXTENSION_UNSUPPORTED and the refusal does not record equivocation or withdraw the writer.
+-- When the interpreter is installed, malformed placed contents follow commitment-fault quarantine.
 -- The dedicated register checkpoints its live turns, redemptions, sequence floor and restore fence in rtdb.fold.DedicatedTurnSnapshot.
 -- A finished turn cannot be reissued after reopening a checkpoint because the checkpoint retains its sequence floor.
 -- An absent reservation register emits no checkpoint section.

@@ -1,6 +1,6 @@
 //! Adjudicate a holder's read from the selected coordinator lineage (R87 §2.4-X X7′).
 
-use rtdb_format::log_record::{Record, shard::{CopyKind, ShardId, ShardRecord, XactOutcome}};
+use rtdb_format::log_record::{ContinuingRecord as Record, shard::{CopyKind, ShardId, ShardRecord, XactOutcome}};
 use rtdb_history::{frame_header::FrameStream, mark_fold::UndoneLeaf};
 use rtdb_value::{coord::Version, error::{Anomaly, Result}};
 

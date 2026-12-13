@@ -4930,6 +4930,7 @@ dependencies = [
  "parking_lot",
  "rtdb-blob",
  "rtdb-effects",
+ "rtdb-format",
  "rtdb-history",
  "rtdb-store",
  "rtdb-value",
@@ -5532,6 +5533,7 @@ dependencies = [
  "rtdb-index",
  "rtdb-log",
  "rtdb-shard",
+ "rtdb-shard-proof",
  "rtdb-tx",
  "rtdb-typed",
  "rtdb-value",
@@ -5553,11 +5555,13 @@ dependencies = [
  "logkeeper-contract",
  "prost",
  "rtdb-adapter-api",
+ "rtdb-format",
  "rtdb-history",
  "rtdb-log",
  "rtdb-value",
  "serde",
  "serde_json",
+ "uuid",
 ]
 
 [[package]]

@@ -18,6 +18,7 @@ rtdb-tx.workspace = true
 rtdb-value.workspace = true
 rtdb-wire.workspace = true
 rtdb-shard.workspace = true
+rtdb-shard-proof.workspace = true
 serde.workspace = true
 tokio.workspace = true
 tokio-stream = { version = "=0.1.19", features = ["net"] }

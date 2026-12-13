@@ -29,7 +29,7 @@ use rtdb_store::register::{Cell, Db, RegisterStore};
 use rtdb_value::coord::{DatabaseId, LogId, SpeculativeGeneration, WriterEpoch};
 use rtdb_keys::tokens::TokenKeyRing;
 use rtdb_unit_store::crypt::tokens::{VerifiedClaims, verify_claims_in};
-use rtdb_format::log_record::{Record, reservation::{ReservationEvent, ReservationRecord}, shard::ShardRecord};
+use rtdb_format::log_record::{ContinuingRecord as Record, reservation::{ReservationEvent, ReservationRecord}, shard::ShardRecord};
 use rtdb_fold_persisted::catalog::PublishRecord;
 use rtdb_tx::transact::{COUNT_RANGE_CONSTRAINT, Decision, Frame, GROUPED_COUNT_CONSTRAINT, LINEARIZABLE, RELATIVE_VALID_TIME, Receipt, ScopedTransact, GuardedWrite, Lookup, TransactState, TransactionRecord, TxKey, read_until};
 use rtdb_fold_persisted::head::HeadState;
@@ -2220,11 +2220,8 @@ impl Writes<'_> {
 
     fn reserve_control(&mut self, writer_epoch: AppendAuthority, record: Record) -> Result<Append> {
         self.database.authority()?;
-        // Placement changes come from Home (SHARD-v1 §8, §9). The single-log writer also holds its own reservations.
-        if let Record::Shard(record) = &record
-            && !matches!(record, ShardRecord::Place { .. } | ShardRecord::Adopted { .. })
-        {
-            return Err(record.unsupported());
+        if matches!(record, Record::Shard(_)) {
+            return Err(rtdb_format::log_record::extension_unsupported());
         }
         let writer = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?;
         let at = writer.reserve()?;
@@ -2282,10 +2279,8 @@ impl Writes<'_> {
 
     /// Appends consecutive control records as one acknowledged group and reports the position of the last.
     pub(super) async fn append_group(&mut self, writer_epoch: AppendAuthority, records: Vec<Record>) -> Result<Lsn> {
-        if let Some(Record::Shard(record)) = records.iter()
-            .find(|record| matches!(record, Record::Shard(shard) if !matches!(shard, ShardRecord::Place { .. } | ShardRecord::Adopted { .. })))
-        {
-            return Err(record.unsupported());
+        if records.iter().any(|record| matches!(record, Record::Shard(_))) {
+            return Err(rtdb_format::log_record::extension_unsupported());
         }
         let mut writes = Vec::with_capacity(records.len());
         for record in records {
@@ -2296,10 +2291,7 @@ impl Writes<'_> {
         Ok(last)
     }
 
-    #[cfg(feature = "test-support")]
-    pub async fn fixture_append_group(&mut self, epoch: AppendAuthority, records: Vec<Record>) -> Result<Lsn> {
-        self.append_group(epoch, records).await
-    }
+
 }
 
 impl WriteView<'_> {
@@ -2429,11 +2421,10 @@ pub fn pipeline_closed() -> Anomaly {
 }
 
 /// What a frame that carries no transaction folds into the writer's pipeline once its group is acknowledged: a keeper
-/// witness, a control section at the frame's version, or a SHARD-v1 `Place` at it.
+/// witness, a control section at the frame's version, or a dedicated turn edit.
 enum Anchor {
     Witnessed(Timestamp),
     Control { section: rtdb_history::Section, version: u64 },
-    Placement { record: ShardRecord, version: u64 },
     Reservation(ReservationRecord),
 }
 
@@ -2442,19 +2433,16 @@ impl Anchor {
         match self {
             Self::Witnessed(lo) => pipeline.fold_witness(lo),
             Self::Control { section, version } => pipeline.fold_control(|meta| meta.fold_control(&section, version)),
-            Self::Placement { record, version } => pipeline.fold_control(|meta| meta.fold_shard_record(&record, version)),
             Self::Reservation(record) => pipeline.fold_control(|meta| meta.fold_reservation(&record)),
         }
     }
 }
 
-/// The anchors of a frame at `version` that changes no rows: its `Place` record and its control sections (fork pins
+/// The anchors of a frame at `version` that changes no rows: its dedicated turn edit and its control sections (fork pins
 /// and their release and materialization, history pins and their release, the history window).
 fn control_anchors(record: &Record, sections: &rtdb_history::Entry, version: u64) -> Vec<Anchor> {
     use rtdb_value::schema::Schema;
     let ordering = match record {
-        Record::Shard(place @ ShardRecord::Place { .. }) =>
-            Some(Anchor::Placement { record: place.clone(), version }),
         Record::Reservation(record) => Some(Anchor::Reservation(record.clone())),
         _ => None,
     };

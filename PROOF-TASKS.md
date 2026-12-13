@@ -6001,3 +6001,12 @@ Model reseal as replacement by an injective generation unit and prove that closi
   Establish that a reservation record or admission of either of its base families cannot select the placed path.
 - maps-to: SHARD-v2 §9, R40, R60 §3, seam decisions 4, 16 Q2, 17 Q1–Q3, `reservation-order`, `shard-lifecycle-guard`, `ReservationBookR40`.
 - mutation-controls: treat the shared operation family or reservation snapshot as placed, omit the placed issued floor, accept a legacy placed field as a base snapshot, or skip folding an acknowledged reservation.
+
+## Critical record extension and installed Home replay
+
+- status: todo
+- files: `rust/crates/format/src/log_record.rs`, `rust/crates/shard-proof/src/record.rs`, `rust/crates/log/src/segment_log.rs`, `rust/crates/tx/src/replay.rs`, `rust/crates/shard/src/multi/replay.rs`
+- obligation: a seal-valid critical operation of an uninstalled interpreter halts at its physical position with the exact applied prefix and typed refusal, without equivocation, successful-verdict caching, withdrawal, plaintext or puncture.
+  An installed interpreter still verifies the full canonical payload.
+- maps-to: `spec/history.allium` critical operation contract, `spec/shard.allium` authenticated catalog selector, and seam decisions 15, 16 and 16.1.
+- mutation-controls: treat ShardOperation admission as placed, retain a second digest, admit tag 59, skip the installed canonicality check, or turn the uninstalled refusal into either a successful opening or a commitment fault.

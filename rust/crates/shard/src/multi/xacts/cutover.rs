@@ -4,7 +4,8 @@ use std::{collections::{BTreeMap, BTreeSet}, future::Future};
 
 use logkeeper_contract::Lsn;
 use rtdb_fold_persisted::history::ShardPlacement;
-use rtdb_format::log_record::{Record, XactCutoverScan, shard::{LastGrant, ShardId, ShardRecord}};
+use rtdb_shard_proof::{XactCutoverScan, scan_xact_cutover};
+use rtdb_format::log_record::{ContinuingRecord as Record, shard::{LastGrant, ShardId, ShardRecord}};
 use rtdb_history::{Entry as HistoryEntry, frame_header::{FrameCoordinates, FrameHeader, FrameStream}};
 use rtdb_log::{DatabaseLog, segment_log::{SegmentLog, commitment::StoredFrame, unframe}};
 use rtdb_shard_proof::PlacedFrameHeader;
@@ -61,7 +62,7 @@ pub(crate) fn check_retained<'a>(
 ) -> Result<()> {
     for entry in sections {
         let (stream, section) = entry?;
-        check_opened(stream, ShardRecord::scan_xact_cutover(section)?, &mut debt)?;
+        check_opened(stream, scan_xact_cutover(section)?, &mut debt)?;
     }
     finish(debt)
 }
@@ -162,10 +163,10 @@ fn check_kindless_decision_slot(classified: &XactCutoverScan, version: rtdb_valu
 }
 
 fn classify_cutover_entry(entry: &HistoryEntry) -> Result<XactCutoverScan> {
-    let Some(section) = entry.section(Record::NAME) else {
+    let Some(section) = entry.section(rtdb_format::log_record::Record::NAME) else {
         return Ok(XactCutoverScan::Ready);
     };
-    let classified = ShardRecord::scan_xact_cutover(section)?;
+    let classified = scan_xact_cutover(section)?;
     if entry.sections().len() != 1 {
         return Err(mixed_entry());
     }
@@ -434,7 +435,7 @@ fn check_operation(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_format::log_record::shard::{AdoptedTail, MarkGrant};
+    use rtdb_format::log_record::{RecordCodec, shard::{AdoptedTail, MarkGrant}};
 
     #[test]
     fn cutover_classifies_kindless_retained_data_without_decoding_it_for_replay() {
@@ -444,7 +445,7 @@ mod tests {
         legacy.extend([4; 32]);
         legacy.extend([0x18, 1, 0x22, 0]);
         let section = rtdb_value::schema::Framed::from_parts(
-            Record::NAME.into(), Record::ID, legacy,
+            rtdb_format::log_record::Record::NAME.into(), rtdb_format::log_record::Record::ID, legacy,
         );
         let bytes = HistoryEntry::new(vec![section]).unwrap().encode().unwrap();
         let header = |stream| FrameHeader::decode(&PlacedFrameHeader {
@@ -473,16 +474,16 @@ mod tests {
         bytes.extend([4; 32]);
         bytes.extend([0x18, 1, 0x22, share.len() as u8]);
         bytes.extend_from_slice(share);
-        Framed::from_parts(Record::NAME.into(), Record::ID, bytes)
+        Framed::from_parts(rtdb_format::log_record::Record::NAME.into(), rtdb_format::log_record::Record::ID, bytes)
     }
 
     fn adopted(from: ShardId, source: Framed) -> Framed {
         let entry = rtdb_history::Entry::new(vec![source]).unwrap();
         let mut body = 11u64.to_be_bytes().to_vec();
         body.extend(entry.encode().unwrap());
-        Framed::encode(&Record::Shard(ShardRecord::Adopted {
+        Framed::encode(&rtdb_shard_proof::PlacedRecordCodec.encode(&ShardRecord::Adopted {
             place: 12, from, root: None, giver_edep: None, tail: AdoptedTail::Copied(vec![body]),
-        })).unwrap().into_untyped()
+        }).unwrap()).unwrap().into_untyped()
     }
 
     fn prepared() -> ShardPlacement {
@@ -493,7 +494,7 @@ mod tests {
 
     #[tokio::test]
     async fn cutover_read_scan_rejects_kindless_only_inside_the_selected_prefix() -> Result<()> {
-        use rtdb_format::log_record::Record;
+        use rtdb_format::log_record::ContinuingRecord as Record;
         use rtdb_history::frame_header::{ContinuingTime, FrameCoordinates, HeaderInput};
         use rtdb_value::timestamp::Timestamp;
 
@@ -613,8 +614,8 @@ mod tests {
         let current = Uuid::from_u128(2);
         let foreign = Uuid::from_u128(3);
         let decode_shard = |version: u64, stream, record: ShardRecord| {
-            let frame = Framed::encode(&Record::Shard(record)).unwrap().into_untyped();
-            let operation = ShardRecord::scan_xact_cutover(&frame).unwrap();
+            let frame = Framed::encode(&rtdb_shard_proof::PlacedRecordCodec.encode(&record).unwrap()).unwrap().into_untyped();
+            let operation = scan_xact_cutover(&frame).unwrap();
             CutoverFrame { stream, version: Version(version), operation }
         };
         let prepare = |version, stream, database| decode_shard(version, stream, ShardRecord::Prepare { shard: owner, database, capacity: 16 });
@@ -624,7 +625,7 @@ mod tests {
         let legacy = CutoverFrame {
             stream: FrameStream::Home,
             version: Version(12),
-            operation: ShardRecord::scan_xact_cutover(&home_commit(&[])).unwrap(),
+            operation: scan_xact_cutover(&home_commit(&[])).unwrap(),
         };
         let frames = [
             (from, prepare(3, FrameStream::Home, foreign)),
@@ -723,7 +724,7 @@ mod tests {
     #[test]
     fn cutover_propagates_schema_and_read_failures_even_when_home_owes_debt() {
         let debt = BTreeSet::from([(ShardId::HOME, V)]);
-        let unknown = Framed::from_parts(Record::NAME.into(), SchemaId([0; 32]), vec![]);
+        let unknown = Framed::from_parts(rtdb_format::log_record::Record::NAME.into(), SchemaId([0; 32]), vec![]);
         let refused = check_retained([Ok((FrameStream::Home, &unknown))], debt.clone()).unwrap_err();
         assert_eq!(refused.code, rtdb_value::errors::BEHIND_SCHEMA);
 
@@ -784,7 +785,7 @@ mod tests {
         assert_ne!(grant, debt);
         let section = Framed::encode(&debt).unwrap().into_untyped();
         assert!(matches!(
-            ShardRecord::scan_xact_cutover(&section).unwrap(),
+            scan_xact_cutover(&section).unwrap(),
             XactCutoverScan::Mark { through: 12, last_grant: LastGrant::Full(grants) }
                 if grants[0].owed == Some(ShardId::HOME)
         ));
@@ -813,7 +814,7 @@ mod tests {
         let opening = prepared().fold_record(&grant(10, 0), 9).unwrap();
         let classify = |v, marked| {
             let frame = Framed::encode(&grant(v, marked)).unwrap().into_untyped();
-            let operation = ShardRecord::scan_xact_cutover(&frame).unwrap();
+            let operation = scan_xact_cutover(&frame).unwrap();
             assert_eq!(operation, XactCutoverScan::ScopedGrant { coordinator, v, marked });
             (FrameStream::Control, operation)
         };

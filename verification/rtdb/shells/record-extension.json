@@ -1,0 +1,38 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/format/src/log_record.rs"
+      ],
+      "require": {
+        "the operation family keeps its identity and carries only the tag and original bytes": "pub enum Record \\{[\\s\\S]*?Beacon,[\\s\\S]*?Extension \\{ tag: u32, bytes: Vec<u8> \\},\\s*\\}[\\s\\S]*?const NAME: &\\x27static str = \"rtdb.format.ShardOperation\";\\s*const ID: SchemaId = SchemaId\\(\\*b\"RTDB shard operation section v1\\\\0\"\\);[\\s\\S]*?Ok\\(Self::Extension \\{ tag: extension_tag\\(bytes\\)\\?, bytes: bytes.to_vec\\(\\) \\}\\)",
+        "the aligned codec refuses critical operations typed": "impl RecordCodec for AlignedRecordCodec \\{[\\s\\S]*?fn open\\(&self, _: &Record\\) -> Result<ShardRecord> \\{\\s*Err\\(extension_unsupported\\(\\)\\)\\s*\\}[\\s\\S]*?Anomaly::from_code\\(crate::errors::RECORD_EXTENSION_UNSUPPORTED,",
+        "the base validates the one outer field before it may be carried": "if !PLACED_TAGS\\.contains\\(&tag\\) \\|\\| wire != WireType::LengthDelimited \\{[\\s\\S]*?if usize::try_from\\(length\\)\\.ok\\(\\) != Some\\(payload.len\\(\\)\\) \\{[\\s\\S]*?if !bytes.starts_with\\(&prefix\\) \\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard-proof/src/record.rs"
+      ],
+      "require": {
+        "the leaf checks full canonicality before returning a placed operation": "let record = ShardRecord::try_from\\(wire::Record::decode_live\\(&bytes\\)\\?\\)\\?;\\s*if wire::Record::from_shard\\(&record\\)\\?\\.encode_to_vec\\(\\) != bytes \\{[\\s\\S]*?Ok\\(record\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/catalog/placed.rs"
+      ],
+      "forbid": {
+        "the shared operation family cannot select the placed runtime": "ShardOperation|log_record::Record::NAME"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/segment_log.rs"
+      ],
+      "require": {
+        "an uninstalled record refuses without a corruption verdict": "else if error.code == rtdb_format::errors::RECORD_EXTENSION_UNSUPPORTED \\{\\s*Some\\(Self::Record\\)\\s*\\}[\\s\\S]*?Some\\(kind\\) => SegmentLogError::Extension \\{ at, kind \\},[\\s\\S]*?match protection\\.open\\(at, &frame\\.opening, &record\\.plain_commit, frame\\.ciphertext\\)\\.await \\{\\s*Ok\\(plain\\) => Ok\\(plain\\),\\s*Err\\(error\\) if error\\.is\\(&Kind::Fault\\(FaultKind::PlainCommitment\\)\\) => Err\\(self\\.commitment_fault\\(segment, at, batch\\.seal\\)\\.await\\),\\s*Err\\(error\\) if error.category\\(\\) == AnomalyCategory::Unavailable => Err\\(SegmentLogError::Unavailable\\),\\s*Err\\(error\\) => Err\\(ExtensionKind::from_opening_error\\(error, at\\)\\),"
+      }
+    }
+  ]
+}

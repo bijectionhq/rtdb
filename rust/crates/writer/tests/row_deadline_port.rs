@@ -1,4 +1,4 @@
-use rtdb_format::log_record::{Record, shard::ShardId};
+use rtdb_format::log_record::{ContinuingRecord as Record, shard::ShardId};
 use rtdb_history::Entry;
 use rtdb_writer::writer::row_deadlines::{AutomaticExpiryEdits, DeadlineBatch, DeadlineEdits};
 

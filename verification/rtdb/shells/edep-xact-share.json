@@ -29,7 +29,7 @@
     },
     {
       "paths": [
-        "rust/crates/format/src/log_record/wire/shard.rs"
+        "rust/crates/shard-proof/src/record/wire/shard.rs"
       ],
       "forbid": {
         "R123 Held has no erasure dependency field": "pub\\(super\\) struct Held \\{[^}]*\\bedep\\w*\\s*:"

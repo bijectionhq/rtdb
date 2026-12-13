@@ -23,8 +23,10 @@ use crate::replay::{Committed, ReplayError};
 
 #[async_trait::async_trait]
 pub trait ReplayHandover: Send + Sync {
+    fn placed_replay(&self) -> Option<&'static dyn crate::replay::PlacedReplay>;
+
     async fn resume(
-        &self, log: &mut SegmentLog, catalogs: &Catalogs, retention: Duration, at: Lsn, through: Lsn, prefix: Committed,
+        &self, log: &mut SegmentLog, catalogs: &Catalogs, retention: Duration, at: Lsn, through: Lsn, kind: rtdb_log::segment_log::ExtensionKind, prefix: Committed,
     ) -> std::result::Result<Committed, ReplayError>;
 }
 
@@ -86,12 +88,16 @@ impl Follower {
         self
     }
 
+    fn placed_replay(&self) -> Option<&'static dyn crate::replay::PlacedReplay> {
+        self.handover.as_deref().and_then(ReplayHandover::placed_replay)
+    }
+
     async fn resume_extension(
         &mut self, result: std::result::Result<Committed, ReplayError>,
     ) -> std::result::Result<Committed, ReplayError> {
         match (result, &self.handover) {
-            (Err(ReplayError::Extension { at, through, resume }), Some(handover)) =>
-                handover.resume(&mut self.db_log, &self.catalogs, self.receipt_retention, at, through, *resume).await,
+            (Err(ReplayError::Extension { at, through, kind, resume }), Some(handover)) =>
+                handover.resume(&mut self.db_log, &self.catalogs, self.receipt_retention, at, through, kind, *resume).await,
             (result, _) => result,
         }
     }
@@ -106,7 +112,7 @@ impl Follower {
             return Ok(self.committed.as_ref().expect("checked above"));
         }
         let previous = self.committed.take();
-        let result = Committed::read_head(&self.db_log, &self.catalogs, self.receipt_retention, previous).await;
+        let result = Committed::read_head(&self.db_log, &self.catalogs, self.receipt_retention, previous, self.placed_replay()).await;
         let result = self.resume_extension(result).await;
         self.finish_step(result)
     }
@@ -115,7 +121,7 @@ impl Follower {
     pub async fn catch_up_to(&mut self, end: Lsn) -> Result<&Committed> {
         self.require_clear()?;
         let previous = self.committed.take();
-        let result = Committed::read_through(&self.db_log, &self.catalogs, self.receipt_retention, end, previous).await;
+        let result = Committed::read_through(&self.db_log, &self.catalogs, self.receipt_retention, end, previous, self.placed_replay()).await;
         let result = self.resume_extension(result).await;
         self.finish_step(result)
     }
@@ -175,9 +181,9 @@ impl Follower {
                 }
                 Err(error)
             }
-            Err(ReplayError::Extension { resume, .. }) => {
+            Err(ReplayError::Extension { kind, resume, .. }) => {
                 self.committed = Some(*resume);
-                Err(rtdb_history::frame_header::extension_unsupported())
+                Err(kind.anomaly())
             }
             Err(ReplayError::Regressed(error)) => {
                 self.regressed = Some(error.clone());

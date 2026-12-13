@@ -231,10 +231,10 @@
         "rust/crates/shard/src/multi/home/reservations.rs"
       ],
       "require": {
-        "a reservation sequence is issued only below the durable lease bound (SHARD-v2 R40, V9\u2032)": "if state\\.reservations\\.sequence\\(\\) < leased \\{",
+        "a reservation sequence is issued only below the durable lease bound (SHARD-v2 R40, V9′)": "if state\\.reservations\\.sequence\\(\\) < leased \\{",
         "a lapsed turn ends, wakes its waiters and is recorded before any ticket is admitted (SHARD-v2 R40)": "let lapsed = state\\.reservations\\.lapse\\(now\\);\\s*let admitted = state\\.reservations\\.book\\.admit\\([\\s\\S]*?self\\.turns_lapsed\\(lapsed\\);",
         "a turn is durable in home's log before its ticket is answered (SHARD-v2 R40)": "match self\\.record_turn\\(sequence, event\\)\\.await \\{[\\s\\S]*?return Err\\(error\\);\\s*\\}\\s*\\}\\s*Ok\\(grant\\)",
-        "a deciding conflict is consumed under home's lock before anything is recorded, so a ticket redeems once across concurrent requests and failover (SHARD-v2 R40, V9\u2032)": "if !state\\.reservations\\.redeeming\\.insert\\(id\\) \\{\\s*return Err\\(already_redeemed\\(\\)\\);",
+        "a deciding conflict is consumed under home's lock before anything is recorded, so a ticket redeems once across concurrent requests and failover (SHARD-v2 R40, V9′)": "if !state\\.reservations\\.redeeming\\.insert\\(id\\) \\{\\s*return Err\\(already_redeemed\\(\\)\\);",
         "a redemption is judged by the one rule the single-log writer shares: the same attempt of the same caller replays its original grant, live, settled or lapsed, and any other caller is refused, before any limit or lease (SHARD-v2 R40)": "(?s)match state\\.meta\\.reservation_register\\(\\)\\.redemption_state\\(id, caller\\) \\{\\s*RedemptionState::Replay\\(receipt\\) => Ok\\(Some\\(receipt\\.grant\\(cut\\.basis\\.database_id\\(\\)\\)\\)\\),\\s*RedemptionState::Refused => Err\\(already_redeemed\\(\\)\\),\\s*RedemptionState::Fresh => Ok\\(None\\),\\s*\\}.*?if let Some\\(replayed\\) = redemption_state\\(state, id, conflict_incarnation, caller\\)\\? \\{\\s*return Ok\\(replayed\\);\\s*\\}\\s*\\}\\s*let Some\\(limits\\) = limits else",
         "a redemption is one Redeemed record that grants the turn and consumes the identity together (SHARD-v2 R40)": "Some\\(id\\) => ReservationEvent::Redeemed \\{\\s*principal, lapse: grant\\.lapse\\.0, footprint, predecessor: id\\.predecessor, attempt: id\\.attempt,\\s*lease_micros: grant\\.lease_micros,\\s*\\},[\\s\\S]+?match self\\.record_turn\\(sequence, event\\)\\.await \\{\\s*Ok\\(_\\) => unconsume\\(&\\*\\*self\\),[\\s\\S]+?Ok\\(grant\\)",
         "a redemption refused before its turn was granted consumes nothing (SHARD-v2 R40)": "Err\\(refusal\\) => \\{\\s*unconsume\\(&\\*\\*self\\);\\s*return Err\\(rtdb_tx::transact::reservation_refused\\(refusal\\)\\);",
@@ -242,7 +242,7 @@
         "a redemption holds the one guard its deciding attempt conflicted on (SHARD-v2 R40)": "Ok\\(held\\) if conflict\\.deciding\\(\\)\\.is_some\\(\\) && held\\.len\\(\\) != 1 =>",
         "a settled attempt's turn is recorded ended (SHARD-v2 R40)": "self\\.turns_ended\\(vec!\\[\\(ticket\\.sequence\\(\\), ReservationEvent::Ended\\)\\]\\);",
         "a lapsed turn is recorded lapsed (SHARD-v2 R40)": "lapsed\\.into_iter\\(\\)\\.map\\(\\|sequence\\| \\(sequence, ReservationEvent::Lapsed\\)\\)",
-        "the book is replayed from the turns the log's records hold live, never dropped (SHARD-v2 R40, V9\u2032)": "match restored\\(turn\\) \\{\\s*Ok\\(restored\\) => \\{\\s*reservations\\.book\\.restore\\(sequence, restored\\);",
+        "the book is replayed from the turns the log's records hold live, never dropped (SHARD-v2 R40, V9′)": "match restored\\(turn\\) \\{\\s*Ok\\(restored\\) => \\{\\s*reservations\\.book\\.restore\\(sequence, restored\\);",
         "a turn lapses on the time the effects port witnessed, never below the keepers' witness (SHARD-v2 R40)": "fn judged\\(&self, now: Timestamp\\) -> Timestamp \\{ now\\.max\\(self\\.log\\.witnessed_lower\\(\\)\\) \\}",
         "a reservation is issued and lapsed on the judged instant of the call (SHARD-v2 R40)": "let now = self\\.judged\\(now\\);\\s*let footprint = match",
         "an ordered decision is admitted and its lapsed turns ended on the judged instant of the call (SHARD-v2 R40)": "let now = self\\.judged\\(now\\);\\s*let mut state = self\\.lock\\(\\);",
@@ -251,7 +251,7 @@
         "home charges every fresh grant against both stocks of the live policy, judged under its lock against every live turn, records in flight included (SHARD-v2 R40)": "let mut guard = self\\.lock\\(\\);\\s*let state = &mut \\*guard;[\\s\\S]+?let live = state\\.reservations\\.charges\\(now\\);\\s*let granted = state\\.reservations\\.book\\s*\\.reserve\\(database, incarnation\\.0, conflict, now, deadline, limits\\.turn_limits\\(\\)\\)\\s*\\.and_then\\(\\|grant\\| \\{\\s*let proposed = LiveCharge \\{ lease_micros: grant\\.lease_micros \\};\\s*match limits\\.require_stock\\(proposed, live\\) \\{\\s*Ok\\(\\(\\)\\) => Ok\\(grant\\),\\s*Err\\(refusal\\) => \\{\\s*state\\.reservations\\.book\\.finish\\(Some\\(grant\\.ticket\\.sequence\\(\\)\\)\\);\\s*Err\\(refusal\\)[\\s\\S]+?state\\.reservations\\.leases\\.insert\\(grant\\.ticket\\.sequence\\(\\), grant\\.lease_micros\\);",
         "a live turn holds the lease it was charged at its grant, never only what remains of it (SHARD-v2 R40)": "lease_micros: self\\.leases\\.get\\(&sequence\\)\\.copied\\(\\)\\.unwrap_or\\(turn\\.lapse\\.0\\.abs_diff\\(now\\.0\\)\\),",
         "a redemption's replay is answered before the live policy is read, and spends nothing (SHARD-v2 R40)": "if let Some\\(id\\) = redeeming && let Some\\(replayed\\) = self\\.redemption_replay\\(id, conflict_incarnation, caller\\)\\? \\{\\s*return Ok\\(replayed\\);\\s*\\}\\s*let limits = policy\\.read\\(\\)\\.await\\?;",
-        "the book resumes above the newest durable lease bound (SHARD-v2 R40, V9\u2032)": "let\\s*mut\\s*reservations\\s*=\\s*Self\\s*\\{\\s*book:\\s*register\\.reservation_book\\(issued_floor\\),\\s*\\.\\.Self::default\\(\\)\\s*\\};",
+        "the book resumes above the newest durable lease bound (SHARD-v2 R40, V9′)": "let\\s*mut\\s*reservations\\s*=\\s*Self\\s*\\{\\s*book:\\s*register\\.reservation_book\\(issued_floor\\),\\s*\\.\\.Self::default\\(\\)\\s*\\};",
         "a Shared Home refuses a dedicated request before reading its book (P11)": "fn reserve\\([\\s\\S]+?let policy = self\\.lock\\(\\)\\.reservations\\.policy\\.clone\\(\\)\\s*\\.filter\\(\\|policy\\| !policy\\.is_shared\\(\\)\\)\\s*\\.ok_or_else\\(\\|\\| rtdb_tx::transact::reservation_refused\\(Refusal::Disabled\\)\\)\\?;[\\s\\S]+?self\\.redemption_replay\\("
       },
       "forbid": {
@@ -263,7 +263,7 @@
         "rust/crates/shard/src/multi/home.rs"
       ],
       "require": {
-        "a resumed home rebuilds its book from the turns its log holds live and issues no sequence at or below the newest durable bound (SHARD-v2 R40, V9\u2032)": "let\\s*issued_floor\\s*=\\s*meta\\.shard_placement\\(\\)\\.lease\\(\\)\\.map_or\\(0,\\s*\\|lease\\|\\s*lease\\.through_reservation\\);\\s*let\\s*reservations\\s*=\\s*reservations::Reservations::resumed\\(meta\\.reservation_register\\(\\),\\s*issued_floor\\);",
+        "a resumed home rebuilds its book from the turns its log holds live and issues no sequence at or below the newest durable bound (SHARD-v2 R40, V9′)": "let\\s*issued_floor\\s*=\\s*meta\\.shard_placement\\(\\)\\.lease\\(\\)\\.map_or\\(0,\\s*\\|lease\\|\\s*lease\\.through_reservation\\);\\s*let\\s*reservations\\s*=\\s*reservations::Reservations::resumed\\(meta\\.reservation_register\\(\\),\\s*issued_floor\\);",
         "a resumed home's book is the one its state holds": "marks: mark::MarkLedger::resumed\\(Version\\(meta_mark_w\\)\\),[\\s\\S]*?\\n\\s*reservations,\\n"
       }
     },
@@ -489,8 +489,8 @@
         "rust/crates/writer/src/pipeline/turns.rs"
       ],
       "require": {
-        "a ticket of the database this one succeeded is refused reservation-succeeded naming the successor and the cut (SHARD-v2 R60 \u00a73)": "if\\s*ticket\\.database\\(\\)\\s*!=\\s*basis\\.database_id\\(\\)\\s*\\{\\s*return\\s*match\\s*self\\.turns\\.succession\\(\\)\\s*\\{\\s*Some\\(succession\\)\\s*if\\s*succession\\.predecessor\\s*==\\s*ticket\\.database\\(\\)\\s*=>\\s*Err\\(rtdb_tx::transact::reservation_succeeded\\(succession\\)\\),",
-        "at N > 1 a ticket at or below the reservation journal's restore fence is refused reservation-restored before any receipt (SHARD-v2 R60 \u00a73)": "if\\s*self\\.is_sharded\\(\\)\\s*\\{\\s*if\\s*let\\s*Some\\(fence\\)\\s*=\\s*head\\.meta\\.reservation_register\\(\\)\\.reservation_fence\\(\\)\\s*\\&\\&\\s*ticket\\.sequence\\(\\)\\s*<=\\s*fence\\.through\\s*\\{\\s*return\\s*Err\\(rtdb_tx::transact::reservation_refused\\(Refusal::Restored\\s*\\{\\s*database:\\s*basis\\.database_id\\(\\),\\s*fence\\s*\\}\\)\\);"
+        "a ticket of the database this one succeeded is refused reservation-succeeded naming the successor and the cut (SHARD-v2 R60 §3)": "if\\s*ticket\\.database\\(\\)\\s*!=\\s*basis\\.database_id\\(\\)\\s*\\{\\s*return\\s*match\\s*self\\.turns\\.succession\\(\\)\\s*\\{\\s*Some\\(succession\\)\\s*if\\s*succession\\.predecessor\\s*==\\s*ticket\\.database\\(\\)\\s*=>\\s*Err\\(rtdb_tx::transact::reservation_succeeded\\(succession\\)\\),",
+        "at N > 1 a ticket at or below the reservation journal's restore fence is refused reservation-restored before any receipt (SHARD-v2 R60 §3)": "if\\s*self\\.is_sharded\\(\\)\\s*\\{\\s*if\\s*let\\s*Some\\(fence\\)\\s*=\\s*head\\.meta\\.reservation_register\\(\\)\\.reservation_fence\\(\\)\\s*\\&\\&\\s*ticket\\.sequence\\(\\)\\s*<=\\s*fence\\.through\\s*\\{\\s*return\\s*Err\\(rtdb_tx::transact::reservation_refused\\(Refusal::Restored\\s*\\{\\s*database:\\s*basis\\.database_id\\(\\),\\s*fence\\s*\\}\\)\\);"
       }
     },
     {
@@ -498,9 +498,9 @@
         "rust/crates/typed/src/reservation.rs"
       ],
       "require": {
-        "a ticket at or below the restore fence is refused Restored before its lapse is judged, and a predecessor's names the succession (SHARD-v2 R60 \u00a73)": "(?s)let\\s*Some\\(ticket\\)\\s*=\\s*attempt\\s*else\\s*\\{\\s*return\\s*Ok\\(None\\);\\s*\\};\\s*self\\.require_current\\(database,\\s*ticket\\)\\?;\\s*if\\s*ticket\\.lapse\\s*<=\\s*now\\s*\\{\\s*return\\s*Err\\(Refusal::Expired\\);\\s*\\}.*?pub\\s*fn\\s*require_current\\(.*?if\\s*ticket\\.database\\s*!=\\s*database\\s*\\{\\s*return\\s*Err\\(self\\.foreign\\(database,\\s*ticket\\.database\\)\\);\\s*\\}\\s*match\\s*self\\.fence\\s*\\{\\s*Some\\(fence\\)\\s*if\\s*ticket\\.sequence\\s*<=\\s*fence\\.through\\s*=>\\s*Err\\(Refusal::Restored\\s*\\{\\s*database,\\s*fence\\s*\\}\\),.*?Some\\(succession\\)\\s*if\\s*succession\\.successor\\s*==\\s*database\\s*\\&\\&\\s*succession\\.predecessor\\s*==\\s*other\\s*=>\\s*Refusal::Succeeded\\(succession\\),",
-        "a restore fence lapses every live turn at or below it and the sequence resumes above it (SHARD-v2 R60 \u00a73)": "(?s)pub\\s*fn\\s*fence\\(\\&mut\\s*self,\\s*fence:\\s*RestoreFence\\)\\s*\\->\\s*Vec<u64>\\s*\\{.*?self\\.sequence\\s*=\\s*self\\.sequence\\.max\\(through\\);\\s*let\\s*kept\\s*=\\s*self\\.entries\\.split_off\\(\\&through\\.saturating_add\\(1\\)\\);\\s*std::mem::replace\\(\\&mut\\s*self\\.entries,\\s*kept\\)\\.into_keys\\(\\)\\.collect\\(\\)",
-        "a conflict of an ended incarnation is refused Restored naming the marker (SHARD-v2 R60 \u00a73)": "(?s)if\\s*conflict\\.incarnation\\s*!=\\s*incarnation\\s*\\{.*?Some\\(fence\\)\\s*if\\s*conflict\\.incarnation\\s*<\\s*incarnation\\s*=>\\s*Refusal::Restored\\s*\\{\\s*database,\\s*fence\\s*\\},"
+        "a ticket at or below the restore fence is refused Restored before its lapse is judged, and a predecessor's names the succession (SHARD-v2 R60 §3)": "(?s)let\\s*Some\\(ticket\\)\\s*=\\s*attempt\\s*else\\s*\\{\\s*return\\s*Ok\\(None\\);\\s*\\};\\s*self\\.require_current\\(database,\\s*ticket\\)\\?;\\s*if\\s*ticket\\.lapse\\s*<=\\s*now\\s*\\{\\s*return\\s*Err\\(Refusal::Expired\\);\\s*\\}.*?pub\\s*fn\\s*require_current\\(.*?if\\s*ticket\\.database\\s*!=\\s*database\\s*\\{\\s*return\\s*Err\\(self\\.foreign\\(database,\\s*ticket\\.database\\)\\);\\s*\\}\\s*match\\s*self\\.fence\\s*\\{\\s*Some\\(fence\\)\\s*if\\s*ticket\\.sequence\\s*<=\\s*fence\\.through\\s*=>\\s*Err\\(Refusal::Restored\\s*\\{\\s*database,\\s*fence\\s*\\}\\),.*?Some\\(succession\\)\\s*if\\s*succession\\.successor\\s*==\\s*database\\s*\\&\\&\\s*succession\\.predecessor\\s*==\\s*other\\s*=>\\s*Refusal::Succeeded\\(succession\\),",
+        "a restore fence lapses every live turn at or below it and the sequence resumes above it (SHARD-v2 R60 §3)": "(?s)pub\\s*fn\\s*fence\\(\\&mut\\s*self,\\s*fence:\\s*RestoreFence\\)\\s*\\->\\s*Vec<u64>\\s*\\{.*?self\\.sequence\\s*=\\s*self\\.sequence\\.max\\(through\\);\\s*let\\s*kept\\s*=\\s*self\\.entries\\.split_off\\(\\&through\\.saturating_add\\(1\\)\\);\\s*std::mem::replace\\(\\&mut\\s*self\\.entries,\\s*kept\\)\\.into_keys\\(\\)\\.collect\\(\\)",
+        "a conflict of an ended incarnation is refused Restored naming the marker (SHARD-v2 R60 §3)": "(?s)if\\s*conflict\\.incarnation\\s*!=\\s*incarnation\\s*\\{.*?Some\\(fence\\)\\s*if\\s*conflict\\.incarnation\\s*<\\s*incarnation\\s*=>\\s*Refusal::Restored\\s*\\{\\s*database,\\s*fence\\s*\\},"
       }
     },
     {
@@ -508,9 +508,9 @@
         "rust/crates/fold-persisted/src/history/reservation.rs"
       ],
       "require": {
-        "a placed database's restore lapses every live turn and fences every sequence it could have issued, at the restore itself (SHARD-v2 R60 \u00a73)": "pub\\(super\\) fn fence\\(&mut self, marker: u64, cap: u64, cap_time: Option<i64>, issued_floor: u64\\) \\{\\s*let issued = issued_floor\\.max\\(self\\.through_sequence\\);\\s*self\\.through_sequence = issued;\\s*Arc::make_mut\\(&mut self\\.reservations\\)\\.clear\\(\\);\\s*self\\.reservation_fence = Some\\(rtdb_typed::reservation::RestoreFence \\{ through: issued, marker, cap, cap_time \\}\\);",
-        "a turn issued before a restore whose record lands after it is never live, its conflict still consumed (SHARD-v2 R60 \u00a73)": "fn\\s*fenced\\(\\&self,\\s*sequence:\\s*u64\\)\\s*\\->\\s*bool\\s*\\{\\s*self\\.reservation_fence\\.is_some_and\\(\\|fence\\|\\s*sequence\\s*<=\\s*fence\\.through\\)\\s*\\}",
-        "the restore fence round-trips a root and the rebuilt book refuses below it (SHARD-v2 R60 \u00a73)": "if let Some\\(fence\\) = self\\.reservation_fence \\{\\s*book\\.fence\\(fence\\);\\s*\\}[\\s\\S]+?fence: self\\.reservation_fence\\.map\\(\\|fence\\| proto::DedicatedTurnFence \\{\\s*through: Some\\(fence\\.through\\), marker: Some\\(fence\\.marker\\), cap: Some\\(fence\\.cap\\), cap_time: fence\\.cap_time,[\\s\\S]+?let reservation_fence = snapshot\\.fence\\.map\\([\\s\\S]+?if reservation_fence\\.is_some_and\\(\\|fence\\| reservations\\.keys\\(\\)\\.next\\(\\)\\.is_some_and\\(\\|&first\\| first <= fence\\.through\\)\\) \\{[\\s\\S]+?reservation_fence,\\s*\\}\\)"
+        "a placed database's restore lapses every live turn and fences every sequence it could have issued, at the restore itself (SHARD-v2 R60 §3)": "pub\\(super\\) fn fence\\(&mut self, marker: u64, cap: u64, cap_time: Option<i64>, issued_floor: u64\\) \\{\\s*let issued = issued_floor\\.max\\(self\\.through_sequence\\);\\s*self\\.through_sequence = issued;\\s*Arc::make_mut\\(&mut self\\.reservations\\)\\.clear\\(\\);\\s*self\\.reservation_fence = Some\\(rtdb_typed::reservation::RestoreFence \\{ through: issued, marker, cap, cap_time \\}\\);",
+        "a turn issued before a restore whose record lands after it is never live, its conflict still consumed (SHARD-v2 R60 §3)": "fn\\s*fenced\\(\\&self,\\s*sequence:\\s*u64\\)\\s*\\->\\s*bool\\s*\\{\\s*self\\.reservation_fence\\.is_some_and\\(\\|fence\\|\\s*sequence\\s*<=\\s*fence\\.through\\)\\s*\\}",
+        "the restore fence round-trips a root and the rebuilt book refuses below it (SHARD-v2 R60 §3)": "if let Some\\(fence\\) = self\\.reservation_fence \\{\\s*book\\.fence\\(fence\\);\\s*\\}[\\s\\S]+?fence: self\\.reservation_fence\\.map\\(\\|fence\\| proto::DedicatedTurnFence \\{\\s*through: Some\\(fence\\.through\\), marker: Some\\(fence\\.marker\\), cap: Some\\(fence\\.cap\\), cap_time: fence\\.cap_time,[\\s\\S]+?let reservation_fence = snapshot\\.fence\\.map\\([\\s\\S]+?if reservation_fence\\.is_some_and\\(\\|fence\\| reservations\\.keys\\(\\)\\.next\\(\\)\\.is_some_and\\(\\|&first\\| first <= fence\\.through\\)\\) \\{[\\s\\S]+?reservation_fence,\\s*\\}\\)"
       }
     },
     {
@@ -518,7 +518,7 @@
         "rust/crates/fold-persisted/src/history/restore.rs"
       ],
       "require": {
-        "every replay of a restore, in place or of a shard's global replica, fences the reservation journal (SHARD-v2 R60 \u00a73)": "(?s)pub\\s*fn\\s*restored\\(\\&self,\\s*restore:\\s*RestoreRecord\\).*?next\\.fold_restore_fence\\(at,\\s*position,\\s*Some\\(cap\\.0\\)\\);.*?pub\\s*fn\\s*restored_global_replica\\(.*?restored\\.fold_restore_fence\\(at,\\s*position,\\s*Some\\(cap\\.0\\)\\);"
+        "every replay of a restore, in place or of a shard's global replica, fences the reservation journal (SHARD-v2 R60 §3)": "(?s)pub\\s*fn\\s*restored\\(\\&self,\\s*restore:\\s*RestoreRecord\\).*?next\\.fold_restore_fence\\(at,\\s*position,\\s*Some\\(cap\\.0\\)\\);.*?pub\\s*fn\\s*restored_global_replica\\(.*?restored\\.fold_restore_fence\\(at,\\s*position,\\s*Some\\(cap\\.0\\)\\);"
       }
     },
     {
@@ -526,7 +526,7 @@
         "rust/crates/shard/src/multi/home.rs"
       ],
       "require": {
-        "home's live Restored fences its book at its own record (SHARD-v2 R60 \u00a73)": "self\\.meta\\s*=\\s*self\\.meta\\.fence_reservations\\(version\\.0,\\s*restored\\.position\\.0,\\s*Some\\(restored\\.cap\\)\\)\\s*\\.restored_at_position\\(version\\.0,\\s*lsn\\.0\\);\\s*if\\s*let\\s*Some\\(fence\\)\\s*=\\s*self\\.meta\\.reservation_register\\(\\)\\.reservation_fence\\(\\)\\s*\\{\\s*self\\.reservations\\.restored\\(fence\\);"
+        "home's live Restored fences its book at its own record (SHARD-v2 R60 §3)": "self\\.meta\\s*=\\s*self\\.meta\\.fence_reservations\\(version\\.0,\\s*restored\\.position\\.0,\\s*Some\\(restored\\.cap\\)\\)\\s*\\.restored_at_position\\(version\\.0,\\s*lsn\\.0\\);\\s*if\\s*let\\s*Some\\(fence\\)\\s*=\\s*self\\.meta\\.reservation_register\\(\\)\\.reservation_fence\\(\\)\\s*\\{\\s*self\\.reservations\\.restored\\(fence\\);"
       }
     },
     {
@@ -534,7 +534,7 @@
         "rust/crates/shard/src/multi/home/resume.rs"
       ],
       "require": {
-        "home's replayed Restored fences its book at its own record (SHARD-v2 R60 \u00a73)": "if\\s*let\\s*Some\\(restored\\)\\s*=\\s*restored_section\\(&frame\\.sections\\)\\?\\s*\\{\\s*meta\\s*=\\s*meta\\.fence_reservations\\(version\\.0,\\s*restored\\.position\\.0,\\s*Some\\(restored\\.cap\\)\\);"
+        "home's replayed Restored fences its book at its own record (SHARD-v2 R60 §3)": "if\\s*let\\s*Some\\(restored\\)\\s*=\\s*restored_section\\(&frame\\.sections\\)\\?\\s*\\{\\s*meta\\s*=\\s*meta\\.fence_reservations\\(version\\.0,\\s*restored\\.position\\.0,\\s*Some\\(restored\\.cap\\)\\);"
       }
     },
     {
@@ -542,9 +542,9 @@
         "rust/crates/shard/src/multi/home/reservations.rs"
       ],
       "require": {
-        "a conflict of an incarnation a restore ended is refused reservation-restored at home, judged on the book's fence (SHARD-v2 R60 \u00a73)": "(?s)state\\.reservations\\.book\\.restore_fence\\(\\)\\.map_or\\(at,\\s*\\|fence\\|\\s*at\\.max\\(Version\\(fence\\.marker\\)\\)\\).*?let\\s*ended\\s*=\\s*conflict\\s*<\\s*current\\s*\\|\\|\\s*fence\\.is_some_and\\(\\|fence\\|\\s*predecessor\\s*<\\s*Version\\(fence\\.marker\\)\\).*?return\\s*Some\\(fence\\.map_or\\(Refusal::InvalidTicket,\\s*\\|fence\\|\\s*Refusal::Restored\\s*\\{\\s*database,\\s*fence\\s*\\}\\)\\);",
-        "home's settlement seam refuses a pre-restore or predecessor ticket without admitting it (SHARD-v2 R60 \u00a73)": "(?s)pub\\s*fn\\s*require_current_turn\\(\\&self,\\s*turn:\\s*\\&Turn\\)\\s*\\->\\s*Result<\\(\\)>\\s*\\{.*?state\\.reservations\\.book\\.require_current\\(state\\.meta\\.head\\(\\)\\.basis\\.database_id\\(\\),\\s*ticket\\)",
-        "a home that takes over installs the base register's restore fence (SHARD-v2 R60 \u00a73)": "let\\s*mut\\s*reservations\\s*=\\s*Self\\s*\\{\\s*book:\\s*register\\.reservation_book\\(issued_floor\\),\\s*\\.\\.Self::default\\(\\)\\s*\\};"
+        "a conflict of an incarnation a restore ended is refused reservation-restored at home, judged on the book's fence (SHARD-v2 R60 §3)": "(?s)state\\.reservations\\.book\\.restore_fence\\(\\)\\.map_or\\(at,\\s*\\|fence\\|\\s*at\\.max\\(Version\\(fence\\.marker\\)\\)\\).*?let\\s*ended\\s*=\\s*conflict\\s*<\\s*current\\s*\\|\\|\\s*fence\\.is_some_and\\(\\|fence\\|\\s*predecessor\\s*<\\s*Version\\(fence\\.marker\\)\\).*?return\\s*Some\\(fence\\.map_or\\(Refusal::InvalidTicket,\\s*\\|fence\\|\\s*Refusal::Restored\\s*\\{\\s*database,\\s*fence\\s*\\}\\)\\);",
+        "home's settlement seam refuses a pre-restore or predecessor ticket without admitting it (SHARD-v2 R60 §3)": "(?s)pub\\s*fn\\s*require_current_turn\\(\\&self,\\s*turn:\\s*\\&Turn\\)\\s*\\->\\s*Result<\\(\\)>\\s*\\{.*?state\\.reservations\\.book\\.require_current\\(state\\.meta\\.head\\(\\)\\.basis\\.database_id\\(\\),\\s*ticket\\)",
+        "a home that takes over installs the base register's restore fence (SHARD-v2 R60 §3)": "let\\s*mut\\s*reservations\\s*=\\s*Self\\s*\\{\\s*book:\\s*register\\.reservation_book\\(issued_floor\\),\\s*\\.\\.Self::default\\(\\)\\s*\\};"
       }
     },
     {
@@ -560,7 +560,7 @@
         "rust/crates/fold-persisted/src/history.rs"
       ],
       "require": {
-        "the base register folds Reservation records and snapshots its own journal (SHARD-v2 R40)": "(?s)sections\\.extend\\(self\\.2\\.snapshot\\(\\)\\?\\);.*?let reservations = ReservationRegister::restore\\(snapshots\\)\\?;.*?Record::Reservation\\(record\\) => next\\.fold_reservation\\(record\\),.*?pub fn fold_reservation\\(&self, record: &ReservationRecord\\) -> Result<Self> \\{\\s*let mut next = self\\.clone\\(\\);\\s*next\\.rest\\.2\\.fold\\(record\\)\\?;\\s*Ok\\(next\\)"
+        "the base register folds Reservation records and snapshots its own journal (SHARD-v2 R40)": "(?s)sections\\.extend\\(self\\.2\\.snapshot\\(\\)\\?\\);.*?let reservations = ReservationRegister::restore\\(snapshots\\)\\?;.*?Record::Reservation\\(record\\) => self\\.fold\\(cut, system_time, witness, entry, inventory\\)\\?\\.fold_reservation\\(record\\),.*?pub fn fold_reservation\\(&self, record: &ReservationRecord\\) -> Result<Self> \\{\\s*let mut next = self\\.clone\\(\\);\\s*next\\.rest\\.2\\.fold\\(record\\)\\?;\\s*Ok\\(next\\)"
       }
     },
     {
@@ -568,7 +568,7 @@
         "rust/crates/fold-persisted/src/history.rs"
       ],
       "require": {
-        "a placed restore passes the durable lease bound to the reservation fence and folds the same marker (SHARD-v2 R60 \u00a73)": "fn\\s*fold_restore_fence\\(\\&mut\\s*self,\\s*marker:\\s*u64,\\s*cap:\\s*u64,\\s*cap_time:\\s*Option<i64>\\)\\s*\\{\\s*if\\s*self\\.rest\\.1\\.is_absent\\(\\)\\s*\\{\\s*return;\\s*\\}\\s*let\\s*issued_floor\\s*=\\s*self\\.rest\\.1\\.lease\\(\\)\\.map_or\\(0,\\s*\\|lease\\|\\s*lease\\.through_reservation\\);\\s*self\\.rest\\.2\\.fence\\(marker,\\s*cap,\\s*cap_time,\\s*issued_floor\\);\\s*self\\.rest\\.1\\.restored_fold\\(marker,\\s*cap\\);\\s*\\}"
+        "a placed restore passes the durable lease bound to the reservation fence and folds the same marker (SHARD-v2 R60 §3)": "fn\\s*fold_restore_fence\\(\\&mut\\s*self,\\s*marker:\\s*u64,\\s*cap:\\s*u64,\\s*cap_time:\\s*Option<i64>\\)\\s*\\{\\s*if\\s*self\\.rest\\.1\\.is_absent\\(\\)\\s*\\{\\s*return;\\s*\\}\\s*let\\s*issued_floor\\s*=\\s*self\\.rest\\.1\\.lease\\(\\)\\.map_or\\(0,\\s*\\|lease\\|\\s*lease\\.through_reservation\\);\\s*self\\.rest\\.2\\.fence\\(marker,\\s*cap,\\s*cap_time,\\s*issued_floor\\);\\s*self\\.rest\\.1\\.restored_fold\\(marker,\\s*cap\\);\\s*\\}"
       }
     },
     {
@@ -576,7 +576,7 @@
         "rust/crates/fold-persisted/src/history/reservation.rs"
       ],
       "require": {
-        "the reservation book resumes above its supplied issued floor and installs the restore fence (SHARD-v2 R40, R60 \u00a73 and V9\u2032)": "pub fn reservation_book\\(&self, issued_floor: u64\\) -> rtdb_typed::reservation::Book \\{\\s*let mut book = rtdb_typed::reservation::Book::default\\(\\);\\s*book\\.resume_above\\(issued_floor\\.max\\(self\\.through_sequence\\)\\);\\s*if let Some\\(fence\\) = self\\.reservation_fence \\{\\s*book\\.fence\\(fence\\);\\s*\\}\\s*book"
+        "the reservation book resumes above its supplied issued floor and installs the restore fence (SHARD-v2 R40, R60 §3 and V9′)": "pub fn reservation_book\\(&self, issued_floor: u64\\) -> rtdb_typed::reservation::Book \\{\\s*let mut book = rtdb_typed::reservation::Book::default\\(\\);\\s*book\\.resume_above\\(issued_floor\\.max\\(self\\.through_sequence\\)\\);\\s*if let Some\\(fence\\) = self\\.reservation_fence \\{\\s*book\\.fence\\(fence\\);\\s*\\}\\s*book"
       }
     },
     {
@@ -597,10 +597,10 @@
     },
     {
       "paths": [
-        "rust/crates/format/src/log_record/wire.rs"
+        "rust/crates/format/src/log_record.rs"
       ],
       "require": {
-        "the old outer Reservation tag 59 refuses before decoding (P11)": "if tag == 59 \\{\\s*return Err\\(invalid\\(\"The log record carries a retired reservation event\"\\)\\);\\s*\\}[\\s\\S]+?super::Record::Reservation\\(_\\) => return Err\\(invalid\\(\"A dedicated turn edit requires its own section\"\\)\\),"
+        "the old outer Reservation tag 59 refuses before decoding (P11)": "fn extension_tag\\(bytes: &\\[u8\\]\\)[\\s\\S]*?if tag == 59 \\{\\s*return Err\\(invalid\\(\"The log record carries a retired reservation event\"\\)\\);\\s*\\}[\\s\\S]*?if !PLACED_TAGS\\.contains\\(&tag\\)"
       }
     },
     {
@@ -616,7 +616,7 @@
         "rust/crates/tx/src/log_entry.rs"
       ],
       "require": {
-        "dedicated turn edits have their own continuing section and retain transaction co-ordering (P11)": "Record::Reservation\\(edit\\) if sections\\.section\\(Record::NAME\\)\\.is_none\\(\\) => \\{\\s*require_reservation_sections\\(edit, sections\\)\\?;\\s*let edit = rtdb_value::schema::Framed::encode\\(edit\\)\\?\\.into_untyped\\(\\);\\s*HistoryEntry::new\\(sections\\.sections\\(\\)\\.iter\\(\\)\\.cloned\\(\\)\\.chain\\(\\[edit\\]\\)\\.collect\\(\\)\\)\\?\\.encode\\(\\)[\\s\\S]+?entry\\.decode_section::<ReservationRecord>\\(\\)\\? \\{[\\s\\S]+?require_reservation_sections\\(&edit, &sections\\)\\?;\\s*return Ok\\(\\(Record::Reservation\\(edit\\), sections\\)\\);[\\s\\S]+?if matches!\\(edit\\.event, ReservationEvent::Ended\\)\\s*&& sections\\.section\\(TxBatch::NAME\\)\\.is_some\\(\\)\\s*&& sections\\.section\\(rtdb_history::lineage::Restored::NAME\\)\\.is_none\\(\\)"
+        "dedicated turn edits have their own continuing section and retain transaction co-ordering (P11)": "Record::Reservation\\(edit\\) if sections\\.section\\(Operation::NAME\\)\\.is_none\\(\\) => \\{\\s*require_reservation_sections\\(edit, sections\\)\\?;\\s*let edit = rtdb_value::schema::Framed::encode\\(edit\\)\\?\\.into_untyped\\(\\);\\s*HistoryEntry::new\\(sections\\.sections\\(\\)\\.iter\\(\\)\\.cloned\\(\\)\\.chain\\(\\[edit\\]\\)\\.collect\\(\\)\\)\\?\\.encode\\(\\)[\\s\\S]+?entry\\.decode_section::<ReservationRecord>\\(\\)\\? \\{[\\s\\S]+?require_reservation_sections\\(&edit, &sections\\)\\?;\\s*return Ok\\(ContinuingBody::Reservation\\(edit, sections\\)\\);[\\s\\S]+?if matches!\\(edit\\.event, ReservationEvent::Ended\\)\\s*&& sections\\.section\\(TxBatch::NAME\\)\\.is_some\\(\\)\\s*&& sections\\.section\\(rtdb_history::lineage::Restored::NAME\\)\\.is_none\\(\\)"
       }
     },
     {

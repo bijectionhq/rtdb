@@ -2,30 +2,76 @@
 
 mod wire;
 
-use prost::Message;
 use reservation::ReservationRecord;
 use crate::log_record::shard::{RecordScope, ShardRecord};
-use rtdb_value::{error::{Anomaly, Result}, schema::{Framed, Schema, SchemaId, behind_schema}};
+use rtdb_value::{error::{Anomaly, Result}, schema::{Schema, SchemaId}};
 
-const RECORD_HEADER: &[u8] = b"RTDBS\x01";
-
-/// All fields measured in log positions are unsigned LSN values.
-/// All wall-clock fields are UTC microseconds.
+/// The base view of a continuing operation.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Record {
-    /// Carries nothing of its own. A writer appends it when no other append follows its newest within β, so that
-    /// append's keeper-witnessed interval folds into a signed entry's header.
+    /// An entry with no operation section.
     Beacon,
-    /// A durable event of the base reservation book.
+    /// A critical operation. The bytes are the complete, canonical outer section payload.
+    Extension { tag: u32, bytes: Vec<u8> },
+}
+
+impl Schema for Record {
+    const NAME: &'static str = "rtdb.format.ShardOperation";
+    const ID: SchemaId = SchemaId(*b"RTDB shard operation section v1\0");
+
+    fn encode(&self) -> Result<Vec<u8>> {
+        match self {
+            Self::Beacon => Err(invalid("A Beacon carries no operation section")),
+            Self::Extension { tag, bytes } if extension_tag(bytes)? == *tag => Ok(bytes.clone()),
+            Self::Extension { .. } => Err(invalid("The operation tag disagrees with its payload")),
+        }
+    }
+
+    fn try_decode(bytes: &[u8]) -> Result<Self> {
+        Ok(Self::Extension { tag: extension_tag(bytes)?, bytes: bytes.to_vec() })
+    }
+}
+
+/// The assigned tags of the durable operation family.
+const PLACED_TAGS: &[u32] = &[47, 48, 49, 50, 52, 56, 57, 58, 60, 62, 63, 64, 65, 66, 67, 68, 71, 72, 73];
+
+fn extension_tag(bytes: &[u8]) -> Result<u32> {
+    use prost::encoding::{WireType, decode_key, decode_varint, encode_key, encode_varint};
+
+    let mut payload = bytes;
+    let (tag, wire) = decode_key(&mut payload).map_err(|error| invalid(error.to_string()))?;
+    if tag == 59 {
+        return Err(invalid("The log record carries a retired reservation event"));
+    }
+    if matches!(tag, 69 | 70) {
+        return Err(invalid("The log record carries a retired C9 field"));
+    }
+    if !PLACED_TAGS.contains(&tag) || wire != WireType::LengthDelimited {
+        return Err(invalid("The log record carries an unknown or invalid operation"));
+    }
+    let length = decode_varint(&mut payload).map_err(|error| invalid(error.to_string()))?;
+    if usize::try_from(length).ok() != Some(payload.len()) {
+        return Err(invalid("The log record must contain exactly one complete operation field"));
+    }
+    let mut prefix = Vec::new();
+    encode_key(tag, wire, &mut prefix);
+    encode_varint(length, &mut prefix);
+    if !bytes.starts_with(&prefix) {
+        return Err(invalid("Noncanonical operation field framing"));
+    }
+    Ok(tag)
+}
+
+/// The interpreted records of a continuing log entry.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum ContinuingRecord {
+    Beacon,
+    /// A durable event carried only in the dedicated turn edit section.
     Reservation(ReservationRecord),
-    /// A record kind reserved for a database of more than one stream, which a database of one stream never writes and
-    /// refuses to replay.
     Shard(ShardRecord),
 }
 
-impl Record {
-    /// Where the record's state lives once a database has more than one stream, derived from its kind alone: a
-    /// keyed row or a definition every shard reads is global, and everything else belongs to its stream (SHARD-v1 §7).
+impl ContinuingRecord {
     pub fn scope(&self) -> RecordScope {
         match self {
             Self::Beacon => RecordScope::Stream,
@@ -35,73 +81,26 @@ impl Record {
     }
 }
 
-impl Record {
-    pub fn encode(&self) -> Result<Vec<u8>> {
-        Ok(wire::Record::from_log(self)?.map_or_else(Vec::new, |wire| encode(RECORD_HEADER, wire)))
+/// Interpretation of one opaque operation, installed by the stream's runtime.
+pub trait RecordCodec: Send + Sync {
+    fn encode(&self, record: &ShardRecord) -> Result<Record>;
+    fn open(&self, record: &Record) -> Result<ShardRecord>;
+}
+
+pub struct AlignedRecordCodec;
+
+impl RecordCodec for AlignedRecordCodec {
+    fn encode(&self, _: &ShardRecord) -> Result<Record> {
+        Err(extension_unsupported())
     }
 
-    pub fn decode(bytes: &[u8]) -> Result<Self> {
-        // The empty entry advances only the recorded version and the witnessed bounds.
-        if bytes.is_empty() {
-            return Ok(Self::Beacon);
-        }
-        let payload = bytes.strip_prefix(RECORD_HEADER).ok_or_else(|| invalid("Unknown log format or version"))?;
-        wire::Record::decode_live(payload)?.try_into()
+    fn open(&self, _: &Record) -> Result<ShardRecord> {
+        Err(extension_unsupported())
     }
 }
 
-impl Schema for Record {
-    const NAME: &'static str = "rtdb.format.ShardOperation";
-    const ID: SchemaId = SchemaId(*b"RTDB shard operation section v1\0");
-
-    fn encode(&self) -> Result<Vec<u8>> {
-        wire::Record::from_log(self)?.map(|wire| wire.encode_to_vec())
-            .ok_or_else(|| invalid("A Beacon carries no operation section"))
-    }
-
-    fn try_decode(bytes: &[u8]) -> Result<Self> {
-        let wire = wire::Record::decode_live(bytes)?;
-        let record = Self::try_from(wire)?;
-        if Schema::encode(&record)? != bytes { return Err(invalid("Noncanonical shard operation")); }
-        Ok(record)
-    }
-}
-
-/// Classification used only by the placed Xact cutover scan.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub enum XactCutoverScan {
-    Ready,
-    Decision { coordinator: shard::ShardId, v: u64 },
-    KindAbsent { coordinator: shard::ShardId, v: u64 },
-    Mark { through: u64, last_grant: shard::LastGrant },
-    ScopedGrant { coordinator: shard::ShardId, v: u64, marked: u64 },
-    Adopted { from: shard::ShardId, copied: Vec<Vec<u8>> },
-    Placement(Box<ShardRecord>),
-}
-
-impl ShardRecord {
-    /// Classify one operation section without returning a legacy Xact to a replay reader.
-    pub fn scan_xact_cutover(section: &Framed) -> Result<XactCutoverScan> {
-        if section.family() != Record::NAME {
-            return Err(Anomaly::from_code(rtdb_value::errors::WRONG_FAMILY, "The Xact cutover scan expects a shard operation"));
-        }
-        if !Record::reads(section.schema()) {
-            return Err(behind_schema(section.family(), section.schema()));
-        }
-        let bytes = section.bytes();
-        let wire = wire::Record::decode_live(bytes)?;
-        if wire.encode_to_vec() != bytes {
-            return Err(invalid("Noncanonical shard operation at the Xact cutover"));
-        }
-        wire.scan_xact_cutover()
-    }
-}
-
-fn encode(header: &[u8], wire: impl Message) -> Vec<u8> {
-    let mut bytes = Vec::with_capacity(header.len() + wire.encoded_len());
-    bytes.extend_from_slice(header);
-    wire.encode_raw(&mut bytes);
-    bytes
+pub fn extension_unsupported() -> Anomaly {
+    Anomaly::from_code(crate::errors::RECORD_EXTENSION_UNSUPPORTED, "The record requires an installed extension")
 }
 
 pub(crate) fn invalid(message: impl Into<String>) -> Anomaly {

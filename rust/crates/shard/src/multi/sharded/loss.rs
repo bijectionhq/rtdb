@@ -907,7 +907,7 @@ mod tenure_fences {
     async fn loss_roster_fenced_read_keeps_a_held_before_a_later_terminal() -> Result<()> {
         use crate::{LoggedFrame, MemoryHomeLog, HomeLog};
         use logkeeper_contract::Lsn;
-        use rtdb_format::log_record::{Record, shard::{CopyKind, ShardRecord}};
+        use rtdb_format::log_record::{ContinuingRecord as Record, shard::{CopyKind, ShardRecord}};
         use rtdb_history::frame_header::{FrameCoordinates, FrameStream};
 
         let holder = ShardId(2);

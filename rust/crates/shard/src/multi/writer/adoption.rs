@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use rtdb_format::log_record::{Record, shard::{AdoptedTail, PlaceRange, ShardId, ShardRecord}};
+use rtdb_format::log_record::{ContinuingRecord as Record, shard::{AdoptedTail, PlaceRange, ShardId, ShardRecord}};
 
 use rtdb_value::schema::{Framed, Schema};
 use rtdb_fold_persisted::{catalog::BoundedCatalog, head::HeadState, history::PlacedRange};
@@ -178,7 +178,7 @@ impl ShardWriter {
                 self.reopen_row_expiry();
                 if let AdoptedTail::Copied(copied) = tail {
                     for bytes in copied {
-                        let (held, record, sections) = rtdb_tx::log_entry::decode_copied(bytes)?;
+                        let (held, record, sections) = rtdb_tx::log_entry::decode_copied(bytes, &rtdb_shard_proof::PlacedRecordCodec)?;
                         if held.0 <= *place {
                             self.fold_copied(held, &record, &sections).await?;
                         }

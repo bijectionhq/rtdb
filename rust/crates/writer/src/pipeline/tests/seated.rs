@@ -476,7 +476,7 @@ async fn park_archives_only_the_tail_of_a_partly_archived_segment() {
 
     let writer_epoch = writer.authority().unwrap();
     for _ in 0..=PACK_RECORDS {
-        writer.writes().append_control(writer_epoch, rtdb_format::log_record::Record::Beacon).await.unwrap();
+        writer.writes().append_control(writer_epoch, rtdb_format::log_record::ContinuingRecord::Beacon).await.unwrap();
     }
     assert!(archive.contains(prefix).await.unwrap());
     assert!(archive.cut(Lsn(last + 1)).await.unwrap().is_none());

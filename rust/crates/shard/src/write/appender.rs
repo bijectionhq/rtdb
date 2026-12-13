@@ -1,7 +1,7 @@
 //! Seals the continuing frames the owner appender orders.
 
 use logkeeper_contract::{Lsn, SegmentId};
-use rtdb_format::log_record::Record;
+use rtdb_format::log_record::ContinuingRecord as Record;
 use rtdb_history::frame_header::{FrameCoordinates, FrameHeader};
 use rtdb_log::segment_log::{Entry, PreparedFrame, SegmentLog, commitment::SealHeader};
 use rtdb_shard_proof::{PlacedCommitment, PlacedFrameHeader, PlacedTime};

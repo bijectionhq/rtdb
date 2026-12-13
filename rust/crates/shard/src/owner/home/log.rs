@@ -12,7 +12,7 @@ use rtdb_fold_persisted::{
 use rtdb_unit_store::crypt::lineage::hold_fence::{GateCheck, HoldGate};
 use rtdb_unit_store::{crypt::lineage, unit_store::UnitStore};
 use rtdb_log::deadline::RowDeadlineHead;
-use rtdb_format::log_record::{Record, shard::{ShardId, ShardRecord}};
+use rtdb_format::log_record::{ContinuingRecord as Record, shard::{ShardId, ShardRecord}};
 use rtdb_history::{frame_header::{FrameCoordinates, FrameStream}, mark_fold::SegmentEntry};
 use rtdb_log::seat::{SegmentOpening, SegmentRegistrar};
 use {rtdb_value::coord::WriterEpoch, rtdb_log::segment_log::{AppendFailure, Claim, Entry, Retained, SegmentLog, log_error, next, segment_log_error}};

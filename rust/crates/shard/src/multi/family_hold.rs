@@ -8,7 +8,7 @@ use tokio::time::Instant;
 
 use logkeeper_contract::Lsn;
 use rtdb_fold_persisted::{head::HeadState, history::{ShardPlacement, Tenure}};
-use rtdb_format::log_record::{Record, shard::{SLOT_WINDOW_MAX, ShardId, ShardRecord}};
+use rtdb_format::log_record::{ContinuingRecord as Record, shard::{SLOT_WINDOW_MAX, ShardId, ShardRecord}};
 use rtdb_log::{DatabaseLog, segment_log::SegmentLog};
 use rtdb_tx::{log_entry::RecordLog, transact::TransactState};
 use rtdb_unit_store::crypt::lineage::hold_fence::{FenceInstance, fenced};

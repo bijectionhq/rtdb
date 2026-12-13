@@ -146,7 +146,7 @@ pub trait ContinuingAppender: Send + Sync {
     async fn append(
         &self, log: &rtdb_log::segment_log::SegmentLog, segment: logkeeper_contract::SegmentId, at: logkeeper_contract::Lsn,
         stream: rtdb_history::frame_header::FrameCoordinates,
-        entry: &mut rtdb_log::segment_log::Entry<rtdb_format::log_record::Record>,
+        entry: &mut rtdb_log::segment_log::Entry<rtdb_format::log_record::ContinuingRecord>,
     ) -> Result<rtdb_log::segment_log::PreparedFrame>;
 }
 
@@ -167,11 +167,13 @@ pub trait Plane: Send + Sync + 'static {
         None
     }
 
+    fn placed_replay(&self) -> Option<&'static dyn rtdb_tx::replay::PlacedReplay> { None }
+
     async fn continue_replay(
         &self, _: &rtdb_log::segment_log::SegmentLog, _: &rtdb_fold_persisted::catalog::roots::Catalogs, _: std::time::Duration,
-        at: logkeeper_contract::Lsn, through: logkeeper_contract::Lsn, resume: rtdb_tx::replay::Committed,
+        at: logkeeper_contract::Lsn, through: logkeeper_contract::Lsn, kind: rtdb_log::segment_log::ExtensionKind, resume: rtdb_tx::replay::Committed,
     ) -> std::result::Result<rtdb_tx::replay::Committed, rtdb_tx::replay::ReplayError> {
-        Err(rtdb_tx::replay::ReplayError::Extension { at, through, resume: Box::new(resume) })
+        Err(rtdb_tx::replay::ReplayError::Extension { at, through, kind, resume: Box::new(resume) })
     }
 
     /// Checks the selected authenticated prefix before first-open replay decodes its contents.

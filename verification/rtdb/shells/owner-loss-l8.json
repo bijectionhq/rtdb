@@ -21,7 +21,7 @@
     },
     {
       "paths": [
-        "rust/crates/format/src/log_record/wire/shard.rs"
+        "rust/crates/shard-proof/src/record/wire/shard.rs"
       ],
       "require": {
         "the Lost tail is additive, at its own oneof tag, and encodes apart from an empty copied tail (SHARD-v2 R60 L8)": "#\\[prost\\(oneof\\s*=\\s*\"WireAdoptedTail\",\\s*tags\\s*=\\s*\"4,\\s*5,\\s*6\"\\)\\][\\s\\S]*?#\\[prost\\(message,\\s*tag\\s*=\\s*\"6\"\\)\\]\\s*Lost\\(Empty\\),[\\s\\S]*?AdoptedTail::Lost\\s*=>\\s*WireAdoptedTail::Lost\\(Empty\\s*\\{\\}\\),[\\s\\S]*?WireAdoptedTail::Lost\\(_\\)\\s*=>\\s*AdoptedTail::Lost,"
@@ -29,7 +29,7 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/replay.rs"
+        "rust/crates/shard/src/multi/replay.rs"
       ],
       "require": {
         "home never adopts a lost tail: a lost giver's merge completes through its successor (SHARD-v2 R60 L8, P1 §3 L-a)": "AdoptedTail::Lost\\s*=>\\s*\\{\\s*return\\s+Err\\(invalid\\(\"Home adopts no lost tail"

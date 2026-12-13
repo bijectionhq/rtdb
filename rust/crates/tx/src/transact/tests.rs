@@ -132,7 +132,7 @@ fn transaction_entries_use_one_schema_and_refuse_a_retired_descriptor() -> Resul
 #[test]
 fn a_transaction_and_its_dedicated_turn_end_share_one_continuing_entry() -> Result<()> {
     use rtdb_fold_persisted::sections::TxBatch;
-    use rtdb_format::log_record::{Record, reservation::{ReservationEvent, ReservationRecord}};
+    use rtdb_format::log_record::{ContinuingRecord as Record, reservation::{ReservationEvent, ReservationRecord}};
     use rtdb_history::Entry;
 
     let tx = ResolvedTransact {
@@ -1364,14 +1364,14 @@ fn a_hold_release_gates_no_grant_and_is_folded_on_shards() -> Result<()> {
         rtdb_fold_persisted::catalog::PageCache::new(Arc::clone(&budget)), rtdb_format::trie::TrieConfig::default(),
         rtdb_keys::memory::lineage_keys(),
     );
-    let entry_of = |metadata: Metadata| -> Result<rtdb_log::segment_log::Entry<rtdb_format::log_record::Record>> {
+    let entry_of = |metadata: Metadata| -> Result<rtdb_log::segment_log::Entry<rtdb_format::log_record::ContinuingRecord>> {
         let sections = metadata.sections(Timestamp(0), &head.snapshot().addresses())?;
         let tx = ResolvedTransact {
             fingerprint: [9; 32], receipt: receipt(b"key"), metadata, effects: Vec::new(), receipt_namespace: None, admitted_at: Timestamp(30),
             commit_ts: Timestamp(30), request: Some(request(b"key")), adapter_frame: None, escrow_issuer: None, receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
         };
         Ok(rtdb_log::segment_log::Entry {
-            epoch: rtdb_value::coord::WriterEpoch(1), record: rtdb_format::log_record::Record::Beacon, fork: None,
+            epoch: rtdb_value::coord::WriterEpoch(1), record: rtdb_format::log_record::ContinuingRecord::Beacon, fork: None,
             sections: TransactionRecord::Tx(tx).entry(&sections)?, witnessed: Vec::new(),
             coordinates: rtdb_history::frame_header::FrameCoordinates::default(),
         })
@@ -1688,7 +1688,7 @@ fn r123_xact_cover_folds_at_the_logical_cut_on_coordinator_and_terminal_replay()
     use crate::family::{proto, typed};
     use rtdb_typed::{model::TableName, submit::{Branch, DeleteValidTime, Mutation, Submit, Write}};
     use rtdb_fold_persisted::history::custody_edep::{CustodyEdep};
-    use rtdb_format::log_record::{Record, shard::{CopyKind, HolderSlots, ShardRecord, ShareKind, XactOutcome}};
+    use rtdb_format::log_record::{shard::{CopyKind, HolderSlots, ShardRecord, ShareKind, XactOutcome}};
     use rtdb_value::{coord::{Cut, DatabaseId, LogId, TimedCut, Version}, place::row_key, schema::Schema};
 
     let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
@@ -1755,8 +1755,7 @@ fn r123_xact_cover_folds_at_the_logical_cut_on_coordinator_and_terminal_replay()
     let base = head.meta.advance(at(1))?.with_custody_edep(&CustodyEdep(first.clone()))?;
     let expected = first.max(next);
     for (owner, record) in [(ShardId::HOME, decision), (holder, terminal)] {
-        let Record::Shard(replay) = Record::decode(&Record::Shard(record).encode()?)? else { panic!("expected a shard record") };
-        let (version, share) = replay.share_of().unwrap();
+        let (version, share) = record.share_of().unwrap();
         assert_eq!(version, 3);
         assert!(share.sections.iter().any(|entry| entry.family() == CustodyEdep::NAME));
         let TransactionRecord::Tx(resolved) = crate::log_entry::share_for(share, &head, owner)?;

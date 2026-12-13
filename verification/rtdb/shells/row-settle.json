@@ -5,7 +5,7 @@
         "rust/crates/tx/src/log_entry.rs"
       ],
       "require": {
-        "a participant's copy and a coordinator's Xact settle the share they carry, which holds the rows their shard owns alone (SHARD-v2 R12)": "pub fn frame_transaction\\([\\s\\S]*?Ok\\(match TransactionRecord::from_entry\\(sections\\)\\? \\{\\s*Some\\(TransactionRecord::Tx\\(tx\\)\\) => Some\\(tx\\),\\s*None => match record \\{\\s*rtdb_format::log_record::Record::Shard\\(record\\) => match record\\.share_of\\(\\) \\{\\s*Some\\(\\(_, share\\)\\) => \\{\\s*let TransactionRecord::Tx\\(tx\\) = share_transaction\\(share\\)\\?;\\s*Some\\(tx\\)\\s*\\}"
+        "a participant's copy and a coordinator's Xact settle the share they carry, which holds the rows their shard owns alone (SHARD-v2 R12)": "pub fn frame_transaction\\([\\s\\S]*?Ok\\(match TransactionRecord::from_entry\\(sections\\)\\? \\{\\s*Some\\(TransactionRecord::Tx\\(tx\\)\\) => Some\\(tx\\),\\s*None => match record \\{\\s*rtdb_format::log_record::ContinuingRecord::Shard\\(record\\) => match record\\.share_of\\(\\) \\{\\s*Some\\(\\(_, share\\)\\) => \\{\\s*let TransactionRecord::Tx\\(tx\\) = share_transaction\\(share\\)\\?;\\s*Some\\(tx\\)\\s*\\}"
       }
     },
     {

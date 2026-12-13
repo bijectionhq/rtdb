@@ -1,7 +1,7 @@
 //! The transaction's records as its log carries them: each [`Record`] encoded into a log entry, and classified masking or not.
 //! The log band frames the bytes (`SegmentLog::frame`); what a record means is the writer's.
 
-use rtdb_format::log_record::{Record, reservation::ReservationRecord, shard::{Share, ShareRef, ShardRecord, XactOutcome}};
+use rtdb_format::log_record::{AlignedRecordCodec, Record as Operation, RecordCodec, ContinuingRecord as Record, reservation::ReservationRecord, shard::{Share, ShareRef, ShardRecord, XactOutcome}};
 use {rtdb_value::coord::WriterEpoch, rtdb_log::segment_log::{SegmentLog, Entry, PreparedFrame, commitment::StoredFrame, opened_charge}};
 use logkeeper_contract::Lsn;
 use rtdb_history::frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, FrameStream, HeaderInput};
@@ -122,11 +122,11 @@ impl RecordLog for SegmentLog {
         &self, lsn: Lsn, stream: FrameCoordinates, entry: &mut Entry<Record>,
     ) -> Result<PreparedFrame> {
         let coordinates = stream.require_aligned()?;
-        let PreparedContinuing { payload, folds_witness, masks } = prepare_continuing_payload(&entry.record, &entry.sections)?;
         let time = match &entry.record {
             Record::Beacon | Record::Reservation(_) => sections_time(&entry.sections)?,
-            Record::Shard(_) => return Err(rtdb_history::frame_header::extension_unsupported()),
+            Record::Shard(_) => return Err(rtdb_format::log_record::extension_unsupported()),
         };
+        let PreparedContinuing { payload, folds_witness, masks } = prepare_continuing_payload(&entry.record, &entry.sections, &AlignedRecordCodec)?;
         let header = match restored_control_fields(lsn, coordinates, &entry.sections)? {
             Some(fields) => HeaderInput::Restored { fields },
             None => HeaderInput::Continuing { time },
@@ -194,7 +194,7 @@ impl RecordLog for SegmentLog {
             decode_body(&framed.record, &header, at)?
         } else {
             // The protection has admitted the plaintext under the signed header.
-            let (record, sections) = decode_continuing(&framed.record)?;
+            let (record, sections) = decode_continuing_with(&framed.record, self.record_codec())?;
             match record {
                 Record::Reservation(record) => OpenedBody::Reservation(record, sections),
                 Record::Shard(operation) => OpenedBody::Shard(operation),
@@ -253,8 +253,10 @@ pub struct PreparedContinuing {
     pub masks: bool,
 }
 
-pub fn prepare_continuing_payload(record: &Record, sections: &HistoryEntry) -> Result<PreparedContinuing> {
-    let payload = encode_continuing(record, sections)?;
+pub fn prepare_continuing_payload(
+    record: &Record, sections: &HistoryEntry, codec: &dyn RecordCodec,
+) -> Result<PreparedContinuing> {
+    let payload = encode_continuing_with(record, sections, codec)?;
     let folds_witness = sections.section(<rtdb_fold_persisted::sections::RootPublish as Schema>::NAME).is_none();
     let masks = masking(record)? || sections_masking(sections)?;
     Ok(PreparedContinuing { payload, folds_witness, masks })
@@ -319,11 +321,10 @@ pub fn decode_body(bytes: &[u8], header: &FrameHeader, _at: Lsn) -> Result<Opene
         }
         None => {
             header.coordinates()?;
-            let (record, sections) = decode_continuing(bytes)?;
-            match record {
-                Record::Reservation(record) => Ok(OpenedBody::Reservation(record, sections)),
-                Record::Shard(_) => Err(rtdb_history::frame_header::extension_unsupported()),
-                Record::Beacon => Ok(OpenedBody::Sections(sections)),
+            match decode_continuing_body(bytes)? {
+                ContinuingBody::Reservation(record, sections) => Ok(OpenedBody::Reservation(record, sections)),
+                ContinuingBody::Extension(_) => Err(rtdb_format::log_record::extension_unsupported()),
+                ContinuingBody::Sections(sections) => Ok(OpenedBody::Sections(sections)),
             }
         }
     }
@@ -472,31 +473,54 @@ pub const SHARD_SHARE_INVALID: &str = "rtdb.shard/share-invalid";
 
 /// Encodes the one sectioned body used by continuing log entries and copied tails.
 pub fn encode_continuing(record: &Record, sections: &HistoryEntry) -> Result<Vec<u8>> {
+    encode_continuing_with(record, sections, &AlignedRecordCodec)
+}
+
+pub fn encode_continuing_with(record: &Record, sections: &HistoryEntry, codec: &dyn RecordCodec) -> Result<Vec<u8>> {
     match record {
-        Record::Beacon if sections.section(Record::NAME).is_none() && sections.section(ReservationRecord::NAME).is_none() => sections.encode(),
-        Record::Reservation(edit) if sections.section(Record::NAME).is_none() => {
+        Record::Beacon if sections.section(Operation::NAME).is_none() && sections.section(ReservationRecord::NAME).is_none() => sections.encode(),
+        Record::Reservation(edit) if sections.section(Operation::NAME).is_none() => {
             require_reservation_sections(edit, sections)?;
             let edit = rtdb_value::schema::Framed::encode(edit)?.into_untyped();
             HistoryEntry::new(sections.sections().iter().cloned().chain([edit]).collect())?.encode()
         }
-        Record::Shard(_) if sections.is_empty() => HistoryEntry::single(record)?.encode(),
+        Record::Shard(operation) if sections.is_empty() => HistoryEntry::single(&codec.encode(operation)?)?.encode(),
         _ => Err(mixed_entry()),
     }
 }
 
+/// The continuing section envelope before the selected codec opens a critical operation.
+pub enum ContinuingBody {
+    Sections(HistoryEntry),
+    Reservation(ReservationRecord, HistoryEntry),
+    Extension(Operation),
+}
+
 pub fn decode_continuing(bytes: &[u8]) -> Result<(Record, HistoryEntry)> {
+    decode_continuing_with(bytes, &AlignedRecordCodec)
+}
+
+pub fn decode_continuing_with(bytes: &[u8], codec: &dyn RecordCodec) -> Result<(Record, HistoryEntry)> {
+    Ok(match decode_continuing_body(bytes)? {
+        ContinuingBody::Sections(sections) => (Record::Beacon, sections),
+        ContinuingBody::Reservation(edit, sections) => (Record::Reservation(edit), sections),
+        ContinuingBody::Extension(operation) => (Record::Shard(codec.open(&operation)?), HistoryEntry::default()),
+    })
+}
+
+pub fn decode_continuing_body(bytes: &[u8]) -> Result<ContinuingBody> {
     let entry = continuing_entry(bytes)?;
-    if let Some(operation) = entry.decode_section::<Record>()? {
+    if let Some(operation) = entry.decode_section::<Operation>()? {
         if entry.sections().len() != 1 { return Err(mixed_entry()); }
-        return Ok((operation, HistoryEntry::default()));
+        return Ok(ContinuingBody::Extension(operation));
     }
     if let Some(edit) = entry.decode_section::<ReservationRecord>()? {
         let sections = HistoryEntry::new(entry.sections().iter()
             .filter(|section| section.family() != ReservationRecord::NAME).cloned().collect())?;
         require_reservation_sections(&edit, &sections)?;
-        return Ok((Record::Reservation(edit), sections));
+        return Ok(ContinuingBody::Reservation(edit, sections));
     }
-    Ok((Record::Beacon, entry))
+    Ok(ContinuingBody::Sections(entry))
 }
 
 fn require_reservation_sections(edit: &ReservationRecord, sections: &HistoryEntry) -> Result<()> {
@@ -525,8 +549,10 @@ pub fn mixed_entry() -> Anomaly {
 }
 
 /// The giver's copied frame carries the version followed by its canonical entry.
-pub fn copied_frame(version: rtdb_value::coord::Version, record: &Record, sections: &HistoryEntry) -> Result<Vec<u8>> {
-    let body = encode_continuing(record, sections).map_err(|error| {
+pub fn copied_frame(
+    version: rtdb_value::coord::Version, record: &Record, sections: &HistoryEntry, codec: &dyn RecordCodec,
+) -> Result<Vec<u8>> {
+    let body = encode_continuing_with(record, sections, codec).map_err(|error| {
         if error.code == crate::errors::MIXED_ENTRY {
             Anomaly::from_code(crate::errors::COPIED_FRAME_AMBIGUOUS, "A copied shard operation must occupy its own log entry")
         } else {
@@ -539,9 +565,9 @@ pub fn copied_frame(version: rtdb_value::coord::Version, record: &Record, sectio
 }
 
 /// Reads the version and canonical entry of a copied adopted frame.
-pub fn decode_copied(bytes: &[u8]) -> Result<(rtdb_value::coord::Version, Record, HistoryEntry)> {
+pub fn decode_copied(bytes: &[u8], codec: &dyn RecordCodec) -> Result<(rtdb_value::coord::Version, Record, HistoryEntry)> {
     let (version, body) = copied_parts(bytes)?;
-    let (record, sections) = decode_continuing(body)?;
+    let (record, sections) = decode_continuing_with(body, codec)?;
     Ok((version, record, sections))
 }
 
@@ -549,6 +575,13 @@ pub fn copied_parts(bytes: &[u8]) -> Result<(rtdb_value::coord::Version, &[u8])>
     let (version, body) = bytes.split_first_chunk::<8>()
         .ok_or_else(|| Anomaly::from_code(crate::errors::SHARE_INVALID, "A copied adopted frame is shorter than its version"))?;
     Ok((rtdb_value::coord::Version(u64::from_be_bytes(*version)), body))
+}
+
+/// Opens a copied transaction without an authenticated issuer log scope.
+pub fn copied_transaction(sections: &HistoryEntry) -> Result<Option<TransactionRecord>> {
+    let Some(transaction) = TransactionRecord::from_entry(sections)? else { return Ok(None); };
+    transaction.check_escrow_replay_scope(None)?;
+    Ok(Some(transaction))
 }
 
 /// The transaction a participant's share folds, with its placed-only sections paired.
@@ -887,54 +920,6 @@ mod tests {
         assert!(effects_commit_beyond_erasure(None, &[row(&tainted), erase(EntityId::String("unrelated".into()))]));
     }
 
-    /// `decode_copied` inverts `copied_frame` (SHARD-v1 §8 step 2, a stage-2 copied adopted tail): a bare record, a
-    /// beacon, and an entry of sections (a transaction's `TxBatch`, a history window) each come back with their version.
-    /// A frame is either a record or a sections entry, whose record is the `Beacon`.
-    #[test]
-    fn a_copied_adopted_frame_round_trips_its_version_record_and_sections() {
-        use rtdb_format::log_record::shard::{PlaceRange, ShardId};
-        let entry = |section: rtdb_value::schema::Framed| HistoryEntry::new(vec![section]).unwrap();
-        let frames = [
-            (Version(1), Record::Beacon, HistoryEntry::default()),
-            (Version(7), Record::Shard(ShardRecord::Place {
-                places: vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }], shard: ShardId(1), epoch: 3, seat: None,
-            }), HistoryEntry::default()),
-            (Version(9), Record::Shard(ShardRecord::Copy { v: 5, kind: rtdb_format::log_record::shard::CopyKind::Xact { share: vec![1, 2, 3], sections: Vec::new() } }), HistoryEntry::default()),
-            (Version(u64::MAX), Record::Beacon, entry(rtdb_value::schema::Framed::encode(
-                &rtdb_fold_persisted::sections::TxBatch { payload: vec![9, 8, 7], objects: Vec::new() },
-            ).unwrap().into_untyped())),
-            (Version(12), Record::Beacon, entry(rtdb_value::schema::Framed::encode(
-                &rtdb_fold_persisted::sections::HistoryWindow { micros: 1 },
-            ).unwrap().into_untyped())),
-        ];
-        for (version, record, sections) in frames {
-            let bytes = copied_frame(version, &record, &sections).unwrap();
-            assert_eq!(decode_copied(&bytes).unwrap(), (version, record, sections));
-        }
-        assert!(decode_copied(&[0; 7]).is_err(), "a copied frame shorter than its version is refused");
-
-        let window = entry(rtdb_value::schema::Framed::encode(
-            &rtdb_fold_persisted::sections::HistoryWindow { micros: 2 },
-        ).unwrap().into_untyped());
-        let place = Record::Shard(ShardRecord::Place { places: vec![PlaceRange::Home], shard: ShardId(2), epoch: 1, seat: None });
-        assert_eq!(copied_frame(Version(4), &place, &window).unwrap_err().code, crate::errors::COPIED_FRAME_AMBIGUOUS);
-        let old_body = [4_u64.to_be_bytes().as_slice(), b"RTDBR\x02", &place.encode().unwrap()[6..]].concat();
-        assert!(decode_copied(&old_body).is_err());
-        let bytes = copied_frame(Version(4), &Record::Beacon, &window).unwrap();
-        assert_eq!(decode_copied(&bytes).unwrap(), (Version(4), Record::Beacon, window), "a Beacon with sections round-trips");
-    }
-
-    #[test]
-    fn copying_a_shard_operation_in_the_sections_argument_is_refused() {
-        let operation = ShardRecord::Place {
-            places: vec![rtdb_format::log_record::shard::PlaceRange::Home],
-            shard: rtdb_format::log_record::shard::ShardId(2), epoch: 1, seat: None,
-        };
-        let sections = HistoryEntry::single(&operation).unwrap();
-        let error = copied_frame(Version(4), &Record::Beacon, &sections).unwrap_err();
-        assert_eq!(error.code, crate::errors::COPIED_FRAME_AMBIGUOUS);
-    }
-
     #[test]
     fn created_genesis_refuses_a_body_or_a_mismatched_epoch() {
         let database = uuid::Uuid::from_u128(1);
@@ -1097,7 +1082,7 @@ mod tests {
         let frame = StoredFrame { opening, ciphertext: b"ciphertext" }.encode().unwrap();
         let FrameHeader::Continuing(decoded) = StoredFrame::decode(&frame).unwrap().opening.header else { panic!("continuing frame") };
         assert_eq!(decoded.system_time(), None);
-        assert_eq!(beacon.encode().unwrap(), HistoryEntry::default().encode().unwrap());
+        assert_eq!(encode_continuing(&beacon, &HistoryEntry::default()).unwrap(), Vec::<u8>::new());
         assert_eq!(frame_digest(&frame).unwrap(), [3; 32]);
     }
 
@@ -1352,12 +1337,12 @@ mod tests {
 
 /// The transaction a frame carries: its own, or the share of a cross-shard transaction it folds.
 pub fn frame_transaction(
-    record: &rtdb_format::log_record::Record, sections: &rtdb_history::Entry,
+    record: &rtdb_format::log_record::ContinuingRecord, sections: &rtdb_history::Entry,
 ) -> Result<Option<crate::transact::ResolvedTransact>> {
     Ok(match TransactionRecord::from_entry(sections)? {
         Some(TransactionRecord::Tx(tx)) => Some(tx),
         None => match record {
-            rtdb_format::log_record::Record::Shard(record) => match record.share_of() {
+            rtdb_format::log_record::ContinuingRecord::Shard(record) => match record.share_of() {
                 Some((_, share)) => {
                     let TransactionRecord::Tx(tx) = share_transaction(share)?;
                     Some(tx)

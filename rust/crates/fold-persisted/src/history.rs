@@ -103,7 +103,7 @@ use crate::{
         KeyedRowAddress, RootPublish, RowAddresses, SketchesDropped, TxBatch,
     },
 };
-use rtdb_format::log_record::{Record, reservation::ReservationRecord, shard::ShardRecord};
+use rtdb_format::log_record::{ContinuingRecord as Record, reservation::ReservationRecord, shard::ShardRecord};
 use rtdb_value::{
     coord::{Cut, TimedCut, Version},
     error::{Anomaly, Result},
@@ -990,17 +990,15 @@ impl Head<HostRegisters> {
         Ok(self)
     }
 
-    /// Folds one frame at `cut`: its entry as [`Head::fold`] does, then its SHARD-v1 record into the placement map at
-    /// the frame's version. A beacon's record folds nothing. A refusal anywhere leaves this head standing.
+    /// Folds the base parts of one frame at `cut`.
     pub fn fold_frame(
         &self, cut: Cut, system_time: Option<Timestamp>, witness: Option<Timestamp>, entry: &Entry, record: &Record,
         inventory: &SchemaInventory,
     ) -> Result<Self> {
-        let next = self.fold(cut, system_time, witness, entry, inventory)?;
         match record {
-            Record::Beacon => Ok(next),
-            Record::Reservation(record) => next.fold_reservation(record),
-            Record::Shard(record) => next.fold_shard_record(record, cut.version.0),
+            Record::Beacon => self.fold(cut, system_time, witness, entry, inventory),
+            Record::Reservation(record) => self.fold(cut, system_time, witness, entry, inventory)?.fold_reservation(record),
+            Record::Shard(_) => Err(rtdb_format::log_record::extension_unsupported()),
         }
     }
 
@@ -1672,22 +1670,25 @@ mod tests {
     }
 
     #[test]
-    fn a_db_head_folds_a_frame_s_shard_record_into_its_placement_map_and_restores_it() {
+    fn a_db_head_restores_the_installed_placement_and_refuses_it_in_the_base_fold() {
         use rtdb_format::log_record::shard::{PlaceRange, ShardId, ShardRecord};
         let inventory = crate::catalog::roots::host_inventory();
         let head = DbHead::new(TimedCut { basis: Cut::new([1; 16], 0), system_time: Timestamp(10) }, HostRegisters::default()).unwrap();
-        let place = Record::Shard(ShardRecord::Place {
+        let place = ShardRecord::Place {
             places: vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: None }], shard: ShardId(1), epoch: 1, seat: None,
-        });
-        let placed = head.fold_frame(Cut::new([1; 16], 1), None, None, &Entry::default(), &place, &inventory).unwrap();
+        };
+        let refused = head.fold_frame(Cut::new([1; 16], 1), None, None, &Entry::default(), &Record::Shard(place.clone()), &inventory).unwrap_err();
+        assert_eq!(refused.code, rtdb_format::errors::RECORD_EXTENSION_UNSUPPORTED);
+        let placed = head.fold(Cut::new([1; 16], 1), None, None, &Entry::default(), &inventory).unwrap()
+            .fold_shard_record(&place, 1).unwrap();
         assert_eq!(placed.rest().1.version(), 1);
         assert_eq!(placed.rest().1.owner(rtdb_value::cell::Cell::in_place(rtdb_value::id::Place::At([0x50, 0, 0, 0]), 9)).shard, ShardId(1));
         let beacon = placed.fold_frame(Cut::new([1; 16], 2), None, None, &Entry::default(), &Record::Beacon, &inventory).unwrap();
         assert_eq!(beacon.rest().1, placed.rest().1);
         let restored = DbHead::restore(&beacon.snapshots().unwrap(), &inventory).unwrap();
         assert_eq!(restored.rest(), beacon.rest());
-        let stale = Record::Shard(ShardRecord::Place { places: vec![], shard: ShardId(1), epoch: 0, seat: None });
-        assert_eq!(beacon.fold_frame(Cut::new([1; 16], 3), None, None, &Entry::default(), &stale, &inventory).unwrap_err().code.name,
+        let stale = ShardRecord::Place { places: vec![], shard: ShardId(1), epoch: 0, seat: None };
+        assert_eq!(beacon.fold_shard_record(&stale, 3).unwrap_err().code.name,
             PLACEMENT_INVALID);
         assert_eq!(beacon.index().cut().basis, Cut::new([1; 16], 2), "a refused frame leaves the head standing");
     }

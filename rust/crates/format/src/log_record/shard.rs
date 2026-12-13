@@ -1,9 +1,8 @@
 //! The record kinds SHARD-v1 and SHARD-v2 reserve for a database of more than one stream (v1 §2, §8, §9; v2 §4).
-//! A database of one stream writes none of them, and its replay refuses each with [`SHARD_RECORD_UNSUPPORTED`].
 
 use std::time::Duration;
 
-use rtdb_value::{coord::Version, error::Anomaly, timestamp::Timestamp};
+use rtdb_value::{coord::Version, timestamp::Timestamp};
 use uuid::Uuid;
 
 /// X8 bounds a coordinator's wait for participant answers.
@@ -11,9 +10,6 @@ pub const SLOT_WINDOW_MAX: Duration = Duration::from_secs(5);
 
 /// The maximum duration of a scoped erase turn (§2.10-E).
 pub const TURN_CAP: Duration = SLOT_WINDOW_MAX.saturating_mul(2);
-
-/// The code of the refusal a database of one stream gives every [`ShardRecord`].
-pub const SHARD_RECORD_UNSUPPORTED: &str = "rtdb.format/shard-record-unsupported";
 
 /// Where a record's state lives once a database has more than one stream (SHARD-v1 §7).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -458,8 +454,8 @@ impl ShardRecord {
     }
 
     /// The refusal a database of one stream gives this record, wherever it would write, replay or fold it.
-    pub fn unsupported(&self) -> Anomaly {
-        Anomaly::from_code(crate::errors::SHARD_RECORD_UNSUPPORTED, format!("A shard {} record is not supported at N = 1", self.name()))
+    pub fn unsupported(&self) -> rtdb_value::error::Anomaly {
+        super::extension_unsupported()
     }
 }
 

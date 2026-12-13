@@ -51,7 +51,7 @@ async fn fork_frame(log: &DatabaseLog, head: &Head, archive: &Archive<'_>, at: L
 mod tests {
     use super::*;
     use rtdb_fold_persisted::{catalog::roots::host_inventory, head_extension::{BaseHead, HeadExtension}, history::{DbHead, PlacementSnapshot, ReservationSnapshot}};
-    use rtdb_format::log_record::{Record, reservation::{ReservationEvent, ReservationRecord}};
+    use rtdb_format::log_record::{ContinuingRecord as Record, reservation::{ReservationEvent, ReservationRecord}};
     use rtdb_history::{Entry, admission::SchemaAdmitted};
     use rtdb_value::schema::Schema;
     use rtdb_typed::reservation::Footprint;
@@ -82,7 +82,7 @@ mod tests {
         assert!(reopened.shard_placement().is_absent());
         assert!(!reopened.placed());
 
-        for (family, id) in [(ReservationSnapshot::NAME, ReservationSnapshot::ID), (ReservationRecord::NAME, ReservationRecord::ID), (Record::NAME, Record::ID)] {
+        for (family, id) in [(ReservationSnapshot::NAME, ReservationSnapshot::ID), (ReservationRecord::NAME, ReservationRecord::ID), (rtdb_format::log_record::Record::NAME, rtdb_format::log_record::Record::ID)] {
             let admitted = reopened.admit_schemas(SchemaAdmitted::from_single(family, id), &inventory).unwrap();
             assert!(!admitted.placed(), "{family}");
         }

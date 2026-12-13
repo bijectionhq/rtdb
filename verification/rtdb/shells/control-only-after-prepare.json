@@ -2,10 +2,10 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/tx/src/replay.rs"
+        "rust/crates/shard/src/multi/replay.rs"
       ],
       "require": {
-        "replay refuses Control when the predecessor placement fold is absent": "if\\s*control\\s*&&\\s*!self\\.home_prepared\\(\\)\\s*\\{\\s*return\\s*Err\\(Anomaly::from_code\\(rtdb_log::errors::LOG_CORRUPTED,"
+        "replay refuses Control when the predecessor placement fold is absent": "if\\s*control\\s*&&\\s*!prefix\\.home_prepared\\(\\)\\s*\\{\\s*return\\s*Err\\(Anomaly::from_code\\(rtdb_log::errors::LOG_CORRUPTED,"
       }
     },
     {

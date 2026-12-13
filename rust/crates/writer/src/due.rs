@@ -785,7 +785,7 @@ pub trait DueReporter: Send + Sync {
 /// Arms leases before the append carrying them can become durable.
 pub async fn arm_index_stages(
     reporter: &dyn DueReporter, database: Uuid,
-    record: &rtdb_format::log_record::Record, sections: &rtdb_history::Entry,
+    record: &rtdb_format::log_record::ContinuingRecord, sections: &rtdb_history::Entry,
 ) -> Result<()> {
     use rtdb_typed::{judge::BatchOutcome, submit::{Lineage, Write}};
 

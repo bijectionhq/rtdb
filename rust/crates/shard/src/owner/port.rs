@@ -5,7 +5,7 @@
 use std::num::NonZeroU64;
 
 use logkeeper_contract::Lsn;
-use rtdb_format::log_record::{Record, shard::ShardId};
+use rtdb_format::log_record::{ContinuingRecord as Record, shard::ShardId};
 use rtdb_value::coord::WriterEpoch;
 use rtdb_tx::{system_time::TimeReq, time_window::{TimeWindow, WindowFit}, transact::{Frame, GrantedTime}};
 use rtdb_value::{error::{Anomaly, ConflictKind, Kind, NotFoundKind, Result, UnsupportedKind}, coord::Version, timestamp::Timestamp};

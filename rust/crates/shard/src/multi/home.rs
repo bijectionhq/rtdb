@@ -45,7 +45,7 @@ use rtdb_fold_persisted::row_deadlines::HandedReactionLanes;
 use std::{collections::{BTreeMap, BTreeSet, VecDeque}, future::Future, num::NonZeroU32, sync::{Arc, Mutex, Weak, atomic::AtomicU64}};
 
 use logkeeper_contract::Lsn;
-use rtdb_format::log_record::{Record, shard::{AdoptedTail, PlaceRange, ShardId, ShardRecord}};
+use rtdb_format::log_record::{ContinuingRecord as Record, shard::{AdoptedTail, PlaceRange, ShardId, ShardRecord}};
 use rtdb_fold_persisted::history::DbHead;
 use rtdb_fold_persisted::history::{PlaceOwner, PlacedRange, ShardPlacement};
 use rtdb_fold_persisted::sections::HistoryFloorRaised;
@@ -2091,7 +2091,7 @@ impl ShardPort for Home {
 
 #[cfg(test)]
 mod group_tests {
-    use rtdb_format::log_record::{Record, shard::ShardId};
+    use rtdb_format::log_record::{ContinuingRecord as Record, shard::ShardId};
     use rtdb_value::coord::WriterEpoch;
     use rtdb_value::coord::Version;
     use tokio::sync::oneshot;

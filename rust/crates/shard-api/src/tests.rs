@@ -3,7 +3,7 @@
 use std::{io, sync::Arc};
 
 use rtdb_fold_persisted::history::DbHead;
-use rtdb_format::log_record::{Record, shard::ShardId};
+use rtdb_format::log_record::{ContinuingRecord as Record, shard::ShardId};
 use rtdb_tx::{system_time::TimeReq, time_window::{TimeWindow, WindowFit}};
 use rtdb_value::{coord::{Version, WriterEpoch}, timestamp::Timestamp};
 use rtdb_shard::{

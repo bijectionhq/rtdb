@@ -12,7 +12,7 @@
 
 use std::collections::BTreeMap;
 
-use rtdb_format::log_record::{Record, shard::{ShardId, ShardRecord, XactOutcome}};
+use rtdb_format::log_record::{ContinuingRecord as Record, shard::{ShardId, ShardRecord, XactOutcome}};
 use rtdb_value::{error::{Anomaly, Result}, coord::Version};
 
 use crate::multi::passive::marks::{MarkVector, Marks};

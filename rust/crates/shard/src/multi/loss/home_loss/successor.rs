@@ -39,7 +39,7 @@ use rtdb_fold_persisted::{catalog::ShardRoot, head::HeadState, history::{DbHead,
 use rtdb_fold_persisted::durable_roots::retained::RegisteredRetainedRoot;
 use crate::multi::registered_roots::{RegisteredHomeRoot, RegisteredOwnerRoot};
 use crate::multi::xacts::cutover::floor::CutoverFloor;
-use rtdb_format::log_record::{Record, shard::{CopyKind, Share, ShardId, ShardRecord, XactOutcome}};
+use rtdb_format::log_record::{ContinuingRecord as Record, shard::{CopyKind, Share, ShardId, ShardRecord, XactOutcome}};
 use rtdb_history::{admission::SchemaAdmitted, frame_header::{FrameCoordinates, FrameStream}};
 use rtdb_tx::transact::TransactState;
 use rtdb_typed::fence::FenceRegister;
@@ -1181,7 +1181,7 @@ mod tests {
         let head = successor.head();
         let admitted = head.meta.admitted_schemas();
         assert!(admitted.schemas().any(|(name, id)| name == PlacementSnapshot::NAME && id == PlacementSnapshot::ID));
-        assert!(admitted.schemas().any(|(name, id)| name == Record::NAME && id == Record::ID));
+        assert!(admitted.schemas().any(|(name, id)| name == rtdb_format::log_record::Record::NAME && id == rtdb_format::log_record::Record::ID));
         assert!(head.meta.birth_succession().is_some());
         assert!(head.meta.shard_placement().stream_of(ShardId(1)).is_none());
         assert_eq!(head.meta.succeeds_loss(), Some(*DATABASE.as_bytes()));

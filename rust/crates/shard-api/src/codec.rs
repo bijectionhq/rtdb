@@ -4,7 +4,7 @@
 use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroU64, time::Duration};
 
 use logkeeper_contract::Lsn;
-use rtdb_format::log_record::{Record, shard::{HolderSlots, PlaceRange, ShardId}};
+use rtdb_format::log_record::{ContinuingRecord as Record, Record as Operation, RecordCodec, shard::{HolderSlots, PlaceRange, ShardId}};
 use rtdb_value::object::{ObjectName, ObjectRef, ObjectSpace};
 use rtdb_value::schema::Schema;
 use rtdb_history::Entry;
@@ -26,7 +26,30 @@ pub fn versions(from: &[Version]) -> Vec<u64> { from.iter().map(|version| versio
 
 pub fn versions_from(from: &[u64]) -> Vec<Version> { from.iter().map(|version| Version(*version)).collect() }
 
-fn record_bytes(record: &Record) -> Result<Vec<u8>> { record.encode() }
+const PEER_OPERATION_HEADER: &[u8] = b"RTDBS\x01";
+
+fn record_bytes(record: &Record) -> Result<Vec<u8>> {
+    match record {
+        Record::Beacon => Ok(Vec::new()),
+        Record::Shard(operation) => {
+            let placed = rtdb_shard_proof::PlacedRecordCodec.encode(operation)?;
+            let mut out = PEER_OPERATION_HEADER.to_vec();
+            out.extend(Schema::encode(&placed)?);
+            Ok(out)
+        }
+        Record::Reservation(_) => Err(Anomaly::from_code(rtdb_format::errors::INVALID_LOG_ENVELOPE,
+            "A dedicated turn edit requires its own section")),
+    }
+}
+
+fn record_from(bytes: &[u8]) -> Result<Record> {
+    if bytes.is_empty() {
+        return Ok(Record::Beacon);
+    }
+    let payload = bytes.strip_prefix(PEER_OPERATION_HEADER).ok_or_else(||
+        Anomaly::from_code(rtdb_format::errors::INVALID_LOG_ENVELOPE, "Unknown log format or version"))?;
+    Ok(Record::Shard(rtdb_shard_proof::PlacedRecordCodec.open(&Operation::try_decode(payload)?)?))
+}
 
 fn sections_bytes(sections: &Entry) -> Result<Vec<u8>> { Schema::encode(sections) }
 
@@ -492,7 +515,7 @@ fn global(global: &GlobalRecord) -> Result<pb::GlobalRecord> {
 }
 
 fn global_from(wire: &pb::GlobalRecord) -> Result<GlobalRecord> {
-    Ok(GlobalRecord { version: Version(wire.version), record: Record::decode(&wire.record)?, sections: sections_from(&wire.sections)? })
+    Ok(GlobalRecord { version: Version(wire.version), record: record_from(&wire.record)?, sections: sections_from(&wire.sections)? })
 }
 
 pub fn committed(frame: &CommittedFrame) -> Result<pb::CommittedFrame> {
@@ -503,7 +526,7 @@ pub fn committed(frame: &CommittedFrame) -> Result<pb::CommittedFrame> {
 
 pub fn committed_from(wire: &pb::CommittedFrame) -> Result<CommittedFrame> {
     Ok(CommittedFrame {
-        version: Version(wire.version), lsn: Lsn(wire.lsn), record: Record::decode(&wire.record)?,
+        version: Version(wire.version), lsn: Lsn(wire.lsn), record: record_from(&wire.record)?,
         sections: sections_from(&wire.sections)?,
     })
 }
@@ -625,7 +648,7 @@ fn frame(frame: &ShardFrame) -> Result<pb::Frame> {
 /// A frame from the wire carries no automatic-expiry delta: only the deciding owner's own append stages one, in process
 /// (SHARD-v2 R69), and a participant publishes its copy's delta as it folds the copy.
 fn frame_from(wire: &pb::Frame) -> Result<ShardFrame> {
-    Ok(ShardFrame::record(Version(wire.version), Record::decode(&wire.record)?).with_sections(sections_from(&wire.sections)?)
+    Ok(ShardFrame::record(Version(wire.version), record_from(&wire.record)?).with_sections(sections_from(&wire.sections)?)
         .with_time(wire.time.map(rtdb_value::timestamp::Timestamp)))
 }
 

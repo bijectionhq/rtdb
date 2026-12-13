@@ -28,7 +28,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rtdb_format::log_record::{Record, shard::{CopyKind, MarkGrant, ScopedErase, Share, ShareKind, ShardId, ShardRecord, XactOutcome}};
+use rtdb_format::log_record::{ContinuingRecord as Record, shard::{CopyKind, MarkGrant, ScopedErase, Share, ShareKind, ShardId, ShardRecord, XactOutcome}};
 use rtdb_value::{error::{Anomaly, Result}, coord::Version};
 
 use crate::stale;

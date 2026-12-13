@@ -18,7 +18,7 @@
 
 use std::sync::Arc;
 
-use rtdb_format::log_record::{Record, shard::{AdoptedTail, LossBatchOwner, LossDecision, ShardId, ShardRecord, XactOutcome}};
+use rtdb_format::log_record::{ContinuingRecord as Record, shard::{AdoptedTail, LossBatchOwner, LossDecision, ShardId, ShardRecord, XactOutcome}};
 use rtdb_value::{coord::Version, error::{Anomaly, Result}};
 
 use super::{Bound, Home, HomeState, PendingGlobal, control::Control, loss_batch::LossRoster};

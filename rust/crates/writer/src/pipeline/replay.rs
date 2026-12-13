@@ -106,18 +106,19 @@ impl WriterCore {
         };
         let mut catalogs = self.catalogs.clone();
         catalogs.store = std::sync::Arc::new(catalogs.store.with_read_context(&ReadContext::new(class)));
+        let placed_replay = self.options.plane.placed_replay();
         let result = match end {
-            Some(end) => Committed::read_through(&self.db_log, &catalogs, self.options.adapter_receipt_retention, end, previous).await,
-            None => Committed::read_head(&self.db_log, &catalogs, self.options.adapter_receipt_retention, previous).await,
+            Some(end) => Committed::read_through(&self.db_log, &catalogs, self.options.adapter_receipt_retention, end, previous, placed_replay).await,
+            None => Committed::read_head(&self.db_log, &catalogs, self.options.adapter_receipt_retention, previous, placed_replay).await,
         };
         let result = match result {
-            Err(ReplayError::Extension { at, through, resume }) => {
+            Err(ReplayError::Extension { at, through, kind, resume }) => {
                 match self.options.plane.frame_agreement(&resume.transactions.head().meta) {
                     Some(_) => {
                         self.configure_frame_runtime(&resume.transactions.head().meta);
-                        self.options.plane.continue_replay(&self.db_log, &catalogs, self.options.adapter_receipt_retention, at, through, *resume).await
+                        self.options.plane.continue_replay(&self.db_log, &catalogs, self.options.adapter_receipt_retention, at, through, kind, *resume).await
                     }
-                    None => Err(ReplayError::Extension { at, through, resume }),
+                    None => Err(ReplayError::Extension { at, through, kind, resume }),
                 }
             }
             result => result,
@@ -135,10 +136,10 @@ impl WriterCore {
 
     fn keep_replayed(&mut self, error: ReplayError) -> Anomaly {
         match error {
-            ReplayError::Extension { resume, .. } => {
+            ReplayError::Extension { kind, resume, .. } => {
                 self.seat.health = Health::Ready(*resume);
                 self.publish_exact_mirror();
-                rtdb_history::frame_header::extension_unsupported()
+                kind.anomaly()
             }
             ReplayError::Failed { error, resume } => {
                 self.seat.health = resume.map_or(Health::Unloaded, |resume| Health::Ready(*resume));
@@ -172,14 +173,18 @@ pub(super) struct FollowerReplay {
 
 #[async_trait::async_trait]
 impl rtdb_tx::follower::ReplayHandover for FollowerReplay {
+    fn placed_replay(&self) -> Option<&'static dyn rtdb_tx::replay::PlacedReplay> {
+        self.plane.placed_replay()
+    }
+
     async fn resume(
         &self, log: &mut rtdb_log::segment_log::SegmentLog, catalogs: &rtdb_fold_persisted::catalog::roots::Catalogs,
-        retention: std::time::Duration, at: Lsn, through: Lsn, prefix: Committed,
+        retention: std::time::Duration, at: Lsn, through: Lsn, kind: rtdb_log::segment_log::ExtensionKind, prefix: Committed,
     ) -> std::result::Result<Committed, ReplayError> {
         let Some(agreement) = self.plane.frame_agreement(&prefix.transactions.head().meta) else {
-            return Err(ReplayError::Extension { at, through, resume: Box::new(prefix) });
+            return Err(ReplayError::Extension { at, through, kind, resume: Box::new(prefix) });
         };
         *log = log.clone().with_record_protection(std::sync::Arc::new(self.protection.with_agreement(agreement)));
-        self.plane.continue_replay(log, catalogs, retention, at, through, prefix).await
+        self.plane.continue_replay(log, catalogs, retention, at, through, kind, prefix).await
     }
 }

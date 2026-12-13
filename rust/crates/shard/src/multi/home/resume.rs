@@ -157,7 +157,7 @@ impl HomeResume {
         // §8 step 2), so the time they took is read from the copies: home resumes above a merged shard's last frame.
         if let Record::Shard(ShardRecord::Adopted { tail: AdoptedTail::Copied(copied), .. }) = record {
             for bytes in copied {
-                let (_, copied_record, copied_sections) = rtdb_tx::log_entry::decode_copied(bytes)?;
+                let (_, copied_record, copied_sections) = rtdb_tx::log_entry::decode_copied(bytes, &rtdb_shard_proof::PlacedRecordCodec)?;
                 self.observe(&copied_record, &copied_sections)?;
             }
         }

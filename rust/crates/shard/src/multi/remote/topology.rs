@@ -24,7 +24,7 @@
 
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc, time::Duration};
 
-use rtdb_format::log_record::{Record, shard::{PlaceRange, ShardId, ShardRecord}};
+use rtdb_format::log_record::{ContinuingRecord as Record, shard::{PlaceRange, ShardId, ShardRecord}};
 use rtdb_fold_persisted::{head::HeadState, history::{PlacedRange, ShardPlacement}};
 use rtdb_value::{coord::Version, error::{Anomaly, Result}};
 use uuid::Uuid;

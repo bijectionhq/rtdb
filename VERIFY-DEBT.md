@@ -5725,3 +5725,10 @@ Runtime, placement, admission, loss and replay regressions listed in the design 
 - Exercise a hosted operator rotation at a live keeper fence with an old-epoch append on each side, a lost response at each lifecycle stage, and a holder spending the surviving prior-issuer block.
 - Exercise logical rebind over park, ordinary handoff, same-epoch roll, and restore with a Control outage, including a stale signed body returned after the live floor advanced.
 - Run the advisory vocabulary check when Cargo is permitted.
+
+## Record-family operation codec, replay and append
+
+- Run `cargo test --locked -p rtdb-format --lib log_record`, `cargo test --locked -p rtdb-shard-proof --lib record`, `cargo test --locked -p rtdb-log --lib an_uninstalled_record_refuses_after_the_seal_and_does_not_authorise_puncture`, `cargo test --locked -p rtdb-fold-persisted --lib a_db_head_restores_the_installed_placement`, `cargo test --locked -p rtdb-shard --lib multi::replay`, `cargo test --locked -p rtdb-shard --lib the_first_split_scans_then_places`, `cargo test --locked -p rtdb-shard --lib a_copied_adopted_frame_round_trips`, `cargo test --locked -p rtdb-writer --lib a_writer_of_one_stream_appends_no_reserved_shard_record`, and the previously recorded never-placed golden capture.
+- Run `python3 verification/rtdb/shell_gate.py --selftest` and `dev/lint-vocabulary.sh` during the verification pass.
+- rec-fam judgement. The live `rtdb.shard.v1` peer codec still uses the census's `RTDBS\x01` wrapper for `GlobalRecord`, `CommittedFrame` and `Frame`. The pinned peer wrapper keeps its bytes in `shard-api`; the log operation family uses its existing section bytes.
+- rec-fam judgement. P11 schedules and folds reservations only through `rtdb.fold.DedicatedTurnEdit`. Tag 59 remains a tombstone under decision 16.1.

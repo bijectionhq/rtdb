@@ -8325,18 +8325,18 @@ class ShellTests(unittest.TestCase):
 
     def test_shard_records_are_refused_before_reserving_and_fold_only_the_global_set(self):
         shell = "shard-records"
-        reserve = "reserve_control refuses every shard record but Place and Adopted before reserving a position"
+        reserve = "reserve_control refuses every critical operation before reserving a position"
         group = "append_group refuses a group holding such a record before reserving any position"
         fold = "replay folds the stage-2 records Prepare, Stream and Mark into the placement map and no other shard kind"
         for law, original, replacement in (
-            (reserve, "            && !matches!(record, ShardRecord::Place { .. } | ShardRecord::Adopted { .. })\n        {\n            return Err(record.unsupported());\n        }\n        let writer = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?;\n        let at = writer.reserve()?;\n        writer.pipeline.next_generation();",
-             "            && !matches!(record, ShardRecord::Place { .. } | ShardRecord::Adopted { .. } | ShardRecord::Prepare { .. })\n        {\n            return Err(record.unsupported());\n        }\n        let writer = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?;\n        let at = writer.reserve()?;\n        writer.pipeline.next_generation();"),
+            (reserve, "if matches!(record, Record::Shard(_)) {",
+             "if matches!(record, Record::Shard(op) if !matches!(op, ShardRecord::Place { .. } | ShardRecord::Adopted { .. })) {"),
             (reserve, "let at = writer.reserve()?;\n        writer.pipeline.next_generation();",
              "let at = writer.reserve()?;"),
-            (group, "            return Err(record.unsupported());\n        }\n        let mut writes = Vec::with_capacity(records.len());\n        for record in records {\n            writes.push(self.reserve_control(writer_epoch, record)?);\n        }",
-             "        }\n        let mut writes = Vec::with_capacity(records.len());\n        for record in records {\n            writes.push(self.reserve_control(writer_epoch, record)?);\n        }"),
-            (fold, "            Record::Shard(record @ (ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. })) => {\n                if !self.rooted(frame_version) {\n                    self.transactions.fold_control(|meta| meta.fold_shard_record(record, frame_version.0))?;",
-             "            Record::Shard(record @ (ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. } | ShardRecord::Xact { .. })) => {\n                if !self.rooted(frame_version) {\n                    self.transactions.fold_control(|meta| meta.fold_shard_record(record, frame_version.0))?;"),
+            (group, "if records.iter().any(|record| matches!(record, Record::Shard(_))) {",
+             "if false {"),
+            (fold, "Record::Shard(record @ (ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. })) => {\n                if !prefix.rooted(frame_version)",
+             "Record::Shard(record @ (ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. } | ShardRecord::Xact { .. })) => {\n                if !prefix.rooted(frame_version)"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -8393,7 +8393,7 @@ class ShellTests(unittest.TestCase):
         shell = "aligned-switch"
         for law, original, replacement in (
             ("an aligned home replay switches at the first multiplexing frame, before anything of it is read",
-             "            self.begin_sharded()?;\n", "            return Err(invalid(\"unsupported\"));\n"),
+             "            prefix.begin_sharded()?;\n", "            return Err(invalid(\"unsupported\"));\n"),
             ("the switch records every retained applied frame on home's stream at its aligned version, then reads multiplexed",
              "        for at in first..=self.head.0 {\n            self.home.push_frame(Lsn(at), &stream)?;\n        }\n", "        let _ = (first, stream);\n"),
             ("another stream's frame, a split's Place or Adopted, a cross-shard record and each stage-2 record multiplex",
@@ -8410,8 +8410,8 @@ class ShellTests(unittest.TestCase):
              "            self.transactions.fold_control(|meta| Ok(meta.witnessed(Timestamp(witness.lo))))?;\n        }\n        if self.witnesses.len() > 1 {",
              "            let _ = witness;\n        }\n        if self.witnesses.len() > 1 {"),
             ("an opened replay retaining a multiplexing frame turns multiplexed",
-             "if !state.sharded && decoded.iter().any(|decoded| only_shards_hold(&decoded.entry.0)) {",
-             "if false && decoded.iter().any(|decoded| only_shards_hold(&decoded.entry.0)) {"),
+             "&& !state.sharded\n            && decoded.iter().any(|decoded| replay.only_placed(&decoded.entry.0))",
+             "&& false\n            && decoded.iter().any(|decoded| replay.only_placed(&decoded.entry.0))"),
             ("home ships every stage-2 record to the shards",
              "ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. })) {\n        return true;",
              "ShardRecord::Stream { .. })) {\n        return true;"),
@@ -13636,27 +13636,27 @@ class ShellTests(unittest.TestCase):
         law19 = "a shard root's head opens its cut at the root's frontier"
         law20 = "the merge's composition runs only for an unrooted, uncomposed Adopted of home's log of a database of shards (SHARD-v2 R60 P1)"
         for law, original, replacement in (
-            (law1, 'if self.rooted(held) || at.0 <= self.transactions.head().cut().basis.position() {',
-             'if at.0 <= self.transactions.head().cut().basis.position() {'),
-            (law1, 'if self.rooted(held) || at.0 <= self.transactions.head().cut().basis.position() {',
-             'if self.rooted(held) {'),
-            (law2, '&crate::transact::OwnedBy { placement: &placement, shard: ShardId::HOME }',
+            (law1, 'if prefix.rooted(held) || at.0 <= prefix.transactions.head().cut().basis.position() {',
+             'if at.0 <= prefix.transactions.head().cut().basis.position() {'),
+            (law1, 'if prefix.rooted(held) || at.0 <= prefix.transactions.head().cut().basis.position() {',
+             'if prefix.rooted(held) {'),
+            (law2, '&rtdb_tx::transact::OwnedBy { placement: &placement, shard: ShardId::HOME }',
              '&crate::transact::ByPlace::new(|_at| true)'),
-            (law2, 'tx.retaining_places_and_routers(&head, &crate::transact::OwnedBy { placement: &placement, shard: ShardId::HOME }, crate::typed::placer::declared_place)?',
-             'tx.retaining_places(&head, &crate::transact::OwnedBy { placement: &placement, shard: ShardId::HOME })?'),
-            (law2, 'ShardId::HOME }, crate::typed::placer::declared_place)?', 'ShardId::HOME }, |_, _, _| Place::At([1; 4]))?'),
-            ("home's cut time covers every adopted frame", 'self.transactions.apply_prefetched(&self.buffers, at.0, TransactionRecord::Tx(retained)).await?;',
+            (law2, 'tx.retaining_places_and_routers(&head, &rtdb_tx::transact::OwnedBy { placement: &placement, shard: ShardId::HOME }, rtdb_tx::typed::placer::declared_place)?',
+             'tx.retaining_places(&head, &rtdb_tx::transact::OwnedBy { placement: &placement, shard: ShardId::HOME })?'),
+            (law2, 'ShardId::HOME }, rtdb_tx::typed::placer::declared_place)?', 'ShardId::HOME }, |_, _, _| Place::At([1; 4]))?'),
+            ("home's cut time covers every adopted frame", 'prefix.apply_copied(at, TransactionRecord::Tx(retained)).await?;',
              'let _ = retained;'),
-            ("home's cut time covers every adopted frame", '            let TransactionRecord::Tx(tx) = record;\n            let head = self.transactions.head().clone();',
-             '            let TransactionRecord::Tx(tx) = record;\n            if true { continue; }\n            let head = self.transactions.head().clone();'),
+            ("home's cut time covers every adopted frame", '            let TransactionRecord::Tx(tx) = record;\n            let head = prefix.transactions.head().clone();',
+             '            let TransactionRecord::Tx(tx) = record;\n            if true { continue; }\n            let head = prefix.transactions.head().clone();'),
             (law3, '.filter(|root| root.shard != from)',
              '.filter(|_root| true)'),
             (law4, 'root.shard == *from && root.root.digest == *digest',
              'root.shard == *from'),
-            (law5, 'if self.sharded && !self.rooted(frame_version) {\n                    self.fold_adopted(',
-             'if self.sharded {\n                    self.fold_adopted('),
-            (law5, 'if self.sharded && !self.rooted(frame_version) {\n                    self.fold_adopted(',
-             'if !self.rooted(frame_version) {\n                    self.fold_adopted('),
+            (law5, 'if prefix.sharded() && !prefix.rooted(frame_version) {\n                    fold_adopted(prefix, ',
+             'if prefix.sharded() {\n                    fold_adopted(prefix, '),
+            (law5, 'if prefix.sharded() && !prefix.rooted(frame_version) {\n                    fold_adopted(prefix, ',
+             'if !prefix.rooted(frame_version) {\n                    fold_adopted(prefix, '),
             (law7, 'self.rooted_through().is_some_and(|through| version.0 <= through)',
              'self.rooted_through().is_some_and(|through| version.0 < through)'),
             (law10, 'Effect::Place { .. } => true,',
@@ -14384,7 +14384,7 @@ class ShellTests(unittest.TestCase):
             ("a share's receipt row folds only where the folding shard owns the anchor, by its placement at the fold",
              "tx.with_receipt_elsewhere(elsewhere)", "tx.with_receipt_elsewhere(false)"),
             ("replay folds a share at the decision's version with home's receipt",
-             "receipt = self.transactions.apply(v, record)?;", "receipt = self.transactions.apply(frame_version.0, record)?;"),
+             "receipt = prefix.transactions.apply(v, record)?;", "receipt = prefix.transactions.apply(frame_version.0, record)?;"),
             ("an exact fold folds each frame at its decision's version through the read's version once, a share with its own receipt",
              "frame.fold_version() <= v && frame.fold_version() > folded", "frame.version <= v && frame.fold_version() > folded"),
             ("an exact fold folds each frame at its decision's version through the read's version once, a share with its own receipt",
@@ -15013,7 +15013,7 @@ class ShellTests(unittest.TestCase):
              "assert_eq!(copied_frame(Version(4), &place, &window).unwrap_err().code, crate::errors::COPIED_FRAME_AMBIGUOUS);",
              "let _ = copied_frame(Version(4), &place, &window);"),
             ("a unit test pins that decode_copied inverts copied_frame on records, beacons and sections entries",
-             "assert_eq!(decode_copied(&bytes).unwrap(), (version, record, sections));",
+             "assert_eq!(decode_copied(&bytes, &rtdb_shard_proof::PlacedRecordCodec).unwrap(), (version, record, sections));",
              "let _ = decode_copied(&bytes);"),
             (merge, "giver_root.frontier, handoff.place",
              "Version(0), handoff.place"),
@@ -15465,7 +15465,7 @@ class ShellTests(unittest.TestCase):
             ("a multiplexed frame's version is its header's, an aligned one's the stream's",
              "if self.sharded { entry.coordinates.version(lsn) } else", "if false { entry.coordinates.version(lsn) } else"),
             ("the Tx arm applies the record at the frame's own version unless the opened root holds it",
-             "receipt = self.transactions.apply(frame_version.0, record)?;", "receipt = self.transactions.apply(self.stream.version(lsn)?.0, record)?;"),
+             "receipt = prefix.transactions.apply(frame_version.0, record)?;", "receipt = self.transactions.apply(self.stream.version(lsn)?.0, record)?;"),
             ("home seals each frame under its writer epoch at the coordinates it placed the frame at",
              "epoch: self.epoch, record: frame.record,", "epoch: WriterEpoch(0), record: frame.record,"),
             ("an acknowledged group moves next past it, and another head or an error past the head the log holds",
@@ -15562,19 +15562,19 @@ class ShellTests(unittest.TestCase):
         masks = "a refused or voided decision masks nothing, and an Xact or a Copy masks as the shares it carries do"
         commits = "a refused or voided decision commits nothing beyond erasure, and an Xact or a Copy commits as the shares it carries do"
         for law, original, replacement in (
-            (guard, "!(self.sharded && (cross_shard(record) || stage_2(record) || (control && record.is_control_entry())))",
-             "!(cross_shard(record) || (self.sharded && stage_2(record)))"),
+            (guard, "!(prefix.sharded() && (cross_shard(record) || stage_2(record) || (control && record.is_control_entry())))",
+             "!(cross_shard(record) || (prefix.sharded() && stage_2(record)))"),
             ("the cross-shard records are Xact, Copy and Held (R87 X.11)",
              "ShardRecord::Xact { .. } | ShardRecord::Copy { .. } | ShardRecord::Held { .. })\n}",
              "ShardRecord::Xact { .. } | ShardRecord::Held { .. })\n}"),
             ("the cross-shard records are Xact, Copy and Held (R87 X.11)",
              "ShardRecord::Xact { .. } | ShardRecord::Copy { .. } | ShardRecord::Held { .. })\n}",
              "ShardRecord::Xact { .. } | ShardRecord::Copy { .. })\n}"),
-            (fold, "receipt = self.transactions.apply(v, record)?;", "receipt = self.transactions.apply(frame_version.0, record)?;"),
-            (fold, "shard_record.share_of()\n                    && !self.rooted(frame_version)", "shard_record.share_of()\n                    && !self.rooted(Version(v))"),
+            (fold, "receipt = prefix.transactions.apply(v, record)?;", "receipt = prefix.transactions.apply(frame_version.0, record)?;"),
+            (fold, "shard_record.share_of()\n                    && !prefix.rooted(frame_version)", "shard_record.share_of()\n                    && !prefix.rooted(Version(v))"),
             ("an adopted share is held at its giver frame's version and folds at the decision's version",
-             "Some((held, Version(v), crate::log_entry::share_transaction(share)?))",
-             "Some((held, held, crate::log_entry::share_transaction(share)?))"),
+             "Some((held, Version(v), rtdb_tx::log_entry::share_transaction(share)?))",
+             "Some((held, held, rtdb_tx::log_entry::share_transaction(share)?))"),
             (masks, "masks |= tx.effects().iter().any(effect_masks);", "let _ = tx;"),
             (commits, "beyond |= tx_commits_beyond_erasure(&tx);", "let _ = tx;"),
             ("a transaction's batch masks by its effects, as an Apply's share does",
@@ -15852,7 +15852,7 @@ class ShellTests(unittest.TestCase):
     def test_control_stream_reader_laws(self):
         for shell, law, original, replacement in (
             ("control-only-after-prepare", "replay refuses Control when the predecessor placement fold is absent",
-             "if control && !self.home_prepared() {", "if false {"),
+             "if control && !prefix.home_prepared() {", "if false {"),
             ("control-only-after-prepare", "replay reads preparation from the placement fold including the opening checkpoint",
              "!self.transactions.head().meta.shard_placement().is_absent()", "self.records.iter().any(|record| matches!(record, Record::Shard(ShardRecord::Prepare { .. })))"),
             ("control-only-after-prepare", "home resume refuses Control when the predecessor placement fold is absent",
@@ -16713,7 +16713,7 @@ class ShellTests(unittest.TestCase):
              "self.epochs.get(&shard.0).is_some_and(|current| epoch < *current)", "self.epochs.get(&shard.0).is_some_and(|_| false)"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
-        guard = "        if let Record::Shard(record) = &entry.record\n            && !matches!(record, ShardRecord::Place { .. } | ShardRecord::Adopted { .. })\n            && !(self.sharded"
+        guard = "        let placed_replay = self.placed_replay_for(&entry)?;"
         self.check_rejected_replacements(
             "shard-records", "replay refuses a shard record one stream never appends before its witness folds", guard,
             ("        self.witnessed = entry.witnessed.last().map(|folded| folded.witness.clone());\n" + guard,))
@@ -20857,19 +20857,19 @@ class ShellTests(unittest.TestCase):
             ("an opaque frame is refused only after its signed envelope and commitment verify",
              "let frame = match commitment::verify_stored_frame(segment, at, record, batch) {",
              ("if commitment::StoredFrame::decode(&record.bytes).unwrap().opening.header.requires_extension() {\n"
-              "            return Err(SegmentLogError::Extension { at });\n"
+              "            return Err(SegmentLogError::Extension { at, kind: ExtensionKind::Frame });\n"
               "        }\n        let frame = match commitment::verify_stored_frame(segment, at, record, batch) {",)),
             ("only the installed interpreter can quarantine malformed opaque contents",
              "Err(error) if error.code == rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED =>\n"
-             "                    return Err(SegmentLogError::Extension { at }),",
+             "                    return Err(SegmentLogError::Extension { at, kind: ExtensionKind::Frame }),",
              ("Err(error) if error.code == rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED =>\n"
               "                    return Err(self.commitment_fault(segment, at, batch.seal).await),",)),
             ("a base-only reader's FRAME_EXTENSION_UNSUPPORTED refusal caches no verified clean verdict so a later installed reader can still quarantine the same bytes",
              "Err(error) if error.code == rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED =>\n"
-             "                    return Err(SegmentLogError::Extension { at }),",
+             "                    return Err(SegmentLogError::Extension { at, kind: ExtensionKind::Frame }),",
              ("Err(error) if error.code == rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED => {\n"
               "                    self.verified_frames.insert((segment.id, at));\n"
-              "                    return Err(SegmentLogError::Extension { at });\n"
+              "                    return Err(SegmentLogError::Extension { at, kind: ExtensionKind::Frame });\n"
               "                }",)),
             ("frame opening and page reads stop on an uninstalled refusal before recording a verified frame",
              "Err(SegmentLogError::Extension { .. }) if !records.is_empty() => break,",
@@ -20885,8 +20885,8 @@ class ShellTests(unittest.TestCase):
              ("let frame = commitment::StoredFrame::decode(&record.bytes)?;\n"
               "        let protection = self.protection.as_deref().ok_or_else(crate::no_writer)?;",)),
             ("base replay carries the authenticated prefix and exact stop position to its caller",
-             "Err(ScanError::Read(SegmentLogError::Extension { at })) =>\n"
-             "                        return Err(ReplayError::Extension { at, through: end, resume: Box::new(state) }),",
+             "Err(ScanError::Read(SegmentLogError::Extension { at, kind })) =>\n"
+             "                        return Err(ReplayError::Extension { at, through: end, kind, resume: Box::new(state) }),",
              ("Err(ScanError::Read(SegmentLogError::Extension { .. })) => return Ok(state),",)),
             ("Home replay only resumes at the checked boundary of a catalog-selected prefix",
              "if !prefix.transactions.head().meta.placed() {", ("if false {",)),
@@ -20907,6 +20907,32 @@ class ShellTests(unittest.TestCase):
              ("next.verify(db, facts).map_err(|_| crate::log_error(Refusal::Corrupted))?;",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
+
+    def test_opaque_operation_has_one_owner_and_refuses_uninstalled(self):
+        for law, original, mutants in (
+            ("the operation family keeps its identity and carries only the tag and original bytes",
+             "Extension { tag: u32, bytes: Vec<u8> },",
+             ("Extension { tag: u32, bytes: Vec<u8>, digest: [u8; 32] },",)),
+            ("the aligned codec refuses critical operations typed",
+             "fn open(&self, _: &Record) -> Result<ShardRecord> {\n        Err(extension_unsupported())",
+             ("fn open(&self, _: &Record) -> Result<ShardRecord> {\n        Ok(ShardRecord::Held { })",)),
+            ("the base validates the one outer field before it may be carried",
+             "if usize::try_from(length).ok() != Some(payload.len()) {",
+             ("if usize::try_from(length).ok().is_some_and(|len| len > payload.len()) {",)),
+            ("the old outer Reservation tag 59 refuses before decoding (P11)",
+             "if tag == 59 {", ("if false {",)),
+            ("the leaf checks full canonicality before returning a placed operation",
+             "if wire::Record::from_shard(&record)?.encode_to_vec() != bytes {", ("if false {",)),
+            ("an uninstalled record refuses without a corruption verdict",
+             "Some(kind) => SegmentLogError::Extension { at, kind },",
+             ("Some(ExtensionKind::Record) => SegmentLogError::Corrupted,\n            Some(ExtensionKind::Frame) => SegmentLogError::Extension { at, kind: ExtensionKind::Frame },",)),
+        ):
+            self.check_rejected_replacements("reservation-order" if law.startswith("the old outer") else "record-extension",
+                                             law, original, mutants)
+        self.check_forbidden_replacements(
+            "record-extension", "the shared operation family cannot select the placed runtime",
+            "PLACED_HEAD_SNAPSHOT_NAME | PLACEMENT_TRAIL_NAME", ('PLACED_HEAD_SNAPSHOT_NAME | PLACEMENT_TRAIL_NAME | "rtdb.format.ShardOperation"',),
+        )
 
     def test_placed_frame_header_fields_are_forbidden_outside_the_extension(self):
         self.check_forbidden_replacements(
@@ -29109,9 +29135,9 @@ class ShellTests(unittest.TestCase):
             ('PO-1 unenrolled owner checkpoints omit the register',
              'if !self.custody_edep.is_empty() {', ('if true {',)),
             ('RG-merge replay joins the same saved cover at Adopted after the copied rows',
-             'self.fold_adopted(Version(*place), *from, root.is_some(), tail).await?;\n                    self.transactions.fold_control(|head| head.with_merge_custody_edep(frame_version, *giver_edep))?;',
-             ('self.fold_adopted(Version(*place), *from, root.is_some(), tail).await?;',
-              'self.fold_adopted(Version(*place), *from, root.is_some(), tail).await?;\n                    let frame_version = Version(1);\n                    self.transactions.fold_control(|head| head.with_merge_custody_edep(frame_version, *giver_edep))?;')),
+             'fold_adopted(prefix, Version(*place), *from, root.is_some(), tail).await?;\n                    prefix.transactions.fold_control(|head| head.with_merge_custody_edep(frame_version, *giver_edep))?;',
+             ('fold_adopted(prefix, Version(*place), *from, root.is_some(), tail).await?;',
+              'fold_adopted(prefix, Version(*place), *from, root.is_some(), tail).await?;\n                    let frame_version = Version(1);\n                    prefix.transactions.fold_control(|head| head.with_merge_custody_edep(frame_version, *giver_edep))?;')),
             ("CO-CARRY a split checkpoints the giver's cut at Place before adoption",
              'let cover = receiver.carry_split_custody_edep(giver_head, handoff.place)?;', ('let cover = false;',)),
         ):
@@ -30582,8 +30608,8 @@ class ShellTests(unittest.TestCase):
         shell = "cutover-refuses-orphan-mark-debt"
         for law, original, mutants in (
             ("A cutover propagates read and decode errors",
-             "check_opened(stream, ShardRecord::scan_xact_cutover(section)?, &mut debt)?;",
-             ("check_opened(stream, ShardRecord::scan_xact_cutover(section).unwrap_or(XactCutoverScan::Ready), &mut debt)?;",)),
+             "check_opened(stream, scan_xact_cutover(section)?, &mut debt)?;",
+             ("check_opened(stream, scan_xact_cutover(section).unwrap_or(XactCutoverScan::Ready), &mut debt)?;",)),
             ("A retained kindless decision blocks the cutover",
              "XactCutoverScan::KindAbsent { .. } => return Err(in_flight(",
              ("XactCutoverScan::KindAbsent { .. } => return Ok(in_flight(",)),
@@ -30596,7 +30622,7 @@ class ShellTests(unittest.TestCase):
              "copied.extend(frames.into_iter().rev().map(|body| (from, body)));",
              ("copied.clear();",)),
             ("A copied frame reaches the scan-only decoder after checking its canonical envelope",
-             "let classified = ShardRecord::scan_xact_cutover(section)?;",
+             "let classified = scan_xact_cutover(section)?;",
              ("let classified = XactCutoverScan::Ready;",)),
             ("Preflight scans through each physical log's installed end",
              "let (_, retained) = log.read_retained(installed_end, |at, bytes| {",

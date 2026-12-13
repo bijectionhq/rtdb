@@ -21,7 +21,7 @@
     },
     {
       "paths": [
-        "rust/crates/tx/src/replay.rs"
+        "rust/crates/shard/src/multi/replay.rs"
       ],
       "require": {
         "home replay rejects a Lost tail (R87 §2.7.4, R60 L8)": "AdoptedTail::Lost => \\{\\s*return Err\\(invalid\\(\\\"Home adopts no lost tail"

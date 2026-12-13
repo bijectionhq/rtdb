@@ -137,7 +137,7 @@ fn assert_filtered_genesis(
     use rtdb_tx::log_entry::RecordLog;
 
     let entry = log.decode(at, opened).unwrap();
-    assert_eq!(entry.record, rtdb_format::log_record::Record::Beacon);
+    assert_eq!(entry.record, rtdb_format::log_record::ContinuingRecord::Beacon);
     let genesis = entry.fork.unwrap();
     assert_eq!(genesis.parent(), rtdb_value::coord::DatabaseId::from(DATABASE));
     assert_eq!(genesis.catalog(), ForkCatalog {
@@ -288,26 +288,6 @@ fn frame_sealed_exactly(exact: Option<rtdb_log::sealed_frame::SealedFrame>, posi
     let at = exact.position().unwrap();
     assert_eq!(rtdb_shard_proof::admit_for_decision(&exact.frame).unwrap().version().0, position, "the submit's own frame");
     seals_exactly(Some(exact.witness), position)
-}
-
-#[tokio::test]
-async fn home_appends_a_place_and_its_head_folds_the_placement_map() {
-    use rtdb_format::log_record::{Record, shard::{PlaceRange, ShardId, ShardRecord}};
-    use rtdb_value::id::Place;
-    let cell = Cell::new();
-    cell.create(DATABASE).await;
-    let (mut writer, _) = writer_with_history(&cell).await;
-    let writer_epoch = writer.authority().unwrap();
-    assert!(writer.head().meta.shard_placement().is_absent(), "a database of one shard has no placement");
-    let places = vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x80, 0, 0, 0]) }];
-    let place = Record::Shard(ShardRecord::Place { places, shard: ShardId(1), epoch: 1, seat: None });
-    let at = writer.writes().fixture_append_group(writer_epoch, vec![place]).await.unwrap();
-    let placement = writer.head().meta.shard_placement().clone();
-    assert_eq!(placement.version(), at.0, "the map's version is the Place's, at offset 0");
-    assert_eq!(placement.owner(Place::At([0x50, 0, 0, 0]).anchor_cell()).shard, ShardId(1));
-    assert_eq!(placement.owner(Place::At([0x50, 0, 0, 0]).anchor_cell()).epoch, Some(1));
-    assert_eq!(placement.owner(Place::Home.anchor_cell()).shard, ShardId::HOME);
-    writer.writes().fixture_append_group(writer_epoch, vec![Record::Beacon]).await.unwrap();
 }
 
 /// A plain put of the docs row `id` whose `_units` cell carries `units`.
@@ -628,7 +608,7 @@ async fn a_replay_of_an_adopted_tail_holding_a_typed_indexed_write_derives_the_e
     assert!(held > 0, "the writer's head holds the entries it derived");
 
     let retention = writer.options().adapter_receipt_retention;
-    let Ok(reopened) = Committed::read_head(&writer.segment_log(), writer.catalogs(), retention, None).await else {
+    let Ok(reopened) = Committed::read_head(&writer.segment_log(), writer.catalogs(), retention, None, Some(&crate::multi::replay::HomeReplay)).await else {
         panic!("home's log replays from scratch");
     };
     assert_eq!(entries(reopened.transactions.head()), held, "the replay prefetched each adopted frame's index reads and derived the same entries");

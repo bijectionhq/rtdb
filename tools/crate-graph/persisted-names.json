@@ -819,9 +819,9 @@
    "rtdb.format/page-patch",
    "rtdb.format/patched-page-outgrown",
    "rtdb.format/publication-descriptor",
+   "rtdb.format/record-extension-unsupported",
    "rtdb.format/run-index",
    "rtdb.format/run-index-prefix",
-   "rtdb.format/shard-record-unsupported",
    "rtdb.format/temporal-text",
    "rtdb.format/term-sequence-overflow",
    "rtdb.format/unparseable-arrow-file",
@@ -15341,6 +15341,12 @@
     "serde.variant Right::assert-reader-scope"
    ],
    "reason": "Joint P9 and P11 format cutover. Retire lease escrow and clearance and replace the old reservation envelopes with dedicated FIFO sections."
+  },
+  {
+   "names": [
+    "error.code rtdb.format/shard-record-unsupported"
+   ],
+   "reason": "SHARD-v2 seam decision 16: retire the shard-only record refusal and name the critical record-extension refusal."
   }
  ]
 }

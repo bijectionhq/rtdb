@@ -958,7 +958,7 @@ mod tests {
     use logkeeper::{LogConfig, MemoryRegisters};
     use logkeeper_contract::{CellId, NoRoots, NodeId, Scope};
     use logkeeper_testkit::{MemoryKeepers, MemorySegmentKeys};
-    use rtdb_format::log_record::{Record, shard::{AdoptedTail, ShardId, ShardRecord}};
+    use rtdb_format::log_record::{ContinuingRecord as Record, shard::{AdoptedTail, ShardId, ShardRecord}};
     use rtdb_history::frame_header::{FrameCoordinates, FrameStream};
     use rtdb_log::{CellLimits, PoolLog, keeper::{LogTier, Placement}};
 

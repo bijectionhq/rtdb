@@ -4,7 +4,7 @@ use std::{collections::{BTreeMap, VecDeque}, sync::Arc};
 
 use futures::StreamExt;
 
-use rtdb_format::log_record::{Record, shard::{AdoptedTail, ShardId, ShardRecord}};
+use rtdb_format::log_record::{ContinuingRecord as Record, shard::ShardId};
 use rtdb_fold_persisted::catalog::{BoundedCatalog, CatalogEvent, FoldImage};
 use rtdb_fold_persisted::head::HeadState;
 use rtdb_fold_persisted::history::DbHead;
@@ -27,7 +27,7 @@ use crate::log_entry::{AppliedLogHead, RecordLog};
 use rtdb_log::segment_log::{SegmentLog, ScanError, segment_log_error, log_head_regressed, log_record_regressed, log_regressed, next, replay_order};
 
 mod placed;
-use placed::{adopted_frame, cross_shard, only_shards_hold, stage_2};
+pub use placed::PlacedReplay;
 
 /// The code of the definite refusal replay gives a frame of another shard that lies in home's log (SHARD-v2 §2): every
 /// shard other than home writes its own database, so home appends no such frame and a log holding one is not home's.
@@ -134,7 +134,7 @@ impl RootPublished {
 
 /// Why a replay stopped short of the position it was asked to reach.
 pub enum ReplayError {
-    Extension { at: Lsn, through: Lsn, resume: Box<Committed> },
+    Extension { at: Lsn, through: Lsn, kind: rtdb_log::segment_log::ExtensionKind, resume: Box<Committed> },
     /// The log moved backwards (`rtdb/log-regressed`): it ends below
     /// what this process applied, or holds another record at an applied position.
     Regressed(Anomaly),
@@ -147,7 +147,7 @@ impl ReplayError {
     pub fn into_anomaly(self) -> Anomaly {
         match self {
             Self::Regressed(error) | Self::Failed { error, .. } => error,
-            Self::Extension { .. } => rtdb_history::frame_header::extension_unsupported(),
+            Self::Extension { kind, .. } => kind.anomaly(),
         }
     }
 
@@ -175,6 +175,7 @@ const INDEX_READ_BUFFER_BYTES: usize = 4 << 20;
 pub struct Committed {
     pub transactions: TransactState,
     frame_facts: &'static dyn rtdb_history::frame_facts::FrameFacts,
+    placed_replay: Option<&'static dyn PlacedReplay>,
     readable_schemas: SchemaInventory,
     prepared_census: Option<(Version, rtdb_fold_persisted::census::CensusFold)>,
     /// The buffers the reads a record derives its index entries from are prefetched through
@@ -248,6 +249,19 @@ fn root_reader_pin(head: &rtdb_fold_persisted::head::HeadState, root: &RootPubli
 }
 
 impl Committed {
+    pub fn with_placed_replay(mut self, replay: Option<&'static dyn PlacedReplay>) -> Self {
+        self.placed_replay = replay;
+        self
+    }
+
+    fn placed_replay_for(&self, entry: &Entry<Record>) -> Result<Option<&'static dyn PlacedReplay>> {
+        let placed = self.placed_replay.filter(|_| self.transactions.head().meta.placed());
+        if placed.is_none() && (matches!(entry.record, Record::Shard(_)) || entry.coordinates.stream != FrameStream::Home) {
+            return Err(rtdb_format::log_record::extension_unsupported());
+        }
+        Ok(placed)
+    }
+
     pub fn with_frame_facts(mut self, facts: &'static dyn rtdb_history::frame_facts::FrameFacts) -> Self {
         self.frame_facts = facts;
         self
@@ -288,7 +302,7 @@ impl Committed {
     }
 
     /// A state over `head`, with no log record applied yet.
-    async fn over(head: HeadState, catalogs: &Catalogs, receipt_retention: std::time::Duration, floor: Lsn, root: Option<RootPublished>) -> Result<Self> {
+    pub async fn over(head: HeadState, catalogs: &Catalogs, receipt_retention: std::time::Duration, floor: Lsn, root: Option<RootPublished>) -> Result<Self> {
         let root_publishes = root.clone().map(|root| (None, root));
         let root_catalog = root.as_ref().map(|_| Arc::clone(head.catalog()));
         // A root fixes the stream's offset; over no root, the first frame applied does (SHARD-v1 §11 F2).
@@ -303,6 +317,7 @@ impl Committed {
             transactions: TransactState::new(head, Arc::clone(&catalogs.memory))
                 .with_adapter_receipt_retention(receipt_retention),
             frame_facts: &rtdb_history::frame_facts::AlignedFacts,
+            placed_replay: None,
             readable_schemas: catalogs.schemas()?,
             prepared_census: None,
             buffers,
@@ -414,18 +429,20 @@ impl Committed {
         catalogs: &Catalogs, receipt_retention: std::time::Duration,
         end: Lsn,
         previous: Option<Self>,
+        placed_replay: Option<&'static dyn PlacedReplay>,
     ) -> std::result::Result<Self, ReplayError> {
-        Self::read_prefix(db_log, catalogs, receipt_retention, end, previous).await
+        Self::read_prefix(db_log, catalogs, receipt_retention, end, previous, placed_replay).await
     }
 
     pub async fn read_head(
         db_log: &SegmentLog, catalogs: &Catalogs, receipt_retention: std::time::Duration, previous: Option<Self>,
+        placed_replay: Option<&'static dyn PlacedReplay>,
     ) -> std::result::Result<Self, ReplayError> {
         let end = match db_log.head().await {
             Ok(end) => end,
             Err(error) => return Err(ReplayError::failed(segment_log_error(error), previous)),
         };
-        Self::read_prefix(db_log, catalogs, receipt_retention, end, previous).await
+        Self::read_prefix(db_log, catalogs, receipt_retention, end, previous, placed_replay).await
     }
 
     /// Continues `previous` to `end`, or opens per §2.9 when there is none: the newest `RootPublish` at or below `end`, `BoundedCatalog::install` of its root, then the retained records above it.
@@ -434,14 +451,16 @@ impl Committed {
         catalogs: &Catalogs, receipt_retention: std::time::Duration,
         end: Lsn,
         mut previous: Option<Self>,
+        placed_replay: Option<&'static dyn PlacedReplay>,
     ) -> std::result::Result<Self, ReplayError> {
         if let Some(state) = previous.as_ref().filter(|state| state.head > end) {
             return Err(ReplayError::Regressed(log_head_regressed(end, state.head)));
         }
         let Some(mut state) = previous.take() else {
-            return Self::open(db_log, catalogs, receipt_retention, end).await;
+            return Self::open(db_log, catalogs, receipt_retention, end, placed_replay).await;
         };
         state.frame_facts = db_log.facts();
+        state.placed_replay = placed_replay;
         let mut verify = (!state.records.is_empty()).then_some(state.head);
         let mut from = match verify {
             Some(head) => head,
@@ -465,12 +484,12 @@ impl Committed {
                                 state.trim_to(floor);
                                 continue 'rescan;
                             }
-                            replay_order::TrimProgress::Restart => return Self::open(db_log, catalogs, receipt_retention, end).await,
+                            replay_order::TrimProgress::Restart => return Self::open(db_log, catalogs, receipt_retention, end, placed_replay).await,
                             replay_order::TrimProgress::Unavailable => return Err(replay_scan_failure(ScanError::Trimmed { floor }, Some(state))),
                         }
                     }
-                    Err(ScanError::Read(SegmentLogError::Extension { at })) =>
-                        return Err(ReplayError::Extension { at, through: end, resume: Box::new(state) }),
+                    Err(ScanError::Read(SegmentLogError::Extension { at, kind })) =>
+                        return Err(ReplayError::Extension { at, through: end, kind, resume: Box::new(state) }),
                     Err(error) => return Err(replay_scan_failure(error, Some(state))),
                 };
                 if let Some(floor) = records.floor() {
@@ -489,11 +508,15 @@ impl Committed {
                 }
                 let (entry, charge) = match db_log.decode_charged(lsn, &bytes) {
                     Ok(entry) => entry,
-                    Err(error) if error.code == rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED =>
-                        return Err(ReplayError::Extension { at: lsn, through: end, resume: Box::new(state) }),
-                    Err(error) => return Err(ReplayError::failed(error, Some(state))),
+                    Err(error) => match rtdb_log::segment_log::ExtensionKind::from_anomaly(&error) {
+                        Some(kind) => return Err(ReplayError::Extension { at: lsn, through: end, kind, resume: Box::new(state) }),
+                        None => return Err(ReplayError::failed(error, Some(state))),
+                    },
                 };
                 if let Err(error) = state.make_resident(lsn, &entry).await {
+                    if let Some(kind) = rtdb_log::segment_log::ExtensionKind::from_anomaly(&error) {
+                        return Err(ReplayError::Extension { at: lsn, through: end, kind, resume: Box::new(state) });
+                    }
                     return Err(ReplayError::failed(error, Some(state)));
                 }
                 // A failed entry may have applied part of itself, so the state
@@ -510,7 +533,10 @@ impl Committed {
 
     /// Opens at `end` (§2.9).
     /// The retained suffix is at most one flush cut plus the unpublished budget, so reading all of it before choosing the root is bounded by configuration.
-    async fn open(db_log: &SegmentLog, catalogs: &Catalogs, receipt_retention: std::time::Duration, end: Lsn) -> std::result::Result<Self, ReplayError> {
+    async fn open(
+        db_log: &SegmentLog, catalogs: &Catalogs, receipt_retention: std::time::Duration, end: Lsn,
+        placed_replay: Option<&'static dyn PlacedReplay>,
+    ) -> std::result::Result<Self, ReplayError> {
         let (floor, decoded, retained_end) = db_log.read_retained_prefix(end, |lsn, bytes| {
             let (entry, charge) = db_log.decode_charged(lsn, bytes)?;
             Ok((entry, charge, rtdb_log::segment_log::commitment::frame_digest(bytes)?))
@@ -533,8 +559,8 @@ impl Committed {
                 root_lsn: fork.catalog().through, root: fork.catalog().root, cap: fork.catalog().cap_time.map(Timestamp), exact: None,
             }));
         if root.is_none() && forked.is_none() && floor != Lsn(1) {
-            if let RetainedEnd::Extension(at) = retained_end {
-                return Err(ReplayError::failed(segment_log_error(SegmentLogError::Extension { at }), None));
+            if let RetainedEnd::Extension { at, kind } = retained_end {
+                return Err(ReplayError::failed(segment_log_error(SegmentLogError::Extension { at, kind }), None));
             }
             return Err(ReplayError::failed(invalid("The retained log names no published catalog root"), None));
         }
@@ -558,12 +584,17 @@ impl Committed {
         let mut state = Self::over(head, catalogs, receipt_retention, floor, root).await
             .map_err(|error| ReplayError::failed(error, None))?;
         state.frame_facts = db_log.facts();
+        state.placed_replay = placed_replay;
         state.expected_fork_filter_digest = expected_fork_filter_digest;
         // Home's log of a database of shards reads with its versions from its headers, whatever shard count the node is
         // configured with: its root lists the other shards' roots, or it retains a record only shards write
         // (SHARD-v1 §8). A log of one stream reads as it always did.
         state.read_sharded_if_placed();
-        if !state.sharded && decoded.iter().any(|decoded| only_shards_hold(&decoded.entry.0)) {
+        if state.transactions.head().meta.placed()
+            && let Some(replay) = placed_replay
+            && !state.sharded
+            && decoded.iter().any(|decoded| replay.only_placed(&decoded.entry.0))
+        {
             state.read_sharded();
         }
         if let Some(root) = &state.root {
@@ -577,12 +608,17 @@ impl Committed {
             state.root_catalog = Some(Arc::clone(state.transactions.head().catalog()));
         }
         for Retained { at, entry: (entry, charge, exact), digest } in decoded {
-            state.make_resident(at, &entry).await.map_err(|error| ReplayError::failed(error, None))?;
+            if let Err(error) = state.make_resident(at, &entry).await {
+                if let Some(kind) = rtdb_log::segment_log::ExtensionKind::from_anomaly(&error) {
+                    return Err(ReplayError::Extension { at, through: end, kind, resume: Box::new(state) });
+                }
+                return Err(ReplayError::failed(error, None));
+            }
             state.apply_log(db_log, at, entry, charge).await.map_err(|error| ReplayError::failed(error, None))?;
             state.read_back(digest, exact);
         }
-        if let RetainedEnd::Extension(at) = retained_end {
-            return Err(ReplayError::Extension { at, through: end, resume: Box::new(state) });
+        if let RetainedEnd::Extension { at, kind } = retained_end {
+            return Err(ReplayError::Extension { at, through: end, kind, resume: Box::new(state) });
         }
         if state.head < end {
             return Err(ReplayError::failed(segment_log_error(SegmentLogError::Unavailable), Some(state)));
@@ -689,12 +725,12 @@ impl Committed {
     }
 
     /// Whether a transaction or control record at `version` is already folded into the opened root.
-    fn rooted(&self, version: Version) -> bool {
+    pub fn rooted(&self, version: Version) -> bool {
         self.rooted_through().is_some_and(|through| version.0 <= through)
     }
 
     /// The version of the frame `entry` at `lsn`.
-    fn version_of(&self, lsn: Lsn, entry: &Entry<Record>) -> Result<Version> {
+    pub fn version_of(&self, lsn: Lsn, entry: &Entry<Record>) -> Result<Version> {
         if self.sharded { entry.coordinates.version(lsn) } else { self.stream.version(lsn) }
     }
 
@@ -704,66 +740,19 @@ impl Committed {
             .into_iter().chain(self.control.last().map(|(_, (version, _))| *version)).max()
     }
 
+    /// Applies a copied transaction after the installed runtime has restricted it to the receiving owner.
+    pub async fn apply_copied(&mut self, version: Version, record: TransactionRecord) -> Result<()> {
+        self.transactions.apply_prefetched(&self.buffers, version.0, record).await.map(drop)
+    }
+
     /// The version of the applied frame at `lsn`.
-    fn version_at(&self, lsn: Lsn) -> Result<Version> {
+    pub fn version_at(&self, lsn: Lsn) -> Result<Version> {
         if !self.sharded {
             return self.stream.version(lsn);
         }
         self.home.version(lsn).or_else(|| {
             self.control.binary_search_by_key(&lsn, |(at, _)| *at).ok().map(|index| self.control[index].1.0)
         }).ok_or_else(|| Anomaly::from_code(crate::errors::VERSION_UNMAPPED, "A log position names no applied frame of any stream"))
-    }
-
-    /// Folds an `Adopted` of home's own stream (SHARD-v1 §8 step 2, §9 step 5, V8, SHARD-v2 §2): the giver `from`'s
-    /// frames, copied into the record because the giver's own database is not this log
-    /// ([`crate::log_entry::copied_frame`]), each at a version at or below the `Place` at `place` and above what this state
-    /// holds, restricted to the places home owns once the `Place` applied, in version order. The `Place` precedes the
-    /// `Adopted` on the version line, so home already folded it. A merge (`merged`: the record names the giver's
-    /// root) re-admitted the giver's files ahead of this in [`Committed::make_resident`], and the giver's entry then
-    /// leaves the root of roots. Each frame applies at the head the frame before it left, so its index reads are
-    /// prefetched there ([`TransactState::apply_prefetched`]) as [`Committed::make_resident`] does for a record of its
-    /// own, and a typed write to a table with an ordered index derives its entries.
-    async fn fold_adopted(&mut self, place: Version, from: ShardId, merged: bool, tail: &AdoptedTail) -> Result<()> {
-        let mut frames = Vec::new();
-        match tail {
-            AdoptedTail::Reference { .. } => {
-                return Err(invalid("An Adopted names a range of home's log, which no shard other than home writes"));
-            }
-            // SHARD-v2 R60 L8, P1 §3 L-a: only a split receiver adopts a lost giver's Place with no tail; home's merge from a lost
-            // giver completes through its successor, whose tail is copied.
-            AdoptedTail::Lost => {
-                return Err(invalid("Home adopts no lost tail: a lost giver's merge completes through its successor"));
-            }
-            AdoptedTail::Copied(copied) => {
-                for bytes in copied {
-                    let (held, record, sections) = crate::log_entry::decode_copied(bytes)?;
-                    if held <= place {
-                        frames.extend(adopted_frame(held, &record, &sections)?);
-                    }
-                }
-            }
-        }
-        for (held, at, record) in frames {
-            if self.rooted(held) || at.0 <= self.transactions.head().cut().basis.position() {
-                continue;
-            }
-            let TransactionRecord::Tx(tx) = record;
-            let head = self.transactions.head().clone();
-            crate::typed::bound_places::check_replay_bounds(&head, &tx)?;
-            let tx = tx.without_copied_custody_edep();
-            let placement = head.meta.shard_placement().clone();
-            let retained = tx.retaining_places_and_routers(&head, &crate::transact::OwnedBy { placement: &placement, shard: ShardId::HOME }, crate::typed::placer::declared_place)?;
-            self.transactions.apply_prefetched(&self.buffers, at.0, TransactionRecord::Tx(retained)).await?;
-        }
-        if merged {
-            let head = self.transactions.head().clone();
-            if head.catalog().shard_roots().iter().any(|root| root.shard == from) {
-                let roots = head.catalog().shard_roots().iter().filter(|root| root.shard != from).cloned().collect();
-                let catalog = head.catalog().with_shard_roots(roots)?;
-                self.transactions.rebase(head.with_catalog(Arc::new(catalog)))?;
-            }
-        }
-        Ok(())
     }
 
     /// Moves the applied position past the record at `lsn`.
@@ -813,12 +802,11 @@ impl Committed {
     /// Ahead of an `RootPublish`, a head naming a sketch page it does not hold as stored takes the page the published root
     /// names, since only the writer that stored it knows its digest.
     pub async fn make_resident(&mut self, lsn: Lsn, entry: &Entry<Record>) -> Result<()> {
-        // A frame only home's log of a database of shards holds turns an aligned home replay so before anything of it is
-        // read ahead or applied ([`Committed::begin_sharded`]).
-        let control = entry.coordinates.stream == FrameStream::Control;
-        if !self.sharded && only_shards_hold(entry) && (!control || self.home_prepared()) {
-            self.begin_sharded()?;
+        let placed_replay = self.placed_replay_for(entry)?;
+        if let Some(replay) = placed_replay {
+            replay.begin(self, entry)?;
         }
+        let control = entry.coordinates.stream == FrameStream::Control;
         if control {
             return Ok(());
         }
@@ -901,21 +889,8 @@ impl Committed {
                 self.transactions.rebase(head.with_catalog(Arc::new(catalog)))?;
             }
         }
-        // A merge's composition (SHARD-v2 R60 P1 §3), read ahead of the synchronous apply: the giver's root as the root of
-        // roots lists it, composed into home's catalog at the `Adopted`'s version by the one fold the writer applies. A merge
-        // a root's image composed already folds nothing.
-        if self.sharded
-            && let Record::Shard(ShardRecord::Adopted { place, from, root: Some(digest), .. }) = &entry.record
-        {
-            let version = self.version_of(lsn, entry)?;
-            if !self.rooted(version) && !self.transactions.head().catalog().merge_composed(Version(*place)) {
-                let head = self.transactions.head().clone();
-                let listed = head.catalog().shard_roots().iter().find(|root| root.shard == *from && root.root.digest == *digest).cloned()
-                    .ok_or_else(|| invalid("An Adopted names a merged shard's root the root of roots does not list"))?;
-                let giver = head.shard_root_head(&listed).await?;
-                let composed = head.composed(Version(*place), version, &giver).await?;
-                self.transactions.rebase(composed)?;
-            }
+        if let Some(replay) = placed_replay {
+            replay.compose_adopted(self, lsn, entry).await?;
         }
         if let Some(root_publish) = root_publish.as_ref() && self.transactions.head().catalog().adopts_sketches() {
             let head = self.transactions.head();
@@ -932,14 +907,8 @@ impl Committed {
             crate::typed::bound_places::check_replay_bounds(self.transactions.head(), tx)?;
             self.prepare_index_reads(&record).await?;
         }
-        if let Record::Shard(shard_record @ (ShardRecord::Xact { .. } | ShardRecord::Copy { .. })) = &entry.record
-            && let Some((_, share)) = shard_record.share_of()
-            && !self.rooted(self.version_of(lsn, entry)?)
-        {
-            let record = crate::log_entry::share_for(share, self.transactions.head(), ShardId::HOME)?;
-            let TransactionRecord::Tx(tx) = &record;
-            crate::typed::bound_places::check_replay_bounds(self.transactions.head(), tx)?;
-            self.prepare_index_reads(&record).await?;
+        if let Some(replay) = placed_replay {
+            replay.prepare_share(self, lsn, entry).await?;
         }
         Ok(())
     }
@@ -947,7 +916,7 @@ impl Committed {
     /// Prefetches at the head the reads `record` derives its index entries from ([`TransactState::index_reads`]) and
     /// hands them to the synchronous apply: a replica derives the entries the leader derived from the same log, and
     /// nothing derived is logged.
-    async fn prepare_index_reads(&mut self, record: &TransactionRecord) -> Result<()> {
+    pub async fn prepare_index_reads(&mut self, record: &TransactionRecord) -> Result<()> {
         self.transactions.prefetch_index_reads(&self.buffers, record).await
     }
 
@@ -1032,7 +1001,7 @@ impl Committed {
         Ok(version)
     }
 
-    fn home_prepared(&self) -> bool {
+    pub fn home_prepared(&self) -> bool {
         !self.transactions.head().meta.shard_placement().is_absent()
     }
 
@@ -1068,34 +1037,11 @@ impl Committed {
         if let Some(admission) = &admission {
             self.readable_schemas.require_reads(admission)?;
         }
-        let control = entry.coordinates.stream == FrameStream::Control;
-        if control && !self.home_prepared() {
-            return Err(Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED, "A Control frame precedes the first durable Prepare"));
-        }
-        let control_record = match &entry.record {
-            Record::Shard(record) if control && record.is_control_entry() => Some(record),
-            _ if control => return Err(Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED, "Control requires a placement-control record")),
-            Record::Shard(ShardRecord::Lease { .. } | ShardRecord::Mark { tenure_from: Some(_), .. } | ShardRecord::FenceIntent { .. }
-                | ShardRecord::LossBatch { .. } | ShardRecord::LossOwnerDecided { .. }) => {
-                return Err(Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED, "A Lease, explicit Mark tenure, fence intent or loss batch record requires Control"));
-            }
-            _ => None,
+        let placed_replay = self.placed_replay_for(&entry)?;
+        let control_record = match placed_replay {
+            Some(replay) => replay.admit(self, lsn, &entry)?,
+            None => None,
         };
-        if let Record::Shard(ShardRecord::Held { v, .. }) = &entry.record
-            && (!self.home_prepared() || entry.coordinates.version(lsn)?.0 >= *v)
-        {
-            return Err(Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED, "A Held follows Prepare and precedes its Xact version"));
-        }
-        // Refused before its header's witness folds, so a refused record leaves the replay as it was. A `Place` folds
-        // into the placement map and an `Adopted` carries a copied tail, neither of which a database of one shard ever
-        // writes before a topology change (SHARD-v1 §8, §9). A reservation belongs to the ordering authority in either
-        // topology. The cross-shard protocol's records (§6) are read only from home's log of a database of shards.
-        if let Record::Shard(record) = &entry.record
-            && !matches!(record, ShardRecord::Place { .. } | ShardRecord::Adopted { .. })
-            && !(self.sharded && (cross_shard(record) || stage_2(record) || (control && record.is_control_entry())))
-        {
-            return Err(record.unsupported());
-        }
         let frame_version = resolve_version(self, lsn, &entry)?;
         for folded in &entry.witnessed {
             let witness = folded.interval();
@@ -1109,7 +1055,7 @@ impl Committed {
         if let Some(record) = control_record {
             let covered = self.root.as_ref().is_some_and(|root| lsn.0 <= root.root_publish.through.0);
             if !covered {
-                self.transactions.fold_control(|meta| meta.fold_shard_control(record, frame_version.0))?;
+                placed_replay.expect("authorised control entry").fold_control(self, record, frame_version)?;
             }
             self.advance(lsn, entry.epoch, entry.record, entry.sections, charge);
             return Ok(None);
@@ -1417,62 +1363,14 @@ impl Committed {
             }
         }
         match &entry.record {
-            Record::Shard(place @ ShardRecord::Place { .. }) => {
-                if !self.rooted(frame_version) {
-                    self.transactions.fold_place(place, frame_version.0, ShardId::HOME)?;
-                }
-            }
             Record::Reservation(record) => {
                 if !self.rooted(frame_version) {
                     self.transactions.fold_control(|meta| meta.fold_reservation(record))?;
                 }
             }
-            // Where a shard's stream lives, and the version lease (SHARD-v1 §9, V7). Only home's log of a database of shards
-            // holds one, which the guard above checks.
-            Record::Shard(record @ (ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. })) => {
-                if !self.rooted(frame_version) {
-                    self.transactions.fold_control(|meta| meta.fold_shard_record(record, frame_version.0))?;
-                }
+            Record::Shard(_) => {
+                receipt = placed_replay.expect("authorised placed entry").fold(self, &entry.record, frame_version).await?;
             }
-            // The scoped erase's control record (SHARD-v2 §5.1): home's write-ahead `ScopedGrant`, whose entry a successor home
-            // owes. Only home's log of a database of shards holds one.
-            Record::Shard(record @ ShardRecord::ScopedGrant { .. }) => {
-                if !self.rooted(frame_version) {
-                    self.transactions.fold_control(|meta| meta.fold_shard_record(record, frame_version.0))?;
-                }
-            }
-            // A declared loss of an owner and its succession (SHARD-v2 R60 L1, L2): home's records of who writes the lost
-            // owner's stream from which cut. Only home's log of a database of shards holds one.
-            Record::Shard(record @ (ShardRecord::ShardLossDeclared { .. } | ShardRecord::ShardSuccession { .. } | ShardRecord::OwnerSegment { .. }
-                | ShardRecord::ScanCovered { .. } | ShardRecord::CutoverChecked { .. })) => {
-                if !self.rooted(frame_version) {
-                    self.transactions.fold_control(|meta| meta.fold_shard_record(record, frame_version.0))?;
-                }
-            }
-            Record::Shard(record @ (ShardRecord::Lease { .. } | ShardRecord::FenceIntent { .. }
-                | ShardRecord::LossBatch { .. } | ShardRecord::LossOwnerDecided { .. })) => return Err(record.unsupported()),
-            // The adopted frames are copied into the record (SHARD-v1 §9 step 2). A database of one stream never writes
-            // one.
-            Record::Shard(ShardRecord::Adopted { place, from, root, tail, giver_edep }) => {
-                if self.sharded && !self.rooted(frame_version) {
-                    self.fold_adopted(Version(*place), *from, root.is_some(), tail).await?;
-                    self.transactions.fold_control(|head| head.with_merge_custody_edep(frame_version, *giver_edep))?;
-                }
-            }
-            // The cross-shard protocol (SHARD-v2 §4): the coordinator's `Xact` is the commit point and carries every
-            // participant's share; a participant's copy carries its own. Only a committed share folds, at the
-            // decision's version `v`, the transaction's one serialization point on every participant; a refused or
-            // voided decision folds nothing. Its frame's own version says whether a root already holds it.
-            Record::Shard(shard_record @ (ShardRecord::Xact { .. } | ShardRecord::Copy { .. })) => {
-                if let Some((v, share)) = shard_record.share_of()
-                    && !self.rooted(frame_version)
-                {
-                    let record = crate::log_entry::share_for(share, self.transactions.head(), ShardId::HOME)?;
-                    receipt = self.transactions.apply(v, record)?;
-                }
-            }
-            Record::Shard(ShardRecord::Held { .. }) => {}
-            // Its header's witness is all it carries, folded above.
             Record::Beacon => {}
         }
         self.advance(lsn, entry.epoch, entry.record, entry.sections, charge);
@@ -1560,131 +1458,12 @@ mod stage_2_tests {
             record: reservation, epoch: WriterEpoch(1), fork: None, sections: Default::default(),
             witnessed: Vec::new(), coordinates: Default::default(),
         };
-        assert!(!only_shards_hold(&entry));
+        let bytes = crate::log_entry::encode_continuing(&entry.record, &entry.sections).unwrap();
+        let (record, sections) = crate::log_entry::decode_continuing(&bytes).unwrap();
+        assert_eq!((record, sections), (entry.record, entry.sections));
     }
 
-    #[tokio::test]
-    async fn control_reads_after_prepare_before_place_and_leaves_home_versions_ordered() {
-        use rtdb_format::log_record::shard::CopyKind;
 
-        let database = Uuid::from_u128(42);
-        let catalogs = crate::follower::tests::test_catalogs();
-        let head = rtdb_fold_persisted::catalog::roots::empty(database, &catalogs);
-        let mut state = Committed::over(head, &catalogs, std::time::Duration::from_secs(60), Lsn(1), None).await.unwrap();
-        let frame = |at: u64, version: u64, ordinal, stream, record| Entry {
-            record: Record::Shard(record), epoch: WriterEpoch(1), fork: None, sections: Default::default(), witnessed: Vec::new(),
-            coordinates: FrameCoordinates { stream, offset: version as i64 - at as i64, ordinal },
-        };
-        let lease = |at, ordinal| frame(at, 10, ordinal, FrameStream::Control, ShardRecord::Lease {
-            lease_v: 30, lease_t: 90, lease_r: 10, issued: vec![], home_epoch: 7, tenure_from: (ordinal == 0).then_some(11),
-        });
-        let prefix_error = state.apply(Lsn(1), lease(1, 0), 0).await.err().unwrap();
-        assert_eq!(prefix_error.code, rtdb_log::errors::LOG_CORRUPTED);
-        assert_eq!(state.head, Lsn(0));
-        assert!(!state.sharded());
-
-        let prepare = frame(1, 2, 0, FrameStream::Home, ShardRecord::Prepare { shard: ShardId(1), database: Uuid::from_u128(2), capacity: 16 });
-        state.make_resident(Lsn(1), &prepare).await.unwrap();
-        state.apply(Lsn(1), prepare, 0).await.unwrap();
-        state.apply(Lsn(2), lease(2, 0), 0).await.unwrap();
-        state.apply(Lsn(3), lease(3, 1), 0).await.unwrap();
-        let copy = frame(4, 8, 0, FrameStream::Home, ShardRecord::Copy { v: 8, kind: CopyKind::Void });
-        state.apply(Lsn(4), copy, 0).await.unwrap();
-        assert_eq!(state.home.last(), Some((Lsn(4), Version(8))));
-        assert_eq!(state.floor_lsn(Version(10)).unwrap(), Lsn(4));
-        assert_eq!(state.version_at(Lsn(3)).unwrap(), Version(10));
-        assert_eq!(state.stream_top(), Some(Version(10)));
-        assert_eq!(state.stream.version(Lsn(4)).unwrap(), Version(10));
-        assert_eq!(state.transactions.head().meta.shard_placement().lease().unwrap().through_version, 30);
-
-        let repeated = state.apply(Lsn(5), lease(5, 1), 0).await.err().unwrap();
-        assert_eq!(repeated.code, crate::errors::STREAM_REGRESSED);
-    }
-
-    #[tokio::test]
-    async fn home_replay_skips_held_when_only_home_is_open() {
-        let database = Uuid::from_u128(42);
-        let catalogs = crate::follower::tests::test_catalogs();
-        let head = rtdb_fold_persisted::catalog::roots::empty(database, &catalogs);
-        let prepare = ShardRecord::Prepare { shard: ShardId(1), database: Uuid::from_u128(2), capacity: 16 };
-        let prepared = head.meta.fold_shard_record(&prepare, 2).unwrap();
-        let placement = prepared.shard_placement().clone();
-        let head = head.with_meta(Arc::new(prepared));
-        let mut state = Committed::over(head, &catalogs, std::time::Duration::from_secs(60), Lsn(3), None).await.unwrap();
-        assert!(!state.sharded());
-        let held = |v| Entry {
-            record: Record::Shard(ShardRecord::Held { hold: None,
-                v, coordinator: ShardId(1), coordinator_epoch: 4, transaction: [4; 32], terminal_at: v + 2, terminal_time: rtdb_value::timestamp::Timestamp(25),
-            }),
-            epoch: WriterEpoch(7), fork: None, sections: Default::default(), witnessed: Vec::new(),
-            coordinates: FrameCoordinates { stream: FrameStream::Home, offset: 2, ordinal: 0 },
-        };
-        state.make_resident(Lsn(3), &held(8)).await.unwrap();
-        let error = state.apply(Lsn(3), held(5), 0).await.err().unwrap();
-        assert_eq!(error.code, rtdb_log::errors::LOG_CORRUPTED);
-        assert!(state.apply(Lsn(3), held(8), 0).await.unwrap().is_none());
-        assert_eq!(state.home.last(), Some((Lsn(3), Version(5))));
-        assert_eq!(state.transactions.head().meta.shard_placement(), &placement);
-    }
-
-    #[tokio::test]
-    async fn control_reads_from_the_opening_placement_fold_without_a_prepare_frame() {
-        let database = Uuid::from_u128(42);
-        let catalogs = crate::follower::tests::test_catalogs();
-        let head = rtdb_fold_persisted::catalog::roots::empty(database, &catalogs);
-        let prepare = ShardRecord::Prepare { shard: ShardId(1), database: Uuid::from_u128(2), capacity: 16 };
-        let prepared = head.meta.fold_shard_record(&prepare, 2).unwrap();
-        let head = head.with_meta(Arc::new(prepared));
-        let mut state = Committed::over(head, &catalogs, std::time::Duration::from_secs(60), Lsn(3), None).await.unwrap();
-        let lease = Entry {
-            record: Record::Shard(ShardRecord::Lease {
-                lease_v: 12, lease_t: 90, lease_r: 10, issued: vec![], home_epoch: 7, tenure_from: Some(3),
-            }),
-            epoch: WriterEpoch(7),
-            fork: None,
-            sections: Default::default(),
-            witnessed: Vec::new(),
-            coordinates: FrameCoordinates { stream: FrameStream::Control, offset: -1, ordinal: 0 },
-        };
-        state.make_resident(Lsn(3), &lease).await.unwrap();
-        state.apply(Lsn(3), lease, 0).await.unwrap();
-        assert_eq!(state.stream_top(), Some(Version(2)));
-        assert_eq!(state.transactions.head().meta.shard_placement().lease().unwrap().through_version, 12);
-    }
-
-    #[test]
-    fn stage_2_s_records_fold_into_the_placement_map() {
-        use rtdb_fold_persisted::history::{OwnStream, VersionLease};
-        let database = Uuid::from_u128(5);
-        let records = [
-            ShardRecord::Prepare { shard: ShardId(1), database, capacity: 16 },
-            ShardRecord::Stream { shard: ShardId(1), database },
-            ShardRecord::Mark { time_floor: None, tenure_from: None, issued: Vec::new(), w: 90, lease_v: 90, lease_t: 7, lease_r: 0, last_grant: rtdb_format::log_record::shard::LastGrant::Delta(Vec::new()), home_epoch: 0, fold: [0; 32] },
-        ];
-        let mut meta = DbHead::genesis([1; 16]);
-        for (offset, record) in records.iter().enumerate() {
-            assert!(stage_2(record));
-            let at = 4 + offset as u64;
-            // R79 §3.1: a Mark carries the fold the replay computes for it, as home writes one.
-            let record = match record {
-                ShardRecord::Mark { w, lease_v, lease_t, lease_r, last_grant, issued, home_epoch, time_floor, .. } => ShardRecord::Mark {
-                    time_floor: *time_floor, tenure_from: None, w: *w, lease_v: *lease_v, lease_t: *lease_t, lease_r: *lease_r, last_grant: last_grant.clone(), issued: issued.clone(),
-                    home_epoch: *home_epoch,
-                    fold: meta.shard_placement().compose_mark_fold(*w, *lease_v, *lease_t, *lease_r, last_grant, issued, *home_epoch, at).unwrap(),
-                },
-                other => other.clone(),
-            };
-            meta = meta.fold_shard_record(&record, at).unwrap();
-        }
-        let placement = meta.shard_placement();
-        assert_eq!(placement.stream_of(ShardId(1)), Some(OwnStream { database: database.into_bytes(), since: 5 }));
-        assert_eq!(placement.prepared().count(), 0);
-        assert_eq!(placement.lease(), Some(VersionLease { through_version: 90, through_micros: 7, through_reservation: 0 }));
-        let void = ShardRecord::Copy { v: 1, kind: rtdb_format::log_record::shard::CopyKind::Void };
-        assert!(!stage_2(&void));
-        assert_eq!(meta.fold_shard_record(&void, 8).unwrap().shard_placement(), placement,
-            "a record that moves no placement folds nothing");
-    }
 }
 
 #[cfg(test)]
