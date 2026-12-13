@@ -878,7 +878,7 @@ impl TypedProjections {
         &self, head: &HeadState, storage: &Arc<BufferPool>, record: &rtdb_fold_persisted::catalog::PublishRecord,
     ) -> Result<()> {
         use rtdb_fold_persisted::catalog::Retirement;
-        use rtdb_value::error::{ConflictKind, Kind};
+        use rtdb_value::error::PublicationMoveCause;
 
         let retired: BTreeSet<_> = record.retirements().iter().filter_map(|retirement| match retirement {
             Retirement::File(name) => Some(*name),
@@ -889,7 +889,7 @@ impl TypedProjections {
             .map(|(identity, _)| identity).collect();
         if retired.is_empty() && added.is_empty() && backfill.is_none() { return Ok(()); }
         let Ok(table) = head.catalog().published_table(record) else { return Ok(()) };
-        let moved = || Anomaly::from_code(Kind::Conflict(ConflictKind::PublicationMoved).code(),
+        let moved = || Anomaly::publication_moved(PublicationMoveCause::Root,
             "Index section publication no longer matches the ordered table definition");
         if let Some((identity, generation)) = backfill {
             let maintained = self.maintained(head, storage, head.cut().system_time, table).await?;

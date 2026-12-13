@@ -6,14 +6,14 @@ use prost::Message;
 use rtdb_value::error::{
     Anomaly, BusyKind, Code, ConflictKind, FaultKind, ForbiddenKind, IncorrectKind,
     InterruptedKind, Kind, LimitKind as NativeLimit, NotFoundKind, OutcomeEffect as NativeEffect,
-    Overload, ReservationStock, ReservationStockExhaustion, RouteRefusal as NativeRoute, UnavailableKind, UnsupportedKind,
+    Overload, PublicationMoveCause, ReservationStock, ReservationStockExhaustion, RouteRefusal as NativeRoute, UnavailableKind, UnsupportedKind,
 };
 
 use crate::error::v1::{
     Error, ErrorDiagnostics, ErrorKind, LimitKind as WireLimit, OutcomeEffect as WireEffect,
     OverloadDimension as WireOverload, ReservationStockExhausted,
     reservation_stock_exhausted::Stock as WireReservationStock,
-    Moved as WireMoved, RouteRefusal as WireRoute, route_refusal::Refusal as WireRouteOneof,
+    Moved as WireMoved, PublicationMovedCause as WirePublicationMoveCause, RouteRefusal as WireRoute, route_refusal::Refusal as WireRouteOneof,
 };
 
 pub fn wire_kind(kind: &Kind) -> ErrorKind {
@@ -72,6 +72,7 @@ pub fn wire_kind(kind: &Kind) -> ErrorKind {
         }
         Kind::Incorrect(IncorrectKind::KeyColumnChanged) => ErrorKind::IncorrectKeyColumnChanged,
         Kind::Incorrect(IncorrectKind::ReservedColumn) => ErrorKind::IncorrectReservedColumn,
+        Kind::Incorrect(IncorrectKind::PublicationWrongDatabase) => ErrorKind::IncorrectPublicationWrongDatabase,
         Kind::Incorrect(IncorrectKind::MemberIpv4) => ErrorKind::IncorrectMemberIpv4,
         Kind::Conflict(ConflictKind::RankedContinuationStale) => ErrorKind::ConflictRankedContinuationStale,
         Kind::Conflict(ConflictKind::FusionImageConflict) => ErrorKind::ConflictFusionImage,
@@ -146,7 +147,7 @@ pub fn wire_kind(kind: &Kind) -> ErrorKind {
         Kind::Conflict(ConflictKind::Duplicate) => ErrorKind::ConflictDuplicate,
         Kind::Conflict(ConflictKind::CapacityExceeded) => ErrorKind::ConflictCapacityExceeded,
         Kind::Conflict(ConflictKind::ReservationStockExhausted(_)) => ErrorKind::ConflictReservationStockExhausted,
-        Kind::Conflict(ConflictKind::PublicationMoved) => ErrorKind::ConflictPublicationMoved,
+        Kind::Conflict(ConflictKind::PublicationMoved { .. }) => ErrorKind::ConflictPublicationMoved,
         Kind::Busy(BusyKind::StagingExhausted) => ErrorKind::BusyStagingExhausted,
         Kind::Busy(BusyKind::ErasureBehind) => ErrorKind::BusyErasureBehind,
         Kind::Busy(BusyKind::EraseStagingHeld) => ErrorKind::BusyEraseStagingHeld,
@@ -339,6 +340,15 @@ pub fn encode_anomaly(native: &Anomaly) -> Error {
             _ => None,
         },
         busy_code: native.busy_code().map(str::to_owned),
+        publication_moved_cause: match kind {
+            Kind::Conflict(ConflictKind::PublicationMoved { cause }) => Some(match cause {
+                PublicationMoveCause::Manifest => WirePublicationMoveCause::Manifest,
+                PublicationMoveCause::Root => WirePublicationMoveCause::Root,
+                PublicationMoveCause::Placement => WirePublicationMoveCause::Placement,
+                PublicationMoveCause::Lease => WirePublicationMoveCause::Lease,
+            }.into()),
+            _ => None,
+        },
     }
 }
 
@@ -409,6 +419,7 @@ pub fn decode_anomaly(wire: &Error) -> Anomaly {
         }
         ErrorKind::IncorrectKeyColumnChanged => Kind::Incorrect(IncorrectKind::KeyColumnChanged),
         ErrorKind::IncorrectReservedColumn => Kind::Incorrect(IncorrectKind::ReservedColumn),
+        ErrorKind::IncorrectPublicationWrongDatabase => Kind::Incorrect(IncorrectKind::PublicationWrongDatabase),
         ErrorKind::IncorrectMemberIpv4 => Kind::Incorrect(IncorrectKind::MemberIpv4),
         ErrorKind::ConflictRankedContinuationStale => Kind::Conflict(ConflictKind::RankedContinuationStale),
         ErrorKind::ConflictFusionImage => Kind::Conflict(ConflictKind::FusionImageConflict),
@@ -493,7 +504,13 @@ pub fn decode_anomaly(wire: &Error) -> Anomaly {
         ErrorKind::ConflictReservationStockExhausted => wire.reservation_stock_exhausted.as_ref()
             .and_then(native_reservation_stock)
             .map_or(Kind::Fault(FaultKind::Internal), |exhaustion| Kind::Conflict(ConflictKind::ReservationStockExhausted(exhaustion))),
-        ErrorKind::ConflictPublicationMoved => Kind::Conflict(ConflictKind::PublicationMoved),
+        ErrorKind::ConflictPublicationMoved => match wire.publication_moved_cause.and_then(|cause| WirePublicationMoveCause::try_from(cause).ok()) {
+            Some(WirePublicationMoveCause::Manifest) => Kind::Conflict(ConflictKind::PublicationMoved { cause: PublicationMoveCause::Manifest }),
+            Some(WirePublicationMoveCause::Root) => Kind::Conflict(ConflictKind::PublicationMoved { cause: PublicationMoveCause::Root }),
+            Some(WirePublicationMoveCause::Placement) => Kind::Conflict(ConflictKind::PublicationMoved { cause: PublicationMoveCause::Placement }),
+            Some(WirePublicationMoveCause::Lease) => Kind::Conflict(ConflictKind::PublicationMoved { cause: PublicationMoveCause::Lease }),
+            Some(WirePublicationMoveCause::Unspecified) | None => Kind::Fault(FaultKind::Internal),
+        },
         ErrorKind::BusyStagingExhausted => Kind::Busy(BusyKind::StagingExhausted),
         ErrorKind::BusyErasureBehind => Kind::Busy(BusyKind::ErasureBehind),
         ErrorKind::BusyEraseStagingHeld => Kind::Busy(BusyKind::EraseStagingHeld),
@@ -593,6 +610,20 @@ pub fn encode_code(code: Code, message: impl Into<String>) -> Error {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn publication_movement_round_trips_one_code_and_each_cause() {
+        for cause in [PublicationMoveCause::Manifest, PublicationMoveCause::Root,
+            PublicationMoveCause::Placement, PublicationMoveCause::Lease] {
+            let error = Anomaly::publication_moved(cause, "Staging premise changed");
+            let wire = encode_anomaly(&error);
+            assert_eq!(wire.kind, ErrorKind::ConflictPublicationMoved as i32);
+            assert_eq!(decode_anomaly(&wire).kind, error.kind);
+            assert_eq!(decode_anomaly(&wire).code.name, "rtdb.error/conflict-publication-moved");
+            let malformed = Error { publication_moved_cause: None, ..wire };
+            assert_eq!(decode_anomaly(&malformed).kind, Kind::Fault(FaultKind::Internal));
+        }
+    }
 
     #[test]
     fn rejected_grant_root_round_trips_public_versions() {
@@ -777,7 +808,7 @@ mod tests {
             (Kind::Conflict(ConflictKind::FusionImageConflict), ErrorKind::ConflictFusionImage),
             (Kind::Conflict(ConflictKind::Duplicate), ErrorKind::ConflictDuplicate),
             (Kind::Conflict(ConflictKind::CapacityExceeded), ErrorKind::ConflictCapacityExceeded),
-            (Kind::Conflict(ConflictKind::PublicationMoved), ErrorKind::ConflictPublicationMoved),
+            (Kind::Incorrect(IncorrectKind::PublicationWrongDatabase), ErrorKind::IncorrectPublicationWrongDatabase),
             (Kind::Busy(BusyKind::StagingExhausted), ErrorKind::BusyStagingExhausted),
             (Kind::Conflict(ConflictKind::UnitErasedSinceDecision), ErrorKind::ConflictUnitErasedSinceDecision),
             (Kind::Conflict(ConflictKind::EraseRetired), ErrorKind::ConflictEraseRetired),

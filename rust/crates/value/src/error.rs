@@ -158,6 +158,7 @@ pub enum IncorrectKind {
     KeyColumnChanged,
     /// Application DDL names a stored system column reserved for the engine.
     ReservedColumn,
+    PublicationWrongDatabase,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -209,6 +210,15 @@ pub enum ForbiddenKind {
     FenceEnrolledCellMove,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum PublicationMoveCause {
+    Manifest,
+    Root,
+    Placement,
+    Lease,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum ConflictKind {
@@ -221,7 +231,7 @@ pub enum ConflictKind {
     FusionImageConflict,
     ReadExpired,
     KeyConflict,
-    PublicationMoved,
+    PublicationMoved { cause: PublicationMoveCause },
     Suspended,
     HeadMoved,
     CutUndone,
@@ -498,7 +508,7 @@ impl Kind {
                 | ConflictKind::RankedContinuationStale
                 | ConflictKind::FusionImageConflict
                 | ConflictKind::KeyConflict
-                | ConflictKind::PublicationMoved
+                | ConflictKind::PublicationMoved { .. }
                 | ConflictKind::Suspended
                 | ConflictKind::HeadMoved
                 | ConflictKind::CutUndone
@@ -667,6 +677,7 @@ impl Kind {
             Self::Conflict(ConflictKind::PreparedQueryOutOfDate) => "rtdb.error/conflict-prepared-query-out-of-date",
             Self::Incorrect(IncorrectKind::KeyColumnChanged) => "rtdb.reaction/key-column-changed",
             Self::Incorrect(IncorrectKind::ReservedColumn) => "rtdb.error/reserved-column",
+            Self::Incorrect(IncorrectKind::PublicationWrongDatabase) => "rtdb.error/incorrect-publication-wrong-database",
             Self::Incorrect(IncorrectKind::MemberIpv4) => "rtdb.net/member-ipv4",
             Self::Conflict(ConflictKind::RankedContinuationStale) => "rtdb.error/conflict-ranked-continuation-stale",
             Self::Conflict(ConflictKind::FusionImageConflict) => "rtdb.error/conflict-fusion-image",
@@ -708,7 +719,7 @@ impl Kind {
             Self::Conflict(ConflictKind::Duplicate) => "rtdb.error/conflict-duplicate",
             Self::Conflict(ConflictKind::CapacityExceeded) => "rtdb.error/conflict-capacity-exceeded",
             Self::Conflict(ConflictKind::ReservationStockExhausted(_)) => "rtdb.error/conflict-reservation-stock-exhausted",
-            Self::Conflict(ConflictKind::PublicationMoved) => "rtdb.error/conflict-publication-moved",
+            Self::Conflict(ConflictKind::PublicationMoved { .. }) => "rtdb.error/conflict-publication-moved",
             Self::Conflict(ConflictKind::PoolNotEmpty) => "rtdb.error/conflict-pool-not-empty",
             Self::Conflict(ConflictKind::PoolClosed) => "rtdb.error/conflict-pool-closed",
             Self::Conflict(ConflictKind::GrantRootRotationStale) => "rtdb.error/conflict-grant-root-rotation-stale",
@@ -878,6 +889,10 @@ mod context {
 }
 
 impl Anomaly {
+    pub fn publication_moved(cause: PublicationMoveCause, message: impl Into<String>) -> Self {
+        Self::from_code(Kind::Conflict(ConflictKind::PublicationMoved { cause }).code(), message)
+    }
+
     /// One typed construction point binding an owner-declared `Code` (and its fixed `Kind`) to a message.
     pub fn from_code(code: Code, message: impl Into<String>) -> Self {
         Self { kind: code.kind.clone(), code, message: Some(message.into()), context: BTreeMap::new(),

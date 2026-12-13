@@ -653,6 +653,7 @@
    "rtdb.error/incorrect-out-of-window",
    "rtdb.error/incorrect-pin-conflict",
    "rtdb.error/incorrect-protocol-violation",
+   "rtdb.error/incorrect-publication-wrong-database",
    "rtdb.error/incorrect-transaction-characteristics-fixed",
    "rtdb.error/incorrect-unindexed-tx",
    "rtdb.error/incorrect-unit-id-too-short",
@@ -1719,7 +1720,6 @@
    "rtdb.writer/ingestion-interrupted",
    "rtdb.writer/parked-root-unapplied",
    "rtdb.writer/staging-exhausted",
-   "rtdb.writer/staging-root-moved",
    "rtdb.writer/write-outcome-unknown",
    "rtdb.xtdb-wire/allocation-overflow",
    "rtdb.xtdb-wire/clojure-form",
@@ -2304,6 +2304,7 @@
    "rtdb.data.v1.Refusal.LimitKind",
    "rtdb.data.v1.Refusal.OutsideWindow.Side",
    "rtdb.data.v1.Refusal.OverloadDimension",
+   "rtdb.data.v1.Refusal.PublicationMoved.Cause",
    "rtdb.data.v1.Refusal.ReservationStockExhausted.Stock",
    "rtdb.data.v1.Refusal.RetiredCause",
    "rtdb.data.v1.Refusal.SplitChildRejected.Cause",
@@ -2317,6 +2318,7 @@
    "rtdb.error.v1.LimitKind",
    "rtdb.error.v1.OutcomeEffect",
    "rtdb.error.v1.OverloadDimension",
+   "rtdb.error.v1.PublicationMovedCause",
    "rtdb.error.v1.ReservationStockExhausted.Stock",
    "rtdb.fold.HistoryAccessKind",
    "rtdb.fold.IntervalUnitKind",
@@ -4116,6 +4118,7 @@
    "rtdb.data.v1.Refusal.OutsideWindow.side=1",
    "rtdb.data.v1.Refusal.Overloaded.dimension=1",
    "rtdb.data.v1.Refusal.PoolHeadReplayHistoryLoss.interval=1",
+   "rtdb.data.v1.Refusal.PublicationMoved.cause=1",
    "rtdb.data.v1.Refusal.Redirect.addr=2",
    "rtdb.data.v1.Refusal.Redirect.node=1",
    "rtdb.data.v1.Refusal.RegistryOwnerEvidence.edep_evidence=4",
@@ -4230,6 +4233,7 @@
    "rtdb.data.v1.Refusal.pool_not_empty=73",
    "rtdb.data.v1.Refusal.protected_row_unreadable=77",
    "rtdb.data.v1.Refusal.publication_moved=87",
+   "rtdb.data.v1.Refusal.publication_wrong_database=144",
    "rtdb.data.v1.Refusal.ranked_continuation_stale=121",
    "rtdb.data.v1.Refusal.reaction_firing_not_pending=129",
    "rtdb.data.v1.Refusal.recorded_cut=25",
@@ -4581,6 +4585,7 @@
    "rtdb.error.v1.Error.kind=1",
    "rtdb.error.v1.Error.message=3",
    "rtdb.error.v1.Error.overload=7",
+   "rtdb.error.v1.Error.publication_moved_cause=16",
    "rtdb.error.v1.Error.reservation_stock_exhausted=14",
    "rtdb.error.v1.Error.root_id=10",
    "rtdb.error.v1.Error.root_pool=13",
@@ -6977,6 +6982,7 @@
    "rtdb.data.v1.Refusal.OutsideWindow",
    "rtdb.data.v1.Refusal.Overloaded",
    "rtdb.data.v1.Refusal.PoolHeadReplayHistoryLoss",
+   "rtdb.data.v1.Refusal.PublicationMoved",
    "rtdb.data.v1.Refusal.Redirect",
    "rtdb.data.v1.Refusal.RegistryOwnerEvidence",
    "rtdb.data.v1.Refusal.Rescope",
@@ -7799,6 +7805,11 @@
    "rtdb.data.v1.Refusal.OverloadDimension.OVERLOAD_DIMENSION_UNSPECIFIED=0",
    "rtdb.data.v1.Refusal.OverloadDimension.OVERLOAD_DIMENSION_WAKES_IN_FLIGHT=2",
    "rtdb.data.v1.Refusal.OverloadDimension.OVERLOAD_DIMENSION_WATCH_SESSION_BYTES=12",
+   "rtdb.data.v1.Refusal.PublicationMoved.Cause.CAUSE_UNSPECIFIED=0",
+   "rtdb.data.v1.Refusal.PublicationMoved.Cause.LEASE=4",
+   "rtdb.data.v1.Refusal.PublicationMoved.Cause.MANIFEST=1",
+   "rtdb.data.v1.Refusal.PublicationMoved.Cause.PLACEMENT=3",
+   "rtdb.data.v1.Refusal.PublicationMoved.Cause.ROOT=2",
    "rtdb.data.v1.Refusal.ReservationStockExhausted.Stock.STOCK_COUNT=1",
    "rtdb.data.v1.Refusal.ReservationStockExhausted.Stock.STOCK_LEASE_TIME=2",
    "rtdb.data.v1.Refusal.ReservationStockExhausted.Stock.STOCK_UNSPECIFIED=0",
@@ -7937,6 +7948,7 @@
    "rtdb.error.v1.ErrorKind.ERROR_KIND_INCORRECT_OUT_OF_WINDOW=53",
    "rtdb.error.v1.ErrorKind.ERROR_KIND_INCORRECT_PIN_CONFLICT=52",
    "rtdb.error.v1.ErrorKind.ERROR_KIND_INCORRECT_PROTOCOL_VIOLATION=2",
+   "rtdb.error.v1.ErrorKind.ERROR_KIND_INCORRECT_PUBLICATION_WRONG_DATABASE=174",
    "rtdb.error.v1.ErrorKind.ERROR_KIND_INCORRECT_RESERVED_COLUMN=173",
    "rtdb.error.v1.ErrorKind.ERROR_KIND_INCORRECT_TRANSACTION_CHARACTERISTICS_FIXED=3",
    "rtdb.error.v1.ErrorKind.ERROR_KIND_INCORRECT_UNINDEXED_TX=8",
@@ -8004,6 +8016,11 @@
    "rtdb.error.v1.OverloadDimension.OVERLOAD_DIMENSION_UNSPECIFIED=0",
    "rtdb.error.v1.OverloadDimension.OVERLOAD_DIMENSION_WAKES_IN_FLIGHT=2",
    "rtdb.error.v1.OverloadDimension.OVERLOAD_DIMENSION_WATCH_SESSION_BYTES=12",
+   "rtdb.error.v1.PublicationMovedCause.PUBLICATION_MOVED_CAUSE_LEASE=4",
+   "rtdb.error.v1.PublicationMovedCause.PUBLICATION_MOVED_CAUSE_MANIFEST=1",
+   "rtdb.error.v1.PublicationMovedCause.PUBLICATION_MOVED_CAUSE_PLACEMENT=3",
+   "rtdb.error.v1.PublicationMovedCause.PUBLICATION_MOVED_CAUSE_ROOT=2",
+   "rtdb.error.v1.PublicationMovedCause.PUBLICATION_MOVED_CAUSE_UNSPECIFIED=0",
    "rtdb.error.v1.ReservationStockExhausted.Stock.STOCK_COUNT=1",
    "rtdb.error.v1.ReservationStockExhausted.Stock.STOCK_LEASE_TIME=2",
    "rtdb.error.v1.ReservationStockExhausted.Stock.STOCK_UNSPECIFIED=0",
@@ -15761,6 +15778,12 @@
     "error.code rtdb.catalog/anchor-table"
    ],
    "reason": "S3E retire"
+  },
+  {
+   "names": [
+    "error.code rtdb.writer/staging-root-moved"
+   ],
+   "reason": "PC-D11: all staged-publication movement uses the same typed conflict code with its deciding cause."
   }
  ]
 }

@@ -35,7 +35,8 @@ pub const fn sqlstate(kind: &Kind) -> SqlState {
             | IncorrectKind::PinConflict
             | IncorrectKind::OutOfWindow
             | IncorrectKind::NotDisposed
-            | IncorrectKind::NotEnded => SqlState("08P01"),
+            | IncorrectKind::NotEnded
+            | IncorrectKind::PublicationWrongDatabase => SqlState("08P01"),
             IncorrectKind::TransactionCharacteristicsFixed => SqlState("25001"),
             IncorrectKind::NumericValueOutOfRange => SqlState("22003"),
             IncorrectKind::UnindexedTx => SqlState("0B000"),
@@ -80,7 +81,7 @@ pub const fn sqlstate(kind: &Kind) -> SqlState {
             ConflictKind::SerializationFailure
             | ConflictKind::UnitErasedSinceDecision
             | ConflictKind::EraseRetired
-            | ConflictKind::PublicationMoved
+            | ConflictKind::PublicationMoved { .. }
             | ConflictKind::OptimisticConflict
             | ConflictKind::ReadExpired
             | ConflictKind::RankedContinuationStale

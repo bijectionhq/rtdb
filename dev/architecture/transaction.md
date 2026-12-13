@@ -359,7 +359,9 @@ Inline Submit orders ordinary guards before its global expectations.
 Publish uses the assembled common guard order across manifest parts and then its terminal part.
 Publish rejects a manifest whose false arm has no condition and judges one branch across all its parts.
 It returns the part digest and the exact manifest for subsequent replacement, publication or abandonment.
-PublicationMoved means the supplied digest or manifest differs from the held one, and StagingExhausted means Stage would exceed the available staging stock.
+PublicationMoved names the changed staging premise with a Manifest, Root, Placement or Lease cause.
+PublicationWrongDatabase identifies a target mismatch before key classification.
+StagingExhausted means Stage would exceed the available staging stock.
 Publish requires the current writer epoch and returns the ordinary Submit reply, including the requested receipt seal.
 `PublishPages` uses the same decision and retained receipt, and returns bounded slices of the canonical SubmitReply under one commitment.
 The commitment names the database, keyed receipt and manifest, and binds the full reply including its original frame and cut evidence.

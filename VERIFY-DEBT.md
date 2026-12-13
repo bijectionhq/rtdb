@@ -6786,3 +6786,10 @@ Rust regressions and the new static mutation control are written and remain unru
 - The cold and awake Keeper-fence census comparison and the focused mutations for substituting folded time and swallowing authenticated archive refusal remain unrun.
 - Written and unrun: `cargo test --locked -p rtdb-cell --lib repair_advances_past_a_full_page_of_retired_invitations`.
   The second page resumes after a full retired-only page in the same summary revision and returns the Home invitation.
+
+### pc-d11 Wave 3 · publication movement
+
+- `cargo test --locked -p rtdb-wire publication_movement_round_trips_one_code_and_each_cause`
+- `cargo test --locked -p rtdb-writer publish_refuses_a_foreign_database_before_key_classification`
+- `cargo test --locked -p rtdb-writer publish_requires_every_staged_leg_live_at_its_grant`
+- `cargo test --locked -p rtdb-host --test flight staged_publication_stays_invisible_and_retries_publish_and_abandon_over_grpc`

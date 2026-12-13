@@ -22,7 +22,6 @@ pub const EXPIRY_SWEEP: Code = Code::new("rtdb.writer/expiry-sweep", Kind::Fault
 /// writer to resolve it: retried once its writer resolves.
 pub const FAMILY_ERASE_UNRESOLVED: Code = Code::new("rtdb.multi/family-erase-unresolved", Kind::Busy(BusyKind::Busy));
 pub const FENCED: Code = Code::new(rtdb_value::error::ADAPTER_FENCED, Kind::Conflict(ConflictKind::Fenced));
-pub const STAGING_ROOT_MOVED: Code = Code::new("rtdb.writer/staging-root-moved", Kind::Conflict(ConflictKind::PublicationMoved));
 pub const STAGING_EXHAUSTED: Code = Code::new("rtdb.writer/staging-exhausted", Kind::Busy(BusyKind::StagingExhausted));
 pub const FLOOR_PAST_HEAD: Code = Code::new("rtdb.multi/floor-past-head", Kind::Incorrect(IncorrectKind::Invalid));
 pub const FLUSH: Code = Code::new("rtdb/flush", Kind::Fault(FaultKind::Internal));

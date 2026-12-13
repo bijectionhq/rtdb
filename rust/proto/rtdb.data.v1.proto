@@ -4495,6 +4495,17 @@ message Refusal {
     optional uint64 limit = 2;
   }
 
+  message PublicationMoved {
+    enum Cause {
+      CAUSE_UNSPECIFIED = 0;
+      MANIFEST = 1;
+      ROOT = 2;
+      PLACEMENT = 3;
+      LEASE = 4;
+    }
+    Cause cause = 1;
+  }
+
   message CertificateRequired {
     Cut cut = 1;
   }
@@ -4623,8 +4634,8 @@ message Refusal {
     Empty not_seat = 85;
     // DEFINITE (NOT_APPLIED): the submit's speculative basis generation ended before decision.
     Empty generation_ended = 86;
-    // DEFINITE (NOT_APPLIED): the addressed part or manifest differs.
-    Empty publication_moved = 87;
+    // DEFINITE (NOT_APPLIED): the staging premise identified by cause no longer holds.
+    PublicationMoved publication_moved = 87;
     // DEFINITE (NOT_APPLIED): the replacement would exceed staging stock.
     Empty staging_exhausted = 88;
     // DEFINITE (NOT_APPLIED): the writer discarded the speculative decision and its append cannot land.
@@ -4671,6 +4682,7 @@ message Refusal {
     Empty fusion_image_conflict = 138;
     Empty key_column_changed = 142;
     Empty layout_generation_stale = 143;
+    Empty publication_wrong_database = 144;
   }
   reserved 139;
   reserved "edep_floor_unwitnessed";

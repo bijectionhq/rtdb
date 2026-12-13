@@ -2562,7 +2562,8 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let publish = proto::PublishRequest { target: Some(target(2)), manifest, ..Default::default() };
         let wrong = client.request(proto::PublishRequest { manifest: vec![0; 32].into(), ..publish.clone() });
         let failed = client.client.publish(wrong).await.unwrap_err();
-        assert!(matches!(decode_status_refusal(&failed).unwrap().reason, Some(Reason::PublicationMoved(_))));
+        assert!(matches!(decode_status_refusal(&failed).unwrap().reason,
+            Some(Reason::PublicationMoved(moved)) if moved.cause == proto::refusal::publication_moved::Cause::Manifest as i32));
         assert_eq!(count(&mut client, None).await, 0);
         let mut cuts = Vec::new();
         for _ in 0..2 {

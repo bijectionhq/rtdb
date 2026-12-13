@@ -2,7 +2,7 @@
 
 use rtdb_value::error::{
     Anomaly, AnomalyCategory, BusyKind, ConflictKind, ForbiddenKind, IncorrectKind, Kind, LimitKind as AnomalyLimit, NotFoundKind,
-    InterruptedKind, Overload, ReservationStock, RouteRefusal, UnavailableKind,
+    InterruptedKind, Overload, PublicationMoveCause, ReservationStock, RouteRefusal, UnavailableKind,
 };
 
 use crate::protocol::proto::{
@@ -159,7 +159,18 @@ pub(super) fn non_busy_anomaly_refusal(error: &Anomaly) -> Option<Reason> {
                 ReservationStock::LeaseTime => WireReservationStock::LeaseTime,
             }.into(),
         }),
-        Kind::Conflict(ConflictKind::PublicationMoved) => Reason::PublicationMoved(Empty {}),
+        Kind::Conflict(ConflictKind::PublicationMoved { cause }) => {
+            use proto::refusal::publication_moved::Cause;
+            Reason::PublicationMoved(proto::refusal::PublicationMoved {
+                cause: match cause {
+                    PublicationMoveCause::Manifest => Cause::Manifest,
+                    PublicationMoveCause::Root => Cause::Root,
+                    PublicationMoveCause::Placement => Cause::Placement,
+                    PublicationMoveCause::Lease => Cause::Lease,
+                }.into(),
+            })
+        }
+        Kind::Incorrect(IncorrectKind::PublicationWrongDatabase) => Reason::PublicationWrongDatabase(Empty {}),
         Kind::Conflict(ConflictKind::PoolNotEmpty) => Reason::PoolNotEmpty(Empty {}),
         Kind::Conflict(ConflictKind::PoolClosed) => Reason::PoolClosed(Empty {}),
         Kind::Conflict(ConflictKind::GrantRootRotationStale) => Reason::GrantRootRotationStale(GrantRootRotationStale {

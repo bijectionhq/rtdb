@@ -65,16 +65,16 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
     if let Some(live_until) = adapter.publication_live_until
         && commit_ts.is_none_or(|at| at >= live_until)
     {
-        return Err(Anomaly::from_code(
-            rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::PublicationMoved).code(),
+        return Err(Anomaly::publication_moved(
+            rtdb_value::error::PublicationMoveCause::Lease,
             "A staged leg is no longer live at the Publish grant",
         ));
     }
     if let Some(settlement) = &adapter.publication_settlement
         && view.meta().staging_root() != &settlement.predecessor
     {
-        return Err(Anomaly::from_code(
-            rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::Conflict).code(),
+        return Err(Anomaly::publication_moved(
+            rtdb_value::error::PublicationMoveCause::Root,
             "The staged-publication directory moved during preparation",
         ));
     }

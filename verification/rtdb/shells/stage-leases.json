@@ -46,7 +46,7 @@
         "rust/crates/writer/src/publication/directory.rs"
       ],
       "require": {
-        "a Publish takes the earliest deadline of every part and refuses a mix of leased and unleased parts (SHARD-v2 R71)": "let earliest = parts\\.values\\(\\)\\.filter_map\\(\\|part\\| part\\.lease_until\\)\\.min\\(\\);\\s*if earliest\\.is_some\\(\\) && parts\\.values\\(\\)\\.any\\(\\|part\\| part\\.lease_until\\.is_none\\(\\)\\) \\{\\s*return Err\\(moved\\(\\)\\);"
+        "a Publish takes the earliest deadline of every part and refuses a mix of leased and unleased parts (SHARD-v2 R71)": "let earliest = parts\\.values\\(\\)\\.filter_map\\(\\|part\\| part\\.lease_until\\)\\.min\\(\\);\\s*if earliest\\.is_some\\(\\) && parts\\.values\\(\\)\\.any\\(\\|part\\| part\\.lease_until\\.is_none\\(\\)\\) \\{\\s*return Err\\(moved\\(PublicationMoveCause::Lease\\)\\);"
       }
     },
     {

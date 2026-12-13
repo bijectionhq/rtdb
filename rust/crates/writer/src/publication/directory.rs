@@ -12,7 +12,7 @@ use rtdb_fold_persisted::{
 use rtdb_format::cow_page::{RootRef, Row};
 use rtdb_tx::{publication::{self, Part, PartCell, PartKey, PublicationId, PublicationPlacements}, transact::GuardedWrite};
 use rtdb_typed::submit::HistoryWindow;
-use rtdb_value::{error::{Anomaly, Result}, hash::Digest, labels::DecisionVisibility, timestamp::Timestamp, unit_digest::UnitDigest};
+use rtdb_value::{error::{Anomaly, PublicationMoveCause, Result}, hash::Digest, labels::DecisionVisibility, timestamp::Timestamp, unit_digest::UnitDigest};
 
 const ABANDON_PRUNE_PAGE: usize = 64;
 
@@ -85,7 +85,7 @@ impl<'a> Directory<'a> {
         }
         let receipt_key = publication::receipt_key(&id.principal, &id.key);
         if self.abandoned(root, &receipt_key).await?.is_some_and(|receipt| retained(receipt, witnessed_lo)) {
-            return Err(moved());
+            return Err(moved(PublicationMoveCause::Manifest));
         }
         let mut parts = self.entries(root, id).await?;
         let encoded = body.encode();
@@ -100,14 +100,14 @@ impl<'a> Directory<'a> {
         if let Some(previous_until) = previous.and_then(|part| part.lease_until)
             && lease.is_none_or(|(_, observed)| observed >= previous_until)
         {
-            return Err(moved());
+            return Err(moved(PublicationMoveCause::Lease));
         }
         if let Some(previous) = previous.filter(|part| part.digest == digest) {
             let staged = StagedPart { part: digest, manifest: manifest(&parts) };
             let Some((until, _)) = lease.filter(|(until, _)| previous.lease_until.is_none_or(|held| *until > held)) else {
                 return Ok((staged, None));
             };
-            if expected != Some(digest) { return Err(moved()); }
+            if expected != Some(digest) { return Err(moved(PublicationMoveCause::Manifest)); }
             let mut part = previous.clone();
             part.lease_until = Some(until);
             let growth = part.extension_bytes() - previous.extension_bytes();
@@ -118,7 +118,7 @@ impl<'a> Directory<'a> {
             return Ok((staged, Some(edit)));
         }
         if previous.map(|part| part.digest) != expected {
-            return Err(moved());
+            return Err(moved(PublicationMoveCause::Manifest));
         }
         let units = body.units();
         let old_charge = match previous {
@@ -157,7 +157,7 @@ impl<'a> Directory<'a> {
         let key = publication::receipt_key(&id.principal, &id.key);
         let prior = self.abandoned(root, &key).await?;
         if let Some(prior) = prior.filter(|receipt| retained(*receipt, Some(witnessed_lo))) {
-            if prior.manifest != expected { return Err(moved()); }
+            if prior.manifest != expected { return Err(moved(PublicationMoveCause::Manifest)); }
             return Ok((prior.released_bytes.get(), None));
         }
         let parts = self.require_manifest(root, id, expected).await?;
@@ -226,7 +226,7 @@ impl<'a> Directory<'a> {
             .map_err(|_| invalid("The publication parts do not form one submission"))?;
         let placements = PublicationPlacements::new(&submit);
         for (address, part) in entries.keys().zip(&parts) {
-            part.validate_publish_cell(snapshot, address.cell, &placements).map_err(|_| moved())?;
+            part.validate_publish_cell(snapshot, address.cell, &placements).map_err(|_| moved(PublicationMoveCause::Placement))?;
         }
         let (_, settlement) = self.remove(root, id, &entries).await?;
         let prefixes = parts.iter().zip(entries.values()).filter_map(|(part, entry)| {
@@ -245,7 +245,7 @@ impl<'a> Directory<'a> {
         &self, root: &StagingRoot, id: &PublicationId, expected: Digest,
     ) -> Result<BTreeMap<PartKey, StagingPartRef>> {
         let parts = self.entries(root, id).await?;
-        if parts.is_empty() || manifest(&parts) != expected { return Err(moved()); }
+        if parts.is_empty() || manifest(&parts) != expected { return Err(moved(PublicationMoveCause::Manifest)); }
         Ok(parts)
     }
 
@@ -366,7 +366,7 @@ fn manifest(parts: &BTreeMap<PartKey, StagingPartRef>) -> Digest {
 fn manifest_lease(parts: &BTreeMap<PartKey, StagingPartRef>) -> Result<Option<Timestamp>> {
     let earliest = parts.values().filter_map(|part| part.lease_until).min();
     if earliest.is_some() && parts.values().any(|part| part.lease_until.is_none()) {
-        return Err(moved());
+        return Err(moved(PublicationMoveCause::Lease));
     }
     Ok(earliest)
 }
@@ -439,8 +439,14 @@ fn exhausted() -> Anomaly {
     Anomaly::from_code(crate::errors::STAGING_EXHAUSTED, "The staging stock has insufficient bytes")
 }
 
-fn moved() -> Anomaly {
-    Anomaly::from_code(crate::errors::STAGING_ROOT_MOVED, "The published manifest or staged part moved")
+fn moved(cause: PublicationMoveCause) -> Anomaly {
+    let message = match cause {
+        PublicationMoveCause::Manifest => "The published manifest or staged part moved",
+        PublicationMoveCause::Placement => "A staged part no longer matches its placement",
+        PublicationMoveCause::Lease => "A staged lease has lapsed or the legs have inconsistent leases",
+        PublicationMoveCause::Root => "The staged-publication directory moved",
+    };
+    Anomaly::publication_moved(cause, message)
 }
 
 fn invalid(message: &'static str) -> Anomaly {
@@ -631,7 +637,7 @@ mod tests {
         assert_eq!(held.charged_bytes(), limit);
         assert_eq!(directory.stage(&held, &id, key.clone(), None, body(5), 0, None).await.unwrap(), (first, None));
         let stale = directory.stage(&held, &id, key.clone(), None, body(6), limit, None).await.unwrap_err();
-        assert_eq!(stale.code, crate::errors::STAGING_ROOT_MOVED);
+        assert_eq!(stale.code, moved(PublicationMoveCause::Manifest).code);
         let other = PublicationId { key: vec![4; 16], ..id.clone() };
         let full = directory.stage(&held, &other, key.clone(), None, body(6), limit, None).await.unwrap_err();
         assert_eq!(full.code, crate::errors::STAGING_EXHAUSTED);
@@ -643,7 +649,7 @@ mod tests {
         assert_eq!(replaced.charged_bytes(), limit);
         assert_ne!(second.manifest, first.manifest);
         let stale = directory.abandon(&replaced, &id, first.manifest, Timestamp(1), Timestamp(5)).await.unwrap_err();
-        assert_eq!(stale.code, crate::errors::STAGING_ROOT_MOVED);
+        assert_eq!(stale.code, moved(PublicationMoveCause::Manifest).code);
 
         let (released, edit) = directory.abandon(&replaced, &id, second.manifest, Timestamp(1), Timestamp(5)).await.unwrap();
         assert_eq!(released, limit);

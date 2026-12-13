@@ -12,7 +12,7 @@ use rtdb_unit_store::{
     allocation::ObjectAllocator,
     reclaim_ledger::{CollectionRecords, StagedPayloadKey}, unit_name::UnitName, unit_store::UnitStore,
 };
-use rtdb_value::{error::Result, object::PhysicalObjectName, unit_digest::ProtectedUnits};
+use rtdb_value::{error::{IncorrectKind, PublicationMoveCause, Result}, object::PhysicalObjectName, unit_digest::ProtectedUnits};
 use uuid::Uuid;
 
 use super::super::flush::Publication;
@@ -229,7 +229,7 @@ impl WriterCore {
                 self.require_grant_unexpired(expiry)?;
             }
             if self.state().transactions.head().meta.staging_root() != &predecessor {
-                return Err(Anomaly::from_code(crate::errors::STAGING_ROOT_MOVED, "The staged-publication directory moved"));
+                return Err(Anomaly::publication_moved(PublicationMoveCause::Root, "The staged-publication directory moved"));
             }
         }
         if expected.is_some() {
@@ -356,7 +356,8 @@ impl WriterCore {
             return Err(Anomaly::from_code(rtdb_tx::errors::INVALID_IDEMPOTENCY_KEY, "A publication key must contain 16 to 64 bytes"));
         }
         if id.database != admission.writer.db_log || id.database != rtdb_value::coord::LogId::of(self.head().cut().basis.database) {
-            return Err(Anomaly::from_code(crate::errors::STAGING_ROOT_MOVED, "The publication belongs to another database"));
+            return Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::PublicationWrongDatabase).code(),
+                "The publication belongs to another database"));
         }
         Ok(())
     }
@@ -399,7 +400,7 @@ impl WriterCore {
         let current = self.state().transactions.head().meta.staging_root();
         if current == &edit.next { return Ok(()); }
         if current != &edit.predecessor {
-            return Err(Anomaly::from_code(crate::errors::STAGING_ROOT_MOVED, "The staged-publication directory moved"));
+            return Err(Anomaly::publication_moved(PublicationMoveCause::Root, "The staged-publication directory moved"));
         }
         let charged = current.charged_bytes();
         if edit.next.charged_bytes().saturating_sub(charged) > staging_limit.saturating_sub(charged) {
@@ -409,7 +410,7 @@ impl WriterCore {
         if let Some(cutoff) = lease_cutoff {
             let witnessed = self.write_state.writer.as_ref().ok_or_else(no_writer)?.keeper_time.witness().await?;
             if witnessed.upper() >= cutoff {
-                return Err(Anomaly::from_code(Kind::Conflict(ConflictKind::PublicationMoved).code(),
+                return Err(Anomaly::publication_moved(PublicationMoveCause::Lease,
                     "The stage owner's append no longer admits the lease"));
             }
         }

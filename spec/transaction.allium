@@ -589,7 +589,9 @@ entity TypedSubmit {
 -- A publication part pays for its full encoded request and each row named by either arm.
 -- A conditionless false arm is admitted only as a publication part and must contain mutations.
 -- Its acknowledgement carries the durable part digest and exact manifest.
--- A moved part or manifest and an exhausted staging stock are distinct definite refusals.
+-- PublicationMoved is a definite unrecorded refusal with one cause: a changed part or manifest, changed prepared root, moved placement, or inadmissible lease.
+-- A publication target for another database is a distinct typed refusal before receipt classification.
+-- Exceeding staging stock has its own definite refusal.
 -- Data.Publish requires a named writer epoch and uses the existing SubmitReply receipt and seal contract.
 -- Data.Publish and Data.PublishPages classify the authenticated key and canonical intent on the refreshed serving prefix before requiring the named epoch, scope, grant or turn for fresh ordering.
 -- A comparable retained Publish returns its original outcome and cut under current disclosure authority without reopening any staged body or spending a turn.

@@ -2363,6 +2363,26 @@ mod waiting_tests {
     }
 
     #[tokio::test]
+    async fn publish_refuses_a_foreign_database_before_key_classification() {
+        use crate::test_support::{Cell, DATABASE};
+        use rtdb_tx::publication::PublicationId;
+        use rtdb_value::{coord::{DatabaseId, LogId}, error::IncorrectKind};
+
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut writer = cell.writer(DATABASE, 1).await;
+        let bound = writer.writes().adapter_writer().await.unwrap();
+        let admission = PublicationAdmission { writer: bound, grant: None };
+        let id = PublicationId { database: LogId::of(DatabaseId([0; 16])), principal: [3; 32], key: vec![4; 16] };
+        let head = writer.head().cut();
+        let error = writer.publish_publication(admission, &id, [0; 32], None, None, DecisionVisibility::unrestricted())
+            .await.unwrap_err();
+        assert_eq!(error.kind, Kind::Incorrect(IncorrectKind::PublicationWrongDatabase));
+        assert_eq!(error.effect(), rtdb_value::error::OutcomeEffect::MayHaveApplied);
+        assert_eq!(writer.head().cut(), head);
+    }
+
+    #[tokio::test]
     async fn publish_requires_every_staged_leg_live_at_its_grant() {
         use crate::test_support::{Cell, DATABASE};
         use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId, StageLease};
@@ -2389,7 +2409,7 @@ mod waiting_tests {
         let root = writer.head().meta.staging_root().clone();
         let refused = writer.publish_publication(admission, &id, renewed.manifest, None, None, DecisionVisibility::unrestricted())
             .await.unwrap_err();
-        assert!(refused.is(&Kind::Conflict(ConflictKind::PublicationMoved)));
+        assert!(refused.is(&Kind::Conflict(ConflictKind::PublicationMoved { cause: rtdb_value::error::PublicationMoveCause::Lease })));
         assert_eq!(writer.head().meta.staging_root(), &root);
         let late = writer.stage_publication_part(admission, &id, key(2), Some(second.part), part(50_000), 4096).await;
         assert!(late.is_err());
