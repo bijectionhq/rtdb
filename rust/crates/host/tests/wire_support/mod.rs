@@ -68,7 +68,7 @@ impl Running {
     }
 
     pub async fn start_with_databases(
-        mut config: ServerConfig, authentication: AuthConfig, roots: Option<Arc<dyn rtdb_auth::TrustRootLookup>>,
+        config: ServerConfig, authentication: AuthConfig, roots: Option<Arc<dyn rtdb_auth::TrustRootLookup>>,
         configure: impl FnOnce(&mut NodeServices), isolated_databases: u32,
     ) -> Self {
         let clock = TickClock(Arc::new(AtomicI64::new(1_000_000)));
@@ -105,32 +105,7 @@ impl Running {
         }
         let keyring = rtdb_session::portable::SessionStateKeyring::new(rtdb_session::portable::SessionStateKey::new(1, [0x57; 32]));
         let sessions = rtdb_session::host::SessionHost::new(node.clone(), Arc::new(keyring));
-        use rtdb_net::{Network, TcpNetwork, listen::{AcceptConfig, AcceptMetrics, ListenerMode, Listening}};
-        let clock_port = sessions.monotonic();
-        let network = TcpNetwork::new(clock_port.clone());
-        let listener = network.bind(config.address.clone()).await.unwrap();
-        config.address = listener.local_addr();
-        let permits = config.maximum_connections.saturating_add(config.pending_connections);
-        let (server, driver) = ServerDriver::without_listener(config, sessions, auth, roots).unwrap();
-        let listening = Listening::new(
-            listener, ListenerMode::Plain, AcceptConfig { max_connections: permits, ..Default::default() },
-            Arc::new(AcceptMetrics::default()), clock_port, tokio_util::sync::CancellationToken::new(),
-        );
-        let serve = server.clone();
-        let memory = node.memory().clone();
-        let server_task = tokio::spawn(async move {
-            let listening = listening.run(move |stream| {
-                let _ = serve.serve_connection(stream);
-                async {}
-            }, move |mut stream| {
-                let memory = memory.clone();
-                async move { let _ = rtdb_pgwire::refuse_over_capacity(&mut stream, &memory).await; }
-            });
-            tokio::select! {
-                result = driver.run() => result,
-                result = listening => result,
-            }
-        });
+        let (server, server_task) = listen(config, sessions, auth, roots, node.memory().clone()).await;
         Self { node, node_task, server, server_task, multi, seat, extra_seats, clock, _cell: cell }
     }
 
@@ -150,15 +125,60 @@ impl Running {
     }
 }
 
+pub async fn listen(
+    mut config: ServerConfig,
+    sessions: rtdb_session::host::SessionHost,
+    auth: Arc<Authenticator>,
+    roots: Option<Arc<dyn rtdb_auth::TrustRootLookup>>,
+    memory: Arc<MemoryBudget>,
+) -> (ServerHandle, JoinHandle<Result<()>>) {
+    use rtdb_net::{Network, TcpNetwork, listen::{AcceptConfig, AcceptMetrics, ListenerMode, Listening}};
+    let clock_port = sessions.monotonic();
+    let network = TcpNetwork::new(clock_port.clone());
+    let listener = network.bind(config.address.clone()).await.unwrap();
+    config.address = listener.local_addr();
+    let permits = config.maximum_connections.saturating_add(config.pending_connections);
+    let (server, driver) = ServerDriver::without_listener(config, sessions, auth, roots).unwrap();
+    let listening = Listening::new(
+        listener, ListenerMode::Plain, AcceptConfig { max_connections: permits, ..Default::default() },
+        Arc::new(AcceptMetrics::default()), clock_port, tokio_util::sync::CancellationToken::new(),
+    );
+    let serve = server.clone();
+    let server_task = tokio::spawn(async move {
+        let listening = listening.run(move |stream| {
+            let _ = serve.serve_connection(stream);
+            async {}
+        }, move |mut stream| {
+            let memory = memory.clone();
+            async move { let _ = rtdb_pgwire::refuse_over_capacity(&mut stream, &memory).await; }
+        });
+        tokio::select! {
+            result = driver.run() => result,
+            result = listening => result,
+        }
+    });
+    (server, server_task)
+}
+
 pub struct Client<S = TcpStream> { pub stream: S, pub process: i32 }
 impl Client {
     pub async fn connect(server: &ServerHandle, password: Option<&str>) -> Self {
         Self::connect_named(server, password, None).await
     }
     pub async fn connect_named(server: &ServerHandle, password: Option<&str>, name: Option<&str>) -> Self {
+        Self::startup(server, "rtdb", "rtdb", password, name).await
+            .unwrap_or_else(|error| panic!("Startup failed: {}", String::from_utf8_lossy(&error)))
+    }
+
+    pub async fn startup(
+        server: &ServerHandle, user: &str, database: &str, password: Option<&str>, name: Option<&str>,
+    ) -> std::result::Result<Self, Vec<u8>> {
         let mut stream = TcpStream::connect(server.address().as_tcp().unwrap()).await.unwrap();
         let mut bytes = 196608i32.to_be_bytes().to_vec();
-        bytes.extend_from_slice(b"user\0rtdb\0database\0rtdb\0");
+        bytes.extend_from_slice(b"user\0");
+        bytes.extend_from_slice(&cstring(user));
+        bytes.extend_from_slice(b"database\0");
+        bytes.extend_from_slice(&cstring(database));
         if let Some(name) = name {
             bytes.extend_from_slice(b"application_name\0");
             bytes.extend_from_slice(&cstring(name));
@@ -172,11 +192,12 @@ impl Client {
                 b'R' if bytes == 3i32.to_be_bytes() => client.send(b'p', &cstring(password.unwrap())).await,
                 b'K' => { client.process = i32::from_be_bytes(bytes[..4].try_into().unwrap()); assert_eq!(&bytes[4..], &[0; 4]); },
                 b'Z' => { assert_eq!(bytes, b"I"); break; },
-                b'E' => panic!("Startup failed: {}", String::from_utf8_lossy(&bytes)),
+                b'E' => return Err(bytes),
                 _ => (),
             }
         }
-        assert!(client.process > 0); client
+        assert!(client.process > 0);
+        Ok(client)
     }
 }
 
