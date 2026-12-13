@@ -136,7 +136,7 @@
         "rust/crates/shard/src/multi/sharded/submission.rs"
       ],
       "require": {
-        "typed retries answer retained receipts before fresh placement (receipt anchor ruling)": "fn shard_adapter\\([^)]*\\)\\s*->\\s*Result<AdapterOrder>\\s*\\{\\s*if let Some\\(receipt\\) = retained_adapter_receipt\\(core, &transact\\)\\.await\\? \\{\\s*return Ok\\(AdapterOrder::Retained\\(receipt\\)\\);\\s*\\}\\s*match &grant \\{[\\s\\S]*?let transact = anchor_typed\\(core, transact\\)\\?;",
+        "typed retries answer retained receipts before fresh placement (receipt anchor ruling)": "fn shard_adapter\\([^)]*\\)\\s*->\\s*Result<AdapterOrder>\\s*\\{\\s*if let Some\\(receipt\\) = retained_adapter_receipt\\(sharded, core, &transact\\)\\.await\\? \\{\\s*return Ok\\(AdapterOrder::Retained\\(receipt\\)\\);\\s*\\}\\s*match &grant \\{[\\s\\S]*?let transact = anchor_typed\\(core, transact\\)\\?;",
         "pre-Place decisions keep their Home receipt and placed retries search stored identities (receipt anchor ruling)": "if let Some\\(receipt\\) = receipt_at\\(core, home_head, request, Place::Home\\)\\.await\\? \\{\\s*return Ok\\(Some\\(receipt\\)\\);\\s*\\}[\\s\\S]*?let anchors = stored_receipt_anchors\\(&owner\\.head, &buffers, namespace, &request\\.key, owner\\.head\\.cut\\(\\), &mut admission\\)\\.await\\?;[\\s\\S]*?receipt_at\\(core, &owner\\.head, request, anchor\\)",
         "a pending merge reads the retained anchor from its giver until composition": "if receipt_holder\\(&reads\\.placement, pending, anchor\\)\\? != owner\\.shard \\{\\s*continue;\\s*\\}[\\s\\S]*?pending\\.iter\\(\\)\\.rev\\(\\)\\.find\\(\\|\\(_, moved\\)\\| moved\\.holds\\(cell\\)\\) \\{\\s*return Ok\\(placement\\.owner_at\\(cell, at\\.0 - 1\\)\\?\\.shard\\);"
       }
@@ -154,7 +154,7 @@
         "rust/crates/writer/src/pipeline/writer/ports.rs"
       ],
       "require": {
-        "placed recovery uses the same original owner-frame opener as an Exact Submit": "Self::ReopenAdapterFrame \\{ receipt, reply \\} => \\{\\s*let result = if db\\.is_sharded\\(\\) \\{\\s*db\\.plane\\(\\)\\.seal\\(db, receipt\\)\\.await\\.map\\(\\|\\(_, frame\\)\\| frame\\)\\s*\\} else \\{\\s*db\\.write_view\\(\\)\\.adapter_exact_seal\\(&receipt\\)\\.await"
+        "placed recovery uses the same original owner-frame opener as an Exact Submit": "Self::ReopenAdapterFrame \\{ receipt, reply \\} => \\{\\s*let result = if db\\.is_sharded\\(\\) \\{\\s*db\\.order_exact\\(receipt\\)\\.await\\.map\\(\\|\\(_, frame\\)\\| frame\\)\\s*\\} else \\{\\s*db\\.write_view\\(\\)\\.adapter_exact_seal\\(&receipt\\)\\.await"
       }
     },
     {

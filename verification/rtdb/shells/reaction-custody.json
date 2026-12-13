@@ -90,10 +90,10 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/multi/plane.rs"
+        "rust/crates/shard/src/multi/sharded/submission.rs"
       ],
       "require": {
-        "the shard plane orders a reaction edit under the single-shard writer's admission (SHARD-v2 R73)": "async fn write_reaction\\([\\s\\S]*?if core\\.options\\(\\)\\.row_deadline_store\\.is_none\\(\\) \\{[\\s\\S]*?if request\\.read_scope\\(\\) != Some\\(&rtdb_value::labels::ReaderScope::Unrestricted\\) \\{[\\s\\S]*?shard_write\\(core, seal_jobs, request, origin\\)\\.await"
+        "the shard plane orders a reaction edit under the single-shard writer's admission (SHARD-v2 R73)": "async fn submit\\([\\s\\S]*?if request\\.adapter_submit\\(\\)\\.is_some_and\\(\\|\\(_, submit\\)\\| submit\\.has_reaction_edits\\(\\)\\) \\{\\s*if !stream\\.has_deadline_index\\(\\) \\{[\\s\\S]*?if request\\.read_scope\\(\\) != Some\\(&rtdb_value::labels::ReaderScope::Unrestricted\\) \\{[\\s\\S]*?self\\.order_write\\(stream, seal_jobs, request, origin\\)\\.await"
       }
     },
     {

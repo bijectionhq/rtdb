@@ -34,11 +34,10 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/multi/sharded.rs",
         "rust/crates/shard/src/multi/sharded/submission.rs"
       ],
       "require": {
-        "an Exact placed receipt opens its owner's original archive or log (R79 §3.5)": "core\\.applied_through\\(receipt\\.basis\\.position\\(\\)\\)\\.await\\?;\\s*let seal = match core\\.sharded\\(\\)\\.map\\(Sharded::reads\\) \\{\\s*Some\\(reads\\) if matches!\\(receipt\\.adapter, Some\\(rtdb_typed::submit::Evidence::Applied \\{ \\.\\. \\}\\)\\)\\s*&& reads\\.placement\\.mark_fold_state\\(\\)\\.placed_from\\(\\) > 0\\s*&& receipt\\.basis\\.position\\(\\) >= reads\\.placement\\.mark_fold_state\\(\\)\\.placed_from\\(\\) =>\\s*\\{\\s*reads\\.exact_applied_frame\\(core\\.options\\(\\)\\.database, &receipt\\)\\.await\\?"
+        "an Exact placed receipt opens its owner's original archive or log (R79 §3.5)": "stream\\.apply_through\\(receipt\\.basis\\.position\\(\\)\\)\\.await\\?;\\s*let reads = self\\.reads\\(\\);\\s*let seal = match &receipt\\.adapter \\{\\s*Some\\(rtdb_typed::submit::Evidence::Applied \\{ \\.\\. \\}\\) if reads\\.placement\\.mark_fold_state\\(\\)\\.placed_from\\(\\) > 0\\s*&& receipt\\.basis\\.position\\(\\) >= reads\\.placement\\.mark_fold_state\\(\\)\\.placed_from\\(\\) =>\\s*\\{\\s*reads\\.exact_applied_frame\\(self\\.database, &receipt\\)\\.await\\?"
       }
     },
     {

@@ -369,7 +369,7 @@ impl WriterControl {
             }
             Self::ReopenAdapterFrame { receipt, reply } => {
                 let result = if db.is_sharded() {
-                    db.plane().seal(db, receipt).await.map(|(_, frame)| frame)
+                    db.order_exact(receipt).await.map(|(_, frame)| frame)
                 } else {
                     db.write_view().adapter_exact_seal(&receipt).await
                 };
@@ -657,7 +657,7 @@ impl AfterCutControl {
                     if db.is_sharded() {
                         return match seal {
                             rtdb_typed::submit::SubmitSeal::ReceiptOnly => Ok((receipt, None)),
-                            rtdb_typed::submit::SubmitSeal::Exact => db.plane().seal(db, receipt).await.map_err(Anomaly::with_prior_use_unknown),
+                            rtdb_typed::submit::SubmitSeal::Exact => db.order_exact(receipt).await.map_err(Anomaly::with_prior_use_unknown),
                         };
                     }
                     db.write_view().submit_seal(receipt, seal).await.map_err(Anomaly::with_prior_use_unknown)

@@ -30,7 +30,7 @@
         "rust/crates/writer/src/pipeline/writer.rs"
       ],
       "require": {
-        "each turn of run resumes the lanes while a runtime runs": "let\\s*flush_due\\s*=\\s*if\\s+database\\.is_sharded\\(\\)\\s*\\{\\s*let\\s+plane\\s*=\\s*database\\.plane\\(\\);\\s*Some\\(plane\\.tick\\(&mut\\s+database\\)\\)"
+        "each turn of run resumes the lanes while a runtime runs": "let\\s*flush_due\\s*=\\s*database\\.resume_order\\(\\);"
       }
     },
     {

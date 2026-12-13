@@ -2259,8 +2259,8 @@ class ShellTests(unittest.TestCase):
         edit = "the K6 discard of a plain scoped erase edits each owner's own staging root, orders it on the owner's stream and then retires the keys no owner's root names (SHARD-v2 §5.1 K6, R37, R56)"
         removal = 'the K6 removal of a plain scoped erase is prepared per owner over the root it holds and names the closed units, nothing else (SHARD-v2 §5.1 K6, R56)'
         for law, original, mutants in (
-            (discard, "core.sharded_or_refuse()?.discard_closed_staged(&ground, &buffers, &closed).await?;",
-             ("let _ = (&ground, &buffers, &closed);", "core.sharded_or_refuse()?.discard_closed_staged(&ground, &buffers, &BTreeSet::new()).await?;")),
+            (discard, "sharded.discard_closed_staged(&ground, &buffers, &closed).await?;",
+             ("let _ = (&ground, &buffers, &closed);", "sharded.discard_closed_staged(&ground, &buffers, &BTreeSet::new()).await?;")),
             (discard, ".filter(|erase| erase.end == crate::XactEnd::Commit)\n        .flat_map(|erase| erase.scope.units",
              (".filter(|erase| erase.end != crate::XactEnd::Commit)\n        .flat_map(|erase| erase.scope.units", ".filter(|erase| true)\n        .flat_map(|erase| erase.scope.units")),
             (discard, "if !closed.is_empty() {\n        let ground = core.staging_ground()?;", ("if closed.is_empty() {\n        let ground = core.staging_ground()?;",)),
@@ -9383,7 +9383,7 @@ class ShellTests(unittest.TestCase):
     def test_an_exact_seal_is_never_awaited_inside_the_actor_loop(self):
         shell = "write-kinds"
         law = "the actor never awaits a typed submit's answer or its seal inside shard_write (SHARD-v2 GroupCommitQueuedWrites)"
-        original = "                    let seal_jobs = seal_jobs.clone();\n                    drop(tokio::spawn(async move {\n                        match answer.await {"
+        original = "                        let seal_jobs = seal_jobs.clone();\n                        drop(tokio::spawn(async move {\n                            match answer.await {"
         self.check_forbidden_replacements(shell, law, original, (
             "                    let result = match answer.await {\n                        Ok(receipt) => database.shard_seal(receipt).await,\n                        Err(error) => Err(error),\n                    };\n                    let _ = reply.send(result);\n" + original,
             "                    let receipt = answer.await;\n" + original,
@@ -9394,9 +9394,9 @@ class ShellTests(unittest.TestCase):
              "if let Err(closed) = seal_jobs.send((receipt, reply)) {",
              "if let Err(closed) = Err::<(), _>(std::sync::mpsc::SendError((receipt, reply))) {"),
             ("the actor seals a durable receipt between submissions",
-             "let result = Box::pin(database.plane().seal(&mut database, receipt)).await;", "let result = Ok((receipt, None));"),
+             "let result = Box::pin(database.order_exact(receipt)).await;", "let result = Ok((receipt, None));"),
             ("the shard plane seals a durable receipt through shard_seal",
-             "core.shard_seal(receipt).await", "Ok((receipt, None))"),
+             'transfer.order.as_mut().expect("the ordering state was taken").exact(&mut *transfer.stream, receipt).await', "Ok((receipt, None))"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -9497,10 +9497,10 @@ class ShellTests(unittest.TestCase):
              "None => ShardRequest::admitted(request, visibility),",
              "None => ShardRequest::Plain(request),"),
             (VISIBLE_DISPATCH,
-             "Origin::Local(reply) => shard_ordinary(database, ShardRequest::Plain(request), reply).await,",
+             "Origin::Local(reply) => self.order_ordinary(stream, ShardRequest::Plain(request), reply).await,",
              "Origin::Local(reply) => drop(reply),"),
             (VISIBLE_DISPATCH,
-             "Ok(()) if request.hold_units().is_some() =>\n                    shard_ordinary(database, ShardRequest::Granted { transact: request, expiry }, reply).await,",
+             "Ok(()) if request.hold_units().is_some() =>\n                        self.order_ordinary(stream, ShardRequest::Granted { transact: request, expiry }, reply).await,",
              "Ok(()) if request.hold_units().is_some() => drop(reply),"),
             ("a serving grant names home's writer epoch, is admitted by the register, and is refused once the witnessed upper bound reaches its expiry",
              "?.upper() >= expiry {", "?.lower() >= expiry {"),
@@ -14024,8 +14024,8 @@ class ShellTests(unittest.TestCase):
              '            while let Ok(job) = queue.try_recv() {\n                drop(job);'),
             (law8, 'Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A shard writer answers every request"))',
              'Ok(Receipt::default())'),
-            (law9, '                let plane = database.plane();\n                Some(plane.tick(&mut database))',
-             '                let plane = database.plane();\n                None'),
+            (law9, 'let flush_due = database.resume_order();',
+             'let flush_due = None;'),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -14338,7 +14338,7 @@ class ShellTests(unittest.TestCase):
 
     def test_no_shard_decision_reads_a_wall_clock(self):
         shell = "shard-clock"
-        witnessed = "if core.keeper_time().await.map_err(Anomaly::with_prior_use_unknown)?.upper() >= expiry {"
+        witnessed = "if self.keeper_time().await.map_err(Anomaly::with_prior_use_unknown)?.upper() >= expiry {"
         self.check_forbidden_replacements(
             shell, "no shard decision reads a wall clock", witnessed,
             ("if Timestamp(self.options.wall.now().as_micros()) >= expiry {",
@@ -16846,7 +16846,7 @@ class ShellTests(unittest.TestCase):
     def test_adapter_retries_use_the_recorded_receipt_anchor(self):
         for law, original, mutants in (
             ("typed retries answer retained receipts before fresh placement (receipt anchor ruling)",
-             "if let Some(receipt) = retained_adapter_receipt(core, &transact).await? {",
+             "if let Some(receipt) = retained_adapter_receipt(sharded, core, &transact).await? {",
              ("if let Some(receipt) = None {",)),
             ("pre-Place decisions keep their Home receipt and placed retries search stored identities (receipt anchor ruling)",
              "receipt_at(core, home_head, request, Place::Home).await?",
@@ -16864,14 +16864,14 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements("anchored-receipts", law, original, mutants)
 
     def test_placed_write_refusals_preserve_prior_use(self):
-        lookup = "    if let Some(receipt) = retained_adapter_receipt(core, &transact).await? {"
+        lookup = "    if let Some(receipt) = retained_adapter_receipt(sharded, core, &transact).await? {"
         self.check_rejected_replacements(
             "anchored-receipts", "typed retries answer retained receipts before fresh placement (receipt anchor ruling)", lookup,
             ("    if grant.is_none() && epoch != core.home_writer_epoch()? {\n"
              "        return Err(rtdb_writer::adapter_submit::fenced(None));\n    }\n" + lookup,),
         )
         grant_law = "a serving grant names home's writer epoch, is admitted by the register, and is refused once the witnessed upper bound reaches its expiry"
-        scope = "core.require_scope_admitting(epoch, None, kind).await"
+        scope = "admitted"
         expiry = '"The workload grant expired before the writer decision")'
         fenced = "rtdb_writer::adapter_submit::fenced(Some(home_epoch))"
         seat = "require_epoch(writer.epoch(), seat)"
@@ -19492,7 +19492,7 @@ class ShellTests(unittest.TestCase):
              "Receipt { key, basis, system_time, outcome, replayed, erasure, adapter, reservation_guard: None, extension, cancelled_deadlines, not_after }",
              ("Receipt { key, basis, system_time, outcome, replayed, erasure, adapter, reservation_guard: None, extension: None, cancelled_deadlines, not_after }",)),
             ("placed recovery uses the same original owner-frame opener as an Exact Submit",
-             "db.plane().seal(db, receipt).await.map(|(_, frame)| frame)",
+             "db.order_exact(receipt).await.map(|(_, frame)| frame)",
              ("db.write_view().adapter_exact_seal(&receipt).await",)),
         ):
             self.check_rejected_replacements("anchored-receipts", law, original, mutants)
@@ -21643,6 +21643,13 @@ class ShellTests(unittest.TestCase):
              "self.shard_runtime_with_deadlines(databases.reaction_deadlines().cloned())", "self.shard_runtime_with_deadlines(None)"),
         ):
             self.check_rejected_replacements("database-runtime", law, original, (mutant,))
+        for law, original, mutant in (
+            ("an interrupted operation returns its ordering state to the seat",
+             "self.stream.plane_state = InstalledOrder::Sized(order);", "drop(order);"),
+            ("the queued write orders through the installed state",
+             ".submit(&mut *transfer.stream, seals, request, origin).await;", ".submit(&mut *transfer.stream, seals, request, origin);"),
+        ):
+            self.check_rejected_replacements("database-runtime", law, original, (mutant,))
         self.check_forbidden_replacements(
             "database-runtime", "cell does not select a runtime from a placement register",
             "let runtime = self.open_fork_runtime(&log, &observed).await?;",
@@ -22380,9 +22387,9 @@ class ShellTests(unittest.TestCase):
             ("the placed coordinator records its ordered participants in each retained copy (R79 §3.5)",
              "share.with_extension(receipt.extension.clone())", ("share.with_extension(None)",)),
             ("an Exact placed receipt opens its owner's original archive or log (R79 §3.5)",
-             "reads.exact_applied_frame(core.options().database, &receipt).await?", ("None",)),
+             "reads.exact_applied_frame(self.database, &receipt).await?", ("None",)),
             ("an Exact placed receipt opens its owner's original archive or log (R79 §3.5)",
-             "core.applied_through(receipt.basis.position()).await?;\n    let seal = match",
+             "stream.apply_through(receipt.basis.position()).await?;\n        let reads = self.reads();\n        let seal = match",
              ("let seal = match",)),
             ("the Xact opens at v plus one under the coordinator's control commitment (R79 §3.5)",
              "version.checked_add(1) == Some(frame.version)", ("version == frame.version",)),

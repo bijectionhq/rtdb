@@ -328,6 +328,23 @@
       "forbid": {
         "the base captured head never calls the shard feed implementation directly": "\\brtdb_shard\\s*::\\s*(placed_from|feed_boundary)\\b"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/writer.rs"
+      ],
+      "forbid": {
+        "the sized write loop never invokes legacy write or Exact sealing": "\\.plane\\(\\)\\.(?:write|write_reaction|seal)\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/ordered_stream.rs"
+      ],
+      "require": {
+        "an interrupted operation returns its ordering state to the seat": "impl Drop for Ordered<\\x27_> \\{\\s*fn drop\\(&mut self\\) \\{\\s*if let Some\\(order\\) = self\\.order\\.take\\(\\) \\{\\s*self\\.stream\\.plane_state = InstalledOrder::Sized\\(order\\);",
+        "the queued write orders through the installed state": "transfer\\.order\\.as_mut\\(\\)\\.expect\\(\"the ordering state was taken\"\\)\\.submit\\(&mut \\*transfer\\.stream, seals, request, origin\\)\\.await"
+      }
     }
   ]
 }

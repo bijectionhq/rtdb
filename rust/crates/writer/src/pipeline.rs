@@ -52,6 +52,7 @@ pub(crate) mod test_support;
 pub mod writer;
 pub mod sequencer;
 pub mod plane;
+mod ordered_stream;
 pub mod turns;
 pub mod read_pins;
 use sequencer::{GlobalGate, Grant, GrantRequest, Predecessor, Sequencer};
@@ -313,8 +314,8 @@ pub struct WriterCore {
     /// R6): every floor raise of an awake database is this writer's.
     restorable_floor: tokio::sync::watch::Sender<u64>,
     on_progress: Arc<std::sync::Mutex<Option<Arc<dyn Fn() + Send + Sync>>>>,
-    /// The shard runtime's state ([`plane::Plane`]), while the seated writer runs more than one shard (SHARD-v1 §0); `None` at N = 1.
-    plane_state: Option<Box<dyn std::any::Any + Send + Sync>>,
+    /// The active ordering state of the seated stream.
+    plane_state: ordered_stream::InstalledOrder,
     seated_access: runtime::SeatedAccess,
     requested_shards: std::num::NonZeroU32,
     /// The reads pinned on this database's retention at N = 1 (SHARD-v2 ix-interface 2); at N > 1 each shard holds its own.
@@ -421,7 +422,7 @@ impl WriterCore {
             applied: tokio::sync::watch::channel(Lsn(0)).0,
             restorable_floor: tokio::sync::watch::channel(0).0,
             on_progress: Arc::new(std::sync::Mutex::new(None)),
-            plane_state: None,
+            plane_state: ordered_stream::InstalledOrder::Aligned,
             seated_access: runtime::SeatedAccess::default(),
             requested_shards: std::num::NonZeroU32::MIN,
             read_pins: Arc::default(),

@@ -34,6 +34,8 @@ use crate::{
     runtime::{ComposedSuccessor, ContinuingAppender, CursorCover, CursorPinOrder, HoldBound, LostHome},
 };
 
+use super::ordered_stream::InstalledOrder;
+
 /// A request of the shard runtime's own handle, carried to the writer's actor task and interpreted by [`Plane::call`].
 pub type PlaneRequest = Box<dyn Any + Send>;
 
@@ -527,22 +529,37 @@ impl Plane for NoPlane {
     async fn call(&self, _: &mut WriterCore, _: PlaneRequest) -> Result<PlaneAnswer> { Err(unsupported()) }
 }
 
+/// Retains the old, typed-by-the-extension inspection surface until the host switch.
+pub trait PlaneState: crate::runtime::SeatedOrder + Any {}
+impl<T: crate::runtime::SeatedOrder + Any> PlaneState for T {}
+
 impl WriterCore {
     /// The shard runtime port this writer was opened with.
     pub fn plane(&self) -> Arc<dyn Plane> { Arc::clone(&self.options.plane) }
 
     /// Whether the shard runtime runs in this writer.
-    pub fn is_sharded(&self) -> bool { self.plane_state.is_some() }
+    pub fn is_sharded(&self) -> bool { !matches!(self.plane_state, InstalledOrder::Aligned) }
 
     /// The runtime's state, while it runs: only the [`Plane`] that installed it downcasts it.
-    pub fn plane_state(&self) -> Option<&(dyn Any + Send + Sync)> { self.plane_state.as_deref() }
+    pub fn plane_state(&self) -> Option<&(dyn Any + Send + Sync)> {
+        let InstalledOrder::Sized(order) = &self.plane_state else { return None };
+        Some(order.as_ref())
+    }
 
     /// The runtime's state, mutably.
-    pub fn plane_state_mut(&mut self) -> Option<&mut (dyn Any + Send + Sync)> { self.plane_state.as_deref_mut() }
+    pub fn plane_state_mut(&mut self) -> Option<&mut (dyn Any + Send + Sync)> {
+        let InstalledOrder::Sized(order) = &mut self.plane_state else { return None };
+        Some(order.as_mut())
+    }
 
     /// Installs the runtime's state: from here the database runs shards.
-    pub fn install_plane(&mut self, state: Box<dyn Any + Send + Sync>) { self.plane_state = Some(state); }
+    pub fn install_plane(&mut self, state: Box<dyn PlaneState>) { self.plane_state = InstalledOrder::Sized(state); }
 
     /// Takes the runtime's state out, as a park does once every shard merged into home.
-    pub fn take_plane(&mut self) -> Option<Box<dyn Any + Send + Sync>> { self.plane_state.take() }
+    pub fn take_plane(&mut self) -> Option<Box<dyn Any + Send + Sync>> {
+        let InstalledOrder::Sized(order) = std::mem::replace(&mut self.plane_state, InstalledOrder::Aligned) else { return None };
+        Some(order)
+    }
+
+
 }

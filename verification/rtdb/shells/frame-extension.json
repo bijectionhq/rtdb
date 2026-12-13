@@ -70,7 +70,7 @@
         "rust/crates/writer/src/pipeline/writer.rs"
       ],
       "require": {
-        "the unsized Home uses the base dispatcher even when its catalog selects the placed codec": "let\\s+submission\\s+=\\s+if\\s+database\\.is_sharded\\(\\)\\s+\\{[\\s\\S]*?Box::pin\\(database\\.plane\\(\\)\\.write\\(\\&mut\\s+database,\\s+\\&seal_jobs,\\s+request,\\s+origin\\)\\)\\.await[\\s\\S]*?Submission::Write\\(work\\)\\s+if\\s+work\\.batchable\\(\\)\\s+=>\\s+\\{[\\s\\S]*?let\\s+result\\s+=\\s+Box::pin\\(async\\s+\\{\\s+database\\.flush_writer\\(\\)\\.flush\\(\\)\\.await\\s+\\}\\)\\.await;"
+        "the unsized Home uses the base dispatcher even when its catalog selects the placed codec": "let\\s+submission\\s+=\\s+if\\s+database\\.is_sharded\\(\\)\\s+\\{[\\s\\S]*?Box::pin\\(database\\.order_submit\\(\\&seal_jobs,\\s+request,\\s+origin\\)\\)\\.await[\\s\\S]*?Submission::Write\\(work\\)\\s+if\\s+work\\.batchable\\(\\)\\s+=>\\s+\\{[\\s\\S]*?let\\s+result\\s+=\\s+Box::pin\\(async\\s+\\{\\s+database\\.flush_writer\\(\\)\\.flush\\(\\)\\.await\\s+\\}\\)\\.await;"
       }
     },
     {

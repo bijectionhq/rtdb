@@ -2028,7 +2028,7 @@ impl ShardedCore for WriterCore {
     }
 
     async fn shard_seal(&mut self, receipt: Receipt) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
-        submission::shard_seal(self, receipt).await
+        self.order_exact(receipt).await
     }
 
     fn shard_dispatch(&mut self, request: ShardRequest, reply: Reply) {
@@ -2047,11 +2047,12 @@ impl ShardedCore for WriterCore {
     async fn shard_granted(
         &self, epoch: u64, expiry: rtdb_value::timestamp::Timestamp, kind: rtdb_tx::request::RequestKind,
     ) -> Result<()> {
-        submission::shard_granted(self, epoch, expiry, kind).await
+        let home_epoch = self.home_writer_epoch().map_err(Anomaly::with_prior_use_unknown)?;
+        rtdb_writer::runtime::WriteStream::require_grant(self, home_epoch, epoch, expiry, kind).await
     }
 
     async fn ledger_sharded_erase(&mut self, receipt: Receipt) -> Result<Receipt> {
-        custody::ledger_sharded_erase(self, receipt).await
+        self.order_erase(receipt).await
     }
 
     async fn ledger_scoped_erase(&mut self, receipt: Receipt) -> Result<Receipt> {

@@ -35,6 +35,9 @@ use crate::{Parked, Restored, WriterHandle, adapter_submit::SpeculativeSubmit, t
 mod hold;
 pub use hold::FamilyHold;
 
+mod order;
+pub use order::{ExactStream, SeatedOrder, WriteStream};
+
 mod codecs;
 pub use codecs::{ContinuingAppender, RuntimeCodecs};
 

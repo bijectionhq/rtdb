@@ -1,0 +1,120 @@
+//! Base effects lent to the current ordering state for one serialized operation.
+
+use std::{sync::Arc, time::Duration};
+
+use async_trait::async_trait;
+use rtdb_budget::memory::MemoryBudget;
+use rtdb_fold_core::erasure::EraseInflight;
+use rtdb_fold_persisted::{head::HeadState, history::DbHead, ledger::erase_ledger::{ErasureReader, MaskingMarks}};
+use rtdb_tx::{request::RequestKind, transact::{GuardedWrite, Receipt}};
+use rtdb_unit_store::{cache::BufferPool, unit_store::UnitStore};
+use rtdb_value::{coord::Version, error::Result, timestamp::Timestamp};
+use tokio::sync::{Notify, mpsc};
+use uuid::Uuid;
+
+use crate::{due::DueReporter, erasure::ErasureView, flush::FlushRead, publication::StagingGround, runtime::WriteStream, writer::{Origin, SealJob}};
+use super::{WriterCore, plane::PlaneState};
+
+pub(super) enum InstalledOrder {
+    Aligned,
+    Sized(Box<dyn PlaneState>),
+    Ordering,
+}
+
+/// Restores the installed ordering authority even if a pending operation is cancelled.
+struct Ordered<'a> {
+    stream: &'a mut WriterCore,
+    order: Option<Box<dyn PlaneState>>,
+}
+
+impl Drop for Ordered<'_> {
+    fn drop(&mut self) {
+        if let Some(order) = self.order.take() {
+            self.stream.plane_state = InstalledOrder::Sized(order);
+        }
+    }
+}
+
+impl WriterCore {
+    pub fn resume_order(&mut self) -> Option<Arc<Notify>> {
+        let InstalledOrder::Sized(order) = &mut self.plane_state else { return None };
+        Some(order.resume())
+    }
+
+    fn order(&mut self) -> Option<Ordered<'_>> {
+        if !matches!(self.plane_state, InstalledOrder::Sized(_)) {
+            return None;
+        }
+        let InstalledOrder::Sized(order) = std::mem::replace(&mut self.plane_state, InstalledOrder::Ordering) else { unreachable!() };
+        Some(Ordered { stream: self, order: Some(order) })
+    }
+
+    pub async fn order_submit(&mut self, seals: &mpsc::UnboundedSender<SealJob>, request: GuardedWrite, origin: Origin) {
+        let Some(mut transfer) = self.order() else { return origin.refuse(rtdb_log::no_writer()); };
+        transfer.order.as_mut().expect("the ordering state was taken").submit(&mut *transfer.stream, seals, request, origin).await;
+    }
+
+    pub async fn order_exact(&mut self, receipt: Receipt) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
+        if let Some(mut transfer) = self.order() {
+            return transfer.order.as_mut().expect("the ordering state was taken").exact(&mut *transfer.stream, receipt).await;
+        }
+        self.applied_through(receipt.basis.position()).await?;
+        let frame = self.write_view().adapter_exact_seal(&receipt).await?;
+        Ok((receipt, frame))
+    }
+
+    pub async fn order_erase(&mut self, receipt: Receipt) -> Result<Receipt> {
+        let mut transfer = self.order().ok_or_else(rtdb_log::no_writer)?;
+        transfer.order.as_mut().expect("the ordering state was taken").settle_erase(&mut *transfer.stream, receipt).await
+    }
+
+    pub async fn order_masks(&mut self, through: Version) -> Result<()> {
+        let mut transfer = self.order().ok_or_else(rtdb_log::no_writer)?;
+        transfer.order.as_mut().expect("the ordering state was taken").publish_masks(&mut *transfer.stream, through).await
+    }
+}
+
+
+#[async_trait]
+impl crate::runtime::ExactStream for WriterCore {
+    async fn apply_through(&mut self, position: u64) -> Result<()> { self.applied_through(position).await }
+
+    async fn aligned_exact(&self, receipt: &Receipt) -> Result<Option<rtdb_log::sealed_frame::SealedFrame>> {
+        self.write_view().adapter_exact_seal(receipt).await
+    }
+}
+
+#[async_trait]
+impl WriteStream for WriterCore {
+    fn database(&self) -> Uuid { self.options().database }
+    fn durable_head(&self) -> &HeadState { self.state().transactions.head() }
+    fn memory(&self) -> &Arc<MemoryBudget> { &self.options().memory }
+    fn buffers(&self) -> Arc<BufferPool> { self.buffers() }
+    fn receipt_retention(&self) -> Duration { self.options().adapter_receipt_retention }
+    fn has_deadline_index(&self) -> bool { self.options().row_deadline_store.is_some() }
+
+    async fn require_grant(&self, home_epoch: u64, epoch: u64, expiry: Timestamp, kind: RequestKind) -> Result<()> {
+        self.require_ordered_grant(home_epoch, epoch, expiry, kind).await
+    }
+
+    async fn authorize_fences(&self, request: GuardedWrite, head: &DbHead) -> Result<GuardedWrite> {
+        self.authorize_fence_writes(request, head).await
+    }
+
+    async fn finish_owed_erase(&mut self, position: u64) -> Result<()> {
+        self.applied_through(position).await?;
+        self.erasure_work().finish_owed_erasure().await?;
+        self.erasure().report_due().await;
+        Ok(())
+    }
+
+    fn erasure(&self) -> ErasureView<'_> { self.erasure() }
+    fn erasure_reader(&self) -> &Arc<ErasureReader> { self.erasure_reader() }
+    fn flush_read(&self) -> FlushRead<'_> { self.flush_read() }
+    fn unit_store(&self) -> &Arc<UnitStore> { self.unit_store() }
+    fn family_lineage(&self) -> Uuid { self.family_lineage() }
+    fn masking_marks(&self) -> Option<&MaskingMarks> { self.options().masking_marks.as_ref() }
+    fn erase_inflight(&self) -> EraseInflight { self.options().erase_inflight }
+    fn due_reporter(&self) -> Option<&dyn DueReporter> { self.options().due_reporter.as_deref() }
+    fn staging_ground(&self) -> Result<StagingGround> { self.staging_ground() }
+}

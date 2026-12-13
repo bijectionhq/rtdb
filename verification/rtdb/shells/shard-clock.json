@@ -2,7 +2,8 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/shard/src/**/*.rs"
+        "rust/crates/shard/src/**/*.rs",
+        "rust/crates/writer/src/pipeline/suspension.rs"
       ],
       "forbid": {
         "no shard decision reads a wall clock": "\\bwall\\.now\\s*\\(|\\boptions\\.wall\\b"
@@ -10,11 +11,10 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/multi/sharded.rs",
-        "rust/crates/shard/src/multi/sharded/submission.rs"
+        "rust/crates/writer/src/pipeline/suspension.rs"
       ],
       "require": {
-        "a shard grant is refused once the keepers' witnessed upper bound reaches its expiry": "if\\s+core\\.keeper_time\\(\\)\\.await\\.map_err\\(Anomaly::with_prior_use_unknown\\)\\?\\.upper\\(\\)\\s*>=\\s*expiry\\s*\\{\\s*return\\s+Err\\(Anomaly::from_code\\(rtdb_writer::errors::WORKLOAD_GRANT"
+        "a shard grant is refused once the keepers' witnessed upper bound reaches its expiry": "if\\s+self\\.keeper_time\\(\\)\\.await\\.map_err\\(Anomaly::with_prior_use_unknown\\)\\?\\.upper\\(\\)\\s*>=\\s*expiry\\s*\\{\\s*return\\s+Err\\(Anomaly::from_code\\(crate::errors::WORKLOAD_GRANT"
       }
     }
   ]

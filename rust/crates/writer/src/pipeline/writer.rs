@@ -1089,12 +1089,7 @@ impl Writer {
                 Some(gate) if !database.is_sharded() => gate.idle_deadline().await,
                 _ => None,
             };
-            let flush_due = if database.is_sharded() {
-                let plane = database.plane();
-                Some(plane.tick(&mut database))
-            } else {
-                None
-            };
+            let flush_due = database.resume_order();
             let expiry_delay = database.row_expiry_delay();
             let monotonic = database.monotonic();
             let recovery = database.db_log.seat().and_then(|seat| {
@@ -1143,7 +1138,7 @@ impl Writer {
                         continue;
                     }
                     Some((receipt, reply)) = seals.recv() => {
-                        let result = Box::pin(database.plane().seal(&mut database, receipt)).await;
+                        let result = Box::pin(database.order_exact(receipt)).await;
                         let _ = reply.send(result);
                         continue;
                     }
@@ -1251,9 +1246,7 @@ impl Writer {
                 match submission {
                     Submission::Write(Work { request, origin, .. }) => {
                         match database.require_speculative_basis(origin.basis_generation()) {
-                            Ok(()) if request.adapter_submit().is_some_and(|(_, submit)| submit.has_reaction_edits()) =>
-                                Box::pin(database.plane().write_reaction(&mut database, &seal_jobs, request, origin)).await,
-                            Ok(()) => Box::pin(database.plane().write(&mut database, &seal_jobs, request, origin)).await,
+                            Ok(()) => Box::pin(database.order_submit(&seal_jobs, request, origin)).await,
                             Err(error) => origin.refuse(error),
                         }
                         continue;

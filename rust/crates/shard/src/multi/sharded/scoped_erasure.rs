@@ -12,7 +12,7 @@ use rtdb_value::{
 };
 use uuid::Uuid;
 
-use rtdb_writer::WriterCore;
+use rtdb_writer::runtime::WriteStream;
 
 /// Publication inputs from the durable grant and its placement.
 /// `shards` names every separate shard database at the granted cut, including those outside the participant set.
@@ -201,10 +201,10 @@ impl ScopedEraseLedger {
 /// Opens the publication book after home has read its installed end and recovered every durable scoped grant.
 /// Replay definite outcomes from the installed coordinator streams and redeliver the participants' durable reports.
 pub async fn recover_scoped_erases(
-    core: &WriterCore, installed: impl IntoIterator<Item = ScopedEraseGrant> + Send,
+    core: &dyn WriteStream, installed: impl IntoIterator<Item = ScopedEraseGrant> + Send,
 ) -> Result<ScopedEraseLedger> {
-    let database = core.options().database;
-    let marks = core.options().masking_marks.as_ref().ok_or_else(|| {
+    let database = core.database();
+    let marks = core.masking_marks().ok_or_else(|| {
         Anomaly::from_code(ERASE_LEDGER, "Scoped erasure requires a durable masking mark")
     })?;
     let marked = marks.read(database).await?.erase.map(Version);
@@ -216,8 +216,8 @@ pub async fn recover_scoped_erases(
 
 /// Writes and marks the ready prefix, stopping at the first uncertain grant or incomplete commit.
 /// Home is the single publisher; the mutable book remains exclusively borrowed through each mark write.
-pub async fn publish_scoped_erases(core: &WriterCore, owed: &mut ScopedEraseLedger) -> Result<Option<Version>> {
-    let database = core.options().database;
+pub async fn publish_scoped_erases(core: &dyn WriteStream, owed: &mut ScopedEraseLedger) -> Result<Option<Version>> {
+    let database = core.database();
     if owed.database != database {
         return Err(Anomaly::from_code(ERASE_LEDGER, "The scoped erase ledger belongs to a different home"));
     }
@@ -247,11 +247,11 @@ pub async fn publish_scoped_erases(core: &WriterCore, owed: &mut ScopedEraseLedg
     Ok(owed.marked_through())
 }
 
-async fn arm_scoped_purge(core: &WriterCore) -> Result<()> {
+async fn arm_scoped_purge(core: &dyn WriteStream) -> Result<()> {
     use rtdb_writer::due::{DuePurpose, DueSet, ReportPosition};
-    if let Some(reporter) = &core.options().due_reporter {
+    if let Some(reporter) = core.due_reporter() {
         let set = DueSet::from_iter([DuePurpose::Erase { due_at_micros: None }]);
-        reporter.report(core.options().database, ReportPosition::cover(0), &set).await?;
+        reporter.report(core.database(), ReportPosition::cover(0), &set).await?;
     }
     Ok(())
 }

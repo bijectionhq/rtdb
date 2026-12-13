@@ -249,7 +249,7 @@ async fn a_placed_receipt_replays_after_its_anchor_range_splits_away() {
     writer.split_shard(ShardId::HOME, ShardId(1), vec![range(other)], None).await.unwrap();
     let epoch = writer.sharded().unwrap().home().home_epoch().0;
     let request = GuardedWrite::adapter_admitted(PRINCIPAL, write.clone(), DecisionVisibility::unrestricted());
-    let AdapterOrder::Fresh(decision) = shard_adapter(&writer, epoch, request, None).await.unwrap() else {
+    let AdapterOrder::Fresh(decision) = shard_adapter(writer.sharded().unwrap(), &writer, epoch, request, None).await.unwrap() else {
         panic!("this retry key has no prior use");
     };
     assert_eq!(decision.transact().anchor, Place::At(prefix));
@@ -330,14 +330,19 @@ async fn concurrent_exact_submits_at_n_above_one_group_and_each_gets_its_own_sea
     let refused = submission(&cell, &writer, 7, vec![Guard::Unchanged { predicate: ids_between(b"a", b"z"), since: 0 }], vec![put_value(b"never", b"v")]);
     ShardPlane::default().start_fixture(&mut writer, std::num::NonZeroU32::new(2).unwrap()).await.unwrap();
     let epoch = writer.sharded().unwrap().home().home_epoch().0;
-    let pipeline = rtdb_writer::WriterHandle::fixture(writer);
-
-    let submits = writes.iter().cloned().chain(std::iter::once(refused))
-        .map(|write| pipeline.adapter_submit(epoch, PRINCIPAL, write, adapter::SubmitSeal::Exact, None, DecisionVisibility::unrestricted()));
+    let pipeline = Arc::new(rtdb_writer::WriterHandle::fixture(writer));
+    let runtime = cell.storage.runtime(pipeline).await.unwrap();
+    let submits = writes.iter().cloned().chain(std::iter::once(refused)).map(|submit| {
+        runtime.write.submit(runtime::AdmittedWrite::Adapter(Box::new(runtime::AdmittedAdapterWrite {
+            epoch, principal: PRINCIPAL, submit, seal: adapter::SubmitSeal::Exact,
+            grant: None, visibility: DecisionVisibility::unrestricted(), turn: Default::default(), work: None,
+            speculation: Default::default(), fences: Default::default(), custody_edep: None, descendant_reader: None,
+        })))
+    });
     let answers = futures::future::join_all(submits).await;
     let mut lasts = std::collections::BTreeSet::new();
     for answer in &answers[..writes.len()] {
-        let (receipt, exact) = answer.as_ref().expect("a submit beside a refused one commits");
+        let runtime::AppliedWrite { receipt, frame: exact } = answer.as_ref().expect("a submit beside a refused one commits");
         assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })), "{receipt:?}");
         let seal = exact.as_ref().expect("its own Exact seal").witness.seal.clone().expect("an exact seal");
         let position = receipt.basis.position();
@@ -345,7 +350,7 @@ async fn concurrent_exact_submits_at_n_above_one_group_and_each_gets_its_own_sea
         lasts.insert(seal.last.0);
     }
     assert!(lasts.len() < writes.len(), "concurrent Exact submits shared batches: {lasts:?}");
-    if let Ok((receipt, _)) = &answers[writes.len()] {
+    if let Ok(runtime::AppliedWrite { receipt, .. }) = &answers[writes.len()] {
         assert!(!matches!(receipt.adapter, Some(Evidence::Applied { .. })), "the refused submit is not applied: {receipt:?}");
     }
 }

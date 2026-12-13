@@ -20,7 +20,7 @@ use rtdb_tx::{
 };
 use rtdb_index::{generation::RouterRetirement, kept_total::KeptTotalIdentity};
 use rtdb_value::{coord::{DatabaseId, Version}, error::{Anomaly, Result}, timestamp::Timestamp};
-use tokio::sync::{Notify, mpsc, oneshot};
+use tokio::sync::{Notify, mpsc};
 use uuid::Uuid;
 
 use rtdb_writer::{
@@ -29,12 +29,11 @@ use rtdb_writer::{
     runtime::{CursorCover, CursorPinOrder, HoldBound},
     reclaim::{ShardEvidence, WriterReclaim},
     turns::TurnAuthority,
-    writer::{Origin, Reply, SealJob},
+    writer::{Origin, SealJob},
 };
 use crate::{
     DeadlineSink, Handoff, LogShardDatabases, MarkVector, Marks, SeatCandidates, SeatIntents, SeatedFactory,
-    SectionSource, ShardReads, ShardRequest, ShardServing, Sharded,
-    ShardReply,
+    SectionSource, ShardReads, ShardServing, Sharded,
     HomeTurns,
     multi::own::own_db::OwnDbCore, owner::actor::runtime::RuntimeCore, multi::remote::seated::SeatedCore, multi::sharded::ShardedCore, multi::remote::stream_merge::MergeCore,
 };
@@ -249,7 +248,7 @@ impl Plane for ShardPlane {
     }
 
     async fn write(&self, core: &mut WriterCore, seal_jobs: &mpsc::UnboundedSender<SealJob>, request: GuardedWrite, origin: Origin) {
-        shard_write(core, seal_jobs, request, origin).await
+        core.order_submit(seal_jobs, request, origin).await
     }
 
     /// Orders a reaction edit across its custody owners (SHARD-v2 R73): admitted as the single-shard writer admits it, then
@@ -258,15 +257,7 @@ impl Plane for ShardPlane {
     /// cursor and refuses a stale one before the `Xact` commits, and each participant's copy covers its own custody slots,
     /// so a logical cursor spanning owners advances all of them at the one version, or none.
     async fn write_reaction(&self, core: &mut WriterCore, seal_jobs: &mpsc::UnboundedSender<SealJob>, request: GuardedWrite, origin: Origin) {
-        if core.options().row_deadline_store.is_none() {
-            return origin.refuse(Anomaly::from_code(rtdb_writer::errors::ROW_DEADLINE_TIMER, "Reaction edits require a durable deadline index"));
-        }
-        if request.read_scope() != Some(&rtdb_value::labels::ReaderScope::Unrestricted) {
-            return origin.refuse(Anomaly::from_code(
-                rtdb_value::error::Kind::Forbidden(rtdb_value::error::ForbiddenKind::PermissionDenied).code(),
-                "Reaction edits require unrestricted database read authority"));
-        }
-        shard_write(core, seal_jobs, request, origin).await
+        core.order_submit(seal_jobs, request, origin).await
     }
 
     async fn seal(&self, core: &mut WriterCore, receipt: Receipt) -> Result<(Receipt, Option<rtdb_log::sealed_frame::SealedFrame>)> {
@@ -882,133 +873,6 @@ pub(crate) async fn raise_floor_sharded(core: &mut WriterCore, requested: Versio
     Ok(FloorRaise { requested: requested.0, raised_to: raised_to.0, floor, clamp })
 }
 
-
-/// An ordinary or admitted transaction on a database of shards: the authenticated caller's visibility travels in
-/// `request` to the shard writer, whose decision, and a cross-shard coordinator's reads of every other shard, refuse a row
-/// it hides (SHARD-v2 §4). An erase by unit is acknowledged only once its ledger entry is written and its family-resolution
-/// due is armed from it (SHARD-v2 R5c), as the unsharded path does before it answers.
-///
-/// A hold erase takes this same path (§2.10-H.2.1): its coordinator runs the hold instance inside its turn, a retry is answered
-/// from the receipt there (H.2.8), and the front rests no lane for it.
-pub(crate) async fn shard_ordinary(database: &mut WriterCore, request: ShardRequest, reply: Reply<Receipt>) {
-    if !request.transact().uses_erasure() {
-        return database.shard_dispatch(request, ShardReply::Receipt(reply));
-    }
-    let answered = order_shard_request(database, request).await;
-    let result = match answered {
-        Ok(receipt) if receipt.erasure.is_some() => database.ledger_sharded_erase(receipt).await,
-        other => other,
-    };
-    drop(reply.send(result));
-}
-
-fn counter_home(core: &WriterCore, request: &ShardRequest) -> Option<Arc<crate::multi::home::Home>> {
-    request.transact().adapter_submit().filter(|(_, submit)| submit.has_owner_counter_effects())?;
-    Some(Arc::clone(core.sharded()?.home()))
-}
-
-async fn order_shard_request(database: &mut WriterCore, request: ShardRequest) -> Result<Receipt> {
-    let (reply, answer) = oneshot::channel();
-    database.shard_dispatch(request, ShardReply::Receipt(reply));
-    answer.await.map_err(|_| rtdb_writer::writer::pipeline_closed())?
-}
-
-/// Routes a queued write of a database of more than one shard to the queues of its shard writers, each running as its
-/// own task and answering for itself (SHARD-v1 §3): a scoped write is refused, a serving write is checked against its
-/// grant at home's writer epoch, and a typed submit runs under its epoch with the seal it asked for.
-pub(crate) async fn shard_write(database: &mut WriterCore, seal_jobs: &mpsc::UnboundedSender<SealJob>, request: GuardedWrite, origin: Origin) {
-    match origin {
-        Origin::Scoped(_, reply) => {
-            let _ = reply.send(Err(Anomaly::from_code(rtdb_writer::errors::SHARD_UNSUPPORTED,
-                "A database of shards runs no scoped transaction in stage 1")));
-        }
-        Origin::Local(reply) => shard_ordinary(database, ShardRequest::Plain(request), reply).await,
-        Origin::Admitted { visibility, namespace, reply } => {
-            let request = match namespace {
-                Some(namespace) => ShardRequest::native(request, visibility, namespace),
-                None => ShardRequest::admitted(request, visibility),
-            };
-            shard_ordinary(database, request, reply).await;
-        }
-        Origin::Serving { epoch, expiry, reply } => {
-            match database.shard_granted(epoch, expiry, rtdb_writer::writer::granted_kind(&request, false)).await {
-                Ok(()) if request.hold_units().is_some() =>
-                    shard_ordinary(database, ShardRequest::Granted { transact: request, expiry }, reply).await,
-                Ok(()) => database.shard_dispatch(ShardRequest::Granted { transact: request, expiry }, ShardReply::Receipt(reply)),
-                Err(error) => drop(reply.send(Err(error))),
-            }
-        }
-        Origin::Typed { epoch, grant, seal, reply, .. } => {
-            use super::sharded::submission::{AdapterOrder, shard_adapter};
-            let settles_hold = request.hold_units().is_some();
-            let request = match shard_adapter(database, epoch, request, grant).await {
-                Ok(AdapterOrder::Fresh(request)) => request,
-                Ok(AdapterOrder::Retained(receipt)) => {
-                    let result = async {
-                        let receipt = if settles_hold && receipt.erasure.is_some() {
-                            database.ledger_sharded_erase(receipt).await?
-                        } else {
-                            receipt
-                        };
-                        if seal == rtdb_typed::submit::SubmitSeal::Exact {
-                            database.shard_seal(receipt).await
-                        } else {
-                            Ok((receipt, None))
-                        }
-                    }.await;
-                    return drop(reply.send(result));
-                }
-                Err(error) => return drop(reply.send(Err(error))),
-            };
-            // A hold erase is coordinated as any erase (§2.10-H.2.1) and acknowledged once its entry is written and its mark passed
-            // it (K8), as before the switch.
-            if request.transact().hold_units().is_some() {
-                let receipt = match order_shard_request(database, request).await {
-                    Ok(receipt) if receipt.erasure.is_some() => database.ledger_sharded_erase(receipt).await,
-                    other => other,
-                };
-                let result = match receipt {
-                    Ok(receipt) if seal == rtdb_typed::submit::SubmitSeal::Exact => database.shard_seal(receipt).await,
-                    Ok(receipt) => Ok((receipt, None)),
-                    Err(error) => Err(error),
-                };
-                return drop(reply.send(result));
-            }
-            let counter_home = counter_home(database, &request);
-            let (receipt, answer) = oneshot::channel();
-            database.shard_dispatch(request, ShardReply::Receipt(receipt));
-            let answer = async move {
-                let receipt = answer.await.unwrap_or_else(|_| Err(rtdb_writer::writer::pipeline_closed()))?;
-                if let Some(home) = counter_home {
-                    home.publish_owner_counter_advance(&receipt).await?;
-                }
-                Ok(receipt)
-            };
-            match seal {
-                rtdb_typed::submit::SubmitSeal::ReceiptOnly => {
-                    drop(tokio::spawn(async move { drop(reply.send(answer.await.map(|receipt| (receipt, None)))) }));
-                }
-                rtdb_typed::submit::SubmitSeal::Exact => {
-                    // The actor does not wait for the answer: the submit is queued at its lane and the actor returns, so
-                    // concurrent Exact submits group at the lane. The task follows durability, then hands the receipt
-                    // back to the actor, which seals it (`shard_seal`) and answers.
-                    let seal_jobs = seal_jobs.clone();
-                    drop(tokio::spawn(async move {
-                        match answer.await {
-                            Ok(receipt) => {
-                                if let Err(closed) = seal_jobs.send((receipt, reply)) {
-                                    let (_, reply) = closed.0;
-                                    drop(reply.send(Err(no_writer())));
-                                }
-                            }
-                            Err(error) => drop(reply.send(Err(error))),
-                        }
-                    }));
-                }
-            }
-        }
-    }
-}
 
 /// The assigned follower's head of every shard (SHARD-v1 §4), home's first: at one shard home's alone;
 /// across shards, beside home's, each shard home's placement gives places, folded from its root and its own

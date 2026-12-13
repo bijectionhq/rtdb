@@ -38,6 +38,21 @@ impl WriterCore {
         self.require_scope_admitting(writer_epoch, pool, rtdb_tx::request::RequestKind::Write).await
     }
 
+    pub(super) async fn require_ordered_grant(
+        &self, home_epoch: u64, epoch: u64, expiry: rtdb_value::timestamp::Timestamp, kind: rtdb_tx::request::RequestKind,
+    ) -> Result<()> {
+        let admitted = self.require_locally_clear().and_then(|()| {
+            let seat = self.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
+            self.seat.admission.suspension.require_scope_for(&seat.log.db, home_epoch, epoch, kind)
+        });
+        admitted.map_err(Anomaly::with_prior_use_unknown)?;
+        if self.keeper_time().await.map_err(Anomaly::with_prior_use_unknown)?.upper() >= expiry {
+            return Err(Anomaly::from_code(crate::errors::WORKLOAD_GRANT,
+                "The workload grant expired before the writer decision").with_prior_use_unknown());
+        }
+        Ok(())
+    }
+
     /// The scope check for a request of `kind`: every kind but [`rtdb_tx::request::RequestKind::Erasure`] is refused
     /// while the database is suspended ([`WriterAdmission::require_scope_for`]); the epoch is checked for every kind.
     pub async fn require_scope_admitting(

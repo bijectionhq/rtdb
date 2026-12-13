@@ -180,18 +180,6 @@ pub(super) async fn resolve_sharded_family(core: &mut WriterCore, resolution: &r
     Ok(receipt)
 }
 
-pub(super) async fn ledger_sharded_erase(core: &mut WriterCore, receipt: Receipt) -> Result<Receipt> {
-    // SHARD-v2 §5.1 K7, K8: a database that scopes its erases writes each erase's entry from its `Xact`, home's owed map,
-    // in version order, and acknowledges once the mark passed it.
-    if core.sharded().is_some_and(|sharded| sharded.home.placement().scopes_erasure()) {
-        return ledger_scoped_erase(core, receipt).await;
-    }
-    core.applied_through(receipt.basis.position()).await?;
-    core.erasure_work().finish_owed_erasure().await?;
-    core.erasure().report_due().await;
-    Ok(receipt)
-}
-
 pub(super) async fn ledger_scoped_erase(core: &mut WriterCore, receipt: Receipt) -> Result<Receipt> {
     core.publish_scoped_masks(receipt.basis.version()).await?;
     Ok(receipt)
@@ -270,11 +258,11 @@ async fn drive_publication(core: &mut WriterCore, through: Version) -> Result<bo
 /// them is settled by its decided end, by its full identity: a committed one is replaced, in one CAS, by the publication of its
 /// mark, so the mask publishes through that very instance under every-unit gating and no hold instance outlives its publication;
 /// a refused or voided one is removed. An undecided `Granted{v}` is never touched (HC2).
-async fn settle_granted_holds(core: &WriterCore, owed: &[crate::ScopedOwed]) -> Result<()> {
+async fn settle_granted_holds(core: &dyn rtdb_writer::runtime::WriteStream, owed: &[crate::ScopedOwed]) -> Result<()> {
     use rtdb_unit_store::crypt::lineage::hold_fence::{FencePhase, HoldFence, SlotRecord};
 
     let store = core.unit_store();
-    let (family, issuer) = (core.family_lineage(), core.options().database);
+    let (family, issuer) = (core.family_lineage(), core.database());
     for instance in SlotRecord::current(store, family).await?.instances.iter().filter(|instance| instance.identity.issuer == issuer) {
         let FencePhase::Granted { v } = instance.phase else { continue };
         let Some(erase) = owed.iter().find(|erase| erase.v == v) else { continue };
@@ -290,7 +278,13 @@ async fn settle_granted_holds(core: &WriterCore, owed: &[crate::ScopedOwed]) -> 
 }
 
 pub(super) async fn publish_scoped_masks(core: &mut WriterCore, through: Version) -> Result<()> {
-    let home = Arc::clone(&core.sharded_or_refuse()?.home);
+    core.order_masks(through).await
+}
+
+pub(super) async fn publish_ordered_scoped_masks(
+    sharded: &mut Sharded, core: &mut dyn rtdb_writer::runtime::WriteStream, through: Version,
+) -> Result<()> {
+    let home = Arc::clone(&sharded.home);
     // K8: every scoped grant at or below the erase is decided first: its `Xact` landed, or its coordinator's installed end
     // voided it; never a timeout.
     let owed = home.await_scoped_owed(through).await?;
@@ -306,12 +300,12 @@ pub(super) async fn publish_scoped_masks(core: &mut WriterCore, through: Version
     if !closed.is_empty() {
         let ground = core.staging_ground()?;
         let buffers = core.buffers();
-        core.sharded_or_refuse()?.discard_closed_staged(&ground, &buffers, &closed).await?;
+        sharded.discard_closed_staged(&ground, &buffers, &closed).await?;
     }
     let placement = home.placement();
-    let meta = core.state().transactions.head().meta.clone();
+    let meta = core.durable_head().meta.clone();
     let shards: BTreeMap<ShardId, uuid::Uuid> = placement.own_streams().map(|(shard, stream)| (shard, stream.database())).collect();
-    let database = core.options().database;
+    let database = core.database();
     let mut grants = Vec::with_capacity(owed.len());
     let mut evidence = Vec::new();
     for erase in &owed {
@@ -328,7 +322,7 @@ pub(super) async fn publish_scoped_masks(core: &mut WriterCore, through: Version
         let publishers = placement.scoped_erase_publishers(erase.v.0, &durable)?;
         grants.push(super::scoped_erasure::ScopedEraseGrant {
             publishers, version: erase.v, time, erase_by: rtdb_history::erasure_time::legal_erase_by(time),
-            inflight: core.options().erase_inflight, durable, shards: shards.clone(),
+            inflight: core.erase_inflight(), durable, shards: shards.clone(),
         });
     }
     let mut ledger = super::scoped_erasure::recover_scoped_erases(core, grants).await?;
