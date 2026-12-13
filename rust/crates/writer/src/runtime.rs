@@ -211,11 +211,27 @@ pub trait LifecyclePipeline: Send + Sync {
 }
 
 #[async_trait]
-pub trait ReadPipeline: Send + Sync {
-    async fn applied_head(&self) -> Result<rtdb_fold_persisted::head::HeadState>;
+pub trait FloorFrameRead: Send + Sync {
     async fn floor_frame(
         &self, log: &DatabaseLog, head: &HeadObservation, archive: Option<&Archive<'_>>, version: Version,
-    ) -> Result<Option<rtdb_log::sealed_frame::SealedFrame>>;
+    ) -> Result<Option<SealedFrame>>;
+}
+
+/// The seal-only reader also serves evidence endpoints that open no database.
+pub struct VerifiedFloorFrames;
+
+#[async_trait]
+impl FloorFrameRead for VerifiedFloorFrames {
+    async fn floor_frame(
+        &self, log: &DatabaseLog, head: &HeadObservation, archive: Option<&Archive<'_>>, version: Version,
+    ) -> Result<Option<SealedFrame>> {
+        search_floor_frame(log, head, archive, version).await
+    }
+}
+
+#[async_trait]
+pub trait ReadPipeline: FloorFrameRead {
+    async fn applied_head(&self) -> Result<rtdb_fold_persisted::head::HeadState>;
 }
 
 struct BasePipeline(Arc<WriterHandle>);
@@ -293,11 +309,14 @@ impl LifecyclePipeline for BasePipeline {
 #[async_trait]
 impl ReadPipeline for BasePipeline {
     async fn applied_head(&self) -> Result<rtdb_fold_persisted::head::HeadState> { self.0.applied_head().await }
+}
 
+#[async_trait]
+impl FloorFrameRead for BasePipeline {
     async fn floor_frame(
         &self, log: &DatabaseLog, head: &HeadObservation, archive: Option<&Archive<'_>>, version: Version,
-    ) -> Result<Option<rtdb_log::sealed_frame::SealedFrame>> {
-        floor_frame(log, head, archive, version).await
+    ) -> Result<Option<SealedFrame>> {
+        VerifiedFloorFrames.floor_frame(log, head, archive, version).await
     }
 }
 
@@ -337,7 +356,7 @@ async fn aligned_fork_stream(log: &DatabaseLog, head: &Head) -> Result<FrameCoor
 
 /// Evidence-only clients can resolve a floor even when the protected suffix is unavailable.
 /// The already installed fact registry interprets each seal-verified frame arm.
-pub async fn floor_frame(
+async fn search_floor_frame(
     log: &DatabaseLog, head: &HeadObservation, archive: Option<&Archive<'_>>, version: Version,
 ) -> Result<Option<rtdb_log::sealed_frame::SealedFrame>> {
     let value = &head.head.value;

@@ -6029,3 +6029,7 @@ Rust regressions are written and remain unrun under resume item 31.
 
 - The installed checkpoint codec, restore and erasure hooks, staging closure projection, and SegmentEntry move are on main.
 - Move the concrete ShardPlacement and MarkFoldState ownership and placement protobufs into shard after converting the remaining concrete projections, and remove direct mixed-layout catalog utilities from production paths.
+## S2 parked Move floor evidence
+
+- Run the hosted parked Move floor-evidence and sealed-history reader regressions and the pool Move ownership and floor mutants.
+- s2 judgement. Endpoints that can prove the floor without an authenticated catalog opening continue through the shared seal-only implementation of the floor port.

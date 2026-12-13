@@ -297,7 +297,9 @@ impl SealHistory {
         let observed = log.observe_head().await.map_err(log_error)?;
         let floor = rtdb_log::restorable_floor::RestorableFloor::from_head(&observed.head).map_err(log_error)?;
         if floor.position > 0 {
-            let frame = crate::head_evidence::exact_floor_frame(log, &observed, Some(self), Version(floor.position)).await?;
+            let frame = crate::head_evidence::exact_floor_frame(
+                &rtdb_writer::runtime::VerifiedFloorFrames, log, &observed, Some(self), Version(floor.position),
+            ).await?;
             let floor_lsn = frame.position()?;
             if at < floor_lsn { return Err(HistoryError::Retired(floor_lsn.0)); }
         }

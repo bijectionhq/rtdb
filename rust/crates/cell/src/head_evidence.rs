@@ -4,6 +4,7 @@ use logkeeper_contract::{CheckpointEvidence, Head, Lsn, Predecessor, Refusal, Ro
 use rtdb_log::{DatabaseLog, PoolLog, log_error, restorable_floor::RestorableFloor, scoped_head::HeadObservation};
 use rtdb_store::register::{Cell, Db};
 use rtdb_value::coord::Version;
+use rtdb_writer::runtime::{FloorFrameRead, VerifiedFloorFrames};
 use crate::registers::Registers;
 use rtdb_database::attached::TenantAccess;
 use crate::records::{LossStage, NamedRecord, ParkedSeal};
@@ -37,7 +38,7 @@ pub(crate) async fn restorable_floor(
     let floor = RestorableFloor::from_head(&head.head).map_err(log_error)?;
     let value = &head.head.value;
     if floor.position > 0 {
-        let frame = exact_floor_frame(log, head, history, Version(floor.position)).await?;
+        let frame = exact_floor_frame(&VerifiedFloorFrames, log, head, history, Version(floor.position)).await?;
         return Ok(FloorEvidence::Exact { floor, frame });
     }
     if let Some(birth) = head.fork_birth(&log.db).map_err(log_error)? {
@@ -99,10 +100,11 @@ pub(crate) async fn restorable_floor(
 
 /// Resolves a floor version by searching physical positions. Only signed home versions order the search.
 pub(crate) async fn exact_floor_frame(
+    read: &(impl FloorFrameRead + ?Sized),
     log: &DatabaseLog, head: &HeadObservation, history: Option<&SealHistory>, version: Version,
 ) -> Result<SealedFrame> {
     let archive = history.map(|history| history.archive(log));
-    rtdb_writer::runtime::floor_frame(log, head, archive.as_ref(), version).await?
+    read.floor_frame(log, head, archive.as_ref(), version).await?
         .ok_or_else(floor_unavailable)
 }
 

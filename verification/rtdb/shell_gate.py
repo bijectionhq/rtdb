@@ -21316,6 +21316,13 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("database-runtime", law, original, mutants)
 
+    def test_runtime_move_floor_uses_the_captured_reader(self):
+        self.check_rejected_replacements(
+            "database-runtime", "a parked move resolves the floor through the reader selected at the checked source opening",
+            "read.as_ref(), &from_log, &old, Some(&history), Version(floor.position),",
+            ("&VerifiedFloorFrames, &from_log, &old, Some(&history), Version(floor.position),",),
+        )
+
     def test_runtime_keeps_aligned_effects_and_dispatches_fork_images(self):
         for law, original, mutants in (
             ("a selected one-stream database uses the base writer and preserves the base lifecycle effects",

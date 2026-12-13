@@ -245,7 +245,7 @@
         "rust/crates/cell/src/lifecycle/seats.rs"
       ],
       "require": {
-        "pool adoption reads the logical birth version from the checked source fold": "let\\ MoveMembership\\ \\{\\ members,\\ ended_owners,\\ inherited_version\\ \\}\\ =\\ self\\.move_membership\\(\\&from_log,\\ \\&old\\.head\\)\\.await\\?;[\\s\\S]*?old\\.verify_move_evidence\\(\\&from_log\\.db,\\ inherited_version,[\\s\\S]*?let\\ folded\\ =\\ reader\\.applied_head\\(\\)\\.await\\?;[\\s\\S]*?inherited_version:\\ folded\\.meta\\.inherited_birth_version\\(\\),"
+        "pool adoption reads the logical birth version from the checked source fold": "let\\ MoveMembership\\ \\{\\ members,\\ ended_owners,\\ inherited_version,\\ read\\ \\}\\ =\\ self\\.move_membership\\(\\&from_log,\\ \\&old\\.head\\)\\.await\\?;[\\s\\S]*?old\\.verify_move_evidence\\(\\&from_log\\.db,\\ inherited_version,[\\s\\S]*?let\\ read\\ =\\ opener\\.runtime\\(Arc::new\\(reader\\)\\)\\.await\\?\\.read;\\s*let\\ folded\\ =\\ read\\.applied_head\\(\\)\\.await\\?;[\\s\\S]*?inherited_version:\\ folded\\.meta\\.inherited_birth_version\\(\\),"
       }
     },
     {

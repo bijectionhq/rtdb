@@ -74,6 +74,15 @@
       "require": {
         "a seated or certified fork image goes through the selected lifecycle": "let runtime = if let Some\\(serving\\) = self\\.held\\(parent\\) \\{\\s*serving\\.runtime\\(opener\\)\\.await\\?[\\s\\S]*?runtime\\.lifecycle\\.fork_image\\(ForkImageRequest::Certified \\{[\\s\\S]*?serving\\.runtime\\(self\\.databases\\.opener\\(\\)\\)\\.await\\?;\\s*runtime\\.lifecycle\\.fork_image\\(ForkImageRequest::Ordinary \\{"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/seats.rs"
+      ],
+      "note": "Revision R read pipeline and decision 12.",
+      "require": {
+        "a parked move resolves the floor through the reader selected at the checked source opening": "let MoveMembership \\{ members, ended_owners, inherited_version, read \\} = self\\.move_membership\\(&from_log, &old\\.head\\)\\.await\\?;[\\s\\S]*?exact_floor_frame\\(\\s*read\\.as_ref\\(\\), &from_log, &old, Some\\(&history\\), Version\\(floor\\.position\\),\\s*\\)\\.await\\?[\\s\\S]*?let read = opener\\.runtime\\(Arc::new\\(reader\\)\\)\\.await\\?\\.read;\\s*let folded = read\\.applied_head\\(\\)\\.await\\?;"
+      }
     }
   ]
 }

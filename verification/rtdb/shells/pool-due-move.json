@@ -22,7 +22,7 @@
         "rust/crates/cell/src/lifecycle/seats.rs"
       ],
       "require": {
-        "a move carries every undisposed owner's pool": "let\\ MoveMembership\\ \\{\\ members,\\ ended_owners,\\ inherited_version\\ \\}\\ =\\ self\\.move_membership\\(\\&from_log,\\ \\&old\\.head\\)\\.await\\?;[\\s\\S]*?self\\.owner_pools\\(pools\\)\\.carry\\(db,\\ from,\\ ended_owners\\)\\.await\\?;[\\s\\S]*?log\\.seal\\(old\\.head\\.version,\\ Next::Move\\ \\{\\ to:\\ log\\.db\\.pool\\.clone\\(\\)\\ \\}\\)\\.await"
+        "a move carries every undisposed owner's pool": "let\\ MoveMembership\\ \\{\\ members,\\ ended_owners,\\ inherited_version,\\ read\\ \\}\\ =\\ self\\.move_membership\\(\\&from_log,\\ \\&old\\.head\\)\\.await\\?;[\\s\\S]*?self\\.owner_pools\\(pools\\)\\.carry\\(db,\\ from,\\ ended_owners\\)\\.await\\?;[\\s\\S]*?log\\.seal\\(old\\.head\\.version,\\ Next::Move\\ \\{\\ to:\\ log\\.db\\.pool\\.clone\\(\\)\\ \\}\\)\\.await"
       }
     },
     {
@@ -30,8 +30,8 @@
         "rust/crates/cell/src/lifecycle/seats.rs"
       ],
       "require": {
-        "a move adopts only after staging every source database's dues": "let\\ MoveMembership\\ \\{\\ members,\\ ended_owners,\\ inherited_version\\ \\}\\ =\\ self\\.move_membership\\(\\&from_log,\\ \\&old\\.head\\)\\.await\\?;[\\s\\S]*?for\\ member\\ in\\ \\&members\\ \\{[\\s\\S]*?timers\\.stage_database_move\\(from,\\ \\&self\\.pool,\\ \\*member\\)\\.await\\?;[\\s\\S]*?log\\.seal\\(old\\.head\\.version,\\ Next::Move\\ \\{\\ to:\\ log\\.db\\.pool\\.clone\\(\\)\\ \\}\\)\\.await",
-        "the sealed cut supplies the physical shard database subjects": "let placement = folded\\.meta\\.shard_placement\\(\\);\\s*let members = std::iter::once\\(Db\\(log\\.database\\(\\)\\)\\)\\.chain\\(\\s*placement\\.independent_streams\\(\\)\\.map\\(\\|\\(_, stream\\)\\| Db\\(stream\\.database\\(\\)\\)\\),\\s*\\)\\.collect\\(\\);\\s*Ok\\(MoveMembership \\{\\s*inherited_version: folded\\.meta\\.inherited_birth_version\\(\\),\\s*members,\\s*ended_owners: placement\\.ended_owners\\(\\)\\.collect\\(\\),"
+        "a move adopts only after staging every source database's dues": "let\\ MoveMembership\\ \\{\\ members,\\ ended_owners,\\ inherited_version,\\ read\\ \\}\\ =\\ self\\.move_membership\\(\\&from_log,\\ \\&old\\.head\\)\\.await\\?;[\\s\\S]*?for\\ member\\ in\\ \\&members\\ \\{[\\s\\S]*?timers\\.stage_database_move\\(from,\\ \\&self\\.pool,\\ \\*member\\)\\.await\\?;[\\s\\S]*?log\\.seal\\(old\\.head\\.version,\\ Next::Move\\ \\{\\ to:\\ log\\.db\\.pool\\.clone\\(\\)\\ \\}\\)\\.await",
+        "the sealed cut supplies the physical shard database subjects": "let placement = folded\\.meta\\.shard_placement\\(\\);\\s*let members = std::iter::once\\(Db\\(log\\.database\\(\\)\\)\\)\\.chain\\(\\s*placement\\.independent_streams\\(\\)\\.map\\(\\|\\(_, stream\\)\\| Db\\(stream\\.database\\(\\)\\)\\),\\s*\\)\\.collect\\(\\);\\s*Ok\\(MoveMembership \\{\\s*read,\\s*inherited_version: folded\\.meta\\.inherited_birth_version\\(\\),\\s*members,\\s*ended_owners: placement\\.ended_owners\\(\\)\\.collect\\(\\),"
       }
     },
     {

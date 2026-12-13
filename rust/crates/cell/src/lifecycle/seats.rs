@@ -40,7 +40,7 @@ use rtdb_store::register::CasOutcome;
 use rtdb_value::coord::DatabaseId;
 use rtdb_value::error::{Anomaly, HEAD_MOVED, NOT_HELD, Result};
 use rtdb_value::timestamp::Timestamp;
-use rtdb_writer::{Roll, SeatGrant};
+use rtdb_writer::{Roll, SeatGrant, runtime::ReadPipeline};
 use rtdb_shard::WriterShards as _;
 use sha2::{Digest, Sha256};
 
@@ -70,6 +70,7 @@ const SEAL_ATTEMPTS: usize = 3;
 const STAGING_BOUND: Duration = Duration::from_secs(300);
 
 struct MoveMembership {
+    read: Arc<dyn ReadPipeline>,
     inherited_version: Option<Version>,
     members: BTreeSet<Db>,
     ended_owners: Vec<uuid::Uuid>,
@@ -917,7 +918,7 @@ impl Seats {
         else {
             return Err(log_error(Refusal::InvalidBasis));
         };
-        let MoveMembership { members, ended_owners, inherited_version } = self.move_membership(&from_log, &old.head).await?;
+        let MoveMembership { members, ended_owners, inherited_version, read } = self.move_membership(&from_log, &old.head).await?;
         if log.scoped_heads.is_some() {
             let floor = rtdb_log::restorable_floor::RestorableFloor::from_head(&old.head).map_err(log_error)?;
             let floor_frame = if floor.position > 0 {
@@ -926,7 +927,7 @@ impl Seats {
                     Arc::clone(storage.buffers().object_store()), storage.domain_name().to_owned(),
                 );
                 Some(crate::head_evidence::exact_floor_frame(
-                    &from_log, &old, Some(&history), Version(floor.position),
+                    read.as_ref(), &from_log, &old, Some(&history), Version(floor.position),
                 ).await?)
             } else {
                 None
@@ -966,7 +967,8 @@ impl Seats {
             Head::End { .. } => opener.sealed_reader_at_head(log.clone(), head.clone()).await?,
             Head::Cold(_) | Head::Hot { .. } => opener.recorded_reader_at_head(log.clone(), head.clone()).await?,
         };
-        let folded = reader.applied_head().await?;
+        let read = opener.runtime(Arc::new(reader)).await?.read;
+        let folded = read.applied_head().await?;
         crate::fences::require_move_cell(
             log.scope().cell.as_str(), self.own.scope.cell.as_str(), folded.meta.fence_floors(),
         )?;
@@ -975,6 +977,7 @@ impl Seats {
             placement.independent_streams().map(|(_, stream)| Db(stream.database())),
         ).collect();
         Ok(MoveMembership {
+            read,
             inherited_version: folded.meta.inherited_birth_version(),
             members,
             ended_owners: placement.ended_owners().collect(),
