@@ -574,3 +574,17 @@ Their runtime and proof verification is recorded in `VERIFY-DEBT.md`.
 | MOVED | The production sealed-changes reader uses the configured writer storage. The wrong-opener mutant stays on the base reader construction. | `sealed-changes.json` on `host/src/process.rs` |
 
 `n1-idle-floor.json` also binds the byte-exact opening and Mark descriptor, the typed retry limit and reply, and the unconditional node registration to omission or replacement controls.
+
+## Authz deny by default post-review
+
+| Classification | Law and control | Binding |
+| --- | --- | --- |
+| NEW | Account admission requires an explicit login rule and database grant. Default-rule and default-grant substitutions are rejected. | `authz-deny-by-default` on host authentication configuration and account grants |
+| NEW | Passwordless root requires explicit local opt-in, a known loopback peer, validated listener binds and a warning. A disabled authenticator refuses client startup. | `authz-deny-by-default` on auth, host assembly, configuration and runtime |
+| NEW | A configured whole-database operation requires an unrestricted reader scope and returns `Unsupported(row-visibility)` for a narrower scope. Sessions, replicas and feeds apply their admitted scope. | `authz-deny-by-default` on the right checks, scope projection and serving ports |
+| NEW | Cell heads and pool reads use the resolved birth grant, and hidden or unauthorized pool attachments answer exactly as absent. Plain Create and genesis publish an immutable creator grant with the birth. | `authz-deny-by-default` on the register projection, pool admission, heads and lifecycle |
+| REBOUND | The native receipt namespace uses raw label authority before deriving the public or scoped read projection. | `anchored-receipts` on the scoped result of session admission |
+| REBOUND | A fork-filter opening requires the feed grant or a whole child read. | `fork-filter-opening` on the configured whole-right callback and the capability path |
+| REBOUND | An unpublished fork yields no admission birth key. | `route-journal` on the resolved access state |
+| REBOUND | Opening a cursor pin requires the same write right as a named hold. | `change-feed` on the whole-right admission gate |
+| GONE BY DESIGN | The distinct `rtdb.multi/adapter-access` diagnostic for a present but unauthorized pool name exposed its existence. | `authz-deny-by-default` binds both cases to one typed Gone refusal. |

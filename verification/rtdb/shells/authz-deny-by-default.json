@@ -1,0 +1,216 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/host/src/config/authentication.rs"
+      ],
+      "require": {
+        "omitted login rules match no user-list or OIDC account": "AuthConfig::UserList\\s+\\{\\s+users,\\s+rules:\\s+rules\\(fields\\.sequence\\(\"rules\"\\)\\?\\)\\?,\\s+grants\\s+\\}[\\s\\S]*?rules:\\s+rules\\(fields\\.sequence\\(\"rules\"\\)\\?\\)\\?,[\\s\\S]*?fn\\s+rules\\(values:\\s+Option<Vec<Yaml>>\\)\\s+\\->\\s+Result<Vec<MethodRule>>\\s+\\{\\s+values\\.unwrap_or_default\\(\\)\\.into_iter\\(\\)",
+        "an absent or empty root password disables authentication": "match\\s+environment\\(\"RTDB_PASSWORD\"\\)\\.filter\\(\\|password\\|\\s+!password\\.is_empty\\(\\)\\)\\s+\\{\\s+Some\\(password\\)\\s+=>\\s+AuthConfig::SingleRootUser\\s+\\{\\s+password:\\s+Secret::new\\(password\\)\\s+\\},\\s+None\\s+=>\\s+AuthConfig::Disabled,\\s+\\}",
+        "passwordless root requires explicit opt-in and excludes a password": "let\\s+insecure_local\\s+=\\s+fields\\.boolean\\(\"insecureLocal\"\\)\\?\\.unwrap_or\\(false\\);[\\s\\S]*?match\\s+\\(insecure_local,\\s+password\\)\\s+\\{\\s+\\(true,\\s+None\\)\\s+=>\\s+AuthConfig::InsecureLocalRoot,[\\s\\S]*?\\(true,\\s+Some\\(_\\)\\)\\s+=>\\s+return\\s+Err\\(invalid\\(\"SingleRootUser\\s+insecureLocal\\s+and\\s+password\\s+are\\s+mutually\\s+exclusive\"\\)\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/auth/src/lib.rs"
+      ],
+      "require": {
+        "missing account grants confer no database right and a named grant wins": "let\\s+mut\\s+overrides\\s+=\\s+grants\\.cloned\\(\\)\\.unwrap_or_default\\(\\);[\\s\\S]*?let\\s+default\\s+=\\s+overrides\\.remove\\(\"\\*\"\\)\\.unwrap_or_else\\(\\|\\|\\s+PolicyGrant::scoped\\(RightSet::NONE,\\s+LabelScope::default\\(\\)\\)\\);[\\s\\S]*?self\\.overrides\\.get\\(database\\)\\.unwrap_or\\(\\&self\\.default\\)",
+        "passwordless root matches only a known loopback transport peer": "Authentication::InsecureLocalRoot\\s+=>\\s+remote_address\\s+\\.and_then\\(\\|address\\|\\s+address\\.parse::<IpAddr>\\(\\)\\.ok\\(\\)\\)\\s+\\.filter\\(\\|address\\|\\s+address\\.to_canonical\\(\\)\\.is_loopback\\(\\)\\)\\s+\\.map\\(\\|_\\|\\s+Method::Trust\\),",
+        "a whole operation checks rights before requiring unrestricted scope": "pub\\s+fn\\s+authorize_whole\\(\\&self,\\s+database:\\s+\\&str,\\s+right:\\s+Right\\)\\s+\\->\\s+Result<\\(\\)>\\s+\\{\\s+require_unrestricted_read\\(\\&self\\.authorize_scoped\\(database,\\s+right\\)\\?\\)\\s+\\}",
+        "only unrestricted scope bypasses the typed row visibility refusal": "if\\s+\\*scope\\s+==\\s+ReaderScope::Unrestricted\\s+\\{\\s+return\\s+Ok\\(\\(\\)\\);\\s+\\}\\s+Err\\(Anomaly::from_code\\(errors::RESTRICTED_READ_PROJECTION,\\s+\"This\\s+operation\\s+requires\\s+unrestricted\\s+row\\s+visibility\"\\)\\s+\\.with_context\\(\"feature\",\\s+ROW_VISIBILITY\\.into\\(\\)\\)\\)",
+        "scoped authority returns visibility after checking the required right": "let\\s+grant\\s+=\\s+policy\\.grant_on\\(database\\);\\s+let\\s+rights\\s+=\\s+grant\\.rights;\\s+if\\s+rights\\.contains\\(right\\)\\s+\\{\\s+return\\s+Ok\\(grant\\.labels\\.reader_scope\\(rights\\)\\);\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/auth/src/errors.rs"
+      ],
+      "require": {
+        "row visibility is an Unsupported anomaly": "pub\\(crate\\)\\s+const\\s+RESTRICTED_READ_PROJECTION:\\s+Code\\s+=\\s+Code::new\\(\\s+\"rtdb\\.auth/restricted\\-read\\-projection\",\\s+Kind::Unsupported\\(UnsupportedKind::Unsupported\\),\\s+\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/host/src/config/node.rs"
+      ],
+      "require": {
+        "disabled authentication refuses startup with any client listener": "if\\s+matches!\\(self\\.auth,\\s+AuthConfig::Disabled\\)\\s+\\&\\&\\s+\\(pgwire\\.is_some\\(\\)\\s+\\|\\|\\s+flight\\.is_some\\(\\)\\)\\s+\\{\\s+return\\s+Err\\(invalid\\(\"Client\\s+listeners\\s+require\\s+RTDB_PASSWORD\\s+or\\s+explicit\\s+authn\\s+configuration\"\\)\\);\\s+\\}",
+        "a passwordless listener requires a literal loopback address": "if\\s+matches!\\(self\\.auth,\\s+AuthConfig::InsecureLocalRoot\\)\\s+\\&\\&\\s+!address\\.is_some_and\\(\\|address\\|\\s+address\\.to_canonical\\(\\)\\.is_loopback\\(\\)\\)\\s+\\{"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/host/src/runtime.rs"
+      ],
+      "require": {
+        "listeners validate authentication and log the explicit insecure root mode": "config\\.validate_client_auth\\(\\)\\?;\\s+if\\s+matches!\\(config\\.auth,\\s+rtdb_auth::AuthConfig::InsecureLocalRoot\\)\\s+\\{\\s+::tracing::warn!\\(\"INSECURE\\s+LOCAL\\s+AUTHENTICATION\\s+ENABLED:\\s+loopback\\s+clients\\s+can\\s+log\\s+in\\s+as\\s+rtdb\\s+without\\s+a\\s+password\"\\);",
+        "both pgwire and Flight check the actual listener bind": "let\\s+bound\\s+=\\s+listener\\.local_addr\\(\\);\\s+config\\.require_bound_local_root_loopback\\(bound\\.as_tcp\\(\\)\\)\\?;\\s+let\\s+mut\\s+configuration\\s+=\\s+rtdb_pgwire::ServerConfig[\\s\\S]*?let\\s+bound\\s+=\\s+listener\\.local_addr\\(\\);\\s+config\\.require_bound_local_root_loopback\\(bound\\.as_tcp\\(\\)\\)\\?;\\s+let\\s+transport\\s+=\\s+rtdb_flight_sql::FlightTransport"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/host/src/assemble.rs"
+      ],
+      "require": {
+        "node and follower relays validate client authentication and loopback addresses": "Role::Node\\(sections\\)\\s+=>\\s+\\{\\s+sections\\.configuration\\.validate_client_auth\\(\\)\\?;\\s+sections\\.configuration\\.require_bound_local_root_loopback\\(Some\\(sections\\.client\\)\\)\\?;\\s+sections\\.configuration\\.require_bound_local_root_loopback\\(Some\\(sections\\.peer\\)\\)\\?;\\s+\\}\\s+Role::Follower\\(sections\\)\\s+=>\\s+\\{\\s+sections\\.configuration\\.validate_client_auth\\(\\)\\?;\\s+sections\\.configuration\\.require_bound_local_root_loopback\\(Some\\(sections\\.peer\\)\\)\\?;\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/host/src/config/mod.rs"
+      ],
+      "require": {
+        "the unprovisioned attachment opt-in defaults closed": "let\\s+unprovisioned_attachments\\s+=\\s+if\\s+fields\\.boolean\\(\"openUnprovisionedAttachments\"\\)\\?\\.unwrap_or\\(false\\)\\s+\\{\\s+UnprovisionedAccess::Open\\s+\\}\\s+else\\s+\\{\\s+UnprovisionedAccess::Deny\\s+\\};"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/serving.rs"
+      ],
+      "require": {
+        "missing tenants default hidden and explicit grants outrank any node policy": "impl\\s+Default\\s+for\\s+AttachmentAccess\\s+\\{\\s+fn\\s+default\\(\\)\\s+\\->\\s+Self\\s+\\{\\s+Self::Granted\\(crate::attached::TenantAccess::Hidden\\)\\s+\\}\\s+\\}[\\s\\S]*?\\#\\[default\\]\\s+Deny,\\s+Open,[\\s\\S]*?match\\s+\\(tenant,\\s+self\\)\\s+\\{\\s+\\(Some\\(tenant\\),\\s+_\\)\\s+=>\\s+AttachmentAccess::Granted\\(tenant\\),\\s+\\(None,\\s+Self::Deny\\)\\s+=>\\s+AttachmentAccess::default\\(\\),\\s+\\(None,\\s+Self::Open\\)\\s+=>\\s+AttachmentAccess::Open,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/session/src/admission.rs"
+      ],
+      "require": {
+        "exact replicas use the admitted scoped right": "Ok\\(capability\\.reader_scope\\(\\)\\)\\s+\\}\\s+else\\s+\\{\\s+principal\\.authorize_scoped\\(\\&target\\.database,\\s+Right::Read\\)\\s+\\}",
+        "session admission uses the scoped right and preserves receipt projection": "principal\\.authorize_scoped\\(database\\.name\\(\\),\\s+right\\)\\s+\\}\\s+\\}\\s+pub\\s+fn\\s+admit[\\s\\S]*?let\\s+reader_scope\\s+=\\s+authorize_principal\\(\\&caller\\.principal,\\s+database,\\s+right,\\s+node\\.now\\(\\)\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/native-api/src/grpc/session_service.rs"
+      ],
+      "require": {
+        "native wire preselection permits scoped admission to enforce labels": "call\\.caller\\.principal\\.authorize_scoped\\(\\&call\\.database,\\s+right\\)\\.map_err\\(rtdb_wire::grpc::anomaly\\)\\?;[\\s\\S]*?self\\.admit_attached\\(call,\\s+\\&database,\\s+right\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/cell/heads/route.rs"
+      ],
+      "require": {
+        "configured heads and route checks require a whole database right": "principal\\.authorize_whole\\(name,\\s+Right::Read\\)\\.map_err\\(\\|error\\|\\s+refusal\\(\\&error\\)\\)\\?;[\\s\\S]*?authorize_whole_name\\(principal,\\s+name,\\s+Right::Read\\)[\\s\\S]*?name\\.map_or\\(Ok\\(false\\),\\s+\\|name\\|\\s+principal\\.authorize_whole\\(name,\\s+right\\)\\.map\\(\\|\\(\\)\\|\\s+true\\)\\)[\\s\\S]*?authorize_whole_name\\(\\&self\\.principal,\\s+name,\\s+Right::Write\\)[\\s\\S]*?authorize_whole_name\\(principal,\\s+name,\\s+Right::Read\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/cell/heads/route/footprint.rs"
+      ],
+      "require": {
+        "a configured footprint read requires a whole database right": "authorize_whole_name\\(\\&self\\.principal,\\s+name,\\s+Right::ReadFootprint\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/cell/heads/route/owner_feed.rs"
+      ],
+      "require": {
+        "owner feed interests project under their admitted scoped right": "return\\s+principal\\.authorize_scoped\\(self\\.name\\(\\),\\s+Right::Read\\)\\.map_err\\(\\|error\\|\\s+refusal\\(\\&error\\)\\);[\\s\\S]*?binding\\.admit_reader\\(principal,\\s+self\\.wall\\.now\\(\\)\\)[\\s\\S]*?let\\s+scope\\s+=\\s+self\\.check_interest\\(\\&principal\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/cell/heads/route/sealed_changes.rs"
+      ],
+      "require": {
+        "sealed reads admit a configured scope and apply it to interests": "self\\.principal\\.authorize_scoped\\(name,\\s+Right::Read\\)\\.map\\(\\|_\\|\\s+true\\)[\\s\\S]*?Ok\\(\\(binding\\.pool,\\s+self\\.principal\\.reader_scope\\(\\&name\\)\\)\\)[\\s\\S]*?let\\s+\\(mut\\s+interests,\\s+indexed\\)\\s+=\\s+decoded\\.interests\\.admit\\(scope\\.clone\\(\\)\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/records.rs"
+      ],
+      "require": {
+        "birth lookup resolves an explicit grant before the missing tenant policy": "pub\\s+access:\\s+rtdb_database::serving::AttachmentAccess,[\\s\\S]*?named\\.provisioned\\.as_ref\\(\\)\\.map\\(\\|reservation\\|\\s+reservation\\.access\\.clone\\(\\)\\)\\s+\\.or_else\\(\\|\\|\\s+named\\.birth_access\\.clone\\(\\)\\);[\\s\\S]*?access\\s+=\\s+Some\\(TenantAccess::Hidden\\)[\\s\\S]*?access:\\s+self\\.unprovisioned_access\\.attachment\\(access\\)",
+        "a birth grant cannot be rewritten": "if\\s+current\\.value\\.birth_access\\s+!=\\s+record\\.birth_access\\s+\\{\\s+return\\s+Err\\(Anomaly::from_code\\(crate::errors::CONFIGURATION,\\s+\"The\\s+birth\\s+tenant\\s+access\\s+is\\s+immutable\"\\)\\);\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/head_evidence.rs"
+      ],
+      "require": {
+        "hidden head bindings and missing birth records are refused before route lookup": "let\\s+named\\s+=\\s+match\\s+admitted_birth\\(\\&records,\\s+cell,\\s+db,\\s+admits,\\s+may_read\\)\\.await\\?[\\s\\S]*?routed_binding\\(\\&records,\\s+cell,\\s+db,\\s+named\\)\\.await[\\s\\S]*?if\\s+access\\.is_hidden\\(\\)\\s+\\{\\s+return\\s+Ok\\(Err\\(BindingRefusal::Gone\\(NameGone::Unknown\\)\\)\\);\\s+\\}\\s+if\\s+!admits\\(\\&access\\)\\s+\\|\\|\\s+!may_read\\(birth\\.name\\.as_deref\\(\\)\\)\\?\\s+\\{\\s+return\\s+Ok\\(Err\\(BindingRefusal::Unauthorized\\)\\);\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/head_access.rs"
+      ],
+      "require": {
+        "sealed reads check the same birth grant before observing terminal evidence": "pub\\s+async\\s+fn\\s+sealed_binding\\([\\s\\S]*?head_evidence::admitted_birth\\(\\&records,\\s+\\&self\\.cell,\\s+db,\\s+\\|access\\|\\s+access\\.admits\\(user\\),\\s+may_read\\)\\.await\\?[\\s\\S]*?self\\.registers\\.shared\\(\\)\\.terminals\\(\\)\\.terminal\\(\\&self\\.cell,\\s+db\\)\\.await\\?"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/pool_reads.rs"
+      ],
+      "require": {
+        "absent and unauthorized pool database names share one Gone refusal": "let\\s+unknown\\s+=\\s+\\|\\|\\s+Anomaly::gone\\(\"The\\s+pool\\s+has\\s+no\\s+binding\\s+for\\s+this\\s+database\"\\);[\\s\\S]*?\\.ok_or_else\\(unknown\\)\\?;[\\s\\S]*?let\\s+access\\s+=\\s+self\\.attachment_access\\(Db\\(db_id\\.uuid\\(\\)\\)\\)\\.await\\?;[\\s\\S]*?if\\s+!access\\.admits\\(user\\)\\s+\\{\\s+return\\s+Err\\(unknown\\(\\)\\);\\s+\\}",
+        "pool attachments use the shared resolved birth grant": "pub\\s+async\\s+fn\\s+attachment_access\\(\\&self,\\s+db:\\s+Db\\)\\s+\\->\\s+Result<AttachmentAccess>[\\s\\S]*?let\\s+Some\\(binding\\)\\s+=\\s+records\\.binding\\(\\&self\\.cell,\\s+db\\)\\.await\\?\\s+else\\s+\\{\\s+return\\s+Ok\\(AttachmentAccess::default\\(\\)\\);\\s+\\};[\\s\\S]*?Ok\\(if\\s+bound\\s+\\{\\s+binding\\.access\\s+\\}\\s+else\\s+\\{\\s+AttachmentAccess::default\\(\\)\\s+\\}\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/desk/admission.rs"
+      ],
+      "require": {
+        "plain create derives access from the authenticated receipt owner": "if\\s+receipt_key\\.principal\\s+!=\\s+caller\\.principal\\(\\)\\s+\\{[\\s\\S]*?access:\\s+TenantAccess::for_principal\\(caller\\.principal\\(\\)\\),\\s+claim:\\s+IdClaim::First,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/desk/genesis.rs"
+      ],
+      "require": {
+        "genesis requires one creator and dispatches its checked grant": "if\\s+principals\\.len\\(\\)\\s+==\\s+1\\s+\\&\\&\\s+principals\\.iter\\(\\)\\.all\\(\\|principal\\|\\s+!principal\\.trim\\(\\)\\.is_empty\\(\\)\\)\\)[\\s\\S]*?if\\s+current\\.value\\.database\\s+!=\\s+\\*database\\s+\\{\\s+return\\s+Err\\(database\\.conflict\\(\\)\\);\\s+\\}[\\s\\S]*?access:\\s+access\\.clone\\(\\),\\s+claim:\\s+IdClaim::Genesis,",
+        "a genesis retry verifies the permanent birth grant before completing": "\\&\\&\\s+birth\\.birth_access\\.as_ref\\(\\)\\s+==\\s+Some\\(\\&self\\.access\\)[\\s\\S]*?\\.is_some_and\\(\\|birth\\|\\s+database\\.matches_birth\\(\\&birth\\.value\\)\\)[\\s\\S]*?GenesisRecord\\s+\\{\\s+database:\\s+database\\.clone\\(\\),\\s+created:\\s+true\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/acts/verbs.rs"
+      ],
+      "require": {
+        "plain and genesis create record a creator grant before publishing the name": "if\\s+claim\\s+==\\s+IdClaim::Genesis\\s+\\{\\s+self\\.claim_genesis_birth\\(db,\\s+name,\\s+\\&named\\)\\.await\\?;\\s+\\}[\\s\\S]*?let\\s+CasOutcome::Conflict\\s+=\\s+self\\.records\\.create_named\\(\\&self\\.cell,\\s+db,\\s+\\&named\\)\\.await\\?[\\s\\S]*?bound\\.birth\\.birth_access\\s+!=\\s+named\\.birth_access[\\s\\S]*?self\\.records\\.bind_name\\(\\&self\\.cell,\\s+\\&self\\.pool,\\s+name,\\s+db,\\s+RouteClaim::Claim\\)\\.await\\?;[\\s\\S]*?declaration\\.require_pending\\(\\&self\\.records,\\s+\\&self\\.cell\\)\\.await\\?;[\\s\\S]*?self\\.records\\.create_named\\(\\&self\\.cell,\\s+db,\\s+named\\)\\.await\\?;[\\s\\S]*?declaration\\.matches_birth\\(\\&bound\\)[\\s\\S]*?let\\s+named\\s+=\\s+NamedRecord\\s+\\{\\s+class,\\s+birth_access:\\s+Some\\(access\\),\\s+\\.\\.NamedRecord::new\\(name\\.as_str\\(\\)\\)\\s+\\};"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/admin/mod.rs"
+      ],
+      "require": {
+        "installation creation forwards the authenticated account as creator": "let\\s+creator\\s+=\\s+admitted\\.principal\\(\\)\\.user_id\\(\\)[\\s\\S]*?lifecycle\\.create_installation\\(request,\\s+creator\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/trust/src/capability.rs"
+      ],
+      "require": {
+        "Read without ReadProtected is public only even with all labels": "fn reader_scope\\(&self, rights: RightSet\\) -> ReaderScope \\{\\s*if !rights\\.contains\\(Right::ReadProtected\\) \\{\\s*return ReaderScope::PublicOnly;\\s*\\}\\s*match self \\{\\s*Self::All => ReaderScope::Unrestricted,\\s*Self::Only\\(labels\\) => ReaderScope::scoped\\(labels\\.clone\\(\\)\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/host/src/process.rs"
+      ],
+      "require": {
+        "the node cell heads inherit the configured attachment policy": "let\\s+registers\\s+=\\s+Registers::new\\(store\\.clone\\(\\)\\)\\.with_unprovisioned_access\\(configuration\\.unprovisioned_attachments\\);[\\s\\S]*?HeadAccess::new\\(\\s+registers\\.clone\\(\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/host/src/follower.rs"
+      ],
+      "require": {
+        "the follower cell heads inherit the configured attachment policy": "let\\s+registers\\s+=\\s+Registers::new\\(store\\.clone\\(\\)\\)\\.with_unprovisioned_access\\(configuration\\.unprovisioned_attachments\\);[\\s\\S]*?HeadAccess::new\\(\\s+registers\\.clone\\(\\),"
+      }
+    }
+  ]
+}

@@ -154,7 +154,7 @@
         "rust/crates/cell/src/head_access.rs"
       ],
       "require": {
-        "unpublished forks do not yield an admission birth key": "pub async fn published_birth_feed_key\\([\\s\\S]*?let binding = self\\.registers\\.control_records\\(\\)\\.binding\\(&self\\.cell, Db\\(database\\)\\)\\.await\\?;\\s+Ok\\(binding\\.filter\\(\\|binding\\| !matches!\\(binding\\.access, Some\\(TenantAccess::Hidden\\)\\)\\)"
+        "unpublished forks do not yield an admission birth key": "pub async fn published_birth_feed_key\\([\\s\\S]*?let binding = self\\.registers\\.control_records\\(\\)\\.binding\\(&self\\.cell, Db\\(database\\)\\)\\.await\\?;\\s+Ok\\(binding\\.filter\\(\\|binding\\| !binding\\.access\\.is_hidden\\(\\)\\)"
       }
     },
     {
