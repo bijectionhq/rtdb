@@ -1033,7 +1033,7 @@ impl Committed {
         self.apply_with_version(lsn, entry, charge, None, Self::read_stream).await
     }
 
-    /// Applies a frame through its log, which supplies the cell for recorded issuer openings.
+    /// Applies a frame through its log and checks recorded trust-only batches against the log's cell.
     pub async fn apply_log(
         &mut self, log: &SegmentLog, lsn: Lsn, entry: Entry<Record>, charge: u64,
     ) -> Result<Option<Receipt>> {

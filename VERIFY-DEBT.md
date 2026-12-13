@@ -6011,6 +6011,9 @@ Rust regressions are written and remain unrun under resume item 31.
 - Run `cargo test --locked -p rtdb-writer fence_first_raise_enrolls_before_reading_lineage_and_later_raises_need_no_cell_store` for ordinary fence receipts, namespace drain and durable terminal revocation.
 - Run `cargo test --locked -p rtdb-tx a_fit_condition_spends_or_records_the_denial_arm_at_the_same_cut` and `cargo test --locked -p rtdb-budget escrow::bound` for commit-judged fit and native R59 accounting.
 - The post-review retirement supersedes the historical founder-floor fold, recovery and annex tests above. Run `cargo test --locked -p rtdb-log --lib retired_v9_prefix_is_refused_over_a_valid_annex`, `cargo test --locked -p rtdb-fold-persisted --lib retired_founder_revision_schema_is_refused` and `cargo test --locked -p rtdb-tx --lib founder_authority`.
+- Run `cargo test --locked -p rtdb-adapter-server --lib retired_escrow_fields_are_refused_before_prost` for the public Create and Mutation refusals and `cargo test --locked -p rtdb-log --lib seal_hot_verifies_declared_loss_against_predecessor_end_before_becoming_hot` for loss successor seating.
+- Run `python3 -I tools/crate-graph/tools/test_persisted.py` for the cross-crate descriptor import fixture and run the terminal-successor annex mutation controls.
+- The frozen never-placed descriptor gate reports the already-landed `fence_edits.proto` and `outcome.proto` cuts. Refresh their source pins and the runtime admission IDs together in the coordinated N = 1 golden recapture.
 - The implementation lane ran the Cargo-free static shell checks. The checkpoint lane owns Rust builds and test execution.
 ## S2 runtime schema preflight
 

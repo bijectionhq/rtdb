@@ -165,6 +165,7 @@ rule AttachClaimGuard {
 
 rule CommitTransaction {
     -- Commit checks HistoryWindow against the assigned keeper-witnessed time and evaluates every guard at the order point.
+    -- Submit evaluates commit-position terms at the granted append position, including when that position skips the next position after the deciding predecessor.
     when: TransactionCommitted(tx, assigned_time_micros, result_basis, guards_passed)
     requires: tx.state == open
         and (tx.window == null

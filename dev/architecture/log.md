@@ -86,6 +86,7 @@ A ledger database's segment keepers must lie in a failure domain no data databas
 Created, empty-loss and filtered genesis frames use offset zero.
 A shared birth can use a positive offset fixed by its inherited version frontier or declared-loss start.
 Before a declared-loss successor first seats, the log checks its cold root basis against the exact durable checkpoint or birth basis of the predecessor's checked `End`.
+An invalid annex on that same `End` prevents the successor from acquiring its first Hot seat.
 The successor genesis authenticates the logical cut in the inherited fold.
 Copied adopted frames prefix the shared sectioned log body with the giver's big-endian version.
 The copy encoder returns `rtdb.shard/copied-frame-ambiguous` for a shard operation mixed with other sections or supplied as a Beacon's section.

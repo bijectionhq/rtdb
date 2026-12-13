@@ -947,27 +947,6 @@ mod tests {
     }
 
     #[test]
-    fn retired_create_field_does_not_change_the_placed_birth() {
-        let request = proto::CreateRequest {
-            database_id: Bytes::from_static(&[1; 16]),
-            retry_key: Bytes::from_static(&[2; 16]),
-            name: "orders".into(),
-            pool_class: "installation".into(),
-            class: proto::DatabaseClass::Data.into(),
-            ..Default::default()
-        };
-        let mut bytes = request.encode_to_vec();
-        bytes.extend_from_slice(&[0x72, 0x20]);
-        bytes.extend_from_slice(&[3; 32]);
-        let decoded = proto::CreateRequest::decode(bytes.as_slice()).unwrap();
-        assert_eq!(decoded, request);
-        assert_eq!(
-            DecodedCreate::try_from(decoded).unwrap().placement,
-            DecodedCreate::try_from(request).unwrap().placement,
-        );
-    }
-
-    #[test]
     fn attach_decodes_the_reservation_and_distinguishes_unnamed_from_invalid() {
         let fork_retry_key = Bytes::from_static(&[0x11; 32]);
         let database = Db(uuid::Uuid::from_bytes([7; 16]));

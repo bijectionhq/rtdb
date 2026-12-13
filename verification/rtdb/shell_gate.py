@@ -21560,7 +21560,7 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements("inherited-restore", law, original, (replacement,))
         for original, replacement in (
             ("verify_loss_link(log, lost, &image.basis).await?;", ""),
-            ("predecessor.check_head(&head).map_err(crate::log_error)?;", ""),
+            ("predecessor.check_head(&head.value).map_err(crate::log_error)?;", ""),
             ("if pool.domain != log.db.pool.domain || *successor != log.db.db || !matches_loss_basis(lost, durable, child_basis) {", "if false {"),
             ("if child.version != expected {", "if false {"),
             ("checkpoint == parent && *cap == checkpoint.through", "checkpoint.through == parent.through && *cap == checkpoint.through"),
@@ -21570,6 +21570,11 @@ class ShellTests(unittest.TestCase):
                 "terminal-successor", "seat acquisition checks the declared loss end before becoming hot",
                 original, (replacement,),
             )
+        self.check_rejected_replacements(
+            "terminal-successor", "successor seating refuses a malformed annex on the same checked predecessor End",
+            "crate::head_annex::HeadAnnex::decode(&head.annex).ok_or_else(|| crate::log_error(Refusal::Corrupted))?;",
+            ("", "let _ = crate::head_annex::HeadAnnex::decode(&head.annex);"),
+        )
 
     def test_collection_cannot_delete_before_the_annex_raise_completes(self):
         awake = (

@@ -226,7 +226,7 @@ def literal_names(crate, f, add):
 PROTO_TOKEN = re.compile(r'"(?:[^"\\]|\\.)*"|\'(?:[^\'\\]|\\.)*\'|[A-Za-z_][A-Za-z0-9_.]*|-?\d+|[{}();=<>,\[\]]')
 PROTO_INT = re.compile(r'-?\d+')
 PROTO_IDENT = re.compile(r'[A-Za-z_][A-Za-z0-9_]*')
-PROTO_IMPORT_RE = re.compile(r'^\s*import\s+(?:public\s+)?\"([^\"]+)\"\s*;', re.M)
+PROTO_IMPORT_RE = re.compile(r'^\s*import\s+(?:(?:public|weak)\s+)?"([^"]+)"\s*;', re.M)
 PROTO_PKG_RE = re.compile(r'^\s*package\s+([A-Za-z0-9_.]+)\s*;', re.M)
 
 
@@ -334,6 +334,7 @@ def proto_reserved(reserved, kind, entry):
 # per-family Schema / SchemaId extraction ----------------------------------------------------------------------------
 
 BUILD_FAMILY_RE = re.compile(r'\(\s*"([A-Z0-9_]+)"\s*,\s*"([^"]+\.proto)"\s*,\s*"([A-Za-z_]\w*)"\s*\)')
+BUILD_PROTO_INCLUDES_RE = re.compile(r'\.load_fds\([^,]+,\s*&\[(\s*"[^"]+"(?:\s*,\s*"[^"]+")*\s*,?\s*)\]\s*\)')
 IMPL_SCHEMA_RE = re.compile(rf'\bimpl\s+(?:[A-Za-z0-9_:]+::)?Schema\s+for\s+({IDENT})\s*\{{')
 CONST_NAME_RE = re.compile(r'\bconst\s+NAME\s*:\s*&\s*\'static\s+str\s*=\s*([^;]+);')
 CONST_ID_RE = re.compile(r'\bconst\s+ID\s*:\s*(?:[A-Za-z0-9_:]+::)?SchemaId\s*=\s*((?:"(?:[^"\\]|\\.)*"|[^";])+);')
@@ -341,22 +342,24 @@ BYTE_ESCAPE = r'''\\(?:[nrt0"'\\]|x[0-9a-fA-F]{2})'''
 BYTE_STRING_ID_RE = re.compile(r'SchemaId\s*\(\s*\*\s*b"((?:[\x20-\x21\x23-\x5b\x5d-\x7e]|' + BYTE_ESCAPE + r')*)"\s*\)')
 
 
-def proto_fingerprint(proto_dir, rel_path, seen=None):
-    """Deterministic SHA-256 over a proto file and its local imports, comments stripped."""
+def proto_fingerprint(include_dirs, rel_path, seen=None):
+    """Collect normalized source for a proto and its transitive descriptor imports."""
     if seen is None:
         seen = {}
     if rel_path in seen:
-        return
-    full = os.path.join(proto_dir, rel_path)
-    if not os.path.isfile(full):
-        return
-    raw = open(full, encoding='utf-8').read()
+        return seen
+    for include_dir in include_dirs:
+        full = os.path.join(include_dir, rel_path)
+        if os.path.isfile(full):
+            break
+    else:
+        raise ValueError(f'protobuf import {rel_path!r} is absent from {include_dirs}')
+    with open(full, encoding='utf-8') as source:
+        raw = source.read()
     stripped = re.sub(r'//[^\n]*|/\*.*?\*/', ' ', raw, flags=re.S)
-    norm = ' '.join(PROTO_TOKEN.findall(stripped))
-    seen[rel_path] = norm
+    seen[rel_path] = ' '.join(PROTO_TOKEN.findall(stripped))
     for dep in PROTO_IMPORT_RE.findall(stripped):
-        if os.path.isfile(os.path.join(proto_dir, dep)):
-            proto_fingerprint(proto_dir, dep, seen)
+        proto_fingerprint(include_dirs, dep, seen)
     return seen
 
 
@@ -366,9 +369,16 @@ def build_schema_symbols(crate_dir):
     if not os.path.isfile(build_rs):
         return {}, {}
     text = open(build_rs, encoding='utf-8').read()
+    families = BUILD_FAMILY_RE.findall(text)
+    if not families:
+        return {}, {}
+    includes = BUILD_PROTO_INCLUDES_RE.search(text)
+    if not includes:
+        raise ValueError(f'{build_rs}: schema families require literal load_fds include directories')
+    include_dirs = [os.path.join(crate_dir, path) for path in re.findall(r'"([^"]+)"', includes[1])]
     proto_dir = os.path.join(crate_dir, 'proto')
     names, ids = {}, {}
-    for sym, rel, message in BUILD_FAMILY_RE.findall(text):
+    for sym, rel, message in families:
         full = os.path.join(proto_dir, rel)
         if not os.path.isfile(full):
             continue
@@ -377,7 +387,7 @@ def build_schema_symbols(crate_dir):
         if not pkg_m:
             continue
         fq = f'{pkg_m.group(1)}.{message}'
-        parts = proto_fingerprint(proto_dir, rel) or {}
+        parts = proto_fingerprint(include_dirs, rel)
         h = hashlib.sha256()
         for k in sorted(parts):
             h.update(k.encode('utf-8'))

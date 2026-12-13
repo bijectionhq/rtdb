@@ -703,7 +703,7 @@ invariant AnEscrowLeaseNeverDecidesCorrectness {
 
 -- SHARD-v2 R59, a bound held in committed rows: the parent row (sys.bounds) holds max, free, debt and every owner's outstanding block; each owner's block row (sys.bound_blocks) holds spent, headroom and a lease.
 -- spent is committed data that changes only through committed spends and refunds and never expires; headroom is leased, and lease expiry returns headroom only.
--- Conservation at every cut includes native and external accounts: the sum of spent plus headroom, plus free, equals max plus debt.
+-- Conservation at every cut includes native accounts: the sum of spent plus headroom, plus free, equals max plus debt.
 -- A spend within live headroom moves headroom into spent at its owner alone; a refund or credit moves spent into headroom and is never refused.
 -- A borrow, refill or reclaim writes the parent row and the block rows in the same commit as the spend: an Xact between the block's owner and the parent's, local where they are one shard.
 -- The first declared-bound refusal folds back every other owner's headroom at one cut.
@@ -712,9 +712,6 @@ invariant AnEscrowLeaseNeverDecidesCorrectness {
 -- A spend by a writer the bound is above (R45) never refuses on fit: past the reclaim at one cut it commits, the remainder owed as debt, and every block's lease lapses at that cut so no refunded headroom is spent while the debt stands.
 -- Lease time is the commit's history time, so a lease decision is a pure function of the rows and the commit, judged alike by every replay.
 -- R87 §2.7.1 places every parent at its key's cell within the logical place bound.
--- A linked external redemption predicts the reservation row cell and the role and installation bound parent cells before taking its grant.
--- The installation parent is a potential writer even when the fit rejects the reservation, since rejection can close installation lending.
--- These predictions join the existing Xact grant, and additional native block owners are identified by its normal write discovery.
 -- A block row lies at the shard its key names until a merge gives it back to home, so an ordinary spend within a block is its owner's single-shard write.
 -- A single shard's decision that would move a row another shard holds stages nothing and runs again as an Xact with that owner.
 -- A reclaim that reads an owner outside its Xact is a miss whose retry names every shard.
@@ -762,11 +759,6 @@ invariant ABoundHeldInRowsConservesAndRefusesExactly {
 -- The giver alone can state its spent-in-memory headroom, and it may borrow again before the drain; that borrow commits below the Place and stays counted in its block.
 -- An unplaced fork child folds the blocks of the owners it inherited into home's in its open, before any write is admitted.
 -- An unplaced writer awaits the inherited fold after installing its writer and before starting fence enrollment or returning from open.
--- R59 external movements retain the complete ordered Submit frame in each nonempty Xact share.
--- The frame binds the selected arm, reservation terms, installation accounting and role debit at one deciding predecessor.
--- Each owner's copy checks the complete frame and applies exactly its own effects.
--- The reservation and parent follow their row cells and block effects follow the durable block holder.
--- A carried subset authenticates every retained expiry event and put payload against the same frame.
 -- A seated owner drives its own due index even while its client queue is idle.
 invariant ASystemXactMovesOnlyTheEscrow {
     for xact in SystemXactAtCut:

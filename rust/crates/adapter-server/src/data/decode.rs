@@ -867,6 +867,15 @@ mod tests {
     }
 
     #[test]
+    fn retired_escrow_fields_are_refused_before_prost() {
+        use rtdb_adapter_api::cell::v1 as cell;
+
+        assert_retired_field_is_refused::<cell::CreateRequest>(&[14]);
+        assert_retired_field_is_refused::<proto::SubmitRequest>(&[6, 3, 19]);
+        assert_retired_field_is_refused::<proto::SubmitRequest>(&[6, 3, 27]);
+    }
+
+    #[test]
     fn retired_owner_scope_field_is_refused_before_feed_admission() {
         let live = nested_fields(&[1, 10, 4], &[]);
         let sealed = nested_fields(&[12, 4], &[]);

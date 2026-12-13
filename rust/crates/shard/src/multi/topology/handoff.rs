@@ -122,6 +122,7 @@ impl MovedPlaces {
         matches!(self.slots, HandoffSlots::All) && self.holds_cell(self.places.cell(&row.table, &row.row_key))
     }
 
+    /// An expiry deadline moves with the row address it names.
     pub fn holds_expiry(&self, expiry: &rtdb_fold_persisted::row_deadlines::ExpiryDeadline) -> bool {
         self.holds(&expiry.row)
     }
