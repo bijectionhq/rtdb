@@ -9,14 +9,6 @@ use rtdb_writer::runtime::FollowedOwners;
 
 use super::{CapturedHead, DatabaseHandle, ReadAdmission};
 
-impl ReadAdmission {
-    /// A shard owner's state admitted under this read's committed family mask and the owner's own folded erases, both
-    /// (SHARD-v2 R52, [`rtdb_shard::admit_owner`]): the one rule every owner read takes, which never waits on a resolution.
-    pub fn admit_owner(&self, head: &CapturedHead) -> CapturedHead {
-        rtdb_shard::admit_owner(head.fold(), &self.masks).into()
-    }
-}
-
 impl DatabaseHandle {
     /// The port a follower reaches home by, `None` for a handle that follows none or was given none ([`DatabaseHandle::with_home_port`]).
     pub fn home_port(&self) -> Option<Arc<dyn rtdb_shard::ShardPort>> {

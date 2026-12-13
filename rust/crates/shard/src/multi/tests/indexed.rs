@@ -1283,7 +1283,7 @@ async fn a_placed_census_guard_merges_every_owner_at_the_predecessor_and_conflic
     let family = Arc::clone(home.head().snapshot().lineage_erasures());
     let heads = |home: &ShardWriter, one: &ShardWriter| vec![(ShardId::HOME, home.head().clone()), (ShardId(1), one.head().clone())];
     let admitted: Vec<(ShardId, HeadState)> =
-        heads(&home, &one).into_iter().map(|(shard, head)| (shard, crate::admit_owner(&head, &family))).collect();
+        heads(&home, &one).into_iter().map(|(shard, head)| (shard, head.admit_lineage_erasures(&family))).collect();
     let census = |home: &ShardWriter, erasure: [u8; 32]| {
         let cut = home.head().cut();
         let selection = WitnessSelection { table: parts_table(), places: Default::default(), families: Default::default(), valid: ValidSelect::All };
@@ -1459,7 +1459,7 @@ async fn a_held_range_witness_is_judged_over_every_owner_and_only_in_its_passed_
         vec![(ShardId::HOME, keeping(home.head(), feed(1, 2))), (ShardId(1), keeping(one.head(), feed(1, 2)))]
     };
     let admitted: Vec<(ShardId, HeadState)> =
-        holding(&home, &one).into_iter().map(|(shard, head)| (shard, crate::admit_owner(&head, &family))).collect();
+        holding(&home, &one).into_iter().map(|(shard, head)| (shard, head.admit_lineage_erasures(&family))).collect();
     // The page passed every key through `m`: `home` lies inside it, `fresh` is inside it too, `zeta` lies past it.
     let passed = (rtdb_index::occupancy::after(None).0, rtdb_index::occupancy::after(Some(b"m")).0);
     let witness = |home: &ShardWriter, erasure: [u8; 32]| {

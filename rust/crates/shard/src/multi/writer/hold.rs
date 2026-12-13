@@ -479,7 +479,7 @@ impl ShardWriter {
             if head.cut().basis.version() >= grant {
                 return Err(fenced());
             }
-            let head = crate::owner::family::admit_owner(head, &self.erasures);
+            let head = head.admit_lineage_erasures(&self.erasures);
             versions.extend(rtdb_tx::transact::retained_hold_versions(&head, &self.buffers, admission, units).await?);
         }
         Ok(())

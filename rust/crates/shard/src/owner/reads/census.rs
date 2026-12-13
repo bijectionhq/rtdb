@@ -299,7 +299,7 @@ fn ordered_owners<'a>(
     heads: &[(ShardId, HeadState)], witness: &WitnessEvidence<WitnessSelection, SummaryWitness>, scope: &'a ReaderScope,
     family: &Arc<LineageErasures>, before: Version,
 ) -> Result<Option<Ordered<'a>>> {
-    let mut owners: Vec<(ShardId, HeadState)> = heads.iter().map(|(shard, head)| (*shard, crate::admit_owner(head, family))).collect();
+    let mut owners: Vec<(ShardId, HeadState)> = heads.iter().map(|(shard, head)| (*shard, head.admit_lineage_erasures(family))).collect();
     owners.sort_by_key(|(shard, _)| *shard);
     owners.dedup_by_key(|(shard, _)| *shard);
     let home = owners.iter().find(|(shard, _)| *shard == ShardId::HOME).map(|(_, head)| head).ok_or_else(|| {

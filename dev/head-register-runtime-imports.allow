@@ -101,8 +101,7 @@ rust/crates/cell/tests/lifecycle_cutover.rs	async fn scope_freeze_debt(&self, _i
 rust/crates/cell/tests/lifecycle_cutover.rs	scope_debt: Mutex<std::collections::VecDeque<rtdb_shard::CompactionDebt>>,
 rust/crates/cell/tests/lifecycle_cutover.rs	use rtdb_shard::CompactionDebt;
 rust/crates/cell/tests/terminal.rs	async fn restore_shards(&self, _: Db, _: Version, _: [u8; 32], _: Option<u64>) -> Result<Option<(u64, rtdb_shard::RestoredShards)>> { Ok(None) }
-rust/crates/database/src/errors.rs	error.code == rtdb_shard::CERTIFICATE_REQUIRED
-rust/crates/database/src/feeds/adapter_changes.rs	if !rtdb_shard::home_holds_history(head.state()) {
+rust/crates/database/src/feeds/adapter_changes.rs	rtdb_shard::home_holds_history(state)
 rust/crates/database/src/feeds/adapter_changes.rs	use rtdb_shard::PlacementView;
 rust/crates/database/src/feeds/adapter_changes.rs	use rtdb_shard::record_fixtures::place_view;
 rust/crates/database/src/feeds/adapter_changes.rs	use rtdb_shard::record_fixtures::place_view;
@@ -112,9 +111,7 @@ rust/crates/database/src/feeds/adapter_read.rs	&mut self, part: &rtdb_shard::Pin
 rust/crates/database/src/feeds/adapter_read.rs	// prefix every owner vouches for ([`rtdb_shard::merge_key_frontiers`]). A range one owner holds is that owner's window.
 rust/crates/database/src/feeds/adapter_read.rs	frontiers.push(rtdb_shard::OwnerKeys { shard: owner, keys: owned, exhausted });
 rust/crates/database/src/feeds/adapter_read.rs	impl rtdb_shard::RegistryAdmission for ScopedRegistry<'_> {
-rust/crates/database/src/feeds/adapter_read.rs	let head = CapturedHead::from(rtdb_shard::admit_owner(part.head(), family));
 rust/crates/database/src/feeds/adapter_read.rs	let merged = rtdb_shard::merge_key_frontiers(frontiers, range.reverse, remaining)?;
-rust/crates/database/src/feeds/adapter_read.rs	let required = || Anomaly::from_code(rtdb_shard::CERTIFICATE_REQUIRED,
 rust/crates/database/src/feeds/adapter_read.rs	use rtdb_shard::{PinnedCut, RankedCut, SectionSource as ShardSections, ShardReads};
 rust/crates/database/src/feeds/mod.rs	clock.sleep(rtdb_shard::MARK_BACKSTOP).await;
 rust/crates/database/src/lib.rs	home: std::sync::OnceLock<Arc<dyn rtdb_shard::ShardPort>>,
@@ -128,13 +125,11 @@ rust/crates/database/src/place_census.rs	let merged = rtdb_shard::merged_occupan
 rust/crates/database/src/place_census.rs	let source = rtdb_shard::SectionSource::new(Arc::clone(files), Arc::clone(files.read_memory()));
 rust/crates/database/src/place_census.rs	rtdb_shard::offer_owner_occupancy(
 rust/crates/database/src/place_census.rs	use rtdb_shard::ShardReads;
-rust/crates/database/src/read/placed.rs	/// (SHARD-v2 R52, [`rtdb_shard::admit_owner`]): the one rule every owner read takes, which never waits on a resolution.
 rust/crates/database/src/read/placed.rs	/// ([`rtdb_shard::ShardReads::following`]), with every owner admitted under the family mask `admission` took. `None` for a
 rust/crates/database/src/read/placed.rs	let mut reads = rtdb_shard::ShardReads::following(heads, placement, epoch, Arc::clone(port), Arc::clone(admission.family_closure()))?;
 rust/crates/database/src/read/placed.rs	pub async fn follower_shard_reads(&self, admission: &ReadAdmission) -> Result<Option<rtdb_shard::ShardReads>> {
 rust/crates/database/src/read/placed.rs	pub async fn shard_reads_under(&self, admission: &ReadAdmission) -> Result<Option<rtdb_shard::ShardReads>> {
 rust/crates/database/src/read/placed.rs	pub fn home_port(&self) -> Option<Arc<dyn rtdb_shard::ShardPort>> {
-rust/crates/database/src/read/placed.rs	rtdb_shard::admit_owner(head.fold(), &self.masks).into()
 rust/crates/database/src/read/placed.rs	use rtdb_shard::{HeadPlacement as _, Marks};
 rust/crates/database/src/read_capture.rs	report: &rtdb_typed::read::ReadReport, pin: &rtdb_shard::PinnedCut,
 rust/crates/database/src/read_capture.rs	use rtdb_shard::{CapturedPlacement as _, PlacementView};
@@ -146,14 +141,10 @@ rust/crates/database/src/read_tokens/custody.rs	use rtdb_shard::WriterShards as 
 rust/crates/database/src/read_tokens/custody.rs	use rtdb_shard::{HeldCustody, ShardReads, ShardedCore};
 rust/crates/database/src/serving.rs	) -> Result<rtdb_shard::PinnedCut> {
 rust/crates/database/src/serving.rs	_home: rtdb_shard::PinnedCut,
-rust/crates/database/src/serving.rs	let required = || Anomaly::from_code(rtdb_shard::CERTIFICATE_REQUIRED, "The selected cut has no verifying certificate")
-rust/crates/database/src/serving.rs	let required = || Anomaly::from_code(rtdb_shard::CERTIFICATE_REQUIRED, "The selected placed cut has no verifying certificate")
 rust/crates/database/src/serving.rs	let source = rtdb_shard::SectionSource::new(
 rust/crates/database/src/serving.rs	locate: &(dyn Fn(&TableRef, &[u8]) -> rtdb_value::id::Place + Sync), registry: &mut dyn rtdb_shard::RegistryAdmission,
 rust/crates/database/src/serving.rs	reads: &'a rtdb_shard::ShardReads,
 rust/crates/database/src/serving.rs	reads: rtdb_shard::ShardReads,
-rust/crates/database/src/serving.rs	return Err(Anomaly::from_code(rtdb_shard::CERTIFICATE_REQUIRED, "The Exact frame belongs to a placed stream")
-rust/crates/database/src/serving.rs	rtdb_shard::CERTIFICATE_REQUIRED, "A placed reaction lane requires certified owner readers",
 rust/crates/database/src/serving.rs	source: rtdb_shard::SectionSource,
 rust/crates/database/src/serving.rs	use rtdb_shard::CapturedPlacement as _;
 rust/crates/database/src/serving/family_member.rs	let databases = rtdb_shard::shard_databases(

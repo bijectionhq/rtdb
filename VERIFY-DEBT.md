@@ -6358,3 +6358,6 @@ Implementation only under owner items 31 and 33. The following commands and reca
 - Format 5 activation is the approved zero-user hard cut.
   Account for old attempts with format 4 and drain old workers before enabling format 5.
   Post-close S3 multipart and Azure block cancellation can remain pending and retain the attached entry until native evidence establishes an outcome.
+### S3E P3 base history admission
+
+- Run `cargo test --locked -p rtdb-fold-persisted an_aligned_head_with_no_owner_roots_holds_the_full_history`, `cargo test --locked -p rtdb-shard an_owner_admitted_under_the_committed_mask_keeps_its_own_masks_and_admits_idempotently`, `cargo test --locked -p rtdb-shard-api a_decision_on_a_refusal_from_another_process_reads_its_kind_alone` and `cargo test --locked -p rtdb-host --test sealed_changes` during final qualification.

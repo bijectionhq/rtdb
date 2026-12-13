@@ -267,7 +267,7 @@ impl ShardReads {
         let family = self.admit_family().await?;
         let mut parts = BTreeMap::new();
         for (reader, pin) in readers.into_iter().zip(pins) {
-            let head = crate::admit_owner(&reader.head().ok_or_else(|| not_running(reader.shard()))?, &family);
+            let head = reader.head().ok_or_else(|| not_running(reader.shard()))?.admit_lineage_erasures(&family);
             let shard = reader.shard();
             let held = if remote.contains(&shard) { lease.clone() } else { None };
             parts.insert(shard, PinnedShard { shard, version: at, head, reader: Some(reader), _pin: pin, lease: held });

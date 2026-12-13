@@ -324,7 +324,7 @@ fn join_owners(owners: Vec<Lookup>) -> Result<Lookup> {
 
 fn incomplete() -> Anomaly {
     Anomaly::from_code(
-        crate::CERTIFICATE_REQUIRED,
+        crate::errors::CERTIFICATE_REQUIRED,
         "Reaction lane lookup requires a stable, certified deadline root and retained receipt history at every custodian",
     )
 }

@@ -79,5 +79,5 @@ pub fn incomplete_family_member(message: &'static str) -> Anomaly {
 
 /// The requested cut still needs a verifying certificate.
 pub fn needs_cut_certificate(error: &Anomaly) -> bool {
-    error.code == rtdb_shard::CERTIFICATE_REQUIRED
+    error.code == rtdb_history::errors::CERTIFICATE_REQUIRED
 }

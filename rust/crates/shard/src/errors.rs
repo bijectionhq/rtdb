@@ -5,6 +5,8 @@
 
 use rtdb_value::error::{BusyKind, Code, ConflictKind, FaultKind, ForbiddenKind, IncorrectKind, Kind, NotFoundKind, UnavailableKind, UnsupportedKind};
 
+pub use rtdb_history::errors::{CERTIFICATE_REQUIRED, SHARD_MOVED};
+
 const SHARD_STALE_NAME: &str = "rtdb.shard/stale";
 
 /// The code of the definite refusal home gives a grant or a frame whose `(shard, epoch)` or home epoch is no longer
@@ -16,8 +18,6 @@ pub const SHARD_STALE: Code = Code::new(SHARD_STALE_NAME, Kind::Conflict(Conflic
 pub const SPAN_BUSY: Code = Code::new("rtdb.shard/span-busy", Kind::Busy(BusyKind::SpanBusy));
 /// A versionless or armed placement change intersects the transaction's copy participants (R87 A20-P).
 pub const PLACE_DRAINING: Code = Code::new("rtdb.shard/place-draining", Kind::Busy(BusyKind::Busy));
-/// Requested evidence for a placed cut cannot yet be served (R79 §3.5).
-pub const CERTIFICATE_REQUIRED: Code = Code::new("rtdb.shard/certificate-required", Kind::Busy(BusyKind::Busy));
 /// The shard that owns a row's place has not adopted the `Place` that gave it the place (SHARD-v2 R63): the interval between a
 /// committed `Place` and the receiver's durable `Adopted`, in which the giver's slot snapshot is the exact one. Retryable.
 pub const DEADLINE_HOLDER_UNADOPTED: Code = Code::new("rtdb.shard/deadline-holder-unadopted", Kind::Busy(BusyKind::Busy));
@@ -111,7 +111,6 @@ pub const SHARD_IMAGE_INCOMPLETE: Code = Code::new("rtdb/shard-image-incomplete"
 pub const SHARD_LATE: Code = rtdb_writer::errors::SHARD_LATE;
 pub const SHARD_LEASE_DUE: Code = Code::new(super::SHARD_LEASE_DUE, Kind::Busy(BusyKind::Busy));
 pub const SHARD_MISROUTED: Code = Code::new(super::SHARD_MISROUTED, Kind::Conflict(ConflictKind::Conflict));
-pub const SHARD_MOVED: Code = Code::new(super::SHARD_MOVED, Kind::Conflict(ConflictKind::ShardMoved));
 /// No live data-plane node but the failed one can seat a successor (SHARD-v2 §7): the failover waits for the next round.
 pub const SEAT_NO_CANDIDATE: Code = Code::new("rtdb.shard/seat-no-candidate", Kind::Busy(BusyKind::Busy));
 /// A request the lane could route to no writer here, answered Busy. It is not [`SHARD_MOVED`], which a client reroutes on.

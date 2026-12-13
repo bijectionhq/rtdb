@@ -75,6 +75,11 @@ impl ReadAdmission {
     /// The committed lineage mask this read admitted, including all ancestor ledgers in force.
     pub fn family_closure(&self) -> &Arc<LineageErasures> { &self.masks }
 
+    /// Admits the owner's folded erases together with this read's committed family mask (SHARD-v2 R52).
+    pub fn admit_owner(&self, head: &CapturedHead) -> CapturedHead {
+        head.fold().admit_lineage_erasures(&self.masks).into()
+    }
+
     pub fn mask(&self, head: &CapturedHead) -> CapturedHead {
         head.fold().with_lineage_erasures(Arc::clone(self.family_closure())).into()
     }

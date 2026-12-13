@@ -79,6 +79,11 @@ impl HeadState {
     /// The folded catalog whose resident leaves this head's snapshot reads.
     pub fn catalog(&self) -> &Arc<BoundedCatalog> { self.rows.catalog() }
 
+    /// Whether this aligned head and its catalog hold the whole history.
+    pub fn holds_full_history(&self) -> bool {
+        !self.meta.placed() && self.catalog().shard_roots().is_empty()
+    }
+
     /// This head reading `snapshot` instead, over the same catalog and metadata.
     pub fn with_snapshot(self, snapshot: Snapshot) -> Self {
         Self::new(snapshot, Arc::clone(self.catalog()), self.meta)
@@ -198,6 +203,17 @@ impl HeadState {
     /// This head reading under `erased`, the erases of its lineage chain as of the caller's latest ledger read.
     pub fn with_lineage_erasures(&self, erased: Arc<rtdb_fold_core::erasure::LineageErasures>) -> Self {
         self.clone().with_snapshot(self.snapshot().clone().with_lineage_erasures(erased))
+    }
+
+    /// Admits the owner under the whole committed family mask and its own folded erases (SHARD-v2 R52).
+    pub fn admit_lineage_erasures(&self, committed: &Arc<rtdb_fold_core::erasure::LineageErasures>) -> Self {
+        let own = self.snapshot().lineage_erasures();
+        if Arc::ptr_eq(own, committed) {
+            return self.clone();
+        }
+        let mut masks = (**committed).clone();
+        masks.extend(own);
+        self.with_lineage_erasures(Arc::new(masks))
     }
 
     /// This head, whose reads ask `reader` once for what a missing key's explanation may have missed past `ledgers`.
@@ -884,6 +900,12 @@ mod tests {
 
     fn empty_with(store: &Arc<UnitStore>, cache: Arc<PageCache>) -> HeadState {
         HeadState::empty(SpaceId([3; 32]), DbHead::genesis([1; 16]), store, cache, TrieConfig::default(), rtdb_keys::memory::lineage_keys())
+    }
+
+    #[test]
+    fn an_aligned_head_with_no_owner_roots_holds_the_full_history() {
+        let store = rtdb_unit_store::memory::writer();
+        assert!(empty(&store).holds_full_history());
     }
 
     fn flushed_head(store: &Arc<UnitStore>) -> (HeadState, HeadState) {

@@ -190,12 +190,12 @@ async fn wake_page(
             .map_err(|_| incomplete())?,
     );
     let home = archive.home();
-    let placement = home.placement_view();
+    let placement = home.placed_from().map(|_| home.placement_view());
     let mut owners = after
         .is_none()
         .then_some((ShardId::HOME, uuid::Uuid::from_bytes(database.0)))
         .into_iter()
-        .chain(placement.counter_owners_after(after));
+        .chain(placement.into_iter().flat_map(|placed| placed.counter_owners_after(after)));
     let mut wakes = Vec::new();
     let mut last = None;
     // Even when every visited owner is empty, the page has a bounded visit budget.
@@ -203,7 +203,7 @@ async fn wake_page(
         let (head, epoch) = if owner == ShardId::HOME {
             (home.clone(), binding.writer_epoch)
         } else {
-            let epoch = placement.epoch(owner).ok_or_else(incomplete)?;
+            let epoch = placement.and_then(|placed| placed.epoch(owner)).ok_or_else(incomplete)?;
             (
                 archive
                     .current_counter_owner(owner, storage)

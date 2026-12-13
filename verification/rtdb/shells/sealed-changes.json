@@ -1,6 +1,12 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/fold-persisted/src/head.rs"],
+      "require": {
+        "an aligned head holds the full history only without placed admissions or owner roots (S3-R9)": "pub fn holds_full_history\\(&self\\) -> bool \\{\\s*!self\\.meta\\.placed\\(\\) && self\\.catalog\\(\\)\\.shard_roots\\(\\)\\.is_empty\\(\\)\\s*\\}"
+      }
+    },
+    {
       "paths": ["rust/crates/shard/src/lifecycle.rs"],
       "require": {
         "the shard runtime certifies Home history only when the placement is held and the root lists no other owner": "fn home_holds_history\\(head: &HeadState\\) -> bool \\{\\s*head\\.meta\\.shard_placement\\(\\)\\.held_by_home\\(\\) && head\\.catalog\\(\\)\\.shard_roots\\(\\)\\.is_empty\\(\\)\\s*\\}"
@@ -103,7 +109,7 @@
         "rust/crates/database/src/feeds/adapter_changes.rs"
       ],
       "require": {
-        "placed indexed sealed changes read home alone only after certifying that home holds every owner's cells, streams and roots (SHARD-v2 §2, R46, R60 P1 §4)": "(?s)pub async fn read_sealed_registry_window\\(.*?\\{\\s*certify_home_history\\(head\\)\\?;\\s*let through = match change_window.*?pub\\(crate\\) fn certify_home_history\\(head: &CapturedHead\\) -> Result<\\(\\)> \\{\\s*if !rtdb_shard::home_holds_history\\(head\\.state\\(\\)\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::BASIS_UNRETAINED,"
+        "placed indexed sealed changes read home alone only after certifying that home holds every owner's cells, streams and roots (SHARD-v2 §2, R46, R60 P1 §4)": "(?s)pub async fn read_sealed_registry_window\\(.*?\\{\\s*certify_home_history\\(head\\)\\?;\\s*let through = match change_window.*?pub\\(crate\\) fn certify_home_history\\(head: &CapturedHead\\) -> Result<\\(\\)> \\{\\s*let state = head\\.state\\(\\);\\s*let holds_history = if state\\.meta\\.placed\\(\\) \\{\\s*rtdb_shard::home_holds_history\\(state\\)\\s*\\} else \\{\\s*state\\.holds_full_history\\(\\)\\s*\\};\\s*if !holds_history \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::BASIS_UNRETAINED,"
       }
     },
     {

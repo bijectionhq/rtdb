@@ -152,10 +152,7 @@ fn coverage(
             .find(|restore| restore.at <= through.0)
             .map(|restore| restore.mark()),
         erasure_dependency,
-        placed: {
-            let at = home.placement_view().first_place();
-            at != 0 && through.0 >= at
-        },
+        placed: home.placed_decide().first_place().is_some_and(|first| through >= first),
         page: owner.owner_counter_page(tenure, through, floor, due_through, after),
     }
 }

@@ -106,7 +106,7 @@ impl ShardWriter {
                 }
             }
         }
-        let heads: Vec<(ShardId, HeadState)> = heads.iter().map(|(shard, head)| (*shard, crate::admit_owner(head, &family))).collect();
+        let heads: Vec<(ShardId, HeadState)> = heads.iter().map(|(shard, head)| (*shard, head.admit_lineage_erasures(&family))).collect();
         let mut occupied = BTreeSet::new();
         for probe in probes {
             let range = probe.range();

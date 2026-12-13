@@ -202,7 +202,7 @@ pub trait FamilyMemberOwnerPointRead: Sync {
 }
 
 fn missing(ceiling: Cut) -> Anomaly {
-    Anomaly::from_code(crate::CERTIFICATE_REQUIRED,
+    Anomaly::from_code(crate::errors::CERTIFICATE_REQUIRED,
         "A placed family member read requires certified owner coverage at its ceiling")
         .with_context("cut", ceiling.position().into())
 }

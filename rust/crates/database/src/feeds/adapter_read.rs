@@ -468,7 +468,7 @@ pub(crate) fn certificate_bindings(
 
     let meta = &head.fold().meta;
     let snapshot = head.state().snapshot();
-    let required = || Anomaly::from_code(rtdb_shard::CERTIFICATE_REQUIRED,
+    let required = || Anomaly::from_code(rtdb_history::errors::CERTIFICATE_REQUIRED,
         "The selected table identity is unavailable at the certified cut")
         .with_context("cut", cut.basis.position().into());
     queries.iter().map(|query| {
@@ -575,7 +575,7 @@ impl rtdb_shard::RegistryAdmission for ScopedRegistry<'_> {
         &mut self, part: &rtdb_shard::PinnedShard, family: &Arc<rtdb_fold_core::erasure::LineageErasures>, registry: &TableRef,
         rows: BTreeSet<Vec<u8>>,
     ) -> Result<Option<BTreeSet<VersionId>>> {
-        let head = CapturedHead::from(rtdb_shard::admit_owner(part.head(), family));
+        let head = CapturedHead::from(part.head().admit_lineage_erasures(family));
         let cut = at_owner(&head, self.cut);
         let access = self.scope.for_table(visibility_at_cut(&head, registry, cut.basis).is_some());
         if access == RowAccess::All { return Ok(None); }
@@ -716,8 +716,7 @@ impl DurableSections<'_> {
         }
         // Keep the registry and its nominated owner pins while assembling a batch's common cut.
         let membership_time = membership_pins.first().map(|_| self.cut.system_time);
-        let placed_from = head.placement_view().first_place();
-        let point_cut = placed_from > 0 && at.0 >= placed_from && !queries.is_empty() && queries.iter().all(|query| {
+        let point_cut = head.placed_from().is_some_and(|first| at.0 >= first) && !queries.is_empty() && queries.iter().all(|query| {
             let iids = head.row_iids(&query.predicate.table.table_ref());
             read::point_keys(query, !iids.class().is_home()).is_some()
         });

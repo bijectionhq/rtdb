@@ -1,6 +1,6 @@
 //! The error codes this crate raises, each bound to its kind where it is declared.
 
-use rtdb_value::error::{Code, FaultKind, IncorrectKind, Kind, UnsupportedKind};
+use rtdb_value::error::{BusyKind, Code, ConflictKind, FaultKind, IncorrectKind, Kind, UnsupportedKind};
 
 pub const ABSENT_SNAPSHOT: Code = Code::new("rtdb.history/absent-snapshot", Kind::Incorrect(IncorrectKind::Invalid));
 pub const DUPLICATE_CLAIM: Code = Code::new("rtdb.history/duplicate-claim", Kind::Incorrect(IncorrectKind::Invalid));
@@ -16,6 +16,11 @@ pub const SPLIT_FILTER: Code = Code::new("rtdb/split-filter", Kind::Fault(FaultK
 pub const FRAME_HEADER: Code = Code::new("rtdb.adapter/frame-header", Kind::Fault(FaultKind::Internal));
 pub const FRAME_EXTENSION_UNSUPPORTED: Code =
     Code::new("rtdb/frame-extension-unsupported", Kind::Unsupported(UnsupportedKind::Unsupported));
+/// The requested cut still needs a verifying certificate (R79 §3.5).
+pub const CERTIFICATE_REQUIRED: Code = Code::new("rtdb.shard/certificate-required", Kind::Busy(BusyKind::Busy));
+/// The requested owner does not hold this scope.
+pub const SHARD_MOVED: Code = Code::new("rtdb.shard/moved", Kind::Conflict(ConflictKind::ShardMoved));
+
 pub const SHARD_FRAME_UNSUPPORTED: Code = Code::new("rtdb/shard-frame-unsupported", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const STREAM_MISALIGNED: Code = Code::new("rtdb/stream-misaligned", Kind::Fault(FaultKind::Internal));
 pub const VERSION_UNMAPPED: Code = Code::new("rtdb/version-unmapped", Kind::Fault(FaultKind::Internal));

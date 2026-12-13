@@ -759,7 +759,7 @@ impl HomeLog for SegmentHomeLog {
             let lane_at = if lanes.is_empty() {
                 None
             } else {
-                Some(moved.lane_checkpoint().ok_or_else(|| Anomaly::from_code(crate::CERTIFICATE_REQUIRED,
+                Some(moved.lane_checkpoint().ok_or_else(|| Anomaly::from_code(crate::errors::CERTIFICATE_REQUIRED,
                     "Carried keyed lanes require a handoff or restore version"))?)
             };
             let lanes_root = match lane_at {

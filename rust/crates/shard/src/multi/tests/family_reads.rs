@@ -1,5 +1,5 @@
 //! SHARD-v2 R52 at every owner: a logical erase by unit is one family-level mask commit, and every read the shard runtime
-//! serves is admitted under it ([`ShardReads::admit_family`], [`crate::admit_owner`]), whichever owner holds the erased row and
+//! serves is admitted under it ([`ShardReads::admit_family`], [`HeadState::admit_lineage_erasures`](rtdb_fold_persisted::head::HeadState::admit_lineage_erasures)), whichever owner holds the erased row and
 //! whatever path reads it, without any member resolving the erase. The fixtures are guesses and unrun.
 
 use crate::HeadPlacement as _;
@@ -146,14 +146,14 @@ async fn an_owner_admitted_under_the_committed_mask_keeps_its_own_masks_and_admi
     own.close_units([[7; 32]], rtdb_value::timestamp::Timestamp(1));
     let owner = two.head().with_lineage_erasures(Arc::new(own));
 
-    let admitted = crate::admit_owner(&owner, &committed);
+    let admitted = owner.admit_lineage_erasures(&committed);
     let masks = admitted.snapshot().lineage_erasures();
     assert!(masks.closes(&unit) && masks.closes(&[7; 32]), "both the committed mask and the owner's own");
     assert!(masks.has_inherited_unit_masks(), "the committed mask's inherited closure is kept whole");
-    let again = crate::admit_owner(&admitted, &committed);
+    let again = admitted.admit_lineage_erasures(&committed);
     assert_eq!(**again.snapshot().lineage_erasures(), **masks);
     let reading = two.head().with_lineage_erasures(Arc::clone(&committed));
-    assert!(Arc::ptr_eq(crate::admit_owner(&reading, &committed).snapshot().lineage_erasures(), &committed));
+    assert!(Arc::ptr_eq(reading.admit_lineage_erasures(&committed).snapshot().lineage_erasures(), &committed));
 }
 
 /// SHARD-v2 R52 with R63 at a receiver (unrun; the fixture's adoption of the typed table is a guess, which the control read before

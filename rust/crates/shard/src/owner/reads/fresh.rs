@@ -554,7 +554,7 @@ pub struct ShardHead {
 #[derive(Clone, Debug)]
 pub struct FreshRead {
     pub version: Version,
-    /// Each owner's state, admitted under [`FreshRead::family`] ([`admit_owner`](crate::admit_owner)).
+    /// Each owner's state, admitted under [`FreshRead::family`] ([`HeadState::admit_lineage_erasures`]).
     pub heads: Vec<ShardHead>,
     /// The committed family mask the read was admitted under (SHARD-v2 R52).
     pub family: Arc<LineageErasures>,
@@ -984,14 +984,14 @@ impl ShardReads {
         let family = self.admit_family().await?;
         let heads = readers.iter().map(|reader| {
             let head = reader.head().ok_or_else(|| not_running(reader.shard()))?;
-            Ok(ShardHead { shard: reader.shard(), head: crate::admit_owner(&head, &family) })
+            Ok(ShardHead { shard: reader.shard(), head: head.admit_lineage_erasures(&family) })
         }).collect::<Result<Vec<ShardHead>>>()?;
         Ok(FreshRead { version, heads, family })
     }
 
     /// The committed family mask a read of these owners is admitted under (SHARD-v2 R52): the database's family closure read
     /// afresh at the family's publication boundary ([`FamilyClosure::admit`](crate::FamilyClosure::admit)), never a member's
-    /// resolution of it. Every owner state the shard runtime hands a read is admitted under it ([`admit_owner`](crate::admit_owner)):
+    /// resolution of it. Every owner state the shard runtime hands a read is admitted under it ([`HeadState::admit_lineage_erasures`]):
     /// [`ShardReads::fresh`] and [`ShardReads::pin_cut`], which every pinned, ranked, witness, certified and coverage read opens.
     pub async fn admit_family(&self) -> Result<Arc<LineageErasures>> {
         let ancestors = self.readers.values().find_map(ShardReader::head)

@@ -373,7 +373,13 @@ pub async fn read_sealed_registry_window(
 /// root, keeps history this reader cannot open: refused as unretained, never answered from home's part alone. At one shard home
 /// holds everything, as before.
 pub(crate) fn certify_home_history(head: &CapturedHead) -> Result<()> {
-    if !rtdb_shard::home_holds_history(head.state()) {
+    let state = head.state();
+    let holds_history = if state.meta.placed() {
+        rtdb_shard::home_holds_history(state)
+    } else {
+        state.holds_full_history()
+    };
+    if !holds_history {
         return Err(Anomaly::from_code(crate::errors::BASIS_UNRETAINED,
             "The sealed history's shards were not merged into home, which holds no other owner's registry or rows"));
     }

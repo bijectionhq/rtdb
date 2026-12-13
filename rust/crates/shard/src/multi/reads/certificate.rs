@@ -1061,7 +1061,7 @@ mod tests {
 
         frames.giver = None;
         let error = read_placed_family_member_points(&frames, &home, request(&None), &receiver).await.unwrap_err();
-        assert_eq!(error.code, crate::CERTIFICATE_REQUIRED);
+        assert_eq!(error.code, crate::errors::CERTIFICATE_REQUIRED);
         assert!(receiver.reads.lock().unwrap().is_empty());
     }
 

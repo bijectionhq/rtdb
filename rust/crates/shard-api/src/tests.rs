@@ -272,7 +272,7 @@ fn a_decision_on_a_refusal_from_another_process_reads_its_kind_alone() {
     const SHARD_LATE: Code = Code::new("rtdb.shard/late", Kind::Conflict(ConflictKind::ShardLate));
     const SHARD_HOME_ONLY_ANCHOR_ELSEWHERE: Code =
         Code::new("rtdb.shard/home-only-anchor-elsewhere", Kind::Conflict(ConflictKind::ShardAnchorElsewhere));
-    const SHARD_MOVED: Code = Code::new("rtdb.shard/moved", Kind::Conflict(ConflictKind::ShardMoved));
+    use rtdb_history::errors::SHARD_MOVED;
     let stale = across_the_wire(rtdb_shard::SHARD_STALE);
     assert!(is_stale(&stale) && is_definite(&stale) && !is_fenced(&stale));
     let late = across_the_wire(SHARD_LATE);

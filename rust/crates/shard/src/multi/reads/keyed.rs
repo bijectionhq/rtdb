@@ -138,7 +138,7 @@ impl PinnedKeyedHistory {
 }
 
 fn incomplete() -> Anomaly {
-    Anomaly::from_code(crate::CERTIFICATE_REQUIRED, "A keyed window requires certified retained custody at its cursor pin")
+    Anomaly::from_code(crate::errors::CERTIFICATE_REQUIRED, "A keyed window requires certified retained custody at its cursor pin")
 }
 
 fn cursor_cut(hold: &PlaceCensusHold, lane: &Lane<WriterChangeCursor>) -> Option<Version> {

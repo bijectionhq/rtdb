@@ -178,14 +178,14 @@ impl LogShardDatabases {
     }
 
     pub(crate) fn hold_fold(&self) -> Result<&(Arc<rtdb_unit_store::cache::BufferPool>, Arc<rtdb_budget::memory::MemoryBudget>)> {
-        self.hold_fold.as_ref().ok_or_else(|| Anomaly::from_code(crate::CERTIFICATE_REQUIRED,
+        self.hold_fold.as_ref().ok_or_else(|| Anomaly::from_code(crate::errors::CERTIFICATE_REQUIRED,
             "The family hold reader lacks its owner fold"))
     }
 
     pub(crate) async fn hold_root_at(
         &self, home: &rtdb_fold_persisted::head::HeadState, database: Uuid, at: Version,
     ) -> Result<(rtdb_fold_persisted::head::HeadState, Lsn, Version)> {
-        let missing = || Anomaly::from_code(crate::CERTIFICATE_REQUIRED,
+        let missing = || Anomaly::from_code(crate::errors::CERTIFICATE_REQUIRED,
             "A certified owner has no registered root at or below the hold cut")
             .with_context("cut", at.0.into()).with_context("owner-database", database.to_string().into());
         let store = self.store.as_ref();
@@ -258,7 +258,7 @@ impl LogShardDatabases {
         let end = log.head().await.map_err(segment_log_error)?;
         let (floor, retained) = log.read_retained(end, |at, bytes| crate::write::records::decode_placed(&log, at, bytes)).await?;
         if end < after || floor.0 > after.0.saturating_add(1) {
-            return Err(Anomaly::from_code(crate::CERTIFICATE_REQUIRED, "Home's log above the hold's settled cut is not retained")
+            return Err(Anomaly::from_code(crate::errors::CERTIFICATE_REQUIRED, "Home's log above the hold's settled cut is not retained")
                 .with_context("after", after.0.into()));
         }
         Ok(retained.into_iter().filter(|frame| frame.at > after).map(|frame| (frame.at, crate::LoggedFrame {
@@ -278,7 +278,7 @@ impl LogShardDatabases {
             Head::End { end, .. } => *end,
             Head::Hot { .. } | Head::Cold(..) => rtdb_log::FreshProbe::new(log.clone()).cut().await?.position(),
         };
-        let missing = || Anomaly::from_code(crate::CERTIFICATE_REQUIRED,
+        let missing = || Anomaly::from_code(crate::errors::CERTIFICATE_REQUIRED,
             "The point root's physical suffix is unavailable")
             .with_context("shard", owner.0.into()).with_context("root", after.0.into());
         if end == after {

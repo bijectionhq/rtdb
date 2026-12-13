@@ -68,7 +68,7 @@ async fn certified_owner_reads(
     dbs: &LogShardDatabases, home: &HeadState, at: Version, only: Option<&BTreeSet<ShardId>>,
 ) -> Result<Vec<OwnerRead>> {
     let database = Uuid::from_bytes(home.cut().basis.database_id());
-    let missing = || Anomaly::from_code(crate::CERTIFICATE_REQUIRED, "The family hold cut has no certified owner coverage")
+    let missing = || Anomaly::from_code(crate::errors::CERTIFICATE_REQUIRED, "The family hold cut has no certified owner coverage")
         .with_context("cut", at.0.into());
     let certificate = crate::authenticate_retained_cut(dbs, database, home.meta.shard_placement(), at)
         .await?.ok_or_else(missing)?;
@@ -249,7 +249,7 @@ async fn home_above(dbs: &LogShardDatabases, home: &HeadState, after: Lsn) -> Re
 
 /// Whether a certified read failed only because home's completeness does not reach its cut yet.
 fn awaits_completeness(error: &Anomaly) -> bool {
-    error.code == crate::CERTIFICATE_REQUIRED || error.code == rtdb_writer::errors::INCOMPLETE
+    error.code == crate::errors::CERTIFICATE_REQUIRED || error.code == rtdb_writer::errors::INCOMPLETE
 }
 
 /// H.13.2's completeness wait: the owners certified at `at` once a durable Mark at or above `at` judges every grant at or below
@@ -413,7 +413,7 @@ mod tests {
 
     #[test]
     fn only_an_uncertified_or_incomplete_cut_waits_for_completeness() {
-        assert!(awaits_completeness(&Anomaly::from_code(crate::CERTIFICATE_REQUIRED, "no Mark at the cut yet")));
+        assert!(awaits_completeness(&Anomaly::from_code(crate::errors::CERTIFICATE_REQUIRED, "no Mark at the cut yet")));
         assert!(awaits_completeness(&Anomaly::from_code(rtdb_writer::errors::INCOMPLETE, "a pending merge giver")));
         assert!(!awaits_completeness(&Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED, "a broken trail")));
         assert!(!awaits_completeness(&fenced()));

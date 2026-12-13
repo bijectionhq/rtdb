@@ -13,7 +13,7 @@
 //! that batch's frame lands above them (V5).
 //!
 //! In stage 1 a shard other than home runs only row work (puts, deletes and erases of rows) for places it owns. Work for
-//! another place, and every other operation, which home owns, is refused [`SHARD_MOVED`](crate::SHARD_MOVED).
+//! another place, and every other operation, which home owns, is refused [`crate::errors::SHARD_MOVED`].
 //!
 //! Each kind of write runs through the same batch ([`ShardRequest`]): an ordinary transaction or a granted serving
 //! write whose grant is checked at its admission.

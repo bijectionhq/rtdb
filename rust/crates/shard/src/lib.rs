@@ -41,7 +41,7 @@ mod loss_lineage;
 pub use lifecycle::{feed_boundary, home_holds_history, placed_fork_cut_lsn, placed_from};
 mod database_runtime;
 pub use database_runtime::{OwnerFeedPorts, ShardRuntimeFactory};
-pub use errors::{CERTIFICATE_REQUIRED, SHARD_STALE, SPAN_BUSY};
+pub use errors::{SHARD_STALE, SPAN_BUSY};
 pub use rtdb_writer::errors::SHARD_UNSUPPORTED;
 mod multi;
 mod owner;
@@ -99,7 +99,7 @@ pub use owner::home::log::{DeadlineSink, FrameStamp, HomeAppended, HomeLog, Logg
 pub use owner::named_floors::NamedFloors;
 pub use owner::port::{
     HoldCapturePort, HoldSlot, OwnerPort,
-    AppendTerms, Ask, Bound, CommittedFrame, FenceGrant, ReserveAsk, TurnAsk, TurnCheckAsk, FrameBatch, Forwarded, GlobalRecord, GrantAsk, GrantVector, Granted, Reopened, SHARD_HOME_ONLY_ANCHOR_ELSEWHERE, SHARD_LATE, SHARD_MISROUTED, SHARD_MOVED,
+    AppendTerms, Ask, Bound, CommittedFrame, FenceGrant, ReserveAsk, TurnAsk, TurnCheckAsk, FrameBatch, Forwarded, GlobalRecord, GrantAsk, GrantVector, Granted, Reopened, SHARD_HOME_ONLY_ANCHOR_ELSEWHERE, SHARD_LATE, SHARD_MISROUTED,
     ShardFrame, ShardGrant, StagingGround, StreamRound, UndecidedGrant, is_database_gone, is_definite, is_fenced, is_moved, is_stale, is_unsupported,
 };
 /// The shard reservation policy and the types a shard port's reserve and turn calls speak.
@@ -122,7 +122,7 @@ pub use catalog_flush::CatalogFlush;
 pub use owner::reads::census::{OwnerOccupancy, census_erasure, merged_occupancy, offer_owner_occupancy};
 pub use rtdb_fold_persisted::catalog::ShardRoot;
 pub use claims::{ClaimOpener, SHARD_CROSS_SHARD, TokenClaims};
-pub use owner::family::{FamilyClosure, MaskFence, admit_owner};
+pub use owner::family::{FamilyClosure, MaskFence};
 pub use placement::cell_owner::CellOwnerEvidence;
 pub use kept_owner::{ InheritedSettlement, settle_inherited, settle_masked_rows};
 pub use owner::actor::exact::{SHARD_EXACT_ROOT_MISSING, fold_exact};

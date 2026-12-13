@@ -12,7 +12,7 @@
 //! **Read admission is the committed mask (R52).** A logical erase is one family-level mask commit: the issuer's ledger
 //! entry under its masking mark. Every owner read the shard runtime serves is admitted under that committed mask, read
 //! afresh at the family's publication boundary ([`FamilyClosure::admit`]), and applies it directly to the owner's state
-//! ([`admit_owner`]): a version carrying a closed unit reads as a payload-free tombstone over its own valid-time slice in
+//! ([`HeadState::admit_lineage_erasures`](rtdb_fold_persisted::head::HeadState::admit_lineage_erasures)): a version carrying a closed unit reads as a payload-free tombstone over its own valid-time slice in
 //! rows, signed sections, ranked statistics and change pages alike, whether the owner holds it in its live rows, its own
 //! files or a base it adopted by reference. No owner read waits for any member's resolution of the erase.
 //!
@@ -26,7 +26,7 @@
 use std::sync::Arc;
 
 use rtdb_fold_core::erasure::{LedgerMark, LineageErasures, PublicationAdmission, admit_publication};
-use rtdb_fold_persisted::{head::HeadState, ledger::erase_ledger::{AncestorMarks, ErasureReader}};
+use rtdb_fold_persisted::{ledger::erase_ledger::{AncestorMarks, ErasureReader}};
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::error::Result;
 use uuid::Uuid;
@@ -87,7 +87,7 @@ impl FamilyClosure {
     /// The committed family mask a read is admitted under (SHARD-v2 R52): every ledger of the chain, the database's own
     /// included, read afresh through its masking mark, the family's publication boundary, so a read admitted after an
     /// erase by unit was acknowledged anywhere in the family holds its closure. It never waits on a member's resolution:
-    /// the mask applies to each owner's state directly ([`admit_owner`]). `ancestors` is as [`Self::hold`] takes it. A
+    /// the mask applies to each owner's state directly ([`HeadState::admit_lineage_erasures`](rtdb_fold_persisted::head::HeadState::admit_lineage_erasures)). `ancestors` is as [`Self::hold`] takes it. A
     /// closure with no family admits none.
     pub async fn admit(&self, ancestors: Vec<Uuid>) -> Result<Arc<LineageErasures>> {
         let Some(read) = &self.read else {
@@ -174,22 +174,4 @@ impl FamilyRead {
         };
         self.reader.refresh(&chain, self.limit, AncestorMarks::Fresh).await
     }
-}
-
-/// An owner's state as a read admitted under `committed`, the family mask [`FamilyClosure::admit`] read, sees it (SHARD-v2
-/// R52): the committed mask and every erase the owner's own state already folded, both.
-///
-/// The committed mask is taken whole, its inherited unit closures and the ledgers it read included, so every read surface
-/// of the owner (rows, signed sections with their retractions, ranked statistics, change pages) hides each version
-/// carrying a closed unit at every cut the owner retains, whichever base, live, own or adopted by reference, holds it.
-/// The owner's own masks are added to it, so an exact erase the owner folded before the ledger listed it stays hidden.
-/// Admitting an admitted state again under the same mask reads the same.
-pub fn admit_owner(head: &HeadState, committed: &Arc<LineageErasures>) -> HeadState {
-    let own = head.snapshot().lineage_erasures();
-    if Arc::ptr_eq(own, committed) {
-        return head.clone();
-    }
-    let mut masks = (**committed).clone();
-    masks.extend(own);
-    head.with_lineage_erasures(Arc::new(masks))
 }

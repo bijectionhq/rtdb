@@ -830,15 +830,15 @@ impl HostedDatabase {
                     };
                     let position = cut.basis.position();
                     admission.require_cut(position)?;
-                    let placed_from = head.placement_view().first_place();
-                    let certified = placed_from > 0 && position >= placed_from
+                    let placed_from = head.placed_from();
+                    let certified = placed_from.is_some_and(|first| position >= first)
                         && (strict_scan || evidence != AdapterReadEvidence::None);
                     let needs_shards = !strict_scan && head.fold().meta.placed() && queries.iter().any(|query| {
                         query.predicate.has_membership() || rtdb_typed::read::is_ranked_query(query)
                             || (query.predicate.table.is_legal_hold() && rtdb_typed::read::query_unit(query).is_some())
                             || !head.row_iids(&query.predicate.table.table_ref()).class().is_home()
                     });
-                    let required = || Anomaly::from_code(rtdb_shard::CERTIFICATE_REQUIRED, "The selected cut has no verifying certificate")
+                    let required = || Anomaly::from_code(rtdb_history::errors::CERTIFICATE_REQUIRED, "The selected cut has no verifying certificate")
                         .with_context("cut", position.into());
                     let mut shard_reads = if needs_shards || certified {
                         self.handle.shard_reads_under(admission).await?
@@ -866,7 +866,7 @@ impl HostedDatabase {
                         return Err(error);
                     }
                     let mut rows = rows?;
-                    rows.placed_from = (placed_from > 0).then_some(placed_from);
+                    rows.placed_from = placed_from;
                     let position = rows.cut.basis.position();
                     if certified {
                         let version = rows.cut.basis.version();
@@ -909,7 +909,7 @@ impl HostedDatabase {
                             .ok_or_else(|| Anomaly::from_code(rtdb_writer::errors::CUT_UNSEALABLE, "The cut's Exact frame is unavailable")
                                 .with_context("position", position.into()))?;
                         if exact.frame.opening.header.requires_extension() {
-                            return Err(Anomaly::from_code(rtdb_shard::CERTIFICATE_REQUIRED, "The Exact frame belongs to a placed stream")
+                            return Err(Anomaly::from_code(rtdb_history::errors::CERTIFICATE_REQUIRED, "The Exact frame belongs to a placed stream")
                                 .with_context("cut", position.into()));
                         }
                         rows.frame_digest = Some(exact.digest());
@@ -956,7 +956,7 @@ impl HostedDatabase {
         self.serve(async {
             let admission = self.handle.admit_replica_read(Some(position)).await?;
             let version = rtdb_value::coord::Version(position);
-            let required = || Anomaly::from_code(rtdb_shard::CERTIFICATE_REQUIRED, "The selected placed cut has no verifying certificate")
+            let required = || Anomaly::from_code(rtdb_history::errors::CERTIFICATE_REQUIRED, "The selected placed cut has no verifying certificate")
                 .with_context("cut", position.into());
             let mut reads = self.handle.shard_reads_under(&admission).await?.ok_or_else(required)?;
             if reads.placement.mark_w().unwrap_or(0) < position {
@@ -1037,11 +1037,11 @@ impl HostedDatabase {
     ) -> Result<rtdb_typed::submit::reaction::ReactionLaneLookup<rtdb_typed::changes::WriterChangeCursor>> {
         self.serve(async {
             let head = self.current_head().await?;
-            if head.placement_view().first_place() == 0 {
+            if head.placed_from().is_none() {
                 return self.handle.writes.reaction_lane_for_firing(firing, principal).await;
             }
             let readers = async || self.handle.shard_reads().await?.ok_or_else(|| Anomaly::from_code(
-                rtdb_shard::CERTIFICATE_REQUIRED, "A placed reaction lane requires certified owner readers",
+                rtdb_history::errors::CERTIFICATE_REQUIRED, "A placed reaction lane requires certified owner readers",
             ));
             let reads = readers().await?;
             reads.reaction_lane_for_firing(&self.handle.mark_rounds, &firing, principal, readers).await
@@ -1673,8 +1673,7 @@ impl HostedFollower {
         }
         let admission = self.serving.handle.admit_replica_read(at.required_basis().map(|basis| basis.position())).await?;
         let head = admission.mask(&self.follower_head()?);
-        let placement = head.placement_view();
-        if placement.shards().any(|shard| shard != ShardId::HOME && !placement.ranges_of(shard).is_empty()) {
+        if head.state().meta.placed_decide().has_placed_owners() {
             let parts = self.serving.handle.follower_shard_heads().await?;
             let every: BTreeSet<ShardId> = parts.iter().map(|part| part.shard).collect();
             let touched = select(&head, every)?;
@@ -1701,8 +1700,7 @@ impl HostedFollower {
             cancellation.run_until_cancelled(async {
                 let admission = self.serving.handle.admit_replica_read(Some(basis.position())).await?;
                 let head = admission.mask(&self.follower_head()?);
-                let placement = head.placement_view();
-                if placement.shards().any(|shard| shard != ShardId::HOME && !placement.ranges_of(shard).is_empty()) {
+                if head.state().meta.placed_decide().has_placed_owners() {
                     let parts = self.serving.handle.follower_shard_heads().await?;
                     return sharded_read::complete_cuts(parts, &self.serving.storage, ReadSelector::exact(basis), &admission).await.map(drop);
                 }

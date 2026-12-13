@@ -79,8 +79,7 @@ pub(crate) async fn page(
     table: TableName, cut: TimedCut, resume: Option<Cursor>, limit: NonZeroUsize, hold_name: Option<String>,
     owners: Option<&ShardReads>, report: &rtdb_typed::read::ReadReport,
 ) -> Result<ObservedPage> {
-    let placed_from = head.placement_view().first_place();
-    let placed = placed_from > 0 && cut.basis.position() >= placed_from;
+    let placed = head.placed_from().is_some_and(|first| cut.basis.position() >= first);
     let evidence = head.owner_read_evidence();
     if placed {
         report.observe_placed_edep(evidence.mask_covers().max())?;

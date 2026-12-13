@@ -5,7 +5,7 @@
         "rust/crates/shard/src/owner/reads/fresh.rs"
       ],
       "require": {
-        "a fresh read admits every owner's state under the committed family mask it read once the owners were complete (SHARD-v2 R52)": "let family = self\\.admit_family\\(\\)\\.await\\?;\\s*let heads = readers\\.iter\\(\\)\\.map\\(\\|reader\\| \\{\\s*let head = reader\\.head\\(\\)\\.ok_or_else\\(\\|\\| not_running\\(reader\\.shard\\(\\)\\)\\)\\?;\\s*Ok\\(ShardHead \\{ shard: reader\\.shard\\(\\), head: crate::admit_owner\\(&head, &family\\) \\}\\)",
+        "a fresh read admits every owner's state under the committed family mask it read once the owners were complete (SHARD-v2 R52)": "let family = self\\.admit_family\\(\\)\\.await\\?;\\s*let heads = readers\\.iter\\(\\)\\.map\\(\\|reader\\| \\{\\s*let head = reader\\.head\\(\\)\\.ok_or_else\\(\\|\\| not_running\\(reader\\.shard\\(\\)\\)\\)\\?;\\s*Ok\\(ShardHead \\{ shard: reader\\.shard\\(\\), head: head\\.admit_lineage_erasures\\(&family\\) \\}\\)",
         "the runtime's read admission is the family closure read afresh at its publication boundary (SHARD-v2 R52)": "pub async fn admit_family\\(&self\\) -> Result<Arc<LineageErasures>> \\{[\\s\\S]*?self\\.family\\.admit\\(ancestors\\)\\.await\\s*\\}"
       }
     },
@@ -14,7 +14,7 @@
         "rust/crates/shard/src/owner/reads/pinned.rs"
       ],
       "require": {
-        "a pinned cut admits every part under one committed family mask read once every owner is complete (SHARD-v2 R52)": "let family = self\\.admit_family\\(\\)\\.await\\?;\\s*let mut parts = BTreeMap::new\\(\\);\\s*for \\(reader, pin\\) in readers\\.into_iter\\(\\)\\.zip\\(pins\\) \\{\\s*let head = crate::admit_owner\\(&reader\\.head\\(\\)\\.ok_or_else\\(\\|\\| not_running\\(reader\\.shard\\(\\)\\)\\)\\?, &family\\);"
+        "a pinned cut admits every part under one committed family mask read once every owner is complete (SHARD-v2 R52)": "let family = self\\.admit_family\\(\\)\\.await\\?;\\s*let mut parts = BTreeMap::new\\(\\);\\s*for \\(reader, pin\\) in readers\\.into_iter\\(\\)\\.zip\\(pins\\) \\{\\s*let head = reader\\.head\\(\\)\\.ok_or_else\\(\\|\\| not_running\\(reader\\.shard\\(\\)\\)\\)\\?\\.admit_lineage_erasures\\(&family\\);"
       }
     },
     {
@@ -22,11 +22,18 @@
         "rust/crates/shard/src/owner/family.rs"
       ],
       "require": {
-        "the committed family mask reads every ledger of the chain afresh through its masking mark (SHARD-v2 R52)": "pub async fn admit\\(&self, ancestors: Vec<Uuid>\\) -> Result<Arc<LineageErasures>> \\{\\s*let Some\\(read\\) = &self\\.read else \\{\\s*return Ok\\(self\\.committed\\.clone\\(\\)\\.unwrap_or_else\\(LineageErasures::none\\)\\);\\s*\\};\\s*read\\.refresh\\(ancestors\\)\\.await\\s*\\}",
-        "an owner's admitted state is the committed mask whole, joined with the owner's own folded masks (SHARD-v2 R52)": "let mut masks = \\(\\*\\*committed\\)\\.clone\\(\\);\\s*masks\\.extend\\(own\\);\\s*head\\.with_lineage_erasures\\(Arc::new\\(masks\\)\\)"
+        "the committed family mask reads every ledger of the chain afresh through its masking mark (SHARD-v2 R52)": "pub async fn admit\\(&self, ancestors: Vec<Uuid>\\) -> Result<Arc<LineageErasures>> \\{\\s*let Some\\(read\\) = &self\\.read else \\{\\s*return Ok\\(self\\.committed\\.clone\\(\\)\\.unwrap_or_else\\(LineageErasures::none\\)\\);\\s*\\};\\s*read\\.refresh\\(ancestors\\)\\.await\\s*\\}"
       },
       "forbid": {
         "no read gate waits on a member's resolution of a family erase (SHARD-v2 R52)": "pub fn require_resolved_(?:in|at)\\b"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/head.rs"
+      ],
+      "require": {
+        "an owner's admitted state is the committed mask whole, joined with the owner's own folded masks (SHARD-v2 R52)": "let mut masks = \\(\\*\\*committed\\)\\.clone\\(\\);\\s*masks\\.extend\\(own\\);\\s*self\\.with_lineage_erasures\\(Arc::new\\(masks\\)\\)"
       }
     },
     {
@@ -39,10 +46,10 @@
     },
     {
       "paths": [
-        "rust/crates/database/src/read/placed.rs"
+        "rust/crates/database/src/read.rs"
       ],
       "require": {
-        "a read admission admits a shard owner through the one owner rule (SHARD-v2 R52)": "pub fn admit_owner\\(&self, head: &CapturedHead\\) -> CapturedHead \\{\\s*rtdb_shard::admit_owner\\(head\\.fold\\(\\), &self\\.masks\\)\\.into\\(\\)"
+        "a read admission admits a shard owner through the one owner rule (SHARD-v2 R52)": "pub fn admit_owner\\(&self, head: &CapturedHead\\) -> CapturedHead \\{\\s*head\\.fold\\(\\)\\.admit_lineage_erasures\\(&self\\.masks\\)\\.into\\(\\)"
       }
     },
     {

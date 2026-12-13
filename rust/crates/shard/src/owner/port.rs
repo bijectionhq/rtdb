@@ -86,9 +86,6 @@ impl HoldCapturePort for rtdb_writer::erasure::FamilyCapture {
     }
 }
 
-/// The code of the refusal a shard gives work for a place it does not own: its context names the placement map's
-/// version and the shard that owns the place.
-pub const SHARD_MOVED: &str = "rtdb.shard/moved";
 /// The code of the definite refusal home gives a submission whose admission deadline the keepers' witnessed lower bound
 /// has already reached.
 pub const SHARD_LATE: &str = rtdb_writer::errors::SHARD_LATE_NAME;
@@ -134,7 +131,7 @@ pub(crate) fn late() -> Anomaly {
 /// Whether `error` is home's definite [`SHARD_STALE`] refusal.
 pub fn is_stale(error: &Anomaly) -> bool { error.is(&Kind::Conflict(ConflictKind::ShardStale)) }
 
-/// Whether `error` is a shard writer's [`SHARD_MOVED`] refusal: the place belongs to another shard or seat epoch. It may arrive from the
+/// Whether `error` is a shard writer's [`crate::errors::SHARD_MOVED`] refusal: the place belongs to another shard or seat epoch. It may arrive from the
 /// seated node, another process, so it is read by its kind alone.
 pub fn is_moved(error: &Anomaly) -> bool { error.is(&Kind::Conflict(ConflictKind::ShardMoved)) }
 
