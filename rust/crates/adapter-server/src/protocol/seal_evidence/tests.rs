@@ -796,7 +796,9 @@ fn exact_point_footprint_refuses_a_signed_missing_key_or_different_cell_window()
             ..Default::default()
         };
         seal(&cut, &mut proof, query_digest(&request), std::slice::from_ref(binding), "cell", "pool", &signer).unwrap();
-        let uninstalled = verify(&cut, &proof, &request, "cell", "pool", &signer.slot(), None).unwrap_err();
+        let Err(uninstalled) = verify(&cut, &proof, &request, "cell", "pool", &signer.slot(), None) else {
+            panic!("a placed proof requires the installed verifier");
+        };
         assert_eq!(uninstalled.code, rtdb_adapter_api::evidence::certificate::UNSUPPORTED_CUT_EXTENSION);
         verify(&cut, &proof, &request, "cell", "pool", &signer.slot(), Some(&rtdb_shard_proof::PlacedCutVerifier))
     };
