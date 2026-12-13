@@ -683,12 +683,12 @@ pub(crate) fn placed_cut_certificate(
     database: [u8; 16], version: u64, incarnation: rtdb_history::mark_fold::Incarnation,
 ) -> proto::CutCertificate {
     use rtdb_history::{
-        certificate::{HomeProof, OwnerEvidence, OwnerProof, PlacementProof, ProvenRow, SealedFrame, TrailProof},
+        certificate::{HomeProof, SealedFrame},
         frame_header::{ContinuingHeader, ContinuingTime, ControlCommitment, ControlKind, FrameCoordinates, FrameHeader, FrameOpening, HeaderCommitment},
         mark_fold::{FoldLeaf, MarkFold, OwnerRow, PlacementLeaf, TrailKind, TrailLeaf, UndoneLeaf, tree_of},
         merkle::{Peaks, RangeProof},
     };
-    use rtdb_shard_proof::Certificate;
+    use rtdb_shard_proof::{Certificate, OwnerEvidence, OwnerProof, PlacementProof, ProvenRow, TrailProof};
 
     fn prove<L: FoldLeaf>(leaves: &[L], first: u64, len: u64) -> RangeProof {
         RangeProof::prove(&leaves.iter().map(FoldLeaf::leaf).collect::<Vec<_>>(), first, len).unwrap()
@@ -746,4 +746,59 @@ pub(crate) fn placed_cut_certificate(
     };
     use rtdb_adapter_api::evidence::certificate::CutVerifier as _;
     rtdb_shard_proof::PlacedCutVerifier.encode(&certificate.evidence().unwrap()).unwrap()
+}
+
+/// Moved from adapter-api with the placed table-class decoder: a signed read selection reads a placed opening's positive
+/// table classes only through the installed verifier.
+#[test]
+fn exact_point_footprint_refuses_a_signed_missing_key_or_different_cell_window() {
+    use std::collections::{BTreeMap, BTreeSet};
+    use rtdb_adapter_api::evidence::read_selection::{query_digest, seal, verify};
+    use rtdb_adapter_api::typed;
+    use rtdb_trust::capability::PoolSigner;
+    use rtdb_typed::{model::TableName, read::{ReadBinding, RowCell}};
+    use rtdb_value::cell::CellRange;
+    use rtdb_typed::{filter::{Column, Compare, Filter, Predicate, ValidSelect},
+        model::Value, query::{Projection, Query, Shape}};
+
+    let table = TableName::new("app", "rows").unwrap();
+    let query = Query {
+        predicate: Predicate {
+            table: table.clone(), places: [b"tenant-a".to_vec()].into(),
+            families: BTreeSet::new(), valid: ValidSelect::All,
+            filter: Some(Filter::Compare { column: Column::Id, op: Compare::Eq, value: Value::Id(b"target".to_vec()) }),
+        },
+        shape: Shape::Rows { project: Projection::All, order: vec![], limit: 1, after: None },
+        staged: Default::default(), section_after: None,
+    };
+    let request = [typed::query_to_wire(&query, None).unwrap()];
+    let cut = rtdb_adapter_api::data::v1::Cut { database_id: bytes::Bytes::from_static(&[5; 16]), position: 7, time_micros: Some(42) };
+    let signer = PoolSigner::new(1, &[7; 32]);
+    let binding = ReadBinding {
+        tables: BTreeMap::from([(table, 19)]),
+        windows: vec![CellRange::new(1, Some(2)).unwrap()],
+        row_cells: vec![RowCell { place: b"tenant-a".to_vec(), id: b"target".to_vec(), cell: 1 }],
+    };
+    let opening = |binding: &ReadBinding| {
+        let mut proof = rtdb_adapter_api::data::v1::CutCertificate {
+            version: 7,
+            opening: Some(rtdb_adapter_api::data::v1::cut_certificate::Opening::CriticalPlaced(rtdb_adapter_api::data::v1::PlacedCutCertificate {
+                tables: Some(rtdb_adapter_api::data::v1::TableProof {
+                    classes: vec![rtdb_adapter_api::data::v1::table_proof::Class { oid: 19, run: Some(rtdb_adapter_api::data::v1::RangeProof {
+                        leaves: vec![bytes::Bytes::copy_from_slice(&19u32.to_be_bytes())], ..Default::default()
+                    }) }],
+                    ..Default::default()
+                }),
+                ..Default::default()
+            })),
+            ..Default::default()
+        };
+        seal(&cut, &mut proof, query_digest(&request), std::slice::from_ref(binding), "cell", "pool", &signer).unwrap();
+        let uninstalled = verify(&cut, &proof, &request, "cell", "pool", &signer.slot(), None).unwrap_err();
+        assert_eq!(uninstalled.code, rtdb_adapter_api::evidence::certificate::UNSUPPORTED_CUT_EXTENSION);
+        verify(&cut, &proof, &request, "cell", "pool", &signer.slot(), Some(&rtdb_shard_proof::PlacedCutVerifier))
+    };
+    assert!(opening(&binding).unwrap().cell_bound());
+    assert!(opening(&ReadBinding { row_cells: vec![], ..binding.clone() }).is_err());
+    assert!(opening(&ReadBinding { windows: vec![CellRange::ALL], ..binding }).is_err());
 }

@@ -121,19 +121,22 @@ async fn certify_coverage(
     let database = Uuid::from_bytes(ceiling.database_id());
     let state = placement.mark_fold_state();
     let incarnation = state.incarnation().marker_position();
-    let mut client = ClientState { incarnation_lsn: incarnation, ..ClientState::default() };
     if state.placed_from() == 0 || at.0 < state.placed_from() {
+        // The aligned OwnerPage request: the base witness, judged under its own single-log state.
+        let mut aligned = ClientState { incarnation_lsn: incarnation, ..ClientState::default() };
         let frame = logs.certificate_frame(database, ShardId::HOME, at, at, None).await?
             .ok_or_else(|| missing(ceiling))?;
         let witness = frame.opening.header.system_time().map(|_| SingleLogTimeWitness::Judge);
         let kind = ReadKind::OwnerPage { after: at.0, owner: ShardId::HOME.0, witness: witness.clone() };
         let whole = Selection { tables: vec![*table], windows: vec![CellRange::ALL] };
-        certificate::verify_single_log_owner_cut(&frame, ceiling.database_id(), at.0, &whole, &kind, &mut client, None)
+        certificate::verify_single_log_owner_cut(&frame, ceiling.database_id(), at.0, &whole, &kind, &mut aligned, None)
             .map_err(certificate::Invalid::anomaly)?;
         return Ok(MemberCoverage::Single(ArchiveOwnerCertificate::SingleLog { version: at.0, frame: Box::new(frame), witness }));
     }
+    // The placed Pinned request: its own placed state, never one an aligned judgement raised.
+    let mut placed = ClientState { incarnation_lsn: incarnation, ..ClientState::default() };
     let proof = build(logs, database, placement, Some(home), at, selection, &ReadKind::Pinned, incarnation).await?;
-    let coverage = rtdb_shard_proof::verify(&proof, ceiling.database_id(), at.0, selection, &ReadKind::Pinned, &mut client)
+    let coverage = rtdb_shard_proof::verify(&proof, ceiling.database_id(), at.0, selection, &ReadKind::Pinned, &mut placed)
         .map_err(certificate::Invalid::anomaly)?;
     if coverage.owner_windows.is_empty() {
         return Err(missing(ceiling));

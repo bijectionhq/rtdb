@@ -22,7 +22,8 @@
         "a non-home frame's epoch and database are the row's in force at u, its segment J's at L, its home epoch a tenure's at u (CR3, CR4)": "let\\s+row\\s+=\\s+if\\s+!retired\\s+&&\\s+frame\\.version\\s+>=\\s+current\\.epoch_from\\s+\\{[\\s\\S]*?let\\s+e_u\\s+=\\s+in_force\\(\\&at_u\\.trail,\\s+trail,\\s+frame\\.version\\)[\\s\\S]*?if\\s+row\\.epoch\\s+!=\\s+epoch\\s+\\|\\|\\s+row\\.database\\s+!=\\s+frame\\.database\\s+\\{[\\s\\S]*?if\\s+!holds_segment\\(segment,\\s+\\&fold\\.segments,\\s+current\\.shard,\\s+epoch,\\s+frame\\)\\s+\\{[\\s\\S]*?\\|\\|\\s+!tenure\\.row\\.admits\\(home_epoch,\\s+frame\\.version\\)\\s+\\{",
         "a segment entry holds L only below the next entry of its (shard, epoch), and names the frame's genesis (S1, S2)": "\\(\\(next\\.shard,\\s+next\\.epoch\\)\\s+!=\\s+\\(shard,\\s+epoch\\)\\s+\\|\\|\\s+frame\\.at\\s+<\\s+next\\.base_lsn\\)[\\s\\S]*?\\&\\&\\s+\\(entry\\.shard,\\s+entry\\.epoch\\)\\s+==\\s+\\(shard,\\s+epoch\\)\\s+\\&\\&\\s+entry\\.base_lsn\\s+<=\\s+frame\\.at[\\s\\S]*?\\&\\&\\s+entry\\.segment\\s+==\\s+frame\\.segment\\s+\\&\\&\\s+entry\\.genesis_digest\\s+==\\s+frame\\.genesis_digest",
         "no client watermark, floor or known loss rises before every check passed (R79 §3.3 step 6)": "pub\\s+fn\\s+verify\\((?:(?!state\\.\\w+\\s*=(?![=>]))[\\s\\S])*?//\\s+6\\.\\s+Only\\s+now\\s+raise\\s+what\\s+the\\s+client\\s+keeps\\.\\s*state\\.home_epoch_floor\\s+=\\s+state\\.home_epoch_floor\\.max\\(fold\\.home_epoch\\);",
-        "a head read stays above the watermark and a feed crosses no placement trail leaf (R79 step 5)": "let e_v = match kind \\{\\s*ReadKind::Feed \\{ after \\} \\| ReadKind::PlacedOwnerPage \\{ after, \\.\\. \\} =>\\s*feed_entry\\(&certificate\\.at_version, &trail, v, \\*after\\)\\?,[\\s\\S]*?ReadKind::Head if v < state\\.head_watermark => return Err\\(Invalid::Head\\),[\\s\\S]*?entry\\.version > after\\) \\{\\s*return Err\\(Invalid::Feed\\);"
+        "a head read stays above the watermark and a feed crosses no placement trail leaf (R79 step 5)": "let e_v = match kind \\{\\s*ReadKind::Feed \\{ after \\} \\| ReadKind::PlacedOwnerPage \\{ after, \\.\\. \\} =>\\s*feed_entry\\(&certificate\\.at_version, &trail, v, \\*after\\)\\?,[\\s\\S]*?ReadKind::Head if v < state\\.head_watermark => return Err\\(Invalid::Head\\),[\\s\\S]*?entry\\.version > after\\) \\{\\s*return Err\\(Invalid::Feed\\);",
+        "a placed owner page's carried time witness is opened only by the placed verifier, before its time is judged (SHARD-v2 seam F1)": "let witness = witness\\.as_ref\\(\\)\\.map\\(TimeWitness::open\\)\\.transpose\\(\\)\\?;\\s*let time = verify_placed_time_witness\\(certificate, proof, frames\\.get\\(owner\\), judge_time, database, v, witness\\.as_ref\\(\\)\\)\\?;"
       }
     },
     {
@@ -33,7 +34,7 @@
         "the wire verifier is the one verifier (R79 §3.3)": "core::judge\\(evidence,\\s+database,\\s+v,\\s+selection,\\s+kind,\\s+state,\\s+None\\)\\.map_err\\(Invalid::anomaly\\)",
         "a critical placed opening requires the installed verifier before verification": "Opening::CriticalPlaced\\(_\\) => state\\.require_verifier\\(\\)\\?\\.verify_page\\(wire, database, v, selection, kind, &mut state\\.history\\)",
         "a certified version cut, a delivered feed certificate and a placed owner page witness are decoded only by the installed verifier (SHARD-v2 seam F1)": "require\\(verifier\\)\\?\\.certified_version_cut\\(rtdb_value::coord::Cut::new\\(database, cut\\.position\\), wire\\)[\\s\\S]*?let verifier = state\\.require_verifier\\(\\)\\?;\\s*let witness = complete\\.time_witness\\.as_ref\\(\\)\\.map\\(\\|wire\\| verifier\\.decode_time_witness\\(wire\\)\\)\\.transpose\\(\\)\\?;[\\s\\S]*?None => require\\(self\\.verifier\\)\\?\\.feed_reducer\\(\\),\\s*\\};\\s*self\\.placed\\.insert\\(placed\\)\\.reduce\\(wire, after\\)",
-        "a carried placed certificate, roster and owner page witness reach the wire only through the installed verifier (SHARD-v2 seam F1)": "pub fn encode_roster_evidence\\(roster: &PlacedEvidence, verifier: Option<&'static dyn CutVerifier>\\) -> Result<proto::AckRoster> \\{\\s*require\\(verifier\\)\\?\\.encode_roster\\(roster\\)\\s*\\}[\\s\\S]*?pub fn encode_time_witness\\(witness: &core::TimeWitness, verifier: Option<&'static dyn CutVerifier>\\) -> Result<proto::TimeWitness> \\{\\s*require\\(verifier\\)\\?\\.encode_time_witness\\(witness\\)\\s*\\}[\\s\\S]*?pub fn encode_evidence\\(evidence: &PlacedEvidence, verifier: Option<&'static dyn CutVerifier>\\) -> Result<proto::CutCertificate> \\{\\s*require\\(verifier\\)\\?\\.encode\\(evidence\\)\\s*\\}",
+        "a carried placed certificate, roster and owner page witness reach the wire only through the installed verifier (SHARD-v2 seam F1)": "pub fn encode_roster_evidence\\(roster: &PlacedEvidence, verifier: Option<&'static dyn CutVerifier>\\) -> Result<proto::AckRoster> \\{\\s*require\\(verifier\\)\\?\\.encode_roster\\(roster\\)\\s*\\}[\\s\\S]*?pub fn encode_time_witness\\(witness: &PlacedEvidence, verifier: Option<&'static dyn CutVerifier>\\) -> Result<proto::TimeWitness> \\{\\s*require\\(verifier\\)\\?\\.encode_time_witness\\(witness\\)\\s*\\}[\\s\\S]*?pub fn encode_evidence\\(evidence: &PlacedEvidence, verifier: Option<&'static dyn CutVerifier>\\) -> Result<proto::CutCertificate> \\{\\s*require\\(verifier\\)\\?\\.encode\\(evidence\\)\\s*\\}",
         "a placed roster, restore, Exact owner and carried certificate are verified only by the installed verifier (SHARD-v2 seam F1)": "placed_opening\\(opening\\)\\?;\\s*state\\.require_verifier\\(\\)\\?\\.verify_ack_refresh\\(opening, &page\\.ack_roster, database, cut\\.position, &mut state\\.history\\)[\\s\\S]*?state\\.require_verifier\\(\\)\\?\\.verify_restore\\(wire, cut, undone, marker_lsn, database, &mut state\\.history\\)[\\s\\S]*?placed_opening\\(wire\\)\\?;\\s*state\\.require_verifier\\(\\)\\?\\.verify_exact\\(wire, evidence, cut\\.position\\)\\?;[\\s\\S]*?state\\.require_verifier\\(\\)\\?\\.verify_evidence\\(evidence, database, v, selection, kind, &mut state\\.history\\)"
       }
     },
@@ -121,6 +122,22 @@
       ],
       "require": {
         "the shard composition installs the rtdb-shard-proof verifier": "fn cut_verifier\\(&self\\) -> &'static dyn CutVerifier \\{\\s*&rtdb_shard_proof::PlacedCutVerifier\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard-proof/src/proof.rs"
+      ],
+      "require": {
+        "a carried placed time witness opens only under its own tag (SHARD-v2 seam F1)": "pub fn open\\(evidence: &PlacedEvidence\\) -> Result<Self, Invalid> \\{\\s*if evidence\\.tag\\(\\) != EvidenceTag::TIME_WITNESS \\{ return Err\\(Invalid::Malformed\\); \\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-api/src/evidence/read_selection.rs"
+      ],
+      "require": {
+        "a signed read selection reads a placed opening's table classes only through the installed verifier (SHARD-v2 seam F1)": "Some\\(proto::cut_certificate::Opening::CriticalPlaced\\(opening\\)\\) => match &opening\\.tables \\{[\\s\\S]*?Some\\(tables\\) => super::certificate::require\\(verifier\\)\\?\\.placed_tables\\(tables\\)\\?,"
       }
     }
   ]

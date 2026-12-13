@@ -182,7 +182,8 @@ impl BoundSelection {
 }
 
 /// Opens the signed bindings for the original request.
-/// The caller uses the returned selection with the ordinary R79 cut verifier.
+/// The caller uses the returned selection with the ordinary R79 cut verifier. A critical placed opening's table classes are
+/// read only through the installed cut `verifier`, and refused typed without one.
 pub fn verify(
     cut: &proto::Cut,
     certificate: &proto::CutCertificate,
@@ -190,6 +191,7 @@ pub fn verify(
     cell: &str,
     pool: &str,
     slot: &PoolSignerSlot,
+    verifier: Option<&'static dyn super::certificate::CutVerifier>,
 ) -> Result<BoundSelection> {
     let invalid = || Invalid::Malformed.anomaly();
     let bindings = certificate.read_selection.as_ref().ok_or_else(invalid)?;
@@ -204,17 +206,14 @@ pub fn verify(
     {
         return Err(invalid());
     }
-    let mut placed = BTreeSet::new();
-    if let Some(proto::cut_certificate::Opening::CriticalPlaced(opening)) = &certificate.opening
-        && let Some(tables) = &opening.tables
-    {
-        for class in super::certificate::decode_table_classes(tables)? {
+    let placed = match &certificate.opening {
+        Some(proto::cut_certificate::Opening::CriticalPlaced(opening)) => match &opening.tables {
             // The R79 verifier checks this positive table opening against the authenticated trail.
-            if matches!(class.run.as_slice(), [leaf] if leaf.oid == class.oid) {
-                placed.insert(class.oid);
-            }
-        }
-    }
+            Some(tables) => super::certificate::require(verifier)?.placed_tables(tables)?,
+            None => BTreeSet::new(),
+        },
+        _ => BTreeSet::new(),
+    };
     let mut oids = BTreeMap::new();
     let bindings = queries
         .iter()
@@ -336,7 +335,7 @@ mod tests {
         .unwrap();
         let slot = signer.slot();
         let verify = |cut: &proto::Cut, certificate: &proto::CutCertificate, request: &[proto::Query]| {
-            super::verify(cut, certificate, request, "cell", "pool", &slot)
+            super::verify(cut, certificate, request, "cell", "pool", &slot, None)
         };
         let selected = verify(&cut, &certificate, &request).unwrap();
         assert_eq!(selected.selection().tables, [19]);
@@ -357,51 +356,6 @@ mod tests {
         assert!(verify(&cut, &certificate, &altered).is_err());
         certificate.read_selection.as_mut().unwrap().queries[0].tables[0].oid = 20;
         assert!(verify(&cut, &certificate, &request).is_err());
-    }
-
-    #[test]
-    fn exact_point_footprint_refuses_a_signed_missing_key_or_different_cell_window() {
-        use rtdb_typed::{filter::{Column, Compare, Filter, Predicate, ValidSelect},
-            model::Value, query::{Projection, Query, Shape}};
-
-        let table = TableName::new("app", "rows").unwrap();
-        let query = Query {
-            predicate: Predicate {
-                table: table.clone(), places: [b"tenant-a".to_vec()].into(),
-                families: BTreeSet::new(), valid: ValidSelect::All,
-                filter: Some(Filter::Compare { column: Column::Id, op: Compare::Eq, value: Value::Id(b"target".to_vec()) }),
-            },
-            shape: Shape::Rows { project: Projection::All, order: vec![], limit: 1, after: None },
-            staged: Default::default(), section_after: None,
-        };
-        let request = [typed::query_to_wire(&query, None).unwrap()];
-        let cut = proto::Cut { database_id: Bytes::from_static(&[5; 16]), position: 7, time_micros: Some(42) };
-        let signer = PoolSigner::new(1, &[7; 32]);
-        let binding = ReadBinding {
-            tables: BTreeMap::from([(table, 19)]),
-            windows: vec![CellRange::new(1, Some(2)).unwrap()],
-            row_cells: vec![RowCell { place: b"tenant-a".to_vec(), id: b"target".to_vec(), cell: 1 }],
-        };
-        let opening = |binding: &ReadBinding| {
-            let mut proof = proto::CutCertificate {
-                version: 7,
-                opening: Some(proto::cut_certificate::Opening::CriticalPlaced(proto::PlacedCutCertificate {
-                    tables: Some(proto::TableProof {
-                        classes: vec![proto::table_proof::Class { oid: 19, run: Some(proto::RangeProof {
-                            leaves: vec![Bytes::copy_from_slice(&19u32.to_be_bytes())], ..Default::default()
-                        }) }],
-                        ..Default::default()
-                    }),
-                    ..Default::default()
-                })),
-                ..Default::default()
-            };
-            seal(&cut, &mut proof, query_digest(&request), std::slice::from_ref(binding), "cell", "pool", &signer).unwrap();
-            verify(&cut, &proof, &request, "cell", "pool", &signer.slot())
-        };
-        assert!(opening(&binding).unwrap().cell_bound());
-        assert!(opening(&ReadBinding { row_cells: vec![], ..binding.clone() }).is_err());
-        assert!(opening(&ReadBinding { windows: vec![CellRange::ALL], ..binding }).is_err());
     }
 
 }

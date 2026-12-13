@@ -21716,6 +21716,21 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("cut-verifier", law, original, mutants)
 
+    def test_placed_witness_and_table_classes_stay_behind_the_leaf(self):
+        """SHARD-v2 seam F1: base carries a placed time witness opaque; only rtdb-shard-proof opens it or a placed table class."""
+        for law, original, mutants in (
+            ("a placed owner page's carried time witness is opened only by the placed verifier, before its time is judged (SHARD-v2 seam F1)",
+             "let witness = witness.as_ref().map(TimeWitness::open).transpose()?;",
+             ("let witness = witness.as_ref().and_then(|witness| TimeWitness::open(witness).ok());",)),
+            ("a carried placed time witness opens only under its own tag (SHARD-v2 seam F1)",
+             "if evidence.tag() != EvidenceTag::TIME_WITNESS { return Err(Invalid::Malformed); }",
+             ("if evidence.tag() == EvidenceTag::ACK_ROSTER { return Err(Invalid::Malformed); }",)),
+            ("a signed read selection reads a placed opening's table classes only through the installed verifier (SHARD-v2 seam F1)",
+             "Some(tables) => super::certificate::require(verifier)?.placed_tables(tables)?,",
+             ("Some(_) => BTreeSet::new(),",)),
+        ):
+            self.check_rejected_replacements("cut-verifier", law, original, mutants)
+
     def test_the_one_cut_certificate_verifier(self):
         """R79 §3.3, §3.5, §5: the one verifier's steps, CR1–CR5, and no watermark before verification."""
         for law, original, mutants in (

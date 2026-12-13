@@ -12,7 +12,7 @@ use sha2::{Digest as _, Sha256};
 use rtdb_history::{
     AlignedFrames, FrameExtension,
     frame_header::FrameHeader,
-    certificate::{self as core, ClientState as HistoryState, CutEvidence, HomeProof, Invalid, ReadKind, SealedFrame, Selection, TableClass,
+    certificate::{self as core, ClientState as HistoryState, CutEvidence, HomeProof, Invalid, ReadKind, SealedFrame, Selection,
         Verdict, Verified},
     mark_fold::FoldLeaf,
     merkle::RangeProof,
@@ -81,8 +81,11 @@ pub trait CutVerifier: Send + Sync {
     fn certified_incarnation(&self, certificate: &PlacedEvidence) -> Result<Lsn>;
     /// The placed reduction of one ordered feed stream.
     fn feed_reducer(&self) -> Box<dyn FeedReducer>;
-    /// The time witness of a placed owner page.
-    fn decode_time_witness(&self, wire: &proto::TimeWitness) -> Result<core::TimeWitness>;
+    /// The time witness of a placed owner page, carried opaque for the request that names it.
+    fn decode_time_witness(&self, wire: &proto::TimeWitness) -> Result<PlacedEvidence>;
+    /// The tables a placed opening's table proof classes as placed (unverified: the cut verifier checks them against the
+    /// authenticated trail).
+    fn placed_tables(&self, tables: &proto::TableProof) -> Result<std::collections::BTreeSet<u32>>;
     /// The server side of [`Self::decode`]: a carried certificate's authenticated wire fields.
     fn encode(&self, evidence: &PlacedEvidence) -> Result<proto::CutCertificate>;
     /// The sealed owner frame at a carried certificate's own version, which an Exact named cut ships beside it.
@@ -90,7 +93,7 @@ pub trait CutVerifier: Send + Sync {
     /// A carried acknowledgement roster's wire form.
     fn encode_roster(&self, roster: &PlacedEvidence) -> Result<proto::AckRoster>;
     /// The server side of [`Self::decode_time_witness`].
-    fn encode_time_witness(&self, witness: &core::TimeWitness) -> Result<proto::TimeWitness>;
+    fn encode_time_witness(&self, witness: &PlacedEvidence) -> Result<proto::TimeWitness>;
 }
 
 /// The placed reduction of one ordered page stream (R105), owned by the installed verifier: it shortens an already verified
@@ -100,7 +103,7 @@ pub trait FeedReducer: Send + Sync {
 }
 
 /// The installed verifier, or the typed refusal of a composition that installs none.
-fn require(verifier: Option<&'static dyn CutVerifier>) -> Result<&'static dyn CutVerifier> {
+pub(crate) fn require(verifier: Option<&'static dyn CutVerifier>) -> Result<&'static dyn CutVerifier> {
     verifier.ok_or_else(|| Anomaly::from_code(UNSUPPORTED_CUT_EXTENSION, "The cut requires an installed cut verifier"))
 }
 
@@ -398,19 +401,6 @@ pub fn encode_home_proof(judge: &HomeProof) -> Result<proto::HomeProof> {
     Ok(proto::HomeProof { sealed: Some(sealed), frame: Some(frame), fold: Bytes::from(judge.fold.encode()) })
 }
 
-pub fn decode_table_classes(tables: &proto::TableProof) -> Result<Vec<TableClass>> {
-    tables.classes.iter().map(|class| {
-        let (run, proof) = match &class.run {
-            Some(wire) => {
-                let (run, proof) = range(wire)?;
-                (run, Some(proof))
-            }
-            None => (Vec::new(), None),
-        };
-        Ok(TableClass { oid: class.oid, run, proof })
-    }).collect()
-}
-
 pub fn page_digest(wire: &proto::CutCertificate) -> [u8; 32] {
     let mut digest = Sha256::new();
     digest.update(b"rtdb/r105/page-certificate/v1\0");
@@ -649,7 +639,7 @@ pub fn verify_change_page(
 }
 
 /// Encodes the time proof attached to a placed owner page through the installed verifier, refused typed without one.
-pub fn encode_time_witness(witness: &core::TimeWitness, verifier: Option<&'static dyn CutVerifier>) -> Result<proto::TimeWitness> {
+pub fn encode_time_witness(witness: &PlacedEvidence, verifier: Option<&'static dyn CutVerifier>) -> Result<proto::TimeWitness> {
     require(verifier)?.encode_time_witness(witness)
 }
 
@@ -931,7 +921,8 @@ mod tests {
     fn aligned_judge_witness_round_trips_and_a_placed_one_requires_the_installed_verifier() {
         let aligned = encode_single_log_time_witness(&core::SingleLogTimeWitness::Judge).unwrap();
         assert_eq!(decode_single_log_time_witness(&aligned, &AlignedFrames).unwrap(), core::SingleLogTimeWitness::Judge);
-        assert_eq!(encode_time_witness(&core::TimeWitness::Judge, None).unwrap_err().code, UNSUPPORTED_CUT_EXTENSION);
+        let placed = PlacedEvidence::framed(rtdb_history::evidence::EvidenceTag::TIME_WITNESS, b"\"Judge\"".to_vec());
+        assert_eq!(encode_time_witness(&placed, None).unwrap_err().code, UNSUPPORTED_CUT_EXTENSION);
     }
 
     #[test]

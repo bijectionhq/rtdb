@@ -23,6 +23,8 @@ impl EvidenceTag {
     pub const CUT_CERTIFICATE: Self = Self(1);
     /// The roster an evidenced, zero-query head refresh ships.
     pub const ACK_ROSTER: Self = Self(2);
+    /// The time witness of a placed owner page.
+    pub const TIME_WITNESS: Self = Self(3);
 
     pub const fn get(self) -> u16 { self.0 }
 }

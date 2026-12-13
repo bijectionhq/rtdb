@@ -11,7 +11,7 @@ use crate::registers::Registers;
 use rtdb_log::terminal_register::TerminalEvidence;
 use {rtdb_value::error::{Anomaly, Result}, rtdb_log::sealed_frame::SealedFrames};
 use rtdb_history::{
-    certificate::{Invalid, SealedFrame, SingleLogTimeWitness, TimeWitness, VerifiedOwnerPage}, evidence::PlacedEvidence, lineage::ForkFilterOpening,
+    certificate::{Invalid, SealedFrame, SingleLogTimeWitness, VerifiedOwnerPage}, evidence::PlacedEvidence, lineage::ForkFilterOpening,
 };
 use rtdb_writer::DatabaseOpener;
 use uuid::Uuid;
@@ -174,7 +174,8 @@ pub struct ArchiveOwnerCertificate(rtdb_shard::ArchiveOwnerCertificate);
 
 pub enum ArchiveOwnerProof<'a> {
     SingleLog { frame: &'a SealedFrame, witness: Option<&'a SingleLogTimeWitness> },
-    Placed { certificate: PlacedEvidence, witness: Option<&'a TimeWitness> },
+    /// The placed certificate and time witness, both carried opaque to the transport edge.
+    Placed { certificate: PlacedEvidence, witness: Option<PlacedEvidence> },
 }
 
 impl ArchiveOwnerCertificate {
@@ -190,7 +191,10 @@ impl ArchiveOwnerCertificate {
             rtdb_shard::ArchiveOwnerCertificate::SingleLog { frame, witness, .. } =>
                 ArchiveOwnerProof::SingleLog { frame, witness: witness.as_ref() },
             rtdb_shard::ArchiveOwnerCertificate::Placed { certificate, witness } =>
-                ArchiveOwnerProof::Placed { certificate: certificate.evidence().map_err(Invalid::anomaly)?, witness: witness.as_ref() },
+                ArchiveOwnerProof::Placed {
+                    certificate: certificate.evidence().map_err(Invalid::anomaly)?,
+                    witness: witness.as_ref().map(|witness| witness.evidence()).transpose().map_err(Invalid::anomaly)?,
+                },
         })
     }
 }

@@ -31,7 +31,7 @@
         "rust/crates/shard/src/multi/reads/certificate.rs"
       ],
       "require": {
-        "R96 an idle owner can advance time at the same certified cut": "if after == top && limit == top \\{\\s*\\(top, false\\)[\\s\\S]*?if cut == top && idle && rtdb_shard_proof::admit_for_decision\\(&proof\\.judge\\.frame\\)\\?\\.time\\(\\)\\.is_some\\(\\) \\{\\s*Some\\(certificate::TimeWitness::Judge\\)\\s*\\} else if cut == after && !partial \\{\\s*return Err\\(missing\\(\\)\\);"
+        "R96 an idle owner can advance time at the same certified cut": "if after == top && limit == top \\{\\s*\\(top, false\\)[\\s\\S]*?if cut == top && idle && rtdb_shard_proof::admit_for_decision\\(&proof\\.judge\\.frame\\)\\?\\.time\\(\\)\\.is_some\\(\\) \\{\\s*Some\\(TimeWitness::Judge\\)\\s*\\} else if cut == after && !partial \\{\\s*return Err\\(missing\\(\\)\\);"
       }
     },
     {

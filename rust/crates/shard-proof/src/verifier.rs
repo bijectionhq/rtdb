@@ -6,12 +6,14 @@ use rtdb_adapter_api::cell::v1::RestoreUndone;
 use rtdb_adapter_api::data::v1 as proto;
 use rtdb_adapter_api::evidence::certificate::{AckVerdict, CutVerifier, FeedReducer, VerifiedRoster};
 use rtdb_history::certificate::{
-    ClientState as HistoryState, HomeProof, Invalid, OpenedFrame, ReadKind, SealedFrame, Selection, TimeWitness, Verified,
+    ClientState as HistoryState, HomeProof, Invalid, OpenedFrame, ReadKind, SealedFrame, Selection, Verified,
 };
 use rtdb_history::evidence::{CarriedVersionCut, PlacedEvidence};
 use rtdb_value::{coord::{Cut, Lsn}, error::Result};
 
-use crate::codec::{decode_home_proof, decode_time_witness, encode_evidence, encode_roster, encode_time_witness, exact_owner};
+use crate::codec::{
+    decode_home_proof, decode_time_witness_evidence, encode_evidence, encode_roster, encode_time_witness_evidence, exact_owner, placed_tables,
+};
 use crate::certificate::{VerifiedAckRoster, certified_cut, verify_placed_ack};
 use crate::judge::{self, PlacedFeed};
 
@@ -79,8 +81,12 @@ impl CutVerifier for PlacedCutVerifier {
         Box::new(PlacedFeed::default())
     }
 
-    fn decode_time_witness(&self, wire: &proto::TimeWitness) -> Result<TimeWitness> {
-        decode_time_witness(wire)
+    fn decode_time_witness(&self, wire: &proto::TimeWitness) -> Result<PlacedEvidence> {
+        decode_time_witness_evidence(wire)
+    }
+
+    fn placed_tables(&self, tables: &proto::TableProof) -> Result<std::collections::BTreeSet<u32>> {
+        placed_tables(tables)
     }
 
     fn encode(&self, evidence: &PlacedEvidence) -> Result<proto::CutCertificate> {
@@ -95,8 +101,8 @@ impl CutVerifier for PlacedCutVerifier {
         encode_roster(roster)
     }
 
-    fn encode_time_witness(&self, witness: &TimeWitness) -> Result<proto::TimeWitness> {
-        encode_time_witness(witness)
+    fn encode_time_witness(&self, witness: &PlacedEvidence) -> Result<proto::TimeWitness> {
+        encode_time_witness_evidence(witness)
     }
 }
 

@@ -5,18 +5,41 @@
 use bytes::Bytes;
 use rtdb_adapter_api::data::v1::{self as proto, cut_certificate::Opening};
 use rtdb_adapter_api::evidence::certificate::{
-    decode_table_classes, encode_frame, encode_home_proof, encode_range, leaves, placed_opening, range, required, sealed_frame,
+    encode_frame, encode_home_proof, encode_range, leaves, placed_opening, range, required, sealed_frame,
 };
-use rtdb_history::certificate::{
-    ClientState as HistoryState, HomeProof, Invalid, OwnerEvidence, OwnerProof, PlacementProof, ProvenRow, ReadKind,
-    RowAtU, SealedFrame, SealedOwner, SegmentProof, TenureProof, TimeWitness, TrailProof,
-};
+use rtdb_history::certificate::{ClientState as HistoryState, HomeProof, Invalid, ReadKind, SealedFrame};
 use rtdb_history::evidence::PlacedEvidence;
 use rtdb_history::mark_fold::{FoldLeaf, MarkFold, UndoneLeaf};
 use rtdb_history::merkle::RangeProof;
 use rtdb_value::error::Result;
 
 use crate::certificate::{AckRoster, Certificate, reuse_page};
+use crate::proof::{
+    OwnerEvidence, OwnerProof, PlacementProof, ProvenRow, RowAtU, SealedOwner, SegmentProof, TableClass, TenureProof, TimeWitness,
+    TrailProof,
+};
+
+/// The table classes of a placed opening, each with its leaf run and range proof.
+pub(crate) fn decode_table_classes(tables: &proto::TableProof) -> Result<Vec<TableClass>> {
+    tables.classes.iter().map(|class| {
+        let (run, proof) = match &class.run {
+            Some(wire) => {
+                let (run, proof) = range(wire)?;
+                (run, Some(proof))
+            }
+            None => (Vec::new(), None),
+        };
+        Ok(TableClass { oid: class.oid, run, proof })
+    }).collect()
+}
+
+/// The tables a placed opening classes as placed: a class whose run is the table's own leaf. The R79 verifier checks this
+/// positive opening against the authenticated trail; a signed read selection binds to it.
+pub(crate) fn placed_tables(tables: &proto::TableProof) -> Result<std::collections::BTreeSet<u32>> {
+    Ok(decode_table_classes(tables)?.into_iter()
+        .filter(|class| matches!(class.run.as_slice(), [leaf] if leaf.oid == class.oid))
+        .map(|class| class.oid).collect())
+}
 
 fn singleton<L: FoldLeaf>(wire: &proto::RangeProof) -> Result<(L, RangeProof)> {
     let (mut leaves, proof) = range(wire)?;
@@ -143,6 +166,11 @@ pub(crate) fn decode_time_witness(wire: &proto::TimeWitness) -> Result<TimeWitne
     }
 }
 
+/// The same, carried opaque for a base request.
+pub(crate) fn decode_time_witness_evidence(wire: &proto::TimeWitness) -> Result<PlacedEvidence> {
+    decode_time_witness(wire)?.evidence().map_err(Invalid::anomaly)
+}
+
 /// The wire form of a carried certificate, opened here (a malformed carrier is refused typed).
 pub(crate) fn encode_evidence(evidence: &PlacedEvidence) -> Result<proto::CutCertificate> {
     encode(&Certificate::open(evidence).map_err(Invalid::anomaly)?)
@@ -219,6 +247,11 @@ pub(crate) fn encode_time_witness(witness: &TimeWitness) -> Result<proto::TimeWi
     Ok(proto::TimeWitness { source: Some(source) })
 }
 
+/// The wire form of a carried placed time witness, opened here (a malformed carrier is refused typed).
+pub(crate) fn encode_time_witness_evidence(witness: &PlacedEvidence) -> Result<proto::TimeWitness> {
+    encode_time_witness(&TimeWitness::open(witness).map_err(Invalid::anomaly)?)
+}
+
 /// The wire form of a carried acknowledgement roster, opened here.
 pub(crate) fn encode_roster(roster: &PlacedEvidence) -> Result<proto::AckRoster> {
     fn encoded<L: FoldLeaf>(leaves: &[L]) -> Vec<Bytes> { leaves.iter().map(|leaf| Bytes::from(leaf.encode())).collect() }
@@ -258,6 +291,11 @@ mod tests {
         let placed = encode_time_witness(&TimeWitness::Judge).unwrap();
         assert_eq!(aligned.encode_to_vec(), placed.encode_to_vec());
         assert_eq!(decode_time_witness(&placed).unwrap(), TimeWitness::Judge);
+        let carried = decode_time_witness_evidence(&placed).unwrap();
+        assert_eq!(TimeWitness::open(&carried).unwrap(), TimeWitness::Judge);
+        assert_eq!(encode_time_witness_evidence(&carried).unwrap().encode_to_vec(), placed.encode_to_vec());
+        let roster = PlacedEvidence::framed(EvidenceTag::ACK_ROSTER, b"\"Judge\"".to_vec());
+        assert_eq!(encode_time_witness_evidence(&roster).unwrap_err().code, CERTIFICATE_INVALID);
     }
 
     #[test]

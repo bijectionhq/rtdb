@@ -166,7 +166,7 @@ impl ScanFixture {
     fn verify(&self, page: &proto::ReadPage, query: &proto::Query, from: u64, client: &mut ClientState) -> Verdict {
         let proof = scan_certificate(page);
         let selection = read_selection::verify(page.cut.as_ref().unwrap(), proof, std::slice::from_ref(query),
-            "cell", "pool", &self.signer).unwrap();
+            "cell", "pool", &self.signer, rtdb_host::database_runtime::install().cut_verifier()).unwrap();
         assert_eq!(selection.selection().windows, vec![CellRange::ALL]);
         certificate::verify_read_page(page, TENANT.0, selection.selection(), &ReadKind::ScanPage { covered_from: from }, client)
             .unwrap().unwrap()
@@ -201,7 +201,7 @@ async fn strict_scan_across_two_owners_verifies_with_the_client() {
     assert_eq!(rows.len(), 24);
     let mut missing = scan_certificate(&page).clone();
     missing.scan_window = None;
-    assert!(read_selection::verify(page.cut.as_ref().unwrap(), &missing, &[query], "cell", "pool", &fixture.signer).is_err());
+    assert!(read_selection::verify(page.cut.as_ref().unwrap(), &missing, &[query], "cell", "pool", &fixture.signer, rtdb_host::database_runtime::install().cut_verifier()).is_err());
     fixture.stop().await;
 }
 
@@ -239,7 +239,7 @@ async fn strict_scan_on_one_log_verifies_home_and_its_window() {
     assert!(page.complete && matches!(proof.opening, Some(proto::cut_certificate::Opening::SingleLog(_))));
     assert!(matches!(fixture.verify(&page, &query, 0, &mut ClientState::default()), Verdict::SingleLog { .. }));
     let cut = page.cut.as_ref().unwrap();
-    let selection = read_selection::verify(cut, proof, &[query], "cell", "pool", &fixture.signer).unwrap();
+    let selection = read_selection::verify(cut, proof, &[query], "cell", "pool", &fixture.signer, rtdb_host::database_runtime::install().cut_verifier()).unwrap();
     let verified = certificate::verify_wire(proof, TENANT.0, cut.position, selection.selection(),
         &ReadKind::ScanPage { covered_from: 0 }, &mut ClientState::default()).unwrap();
     assert_eq!(verified.owners, vec![0]);

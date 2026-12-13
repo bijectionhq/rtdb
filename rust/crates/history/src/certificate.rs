@@ -22,10 +22,9 @@ use rtdb_value::{cell::CellRange, coord::{Lsn as HomeLsn, Version}, error::Anoma
 
 use crate::frame_header::{ControlKind, FrameHeader, FrameOpening, FrameStream, xact_control_digest};
 use crate::mark_fold::{
-    MarkFold, OwnerRow, PlacementLeaf, SegmentEntry, TableLeaf, TenureRow, TrailKind, TrailLeaf, UndoneLeaf, segment_genesis_digest,
+    MarkFold, PlacementLeaf, TrailKind, UndoneLeaf, segment_genesis_digest,
 };
 use crate::evidence::PlacedEvidence;
-use crate::merkle::RangeProof;
 use crate::writer_evidence::authenticate_frame;
 
 /// The step a certificate or single-log evidence failed. Every one answers `rtdb.shard/certificate-invalid`.
@@ -177,9 +176,9 @@ impl SealedFrame {
     }
 }
 
-// Lifecycle receipts preserve the exact certificate across replay. The seal,
-// header and Mark fold all reuse their canonical codecs.
-mod sealed_frame_serde {
+/// Serde of a sealed frame inside a JSON record (a lifecycle receipt, a placed proof): the seal, header and path reuse their
+/// canonical codecs, so a record preserves the frame byte for byte across replay.
+pub mod sealed_frame_serde {
     use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error as _, ser::Error as _};
     use super::{FrameOpening, PlainCommitmentPath, SegmentGenesis, BatchSeal, SealedFrame};
 
@@ -192,7 +191,7 @@ mod sealed_frame_serde {
         siblings: Vec<[u8; 32]>,
     }
 
-    pub(super) fn serialize<S: Serializer>(frame: &SealedFrame, encoder: S) -> Result<S::Ok, S::Error> {
+    pub fn serialize<S: Serializer>(frame: &SealedFrame, encoder: S) -> Result<S::Ok, S::Error> {
         let mut seal = Vec::new();
         frame.seal.put(&mut seal);
         Frame {
@@ -202,7 +201,7 @@ mod sealed_frame_serde {
         }.serialize(encoder)
     }
 
-    pub(super) fn deserialize<'de, D: Deserializer<'de>>(decoder: D) -> Result<SealedFrame, D::Error> {
+    pub fn deserialize<'de, D: Deserializer<'de>>(decoder: D) -> Result<SealedFrame, D::Error> {
         let frame = Frame::deserialize(decoder)?;
         if frame.siblings.len() > u64::BITS as usize {
             return Err(D::Error::custom("Too many frame proof siblings"));
@@ -215,7 +214,7 @@ mod sealed_frame_serde {
         })
     }
 
-    pub(super) fn deserialize_boxed<'de, D: Deserializer<'de>>(decoder: D) -> Result<Box<SealedFrame>, D::Error> {
+    pub fn deserialize_boxed<'de, D: Deserializer<'de>>(decoder: D) -> Result<Box<SealedFrame>, D::Error> {
         deserialize(decoder).map(Box::new)
     }
 }
@@ -264,85 +263,6 @@ impl HomeProof {
         Ok(judge.header)
     }
 }
-
-/// The trail entry in force at a version: the entry, then the next one unless the entry is the last (adjacency).
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct TrailProof {
-    pub leaves: Vec<TrailLeaf>,
-    pub proof: RangeProof,
-}
-
-/// One selected table's class under `E_v.tables`: the table itself (placed), the two leaves around it, or the edge leaf
-/// past it (at home). An empty tree carries no leaf and no proof.
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct TableClass {
-    pub oid: u32,
-    pub run: Vec<TableLeaf>,
-    pub proof: Option<RangeProof>,
-}
-
-/// A contiguous run of `E_v`'s canonical placement tiling covering every window of the selection.
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct PlacementProof {
-    pub leaves: Vec<PlacementLeaf>,
-    pub proof: RangeProof,
-}
-
-/// An owner row and its inclusion in a tree of rows.
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct ProvenRow {
-    pub row: OwnerRow,
-    pub proof: RangeProof,
-}
-
-/// The row in force at a frame's version below its owner's current epoch: the trail entry `E_u` under `J`, and the row
-/// under `E_u.owners`.
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct RowAtU {
-    pub trail: TrailProof,
-    pub row: ProvenRow,
-}
-
-/// `J`'s segment index entry for `(shard, epoch)` at a log position, and the entry after it unless it is the last.
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct SegmentProof {
-    pub entries: Vec<SegmentEntry>,
-    pub proof: RangeProof,
-}
-
-/// A tenure row under `J.tenures`.
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct TenureProof {
-    pub row: TenureRow,
-    pub proof: RangeProof,
-}
-
-/// An owner's sealed frame and, for a non-home owner, the proofs its identity is judged by. Home carries none.
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct SealedOwner {
-    #[serde(with = "sealed_frame_serde")]
-    pub frame: SealedFrame,
-    pub row_at_u: Option<RowAtU>,
-    pub segment: Option<SegmentProof>,
-    pub tenure: Option<TenureProof>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub enum OwnerEvidence {
-    /// The owner is fenced at or past what it owes (`J`'s row says so).
-    Fenced,
-    Sealed(Box<SealedOwner>),
-}
-
-/// One owner of the selection at `v`: its row under `E_v` (membership), its row under `J` (what it owes and how far it is
-/// fenced), and its evidence.
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct OwnerProof {
-    pub at_v: ProvenRow,
-    pub at_j: ProvenRow,
-    pub evidence: OwnerEvidence,
-}
-
 
 /// What a reply selects: its tables by oid and its cell windows (`[0, 2^64)` for a whole-table read).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -393,13 +313,6 @@ pub enum AckCommit {
     Cross { coordinator: u32, participants: Vec<u32> },
 }
 
-/// Evidence for the time lower bound of a certified owner page.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum TimeWitness {
-    Judge,
-    OwnerFrame(Box<SealedOwner>),
-}
-
 /// The signed time of an aligned owner page or an earlier frame of its log.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SingleLogTimeWitness {
@@ -424,8 +337,9 @@ pub enum ReadKind {
     Feed { after: u64 },
     /// A page on the aligned version line.
     OwnerPage { after: u64, owner: u32, witness: Option<SingleLogTimeWitness> },
-    /// A page of a single owner, across no boundary that changes its selected cells.
-    PlacedOwnerPage { after: u64, owner: u32, witness: Option<TimeWitness> },
+    /// A page of a single owner, across no boundary that changes its selected cells. Its time witness is carried opaque
+    /// (`rtdb_shard_proof::TimeWitness::evidence`) and judged only by the placed verifier.
+    PlacedOwnerPage { after: u64, owner: u32, witness: Option<PlacedEvidence> },
     Ack(AckCommit),
 }
 

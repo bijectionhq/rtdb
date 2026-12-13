@@ -786,7 +786,7 @@ async fn exact_point_footprint_can_certify_a_version_committed_by_the_other_half
         let request = std::slice::from_ref(&wire_query);
         read_selection::seal(&cut, &mut wire, read_selection::query_digest(request), &read.read_bindings,
             "cell", "pool", &signer).unwrap();
-        let bound = read_selection::verify(&cut, &wire, request, "cell", "pool", &signer.slot()).unwrap();
+        let bound = read_selection::verify(&cut, &wire, request, "cell", "pool", &signer.slot(), rtdb_host::database_runtime::install().cut_verifier()).unwrap();
         assert_eq!(bound.row_cells()[0][0].cell, moved);
         let mut page = proto::ReadPage {
             cut: Some(cut), evidence: Some(proto::ReadCutEvidence { certificate: Some(wire), ..Default::default() }),

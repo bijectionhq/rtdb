@@ -28,15 +28,18 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_adapter_api::evidence::certificate::AckVerdict;
 use rtdb_history::certificate::{
-    AckCommit, CachedPage, ClientState, HomeProof, Invalid, KnownLoss, OpenedFrame, OwnerEvidence, OwnerIdentity, OwnerProof,
-    PageSequence, PlacementProof, ProvenRow, ReadKind, SINGLE_LOG_TILE, SealedOwner, SegmentProof, Selection, TableClass,
-    TimeWitness, TrailProof, Verified, VerifiedBoundary, VerifiedOwnerPage, XactOpening,
+    AckCommit, CachedPage, ClientState, HomeProof, Invalid, KnownLoss, OpenedFrame, OwnerIdentity, PageSequence, ReadKind,
+    SINGLE_LOG_TILE, Selection, Verified, VerifiedBoundary, VerifiedOwnerPage, XactOpening,
 };
 use rtdb_history::evidence::{CarriedVersionCut, EvidenceTag, PlacedEvidence};
 use rtdb_history::frame_header::{ControlKind, FrameStream};
 use rtdb_history::mark_fold::{FoldLeaf, MarkFold, OwnerRow, PlacementLeaf, TrailKind, TrailLeaf, UndoneLeaf, tree_of};
 use rtdb_history::merkle::TreeRoot;
 use rtdb_value::{cell::CellRange, coord::Lsn as HomeLsn, timestamp::Timestamp};
+
+use crate::proof::{
+    OwnerEvidence, OwnerProof, PlacementProof, ProvenRow, SealedOwner, SegmentProof, TableClass, TimeWitness, TrailProof,
+};
 
 /// The certificate of a cut on a placed database (R79 §3.3), as the wire's `CutCertificate` decodes.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -399,6 +402,7 @@ pub fn verify(
                 return Err(Invalid::Feed);
             }
             let proof = certificate.owners.iter().find(|proof| proof.at_v.row.shard == *owner).ok_or(Invalid::Owners)?;
+            let witness = witness.as_ref().map(TimeWitness::open).transpose()?;
             let time = verify_placed_time_witness(certificate, proof, frames.get(owner), judge_time, database, v, witness.as_ref())?;
             owner_page = Some(VerifiedOwnerPage { owner: *owner, epoch: proof.at_v.row.epoch, time });
         }

@@ -5,12 +5,11 @@ use std::collections::BTreeSet;
 use rtdb_fold_persisted::{head::HeadState, history::ShardPlacement};
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_history::{
-    certificate::{self, ClientState, HomeProof, OwnerEvidence, OwnerProof, ReadKind,
-        SealedOwner, Selection, TrailProof},
+    certificate::{self, ClientState, HomeProof, ReadKind, Selection},
     merkle::RangeProof,
 };
 use rtdb_history::evidence::PlacedEvidence;
-use rtdb_shard_proof::Certificate;
+use rtdb_shard_proof::{Certificate, OwnerEvidence, OwnerProof, SealedOwner, TimeWitness, TrailProof};
 use rtdb_value::{cell::CellRange, coord::{Lsn, Version}, error::{Anomaly, Result}};
 use rtdb_writer::errors::INCOMPLETE;
 use uuid::Uuid;
@@ -41,12 +40,12 @@ pub(crate) mod passive {
 
     use rtdb_fold_persisted::history::{MarkFoldState, MarkOpening, TrailOpening};
     use rtdb_history::{
-        certificate::{self, PlacementProof, ProvenRow, ReadKind, RowAtU, SealedOwner, SegmentProof, Selection,
-            TableClass, TenureProof, TrailProof},
+        certificate::{self, ReadKind, Selection},
         frame_header::FrameStream,
         mark_fold::{FoldLeaf, OwnerRow, TableLeaf},
         merkle::RangeProof,
     };
+    use rtdb_shard_proof::{PlacementProof, ProvenRow, RowAtU, SealedOwner, SegmentProof, TableClass, TenureProof, TrailProof};
     use rtdb_value::{coord::Version, error::Anomaly};
 
     use crate::errors::CERTIFICATE_REQUIRED;
@@ -299,7 +298,7 @@ pub enum ArchiveOwnerCut {
 
 pub enum ArchiveOwnerCertificate {
     SingleLog { version: u64, frame: Box<certificate::SealedFrame>, witness: Option<certificate::SingleLogTimeWitness> },
-    Placed { certificate: Box<Certificate>, witness: Option<certificate::TimeWitness> },
+    Placed { certificate: Box<Certificate>, witness: Option<TimeWitness> },
 }
 
 impl ArchiveOwnerCertificate {
@@ -422,16 +421,17 @@ impl crate::LogShardDatabases {
         let no_time = ReadKind::PlacedOwnerPage { after: after.0, owner: owner.0, witness: None };
         let proof = build(self, database, placement, Some(home), cut, selection, &no_time, incarnation).await?;
         let witness = if cut == top && idle && rtdb_shard_proof::admit_for_decision(&proof.judge.frame)?.time().is_some() {
-            Some(certificate::TimeWitness::Judge)
+            Some(TimeWitness::Judge)
         } else if cut == after && !partial {
             return Err(missing());
         } else {
             match self.latest_owner_certificate_frame(owner_database, owner, cut, Some(Version(judge.fold.incarnation.marker_version)), &judge.undone, None).await? {
-                Some(frame) => Some(certificate::TimeWitness::OwnerFrame(Box::new(owner_opening(state, judge, at_j.row, frame).ok_or_else(missing)?))),
+                Some(frame) => Some(TimeWitness::OwnerFrame(Box::new(owner_opening(state, judge, at_j.row, frame).ok_or_else(missing)?))),
                 None => None,
             }
         };
-        let kind = ReadKind::PlacedOwnerPage { after: after.0, owner: owner.0, witness: witness.clone() };
+        let carried = witness.as_ref().map(TimeWitness::evidence).transpose().map_err(certificate::Invalid::anomaly)?;
+        let kind = ReadKind::PlacedOwnerPage { after: after.0, owner: owner.0, witness: carried };
         let mut client = ClientState { incarnation_lsn: incarnation, ..ClientState::default() };
         let verified = rtdb_shard_proof::verify(&proof, database.into_bytes(), cut.0, selection, &kind, &mut client)
             .map_err(certificate::Invalid::anomaly)?;

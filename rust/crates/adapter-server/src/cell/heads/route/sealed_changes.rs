@@ -313,7 +313,7 @@ pub(super) async fn render_owner_page<A: Sync>(
                         ),
                         ArchiveOwnerProof::Placed { certificate, witness } => (
                             wire::encode_evidence(&certificate, verifier),
-                            witness.map(|witness| wire::encode_time_witness(witness, verifier)).transpose(),
+                            witness.as_ref().map(|witness| wire::encode_time_witness(witness, verifier)).transpose(),
                         ),
                     };
                     page.owner_complete_through = Some(proto::OwnerCompleteThrough {
