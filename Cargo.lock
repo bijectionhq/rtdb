@@ -3923,6 +3923,7 @@ dependencies = [
  "minicbor",
  "prost",
  "prost-build",
+ "prost-types",
  "protoc-bin-vendored",
  "rtdb-crypto",
  "rtdb-embedded",

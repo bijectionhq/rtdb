@@ -15,6 +15,7 @@ arrow-schema.workspace = true
 bytes.workspace = true
 minicbor = { version = "=2.3.1", features = ["alloc"] }
 prost.workspace = true
+prost-types.workspace = true
 rtdb-crypto.workspace = true
 rtdb-history.workspace = true
 rtdb-trust.workspace = true

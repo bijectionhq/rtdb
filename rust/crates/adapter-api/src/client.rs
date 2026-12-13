@@ -17,6 +17,7 @@ use tonic::{
 use crate::evidence::{certificate::CutVerifier, retired_wire::CheckedReplyCodec};
 
 use rtdb_wire::admin::v1 as admin;
+use tonic_prost::ProstCodec;
 
 use crate::{cell::v1 as cell, data::v1 as data};
 
@@ -115,13 +116,14 @@ macro_rules! unary {
         $(#[$doc])*
         pub async fn $name(&mut self, request: impl IntoRequest<$request>) -> Result<Response<$reply>, Status> {
             self.ready().await?;
-            self.inner.unary(request.into_request(), PathAndQuery::from_static($path), CheckedReplyCodec::new(self.cut_verifier)).await
+            let codec = self.reply_codec();
+            self.inner.unary(request.into_request(), PathAndQuery::from_static($path), codec).await
         }
     };
 }
 
 macro_rules! client {
-    ($(#[$doc:meta])* $client:ident) => {
+    ($(#[$doc:meta])* $client:ident, $codec:ident, $constructor:expr) => {
         $(#[$doc])*
         #[derive(Clone)]
         pub struct $client<T> {
@@ -144,6 +146,10 @@ macro_rules! client {
         {
             pub fn new(inner: T) -> Self {
                 Self { inner: Grpc::new(inner), cut_verifier: None }
+            }
+
+            fn reply_codec<W, R>(&self) -> $codec<W, R> {
+                ($constructor)(self.cut_verifier)
             }
 
             /// Installs the extension used to admit critical placed dependency observations in replies.
@@ -174,7 +180,7 @@ macro_rules! client {
 client!(
     /// The client of `rtdb.data.v1.Data`: byte-table reads, submits, the typed change feed, holds, handoff, erase
     /// status and census.
-    DataClient
+    DataClient, CheckedReplyCodec, CheckedReplyCodec::new
 );
 
 impl<T> DataClient<T>
@@ -278,7 +284,7 @@ where
 client!(
     /// The client of `rtdb.cell.v1.Cell`: lifecycle, grant roots, pool watch and feed, heads, seals-after,
     /// fork-filter opening and serving scope.
-    CellClient
+    CellClient, CheckedReplyCodec, CheckedReplyCodec::new
 );
 
 impl<T> CellClient<T>
@@ -357,7 +363,7 @@ where
 client!(
     /// The client of `rtdb.admin.v1.Admin`'s installation administration, on a pool's listener. The grant-root reads
     /// and edits the package also declares are [`RootAdminClient`]'s.
-    AdminClient
+    AdminClient, ProstCodec, |_| ProstCodec::new()
 );
 
 impl<T> AdminClient<T>
@@ -375,7 +381,7 @@ client!(
     /// The client of `rtdb.admin.v1.Admin`'s grant-root administration, served only on the cell control listener to
     /// a connection that presents a certificate of the cell's control pool: how an operator registers, widens and
     /// removes the cell's roots, whose chains every pool of the cell admits (Pass M §3.2 `TrustRootAdmin`).
-    RootAdminClient
+    RootAdminClient, ProstCodec, |_| ProstCodec::new()
 );
 
 impl<T> RootAdminClient<T>

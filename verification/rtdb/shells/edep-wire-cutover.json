@@ -53,7 +53,7 @@
         "rust/crates/adapter-server/src/data/decode.rs"
       ],
       "require": {
-        "D5 rejects old write input before decoding": "(?s)require_current_request_fields\\(\\&frame,\\s+M::MESSAGE\\)\\?;.*?M::decode\\(frame\\)"
+        "D5 rejects old write input before decoding": "(?s)fn decode_checked_request[^\\n]*\\n\\s*check_request_fields::<M>\\(&frame\\).*?\\?;\\s*M::decode\\(frame\\)"
       }
     }
   ]

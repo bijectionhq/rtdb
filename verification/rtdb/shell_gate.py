@@ -24939,18 +24939,15 @@ class ShellTests(unittest.TestCase):
             ("Put reserves the singular attachment and carries generations only in the repeated field",
              'reserved 4;\n  reserved "generation_unit";',
              ('GenerationUnit generation_unit = 4;', 'reserved 4;')),
-            ("write frames reject the retired Put attachment before Prost discards it",
-             "require_current_request_fields(&frame, M::MESSAGE)?;",
+            ("write frames reject retired fields before Prost discards them",
+             "check_request_fields::<M>(&frame).map_err(|status| invalid_request_status(status.message()))?;",
              ("",)),
-            ("write frames reject the retired Put attachment before Prost discards it",
-             "(Put, 4)",
-             ("(Put, 5)",)),
-            ("the retired attachment check reaches both arms and bound carriers in submits and publication parts",
-             "(Submit, 6) | (Part, 3) => Some(Alternative),",
-             ("(Submit, 6) => Some(Alternative),", "(Part, 3) => Some(Alternative),", "")),
-            ("the retired attachment check reaches both arms and bound carriers in submits and publication parts",
-             "(Mutation, 3) | (PutBound, 1) => Some(Put),",
-             ("(Mutation, 3) => Some(Put),",)),
+            ("retired fields are taken from the message reserved ranges",
+             "if schema.reserved.iter().any(|range| (range.start()..range.end()).contains(&(tag as i32))) {",
+             ("if false {",)),
+            ("the retired attachment check descends through all declared message fields",
+             "check(body, &SCHEMAS[nested], mode, remaining)?;",
+             ("",)),
             ("submit ingress uses the write frame codec",
              "Box::pin(async move { service.submit(request).await })\n"
              "                    }\n                }\n                Box::pin(async move {\n"
@@ -24979,7 +24976,8 @@ class ShellTests(unittest.TestCase):
              "if let Ok(error) = failed_input.try_recv() {\n                Err(error)?;",
              ("if let Ok(error) = failed_input.try_recv() {\n                let _ = error;",)),
         ):
-            self.check_rejected_replacements("generation-floor", law, original, mutants)
+            occurrences = 2 if original.startswith("check_request_fields::<M>") else 1
+            self.check_rejected_replacements("generation-floor", law, original, mutants, occurrences=occurrences)
 
     def test_every_held_put_requires_its_hold_and_accepts_only_image_generations(self):
         shell = "held-copy-subject-erase"

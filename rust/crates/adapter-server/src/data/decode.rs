@@ -3,7 +3,8 @@
 use std::{collections::BTreeSet, marker::PhantomData, num::NonZeroU64, sync::LazyLock, time::Duration};
 
 use bytes::{Buf, Bytes};
-use prost::{Message, encoding::{DecodeContext, WireType, decode_key, decode_varint, skip_field}};
+use prost::{Message, Name};
+use rtdb_adapter_api::evidence::retired_wire::check_request_fields;
 use rtdb_adapter_api::status::invalid_request_status;
 use rtdb_adapter_api::typed::{self as typed_wire, DecodedQuery, ReadAt};
 use rtdb_history::history_pin::FeedPinRequest;
@@ -57,9 +58,9 @@ impl<Request: ReadFrame> Decoder for ReadDecoder<Request> {
 fn decode_read_frame<M: ReadFrame>(mut frame: impl Buf) -> std::result::Result<M, Status> {
     let bytes = frame.remaining();
     require_read_frame_budget(bytes, M::resume_budget())?;
-    let request = if let Some(message) = M::CHECK_FIELDS {
+    let request = if M::CHECK_FIELDS {
         let frame = frame.copy_to_bytes(bytes);
-        require_current_request_fields(&frame, message)?;
+        check_request_fields::<M>(&frame).map_err(|status| invalid_request_status(status.message()))?;
         M::decode(frame)
     } else {
         M::decode(frame)
@@ -74,8 +75,8 @@ fn require_read_frame_budget(bytes: usize, resume_budget: usize) -> std::result:
         limit as u64, "the encoded read and its continuations exceed the receive budget")
 }
 
-pub(crate) trait ReadFrame: Message + Default {
-    const CHECK_FIELDS: Option<RequestMessage> = None;
+pub(crate) trait ReadFrame: Name + Default {
+    const CHECK_FIELDS: bool = false;
 
     fn resume_budget() -> usize { 0 }
 
@@ -150,7 +151,7 @@ impl ReadFrame for proto::SealedReadRequest {
 }
 
 impl ReadFrame for proto::SealedChangesRequest {
-    const CHECK_FIELDS: Option<RequestMessage> = Some(RequestMessage::SealedChanges);
+    const CHECK_FIELDS: bool = true;
 }
 
 /// Inspect requests before Prost can discard retired fields.
@@ -160,7 +161,7 @@ impl<Reply, Request> Default for CheckedRequestCodec<Reply, Request> {
     fn default() -> Self { Self(ProstCodec::new()) }
 }
 
-impl<Reply: Message + Send + 'static, Request: CheckedRequest + Send + 'static> Codec for CheckedRequestCodec<Reply, Request> {
+impl<Reply: Message + Send + 'static, Request: Name + Default + Send + 'static> Codec for CheckedRequestCodec<Reply, Request> {
     type Encode = Reply;
     type Decode = Request;
     type Encoder = ProstEncoder<Reply>;
@@ -173,7 +174,7 @@ impl<Reply: Message + Send + 'static, Request: CheckedRequest + Send + 'static> 
 
 pub(crate) struct CheckedRequestDecoder<Request>(PhantomData<Request>);
 
-impl<Request: CheckedRequest> Decoder for CheckedRequestDecoder<Request> {
+impl<Request: Name + Default> Decoder for CheckedRequestDecoder<Request> {
     type Item = Request;
     type Error = Status;
 
@@ -182,138 +183,13 @@ impl<Request: CheckedRequest> Decoder for CheckedRequestDecoder<Request> {
     }
 }
 
-pub(crate) trait CheckedRequest: Message + Default {
-    const MESSAGE: RequestMessage;
-}
-
-impl CheckedRequest for proto::SubmitRequest {
-    const MESSAGE: RequestMessage = RequestMessage::Submit;
-}
-
-impl CheckedRequest for proto::AdmitPublicationPartRequest {
-    const MESSAGE: RequestMessage = RequestMessage::AdmitPart;
-}
-
-impl CheckedRequest for proto::PublishRequest {
-    const MESSAGE: RequestMessage = RequestMessage::Publish;
-}
-
-impl CheckedRequest for proto::FamilyScanCommand {
-    const MESSAGE: RequestMessage = RequestMessage::FamilyScan;
-}
-
-impl CheckedRequest for proto::ChangesCommand {
-    const MESSAGE: RequestMessage = RequestMessage::ChangesCommand;
-}
-
-impl CheckedRequest for rtdb_adapter_api::cell::v1::CreateRequest {
-    const MESSAGE: RequestMessage = RequestMessage::Create;
-}
-
-impl CheckedRequest for rtdb_adapter_api::cell::v1::ForkRequest {
-    const MESSAGE: RequestMessage = RequestMessage::Fork;
-}
-
-impl CheckedRequest for rtdb_adapter_api::cell::v1::RestoreRequest {
-    const MESSAGE: RequestMessage = RequestMessage::Restore;
-}
-
-#[derive(Clone, Copy)]
-pub(crate) enum RequestMessage {
-    Submit,
-    AdmitPart,
-    Publish,
-    Part,
-    Alternative,
-    Mutation,
-    TableDef,
-    PlaceBy,
-    PutBound,
-    Put,
-    SealedChanges,
-    ChangesCommand,
-    ChangesOpen,
-    OwnerScope,
-    Create,
-    Fork,
-    Restore,
-    CutCertificate,
-    FamilyScan,
-}
-
-impl RequestMessage {
-    /// Only descend into messages that can contain a retired field.
-    fn nested(self, tag: u32) -> Option<Self> {
-        use RequestMessage::*;
-        match (self, tag) {
-            (Submit, 5) | (Part, 2) | (Alternative, 3) => Some(Mutation),
-            (Submit, 6) | (Part, 3) => Some(Alternative),
-            (AdmitPart, 5) | (Publish, 6) => Some(Part),
-            (Mutation, 1) => Some(TableDef),
-            (TableDef, 7) => Some(PlaceBy),
-            (Mutation, 3) | (PutBound, 1) => Some(Put),
-            (Mutation, 22) => Some(PutBound),
-            (ChangesCommand, 1) => Some(ChangesOpen),
-            (Fork, 14) => Some(CutCertificate),
-            (ChangesOpen, 10) | (SealedChanges, 12) => Some(OwnerScope),
-            _ => None,
-        }
-    }
-
-    fn retired_field(self, tag: u32) -> Option<&'static str> {
-        use RequestMessage::*;
-        match (self, tag) {
-            (Put, 4) => Some("Put.generation_unit is retired; use Put.generation_units"),
-            (Submit, 25) | (Publish, 12) | (Create, 12) | (Fork, 15) | (Restore, 7) =>
-                Some("The edep_stamp field is retired"),
-            (Submit, 26) | (Publish, 13) => Some("The edep_cover field is retired"),
-            (Create, 4 | 6) => Some("The old Create operand is retired"),
-            (Fork, 1 | 3 | 4 | 9 | 10 | 12) => Some("The old Fork operand is retired"),
-            (Restore, 1 | 3) => Some("The old Restore operand is retired"),
-            (CutCertificate, 2..=11 | 13 | 14) => Some("The old CutCertificate field is retired"),
-            (Submit, 24) => Some("SubmitRequest.tenancy_claims is retired"),
-            (Part, 7) => Some("PublicationPart.tenancy_claims is retired"),
-            (Mutation, 23) => Some("Mutation.set_tenancy is retired"),
-            (PlaceBy, 2) => Some("TableDef.PlaceBy.slice is retired"),
-            (PlaceBy, 3) => Some("TableDef.PlaceBy.tenancy_namespace is retired"),
-            (OwnerScope, 4) => Some("OwnerScope.tenancy is retired"),
-            _ => None,
-        }
-    }
-}
-
-fn decode_checked_request<M: CheckedRequest>(frame: Bytes) -> std::result::Result<M, Status> {
-    if matches!(M::MESSAGE, RequestMessage::FamilyScan) {
-        rtdb_adapter_api::evidence::retired_wire::check_family_scan_command(&frame)
-            .map_err(|status| invalid_request_status(status.message()))?;
-    } else {
-        require_current_request_fields(&frame, M::MESSAGE)?;
-    }
+fn decode_checked_request<M: Name + Default>(frame: Bytes) -> std::result::Result<M, Status> {
+    check_request_fields::<M>(&frame).map_err(|status| invalid_request_status(status.message()))?;
     M::decode(frame).map_err(malformed_request_frame)
 }
 
 fn malformed_request_frame(error: impl std::fmt::Display) -> Status {
     invalid_request_status(format!("Malformed request: {error}"))
-}
-
-fn require_current_request_fields(mut frame: &[u8], message: RequestMessage) -> std::result::Result<(), Status> {
-    while frame.has_remaining() {
-        let (tag, wire) = decode_key(&mut frame).map_err(malformed_request_frame)?;
-        if let Some(retired) = message.retired_field(tag) {
-            return Err(invalid_request_status(retired));
-        }
-        if wire == WireType::LengthDelimited && let Some(nested) = message.nested(tag) {
-            let length = usize::try_from(decode_varint(&mut frame).map_err(malformed_request_frame)?)
-                .map_err(malformed_request_frame)?;
-            let (body, rest) = frame.split_at_checked(length)
-                .ok_or_else(|| malformed_request_frame("truncated message"))?;
-            require_current_request_fields(body, nested)?;
-            frame = rest;
-        } else {
-            skip_field(wire, tag, &mut frame, DecodeContext::default()).map_err(malformed_request_frame)?;
-        }
-    }
-    Ok(())
 }
 
 const INVALID_DATA_REQUEST: Code = Code::new(
@@ -905,7 +781,7 @@ mod tests {
     use super::*;
 
     fn nested_fields(tags: &[u32], body: &[u8]) -> Bytes {
-        use prost::encoding::{encode_key, encode_varint};
+        use prost::encoding::{WireType, encode_key, encode_varint};
 
         tags.iter().rev().fold(Bytes::copy_from_slice(body), |body, &tag| {
             let mut field = Vec::new();
@@ -916,7 +792,7 @@ mod tests {
         })
     }
 
-    fn assert_retired_generation_attachment_is_refused<M: CheckedRequest>(tags: &[u32]) {
+    fn assert_retired_generation_attachment_is_refused<M: Name + Default>(tags: &[u32]) {
         let unit = proto::GenerationUnit { protection: Bytes::from_static(&[7; 32]), generation: 9 };
         let old_field = nested_fields(&[4], &unit.encode_to_vec());
         let frame = nested_fields(tags, &old_field);
@@ -940,7 +816,7 @@ mod tests {
         }
     }
 
-    fn assert_retired_custody_field_is_refused<M: CheckedRequest>(tags: &[u32]) {
+    fn assert_retired_custody_field_is_refused<M: Name + Default>(tags: &[u32]) {
         let frame = nested_fields(tags, &[]);
         assert!(M::decode(frame.clone()).is_ok());
         let status = decode_checked_request::<M>(frame).err().unwrap();

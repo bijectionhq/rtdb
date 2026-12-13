@@ -581,6 +581,8 @@ rule FailSessionTransaction {
 -- naming another database or epoch is refused InvalidRequest and never reaches the writer.
 -- A typed submit encodes both mutation arms with one Arrow stream per table and gives every put an ordinal in that stream.
 -- A put's unresolved commit terms accompany its ordinal and take their values at ordering.
+-- Checked RPC messages refuse every reserved field declared for the message or its nested message fields before protobuf decoding.
+-- Critical dependency evidence in a reply is admitted by its owning verifier before the reply is delivered.
 -- A put carries all exact generation attachments in one repeated wire field at every cardinality.
 -- Submit and publication ingress refuse the retired singular field as InvalidRequest before decoding can discard it.
 -- The refusal applies to both mutation arms and to a bound put's carrier.

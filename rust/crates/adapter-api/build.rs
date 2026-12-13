@@ -14,6 +14,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut config = prost_build::Config::new();
     config.protoc_executable(protoc_bin_vendored::protoc_bin_path()?);
     config.bytes(["."]);
+    config.enable_type_names();
+    config.skip_source_info();
+    let out = std::path::PathBuf::from(std::env::var_os("OUT_DIR").ok_or("OUT_DIR is absent")?);
+    config.file_descriptor_set_path(out.join("adapter-descriptor.bin"));
     config.compile_protos(&protos, &include)?;
     Ok(())
 }
