@@ -1205,7 +1205,7 @@ impl DataService {
         let first_digest = rtdb_adapter_api::evidence::member_read::message_digest(&first);
         let first = first_decoded.unwrap_or_else(|| DecodedSubmit::decode(&first, first_wire_bytes));
         let binding = match &first {
-            Ok(frame) => run(&admitted, call.bind_writer(frame.basis), RefusalEffect::MayHaveApplied).await?,
+            Ok(frame) => run(&admitted, call.bind_writer(frame.basis, None), RefusalEffect::MayHaveApplied).await?,
             Err(_) => Err(Reason::InvalidRequest(proto::Empty {})),
         };
         let database = Arc::clone(call.database());

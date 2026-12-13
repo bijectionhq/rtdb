@@ -34,6 +34,14 @@
         "rare revocations read fresh authority only for a receipt miss (F1)": "(?s)Submission::RareRevocations\\(mut work, epoch, observation\\) => \\{.*?if database\\.retry_transaction\\(&work\\.request, work\\.origin\\.transaction\\(\\)\\)\\.await\\?\\.is_some\\(\\) \\{\\s*return Ok\\(work\\.request\\.clone\\(\\)\\);\\s*\\}\\s*if database\\.authority\\(\\)\\?\\.epoch != epoch\\.epoch.*?Submission::Write\\(work\\) if work\\.request\\.needs_fresh_revocations\\(\\) => \\{.*?let retained = database\\.retry_transaction\\(&work\\.request, order\\)\\.await\\?;\\s*if retained\\.is_none\\(\\) \\{\\s*work\\.request\\.admit_fresh_escrow_issue\\(\\)\\?;",
         "only a retained receipt miss requires the fresh transaction order (F1)": "(?s)async fn retry_transaction\\([^\\n]*\\{\\s*let receipt = self\\.write_view\\(\\)\\.retry_receipt\\(request, order\\.authority\\(\\)\\)\\.await\\?;\\s*if receipt\\.is_none\\(\\) \\{\\s*self\\.require_fresh_transaction_order\\(request, order\\)\\.await\\?;\\s*\\}\\s*Ok\\(receipt\\)"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/data/service.rs"
+      ],
+      "require": {
+        "the Submit session opens its serving writer without gating on the requested epoch": "let binding = match &first \\{\\s*Ok\\(frame\\) => run\\(&admitted, call\\.bind_writer\\(frame\\.basis, None\\), RefusalEffect::MayHaveApplied\\)\\.await\\?,"
+      }
     }
   ]
 }

@@ -222,7 +222,7 @@
         "rust/crates/adapter-server/src/data/adapter/publication.rs"
       ],
       "require": {
-        "publication ingress checks the database and binds the ordinary writer": "if target\\.database != self\\.database_id\\(\\) \\{\\s*return Err\\(refusal\\(verb, rebound\\(self\\.database_id\\(\\)\\), false\\)\\);\\s*\\}\\s*let binding = self\\.bind_writer\\(None\\)\\.await\\.map_err\\(pre\\)\\?;",
+        "publication ingress checks the database and binds the ordinary writer": "if target\\.database != self\\.database_id\\(\\) \\{\\s*return Err\\(refusal\\(verb, rebound\\(self\\.database_id\\(\\)\\), false\\)\\);\\s*\\}\\s*let scope_epoch = if verb == Verb::Publish \\{ None \\} else \\{ target\\.writer_epoch \\};\\s*let binding = self\\.bind_writer\\(None, scope_epoch\\)\\.await\\.map_err\\(pre\\)\\?;",
         "hosted AdmitPublicationPart lowers its part through the Submit envelope": "(?s)fn lower_part\\(.*?lower_publication_part\\(&proto::SubmitRequest \\{.*?rows: part\\.rows,.*?\\}, wire_bytes\\).*?fn stage_body\\(.*?let part = lower_part\\(Verb::AdmitPublicationPart, target, part, wire_bytes\\)\\?;",
         "hosted Stage refuses erasure before queueing": "(?s)if part\\.carries_erasure\\(\\) \\{\\s*return Err.*?let part = stage_body\\(&target, body, wire_bytes\\)\\?\\.with_stage_lease\\(lease\\);.*?\\.adapter_stage_publication",
         "hosted Publish names the requested epoch for ordering and checks the serving epoch for disclosure": "(?s)async fn publish_parts\\(.*?let epoch = target\\.writer_epoch\\.ok_or_else\\(\\|\\| invalid_request_status\\(\"Publish requires a writer epoch\"\\)\\)\\?;.*?adapter_publish\\(\\s*AdapterWriter \\{ db_log: writer\\.db_log, epoch \\}.*?\\.await\\.map_err\\(\\|error\\| writer_refusal\\(Verb::Publish, error\\)\\)\\?;.*?self\\.publish_scope\\(writer\\.epoch\\.0\\)\\.await\\?;\\s*self\\.check_reader_authority\\(\\)\\.await\\.map_err\\(publish_refusal\\)\\?;\\s*publish_reply",
@@ -413,6 +413,14 @@
       ],
       "require": {
         "paged Publish waits for the same ordered judgement as unary Publish before emitting any pages": "(?s)pub\\(in crate::data\\) async fn publish_parts\\(.*?let \\(receipt, exact\\) = self\\.attachment\\(\\)\\.adapter_publish\\(.*?pub\\(in crate::data\\) async fn publish_reply_pages\\(.*?let reply = self\\.publish_parts\\(target, request, verifier\\)\\.await\\?;\\s*let mut pages = PublicationPages::of\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/adapter-server/src/data/adapter.rs"
+      ],
+      "require": {
+        "publication ingress checks a named Stage or Abandon scope around its writer lookup": "(?s)async fn bind_writer\\([^)]*\\) -> Outcome<WriterBinding> \\{.*?\\} else \\{\\s*self\\.scope_at\\(scope_epoch\\)\\.await\\?;\\s*let writer = self\\.attachment\\(\\)\\.adapter_writer\\(&self\\.cancellation\\)\\.await;\\s*self\\.scope_at\\(scope_epoch\\)\\.await\\?;\\s*writer\\s*\\}"
       }
     }
   ]

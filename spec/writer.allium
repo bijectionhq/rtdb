@@ -125,6 +125,7 @@ rule ReleaseAbandonedPublication {
 -- Stage growth is charged under the deployment's database staging stock at the ordered writer.
 -- An ingress call cannot choose the database's staging-stock ceiling.
 -- Stage and Abandon check the admitted database, seated writer epoch and any scoped grant before opening the directory or consulting their terminal evidence.
+-- Stage and Abandon check a named serving scope at ingress when opening their writer binding.
 -- Publish authenticates the key's database on the refreshed serving prefix before classifying a retained receipt.
 -- Only a vacant Publish receipt permits fresh checks of scope, grant expiry, bound epoch and dedicated-turn support.
 -- Stage and Abandon recheck the same admission at root installation after their page I/O.

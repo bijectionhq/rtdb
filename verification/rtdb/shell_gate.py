@@ -16975,7 +16975,12 @@ class ShellTests(unittest.TestCase):
             ("publication ingress checks the database and binds the ordinary writer",
              "if target.database != self.database_id() {", "if false {"),
             ("publication ingress checks the database and binds the ordinary writer",
-             "let binding = self.bind_writer(None).await.map_err(pre)?;", ""),
+             "let binding = self.bind_writer(None, scope_epoch).await.map_err(pre)?;", ""),
+            ("publication ingress checks the database and binds the ordinary writer",
+             "let scope_epoch = if verb == Verb::Publish { None } else { target.writer_epoch };",
+             "let scope_epoch = target.writer_epoch;"),
+            ("publication ingress checks a named Stage or Abandon scope around its writer lookup",
+             "self.scope_at(scope_epoch).await?;", ""),
             ("the staged body passes through the shared submit envelope before lowering",
              "append::framing(request, wire_bytes, AppendMode::PublicationPart)?.bytes", "wire_bytes"),
             ("the staged body passes through the shared submit envelope before lowering",
@@ -23078,8 +23083,8 @@ class ShellTests(unittest.TestCase):
         law = "the feed's bound authority checks its writer lease and revalidates credentials after the snapshot"
         self.check_rejected_replacements(
             "change-feed", law,
-            "if let Some(epoch) = self.writer_epoch {",
-            ("if let Some(epoch) = None {",),
+            "self.scope_at(self.writer_epoch).await",
+            ("self.scope_at(None).await",),
         )
         self.check_rejected_replacements(
             "change-feed", law,

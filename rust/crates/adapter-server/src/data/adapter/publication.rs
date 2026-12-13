@@ -161,7 +161,8 @@ impl WriteCall {
         if target.database != self.database_id() {
             return Err(refusal(verb, rebound(self.database_id()), false));
         }
-        let binding = self.bind_writer(None).await.map_err(pre)?;
+        let scope_epoch = if verb == Verb::Publish { None } else { target.writer_epoch };
+        let binding = self.bind_writer(None, scope_epoch).await.map_err(pre)?;
         if verb != Verb::Publish && target.writer_epoch.is_some_and(|epoch| epoch != binding.epoch.0) {
             return Err(pre(Reason::Fenced(proto::refusal::Fenced { fence: None, current: None, raised_at: None, epoch: Some(binding.epoch.0) })));
         }

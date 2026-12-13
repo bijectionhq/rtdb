@@ -343,7 +343,11 @@ impl<D: Serves> Call<D> {
 
     /// Checks the current scope and reader authority (writer epoch lease and capability or configured credentials).
     pub(crate) async fn bound_scope(&self) -> Outcome<()> {
-        if let Some(epoch) = self.writer_epoch {
+        self.scope_at(self.writer_epoch).await
+    }
+
+    async fn scope_at(&self, epoch: Option<u64>) -> Outcome<()> {
+        if let Some(epoch) = epoch {
             self.attachment()
                 .adapter_scope(epoch, self.principal.capability().map(|cap| cap.pool().as_str()))
                 .await
@@ -953,17 +957,20 @@ impl WriteCall {
         Ok((cell, owner.0))
     }
 
-    /// Locates the serving writer whose prefix can compare the session's receipt.
-    pub(crate) async fn bind_writer(&self, basis_generation: Option<SpeculativeGeneration>) -> Outcome<WriterBinding> {
+    /// Locates the serving writer and checks a scope when the caller supplied one for the binding itself.
+    pub(crate) async fn bind_writer(
+        &self, basis_generation: Option<SpeculativeGeneration>, scope_epoch: Option<u64>,
+    ) -> Outcome<WriterBinding> {
         let database = self.database_id();
-        self.check_reader_authority().await?;
         let writer = if basis_generation.is_some() {
+            self.check_reader_authority().await?;
             self.attachment().adapter_speculative_writer(
                 self.principal.capability().map(|capability| capability.pool().as_str()),
             ).await
         } else {
+            self.scope_at(scope_epoch).await?;
             let writer = self.attachment().adapter_writer(&self.cancellation).await;
-            self.check_reader_authority().await?;
+            self.scope_at(scope_epoch).await?;
             writer
         }.map_err(|error| refusal_of(&error))?;
         Ok(WriterBinding { database, db_log: writer.db_log, epoch: WriterEpoch(writer.epoch) })
