@@ -364,7 +364,7 @@ pub fn restored_control_fields(
         return Ok(None);
     };
     let restored: rtdb_history::lineage::Restored = section.decode()?;
-    let restore_time_micros = if restored.position.0 == 0 {
+    let cap_time_micros = if restored.position.0 == 0 {
         None
     } else {
         rtdb_history::lineage::restore::restore_cap_time_micros(restored.cap, restored.scope_change.as_ref())
@@ -373,9 +373,9 @@ pub fn restored_control_fields(
         marker_position,
         marker_version: coordinates.version(marker_position)?,
         cap_position: restored.position,
-        cap_time_micros: restore_time_micros,
+        cap_time_micros,
         previous_marker: restored.previous_marker,
-        restore_time_micros,
+        restore_time_micros: Some(restored.marker_commit_micros),
     }))
 }
 
@@ -991,7 +991,7 @@ mod tests {
         let tail = [
             section_entry(&rtdb_fold_persisted::sections::HistoryWindow { micros: 1 }),
             section_entry(&rtdb_history::lineage::Restored {
-                cap: 4, position: rtdb_value::coord::Version(3), at: rtdb_value::coord::Lsn(10), root: [1; 32], kept: None, scope_change: None,
+                cap: 4, marker_commit_micros: 40, position: rtdb_value::coord::Version(3), at: rtdb_value::coord::Lsn(10), root: [1; 32], kept: None, scope_change: None,
                 previous_marker: None,
             }),
         ];
@@ -1002,7 +1002,7 @@ mod tests {
     #[test]
     fn the_restored_header_binds_physical_position_cap_and_version() {
         let entry = section_entry(&rtdb_history::lineage::Restored {
-            cap: 4, position: Version(30), at: rtdb_value::coord::Lsn(46), root: [1; 32], kept: None, scope_change: None,
+            cap: 4, marker_commit_micros: 40, position: Version(30), at: rtdb_value::coord::Lsn(46), root: [1; 32], kept: None, scope_change: None,
             previous_marker: None,
         });
         let fields = restored_control_fields(Lsn(47), FrameCoordinates::aligned(3), &entry.sections).unwrap().unwrap();

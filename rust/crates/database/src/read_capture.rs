@@ -7,6 +7,7 @@ use rtdb_fold_core::erasure::{EraseBasis, EraseHead};
 use rtdb_fold_persisted::read::{AdmittedCut, DatabaseCapture, Read};
 use super::read_selector::{ReadPoint, ReadSelector};
 use rtdb_fold_persisted::{HeadState, persisted::basis_ahead};
+use rtdb_fold_persisted::persisted::{BasisRequest, open_basis};
 use super::read_files::DatabaseFiles;
 use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, logical::LogicalType, ordered::StructFields, id::TableRef, coord::{Cut as Basis, TimedCut as Cut, Version}};
 
@@ -108,10 +109,6 @@ impl CapturedHead {
 
     pub fn check_not_undone(&self, position: u64) -> Result<()> {
         self.0.meta.check_not_undone(position)
-    }
-
-    pub fn surviving_position_at(&self, position: u64, time: rtdb_value::timestamp::Timestamp) -> u64 {
-        self.0.meta.surviving_position_at(position, time)
     }
 
     /// How many pins (this database's backups) still hold history from before `time`, by the folded witness.
@@ -304,62 +301,45 @@ fn within_residency(loading: usize, budget: usize) -> Result<()> {
 /// and `rtdb/history-window` below `head`'s history floor.
 /// `ReadPoint::Linearizable` is the head: the caller has already confirmed it.
 pub async fn resolve(head: &CapturedHead, storage: &DatabaseFiles, selector: ReadSelector) -> Result<Cut> {
-    let cut = select(head, storage, selector).await?;
-    let floor = head.history_floor();
-    rtdb_fold_persisted::read::within_floor(cut, floor)?;
-    if let Some(cap) = selector.cap {
-        rtdb_fold_persisted::read::within_floor(Cut { basis: cut.basis, system_time: cap }, floor)?;
-    }
-    Ok(cut)
+    open(head, storage, selector).await.map(|opened| Cut {
+        basis: opened.cut(),
+        system_time: opened.recorded_time().unwrap_or(rtdb_value::timestamp::Timestamp::MIN),
+    })
 }
 
-async fn select(head: &CapturedHead, storage: &DatabaseFiles, selector: ReadSelector) -> Result<Cut> {
+async fn open<'a>(
+    head: &'a CapturedHead, storage: &DatabaseFiles, selector: ReadSelector,
+) -> Result<rtdb_history::basis::OpenedBasis<&'a HeadState>> {
     let current = head.cut();
-    let resolved = match selector.point {
-        ReadPoint::Head | ReadPoint::Linearizable => current,
-        ReadPoint::Exact(basis) => exact(head, storage, basis).await?,
-        ReadPoint::AsOf(time) => {
-            if time >= current.system_time {
-                current
-            } else {
-                let position = storage.batch_at(head, time).await?;
-                let position = head.surviving_position_at(position, time);
-                exact(head, storage, Basis::new(current.basis.database_id(), position)).await?
-            }
+    let request = match selector.point {
+        ReadPoint::Head | ReadPoint::Linearizable => BasisRequest::Head,
+        ReadPoint::Exact(basis) => {
+            require_database_id(current, basis)?;
+            BasisRequest::Exact(basis.version())
         }
+        ReadPoint::AsOf(time) => BasisRequest::AsOf(time),
     };
+    let opened = open_basis(
+        head.fold(), storage.engine_files(), head.fold().basis_head(),
+        request, Version(0), head.history_floor(), None, head.fold(),
+    ).await?;
     if let Some(floor) = selector.floor {
         require_database_id(current, floor)?;
-        if floor > resolved.basis {
+        if floor > opened.cut() {
             return Err(basis_ahead());
         }
     }
-    Ok(resolved)
+    Ok(opened)
 }
 
 pub async fn exact(head: &CapturedHead, storage: &DatabaseFiles, basis: Basis) -> Result<Cut> {
-    let current = head.cut();
-    require_database_id(current, basis)?;
-    head.check_not_undone(basis.position())?;
-    head.fold().meta.check_retained_version(basis.version())?;
-    if basis > current.basis {
-        if head.fold().meta.restores().iter().any(|restore| restore.at == basis.position())
-            && basis.position() <= head.fold().catalog().at().0
-        {
-            let system_time = storage.recorded_time(head, basis.position()).await?.unwrap_or(rtdb_value::timestamp::Timestamp::MIN);
-            return Ok(Cut { basis, system_time });
-        }
-        return Err(basis_ahead());
-    }
-    if basis == current.basis { return Ok(current); }
-    Ok(Cut { basis, system_time: storage.batch_time(head, basis.position()).await? })
+    resolve(head, storage, ReadSelector::exact(basis)).await
 }
 
 /// Stage 1 of staged capture (Pass J §3.1): resolves `selector` against `head` into a principal-free [`AdmittedCut`],
 /// which a bound statement opens ([`rtdb_fold_persisted::read::AdmittedRead::open`]).
 pub async fn admit(head: &CapturedHead, storage: &DatabaseFiles, selector: ReadSelector) -> Result<AdmittedCut> {
-    let cut = resolve(head, storage, selector).await?;
-    AdmittedCut::from_head(head.fold().clone(), cut, selector.cap)
+    AdmittedCut::from_basis(open(head, storage, selector).await?, selector.cap)
 }
 
 /// `cut` of `head`, already resolved and gated, admitted for its statements to open.

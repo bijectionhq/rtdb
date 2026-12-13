@@ -4599,11 +4599,11 @@ async fn a_page_between_two_restores_uses_frame_ten_for_owner_time() {
     let cut = |position, system_time| TimedCut { basis: Cut::new(DATABASE.into_bytes(), position), system_time };
     let meta = DbHead::genesis(DATABASE.into_bytes()).advance(cut(19, commits[&11])).unwrap()
         .restored(RestoreRecord {
-            position: 10, cap: commits[&10], at: 20, through: 19, root: [19; 32],
+            position: 10, cap: commits[&10], marker_commit: Some(Timestamp(commits[&10].0 + 1)), at: 20, through: 19, root: [19; 32],
             kept: None, scope_change: None, previous_marker: None,
         }).unwrap().advance(cut(39, commits[&31])).unwrap()
         .restored(RestoreRecord {
-            position: 30, cap: commits[&30], at: 40, through: 39, root: [39; 32],
+            position: 30, cap: commits[&30], marker_commit: Some(Timestamp(commits[&30].0 + 1)), at: 40, through: 39, root: [39; 32],
             kept: None, scope_change: None, previous_marker: Some(20),
         }).unwrap().advance(cut(40, commits[&31])).unwrap();
     assert!(meta.undone_restore(11).is_some());

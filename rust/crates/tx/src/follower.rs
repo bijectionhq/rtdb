@@ -102,6 +102,12 @@ impl Follower {
         self.committed.as_ref()
     }
 
+    pub fn set_recorded_cut(&mut self, cut: Option<rtdb_log::scoped_head::RecordedCut>) {
+        if let Some(state) = self.committed.as_mut() {
+            state.set_recorded_cut(cut);
+        }
+    }
+
     /// The current applied [`HeadState`], if loaded.
     pub fn head(&self) -> Option<&HeadState> {
         self.committed.as_ref().map(|committed| committed.transactions.head())
@@ -170,11 +176,9 @@ pub(crate) mod tests {
 
     use rtdb_budget::memory::MemoryBudget;
     use rtdb_fold_persisted::{
-        catalog::{NoSuccessors, PageCache, Successors, roots::{FollowedSuccessors, ForkBatchTime}},
+        catalog::{NoSuccessors, PageCache, Successors, roots::FollowedSuccessors},
         history::DbHead, meta::HeadLimits,
     };
-    use rtdb_unit_store::cache::BufferPool;
-    use rtdb_value::{coord::Version, timestamp::Timestamp};
     use uuid::Uuid;
 
     use super::*;
@@ -184,19 +188,11 @@ pub(crate) mod tests {
         fn of(&self, _: &DbHead) -> Arc<dyn Successors> { Arc::new(NoSuccessors) }
     }
 
-    struct BatchTimes;
-    #[async_trait::async_trait]
-    impl ForkBatchTime for BatchTimes {
-        async fn version_at(&self, head: &HeadState, storage: &Arc<BufferPool>, time: Timestamp) -> Result<Version> {
-            rtdb_fold_persisted::persisted::batch_at(head, storage, time).await
-        }
-    }
 
     pub(crate) fn test_catalogs() -> Catalogs {
         let memory = MemoryBudget::new(1 << 24);
         Catalogs {
             head_extension: &rtdb_fold_persisted::BaseHead,
-            batch_times: Arc::new(BatchTimes),
             monotonic: rtdb_effects::system::monotonic(),
             store: rtdb_unit_store::memory::writer(),
             cache: PageCache::new(memory.scope_with_limit(1 << 20)),

@@ -65,7 +65,7 @@
         "rust/crates/fold-persisted/src/history/fork_child.rs"
       ],
       "require": {
-        "fork visibility names the selected cut while keeping the pinned root version (SHARD-v2 R60 P1 §4)": "let\\s+cap\\s+=\\s+cut\\.filter\\(\\|cut\\|\\s+\\(cut\\.system_time, cut\\.basis\\.version\\(\\)\\) < \\(root\\.time, root\\.version\\)\\)\\s+\\.map\\(\\|cut\\|\\s+ForkCap\\s+\\{\\s+at: root\\.version\\.0,\\s+position:\\s+cut\\.basis\\.position\\(\\),\\s+system_time:\\s+cut\\.system_time\\s+\\}\\);",
+        "fork visibility names the selected cut while keeping the pinned root version (SHARD-v2 R60 P1 §4)": "ForkCap \\{ at: root\\.version\\.0, position: cut\\.basis\\.position\\(\\), system_time: effective_cap\\.unwrap_or\\(cut\\.system_time\\) \\}",
         "fork definitions are selected at the cap and rebased to the child": "let\\s+history\\s+=\\s+history\\.iter\\(\\)\\.filter\\(\\|defined\\|\\s+cap\\.is_none_or\\(\\|cap\\|\\s+defined\\.basis\\.position\\(\\) <= cap\\.position\\)\\)\\.map\\(\\|defined\\|\\s+\\{\\s+let\\s+mut\\s+defined\\s+=\\s+Defined\\s+\\{\\s+basis:\\s+rebase\\(defined\\.basis\\),\\s+\\.\\.defined\\.clone\\(\\)\\s+\\};\\s+defined\\.carried\\.index_since\\.values_mut\\(\\)\\.for_each\\(\\|since\\|\\s+\\*since\\s+=\\s+rebase\\(\\*since\\)\\);\\s+defined"
       }
     },

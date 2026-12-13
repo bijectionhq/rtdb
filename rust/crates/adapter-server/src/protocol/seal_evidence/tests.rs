@@ -358,7 +358,7 @@ fn an_aligned_loss_successor_restore_chain_opens_its_exact_birth_without_an_exte
     });
     let fields = RestoredControlFields {
         marker_position: Lsn(6), marker_version: Version(9), cap_position: Version(6),
-        cap_time_micros: Some(6), previous_marker: Some(Version(4)), restore_time_micros: Some(6),
+        cap_time_micros: Some(6), previous_marker: Some(Version(4)), restore_time_micros: Some(506),
     };
     let page_from_head = proto::RestoreChainPage {
         entries: vec![sealed_aligned_restore_entry(&signer, &seg, fields, [0xc3; 32])],
@@ -494,7 +494,7 @@ fn restore_chain_refuses_entry_after_birth_terminated_link() {
         cap_position: rtdb_value::coord::Version(2),
         cap_time_micros: Some(2),
         previous_marker: None,
-        restore_time_micros: Some(2),
+        restore_time_micros: Some(502),
     };
     let fields_b = RestoredControlFields {
         marker_position: Lsn(9),
@@ -502,7 +502,7 @@ fn restore_chain_refuses_entry_after_birth_terminated_link() {
         cap_position: rtdb_value::coord::Version(6),
         cap_time_micros: Some(6),
         previous_marker: None,
-        restore_time_micros: Some(6),
+        restore_time_micros: Some(506),
     };
     let entry_a = sealed_aligned_restore_entry(&writer, &seg, fields_a, [0xa1; 32]);
     let entry_b = sealed_aligned_restore_entry(&writer, &seg, fields_b, [0xb2; 32]);
@@ -567,7 +567,7 @@ fn restore_chain_from_head_refuses_first_entry_differing_from_last_restore() {
         cap_position: rtdb_value::coord::Version(2),
         cap_time_micros: Some(2),
         previous_marker: None,
-        restore_time_micros: Some(2),
+        restore_time_micros: Some(502),
     };
     let second_fields = RestoredControlFields {
         marker_position: Lsn(7),
@@ -575,7 +575,7 @@ fn restore_chain_from_head_refuses_first_entry_differing_from_last_restore() {
         cap_position: rtdb_value::coord::Version(1),
         cap_time_micros: Some(1),
         previous_marker: Some(rtdb_value::coord::Version(4)),
-        restore_time_micros: Some(1),
+        restore_time_micros: Some(501),
     };
     let first_entry = sealed_aligned_restore_entry(&writer, &seg, first_fields, [0xc1; 32]);
     let second_entry = sealed_aligned_restore_entry(&writer, &seg, second_fields, [0xc2; 32]);

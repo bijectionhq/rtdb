@@ -276,7 +276,7 @@ impl CapturePins {
 /// Computes the fold-core temporal [`TemporalBasis`] for a `cut` admitted under a head whose tip is `seen`.
 pub fn temporal_basis_for(cut: Cut, seen: Cut) -> Result<TemporalBasis> {
     let seen_time = (seen.basis.position() > 0).then_some(seen.system_time);
-    let cut_time = (cut.basis.position() > 0).then_some(cut.system_time);
+    let cut_time = (cut.basis.position() > 0 && cut.system_time != Timestamp::MIN).then_some(cut.system_time);
     match (cut_time, seen_time) {
         (None, seen_time) => TemporalBasis::at_genesis(seen_time),
         (Some(cut_time), Some(seen_time)) => {
@@ -325,16 +325,22 @@ pub struct AdmittedCut {
 }
 
 impl AdmittedCut {
-    /// Admits `cut` (and optional `cap`) against `head`, enforcing the history floor and Amendment 3 (`rtdb/undone`).
+    pub fn from_basis(
+        opened: rtdb_history::basis::OpenedBasis<&HeadState>, cap: Option<Timestamp>,
+    ) -> Result<Self> {
+        let cut = Cut { basis: opened.cut(), system_time: opened.recorded_time().unwrap_or(Timestamp::MIN) };
+        let head = opened.into_coverage().clone();
+        let basis = temporal_basis_for(cut, head.cut())?;
+        Ok(Self { head, cut, basis, cap })
+    }
+
+    /// Admits a selected cut against `head`, enforcing floor and restore checks before consumption.
     pub fn from_head(head: HeadState, cut: Cut, cap: Option<Timestamp>) -> Result<Self> {
         let floor = head.catalog().fold().read_floor();
         within_floor(cut, floor)?;
         check_single_log_floor(&head.meta, cut)?;
         if cut != head.cut() {
             head.meta.check_not_undone(cut.basis.position())?;
-        }
-        if let Some(cap_time) = cap {
-            within_floor(Cut { basis: cut.basis, system_time: cap_time }, floor)?;
         }
         let basis = temporal_basis_for(cut, head.cut())?;
         Ok(Self { head, cut, basis, cap })

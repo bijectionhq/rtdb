@@ -18,6 +18,8 @@ pub struct RestoreLink {
     pub cap: Version,
     pub cap_time: Option<Timestamp>,
     pub marker: Version,
+    /// An in-place Restore frame has a commit instant. A synthetic birth boundary has none.
+    pub marker_commit: Option<Timestamp>,
 }
 
 /// Logical facts about the observed prefix. The adapter supplies coverage when the basis is opened.
@@ -34,6 +36,7 @@ pub struct History {
 pub struct OpenedBasis<C> {
     cut: Cut,
     recorded_time: Option<Timestamp>,
+    effective_cap: Option<Timestamp>,
     coverage: C,
 }
 
@@ -48,27 +51,45 @@ impl History {
         &self, selector: BasisSelector, restores: impl IntoIterator<Item = RestoreLink>,
         open: impl FnOnce(Cut) -> Result<(Option<Timestamp>, C)>,
     ) -> Result<OpenedBasis<C>> {
+        let cut = self.select_basis(selector, restores)?;
+        let (recorded_time, coverage) = open(cut)?;
+        self.finish(cut, recorded_time, coverage)
+    }
+
+    pub async fn open_basis_async<C>(
+        &self, selector: BasisSelector, restores: impl IntoIterator<Item = RestoreLink>,
+        open: impl AsyncFnOnce(Cut) -> Result<(Option<Timestamp>, C)>,
+    ) -> Result<OpenedBasis<C>> {
+        let cut = self.select_basis(selector, restores)?;
+        let (recorded_time, coverage) = open(cut).await?;
+        self.finish(cut, recorded_time, coverage)
+    }
+
+    fn select_basis(&self, selector: BasisSelector, restores: impl IntoIterator<Item = RestoreLink>) -> Result<Cut> {
         let version = match selector {
             BasisSelector::Head => self.head.version(),
             BasisSelector::Exact(version) => version,
         };
-        if version < self.version_floor {
-            return Err(Anomaly::from_code(
-                Code::new(CUT_RETIRED, Kind::NotFound(NotFoundKind::CutRetired)),
-                "The read cut is below the floor in force",
-            ).with_context("position", version.0.into()).with_context("floor", self.version_floor.0.into()));
-        }
         let cut = Cut { version, ..self.head };
         if let Some(link) = restores.into_iter().find(|link| link.cap < version && version < link.marker) {
             return Err(Anomaly::cut_undone(
                 cut.database_id(), link.marker.0, link.cap.0, link.cap_time.map(|time| time.0),
             ));
         }
+        if version < self.version_floor {
+            return Err(Anomaly::from_code(
+                Code::new(CUT_RETIRED, Kind::NotFound(NotFoundKind::CutRetired)),
+                "The read cut is below the floor in force",
+            ).with_context("position", version.0.into()).with_context("floor", self.version_floor.0.into()));
+        }
         if version > self.head.version() {
             return Err(basis_ahead());
         }
 
-        let (recorded_time, coverage) = open(cut)?;
+        Ok(cut)
+    }
+
+    fn finish<C>(&self, cut: Cut, recorded_time: Option<Timestamp>, coverage: C) -> Result<OpenedBasis<C>> {
         if let Some(floor) = self.time_floor
             && recorded_time.unwrap_or(Timestamp::MIN) < floor
         {
@@ -77,7 +98,50 @@ impl History {
                 "The selected cut is before the earliest retained system time",
             ).with_context("earliest-system-time", floor.0.into()));
         }
-        Ok(OpenedBasis { cut, recorded_time, coverage })
+        Ok(OpenedBasis { cut, recorded_time, effective_cap: None, coverage })
+    }
+
+    /// Open AsOf over the same observed prefix as Exact. Restore links are newest first.
+    /// The fact reader supplies the recorded data time through a version of that prefix.
+    pub async fn open_as_of<C>(
+        &self, asked: Timestamp, head_time: Option<Timestamp>, restores: &[RestoreLink],
+        mut recorded_data_time: impl AsyncFnMut(Version) -> Result<Option<Timestamp>>,
+        coverage: C,
+    ) -> Result<OpenedBasis<C>> {
+        let mut high = self.head.version();
+        let mut low = Version(0);
+        for link in restores {
+            if link.marker > high { continue; }
+            let Some(commit) = link.marker_commit else { continue; };
+            if asked >= commit {
+                low = link.marker;
+                break;
+            }
+            if asked > link.cap_time.unwrap_or(Timestamp::MIN) {
+                return Err(Anomaly::cut_undone(
+                    self.head.database_id(), link.marker.0, link.cap.0, link.cap_time.map(|time| time.0),
+                ));
+            }
+            high = link.cap;
+        }
+
+        let version = if high == self.head.version() && head_time.is_none_or(|time| asked >= time) {
+            high
+        } else {
+            while low < high {
+                let middle = Version(low.0 + (high.0 - low.0).div_ceil(2));
+                if recorded_data_time(middle).await?.is_none_or(|time| time <= asked) {
+                    low = middle;
+                } else {
+                    high = Version(middle.0 - 1);
+                }
+            }
+            low
+        };
+        let recorded_time = if version == self.head.version() { head_time } else { recorded_data_time(version).await? };
+        let mut opened = self.open_basis(BasisSelector::Exact(version), restores.iter().copied(), |_| Ok((recorded_time, coverage)))?;
+        opened.effective_cap = Some(asked);
+        Ok(opened)
     }
 }
 
@@ -91,6 +155,8 @@ impl<C> OpenedBasis<C> {
 
     pub fn recorded_time(&self) -> Option<Timestamp> { self.recorded_time }
 
+    pub fn effective_cap(&self) -> Option<Timestamp> { self.effective_cap }
+
     pub fn into_coverage(self) -> C { self.coverage }
 }
 
@@ -102,7 +168,7 @@ mod tests {
     #[test]
     fn exact_basis_preserves_both_restore_endpoints_and_refuses_the_interior() {
         let history = History::new(Cut::new([2; 16], 21), Version(10), Some(Timestamp(100)));
-        let restore = RestoreLink { cap: Version(10), cap_time: Some(Timestamp(100)), marker: Version(20) };
+        let restore = RestoreLink { cap: Version(10), cap_time: Some(Timestamp(100)), marker: Version(20), marker_commit: Some(Timestamp(250)) };
         let open = |version| history.open_basis(BasisSelector::Exact(Version(version)), [restore], |cut| {
             Ok((Some(Timestamp(100)), cut.version()))
         });

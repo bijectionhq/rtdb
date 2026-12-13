@@ -32,7 +32,7 @@ pub async fn admit_scoped(
             if let Some(projected) = at.floor {
                 storage.source_cut(head, memory, labels, projected).await?;
             }
-            head.cut()
+            read_capture::resolve(head, storage, at.with_floor(None)).await?
         }
         ReadPoint::Exact(projected) => {
             if let Some(floor) = at.floor {
@@ -41,7 +41,8 @@ pub async fn admit_scoped(
                     return Err(basis_ahead());
                 }
             }
-            storage.source_cut(head, memory, labels, projected).await?
+            let source = storage.source_cut(head, memory, labels, projected).await?;
+            read_capture::exact(head, storage, source.basis).await?
         }
         ReadPoint::AsOf(_) => {
             if let Some(floor) = at.floor {

@@ -34,7 +34,7 @@
         "rust/crates/writer/src/pipeline/fork.rs"
       ],
       "require": {
-        "the cold fork pins and rechecks its registered image before installing the catalog": "async fn fork_over\\(\\s*&mut self, registered: RegisteredRetainedRoot, image: &ColdImage,[\\s\\S]*?\\blet root = registered\\.bind\\(image\\)\\?;[\\s\\S]*?registered\\.pin_fork\\([^;]*\\)\\.await\\?;[\\s\\S]*?self\\.database\\.install_committed"
+        "the cold fork pins and rechecks its registered image before installing the catalog": "async fn fork_over\\(\\s*&mut self, registered: RegisteredRetainedRoot, image: &ColdImage,[\\s\\S]*?let root = registered\\.bind\\(image\\)\\?;[\\s\\S]*?self\\.open_pinned_fork\\(registered, child, from, None\\)\\.await\\?;[\\s\\S]*?registered\\.pin_fork\\(self\\.database\\.store\\.as_ref\\(\\), child, self\\.database\\.options\\.wall\\.now\\(\\)\\.as_micros\\(\\)\\)\\.await\\?;[\\s\\S]*?self\\.fork_cut\\(registered, from, ceiling\\)\\.await\\?;"
       }
     },
     {
@@ -43,7 +43,7 @@
       ],
       "require": {
         "cold restore binds the checked head to a registered catalog before installation": "checked_head\\(log, &head\\.value\\)\\?;[\\s\\S]*?let registered = RegisteredRetainedRoot::require\\(\\s*self\\.database\\.store\\.as_ref\\(\\), log\\.database\\(\\), Lsn\\(root\\.root_publish\\.through\\.0\\), root\\.root_publish\\.root,\\s*\\)\\.await\\?;\\s*Some\\(self\\.install_registered_root\\(registered, &image\\)\\.await\\?\\)",
-        "awake restore gets its capability from the flushed fork point": "let \\(registered, cap\\) = self\\.local_fork_point\\(time\\)\\.await\\?;[\\s\\S]*?Ok\\(Undo::Above\\(FlushedPoint \\{ head, registered, cap \\}\\)\\)"
+        "awake restore gets its capability from the flushed fork point": "let observed = self\\.database\\.state\\(\\)\\.stream\\.version\\(self\\.database\\.state\\(\\)\\.head\\)\\?;\\s*let \\(registered, publication\\) = self\\.local_retained_root\\(None\\)\\.await\\?;[\\s\\S]*?if !publication\\.covers_version\\(observed\\) \\{\\s*return Err[\\s\\S]*?Ok\\(Undo::Above\\(FlushedPoint \\{ head, registered, cap \\}\\)\\)"
       }
     },
     {

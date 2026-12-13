@@ -80,6 +80,8 @@ pub struct Committed {
     pub floor: Lsn,
     pub log_floor: Lsn,
     pub head: Lsn,
+    /// The register's time evidence when this state was opened at a cold head.
+    recorded_cut: Option<rtdb_log::scoped_head::RecordedCut>,
     pub epoch: WriterEpoch,
     /// The parent root this database id was forked from, when its first record is `Forked`.
     pub forked: Option<(Uuid, ForkPin)>,
@@ -230,6 +232,7 @@ impl Committed {
             floor,
             log_floor: floor,
             head: Lsn(floor.0 - 1),
+            recorded_cut: None,
             epoch: WriterEpoch(0),
             forked: None,
             expected_fork_filter_digest: None,
@@ -625,10 +628,21 @@ impl Committed {
         self.stream.version(lsn)
     }
 
+    pub fn recorded_cut(&self) -> Option<rtdb_log::scoped_head::RecordedCut> { self.recorded_cut }
+
+    pub fn set_recorded_cut(&mut self, cut: Option<rtdb_log::scoped_head::RecordedCut>) {
+        self.recorded_cut = cut;
+    }
+
+    pub fn capture_basis(&self, head: HeadState) -> Result<HeadState> {
+        Ok(head.with_applied_version(self.version_at(self.head)?).with_recorded_cut(self.recorded_cut))
+    }
+
     /// Moves the applied position past the record at `lsn`.
     fn advance(&mut self, lsn: Lsn, epoch: WriterEpoch, record: Record, sections: rtdb_history::Entry, charge: u64) {
         self.epoch = epoch;
         self.head = lsn;
+        self.recorded_cut = None;
         self.tail = None;
         self.records.push(record);
         self.entry_sections.push(sections);
@@ -676,13 +690,16 @@ impl Committed {
         if let Some(section) = entry.sections.section(<rtdb_history::lineage::Restored as rtdb_value::schema::Schema>::NAME) {
             let version = self.version_of(lsn)?;
             if !self.rooted(version) {
-                let rtdb_history::lineage::Restored { cap, position, at, root, kept, scope_change, previous_marker } = section.decode()?;
+                let rtdb_history::lineage::Restored { cap, marker_commit_micros, position, at, root, kept, scope_change, previous_marker } = section.decode()?;
+                if marker_commit_micros <= self.transactions.head().cut().system_time.0 {
+                    return Err(invalid("A restore marker must advance the ordered Home time"));
+                }
                 let snapshot: rtdb_fold_persisted::sections::CensusSnapshot = entry.sections
                     .section(<rtdb_fold_persisted::sections::CensusSnapshot as rtdb_value::schema::Schema>::NAME)
                     .ok_or_else(|| Anomaly::from_code(rtdb_fold_persisted::errors::MISSING_SNAPSHOT, "The restore entry carries no persisted census snapshot"))?
                     .decode()?;
                 let restore = Restore {
-                    position: position.0, cap: Timestamp(cap), at: version.0, through: at.0, root,
+                    position: position.0, cap: Timestamp(cap), marker_commit: Some(Timestamp(marker_commit_micros)), at: version.0, through: at.0, root,
                     kept: kept.map(|kept| KeptFork { child: kept.child.0, name: kept.name }),
                     scope_change,
                     previous_marker: previous_marker.map(|marker| marker.0),
@@ -927,8 +944,11 @@ impl Committed {
                     }
                 }
                 <rtdb_history::lineage::Restored as rtdb_value::schema::Schema>::NAME => {
-                    let rtdb_history::lineage::Restored { cap, position, at, root, kept, scope_change, previous_marker } = section.decode()?;
+                    let rtdb_history::lineage::Restored { cap, marker_commit_micros, position, at, root, kept, scope_change, previous_marker } = section.decode()?;
                     if !self.rooted(frame_version) {
+                        if marker_commit_micros <= self.transactions.head().cut().system_time.0 {
+                            return Err(invalid("A restore marker must advance the ordered Home time"));
+                        }
                         if let Some(scope) = &scope_change {
                             use rtdb_history::lineage::restore::RestoreCutProof;
 
@@ -952,7 +972,7 @@ impl Committed {
                                 })?;
                         }
                         let restore = Restore {
-                            position: position.0, cap: Timestamp(cap), at: frame_version.0, through: at.0, root,
+                            position: position.0, cap: Timestamp(cap), marker_commit: Some(Timestamp(marker_commit_micros)), at: frame_version.0, through: at.0, root,
                             kept: kept.map(|kept| KeptFork { child: kept.child.0, name: kept.name }),
                             scope_change,
                             previous_marker: previous_marker.map(|marker| marker.0),
@@ -1391,7 +1411,7 @@ mod stream_index_tests {
         let marker = |root_lsn| Entry {
             epoch: WriterEpoch(2), witnessed: Vec::new(), fork: None, coordinates, record: Record::Beacon,
             sections: rtdb_history::Entry::single(&Restored {
-                cap: i64::MIN, position: Version(0), at: root_lsn, root: [0; 32], kept: None, previous_marker: None,
+                cap: i64::MIN, marker_commit_micros: 10, position: Version(0), at: root_lsn, root: [0; 32], kept: None, previous_marker: None,
                 scope_change: Some(RestoreScopeChange {
                     database: *database.as_bytes(), retry_digest: [0; 32], predecessor_epoch: 1, successor_epoch: 2,
                     pool: "pool".into(), cell: "cell".into(), cut_time_micros: None, proof: Some(RestoreCutProof::Genesis), kept_database: None,

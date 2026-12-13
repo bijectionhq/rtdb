@@ -69,6 +69,7 @@ pub fn restore_cap_time_micros(cap_micros: i64, scope_change: Option<&RestoreSco
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Restored {
     pub cap: i64,
+    pub marker_commit_micros: i64,
     pub position: Version,
     pub at: Lsn,
     pub root: [u8; 32],
@@ -86,8 +87,10 @@ impl Schema for Restored {
             return Err(invalid("A restore predecessor marker must be nonzero"));
         }
         let scope_change = self.scope_change.as_ref().map(encode_scope).transpose()?;
+        check_marker_time(self.cap, self.marker_commit_micros)?;
         Ok(proto::Restored {
             cap: Some(self.cap),
+            marker_commit_micros: Some(self.marker_commit_micros),
             position: Some(self.position.0),
             at: Some(self.at.0),
             root: Some(self.root.to_vec()),
@@ -113,6 +116,8 @@ impl TryFrom<proto::Restored> for Restored {
             return Err(invalid("A restore predecessor marker must be nonzero"));
         }
         let cap = restored.cap.ok_or_else(|| invalid("A restore section requires its cap time"))?;
+        let marker_commit_micros = restored.marker_commit_micros.ok_or_else(|| invalid("A restore section requires its commit instant"))?;
+        check_marker_time(cap, marker_commit_micros)?;
         let position = restored.position.ok_or_else(|| invalid("A restore section requires its target version"))?;
         let at = restored.at.ok_or_else(|| invalid("A restore section requires its root position"))?;
         let root = restored.root.and_then(|bytes| bytes.try_into().ok())
@@ -128,6 +133,7 @@ impl TryFrom<proto::Restored> for Restored {
         let scope_change = restored.scope_change.map(decode_scope).transpose()?;
         Ok(Self {
             cap,
+            marker_commit_micros,
             position: Version(position),
             at: Lsn(at),
             root,
@@ -215,6 +221,13 @@ fn invalid(message: impl Into<String>) -> Anomaly {
     Anomaly::from_code(crate::errors::INVALID_RESTORE, message)
 }
 
+fn check_marker_time(cap: i64, marker_commit_micros: i64) -> Result<()> {
+    if marker_commit_micros <= cap || marker_commit_micros == i64::MAX {
+        return Err(invalid("A restore's commit instant must be addressable and later than its cap"));
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -223,6 +236,7 @@ mod tests {
     fn restored_section_round_trips_and_refuses_zero_predecessor_or_absent_fields() {
         let base = Restored {
             cap: 150,
+            marker_commit_micros: 300,
             position: Version(3),
             at: Lsn(9),
             root: [9; 32],
@@ -261,7 +275,11 @@ mod tests {
 
         assert!(Restored::try_decode(&proto::Restored {
             cap: None, position: Some(3), at: Some(9), root: Some(vec![9; 32]),
-            kept: None, scope_change: None, previous_marker: None,
+            kept: None, scope_change: None, previous_marker: None, marker_commit_micros: Some(300),
         }.encode_to_vec()).is_err());
+        let mut missing_commit = proto::Restored::decode(base.encode().unwrap().as_slice()).unwrap();
+        missing_commit.marker_commit_micros = None;
+        assert!(Restored::try_decode(&missing_commit.encode_to_vec()).is_err());
+        assert!(Restored { marker_commit_micros: base.cap, ..base }.encode().is_err());
     }
 }

@@ -345,7 +345,6 @@ impl WriterCore {
         ));
         let catalogs = Catalogs {
             head_extension: options.head_extension,
-            batch_times: Arc::new(ForkBatchTimes),
             monotonic: Arc::clone(&options.monotonic),
             store: Arc::clone(&store), cache: Arc::clone(&options.page_cache), memory: Arc::clone(&options.memory),
             fold_meta_limits: options.fold_meta_limits, lineage_keys: options.lineage_keys.clone(),
@@ -590,7 +589,9 @@ impl WriterCore {
     /// `rtdb_database::replica::Replica` to own follower reads and progress catch-up (Pass E §3.4).
     pub async fn open_replica_follower(&mut self, owner: &Arc<()>) -> Result<FollowerSeed> {
         self.assign_follower(owner).await?;
-        let target_head = self.follower_state(owner)?.head;
+        let state = self.follower_state(owner)?;
+        let target_head = state.head;
+        let recorded_cut = state.recorded_cut();
         let mut catalogs = self.catalogs.clone();
         catalogs.store = Arc::new(catalogs.store.with_read_context(&rtdb_unit_store::ReadContext::new(rtdb_unit_store::IoClass::Replay)));
         let mut follower = match &self.seat.opening_root {
@@ -610,6 +611,7 @@ impl WriterCore {
         if self.db_log.seat().is_some() && target_head > follower.position() {
             follower.catch_up_to(target_head).await?;
         }
+        follower.set_recorded_cut(recorded_cut);
         Ok(FollowerSeed {
             follower,
             services: Arc::new(runtime::FollowedServices {
@@ -852,15 +854,3 @@ fn missing_receipt() -> Anomaly {
 
 #[cfg(test)]
 mod tests;
-
-
-struct ForkBatchTimes;
-
-#[async_trait::async_trait]
-impl rtdb_fold_persisted::catalog::roots::ForkBatchTime for ForkBatchTimes {
-    async fn version_at(
-        &self, head: &HeadState, storage: &Arc<rtdb_unit_store::cache::BufferPool>, time: Timestamp,
-    ) -> Result<Version> {
-        rtdb_fold_persisted::persisted::batch_at(head, storage, time).await
-    }
-}

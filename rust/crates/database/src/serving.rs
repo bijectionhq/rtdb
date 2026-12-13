@@ -1350,9 +1350,9 @@ impl HostedFollower {
         }
         let admission = self.serving.handle.admit_replica_read(at.required_basis().map(|basis| basis.position())).await?;
         let head = admission.mask(&self.follower_head()?);
-        let selected = crate::read_capture::resolve(&head, &self.serving.storage, at).await?;
-        admission.require_cut(selected.basis.position())?;
-        HeldRead::at(&head, selected)
+        let selected = crate::read_capture::admit(&head, &self.serving.storage, at).await?;
+        admission.require_cut(selected.cut().basis.position())?;
+        Ok(HeldRead::from(selected))
     }
 
     /// Refuses delivery when the selected basis is no longer readable.

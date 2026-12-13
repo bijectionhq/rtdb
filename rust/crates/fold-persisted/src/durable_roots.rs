@@ -71,7 +71,6 @@ pub struct RootRef {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ForkCut {
     Head,
-    AsOf(Timestamp),
     Exact { position: u64, time: Timestamp, cap: Option<Timestamp> },
     /// A loss successor of `lost`: it stays parked until `lost`'s checked `End` names it as its lost successor.
     /// `lost` is the parent when the successor forks the lost database's checkpoint, and the lost fork child when it
@@ -129,7 +128,6 @@ impl ForkRoot {
     /// The parent system time the child reads its inherited root as of, within the cap its basis names.
     pub fn as_of(&self) -> Option<Timestamp> {
         match self.cut {
-            ForkCut::AsOf(cap) => Some(cap),
             ForkCut::Exact { cap, .. } => cap,
             ForkCut::Head => None,
             ForkCut::DeclaredLoss { .. } => self.shared.as_ref().map(|image| image.time),
@@ -458,10 +456,8 @@ impl ColdRoot {
                 bytes.put_i64(fork.birth_time.0);
                 match fork.cut {
                     ForkCut::Head => bytes.put_u8(0),
-                    ForkCut::AsOf(cap) => {
-                        bytes.put_u8(1);
-                        bytes.put_i64(cap.0);
-                    }
+
+                    // Discriminator 1 (bare AsOf) is retired.
                     ForkCut::Exact { position, time, cap } => {
                         bytes.put_u8(3);
                         bytes.put_u64(position);
@@ -545,7 +541,7 @@ impl ColdRoot {
                 let birth_time = Timestamp(bytes.get_i64());
                 let cut = match take_u8(&mut bytes)? {
                     0 => ForkCut::Head,
-                    1 if bytes.remaining() >= 9 => ForkCut::AsOf(Timestamp(bytes.get_i64())),
+
                     2 if bytes.remaining() >= 17 => ForkCut::DeclaredLoss { lost: take_uuid(&mut bytes) },
                     3 if bytes.remaining() >= 18 => {
                         let position = bytes.get_u64();
@@ -899,7 +895,7 @@ async fn registered_fork_version(store: &UnitStore, child: Uuid, cold: &ColdImag
             Ok(basis.cut().version())
         }
         ForkCut::Exact { position, .. } => Ok(Version(position)),
-        ForkCut::AsOf(_) => Err(malformed("a fork birth needs an authenticated selected version")),
+
     }
 }
 
@@ -987,7 +983,7 @@ mod tests {
             custody_edep: None,
         };
         let as_of = ColdRoot::Fork(ForkRoot {
-            cut: ForkCut::AsOf(Timestamp(5)),
+            cut: ForkCut::Exact { position: 4, time: Timestamp(5), cap: Some(Timestamp(6)) },
             shared: Some(CappedFork { owner: Uuid::from_u128(3), digest: [3; 32], time: Timestamp(5) }),
             ..fork.clone()
         });

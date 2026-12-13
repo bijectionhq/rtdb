@@ -450,6 +450,7 @@ impl MemoryDatabase {
             cap: Version(cap),
             cap_time: self.history.get(&cap).and_then(|entry| entry.state.time),
             marker: Version(marker),
+            marker_commit: None,
         });
         history.open_basis(selector, restores, |cut| {
             let entry = self.history.get(&cut.position()).ok_or_else(basis_ahead)?;

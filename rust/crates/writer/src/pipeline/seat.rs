@@ -259,6 +259,15 @@ impl SeatLifecycle<'_> {
     ) -> Result<()> {
         let database = &mut *self.database;
         let recorded = head.value.recorded();
+        let recorded_cut = if matches!(head.value, Head::Cold(_)) && let Some(registers) = &log.scoped_heads {
+            let observed = registers.observe_restore_basis(&log.db).await.map_err(log_anomaly)?;
+            if observed.head != head {
+                return Err(Anomaly::from_code(crate::errors::RECORDED_CUT, "The cold head changed before its recorded cut was opened"));
+            }
+            Some(observed.cut)
+        } else {
+            None
+        };
         let root = match head.value {
             cold @ Head::Cold(..) => ColdImage::of_cold_head(&cold).ok_or_else(rtdb_log::no_writer)?,
             hot @ Head::Hot { .. } => {
@@ -283,7 +292,8 @@ impl SeatLifecycle<'_> {
             None => root.decode()?,
         };
         // A root of roots, or a placement naming a shard's own database, opens home's log with its versions read from its headers (`from_cold`).
-        let state = Committed::from_cold(log.database(), &database.catalogs, database.options.adapter_receipt_retention, &root).await?;
+        let mut state = Committed::from_cold(log.database(), &database.catalogs, database.options.adapter_receipt_retention, &root).await?;
+        state.set_recorded_cut(recorded_cut);
         let seated = database.db_log.seat().map(|_| &database.db_log);
         let through = match (read_head, seated) {
             (ReadHead::Latest, Some(log)) => match log.head().await {

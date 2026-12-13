@@ -107,8 +107,8 @@
         "rust/crates/writer/src/pipeline/restore.rs"
       ],
       "require": {
-        "restore time resolves later versions before falling back to an inherited cut": "(?s)let position = rtdb_fold_persisted::persisted::batch_at\\(head, &self\\.database\\.buffers, time\\)\\.await\\?;\\s*let position = self\\.surviving_position\\(position\\.0\\);\\s*if let Some\\(inherited_cut\\) = inherited_cut\\.filter\\(\\|cut\\| position <= cut\\.position\\) \\{\\s*return Ok\\(inherited_cut\\);",
-        "an awake restore persists the validated version of its time cut": "(?s)let position = self\\.database\\.fork_history\\(\\)\\.resolve_restore_time\\(log, time\\)\\.await\\?\\.position;\\s*if position < floor\\.position.*?let restore = Restore \\{\\s*position, cap: point\\.cap,"
+        "restore time resolves later versions before falling back to an inherited cut": "let opened = self\\.open_restore_basis\\(observed, floor, BasisRequest::AsOf\\(time\\)\\)\\.await\\?;\\s*Ok\\(TerminalCut \\{ position: opened\\.cut\\(\\)\\.position\\(\\), time_micros: opened\\.recorded_time\\(\\)\\.map\\(\\|time\\| time\\.0\\) \\}\\)[\\s\\S]*?let inherited = head\\.meta\\.inherited_birth_version\\(\\)\\.filter\\(\\|version\\| version\\.0 == floor\\.position\\)[\\s\\S]*?open_basis\\(head, &self\\.database\\.buffers, basis, request, Version\\(floor\\.position\\)",
+        "an awake restore persists the validated version of its time cut": "let selected = history\\.open_restore_basis\\(&observed, floor, BasisRequest::AsOf\\(time\\)\\)\\.await\\?;\\s*let position = selected\\.cut\\(\\)\\.position\\(\\);[\\s\\S]*?self\\.flushed_point\\(selected\\.cut\\(\\)\\.version\\(\\), selected\\.recorded_time\\(\\), time\\)\\.await\\?[\\s\\S]*?let restore = Restore \\{\\s*position, cap: point\\.cap, marker_commit: Some\\(time\\)"
       },
       "forbid": {
         "an inherited cut at the requested time cannot bypass the surviving version lookup": "(?s)if inherited\\.is_some\\(\\) && floor\\.time_micros == Some\\(time\\.0\\) \\{\\s*return"
@@ -159,7 +159,7 @@
         "rust/crates/writer/src/pipeline/fork.rs"
       ],
       "require": {
-        "a fork by time records its resolved version in the birth image": "if let ForkCut::AsOf\\(cap\\) = fork\\.cut \\{\\s*fork\\.cut = ForkCut::Exact \\{ position: version\\.0, time, cap: Some\\(cap\\) \\};"
+        "a fork by time records its resolved version in the birth image": "Some\\(\\(version, time\\)\\) => ForkCut::Exact \\{ position: version\\.0, time, cap: self\\.point\\.cap \\},[\\s\\S]*?let version = opened\\.cut\\(\\)\\.version\\(\\);\\s*let time = opened\\.recorded_time\\(\\)\\.unwrap_or\\(Timestamp::MIN\\);[\\s\\S]*?Ok\\(\\(opened\\.effective_cap\\(\\), exact, head\\.meta\\.readable_window\\(\\)\\)\\)"
       }
     },
     {

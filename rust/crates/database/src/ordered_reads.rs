@@ -205,23 +205,17 @@ impl SeenRangeErase {
 
 /// Resolves a read's position within the published history window.
 pub async fn adapter_read_cut(head: &CapturedHead, storage: &DatabaseFiles, at: Option<u64>) -> Result<Cut> {
-    let current = head.cut();
-    Ok(match at {
-        None => current,
-        Some(position) => {
-            head.check_not_undone(position)?;
-            head.fold().meta.check_retained_version(rtdb_value::coord::Version(position))?;
-            if position == current.basis.position() {
-                current
-            } else if position > current.basis.position().max(head.fold().catalog().at().0) {
-                return Err(Anomaly::from_code(rtdb_fold_persisted::errors::BASIS_UNRETAINED, "The requested cut is not applied here"));
-            } else {
-                let system_time = storage.recorded_time(head, position).await?.unwrap_or(Timestamp::MIN);
-                if system_time < head.history_floor() {
-                    return Err(Anomaly::from_code(rtdb_writer::errors::CUT_RETIRED, "The requested cut is below the published history floor"));
-                }
-                Cut { basis: Basis::new(current.basis.database_id(), position), system_time }
-            }
+    use crate::read_selector::ReadSelector;
+    let selector = at.map_or_else(ReadSelector::latest, |position| {
+        ReadSelector::exact(Basis::new(head.cut().basis.database_id(), position))
+    });
+    super::read_capture::resolve(head, storage, selector).await.map_err(|error| {
+        match (at, &error.kind) {
+            (Some(_), rtdb_value::error::Kind::Busy(rtdb_value::error::BusyKind::BasisAhead)) =>
+                Anomaly::from_code(rtdb_fold_persisted::errors::BASIS_UNRETAINED, "The requested cut is not applied here"),
+            (Some(_), _) if error.code.name == rtdb_value::error::HISTORY_WINDOW =>
+                Anomaly::from_code(rtdb_writer::errors::CUT_RETIRED, "The requested cut is below the published history floor"),
+            _ => error,
         }
     })
 }

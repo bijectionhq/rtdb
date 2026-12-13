@@ -564,7 +564,7 @@ async fn a_claim_basis_above_the_head_needs_reads_across_shards_below_the_decisi
     // Home's restore to 5 at 11, folded as a replica restore: a basis in `(5, 11)` is refused before any lookup, on the
     // path across shards and on one shard's; 5 itself is not undone.
     let restored = head.meta.restored_global_replica(RestoreRecord {
-        position: 5, cap: Timestamp(20), at: 11, through: 11, root: [0; 32], kept: None, scope_change: None, previous_marker: None,
+        position: 5, cap: Timestamp(20), marker_commit: Some(Timestamp(20 + 1_000)), at: 11, through: 11, root: [0; 32], kept: None, scope_change: None, previous_marker: None,
     }).unwrap();
     for position in [7, 10] {
         assert_eq!(state::claim_cut(&restored, &reads, cut, basis(position)).unwrap_err().code.name, rtdb_value::error::CUT_UNDONE, "{position}");

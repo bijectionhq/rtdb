@@ -1,0 +1,142 @@
+//! The retained fold's fact reads for History's basis decision.
+
+use std::sync::Arc;
+
+use rtdb_history::basis::{BasisSelector, History, OpenedBasis, RestoreLink};
+use rtdb_unit_store::cache::BufferPool;
+use rtdb_value::{coord::{Cut, Version}, error::Result, timestamp::Timestamp};
+
+use crate::HeadState;
+
+#[derive(Clone, Copy)]
+pub enum BasisHead {
+    Applied(Version),
+    Recorded { version: Version, time: Option<Timestamp> },
+}
+
+#[derive(Clone, Copy)]
+pub enum BasisRequest {
+    Head,
+    Exact(Version),
+    AsOf(Timestamp),
+}
+
+pub async fn open_basis<C>(
+    head: &HeadState, buffers: &Arc<BufferPool>, observed: BasisHead,
+    request: BasisRequest, version_floor: Version, time_floor: Timestamp,
+    inherited: Option<(Version, Option<Timestamp>)>,
+    coverage: C,
+) -> Result<OpenedBasis<C>> {
+    let version = match observed {
+        BasisHead::Applied(version) | BasisHead::Recorded { version, .. } => version,
+    };
+    let restores: Vec<_> = head.meta.lineage().restore_links().filter(|link| link.marker <= version).collect();
+    let read = async |version| {
+        if let Some((at, time)) = inherited && version == at {
+            return Ok(time);
+        }
+        if let BasisHead::Recorded { version: at, time } = observed && version == at {
+            return Ok(time);
+        }
+        data_time(head, buffers, &restores, version).await
+    };
+    let history = History::new(
+        Cut { version, ..head.cut().basis },
+        version_floor.max(Version(head.meta.raised_floor().map_or(0, |floor| floor.position))),
+        Some(time_floor.max(head.catalog().fold().read_floor())),
+    );
+    let selector = match request {
+        BasisRequest::Head => BasisSelector::Head,
+        BasisRequest::Exact(target) => BasisSelector::Exact(target),
+        BasisRequest::AsOf(asked) => return history.open_as_of(asked, read(version).await?, &restores, read, coverage).await,
+    };
+    history.open_basis_async(selector, restores.iter().copied(), async move |cut| {
+        Ok((read(cut.version()).await?, coverage))
+    }).await
+}
+
+pub async fn surviving_data_time(
+    head: &HeadState, buffers: &Arc<BufferPool>, version: Version,
+) -> Result<Option<Timestamp>> {
+    let restores: Vec<_> = head.meta.lineage().restore_links().collect();
+    data_time(head, buffers, &restores, version).await
+}
+
+async fn data_time(
+    head: &HeadState, buffers: &Arc<BufferPool>, restores: &[RestoreLink], version: Version,
+) -> Result<Option<Timestamp>> {
+    let current = head.cut();
+    let restore = restores.iter().find(|link| link.marker <= version);
+    if version >= current.basis.version() {
+        if let Some(restore) = restore
+            && (restore.marker >= current.basis.version()
+                || restore.marker_commit.is_some_and(|commit| current.system_time < commit))
+        {
+            return Ok(restore.cap_time);
+        }
+        return Ok((current.system_time != Timestamp::MIN).then_some(current.system_time));
+    }
+    let batch = super::recorded_batch(head, buffers, version).await?;
+    if let Some(restore) = restore
+        && batch.is_none_or(|(at, _)| at < restore.marker)
+    {
+        // The raw batch index can still hold rows from the undone suffix.
+        return Ok(restore.cap_time);
+    }
+    Ok(batch.map(|(_, time)| time))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{catalog::PageCache, history::{DbHead, RestoreRecord}, live::TransactionBuffer};
+    use rtdb_budget::memory::MemoryBudget;
+    use rtdb_value::{coord::{SpaceId, TimedCut}, error::{CUT_RETIRED, CUT_UNDONE, HISTORY_WINDOW}, position::{TransactionKey, TxId}};
+
+    #[tokio::test]
+    async fn hosted_basis_uses_marker_commit_and_independent_retention_coordinates() -> Result<()> {
+        let database = [9; 16];
+        let memory = MemoryBudget::new(1 << 20);
+        let keys = rtdb_keys::memory::lineage_keys();
+        let pool = Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic()));
+        let state = crate::PartitionState::empty(Default::default(), keys.clone())?;
+        for (version, time) in [(5, 90), (10, 100), (15, 150), (19, 190), (21, 300)] {
+            let tx = TransactionKey { tx_id: TxId(version), system_time: Timestamp(time) };
+            let buffer = TransactionBuffer::new(state.snapshot(), tx, Arc::clone(&memory))?;
+            state.apply(&buffer.stage()?)?;
+        }
+        let cut = |version, time| TimedCut { basis: Cut::new(database, version), system_time: Timestamp(time) };
+        let meta = DbHead::genesis(database).advance(cut(19, 190))?.restored(RestoreRecord {
+            position: 10, cap: Timestamp(100), marker_commit: Some(Timestamp(200)), at: 20,
+            through: 19, root: [0; 32], kept: None, scope_change: None, previous_marker: None,
+        })?.advance(cut(21, 300))?;
+        let head = HeadState::empty(SpaceId([9; 32]), meta, &rtdb_unit_store::memory::writer(), PageCache::new(memory),
+            Default::default(), keys).with_snapshot(state.snapshot());
+        let select = |request, version, time| open_basis(
+            &head, &pool, BasisHead::Applied(Version(23)), request, Version(version), Timestamp(time), None, (),
+        );
+
+        assert_eq!(select(BasisRequest::AsOf(Timestamp(95)), 0, 90).await?.cut(), Cut::new(database, 9));
+        let cap = select(BasisRequest::AsOf(Timestamp(100)), 10, 100).await?;
+        assert_eq!((cap.cut().position(), cap.recorded_time(), cap.effective_cap()), (10, Some(Timestamp(100)), Some(Timestamp(100))));
+        for ask in [101, 150, 199] {
+            let error = select(BasisRequest::AsOf(Timestamp(ask)), 21, 300).await.unwrap_err();
+            assert_eq!(error.code.name, CUT_UNDONE);
+            assert_eq!(error.context["cap-position"], 10);
+            assert_eq!(error.context["restored-marker"], 20);
+        }
+        let marker = select(BasisRequest::AsOf(Timestamp(200)), 0, 0).await?;
+        assert_eq!((marker.cut().position(), marker.recorded_time()), (20, Some(Timestamp(100))));
+        assert_eq!(select(BasisRequest::AsOf(Timestamp(250)), 0, 200).await.unwrap_err().code.name, HISTORY_WINDOW);
+        assert_eq!(select(BasisRequest::AsOf(Timestamp(100)), 11, 0).await.unwrap_err().code.name, CUT_RETIRED);
+        assert_eq!(select(BasisRequest::AsOf(Timestamp(300)), 0, 0).await?.cut().position(), 23);
+        for at in [10, 20, 21] {
+            assert_eq!(select(BasisRequest::Exact(Version(at)), 0, 0).await?.cut().position(), at);
+        }
+        for at in [11, 19] {
+            assert_eq!(select(BasisRequest::Exact(Version(at)), 0, 0).await.unwrap_err().code.name, CUT_UNDONE);
+        }
+        assert_eq!(select(BasisRequest::Head, 0, 0).await?.cut().position(), 23);
+        Ok(())
+    }
+}

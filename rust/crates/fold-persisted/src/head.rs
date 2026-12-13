@@ -36,6 +36,8 @@ use sketches::PublishedSketches;
 pub struct HeadState {
     rows: Arc<IndexRows>,
     pub meta: Arc<DbHead>,
+    applied_version: Version,
+    recorded_cut: Option<rtdb_log::scoped_head::RecordedCut>,
 }
 
 /// The rows an installed head reads: the live index over the resident files of its folded catalog, and that catalog.
@@ -68,7 +70,32 @@ pub enum CatalogApplyOutcome {
 impl HeadState {
     /// The head reading `snapshot` over `catalog` under `meta`.
     pub fn new(snapshot: Snapshot, catalog: Arc<BoundedCatalog>, meta: Arc<DbHead>) -> Self {
-        Self { rows: Arc::new(IndexRows::new(snapshot.with_erase_history(&meta), catalog)), meta }
+        let applied_version = meta.head().basis.version();
+        Self { rows: Arc::new(IndexRows::new(snapshot.with_erase_history(&meta), catalog)), meta, applied_version, recorded_cut: None }
+    }
+
+    pub fn applied_version(&self) -> Version { self.applied_version }
+
+    pub fn with_applied_version(mut self, version: Version) -> Self {
+        if version > self.applied_version {
+            self.recorded_cut = None;
+        }
+        self.applied_version = self.applied_version.max(version);
+        self
+    }
+
+    pub fn with_recorded_cut(mut self, cut: Option<rtdb_log::scoped_head::RecordedCut>) -> Self {
+        self.recorded_cut = cut;
+        self
+    }
+
+    pub fn basis_head(&self) -> crate::persisted::BasisHead {
+        match self.recorded_cut {
+            Some(cut) => crate::persisted::BasisHead::Recorded {
+                version: self.applied_version, time: cut.time_micros.map(Timestamp),
+            },
+            None => crate::persisted::BasisHead::Applied(self.applied_version),
+        }
     }
 
     /// The live index over the resident files of the catalog this head reads.
@@ -87,7 +114,9 @@ impl HeadState {
 
     /// This head reading `snapshot` instead, over the same catalog and metadata.
     pub fn with_snapshot(self, snapshot: Snapshot) -> Self {
+        let applied_version = self.applied_version;
         Self::new(snapshot, Arc::clone(self.catalog()), self.meta)
+            .with_applied_version(applied_version).with_recorded_cut(self.recorded_cut)
     }
 
     /// This head over `catalog`, compacting eligible metadata when its retained floor advances.
@@ -99,10 +128,15 @@ impl HeadState {
             Arc::clone(&self.meta)
         };
         Self::new(self.snapshot().clone(), catalog, meta)
+            .with_applied_version(self.applied_version).with_recorded_cut(self.recorded_cut)
     }
 
     /// This head under `meta` instead, reading the same snapshot over the same catalog.
-    pub fn with_meta(self, meta: Arc<DbHead>) -> Self { Self::new(self.snapshot().clone(), Arc::clone(self.catalog()), meta) }
+    pub fn with_meta(self, meta: Arc<DbHead>) -> Self {
+        let recorded = self.recorded_cut.filter(|_| meta.head().basis.version() <= self.applied_version);
+        Self::new(self.snapshot().clone(), Arc::clone(self.catalog()), meta)
+            .with_applied_version(self.applied_version).with_recorded_cut(recorded)
+    }
 
     /// The head of a database no flush has published yet: a catalog named under `database id` and an empty live index.
     /// Its registry holds the batch-time table alone, which a flush publishes though no transaction writes it.
@@ -249,10 +283,6 @@ impl HeadState {
 
     pub fn check_not_undone(&self, position: u64) -> Result<()> { self.meta.check_not_undone(position) }
 
-    pub fn surviving_position_at(&self, position: u64, time: Timestamp) -> u64 {
-        self.meta.surviving_position_at(position, time)
-    }
-
     pub fn live(&self) -> &LiveIndex { self.snapshot().live() }
 
     /// Loads the leaves of `tables` through the page cache and puts their files in the snapshot's view.
@@ -392,7 +422,9 @@ impl HeadState {
         let entry = persisted.iter().find(|entry| entry.shard == own)
             .ok_or_else(|| Anomaly::from_code(crate::errors::MISSING_SNAPSHOT, "The restore record carries no persisted census for this shard"))?;
         let census = self.read_census_snapshot(entry.digest).await?;
-        if census.aggregate().register() != self.meta.census_register() || census.time() != restore.cap {
+        if census.aggregate().register() != self.meta.census_register() || census.time() != restore.cap
+            || restore.marker_commit != Some(census.moment_time())
+        {
             return Err(Anomaly::from_code(crate::errors::SNAPSHOT_MISMATCH, "The persisted restore census disagrees with the restored cut or register"));
         }
         Ok(census)
@@ -701,7 +733,6 @@ impl crate::snapshot::ReadBasis for HeadState {
     fn snapshot(&self) -> &Snapshot { HeadState::snapshot(self) }
     fn cut(&self) -> Cut { HeadState::cut(self) }
     fn check_not_undone(&self, position: u64) -> Result<()> { self.meta.check_not_undone(position) }
-    fn surviving_position_at(&self, position: u64, time: Timestamp) -> u64 { self.meta.surviving_position_at(position, time) }
 
     fn unresident<'a>(&self, tables: impl IntoIterator<Item = &'a TableRef>) -> Vec<TableRef> {
         HeadState::unresident(self, tables)
@@ -883,7 +914,7 @@ mod tests {
         let meta = Arc::new(both.meta.advance(head).unwrap());
         first.meta = Arc::clone(&meta);
         both.meta = meta;
-        let restore = RestoreRecord { position: 1, cap: Timestamp(1), at: 5, through: 4, root: [9; 32], kept: None, scope_change: None, previous_marker: None };
+        let restore = RestoreRecord { position: 1, cap: Timestamp(1), marker_commit: Some(Timestamp(1 + 1_000)), at: 5, through: 4, root: [9; 32], kept: None, scope_change: None, previous_marker: None };
 
         assert_eq!(first.restored(restore.clone()).unwrap_err().code, crate::errors::RESTORE_UNFLUSHED);
 

@@ -61,4 +61,5 @@ message Restored {
   optional KeptFork kept = 5;
   optional RestoreScopeChange scope_change = 6;
   optional uint64 previous_marker = 7;
+  optional sint64 marker_commit_micros = 8;
 }

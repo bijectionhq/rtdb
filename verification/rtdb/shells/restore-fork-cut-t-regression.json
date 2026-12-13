@@ -5,7 +5,7 @@
         "rust/crates/fold-persisted/src/history/restore.rs"
       ],
       "require": {
-        "CUT-T in-place restore keeps the content cut's time and version in lineage": "pub fn restored\\(&self, restore: RestoreRecord\\) -> Result<Self> \\{[\\s\\S]*?let \\(cap, position, at\\) = \\(restore\\.cap, restore\\.position, restore\\.at\\);[\\s\\S]*?\\|\\| \\(cap, position\\) >= \\(head\\.system_time, head\\.basis\\.position\\(\\)\\)[\\s\\S]*?index\\.lineage\\.restore\\(restore\\)\\?"
+        "CUT-T in-place restore keeps the content cut's time and version in lineage": "pub fn restored\\(&self, restore: RestoreRecord\\) -> Result<Self> \\{[\\s\\S]*?let \\(cap, position, at\\) = \\(restore\\.cap, restore\\.position, restore\\.at\\);[\\s\\S]*?\\|\\| position >= at \\|\\| cap > head\\.system_time[\\s\\S]*?index\\.lineage\\.restore\\(restore\\)\\?;[\\s\\S]*?let \\(position, cap, at\\) = \\(restore\\.position, restore\\.cap, restore\\.at\\);[\\s\\S]*?self\\.record_restore\\(restore\\);\\s*self\\.caps\\.push\\(ForkCap \\{ at, position, system_time: cap \\}\\);"
       }
     },
     {
@@ -13,7 +13,7 @@
         "rust/crates/fold-persisted/src/history/restore.rs"
       ],
       "require": {
-        "CUT-T restore judges the folded head's cut and passes the restore cap through": "let head = self\\.index\\.cut;\\s*let \\(cap, position, at\\) = \\(restore\\.cap, restore\\.position, restore\\.at\\);\\s*if at <= head\\.basis\\.position\\(\\) \\|\\| position > head\\.basis\\.position\\(\\)\\s*\\|\\| \\(cap, position\\) >= \\(head\\.system_time, head\\.basis\\.position\\(\\)\\)[\\s\\S]*?index\\.lineage\\.restore\\(restore\\)\\?;"
+        "CUT-T restore judges the folded head's cut and passes the restore cap through": "let head = self\\.index\\.cut;\\s*let \\(cap, position, at\\) = \\(restore\\.cap, restore\\.position, restore\\.at\\);\\s*if at <= head\\.basis\\.position\\(\\) \\|\\| position >= at \\|\\| cap > head\\.system_time[\\s\\S]*?index\\.lineage\\.restore\\(restore\\)\\?;\\s*index\\.definitions\\.restore\\(position, head\\.basis\\);"
       }
     }
   ]

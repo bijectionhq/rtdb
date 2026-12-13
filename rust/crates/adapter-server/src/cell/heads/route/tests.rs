@@ -2479,7 +2479,7 @@ async fn head_evidence_exposes_last_restore_and_seals_after_refuses_undone_inter
         cap_position: rtdb_value::coord::Version(2),
         cap_time_micros: Some(2),
         previous_marker: None,
-        restore_time_micros: Some(2),
+        restore_time_micros: Some(502),
     };
     let (first_record, first_frame, first_opening) = restored_evidence_record(writer.segment().id,
         first_fields,
@@ -2559,7 +2559,7 @@ async fn head_evidence_exposes_last_restore_and_seals_after_refuses_undone_inter
         cap_position: rtdb_value::coord::Version(1),
         cap_time_micros: Some(1),
         previous_marker: Some(rtdb_value::coord::Version(5)),
-        restore_time_micros: Some(1),
+        restore_time_micros: Some(501),
     };
     let (second_record, second_frame, second_opening) = restored_evidence_record(writer.segment().id,
         second_fields,
@@ -2784,7 +2784,7 @@ async fn seals_after_refuses_starts_inside_undone_or_retired_history() {
         cap_position: rtdb_value::coord::Version(2),
         cap_time_micros: Some(2),
         previous_marker: None,
-        restore_time_micros: Some(2),
+        restore_time_micros: Some(502),
     };
     let (restore_record, restore_frame, restore_opening) = restored_evidence_record(writer.segment().id,
         fields,
@@ -2876,7 +2876,7 @@ async fn two_restore_chain_verifies_back_to_birth_or_floor_and_rejects_tampering
         cap_position: rtdb_value::coord::Version(2),
         cap_time_micros: Some(2),
         previous_marker: None,
-        restore_time_micros: Some(2),
+        restore_time_micros: Some(502),
     };
     let (first_record, first_frame, first_opening) = restored_evidence_record(writer.segment().id,
         first_fields,
@@ -2895,7 +2895,7 @@ async fn two_restore_chain_verifies_back_to_birth_or_floor_and_rejects_tampering
         cap_position: rtdb_value::coord::Version(1),
         cap_time_micros: Some(1),
         previous_marker: Some(rtdb_value::coord::Version(4)),
-        restore_time_micros: Some(1),
+        restore_time_micros: Some(501),
     };
     let (second_record, second_frame, second_opening) = restored_evidence_record(writer.segment().id,
         second_fields,
@@ -3096,7 +3096,7 @@ async fn restorable_floors_key_every_incarnation_of_the_restore_chain_and_are_lo
         cap_position: rtdb_value::coord::Version(4),
         cap_time_micros: Some(4),
         previous_marker: None,
-        restore_time_micros: Some(4),
+        restore_time_micros: Some(504),
     };
     let (first_record, first_frame, first_opening) = restored_evidence_record(writer.segment().id, first_fields, [0xd1; 32], b"first");
     writer.send(Lsn(4), vec![first_record]).unwrap().await.unwrap();
@@ -3110,7 +3110,7 @@ async fn restorable_floors_key_every_incarnation_of_the_restore_chain_and_are_lo
         cap_position: rtdb_value::coord::Version(1),
         cap_time_micros: Some(1),
         previous_marker: Some(rtdb_value::coord::Version(5)),
-        restore_time_micros: Some(1),
+        restore_time_micros: Some(501),
     };
     let (second_record, second_frame, second_opening) = restored_evidence_record(writer.segment().id, second_fields, [0xd2; 32], b"second");
     writer.send(Lsn(7), vec![second_record]).unwrap().await.unwrap();

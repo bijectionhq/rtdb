@@ -10,10 +10,11 @@
 use std::sync::Arc;
 
 use crate::read::FeedBound;
+use rtdb_history::basis::RestoreLink;
 use rtdb_history::lineage::RestoreMark;
 use rtdb_history::lineage::restore::RestoreScopeChange;
 
-use rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
+use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 use rtdb_history::lineage::fork_pins::PinnedRoot;
 
@@ -36,6 +37,8 @@ pub struct Restore<K = [u8; 16]> {
     /// The version of the batch restored to (engine audit A9).
     pub position: u64,
     pub cap: Timestamp,
+    /// The R127 instant assigned to the signed marker. Only a synthetic birth has no commit instant.
+    pub marker_commit: Option<Timestamp>,
     /// The version of the `Restored` record.
     pub at: u64,
     /// The log position the restored root covers, its object name. It is compared with versions as the root's coverage,
@@ -82,9 +85,27 @@ impl<K> Restore<K> {
         let cap = self.scope_change.as_ref().map_or(self.cap, |scope| scope.cut_time_micros.map_or(Timestamp::MIN, Timestamp));
         RestoreMark { position: self.position, cap, at: self.at }
     }
+
+    fn link(&self) -> RestoreLink {
+        let mark = self.mark();
+        RestoreLink {
+            cap: Version(mark.position),
+            cap_time: (mark.position > 0 && mark.cap != Timestamp::MIN).then_some(mark.cap),
+            marker: Version(mark.at),
+            marker_commit: self.marker_commit,
+        }
+    }
+}
+
+fn restore_mark(link: RestoreLink) -> RestoreMark {
+    RestoreMark { position: link.cap.0, cap: link.cap_time.unwrap_or(Timestamp::MIN), at: link.marker.0 }
 }
 
 impl DbHead {
+    pub fn last_restore_commit(&self) -> Option<Timestamp> {
+        self.index.lineage.restore_links().find_map(|link| link.marker_commit)
+    }
+
     /// This fold restored by `restore`, whose record lies above its head.
     /// Each register folds the restore on its own: the lineage records it and caps what it undid
     /// ([`Lineage::restore`]), and the definitions go back to those set through its version ([`Definitions::restore`]).
@@ -92,8 +113,7 @@ impl DbHead {
     pub fn restored(&self, restore: RestoreRecord) -> Result<Self> {
         let head = self.index.cut;
         let (cap, position, at) = (restore.cap, restore.position, restore.at);
-        if at <= head.basis.position() || position > head.basis.position()
-            || (cap, position) >= (head.system_time, head.basis.position())
+        if at <= head.basis.position() || position >= at || cap > head.system_time
         {
             return Err(Anomaly::from_code(crate::errors::RESTORE_PAST_HEAD, "A restore goes back to a batch below the head it restores"));
         }
@@ -172,6 +192,9 @@ impl Lineage {
         let (position, cap, at) = (restore.position, restore.cap, restore.at);
         if restore.previous_marker.is_some_and(|prev| prev == 0 || prev >= at)
             || self.last_restore_marker().is_some_and(|last| restore.previous_marker != Some(last))
+            || restore.marker_commit.is_some_and(|time| {
+                self.restore_links().find_map(|link| link.marker_commit).is_some_and(|previous| time <= previous)
+            })
         {
             return Err(Anomaly::from_code(crate::errors::RESTORE_CHAIN, "A restore must name its predecessor restore marker"));
         }
@@ -186,11 +209,11 @@ impl Lineage {
     /// Records `restore` among the restores the change feeds report, evicting the oldest past [`MAX_RESTORES`] with
     /// its kept name, and names the fork that keeps its undone head.
     pub(crate) fn record_restore(&mut self, restore: RestoreRecord) {
-        let Restore { position, cap, at, through, root, kept, scope_change, previous_marker } = restore;
-        self.restores.push(Restore { position, cap, at, through, root, kept: kept.as_ref().map(|kept| kept.child), scope_change, previous_marker });
+        let Restore { position, cap, marker_commit, at, through, root, kept, scope_change, previous_marker } = restore;
+        self.restores.push(Restore { position, cap, marker_commit, at, through, root, kept: kept.as_ref().map(|kept| kept.child), scope_change, previous_marker });
         if self.restores.len() > MAX_RESTORES {
             let evicted = self.restores.remove(0);
-            self.evicted_restore = Some(evicted.mark());
+            self.evicted_restore.push(evicted.link());
             if let Some(kept) = evicted.kept {
                 self.kept_names.remove(&kept);
             }
@@ -205,34 +228,28 @@ impl Lineage {
     /// The restores this fold keeps, oldest first.
     pub fn restores(&self) -> &[Restore] { &self.restores }
 
+    pub fn restore_links(&self) -> impl Iterator<Item = RestoreLink> + '_ {
+        self.restores.iter().rev().map(Restore::link).chain(self.evicted_restore.iter().rev().copied())
+    }
+
     /// What a change-feed cursor below `floor` missed of the restores: the newest whose record lies at or below
     /// `floor`, of those this fold keeps and the newest it dropped, or [`RestoreCoverage::None`] where it never folded one.
     pub fn restore_coverage(&self, floor: u64) -> RestoreCoverage {
-        self.restores.iter().rev().map(Restore::mark).chain(self.evicted_restore)
+        self.restore_links().map(restore_mark)
             .find(|mark| mark.at <= floor)
             .map_or(RestoreCoverage::None, RestoreCoverage::Last)
     }
 
     /// The newest in-place restore whose undone interval `(cap, marker)` strictly contains `position`, if any.
     pub fn undone_restore(&self, position: u64) -> Option<RestoreMark> {
-        self.restores.iter().rev().map(Restore::mark).chain(self.evicted_restore)
+        self.restore_links().map(restore_mark)
             .find(|mark| mark.position < position && position < mark.at)
     }
 
     /// The marker position of the newest in-place restore folded into this lineage, if any.
     pub fn last_restore_marker(&self) -> Option<u64> {
         self.restores.last().map(|restore| restore.at)
-            .or_else(|| self.evicted_restore.map(|mark| mark.at))
-    }
-
-    /// If `position` landed inside an undone interval `(cap, marker)` while searching for a batch at or below `time`,
-    /// and `time` is at or below that restore's cap, returns the surviving cap position so at-or-below-cap as-of reads
-    /// stay readable even before any write commits past the restore marker.
-    pub fn surviving_position_at(&self, position: u64, time: Timestamp) -> u64 {
-        self.restores.iter().rev().map(Restore::mark).chain(self.evicted_restore)
-            .fold(position, |pos, mark| {
-                if mark.position < pos && pos <= mark.at && time <= mark.cap { mark.position } else { pos }
-            })
+            .or_else(|| self.evicted_restore.last().map(|link| link.marker.0))
     }
 
     /// The name the fork that keeps a kept restore's undone head is bound to.
@@ -299,10 +316,6 @@ impl DbHead {
         self.index.lineage.last_restore_marker().map(rtdb_value::coord::Version)
     }
 
-    pub fn surviving_position_at(&self, position: u64, time: Timestamp) -> u64 {
-        self.index.lineage.surviving_position_at(position, time)
-    }
-
     pub fn check_not_undone(&self, position: u64) -> Result<()> {
         if let Some(mark) = self.index.lineage.undone_restore(position) {
             let cap_time = (mark.position > 0 && mark.cap != Timestamp::MIN).then_some(mark.cap.0);
@@ -329,7 +342,7 @@ impl DbHead {
         let mut next = self.clone();
         next.index_mut().custody_edep.rewind(rtdb_value::coord::Version(cut));
         next.index_mut().lineage.record_restore(Restore {
-            position: cut, cap, at: first, through, root, kept: None, scope_change: None, previous_marker: None,
+            position: cut, cap, marker_commit: None, at: first, through, root, kept: None, scope_change: None, previous_marker: None,
         });
         next.index_mut().revocations = self.principal_revocations().inherited(rtdb_value::coord::Version(first));
         next.with_inherited_fence_floors([])
@@ -358,7 +371,7 @@ mod tests {
     }
 
     fn restore<K>(cap: i64) -> Restore<K> {
-        Restore { position: 3, cap: Timestamp(cap), at: 10, through: 9, root: [9; 32], kept: None, scope_change: None, previous_marker: None }
+        Restore { position: 3, cap: Timestamp(cap), marker_commit: Some(Timestamp(cap + 1_000)), at: 10, through: 9, root: [9; 32], kept: None, scope_change: None, previous_marker: None }
     }
 
     #[test]
@@ -387,23 +400,23 @@ mod tests {
             .advance(Cut { basis: Basis::new([1; 16], 9), system_time: Timestamp(900) })?;
 
         let to_five = meta.restored(Restore {
-            position: 5, cap: Timestamp(500), at: 10, through: 9, root: [9; 32], kept: None, scope_change: None, previous_marker: None,
+            position: 5, cap: Timestamp(500), marker_commit: Some(Timestamp(500 + 1_000)), at: 10, through: 9, root: [9; 32], kept: None, scope_change: None, previous_marker: None,
         })?;
         assert_eq!(to_five.census_register(), &r3);
         assert_eq!(to_five.census_register_at(2), &r1);
         assert_eq!(to_five.census_register_at(5), &r2);
 
         let to_two = meta.restored(Restore {
-            position: 2, cap: Timestamp(200), at: 10, through: 9, root: [9; 32], kept: None, scope_change: None, previous_marker: None,
+            position: 2, cap: Timestamp(200), marker_commit: Some(Timestamp(200 + 1_000)), at: 10, through: 9, root: [9; 32], kept: None, scope_change: None, previous_marker: None,
         })?;
         assert_eq!(to_two.census_register(), &r3);
         assert_eq!(to_two.census_register_at(2), &r1);
 
         assert_eq!(meta.restored_global_replica(Restore {
-            position: 0, cap: Timestamp(200), at: 10, through: 9, root: [9; 32], kept: None, scope_change: None, previous_marker: None,
+            position: 0, cap: Timestamp(200), marker_commit: Some(Timestamp(200 + 1_000)), at: 10, through: 9, root: [9; 32], kept: None, scope_change: None, previous_marker: None,
         })?.census_register(), &r3);
         assert_eq!(meta.restored_global_replica(Restore {
-            position: 0, cap: Timestamp(500), at: 10, through: 9, root: [9; 32], kept: None, scope_change: None, previous_marker: None,
+            position: 0, cap: Timestamp(500), marker_commit: Some(Timestamp(500 + 1_000)), at: 10, through: 9, root: [9; 32], kept: None, scope_change: None, previous_marker: None,
         })?.census_register(), &r3);
         Ok(())
     }
@@ -494,7 +507,7 @@ mod tests {
             let RestoreMark { position, cap, at } = mark(i);
             let previous_marker = meta.last_restore_marker().map(|marker| marker.0);
             meta = meta.advance(Cut { basis: Basis::new([1; 16], at - 1), system_time: Timestamp(cap.0 + 600) })?
-                .restored(Restore { position, cap, at, through: at - 1, root: [9; 32], kept: None, scope_change: None, previous_marker })?;
+                .restored(Restore { position, cap, marker_commit: Some(Timestamp(cap.0 + 700)), at, through: at - 1, root: [9; 32], kept: None, scope_change: None, previous_marker })?;
         }
         assert_eq!(meta.lineage().restores().len(), MAX_RESTORES);
         assert_eq!(meta.lineage().restore_coverage(9), RestoreCoverage::None, "no restore's record lies at or below the floor");
@@ -520,7 +533,7 @@ mod tests {
     #[test]
     fn nested_restores_chain_predecessor_markers_and_refuse_undone_intervals() -> Result<()> {
         let first = at(9, 900).restored(Restore {
-            position: 4, cap: Timestamp(400), at: 10, through: 9, root: [9; 32], kept: None, scope_change: None, previous_marker: None,
+            position: 4, cap: Timestamp(400), marker_commit: Some(Timestamp(1_000)), at: 10, through: 9, root: [9; 32], kept: None, scope_change: None, previous_marker: None,
         })?;
         assert_eq!(first.last_restore_marker(), Some(rtdb_value::coord::Version(10)));
         for p in 0..=4 {
@@ -537,12 +550,12 @@ mod tests {
         // Second restore missing predecessor link is refused.
         let after_first = first.advance(Cut { basis: Basis::new([1; 16], 12), system_time: Timestamp(1_200) })?;
         assert_eq!(after_first.restored(Restore {
-            position: 2, cap: Timestamp(200), at: 13, through: 12, root: [8; 32], kept: None, scope_change: None, previous_marker: None,
+            position: 2, cap: Timestamp(200), marker_commit: Some(Timestamp(1_300)), at: 13, through: 12, root: [8; 32], kept: None, scope_change: None, previous_marker: None,
         }).unwrap_err().code.name, "rtdb/restore-chain");
 
         // Nested restore back to cap 2 at marker 13 links to predecessor marker 10.
         let nested = after_first.restored(Restore {
-            position: 2, cap: Timestamp(200), at: 13, through: 12, root: [8; 32], kept: None, scope_change: None, previous_marker: Some(10),
+            position: 2, cap: Timestamp(200), marker_commit: Some(Timestamp(1_300)), at: 13, through: 12, root: [8; 32], kept: None, scope_change: None, previous_marker: Some(10),
         })?;
         assert_eq!(nested.last_restore_marker(), Some(rtdb_value::coord::Version(13)));
         assert_eq!(nested.lineage().restores()[0].previous_marker, None);

@@ -203,7 +203,7 @@ mod tests {
         assert_eq!(page.changes.iter().map(|change| change.generation).collect::<Vec<_>>(), [Version(1), Version(2)]);
         assert_eq!(page.cursor.position, Version(2));
         let rewind = Restore {
-            position: 1, cap: Timestamp(1), at: 3, through: 2, root: [4; 32],
+            position: 1, cap: Timestamp(1), marker_commit: Some(Timestamp(1 + 1_000)), at: 3, through: 2, root: [4; 32],
             kept: None, scope_change: None, previous_marker: None,
         };
         let restored = loaded.restored(rewind.clone()).unwrap();

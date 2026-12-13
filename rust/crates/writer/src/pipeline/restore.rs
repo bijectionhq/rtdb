@@ -13,6 +13,7 @@ use rtdb_fold_persisted::history::Restore;
 use rtdb_unit_store::receipt_seals;
 use rtdb_history::frame_header::RestoredRecordOpening;
 use rtdb_history::lineage::{KeptFork, restore::{ExactRestoreCut, RestoreCutProof, RestoreScopeChange, RestoredCutSeal}};
+use rtdb_fold_persisted::persisted::{BasisHead, BasisRequest, open_basis, surviving_data_time};
 use rtdb_log::sealed_frame::{SealedBirth, SealedRestore};
 use rtdb_log::writer_seal::WriterSeal;
 use serde::{Deserialize, Serialize};
@@ -83,19 +84,15 @@ impl Forks<'_> {
             let writer_epoch = self.database.authority()?;
             let log = &self.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?.log;
             let observed = log.observe_head().await.map_err(log_anomaly)?;
-            let (floor, _) = self.database.fork_history().restore_floor(log, &observed).await?;
-            if observed.head.annex.is_empty() && floor.time_micros.is_some_and(|floor| time.0 < floor) {
-                return Err(retired_restore_cut());
-            }
-            let position = self.database.fork_history().resolve_restore_time(log, time).await?.position;
-            if position < floor.position {
-                return Err(retired_restore_cut());
-            }
+            let history = self.database.fork_history();
+            let (floor, _) = history.restore_floor(log, &observed).await?;
+            let selected = history.open_restore_basis(&observed, floor, BasisRequest::AsOf(time)).await?;
+            let position = selected.cut().position();
             self.require_restorable_lane_history(log, &observed.head, Version(position), floor.position).await?;
             rtdb_fold_persisted::ledger::retirement::require_lineage_basis(
                 self.database.store.as_ref(), &self.database.options.domain, self.database.options.database, position,
             ).await?;
-            let point = match self.flushed_point(time).await? {
+            let point = match self.flushed_point(selected.cut().version(), selected.recorded_time(), time).await? {
                 Undo::Nothing(unchanged) => return Ok(unchanged),
                 Undo::Above(point) => point,
             };
@@ -114,17 +111,20 @@ impl Forks<'_> {
             let previous_marker = point.head.meta.last_restore_marker();
             let at_lsn = self.database.write_state.writer.as_ref().ok_or_else(rtdb_log::no_writer)?.next;
             let at_version = self.database.state().stream.version(at_lsn)?;
+            let previous = self.database.write_state.writer.as_ref().ok_or_else(rtdb_log::no_writer)?
+                .pipeline.grant_predecessor_time();
+            let time = assign_restore_commit(previous, self.database.commit_time().await?)?;
             let restore = Restore {
-                position, cap: point.cap, at: at_version.0, through: through.0, root,
+                position, cap: point.cap, marker_commit: Some(time), at: at_version.0, through: through.0, root,
                 kept: kept.as_ref().map(|kept| rtdb_fold_persisted::history::KeptFork { child: kept.child.0, name: kept.name.clone() }),
                 scope_change: None,
                 previous_marker: previous_marker.map(|marker| marker.0),
             };
-            let time = self.database.commit_time().await?;
             let census = point.head.census_at_restore(&restore, time, &self.database.buffers, &self.database.options.memory).await?;
             let digest = self.database.persist_census_snapshot(writer_epoch, at_lsn.0, &census).await?;
             let restored_section = rtdb_history::lineage::Restored {
                 cap: point.cap.0, position: rtdb_value::coord::Version(position), at: through, root, kept: kept.clone(), scope_change: None,
+                marker_commit_micros: time.0,
                 previous_marker,
             };
             let census_section = rtdb_fold_persisted::sections::CensusSnapshot {
@@ -177,12 +177,18 @@ impl Forks<'_> {
 
     /// The head a restore to `time` undoes, flushed and published as [`Forks::fork_point`] leaves it, with no
     /// row above its root: the only head a `Restored` is appended from.
-    async fn flushed_point(&mut self, time: Timestamp) -> Result<Undo> {
-        let (registered, cap) = self.local_fork_point(time).await?;
+    async fn flushed_point(&mut self, target: Version, recorded: Option<Timestamp>, asked: Timestamp) -> Result<Undo> {
+        let unchanged = self.database.fork_history().at_restore_head(target);
+        let observed = self.database.state().stream.version(self.database.state().head)?;
+        let (registered, publication) = self.local_retained_root(None).await?;
         let (at, root) = registered.identity();
-        let Some(cap) = cap else {
-            return Ok(Undo::Nothing(Restored { cap: time, at: at.0, root, kept: None }));
-        };
+        if unchanged {
+            return Ok(Undo::Nothing(Restored { cap: asked, at: at.0, root, kept: None }));
+        }
+        if !publication.covers_version(observed) {
+            return Err(Anomaly::from_code(crate::errors::FORK_ROOT_BEHIND, "The restore's registered root does not cover its observed tip"));
+        }
+        let cap = recorded.unwrap_or(Timestamp::MIN);
         let head = self.database.state().transactions.head().clone();
         if !head.live().last_writes().is_empty() {
             return Err(Anomaly::from_code(crate::errors::RESTORE_UNFLUSHED,
@@ -211,7 +217,12 @@ impl Forks<'_> {
         };
         if head.version != expected { return Err(head_moved()); }
         let parked = self.open_restore_base(log, &head).await?.ok_or_else(unrooted_restore)?;
-        let to = self.database.fork_history().resolve_restore_time(log, time).await?;
+        let observed = match &log.scoped_heads {
+            Some(registers) => registers.observe_restore_basis(&log.db).await,
+            None => log.observe_head().await,
+        }.map_err(log_anomaly)?;
+        if observed.head != head { return Err(head_moved()); }
+        let to = self.database.fork_history().resolve_restore_time(log, &observed, time).await?;
         let scope = RestoreScopeChange {
             database: log.database().into_bytes(), retry_digest, predecessor_epoch: expected.0,
             successor_epoch: successor_epoch(expected)?, pool: log.db.pool.name.as_str().into(), cell: log.db.cell.as_str().into(),
@@ -373,20 +384,25 @@ impl Forks<'_> {
                 let record_scope = RestoreScopeChange { cut_time_micros: time.map(|time| time.0), proof: Some(proof), ..scope.clone() };
                 let cap_time = cap.unwrap_or(Timestamp::MIN);
                 let version = self.database.state().stream.version(at)?;
-                let previous_marker = self.database.state().transactions.head().meta.last_restore_marker();
-                let restore = Restore {
-                    position: to.position, cap: cap_time, at: version.0, through: parked.root_publish.through.0, root: parked.root_publish.root,
-                    kept: None, scope_change: Some(record_scope.clone()),
-                    previous_marker: previous_marker.map(|marker| marker.0),
-                };
+                let head = self.database.state().transactions.head();
+                let previous_marker = head.meta.last_restore_marker();
                 let fence = match self.database.options.census_fence_reader.as_ref() {
                     Some(reader) => reader
                         .read(&Cell::new(log.db.cell.as_str()), Db(log.database())).await?
                         .map_or(Timestamp::MIN, Timestamp),
                     None => Timestamp::MIN,
                 };
-                let time = rtdb_log::KeeperTime::new(log).witness().await?.upper().max(fence);
-                let census = self.database.state().transactions.head().census_at_restore(
+                let previous = Some(head.cut().system_time).max(head.meta.witnessed_lo()).max(head.meta.last_restore_commit());
+                let observed = rtdb_log::KeeperTime::new(log).witness().await?.upper()
+                    .max(fence).max(head.meta.census_fold().moment_time());
+                let time = assign_restore_commit(previous, observed)?;
+                let restore = Restore {
+                    position: to.position, cap: cap_time, marker_commit: Some(time), at: version.0,
+                    through: parked.root_publish.through.0, root: parked.root_publish.root,
+                    kept: None, scope_change: Some(record_scope.clone()),
+                    previous_marker: previous_marker.map(|marker| marker.0),
+                };
+                let census = head.census_at_restore(
                     &restore, time, &self.database.buffers, &self.database.options.memory,
                 ).await?;
                 let epoch = AppendAuthority { epoch: WriterEpoch(scope.successor_epoch) };
@@ -394,6 +410,7 @@ impl Forks<'_> {
                 let restored_section = rtdb_history::lineage::Restored {
                     cap: cap_time.0, position: rtdb_value::coord::Version(to.position), at: parked.root_publish.through,
                     root: parked.root_publish.root, kept: None, scope_change: Some(record_scope),
+                    marker_commit_micros: time.0,
                     previous_marker,
                 };
                 let census_section = rtdb_fold_persisted::sections::CensusSnapshot {
@@ -946,7 +963,7 @@ impl Forks<'_> {
     }
 }
 
-const RESTORE_RECEIPT_FORMAT: &[u8] = b"RTDB-RESTORED\x04";
+const RESTORE_RECEIPT_FORMAT: &[u8] = b"RTDB-RESTORED\x05";
 
 const STAMPED_HEAD_FORMAT: &[u8] = b"RTDB-STAMPED-HEAD\x01";
 
@@ -1032,6 +1049,7 @@ impl RecordedRestore {
             || sealed_restore.marker_version().0 != recorded.restore.at
             || sealed_restore.cap_position().0 != recorded.restore.position
             || sealed_restore.cap_time_micros() != expected_cap_time
+            || sealed_restore.restore_time_micros() != recorded.restore.marker_commit.map(|time| time.0)
             || sealed_restore.previous_marker().map(|version| version.0) != recorded.restore.previous_marker
         {
             return Err(invalid_restore());
@@ -1046,6 +1064,13 @@ impl RecordedRestore {
 
 fn successor_epoch(version: HeadVersion) -> Result<u64> {
     version.0.checked_add(1).ok_or_else(invalid_restore)
+}
+
+fn assign_restore_commit(previous: Option<Timestamp>, observed: Timestamp) -> Result<Timestamp> {
+    use rtdb_tx::system_time::{TimeReq, assign, time_refusal};
+
+    assign(None, previous.map(|time| time.0), TimeReq::Observed(observed.0))
+        .map(Timestamp).map_err(time_refusal)
 }
 
 fn head_moved() -> Anomaly {
@@ -1113,7 +1138,7 @@ impl ForkHistory<'_> {
             return Ok((floor, Some(RestoreCutProof::DeclaredLoss)));
         }
         let Some(root_lsn) = root_lsn else { return Ok((floor, None)); };
-        if log.scoped_heads.is_none() && self.unwoken_birth(observed, root_lsn) {
+        if self.unwoken_birth(observed, root_lsn) {
             let version = meta.inherited_birth_version().ok_or_else(invalid_restore)?;
             return self.unwoken_fork_floor(version).await;
         }
@@ -1141,15 +1166,23 @@ impl ForkHistory<'_> {
     }
 
     async fn unwoken_fork_floor(&self, version: Version) -> Result<(RestorableFloor, Option<RestoreCutProof>)> {
-        use rtdb_fold_persisted::durable_roots::{ForkCut, birth_object};
-        let birth = birth_object(self.database.store.as_ref(), self.database.options.database).await?
-            .ok_or_else(invalid_restore)?;
-        let ColdRoot::Fork(fork) = birth.decode()? else { return Err(invalid_restore()); };
-        let time_micros = match (fork.cut, &fork.filtered) {
-            (_, Some(selection)) => Some(selection.time.0),
-            (ForkCut::Exact { time, .. } | ForkCut::AsOf(time), None) => Some(time.0),
-            (ForkCut::Head, None) => None,
-            (ForkCut::DeclaredLoss { .. }, None) => return Err(invalid_restore()),
+        use rtdb_fold_persisted::durable_roots::{ForkCut, retained::RegisteredForkBirth};
+        let store = self.database.store.as_ref();
+        let birth = RegisteredForkBirth::current(store, self.database.options.database).await?
+            .ok_or_else(birth_evidence_missing)?;
+        let fork = birth.fork();
+        let time_micros = match fork.cut {
+            ForkCut::Exact { position, time, .. } if Version(position) == version =>
+                (time != Timestamp::MIN).then_some(time.0),
+            ForkCut::Head => {
+                let root = RegisteredRetainedRoot::require(store, fork.parent, Lsn(fork.at), fork.root).await?;
+                let (_, _, opened) = rtdb_fold_persisted::catalog::roots::open_fork_basis(
+                    root, BasisRequest::Head, None, &self.database.catalogs,
+                ).await?;
+                if opened.cut().version() != version { return Err(invalid_restore()); }
+                opened.recorded_time().map(|time| time.0)
+            }
+            _ => return Err(invalid_restore()),
         };
         Ok((RestorableFloor { position: version.0, time_micros }, None))
     }
@@ -1199,31 +1232,29 @@ impl ForkHistory<'_> {
         SealedBirth::from_batch(log.frame_batch(&segment, at).await?)
     }
 
-    /// Resolves an administrative TIME to the last surviving batch visible at that time.
-    pub async fn resolve_restore_time(&self, log: &DatabaseLog, time: Timestamp) -> Result<TerminalCut> {
-        let observed = log.observe_head().await.map_err(log_anomaly)?;
-        let (floor, inherited) = self.restore_floor(log, &observed).await?;
-        let head = self.database.state().transactions.head();
-        let inherited_cut = (inherited.is_some() && floor.time_micros == Some(time.0))
-            .then_some(TerminalCut { position: floor.position, time_micros: floor.time_micros })
-            .filter(|cut| head.meta.check_retained_version(rtdb_value::coord::Version(cut.position)).is_ok());
-        let range = self.restorable_range().await?;
-        if time < range.from {
-            return inherited_cut.ok_or_else(|| rtdb_fold_persisted::persisted::history::before_history(range.from));
-        }
-        let position = rtdb_fold_persisted::persisted::batch_at(head, &self.database.buffers, time).await?;
-        let position = self.surviving_position(position.0);
-        if let Some(inherited_cut) = inherited_cut.filter(|cut| position <= cut.position) {
-            return Ok(inherited_cut);
-        }
-        head.meta.check_retained_version(rtdb_value::coord::Version(position))?;
-        Ok(TerminalCut { position, time_micros: self.restore_cap_time(Version(position)).await?.map(|time| time.0) })
+    /// Resolves an administrative TIME on the same surviving version line used by reads and forks.
+    pub async fn resolve_restore_time(&self, log: &DatabaseLog, observed: &HeadObservation, time: Timestamp) -> Result<TerminalCut> {
+        let (floor, _) = self.restore_floor(log, observed).await?;
+        let opened = self.open_restore_basis(observed, floor, BasisRequest::AsOf(time)).await?;
+        Ok(TerminalCut { position: opened.cut().position(), time_micros: opened.recorded_time().map(|time| time.0) })
     }
 
-    fn surviving_position(&self, position: u64) -> u64 {
-        self.database.state().transactions.head().meta.restores().iter().rev().fold(position, |position, restore| {
-            if restore.position < position && position <= restore.at { restore.position } else { position }
-        })
+    async fn open_restore_basis(
+        &self, observed: &HeadObservation, floor: RestorableFloor, request: BasisRequest,
+    ) -> Result<rtdb_history::basis::OpenedBasis<()>> {
+        let state = self.database.state();
+        let head = state.transactions.head();
+        let frontier = self.unwoken_version().map_or_else(|| state.stream.version(state.head), Ok)?;
+        let basis = if matches!(observed.head.value, Head::Cold(..)) && self.unwoken_version().is_none() {
+            BasisHead::Recorded { version: frontier, time: observed.cut.time_micros.map(Timestamp) }
+        } else {
+            BasisHead::Applied(frontier)
+        };
+        let floor_time = floor.time_micros.map(Timestamp);
+        let inherited = head.meta.inherited_birth_version().filter(|version| version.0 == floor.position)
+            .map(|version| (version, floor_time));
+        open_basis(head, &self.database.buffers, basis, request, Version(floor.position),
+            floor_time.unwrap_or(Timestamp::MIN), inherited, ()).await
     }
 
     fn unwoken_version(&self) -> Option<Version> {
@@ -1235,9 +1266,8 @@ impl ForkHistory<'_> {
     }
 
     pub fn at_restore_head(&self, version: Version) -> bool {
-        let head = self.database.state().transactions.head();
-        let current = self.unwoken_version().unwrap_or_else(|| Version(self.surviving_position(head.cut().basis.position())));
-        version >= current
+        let state = self.database.state();
+        self.unwoken_version().map_or_else(|| state.stream.version(state.head), Ok).is_ok_and(|head| version >= head)
     }
 
     pub async fn exact_restore_cut(&self, log: &DatabaseLog, to: TerminalCut) -> Result<(Option<Timestamp>, Option<RestoreCutProof>)> {
@@ -1245,7 +1275,6 @@ impl ForkHistory<'_> {
         let head = state.transactions.head();
         let target = Version(to.position);
         let position = target.0;
-        let restores = head.meta.restores();
         let frontier = if let Some(inherited) = self.unwoken_version() {
             inherited
         } else {
@@ -1254,22 +1283,15 @@ impl ForkHistory<'_> {
         if target > frontier {
             return Err(unsealable_restore_cut());
         }
-        head.meta.check_retained_version(target)?;
         let observed = log.observe_head().await.map_err(log_anomaly)?;
         let (floor, inherited) = self.restore_floor(log, &observed).await?;
-        if position < floor.position || restores.iter().any(|restore| restore.position < position && position < restore.at) {
-            return Err(retired_restore_cut());
-        }
+        let opened = self.open_restore_basis(&observed, floor, BasisRequest::Exact(target)).await?;
         rtdb_fold_persisted::ledger::retirement::require_lineage_basis(
             self.database.store.as_ref(), &self.database.options.domain, self.database.options.database, position,
         ).await?;
         let at_birth = head.meta.inherited_birth_version().is_some_and(|inherited| target <= inherited);
         let at_inherited_floor = position == floor.position && (at_birth || inherited.is_some());
-        let time = if at_inherited_floor && (inherited.is_some() || floor.time_micros.is_some()) {
-            floor.time_micros.map(Timestamp)
-        } else {
-            self.restore_cap_time(target).await?
-        };
+        let time = opened.recorded_time();
         if to.time_micros.is_some_and(|asked| time != Some(Timestamp(asked))) {
             return Err(Anomaly::from_code(crate::errors::RESTORE_CUT, "The restore cut's time disagrees with its recorded time"));
         }
@@ -1321,10 +1343,7 @@ impl ForkHistory<'_> {
     /// At a scoped restore marker it is the reported cut time, if the cut had one.
     /// Elsewhere it is the latest batch time through the cut, if any.
     pub async fn restore_cap_time(&self, version: Version) -> Result<Option<Timestamp>> {
-        if let Some(restore) = self.database.state().transactions.head().meta.restores().iter().find(|restore| restore.at == version.0) {
-            return Ok(rtdb_history::lineage::restore::restore_cap_time_micros(restore.cap.0, restore.scope_change.as_ref()).map(Timestamp));
-        }
-        rtdb_fold_persisted::persisted::recorded_time(self.database.state().transactions.head(), &self.database.buffers, version).await
+        surviving_data_time(self.database.state().transactions.head(), &self.database.buffers, version).await
     }
 
     /// The head's last restore, from its fold.
@@ -1345,9 +1364,6 @@ fn missing_restore_evidence() -> Anomaly {
     Anomaly::from_code(crate::errors::SEAL_UNAVAILABLE, "The restore cut's evidence is unavailable")
 }
 
-fn retired_restore_cut() -> Anomaly {
-    Anomaly::from_code(crate::errors::CUT_RETIRED, "The restore cut is outside the surviving history")
-}
 
 fn unrooted_restore() -> Anomaly {
     Anomaly::from_code(crate::errors::RESTORE_UNROOTED, "A rewind needs a published root")

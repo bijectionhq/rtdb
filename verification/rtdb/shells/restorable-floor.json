@@ -234,6 +234,23 @@
       "require": {
         "awake collection waits for the raise and passes its returned head": "let head = self\\.advance_history_floor\\(self\\.database\\.authority\\(\\)\\?\\)\\.await\\?;\\s*let reclaim = &self\\.database\\.options\\.reclaim;\\s*(?://[^\\n]*\\n\\s*)*reclaim\\.collect\\(&seat\\.log, &head\\)\\.await"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/history/src/basis.rs"
+      ],
+      "require": {
+        "History refuses strictly below the selected version floor": "if version < self\\.version_floor \\{\\s*return Err\\(Anomaly::from_code\\(\\s*Code::new\\(CUT_RETIRED,",
+        "History compares recorded data time to its own inclusive floor": "if let Some\\(floor\\) = self\\.time_floor\\s*&& recorded_time\\.unwrap_or\\(Timestamp::MIN\\) < floor\\s*\\{\\s*return Err\\(Anomaly::from_code\\(\\s*Code::new\\(HISTORY_WINDOW,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/persisted/open_basis.rs"
+      ],
+      "require": {
+        "opened history joins the authenticated boundaries and the fold floors": "let history = History::new\\(\\s*Cut \\{ version, \\.\\.head\\.cut\\(\\)\\.basis \\},\\s*version_floor\\.max\\(Version\\(head\\.meta\\.raised_floor\\(\\)\\.map_or\\(0, \\|floor\\| floor\\.position\\)\\)\\),\\s*Some\\(time_floor\\.max\\(head\\.catalog\\(\\)\\.fold\\(\\)\\.read_floor\\(\\)\\)\\),"
+      }
     }
   ]
 }

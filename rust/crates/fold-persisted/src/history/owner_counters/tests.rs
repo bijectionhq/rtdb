@@ -97,6 +97,7 @@ fn both_head_restore_paths_rewind_counters_to_the_selected_version() -> Result<(
     let restore = Restore {
         position: 1,
         cap: Timestamp(4),
+        marker_commit: Some(Timestamp(4 + 1_000)),
         at: 3,
         through: 2,
         root: [9; 32],

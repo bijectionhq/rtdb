@@ -468,7 +468,7 @@ pub(crate) mod tests {
             cap_position: rtdb_value::coord::Version(1),
             cap_time_micros: Some(400),
             previous_marker: None,
-            restore_time_micros: Some(400),
+            restore_time_micros: Some(900),
         };
         let restore_opening = RestoredRecordOpening { fields, salt: salt_r };
         let restore_frame_opening = FrameOpening {

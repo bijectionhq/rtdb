@@ -367,7 +367,7 @@ mod restore_tests {
         segment.db.cell = CellId::new("c").unwrap();
         let signed = sealed_aligned_restore_entry(&signer, &segment, RestoredControlFields {
             marker_position: Lsn(9), marker_version: Version(52), cap_position: Version(0),
-            cap_time_micros: None, previous_marker: None, restore_time_micros: None,
+            cap_time_micros: None, previous_marker: None, restore_time_micros: Some(500),
         }, [1; 32]);
         done.restored.as_mut().unwrap().at = Some(52);
         done.marker_evidence = Some(proto::RestoreMarkerEvidence {
@@ -410,7 +410,7 @@ mod restore_tests {
         segment.db.cell = CellId::new("c").unwrap();
         let sealed = sealed_aligned_restore_entry(&signer, &segment, RestoredControlFields {
             marker_position: Lsn(9), marker_version: Version(9), cap_position: Version(0),
-            cap_time_micros: None, previous_marker: None, restore_time_micros: None,
+            cap_time_micros: None, previous_marker: None, restore_time_micros: Some(500),
         }, [1; 32]);
         let done = proto::RestoreDone {
             predecessor: Some(scope(7)),

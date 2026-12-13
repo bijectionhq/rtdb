@@ -14,7 +14,7 @@
         "rust/crates/writer/src/pipeline/fork.rs"
       ],
       "require": {
-        "timed fork and awake restore check the registered publication frontier": "async fn local_retained_root\\(&mut self, at: Option<rtdb_value::coord::Lsn>\\) -> Result<\\(RegisteredRetainedRoot, RootPublish\\)>[\\s\\S]*?let registered = self\\.registered_root\\(publish\\.through, publish\\.root\\)\\.await\\?;\\s+Ok\\(\\(registered, publish\\)\\)[\\s\\S]*?let \\(root, publish\\) = self\\.local_retained_root\\(None\\)\\.await\\?;\\s+let head = self\\.database\\.state\\(\\)\\.transactions\\.head\\(\\);\\s+if !publish\\.covers_version\\(head\\.cut\\(\\)\\.basis\\.version\\(\\)\\) \\{"
+        "timed fork and awake restore check the registered publication frontier": "let frontier = state\\.stream\\.version\\(state\\.head\\)\\?;\\s*let reaching = self\\.database\\.fork_history\\(\\)\\.newest_retained\\(None\\)\\s*\\.filter\\(\\|\\(_, root_publish\\)\\| root_publish\\.covers_version\\(frontier\\)\\);[\\s\\S]*?self\\.open_pinned_fork\\(registered, child, from, Some\\(frontier\\)\\)\\.await\\?"
       }
     },
     {
@@ -64,7 +64,7 @@
       "require": {
         "unseated fork restore admits versions through the folded inherited frontier": "let frontier = if let Some\\(inherited\\) = self\\.unwoken_version\\(\\) \\{\\s+inherited\\s+\\} else \\{\\s+head\\.cut\\(\\)\\.basis\\.version\\(\\)\\.max\\(state\\.stream\\.version\\(state\\.head\\)\\?\\)\\s+\\};\\s+if target > frontier \\{",
         "the unseated fork is recognized by its root LSN and exposes the inherited version": "let root_lsn = meta\\.birth_root_lsn\\(\\)\\?;\\s+if state\\.head != Lsn\\(root_lsn\\.0\\) \\{ return None; \\}\\s+meta\\.inherited_birth_version\\(\\)",
-        "the unseated fork's no-op comparison uses the logical head": "pub fn at_restore_head\\(&self, version: Version\\) -> bool \\{\\s+let head = self\\.database\\.state\\(\\)\\.transactions\\.head\\(\\);\\s+let current = self\\.unwoken_version\\(\\)\\.unwrap_or_else\\(\\|\\| Version\\(self\\.surviving_position\\(head\\.cut\\(\\)\\.basis\\.position\\(\\)\\)\\)\\);\\s+version >= current"
+        "the unseated fork's no-op comparison uses the logical head": "self\\.unwoken_version\\(\\)\\.map_or_else\\(\\|\\| state\\.stream\\.version\\(state\\.head\\), Ok\\)\\.is_ok_and\\(\\|head\\| version >= head\\)"
       }
     },
     {
@@ -81,7 +81,7 @@
         "rust/crates/cell/src/lifecycle/seats.rs"
       ],
       "require": {
-        "the restore frontier is opened at the expected head generation and projected in versions": "if observed\\.head\\.version != expected \\{[\\s\\S]*?if matches!\\(&observed\\.head\\.value, Head::Hot \\{ \\.\\. \\}\\) \\{[\\s\\S]*?opener\\.reader_at_head\\(log, observed\\.head, buffers\\.object_store\\(\\)\\.as_ref\\(\\), None\\)\\.await\\?\\s*\\} else \\{\\s*opener\\.recorded_reader_at_head\\(log, observed\\.head\\)\\.await\\?\\s*\\};\\s+let head = reader\\.applied_head\\(\\)\\.await\\?;[\\s\\S]*?Some\\(ColdRoot::Fork\\(_\\)\\) => head\\.meta\\.inherited_birth_version\\(\\)[\\s\\S]*?_ => head\\.cut\\(\\)\\.basis\\.version\\(\\),"
+        "the restore frontier is opened at the expected head generation and projected in versions": "if observed\\.head\\.version != expected \\{\\s*return Err\\(head_moved\\(db, \"the restore.s recorded head changed\"\\)\\);\\s*\\}[\\s\\S]*?opener\\.reader_at_head\\(log, observed\\.head, buffers\\.object_store\\(\\)\\.as_ref\\(\\), None\\)\\.await\\?[\\s\\S]*?opener\\.recorded_reader_at_head\\(log, observed\\.head\\)\\.await\\?[\\s\\S]*?head\\.meta\\.inherited_birth_version\\(\\)\\.ok_or_else[\\s\\S]*?_ => head\\.applied_version\\(\\)"
       }
     },
     {
@@ -98,8 +98,8 @@
         "rust/crates/fold-persisted/src/catalog/roots.rs"
       ],
       "require": {
-        "a single-stream fork bounds the inherited cut by the authenticated image's version": "else \\{\\s+BirthRoot \\{ version: parent_head\\.basis\\.version\\(\\), time: parent_head\\.system_time \\}\\s*\\};\\s+let mut meta = DbHead::fork_child_at_root\\(&parent_meta, \\*parent\\.as_bytes\\(\\), \\*database\\.as_bytes\\(\\), pin\\.root_lsn, root, cut, edge, catalogs\\.fold_meta_limits\\)",
-        "exact fork cuts above the last batch use the registered publication": "RegisteredRetainedRoot::require\\(\\s*catalogs\\.store\\.as_ref\\(\\), parent, logkeeper_contract::Lsn\\(pin\\.root_lsn\\.0\\), pin\\.root,\\s*\\)\\.await\\?;\\s+let \\(_, image\\) = registered\\.image\\(catalogs\\.store\\.as_ref\\(\\)\\)\\.await\\?;\\s+BirthRoot \\{ version: image\\.root_publish\\.frontier, time: image\\.root_publish\\.t_through \\}"
+        "a single-stream fork bounds the inherited cut by the authenticated image's version": "let cut = Cut \\{ basis: selected\\.cut\\(\\), system_time: recorded \\};[\\s\\S]*?let root = BirthRoot \\{ version: publication\\.frontier, time: publication\\.t_through \\};\\s*let mut meta = DbHead::fork_child_at_root\\(parent_meta,[\\s\\S]*?pin\\.root_lsn, root, Some\\(cut\\)",
+        "exact fork cuts above the last batch use the registered publication": "let \\(_, root_ref\\) = registered\\.image\\(catalogs\\.store\\.as_ref\\(\\)\\)\\.await\\?;\\s*let publish = root_ref\\.root_publish;[\\s\\S]*?let selected = open_basis\\(\\s*&head, &storage, BasisHead::Applied\\(publish\\.frontier\\), request,\\s*Version\\(publish\\.writer_history_floor\\)"
       }
     },
     {
@@ -107,7 +107,7 @@
         "rust/crates/writer/src/pipeline/fork.rs"
       ],
       "require": {
-        "an as-of fork stages the exact version the opened birth inherited": "let stage_cut = origin\\.exact\\.or_else\\(\\|\\| head\\.meta\\.inherited_birth_version\\(\\)\\.zip\\(fork\\.as_of\\(\\)\\)\\);"
+        "an as-of fork stages the exact version the opened birth inherited": "let head = open_fork\\(child, registered, fork\\.as_of\\(\\), origin\\.exact, fork\\.birth_time, &self\\.database\\.catalogs\\)\\.await\\?;[\\s\\S]*?let stage_cut = origin\\.exact;\\s*let \\(version, time\\) = stage_cut\\.ok_or_else[\\s\\S]*?let cut = Cut \\{ basis: Basis::new\\(\\*child\\.as_bytes\\(\\), version\\.0\\), system_time: time \\};"
       }
     },
     {
@@ -116,7 +116,7 @@
       ],
       "require": {
         "a catalog fork pin carries a root LSN and an exact version on distinct types": "pub\\s+struct\\s+ForkPin\\s*\\{\\s*pub\\s+root_lsn:\\s*Lsn,\\s*pub\\s+root:\\s*\\[u8;\\s*32\\],\\s*pub\\s+cap:\\s*Option<Timestamp>,\\s*pub\\s+exact:\\s*Option<\\(Version,\\s*Timestamp\\)>",
-        "the retained batch-time port resolves a timestamp to a database version": "pub\\s+trait\\s+ForkBatchTime:\\s*Send\\s*\\+\\s*Sync\\s*\\{\\s*async\\s+fn\\s+version_at\\(&self,\\s*head:\\s*&HeadState,\\s*storage:\\s*&Arc<BufferPool>,\\s*time:\\s*Timestamp\\)\\s*->\\s*Result<Version>;"
+        "the retained batch-time port resolves a timestamp to a database version": "let selected = open_basis\\(\\s*&head, &storage, BasisHead::Applied\\(publish\\.frontier\\), request,\\s*Version\\(publish\\.writer_history_floor\\), Timestamp::MIN, None, \\(\\),\\s*\\)\\.await\\?;"
       }
     },
     {
@@ -156,7 +156,7 @@
         "rust/crates/history/src/frame_header.rs"
       ],
       "require": {
-        "restore caps and predecessor versions are ordered against the marker version": "self\\.cap_position < self\\.marker_version\\s+&& \\(self\\.cap_position > Version\\(0\\) \\|\\| \\(self\\.cap_time_micros\\.is_none\\(\\) && self\\.restore_time_micros\\.is_none\\(\\)\\)\\)\\s+&& self\\.previous_marker\\.is_none_or\\(\\|prev\\| prev > Version\\(0\\) && prev < self\\.marker_version\\)"
+        "restore caps and predecessor versions are ordered against the marker version": "self\\.marker_position > Lsn\\(0\\)\\s*&& self\\.cap_position < self\\.marker_version\\s*&& \\(self\\.cap_position > Version\\(0\\) \\|\\| self\\.cap_time_micros\\.is_none\\(\\)\\)\\s*&& self\\.previous_marker\\.is_none_or\\(\\|prev\\| prev > Version\\(0\\) && prev < self\\.marker_version\\)\\s*&& self\\.restore_time_micros\\.is_some_and\\(\\|time\\| \\{\\s*time < i64::MAX && self\\.cap_time_micros\\.is_none_or\\(\\|cap\\| cap < time\\)"
       }
     },
     {

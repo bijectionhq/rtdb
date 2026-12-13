@@ -697,8 +697,22 @@ impl ScopedHeadRegisters {
     }
 
     /// The administrative time lookup can read the original history while the new head is private.
-    pub async fn restore_time_basis(&self, db: &DbRef) -> ReadResult<Option<(Versioned<Head>, u64)>> {
-        self.staged(db, None).await.map(|staged| staged.map(|(base, _, epoch)| (base, epoch)))
+    pub async fn observe_restore_basis(&self, db: &DbRef) -> ReadResult<HeadObservation> {
+        if let Some(bound) = self.source.get()
+            && (bound.scope.cell != db.cell || bound.scope.pool.domain != db.pool.domain)
+        {
+            return Err(Refusal::NotInScope);
+        }
+        let key = head_key(db);
+        let (bytes, tag) = self.store.get(&key).await.map_err(read_error)?.ok_or(Refusal::NotFound)?;
+        let bytes = match PendingRestore::decode(&bytes) {
+            Some(pending) => {
+                pending.base(db).ok_or(Refusal::Corrupted)?;
+                bytes.slice_ref(pending.base)
+            }
+            None => bytes,
+        };
+        self.observe_bytes(db, key, bytes, tag, None)
     }
 
     /// A pending private rewind as the register holds it, whoever restores: `(base, working, predecessor_epoch)`. The

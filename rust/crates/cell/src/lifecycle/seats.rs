@@ -652,7 +652,7 @@ impl Seats {
             Some(ColdRoot::Fork(_)) => head.meta.inherited_birth_version().ok_or_else(|| {
                 Anomaly::from_code(rtdb_writer::errors::RESTORE_EVIDENCE, "The fork birth has no inherited version")
             })?,
-            _ => head.cut().basis.version(),
+            _ => head.applied_version(),
         };
         Ok((version, WriterEpoch(observed.writer_epoch)))
     }
@@ -1399,16 +1399,13 @@ impl Seats {
     /// has nothing to restore, and one another node writes is its writer's to restore.
     pub async fn resolve_restore_time(&self, db: Db, as_of_micros: i64) -> Result<(u64, TerminalCut)> {
         let log = self.log(db);
-        let pending = match &log.scoped_heads {
-            Some(registers) => registers.restore_time_basis(&log.db).await.map_err(log_error)?,
-            None => None,
-        };
-        let (head, epoch) = match pending {
-            Some(basis) => basis,
-            None => log.head_with_epoch().await.map_err(log_error)?,
-        };
+        let observed = match &log.scoped_heads {
+            Some(registers) => registers.observe_restore_basis(&log.db).await,
+            None => log.observe_head().await,
+        }.map_err(log_error)?;
+        let head = &observed.head;
         rtdb_log::checked_head(&log, &head.value)?;
-        match decide::place(&head, self.me, &self.pool) {
+        match decide::place(head, self.me, &self.pool) {
             Place::Ended { .. } => return Err(ended(db)),
             Place::Writer(_) => {
                 return Err(Anomaly::from_code(rtdb_database::errors::DATABASE_NOT_HELD, format!("{db}: another node writes it; its writer resolves its restore time")));
@@ -1417,9 +1414,13 @@ impl Seats {
         }
         self.checked_restore_root(db, &head.value).await?;
         let storage = self.databases.opener();
-        let buffers = storage.buffers();
-        let database = storage.reader_at_head(log.clone(), head, buffers.object_store().as_ref(), None).await?;
-        Ok((epoch, database.resolve_restore_time(&log, Timestamp(as_of_micros)).await?))
+        let database = if matches!(head.value, Head::Hot { .. }) {
+            let buffers = storage.buffers();
+            storage.reader_at_head(log.clone(), head.clone(), buffers.object_store().as_ref(), None).await?
+        } else {
+            storage.recorded_reader_at_head(log.clone(), head.clone()).await?
+        };
+        Ok((observed.writer_epoch, database.resolve_restore_time(&log, observed, Timestamp(as_of_micros)).await?))
     }
 
     /// The readable floor and restorable range, read on the writer this node holds.

@@ -76,6 +76,7 @@ fn fence_floors_keep_the_head_across_all_restore_folds_and_reenroll_the_fork() -
     let restore = Restore {
         position: 2,
         cap: Timestamp(200),
+        marker_commit: Some(Timestamp(900)),
         at: 9,
         through: 8,
         root: [7; 32],
@@ -86,6 +87,7 @@ fn fence_floors_keep_the_head_across_all_restore_folds_and_reenroll_the_fork() -
     let entry = Entry::single(&Restored {
         position: Version(2),
         cap: 200,
+        marker_commit_micros: 900,
         at: Lsn(8),
         root: [7; 32],
         kept: None,

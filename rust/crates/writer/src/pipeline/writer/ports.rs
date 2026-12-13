@@ -9,7 +9,7 @@ use rtdb_fold_persisted::{
     catalog::Decision,
 };
 use rtdb_history::lineage::restore::RestoreScopeChange;
-use rtdb_log::{DatabaseLog, FreshProbe, restorable_floor::RestorableFloor, writer_seal::WriterSeal};
+use rtdb_log::{DatabaseLog, FreshProbe, restorable_floor::RestorableFloor, scoped_head::HeadObservation, writer_seal::WriterSeal};
 use rtdb_maintenance::jobs::{JobReply, JobRequest, JobRoot};
 use rtdb_history::history_pin::{CursorPinCommand, CursorPinGrant, HistoryPinState};
 use rtdb_tx::publication::{Part, PartKey, PublicationId};
@@ -120,7 +120,7 @@ pub(super) enum WriterControl {
     SharedBirth { child: Uuid, origin: Box<ChildBasis>, window: Duration, staging: Option<WritingForkStaging>, reply: Reply<ColdImage> },
     RequireAlignedLossTail { log: DatabaseLog, after: Lsn, reply: Reply<()> },
     ForkLost { log: DatabaseLog, durable: Checkpoint, child: Uuid, birth_time: Timestamp, custody_edep: Option<u64>, reply: Reply<(ColdImage, RootBasis)> },
-    ResolveRestoreTime { log: DatabaseLog, time: Timestamp, reply: Reply<TerminalCut> },
+    ResolveRestoreTime { log: DatabaseLog, observed: HeadObservation, time: Timestamp, reply: Reply<TerminalCut> },
     RecordedHeadRestore { log: DatabaseLog, retry: [u8; 32], reply: Reply<Option<RecordedHeadRestore>> },
     RecordedRestore { retry: [u8; 32], reply: Reply<Option<RecordedRestore>> },
     CheckRestoreAtHead { log: DatabaseLog, to: TerminalCut, reply: Reply<bool> },
@@ -233,7 +233,8 @@ impl WriterControl {
                         return Err(no_writer());
                     }
                     database.seat_lifecycle().confirm_cut(cut).await?;
-                    Ok((database.head(), database.erasure_reader.mark()))
+                    let head = database.state().capture_basis(database.head())?;
+                    Ok((head, database.erasure_reader.mark()))
                 }
                 .await;
                 finish(database, status, reply, result);
@@ -267,7 +268,7 @@ impl WriterControl {
                 finish(db, status, reply, result);
             }
             Self::AppliedHead(reply) => {
-                let result = Ok(db.head());
+                let result = db.state().capture_basis(db.head());
                 finish(db, status, reply, result);
             }
             Self::AuthenticatedRuntimeOpening(reply) => {
@@ -279,7 +280,8 @@ impl WriterControl {
                     let applied = db.head().cut();
                     db.head_at(applied).await?;
                     let state = db.state();
-                    Ok((state.stream.version(state.head)?, db.head()))
+                    let version = state.stream.version(state.head)?;
+                    Ok((version, state.capture_basis(db.head())?))
                 }
                 .await;
                 finish(db, status, reply, result);
@@ -524,8 +526,8 @@ impl WriterControl {
                 let result = db.forks().fork_lost(&log, &durable, child, birth_time, custody_edep).await;
                 finish(db, status, reply, result);
             }
-            Self::ResolveRestoreTime { log, time, reply } => {
-                let result = db.fork_history().resolve_restore_time(&log, time).await;
+            Self::ResolveRestoreTime { log, observed, time, reply } => {
+                let result = db.fork_history().resolve_restore_time(&log, &observed, time).await;
                 finish(db, status, reply, result);
             }
             Self::RecordedHeadRestore { log, retry, reply } => {
@@ -1128,9 +1130,9 @@ impl WriterHandle {
         self.call_control(|reply| WriterControl::ForkLost { log, durable, child, birth_time, custody_edep, reply }).await
     }
 
-    pub async fn resolve_restore_time(&self, log: &DatabaseLog, time: Timestamp) -> Result<TerminalCut> {
+    pub async fn resolve_restore_time(&self, log: &DatabaseLog, observed: HeadObservation, time: Timestamp) -> Result<TerminalCut> {
         let log = log.clone();
-        self.call_control(|reply| WriterControl::ResolveRestoreTime { log, time, reply }).await
+        self.call_control(|reply| WriterControl::ResolveRestoreTime { log, observed, time, reply }).await
     }
 
     pub async fn recorded_stamped_head(&self, log: DatabaseLog, retry: [u8; 32]) -> Result<Option<RecordedHeadRestore>> {

@@ -135,7 +135,8 @@ value RestoreLink {
     marker_lsn: LogPosition
     cap: Version
     predecessor: Version?
-    witnessed_time_micros: Integer
+    cap_time_micros: Integer?
+    marker_commit_micros: Integer
 }
 
 value RootImage {
@@ -406,7 +407,11 @@ entity DurableCursorPin {
 ---- Rules
 
 rule SelectRecoveryBase {
-    -- Base selection chooses the newest complete published root image at or above restorable_floor and at or below head.
+    -- History opens the recovery basis over one checked head observation.
+    -- The base is the newest registered, complete published image at or above restorable_floor and at or below the observed version.
+    -- The opened image must have the registered owner, physical publication position and digest.
+    -- A replay suffix must authenticate every contiguous frame from that image to the selected cut.
+    -- For a cold Head the checked register supplies recorded time, including its absence.
     when: RecoveryRequested(fold, candidates, restorable_floor, target_head)
     requires: target_head.version.value >= restorable_floor.value
 
@@ -478,8 +483,14 @@ rule RecordInPlaceRestore {
     -- When the oldest entry names F′, the chain ends at that database's authenticated Exact singleton birth.
     -- Only that birth holds F′, and it identifies the predecessor incarnation.
     -- The aligned interpreter reads F′ from a SucceedsLoss birth with a surviving start cut whose aligned version is strictly above its physical log position.
-    -- A restore requested by time selects the last surviving version at or before that time.
+    -- History uses the same AsOf judgment for reads, fork admission, a child's pinned opening, and restore.
+    -- A restore requested by time selects the greatest surviving version at or below the checked head whose recorded data time is at or before the asked time.
     -- At the inherited floor's time a later surviving version wins over the inherited cut.
+    -- An AsOf strictly after the cap's recorded time and before the marker's authenticated R127 commit instant refuses cut_undone with the surviving cap and marker.
+    -- The marker instant is inclusive and admits the marker or a later eligible version.
+    -- At or before the cap's time the search continues over the surviving prefix.
+    -- The cap and marker commit instant are independently signed, and the checkpoint retains both in the compact restore index after feed eviction.
+    -- Head and Exact do not apply the AsOf time interval.
     -- R123b: a restore to the current head appends one Beacon at the next assigned version when it carries a client stamp.
     -- The Beacon binds the admitted cover and retry digest, joins the owner register and preserves the incarnation and masks.
     -- An unstamped restore to head appends no record.
@@ -510,8 +521,9 @@ rule RecordInPlaceRestore {
     -- The definition fold, file reads, signed sections and compaction preserve that cut.
     -- Census reconstruction selects each table definition at the rebuilt version.
     -- An ancestral erase still applies above the cut.
-    when: RestoreFolded(fold, marker, cap, witnessed_time)
+    when: RestoreFolded(fold, marker, cap, cap_time, marker_commit)
     requires: cap.value < marker.value and marker.value > fold.head.version.value
+        and (cap_time == null or cap_time < marker_commit)
 
     let prev = if fold.restores.non_empty then fold.restores.last.marker else null
 
@@ -520,7 +532,8 @@ rule RecordInPlaceRestore {
             marker: marker,
             cap: cap,
             predecessor: prev,
-            witnessed_time_micros: witnessed_time
+            cap_time_micros: cap_time,
+            marker_commit_micros: marker_commit
         })
         fold.head.version = marker
 }
@@ -550,6 +563,10 @@ rule RaiseFloor {
     -- A projected restorable floor is bounded by the applied database version, including when Home's LSN differs.
     -- A raise folds at the head as a control entry: the head's cut stays, the raised floor rises in the retention register, and the head catalog's read floor rises to its time in the same fold (FoldImage fold_raise), on the writer and in replay alike.
     -- The writer clamps the requested cut to the lowest held cut (RaisedFloor clamping rule) before it logs the record; the fold refuses a raise that does not lie above the one before it.
+    -- History compares the opened cut's recorded data time to the time floor, and its version independently to the raised version floor.
+    -- Equality is admitted on both lines.
+    -- The asked time of a fork remains its effective cap and does not qualify the selected cut for retention.
+    -- The archive collector deletes using the authenticated Home boundary's physical position and its own settlement evidence.
     when: FloorRaiseFolded(raised, held_cut)
     requires: raised.raised_to.value <= raised.requested.value
         and (raised.previous == null or raised.raised_to.value > raised.previous.value)

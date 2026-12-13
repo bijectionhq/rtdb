@@ -80,7 +80,7 @@ mod tests {
         let head = head.with_generation_floors(&lower);
         let checkpoint = DbHead::restore(&head.snapshots()?, &inventory)?;
         let restored = checkpoint.restored(Restore {
-            position: 1, cap: Timestamp(100), at: 3, through: 2, root: [4; 32],
+            position: 1, cap: Timestamp(100), marker_commit: Some(Timestamp(100 + 1_000)), at: 3, through: 2, root: [4; 32],
             kept: None, scope_change: None, previous_marker: None,
         })?;
         let fork = DbHead::fork_child(&checkpoint, parent, child, 2, Some(cut(1, 100)), ForkEdge {

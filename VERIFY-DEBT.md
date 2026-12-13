@@ -6737,6 +6737,14 @@ Rust regressions and the new static mutation control are written and remain unru
 
 - Updated and unrun: `cargo test --locked -p rtdb-host --test flight protecting_rows_requires_the_read_protected_right_in_the_delegated_leaf` and `cargo test --locked -p rtdb-host --test authz_noninterference database_read_permit_checks_full_capability_target`.
 - The updated labelled receipt host test and the rebound F2, change-feed and final attachment mutations remain unrun.
+### pc-d1 hosted History basis
+
+- Written and unrun: `cargo test --locked -p rtdb-history --lib restored_record_opening_binds_header_digest_hides_record_salt_and_rejects_extra_bytes` and `cargo test --locked -p rtdb-history --lib restored_section_round_trips_and_refuses_zero_predecessor_or_absent_fields`.
+- Written and unrun: `cargo test --locked -p rtdb-fold-persisted --lib hosted_basis_uses_marker_commit_and_independent_retention_coordinates` and `cargo test --locked -p rtdb-fold-persisted --lib snapshot_reopen_preserves_the_time_intervals_of_evicted_restores`.
+- Written and unrun: `cargo test --locked -p rtdb-host --test session_serving hosted_as_of_restore_interval_agrees_across_read_fork_and_reopened_history`. Recheck `undone_positions_refuse_cut_undone_across_reads_and_nested_restores`, `adapter_read_preserves_census_register_identity_across_restores` and `an_exact_adapter_read_proves_a_cold_restore_marker` in the same integration target.
+- Recheck `cargo test --locked -p rtdb-fold-persisted --lib a_pinned_root_opens_at_the_exact_version_below_it`, `cargo test --locked -p rtdb-log --lib sealed_restore_round_trips_with_siblings_and_refuses_trailing_or_malformed_bytes` and `cargo test --locked -p rtdb-tx --lib restored_control_fields`.
+- The source mutations in `hosted-history-basis`, `restorable-floor`, `restore-scales`, `registered-retained-roots` and the rebound version and receipt shells remain unrun. Final qualification includes the cold and awake Keeper fence census comparison on the same prefix, exact restore receipt retry after restart, and the full History proof and coverage matrix.
+- E2 recovery mounting still requires the authenticated KeyHome closure-chain head, dated bucket-key qualification, and the admitted regional loss and recovery window, all mounted at recovery entry.
 ## PC-D14 recovery slot retirement
 
 - Written and unrun: `cargo test --locked -p rtdb-log --lib recovery_slots_retire_only_for_the_acknowledged_segment_and_database`.

@@ -4195,6 +4195,57 @@ async fn adapter_read_preserves_census_register_identity_across_restores() {
 }
 
 #[tokio::test]
+async fn hosted_as_of_restore_interval_agrees_across_read_fork_and_reopened_history() {
+    use rtdb_fold_persisted::persisted::history::ForkFrom;
+
+    let clock = Arc::new(AtomicI64::new(100));
+    let cell = HostedCell::new({
+        let clock = Arc::clone(&clock);
+        Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
+    });
+    let db = Uuid::from_u128(9091);
+    cell.create(db).await;
+    let mut writer = cell.writer(db, 1).await;
+    let cap = writer.transact(note(1, 1, "survives")).await.unwrap();
+    clock.fetch_add(100, Ordering::SeqCst);
+    let undone = writer.transact(note(2, 2, "undone")).await.unwrap();
+    clock.fetch_add(100, Ordering::SeqCst);
+    writer.restore_to(cap.system_time, None).await.unwrap();
+    let fold = writer.applied_head().await.unwrap();
+    let marker = fold.meta.restores().last().unwrap();
+    let commit = marker.marker_commit.unwrap();
+    assert!(cap.system_time < undone.system_time && undone.system_time < commit);
+
+    let child = Uuid::from_u128(9092);
+    let fork = writer.fork_root(child, ForkFrom::AsOf(undone.system_time)).await.unwrap_err();
+    let restore = writer.restore_to(undone.system_time, None).await.unwrap_err();
+    for refusal in [fork, restore] {
+        assert_eq!(refusal.code.name, rtdb_value::error::CUT_UNDONE);
+        assert_eq!(refusal.context["restored-marker"], marker.at);
+        assert_eq!(refusal.context["cap-position"], marker.position);
+    }
+
+    let read = |handle: DatabaseHandle| async move {
+        let head = handle.current_head().await.unwrap();
+        let files = handle.files();
+        let cut_at = |time| ReadSelector::as_of(time);
+        let interior = rtdb_database::read_capture::resolve(&head, &files, cut_at(undone.system_time)).await.unwrap_err();
+        assert_eq!(interior.code.name, rtdb_value::error::CUT_UNDONE);
+        assert_eq!(interior.context["restored-marker"], marker.at);
+        assert_eq!(interior.context["cap-position"], marker.position);
+        let at_marker = rtdb_database::read_capture::resolve(&head, &files, cut_at(commit)).await.unwrap();
+        assert!(at_marker.basis.position() >= marker.at);
+        assert_eq!(at_marker.system_time, cap.system_time);
+        let exact_marker = Basis::new(db.into_bytes(), marker.at);
+        assert_eq!(rtdb_database::read_capture::exact(&head, &files, exact_marker).await.unwrap().basis, exact_marker);
+    };
+    read(DatabaseHandle::open(Arc::new(cell.reader(db).await))).await;
+    let parked = writer.park_cold().await.unwrap();
+    writer.seal_parked(parked).await.unwrap();
+    read(DatabaseHandle::open(Arc::new(cell.reader(db).await))).await;
+}
+
+#[tokio::test]
 async fn undone_positions_refuse_cut_undone_across_reads_and_nested_restores() {
     use rtdb_database::feeds::AdapterReadEvidence;
 

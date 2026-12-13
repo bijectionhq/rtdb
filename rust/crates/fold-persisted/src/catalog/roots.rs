@@ -11,6 +11,7 @@ use rtdb_value::coord::TimedCut as Cut;
 use crate::history::{BirthRoot, DbHead};
 use crate::durable_roots::retained::{RegisteredForkBirth, RegisteredRetainedRoot};
 use rtdb_unit_store::cache::BufferPool;
+use crate::persisted::{BasisHead, BasisRequest, open_basis};
 use rtdb_format::trie::TrieConfig;
 use {
     rtdb_value::{error::{Anomaly, AnomalyCategory, Kind, Result, UnsupportedKind}, timestamp::Timestamp, coord::{Lsn, Version, Cut as Basis}, position::{TransactionKey, TxId}},
@@ -36,7 +37,6 @@ pub struct Catalogs {
     pub lineage_keys: rtdb_keys::lineage::LineageKeys,
     /// The successors each head of the database reads its files through.
     pub successors: Arc<dyn FollowedSuccessors>,
-    pub batch_times: Arc<dyn ForkBatchTime>,
     pub monotonic: Arc<dyn rtdb_effects::Monotonic>,
 }
 
@@ -71,12 +71,6 @@ impl Catalogs {
 /// The erasure band records successors; a head only reads through them.
 pub trait FollowedSuccessors: Send + Sync {
     fn of(&self, meta: &DbHead) -> Arc<dyn Successors>;
-}
-
-/// Resolves a requested fork time against the opened parent's retained batches.
-#[async_trait::async_trait]
-pub trait ForkBatchTime: Send + Sync {
-    async fn version_at(&self, head: &HeadState, storage: &Arc<BufferPool>, time: Timestamp) -> Result<Version>;
 }
 
 /// A fork's basis, pinned by content: the catalog root published at `root_lsn` and its top-page digest, read as of the
@@ -198,9 +192,8 @@ pub async fn open(root: ObjectRef, root_publish: &RootPublish, catalogs: &Catalo
 
 /// A fork child's head: a registered parent root, read in place, checked against the pinned digest, and
 /// re-incarnated so the child's cuts name new pages under its own database id while unchanged pages keep the parent's.
-/// The child's fold metadata is `DbHead::fork_child_at_root` of the parent's at the pinned root, as of the parent's last batch
-/// at or before `pin.cap` when the fork is capped, with the parent cut as its lineage.
-/// A cap below the root's history floor is refused `basis-retired`: the root's files no longer hold every version there.
+/// The child's fold metadata inherits the version chosen by History on the pinned parent root.
+/// History compares the selected data time and version to the root's own floors.
 /// Its history floor is the parent's once the pinned root's `RootPublish` is folded.
 pub async fn open_fork(
     database: Uuid, registered: RegisteredRetainedRoot, cap: Option<Timestamp>, exact: Option<(Version, Timestamp)>,
@@ -208,50 +201,51 @@ pub async fn open_fork(
 ) -> Result<HeadState> {
     let (through, root) = registered.identity();
     let pin = ForkPin { root_lsn: through, root, cap, exact };
-    open_inherited_catalog(database, registered.database(), pin, birth_time, catalogs).await
+    open_inherited_catalog(database, registered, pin, birth_time, catalogs).await
 }
 
-async fn open_inherited_catalog(database: Uuid, parent: Uuid, pin: ForkPin, birth_time: Timestamp, catalogs: &Catalogs) -> Result<HeadState> {
-    let refused = |detail: &dyn std::fmt::Display| install_refused(detail);
-    let name = root_name(database_id(parent), pin.root_lsn);
-    let catalog = BoundedCatalog::install(ObjectRef { name, digest: pin.root }, catalogs.store.clone(), catalogs.lineage_keys.object_names().clone(), Arc::clone(&catalogs.cache), catalogs.head_codec()).await
-        .map_err(|error| match error.category() {
-            AnomalyCategory::Unavailable | AnomalyCategory::Busy => error,
-            _ if error.is(&Kind::Unsupported(UnsupportedKind::BehindSchema)) || error.code == crate::errors::FORMAT_UNSUPPORTED => error,
-            _ => refused(&error),
-        })?;
-    if catalog.top_digest(pin.root_lsn).map_err(|error| refused(&error))? != pin.root {
-        return Err(refused(&"the parent's root does not match the digest the fork pinned"));
+/// Opens a fork's exact registered image and checks the requested cut using the image's own retention bounds.
+pub async fn open_fork_basis(
+    registered: RegisteredRetainedRoot, request: BasisRequest, ceiling: Option<Version>, catalogs: &Catalogs,
+) -> Result<(HeadState, RootPublish, rtdb_history::basis::OpenedBasis<()>)> {
+    let (_, root_ref) = registered.image(catalogs.store.as_ref()).await?;
+    let publish = root_ref.root_publish;
+    let parent = registered.database();
+    if ceiling.is_some_and(|version| !publish.covers_version(version)) {
+        return Err(Anomaly::from_code(
+            crate::errors::FORK_PAST_ROOT, "The registered fork image does not cover the observed head",
+        ));
     }
-    let parent_meta = catalogs.open_image(&catalog)?.ok_or_else(|| refused(&"the parent's root records no head"))?;
-    let catalog = catalog.with_successors(catalogs.successors.of(&parent_meta));
-    let cut = match (pin.exact, pin.cap) {
-        (Some((version, time)), _) => {
-            if time < catalog.fold().read_floor() {
-                return Err(Anomaly::from_code(crate::errors::BASIS_RETIRED, "The fork's exact cut is below the parent's history floor"));
-            }
-            Some(Cut { basis: Basis::new(*parent.as_bytes(), version.0), system_time: time })
-        }
-        (None, Some(time)) => Some(capped_cut(&catalog, &parent_meta, *parent.as_bytes(), pin.root_lsn, time, catalogs).await?),
-        (None, None) => None,
+    let head = open(root(parent, &publish), &publish, catalogs).await?;
+    let storage = Arc::new(BufferPool::new(Arc::clone(&catalogs.store), BATCH_LOOKUP_POOL_BYTES, Arc::clone(&catalogs.monotonic)));
+    let selected = open_basis(
+        &head, &storage, BasisHead::Applied(publish.frontier), request,
+        Version(publish.writer_history_floor), Timestamp::MIN, None, (),
+    ).await?;
+    Ok((head, publish, selected))
+}
+
+async fn open_inherited_catalog(database: Uuid, registered: RegisteredRetainedRoot, pin: ForkPin, birth_time: Timestamp, catalogs: &Catalogs) -> Result<HeadState> {
+    let refused = |detail: &dyn std::fmt::Display| install_refused(detail);
+    let parent = registered.database();
+    let request = match (pin.exact, pin.cap) {
+        (_, Some(time)) => BasisRequest::AsOf(time),
+        (Some((version, _)), None) => BasisRequest::Exact(version),
+        (None, None) => BasisRequest::Head,
     };
-    let catalog = catalog.reincarnate(database_id(database), Version(pin.root_lsn.0))
+    let (parent_head, publication, selected) = open_fork_basis(registered, request, None, catalogs).await?;
+    let parent_meta = &parent_head.meta;
+    let recorded = selected.recorded_time().unwrap_or(Timestamp::MIN);
+    if let Some(asserted) = pin.exact && (selected.cut().version(), recorded) != asserted {
+        return Err(Anomaly::from_code(crate::errors::FORK_PAST_ROOT, "The fork's cut disagrees with its registered history"));
+    }
+    let cut = Cut { basis: selected.cut(), system_time: recorded };
+    let catalog = parent_head.catalog().reincarnate(database_id(database), Version(pin.root_lsn.0))
         .with_published(parent_meta.head().system_time, parent_meta.retention().readable_window(), None);
     let tx_id = i64::try_from(pin.root_lsn.0).map(TxId).map_err(|_| refused(&"the fork position exceeds the transaction id range"))?;
     let edge = ForkEdge { predecessor: database_id(parent), through: pin.root_lsn, evidence: pin.root };
-    let parent_head = parent_meta.head();
-    let root = if cut.is_some_and(|cut| cut.basis.version() > parent_head.basis.version() || cut.system_time > parent_head.system_time) {
-        // A root may cover control frames above the last batch recorded in
-        // its data fold. Only its registered publication can extend that bound.
-        let registered = RegisteredRetainedRoot::require(
-            catalogs.store.as_ref(), parent, logkeeper_contract::Lsn(pin.root_lsn.0), pin.root,
-        ).await?;
-        let (_, image) = registered.image(catalogs.store.as_ref()).await?;
-        BirthRoot { version: image.root_publish.frontier, time: image.root_publish.t_through }
-    } else {
-        BirthRoot { version: parent_head.basis.version(), time: parent_head.system_time }
-    };
-    let mut meta = DbHead::fork_child_at_root(&parent_meta, *parent.as_bytes(), *database.as_bytes(), pin.root_lsn, root, cut, edge, catalogs.fold_meta_limits)
+    let root = BirthRoot { version: publication.frontier, time: publication.t_through };
+    let mut meta = DbHead::fork_child_at_root(parent_meta, *parent.as_bytes(), *database.as_bytes(), pin.root_lsn, root, Some(cut), pin.cap.or(selected.effective_cap()), edge, catalogs.fold_meta_limits)
         .map_err(|error| refused(&error))?;
     let system_time = meta.head().system_time;
     meta.census_fold_mut().start_moments(birth_time);
@@ -264,7 +258,8 @@ pub async fn open_fork_birth(registered: &RegisteredForkBirth, catalogs: &Catalo
     let database = registered.database();
     let fork = registered.fork();
     if fork.filtered.is_none() && fork.shared.is_none() {
-        return open_inherited_catalog(database, fork.parent, ForkPin { root_lsn: Lsn(fork.at), root: fork.root, cap: None, exact: None }, fork.birth_time, catalogs).await;
+        let parent = RegisteredRetainedRoot::require(catalogs.store.as_ref(), fork.parent, logkeeper_contract::Lsn(fork.at), fork.root).await?;
+        return open_fork(database, parent, None, None, fork.birth_time, catalogs).await;
     }
     open_projected_birth(database, fork, catalogs).await
 }
@@ -323,25 +318,6 @@ async fn open_projected_birth(database: Uuid, fork: &crate::durable_roots::ForkR
 
 /// The buffer pool a capped fork's open reads the parent root's batch times through.
 const BATCH_LOOKUP_POOL_BYTES: usize = 16 << 20;
-
-/// The parent's cut a fork capped at `time` reads its root as of: the last batch at or before `time`.
-async fn capped_cut(
-    catalog: &BoundedCatalog, parent_meta: &DbHead, parent: [u8; 16], root_lsn: Lsn, time: Timestamp, catalogs: &Catalogs,
-) -> Result<Cut> {
-    if time < catalog.fold().read_floor() {
-        return Err(Anomaly::from_code(crate::errors::BASIS_RETIRED, "The fork's cap is below the parent's history floor"));
-    }
-    let tx_id = i64::try_from(root_lsn.0).map(TxId).map_err(|_| Anomaly::from_code(crate::errors::FORK_POSITION, "The fork position exceeds the transaction id range"))?;
-    let head = HeadState::from_parts(catalog.clone(), Arc::new(parent_meta.clone()),
-        LiveIndex::new(Some(TransactionKey { tx_id, system_time: parent_meta.head().system_time }), TrieConfig::default()),
-        catalogs.lineage_keys.clone())?;
-    let storage = Arc::new(BufferPool::new(Arc::clone(&catalogs.store), BATCH_LOOKUP_POOL_BYTES, Arc::clone(&catalogs.monotonic)));
-    let version = catalogs.batch_times.version_at(&head, &storage, time).await?;
-    let position = parent_meta.surviving_position_at(version.0, time);
-    parent_meta.check_not_undone(position)?;
-    Ok(Cut { basis: Basis::new(parent, position), system_time: time })
-}
-
 
 
 /// The root an `RootPublish` names: the top page named for its cut `through`.
@@ -500,19 +476,10 @@ mod tests {
     const CHILD: Uuid = Uuid::from_u128(2);
     const GROUP: [u8; 16] = [5; 16];
 
-    struct BatchTimes;
-
-    #[async_trait::async_trait]
-    impl ForkBatchTime for BatchTimes {
-        async fn version_at(&self, head: &HeadState, storage: &Arc<BufferPool>, time: Timestamp) -> Result<Version> {
-            crate::persisted::batch_at(head, storage, time).await
-        }
-    }
 
     fn catalogs() -> Catalogs {
         let memory = MemoryBudget::new(64 << 20);
         Catalogs {
-            batch_times: Arc::new(BatchTimes),
             head_extension: &crate::BaseHead,
             monotonic: rtdb_effects::system::monotonic(),
             store: rtdb_unit_store::memory::writer(), cache: PageCache::new(memory.scope_with_limit(1 << 20)), memory,
@@ -547,7 +514,27 @@ mod tests {
 
     async fn pinned_at(catalogs: &Catalogs, meta: &DbHead, root_lsn: Lsn) -> ForkPin {
         let empty = BoundedCatalog::empty(database_id(PARENT), Default::default(), catalogs.store.clone(), catalogs.lineage_keys.object_names().clone(), Arc::clone(&catalogs.cache));
-        let (root, _) = write_root(&catalogs.checkpoint(&empty, meta).unwrap(), &empty, root_lsn, &catalogs.store).await.unwrap();
+        let (root, sealed) = write_root(&catalogs.checkpoint(&empty, meta).unwrap(), &empty, root_lsn, &catalogs.store).await.unwrap();
+        let publish = RootPublish {
+            frontier: meta.head().basis.version(),
+            through: root_lsn,
+            root: root.digest,
+            codec: 0,
+            chain: [0; 32],
+            fold: sealed.fold_digest(root_lsn).unwrap(),
+            t_through: meta.head().system_time,
+            reader_lease_floor: Timestamp::MIN,
+            writer_history_floor: 0,
+        };
+        let through = logkeeper_contract::Lsn(root_lsn.0);
+        let image = crate::durable_roots::ColdImage::of(
+            &crate::durable_roots::ColdRoot::Root(crate::durable_roots::RootRef {
+                root_publish: publish, through, last_masking: logkeeper_contract::Lsn(0), depth: meta.fork_depth(),
+            }),
+            logkeeper_contract::RootBasis::Empty,
+        ).unwrap();
+        crate::durable_roots::root_object(PARENT, through).unwrap()
+            .write(catalogs.store.as_ref(), image.object().encode().unwrap()).await.unwrap();
         rtdb_unit_store::reclaim_ledger::CollectionRecords::new(catalogs.store.as_ref())
             .write_root_register(PARENT, 1, [(root_lsn.0, root.digest)], None).await.unwrap();
         ForkPin { root_lsn, root: root.digest, cap: None, exact: None }

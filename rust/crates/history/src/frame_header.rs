@@ -35,7 +35,7 @@ impl SuccessorGenesis {
 }
 
 /// The control fields of a `Record::Restored` frame opened through `FrameHeader.restore_digest`.
-/// `restore_time_micros` is the shared restore-cap cut time already public in `Heads`, never a wall clock.
+/// `restore_time_micros` is the R127 commit instant assigned to the marker by the writer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RestoredControlFields {
     pub marker_position: Lsn,
@@ -46,15 +46,17 @@ pub struct RestoredControlFields {
     pub restore_time_micros: Option<i64>,
 }
 
-const CANONICAL_RESTORE_VERSION: u8 = 2;
+const CANONICAL_RESTORE_VERSION: u8 = 3;
 
 impl RestoredControlFields {
     pub fn valid(&self) -> bool {
         self.marker_position > Lsn(0)
             && self.cap_position < self.marker_version
-            && (self.cap_position > Version(0) || (self.cap_time_micros.is_none() && self.restore_time_micros.is_none()))
+            && (self.cap_position > Version(0) || self.cap_time_micros.is_none())
             && self.previous_marker.is_none_or(|prev| prev > Version(0) && prev < self.marker_version)
-            && self.restore_time_micros == self.cap_time_micros
+            && self.restore_time_micros.is_some_and(|time| {
+                time < i64::MAX && self.cap_time_micros.is_none_or(|cap| cap < time)
+            })
     }
 
     /// Closed canonical encoding of `{marker_position, marker_version, cap, previous_marker, restore_time}`: no other fields,
@@ -132,7 +134,7 @@ impl RestoredControlFields {
     }
 }
 
-const RESTORED_OPENING_VERSION: u8 = 2;
+const RESTORED_OPENING_VERSION: u8 = 3;
 
 /// Keyless opening of a `Record::Restored` control record's fields `{marker, cap, previous_marker, restore_time}`
 /// against `FrameHeader.restore_digest`. Carries the domain-separated derived sub-salt `salt_r`, never the
@@ -1095,7 +1097,7 @@ mod tests {
             cap_position: rtdb_value::coord::Version(4),
             cap_time_micros: Some(400),
             previous_marker: Some(rtdb_value::coord::Version(5)),
-            restore_time_micros: Some(400),
+            restore_time_micros: Some(900),
         };
         let opening = RestoredRecordOpening { fields, salt: salt_r };
         let digest = opening.digest().unwrap();
@@ -1116,9 +1118,20 @@ mod tests {
             salt: salt_r,
         };
         assert!(!invalid.verifies_digest(digest).unwrap());
+        for time in [None, Some(400), Some(i64::MAX)] {
+            assert!(RestoredControlFields { restore_time_micros: time, ..fields }.encode_canonical().is_err());
+        }
+        let different_commit = RestoredRecordOpening {
+            fields: RestoredControlFields { restore_time_micros: Some(901), ..fields },
+            salt: salt_r,
+        };
+        assert!(!different_commit.verifies_digest(digest).unwrap());
 
         let encoded = opening.encode().unwrap();
         assert_eq!(RestoredRecordOpening::decode(&encoded).unwrap(), opening);
+        let mut old = encoded.clone();
+        old[0] = 2;
+        assert!(RestoredRecordOpening::decode(&old).is_err());
         assert!(!encoded.windows(32).any(|window| window == record_salt));
         assert_ne!(opening.salt, record_salt);
 

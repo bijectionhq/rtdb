@@ -141,7 +141,7 @@ impl FlushedDocs {
     /// The head after a restore back to batch 2 (cap 20) by the record at 10, advanced to `folded` when the head has
     /// folded that record.
     pub fn restored(&self, folded: Option<Cut>) -> CapturedHead {
-        let restore = Restore { position: 2, cap: Timestamp(20), at: 10, through: 9, root: [9; 32], kept: None, scope_change: None, previous_marker: None };
+        let restore = Restore { position: 2, cap: Timestamp(20), marker_commit: Some(Timestamp(20 + 1_000)), at: 10, through: 9, root: [9; 32], kept: None, scope_change: None, previous_marker: None };
         let meta = self.head.meta.restored(restore).unwrap();
         let meta = match folded {
             Some(cut) => meta.advance(cut).unwrap(),

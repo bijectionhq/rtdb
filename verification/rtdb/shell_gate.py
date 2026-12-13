@@ -4848,8 +4848,8 @@ class ShellTests(unittest.TestCase):
              "head.read(admitted.cut(), &head.all_tables()?).await",
              "head.read(admitted.cut(), &[]).await"),
             ("a query read carries the captured head and its admitted cut",
-             "AdmittedCut::from_head(head.fold().clone(), cut, selector.cap)",
-             "AdmittedCut::from_head(head.fold().clone(), cut, None)"),
+             "AdmittedCut::from_basis(open(head, storage, selector).await?, selector.cap)",
+             "AdmittedCut::from_basis(open(head, storage, selector).await?, None)"),
             ("statement residency retains a typed read at the captured cut",
              "admitted.cap().map_or(cut, |cap| cap.min(cut))",
              "admitted.cap().unwrap_or(cut)"),
@@ -6102,7 +6102,7 @@ class ShellTests(unittest.TestCase):
         shell = "shard-restore"
         replica = "a replica restore records home's mark with the same eviction and kept name, and keeps the fork caps and pins"
         home = "home's restore records its mark, evicts past MAX_RESTORES with the kept name, and names the kept fork"
-        push = "self.restores.push(Restore { position, cap, at, through, root, kept: kept.as_ref().map(|kept| kept.child), scope_change, previous_marker });"
+        push = "self.restores.push(Restore { position, cap, marker_commit, at, through, root, kept: kept.as_ref().map(|kept| kept.child), scope_change, previous_marker });"
         recorded = "        index.lineage.record_restore(restore);\n        Ok(restored)\n    }"
         for law, original, replacement in (
             (replica, recorded, "        Ok(restored)\n    }"),
@@ -6407,11 +6407,11 @@ class ShellTests(unittest.TestCase):
     def test_a_single_stream_fork_uses_its_signed_root_image_version(self):
         for shell, law, original, mutant in (
             ("restore-scales", "a single-stream fork bounds the inherited cut by the authenticated image's version",
-             "version: parent_head.basis.version(),", "version: Version(pin.root_lsn.0),"),
+             "version: publication.frontier, time:", "version: Version(pin.root_lsn.0), time:"),
             ("restore-scales", "exact fork cuts above the last batch use the registered publication",
-             "version: image.root_publish.frontier,", "version: Version(pin.root_lsn.0),"),
+             "BasisHead::Applied(publish.frontier), request,", "BasisHead::Applied(Version(publish.through.0)), request,"),
             ("restore-scales", "an as-of fork stages the exact version the opened birth inherited",
-             "head.meta.inherited_birth_version().zip(fork.as_of())", "Some(Version(fork.at)).zip(fork.as_of())"),
+             "let stage_cut = origin.exact;", "let stage_cut = Some((Version(fork.at), Timestamp::MIN));"),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 
@@ -6438,7 +6438,7 @@ class ShellTests(unittest.TestCase):
              "opener.reader_at_head(log, observed.head, buffers.object_store().as_ref(), None).await?",
              "opener.recorded_reader_at_head(log, observed.head).await?"),
             ("the restore frontier is opened at the expected head generation and projected in versions",
-             "_ => head.cut().basis.version(),", "_ => Version(recorded_lsn.0),"),
+             "_ => head.applied_version(),", "_ => Version(recorded_lsn.0),"),
             ("an unchanged restore and its optional kept fork use the recorded frontier version",
              "if target_position == frontier && custody_edep.is_none() {", "if target_position.0 == lsn && custody_edep.is_none() {"),
             ("an unchanged restore and its optional kept fork use the recorded frontier version",
@@ -6458,7 +6458,7 @@ class ShellTests(unittest.TestCase):
             ("restore-scales", "the unseated fork is recognized by its root LSN and exposes the inherited version",
              "if state.head != Lsn(root_lsn.0) { return None; }", "if state.stream.version(state.head).ok() != Some(Version(root_lsn.0)) { return None; }"),
             ("restore-scales", "the unseated fork's no-op comparison uses the logical head",
-             "version >= current", "version.0 >= self.database.state().head.0"),
+             ".is_ok_and(|head| version >= head)", ".is_ok_and(|_| version.0 >= self.database.state().head.0)"),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
 
@@ -6500,10 +6500,10 @@ class ShellTests(unittest.TestCase):
     def test_a_timed_fork_and_awake_restore_check_the_registered_root_version(self):
         for law, original, mutant in (
             ("timed fork and awake restore check the registered publication frontier",
-             "!publish.covers_version(head.cut().basis.version())", "head.cut().basis.position() > root.identity().0"),
+             "root_publish.covers_version(frontier)", "root_publish.through.0 >= frontier.0"),
             ("timed fork and awake restore check the registered publication frontier",
-             "at: Option<rtdb_value::coord::Lsn>) -> Result<(RegisteredRetainedRoot, RootPublish)>",
-             "at: Option<u64>) -> Result<(RegisteredRetainedRoot, RootPublish)>"),
+             "self.open_pinned_fork(registered, child, from, Some(frontier)).await?",
+             "self.open_pinned_fork(registered, child, from, None).await?"),
             ("a publication covers versions through its logical frontier",
              "version <= self.frontier", "version.0 <= self.through.0"),
         ):
@@ -8437,8 +8437,8 @@ class ShellTests(unittest.TestCase):
             (law5, 'index.row_addresses.rewind(rtdb_value::coord::Version(restore.position));\n', ''),
             (law6, '.filter(|defined| defined.basis.position() <= cap)',
              ''),
-            (law7, '|| (cap, position) >= (head.system_time, head.basis.position())',
-             '|| cap >= head.system_time'),
+            (law7, '|| position >= at || cap > head.system_time',
+             '|| cap > head.system_time'),
             (law9, 'metadata.fold_global(&self.head.meta, version, time)?',
              'metadata.fold_global(&self.head.meta, version, self.head.meta.head().system_time)?'),
             (law10, 'metadata.fold_global(meta, version, time).map(Arc::new)',
@@ -8498,17 +8498,17 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             shell, "restore time resolves later versions before falling back to an inherited cut",
-            "inherited_cut.filter(|cut| position <= cut.position)",
-            ("inherited_cut", "inherited_cut.filter(|cut| position < cut.position)"),
+            "let opened = self.open_restore_basis(observed, floor, BasisRequest::AsOf(time)).await?;",
+            ("let opened = self.open_restore_basis(observed, floor, BasisRequest::Exact(Version(floor.position))).await?;",),
         )
         self.check_rejected_replacements(
             shell, "an awake restore persists the validated version of its time cut",
-            "position, cap: point.cap, at: at_version.0",
-            ("position: floor.position, cap: point.cap, at: at_version.0",),
+            "position, cap: point.cap, marker_commit: Some(time), at: at_version.0",
+            ("position: floor.position, cap: point.cap, marker_commit: Some(time), at: at_version.0",),
         )
         self.check_forbidden_replacements(
             shell, "an inherited cut at the requested time cannot bypass the surviving version lookup",
-            "let inherited_cut = (inherited.is_some() && floor.time_micros == Some(time.0))",
+            "let opened = self.open_restore_basis(observed, floor, BasisRequest::AsOf(time)).await?;",
             ("if inherited.is_some() && floor.time_micros == Some(time.0) {\n            return Ok(TerminalCut { position: floor.position, time_micros: floor.time_micros });\n        }\n        let inherited_cut = None",),
         )
         self.check_rejected_replacements(
@@ -8532,7 +8532,7 @@ class ShellTests(unittest.TestCase):
             (shell, "a fork rewrite clips file assertions using the inherited cap",
              "events.retain(|event| !cap.hides(&event.header()));", "events.retain(|event| event.system_from <= cap.system_time);"),
             (shell, "a fork by time records its resolved version in the birth image",
-             "fork.cut = ForkCut::Exact { position: version.0, time, cap: Some(cap) };", "fork.cut = ForkCut::AsOf(cap);"),
+             "Some((version, time)) => ForkCut::Exact { position: version.0, time, cap: self.point.cap },", "Some((version, time)) => ForkCut::Exact { position: self.point.at, time, cap: self.point.cap },"),
             ("fold-subfolds", "the lowest cap of a reached basis root limits visibility",
              ".min_by_key(|cap| (cap.system_time, cap.position)).copied()", ".min_by_key(|cap| cap.system_time).copied()"),
             ("fold-subfolds", "fork definitions are selected at the cap and rebased to the child",
@@ -9243,7 +9243,7 @@ class ShellTests(unittest.TestCase):
             ("CUT-T restore judges the folded head's cut and passes the restore cap through",
              "let (cap, position, at) = (restore.cap, restore.position, restore.at);", "let (cap, position, at) = (restore.cap, restore.at, restore.at);"),
             ("CUT-T in-place restore keeps the content cut's time and version in lineage",
-             "(cap, position) >= (head.system_time, head.basis.position())", "position >= head.basis.position()"),
+             "self.caps.push(ForkCap { at, position, system_time: cap });", "self.caps.push(ForkCap { at, position: at, system_time: cap });"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -12706,8 +12706,8 @@ class ShellTests(unittest.TestCase):
             ("parking cannot raise the annex from inside the inherited prefix", inherited_floor,
              inherited_floor.replace("return Ok(RestorableFloor::default());",
                                      "position = head.meta.birth_edge().unwrap().through.0.saturating_add(1);")),
-            ("rewind retirement is strictly below the observed floor", "if position < floor.position || restores.iter()",
-             "if position <= floor.position || restores.iter()"),
+            ("rewind retirement is strictly below the observed floor", "self.open_restore_basis(&observed, floor, BasisRequest::Exact(target)).await?",
+             "self.open_restore_basis(&observed, RestorableFloor::default(), BasisRequest::Exact(target)).await?"),
             ("loss floor reads the signed SucceedsLoss birth for its recorded predecessor",
              "if inherited != Some(point.cut.basis.version()) {", "if false {"),
             ("the birth proof verifies the childs opening at its singleton batch", "|| seal.last != genesis.base || seal.previous_last",
@@ -14133,6 +14133,35 @@ class ShellTests(unittest.TestCase):
              ("root.root_publish.through == self.identity().0",)),
         ):
             self.check_rejected_replacements("floor-raise", law, original, mutants)
+
+    def test_hosted_basis_authenticates_the_interval_and_applies_both_floors(self):
+        for shell, law, original, changes in (
+            ("hosted-history-basis", "AsOf refuses the signed open interval before using the observed Head",
+             "if asked >= commit {", ("if asked > commit {", "if asked >= link.cap_time.unwrap_or(Timestamp::MIN) {")),
+            ("hosted-history-basis", "AsOf refuses the signed open interval before using the observed Head",
+             "if asked > link.cap_time.unwrap_or(Timestamp::MIN) {",
+             ("if asked >= link.cap_time.unwrap_or(Timestamp::MIN) {",)),
+            ("hosted-history-basis", "AsOf chooses the greatest eligible surviving version and preserves its asked time separately",
+             "is_none_or(|time| time <= asked)", ("is_none_or(|time| time < asked)",)),
+            ("hosted-history-basis", "the Exact version cannot round down and both restore endpoints survive",
+             "BasisSelector::Exact(version) => version,", ("BasisSelector::Exact(_) => self.head.version(),",)),
+            ("hosted-history-basis", "a reopened restore index keeps the signed cap time and marker instant after feed eviction",
+             "marker_commit: mark.marker_commit_micros.map(Timestamp),", ("marker_commit: mark.cap.map(Timestamp),",)),
+            ("hosted-history-basis", "a recorded head uses the register time including its absence",
+             "return Ok(time);\n        }\n        data_time",
+             ("return data_time(head, buffers, &restores, version).await;\n        }\n        data_time",)),
+            ("hosted-history-basis", "raw undone batch rows cannot supply the recorded data time",
+             "batch.is_none_or(|(at, _)| at < restore.marker)", ("false",)),
+            ("hosted-history-basis", "cold receipt retry checks the marker instant against the separately authenticated opening",
+             "|| sealed_restore.restore_time_micros() != recorded.restore.marker_commit.map(|time| time.0)",
+             ("|| false",)),
+            ("restorable-floor", "History refuses strictly below the selected version floor",
+             "version < self.version_floor", ("version <= self.version_floor",)),
+            ("restorable-floor", "History compares recorded data time to its own inclusive floor",
+             "recorded_time.unwrap_or(Timestamp::MIN) < floor",
+             ("recorded_time.unwrap_or(Timestamp::MIN) <= floor", "self.head.version().0 < floor.0")),
+        ):
+            self.check_rejected_replacements(shell, law, original, changes)
 
     def test_registered_catalog_identity_and_restore_coverage_keep_their_coordinates(self):
         self.check_rejected_replacements(

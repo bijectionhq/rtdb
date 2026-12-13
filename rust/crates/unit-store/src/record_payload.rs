@@ -309,7 +309,7 @@ mod tests {
             cap_position: rtdb_value::coord::Version(2),
             cap_time_micros: Some(200),
             previous_marker: Some(rtdb_value::coord::Version(4)),
-            restore_time_micros: Some(200),
+            restore_time_micros: Some(700),
         };
         let payload = RecordPayload::new(plain).unwrap();
         let restored = payload.restored_opening(fields).unwrap();

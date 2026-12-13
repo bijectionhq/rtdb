@@ -1,4 +1,5 @@
 mod batch_times;
+mod open_basis;
 pub mod history;
 mod page_reader;
 mod read_set;
@@ -7,6 +8,7 @@ mod visible;
 use rtdb_format::event::{StoredEvent, StoredOperation};
 
 pub use batch_times::{batch_at, batch_time, batch_written_at, recorded_batch, recorded_time, records_transaction};
+pub use open_basis::{BasisHead, BasisRequest, open_basis, surviving_data_time};
 mod read_demand;
 pub use read_demand::{basis_ahead, projected, read_admission, read_with_limit, source_cut, visible_to_labels};
 pub use page_reader::*;

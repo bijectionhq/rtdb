@@ -606,10 +606,11 @@ impl IndexHead {
     /// Home's restore folded into the index registers as [`crate::history::DbHead::restored`] folds it: the lineage
     /// records it and caps what it undid, and the definitions go back to those set by its cap.
     fn restore(&mut self, record: Restored, previous: TimedCut) -> Result<()> {
-        let Restored { cap, position, at, root, kept, scope_change, previous_marker } = record;
+        let Restored { cap, marker_commit_micros, position, at, root, kept, scope_change, previous_marker } = record;
         let restore = RestoreRecord {
             position: position.0,
             cap: Timestamp(cap),
+            marker_commit: Some(Timestamp(marker_commit_micros)),
             at: self.cut.basis.position(),
             through: at.0,
             root,
@@ -617,8 +618,10 @@ impl IndexHead {
             scope_change,
             previous_marker: previous_marker.map(|marker| marker.0),
         };
-        if restore.at <= previous.basis.position() || restore.position > previous.basis.position()
-            || (restore.cap, restore.position) >= (previous.system_time, previous.basis.position())
+        if restore.at <= previous.basis.position() || restore.position >= restore.at
+            || restore.cap > previous.system_time || marker_commit_micros <= previous.system_time.0
+            || self.lineage.restore_links().find_map(|link| link.marker_commit)
+                .is_some_and(|commit| marker_commit_micros <= commit.0)
         {
             return Err(Anomaly::from_code(crate::errors::RESTORE_PAST_HEAD, "A restore goes back to a batch below the head it restores"));
         }
@@ -1376,7 +1379,7 @@ mod tests {
         let inventory = crate::catalog::roots::base_inventory();
         let head = initial(()).fold(Cut::new([1; 16], 9), Some(Timestamp(900)), Some(Timestamp(800)), &Entry::default(), &inventory).unwrap();
         let restored = Entry::single(&Restored {
-            cap: 300,
+            cap: 300, marker_commit_micros: 1_000,
             position: rtdb_value::coord::Version(3),
             at: rtdb_value::coord::Lsn(9),
             root: [9; 32],
@@ -1389,7 +1392,7 @@ mod tests {
         let installed = DbHead::genesis([1; 16])
             .advance(TimedCut { basis: Cut::new([1; 16], 9), system_time: Timestamp(900) }).unwrap()
             .restored(RestoreRecord {
-                position: 3, cap: Timestamp(300), at: 10, through: 9, root: [9; 32],
+                position: 3, cap: Timestamp(300), marker_commit: Some(Timestamp(1_000)), at: 10, through: 9, root: [9; 32],
                 kept: Some(KeptFork { child: [2; 16], name: "kept".into() }), scope_change: None, previous_marker: None,
             }).unwrap();
         assert_eq!(folded.index().fork_caps(), installed.fork_caps());
@@ -1589,7 +1592,7 @@ mod tests {
         let window = Entry::single(&HistoryWindow { micros: 60_000_000 }).unwrap();
         let head = initial(()).fold(Cut::new([1; 16], 9), Some(Timestamp(900)), Some(Timestamp(800)), &window, &inventory).unwrap();
         let restored = Entry::single(&Restored {
-            cap: 300, position: rtdb_value::coord::Version(3), at: rtdb_value::coord::Lsn(9), root: [9; 32],
+            cap: 300, marker_commit_micros: 1_000, position: rtdb_value::coord::Version(3), at: rtdb_value::coord::Lsn(9), root: [9; 32],
             kept: Some(rtdb_history::lineage::KeptFork { child: rtdb_value::coord::DatabaseId([2; 16]), name: "kept".into() }),
             scope_change: None, previous_marker: None,
         }).unwrap();
@@ -1598,7 +1601,7 @@ mod tests {
             .fold_control(&control_section(&HistoryWindow { micros: 60_000_000 }), 9).unwrap()
             .advance(TimedCut { basis: Cut::new([1; 16], 9), system_time: Timestamp(900) }).unwrap()
             .restored(RestoreRecord {
-                position: 3, cap: Timestamp(300), at: 10, through: 9, root: [9; 32],
+                position: 3, cap: Timestamp(300), marker_commit: Some(Timestamp(1_000)), at: 10, through: 9, root: [9; 32],
                 kept: Some(KeptFork { child: [2; 16], name: "kept".into() }), scope_change: None, previous_marker: None,
             }).unwrap();
         let index = folded.index();

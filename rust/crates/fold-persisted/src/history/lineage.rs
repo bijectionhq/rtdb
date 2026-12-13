@@ -1,7 +1,7 @@
 //! Where a database stands in its fork family: the lineage that seals its keyrings, the fork that made it, its
 //! ancestors and their caps, the loss it succeeds and the restores done in place.
 
-use rtdb_history::lineage::RestoreMark;
+use rtdb_history::basis::RestoreLink;
 use {rtdb_value::coord::Version, crate::catalog::publish::ForkEdge, rtdb_keys::names::LineageId};
 
 use rtdb_history::lineage::fork_pins::ForkPins;
@@ -31,9 +31,8 @@ pub(crate) struct Lineage {
     pub(crate) fork_pins: ForkPins,
     /// The newest in-place restores of this database id, oldest first, at most [`super::MAX_RESTORES`].
     pub(crate) restores: Vec<Restore>,
-    /// The newest restore dropped from `restores` past [`super::MAX_RESTORES`], so that a cursor below the feed's floor
-    /// learns of the last restore its gap held.
-    pub(crate) evicted_restore: Option<RestoreMark>,
+    /// Compact restore links outliving their feed records, oldest first.
+    pub(crate) evicted_restore: Vec<RestoreLink>,
     /// The name each kept restore's fork is bound to, by the fork.
     pub(crate) kept_names: Map<[u8; 16], String>,
 }
@@ -42,7 +41,7 @@ impl Lineage {
     pub(crate) fn genesis(database_id: [u8; 16]) -> Self {
         Self {
             id: LineageId(database_id), edge: None, depth: 0, succeeds_loss: None, ancestors: Vec::new(), caps: Vec::new(),
-            fork_pins: ForkPins::default(), restores: Vec::new(), evicted_restore: None, kept_names: Map::new(),
+            fork_pins: ForkPins::default(), restores: Vec::new(), evicted_restore: Vec::new(), kept_names: Map::new(),
         }
     }
 

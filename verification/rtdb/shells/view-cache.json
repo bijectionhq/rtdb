@@ -89,7 +89,7 @@
         "rust/crates/writer/src/pipeline/writer/ports.rs"
       ],
       "require": {
-        "planned head control confirms the same settled writer head it returns": "database\\.seat_lifecycle\\(\\)\\.confirm_cut\\(cut\\)\\.await\\?;\\s*Ok\\(\\(database\\.head\\(\\), database\\.erasure_reader\\.mark\\(\\)\\)\\)"
+        "planned head control confirms the same settled writer head it returns": "database\\.seat_lifecycle\\(\\)\\.confirm_cut\\(cut\\)\\.await\\?;\\s*let head = database\\.state\\(\\)\\.capture_basis\\(database\\.head\\(\\)\\)\\?;\\s*Ok\\(\\(head, database\\.erasure_reader\\.mark\\(\\)\\)\\)"
       }
     },
     {
@@ -98,7 +98,7 @@
       ],
       "require": {
         "the cell makes the requested tables resident on the same captured head": "pub async fn read\\(head: &HeadState, cut: Cut, tables: &\\[TableRef\\]\\) -> Result<DatabaseRead> \\{\\s*rtdb_fold_persisted::read::open\\(head, cut, tables\\)\\.await\\.map\\(DatabaseRead::from\\)",
-        "a query read carries the captured head and its admitted cut": "pub async fn admit\\(head: &CapturedHead, storage: &DatabaseFiles, selector: ReadSelector\\) -> Result<AdmittedCut> \\{\\s*let cut = resolve\\(head, storage, selector\\)\\.await\\?;\\s*AdmittedCut::from_head\\(head\\.fold\\(\\)\\.clone\\(\\), cut, selector\\.cap\\)"
+        "a query read carries the captured head and its admitted cut": "pub async fn admit\\(head: &CapturedHead, storage: &DatabaseFiles, selector: ReadSelector\\) -> Result<AdmittedCut> \\{\\s*AdmittedCut::from_basis\\(open\\(head, storage, selector\\)\\.await\\?, selector\\.cap\\)"
       }
     },
     {

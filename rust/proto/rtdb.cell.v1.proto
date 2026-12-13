@@ -175,7 +175,7 @@ message RestoredRecordOpening {
   rtdb.data.v1.Cut cap = 2;
   // The immediately preceding Restored marker version, or absent for the first restore after birth.
   optional uint64 previous_marker = 3;
-  // The shared restore-cap cut time already public in Heads, or absent when untimed.
+  // The authenticated R127 commit instant of the Restored marker. Required in a valid opening.
   optional int64 restore_time_micros = 4;
   // Derived 32-byte sub-salt salt_r = SHA-256("rtdb/restore-open-salt/v1\0" || record_salt).
   // FrameHeader.restore_digest equals SHA-256("rtdb/restore-open/v1\0" || salt_r || plaintext).

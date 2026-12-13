@@ -236,6 +236,7 @@ mod tests {
         let sections = rtdb_history::Entry::new(vec![
             rtdb_value::schema::Framed::encode(&rtdb_history::lineage::Restored {
                 cap: 200,
+                marker_commit_micros: 500,
                 position: Version(2),
                 at: PosLsn(4),
                 root: [7; 32],
@@ -300,7 +301,7 @@ mod tests {
             cap_position: rtdb_value::coord::Version(0),
             cap_time_micros: None,
             previous_marker: None,
-            restore_time_micros: None,
+            restore_time_micros: Some(500),
         };
         let (mut opening, sealed, _) = restore_frame(&log, Lsn(1), claimed, &encoded_record).await;
         assert!(opening.header.restore_digest().unwrap().is_some());
@@ -361,7 +362,7 @@ mod tests {
             cap_position: rtdb_value::coord::Version(0),
             cap_time_micros: None,
             previous_marker: None,
-            restore_time_micros: None,
+            restore_time_micros: Some(500),
         };
         let (direct_opening, direct_sealed, _) = restore_frame(&log, Lsn(2), direct_claimed, &encoded_record).await;
         let direct_commit = direct_opening.commitment().unwrap();

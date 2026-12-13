@@ -57,12 +57,18 @@ pub struct AppliedHead {
 
 impl AppliedHead {
     fn of(follower: &Follower, services: &FollowedServices, ended: bool) -> Self {
-        let head = follower.head().map(|head| services.masked(&head));
+        let head = follower.committed()
+            .map(|state| state.capture_basis(services.masked(state.transactions.head())))
+            .transpose();
+        let (head, mapping_fault) = match head {
+            Ok(head) => (head, None),
+            Err(fault) => (None, Some(fault)),
+        };
         Self {
             position: follower.position(),
             epoch: follower.epoch(),
             head,
-            fault: follower.regressed().cloned(),
+            fault: follower.regressed().cloned().or(mapping_fault),
             opening: AuthenticatedOpening::followed(follower),
             ended,
         }
@@ -70,7 +76,7 @@ impl AppliedHead {
 
     /// The basis position of the applied head; zero before the follower loaded any root or record.
     pub fn cut_position(&self) -> u64 {
-        self.head.as_ref().map_or(0, |head| head.cut().basis.position())
+        self.head.as_ref().map_or(0, |head| head.applied_version().0)
     }
 
     /// Whether a read that must see `min_cut` may read this head: it has applied a cut at or above `min_cut`.

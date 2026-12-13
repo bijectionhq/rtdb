@@ -3,8 +3,8 @@
 //! The session is the sole producer of [`ReadSelector`], and the cell is its sole resolver against its held head:
 //! - a `floor` above the resolved point refuses `rtdb/basis-ahead`;
 //! - a resolved point below the history floor refuses `rtdb/history-window`;
-//! - `AsOf` resolves through the batch-time index;
-//! - `Exact` and `AsOf` enforce Amendment 3 (`rtdb/undone` strictly inside an in-place restore's `(cap, marker)`).
+//! - `AsOf` resolves through the retained batch and restore indexes;
+//! - `Exact` refuses undone versions, and `AsOf` refuses times strictly between the cap and marker commit instants.
 
 use rtdb_value::{coord::{Cut as Basis, Version}, timestamp::Timestamp};
 
@@ -18,7 +18,7 @@ pub enum ReadPoint {
     Linearizable,
     /// One exact committed cut.
     Exact(Basis),
-    /// The last batch at or before a system time.
+    /// The greatest surviving version at or before a system time.
     AsOf(Timestamp),
 }
 

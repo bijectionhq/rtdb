@@ -13,7 +13,7 @@
         "rust/crates/writer/src/pipeline/fork.rs"
       ],
       "require": {
-        "a parked database's fork and loss successor are judged once its root is loaded, and a refusal closes the opened edge": "let result = async \\{\\s*self\\.database\\.install_committed\\(state\\?\\);[\\s\\S]*?\\}\\.await;\\s*if result\\.is_err\\(\\) \\{\\s*rtdb_unit_store::crypt::lineage::close_edge\\(self\\.database\\.store\\.as_ref\\(\\), parent, child\\)\\.await\\?;\\s*\\}\\s*result"
+        "a parked database's fork and loss successor are judged once its root is loaded, and a refusal closes the opened edge": "registered\\.pin_fork\\([^;]+\\)\\.await\\?;[\\s\\S]*?self\\.fork_cut\\(registered, from, ceiling\\)\\.await\\?;[\\s\\S]*?if result\\.is_err\\(\\) \\{\\s*rtdb_unit_store::crypt::lineage::close_edge\\(self\\.database\\.store\\.as_ref\\(\\), parent, child\\)\\.await\\?;"
       }
     },
     {
