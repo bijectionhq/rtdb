@@ -534,18 +534,44 @@ async fn a_requested_block_flushes_a_writer_whose_policy_calls_for_a_cut() {
     let (_cell, clock, writer, _) = clocked_writer().await;
     writer.write().transact(write(1, "one", None).into(), &CancellationToken::new()).await.unwrap();
     let AttachmentHealth::Writing { unflushed_bytes: before, .. } = writer.placed().health().status() else { panic!("{:?}", writer.placed().health().status()) };
-    clock.fetch_add(61_000_000, Ordering::Relaxed);
+    clock.advance_by(61_000_000);
     assert!(writer.placed().health().finish_block().await.unwrap(), "a write past the flush age is cut");
     let AttachmentHealth::Writing { unflushed_bytes, .. } = writer.placed().health().status() else { panic!("{:?}", writer.placed().health().status()) };
     assert!(unflushed_bytes < before, "the cut absorbs the write");
 }
 
-async fn clocked_writer() -> (HostedCell, Arc<AtomicI64>, Attachment, Seat) {
-    let clock = Arc::new(AtomicI64::new(10));
-    let cell = HostedCell::new({
-        let clock = Arc::clone(&clock);
-        Arc::new(move || Timestamp(clock.load(Ordering::Relaxed)))
-    });
+/// A single test clock advances both the writer's wall time and the keeper witness used to stamp commits.
+struct HostedClock {
+    wall: Arc<AtomicI64>,
+    logs: fixtures::cell_logs::CellLogs,
+}
+
+impl HostedClock {
+    fn new(micros: i64) -> (HostedCell, Self) {
+        let wall = Arc::new(AtomicI64::new(micros));
+        let current = Arc::clone(&wall);
+        let cell = HostedCell::new(Arc::new(move || Timestamp(current.load(Ordering::SeqCst))));
+        let clock = Self { wall, logs: cell.logs().clone() };
+        clock.advance_to(micros);
+        (cell, clock)
+    }
+
+    fn now(&self) -> Timestamp {
+        Timestamp(self.wall.load(Ordering::SeqCst))
+    }
+
+    fn advance_to(&self, micros: i64) {
+        self.logs.set_keeper_interval(micros, micros + 1);
+        self.wall.store(micros, Ordering::SeqCst);
+    }
+
+    fn advance_by(&self, micros: i64) {
+        self.advance_to(self.now().0 + micros);
+    }
+}
+
+async fn clocked_writer() -> (HostedCell, HostedClock, Attachment, Seat) {
+    let (cell, clock) = HostedClock::new(10);
     let id = Uuid::from_u128(1);
     cell.create(id).await;
     let seat = Seat::new(cell.writer(id, 1).await);
@@ -556,18 +582,18 @@ async fn clocked_writer() -> (HostedCell, Arc<AtomicI64>, Attachment, Seat) {
 #[tokio::test]
 async fn a_historical_read_is_served_from_the_history_floor_on_and_refused_below_it() {
     let (cell, clock, writer, seat) = clocked_writer().await;
-    let now = || Timestamp(clock.load(Ordering::Relaxed));
+    let now = || clock.now();
     let cancellation = CancellationToken::new();
     let first = writer.write().transact(write(1, "one", None).into(), &cancellation).await.unwrap();
-    clock.store(20, Ordering::Relaxed);
+    clock.advance_to(20);
     let second = writer.write().transact(write(2, "two", None).into(), &cancellation).await.unwrap();
     seat.maintenance().set_history_window(Duration::from_micros(5)).await.unwrap();
     seat.maintenance().retained_root(None).await.unwrap();
     let floor = seat.maintenance().history_floor().await.unwrap();
     assert!(first.system_time < floor && floor <= second.system_time, "the floor trails the root by the window");
-    clock.store(30, Ordering::Relaxed);
+    clock.advance_to(30);
     writer.write().transact(write(3, "three", None).into(), &cancellation).await.unwrap();
-    clock.store(40, Ordering::Relaxed);
+    clock.advance_to(40);
 
     let view = writer.query().admit(ReadSelector::exact(second.basis), now(), &cancellation).await.unwrap();
     assert_eq!(view.cut().basis, second.basis);
@@ -583,12 +609,12 @@ async fn a_historical_read_is_served_from_the_history_floor_on_and_refused_below
 #[tokio::test]
 async fn a_read_six_days_back_is_served_under_the_default_seven_day_window() {
     let (cell, clock, writer, seat) = clocked_writer().await;
-    let now = || Timestamp(clock.load(Ordering::Relaxed));
+    let now = || clock.now();
     let cancellation = CancellationToken::new();
     let first = writer.write().transact(write(1, "one", None).into(), &cancellation).await.unwrap();
     seat.maintenance().retained_root(None).await.unwrap();
     let six_days = i64::try_from(Duration::from_secs(6 * 24 * 60 * 60).as_micros()).unwrap();
-    clock.store(first.system_time.0 + six_days, Ordering::Relaxed);
+    clock.advance_to(first.system_time.0 + six_days);
     writer.write().transact(write(2, "two", None).into(), &cancellation).await.unwrap();
     seat.maintenance().retained_root(None).await.unwrap();
     assert!(seat.maintenance().history_floor().await.unwrap() <= first.system_time);
@@ -602,13 +628,13 @@ async fn a_read_six_days_back_is_served_under_the_default_seven_day_window() {
 #[tokio::test]
 async fn a_later_page_below_a_raised_history_floor_is_refused_as_a_fresh_read_is() {
     let (_cell, clock, writer, seat) = clocked_writer().await;
-    let now = || Timestamp(clock.load(Ordering::Relaxed));
+    let now = || clock.now();
     let cancellation = CancellationToken::new();
     let first = writer.write().transact(write(1, "one", None).into(), &cancellation).await.unwrap();
 
     let opened = writer.query().admit(ReadSelector::exact(first.basis), now(), &cancellation).await.unwrap();
     let page = rtdb_value::coord::PageToken { basis: opened.cut().basis, clock: first.system_time, offset: 1, request: [7; 32] };
-    clock.store(20, Ordering::Relaxed);
+    clock.advance_to(20);
     writer.write().transact(write(2, "two", None).into(), &cancellation).await.unwrap();
     seat.maintenance().set_history_window(Duration::from_micros(5)).await.unwrap();
     seat.maintenance().retained_root(None).await.unwrap();
@@ -621,18 +647,18 @@ async fn a_later_page_below_a_raised_history_floor_is_refused_as_a_fresh_read_is
 #[tokio::test]
 async fn a_historical_read_across_a_definition_change_is_served_at_its_cut() {
     let (cell, clock, writer, _) = clocked_writer().await;
-    let now = || Timestamp(clock.load(Ordering::Relaxed));
+    let now = || clock.now();
     let cancellation = CancellationToken::new();
     let first = writer.write().transact(write(1, "one", None).into(), &cancellation).await.unwrap();
-    clock.store(20, Ordering::Relaxed);
+    clock.advance_to(20);
     let mut altered = write(2, "declaration", None);
     altered.then = CatalogEffect::Declare {
         table: TableRef::new("public", "notes"), change: rtdb_tx::transact::Declaration::Ttl(Some(3_600_000_000)),
     }.into();
     assert_eq!(writer.write().transact(altered.into(), &cancellation).await.unwrap().outcome, Outcome::Then);
-    clock.store(30, Ordering::Relaxed);
+    clock.advance_to(30);
     writer.write().transact(write(3, "three", None).into(), &cancellation).await.unwrap();
-    clock.store(40, Ordering::Relaxed);
+    clock.advance_to(40);
 
     for at in [ReadSelector::exact(first.basis), ReadSelector::as_of(first.system_time)] {
         let view = writer.query().admit(at, now(), &cancellation).await.unwrap();
@@ -674,11 +700,11 @@ async fn both_heads_refuse_a_cut_below_the_history_floor_and_serve_one_above_it(
     let (cell, clock, writer, seat) = clocked_writer().await;
     let cancellation = CancellationToken::new();
     let first = writer.write().transact(write(1, "one", None).into(), &cancellation).await.unwrap();
-    clock.store(20, Ordering::Relaxed);
+    clock.advance_to(20);
     let second = writer.write().transact(write(2, "two", None).into(), &cancellation).await.unwrap();
     seat.maintenance().set_history_window(Duration::from_micros(5)).await.unwrap();
     seat.maintenance().retained_root(None).await.unwrap();
-    clock.store(30, Ordering::Relaxed);
+    clock.advance_to(30);
     writer.write().transact(write(3, "three", None).into(), &cancellation).await.unwrap();
 
     for reply in both_heads(&writer, ReadSelector::exact(first.basis)).await {
@@ -696,12 +722,12 @@ async fn both_heads_serve_an_old_cut_under_the_definition_in_force_there() {
     let (cell, clock, writer, _) = clocked_writer().await;
     let cancellation = CancellationToken::new();
     let first = writer.write().transact(write(1, "one", None).into(), &cancellation).await.unwrap();
-    clock.store(20, Ordering::Relaxed);
+    clock.advance_to(20);
     let altered = single(2, CatalogEffect::Declare {
         table: TableRef::new("public", "notes"), change: rtdb_tx::transact::Declaration::Ttl(Some(3_600_000_000)),
     });
     assert_eq!(writer.write().transact(altered.into(), &cancellation).await.unwrap().outcome, Outcome::Then);
-    clock.store(30, Ordering::Relaxed);
+    clock.advance_to(30);
     writer.write().transact(write(3, "three", None).into(), &cancellation).await.unwrap();
 
     for reply in both_heads(&writer, ReadSelector::exact(first.basis)).await {
@@ -908,10 +934,10 @@ async fn a_fork_childs_read_from_before_its_parents_erase_reads_the_row_absent()
     seat.maintenance().fork_at(rtdb_value::coord::DatabaseId::from(child_id), at).await.unwrap();
     fixtures::lineage::bear_head_fork(&cell, child_id, parent_id, at, root).await;
     let child = Attachment::new(HostedDatabase::new(DatabaseHandle::open(std::sync::Arc::new(cell.writer(child_id, 1).await)), Arc::clone(&cell.memory)));
-    clock.store(20, Ordering::Relaxed);
+    clock.advance_to(20);
     let own = child.write().transact(note(3, 3, "own").into(), &cancellation).await.unwrap().basis;
 
-    clock.store(30, Ordering::Relaxed);
+    clock.advance_to(30);
     parent.placed().handle().transact(erase_note(4, 1).into()).await.unwrap();
     cell.past_lease();
     child.write().transact(note(5, 4, "later").into(), &cancellation).await.unwrap();
@@ -941,12 +967,12 @@ async fn a_fork_childs_change_page_shows_no_image_of_a_row_its_parent_erased_aft
     seat.maintenance().fork_at(rtdb_value::coord::DatabaseId::from(child_id), at).await.unwrap();
     fixtures::lineage::bear_head_fork(&cell, child_id, parent_id, at, root).await;
     let child = Attachment::new(HostedDatabase::new(DatabaseHandle::open(std::sync::Arc::new(cell.writer(child_id, 1).await)), Arc::clone(&cell.memory)));
-    clock.store(20, Ordering::Relaxed);
+    clock.advance_to(20);
     child.write().transact(note(2, 1, "pii").into(), &cancellation).await.unwrap();
     let pii = Value::Utf8("pii".into());
     assert!(imaged_titles(&child).await.unwrap().contains(&pii), "the child's own row before the erase");
 
-    clock.store(30, Ordering::Relaxed);
+    clock.advance_to(30);
     parent.placed().handle().transact(erase_note(3, 1).into()).await.unwrap();
     cell.past_lease();
     let titles = imaged_titles(&child).await.unwrap();
@@ -963,13 +989,13 @@ async fn a_fork_childs_mirror_reads_a_row_its_parent_erased_after_the_fork_as_ab
     seat.maintenance().fork_at(rtdb_value::coord::DatabaseId::from(child_id), at).await.unwrap();
     fixtures::lineage::bear_head_fork(&cell, child_id, parent_id, at, root).await;
     let child = Attachment::new(HostedDatabase::new(DatabaseHandle::open(std::sync::Arc::new(cell.writer(child_id, 1).await)), Arc::clone(&cell.memory)));
-    clock.store(20, Ordering::Relaxed);
+    clock.advance_to(20);
     let written = child.write().transact(note(2, 1, "pii").into(), &cancellation).await.unwrap().basis;
     let mirrored = child.placed().handle().mirrored_head(ReadSelector::exact(written)).await.unwrap().expect("a quiet writer's mirror covers the basis");
     let view = admit_from(&child, Arc::new(mirrored), ReadSelector::exact(written)).await.unwrap();
     assert!(titles(view, &cell).await.contains(&Value::Utf8("pii".into())));
 
-    clock.store(30, Ordering::Relaxed);
+    clock.advance_to(30);
     parent.placed().handle().transact(erase_note(3, 1).into()).await.unwrap();
     cell.past_lease();
     assert!(child.placed().handle().mirrored_head(ReadSelector::exact(written)).await.unwrap().is_none(), "the parent's erase counts as masking past the mirror");
@@ -1176,7 +1202,7 @@ async fn an_exact_cut_the_mirror_still_covers_is_served_from_it_however_far_the_
     let cancellation = CancellationToken::new();
     let first = writer.write().transact(write(1, "one", None).into(), &cancellation).await.unwrap();
     seat.maintenance().set_history_window(Duration::from_micros(100)).await.unwrap();
-    clock.store(first.system_time.0 + 1_000_000, Ordering::Relaxed);
+    clock.advance_to(first.system_time.0 + 1_000_000);
     writer.write().transact(write(2, "two", None).into(), &cancellation).await.unwrap();
 
     let at = ReadSelector::exact(first.basis);
@@ -1392,21 +1418,17 @@ async fn notes_table(
     definition: rtdb_typed::submit::Mutation,
     writes: &[(&[u8], Option<&str>)],
 ) -> (HostedCell, HostedDatabase) {
-    let clock = Arc::new(AtomicI64::new(100));
-    let cell = HostedCell::new({
-        let clock = Arc::clone(&clock);
-        Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
-    });
+    let (cell, clock) = HostedClock::new(100);
     let id = Uuid::from_u128(1);
     cell.create(id).await;
     let mut writer = cell.writer(id, 1).await;
     let epoch = writer.adapter_writer().await.unwrap().epoch;
     submit_typed!(&writer, epoch, 0, vec![definition]);
     for (index, (key, text)) in writes.iter().enumerate() {
-        clock.fetch_add(10, Ordering::SeqCst);
+        clock.advance_by(10);
         submit_typed!(&writer, epoch, index as u8 + 1, vec![note_write(key, *text)]);
         if index + 1 < writes.len() {
-            clock.fetch_add(61_000_000, Ordering::SeqCst);
+            clock.advance_by(61_000_000);
             assert!(writer.flush().await.unwrap().is_some(), "a write past the flush age is flushed");
         }
     }
@@ -2486,11 +2508,7 @@ async fn scoped_aggregates_admit_signed_temporal_slices_and_expiry_from_sections
     use rtdb_typed::{submit::{Instant, Mutation, Term}, filter::ValidSelect, model::{ColumnDef, ColumnType, IndexDef, IndexKind, Value}, query::{Answer, Group, Measure, Shape}};
     use rtdb_value::labels::{LabelScope, ReaderScope};
 
-    let clock = Arc::new(AtomicI64::new(100));
-    let cell = HostedCell::new({
-        let clock = Arc::clone(&clock);
-        Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
-    });
+    let (cell, clock) = HostedClock::new(100);
     let id = Uuid::from_u128(1);
     cell.create(id).await;
     let mut writer = cell.writer(id, 1).await;
@@ -2516,14 +2534,14 @@ async fn scoped_aggregates_admit_signed_temporal_slices_and_expiry_from_sections
         row.expires = expires.map(Instant::At);
         mutation
     };
-    clock.fetch_add(10, Ordering::SeqCst);
+    clock.advance_by(10);
     let before = submit_typed!(&writer, epoch, 1, vec![
         put(b"split", 1, 0, 30, None), put(b"hidden", 2, 0, 30, None), put(b"expires", 1, 0, 30, Some(70_000_000)),
     ]).basis.position();
-    clock.fetch_add(61_000_000, Ordering::SeqCst);
+    clock.advance_by(61_000_000);
     assert!(writer.flush().await.unwrap().is_some());
     let changed = submit_typed!(&writer, epoch, 2, vec![put(b"split", 2, 10, 20, None)]).basis.position();
-    clock.store(80_000_000, Ordering::SeqCst);
+    clock.advance_to(80_000_000);
     let expired = submit_typed!(&writer, epoch, 3, vec![put(b"hidden", 2, 0, 30, None)]).basis.position();
     let driver = HostedDatabase::new(DatabaseHandle::open(std::sync::Arc::new(writer)), Arc::clone(&cell.memory));
     let scope = ReaderScope::scoped(LabelScope { read: BTreeSet::from([vec![1]]), write: BTreeSet::new() });
@@ -3009,12 +3027,7 @@ async fn typed_totals_use_signed_sections_at_historical_and_current_cuts() {
 async fn a_typed_read_hides_a_row_expired_at_its_cut_time_and_an_earlier_cut_shows_it() {
     use rtdb_typed::submit::{Instant, Mutation, PutRow, Term};
     use rtdb_database::feeds::AdapterReadEvidence::None as NoEvidence;
-    let clock = Arc::new(AtomicI64::new(100));
-    let cell = HostedCell::new({
-        let clock = Arc::clone(&clock);
-        Arc::new(move || Timestamp(clock.load(Ordering::SeqCst)))
-    });
-    cell.set_keeper_interval(100, 101);
+    let (cell, clock) = HostedClock::new(100);
     let id = Uuid::from_u128(1);
     cell.create(id).await;
     let mut writer = cell.writer(id, 1).await;
@@ -3035,11 +3048,9 @@ async fn a_typed_read_hides_a_row_expired_at_its_cut_time_and_an_earlier_cut_sho
             columns: [("text".to_owned(), Term::Value(rtdb_typed::model::Value::Utf8("kept".into())))].into(),
         },
     };
-    clock.store(110, Ordering::SeqCst);
-    cell.set_keeper_interval(110, 111);
+    clock.advance_to(110);
     let short = submit_typed!(&writer, epoch, 1, vec![put(b"short", Some(Instant::At(150)))]);
-    clock.store(210, Ordering::SeqCst);
-    cell.set_keeper_interval(210, 211);
+    clock.advance_to(210);
     submit_typed!(&writer, epoch, 2, vec![put(b"plain", None)]);
     let driver = HostedDatabase::new(DatabaseHandle::open(std::sync::Arc::new(writer)), Arc::clone(&cell.memory));
     let cancel = CancellationToken::new();
