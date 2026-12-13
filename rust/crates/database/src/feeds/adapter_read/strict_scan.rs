@@ -3,7 +3,7 @@
 use rtdb_index::read_token::TokenPayload;
 use rtdb_typed::{
     query::{Answer, Query, ScanPredecessor, SectionCursor, SectionPosition, Shape, effective_limit},
-    read::{AccessPath, QueryWork},
+    read::{AccessPath, QueryWork, ReadBinding},
 };
 use rtdb_value::cell::CellRange;
 
@@ -100,10 +100,27 @@ pub(crate) async fn read_strict_scan_at(
     }];
     Ok(AdapterRows {
         cut, incarnation: head.incarnation_at(version.0), local_sections: true, custody_edep: report.evidence().cover,
-        register, answers, recorded_answers: Vec::new(), fuse_records: Default::default(), frame_digest: None, exact_seal: None, certificate: None,
-        read_bindings: certificate_bindings(head, std::slice::from_ref(query), cut)?,
+        register, answers, recorded_answers: Vec::new(), fuse_records: Default::default(), frame_digest: None, exact_seal: None,
+        read_bindings: vec![scan_binding(head, query, cut, *cells)?],
         scan: Some(ScanPage { window, predecessor }), coverage_publications: Vec::new(), frame: None,
         work, global_generations: None,
         memory: Arc::new(budget),
     })
+}
+
+fn scan_binding(head: &CapturedHead, query: &Query, cut: Cut, cells: CellRange) -> Result<ReadBinding> {
+    let meta = &head.fold().meta;
+    let snapshot = head.state().snapshot();
+    let required = || Anomaly::from_code(rtdb_history::errors::CERTIFICATE_REQUIRED,
+        "The selected table identity is unavailable at the certified cut")
+        .with_context("cut", cut.basis.position().into());
+    let tables = query.predicate.selected_tables().into_iter().map(|name| {
+        let table = name.table_ref();
+        if meta.definition_changed_between(&table, cut.basis.version(), meta.head().basis) {
+            return Err(required());
+        }
+        let entry = snapshot.table_entry(&table).ok_or_else(required)?;
+        Ok((name, entry.oid))
+    }).collect::<Result<_>>()?;
+    Ok(ReadBinding { tables, windows: vec![cells], row_cells: Vec::new() })
 }

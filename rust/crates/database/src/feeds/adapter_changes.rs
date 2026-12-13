@@ -859,7 +859,7 @@ async fn project_row_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
                         if erasures.hides(previous) || erased_from.covers(previous) =>
                             disclose_redaction.then_some(PriorImage::Masked),
                     StoredOperation::Put(cells) => {
-                        Some(PriorImage::Readable(Ok(readable(head, table, previous, scope).then_some(cells))))
+                        Some(PriorImage::Readable(readable(head, table, previous, scope).then_some(cells)))
                     }
                     _ => None,
                 };
@@ -867,7 +867,7 @@ async fn project_row_touches<Fut: Future<Output = Result<Timestamp>> + Send>(
             });
             if let Some(images) = change_before_images(edits, valid_slice(event.valid_time), deleting) {
                 for (valid, image) in images {
-                    let Some(cells) = image? else { continue; };
+                    let Some(cells) = image else { continue; };
                     budget.charge(Value::document_retained_bytes(cells)? as u64)?;
                     before.push((Interval::from_micros(valid.from, valid.to.unwrap_or(i64::MAX))?, cells.clone()));
                 }

@@ -13,6 +13,6 @@ pub use adapter_read::{AdapterReadDelivery, AdapterReadEvidence, AdapterReadGran
 pub use adapter_changes::{AdapterChange, AdapterChanges, AdapterChangesRequest, AdapterTouch, ExpiredRestore, LineClock, read_adapter_changes, read_adapter_owner_changes, read_adapter_changes_from_floor, read_sealed_registry_window};
 pub use adapter_changes::{KeyedOwnerPage, KeyedOwnerReceipt, KeyedOwnerWindow, read_keyed_lane_owner_page, read_keyed_owner_touches};
 pub use follower_read::MultiFollowerProgress;
-pub(crate) use adapter_read::{certificate_bindings, capture_indexed_interest, read_strict_scan_at, read_typed_at, registry_definitions};
+pub(crate) use adapter_read::{capture_indexed_interest, read_strict_scan_at, read_typed_at, registry_definitions};
 pub(crate) use adapter_read::{SubjectPart, family_subject_rows};
 pub(crate) use adapter_changes::{read_adapter_keyed_changes, read_adapter_progress};

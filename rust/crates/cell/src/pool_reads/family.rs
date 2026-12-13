@@ -4,14 +4,19 @@ use std::{collections::BTreeSet, sync::Arc};
 
 use bincode::Options;
 use logkeeper_contract::{Head};
-use rtdb_database::serving::{CROSS_POOL, FamilySubjectHistory};
+use rtdb_database::serving::FamilySubjectHistory;
 use rtdb_log::{DatabaseLog, FreshCut, FreshProbe, log_error};
 use rtdb_unit_store::{crypt::lineage, reclaim_ledger::CollectionRecords};
-use rtdb_value::labels::ProtectedRowUnreadable;
+use rtdb_value::{error::{Code, Kind, UnsupportedKind}, labels::ProtectedRowUnreadable};
 use serde::{Deserialize, Serialize};
 
 use crate::standing::Standing;
 use super::*;
+
+const CROSS_POOL: Code = Code::new(
+    "typed.family-subject-scan.cross-pool",
+    Kind::Unsupported(UnsupportedKind::Unsupported),
+);
 
 pub enum FamilyMember {
     Hot,

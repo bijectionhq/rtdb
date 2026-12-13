@@ -5,7 +5,7 @@ mod family_member;
 mod owner_counters;
 pub use owner_counters::CounterCoverage;
 pub use family_member::{
-    CROSS_POOL, FamilyPointGrant, FamilySubjectGrant, FamilySubjectHistory, MemberRead, MemberSubjectPage,
+    FamilyPointGrant, FamilySubjectGrant, FamilySubjectHistory, MemberRead, MemberSubjectPage,
     MemberSubjectPosition, MemberSubjectWork,
 };
 pub use work_gate::WriterWorkGate;
@@ -122,7 +122,6 @@ enum TypedCut {
     AtLeast(MinCut),
     /// One exact position a followed replica answers once it has applied it.
     ExactApplied(MinCut),
-    /// A head cut home certified on its database-wide version line.
 }
 
 /// One version of the database line for all witnesses on a feed page.
