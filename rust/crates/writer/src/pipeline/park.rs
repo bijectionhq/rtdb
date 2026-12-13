@@ -35,13 +35,13 @@ impl WriterCore {
     /// Returns the single writer's authority once home holds the full history for a park.
     pub(super) async fn prepare_park(&mut self) -> Result<AppendAuthority> {
         if self.is_sharded() {
-            self.plane().merge_for_park(self).await?;
+            self.order_park().await?;
         } else {
             self.refresh().await?;
         }
         let writer_epoch = self.authority()?;
         let head = self.state().transactions.head();
-        if !self.plane().home_holds_history(head) {
+        if !head.meta.placed_decide().held_by_home() || !head.catalog().shard_roots().is_empty() {
             return Err(Anomaly::from_code(crate::errors::PARK_UNSETTLED,
                 "Parking waits until home holds every shard's history"));
         }

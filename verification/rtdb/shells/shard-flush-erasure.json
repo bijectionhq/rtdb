@@ -21,15 +21,29 @@
     },
     {
       "paths": [
+        "rust/crates/shard/src/multi/sharded/submission.rs"
+      ],
+      "require": {
+        "a park resolves its family erases while the shard runtime runs, before it merges the shards": "async fn prepare_park\\(&mut self, stream: &mut dyn LifecycleStream\\) -> Result<\\(\\)> \\{[\\s\\S]*?self\\.refresh_order_masks\\(stream\\)\\.await\\?;\\s*stream\\.finish_owed_for_flush\\(\\)\\.await\\?;\\s*self\\.install_mask_reading\\(stream\\.erasure_reader\\(\\)\\);\\s*self\\.staging = stream\\.staging_ground\\(\\)\\.ok\\(\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/ordered_stream.rs"
+      ],
+      "require": {
+        "a database of shards finishes its owed erase entry before a flush and waits on no member's resolution (SHARD-v2 R52, §5.1 K12)": "async\\s+fn\\s+finish_owed_for_flush\\(&mut\\s+self\\)\\s*->\\s*Result<\\(\\)>\\s*\\{(?:\\s*//[^\\n]*)*\\s*self\\.erasure_work\\(\\)\\.finish_owed_erasure\\(\\)\\.await\\s*\\}"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/shard/src/multi/sharded.rs",
         "rust/crates/shard/src/multi/sharded/roots.rs"
       ],
       "require": {
         "a shard flush reads the ledgers afresh before it flushes, and runs what a root runs once the roots are cut": "self\\.refresh_order_masks\\(core\\)\\.await\\?;\\s*core\\.finish_owed_for_flush\\(\\)\\.await\\?;\\s*self\\.install_mask_reading\\(core\\.erasure_reader\\(\\)\\);\\s*let\\s+mut\\s+root\\s*=\\s*self\\.flush_all\\(\\)\\.await\\?;\\s*root\\s*=\\s*self\\.cut_ordered_roots\\(core,\\s*root\\)\\.await\\?;\\s*self\\.ordered_rooted\\(core\\)\\.await;",
         "after home's root of roots the shards' unrooted mark is merged before cover_unrooted runs, and the punctures follow": "async\\s+fn\\s+ordered_rooted\\(&mut self, core: &mut dyn LifecycleStream\\)\\s*\\{\\s*if\\s+let\\s+Some\\(mark\\)\\s*=\\s*self\\.take_unrooted\\(\\)\\s*\\{\\s*core\\.masked_unrooted\\(&mark\\);\\s*\\}\\s*if\\s+let\\s+Err\\(error\\)\\s*=\\s*core\\.cover_unrooted\\(\\)\\.await\\s*\\{[^}]*\\}\\s*if\\s+let\\s+Err\\(error\\)\\s*=\\s*self\\.order_punctures\\(core\\)\\.await",
-        "a park resolves its family erases while the shard runtime runs, before it merges the shards": "async fn merge_shards_for_park\\(&mut self\\) -> Result<\\(\\)> \\{[\\s\\S]*?let writer_epoch = [^\\n]*;\\s*(?://[^\\n]*\\n\\s*)?self\\.erasure_work\\(\\)\\.refresh_ledgers_now\\(\\)\\.await\\?;\\s*self\\.resolve_family_before_flush\\(\\)\\.await\\?;\\s*let staging = self\\.staging_ground\\(\\)\\.ok\\(\\);",
-        "each puncture is appended on home's stream before it is recorded as logged": "for\\s+erase\\s+in\\s+rtdb_fold_persisted::ledger::erase_ledger::unlogged_punctures\\([^;]*?\\.await\\?\\s*\\{\\s*let\\s+section\\s*=\\s*Framed::encode\\(&Punctured\\s*\\{[^}]*\\}\\)\\?\\.into_untyped\\(\\);\\s*self\\.append_home_sections\\(rtdb_history::Entry::new\\(vec!\\[section\\]\\)\\?\\)\\.await\\?;\\s*let\\s+publication\\s*=[^;]*;\\s*rtdb_fold_persisted::ledger::erase_ledger::record_logged_puncture\\(",
-        "a database of shards finishes its owed erase entry before a flush and waits on no member's resolution (SHARD-v2 R52, §5.1 K12)": "async\\s+fn\\s+resolve_family_before_flush\\(&mut\\s+self\\)\\s*->\\s*Result<\\(\\)>\\s*\\{(?:\\s*//[^\\n]*)*\\s*self\\.erasure_work\\(\\)\\.finish_owed_erasure\\(\\)\\.await\\s*\\}"
+        "each puncture is appended on home's stream before it is recorded as logged": "for\\s+erase\\s+in\\s+rtdb_fold_persisted::ledger::erase_ledger::unlogged_punctures\\([^;]*?\\.await\\?\\s*\\{\\s*let\\s+section\\s*=\\s*Framed::encode\\(&Punctured\\s*\\{[^}]*\\}\\)\\?\\.into_untyped\\(\\);\\s*self\\.append_home_sections\\(rtdb_history::Entry::new\\(vec!\\[section\\]\\)\\?\\)\\.await\\?;\\s*let\\s+publication\\s*=[^;]*;\\s*rtdb_fold_persisted::ledger::erase_ledger::record_logged_puncture\\("
       }
     },
     {

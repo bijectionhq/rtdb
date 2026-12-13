@@ -73,7 +73,7 @@
       ],
       "require": {
         "a Cold park merges and certifies home history before cutting or fencing": "pub async fn park_cold\\(&mut self\\) -> Result<ColdParked> \\{\\s*let merged_owners = self\\.database\\.is_sharded\\(\\);\\s*let writer_epoch = match self\\.database\\.prepare_park\\(\\)\\.await \\{\\s*Ok\\(writer_epoch\\) => writer_epoch,\\s*Err\\(error\\) => return Err\\(self\\.tail_moving_or\\(error\\)\\.await\\),\\s*\\};\\s*let seat =",
-        "park preparation merges a running plane and refuses a head home does not hold": "pub\\(super\\) async fn prepare_park\\(&mut self\\) -> Result<AppendAuthority> \\{\\s*if self\\.is_sharded\\(\\) \\{\\s*self\\.plane\\(\\)\\.merge_for_park\\(self\\)\\.await\\?;\\s*\\} else \\{\\s*self\\.refresh\\(\\)\\.await\\?;\\s*\\}\\s*let writer_epoch = self\\.authority\\(\\)\\?;\\s*let head = self\\.state\\(\\)\\.transactions\\.head\\(\\);\\s*if !self\\.plane\\(\\)\\.home_holds_history\\(head\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::PARK_UNSETTLED,"
+        "park preparation merges a running plane and refuses a head home does not hold": "pub\\(super\\) async fn prepare_park\\(&mut self\\) -> Result<AppendAuthority> \\{\\s*if self\\.is_sharded\\(\\) \\{\\s*self\\.order_park\\(\\)\\.await\\?;\\s*\\} else \\{\\s*self\\.refresh\\(\\)\\.await\\?;\\s*\\}\\s*let writer_epoch = self\\.authority\\(\\)\\?;\\s*let head = self\\.state\\(\\)\\.transactions\\.head\\(\\);\\s*if !head\\.meta\\.placed_decide\\(\\)\\.held_by_home\\(\\) \\|\\| !head\\.catalog\\(\\)\\.shard_roots\\(\\)\\.is_empty\\(\\) \\{\\s*return Err\\(Anomaly::from_code\\(crate::errors::PARK_UNSETTLED,"
       }
     },
     {
@@ -86,10 +86,18 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/multi/sharded.rs"
+        "rust/crates/writer/src/pipeline/ordered_stream.rs"
       ],
       "require": {
-        "a park merges remote owners and checks the local merge before dropping the shard runtime": "let remote: Vec<ShardId> = sharded\\.placement\\(\\)\\.own_streams\\(\\)\\s*\\.map\\(\\|\\(shard, _\\)\\| shard\\)\\s*\\.filter\\(\\|&shard\\| sharded\\.seated_elsewhere\\(shard\\)\\)\\s*\\.collect\\(\\);\\s*for shard in remote \\{\\s*self\\.merge_shard_remote\\(shard\\)\\.await\\?;\\s*\\}\\s*self\\.sharded_or_refuse\\(\\)\\?\\.merge_for_park\\(\\)\\.await\\?;\\s*drop\\(self\\.take_plane\\(\\)\\);"
+        "a park returns aligned authority only after every owner has merged": "\\.prepare_park\\(&mut \\*transfer\\.stream\\)\\.await\\?;\\s*drop\\(transfer\\.order\\.take\\(\\)\\);\\s*transfer\\.stream\\.plane_state = InstalledOrder::Aligned;\\s*transfer\\.stream\\.refresh\\(\\)\\.await\\?;\\s*transfer\\.stream\\.writes\\(\\)\\.install_writer\\(epoch\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/sharded/submission.rs"
+      ],
+      "require": {
+        "a park merges remote owners and checks the local merge before dropping the shard runtime": "let remote: Vec<ShardId> = self\\.placement\\(\\)\\.own_streams\\(\\)\\s*\\.map\\(\\|\\(shard, _\\)\\| shard\\)\\s*\\.filter\\(\\|&shard\\| self\\.seated_elsewhere\\(shard\\)\\)\\.collect\\(\\);\\s*for shard in remote \\{\\s*self\\.merge_seated_owner\\(shard, Arc::clone\\(stream\\.memory\\(\\)\\), stream\\.buffers\\(\\)\\)\\.await\\?;\\s*\\}\\s*self\\.merge_for_park\\(\\)\\.await"
       }
     },
     {

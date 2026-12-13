@@ -2484,6 +2484,9 @@ entity PendingOwnerHistoryHold {
 -- A write that settles scoped erasure acknowledges after the ordered masking mark and its staged-part discard.
 -- The seated Home orders root publication, flush pressure and live fork composition over its current owners.
 -- Home publishes its root object and retains or drops covered segments through the checked physical seat.
+-- An ordered park checks every remote and local owner merge before Home releases append authority to the aligned writer.
+-- An ordered floor raise combines the aligned retention clamps with owner pins and durable owner roots.
+-- An ordered restore authenticates the signed predecessor and publishes the committed Home marker under the held restore party.
 -- An anchored receipt lookup through the selected writer uses the current anchor owner's fresh fold and refuses a changed owner.
 -- A Home anchor uses the shared base receipt lookup.
 -- Only Home orders the first Place, after Prepare and the registration scan.

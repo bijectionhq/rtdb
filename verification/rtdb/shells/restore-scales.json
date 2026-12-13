@@ -218,10 +218,10 @@
     },
     {
       "paths": [
-        "rust/crates/shard/src/multi/sharded.rs"
+        "rust/crates/shard/src/multi/sharded/restore.rs"
       ],
       "require": {
-        "the restore context carries the authenticated predecessor (SHARD-v2 R60 §4, L6)": "let\\s+predecessor\\s+=\\s+super::predecessor::resolve\\(core,\\s+\\&publication\\)\\.await\\?;\\s+Ok\\(restore::RestoreContext\\s+\\{[\\s\\S]*?commit_time:\\s+core\\.commit_time\\(\\)\\.await\\?,\\s+predecessor,\\s+custody_edep: None,\\s+\\}\\)"
+        "the restore context carries the authenticated predecessor (SHARD-v2 R60 §4, L6)": "let\\s+predecessor\\s+=\\s+crate::multi::predecessor::resolve\\(core, head, log, &publication\\)\\.await\\?;\\s+Ok\\(RestoreContext\\s+\\{[\\s\\S]*?commit_time:\\s+core\\.commit_time\\(\\)\\.await\\?,\\s+predecessor,\\s+custody_edep: None,\\s+\\}\\)"
       }
     },
     {
@@ -229,7 +229,7 @@
         "rust/crates/shard/src/multi/predecessor.rs"
       ],
       "require": {
-        "a sharded restore's predecessor resolves through the restore index to its signed opening, or is the successor's birth mark (SHARD-v2 R60 §4, L6, engine audit A9)": "\\}\\s+if\\s+marker\\s+==\\s+birth_succession\\s+=>\\s+Self::Adopt\\(marker\\),[\\s\\S]*?\\}\\s+=>\\s+Self::Authenticate\\(marker\\),[\\s\\S]*?authenticated:\\s+true,\\s+\\}\\s+=>\\s+Self::Adopt\\(Some\\(marker\\)\\),[\\s\\S]*?authenticated:\\s+false,\\s+\\}\\s+=>\\s+Self::Republish\\(marker\\),[\\s\\S]*?marker:\\s+head\\.meta\\.last_restore_marker\\(\\),\\s+birth_succession:\\s+head\\.meta\\.birth_succession\\(\\),[\\s\\S]*?PredecessorDecision::Adopt\\(marker\\)\\s+=>\\s+return\\s+Ok\\(marker\\),[\\s\\S]*?let\\s+authenticated\\s+=\\s+restore_marker\\(store,\\s+\\&domain,\\s+db,\\s+marker, &rtdb_shard_proof::PlacedFrameFacts\\)\\.await\\?\\.is_some\\(\\);\\s+decision\\s+=\\s+PredecessorDecision::decide\\(RestoreEvidence::Publication\\s+\\{\\s+marker,\\s+authenticated,\\s+\\}\\);[\\s\\S]*?republish\\(core,\\s+marker\\)\\.await\\?;\\s+return\\s+restore_marker\\(store,\\s+\\&domain,\\s+db,\\s+marker, &rtdb_shard_proof::PlacedFrameFacts\\)\\s+\\.await\\?\\s+\\.map\\(\\|_\\|\\s+Some\\(marker\\)\\)\\s+\\.ok_or_else\\(\\|\\|\\s+unresolved\\(marker\\)\\);[\\s\\S]*?core\\.forks\\(\\)\\s+\\.publish_restore_marker\\(lsn\\.ok_or_else\\(\\|\\|\\s+unresolved\\(marker\\)\\)\\?\\)\\s+\\.await"
+        "a sharded restore's predecessor resolves through the restore index to its signed opening, or is the successor's birth mark (SHARD-v2 R60 §4, L6, engine audit A9)": "\\}\\s+if\\s+marker\\s+==\\s+birth_succession\\s+=>\\s+Self::Adopt\\(marker\\),[\\s\\S]*?\\}\\s+=>\\s+Self::Authenticate\\(marker\\),[\\s\\S]*?authenticated:\\s+true,\\s+\\}\\s+=>\\s+Self::Adopt\\(Some\\(marker\\)\\),[\\s\\S]*?authenticated:\\s+false,\\s+\\}\\s+=>\\s+Self::Republish\\(marker\\),[\\s\\S]*?marker:\\s+head\\.meta\\.last_restore_marker\\(\\),\\s+birth_succession:\\s+head\\.meta\\.birth_succession\\(\\),[\\s\\S]*?PredecessorDecision::Adopt\\(marker\\)\\s+=>\\s+return\\s+Ok\\(marker\\),[\\s\\S]*?let\\s+authenticated\\s+=\\s+restore_marker\\(store,\\s+\\&domain,\\s+db,\\s+marker, &rtdb_shard_proof::PlacedFrameFacts\\)\\.await\\?\\.is_some\\(\\);\\s+decision\\s+=\\s+PredecessorDecision::decide\\(RestoreEvidence::Publication\\s+\\{\\s+marker,\\s+authenticated,\\s+\\}\\);[\\s\\S]*?republish\\(core, &log, marker\\)\\.await\\?;\\s+return\\s+restore_marker\\(store,\\s+\\&domain,\\s+db,\\s+marker, &rtdb_shard_proof::PlacedFrameFacts\\)\\s+\\.await\\?\\s+\\.map\\(\\|_\\|\\s+Some\\(marker\\)\\)\\s+\\.ok_or_else\\(\\|\\|\\s+unresolved\\(marker\\)\\);[\\s\\S]*?core\\.publish_restore_marker\\(lsn\\.ok_or_else\\(\\|\\|\\s+unresolved\\(marker\\)\\)\\?\\)\\s+\\.await"
       }
     },
     {

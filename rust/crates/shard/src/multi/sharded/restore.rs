@@ -637,9 +637,27 @@ mod tests {
 }
 
 /// A restore that undid nothing appended no marker.
-pub(super) async fn publish_marker(core: &mut rtdb_writer::WriterCore, restored: &RestoredShards) -> Result<()> {
+pub(super) async fn ordered_context(
+    core: &mut dyn rtdb_writer::runtime::LifecycleStream, head: HeadState, log: Arc<crate::SegmentHomeLog>,
+) -> Result<RestoreContext> {
+    let publication = core.flush_read().publications()?.publication();
+    let predecessor = crate::multi::predecessor::resolve(core, head, log, &publication).await?;
+    Ok(RestoreContext {
+        database: core.database(),
+        buffers: core.buffers(),
+        memory: Arc::clone(core.memory()),
+        publication,
+        names: core.object_names().clone(),
+        store: Arc::clone(core.unit_store()),
+        commit_time: core.commit_time().await?,
+        predecessor,
+        custody_edep: None,
+    })
+}
+
+pub(super) async fn publish_marker(core: &mut dyn rtdb_writer::runtime::LifecycleStream, restored: &RestoredShards) -> Result<()> {
     if let Some(at) = restored.marker {
-        core.forks().publish_restore_marker(at).await?;
+        core.publish_restore_marker(at).await?;
     }
     Ok(())
 }

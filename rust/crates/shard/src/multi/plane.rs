@@ -8,12 +8,11 @@ use async_trait::async_trait;
 use logkeeper_contract::Lsn;
 use rtdb_fold_core::erasure::{LedgerMark, LineageErasures};
 use rtdb_fold_persisted::head::HeadState;
-use rtdb_fold_persisted::sections::HistoryFloorRaised;
 use rtdb_format::log_record::shard::{PlaceRange, ShardId};
 use rtdb_shard_proof::record::{PlacedRecord as Record, LossRefutation, ShardRecord};
-use rtdb_log::{no_writer, restorable_floor::RestorableFloor};
+use rtdb_log::no_writer;
 use rtdb_tx::{
-    floor::{FloorClamp, FloorHolder, FloorRaise},
+    floor::FloorRaise,
     request::FamilyResolution,
     transact::{GuardedWrite, Receipt},
     typed::routers::RouterCommit,
@@ -286,7 +285,7 @@ impl Plane for ShardPlane {
         core.apply_sharded_lineage_mask(erases, masks, subjects).await
     }
 
-    async fn raise_floor(&self, core: &mut WriterCore, requested: u64) -> Result<FloorRaise> { raise_floor_sharded(core, Version(requested)).await }
+    async fn raise_floor(&self, core: &mut WriterCore, requested: u64) -> Result<FloorRaise> { core.order_raise_floor(Version(requested)).await }
 
     async fn collection_evidence(&self, core: &WriterCore, reclaim: &dyn WriterReclaim) -> Vec<ShardEvidence> {
         match core.sharded() {
@@ -804,75 +803,6 @@ pub async fn shard_databases(opener: &DatabaseOpener, db_id: Uuid, home: rtdb_lo
 /// shard's pins and home's holds; logs one global `HistoryFloorRaised` and waits for every shard's acknowledgement
 /// ([`Sharded::raise_floor_global`]); raises home's and each shard database's restorable floor; and publishes home's
 /// flush root and each shard's trim root, which record the floor as their `writer_history_floor`.
-pub(crate) async fn raise_floor_sharded(core: &mut WriterCore, requested: Version) -> Result<FloorRaise> {
-    let writer_epoch = core.authority()?;
-    core.sharded_or_refuse()?.rest().await?;
-    let head = core.sharded().and_then(|sharded| sharded.home_head()).ok_or_else(no_writer)?;
-    if requested > head.cut().basis.version() {
-        return Err(Anomaly::from_code(rtdb_writer::errors::FLOOR_PAST_HEAD, "A history floor is raised to a batch at or below the head"));
-    }
-    // Each shard clamps by its own holds: home by its pins, scoped holds, pinned cuts and fork pins, every other shard
-    // by its read pins. One version line, so the clamps compare as they are, and the lowest is where the raise goes.
-    let mut clamp = core.floor_clamp(&head).await?;
-    for (shard, at) in core.sharded().map(Sharded::shard_pins).unwrap_or_default() {
-        if clamp.is_none_or(|held| at < Version(held.at)) {
-            clamp = Some(FloorClamp { holder: FloorHolder::PinnedCut, at: at.0, shard: Some(shard.0) });
-        }
-    }
-    // SHARD-v2 R60 RC5: no raise passes an owner's durable root, which a declared loss of that owner may cut back to.
-    if let Some((shard, at)) = core.sharded_or_refuse()?.owner_root_floor(requested).await?
-        && clamp.is_none_or(|held| at < Version(held.at))
-    {
-        clamp = Some(FloorClamp { holder: FloorHolder::OwnerRoot, at: at.0, shard: (shard != ShardId::HOME).then_some(shard.0) });
-    }
-    let buffers = core.buffers();
-    let normalised = core.sharded().ok_or_else(no_writer)?.select_placed_floor(requested, clamp, &buffers).await?;
-    let (raised_to, recorded_time, clamp) = normalised.unwrap_or_else(|| {
-        let clamp = clamp.filter(|clamp| Version(clamp.at) < requested);
-        (clamp.map_or(requested, |clamp| Version(clamp.at)), None, clamp)
-    });
-    let in_force = core.sharded().ok_or_else(no_writer)?.home().restorable_version().await?;
-    if raised_to > in_force && head.meta.raised_floor().is_none_or(|raised| raised_to > Version(raised.position)) {
-        let time = if let Some(time) = recorded_time {
-            time
-        } else {
-            let reads = core.sharded().ok_or_else(no_writer)?.reads();
-            let source = SectionSource::new(core.buffers(), Arc::clone(&core.options().memory));
-            let cut = reads.pin_cut(&BTreeSet::from([ShardId::HOME]), raised_to).await?;
-            cut.time(&source).await?
-        };
-        let section = rtdb_value::schema::Framed::encode(&HistoryFloorRaised { position: raised_to, time: time.0 })?
-            .into_untyped();
-        core.sharded_or_refuse()?.raise_floor_global(rtdb_history::Entry::new(vec![section])?).await?;
-    } else {
-        // A repeat after an interrupted raise: the record is logged, so it is acknowledged and published again.
-        core.sharded_or_refuse()?.acknowledge_globals().await?;
-    }
-    let head = core.sharded().and_then(|sharded| sharded.home_head()).ok_or_else(no_writer)?;
-    if let Some(raised) = head.meta.raised_floor() {
-        let version = Version(raised.position);
-        let floor = RestorableFloor { position: version.0, time_micros: Some(raised.time.0) };
-        let home_rose = core.flush_read().raise_restorable_floor_to(writer_epoch, floor).await?;
-        let shards_rose = core.sharded_or_refuse()?.raise_shard_floors(version).await?;
-        // A held answer lasts while its cut is retained (SHARD-v2 R42): the raise lapses every owner's holds below it with home's.
-        let home_database = core.options().database;
-        core.sharded_or_refuse()?.retire_held_answers(home_database, version).await?;
-        if home_rose || shards_rose {
-            // Home's flush root and each shard's trim root are published the way a database of one shard publishes a
-            // raise (`publish_raised_floor`): their next roots record the floors just raised.
-            core.sharded_or_refuse()?.flush_all().await?;
-        }
-    }
-    let log = &core.segment_log().seat().ok_or_else(no_writer)?.log;
-    let observed = log.observe_head().await.map_err(rtdb_log::log_error)?;
-    let history = rtdb_log::restorable_floor::RetainedHistory::from_head(&observed.head).map_err(rtdb_log::log_error)?;
-    let floor = history.in_force;
-    if history.collected_before < floor.position {
-        core.flush_read().report_collection().await?;
-    }
-    Ok(FloorRaise { requested: requested.0, raised_to: raised_to.0, floor, clamp })
-}
-
 
 /// The assigned follower's head of every shard (SHARD-v1 §4), home's first: at one shard home's alone;
 /// across shards, beside home's, each shard home's placement gives places, folded from its root and its own

@@ -4,17 +4,17 @@ use std::{sync::Arc, time::Duration};
 
 use async_trait::async_trait;
 use logkeeper_contract::Lsn;
-use rtdb_log::sealed_frame::SealedFrame;
+use rtdb_log::{DatabaseLog, restorable_floor::{RestorableFloor, RetainedHistory}, sealed_frame::SealedFrame};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_core::erasure::EraseInflight;
 use rtdb_fold_persisted::{head::HeadState, history::DbHead, ledger::erase_ledger::{ErasureReader, MaskingMarks}, meta::HeadLimits, persisted::history::ForkFrom};
-use rtdb_tx::{request::RequestKind, transact::{GuardedWrite, Receipt}};
+use rtdb_tx::{floor::{FloorClamp, FloorRaise}, request::RequestKind, transact::{GuardedWrite, Receipt}};
 use rtdb_unit_store::{cache::BufferPool, unit_store::UnitStore};
 use rtdb_value::{coord::Version, error::Result, timestamp::Timestamp};
 use tokio::sync::{Notify, mpsc};
 use uuid::Uuid;
 
-use crate::{ComposedChild, due::DueReporter, erasure::ErasureView, flush::FlushRead, publication::StagingGround, writer::{Origin, SealJob}};
+use crate::{ComposedChild, Restored, due::DueReporter, erasure::ErasureView, flush::FlushRead, publication::StagingGround, writer::{Origin, SealJob}};
 
 /// The base seal operations used by an ordered runtime.
 #[async_trait]
@@ -61,6 +61,14 @@ pub trait LifecycleStream: WriteStream {
     async fn chain_of(&self, ancestors: Vec<Uuid>) -> Result<Vec<Uuid>>;
     async fn publish_home_checkpoint(&mut self, home_epoch: u64) -> Result<()>;
     async fn drop_checkpointed_segments(&mut self) -> Result<()>;
+    async fn floor_clamp(&self, head: &HeadState, home_pin: Option<Timestamp>) -> Result<Option<FloorClamp>>;
+    async fn raise_home_floor(&mut self, floor: RestorableFloor) -> Result<bool>;
+    async fn retained_history(&self) -> Result<RetainedHistory>;
+
+    fn seated_log(&self) -> Option<&DatabaseLog>;
+    fn object_names(&self) -> &rtdb_keys::lineage::ObjectNameKey;
+    async fn commit_time(&self) -> Result<Timestamp>;
+    async fn publish_restore_marker(&mut self, at: Lsn) -> Result<()>;
 }
 
 /// The state installed for the duration of a seated runtime's append authority.
@@ -70,6 +78,9 @@ pub trait SeatedOrder: Send + Sync {
     fn resume(&mut self) -> Arc<Notify>;
     async fn flush(&mut self, stream: &mut dyn LifecycleStream) -> Result<Option<Lsn>>;
     async fn enforce_flush(&mut self, stream: &mut dyn LifecycleStream) -> Result<()>;
+    async fn prepare_park(&mut self, stream: &mut dyn LifecycleStream) -> Result<()>;
+    async fn raise_floor(&mut self, stream: &mut dyn LifecycleStream, requested: Version) -> Result<FloorRaise>;
+    async fn restore(&mut self, stream: &mut dyn LifecycleStream, time: Timestamp, keep_undone: Option<String>) -> Result<Restored>;
     async fn compose_fork(&mut self, stream: &mut dyn LifecycleStream, child: Uuid, from: ForkFrom) -> Result<ComposedChild>;
     async fn submit(&mut self, stream: &mut dyn WriteStream, seals: &mpsc::UnboundedSender<SealJob>, request: GuardedWrite, origin: Origin);
     async fn settle_erase(&mut self, stream: &mut dyn WriteStream, receipt: Receipt) -> Result<Receipt>;

@@ -9,7 +9,7 @@ use rtdb_tx::log_entry::RecordLog;
 use rtdb_log::restorable_floor::RestorableFloor;
 use rtdb_tx::floor::{FloorClamp, FloorHolder, FloorRaise};
 use rtdb_unit_store::crypt::lineage::{self, Birth, Parent};
-use rtdb_value::coord::Version;
+use rtdb_value::{coord::Version, timestamp::Timestamp};
 
 use super::*;
 
@@ -36,7 +36,7 @@ impl WriterCore {
     pub async fn raise_floor(&mut self, requested: u64) -> Result<FloorRaise> {
         self.require_admitted(rtdb_tx::request::RequestKind::Erasure)?;
         if self.is_sharded() {
-            return self.plane().raise_floor(self, requested).await;
+            return self.order_raise_floor(Version(requested)).await;
         }
         self.refresh().await?;
         let writer_epoch = self.authority()?;
@@ -117,6 +117,12 @@ impl WriterCore {
     /// its batch), a live scoped hold from its floor's batch, a pinned read from its batch, and the birth cut of every
     /// fork child, pending (its fork pin) or linked (its lineage manifest). A disposed, unlinked child holds nothing.
     pub async fn floor_clamp(&self, head: &HeadState) -> Result<Option<FloorClamp>> {
+        self.floor_clamp_with_pin(head, self.pinned_floor_time()).await
+    }
+
+    pub(super) async fn floor_clamp_with_pin(
+        &self, head: &HeadState, pinned_floor_time: Option<Timestamp>,
+    ) -> Result<Option<FloorClamp>> {
         let mut lowest = None::<FloorClamp>;
         let mut hold = |holder, at: u64| {
             if lowest.is_none_or(|clamp| at < clamp.at) {
@@ -136,7 +142,7 @@ impl WriterCore {
         if let Some(floor) = head.meta.live_scoped_hold_floor(None) {
             hold(FloorHolder::ScopedHold, rtdb_fold_persisted::persisted::batch_at(head, &self.buffers, floor).await?.0);
         }
-        if let Some(time) = self.pinned_floor_time() {
+        if let Some(time) = pinned_floor_time {
             hold(FloorHolder::PinnedCut, rtdb_fold_persisted::persisted::batch_at(head, &self.buffers, time).await?.0);
         }
         for (_, pinned) in head.meta.fork_pins() {

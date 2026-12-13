@@ -87,6 +87,35 @@ impl rtdb_writer::runtime::SeatedOrder for Sharded {
         self.enforce_ordered_flush(stream).await
     }
 
+    async fn prepare_park(&mut self, stream: &mut dyn LifecycleStream) -> Result<()> {
+        if self.home.placement_requested() {
+            return Err(Anomaly::from_code(rtdb_writer::errors::PARK_UNSETTLED, "Parking waits for the pending placement"));
+        }
+        // Once Home gives up the stream, the aligned writer cannot settle an owed shard erasure.
+        self.refresh_order_masks(stream).await?;
+        stream.finish_owed_for_flush().await?;
+        self.install_mask_reading(stream.erasure_reader());
+        self.staging = stream.staging_ground().ok();
+        let remote: Vec<ShardId> = self.placement().own_streams().map(|(shard, _)| shard)
+            .filter(|&shard| self.seated_elsewhere(shard)).collect();
+        for shard in remote {
+            self.merge_seated_owner(shard, Arc::clone(stream.memory()), stream.buffers()).await?;
+        }
+        self.merge_for_park().await
+    }
+
+    async fn raise_floor(&mut self, stream: &mut dyn LifecycleStream, requested: Version) -> Result<rtdb_tx::floor::FloorRaise> {
+        self.raise_ordered_floor(stream, requested).await
+    }
+
+    async fn restore(&mut self, stream: &mut dyn LifecycleStream, time: Timestamp, keep_undone: Option<String>) -> Result<rtdb_writer::Restored> {
+        let head = self.home_head().ok_or_else(no_writer)?;
+        let context = super::restore::ordered_context(stream, head, Arc::clone(self.home_log())).await?;
+        let restored = self.restore_to_time(context, time, keep_undone).await?;
+        super::restore::publish_marker(stream, &restored).await?;
+        Ok(restored.restored)
+    }
+
     async fn compose_fork(
         &mut self, stream: &mut dyn LifecycleStream, child: uuid::Uuid, from: ForkFrom,
     ) -> Result<ComposedChild> {

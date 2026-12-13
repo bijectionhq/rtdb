@@ -330,7 +330,7 @@ impl Sharded {
         self.erasures(reader.current(), reader.read_mark());
     }
 
-    async fn refresh_order_masks(&self, core: &mut dyn LifecycleStream) -> Result<()> {
+    pub(super) async fn refresh_order_masks(&self, core: &mut dyn LifecycleStream) -> Result<()> {
         core.refresh_order_masks().await?;
         self.install_mask_reading(core.erasure_reader());
         core.publish_masked_read();

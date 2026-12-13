@@ -4592,20 +4592,20 @@ class ShellTests(unittest.TestCase):
              "let writer_epoch = match self.database.prepare_park().await {",
              ("let writer_epoch = match self.database.authority() {",)),
             ("park preparation merges a running plane and refuses a head home does not hold",
-             "self.plane().merge_for_park(self).await?;",
+             "self.order_park().await?;",
              ("self.refresh().await?;",)),
             ("park preparation merges a running plane and refuses a head home does not hold",
-             "if !self.plane().home_holds_history(head) {",
+             "if !head.meta.placed_decide().held_by_home() || !head.catalog().shard_roots().is_empty() {",
              ("if false {",)),
             ("the writer park uses the same merge and home-history certification as the Cold park",
              "let writer_epoch = self.database.prepare_park().await?;",
              ("let writer_epoch = self.database.authority()?;",)),
             ("a park merges remote owners and checks the local merge before dropping the shard runtime",
-             "for shard in remote {\n            self.merge_shard_remote(shard).await?;",
+             "for shard in remote {\n            self.merge_seated_owner(shard, Arc::clone(stream.memory()), stream.buffers()).await?;",
              ("for shard in remote {\n            let _ = shard;",)),
             ("a park merges remote owners and checks the local merge before dropping the shard runtime",
-             "self.sharded_or_refuse()?.merge_for_park().await?;",
-             ("let _ = self.sharded_or_refuse()?;",)),
+             "self.merge_for_park().await",
+             ("Ok(())",)),
             ("a pool move seals only a parked head with no independent streams",
              "self.seats.require_moved_shards(db, version, &to_pool, Arc::clone(&self.pools)).await", ("let _ = to_pool;",)),
             ("a pool move seals only a parked head with no independent streams",
@@ -7160,9 +7160,8 @@ class ShellTests(unittest.TestCase):
             ("a restore of shards and an owner's loss publish the restore marker of home's Restored, as one log's restore does (round 54)",
              "            restore::publish_marker(core, restored).await?;",
              ("",)),
-            ("a restore of shards and an owner's loss publish the restore marker of home's Restored, as one log's restore does (round 54)",
-             "        let restored = self.sharded_or_refuse()?.restore_to_time(context, time, keep_undone).await?;\n        restore::publish_marker(self, &restored).await?;",
-             ("        let restored = self.sharded_or_refuse()?.restore_to_time(context, time, keep_undone).await?;",)),
+            ("an ordered restore publishes the marker only after the restore",
+             "super::restore::publish_marker(stream, &restored).await?;", ("drop(restored);",)),
         ):
             self.check_rejected_replacements(shell, law, original, replacements)
 
@@ -7998,7 +7997,7 @@ class ShellTests(unittest.TestCase):
              "} if birth_succession.is_some() => Self::Adopt(marker),"),
             (resolved, ".map(|_| Some(marker))\n                    .ok_or_else(|| unresolved(marker));",
              ".or(Some(())).map(|_| Some(marker)).ok_or_else(|| unresolved(marker));"),
-            (carried, "        predecessor,\n    })", "        predecessor: head_marker,\n    })"),
+            (carried, "        predecessor,\n        custody_edep: None,\n    })", "        predecessor: head_marker,\n        custody_edep: None,\n    })"),
         ):
             self.check_rejected_replacements("restore-scales", law, original, (replacement,))
 
@@ -9638,11 +9637,11 @@ class ShellTests(unittest.TestCase):
              "self.erasure_work().finish_owed_erasure().await",
              "Ok(())"),
             ("a park resolves its family erases while the shard runtime runs, before it merges the shards",
-             "self.erasure_work().refresh_ledgers_now().await?;\n        self.resolve_family_before_flush().await?;\n\n        let staging",
-             "self.erasure_work().refresh_ledgers_now().await?;\n\n        let staging"),
+             "self.refresh_order_masks(stream).await?;\n        stream.finish_owed_for_flush().await?;\n        self.install_mask_reading(stream.erasure_reader());\n        self.staging",
+             "self.refresh_order_masks(stream).await?;\n        self.staging"),
             ("a park resolves its family erases while the shard runtime runs, before it merges the shards",
-             "self.erasure_work().refresh_ledgers_now().await?;\n        self.resolve_family_before_flush().await?;\n\n        let staging",
-             "let staging"),
+             "self.refresh_order_masks(stream).await?;\n        stream.finish_owed_for_flush().await?;\n        self.install_mask_reading(stream.erasure_reader());\n        self.staging",
+             "self.staging"),
             ("a shard's rows are frozen over writers at rest, so no resolution lands between its freeze and its fold",
              "        self.rest().await?;\n        for shard in owed {", "        for shard in owed {"),
             ("a shard's rows are frozen over writers at rest, so no resolution lands between its freeze and its fold",
@@ -10924,11 +10923,11 @@ class ShellTests(unittest.TestCase):
             ("if false {",))
         self.check_rejected_replacements(
             shell, "a database of shards raises through the sharded path and the global gating raise, never a bare append (SHARD-v2 A13, A21)",
-            "return self.plane().raise_floor(self, requested).await;",
+            "return self.order_raise_floor(Version(requested)).await;",
             ("return self.plane().append_home_sections(self, requested).await;",))
         self.check_forbidden_replacements(
             shell, "no raise logs the global through a bare control append that waits for nobody (SHARD-v2 A13)",
-            "return self.plane().raise_floor(self, requested).await;",
+            "return self.order_raise_floor(Version(requested)).await;",
             ("return self.plane().append_home_sections(self, requested).await;",
              "return Err(Anomaly::from_code(crate::errors::FLOOR_RAISE_SHARDED, \"refused\"));"))
         self.check_rejected_replacements(
@@ -18431,7 +18430,7 @@ class ShellTests(unittest.TestCase):
             ("a merge into home flushes through the catalog flush before it appends its Adopted (SHARD-v2 ix-guard, R28, V8)",
              "root, unpublished, Some(&self.flush), arm)", ("root, unpublished, None, arm)",)),
             ("a merge driven from home flushes through the catalog flush before it appends its Adopted (SHARD-v2 ix-guard, R28, V8)",
-             "unpublished, Some(&sharded.flush))", ("unpublished, None)",)),
+             "unpublished, Some(&self.flush))", ("unpublished, None)",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
         self.check_forbidden_replacements(
@@ -29084,8 +29083,8 @@ class ShellTests(unittest.TestCase):
              'let owners = self.home.placement().own_streams().map(|(shard, stream)| (shard, stream.database())).collect();',
              ('let owners = std::collections::BTreeMap::new();',)),
             ("a floor raise retires the holds of every owner below it with home's (SHARD-v2 R42)",
-             'core.sharded_or_refuse()?.retire_held_answers(home_database, version).await?;',
-             ('let _ = home_database;', 'core.sharded_or_refuse()?.retire_held_answers(home_database, Version(0)).await?;',)),
+             'self.retire_held_answers(home_database, version).await?;',
+             ('let _ = home_database;', 'self.retire_held_answers(home_database, Version(0)).await?;',)),
             ("a shard database keeps its held answers in the node's store, under its own prefix (SHARD-v2 R42, R66)",
              'Some(rtdb_unit_store::held_answers::HeldAnswers::new(Arc::clone(&self.store), database))',
              ('None',)),
@@ -32269,7 +32268,7 @@ class ShellTests(unittest.TestCase):
         shell = "owner-root-floor"
         for law, original, mutants in (
             ('a history floor raise at N > 1 is clamped to the lowest durable root among the owners whose root does not cover it (SHARD-v2 R60 RC5)',
-             'core.sharded_or_refuse()?.owner_root_floor(requested).await?', ('None::<(ShardId, Version)>',)),
+             'self.owner_root_floor(requested).await?', ('None::<(ShardId, Version)>',)),
             ('only an owner whose listed root does not cover the raise holds it back (SHARD-v2 R60 RC5)',
              'for shard in owners.into_iter().filter(|shard| !self.home.root_covers(*shard, requested)) {', ('for shard in owners.into_iter().filter(|_| false) {',)),
             ('an owner holding a raise back holds it at its listed root, at version 0 where none is listed (SHARD-v2 R60 RC5)',

@@ -51,7 +51,11 @@ impl Forks<'_> {
     /// A database of more than one shard appends its `Restored` through home's log, whose append keeps no opening, so its
     /// restore (SHARD-v2 R60 §4, L6) reads the opening back from the frame it appended and publishes it here.
     pub async fn publish_restore_marker(&mut self, at: Lsn) -> Result<()> {
-        let writer_epoch = self.database.authority()?;
+        let writer_epoch = if self.database.is_sharded() {
+            self.database.retention_authority()?
+        } else {
+            self.database.authority()?
+        };
         let seat = self.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
         let segment = seat.log.segment_holding(at).await.map_err(log_anomaly)?.ok_or_else(invalid_restore)?;
         let page = seat.log.segments.read(&segment, at, 1).await.map_err(log_anomaly)?;
@@ -113,8 +117,7 @@ impl Forks<'_> {
         // N = 1 after merging every owner back keeps only the trail of its `Place`s and the masks of its merges, and restores its own
         // root as any database of one shard does (R60 P1 §8).
         if self.database.is_sharded() {
-            let plane = self.database.plane();
-            return plane.restore(self.database, time, keep_undone).await;
+            return self.database.order_restore(time, keep_undone).await;
         }
         Box::pin(async move {
             self.database.refresh().await?;

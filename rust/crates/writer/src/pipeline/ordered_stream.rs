@@ -7,13 +7,14 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_core::erasure::EraseInflight;
 use rtdb_fold_persisted::{head::HeadState, history::DbHead, ledger::erase_ledger::{AncestorMarks, ErasureReader, MaskingMarks}, meta::HeadLimits, persisted::history::ForkFrom};
 use logkeeper_contract::Lsn;
-use rtdb_tx::{request::RequestKind, transact::{GuardedWrite, Receipt}};
+use rtdb_log::{DatabaseLog, restorable_floor::{RestorableFloor, RetainedHistory}};
+use rtdb_tx::{floor::{FloorClamp, FloorRaise}, request::RequestKind, transact::{GuardedWrite, Receipt}};
 use rtdb_unit_store::{cache::BufferPool, unit_store::UnitStore};
 use rtdb_value::{coord::Version, error::Result, timestamp::Timestamp};
 use tokio::sync::{Notify, mpsc};
 use uuid::Uuid;
 
-use crate::{AppendAuthority, ComposedChild, due::DueReporter, erasure::ErasureView, flush::FlushRead, publication::StagingGround, runtime::{LifecycleStream, WriteStream}, writer::{Origin, SealJob}};
+use crate::{AppendAuthority, ComposedChild, Restored, due::DueReporter, erasure::ErasureView, flush::FlushRead, publication::StagingGround, runtime::{LifecycleStream, WriteStream}, writer::{Origin, SealJob}};
 use super::{WriterCore, plane::PlaneState};
 
 pub(super) enum InstalledOrder {
@@ -58,6 +59,28 @@ impl WriterCore {
     pub async fn order_enforce_flush(&mut self) -> Result<()> {
         let mut transfer = self.order().ok_or_else(rtdb_log::no_writer)?;
         transfer.order.as_mut().expect("the ordering state was taken").enforce_flush(&mut *transfer.stream).await
+    }
+
+    pub async fn order_park(&mut self) -> Result<()> {
+        let epoch = self.retention_authority()?;
+        let mut transfer = self.order().ok_or_else(rtdb_log::no_writer)?;
+        transfer.order.as_mut().expect("the ordering state was taken").prepare_park(&mut *transfer.stream).await?;
+        drop(transfer.order.take());
+        transfer.stream.plane_state = InstalledOrder::Aligned;
+        transfer.stream.refresh().await?;
+        transfer.stream.writes().install_writer(epoch)
+    }
+
+    pub async fn order_raise_floor(&mut self, requested: Version) -> Result<FloorRaise> {
+        self.retention_authority()?;
+        let mut transfer = self.order().ok_or_else(rtdb_log::no_writer)?;
+        transfer.order.as_mut().expect("the ordering state was taken").raise_floor(&mut *transfer.stream, requested).await
+    }
+
+    pub async fn order_restore(&mut self, time: Timestamp, keep_undone: Option<String>) -> Result<Restored> {
+        self.retention_authority()?;
+        let mut transfer = self.order().ok_or_else(rtdb_log::no_writer)?;
+        transfer.order.as_mut().expect("the ordering state was taken").restore(&mut *transfer.stream, time, keep_undone).await
     }
 
     pub async fn order_fork(&mut self, child: Uuid, from: ForkFrom) -> Result<ComposedChild> {
@@ -195,4 +218,28 @@ impl LifecycleStream for WriterCore {
         let epoch = self.retention_authority()?;
         self.flush_writer().drop_seated_segments(epoch).await
     }
+
+    async fn floor_clamp(&self, head: &HeadState, home_pin: Option<Timestamp>) -> Result<Option<FloorClamp>> {
+        let pin = [self.read_pins.floor_time(), home_pin].into_iter().flatten().min();
+        self.floor_clamp_with_pin(head, pin).await
+    }
+
+    async fn raise_home_floor(&mut self, floor: RestorableFloor) -> Result<bool> {
+        self.applied_through(floor.position).await?;
+        let epoch = self.retention_authority()?;
+        self.flush_read().raise_restorable_floor_to(epoch, floor).await
+    }
+
+    async fn retained_history(&self) -> Result<RetainedHistory> {
+        let log = self.seated_log().ok_or_else(rtdb_log::no_writer)?;
+        let observed = log.observe_head().await.map_err(rtdb_log::log_error)?;
+        RetainedHistory::from_head(&observed.head).map_err(rtdb_log::log_error)
+    }
+
+    fn seated_log(&self) -> Option<&DatabaseLog> { self.segment_log().seat().map(|seat| &seat.log) }
+    fn object_names(&self) -> &rtdb_keys::lineage::ObjectNameKey { self.catalogs().lineage_keys.object_names() }
+
+    async fn commit_time(&self) -> Result<Timestamp> { self.commit_time().await }
+
+    async fn publish_restore_marker(&mut self, at: Lsn) -> Result<()> { self.forks().publish_restore_marker(at).await }
 }

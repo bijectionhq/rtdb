@@ -208,6 +208,34 @@ pub struct Sharded {
 fn invalid(message: &str) -> Anomaly { Anomaly::from_code(crate::errors::TOPOLOGY_INVALID, message.to_owned()) }
 
 impl Sharded {
+    async fn merge_seated_owner(
+        &mut self, shard: ShardId, memory: Arc<MemoryBudget>, buffers: Arc<rtdb_unit_store::cache::BufferPool>,
+    ) -> Result<Version> {
+        if shard == ShardId::HOME || self.writers.contains_key(&shard) || self.lanes.contains_key(&shard) {
+            return Err(invalid("A merge driven from home is of a shard whose writer runs on another node"));
+        }
+        if self.home.placement_requested() {
+            return Err(Anomaly::from_code(crate::errors::PLACE_DRAINING, "A remote merge waits for the pending placement"));
+        }
+        self.rest().await?;
+        let database = self.home.placement().stream_of(shard).map(|own| own.database())
+            .ok_or_else(|| invalid("The shard has no database of its own"))?;
+        let home_head = self.home_head().ok_or_else(|| invalid("Home's writer runs while shards do"))?;
+        let tail: Arc<dyn StreamTail> = Arc::clone(&self.log) as Arc<dyn StreamTail>;
+        let view = Arc::new(AtRestHome { head: home_head, tail }) as Arc<dyn HomeView>;
+        let heads = DatabaseHeads::new(Arc::clone(&self.own), view, memory, buffers);
+        let (home, log, own, unpublished) = (Arc::clone(&self.home), Arc::clone(&self.log), Arc::clone(&self.own), self.limits.unpublished_bytes);
+        let home_writer = self.writers.get_mut(&ShardId::HOME).ok_or_else(|| invalid("Home's writer runs while shards do"))?;
+        home_writer.supply_staging(self.staging.clone());
+        let merged = merge_remote(&home, log.as_ref(), home_writer, own.as_ref(), &heads, shard, database, unpublished, Some(&self.flush)).await?;
+        self.roots.remove(&shard);
+        self.born.remove(&shard);
+        self.gates().remove(&shard);
+        self.trimmed.remove(&shard);
+        self.publish().await?;
+        Ok(merged.handoff.place)
+    }
+
     /// The shards this runtime is configured for, home included.
     pub fn shard_count(&self) -> std::num::NonZeroU32 { self.factory.shards() }
 
@@ -1704,21 +1732,12 @@ async fn rewind_shards_to(core: &mut WriterCore, version: Version, retry_digest:
 
 /// What a restore of the database of shards reads off its writer before it takes the runtime (SHARD-v2 R60 §4).
 async fn restore_context(core: &mut WriterCore) -> Result<restore::RestoreContext> {
-    let epoch = core.authority()?;
-    let publication = core.flush_read().publications_under(epoch).publication();
-    let predecessor = super::predecessor::resolve(core, &publication).await?;
-    Ok(restore::RestoreContext {
-        database: core.options().database,
-        buffers: core.buffers(),
-        memory: Arc::clone(&core.options().memory),
-        publication,
-        names: core.catalogs().lineage_keys.object_names().clone(),
-        store: Arc::clone(core.unit_store()),
-        commit_time: core.commit_time().await?,
-        predecessor,
-        custody_edep: None,
-    })
+    let sharded = core.sharded().ok_or_else(rtdb_log::no_writer)?;
+    let head = sharded.home_head().ok_or_else(rtdb_log::no_writer)?;
+    let log = Arc::clone(sharded.home_log());
+    restore::ordered_context(core, head, log).await
 }
+
 
 #[async_trait::async_trait]
 impl ShardedCore for WriterCore {
@@ -2124,30 +2143,7 @@ impl ShardedCore for WriterCore {
     async fn merge_shard_remote(&mut self, shard: ShardId) -> Result<Version> {
         let memory = Arc::clone(&self.options().memory);
         let buffers = self.buffers();
-        let sharded = self.sharded_or_refuse()?;
-        if shard == ShardId::HOME || sharded.writers.contains_key(&shard) || sharded.lanes.contains_key(&shard) {
-            return Err(invalid("A merge driven from home is of a shard whose writer runs on another node"));
-        }
-        if sharded.home.placement_requested() {
-            return Err(Anomaly::from_code(crate::errors::PLACE_DRAINING, "A remote merge waits for the pending placement"));
-        }
-        sharded.rest().await?;
-        let database = sharded.home.placement().stream_of(shard).map(|own| own.database())
-            .ok_or_else(|| invalid("The shard has no database of its own"))?;
-        let home_head = sharded.home_head().ok_or_else(|| invalid("Home's writer runs while shards do"))?;
-        let tail: Arc<dyn StreamTail> = Arc::clone(&sharded.log) as Arc<dyn StreamTail>;
-        let view = Arc::new(AtRestHome { head: home_head, tail }) as Arc<dyn HomeView>;
-        let heads = DatabaseHeads::new(Arc::clone(&sharded.own), view, memory, buffers);
-        let (home, log, own, unpublished) = (Arc::clone(&sharded.home), Arc::clone(&sharded.log), Arc::clone(&sharded.own), sharded.limits.unpublished_bytes);
-        let home_writer = sharded.writers.get_mut(&ShardId::HOME).ok_or_else(|| invalid("Home's writer runs while shards do"))?;
-        home_writer.supply_staging(sharded.staging.clone());
-        let merged = merge_remote(&home, log.as_ref(), home_writer, own.as_ref(), &heads, shard, database, unpublished, Some(&sharded.flush)).await?;
-        sharded.roots.remove(&shard);
-        sharded.born.remove(&shard);
-        sharded.gates().remove(&shard);
-        sharded.trimmed.remove(&shard);
-        sharded.publish().await?;
-        Ok(merged.handoff.place)
+        self.sharded_or_refuse()?.merge_seated_owner(shard, memory, buffers).await
     }
 
     async fn fail_over_shard(&mut self, shard: ShardId, nodes: &[String], failed: &str) -> Result<FailedOver> {
@@ -2192,10 +2188,7 @@ impl ShardedCore for WriterCore {
     }
 
     async fn restore_shards(&mut self, time: rtdb_value::timestamp::Timestamp, keep_undone: Option<String>) -> Result<rtdb_writer::Restored> {
-        let context = restore_context(self).await?;
-        let restored = self.sharded_or_refuse()?.restore_to_time(context, time, keep_undone).await?;
-        restore::publish_marker(self, &restored).await?;
-        Ok(restored.restored)
+        self.order_restore(time, keep_undone).await
     }
 
     async fn declare_owners_lost(&mut self, losses: Vec<OwnerLoss>) -> Result<OwnerLossBatch> {
@@ -2218,30 +2211,7 @@ impl ShardedCore for WriterCore {
         self.sharded_or_refuse()?.apply_placement_policy().await
     }
 
-    async fn merge_shards_for_park(&mut self) -> Result<()> {
-        if self.sharded_or_refuse()?.home.placement_requested() {
-            return Err(Anomaly::from_code(rtdb_writer::errors::PARK_UNSETTLED, "Parking waits for the pending placement"));
-        }
-        let writer_epoch = self.seated_authority().ok_or_else(rtdb_log::no_writer)?;
-        // Once the runtime is dropped, the single writer cannot resolve an owed shard erasure.
-        self.erasure_work().refresh_ledgers_now().await?;
-        self.resolve_family_before_flush().await?;
-
-        let staging = self.staging_ground().ok();
-        let sharded = self.sharded_or_refuse()?;
-        sharded.staging = staging;
-        let remote: Vec<ShardId> = sharded.placement().own_streams()
-            .map(|(shard, _)| shard)
-            .filter(|&shard| sharded.seated_elsewhere(shard))
-            .collect();
-        for shard in remote {
-            self.merge_shard_remote(shard).await?;
-        }
-        self.sharded_or_refuse()?.merge_for_park().await?;
-        drop(self.take_plane());
-        self.refresh().await?;
-        self.writes().install_writer(writer_epoch)
-    }
+    async fn merge_shards_for_park(&mut self) -> Result<()> { self.order_park().await }
 }
 
 pub(crate) async fn prepare_first_split(

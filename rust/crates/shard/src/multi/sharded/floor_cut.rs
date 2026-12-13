@@ -6,17 +6,19 @@ use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_fold_persisted::{
     catalog::{ShardRoot, catalog_id, root_name},
-    head::HeadState, history::{DbHead, RaisedFloor},
+    head::HeadState, history::{DbHead, RaisedFloor}, sections::HistoryFloorRaised,
     durable_roots::retained::RegisteredRetainedRoot,
     persisted::{batch_at, batch_written_at, recorded_batch},
 };
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_log::DatabaseLog;
 use rtdb_log::restorable_floor::RestorableFloor;
-use rtdb_tx::floor::{FloorClamp, FloorHolder};
+use rtdb_tx::floor::{FloorClamp, FloorHolder, FloorRaise};
 use rtdb_unit_store::{cache::BufferPool, reclaim_ledger::CollectionRecords};
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, object::ObjectRef, timestamp::Timestamp};
-use rtdb_writer::WriterCore;
+use rtdb_writer::{WriterCore, runtime::LifecycleStream};
+use rtdb_log::no_writer;
+use crate::SectionSource;
 
 use super::{Sharded, invalid, restore::surviving};
 use crate::multi::registered_roots::RegisteredHomeRoot;
@@ -97,6 +99,73 @@ impl FloorAdvance {
 }
 
 impl Sharded {
+    pub(super) async fn raise_ordered_floor(&mut self, core: &mut dyn LifecycleStream, requested: Version) -> Result<FloorRaise> {
+        self.rest().await?;
+        let head = self.home_head().ok_or_else(no_writer)?;
+        if requested > head.cut().basis.version() {
+            return Err(Anomaly::from_code(rtdb_writer::errors::FLOOR_PAST_HEAD, "A history floor is raised to a batch at or below the head"));
+        }
+        // Each shard clamps by its own holds: home by its pins, scoped holds, pinned cuts and fork pins, every other shard
+        // by its read pins. One version line, so the clamps compare as they are, and the lowest is where the raise goes.
+        let mut clamp = core.floor_clamp(&head, self.pinned_floor_time(ShardId::HOME)).await?;
+        for (shard, at) in self.shard_pins() {
+            if clamp.is_none_or(|held| at < Version(held.at)) {
+                clamp = Some(FloorClamp { holder: FloorHolder::PinnedCut, at: at.0, shard: Some(shard.0) });
+            }
+        }
+        // SHARD-v2 R60 RC5: no raise passes an owner's durable root, which a declared loss of that owner may cut back to.
+        if let Some((shard, at)) = self.owner_root_floor(requested).await?
+            && clamp.is_none_or(|held| at < Version(held.at))
+        {
+            clamp = Some(FloorClamp { holder: FloorHolder::OwnerRoot, at: at.0, shard: (shard != ShardId::HOME).then_some(shard.0) });
+        }
+        let buffers = core.buffers();
+        let normalised = self.select_placed_floor(requested, clamp, &buffers).await?;
+        let (raised_to, recorded_time, clamp) = normalised.unwrap_or_else(|| {
+            let clamp = clamp.filter(|clamp| Version(clamp.at) < requested);
+            (clamp.map_or(requested, |clamp| Version(clamp.at)), None, clamp)
+        });
+        let in_force = self.home().restorable_version().await?;
+        if raised_to > in_force && head.meta.raised_floor().is_none_or(|raised| raised_to > Version(raised.position)) {
+            let time = if let Some(time) = recorded_time {
+                time
+            } else {
+                let reads = self.reads();
+                let source = SectionSource::new(core.buffers(), Arc::clone(core.memory()));
+                let cut = reads.pin_cut(&BTreeSet::from([ShardId::HOME]), raised_to).await?;
+                cut.time(&source).await?
+            };
+            let section = rtdb_value::schema::Framed::encode(&HistoryFloorRaised { position: raised_to, time: time.0 })?
+                .into_untyped();
+            self.raise_floor_global(rtdb_history::Entry::new(vec![section])?).await?;
+        } else {
+            // A repeat after an interrupted raise: the record is logged, so it is acknowledged and published again.
+            self.acknowledge_globals().await?;
+        }
+        let head = self.home_head().ok_or_else(no_writer)?;
+        if let Some(raised) = head.meta.raised_floor() {
+            let version = Version(raised.position);
+            let floor = RestorableFloor { position: version.0, time_micros: Some(raised.time.0) };
+            let home_rose = core.raise_home_floor(floor).await?;
+            let shards_rose = self.raise_shard_floors(version).await?;
+            // A held answer lasts while its cut is retained (SHARD-v2 R42): the raise lapses every owner's holds below it with home's.
+            let home_database = core.database();
+            self.retire_held_answers(home_database, version).await?;
+            if home_rose || shards_rose {
+                // Home's flush root and each shard's trim root are published the way a database of one shard publishes a
+                // raise (`publish_raised_floor`): their next roots record the floors just raised.
+                self.flush_all().await?;
+            }
+        }
+        let history = core.retained_history().await?;
+        let floor = history.in_force;
+        if history.collected_before < floor.position {
+            core.flush_read().report_collection().await?;
+        }
+        Ok(FloorRaise { requested: requested.0, raised_to: raised_to.0, floor, clamp })
+    }
+
+
     /// R87 X.24, X.37.4: the first writable open of a placed database whose prefix carries no checked marker publishes it,
     /// once the first-open scan passed over every database it covers (`cutover::scan_first_open` at the seat), and while the
     /// open's restoring pause holds every grant, so no owner writes before the marker (point 2). Home appends it at its own

@@ -8,9 +8,9 @@ use rtdb_value::{
     coord::Version,
     error::{Anomaly, Result},
 };
-use rtdb_writer::{WriterCore, flush::Publication};
+use rtdb_writer::{flush::Publication, runtime::LifecycleStream};
 
-use super::sharded::{Sharded, ShardedCore as _};
+use crate::SegmentHomeLog;
 
 enum RestoreEvidence {
     Folded {
@@ -54,19 +54,17 @@ impl PredecessorDecision {
 }
 
 pub(super) async fn resolve(
-    core: &mut WriterCore,
+    core: &mut dyn LifecycleStream,
+    head: rtdb_fold_persisted::head::HeadState,
+    log: Arc<SegmentHomeLog>,
     publication: &Publication,
 ) -> Result<Option<Version>> {
-    let head = core
-        .sharded()
-        .and_then(Sharded::home_head)
-        .ok_or_else(rtdb_log::no_writer)?;
     let mut decision = PredecessorDecision::decide(RestoreEvidence::Folded {
         marker: head.meta.last_restore_marker(),
         birth_succession: head.meta.birth_succession(),
     });
-    let db = core.segment_log().seat().map(|seat| seat.log.db.clone());
-    let domain = core.options().domain.clone();
+    let db = core.seated_log().map(|log| log.db.clone());
+    let domain = core.domain().to_owned();
     let store = publication.store.as_ref();
     loop {
         match decision {
@@ -81,7 +79,7 @@ pub(super) async fn resolve(
             }
             PredecessorDecision::Republish(marker) => {
                 let db = db.as_ref().ok_or_else(rtdb_log::no_writer)?;
-                republish(core, marker).await?;
+                republish(core, &log, marker).await?;
                 return restore_marker(store, &domain, db, marker, &rtdb_shard_proof::PlacedFrameFacts)
                     .await?
                     .map(|_| Some(marker))
@@ -91,11 +89,10 @@ pub(super) async fn resolve(
     }
 }
 
-async fn republish(core: &mut WriterCore, marker: Version) -> Result<()> {
-    let log = Arc::clone(core.sharded_or_refuse()?.home_log());
+async fn republish(core: &mut dyn LifecycleStream, log: &SegmentHomeLog, marker: Version) -> Result<()> {
     let mut lsn = None;
     for frame in crate::own_tail(
-        log.as_ref(),
+        log,
         ShardId::HOME,
         Version(marker.0.saturating_sub(1)),
         marker,
@@ -111,8 +108,7 @@ async fn republish(core: &mut WriterCore, marker: Version) -> Result<()> {
             lsn = Some(frame.lsn);
         }
     }
-    core.forks()
-        .publish_restore_marker(lsn.ok_or_else(|| unresolved(marker))?)
+    core.publish_restore_marker(lsn.ok_or_else(|| unresolved(marker))?)
         .await
 }
 

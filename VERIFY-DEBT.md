@@ -6266,3 +6266,6 @@ Implementation only under owner items 31 and 33. The following commands and reca
 - Capture a sealed pre-cutover gateway image, original never-placed request/log bytes and retained fingerprints at the characterization revision for the cutover's cross-version controls.
   The checked-in pgwire fixture constructs the old registration with a literal saved signature and seals it in the test.
   Cross-version byte evidence and Flight, indexed residual, DML, same-cut replay, fork and loss qualification are owed.
+
+- S2 ordered park, floor and live restore. Run `cargo test --locked -p rtdb-shard --lib floor_raise`, `cargo test --locked -p rtdb-shard --lib park`, and `cargo test --locked -p rtdb-host --features shard,hosted --test shard_lifecycle_guard restore`.
+  Check an interrupted floor raise, a pending placement that refuses park, a remote merge and Home's handback, and restoration across an earlier restore or birth marker.
