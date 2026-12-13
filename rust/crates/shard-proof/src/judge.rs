@@ -39,7 +39,7 @@ pub(crate) fn verify_evidence(
 pub(crate) fn verify_exact(wire: &proto::CutCertificate, evidence: &proto::ReadCutEvidence, position: u64) -> Result<()> {
     let certificate = decode_placed(wire)?;
     let frame = sealed_frame(required(&evidence.sealed)?, required(&evidence.frame)?)?;
-    let at_cut = frame.open().map_err(Invalid::anomaly)?.version == position;
+    let at_cut = crate::admit_for_decision(&frame)?.version() == Version(position);
     let belongs = certificate.owners.iter().any(|owner| matches!(&owner.evidence,
         OwnerEvidence::Sealed(owner) if owner.frame == frame));
     if !at_cut || !belongs {

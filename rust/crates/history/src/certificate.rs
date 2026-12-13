@@ -20,7 +20,7 @@ pub use logkeeper_contract::IdentityVerifier;
 use logkeeper_contract::{BatchSeal, Lsn, PlainCommitmentPath, SegmentGenesis, SegmentId};
 use rtdb_value::{cell::CellRange, coord::{Lsn as HomeLsn, Version}, error::Anomaly, timestamp::Timestamp};
 
-use crate::frame_header::{ControlKind, FrameHeader, FrameOpening, FrameStream, xact_control_digest};
+use crate::frame_header::{FrameHeader, FrameOpening, FrameStream};
 use crate::mark_fold::{
     PlacementLeaf, TrailKind, UndoneLeaf, segment_genesis_digest,
 };
@@ -246,24 +246,7 @@ impl XactOpening {
         self.version > 0 && self.participants.binary_search(&self.coordinator).is_ok()
             && self.participants.windows(2).all(|pair| pair[0] < pair[1])
     }
-
-    pub fn opens(&self, frame: &OpenedFrame, version: u64) -> bool {
-        self.valid() && self.version == version && version.checked_add(1) == Some(frame.version)
-            && frame.shard() == self.coordinator && frame.header.placed()
-            && frame.header.control().is_some_and(|control| control.kind == ControlKind::Xact
-                && control.digest == xact_control_digest(Version(version), self.coordinator, &self.participants))
-    }
 }
-
-impl OpenedFrame {
-    pub fn shard(&self) -> u32 {
-        match self.header.coordinates().stream {
-            FrameStream::Home | FrameStream::Control => 0,
-            FrameStream::Shard { shard, .. } => shard.get(),
-        }
-    }
-}
-
 
 /// What an acknowledgement commits through.
 #[derive(Clone, Debug, PartialEq, Eq)]

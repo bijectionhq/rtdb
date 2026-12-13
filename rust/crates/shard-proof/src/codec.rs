@@ -253,7 +253,7 @@ pub(crate) fn encode(certificate: &Certificate) -> Result<proto::CutCertificate>
 pub(crate) fn exact_owner(evidence: &PlacedEvidence) -> Result<Option<SealedFrame>> {
     let certificate = Certificate::open(evidence).map_err(Invalid::anomaly)?;
     Ok(certificate.owners.into_iter().find_map(|owner| match owner.evidence {
-        OwnerEvidence::Sealed(opened) if opened.frame.open().is_ok_and(|frame| frame.version == certificate.version) =>
+        OwnerEvidence::Sealed(opened) if crate::admit_for_decision(&opened.frame).is_ok_and(|frame| frame.version().0 == certificate.version) =>
             Some(opened.frame),
         _ => None,
     }))

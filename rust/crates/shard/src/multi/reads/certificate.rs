@@ -246,11 +246,10 @@ impl crate::ShardReads {
                     continue;
                 }
             };
-            let opened = frame.open().map_err(certificate::Invalid::anomaly)?;
+            let opened = rtdb_shard_proof::admit_for_decision(&frame)?;
             let commits = match &receipt.xact_opening {
-                Some(opening) => opening.opens(&opened, version),
-                None => matches!(&opened.header, rtdb_history::frame_header::FrameHeader::Continuing(header)
-                    if header.control().is_none() && header.system_time() == Some(receipt.system_time) && opened.version == version),
+                Some(opening) => opened.opens_xact(opening, version),
+                None => opened.opens_batch(Version(version), receipt.system_time),
             };
             if commits {
                 return Ok(Some(rtdb_log::sealed_frame::SealedFrame {

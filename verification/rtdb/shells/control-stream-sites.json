@@ -69,7 +69,7 @@
         "rust/crates/shard-proof/src/lib.rs"
       ],
       "require": {
-        "certificate search tests the frame stream before its version bound": "if\\s*!selected\\(header\\.coordinates\\(\\)\\.stream\\)\\s*\\{\\s*continue;\\s*\\}\\s*if\\s*frame\\.line\\(&PlacedFrameFacts\\)\\?\\.version\\s*>\\s*through\\s*\\{\\s*break;\\s*\\}"
+        "certificate search tests the frame stream before its version bound": "if\\s*!selected\\(opened\\.stream\\(\\)\\)\\s*\\{\\s*continue;\\s*\\}\\s*if\\s*opened\\.version\\(\\)\\s*>\\s*through\\s*\\{\\s*break;\\s*\\}"
       }
     },
     {
@@ -190,7 +190,7 @@
         "rust/crates/shard-proof/src/mark.rs"
       ],
       "require": {
-        "only a Control or legacy Home Mark can judge": "control\\.kind\\s*==\\s*ControlKind::Mark\\s*\\&\\&\\s*control\\.digest\\s*==\\s*fold\\.digest\\(\\)[\\s\\S]*?!matches!\\(judge\\.header\\.coordinates\\(\\)\\.stream,\\s*FrameStream::Control\\s*\\|\\s*FrameStream::Home\\)[\\s\\S]*?!marks_fold\\s*\\|\\|\\s*fold\\.w\\s*>\\s*judge\\.version"
+        "only a Control or legacy Home Mark can judge": "control\\.kind\\s*==\\s*ControlKind::Mark\\s*\\&\\&\\s*control\\.digest\\s*==\\s*fold\\.digest\\(\\)[\\s\\S]*?!matches!\\(judge\\.stream\\(\\),\\s*FrameStream::Control\\s*\\|\\s*FrameStream::Home\\)[\\s\\S]*?!marks_fold\\s*\\|\\|\\s*fold\\.w\\s*>\\s*judge\\.version"
       }
     }
   ]

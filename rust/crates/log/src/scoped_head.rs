@@ -4,7 +4,7 @@ use bytes::Bytes;
 use logkeeper::{Condition, FencedPrefix, Log, RegisterError, Objects, Tag, head_key};
 use logkeeper_contract::{BatchSeal, BoxFuture, CheckpointEvidence, DbRef, Digest32, EndCause, Head, HeadRecord, HeadSlot, HeadVersion, Lsn, Predecessor, ReadResult, RootBasis, Scope, SegmentReads, Refusal, SegmentId, SegmentRef, UnbornFenceReceipt, Versioned};
 use logkeeper_proto::{CasOutcome, settle};
-use rtdb_history::frame_facts::{AlignedFacts, FrameFacts, LineKind, LinePosition};
+use rtdb_history::frame_facts::{AlignedFacts, FenceTime, FrameFacts, LineKind, LinePosition};
 use rtdb_history::lineage::RestoreMark;
 use rtdb_value::coord::Version;
 use crate::{sealed_frame::{SealedBirth, SealedFrame, SealedRestore}, writer_seal::WriterSeal};
@@ -12,7 +12,7 @@ use uuid::Uuid;
 
 use crate::deadline::{RowDeadlineRoots, decided_row_deadline_roots, terminal_end};
 use crate::head_annex::HeadAnnex;
-use crate::segment_log::commitment::{FrameTime, frame_evidence};
+use crate::segment_log::commitment::verify_opening;
 
 const TAG: &[u8] = b"rtdb/head-scope/v13\0";
 const TAG_R79: &[u8] = b"rtdb/head-scope/v14\0";
@@ -1080,7 +1080,7 @@ impl ScopedHeadRegisters {
                     else { return Err(malformed()); };
                 if *id != segment.id || *end != at { return Err(malformed()); }
                 let prefix = log.fenced_prefix(&segment, at, *chain, fence).map_err(unreadable)?;
-                recovered_cut(&prefix, &segment, at, *cut).await
+                recovered_cut(&prefix, &segment, at, *cut, self.facts).await.map_err(register_failure)
             }
             (Head::End { cause: EndCause::Split { .. },
                 root: None, basis: RootBasis::Checkpoint(checkpoint), chain, .. }, Some((current, _, cut, _))) => {
@@ -1092,10 +1092,10 @@ impl ScopedHeadRegisters {
                     return Err(malformed());
                 }
                 let prefix = log.fenced_prefix(&segment, at, *chain, fence_certificate).map_err(unreadable)?;
-                recovered_cut(&prefix, &segment, at, *cut).await
+                recovered_cut(&prefix, &segment, at, *cut, self.facts).await.map_err(register_failure)
             }
             (Head::Cold(logkeeper_contract::ColdImage { root, .. }), _) => {
-                let time_micros = root_time(root).map_err(|error| RegisterError::Failed(error.to_string()))?;
+                let time_micros = root_time(root).map_err(register_failure)?;
                 Ok(RecordedCut { time_micros, ..RecordedCut::default() })
             }
             _ => Ok(RecordedCut::default()),
@@ -1107,58 +1107,63 @@ fn unreadable(error: Refusal) -> RegisterError {
     RegisterError::Failed(format!("Cannot record the fenced head cut: {error:?}"))
 }
 
+fn register_failure(error: rtdb_value::error::Anomaly) -> RegisterError {
+    RegisterError::Failed(error.to_string())
+}
+
 /// A Busy certificate step retains its progress in the borrowed prefix.
-async fn resume_certification<T, F>(mut step: impl FnMut() -> F) -> Result<T, RegisterError>
+async fn resume_certification<T, F>(mut step: impl FnMut() -> F) -> Result<T, Refusal>
 where
     F: std::future::Future<Output = Result<T, Refusal>> + Send,
 {
     loop {
         match step().await {
             Err(Refusal::Busy) => tokio::task::yield_now().await,
-            result => return result.map_err(unreadable),
+            result => return result,
         }
     }
 }
 
-async fn recovered_cut(prefix: &FencedPrefix<'_>, segment: &SegmentRef, at: Lsn, previous: RecordedCut) -> Result<RecordedCut, RegisterError> {
+async fn recovered_cut(
+    prefix: &FencedPrefix<'_>, segment: &SegmentRef, at: Lsn, previous: RecordedCut, facts: &dyn FrameFacts,
+) -> rtdb_value::error::Result<RecordedCut> {
     const PAGE: u64 = 32;
-    let frame = |bytes: &[u8]| frame_evidence(bytes).map_err(|error| RegisterError::Failed(error.to_string()));
+    let malformed = || rtdb_value::error::Anomaly::from_code(
+        crate::errors::RECORD_OPENING, "Invalid record in the fenced head cut",
+    );
     let mut cut = RecordedCut { time_micros: previous.time_micros, ..RecordedCut::default() };
     let mut through = at;
     while through >= segment.genesis.base {
         let from = segment.genesis.base.0.max(through.0.saturating_sub(PAGE - 1));
-        let page = resume_certification(move || prefix.read(Lsn(from), (through.0 - from + 1) as usize)).await?;
+        let page = resume_certification(move || prefix.read(Lsn(from), (through.0 - from + 1) as usize)).await.map_err(crate::log_error)?;
         let mut records: Vec<_> = page.records.into_iter().take_while(|(lsn, _)| *lsn <= through).collect();
         if records.last().is_none_or(|(lsn, _)| *lsn != through) || records.len() as u64 != through.0 - from + 1 {
             // Some batches exceed a read's byte limit. Read the required suffix directly in that case.
-            records = resume_certification(move || prefix.read(through, 1)).await?.records;
+            records = resume_certification(move || prefix.read(through, 1)).await.map_err(crate::log_error)?.records;
             if records.first().is_none_or(|(lsn, _)| *lsn != through) { return Err(malformed()); }
             records.truncate(1);
         }
         let first = records.first().ok_or_else(malformed)?.0;
         for (lsn, record) in records.into_iter().rev() {
-            let batch = resume_certification(move || prefix.plain_batch(lsn)).await?;
-            crate::segment_log::commitment::verify_opening(segment, lsn, &record, &batch)
-                .map_err(|error| RegisterError::Failed(error.to_string()))?;
-            let (digest, time) = frame(&record.bytes)?;
-            if lsn == at { cut.frame_digest = Some(digest); }
-            match time {
-                FrameTime::Control => {}
-                FrameTime::Batch(time) => {
+            let batch = resume_certification(move || prefix.plain_batch(lsn)).await.map_err(crate::log_error)?;
+            let verified = verify_opening(segment, lsn, &record, &batch)?;
+            if lsn == at { cut.frame_digest = Some(verified.opening().header.digest()); }
+            match facts.fence_time(&verified)? {
+                FenceTime::Skip => {}
+                FenceTime::Batch(time) => {
                     cut.time_micros = Some(time);
                     return Ok(cut);
                 }
-                FrameTime::Pending(time) => {
+                FenceTime::Pending(time) => {
                     cut.pending = Some((lsn, time));
                 }
-                FrameTime::Terminal(original) => {
+                FenceTime::Terminal { original } => {
                     let time = if original >= segment.genesis.base {
-                        let page = resume_certification(move || prefix.read(original, 1)).await?;
+                        let page = resume_certification(move || prefix.read(original, 1)).await.map_err(crate::log_error)?;
                         let (_, record) = page.records.first().filter(|(lsn, _)| *lsn == original).ok_or_else(malformed)?;
-                        let batch = resume_certification(move || prefix.plain_batch(original)).await?;
-                        crate::segment_log::commitment::verify_opening(segment, original, record, &batch)
-                            .map_err(|error| RegisterError::Failed(error.to_string()))?;
-                        let (_, FrameTime::Pending(time)) = frame(&record.bytes)? else { return Err(malformed()); };
+                        let batch = resume_certification(move || prefix.plain_batch(original)).await.map_err(crate::log_error)?;
+                        let verified = verify_opening(segment, original, record, &batch)?;
+                        let FenceTime::Pending(time) = facts.fence_time(&verified)? else { return Err(malformed()); };
                         time
                     } else {
                         previous.pending.filter(|(lsn, _)| *lsn == original).ok_or_else(malformed)?.1

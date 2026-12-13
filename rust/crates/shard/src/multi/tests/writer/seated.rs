@@ -630,7 +630,7 @@ async fn shards_flush_into_their_own_catalogs_and_home_publishes_the_root_of_roo
     let mut records = writer.segment_log().records(from..=Lsn(home_root.through.0));
     while let Some(record) = futures::StreamExt::next(&mut records).await {
         let (_, bytes) = record.unwrap();
-        expected = rtdb_fold_core::digest::chain_link(expected, rtdb_log::segment_log::commitment::frame_evidence(&bytes).unwrap().0);
+        expected = rtdb_fold_core::digest::chain_link(expected, rtdb_log::segment_log::commitment::frame_digest(&bytes).unwrap());
     }
     drop(records);
 

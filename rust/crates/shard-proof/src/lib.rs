@@ -11,9 +11,8 @@ mod verifier;
 
 pub use certificate::{
     AckRoster, Certificate, CertifiedVersionCut, VerifiedAckRoster, certified_cut, reuse_page, verify, verify_and_remember_page,
-    verify_placed_ack,
 };
-pub use frame::{AdmittedFrame, PlacedCommitment, PlacedFrameFacts, PlacedFrameHeader, PlacedTime, admit_for_decision};
+pub use frame::{AdmittedFrame, PlacedCommitment, PlacedFrameFacts, PlacedFrameHeader, PlacedTime, admit_for_decision, admit_retained_frame};
 pub use mark::{AdmittedMark, HomeProof, admit_mark};
 pub use proof::{
     OwnerEvidence, OwnerProof, PlacementProof, ProvenRow, RowAtU, SealedOwner, SegmentProof, TableClass, TenureProof, TimeWitness,
@@ -22,7 +21,7 @@ pub use proof::{
 pub use verifier::PlacedCutVerifier;
 
 use logkeeper_contract::Lsn;
-use rtdb_history::frame_header::{ControlKind, FrameHeader, FrameStream};
+use rtdb_history::frame_header::FrameStream;
 use rtdb_log::sealed_frame::SealedFrame;
 use rtdb_value::{coord::Version, error::Result};
 
@@ -42,38 +41,38 @@ where
         let mut landed = None;
         for at in middle..=high {
             if let Some(frame) = read(Lsn(at)).await?
-                && selected(frame.frame.opening.header.coordinates().stream)
+                && let Some(opened) = admit_retained_frame(&frame)?
+                && selected(opened.stream())
             {
-                landed = Some((at, frame));
+                landed = Some((at, frame, opened));
                 break;
             }
         }
-        if let Some((at, frame)) = landed {
-            if frame.line(&PlacedFrameFacts)?.version < from {
+        if let Some((at, frame, opened)) = landed {
+            if opened.version() < from {
                 let Some(next) = at.checked_add(1) else { break };
                 low = next;
                 continue;
             }
-            first = Some((at, frame));
+            first = Some((at, frame, opened));
         }
         high = middle - 1;
     }
-    let Some((first_at, first_frame)) = first else { return Ok(None) };
-    let mut first_frame = Some(first_frame);
+    let Some((first_at, first_frame, opened)) = first else { return Ok(None) };
+    let mut first_frame = Some((first_frame, opened));
     for at in first_at..=end.0 {
-        let Some(frame) = (if at == first_at { first_frame.take() } else { read(Lsn(at)).await? }) else { continue };
-        let header = &frame.frame.opening.header;
-        if !selected(header.coordinates().stream) {
-            continue;
-        }
-        if frame.line(&PlacedFrameFacts)?.version > through {
+        let (frame, opened) = if at == first_at {
+            first_frame.take().expect("the search retained its first frame")
+        } else {
+            let Some(frame) = read(Lsn(at)).await? else { continue };
+            let Some(opened) = admit_retained_frame(&frame)? else { continue };
+            (frame, opened)
+        };
+        if !selected(opened.stream()) { continue; }
+        if opened.version() > through {
             break;
         }
-        if !matches!(header, FrameHeader::Continuing(_)) {
-            continue;
-        }
-        let mark = header.control().filter(|control| control.kind == ControlKind::Mark).map(|control| control.digest);
-        if mark == judge {
+        if opened.mark_digest() == judge {
             return Ok(Some(frame));
         }
     }

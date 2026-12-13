@@ -5,10 +5,11 @@ use std::{collections::{BTreeMap, BTreeSet}, future::Future};
 use logkeeper_contract::Lsn;
 use rtdb_fold_persisted::history::ShardPlacement;
 use rtdb_format::log_record::{XactCutoverScan, shard::{LastGrant, ShardId, ShardRecord}};
-use rtdb_history::frame_header::FrameStream;
-use rtdb_log::{DatabaseLog, segment_log::SegmentLog};
-use rtdb_tx::log_entry::CutoverFrame;
-use rtdb_value::{coord::Version, error::{Anomaly, Result}, schema::Framed};
+use rtdb_history::{Entry as HistoryEntry, frame_header::{FrameCoordinates, FrameHeader, FrameStream}};
+use rtdb_log::{DatabaseLog, segment_log::{SegmentLog, commitment::StoredFrame, unframe}};
+use rtdb_shard_proof::PlacedFrameHeader;
+use rtdb_tx::log_entry::{continuing_entry, copied_parts, created_header_matches, decode_body, invalid_genesis, mixed_entry};
+use rtdb_value::{coord::Version, error::{Anomaly, Result}, schema::{Framed, Schema}};
 use uuid::Uuid;
 
 pub(crate) mod floor;
@@ -99,6 +100,83 @@ fn owner_databases(placement: &ShardPlacement) -> (BTreeSet<Uuid>, BTreeSet<Uuid
     let retired = placement.retired().map(|(_, database)| database)
         .chain(placement.merged_streams().map(|(database, _)| database)).collect();
     (current, retired)
+}
+
+/// Classifies an already authenticated copied tail frame for the first-open Xact cutover.
+fn scan_copied_xact_cutover(bytes: &[u8]) -> Result<XactCutoverScan> {
+    let (version, body) = copied_parts(bytes)?;
+    let entry = continuing_entry(body)?;
+    let classified = classify_cutover_entry(&entry)?;
+    check_kindless_decision_slot(&classified, version)?;
+    Ok(classified)
+}
+
+/// A scan-only frame paired with the coordinates of its authenticated header.
+struct CutoverFrame {
+    stream: FrameStream,
+    version: Version,
+    operation: XactCutoverScan,
+}
+
+/// Classifies an authenticated retained frame before strict Xact replay.
+/// The caller reads `bytes` from the sealed prefix of the physical database under inspection.
+fn scan_retained_xact_cutover(
+    database: uuid::Uuid, at: Lsn, bytes: &[u8],
+) -> Result<CutoverFrame> {
+    let framed = unframe(bytes)?;
+    let header = StoredFrame::opening(bytes)?.header;
+    if !created_header_matches(database, at, framed.epoch, &header)? {
+        return Err(invalid_genesis());
+    }
+    classify_cutover_body(&framed.record, &header, at)
+}
+
+fn classify_cutover_body(bytes: &[u8], header: &FrameHeader, at: Lsn) -> Result<CutoverFrame> {
+    let coordinates = scan_coordinates(header)?;
+    let stream = coordinates.stream;
+    let version = coordinates.version(at)?;
+    if header.birth().is_some() {
+        decode_body(bytes, header, at)?;
+        return Ok(CutoverFrame { stream, version, operation: XactCutoverScan::Ready });
+    }
+    let entry = continuing_entry(bytes)?;
+    let classified = classify_cutover_entry(&entry)?;
+    if let XactCutoverScan::KindAbsent { coordinator, .. } = &classified {
+        if stream == FrameStream::Control || stream.ordinal() != coordinator.0 {
+            return Err(Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED, "A retained Xact requires its coordinator's data stream"));
+        }
+        check_kindless_decision_slot(&classified, version)?;
+    } else {
+        decode_body(bytes, header, at)?;
+    }
+    Ok(CutoverFrame { stream, version, operation: classified })
+}
+
+fn check_kindless_decision_slot(classified: &XactCutoverScan, version: rtdb_value::coord::Version) -> Result<()> {
+    if let XactCutoverScan::KindAbsent { v, .. } = classified
+        && v.checked_add(1) != Some(version.0)
+    {
+        return Err(Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED, "A retained Xact requires its reserved decision version"));
+    }
+    Ok(())
+}
+
+fn classify_cutover_entry(entry: &HistoryEntry) -> Result<XactCutoverScan> {
+    let Some(section) = entry.section(ShardRecord::NAME) else {
+        return Ok(XactCutoverScan::Ready);
+    };
+    let classified = ShardRecord::scan_xact_cutover(section)?;
+    if entry.sections().len() != 1 {
+        return Err(mixed_entry());
+    }
+    Ok(classified)
+}
+
+fn scan_coordinates(header: &FrameHeader) -> Result<FrameCoordinates> {
+    if matches!(header, FrameHeader::Continuing(_)) && header.requires_extension() {
+        return Ok(PlacedFrameHeader::decode(&header.encode()?)?.coordinates);
+    }
+    Ok(header.coordinates())
 }
 
 impl crate::multi::own::own_db::LogShardDatabases {
@@ -193,7 +271,7 @@ async fn check_installed_logs(
     }
     let (log, installed_end) = home;
     let (retained_from, retained_home) = log.read_retained(installed_end, |at, bytes| {
-        rtdb_tx::log_entry::scan_retained_xact_cutover(log.database, at, bytes)
+        scan_retained_xact_cutover(log.database, at, bytes)
     }).await?;
     if retained_from.0 > checkpoint_through.0.saturating_add(1) {
         return Err(in_flight("A legacy Home checkpoint lacks the retained suffix that can prove its scoped debt"));
@@ -221,7 +299,7 @@ async fn check_installed_logs(
         let installed = scan_roster(log.database, &placement, owners)?;
         for (log, installed_end) in installed {
             let (_, retained) = log.read_retained(installed_end, |at, bytes| {
-                rtdb_tx::log_entry::scan_retained_xact_cutover(log.database, at, bytes)
+                scan_retained_xact_cutover(log.database, at, bytes)
             }).await?;
             for frame in retained {
                 let CutoverFrame { stream, operation, .. } = frame.entry;
@@ -297,7 +375,7 @@ fn check_opened(stream: FrameStream, operation: XactCutoverScan, debt: &mut BTre
     let mut copied = Vec::new();
     check_operation(owner, operation, debt, &mut copied)?;
     while let Some((giver, body)) = copied.pop() {
-        let operation = rtdb_tx::log_entry::scan_copied_xact_cutover(&body)?;
+        let operation = scan_copied_xact_cutover(&body)?;
         check_operation(Some(giver), operation, debt, &mut copied)?;
     }
     Ok(())
@@ -335,6 +413,34 @@ fn check_operation(
 mod tests {
     use super::*;
     use rtdb_format::log_record::shard::{AdoptedTail, MarkGrant};
+
+    #[test]
+    fn cutover_classifies_kindless_retained_data_without_decoding_it_for_replay() {
+        use rtdb_history::frame_header::{ContinuingHeader, ContinuingTime};
+
+        let mut legacy = vec![0xa2, 0x03, 40, 0x08, 10, 0x12, 32];
+        legacy.extend([4; 32]);
+        legacy.extend([0x18, 1, 0x22, 0]);
+        let section = rtdb_value::schema::Framed::from_parts(
+            ShardRecord::NAME.into(), ShardRecord::ID, legacy,
+        );
+        let bytes = HistoryEntry::new(vec![section]).unwrap().encode().unwrap();
+        let header = |stream| FrameHeader::Continuing(ContinuingHeader {
+            segment: logkeeper_contract::SegmentId(0), idle_rounds: Vec::new(),
+            time: ContinuingTime::Untimed, coordinates: FrameCoordinates { stream, ..FrameCoordinates::default() },
+            digest: [0; 32], placed: true, commitment: None,
+        });
+        let owner = FrameStream::Shard { shard: 1_u32.try_into().unwrap(), epoch: 5, home_epoch: 3 };
+        let kindless = XactCutoverScan::KindAbsent { coordinator: rtdb_format::log_record::shard::ShardId::HOME, v: 10 };
+        assert_eq!(classify_cutover_body(&bytes, &header(FrameStream::Home), Lsn(11)).unwrap().operation, kindless);
+        for (stream, at) in [(FrameStream::Control, Lsn(11)), (owner, Lsn(11)), (FrameStream::Home, Lsn(12))] {
+            assert!(matches!(classify_cutover_body(&bytes, &header(stream), at),
+                Err(error) if error.code == rtdb_log::errors::LOG_CORRUPTED));
+        }
+        let copied = |version: u64| [version.to_be_bytes().as_slice(), &bytes].concat();
+        assert_eq!(scan_copied_xact_cutover(&copied(11)).unwrap(), kindless);
+        assert_eq!(scan_copied_xact_cutover(&copied(12)).unwrap_err().code, rtdb_log::errors::LOG_CORRUPTED);
+    }
     use rtdb_value::schema::{Schema, SchemaId};
 
     const V: Version = Version(10);

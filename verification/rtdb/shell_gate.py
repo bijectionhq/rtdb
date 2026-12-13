@@ -15657,7 +15657,7 @@ class ShellTests(unittest.TestCase):
             ("control-stream-sites", "only a Control or legacy Home Mark can judge",
              "!marks_fold || fold.w > judge.version", "fold.w > judge.version"),
             ("control-stream-sites", "certificate search tests the frame stream before its version bound",
-             "if !selected(header.coordinates().stream) {", "if false {"),
+             "if !selected(opened.stream()) {", "if false {"),
             ("control-stream-sites", "lost globals are matched only on Home",
              "matches!(frame.coordinates.stream, FrameStream::Home)", "true"),
             ("control-stream-sites", "Control Mark uses the durable lease and checks its fold digest",
@@ -20591,6 +20591,10 @@ class ShellTests(unittest.TestCase):
              "fn line(&self, frame: &VerifiedOpening) -> Result<LinePosition>;",
              ("fn line(&self, frame: &VerifiedOpening, roster: &Roster) -> Result<LinePosition>;",
               "fn line(&self, frame: &VerifiedOpening, next: &VerifiedOpening) -> Result<LinePosition>;")),
+            ("frame-facts", "L6 fence time takes exactly one verified opening",
+             "fn fence_time(&self, frame: &VerifiedOpening) -> Result<FenceTime>;",
+             ("fn fence_time(&self, frame: &VerifiedOpening, catalog: &Catalog) -> Result<FenceTime>;",
+              "fn fence_time(&self, frame: &VerifiedOpening, next: &VerifiedOpening) -> Result<FenceTime>;")),
             ("frame-facts", "the placed interpreter delegates each base arm to AlignedFacts",
              "return AlignedFacts.line(frame);", ("return self.redecode_aligned(frame);",)),
             ("frame-facts", "every aligned projection refuses uninstalled critical frames typed",
@@ -20616,11 +20620,21 @@ class ShellTests(unittest.TestCase):
             ("archive-floor-coordinates", "archive floor matching authenticates line then requires a Home anchor",
              "found == version && kind == LineKind::Anchor", ("found == version",)),
         ):
-            occurrences = 3 if original == "        require_aligned(header)?;" else 1
+            occurrences = 4 if original == "        require_aligned(header)?;" else 1
             self.check_rejected_replacements(shell, law, original, mutants, occurrences=occurrences)
         self.check_forbidden_replacements(
             "frame-facts", "evidence services obtain frame facts through the installed interpreter",
             "log.facts().clock(&frame)?", ("frame.opening().header.system_time()",),
+        )
+        self.check_forbidden_replacements(
+            "frame-facts", "L2 the takeover CAS never decodes a header to classify fence time",
+            "match facts.fence_time(&verified)? {", ("match frame_evidence(&record.bytes)?.1 {",),
+        )
+        self.check_rejected_replacements(
+            "frame-facts", "the takeover CAS classifies both the latest frame and its original through installed facts",
+            "match facts.fence_time(&verified)? {",
+            ("match AlignedFacts.fence_time(&verified)? {",
+             "match facts.fence_time(&verified).unwrap_or(FenceTime::Skip) {"),
         )
         for shell in ("r60-fork-paths", "shard-fork-child", "r79-certified-fork"):
             self.check_rejected_replacements(
@@ -21141,7 +21155,7 @@ class ShellTests(unittest.TestCase):
             ("an Xact retry opens the original decision frame on the coordinator (SHARD-v2 §4 X3)",
              "opening.coordinator != row.shard", "opening.coordinator == row.shard"),
             ("an Xact retry opens the original decision frame on the coordinator (SHARD-v2 §4 X3)",
-             "Some(opening) => opening.opens(&opened, version),", "Some(_) => true,"),
+             "Some(opening) => opened.opens_xact(opening, version),", "Some(_) => true,"),
             ("a retry reads the original receipt position", "self.cut_lsn(receipt.basis.version())?",
              "self.cut_lsn(receipt.basis.position() + 1)?"),
             ("an annex only cas reuses the cut epoch and last seal without an event",
@@ -21356,8 +21370,8 @@ class ShellTests(unittest.TestCase):
         )
         self.check_rejected_replacements(
             "frame-commitment", "segment puncture takes each original record with its batch",
-            "if !is_restore {",
-            ("if !is_restore && record.bytes.is_empty() {",),
+            "self.database.db_log.puncture_frame(at, &record, segment, current_batch).await?;",
+            ("if record.bytes.is_empty() { self.database.db_log.puncture_frame(at, &record, segment, current_batch).await?; }",),
         )
 
     def test_fork_filter_opening_requires_the_original_signed_birth_and_current_authority(self):
@@ -21447,10 +21461,6 @@ class ShellTests(unittest.TestCase):
              "Ok(next.commitment.is_none())", "Ok(true)"),
             ("the read adapter releases only plaintext that agrees with the header",
              "|fields| payload.restore_digest(fields),", "|_| Ok([0; 32]),"),
-            ("segment puncture takes each original record with its batch",
-             "if !is_restore {", "if true {"),
-            ("segment puncture takes each original record with its batch",
-             "self.database.db_log.decode(at, &opened)?.sections\n                        .section(<rtdb_history::lineage::Restored as Schema>::NAME).is_some()", "false"),
             ("puncture names the unit at the frame's address",
              "Ok(Some((_, OpenedBody::Sections(sections), _)))\n                    if sections.section(<rtdb_history::lineage::Restored as Schema>::NAME).is_some() => return Ok(()),", ""),
             ("puncture names the unit at the frame's address", "Ok(Some(_)) => {}", "Ok(Some(_)) => return Ok(()),"),
@@ -21545,13 +21555,13 @@ class ShellTests(unittest.TestCase):
              ("Lsn(1), end, at, Version(u64::MAX), |stream| stream == FrameStream::Home, Some(fold.digest()),",
               "Lsn(1), end, at, Version(u64::MAX), |_| true, Some(fold.digest()),")),
             ("the R79 evidence search keeps one stream, authenticated version bounds and the Mark digest (R87 X.36.1)",
-             "if !selected(header.coordinates().stream) {", ("if false {",)),
+             "if !selected(opened.stream()) {", ("if false {",)),
             ("the R79 evidence search keeps one stream, authenticated version bounds and the Mark digest (R87 X.36.1)",
-             "if frame.line(&PlacedFrameFacts)?.version < from {", ("if frame.line(&PlacedFrameFacts)?.version > from {",)),
+             "if opened.version() < from {", ("if opened.version() > from {",)),
             ("the R79 evidence search keeps one stream, authenticated version bounds and the Mark digest (R87 X.36.1)",
-             "if frame.line(&PlacedFrameFacts)?.version > through {", ("if frame.line(&PlacedFrameFacts)?.version < through {",)),
+             "if opened.version() > through {", ("if opened.version() < through {",)),
             ("the R79 evidence search keeps one stream, authenticated version bounds and the Mark digest (R87 X.36.1)",
-             "if mark == judge {", ("if true {", "if mark.is_some() == judge.is_some() {")),
+             "if opened.mark_digest() == judge {", ("if true {", "if opened.mark_digest().is_some() == judge.is_some() {")),
             ("the child's birth CAS retains the predecessor certificate alongside the original birth (R79 §3.5)",
              "birth.parent_certificate = certificate;", ("birth.parent_certificate = &[];",)),
             ("a fork adopts the birth root together with its authenticated parent cut (R79 §6)",
@@ -21834,15 +21844,15 @@ class ShellTests(unittest.TestCase):
             ("the judge is home's Mark of D over its fold's digest at a certified cut w at or below its position, only an untimed Control Mark below it (R79 §3.3 step 1, R87 X.36.1)",
              "if judge.database != database || !matches!", ("if !matches!",)),
             ("the judge is home's Mark of D over its fold's digest at a certified cut w at or below its position, only an untimed Control Mark below it (R79 §3.3 step 1, R87 X.36.1)",
-             "|| !judge.header.placed() || !marks_fold || fold.w > judge.version",
-             ("|| !judge.header.placed() || fold.w > judge.version", "|| !judge.header.placed() || !marks_fold")),
+             "|| !judge.placed() || !marks_fold || fold.w > judge.version",
+             ("|| !judge.placed() || fold.w > judge.version", "|| !judge.placed() || !marks_fold")),
             ("the judge is home's Mark of D over its fold's digest at a certified cut w at or below its position, only an untimed Control Mark below it (R79 §3.3 step 1, R87 X.36.1)",
-             "&& (judge.header.coordinates().stream != FrameStream::Control || judge.header.system_time().is_some()))",
-             ("&& judge.header.coordinates().stream != FrameStream::Control)",)),
+             "&& (judge.stream() != FrameStream::Control || judge.time().is_some()))",
+             ("&& judge.stream() != FrameStream::Control)",)),
             ("the placed verifier judges with that authenticated Mark header and refuses v > w (R79 §3.3 step 1)",
-             "let judge_time = certificate.judge.authenticated_header(database)?.system_time();\n    if certificate.version != v || v > fold.w",
+             "let judge_time = certificate.judge.authenticated_mark(database)?.time();\n    if certificate.version != v || v > fold.w",
              ("if certificate.version != v || v > fold.w",
-              "let judge_time = certificate.judge.authenticated_header(database)?.system_time();\n    if certificate.version != v")),
+              "let judge_time = certificate.judge.authenticated_mark(database)?.time();\n    if certificate.version != v")),
             ("the judge's tenure, incarnation, undone intervals and a known loss bound the cut (R79 §3.3 step 2)",
              "if fold.home_epoch < state.home_epoch_floor {", ("if false {",)),
             ("the judge's tenure, incarnation, undone intervals and a known loss bound the cut (R79 §3.3 step 2)",
@@ -29031,7 +29041,7 @@ class ShellTests(unittest.TestCase):
         shell = "owner-page-sealed-judge-time"
         for law, original, mutants in (
             ("R96-E opens judge time from the authenticated Mark header",
-             "let judge_time = certificate.judge.authenticated_header(database)?.system_time();",
+             "let judge_time = certificate.judge.authenticated_mark(database)?.time();",
              ("let judge_time = Some(Timestamp(fold.lease_t));",)),
             ("R96-E refuses a judge time below any sealed owner time before updating client state",
              "|(judge, owner)| judge < owner", ("|(judge, owner)| judge <= owner", "|(_, _)| false")),
@@ -30958,8 +30968,8 @@ class ShellTests(unittest.TestCase):
              "through != fold.w || !complete.is_some_and(|frame| frame.version >= row.last_grant)",
              ("through != fold.w", "!complete.is_some_and(|frame| frame.version >= row.last_grant)")),
             ("owner-page-time-three-valued", "OP4 frame time opens its own timed seal at or below the cut",
-             "let time = frame.header.system_time().ok_or(Invalid::Judge)?;",
-             ("let time = frame.header.system_time().unwrap_or(Timestamp(0));",)),
+             "let time = frame.time().ok_or(Invalid::Judge)?;",
+             ("let time = frame.time().unwrap_or(Timestamp(0));",)),
             ("owner-page-time-three-valued", "OP4 owner page time has presence and leaves the ordinary certificate tag unchanged",
              "optional sint64 time_micros = 4;\n  CutCertificate certificate = 5;",
              ("sint64 time_micros = 4;\n  CutCertificate certificate = 5;",)),
@@ -31073,8 +31083,11 @@ class ShellTests(unittest.TestCase):
             ("HC3 replay and record opening accept legacy Untimed and require matching committed time and commitment",
              "next.time == ContinuingTime::Untimed || next.time == shard_header_time(operation, next.coordinates.stream)",
              ("true", "next.time == shard_header_time(operation, next.coordinates.stream)")),
+            ("HC3 an aligned fence counts only a committed batch",
+             "FrameHeader::Continuing(ContinuingHeader { time: ContinuingTime::Committed(time), .. }) => FenceTime::Batch(time.0),",
+             ("FrameHeader::Continuing(ContinuingHeader { time: ContinuingTime::Idle(time), .. }) => FenceTime::Batch(time.0),",)),
             ("HC3 keeps sealed Control time out of the recovered batch time",
-             "if next.coordinates.stream == rtdb_history::frame_header::FrameStream::Control {",
+             "if placed.coordinates.stream != FrameStream::Home {",
              ("if false {",)),
             ("HC3 authenticates physically interleaved streams without a log-wide time order",
              "    let start = first_batch.previous_last;",

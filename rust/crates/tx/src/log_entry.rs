@@ -1,8 +1,8 @@
 //! The transaction's records as its log carries them: each [`Record`] encoded into a log entry, and classified masking or not.
 //! The log band frames the bytes (`SegmentLog::frame`); what a record means is the writer's.
 
-use rtdb_format::log_record::{Record, XactCutoverScan, shard::{Share, ShareRef, ShardRecord, XactOutcome}};
-use {rtdb_value::coord::WriterEpoch, rtdb_log::segment_log::{SegmentLog, Entry, PreparedFrame, commitment::StoredFrame, opened_charge, unframe}};
+use rtdb_format::log_record::{Record, shard::{Share, ShareRef, ShardRecord, XactOutcome}};
+use {rtdb_value::coord::WriterEpoch, rtdb_log::segment_log::{SegmentLog, Entry, PreparedFrame, commitment::StoredFrame, opened_charge}};
 use logkeeper_contract::Lsn;
 use rtdb_history::frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, FrameStream, HeaderInput};
 use rtdb_value::schema::Schema;
@@ -405,7 +405,7 @@ fn genesis_qualifiers(entry: &HistoryEntry, forked: bool) -> Result<HistoryEntry
     Ok(entry.clone())
 }
 
-fn decode_body(bytes: &[u8], header: &FrameHeader, at: Lsn) -> Result<OpenedBody> {
+pub fn decode_body(bytes: &[u8], header: &FrameHeader, at: Lsn) -> Result<OpenedBody> {
     match header.birth() {
         Some(Birth::Created { .. }) => Ok(OpenedBody::Created(
             genesis_qualifiers(&HistoryEntry::try_decode(bytes).map_err(|_| invalid_genesis())?, false)?,
@@ -491,13 +491,13 @@ fn decode_body(bytes: &[u8], header: &FrameHeader, at: Lsn) -> Result<OpenedBody
     }
 }
 
-fn created_header_matches(database: uuid::Uuid, at: Lsn, epoch: WriterEpoch, header: &FrameHeader) -> Result<bool> {
+pub fn created_header_matches(database: uuid::Uuid, at: Lsn, epoch: WriterEpoch, header: &FrameHeader) -> Result<bool> {
     let Some(Birth::Created { database: born, writer_epoch }) = header.birth() else { return Ok(true); };
     Ok(born.0 == database.into_bytes() && !database.is_nil() && epoch == writer_epoch && epoch.0 > 0
         && at == Lsn(1) && header.coordinates().version(at)?.0 == 1)
 }
 
-fn invalid_genesis() -> Anomaly {
+pub fn invalid_genesis() -> Anomaly {
     Anomaly::from_code(rtdb_unit_store::errors::PLAIN_COMMITMENT, "The genesis entry disagrees with its signed birth")
 }
 
@@ -672,7 +672,7 @@ fn decode_continuing(bytes: &[u8]) -> Result<(Record, HistoryEntry)> {
     Ok((Record::Shard(operation), HistoryEntry::default()))
 }
 
-fn continuing_entry(bytes: &[u8]) -> Result<HistoryEntry> {
+pub fn continuing_entry(bytes: &[u8]) -> Result<HistoryEntry> {
     let entry = HistoryEntry::try_decode(bytes)?;
     if entry.encode()? != bytes {
         return Err(Anomaly::from_code(rtdb_unit_store::errors::PLAIN_COMMITMENT, "Noncanonical continuing log entry"));
@@ -680,7 +680,7 @@ fn continuing_entry(bytes: &[u8]) -> Result<HistoryEntry> {
     Ok(entry)
 }
 
-fn mixed_entry() -> Anomaly {
+pub fn mixed_entry() -> Anomaly {
     Anomaly::from_code(crate::errors::MIXED_ENTRY, "A shard operation must occupy its own log entry")
 }
 
@@ -705,78 +705,7 @@ pub fn decode_copied(bytes: &[u8]) -> Result<(rtdb_value::coord::Version, Record
     Ok((version, record, sections))
 }
 
-/// Classifies an already authenticated copied tail frame for the first-open Xact cutover.
-pub fn scan_copied_xact_cutover(bytes: &[u8]) -> Result<XactCutoverScan> {
-    let (version, body) = copied_parts(bytes)?;
-    let entry = continuing_entry(body)?;
-    let classified = classify_cutover_entry(&entry)?;
-    check_kindless_decision_slot(&classified, version)?;
-    Ok(classified)
-}
-
-/// A scan-only frame paired with the coordinates of its authenticated header.
-pub struct CutoverFrame {
-    pub stream: FrameStream,
-    pub version: Version,
-    pub operation: XactCutoverScan,
-}
-
-/// Classifies an authenticated retained frame before strict Xact replay.
-/// The caller reads `bytes` from the sealed prefix of the physical database under inspection.
-pub fn scan_retained_xact_cutover(
-    database: uuid::Uuid, at: Lsn, bytes: &[u8],
-) -> Result<CutoverFrame> {
-    let framed = unframe(bytes)?;
-    let header = StoredFrame::opening(bytes)?.header;
-    if !created_header_matches(database, at, framed.epoch, &header)? {
-        return Err(invalid_genesis());
-    }
-    let classified = classify_cutover_body(&framed.record, &header, at)?;
-    let coordinates = header.coordinates();
-    Ok(CutoverFrame { stream: coordinates.stream, version: coordinates.version(at)?, operation: classified })
-}
-
-fn classify_cutover_body(bytes: &[u8], header: &FrameHeader, at: Lsn) -> Result<XactCutoverScan> {
-    let version = header.coordinates().version(at)?;
-    if header.birth().is_some() {
-        decode_body(bytes, header, at)?;
-        return Ok(XactCutoverScan::Ready);
-    }
-    let entry = continuing_entry(bytes)?;
-    let classified = classify_cutover_entry(&entry)?;
-    if let XactCutoverScan::KindAbsent { coordinator, .. } = &classified {
-        let stream = header.coordinates().stream;
-        if stream == FrameStream::Control || stream.ordinal() != coordinator.0 {
-            return Err(Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED, "A retained Xact requires its coordinator's data stream"));
-        }
-        check_kindless_decision_slot(&classified, version)?;
-    } else {
-        decode_body(bytes, header, at)?;
-    }
-    Ok(classified)
-}
-
-fn check_kindless_decision_slot(classified: &XactCutoverScan, version: rtdb_value::coord::Version) -> Result<()> {
-    if let XactCutoverScan::KindAbsent { v, .. } = classified
-        && v.checked_add(1) != Some(version.0)
-    {
-        return Err(Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED, "A retained Xact requires its reserved decision version"));
-    }
-    Ok(())
-}
-
-fn classify_cutover_entry(entry: &HistoryEntry) -> Result<XactCutoverScan> {
-    let Some(section) = entry.section(ShardRecord::NAME) else {
-        return Ok(XactCutoverScan::Ready);
-    };
-    let classified = ShardRecord::scan_xact_cutover(section)?;
-    if entry.sections().len() != 1 {
-        return Err(mixed_entry());
-    }
-    Ok(classified)
-}
-
-fn copied_parts(bytes: &[u8]) -> Result<(rtdb_value::coord::Version, &[u8])> {
+pub fn copied_parts(bytes: &[u8]) -> Result<(rtdb_value::coord::Version, &[u8])> {
     let (version, body) = bytes.split_first_chunk::<8>()
         .ok_or_else(|| Anomaly::from_code(crate::errors::SHARE_INVALID, "A copied adopted frame is shorter than its version"))?;
     Ok((rtdb_value::coord::Version(u64::from_be_bytes(*version)), body))
@@ -1315,7 +1244,7 @@ mod tests {
     #[test]
     fn a_beacon_does_not_carry_a_system_time() {
         use rtdb_history::frame_header::{FrameHeader, FrameOpening};
-        use rtdb_log::segment_log::commitment::{FrameTime, frame_evidence};
+        use rtdb_log::segment_log::commitment::frame_digest;
 
         let beacon = Record::Beacon;
         let time = sections_time(&HistoryEntry::default()).unwrap();
@@ -1325,9 +1254,7 @@ mod tests {
         let FrameHeader::Continuing(decoded) = StoredFrame::decode(&frame).unwrap().opening.header else { panic!("continuing frame") };
         assert_eq!(decoded.system_time(), None);
         assert_eq!(beacon.encode().unwrap(), HistoryEntry::default().encode().unwrap());
-        let (digest, time) = frame_evidence(&frame).unwrap();
-        assert_eq!(digest, [3; 32]);
-        assert!(matches!(time, FrameTime::Control));
+        assert_eq!(frame_digest(&frame).unwrap(), [3; 32]);
     }
 
     #[test]
@@ -1661,31 +1588,6 @@ mod tests {
             shard: ShardId(1), epoch: 1, seat: None });
         let place = encode_continuing(&place, &HistoryEntry::default()).unwrap();
         assert!(decode_body(&place, &header(FrameStream::Control, None), Lsn(1)).is_err());
-    }
-
-    #[test]
-    fn cutover_classifies_kindless_retained_data_without_decoding_it_for_replay() {
-        let mut legacy = vec![0xa2, 0x03, 40, 0x08, 10, 0x12, 32];
-        legacy.extend([4; 32]);
-        legacy.extend([0x18, 1, 0x22, 0]);
-        let section = rtdb_value::schema::Framed::from_parts(
-            ShardRecord::NAME.into(), ShardRecord::ID, legacy,
-        );
-        let bytes = HistoryEntry::new(vec![section]).unwrap().encode().unwrap();
-        let header = |stream| FrameHeader::Continuing(ContinuingHeader {
-            segment: logkeeper_contract::SegmentId(0), idle_rounds: Vec::new(),
-            time: ContinuingTime::Untimed, coordinates: FrameCoordinates { stream, ..FrameCoordinates::default() },
-            digest: [0; 32], placed: true, commitment: None,
-        });
-        let owner = FrameStream::Shard { shard: 1_u32.try_into().unwrap(), epoch: 5, home_epoch: 3 };
-        let kindless = XactCutoverScan::KindAbsent { coordinator: rtdb_format::log_record::shard::ShardId::HOME, v: 10 };
-        assert_eq!(classify_cutover_body(&bytes, &header(FrameStream::Home), Lsn(11)).unwrap(), kindless);
-        for (stream, at) in [(FrameStream::Control, Lsn(11)), (owner, Lsn(11)), (FrameStream::Home, Lsn(12))] {
-            assert_eq!(classify_cutover_body(&bytes, &header(stream), at).unwrap_err().code, rtdb_log::errors::LOG_CORRUPTED);
-        }
-        let copied = |version: u64| [version.to_be_bytes().as_slice(), &bytes].concat();
-        assert_eq!(scan_copied_xact_cutover(&copied(11)).unwrap(), kindless);
-        assert_eq!(scan_copied_xact_cutover(&copied(12)).unwrap_err().code, rtdb_log::errors::LOG_CORRUPTED);
     }
 
     #[test]

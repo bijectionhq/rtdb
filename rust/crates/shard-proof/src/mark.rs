@@ -6,8 +6,10 @@
 
 use rtdb_history::certificate::{Invalid, SealedFrame};
 use rtdb_history::evidence::{EvidenceTag, PlacedEvidence};
-use rtdb_history::frame_header::{ControlKind, FrameHeader, FrameStream};
+use rtdb_history::frame_header::{ControlKind, FrameStream};
 use rtdb_history::mark_fold::MarkFold;
+
+use crate::frame::{AdmittedFrame, admit_continuing};
 
 mod mark_fold_serde {
     use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error as _};
@@ -34,23 +36,23 @@ pub struct HomeProof {
 impl HomeProof {
     /// Authenticates the keyless Mark opening and the database that published it.
     pub fn authenticates(&self, database: [u8; 16]) -> Result<(), Invalid> {
-        self.authenticated_header(database).map(|_| ())
+        self.authenticated_mark(database).map(|_| ())
     }
 
     /// The authenticated Mark header, whose committed time the placed verifier reads.
-    pub fn authenticated_header(&self, database: [u8; 16]) -> Result<FrameHeader, Invalid> {
-        let judge = self.frame.open()?;
+    pub fn authenticated_mark(&self, database: [u8; 16]) -> Result<AdmittedFrame, Invalid> {
+        let judge = admit_continuing(&self.frame)?;
         let fold = &self.fold;
-        let marks_fold = judge.header.control().is_some_and(|control| control.kind == ControlKind::Mark && control.digest == fold.digest());
-        if judge.database != database || !matches!(judge.header.coordinates().stream, FrameStream::Control | FrameStream::Home)
-            || !judge.header.placed() || !marks_fold || fold.w > judge.version
+        let marks_fold = judge.control().is_some_and(|control| control.kind == ControlKind::Mark && control.digest == fold.digest());
+        if judge.database != database || !matches!(judge.stream(), FrameStream::Control | FrameStream::Home)
+            || !judge.placed() || !marks_fold || fold.w > judge.version
             // R87 X.36.1: only a Control Mark certifies below its position, and such a Mark carries no line time.
             || (fold.w < judge.version
-                && (judge.header.coordinates().stream != FrameStream::Control || judge.header.system_time().is_some()))
+                && (judge.stream() != FrameStream::Control || judge.time().is_some()))
         {
             return Err(Invalid::Judge);
         }
-        Ok(judge.header)
+        Ok(judge)
     }
 }
 

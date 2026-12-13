@@ -10,7 +10,7 @@ use rtdb_history::{
     lineage::FilterDigest,
 };
 use rtdb_history::frame_facts::VerifiedOpening;
-use {rtdb_value::error::{Anomaly, Result}, rtdb_history::frame_header::{ContinuingTime, FrameCoordinates, FrameHeader, FrameOpening, RestoredRecordOpening}};
+use {rtdb_value::error::{Anomaly, Result}, rtdb_history::frame_header::{FrameCoordinates, FrameHeader, FrameOpening, RestoredRecordOpening}};
 use uuid::Uuid;
 
 const MAGIC: &[u8] = b"RTDB-RECORD\x03";
@@ -128,34 +128,9 @@ impl<'a> StoredFrame<'a> {
     }
 }
 
-#[derive(Debug)]
-pub enum FrameTime {
-    Control,
-    Batch(i64),
-    Pending(i64),
-    /// The log position of the timed transaction a terminal settles or refuses, which its header names by version and
-    /// the terminal's own offset maps.
-    Terminal(Lsn),
-}
-
-/// The digest an Exact read gives a frame, and the frame’s effect on recorded batch time.
-pub fn frame_evidence(bytes: &[u8]) -> Result<([u8; 32], FrameTime)> {
-    let header = StoredFrame::opening(bytes)?.header;
-    let FrameHeader::Continuing(next) = &header else {
-        return Ok((header.digest(), FrameTime::Control));
-    };
-    if next.coordinates.stream == rtdb_history::frame_header::FrameStream::Control {
-        return Ok((header.digest(), FrameTime::Control));
-    }
-    let time = match next.time {
-        ContinuingTime::Untimed | ContinuingTime::Idle(_) => FrameTime::Control,
-        ContinuingTime::Committed(time) => FrameTime::Batch(time.0),
-        ContinuingTime::Pending(time) => FrameTime::Pending(time.0),
-        // The terminal and the transaction it names are frames of one aligned stream, so the terminal's own offset
-        // maps the original's version to its log position (SHARD-v1 A32).
-        ContinuingTime::Terminal(original) => FrameTime::Terminal(next.coordinates.own_lsn(original)?),
-    };
-    Ok((header.digest(), time))
+/// The hiding digest shared by every signed frame arm.
+pub fn frame_digest(bytes: &[u8]) -> Result<[u8; 32]> {
+    Ok(StoredFrame::opening(bytes)?.header.digest())
 }
 
 pub fn verify_opening(segment: &SegmentRef, at: Lsn, record: &Record, batch: &PlainBatch) -> Result<VerifiedOpening> {
@@ -286,7 +261,7 @@ impl crate::DatabaseLog {
 mod tests {
     use super::*;
     use rtdb_history::{
-        frame_header::{ContinuingHeader, ControlCommitment, ControlKind, FrameStream, HeaderCommitment},
+        frame_header::{ContinuingHeader, ContinuingTime, ControlCommitment, ControlKind, FrameStream, HeaderCommitment},
         lineage::{Birth, FilterDigest, ForkOrigin, ForkPoint, ForkedBirth, LossStart},
     };
     use rtdb_value::{
@@ -332,19 +307,5 @@ mod tests {
             assert_eq!(reopened.opening, frame.opening);
             assert_eq!(stored_length, stored.len());
         }
-    }
-
-    #[test]
-    fn a_terminal_names_its_original_by_version_and_its_evidence_maps_it_through_the_frames_offset() {
-        let time = ContinuingTime::Terminal(Version(14));
-        for (offset, original) in [(0, Lsn(14)), (10, Lsn(4))] {
-            let header = FrameHeader::Continuing(ContinuingHeader { segment: logkeeper_contract::SegmentId(0), idle_rounds: Vec::new(), time, coordinates: FrameCoordinates::aligned(offset), digest: [3; 32], placed: false, commitment: None });
-            let frame = StoredFrame { opening: FrameOpening { header, record_leaf: [7; 32] }, ciphertext: b"ciphertext" }.encode().unwrap();
-            let (_, time) = frame_evidence(&frame).unwrap();
-            assert!(matches!(time, FrameTime::Terminal(at) if at == original), "offset {offset}");
-        }
-        let header = FrameHeader::Continuing(ContinuingHeader { segment: logkeeper_contract::SegmentId(0), idle_rounds: Vec::new(), time, coordinates: FrameCoordinates::aligned(15), digest: [3; 32], placed: false, commitment: None });
-        let frame = StoredFrame { opening: FrameOpening { header, record_leaf: [7; 32] }, ciphertext: b"ciphertext" }.encode().unwrap();
-        assert_eq!(frame_evidence(&frame).unwrap_err().code.name, "rtdb/version-unmapped");
     }
 }

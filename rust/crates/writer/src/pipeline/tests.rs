@@ -2101,7 +2101,7 @@ async fn writes_commit_while_a_cut_uploads_and_a_follower_from_its_root_has_ever
     assert_eq!(prefix.last().map(|(lsn, _)| lsn.0), Some(cut.through()));
     let chain = prefix.iter().fold(
         rtdb_fold_core::digest::chain_seed(rtdb_fold_persisted::catalog::database_id(DATABASE)),
-        |chain, (_, bytes)| rtdb_fold_core::digest::chain_link(chain, rtdb_log::segment_log::commitment::frame_evidence(bytes).unwrap().0),
+        |chain, (_, bytes)| rtdb_fold_core::digest::chain_link(chain, rtdb_log::segment_log::commitment::frame_digest(bytes).unwrap()),
     );
 
     writer.apply_transaction(&put(2, 2, "during the upload")).await.expect("a write commits while the cut uploads");

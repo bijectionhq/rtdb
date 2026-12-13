@@ -13,7 +13,7 @@
         "rust/crates/history/src/frame_facts.rs"
       ],
       "require": {
-        "every aligned projection refuses uninstalled critical frames typed": "impl FrameFacts for AlignedFacts \\{[\\s\\S]*?fn line\\([^}]+?require_aligned\\(header\\)\\?;[\\s\\S]*?fn clock\\([^}]+?require_aligned\\(header\\)\\?;[\\s\\S]*?fn restore_commitment\\([^}]+?require_aligned\\(header\\)\\?;[\\s\\S]*?if header\\.requires_extension\\(\\) \\{\\s+return Err\\(Anomaly::from_code\\(crate::errors::FRAME_EXTENSION_UNSUPPORTED,"
+        "every aligned projection refuses uninstalled critical frames typed": "impl FrameFacts for AlignedFacts \\{[\\s\\S]*?fn line\\([^}]+?require_aligned\\(header\\)\\?;[\\s\\S]*?fn clock\\([^}]+?require_aligned\\(header\\)\\?;[\\s\\S]*?fn restore_commitment\\([^}]+?require_aligned\\(header\\)\\?;[\\s\\S]*?fn fence_time\\([^}]+?require_aligned\\(header\\)\\?;[\\s\\S]*?if header\\.requires_extension\\(\\) \\{\\s+return Err\\(Anomaly::from_code\\(crate::errors::FRAME_EXTENSION_UNSUPPORTED,"
       }
     },
     {
@@ -21,7 +21,7 @@
         "rust/crates/shard-proof/src/frame.rs"
       ],
       "require": {
-        "the placed interpreter delegates each base arm to AlignedFacts": "impl FrameFacts for PlacedFrameFacts \\{[\\s\\S]*?return AlignedFacts\\.line\\(frame\\);[\\s\\S]*?return AlignedFacts\\.clock\\(frame\\);[\\s\\S]*?return AlignedFacts\\.restore_commitment\\(frame\\);"
+        "the placed interpreter delegates each base arm to AlignedFacts": "impl FrameFacts for PlacedFrameFacts \\{[\\s\\S]*?return AlignedFacts\\.line\\(frame\\);[\\s\\S]*?return AlignedFacts\\.clock\\(frame\\);[\\s\\S]*?return AlignedFacts\\.restore_commitment\\(frame\\);[\\s\\S]*?return AlignedFacts\\.fence_time\\(frame\\);"
       }
     },
     {
@@ -29,7 +29,7 @@
         "rust/crates/history/src/frame_facts.rs"
       ],
       "require": {
-        "each fact takes exactly one verified opening": "pub trait FrameFacts: Send \\+ Sync \\{\\s+fn line\\(&self, frame: &VerifiedOpening\\) -> Result<LinePosition>;\\s+fn clock\\(&self, frame: &VerifiedOpening\\) -> Result<FrameClock>;\\s+fn restore_commitment\\(&self, frame: &VerifiedOpening\\) -> Result<Option<RestoreCommitment>>;\\s+\\}"
+        "each fact takes exactly one verified opening": "pub trait FrameFacts: Send \\+ Sync \\{\\s+fn line\\(&self, frame: &VerifiedOpening\\) -> Result<LinePosition>;\\s+fn clock\\(&self, frame: &VerifiedOpening\\) -> Result<FrameClock>;\\s+fn restore_commitment\\(&self, frame: &VerifiedOpening\\) -> Result<Option<RestoreCommitment>>;\\s+fn fence_time\\(&self, frame: &VerifiedOpening\\) -> Result<FenceTime>;\\s+\\}"
       }
     },
     {
@@ -41,6 +41,33 @@
       ],
       "forbid": {
         "evidence services obtain frame facts through the installed interpreter": "\\.(?:coordinates|system_time|restore_digest)\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/history/src/frame_facts.rs"
+      ],
+      "require": {
+        "L6 fence time takes exactly one verified opening": "fn fence_time\\(&self, frame: &VerifiedOpening\\) -> Result<FenceTime>;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/log/src/scoped_head.rs"
+      ],
+      "require": {
+        "the takeover CAS classifies both the latest frame and its original through installed facts": "let verified = verify_opening\\(segment, lsn, &record, &batch\\)\\?;[\\s\\S]*?match facts\\.fence_time\\(&verified\\)\\? \\{[\\s\\S]*?let verified = verify_opening\\(segment, original, record, &batch\\)\\?;\\s+let FenceTime::Pending\\(time\\) = facts\\.fence_time\\(&verified\\)\\? else \\{ return Err\\(malformed\\(\\)\\); \\};[\\s\\S]*?previous\\.pending\\.filter\\(\\|\\(lsn, _\\)\\| \\*lsn == original\\)"
+      },
+      "forbid": {
+        "L2 the takeover CAS never decodes a header to classify fence time": "\\bframe_evidence\\(|StoredFrame::(?:decode|opening)\\(|\\.(?:system_time|coordinates)\\(\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/host/src/logkeeper_logs/tests.rs"
+      ],
+      "require": {
+        "a fresh node with the placed interpreter recovers the data batch time before Place": "fn takeover_after_prepare_before_place_recovers_the_last_data_batch_time\\(\\)[\\s\\S]*?let aligned = open\\(2, &AlignedFacts\\);\\s+let successor = open\\(3, &PlacedFrameFacts\\);[\\s\\S]*?ShardRecord::Prepare[\\s\\S]*?ShardRecord::Mark[\\s\\S]*?drop\\(writer\\);[\\s\\S]*?assert_eq!\\(observed\\.cut\\.time_micros, Some\\(29\\)\\);[\\s\\S]*?assert!\\(log\\.seal\\(&db, head\\.version, next\\(\\)\\)\\.await\\.is_err\\(\\)\\);"
       }
     }
   ]

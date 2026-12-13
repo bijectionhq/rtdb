@@ -738,7 +738,7 @@ async fn a_parked_restore_writes_and_archives_the_first_batch_of_its_successor()
     let [(position, frame)] = page.records.as_slice() else { panic!("one restore frame") };
     assert_eq!(*position, at);
     assert!(frame.masking);
-    assert_eq!(recorded.marker.frame_digest, rtdb_log::segment_log::commitment::frame_evidence(&frame.bytes).unwrap().0);
+    assert_eq!(recorded.marker.frame_digest, rtdb_log::segment_log::commitment::frame_digest(&frame.bytes).unwrap());
     let plain = handle.segments.plain_batch(&segment, at).await.unwrap();
     let opened = restorer.db_log.open_frame(at, frame, &segment, &plain).await.unwrap().expect("unpunctured restore frame");
     let restore_opening = restorer.db_log.open_restore_opening(at, frame, &segment, &plain).await.unwrap().expect("authenticated restore opening");

@@ -121,7 +121,7 @@
         "rust/crates/shard/src/multi/reads/certificate.rs"
       ],
       "require": {
-        "an Xact retry opens the original decision frame on the coordinator (SHARD-v2 §4 X3)": "let version = receipt\\.basis\\.position\\(\\);[\\s\\S]*?let at = if receipt\\.xact_opening\\.is_some\\(\\) \\{\\s*version\\.checked_add\\(1\\)\\.ok_or_else\\(unavailable\\)\\?\\s*\\} else \\{\\s*version\\s*\\};[\\s\\S]*?if receipt\\.xact_opening\\.as_ref\\(\\)\\.is_some_and\\(\\|opening\\| opening\\.coordinator != row\\.shard\\) \\{ continue; \\}[\\s\\S]*?logs\\.certificate_frame\\(owner, ShardId\\(row\\.shard\\), Version\\(at\\), Version\\(at\\), None\\)\\.await[\\s\\S]*?Some\\(opening\\) => opening\\.opens\\(&opened, version\\),"
+        "an Xact retry opens the original decision frame on the coordinator (SHARD-v2 §4 X3)": "let version = receipt\\.basis\\.position\\(\\);[\\s\\S]*?let at = if receipt\\.xact_opening\\.is_some\\(\\) \\{\\s*version\\.checked_add\\(1\\)\\.ok_or_else\\(unavailable\\)\\?\\s*\\} else \\{\\s*version\\s*\\};[\\s\\S]*?if receipt\\.xact_opening\\.as_ref\\(\\)\\.is_some_and\\(\\|opening\\| opening\\.coordinator != row\\.shard\\) \\{ continue; \\}[\\s\\S]*?logs\\.certificate_frame\\(owner, ShardId\\(row\\.shard\\), Version\\(at\\), Version\\(at\\), None\\)\\.await[\\s\\S]*?Some\\(opening\\) => opened\\.opens_xact\\(opening, version\\),"
       }
     },
     {

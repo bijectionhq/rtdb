@@ -24,6 +24,84 @@ mod owner_feed;
 
 const LIMITS: CellLimits = CellLimits::from_quiet_ms(1000, 1 << 30, 1 << 20);
 
+#[cfg(feature = "shard")]
+#[tokio::test(start_paused = true)]
+async fn takeover_after_prepare_before_place_recovers_the_last_data_batch_time() {
+    use logkeeper_contract::{Birth, DbId, DbRef, HeadReads, Heads, NoRoots, Sealed};
+    use rtdb_format::log_record::{Record as TxRecord, shard::{LastGrant, ShardId, ShardRecord}};
+    use rtdb_history::frame_facts::{AlignedFacts, FrameFacts};
+    use rtdb_history::frame_header::{ControlCommitment, ControlKind, FrameCoordinates, FrameHeader, FrameOpening, FrameStream};
+    use rtdb_log::keeper::{LogTier, Placement};
+    use rtdb_log::segment_log::commitment::StoredFrame;
+    use rtdb_shard_proof::{PlacedCommitment, PlacedFrameFacts, PlacedFrameHeader, PlacedTime};
+    use rtdb_value::timestamp::Timestamp;
+
+    let cell = CellId::new("cell").unwrap();
+    let pool = logkeeper_testkit::test_pool("pool");
+    let keepers = logkeeper_testkit::MemoryKeepers::new(3, 3, LIMITS.quiet_ms()).in_cell(cell.clone()).unwrap();
+    let registers = Arc::new(logkeeper::MemoryRegisters::new());
+    let keys = Arc::new(logkeeper_testkit::MemorySegmentKeys::new());
+    let open = |node: u8, facts: &'static dyn FrameFacts| LogTier::new(
+        keepers.port([node; 32], LogNode(node.into()), cell.clone(), pool.clone()),
+        registers.clone(), Placement::Static(keepers.members()), cell.clone(), pool.clone(),
+        LIMITS.quiet_ms(), logkeeper::LogConfig::new(Duration::from_millis(LIMITS.quiet_ms())),
+        keepers.identities(), keys.clone(), Arc::new(NoRoots),
+    ).unwrap().with_root_time(|_| Ok(None)).with_frame_facts(facts);
+    let original = open(1, &PlacedFrameFacts);
+    let log = original.log().unwrap();
+    let aligned = open(2, &AlignedFacts);
+    let successor = open(3, &PlacedFrameFacts);
+    let next = || Next::Hot { checkpoint: None, last_allowed: None };
+
+    for (id, install) in [(51, false), (52, true)] {
+        let db = DbRef { cell: cell.clone(), pool: pool.clone(), db: DbId(id) };
+        let born = log.birth(&db, Birth::empty(db.db, Bytes::new())).await.unwrap();
+        let Sealed::Hot { head, writer } = log.seal(&db, born.version, next()).await.unwrap()
+            else { panic!("expected the original Home seat") };
+        let receiver = uuid::Uuid::from_u128(53);
+        let prepare = TxRecord::Shard(ShardRecord::Prepare { shard: ShardId(1), database: receiver, capacity: 2 }).encode().unwrap();
+        let fold = [5; 32];
+        let control_time = 47;
+        let mark = TxRecord::Shard(ShardRecord::Mark {
+            w: 2, lease_v: 2, lease_t: control_time, lease_r: 0, last_grant: LastGrant::Full(Vec::new()),
+            issued: Vec::new(), home_epoch: head.version.0, fold, time_floor: Some(control_time), tenure_from: None,
+        }).encode().unwrap();
+        let record = |digest, coordinates, time, placed, commitment, body: &[u8]| {
+            let header = FrameHeader::decode(&PlacedFrameHeader {
+                segment: writer.segment().id, digest: [digest; 32], coordinates, time, commitment, placed,
+            }.encode().unwrap()).unwrap();
+            let opening = FrameOpening { header, record_leaf: [7; 32] };
+            let commit = opening.commitment().unwrap();
+            let stored = StoredFrame { opening, ciphertext: body }.encode().unwrap();
+            Record::plain(stored, commit)
+        };
+        let records = vec![
+            record(1, FrameCoordinates::default(), PlacedTime::Committed(Timestamp(29)), false, None, b"data batch"),
+            record(2, FrameCoordinates::default(), PlacedTime::Untimed, false, None, &prepare),
+            record(3, FrameCoordinates { stream: FrameStream::Control, offset: -1, ordinal: 1 },
+                PlacedTime::Committed(Timestamp(control_time)), true,
+                Some(PlacedCommitment::Control(ControlCommitment { kind: ControlKind::Mark, digest: fold })), &mark),
+        ];
+        writer.send(Lsn(1), records).unwrap().await.unwrap();
+        drop(writer);
+        keepers.drop_beacons(3);
+
+        if install {
+            let Sealed::Hot { head, .. } = successor.log().unwrap().seal(&db, head.version, next()).await.unwrap()
+                else { panic!("expected a new Home seat") };
+            let observed = successor.scoped_heads().read(&db, None).await.unwrap();
+            assert_eq!(observed.head.version, head.version);
+            assert_eq!(observed.head.value.recorded(), Lsn(3));
+            assert_eq!(observed.cut.time_micros, Some(29));
+            assert_eq!(observed.cut.frame_digest, Some([3; 32]));
+        } else {
+            let log = aligned.log().unwrap();
+            assert!(log.seal(&db, head.version, next()).await.is_err());
+            assert_eq!(log.head(&db).await.unwrap().unwrap().version, head.version);
+        }
+    }
+}
+
 #[tokio::test]
 async fn segment_key_listing_authenticates_the_wrapping_pool_across_moves() {
     use keyhome::{Key32, KeyHome, MemoryKeyBucket, MemoryKms};

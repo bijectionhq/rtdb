@@ -28,7 +28,7 @@ use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use rtdb_adapter_api::evidence::certificate::AckVerdict;
 use rtdb_history::certificate::{
-    AckCommit, CachedPage, ClientState, Invalid, KnownLoss, OpenedFrame, OwnerIdentity, PageSequence, ReadKind,
+    AckCommit, CachedPage, ClientState, Invalid, KnownLoss, OwnerIdentity, PageSequence, ReadKind,
     SINGLE_LOG_TILE, Selection, Verified, VerifiedBoundary, VerifiedOwnerPage, XactOpening,
 };
 use rtdb_history::evidence::{CarriedVersionCut, EvidenceTag, PlacedEvidence};
@@ -37,6 +37,7 @@ use rtdb_history::mark_fold::{FoldLeaf, MarkFold, OwnerRow, PlacementLeaf, Segme
 use rtdb_history::merkle::TreeRoot;
 use rtdb_value::{cell::CellRange, coord::Lsn as HomeLsn, timestamp::Timestamp};
 
+use crate::frame::{AdmittedFrame, admit_continuing};
 use crate::mark::HomeProof;
 use crate::proof::{
     OwnerEvidence, OwnerProof, PlacementProof, ProvenRow, SealedOwner, SegmentProof, TableClass, TimeWitness, TrailProof,
@@ -124,21 +125,21 @@ impl AckRoster {
 }
 
 /// Checks a placed Exact acknowledgement's actual frame under a verified roster. Lack of coverage is provisional.
-pub fn verify_placed_ack(
-    database: [u8; 16], v: u64, frame: &OpenedFrame, cache: Option<&VerifiedAckRoster>, state: &mut ClientState,
+pub(crate) fn verify_placed_ack(
+    database: [u8; 16], v: u64, frame: &AdmittedFrame, cache: Option<&VerifiedAckRoster>, state: &mut ClientState,
 ) -> Result<AckVerdict, Invalid> {
     let Some(cache) = cache.filter(|cache| cache.database == database && cache.fold.w >= frame.version
         && cache.fold.w >= state.w_cache && cache.fold.home_epoch >= state.home_epoch_floor
         && cache.fold.incarnation.marker_position() == state.incarnation_lsn)
     else { return Ok(AckVerdict::Provisional) };
-    if !frame.header.placed() || v < cache.fold.placed_from {
+    if !frame.placed() || v < cache.fold.placed_from {
         return Err(Invalid::Downgrade);
     }
     if cache.undone.iter().any(|interval| interval.holds(v)) { return Err(Invalid::Undone); }
     if state.known_loss.is_some_and(|loss| v > loss.c0 && cache.fold.w < loss.declared_at) {
         return Err(Invalid::Loss);
     }
-    match frame.header.coordinates().stream {
+    match frame.stream() {
         FrameStream::Control => return Err(Invalid::Ack),
         FrameStream::Home => {
             if frame.database != database { return Err(Invalid::Identity); }
@@ -271,7 +272,7 @@ pub fn verify(
 ) -> Result<Verified, Invalid> {
     // 1. The judge.
     let fold = &certificate.judge.fold;
-    let judge_time = certificate.judge.authenticated_header(database)?.system_time();
+    let judge_time = certificate.judge.authenticated_mark(database)?.time();
     if certificate.version != v || v > fold.w {
         return Err(Invalid::Judge);
     }
@@ -373,11 +374,11 @@ pub fn verify(
                 }
             }
             OwnerEvidence::Sealed(sealed) => {
-                let frame = sealed.frame.open()?;
+                let frame = admit_continuing(&sealed.frame)?;
                 if frame.version < owed || frame.version > fold.w {
                     return Err(Invalid::Incomplete);
                 }
-                if judge_time.zip(frame.header.system_time()).is_some_and(|(judge, owner)| judge < owner) {
+                if judge_time.zip(frame.time()).is_some_and(|(judge, owner)| judge < owner) {
                     return Err(Invalid::Judge);
                 }
                 if row.shard == 0 {
@@ -411,7 +412,7 @@ pub fn verify(
         ReadKind::Ack(AckCommit::Single { shard }) if frames.get(shard).is_none_or(|frame| frame.version != v) => return Err(Invalid::Ack),
         ReadKind::Ack(AckCommit::Cross { coordinator, participants }) => {
             let opening = XactOpening { version: v, coordinator: *coordinator, participants: participants.clone() };
-            if !frames.get(coordinator).is_some_and(|frame| opening.opens(frame, v)) {
+            if !frames.get(coordinator).is_some_and(|frame| frame.opens_xact(&opening, v)) {
                 return Err(Invalid::Ack);
             }
         }
@@ -463,7 +464,7 @@ pub fn verify(
 }
 
 fn verify_placed_time_witness(
-    certificate: &Certificate, proof: &OwnerProof, complete: Option<&OpenedFrame>, judge_time: Option<Timestamp>,
+    certificate: &Certificate, proof: &OwnerProof, complete: Option<&AdmittedFrame>, judge_time: Option<Timestamp>,
     database: [u8; 16], through: u64, witness: Option<&TimeWitness>,
 ) -> Result<Option<Timestamp>, Invalid> {
     let fold = &certificate.judge.fold;
@@ -477,7 +478,7 @@ fn verify_placed_time_witness(
             judge_time.map(Some).ok_or(Invalid::Judge)
         }
         Some(TimeWitness::OwnerFrame(sealed)) => {
-            let frame = sealed.frame.open()?;
+            let frame = admit_continuing(&sealed.frame)?;
             if frame.version > through {
                 return Err(Invalid::Feed);
             }
@@ -492,7 +493,7 @@ fn verify_placed_time_witness(
             } else {
                 owner_frame(&frame, sealed, row, fold, &fold.trail.tree_root())?;
             }
-            let time = frame.header.system_time().ok_or(Invalid::Judge)?;
+            let time = frame.time().ok_or(Invalid::Judge)?;
             if judge_time.is_some_and(|judge| judge < time) {
                 return Err(Invalid::Judge);
             }
@@ -525,9 +526,9 @@ fn feed_entry(proof: &TrailProof, trail: &TreeRoot, v: u64, after: u64) -> Resul
 
 /// Home's carve-out (R79 §12.2): its genesis names `D` and the frame is no Mark, on home's own stream. Home is judged
 /// against no epoch and no segment index.
-fn home_frame(frame: &OpenedFrame, sealed: &SealedOwner, database: [u8; 16]) -> Result<(), Invalid> {
-    let is_mark = frame.header.control().is_some_and(|control| control.kind == ControlKind::Mark);
-    if frame.database != database || frame.header.coordinates().stream != FrameStream::Home || is_mark
+fn home_frame(frame: &AdmittedFrame, sealed: &SealedOwner, database: [u8; 16]) -> Result<(), Invalid> {
+    let is_mark = frame.control().is_some_and(|control| control.kind == ControlKind::Mark);
+    if frame.database != database || frame.stream() != FrameStream::Home || is_mark
         || sealed.row_at_u.is_some() || sealed.segment.is_some() || sealed.tenure.is_some()
     {
         return Err(Invalid::Identity);
@@ -536,8 +537,8 @@ fn home_frame(frame: &OpenedFrame, sealed: &SealedOwner, database: [u8; 16]) -> 
 }
 
 /// A non-home owner's identity (CR3, CR4): the row in force at `u`, its segment at `L` under `J`, its tenure at `u`.
-fn owner_frame(frame: &OpenedFrame, sealed: &SealedOwner, current: &OwnerRow, fold: &MarkFold, trail: &TreeRoot) -> Result<(), Invalid> {
-    let FrameStream::Shard { shard, epoch, home_epoch } = frame.header.coordinates().stream else { return Err(Invalid::Identity) };
+fn owner_frame(frame: &AdmittedFrame, sealed: &SealedOwner, current: &OwnerRow, fold: &MarkFold, trail: &TreeRoot) -> Result<(), Invalid> {
+    let FrameStream::Shard { shard, epoch, home_epoch } = frame.stream() else { return Err(Invalid::Identity) };
     if shard.get() != current.shard {
         return Err(Invalid::Identity);
     }
@@ -570,7 +571,7 @@ fn owner_frame(frame: &OpenedFrame, sealed: &SealedOwner, current: &OwnerRow, fo
 }
 
 /// S1: the index entry for `(shard, epoch)` with the greatest base at or below `L` names the frame's segment and genesis.
-fn holds_segment(proof: &SegmentProof, tree: &TreeRoot, shard: u32, epoch: u64, frame: &OpenedFrame) -> bool {
+fn holds_segment(proof: &SegmentProof, tree: &TreeRoot, shard: u32, epoch: u64, frame: &AdmittedFrame) -> bool {
     let leaves = proof.entries.iter().map(FoldLeaf::leaf).collect::<Vec<_>>();
     let Some(entry) = proof.entries.first() else { return false };
     let next_ok = match proof.entries.get(1) {

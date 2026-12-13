@@ -4,7 +4,7 @@ use logkeeper_contract::{BatchSeal, Lsn, PlainCommitmentPath, SegmentGenesis};
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, timestamp::Timestamp};
 
 use crate::certificate::Invalid;
-use crate::frame_header::{ContinuingTime, FrameHeader, FrameOpening};
+use crate::frame_header::{ContinuingHeader, ContinuingTime, FrameHeader, FrameOpening};
 
 /// A signed opening bound to the position at which the writer sealed it.
 #[derive(Debug)]
@@ -48,6 +48,14 @@ pub enum FrameClock {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FenceTime {
+    Skip,
+    Batch(i64),
+    Pending(i64),
+    Terminal { original: Lsn },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RestoreCommitment {
     pub at: Lsn,
     pub version: Version,
@@ -58,6 +66,7 @@ pub trait FrameFacts: Send + Sync {
     fn line(&self, frame: &VerifiedOpening) -> Result<LinePosition>;
     fn clock(&self, frame: &VerifiedOpening) -> Result<FrameClock>;
     fn restore_commitment(&self, frame: &VerifiedOpening) -> Result<Option<RestoreCommitment>>;
+    fn fence_time(&self, frame: &VerifiedOpening) -> Result<FenceTime>;
 }
 
 pub struct AlignedFacts;
@@ -81,6 +90,15 @@ impl FrameFacts for AlignedFacts {
         let FrameHeader::Continuing(next) = header else { return Ok(None) };
         let Some(digest) = next.restore_digest().filter(|_| next.time == ContinuingTime::Untimed) else { return Ok(None) };
         Ok(Some(RestoreCommitment { at: frame.at(), version: next.coordinates.version(frame.at())?, digest }))
+    }
+
+    fn fence_time(&self, frame: &VerifiedOpening) -> Result<FenceTime> {
+        let header = &frame.opening().header;
+        require_aligned(header)?;
+        Ok(match header {
+            FrameHeader::Continuing(ContinuingHeader { time: ContinuingTime::Committed(time), .. }) => FenceTime::Batch(time.0),
+            _ => FenceTime::Skip,
+        })
     }
 }
 

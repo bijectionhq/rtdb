@@ -5,8 +5,8 @@
         "rust/crates/shard-proof/src/certificate.rs"
       ],
       "require": {
-        "R96-E opens judge time from the authenticated Mark header": "let judge_time = certificate\\.judge\\.authenticated_header\\(database\\)\\?\\.system_time\\(\\);",
-        "R96-E refuses a judge time below any sealed owner time before updating client state": "OwnerEvidence::Sealed\\(sealed\\) => \\{[\\s\\S]*?let frame = sealed\\.frame\\.open\\(\\)\\?;[\\s\\S]*?judge_time\\.zip\\(frame\\.header\\.system_time\\(\\)\\)\\.is_some_and\\(\\|\\(judge, owner\\)\\| judge < owner\\) \\{\\s*return Err\\(Invalid::Judge\\);[\\s\\S]*?state\\.home_epoch_floor ="
+        "R96-E opens judge time from the authenticated Mark header": "let judge_time = certificate\\.judge\\.authenticated_mark\\(database\\)\\?\\.time\\(\\);",
+        "R96-E refuses a judge time below any sealed owner time before updating client state": "OwnerEvidence::Sealed\\(sealed\\) => \\{[\\s\\S]*?let frame = admit_continuing\\(&sealed\\.frame\\)\\?;[\\s\\S]*?judge_time\\.zip\\(frame\\.time\\(\\)\\)\\.is_some_and\\(\\|\\(judge, owner\\)\\| judge < owner\\) \\{\\s*return Err\\(Invalid::Judge\\);[\\s\\S]*?state\\.home_epoch_floor ="
       }
     },
     {

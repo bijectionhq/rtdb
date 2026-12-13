@@ -408,7 +408,7 @@ mod tests {
     #[test]
     fn a_seal_pack_preserves_a_timed_control_mark_across_decreasing_physical_times() {
         use crate::sealed_frame::SealedFrames;
-        use crate::segment_log::commitment::{FrameTime, StoredFrame, frame_evidence};
+        use crate::segment_log::commitment::{StoredFrame, frame_digest};
         use rtdb_history::frame_header::{ControlCommitment, ControlKind, FrameStream, HeaderCommitment};
         use rtdb_value::timestamp::Timestamp;
 
@@ -448,8 +448,8 @@ mod tests {
         assert_eq!(exact.frame.opening.header.system_time(), Some(Timestamp(20)));
 
         let stored = |opening| StoredFrame { opening, ciphertext: b"frame" }.encode().unwrap();
-        assert!(matches!(frame_evidence(&stored(openings[0].clone())).unwrap().1, FrameTime::Control));
-        assert!(matches!(frame_evidence(&stored(openings[1].clone())).unwrap().1, FrameTime::Batch(10)));
+        assert_eq!(frame_digest(&stored(openings[0].clone())).unwrap(), [1; 32]);
+        assert_eq!(frame_digest(&stored(openings[1].clone())).unwrap(), [4; 32]);
     }
 
     #[test]

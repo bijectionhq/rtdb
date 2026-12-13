@@ -262,8 +262,6 @@ impl WriteView<'_> {
         &self, log: &DatabaseLog, segment: &SegmentRef, through: Lsn, coverage: &logkeeper_contract::Checkpoint,
     ) -> Result<()> {
         use rtdb_fold_persisted::durable_roots::{ColdRoot, object_at};
-        use rtdb_value::schema::Schema;
-        use rtdb_tx::log_entry::RecordLog;
 
         if segment.genesis.base > through { return Ok(()); }
         self.require_durable_fork_birth(log, segment).await?;
@@ -287,19 +285,7 @@ impl WriteView<'_> {
                     batch = Some(log.segments.plain_batch(segment, at).await.map_err(log_error)?);
                 }
                 let current_batch = batch.as_ref().expect("batch holding the record was read");
-                let is_restore = match self.database.db_log.open_frame(at, &record, segment, current_batch).await {
-                    Ok(Some(opened)) => self.database.db_log.decode(at, &opened)?.sections
-                        .section(<rtdb_history::lineage::Restored as Schema>::NAME).is_some(),
-                    Ok(None) => {
-                        next = rtdb_log::segment_log::next(at)?;
-                        continue;
-                    }
-                    Err(rtdb_log::segment_log::SegmentLogError::Equivocated { .. }) => false,
-                    Err(error) => return Err(rtdb_log::segment_log::segment_log_error(error)),
-                };
-                if !is_restore {
-                    self.database.db_log.puncture_frame(at, &record, segment, current_batch).await?;
-                }
+                self.database.db_log.puncture_frame(at, &record, segment, current_batch).await?;
                 next = rtdb_log::segment_log::next(at)?;
             }
         }
@@ -543,7 +529,7 @@ impl super::WriterCore {
                 let start = next;
                 for (at, record) in page.records.into_iter().take_while(|(at, _)| *at <= through) {
                     if at != next { return Err(invalid_evidence()); }
-                    let digest = rtdb_log::segment_log::commitment::frame_evidence(&record.bytes)?.0;
+                    let digest = rtdb_log::segment_log::commitment::frame_digest(&record.bytes)?;
                     self.seat.health.ready_mut().ok_or_else(rtdb_log::no_writer)?.index_frame(at, digest);
                     next = rtdb_log::segment_log::next(at)?;
                 }

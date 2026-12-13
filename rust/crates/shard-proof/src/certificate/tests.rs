@@ -815,7 +815,7 @@ fn a_sealed_frame_decodes_from_its_wire_fields_and_a_tampered_one_does_not_open(
 fn an_exact_acknowledgement_is_provisional_until_the_actual_frame_is_judged() {
     let world = World::new();
     let database = database(HOME);
-    let frame = world.owner_frame().open().unwrap();
+    let frame = admit_continuing(&world.owner_frame()).unwrap();
     let mut state = ClientState::default();
     assert_eq!(verify_placed_ack(database, 55, &frame, None, &mut state), Ok(AckVerdict::Provisional));
     assert_eq!(state.head_watermark, 0);

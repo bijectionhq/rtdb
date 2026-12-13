@@ -5488,9 +5488,12 @@ Each row names a commit whose `Verify:` trailer cites removed crates or tests; t
 ## Frame-header seam F2/F3 draft
 
 - `cargo test --locked -p rtdb-shard-proof frame::tests`
+- `cargo test --locked -p rtdb-shard-proof certificate::tests`
+- `cargo test --locked -p rtdb-shard cutover_classifies_kindless_retained_data_without_decoding_it_for_replay`
 - `cargo test --locked -p rtdb-log sealed_frame`
 - `cargo test --locked -p rtdb-tx restore_proof`
 - `cargo test --locked -p rtdb-adapter-server adapter_contract_applied`
 - `cargo test --locked -p rtdb-host a_fork_at_a_past_cut`
+- `cargo test --locked -p rtdb-host --features shard --lib takeover_after_prepare_before_place_recovers_the_last_data_batch_time`
 - `dev/lint-vocabulary.sh` (invokes Cargo).
 - `python3 verification/rtdb/shell_gate.py --selftest` (creates and deletes fixtures).

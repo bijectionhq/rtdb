@@ -488,8 +488,8 @@ impl Committed {
                 // A failed entry may have applied part of itself, so the state
                 // is no longer a prefix of the log.
                 let stored = Sha256::digest(&bytes).into();
-                let exact = rtdb_log::segment_log::commitment::frame_evidence(&bytes)
-                    .map_err(|error| ReplayError::failed(error, None))?.0;
+                let exact = rtdb_log::segment_log::commitment::frame_digest(&bytes)
+                    .map_err(|error| ReplayError::failed(error, None))?;
                 state.apply(lsn, entry, charge).await.map_err(|error| ReplayError::failed(error, None))?;
                 state.read_back(stored, exact);
             }
@@ -502,7 +502,7 @@ impl Committed {
     async fn open(db_log: &SegmentLog, catalogs: &Catalogs, receipt_retention: std::time::Duration, end: Lsn) -> std::result::Result<Self, ReplayError> {
         let (floor, decoded) = db_log.read_retained(end, |lsn, bytes| {
             let (entry, charge) = db_log.decode_charged(lsn, bytes)?;
-            Ok((entry, charge, rtdb_log::segment_log::commitment::frame_evidence(bytes)?.0))
+            Ok((entry, charge, rtdb_log::segment_log::commitment::frame_digest(bytes)?))
         }).await
             .map_err(|error| ReplayError::failed(error, None))?;
         let root = decoded.iter().rev().find_map(|decoded| {

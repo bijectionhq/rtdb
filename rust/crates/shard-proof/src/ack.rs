@@ -2,11 +2,12 @@
 
 use rtdb_adapter_api::{data::v1 as proto, evidence::certificate::AppliedOpening};
 use rtdb_history::{
-    certificate::{Invalid, OpenedFrame, SealedFrame, XactOpening, sealed_frame_serde},
+    certificate::{Invalid, SealedFrame, XactOpening, sealed_frame_serde},
     evidence::{EvidenceTag, PlacedEvidence},
-    frame_header::FrameHeader,
 };
-use rtdb_value::error::Result;
+use rtdb_value::{coord::Version, error::Result, timestamp::Timestamp};
+
+use crate::frame::{AdmittedFrame, admit_continuing};
 
 #[derive(serde::Serialize, serde::Deserialize)]
 struct AppliedFrame(#[serde(with = "sealed_frame_serde")] SealedFrame);
@@ -16,16 +17,14 @@ pub(crate) fn open_applied(
 ) -> Result<AppliedOpening> {
     let invalid = || Invalid::Ack.anomaly();
     let time = cut.time_micros.ok_or_else(invalid)?;
-    let frame = signed.open().map_err(Invalid::anomaly)?;
-    let FrameHeader::Continuing(header) = &frame.header else { return Err(invalid()) };
-    if !header.placed { return Err(invalid()); }
-    let owner = frame.shard();
+    let frame = admit_continuing(signed).map_err(Invalid::anomaly)?;
+    if !frame.placed() { return Err(invalid()); }
+    let owner = frame.owner();
     if owner == 0 && frame.database != database { return Err(invalid()); }
     if let Some(wire) = xact_opening {
         let opening = XactOpening { version: wire.version, coordinator: wire.coordinator, participants: wire.participants.clone() };
-        if !opening.opens(&frame, cut.position) { return Err(invalid()); }
-    } else if header.control().is_some() || header.system_time().map(|time| time.0) != cut.time_micros
-        || frame.version != cut.position
+        if !frame.opens_xact(&opening, cut.position) { return Err(invalid()); }
+    } else if !frame.opens_batch(Version(cut.position), Timestamp(time))
     {
         return Err(invalid());
     }
@@ -34,8 +33,8 @@ pub(crate) fn open_applied(
     Ok(AppliedOpening { version: cut.position, time, owner, placed })
 }
 
-pub(crate) fn retained_opening(evidence: &PlacedEvidence) -> std::result::Result<OpenedFrame, Invalid> {
+pub(crate) fn retained_opening(evidence: &PlacedEvidence) -> std::result::Result<AdmittedFrame, Invalid> {
     if evidence.tag() != EvidenceTag::APPLIED_FRAME { return Err(Invalid::Ack); }
     let AppliedFrame(frame) = serde_json::from_slice(evidence.bytes()).map_err(|_| Invalid::Ack)?;
-    frame.open()
+    admit_continuing(&frame)
 }

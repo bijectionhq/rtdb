@@ -20,10 +20,18 @@
     },
     {
       "paths": [
-        "rust/crates/log/src/segment_log/commitment.rs"
+        "rust/crates/history/src/frame_facts.rs"
       ],
       "require": {
-        "HC3 keeps sealed Control time out of the recovered batch time": "if next\\.coordinates\\.stream == rtdb_history::frame_header::FrameStream::Control \\{\\s*return Ok\\(\\(header\\.digest\\(\\), FrameTime::Control\\)\\);\\s*\\}\\s*let time = match next\\.time"
+        "HC3 an aligned fence counts only a committed batch": "fn fence_time\\(&self, frame: &VerifiedOpening\\) -> Result<FenceTime> \\{[\\s\\S]*?require_aligned\\(header\\)\\?;\\s+Ok\\(match header \\{\\s+FrameHeader::Continuing\\(ContinuingHeader \\{ time: ContinuingTime::Committed\\(time\\), \\.\\. \\}\\) => FenceTime::Batch\\(time\\.0\\),\\s+_ => FenceTime::Skip,"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard-proof/src/frame.rs"
+      ],
+      "require": {
+        "HC3 keeps sealed Control time out of the recovered batch time": "fn fence_time\\(&self, frame: &VerifiedOpening\\) -> Result<FenceTime> \\{[\\s\\S]*?return AlignedFacts\\.fence_time\\(frame\\);[\\s\\S]*?if placed\\.coordinates\\.stream != FrameStream::Home \\{\\s+return Ok\\(FenceTime::Skip\\);\\s+\\}[\\s\\S]*?PlacedTime::Committed\\(time\\) => FenceTime::Batch\\(time\\.0\\),"
       }
     },
     {

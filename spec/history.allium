@@ -445,7 +445,7 @@ rule CursorRefusesBrokenChain {
             cursor.decision = refuse_digest
 }
 
--- A frame evidence service projects the line, batch clock, or restore commitment only from an opening authenticated at its signed position.
+-- A frame evidence service projects the line, batch clock, restore commitment, or fence time only from an opening authenticated at its signed position.
 -- The signed frame arm selects the interpreter.
 -- A composition missing the interpreter for a critical arm refuses FrameExtensionUnsupported before using the fact.
 -- A Home anchor has ordinal zero.
@@ -453,6 +453,11 @@ rule CursorRefusesBrokenChain {
 -- A parked move independently re-derives the Home anchor in its signed floor evidence.
 -- A catalog-admitted parent below its first Place resolves the signed Home anchor at the fork's requested version over live and archived evidence.
 -- A newer Control frame neither supplies the fork position nor prevents that pre-Place fork.
+-- The head takeover compare-and-set recovers its cut time from the authenticated predecessor prefix before publishing the new head.
+-- The fence walk skips Control, Idle, untimed, and off-Home frames.
+-- A terminal resolves its original at the physical position obtained from its signed offset.
+-- The original must classify as Pending in the fenced segment or match the preceding cut's pending witness.
+-- The recovered time and the hiding digest at the fenced cut publish in the same head observation.
 
 rule AlignedReplaySwitchesToMultiplexed {
     -- SHARD-v1 stage 2: a home-scope aligned replay switches to multiplexed on meeting another stream or cross-shard/stage-2 record.

@@ -106,6 +106,9 @@ Replay and the cell wire verifier authenticate the opening before projecting a r
 The evidence interpreter receives one seal-verified opening and returns its version and its kind on the Home line, its committed batch clock, or its restore commitment.
 The host installs the interpreter for the signed frame arm alongside the cut verifier.
 An aligned interpreter refuses a critical frame with `FRAME_EXTENSION_UNSUPPORTED`.
+The head-register compare-and-set classifies each seal-verified predecessor frame with `FrameFacts::fence_time`.
+The register walks the fenced prefix and resolves a terminal's original Pending slot or the preceding cut's pending witness before it publishes the recovered cut time.
+The hiding digest is shared by the frame arms and is available without interpreting their clocks.
 Exact Applied opens its coordinator evidence through the installed cut verifier and carries the neutral owner into the adapter verdict.
 An Exact restorable floor carries the frame opening under the original batch seal.
 The floor reader seeks authenticated home versions through the physical positions of live frames and archived packs.

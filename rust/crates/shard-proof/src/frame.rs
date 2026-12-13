@@ -5,9 +5,9 @@
 //! placed frames, so this crate, not the base frame codec, is the authority that opens them for a decision.
 
 use logkeeper_contract::Lsn;
-use rtdb_history::certificate::{Invalid, SealedFrame};
-use rtdb_history::frame_facts::{AlignedFacts, FrameClock, FrameFacts, LineKind, LinePosition, RestoreCommitment, VerifiedOpening};
-use rtdb_history::frame_header::{FrameHeader, FrameStream};
+use rtdb_history::certificate::{Invalid, SealedFrame, XactOpening};
+use rtdb_history::frame_facts::{AlignedFacts, FenceTime, FrameClock, FrameFacts, LineKind, LinePosition, RestoreCommitment, VerifiedOpening};
+use rtdb_history::frame_header::{ControlCommitment, ControlKind, FrameHeader, FrameStream, xact_control_digest};
 use rtdb_value::{coord::Version, error::Result, timestamp::Timestamp};
 
 mod codec;
@@ -49,52 +49,133 @@ impl FrameFacts for PlacedFrameFacts {
         let Some(PlacedCommitment::Restore(digest)) = placed.commitment else { return Ok(None) };
         Ok(Some(RestoreCommitment { at: frame.at(), version: placed.coordinates.version(frame.at())?, digest }))
     }
+
+    fn fence_time(&self, frame: &VerifiedOpening) -> Result<FenceTime> {
+        let header = &frame.opening().header;
+        if !header.requires_extension() { return AlignedFacts.fence_time(frame); }
+        let placed = PlacedFrameHeader::decode(&header.encode()?)?;
+        if placed.coordinates.stream != FrameStream::Home {
+            return Ok(FenceTime::Skip);
+        }
+        Ok(match placed.time {
+            PlacedTime::Untimed => FenceTime::Skip,
+            PlacedTime::Committed(time) => FenceTime::Batch(time.0),
+            PlacedTime::Pending(time) => FenceTime::Pending(time.0),
+            PlacedTime::Terminal(original) => FenceTime::Terminal { original: placed.coordinates.own_lsn(original)? },
+        })
+    }
 }
 
 /// A frame authenticated under its Exact seal, with what a decision may read from it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AdmittedFrame {
-    at: Lsn,
-    version: Version,
+    pub(crate) at: u64,
+    pub(crate) version: u64,
+    pub(crate) database: [u8; 16],
+    pub(crate) segment: [u8; 16],
+    pub(crate) genesis_digest: [u8; 32],
+    placed_header: Option<PlacedFrameHeader>,
     time: Option<Timestamp>,
 }
 
 impl AdmittedFrame {
     /// The frame's log position in its database.
-    pub fn at(&self) -> Lsn { self.at }
+    pub fn at(&self) -> Lsn { Lsn(self.at) }
 
     /// The database version the frame commits.
-    pub fn version(&self) -> Version { self.version }
+    pub fn version(&self) -> Version { Version(self.version) }
 
     /// The committed time its sealed header carries, if any.
     pub fn time(&self) -> Option<Timestamp> { self.time }
+
+    pub fn stream(&self) -> FrameStream {
+        self.placed_header.map_or(FrameStream::Home, |header| header.coordinates.stream)
+    }
+
+    pub(crate) fn control(&self) -> Option<ControlCommitment> {
+        match self.placed_header.and_then(|header| header.commitment) {
+            Some(PlacedCommitment::Control(control)) => Some(control),
+            Some(PlacedCommitment::Restore(_)) | None => None,
+        }
+    }
+
+    pub(crate) fn placed(&self) -> bool {
+        self.placed_header.is_some_and(|header| header.placed)
+    }
+
+    pub fn mark_digest(&self) -> Option<[u8; 32]> {
+        self.control().filter(|control| control.kind == ControlKind::Mark).map(|control| control.digest)
+    }
+
+    pub(crate) fn owner(&self) -> u32 {
+        match self.stream() {
+            FrameStream::Home | FrameStream::Control => 0,
+            FrameStream::Shard { shard, .. } => shard.get(),
+        }
+    }
+
+    /// Checks the transaction opening that names this coordinator receipt.
+    pub fn opens_xact(&self, opening: &XactOpening, version: u64) -> bool {
+        opening.valid() && opening.version == version && version.checked_add(1) == Some(self.version)
+            && self.owner() == opening.coordinator && self.placed()
+            && self.control().is_some_and(|control| control.kind == ControlKind::Xact
+                && control.digest == xact_control_digest(Version(version), opening.coordinator, &opening.participants))
+    }
+
+    /// Checks that this frame commits the requested ordinary receipt.
+    pub fn opens_batch(&self, version: Version, time: Timestamp) -> bool {
+        self.control().is_none() && self.time() == Some(time) && self.version() == version
+    }
 }
 
 /// Authenticates `frame` under its Exact seal and opens its decision coordinates. A frame that fails its seal or does not
 /// open is refused typed (`rtdb.shard/certificate-invalid`) before any decision reads it.
 pub fn admit_for_decision(frame: &SealedFrame) -> Result<AdmittedFrame> {
-    let opened = frame.verified_opening().map_err(Invalid::anomaly)?;
+    admit_continuing(frame).map_err(Invalid::anomaly)
+}
+
+pub(crate) fn admit_continuing(frame: &SealedFrame) -> std::result::Result<AdmittedFrame, Invalid> {
+    let opened = frame.verified_opening()?;
     if !matches!(opened.opening().header, FrameHeader::Continuing(_)) {
-        return Err(Invalid::Malformed.anomaly());
+        return Err(Invalid::Malformed);
     }
+    admitted(&opened, &frame.genesis)
+}
+
+/// Authenticates a retained opening for placed stream search. Genesis never occupies a continuing stream slot.
+pub fn admit_retained_frame(frame: &rtdb_log::sealed_frame::SealedFrame) -> Result<Option<AdmittedFrame>> {
+    let opened = frame.frame.verify(&frame.witness, frame.position()?)?;
+    if opened.opening().header.birth().is_some() { return Ok(None); }
+    admitted(&opened, &frame.witness.genesis).map(Some).map_err(Invalid::anomaly)
+}
+
+fn admitted(
+    opened: &VerifiedOpening, genesis: &logkeeper_contract::SegmentGenesis,
+) -> std::result::Result<AdmittedFrame, Invalid> {
     let header = &opened.opening().header;
-    let (version, time) = if header.requires_extension() {
-        let placed = PlacedFrameHeader::decode(&header.encode()?).map_err(|_| Invalid::Malformed.anomaly())?;
-        let version = placed.coordinates.version(opened.at()).map_err(|_| Invalid::Malformed.anomaly())?;
+    let (version, time, placed_header) = if header.requires_extension() {
+        let bytes = header.encode().map_err(|_| Invalid::Malformed)?;
+        let placed = PlacedFrameHeader::decode(&bytes).map_err(|_| Invalid::Malformed)?;
+        let version = placed.coordinates.version(opened.at()).map_err(|_| Invalid::Malformed)?;
         let time = match placed.time {
             PlacedTime::Committed(time) => Some(time),
             _ => None,
         };
-        (version, time)
+        (version, time, Some(placed))
     } else {
-        let version = AlignedFacts.line(&opened).map_err(|_| Invalid::Malformed.anomaly())?.version;
-        let time = match AlignedFacts.clock(&opened)? {
+        let version = AlignedFacts.line(opened).map_err(|_| Invalid::Malformed)?.version;
+        let time = match AlignedFacts.clock(opened).map_err(|_| Invalid::Malformed)? {
             FrameClock::Untimed => None,
             FrameClock::Batch(time) => Some(time),
         };
-        (version, time)
+        (version, time, None)
     };
-    Ok(AdmittedFrame { at: opened.at(), version, time })
+    Ok(AdmittedFrame {
+        at: opened.at().0, version: version.0, time, placed_header,
+        database: genesis.db.db.0.to_be_bytes(),
+        segment: genesis.id().0.to_be_bytes(),
+        genesis_digest: rtdb_history::mark_fold::segment_genesis_digest(&genesis.bytes()),
+    })
 }
 
 #[cfg(test)]
@@ -163,11 +244,13 @@ mod tests {
         let frame = sealed(4, 9, ContinuingTime::Pending(Timestamp(7))).verified_opening().unwrap();
         assert_eq!(PlacedFrameFacts.line(&frame).unwrap(), LinePosition { version: Version(9), kind: LineKind::Anchor });
         assert_eq!(PlacedFrameFacts.clock(&frame).unwrap(), FrameClock::Untimed);
+        assert_eq!(PlacedFrameFacts.fence_time(&frame).unwrap(), FenceTime::Pending(7));
         assert_eq!(PlacedFrameFacts.restore_commitment(&frame).unwrap(), None);
         for error in [
             AlignedFacts.line(&frame).unwrap_err(),
             AlignedFacts.clock(&frame).unwrap_err(),
             AlignedFacts.restore_commitment(&frame).unwrap_err(),
+            AlignedFacts.fence_time(&frame).unwrap_err(),
         ] {
             assert_eq!(error.code, rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED);
         }
@@ -201,7 +284,18 @@ mod tests {
         let frame = sealed.verified_opening().unwrap();
         assert_eq!(PlacedFrameFacts.line(&frame).unwrap(), LinePosition { version: Version(9), kind: LineKind::Off });
         assert_eq!(PlacedFrameFacts.clock(&frame).unwrap(), FrameClock::Untimed);
+        assert_eq!(PlacedFrameFacts.fence_time(&frame).unwrap(), FenceTime::Skip);
         assert_eq!(admit_for_decision(&sealed).unwrap().time(), Some(Timestamp(7)));
+    }
+
+    #[test]
+    fn a_terminal_maps_its_original_through_its_signed_home_offset() {
+        for (version, named, original) in [(20, 19, Lsn(19)), (30, 19, Lsn(9)), (15, 14, Lsn(19))] {
+            let frame = sealed(20, version, ContinuingTime::Terminal(Version(named))).verified_opening().unwrap();
+            assert_eq!(PlacedFrameFacts.fence_time(&frame).unwrap(), FenceTime::Terminal { original });
+        }
+        let frame = sealed(20, 40, ContinuingTime::Terminal(Version(19))).verified_opening().unwrap();
+        assert_eq!(PlacedFrameFacts.fence_time(&frame).unwrap_err().code.name, "rtdb/version-unmapped");
     }
 
     #[test]

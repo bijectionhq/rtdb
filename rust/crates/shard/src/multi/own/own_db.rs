@@ -460,24 +460,23 @@ impl LogShardDatabases {
         &self, database: Uuid, shard: rtdb_format::log_record::shard::ShardId, through: rtdb_value::coord::Version,
         timed_after: Option<Version>, undone: &[rtdb_history::mark_fold::UndoneLeaf], idle_through: Option<Lsn>,
     ) -> Result<Option<rtdb_history::certificate::SealedFrame>> {
-        use rtdb_history::frame_header::{ControlKind, FrameHeader};
         let (log, floor, end) = self.certificate_extent(database).await?;
         for at in (floor.first_lsn.0..=end.0).rev() {
             let Some(frame) = self.archive.frame(&log, Lsn(at)).await? else { continue };
-            let header = &frame.frame.opening.header;
-            if crate::multi::topology::stream_shard(header.coordinates().stream) != Some(shard)
-                || !matches!(header, FrameHeader::Continuing(_))
-                || header.control().is_some_and(|control| control.kind == ControlKind::Mark)
+            let Some(opened) = rtdb_shard_proof::admit_retained_frame(&frame)? else { continue };
+            if crate::multi::topology::stream_shard(opened.stream()) != Some(shard)
+                || opened.mark_digest().is_some()
             {
                 continue;
             }
-            let version = frame.line(&rtdb_shard_proof::PlacedFrameFacts)?.version;
+            let version = opened.version();
             if version < floor.first_version { break; }
             if version > through { continue; }
             if let Some(after) = timed_after {
                 if version <= after { break; }
-                let idle = idle_through.is_some_and(|checkpoint| Lsn(at) <= checkpoint) && header.idle_witness().is_some();
-                if (header.system_time().is_none() && !idle) || undone.iter().any(|interval| interval.holds(version.0)) { continue; }
+                let idle = idle_through.is_some_and(|checkpoint| Lsn(at) <= checkpoint)
+                    && frame.frame.opening.header.idle_witness().is_some();
+                if (opened.time().is_none() && !idle) || undone.iter().any(|interval| interval.holds(version.0)) { continue; }
             }
             return as_certificate_frame(frame).map(Some);
         }
