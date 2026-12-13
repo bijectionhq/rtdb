@@ -477,6 +477,48 @@ async fn submit_refusals_report_only_the_work_this_attempt_reached() {
 }
 
 #[tokio::test]
+async fn bound_submit_replays_the_receipt_on_the_successor() {
+    use proto::{refusal::{Effect, Reason}, submit_reply::Outcome};
+
+    let running = Running::start_with_data(
+        Some("secret"), FlightTransport::default(), FlightPorts::default(), DataRoutes::Catalog, &["tenant"],
+    ).await;
+    let seat = running.seat("tenant");
+    let epoch = seat.handle().adapter_writer().await.unwrap().epoch;
+    let mut client = Data::connect(&running.server, Some("rtdb:secret")).await;
+    let applied = proto::SubmitRequest {
+        writer_epoch: Some(epoch),
+        mutations: vec![proto::Mutation {
+            op: Some(proto::mutation::Op::SetGlobal(proto::SetGlobal {
+                key: Bytes::from_static(b"submit-once"), value_digest: Bytes::from_static(&[8; 32]),
+            })),
+            ..Default::default()
+        }],
+        ..ordered_submit("tenant", 51)
+    };
+    let original = client.submit(vec![applied.clone()]).await.unwrap().pop().unwrap();
+    let Some(Outcome::Applied(original)) = original.outcome else { panic!("expected an applied Submit") };
+    seat.handle().adapter_handoff(Some(epoch)).await.unwrap();
+
+    let running = running.restart().await;
+    let successor = running.seat("tenant");
+    assert_ne!(successor.handle().adapter_writer().await.unwrap().epoch, epoch);
+    let before = successor.maintenance().applied_head().await.unwrap().cut();
+    let mut client = Data::connect(&running.server, Some("rtdb:secret")).await;
+    let replay = client.submit(vec![applied.clone()]).await.unwrap().pop().unwrap();
+    let Some(Outcome::Applied(replay)) = replay.outcome else { panic!("expected the original applied Submit") };
+    assert_eq!(replay.cut, original.cut);
+
+    let vacant = proto::SubmitRequest { retry_key: vec![52; 16].into(), ..applied };
+    let refused = client.submit(vec![vacant]).await.unwrap().pop().unwrap();
+    let Some(Outcome::Refusal(refused)) = refused.outcome else { panic!("expected a fenced Submit") };
+    assert_eq!(refused.effect(), Effect::MayHaveApplied);
+    assert!(matches!(refused.reason, Some(Reason::Fenced(_))));
+    assert_eq!(successor.maintenance().applied_head().await.unwrap().cut(), before);
+    running.stop().await;
+}
+
+#[tokio::test]
 async fn adapter_submit_binds_one_database_per_session_on_its_authenticated_placement() {
     let running = Running::start_with_data(
         Some("secret"),
@@ -2984,6 +3026,48 @@ async fn every_data_rpc_refuses_a_request_without_an_egress_fence() {
 
 #[path = "strict_scan.rs"]
 mod strict_scan;
+
+#[tokio::test]
+async fn publish_static_refusals_are_definite_for_unary_and_paged_calls() {
+    use proto::refusal::{Effect, Reason};
+
+    let running = Running::start_with_data(
+        Some("secret"), FlightTransport::default(), FlightPorts::default(), DataRoutes::Catalog, &["tenant"],
+    ).await;
+    let mut client = Data::connect(&running.server, Some("rtdb:secret")).await;
+    let target = proto::PublicationTarget {
+        database: "tenant".into(),
+        database_id: running.database_id("tenant").to_vec().into(),
+        writer_epoch: Some(running.seat("tenant").handle().adapter_writer().await.unwrap().epoch),
+        publication_key: vec![1; 16].into(),
+        expected_incarnation: None,
+    };
+    let publish = |target| proto::PublishRequest { target: Some(target), manifest: vec![0; 32].into(), ..Default::default() };
+    let malformed = proto::PublishRequest {
+        dedicated_turn: Some(proto::DedicatedTurnTicket::default()), ..publish(target.clone())
+    };
+    let rebound = publish(proto::PublicationTarget { database_id: vec![9; 16].into(), ..target.clone() });
+    let unknown = publish(proto::PublicationTarget { database: "missing".into(), ..target });
+    for (request, invalid) in [(malformed, true), (rebound, false), (unknown, false)] {
+        let unary = client.request(request.clone());
+        let unary = client.client.publish(unary).await.unwrap_err();
+        let paged = client.request(request);
+        let paged = match client.client.publish_pages(paged).await {
+            Ok(response) => response.into_inner().message().await.unwrap_err(),
+            Err(error) => error,
+        };
+        for error in [unary, paged] {
+            let refusal = decode_status_refusal(&error).unwrap();
+            assert_eq!(refusal.effect(), Effect::NotApplied);
+            assert!(match refusal.reason {
+                Some(Reason::InvalidRequest(_)) => invalid,
+                Some(Reason::Gone(_)) => !invalid,
+                _ => false,
+            });
+        }
+    }
+    running.stop().await;
+}
 
 #[tokio::test]
 async fn publish_verbs_replay_on_the_serving_scope_at_the_writers_grant_boundary() {

@@ -1,7 +1,7 @@
 //! Publication-part admission and publication delivery at the data service.
 
 use super::*;
-use crate::{data::adapter::publish_indeterminate, protocol::Verb};
+use crate::{data::adapter::{publish_indeterminate, publish_route_failure}, protocol::Verb};
 
 impl DataService {
     async fn publication<R: Message, T, L, P>(
@@ -22,8 +22,8 @@ impl DataService {
         let effect = RefusalEffect::MayHaveApplied;
         let publishing = verb == Verb::Publish;
         let epoch = if publishing { None } else { target.writer_epoch };
-        let early = |error| if publishing { publish_indeterminate(error) } else { error };
-        match self.writer(&admitted, &target.name, epoch, Right::Write, WriterPurpose::Serving).await.map_err(early)? {
+        let route_failure = |error| if publishing { publish_route_failure(error) } else { error };
+        match self.writer(&admitted, &target.name, epoch, Right::Write, WriterPurpose::Serving).await.map_err(route_failure)? {
             Placed::Here(mut call, _held) => {
                 let digest = rtdb_adapter_api::evidence::member_read::message_digest(&body);
                 call.descendant_reader = self.descendant_reader(&admitted, &metadata, digest);
@@ -33,7 +33,7 @@ impl DataService {
                 Ok(Response::new(reply))
             }
             Placed::Peer(stream) => {
-                let client = self.relay(stream).await.map_err(early)?;
+                let client = self.relay(stream).await.map_err(|error| if publishing { publish_indeterminate(error) } else { error })?;
                 relayed_reply(run(&admitted, peer(client, relayed(&metadata, body)), effect).await)
             }
         }
@@ -62,7 +62,7 @@ impl DataService {
         let target = publication_target(&body.target)?;
         let effect = RefusalEffect::MayHaveApplied;
         let pages: Replies<proto::PublicationReplyPage> =
-            match self.writer(&admitted, &target.name, None, Right::Write, WriterPurpose::Serving).await.map_err(publish_indeterminate)? {
+            match self.writer(&admitted, &target.name, None, Right::Write, WriterPurpose::Serving).await.map_err(publish_route_failure)? {
                 Placed::Here(mut call, held) => {
                     let digest = rtdb_adapter_api::evidence::member_read::message_digest(&body);
                     call.descendant_reader = self.descendant_reader(&admitted, &metadata, digest);

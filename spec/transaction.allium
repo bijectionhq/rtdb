@@ -663,6 +663,8 @@ entity TypedSubmit {
 -- Data.Publish and Data.PublishPages classify the authenticated key and canonical intent on the refreshed serving prefix before requiring the named epoch, scope, grant or turn for fresh ordering.
 -- A comparable retained Publish returns its original outcome and cut under current disclosure authority without reopening any staged body or spending a turn.
 -- A stale gate after a miss, or a gate that blocks classification or disclosure, keeps its typed reason and returns key-relative MAY_HAVE_APPLIED through local delivery and peer relay.
+-- Static Publish input and target identity refusals are definite, including malformed reservation tickets and unknown or rebound databases.
+-- The required Publish writer epoch also covers terminal every-place guards, and fresh ordering checks that epoch before resolving those guards.
 -- Definite outcomes from the transaction judge keep their recorded or unrecorded projection.
 -- Data.PublishPages orders or replays the same publication and delivers consecutive bounded slices of one canonical reply.
 -- A page's commitment binds the manifest, principal-scoped receipt key, database and complete reply, including the original cut and frame digest.

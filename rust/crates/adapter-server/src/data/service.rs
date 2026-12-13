@@ -1149,9 +1149,8 @@ impl DataService {
         Ok(Response::new(reply))
     }
 
-    /// One submit session. Its first request binds the session's database and writer epoch; a later request naming
-    /// others is refused `InvalidRequest`. Replies follow request order, and the session ends after a session-ending
-    /// refusal.
+    /// One submit session. Its first request fixes the session's database and requested writer epoch.
+    /// The serving writer compares retained receipts before admitting that epoch for fresh work.
     async fn submit(&self, request: Request<Streaming<SubmitRequest>>) -> Result<Response<Replies<proto::SubmitReply>>, Status> {
         self.require_features(request.metadata())?;
         let admitted = Admitted::of(&request)?;
@@ -1206,15 +1205,7 @@ impl DataService {
         let first_digest = rtdb_adapter_api::evidence::member_read::message_digest(&first);
         let first = first_decoded.unwrap_or_else(|| DecodedSubmit::decode(&first, first_wire_bytes));
         let binding = match &first {
-            Ok(frame) => run(&admitted, async {
-                let binding = call.bind_writer(frame.basis).await?;
-                match call.writer_epoch {
-                    Some(epoch) if frame.basis.is_none() && epoch != binding.epoch.0 => {
-                        Err(Reason::Fenced(proto::refusal::Fenced { fence: None, current: None, raised_at: None, epoch: Some(binding.epoch.0) }))
-                    }
-                    _ => Ok(binding),
-                }
-            }, RefusalEffect::NotApplied).await?,
+            Ok(frame) => run(&admitted, call.bind_writer(frame.basis), RefusalEffect::MayHaveApplied).await?,
             Err(_) => Err(Reason::InvalidRequest(proto::Empty {})),
         };
         let database = Arc::clone(call.database());

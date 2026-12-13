@@ -10738,6 +10738,7 @@
    "ScopeJobKind::HoldFenceClose",
    "ScopedHoldCommand::Release",
    "ScopedHoldCommand::Retain",
+   "SeatAction::InternalTransact",
    "SeatAction::Status",
    "SeatAction::Transact",
    "SeatAnswer::Moved",

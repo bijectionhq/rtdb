@@ -22,8 +22,8 @@
         "rust/crates/writer/src/pipeline/writer/decisions.rs"
       ],
       "require": {
-        "the writer gates fresh Issue after retained receipts and before issuer authority": "if let Some\\(receipt\\) = self.database.write_view\\(\\).retry_receipt\\(request, scope\\).await\\? \\{\\s*return Ok\\(Planned::Answer\\(receipt\\)\\);\\s*\\}[\\s\\S]*?closure\\?;\\s*request.admit_fresh_escrow_issue\\(\\)\\?;[\\s\\S]*?authorize_escrow_issuer\\(write, head\\).await\\?;",
-        "the grouped writer gates fresh Issue before taking a grant": "retry_receipt\\(request, authority\\).await\\? \\{\\s*return Ok\\(Planned::Answer\\(receipt\\)\\);\\s*\\}\\s*request.admit_fresh_escrow_issue\\(\\)\\?;[\\s\\S]*?writer.grant_witnessed\\("
+        "the writer gates fresh Issue after retained receipts and before issuer authority": "(?s)async fn decide_one\\([^)]*\\) -> Result<Planned> \\{\\s*if let Some\\(receipt\\) = self\\.database\\.retry_transaction\\(request, order\\)\\.await\\? \\{\\s*return Ok\\(Planned::Answer\\(receipt\\)\\);\\s*\\}\\s*self\\.decide_fresh\\(request, order, claims, prefetched, basis\\)\\.await\\s*\\}\\s*async fn decide_fresh\\([^)]*\\) -> Result<Planned> \\{\\s*let scope = order\\.authority\\(\\);\\s*.*?closure\\?;\\s*request\\.admit_fresh_escrow_issue\\(\\)\\?;.*?authorize_escrow_issuer\\(write, head\\)\\.await\\?;",
+        "the grouped writer gates fresh Issue before taking a grant": "(?s)for \\(request, prefetched, order, basis\\) in requests \\{\\s*let decision = async \\{\\s*if let Some\\(receipt\\) = self\\.database\\.retry_transaction\\(request, order\\)\\.await\\? \\{\\s*return Ok\\(Planned::Answer\\(receipt\\)\\);\\s*\\}\\s*self\\.database\\.require_speculative_basis\\(basis\\)\\?;\\s*closure\\.as_ref\\(\\)\\.map_err\\(Clone::clone\\)\\?;\\s*let authority = order\\.authority\\(\\);\\s*request\\.admit_fresh_escrow_issue\\(\\)\\?;.*?writer\\.grant_witnessed\\("
       }
     },
     {

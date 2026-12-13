@@ -5770,6 +5770,20 @@ The Rust regressions below are written and remain unrun under resume item 31.
 
 The advisory `dev/lint-vocabulary.sh` remains owed because it invokes Cargo metadata.
 
+## live-d2b — receipt precedence, anchored routing and static Publish refusals
+
+The Rust regressions below are written and remain unrun under resume item 31.
+
+- `cargo test --locked -p rtdb-writer a_typed_submit_bound_to_a_departed_epoch_is_fenced_without_failing_its_group`
+- `cargo test --locked -p rtdb-writer a_serial_submit_replays_after_writer_handoff_and_fences_only_a_miss`
+- `cargo test --locked -p rtdb-writer granted_native_writes_replay_after_expiry_and_writer_handoff`
+- `cargo test --locked -p rtdb-host --test flight bound_submit_replays_the_receipt_on_the_successor`
+- `cargo test --locked -p rtdb-host --test flight a_labelled_principals_tx_status_finds_its_own_write`
+- `cargo test --locked -p rtdb-host --test session_serving anchored_writes_route_with_or_without_a_namespace_and_visibility`
+- `cargo test --locked -p rtdb-host --test flight publish_static_refusals_are_definite_for_unary_and_paged_calls`
+
+The vocabulary advisory and full shell selftest remain owed under the no-Cargo rule.
+
 ## Record-family receipt carriage and adapter resolve
 
 - Run `cargo test --locked -p rtdb-shard-proof --lib exact_applied_extension_keeps_the_old_message_payload`, `cargo test --locked -p rtdb-shard --lib an_opening_free_placed_receipt_routes_to_its_anchor_owner`, `cargo test --locked -p rtdb-tx --lib placed_extension_survives_share_and_retained_receipt_encoding`, `cargo test --locked -p rtdb-adapter-server --lib an_applied_exact_seal`, and `cargo test --locked -p rtdb-writer --lib a_single_stream_exact_lookup_cannot_open_an_xact_receipt`.

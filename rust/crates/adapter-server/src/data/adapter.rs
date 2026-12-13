@@ -57,7 +57,7 @@ mod publication;
 mod change_feed;
 pub(crate) use change_feed::FeedPort;
 use change_feed::AttachedChanges;
-pub(super) use publication::{PublicationTarget, publish_indeterminate, target as publication_target};
+pub(super) use publication::{PublicationTarget, publish_indeterminate, publish_route_failure, target as publication_target};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum WriterPurpose {
@@ -953,18 +953,17 @@ impl WriteCall {
         Ok((cell, owner.0))
     }
 
-    /// The writer the submit session binds at admission: its log and writer epoch.
+    /// Locates the serving writer whose prefix can compare the session's receipt.
     pub(crate) async fn bind_writer(&self, basis_generation: Option<SpeculativeGeneration>) -> Outcome<WriterBinding> {
         let database = self.database_id();
+        self.check_reader_authority().await?;
         let writer = if basis_generation.is_some() {
-            self.check_reader_authority().await?;
             self.attachment().adapter_speculative_writer(
                 self.principal.capability().map(|capability| capability.pool().as_str()),
             ).await
         } else {
-            self.bound_scope().await?;
             let writer = self.attachment().adapter_writer(&self.cancellation).await;
-            self.bound_scope().await?;
+            self.check_reader_authority().await?;
             writer
         }.map_err(|error| refusal_of(&error))?;
         Ok(WriterBinding { database, db_log: writer.db_log, epoch: WriterEpoch(writer.epoch) })
@@ -1015,18 +1014,22 @@ impl WriteCall {
         {
             return Err(Reason::InvalidRequest(proto::Empty {}));
         }
-        if basis_generation.is_some() && submit.erases() {
-            self.bound_scope().await?;
-        } else if basis_generation.is_some() && submit.explicitly_raises_generation_floor() {
-            self.bound_scope().await?;
+        if self.writer_epoch.is_some()
+            && (basis_generation.is_none() || submit.erases() || submit.explicitly_raises_generation_floor())
+            && let Err(error) = self.attachment()
+                .adapter_scope(writer.epoch.0, self.principal.capability().map(|capability| capability.pool().as_str()))
+                .await
+        {
+            return Ok(crate::protocol::status::indeterminate_submit(&error));
         }
         let epoch = self.writer_epoch.unwrap_or(writer.epoch.0);
         let grant = submit_grant(&self.principal);
         let within = submit.within;
         let reserve_dedicated_turn_before = order.reserve_dedicated_turn_before;
-        if turn.attempt.is_some() || reserve_dedicated_turn_before.is_some() {
-            self.attachment().require_dedicated_turn(epoch, &self.cancellation)
-                .await.map_err(|error| refusal_of(&error))?;
+        if (turn.attempt.is_some() || reserve_dedicated_turn_before.is_some())
+            && let Err(error) = self.attachment().require_dedicated_turn(writer.epoch.0, &self.cancellation).await
+        {
+            return Ok(crate::protocol::status::indeterminate_submit(&error));
         }
         let every = submit.all_guards().filter_map(|guard| guard.predicate()).any(|predicate| predicate.every_place());
         let span = self.span_for_guard(every)?;
@@ -1310,8 +1313,9 @@ impl WriteCall {
     pub(crate) async fn submit(
         &self, writer: WriterBinding, order: SubmitOrder, decided: tokio::sync::oneshot::Sender<rtdb_typed::submit::Decided>,
     ) -> SubmitAnswer {
-        let admitted = if order.basis.is_some() { self.check_reader_authority().await } else { self.bound_scope().await };
-        if let Err(reason) = admitted { return SubmitAnswer { outcome: Err(reason), work: None }; }
+        if let Err(reason) = self.check_reader_authority().await {
+            return SubmitAnswer { outcome: Err(reason), work: None };
+        }
         let names_escrow = order.transaction.as_ref().is_ok_and(|transaction| {
             use rtdb_typed::submit::Mutation;
             transaction.ops.iter().chain(transaction.alternative.iter().flat_map(|arm| &arm.on_false))

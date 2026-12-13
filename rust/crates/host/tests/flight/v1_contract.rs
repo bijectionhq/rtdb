@@ -2245,7 +2245,9 @@ async fn all_label_native_receipts_are_private_to_the_authenticated_principal() 
 #[tokio::test]
 async fn a_labelled_principals_tx_status_finds_its_own_write() {
     use rtdb_auth::{LabelCoverage, Method, MethodRule, PasswordHash, PolicyGrant};
+    use rtdb_session::connection::{Caller, CallerOwner};
     use rtdb_value::{error::{ConflictKind, Kind}, id::Place, labels::{LabelScope, ReaderScope}};
+    use tokio_util::sync::CancellationToken;
 
     let labels = LabelScope { read: [b"team".to_vec()].into(), write: [b"team".to_vec()].into() };
     let password = PasswordHash::bcrypt("secret").unwrap();
@@ -2307,10 +2309,21 @@ async fn a_labelled_principals_tx_status_finds_its_own_write() {
     assert_eq!(principal.reader_scope(DEFAULT_DATABASE), ReaderScope::PublicOnly);
     let serving = running.serving(DEFAULT_DATABASE);
     let namespace = principal.receipt_namespace_for(
-        running.database_id(DEFAULT_DATABASE), serving.placed().feed_key().unwrap(), &LabelCoverage::Only(labels),
+        running.database_id(DEFAULT_DATABASE), serving.placed().feed_key().unwrap(), &LabelCoverage::Only(labels.clone()),
     ).into_bytes();
     let raw = serving.placed().tx_status_at(&key, Some(namespace), Place::Home).await.unwrap();
     assert_eq!(raw.system_time.0, status.system_time_micros);
+
+    let caller = Caller { principal, owner: CallerOwner::Anonymous, mac: None };
+    let database = running.node.catalog().database(DEFAULT_DATABASE).unwrap();
+    let cancellation = CancellationToken::new();
+    let read = rtdb_session::admit(&caller, &database, Right::Read, &running.node, &cancellation).unwrap();
+    let write = rtdb_session::admit(&caller, &database, Right::Write, &running.node, &cancellation).unwrap();
+    let read = read.scope().unwrap();
+    let write = write.scope().unwrap();
+    assert!(read.labels.read.is_empty());
+    assert_eq!(write.labels, labels);
+    assert_eq!((read.receipt_namespace, write.receipt_namespace), (namespace, namespace));
     running.stop().await;
 }
 

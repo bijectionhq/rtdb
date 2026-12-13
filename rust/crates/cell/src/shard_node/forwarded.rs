@@ -96,22 +96,28 @@ impl SeatedRequests {
         if place.is_home() {
             return Err(invalid());
         }
-        match action {
-            SeatAction::Transact { scope, namespace } => {
-                peer::seat::write_answer(stream, &SeatAnswer::Ready).await?;
-                let (bytes, funding) = peer::seat::read_body(stream, &self.memory).await?;
-                let mut request = codec::decode(&bytes)?;
-                if request.anchor != place || request.adapter.is_some()
-                    || !request.then.catalog.is_empty() || !request.otherwise.catalog.is_empty()
-                {
-                    return Err(invalid());
-                }
-                request.request_memory = Some(funding);
-                Ok(AnchoredRequest::Transact { request, visibility: scope.for_decision(), namespace })
+        let (scope, namespace) = match action {
+            SeatAction::Transact { scope, namespace } => (scope, Some(namespace)),
+            SeatAction::InternalTransact { scope } => (scope, None),
+            SeatAction::Status { key, namespace } if (16..=64).contains(&key.len()) => {
+                return Ok(AnchoredRequest::Status { key, namespace });
             }
-            SeatAction::Status { key, namespace } if (16..=64).contains(&key.len()) => Ok(AnchoredRequest::Status { key, namespace }),
-            SeatAction::Status { .. } => Err(invalid()),
+            SeatAction::Status { .. } => return Err(invalid()),
+        };
+        peer::seat::write_answer(stream, &SeatAnswer::Ready).await?;
+        let (bytes, funding) = peer::seat::read_body(stream, &self.memory).await?;
+        let mut request = codec::decode(&bytes)?;
+        if request.anchor != place || request.adapter.is_some()
+            || !request.then.catalog.is_empty() || !request.otherwise.catalog.is_empty()
+        {
+            return Err(invalid());
         }
+        request.request_memory = Some(funding);
+        let visibility = scope.for_decision();
+        Ok(match namespace {
+            Some(namespace) => AnchoredRequest::Transact { request, visibility, namespace },
+            None => AnchoredRequest::InternalTransact { request, visibility: Some(visibility) },
+        })
     }
 }
 
@@ -127,15 +133,23 @@ impl NodeShards {
         let Some(writer) = self.shards.handle(database, seat.shard).await else {
             return self.moved(database).await;
         };
+        let transact = async |writer: ShardHandle, request| {
+            writer.with_writer(move |writer| Box::pin(async move {
+                require_epoch(writer.epoch(), seat)?;
+                writer.run(&[request]).await.pop().ok_or_else(writer_unavailable)?
+            })).await?
+        };
         let result = match request {
-            AnchoredRequest::Transact { request, visibility, namespace } => {
-                let request = ShardRequest::native(request, visibility, namespace);
-                writer.with_writer(move |writer| Box::pin(async move {
-                    require_epoch(writer.epoch(), seat)?;
-                    writer.run(&[request]).await.pop().ok_or_else(writer_unavailable)?
-                })).await?
-            }
+            AnchoredRequest::Transact { request, visibility, namespace } =>
+                transact(writer, ShardRequest::native(request, visibility, namespace)).await,
             AnchoredRequest::Status { key, namespace } => tx_status(writer, seat, place, &key, namespace, buffers, memory).await,
+            AnchoredRequest::InternalTransact { request, visibility } => {
+                let request = match visibility {
+                    Some(visibility) => ShardRequest::admitted(request, visibility),
+                    None => ShardRequest::Plain(request),
+                };
+                transact(writer, request).await
+            }
         };
         match result {
             Ok(receipt) => Ok(SeatReply::Answered(receipt)),

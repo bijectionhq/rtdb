@@ -36,6 +36,7 @@ pub struct ForwardSeat {
 pub enum SeatAction {
     Transact { scope: ReaderScope, namespace: [u8; 32] },
     Status { key: Vec<u8>, namespace: [u8; 32] },
+    InternalTransact { scope: ReaderScope },
 }
 
 #[derive(Serialize, Deserialize)]
@@ -70,10 +71,13 @@ impl Dialer {
                 scope: visibility.read_scope().clone(), namespace: *namespace,
             },
             AnchoredRequest::Status { key, namespace } => SeatAction::Status { key: key.clone(), namespace: *namespace },
+            AnchoredRequest::InternalTransact { visibility, .. } => SeatAction::InternalTransact {
+                scope: visibility.as_ref().map_or(ReaderScope::Unrestricted, |visibility| visibility.read_scope().clone()),
+            },
         };
         timeout(self.network.monotonic().as_ref(), REQUEST_WITHIN, async {
             crate::peer_protocol::write_frame(&mut stream, ALPN, &ForwardSeat { database, seat, place, action }).await?;
-            if let AnchoredRequest::Transact { request, .. } = request {
+            if let AnchoredRequest::Transact { request, .. } | AnchoredRequest::InternalTransact { request, .. } = request {
                 match read_answer(&mut stream).await? {
                     SeatAnswer::Ready => write_body(&mut stream, &codec::encode(request)?).await?,
                     SeatAnswer::Refused(error) => return Err(error),

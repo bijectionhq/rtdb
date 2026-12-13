@@ -69,6 +69,7 @@ pub enum AnchoredRequest {
         namespace: [u8; 32],
     },
     Status { key: Vec<u8>, namespace: [u8; 32] },
+    InternalTransact { request: GuardedWrite, visibility: Option<rtdb_value::labels::DecisionVisibility> },
 }
 
 /// Routes an already-authorized request from its home attachment.

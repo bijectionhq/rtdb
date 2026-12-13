@@ -6,7 +6,7 @@ use {
     rtdb_database::read_selector::ReadSelector,
     rtdb_effects::WallTime,
     rtdb_tx::transaction_api::{NativeReceipt, request},
-    rtdb_value::{coord::Cut as Basis, error::{Anomaly, Result}, timestamp::Timestamp},
+    rtdb_value::{coord::Cut as Basis, error::{Anomaly, Kind, Result, UnavailableKind}, timestamp::Timestamp},
 };
 use tokio_util::sync::CancellationToken;
 
@@ -143,7 +143,8 @@ pub fn admit<'a>(
         LabelCoverage::All => principal.receipt_namespace(),
         LabelCoverage::Only(_) => {
             let birth_key = database.serving().placed().feed_key().ok_or_else(|| {
-                Anomaly::from_code(rtdb_auth::errors::CAPABILITY, "The database's authenticated birth key is unavailable")
+                Anomaly::from_code(Kind::Unavailable(UnavailableKind::KeyMissing).code(),
+                    "The database's authenticated birth key is unavailable")
             })?;
             principal.receipt_namespace_for(database.database_id(), birth_key, coverage)
         }
@@ -153,7 +154,7 @@ pub fn admit<'a>(
         LabelCoverage::All => Admitted::Unscoped { ports, receipt_namespace },
         LabelCoverage::Only(labels) => {
             let mut labels = labels.clone();
-            if principal.reader_scope(database.name()) == ReaderScope::PublicOnly {
+            if right == Right::Read && principal.reader_scope(database.name()) == ReaderScope::PublicOnly {
                 labels.read.clear();
             }
             Admitted::Labelled(ports, ServingScope { labels, receipt_namespace, hold: None })

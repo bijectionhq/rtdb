@@ -356,6 +356,8 @@ The pgwire splice passes TLS to the pool named in SNI.
 After admission, the placed attachment resolves the transaction or receipt's anchor with the database's lineage and passes its bound pool and database to `Ingress::forward_by_hint`.
 The request-aware ingress selects the hint covering the anchor and sends `ForwardSeat` through the authenticated peer front over `Network` using ALPN `rtdb-seat/1`.
 The sender verifies the selected member's certified pool, node and advertised writer key before sending the admitted scope and request.
+Native writes and status carry the authenticated principal's receipt namespace.
+An internal anchored write uses its own peer action and keeps its unnamespaced receipt key.
 The receiver requires a live member of its own pool and calls `NodeShards::admit_forwarded` before reaching its writer.
 The operation checks the running writer's epoch again when entering its queue.
 Under a missing hint, home reads its committed placement and can return `Moved { placement }` before dispatch.

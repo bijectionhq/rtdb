@@ -194,7 +194,7 @@ impl Origin {
         }
     }
 
-    /// The order the write is decided under, checked at its decision by [`WriterCore::require_transaction_order`].
+    /// The order the writer checks when a retained receipt does not settle the request.
     fn transaction(&self) -> TransactionOrder<'_> {
         match self {
             Self::Local(_) => TransactionOrder::Local,
@@ -1226,11 +1226,10 @@ impl Writer {
                 }
                 Submission::RareRevocations(mut work, epoch, observation) => {
                     let result = async {
-                        if database.authority()?.epoch != epoch.epoch { return Err(no_writer()); }
-                        let scope = work.origin.transaction().authority();
-                        if database.write_view().retry_receipt(&work.request, scope).await?.is_some() {
+                        if database.retry_transaction(&work.request, work.origin.transaction()).await?.is_some() {
                             return Ok(work.request.clone());
                         }
+                        if database.authority()?.epoch != epoch.epoch { return Err(no_writer().with_prior_use_unknown()); }
                         work.request.clone().with_observed_revocations(observation?)
                     }.await;
                     match result {
@@ -1248,8 +1247,7 @@ impl Writer {
                     let order = work.origin.transaction();
                     let preflight = async {
                         database.require_speculative_basis(work.origin.basis_generation())?;
-                        database.require_transaction_order(&work.request, order).await?;
-                        let retained = database.write_view().retry_receipt(&work.request, order.authority()).await?;
+                        let retained = database.retry_transaction(&work.request, order).await?;
                         if retained.is_none() {
                             work.request.admit_fresh_escrow_issue()?;
                         }
@@ -3516,9 +3514,12 @@ mod waiting_tests {
         let claims = VerifiedClaims::default();
         let request = put(1, 1, "unavailable");
 
-        let single = writer.writes().decide_one(&request, None, None, &claims, None, None).await;
+        let single = writer.writes().decide_one(&request, TransactionOrder::Local, &claims, None, None).await;
         assert!(matches!(single, Err(error) if error.code.name == "rtdb/no-writer"));
-        let group = writer.writes().decide_group(vec![(request, None, None, None), (put(2, 2, "unavailable"), None, None, None)], &claims).await;
+        let group = writer.writes().decide_group(vec![
+            (&request, None, TransactionOrder::Local, None),
+            (&put(2, 2, "unavailable"), None, TransactionOrder::Local, None),
+        ], &claims).await;
         assert_eq!(group.len(), 2);
         assert!(group.into_iter().all(|result| matches!(result, Err(error) if error.code.name == "rtdb/no-writer")));
     }
@@ -3538,7 +3539,8 @@ mod waiting_tests {
         let upper = speculation.keeper_time.witness().await.unwrap().upper();
         let time = upper.max(predecessor.system_time.next().unwrap());
         let stream = writer.state().stream;
-        let requests = vec![(put(2, 2, "first"), None, None, None), (put(3, 3, "second"), None, None, None)];
+        let writes = [put(2, 2, "first"), put(3, 3, "second")];
+        let requests = writes.iter().map(|request| (request, None, TransactionOrder::Local, None)).collect();
 
         let decisions = writer.writes().decide_group(requests, &VerifiedClaims::default()).await;
         assert_eq!(decisions.len(), 2);
@@ -3573,7 +3575,10 @@ mod waiting_tests {
         assert_eq!(retry, Receipt { replayed: true, ..original });
 
         let claims = VerifiedClaims::default();
-        let mut decisions = writer.writes().decide_group(vec![(put(1, 2, "changed"), None, None, None), (put(2, 2, "new"), None, None, None)], &claims).await.into_iter();
+        let mut decisions = writer.writes().decide_group(vec![
+            (&put(1, 2, "changed"), None, TransactionOrder::Local, None),
+            (&put(2, 2, "new"), None, TransactionOrder::Local, None),
+        ], &claims).await.into_iter();
         assert!(matches!(decisions.next(), Some(Err(error)) if error.code.name == "rtdb/idempotency-key"));
         assert!(matches!(decisions.next(), Some(Err(error)) if error.code.name == "rtdb/parking"));
         assert_eq!(writer.db_log.head().await.unwrap(), before);
@@ -3646,7 +3651,7 @@ mod waiting_tests {
         let cell = Cell::new();
         cell.create(DATABASE).await;
         let mut writer = cell.writer(DATABASE, 1).await;
-        let Planned::Append(sample) = writer.writes().decide_one(&put(1, 1, "planned"), None, None, &VerifiedClaims::default(), None, None).await.unwrap()
+        let Planned::Append(sample) = writer.writes().decide_one(&put(1, 1, "planned"), TransactionOrder::Local, &VerifiedClaims::default(), None, None).await.unwrap()
         else { panic!("decide_one plans an append") };
         assert!(sample.entry.sections.section(<rtdb_fold_persisted::sections::TxBatch as rtdb_value::schema::Schema>::NAME).is_some());
         let pipeline = &writer.write_state.writer.as_ref().unwrap().pipeline;

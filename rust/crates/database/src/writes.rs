@@ -27,15 +27,16 @@ impl DatabaseHandle {
         // Declarations and adapter submissions keep home's admission and settlement rules.
         let routed = !place.is_home() && request.adapter.is_none()
             && request.then.catalog.is_empty() && request.otherwise.catalog.is_empty();
-        let receipt = match (route.filter(|_| routed), namespace, visibility) {
-            (Some((router, pool)), Some(namespace), Some(visibility)) =>
-                router.route(self, pool, place, AnchoredRequest::Transact { request, visibility, namespace }).await,
-            (_, None, None) => self.writes.transact(request).await,
-            (_, namespace, visibility) => self.writes.transact_admitted(
-                request, visibility.unwrap_or_else(rtdb_value::labels::DecisionVisibility::unrestricted), namespace,
-            ).await,
-        }?;
-        Ok(receipt.into())
+        let request = match namespace {
+            Some(namespace) => AnchoredRequest::Transact {
+                request, namespace, visibility: visibility.unwrap_or_else(rtdb_value::labels::DecisionVisibility::unrestricted),
+            },
+            None => AnchoredRequest::InternalTransact { request, visibility },
+        };
+        match route.filter(|_| routed) {
+            Some((router, pool)) => router.route(self, pool, place, request).await,
+            None => self.execute_at_home(place, request).await,
+        }.map(Into::into)
     }
 
     pub async fn execute_at_home(&self, place: Place, request: AnchoredRequest) -> Result<Receipt> {
@@ -44,6 +45,10 @@ impl DatabaseHandle {
                 self.writes.transact_admitted(request, visibility, Some(namespace)).await,
             AnchoredRequest::Status { key, namespace } =>
                 self.writes.anchored_receipt(&key, Some(namespace), place, rtdb_tx::transact::ReceiptMatch::Key).await,
+            AnchoredRequest::InternalTransact { request, visibility: Some(visibility) } =>
+                self.writes.transact_admitted(request, visibility, None).await,
+            AnchoredRequest::InternalTransact { request, visibility: None } =>
+                self.writes.transact(request).await,
         }
     }
 

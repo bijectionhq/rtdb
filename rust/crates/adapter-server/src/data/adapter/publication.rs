@@ -76,7 +76,6 @@ fn publish_refusal(reason: Reason) -> Status {
     status_from_refusal(proto::Refusal::new(reason, RefusalEffect::MayHaveApplied), "Publication refused")
 }
 
-/// Routing can fail before the writer can classify the key.
 pub(in crate::data) fn publish_indeterminate(error: Status) -> Status {
     let error = status_from_external(error, RefusalEffect::MayHaveApplied);
     let mut refusal = decode_status_refusal(&error).expect("a normalized status carries a refusal");
@@ -87,6 +86,16 @@ pub(in crate::data) fn publish_indeterminate(error: Status) -> Status {
         Some(error) => rtdb_wire::grpc::with_error_detail(status, rtdb_wire::grpc::detail(error.with_prior_use_unknown())),
         None => status,
     }
+}
+
+/// Static admission refusals are definite even before a writer is selected.
+pub(in crate::data) fn publish_route_failure(error: Status) -> Status {
+    use rtdb_value::error::{Kind, RouteRefusal};
+    let static_error = rtdb_wire::grpc::decode_status_anomaly(&error).map_or_else(
+        || matches!(error.code(), tonic::Code::InvalidArgument | tonic::Code::NotFound | tonic::Code::Unimplemented),
+        |error| matches!(error.kind, Kind::Incorrect(_) | Kind::NotFound(_) | Kind::Unsupported(_) | Kind::Route(RouteRefusal::Gone)),
+    );
+    if static_error { error } else { publish_indeterminate(error) }
 }
 
 fn stage_refusal(error: Anomaly, bindings: &BTreeMap<StageBindingLocation, BindingRef>) -> Status {
@@ -150,7 +159,7 @@ impl WriteCall {
             if verb == Verb::Publish { publish_refusal(reason) } else { refusal(verb, reason, false) }
         };
         if target.database != self.database_id() {
-            return Err(pre(rebound(self.database_id())));
+            return Err(refusal(verb, rebound(self.database_id()), false));
         }
         let binding = self.bind_writer(None).await.map_err(pre)?;
         if verb != Verb::Publish && target.writer_epoch.is_some_and(|epoch| epoch != binding.epoch.0) {
@@ -209,9 +218,13 @@ impl WriteCall {
         };
         // SHARD-v2 R40: the reservation turn the assembled decision is ordered by, decoded as Submit's is.
         let turn = crate::protocol::dedicated_turn(request.dedicated_turn.as_ref())
-            .map_err(publish_refusal)?;
+            .map_err(|reason| refusal(Verb::Publish, reason, false))?;
         let reserve_dedicated_turn_before = request.reserve_dedicated_turn_before_micros.map(Timestamp);
         let require_turn_support = turn.attempt.is_some() || reserve_dedicated_turn_before.is_some();
+        let wire_bytes = request.encoded_len();
+        let custody_edep = request.custody_edep;
+        let terminal = publication_terminal(request.terminal, request.expect_global, target.expected_incarnation);
+        let terminal = terminal.map(|part| lower_part(Verb::Publish, &target, part, wire_bytes)).transpose()?;
         let (writer, id) = self.publication_binding(Verb::Publish, &target).await?;
         if self.principal.capability().is_some() {
             // Authenticate the grant's pool against the serving writer.
@@ -220,10 +233,6 @@ impl WriteCall {
         let principal = id.principal;
         let retry_key = rtdb_tx::publication::receipt_key(&id.principal, &id.key);
         let visibility = self.principal.decision_visibility(self.database.name());
-        let wire_bytes = request.encoded_len();
-        let custody_edep = request.custody_edep;
-        let terminal = publication_terminal(request.terminal, request.expect_global, target.expected_incarnation);
-        let terminal = terminal.map(|part| lower_part(Verb::Publish, &target, part, wire_bytes)).transpose()?;
         let (receipt, exact) = self.attachment().adapter_publish(
             AdapterWriter { db_log: writer.db_log, epoch }, submit_grant(&self.principal),
             id, manifest, terminal.as_ref(), within, visibility, seal, turn, require_turn_support, custody_edep, self.descendant_reader.clone(), &self.cancellation,

@@ -109,8 +109,9 @@ impl Writes<'_> {
         }
     }
 
-    /// Resolves one submission by `principal` under the writer epoch its exchange bound, alone in the serial order.
-    /// Refuses [`ADAPTER_FENCED`] once that epoch no longer holds this database's writer epoch.
+    /// Resolves one submission by `principal`, alone in the serial order.
+    /// A retained receipt answers a retry under a departed epoch.
+    /// Fresh work requires the epoch bound by its exchange.
     /// The embedding supplies visibility admitted for this call, including any authorized reader-scope assertion.
     pub async fn adapter_submit(
         &mut self, epoch: u64, principal: [u8; 32], submit: adapter::Submit,

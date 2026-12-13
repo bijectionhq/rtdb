@@ -6417,7 +6417,7 @@ class ShellTests(unittest.TestCase):
         group = (
             "                    grant.frame().with_witnessed_lower(witnessed.lower()).with_commit_ts(commit_ts),\n"
             "                    now,\n"
-            "                    rtdb_tx::decide::WriteContext::new(features, claims, authority).with_visibility(visibility)\n"
+            "                    rtdb_tx::decide::WriteContext::new(features, claims, authority).with_visibility(order.visibility())\n"
             "                        .with_answer_replays(&answer_replays).with_counter_epoch(writer_epoch.epoch),"
         )
         for law, original, replacement in (
@@ -6449,8 +6449,8 @@ class ShellTests(unittest.TestCase):
              "let kernel = Request::Write(Box::new(self.database.with_local_fence_gate(admitted, head)?));",
              "let kernel = Request::Write(Box::new(request.clone()));"),
             ("a grouped witnessed write decides at its witnessed grant's frame",
-             "                writer.took(stream, grant, &decision)?;\n                let mut planned = plan(decision, writer_epoch, stream,",
-             "                let mut planned = plan(decision, writer_epoch, stream,"),
+             "                writer.took(stream, grant, &decision)?;\n                let planned = plan(decision, writer_epoch, stream,",
+             "                let planned = plan(decision, writer_epoch, stream,"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -6463,8 +6463,8 @@ class ShellTests(unittest.TestCase):
         one_now = "        let witnessed = witnessed.ok_or_else(no_writer)?;\n        let now = witnessed.lower();\n"
         group_now = "                let now = witnessed.lower();\n                if self.database.authority()?.epoch"
         one_grant = "        let grant = writer.grant_witnessed(stream, &witnessed, commit_ts, rtdb_tx::time_window::TimeWindow::of(request))?;\n        let (head, keys) = writer.pipeline.read_keys_for(&kernel, scope)?;"
-        one_retry = "        if let Some(receipt) = self.database.write_view().retry_receipt(request, scope).await? {\n            return Ok(Planned::Answer(receipt));\n        }\n"
-        group_retry = "                if let Some(receipt) = self.database.write_view().retry_receipt(request, authority).await? {\n                    return Ok(Planned::Answer(receipt));\n                }\n"
+        one_retry = "        if let Some(receipt) = self.database.retry_transaction(request, order).await? {\n            return Ok(Planned::Answer(receipt));\n        }\n"
+        group_retry = "                if let Some(receipt) = self.database.retry_transaction(request, order).await? {\n                    return Ok(Planned::Answer(receipt));\n                }\n"
         took = "            self.next = next(stream.own_lsn(grant.last())?)?;\n        }\n        Ok(())"
         for law, original, replacement in (
             ("the window opens only once the witnessed lower bound reaches not_before, and retry_after is the remaining gap",
@@ -16786,6 +16786,12 @@ class ShellTests(unittest.TestCase):
              "let part = lower_part(Verb::AdmitPublicationPart, target, part, 0)?;"),
             ("publication routing passes the admitted target to the local call",
              "local(call, target, body, wire_bytes)", "local(call, publication_target(&None)?, body, wire_bytes)"),
+            ("static Publish input and rebound refusals are definite",
+             ".map_err(|reason| refusal(Verb::Publish, reason, false))?;",
+             ".map_err(publish_refusal)?;"),
+            ("unknown publication targets retain their definite routing refusal",
+             "if static_error { error } else { publish_indeterminate(error) }",
+             "publish_indeterminate(error)"),
         ):
             self.check_rejected_replacements("staged-publication", law, original, (replacement,))
 
@@ -19358,8 +19364,8 @@ class ShellTests(unittest.TestCase):
             ("fresh issuer identity and epoch match the ordered database before the fence or capacity gates",
              "term.database == view.cut.basis.database_id()", ("true",)),
             ("a durable retry is resolved before opening the issuer authority",
-             "if let Some(receipt) = self.database.write_view().retry_receipt(request, scope).await? {",
-             ("if false && let Some(receipt) = self.database.write_view().retry_receipt(request, scope).await? {",)),
+             "if let Some(receipt) = self.database.retry_transaction(request, order).await? {",
+             ("if false && let Some(receipt) = self.database.retry_transaction(request, order).await? {",)),
             ("Write alone never issues or settles capacity and the account agrees with the current issuer",
              "!current_issuer || principal != movement.request.account.issuer",
              ("principal != movement.request.account.issuer", "!current_issuer")),
@@ -22911,17 +22917,26 @@ class ShellTests(unittest.TestCase):
              "Self::Typed { epoch, grant: None, .. } => TransactionOrder::Bound { epoch: *epoch },",
              "Self::Typed { grant: None, .. } => TransactionOrder::Local,"),
             ("the serial decision checks the bound typed writer epoch",
-             "self.write_view().require_adapter_epoch(epoch)?;",
+             "self.write_view().require_adapter_epoch(epoch).map_err(Anomaly::with_prior_use_unknown)?;",
              "let _ = epoch;"),
+            ("the serial decision checks the bound typed writer epoch",
+             "self.write_view().require_adapter_epoch(epoch).map_err(Anomaly::with_prior_use_unknown)?;",
+             "self.write_view().require_adapter_epoch(epoch)?;"),
             ("the writer decides a typed submit under its bound epoch, or under its grant's epoch, expiry and erase rights",
              "TransactionOrder::Granted { epoch: *epoch, expiry: grant.expiry, erases: grant.erases }",
              "TransactionOrder::Bound { epoch: *epoch }"),
             ("every queued write's order is checked before its decision, and a write whose order fails takes no position",
-             "Ok(()) => ordered.push(work),\n            Err(error) => joined.fail(work, error),",
-             "Ok(()) | Err(_) => ordered.push(work),"),
+             "&work.request, work.prefetched.take(), work.origin.transaction(), work.origin.basis_generation()",
+             "&work.request, work.prefetched.take(), TransactionOrder::Local, work.origin.basis_generation()"),
             ("every queued write's order is checked before its decision, and a write whose order fails takes no position",
-             "for (work, decision) in ordered.into_iter().zip(decisions)",
-             "for (work, decision) in queued.into_iter().zip(decisions)"),
+             "for (work, decision) in queued.into_iter().zip(decisions)",
+             "for (work, decision) in queued.into_iter().zip(decisions.into_iter().rev())"),
+            ("only a retained receipt miss requires the fresh transaction order (F1)",
+             "if receipt.is_none() {\n            self.require_fresh_transaction_order(request, order).await?;\n        }",
+             "self.require_fresh_transaction_order(request, order).await?;"),
+            ("rare revocations read fresh authority only for a receipt miss (F1)",
+             "let retained = database.retry_transaction(&work.request, order).await?;",
+             "let retained = database.write_view().retry_receipt(&work.request, order.authority()).await?;"),
             ("the actor orders typed submits, erases included, in its write queue behind every write before them",
              "let submitted = self.order(request.clone().with_binding_adoption(probes.evidence()), claims, |reply| Origin::Typed {\n                epoch, grant, seal, speculation: attempt, reply,",
              "let submitted = self.order(request.clone().with_binding_adoption(probes.evidence()), claims, |reply| Origin::Typed {\n                epoch: 0, grant, seal, speculation: attempt, reply,"),
@@ -24438,6 +24453,12 @@ class ShellTests(unittest.TestCase):
              "principal.receipt_namespace_for(database.database_id(), birth_key, coverage)",
              ("principal.receipt_namespace_for(database.database_id(), &[], coverage)",
               "principal.receipt_namespace_for(database.database_id(), birth_key, &LabelCoverage::All)")),
+            ("anchored-receipts", "native receipt namespace binds raw authority before forming the reader projection (F2)",
+             "if right == Right::Read && principal.reader_scope(database.name()) == ReaderScope::PublicOnly {",
+             ("if principal.reader_scope(database.name()) == ReaderScope::PublicOnly {",)),
+            ("anchored-receipts", "labelled admission treats an unavailable birth key as retryable",
+             "Kind::Unavailable(UnavailableKind::KeyMissing).code(),\n                    \"The database's authenticated birth key is unavailable\"",
+             ("rtdb_auth::errors::CAPABILITY,\n                    \"The database's authenticated birth key is unavailable\"",)),
             ("anchored-receipts", "seated status reads only the admitted principal slot at its anchor (F2)",
              "state.anchored_tx_status(reads, key, Some(namespace), place,",
              ("state.anchored_tx_status(reads, key, None, place,",)),
@@ -24840,11 +24861,14 @@ class ShellTests(unittest.TestCase):
              "self.bound_scope().await?;\n        self.erase_status_bound(request).await",
              "self.erase_status_bound(request).await"),
             ("typed erases check the writer scope before dispatch",
-             "else { self.bound_scope().await };",
-             "else { Ok(()) };"),
+             "if let Err(reason) = self.check_reader_authority().await {\n            return SubmitAnswer { outcome: Err(reason), work: None };",
+             "if false {\n            unreachable!();"),
             ("typed erases check the writer scope before dispatch",
-             "if basis_generation.is_some() && submit.erases() {\n            self.bound_scope().await?;\n        }",
-             ""),
+             "basis_generation.is_none() || submit.erases() || submit.explicitly_raises_generation_floor()",
+             "basis_generation.is_none() || submit.explicitly_raises_generation_floor()"),
+            ("typed erases check the writer scope before dispatch",
+             ".adapter_scope(writer.epoch.0, self.principal.capability().map(|capability| capability.pool().as_str()))",
+             ".adapter_scope(self.writer_epoch.unwrap(), self.principal.capability().map(|capability| capability.pool().as_str()))"),
             ("erase tallies may pass but puts are commits",
              "| Effect::CountGroup { .. } => false,",
              "=> false,\n            Effect::CountGroup { .. } => true,"),
@@ -24875,7 +24899,9 @@ class ShellTests(unittest.TestCase):
              "self.require_scope_admitting(epoch, None, granted_kind(request, erases)).await",
              "self.require_scope_admitting(epoch, None, granted_kind(request, true)).await"),
             # The granted order checks the write kind's scope: a suspension blocks the granted erasure.
-            ("a serial grant checks the scope using its erase rights", "self.require_granted_scope(request, epoch, erases).await?;", "self.require_scope(epoch).await?;"),
+            ("a serial grant checks the scope using its erase rights",
+             "self.require_granted_scope(request, epoch, erases).await.map_err(Anomaly::with_prior_use_unknown)?;",
+             "self.require_scope(epoch).await?;"),
             # The adapter's grant is dropped on the way to the decision, or a serving grant erases.
             ("a granted submission gets its erase rights from the typed grant", "erases: grant.erases }", "erases: true }"),
             ("a granted submission gets its erase rights from the typed grant",
@@ -27815,8 +27841,8 @@ class ShellTests(unittest.TestCase):
         shell = "reservation-order"
         self.check_rejected_replacements(
             shell, "Submit requires dedicated authority for either a ticket or a grant request before ordering (P11)",
-            "if turn.attempt.is_some() || reserve_dedicated_turn_before.is_some() {",
-            ("if turn.attempt.is_some() {", "if reserve_dedicated_turn_before.is_some() {"),
+            "if (turn.attempt.is_some() || reserve_dedicated_turn_before.is_some())",
+            ("if turn.attempt.is_some()", "if reserve_dedicated_turn_before.is_some()"),
         )
         self.check_rejected_replacements(
             shell, "Publish forwards the dedicated authority requirement for either a ticket or a grant request (P11)",

@@ -86,7 +86,7 @@
         "rust/crates/writer/src/pipeline/writer/decisions.rs"
       ],
       "require": {
-        "a durable retry is resolved before opening the issuer authority": "(?s)async fn decide_one\\(.*?if let Some\\(receipt\\) = self\\.database\\.write_view\\(\\)\\.retry_receipt\\(request, scope\\)\\.await\\? \\{\\s*return Ok\\(Planned::Answer\\(receipt\\)\\);.*?self\\.database\\.authorize_escrow_issuer\\(write, head\\)\\.await\\?;"
+        "a durable retry is resolved before opening the issuer authority": "(?s)async fn decide_one\\([^)]*\\) -> Result<Planned> \\{\\s*if let Some\\(receipt\\) = self\\.database\\.retry_transaction\\(request, order\\)\\.await\\? \\{\\s*return Ok\\(Planned::Answer\\(receipt\\)\\);\\s*\\}\\s*self\\.decide_fresh\\(request, order, claims, prefetched, basis\\)\\.await\\s*\\}\\s*async fn decide_fresh\\([^)]*\\) -> Result<Planned> \\{\\s*let scope = order\\.authority\\(\\);\\s*.*?self\\.database\\.authorize_escrow_issuer\\(write, head\\)\\.await\\?;"
       }
     },
     {

@@ -8,9 +8,10 @@ use rtdb_typed::submit::{self as adapter, AddResult, Branch, Evidence, Guard, Ke
 use rtdb_index::total::Overflow;
 use rtdb_tx::transact::Receipt;
 use rtdb_tx::transaction_api::settlement::Outcome;
-use rtdb_value::error::{ADAPTER_FENCED, ConflictKind, Kind};
+use rtdb_value::error::{ADAPTER_FENCED, ConflictKind, Kind, OutcomeEffect};
 
 use super::*;
+use crate::pipeline::writer::TransactionOrder;
 
 crate::pipeline::test_support::cases::typed_submission_fixture!();
 
@@ -1057,7 +1058,7 @@ async fn in_flight_append_retries_above_an_advanced_census_read_fence() {
     let claims = rtdb_unit_store::crypt::tokens::verify_claims_in(
         writer.options.database, writer.tokens.as_ref(), std::iter::empty(), None,
     ).await;
-    let crate::pipeline::writer::Planned::Append(write) = writer.writes().decide_one(&request, None, None, &claims, None, None).await.unwrap()
+    let crate::pipeline::writer::Planned::Append(write) = writer.writes().decide_one(&request, TransactionOrder::Local, &claims, None, None).await.unwrap()
         else { panic!("expected append plan") };
     let writer_epoch = writer.authority().unwrap();
     fence.advance(DirectoryCell::new("cell"), Db(DATABASE), 75_000);
@@ -1108,7 +1109,7 @@ async fn pipelined_decision_clamps_commit_time_to_speculative_head_after_keeper_
 
     // Stage the first batch in flight at keeper time 50_000 without acknowledging it yet.
     let first_req = put(1, 1, "staged-one");
-    let crate::pipeline::writer::Planned::Append(first) = writer.writes().decide_one(&first_req, None, None, &claims, None, None).await.unwrap()
+    let crate::pipeline::writer::Planned::Append(first) = writer.writes().decide_one(&first_req, TransactionOrder::Local, &claims, None, None).await.unwrap()
         else { panic!("expected append plan") };
     assert_eq!(writer.head().meta.census_fold().moment_time(), Timestamp::MIN);
 
@@ -1116,7 +1117,7 @@ async fn pipelined_decision_clamps_commit_time_to_speculative_head_after_keeper_
     // must clamp to 50_000.
     cell.logs.replace_keeper(logkeeper_contract::KeeperId(1), 20_000);
     let second_req = put(2, 2, "staged-two");
-    let crate::pipeline::writer::Planned::Append(second) = writer.writes().decide_one(&second_req, None, None, &claims, None, None).await.unwrap()
+    let crate::pipeline::writer::Planned::Append(second) = writer.writes().decide_one(&second_req, TransactionOrder::Local, &claims, None, None).await.unwrap()
         else { panic!("expected append plan") };
     let writer_epoch = writer.authority().unwrap();
     writer.writes().commit_group(writer_epoch, vec![first, second]).await.unwrap();
@@ -2099,7 +2100,7 @@ async fn pipelined_redeems_use_the_first_durable_revocation_position() {
     }
 
     let (first, reads) = queued.remove(0);
-    let crate::pipeline::writer::Planned::Append(write) = writer.writes().decide_one(&first, None, None, &claims, Some(reads), None).await.unwrap()
+    let crate::pipeline::writer::Planned::Append(write) = writer.writes().decide_one(&first, TransactionOrder::Local, &claims, Some(reads), None).await.unwrap()
         else { panic!("the Redeem before the revocation must append") };
     let (_, committed) = writer.writes().commit_one(authority, write).await.unwrap();
     let [accepted] = committed.as_slice() else { panic!("one Redeem receipt") };
@@ -2119,7 +2120,7 @@ async fn pipelined_redeems_use_the_first_durable_revocation_position() {
 
     for (request, old_reads) in queued {
         let crate::pipeline::writer::Planned::Answer(refused) =
-            writer.writes().decide_one(&request, None, None, &claims, Some(old_reads), None).await.unwrap()
+            writer.writes().decide_one(&request, TransactionOrder::Local, &claims, Some(old_reads), None).await.unwrap()
             else { panic!("a later Redeem spent the revoked holder's stock") };
         assert_eq!(refused.adapter, Some(Evidence::Unrecorded(Refusal::ExternalEscrow(rtdb_typed::escrow::Refusal::Unauthorized))));
     }
@@ -2312,7 +2313,8 @@ async fn a_typed_submit_bound_to_a_departed_epoch_is_fenced_without_failing_its_
         pipeline.adapter_submit(epoch + 1, PRINCIPAL, stale, adapter::SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted()),
         pipeline.adapter_submit(epoch, PRINCIPAL, current, adapter::SubmitSeal::Exact, None, DecisionVisibility::unrestricted()),
     );
-    assert_eq!(stale.unwrap_err().code.name, ADAPTER_FENCED, "a submit applies only under its bound epoch");
+    let stale = stale.unwrap_err();
+    assert_eq!((stale.code.name, stale.effect()), (ADAPTER_FENCED, OutcomeEffect::MayHaveApplied));
     let (current, seal) = current.unwrap();
     assert!(matches!(current.adapter, Some(Evidence::Applied { .. })));
     frame_sealed_exactly(seal, current.basis.position());
@@ -2409,52 +2411,58 @@ async fn an_unchanged_guard_reads_changes_across_a_flush() {
 }
 
 #[tokio::test]
-async fn serving_submit_rechecks_epoch_and_expiry_before_replay() {
+async fn granted_native_writes_replay_after_expiry_and_writer_handoff() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let (writer, epoch) = writer_with_history(&cell).await;
-    let submit = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"one")]);
-    let request = rtdb_tx::transact::GuardedWrite::adapter(PRINCIPAL, submit);
+    let request = put(11, 11, "applied");
+    let vacant = put(12, 12, "vacant");
     let pipeline = crate::WriterHandle::new(writer);
     let expired = pipeline.transact_at_epoch(request.clone(), epoch, Timestamp::MIN).await.unwrap_err();
-    assert_eq!(expired.code.name, "rtdb.auth/workload-grant");
+    assert_eq!((&expired.code, expired.effect()), (&crate::errors::WORKLOAD_GRANT, OutcomeEffect::MayHaveApplied));
 
     let committed = pipeline.transact_at_epoch(request.clone(), epoch, Timestamp::MAX).await.unwrap();
     assert!(!committed.replayed);
-    let replayed = pipeline.transact_at_epoch(request.clone(), epoch, Timestamp::MAX).await.unwrap();
-    assert!(replayed.replayed);
-    let expired_retry = pipeline.transact_at_epoch(request.clone(), epoch, Timestamp::MIN).await.unwrap_err();
-    assert_eq!(expired_retry.code.name, "rtdb.auth/workload-grant");
+    let expected = Receipt { replayed: true, ..committed };
+    assert_eq!(pipeline.transact_at_epoch(request.clone(), epoch, Timestamp::MIN).await.unwrap(), expected);
 
     pipeline.adapter_handoff(Some(epoch)).await.unwrap();
     let successor = crate::WriterHandle::new(cell.writer(DATABASE, 2).await);
-    let stale = successor.transact_at_epoch(request, epoch, Timestamp::MAX).await.unwrap_err();
-    assert_eq!(stale.code.name, rtdb_value::error::WRITER_EPOCH_STALE);
+    assert_eq!(successor.transact_at_epoch(request, epoch, Timestamp::MAX).await.unwrap(), expected);
+    let stale = successor.transact_at_epoch(vacant, epoch, Timestamp::MAX).await.unwrap_err();
+    assert_eq!((stale.code.name, stale.effect()), (rtdb_value::error::WRITER_EPOCH_STALE, OutcomeEffect::MayHaveApplied));
 }
 
 #[tokio::test]
-async fn a_submission_bound_to_a_departed_epoch_is_fenced() {
+async fn a_serial_submit_replays_after_writer_handoff_and_fences_only_a_miss() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let (mut writer, epoch) = writer_with_history(&cell).await;
 
     let first = submission(&cell, &writer, 1, vec![], vec![put_value(b"k", b"one")]);
-    let stale = writer.writes().adapter_submit(epoch + 1, PRINCIPAL, first, rtdb_value::labels::DecisionVisibility::unrestricted()).await;
-    let error = stale.unwrap_err();
-    assert_eq!(error.code.name, ADAPTER_FENCED, "a binding to another epoch");
+    let error = writer.writes().adapter_submit(epoch + 1, PRINCIPAL, first.clone(), DecisionVisibility::unrestricted())
+        .await.unwrap_err();
+    assert_eq!((error.code.name, error.effect()), (ADAPTER_FENCED, OutcomeEffect::MayHaveApplied));
     assert_eq!(error.context.get("epoch").and_then(|epoch| epoch.as_u64()), Some(epoch));
 
+    let committed = submit(&mut writer, epoch, first.clone()).await;
+    assert!(matches!(&committed.adapter, Some(Evidence::Applied { .. })));
     let handed = writer.seat_lifecycle().adapter_handoff(Some(epoch)).await.unwrap();
     assert_eq!(handed.epoch, epoch);
-    let second = submission(&cell, &writer, 2, vec![], vec![put_value(b"k", b"two")]);
-    let after = writer.writes().adapter_submit(epoch, PRINCIPAL, second, rtdb_value::labels::DecisionVisibility::unrestricted()).await;
-    assert_eq!(after.unwrap_err().code.name, ADAPTER_FENCED, "the departed writer's binding no longer applies");
 
-    let successor = cell.writer(DATABASE, 2).await;
+    let mut successor = cell.writer(DATABASE, 2).await;
     assert_eq!(successor.role(), Role::Writer(rtdb_value::coord::WriterEpoch(handed.version + 1)),
         "the successor's seal over the version the handoff names installs the epoch after it");
     assert_ne!(handed.last_writer, [0; 32]);
     assert!(successor.head().cut().basis.position() >= handed.cut.basis.position(), "the successor opens past the handed-off cut");
+    let before = successor.head().cut();
+    let replay = submit(&mut successor, epoch, first).await;
+    assert_eq!(replay, Receipt { replayed: true, ..committed });
+    let second = submission(&cell, &successor, 2, vec![], vec![put_value(b"k", b"two")]);
+    let error = successor.writes().adapter_submit(epoch, PRINCIPAL, second, DecisionVisibility::unrestricted())
+        .await.unwrap_err();
+    assert_eq!((error.code.name, error.effect()), (ADAPTER_FENCED, OutcomeEffect::MayHaveApplied));
+    assert_eq!(successor.head().cut(), before);
 }
 
 #[tokio::test]
@@ -3822,7 +3830,7 @@ async fn generation_floor_is_judged_after_prefetch_and_raised_by_generation_purg
     let purge = submission(&cell, &writer, 2, vec![], vec![erase_unit(&generation(7, 4))]);
     assert!(matches!(submit(&mut writer, epoch, purge).await.adapter, Some(Evidence::Applied { .. })));
 
-    let crate::pipeline::writer::Planned::Answer(refused) = writer.writes().decide_one(&stale, None, None, &claims, Some(prefetched), None).await.unwrap()
+    let crate::pipeline::writer::Planned::Answer(refused) = writer.writes().decide_one(&stale, TransactionOrder::Local, &claims, Some(prefetched), None).await.unwrap()
         else { panic!("a generation below the floor was staged") };
     assert_eq!(refused.adapter, Some(Evidence::Unrecorded(Refusal::GenerationBelowFloor {
         mutation: 0, protection: [7; 32], generation: 3, floor: GenerationFloor::AtLeast(5),
@@ -3898,7 +3906,7 @@ async fn an_erase_staged_after_a_puts_snapshot_refuses_the_put_and_a_put_ordered
     let typed = |submit| GuardedWrite::adapter(PRINCIPAL, submit);
 
     let before = typed(submission(&cell, &writer, 1, vec![], vec![put_unit(b"before", b"first", UNIT)]));
-    let crate::pipeline::writer::Planned::Append(before) = writer.writes().decide_one(&before, None, None, &claims, None, None).await.unwrap()
+    let crate::pipeline::writer::Planned::Append(before) = writer.writes().decide_one(&before, TransactionOrder::Local, &claims, None, None).await.unwrap()
         else { panic!("a put ordered before the erase appends") };
     let writer_epoch = writer.authority().unwrap();
     writer.writes().commit_group(writer_epoch, vec![before]).await.unwrap();
@@ -3909,13 +3917,13 @@ async fn an_erase_staged_after_a_puts_snapshot_refuses_the_put_and_a_put_ordered
     let unrelated_reads = writer.writes().prefetch_at_snapshot(&unrelated, &claims).await.unwrap();
 
     let erase = typed(submission(&cell, &writer, 4, vec![], vec![erase_unit(UNIT)]));
-    let crate::pipeline::writer::Planned::Append(erased) = writer.writes().decide_one(&erase, None, None, &claims, None, None).await.unwrap()
+    let crate::pipeline::writer::Planned::Append(erased) = writer.writes().decide_one(&erase, TransactionOrder::Local, &claims, None, None).await.unwrap()
         else { panic!("the erase appends") };
 
-    let crate::pipeline::writer::Planned::Answer(refused) = writer.writes().decide_one(&late, None, None, &claims, Some(late_reads), None).await.unwrap()
+    let crate::pipeline::writer::Planned::Answer(refused) = writer.writes().decide_one(&late, TransactionOrder::Local, &claims, Some(late_reads), None).await.unwrap()
         else { panic!("the late put is answered refused, appending nothing") };
     assert_eq!(refused_erased(&refused).as_deref(), Some(UNIT), "{refused:?}");
-    let crate::pipeline::writer::Planned::Append(unrelated) = writer.writes().decide_one(&unrelated, None, None, &claims, Some(unrelated_reads), None).await.unwrap()
+    let crate::pipeline::writer::Planned::Append(unrelated) = writer.writes().decide_one(&unrelated, TransactionOrder::Local, &claims, Some(unrelated_reads), None).await.unwrap()
         else { panic!("a put of an unrelated unit is unaffected by the erase staged since its snapshot") };
 
     writer.writes().commit_group(writer_epoch, vec![erased, unrelated]).await.unwrap();
@@ -4360,7 +4368,7 @@ async fn append_after_root_unit_erase(written: &[u8], with_hold: bool) -> (Resul
         CHILD, child.tokens.as_ref(), std::iter::empty(), None,
     ).await;
     let crate::pipeline::writer::Planned::Append(write) =
-        child.writes().decide_one(&put, None, None, &claims, None, None).await.unwrap()
+        child.writes().decide_one(&put, TransactionOrder::Local, &claims, None, None).await.unwrap()
     else { panic!("the child plans its append before the erase"); };
 
     let mut erase = hold_unit_erase();

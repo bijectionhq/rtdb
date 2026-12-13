@@ -102,7 +102,8 @@
         "rust/crates/session/src/admission.rs"
       ],
       "require": {
-        "native receipt namespace binds raw authority before forming the reader projection (F2)": "let coverage = principal\\.labels_on\\(database\\.name\\(\\)\\);\\s*let receipt_namespace = match coverage \\{\\s*LabelCoverage::All => principal\\.receipt_namespace\\(\\),\\s*LabelCoverage::Only\\(_\\) => \\{\\s*let birth_key = database\\.serving\\(\\)\\.placed\\(\\)\\.feed_key\\(\\)\\.ok_or_else\\([\\s\\S]*?principal\\.receipt_namespace_for\\(database\\.database_id\\(\\), birth_key, coverage\\)\\s*\\}\\s*\\}\\.into_bytes\\(\\);[\\s\\S]*?if principal\\.reader_scope\\(database\\.name\\(\\)\\) == ReaderScope::PublicOnly \\{\\s*labels\\.read\\.clear\\(\\);\\s*\\}\\s*Admitted::Labelled\\(ports, ServingScope \\{ labels, receipt_namespace, hold: None \\}\\)"
+        "native receipt namespace binds raw authority before forming the reader projection (F2)": "let coverage = principal\\.labels_on\\(database\\.name\\(\\)\\);\\s*let receipt_namespace = match coverage \\{\\s*LabelCoverage::All => principal\\.receipt_namespace\\(\\),\\s*LabelCoverage::Only\\(_\\) => \\{\\s*let birth_key = database\\.serving\\(\\)\\.placed\\(\\)\\.feed_key\\(\\)\\.ok_or_else\\([\\s\\S]*?principal\\.receipt_namespace_for\\(database\\.database_id\\(\\), birth_key, coverage\\)\\s*\\}\\s*\\}\\.into_bytes\\(\\);[\\s\\S]*?if right == Right::Read && principal\\.reader_scope\\(database\\.name\\(\\)\\) == ReaderScope::PublicOnly \\{\\s*labels\\.read\\.clear\\(\\);\\s*\\}\\s*Admitted::Labelled\\(ports, ServingScope \\{ labels, receipt_namespace, hold: None \\}\\)",
+        "labelled admission treats an unavailable birth key as retryable": "let birth_key = database\\.serving\\(\\)\\.placed\\(\\)\\.feed_key\\(\\)\\.ok_or_else\\(\\|\\| \\{\\s*Anomaly::from_code\\(Kind::Unavailable\\(UnavailableKind::KeyMissing\\)\\.code\\(\\),"
       }
     },
     {
@@ -110,7 +111,8 @@
         "rust/crates/cell/src/peer/seat.rs"
       ],
       "require": {
-        "seated writes and status carry the same mandatory namespace field (F2)": "pub enum SeatAction \\{\\s*Transact \\{ scope: ReaderScope, namespace: \\[u8; 32\\] \\},\\s*Status \\{ key: Vec<u8>, namespace: \\[u8; 32\\] \\},\\s*\\}[\\s\\S]*?AnchoredRequest::Transact \\{ visibility, namespace, \\.\\. \\} => SeatAction::Transact \\{\\s*scope: visibility\\.read_scope\\(\\)\\.clone\\(\\), namespace: \\*namespace,\\s*\\},\\s*AnchoredRequest::Status \\{ key, namespace \\} => SeatAction::Status \\{ key: key\\.clone\\(\\), namespace: \\*namespace \\}"
+        "seated writes and status carry the same mandatory namespace field (F2)": "pub enum SeatAction \\{\\s*Transact \\{ scope: ReaderScope, namespace: \\[u8; 32\\] \\},\\s*Status \\{ key: Vec<u8>, namespace: \\[u8; 32\\] \\},\\s*InternalTransact \\{ scope: ReaderScope \\},\\s*\\}[\\s\\S]*?AnchoredRequest::Transact \\{ visibility, namespace, \\.\\. \\} => SeatAction::Transact \\{\\s*scope: visibility\\.read_scope\\(\\)\\.clone\\(\\), namespace: \\*namespace,\\s*\\},\\s*AnchoredRequest::Status \\{ key, namespace \\} => SeatAction::Status \\{ key: key\\.clone\\(\\), namespace: \\*namespace \\}",
+        "internal peer writes carry their own action and never a principal namespace": "AnchoredRequest::InternalTransact \\{ visibility, \\.\\. \\} => SeatAction::InternalTransact \\{\\s*scope: visibility\\.as_ref\\(\\)\\.map_or\\(ReaderScope::Unrestricted, \\|visibility\\| visibility\\.read_scope\\(\\)\\.clone\\(\\)\\),\\s*\\}"
       }
     },
     {

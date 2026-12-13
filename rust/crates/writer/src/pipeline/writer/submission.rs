@@ -374,40 +374,26 @@ pub(super) async fn stage_batch(
 }
 
 /// Decides `queued`, writes of distinct keys in arrival order, on the speculative head: each is decided at the head every
-/// decision before it staged, so a later write's guards see an earlier one's effects. A write whose order no longer
-/// holds (a typed submit's bound epoch, a grant's scope or expiry) is refused before its decision and takes no position.
+/// decision before it staged, so a later write's guards see an earlier one's effects.
+/// Each decision compares the retained receipt before checking the order for fresh work.
 async fn stage_distinct_batch(
-    database: &mut WriterCore, staged: &mut VecDeque<Staged>, joined: &mut JoinedRetries, queued: Vec<Work>,
+    database: &mut WriterCore, staged: &mut VecDeque<Staged>, joined: &mut JoinedRetries, mut queued: Vec<Work>,
 ) {
-    let mut ordered = Vec::with_capacity(queued.len());
-    for work in queued {
-        match database.require_transaction_order(&work.request, work.origin.transaction()).await {
-            Ok(()) => ordered.push(work),
-            Err(error) => joined.fail(work, error),
-        }
-    }
-    if ordered.len() > 1
-        && ordered
-            .iter()
-            .all(|work| work.origin.scope().is_none())
-    {
-        let requests: Vec<_> = ordered.iter_mut()
-            .map(|work| (work.request.clone(), work.prefetched.take(), work.origin.visibility().cloned().map(|visibility| {
-                (visibility, work.origin.transaction().authority().map(|authority| authority.receipt_namespace))
-            }), work.origin.basis_generation()))
+    if queued.len() > 1 && queued.iter().all(|work| work.origin.scope().is_none()) {
+        let requests = queued.iter_mut()
+            .map(|work| (&work.request, work.prefetched.take(), work.origin.transaction(), work.origin.basis_generation()))
             .collect();
-        let claims = VerifiedClaims::union(ordered.iter().map(|work| &work.claims));
+        let claims = VerifiedClaims::union(queued.iter().map(|work| &work.claims));
         let decisions = database.writes().decide_group(requests, &claims).await;
-        for (work, decision) in ordered.into_iter().zip(decisions) {
+        for (work, decision) in queued.into_iter().zip(decisions) {
             stage(database, staged, joined, work, decision).await;
         }
     } else {
-        for mut work in ordered {
+        for mut work in queued {
             let prefetched = work.prefetched.take();
             let decision = database.writes().decide_one(
                 &work.request,
-                work.origin.transaction().authority(),
-                work.origin.visibility(),
+                work.origin.transaction(),
                 &work.claims,
                 prefetched,
                 work.origin.basis_generation(),

@@ -95,14 +95,24 @@ impl Writes<'_> {
     pub(in crate::pipeline) async fn decide_one(
         &mut self,
         request: &GuardedWrite,
-        scope: Option<WriteAuthority<'_>>,
-        visibility: Option<&DecisionVisibility>,
+        order: TransactionOrder<'_>,
         claims: &dyn ClaimVerifier,
         prefetched: Option<Prefetched>, basis: Option<SpeculativeGeneration>,
     ) -> Result<Planned> {
-        if let Some(receipt) = self.database.write_view().retry_receipt(request, scope).await? {
+        if let Some(receipt) = self.database.retry_transaction(request, order).await? {
             return Ok(Planned::Answer(receipt));
         }
+        self.decide_fresh(request, order, claims, prefetched, basis).await
+    }
+
+    async fn decide_fresh(
+        &mut self,
+        request: &GuardedWrite,
+        order: TransactionOrder<'_>,
+        claims: &dyn ClaimVerifier,
+        prefetched: Option<Prefetched>, basis: Option<SpeculativeGeneration>,
+    ) -> Result<Planned> {
+        let scope = order.authority();
         self.database.require_speculative_basis(basis)?;
         if let Some(turn) = request.turn() {
             self.database.require_keyed_turn(turn)?;
@@ -151,7 +161,7 @@ impl Writes<'_> {
         let kernel = Request::Write(Box::new(write));
         let write_features = if scope.and_then(|authority| authority.labels).is_some() { SCOPED_FEATURES } else { features };
         let answer_replays = rtdb_tx::transact::answer_replay::AnswerReplays::new(&self.database.options.memory);
-        let write_ctx = rtdb_tx::decide::WriteContext::new(write_features, claims, scope).with_visibility(visibility)
+        let write_ctx = rtdb_tx::decide::WriteContext::new(write_features, claims, scope).with_visibility(order.visibility())
             .with_answer_replays(&answer_replays);
         if request.validates_only() {
             let now = match witnessed {
@@ -236,7 +246,7 @@ impl Writes<'_> {
     /// when it has them ([`first_reads`]).
     pub(super) async fn decide_group(
         &mut self,
-        requests: Vec<(GuardedWrite, Option<Prefetched>, Option<(DecisionVisibility, Option<[u8; 32]>)>, Option<SpeculativeGeneration>)>,
+        requests: Vec<(&GuardedWrite, Option<Prefetched>, TransactionOrder<'_>, Option<SpeculativeGeneration>)>,
         claims: &dyn ClaimVerifier,
     ) -> Vec<Result<Planned>> {
         let features = self.database.write_view().write_features();
@@ -245,16 +255,14 @@ impl Writes<'_> {
         let closure = self.database.erasure_work().hold_family_closure().await;
         let family_mask_read = self.database.family_hold_mask_read();
         let mut group_commit_time = None;
-        for (request, prefetched, admitted, basis) in requests {
-            let request = &request;
-            let authority = admitted.as_ref().and_then(|(_, namespace)| namespace.map(WriteAuthority::all_labels));
-            let visibility = admitted.as_ref().map(|(visibility, _)| visibility);
+        for (request, prefetched, order, basis) in requests {
             let decision = async {
-                self.database.require_speculative_basis(basis)?;
-                closure.as_ref().map_err(Clone::clone)?;
-                if let Some(receipt) = self.database.write_view().retry_receipt(request, authority).await? {
+                if let Some(receipt) = self.database.retry_transaction(request, order).await? {
                     return Ok(Planned::Answer(receipt));
                 }
+                self.database.require_speculative_basis(basis)?;
+                closure.as_ref().map_err(Clone::clone)?;
+                let authority = order.authority();
                 request.admit_fresh_escrow_issue()?;
                 let mut admission = self.database.write_view().admit(request)?;
                 let writer_epoch = self.database.authority()?;
@@ -283,7 +291,7 @@ impl Writes<'_> {
                 let context = rtdb_tx::decide::DecisionContext::for_write(
                     grant.frame().with_witnessed_lower(witnessed.lower()).with_commit_ts(commit_ts),
                     now,
-                    rtdb_tx::decide::WriteContext::new(features, claims, authority).with_visibility(visibility)
+                    rtdb_tx::decide::WriteContext::new(features, claims, authority).with_visibility(order.visibility())
                         .with_answer_replays(&answer_replays).with_counter_epoch(writer_epoch.epoch),
                 );
                 let decision = resolve_reads(
@@ -491,13 +499,22 @@ impl WriterCore {
         self.require_scope_admitting(epoch, None, granted_kind(request, erases)).await
     }
 
-    pub(super) async fn require_transaction_order(&self, request: &GuardedWrite, order: TransactionOrder<'_>) -> Result<()> {
+    /// Compares the receipt at the durable owner before admitting a fresh order.
+    pub(super) async fn retry_transaction(&self, request: &GuardedWrite, order: TransactionOrder<'_>) -> Result<Option<Receipt>> {
+        let receipt = self.write_view().retry_receipt(request, order.authority()).await?;
+        if receipt.is_none() {
+            self.require_fresh_transaction_order(request, order).await?;
+        }
+        Ok(receipt)
+    }
+
+    async fn require_fresh_transaction_order(&self, request: &GuardedWrite, order: TransactionOrder<'_>) -> Result<()> {
         if let TransactionOrder::Granted { epoch, expiry, erases } = order {
-            self.require_granted_scope(request, epoch, erases).await?;
-            self.require_grant_unexpired(expiry)?;
+            self.require_granted_scope(request, epoch, erases).await.map_err(Anomaly::with_prior_use_unknown)?;
+            self.require_grant_unexpired(expiry).map_err(Anomaly::with_prior_use_unknown)?;
         }
         if let TransactionOrder::Bound { epoch } = order {
-            self.write_view().require_adapter_epoch(epoch)?;
+            self.write_view().require_adapter_epoch(epoch).map_err(Anomaly::with_prior_use_unknown)?;
         }
         Ok(())
     }
@@ -523,7 +540,9 @@ impl WriterCore {
         let refreshed = if request.validates_only() { self.refresh().await } else { self.refresh_for_write().await };
         self.require_speculative_basis(basis)?;
         refreshed?;
-        self.require_transaction_order(request, order).await?;
+        if let Some(receipt) = self.retry_transaction(request, order).await? {
+            return self.finish_transaction_replay(receipt).await;
+        }
         if let Some((fence, request, _capture)) = self.prepare_family_hold(request).await? {
             let result = Box::pin(self.resolve_admitted_serial_transaction(&request, order, basis, Some(&fence))).await;
             if result.is_err() {
@@ -558,16 +577,20 @@ impl WriterCore {
             scope.and_then(|authority| authority.labels),
         )
         .await;
-        let planned = match self.writes().decide_one(request, scope, order.visibility(), &claims, None, basis).await {
+        let planned = match self.writes().decide_fresh(request, order, &claims, None, basis).await {
             Err(error) if !request.needs_fresh_revocations() && error.is(&rtdb_value::error::Kind::Fault(rtdb_value::error::FaultKind::KeyLost)) => {
                 self.erasure_work().follow_successors().await?;
                 // A key an ancestor's erase or revocation removed while this writer's read of its mark was leased.
                 self.erasure_work().refresh_ledgers_now().await?;
-                self.writes().decide_one(request, scope, order.visibility(), &claims, None, basis).await?
+                self.writes().decide_one(request, order, &claims, None, basis).await?
             }
             planned => planned?,
         };
-        if let Err(error) = self.require_transaction_order(request, order).await {
+        let planned = match planned {
+            Planned::Answer(receipt) if receipt.replayed => return self.finish_transaction_replay(receipt).await,
+            planned => planned,
+        };
+        if let Err(error) = self.require_fresh_transaction_order(request, order).await {
             return Err(match planned {
                 Planned::Answer(_) => error,
                 Planned::Append(_) => self.writes().begin_write_recovery(AttemptError::BeforeAppend(error)),
@@ -627,6 +650,13 @@ impl WriterCore {
             self.erasure().report_due().await;
         }
         Ok(SerialReceipt { new_position: Some(receipt.basis.position()), receipt })
+    }
+
+    async fn finish_transaction_replay(&mut self, receipt: Receipt) -> Result<SerialReceipt> {
+        if receipt.erasure.is_some() {
+            self.erasure_work().finish_owed_erasure().await.map_err(Anomaly::with_prior_use_unknown)?;
+        }
+        Ok(SerialReceipt { receipt, new_position: None })
     }
 }
 
