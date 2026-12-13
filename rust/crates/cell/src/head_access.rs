@@ -6,7 +6,7 @@ use logkeeper_contract::{DbRef, EndCause, Head, Lsn, Refusal, Versioned};
 use rtdb_log::{DatabaseLog, KeeperTime, restorable_floor::RestorableFloor, writer_seal::WriterSeal};
 use rtdb_store::register::Cell;
 use rtdb_database::serving::AttachmentAccess;
-use crate::records::{NameRecord, suspension::{Resume, Suspension}};
+use crate::records::NameRecord;
 use crate::registers::Registers;
 use rtdb_log::terminal_register::TerminalEvidence;
 use {rtdb_value::error::{Anomaly, Result}, rtdb_log::sealed_frame::SealedFrames};
@@ -676,42 +676,3 @@ impl SealHistoryRead {
 }
 
 pub fn keeper_refusal(error: Refusal) -> Anomaly { rtdb_log::log_error(error) }
-
-pub struct SuspensionEvidence<'a> {
-    pub database: [u8; 16],
-    pub writer_epoch: u64,
-    pub retry_key: &'a [u8],
-    pub position: u64,
-    pub fence_head_version: u64,
-    pub time_micros: Option<i64>,
-    pub frame_digest: Option<[u8; 32]>,
-    pub sealed: Option<&'a [u8]>,
-}
-
-impl<'a> From<&'a Suspension> for SuspensionEvidence<'a> {
-    fn from(suspension: &'a Suspension) -> Self {
-        Self {
-            database: *suspension.scope.database_id.0.as_bytes(), writer_epoch: suspension.scope.writer_epoch,
-            retry_key: &suspension.retry_key, position: suspension.fence.position, time_micros: suspension.fence.time_micros,
-            fence_head_version: suspension.fence_head_version,
-            frame_digest: suspension.frame_digest, sealed: suspension.sealed.as_deref(),
-        }
-    }
-}
-
-pub struct ResumptionEvidence<'a> {
-    pub suspension: SuspensionEvidence<'a>,
-    pub retry_key: &'a [u8],
-    pub position: u64,
-    pub time_micros: Option<i64>,
-    pub sealed: Option<&'a [u8]>,
-}
-
-impl<'a> From<&'a Resume> for ResumptionEvidence<'a> {
-    fn from(resume: &'a Resume) -> Self {
-        Self {
-            suspension: (&resume.suspension).into(), retry_key: &resume.retry_key,
-            position: resume.resumed.position, time_micros: resume.resumed.time_micros, sealed: resume.sealed.as_deref(),
-        }
-    }
-}

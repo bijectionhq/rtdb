@@ -320,7 +320,7 @@ pub async fn read(
         });
     }
     if !matches!(observed.head.value, Head::End { .. }) && let Some(epoch) = writer_epoch {
-        require_scope(registers, cell, &log, db, &observed, epoch).await?;
+        require_scope(&log, db, &observed, epoch).await?;
     }
     let position = observed.head.value.recorded().0;
     let database_log = log.database(db.0);

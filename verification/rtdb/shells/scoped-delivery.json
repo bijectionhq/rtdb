@@ -87,7 +87,7 @@
         "rust/crates/cell/src/head_evidence.rs"
       ],
       "require": {
-        "a scoped head reply compares the epoch of its remote observation": "let observed = observe\\(&log, db\\)\\.await\\?;\\s*if observed\\.head\\.pool != log\\.scope\\.pool \\{[\\s\\S]*?return Ok\\(ConfirmedHead[\\s\\S]*?if !matches!\\(observed\\.head\\.value, Head::End \\{ \\.\\. \\}\\) && let Some\\(epoch\\) = writer_epoch \\{\\s*require_scope\\(registers, cell, &log, db, &observed, epoch\\)\\.await\\?;\\s*\\}[\\s\\S]*?evidence: parked\\(registers, cell, &log, db, &observed\\)\\.await\\?,"
+        "a scoped head reply compares the epoch of its remote observation": "let observed = observe\\(&log, db\\)\\.await\\?;\\s*if observed\\.head\\.pool != log\\.scope\\.pool \\{[\\s\\S]*?return Ok\\(ConfirmedHead[\\s\\S]*?if !matches!\\(observed\\.head\\.value, Head::End \\{ \\.\\. \\}\\) && let Some\\(epoch\\) = writer_epoch \\{\\s*require_scope\\(&log, db, &observed, epoch\\)\\.await\\?;\\s*\\}[\\s\\S]*?evidence: parked\\(registers, cell, &log, db, &observed\\)\\.await\\?,"
       }
     },
     {

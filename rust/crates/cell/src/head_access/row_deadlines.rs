@@ -472,11 +472,9 @@ impl PendingDuesRead<'_> {
     }
 
     pub async fn check_delivery(&self) -> std::result::Result<(), PendingRowDuesError> {
-        self.read.confirm().await?;
         self.read.handle.require_current_family(&InflightBasis::of(&self.head)).await?;
-        if !self.read.terminal && self.suspended != self.access.pending_dues_suspended(self.database).await? {
-            return Err(changed().into());
-        }
+        // The confirmed head includes the annex that supplied suspension standing.
+        self.read.confirm().await?;
         if self.read.terminal {
             self.access.confirm_sealed_hold(self.reader, self.reader.pool.as_str(), self.database).await?;
         }

@@ -92,7 +92,7 @@ impl LifecycleDesk {
                     if self.records.fork_disposition(pool_ref, *child).await?.is_some_and(|state| {
                         matches!(state.value, ForkDisposition::Discarding { .. } | ForkDisposition::Discarded { .. })
                     }) {
-                        return Err(Anomaly::from_code(rtdb_log::errors::FORK_DISCARD_SELECTED, "Discard owns the reserved fork"));
+                        return Err(Anomaly::from_code(crate::errors::FORK_DISCARD_SELECTED, "Discard owns the reserved fork"));
                     }
                     let expires_at = self.prepare_fork_expiry(pool_ref, receipt_key, fingerprint).await?;
                     self.dispatch(pool_ref, LifecycleAct::PrepareFork {
