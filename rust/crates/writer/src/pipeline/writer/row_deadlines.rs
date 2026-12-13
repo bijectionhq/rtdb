@@ -1374,7 +1374,7 @@ mod tests {
             address, principal, at: Version(4), place_digest: Iid([4; 16]),
             receipts: Arc::clone(predecessor.index()), predecessor,
             commit: LaneCommit::CheckFiring { lane: guard, firing: Uuid::from_u128(3) },
-        }).unwrap();
+        });
         let (mut timers, mut ended) = (Timers::new(), Vec::new());
         let error = lane.stage(&index, roots, &mut timers, &mut ended).await.unwrap_err();
         assert!(error.is(&Kind::Conflict(ConflictKind::LayoutGenerationStale)));
