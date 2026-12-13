@@ -5345,3 +5345,16 @@ No shared descriptor source changed in S3E.
 | `edep-merge-final-register` and `edep-xact-share` · PO-1 empty cover registers are omitted | MOVED CONTROL | `fold-persisted/src/history.rs` now checks a nonempty register at encoding and at validation. The mutant targets the encoding branch and makes it write an empty register. Both shells now require the guard on encoding itself. |
 | `shard-tenure-fences` · an unavailable register refuses a fresh claim with indeterminate prior use | MOVED CONTROL | `tx/src/transact/fences.rs` contains the production error and now also an assertion using its constant. The mutant substitutes the production code only. |
 | `home-unit-prefix` · Place publishes the prefix from the same authorized cell capture | MOVED CONTROL | `adapter-server/src/data/service.rs` passes the authorized cell into the owner-hint-free reply. The mutant substitutes Home for the captured cell. |
+
+## Gate debt · serving, runtime opening and due routing
+
+| Shell and law | Classification | Live binding or retirement reason |
+| --- | --- | --- |
+| `sharded-serving` · serving across shards at selected cuts, merging feeds over per-owner births, and suppressing cross-stream duplicates | GONE WITH MECHANISM | S3E/P7 removed multi-shard serving and feeds. The controls for erasure pending checks and statement place derivation still bind live code and were retained. |
+| `typed-place` · typed submissions reach a set of cells and placed point, scan and index reads open per-owner cuts | GONE WITH MECHANISM | S3E/P7 removed owner-set routing and separately captured read paths. Typed placement declarations and row locality still have controls. |
+| `typed-place` and `no-place-owner` · declaration, locator and owner-call forbids | MOVED CONTROL | The forbidden constructs are now injected at the typed table definition and its surviving table-scoped place and cell locators. |
+| `placed-typed-reads` · section collection does no ordering | MOVED CONTROL | `database/src/feeds/adapter_read.rs::owner_sections` delegates to the single Home source. The mutants still introduce sorting or a heap in section collection. |
+| `record-extension` · the shared record family cannot select the placed runtime | MOVED CONTROL | `fold-persisted/src/catalog/placed.rs` lists retired identifiers by their stored names. The mutant puts the surviving operation family on that list. |
+| `drop-deadline` · node startup does not scan drop records to restore timers | MOVED CONTROL | `cell/src/agent.rs::run` now moves the final cancellation token into the writer tick. The mutant still adds a restoration scan at startup. |
+| `erase-follow-up-dues` · the erase job does not reach the issuer's writer directly | MOVED CONTROL | `cell/src/due_runner/node_executor.rs` removed the old router helper. The negative control introduces it adjacent to the current follow-up entry point. |
+| `member-network-ipv6` · the Logkeeper module consumes the Cell's trusted IPv6 list | MOVED CONTROL | The Terraform assignment uses one space before the equals sign. The mutant still substitutes an empty list. |

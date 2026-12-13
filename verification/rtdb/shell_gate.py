@@ -4227,8 +4227,8 @@ class ShellTests(unittest.TestCase):
         shell = "member-network-ipv6"
         self.check_rejected_replacements(
             shell, "the Logkeeper module consumes the Cell's trusted IPv6 list",
-            "trusted_prefix_list_ids   = toset([var.trusted_prefix_lists.ipv6])",
-            ("trusted_prefix_list_ids   = toset([])",),
+            "trusted_prefix_list_ids = toset([var.trusted_prefix_lists.ipv6])",
+            ("trusted_prefix_list_ids = toset([])",),
         )
         self.check_forbidden_replacements(
             shell, "Logkeeper owns keeper admission", 'module "keepers" {',
@@ -4964,8 +4964,8 @@ class ShellTests(unittest.TestCase):
         for relative, anchor, injected in (
             (
                 "rust/crates/cell/src/agent.rs",
-                "self.run_writer_tick(cancellation.clone()),",
-                "self.restore_drop_timers().await; self.run_writer_tick(cancellation.clone()),",
+                "self.run_writer_tick(cancellation),",
+                "self.restore_drop_timers().await; self.run_writer_tick(cancellation),",
             ),
             (
                 "rust/crates/cell/src/due_runner.rs",
@@ -7351,29 +7351,15 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
-    def test_the_serving_layer_reads_across_shards_at_one_complete_version_and_its_feed_emits_each_version_once(self):
-        # RTDB.Multi.ShardedServing laws and Controls; fresh_across's completeness is fresh-read's.
+    def test_serving_admits_pending_erasures_and_derives_statement_places(self):
         shell = "sharded-serving"
-        admitted = "a read across shards routes its statements, every shard for a read held for any statement, and is admitted at the selected cuts"
-        feed = "the merged feed reads every shard at one fresh version, each stream above its birth and complete through it"
-        rows = "a part emits every write of a key no earlier part of the version emitted, and only then marks its keys"
         for law, original, replacement in (
-            (admitted, "            None => every,\n        };\n        let cuts = sharded_read::select(",
-             "            None => BTreeSet::from([ShardId::HOME]),\n        };\n        let cuts = sharded_read::select("),
-            (admitted, "        for part in &mut cuts.parts {\n            part.head = admission.admit_owner(&part.head);",
-             "        for part in &mut cuts.parts {\n            part.head = part.head.clone();"),
-            (feed, "born: *born, complete: fresh.version.0", "born: 0, complete: fresh.version.0"),
-            (feed, "complete: fresh.version.0 })", "complete: u64::MAX })"),
             ("the read law checks pending erasures before it opens a table",
              "    check_erasure_pending(head, cut, tables).await?;\n", ""),
             ("point access names each iid's place for a table placed by a column, Home for a table placed at home",
              "let places = if locality_column.is_none() {", "let places = if true {"),
             ("the places of a statement are none where any scanned table's keys are unbounded",
              "places.extend(keys.places()?.iter().copied());", "places.extend(keys.places().into_iter().flatten());"),
-            (rows, "append_change_rows(&mut rows, &write.table, &write.id, &write.event, &previous, request.images)?;",
-             "if emitted.insert((write.table.clone(), write.event.iid)) { append_change_rows(&mut rows, &write.table, &write.id, &write.event, &previous, request.images)?; }"),
-            (rows, ".filter(|write| !emitted.contains(&(write.table.clone(), write.event.iid)))",
-             ".filter(|_write| true)"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -8281,9 +8267,9 @@ class ShellTests(unittest.TestCase):
         shell = "no-place-owner"
         self.check_forbidden_replacements(
             shell, "no production site asks a Place for its owner: a row asks by its cell, a place by owners_at or sole_owner_at",
-            "let shard = self.owner_shard(place.anchor_cell());",
-            ("let shard = self.ranges.owner(Place::Home).shard;",
-             "let shard = self.ranges.owner_at(Place::At([0; 4]), 0).unwrap().shard;"))
+            "pub fn declared_cell(head: &HeadState, table: &TableRef, key: &[u8]) -> Cell {",
+            ("fn guessed_owner(&self) { self.ranges.owner(Place::Home); }\npub fn declared_cell(head: &HeadState, table: &TableRef, key: &[u8]) -> Cell {",
+             "fn guessed_owner(&self) { self.ranges.owner_at(Place::At([0; 4]), 0); }\npub fn declared_cell(head: &HeadState, table: &TableRef, key: &[u8]) -> Cell {"))
 
 
     def test_receipt_handoff_flag_is_not_stored(self):
@@ -9979,8 +9965,8 @@ class ShellTests(unittest.TestCase):
              "run_erasures(self.databases.opener(), &time, db.0).await?;\n        self.retire_routers(db).await",))
         self.check_forbidden_replacements(
             shell, "no erase-job helper reaches the issuer's writer for a follow-up: the follow-up's own due does (SHARD-v2 R52, R53)",
-            "    /// The router models the erase at `position` of `issuer` names",
-            ("    async fn confirm_kept_totals(&self, db: Db) -> Result<()> { Ok(()) }\n    /// The router models the erase at `position` of `issuer` names",))
+            "    async fn fire_after_erase(&self, issuer: Db, after: &AfterErase) -> Result<FireOutcome> {",
+            ("    async fn confirm_kept_totals(&self, db: Db) -> Result<()> { Ok(()) }\n    async fn fire_after_erase(&self, issuer: Db, after: &AfterErase) -> Result<FireOutcome> {",))
 
     def test_a_purge_receipt_settles_from_durable_records_alone_and_attributes_a_rewrite_once_per_covered_erase(self):
         shell = "purge-receipt"
@@ -10565,27 +10551,20 @@ class ShellTests(unittest.TestCase):
              "if rtdb_typed::model::typed_table(&table.schema, &table.table) {", ("if true {", "if false {")),
             ("a row's iid is keyed by the one locality derivation a SQL place key shares (SHARD-v2 one SQL place key)",
              "Ok(match locality_value(table, class, id, document)? {", ("Ok(match None::<EntityId> {",)),
-            (f"a typed submission's rows lie at the cells it reaches ({v})",
-             "cells.extend(rtdb_tx::typed::spread::reach(head.snapshot(), submit).cells().iter().copied());", ("",)),
             ("staging a share skips the deadlines of rows another shard owns (SHARD-v2 R12, §4)",
              "if foreign_deadlines.contains(&row) {\n                continue;\n            }", ("",)),
-            (f"a point read or scan of a placed table reads each owner at one pinned cut and keeps the places that owner owned at it ({v})",
-             "if let Some(place) = place && !self.owned_by(*owner, &table, &place)? { continue; }",
-             ("if let Some(place) = place && false { continue; }",)),
-            (f"a read of a placed table's index sections that is not ranked reads each owner's, never home's head alone (SHARD-v2 typed place_by, R30)",
-             "let parts = self.placed_sections(key, range, budget).await?;", ("let parts = Vec::new();",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
         self.check_forbidden_replacements(
             shell, f"a typed definition declares no catalog placement of its own: the one declaration is lowered in the adapter's lower ({v})",
-            "use rtdb_keys::lineage::LineageKeys;\n",
-            ("use rtdb_keys::lineage::LineageKeys;\nfn declares() { let _ = Declaration::Place(PlacementClass::Home); }\n",),
+            "pub struct TableDef {",
+            ("fn declares() { let _ = Declaration::Place(PlacementClass::Home); }\npub struct TableDef {",),
         )
         self.check_forbidden_replacements(
             shell, f"no placer locates a typed place by its bytes alone: every locator names the table ({v})",
-            "pub(crate) fn typed_global_mixed() -> Anomaly {",
-            ("fn home_place(_: &[u8]) -> Place { Place::Home }\npub(crate) fn typed_global_mixed() -> Anomaly {",
-             "static PLACES: fn(&[u8]) -> Place = |_| Place::Home;\npub(crate) fn typed_global_mixed() -> Anomaly {"),
+            "pub fn declared_place(head: &HeadState, table: &TableRef, name: &[u8]) -> Place {",
+            ("fn home_place(_: &[u8]) -> Place { Place::Home }\npub fn declared_place(head: &HeadState, table: &TableRef, name: &[u8]) -> Place {",
+             "static PLACES: fn(&[u8]) -> Place = |_| Place::Home;\npub fn declared_place(head: &HeadState, table: &TableRef, name: &[u8]) -> Place {"),
         )
 
     def test_a_placed_typed_read_orders_nothing_in_the_shard_layer_applies_a_total_s_policy_once_and_merges_the_feed_by_version(self):
@@ -10611,8 +10590,8 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements(shell, law, original, mutants)
         for law, original, mutants in (
             ('the shard layer orders nothing in a placed read: the sections of the owners are only concatenated and the typed read merges them in the index order (SHARD-v2 typed reads, R34)',
-             'let tables = BTreeSet::from([key.table.clone()]);\n        let mut parts = Vec::with_capacity(placed.heads.len());',
-             ('let tables = BTreeSet::from([key.table.clone()]);\n        Vec::<u8>::new().sort();\n        let mut parts = Vec::with_capacity(placed.heads.len());', 'let tables = BTreeSet::from([key.table.clone()]);\n        let _ = std::collections::BinaryHeap::<u8>::new();\n        let mut parts = Vec::with_capacity(placed.heads.len());')),
+             'Ok(vec![self.sections(key, range, &[], budget).await?])',
+             ('Vec::<u8>::new().sort();\n        Ok(vec![self.sections(key, range, &[], budget).await?])', 'let _ = std::collections::BinaryHeap::<u8>::new();\n        Ok(vec![self.sections(key, range, &[], budget).await?])')),
             ("a total never finishes an owner's partial itself: only the combination meets the overflow policy (SHARD-v2 typed reads, R35)",
              'let summed = rtdb_index::total::finish(total, *overflow)?;',
              ('let summed = rtdb_index::total::answer(&reads[0].with_admitted_versions(admitted.as_ref()), &ranges, predicate.valid, cut.system_time.0, sums.len(), *overflow)?;',)),
@@ -11947,7 +11926,7 @@ class ShellTests(unittest.TestCase):
                                              law, original, mutants)
         self.check_forbidden_replacements(
             "record-extension", "the shared operation family cannot select the placed runtime",
-            "PLACED_HEAD_SNAPSHOT_NAME | PLACEMENT_TRAIL_NAME", ('PLACED_HEAD_SNAPSHOT_NAME | PLACEMENT_TRAIL_NAME | "rtdb.format.ShardOperation"',),
+            '| RETIRED_RESTORE_CAUSE | "rtdb.fold.AnchorAttempts"', ('| RETIRED_RESTORE_CAUSE | "rtdb.format.ShardOperation" | "rtdb.fold.AnchorAttempts"',),
         )
 
     def test_the_host_installs_the_placed_record_facts(self):
