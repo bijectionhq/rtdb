@@ -252,7 +252,7 @@ impl WriterSegment {
         let version = opening
             .header
             .coordinates()
-            .version(Lsn(at))
+            .and_then(|coordinates| coordinates.version(Lsn(at)))
             .map_err(|_| Invalid::Malformed)?
             .0;
         Ok(OpenedFrame {
