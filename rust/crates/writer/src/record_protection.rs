@@ -342,7 +342,7 @@ mod tests {
         });
         let log = SegmentLog::new(db).with_record_protection(protection.clone());
 
-        let encoded_record = Record::Beacon.encode().unwrap();
+        let encoded_record = rtdb_tx::log_entry::encode_continuing(&Record::Beacon, &Default::default()).unwrap();
 
         let claimed = RestoredControlFields {
             marker_position: Lsn(1),

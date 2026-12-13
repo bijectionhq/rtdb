@@ -339,9 +339,9 @@ fn the_reserved_shard_record_kinds_round_trip_at_their_own_tags() {
         prost::encoding::encode_key(field, prost::encoding::WireType::LengthDelimited, &mut key);
         assert_eq!(&encoded[..key.len()], &key[..], "{record:?}");
         assert_eq!(open(&encoded).unwrap(), record);
-        let section = rtdb_value::schema::Framed::encode(&PlacedRecordCodec.encode(&record).unwrap()).unwrap();
+        let section = rtdb_value::schema::Framed::encode(&PlacedRecordCodec.encode(&record).unwrap()).unwrap().into_untyped();
         assert_eq!(section.bytes(), &encoded);
-        assert_eq!(PlacedRecordCodec.open(&section.into_untyped().decode::<Record>().unwrap()).unwrap(), record);
+        assert_eq!(PlacedRecordCodec.open(&section.decode::<Record>().unwrap()).unwrap(), record);
     }
 }
 
