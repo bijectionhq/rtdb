@@ -25,7 +25,8 @@ pub(crate) const HTTP: Code = Code::new("rtdb.health/http", Kind::Fault(FaultKin
 pub(crate) const ILLEGAL_ARG: Code = Code::new("rtdb.host/illegal-arg", Kind::Incorrect(IncorrectKind::Invalid));
 pub(crate) const INSTALLED: Code = Code::new("rtdb.logging/installed", Kind::Fault(FaultKind::Internal));
 pub(crate) const INVALID_MEMORY_BUDGET: Code = Code::new("rtdb.server/invalid-memory-budget", Kind::Incorrect(IncorrectKind::Invalid));
-pub(crate) const INVALID_NODE_CONFIG: Code = Code::new("rtdb.host/invalid-node-config", Kind::Incorrect(IncorrectKind::Invalid));
+/// A node's configuration cannot be applied.
+pub const INVALID_NODE_CONFIG: Code = Code::new("rtdb.host/invalid-node-config", Kind::Incorrect(IncorrectKind::Invalid));
 pub(crate) const INVALID_TLS_IDENTITY: Code = Code::new("rtdb.server/invalid-tls-identity", Kind::Incorrect(IncorrectKind::Invalid));
 pub(crate) const JAVA_KEYSTORE: Code = Code::new("rtdb.server/java-keystore", Kind::Incorrect(IncorrectKind::Invalid));
 pub(crate) const JSON_TEMPLATE: Code = Code::new("rtdb.logging/json-template", Kind::Incorrect(IncorrectKind::Invalid));
