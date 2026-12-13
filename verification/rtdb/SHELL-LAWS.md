@@ -525,3 +525,12 @@ Their runtime and proof verification is recorded in `VERIFY-DEBT.md`.
 | Azure commits only its recorded blocks and cancellation only targets an uncommitted name. | MOVED | `staging-disposal` follows both operations into their shared native helpers. The fork allocation check binds a local block identity before any Put Block. The create-only block list control remains. |
 | GCS transfers and cancels through the scoped exact resumable session. | MOVED | `staging-disposal` follows ordinary and fork submissions into their shared helpers, retaining the generation-zero precondition and same-session URL check. |
 | The due arm, witnessed deadline, exact-state removal, and Logkeeper and disposal ordering rules remain in force. | KEPT | The existing bindings and controls in `staging-disposal` are unchanged. |
+
+## S3E P8 placed held-answer redemption
+
+| Law | Disposition | Binding |
+| --- | --- | --- |
+| A certified follower without a shard runtime redeems a placed set over the owner heads it follows. | GONE BY DESIGN | The S3-R5 extension in the S3E inventory §7 retires this redemption path and its two mutants. |
+| Placed records opened at rest are judged under their own dependencies against every owner's head and the authoritative floor. | MOVED | `held-across-owners` binds the same resting judgment and keeps its four mutants. `answer-guard` retains the seated writer's live judgment. |
+| A custody reader redeems a single-log record directly and refuses a placed manifest without seated writer custody. | NEW | `held-across-owners` binds database assembly, the recorded-body dispatch and the typed refusal before writer capture, with mutants for each. |
+| The attachment uses the writer handle's buffer pool for held-answer storage. | MOVED | `view-cache` binds the same token inputs and buffer residence through the new custody wiring and keeps its existing mutant. |

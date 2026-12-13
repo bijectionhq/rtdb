@@ -691,15 +691,12 @@ async fn a_selective_erase_of_a_contributor_s_unit_invalidates_the_held_count() 
     assert!(refused.is(&rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::InvalidReadWitness)), "{refused:?}");
 }
 
-/// ix-placeset: a certified follower, which runs no writer and so no shard runtime, replays a placed Count page and redeems its
-/// contributors over every pinned owner (GUESSED: that the follower's exact read at the writer's cut is admitted once home's Mark
-/// is durable and the replica applied it, retried here until the follower is complete; that the follower's tokens open the keys its
-/// own hold seals under). Its shard reads come from the heads it folded, reaching home through its port (`ShardReads::following`).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_certified_follower_replays_a_placed_count_page_over_every_pinned_owner() {
+async fn a_follower_refuses_a_placed_held_manifest() {
     let (writer, cell, _, _) = seeded().await;
     let writer_driver = HostedDatabase::new(DatabaseHandle::open(Arc::clone(&writer)), Arc::clone(&cell.memory));
-    let (position, _) = hold_count(&writer_driver, Shape::CompleteCount).await;
+    let (position, observation) = hold_count(&writer_driver, Shape::CompleteCount).await;
+    assert_eq!(named(&contributors(&writer_driver, position, &observation, 0).await.unwrap()), every_row());
     let reads = writer.shard_reads().await.unwrap().expect("the writer runs the shards");
     reads.mark(rtdb_value::coord::Version(position), None).await.unwrap();
     let home = reads.readers[&ShardId::HOME].port();
@@ -709,13 +706,12 @@ async fn a_certified_follower_replays_a_placed_count_page_over_every_pinned_owne
     let follower = HostedDatabase::new(handle, Arc::clone(&cell.memory));
 
     let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(10);
-    let observation = loop {
+    loop {
         let attempt = follower.adapter_read(vec![query(Shape::CompleteCount)], Some(position), NoEvidence, &ReaderScope::Unrestricted, &CancellationToken::new(), false).await;
         match attempt {
             Ok((read, _)) => {
                 assert_eq!(read.answers[0].answer, Answer::Count(u64::from(ROWS)), "the follower's count spans both owners");
-                let recorded = read.recorded_answers[0].as_ref().expect("a placed count over explicit places is recorded at a follower too");
-                break read.hold_answer(&follower.read_tokens(), recorded).await.unwrap();
+                break;
             }
             Err(error) if tokio::time::Instant::now() < deadline => {
                 let _ = error;
@@ -723,10 +719,10 @@ async fn a_certified_follower_replays_a_placed_count_page_over_every_pinned_owne
             }
             Err(error) => panic!("the follower replays the placed count once it is complete through the cut: {error:?}"),
         }
-    };
-    let page = contributors(&follower, position, &observation, 0).await.unwrap();
-    assert_eq!(named(&page), every_row(), "the follower redeems each contributor once, whichever owner held it");
-    assert!(page.next_offset.is_none());
+    }
+    let refused = contributors(&follower, position, &observation, 0).await
+        .expect_err("placed answer manifests require writer custody");
+    assert!(refused.is(&rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::InvalidReadWitness)), "{refused:?}");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

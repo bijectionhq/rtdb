@@ -5,7 +5,7 @@ use rtdb_index::read_token::{AnswerHandle, AnswerReadToken, TokenPayload};
 use rtdb_shard::{HeldCustody, ShardReads, ShardedCore};
 use rtdb_tx::transact::AnswerHolds;
 use rtdb_typed::recorded_answer::{AnswerErasure, RecordedAnswer};
-use rtdb_unit_store::held_answers::{HeldAnswers, HeldManifest};
+use rtdb_unit_store::held_answers::HeldAnswers;
 use rtdb_value::{coord::Version, error::{Kind, NotFoundKind, Result}};
 use rtdb_writer::{WriterCore, WriterHandle};
 use uuid::Uuid;
@@ -27,14 +27,13 @@ impl AnswerOwners {
 pub(super) struct AnswerCustody {
     pub(super) home: HeldAnswers,
     pub(super) writer: Weak<WriterHandle>,
-    /// The follower registration of a certified reader (`DatabaseHandle::follow`), which runs no shard runtime: it redeems a
-    /// placed set over the followed database's owner heads. Empty on a writer.
-    pub(super) follower: Weak<()>,
 }
 
 impl AnswerCustody {
     async fn placed(&self) -> Result<PlacedAnswers> {
-        let writer = self.writer.upgrade().ok_or_else(AnswerReadToken::invalid)?;
+        let Some(writer) = self.writer.upgrade() else {
+            return Err(AnswerReadToken::invalid());
+        };
         writer.capture_answer_custody(PlacedAnswers::capture).await
     }
 
@@ -72,29 +71,11 @@ impl AnswerHolds for AnswerCustody {
     async fn redeem(&self, handle: AnswerHandle) -> Result<bytes::Bytes> {
         let body = self.home.get(handle).await?;
         if RecordedAnswer::is_recorded_body(&body) { return Ok(body); }
-        if let Some(owner) = self.follower.upgrade() {
-            return self.redeem_followed(handle, &body, &owner).await;
-        }
         let placed = self.placed().await?;
         let (manifest, record) = placed.custody.redeem(handle).await?;
         // The dependency-scoped certificate (SHARD-v2 R52): the record's own admitted units and versions, judged against every
         // owner's committed masks now. An erase elsewhere in the database leaves the answer redeemable.
         placed.check_erasure_at(Version(manifest.position()), &RecordedAnswer::recorded_erasure(&record)?.1).await?;
-        Ok(record.into())
-    }
-}
-
-impl AnswerCustody {
-    /// Redeems a placed set at a certified reader that runs no shard runtime (ix-placeset SHARD handoff): the record is joined from
-    /// the shared store, each part where its manifest names it, and judged against the head of every owner the reader follows,
-    /// under its own dependencies and the authoritative floor (`rtdb_shard::judge_held_record`), as the reader judges any read.
-    async fn redeem_followed(&self, handle: AnswerHandle, body: &[u8], owner: &std::sync::Arc<()>) -> Result<bytes::Bytes> {
-        use rtdb_shard::WriterShards as _;
-        let writer = self.writer.upgrade().ok_or_else(AnswerReadToken::invalid)?;
-        let manifest = HeldManifest::decode(handle, body)?;
-        let record = self.home.join(&manifest).await?;
-        let (heads, _) = writer.follower_shard_heads(owner).await?;
-        rtdb_shard::judge_held_record(&manifest, &record, heads.iter().map(|(_, head, _)| head))?;
         Ok(record.into())
     }
 }
@@ -127,4 +108,30 @@ impl PlacedAnswers {
 
 fn retired_as_invalid(error: rtdb_value::error::Anomaly) -> rtdb_value::error::Anomaly {
     if error.is(&Kind::NotFound(NotFoundKind::CutRetired)) { AnswerReadToken::invalid() } else { error }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{collections::BTreeMap, sync::Arc};
+
+    use rtdb_unit_store::held_answers::{HeldManifest, HeldPart};
+
+    use super::*;
+
+    #[tokio::test]
+    async fn placed_manifest_without_writer_custody_is_an_invalid_read_witness() {
+        let database = Uuid::from_u128(1);
+        let owner = Uuid::from_u128(2);
+        let store = Arc::new(rtdb_unit_store::memory::units());
+        let extent = HeldManifest::frame_part(b"extent");
+        let part = AnswerHandle::from_body(4, &extent);
+        HeldAnswers::new(Arc::clone(&store), owner).put(part, extent).await.unwrap();
+        let manifest = HeldManifest::new(4, BTreeMap::from([(1, HeldPart { database: owner, handle: part })])).unwrap();
+        let handle = manifest.address();
+        let home = HeldAnswers::new(store, database);
+        home.put(handle, manifest.body()).await.unwrap();
+
+        let custody = AnswerCustody { home, writer: Weak::new() };
+        assert_eq!(custody.redeem(handle).await.unwrap_err().code, AnswerReadToken::invalid().code);
+    }
 }

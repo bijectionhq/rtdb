@@ -9,7 +9,7 @@
         "a set is redeemed as the one record its manifest's parts join into (SHARD-v2 R66)": "let\\s+manifest\\s+=\\s+HeldManifest::decode\\(address,\\s+&home\\.get\\(address\\)\\.await\\?\\)\\?;\\s+let\\s+record\\s+=\\s+home\\.join\\(&manifest\\)\\.await\\?;",
         "a floor retires the holds of home and of every owner together, each below the one cut (SHARD-v2 R42)": "for\\s+database\\s+in\\s+self\\.owners\\.values\\(\\)\\.copied\\(\\)\\.collect::<std::collections::BTreeSet<Uuid>>\\(\\)\\s+\\{\\s+if\\s+let\\s+Some\\(held\\)\\s+=\\s+self\\.databases\\.held\\(database\\)\\s+\\{\\s+held\\.retire_before\\(floor\\.0\\)\\.await\\?;",
         "home's shard is home's own database, whatever stream the placement names for it (SHARD-v2 R42)": "owners\\.insert\\(ShardId::HOME,\\s+home\\);",
-        "a placed record redeemed at rest or by a certified reader is judged under its own dependencies against every owner's head and the authoritative floor (SHARD-v2 R42, R52)": "let\\s+\\(manifest,\\s+record\\)\\s+=\\s+self\\.custody\\.redeem\\(address\\)\\.await\\?;\\s+judge_held_record\\(&manifest,\\s+&record,\\s+self\\.heads\\.values\\(\\)\\)\\?;[\\s\\S]*?pub\\s+fn\\s+judge_held_record<'h>\\([^)]*\\)\\s+->\\s+Result<\\(\\)>\\s+\\{\\s+let\\s+at\\s+=\\s+Version\\(manifest\\.position\\(\\)\\);\\s+let\\s+floor\\s+=\\s+heads\\.clone\\(\\)\\.filter_map\\(\\|head\\|\\s+head\\.meta\\.raised_floor\\(\\)\\)\\.max_by_key\\(\\|raised\\|\\s+raised\\.position\\);\\s+crate::owner::reads::fresh::retired_below\\(floor,\\s+at\\)\\.map_err\\(\\|_\\|\\s+AnswerReadToken::invalid\\(\\)\\)\\?;\\s+let\\s+\\(_,\\s+erasure\\)\\s+=\\s+RecordedAnswer::recorded_erasure\\(record\\)\\?;\\s+for\\s+head\\s+in\\s+heads\\s+\\{\\s+head\\.check_not_undone\\(at\\.0\\)\\.map_err\\(\\|_\\|\\s+AnswerReadToken::invalid\\(\\)\\)\\?;\\s+head\\.check_answer_erasure\\(&erasure\\)\\?;"
+        "a placed record redeemed at rest is judged under its own dependencies against every owner's head and the authoritative floor (SHARD-v2 R42, R52)": "let\\s+\\(manifest,\\s+record\\)\\s+=\\s+self\\.custody\\.redeem\\(address\\)\\.await\\?;\\s+judge_held_record\\(&manifest,\\s+&record,\\s+self\\.heads\\.values\\(\\)\\)\\?;[\\s\\S]*?pub\\s+fn\\s+judge_held_record<'h>\\([^)]*\\)\\s+->\\s+Result<\\(\\)>\\s+\\{\\s+let\\s+at\\s+=\\s+Version\\(manifest\\.position\\(\\)\\);\\s+let\\s+floor\\s+=\\s+heads\\.clone\\(\\)\\.filter_map\\(\\|head\\|\\s+head\\.meta\\.raised_floor\\(\\)\\)\\.max_by_key\\(\\|raised\\|\\s+raised\\.position\\);\\s+crate::owner::reads::fresh::retired_below\\(floor,\\s+at\\)\\.map_err\\(\\|_\\|\\s+AnswerReadToken::invalid\\(\\)\\)\\?;\\s+let\\s+\\(_,\\s+erasure\\)\\s+=\\s+RecordedAnswer::recorded_erasure\\(record\\)\\?;\\s+for\\s+head\\s+in\\s+heads\\s+\\{\\s+head\\.check_not_undone\\(at\\.0\\)\\.map_err\\(\\|_\\|\\s+AnswerReadToken::invalid\\(\\)\\)\\?;\\s+head\\.check_answer_erasure\\(&erasure\\)\\?;"
       }
     },
     {
@@ -71,7 +71,16 @@
         "rust/crates/database/src/read_tokens/custody.rs"
       ],
       "require": {
-        "a certified reader without a shard runtime redeems a placed set over the heads it follows, under the one judgment (ix-placeset)": "if\\s+let\\s+Some\\(owner\\)\\s+=\\s+self\\.follower\\.upgrade\\(\\)\\s+\\{\\s+return\\s+self\\.redeem_followed\\(handle,\\s+&body,\\s+&owner\\)\\.await;\\s+\\}[\\s\\S]*?let\\s+manifest\\s+=\\s+HeldManifest::decode\\(handle,\\s+body\\)\\?;\\s+let\\s+record\\s+=\\s+self\\.home\\.join\\(&manifest\\)\\.await\\?;\\s+let\\s+\\(heads,\\s+_\\)\\s+=\\s+writer\\.follower_shard_heads\\(owner\\)\\.await\\?;\\s+rtdb_shard::judge_held_record\\(&manifest,\\s+&record,\\s+heads\\.iter\\(\\)\\.map\\(\\|\\(_,\\s+head,\\s+_\\)\\|\\s+head\\)\\)\\?;"
+        "a whole held record is returned directly and other bodies require placed custody": "let body = self\\.home\\.get\\(handle\\)\\.await\\?;\\s*if RecordedAnswer::is_recorded_body\\(&body\\) \\{\\s*return Ok\\(body\\);\\s*\\}\\s*let placed = self\\.placed\\(\\)\\.await\\?;",
+        "placed custody without a writer refuses as InvalidReadWitness before runtime capture": "async fn placed\\(&self\\) -> Result<PlacedAnswers> \\{\\s*let Some\\(writer\\) = self\\.writer\\.upgrade\\(\\) else \\{\\s*return Err\\(AnswerReadToken::invalid\\(\\)\\);\\s*\\};\\s*writer\\.capture_answer_custody\\(PlacedAnswers::capture\\)\\.await\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/lib.rs"
+      ],
+      "require": {
+        "the database binds placed custody only for a seated handle": "let tokens = self::read_tokens::ReadTokens::new\\([^;]+\\);\\s*let tokens = if follower\\.is_none\\(\\) \\{\\s*tokens\\.with_writer\\(&writes\\)\\s*\\} else \\{\\s*tokens\\s*\\};"
       }
     }
   ]

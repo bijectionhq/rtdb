@@ -252,7 +252,8 @@ Each extent is framed as a part and stored in its owner's database, and the mani
 Before home's collection disposes of a database a merge retired, home adopts its extents under the same address, so a set naming it stays whole until home's floor passes its cut (SHARD-v2 R42).
 Both ordinary guards and failed-guard conflict evidence open the same authenticated handle through database custody.
 A placed Publish opens its witness and answer guards while its writer holds every owner at rest: home's custody joins the record and judges it under its own dependencies against those owners' heads and the authoritative floor.
-A certified reader that runs no shard runtime joins the set from the shared store and applies the same judgment to the owner heads it follows.
+A follower can redeem a whole record held by one log.
+Placed manifests require seated writer custody and a follower refuses them as `InvalidReadWitness`.
 Redemption joins the extents and checks the record's own erasure premise against every current owner's committed masks (SHARD-v2 R52).
 A missing extent, a retired cut or an intersecting erase is refused as `InvalidReadWitness`; an erase elsewhere in the database leaves the handle redeemable.
 The single-log floor and restore retire expired records.

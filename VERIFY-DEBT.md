@@ -6375,3 +6375,10 @@ Implementation only under owner items 31 and 33. The following commands and reca
 - Written and unrun: `cargo test --locked -p rtdb-adapter-server an_aligned_loss_successor_restore_chain_opens_its_exact_birth_without_an_extension` covers the ordinary signed successor in both interpreters and refuses an unrelated child or first version.
 - Written and unrun: `cargo test --locked -p rtdb-adapter-server a_single_log_cold_restore_opens_exact_without_an_extension` binds the existing wire numbers to the expected receipt and exercises an Exact aligned marker, including its wrong-version control.
 - Updated and unrun: `cargo test --locked -p rtdb-shard-proof only_a_signed_loss_successor_cut_above_its_log_position_names_a_first_version` compares the two verified encodings and rejects a genesis with no independent start above its physical position.
+### S3E P8 placed held-answer redemption
+
+- Written and unrun from `rust/`: `cargo test --locked -p rtdb-database --lib placed_manifest_without_writer_custody_is_an_invalid_read_witness`.
+- Written and unrun from `rust/`: `cargo test --locked -p rtdb-host --features hosted,shard --test placed_typed_reads a_follower_refuses_a_placed_held_manifest`.
+  This replaces the retired certified follower redemption regression and checks that the same writer-issued held Count redeems at the writer and fails with the typed refusal at the follower.
+- Run the `held-across-owners` mutation controls during qualification.
+  The full shell self-test and `dev/lint-vocabulary.sh` remain owed under the implementation-only rule.
