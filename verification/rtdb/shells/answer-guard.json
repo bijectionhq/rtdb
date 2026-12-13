@@ -397,6 +397,30 @@
         "the same held erasure premise applies to staged-free recipe registration": "(?s)pub fn into_live_witness.*?check_erasure\\(&self\\.erasure\\)\\?;\\s*if !self\\.query\\.staged\\.is_empty\\(\\)",
         "the held address authenticates the captured erasure dependencies": "(?s)recorded\\.erasure = recorded\\.capture_erasure\\(source, budget, definitions, scope\\)\\.await\\?;.*?let held = RecordedBody \\{[^}]*erasure: self\\.erasure\\.clone\\(\\),\\s*\\};.*?serialize_into\\(&mut bytes, &held\\).*?AnswerHandle::from_body\\(self\\.witness\\.cut\\(\\)\\.basis\\.position\\(\\), &bytes\\)"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/read_tokens/custody.rs"
+      ],
+      "require": {
+        "Hosted custody returns the authenticated whole answer and refuses a placed manifest": "impl AnswerHolds for AnswerCustody \\{\\s*async fn redeem\\(&self, handle: AnswerHandle\\) -> Result<bytes::Bytes> \\{\\s*let body = self\\.home\\.get\\(handle\\)\\.await\\?;\\s*if !RecordedAnswer::is_recorded_body\\(&body\\) \\{\\s*return Err\\(AnswerReadToken::invalid\\(\\)\\);\\s*\\}\\s*Ok\\(body\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/unit-store/src/held_answers.rs"
+      ],
+      "require": {
+        "Held body authentication checks the addressed digest after a fresh read": "async fn find\\(&self, handle: AnswerHandle\\)[\\s\\S]*?match self\\.store\\.read_object\\(&key, ObjectRead::FreshExact\\(size\\)\\)\\.await \\{\\s*Ok\\(body\\) if AnswerHandle::from_body\\(handle\\.position, &body\\) == handle => Ok\\(Some\\(body\\)\\),\\s*Ok\\(_\\) \\| Err\\(Error::MissingObject\\(_\\)\\) => Ok\\(None\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/database/src/read_tokens.rs"
+      ],
+      "require": {
+        "The writer binds the same custody used to return followed answers": "pub\\(crate\\) fn with_writer\\(self, writer: &Arc<rtdb_writer::WriterHandle>\\) -> Self \\{\\s*writer\\.bind_answer_holds\\(Arc::new\\(self\\.answers\\.clone\\(\\)\\)\\);\\s*self\\s*\\}[\\s\\S]*?pub async fn open_held_answer_witness\\([\\s\\S]*?open_read_token::<AnswerReadToken>\\(self\\.database_id, self\\.keys\\.as_ref\\(\\), token\\)\\.await\\?;\\s*let handle = AnswerHandle::from_bytes\\(&address\\)\\?;\\s*let body = self\\.answers\\.redeem\\(handle\\)\\.await\\?;"
+      }
     }
   ]
 }

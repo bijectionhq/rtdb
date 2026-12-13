@@ -71,6 +71,48 @@
       "require": {
         "ChangesOpen reserves the retired certificate reuse flag": "message ChangesOpen \\{[^}]*?reserved 13;\\s*reserved \"reuse_certificates\";"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/due_runner/firing.rs"
+      ],
+      "require": {
+        "The runner checks retired payloads for this invitation before relocation or retiming": "async fn fire_work\\([^{}]*\\{\\s*let timers = self\\.registers\\.timers\\(\\);\\s*match work\\.marker\\.kind \\{\\s*DueKind::RowDeadline => \\{\\s*if let Some\\(payload\\) = timers\\.current_marker_name\\(work\\)\\.await\\? \\{\\s*row_payload\\(&work\\.marker, &payload\\)\\?;\\s*\\}\\s*\\}\\s*DueKind::AfterErase => \\{\\s*if let Some\\(payload\\) = timers\\.current_marker_name\\(work\\)\\.await\\? \\{\\s*after_erase_payload\\(&work\\.marker, &payload\\)\\?;\\s*\\}\\s*\\}\\s*_ => \\{\\}\\s*\\}\\s*if split && timers\\.relocate\\(work\\)\\.await\\?",
+        "A decoded row deadline and erase follow-up must pass Home admission": "fn row_payload\\([\\s\\S]*?serde_json::from_str\\(payload\\)\\.map_err\\([^\\n]*\\?;\\s*row_deadlines::require_home_target\\(timer\\.target\\)\\?;[\\s\\S]*?fn after_erase_payload\\([\\s\\S]*?AfterErase::decode_invitation\\(payload\\)\\s*\\.map_err\\([^\\n]*\\)\\?\\s*\\.ok_or_else\\(extension_required\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/due_queue.rs"
+      ],
+      "require": {
+        "The admission payload belongs to the generation later compared by the claim": "async fn current_marker_name\\(&self, work: &DueWork\\) -> Result<Option<String>> \\{\\s*Ok\\(self\\.entry\\(&work\\.marker\\)\\.await\\?\\s*\\.filter\\(\\|entry\\| entry\\.generation == work\\.generation\\)\\s*\\.and_then\\(\\|entry\\| entry\\.body\\.name\\)\\)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/due_runner/row_deadlines.rs"
+      ],
+      "require": {
+        "Every explicit retired row target refuses even when it names owner zero": "fn require_home_target\\(target: crate::due::DueTarget\\) -> Result<\\(\\)> \\{\\s*if !target\\.is_unsharded\\(\\) \\{\\s*return Err\\(super::firing::extension_required\\(\\)\\);",
+        "Direct row fire refuses the target before publishing a fire": "pub\\(crate\\) async fn fire\\(registers:[\\s\\S]*?let due: RowDeadlineTimer = serde_json::from_str\\(&payload\\)[^\\n]*\\?;\\s*require_home_target\\(due\\.target\\)\\?;[\\s\\S]*?fire_timer\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/head_access/row_deadlines.rs"
+      ],
+      "require": {
+        "Fired-index verification refuses a retired target before standing or forgetting": "async fn verified_fired\\([^}]*?match self\\.fired_standing\\(pool, &due\\)\\.await\\? \\{[\\s\\S]*?FiredStanding::Spurious => \\{\\s*let fired = self\\.registers\\.fired_dues\\(\\);\\s*fired\\.forget\\(pool, &due\\)\\.await\\?;[\\s\\S]*?async fn fired_standing\\([^}]*?\\{\\s*crate::due_runner::row_deadlines::require_home_target\\(due\\.timer\\.target\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/due.rs"
+      ],
+      "require": {
+        "Only the base router follow-up decodes as an executable erase invitation": "fn decode_invitation\\(payload: &str\\) -> serde_json::Result<Option<Self>> \\{\\s*let wire: AfterEraseWire = serde_json::from_str\\(payload\\)\\?;\\s*Ok\\(wire\\.try_into\\(\\)\\.ok\\(\\)\\)[\\s\\S]*?if !matches!\\(owed, OwedAfterErase::RouterRetirement\\) \\|\\| !owner\\.is_unsharded\\(\\) \\|\\| placed != 0 \\{"
+      }
     }
   ]
 }

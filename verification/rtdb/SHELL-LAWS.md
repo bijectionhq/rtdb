@@ -544,9 +544,9 @@ Their runtime and proof verification is recorded in `VERIFY-DEBT.md`.
 | Law | Disposition | Binding |
 | --- | --- | --- |
 | A certified follower without a shard runtime redeems a placed set over the owner heads it follows. | GONE BY DESIGN | The S3-R5 extension in the S3E inventory §7 retires this redemption path and its two mutants. |
-| Placed records opened at rest are judged under their own dependencies against every owner's head and the authoritative floor. | MOVED | `held-across-owners` binds the same resting judgment and keeps its four mutants. `answer-guard` retains the seated writer's live judgment. |
-| A custody reader redeems a single-log record directly and refuses a placed manifest without seated writer custody. | NEW | `held-across-owners` binds database assembly, the recorded-body dispatch and the typed refusal before writer capture, with mutants for each. |
-| The attachment uses the writer handle's buffer pool for held-answer storage. | MOVED | `view-cache` binds the same token inputs and buffer residence through the new custody wiring and keeps its existing mutant. |
+| Placed records opened at rest are judged against every owner's head. | GONE BY DESIGN | `answer-guard` covers the surviving Home judgment under the recorded dependencies. |
+| A custody reader redeems an authenticated whole record and refuses a placed manifest. | REBOUND | `answer-guard` and `view-cache` bind `database/src/read_tokens/custody.rs` to the authenticated body, record discriminator, and typed refusal. The controls omit the discriminator or replace the returned body. |
+| The attachment uses the writer handle's buffer pool for held-answer storage. | MOVED | `view-cache` binds database assembly. `answer-guard` binds the writer's custody registration and the digest on a fresh get from `unit-store/src/held_answers.rs`. |
 
 ## D21 L2 legacy redaction liveness
 
@@ -569,9 +569,9 @@ Their runtime and proof verification is recorded in `VERIFY-DEBT.md`.
 | Classification | Law and control | Binding |
 | --- | --- | --- |
 | MOVED | The idle requester uses the authenticated Home route and Mark-only request. The principal and destination mutations travel with it. | `n1-idle-floor.json` on `cell/src/head_access/remote_idle_beacon.rs`, `test_n1_idle_floor_mutants` |
-| MOVED | The shared ALPN admits the certificate before dispatch, and a member's live membership precedes any placed seat check. The admission bypass mutations travel with both checks. | `remote-port.json` on `cell/src/peer/idle_owner.rs`, `test_the_node_builds_a_shard_front_only_for_remote_shards_and_trusts_only_the_certificate` |
-| MOVED | The installed placed protocols reach the common listener, and the host builds no endpoint itself. The omitted registration and invented endpoint mutations travel with the composition. | `remote-port.json` on `host/src/database_runtime/placed.rs` and `host/src/process.rs`, same controls |
-| MOVED | The remote descriptor keeps the retired Grant Ask tag, rejects retired scope mail and describes every retained write kind. | `retired-grant-ask-field.json`, `scope-mail-deleted.json`, and `write-kinds.json` on `rust/proto/rtdb.shard.placed.proto` |
+| REBOUND | The common TLS listener verifies certificate and expiry, dispatches the negotiated protocol, and sends the typed opening result. A member must have live membership before opening a held Home. | `n1-idle-floor.json` on `cell/src/peer.rs` and `cell/src/peer/idle_owner.rs`, `test_n1_idle_floor_mutants` |
+| REBOUND | The host mounts the base Mark service on the common listener. | `n1-idle-floor.json` on `host/src/process.rs`, plus `remote-port.json` for ALPN registration and the listener boundary. |
+| GONE BY DESIGN | The placed Grant, scope-mail, and remote write descriptor. | The base Mark wire contract is bound to `rust/proto/rtdb.shard.v1.proto`. |
 | MOVED | The production sealed-changes reader uses the configured writer storage. The wrong-opener mutant stays on the base reader construction. | `sealed-changes.json` on `host/src/process.rs` |
 
 `n1-idle-floor.json` also binds the byte-exact opening and Mark descriptor, the typed retry limit and reply, and the unconditional node registration to omission or replacement controls.
@@ -621,6 +621,10 @@ Their runtime and proof verification is recorded in `VERIFY-DEBT.md`.
 
 - The idle-owner Mark service keeps its original ALPN, opening, method path and field numbers.
 - The owner archive uses the neutral owner ordinal that the single-log certificate authenticates.
+- `sql-pinned-capture` binds the checked pool opener in `cell/src/followers.rs`.
+  It and `database-runtime` reject removal of the shared handle's runtime check before delivery in `cell/src/pool_reads.rs`.
+- `s3e-typed-refusals` binds retired scope and erase key refusal during queue selection in `cell/src/due_queue.rs`.
+  It rejects moving generation-bound payload admission after relocation in `cell/src/due_runner/firing.rs` and binds explicit row-target refusal before direct firing or fired-index cleanup.
 - D3 delta (rv-p5 finding 1). The retained time search skips versions in any undone restore interval.
   At cut 21 between restores 20 and 40, the signed owner time comes from frame 10 instead of frame 11.
   The witness and verified time serialize into `owner_complete_through`.

@@ -3341,6 +3341,15 @@ async fn check_text_answer_guard_ranked_continuation(uses_valid_time: bool) {
     assert_eq!((second.rows[0].0).0.id.as_slice(), b"b");
     let observed = page.recorded_answers[0].as_ref().unwrap();
     let sealed = driver.read_tokens().seal_answer(observed).await.unwrap();
+    let follower = HostedDatabase::new(DatabaseHandle::follow(Arc::new(cell.reader(id).await)).await.unwrap(), Arc::clone(&cell.memory));
+    let until = follower.handle().monotonic().now().saturating_add(Duration::from_secs(10));
+    follower.handle().admitted_head(page.cut.basis.position(), until).await.unwrap();
+    let head = follower.adapter_witness_head().await.unwrap();
+    let mut charge = cell.memory.reserve(0).unwrap();
+    let (witness, _) = follower.read_tokens().open_held_answer_witness(
+        &sealed.sealed, Some(&sealed.recipe), &head, &scope, Arc::get_mut(&mut charge).unwrap(),
+    ).await.unwrap();
+    assert_eq!(witness.cut(), observed.witness().cut());
     let submit = |request| driver.adapter_submit(epoch, [4; 32], request, SubmitSeal::ReceiptOnly, None, DecisionVisibility::unrestricted(), &cancel);
     let check = |retry| {
         let mut request = typed_submit(driver.database_id(), retry, Vec::new());

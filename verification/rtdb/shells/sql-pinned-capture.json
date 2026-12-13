@@ -89,6 +89,14 @@
         "a placed SQL scan uses the pinned time and keeps the statement cap": "if partition\\.owner\\(\\)\\.is_some\\(\\) && !snapshot\\.placement\\(table\\)\\.is_home\\(\\) && !snapshot\\.has_overlays\\(\\) \\{\\s*let cut = partition\\.cut_time\\(\\);\\s*return Some\\(self\\.system_time_cap\\.map_or\\(cut, \\|cap\\| cap\\.min\\(cut\\)\\)\\);",
         "the SQL planner reads claims from the captured declarations": "self\\.partitions\\(\\)\\.iter\\(\\)\\.flat_map\\(Partition::index_declarations\\)"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/pool_reads.rs"
+      ],
+      "require": {
+        "The shared pool follower checks its runtime before returning the registry handle": "pub async fn reader\\(&self, db_id: DatabaseId, _read: &ReplicaRead\\) -> Result<Arc<DatabaseHandle>> \\{\\s*let handle = self\\.followers\\.follow\\(db_id, \\|\\| \\{\\s*open_pool_follower\\(&self\\.pool, &self\\.log, &self\\.opener, db_id\\)\\s*\\}\\)\\.await\\?;\\s*handle\\.ensure_follower_runtime\\(\\)\\?;\\s*Ok\\(handle\\)"
+      }
     }
   ]
 }

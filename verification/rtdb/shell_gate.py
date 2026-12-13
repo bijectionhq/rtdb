@@ -19341,6 +19341,20 @@ class ShellTests(unittest.TestCase):
              "Err(_) => MarkReply::default(),"),
             ("The node installs the owner-time client and protocol",
              "extension_protocols: vec![Arc::new(IdleOwnerProtocol::new(Arc::clone(&agent)))],", ""),
+            ("The shared listener admits the TLS certificate before expiry-bound negotiated dispatch",
+             "let (mut stream, peer) = admit_tls_peer(stream, identity.trust(), wall, Usage::Client)?;",
+             "let (mut stream, peer) = unchecked_peer(stream);"),
+            ("The shared listener admits the TLS certificate before expiry-bound negotiated dispatch",
+             "() = monotonic.sleep_until(expires) => Err(unauthenticated()),", ""),
+            ("The shared listener admits the TLS certificate before expiry-bound negotiated dispatch",
+             ".find(|protocol| protocol.alpn() == alpn)", ".next()"),
+            ("The listener verifies the presented chain and installs its certificate expiry",
+             "let peer = trust.verify(chain, now, usage)?;", "let peer = unchecked_certificate(chain);"),
+            ("The shared listener writes the typed opening result before returning the admission",
+             "crate::peer_protocol::write_frame(stream, alpn, &reply).await?;", ""),
+            ("The Mark session opens only after the typed admission reply",
+             "let session = super::answer_open(&mut stream, self.alpn(), admitted).await?;",
+             "let session = admitted?;"),
             ("The base descriptor keeps exactly the Mark service and its existing request and reply fields",
              "rtdb.error.v1.Error error = 15;", "rtdb.error.v1.Error error = 16;"),
             ("The idle-owner service and method keep their original gRPC names",
@@ -19356,6 +19370,77 @@ class ShellTests(unittest.TestCase):
             "match Box::pin(database.sweep_row_expiry_page()).await {",
             ("let _ = database.writes().advance_idle_owner_time(Version(0), Version(u64::MAX)).await;\n"
              "                        match Box::pin(database.sweep_row_expiry_page()).await {",))
+
+    def test_shared_follower_and_whole_answer_custody_mutants(self):
+        for shell in ("sql-pinned-capture", "database-runtime"):
+            self.check_rejected_replacements(
+                shell, "The shared pool follower checks its runtime before returning the registry handle",
+                "        handle.ensure_follower_runtime()?;\n", ("",),
+            )
+        for shell in ("answer-guard", "view-cache"):
+            self.check_rejected_replacements(
+                shell, "Hosted custody returns the authenticated whole answer and refuses a placed manifest",
+                "        if !RecordedAnswer::is_recorded_body(&body) {\n"
+                "            return Err(AnswerReadToken::invalid());\n"
+                "        }\n", ("",),
+            )
+            self.check_rejected_replacements(
+                shell, "Hosted custody returns the authenticated whole answer and refuses a placed manifest",
+                "        Ok(body)\n", ("        Ok(bytes::Bytes::new())\n",),
+            )
+        self.check_rejected_replacements(
+            "answer-guard", "Held body authentication checks the addressed digest after a fresh read",
+            "Ok(body) if AnswerHandle::from_body(handle.position, &body) == handle => Ok(Some(body)),",
+            ("Ok(body) => Ok(Some(body)),",),
+        )
+        self.check_rejected_replacements(
+            "answer-guard", "The writer binds the same custody used to return followed answers",
+            "        writer.bind_answer_holds(Arc::new(self.answers.clone()));\n", ("",),
+        )
+
+    def test_retired_due_admission_precedes_queue_mutants(self):
+        shell = "s3e-typed-refusals"
+        admission = (
+            "        match work.marker.kind {\n"
+            "            DueKind::RowDeadline => {\n"
+            "                if let Some(payload) = timers.current_marker_name(work).await? {\n"
+            "                    row_payload(&work.marker, &payload)?;\n"
+            "                }\n"
+            "            }\n"
+            "            DueKind::AfterErase => {\n"
+            "                if let Some(payload) = timers.current_marker_name(work).await? {\n"
+            "                    after_erase_payload(&work.marker, &payload)?;\n"
+            "                }\n"
+            "            }\n"
+            "            _ => {}\n"
+            "        }\n"
+        )
+        relocation = "        if split && timers.relocate(work).await? {\n            return Ok(());\n        }\n"
+        self.check_rejected_replacements(
+            shell, "The runner checks retired payloads for this invitation before relocation or retiming",
+            admission + relocation, (relocation, relocation + admission),
+        )
+        for law, original, mutant in (
+            ("Retired erase jobs refuse during queue selection",
+             "        if marker.kind == DueKind::ScopeJob && !marker.is_scope_job() { return None; }\n", ""),
+            ("Retired erase jobs refuse during queue selection",
+             "        if marker.kind == DueKind::AfterErase && !marker.is_after_erase() { return None; }\n", ""),
+            ("A decoded row deadline and erase follow-up must pass Home admission",
+             "    row_deadlines::require_home_target(timer.target)?;\n", ""),
+            ("A decoded row deadline and erase follow-up must pass Home admission",
+             ".ok_or_else(extension_required)?;", ".unwrap_or_else(|| default_after);"),
+            ("The admission payload belongs to the generation later compared by the claim",
+             "            .filter(|entry| entry.generation == work.generation)\n", ""),
+            ("Every explicit retired row target refuses even when it names owner zero",
+             "    if !target.is_unsharded() {", "    if matches!(target, crate::due::DueTarget::Shard(1..)) {"),
+            ("Direct row fire refuses the target before publishing a fire",
+             "    require_home_target(due.target)?;\n    if due.event_id", "    if due.event_id"),
+            ("Fired-index verification refuses a retired target before standing or forgetting",
+             "        crate::due_runner::row_deadlines::require_home_target(due.timer.target)?;\n", ""),
+            ("Only the base router follow-up decodes as an executable erase invitation",
+             " || !owner.is_unsharded() || placed != 0", " || placed != 0"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (mutant,))
 
     def test_idle_owner_time_floor_mutants(self):
         self.check_rejected_replacements("owner-idle-time-floor", "R96 a unary owner page uses the passive opening",

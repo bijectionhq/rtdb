@@ -130,6 +130,14 @@
       "require": {
         "seated and cold ordinary forks use the checked lifecycle": "(?s)pub\\(super\\) async fn ordinary_fork_image\\(.*?Some\\(serving\\) => \\{\\s*let runtime = serving\\.runtime\\(\\)\\.await\\?;\\s*runtime\\.lifecycle\\.fork_image\\(ForkImageRequest::Ordinary.*?None => \\{.*?database\\.load_newest_root\\(\\)\\.await\\?;\\s*let runtime = opener\\.runtime\\(Arc::new\\(database\\)\\)\\.await\\?;\\s*runtime\\.lifecycle\\.fork_image\\(ForkImageRequest::Cold"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/pool_reads.rs"
+      ],
+      "require": {
+        "The shared pool follower checks its runtime before returning the registry handle": "pub async fn reader\\(&self, db_id: DatabaseId, _read: &ReplicaRead\\) -> Result<Arc<DatabaseHandle>> \\{\\s*let handle = self\\.followers\\.follow\\(db_id, \\|\\| \\{\\s*open_pool_follower\\(&self\\.pool, &self\\.log, &self\\.opener, db_id\\)\\s*\\}\\)\\.await\\?;\\s*handle\\.ensure_follower_runtime\\(\\)\\?;\\s*Ok\\(handle\\)"
+      }
     }
   ]
 }

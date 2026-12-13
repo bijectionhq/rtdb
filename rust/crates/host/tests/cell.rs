@@ -84,72 +84,45 @@ async fn a_pool_member_requests_an_idle_beacon_from_the_remote_held_owner() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn the_idle_owner_listener_refuses_non_mark_calls_and_invalid_openings() {
-    use rtdb_cell::{peer::{self, ExtensionProtocol, Handler}, peer_protocol};
-    use rtdb_identity::{Certified, NodeId, NodeIdentity, NodeSubject, PeerPolicy, PoolAddress};
-    use rtdb_net::{MemoryNetwork, NetAddress, NetStream, Network};
+    use rtdb_cell::{peer, peer_protocol, pool_reads::HomeRoute};
+    use rtdb_identity::{NodeIdentity, PeerPolicy};
+    use rtdb_net::{NetStream, TcpNetwork, dial_name};
     use rtdb_value::{coord::DatabaseId, error::Result};
-    use tokio_util::sync::CancellationToken;
-
-    struct IdleOwnerListener([Arc<dyn ExtensionProtocol>; 1]);
-
-    #[async_trait::async_trait]
-    impl Handler for IdleOwnerListener {
-        fn extension_protocols(&self) -> &[Arc<dyn ExtensionProtocol>] { &self.0 }
-
-        async fn handle(&self, _: Certified, _: peer::Request, _: NetStream) {
-            panic!("The idle-owner ALPN must be routed to its own service");
-        }
-    }
 
     const ALPN: &str = "rtdb-shard/1";
     let cell = Cell::new();
     let owner = cell.start_node().await.unwrap();
+    let reader = cell.start_node().await.unwrap();
+    let foreign = cell.start_node_in(OTHER_POOL).await.unwrap();
     let db = owner.create("orders").await.unwrap();
     let _session = owner.session(db).await.unwrap();
     assert!(owner.seats().held(db).is_some());
 
-    let wall = rtdb_effects::system::wall();
-    let monotonic = rtdb_effects::system::monotonic();
-    let authority = rtdb_identity::local::LocalAuthority::new(
-        Arc::clone(&wall), Duration::from_secs(60), rtdb_identity::UrnSubjectCodec::rtdb(),
-    ).unwrap();
-    let pool = owner.identity().scope();
-    let other_pool = PoolAddress::new(pool.cell.as_str(), OTHER_POOL).unwrap();
-    let obtain = async |subject| {
-        NodeIdentity::obtain(&authority.caller(subject), authority.trust(), wall.now().to_system_time().unwrap()).await.unwrap()
-    };
-    let node = |number| NodeId::new(uuid::Uuid::from_u128(number)).unwrap();
-    let server = obtain(NodeSubject::member(node(1), pool.clone())).await;
-    let foreign = obtain(NodeSubject::member(node(2), other_pool)).await;
-    let follower = obtain(NodeSubject::follower(node(3), pool).unwrap()).await;
-
-    let net = MemoryNetwork::new(Arc::clone(&monotonic));
-    let listener = net.bind(NetAddress::ephemeral_memory()).await.unwrap();
-    let addr = listener.local_addr();
-    let cancel = CancellationToken::new();
-    let handler = IdleOwnerListener([Arc::new(peer::idle_owner::IdleOwnerProtocol::new(Arc::clone(owner.agent())))]);
-    let listener = tokio::spawn(peer::serve(listener, monotonic, server, Arc::clone(&wall), Arc::new(handler), cancel.clone()));
+    let database = DatabaseId::from(db.0);
+    let effects = rtdb_effects::system::effects();
+    let net = TcpNetwork::new(Arc::clone(effects.monotonic()));
+    let route = HomeRoute::new(reader.pool(), reader.log().clone(), reader.registers().control_records(), Arc::clone(effects.wall()));
+    let (_, address) = route.addr_of(database).await.unwrap().unwrap();
     let open = async |identity: &NodeIdentity, db_id: DatabaseId, shard: Option<u32>| -> Result<NetStream> {
         let within = Duration::from_secs(10);
         let mut tls = identity.client_config(PeerPolicy::Cell(identity.scope().cell)).unwrap();
         Arc::make_mut(&mut tls).alpn_protocols = vec![ALPN.as_bytes().to_vec()];
         let name = rustls::pki_types::ServerName::try_from("rtdb-peer").unwrap();
-        let mut stream = net.dial(&addr, within).await.unwrap().secure_client(name, tls, within).await.unwrap();
+        let mut stream = dial_name(&net, &address, within).await?.secure_client(name, tls, within).await?;
         assert_eq!(stream.alpn_protocol(), Some(ALPN.as_bytes()));
         peer_protocol::write_frame(&mut stream, ALPN, &serde_json::json!({ "db_id": db_id, "shard": shard })).await?;
         peer_protocol::read_frame::<Result<()>>(&mut stream, ALPN).await??;
         Ok(stream)
     };
-    let database = DatabaseId::from(db.0);
-    for (identity, shard) in [(&follower, Some(1)), (&foreign, None)] {
+    for (identity, shard) in [(reader.identity(), Some(0)), (reader.identity(), Some(1)), (foreign.identity(), None)] {
         let Err(refusal) = open(identity, database, shard).await else { panic!("Invalid owner opening was admitted") };
         assert_eq!(refusal.code, rtdb_cell::errors::PEER_SCOPE);
     }
     let missing = DatabaseId::from_log_number(7);
-    let Err(refusal) = open(&follower, missing, None).await else { panic!("An unheld owner admitted a Mark session") };
+    let Err(refusal) = open(reader.identity(), missing, None).await else { panic!("An unheld owner admitted a Mark session") };
     assert_eq!(refusal.code, peer::idle_owner::owner_unavailable().code);
 
-    let stream = std::sync::Mutex::new(Some(open(&follower, database, None).await.unwrap()));
+    let stream = std::sync::Mutex::new(Some(open(reader.identity(), database, None).await.unwrap()));
     let channel = tonic::transport::Endpoint::from_static("http://idle-owner.test")
         .timeout(Duration::from_secs(10))
         .connect_with_connector(tower::service_fn(move |_: http::Uri| {
@@ -166,8 +139,8 @@ async fn the_idle_owner_listener_refuses_non_mark_calls_and_invalid_openings() {
     assert_eq!(status.message(), "This Home serves owner time");
 
     drop(client);
-    cancel.cancel();
-    listener.await.unwrap().unwrap();
+    foreign.kill().await;
+    reader.kill().await;
     owner.kill().await;
 }
 
