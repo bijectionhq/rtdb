@@ -1,4 +1,5 @@
 #![cfg(feature = "hosted")]
+#![recursion_limit = "256"]
 
 const POOL: rtdb_value::error::Code = rtdb_value::error::Code::new("rtdb.test/pool", rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::NotFound));
 
