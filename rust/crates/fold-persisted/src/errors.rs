@@ -101,6 +101,7 @@ pub const PLACEMENT_IMMUTABLE: Code =
 /// until the lane that writes the rule per owner lands. Nothing was decided.
 pub const PLACE_SPLIT: Code = Code::new("rtdb.shard/place-split", Kind::Busy(BusyKind::Busy));
 pub const PLACEMENT_TRIMMED: Code = Code::new("rtdb.shard/placement-trimmed", Kind::NotFound(NotFoundKind::NotFound));
+pub const RESERVATION_INVALID: Code = Code::new("rtdb/reservation-invalid", Kind::Incorrect(IncorrectKind::Invalid));
 pub const PLACEMENT_INVALID: Code = Code::new(crate::history::PLACEMENT_INVALID, Kind::Incorrect(IncorrectKind::Invalid));
 /// R79 §3.1, CR6: a Mark whose fold digest is not the one the replay of home's log computes, or a zombie home's Mark under an
 /// older home epoch than the newest tenure. A writer fault: the follower refuses the frame and alarms.

@@ -1369,8 +1369,8 @@ async fn fold_metadata_and_sigma_cat_are_restored_by_install() {
 
 #[test]
 fn never_placed_reservation_checkpoint_keeps_pre_h10_ids() {
-    use crate::history::{PlacementSnapshot, PlacementTrailSnapshot};
-    use rtdb_format::log_record::shard::{ReservationEvent, ShardRecord};
+    use crate::history::{PlacementSnapshot, PlacementTrailSnapshot, ReservationSnapshot};
+    use rtdb_format::log_record::reservation::{ReservationEvent, ReservationRecord};
     use rtdb_history::{Entry, Section};
     use rtdb_value::{reservation::Requirement, schema::SchemaId};
 
@@ -1386,18 +1386,19 @@ fn never_placed_reservation_checkpoint_keeps_pre_h10_ids() {
     ].concat();
 
     let bare = DbHead::genesis([1; 16]);
-    let reserved = bare.fold_shard_record(&ShardRecord::Reservation {
+    let reserved = bare.fold_reservation(&ReservationRecord {
         sequence: 12,
         event: ReservationEvent::Reserved {
             principal: [b'1'; 32], requirement: Requirement::Public, lapse: 90,
             footprint: rtdb_typed::reservation::Footprint::encode_all(&[]).unwrap(),
         },
-    }, 1).unwrap();
+    }).unwrap();
     let snapshots = reserved.snapshots().unwrap();
     assert!(snapshots.section(PlacementTrailSnapshot::NAME).is_none());
-    let placement = snapshots.section(PlacementSnapshot::NAME).unwrap();
-    assert_eq!(PlacementSnapshot::ID, PRE_H10_SCHEMA);
-    assert_eq!(placement.schema(), PRE_H10_SCHEMA);
+    assert!(snapshots.section(PlacementSnapshot::NAME).is_none());
+    let reservations = snapshots.section(ReservationSnapshot::NAME).unwrap();
+    assert_eq!(ReservationSnapshot::ID, PRE_H10_SCHEMA);
+    assert_eq!(reservations.schema(), PRE_H10_SCHEMA);
 
     let mut pre_h10_sections = bare.snapshots().unwrap().sections().to_vec();
     pre_h10_sections.push(Section::from_parts("rtdb.fold.ShardPlacementSnapshot".into(), PRE_H10_SCHEMA, pre_h10_reservation));

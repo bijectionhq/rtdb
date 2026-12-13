@@ -4,7 +4,7 @@ use std::{collections::{BTreeMap, BTreeSet}, future::Future};
 
 use logkeeper_contract::Lsn;
 use rtdb_fold_persisted::history::ShardPlacement;
-use rtdb_format::log_record::{XactCutoverScan, shard::{LastGrant, ShardId, ShardRecord}};
+use rtdb_format::log_record::{Record, XactCutoverScan, shard::{LastGrant, ShardId, ShardRecord}};
 use rtdb_history::{Entry as HistoryEntry, frame_header::{FrameCoordinates, FrameHeader, FrameStream}};
 use rtdb_log::{DatabaseLog, segment_log::{SegmentLog, commitment::StoredFrame, unframe}};
 use rtdb_shard_proof::PlacedFrameHeader;
@@ -162,7 +162,7 @@ fn check_kindless_decision_slot(classified: &XactCutoverScan, version: rtdb_valu
 }
 
 fn classify_cutover_entry(entry: &HistoryEntry) -> Result<XactCutoverScan> {
-    let Some(section) = entry.section(ShardRecord::NAME) else {
+    let Some(section) = entry.section(Record::NAME) else {
         return Ok(XactCutoverScan::Ready);
     };
     let classified = ShardRecord::scan_xact_cutover(section)?;
@@ -445,7 +445,7 @@ mod tests {
         legacy.extend([4; 32]);
         legacy.extend([0x18, 1, 0x22, 0]);
         let section = rtdb_value::schema::Framed::from_parts(
-            ShardRecord::NAME.into(), ShardRecord::ID, legacy,
+            Record::NAME.into(), Record::ID, legacy,
         );
         let bytes = HistoryEntry::new(vec![section]).unwrap().encode().unwrap();
         let header = |stream| FrameHeader::decode(&PlacedFrameHeader {
@@ -474,16 +474,16 @@ mod tests {
         bytes.extend([4; 32]);
         bytes.extend([0x18, 1, 0x22, share.len() as u8]);
         bytes.extend_from_slice(share);
-        Framed::from_parts(ShardRecord::NAME.into(), ShardRecord::ID, bytes)
+        Framed::from_parts(Record::NAME.into(), Record::ID, bytes)
     }
 
     fn adopted(from: ShardId, source: Framed) -> Framed {
         let entry = rtdb_history::Entry::new(vec![source]).unwrap();
         let mut body = 11u64.to_be_bytes().to_vec();
         body.extend(entry.encode().unwrap());
-        Framed::encode(&ShardRecord::Adopted {
+        Framed::encode(&Record::Shard(ShardRecord::Adopted {
             place: 12, from, root: None, giver_edep: None, tail: AdoptedTail::Copied(vec![body]),
-        }).unwrap().into_untyped()
+        })).unwrap().into_untyped()
     }
 
     fn prepared() -> ShardPlacement {
@@ -614,7 +614,7 @@ mod tests {
         let current = Uuid::from_u128(2);
         let foreign = Uuid::from_u128(3);
         let decode_shard = |version: u64, stream, record: ShardRecord| {
-            let frame = Framed::encode(&record).unwrap().into_untyped();
+            let frame = Framed::encode(&Record::Shard(record)).unwrap().into_untyped();
             let operation = ShardRecord::scan_xact_cutover(&frame).unwrap();
             CutoverFrame { stream, version: Version(version), operation }
         };
@@ -724,7 +724,7 @@ mod tests {
     #[test]
     fn cutover_propagates_schema_and_read_failures_even_when_home_owes_debt() {
         let debt = BTreeSet::from([(ShardId::HOME, V)]);
-        let unknown = Framed::from_parts(ShardRecord::NAME.into(), SchemaId([0; 32]), vec![]);
+        let unknown = Framed::from_parts(Record::NAME.into(), SchemaId([0; 32]), vec![]);
         let refused = check_retained([Ok((FrameStream::Home, &unknown))], debt.clone()).unwrap_err();
         assert_eq!(refused.code, rtdb_value::errors::BEHIND_SCHEMA);
 

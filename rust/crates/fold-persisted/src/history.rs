@@ -26,6 +26,7 @@ mod lineage;
 mod missing_key;
 mod pins;
 mod purge;
+mod reservation;
 mod restore;
 mod retention;
 mod schema;
@@ -74,11 +75,12 @@ use rtdb_history::history_pin::HistoryPinState;
 pub use scoped_hold::scoped_publication_version;
 pub use group_counts::{CountedGroup, GROUP_COUNT_COLUMNS, GroupCount, MAX_GROUP_COUNT_STEPS, group_counts_table, keeps_group_counts};
 pub use missing_key::{Absence, UNIT_UNREADABLE, explain_missing_key, unit_unreadable};
+pub use reservation::{LiveReservation, RedemptionState, ReservationRedemption, ReservationRegister, ReservationSnapshot};
 pub use restore::{FeedRestore, KeptFork, MAX_RESTORES, Restore, RestoreCoverage, RestoreRecord};
 pub use schema::{DeclaredSchema, TEMPORAL_COLUMNS, TableSchema};
 pub use snapshots::{CatalogHead, HeadCut, HeadWitness, logical_fields, logical_fields_of};
 pub use shard_placement::{
-    Custody, LiveReservation, MarkOpening, MarkFoldState, TrailOpening, MergedStream, OwnStream, OwnerDatabases, Owner as PlaceOwner, PLACEMENT_INVALID, PlacedRange, PlacementChange, PlacementSnapshot, PlacementTrailSnapshot, RedemptionState, ReservationRedemption, ShardPlacement, Tenure,
+    Custody, MarkOpening, MarkFoldState, TrailOpening, MergedStream, OwnStream, OwnerDatabases, Owner as PlaceOwner, PLACEMENT_INVALID, PlacedRange, PlacementChange, PlacementSnapshot, PlacementTrailSnapshot, ShardPlacement, Tenure,
     VersionLease,
 };
 
@@ -97,7 +99,7 @@ use crate::{
         KeyedRowAddress, RootPublish, RowAddresses, SketchesDropped, TxBatch,
     },
 };
-use rtdb_format::log_record::{Record, shard::ShardRecord};
+use rtdb_format::log_record::{Record, reservation::ReservationRecord, shard::ShardRecord};
 use rtdb_value::{
     coord::{Cut, TimedCut, Version},
     error::{Anomaly, Result},
@@ -814,9 +816,9 @@ fn require_admitted_family<T: Schema>(admitted: &AdmittedSchemas) -> Result<()> 
     }
 }
 
-/// The host-root tuple of control registers folded outside [`IndexHead`] (Pass B §3.4, TB-30): the census (pass D) and the SHARD-v1 placement map.
+/// The host-root tuple of control registers folded outside [`IndexHead`] (Pass B §3.4, TB-30): the census (pass D), the SHARD-v1 placement map and the base reservation journal.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct HostRegisters(CensusHostRegister, ShardPlacement);
+pub struct HostRegisters(CensusHostRegister, ShardPlacement, ReservationRegister);
 
 impl RegisterSet<IndexHead> for HostRegisters {
     fn families() -> Result<std::collections::BTreeSet<&'static str>> {
@@ -825,13 +827,13 @@ impl RegisterSet<IndexHead> for HostRegisters {
 
     fn snapshot_families() -> Result<std::collections::BTreeSet<&'static str>> {
         let mut families = <(CensusHostRegister,) as RegisterSet<IndexHead>>::snapshot_families()?;
-        families.extend([PlacementSnapshot::NAME, PlacementTrailSnapshot::NAME]);
+        families.extend([ReservationSnapshot::NAME, PlacementSnapshot::NAME, PlacementTrailSnapshot::NAME]);
         Ok(families)
     }
 
     fn fold(&self, section: &Section, index: &IndexHead) -> Result<Option<Self>> {
         if CensusHostRegister::FAMILIES.contains(&section.family()) {
-            Ok(Some(Self(self.0.fold(section, index)?, self.1.clone())))
+            Ok(Some(Self(self.0.fold(section, index)?, self.1.clone(), self.2.clone())))
         } else {
             Ok(None)
         }
@@ -839,7 +841,8 @@ impl RegisterSet<IndexHead> for HostRegisters {
 
     fn snapshots(&self, index: &IndexHead) -> Result<Vec<Section>> {
         let mut sections = vec![self.0.snapshot(index)?];
-        if !self.1.snapshot_is_absent() {
+        sections.extend(self.2.snapshot()?);
+        if !self.1.is_absent() {
             let history_floor = index.retention.raised.map_or(0, |raised| raised.position);
             sections.extend(self.1.snapshot_sections(history_floor)?);
         }
@@ -848,13 +851,16 @@ impl RegisterSet<IndexHead> for HostRegisters {
 
     fn restore(snapshots: &Entry, index: &IndexHead) -> Result<Self> {
         let (census,) = <(CensusHostRegister,) as RegisterSet<IndexHead>>::restore(snapshots, index)?;
-        let placement = ShardPlacement::restore_sections(snapshots)?;
-        if placement.snapshot_is_absent() && snapshots.section(PlacementSnapshot::NAME).is_some() {
+        let reservations = ReservationRegister::restore(snapshots)?;
+        // The reservation fields used to share the placement snapshot's version field and byte budget.
+        let reservation_bytes = snapshots.section(ReservationSnapshot::NAME).map_or(0, |section| section.bytes().len() - 2);
+        let placement = ShardPlacement::restore_sections(snapshots, reservation_bytes)?;
+        if placement.is_absent() && snapshots.section(PlacementSnapshot::NAME).is_some() {
             return Err(Anomaly::from_code(rtdb_history::errors::ABSENT_SNAPSHOT,
                 format!("The register snapshot {} records the absent state", PlacementSnapshot::NAME)));
         }
         placement.require_hold_trail(index.retention.raised.map_or(0, |raised| raised.position))?;
-        Ok(Self(census, placement))
+        Ok(Self(census, placement, reservations))
     }
 }
 
@@ -927,15 +933,23 @@ impl Head<HostRegisters> {
 
     pub(crate) fn census_mut(&mut self) -> &mut CensusHostRegister { &mut self.rest.0 }
 
+    /// The durable journal of reservation turns, redemptions and restore fences.
+    pub fn reservation_register(&self) -> &ReservationRegister { &self.rest.2 }
+
     /// The SHARD-v1 placement map, absent in a database of one shard.
     pub fn shard_placement(&self) -> &ShardPlacement { &self.rest.1 }
 
-    /// This head under `placement`, the map of the database it is an owner of as some other durable head holds it: a transient
-    /// seat of a lost home's survivor replays its stream to the successor's cut under the map of home's durable checkpoint, every
-    /// `Place` at or below the cut folded, since the global records below that checkpoint are not read back (SHARD-v2 R60 §2 H2).
+    /// Replaces the placed register on this head.
     pub fn with_shard_placement(&self, placement: ShardPlacement) -> Self {
         let mut next = self.clone();
         next.rest.1 = placement;
+        next
+    }
+
+    /// Installs the checkpoint's Home registers together for a survivor replay (SHARD-v2 R60 §2 H2).
+    pub fn with_shard_checkpoint(&self, home: &Self) -> Self {
+        let mut next = self.with_shard_placement(home.shard_placement().clone());
+        next.rest.2 = home.reservation_register().clone();
         next
     }
 
@@ -959,8 +973,16 @@ impl Head<HostRegisters> {
         let next = self.fold(cut, system_time, witness, entry, inventory)?;
         match record {
             Record::Beacon => Ok(next),
+            Record::Reservation(record) => next.fold_reservation(record),
             Record::Shard(record) => next.fold_shard_record(record, cut.version.0),
         }
+    }
+
+    /// Folds the durable reservation event without changing the cut or placement.
+    pub fn fold_reservation(&self, record: &ReservationRecord) -> Result<Self> {
+        let mut next = self.clone();
+        next.rest.2.fold(record)?;
+        Ok(next)
     }
 
     /// Folds the SHARD-v1 record `record` at `version` into the placement map (SHARD-v1 §9, V7): a `Place`, `Prepare`,
@@ -985,13 +1007,20 @@ impl Head<HostRegisters> {
         Ok(next)
     }
 
-    /// This fold with its placement map's reservation book fenced by the in-place restore whose marker is `marker`, at the cut
-    /// `cap` (time `cap_time`) (SHARD-v2 R60 §3): what [`DbHead::restored`] folds into the map, for home's own state, which folds
-    /// its records one by one. A database never placed is unchanged.
+    /// Fences the base reservation journal and folds the placed restore under the same marker (SHARD-v2 R60 §3, R79 §6).
     pub fn fence_reservations(&self, marker: u64, cap: u64, cap_time: Option<i64>) -> Self {
         let mut next = self.clone();
-        next.rest.1 = self.rest.1.restore_reservations(marker, cap, cap_time);
+        next.fold_restore_fence(marker, cap, cap_time);
         next
+    }
+
+    fn fold_restore_fence(&mut self, marker: u64, cap: u64, cap_time: Option<i64>) {
+        if self.rest.1.is_absent() {
+            return;
+        }
+        let issued_floor = self.rest.1.lease().map_or(0, |lease| lease.through_reservation);
+        self.rest.2.fence(marker, cap, cap_time, issued_floor);
+        self.rest.1.restored_fold(marker, cap);
     }
 
     /// Closes the units `digests` in the erased-units ledger of the placement map at the version `version` of the erase's
@@ -1558,7 +1587,7 @@ mod tests {
         let snapshots = head.snapshots().unwrap();
         assert!(snapshots.section(PlacementSnapshot::NAME).is_none(), "an empty ordering register records no placement snapshot");
         assert!(DbHead::restore(&snapshots, &inventory).unwrap().rest().1.is_absent());
-        let absent = PlacementSnapshot(crate::proto::ShardPlacementSnapshot { version: Some(0), ..Default::default() });
+        let absent = PlacementSnapshot(crate::proto::PlacedHeadSnapshot { version: Some(0), ..Default::default() });
         let recorded_absent = Entry::new(snapshots.sections().iter().cloned()
             .chain([Framed::encode(&absent).unwrap().into_untyped()]).collect()).unwrap();
         assert_eq!(DbHead::restore(&recorded_absent, &inventory).unwrap_err().code.name, "rtdb.history/absent-snapshot");
@@ -1566,7 +1595,7 @@ mod tests {
 
     #[test]
     fn a_single_log_checkpoints_a_reservation_without_a_placement() {
-        use rtdb_format::log_record::shard::{ReservationEvent, ShardRecord};
+        use rtdb_format::log_record::reservation::ReservationEvent;
         use rtdb_typed::{filter::{Predicate, ValidSelect}, model::TableName, reservation::{ConflictId, Footprint, Ticket}};
 
         let head = DbHead::new(TimedCut { basis: Cut::new([1; 16], 9), system_time: Timestamp(10) }, HostRegisters::default()).unwrap();
@@ -1577,29 +1606,29 @@ mod tests {
             valid: ValidSelect::All,
             filter: None,
         })]).unwrap();
-        let redeemed = ShardRecord::Reservation { sequence: 12, event: ReservationEvent::Redeemed {
+        let redeemed = ReservationRecord { sequence: 12, event: ReservationEvent::Redeemed {
             principal: [1; 32], requirement: rtdb_value::reservation::Requirement::clauses(&[[[2; 32]]], |set| set).unwrap(), lapse: 90, footprint,
             predecessor: 8, attempt: [3; 32], lease_micros: 80,
         } };
-        let held = head.fold_shard_record(&redeemed, 9).unwrap();
+        let held = head.fold_reservation(&redeemed).unwrap();
         let inventory = crate::catalog::roots::host_inventory();
         let reopened = DbHead::restore(&held.snapshots().unwrap(), &inventory).unwrap();
-        let placement = reopened.shard_placement();
-        assert!(placement.is_absent());
+        let reservations = reopened.reservation_register();
+        assert!(reopened.shard_placement().is_absent());
         let ticket = Ticket::new([1; 16], 12, Timestamp(90));
-        assert_eq!(placement.reservation_book(Timestamp(20), 0).unwrap().admit([1; 16], [1; 32], Some(&ticket), Timestamp(20)), Ok(Some(12)));
+        assert_eq!(reservations.reopen_local_book(Timestamp(20), 0).unwrap().admit([1; 16], [1; 32], Some(&ticket), Timestamp(20)), Ok(Some(12)));
         let forged = Ticket::new([1; 16], 12, Timestamp(91));
-        assert!(placement.reservation_book(Timestamp(20), 0).unwrap().admit([1; 16], [1; 32], Some(&forged), Timestamp(20)).is_err());
+        assert!(reservations.reopen_local_book(Timestamp(20), 0).unwrap().admit([1; 16], [1; 32], Some(&forged), Timestamp(20)).is_err());
 
-        let ended = reopened.fold_shard_record(
-            &ShardRecord::Reservation { sequence: 12, event: ReservationEvent::Ended }, 10,
+        let ended = reopened.fold_reservation(
+            &ReservationRecord { sequence: 12, event: ReservationEvent::Ended },
         ).unwrap();
         let restored = DbHead::restore(&ended.snapshots().unwrap(), &inventory).unwrap();
-        let placement = restored.shard_placement();
-        let book = placement.reservation_book(Timestamp(90), 0).unwrap();
+        let reservations = restored.reservation_register();
+        let book = reservations.reopen_local_book(Timestamp(90), 0).unwrap();
         assert_eq!(book.sequence(), 12);
         assert!(book.is_empty());
-        assert_eq!(placement.reservation_redemption(ConflictId { predecessor: 8, attempt: [3; 32] }).unwrap().lease_micros, 80);
+        assert_eq!(reservations.reservation_redemption(ConflictId { predecessor: 8, attempt: [3; 32] }).unwrap().lease_micros, 80);
     }
 
     #[test]

@@ -1,7 +1,7 @@
 //! The transaction's records as its log carries them: each [`Record`] encoded into a log entry, and classified masking or not.
 //! The log band frames the bytes (`SegmentLog::frame`); what a record means is the writer's.
 
-use rtdb_format::log_record::{Record, shard::{Share, ShareRef, ShardRecord, XactOutcome}};
+use rtdb_format::log_record::{Record, reservation::ReservationRecord, shard::{Share, ShareRef, ShardRecord, XactOutcome}};
 use {rtdb_value::coord::WriterEpoch, rtdb_log::segment_log::{SegmentLog, Entry, PreparedFrame, commitment::StoredFrame, opened_charge}};
 use logkeeper_contract::Lsn;
 use rtdb_history::frame_header::{ContinuingHeader, ContinuingTime, FrameCoordinates, FrameHeader, FrameStream, HeaderInput};
@@ -89,6 +89,7 @@ pub enum OpenedBody {
         sections: HistoryEntry,
     },
     Sections(HistoryEntry),
+    Reservation(ReservationRecord),
     Shard(ShardRecord),
 }
 
@@ -124,7 +125,7 @@ impl RecordLog for SegmentLog {
         let PreparedContinuing { payload, folds_witness, masks } = prepare_continuing_payload(&entry.record, &entry.sections)?;
         let time = match &entry.record {
             Record::Beacon => sections_time(&entry.sections)?,
-            Record::Shard(ShardRecord::Reservation { .. }) => ContinuingTime::Untimed,
+            Record::Reservation(_) => ContinuingTime::Untimed,
             Record::Shard(_) => return Err(rtdb_history::frame_header::extension_unsupported()),
         };
         let header = match restored_control_fields(lsn, coordinates, &entry.sections)? {
@@ -196,11 +197,13 @@ impl RecordLog for SegmentLog {
             // The protection has admitted the plaintext under the signed header.
             let (record, sections) = decode_continuing(&framed.record)?;
             match record {
+                Record::Reservation(record) => OpenedBody::Reservation(record),
                 Record::Shard(operation) => OpenedBody::Shard(operation),
                 Record::Beacon => OpenedBody::Sections(sections),
             }
         };
         let (record, fork, sections) = match body {
+            OpenedBody::Reservation(record) => (Record::Reservation(record), None, HistoryEntry::default()),
             OpenedBody::Shard(operation) => (Record::Shard(operation), None, HistoryEntry::default()),
             OpenedBody::Sections(sections) => (Record::Beacon, None, sections),
             OpenedBody::Created(sections) | OpenedBody::EmptyLoss(_, sections) => (Record::Beacon, None, sections),
@@ -319,7 +322,7 @@ pub fn decode_body(bytes: &[u8], header: &FrameHeader, _at: Lsn) -> Result<Opene
             header.coordinates()?;
             let (record, sections) = decode_continuing(bytes)?;
             match record {
-                Record::Shard(operation @ ShardRecord::Reservation { .. }) => Ok(OpenedBody::Shard(operation)),
+                Record::Reservation(record) => Ok(OpenedBody::Reservation(record)),
                 Record::Shard(_) => Err(rtdb_history::frame_header::extension_unsupported()),
                 Record::Beacon => Ok(OpenedBody::Sections(sections)),
             }
@@ -388,7 +391,7 @@ pub fn agrees_with_header(
             }
             Ok(next.commitment.is_none())
         }
-        (OpenedBody::Shard(ShardRecord::Reservation { .. }), FrameHeader::Continuing(next)) =>
+        (OpenedBody::Reservation(_), FrameHeader::Continuing(next)) =>
             Ok(next.time == ContinuingTime::Untimed && next.commitment.is_none()),
         _ => Ok(false),
     }
@@ -436,13 +439,13 @@ pub(crate) fn sections_masking(sections: &HistoryEntry) -> Result<bool> {
 /// that head and the log's.
 pub(crate) fn masking(record: &Record) -> Result<bool> {
     Ok(match record {
-        Record::Beacon => false,
+        Record::Beacon | Record::Reservation(_) => false,
         // A placement moves who writes a place, never a version a cut reads; an adoption takes over frames already in
         // the log, and hides none of them.
         Record::Shard(ShardRecord::Place { .. } | ShardRecord::Adopted { .. }) => false,
         // Stage 2's records name where a shard's stream lives and how far home grants (SHARD-v1 §9, V7): no row of any
         // cut.
-        Record::Shard(ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. } | ShardRecord::Reservation { .. }) => false,
+        Record::Shard(ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. }) => false,
         // The scoped erase's control record (SHARD-v2 §5.1): home's write-ahead grant, no row.
         Record::Shard(ShardRecord::ScopedGrant { .. } | ShardRecord::Lease { .. } | ShardRecord::FenceIntent { .. }
             | ShardRecord::LossBatch { .. } | ShardRecord::LossOwnerDecided { .. }) => false,
@@ -471,19 +474,19 @@ pub const SHARD_SHARE_INVALID: &str = "rtdb.shard/share-invalid";
 /// Encodes the one sectioned body used by continuing log entries and copied tails.
 pub fn encode_continuing(record: &Record, sections: &HistoryEntry) -> Result<Vec<u8>> {
     match record {
-        Record::Beacon if sections.section(ShardRecord::NAME).is_none() => sections.encode(),
-        Record::Shard(operation) if sections.is_empty() => HistoryEntry::single(operation)?.encode(),
+        Record::Beacon if sections.section(Record::NAME).is_none() => sections.encode(),
+        Record::Reservation(_) | Record::Shard(_) if sections.is_empty() => HistoryEntry::single(record)?.encode(),
         _ => Err(mixed_entry()),
     }
 }
 
 pub fn decode_continuing(bytes: &[u8]) -> Result<(Record, HistoryEntry)> {
     let entry = continuing_entry(bytes)?;
-    let Some(operation) = entry.decode_section::<ShardRecord>()? else {
+    let Some(operation) = entry.decode_section::<Record>()? else {
         return Ok((Record::Beacon, entry));
     };
     if entry.sections().len() != 1 { return Err(mixed_entry()); }
-    Ok((Record::Shard(operation), HistoryEntry::default()))
+    Ok((operation, HistoryEntry::default()))
 }
 
 pub fn continuing_entry(bytes: &[u8]) -> Result<HistoryEntry> {
@@ -710,9 +713,10 @@ pub fn commits_beyond_erasure(entry: &Entry<Record>) -> Result<bool> {
     }
     Ok(match &entry.record {
         Record::Beacon => false,
+        Record::Reservation(_) => true,
         Record::Shard(ShardRecord::Held { .. }) => false,
         Record::Shard(ShardRecord::Place { .. } | ShardRecord::Adopted { .. }) => true,
-        Record::Shard(ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. } | ShardRecord::Reservation { .. }) => true,
+        Record::Shard(ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. }) => true,
         Record::Shard(ShardRecord::ScopedGrant { .. } | ShardRecord::Lease { .. } | ShardRecord::FenceIntent { .. }
             | ShardRecord::LossBatch { .. } | ShardRecord::LossOwnerDecided { .. }) => true,
         Record::Shard(ShardRecord::ShardLossDeclared { .. } | ShardRecord::ShardSuccession { .. } | ShardRecord::OwnerSegment { .. }) => true,

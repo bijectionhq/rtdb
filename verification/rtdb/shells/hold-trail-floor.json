@@ -16,7 +16,7 @@
         "rust/crates/fold-persisted/src/history.rs"
       ],
       "require": {
-        "HT a restored checkpoint checks that the trail covers the history floor": "let placement = ShardPlacement::restore_sections\\(snapshots\\)\\?;[\\s\\S]*?placement.require_hold_trail\\(index.retention.raised.map_or\\(0, \\|raised\\| raised.position\\)\\)\\?;\\s*Ok\\(Self\\(census, placement\\)\\)"
+        "HT a restored checkpoint checks that the trail covers the history floor": "let placement = ShardPlacement::restore_sections\\(snapshots, reservation_bytes\\)\\?;[\\s\\S]*?placement.require_hold_trail\\(index.retention.raised.map_or\\(0, \\|raised\\| raised.position\\)\\)\\?;\\s*Ok\\(Self\\(census, placement, reservations\\)\\)"
       }
     },
     {
@@ -24,7 +24,7 @@
         "rust/crates/fold-persisted/proto/placement.proto"
       ],
       "require": {
-        "H.10.1 the retired placement field number is reserved": "(?ms)^message ShardPlacementSnapshot \\{(?:(?!^\\}).)*?^  reserved 26;\\s*reserved \"trail\";"
+        "H.10.1 the retired placement field number is reserved": "(?ms)^message ShardPlacementSnapshot \\{(?:(?!^\\}).)*?^  reserved 26;\\s*reserved \"trail\";.*?^message PlacedHeadSnapshot \\{(?:(?!^\\}).)*?^  reserved 26;\\s*reserved \"trail\";"
       },
       "forbid": {
         "H.10.1 trail field inside placement.proto": "\\bPlacementTrail\\w*\\b|\\btrail\\s*="
@@ -35,7 +35,7 @@
         "rust/crates/fold-persisted/build.rs"
       ],
       "require": {
-        "H.10.1 the trail has a separate descriptor and the old placement schema skips only its new reservations": "\\(\"PLACEMENT_TRAIL\", \"placement_trail.proto\", \"PlacementTrailSnapshot\"\\)[\\s\\S]*?\"placement.proto\", \"placement_trail.proto\",[\\s\\S]*?if path == \"placement.proto\" \\{[\\s\\S]*?if message.name\\(\\) == \"ShardPlacementSnapshot\" \\{\\s*message.reserved_range.retain\\(\\|range\\| \\(range.start, range.end\\) != \\(Some\\(26\\), Some\\(27\\)\\)\\);\\s*message.reserved_name.retain\\(\\|name\\| name != \"trail\"\\);"
+        "H.10.1 the placement trail retains its separate descriptor": "\\(\"PLACEMENT_TRAIL\", \"placement_trail.proto\", \"PlacementTrailSnapshot\"\\)[\\s\\S]*?\"placement.proto\", \"placement_trail.proto\","
       }
     },
     {
@@ -44,6 +44,14 @@
       ],
       "require": {
         "H.10.1 the trail snapshot family is admitted lazily": "inventory\\.add_lazy::<crate::history::PlacementTrailSnapshot>\\(\\)\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/fold-persisted/src/history/reservation.rs"
+      ],
+      "require": {
+        "H.10.1 the base reservation checkpoint retains the pre-H.10 schema identity (seam decision 17 Q1)": "(?s)const PRE_H10_SCHEMA: SchemaId = SchemaId\\(\\[\\s*0xa3, 0x4d, 0xfa, 0xd0, 0x3f, 0x38, 0x9d, 0xbc, 0xd5, 0xa8, 0x10, 0xcc, 0x6e, 0x6e, 0x10, 0xde,\\s*0x22, 0x15, 0xc4, 0x95, 0x1a, 0xc8, 0x77, 0xa6, 0xb5, 0x2d, 0xe5, 0x2b, 0x45, 0xa7, 0x06, 0x59,\\s*\\]\\);.*?impl Schema for ReservationSnapshot \\{\\s*const NAME: &\\x27static str = \"rtdb.fold.ShardPlacementSnapshot\";\\s*const ID: SchemaId = PRE_H10_SCHEMA;"
       }
     }
   ],

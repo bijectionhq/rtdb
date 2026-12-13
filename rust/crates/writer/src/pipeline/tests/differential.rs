@@ -681,14 +681,14 @@ pub fn compare(golden: &Json, current: &Json) -> Vec<String> {
 /// Unlike [`compare`], it needs no golden bytes, so it holds across format changes.
 pub async fn n1_structure(workload: &Workload) -> Result<Vec<String>> {
     use rtdb_fold_persisted::history::{AnchorAttempts, CarriesFolded, PlacementSnapshot, PlacementTrailSnapshot};
-    use rtdb_format::log_record::shard::ShardRecord;
+    use rtdb_format::log_record::Record;
     use rtdb_history::frame_header::{FrameCoordinates, FrameStream};
     use rtdb_tx::log_entry::OpenedBody;
     use rtdb_unit_store::record_payload::RecordKeys;
     use rtdb_value::schema::Schema;
 
     const PLACED_ONLY: &[&str] = &[
-        ShardRecord::NAME, PlacementSnapshot::NAME, PlacementTrailSnapshot::NAME, CarriesFolded::NAME, "rtdb.fold.VersionedCarries",
+        Record::NAME, PlacementSnapshot::NAME, PlacementTrailSnapshot::NAME, CarriesFolded::NAME, "rtdb.fold.VersionedCarries",
         AnchorAttempts::NAME,
     ];
 
@@ -718,6 +718,7 @@ pub async fn n1_structure(workload: &Workload) -> Result<Vec<String>> {
         let Some(payload) = keys.open(coordinates.address(lsn)?, header, &record.plain_commit, stored.ciphertext).await? else { continue };
         let (_, body) = rtdb_tx::log_entry::payload_body(payload.plaintext(), header, lsn)?;
         match body {
+            OpenedBody::Reservation(_) => {}
             OpenedBody::Shard(shard) => {
                 let kind = shard.name();
                 broken.push(format!("frame at {position}: a {kind} record at N = 1"));

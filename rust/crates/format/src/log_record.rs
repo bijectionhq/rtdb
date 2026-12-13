@@ -3,6 +3,7 @@
 mod wire;
 
 use prost::Message;
+use reservation::ReservationRecord;
 use crate::log_record::shard::{RecordScope, ShardRecord};
 use rtdb_value::{error::{Anomaly, Result}, schema::{Framed, Schema, SchemaId, behind_schema}};
 
@@ -15,6 +16,8 @@ pub enum Record {
     /// Carries nothing of its own. A writer appends it when no other append follows its newest within β, so that
     /// append's keeper-witnessed interval folds into a signed entry's header.
     Beacon,
+    /// A durable event of the base reservation book.
+    Reservation(ReservationRecord),
     /// A record kind reserved for a database of more than one stream, which a database of one stream never writes and
     /// refuses to replay.
     Shard(ShardRecord),
@@ -26,6 +29,7 @@ impl Record {
     pub fn scope(&self) -> RecordScope {
         match self {
             Self::Beacon => RecordScope::Stream,
+            Self::Reservation(_) => RecordScope::Global,
             Self::Shard(record) => record.scope(),
         }
     }
@@ -46,20 +50,19 @@ impl Record {
     }
 }
 
-impl Schema for ShardRecord {
+impl Schema for Record {
     const NAME: &'static str = "rtdb.format.ShardOperation";
     const ID: SchemaId = SchemaId(*b"RTDB shard operation section v1\0");
 
     fn encode(&self) -> Result<Vec<u8>> {
-        Ok(wire::Record::from_shard(self)?.encode_to_vec())
+        wire::Record::from_log(self)?.map(|wire| wire.encode_to_vec())
+            .ok_or_else(|| invalid("A Beacon carries no operation section"))
     }
 
     fn try_decode(bytes: &[u8]) -> Result<Self> {
         let wire = wire::Record::decode_live(bytes)?;
-        let Record::Shard(record) = Record::try_from(wire)? else {
-            return Err(invalid("A shard operation section lacks its operation"));
-        };
-        if record.encode()? != bytes { return Err(invalid("Noncanonical shard operation")); }
+        let record = Self::try_from(wire)?;
+        if Schema::encode(&record)? != bytes { return Err(invalid("Noncanonical shard operation")); }
         Ok(record)
     }
 }
@@ -79,10 +82,10 @@ pub enum XactCutoverScan {
 impl ShardRecord {
     /// Classify one operation section without returning a legacy Xact to a replay reader.
     pub fn scan_xact_cutover(section: &Framed) -> Result<XactCutoverScan> {
-        if section.family() != Self::NAME {
+        if section.family() != Record::NAME {
             return Err(Anomaly::from_code(rtdb_value::errors::WRONG_FAMILY, "The Xact cutover scan expects a shard operation"));
         }
-        if !Self::reads(section.schema()) {
+        if !Record::reads(section.schema()) {
             return Err(behind_schema(section.family(), section.schema()));
         }
         let bytes = section.bytes();
@@ -108,4 +111,5 @@ pub(crate) fn invalid(message: impl Into<String>) -> Anomaly {
 #[cfg(test)]
 mod tests;
 
+pub mod reservation;
 pub mod shard;

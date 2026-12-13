@@ -145,7 +145,7 @@ impl super::WriterCore {
     pub(super) async fn redeem_local_conflict(
         &mut self, epoch: u64, conflict: AfterConflict, requirement: Requirement, deadline: Timestamp,
     ) -> Result<Grant> {
-        use rtdb_format::log_record::{Record, shard::{ReservationEvent, ShardRecord}};
+        use rtdb_format::log_record::{Record, reservation::{ReservationEvent, ReservationRecord}};
         use rtdb_typed::reservation::{Footprint, LiveCharge};
         use rtdb_fold_persisted::history::RedemptionState;
         use rtdb_value::error::Anomaly;
@@ -177,8 +177,8 @@ impl super::WriterCore {
         if deciding.predecessor < head.meta.raised_floor().map_or(0, |floor| floor.position) {
             return Err(rtdb_tx::transact::reservation_refused(Refusal::InvalidTicket));
         }
-        let placement = head.meta.shard_placement();
-        match placement.redemption_state(deciding, conflict.principal()) {
+        let reservations = head.meta.reservation_register();
+        match reservations.redemption_state(deciding, conflict.principal()) {
             RedemptionState::Replay(receipt) => return Ok(receipt.grant(basis.database_id())),
             RedemptionState::Refused => return Err(Anomaly::from_code(rtdb_tx::errors::RESERVATION_REDEEMED, "The deciding conflict was redeemed already for another caller")),
             RedemptionState::Fresh => {}
@@ -186,21 +186,21 @@ impl super::WriterCore {
 
         let limits = self.reservation_limits().await?.ok_or_else(|| rtdb_tx::transact::reservation_refused(Refusal::Disabled))?;
         let now = self.reservation_now();
-        let mut book = placement.reservation_book(now, incarnation)?;
+        let mut book = reservations.reopen_local_book(now, incarnation)?;
         book.resume_above(basis.position());
         let footprint = Footprint::encode_all(conflict.footprint().map_err(rtdb_tx::transact::reservation_refused)?)
             .map_err(rtdb_tx::transact::reservation_refused)?;
         let principal = conflict.principal();
         let grant = book.reserve(basis.database_id(), incarnation, conflict, requirement.clone(), now, deadline, limits.turn_limits())
             .map_err(rtdb_tx::transact::reservation_refused)?;
-        limits.require_stock(LiveCharge { principal, class: requirement.digest(), lease_micros: grant.lease_micros }, placement.reservation_charges(now, incarnation))
+        limits.require_stock(LiveCharge { principal, class: requirement.digest(), lease_micros: grant.lease_micros }, reservations.reservation_charges(now, incarnation))
             .map_err(rtdb_tx::transact::reservation_refused)?;
 
         let mut records = Vec::new();
-        if let Some((sequence, _)) = placement.reservations().find(|(sequence, turn)| *sequence <= incarnation || turn.lapse <= now.0) {
-            records.push(Record::Shard(ShardRecord::Reservation { sequence, event: ReservationEvent::Lapsed }));
+        if let Some((sequence, _)) = reservations.reservations().find(|(sequence, turn)| *sequence <= incarnation || turn.lapse <= now.0) {
+            records.push(Record::Reservation(ReservationRecord { sequence, event: ReservationEvent::Lapsed }));
         }
-        records.push(Record::Shard(ShardRecord::Reservation {
+        records.push(Record::Reservation(ReservationRecord {
             sequence: grant.ticket.sequence(),
             event: ReservationEvent::Redeemed {
                 principal, requirement, lapse: grant.lapse.0, footprint, predecessor: deciding.predecessor,
@@ -231,7 +231,7 @@ impl super::WriterCore {
         let head = self.head();
         let basis = head.cut().basis;
         let incarnation = head.meta.incarnation_at(basis.position());
-        let mut book = head.meta.shard_placement().reservation_book(now, incarnation)?;
+        let mut book = head.meta.reservation_register().reopen_local_book(now, incarnation)?;
         if let Some(succession) = self.turns.succession() {
             book.succeed(succession);
         }
@@ -243,7 +243,7 @@ impl super::WriterCore {
     /// book is asked (SHARD-v2 R60 §3, "Reservation book"), at every number of shards:
     /// - Single-log issuance reserves a sequence above the current head, so a restore's marker separates every earlier ticket from
     ///   every ticket issued in the restored incarnation, settled tickets included.
-    /// - Home's sequence is its own, so at N > 1 the restore fence the placement map folds at the `Restored` separates them.
+    /// - Home's sequence is its own, so at N > 1 the restore fence the reservation register folds at the `Restored` separates them.
     /// - A ticket of the database this one succeeded (a fork child or a home-loss successor) names the succession.
     ///
     /// Each is refused [`rtdb_tx::errors::RESERVATION_RESTORED`] naming the restore's marker, or
@@ -260,7 +260,7 @@ impl super::WriterCore {
             };
         }
         if self.is_sharded() {
-            if let Some(fence) = head.meta.shard_placement().reservation_fence() && ticket.sequence() <= fence.through {
+            if let Some(fence) = head.meta.reservation_register().reservation_fence() && ticket.sequence() <= fence.through {
                 return Err(rtdb_tx::transact::reservation_refused(Refusal::Restored { database: basis.database_id(), fence }));
             }
             return Ok(());

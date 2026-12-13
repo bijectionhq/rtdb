@@ -13,7 +13,7 @@ use rtdb_typed::{
     submit::TableChanges,
 };
 
-use rtdb_format::log_record::{Record, shard::{ReservationEvent, ShardRecord}};
+use rtdb_format::log_record::{Record, reservation::{ReservationEvent, ReservationRecord}};
 
 use super::*;
 use super::topology::slot_places;
@@ -133,7 +133,7 @@ async fn an_owner_judges_home_books_check_as_order_turn_does_without_occupancy()
 async fn recorded(database: &Database, wanted: impl Fn(&ReservationEvent) -> bool) {
     for _ in 0..500 {
         let landed = database.log.frames().iter()
-            .any(|(_, frame)| matches!(&frame.record, Record::Shard(ShardRecord::Reservation { event, .. }) if wanted(event)));
+            .any(|(_, frame)| matches!(&frame.record, Record::Reservation(ReservationRecord { event, .. }) if wanted(event)));
         if landed {
             return;
         }
@@ -556,7 +556,7 @@ async fn a_restore_lapses_every_live_turn_and_refuses_each_earlier_ticket_and_co
         Some(fresh.ticket.sequence()), "a new conflict redeems fresh and its ticket is admitted");
 
     let resumed = taken_over(&database).await;
-    assert_eq!(resumed.reservation_fence(), Some(fence), "the fence is the placement map's, folded at the Restored on every replay");
+    assert_eq!(resumed.reservation_fence(), Some(fence), "the fence is folded at the Restored on every replay");
     assert_eq!(resumed.live_turns(), vec![fresh.ticket.sequence()]);
     let stale = Turn { attempt: Some(live.ticket.clone()), standing: Default::default() };
     assert_eq!(resumed.require_current_turn(&stale).unwrap_err().code, rtdb_tx::errors::RESERVATION_RESTORED);

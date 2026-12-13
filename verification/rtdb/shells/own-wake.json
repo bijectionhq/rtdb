@@ -11,8 +11,8 @@
         "a woken root above Stream is the own log's and one at or below it is home's log's": "let covers_own_log = listed\\.as_ref\\(\\)\\.is_some_and\\(\\|root\\| writer\\.note_listed_root\\(root, since\\)\\);[\\s\\S]*?if let Some\\(root\\) = listed \\{\\s*if covers_own_log \\{\\s*self\\.gate_of\\(shard\\)\\.rooted\\(&root\\);",
         "the wake ends with home's beacon": "home\\.beacon\\(\\)\\.await\\s*\\}",
         "the one trim floor (a pin, the Stream, once per root) is shared by home's trim and a seated node's (SHARD-v2 R1)": "pub\\(crate\\)\\s+fn\\s+trim_due\\(root:\\s*&ShardRoot,\\s*since:\\s*Version,\\s*trimmed:\\s*Option<Lsn>,\\s*pinned:\\s*bool,\\s*open:\\s*Option<Version>\\)\\s*->\\s*bool\\s*\\{\\s*!pinned\\s*&&\\s*root\\.frontier\\s*>\\s*since\\s*&&\\s*root\\.through\\.0\\s*>\\s*0\\s*&&\\s*trimmed\\.is_none_or\\(\\|through\\|\\s*through\\s*<\\s*root\\.through\\)",
-        "every shard trim, home's and a seated node's, keeps a segment holding an Xact its shard coordinates until every participant's copy is durable (SHARD-v2 §4 X9)": "&&\\s*open\\.is_none_or\\(\\|v\\|\\s*root\\.frontier\\s*<=\\s*v\\)\\s*\\}",
-        "home's own log is not trimmed while home coordinates a transaction a participant has not copied (SHARD-v2 §4 X9)": "if let Some\\(sharded\\) = core\\.sharded\\(\\)\\s*&& let Err\\(error\\) = sharded\\.check_home_xact_trim\\(\\)\\.await\\s*\\{[^}]*return;"
+        "every shard trim, home's and a seated node's, keeps a segment holding an Xact its shard coordinates until every participant's copy is durable (SHARD-v2 \u00a74 X9)": "&&\\s*open\\.is_none_or\\(\\|v\\|\\s*root\\.frontier\\s*<=\\s*v\\)\\s*\\}",
+        "home's own log is not trimmed while home coordinates a transaction a participant has not copied (SHARD-v2 \u00a74 X9)": "if let Some\\(sharded\\) = core\\.sharded\\(\\)\\s*&& let Err\\(error\\) = sharded\\.check_home_xact_trim\\(\\)\\.await\\s*\\{[^}]*return;"
       }
     },
     {
@@ -27,7 +27,7 @@
         "an own-log gate counts only frames its own log holds: a shard over U asks its own flush": "self\\.gates\\(\\)\\.iter\\(\\)\\.filter\\(\\|\\(_,\\s*gate\\)\\|\\s*gate\\.must_flush\\(\\)\\)\\.map\\(\\|\\(shard,\\s*_\\)\\|\\s*\\*shard\\)\\.collect\\(\\)",
         "an own log is trimmed only through a listed root above Stream, once per root": "let \\(root, stream\\) = \\(self\\.roots\\.get\\(shard\\)\\?, placement\\.stream_of\\(\\*shard\\)\\?\\);\\s*let since = Version\\(stream\\.since\\);\\s*let last = self\\.trimmed\\.get\\(shard\\)\\.copied\\(\\);\\s*let reader = self\\.writers\\.get\\(shard\\)[^;]*;\\s*\\(trim_due\\(root, since, last, false, None\\)[\\s\\S]*?let mut trim_floor = reader\\.lock_trim\\(\\)\\.await;[\\s\\S]*?if !trim_due\\(&root, since, last, reader\\.pinned\\(\\), open\\)"
       },
-      "note": "Rebound for R104 RC-K11 G1 (scale limits rev 3 §7.1) on the SHARD-v2 lifecycle."
+      "note": "Rebound for R104 RC-K11 G1 (scale limits rev 3 \u00a77.1) on the SHARD-v2 lifecycle."
     },
     {
       "paths": [
@@ -76,7 +76,7 @@
         "rust/crates/tx/src/log_entry.rs"
       ],
       "require": {
-        "a copied frame never drops a record": "pub\\s+fn\\s+encode_continuing\\(record:\\s*&Record,\\s*sections:\\s*&HistoryEntry\\)\\s*->\\s*Result<Vec<u8>>\\s*\\{\\s*match\\s+record\\s*\\{\\s*Record::Beacon\\s+if\\s+sections\\.section\\(ShardRecord::NAME\\)\\.is_none\\(\\)\\s*=>\\s*sections\\.encode\\(\\),\\s*Record::Shard\\(operation\\)\\s+if\\s+sections\\.is_empty\\(\\)\\s*=>\\s*HistoryEntry::single\\(operation\\)\\?\\.encode\\(\\),\\s*_\\s*=>\\s*Err\\(mixed_entry\\(\\)\\),\\s*\\}\\s*\\}[\\s\\S]*?fn\\s+mixed_entry\\(\\)\\s*->\\s*Anomaly\\s*\\{\\s*Anomaly::from_code\\(crate::errors::MIXED_ENTRY,[^\\n]*\\)\\s*\\}[\\s\\S]*?pub\\s+fn\\s+copied_frame\\(version:\\s*rtdb_value::coord::Version,\\s*record:\\s*&Record,\\s*sections:\\s*&HistoryEntry\\)\\s*->\\s*Result<Vec<u8>>\\s*\\{\\s*let\\s+body\\s*=\\s*encode_continuing\\(record,\\s*sections\\)\\.map_err\\(\\|error\\|\\s*\\{\\s*if\\s+error\\.code\\s*==\\s*crate::errors::MIXED_ENTRY\\s*\\{\\s*Anomaly::from_code\\(crate::errors::COPIED_FRAME_AMBIGUOUS,[^\\n]*\\)\\s*\\}\\s*else\\s*\\{\\s*error\\s*\\}\\s*\\}\\)\\?;\\s*let\\s+mut\\s+bytes\\s*=\\s*version\\.0\\.to_be_bytes\\(\\)\\.to_vec\\(\\);\\s*bytes\\.extend\\(body\\);\\s*Ok\\(bytes\\)\\s*\\}"
+        "a copied frame never drops a record": "pub\\s+fn\\s+encode_continuing\\(record:\\s*&Record,\\s*sections:\\s*&HistoryEntry\\)\\s*->\\s*Result<Vec<u8>>\\s*\\{\\s*match\\s+record\\s*\\{\\s*Record::Beacon\\s+if\\s+sections\\.section\\(Record::NAME\\)\\.is_none\\(\\)\\s*=>\\s*sections\\.encode\\(\\),\\s*Record::Reservation\\(_\\)\\s*\\|\\s*Record::Shard\\(_\\)\\s+if\\s+sections\\.is_empty\\(\\)\\s*=>\\s*HistoryEntry::single\\(record\\)\\?\\.encode\\(\\),\\s*_\\s*=>\\s*Err\\(mixed_entry\\(\\)\\),\\s*\\}\\s*\\}[\\s\\S]*?fn\\s+mixed_entry\\(\\)\\s*->\\s*Anomaly\\s*\\{\\s*Anomaly::from_code\\(crate::errors::MIXED_ENTRY,[^\\n]*\\)\\s*\\}[\\s\\S]*?pub\\s+fn\\s+copied_frame\\(version:\\s*rtdb_value::coord::Version,\\s*record:\\s*&Record,\\s*sections:\\s*&HistoryEntry\\)\\s*->\\s*Result<Vec<u8>>\\s*\\{\\s*let\\s+body\\s*=\\s*encode_continuing\\(record,\\s*sections\\)\\.map_err\\(\\|error\\|\\s*\\{\\s*if\\s+error\\.code\\s*==\\s*crate::errors::MIXED_ENTRY\\s*\\{\\s*Anomaly::from_code\\(crate::errors::COPIED_FRAME_AMBIGUOUS,[^\\n]*\\)\\s*\\}\\s*else\\s*\\{\\s*error\\s*\\}\\s*\\}\\)\\?;\\s*let\\s+mut\\s+bytes\\s*=\\s*version\\.0\\.to_be_bytes\\(\\)\\.to_vec\\(\\);\\s*bytes\\.extend\\(body\\);\\s*Ok\\(bytes\\)\\s*\\}"
       }
     },
     {
@@ -92,7 +92,7 @@
         "rust/crates/shard/src/owner/writer.rs"
       ],
       "require": {
-        "a listed root seeds a local LSN only above the current stream's registration (SHARD-v2 §2, R60 L4)": "self\\.note_rooted\\(root\\.frontier\\);\\s*let covers_own_log = root\\.frontier > own_since;\\s*if covers_own_log \\{\\s*self\\.note_frame\\(root\\.frontier, logkeeper_contract::Lsn\\(root\\.through\\.0\\)\\);"
+        "a listed root seeds a local LSN only above the current stream's registration (SHARD-v2 \u00a72, R60 L4)": "self\\.note_rooted\\(root\\.frontier\\);\\s*let covers_own_log = root\\.frontier > own_since;\\s*if covers_own_log \\{\\s*self\\.note_frame\\(root\\.frontier, logkeeper_contract::Lsn\\(root\\.through\\.0\\)\\);"
       }
     }
   ]

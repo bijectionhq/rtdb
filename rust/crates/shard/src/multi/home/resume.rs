@@ -104,8 +104,11 @@ impl HomeResume {
                     if let Some(restored) = restored_section(&frame.sections)? {
                         meta = meta.fence_reservations(version.0, restored.position.0, Some(restored.cap));
                     }
+                    if let Record::Reservation(record) = &frame.record {
+                        meta = meta.fold_reservation(record)?;
+                    }
                     if let Record::Shard(placement @ (ShardRecord::Place { .. } | ShardRecord::Prepare { .. } | ShardRecord::Stream { .. }
-                        | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. } | ShardRecord::Reservation { .. } | ShardRecord::ScopedGrant { .. }
+                        | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. } | ShardRecord::ScopedGrant { .. }
                         | ShardRecord::ShardSuccession { .. } | ShardRecord::ShardLossDeclared { .. } | ShardRecord::OwnerSegment { .. }
                         | ShardRecord::Lease { .. } | ShardRecord::ScanCovered { .. } | ShardRecord::CutoverChecked { .. })) = &frame.record
                     {

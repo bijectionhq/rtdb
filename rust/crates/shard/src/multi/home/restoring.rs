@@ -68,7 +68,7 @@ impl HomeState {
         if on_behalf {
             return Ok(Vec::new());
         }
-        let client = |record: &Record| !matches!(record, Record::Shard(_));
+        let client = |record: &Record| matches!(record, Record::Beacon);
         if !self.loss_epochs.is_empty() {
             return Ok(batch.frames.iter().filter(|frame| client(&frame.record)).map(|frame| frame.version).collect());
         }

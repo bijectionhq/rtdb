@@ -3,6 +3,7 @@ use rtdb_value::error::{Anomaly, Result};
 
 use super::invalid;
 
+mod reservation;
 mod shard;
 
 #[derive(Message)]
@@ -36,7 +37,7 @@ enum Kind {
     Adoption(shard::Adoption),
     // SHARD-v2 R40: one event of home's durable reservation book. Additive: a reader that predates it refuses the frame.
     #[prost(message, tag = "59")]
-    Reservation(shard::Reservation),
+    Reservation(reservation::Reservation),
     // SHARD-v2 §5.1 K5, R56: home's write-ahead record of a scoped erase's grant. Additive: a reader that predates it refuses the frame.
     #[prost(message, tag = "60")]
     ScopedGrant(shard::ScopedGrant),
@@ -100,6 +101,7 @@ impl Record {
     pub(super) fn from_log(record: &super::Record) -> Result<Option<Self>> {
         Ok(match record {
             super::Record::Beacon => None,
+            super::Record::Reservation(record) => Some(Self { kind: Some(Kind::Reservation(reservation::encode(record))) }),
             super::Record::Shard(record) => Some(Self::from_shard(record)?),
         })
     }
@@ -114,8 +116,10 @@ impl Record {
         if let Some(Kind::Xact(xact)) = self.kind {
             return shard::scan_xact(xact);
         }
-        let super::Record::Shard(record) = super::Record::try_from(self)? else {
-            return Err(invalid("A shard operation section lacks its operation"));
+        let record = match super::Record::try_from(self)? {
+            super::Record::Shard(record) => record,
+            super::Record::Reservation(_) => return Ok(XactCutoverScan::Ready),
+            super::Record::Beacon => return Err(invalid("A shard operation section lacks its operation")),
         };
         Ok(match record {
             ShardRecord::Mark { w, last_grant, .. } => XactCutoverScan::Mark { through: w, last_grant },
@@ -146,7 +150,7 @@ impl TryFrom<Record> for super::Record {
                 Kind::Mark(mark) => Self::Shard(shard::mark(mark)?),
                 Kind::Lease(lease) => Self::Shard(shard::lease(lease)?),
                 Kind::Adoption(adoption) => Self::Shard(shard::adoption(adoption)),
-                Kind::Reservation(reservation) => Self::Shard(shard::reservation(reservation)?),
+                Kind::Reservation(record) => Self::Reservation(reservation::decode(record)?),
                 Kind::Xact(xact) => Self::Shard(shard::xact(xact)?),
                 Kind::Held(held) => Self::Shard(shard::held(held)?),
                 Kind::FenceIntent(intent) => Self::Shard(shard::fence_intent(intent)?),

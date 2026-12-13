@@ -1522,7 +1522,7 @@ async fn local_reservation_defers_a_candidate_until_the_holder_settles_and_repla
         PRINCIPAL, submission(&cell, &writer, 2, vec![], vec![put_value(b"k", b"first")]),
     ).with_turn(Turn { attempt: Some(issued.ticket.clone()), standing: Standing::new(class.sets(), |set| set.tokens()).unwrap() });
     let settled = writer.apply_transaction(&own).await.unwrap();
-    assert_eq!(writer.head().meta.shard_placement().reservations().count(), 0);
+    assert_eq!(writer.head().meta.reservation_register().reservations().count(), 0);
     cell.reach(settled.system_time.0 + 1);
     let later = writer.apply_transaction(&competing).await.unwrap();
     assert!(later.basis.position() > settled.basis.position());
@@ -1533,7 +1533,7 @@ async fn local_reservation_defers_a_candidate_until_the_holder_settles_and_repla
     // A lost reply after the turn settled and lapsed replays the original grant, never a fresh turn (as at home).
     let again = writer.redeem_local_conflict(epoch, conflict_at(4), class.clone(), deadline).await.unwrap();
     assert_eq!(again.ticket, issued.ticket);
-    assert_eq!(writer.head().meta.shard_placement().reservations().count(), 0, "the replay reopens no turn");
+    assert_eq!(writer.head().meta.reservation_register().reservations().count(), 0, "the replay reopens no turn");
 }
 
 #[tokio::test]

@@ -2,6 +2,11 @@
 -- Each persisted family reads and writes its current schema identity.
 -- Frame reading, restoration and candidate admission refuse superseded identities as BehindSchema.
 -- A persisted name retired through schema evolution requires a replacement identity and refusal of the previous identity.
+-- The base Reservation record uses tag 59 of rtdb.format.ShardOperation and retains the current schema identity and event encoding.
+-- The reservation register checkpoints in rtdb.fold.ShardPlacementSnapshot with its pre-H.10 identity and only version zero, live turns, redemptions and the restore fence.
+-- An absent reservation register emits no checkpoint section.
+-- The placed snapshot and trail carry the placement register independently.
+-- Old combined placed checkpoints refuse rather than opening as a base reservation journal.
 -- The current history pin and retention checkpoint identities carry cursor enrollments.
 -- A text sample without corrections omits the corrections field and restores an empty list.
 -- History subsystem: positions, cuts, log fold, recovery (image capture, install, cursor, base selection),

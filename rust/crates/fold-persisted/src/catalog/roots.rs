@@ -111,7 +111,8 @@ pub fn admit_placed_birth(head: &DbHead) -> Result<DbHead> {
     register_placed_schemas(&mut placed)?;
     let inventory = host_inventory();
     match head.admitted_schemas().lazy_admissions_for(&inventory, |family| {
-        placed.lazy_write_schemas().any(|(name, _)| family == name)
+        family == <rtdb_format::log_record::Record as rtdb_value::schema::Schema>::NAME
+            || placed.lazy_write_schemas().any(|(name, _)| family == name)
     })? {
         Some(admission) => head.admit_schemas(admission, &inventory),
         None => Ok(head.clone()),
@@ -120,6 +121,8 @@ pub fn admit_placed_birth(head: &DbHead) -> Result<DbHead> {
 
 pub(crate) fn base_inventory() -> rtdb_history::admission::SchemaInventory {
     let mut inventory = rtdb_history::admission::SchemaInventory::default();
+    inventory.add_lazy::<crate::history::ReservationSnapshot>().expect("unique schema family");
+    inventory.add_lazy::<rtdb_format::log_record::Record>().expect("unique schema family");
     inventory.add::<rtdb_history::Entry>().expect("unique schema family");
     inventory.add::<rtdb_history::admission::SchemaAdmitted>().expect("unique schema family");
     inventory.add::<rtdb_history::lineage::Birth>().expect("unique schema family");
@@ -179,7 +182,6 @@ pub(crate) fn base_inventory() -> rtdb_history::admission::SchemaInventory {
 
 fn register_placed_schemas(inventory: &mut rtdb_history::admission::SchemaInventory) -> Result<()> {
     // R60 RE5(a): logged only by the owners of a placed database, so admitted with the placement map's, never by an open.
-    inventory.add_lazy::<rtdb_format::log_record::shard::ShardRecord>()?;
     inventory.add_lazy::<crate::history::PurgeLogged>()?;
     inventory.add_lazy::<crate::history::PurgeFrontiers>()?;
     // R60 P1 K-a: logged only by the home of a placed database, so admitted with the placement map's, never by an open.

@@ -124,7 +124,23 @@ message ScopedGrantEntry {
   repeated uint64 unit_cells = 8;
 }
 
+// The base reservation checkpoint retains its historical family name and schema ID.
 message ShardPlacementSnapshot {
+  optional uint64 version = 1;
+  reserved 2 to 14, 16 to 19, 22 to 25, 27;
+  reserved 26;
+  reserved "trail";
+  reserved "ranges", "epochs", "streams", "prepared", "lease", "mark_w",
+           "last_grants", "fences", "erased_units", "seats", "retired", "cells",
+           "adoptions", "registration", "anchors", "markers", "scoped_grants",
+           "issued", "merged", "mark_fold", "binding_premises", "capacity";
+  repeated ReservationEntry reservations = 15;
+  repeated ReservationRedemptionEntry reservation_redemptions = 20;
+  // SHARD-v2 R60 §3: the newest in-place restore that fenced the book.
+  ReservationFenceEntry reservation_fence = 21;
+}
+
+message PlacedHeadSnapshot {
   optional uint64 version = 1;
   repeated PlacedRangeEntry ranges = 2;
   repeated ShardEpochEntry epochs = 3;
@@ -139,19 +155,17 @@ message ShardPlacementSnapshot {
   repeated RetiredStreamEntry retired = 12;
   repeated PlacedCellEntry cells = 13;
   repeated AdoptionEntry adoptions = 14;
-  repeated ReservationEntry reservations = 15;
   // SHARD-v2 §5.1, R56, additive: where the database stands in registering (1 scanning, from its first split's `Prepare`; 2
   // placed, from its first `Place`; absent never placed), this shard's markers, and home's owed scoped grants. A database
   // never placed writes none of them. The anchors this shard owns are not here: a root names them on an anchor-table page of
   // the catalog (SHARD-v2 §5.1 §2).
   optional uint32 registration = 16;
+  reserved 15, 20, 21;
+  reserved "reservations", "reservation_redemptions", "reservation_fence";
   reserved 17;
   reserved "anchors";
   repeated UnitMarkerEntry markers = 18;
   repeated ScopedGrantEntry scoped_grants = 19;
-  repeated ReservationRedemptionEntry reservation_redemptions = 20;
-  // SHARD-v2 R60 §3, additive: the newest in-place restore that fenced home's reservation book. A database never placed writes none.
-  ReservationFenceEntry reservation_fence = 21;
   // SHARD-v2 R60 §1 F1, additive: each shard's issued bound, which never falls. A database whose home issued nothing to a shard
   // writing its own database, and every database of one shard, writes none.
   repeated LastGrantEntry issued = 22;

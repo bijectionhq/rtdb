@@ -9,11 +9,11 @@
 //! turn's footprint is deferred before it holds any effect: its decision is withdrawn and its versions released.
 //!
 //! **Durable book.** The book is home's record, not its memory (K1 point 3: a dominating writer waits at most the queued
-//! reservations times the attempt lease, and a failover must not requeue a holder). A turn is a [`ShardRecord::Reservation`]
+//! reservations times the attempt lease, and a failover must not requeue a holder). A turn is a [`ReservationRecord`]
 //! of home's own stream: `Reserved` before its ticket is answered, `Ended` when its attempt settles and `Lapsed` when it lapses.
 //! Home appends each only on conflict, in its own batch as it appends a Mark, so the cost is proportional to contention, and every
-//! replay of home's log folds them into the placement map ([`ShardPlacement::reservations`]), which a root checkpoint carries.
-//! A home that takes over rebuilds the book from the map ([`Reservations::resumed`]): the same turns in the same order, so a
+//! replay of home's log folds them into the reservation register ([`ReservationRegister::reservations`]), which a root checkpoint carries.
+//! A home that takes over rebuilds the book from the reservation register ([`Reservations::resumed`]): the same turns in the same order, so a
 //! ticket the old home issued is honoured and no holder requeues behind a turn issued after its own. Each turn is still bounded by
 //! its lease: the turns an `Ended` or a `Lapsed` could not reach, because home stopped first, lapse on replay at their own instant.
 //!
@@ -50,8 +50,8 @@
 
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
-use rtdb_fold_persisted::history::{LiveReservation, RedemptionState, ShardPlacement};
-use rtdb_format::log_record::{Record, shard::{ReservationEvent, ShardRecord}};
+use rtdb_fold_persisted::history::{LiveReservation, RedemptionState, ReservationRegister};
+use rtdb_format::log_record::{Record, reservation::{ReservationEvent, ReservationRecord}};
 use rtdb_index::section::IndexDelta;
 use rtdb_typed::{
     model::TableName,
@@ -87,7 +87,7 @@ pub(super) struct Reservations {
     leases: BTreeMap<u64, u64>,
     /// The deciding conflicts whose redemption is being recorded, or whose record may have landed unanswered: consumed in
     /// memory before home's log holds them, so a concurrent redemption of the same conflict is refused and cannot race the
-    /// record into a second turn ([`Home::redeem_conflict`]). Once a redemption is durable the placement map holds it.
+    /// record into a second turn ([`Home::redeem_conflict`]). Once a redemption is durable the reservation register holds it.
     redeeming: BTreeSet<ConflictId>,
     /// Bumped whenever a turn ends: settled, or lapsed.
     changed: watch::Sender<u64>,
@@ -100,17 +100,12 @@ impl Default for Reservations {
 }
 
 impl Reservations {
-    /// The book of a home resumed over a log whose placement map is `placement`: it holds every turn the map's records hold live,
+    /// The book of a home resumed over a log whose reservation journal is `register`: it holds every turn the register holds live,
     /// in sequence order, and issues no sequence at or below the newest durable lease bound or any turn it restored (V9′). A turn
     /// whose footprint does not decode is dropped, and its ticket is refused `InvalidTicket` as any unknown one is.
-    pub(super) fn resumed(placement: &ShardPlacement) -> Self {
-        let mut reservations = Self::default();
-        reservations.book.resume_above(placement.lease().map_or(0, |lease| lease.through_reservation));
-        // SHARD-v2 R60 §3: the restore fence the map folded at the `Restored` holds after a takeover as before it.
-        if let Some(fence) = placement.reservation_fence() {
-            reservations.book.fence(fence);
-        }
-        for (sequence, turn) in placement.reservations() {
+    pub(super) fn resumed(register: &ReservationRegister, issued_floor: u64) -> Self {
+        let mut reservations = Self { book: register.reservation_book(issued_floor), ..Self::default() };
+        for (sequence, turn) in register.reservations() {
             match restored(turn) {
                 Ok(restored) => {
                     reservations.book.restore(sequence, restored);
@@ -131,8 +126,8 @@ impl Reservations {
 
     /// The in-place restore `fence` names, folded into the book at home's `Restored` (SHARD-v2 R60 §3, "Reservation book"): no
     /// fold, the incarnation rule holds. Every live turn lapses with the `Restored` itself (`Lapsed{reason: Restored}`), its
-    /// waiters woken; no record is appended for them, because the placement map lapses them at the same record on every replay
-    /// ([`ShardPlacement::reservation_fence`]). Every ticket at or below the fence is refused `rtdb/reservation-restored` from now
+    /// waiters woken; no record is appended for them, because the reservation register lapses them at the same record on every replay
+    /// ([`ReservationRegister::reservation_fence`]). Every ticket at or below the fence is refused `rtdb/reservation-restored` from now
     /// on, and the sequence resumes above it.
     pub(super) fn restored(&mut self, fence: RestoreFence) {
         if !self.book.fence(fence).is_empty() {
@@ -167,7 +162,7 @@ impl Reservations {
     }
 }
 
-/// The turn a placement map holds, as the book holds it.
+/// The turn the reservation register holds, as the book holds it.
 fn restored(turn: &LiveReservation) -> std::result::Result<Reservation, Refusal> {
     Ok(Reservation {
         principal: turn.principal,
@@ -210,7 +205,7 @@ fn redemption_state(state: &HomeState, id: ConflictId, conflict: Version, caller
     if let Some(refusal) = stale_conflict(state, cut.basis.database_id(), conflict, Version(id.predecessor)) {
         return Err(rtdb_tx::transact::reservation_refused(refusal));
     }
-    match state.meta.shard_placement().redemption_state(id, caller) {
+    match state.meta.reservation_register().redemption_state(id, caller) {
         RedemptionState::Replay(receipt) => Ok(Some(receipt.grant(cut.basis.database_id()))),
         RedemptionState::Refused => Err(already_redeemed()),
         RedemptionState::Fresh => Ok(None),
@@ -243,7 +238,7 @@ impl Home {
     /// Reserves the next attempt of the caller whose last attempt conflicted (`conflict`), under `requirement`
     /// (K1 point 3): its footprint holds a turn in the database's one sequence, lapsing at the earlier of `deadline` and the
     /// attempt lease. The sequence is issued only under a durable lease bound: past it, the reservation waits for the Mark that
-    /// renews it. The turn is durable in home's log before the ticket is answered ([`ShardRecord::Reservation`]), so a home that
+    /// renews it. The turn is durable in home's log before the ticket is answered ([`ReservationRecord`]), so a home that
     /// takes over honours it. The internal entry point of the adapter's reserve verb.
     ///
     /// **Redemption (SHARD-v2 R40).** A conflict that carries its deciding identity ([`AfterConflict::deciding`]) is a hosted
@@ -391,7 +386,7 @@ impl Home {
     /// Appends one event of the book as a record of home's own stream, a control record that gates no grant, in home's own batch
     /// as a Mark is. Answers where it landed.
     async fn record_turn(self: &Arc<Self>, sequence: u64, event: ReservationEvent) -> Result<Bound> {
-        let record = Record::Shard(ShardRecord::Reservation { sequence, event });
+        let record = Record::Reservation(ReservationRecord { sequence, event });
         self.begin_record(record, rtdb_history::Entry::default(), false, false)?.commit().await
     }
 

@@ -26,7 +26,7 @@ use rtdb_store::register::{Cell, Db, RegisterStore};
 use rtdb_value::coord::{DatabaseId, LogId, SpeculativeGeneration, WriterEpoch};
 use rtdb_keys::tokens::TokenKeyRing;
 use rtdb_unit_store::crypt::tokens::{VerifiedClaims, verify_claims_in};
-use rtdb_format::log_record::{Record, shard::{ReservationEvent, ShardRecord}};
+use rtdb_format::log_record::{Record, reservation::{ReservationEvent, ReservationRecord}, shard::ShardRecord};
 use rtdb_fold_persisted::catalog::PublishRecord;
 use rtdb_tx::transact::{COUNT_RANGE_CONSTRAINT, Decision, Frame, GROUPED_COUNT_CONSTRAINT, LINEARIZABLE, RELATIVE_VALID_TIME, Receipt, ScopedTransact, GuardedWrite, Lookup, TransactState, TransactionRecord, TxKey, read_until};
 use rtdb_fold_persisted::head::HeadState;
@@ -2118,7 +2118,7 @@ impl Writes<'_> {
         self.database.authority()?;
         // Placement changes come from Home (SHARD-v1 §8, §9). The single-log writer also holds its own reservations.
         if let Record::Shard(record) = &record
-            && !matches!(record, ShardRecord::Place { .. } | ShardRecord::Adopted { .. } | ShardRecord::Reservation { .. })
+            && !matches!(record, ShardRecord::Place { .. } | ShardRecord::Adopted { .. })
         {
             return Err(record.unsupported());
         }
@@ -2179,7 +2179,7 @@ impl Writes<'_> {
     /// Appends consecutive control records as one acknowledged group and reports the position of the last.
     pub(super) async fn append_group(&mut self, writer_epoch: AppendAuthority, records: Vec<Record>) -> Result<Lsn> {
         if let Some(Record::Shard(record)) = records.iter()
-            .find(|record| matches!(record, Record::Shard(shard) if !matches!(shard, ShardRecord::Place { .. } | ShardRecord::Adopted { .. } | ShardRecord::Reservation { .. })))
+            .find(|record| matches!(record, Record::Shard(shard) if !matches!(shard, ShardRecord::Place { .. } | ShardRecord::Adopted { .. })))
         {
             return Err(record.unsupported());
         }
@@ -2328,7 +2328,8 @@ pub fn pipeline_closed() -> Anomaly {
 enum Anchor {
     Witnessed(Timestamp),
     Control { section: rtdb_history::Section, version: u64 },
-    Ordering { record: ShardRecord, version: u64 },
+    Placement { record: ShardRecord, version: u64 },
+    Reservation(ReservationRecord),
 }
 
 impl Anchor {
@@ -2336,7 +2337,8 @@ impl Anchor {
         match self {
             Self::Witnessed(lo) => pipeline.fold_witness(lo),
             Self::Control { section, version } => pipeline.fold_control(|meta| meta.fold_control(&section, version)),
-            Self::Ordering { record, version } => pipeline.fold_control(|meta| meta.fold_shard_record(&record, version)),
+            Self::Placement { record, version } => pipeline.fold_control(|meta| meta.fold_shard_record(&record, version)),
+            Self::Reservation(record) => pipeline.fold_control(|meta| meta.fold_reservation(&record)),
         }
     }
 }
@@ -2346,8 +2348,9 @@ impl Anchor {
 fn control_anchors(record: &Record, sections: &rtdb_history::Entry, version: u64) -> Vec<Anchor> {
     use rtdb_value::schema::Schema;
     let ordering = match record {
-        Record::Shard(ordering @ (ShardRecord::Place { .. } | ShardRecord::Reservation { .. })) =>
-            Some(Anchor::Ordering { record: ordering.clone(), version }),
+        Record::Shard(place @ ShardRecord::Place { .. }) =>
+            Some(Anchor::Placement { record: place.clone(), version }),
+        Record::Reservation(record) => Some(Anchor::Reservation(record.clone())),
         _ => None,
     };
     let controls = sections.sections().iter()
@@ -2646,7 +2649,7 @@ mod waiting_tests {
         ).await.unwrap();
         assert!(matches!(receipt.adapter, Some(Evidence::Applied { .. })), "{receipt:?}");
         assert_eq!(writer.head().meta.staging_root().charged_bytes(), 0);
-        assert_eq!(writer.head().meta.shard_placement().reservations().count(), 0, "the turn ended in the publication's receipt frame");
+        assert_eq!(writer.head().meta.reservation_register().reservations().count(), 0, "the turn ended in the publication's receipt frame");
     }
 
     #[tokio::test]

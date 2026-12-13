@@ -1,7 +1,6 @@
 //! The versioned placement map of a database of more than one shard (SHARD-v1 §1, V3, V9): the shard that owns each
 //! place, and each shard's current epoch.
-//! Only a reserved `Place` changes the topology. The register also carries the ordering authority's reservation journal,
-//! which a database of one shard can hold without a placement.
+//! Only a reserved `Place` changes the topology.
 //!
 //! Stage 2 (SHARD-v1 §9 "Moving a shard to stage 2", V7) adds three of home's global records to it: `Prepare`, the
 //! database home is about to create for a shard; `Stream`, the database whose log holds a shard's versions above the
@@ -12,14 +11,14 @@
 use std::{collections::{BTreeMap, BTreeSet}, num::NonZeroU32, sync::Arc};
 
 use prost::Message;
-use rtdb_format::log_record::shard::{LastGrant, MarkIssued, PlaceRange, ReservationEvent, ShardId, ShardRecord};
+use rtdb_format::log_record::shard::{LastGrant, MarkIssued, PlaceRange, ShardId, ShardRecord};
 use rtdb_value::schema::{Framed, Schema, SchemaId};
 use rtdb_history::{Entry, Section};
 use rtdb_value::{coord::Version, cell::{Cell, CellMask, CellRange}, error::{Anomaly, Result}, id::Place, timestamp::Timestamp, unit_digest::UnitAnchorKey};
 use serde::{Deserialize, Serialize};
 
 use crate::{proto, schemas::{
-    PLACEMENT_TRAIL_ID, PLACEMENT_TRAIL_NAME, SHARD_PLACEMENT_SNAPSHOT_ID, SHARD_PLACEMENT_SNAPSHOT_NAME,
+    PLACEMENT_TRAIL_ID, PLACEMENT_TRAIL_NAME, PLACED_HEAD_SNAPSHOT_ID, PLACED_HEAD_SNAPSHOT_NAME,
 }};
 use super::unit_scope::{AnchorChange, BindingPremises, CarriedScopes, Registration, ScopedGrantEntry, UnitAnchor, UnitScopes};
 use rtdb_typed::erase::binding::{BindingPoint, BoundUnit};
@@ -220,22 +219,6 @@ pub struct ShardPlacement {
     /// one shard folds none.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     adoptions: Arc<BTreeMap<u32, BTreeMap<u64, u64>>>,
-    /// Closing Places stay pending until the receiver's durable Adopted is observed by Home.
-    #[serde(skip)]
-    /// The live turns of home's reservation book (`Reservation`, SHARD-v2 R40), by sequence: a `Reserved` adds one, an `Ended` or
-    /// a `Lapsed` removes it. Every replay of home's log and every root checkpoint carries them, so a new home rebuilds the book
-    /// and honours the tickets the old one issued. A database of one shard folds none.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    reservations: Arc<BTreeMap<u64, LiveReservation>>,
-    /// Granted redemptions survive the end of their turn, so reopening a checkpoint cannot revive a consumed conflict.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    reservation_redemptions: Arc<BTreeMap<rtdb_typed::reservation::ConflictId, ReservationRedemption>>,
-    /// The newest in-place restore that fenced home's book (SHARD-v2 R60 §3, "Reservation book"): the restore's own fold lapses
-    /// every live turn and every turn at or below its `through`, live, settled or lapsed, belongs to an incarnation it ended.
-    /// Folded at the `Restored` itself on every replay of a placed database, so a home that takes over refuses every pre-restore
-    /// ticket as the home that restored did. A database never placed folds none, and encodes no byte of it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    reservation_fence: Option<rtdb_typed::reservation::RestoreFence>,
     /// The units' scopes this shard holds (SHARD-v2 §5.1, R56): where the database stands in registering, which every shard
     /// folds from home's first `Prepare` and first `Place`, the anchor table rows whose cells this shard owns, the markers of
     /// its writes, and, at home, the scoped grants whose entries it owes. A database never placed folds none, and encodes no
@@ -385,60 +368,6 @@ impl MergedStream {
 
     /// Whether the database held the shard's stream at the cut `at`: from its `Stream` up to, not including, the merge's `Place`.
     pub fn held_at(&self, at: u64) -> bool { self.since < at && at < self.place }
-}
-
-/// One live turn of home's reservation book, as the `Reservation` records fold it (SHARD-v2 R40): whose it is, the canonical
-/// requirement it holds, the system microsecond it lapses at and its guard footprint in the typed layer's canonical bytes, which this
-/// map carries opaque. The book a home rebuilds on resume is these turns; one a record of `Ended` or `Lapsed` follows is gone.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct LiveReservation {
-    pub principal: [u8; 32],
-    pub requirement: rtdb_value::reservation::Requirement,
-    pub lapse: i64,
-    pub footprint: Vec<u8>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    lease_micros: Option<u64>,
-}
-
-impl LiveReservation {
-    /// The lease this turn was charged at its grant (SHARD-v2 R40), which it holds of both stocks while it lives; `None` for a
-    /// turn recorded `Reserved`, which holds what remains of its lease.
-    pub fn lease_micros(&self) -> Option<u64> { self.lease_micros }
-}
-
-/// A durable grant receipt, with its original charge of one reservation and `lease_micros` of lease time.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ReservationRedemption {
-    pub sequence: u64,
-    pub lapse: i64,
-    pub lease_micros: u64,
-    /// The principal the grant was issued to; `None` for a receipt that predates the field, which is never replayed.
-    #[serde(default)]
-    pub principal: Option<[u8; 32]>,
-}
-
-impl ReservationRedemption {
-    /// The original grant this receipt records, as the redeemer's reply: the ticket, never a fresh turn. A turn that has since
-    /// settled or lapsed is not reopened, because the ticket is judged on its own (a settled attempt replays its receipt, a
-    /// lapsed one ends `Expired`).
-    pub fn grant(&self, database: [u8; 16]) -> rtdb_typed::reservation::Grant {
-        let lapse = Timestamp(self.lapse);
-        rtdb_typed::reservation::Grant {
-            ticket: rtdb_typed::reservation::Ticket::new(database, self.sequence, lapse), lapse, count: 1, lease_micros: self.lease_micros,
-        }
-    }
-}
-
-/// What the durable book says of a redeeming conflict identity (SHARD-v2 R40).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum RedemptionState {
-    /// The identity was never redeemed: a first grant may be recorded.
-    Fresh,
-    /// The same attempt of the same principal redeems again, its reply having been lost: the original grant, whether its turn is
-    /// live, settled or lapsed.
-    Replay(ReservationRedemption),
-    /// The identity was redeemed for another principal (or by a receipt that cannot say): refused `reservation-redeemed`.
-    Refused,
 }
 
 /// V7: home grants no version above `through_version` and no system time above `through_micros` to a shard that writes
@@ -919,149 +848,6 @@ impl ShardPlacement {
         }
         Arc::make_mut(&mut self.adoptions).entry(shard.0).or_default().entry(place).or_insert(at);
         Ok(())
-    }
-
-    /// Folds the `Reservation` event for the turn `sequence` (SHARD-v2 R40). A `Reserved` holds the turn; one the map holds
-    /// already keeps its first record, so a repeated record changes nothing. An `Ended` or a `Lapsed` of a turn the map does not
-    /// hold changes nothing either: the turn was ended already, or its `Reserved` is below a root the map restored from. A turn
-    /// has a sequence above 0, a footprint within [`rtdb_typed::reservation::MAX_FOOTPRINT_BYTES`] and a lapse that is a time.
-    pub(crate) fn reservation(&mut self, sequence: u64, event: &ReservationEvent) -> Result<()> {
-        match event {
-            ReservationEvent::Reserved { principal, requirement, lapse, footprint } => {
-                if sequence == 0 || footprint.len() as u64 > rtdb_typed::reservation::MAX_FOOTPRINT_BYTES {
-                    return Err(Anomaly::from_code(crate::errors::PLACEMENT_INVALID,
-                        "A reservation has a sequence above 0 and a footprint within its byte budget"));
-                }
-                // A turn issued before a restore whose record lands after it is never live (SHARD-v2 R60 §3).
-                if !self.fenced(sequence) {
-                    Arc::make_mut(&mut self.reservations).entry(sequence).or_insert_with(|| LiveReservation {
-                        principal: *principal, requirement: requirement.clone(), lapse: *lapse, footprint: footprint.clone(), lease_micros: None,
-                    });
-                }
-            }
-            ReservationEvent::Redeemed { principal, requirement, lapse, footprint, predecessor, attempt, lease_micros } => {
-                use rtdb_typed::reservation::{ConflictId, Footprint, MAX_FOOTPRINT_BYTES};
-
-                let conflict = ConflictId { predecessor: *predecessor, attempt: *attempt };
-                let receipt = ReservationRedemption { sequence, lapse: *lapse, lease_micros: *lease_micros, principal: Some(*principal) };
-                if let Some(granted) = self.reservation_redemptions.get(&conflict) {
-                    return if *granted == receipt { Ok(()) } else {
-                        Err(Anomaly::from_code(crate::errors::PLACEMENT_INVALID, "A conflict can fund only its first reservation"))
-                    };
-                }
-                if sequence == 0 || *lease_micros == 0 || self.reservations.contains_key(&sequence)
-                    || footprint.len() as u64 > MAX_FOOTPRINT_BYTES
-                    || !Footprint::decode_all(footprint).is_ok_and(|footprint| footprint.len() == 1)
-                {
-                    return Err(Anomaly::from_code(crate::errors::PLACEMENT_INVALID, "A redemption requires a fresh turn, a positive lease and an encoded footprint"));
-                }
-                Arc::make_mut(&mut self.reservation_redemptions).insert(conflict, receipt);
-                // The conflict is consumed either way; a turn issued before a restore is never live (SHARD-v2 R60 §3).
-                if !self.fenced(sequence) {
-                    Arc::make_mut(&mut self.reservations).insert(sequence, LiveReservation {
-                        principal: *principal, requirement: requirement.clone(), lapse: *lapse, footprint: footprint.clone(), lease_micros: Some(*lease_micros),
-                    });
-                }
-            }
-            ReservationEvent::Ended | ReservationEvent::Lapsed => {
-                Arc::make_mut(&mut self.reservations).remove(&sequence);
-            }
-        }
-        Ok(())
-    }
-
-    /// Whether the turn `sequence` was issued in an incarnation a restore ended (SHARD-v2 R60 §3).
-    fn fenced(&self, sequence: u64) -> bool { self.reservation_fence.is_some_and(|fence| sequence <= fence.through) }
-
-    /// This map after the in-place restore whose marker is `marker`, at the cut `cap` (time `cap_time`), of a placed database
-    /// (SHARD-v2 R60 §3, "Reservation book"): no fold of the book, the incarnation rule holds. Every live turn lapses at the
-    /// restore itself, and the fence names the highest sequence that could have been issued before it (the durable lease bound
-    /// of V9′, every live turn and every grant receipt), above which the book resumes, so no pre-restore ticket is ever admitted
-    /// and no sequence is reused. A database never placed folds nothing: at N = 1 the restore marker itself fences the
-    /// single-log sequence, which lies above the head at issue, and the map's bytes stay as they were.
-    pub(crate) fn restore_reservations(&self, marker: u64, cap: u64, cap_time: Option<i64>) -> Self {
-        if ShardPlacement::is_absent(self) {
-            return self.clone();
-        }
-        let issued = self.lease.map_or(0, |lease| lease.through_reservation)
-            .max(self.reservations.keys().next_back().copied().unwrap_or(0))
-            .max(self.reservation_redemptions.values().map(|receipt| receipt.sequence).max().unwrap_or(0))
-            .max(self.reservation_fence.map_or(0, |fence| fence.through));
-        let mut next = self.clone();
-        Arc::make_mut(&mut next.reservations).clear();
-        next.reservation_fence = Some(rtdb_typed::reservation::RestoreFence { through: issued, marker, cap, cap_time });
-        // R79 §3.1, §6: the restore's undone interval, its incarnation and its trail leaf.
-        next.restored_fold(marker, cap);
-        next
-    }
-
-    /// The newest in-place restore that fenced home's book, if any (SHARD-v2 R60 §3): what a ticket or turn at or below its
-    /// `through` is refused `rtdb/reservation-restored` by, at every owner that judges a ticket before its receipt.
-    pub fn reservation_fence(&self) -> Option<rtdb_typed::reservation::RestoreFence> { self.reservation_fence }
-
-    /// The live turns of home's reservation book, in sequence order: what a home that takes over rebuilds it from.
-    pub fn reservations(&self) -> impl Iterator<Item = (u64, &LiveReservation)> { self.reservations.iter().map(|(&sequence, turn)| (sequence, turn)) }
-
-    /// Judges a redemption of `conflict` by `principal` against the durable book. The one rule of the single-log writer and of
-    /// home: the same attempt of the same caller replays its original grant; a different caller of the identity is refused, and
-    /// so is the same caller with a different attempt at the same predecessor (one grant per caller and conflict).
-    pub fn redemption_state(&self, conflict: rtdb_typed::reservation::ConflictId, principal: [u8; 32]) -> RedemptionState {
-        match self.reservation_redemptions.get(&conflict) {
-            None if self.redeemed_by_another_attempt(conflict, principal) => RedemptionState::Refused,
-            None => RedemptionState::Fresh,
-            Some(receipt) if receipt.principal == Some(principal) => RedemptionState::Replay(*receipt),
-            Some(_) => RedemptionState::Refused,
-        }
-    }
-
-    /// Whether `principal` was granted a turn at `conflict`'s predecessor by a different attempt.
-    fn redeemed_by_another_attempt(&self, conflict: rtdb_typed::reservation::ConflictId, principal: [u8; 32]) -> bool {
-        use rtdb_typed::reservation::ConflictId;
-
-        let at = |attempt| ConflictId { predecessor: conflict.predecessor, attempt };
-        self.reservation_redemptions.range(at([0; 32])..=at([u8::MAX; 32])).any(|(_, receipt)| receipt.principal == Some(principal))
-    }
-
-    /// The original grant of a conflict, even if its turn has finished or lapsed.
-    pub fn reservation_redemption(&self, conflict: rtdb_typed::reservation::ConflictId) -> Option<ReservationRedemption> {
-        self.reservation_redemptions.get(&conflict).copied()
-    }
-
-    /// Charges live redemptions for their original lease. An older Reserved record has only its remaining lease.
-    pub fn reservation_charges(&self, now: Timestamp, incarnation: u64) -> impl Iterator<Item = rtdb_typed::reservation::LiveCharge> + '_ {
-        use rtdb_typed::reservation::LiveCharge;
-
-        self.reservations().filter(move |(sequence, turn)| *sequence > incarnation && turn.lapse > now.0).map(move |(_, turn)| LiveCharge {
-            principal: turn.principal, class: turn.requirement.digest(), lease_micros: turn.lease_micros.unwrap_or(turn.lapse.abs_diff(now.0)),
-        })
-    }
-
-    /// Reopens the durable reservation book independently of the placement topology.
-    pub fn reservation_book(&self, now: Timestamp, incarnation: u64) -> Result<rtdb_typed::reservation::Book> {
-        use rtdb_typed::reservation::{Book, Footprint, Reservation};
-
-        let mut book = Book::default();
-        for receipt in self.reservation_redemptions.values() {
-            book.resume_above(receipt.sequence);
-        }
-        if let Some(lease) = self.lease {
-            book.resume_above(lease.through_reservation);
-        }
-        if let Some(fence) = self.reservation_fence {
-            book.fence(fence);
-        }
-        for (sequence, live) in self.reservations() {
-            book.resume_above(sequence);
-            if sequence > incarnation && live.lapse > now.0 {
-                let footprint = Footprint::decode_all(&live.footprint).map_err(|_| {
-                    Anomaly::from_code(crate::errors::PLACEMENT_INVALID, "A live reservation has an invalid footprint")
-                })?;
-                book.restore(sequence, Reservation {
-                    principal: live.principal, requirement: live.requirement.clone(), footprint, lapse: Timestamp(live.lapse),
-                });
-            }
-        }
-        Ok(book)
     }
 
     fn leased(&mut self, lease: VersionLease) {
@@ -1728,7 +1514,6 @@ impl ShardPlacement {
                     });
                 }
             }
-            ShardRecord::Reservation { sequence, event } => next.reservation(*sequence, event)?,
             ShardRecord::ScopedGrant { v, coordinator, participants, scope, marked } => {
                 let entry = ScopedGrantEntry {
                     coordinator: coordinator.0, participants: participants.iter().map(|shard| shard.0).collect(),
@@ -1755,10 +1540,11 @@ impl ShardPlacement {
         Ok(sections)
     }
 
-    pub(super) fn restore_sections(sections: &Entry) -> Result<Self> {
+    pub(super) fn restore_sections(sections: &Entry, reservation_bytes: usize) -> Result<Self> {
         if let Some(placement) = sections.section(PlacementSnapshot::NAME) {
             let trail = sections.section(PlacementTrailSnapshot::NAME);
-            if placement.bytes().len().saturating_add(trail.map_or(0, |section| section.bytes().len())) > MAX_PLACEMENT_SNAPSHOT_BYTES {
+            if placement.bytes().len().saturating_add(trail.map_or(0, |section| section.bytes().len()))
+                .saturating_add(reservation_bytes) > MAX_PLACEMENT_SNAPSHOT_BYTES {
                 return Err(invalid_snapshot("The placement snapshot is over its byte budget"));
             }
             let PlacementSnapshot(snapshot) = placement.decode()?;
@@ -1782,22 +1568,17 @@ impl ShardPlacement {
         if sections.section(PlacementSnapshot::NAME).is_none() {
             return Err(invalid_snapshot("The seat reply has no placement snapshot"));
         }
-        Self::restore_sections(&sections)
+        Self::restore_sections(&sections, 0)
     }
 
-    /// Empty topology and an empty reservation journal need no snapshot.
-    pub(super) fn snapshot_is_absent(&self) -> bool {
-        ShardPlacement::is_absent(self) && self.reservations.is_empty() && self.reservation_redemptions.is_empty()
-            && self.reservation_fence.is_none()
-    }
 }
 
-/// The checkpoint family for the current placement map and reservation journal.
-pub struct PlacementSnapshot(pub(super) proto::ShardPlacementSnapshot);
+/// The checkpoint family for the current placement map.
+pub struct PlacementSnapshot(pub(super) proto::PlacedHeadSnapshot);
 
 impl Schema for PlacementSnapshot {
-    const NAME: &'static str = SHARD_PLACEMENT_SNAPSHOT_NAME;
-    const ID: SchemaId = SHARD_PLACEMENT_SNAPSHOT_ID;
+    const NAME: &'static str = PLACED_HEAD_SNAPSHOT_NAME;
+    const ID: SchemaId = PLACED_HEAD_SNAPSHOT_ID;
 
     fn encode(&self) -> Result<Vec<u8>> { Ok(self.0.encode_to_vec()) }
 
@@ -1805,7 +1586,7 @@ impl Schema for PlacementSnapshot {
         if bytes.len() > MAX_PLACEMENT_SNAPSHOT_BYTES {
             return Err(invalid_snapshot("The placement snapshot is over its byte budget"));
         }
-        let snapshot = proto::ShardPlacementSnapshot::decode(bytes).map_err(|error| invalid_snapshot(error.to_string()))?;
+        let snapshot = proto::PlacedHeadSnapshot::decode(bytes).map_err(|error| invalid_snapshot(error.to_string()))?;
         Ok(Self(snapshot))
     }
 }
@@ -1849,7 +1630,7 @@ impl ShardPlacement {
         let stream = |(&shard, stream): (&u32, &OwnStream)| proto::OwnStreamEntry {
             shard: Some(shard), database: Some(stream.database.to_vec()), since: Some(stream.since),
         };
-        let snapshot = proto::ShardPlacementSnapshot {
+        let snapshot = proto::PlacedHeadSnapshot {
             version: Some(self.version),
             ranges: Vec::new(),
             cells: encode_cells(&self.ranges),
@@ -1875,10 +1656,6 @@ impl ShardPlacement {
             adoptions: self.adoptions.iter().flat_map(|(&shard, places)| places.iter().map(move |(&place, &at)| proto::AdoptionEntry {
                 shard: Some(shard), place: Some(place), at: Some(at),
             })).collect(),
-            reservations: self.reservations.iter().map(|(&sequence, turn)| proto::ReservationEntry {
-                sequence: Some(sequence), principal: Some(turn.principal.to_vec()), requirement: turn.requirement.encode(),
-                lapse: Some(turn.lapse), footprint: Some(turn.footprint.clone()),
-            }).collect(),
             // The anchors are not snapshotted: a root names them on an anchor-table page (SHARD-v2 §5.1 §2).
             registration: self.scopes.registration().code(),
             markers: self.scopes.markers().iter().map(|(unit, place)| proto::UnitMarkerEntry {
@@ -1893,13 +1670,6 @@ impl ShardPlacement {
                 unit_cells: grant.units.iter().map(|unit| unit.cell_number()).collect(), plan: Some(grant.plan.to_vec()),
                 issuer: grant.resolves.map(|(issuer, _)| issuer.to_vec()), position: grant.resolves.map(|(_, position)| position),
             }).collect(),
-            reservation_redemptions: self.reservation_redemptions.iter().map(|(conflict, receipt)| proto::ReservationRedemptionEntry {
-                predecessor: Some(conflict.predecessor), attempt: Some(conflict.attempt.to_vec()), sequence: Some(receipt.sequence),
-                lapse: Some(receipt.lapse), lease_micros: Some(receipt.lease_micros), principal: receipt.principal.map(|principal| principal.to_vec()),
-            }).collect(),
-            reservation_fence: self.reservation_fence.map(|fence| proto::ReservationFenceEntry {
-                through: Some(fence.through), marker: Some(fence.marker), cap: Some(fence.cap), cap_time: fence.cap_time,
-            }),
             merged: self.merged.iter().map(|(database, merged)| proto::MergedStreamEntry {
                 shard: Some(merged.shard), database: Some(database.to_vec()), since: Some(merged.since), place: Some(merged.place),
                 ended: merged.ended,
@@ -1926,7 +1696,7 @@ impl ShardPlacement {
     }
 
     /// Validates the current map and restores the trail against that map.
-    fn from_snapshot(snapshot: proto::ShardPlacementSnapshot, trail: Option<proto::PlacementTrailSnapshot>) -> Result<Self> {
+    fn from_snapshot(snapshot: proto::PlacedHeadSnapshot, trail: Option<proto::PlacementTrailSnapshot>) -> Result<Self> {
         if !snapshot.ranges.is_empty() {
             return Err(invalid_snapshot("A placement snapshot of cells holds no prefix range"));
         }
@@ -1978,53 +1748,6 @@ impl ShardPlacement {
             if !epochs.contains_key(&shard) || place >= at || adoptions.entry(shard).or_default().insert(place, at).is_some() {
                 return Err(invalid_snapshot("A placed shard adopts a Place once, below the record that says so"));
             }
-        }
-        let mut reservations = BTreeMap::<u64, LiveReservation>::new();
-        for entry in snapshot.reservations {
-            let sequence = entry.sequence.filter(|sequence| *sequence > 0).ok_or_else(|| field("a reservation's sequence above 0"))?;
-            let turn = LiveReservation {
-                principal: entry.principal.and_then(|bytes| bytes.try_into().ok()).ok_or_else(|| field("a 32-byte reservation principal"))?,
-                requirement: rtdb_value::reservation::Requirement::decode(&entry.requirement)
-                    .map_err(|_| field("a canonical R68 reservation requirement"))?,
-                lapse: entry.lapse.ok_or_else(|| field("a reservation's lapse"))?,
-                footprint: entry.footprint.ok_or_else(|| field("a reservation's footprint"))?,
-                lease_micros: None,
-            };
-            if turn.footprint.len() as u64 > rtdb_typed::reservation::MAX_FOOTPRINT_BYTES || reservations.insert(sequence, turn).is_some() {
-                return Err(invalid_snapshot("A reservation is held once, within its footprint's byte budget"));
-            }
-        }
-        let mut reservation_redemptions = BTreeMap::new();
-        let mut redeemed_turns = BTreeSet::new();
-        for entry in snapshot.reservation_redemptions {
-            let conflict = rtdb_typed::reservation::ConflictId {
-                predecessor: entry.predecessor.ok_or_else(|| field("a redemption's predecessor"))?,
-                attempt: entry.attempt.and_then(|bytes| bytes.try_into().ok()).ok_or_else(|| field("a 32-byte redemption attempt"))?,
-            };
-            let receipt = ReservationRedemption {
-                sequence: entry.sequence.filter(|sequence| *sequence > 0).ok_or_else(|| field("a redemption's sequence above 0"))?,
-                lapse: entry.lapse.ok_or_else(|| field("a redemption's lapse"))?,
-                lease_micros: entry.lease_micros.filter(|lease| *lease > 0).ok_or_else(|| field("a redemption's positive lease"))?,
-                principal: entry.principal.map(|bytes| bytes.try_into().map_err(|_| field("a 32-byte redemption principal"))).transpose()?,
-            };
-            if !redeemed_turns.insert(receipt.sequence) || reservation_redemptions.insert(conflict, receipt).is_some() {
-                return Err(invalid_snapshot("A conflict and its turn can be redeemed only once"));
-            }
-            if let Some(turn) = reservations.get_mut(&receipt.sequence) {
-                if turn.lapse != receipt.lapse {
-                    return Err(invalid_snapshot("A redeemed turn keeps its original lapse"));
-                }
-                turn.lease_micros = Some(receipt.lease_micros);
-            }
-        }
-        let reservation_fence = snapshot.reservation_fence.map(|fence| Ok::<_, Anomaly>(rtdb_typed::reservation::RestoreFence {
-            through: fence.through.ok_or_else(|| field("a reservation fence's sequence"))?,
-            marker: fence.marker.ok_or_else(|| field("a reservation fence's restore marker"))?,
-            cap: fence.cap.ok_or_else(|| field("a reservation fence's cut"))?,
-            cap_time: fence.cap_time,
-        })).transpose()?;
-        if reservation_fence.is_some_and(|fence| reservations.keys().next().is_some_and(|&first| first <= fence.through)) {
-            return Err(invalid_snapshot("No live reservation lies at or below the restore fence"));
         }
         let own_streams = streams(snapshot.streams)?;
         let mut fence_intents = BTreeMap::new();
@@ -2101,10 +1824,7 @@ impl ShardPlacement {
             fence_intents: Arc::new(fence_intents),
             erased_units: Arc::new(erased_units),
             scopes: Arc::new(scopes),
-            reservation_redemptions: Arc::new(reservation_redemptions),
-            reservation_fence,
             seats: Arc::new(seats),
-            reservations: Arc::new(reservations),
             retired: Arc::new(retired),
             merged: Arc::new(merged),
             adoptions: Arc::new(adoptions),
@@ -2731,10 +2451,10 @@ mod tests {
         use crate::history::DbHead;
         let inventory = crate::catalog::roots::host_inventory();
         let meta = DbHead::genesis([1; 16]);
-        assert!(meta.snapshots().unwrap().section(SHARD_PLACEMENT_SNAPSHOT_NAME).is_none(), "N = 1 writes no placement byte");
+        assert!(meta.snapshots().unwrap().section(PLACED_HEAD_SNAPSHOT_NAME).is_none(), "N = 1 writes no placement byte");
         let placed = meta.fold_shard_record(&place_record(1, 9), 4).unwrap();
         let snapshots = placed.snapshots().unwrap();
-        let placement = snapshots.section(SHARD_PLACEMENT_SNAPSHOT_NAME).unwrap();
+        let placement = snapshots.section(PLACED_HEAD_SNAPSHOT_NAME).unwrap();
         assert_eq!(placement.schema(), PlacementSnapshot::ID);
         let mut wrong_schema = PlacementSnapshot::ID;
         wrong_schema.0[0] ^= 1;
@@ -2844,7 +2564,7 @@ mod tests {
         assert_eq!(decoded.seat_of(ShardId(1)), Some("node-a"));
         let json = serde_json::to_string(&plain).unwrap();
         assert!(!json.contains("seats"), "an unseated map's self-describing form carries no seats key");
-        let refused = proto::ShardPlacementSnapshot { seats: vec![proto::ShardSeatEntry { shard: Some(7), node: Some("a".into()) }], version: Some(0), ..Default::default() };
+        let refused = proto::PlacedHeadSnapshot { seats: vec![proto::ShardSeatEntry { shard: Some(7), node: Some("a".into()) }], version: Some(0), ..Default::default() };
         assert_eq!(ShardPlacement::from_snapshot(refused, None).unwrap_err().code.name, crate::errors::INVALID_PLACEMENT_SNAPSHOT.name, "a seat names a placed shard");
     }
 
@@ -2956,7 +2676,7 @@ mod tests {
         assert_eq!(decoded, closed);
         let wire = closed.placement_snapshot().unwrap().0;
         assert_eq!(wire.erased_units.len(), 1);
-        assert!(ShardPlacement::from_snapshot(proto::ShardPlacementSnapshot {
+        assert!(ShardPlacement::from_snapshot(proto::PlacedHeadSnapshot {
             version: Some(0), erased_units: vec![proto::ErasedUnitEntry { digest: Some(vec![1; 3]), version: Some(1) }], ..Default::default()
         }, None).is_err(), "a digest of another length is refused");
     }
@@ -3145,7 +2865,7 @@ mod tests {
         let decoded = ShardPlacement::decode_placement(&bytes).unwrap();
         assert!(decoded.unit_scopes().anchors().is_empty(), "the snapshot carries no anchor");
         assert_eq!(decoded.with_anchors(scoped.unit_scopes().anchors().clone()), scoped);
-        assert!(ShardPlacement::from_snapshot(proto::ShardPlacementSnapshot {
+        assert!(ShardPlacement::from_snapshot(proto::PlacedHeadSnapshot {
             version: Some(0), registration: Some(3), ..Default::default()
         }, None).is_err(), "a registration that is neither scanning nor placed");
     }
@@ -3156,7 +2876,7 @@ mod tests {
     fn a_map_holding_only_anchors_writes_no_snapshot() {
         let anchored = ShardPlacement::default()
             .fold_anchor(&UnitAnchorKey::of(&[1; 8]).unwrap(), &AnchorChange::Register { place: Place::At([0x5a, 0x6b, 0x7c, 0x8d]) }).unwrap();
-        assert!(anchored.snapshot_is_absent(), "its snapshot records nothing");
+        assert!(anchored.is_absent(), "its snapshot records nothing");
         assert_eq!(ShardPlacement::default().with_anchors(anchored.unit_scopes().anchors().clone()), anchored);
     }
 
@@ -3263,7 +2983,7 @@ mod tests {
 
     #[test]
     fn a_placement_snapshot_with_overlapping_or_home_owned_ranges_is_refused() {
-        let snapshot = |ranges: Vec<(u64, Option<u64>, u32)>| proto::ShardPlacementSnapshot {
+        let snapshot = |ranges: Vec<(u64, Option<u64>, u32)>| proto::PlacedHeadSnapshot {
             version: Some(1),
             cells: ranges.into_iter().map(|(start, end, shard)| proto::PlacedCellEntry { start: Some(start), end, shard: Some(shard) }).collect(),
             ..Default::default()
@@ -3276,7 +2996,7 @@ mod tests {
         for refused in [vec![(0, Some(10), 1), (5, Some(20), 2)], vec![(4, Some(4), 1)], vec![(9, Some(4), 1)], vec![(0, Some(10), 0)], vec![(10, None, 1), (11, None, 2)]] {
             assert_eq!(ShardPlacement::from_snapshot(snapshot(refused), None).unwrap_err().code.name, "rtdb.shard/invalid-placement-snapshot");
         }
-        let legacy = proto::ShardPlacementSnapshot {
+        let legacy = proto::PlacedHeadSnapshot {
             version: Some(1), ranges: vec![proto::PlacedRangeEntry { start: Some(0), end: Some(10), shard: Some(1) }], ..Default::default()
         };
         assert_eq!(ShardPlacement::from_snapshot(legacy, None).unwrap_err().code.name, "rtdb.shard/invalid-placement-snapshot", "prefix ranges belong to the earlier schema");
@@ -3317,7 +3037,7 @@ mod tests {
         assert_eq!(placement.trail_floor(), 10);
         let sections = Entry::new(placement.snapshot_sections(12).unwrap()).unwrap();
         assert_eq!(sections.section(PlacementTrailSnapshot::NAME).unwrap().schema(), PlacementTrailSnapshot::ID);
-        let restored = ShardPlacement::restore_sections(&sections).unwrap();
+        let restored = ShardPlacement::restore_sections(&sections, 0).unwrap();
         restored.require_hold_trail(12).unwrap();
         assert_eq!(restored.changes(10, 30), placement.changes(10, 30));
         assert_eq!(restored.historical_owners(&BTreeSet::from([at(5)]), Version(12), Version(31)), BTreeSet::from([
@@ -3327,16 +3047,16 @@ mod tests {
         ]));
         assert_eq!(restored.require_hold_trail(9).unwrap_err().code, rtdb_log::errors::LOG_CORRUPTED);
         let placement_only = Entry::new(vec![sections.section(PlacementSnapshot::NAME).unwrap().clone()]).unwrap();
-        assert_eq!(ShardPlacement::restore_sections(&placement_only).unwrap_err().code, rtdb_log::errors::LOG_CORRUPTED);
+        assert_eq!(ShardPlacement::restore_sections(&placement_only, 0).unwrap_err().code, rtdb_log::errors::LOG_CORRUPTED);
 
         let trail_only = Entry::new(vec![sections.section(PlacementTrailSnapshot::NAME).unwrap().clone()]).unwrap();
-        assert_eq!(ShardPlacement::restore_sections(&trail_only).unwrap_err().code, rtdb_log::errors::LOG_CORRUPTED);
+        assert_eq!(ShardPlacement::restore_sections(&trail_only, 0).unwrap_err().code, rtdb_log::errors::LOG_CORRUPTED);
 
         let unplaced = ShardPlacement::default().encode_placement().unwrap();
         let unplaced = Entry::try_decode(&unplaced).unwrap();
         assert!(unplaced.section(PlacementTrailSnapshot::NAME).is_none());
         let stray_trail = Entry::new(unplaced.sections().iter().chain(trail_only.sections()).cloned().collect()).unwrap();
-        assert_eq!(ShardPlacement::restore_sections(&stray_trail).unwrap_err().code, rtdb_log::errors::LOG_CORRUPTED);
+        assert_eq!(ShardPlacement::restore_sections(&stray_trail, 0).unwrap_err().code, rtdb_log::errors::LOG_CORRUPTED);
     }
 
     #[test]
@@ -3471,7 +3191,7 @@ mod tests {
             proto::PlacedCellEntry { start: Some(9 << 32), end: Some(9 << 32 | 10), shard: Some(1) },
             proto::PlacedCellEntry { start: Some(9 << 32 | 10), end: Some(9 << 32 | 20), shard: Some(1) },
         ];
-        let snapshot = proto::ShardPlacementSnapshot { version: Some(1), cells: entries, ..Default::default() };
+        let snapshot = proto::PlacedHeadSnapshot { version: Some(1), cells: entries, ..Default::default() };
         assert_eq!(ShardPlacement::from_snapshot(snapshot, None).unwrap_err().code.name, "rtdb.shard/invalid-placement-snapshot");
     }
 
@@ -3608,127 +3328,10 @@ mod tests {
         let decoded = ShardPlacement::decode_placement(&adopted.encode_placement().unwrap()).unwrap();
         assert_eq!(decoded, adopted);
         assert!(decoded.adopted(ShardId(1), 10), "the evidence survives a restart from a root");
-        let refused = proto::ShardPlacementSnapshot {
+        let refused = proto::PlacedHeadSnapshot {
             version: Some(0), adoptions: vec![proto::AdoptionEntry { shard: Some(7), place: Some(1), at: Some(2) }], ..Default::default()
         };
         assert_eq!(ShardPlacement::from_snapshot(refused, None).unwrap_err().code.name, crate::errors::INVALID_PLACEMENT_SNAPSHOT.name);
-    }
-
-    /// SHARD-v2 R60 §3: a placed map's restore lapses every live turn at the restore itself and fences every sequence that could
-    /// have been issued before it (the durable lease bound included); a turn issued before it whose record lands after it is never
-    /// live, though its redemption stays consumed; the book a home rebuilds refuses every pre-restore ticket naming the marker and
-    /// resumes above the fence; the fence round-trips a root snapshot; a database never placed is unchanged, byte for byte. (Unrun.)
-    #[test]
-    fn a_restore_fences_the_book_at_its_own_record_and_a_map_never_placed_is_unchanged() {
-        use rtdb_typed::{filter::{Predicate, ValidSelect}, model::TableName, reservation::{ConflictId, Footprint, Refusal, RestoreFence, Ticket}};
-
-        let footprint = || Footprint::Predicate(Predicate {
-            table: TableName::new("app", "events").unwrap(), places: [b"one".to_vec()].into(),
-            families: Default::default(), valid: ValidSelect::All, filter: None,
-        });
-        let unplaced = ShardPlacement::default().fold_record(&reserved(3, 900), 12).unwrap();
-        assert_eq!(unplaced.restore_reservations(40, 30, Some(300)), unplaced, "N = 1: the restore marker fences, the map is unchanged");
-
-        let mut placement = ShardPlacement::default();
-        placement.place(&[prefixes(5, Some(6))], ShardId(1), 1, 10).unwrap();
-        let held = placement.fold_record(&reserved(3, 900), 12).unwrap().fold_record(&reserved(4, 950), 13).unwrap();
-        let mut leased = held.clone();
-        leased.leased(VersionLease { through_version: 20, through_micros: 2_000, through_reservation: 9 });
-        let restored = leased.restore_reservations(40, 30, Some(300));
-        let fence = RestoreFence { through: 9, marker: 40, cap: 30, cap_time: Some(300) };
-        assert_eq!(restored.reservation_fence(), Some(fence), "the fence covers the lease bound, above every issued sequence");
-        assert_eq!(restored.reservations().count(), 0, "every live turn lapses at the restore itself");
-
-        let late = restored.fold_record(&reserved(5, 990), 41).unwrap();
-        assert_eq!(late.reservations().count(), 0, "a pre-restore turn whose record lands after the restore is never live");
-        let conflict = ConflictId { predecessor: 8, attempt: [3; 32] };
-        let redeemed = restored.fold_record(&ShardRecord::Reservation { sequence: 6, event: ReservationEvent::Redeemed {
-            principal: [1; 32], requirement: rtdb_value::reservation::Requirement::Public, lapse: 990,
-            footprint: Footprint::encode_all(&[footprint()]).unwrap(),
-            predecessor: conflict.predecessor, attempt: conflict.attempt, lease_micros: 50,
-        } }, 42).unwrap();
-        assert!(redeemed.reservation_redemption(conflict).is_some() && redeemed.reservations().count() == 0,
-            "the conflict is consumed but its pre-restore turn is never live");
-
-        let mut book = restored.reservation_book(Timestamp(20), 0).unwrap();
-        assert_eq!(book.sequence(), 9, "the book resumes above the fence");
-        assert_eq!(book.admit([1; 16], [1; 32], Some(&Ticket::new([1; 16], 3, Timestamp(900))), Timestamp(20)),
-            Err(Refusal::Restored { database: [1; 16], fence }));
-        let decoded = ShardPlacement::decode_placement(&restored.encode_placement().unwrap()).unwrap();
-        assert_eq!(decoded, restored, "the fence survives a restart from a root");
-        let again = restored.restore_reservations(50, 45, None);
-        assert_eq!(again.reservation_fence().map(|fence| (fence.through, fence.marker)), Some((9, 50)), "a later restore keeps the highest fence");
-    }
-
-    fn reserved(sequence: u64, lapse: i64) -> ShardRecord {
-        ShardRecord::Reservation { sequence, event: ReservationEvent::Reserved { principal: [1; 32], requirement: rtdb_value::reservation::Requirement::clauses(&[[[2; 32]]], |set| set).unwrap(), lapse, footprint: vec![9, 9] } }
-    }
-
-    /// SHARD-v2 R40: the placement map folds home's reservation records into the book a new home rebuilds, a turn once, an end or
-    /// a lapse removing it, a root snapshot carrying the live turns and a map without any encoding none. (Unrun.)
-    #[test]
-    fn the_reservation_book_folds_once_ends_with_its_turn_and_round_trips_a_snapshot() {
-        let mut placement = ShardPlacement::default();
-        placement.place(&[prefixes(5, Some(6))], ShardId(1), 1, 10).unwrap();
-        assert!(placement.placement_snapshot().unwrap().0.reservations.is_empty(), "no turn, no byte");
-        let held = placement.fold_record(&reserved(3, 900), 12).unwrap().fold_record(&reserved(4, 950), 13).unwrap();
-        assert_eq!(held.reservations().map(|(sequence, turn)| (sequence, turn.lapse)).collect::<Vec<_>>(), [(3, 900), (4, 950)]);
-        let again = held.fold_record(&reserved(3, 1), 14).unwrap();
-        assert_eq!(again, held, "a repeated record keeps the first");
-        let decoded = ShardPlacement::decode_placement(&held.encode_placement().unwrap()).unwrap();
-        assert_eq!(decoded, held, "the live turns survive a restart from a root");
-        let ended = held.fold_record(&ShardRecord::Reservation { sequence: 3, event: ReservationEvent::Ended }, 15).unwrap()
-            .fold_record(&ShardRecord::Reservation { sequence: 4, event: ReservationEvent::Lapsed }, 16).unwrap();
-        assert_eq!(ended.reservations().count(), 0, "an end and a lapse remove their turns");
-        assert!(ended.fold_record(&ShardRecord::Reservation { sequence: 3, event: ReservationEvent::Ended }, 17).is_ok(), "ending a gone turn changes nothing");
-        assert_eq!(placement.fold_record(&reserved(0, 900), 12).unwrap_err().code.name, PLACEMENT_INVALID);
-        let forged = proto::ShardPlacementSnapshot {
-            version: Some(0), reservations: vec![proto::ReservationEntry {
-                sequence: Some(1), principal: Some(vec![0; 31]), requirement: rtdb_value::reservation::Requirement::Public.encode(), lapse: Some(1), footprint: Some(Vec::new()),
-            }], ..Default::default()
-        };
-        assert_eq!(ShardPlacement::from_snapshot(forged, None).unwrap_err().code.name, crate::errors::INVALID_PLACEMENT_SNAPSHOT.name);
-    }
-
-    #[test]
-    fn a_redeemed_conflict_cannot_issue_again_after_its_turn_ends_and_home_reopens() {
-        use rtdb_typed::{filter::{Predicate, ValidSelect}, model::TableName, reservation::{ConflictId, Footprint}};
-
-        let conflict = ConflictId { predecessor: 8, attempt: [4; 32] };
-        let footprint = Footprint::encode_all(&[Footprint::Predicate(Predicate {
-            table: TableName::new("app", "events").unwrap(), places: [b"one".to_vec()].into(),
-            families: Default::default(), valid: ValidSelect::All, filter: None,
-        })]).unwrap();
-        let reserve = |sequence| ShardRecord::Reservation { sequence, event: ReservationEvent::Redeemed {
-            principal: [1; 32], requirement: rtdb_value::reservation::Requirement::clauses(&[[[2; 32]]], |set| set).unwrap(), lapse: 900, footprint: footprint.clone(),
-            predecessor: conflict.predecessor, attempt: conflict.attempt, lease_micros: 300,
-        } };
-        let held = ShardPlacement::default().fold_record(&reserve(3), 12).unwrap();
-        let reopened = ShardPlacement::decode_placement(&held.encode_placement().unwrap()).unwrap();
-        assert_eq!(held.reservations().count(), 1);
-        assert!(held.fold_record(&reserve(4), 13).is_err());
-        assert_eq!(held.reservation_charges(Timestamp(850), 0).collect::<Vec<_>>(), reopened.reservation_charges(Timestamp(850), 0).collect::<Vec<_>>());
-        let charge = reopened.reservation_charges(Timestamp(899), 0).next().unwrap();
-        assert_eq!(charge.lease_micros, 300);
-        let requirement = rtdb_value::reservation::Requirement::clauses(&[[[2; 32]]], |set| set).unwrap();
-        assert_eq!(charge.class, requirement.digest());
-        assert!(reopened.reservation_charges(Timestamp(900), 0).next().is_none());
-
-        for event in [ReservationEvent::Ended, ReservationEvent::Lapsed] {
-            let ended = held.fold_record(&ShardRecord::Reservation { sequence: 3, event }, 14).unwrap();
-            let reopened = ShardPlacement::decode_placement(&ended.encode_placement().unwrap()).unwrap();
-            assert_eq!(reopened.reservation_redemption(conflict), Some(ReservationRedemption { sequence: 3, lapse: 900, lease_micros: 300, principal: Some([1; 32]) }));
-            assert!(reopened.reservation_charges(Timestamp(899), 0).next().is_none());
-            let receipt = ReservationRedemption { sequence: 3, lapse: 900, lease_micros: 300, principal: Some([1; 32]) };
-            assert_eq!(reopened.redemption_state(conflict, [1; 32]), RedemptionState::Replay(receipt), "the same caller replays, ended or lapsed");
-            assert_eq!(reopened.redemption_state(conflict, [2; 32]), RedemptionState::Refused, "another caller is refused");
-            assert_eq!(reopened.redemption_state(ConflictId { predecessor: 8, attempt: [5; 32] }, [1; 32]), RedemptionState::Refused,
-                "the same caller with a new attempt at the same predecessor is refused");
-            assert_eq!(reopened.redemption_state(ConflictId { predecessor: 8, attempt: [5; 32] }, [2; 32]), RedemptionState::Fresh);
-            assert_eq!(reopened.redemption_state(ConflictId { predecessor: 9, attempt: [5; 32] }, [1; 32]), RedemptionState::Fresh);
-            assert_eq!(reopened.fold_record(&reserve(3), 15).unwrap().reservations().count(), 0);
-            assert!(reopened.fold_record(&reserve(4), 15).is_err());
-        }
     }
 
     /// SHARD-v2 R60 P1 §4 P2′ (unrun): a `Place` that gives home a shard's last cells records the shard's database as a merged
@@ -3762,7 +3365,7 @@ mod tests {
         assert_eq!(decoded, placement, "the merged giver survives a restart from a root");
         assert!(unmerged.merged_streams().next().is_none(), "a Place that gives home nothing merges nothing");
 
-        let forged = proto::ShardPlacementSnapshot {
+        let forged = proto::PlacedHeadSnapshot {
             version: Some(0), merged: vec![proto::MergedStreamEntry {
                 shard: Some(1), database: Some(giver.to_vec()), since: Some(5), place: Some(20), ended: Some(25),
             }], ..Default::default()
@@ -3826,7 +3429,7 @@ mod tests {
     /// R79 §3.1, CR8: a database never placed folds no trail, tenure or segment, and its snapshot carries no byte of them.
     #[test]
     fn a_database_never_placed_carries_no_fold_state() {
-        let unplaced = ShardPlacement::default().restore_reservations(40, 30, Some(300));
+        let unplaced = ShardPlacement::default();
         assert!(unplaced.mark_fold_state().is_empty());
         let wire = unplaced.placement_snapshot().unwrap().0;
         assert!(wire.mark_fold.is_none());
@@ -3865,11 +3468,12 @@ mod tests {
         use rtdb_history::mark_fold::{Incarnation, UndoneLeaf};
 
         let unplaced = ShardPlacement::default();
-        assert_eq!(unplaced.restore_reservations(50, 30, Some(300)).restored_at_position(50, 47), unplaced, "N = 1: no fold");
+        assert_eq!(unplaced.restored_at_position(50, 47), unplaced, "N = 1: no fold");
 
         let mut placement = ShardPlacement::default();
         placement.place(&[prefixes(5, Some(6))], ShardId(1), 1, 10).unwrap();
-        let restored = placement.restore_reservations(50, 30, Some(300));
+        placement.restored_fold(50, 30);
+        let restored = placement;
         assert_eq!(restored.mark_fold(60, 90, 0, 1).incarnation.marker_lsn, 0, "the position comes from the replay that folds it");
         let restored = restored.restored_at_position(50, 47);
         let fields = RestoredControlFields {

@@ -137,7 +137,7 @@ impl Authority {
         let lower = self.witnessed_lower();
         let cutoff = writes.iter().filter_map(|write| write.admit_before).min();
         if cutoff.is_some_and(|cutoff| lower >= cutoff) {
-            if writes.iter().any(|write| matches!(write.entry.record, Record::Shard(ShardRecord::Reservation {
+            if writes.iter().any(|write| matches!(write.entry.record, Record::Reservation(ReservationRecord {
                 event: ReservationEvent::Ended, ..
             }))) {
                 return Err(AttemptError::BeforeAppend(rtdb_tx::transact::reservation_refused(rtdb_typed::reservation::Refusal::Expired)));

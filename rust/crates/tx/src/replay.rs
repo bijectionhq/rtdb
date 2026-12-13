@@ -1089,7 +1089,7 @@ impl Committed {
         // writes before a topology change (SHARD-v1 §8, §9). A reservation belongs to the ordering authority in either
         // topology. The cross-shard protocol's records (§6) are read only from home's log of a database of shards.
         if let Record::Shard(record) = &entry.record
-            && !matches!(record, ShardRecord::Place { .. } | ShardRecord::Adopted { .. } | ShardRecord::Reservation { .. })
+            && !matches!(record, ShardRecord::Place { .. } | ShardRecord::Adopted { .. })
             && !(self.sharded && (cross_shard(record) || stage_2(record) || (control && record.is_control_entry())))
         {
             return Err(record.unsupported());
@@ -1406,9 +1406,14 @@ impl Committed {
                     self.transactions.fold_place(place, frame_version.0, ShardId::HOME)?;
                 }
             }
+            Record::Reservation(record) => {
+                if !self.rooted(frame_version) {
+                    self.transactions.fold_control(|meta| meta.fold_reservation(record))?;
+                }
+            }
             // Where a shard's stream lives, and the version lease (SHARD-v1 §9, V7). Only home's log of a database of shards
             // holds one, which the guard above checks.
-            Record::Shard(record @ (ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. } | ShardRecord::Reservation { .. })) => {
+            Record::Shard(record @ (ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. })) => {
                 if !self.rooted(frame_version) {
                     self.transactions.fold_control(|meta| meta.fold_shard_record(record, frame_version.0))?;
                 }
@@ -1531,9 +1536,9 @@ mod stage_2_tests {
 
     #[test]
     fn a_single_log_reservation_does_not_switch_aligned_replay() {
-        let reservation = Record::Shard(ShardRecord::Reservation {
+        let reservation = Record::Reservation(rtdb_format::log_record::reservation::ReservationRecord {
             sequence: 2,
-            event: rtdb_format::log_record::shard::ReservationEvent::Lapsed,
+            event: rtdb_format::log_record::reservation::ReservationEvent::Lapsed,
         });
         let entry = Entry {
             record: reservation, epoch: WriterEpoch(1), fork: None, sections: Default::default(),

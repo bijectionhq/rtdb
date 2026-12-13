@@ -47,7 +47,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ("TEXT_ERASE_CORRECTIONS", "text_erase.proto", "TextEraseCorrections"),
         ("TEXT_WRITE_UPDATES", "text_writes.proto", "TextWriteUpdates"),
         ("CATALOG_HEAD_SNAPSHOT", "registers.proto", "CatalogHeadSnapshot"),
-        ("SHARD_PLACEMENT_SNAPSHOT", "placement.proto", "ShardPlacementSnapshot"),
+        ("PLACED_HEAD_SNAPSHOT", "placement.proto", "PlacedHeadSnapshot"),
         ("PLACEMENT_TRAIL", "placement_trail.proto", "PlacementTrailSnapshot"),
         ("TABLE_DEFINITIONS", "edits.proto", "TableDefinitions"),
         ("SCOPED_HOLD_EDIT", "edits.proto", "ScopedHoldEdit"),
@@ -107,16 +107,6 @@ fn include_dependencies<'a>(
     let file = descriptors.file.iter().find(|file| file.name() == path).ok_or("family descriptor is absent")?;
     let mut canonical = file.clone();
     canonical.source_code_info = None;
-    if path == "placement.proto" {
-        // H.10.1: Keep the reservation in the source and codegen descriptor while
-        // preserving the pre-H.10 placement identity. Hash every other descriptor change.
-        for message in &mut canonical.message_type {
-            if message.name() == "ShardPlacementSnapshot" {
-                message.reserved_range.retain(|range| (range.start, range.end) != (Some(26), Some(27)));
-                message.reserved_name.retain(|name| name != "trail");
-            }
-        }
-    }
     files.insert(path, canonical);
     for dependency in &file.dependency {
         include_dependencies(descriptors, dependency, files)?;

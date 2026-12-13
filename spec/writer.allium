@@ -156,7 +156,9 @@ use "./read.allium" as read
 -- First admission of an unindexed history and a fork or restore seed the index at the admitted history cap.
 -- Embedded ordering can reserve one attempt on the guard footprint after a caller guard conflict.
 -- The single-log writer orders a hosted conflict's redemption in its own reservation journal.
--- The live turn and its first grant survive replay and checkpointing independently of placement.
+-- The live turn and its first grant survive replay and checkpointing in the base reservation register.
+-- The single-log writer rebuilds its reservation book with a zero issued floor.
+-- A resumed placed Home supplies the durable lease's reservation bound as its issued floor.
 -- A retry of the same authenticated conflict returns its original sequence, lapse and lease charge.
 -- A grant is disclosed only after its redemption record is durable.
 -- At the single-log authority, an appending attempt ends the turn in the same frame as the transaction.

@@ -1,11 +1,11 @@
 //! The wire messages of the placed-only shard operations in the record envelope.
 
 use prost::{Message, Oneof};
-use rtdb_value::{coord::Version, error::{Anomaly, Result}, reservation::Requirement, schema::{Framed, SchemaId}, timestamp::Timestamp};
+use rtdb_value::{coord::Version, error::{Anomaly, Result}, schema::{Framed, SchemaId}, timestamp::Timestamp};
 
 use super::{Kind, invalid};
 use crate::log_record::shard::{
-    AdoptedTail, CopyKind, HoldSpec, HolderSlots, LastGrant, LossBatchOwner as BatchOwner, LossDecision, LossRefutation, MarkGrant, MarkIssued, PlaceRange, ReservationEvent, ScopedErase, Share, ShareKind, ShardId, ShardRecord,
+    AdoptedTail, CopyKind, HoldSpec, HolderSlots, LastGrant, LossBatchOwner as BatchOwner, LossDecision, LossRefutation, MarkGrant, MarkIssued, PlaceRange, ScopedErase, Share, ShareKind, ShardId, ShardRecord,
     XactOutcome,
 };
 
@@ -202,7 +202,7 @@ impl Xact {
 #[cfg(test)]
 mod cutover_tests {
     use super::*;
-    use crate::log_record::XactCutoverScan;
+    use crate::log_record::{Record, XactCutoverScan};
     use rtdb_value::schema::Schema;
 
     fn xact() -> Xact {
@@ -221,12 +221,12 @@ mod cutover_tests {
 
     fn section(xact: Xact, schema: SchemaId) -> Framed {
         let wire = super::super::Record { kind: Some(Kind::Xact(xact)) };
-        Framed::from_parts(ShardRecord::NAME.into(), schema, wire.encode_to_vec())
+        Framed::from_parts(Record::NAME.into(), schema, wire.encode_to_vec())
     }
 
     #[test]
     fn cutover_distinguishes_tagged_shares_from_kind_absence() {
-        let ready = section(xact(), ShardRecord::ID);
+        let ready = section(xact(), Record::ID);
         assert_eq!(ShardRecord::scan_xact_cutover(&ready).unwrap(),
             XactCutoverScan::Decision { coordinator: ShardId(1), v: 10 });
 
@@ -234,7 +234,7 @@ mod cutover_tests {
         for share in &mut legacy.writes {
             share.kind = None;
         }
-        let legacy = section(legacy, ShardRecord::ID);
+        let legacy = section(legacy, Record::ID);
         assert_eq!(ShardRecord::scan_xact_cutover(&legacy).unwrap(), XactCutoverScan::KindAbsent {
             coordinator: ShardId(1), v: 10,
         });
@@ -252,12 +252,12 @@ mod cutover_tests {
         bad_transaction.writes[0].kind = None;
         bad_transaction.transaction.clear();
         // R87 X.37.1: a broken role is corruption, an unknown one behind-schema, and a bad field keeps its own code.
-        let error = ShardRecord::scan_xact_cutover(&section(bad_payload, ShardRecord::ID)).unwrap_err();
+        let error = ShardRecord::scan_xact_cutover(&section(bad_payload, Record::ID)).unwrap_err();
         assert_eq!(error.code, crate::errors::LOG_CORRUPTED);
-        let error = ShardRecord::scan_xact_cutover(&section(bad_kind, ShardRecord::ID)).unwrap_err();
+        let error = ShardRecord::scan_xact_cutover(&section(bad_kind, Record::ID)).unwrap_err();
         assert_eq!(error.code, crate::errors::FORMAT_UNSUPPORTED);
         assert_eq!(error.context.get("reason"), Some(&SHARE_KIND_UNKNOWN.into()));
-        let error = ShardRecord::scan_xact_cutover(&section(bad_transaction, ShardRecord::ID)).unwrap_err();
+        let error = ShardRecord::scan_xact_cutover(&section(bad_transaction, Record::ID)).unwrap_err();
         assert_eq!(error.code, crate::errors::INVALID_LOG_ENVELOPE);
 
         let behind = section(xact(), SchemaId([0; 32]));
@@ -280,13 +280,15 @@ mod cutover_tests {
         void_without_kind.writes[0].kind = None;
         void_without_kind.outcome = VOID;
         for record in [malformed, void_with_payload, void_without_kind] {
-            assert_eq!(ShardRecord::scan_xact_cutover(&section(record, ShardRecord::ID)).unwrap_err().code,
+            assert_eq!(ShardRecord::scan_xact_cutover(&section(record, Record::ID)).unwrap_err().code,
                 crate::errors::INVALID_LOG_ENVELOPE);
         }
     }
 
     fn decode(xact: Xact) -> Result<ShardRecord> {
-        ShardRecord::try_decode(&super::super::Record { kind: Some(Kind::Xact(xact)) }.encode_to_vec())
+        let record = Record::try_decode(&super::super::Record { kind: Some(Kind::Xact(xact)) }.encode_to_vec())?;
+        let Record::Shard(record) = record else { panic!("expected an Xact operation") };
+        Ok(record)
     }
 
     /// R87 X.37.1 (shell share-kind-strict): every decoder reads each share's one kind, and refuses an absent or unknown kind
@@ -556,52 +558,6 @@ pub(super) struct Adoption {
     shard: u32,
 }
 
-/// SHARD-v2 R40: one event of home's reservation book, for the turn `sequence`.
-#[derive(Message)]
-pub(super) struct Reservation {
-    #[prost(uint64, tag = "1")]
-    sequence: u64,
-    #[prost(oneof = "WireReservation", tags = "2, 3, 4, 5")]
-    event: Option<WireReservation>,
-}
-
-#[derive(Oneof)]
-enum WireReservation {
-    #[prost(message, tag = "2")]
-    Reserved(WireReserved),
-    #[prost(message, tag = "3")]
-    Ended(Empty),
-    #[prost(message, tag = "4")]
-    Lapsed(Empty),
-    #[prost(message, tag = "5")]
-    Redeemed(WireRedeemed),
-}
-
-#[derive(Message)]
-struct WireReserved {
-    #[prost(bytes = "vec", tag = "1")]
-    principal: Vec<u8>,
-    // Reserved under R68: tag 2, "class".
-    #[prost(int64, tag = "3")]
-    lapse: i64,
-    #[prost(bytes = "vec", tag = "4")]
-    footprint: Vec<u8>,
-    #[prost(bytes = "vec", tag = "5")]
-    requirement: Vec<u8>,
-}
-
-#[derive(Message)]
-struct WireRedeemed {
-    #[prost(message, optional, tag = "1")]
-    turn: Option<WireReserved>,
-    #[prost(uint64, tag = "2")]
-    predecessor: u64,
-    #[prost(bytes = "vec", tag = "3")]
-    attempt: Vec<u8>,
-    #[prost(uint64, tag = "4")]
-    lease_micros: u64,
-}
-
 #[derive(Message)]
 struct TailReference {
     #[prost(uint64, tag = "1")]
@@ -790,22 +746,6 @@ pub(super) fn encode(record: &ShardRecord) -> Result<Kind> {
             })
         }
         ShardRecord::Adoption { place, shard } => Kind::Adoption(Adoption { place: *place, shard: shard.0 }),
-        ShardRecord::Reservation { sequence, event } => Kind::Reservation(Reservation {
-            sequence: *sequence,
-            event: Some(match event {
-                ReservationEvent::Reserved { principal, requirement, lapse, footprint } => WireReservation::Reserved(WireReserved {
-                    principal: principal.to_vec(), requirement: requirement.encode(), lapse: *lapse, footprint: footprint.clone(),
-                }),
-                ReservationEvent::Redeemed { principal, requirement, lapse, footprint, predecessor, attempt, lease_micros } => {
-                    WireReservation::Redeemed(WireRedeemed {
-                        turn: Some(WireReserved { principal: principal.to_vec(), requirement: requirement.encode(), lapse: *lapse, footprint: footprint.clone() }),
-                        predecessor: *predecessor, attempt: attempt.to_vec(), lease_micros: *lease_micros,
-                    })
-                }
-                ReservationEvent::Ended => WireReservation::Ended(Empty {}),
-                ReservationEvent::Lapsed => WireReservation::Lapsed(Empty {}),
-            }),
-        }),
         ShardRecord::ShardLossDeclared { shard, lost, successor, c0, batch } => Kind::ShardLossDeclared(ShardLossDeclared {
             shard: shard.0, lost: lost.as_bytes().to_vec(), successor: successor.as_bytes().to_vec(), c0: *c0, batch: batch.map(|id| id.into_bytes().to_vec()),
         }),
@@ -1252,34 +1192,6 @@ pub(super) fn adopted(adopted: Adopted) -> Result<ShardRecord> {
 
 pub(super) fn adoption(adoption: Adoption) -> ShardRecord {
     ShardRecord::Adoption { place: adoption.place, shard: ShardId(adoption.shard) }
-}
-
-pub(super) fn reservation(reservation: Reservation) -> Result<ShardRecord> {
-    if reservation.sequence == 0 {
-        return Err(invalid("A reservation turn has a sequence above 0"));
-    }
-    let event = match reservation.event.ok_or_else(|| invalid("A reservation record must contain an event"))? {
-        WireReservation::Reserved(reserved) => ReservationEvent::Reserved {
-            principal: reserved.principal.try_into().map_err(|_| invalid("A reservation's principal has 32 bytes"))?,
-            requirement: Requirement::decode(&reserved.requirement).map_err(|_| invalid("A reservation requires a canonical R68 requirement"))?,
-            lapse: reserved.lapse,
-            footprint: reserved.footprint,
-        },
-        WireReservation::Ended(_) => ReservationEvent::Ended,
-        WireReservation::Lapsed(_) => ReservationEvent::Lapsed,
-        WireReservation::Redeemed(redeemed) => {
-            let turn = redeemed.turn.ok_or_else(|| invalid("A redemption carries its granted turn"))?;
-            if redeemed.lease_micros == 0 { return Err(invalid("A redemption grants a positive lease")); }
-            ReservationEvent::Redeemed {
-                principal: turn.principal.try_into().map_err(|_| invalid("A reservation's principal has 32 bytes"))?,
-                requirement: Requirement::decode(&turn.requirement).map_err(|_| invalid("A redemption requires a canonical R68 requirement"))?,
-                lapse: turn.lapse, footprint: turn.footprint, predecessor: redeemed.predecessor,
-                attempt: redeemed.attempt.try_into().map_err(|_| invalid("A redemption's attempt has 32 bytes"))?,
-                lease_micros: redeemed.lease_micros,
-            }
-        }
-    };
-    Ok(ShardRecord::Reservation { sequence: reservation.sequence, event })
 }
 
 pub(super) fn prepare(prepare: Prepare) -> Result<ShardRecord> {

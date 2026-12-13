@@ -106,7 +106,7 @@ impl SuccessorPath {
     fn from_history(checkpoint: &DbHead, tail: &[CommittedFrame]) -> Result<Self> {
         let past = PlacementPast::fold(checkpoint.shard_placement(), tail)?;
         if !past.placement.is_absent() || tail.iter().any(|frame| {
-            matches!(&frame.record, Record::Shard(record) if !matches!(record, ShardRecord::Reservation { .. }))
+            matches!(&frame.record, Record::Shard(_))
         }) {
             return Ok(Self::Placed(past));
         }
@@ -237,7 +237,7 @@ pub(crate) async fn compose(core: &mut WriterCore, lost: LostHome) -> Result<Opt
             continue;
         }
         let base = seat.base.as_ref().ok_or_else(crate::multi::registered_roots::retired)?;
-        let (root, head) = seat.flush_to(&factory, &home, base, &checkpoint_map, &globals, epoch, home_epoch, bound.cut).await?;
+        let (root, head) = seat.flush_to(&factory, &home, base, &globals, epoch, home_epoch, bound.cut).await?;
         heads.push((shard, head.clone()));
         roots.push(SuccessorOwner { database: seat.survivor.database, root, head });
     }
@@ -328,7 +328,7 @@ fn check_unplaced_tail(prefix: &[(Lsn, LoggedFrame)], birth: Lsn) -> Result<()> 
     let tail = &prefix[prefix.partition_point(|(at, _)| *at <= birth)..];
     let placed = tail.iter().find(|(_, frame)| {
         frame.coordinates.stream != FrameStream::Home
-            || matches!(&frame.record, Record::Shard(record) if !matches!(record, ShardRecord::Reservation { .. }))
+            || matches!(&frame.record, Record::Shard(_))
     });
     match placed {
         None => Ok(()),
@@ -381,11 +381,11 @@ impl TransientSeat {
         Ok(())
     }
 
-    /// Flushes this survivor to a root at `cut` (H2): its frames through `cut` replayed over `base` under `map`, home's checkpoint
-    /// map, then flushed. Only a stream with no frame above `base` folding at or below `cut` keeps `base`.
+    /// Flushes this survivor to a root at `cut` (H2): its frames through `cut` replayed over `base` under Home's checkpoint
+    /// registers, then flushed. Only a stream with no frame above `base` folding at or below `cut` keeps `base`.
     #[allow(clippy::too_many_arguments)]
     async fn flush_to(
-        &self, factory: &crate::SeatedFactory, home: &HeadState, registered: &RegisteredOwnerRoot, map: &ShardPlacement, globals: &[GlobalRecord], epoch: u64,
+        &self, factory: &crate::SeatedFactory, home: &HeadState, registered: &RegisteredOwnerRoot, globals: &[GlobalRecord], epoch: u64,
         home_epoch: WriterEpoch, cut: Version,
     ) -> Result<(ShardRoot, HeadState)> {
         let base = registered.root();
@@ -395,7 +395,7 @@ impl TransientSeat {
             return Ok((covering(base, cut), head));
         }
         let shard = self.survivor.shard;
-        head.meta = Arc::new(head.meta.with_shard_placement(map.clone()));
+        head.meta = Arc::new(head.meta.with_shard_checkpoint(&home.meta));
         let durable = TransactState::new(head, Arc::clone(factory.memory()));
         let parts = factory.transient_parts(shard, epoch, home_epoch, durable, base.frontier, Arc::new(TransientPort))?;
         let mut writer = ShardWriter::new(parts)?;
@@ -440,7 +440,7 @@ fn fold_version(frame: &CommittedFrame) -> Version {
 /// over, and folding one twice is refused.
 fn replayed_globals(retained: &[CommittedFrame], cut: Version) -> Vec<GlobalRecord> {
     retained.iter()
-        .filter(|frame| frame.version <= cut && !matches!(frame.record, Record::Shard(_)) && crate::multi::home::ships_to_shards(&frame.record, &frame.sections))
+        .filter(|frame| frame.version <= cut && matches!(frame.record, Record::Beacon) && crate::multi::home::ships_to_shards(&frame.record, &frame.sections))
         .map(|frame| GlobalRecord { version: frame.version, record: frame.record.clone(), sections: frame.sections.clone() })
         .collect()
 }
@@ -874,7 +874,7 @@ mod tests {
                 survivor: Survivor { shard, database: own.database(), epoch: Some(epoch), merged: None },
                 log, base: Some(base.clone()), coordinated: frames,
             };
-            let (root, survivor) = seat.flush_to(&core.seated_factory(), &home, &base, map, &[], epoch, home_epoch, cut).await.unwrap();
+            let (root, survivor) = seat.flush_to(&core.seated_factory(), &home, &base, &[], epoch, home_epoch, cut).await.unwrap();
             assert_eq!(root.frontier, cut);
             assert_eq!(root.through.0, last_lsn.0);
             assert_eq!(survivor.catalog().last_write(&table), Some(cut));
@@ -1040,7 +1040,7 @@ mod tests {
         assert_eq!(entries[0].1.version(entries[0].0).unwrap(), v);
         assert!(entries[0].1.sections.is_empty());
         assert!(owed_copies(shard, rooted, v, &seat.coordinated, &[home_commit]).is_empty());
-        let (root, survivor) = seat.flush_to(&core.seated_factory(), &home, &base, map, &[], epoch, home_epoch, v).await.unwrap();
+        let (root, survivor) = seat.flush_to(&core.seated_factory(), &home, &base, &[], epoch, home_epoch, v).await.unwrap();
         assert_eq!(root.frontier, v);
         assert_eq!(survivor.catalog().last_write(&table), Some(v));
     }
@@ -1182,7 +1182,7 @@ mod tests {
         let head = successor.head();
         let admitted = head.meta.admitted_schemas();
         assert!(admitted.schemas().any(|(name, id)| name == PlacementSnapshot::NAME && id == PlacementSnapshot::ID));
-        assert!(admitted.schemas().any(|(name, id)| name == ShardRecord::NAME && id == ShardRecord::ID));
+        assert!(admitted.schemas().any(|(name, id)| name == Record::NAME && id == Record::ID));
         assert!(head.meta.birth_succession().is_some());
         assert!(head.meta.shard_placement().stream_of(ShardId(1)).is_none());
         assert_eq!(head.meta.succeeds_loss(), Some(*DATABASE.as_bytes()));

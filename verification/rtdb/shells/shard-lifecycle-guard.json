@@ -21,7 +21,7 @@
         "rust/crates/writer/src/pipeline/restore.rs"
       ],
       "require": {
-        "an awake restore of a running database of shards goes through the shard runtime's restore before it reads the head (SHARD-v2 R60 §4)": "pub\\s+async\\s+fn\\s+restore_to\\(\\&mut\\s+self,\\s+time:\\s+Timestamp,\\s+keep_undone:\\s+Option<String>\\)\\s+\\->\\s+Result<Restored>\\s+\\{\\s+(?://[^\\n]*\\n\\s+)*let\\s+party\\s+=\\s+self\\.database\\.take_restore_hold_party\\(\\)\\.await\\?;\\s+let\\s+restored\\s+=\\s+self\\.restore_under_party\\(time,\\s+keep_undone\\)\\.await;\\s+party\\.release\\(\\)\\.await;\\s+restored\\s+\\}\\s+async\\s+fn\\s+restore_under_party\\(\\&mut\\s+self,\\s+time:\\s+Timestamp,\\s+keep_undone:\\s+Option<String>\\)\\s+\\->\\s+Result<Restored>\\s+\\{\\s+self\\.database\\.require_admitted\\(rtdb_tx::request::RequestKind::Write\\)\\?;\\s+(?://[^\\n]*\\n\\s+)*if\\s+self\\.database\\.is_sharded\\(\\)\\s+\\{\\s+let\\s+plane\\s+=\\s+self\\.database\\.plane\\(\\);\\s+return\\s+plane\\.restore\\(self\\.database,\\s+time,\\s+keep_undone\\)\\.await;\\s+\\}\\s+Box::pin\\(async\\s+move\\s+\\{"
+        "an awake restore of a running database of shards goes through the shard runtime's restore before it reads the head (SHARD-v2 R60 \u00a74)": "pub\\s+async\\s+fn\\s+restore_to\\(\\&mut\\s+self,\\s+time:\\s+Timestamp,\\s+keep_undone:\\s+Option<String>\\)\\s+\\->\\s+Result<Restored>\\s+\\{\\s+(?://[^\\n]*\\n\\s+)*let\\s+party\\s+=\\s+self\\.database\\.take_restore_hold_party\\(\\)\\.await\\?;\\s+let\\s+restored\\s+=\\s+self\\.restore_under_party\\(time,\\s+keep_undone\\)\\.await;\\s+party\\.release\\(\\)\\.await;\\s+restored\\s+\\}\\s+async\\s+fn\\s+restore_under_party\\(\\&mut\\s+self,\\s+time:\\s+Timestamp,\\s+keep_undone:\\s+Option<String>\\)\\s+\\->\\s+Result<Restored>\\s+\\{\\s+self\\.database\\.require_admitted\\(rtdb_tx::request::RequestKind::Write\\)\\?;\\s+(?://[^\\n]*\\n\\s+)*if\\s+self\\.database\\.is_sharded\\(\\)\\s+\\{\\s+let\\s+plane\\s+=\\s+self\\.database\\.plane\\(\\);\\s+return\\s+plane\\.restore\\(self\\.database,\\s+time,\\s+keep_undone\\)\\.await;\\s+\\}\\s+Box::pin\\(async\\s+move\\s+\\{"
       }
     },
     {
@@ -29,7 +29,7 @@
         "rust/crates/fold-persisted/src/history/fork_child.rs"
       ],
       "require": {
-        "a fork child drops the parent's shard placement, born at one shard, which is why a Fork durable point is never sharded": "_,\\s+//\\s+\\(2\\)\\s+the\\s+shard\\s+placement:\\s+the\\s+child\\s+is\\s+born\\s+at\\s+one\\s+shard\\s+\\(SHARD\\-v1\\s+§8\\)"
+        "a fork child drops the parent's shard placement, born at one shard, which is why a Fork durable point is never sharded": "_,\\s+//\\s+\\(2\\)\\s+the\\s+shard\\s+placement:\\s+the\\s+child\\s+is\\s+born\\s+at\\s+one\\s+shard\\s+\\(SHARD\\-v1\\s+\u00a78\\)"
       }
     },
     {
@@ -53,8 +53,8 @@
         "rust/crates/writer/src/pipeline/fork.rs"
       ],
       "require": {
-        "a declared-loss successor of a database whose shard runtime runs here is refused RESTORE_AWAKE before any read: a home declared lost runs nowhere (SHARD-v2 R60 §2 H1)": "Box::pin\\(async\\s+move\\s+\\{\\s+if\\s+self\\.database\\.is_sharded\\(\\)\\s+\\{\\s+return\\s+Err\\(Anomaly::from_code\\(crate::errors::RESTORE_AWAKE,",
-        "a loss successor's placement decides its path: the shard runtime composes D′ where the lost root or its log places a cell, and a refusal closes the opened edge (SHARD-v2 R60 §2 H3, S5)": "let\\s+composed\\s+=\\s+match\\s+plane\\.compose_successor\\(self\\.database,\\s+ask\\)\\.await\\s+\\{\\s+Ok\\(composed\\)\\s+=>\\s+composed,\\s+Err\\(refused\\)\\s+=>\\s+\\{\\s+rtdb_unit_store::crypt::lineage::close_edge\\([^;]*;\\s+return\\s+Err\\(refused\\);\\s+\\}\\s+\\};\\s+if\\s+let\\s+Some\\(successor\\)\\s+=\\s+composed\\s+\\{\\s+return\\s+self\\.successor_birth\\("
+        "a declared-loss successor of a database whose shard runtime runs here is refused RESTORE_AWAKE before any read: a home declared lost runs nowhere (SHARD-v2 R60 \u00a72 H1)": "Box::pin\\(async\\s+move\\s+\\{\\s+if\\s+self\\.database\\.is_sharded\\(\\)\\s+\\{\\s+return\\s+Err\\(Anomaly::from_code\\(crate::errors::RESTORE_AWAKE,",
+        "a loss successor's placement decides its path: the shard runtime composes D\u2032 where the lost root or its log places a cell, and a refusal closes the opened edge (SHARD-v2 R60 \u00a72 H3, S5)": "let\\s+composed\\s+=\\s+match\\s+plane\\.compose_successor\\(self\\.database,\\s+ask\\)\\.await\\s+\\{\\s+Ok\\(composed\\)\\s+=>\\s+composed,\\s+Err\\(refused\\)\\s+=>\\s+\\{\\s+rtdb_unit_store::crypt::lineage::close_edge\\([^;]*;\\s+return\\s+Err\\(refused\\);\\s+\\}\\s+\\};\\s+if\\s+let\\s+Some\\(successor\\)\\s+=\\s+composed\\s+\\{\\s+return\\s+self\\.successor_birth\\("
       }
     },
     {
@@ -63,11 +63,11 @@
       ],
       "require": {
         "the lost head's placement is the checkpoint's plus the placement records its log holds past it, and a database never placed has the N = 1 successor (SHARD-v2 R60 H3, G2)": "let\\s+tail:\\s+Vec<CommittedFrame>\\s+=\\s+retained\\.iter\\(\\)\\.filter\\(\\|frame\\|\\s+frame\\.version\\s+>\\s+lost\\.frontier\\)\\.cloned\\(\\)\\.collect\\(\\);\\s+let past = match SuccessorPath::from_history\\(&opening\\.meta, &tail\\)\\? \\{\\s+SuccessorPath::InheritCheckpoint => return Ok\\(None\\),\\s+SuccessorPath::AdmissionWithoutPrepare => return Ok\\(None\\),\\s+SuccessorPath::Placed\\(past\\) => past,",
-        "a suffix Prepare or other placed record selects composed loss before the suffix admission can be discarded (SHARD decision 6, R60 H3, G2)": "\\| ShardRecord::Prepare \\{ \\.\\. \\} \\| ShardRecord::Stream[\\s\\S]*?if let ShardRecord::Prepare \\{ shard, database, \\.\\. \\} = record \\{\\s+prepared.push\\(\\(\\*shard, \\*database\\)\\);\\s+\\}\\s+placement = placement.fold_record\\(record, frame.version.0\\)\\?;[\\s\\S]*?let past = PlacementPast::fold\\(checkpoint.shard_placement\\(\\), tail\\)\\?;\\s+if !past.placement.is_absent\\(\\) \\|\\| tail.iter\\(\\).any\\(\\|frame\\| \\{\\s+matches!\\(&frame.record, Record::Shard\\(record\\) if !matches!\\(record, ShardRecord::Reservation \\{ \\.\\. \\}\\)\\)\\s+\\}\\) \\{\\s+return Ok\\(Self::Placed\\(past\\)\\);\\s+\\}",
+        "a suffix Prepare or other placed record selects composed loss before the suffix admission can be discarded (SHARD decision 6, R60 H3, G2)": "\\| ShardRecord::Prepare \\{ \\.\\. \\} \\| ShardRecord::Stream[\\s\\S]*?if let ShardRecord::Prepare \\{ shard, database, \\.\\. \\} = record \\{\\s+prepared.push\\(\\(\\*shard, \\*database\\)\\);\\s+\\}\\s+placement = placement.fold_record\\(record, frame.version.0\\)\\?;[\\s\\S]*?let past = PlacementPast::fold\\(checkpoint.shard_placement\\(\\), tail\\)\\?;\\s+if !past.placement.is_absent\\(\\) \\|\\| tail.iter\\(\\).any\\(\\|frame\\| \\{\\s+matches!\\(&frame.record, Record::Shard\\(_\\)\\)\\s+\\}\\) \\{\\s+return Ok\\(Self::Placed\\(past\\)\\);\\s+\\}",
         "a suffix-only placed admission without Prepare follows the original checkpoint (SHARD decision 6, R60 H3, G2)": "let family = PlacementSnapshot::NAME;\\s+if !checkpoint.admitted_schemas\\(\\).schemas\\(\\).any\\(\\|\\(name, _\\)\\| name == family\\) \\{\\s+for frame in tail \\{\\s+if let Some\\(admission\\) = frame.sections.decode_section::<SchemaAdmitted>\\(\\)\\?\\s+&& admission.schemas\\(\\).any\\(\\|\\(name, _\\)\\| name == family\\)\\s+\\{\\s+return Ok\\(Self::AdmissionWithoutPrepare\\);[\\s\\S]*?SuccessorPath::AdmissionWithoutPrepare => return Ok\\(None\\),",
-        "a never-flushed loss whose log places a cell past its birth is refused successor-unrooted, retryably, before its successor root is written; a reservation event places nothing (SHARD-v2 R60 H3, G2)": "let\\s+\\(_,\\s+prefix\\)\\s*=\\s*databases\\.retained_home\\(\\)\\.await\\?;\\s*check_unplaced_tail\\(&prefix,\\s*after\\)[\\s\\S]*?let\\s+tail\\s*=\\s*&prefix\\[prefix\\.partition_point\\(\\|\\(at,\\s*_\\)\\|\\s*\\*at\\s*<=\\s*birth\\)\\.\\.\\];\\s*let\\s+placed\\s*=\\s*tail\\.iter\\(\\)\\.find\\(\\|\\(_,\\s*frame\\)\\|\\s*\\{\\s*frame\\.coordinates\\.stream\\s*!=\\s*FrameStream::Home\\s*\\|\\|\\s*matches!\\(&frame\\.record,\\s+Record::Shard\\(record\\)\\s+if\\s+!matches!\\(record,\\s+ShardRecord::Reservation\\s+\\{\\s+\\.\\.\\s+\\}\\)\\)\\s*\\}\\);\\s+match\\s+placed\\s+\\{\\s+None\\s+=>\\s+Ok\\(\\(\\)\\),\\s+Some\\(\\(at,\\s+frame\\)\\)\\s+=>\\s+Err\\(Anomaly::from_code\\(crate::errors::SUCCESSOR_UNROOTED,"
+        "a never-flushed loss whose log places a cell past its birth is refused successor-unrooted, retryably, before its successor root is written; a reservation event places nothing (SHARD-v2 R60 H3, G2)": "let\\s+\\(_,\\s+prefix\\)\\s*=\\s*databases\\.retained_home\\(\\)\\.await\\?;\\s*check_unplaced_tail\\(&prefix,\\s*after\\)[\\s\\S]*?let\\s+tail\\s*=\\s*&prefix\\[prefix\\.partition_point\\(\\|\\(at,\\s*_\\)\\|\\s*\\*at\\s*<=\\s*birth\\)\\.\\.\\];\\s*let\\s+placed\\s*=\\s*tail\\.iter\\(\\)\\.find\\(\\|\\(_,\\s*frame\\)\\|\\s*\\{\\s*frame\\.coordinates\\.stream\\s*!=\\s*FrameStream::Home\\s*\\|\\|\\s*matches!\\(&frame\\.record,\\s+Record::Shard\\(_\\)\\)\\s*\\}\\);\\s+match\\s+placed\\s+\\{\\s+None\\s+=>\\s+Ok\\(\\(\\)\\),\\s+Some\\(\\(at,\\s+frame\\)\\)\\s+=>\\s+Err\\(Anomaly::from_code\\(crate::errors::SUCCESSOR_UNROOTED,"
       },
-      "note": "Rebound for R104 RC-K11 G1 (scale limits rev 3 §7.1) on the SHARD-v2 lifecycle."
+      "note": "Rebound for R104 RC-K11 G1 (scale limits rev 3 \u00a77.1) on the SHARD-v2 lifecycle."
     },
     {
       "paths": [
@@ -82,7 +82,7 @@
         "rust/crates/shard/src/multi/loss/home_loss.rs"
       ],
       "require": {
-        "a composed loss admits placed families in the child catalog (SHARD decision 7, R60 P1 §4)": "let head = crate::birth_head_at\\(home, listings, composed, placement, locator, point, child, limits, cut\\)\\?;\\s*crate::multi::fork::admit_placed_birth\\(head\\)"
+        "a composed loss admits placed families in the child catalog (SHARD decision 7, R60 P1 \u00a74)": "let head = crate::birth_head_at\\(home, listings, composed, placement, locator, point, child, limits, cut\\)\\?;\\s*crate::multi::fork::admit_placed_birth\\(head\\)"
       }
     },
     {
@@ -98,7 +98,7 @@
         "rust/crates/fold-persisted/src/catalog/roots.rs"
       ],
       "require": {
-        "a composed birth records the placed inventory in its own schema admissions (SHARD decision 7)": "register_placed_schemas\\(&mut placed\\)\\?;\\s*let inventory = host_inventory\\(\\);\\s*match head\\.admitted_schemas\\(\\)\\.lazy_admissions_for\\(&inventory, \\|family\\| \\{\\s*placed\\.lazy_write_schemas\\(\\)\\.any\\(\\|\\(name, _\\)\\| family == name\\)\\s*\\}\\)\\? \\{\\s*Some\\(admission\\) => head\\.admit_schemas\\(admission, &inventory\\)"
+        "a composed birth records the placed inventory in its own schema admissions (SHARD decision 7)": "register_placed_schemas\\(&mut placed\\)\\?;\\s*let inventory = host_inventory\\(\\);\\s*match head\\.admitted_schemas\\(\\)\\.lazy_admissions_for\\(&inventory, \\|family\\| \\{\\s*family == <rtdb_format::log_record::Record as rtdb_value::schema::Schema>::NAME\\s*\\|\\| placed\\.lazy_write_schemas\\(\\)\\.any\\(\\|\\(name, _\\)\\| family == name\\)\\s*\\}\\)\\? \\{\\s*Some\\(admission\\) => head\\.admit_schemas\\(admission, &inventory\\)"
       }
     },
     {
@@ -107,6 +107,14 @@
       ],
       "require": {
         "the composed loss birth binds the projected head and its admissions in the fork digest (SHARD decision 7)": "async fn successor_birth\\([\\s\\S]*?let ComposedChild \\{ at, root, cut, head, owners \\} = composed;[\\s\\S]*?let \\(written, _\\) = write_root\\(&head\\.image\\(\\)\\?, head\\.catalog\\(\\), at, &output\\)\\.await\\?;[\\s\\S]*?cut: ForkCut::DeclaredLoss[^;]*digest: written\\.digest[\\s\\S]*?put_birth_root\\(store\\.as_ref\\(\\), child, &cold, Some\\(evidence\\)\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/lifecycle.rs"
+      ],
+      "require": {
+        "only the admitted placed snapshot or trail selects shard (seam decisions 16 Q2 and 17 Q3)": "pub\\s*fn\\s*catalog_admits_placement\\(head:\\s*\\&DbHead\\)\\s*\\->\\s*bool\\s*\\{\\s*head\\.admitted_schemas\\(\\)\\.schemas\\(\\)\\.any\\(\\|\\(family,\\s*_\\)\\|\\s*\\{\\s*matches!\\(family,\\s*PlacementSnapshot::NAME\\s*\\|\\s*PlacementTrailSnapshot::NAME\\)\\s*\\}\\)\\s*\\}"
       }
     }
   ]

@@ -5991,3 +5991,13 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: Show that the epoch used for Home resume includes the last tenure row of the opening placement fold even if the replay suffix carries no Lease or Mark.
 - maps-to: R87 step 0a, SHARD-v2 §7 V9′, `home-resume`.
 - mutation-controls: tenure rows lose the home_epoch seed.
+
+### Base reservation record and register
+
+- status: todo
+- files: `rust/crates/{format/src/log_record/wire/reservation.rs,fold-persisted/src/history/reservation.rs,shard/src/lifecycle.rs}`, `spec/{history,shard,writer}.allium`.
+- obligation: Preserve durable turn, stock and replay laws after the journal leaves placement.
+  Show that the same record and reservation checkpoint bytes reconstruct the original grant and that a restore dominates every pre-restore issued sequence.
+  Establish that a reservation record or admission of either of its base families cannot select the placed path.
+- maps-to: SHARD-v2 §9, R40, R60 §3, seam decisions 4, 16 Q2, 17 Q1–Q3, `reservation-order`, `shard-lifecycle-guard`, `ReservationBookR40`.
+- mutation-controls: treat the shared operation family or reservation snapshot as placed, omit the placed issued floor, accept a legacy placed field as a base snapshot, or skip folding an acknowledged reservation.

@@ -330,11 +330,18 @@ impl HomeState {
         // Stage 2's versioned placement records (SHARD-v1 §9).
         let mut stage_2_record = false;
         if let Record::Shard(stage_2 @ (ShardRecord::Prepare { .. } | ShardRecord::Stream { .. }
-            | ShardRecord::Adoption { .. } | ShardRecord::Reservation { .. } | ShardRecord::ScanCovered { .. }
+            | ShardRecord::Adoption { .. } | ShardRecord::ScanCovered { .. }
             | ShardRecord::CutoverChecked { .. })) = record {
             match self.meta.fold_shard_record(stage_2, version.0) {
                 Ok(meta) => self.meta = meta,
                 Err(error) => tracing::error!(%error, "Home's log holds a stage-2 record its placement map refuses"),
+            }
+            stage_2_record = true;
+        }
+        if let Record::Reservation(record) = record {
+            match self.meta.fold_reservation(record) {
+                Ok(meta) => self.meta = meta,
+                Err(error) => tracing::error!(%error, "Home's log holds a reservation its register refuses"),
             }
             stage_2_record = true;
         }
@@ -356,10 +363,10 @@ impl HomeState {
             self.fences.restored_at(version);
             let cap = Timestamp(restored.cap);
             self.previous = Some(self.previous.map_or(cap, |previous| previous.max(cap)));
-            // SHARD-v2 R60 §3: the restore fences the reservation book at its own record, as every replay's placement map does.
+            // SHARD-v2 R60 §3: the restore fences the reservation book at its own record, as every replay does.
             self.meta = self.meta.fence_reservations(version.0, restored.position.0, Some(restored.cap))
                 .restored_at_position(version.0, lsn.0);
-            if let Some(fence) = self.meta.shard_placement().reservation_fence() {
+            if let Some(fence) = self.meta.reservation_register().reservation_fence() {
                 self.reservations.restored(fence);
             }
         }
@@ -577,7 +584,7 @@ fn restored_section(sections: &rtdb_history::Entry) -> Result<Option<rtdb_histor
 /// folds, or one of stage 2's `Prepare`, `Stream` and `Mark`, which every replay of home's log folds into the
 /// placement map, whatever its scope (SHARD-v1 §9, V7), so a writer's root names the map a replay of it rebuilds.
 pub(crate) fn ships_to_shards(record: &Record, sections: &rtdb_history::Entry) -> bool {
-    if matches!(record, Record::Shard(ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. } | ShardRecord::Reservation { .. })) {
+    if matches!(record, Record::Reservation(_) | Record::Shard(ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. })) {
         return true;
     }
     if matches!(record, Record::Shard(ShardRecord::ScanCovered { .. })) {
@@ -745,7 +752,8 @@ impl Home {
         let named_floors = named_floors::FloorMail::resumed(crate::NamedFloors::of(&meta, last));
         // R40, V9′: the book is rebuilt from the turns the log's records hold live (a ticket the old home issued is honoured), and its
         // sequence resumes above the newest durable bound and every turn, so no ticket names two reservations.
-        let reservations = reservations::Reservations::resumed(meta.shard_placement());
+        let issued_floor = meta.shard_placement().lease().map_or(0, |lease| lease.through_reservation);
+        let reservations = reservations::Reservations::resumed(meta.reservation_register(), issued_floor);
         Arc::new_cyclic(|this| Self {
             this: this.clone(),
             log,
@@ -1111,7 +1119,7 @@ impl Home {
         pending.commit().await
     }
 
-    /// Appends the `SchemaAdmitted` of the lazy families this build writes (the placement map's, `rtdb.fold.ShardPlacementSnapshot`)
+    /// Appends the `SchemaAdmitted` of the lazy families this build writes (the placement map's, `rtdb.fold.PlacedHeadSnapshot`)
     /// the first time the database runs a shard, before any Mark can be written, and never again: home's metadata holds
     /// the admission from its landing on, and from a resume's frames. A database of one stream never places, so never
     /// admits it.

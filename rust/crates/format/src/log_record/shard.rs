@@ -265,25 +265,6 @@ impl ScopedErase {
     }
 }
 
-/// What home's [`ShardRecord::Reservation`] records of one turn of the database's reservation book (SHARD-v2 R40).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum ReservationEvent {
-    /// The turn was reserved: the principal it belongs to, its opaque requirement, the instant it lapses (the earlier
-    /// of the caller's deadline and the attempt lease, in system microseconds) and the guard footprint it holds, in the typed
-    /// layer's canonical encoding, which this layer carries opaque. A turn whose lapse is at or before the frame's own is a
-    /// refusal at reserve, so none is written.
-    Reserved { principal: [u8; 32], requirement: rtdb_value::reservation::Requirement, lapse: i64, footprint: Vec<u8> },
-    /// A hosted conflict is consumed in the same record that grants its turn and records its charged lease.
-    Redeemed {
-        principal: [u8; 32], requirement: rtdb_value::reservation::Requirement, lapse: i64, footprint: Vec<u8>,
-        predecessor: u64, attempt: [u8; 32], lease_micros: u64,
-    },
-    /// The turn ended because its attempt settled.
-    Ended,
-    /// The turn ended because it lapsed unsettled, judged on the witnessed or keeper time home's effects port gives.
-    Lapsed,
-}
-
 /// The operator's evidence is kept verbatim for a retry of the original Keeper request.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LossBatchOwner {
@@ -382,11 +363,6 @@ pub enum ShardRecord {
     /// placement map folds it as the durable adoption evidence a deadline holder is judged by, which no shard's own stream
     /// carries to a reader that holds only home's log. Idempotent, keyed by `(shard, place)`.
     Adoption { place: u64, shard: ShardId },
-    /// SHARD-v2 R40: one event of home's reservation book, keyed by the turn's `sequence` in the database's one sequence. Home
-    /// appends it only on conflict (a reserve, a settled attempt, a lapse), in its own batch as a Mark is, and every replay of
-    /// home's log folds it into the placement map, so the book a new home rebuilds is the book the old one held and a ticket the
-    /// old home issued is honoured. Idempotent, keyed by `sequence`; it gates no grant.
-    Reservation { sequence: u64, event: ReservationEvent },
     /// SHARD-v2 §5.1 K5, R56: home's write-ahead record of the scoped erase granted `(v, v + 1)` to `coordinator`, whose
     /// participants are exactly `participants` (`P`, the coordinator's included). Home appends it as a control record of its
     /// own batch and waits until it is durable before it sends any hold or the grant reply, so a successor home rebuilds
@@ -438,7 +414,6 @@ impl ShardRecord {
             Self::Mark { .. } => "Mark",
             Self::Lease { .. } => "Lease",
             Self::Adoption { .. } => "Adoption",
-            Self::Reservation { .. } => "Reservation",
             Self::ScopedGrant { .. } => "ScopedGrant",
             Self::ShardLossDeclared { .. } => "ShardLossDeclared",
             Self::ShardSuccession { .. } => "ShardSuccession",
@@ -455,7 +430,7 @@ impl ShardRecord {
     /// adopted tail belong to the stream that appends them.
     pub fn scope(&self) -> RecordScope {
         match self {
-            Self::Place { .. } | Self::Prepare { .. } | Self::Stream { .. } | Self::Mark { .. } | Self::Adoption { .. } | Self::Reservation { .. }
+            Self::Place { .. } | Self::Prepare { .. } | Self::Stream { .. } | Self::Mark { .. } | Self::Adoption { .. }
             | Self::Lease { .. } | Self::ScopedGrant { .. } | Self::ShardLossDeclared { .. } | Self::ShardSuccession { .. } | Self::OwnerSegment { .. } | Self::FenceIntent { .. } | Self::ScanCovered { .. } => RecordScope::Global,
             Self::CutoverChecked { .. } | Self::LossBatch { .. } | Self::LossOwnerDecided { .. } => RecordScope::Global,
             Self::Xact { .. } | Self::Held { .. } | Self::Copy { .. } | Self::Adopted { .. } => RecordScope::Stream,

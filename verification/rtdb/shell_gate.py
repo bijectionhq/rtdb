@@ -1341,10 +1341,14 @@ class ShellTests(unittest.TestCase):
             ('hold-trail-floor', 'H.10.1 checkpoints write the trail family only for a placed map with a nonempty trail',
              'if self.version != 0 && !self.trail.0.is_empty() {', ('if self.version != 0 {', 'if true {')),
             ('hold-trail-floor', 'H.10.1 the retired placement field number is reserved',
-             '  reserved 26;', ('  reserved 27;',)),
-            ('hold-trail-floor', 'H.10.1 the trail has a separate descriptor and the old placement schema skips only its new reservations',
-             'message.reserved_range.retain(|range| (range.start, range.end) != (Some(26), Some(27)));',
-             ('message.reserved_range.clear();', '')),
+             '  reserved 26;\n  reserved "trail";\n  reserved "ranges",', ('  reserved "ranges",',)),
+            ('hold-trail-floor', 'H.10.1 the retired placement field number is reserved',
+             '  reserved 26;\n  reserved "trail";\n  // The first Prepare', ('  // The first Prepare',)),
+            ('hold-trail-floor', 'H.10.1 the placement trail retains its separate descriptor',
+             '("PLACEMENT_TRAIL", "placement_trail.proto", "PlacementTrailSnapshot"),',
+             ('("PLACEMENT_TRAIL", "placement.proto", "PlacementTrailSnapshot"),', '')),
+            ('hold-trail-floor', 'H.10.1 the base reservation checkpoint retains the pre-H.10 schema identity (seam decision 17 Q1)',
+             'const ID: SchemaId = PRE_H10_SCHEMA;', ('const ID: SchemaId = SchemaId([0; 32]);',)),
             ('hold-trail-floor', 'H.10.1 the trail snapshot family is admitted lazily',
              'inventory.add_lazy::<crate::history::PlacementTrailSnapshot>()',
              ('inventory.add::<crate::history::PlacementTrailSnapshot>()',)),
@@ -6726,7 +6730,7 @@ class ShellTests(unittest.TestCase):
              "        Some(admission) => head.admit_schemas(admission, &inventory),", ("        Some(_) => Ok(head.clone()),",)),
             ('a never-flushed loss whose log places a cell past its birth is refused successor-unrooted, retryably, before its successor root is written; a reservation event places nothing (SHARD-v2 R60 H3, G2)', "*at <= birth", ("*at < birth",)),
             ('a never-flushed loss whose log places a cell past its birth is refused successor-unrooted, retryably, before its successor root is written; a reservation event places nothing (SHARD-v2 R60 H3, G2)', "frame.coordinates.stream != FrameStream::Home", ("false",)),
-            ('a never-flushed loss whose log places a cell past its birth is refused successor-unrooted, retryably, before its successor root is written; a reservation event places nothing (SHARD-v2 R60 H3, G2)', "if !matches!(record, ShardRecord::Reservation { .. }))", ("if matches!(record, ShardRecord::Reservation { .. }))",)),
+            ('a never-flushed loss whose log places a cell past its birth is refused successor-unrooted, retryably, before its successor root is written; a reservation event places nothing (SHARD-v2 R60 H3, G2)', "|| matches!(&frame.record, Record::Shard(_))", ("|| matches!(&frame.record, Record::Shard(_) | Record::Reservation(_))",)),
             ('a never-flushed loss whose log places a cell past its birth is refused successor-unrooted, retryably, before its successor root is written; a reservation event places nothing (SHARD-v2 R60 H3, G2)', "        None => Ok(()),\n        Some((at, frame)) =>", ("        _ if true => Ok(()),\n        Some((at, frame)) =>",)),
             ('a loss successor of a Fork or Empty durable point passes the lost log through the unplaced proof before its successor root is written (SHARD-v2 R60 H3)',
              "                self.databases.reader_database(DatabaseId::from(lost.0)).await?.require_unplaced_since(&lost_log, born_at).await?;\n",
@@ -6760,7 +6764,7 @@ class ShellTests(unittest.TestCase):
             ("an owner's batch is checked against the acknowledgement hold before its append (SHARD-v2 R60 L1, A1)",
              "        self.await_acknowledgement_hold(batch, on_behalf).await?;\n", ("",)),
             (held, "        if on_behalf {\n            return Ok(Vec::new());\n        }\n        let client", ("        let client",)),
-            (held, "!matches!(record, Record::Shard(_));", ("true;",)),
+            (held, "matches!(record, Record::Beacon);", ("true;",)),
             (held, "frame.version > pause.held_above && client", ("frame.version >= pause.held_above && client", "client")),
             ("a further pause only lowers the held cut (SHARD-v2 R60 L7)",
              "pause.held_above.min(held_above)", ("pause.held_above.max(held_above)", "held_above")),
@@ -7265,6 +7269,18 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, replacements)
 
+    def test_a_base_reservation_admission_never_selects_shard(self):
+        placed = "matches!(family, PlacementSnapshot::NAME | PlacementTrailSnapshot::NAME)"
+        self.check_rejected_replacements(
+            "shard-lifecycle-guard",
+            "only the admitted placed snapshot or trail selects shard (seam decisions 16 Q2 and 17 Q3)",
+            placed,
+            (
+                "matches!(family, PlacementSnapshot::NAME | PlacementTrailSnapshot::NAME | ReservationSnapshot::NAME)",
+                "matches!(family, PlacementSnapshot::NAME | PlacementTrailSnapshot::NAME | Record::NAME)",
+            ),
+        )
+
     def test_a_home_loss_plans_its_successor_at_the_cut(self):
         """R60 §2 H1–H5, P1, RV2: C is the lowest lost frontier, P* the placement at C, F′ above the ceiling, every Prepare's database retired."""
         shell = "shard-home-loss"
@@ -7287,9 +7303,9 @@ class ShellTests(unittest.TestCase):
         replica = "a replica restore records home's mark with the same eviction and kept name, and keeps the fork caps and pins"
         home = "home's restore records its mark, evicts past MAX_RESTORES with the kept name, and names the kept fork"
         push = "self.restores.push(Restore { position, cap, at, through, root, kept: kept.as_ref().map(|kept| kept.child), scope_change, previous_marker });"
-        # SHARD-v2 R60 §3: the replica restore also fences the placement map's reservation book before it answers.
-        fence = ("        // Every owner's placement map folds home's restore fence as home's does (SHARD-v2 R60 §3).\n"
-                 "        restored.rest.1 = restored.rest.1.restore_reservations(at, position, Some(cap.0));\n")
+        # SHARD-v2 R60 §3: the replica restore also fences the reservation journal before it answers.
+        fence = ("        // Every owner's reservation register folds home's restore fence as home's does (SHARD-v2 R60 §3).\n"
+                 "        restored.fold_restore_fence(at, position, Some(cap.0));\n")
         recorded = "        index.lineage.record_restore(restore);\n" + fence + "        Ok(restored)\n    }"
         for law, original, replacement in (
             (replica, recorded, fence + "        Ok(restored)\n    }"),
@@ -8111,18 +8127,18 @@ class ShellTests(unittest.TestCase):
 
     def test_shard_records_are_refused_before_reserving_and_fold_only_the_global_set(self):
         shell = "shard-records"
-        reserve = "reserve_control refuses every shard record but Place, Adopted and Reservation before reserving a position"
+        reserve = "reserve_control refuses every shard record but Place and Adopted before reserving a position"
         group = "append_group refuses a group holding such a record before reserving any position"
         fold = "replay folds the stage-2 records Prepare, Stream and Mark into the placement map and no other shard kind"
         for law, original, replacement in (
-            (reserve, "            && !matches!(record, ShardRecord::Place { .. } | ShardRecord::Adopted { .. } | ShardRecord::Reservation { .. })\n        {\n            return Err(record.unsupported());\n        }\n        let writer = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?;\n        let at = writer.reserve()?;\n        writer.pipeline.next_generation();",
-             "            && !matches!(record, ShardRecord::Place { .. } | ShardRecord::Adopted { .. } | ShardRecord::Reservation { .. } | ShardRecord::Prepare { .. })\n        {\n            return Err(record.unsupported());\n        }\n        let writer = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?;\n        let at = writer.reserve()?;\n        writer.pipeline.next_generation();"),
+            (reserve, "            && !matches!(record, ShardRecord::Place { .. } | ShardRecord::Adopted { .. })\n        {\n            return Err(record.unsupported());\n        }\n        let writer = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?;\n        let at = writer.reserve()?;\n        writer.pipeline.next_generation();",
+             "            && !matches!(record, ShardRecord::Place { .. } | ShardRecord::Adopted { .. } | ShardRecord::Prepare { .. })\n        {\n            return Err(record.unsupported());\n        }\n        let writer = self.database.write_state.writer.as_mut().ok_or_else(no_writer)?;\n        let at = writer.reserve()?;\n        writer.pipeline.next_generation();"),
             (reserve, "let at = writer.reserve()?;\n        writer.pipeline.next_generation();",
              "let at = writer.reserve()?;"),
             (group, "            return Err(record.unsupported());\n        }\n        let mut writes = Vec::with_capacity(records.len());\n        for record in records {\n            writes.push(self.reserve_control(writer_epoch, record)?);\n        }",
              "        }\n        let mut writes = Vec::with_capacity(records.len());\n        for record in records {\n            writes.push(self.reserve_control(writer_epoch, record)?);\n        }"),
-            (fold, "            Record::Shard(record @ (ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. } | ShardRecord::Reservation { .. })) => {\n                if !self.rooted(frame_version) {\n                    self.transactions.fold_control(|meta| meta.fold_shard_record(record, frame_version.0))?;",
-             "            Record::Shard(record @ (ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. } | ShardRecord::Reservation { .. } | ShardRecord::Xact { .. })) => {\n                if !self.rooted(frame_version) {\n                    self.transactions.fold_control(|meta| meta.fold_shard_record(record, frame_version.0))?;"),
+            (fold, "            Record::Shard(record @ (ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. })) => {\n                if !self.rooted(frame_version) {\n                    self.transactions.fold_control(|meta| meta.fold_shard_record(record, frame_version.0))?;",
+             "            Record::Shard(record @ (ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. } | ShardRecord::Xact { .. })) => {\n                if !self.rooted(frame_version) {\n                    self.transactions.fold_control(|meta| meta.fold_shard_record(record, frame_version.0))?;"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 
@@ -8189,7 +8205,7 @@ class ShellTests(unittest.TestCase):
              "if cross_shard"),
             ("another stream's frame, a split's Place or Adopted, a cross-shard record and each stage-2 record multiplex",
              "ShardRecord::Adoption { .. })\n        || scope_control(record)",
-             "ShardRecord::Adoption { .. } | ShardRecord::Reservation { .. })\n        || scope_control(record)"),
+             "ShardRecord::Adoption { .. }) | Record::Reservation(_)\n        || scope_control(record)"),
             ("a root of roots or an own stream opens a home replay multiplexed",
              "|| head.meta.shard_placement().own_streams().next().is_some() {", "{"),
             ("a replay folds a frame's witness into its fold metadata",
@@ -8199,10 +8215,10 @@ class ShellTests(unittest.TestCase):
              "if !state.sharded && decoded.iter().any(|decoded| only_shards_hold(&decoded.entry.0)) {",
              "if false && decoded.iter().any(|decoded| only_shards_hold(&decoded.entry.0)) {"),
             ("home ships every stage-2 record to the shards",
-             "ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. } | ShardRecord::Reservation { .. })) {\n        return true;",
+             "ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. })) {\n        return true;",
              "ShardRecord::Stream { .. })) {\n        return true;"),
             ("every shard writer folds Prepare, Stream and Mark at their versions",
-             "Record::Shard(stage_2 @ (ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. } | ShardRecord::Reservation { .. }\n                | ShardRecord::ShardSuccession { .. } | ShardRecord::ScanCovered { .. })) => {\n                self.pipeline",
+             "Record::Shard(stage_2 @ (ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. }\n                | ShardRecord::ShardSuccession { .. } | ShardRecord::ScanCovered { .. })) => {\n                self.pipeline",
              "Record::Shard(stage_2 @ ShardRecord::Stream { .. }) => {\n                self.pipeline"),
             ("home's writer of shards folds every frame's witness after a split, as its replay of home's log does",
              "        self.pipeline.fold_control(|meta| Ok(meta.witnessed(lo)))\n",
@@ -12066,8 +12082,8 @@ class ShellTests(unittest.TestCase):
             ("the book is replayed from the turns the log's records hold live, never dropped (SHARD-v2 R40, V9′)",
              "reservations.book.restore(sequence, restored);", ("drop((sequence, restored));",)),
             ("the book resumes above the newest durable lease bound (SHARD-v2 R40, V9′)",
-             "reservations.book.resume_above(placement.lease().map_or(0, |lease| lease.through_reservation));",
-             ("reservations.book.resume_above(0);",)),
+             "book: register.reservation_book(issued_floor)",
+             ("book: register.reservation_book(0)",)),
             ("a turn lapses on the time the effects port witnessed, never below the keepers' witness (SHARD-v2 R40)",
              "fn judged(&self, now: Timestamp) -> Timestamp { now.max(self.log.witnessed_lower()) }",
              ("fn judged(&self, now: Timestamp) -> Timestamp { now }", "fn judged(&self, now: Timestamp) -> Timestamp { now.min(self.log.witnessed_lower()) }")),
@@ -12087,13 +12103,13 @@ class ShellTests(unittest.TestCase):
              "ready.transact.require_constraint_domains(&self.head().meta, ready.visibility)?;",
              ("ready.transact.require_constraint_domains(&self.head().meta, ready.visibility).ok();", ";")),
             ("a resumed home rebuilds its book from the turns its log holds live and issues no sequence at or below the newest durable bound (SHARD-v2 R40, V9′)",
-             "let reservations = reservations::Reservations::resumed(meta.shard_placement());",
+             "let reservations = reservations::Reservations::resumed(meta.reservation_register(), issued_floor);",
              ("let reservations = reservations::Reservations::default();",)),
             ("a resumed home's book is the one its state holds",
              "                reservations,\n", ("                reservations: reservations::Reservations::default(),\n",)),
-            ("the placement map folds home's reservation records, so every replay and every root holds the book (SHARD-v2 R40)",
-             "ShardRecord::Reservation { sequence, event } => next.reservation(*sequence, event)?,",
-             ("ShardRecord::Reservation { .. } => {}",)),
+            ("the base register folds Reservation records and snapshots its own journal (SHARD-v2 R40)",
+             "Record::Reservation(record) => next.fold_reservation(record),",
+             ("Record::Reservation(_) => Ok(next),",)),
             ("a reserve holds its turn once, keeping its first record (SHARD-v2 R40)",
              "Arc::make_mut(&mut self.reservations).entry(sequence).or_insert_with(", ("self.reservations.insert(sequence, LiveReservation { principal: *principal, requirement: requirement.clone(), lapse: *lapse, footprint: footprint.clone() }); let _ = (",)),
             ("an end or a lapse removes the turn (SHARD-v2 R40)",
@@ -12101,7 +12117,7 @@ class ShellTests(unittest.TestCase):
             ("a snapshot carries the live turns (SHARD-v2 R40)",
              "reservations: self.reservations.iter().map(|(&sequence, turn)| proto::ReservationEntry {",
              ("reservations: self.reservations.iter().take(0).map(|(&sequence, turn)| proto::ReservationEntry {",)),
-            ("a snapshot's turns are read back into the map it was written from (SHARD-v2 R40)",
+            ("a snapshot restores the live turns into the reservation journal (SHARD-v2 R40)",
              "            reservations: Arc::new(reservations),", ("            reservations: Arc::new(BTreeMap::new()),",)),
             ("the reservation authority's verbs name no instant but the requester's own deadline: the book judges its own time (SHARD-v2 R40)",
              "async fn reserve(&self, conflict: AfterConflict, requirement: Requirement, deadline: Timestamp) -> Result<Grant>;",
@@ -14058,15 +14074,15 @@ class ShellTests(unittest.TestCase):
 
     def test_a_copied_frame_never_drops_a_record(self):
         refusal = "        _ => Err(mixed_entry()),\n"
-        shard_guard = "Record::Shard(operation) if sections.is_empty() =>"
-        beacon_guard = "Record::Beacon if sections.section(ShardRecord::NAME).is_none() =>"
+        shard_guard = "Record::Reservation(_) | Record::Shard(_) if sections.is_empty() =>"
+        beacon_guard = "Record::Beacon if sections.section(Record::NAME).is_none() =>"
         for shell, law in (
             ("own-wake", "a copied frame never drops a record"),
             ("copied-tail", "copied_frame refuses a non-Beacon record with sections, so a copied frame never drops a record"),
         ):
             for original, mutants in (
                 (refusal, ("", "        _ => sections.encode(),\n")),
-                (shard_guard, ("Record::Shard(operation) =>",)),
+                (shard_guard, ("Record::Reservation(_) | Record::Shard(_) =>",)),
                 (beacon_guard, ("Record::Beacon =>",)),
                 ("encode_continuing(record, sections).map_err", ("sections.encode().map_err",)),
                 ("Anomaly::from_code(crate::errors::COPIED_FRAME_AMBIGUOUS,", ("Anomaly::from_code(crate::errors::MIXED_ENTRY,",)),
@@ -15724,7 +15740,7 @@ class ShellTests(unittest.TestCase):
              'crate::multi::sharded::line_cut(root.database(), from, &listed_heads(&home, &registered).await?, buffers).await',
              'crate::multi::sharded::line_cut(database, from, &[], buffers).await'),
             ('D-prime replays shipped globals only through its cut',
-             '!matches!(frame.record, Record::Shard(_)) && crate::multi::home::ships_to_shards(&frame.record, &frame.sections)',
+             'matches!(frame.record, Record::Beacon) && crate::multi::home::ships_to_shards(&frame.record, &frame.sections)',
              'crate::multi::home::ships_to_shards(&frame.record, &frame.sections)'),
             ('exact Home evidence compares versions only on the Home stream',
              'if kind != LineKind::Off {',
@@ -16309,8 +16325,8 @@ class ShellTests(unittest.TestCase):
             (copies, "owed_copies(shard, rooted, bound.cut, &seat.coordinated, &coordinators)",
              "owed_copies(shard, rooted, bound.cut, &[], &coordinators)"),
             # A shard record folded twice, or one above the cut.
-            (globals_law, "!matches!(frame.record, Record::Shard(_)) && ", ""),
-            (globals_law, "frame.version <= cut && !matches!", "!matches!"),
+            (globals_law, "matches!(frame.record, Record::Beacon) && ", ""),
+            (globals_law, "frame.version <= cut && matches!", "matches!"),
             ("a survivor's replay folds those records above its base root, through C (SHARD-v2 R60 §2 H2)",
              "writer.replay_stream_bounded(&through, above, cut, Some(cut)).await?;",
              "writer.replay_stream_bounded(&through, Vec::new(), base.frontier, Some(cut)).await?;"),
@@ -16488,7 +16504,7 @@ class ShellTests(unittest.TestCase):
              "self.epochs.get(&shard.0).is_some_and(|current| epoch < *current)", "self.epochs.get(&shard.0).is_some_and(|_| false)"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
-        guard = "        if let Record::Shard(record) = &entry.record\n            && !matches!(record, ShardRecord::Place { .. } | ShardRecord::Adopted { .. } | ShardRecord::Reservation { .. })\n            && !(self.sharded"
+        guard = "        if let Record::Shard(record) = &entry.record\n            && !matches!(record, ShardRecord::Place { .. } | ShardRecord::Adopted { .. })\n            && !(self.sharded"
         self.check_rejected_replacements(
             "shard-records", "replay refuses a shard record one stream never appends before its witness folds", guard,
             ("        self.witnessed = entry.witnessed.last().map(|folded| folded.witness.clone());\n" + guard,))
@@ -17493,7 +17509,7 @@ class ShellTests(unittest.TestCase):
             ("stage2_landed", "        self.adopted_landed(shard, frames.iter().map(|frame| &frame.record));\n", ""),
             ("attach", "                if let Err(error) = home.reconcile_adoptions().await {", "                if let Err(error) = Ok::<(), Anomaly>(()) {"),
             ("stage1_landed", "                home.adopted_places_landed(shard, vec![place]);", "            let _ = (shard, place);"),
-            ("ships", "ShardRecord::Mark { .. } | ShardRecord::Adoption { .. } | ShardRecord::Reservation { .. })) {\n        return true;", "ShardRecord::Mark { .. })) {\n        return true;"),
+            ("ships", "ShardRecord::Mark { .. } | ShardRecord::Adoption { .. })) {\n        return true;", "ShardRecord::Mark { .. })) {\n        return true;"),
             ("replay_stage2", "matches!(record, ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. } | ShardRecord::Adoption { .. })", "matches!(record, ShardRecord::Prepare { .. } | ShardRecord::Stream { .. } | ShardRecord::Mark { .. })"),
             ("wire_tag", "#[prost(message, tag = \"58\")]\n    Adoption(shard::Adoption),", "#[prost(message, tag = \"57\")]\n    Adoption(shard::Adoption),"),
             ("snap", "if giver.moved_slots(&moved).await? == slots && giver.moved_expiries(&moved).await? == expiries\n                && giver.moved_reaction_lanes(&|address| moved.touches_reaction(address)).await? == lanes {", "if true {"),
@@ -22892,15 +22908,14 @@ class ShellTests(unittest.TestCase):
         shell = "shard-placement"
         own = "an image records no placement snapshot of an absent placement map and restores a missing one absent"
         for original, replacement in (
-            ("        ShardPlacement::is_absent(self) && self.reservations.is_empty() && self.reservation_redemptions.is_empty()", "    fn is_absent(&self) -> bool { false }"),
             ('Err(broken_trail("A placement trail requires its placement snapshot"))\n        } else {\n            Ok(Self::default())',
              'Err(broken_trail("A placement trail requires its placement snapshot"))\n        } else {\n            Err(broken_trail("No placement"))'),
         ):
             self.check_rejected_replacements(shell, own, original, (replacement,))
         host = "a host head omits an absent placement and refuses an explicitly absent snapshot"
         for original, replacement in (
-            ("if !self.1.snapshot_is_absent() {", "if true {"),
-            ("if placement.snapshot_is_absent() && snapshots.section(PlacementSnapshot::NAME).is_some() {", "if false {"),
+            ("if !self.1.is_absent() {", "if true {"),
+            ("if placement.is_absent() && snapshots.section(PlacementSnapshot::NAME).is_some() {", "if false {"),
         ):
             self.check_rejected_replacements(shell, host, original, (replacement,))
         generic = ("a register at its absent state writes no snapshot, a missing snapshot restores it absent, "
@@ -27140,7 +27155,7 @@ class ShellTests(unittest.TestCase):
             ("a local conflict receipt follows the durable redemption append after a first-grant lookup",
              "self.writes().append_group(writer, records).await?;", "let _ = records;"),
             ("a local conflict receipt follows the durable redemption append after a first-grant lookup",
-             "match placement.redemption_state(deciding, conflict.principal()) {", "match RedemptionState::Fresh {"),
+             "match reservations.redemption_state(deciding, conflict.principal()) {", "match RedemptionState::Fresh {"),
             ("a single-log redemption is judged by the one rule home shares: the same attempt of the same caller replays its original grant and any other caller is refused (SHARD-v2 R40)",
              "RedemptionState::Replay(receipt) => return Ok(receipt.grant(basis.database_id())),", "RedemptionState::Replay(_) => {}"),
             ("a single-log redemption is judged by the one rule home shares: the same attempt of the same caller replays its original grant and any other caller is refused (SHARD-v2 R40)",
@@ -27271,6 +27286,28 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 
+    def test_the_reservation_base_seam_preserves_the_journal_and_wire(self):
+        shell = "reservation-order"
+        for law, original, mutants in (
+            ("a placed restore passes the durable lease bound to the reservation fence and folds the same marker (SHARD-v2 R60 §3)",
+             "self.rest.2.fence(marker, cap, cap_time, issued_floor);",
+             ("self.rest.2.fence(marker, cap, cap_time, 0);", "")),
+            ("the reservation book resumes above its supplied issued floor and installs the restore fence (SHARD-v2 R40, R60 §3 and V9′)",
+             "book.resume_above(issued_floor);", ("book.resume_above(0);",)),
+            ("replay folds a base Reservation only beyond the installed checkpoint (seam decision 4)",
+             "self.transactions.fold_control(|meta| meta.fold_reservation(record))?;",
+             ("let _ = record;",)),
+            ("acknowledged Reservation records advance the base journal (seam decision 4)",
+             "Record::Reservation(record) => Some(Anchor::Reservation(record.clone())),",
+             ("Record::Reservation(_) => None,",)),
+            ("the shared operation family keeps base Reservation at tag 59 (seam decision 16)",
+             '#[prost(message, tag = "59")]', ('#[prost(message, tag = "61")]',)),
+            ("the base checkpoint refuses the old placed layout even at version zero (seam decision 17 Q1)",
+             "snapshot.version != Some(0) || snapshot.encode_to_vec() != bytes",
+             ("snapshot.version != Some(0)",)),
+        ):
+            self.check_rejected_replacements(shell, law, original, mutants)
+
     def test_a_restore_fences_every_earlier_reservation_and_a_successor_names_its_predecessor(self):
         """SHARD-v2 R60 §3, "Reservation book": no fold, the incarnation rule holds at every N; each law with its mutants."""
         shell = "reservation-order"
@@ -27278,7 +27315,7 @@ class ShellTests(unittest.TestCase):
             ("a ticket of an earlier single-log incarnation returns the restore refusal",
              "rtdb_tx::transact::reservation_restored(basis.database_id(), mark.at, mark.position, Some(mark.cap.0)));",
              ("rtdb_value::error::Anomaly::cut_undone(basis.database_id(), mark.at, mark.position, Some(mark.cap.0)));",)),
-            ("at N > 1 a ticket at or below the placement map's restore fence is refused reservation-restored before any receipt (SHARD-v2 R60 §3)",
+            ("at N > 1 a ticket at or below the reservation journal's restore fence is refused reservation-restored before any receipt (SHARD-v2 R60 §3)",
              "&& ticket.sequence() <= fence.through", ("&& false",)),
             ("a ticket of the database this one succeeded is refused reservation-succeeded naming the successor and the cut (SHARD-v2 R60 §3)",
              "Some(succession) if succession.predecessor == ticket.database() => Err(rtdb_tx::transact::reservation_succeeded(succession)),",
@@ -27296,26 +27333,26 @@ class ShellTests(unittest.TestCase):
             ("a conflict of an ended incarnation is refused Restored naming the marker (SHARD-v2 R60 §3)",
              "Some(fence) if conflict.incarnation < incarnation =>", ("Some(fence) if false =>",)),
             ("a placed database's restore lapses every live turn and fences every sequence it could have issued, at the restore itself (SHARD-v2 R60 §3)",
-             "Arc::make_mut(&mut next.reservations).clear();", ("",)),
+             "Arc::make_mut(&mut self.reservations).clear();", ("",)),
             ("a placed database's restore lapses every live turn and fences every sequence it could have issued, at the restore itself (SHARD-v2 R60 §3)",
-             "let issued = self.lease.map_or(0, |lease| lease.through_reservation)", ("let issued = 0u64",)),
+             "let issued = issued_floor", ("let issued = 0u64",)),
             ("a turn issued before a restore whose record lands after it is never live, its conflict still consumed (SHARD-v2 R60 §3)",
              "self.reservation_fence.is_some_and(|fence| sequence <= fence.through) }", ("false }",)),
             ("the restore fence round-trips a root and the rebuilt book refuses below it (SHARD-v2 R60 §3)",
              "if let Some(fence) = self.reservation_fence {\n            book.fence(fence);",
              ("if let Some(fence) = self.reservation_fence {\n            let _ = fence;",)),
             ("the restore fence round-trips a root and the rebuilt book refuses below it (SHARD-v2 R60 §3)",
-             "            reservation_fence,\n            seats: Arc::new(seats),", ("            reservation_fence: None,\n            seats: Arc::new(seats),",)),
-            ("every replay of a restore, in place or of a shard's global replica, fences the placement map's reservation book (SHARD-v2 R60 §3)",
-             "next.rest.1 = next.rest.1.restore_reservations(at, position, Some(cap.0));", ("",)),
-            ("every replay of a restore, in place or of a shard's global replica, fences the placement map's reservation book (SHARD-v2 R60 §3)",
-             "restored.rest.1 = restored.rest.1.restore_reservations(at, position, Some(cap.0));", ("",)),
+             "            reservation_fence,\n        })", ("            reservation_fence: None,\n        })",)),
+            ("every replay of a restore, in place or of a shard's global replica, fences the reservation journal (SHARD-v2 R60 §3)",
+             "next.fold_restore_fence(at, position, Some(cap.0));", ("",)),
+            ("every replay of a restore, in place or of a shard's global replica, fences the reservation journal (SHARD-v2 R60 §3)",
+             "restored.fold_restore_fence(at, position, Some(cap.0));", ("",)),
             ("home's live Restored fences its book at its own record (SHARD-v2 R60 §3)",
              "self.reservations.restored(fence);", ("",)),
             ("home's replayed Restored fences its book at its own record (SHARD-v2 R60 §3)",
              "meta = meta.fence_reservations(version.0, restored.position.0, Some(restored.cap));", ("",)),
-            ("a home that takes over holds the restore fence its placement map folded (SHARD-v2 R60 §3)",
-             "reservations.book.fence(fence);", ("",)),
+            ("a home that takes over installs the base register's restore fence (SHARD-v2 R60 §3)",
+             "book: register.reservation_book(issued_floor)", ("book: Book::default()",)),
             ("a conflict of an incarnation a restore ended is refused reservation-restored at home, judged on the book's fence (SHARD-v2 R60 §3)",
              "let ended = conflict < current || ", ("let ended = ",)),
             ("a conflict of an incarnation a restore ended is refused reservation-restored at home, judged on the book's fence (SHARD-v2 R60 §3)",
@@ -30125,7 +30162,7 @@ class ShellTests(unittest.TestCase):
             ("A checked placement wraps exactly the same Mark-fold bytes",
              "if !self.fence_intents.is_empty() || self.xact_cutover.is_some() {",
              ("if !self.fence_intents.is_empty() {",)),
-            ("An unchecked snapshot stays readable with the same schema identity",
+            ("An unchecked placed snapshot is readable under the same schema as a checked one",
              "let mark_bytes = control.as_ref().map_or(bytes, |control| control.mark.as_slice());",
              ("let mark_bytes = control.as_ref().unwrap().mark.as_slice();",)),
             ("Opening a marked never-prepared snapshot is refused",
@@ -30402,7 +30439,7 @@ class ShellTests(unittest.TestCase):
         shell = "cutover-scan-classifies-kind-absent"
         for law, original, mutants in (
             ("The cutover scan reads only the known placed operation schema",
-             "if !Self::reads(section.schema()) {", ("if false {",)),
+             "if !Record::reads(section.schema()) {", ("if false {",)),
             ("A cutover classification propagates malformed data before returning KindAbsent",
              "let XactContent { v, coordinator, outcome, writes, .. } = read_content(xact)?;",
              ("let Ok(XactContent { v, coordinator, outcome, writes, .. }) = read_content(xact) else { return Ok(XactCutoverScan::Ready) };",)),

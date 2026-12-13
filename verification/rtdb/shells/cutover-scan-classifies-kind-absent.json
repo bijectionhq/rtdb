@@ -5,7 +5,7 @@
         "rust/crates/format/src/log_record.rs"
       ],
       "require": {
-        "The cutover scan reads only the known placed operation schema": "pub fn scan_xact_cutover\\(section: &Framed\\)[\\s\\S]*?if section\\.family\\(\\) != Self::NAME[\\s\\S]*?if !Self::reads\\(section\\.schema\\(\\)\\) \\{\\s*return Err\\(behind_schema\\(section\\.family\\(\\), section\\.schema\\(\\)\\)\\);",
+        "The cutover scan reads only the known placed operation schema": "pub fn scan_xact_cutover\\(section: &Framed\\)[\\s\\S]*?if section\\.family\\(\\) != Record::NAME[\\s\\S]*?if !Record::reads\\(section\\.schema\\(\\)\\) \\{\\s*return Err\\(behind_schema\\(section\\.family\\(\\), section\\.schema\\(\\)\\)\\);",
         "The scan tests canonical wire bytes before opening its dedicated decoder": "let wire = wire::Record::decode_live\\(bytes\\)\\?;\\s*if wire\\.encode_to_vec\\(\\) != bytes \\{[\\s\\S]*?wire\\.scan_xact_cutover\\(\\)"
       }
     },
@@ -26,7 +26,7 @@
         "rust/crates/format/src/log_record/wire.rs"
       ],
       "require": {
-        "An Xact reaches the dedicated scan before the normal record conversion": "if let Some\\(Kind::Xact\\(xact\\)\\) = self\\.kind \\{\\s*return shard::scan_xact\\(xact\\);\\s*\\}\\s*let super::Record::Shard\\(record\\) = super::Record::try_from\\(self\\)\\?"
+        "An Xact reaches the dedicated scan before the normal record conversion": "if let Some\\(Kind::Xact\\(xact\\)\\) = self\\.kind \\{\\s*return shard::scan_xact\\(xact\\);\\s*\\}\\s*let record = match super::Record::try_from\\(self\\)\\? \\{\\s*super::Record::Shard\\(record\\) => record,\\s*super::Record::Reservation\\(_\\) => return Ok\\(XactCutoverScan::Ready\\),"
       }
     }
   ]

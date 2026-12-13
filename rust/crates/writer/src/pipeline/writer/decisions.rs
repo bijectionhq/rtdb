@@ -223,7 +223,7 @@ impl Writes<'_> {
             && let Some(ticket) = request.turn().and_then(|turn| turn.attempt.as_ref())
         {
             write.admit_before = Some(ticket.lapse());
-            write.entry.record = Record::Shard(ShardRecord::Reservation {
+            write.entry.record = Record::Reservation(ReservationRecord {
                 sequence: ticket.sequence(), event: ReservationEvent::Ended,
             });
         }
@@ -573,7 +573,7 @@ impl WriterCore {
                         return Err(rtdb_tx::transact::reservation_refused(rtdb_typed::reservation::Refusal::Expired));
                     }
                     let writer = self.authority()?;
-                    self.writes().append_control(writer, Record::Shard(ShardRecord::Reservation {
+                    self.writes().append_control(writer, Record::Reservation(ReservationRecord {
                         sequence: ticket.sequence(), event: ReservationEvent::Ended,
                     })).await?;
                 }

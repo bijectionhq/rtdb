@@ -110,7 +110,7 @@ impl DbHead {
         index.staging = super::StagingRoot::EMPTY;
         index.fence_floors.0.reset_confirmations();
         // SHARD-v2 R60 §3: a placed database's reservation book is fenced at the restore itself; at N = 1 nothing changes.
-        next.rest.1 = next.rest.1.restore_reservations(at, position, Some(cap.0));
+        next.fold_restore_fence(at, position, Some(cap.0));
         Ok(next)
     }
 
@@ -147,8 +147,8 @@ impl DbHead {
         index.staging = super::StagingRoot::EMPTY;
         index.fence_floors.0.reset_confirmations();
         index.lineage.record_restore(restore);
-        // Every owner's placement map folds home's restore fence as home's does (SHARD-v2 R60 §3).
-        restored.rest.1 = restored.rest.1.restore_reservations(at, position, Some(cap.0));
+        // Every owner's reservation register folds home's restore fence as home's does (SHARD-v2 R60 §3).
+        restored.fold_restore_fence(at, position, Some(cap.0));
         Ok(restored)
     }
 }
