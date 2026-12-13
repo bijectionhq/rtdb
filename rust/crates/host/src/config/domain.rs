@@ -9,8 +9,7 @@ use super::{duration, integer, invalid};
 /// keys live on, are the deployment's (`rtdb-deploy`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DomainSettings {
-    /// The collector's cadence, which also paces passes over a disposal still in progress; the server itself runs no
-    /// collection loop.
+    /// Paces retries while a disposal still owes collection.
     pub collection_interval: Duration,
     /// How often a writer plans and dispatches its jobs (`DatabaseHandle::run_jobs`).
     pub job_interval: Duration,

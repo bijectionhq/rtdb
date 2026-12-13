@@ -4,7 +4,7 @@ use logkeeper_contract::Head;
 use rtdb_log::{KeeperTime, PoolLog, Verdict, WitnessedDeadline, log_error};
 use rtdb_log::ended::LogEnded;
 use rtdb_store::register::{Cell, Db, Domain, Millis, NodeId, Pool};
-use {rtdb_effects::WallClock, rtdb_value::{coord::DatabaseId, error::{IncorrectKind, Kind, Result}, timestamp::Timestamp}};
+use {rtdb_effects::WallClock, rtdb_value::{error::{IncorrectKind, Kind, Result}, timestamp::Timestamp}};
 use rtdb_erasure::DisposalStep;
 
 use crate::{databases::WriterDatabases, due_queue::{DueKind, DueMarker, Invitation}, due_runner::PoolShardOwners, registers::Registers};
@@ -24,15 +24,6 @@ impl DisposalRunner {
         log: PoolLog, databases: Arc<dyn WriterDatabases>,
     ) -> Self {
         Self { wall, cell, pool, registers, log, databases }
-    }
-
-    pub(super) async fn audit(&self, db: DatabaseId) {
-        let opener = self.databases.opener();
-        let domain = Domain::new(opener.domain_name());
-        let time = KeeperTime::new(&self.log.database(db.uuid()));
-        if let Err(error) = self.databases.collection().audit(opener, &time, db.uuid()).await {
-            tracing::warn!(domain = domain.as_str(), database = %db.uuid(), code = %error.code.name, "A collection audit failed");
-        }
     }
 
     /// Advances disposal and then expiry of the drop record, as the `dispose` timer asks.

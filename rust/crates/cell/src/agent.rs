@@ -45,7 +45,6 @@ use crate::{
 use rtdb_maintenance::jobs::JobDispatcher;
 
 use admission::AdmissionOptions;
-use disposal::DisposalRunner;
 use mover::Mover;
 use pool_acts::PoolActs;
 use rtdb_database::attached::LocalAttachments;
@@ -297,8 +296,6 @@ pub struct AgentOptions {
     pub member_ttl: Duration,
     /// Databases a drain moves per second.
     pub drain_per_second: u32,
-    /// How often, before jitter, the node considers an audit of its storage domain's collection.
-    pub collection_every: Duration,
     /// The least time between job passes once a recovered or written attachment has a job root.
     /// An outstanding pass retries after [`JOB_RETRY_INTERVALS`] intervals without new demand.
     pub job_every: Duration,
@@ -321,7 +318,6 @@ impl Default for AgentOptions {
             admission: AdmissionOptions::default(),
             member_ttl: Duration::from_secs(30),
             drain_per_second: 20,
-            collection_every: Duration::from_secs(600),
             job_every: Duration::from_secs(30),
             reseal_every: Duration::from_secs(1),
             timing: Timing::default(),
@@ -336,11 +332,9 @@ pub struct Agent {
     residency: Arc<Residency>,
     presence: Arc<NodePresence>,
     membership_client: crate::membership::MembershipClient,
-    disposal: Arc<DisposalRunner>,
     mover: Arc<Mover>,
     due_runner: Arc<DueRunner>,
     pool_work: Arc<NodePoolDueWork>,
-    audit_every: Duration,
     /// Cancelled when the node must exit: drained, or certificate expired.
     exit: CancellationToken,
 }
@@ -382,9 +376,6 @@ impl Agent {
         ));
         let membership_client = crate::membership::MembershipClient::new(network.clone(), cell_id.as_str(), identity.trust().clone())?;
         let log = logs.pools.of(&pool).await?;
-        let disposal = Arc::new(DisposalRunner::new(
-            Arc::clone(&wall), cell_id.clone(), pool.clone(), registers.clone(), log.clone(), databases.clone(),
-        ));
         let domain = Domain::new(databases.opener().domain_name());
         let presence = Arc::new(NodePresence::new(
             Arc::clone(&wall), pool.clone(), member, membership, registers.clone(), domain, writer_key, addr, &options,
@@ -454,11 +445,9 @@ impl Agent {
             residency,
             presence,
             membership_client,
-            disposal,
             mover,
             due_runner,
             pool_work,
-            audit_every: options.collection_every,
             exit,
         });
         Ok(agent)
@@ -488,8 +477,7 @@ impl Agent {
             self.presence.run_membership(&self.membership_client, cancellation.clone()),
             mover::watch_standing(&self.mover, cancellation.clone()),
             Arc::clone(&self.due_runner).run(cancellation.clone()),
-            self.run_writer_tick(cancellation.clone()),
-            self.run_audit(cancellation),
+            self.run_writer_tick(cancellation),
         );
     }
 
@@ -514,39 +502,6 @@ impl Agent {
             }
         }
     }
-
-    async fn run_audit(&self, cancellation: CancellationToken) {
-        let every = jittered(self.audit_every);
-        let mut cursor = None;
-        loop {
-            let delay = audit_delay(every, self.residency.holding_count());
-            tokio::select! {
-                _ = cancellation.cancelled() => return,
-                _ = self.exit.cancelled() => return,
-                _ = tokio::time::sleep(delay) => {}
-            }
-            if self.presence.is_draining() { return; }
-            let next = self.residency.next_audit(cursor);
-            cursor = next;
-            let Some(id) = next else { continue };
-            tokio::select! {
-                _ = cancellation.cancelled() => return,
-                _ = self.exit.cancelled() => return,
-                () = self.disposal.audit(id) => {}
-            }
-        }
-    }
-}
-
-fn audit_delay(every: Duration, holdings: usize) -> Duration {
-    let holdings = u32::try_from(holdings).unwrap_or(u32::MAX).max(1);
-    (every / holdings).max(Duration::from_millis(1))
-}
-
-/// `base` scaled by a factor drawn from [0.5, 1.5), so auditors of different pools do not list in step.
-fn jittered(base: Duration) -> Duration {
-    let fraction = (uuid::Uuid::new_v4().as_u128() % 1_000) as u32;
-    base / 2 + base * fraction / 1_000
 }
 
 #[cfg(test)]
@@ -584,13 +539,5 @@ mod tests {
         assert!(!draining.load(Ordering::Acquire));
         drain.stop_admitting_and_park_all(Duration::from_secs(5)).await;
         assert!(draining.load(Ordering::Acquire));
-    }
-
-    #[test]
-    fn the_audit_interval_is_spread_over_the_current_holdings() {
-        let every = Duration::from_secs(60);
-        assert_eq!(audit_delay(every, 0), every);
-        assert_eq!(audit_delay(every, 3), Duration::from_secs(20));
-        assert_eq!(audit_delay(every, usize::MAX), Duration::from_millis(1));
     }
 }

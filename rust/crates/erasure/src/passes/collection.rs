@@ -216,10 +216,16 @@ impl ByReachability {
         }
     }
 
+    /// Fires the database's retained collection work and audits that same database.
     pub async fn collect_parked(&self, storage: &ErasureStorage, pool: &rtdb_log::PoolLog, db: Uuid) -> Result<Collected> {
         let log = pool.database(db);
         let reclamation = Reclamation::over(storage, KeeperTime::new(&log)).with_retirement_opt(self.retirement.as_ref());
         let mut collected = reclamation.collect_db(&log).await?;
+        match reclamation.audit(db).await {
+            Ok(audit) => report(storage.domain().as_str(), db, &audit),
+            Err(error) => tracing::warn!(domain = storage.domain().as_str(), database = %db,
+                code = %error.code.name, "A collection audit failed"),
+        }
         let Some(lost) = reclamation.lost_predecessor(db).await? else { return Ok(collected) };
         let Some(ended) = pool.lost_end(lost).await? else { return Ok(collected) };
         match reclamation.release_lost(ended).await {
@@ -237,12 +243,6 @@ impl ByReachability {
 
     pub async fn close_fork_edge(&self, storage: &ErasureStorage, parent: &DatabaseLog, child: Uuid) -> Result<()> {
         Reclamation::over(storage, KeeperTime::new(parent)).with_retirement_opt(self.retirement.as_ref()).close_fork_edge(parent, child).await
-    }
-
-    pub async fn audit(&self, storage: &ErasureStorage, time: &KeeperTime, db: Uuid) -> Result<()> {
-        let audit = Reclamation::over(storage, time.clone()).audit(db).await?;
-        report(storage.domain().as_str(), db, &audit);
-        Ok(())
     }
 
     pub async fn page_unfinished_drop(&self, storage: &ErasureStorage, time: &KeeperTime, db: Uuid, deadline: Option<Timestamp>) {
@@ -1803,7 +1803,7 @@ impl Reclamation<'_> {
     }
 
     /// Counts retirement records and claims for one database and audits its own storage prefixes.
-    pub async fn audit(&self, db: Uuid) -> Result<Audit> {
+    async fn audit(&self, db: Uuid) -> Result<Audit> {
         let store = self.storage.store().as_ref();
         let collection = CollectionRecords::new(store);
         let mut audit = Audit { members: BTreeSet::from([db]), ..Audit::default() };

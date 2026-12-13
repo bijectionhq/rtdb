@@ -148,10 +148,6 @@ impl DomainCollection {
         self.reach.close_fork_edge(&self.erasure(opener), parent, child).await
     }
 
-    pub async fn audit(&self, opener: &DatabaseOpener, time: &KeeperTime, db: Uuid) -> Result<()> {
-        self.reach.audit(&self.erasure(opener), time, db).await
-    }
-
     pub async fn page_unfinished_drop(&self, opener: &DatabaseOpener, time: &KeeperTime, db: Uuid, deadline: Option<Timestamp>) {
         self.reach.page_unfinished_drop(&self.erasure(opener), time, db, deadline).await;
     }

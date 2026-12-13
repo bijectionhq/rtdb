@@ -345,7 +345,6 @@ impl NodeProcess {
             },
             member_ttl: self.member_ttl_secs.map_or(defaults.member_ttl, Duration::from_secs),
             drain_per_second: self.drain_per_second.unwrap_or(defaults.drain_per_second),
-            collection_every: configuration.domain_storage.collection_interval,
             job_every: configuration.domain_storage.job_interval,
             ..defaults
         };

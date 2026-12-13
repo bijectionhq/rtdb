@@ -106,10 +106,6 @@ impl Tenancies {
             .map(|(&id, tenancy)| (id, tenancy))
     }
 
-    fn next_audit(&self, cursor: Option<DatabaseId>) -> Option<DatabaseId> {
-        self.after(cursor).next().or_else(|| self.after(None).next()).map(|(id, _)| id)
-    }
-
     /// Holds `tenancy` for `db_id`, replacing any it held, due for a visit at `first_visit`.
     fn insert(&mut self, db_id: DatabaseId, mut tenancy: Tenancy, first_visit: Instant) {
         self.remove(&db_id);
@@ -295,14 +291,9 @@ impl Residency {
     pub fn seats(&self) -> &Arc<Seats> { &self.seats }
     fn log(&self) -> &PoolLog { self.seats.pool_log() }
     pub(super) fn standing(&self) -> Receiver<Standing> { self.standing.clone() }
-    pub(super) fn holding_count(&self) -> usize { self.holdings.lock().len() }
     pub(super) fn utilization(&self) -> f64 {
         self.admission.utilization(self.load(), self.attachments.memory().limit_bytes() as u64)
             .max(self.attachments.open_utilization())
-    }
-
-    pub(super) fn next_audit(&self, cursor: Option<DatabaseId>) -> Option<DatabaseId> {
-        self.holdings.lock().next_audit(cursor)
     }
 
     pub(super) fn held_page(&self, cursor: Option<DatabaseId>, limit: usize) -> Vec<(DatabaseId, u64)> {
@@ -873,7 +864,7 @@ async fn a_cold_read_only_wake_leaves_job_planning_dormant() {
 
 #[cfg(test)]
 #[tokio::test]
-async fn tenancy_cursors_advance_after_a_database_leaves_and_audit_wraps() {
+async fn tenancy_cursor_advances_after_a_database_leaves() {
     let cell = crate::test_support::hosted_cell::HostedCell::new(Arc::new(|| Timestamp(10)));
     let ids = [1, 2, 3].map(DatabaseId::from_log_number);
     let now = Instant::now();
@@ -894,8 +885,6 @@ async fn tenancy_cursors_advance_after_a_database_leaves_and_audit_wraps() {
     assert_eq!(page, ids[..2]);
     holdings.remove(&ids[1]);
     assert_eq!(holdings.after(Some(ids[1])).map(|(id, _)| id).collect::<Vec<_>>(), [ids[2]]);
-    assert_eq!(holdings.next_audit(Some(ids[1])), Some(ids[2]));
-    assert_eq!(holdings.next_audit(Some(ids[2])), Some(ids[0]));
 }
 
 #[cfg(test)]
