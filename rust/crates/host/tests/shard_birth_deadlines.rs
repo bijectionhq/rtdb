@@ -201,6 +201,27 @@ async fn row_deadlines_armed_on_each_share_survive_a_fork_each_from_its_own_list
     node.kill().await;
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn a_parked_placed_parent_supplies_the_retained_fork_certificate() {
+    let cell = Cell::new();
+    let node = cell.start_node().await.unwrap();
+    let (parent, handle, _) = two_shards_with_duties(&node).await;
+    drop(handle);
+    let cut = node.head_evidence(parent).await.unwrap().position;
+    // The test fixture retains this cut's composed listing and seals across park's merge.
+    let (before_park, _) = node.fork(parent, "certificate-before-park", Some(cut), None).await.unwrap();
+    let live = node.log().database(before_park.0).observe_head().await.unwrap().parent_certificate().unwrap().unwrap();
+    node.park(parent).await.unwrap();
+    assert!(node.seats().held(parent).is_none());
+
+    let (child, _) = node.fork(parent, "certificate-after-park", Some(cut), None).await.unwrap();
+    let retained = node.log().database(child.0).observe_head().await.unwrap().parent_certificate().unwrap().unwrap();
+    let certified = rtdb_shard_proof::certified_cut(&retained).unwrap();
+    assert_eq!(certified.0, cut);
+    assert_eq!(certified, rtdb_shard_proof::certified_cut(&live).unwrap());
+    node.kill().await;
+}
+
 /// R60 RE5(b), P1 §4: a fork child born on the catalog composed from every listing of a database of two shards is re-purged before
 /// its head is adopted, so the birth succeeds through the re-purge; the erased row reads absent in the child at its cut and at its
 /// head, and the erase job, run again, reaches the child and its audit finds no erased version in any file the child inherited.

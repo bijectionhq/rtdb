@@ -262,6 +262,12 @@ pub struct ForkDeadlineRequest<'a> {
     pub origin: ForkDeadlineOrigin<'a>,
 }
 
+pub struct RetainedForkCertificate<'a> {
+    pub storage: &'a crate::DatabaseOpener,
+    pub log: DatabaseLog,
+    pub cut: Version,
+}
+
 pub enum LiveForkCertificate {
     Checked(Option<PlacedEvidence>),
     InspectRetained,
@@ -282,7 +288,7 @@ pub trait LifecyclePipeline: Send + Sync {
     async fn check_registered_fork_floor(&self, request: RegisteredForkFloor<'_>) -> Result<()>;
     async fn fork_image(&self, request: ForkImageRequest) -> Result<ColdImage>;
     async fn live_fork_certificate(&self, cut: Version) -> Result<LiveForkCertificate>;
-    async fn retained_fork_certificate(&self, cut: Version) -> Result<Option<PlacedEvidence>>;
+    async fn retained_fork_certificate(&self, request: RetainedForkCertificate<'_>) -> Result<Option<PlacedEvidence>>;
     /// Returns composed roots when multiple owner listings supply the birth.
     async fn fork_deadlines(&self, request: ForkDeadlineRequest<'_>) -> Result<Option<rtdb_log::deadline::RowDeadlineRoots>>;
 }
@@ -397,7 +403,7 @@ impl LifecyclePipeline for BasePipeline {
         Ok(LiveForkCertificate::InspectRetained)
     }
 
-    async fn retained_fork_certificate(&self, _: Version) -> Result<Option<PlacedEvidence>> {
+    async fn retained_fork_certificate(&self, _: RetainedForkCertificate<'_>) -> Result<Option<PlacedEvidence>> {
         Ok(None)
     }
 

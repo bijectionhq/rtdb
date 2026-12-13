@@ -2478,3 +2478,4 @@ entity PendingOwnerHistoryHold {
 -- Each seated or followed attachment keeps its bundle generation while the authenticated catalog runtime admission stays the same.
 -- A successful change to the placed runtime replaces the bundle as a unit.
 -- A live attachment refuses loss of its authenticated catalog runtime admission.
+-- Retained fork certification reads the scoped parent log and its owner streams without a writer seat.

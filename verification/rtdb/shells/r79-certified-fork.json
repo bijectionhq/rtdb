@@ -46,7 +46,7 @@
         "rust/crates/cell/src/lifecycle/seats/fork.rs"
       ],
       "require": {
-        "fork evidence is issued through the parent's selected lifecycle": "serving\\.runtime\\(storage\\)\\.await\\?;\\s*if let LiveForkCertificate::Checked\\(evidence\\) = runtime\\.lifecycle\\.live_fork_certificate\\(cut\\)\\.await\\? \\{\\s*return Ok\\(evidence\\);[\\s\\S]*?reader\\.load_newest_root\\(\\)\\.await\\?;[\\s\\S]*?runtime\\.lifecycle\\.retained_fork_certificate\\(cut\\)\\.await"
+        "fork evidence is issued through the parent's selected lifecycle": "serving\\.runtime\\(storage\\)\\.await\\?;\\s*if let LiveForkCertificate::Checked\\(evidence\\) = runtime\\.lifecycle\\.live_fork_certificate\\(cut\\)\\.await\\? \\{\\s*return Ok\\(evidence\\);[\\s\\S]*?reader\\.load_newest_root\\(\\)\\.await\\?;[\\s\\S]*?runtime\\.lifecycle\\.retained_fork_certificate\\(RetainedForkCertificate \\{ storage, log: self\\.log\\(parent\\), cut \\}\\)\\.await"
       },
       "forbid": {
         "cell does not capture placed owners or assemble a roster for a fork": "\\b(?:shard_reads|authenticate_retained_evidence|authenticated_evidence|CertifiedRounds)\\b"
@@ -58,7 +58,15 @@
       ],
       "require": {
         "the live fork returns no certificate before Place and checks the owner roster again after Mark": "if from == 0 \\|\\| cut\\.0 < from \\{\\s*return Ok\\(LiveForkCertificate::Checked\\(None\\)\\);\\s*\\}[\\s\\S]*?CertifiedRounds::new\\(\\)\\.mark_for\\(&reads, cut, None\\)\\.await\\?;\\s*let reads = stream\\.shard_reads\\(\\)\\.await\\?\\.ok_or_else\\([\\s\\S]*?reads\\.authenticated_evidence\\(database, cut, &selection, &ReadKind::Coverage, None, incarnation\\)\\.await\\?",
-        "the retained fork opens sealed evidence with the retained catalog's roster": "let placement = head\\.meta\\.shard_placement\\(\\);[\\s\\S]*?crate::authenticate_retained_evidence\\(logs\\.as_ref\\(\\), Uuid::from_bytes\\(stream\\.database_id\\(\\)\\), placement, cut\\)\\.await"
+        "the retained fork opens sealed evidence with the retained catalog's roster": "let placement = head\\.meta\\.shard_placement\\(\\);[\\s\\S]*?let database = log\\.database\\(\\);\\s*let logs = crate::shard_databases\\(storage, database, log\\)\\.await\\?;\\s*crate::authenticate_retained_evidence\\(logs\\.as_ref\\(\\), database, placement, cut\\)\\.await"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/database_runtime.rs"
+      ],
+      "require": {
+        "the retained fork refuses a log outside the runtime's authenticated database": "async fn retained_fork_certificate\\([^\\n]*\\{\\s*if self\\.stream\\.database_id\\(\\) != \\*request\\.log\\.database\\(\\)\\.as_bytes\\(\\) \\{\\s*return Err\\(rtdb_value::error::Anomaly::from_code\\(rtdb_log::errors::LOG_SCOPE,[\\s\\S]*?fork_certificate::retained\\(self\\.read\\.applied_head\\(\\)\\.await\\?, request\\)\\.await"
       }
     }
   ]

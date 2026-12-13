@@ -16245,7 +16245,11 @@ class ShellTests(unittest.TestCase):
             ("the live fork returns no certificate before Place and checks the owner roster again after Mark",
              "let reads = stream.shard_reads().await?.ok_or_else", "let reads = Some(reads).ok_or_else"),
             ("the retained fork opens sealed evidence with the retained catalog's roster",
-             "Uuid::from_bytes(stream.database_id()), placement, cut", "Uuid::from_bytes(stream.database_id()), other, cut"),
+             "logs.as_ref(), database, placement, cut", "logs.as_ref(), database, other, cut"),
+            ("the retained fork opens sealed evidence with the retained catalog's roster",
+             "let logs = crate::shard_databases(storage, database, log).await?;", "let logs = stream.certificate_logs().await?;"),
+            ("the retained fork refuses a log outside the runtime's authenticated database",
+             "if self.stream.database_id() != *request.log.database().as_bytes() {", "if false {"),
         ):
             self.check_rejected_replacements("r79-certified-fork", law, original, (replacement,))
 

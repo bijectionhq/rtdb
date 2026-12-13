@@ -24,7 +24,7 @@ use rtdb_value::error::{Anomaly, Result};
 use rtdb_value::timestamp::Timestamp;
 use rtdb_writer::runtime::{
     ForkComposition, ForkDeadlineOrigin, ForkDeadlineRequest, ForkImageRequest, ForkRequest,
-    LiveForkCertificate, RegisteredForkFloor, RuntimeBundle,
+    LiveForkCertificate, RegisteredForkFloor, RetainedForkCertificate, RuntimeBundle,
 };
 
 use super::Seats;
@@ -73,7 +73,7 @@ impl Seats {
         let reader = self.databases.reader_database(DatabaseId::from(parent.0)).await?;
         reader.load_newest_root().await?;
         let runtime = storage.runtime(Arc::new(reader)).await?;
-        runtime.lifecycle.retained_fork_certificate(cut).await
+        runtime.lifecycle.retained_fork_certificate(RetainedForkCertificate { storage, log: self.log(parent), cut }).await
     }
 
     /// Prepares a two-phase fork (`PrepareFork` / `PrepareFilteredFork`): checks an existing child birth

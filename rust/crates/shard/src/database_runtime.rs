@@ -11,7 +11,7 @@ use rtdb_writer::{
     Parked, Restored, WriterHandle,
     runtime::{
         BaseCapabilities, FloorFrameRead, ForkComposition, ForkDeadlineRequest, ForkImageRequest, ForkRequest, LifecyclePipeline,
-        LiveForkCertificate, OwnerFeed, OwnerFeedLease, ReadPipeline, RegisteredForkFloor, RuntimeBundle, RuntimeFactory,
+        LiveForkCertificate, OwnerFeed, OwnerFeedLease, ReadPipeline, RegisteredForkFloor, RetainedForkCertificate, RuntimeBundle, RuntimeFactory,
     },
 };
 use rtdb_tx::floor::FloorRaise;
@@ -159,8 +159,12 @@ impl LifecyclePipeline for ShardLifecycle {
         fork_certificate::live(&self.stream, cut).await
     }
 
-    async fn retained_fork_certificate(&self, cut: Version) -> Result<Option<PlacedEvidence>> {
-        fork_certificate::retained(&self.stream, self.read.applied_head().await?, cut).await
+    async fn retained_fork_certificate(&self, request: RetainedForkCertificate<'_>) -> Result<Option<PlacedEvidence>> {
+        if self.stream.database_id() != *request.log.database().as_bytes() {
+            return Err(rtdb_value::error::Anomaly::from_code(rtdb_log::errors::LOG_SCOPE,
+                "The retained certificate belongs to another database"));
+        }
+        fork_certificate::retained(self.read.applied_head().await?, request).await
     }
 
     async fn fork_deadlines(&self, request: ForkDeadlineRequest<'_>) -> Result<Option<rtdb_log::deadline::RowDeadlineRoots>> {
