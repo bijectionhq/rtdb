@@ -70,6 +70,7 @@ pub(crate) enum EffectDemand {
     Projection,
     Coalesce,
     NullOnly,
+    ArrayShape,
 }
 
 pub(crate) struct ExpressionBinder<'bind, 'input> {
@@ -547,7 +548,9 @@ impl ExpressionBinder<'_, '_> {
                             } else if scalar.is(B::DateTrunc) && index == 0 {
                                 Ok(Expr::Literal(Value::Utf8(trunc_field(expr)?)))
                             } else {
-                                let demand = if !can_reach
+                                let demand = if index == 0 && matches!(scalar.builtin(), Some(B::ArrayLength | B::ArrayLower | B::ArrayUpper | B::Cardinality)) {
+                                    EffectDemand::ArrayShape
+                                } else if !can_reach
                                     || scalar.builtin().is_some_and(uri_component)
                                     || matches!(scalar.builtin(), Some(B::Mod | B::ColDescription | B::PgIndexamHasProperty
                                         | B::Abs | B::Length | B::CurrentSchemas | B::CurrentSetting | B::Greatest | B::Least))
@@ -664,12 +667,10 @@ impl ExpressionBinder<'_, '_> {
                     self.expr_with_demand(expr, input, replacements, EffectDemand::NullOnly)?,
                 ],
             )?,
-            ast::ExprKind::Array(elements) => Expr::List(
-                elements
-                    .iter()
-                    .map(|expr| self.expr_bound(expr, input, replacements))
-                    .collect::<Result<_>>()?,
-            ),
+            ast::ExprKind::Array(elements) => {
+                let element_demand = if matches!(demand, EffectDemand::ArrayShape) { EffectDemand::NullOnly } else { EffectDemand::Scalar };
+                Expr::List(elements.iter().map(|expr| self.expr_with_demand(expr, input, replacements, element_demand)).collect::<Result<_>>()?)
+            }
             ast::ExprKind::Record(fields) => Expr::Struct(
                 fields
                     .iter()

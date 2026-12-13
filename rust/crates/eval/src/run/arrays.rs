@@ -1,0 +1,324 @@
+use rtdb_lang::functions::collection::{array_bound_value, trim_array_length};
+use rtdb_lang::{CastPlan, CastTarget, ScalarId};
+
+use super::*;
+
+struct ArrayInput<'a> {
+    len: usize,
+    contents: ArrayContents<'a>,
+}
+
+enum ArrayContents<'a> {
+    Constructed(&'a [ProgramNode]),
+    Materialized(ListValue),
+    Cast {
+        source: Box<ArrayInput<'a>>,
+        plan: &'a CastPlan,
+    },
+    Trimmed(Box<ArrayInput<'a>>),
+}
+
+fn unwrap_const(mut node: &ProgramNode) -> &ProgramNode {
+    while let ProgramNode::Lowered(LoweredNode::RunConst { inner, .. })
+    | ProgramNode::RowOnly(RowOnlyNode::RunConst { inner, .. }) = node
+    {
+        node = inner;
+    }
+    node
+}
+
+fn list_cast(input: &ProgramNode, plan: &CastPlan) -> bool {
+    matches!(plan.target, CastTarget::List(_))
+        && input
+            .data_type()
+            .legs()
+            .iter()
+            .all(|leg| matches!(leg, LogicalType::List { .. } | LogicalType::Null))
+}
+
+fn deferred_array(node: &ProgramNode) -> bool {
+    match unwrap_const(node) {
+        ProgramNode::Lowered(LoweredNode::List { .. }) => true,
+        ProgramNode::Lowered(LoweredNode::Call { dispatch, .. }) => {
+            dispatch.scalar_id() == ScalarId::TrimArray
+        }
+        ProgramNode::Lowered(LoweredNode::Cast { input, plan }) => list_cast(input, plan),
+        _ => false,
+    }
+}
+
+fn checked_length(len: usize) -> Result<i32> {
+    i32::try_from(len).map_err(|_| {
+        Anomaly::from_code(
+            rtdb_lang::errors::OVERFLOW_ERROR,
+            "data exception - overflow error",
+        )
+    })
+}
+
+impl ProgramRun<'_> {
+    pub(super) fn eval_array_call(
+        &mut self,
+        scalar: ScalarId,
+        args: &[ProgramNode],
+        input: EvalInput<'_>,
+        mask: &RowMask,
+        ctx: &EvalContext<'_>,
+    ) -> Option<Result<Vec<Value>>> {
+        use ScalarId as S;
+        let ([array, rest @ ..], true) = (
+            args,
+            matches!(
+                scalar,
+                S::TrimArray
+                    | S::Cardinality
+                    | S::ArrayLength
+                    | S::ArrayLower
+                    | S::ArrayUpper
+                    | S::Nth
+            ),
+        ) else {
+            return None;
+        };
+        if scalar != S::TrimArray && !deferred_array(array) {
+            return None;
+        }
+        Some(
+            mask.iter()
+                .map(|row| {
+                    ctx.check_cancelled()?;
+                    let row = RowMask::Indices(vec![row]);
+                    match (scalar, rest) {
+                        (S::TrimArray, [count]) => {
+                            match self.prepare_trim(array, count, input, &row, ctx)? {
+                                Some(array) => {
+                                    let len = array.len;
+                                    self.materialize_array(array, len, input, &row, ctx)
+                                }
+                                None => Ok(Value::Null),
+                            }
+                        }
+                        (S::Cardinality, []) => self
+                            .prepare_array(array, input, &row, ctx)?
+                            .map_or(Ok(Value::Null), |array| {
+                                checked_length(array.len).map(Value::I32)
+                            }),
+                        (S::ArrayLength | S::ArrayLower | S::ArrayUpper, [dimension]) => {
+                            let array = self.prepare_array(array, input, &row, ctx)?;
+                            let dimension = self.array_operand(dimension, input, &row, ctx)?;
+                            array_bound_value(
+                                array.map(|array| array.len),
+                                &dimension,
+                                scalar == S::ArrayLower,
+                            )
+                        }
+                        (S::Nth, [index]) => {
+                            let index = self.array_operand(index, input, &row, ctx)?;
+                            if is_null(&index) {
+                                return Ok(Value::Null);
+                            }
+                            let index = integer(&index).ok_or_else(|| {
+                                Anomaly::from_code(
+                                    rtdb_lang::errors::FUNCTION_TYPE_MISMATCH,
+                                    "NTH index must be integer",
+                                )
+                            })?;
+                            let Ok(index) = usize::try_from(index) else {
+                                return Ok(Value::Null);
+                            };
+                            match self.prepare_array(array, input, &row, ctx)? {
+                                Some(array) => self.array_element(array, index, input, &row, ctx),
+                                None => Ok(Value::Null),
+                            }
+                        }
+                        _ => Err(Anomaly::from_code(
+                            rtdb_lang::errors::ARITY,
+                            "Invalid array call arity",
+                        )),
+                    }
+                })
+                .collect(),
+        )
+    }
+
+    fn array_operand(
+        &mut self,
+        node: &ProgramNode,
+        input: EvalInput<'_>,
+        row: &RowMask,
+        ctx: &EvalContext<'_>,
+    ) -> Result<Value> {
+        Ok(self
+            .eval_node_masked(node, input, row, ctx)?
+            .pop()
+            .expect("an array operand receives one row"))
+    }
+
+    fn prepare_array<'a>(
+        &mut self,
+        node: &'a ProgramNode,
+        input: EvalInput<'_>,
+        row: &RowMask,
+        ctx: &EvalContext<'_>,
+    ) -> Result<Option<ArrayInput<'a>>> {
+        match unwrap_const(node) {
+            ProgramNode::Lowered(LoweredNode::List { items, .. }) => {
+                return Ok(Some(ArrayInput {
+                    len: items.len(),
+                    contents: ArrayContents::Constructed(items),
+                }));
+            }
+            ProgramNode::Lowered(LoweredNode::Cast {
+                input: source,
+                plan,
+            }) if list_cast(source, plan) => {
+                return Ok(self
+                    .prepare_array(source, input, row, ctx)?
+                    .map(|source| ArrayInput {
+                        len: source.len,
+                        contents: ArrayContents::Cast {
+                            source: Box::new(source),
+                            plan,
+                        },
+                    }));
+            }
+            ProgramNode::Lowered(LoweredNode::Call { dispatch, args, .. })
+                if dispatch.scalar_id() == ScalarId::TrimArray =>
+            {
+                let [array, count] = args.as_slice() else {
+                    unreachable!("bound TRIM_ARRAY arity");
+                };
+                return self.prepare_trim(array, count, input, row, ctx);
+            }
+            _ => {}
+        }
+        let value = self.array_operand(node, input, row, ctx)?;
+        let list = match value {
+            Value::List(list) | Value::FixedSizeList(list) => list,
+            Value::Set(values) => ListValue::from(values),
+            Value::Null | Value::Undefined => return Ok(None),
+            _ => {
+                return Err(Anomaly::from_code(
+                    rtdb_lang::errors::FUNCTION_TYPE_MISMATCH,
+                    "Expected an array operand",
+                ));
+            }
+        };
+        Ok(Some(ArrayInput {
+            len: list.len(),
+            contents: ArrayContents::Materialized(list),
+        }))
+    }
+
+    fn prepare_trim<'a>(
+        &mut self,
+        array: &'a ProgramNode,
+        count: &ProgramNode,
+        input: EvalInput<'_>,
+        row: &RowMask,
+        ctx: &EvalContext<'_>,
+    ) -> Result<Option<ArrayInput<'a>>> {
+        let array = self.prepare_array(array, input, row, ctx)?;
+        let count = self.array_operand(count, input, row, ctx)?;
+        let Some(array) = array.filter(|_| !is_null(&count)) else {
+            return Ok(None);
+        };
+        let len = trim_array_length(array.len, &count)?;
+        Ok(Some(ArrayInput {
+            len,
+            contents: ArrayContents::Trimmed(Box::new(array)),
+        }))
+    }
+
+    fn materialize_array(
+        &mut self,
+        array: ArrayInput<'_>,
+        limit: usize,
+        input: EvalInput<'_>,
+        row: &RowMask,
+        ctx: &EvalContext<'_>,
+    ) -> Result<Value> {
+        let len = limit.min(array.len);
+        checked_length(len)?;
+        let items = match array.contents {
+            ArrayContents::Materialized(list) if len == list.len() => return Ok(Value::List(list)),
+            ArrayContents::Materialized(list) => {
+                if let Some(list) = list.slice_packed(0, len) {
+                    return Ok(Value::List(list));
+                }
+                ctx.allocation
+                    .reserve(rtdb_budget::allocation::checked_mul(
+                        len,
+                        std::mem::size_of::<Value>(),
+                    )?)?;
+                list.iter().take(len).map(Cow::into_owned).collect()
+            }
+            ArrayContents::Constructed(items) => {
+                ctx.allocation
+                    .reserve(rtdb_budget::allocation::checked_mul(
+                        len,
+                        std::mem::size_of::<Value>(),
+                    )?)?;
+                items[..len]
+                    .iter()
+                    .map(|item| self.array_operand(item, input, row, ctx))
+                    .collect::<Result<Vec<_>>>()?
+            }
+            ArrayContents::Cast { source, plan } => {
+                let prefix = self.materialize_array(*source, len, input, row, ctx)?;
+                return plan.apply_value(&prefix, ctx);
+            }
+            ArrayContents::Trimmed(source) => {
+                let source_len = source.len;
+                let value = self.materialize_array(*source, len, input, row, ctx)?;
+                if len <= source_len {
+                    return Ok(value);
+                }
+                ctx.allocation
+                    .reserve(rtdb_budget::allocation::checked_mul(
+                        len,
+                        std::mem::size_of::<Value>(),
+                    )?)?;
+                let Value::List(list) = value else {
+                    unreachable!("materialized array");
+                };
+                let mut items = list.into_values();
+                items.resize(len, Value::Null);
+                items
+            }
+        };
+        Ok(Value::list(items))
+    }
+
+    fn array_element(
+        &mut self,
+        array: ArrayInput<'_>,
+        index: usize,
+        input: EvalInput<'_>,
+        row: &RowMask,
+        ctx: &EvalContext<'_>,
+    ) -> Result<Value> {
+        if index >= array.len {
+            return Ok(Value::Null);
+        }
+        match array.contents {
+            ArrayContents::Constructed(items) => self.array_operand(&items[index], input, row, ctx),
+            ArrayContents::Materialized(items) => {
+                Ok(items.get(index).map_or(Value::Null, Cow::into_owned))
+            }
+            ArrayContents::Trimmed(source) => self.array_element(*source, index, input, row, ctx),
+            ArrayContents::Cast { source, plan } => {
+                let value = self.array_element(*source, index, input, row, ctx)?;
+                let singleton = Value::list(vec![value]);
+                let cast = plan.apply_value(&singleton, ctx)?;
+                let Value::List(cast) = cast else {
+                    unreachable!("cast returned a list");
+                };
+                Ok(cast
+                    .get(0)
+                    .expect("cast preserves cardinality")
+                    .into_owned())
+            }
+        }
+    }
+}

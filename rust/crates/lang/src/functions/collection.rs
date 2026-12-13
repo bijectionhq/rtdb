@@ -3,7 +3,6 @@
 use rtdb_value::{
     error::{Anomaly, Result},
     id::Keyword,
-    list_value::ListView,
     logical::{LogicalType, ScalarType},
     numeric::integer,
     order::OrderKey,
@@ -95,48 +94,59 @@ fn eval_cardinality(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
     }
 }
 
-fn array_at_dimension(args: &[Value]) -> Result<Option<ListView<'_>>> {
-    let [array, dimension] = args else {
-        return Err(col_err("An array bound expects a list and a dimension"));
-    };
-    if is_null(array) || is_null(dimension) {
-        return Ok(None);
-    }
-    let Value::List(array) = array else {
-        return Err(col_err("An array bound requires an ordinary list"));
-    };
+/// Returns an array bound using only the ordinary array's logical length.
+pub fn array_bound_value(length: Option<usize>, dimension: &Value, lower: bool) -> Result<Value> {
+    let Some(length) = length.filter(|_| !is_null(dimension)) else { return Ok(Value::Null); };
     let Value::I64(dimension) = dimension else {
         return Err(col_err("An array bound requires a signed 64-bit dimension"));
     };
     if *dimension != 1 {
         return Err(Anomaly::from_code(crate::errors::ARRAY_DIMENSION_ERROR, "The array dimension must be 1"));
     }
-    Ok(Some(array.view()))
-}
-
-fn eval_array_length(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
-    let Some(array) = array_at_dimension(args)? else {
-        return Ok(Value::Null);
-    };
-    i32::try_from(array.len()).map(Value::I32).map_err(|_| {
+    if lower { return Ok(Value::I32(1)); }
+    i32::try_from(length).map(Value::I32).map_err(|_| {
         Anomaly::from_code(crate::errors::OVERFLOW_ERROR, "data exception - overflow error")
     })
 }
 
-fn eval_array_lower(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
-    Ok(array_at_dimension(args)?.map_or(Value::Null, |_| Value::I32(1)))
+fn array_bound(args: &[Value], lower: bool) -> Result<Value> {
+    let [array, dimension] = args else { return Err(col_err("An array bound expects a list and a dimension")); };
+    if is_null(array) || is_null(dimension) { return Ok(Value::Null); }
+    let Value::List(array) = array else { return Err(col_err("An array bound requires an ordinary list")); };
+    array_bound_value(Some(array.len()), dimension, lower)
 }
 
-fn eval_trim_array(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+fn eval_array_length(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    array_bound(args, false)
+}
+
+fn eval_array_lower(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
+    array_bound(args, true)
+}
+
+/// Returns the kept prefix's logical length without allocating element storage.
+pub fn trim_array_length(length: usize, count: &Value) -> Result<usize> {
+    let Some(count) = integer(count) else { return Err(col_err("TRIM_ARRAY count must be integer")); };
+    let length = length as i128;
+    if count > length {
+        return Err(Anomaly::from_code(crate::errors::ARRAY_ELEMENT_ERROR, "TRIM_ARRAY count out of range"));
+    }
+    length.checked_sub(count).and_then(|length| usize::try_from(length).ok()).ok_or_else(|| {
+        Anomaly::from_code(crate::errors::OVERFLOW_ERROR, "data exception - overflow error")
+    })
+}
+
+fn eval_trim_array(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
     let [arr, count] = args else { return Err(col_err("TRIM_ARRAY expects 2 arguments")); };
     if is_null(arr) || is_null(count) { return Ok(Value::Null); }
     let Some(view) = arr.list_view() else { return Err(col_err("TRIM_ARRAY requires array operand")); };
-    let Some(n) = integer(count) else { return Err(col_err("TRIM_ARRAY count must be integer")); };
-    if n < 0 || (n as usize) > view.len() {
-        return Err(Anomaly::from_code(crate::errors::ARRAY_ELEMENT_ERROR, "TRIM_ARRAY count out of range"));
+    let keep = trim_array_length(view.len(), count)?;
+    if i32::try_from(keep).is_err() {
+        return Err(Anomaly::from_code(crate::errors::OVERFLOW_ERROR, "data exception - overflow error"));
     }
-    let keep = view.len() - (n as usize);
-    let items: Vec<Value> = view.iter().take(keep).map(|v| v.into_owned()).collect();
+    ctx.allocation.reserve(rtdb_budget::allocation::checked_mul(keep, std::mem::size_of::<Value>())?)?;
+    let mut items: Vec<Value> = view.iter().take(keep).map(|v| v.into_owned()).collect();
+    items.resize(keep, Value::Null);
     Ok(Value::list(items))
 }
 

@@ -31,6 +31,8 @@ use crate::program::{LikePattern, LoweredNode, Program, ProgramNode, RowOnlyNode
 use crate::regex_cache::compile_like_pattern;
 use crate::selection::{RowMask, SelectionNode};
 
+mod arrays;
+
 /// Borrowed row input for single-row evaluation (joins, mark probes, control statements).
 pub trait RowInput: Sync {
     fn value(&self, index: usize, scope: Option<&AllocationScope>) -> Result<Option<Value>>;
@@ -748,14 +750,8 @@ impl<'a> ProgramRun<'a> {
         mask: &RowMask,
         ctx: &EvalContext<'_>,
     ) -> Result<Vec<Value>> {
-        if dispatch.scalar_id() == rtdb_lang::ScalarId::Cardinality
-            && let [array] = args
-            && let Some(len) = array_constructor_len(array)
-        {
-            let count = i32::try_from(len).map_err(|_| {
-                Anomaly::from_code(rtdb_lang::errors::OVERFLOW_ERROR, "Array cardinality exceeds signed 32 bits")
-            })?;
-            return Ok(vec![Value::I32(count); mask.len()]);
+        if let Some(values) = self.eval_array_call(dispatch.scalar_id(), args, batch, mask, ctx) {
+            return values;
         }
         if dispatch.scalar_id() == rtdb_lang::ScalarId::Nullif && let [left, right] = args {
             let mut values = self.eval_node_masked(left, batch, mask, ctx)?;
@@ -1202,14 +1198,6 @@ impl<'a> ProgramRun<'a> {
                     .collect())
             }
         }
-    }
-}
-
-fn array_constructor_len(node: &ProgramNode) -> Option<usize> {
-    match node {
-        ProgramNode::Lowered(LoweredNode::List { items, .. }) => Some(items.len()),
-        ProgramNode::Lowered(LoweredNode::RunConst { inner, .. }) => array_constructor_len(inner),
-        _ => None,
     }
 }
 
