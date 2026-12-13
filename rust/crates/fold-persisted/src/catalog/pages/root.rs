@@ -16,10 +16,10 @@ use serde::Serialize;
 
 use super::{
     BoundedCatalog, CatalogDelta, ColumnTypes, FoldImage, LEAF_PAGE_SEQ, LeafPage, MetaPage, PAGE_FORMAT, PAGE_FORMAT_MASKED, PageCache,
-    PageRef, PageStore, SchemaPage, SchemaTable, SketchImages, StatsPage, StatsTable, TablePage, encode_table, known_format,
+    PageRef, PageStore, SchemaPage, SchemaTable, SketchImages, StatsPage, StatsTable, TablePage, encode_table,
     masks::{MaskPage, MaskedTail, MergeImage},
     TOP_PAGE_SEQ, TopMeta, TopPage, WireRef, decode_table,
-    census_pages::CensusPages, corrupt, decode, decode_schema, decode_top, encode, encode_schema, encode_top, root_name, sha256,
+    census_pages::CensusPages, corrupt, decode, decode_schema, encode, encode_schema, encode_top, root_name, sha256,
     shards::{ShardRoot, TopTail, WirePlace, WireShardRoot}, tables::{TableBody, TopTables},
 };
 use rtdb_format::log_record::shard::PlaceRange;
@@ -292,12 +292,7 @@ impl InstalledImage {
     }
 
     pub(super) async fn read(store: &PageStore, root: PageRef) -> Result<(Self, usize)> {
-        let bytes = store.fetch(root).await?;
-        let mut weight = bytes.len();
-        let mut top: TopPage = decode_top(&bytes)?;
-        if !known_format(top.format) || top.database_id != root.name.space.bytes() {
-            return Err(corrupt("The catalog root belongs to another database id or page format"));
-        }
+        let (mut top, mut weight) = store.read_top(root).await?;
         let (shards, places) = (top.shard_roots()?, top.places()?);
         let frontier = top.tail.frontier.map(Version);
         let schema_ref = top.schema.map(WireRef::into_ref);

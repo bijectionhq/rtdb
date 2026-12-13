@@ -42,6 +42,25 @@ pub(super) struct TopPage {
 }
 
 impl TopPage {
+    /// Projects the authenticated top into the references needed by the page walk and delta graph.
+    pub(super) fn dependencies(mut self) -> Result<TopDependencies> {
+        let roots = self.shard_roots()?.into_iter().map(|listed| listed.root).collect();
+        let meta = match self.head {
+            TopMeta::Inline(_) => Vec::new(),
+            TopMeta::Paged(pages) => pages.into_iter().map(WireRef::into_ref).collect(),
+        };
+        Ok(TopDependencies {
+            roots,
+            meta,
+            census: self.census.map(WireRef::into_ref),
+            schema: self.schema.map(WireRef::into_ref),
+            stats: self.stats.map(WireRef::into_ref),
+            anchors: self.anchors.map(WireRef::into_ref),
+            sketches: self.sketches.into_iter().map(|sketch| sketch.page.into_ref()).collect(),
+            tables: self.tables.into_iter().map(|table| table.page.into_ref()).collect(),
+        })
+    }
+
     /// The shard roots home's root lists, in shard order.
     pub(super) fn shard_roots(&mut self) -> Result<Vec<ShardRoot>> {
         let roots: Vec<ShardRoot> = self.tail.shards.take().unwrap_or_default().into_iter()
@@ -56,6 +75,17 @@ impl TopPage {
     pub(super) fn places(&mut self) -> Result<Option<Vec<rtdb_format::log_record::shard::PlaceRange>>> {
         self.tail.places.take().map(|places| places.into_iter().map(WirePlace::into_range).collect::<Result<Vec<_>>>()).transpose()
     }
+}
+
+pub(super) struct TopDependencies {
+    pub(super) roots: Vec<ObjectRef>,
+    pub(super) meta: Vec<PageRef>,
+    pub(super) census: Option<PageRef>,
+    pub(super) schema: Option<PageRef>,
+    pub(super) stats: Option<PageRef>,
+    pub(super) anchors: Option<PageRef>,
+    pub(super) sketches: Vec<PageRef>,
+    pub(super) tables: Vec<PageRef>,
 }
 
 /// The catalog's name-bearing page: each table's oid with its name, slug and column types, and the head's register
@@ -238,14 +268,10 @@ pub(super) fn delta_page<T: for<'de> Deserialize<'de>>(
     pages: &BTreeMap<ObjectName, &Bytes>,
     page: PageRef,
 ) -> Result<Option<T>> {
-    let Some(bytes) = pages.get(&page.name) else { return Ok(None) };
-    if sha256(bytes) != page.digest {
-        return Err(corrupt("A catalog delta page does not match its parent digest"));
-    }
-    decode(bytes).map(Some)
+    delta_bytes(pages, page)?.map(|bytes| decode(bytes)).transpose()
 }
 
-/// The bytes of `page` where the delta holds it, checked against the digest its parent records: a page whose form is not bincode.
+/// The bytes of `page` where the delta holds it, checked against the digest its parent records.
 pub(super) fn delta_bytes<'a>(pages: &BTreeMap<ObjectName, &'a Bytes>, page: PageRef) -> Result<Option<&'a Bytes>> {
     let Some(bytes) = pages.get(&page.name).copied() else { return Ok(None) };
     if sha256(bytes) != page.digest {
@@ -256,11 +282,7 @@ pub(super) fn delta_bytes<'a>(pages: &BTreeMap<ObjectName, &'a Bytes>, page: Pag
 
 /// [`delta_page`] for the top page, whose tail follows its positional fields.
 pub(super) fn delta_top(pages: &BTreeMap<ObjectName, &Bytes>, page: PageRef) -> Result<Option<TopPage>> {
-    let Some(bytes) = pages.get(&page.name) else { return Ok(None) };
-    if sha256(bytes) != page.digest {
-        return Err(corrupt("A catalog delta page does not match its parent digest"));
-    }
-    decode_top(bytes).map(Some)
+    delta_bytes(pages, page)?.map(|bytes| decode_top(bytes)).transpose()
 }
 
 pub(super) fn encode<T: Serialize>(value: &T) -> Result<Bytes> {

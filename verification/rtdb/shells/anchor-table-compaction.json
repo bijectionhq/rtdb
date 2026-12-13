@@ -33,11 +33,10 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/catalog/pages.rs",
         "rust/crates/fold-persisted/src/catalog/pages/read.rs"
       ],
       "require": {
-        "a root reaches its anchor-table page, which is collected only once no retained root names it (SHARD-v2 §5.1 §2)": "self\\.ready\\.extend\\(top\\.anchors\\.map\\(WireRef::into_ref\\)\\);"
+        "a root reaches its anchor-table page, which is collected only once no retained root names it (SHARD-v2 §5.1 §2)": "let dependencies = top\\.dependencies\\(\\)\\?;[\\s\\S]*?self\\.ready\\.extend\\(dependencies\\.anchors\\);"
       }
     },
     {
@@ -45,6 +44,7 @@
         "rust/crates/fold-persisted/src/catalog/pages/codec.rs"
       ],
       "require": {
+        "the top's authenticated anchor reference is a page-walk dependency (SHARD-v2 §5.1 §2)": "fn dependencies\\(mut self\\) -> Result<TopDependencies> \\{[\\s\\S]*?anchors: self\\.anchors\\.map\\(WireRef::into_ref\\),",
         "a top page writes its anchor-table reference last and only where it names one, so a database never placed writes the bytes it wrote before (SHARD-v2 §5.1 §2, N = 1)": "if\\s+let\\s+Some\\(anchors\\)\\s*=\\s*&page\\.anchors\\s*\\{\\s*bincode::serialize_into\\(&mut\\s+bytes,\\s*anchors\\)"
       }
     },

@@ -190,29 +190,17 @@ impl CatalogDelta {
         if pages.len() != self.pages.len() {
             return Err(corrupt("A catalog delta repeats a page name"));
         }
-        let mut top = delta_top(&pages, PageRef { name: root.name, digest: root.digest })?
+        let top = delta_top(&pages, PageRef { name: root.name, digest: root.digest })?
             .ok_or_else(|| corrupt("A catalog delta does not contain its root"))?;
-        // A root of roots reaches each shard root it lists, which that shard's own delta wrote.
-        let shard_roots: Vec<PageRef> = top.shard_roots()?.into_iter()
-            .map(|shard| PageRef { name: shard.root.name, digest: shard.root.digest }).collect();
+        let TopDependencies { roots, meta, census, schema, stats, anchors, sketches, tables } = top.dependencies()?;
         let mut edges = BTreeMap::new();
-        let tables: Vec<_> = top.tables.into_iter().map(|table| table.page.into_ref()).collect();
-        let meta_pages = match top.head {
-            TopMeta::Inline(_) => Vec::new(),
-            TopMeta::Paged(pages) => pages.into_iter().map(WireRef::into_ref).collect(),
-        };
-        let schema = top.schema.map(WireRef::into_ref);
-        let stats = top.stats.map(WireRef::into_ref);
-        let sketches: Vec<_> = top.sketches.into_iter().map(|sketch| sketch.page.into_ref()).collect();
-        let census = top.census.map(WireRef::into_ref);
-        let anchors = top.anchors.map(WireRef::into_ref);
-        let root_children = tables.iter().chain(&meta_pages).chain(&census).chain(&schema).chain(&stats).chain(&anchors).chain(&sketches)
-            .chain(&shard_roots).copied().map(PageRef::edge).collect();
+        let root_children = tables.iter().chain(&meta).chain(&census).chain(&schema).chain(&stats).chain(&anchors)
+            .chain(&sketches).copied().map(PageRef::edge).chain(roots).collect();
         edges.insert(root.name, root_children);
         if let Some(census) = census {
             census_pages::CensusPages::life_edges(census, &pages, &mut edges)?;
         }
-        for page in meta_pages {
+        for page in meta {
             if delta_page::<MetaPage>(&pages, page)?.is_some() {
                 edges.insert(page.name, Vec::new());
             }

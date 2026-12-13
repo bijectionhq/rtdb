@@ -390,6 +390,24 @@ fn catalog_delta_life_edges_retain_fold_metadata_pages_across_deltas() {
     assert_eq!(second_edges.len(), 1);
 }
 
+#[test]
+fn catalog_delta_life_edges_refuse_a_page_with_a_different_parent_digest() {
+    let store = rtdb_unit_store::memory::writer();
+    let names = rtdb_keys::memory::object_name_key();
+    let empty = BoundedCatalog::empty(database_id(), registry(), store, names, PageCache::new(MemoryBudget::new(0)));
+    let catalog = empty.with_head_image(&DbHead::genesis([1; 16])).unwrap();
+    let delta = catalog.write_delta(&empty, Lsn(1)).unwrap();
+    let edges = delta.life_edges().unwrap();
+    let root = delta.root().unwrap();
+    let child = edges[&root.name][0].name;
+    for changed in [root.name, child] {
+        let mut delta = delta.clone();
+        let (_, bytes) = delta.pages.iter_mut().find(|(name, _)| *name == changed).unwrap();
+        *bytes = Bytes::from_static(b"another page");
+        assert_eq!(delta.life_edges().unwrap_err().code, crate::errors::CORRUPT_PAGE);
+    }
+}
+
 #[tokio::test]
 async fn catalog_history_floor_is_monotone_and_scoped_to_its_table() {
     let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
@@ -592,6 +610,25 @@ async fn reachable_pages_name_every_page_of_a_root_and_none_of_a_superseded_top(
     let reached = reach(next, cache).await.unwrap();
     assert!(reached.contains(&root_key(&next, &rtdb_keys::memory::object_name_key()).unwrap()) && !reached.contains(&root_key(&root, &rtdb_keys::memory::object_name_key()).unwrap()), "a superseded top page is not reached");
     for key in &reached { assert!(store.read_object(key, ObjectRead::Whole).await.is_ok(), "every reached page is stored"); }
+}
+
+#[tokio::test]
+async fn catalog_install_and_walk_refuse_a_verified_top_from_another_space() {
+    use futures::TryStreamExt as _;
+
+    let store = rtdb_unit_store::memory::writer();
+    let names = rtdb_keys::memory::object_name_key();
+    let cache = PageCache::new(MemoryBudget::new(0));
+    let catalog = BoundedCatalog::empty(database_id(), registry(), store.clone(), names.clone(), Arc::clone(&cache));
+    let delta = catalog.write_delta(&catalog, Lsn(1)).unwrap();
+    let (_, bytes) = delta.pages.last().unwrap();
+    let wrong = ObjectRef { name: root_name(SpaceId([4; 32]), Lsn(1)), digest: delta.top };
+    put_unit(&store, &root_key(&wrong, &names).unwrap(), bytes.clone()).await;
+
+    let error = BoundedCatalog::install(wrong, store.clone(), names.clone(), Arc::clone(&cache)).await.unwrap_err();
+    assert_eq!(error.code, crate::errors::CORRUPT_PAGE);
+    let error = read::reachable_pages(wrong, store, names, cache).try_collect::<Vec<_>>().await.unwrap_err();
+    assert_eq!(error.code, crate::errors::CORRUPT_PAGE);
 }
 
 #[tokio::test]
@@ -1070,7 +1107,7 @@ async fn the_root_of_roots_lists_each_shard_s_root_and_reaches_its_pages() {
     assert!(shard_pages.is_subset(&home_pages), "a root of roots reaches every page of each shard root it lists");
     assert!(home_pages.contains(&root_key(&shard_root, &names).unwrap()));
     let delta = home.with_sealed_sketches(store.as_ref()).await.unwrap().write_delta(&home_empty, Lsn(2)).unwrap();
-    assert!(delta.life_edges().unwrap()[&home_root.name].iter().any(|edge| edge.name == shard_root.name));
+    assert!(delta.life_edges().unwrap()[&home_root.name].contains(&shard_root));
 
     assert!(home.with_shard_roots(vec![entry.clone(), entry.clone()]).is_err(), "one root per shard");
     assert!(home.with_shard_roots(vec![ShardRoot { shard: ShardId::HOME, ..entry.clone() }]).is_err());

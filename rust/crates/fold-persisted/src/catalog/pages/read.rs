@@ -8,7 +8,7 @@ use parking_lot::Mutex;
 use rtdb_blob::key::ObjectKey;
 use {rtdb_budget::{memory::{MemoryBudget, MemoryReservation}, lru::Lru}, rtdb_value::object::ObjectRef, rtdb_keys::lineage::ObjectNameKey, rtdb_value::error::Result};
 
-use super::{LeafPage, PageRef, TableCat, TopMeta, WireRef,
+use super::{LeafPage, PageRef, TableCat, TopPage,
     census_pages::CensusPage, corrupt, decode, decode_table, decode_top, known_format, masks::MaskPage, root::InstalledImage, stored_key,
     tables::{TableBody, TableSlot}};
 
@@ -29,6 +29,15 @@ impl PageStore {
     /// A page by the digest its parent records, which lets the store read it from a zone peer and verify any copy.
     pub(super) async fn fetch(&self, page: PageRef) -> Result<Bytes> {
         Ok(self.objects.read_object(&self.key(page)?, ObjectRead::Expecting(&page.digest)).await?)
+    }
+
+    pub(super) async fn read_top(&self, root: PageRef) -> Result<(TopPage, usize)> {
+        let bytes = self.fetch(root).await?;
+        let top = decode_top(&bytes)?;
+        if !known_format(top.format) || top.database_id != root.name.space.bytes() {
+            return Err(corrupt("The catalog root belongs to another database id or page format"));
+        }
+        Ok((top, bytes.len()))
     }
 
     pub(super) async fn load_table(&self, table: &rtdb_value::id::TableRef, slot: &TableSlot, cache: &PageCache) -> Result<Arc<TableBody>> {
@@ -128,25 +137,20 @@ impl ReachWalk {
                 continue;
             }
             let Some(root) = self.roots.pop() else { return Ok(None); };
-            let mut top = decode_top(&store.fetch(PageRef { name: root.name, digest: root.digest }).await?)?;
-            if !known_format(top.format) || top.database_id != root.name.space.bytes() {
-                return Err(corrupt("The catalog root belongs to another database id or page format"));
-            }
-            // A root of roots reaches every shard root it lists, and so each of their pages (SHARD-v1 §8).
-            self.roots.extend(top.shard_roots()?.into_iter().map(|shard| shard.root));
-            if let TopMeta::Paged(pages) = top.head {
-                self.ready.extend(pages.into_iter().map(WireRef::into_ref));
-            }
-            self.census.extend(top.census.map(WireRef::into_ref));
-            self.ready.extend(top.schema.map(WireRef::into_ref));
-            self.ready.extend(top.stats.map(WireRef::into_ref));
-            // The anchor table's page is the root's own (SHARD-v2 §5.1 §2): it is collected once no retained root names it.
-            self.ready.extend(top.anchors.map(WireRef::into_ref));
+            let root = PageRef { name: root.name, digest: root.digest };
+            let (top, _) = store.read_top(root).await?;
+            let dependencies = top.dependencies()?;
+            self.roots.extend(dependencies.roots);
+            self.ready.extend(dependencies.meta);
+            self.census.extend(dependencies.census);
+            self.ready.extend(dependencies.schema);
+            self.ready.extend(dependencies.stats);
+            self.ready.extend(dependencies.anchors);
             if sketches {
-                self.ready.extend(top.sketches.into_iter().map(|sketch| sketch.page.into_ref()));
+                self.ready.extend(dependencies.sketches);
             }
-            self.ready.push(PageRef { name: root.name, digest: root.digest });
-            self.tables = top.tables.into_iter().map(|table| table.page.into_ref()).collect::<Vec<_>>().into_iter();
+            self.ready.push(root);
+            self.tables = dependencies.tables.into_iter();
         }
     }
 }

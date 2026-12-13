@@ -49,7 +49,7 @@
       ],
       "require": {
         "catalog install resolves the exact published root through the shared cache": "cache\\.installed_image\\(\\&store,\\s+PageRef\\s+\\{\\s+name:\\s+root\\.name,\\s+digest:\\s+root\\.digest\\s+\\}\\)\\.await\\?",
-        "a root cache miss fetches the exact published root and checks its database id": "(?s)fn read\\(store: \\&PageStore, root: PageRef\\).*?let\\s+bytes\\s+=\\s+store\\.fetch\\(root\\)\\.await\\?;.*?let\\s+mut\\s+top:\\s+TopPage\\s+=\\s+decode_top\\(\\&bytes\\)\\?;\\s+if\\s+!known_format\\(top\\.format\\)\\s+\\|\\|\\s+top\\.database_id\\s+!=\\s+root\\.name\\.space\\.bytes\\(\\)\\s+\\{"
+        "a root cache miss opens the exact published root through the checked top reader": "(?s)fn read\\(store: \\&PageStore, root: PageRef\\).*?let \\(mut top, mut weight\\) = store\\.read_top\\(root\\)\\.await\\?;"
       }
     },
     {
@@ -57,6 +57,7 @@
         "rust/crates/fold-persisted/src/catalog/pages/read.rs"
       ],
       "require": {
+        "the top reader fetches by the published digest and checks the format and database id": "(?s)fn fetch\\(&self, page: PageRef\\).*?ObjectRead::Expecting\\(&page\\.digest\\).*?fn read_top\\(&self, root: PageRef\\).*?let bytes = self\\.fetch\\(root\\)\\.await\\?;\\s*let top = decode_top\\(&bytes\\)\\?;\\s*if !known_format\\(top\\.format\\) \\|\\| top\\.database_id != root\\.name\\.space\\.bytes\\(\\) \\{",
         "every catalog page fetch checks its expected digest": "Ok\\(self\\.objects\\.read_object\\(\\&self\\.key\\(page\\)\\?,\\s+ObjectRead::Expecting\\(\\&page\\.digest\\)\\)\\.await\\?\\)",
         "the catalog root cache is keyed by the exact published root and lineage": "(?s)fn installed_image\\(\\&self, store: \\&PageStore, root: PageRef\\).*?let reference = store\\.cache_key\\(root\\);.*?InstalledImage::read\\(store, root\\)\\.await\\?"
       }
