@@ -6343,6 +6343,14 @@ Implementation only under owner items 31 and 33. The following commands and reca
 - Written and unrun: `cargo test --locked -p rtdb-database a_delete_never_replaces_a_masked_predecessor_with_an_earlier_row` checks the writer receipt, its before-image coverage, and scoped and unrestricted publication.
 - Qualify the live and retained SQL and typed feed paths, including placed keyed pages, at the end-to-end checkpoint.
 
+### S3E P7 due and lifecycle base answers
+
+- Written and unrun: `cargo test --locked -p rtdb-cell --lib a_never_placed_head_holds_both_row_and_reaction_deadline_slots_at_home`.
+- Written and unrun: `cargo test --locked -p rtdb-cell --lib hold_fence_close_leaves_nothing_for_a_one_log_writer`.
+- Owed existing regressions: `cargo test --locked -p rtdb-cell --lib hold_close_rearms_the_existing_scope_marker_and_keeps_the_member_payload` and `cargo test --locked -p rtdb-cell --test lifecycle_cutover hold_close_wakes_only_its_issuer_and_retries_without_placed_due_dispatch`.
+- Owed existing hosted regressions: `cargo test --locked -p rtdb-host --features hosted --test cell a_pool_move_rehomes_one_head_with_continuous_versions` and `cargo test --locked -p rtdb-host --features hosted --test cell a_terminal_seal_of_a_parked_or_awake_database_carries_the_exact_seal_at_its_final_cut`.
+- Qualify never-placed and placed-before-merge deadline snapshots, pending pages and pool moves against their checked heads, and terminal sealing against its exact parked predecessor.
+
 ### Revision R A1 post-review catalog boundary
 
 - Written and unrun: `cargo test --locked -p rtdb-fold-persisted placed_references_without_authenticated_admission_are_refused` covers direct publication and a digest-authenticated installation with a placed section and a base checkpoint.

@@ -61,7 +61,6 @@ rust/crates/cell/src/lifecycle/seats.rs	pub async fn restore_shards(&self, db: D
 rust/crates/cell/src/lifecycle/seats.rs	use rtdb_shard::CapturedPlacement as _;
 rust/crates/cell/src/lifecycle/seats.rs	use rtdb_shard::WriterShards as _;
 rust/crates/cell/src/lifecycle/seats.rs	use rtdb_shard::WriterShards as _;
-rust/crates/cell/src/lifecycle/seats/terminal.rs	if !rtdb_shard::home_holds_history(&folded) {
 rust/crates/cell/src/peer/seat.rs	Ok(SeatReply::Moved { placement: Box::new(rtdb_shard::PlacementView::decode_placement(&bytes)?) })
 rust/crates/cell/src/pool_reads.rs	fn port_of(&self, _: DatabaseId) -> Arc<dyn rtdb_shard::ShardPort> {
 rust/crates/cell/src/pool_reads.rs	fn port_of(&self, _: DatabaseId) -> Arc<dyn rtdb_shard::ShardPort> { panic!("a database with no placed shard asks for no port to home") }

@@ -973,15 +973,21 @@ impl Seats {
         crate::fences::require_move_cell(
             log.scope().cell.as_str(), self.own.scope.cell.as_str(), folded.meta.fence_floors(),
         )?;
-        let placement = folded.meta.placement_view();
-        let members = std::iter::once(Db(log.database())).chain(
-            placement.independent_streams().map(|(_, stream)| Db(stream.database())),
-        ).collect();
+        let home = Db(log.database());
+        let (members, ended_owners) = if folded.meta.placed() {
+            let placement = folded.meta.placement_view();
+            let members = std::iter::once(home).chain(
+                placement.independent_streams().map(|(_, stream)| Db(stream.database())),
+            ).collect();
+            (members, placement.ended_owners().collect())
+        } else {
+            (BTreeSet::from([home]), Vec::new())
+        };
         Ok(MoveMembership {
             read,
             inherited_version: folded.meta.inherited_birth_version(),
             members,
-            ended_owners: placement.ended_owners().collect(),
+            ended_owners,
         })
     }
 

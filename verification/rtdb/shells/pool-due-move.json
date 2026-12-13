@@ -31,7 +31,7 @@
       ],
       "require": {
         "a move adopts only after staging every source database's dues": "let\\ MoveMembership\\ \\{\\ members,\\ ended_owners,\\ inherited_version,\\ read\\ \\}\\ =\\ self\\.move_membership\\(\\&from_log,\\ \\&old\\.head\\)\\.await\\?;[\\s\\S]*?for\\ member\\ in\\ \\&members\\ \\{[\\s\\S]*?timers\\.stage_database_move\\(from,\\ \\&self\\.pool,\\ \\*member\\)\\.await\\?;[\\s\\S]*?log\\.seal\\(old\\.head\\.version,\\ Next::Move\\ \\{\\ to:\\ log\\.db\\.pool\\.clone\\(\\)\\ \\}\\)\\.await",
-        "the sealed cut supplies the physical shard database subjects": "let placement = folded\\.meta\\.placement_view\\(\\);\\s*let members = std::iter::once\\(Db\\(log\\.database\\(\\)\\)\\)\\.chain\\(\\s*placement\\.independent_streams\\(\\)\\.map\\(\\|\\(_, stream\\)\\| Db\\(stream\\.database\\(\\)\\)\\),\\s*\\)\\.collect\\(\\);\\s*Ok\\(MoveMembership \\{\\s*read,\\s*inherited_version: folded\\.meta\\.inherited_birth_version\\(\\),\\s*members,\\s*ended_owners: placement\\.ended_owners\\(\\)\\.collect\\(\\),"
+        "the sealed cut supplies the physical shard database subjects": "let home = Db\\(log\\.database\\(\\)\\);\\s*let \\(members, ended_owners\\) = if folded\\.meta\\.placed\\(\\) \\{\\s*let placement = folded\\.meta\\.placement_view\\(\\);\\s*let members = std::iter::once\\(home\\)\\.chain\\(\\s*placement\\.independent_streams\\(\\)\\.map\\(\\|\\(_, stream\\)\\| Db\\(stream\\.database\\(\\)\\)\\),\\s*\\)\\.collect\\(\\);\\s*\\(members, placement\\.ended_owners\\(\\)\\.collect\\(\\)\\)\\s*\\} else \\{\\s*\\(BTreeSet::from\\(\\[home\\]\\), Vec::new\\(\\)\\)\\s*\\};\\s*Ok\\(MoveMembership \\{\\s*read,\\s*inherited_version: folded\\.meta\\.inherited_birth_version\\(\\),\\s*members,\\s*ended_owners,"
       }
     },
     {

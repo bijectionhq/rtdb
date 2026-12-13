@@ -126,6 +126,9 @@ pub enum ScopeJobLeft {
 }
 
 pub(crate) async fn close_issued_hold_fences(writer: &rtdb_writer::WriterHandle) -> Result<ScopeJobLeft> {
+    if !writer.plane_running() {
+        return Ok(ScopeJobLeft::Nothing);
+    }
     Ok(if writer.close_issued_hold_fences().await? { ScopeJobLeft::Waiting } else { ScopeJobLeft::Nothing })
 }
 
@@ -164,7 +167,11 @@ impl NodePoolDueWork {
         &self, home: Db, table: &rtdb_value::id::TableRef, row_key: &[u8],
     ) -> Result<Option<SlotHolders>> {
         if let Some(seated) = self.acts.residency().get(home).and_then(|tenancy| tenancy.held()) {
-            return match seated.seat.writer().shard_reads().await? {
+            let writer = seated.seat.writer();
+            if !writer.plane_running() {
+                return Ok(Some(SlotHolders::One(ShardId::HOME, home)));
+            }
+            return match writer.shard_reads().await? {
                 Some(reads) => Ok(Some(SlotHolders::of(&reads.deadline_holders(home.0, table, row_key)?))),
                 None => Ok(Some(SlotHolders::One(ShardId::HOME, home))),
             };
@@ -1211,6 +1218,21 @@ mod tests {
     use rtdb_value::{coord::Version, id::{Iid, TableRef}};
 
     use super::*;
+
+    #[tokio::test]
+    async fn hold_fence_close_leaves_nothing_for_a_one_log_writer() {
+        use crate::test_support::hosted_cell::HostedCell;
+        use rtdb_value::timestamp::Timestamp;
+
+        let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
+        let issuer = Uuid::from_u128(1);
+        cell.create(issuer).await;
+        let writer = cell.writer(issuer, 1).await;
+        let before = writer.confirmed_head().await.unwrap().cut();
+
+        assert_eq!(close_issued_hold_fences(&writer).await.unwrap(), ScopeJobLeft::Nothing);
+        assert_eq!(writer.confirmed_head().await.unwrap().cut(), before);
+    }
 
     fn after(owed: OwedAfterErase, database: Uuid) -> AfterErase {
         AfterErase { position: 9, owed, owner: DueTarget::Shard(ShardId(2)), placed: 7, database }

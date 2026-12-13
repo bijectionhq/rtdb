@@ -57,7 +57,8 @@
       ],
       "require": {
         "a due's slot is resolved when it fires, by home's writer, and the hint names no database (SHARD-v2 R4)": "async fn fire_row_deadline\\([^{]*\\{\\s*if self\\.work\\.convert_reaction_due\\(db, row\\)\\.await\\? \\{ return Ok\\(\\(\\)\\); \\}\\s*let holder = self\\.work\\.deadline_holder\\(db, row\\)\\.await\\?;\\s*let fired = row_deadlines::fire_due\\([^;]+;[\\s\\S]*?if self\\.work\\.deadline_holder\\(db, row\\)\\.await\\?\\.database != holder\\.database \\{\\s*return Err\\(",
-        "the node resolves a shard's deadline through the writer that holds home, and wakes it where none is held (SHARD-v2 R4)": "async fn current_deadline_owner\\([^{]*\\{\\s*if let Some\\(seated\\) = self\\.acts\\.residency\\(\\)\\.get\\(home\\)[\\s\\S]*?shard_reads\\(\\)\\.await\\?[\\s\\S]*?reads\\.deadline_holders\\(home\\.0, table, row_key\\)\\?[\\s\\S]*?reader_at_head\\(log, observed,[\\s\\S]*?deadline_holders_at_head\\(&head, home\\.0, table, row_key\\)[\\s\\S]*?let Some\\(holders\\) = self\\.current_deadline_owner\\(home, &row\\.table, &row\\.row_key\\)\\.await\\? else \\{\\s*let _ = self\\.acts\\.wake\\(home,"
+        "the node resolves a shard's deadline through the writer that holds home, and wakes it where none is held (SHARD-v2 R4)": "async fn current_deadline_owner\\([^{]*\\{\\s*if let Some\\(seated\\) = self\\.acts\\.residency\\(\\)\\.get\\(home\\)[\\s\\S]*?shard_reads\\(\\)\\.await\\?[\\s\\S]*?reads\\.deadline_holders\\(home\\.0, table, row_key\\)\\?[\\s\\S]*?reader_at_head\\(log, observed,[\\s\\S]*?deadline_holders_at_head\\(&head, home\\.0, table, row_key\\)[\\s\\S]*?let Some\\(holders\\) = self\\.current_deadline_owner\\(home, &row\\.table, &row\\.row_key\\)\\.await\\? else \\{\\s*let _ = self\\.acts\\.wake\\(home,",
+        "the seated one-log writer resolves every deadline to home before any placed read": "let writer = seated\\.seat\\.writer\\(\\);\\s*if !writer\\.plane_running\\(\\) \\{\\s*return Ok\\(Some\\(SlotHolders::One\\(ShardId::HOME, home\\)\\)\\);\\s*\\}\\s*return match writer\\.shard_reads\\(\\)\\.await\\?"
       }
     },
     {
@@ -65,7 +66,8 @@
         "rust/crates/cell/src/head_access/row_deadlines.rs"
       ],
       "require": {
-        "a captured deadline lookup passes the captured Home head to the holder judgment": "address\\.holders_at\\(head\\.state\\(\\), home\\)"
+        "a captured deadline lookup passes the captured Home head to the holder judgment": "address\\.holders_at\\(head\\.state\\(\\), home\\)",
+        "the captured never-placed head resolves ordinary and reaction deadlines to home": "fn deadline_holders_at_head\\([^{]*\\{\\s*if !head\\.state\\(\\)\\.meta\\.placed\\(\\) \\{\\s*return Ok\\(SlotHolders::One\\(ShardId::HOME, Db\\(home\\)\\)\\);\\s*\\}(?:\\s*//[^\\n]*)*\\s*let address = if let Some\\(\\(member, _\\)\\) ="
       }
     },
     {

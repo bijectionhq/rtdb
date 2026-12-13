@@ -732,6 +732,7 @@ rule TerminalSealWritesEvidenceBeforeEnd {
     -- LifecycleDesk refuses a hold above HistoryPolicy.max_window before it reserves a retry receipt or dispatches SealTerminal.
     -- LifecycleActs refuses a terminal seal while quarantined or suspended, verifies the successor fork or ordered filtered split children and cut time, and measures retain_until from keeper upper time when retain_for is positive.
     -- A held writer first parks, and the terminal order verifies the resulting Cold predecessor.
+    -- That predecessor must hold the full history at home, with no shard roots listed for a never-placed database.
     -- LifecycleActs stages create-only TerminalSealEvidenceRecord under the database and that predecessor's head version, and brackets the exact-version End CAS with cover and exact due reports.
     -- An annex change moves the predecessor just as a seal does.
     -- Only a committed terminal End selects the evidence at its own predecessor, so losing evidence cannot block a later version's terminal seal.
@@ -1224,6 +1225,7 @@ rule AdmitReservedMoveBeforeSourceSeal {
 
 rule StagePendingDuesForTheAdmittedMove {
     -- The sealed cut identifies the database and every independent shard database it owns.
+    -- For a never-placed database the sealed cut identifies only home, with no ended owners to check.
     -- An independent shard must already have its destination head and a fenced predecessor before the home moves.
     -- A fenced source requeues a database-owned invitation before dispatch.
     -- If the fence lands during an act, the source requeues the invitation when the act returns so the destination can stage it.
@@ -1341,6 +1343,7 @@ rule ClaimDueInvitation {
     -- A runner that stops or dies mid-fire renews nothing, and leaves the successor to whichever node owns its shard when the claim lapses.
     -- An act that names its invitation to another process names the successor it was claimed under; when a renewal has since re-timed it, the other process finds that invitation no longer armed and refuses the request as not the claim's owner, and the runner re-routes the item.
     -- The act's outcome then settles the successor, re-times it for the item's next occurrence, or backs it off toward the escalation ceiling.
+    -- A HoldFenceClose visit to a one-log writer settles the invitation because there is no placed hold-closing work.
     when: DueInvitationClaimed(tenure, invitation, successor)
     requires: tenure.firing
         and invitation.indexed
@@ -1880,6 +1883,7 @@ rule PendingRowDuesReadOnlyTheSelectedRows {
     -- Pages follow fired-key order and a continuation resumes strictly after the last fired key a page returned.
     -- The admitted PendingRowDues request decodes its database and selection before lookup, and the continuation remains bound to that selection, cell and pool.
     -- The capture keeps the admitted reader scope separately from the owner, range and hash selection.
+    -- In a never-placed database, home is the sole holder of ordinary row and reaction deadline slots.
     -- Before paging or signing tickets for a restricted reader, it resolves the winning row and its declaration from the admitted owner image under the committed erase mask.
     -- A missing declaration or label cannot establish public visibility for a restricted reader.
     -- For an unrestricted reader, HOME still checks the winning row for liveness under the committed erase mask.

@@ -192,7 +192,8 @@ fn holders_of(head: &rtdb_database::read_capture::CapturedHead, home: Uuid, row:
     deadline_holders_at_head(head, home, &row.table, &row.row_key)
 }
 
-/// The hot-home replay's holders of a row's deadline slots, read from the head's placement alone: the same verdict
+/// A never-placed head holds every row and reaction deadline in home.
+/// A placed hot-home replay reads holders from the head's placement alone: the same verdict
 /// [`rtdb_shard::ShardReads::deadline_holders`] gives the seat that runs the shards ([`rtdb_shard::deadline_owner_in`]),
 /// from the head's placement map and the shard roots its catalog lists, which hold home's durable record of each receiver's
 /// `Adopted`. A cell the owner has not adopted is refused `rtdb.shard/deadline-holder-unadopted`, so a caller keeps its
@@ -200,6 +201,9 @@ fn holders_of(head: &rtdb_database::read_capture::CapturedHead, home: Uuid, row:
 pub(crate) fn deadline_holders_at_head(
     head: &rtdb_database::read_capture::CapturedHead, home: Uuid, table: &rtdb_value::id::TableRef, row_key: &[u8],
 ) -> Result<SlotHolders> {
+    if !head.state().meta.placed() {
+        return Ok(SlotHolders::One(ShardId::HOME, Db(home)));
+    }
     // A synthetic reaction address names no row: it resolves by its member place's custody (SHARD-v2 R73), the same
     // verdict the seat that runs the shards gives ([`rtdb_shard::reaction_holders_in`]): each custodian of a split place.
     let address = if let Some((member, _)) = rtdb_typed::submit::reaction::ReactionAddress::parts(row_key) {
@@ -299,13 +303,16 @@ enum FiredStanding {
 }
 
 impl HeadAccess {
-    /// Every owning shard database's deadline roots at its head now, for the shards `placement` gives a place (only `owner`'s
-    /// when one is named): read with home's, so a fired or pending slot a shard's database holds is as visible as one home's holds (SHARD-v2 R12).
+    /// Reads the deadline roots of each owning shard at the captured head, restricted to `owner` when supplied (SHARD-v2 R12).
+    /// A never-placed head has only its home roots.
     async fn shard_deadlines(
-        &self, reader: &SealedChangesReader, placement: &PlacementView, owner: Option<ShardId>,
+        &self, reader: &SealedChangesReader, head: &rtdb_database::read_capture::CapturedHead, owner: Option<ShardId>,
     ) -> std::result::Result<Vec<ShardDeadlines>, SealedChangesError> {
+        if !head.state().meta.placed() {
+            return Ok(Vec::new());
+        }
         let mut shards = Vec::new();
-        for (shard, db) in shard_databases(placement).into_iter().filter(|(shard, _)| owner.is_none_or(|owner| owner == *shard)) {
+        for (shard, db) in shard_databases(head.placement_view()).into_iter().filter(|(shard, _)| owner.is_none_or(|owner| owner == *shard)) {
             self.registers.control_records().require_clear_quarantine(&self.cell, db).await?;
             let log = self.logs.of(&reader.pool).await?.database(db.0);
             let observed = match log.observe_head().await {
@@ -522,8 +529,7 @@ impl HeadAccess {
         if head.cut().basis.position() != cut { return Err(changed().into()); }
         let files = read.handle.files();
         let memory = &reader.opener.settings().memory;
-        let placement = head.placement_view().clone();
-        let shards = self.shard_deadlines(reader, &placement, None).await?;
+        let shards = self.shard_deadlines(reader, &head, None).await?;
         let index_of = |db: Db| RowDeadlineIndex::new(self.registers.shared().objects(), memory, &reader.pool, db);
         let mut pending = BTreeMap::new();
         for row in selected {
@@ -606,8 +612,7 @@ impl HeadAccess {
         let head = read.handle.current_head().await?;
         let admission = read.handle.admit_replica_read(Some(head.cut().basis.position())).await?;
         let head = admission.mask(&head);
-        let placement = head.placement_view().clone();
-        let shards = self.shard_deadlines(reader, &placement, scope.owner).await?;
+        let shards = self.shard_deadlines(reader, &head, scope.owner).await?;
         let mut owners = BTreeMap::new();
         for held in &shards {
             let buffers = reader.opener.buffers();
@@ -983,6 +988,24 @@ mod tests {
 
     fn roots(fired: u8) -> RowDeadlineRoots { RowDeadlineRoots { slots: None, fired: Some([fired; 32]) } }
 
+    #[tokio::test]
+    async fn a_never_placed_head_holds_both_row_and_reaction_deadline_slots_at_home() {
+        use crate::test_support::hosted_cell::HostedCell;
+        use rtdb_typed::submit::reaction::ReactionAddress;
+        use rtdb_value::id::TableRef;
+
+        let cell = HostedCell::new(Arc::new(|| Timestamp(10)));
+        cell.create(HOME).await;
+        let database = DatabaseHandle::open(Arc::new(cell.writer(HOME, 1).await));
+        let head = database.current_head().await.unwrap();
+        let table = TableRef::new("public", "rows");
+        let reaction = ReactionAddress::new(table.clone(), b"member", Uuid::from_u128(2)).unwrap();
+
+        for key in [b"row".as_slice(), reaction.row().row_key.as_slice()] {
+            let holders = deadline_holders_at_head(&head, HOME, &table, key).unwrap();
+            assert_eq!(holders, SlotHolders::One(ShardId::HOME, Db(HOME)));
+        }
+    }
 
     #[test]
     fn a_row_s_slots_are_read_at_the_database_of_the_shard_that_owns_its_place_now() {

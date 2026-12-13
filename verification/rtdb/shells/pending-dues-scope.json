@@ -5,7 +5,9 @@
         "rust/crates/cell/src/head_access/row_deadlines.rs"
       ],
       "require": {
-        "a pending read reads only the owner its scope names, so one owner's pass neither waits for nor expires on another's (R78)": "let\\ shards\\ =\\ self\\.shard_deadlines\\(reader,\\ \\&placement,\\ scope\\.owner\\)\\.await\\?;",
+        "a pending read reads only the owner its scope names, so one owner's pass neither waits for nor expires on another's (R78)": "let shards = self\\.shard_deadlines\\(reader, &head, scope\\.owner\\)\\.await\\?;",
+        "never-placed deadline reads open no shard roots": "async fn shard_deadlines\\([^{]*\\{\\s*if !head\\.state\\(\\)\\.meta\\.placed\\(\\) \\{\\s*return Ok\\(Vec::new\\(\\)\\);\\s*\\}\\s*let mut shards = Vec::new\\(\\);\\s*for \\(shard, db\\) in shard_databases\\(head\\.placement_view\\(\\)\\)\\.into_iter\\(\\)\\.filter\\(\\|\\(shard, _\\)\\| owner\\.is_none_or\\(\\|owner\\| owner == \\*shard\\)\\)",
+        "a snapshot checks the visibility of each pending home slot before keeping it": "if !held\\.is_empty\\(\\) && \\(owner != ShardId::HOME \\|\\| row_is_visible\\(&head, &files, &row, None\\)\\.await\\?\\) \\{\\s*fired\\.extend\\(held\\);\\s*\\}",
         "a pending continuation binds the roots of the owners in its scope alone (R78)": "let\\ cursor_root\\ =\\ pending_cursor_root\\(home_roots,\\ \\&shard_roots,\\ suspended\\);",
         "only a continuation is bound to its cut and roots; a watermark resumes at any cut (R78)": "if\\ raw_progress\\ \\&\\&\\ let\\ Some\\(PendingResume::Cursor\\(position\\)\\)\\ =\\ \\&resume",
         "a restore folded above a watermark's cut is reported, not resumed over (R78)": "if\\ raw_progress\\ \\&\\&\\ let\\ Some\\(resumed_cut\\)\\ =\\ resumed_cut\\ \\&\\&\\ let\\ Some\\(mark\\)\\ =\\ last_restore\\ \\&\\&\\ mark\\.at\\ >\\ rtdb_value::coord::Version\\(resumed_cut\\)\\ \\{",

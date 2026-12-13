@@ -516,6 +516,16 @@ Their runtime and proof verification is recorded in `VERIFY-DEBT.md`.
 | The receipt and before-image paths enforce restricted disclosure while retaining opaque receipt order and slice coverage. | MOVED | `captured-erasure`, `change-feed`, `sealed-changes`, `carried-delete-before-image` and `keyed-changes` bind governed receipt access, ordinary delete coverage and the original writer receipt. |
 | The header-only point fast path cannot bypass table visibility or read past a closed attachment. | ADDED | `captured-erasure` binds the visibility gate before choosing the fast path and the attachment gate before opening headers. |
 
+## S3E P7 due and lifecycle base answers
+
+| Law | Disposition | Binding |
+| --- | --- | --- |
+| A pending read opens only the owner's roots in scope and a snapshot checks home row visibility before sharing a pending slot. | MOVED | `pending-dues-scope` follows the owner filter into the captured-head deadline lookup. Mutants broaden the read or bypass its visibility check. |
+| A never-placed row or reaction deadline is held at home and has no shard roots to open. | MOVED | `shard-due-route` and `pending-dues-scope` bind the captured and seated home answers before the placed calls. Mutants reverse the gates or change the home holder. |
+| A hold-close visit to a one-log writer leaves no work. | MOVED | `hold-close-due` binds the base `Nothing` before the placed closure. Mutants remove or invert the runtime guard, or rearm a base visit. The existing dispatch, waiting and byte checks remain bound. |
+| The checked move cut names every member and ended owner. | MOVED | `pool-due-move` binds the home-only base membership and the placed stream and ended-owner inventory. Mutants lose home, reverse placement selection, or omit the placed subjects. |
+| The exact parked terminal predecessor holds all history at home. | MOVED | `sealed-changes` binds the base full-history predicate, the placed predicate and the typed refusal. Mutants bypass either predicate, reverse selection or skip the refusal. |
+
 ## PC-D23 fork upload admission
 
 | Law | Disposition | Binding |
