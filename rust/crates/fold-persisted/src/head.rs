@@ -2,7 +2,8 @@ use rtdb_unit_store::unit_store::UnitStore;
 use std::{collections::BTreeSet, sync::Arc};
 
 use rtdb_format::trie::TrieConfig;
-use rtdb_typed::bound;
+use rtdb_typed::{bound, erase::binding::{BindingPoint, BoundUnit}};
+use rtdb_value::{cell::Cell, unit_digest::UnitAnchorKey};
 use {
     rtdb_value::{error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp, coord::Version, coord::Cut as Basis, position::{TransactionKey, TxId}},
     rtdb_keys::lineage::LineageKeys,
@@ -16,7 +17,7 @@ use crate::live::LiveIndex;
 use crate::catalog::TableCatalog;
 use rtdb_value::coord::TimedCut as Cut;
 use crate::{history::DbHead, meta::HeadLimits};
-use crate::history::RestoreRecord;
+use crate::history::{RestoreRecord, UnitAnchor};
 
 mod row_lookup;
 mod sketches;
@@ -740,7 +741,17 @@ impl crate::snapshot::ReadBasis for HeadState {
         HeadState::unresident(self, tables)
     }
 
-    fn shard_placement(&self) -> &crate::history::ShardPlacement { self.meta.shard_placement() }
+    fn unit_anchor(&self, unit: &UnitAnchorKey) -> Option<&UnitAnchor> {
+        self.meta.shard_placement().unit_scopes().anchor(unit)
+    }
+
+    fn unit_marked(&self, unit: &[u8; 32], cell: Cell) -> bool {
+        self.meta.shard_placement().unit_scopes().is_marked(unit, crate::history::registered_place(cell))
+    }
+
+    fn binding_premise(&self, point: &BindingPoint, carrier: Cell) -> Option<BoundUnit> {
+        self.meta.shard_placement().unit_scopes().binding_at(point, carrier.place())
+    }
 
     async fn make_resident(&self, tables: &[TableRef]) -> Result<Self> {
         HeadState::make_resident(self, tables).await

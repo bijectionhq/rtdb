@@ -905,20 +905,20 @@ pub async fn prefetch(
                 };
                 set.coverages.insert((table.clone(), *identity, *generation), coverage);
             }
-            // The unit scopes are the owner's fold state (SHARD-v2 §5.1): read from the head's placement map. A decision reads
-            // them at the head it decides over; a participant held at `v` folds nothing above `v − 1` before it answers.
+            // The captured owner supplies scope reads at the decision's predecessor (SHARD-v2 §5.1).
+            // A participant held at `v` folds nothing above `v − 1` before it answers.
             ReadKey::Anchor { unit } => {
                 charge.hold(std::mem::size_of::<(rtdb_value::unit_digest::UnitAnchorKey, Option<crate::history::UnitAnchor>)>() * 2)?;
-                set.anchors.insert(*unit, head.shard_placement().unit_scopes().anchor(unit).cloned());
+                set.anchors.insert(*unit, head.unit_anchor(unit).cloned());
             }
             ReadKey::Marker { unit, cell } => {
                 charge.hold(std::mem::size_of::<(([u8; 32], rtdb_value::cell::Cell), bool)>() * 2)?;
-                let marked = head.shard_placement().unit_scopes().is_marked(unit, crate::history::registered_place(*cell));
+                let marked = head.unit_marked(unit, *cell);
                 set.markers.insert((*unit, *cell), marked);
             }
             ReadKey::BindingPremise { point, carrier } => {
                 charge.hold(std::mem::size_of::<((BindingPoint, Cell), Option<BoundUnit>)>() * 2)?;
-                let premise = head.shard_placement().unit_scopes().binding_at(point, carrier.place());
+                let premise = head.binding_premise(point, *carrier);
                 set.binding_premises.insert((*point, *carrier), premise);
             }
         }
