@@ -1257,7 +1257,7 @@ pub enum Refusal {
     CapacityExceeded(Box<Capacity>),
     ExternalEscrow(crate::escrow::Refusal),
     #[serde(skip)]
-    Unsupported { feature: &'static str },
+    Unsupported { feature: Cow<'static, str> },
     /// Not an answer: the judge needs the bound rows at these storage keys, which the predecessor has not read. The resolver reads
     /// them and judges again at the same cut, so the outcome is the serial one (SHARD-v2 R59).
     #[serde(skip)]

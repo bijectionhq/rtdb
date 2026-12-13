@@ -771,7 +771,7 @@ pub(super) fn external<V: Predecessor>(
     let key = movement.bound.bound_key();
     let invalid = || Refusal::ExternalEscrow(Denied::Invalid);
     let unauthorized = || Refusal::ExternalEscrow(Denied::Unauthorized);
-    let abandon_unsupported = || Refusal::Unsupported { feature: crate::escrow::ABANDON_FEATURE };
+    let abandon_unsupported = || Refusal::Unsupported { feature: crate::escrow::ABANDON_FEATURE.into() };
     let action = movement.request.action;
     let authority = view.visibility.bound_authority();
     let may_release = authority == BoundAuthority::EscrowRelease && matches!(action, Action::Release(_));

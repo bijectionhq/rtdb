@@ -288,7 +288,7 @@ fn submit_refusal(database: DatabaseId, refusal: &tx::Refusal) -> proto::refusal
         tx::Refusal::ReservationDeferred { .. } => Reason::Unavailable(Empty {}),
         tx::Refusal::ExternalEscrow(cause) =>
             Reason::EscrowDenied(typed_wire::escrow::escrow_denied_to_wire(cause)),
-        tx::Refusal::Unsupported { feature } => Reason::Unsupported(refusal::Unsupported { feature: feature.into() }),
+        tx::Refusal::Unsupported { ref feature } => Reason::Unsupported(refusal::Unsupported { feature: feature.to_string() }),
         tx::Refusal::Reaction(ref error) => super::status::reason_for_anomaly(error),
         tx::Refusal::Fence(cause) => {
             use rtdb_typed::fence::FenceRefusal;

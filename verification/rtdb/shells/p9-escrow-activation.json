@@ -87,7 +87,7 @@
         "rust/crates/typed/src/judge/bounds.rs"
       ],
       "require": {
-        "both typed judge arms refuse deferred abandonment as Unsupported": "let abandon_unsupported = \\|\\| Refusal::Unsupported \\{ feature: crate::escrow::ABANDON_FEATURE \\};[\\s\\S]*?Action::AbandonCharge\\(_\\) => return Err\\(abandon_unsupported\\(\\)\\),[\\s\\S]*?Action::AbandonCharge\\(_\\) => return Err\\(abandon_unsupported\\(\\)\\),"
+        "both typed judge arms refuse deferred abandonment as Unsupported": "let abandon_unsupported = \\|\\| Refusal::Unsupported \\{ feature: crate::escrow::ABANDON_FEATURE\\.into\\(\\) \\};[\\s\\S]*?Action::AbandonCharge\\(_\\) => return Err\\(abandon_unsupported\\(\\)\\),[\\s\\S]*?Action::AbandonCharge\\(_\\) => return Err\\(abandon_unsupported\\(\\)\\),"
       }
     },
     {
