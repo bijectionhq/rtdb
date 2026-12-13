@@ -52,8 +52,8 @@
         "rust/crates/writer/src/pipeline/backup.rs"
       ],
       "require": {
-        "the writer's ordered cursor pin is held on every owner through the plane, a database of one shard included (SHARD-v2 R62)": "self\\.database\\.plane\\(\\)\\.cursor_pin\\(self\\.database, &name, ordered\\)\\.await\\?;",
-        "inside its notice a repeat enrollment is a fresh hold, never the old grant": "witnessed\\.lower\\(\\) < CursorPinWindow::from_expiry\\(pin\\.expires\\)\\.warn_at"
+        "inside its notice a repeat enrollment is a fresh hold, never the old grant": "witnessed\\.lower\\(\\) < CursorPinWindow::from_expiry\\(pin\\.expires\\)\\.warn_at",
+        "the ordered cursor pin is installed on every owner when the shard runtime runs (SHARD-v2 R62)": "if\\s+self\\.database\\.is_sharded\\(\\)\\s+\\{\\s+let\\s+ordered\\s+=\\s+match\\s+command\\s+\\{[\\s\\S]*?self\\.database\\.plane\\(\\)\\.cursor_pin\\(self\\.database,\\s+\\&name,\\s+ordered\\)\\.await\\?;\\s+\\}"
       },
       "forbid": {
         "a sharded database is no longer refused a cursor pin": "is_sharded\\(\\)\\s*\\|\\|\\s*self\\.database\\.placed_shards\\(\\)\\.is_some\\(\\)"
@@ -89,8 +89,8 @@
         "rust/crates/writer/src/pipeline/backup.rs"
       ],
       "require": {
-        "every owner is covered before the pin is ordered (SHARD-v2 R62)": "let cover = self\\.database\\.plane\\(\\)\\.cursor_cover\\(self\\.database, after\\)\\.await\\?;\\s*let grant = self\\.order_cursor_pin\\(&name, command, cover\\.certified, cover\\.time\\)\\.await\\?;",
-        "the cover is held until the ordered pin is installed on every owner": "\\.cursor_pin\\(self\\.database, &name, ordered\\)\\.await\\?;\\s*drop\\(cover\\);",
+        "every owner is covered before the pin is ordered (SHARD-v2 R62)": "let\\s+cover\\s+=\\s+if\\s+self\\.database\\.is_sharded\\(\\)\\s+\\{\\s+self\\.database\\.plane\\(\\)\\.cursor_cover\\(self\\.database,\\s+after\\)\\.await\\?\\s+\\}\\s+else\\s+\\{\\s+CursorCover::local\\(\\)\\s+\\};\\s+let\\s+grant\\s+=\\s+self\\.order_cursor_pin\\(\\&name,\\s+command,\\s+cover\\.certified,\\s+cover\\.time\\)\\.await\\?;",
+        "the cover is held until the ordered pin is installed on every owner": "\\.cursor_pin\\(self\\.database,\\s+\\&name,\\s+ordered\\)\\.await\\?;\\s+\\}\\s+drop\\(cover\\);",
         "a version only a remote owner holds is bounded by the retained certified cut, not by this head": "let newest = certified\\.map_or\\(head\\.cut\\(\\)\\.basis\\.position\\(\\), \\|certified\\| certified\\.0\\);\\s*if after\\.0 < floor\\.position \\|\\| after\\.0 > newest \\{",
         "its time is the version line's time across the owners where the runtime resolved one": "match covered_time \\{\\s*Some\\(time\\) => Some\\(time\\),"
       }
@@ -112,7 +112,7 @@
         "rust/crates/shard/src/multi/plane.rs"
       ],
       "require": {
-        "the plane covers a cursor pin's owners through the sharded runtime, and a database of one shard holds nothing more": "let Some\\(sharded\\) = core\\.sharded\\(\\) else \\{ return Ok\\(CursorCover::local\\(\\)\\) \\};\\s*let source = SectionSource::new\\(core\\.buffers\\(\\), Arc::clone\\(&core\\.options\\(\\)\\.memory\\)\\);\\s*sharded\\.cover_cursor\\(&source, after\\)\\.await"
+        "the plane covers a cursor pin through the running shard runtime (SHARD-v2 R62)": "let\\s+sharded\\s+=\\s+core\\.sharded\\(\\)\\.ok_or_else\\(no_runtime\\)\\?;\\s+let\\s+source\\s+=\\s+SectionSource::new\\(core\\.buffers\\(\\),\\s+Arc::clone\\(\\&core\\.options\\(\\)\\.memory\\)\\);\\s+sharded\\.cover_cursor\\(\\&source,\\s+after\\)\\.await"
       }
     },
     {

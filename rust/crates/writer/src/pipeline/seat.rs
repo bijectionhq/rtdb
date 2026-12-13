@@ -307,13 +307,13 @@ impl SeatLifecycle<'_> {
             },
             _ => recorded,
         };
-        database.plane().scan_first_open(database, &log, seated, &state, through).await?;
+        database.check_placed_open(&log, seated, &state, through).await?;
         database.seat.opening_root = Some(root);
         database.install_committed(state);
         database.seat_lifecycle().read_fresh(rtdb_log::FreshProbe::new(log.clone()));
         if read_head == ReadHead::Recorded {
             if database.db_log.seat().is_some() && database.state().head < through {
-                database.catch_up(through).await?;
+                database.catch_up_first_open(&log, through).await?;
             }
             if database.state().head != through {
                 return Err(Anomaly::from_code(crate::errors::RECORDED_CUT, "The read prefix does not match the recorded head cut"));
@@ -321,7 +321,7 @@ impl SeatLifecycle<'_> {
             database.erasure_work().refresh_ledgers_now().await?;
         } else if database.db_log.seat().is_some() {
             if database.state().head != through {
-                database.catch_up(through).await?;
+                database.catch_up_first_open(&log, through).await?;
             }
             database.erasure_work().refresh_ledgers().await?;
         }
@@ -340,7 +340,7 @@ impl SeatLifecycle<'_> {
         let state = Committed::from_cold(
             log.database(), &database.catalogs, database.options.adapter_receipt_retention, &root,
         ).await?;
-        database.plane().scan_first_open(database, &log, None, &state, head.value.recorded()).await?;
+        database.check_placed_open(&log, None, &state, head.value.recorded()).await?;
         database.seat.opening_root = Some(root);
         database.install_committed(state);
         database.erasure_work().refresh_ledgers_now().await?;
@@ -369,11 +369,15 @@ impl SeatLifecycle<'_> {
             log: log.clone(), writer: Arc::new(Seat::reading(segment, tail, move || monotonic.now().into_std())),
             epoch: WriterEpoch(head.version.0), witnessed: Arc::clone(&database.seat.witnessed),
         });
-        database.plane().scan_first_open(database, &log, Some(&reader), &state, through).await?;
+        database.check_placed_open(&log, Some(&reader), &state, through).await?;
+        let aligned_opening = !state.transactions.head().meta.placed();
         use rtdb_tx::replay::ReplayError;
         let retention = database.options.adapter_receipt_retention;
         let runtimes = &database.options.database_runtimes;
         let result = Committed::read_through(&reader, &database.catalogs, retention, through, Some(state), Some(Arc::new(runtimes.clone()))).await;
+        if aligned_opening {
+            database.check_opening_handoff(&log, &reader, &result).await?;
+        }
         let state = runtimes.resume_extension(&mut reader, &database.base_protection, &database.catalogs, retention, result)
             .await.map_err(ReplayError::into_anomaly)?;
         if state.head != through { return Err(incomplete()); }
@@ -385,7 +389,11 @@ impl SeatLifecycle<'_> {
 
     async fn finish_checked_read(&mut self, log: &DatabaseLog) -> Result<()> {
         let database = &mut *self.database;
-        let floor = database.plane().checked_read_floor(database, log).await?;
+        let floor = if database.durable_transactions().head().meta.placed() {
+            database.plane().checked_read_floor(database, log).await?
+        } else {
+            None
+        };
         database.seat.checked_read_floor = floor;
         Ok(())
     }
@@ -504,8 +512,8 @@ impl SeatLifecycle<'_> {
         let state = Committed::from_cold(self.database.options.database, &self.database.catalogs, self.database.options.adapter_receipt_retention, &cold).await?;
         self.database.configure_frame_runtime(&state.transactions.head().meta);
         let through = self.database.db_log.head().await.map_err(rtdb_log::segment_log::segment_log_error)?;
-        let seated = self.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
-        self.database.plane().scan_first_open(self.database, &seated.log, Some(&self.database.db_log), &state, through).await?;
+        let log = self.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?.log.clone();
+        self.database.check_placed_open(&log, Some(&self.database.db_log), &state, through).await?;
         let cold_birth_version = state.transactions.head().meta.inherited_birth_version();
         let cold_cut_time = {
             let cut = state.transactions.head().cut();
@@ -516,7 +524,7 @@ impl SeatLifecycle<'_> {
             self.check_root_basis(&cold, basis).await?;
         }
         self.database.recover_archive_prefix(opened).await?;
-        self.database.catch_up(through).await?;
+        self.database.catch_up_first_open(&log, through).await?;
         self.database.erasure_work().refresh_ledgers().await?;
         self.database.seat.witnessed.resume(self.database.state().witnessed.clone());
         if self.database.state().epoch > writer_epoch.epoch {

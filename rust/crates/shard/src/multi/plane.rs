@@ -395,8 +395,7 @@ impl Plane for ShardPlane {
     }
 
     async fn cursor_pin(&self, core: &WriterCore, name: &str, order: CursorPinOrder) -> Result<()> {
-        let Some(sharded) = core.sharded() else { return Ok(()) };
-        let home = sharded.home();
+        let home = core.sharded().ok_or_else(no_runtime)?.home();
         match order {
             CursorPinOrder::Enroll { enrollment, after, window } => home.hold_cursor(name, enrollment, after, window),
             CursorPinOrder::Acknowledge { enrollment, after } => home.advance_cursor(name, enrollment, after).map(drop),
@@ -404,13 +403,13 @@ impl Plane for ShardPlane {
     }
 
     async fn cursor_cover(&self, core: &WriterCore, after: Version) -> Result<CursorCover> {
-        let Some(sharded) = core.sharded() else { return Ok(CursorCover::local()) };
+        let sharded = core.sharded().ok_or_else(no_runtime)?;
         let source = SectionSource::new(core.buffers(), Arc::clone(&core.options().memory));
         sharded.cover_cursor(&source, after).await
     }
 
     async fn hold_bound(&self, core: &WriterCore, after: Version) -> Result<HoldBound> {
-        let Some(sharded) = core.sharded() else { return Ok(HoldBound::local()) };
+        let sharded = core.sharded().ok_or_else(no_runtime)?;
         let home = sharded.home();
         // The retained certified cut bounds `after`, certified anew by home itself, not through any owner's reader (R49, R76).
         let mut certified = home.marked_through();
@@ -425,20 +424,14 @@ impl Plane for ShardPlane {
     }
 
     async fn named_floors(&self, core: &mut WriterCore) -> Result<()> {
-        if core.sharded().is_none() {
-            return Ok(());
-        }
         let head = core.head();
         let floors = crate::NamedFloors::of(&head.meta, Version(head.cut().basis.position()));
         core.sharded_or_refuse()?.spread_named_floors(floors).await
     }
 
     async fn turns(&self, core: &mut WriterCore) -> Result<Arc<dyn TurnAuthority>> {
-        // One path at every N: home's durable book where shards run, the writer's own book at N = 1.
-        Ok(match core.sharded() {
-            Some(sharded) => Arc::new(HomeTurns::new(Arc::clone(sharded.home()))),
-            None => core.local_turns(),
-        })
+        let sharded = core.sharded_or_refuse()?;
+        Ok(Arc::new(HomeTurns::new(Arc::clone(sharded.home()))))
     }
 
     async fn publication(
@@ -484,12 +477,10 @@ impl Plane for ShardPlane {
     }
 
     fn retirement_owners(&self, core: &WriterCore) -> Result<Vec<rtdb_maintenance::jobs::RetirementOwner>> {
-        use rtdb_maintenance::jobs::RetirementOwner;
-        let home = core.flush_read().job_root();
-        let mut owners = vec![home.map_or(RetirementOwner::Unavailable(ShardId::HOME), RetirementOwner::Local)];
-        if let Some(sharded) = core.sharded() {
-            owners.extend(sharded.retirement_owners(home));
-        }
+        let sharded = core.sharded().ok_or_else(no_runtime)?;
+        let flush = core.flush_read();
+        let mut owners = flush.retirement_owners();
+        owners.extend(sharded.retirement_owners(flush.job_root()));
         Ok(owners)
     }
 

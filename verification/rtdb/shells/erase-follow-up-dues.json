@@ -1,7 +1,9 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/shard/src/multi/plane.rs"],
+      "paths": [
+        "rust/crates/shard/src/multi/plane.rs"
+      ],
       "require": {
         "the shard runtime reads erasure routes and the ledger's independent owner databases from placement (SHARD-v2 R52, R53)": "fn erasure_owners\\(&self, head: &HeadState\\)[^{]+\\{\\s*let placement = head\\.meta\\.shard_placement\\(\\);\\s*let streams: std::collections::BTreeMap<_, _> = placement\\.own_streams\\(\\)\\s*\\.map\\(\\|\\(shard, stream\\)\\| \\(stream\\.database\\(\\), shard\\)\\)\\.collect\\(\\);\\s*let sharded = !streams\\.is_empty\\(\\) \\|\\| placement\\.shards\\(\\)\\.any\\(\\|shard\\| shard != ShardId::HOME\\);\\s*let placed = if sharded \\{ placement\\.version\\(\\) \\} else \\{ 0 \\};\\s*Ok\\(rtdb_writer::due::ErasureOwners \\{ sharded, placed, streams \\}\\)\\s*\\}\\s*fn erasure_owner_databases\\(&self, head: &HeadState\\)[^{]+\\{\\s*Ok\\(head\\.meta\\.shard_placement\\(\\)\\.own_streams\\(\\)\\.map\\(\\|\\(_, stream\\)\\| stream\\.database\\(\\)\\)\\.collect\\(\\)\\)\\s*\\}"
       }
@@ -12,7 +14,7 @@
       ],
       "require": {
         "the writer that writes an erase's ledger entry arms each follow-up it owes as a due of the issuer targeted at its owner (SHARD-v2 R52, R53)": "for after in AfterErase::owed\\(issuer,\\s*position,\\s*OwesAfterErase \\{ routers, kept_totals: !entry\\.kept_totals\\.is_empty\\(\\), fence: !entry\\.units\\.is_empty\\(\\) \\},\\s*&shards,\\s*&owners\\) \\{\\s*reporter\\.arm_after_erase\\(issuer,\\s*after\\)\\.await\\?;",
-        "a follow-up's owners are read from home's placement, the one the entry's shard databases were read from (SHARD-v2 R52, R53)": "let owners = self\\.database\\.plane\\(\\)\\.erasure_owners\\(self\\.database\\.state\\(\\)\\.transactions\\.head\\(\\)\\)\\?;",
+        "a follow-up's owners are read from home's placement, the one the entry's shard databases were read from (SHARD-v2 R52, R53)": "let\\s+head\\s+=\\s+self\\.database\\.state\\(\\)\\.transactions\\.head\\(\\);\\s+let\\s+owners\\s+=\\s+if\\s+head\\.meta\\.placed\\(\\)\\s+\\{\\s+self\\.database\\.plane\\(\\)\\.erasure_owners\\(head\\)\\?\\s+\\}\\s+else\\s+\\{\\s+crate::due::ErasureOwners::default\\(\\)\\s+\\};",
         "a recovered ledger entry arms its follow-ups again before the masking mark passes the erase (SHARD-v2 R52, R53)": "\\}\\s*self\\.arm_after_erase\\(position\\)\\.await\\?;\\s*self\\.publish_mask\\(&ledger, position\\)\\.await\\?;",
         "a written ledger entry arms its follow-ups before the masking mark passes the erase (SHARD-v2 R52, R53)": "self\\.write_ledger_entry\\(&ledger,\\s*position\\)\\.await\\?;\\s*self\\.arm_after_erase\\(position\\)\\.await\\?;"
       }

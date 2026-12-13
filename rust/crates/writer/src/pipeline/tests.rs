@@ -409,14 +409,12 @@ async fn base_fork_decisions_refuse_a_catalog_that_requires_the_placed_runtime()
 }
 
 #[tokio::test]
-async fn base_erasure_dispatch_keeps_the_single_log_and_refuses_a_placed_catalog() {
+async fn an_uninstalled_erasure_plane_refuses_a_placed_catalog() {
     let cell = Cell::new();
     cell.create(DATABASE).await;
     let writer = cell.writer(DATABASE, 1).await;
     let base = writer.plane();
     let head = writer.head();
-    assert_eq!(base.erasure_owners(&head).unwrap(), crate::due::ErasureOwners::default());
-    assert!(base.erasure_owner_databases(&head).unwrap().is_empty());
     assert!(!base.scopes_erasure(&head));
 
     let placed = rtdb_fold_persisted::history::test_head::admit_for_routing(&head.meta).unwrap();
@@ -3539,6 +3537,52 @@ fn an_unreadable_admitted_schema_redirects_as_behind_schema() {
     );
     let current = rtdb_history::admission::AdmittedSchemas::default().admissions(&inventory).unwrap().unwrap();
     assert!(inventory.require_reads(&current).is_ok());
+}
+
+#[tokio::test]
+async fn a_first_open_refuses_a_placed_schema_admitted_only_in_the_tail() {
+    use rtdb_tx::log_entry::RecordLog;
+    use rtdb_value::error::{Kind, UnsupportedKind};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let writer = cell.writer(DATABASE, 1).await;
+    let admission = rtdb_history::admission::SchemaAdmitted::from_single(
+        "rtdb.fold.PlacedHeadSnapshot",
+        rtdb_value::schema::SchemaId([0xaa; 32]),
+    );
+    let at = rtdb_log::segment_log::next(writer.db_log.head().await.unwrap()).unwrap();
+    let mut entry = rtdb_log::segment_log::Entry {
+        epoch: writer.authority().unwrap().epoch,
+        record: Record::Beacon,
+        witnessed: Vec::new(),
+        fork: None,
+        sections: rtdb_history::Entry::single(&admission).unwrap(),
+        coordinates: Default::default(),
+    };
+    let frame = writer.db_log.encode(at, writer.state().stream, &mut entry).await.unwrap();
+    assert_eq!(writer.db_log.append(vec![(at, frame.record)]).await.unwrap(), at);
+
+    let refusal = cell.logs.reader(DATABASE).await.err().expect("the base reader refuses the admitted family");
+    assert!(refusal.is(&Kind::Unsupported(UnsupportedKind::BehindSchema)), "{refusal:?}");
+}
+
+#[tokio::test]
+async fn a_single_log_reports_its_retirement_owner_before_and_after_root_publication() {
+    use rtdb_format::log_record::shard::ShardId;
+    use rtdb_maintenance::jobs::{JobWriter as _, RetirementOwner};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let writer = WriterHandle::new(cell.writer(DATABASE, 1).await);
+    assert!(matches!(writer.retirement_owners().await.unwrap().as_slice(),
+        [RetirementOwner::Unavailable(ShardId::HOME)]));
+
+    writer.transact(put(1, 1, "rooted")).await.unwrap();
+    writer.flush().await.unwrap();
+    let root = writer.job_root().await.unwrap().expect("the published job root");
+    assert!(matches!(writer.retirement_owners().await.unwrap().as_slice(),
+        [RetirementOwner::Local(local)] if *local == root));
 }
 
 #[tokio::test]

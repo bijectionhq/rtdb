@@ -17,24 +17,30 @@ use rtdb_value::{
 use rtdb_fold_persisted::persisted::history::basis_retired;
 
 use super::fork::{ForkHistory, Forks};
-use crate::runtime::CursorPinOrder;
+use crate::runtime::{CursorCover, CursorPinOrder, HoldBound};
 
 impl Forks<'_> {
-    /// Admits or advances a cursor pin on the writer's ordered cut line, and has the shard runtime hold it on every owner
-    /// ([`Plane::cursor_pin`]), a database of one shard included: its plane holds nothing more, the pin register is its cover.
+    /// Admits or advances a cursor pin on the writer's ordered cut line.
+    /// The local pin register holds single-log history. A running shard runtime also holds the pin on every owner.
     /// A consumer whose pin is near its lapse enrolls again at its current cursor ([`CursorPinCommand::Enroll`]): the new enrollment
     /// supersedes the old one, which it never extends (R62).
     pub async fn update_cursor_pin(&mut self, name: String, command: CursorPinCommand) -> Result<CursorPinGrant> {
         // Every owner the cut touches is secured first and stays held until the ordered pin is installed on all of them (R62), so a
         // trim, a floor raise or a handoff between the record and its hold cannot take the history it names.
         let (CursorPinCommand::Enroll { after } | CursorPinCommand::Acknowledge { after, .. }) = command;
-        let cover = self.database.plane().cursor_cover(self.database, after).await?;
-        let grant = self.order_cursor_pin(&name, command, cover.certified, cover.time).await?;
-        let ordered = match command {
-            CursorPinCommand::Enroll { after } => CursorPinOrder::Enroll { enrollment: grant.enrollment, after, window: grant.window },
-            CursorPinCommand::Acknowledge { enrollment, after } => CursorPinOrder::Acknowledge { enrollment, after },
+        let cover = if self.database.is_sharded() {
+            self.database.plane().cursor_cover(self.database, after).await?
+        } else {
+            CursorCover::local()
         };
-        self.database.plane().cursor_pin(self.database, &name, ordered).await?;
+        let grant = self.order_cursor_pin(&name, command, cover.certified, cover.time).await?;
+        if self.database.is_sharded() {
+            let ordered = match command {
+                CursorPinCommand::Enroll { after } => CursorPinOrder::Enroll { enrollment: grant.enrollment, after, window: grant.window },
+                CursorPinCommand::Acknowledge { enrollment, after } => CursorPinOrder::Acknowledge { enrollment, after },
+            };
+            self.database.plane().cursor_pin(self.database, &name, ordered).await?;
+        }
         drop(cover);
         Ok(grant)
     }
@@ -134,7 +140,10 @@ impl Forks<'_> {
     /// owner covering the database keeps it, and a release is done only once every owner let it go. At one shard it answers at once.
     /// Refused Busy where an owner did not take it in time; the set stays posted and a repeat of the verb finishes it.
     async fn spread_named_floors(&mut self) -> Result<()> {
-        self.database.plane().named_floors(self.database).await
+        if self.database.is_sharded() {
+            self.database.plane().named_floors(self.database).await?;
+        }
+        Ok(())
     }
 
     async fn pin_from(&mut self, name: &str, time: Timestamp, expires: Timestamp, after: Option<u64>) -> Result<HistoryPinState> {
@@ -204,7 +213,11 @@ impl Forks<'_> {
     /// ([`Forks::spread_named_floors`]), refusing `CUT_RETIRED` where it already retired the hold's history, and only then is the hold
     /// answered. A new hold an owner refuses that way is released again, so no record outlives a refused admission.
     pub async fn pin_feed(&mut self, name: &str, after: u64, until: Timestamp) -> Result<rtdb_value::coord::TimedCut> {
-        let bound = self.database.plane().hold_bound(self.database, rtdb_value::coord::Version(after)).await?;
+        let bound = if self.database.is_sharded() {
+            self.database.plane().hold_bound(self.database, rtdb_value::coord::Version(after)).await?
+        } else {
+            HoldBound::local()
+        };
         self.database.refresh().await?;
         let existing = self.database.head().meta.pin(name);
         let held = match existing {

@@ -47,7 +47,6 @@ pub(super) enum WriterControl {
     },
     Plane { request: super::super::plane::PlaneRequest, reply: Reply<super::super::plane::PlaneAnswer> },
     RequireDedicatedTurn { epoch: u64, reply: Reply<()> },
-    Turns(Reply<Arc<dyn super::super::turns::TurnAuthority>>),
     BaseTurns(Reply<Arc<dyn super::super::turns::TurnAuthority>>),
     StartShards { shards: std::num::NonZeroU32, reply: Reply<()> },
     ConfirmRead { cut: rtdb_log::FreshCut, reply: Reply<()> },
@@ -232,7 +231,11 @@ impl WriterControl {
                 finish(db, status, reply, result);
             }
             Self::RetirementOwners(reply) => {
-                let result = db.plane().retirement_owners(db);
+                let result = if db.is_sharded() {
+                    db.plane().retirement_owners(db)
+                } else {
+                    Ok(db.flush_read().retirement_owners())
+                };
                 finish(db, status, reply, result);
             }
             Self::OwnerPublication { owner, request, reply } => {
@@ -242,11 +245,6 @@ impl WriterControl {
             Self::Plane { request, reply } => {
                 let plane = db.plane();
                 let result = plane.call(db, request).await;
-                finish(db, status, reply, result);
-            }
-            Self::Turns(reply) => {
-                let plane = db.plane();
-                let result = plane.turns(db).await;
                 finish(db, status, reply, result);
             }
             Self::BaseTurns(reply) => finish(db, status, reply, Ok(db.local_turns())),
@@ -839,11 +837,6 @@ impl WriterHandle {
             ConflictAuthority::Local(grant) => Ok(grant),
             ConflictAuthority::Home(home) => home.redeem_conflict(conflict, deadline).await,
         }
-    }
-
-    /// Fetches the plane's reservation authority between two writer requests.
-    pub async fn turns(&self) -> Result<Arc<dyn super::super::turns::TurnAuthority>> {
-        self.call_control(WriterControl::Turns).await
     }
 
     pub(crate) async fn base_turns(&self) -> Result<Arc<dyn super::super::turns::TurnAuthority>> {

@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use logkeeper_contract::{Head, Lsn};
+use rtdb_log::{DatabaseLog, segment_log::SegmentLog};
 use rtdb_unit_store::{IoClass, ReadContext};
 use rtdb_tx::replay::{Committed, ReplayError};
 use rtdb_value::error::{Anomaly, ConflictKind, FaultKind, InterruptedKind, Kind, Result};
@@ -16,7 +17,7 @@ impl WriterCore {
         if self.db_log.seat().is_none() && self.seat.health.ready().is_some() {
             return self.erasure_work().refresh_ledgers().await;
         }
-        match self.replay(None).await {
+        match self.replay(None, None).await {
             // A successor fenced the seat: this database keeps the prefix it has and no longer writes.
             Err(error) if error.is(&Kind::Conflict(ConflictKind::Fenced)) && self.seat.health.prefix().is_some() => {
                 self.seat.epoch = None;
@@ -48,7 +49,7 @@ impl WriterCore {
         if self.db_log.seat().is_none() && self.seat.health.ready().is_some() {
             return self.erasure_work().refresh_ledgers().await;
         }
-        match self.replay(None).await {
+        match self.replay(None, None).await {
             Err(error) if error.is(&Kind::Conflict(ConflictKind::Fenced)) && self.seat.health.prefix().is_some() => {
                 if !self.seat_holds_empty_head().await {
                     self.seat.epoch = None;
@@ -81,10 +82,35 @@ impl WriterCore {
     }
 
     pub(super) async fn catch_up(&mut self, end: Lsn) -> Result<()> {
-        self.replay(Some(end)).await
+        self.replay(Some(end), None).await
     }
 
-    async fn replay(&mut self, end: Option<Lsn>) -> Result<()> {
+    pub(super) async fn catch_up_first_open(&mut self, log: &DatabaseLog, end: Lsn) -> Result<()> {
+        let aligned_opening = !self.state().transactions.head().meta.placed();
+        self.replay(Some(end), aligned_opening.then_some(log)).await
+    }
+
+    pub(super) async fn check_placed_open(
+        &self, log: &DatabaseLog, home: Option<&SegmentLog>, state: &Committed, through: Lsn,
+    ) -> Result<()> {
+        if state.transactions.head().meta.placed() {
+            self.plane().scan_first_open(self, log, home, state, through).await?;
+        }
+        Ok(())
+    }
+
+    /// Aligned replay checks schema admissions as it folds the tail.
+    /// Once the admitted runtime takes over, check the selected physical prefix before it replays the extension.
+    pub(super) async fn check_opening_handoff(
+        &self, log: &DatabaseLog, home: &SegmentLog, replay: &std::result::Result<Committed, ReplayError>,
+    ) -> Result<()> {
+        if let Err(ReplayError::Extension { through, resume, .. }) = replay {
+            self.check_placed_open(log, Some(home), resume, *through).await?;
+        }
+        Ok(())
+    }
+
+    async fn replay(&mut self, end: Option<Lsn>, aligned_opening: Option<&DatabaseLog>) -> Result<()> {
         Box::pin(async move {
         self.require_quarantine_clear().await?;
         if end.is_none()
@@ -113,6 +139,12 @@ impl WriterCore {
             Some(end) => Committed::read_through(&self.db_log, &catalogs, self.options.adapter_receipt_retention, end, previous, placed_replay).await,
             None => Committed::read_head(&self.db_log, &catalogs, self.options.adapter_receipt_retention, previous, placed_replay).await,
         };
+        if let Some(log) = aligned_opening {
+            if let Err(error) = self.check_opening_handoff(log, &self.db_log, &result).await {
+                self.write_state.writer = writer;
+                return Err(error);
+            }
+        }
         let result = self.options.database_runtimes.resume_extension(
             &mut self.db_log, &self.base_protection, &catalogs, self.options.adapter_receipt_retention, result,
         ).await;

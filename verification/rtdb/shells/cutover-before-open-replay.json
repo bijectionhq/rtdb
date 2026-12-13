@@ -5,10 +5,27 @@
         "rust/crates/writer/src/pipeline/seat.rs"
       ],
       "require": {
-        "Latest and recorded reads replay the scanned prefix": "let through = match \\(read_head, seated\\)[\\s\\S]*?scan_first_open\\(database, &log, seated, &state, through\\)\\.await\\?;\\s*database\\.seat\\.opening_root = Some\\(root\\);\\s*database\\.install_committed\\(state\\);[\\s\\S]*?database\\.catch_up\\(through\\)\\.await\\?;[\\s\\S]*?else if database\\.db_log\\.seat\\(\\)\\.is_some\\(\\) \\{\\s*if database\\.state\\(\\)\\.head != through \\{\\s*database\\.catch_up\\(through\\)\\.await\\?;",
-        "A sealed root passes the same check before publishing the root": "scan_first_open\\(database, &log, None, &state, head\\.value\\.recorded\\(\\)\\)\\.await\\?;\\s*database\\.seat\\.opening_root = Some\\(root\\);\\s*database\\.install_committed\\(state\\);",
-        "An ended suffix passes the scan before replay": "scan_first_open\\(database, &log, Some\\(&reader\\), &state, through\\)\\.await\\?;\\s*use rtdb_tx::replay::ReplayError;\\s*let retention = database\\.options\\.adapter_receipt_retention;\\s*let runtimes = &database\\.options\\.database_runtimes;\\s*let result = Committed::read_through\\(&reader, &database\\.catalogs, retention, through, Some\\(state\\), Some\\(Arc::new\\(runtimes\\.clone\\(\\)\\)\\)\\)",
-        "The writable seat checks the same Home prefix before installing or replaying it": "let through = self\\.database\\.db_log\\.head\\(\\)\\.await\\.map_err\\(rtdb_log::segment_log::segment_log_error\\)\\?;[\\s\\S]*?scan_first_open\\(self\\.database, &seated\\.log, Some\\(&self\\.database\\.db_log\\), &state, through\\)\\.await\\?;[\\s\\S]*?self\\.database\\.install_committed\\(state\\);[\\s\\S]*?self\\.database\\.catch_up\\(through\\)\\.await\\?;"
+        "Latest and recorded reads replay the scanned prefix": "let through = match \\(read_head, seated\\)[\\s\\S]*?check_placed_open\\(&log, seated, &state, through\\)\\.await\\?;\\s*database\\.seat\\.opening_root = Some\\(root\\);\\s*database\\.install_committed\\(state\\);[\\s\\S]*?database\\.catch_up_first_open\\(&log, through\\)\\.await\\?;[\\s\\S]*?else if database\\.db_log\\.seat\\(\\)\\.is_some\\(\\) \\{\\s*if database\\.state\\(\\)\\.head != through \\{\\s*database\\.catch_up_first_open\\(&log, through\\)\\.await\\?;",
+        "A sealed root passes the same check before publishing the root": "check_placed_open\\(&log, None, &state, head\\.value\\.recorded\\(\\)\\)\\.await\\?;\\s*database\\.seat\\.opening_root = Some\\(root\\);\\s*database\\.install_committed\\(state\\);",
+        "An ended suffix passes the scan before replay": "check_placed_open\\(&log, Some\\(&reader\\), &state, through\\)\\.await\\?;\\s*let aligned_opening = !state\\.transactions\\.head\\(\\)\\.meta\\.placed\\(\\);\\s*use rtdb_tx::replay::ReplayError;\\s*let retention = database\\.options\\.adapter_receipt_retention;\\s*let runtimes = &database\\.options\\.database_runtimes;\\s*let result = Committed::read_through\\(&reader, &database\\.catalogs, retention, through, Some\\(state\\), Some\\(Arc::new\\(runtimes\\.clone\\(\\)\\)\\)\\)\\.await;\\s*if\\s+aligned_opening\\s+\\{\\s+database\\.check_opening_handoff\\(\\&log,\\s+\\&reader,\\s+\\&result\\)\\.await\\?;\\s+\\}\\s*let state = runtimes\\.resume_extension",
+        "The writable seat checks the same Home prefix before installing or replaying it": "let through = self\\.database\\.db_log\\.head\\(\\)\\.await\\.map_err\\(rtdb_log::segment_log::segment_log_error\\)\\?;[\\s\\S]*?check_placed_open\\(&log, Some\\(&self\\.database\\.db_log\\), &state, through\\)\\.await\\?;[\\s\\S]*?self\\.database\\.install_committed\\(state\\);[\\s\\S]*?self\\.database\\.catch_up_first_open\\(&log, through\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/replay.rs"
+      ],
+      "require": {
+        "A checkpoint or handoff scans only once the prefix has admitted placement (S3-R9 R18)": "if\\s+state\\.transactions\\.head\\(\\)\\.meta\\.placed\\(\\)\\s+\\{\\s+self\\.plane\\(\\)\\.scan_first_open\\(self,\\s+log,\\s+home,\\s+state,\\s+through\\)\\.await\\?;\\s+\\}",
+        "A tail admission checks the same selected prefix before extension replay (R87 X.24)": "if\\s+let\\s+Err\\(ReplayError::Extension\\s+\\{\\s+through,\\s+resume,\\s+\\.\\.\\s+\\}\\)\\s+=\\s+replay\\s+\\{\\s+self\\.check_placed_open\\(log,\\s+Some\\(home\\),\\s+resume,\\s+\\*through\\)\\.await\\?;\\s+\\}[\\s\\S]*?self\\.check_opening_handoff\\(log,\\s+\\&self\\.db_log,\\s+\\&result\\)\\.await[\\s\\S]*?self\\.options\\.database_runtimes\\.resume_extension\\("
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/replay.rs"
+      ],
+      "require": {
+        "The base first open checks tail schema admission before interpreting or folding the frame (S3-R9 R18)": "let\\s+mut\\s+admission\\s+=\\s+entry\\.sections\\.decode_section::<SchemaAdmitted>\\(\\)\\?;\\s+if\\s+let\\s+Some\\(admission\\)\\s+=\\s+\\&admission\\s+\\{\\s+self\\.readable_schemas\\.require_reads\\(admission\\)\\?;\\s+\\}\\s+let\\s+placed_replay\\s+=\\s+self\\.placed_replay_for\\(\\&entry\\)\\?;"
       }
     }
   ]

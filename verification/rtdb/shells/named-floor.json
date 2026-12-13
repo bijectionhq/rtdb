@@ -66,7 +66,7 @@
       ],
       "require": {
         "a release frees every owner before it answers (R76)": "self\\.spread_named_floors\\(\\)\\.await\\?;\\s*self\\.database\\.flush_read\\(\\)\\.advance_history_floor\\(writer_epoch\\)",
-        "a named hold is bounded by the certified cut with no read cover, and answers only once every owner took it as its floor (R76)": "let\\s+bound\\s*=\\s*self\\.database\\.plane\\(\\)\\.hold_bound\\(self\\.database,\\s*rtdb_value::coord::Version\\(after\\)\\)\\.await\\?;[\\s\\S]*?if\\s+let\\s+Err\\(refused\\)\\s*=\\s*self\\.spread_named_floors\\(\\)\\.await\\s*\\{",
+        "a named hold is bounded by the certified cut with no read cover, and answers only once every owner took it as its floor (R76)": "let\\s+bound\\s+=\\s+if\\s+self\\.database\\.is_sharded\\(\\)\\s+\\{\\s+self\\.database\\.plane\\(\\)\\.hold_bound\\(self\\.database,\\s+rtdb_value::coord::Version\\(after\\)\\)\\.await\\?\\s+\\}\\s+else\\s+\\{\\s+HoldBound::local\\(\\)\\s+\\};[\\s\\S]*?if\\s+let\\s+Err\\(refused\\)\\s+=\\s+self\\.spread_named_floors\\(\\)\\.await\\s+\\{",
         "a new hold an owner refuses as retired is released, so no record outlives a refused admission (R76)": "if\\s+existing\\.is_none\\(\\)\\s*&&\\s*refused\\.code\\s*==\\s*crate::errors::CUT_RETIRED\\s*\\{[^}]*self\\.release_pin\\(name\\)\\.await;"
       }
     },
@@ -125,7 +125,7 @@
         "rust/crates/shard/src/multi/writer/scope_jobs.rs"
       ],
       "require": {
-        "a seat's scoped compaction rewrites only the anchors of purged units, never a held row's history (R76, SHARD-v2 \u00a75.1 K11)": "if units\\.is_empty\\(\\) \\|\\| !receipts\\.purged\\(&BTreeSet::from\\(\\[erase\\.0\\]\\)\\)\\.await\\?\\.contains\\(&erase\\.0\\) \\{\\s*return Ok\\(0\\);\\s*\\}"
+        "a seat's scoped compaction rewrites only the anchors of purged units, never a held row's history (R76, SHARD-v2 §5.1 K11)": "if units\\.is_empty\\(\\) \\|\\| !receipts\\.purged\\(&BTreeSet::from\\(\\[erase\\.0\\]\\)\\)\\.await\\?\\.contains\\(&erase\\.0\\) \\{\\s*return Ok\\(0\\);\\s*\\}"
       }
     }
   ]

@@ -32,7 +32,7 @@
         "rust/crates/writer/src/pipeline/seat.rs"
       ],
       "require": {
-        "A read-only or sealed opener computes the checked floor before answering": "async fn open_reader[\\s\\S]*?database\\.seat_lifecycle\\(\\)\\.finish_checked_read\\(&log\\)\\.await[\\s\\S]*?async fn open_sealed_reader[\\s\\S]*?database\\.seat_lifecycle\\(\\)\\.finish_checked_read\\(&log\\)\\.await[\\s\\S]*?let floor = database\\.plane\\(\\)\\.checked_read_floor\\(database, log\\)\\.await\\?;\\s*database\\.seat\\.checked_read_floor = floor;"
+        "A read-only or sealed opener computes the checked floor before answering": "async fn open_reader[\\s\\S]*?database\\.seat_lifecycle\\(\\)\\.finish_checked_read\\(&log\\)\\.await[\\s\\S]*?async fn open_sealed_reader[\\s\\S]*?database\\.seat_lifecycle\\(\\)\\.finish_checked_read\\(&log\\)\\.await[\\s\\S]*?let\\s+floor\\s+=\\s+if\\s+database\\.durable_transactions\\(\\)\\.head\\(\\)\\.meta\\.placed\\(\\)\\s+\\{\\s+database\\.plane\\(\\)\\.checked_read_floor\\(database,\\s+log\\)\\.await\\?\\s+\\}\\s+else\\s+\\{\\s+None\\s+\\};\\s+database\\.seat\\.checked_read_floor\\s+=\\s+floor;"
       }
     },
     {

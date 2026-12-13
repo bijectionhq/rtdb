@@ -218,10 +218,7 @@ pub(crate) async fn scan_first_open(
     checkpoint: &rtdb_tx::replay::Committed, end: Lsn,
 ) -> Result<()> {
     use crate::multi::own::own_db::LogShardDatabases;
-    use rtdb_log::segment_log::{FindTxError, ScanError, log_regressed, next, segment_log_error};
-    use rtdb_tx::log_entry::RecordLog as _;
 
-    let catalog_admitted = checkpoint.transactions.head().meta.placed();
     let placement = checkpoint.transactions.head().meta.shard_placement();
     let checkpoint = checkpoint.head;
     if placement.xact_cutover().is_some() || (!placement.registers_units() && end == checkpoint) {
@@ -233,28 +230,6 @@ pub(crate) async fn scan_first_open(
         None if end == Lsn(0) => SegmentLog::new(log.database()),
         None => databases.cutover_prefix(log.clone(), end).await?,
     };
-    if !catalog_admitted {
-        use rtdb_history::admission::SchemaAdmitted;
-        use rtdb_writer::record_protection::AlignedAgreement;
-
-        let aligned = home.clone().with_record_protection(core.stream_protection(&AlignedAgreement));
-        let schemas = core.catalogs().schemas()?;
-        let admitted = aligned.find_tx(next(checkpoint)?..=end, |at, bytes| {
-            let entry = aligned.decode(at, bytes)?;
-            let Some(admission) = entry.sections.decode_section::<SchemaAdmitted>()? else { return Ok(false); };
-            schemas.require_reads(&admission)?;
-            Ok(rtdb_fold_persisted::catalog::placed(admission.schemas()))
-        }).await.map_err(|error| match error {
-            FindTxError::Predicate(error) => error,
-            FindTxError::Scan(ScanError::Read(error)) => segment_log_error(error),
-            FindTxError::Scan(ScanError::Regressed) => log_regressed("The cutover prefix moved backwards"),
-            FindTxError::Scan(ScanError::Trimmed { .. } | ScanError::Gap) =>
-                in_flight("The retained suffix cannot establish the selected Home prefix"),
-        })?;
-        if admitted.is_none() {
-            return Ok(());
-        }
-    }
     let masking_mark = match &core.options().masking_marks {
         Some(marks) => marks.read(log.database()).await?.erase.map(Version),
         None => None,

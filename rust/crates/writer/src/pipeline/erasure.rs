@@ -361,7 +361,12 @@ impl ErasureView<'_> {
         ).await?;
         let model_table = rtdb_tx::typed::routers::router_models_table();
         let routers = entry.tables.iter().any(|(table, _)| *table == model_table);
-        let owners = self.database.plane().erasure_owners(self.database.state().transactions.head())?;
+        let head = self.database.state().transactions.head();
+        let owners = if head.meta.placed() {
+            self.database.plane().erasure_owners(head)?
+        } else {
+            crate::due::ErasureOwners::default()
+        };
         let shards = entry.shards().into_iter().collect();
         for after in AfterErase::owed(issuer, position, OwesAfterErase { routers, kept_totals: !entry.kept_totals.is_empty(), fence: !entry.units.is_empty() }, &shards, &owners) {
             reporter.arm_after_erase(issuer, after).await?;
@@ -381,7 +386,12 @@ impl ErasureView<'_> {
         let scope: Vec<uuid::Uuid> = std::iter::once(database)
             .chain(rtdb_unit_store::crypt::lineage::descendants(store, database).await?).collect();
         // Each shard stream's database holds rows of its own the erase reaches (SHARD-v2 §2); none at N = 1.
-        let shards = self.database.plane().erasure_owner_databases(self.database.state().transactions.head())?;
+        let head = self.database.state().transactions.head();
+        let shards = if head.meta.placed() {
+            self.database.plane().erasure_owner_databases(head)?
+        } else {
+            Vec::new()
+        };
         let publication = self.database.flush_read().publications()?.publication();
         ledger.write_with_kept_totals(publication.store.as_ref(), rtdb_fold_persisted::ledger::erase_ledger::OwedEntry {
             position, t_e: owed.t_e(), erase_by, erased: owed.erased(), versions: owed.versions(), units: owed.units(), anchors: owed.anchors().clone(),

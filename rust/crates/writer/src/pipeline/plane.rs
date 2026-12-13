@@ -73,7 +73,7 @@ pub trait Plane: Send + Sync + 'static {
         &self, _: &WriterCore, _: &rtdb_log::DatabaseLog, _: Option<&rtdb_log::segment_log::SegmentLog>,
         _: &rtdb_tx::replay::Committed, _: logkeeper_contract::Lsn,
     ) -> Result<()> {
-        Ok(())
+        Err(unsupported())
     }
 
     /// Extra admission floor of a read-only open, if the selected runtime has a checked cutover.
@@ -221,8 +221,7 @@ pub trait Plane: Send + Sync + 'static {
 
     /// Holds a change-feed cursor's retention on every owner of the database (SHARD-v2 R62), after the writer's ordered record
     /// admitted `order` under `name`. The record is the pin; this makes every shard keep the history it names, the owners the cursor's
-    /// position has had and will have alike. Called for every database, N = 1 included, where no runtime runs and the pin register of
-    /// the one log is the whole cover. The hold is monotone, never renews its fixed deadline, and an enrollment under a live name
+    /// position has had and will have alike. The hold is monotone, never renews its fixed deadline, and an enrollment under a live name
     /// supersedes the earlier one without extending it.
     async fn cursor_pin(&self, core: &WriterCore, name: &str, order: CursorPinOrder) -> Result<()>;
 
@@ -233,24 +232,22 @@ pub trait Plane: Send + Sync + 'static {
     /// owner already retired it. The call runs on the writer's task between two of its requests, so it is serialized with the floor
     /// raises, the placement publications and the collection that run there. The returned cover is held until the ordered pin is
     /// installed ([`Plane::cursor_pin`]), so no owner can trim the cut in between; moving a pin up secures the later cut's owners
-    /// before the earlier cut's hold is released. At one shard it is [`CursorCover::local`].
+    /// before the earlier cut's hold is released.
     async fn cursor_cover(&self, core: &WriterCore, after: Version) -> Result<CursorCover>;
 
     /// Has every owner of the database durably take the whole set of its live named holds from the applied head (R76), and answers once each
     /// one did: home's own record is home's floor, and every other owner covering the database, co-located or seated on another node,
     /// appends to its own stream the holds it lacks and the releases of those the set no longer names, before it acknowledges. A hold
     /// is admitted, and a release done, only once this answered; an owner that does not take it within the wait refuses the call Busy
-    /// and the set stays posted, so a repeat of the verb finishes it. Called for every database: at one shard, where no runtime runs,
-    /// the one log's pin register is every owner's floor and it answers at once.
+    /// and the set stays posted, so a repeat of the verb finishes it.
     async fn named_floors(&self, core: &mut WriterCore) -> Result<()>;
 
     /// The bounds a named history hold at `after` is ordered under (R76, [`HoldBound`]): the retained certified cut, refusing
     /// `basis-retired` above it, and the version line's time at `after`. It takes no reader of any owner: the hold is admitted by every
-    /// owner's durable floor, not by a read cover ([`Plane::cursor_cover`] is a cursor read's). At one shard it is [`HoldBound::local`].
+    /// owner's durable floor, not by a read cover ([`Plane::cursor_cover`] is a cursor read's).
     async fn hold_bound(&self, core: &WriterCore, after: Version) -> Result<HoldBound>;
 
     /// Exposes Home's tenure-bound reservation authority outside the writer task, so lease renewal holds no writer request.
-    /// A plane without Home answers its in-process reservation interface.
     async fn turns(&self, core: &mut WriterCore) -> Result<Arc<dyn TurnAuthority>>;
 
     /// Runs a staged-publication verb of a database of shards (SHARD-v2 R37, R57 §7) after the writer checked its binding, its
@@ -262,9 +259,7 @@ pub trait Plane: Send + Sync + 'static {
         &self, core: &mut WriterCore, ground: crate::publication::StagingGround, op: crate::publication::PublicationOp,
     ) -> Result<crate::publication::PublicationAnswer>;
 
-    /// The newest root of each shard other than home whose writer runs in this process, each in the shard's own catalog, as the
-    /// database's job loop plans that shard's maintenance at it (SHARD-v2 §2, §5.1 K11): planned under the database writer's
-    /// compaction `horizon` and `epoch`. A shard seated on another node is maintained there. None at N = 1.
+    /// The retirement owners of a running shard runtime, including home's local or unavailable root and the current owner seats.
     fn retirement_owners(&self, core: &WriterCore) -> Result<Vec<rtdb_maintenance::jobs::RetirementOwner>>;
 
     fn owner_job_roots(&self, core: &WriterCore, horizon: Timestamp, epoch: u64) -> Vec<rtdb_maintenance::jobs::JobRoot>;
@@ -368,12 +363,7 @@ fn unsupported() -> Anomaly {
 
 #[async_trait]
 impl Plane for NoPlane {
-    async fn checked_read_floor(&self, core: &WriterCore, _: &rtdb_log::DatabaseLog) -> Result<Option<Version>> {
-        if core.durable_transactions().head().meta.placed() {
-            return Err(unsupported());
-        }
-        Ok(None)
-    }
+    async fn checked_read_floor(&self, _: &WriterCore, _: &rtdb_log::DatabaseLog) -> Result<Option<Version>> { Err(unsupported()) }
 
     async fn start(&self, _: &mut WriterCore, _: NonZeroU32) -> Result<()> { Err(unsupported()) }
     fn home_head(&self, _: &WriterCore) -> Option<HeadState> { None }
@@ -410,7 +400,7 @@ impl Plane for NoPlane {
     async fn tx_status_at(
         &self, _: &mut WriterCore, _: &[u8], _: Option<[u8; 32]>, _: rtdb_value::id::Place, _: rtdb_tx::transact::ReceiptMatch,
     ) -> Result<Option<Receipt>> { Ok(None) }
-    async fn shard_heads_through(&self, _: &WriterCore, _: &HeadState, _: Lsn, _: Version) -> Result<Vec<HeadState>> { Ok(Vec::new()) }
+    async fn shard_heads_through(&self, _: &WriterCore, _: &HeadState, _: Lsn, _: Version) -> Result<Vec<HeadState>> { Err(unsupported()) }
 
     async fn family_hold_owner_heads(
         &self, _: &crate::erasure::FamilyCapture, _: &rtdb_log::segment_log::SegmentLog, _: &HeadState, _: Lsn,
@@ -437,18 +427,15 @@ impl Plane for NoPlane {
     ) -> Result<Vec<HeadState>> {
         Err(rtdb_unit_store::crypt::lineage::hold_fence::fenced())
     }
-    async fn cursor_pin(&self, _: &WriterCore, _: &str, _: CursorPinOrder) -> Result<()> { Ok(()) }
-    async fn cursor_cover(&self, _: &WriterCore, _: Version) -> Result<CursorCover> { Ok(CursorCover::local()) }
-    async fn named_floors(&self, _: &mut WriterCore) -> Result<()> { Ok(()) }
-    async fn hold_bound(&self, _: &WriterCore, _: Version) -> Result<HoldBound> { Ok(HoldBound::local()) }
-    async fn turns(&self, core: &mut WriterCore) -> Result<Arc<dyn TurnAuthority>> { Ok(core.local_turns()) }
+    async fn cursor_pin(&self, _: &WriterCore, _: &str, _: CursorPinOrder) -> Result<()> { Err(unsupported()) }
+    async fn cursor_cover(&self, _: &WriterCore, _: Version) -> Result<CursorCover> { Err(unsupported()) }
+    async fn named_floors(&self, _: &mut WriterCore) -> Result<()> { Err(unsupported()) }
+    async fn hold_bound(&self, _: &WriterCore, _: Version) -> Result<HoldBound> { Err(unsupported()) }
+    async fn turns(&self, _: &mut WriterCore) -> Result<Arc<dyn TurnAuthority>> { Err(unsupported()) }
     async fn publication(
         &self, _: &mut WriterCore, _: crate::publication::StagingGround, _: crate::publication::PublicationOp,
     ) -> Result<crate::publication::PublicationAnswer> { Err(unsupported()) }
-    fn retirement_owners(&self, core: &WriterCore) -> Result<Vec<rtdb_maintenance::jobs::RetirementOwner>> {
-        use rtdb_maintenance::jobs::RetirementOwner;
-        Ok(vec![core.flush_read().job_root().map_or(RetirementOwner::Unavailable(rtdb_format::log_record::shard::ShardId::HOME), RetirementOwner::Local)])
-    }
+    fn retirement_owners(&self, _: &WriterCore) -> Result<Vec<rtdb_maintenance::jobs::RetirementOwner>> { Err(unsupported()) }
 
     fn owner_job_roots(&self, _: &WriterCore, _: Timestamp, _: u64) -> Vec<rtdb_maintenance::jobs::JobRoot> { Vec::new() }
     async fn publish_owner_job(
@@ -456,19 +443,9 @@ impl Plane for NoPlane {
         _: Timestamp,
     ) -> Result<rtdb_fold_persisted::catalog::Decision> { Err(unsupported()) }
     async fn restore(&self, _: &mut WriterCore, _: Timestamp, _: Option<String>) -> Result<super::restore::Restored> { Err(unsupported()) }
-    fn erasure_owners(&self, head: &HeadState) -> Result<crate::due::ErasureOwners> {
-        if head.meta.placed() {
-            return Err(unsupported());
-        }
-        Ok(crate::due::ErasureOwners::default())
-    }
+    fn erasure_owners(&self, _: &HeadState) -> Result<crate::due::ErasureOwners> { Err(unsupported()) }
 
-    fn erasure_owner_databases(&self, head: &HeadState) -> Result<Vec<Uuid>> {
-        if head.meta.placed() {
-            return Err(unsupported());
-        }
-        Ok(Vec::new())
-    }
+    fn erasure_owner_databases(&self, _: &HeadState) -> Result<Vec<Uuid>> { Err(unsupported()) }
 
     fn scopes_erasure(&self, _: &HeadState) -> bool { false }
 

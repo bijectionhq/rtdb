@@ -25,6 +25,8 @@
 -- The installed codec joins represented owners to their exact current epochs before collection can certify the history floor.
 -- Opening an image uses the installed head codec for checkpoint sections and the separate anchor page.
 -- A base checkpoint codec refuses a placed lazy family or placed head arm.
+-- At first open, replay checks the readable inventory of a tail admission before folding it.
+-- A base reader refuses a placed family outside its inventory with BehindSchema, including when that admission survives only in the tail.
 -- A complete-table pruning publication folds a horizon into the table's catalog root evidence.
 -- A newly introduced set of files from a fork or a shard merge invalidates inherited pruning evidence.
 -- Catalog admission requires each live file's trie key and retains its parsed data-through version.

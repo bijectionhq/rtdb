@@ -17,6 +17,12 @@
 -- and derivation-work capacity under BoundedResources.
 -- The shard runtime (SHARD-v1 and SHARD-v2 intra-database shard writers) is specified in shard.allium.
 -- Contains no Store-writer fence; RTDB's sole write fence is log.SingleWriterEpochAtOrderPoint.
+-- The single-log writer supplies its own reservation authority.
+-- A single-log cursor pin takes its cut and time from the local history and holds them through the ordered pin register.
+-- A single-log retirement pass sees one local owner at the writer's published job root, or an unavailable Home before that root can be offered.
+-- A single-log census folds only its own head at the selected cut.
+-- A single-log read has only the durable admission floor.
+-- A single-log erase records no independent owner databases and arms its follow-ups on the single-log writer.
 -- An anchored request forwarded by a pool peer reaches the seated writer only after checking home's placement and the running seat epoch.
 -- The queued command checks the epoch again and carries the authenticated principal's receipt namespace independently of the caller's decision visibility.
 -- The seated writer reads anchored receipt status at its fresh cut, under the same principal namespace as the forwarded decision.

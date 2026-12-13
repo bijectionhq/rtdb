@@ -401,15 +401,7 @@
         "rust/crates/shard/src/multi/plane.rs"
       ],
       "require": {
-        "the plane hands out home's durable book where shards run and the writer's own book at N = 1: one path at every N (SHARD-v2 R40)": "Some\\(sharded\\)\\ =>\\ Arc::new\\(HomeTurns::new\\(Arc::clone\\(sharded\\.home\\(\\)\\)\\)\\),\\s*None\\ =>\\ core\\.local_turns\\(\\),"
-      }
-    },
-    {
-      "paths": [
-        "rust/crates/writer/src/pipeline/plane.rs"
-      ],
-      "require": {
-        "a writer with no shard runtime answers the reservation authority from its own book (SHARD-v2 R40)": "async\\ fn\\ turns\\(\\&self,\\ core:\\ \\&mut\\ WriterCore\\)\\ \\->\\ Result<Arc<dyn\\ TurnAuthority>>\\ \\{\\ Ok\\(core\\.local_turns\\(\\)\\)\\ \\}"
+        "the plane supplies the running Home's durable reservation book (SHARD-v2 R40)": "let\\s+sharded\\s+=\\s+core\\.sharded_or_refuse\\(\\)\\?;\\s+Ok\\(Arc::new\\(HomeTurns::new\\(Arc::clone\\(sharded\\.home\\(\\)\\)\\)\\)\\)"
       }
     },
     {
@@ -417,7 +409,8 @@
         "rust/crates/writer/src/pipeline/writer/ports.rs"
       ],
       "require": {
-        "the writer hands out its plane's reservation authority between two of its requests (SHARD-v2 R40)": "Self::Turns\\(reply\\)\\ =>\\ \\{\\s*let\\ plane\\ =\\ db\\.plane\\(\\);\\s*let\\ result\\ =\\ plane\\.turns\\(db\\)\\.await;"
+        "the base binding supplies the writer's own reservation book (SHARD-v2 R40 and §9)": "Self::BaseTurns\\(reply\\)\\s+=>\\s+finish\\(db,\\s+status,\\s+reply,\\s+Ok\\(db\\.local_turns\\(\\)\\)\\),",
+        "conflict redemption reaches the Home authority only through the running runtime (SHARD-v2 R40)": "let\\s+result\\s+=\\s+if\\s+db\\.is_sharded\\(\\)\\s+\\{\\s+match\\s+db\\.write_view\\(\\)\\.require_adapter_epoch\\(epoch\\)\\.and_then\\(\\|\\(\\)\\|\\s+db\\.require_dedicated_turn\\(\\)\\)\\s+\\{\\s+Ok\\(\\(\\)\\)\\s+=>\\s+db\\.plane\\(\\)\\.turns\\(db\\)\\.await\\.map\\(ConflictAuthority::Home\\),"
       }
     },
     {

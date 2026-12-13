@@ -699,9 +699,11 @@ impl WriterCore {
 
         let state = self.state();
         let home = state.transactions.head();
-        let through = state.stream.version(state.head)?;
         let mut shard_heads = vec![home.clone()];
-        shard_heads.extend(self.plane().shard_heads_through(self, home, state.head, through).await?);
+        if home.meta.placed() {
+            let through = state.stream.version(state.head)?;
+            shard_heads.extend(self.plane().shard_heads_through(self, home, state.head, through).await?);
+        }
         let time = time.unwrap_or_else(|| shard_heads.iter().map(|head| head.meta.census_fold().time()).max().unwrap_or(Timestamp::MIN));
         let moment_time = shard_heads.iter().map(|head| head.meta.census_fold().moment_time()).max().unwrap_or(Timestamp::MIN);
         let mut aggregate = Aggregate::empty(home.meta.census_register().clone());

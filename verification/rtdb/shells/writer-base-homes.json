@@ -1,0 +1,36 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/flush.rs"
+      ],
+      "require": {
+        "A single log's retirement owner comes from its published job root (S3-R9 R6)": "vec!\\[self\\.job_root\\(\\)\\.map_or\\(RetirementOwner::Unavailable\\(ShardId::HOME\\),\\s+RetirementOwner::Local\\)\\]"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/writer/ports.rs"
+      ],
+      "require": {
+        "Maintenance uses the local retirement owner before the shard runtime runs (S3-R9 R6)": "Self::RetirementOwners\\(reply\\)\\s+=>\\s+\\{\\s+let\\s+result\\s+=\\s+if\\s+db\\.is_sharded\\(\\)\\s+\\{\\s+db\\.plane\\(\\)\\.retirement_owners\\(db\\)\\s+\\}\\s+else\\s+\\{\\s+Ok\\(db\\.flush_read\\(\\)\\.retirement_owners\\(\\)\\)\\s+\\};"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline.rs"
+      ],
+      "require": {
+        "A never-placed census folds only its home head (S3-R9 R7)": "let\\s+mut\\s+shard_heads\\s+=\\s+vec!\\[home\\.clone\\(\\)\\];\\s+if\\s+home\\.meta\\.placed\\(\\)\\s+\\{\\s+let\\s+through\\s+=\\s+state\\.stream\\.version\\(state\\.head\\)\\?;\\s+shard_heads\\.extend\\(self\\.plane\\(\\)\\.shard_heads_through\\(self,\\s+home,\\s+state\\.head,\\s+through\\)\\.await\\?\\);\\s+\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/writer/src/pipeline/backup.rs"
+      ],
+      "require": {
+        "The local pin register already holds the named floors (SHARD-v2 R76)": "async\\s+fn\\s+spread_named_floors\\(\\&mut\\s+self\\)\\s+\\->\\s+Result<\\(\\)>\\s+\\{\\s+if\\s+self\\.database\\.is_sharded\\(\\)\\s+\\{\\s+self\\.database\\.plane\\(\\)\\.named_floors\\(self\\.database\\)\\.await\\?;\\s+\\}\\s+Ok\\(\\(\\)\\)\\s+\\}"
+      }
+    }
+  ]
+}

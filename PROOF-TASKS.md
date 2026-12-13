@@ -6169,3 +6169,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: An aligned succession end matches the expected link and authenticates a singleton birth of the chain's database whose `SucceedsLoss` origin has a surviving cut and whose signed aligned version lies strictly above its physical position.
 - maps-to: `spec/history.allium` `RecordInPlaceRestore`, SHARD-v2 R60 RV2, S3E R3 and D3.
 - mutation-controls: `verification/rtdb/shell_gate.py::test_a_loss_successor_restore_chain_ends_at_its_signed_birth_at_f_prime`.
+
+## S3E P2 first-open schema admission
+
+- status: todo
+- files: `writer/src/pipeline/{replay,seat}.rs`, `shard/src/multi/xacts/cutover.rs`, `tx/src/replay.rs`.
+- obligation: Replay checks the base inventory before interpreting a tail admission. A placed opening checks the selected committed prefix before replaying placed history, including when ordinary replay first established placement above the opening checkpoint.
+- maps-to: S3-R9 R18, R87 X.24, `spec/catalog.allium` and `spec/shard.allium`.
+- mutation-controls: Scan before authenticated placement, skip tail schema admission, scan a shorter prefix at handoff, or bypass the writable opening check.

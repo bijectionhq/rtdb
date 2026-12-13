@@ -6378,6 +6378,9 @@ Implementation only under owner items 31 and 33. The following commands and reca
 
 - P4 names `database::feeds::events` as the base surface, while a direct shard import from database would close the existing database-to-shard dependency cycle.
   The event definitions live once in `typed::changes::events`, exposed as `database::feeds::events` for feeds and adapter callers, and used by shard through its existing typed edge.
+- P2's proposed checkpoint gate for `compose_successor` and `require_unplaced_since` would discard an authenticated Prepare retained above an aligned checkpoint or birth. Until S3E removes placed loss, SHARD-v2 R60 H3 and SHARD decision 6 keep the existing retained log as the authority for those two probes.
+- R18 removes the separate unplaced first-open scan. Ordinary replay owns schema admission and invokes the placed prefix check at the authenticated handoff, before interpreting placed history.
+
 ### Revision R aligned succession and cold restore receipts
 
 - Written and unrun: `cargo test --locked -p rtdb-adapter-server an_aligned_loss_successor_restore_chain_opens_its_exact_birth_without_an_extension` covers the ordinary signed successor in both interpreters and refuses an unrelated child or first version.
@@ -6416,3 +6419,10 @@ Implementation only under owner items 31 and 33. The following commands and reca
 - The R3 inventory describes the aligned rule from before `4a05de7bb8`, which moved composed successors to a critical genesis and made their decoder the only source of F′ on the shard build.
   The shared implementation at `b926a806d5` restores the aligned rule for both builds through `AlignedFacts` and keeps the placed decoder authoritative for critical composed births.
   Relative to the immediate pre-land shard build, this restores recognition of already written aligned loss births too.
+## S3E P2 writer base homes
+
+- Written and unrun from `rust/`: `cargo test --locked -p rtdb-writer --lib a_first_open_refuses_a_placed_schema_admitted_only_in_the_tail` and `cargo test --locked -p rtdb-writer --lib a_single_log_reports_its_retirement_owner_before_and_after_root_publication`.
+- At owner qualification, run `cargo test --locked -p rtdb-writer --lib feed_hold`, `cargo test --locked -p rtdb-shard --lib cursor_pin`, and `cargo test --locked -p rtdb-shard --lib named_floors` for the aligned and placed retention routes.
+- At owner qualification, run `cargo test --locked -p rtdb-host --features hosted,shard --test shard_lifecycle_guard`, `cargo test --locked -p rtdb-host --features hosted,shard --test shard_home_loss`, and `cargo test --locked -p rtdb-shard --lib a_loss_after_prepare_reopens_with_placed_admissions_in_its_birth_catalog`.
+- Qualify the placed replay handoff with an aligned checkpoint, an admitted family in the suffix, and an unmarked placed operation.
+- Retest the full static mutation suites at owner qualification. Two broad runners have unrelated stale controls already on main, at the base Reservation fold and an AfterErase due-kind match.

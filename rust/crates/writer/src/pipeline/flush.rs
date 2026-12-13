@@ -18,7 +18,7 @@ use rtdb_fold_persisted::catalog::Limits;
 use rtdb_fold_persisted::live::FrozenLive;
 use rtdb_fold_persisted::catalog::{Decision, PublicationRequest};
 use rtdb_fold_persisted::history::DbHead;
-use rtdb_maintenance::jobs::{JobReply, JobRequest, JobRoot};
+use rtdb_maintenance::jobs::{JobReply, JobRequest, JobRoot, RetirementOwner};
 use crate::flush_cut::{FlushPolicy, PublicationStores, flush_cut};
 use rtdb_fold_persisted::catalog::roots::write_root;
 use rtdb_blob::key::ObjectKey;
@@ -898,7 +898,9 @@ impl FlushRead<'_> {
         let reclaim = &self.database.options.reclaim;
         // The retired owners of a lost home this database succeeds are driven to their disposal receipts (SHARD-v2 R60 §2 H5, R1) before
         // the pass that certifies this database's history floor, which waits on them.
-        self.database.plane().dispose_lost_owners(self.database, reclaim.as_ref()).await;
+        if self.database.state().transactions.head().meta.placed() {
+            self.database.plane().dispose_lost_owners(self.database, reclaim.as_ref()).await;
+        }
         // N > 1: each shard's own database is collected first, then every shard's collected prefix on home's line joins
         // home's own bound (SHARD-v2 R1, A21). N = 1 passes no evidence, and collects as before.
         if self.database.is_sharded() {
@@ -953,6 +955,13 @@ impl FlushRead<'_> {
             return Vec::new();
         }
         self.database.plane().owner_job_roots(self.database, self.compaction_horizon(), writer_epoch.epoch.0)
+    }
+
+    /// The single log's retirement owner, including an unavailable Home before it has a seated job root.
+    pub fn retirement_owners(&self) -> Vec<RetirementOwner> {
+        use rtdb_format::log_record::shard::ShardId;
+
+        vec![self.job_root().map_or(RetirementOwner::Unavailable(ShardId::HOME), RetirementOwner::Local)]
     }
 
     /// The root a writer plans jobs at: its newest published one.

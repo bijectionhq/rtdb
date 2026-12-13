@@ -221,7 +221,7 @@
         "rust/crates/writer/src/pipeline/flush.rs"
       ],
       "require": {
-        "a collection pass drives the retired owners of a lost home this database succeeds to disposal before it certifies the history floor (SHARD-v2 R60 §2 H5, R1)": "self\\.database\\.plane\\(\\)\\.dispose_lost_owners\\(self\\.database,\\s+reclaim\\.as_ref\\(\\)\\)\\.await;[\\s\\S]*?if\\s+self\\.database\\.is_sharded\\(\\)\\s+\\{"
+        "a collection pass drives the retired owners of a lost home this database succeeds to disposal before it certifies the history floor (SHARD-v2 R60 §2 H5, R1)": "if\\s+self\\.database\\.state\\(\\)\\.transactions\\.head\\(\\)\\.meta\\.placed\\(\\)\\s+\\{\\s+self\\.database\\.plane\\(\\)\\.dispose_lost_owners\\(self\\.database,\\s+reclaim\\.as_ref\\(\\)\\)\\.await;\\s+\\}[\\s\\S]*?if\\s+self\\.database\\.is_sharded\\(\\)\\s+\\{"
       }
     },
     {

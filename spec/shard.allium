@@ -1584,7 +1584,8 @@ entity LegacyScopedXactDebt {
     }
 }
 
--- R87 X.24: an unmarked placed open scans the selected committed prefixes before admitting replay or reads.
+-- R87 X.24: an unmarked placed open scans the selected committed prefixes before replaying placed history or admitting reads.
+-- An aligned checkpoint's tail proves admission through ordinary replay before any placed handoff checks the selected prefixes.
 -- A passing read-only or sealed open needs no persistent marker.
 -- Only a writable open publishes the marker, before its first other frame.
 entity XactCutoverOpen {

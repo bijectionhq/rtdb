@@ -5963,6 +5963,8 @@ class ShellTests(unittest.TestCase):
              "ErasedSubjects { t_e: entry.t_e, version: position, tables: BTreeMap::new(), versions };"),
             ("predicate-erasure", "the entry captures admission time scope and configured bound",
              "versions: owed.versions(),", "versions: &[],"),
+            ("predicate-erasure", "the entry captures admission time scope and configured bound",
+             "let shards = if head.meta.placed() {", "let shards = if true {"),
             ("placed-row-keys", "a placed delete never masks",
              "Effect::EraseVersions { .. } | Effect::FamilyErase { .. } => true,", "Effect::FamilyErase { .. } => true,"),
         ):
@@ -12561,15 +12563,15 @@ class ShellTests(unittest.TestCase):
             ("the runtime's authority reads no clock: the keepers' witness alone judges a lapse (SHARD-v2 R40)",
              "Self::with_clock(home, Arc::new(|| Timestamp::MIN))",
              ("Self::with_clock(home, Arc::new(|| Timestamp(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_micros() as i64)))",)),
-            ("the plane hands out home's durable book where shards run and the writer's own book at N = 1: one path at every N (SHARD-v2 R40)",
-             "Some(sharded) => Arc::new(HomeTurns::new(Arc::clone(sharded.home()))),",
-             ("Some(_) => core.local_turns(),",)),
-            ("the plane hands out home's durable book where shards run and the writer's own book at N = 1: one path at every N (SHARD-v2 R40)",
-             "None => core.local_turns(),", ("None => return Err(no_runtime()),",)),
-            ("a writer with no shard runtime answers the reservation authority from its own book (SHARD-v2 R40)",
-             "{ Ok(core.local_turns()) }", ("{ Err(unsupported()) }",)),
-            ("the writer hands out its plane's reservation authority between two of its requests (SHARD-v2 R40)",
-             "let result = plane.turns(db).await;", ("let result = Ok(db.local_turns());",)),
+            ("the plane supplies the running Home's durable reservation book (SHARD-v2 R40)",
+             "Ok(Arc::new(HomeTurns::new(Arc::clone(sharded.home()))))",
+             ("Ok(core.local_turns())",)),
+            ("the base binding supplies the writer's own reservation book (SHARD-v2 R40 and §9)",
+             "Self::BaseTurns(reply) => finish(db, status, reply, Ok(db.local_turns())),",
+             ("Self::BaseTurns(reply) => finish(db, status, reply, Err(no_writer())),",)),
+            ("conflict redemption reaches the Home authority only through the running runtime (SHARD-v2 R40)",
+             "Ok(()) => db.plane().turns(db).await.map(ConflictAuthority::Home),",
+             ("Ok(()) => Ok(ConflictAuthority::Home(db.local_turns())),",)),
             ("a table every branch writes with a range constraint, and a grouped bound no equality narrows, is the whole table, which the writer must clear (SHARD-v2 R45)",
              "if !definition.constraints.is_empty() && visibility.require(governed, None).is_err() {",
              ("if false && visibility.require(governed, None).is_err() {",)),
@@ -12866,8 +12868,11 @@ class ShellTests(unittest.TestCase):
             "Some(held) if supersedes(held, pin) => Ok(pin),",
             ("Some(held) if supersedes(held, pin) => Ok(HeldPin { expires: held.expires.max(pin.expires), ..pin }),",))
         for law, original, mutants in (
-            ("the writer's ordered cursor pin is held on every owner through the plane, a database of one shard included (SHARD-v2 R62)",
+            ("the ordered cursor pin is installed on every owner when the shard runtime runs (SHARD-v2 R62)",
              "self.database.plane().cursor_pin(self.database, &name, ordered).await?;", ("let _ = ordered;",)),
+            ("the ordered cursor pin is installed on every owner when the shard runtime runs (SHARD-v2 R62)",
+             "if self.database.is_sharded() {\n            let ordered = match command {",
+             ("if true {\n            let ordered = match command {",)),
             ("inside its notice a repeat enrollment is a fresh hold, never the old grant",
              "&& witnessed.lower() < CursorPinWindow::from_expiry(pin.expires).warn_at", ("&& true",)),
         ):
@@ -12897,13 +12902,20 @@ class ShellTests(unittest.TestCase):
         shell = "cursor-hold"
         for law, original, mutants in (
             ("every owner is covered before the pin is ordered (SHARD-v2 R62)",
-             "let cover = self.database.plane().cursor_cover(self.database, after).await?;\n        let grant = self.order_cursor_pin(&name, command, cover.certified, cover.time).await?;",
+             "let cover = if self.database.is_sharded() {\n"
+             "            self.database.plane().cursor_cover(self.database, after).await?\n"
+             "        } else {\n"
+             "            CursorCover::local()\n"
+             "        };\n"
+             "        let grant = self.order_cursor_pin(&name, command, cover.certified, cover.time).await?;",
              ("let cover = CursorCover::local();\n        let grant = self.order_cursor_pin(&name, command, cover.certified, cover.time).await?;",
-              "let grant = self.order_cursor_pin(&name, command, None, None).await?;\n        let cover = self.database.plane().cursor_cover(self.database, after).await?;")),
+              "let grant = self.order_cursor_pin(&name, command, None, None).await?;\n        let cover = CursorCover::local();",
+              "let cover = self.database.plane().cursor_cover(self.database, after).await?;\n"
+              "        let grant = self.order_cursor_pin(&name, command, cover.certified, cover.time).await?;")),
             ("the cover is held until the ordered pin is installed on every owner",
-             ".cursor_pin(self.database, &name, ordered).await?;\n        drop(cover);",
-             (".cursor_pin(self.database, &name, ordered).await?;",
-              "drop(cover);\n        self.database.plane().cursor_pin(self.database, &name, ordered).await?;")),
+             ".cursor_pin(self.database, &name, ordered).await?;\n        }\n        drop(cover);",
+             (".cursor_pin(self.database, &name, ordered).await?;\n        }",
+              "}\n        drop(cover);")),
             ("a version only a remote owner holds is bounded by the retained certified cut, not by this head",
              "let newest = certified.map_or(head.cut().basis.position(), |certified| certified.0);\n        if after.0 < floor.position || after.0 > newest {",
              ("let newest = head.cut().basis.position();\n        if after.0 < floor.position || after.0 > newest {",
@@ -12929,7 +12941,7 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
         self.check_rejected_replacements(
-            shell, "the plane covers a cursor pin's owners through the sharded runtime, and a database of one shard holds nothing more",
+            shell, "the plane covers a cursor pin through the running shard runtime (SHARD-v2 R62)",
             "sharded.cover_cursor(&source, after).await", ("Ok(CursorCover::local())",))
 
     def test_a_certified_cut_crosses_the_wire_from_home_s_tenure(self):
@@ -13617,8 +13629,13 @@ class ShellTests(unittest.TestCase):
              "if let Err(refused) = self.spread_named_floors().await {",
              ("if let Err(refused) = Ok::<(), Anomaly>(()) {",)),
             ("a named hold is bounded by the certified cut with no read cover, and answers only once every owner took it as its floor (R76)",
-             "let bound = self.database.plane().hold_bound(self.database, rtdb_value::coord::Version(after)).await?;",
-             ("let bound = crate::runtime::HoldBound::local();",)),
+             "let bound = if self.database.is_sharded() {\n"
+             "            self.database.plane().hold_bound(self.database, rtdb_value::coord::Version(after)).await?\n"
+             "        } else {\n"
+             "            HoldBound::local()\n"
+             "        };",
+             ("let bound = HoldBound::local();",
+              "let bound = self.database.plane().hold_bound(self.database, rtdb_value::coord::Version(after)).await?;")),
             ("a new hold an owner refuses as retired is released, so no record outlives a refused admission (R76)",
              "let _ = self.release_pin(name).await;",
              ("let _ = name;",)),
@@ -16946,7 +16963,10 @@ class ShellTests(unittest.TestCase):
         receipt = "the successor's history floor receipt waits on every retired owner's published disposal receipt, its leases past (SHARD-v2 R60 §2 H5, R1)"
         recorded = "a retired owner is recorded under the owner and under the successor that drives it, before the catalog is durable (SHARD-v2 R60 §2 H5)"
         for law, original, replacement in (
-            (driver, "        self.database.plane().dispose_lost_owners(self.database, reclaim.as_ref()).await;\n", ""),
+            (driver, "            self.database.plane().dispose_lost_owners(self.database, reclaim.as_ref()).await;\n", ""),
+            (driver, "if self.database.state().transactions.head().meta.placed() {\n"
+             "            self.database.plane().dispose_lost_owners",
+             "if true {\n            self.database.plane().dispose_lost_owners"),
             (gated, "let Some(lost) = head.meta.succeeds_loss().map(Uuid::from_bytes) else { return Ok(()); };", "let lost = Uuid::nil();"),
             (due, "head.meta.fork_edge().is_none() && head.meta.fork_caps().is_empty()", "head.meta.fork_edge().is_none() || head.meta.fork_caps().is_empty()"),
             (due, ".filter(|(_, lost)| materialized && holds.iter().all(|after| after.is_some_and(|after| after.0 > lost.cut)))", ".filter(|(_, lost)| lost.cut > 0)"),
@@ -17788,8 +17808,8 @@ class ShellTests(unittest.TestCase):
             ("the writer that writes an erase's ledger entry arms each follow-up it owes as a due of the issuer targeted at its owner (SHARD-v2 R52, R53)",
              "kept_totals: !entry.kept_totals.is_empty(), fence: !entry.units.is_empty() }, &shards", ("kept_totals: false, fence: !entry.units.is_empty() }, &shards", "kept_totals: !entry.kept_totals.is_empty(), fence: false }, &shards")),
             ("a follow-up's owners are read from home's placement, the one the entry's shard databases were read from (SHARD-v2 R52, R53)",
-             "let owners = self.database.plane().erasure_owners(self.database.state().transactions.head())?;",
-             ("let owners = ErasureOwners::default();",)),
+             "let owners = if head.meta.placed() {",
+             ("let owners = if false {", "let owners = if true {")),
             ("the shard runtime reads erasure routes and the ledger's independent owner databases from placement (SHARD-v2 R52, R53)",
              "let placed = if sharded { placement.version() } else { 0 };",
              ("let placed = 0;",)),
@@ -25114,7 +25134,7 @@ class ShellTests(unittest.TestCase):
         )
 
     def test_writer_activation_requires_catch_up_ledger_refresh_and_epoch_validation(self):
-        catch_up = "self.database.catch_up(through).await?;"
+        catch_up = "self.database.catch_up_first_open(&log, through).await?;"
         refresh = "self.database.erasure_work().refresh_ledgers().await?;"
         self.check_rejected_replacements(
             "multi-replay", "writer activation follows replay and an epoch check", catch_up,
@@ -25791,8 +25811,8 @@ class ShellTests(unittest.TestCase):
              "let hold = self.confirm_sealed_hold(reader, pool, database).await?;\n        let log = self.logs.of(&reader.pool).await?",
              "let hold = self.confirm_sealed_hold(reader, pool, database).await.ok().unwrap();\n        let log = self.logs.of(&reader.pool).await?"),
             ("opening a sealed reader refreshes erase and custody ledgers afresh",
-             "scan_first_open(database, &log, None, &state, head.value.recorded()).await?;\n        database.seat.opening_root = Some(root);\n        database.install_committed(state);\n        database.erasure_work().refresh_ledgers_now().await?;",
-             "scan_first_open(database, &log, None, &state, head.value.recorded()).await?;\n        database.seat.opening_root = Some(root);\n        database.install_committed(state);"),
+             "check_placed_open(&log, None, &state, head.value.recorded()).await?;\n        database.seat.opening_root = Some(root);\n        database.install_committed(state);\n        database.erasure_work().refresh_ledgers_now().await?;",
+             "check_placed_open(&log, None, &state, head.value.recorded()).await?;\n        database.seat.opening_root = Some(root);\n        database.install_committed(state);"),
             ("cursors strictly below the pinned floor expire before reading history",
              "if after < min_floor {\n        return expired_floor(&history, floor().await?, &time)",
              "if after > 0 && after < min_floor {\n        return expired_floor(&history, floor().await?, &time)"),
@@ -30996,7 +31016,10 @@ class ShellTests(unittest.TestCase):
             ("reader-refuses-below-cutover-floor", "A root and suffix must cover the selected owner before its batch times are used",
              "if first.0 > listed.through.0.saturating_add(1) {", "if false {"),
             ("reader-refuses-below-cutover-floor", "A read-only or sealed opener computes the checked floor before answering",
-             "let floor = database.plane().checked_read_floor(database, log).await?;", "let floor = None;"),
+             "let floor = if database.durable_transactions().head().meta.placed() {",
+             "let floor = if false {"),
+            ("reader-refuses-below-cutover-floor", "A read-only or sealed opener computes the checked floor before answering",
+             "database.plane().checked_read_floor(database, log).await?", "None"),
             ("reader-refuses-below-cutover-floor", "Read admission keeps the greater of the durable and checked floors",
              "Ok(durable.max(self.checked_read_floor))", "Ok(durable.min(self.checked_read_floor))"),
             ("reader-refuses-below-cutover-floor", "The sealed read floor includes the checked reader boundary",
@@ -31362,17 +31385,41 @@ class ShellTests(unittest.TestCase):
             self.check_rejected_replacements(shell, law, original, mutants)
 
     def test_r87_first_opens_bind_replay_to_their_checked_prefix(self):
-        for law, original, mutant in (
+        for law, original, mutants in (
             ("Latest and recorded reads replay the scanned prefix",
-             "scan_first_open(database, &log, seated, &state, through).await?;", ""),
+             "check_placed_open(&log, seated, &state, through).await?;", ("",)),
             ("A sealed root passes the same check before publishing the root",
-             "scan_first_open(database, &log, None, &state, head.value.recorded()).await?;", ""),
+             "check_placed_open(&log, None, &state, head.value.recorded()).await?;", ("",)),
             ("An ended suffix passes the scan before replay",
-             "scan_first_open(database, &log, Some(&reader), &state, through).await?;", ""),
+             "check_placed_open(&log, Some(&reader), &state, through).await?;", ("",)),
             ("The writable seat checks the same Home prefix before installing or replaying it",
-             "self.database.catch_up(through).await?;", "self.database.refresh().await?;"),
+             "self.database.catch_up_first_open(&log, through).await?;", ("self.database.refresh().await?;",)),
+            ("A checkpoint or handoff scans only once the prefix has admitted placement (S3-R9 R18)",
+             "if state.transactions.head().meta.placed() {\n            self.plane().scan_first_open",
+             ("if true {\n            self.plane().scan_first_open",)),
+            ("A tail admission checks the same selected prefix before extension replay (R87 X.24)",
+             "self.check_placed_open(log, Some(home), resume, *through).await?;",
+             ("self.check_placed_open(log, Some(home), resume, resume.head).await?;", "")),
+            ("The base first open checks tail schema admission before interpreting or folding the frame (S3-R9 R18)",
+             "self.readable_schemas.require_reads(admission)?;", ("",)),
         ):
-            self.check_rejected_replacements("cutover-before-open-replay", law, original, (mutant,))
+            self.check_rejected_replacements("cutover-before-open-replay", law, original, mutants)
+
+    def test_single_log_writer_uses_its_own_maintenance_and_census(self):
+        for law, original, mutants in (
+            ("A single log's retirement owner comes from its published job root (S3-R9 R6)",
+             "self.job_root().map_or(RetirementOwner::Unavailable(ShardId::HOME), RetirementOwner::Local)",
+             ("RetirementOwner::Unavailable(ShardId::HOME)",)),
+            ("Maintenance uses the local retirement owner before the shard runtime runs (S3-R9 R6)",
+             "Ok(db.flush_read().retirement_owners())", ("db.plane().retirement_owners(db)",)),
+            ("A never-placed census folds only its home head (S3-R9 R7)",
+             "if home.meta.placed() {\n            let through = state.stream.version(state.head)?;",
+             ("if true {\n            let through = state.stream.version(state.head)?;",)),
+            ("The local pin register already holds the named floors (SHARD-v2 R76)",
+             "if self.database.is_sharded() {\n            self.database.plane().named_floors(self.database).await?;",
+             ("if true {\n            self.database.plane().named_floors(self.database).await?;",)),
+        ):
+            self.check_rejected_replacements("writer-base-homes", law, original, mutants)
 
     def test_r87_cutover_reader_scans_only_the_selected_physical_prefix(self):
         for law, original, mutants in (
