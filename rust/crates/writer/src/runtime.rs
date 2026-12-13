@@ -114,6 +114,33 @@ pub struct RuntimeBundle {
     pub generation: InstallationGeneration,
 }
 
+/// The current installation at one live attachment.
+#[derive(Default)]
+pub struct RuntimeSlot {
+    installed: Option<(AuthenticatedOpening, RuntimeBundle)>,
+}
+
+impl RuntimeSlot {
+    pub fn open(&mut self, runtimes: &DatabaseRuntimes, base: BaseCapabilities) -> Result<RuntimeBundle> {
+        let opening = base.opening().clone();
+        if let Some((current, bundle)) = &self.installed {
+            if current.database() != opening.database() {
+                return Err(Anomaly::from_code(rtdb_log::errors::LOG_SCOPE, "An attachment cannot switch its database"));
+            }
+            if current.admits_placed_family() == opening.admits_placed_family() {
+                return Ok(bundle.clone());
+            }
+            if current.admits_placed_family() {
+                return Err(Anomaly::from_code(rtdb_log::errors::LOG_REGRESSED,
+                    "The attached prefix lost its catalog runtime admission"));
+            }
+        }
+        let bundle = runtimes.open(base)?;
+        self.installed = Some((opening, bundle.clone()));
+        Ok(bundle)
+    }
+}
+
 /// A single stream on the existing ordered writer task. Opening a bundle starts no task.
 pub struct BaseCapabilities {
     opening: AuthenticatedOpening,
@@ -499,6 +526,31 @@ mod tests {
         }
         let birth = admit_placed_birth(&head).unwrap();
         assert!(runtimes.select(&AuthenticatedOpening::from_head(database, &birth)).is_some());
+    }
+
+    #[tokio::test]
+    async fn an_attachment_keeps_its_generation_until_placed_admission_and_refuses_regression() {
+        use crate::pipeline::test_support::{Cell, DATABASE};
+
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let stream = Arc::new(WriterHandle::new(cell.writer(DATABASE, 1).await));
+        let aligned = stream.authenticated_runtime_opening().await.unwrap();
+        assert!(!aligned.admits_placed_family());
+        let placed_birth = admit_placed_birth(&DbHead::genesis(aligned.database())).unwrap();
+        let placed = AuthenticatedOpening::from_head(aligned.database(), &placed_birth);
+        let runtimes = DatabaseRuntimes::with_placed(Arc::new(Installed));
+        let mut slot = RuntimeSlot::default();
+        let base = |opening| BaseCapabilities { opening, stream: stream.clone(), reader: None };
+
+        let first = slot.open(&runtimes, base(aligned.clone())).unwrap();
+        assert!(first.generation == slot.open(&runtimes, base(aligned.clone())).unwrap().generation);
+        let promoted = slot.open(&runtimes, base(placed.clone())).unwrap();
+        assert!(first.generation != promoted.generation);
+        assert!(promoted.generation == slot.open(&runtimes, base(placed.clone())).unwrap().generation);
+        let error = slot.open(&runtimes, base(aligned)).err().unwrap();
+        assert_eq!(error.code, rtdb_log::errors::LOG_REGRESSED);
+        assert!(promoted.generation == slot.open(&runtimes, base(placed)).unwrap().generation);
     }
 
     #[test]

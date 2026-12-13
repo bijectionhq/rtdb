@@ -178,7 +178,10 @@ It owns copy-on-write traversal and editing, with separate ports for reading pag
 **Owns.** Transaction admission, replay, the resolution port and the decision pipeline live in `rtdb-tx`.
 `rtdb-writer` sequences, applies, publishes and flushes database writes.
 `rtdb-shard` is the intra-database shard runtime: home, shard writers, topology (split, merge, park), forks and restores across shards, catalog flush, placement policy and seat failover, and sharded reads (pinned cuts, ranked cuts, cut certificates).
-It implements the writer's `Plane` port (`ShardPlane`) and holds the `WriterShards` handle, sits above `rtdb-writer` and below `rtdb-database`, `rtdb-cell` and `rtdb-host`, and is specified in [shard.md](shard.md).
+It sits above `rtdb-writer` and below `rtdb-database`, `rtdb-cell` and `rtdb-host` and is specified in [shard.md](shard.md).
+Host supplies the shard runtime factory to the registry in `rtdb-writer::runtime`, which owns the aligned pipeline and the authenticated selection.
+A seated or followed attachment keeps one bundle generation until the checked prefix admits a placed catalog family.
+The `ShardPlane` and `WriterShards` entry points still serve the existing ordered writer and placed capture paths.
 `rtdb-shard-api` serves and calls the internal `rtdb.shard.v1.ShardPort` protocol between home and remote shard writers or followers (SHARD-v2 R4).
 The node serves this protocol over `rtdb-shard/1` ALPN on its peer listener when configured with `ShardHome::Remote`.
 `rtdb-shard-proof` is part of the shard extension layer and owns the search for signed owner and Mark frames used by R79 proofs, and `admit_for_decision`, the one admission of a placed frame's version and time for a shard decision, and `PlacedCutVerifier`, the implementation of adapter-api's `CutVerifier` that host installs into the wire client and the adapter server: the one placed cut codec, which decodes a delivered placed certificate and encodes a carried one (`PlacedEvidence`) for the wire. It also owns the R79 placed verifier itself: `Certificate`, `AckRoster` and its verified roster, R79 admission (`verify`, with S1, CR3/CR4 and tenure), page reuse and `CertifiedVersionCut`. Base crates hold a certificate only as the opaque `PlacedEvidence` (a certified fork cut as `CarriedVersionCut`) and reach its content through the installed verifier or the shard runtime; `rtdb_history::certificate` keeps the single-log and embedded judge.
@@ -196,13 +199,14 @@ It declares the `JobWorkers` port that the cell implements for remote job dispat
 
 **Forbidden knowledge.** Keep SQL syntax, planning, expression evaluation, query execution, connection policy and transport out of write application.
 The writer takes a resolved transaction through the resolution port.
-`rtdb-writer` and `rtdb-tx` know no shard; the shard runtime reaches the writer only through its `Plane` port.
+`rtdb-writer` and `rtdb-tx` do not name the shard crate.
+The shard runtime composes the aligned stream capabilities and the existing ordered writer operations.
 
 **Allowed dependencies.** Foundation, the non-leaf crates of Storage and log, and Index, plus these Write path edges.
 
 - `rtdb-writer -> rtdb-tx` to admit and apply resolved records, and `rtdb-writer -> rtdb-maintenance` to run maintenance against captured state.
 - `rtdb-writer -> rtdb-reclaim` for ledger recording and retirement decisions.
-- `rtdb-shard -> rtdb-writer` for the single-log writer and its `Plane` port, and `rtdb-shard -> rtdb-tx`, `rtdb-history`, `rtdb-fold-persisted`, `rtdb-log`, `rtdb-format` and `rtdb-value` for transactions, cuts, folds and log evidence.
+- `rtdb-shard -> rtdb-writer` for the single-log writer, runtime contracts and existing `Plane` port, and `rtdb-shard -> rtdb-tx`, `rtdb-history`, `rtdb-fold-persisted`, `rtdb-log`, `rtdb-format` and `rtdb-value` for transactions, cuts, folds and log evidence.
 - `rtdb-shard-api -> rtdb-shard` for the shard port's request and reply types, in place of any dependency on `rtdb-writer`.
 - `rtdb-shard`, `rtdb-shard-api` and `rtdb-host` may use `rtdb-shard-proof` for placed evidence.
   `rtdb-adapter-server` and `rtdb-conformance` install it directly only in tests.

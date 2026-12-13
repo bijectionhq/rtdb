@@ -5,7 +5,11 @@ pub mod maintenance;
 use std::{sync::Arc, time::Duration};
 
 use rtdb_value::error::{Anomaly, Result};
-use rtdb_writer::{Role, WriterHandle};
+use rtdb_writer::{
+    Role, WriterHandle,
+    runtime::{BaseCapabilities, RuntimeBundle, RuntimeSlot},
+};
+use tokio::sync::Mutex;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
@@ -16,21 +20,24 @@ use self::maintenance::DatabaseMaintenance;
 pub struct Seat {
     handle: Arc<DatabaseHandle>,
     writes: Arc<WriterHandle>,
+    runtime: Mutex<RuntimeSlot>,
 }
 
 impl Seat {
     pub fn new(writes: WriterHandle) -> Self {
         let writes = Arc::new(writes);
         let handle = Arc::new(DatabaseHandle::open(Arc::clone(&writes)));
-        Self { handle, writes }
+        Self { handle, writes, runtime: Mutex::default() }
     }
 
     pub fn handle(&self) -> &Arc<DatabaseHandle> { &self.handle }
 
     pub(crate) fn writer(&self) -> &WriterHandle { &self.writes }
 
-    pub(crate) async fn runtime(&self, opener: &rtdb_writer::DatabaseOpener) -> Result<rtdb_writer::runtime::RuntimeBundle> {
-        opener.runtime(self.writes.clone()).await
+    pub(crate) async fn runtime(&self, opener: &rtdb_writer::DatabaseOpener) -> Result<RuntimeBundle> {
+        let mut runtime = self.runtime.lock().await;
+        let base = BaseCapabilities::authenticated(self.writes.clone()).await?;
+        runtime.open(opener.database_runtimes(), base)
     }
 
     /// Asks the installed writer for a checkpointed Beacon for an admitted owner read.

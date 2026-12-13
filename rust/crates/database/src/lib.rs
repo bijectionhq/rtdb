@@ -39,7 +39,7 @@ use parking_lot::Mutex;
 use rtdb_fold_persisted::exact_mirror::ExactQuorumMirror;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::error::{Anomaly, Kind, RouteRefusal, Result};
-use rtdb_writer::{Role, WriterHandle, runtime::{BaseCapabilities, DatabaseRuntimes, RuntimeBundle}};
+use rtdb_writer::{Role, WriterHandle, runtime::{BaseCapabilities, DatabaseRuntimes, RuntimeBundle, RuntimeSlot}};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
@@ -98,17 +98,12 @@ struct Followed {
     owner: Arc<()>,
     replica: crate::replica::ReplicaHandle,
     runtimes: DatabaseRuntimes,
-    runtime: Mutex<Option<FollowedRuntime>>,
+    runtime: Mutex<RuntimeSlot>,
     /// The port to home a read lease is taken through (SHARD-v2 ix-interface 2, A21): a follower pins what it reads of a placed
     /// table by one lease at home, which each owner's seat reads before it trims. `None` where the node reaches home by none, and
     /// its reads of a placed table's SQL sections then refuse `rtdb.shard/pin-missing`. Set at most once, so a handle opened before
     /// its database was sharded gains its port without being reopened ([`DatabaseHandle::attach_home_port`]).
     home: std::sync::OnceLock<Arc<dyn rtdb_shard::ShardPort>>,
-}
-
-struct FollowedRuntime {
-    placed: bool,
-    bundle: RuntimeBundle,
 }
 
 /// What an attachment's database reports to the node's health checks.
@@ -170,21 +165,11 @@ impl DatabaseHandle {
         let Some(follower) = &self.follower else { return Ok(None) };
         let mut current = follower.runtime.lock();
         let opening = follower.replica.runtime_opening()?;
-        let placed = opening.admits_placed_family();
-        if let Some(current) = current.as_ref() {
-            if current.placed == placed {
-                return Ok(Some(current.bundle.clone()));
-            }
-            if current.placed {
-                return Err(Anomaly::from_code(rtdb_log::errors::LOG_REGRESSED,
-                    "The followed prefix lost its catalog runtime admission"));
-            }
-        }
-        let reader = Arc::new(self::replica::FollowedRead { replica: follower.replica.clone(), placed });
+        let reader = Arc::new(self::replica::FollowedRead {
+            replica: follower.replica.clone(), placed: opening.admits_placed_family(),
+        });
         let base = BaseCapabilities::followed(opening, self.writes.clone(), reader)?;
-        let bundle = follower.runtimes.open(base)?;
-        *current = Some(FollowedRuntime { placed, bundle: bundle.clone() });
-        Ok(Some(bundle))
+        current.open(&follower.runtimes, base).map(Some)
     }
 
     fn assembled(writes: Arc<WriterHandle>, reader: Option<Arc<dyn ReaderScope>>, follower: Option<Followed>) -> Self {

@@ -2475,3 +2475,6 @@ entity PendingOwnerHistoryHold {
 -- The selected parent lifecycle issues the evidence retained at fork adoption.
 -- A live placed parent authenticates coverage with the roster checked after its Mark.
 -- A retained parent uses its opened catalog roster and sealed evidence.
+-- Each seated or followed attachment keeps its bundle generation while the authenticated catalog runtime admission stays the same.
+-- A successful change to the placed runtime replaces the bundle as a unit.
+-- A live attachment refuses loss of its authenticated catalog runtime admission.
