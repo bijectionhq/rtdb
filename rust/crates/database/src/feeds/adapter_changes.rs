@@ -1475,21 +1475,25 @@ mod tests {
         use rtdb_value::cell::Cell;
 
         let table = TableRef::new("app", "rows");
+        let other_table = TableRef::new("app", "different");
+        let signed = |table, ordinal| change_event_key(table, ChangeEventOrder::Writer(ordinal), &[b"row"]);
+        let receipt = |ordinal| signed(&table, ordinal);
         let row = |table, owner, governed| RowAddress { table, owner, governed, cell: Cell::At(9) };
         let commit = RowAddresses::from_writer([1; 16], Version(6), vec![
-            (row(table.clone(), 0, false), [1; 32]),
-            (row(table.clone(), 0, true), [3; 32]),
-            (row(table.clone(), 0, false), [5; 32]),
-            (row(TableRef::new("app", "different"), 0, false), [6; 32]),
-            (row(table.clone(), 1, false), [7; 32]),
-            (row(table.clone(), 0, false), [9; 32]),
+            (row(table.clone(), 0, false), receipt(1)),
+            (row(table.clone(), 0, true), receipt(3)),
+            (row(table.clone(), 0, false), receipt(5)),
+            (row(other_table.clone(), 0, false), signed(&other_table, 6)),
+            (row(table.clone(), 1, false), receipt(7)),
+            (row(table.clone(), 0, false), receipt(9)),
+            (row(table.clone(), 0, false), [11; 32]),
         ]).unwrap();
         let surviving = AdapterTouch {
-            at: 6, event_key: [5; 32], key: row_key(b"place", b"id"), change: AdapterChange::Delete,
+            at: 6, event_key: receipt(5), key: row_key(b"place", b"id"), change: AdapterChange::Delete,
             before: Vec::new(), visible: true, withheld: false, latest_erasure: None,
         };
         let mut request = AdapterChangesRequest {
-            table, ranges: Vec::new(), after: 6, after_event: Some([3; 32]), scan_events: None, through: Some(6),
+            table: table.clone(), ranges: Vec::new(), after: 6, after_event: Some(receipt(3)), scan_events: None, through: Some(6),
             scope: ReaderScope::Unrestricted,
         };
         let head = rtdb_fold_persisted::history::DbHead::genesis([1; 16]);
@@ -1499,7 +1503,7 @@ mod tests {
                 request, frontier, std::slice::from_ref(&surviving), &mut ReadBudget::new(1024).unwrap(), cells,
             ).unwrap().into_iter().map(|marker| (marker.position, marker.table)).collect::<Vec<_>>()
         };
-        let delivered = |key| (EventPosition { at: Version(6), key: [key; 32] }, request.table.clone());
+        let delivered = |ordinal| (EventPosition { at: Version(6), key: receipt(ordinal) }, table.clone());
         assert_eq!(markers(&request, None, None), vec![delivered(3), delivered(9)]);
         assert_eq!(markers(&request, None, Some(delivered(3).0)), vec![delivered(3)]);
         assert_eq!(markers(&request, Some(rtdb_value::cell::CellRange { start: 9, end: Some(10) }), None), vec![delivered(3), delivered(9)]);
