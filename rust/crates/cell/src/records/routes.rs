@@ -52,9 +52,17 @@ pub(crate) enum MoveAdmission<'a> {
     Resume,
 }
 
+/// The exact source route and destination journal reservation of an admitted Move.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RouteMoveAdmission {
+    pub(crate) source: RouteStamp,
+    pub(crate) destination: Uuid,
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum MoveReservation {
-    Selected(RouteStamp),
+    Selected(RouteMoveAdmission),
     Lost,
 }
 
@@ -62,7 +70,7 @@ pub(crate) enum MoveReservation {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum MoveAuthority {
-    Route(RouteStamp),
+    Route(RouteMoveAdmission),
     PreparedFork(ReceiptKey),
 }
 
@@ -103,12 +111,14 @@ impl MoveGuard<'_> {
             return Err(superseded());
         }
         let authorized = match (self.authority, self.phase, slot.value.state()) {
-            (MoveAuthority::Route(stamp), MovePhase::Adopt,
-                RouteState::Moving { source, to, admission: Admission::DestinationAdmitted { .. }, .. })
-            | (MoveAuthority::Route(stamp), MovePhase::MarkSource,
-                RouteState::Moving { source, to, admission: Admission::Published { .. }, .. }) =>
-            {
-                source.route.stamp() == *stamp && &source.route.pool == self.from && to == self.to
+            (MoveAuthority::Route(proof), phase, RouteState::Moving { source, to, admission, .. }) => {
+                let selected = match (phase, admission) {
+                    (MovePhase::Adopt, Admission::DestinationAdmitted { reference }) => Some(*reference),
+                    (MovePhase::MarkSource, Admission::Published { destination }) => Some(destination.admitted),
+                    _ => None,
+                };
+                source.route.stamp() == proof.source && selected == Some(proof.destination)
+                    && &source.route.pool == self.from && to == self.to
             }
             (MoveAuthority::PreparedFork(_), MovePhase::Adopt, RouteState::BirthReserved(destination)) => {
                 destination.pool() == self.to
@@ -141,7 +151,7 @@ impl PoolReference {
 #[serde(deny_unknown_fields)]
 pub(super) struct PlacedRoute {
     pub route: RouteRecord,
-    admitted: Uuid,
+    pub(super) admitted: Uuid,
 }
 
 impl PlacedRoute {

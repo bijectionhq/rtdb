@@ -49,7 +49,7 @@
         "a later claim advances the durable generation left by disposal": "Some\\(RouteNameBinding::Vacant \\{ generation \\}\\) => next_name_generation\\(\\*generation\\)\\?,",
         "disposing a name retains its numeric generation under the observed tag": "pub async fn forget_route_name\\([\\s\\S]*?cas\\(&key, Some\\(&binding\\.tag\\), &RouteNameBinding::Vacant \\{ generation \\}\\)\\.await\\?;",
         "name reuse retains the predecessor route": "NameAuthority::Local \\{ \\.\\. \\} \\| NameAuthority::Directory => Predecessor::Retained,[\\s\\S]*?if \\*predecessor == Predecessor::Lost \\{\\s+self\\.retire_lost_route",
-        "only the exact admitted class order releases its destination": "relocation: Relocation::Balance\\(held\\), admission: Admission::DestinationAdmitted \\{ \\.\\. \\}, \\.\\.\\s+\\} if \\*held == order && source\\.route\\.pool == \\*from => RouteStep::AbortAdmitted,"
+        "only the exact admitted class order releases its destination": "relocation: held, admission: Admission::DestinationAdmitted \\{ \\.\\. \\}, \\.\\.\\s+\\} if held == order && source\\.route\\.pool == \\*from => RouteStep::AbortAdmitted,"
       }
     },
     {
@@ -73,7 +73,7 @@
         "rust/crates/cell/src/lifecycle/desk/operations.rs"
       ],
       "require": {
-        "source sealing requires completed destination admission": "(?s)match self\\.records\\.reserve_route_move\\(\\s*&self\\.cell, pool, to, database, generation, order,\\s*MoveAdmission::Order.*?\\)\\.await\\? \\{\\s*MoveReservation::Selected\\(selected\\) => \\{\\s*let authority = MoveAuthority::Route\\(selected\\);\\s*match self\\.execute_admitted_pool_move\\(pool, name_ref\\.clone\\(\\), database, to\\.clone\\(\\), authority\\)\\.await.*?pub\\(crate\\) async fn execute_admitted_pool_move\\(.*?let moved = self\\.dispatcher\\.dispatch\\(\\s*pool, LifecycleAct::MovePool",
+        "source sealing requires completed destination admission": "(?s)match self\\.records\\.reserve_route_move\\(\\s*&self\\.cell, pool, to, database, generation, order,\\s*MoveAdmission::Order.*?\\)\\.await\\? \\{\\s*MoveReservation::Selected\\(selected\\) => \\{\\s*let authority = MoveAuthority::Route\\(selected\\);\\s*match self\\.execute_selected_route_move\\(pool, name_ref\\.clone\\(\\), database, to\\.clone\\(\\), authority\\)\\.await.*?pub\\(crate\\) async fn execute_admitted_pool_move\\(.*?let moved = self\\.dispatcher\\.dispatch\\(\\s*pool, LifecycleAct::MovePool",
         "a published route is marked at its source before its reservation is released": "(?s)pub\\(crate\\) async fn finish_pool_move.*?if let Some\\(source\\) = self\\.records\\.publish_route_move\\(&self\\.cell, pool, db, relocation\\)\\.await\\? \\{\\s*let authority = MoveAuthority::Route\\(source\\);\\s*match self\\.dispatcher\\.dispatch\\(pool, LifecycleAct::MarkMoved \\{ name, db, to_pool: to_pool\\.clone\\(\\), authority \\}\\)\\.await \\{\\s*Ok\\(LifecycleOutcome::Moved \\{ database, to_pool: marked, \\.\\. \\}\\) if database == db && marked == to_pool => \\{\\}.*?self\\.records\\.release_route_move\\(&self\\.cell, pool, db, relocation\\)\\.await\\?;",
         "fork attachment is owned by the original reservation": "if reservation_receipt\\.principal != caller\\.principal\\(\\) \\{\\s+return Err\\(Anomaly::from_code\\(crate::errors::ACCESS_DENIED, \"Caller does not own this fork reservation\"\\)\\);\\s+\\}[\\s\\S]*?let binding = ForkPublication \\{[\\s\\S]*?owner: reservation_receipt\\.clone\\(\\),[\\s\\S]*?if prior\\.owner == \\*reservation_receipt && prior\\.name\\.as_deref\\(\\) == name && prior\\.audience == \\*audience =>",
         "a fork reserves and adopts its destination before publication": "let destination = self\\.records\\.reserve_birth_pool\\(&self\\.cell, placement, child\\)\\.await\\?;[\\s\\S]*?if destination != \\*pool && self\\.records\\.read_route\\(&self\\.cell, child\\)\\.await\\?\\.is_none\\(\\) \\{\\s*let moved = self\\.execute_admitted_pool_move\\(pool, None, child, destination\\.clone\\(\\), authority\\.clone\\(\\)\\)\\.await\\?;\\s*if !matches!\\(moved, LifecycleOutcome::PoolMoved \\{ \\.\\. \\}\\) \\{\\s*return Err\\([^;\\n]+\\);\\s*\\}\\s*\\}\\s*let outcome = self\\.dispatcher\\.dispatch\\(&destination, LifecycleAct::Attach \\{ name, db: child \\}\\)\\.await\\?;"
@@ -176,7 +176,7 @@
         "adoption under its exact route reservation precedes the class publication phase": "if self\\.execute_balance_move\\(&plan\\)\\.await\\? \\{ Some\\(BalanceWork::Publish\\(plan\\)\\) \\} else \\{ None \\}[\\s\\S]*?BalanceWork::Publish\\(plan\\) => \\{\\s+self\\.desk\\.finish_pool_move[\\s\\S]*?let source = match records\\.reserve_route_move\\(\\s*cell, &work\\.from, &work\\.to, work\\.db, work\\.generation, &owner, MoveAdmission::Order \\{ name: None \\},\\s*\\)\\.await \\{\\s*Ok\\(MoveReservation::Selected\\(source\\)\\) => source,[\\s\\S]*?self\\.desk\\.execute_admitted_pool_move\\(&work\\.from, work\\.name\\.clone\\(\\), work\\.db, work\\.to\\.clone\\(\\), MoveAuthority::Route\\(source\\)\\)\\.await \\{\\s+Ok\\(LifecycleOutcome::PoolMoved \\{ \\.\\. \\}\\) => Ok\\(true\\),",
         "class balancing wakes on membership changes": "let mut changes = self\\.membership\\(\\)\\.changes\\(\\);[\\s\\S]*?self\\.balance_cell\\(&mut journals\\)\\.await[\\s\\S]*?if changes\\.changed\\(\\)\\.await\\.is_err\\(\\) \\{ break; \\}",
         "a hot database selects an open destination with spare headroom in the domain": "async fn find_pressure_work\\([\\s\\S]*?records\\.require_open_route_pool\\(cell, pool\\)\\.await[\\s\\S]*?if route\\.value\\.pool != \\*source \\{ continue; \\}[\\s\\S]*?pool != source && candidate_domain == domain && pressure\\[pool\\]\\.accepts\\(source_load, database\\)",
-        "a failed class move releases admission only after a different terminal seal": "Err\\(_\\) if self\\.desk\\.move_source_ended_without_moving\\(&work\\.from, work\\.db\\)\\.await\\? => \\{\\s+records\\.abort_balance_move\\(cell, work\\.db, &work\\.from, work\\.order\\)\\.await\\?;"
+        "a failed class move releases admission only after a different terminal seal": "Err\\(_\\) if self\\.desk\\.move_source_ended_without_moving\\(&work\\.from, work\\.db\\)\\.await\\? => \\{\\s+records\\.abort_admitted_move\\(cell, work\\.db, &work\\.from, &owner\\)\\.await\\?;"
       }
     },
     {
@@ -203,8 +203,8 @@
       "require": {
         "a keyless Move authorizes the target before observing or replaying the route": "(?s)pub\\(crate\\) async fn move_named\\(.*?if !caller\\.admits_pool\\(&destination\\).*?if !self\\.authorizer\\.admits\\(caller\\.principal\\(\\), LifecycleTarget::Name\\(&name\\), LifecycleVerb::MovePool\\).*?self\\.records\\.select_named_move\\(",
         "the losing route reservation records a typed conflict through its receipt": "(?s)let settlement = self\\.with_receipt\\(.*?MoveReservation::Lost => Ok\\(LifecycleOutcome::Refused \\{\\s*code: crate::errors::MOVE_CONFLICT\\.name\\.to_owned\\(\\),",
-        "an expired pending move can only resume its exact selected route": "(?s)async fn resume_expired_pool_move\\(.*?let Some\\(record\\) = self\\.records\\.receipts\\(\\)\\.read\\(&key\\)\\.await\\? else \\{ return Ok\\(None\\) \\};\\s*if record\\.value\\.request_fingerprint != fingerprint \\{\\s*return Ok\\(None\\);\\s*\\}\\s*let outcome = match record\\.value\\.outcome \\{\\s*Some\\(outcome\\) => outcome,\\s*None => \\{\\s*let MoveReservation::Selected\\(selected\\) = self\\.records\\.reserve_route_move\\(.*?MoveAdmission::Resume,\\s*\\)\\.await\\? else \\{ return Ok\\(None\\) \\};.*?self\\.execute_admitted_pool_move.*?self\\.complete_receipt\\(source, receipt, now_millis, fingerprint, settled\\)\\.await\\?\\s*\\}\\s*\\};\\s*Ok\\(Some\\(outcome\\)\\)",
-        "a Move returns its recorded outcome after publication and source cleanup across expiry": "(?s)Err\\(error\\) if error\\.code == crate::errors::RECEIPT_EXPIRED => \\{\\s*match self\\.resume_expired_pool_move\\(.*?\\)\\.await \\{\\s*Ok\\(Some\\(outcome\\)\\) => outcome,\\s*Ok\\(None\\) => return Err\\(error\\),.*?if matches!\\(outcome, LifecycleOutcome::PoolMoved \\{ \\.\\. \\}\\) \\{\\s*self\\.finish_pool_move\\(pool, name, database, destination, order\\)\\.await\\.map_err\\(Anomaly::with_prior_use_unknown\\)\\?;\\s*\\}\\s*Ok\\(outcome\\)"
+        "an expired pending move can only resume its exact selected route": "(?s)async fn resume_expired_pool_move\\(.*?let Some\\(record\\) = self\\.records\\.receipts\\(\\)\\.read\\(&key\\)\\.await\\? else \\{ return Ok\\(None\\) \\};\\s*if record\\.value\\.request_fingerprint != fingerprint \\{\\s*return Ok\\(None\\);\\s*\\}\\s*let outcome = match record\\.value\\.outcome \\{\\s*Some\\(outcome\\) => outcome,\\s*None => \\{\\s*let MoveReservation::Selected\\(selected\\) = self\\.records\\.reserve_route_move\\(.*?MoveAdmission::Resume,\\s*\\)\\.await\\? else \\{ return Ok\\(None\\) \\};.*?self\\.execute_selected_route_move.*?self\\.complete_receipt\\(source, receipt, now_millis, fingerprint, settled\\)\\.await\\?\\s*\\}\\s*\\};\\s*Ok\\(Some\\(outcome\\)\\)",
+        "a Move returns its recorded outcome after publication and source cleanup across expiry": "(?s)Err\\(error\\) if error\\.code == crate::errors::RECEIPT_EXPIRED => \\{\\s*match self\\.resume_expired_pool_move\\(.*?\\)\\.await \\{\\s*Ok\\(Some\\(outcome\\)\\) => outcome,\\s*Ok\\(None\\) => return Err\\(error\\),.*?if matches!\\(outcome, LifecycleOutcome::PoolMoved \\{ \\.\\. \\}\\) \\{\\s*self\\.finish_pool_move\\(pool, name, database, destination, order\\)\\.await\\.map_err\\(Anomaly::with_prior_use_unknown\\)\\?;\\s*\\} else if matches!\\(outcome, LifecycleOutcome::Refused \\{ \\.\\. \\}\\) \\{\\s*self\\.records\\.abort_admitted_move\\(&self\\.cell, database, pool, order\\)\\.await\\?;\\s*\\}\\s*Ok\\(outcome\\)"
       }
     },
     {
@@ -220,7 +220,7 @@
         "rust/crates/cell/src/records/routes.rs"
       ],
       "require": {
-        "A peer can act only for its selected source stamp, pools and phase": "(?s)MoveAuthority::Route\\(stamp\\), MovePhase::Adopt,\\s*RouteState::Moving \\{ source, to, admission: Admission::DestinationAdmitted \\{ \\.\\. \\}, \\.\\. \\}.*?MoveAuthority::Route\\(stamp\\), MovePhase::MarkSource,\\s*RouteState::Moving \\{ source, to, admission: Admission::Published \\{ \\.\\. \\}, \\.\\. \\}.*?source\\.route\\.stamp\\(\\) == \\*stamp && &source\\.route\\.pool == self\\.from && to == self\\.to"
+        "A peer can act only for its selected source stamp, pools and phase": "(?s)MoveAuthority::Route\\(proof\\), phase, RouteState::Moving \\{ source, to, admission, \\.\\. \\}.*?\\(MovePhase::Adopt, Admission::DestinationAdmitted \\{ reference \\}\\) => Some\\(\\*reference\\),\\s*\\(MovePhase::MarkSource, Admission::Published \\{ destination \\}\\) => Some\\(destination\\.admitted\\),\\s*_ => None,\\s*\\};\\s*source\\.route\\.stamp\\(\\) == proof\\.source && selected == Some\\(proof\\.destination\\)\\s*&& &source\\.route\\.pool == self\\.from && to == self\\.to"
       }
     },
     {
@@ -237,6 +237,15 @@
       ],
       "require": {
         "a source marker matches the moved database's id": "(?s)async fn mark_name_moved.*?let db = guard\\.database;\\s*if let Some\\(observed\\) = self\\.name\\(guard\\.from, name\\)\\.await\\?\\s*&& observed\\.value\\.serving\\(\\) == Some\\(db\\)\\s*\\{\\s*guard\\.check\\(\\)\\.await\\?;.*?put_name\\(guard\\.from, name, Some\\(&observed\\), &NameRecord::Moved \\{ db, pool: guard\\.to\\.clone\\(\\) \\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell/src/lifecycle/desk/operations.rs"
+      ],
+      "require": {
+        "the route reservation releases a terminal loser after receipt settlement": "(?s)let settlement = self\\.with_receipt\\(.*?let outcome = match settlement.*?else if matches!\\(outcome, LifecycleOutcome::Refused \\{ \\.\\. \\}\\) \\{\\s*self\\.records\\.abort_admitted_move\\(&self\\.cell, database, pool, order\\)\\.await\\?;",
+        "a move dispatch failure becomes a loser only on witnessed terminal source": "(?s)async fn execute_selected_route_move.*?Err\\(error\\) if \\(error\\.code == crate::errors::STANDING_STATE \\|\\| error\\.is_gone\\(\\)\\)\\s*&& self\\.move_source_ended_without_moving\\(source, database\\)\\.await\\? =>\\s*\\{\\s*Ok\\(LifecycleOutcome::Refused"
       }
     }
   ]

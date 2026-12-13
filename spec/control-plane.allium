@@ -2164,3 +2164,7 @@ entity ScopeDueAdvance {
 
 -- A successor or split terminal decision is reopened from the envelope selected by its keeper head.
 -- The reopening compares the prepared predecessor, database and recorded End cause before it returns evidence.
+
+-- A route Move peer proves the original source claim and the exact destination admission.
+-- The destination admission identifier survives journal publication and reopens source cleanup.
+-- A terminal source witnessed before adoption settles the Move's original keyed loser before releasing its destination admission.

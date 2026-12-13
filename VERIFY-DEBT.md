@@ -6866,3 +6866,9 @@ Rust regressions and the new static mutation control are written and remain unru
 
 - Written and unrun: `cargo test --locked -p rtdb-cell --lib a_retired_erase_key_does_not_strand_a_home_deadline_on_rebuild_or_repair` and `cargo test --locked -p rtdb-cell --lib rebuild_refuses_and_preserves_a_malformed_time_index_key`.
 - Run `test_retired_due_admission_precedes_queue_mutants` during static mutation qualification, including removal of the tagged delete.
+
+## PC-D18 Wave 3 · exact route admission for Move peers
+
+- Updated and unrun: `cargo test --locked -p rtdb-cell --lib class_relocation_is_fenced_by_source_generation_and_work_identity`.
+- Written and unrun: `cargo test --locked -p rtdb-cell --lib a_terminal_source_settles_the_move_loser_and_releases_its_admission`.
+- The route journal shell binds peer adoption and source cleanup to the same destination admission identifier. The desk records the selected terminal loser before releasing its exact hold.

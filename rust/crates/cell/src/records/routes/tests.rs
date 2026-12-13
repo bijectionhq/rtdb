@@ -433,7 +433,8 @@ async fn closing_a_pool_blocks_new_admission_and_keeps_source_moves_and_disposal
     assert_eq!(records.retire_route_pool(&cell, &source).await.unwrap_err().code, crate::errors::POOL_NOT_EMPTY);
 
     let retry = retry();
-    assert_eq!(records.reserve_route_move(&cell, &source, &destination, database, RouteGeneration::FIRST, &Relocation::Lifecycle(retry.clone()), MoveAdmission::Order { name: None }).await.unwrap(), MoveReservation::Selected(records.read_route(&cell, database).await.unwrap().unwrap().value.stamp()));
+    let MoveReservation::Selected(admission) = records.reserve_route_move(&cell, &source, &destination, database, RouteGeneration::FIRST, &Relocation::Lifecycle(retry.clone()), MoveAdmission::Order { name: None }).await.unwrap() else { panic!("expected a selected move"); };
+    assert_eq!(admission.source, records.read_route(&cell, database).await.unwrap().unwrap().value.stamp());
     let observed = records.read_route(&cell, database).await.unwrap().unwrap().value;
     assert!(matches!(
         records.select_named_move(&cell, "orders", &destination, &retry.principal).await.unwrap(),
@@ -462,15 +463,20 @@ async fn class_relocation_is_fenced_by_source_generation_and_work_identity() {
         records.reserve_route_move(&cell, &from, &to, database, generation.next(), &owner, MoveAdmission::Order { name: None }).await.unwrap(),
         MoveReservation::Lost,
     );
-    assert_eq!(
-        records.reserve_route_move(&cell, &from, &to, database, generation, &owner, MoveAdmission::Order { name: None }).await.unwrap(),
-        MoveReservation::Selected(records.read_route(&cell, database).await.unwrap().unwrap().value.stamp()),
-    );
+    let MoveReservation::Selected(admission) = records.reserve_route_move(&cell, &from, &to, database, generation, &owner, MoveAdmission::Order { name: None }).await.unwrap() else { panic!("expected a selected move"); };
+    assert_eq!(admission.source, records.read_route(&cell, database).await.unwrap().unwrap().value.stamp());
+    let stale = MoveAuthority::Route(RouteMoveAdmission { destination: Uuid::nil(), ..admission });
+    let selected = MoveAuthority::Route(admission);
+    let guard = |authority, phase| MoveGuard { records: &records, cell: &cell, database, from: &from, to: &to, authority, phase };
+    assert_eq!(guard(&stale, MovePhase::Adopt).check().await.unwrap_err().code, crate::errors::MOVE_CONFLICT);
+    guard(&selected, MovePhase::Adopt).check().await.unwrap();
     assert!(records.holds_move_reservation(&cell, database, &owner).await.unwrap());
     assert!(!records.holds_move_reservation(&cell, database, &foreign).await.unwrap());
     assert!(records.publish_route_move(&cell, &from, database, &foreign).await.unwrap().is_none());
     assert_eq!(records.read_route(&cell, database).await.unwrap().unwrap().value.pool, from);
-    assert!(records.publish_route_move(&cell, &from, database, &owner).await.unwrap().is_some());
+    assert_eq!(records.publish_route_move(&cell, &from, database, &owner).await.unwrap(), Some(admission));
+    assert_eq!(guard(&stale, MovePhase::MarkSource).check().await.unwrap_err().code, crate::errors::MOVE_CONFLICT);
+    guard(&selected, MovePhase::MarkSource).check().await.unwrap();
     assert!(records.publish_route_move(&cell, &from, database, &owner).await.unwrap().is_some());
     records.release_route_move(&cell, &from, database, &owner).await.unwrap();
     assert!(records.has_move_from(&cell, &from, database).await.unwrap());
@@ -489,12 +495,12 @@ async fn aborting_an_admitted_balance_releases_only_the_owning_destination_refer
     let order = Uuid::new_v4();
     let owner = Relocation::Balance(order);
     records.reserve_route_move(&cell, &from, &to, child, RouteGeneration::FIRST, &owner, MoveAdmission::Order { name: None }).await.unwrap();
-    records.abort_balance_move(&cell, child, &from, Uuid::new_v4()).await.unwrap();
+    records.abort_admitted_move(&cell, child, &from, &Relocation::Balance(Uuid::new_v4())).await.unwrap();
     assert!(records.holds_move_reservation(&cell, child, &owner).await.unwrap());
     assert!(records.route_pool_has_entries(&cell, &to).await.unwrap());
 
-    records.abort_balance_move(&cell, child, &from, order).await.unwrap();
-    records.abort_balance_move(&cell, child, &from, order).await.unwrap();
+    records.abort_admitted_move(&cell, child, &from, &Relocation::Balance(order)).await.unwrap();
+    records.abort_admitted_move(&cell, child, &from, &Relocation::Balance(order)).await.unwrap();
     assert!(!records.holds_move_reservation(&cell, child, &owner).await.unwrap());
     assert!(!records.route_pool_has_entries(&cell, &to).await.unwrap());
     assert_eq!(records.read_route(&cell, child).await.unwrap().unwrap().value.pool, from);
@@ -589,7 +595,8 @@ async fn retry_helps_a_move_after_either_partitions_cas_without_another_admissio
         let different_retry = ReceiptKey { key: "another".into(), ..retry.clone() };
         assert_eq!(restarted.reserve_route_move(&cell, &from, &to, db(1), RouteGeneration::FIRST, &Relocation::Lifecycle(different_retry.clone()), MoveAdmission::Order { name: None }).await.unwrap(),
             MoveReservation::Lost);
-        assert_eq!(restarted.reserve_route_move(&cell, &from, &to, db(1), RouteGeneration::FIRST, &Relocation::Lifecycle(retry.clone()), MoveAdmission::Order { name: None }).await.unwrap(), MoveReservation::Selected(restarted.read_route(&cell, db(1)).await.unwrap().unwrap().value.stamp()));
+        let MoveReservation::Selected(admission) = restarted.reserve_route_move(&cell, &from, &to, db(1), RouteGeneration::FIRST, &Relocation::Lifecycle(retry.clone()), MoveAdmission::Order { name: None }).await.unwrap() else { panic!("expected a selected move"); };
+        assert_eq!(admission.source, restarted.read_route(&cell, db(1)).await.unwrap().unwrap().value.stamp());
         for old in old_intents {
             restarted.commit_route_intent(&cell, db(1), &old).await.unwrap();
         }

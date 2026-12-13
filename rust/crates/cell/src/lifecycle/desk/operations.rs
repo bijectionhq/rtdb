@@ -91,7 +91,7 @@ impl LifecycleDesk {
                 ).await? {
                     MoveReservation::Selected(selected) => {
                         let authority = MoveAuthority::Route(selected);
-                        match self.execute_admitted_pool_move(pool, name_ref.clone(), database, to.clone(), authority).await {
+                        match self.execute_selected_route_move(pool, name_ref.clone(), database, to.clone(), authority).await {
                             Ok(outcome) => Ok(outcome),
                             Err(error) => {
                                 let key = self.records.receipt_key(pool, receipt)?;
@@ -127,6 +127,8 @@ impl LifecycleDesk {
         };
         if matches!(outcome, LifecycleOutcome::PoolMoved { .. }) {
             self.finish_pool_move(pool, name, database, destination, order).await.map_err(Anomaly::with_prior_use_unknown)?;
+        } else if matches!(outcome, LifecycleOutcome::Refused { .. }) {
+            self.records.abort_admitted_move(&self.cell, database, pool, order).await?;
         }
         Ok(outcome)
     }
@@ -148,18 +150,34 @@ impl LifecycleDesk {
                     &self.cell, source, destination, database, generation, relocation, MoveAdmission::Resume,
                 ).await? else { return Ok(None) };
                 let authority = MoveAuthority::Route(selected);
-                let settled = self.execute_admitted_pool_move(source, name.clone(), database, destination.clone(), authority).await?;
+                let settled = self.execute_selected_route_move(source, name.clone(), database, destination.clone(), authority).await?;
                 self.complete_receipt(source, receipt, now_millis, fingerprint, settled).await?
             }
         };
         Ok(Some(outcome))
     }
 
+    async fn execute_selected_route_move(
+        &self, source: &Pool, name: Option<DatabaseName>, database: Db, destination: Pool, authority: MoveAuthority,
+    ) -> Result<LifecycleOutcome> {
+        match self.execute_admitted_pool_move(source, name, database, destination, authority).await {
+            Err(error) if (error.code == crate::errors::STANDING_STATE || error.is_gone())
+                && self.move_source_ended_without_moving(source, database).await? =>
+            {
+                Ok(LifecycleOutcome::Refused {
+                    code: crate::errors::MOVE_CONFLICT.name.to_owned(),
+                    message: format!("{database} ended before the selected Move could adopt its source"),
+                })
+            }
+            outcome => outcome,
+        }
+    }
+
     pub(crate) async fn execute_admitted_pool_move(
         &self, pool: &Pool, name: Option<DatabaseName>, db: Db, to_pool: Pool, authority: MoveAuthority,
     ) -> Result<LifecycleOutcome> {
         let route_generation = match &authority {
-            MoveAuthority::Route(source) => source.generation.next(),
+            MoveAuthority::Route(admission) => admission.source.generation.next(),
             MoveAuthority::PreparedFork(_) => RouteGeneration::FIRST,
         };
         let moved = self.dispatcher.dispatch(

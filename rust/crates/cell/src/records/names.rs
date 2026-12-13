@@ -12,7 +12,7 @@ use uuid::Uuid;
 use rtdb_value::error::{Anomaly, Result};
 
 use super::routes::{Admission, MoveAdmission, MoveReservation, NamedMove, Relocation, RouteState, RouteStep};
-use super::{ControlFamily, ControlRecords, NameRecord, ReceiptKey, RouteGeneration, RouteRecord, RouteStamp};
+use super::{ControlFamily, ControlRecords, NameRecord, ReceiptKey, RouteGeneration, RouteRecord};
 
 /// Whether binding a name also claims its cell route for the binding pool.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -517,12 +517,12 @@ impl ControlRecords {
                 {
                     match admission {
                         Admission::SourceReserved => RouteStep::Admit,
-                        Admission::DestinationAdmitted { .. } => {
-                            RouteStep::Done(MoveReservation::Selected(source.route.stamp()))
-                        }
-                        Admission::Published { .. } => {
-                            RouteStep::Done(MoveReservation::Selected(source.route.stamp()))
-                        }
+                        Admission::DestinationAdmitted { reference } => RouteStep::Done(MoveReservation::Selected(
+                            super::RouteMoveAdmission { source: source.route.stamp(), destination: *reference },
+                        )),
+                        Admission::Published { destination } => RouteStep::Done(MoveReservation::Selected(
+                            super::RouteMoveAdmission { source: source.route.stamp(), destination: destination.admitted },
+                        )),
                     }
                 }
                 _ => RouteStep::Done(MoveReservation::Lost),
@@ -536,12 +536,12 @@ impl ControlRecords {
             RouteState::Moving { relocation: owner, .. } if owner == relocation)))
     }
 
-    /// Releases an admitted class relocation only after its source ended for a different cause.
-    pub(crate) async fn abort_balance_move(&self, cell: &Cell, db: Db, from: &Pool, order: Uuid) -> Result<()> {
+    /// Releases the exact admitted relocation after the desk has witnessed and settled its loss.
+    pub(crate) async fn abort_admitted_move(&self, cell: &Cell, db: Db, from: &Pool, order: &Relocation) -> Result<()> {
         self.transit_route(cell, db, None, |state| Ok(match state {
             RouteState::Moving {
-                source, relocation: Relocation::Balance(held), admission: Admission::DestinationAdmitted { .. }, ..
-            } if *held == order && source.route.pool == *from => RouteStep::AbortAdmitted,
+                source, relocation: held, admission: Admission::DestinationAdmitted { .. }, ..
+            } if held == order && source.route.pool == *from => RouteStep::AbortAdmitted,
             _ => RouteStep::Done(()),
         })).await
     }
@@ -550,13 +550,15 @@ impl ControlRecords {
     /// The published state still holds the source until its name has been marked moved.
     pub(crate) async fn publish_route_move(
         &self, cell: &Cell, from: &Pool, db: Db, relocation: &Relocation,
-    ) -> Result<Option<RouteStamp>> {
+    ) -> Result<Option<super::RouteMoveAdmission>> {
         self.transit_route(cell, db, None, |state| {
             Ok(match state {
                 RouteState::Moving { source, relocation: owner, admission, .. } if source.route.pool == *from && owner == relocation => {
                     match admission {
                         Admission::DestinationAdmitted { .. } => RouteStep::Finish,
-                        Admission::Published { .. } => RouteStep::Done(Some(source.route.stamp())),
+                        Admission::Published { destination } => RouteStep::Done(Some(super::RouteMoveAdmission {
+                            source: source.route.stamp(), destination: destination.admitted,
+                        })),
                         Admission::SourceReserved => return Err(move_conflict(db)),
                     }
                 }

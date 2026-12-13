@@ -721,9 +721,10 @@ async fn a_pending_move_loser_records_its_conflict_after_the_route_returns() {
         outcome: None, issued_at_millis: retry.issued_at_millis,
     }).await.unwrap().unwrap();
     let winning_intent = Relocation::Balance(Uuid::from_u128(13));
-    assert_eq!(records.reserve_route_move(
+    let MoveReservation::Selected(winner_admission) = records.reserve_route_move(
         &cell, &source, &winner, db, RouteGeneration::FIRST, &winning_intent, MoveAdmission::Order { name: None },
-    ).await.unwrap(), MoveReservation::Selected(records.read_route(&cell, db).await.unwrap().unwrap().value.stamp()));
+    ).await.unwrap() else { panic!("expected a selected move"); };
+    assert_eq!(winner_admission.source, records.read_route(&cell, db).await.unwrap().unwrap().value.stamp());
     assert_eq!(records.reserve_route_move(
         &cell, &source, &Pool::new("p3"), db, RouteGeneration::FIRST,
         &Relocation::Lifecycle(retry.clone()), MoveAdmission::Order { name: Some(name.as_str()) },
@@ -1057,4 +1058,44 @@ async fn restore_and_prepare_fork_reuse_the_durable_plan_after_an_unsettled_disp
     assert!(desk.admit(&caller, &fork_key, 50, fork).await.unwrap().admits_fork(child));
     assert_eq!(*dispatcher.forks.lock(), [expiry, expiry]);
     assert_eq!(dispatcher.clock_reads.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn a_terminal_source_settles_the_move_loser_and_releases_its_admission() {
+    struct EndedSource(Db);
+
+    #[async_trait]
+    impl ActDispatcher for EndedSource {
+        async fn read(&self, _: &Pool, read: LifecycleRead) -> Result<LifecycleReadAnswer> {
+            assert!(matches!(read, LifecycleRead::Head { db } if db == self.0));
+            Ok(LifecycleReadAnswer::Head(Some(HeadView {
+                version: 3, position: 9, time_micros: None, writer_epoch: 2,
+                standing: crate::standing::Standing::Ended(crate::standing::TerminalDecision::Dropped { end_position: 9 }),
+            })))
+        }
+
+        async fn dispatch(&self, _: &Pool, act: LifecycleAct) -> Result<LifecycleOutcome> {
+            assert!(matches!(act, LifecycleAct::MovePool { db, .. } if db == self.0));
+            Err(Anomaly::ended())
+        }
+    }
+
+    let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
+    let (source, destination) = (Pool::new("p1"), Pool::new("p2"));
+    let cell = Cell::new("c1");
+    let db = Db(Uuid::from_u128(77));
+    records.publish_unnamed_route(&cell, &source, db).await.unwrap();
+    let desk = LifecycleDesk::new(cell.clone(), records.clone(), HistoryPolicy::default(), 30_000,
+        Arc::new(AllowAll), Arc::new(EndedSource(db)), rtdb_history::erasure_time::LEGAL_ERASURE_BOUND);
+    let caller = CallerScope::Control { principal: "operator".into() };
+    let key = ReceiptKey { issued_at_millis: 10, principal: "operator".into(), key: "terminal-race".into() };
+    let request = LifecycleRequest::MovePool {
+        name: None, from_pool: source.clone(), to_pool: destination, db, route_generation: RouteGeneration::FIRST,
+    };
+    let first = desk.admit(&caller, &key, 10, request.clone()).await.unwrap();
+    assert!(matches!(&first, LifecycleOutcome::Refused { code, .. } if code == crate::errors::MOVE_CONFLICT.name));
+    let recorded = records.receipts().read(&records.receipt_key(&source, &key).unwrap()).await.unwrap().unwrap();
+    assert_eq!(recorded.value.outcome, Some(first.clone()));
+    assert!(!records.holds_move_reservation(&cell, db, &Relocation::Lifecycle(key.clone())).await.unwrap());
+    assert_eq!(desk.admit(&caller, &key, 15, request).await.unwrap(), first);
 }
