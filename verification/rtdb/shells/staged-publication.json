@@ -123,7 +123,7 @@
         "rust/crates/tx/src/transact/adapter_resolve/staged.rs"
       ],
       "require": {
-        "staging uses the typed transaction closure predicate for every staged unit": "(?s)pub fn require_staging_units_open\\(.*?lookup_view\\(reads, self\\.head\\(\\), \\|view\\| \\{.*?for unit in units\\.units\\(\\) \\{\\s*if view\\.meta\\(\\)\\.shard_placement\\(\\)\\.mark_fold_state\\(\\)\\.placed_from\\(\\) != 0.*?units\\.binding_proposals\\.contains\\(&unit\\).*?continue;\\s*\\}\\s*if erased_unit\\(view, unit\\)\\? \\{ return Err\\(Anomaly::erased\\(unit\\.clone\\(\\)\\)\\); \\}"
+        "staging uses the typed transaction closure predicate for every staged unit": "(?s)pub fn require_staging_units_open\\(.*?lookup_view\\(reads, self\\.head\\(\\), self\\.record_facts\\(\\), \\|view\\| \\{.*?for unit in units\\.units\\(\\) \\{\\s*if view\\.meta\\(\\)\\.shard_placement\\(\\)\\.mark_fold_state\\(\\)\\.placed_from\\(\\) != 0.*?units\\.binding_proposals\\.contains\\(&unit\\).*?continue;\\s*\\}\\s*if erased_unit\\(view, unit\\)\\? \\{ return Err\\(Anomaly::erased\\(unit\\.clone\\(\\)\\)\\); \\}"
       }
     },
     {

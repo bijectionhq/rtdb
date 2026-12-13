@@ -54,7 +54,7 @@
         "rust/crates/shard/src/write/agreement.rs"
       ],
       "require": {
-        "HC3 uses the Control Mark time when preparing its frame": "time: match timed_xact \\{\\s*Some\\(time\\) => time,\\s*None => match &entry\\.record \\{\\s*Record::Shard\\(operation\\) => shard_header_time\\(operation, coordinates\\.stream\\),\\s*Record::Beacon\\s*\\|\\s*Record::Reservation\\(_\\) => placed_time\\(sections_time\\(&entry\\.sections\\)\\?\\)\\?,\\s*\\},"
+        "HC3 uses the Control Mark time when preparing its frame": "time: match timed_xact \\{\\s*Some\\(time\\) => time,\\s*None => match &entry\\.record \\{\\s*Record::Shard\\(operation\\) => shard_header_time\\(operation, coordinates\\.stream\\),\\s*Record::Beacon\\s*\\|\\s*Record::Reservation\\(_\\) => placed_time\\(sections_time\\(&entry\\.sections, &PlacedRecordFacts\\)\\?\\)\\?,\\s*\\},"
       }
     }
   ]

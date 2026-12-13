@@ -136,7 +136,7 @@ impl DatabaseHandle {
             &self.buffers,
             &mut admission,
             initial,
-            |reads| rtdb_tx::ledger::read_receipt_status(head, reads, key, witnessed_lower),
+            |reads| rtdb_tx::ledger::read_receipt_status(head, reads, key, witnessed_lower, self.record_facts()),
         )
         .await?;
         Ok(status)

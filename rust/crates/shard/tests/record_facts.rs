@@ -115,7 +115,7 @@ fn the_cross_shard_records_fold_no_row_but_a_committed_share_and_gate_no_grant()
         assert!(!gates_shard_grants(&entry, &PlacedRecordFacts).unwrap());
     }
     let invalid_share = b"not-a-resolved-tx".to_vec();
-    assert_eq!(share_transaction(TransactionPayloadRef { payload: &invalid_share, sections: &[] }).unwrap_err().code.name, SHARD_SHARE_INVALID);
+    assert_eq!(share_transaction(TransactionPayloadRef { payload: &invalid_share, sections: &[] }, &rtdb_shard_proof::PlacedRecordFacts).unwrap_err().code.name, SHARD_SHARE_INVALID);
     let copy = entry_of(Record::Shard(ShardRecord::Copy { v: 7, kind: CopyKind::Xact { share: invalid_share.clone(), sections: Vec::new() } }));
     assert_eq!(masking(&copy.record, &PlacedRecordFacts).unwrap_err().code.name, SHARD_SHARE_INVALID, "a share is one resolved transaction");
     assert_eq!(commits_beyond_erasure(&copy, &PlacedRecordFacts).unwrap_err().code.name, SHARD_SHARE_INVALID);

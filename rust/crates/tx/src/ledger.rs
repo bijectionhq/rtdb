@@ -281,6 +281,7 @@ pub fn read_receipt_status(
     reads: &ReadSet,
     key: &LedgerKey,
     witnessed_lower: Timestamp,
+    facts: &dyn rtdb_format::log_record::RecordFacts,
 ) -> Result<Lookup<StatusRead>> {
     let head_system_time = head.cut().system_time;
     if !key.key.is_client() {
@@ -292,7 +293,7 @@ pub fn read_receipt_status(
     }
     let namespace = key.principal.as_namespace();
     let tagged = key.key.ledger_bytes();
-    crate::transact::receipts::lookup_view(reads, head, |view| {
+    crate::transact::receipts::lookup_view(reads, head, facts, |view| {
         let status = match view.receipt(namespace, &tagged)? {
             Some(stored)
                 if stored

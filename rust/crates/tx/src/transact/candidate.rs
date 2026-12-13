@@ -1233,7 +1233,7 @@ mod registration_tests {
     fn a_native_arm_cannot_write_or_redeclare_legal_hold_storage() {
         let head = head(false, &[], false);
         let set = rtdb_fold_persisted::persisted::ReadSet::empty(head.cut());
-        let reads = Reads::new(&set, &head);
+        let reads = Reads::new(&set, &head, &rtdb_format::log_record::AlignedRecordFacts);
         let view = View { head: &head, cut: head.cut(), reads: &reads };
         let held = rtdb_typed::model::legal_hold_definition().table;
         for table in [held.table_ref(), rtdb_typed::seek::Index::Units.of(&held)] {
@@ -1264,7 +1264,7 @@ mod registration_tests {
         for placed in [false, true] {
             let head = head(placed, &[], false);
             let set = rtdb_fold_persisted::persisted::ReadSet::empty(head.cut());
-            let reads = Reads::new(&set, &head);
+            let reads = Reads::new(&set, &head, &rtdb_format::log_record::AlignedRecordFacts);
             let view = View { head: &head, cut: head.cut(), reads: &reads };
             let mut candidate = Candidate::new(&view, head.cut(), None).unwrap();
             assert!(candidate.is_erased(&unit.bytes()).is_err());
@@ -1287,7 +1287,7 @@ mod registration_tests {
         let keys = BTreeSet::from([ReadKey::Anchor { unit: key() }, ReadKey::Marker { unit: digest(), cell: CELL }]);
         let mut admission = rtdb_fold_persisted::catalog::Admission::read(&budget).unwrap();
         let set = prefetch(head, &storage, &keys, head.cut(), &mut admission).await?;
-        let reads = Reads::new(&set, head);
+        let reads = Reads::new(&set, head, &rtdb_format::log_record::AlignedRecordFacts);
         let view = View { head, cut: head.cut(), reads: &reads };
         let mut candidate = Candidate::new(&view, head.cut(), None)?;
         candidate.register_units(CELL, &[b"subject-1".to_vec()])?;
@@ -1333,7 +1333,7 @@ mod registration_tests {
     async fn k3_registration_reads_the_marker_and_the_anchor_or_asks_for_them() {
         let head = head(true, &[], false);
         let set = rtdb_fold_persisted::persisted::ReadSet::empty(head.cut());
-        let reads = Reads::new(&set, &head);
+        let reads = Reads::new(&set, &head, &rtdb_format::log_record::AlignedRecordFacts);
         let view = View { head: &head, cut: head.cut(), reads: &reads };
         let mut candidate = Candidate::new(&view, head.cut(), None).unwrap();
         assert!(candidate.register_units(CELL, &[b"subject-1".to_vec()]).is_err());

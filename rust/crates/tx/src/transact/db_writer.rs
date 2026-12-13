@@ -180,6 +180,7 @@ struct PlacedRow {
 /// A decision's reads: the prefetched set, and every key it asked for that the set lacks. The
 /// set faults `rtdb/read-set-miss` on a key it never fetched, so each lookup checks first.
 pub(crate) struct Reads<'a> {
+    record_facts: &'a dyn rtdb_format::log_record::RecordFacts,
     set: &'a ReadSet,
     lineage_keys: LineageKeys,
     /// The head's table catalog, whose placement classes say where an entity's row is keyed.
@@ -206,10 +207,12 @@ impl RowHistories for Reads<'_> {
 }
 
 impl<'a> Reads<'a> {
+    pub(crate) fn record_facts(&self) -> &dyn rtdb_format::log_record::RecordFacts { self.record_facts }
+
     /// `head` is the head `set` was prefetched for, whose database keys every point read.
-    pub(crate) fn new(set: &'a ReadSet, head: &HeadState) -> Self {
+    pub(crate) fn new(set: &'a ReadSet, head: &HeadState, record_facts: &'a dyn rtdb_format::log_record::RecordFacts) -> Self {
         Self {
-            set, lineage_keys: head.snapshot().lineage_keys().clone(), catalog: Arc::clone(head.snapshot().shared_table_catalog()),
+            set, record_facts, lineage_keys: head.snapshot().lineage_keys().clone(), catalog: Arc::clone(head.snapshot().shared_table_catalog()),
             placed: RefCell::default(), misses: RefCell::default(),
         }
     }

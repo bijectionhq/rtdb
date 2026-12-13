@@ -791,7 +791,7 @@ pub async fn arm_index_stages(
     use rtdb_typed::{judge::BatchOutcome, submit::{Lineage, Write}};
 
     let projection = rtdb_format::log_record::record_projection(record, facts)?;
-    let Some(tx) = rtdb_tx::log_entry::frame_transaction(&projection, sections)? else { return Ok(()); };
+    let Some(tx) = rtdb_tx::log_entry::frame_transaction(&projection, sections, facts)? else { return Ok(()); };
     let Some(frame) = tx.adapter_frame().map(rtdb_tx::adapter::SubmitFrame::decode).transpose()? else {
         return Ok(());
     };

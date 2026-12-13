@@ -25,7 +25,7 @@ fn stored(key: &[u8]) -> StoredReceipt {
 #[test]
 fn a_stored_receipt_survives_its_row_encoding() {
     let original = stored(&[4; 16]);
-    let decoded = StoredReceipt::decode(&original.encode().unwrap(), original.anchor).unwrap();
+    let decoded = StoredReceipt::decode(&original.encode().unwrap(), original.anchor, &rtdb_format::log_record::AlignedRecordFacts).unwrap();
     assert_eq!(decoded.receipt, original.receipt);
     assert!(decoded.fingerprint == [9; 32]);
     assert_eq!(decoded.receipt_namespace, Some([1; 32]));
@@ -120,11 +120,11 @@ fn transaction_entries_use_one_schema_and_refuse_a_retired_descriptor() -> Resul
         assert_eq!(entry.encode()?, plain.encode()?);
         let [batch] = entry.sections() else { panic!("expected exactly one batch") };
         assert_eq!((batch.family(), batch.schema()), (TxBatch::NAME, TxBatch::ID));
-        let TransactionRecord::Tx(decoded) = TransactionRecord::from_entry(&entry)?.unwrap();
+        let TransactionRecord::Tx(decoded) = TransactionRecord::from_entry(&entry, &rtdb_format::log_record::AlignedRecordFacts)?.unwrap();
         assert_eq!(decoded.effects(), effects.as_slice());
 
         let old_entry = Entry::new(vec![Framed::from_parts(batch.family().into(), retired, batch.bytes().to_vec())])?;
-        assert_eq!(TransactionRecord::from_entry(&old_entry).err().unwrap().code, rtdb_value::errors::BEHIND_SCHEMA);
+        assert_eq!(TransactionRecord::from_entry(&old_entry, &rtdb_format::log_record::AlignedRecordFacts).err().unwrap().code, rtdb_value::errors::BEHIND_SCHEMA);
     }
     Ok(())
 }
@@ -418,7 +418,7 @@ async fn a_sql_claim_detects_later_writes_and_erases_at_its_system_time() -> Res
     let storage = Arc::new(rtdb_unit_store::cache::BufferPool::new(store, 1 << 20, rtdb_effects::system::monotonic()));
     let mut admission = rtdb_fold_persisted::catalog::Admission::read(&budget)?;
     let prefetched = rtdb_fold_persisted::persisted::prefetch(&head, &storage, &keys, cut(2), &mut admission).await?;
-    let reads = db_writer::Reads::new(&prefetched, &head);
+    let reads = db_writer::Reads::new(&prefetched, &head, &rtdb_format::log_record::AlignedRecordFacts);
     let view = state::View { head: &head, cut: cut(2), reads: &reads };
     for iid in iids {
         let claim = |version| ClaimEvidence {
@@ -591,7 +591,7 @@ async fn a_claim_basis_above_the_head_needs_reads_across_shards_below_the_decisi
     let mut prefetched = rtdb_fold_persisted::persisted::prefetch(&head, &storage, &keys, cut, &mut admission).await?;
     {
         // N = 1: one shard's reads. The lookup answers every future position with the head's time; no claim takes it.
-        let reads = db_writer::Reads::new(&prefetched, &head);
+        let reads = db_writer::Reads::new(&prefetched, &head, &rtdb_format::log_record::AlignedRecordFacts);
         assert_eq!(reads.batch_time(u64::MAX)?, Some(Timestamp(20)));
         for position in future {
             assert_eq!(state::claim_cut(&head.meta, &reads, cut, basis(position)).unwrap_err().code.name, "rtdb/unknown-basis", "{position}");
@@ -602,7 +602,7 @@ async fn a_claim_basis_above_the_head_needs_reads_across_shards_below_the_decisi
     // Read across shards for a decision at 12: a basis at 10 is below it, at the newest batch time of every shard
     // read; 12 and above are not yet decided.
     prefetched.read_across(11);
-    let reads = db_writer::Reads::new(&prefetched, &head);
+    let reads = db_writer::Reads::new(&prefetched, &head, &rtdb_format::log_record::AlignedRecordFacts);
     assert_eq!(state::claim_cut(&head.meta, &reads, cut, basis(10))?, Cut { basis: basis(10), system_time: Timestamp(20) });
     for position in [12, u64::MAX] {
         assert_eq!(state::claim_cut(&head.meta, &reads, cut, basis(position)).unwrap_err().code.name, "rtdb/unknown-basis", "{position}");
@@ -662,7 +662,7 @@ fn retaining_places_marks_the_receipt_elsewhere_only_where_the_anchor_is_not_own
     // The flag is not encoded: a decoded record holds it clear.
     let marked = tx(Vec::new()).with_receipt_elsewhere(true);
     assert!(marked.receipt_elsewhere());
-    let TransactionRecord::Tx(decoded) = TransactionRecord::decode(&TransactionRecord::Tx(marked).encode()?)?;
+    let TransactionRecord::Tx(decoded) = TransactionRecord::decode(&TransactionRecord::Tx(marked).encode()?, &rtdb_format::log_record::AlignedRecordFacts)?;
     assert!(!decoded.receipt_elsewhere());
     Ok(())
 }
@@ -1233,14 +1233,14 @@ fn ordered_erase_replay(
         admitted_at: erase.system_time, commit_ts: erase.system_time, request: Some(request(idempotency_key)), adapter_frame: None,
         escrow_issuer: None, receipt_elsewhere: false, foreign_deadlines: Default::default(), kept_owner: None, appended: None,
     };
-    let resolved = super::state::prepare(&head, &memory, &ReadSet::empty(before), None, |_| {
+    let resolved = super::state::prepare(&head, &memory, &ReadSet::empty(before), None, &rtdb_format::log_record::AlignedRecordFacts, |_| {
         Ok(super::decide::Decision::Append { position: erase.basis.position(), tx: record, cut: erase })
     })?;
     let Resolved::Decided(append, _) = resolved else { panic!("erase should need no row reads") };
     let encoded = append.entry()?;
     let evidence = encoded.decode_section::<TextEraseCorrections>()?.unwrap();
     assert_eq!(evidence.source_transitions()[&(key.clone(), place.clone())].retired, BTreeSet::from([source]));
-    let record = TransactionRecord::from_entry(&encoded)?.unwrap();
+    let record = TransactionRecord::from_entry(&encoded, &rtdb_format::log_record::AlignedRecordFacts)?.unwrap();
     if locality.is_some() {
         let mut legacy = (*head.meta).clone();
         legacy.install_text_epochs(key.clone(), b"legacy".to_vec(), PlaceEpochs::from_corpus(Version(2),
@@ -1324,7 +1324,7 @@ fn an_ordered_erase_replays_text_corrections_without_the_masked_versions() -> Re
         commit_ts: Timestamp(30), request: Some(request(idempotency_key)), adapter_frame: None, escrow_issuer: None, receipt_elsewhere: false,
         foreign_deadlines: Default::default(), kept_owner: None, appended: None,
     });
-    let decoded = TransactionRecord::from_entry(&record.entry(&sections)?)?.unwrap();
+    let decoded = TransactionRecord::from_entry(&record.entry(&sections)?, &rtdb_format::log_record::AlignedRecordFacts)?.unwrap();
     assert!(replay.index_reads(&decoded).is_empty());
     replay.apply(3, decoded)?;
     let corrected = replay.head().meta.text_epochs(&key, &place).unwrap();
@@ -1381,11 +1381,11 @@ fn a_hold_release_gates_no_grant_and_is_folded_on_shards() -> Result<()> {
         assert_eq!((batch.family(), batch.schema()), (TxBatch::NAME, TxBatch::ID));
     }
     assert!(!crate::log_entry::gates_shard_grants(&retention, &rtdb_format::log_record::AlignedRecordFacts)?, "a hold release gates no grant");
-    assert!(crate::log_entry::folds_on_shards(&retention)?, "a shard's replay folds it, so home ships it");
+    assert!(crate::log_entry::folds_on_shards(&retention, &rtdb_format::log_record::AlignedRecordFacts)?, "a shard's replay folds it, so home ships it");
 
     let empty = entry_of(Metadata::default())?;
     assert!(!crate::log_entry::gates_shard_grants(&empty, &rtdb_format::log_record::AlignedRecordFacts)?);
-    assert!(!crate::log_entry::folds_on_shards(&empty)?, "a transaction with no global effect ships nothing");
+    assert!(!crate::log_entry::folds_on_shards(&empty, &rtdb_format::log_record::AlignedRecordFacts)?, "a transaction with no global effect ships nothing");
     Ok(())
 }
 
@@ -1712,7 +1712,7 @@ fn r123_xact_cover_folds_at_the_logical_cut_on_coordinator_and_terminal_replay()
     });
     let holder = ShardId(1);
     let payload = tx.carried_payload()?;
-    assert_eq!(TransactionRecord::from_share(payload.as_ref())?.carried_payload()?, payload);
+    assert_eq!(TransactionRecord::from_share(payload.as_ref(), &rtdb_format::log_record::AlignedRecordFacts)?.carried_payload()?, payload);
 
     let at = |version| TimedCut { basis: Cut::new([1; 16], version), system_time: Timestamp(10 * version as i64) };
     let base = head.meta.advance(at(1))?.with_custody_edep(&CustodyEdep(first.clone()))?;
@@ -1721,7 +1721,7 @@ fn r123_xact_cover_folds_at_the_logical_cut_on_coordinator_and_terminal_replay()
         let version = 3;
         let share = payload.as_ref();
         assert!(share.sections.iter().any(|entry| entry.family() == CustodyEdep::NAME));
-        let TransactionRecord::Tx(resolved) = crate::log_entry::share_for(share, &head, owner)?;
+        let TransactionRecord::Tx(resolved) = crate::log_entry::share_for(share, &head, owner, &rtdb_format::log_record::AlignedRecordFacts)?;
         let installed = resolved.metadata().fold(&base.advance(at(version))?, Timestamp::MIN, &head.snapshot().addresses(), owner)?;
         assert_eq!(installed.index().edep_at(Version(2)), Some(first));
         assert_eq!(installed.index().edep_at(Version(version)), Some(expected));

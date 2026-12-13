@@ -57,7 +57,7 @@ fn order_escrow(state: &TransactState, request: &GuardedWrite, stored: Option<&S
     let position = state.cut().basis.position() + 1;
     let now = Timestamp(position as i64);
     let set = rtdb_fold_persisted::persisted::ReadSet::empty(state.cut());
-    super::super::state::prepare(state.head(), state.memory(), &set, Some(submit), |view| {
+    super::super::state::prepare(state.head(), state.memory(), &set, Some(submit), state.record_facts(), |view| {
         resolve_adapter(view, AdapterResolve {
             request, principal, submit, stored, position, now, canonical_request: request.canonical_request()?,
             receipt_retention: ADAPTER_RECEIPT_RETENTION, typed_places: crate::typed::placer::declared_place,
@@ -82,7 +82,7 @@ fn refused_as_revoked_issue_refuses_the_same_holders_next_redeem() -> Result<()>
     let at = plan.cut().basis.version();
     assert_eq!(plan.meta().principal_revocations().receipt(&HOLDER), Some((&row, at)));
     let entry = plan.entry()?;
-    let record = TransactionRecord::from_entry(&entry)?.unwrap();
+    let record = TransactionRecord::from_entry(&entry, &rtdb_format::log_record::AlignedRecordFacts)?.unwrap();
     let TransactionRecord::Tx(tx) = &record;
     assert_eq!(tx.metadata().trust_revocations().unwrap().rows(), std::slice::from_ref(&row));
     assert!(tx.effects().is_empty());

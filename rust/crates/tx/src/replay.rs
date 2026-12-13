@@ -924,7 +924,7 @@ impl Committed {
         // Last, at the head the record applies to: the reads its index entries derive from (wave 46 I1).
         if entry.sections.section(<rtdb_fold_persisted::sections::TxBatch as rtdb_value::schema::Schema>::NAME).is_some()
             && !self.rooted(self.version_of(lsn, entry)?)
-            && let Some(record) = TransactionRecord::from_entry(&entry.sections)?
+            && let Some(record) = TransactionRecord::from_entry(&entry.sections, self.transactions.record_facts())?
         {
             let TransactionRecord::Tx(tx) = &record;
             crate::typed::bound_places::check_replay_bounds(self.transactions.head(), tx)?;
@@ -1321,7 +1321,7 @@ impl Committed {
                 // A transaction: its batch with its metadata sections spliced back ahead of the batch's effects, which
                 // staging it again must build alike.
                 <rtdb_fold_persisted::sections::TxBatch as rtdb_value::schema::Schema>::NAME => {
-                    if let Some(record) = TransactionRecord::from_entry(&entry.sections)? {
+                    if let Some(record) = TransactionRecord::from_entry(&entry.sections, self.transactions.record_facts())? {
                         if !self.rooted(frame_version) {
                             record.check_escrow_replay_scope(cell.map(|cell| (cell, entry.epoch)))?;
                             receipt = self.transactions.apply_prefetched(&self.buffers, frame_version.0, record).await?;

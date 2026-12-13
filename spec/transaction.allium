@@ -34,6 +34,9 @@
 -- Applied tag 14 carries the placed Exact opening as opaque bytes, with the original field number and payload bytes.
 -- The placed verifier admits the opening against the certified version and signed coordinator frame.
 -- Retained receipts preserve their extension bytes and the installed runtime checks the opening against the receipt basis.
+-- The selected record facts supply the boundary of the retained opening.
+-- A reader without those facts refuses a retained extension with RECORD_EXTENSION_UNSUPPORTED.
+-- Replay and receipt reads require a strictly ordered participant set containing the coordinator and an opening version equal to the receipt basis.
 -- A database's selected runtime judges receipt ownership and the base route belongs to the single local owner.
 -- A copied decision rechecks the owner’s binding predecessor before staging, as classified by the installed receipt interpreter.
 -- Covering acknowledgements carry neither the frame nor the Xact opening.

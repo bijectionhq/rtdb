@@ -858,7 +858,7 @@ mod tests {
             frames.retain(|frame| versions.contains(&frame.version));
             assert_eq!(frames.len(), usize::from(count));
             for (index, frame) in frames.iter_mut().enumerate() {
-                let payload = TransactionRecord::from_entry(&frame.sections).unwrap().unwrap().encode().unwrap();
+                let payload = TransactionRecord::from_entry(&frame.sections, &rtdb_shard_proof::PlacedRecordFacts).unwrap().unwrap().encode().unwrap();
                 *frame = copy(frame.version, Version(cut.0 + 1 + index as u64), frame.lsn, &payload);
             }
 
@@ -1008,7 +1008,7 @@ mod tests {
         let own = sharded.own_port(shard).unwrap();
         let frames = own_tail(own.log().as_ref(), shard, base.frontier, v).await.unwrap();
         let source = frames.iter().find(|frame| frame.version == v).unwrap();
-        let payload = TransactionRecord::from_entry(&source.sections).unwrap().unwrap().encode().unwrap();
+        let payload = TransactionRecord::from_entry(&source.sections, &rtdb_shard_proof::PlacedRecordFacts).unwrap().unwrap().encode().unwrap();
         let home = sharded.home_head().unwrap();
         let map = home.meta.shard_placement();
         let epoch = map.epoch(shard).unwrap();

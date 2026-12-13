@@ -1322,7 +1322,7 @@ async fn a_shard_stream_folds_a_cross_shard_share_at_its_version_and_nothing_els
     let share = database.log.frames().into_iter().find_map(|(lsn, frame)| {
         let held = frame.version(lsn).ok()?;
         if held != at { return None; }
-        rtdb_tx::transact::TransactionRecord::from_entry(&frame.sections).ok().flatten().map(|record| record.encode().unwrap().to_vec())
+        rtdb_tx::transact::TransactionRecord::from_entry(&frame.sections, &rtdb_shard_proof::PlacedRecordFacts).ok().flatten().map(|record| record.encode().unwrap().to_vec())
     }).unwrap();
     let copy = Record::Shard(ShardRecord::Copy { v: 5, kind: CopyKind::Xact { share: share.clone(), sections: Vec::new() } });
     let (folds_at, record) = crate::owner::writer::stream_record(Version(9), &copy, &rtdb_history::Entry::default(), home.head(), ShardId::HOME).unwrap().unwrap();

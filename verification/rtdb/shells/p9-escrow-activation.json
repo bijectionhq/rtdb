@@ -63,7 +63,7 @@
         "rust/crates/tx/src/log_entry.rs"
       ],
       "require": {
-        "a copied transaction without original log scope cannot replay an issuer opening": "pub fn copied_transaction\\(sections: &HistoryEntry\\) -> Result<Option<TransactionRecord>> \\{\\s*let Some\\(transaction\\) = TransactionRecord::from_entry\\(sections\\)\\? else \\{ return Ok\\(None\\); \\};\\s*transaction\\.check_escrow_replay_scope\\(None\\)\\?;\\s*Ok\\(Some\\(transaction\\)\\)"
+        "a copied transaction without original log scope cannot replay an issuer opening": "pub fn copied_transaction\\(sections: &HistoryEntry, facts: &dyn RecordFacts\\) -> Result<Option<TransactionRecord>> \\{\\s*let Some\\(transaction\\) = TransactionRecord::from_entry\\(sections, facts\\)\\? else \\{ return Ok\\(None\\); \\};\\s*transaction\\.check_escrow_replay_scope\\(None\\)\\?;\\s*Ok\\(Some\\(transaction\\)\\)"
       }
     },
     {
@@ -79,7 +79,7 @@
         "rust/crates/shard/src/multi/replay.rs"
       ],
       "require": {
-        "Home replay checks the escrow scope before folding a copied transaction": "if let Some\\(transaction\\) = rtdb_tx::log_entry::copied_transaction\\(sections\\)\\? \\{\\s*return Ok\\(Some\\(\\(held, held, transaction\\)\\)\\);"
+        "Home replay checks the escrow scope before folding a copied transaction": "if let Some\\(transaction\\) = rtdb_tx::log_entry::copied_transaction\\(sections, &rtdb_shard_proof::PlacedRecordFacts\\)\\? \\{\\s*return Ok\\(Some\\(\\(held, held, transaction\\)\\)\\);"
       }
     }
   ]

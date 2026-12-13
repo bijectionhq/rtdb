@@ -234,7 +234,7 @@ pub fn frame_record(
         }
     };
     // A transaction is a `TxBatch` section of its entry (Pass B), whatever its record.
-    let transaction = TransactionRecord::from_entry(sections)?;
+    let transaction = TransactionRecord::from_entry(sections, &rtdb_shard_proof::PlacedRecordFacts)?;
     let body = match (record, transaction) {
         (Record::Shard(ShardRecord::Place { places, shard: owner, epoch: owner_epoch, .. }), _) => Body::Place {
             spans: places.iter().filter_map(span_of).collect(), owner: Owner { shard: *owner, epoch: *owner_epoch },

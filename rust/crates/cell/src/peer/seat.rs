@@ -55,7 +55,7 @@ impl Dialer {
     /// Certifies the exact member before disclosing the already admitted request or its authority.
     pub async fn forward_seat(
         &self, pool: &Pool, member: &Candidate, database: DatabaseId, seat: ForwardedSeat, place: Place,
-        request: &AnchoredRequest, memory: &Arc<MemoryBudget>,
+        request: &AnchoredRequest, memory: &Arc<MemoryBudget>, record_facts: &dyn rtdb_format::log_record::RecordFacts,
     ) -> Result<SeatReply<Receipt>> {
         let addr = member.record.addr();
         let (mut stream, peer) = self.dial_alpn(addr, ALPN).await?;
@@ -89,7 +89,7 @@ impl Dialer {
         match read_answer(&mut stream).await? {
             SeatAnswer::Receipt => {
                 let (bytes, _funded) = read_body(&mut stream, memory).await?;
-                Ok(SeatReply::Answered(codec::decode_receipt(&bytes)?))
+                Ok(SeatReply::Answered(codec::decode_receipt(&bytes, record_facts)?))
             }
             SeatAnswer::Moved => {
                 let (bytes, _funded) = read_body(&mut stream, memory).await?;

@@ -303,6 +303,7 @@ pub struct WriterHandle {
     tokens: Arc<dyn TokenKeyRing>,
     answer_holds: std::sync::OnceLock<Arc<dyn rtdb_tx::transact::AnswerHolds>>,
     write_features: &'static [&'static str],
+    record_facts: &'static dyn rtdb_format::log_record::RecordFacts,
     buffers: Arc<rtdb_unit_store::cache::BufferPool>,
     exact_mirror: Arc<std::sync::RwLock<Option<rtdb_fold_persisted::exact_mirror::VerifiedExactState>>>,
     on_progress: Arc<std::sync::Mutex<Option<Arc<dyn Fn() + Send + Sync>>>>,
@@ -406,6 +407,7 @@ impl WriterHandle {
     pub fn wall(&self) -> Arc<dyn rtdb_effects::WallClock> { Arc::clone(&self.wall) }
     pub fn token_keys(&self) -> Arc<dyn TokenKeyRing> { Arc::clone(&self.tokens) }
     pub fn write_features(&self) -> &'static [&'static str] { self.write_features }
+    pub fn record_facts(&self) -> &'static dyn rtdb_format::log_record::RecordFacts { self.record_facts }
     pub fn buffers(&self) -> Arc<rtdb_unit_store::cache::BufferPool> { Arc::clone(&self.buffers) }
 
     /// A lock-free mirror of the committed head, for reads that need not confirm the writer's epoch.
@@ -576,6 +578,7 @@ impl WriterHandle {
         let wall = database.wall();
         let tokens = database.token_keys();
         let write_features = database.write_view().write_features();
+        let record_facts = database.db_log.record_facts();
         let buffers = database.buffers();
         let exact_mirror = Arc::clone(&database.exact_mirror);
         let on_progress = Arc::clone(&database.on_progress);
@@ -607,6 +610,7 @@ impl WriterHandle {
             tokens,
             answer_holds: Default::default(),
             write_features,
+            record_facts,
             buffers,
             exact_mirror,
             on_progress,
@@ -1029,11 +1033,11 @@ pub fn record_min_commit_ts(
     record: &Record, sections: &rtdb_history::Entry, facts: &dyn rtdb_format::log_record::RecordFacts,
 ) -> Result<Option<Timestamp>> {
     let projection = rtdb_format::log_record::record_projection(record, facts)?;
-    if let Some(TransactionRecord::Tx(tx)) = TransactionRecord::from_entry(sections).ok().flatten() {
+    if let Some(TransactionRecord::Tx(tx)) = TransactionRecord::from_entry(sections, facts).ok().flatten() {
         return Ok(Some(tx.commit_ts()));
     }
     Ok(projection.transactions().iter().filter_map(|transaction| {
-        let TransactionRecord::Tx(tx) = rtdb_tx::log_entry::share_transaction(transaction.as_ref()).ok()?;
+        let TransactionRecord::Tx(tx) = rtdb_tx::log_entry::share_transaction(transaction.as_ref(), facts).ok()?;
         Some(tx.commit_ts())
     }).min())
 }
@@ -3600,7 +3604,7 @@ mod waiting_tests {
         let expected = [(first, time), (Lsn(first.0 + 1), time.next().unwrap())];
         for (decision, (position, time)) in decisions.into_iter().zip(expected) {
             let Planned::Append(write) = decision.unwrap() else { panic!("expected an append"); };
-            let Some(TransactionRecord::Tx(tx)) = TransactionRecord::from_entry(&write.entry.sections).unwrap() else {
+            let Some(TransactionRecord::Tx(tx)) = TransactionRecord::from_entry(&write.entry.sections, &rtdb_format::log_record::AlignedRecordFacts).unwrap() else {
                 panic!("expected a transaction record");
             };
             let version = stream.version(position).unwrap();

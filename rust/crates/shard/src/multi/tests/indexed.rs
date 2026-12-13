@@ -116,7 +116,7 @@ async fn a_typed_write_to_an_indexed_table_commits_and_its_entries_are_read_thro
 fn committed_frames(database: &Database) -> Vec<CommittedFrame> {
     database.log.frames().into_iter().filter_map(|(lsn, frame)| {
         let version = frame.version(lsn).ok()?;
-        rtdb_tx::transact::TransactionRecord::from_entry(&frame.sections).ok().flatten()?;
+        rtdb_tx::transact::TransactionRecord::from_entry(&frame.sections, &rtdb_shard_proof::PlacedRecordFacts).ok().flatten()?;
         Some(CommittedFrame { version, lsn, record: frame.record.clone(), sections: frame.sections.clone() })
     }).collect()
 }
@@ -157,7 +157,7 @@ async fn an_xact_copy_applying_a_typed_write_to_an_indexed_table_derives_its_ent
 
     // The last transaction travels as a participant's copy of a cross-shard share, at the decision's version.
     let shared = frames.pop().unwrap();
-    let payload = rtdb_tx::transact::TransactionRecord::from_entry(&shared.sections).unwrap().unwrap().encode().unwrap().to_vec();
+    let payload = rtdb_tx::transact::TransactionRecord::from_entry(&shared.sections, &rtdb_shard_proof::PlacedRecordFacts).unwrap().unwrap().encode().unwrap().to_vec();
     let copy = Record::Shard(ShardRecord::Copy { v: shared.version.0, kind: CopyKind::Xact { share: payload, sections: Vec::new() } });
     frames.push(CommittedFrame::record(Version(shared.version.0 + 1), shared.lsn, copy));
 
@@ -175,7 +175,7 @@ async fn a_decided_typed_write_applied_without_its_index_reads_is_refused_read_s
     let mut state = empty_state(&database);
     let mut applied = 0;
     for frame in &frames {
-        let record = rtdb_tx::transact::TransactionRecord::from_entry(&frame.sections).unwrap().unwrap();
+        let record = rtdb_tx::transact::TransactionRecord::from_entry(&frame.sections, &rtdb_shard_proof::PlacedRecordFacts).unwrap().unwrap();
         match state.apply(frame.version.0, record) {
             Ok(_) => applied += 1,
             Err(error) => {

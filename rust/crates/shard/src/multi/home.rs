@@ -609,7 +609,7 @@ pub(crate) fn ships_to_shards(record: &Record, sections: &rtdb_history::Entry) -
         return true;
     }
     let Ok(entry) = probe(record, sections) else { return true };
-    rtdb_tx::log_entry::gates_shard_grants(&entry, &rtdb_shard_proof::PlacedRecordFacts).unwrap_or(true) || rtdb_tx::log_entry::folds_on_shards(&entry).unwrap_or(true)
+    rtdb_tx::log_entry::gates_shard_grants(&entry, &rtdb_shard_proof::PlacedRecordFacts).unwrap_or(true) || rtdb_tx::log_entry::folds_on_shards(&entry, &rtdb_shard_proof::PlacedRecordFacts).unwrap_or(true)
 }
 
 /// Whether `sections` carry a `HistoryFloorRaised` (SHARD-v2 A13): the visible-class global a shard acknowledges.

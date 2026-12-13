@@ -75,7 +75,7 @@ impl HomeState {
 /// Identifies a committed global share in the existing placed-only Xact or Copy record.
 pub(in crate::multi) fn global_share(record: &ShardRecord) -> Result<Option<Version>> {
     let Some((v, share)) = record.share_of() else { return Ok(None) };
-    let rtdb_tx::transact::TransactionRecord::Tx(tx) = rtdb_tx::log_entry::share_transaction(share)?;
+    let rtdb_tx::transact::TransactionRecord::Tx(tx) = rtdb_tx::log_entry::share_transaction(share, &rtdb_shard_proof::PlacedRecordFacts)?;
     let opening = crate::write::receipt::open_xact_receipt(tx.receipt())?;
     Ok((tx.carries_r114_global() && tx.anchor().is_home()
         && opening.is_some_and(|opening| opening.coordinator == ShardId::HOME.0)).then_some(Version(v)))

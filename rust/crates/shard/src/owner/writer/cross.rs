@@ -1656,7 +1656,7 @@ fn decided_transaction(decided: Result<Decision>, at: Version) -> Result<std::re
         }
         Err(error) => return Ok(Err(Decided::Answered(Err(error)))),
     };
-    let Some(TransactionRecord::Tx(tx)) = TransactionRecord::from_entry(&entry)? else {
+    let Some(TransactionRecord::Tx(tx)) = TransactionRecord::from_entry(&entry, &rtdb_shard_proof::PlacedRecordFacts)? else {
         return Err(Anomaly::from_code(rtdb_fold_persisted::errors::TRANSACTION_ORDER, "A decided append holds a transaction"));
     };
     Ok(Ok(tx))

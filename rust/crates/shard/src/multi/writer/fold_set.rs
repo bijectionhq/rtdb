@@ -57,7 +57,7 @@ impl AppendFolds {
 
     /// [`Self::closed_in`] for a decided entry: one that holds no transaction writes no unit.
     pub(crate) fn closed_in_entry(&self, entry: &rtdb_history::Entry) -> Result<Option<[u8; 32]>> {
-        let Some(TransactionRecord::Tx(tx)) = TransactionRecord::from_entry(entry)? else { return Ok(None) };
+        let Some(TransactionRecord::Tx(tx)) = TransactionRecord::from_entry(entry, &rtdb_shard_proof::PlacedRecordFacts)? else { return Ok(None) };
         Ok(self.closed_in(&tx))
     }
 
@@ -65,7 +65,7 @@ impl AppendFolds {
     /// part `request`'s Publish installs at an owner (R37).
     pub(crate) fn closed_in_xact(&self, shares: &[Share], request: Option<&GuardedWrite>) -> Result<Option<[u8; 32]>> {
         for share in shares {
-            let TransactionRecord::Tx(tx) = rtdb_tx::log_entry::share_transaction(share.as_ref())?;
+            let TransactionRecord::Tx(tx) = rtdb_tx::log_entry::share_transaction(share.as_ref(), &rtdb_shard_proof::PlacedRecordFacts)?;
             if let Some(unit) = self.closed_in(&tx) {
                 return Ok(Some(unit));
             }
@@ -91,7 +91,7 @@ pub(super) fn is_binding_proposal(request: &GuardedWrite, receipt: &Receipt, dig
 }
 
 fn entry_closes_binding(frame: &ShardFrame, digest: &[u8; 32]) -> Result<bool> {
-    let Some(TransactionRecord::Tx(tx)) = TransactionRecord::from_entry(&frame.sections)? else { return Ok(false); };
+    let Some(TransactionRecord::Tx(tx)) = TransactionRecord::from_entry(&frame.sections, &rtdb_shard_proof::PlacedRecordFacts)? else { return Ok(false); };
     let request = tx.canonical_request().map(|request| request.decode()).transpose()?;
     Ok(request.is_some_and(|request| is_binding_proposal(&request, tx.receipt(), digest)))
 }

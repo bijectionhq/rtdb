@@ -31,6 +31,14 @@ impl PlacedRecordFacts {
 }
 
 impl RecordFacts for PlacedRecordFacts {
+    fn receipt_extension_len(&self, bytes: &[u8]) -> Result<usize> {
+        crate::XactOpening::retained_len(bytes)
+    }
+
+    fn validate_receipt_extension(&self, bytes: &[u8], basis: u64) -> Result<()> {
+        crate::XactOpening::from_retained(bytes, basis).map(drop)
+    }
+
     fn validate_positioned_extension(&self, extension: &Record, header: &[u8], at: u64) -> Result<()> {
         let header = crate::PlacedFrameHeader::decode(header)?;
         position::check_positioned_operation(&self.open(extension)?, &header, logkeeper_contract::Lsn(at))

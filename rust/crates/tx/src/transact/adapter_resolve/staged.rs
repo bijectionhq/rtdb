@@ -10,7 +10,7 @@ impl TransactState {
         &self, reads: &rtdb_fold_persisted::persisted::ReadSet, part: &crate::publication::Part,
     ) -> Result<Lookup<Option<rtdb_fold_persisted::history::StagedUnchangedPrefix>>> {
         use rtdb_fold_persisted::history::StagedUnchangedPrefix;
-        crate::transact::receipts::lookup_view(reads, self.head(), |view| {
+        crate::transact::receipts::lookup_view(reads, self.head(), self.record_facts(), |view| {
             let through = view.cut.basis.position();
             let definitions = definitions(view)?;
             let mut guards = BTreeSet::new();
@@ -59,7 +59,7 @@ impl TransactState {
     pub fn require_staging_units_open(
         &self, reads: &rtdb_fold_persisted::persisted::ReadSet, units: &crate::publication::StageUnits,
     ) -> Result<Lookup<()>> {
-        crate::transact::receipts::lookup_view(reads, self.head(), |view| {
+        crate::transact::receipts::lookup_view(reads, self.head(), self.record_facts(), |view| {
             let mut closed = None;
             for unit in local_staged_binding_proposals(view.meta().shard_placement(), units) {
                 match binding_unit_state(view, unit)? {

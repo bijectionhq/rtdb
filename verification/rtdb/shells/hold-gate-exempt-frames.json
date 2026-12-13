@@ -6,7 +6,7 @@
       ],
       "require": {
         "HG1 the Control stream cannot enter the hold gate": "if \\*stream == FrameStream::Control \\{\\s*return Ok\\(None\\);",
-        "HG1 only a data transaction, committing Xact, or restore enters the hold gate": "impl FrameClass for HoldFrame<\\x27_> \\{\\s*fn gated[\\s\\S]*?let Some\\(TransactionRecord::Tx\\(tx\\)\\) = TransactionRecord::from_entry\\(sections\\)\\? else \\{ return Ok\\(None\\) \\};\\s*Ok\\(Some\\(GatedFrame::Transaction\\(hold_writes\\(tx.effects\\(\\)\\)\\)\\)\\)"
+        "HG1 only a data transaction, committing Xact, or restore enters the hold gate": "impl FrameClass for HoldFrame<\\x27_> \\{\\s*fn gated[\\s\\S]*?let Some\\(TransactionRecord::Tx\\(tx\\)\\) = TransactionRecord::from_entry\\(sections, \\*facts\\)\\? else \\{ return Ok\\(None\\) \\};\\s*Ok\\(Some\\(GatedFrame::Transaction\\(hold_writes\\(tx.effects\\(\\)\\)\\)\\)\\)"
       }
     },
     {

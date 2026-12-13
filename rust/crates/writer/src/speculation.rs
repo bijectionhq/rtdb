@@ -82,6 +82,7 @@ pub(crate) struct SnapshotMark {
 /// Passive: the speculative head as the writer last published it, shared by typed reads and callers prefetching writes.
 /// Both read on the caller's task.
 pub(crate) struct DecisionSnapshot {
+    record_facts: &'static dyn rtdb_format::log_record::RecordFacts,
     pub(crate) mark: SnapshotMark,
     head: HeadState,
     /// Only the live head owns this generation's strong reference.
@@ -114,7 +115,7 @@ impl DecisionSnapshot {
             write.legal_erasure_bound = self.legal_erasure_bound;
             let frame = Frame::at(Version(self.mark.position + 1)).with_commit_ts(cut.system_time);
             let context = DecisionContext::for_write(frame, cut.system_time, write);
-            let more = match dispatch_request(&self.head, &self.memory, &reads, &kernel, context)? {
+            let more = match dispatch_request(&self.head, &self.memory, &reads, &kernel, context, self.record_facts)? {
                 Dispatched::NeedReads(more) => more,
                 Dispatched::Answered(_) | Dispatched::NotYet { .. } | Dispatched::Decided(..) | Dispatched::Publication(_) => {
                     return Ok(reads);
@@ -226,6 +227,7 @@ impl SpeculativeHead {
     /// The head as a caller may prefetch at it: the speculative head, its position and generation.
     pub(crate) fn decision_snapshot(&self) -> Result<DecisionSnapshot> {
         Ok(DecisionSnapshot {
+            record_facts: self.durable.record_facts(),
             mark: SnapshotMark { generation: self.generation, position: self.predecessor().basis.position() },
             head: self.speculative()?,
             live: Arc::downgrade(&self.live),
@@ -457,7 +459,7 @@ impl SpeculativeHead {
 
         if let Request::Publication(_) = request {
             let head = self.durable_read()?;
-            return match dispatch_request(&head, self.durable.memory(), reads, request, context)? {
+            return match dispatch_request(&head, self.durable.memory(), reads, request, context, self.durable.record_facts())? {
                 Dispatched::Publication(decision) => Ok(SpeculationDecision::Publication(decision)),
                 _ => Err(order_error("Publication dispatch produced a transaction")),
             };
@@ -484,7 +486,7 @@ impl SpeculativeHead {
             let position = self.durable.cut().basis.position();
             context.frame = Frame::at(Version(position));
             let head = self.durable_read()?;
-            return match dispatch_request(&head, self.durable.memory(), reads, request, context)? {
+            return match dispatch_request(&head, self.durable.memory(), reads, request, context, self.durable.record_facts())? {
                 Dispatched::Answered(receipt) => Ok(SpeculationDecision::Answer(receipt)),
                 Dispatched::NotYet { retry_after } => Ok(SpeculationDecision::NotYet { retry_after }),
                 Dispatched::NeedReads(keys) => Ok(SpeculationDecision::NeedReads(keys)),
@@ -502,7 +504,7 @@ impl SpeculativeHead {
             None => self.speculative()?,
         };
         let context = context.with_committed_fence_head(&self.durable.head().meta);
-        let (prepared, write) = match dispatch_request(&head, self.durable.memory(), reads, request, context)? {
+        let (prepared, write) = match dispatch_request(&head, self.durable.memory(), reads, request, context, self.durable.record_facts())? {
             Dispatched::Answered(receipt) => return Ok(SpeculationDecision::Answer(receipt)),
             Dispatched::NotYet { retry_after } => return Ok(SpeculationDecision::NotYet { retry_after }),
             Dispatched::NeedReads(keys) => return Ok(SpeculationDecision::NeedReads(keys)),

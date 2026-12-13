@@ -141,7 +141,7 @@ async fn a_split_gives_the_givers_headroom_back_so_the_receiver_refuses_only_at_
     let handoff = crate::split(&database.home, &mut home, ShardId(1), vec![quarter(0x40)]).await.unwrap();
     let folds: Vec<_> = database.log.stream_end(ShardId::HOME, before_split).await.unwrap().into_iter()
         .filter_map(|frame| {
-            let tx = rtdb_tx::transact::TransactionRecord::from_entry(&frame.sections).unwrap()?;
+            let tx = rtdb_tx::transact::TransactionRecord::from_entry(&frame.sections, &rtdb_shard_proof::PlacedRecordFacts).unwrap()?;
             let rtdb_tx::transact::TransactionRecord::Tx(tx) = tx;
             tx.effects().iter().any(rtdb_tx::typed::bound_places::writes_parent).then_some(frame.version)
         }).collect();
@@ -200,7 +200,7 @@ async fn a_split_seated_on_another_node_folds_before_place_and_does_not_fold_aga
         .await.unwrap();
     let first = database.log.stream_end(ShardId::HOME, before).await.unwrap();
     let fold = first.iter().find(|frame| {
-        let tx = rtdb_tx::transact::TransactionRecord::from_entry(&frame.sections).unwrap();
+        let tx = rtdb_tx::transact::TransactionRecord::from_entry(&frame.sections, &rtdb_shard_proof::PlacedRecordFacts).unwrap();
         tx.is_some_and(|rtdb_tx::transact::TransactionRecord::Tx(tx)| tx.effects().iter().any(rtdb_tx::typed::bound_places::writes_parent))
     }).expect("the giver folded headroom");
     assert!(fold.version < handoff.place);

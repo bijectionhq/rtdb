@@ -167,10 +167,10 @@ impl HomeResume {
             return Ok(());
         }
         // A transaction is its entry's `TxBatch` section (Pass B); a cross-shard share is an `Xact`'s or a copy's.
-        let tx = match (rtdb_tx::transact::TransactionRecord::from_entry(sections)?, record) {
+        let tx = match (rtdb_tx::transact::TransactionRecord::from_entry(sections, &rtdb_shard_proof::PlacedRecordFacts)?, record) {
             (Some(rtdb_tx::transact::TransactionRecord::Tx(tx)), _) => Some(tx),
             (None, Record::Shard(record)) => match record.share_of() {
-                Some((_, share)) => match rtdb_tx::log_entry::share_transaction(share)? {
+                Some((_, share)) => match rtdb_tx::log_entry::share_transaction(share, &rtdb_shard_proof::PlacedRecordFacts)? {
                     rtdb_tx::transact::TransactionRecord::Tx(tx) => Some(tx),
                 },
                 None => None,

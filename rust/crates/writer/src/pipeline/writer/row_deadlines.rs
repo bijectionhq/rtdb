@@ -55,8 +55,8 @@ pub struct OwnerLaneEdit {
 impl DeadlineEdits {
     /// Every transaction's removals count, however it was decided: a typed or SQL delete, erase or drop, the expired-row
     /// sweep, or an erase resolution ([`rtdb_tx::transact::db_writer::row_removals`]).
-    fn from_append(write: &Append, restore: u64, reactions: Option<&OwnerReactions>, has_index: bool) -> Result<Option<Self>> {
-        let Some(TransactionRecord::Tx(tx)) = TransactionRecord::from_entry(&write.entry.sections)? else {
+    fn from_append(write: &Append, restore: u64, reactions: Option<&OwnerReactions>, has_index: bool, facts: &dyn rtdb_format::log_record::RecordFacts) -> Result<Option<Self>> {
+        let Some(TransactionRecord::Tx(tx)) = TransactionRecord::from_entry(&write.entry.sections, facts)? else {
             let rewind = if has_index {
                 write.entry.sections.decode_section::<rtdb_history::lineage::Restored>()?.map(|restore| ReactionRewind {
                     at: write.version, position: restore.position, cap: Timestamp(restore.cap),
@@ -144,7 +144,7 @@ impl DeadlineEdits {
         facts: &dyn rtdb_format::log_record::RecordFacts,
     ) -> Result<Option<Self>> {
         let projection = rtdb_format::log_record::record_projection(record, facts)?;
-        let Some(tx) = rtdb_tx::log_entry::frame_transaction(&projection, sections)? else { return Ok(None) };
+        let Some(tx) = rtdb_tx::log_entry::frame_transaction(&projection, sections, facts)? else { return Ok(None) };
         Self::of_frame_transaction(&tx, staged)
     }
 
@@ -176,7 +176,7 @@ impl DeadlineEdits {
         keys: &rtdb_keys::lineage::LineageKeys, can_arm: bool, guarded: &GuardedElsewhere,
     ) -> Result<Option<Self>> {
         let projection = rtdb_format::log_record::record_projection(record, facts)?;
-        let Some(tx) = rtdb_tx::log_entry::frame_transaction(&projection, sections)? else { return Ok(None) };
+        let Some(tx) = rtdb_tx::log_entry::frame_transaction(&projection, sections, facts)? else { return Ok(None) };
         let custody = match projection {
             rtdb_format::log_record::RecordProjection::Copy(_) => ReactionCustody::Copied,
             _ => ReactionCustody::Decided(guarded.clone()),
@@ -568,8 +568,9 @@ impl DeadlineBatch {
 
     pub(super) fn from_writes(
         writes: &mut [Append], objects: Option<&RegisterStore>, restore: u64, reactions: Option<&OwnerReactions>,
+        facts: &dyn rtdb_format::log_record::RecordFacts,
     ) -> Result<Option<Self>> {
-        let edits = writes.iter().map(|write| DeadlineEdits::from_append(write, restore, reactions, objects.is_some())).collect::<Result<Vec<_>>>()?;
+        let edits = writes.iter().map(|write| DeadlineEdits::from_append(write, restore, reactions, objects.is_some(), facts)).collect::<Result<Vec<_>>>()?;
         if objects.is_none() {
             if edits.iter().flatten().any(|edits| !edits.edits.is_empty() || !edits.automatic.entries.is_empty()
                 || edits.reactions.is_some() || edits.keyed.is_some() || !edits.lanes.is_empty())

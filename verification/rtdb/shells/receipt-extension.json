@@ -13,7 +13,8 @@
         "rust/crates/tx/src/transact/outcome.rs"
       ],
       "require": {
-        "retained transaction framing copies the extension bytes exactly": "let Some\\(extension\\) = &receipt\\.extension else \\{ return encoded \\};\\s*let mut bytes = XACT_RECEIPT\\.to_vec\\(\\);\\s*bytes\\.extend\\(extension\\);\\s*bytes\\.extend\\(encoded\\);[\\s\\S]*?let \\(extension, body\\) = bytes\\.split_at_checked\\(end\\)\\.ok_or_else\\(invalid_record\\)\\?;\\s*Ok\\(\\(Some\\(extension\\.to_vec\\(\\)\\), body\\)\\)"
+        "retained transaction framing copies the extension bytes exactly": "let Some\\(extension\\) = &receipt\\.extension else \\{ return encoded \\};\\s*let mut bytes = XACT_RECEIPT\\.to_vec\\(\\);\\s*bytes\\.extend\\(extension\\);\\s*bytes\\.extend\\(encoded\\);[\\s\\S]*?let \\(extension, body\\) = bytes\\.split_at_checked\\(end\\)\\.ok_or_else\\(invalid_record\\)\\?;\\s*Ok\\(\\(Some\\(extension\\.to_vec\\(\\)\\), body\\)\\)",
+        "the installed record facts supply the retained receipt extension boundary": "let Some\\(bytes\\) = bytes\\.strip_prefix\\(XACT_RECEIPT\\) else \\{ return Ok\\(\\(None, bytes\\)\\) \\};\\s*let end = facts\\.receipt_extension_len\\(bytes\\)\\?;\\s*let \\(extension, body\\) = bytes\\.split_at_checked\\(end\\)\\.ok_or_else\\(invalid_record\\)\\?;"
       }
     },
     {
@@ -34,6 +35,22 @@
       "require": {
         "the placed runtime validates the opening and derives the anchor owner even without a coordinator": "let coordinator = open_xact_receipt\\(receipt\\)\\?\\.map\\(\\|opening\\| ShardId\\(opening\\.coordinator\\)\\);\\s*let anchor_owner = self\\.owner\\(head, anchor\\.anchor_cell\\(\\)\\);[\\s\\S]*?head\\.meta\\.shard_placement\\(\\)\\.owner\\(cell\\)\\.shard",
         "the runtime installs the retained opening against the actual receipt basis": "receipt\\.extension = Some\\(opening\\.retained_bytes\\(receipt\\.basis\\.position\\(\\)\\)\\?\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/receipts.rs"
+      ],
+      "require": {
+        "stored receipt reads verify a retained opening through the installed facts": "if let Some\\(extension\\) = &extension \\{\\s*facts\\.validate_receipt_extension\\(extension, receipt\\.basis\\.position\\(\\)\\)\\?;\\s*\\}\\s*receipt\\.extension = extension;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/tx/src/transact/peer.rs"
+      ],
+      "require": {
+        "forwarded receipt reads verify a retained opening through the installed facts": "if let Some\\(extension\\) = &extension \\{\\s*facts\\.validate_receipt_extension\\(extension, receipt\\.basis\\.position\\(\\)\\)\\?;\\s*\\}\\s*receipt\\.extension = extension;"
       }
     }
   ]

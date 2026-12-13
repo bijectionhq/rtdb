@@ -37,7 +37,7 @@ pub async fn probe_single_log_descendant_bindings(
     let table = binding::table().table_ref();
     let def = Defined::fresh(binding::definition());
     let (results, _) = super::super::read_until(head, buffers, admission, BTreeSet::new(), |reads| {
-        super::super::receipts::lookup_view(reads, head, |view| {
+        super::super::receipts::lookup_view(reads, head, &rtdb_format::log_record::AlignedRecordFacts, |view| {
             if view.meta().table(&table).is_none() {
                 return Ok(vec![DescendantBindingProbe::NotLive; bindings.len()]);
             }
@@ -71,7 +71,7 @@ pub async fn probe_descendant_binding_at_owner(
     let def = Defined::fresh(rtdb_typed::erase::binding::definition());
     let first = BTreeSet::from([ReadKey::Anchor { unit: binding.intent.unit().anchor() }]);
     let (result, _) = super::super::read_until(head, buffers, admission, first, |reads| {
-        super::super::receipts::lookup_view(reads, head, |view| {
+        super::super::receipts::lookup_view(reads, head, &rtdb_format::log_record::AlignedRecordFacts, |view| {
             let verdict = read_binding_probe(view, &def, binding, key, cell, birth, basis)?;
             if let DescendantBindingProbe::Live { unit, issued, .. } = &verdict {
                 if *issued > ceiling {

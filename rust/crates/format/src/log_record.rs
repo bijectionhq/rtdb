@@ -127,6 +127,8 @@ pub trait RecordFacts: Send + Sync {
     /// Checks the operation at its retained frame's position using the original header bytes.
     fn validate_positioned_extension(&self, extension: &Record, header: &[u8], at: u64) -> Result<()>;
     fn project_extension(&self, extension: &Record) -> Result<RecordProjection>;
+    fn receipt_extension_len(&self, bytes: &[u8]) -> Result<usize>;
+    fn validate_receipt_extension(&self, bytes: &[u8], basis: u64) -> Result<()>;
 }
 
 /// Reservations are folded from their dedicated edit and have no operation projection.
@@ -141,6 +143,14 @@ pub struct AlignedRecordFacts;
 
 impl RecordFacts for AlignedRecordFacts {
     fn project_extension(&self, _: &Record) -> Result<RecordProjection> {
+        Err(extension_unsupported())
+    }
+
+    fn receipt_extension_len(&self, _: &[u8]) -> Result<usize> {
+        Err(extension_unsupported())
+    }
+
+    fn validate_receipt_extension(&self, _: &[u8], _: u64) -> Result<()> {
         Err(extension_unsupported())
     }
 

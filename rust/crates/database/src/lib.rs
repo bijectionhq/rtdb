@@ -174,6 +174,7 @@ impl DatabaseHandle {
     }
 
     pub fn database_id(&self) -> [u8; 16] { self.database_id }
+    pub fn record_facts(&self) -> &'static dyn rtdb_format::log_record::RecordFacts { self.writes.record_facts() }
     pub fn monotonic(&self) -> Arc<dyn rtdb_effects::Monotonic> { Arc::clone(&self.monotonic) }
     pub fn wall(&self) -> Arc<dyn rtdb_effects::WallClock> { Arc::clone(&self.wall) }
     pub fn files(&self) -> self::read_files::DatabaseFiles { Arc::clone(&self.buffers).into() }

@@ -128,7 +128,7 @@
         "rust/crates/tx/src/transact/receipts.rs"
       ],
       "require": {
-        "retained decoding gets its anchor from the stored row (receipt anchor ruling)": "reads\\.receipt_at\\(anchor, namespace, key\\)\\?\\.map\\(\\|row\\| StoredReceipt::decode\\(&row\\.encoded, row\\.anchor\\)\\)\\.transpose\\(\\)"
+        "retained decoding gets its anchor from the stored row (receipt anchor ruling)": "reads\\.receipt_at\\(anchor, namespace, key\\)\\?\\.map\\(\\|row\\| StoredReceipt::decode\\(&row\\.encoded, row\\.anchor, reads\\.record_facts\\(\\)\\)\\)\\.transpose\\(\\)"
       }
     },
     {

@@ -1317,7 +1317,7 @@ impl ShardWriter {
                     let expiries = self.staged_expiries(grant.version)?;
                     let changes_table_placement = self.shard == ShardId::HOME
                         && (self.pipeline.newest_staged().is_some_and(|(_, write)| write.renews_tables())
-                            || matches!(TransactionRecord::from_entry(&entry)?,
+                            || matches!(TransactionRecord::from_entry(&entry, &rtdb_shard_proof::PlacedRecordFacts)?,
                                 Some(TransactionRecord::Tx(tx)) if !tx.declared_placements().is_empty()));
                     let mut frame = ShardFrame::sections(grant.version, entry).with_expiries(expiries);
                     if changes_table_placement {
@@ -1575,7 +1575,7 @@ impl ShardWriter {
             _ => {}
         }
         // A global transaction is home's transaction entry: its metadata sections and its `TxBatch` (Pass B).
-        if let Some(TransactionRecord::Tx(tx)) = TransactionRecord::from_entry(&global.sections)? {
+        if let Some(TransactionRecord::Tx(tx)) = TransactionRecord::from_entry(&global.sections, &rtdb_shard_proof::PlacedRecordFacts)? {
             self.pipeline.fold_global(tx.metadata(), global.version.0, tx.receipt().system_time)?;
             // A table's placement class reaches every shard here (SHARD-v1 V6, §7), before any later version:
             // the shard keys and routes the table's rows by it from its next decision on.
@@ -1670,14 +1670,14 @@ pub(crate) fn stream_record(
     version: Version, record: &Record, sections: &rtdb_history::Entry, head: &HeadState, own: ShardId,
 ) -> Result<Option<(Version, TransactionRecord)>> {
     // A transaction is its entry's `TxBatch` section (Pass B), whatever its record.
-    if let Some(TransactionRecord::Tx(tx)) = TransactionRecord::from_entry(sections)? {
+    if let Some(TransactionRecord::Tx(tx)) = TransactionRecord::from_entry(sections, &rtdb_shard_proof::PlacedRecordFacts)? {
         let tx = if tx.metadata().owner_counter_edit().is_some() { tx.with_kept_owner(own) } else { tx };
         return Ok(Some((version, TransactionRecord::Tx(tx))));
     }
     Ok(match record {
         Record::Shard(record) => match record.share_of() {
             Some((v, share)) => {
-                let transaction = rtdb_tx::log_entry::share_for(share, head, own)?;
+                let transaction = rtdb_tx::log_entry::share_for(share, head, own, &rtdb_shard_proof::PlacedRecordFacts)?;
                 let TransactionRecord::Tx(tx) = &transaction;
                 // A resumed Home can re-mail a copy already covered by this owner's installed state.
                 if matches!(record, ShardRecord::Copy { .. }) && tx.carries_r114_global()
@@ -1708,7 +1708,7 @@ pub(crate) fn holds_transaction(sections: &rtdb_history::Entry) -> bool {
 /// The shards other than `own` that the anchor changes and markers of the decided `entry` lie at by `head`'s placement
 /// (SHARD-v2 §5.1 K2, K3): empty for a decision that attaches nothing, or only at anchors and cells `own` owns.
 fn attaches_elsewhere(entry: &rtdb_history::Entry, head: &HeadState, own: ShardId) -> Result<BTreeSet<ShardId>> {
-    let Some(TransactionRecord::Tx(tx)) = TransactionRecord::from_entry(entry)? else { return Ok(BTreeSet::new()) };
+    let Some(TransactionRecord::Tx(tx)) = TransactionRecord::from_entry(entry, &rtdb_shard_proof::PlacedRecordFacts)? else { return Ok(BTreeSet::new()) };
     let placement = head.meta.shard_placement();
     Ok(tx.effects().iter().filter_map(|effect| match effect {
         rtdb_tx::transact::Effect::Anchor { unit, .. } => Some(placement.owner(unit.cell()).shard),

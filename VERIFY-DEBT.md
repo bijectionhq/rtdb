@@ -5963,3 +5963,7 @@ Rust regressions are written and remain unrun under resume item 31.
 - PC-D10 shared family-head model.
   Use the owner-phase `verification/run.py` command above and check the binding scenario and its nine controls in `verification/cases/tla-FamilyHead.json`.
   Exercise the concrete mint and request expiry boundaries and active Submit, Stage, Publish, historical restore and source registration callers after the E1 and E4 mounts.
+
+## Record-family review receipt framing and opening validation
+
+- Run `cargo test --locked -p rtdb-tx --lib placed_extension_survives_share_and_retained_receipt_encoding`, `cargo test --locked -p rtdb-shard-proof --lib exact_applied_extension_keeps_the_old_message_payload`, `cargo test --locked -p rtdb-shard --lib malformed_retained_openings_refuse_on_replay_and_receipt_read`, `cargo test --locked -p rtdb-host --features shard --test placed_typed commit_relative_deadlines_share_the_cross_owner_grant`, and the hosted placed binding resend and retained receipt regressions.

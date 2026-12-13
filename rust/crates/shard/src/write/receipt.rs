@@ -12,6 +12,8 @@ use rtdb_value::{error::Result, id::Place};
 pub(crate) struct PlacedReceiptReplay;
 
 impl ReceiptReplay for PlacedReceiptReplay {
+    fn record_facts(&self) -> &'static dyn rtdb_format::log_record::RecordFacts { &rtdb_shard_proof::PlacedRecordFacts }
+
     fn route(&self, head: &HeadState, receipt: &Receipt, anchor: Place) -> Result<ReceiptRoute> {
         if !head.meta.placed() {
             return AlignedReceiptReplay.route(head, receipt, anchor);
@@ -59,6 +61,75 @@ mod tests {
     use rtdb_shard_proof::record::ShardRecord;
     use rtdb_tx::transaction_api::settlement::Outcome;
     use rtdb_value::{coord::Cut, timestamp::Timestamp};
+
+    #[tokio::test]
+    async fn malformed_retained_openings_refuse_on_replay_and_receipt_read() -> Result<()> {
+        use rtdb_fold_persisted::catalog::Admission;
+        use rtdb_format::log_record::AlignedRecordFacts;
+        use rtdb_history::certificate::Invalid;
+        use rtdb_shard_proof::PlacedRecordFacts;
+        use rtdb_tx::transact::{Effects, GuardedWrite, Lookup, Resolved, Row, RowEffect, TransactionRecord, peer, read_until};
+        use rtdb_value::id::{EntityId, TableRef};
+        use rtdb_unit_store::crypt::tokens::VerifiedClaims;
+
+        let database = crate::test_support::DATABASE;
+        let cell = crate::test_support::Cell::new();
+        cell.create(database).await;
+        let writer = cell.writer(database, 1).await;
+        let head = writer.head();
+        let meta = rtdb_fold_persisted::catalog::roots::admit_placed_birth(&head.meta)?;
+        let meta = meta.fold_shard_record(&ShardRecord::Place {
+            places: vec![PlaceRange::Prefixes { start: [0x40, 0, 0, 0], end: Some([0x60, 0, 0, 0]) }],
+            shard: ShardId(1), epoch: 1, seat: None,
+        }, 3)?;
+        let mut state = placed_state(head.with_meta(Arc::new(meta)), MemoryBudget::new(1 << 24));
+        let before = state.cut();
+        let position = before.basis.position() + 1;
+        let now = Timestamp(before.system_time.0.max(0) + 1);
+        let request = GuardedWrite {
+            key: vec![9; 16], require: Vec::new(), window: Default::default(), guards: Vec::new(),
+            then: Effects::rows(vec![RowEffect::Put {
+                table: TableRef::new("public", "docs"), if_absent: false,
+                rows: vec![Row { id: EntityId::Integer(1), valid: None, cells: Default::default() }],
+            }]),
+            otherwise: Effects::default(), requires: Vec::new(), adapter: None,
+            request_digest: None, request_memory: None, anchor: Place::Home,
+        };
+        let mut admission = Admission::read(state.memory())?;
+        let (tx, _) = read_until(state.head(), &writer.buffers(), &mut admission, state.read_keys(&request, None), |reads| {
+            match state.resolve(&request, reads, position, now, &[], &VerifiedClaims::default())? {
+                Resolved::NeedReads(keys) => Ok(Lookup::NeedReads(keys)),
+                Resolved::Decided(plan, _) => Ok(Lookup::Found(plan.into_record())),
+                _ => panic!("a new write must append"),
+            }
+        }).await?;
+        let TransactionRecord::Tx(tx) = tx;
+        let opening = XactOpening { version: position, coordinator: 1, participants: vec![0, 1] };
+        let good = opening.retained_bytes(position)?;
+        let mut unsorted = good.clone();
+        unsorted[16..20].copy_from_slice(&1_u32.to_be_bytes());
+        unsorted[20..24].copy_from_slice(&0_u32.to_be_bytes());
+        let mut other_version = good.clone();
+        other_version[..8].copy_from_slice(&(position + 1).to_be_bytes());
+        let invalid = Invalid::Ack.anomaly().code;
+        for extension in [unsorted, other_version] {
+            let record = TransactionRecord::Tx(tx.clone().with_extension(Some(extension)));
+            let bytes = record.encode()?;
+            let record = TransactionRecord::decode(&bytes, &PlacedRecordFacts)?;
+            let TransactionRecord::Tx(decoded) = &record;
+            let receipt_bytes = peer::encode_receipt(decoded.receipt())?;
+            assert_eq!(peer::decode_receipt(&receipt_bytes, &PlacedRecordFacts).unwrap_err().code, invalid);
+            assert_eq!(peer::decode_receipt(&receipt_bytes, &AlignedRecordFacts).unwrap_err().code,
+                rtdb_format::errors::RECORD_EXTENSION_UNSUPPORTED);
+            assert_eq!(state.apply(position, record).unwrap_err().code, invalid);
+            assert_eq!(state.cut(), before);
+        }
+        let valid = TransactionRecord::Tx(tx.with_extension(Some(good.clone())));
+        let receipt = state.apply(position, valid)?.expect("the valid opening replays");
+        let bytes = peer::encode_receipt(&receipt)?;
+        assert_eq!(peer::decode_receipt(&bytes, &PlacedRecordFacts)?.extension, Some(good));
+        Ok(())
+    }
 
     #[tokio::test]
     async fn an_opening_free_placed_receipt_routes_to_its_anchor_owner() {

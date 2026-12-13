@@ -199,7 +199,7 @@ impl Authority {
             self.open_owner_reactions().await.map_err(AttemptError::BeforeAppend)?;
         }
         let row_deadlines = row_deadlines::DeadlineBatch::from_writes(
-            &mut writes, self.row_deadline_store.as_ref(), self.restore, self.owner_reactions.as_ref(),
+            &mut writes, self.row_deadline_store.as_ref(), self.restore, self.owner_reactions.as_ref(), self.db_log.record_facts(),
         ).map_err(AttemptError::BeforeAppend)?;
         let cut = acknowledged::Cut { log_number: self.db_log.number(), epoch: self.writer_epoch.epoch.0, through: expected.0 };
         self.next = next(expected).map_err(AttemptError::Local)?;

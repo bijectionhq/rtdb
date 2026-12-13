@@ -235,9 +235,10 @@ pub fn dispatch_request(
     reads: &ReadSet,
     request: &Request,
     context: DecisionContext<'_>,
+    facts: &dyn rtdb_format::log_record::RecordFacts,
 ) -> Result<Dispatched> {
     if let Request::Publication(_) = request {
-        let reads = db_writer::Reads::new(reads, head);
+        let reads = db_writer::Reads::new(reads, head, facts);
         let view = View { head, cut: head.cut(), reads: &reads };
         return match dispatch(&view, request, context)? {
             DispatchOutcome::Publication(decision) => Ok(Dispatched::Publication(decision)),
@@ -248,7 +249,7 @@ pub fn dispatch_request(
         Request::Write(write) => write.adapter_submit().map(|(_, submit)| submit),
         _ => None,
     };
-    let resolved = state::prepare(head, memory, reads, submit, |view| {
+    let resolved = state::prepare(head, memory, reads, submit, facts, |view| {
         match dispatch(view, request, context)? {
             DispatchOutcome::Transaction(decision) => Ok(decision),
             DispatchOutcome::Publication(_) => Err(order_error("Transaction dispatch produced a publication")),
@@ -411,7 +412,7 @@ mod tests {
         let mut admission = Admission::read(memory)?;
         let mut reads = prefetch(head, buffers, &keys, cut, &mut admission).await?;
         loop {
-            match dispatch_request(head, memory, &reads, request, context)? {
+            match dispatch_request(head, memory, &reads, request, context, state.record_facts())? {
                 Dispatched::NeedReads(more) => {
                     reads.merge(prefetch(head, buffers, &more, cut, &mut admission).await?)?;
                 }
@@ -601,10 +602,10 @@ mod tests {
         let families: Vec<&str> = entry.sections().iter().map(|section| section.family()).collect();
         assert_eq!(families, [TableDefinitions::NAME, TxBatch::NAME]);
         let batch: TxBatch = entry.decode_section().unwrap().unwrap();
-        let TransactionRecord::Tx(bare) = TransactionRecord::decode(&batch.payload).unwrap();
+        let TransactionRecord::Tx(bare) = TransactionRecord::decode(&batch.payload, &rtdb_format::log_record::AlignedRecordFacts).unwrap();
         assert!(bare.metadata().is_empty(), "the batch carries no metadata of its own");
         assert_eq!(bare.effects(), decided.effects());
-        let Some(TransactionRecord::Tx(replayed)) = TransactionRecord::from_entry(&entry).unwrap() else {
+        let Some(TransactionRecord::Tx(replayed)) = TransactionRecord::from_entry(&entry, &rtdb_format::log_record::AlignedRecordFacts).unwrap() else {
             panic!("the entry holds a transaction");
         };
         assert_eq!((replayed.metadata(), replayed.effects()), (decided.metadata(), decided.effects()));
@@ -613,7 +614,7 @@ mod tests {
         let smuggled = rtdb_history::Entry::new(vec![rtdb_value::schema::Framed::encode(&TxBatch {
             payload: prepared.record().encode().unwrap().to_vec(), objects: Vec::new(),
         }).unwrap().into_untyped()]).unwrap();
-        assert_eq!(TransactionRecord::from_entry(&smuggled).unwrap_err().code.name, "rtdb/invalid-resolved-transaction",
+        assert_eq!(TransactionRecord::from_entry(&smuggled, &rtdb_format::log_record::AlignedRecordFacts).unwrap_err().code.name, "rtdb/invalid-resolved-transaction",
             "a batch that carries metadata of its own is refused");
 
         let mut leader = state.clone();
@@ -702,7 +703,7 @@ mod tests {
                 panic!("the write appends");
             };
             let entry = prepared.entry().unwrap();
-            let Some(replayed) = TransactionRecord::from_entry(&entry).unwrap() else { panic!("the entry holds a transaction") };
+            let Some(replayed) = TransactionRecord::from_entry(&entry, &rtdb_format::log_record::AlignedRecordFacts).unwrap() else { panic!("the entry holds a transaction") };
             leader.apply(position, prepared.into_record()).unwrap();
             follower.apply(position, replayed).unwrap();
         }

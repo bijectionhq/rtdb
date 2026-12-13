@@ -79,7 +79,7 @@ pub async fn fold_exact(
             continue;
         }
         // A transaction is its entry's `TxBatch` section (Pass B); any other sections are a global record's.
-        if let Some(transaction) = rtdb_tx::transact::TransactionRecord::from_entry(&frame.sections)? {
+        if let Some(transaction) = rtdb_tx::transact::TransactionRecord::from_entry(&frame.sections, &rtdb_shard_proof::PlacedRecordFacts)? {
             state.apply_prefetched(buffers, frame.version.0, transaction).await?;
             continue;
         }
@@ -98,7 +98,7 @@ pub async fn fold_exact(
         match &frame.record {
             Record::Shard(record @ (ShardRecord::Xact { .. } | ShardRecord::Copy { .. })) => {
                 if let Some((v, share)) = record.share_of() {
-                    let record = rtdb_tx::log_entry::share_for(share, state.head(), own)?;
+                    let record = rtdb_tx::log_entry::share_for(share, state.head(), own, &rtdb_shard_proof::PlacedRecordFacts)?;
                     state.apply_prefetched(buffers, v, record).await?;
                 }
             }
@@ -200,7 +200,7 @@ async fn fold_global(state: &mut TransactState, buffers: &Arc<BufferPool>, globa
 async fn fold_bound_deletes(
     state: &mut TransactState, buffers: &Arc<BufferPool>, version: Version, sections: &rtdb_history::Entry, own: ShardId,
 ) -> Result<()> {
-    let Some(TransactionRecord::Tx(tx)) = TransactionRecord::from_entry(sections)? else { return Ok(()) };
+    let Some(TransactionRecord::Tx(tx)) = TransactionRecord::from_entry(sections, &rtdb_shard_proof::PlacedRecordFacts)? else { return Ok(()) };
     let folded = state.cut().basis.position();
     if own == ShardId::HOME || version.0 <= folded {
         return Ok(());
@@ -220,7 +220,7 @@ mod passive {
     /// the transaction took, and the placement classes it declares into the table catalog. An entry without a transaction
     /// folds nothing here.
     pub(super) fn fold_table_free_meta(state: &mut TransactState, version: Version, sections: &rtdb_history::Entry) -> Result<()> {
-        let Some(TransactionRecord::Tx(tx)) = rtdb_tx::transact::TransactionRecord::from_entry(sections)? else {
+        let Some(TransactionRecord::Tx(tx)) = rtdb_tx::transact::TransactionRecord::from_entry(sections, &rtdb_shard_proof::PlacedRecordFacts)? else {
             if let Some(edit) = rtdb_tx::transact::read_trust_only(sections)? {
                 state.fold_control(|head| head.with_trust_revocations(&edit, version))?;
             }

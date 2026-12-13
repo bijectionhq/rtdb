@@ -237,10 +237,10 @@ impl ShardWriter {
     /// by the placement map it applied, as a replay of the `Adopted` folds it: a transaction at its own version, a
     /// cross-shard share at its slot's, and nothing for any other record or for one this state already holds.
     async fn fold_copied(&mut self, held: Version, record: &Record, sections: &rtdb_history::Entry) -> Result<()> {
-        let (at, transaction) = match (rtdb_tx::transact::TransactionRecord::from_entry(sections)?, record) {
+        let (at, transaction) = match (rtdb_tx::transact::TransactionRecord::from_entry(sections, &rtdb_shard_proof::PlacedRecordFacts)?, record) {
             (Some(transaction), _) => (held, transaction),
             (None, Record::Shard(record)) => match record.share_of() {
-                Some((v, share)) => (Version(v), rtdb_tx::log_entry::share_transaction(share)?),
+                Some((v, share)) => (Version(v), rtdb_tx::log_entry::share_transaction(share, &rtdb_shard_proof::PlacedRecordFacts)?),
                 None => return Ok(()),
             },
             _ => return Ok(()),

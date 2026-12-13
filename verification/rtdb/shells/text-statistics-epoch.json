@@ -5,7 +5,7 @@
         "rust/crates/tx/src/transact/state.rs"
       ],
       "require": {
-        "a routed share stages correction authoring at its own predecessor": "(?s)pub async fn author_owner_text_erase\\(.*?let cut = Cut \\{ basis: receipt\\.basis, system_time: receipt\\.system_time \\};.*?text_writes: RecordTextWrites::AuthorOwner\\(owner\\).*?let reads = Reads::new\\(&held, &self\\.head\\);.*?stage\\(&self\\.head, cut, share\\.commit_ts, record,.*?return staged\\.map\\(\\|staged\\| staged\\.sections\\.text_erase\\);",
+        "a routed share stages correction authoring at its own predecessor": "(?s)pub async fn author_owner_text_erase\\(.*?let cut = Cut \\{ basis: receipt\\.basis, system_time: receipt\\.system_time \\};.*?text_writes: RecordTextWrites::AuthorOwner\\(owner\\).*?let reads = Reads::new\\(&held, &self\\.head, self\\.record_facts\\(\\)\\);.*?stage\\(&self\\.head, cut, share\\.commit_ts, record,.*?return staged\\.map\\(\\|staged\\| staged\\.sections\\.text_erase\\);",
         "exact SQL erase replay prefetches locality history only for legacy invalidation": "(?s)fn index_reads\\(.*?Effect::EraseVersions \\{ iid, \\.\\. \\} if class\\.column\\(\\)\\.is_some_and\\(\\|column\\| column != \"_id\"\\).*?tx\\.text_erase\\(\\)\\.is_none_or\\(\\|evidence\\| \\{\\s*evidence\\.has_sources\\(\\) && self\\.head\\.meta\\.has_unbacked_text_checkpoints\\(table\\)\\s*\\}\\).*?sql_indexes\\(\\)\\.any\\(\\|declaration\\| declaration\\.kind == rtdb_fold_persisted::index::sql::SEARCH_KIND\\) => Some\\(\\*iid\\)"
       }
     },

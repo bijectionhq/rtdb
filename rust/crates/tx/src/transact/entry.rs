@@ -19,7 +19,7 @@ use rtdb_fold_persisted::{
     sections::{RowAddresses, TextEraseCorrections, TextWriteUpdates, TxBatch},
 };
 use rtdb_history::{Entry, Section};
-use rtdb_format::log_record::shard::ShardId;
+use rtdb_format::log_record::{RecordFacts, shard::ShardId};
 use rtdb_typed::generation_floor::GenerationFloors;
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
 
@@ -546,8 +546,11 @@ impl TransactionRecord {
         Ok(rtdb_format::log_record::TransactionPayload { payload: payload.to_vec(), sections })
     }
 
-    pub(crate) fn from_share(share: rtdb_format::log_record::TransactionPayloadRef<'_>) -> Result<Self> {
-        let Self::Tx(mut tx) = Self::decode(share.payload).map_err(|_| {
+    pub(crate) fn from_share(share: rtdb_format::log_record::TransactionPayloadRef<'_>, facts: &dyn RecordFacts) -> Result<Self> {
+        let Self::Tx(mut tx) = Self::decode(share.payload, facts).map_err(|error| {
+            if error.code == rtdb_format::errors::RECORD_EXTENSION_UNSUPPORTED {
+                return error;
+            }
             Anomaly::from_code(crate::errors::SHARE_INVALID, "A cross-shard share is one resolved transaction")
         })?;
         let entry = Entry::new(share.sections.to_vec())?;
@@ -592,7 +595,7 @@ impl TransactionRecord {
     /// The record `entry` appends, if it holds a transaction: its batch's record with the metadata its sections carry,
     /// remembering those sections for the replay that stages it to check. A batch that carries metadata of its own is
     /// refused: an entry carries it only as sections.
-    pub fn from_entry(entry: &Entry) -> Result<Option<Self>> {
+    pub fn from_entry(entry: &Entry, facts: &dyn RecordFacts) -> Result<Option<Self>> {
         let Some(batch) = entry.decode_section::<TxBatch>()? else {
             if entry.section(AnchorAttempts::NAME).is_some()
                 || (entry.section(CustodyEdep::NAME).is_some() && entry.section(rtdb_history::lineage::Restored::NAME).is_none()
@@ -606,7 +609,7 @@ impl TransactionRecord {
         if trust_only_batch(entry, &batch)?.is_some() {
             return Ok(None);
         }
-        let Self::Tx(mut tx) = Self::decode(&batch.payload)?;
+        let Self::Tx(mut tx) = Self::decode(&batch.payload, facts)?;
         let trust = tx.metadata.trust_revocations.take();
         let operator = tx.metadata.operator_revocations.take();
         if !tx.metadata.is_empty() {

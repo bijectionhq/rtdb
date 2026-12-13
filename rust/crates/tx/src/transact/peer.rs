@@ -3,6 +3,7 @@
 //! A session write's fingerprint is the digest of the operations its client sent, so that a resend resolved afresh
 //! is answered the decided attempt's outcome; the canonical request leaves it out, and so must not travel alone.
 
+use rtdb_format::log_record::RecordFacts;
 use prost::Message;
 use rtdb_value::error::{Anomaly, Result};
 
@@ -48,9 +49,12 @@ pub fn encode_receipt(receipt: &Receipt) -> Result<Vec<u8>> {
     Ok(outcome::with_extension(receipt, outcome::receipt(receipt)?.encode_to_vec()))
 }
 
-pub fn decode_receipt(bytes: &[u8]) -> Result<Receipt> {
-    let (extension, bytes) = outcome::split_extension(bytes)?;
+pub fn decode_receipt(bytes: &[u8], facts: &dyn RecordFacts) -> Result<Receipt> {
+    let (extension, bytes) = outcome::split_extension(bytes, facts)?;
     let mut receipt = outcome::receipt_of(Some(crate::family::decode(bytes)?))?;
+    if let Some(extension) = &extension {
+        facts.validate_receipt_extension(extension, receipt.basis.position())?;
+    }
     receipt.extension = extension;
     Ok(receipt)
 }

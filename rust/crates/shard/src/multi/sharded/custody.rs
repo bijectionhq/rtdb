@@ -320,7 +320,7 @@ pub(super) async fn publish_scoped_masks(core: &mut WriterCore, through: Version
         let mut time = Timestamp(0);
         for share in &erase.writes {
             if share.payload.is_empty() { continue; }
-            let rtdb_tx::transact::TransactionRecord::Tx(tx) = rtdb_tx::log_entry::share_transaction(share.as_ref())?;
+            let rtdb_tx::transact::TransactionRecord::Tx(tx) = rtdb_tx::log_entry::share_transaction(share.as_ref(), &rtdb_shard_proof::PlacedRecordFacts)?;
             time = tx.receipt().system_time;
             let owner = shards.get(&share.shard).copied().unwrap_or(database);
             evidence.push((erase.v, share.shard, scoped_evidence(&tx, &meta, owner)?));

@@ -31,19 +31,30 @@ struct WireXactOpening {
 }
 
 impl XactOpening {
+    /// Length of the retained opening at the start of a receipt envelope.
+    pub fn retained_len(bytes: &[u8]) -> Result<usize> {
+        let header = bytes.first_chunk::<16>().ok_or_else(|| Invalid::Ack.anomaly())?;
+        let count = u32::from_be_bytes(header[12..].try_into().expect("four count bytes"));
+        usize::try_from(count).ok().and_then(|count| count.checked_mul(4))
+            .and_then(|length| length.checked_add(header.len()))
+            .filter(|&length| length <= bytes.len())
+            .ok_or_else(|| Invalid::Ack.anomaly())
+    }
+
     pub fn from_retained(bytes: &[u8], basis: u64) -> Result<Self> {
         let invalid = || Invalid::Ack.anomaly();
+        if Self::retained_len(bytes)? != bytes.len() {
+            return Err(invalid());
+        }
         let (version, bytes) = bytes.split_first_chunk().ok_or_else(invalid)?;
         let (coordinator, bytes) = bytes.split_first_chunk().ok_or_else(invalid)?;
-        let (count, participants) = bytes.split_first_chunk().ok_or_else(invalid)?;
+        let (_, participants) = bytes.split_first_chunk::<4>().ok_or_else(invalid)?;
         let opening = Self {
             version: u64::from_be_bytes(*version),
             coordinator: u32::from_be_bytes(*coordinator),
             participants: participants.as_chunks::<4>().0.iter().map(|id| u32::from_be_bytes(*id)).collect(),
         };
-        let expected = usize::try_from(u32::from_be_bytes(*count)).ok()
-            .and_then(|count| count.checked_mul(4));
-        if expected != Some(participants.len()) || opening.version != basis || !opening.valid() {
+        if opening.version != basis || !opening.valid() {
             return Err(invalid());
         }
         Ok(opening)

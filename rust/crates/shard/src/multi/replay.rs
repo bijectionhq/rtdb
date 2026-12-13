@@ -111,7 +111,7 @@ impl PlacedReplay for HomeReplay {
             && let Some((_, share)) = shard_record.share_of()
             && !prefix.rooted(prefix.version_of(lsn, entry)?)
         {
-            let record = rtdb_tx::log_entry::share_for(share, prefix.transactions.head(), ShardId::HOME)?;
+            let record = rtdb_tx::log_entry::share_for(share, prefix.transactions.head(), ShardId::HOME, &rtdb_shard_proof::PlacedRecordFacts)?;
             let TransactionRecord::Tx(tx) = &record;
             rtdb_tx::typed::bound_places::check_replay_bounds(prefix.transactions.head(), tx)?;
             prefix.prepare_index_reads(&record).await?;
@@ -176,7 +176,7 @@ impl PlacedReplay for HomeReplay {
                 if let Some((v, share)) = shard_record.share_of()
                     && !prefix.rooted(frame_version)
                 {
-                    let record = rtdb_tx::log_entry::share_for(share, prefix.transactions.head(), ShardId::HOME)?;
+                    let record = rtdb_tx::log_entry::share_for(share, prefix.transactions.head(), ShardId::HOME, &rtdb_shard_proof::PlacedRecordFacts)?;
                     receipt = prefix.transactions.apply(v, record)?;
                 }
             }
@@ -281,12 +281,12 @@ fn scope_control(record: &ShardRecord) -> bool {
 fn adopted_frame(
     held: Version, record: &Record, sections: &rtdb_history::Entry,
 ) -> TxResult<Option<(Version, Version, TransactionRecord)>> {
-    if let Some(transaction) = rtdb_tx::log_entry::copied_transaction(sections)? {
+    if let Some(transaction) = rtdb_tx::log_entry::copied_transaction(sections, &rtdb_shard_proof::PlacedRecordFacts)? {
         return Ok(Some((held, held, transaction)));
     }
     Ok(match record {
         Record::Shard(record) => match record.share_of() {
-            Some((v, share)) => Some((held, Version(v), rtdb_tx::log_entry::share_transaction(share)?)),
+            Some((v, share)) => Some((held, Version(v), rtdb_tx::log_entry::share_transaction(share, &rtdb_shard_proof::PlacedRecordFacts)?)),
             None => None,
         },
         _ => None,

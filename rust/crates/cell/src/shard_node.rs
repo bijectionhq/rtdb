@@ -701,7 +701,7 @@ mod tests {
         let request = rtdb_database::transaction::AnchoredRequest::Status { key: vec![1; 16], namespace };
         let dial = Dialer::new(network, sender, within, wall).unwrap();
         let reply = dial.forward_seat(&Pool::new(dial.identity().scope().pool()), &member, DatabaseId::from_log_number(1), ForwardedSeat { shard: ShardId(1), seat_epoch: 1 },
-            Place::At(9u32.to_be_bytes()), &request, &budget).await.unwrap();
+            Place::At(9u32.to_be_bytes()), &request, &budget, &rtdb_format::log_record::AlignedRecordFacts).await.unwrap();
         let SeatReply::Moved { placement } = reply else { panic!("no stale seat can answer a receipt"); };
         assert_eq!(source.reads.load(Ordering::SeqCst), 1);
         assert_eq!(placement.seat_of(ShardId(1)), Some("node-c"));

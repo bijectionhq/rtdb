@@ -618,7 +618,7 @@ impl ShardWriter {
         &self, shares: Vec<Share>, participants: &BTreeSet<ShardId>, units: &[[u8; 32]], roles: &ShareRoles<'_>,
     ) -> Result<Vec<Share>> {
         let decode = |share: &Share| -> Result<rtdb_tx::transact::ResolvedTransact> {
-            let TransactionRecord::Tx(tx) = rtdb_tx::log_entry::share_transaction(share.as_ref())?;
+            let TransactionRecord::Tx(tx) = rtdb_tx::log_entry::share_transaction(share.as_ref(), &rtdb_shard_proof::PlacedRecordFacts)?;
             Ok(tx)
         };
         let own = shares.iter().find(|share| share.shard == self.shard)
