@@ -16238,6 +16238,20 @@ class ShellTests(unittest.TestCase):
         self.check_rejected_replacements(shell, "the masked-format predicate is the encoder's own choice (SHARD-v2 R60 P1 §8)",
             "Ok(MaskedTail::of(&self.root.merges, self.tables.masked(&self.schema)?).is_some())", ("Ok(false)",))
 
+    def test_birth_deadlines_follow_the_parent_runtime_then_the_aligned_log(self):
+        shell = "birth-deadlines"
+        for law, original, replacement in (
+            ("the parent's selected lifecycle composes birth deadlines before the aligned log fallback (SHARD-v2 R60 P1 §4, seam D)",
+             "runtime.lifecycle.fork_deadlines(ForkDeadlineRequest {", "base.lifecycle.fork_deadlines(ForkDeadlineRequest {"),
+            ("the base lifecycle leaves birth deadlines to the parent's aligned log (SHARD-v2 R60 P1 §4, seam D)",
+             '''async fn fork_deadlines(&self, _: ForkDeadlineRequest<'_>) -> Result<Option<rtdb_log::deadline::RowDeadlineRoots>> {
+        Ok(None)
+    }''', "async fn fork_deadlines(&self, _: ForkDeadlineRequest<'_>) -> Result<Option<rtdb_log::deadline::RowDeadlineRoots>> { Ok(Some(Default::default())) }"),
+            ("the selected lifecycle composes deadlines from its own opened reader",
+             "birth_deadlines::compose(self.read.applied_head().await?, request)", "birth_deadlines::compose(request.other.applied_head().await?, request)"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (replacement,))
+
     def test_a_birth_takes_each_deadline_slot_from_its_holder_at_u_rewound_to_the_cut(self):
         """SHARD-v2 R60 P1 §4 seam D: per-share deadline selection, holders at u, one reaction cut, custodians joined."""
         shell = "birth-deadlines"
@@ -16286,31 +16300,31 @@ class ShellTests(unittest.TestCase):
              'filter(|change| change.to.shard == shard)', 'filter(|change| change.to.shard != shard)'),
             ("a holder whose checkpoint the trail does not reach is refused, never carried without a Place (SHARD-v2 R60 P1 §4, R73)",
              'placement.owner_at(Cell::Home, checkpoint.0)?;\n            checkpoint', 'checkpoint'),
-            ("a holder's custody carried by a Place above its newest reaction checkpoint is read again from each giver's checkpoint at the Place, before the holder's own (SHARD-v2 R60 P1 §4, R73) (cell)",
+            ("a holder's custody carried by a Place above its newest reaction checkpoint is read again from each giver's checkpoint at the Place, before the holder's own (SHARD-v2 R60 P1 §4, R73) (runtime)",
              'carry.at, birth, filter, &RowSelector::Rows(&holds)).await?;', 'position, birth, filter, &RowSelector::Rows(&holds)).await?;'),
-            ("a holder's custody carried by a Place above its newest reaction checkpoint is read again from each giver's checkpoint at the Place, before the holder's own (SHARD-v2 R60 P1 §4, R73) (cell)",
+            ("a holder's custody carried by a Place above its newest reaction checkpoint is read again from each giver's checkpoint at the Place, before the holder's own (SHARD-v2 R60 P1 §4, R73) (runtime)",
              'for carry in sources.recarries(listing.shard, checkpoint)? {', 'for carry in sources.recarries(listing.shard, None)? {'),
             ("a birth judges a giver's adoption at its u, not at the version below the Place it is asked at (SHARD-v2 R60 P1 §4, owner's ruling)",
              '*recorded <= judged)', '*recorded <= at)'),
             ("a child born where owners other than home held cells at u composes its deadline state from every listing; N = 1 takes the parent's log alone (SHARD-v2 R60 P1 §4, seam D)",
-             'if let Some(sources) = self.birth_deadline_sources(child, fork, successor).await? {', 'if let Some(sources) = None::<rtdb_shard::BirthDeadlineSources> {'),
-            ("a fork reads the placement version from the digest-pinned root of roots (SHARD-v2 R60 P1 §4 D-a) (cell)",
+             'let Some(sources) = sources else { return Ok(None); };', 'let Some(sources) = sources else { return Ok(Some(RowDeadlineRoots::default())); };'),
+            ("a fork reads the placement version from the digest-pinned root of roots (SHARD-v2 R60 P1 §4 D-a) (runtime)",
              'of_fork(home, fork.parent, placement, cut)', 'of_fork(home, fork.parent, Version(fork.at), cut)'),
-            ("a fork reads the placement version from the digest-pinned root of roots (SHARD-v2 R60 P1 §4 D-a) (cell)",
+            ("a fork reads the placement version from the digest-pinned root of roots (SHARD-v2 R60 P1 §4 D-a) (runtime)",
              'BirthPlacementVersion::from_root(home.catalog(), retained)',
              'BirthPlacementVersion::from_root(home.catalog(), other_root)'),
             ("the physical root address and digest select the folded placement version (SHARD-v2 R60 P1 §4 D-a)",
              'Ok(Self(Version(head.shard_placement().version()), registered))', 'Ok(Self(Version(registered.identity().0), registered))'),
             ("the physical root address and digest select the folded placement version (SHARD-v2 R60 P1 §4 D-a)",
              'let head = root.catalog().head_image()?', 'let head = catalog.head_image()?'),
-            ("a row's folded deadlines at the cut are read from the catalog listing whose share holds its cell (SHARD-v2 R60 P1 §4) (cell)",
+            ("a row's folded deadlines at the cut are read from the catalog listing whose share holds its cell (SHARD-v2 R60 P1 §4) (runtime)",
              'filter(|(row, _)| share.selects(row) && selected(row))', 'filter(|(row, _)| selected(row))'),
-            ("each holder listing gives the slots of the cells it held at u, rewound to exactly the cut (SHARD-v2 R60 P1 §4) (cell)",
+            ("each holder listing gives the slots of the cells it held at u, rewound to exactly the cut (SHARD-v2 R60 P1 §4) (runtime)",
              'RowSelector::Cells { ranges: &listing.share, home: listing.home,', 'RowSelector::Cells { ranges: &rtdb_value::cell::CellMask::all(), home: listing.home,'),
-            ("each holder listing gives the custody slots of the member places it held a cell of at u, one reaction cut at the end (SHARD-v2 R60 P1 §4) (cell)",
+            ("each holder listing gives the custody slots of the member places it held a cell of at u, one reaction cut at the end (SHARD-v2 R60 P1 §4) (runtime)",
              'holds_reaction(listing.shard, &sources.locator, row)', 'holds_reaction(rtdb_format::log_record::shard::ShardId::HOME, &sources.locator, row)'),
             ("a fork child born on a composed catalog is re-purged before its head is adopted (SHARD-v2 R60 RE5(b), P1 §4)",
-             '                self.repurge_composed_birth(child, fork, &sources).await?;\n', ''),
+             '        composition.repurge_composed_birth(child, fork, &sources).await?;\n', ''),
             ("every listing's database is a predecessor of a composed child's re-purge, over the child's own root (SHARD-v2 R60 RE5(b), P1 §4)",
              'std::iter::once(fork.parent).chain(owners)', 'std::iter::once(fork.parent).chain(owners.into_iter().take(0))'),
             ("every listing's database is a predecessor of a composed child's re-purge, over the child's own root (SHARD-v2 R60 RE5(b), P1 §4)",

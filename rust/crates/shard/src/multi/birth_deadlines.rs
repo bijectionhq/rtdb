@@ -11,8 +11,8 @@
 //! - A reaction custody address names no row: it is held by each holder of a cell of its member place at `u`, whose slots of the
 //!   cursor the birth joins by the handoff's rule.
 //!
-//! These are pure functions of the placement map, the listed roots and `u`; the cell reads the indices and folds them
-//! (`fold_persisted::row_deadlines`). At N = 1, and wherever no shard other than home held a cell at `u`, there is nothing to
+//! These are pure functions of the placement map, the listed roots and `u`.
+//! The shard lifecycle reads the indices and folds them through `fold_persisted::row_deadlines`. At N = 1, and wherever no shard other than home held a cell at `u`, there is nothing to
 //! compose: [`BirthDeadlines::at`] answers `None` and the child's deadline state is the parent's alone, as today.
 
 use crate::write::placement::PlacementFold;

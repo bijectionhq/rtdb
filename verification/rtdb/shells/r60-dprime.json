@@ -181,12 +181,12 @@
     },
     {
       "paths": [
-        "rust/crates/cell/src/lifecycle/seats/fork.rs"
+        "rust/crates/shard/src/database_runtime/birth_deadlines.rs"
       ],
       "require": {
-        "D′'s deadline state is composed at u = C from every owner's root its composition flushed, never from home's checkpoint alone nor at fork.at (SHARD-v2 R60 P1 §4, seam D)": "ForkCut::DeclaredLoss\\s*\\{\\s*lost\\s*\\}\\s*=>\\s*\\{[\\s\\S]*?let\\s+sources\\s+=\\s+successor\\.ok_or_else\\([\\s\\S]*?rtdb_shard::BirthDeadlineSources::of_successor\\(home,\\s+lost,\\s+sources\\.cut,\\s+&sources\\.owners\\)\\.await"
+        "D′'s deadline state is composed at u = C from every owner's root its composition flushed, never from home's checkpoint alone nor at fork.at (SHARD-v2 R60 P1 §4, seam D)": "ForkDeadlineOrigin::Loss \\{ lost, successor \\} => \\{\\s*let sources = successor\\?;\\s*BirthDeadlineSources::of_successor\\(home, lost, sources\\.cut, &sources\\.owners\\)\\.await\\?"
       },
-      "note": "Rebound for R104 RC-K11 G1 (scale limits rev 3 §7.1) on the SHARD-v2 lifecycle."
+      "note": "MOVED to the selected shard lifecycle under decision 12 and SHARD-v2 R60 P1 §4."
     },
     {
       "paths": [

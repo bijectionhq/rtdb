@@ -6114,3 +6114,11 @@ Model reseal as replacement by an injective generation unit and prove that closi
 - obligation: require collection evidence from all known and root-listed owner epochs, and carry the authenticated stream identity into the erase family membership.
 - maps-to: SHARD-v2 R1, R5c and R53
 - mutation-controls: skip a listed owner, certify an earlier epoch, or strip an independent owner stream
+
+### S2 selected birth deadline composition and typed owner wake
+
+- status: todo
+- files: `rust/crates/cell/src/lifecycle/seats/fork.rs`, `rust/crates/shard/src/database_runtime/birth_deadlines.rs`, `rust/crates/writer/src/runtime.rs`, `rust/crates/shard/src/multi/sharded.rs`
+- obligation: Preserve the registered cut and every holder's deadline source through lifecycle selection and child adoption, including re-purge before adoption and independent owner replay before Home accepts work after wake.
+- maps-to: SHARD-v2 R60 P1 §4 seam D, RE5(b), R73, R61.
+- mutation-controls: Bypass the selected lifecycle, omit the loss composition's owner listings, omit inherited re-purge, or skip waking the independently logged owners.

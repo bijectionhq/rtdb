@@ -219,6 +219,20 @@ pub enum ForkImageRequest {
     },
 }
 
+/// The cut selected by the birth, with the loss procedure's contemporaneous owner roots.
+pub enum ForkDeadlineOrigin<'a> {
+    Fork(rtdb_value::coord::TimedCut),
+    Loss { lost: Uuid, successor: Result<&'a crate::plane::SuccessorSources> },
+}
+
+pub struct ForkDeadlineRequest<'a> {
+    pub storage: &'a crate::DatabaseOpener,
+    pub logs: &'a rtdb_log::PoolLog,
+    pub pool: &'a rtdb_store::register::Pool,
+    pub birth: &'a RegisteredForkBirth,
+    pub origin: ForkDeadlineOrigin<'a>,
+}
+
 pub enum ForkComposition {
     LogPosition(Lsn),
     RequiresCertificate,
@@ -233,6 +247,8 @@ pub trait LifecyclePipeline: Send + Sync {
     async fn fork(&self, request: ForkRequest<'_>) -> Result<ForkComposition>;
     async fn check_registered_fork_floor(&self, request: RegisteredForkFloor<'_>) -> Result<()>;
     async fn fork_image(&self, request: ForkImageRequest) -> Result<ColdImage>;
+    /// Returns composed roots when multiple owner listings supply the birth.
+    async fn fork_deadlines(&self, request: ForkDeadlineRequest<'_>) -> Result<Option<rtdb_log::deadline::RowDeadlineRoots>>;
 }
 
 #[async_trait]
@@ -339,6 +355,10 @@ impl LifecyclePipeline for BasePipeline {
                 self.0.certified_fork_image(child, proof, time, window, filter, staging).await
             }
         }
+    }
+
+    async fn fork_deadlines(&self, _: ForkDeadlineRequest<'_>) -> Result<Option<rtdb_log::deadline::RowDeadlineRoots>> {
+        Ok(None)
     }
 }
 

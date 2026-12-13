@@ -147,6 +147,26 @@ async fn a_hosted_first_split_reselects_the_placed_runtime_after_prepare() {
     second.kill().await;
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn an_aligned_fork_keeps_its_parents_deadline_event() {
+    let cell = Cell::new();
+    let node = cell.start_node().await.unwrap();
+    let parent = node.create("aligned-deadlines").await.unwrap();
+    assert!(matches!(node.wake(parent).await.unwrap(), Verdict::Accept { .. }));
+    let seat = node.seats().held(parent).unwrap();
+    let handle = seat.handle();
+    let defined = submit(handle, 1, vec![], vec![Mutation::Define(duty::definition(duties()))]).await;
+    assert!(matches!(defined.adapter, Some(Evidence::Applied { .. })));
+    let (row, event) = enroll(handle, 10, b"single", now_micros() + 3_600_000_000).await;
+    assert!(!handle.current_head().await.unwrap().state().meta.placed());
+
+    let (child, _) = node.fork(parent, "aligned-deadlines-child", None, None).await.unwrap();
+    let inherited = ordinary_slots(&node, child).await;
+    assert_eq!(inherited.len(), 1);
+    assert!(matches!(inherited.get(&row), Some(Some(Slot::Armed(slot))) if slot.event_id == event));
+    node.kill().await;
+}
+
 /// R60 P1 §4: a row deadline armed on shard 1's cells and one armed on home's both survive a fork of the database of two shards, each
 /// taken from its own listing, exactly once: the child holds one slot per armed row, armed with the event its arming answered, and
 /// no other ordinary row (a giver's stale copy of a cell it gave away is never taken).

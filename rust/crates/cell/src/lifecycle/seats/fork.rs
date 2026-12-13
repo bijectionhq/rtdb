@@ -10,7 +10,7 @@ use bytes::Bytes;
 use logkeeper_contract::{CheckpointEvidence, Head, Lsn, Refusal, RootBasis, WriteError};
 use rtdb_fold_persisted::persisted::history::ForkFrom;
 use rtdb_fold_persisted::durable_roots::{ColdImage as RootImage, ColdRoot};
-use rtdb_fold_persisted::durable_roots::retained::{RegisteredForkBirth, RegisteredRetainedRoot};
+use rtdb_fold_persisted::durable_roots::retained::RegisteredForkBirth;
 use rtdb_history::fork_filter::ForkFilter;
 use rtdb_log::restorable_floor::RestorableFloor;
 use rtdb_log::writer_seal::WriterSeal;
@@ -22,7 +22,10 @@ use rtdb_store::register::Db;
 use rtdb_value::coord::{Cut, DatabaseId, TimedCut, Version};
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_value::timestamp::Timestamp;
-use rtdb_writer::runtime::{ForkComposition, ForkImageRequest, ForkRequest, RegisteredForkFloor, RuntimeBundle};
+use rtdb_writer::runtime::{
+    ForkComposition, ForkDeadlineOrigin, ForkDeadlineRequest, ForkImageRequest, ForkRequest,
+    RegisteredForkFloor, RuntimeBundle,
+};
 
 use super::Seats;
 use crate::decide::{self, Place};
@@ -331,15 +334,39 @@ impl Seats {
         let child = Db(registered.database());
         let fork = registered.fork();
         let root = registered.image().root.as_ref();
-        // SHARD-v2 R60 P1 §4, seam D: a child born from a parent whose owners other than home held cells at u composes its deadline
-        // state from every listing. N = 1, and a parent home held whole at u, take the parent's log alone, as today.
-        if let Some(sources) = self.birth_deadline_sources(child, fork, successor).await? {
-            // RE5(b): a fork child born on a composed catalog holds every listing's files by reference; they are re-purged before
-            // its head is adopted, so it serves nothing a K11 rewrite after a listing's root would have removed.
-            if matches!(fork.cut, ForkCut::Exact { .. }) && fork.shared.as_ref().is_some_and(|shared| shared.owner == child.0) {
-                self.repurge_composed_birth(child, fork, &sources).await?;
+        let source = match fork.cut {
+            ForkCut::Exact { position, time, .. }
+                if fork.shared.as_ref().is_some_and(|shared| shared.owner == child.0)
+                    || fork.filtered_child(fork.parent, child.0).is_some() =>
+            {
+                let cut = TimedCut { basis: Cut::new(*fork.parent.as_bytes(), position), system_time: time };
+                Some((fork.parent, ForkDeadlineOrigin::Fork(cut)))
             }
-            return self.compose_birth_deadlines(child, root, &sources).await;
+            ForkCut::DeclaredLoss { lost } => {
+                let successor = successor.ok_or_else(|| Anomaly::from_code(crate::errors::LOSS_DURABLE_PENDING,
+                    "A lost home of shards' successor composes its deadline state from its composition's listings; declare the loss again"));
+                Some((lost, ForkDeadlineOrigin::Loss { lost, successor }))
+            }
+            _ => None,
+        };
+        if let Some((source, origin)) = source {
+            let held = match &origin {
+                ForkDeadlineOrigin::Fork(_) => self.held(Db(source)),
+                ForkDeadlineOrigin::Loss { .. } => None,
+            };
+            let runtime = match held {
+                Some(serving) => serving.runtime(storage).await?,
+                None => {
+                    let reader = self.databases.reader_database(DatabaseId::from(source)).await?;
+                    reader.load_newest_root().await?;
+                    storage.runtime(Arc::new(reader)).await?
+                }
+            };
+            if let Some(roots) = runtime.lifecycle.fork_deadlines(ForkDeadlineRequest {
+                storage, logs: &self.own, pool: &self.pool, birth: registered, origin,
+            }).await? {
+                return Ok(roots);
+            }
         }
         let parent = Db(match fork.cut {
             ForkCut::DeclaredLoss { lost } => lost,
@@ -365,176 +392,6 @@ impl Seats {
             &source, RowDeadlineRoots { slots: Some(slots), fired: None },
             position, logkeeper_contract::root_digest(root), filter.as_ref().map(|opening| &opening.filter),
         ).await
-    }
-
-    /// What a birth at N > 1 reads its child's deadline state from (SHARD-v2 R60 P1 §4, seam D), `None` where the parent's map shows
-    /// no shard other than home holding a cell at the birth's `u`:
-    ///
-    /// - a fork child composed at `u = w` (a capped shared or filtered birth at an exact cut, `w` the placement version folded
-    ///   in the root of roots it pins): the parent home's head, from its writer here or loaded from its newest root,
-    ///   with every listed owner root ([`rtdb_shard::BirthDeadlineSources::of_fork`]); an owner that had not adopted at `u` refuses
-    ///   retryably;
-    /// - D′, the successor of a lost home, at `u = C`, the position its root is born at: the lost home's durable head and the owners'
-    ///   roots it lists, each in the database that held the owner's stream at `C` ([`rtdb_shard::BirthDeadlineSources::of_successor`]);
-    ///   an owner that had not adopted by `C` gives its cells' slots to its giver. A root of an owner short of `C` refuses
-    ///   `rtdb.shard/fork-unflushed`, retryably: the D′ procedure flushes its survivors to `C` and passes its own listings to
-    ///   [`Seats::compose_birth_deadlines`].
-    async fn birth_deadline_sources(
-        &self, child: Db, fork: &rtdb_fold_persisted::durable_roots::ForkRoot, successor: Option<&rtdb_writer::plane::SuccessorSources>,
-    ) -> Result<Option<rtdb_shard::BirthDeadlineSources>> {
-        use rtdb_fold_persisted::durable_roots::ForkCut;
-        match fork.cut {
-            ForkCut::Exact { position, time, .. }
-                if fork.shared.as_ref().is_some_and(|shared| shared.owner == child.0) || fork.filtered_child(fork.parent, child.0).is_some() =>
-            {
-                let parent = Db(fork.parent);
-                let home = match self.held(parent) {
-                    Some(serving) => serving.writer().applied_head().await?,
-                    None => {
-                        let reader = self.databases.reader_database(DatabaseId::from(parent.0)).await?;
-                        reader.load_newest_root().await?;
-                        reader.applied_head().await?
-                    }
-                };
-                if !home.meta.placed() {
-                    return Ok(None);
-                }
-                let cut = TimedCut { basis: Cut::new(*fork.parent.as_bytes(), position), system_time: time };
-                let buffers = self.databases.opener().buffers();
-                let retained = RegisteredRetainedRoot::require(
-                    buffers.object_store().as_ref(), fork.parent, Lsn(fork.at), fork.root,
-                ).await?;
-                let placement = rtdb_shard::BirthPlacementVersion::from_root(home.catalog(), retained).await?;
-                rtdb_shard::BirthDeadlineSources::of_fork(home, fork.parent, placement, cut).await
-            }
-            ForkCut::DeclaredLoss { lost } => {
-                let reader = self.databases.reader_database(DatabaseId::from(lost)).await?;
-                reader.load_newest_root().await?;
-                let home = reader.applied_head().await?;
-                if !home.meta.placed() {
-                    return Ok(None);
-                }
-                // u = C, the cut D′'s composition fixed (its birth cap and the first mark of its restore chain), never `fork.at`, the
-                // lost checkpoint's log position; and every owner's root at C as the composition flushed or listed it. A placed
-                // lost home's successor is composed in the same birth that reads this, so its sources are always at hand here.
-                let sources = successor.ok_or_else(|| Anomaly::from_code(crate::errors::LOSS_DURABLE_PENDING,
-                    "A lost home of shards' successor composes its deadline state from its composition's listings; declare the loss again"))?;
-                rtdb_shard::BirthDeadlineSources::of_successor(home, lost, sources.cut, &sources.owners).await
-            }
-            _ => Ok(None),
-        }
-    }
-
-    /// RE5(b) of a fork child born on a catalog composed from every listing of its parent at `u` (SHARD-v2 R60 RE5(b), P1 §4): before
-    /// the child's head is adopted, K11 is re-run over its inherited files for every closed unit whose purge frontier in the child's
-    /// root is absent or below the newest K11 completion at a listing's database, the same re-purge a loss successor runs
-    /// (`WriterReclaim::repurge_inherited`). The child's root holds the lowest purge frontier of every listing for each unit
-    /// (`birth_head`), so a file two listings share is judged at the lower. Each listing's database is a predecessor in turn: the
-    /// parent's home database and every owner database its map names, current or retired, since a composed file may lie in any
-    /// of them; the root's objects are named by the parent's lineage keys, and every erase that reaches it is in the parent's
-    /// chain. The child is born at N = 1, where RE5(a) is not adopted, so its rewrite awaits no root of its own. Idempotent;
-    /// while it fails the child is not adopted, and a retry runs it again.
-    async fn repurge_composed_birth(
-        &self, child: Db, fork: &rtdb_fold_persisted::durable_roots::ForkRoot, sources: &rtdb_shard::BirthDeadlineSources,
-    ) -> Result<()> {
-        use rtdb_writer::reclaim::{InheritedRoot, WriterReclaim};
-
-        let storage = self.databases.opener();
-        let buffers = storage.buffers();
-        let ancestors: Vec<uuid::Uuid> = sources.home.meta.ancestors().iter().map(|ancestor| uuid::Uuid::from_bytes(ancestor.database_id)).collect();
-        let chain = rtdb_maintenance::jobs::lineage_chain(buffers.object_store().as_ref(), fork.parent, ancestors).await?;
-        let time = rtdb_log::KeeperTime::new(&self.log(child));
-        let owners = sources.owner_databases();
-        for predecessor in std::iter::once(fork.parent).chain(owners) {
-            let inherited = InheritedRoot {
-                predecessor, successor: child.0, root: fork.catalog_root(), root_lsn: rtdb_value::coord::Lsn(fork.at), keys: fork.parent, chain: chain.clone(), placed: false,
-            };
-            storage.repurge_inherited(&time, &inherited).await?;
-        }
-        Ok(())
-    }
-
-    /// The deadline roots of `child`, born from the root `root` at N > 1 (SHARD-v2 R60 P1 §4, seam D), from `sources`: one root every
-    /// listing folds into, exact at the birth's cut.
-    ///
-    /// - Ordinary rows: each row's folded deadlines at the cut are read from the catalog listing whose share holds its cell at `u`
-    ///   (home's image, at `Cell::Home` too, or an owner's root), never from a giver's stale copy; then every holder listing's slots
-    ///   of the cells it held at `u`, from its database's deadline index, are rewound to exactly the cut by the restore rules
-    ///   (`stage_fork_row_deadlines_into`, marker the root's position), so each row's slots come from exactly one listing.
-    /// - Reaction custody: each holder listing's reaction state at its newest checkpoint at or below the cut, every slot of a member
-    ///   place it held a cell of at `u` (`stage_fork_reactions_into`): a slot several custodians held is joined by the handoff's
-    ///   rule, enrollments by id; then one reaction cut at the cut (`finish_fork_reactions`).
-    ///
-    /// A filtered birth takes only the rows and places its filter selects. Idempotent: the same root and sources give the same roots.
-    pub(crate) async fn compose_birth_deadlines(
-        &self, child: Db, root: &[u8], sources: &rtdb_shard::BirthDeadlineSources,
-    ) -> Result<rtdb_log::deadline::RowDeadlineRoots> {
-        use rtdb_fold_persisted::row_deadlines::{RowDeadlineIndex, RowSelector};
-        use rtdb_history::row_deadline::RowAddress;
-        use rtdb_log::deadline::RowDeadlineRoots;
-
-        let storage = self.databases.opener();
-        let Some(objects) = storage.row_deadline_store() else { return Ok(RowDeadlineRoots::default()); };
-        let ColdRoot::Fork(fork) = ColdRoot::decode(root)? else { return Ok(RowDeadlineRoots::default()); };
-        let opening = storage.record_keys().open_staged_fork_filter(child.0, &fork).await?;
-        if opening.is_none() && fork.filtered_child(fork.parent, child.0).is_some() {
-            return Err(rtdb_log::seal_pack::malformed());
-        }
-        let filter = opening.as_ref().map(|opening| &opening.filter);
-        let selected = |row: &RowAddress| filter.is_none_or(|filter| filter.contains(&row.table, &row.row_key));
-        let memory = &storage.settings().memory;
-        let buffers = storage.buffers();
-        let cut = sources.cut;
-        let position = cut.basis.version();
-        let cell_of = sources.cell_of();
-
-        let mut folded = std::collections::BTreeMap::new();
-        for (head, share, home) in sources.folds() {
-            let share = RowSelector::Cells { ranges: &share, home, cell_of: &*cell_of };
-            let listed = rtdb_fold_persisted::persisted::folded_row_deadlines(head, &buffers, memory, cut).await?;
-            folded.extend(listed.into_iter().filter(|(row, _)| share.selects(row) && selected(row)));
-        }
-
-        let witnessed_upper = rtdb_log::KeeperTime::new(&self.log(child)).witness().await?.upper();
-        let target = RowDeadlineIndex::new(objects, memory, &self.pool, child);
-        let birth = logkeeper_contract::root_digest(root);
-        let mut acc = RowDeadlineRoots::default();
-        for listing in &sources.deadlines.listings {
-            let (pool, roots) = self.listing_roots(listing.database).await?;
-            let source = RowDeadlineIndex::new(objects, memory, &pool, Db(listing.database));
-            let cells = RowSelector::Cells { ranges: &listing.share, home: listing.home, cell_of: &*cell_of };
-            let rows = |row: &RowAddress| cells.selects(row) && selected(row);
-            acc = target.stage_fork_row_deadlines_into(
-                acc, &source, roots, folded.clone(), cut, fork.at, witnessed_upper, &RowSelector::Rows(&rows),
-            ).await?;
-            let holds = |row: &RowAddress| sources.deadlines.holds_reaction(listing.shard, &sources.locator, row);
-            // Custody a `Place` carried into this holder after its newest reaction checkpoint at or below the cut is in no checkpoint
-            // of it: each such `Place`'s giver still holds it in its own checkpoint at the `Place`, read again here as a restore carries
-            // it again, and joined with the holder's own by the handoff's rule (R60 P1 §4, R73). A holder with no deadline root at all
-            // is carried too.
-            let checkpoint = match roots.slots {
-                Some(_) => source.reaction_cut(roots, position).await?.map(|(at, _)| at),
-                None => None,
-            };
-            for carry in sources.recarries(listing.shard, checkpoint)? {
-                let (giver_pool, giver_roots) = self.listing_roots(carry.giver).await?;
-                let giver = RowDeadlineIndex::new(objects, memory, &giver_pool, Db(carry.giver));
-                acc = target.stage_fork_reactions_into(acc, &giver, giver_roots, carry.at, birth, filter, &RowSelector::Rows(&holds)).await?;
-            }
-            if roots.slots.is_none() {
-                continue;
-            }
-            acc = target.stage_fork_reactions_into(acc, &source, roots, position, birth, filter, &RowSelector::Rows(&holds)).await?;
-        }
-        target.finish_fork_reactions(acc, position).await
-    }
-
-    /// The deadline roots of the database `database` as its log holds them now, and the pool they lie in.
-    async fn listing_roots(&self, database: uuid::Uuid) -> Result<(rtdb_store::register::Pool, rtdb_log::deadline::RowDeadlineRoots)> {
-        let log = self.log(Db(database));
-        let observed = log.head().await.map_err(log_error)?;
-        let roots = rtdb_log::deadline::RowDeadlineRoots { slots: log.retained_deadline_slots(&observed).await.map_err(log_error)?, fired: None };
-        Ok((rtdb_store::register::Pool::new(log.db.pool.name.as_str()), roots))
     }
 
     async fn matches_existing_fork(

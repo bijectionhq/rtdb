@@ -9,13 +9,15 @@ use rtdb_value::{coord::{DatabaseId, Version}, error::Result};
 use rtdb_writer::{
     Parked, Restored,
     runtime::{
-        BaseCapabilities, FloorFrameRead, ForkComposition, ForkImageRequest, ForkRequest, LifecyclePipeline,
+        BaseCapabilities, FloorFrameRead, ForkComposition, ForkDeadlineRequest, ForkImageRequest, ForkRequest, LifecyclePipeline,
         OwnerFeed, OwnerFeedLease, ReadPipeline, RegisteredForkFloor, RuntimeBundle, RuntimeFactory,
     },
 };
 use rtdb_tx::floor::FloorRaise;
 use rtdb_value::timestamp::Timestamp;
 use logkeeper_contract::Lsn;
+
+mod birth_deadlines;
 
 /// The installed route resolves the current Home on each reconnect.
 pub trait OwnerFeedPorts: Send + Sync {
@@ -41,7 +43,7 @@ impl RuntimeFactory for ShardRuntimeFactory {
     fn open(&self, base: BaseCapabilities) -> Result<RuntimeBundle> {
         let database = DatabaseId(base.opening().database());
         let mut bundle = base.open();
-        bundle.lifecycle = Arc::new(ShardLifecycle { base: bundle.lifecycle });
+        bundle.lifecycle = Arc::new(ShardLifecycle { base: bundle.lifecycle, read: bundle.read.clone() });
         if let Some(ports) = self.owner_feeds.as_ref() {
             bundle.read = Arc::new(PlacedRead {
                 feed: AddressedOwnerFeed {
@@ -110,6 +112,7 @@ impl OwnerFeed for AddressedOwnerFeed {
 
 struct ShardLifecycle {
     base: Arc<dyn LifecyclePipeline>,
+    read: Arc<dyn ReadPipeline>,
 }
 
 #[async_trait]
@@ -146,5 +149,9 @@ impl LifecyclePipeline for ShardLifecycle {
 
     async fn fork_image(&self, request: ForkImageRequest) -> Result<rtdb_fold_persisted::durable_roots::ColdImage> {
         self.base.fork_image(request).await
+    }
+
+    async fn fork_deadlines(&self, request: ForkDeadlineRequest<'_>) -> Result<Option<rtdb_log::deadline::RowDeadlineRoots>> {
+        birth_deadlines::compose(self.read.applied_head().await?, request).await
     }
 }

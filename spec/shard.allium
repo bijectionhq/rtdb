@@ -2468,3 +2468,7 @@ entity PendingOwnerHistoryHold {
 -- The placed read bundle holds one lazy route to Home per database.
 -- Owner feed registration retains the backstop lease, and a Mark request carries the admitted principal.
 -- A reader checks its installation generation before and after registration and Mark requests.
+-- Before the child head is adopted, the parent's selected lifecycle composes birth deadlines from the owner listings at the registered fork cut.
+-- A loss successor uses the cut and listings supplied by its loss composition.
+-- A birth with no independent owner listing uses the aligned parent's deadline state.
+-- The composed shared fork re-purges the inherited image before publishing its deadline roots and head.
