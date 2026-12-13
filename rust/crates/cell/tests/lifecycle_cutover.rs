@@ -364,7 +364,7 @@ async fn two_phase_fork_prepares_without_name_and_attach_binds_and_records_dispo
     // Filtered prepare without an exact cut time is refused before dispatch.
     let bad_prepare = LifecycleRequest::PrepareFork {
         custody_edep: None,
-        parent: DatabaseName::parse("orders").unwrap(),
+        parent: Some(DatabaseName::parse("orders").unwrap()),
         parent_db: parent,
         child,
         pool: Pool::new("p1"),
@@ -373,7 +373,6 @@ async fn two_phase_fork_prepares_without_name_and_attach_binds_and_records_dispo
         filter: Some(filter.clone()),
         feed_key: b"feed-101".to_vec(),
         history_window: None,
-        expires_at: 9_000,
     };
     assert_eq!(desk.admit(&caller, &fork_key, 1_000, bad_prepare).await.unwrap_err().code.name, "rtdb.multi/fork-evidence");
     assert!(dispatcher.dispatches.lock().is_empty());
@@ -381,7 +380,7 @@ async fn two_phase_fork_prepares_without_name_and_attach_binds_and_records_dispo
     // Valid filtered prepare succeeds, creates NamedRecord, and leaves pool name unbound.
     let prepare = LifecycleRequest::PrepareFork {
         custody_edep: None,
-        parent: DatabaseName::parse("orders").unwrap(),
+        parent: Some(DatabaseName::parse("orders").unwrap()),
         parent_db: parent,
         child,
         pool: Pool::new("p1"),
@@ -390,7 +389,6 @@ async fn two_phase_fork_prepares_without_name_and_attach_binds_and_records_dispo
         filter: Some(filter),
         feed_key: b"feed-101".to_vec(),
         history_window: Some(Duration::from_secs(7200)),
-        expires_at: 9_000,
     };
     let prepared = desk.admit(&caller, &fork_key, 1_000, prepare).await.unwrap();
     assert!(prepared.admits_fork(child));
@@ -480,9 +478,9 @@ async fn unnamed_attach_publishes_one_id_route_and_replays_the_same_reservation(
     let fork = ReceiptKey { issued_at_millis: 1_000, principal: "alice".into(), key: "fork".into() };
     let request = LifecycleRequest::PrepareFork {
         custody_edep: None,
-        parent: DatabaseName::parse("orders").unwrap(), parent_db: parent, child, pool: pool.clone(),
+        parent: Some(DatabaseName::parse("orders").unwrap()), parent_db: parent, child, pool: pool.clone(),
         cut: TerminalCut { position: 12, time_micros: Some(500) }, evidence: rtdb_cell::lifecycle::acts::ForkParentEvidence::LogSeal(b"seal".to_vec()),
-        filter: None, feed_key: b"opaque-birth-key".to_vec(), history_window: None, expires_at: 9_000,
+        filter: None, feed_key: b"opaque-birth-key".to_vec(), history_window: None,
     };
     desk.admit(&caller, &fork, 1_000, request).await.unwrap();
     assert!(records.read_route(&cell, child).await.unwrap().is_none());
@@ -540,7 +538,7 @@ async fn prepare_fork_refuses_ledger_and_discarded_child_and_attach_unbinds_if_c
     let key = ReceiptKey { issued_at_millis: 2_000, principal: "alice".into(), key: "led-fork".into() };
     let req = LifecycleRequest::PrepareFork {
         custody_edep: None,
-        parent: DatabaseName::parse("led").unwrap(),
+        parent: Some(DatabaseName::parse("led").unwrap()),
         parent_db: ledger,
         child: Db(Uuid::from_u128(201)),
         pool: Pool::new("p1"),
@@ -549,7 +547,6 @@ async fn prepare_fork_refuses_ledger_and_discarded_child_and_attach_unbinds_if_c
         filter: None,
         feed_key: Vec::new(),
         history_window: None,
-        expires_at: 9_000,
     };
     assert_eq!(desk.admit(&caller, &key, 2_000, req).await.unwrap_err().code, rtdb_cell::errors::LEDGER_CLASS);
 
@@ -737,7 +734,7 @@ async fn restore_returns_cut_proof_receipt_handles_at_head_and_refuses_while_sus
             4_000,
             LifecycleRequest::Restore {
                 custody_edep: None,
-                name: DatabaseName::parse("orders").unwrap(),
+                name: Some(DatabaseName::parse("orders").unwrap()),
                 pool: Pool::new("p1"),
                 db,
                 target_position: 15,
@@ -763,7 +760,7 @@ async fn restore_returns_cut_proof_receipt_handles_at_head_and_refuses_while_sus
             4_010,
             LifecycleRequest::Restore {
                 custody_edep: None,
-                name: DatabaseName::parse("orders").unwrap(),
+                name: Some(DatabaseName::parse("orders").unwrap()),
                 pool: Pool::new("p1"),
                 db,
                 target_position: 8,
@@ -802,7 +799,7 @@ async fn restore_returns_cut_proof_receipt_handles_at_head_and_refuses_while_sus
             4_020,
             LifecycleRequest::Restore {
                 custody_edep: None,
-                name: DatabaseName::parse("orders").unwrap(),
+                name: Some(DatabaseName::parse("orders").unwrap()),
                 pool: Pool::new("p1"),
                 db: suspended_db,
                 target_position: 2,
@@ -824,7 +821,7 @@ async fn an_applied_restore_replays_its_unfinished_receipt_after_suspension() {
     let key = ReceiptKey { issued_at_millis: 4_000, principal: "alice".into(), key: "restore-before-suspend".into() };
     let request = LifecycleRequest::Restore {
         custody_edep: None,
-        name: DatabaseName::parse("orders").unwrap(),
+        name: Some(DatabaseName::parse("orders").unwrap()),
         pool: pool.clone(),
         db,
         target_position: 8,
@@ -868,7 +865,7 @@ async fn discard_fork_checks_parent_cut_filter_feed_key_and_handles_born_child()
         5_000,
         LifecycleRequest::PrepareFork {
             custody_edep: None,
-            parent: DatabaseName::parse("orders").unwrap(),
+            parent: Some(DatabaseName::parse("orders").unwrap()),
             parent_db: parent,
             child,
             pool: Pool::new("p1"),
@@ -877,7 +874,6 @@ async fn discard_fork_checks_parent_cut_filter_feed_key_and_handles_born_child()
             filter: None,
             feed_key: b"fk-501".to_vec(),
             history_window: None,
-            expires_at: 9_000,
         },
     )
     .await

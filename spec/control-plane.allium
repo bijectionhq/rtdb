@@ -887,6 +887,8 @@ rule ResumeDatabaseWithCas {
 }
 
 rule RestoreDatabaseAdvancesWriterEpoch {
+    -- An authorized retry opens the original receipt or authenticated marker before reading fresh standing.
+    -- The receipt selects a kept child identity once for the caller's kept name.
     -- Completion and retry report the cold marker's physical successor of the authenticated source checkpoint, and the proof reports the signed marker version separately.
     -- Cell.Restore admits a typed serving scope, a target in that database, the retry key, and the optional kept name before lifecycle dispatch.
     -- Restore replays the receipt for its original retry digest before suspension can refuse a new restore.
@@ -2154,3 +2156,7 @@ entity ScopeDueAdvance {
 -- A due lookup reads the one Home deadline index and verifies that the accepted slot still holds the firing.
 -- A named coordinate window is checked before a pending due is admitted to its page.
 -- The pending cursor and watermark authenticate the request's owner ordinal and coordinate window.
+
+-- PrepareFork opens the original desk receipt before reading keeper time.
+-- The first witnessed expiry is retained under the admitted request fingerprint before child preparation.
+-- A retry reopens that expiry and the original child evidence even after another keeper clock reading becomes available.

@@ -31,7 +31,6 @@ use crate::protocol::proto::{self, Empty};
 use crate::protocol::{Outcome as Reply, SuspensionRead, gone};
 
 /// Default reservation expiry window for a prepared two-phase fork.
-const FORK_RESERVATION_MILLIS: i64 = 5 * 60 * 1_000;
 
 /// Epoch-ms upper bound below which a retry key's leading 8 big-endian bytes are treated as its
 /// client-stamped `issued_at_millis` (Pass C §3.2).
@@ -219,9 +218,9 @@ impl LifecycleApi {
             Request::Fork(req) => {
                 let child = req.child;
                 let parent_db = req.parent;
-                let parent_name = self.resolve_name_for_db(parent_db).await.map_err(|e| refusal(&e))?;
                 let mode = req.mode.ok_or_else(|| Reason::Unsupported(Unsupported { feature: "mode".into() }))?;
                 if mode == proto::LifecycleMode::ReplayOnly {
+                    let parent_name = self.resolve_name_for_db(parent_db).await.map_err(|e| refusal(&e))?;
                     let rtdb_cell::lifecycle::acts::ForkParentEvidence::LogSeal(seal) = req.evidence;
                     let log_cut = Some((parent_db, req.cut, seal));
                     let read_req = LifecycleReadRequest {
@@ -245,12 +244,10 @@ impl LifecycleApi {
                         Err(error) => Err(refusal(&error)),
                     };
                 }
-                let lo_micros = self.fork_time_lower(caller, &parent_name).await.map_err(|e| refusal(&e))?;
-                let expires_at = lo_micros.div_euclid(1_000).saturating_add(FORK_RESERVATION_MILLIS);
                 let now = self.now_millis();
                 let key = req.retry_key.receipt_key(caller.principal());
                 let cell_req = LifecycleRequest::PrepareFork {
-                    parent: parent_name,
+                    parent: None,
                     parent_db,
                     child,
                     pool: self.pool.clone(),
@@ -259,7 +256,6 @@ impl LifecycleApi {
                     filter: req.filter,
                     feed_key: req.feed_key,
                     history_window: None,
-                    expires_at,
                     custody_edep: req.custody_edep,
                 };
                 match self.desk.admit(caller, &key, now, cell_req).await {
@@ -306,16 +302,14 @@ impl LifecycleApi {
             }
             Request::Restore(req) => {
                 let db = req.scope.database_id;
-                let name = self.resolve_name_for_db(db).await.map_err(|e| refusal(&e))?;
-                let keep_as = req.keep_name.map(|name| (name, Db(uuid::Uuid::new_v4())));
                 let (now, key) = self.receipt_key(caller, &req.retry_key);
                 let cell_req = LifecycleRequest::Restore {
-                    name,
+                    name: None,
                     pool: self.pool.clone(),
                     db,
                     target_position: req.target.position,
                     custody_edep: req.custody_edep,
-                    keep_as,
+                    keep_as: req.keep_name,
                     history_window: None,
                 };
                 match self.desk.admit(caller, &key, now, cell_req).await {

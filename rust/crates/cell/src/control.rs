@@ -740,7 +740,7 @@ impl ControlPlane {
                 };
                 let keep_as = keep_undone
                     .as_deref()
-                    .map(|keep| Ok::<_, Anomaly>((DatabaseName::parse(keep)?, Db(Uuid::new_v4()))))
+                    .map(DatabaseName::parse)
                     .transpose()?;
                 let (now, key) = self.fresh_receipt_key();
                 match self
@@ -751,7 +751,7 @@ impl ControlPlane {
                         now,
                         LifecycleRequest::Restore {
                             custody_edep: None,
-                            name: db_name,
+                            name: Some(db_name),
                             pool,
                             db,
                             target_position: to.position,

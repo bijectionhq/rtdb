@@ -6849,3 +6849,8 @@ Rust regressions and the new static mutation control are written and remain unru
 ### pc-d11 Wave 3 · joined reaction edits
 
 - `cargo test --locked -p rtdb-host --test flight both_publication_verbs_commit_keyed_layout_and_program_head_at_one_cut`
+## PC-D18 Wave 3 · Restore and PrepareFork receipt plans
+
+- Written and unrun: `cargo test --locked -p rtdb-cell --lib restore_and_prepare_fork_reuse_the_durable_plan_after_an_unsettled_dispatch`.
+- Updated and unrun: `cargo test --locked -p rtdb-cell --test lifecycle_cutover an_applied_restore_replays_its_unfinished_receipt_after_suspension` and `cargo test --locked -p rtdb-cell --test lifecycle_cutover two_phase_fork_prepares_without_name_and_attach_binds_and_records_disposition`.
+- Source obligations retain the original authorized kept child and fork expiry, and require Restore replay to use its original marker LSN independently of the current head.

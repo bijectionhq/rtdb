@@ -771,14 +771,11 @@ impl LifecycleActs {
         retry_digest: [u8; 32],
         custody_edep: Option<u64>,
     ) -> Result<LifecycleOutcome> {
-        let (version, lsn, current) = self.heads.read_standing(db).await?;
-        if let Standing::Ended(_) = current {
-            return Err(ended(db));
-        }
-        self.records.require_rebuildable(&self.cell, db).await?;
         if let Some((recorded_kept, receipt)) = self.heads.recorded_restore(db, retry_digest).await? {
             let marker_position = receipt.restored.as_ref().map(crate::records::RestoredCut::marker_lsn)
-                .transpose()?.or(receipt.marker_home_lsn).map_or(lsn, |at| at.0);
+                .transpose()?.or(receipt.marker_home_lsn).ok_or_else(|| {
+                    Anomaly::from_code(crate::errors::RESTORE_SCOPE, "The recorded Restore has no original marker position")
+                })?.0;
             let writer_epoch = receipt.successor.r#ref.writer_epoch;
             return Ok(LifecycleOutcome::Restored {
                 database: db,
@@ -788,6 +785,11 @@ impl LifecycleActs {
                 receipt: Some(Box::new(receipt)),
             });
         }
+        let (version, lsn, current) = self.heads.read_standing(db).await?;
+        if let Standing::Ended(_) = current {
+            return Err(ended(db));
+        }
+        self.records.require_rebuildable(&self.cell, db).await?;
         if let Standing::Live { service: Service::Suspending { identity, cut, .. } | Service::Suspended { identity, fence: cut, .. }, .. } = &current {
             return Err(Anomaly::suspended(
                 *identity.database_id.as_bytes(), identity.writer_epoch, Some((cut.head_position, cut.time_micros)),

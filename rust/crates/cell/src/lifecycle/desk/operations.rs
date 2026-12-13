@@ -84,7 +84,7 @@ impl LifecycleDesk {
         let name_ref = &name;
         let settlement = self.with_receipt(
             pool, receipt, now_millis, fingerprint, ReceiptClaim::Move(database),
-            |_, _| async move {
+            |_, _, _| async move {
                 match self.records.reserve_route_move(
                     &self.cell, pool, to, database, generation, order,
                     MoveAdmission::Order { name: name_ref.as_ref().map(DatabaseName::as_str) },

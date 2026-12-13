@@ -81,6 +81,7 @@ async fn a_prepared_fork_is_adopted_before_its_first_route_is_published() {
     records.begin_receipt(&source, &owner, &ReceiptRecord {
         request_fingerprint: [0; 32],
         planned: Some(child),
+        fork_expires_at: None,
         outcome: Some(LifecycleOutcome::Forked {
             child, parent: Db(Uuid::from_u128(1)), writer_epoch: 1, pool: source.clone(), birth_bytes: birth_bytes.clone(),
         }),
@@ -641,6 +642,7 @@ async fn a_pool_move_keeps_its_recorded_outcome_across_receipt_expiry() {
         if start == Start::Selected {
             records.begin_receipt(&source, &key, &ReceiptRecord {
                 request_fingerprint: request.fingerprint().unwrap(), planned: Some(db),
+                fork_expires_at: None,
                 outcome: None, issued_at_millis: key.issued_at_millis,
             }).await.unwrap().unwrap();
             let reservation = records.reserve_route_move(
@@ -715,6 +717,7 @@ async fn a_pending_move_loser_records_its_conflict_after_the_route_returns() {
     };
     records.begin_receipt(&source, &retry, &ReceiptRecord {
         request_fingerprint: request.fingerprint().unwrap(), planned: Some(db),
+        fork_expires_at: None,
         outcome: None, issued_at_millis: retry.issued_at_millis,
     }).await.unwrap().unwrap();
     let winning_intent = Relocation::Balance(Uuid::from_u128(13));
@@ -840,7 +843,7 @@ async fn a_desk_refuses_a_fork_restore_or_declared_loss_of_a_ledger_before_any_r
     };
     let restore = LifecycleRequest::Restore {
         custody_edep: None,
-        name: journal.clone(),
+        name: Some(journal.clone()),
         pool: Pool::new("p1"),
         db: ledger,
         target_position: 4,
@@ -983,4 +986,75 @@ fn pure_receipt_step_functions_enforce_watermark_conflict_replay_and_race_winner
     assert_eq!(finish_receipt_step(loser, false, Some(&finished)), FinishReceiptStep::ReplayWinner(winner));
     assert_eq!(finish_receipt_step(LifecycleOutcome::Dropped { database: Db(Uuid::from_u128(1)), end_position: 7 }, false, Some(&other)), FinishReceiptStep::Conflict);
     assert_eq!(finish_receipt_step(LifecycleOutcome::Dropped { database: Db(Uuid::from_u128(1)), end_position: 7 }, false, Some(&pending)), FinishReceiptStep::Unavailable);
+}
+
+#[tokio::test]
+async fn restore_and_prepare_fork_reuse_the_durable_plan_after_an_unsettled_dispatch() {
+    #[derive(Default)]
+    struct Plans {
+        restores: parking_lot::Mutex<Vec<Db>>,
+        forks: parking_lot::Mutex<Vec<i64>>,
+        clock_reads: AtomicUsize,
+    }
+
+    #[async_trait]
+    impl ActDispatcher for Plans {
+        async fn read(&self, _: &Pool, read: LifecycleRead) -> Result<LifecycleReadAnswer> {
+            assert!(matches!(read, LifecycleRead::ForkTime));
+            let lo_micros = 10_000 + 20_000 * self.clock_reads.fetch_add(1, Ordering::SeqCst) as i64;
+            Ok(LifecycleReadAnswer::ForkTime { lo_micros, hi_micros: lo_micros + 100 })
+        }
+
+        async fn dispatch(&self, pool: &Pool, act: LifecycleAct) -> Result<LifecycleOutcome> {
+            match act {
+                LifecycleAct::Restore { db, keep_as: Some((_, child)), .. } => {
+                    let mut restores = self.restores.lock();
+                    restores.push(child);
+                    if restores.len() == 1 { return Err(Anomaly::from_code(UNAVAILABLE, "restore reply lost")); }
+                    Ok(LifecycleOutcome::Restored { database: db, writer_epoch: 7, kept: Some(child), marker_position: 20, receipt: None })
+                }
+                LifecycleAct::PrepareFork { parent, child, expires_at, .. } => {
+                    let mut forks = self.forks.lock();
+                    forks.push(expires_at);
+                    if forks.len() == 1 { return Err(Anomaly::from_code(UNAVAILABLE, "fork reply lost")); }
+                    Ok(LifecycleOutcome::Forked { parent, child, writer_epoch: 1, pool: pool.clone(), birth_bytes: vec![1] })
+                }
+                other => panic!("unexpected dispatch {other:?}"),
+            }
+        }
+    }
+
+    let records = ControlRecords::on(rtdb_store::register::RegisterStore::in_memory());
+    let dispatcher = Arc::new(Plans::default());
+    let pool = Pool::new("p1");
+    let caller = CallerScope::Pool { principal: "alice".into(), pool: pool.clone() };
+    let desk = LifecycleDesk::new(
+        Cell::new("c1"), records.clone(), HistoryPolicy::default(), 60_000,
+        Arc::new(AllowAll), dispatcher.clone(), rtdb_history::erasure_time::LEGAL_ERASURE_BOUND,
+    );
+    let parent = Db(Uuid::from_u128(70));
+    let restore = LifecycleRequest::Restore {
+        custody_edep: None, name: None, pool: pool.clone(), db: parent, target_position: 15,
+        keep_as: Some(DatabaseName::parse("before-restore").unwrap()), history_window: None,
+    };
+    let restore_key = ReceiptKey { issued_at_millis: 10, principal: "alice".into(), key: "restore".into() };
+    assert!(desk.admit(&caller, &restore_key, 10, restore.clone()).await.is_err());
+    let selected = records.receipts().read(&records.receipt_key(&pool, &restore_key).unwrap()).await.unwrap().unwrap().value.planned.unwrap();
+    assert!(matches!(desk.admit(&caller, &restore_key, 30, restore).await.unwrap(), LifecycleOutcome::Restored { kept: Some(child), .. } if child == selected));
+    assert_eq!(*dispatcher.restores.lock(), [selected, selected]);
+
+    let child = Db(Uuid::from_u128(71));
+    let fork = LifecycleRequest::PrepareFork {
+        custody_edep: None, parent: None, parent_db: parent, child, pool: pool.clone(),
+        cut: TerminalCut { position: 15, time_micros: None },
+        evidence: crate::lifecycle::acts::ForkParentEvidence::LogSeal(vec![2]), filter: None, feed_key: vec![3],
+        history_window: None,
+    };
+    let fork_key = ReceiptKey { issued_at_millis: 10, principal: "alice".into(), key: "prepare".into() };
+    assert!(desk.admit(&caller, &fork_key, 10, fork.clone()).await.is_err());
+    let expiry = records.receipts().read(&records.receipt_key(&pool, &fork_key).unwrap()).await.unwrap().unwrap().value.fork_expires_at.unwrap();
+    assert!(desk.admit(&caller, &fork_key, 30, fork.clone()).await.unwrap().admits_fork(child));
+    assert!(desk.admit(&caller, &fork_key, 50, fork).await.unwrap().admits_fork(child));
+    assert_eq!(*dispatcher.forks.lock(), [expiry, expiry]);
+    assert_eq!(dispatcher.clock_reads.load(Ordering::SeqCst), 1);
 }

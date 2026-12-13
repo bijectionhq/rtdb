@@ -189,6 +189,8 @@ pub struct ReceiptRecord {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub planned: Option<Db>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fork_expires_at: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub outcome: Option<LifecycleOutcome>,
     pub issued_at_millis: i64,
 }

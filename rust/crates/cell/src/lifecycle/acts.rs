@@ -1239,13 +1239,12 @@ mod tests {
             .await
             .unwrap_err();
         let restore = acts
-            .act(LifecycleAct::Restore { custody_edep: None, name: name("journal"), db: ledger, target_position: 4, keep_as: None, window, retry_digest: [0; 32] })
+            .act(LifecycleAct::Restore { custody_edep: None, db: ledger, target_position: 4, keep_as: None, window, retry_digest: [0; 32] })
             .await
             .unwrap_err();
         let kept = acts
             .act(LifecycleAct::Restore {
                 custody_edep: None,
-                name: name("journal"),
                 db: ledger,
                 target_position: 4,
                 keep_as: Some((name("journal-before"), Db(Uuid::from_u128(27)))),
@@ -1286,7 +1285,6 @@ mod tests {
         let restored = acts
             .act(LifecycleAct::Restore {
                 custody_edep: None,
-                name: name("orders"),
                 db: parent,
                 target_position: 6,
                 keep_as: Some((name("orders-before"), kept)),
@@ -1310,7 +1308,7 @@ mod tests {
         assert!(matches!(trace.births.lock()[0].1, BirthPlan::Forked { parent: p, cut_position: 10, .. } if p == parent));
 
         let past = acts
-            .act(LifecycleAct::Restore { custody_edep: None, name: name("orders"), db: parent, target_position: 99, keep_as: None, window: Duration::from_secs(60), retry_digest: [2; 32] })
+            .act(LifecycleAct::Restore { custody_edep: None, db: parent, target_position: 99, keep_as: None, window: Duration::from_secs(60), retry_digest: [2; 32] })
             .await
             .unwrap_err();
         assert_eq!(past.code.name, "rtdb.multi/restore-target");

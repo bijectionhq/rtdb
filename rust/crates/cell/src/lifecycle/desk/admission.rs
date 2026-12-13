@@ -3,6 +3,8 @@
 use super::*;
 use rtdb_value::{names::CellName, tenant::TenantSelectors};
 
+const FORK_RESERVATION_MILLIS: i64 = 5 * 60 * 1_000;
+
 pub(super) enum ReceiptClaim {
     Ordinary(Option<Db>),
     Move(Db),
@@ -70,6 +72,64 @@ impl LifecycleDesk {
             self.records.require_rebuildable(&self.cell, rebuilt).await?;
         }
 
+        let planned = request.plan_receipt();
+        let pool_ref = &pool;
+        if let LifecycleRequest::PrepareFork {
+            parent_db, child, cut, evidence, filter, feed_key, history_window, custody_edep, ..
+        } = &request {
+            if parent_db == child {
+                return Err(Anomaly::from_code(crate::errors::FORK, "A fork requires a distinct child database"));
+            }
+            if let Some(filter) = filter {
+                rtdb_history::fork_filter::admit_fork_filter(filter)?;
+                if cut.time_micros.is_none() {
+                    return Err(Anomaly::from_code(crate::errors::FORK_EVIDENCE, "A filtered fork requires an exact cut time"));
+                }
+            }
+            let window = self.policy.resolve(*history_window)?;
+            return self.with_receipt(pool_ref, receipt_key, now_millis, fingerprint, ReceiptClaim::Ordinary(planned),
+                |_, _, _| async move {
+                    if self.records.fork_disposition(pool_ref, *child).await?.is_some_and(|state| {
+                        matches!(state.value, ForkDisposition::Discarding { .. } | ForkDisposition::Discarded { .. })
+                    }) {
+                        return Err(Anomaly::from_code(rtdb_log::errors::FORK_DISCARD_SELECTED, "Discard owns the reserved fork"));
+                    }
+                    let expires_at = self.prepare_fork_expiry(pool_ref, receipt_key, fingerprint).await?;
+                    self.dispatch(pool_ref, LifecycleAct::PrepareFork {
+                        custody_edep: *custody_edep,
+                        parent: *parent_db,
+                        child: *child,
+                        cut: *cut,
+                        evidence: evidence.clone(),
+                        filter: filter.clone(),
+                        feed_key: feed_key.clone(),
+                        window,
+                        expires_at,
+                    }).await
+                },
+            ).await;
+        }
+        if let LifecycleRequest::Restore { db, target_position, keep_as, history_window, custody_edep, .. } = &request {
+            let window = self.policy.resolve(*history_window)?;
+            return self.with_receipt(pool_ref, receipt_key, now_millis, fingerprint, ReceiptClaim::Ordinary(planned),
+                |_, _, selected| async move {
+                    let keep_as = match (keep_as, selected) {
+                        (None, None) => None,
+                        (Some(name), Some(child)) => Some((name.clone(), child)),
+                        _ => return Err(Anomaly::from_code(crate::errors::ACT_OUTCOME, "The Restore receipt has a different kept database plan")),
+                    };
+                    self.dispatch(pool_ref, LifecycleAct::Restore {
+                        custody_edep: *custody_edep,
+                        db: *db,
+                        target_position: *target_position,
+                        keep_as,
+                        window,
+                        retry_digest: fingerprint,
+                    }).await
+                },
+            ).await;
+        }
+
         // Check HistoryPolicy at admission before writing a receipt or dispatching an act (T6).
         let act = match &request {
             LifecycleRequest::Create { name, history_window, planned, class, census, custody_edep, audience, .. } => {
@@ -100,36 +160,7 @@ impl LifecycleDesk {
                     window,
                 }
             }
-            LifecycleRequest::PrepareFork {
-                parent_db, child, cut, evidence, filter, feed_key, history_window, expires_at, custody_edep, ..
-            } => {
-                if parent_db == child {
-                    return Err(Anomaly::from_code(crate::errors::FORK, "A fork requires a distinct child database"));
-                }
-                if let Some(filter) = filter {
-                    rtdb_history::fork_filter::admit_fork_filter(filter)?;
-                    if cut.time_micros.is_none() {
-                        return Err(Anomaly::from_code(crate::errors::FORK_EVIDENCE, "A filtered fork requires an exact cut time"));
-                    }
-                }
-                let window = self.policy.resolve(*history_window)?;
-                if self.records.fork_disposition(&pool, *child).await?.is_some_and(|state| {
-                    matches!(state.value, ForkDisposition::Discarding { .. } | ForkDisposition::Discarded { .. })
-                }) {
-                    return Err(Anomaly::from_code(crate::errors::FORK_DISCARD_SELECTED, "Discard owns the reserved fork"));
-                }
-                LifecycleAct::PrepareFork {
-                    custody_edep: *custody_edep,
-                    parent: *parent_db,
-                    child: *child,
-                    cut: *cut,
-                    evidence: evidence.clone(),
-                    filter: filter.clone(),
-                    feed_key: feed_key.clone(),
-                    window,
-                    expires_at: *expires_at,
-                }
-            }
+            LifecycleRequest::PrepareFork { .. } | LifecycleRequest::Restore { .. } => unreachable!("The desk settles this plan before dispatch"),
             LifecycleRequest::Attach { child, name, .. } => LifecycleAct::Attach { name: name.clone(), db: *child },
             LifecycleRequest::DiscardFork { db, order, target, .. } => {
                 if target.parent == *db {
@@ -156,18 +187,6 @@ impl LifecycleDesk {
             }
             LifecycleRequest::Drop { name, db, record, scope, .. } => {
                 LifecycleAct::Drop { name: name.clone(), db: *db, record: record.clone(), scope: *scope }
-            }
-            LifecycleRequest::Restore { name, db, target_position, keep_as, history_window, custody_edep, .. } => {
-                let window = self.policy.resolve(*history_window)?;
-                LifecycleAct::Restore {
-                    custody_edep: *custody_edep,
-                    name: name.clone(),
-                    db: *db,
-                    target_position: *target_position,
-                    keep_as: keep_as.clone(),
-                    window,
-                    retry_digest: fingerprint,
-                }
             }
             LifecycleRequest::Suspend { name, db, identity, .. } => {
                 LifecycleAct::Suspend { name: name.clone(), db: *db, identity: identity.clone() }
@@ -210,10 +229,8 @@ impl LifecycleDesk {
             LifecycleRequest::Extension { .. } => return Err(super::super::extension::unsupported()),
         };
 
-        let planned = request.planned();
-        let pool_ref = &pool;
         let request_ref = &request;
-        self.with_receipt(pool_ref, receipt_key, now_millis, fingerprint, ReceiptClaim::Ordinary(planned), move |created_fresh, watermark| async move {
+        self.with_receipt(pool_ref, receipt_key, now_millis, fingerprint, ReceiptClaim::Ordinary(planned), move |created_fresh, watermark, _| async move {
             if matches!(request_ref, LifecycleRequest::Create { .. } | LifecycleRequest::Fork { .. }) {
                 self.records.require_open_route_pool(&self.cell, pool_ref).await?;
             }
@@ -239,7 +256,7 @@ impl LifecycleDesk {
         hash.update(pool.as_str().as_bytes());
         let fingerprint = hash.finalize().into();
         let pool_ref = &pool;
-        self.with_receipt(pool_ref, receipt_key, now_millis, fingerprint, ReceiptClaim::Ordinary(None), move |_, _| async move {
+        self.with_receipt(pool_ref, receipt_key, now_millis, fingerprint, ReceiptClaim::Ordinary(None), move |_, _, _| async move {
             self.dispatch(pool_ref, LifecycleAct::RetirePool { pool: pool_ref.clone(), mode }).await
         }).await
     }
@@ -254,7 +271,7 @@ impl LifecycleDesk {
         work: F,
     ) -> Result<LifecycleOutcome>
     where
-        F: FnOnce(bool, i64) -> Fut,
+        F: FnOnce(bool, i64, Option<Db>) -> Fut,
         Fut: std::future::Future<Output = Result<LifecycleOutcome>> + Send,
     {
         // Check receipt key against the single per-pool `expired_through` watermark and skew (T37).
@@ -269,6 +286,7 @@ impl LifecycleDesk {
         let initial = ReceiptRecord {
             request_fingerprint: fingerprint,
             planned: claim.planned(),
+            fork_expires_at: None,
             outcome: None,
             issued_at_millis: receipt_key.issued_at_millis,
         };
@@ -317,8 +335,33 @@ impl LifecycleDesk {
             ReceiptAdmissionStep::Dispatch => {}
         }
         // A concurrent retry may win completion, in which case return the recorded outcome.
-        let outcome = work(created_fresh, confirmed_watermark).await?;
+        let selected = existing.as_ref().map_or(initial.planned, |record| record.planned);
+        let outcome = work(created_fresh, confirmed_watermark, selected).await?;
         self.complete_receipt(pool, receipt_key, now_millis, fingerprint, outcome).await
+    }
+
+    async fn prepare_fork_expiry(&self, pool: &Pool, receipt: &ReceiptKey, fingerprint: [u8; 32]) -> Result<i64> {
+        let key = self.records.receipt_key(pool, receipt)?;
+        let records = self.records.receipts();
+        let unsettled = || Anomaly::from_code(rtdb_store::errors::OUTCOME_UNKNOWN, "The prepared fork receipt is unsettled");
+        let known = records.read(&key).await?.filter(|record| record.value.request_fingerprint == fingerprint)
+            .ok_or_else(unsettled)?;
+        if let Some(expires_at) = known.value.fork_expires_at { return Ok(expires_at); }
+        let LifecycleReadAnswer::ForkTime { lo_micros, .. } = self.dispatcher.read(pool, LifecycleRead::ForkTime).await?
+            else { return Err(Anomaly::from_code(crate::errors::ACT_ANSWER, "The pool did not answer the fork keeper time")); };
+        let expires_at = lo_micros.div_euclid(1_000).saturating_add(FORK_RESERVATION_MILLIS);
+        let outcome = records.cas_update(&key, rtdb_store::register::DEFAULT_CAS_BUDGET, |current| {
+            let Some(current) = current.filter(|record| record.request_fingerprint == fingerprint
+                && record.outcome.is_none() && record.fork_expires_at.is_none()) else { return Ok(None); };
+            let mut selected = current.clone();
+            selected.fork_expires_at = Some(expires_at);
+            Ok(Some(selected))
+        }).await?;
+        match outcome {
+            UpdateOutcome::Applied(record) | UpdateOutcome::Unchanged(Some(record))
+                if record.value.request_fingerprint == fingerprint => record.value.fork_expires_at.ok_or_else(unsettled),
+            _ => Err(unsettled()),
+        }
     }
 
     pub(super) async fn complete_receipt(

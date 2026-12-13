@@ -157,7 +157,7 @@ pub enum LifecycleRequest {
     /// and cut time, arms reservation expiry, and prepares the unborn child without binding a pool name yet.
     PrepareFork {
         custody_edep: Option<u64>,
-        parent: DatabaseName,
+        parent: Option<DatabaseName>,
         parent_db: Db,
         child: Db,
         pool: Pool,
@@ -166,7 +166,6 @@ pub enum LifecycleRequest {
         filter: Option<ForkFilter>,
         feed_key: Vec<u8>,
         history_window: Option<Duration>,
-        expires_at: Millis,
     },
     /// Second phase of a two-phase fork: binds `name` to a prepared `child` once its `reservation_receipt`
     /// admits attaching it, claiming `ForkDisposition::Attaching -> Attached`.
@@ -194,11 +193,11 @@ pub enum LifecycleRequest {
     },
     Restore {
         custody_edep: Option<u64>,
-        name: DatabaseName,
+        name: Option<DatabaseName>,
         pool: Pool,
         db: Db,
         target_position: u64,
-        keep_as: Option<(DatabaseName, Db)>,
+        keep_as: Option<DatabaseName>,
         history_window: Option<Duration>,
     },
     Suspend {
@@ -265,7 +264,6 @@ impl LifecycleRequest {
         match self {
             Self::Create { name, .. }
             | Self::Drop { name, .. }
-            | Self::Restore { name, .. }
             | Self::Suspend { name, .. }
             | Self::EditHistoryWindow { name, .. }
             | Self::ClearQuarantine { name, .. }
@@ -274,7 +272,9 @@ impl LifecycleRequest {
             | Self::EditCensusRegister { name, .. }
             | Self::Extension { name, .. } => LifecycleTarget::Name(name),
             Self::Resume { db, .. } => LifecycleTarget::Database(*db),
-            Self::PrepareFork { parent, .. } => LifecycleTarget::Name(parent),
+            Self::PrepareFork { parent: Some(name), .. } | Self::Restore { name: Some(name), .. } => LifecycleTarget::Name(name),
+            Self::PrepareFork { parent_db, .. } => LifecycleTarget::Database(*parent_db),
+            Self::Restore { db, .. } => LifecycleTarget::Database(*db),
             Self::Fork { child, .. } | Self::DiscardFork { child, .. } => LifecycleTarget::Name(child),
             Self::Attach { name, child, .. } => match name {
                 Some(name) => LifecycleTarget::Name(name),
@@ -338,11 +338,11 @@ impl LifecycleRequest {
         }
     }
 
-    pub fn planned(&self) -> Option<Db> {
+    fn plan_receipt(&self) -> Option<Db> {
         match self {
             Self::Create { planned, .. } | Self::Fork { planned, .. } => Some(*planned),
             Self::PrepareFork { child, .. } | Self::Attach { child, .. } => Some(*child),
-            Self::Restore { keep_as: Some((_, kept)), .. } => Some(*kept),
+            Self::Restore { keep_as: Some(_), .. } => Some(Db(uuid::Uuid::new_v4())),
             Self::DeclareLost { successor: (_, successor), .. } => Some(*successor),
             _ => None,
         }
@@ -427,11 +427,10 @@ impl LifecycleRequest {
             Self::Restore { db, target_position, keep_as, history_window, .. } => {
                 h.update(db.0.as_bytes());
                 h.update(target_position.to_be_bytes());
-                if let Some((keep_name, kept)) = keep_as {
+                if let Some(keep_name) = keep_as {
                     h.update([1]);
                     h.update(keep_name.as_str().as_bytes());
                     h.update([0]);
-                    h.update(kept.0.as_bytes());
                 } else {
                     h.update([0]);
                 }
@@ -499,7 +498,7 @@ impl LifecycleRequest {
                     h.update(bytes);
                 }
             }
-            Self::PrepareFork { parent_db, child, cut, evidence, filter, feed_key, history_window, expires_at, .. } => {
+            Self::PrepareFork { parent_db, child, cut, evidence, filter, feed_key, history_window, .. } => {
                 h.update(parent_db.0.as_bytes());
                 h.update(child.0.as_bytes());
                 json(&mut h, cut)?;
@@ -510,7 +509,6 @@ impl LifecycleRequest {
                 h.update((feed_key.len() as u64).to_be_bytes());
                 h.update(feed_key);
                 window(&mut h, *history_window);
-                h.update(expires_at.to_be_bytes());
             }
             Self::Attach { child, reservation_receipt, audience, .. } => {
                 h.update(child.0.as_bytes());
@@ -581,7 +579,6 @@ pub enum LifecycleAct {
     Restore {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         custody_edep: Option<u64>,
-        name: DatabaseName,
         db: Db,
         target_position: u64,
         keep_as: Option<(DatabaseName, Db)>,

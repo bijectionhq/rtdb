@@ -778,8 +778,11 @@ impl Seats {
         let Some(recorded) = reader.recorded_restore(retry_digest).await? else {
             return Ok(None);
         };
-        self.reconcile_restored_row_deadlines(db).await?;
-        self.arm_restored_row_expiry(db).await?;
+        let local = self.log(db);
+        if local.head().await.is_ok_and(|head| head.pool == local.db.pool && !matches!(head.value, Head::End { .. })) {
+            self.reconcile_restored_row_deadlines(db).await?;
+            self.arm_restored_row_expiry(db).await?;
+        }
         let restore = recorded.restore;
         let scope = restore
             .scope_change
