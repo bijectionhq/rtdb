@@ -2251,7 +2251,7 @@ async fn all_label_native_receipts_are_private_to_the_authenticated_principal() 
 async fn a_labelled_principals_tx_status_finds_its_own_write() {
     use rtdb_auth::{LabelCoverage, Method, MethodRule, PasswordHash, PolicyGrant};
     use rtdb_session::connection::{Caller, CallerOwner};
-    use rtdb_value::{error::{ConflictKind, Kind}, id::Place, labels::{LabelScope, ReaderScope}};
+    use rtdb_value::{coord::Cut, error::{ConflictKind, Kind}, id::Place, labels::{LabelScope, ReaderScope}};
     use tokio_util::sync::CancellationToken;
 
     let labels = LabelScope { read: [b"team".to_vec()].into(), write: [b"team".to_vec()].into() };
@@ -2295,6 +2295,8 @@ async fn a_labelled_principals_tx_status_finds_its_own_write() {
     let applied = writer.transact(write.clone()).await.unwrap();
     assert!(matches!(applied.outcome, Some(v1::receipt::Outcome::Then(_))));
     assert!(!applied.replayed);
+    let projected_cut = Cut::from_bytes(&applied.basis.as_ref().unwrap().value).unwrap();
+    assert_eq!(projected_cut.position(), 0);
     let status = writer.tx_status(v1::TxStatusRequest { key: key.clone(), ..Default::default() }).await.unwrap();
     assert_eq!(status, v1::Receipt { replayed: true, ..applied });
     assert_eq!(writer.transact(write).await.unwrap(), status);
@@ -2307,7 +2309,14 @@ async fn a_labelled_principals_tx_status_finds_its_own_write() {
         })) }],
         ..Default::default()
     };
-    error(writer.transact(guard_only).await.unwrap_err(), Kind::Conflict(ConflictKind::KeyConflict));
+    error(writer.transact(guard_only.clone()).await.unwrap_err(), Kind::Conflict(ConflictKind::KeyConflict));
+    let guard_key = vec![3; 16];
+    let guard_only = v1::TransactRequest { key: guard_key.clone(), ..guard_only };
+    let guard_receipt = writer.transact(guard_only.clone()).await.unwrap();
+    assert_eq!(guard_receipt.basis, status.basis);
+    let guard_status = writer.tx_status(v1::TxStatusRequest { key: guard_key, ..Default::default() }).await.unwrap();
+    assert_eq!(guard_status, v1::Receipt { replayed: true, ..guard_receipt });
+    assert_eq!(writer.transact(guard_only).await.unwrap(), guard_status);
 
     let auth = Authenticator::open(authentication, Arc::clone(running.node.memory()), Arc::clone(running.node.clock()), None).await.unwrap();
     let principal = auth.verify_password("writer", "secret").await.unwrap();
@@ -2318,6 +2327,7 @@ async fn a_labelled_principals_tx_status_finds_its_own_write() {
     ).into_bytes();
     let raw = serving.placed().tx_status_at(&key, Some(namespace), Place::Home).await.unwrap();
     assert_eq!(raw.system_time.0, status.system_time_micros);
+    assert!(raw.basis.position() > projected_cut.position());
 
     let caller = Caller { principal, owner: CallerOwner::Anonymous, mac: None };
     let database = running.node.catalog().database(DEFAULT_DATABASE).unwrap();
@@ -2327,7 +2337,8 @@ async fn a_labelled_principals_tx_status_finds_its_own_write() {
     let read = read.scope().unwrap();
     let write = write.scope().unwrap();
     assert!(read.labels.read.is_empty());
-    assert_eq!(write.labels, labels);
+    assert_eq!(write.labels, read.labels);
+    assert_eq!(write.labels.write, labels.write);
     assert_eq!((read.receipt_namespace, write.receipt_namespace), (namespace, namespace));
     running.stop().await;
 }

@@ -5308,6 +5308,12 @@ No shared descriptor source changed in S3E.
 | `decisions-refuse` · A SQL read recorded in an OCC claim uses decision visibility | **REBOUND** | The tracked read uses the principal's decision projection. Rebuilding it from the reader scope fails the check. |
 | `decisions-refuse` · SQL write admission uses the same decision visibility for open and submit | **ADDED** | Both dispatches pass the decision projection derived after Write admission. Substituting unrestricted visibility at either dispatch fails the check. |
 
+## pc-d3 native labelled receipts
+
+| Law | Disposition | Binding and mutation |
+| --- | --- | --- |
+| `anchored-receipts` F2 · Native receipt namespace binds raw authority before forming the reader projection | **REBOUND** | Session still derives the slot before projecting and keeps the write labels. Reintroducing the verb test on the reader projection fails the check, as do the existing substitutions for the raw birth and coverage inputs. |
+
 ## PC-D14 recovery slot retirement
 
 | Law | Disposition | Surviving coverage |

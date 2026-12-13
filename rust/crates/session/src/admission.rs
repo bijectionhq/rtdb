@@ -177,7 +177,7 @@ pub fn admit<'a>(
         LabelCoverage::All => Admitted::Unscoped { ports, receipt_namespace },
         LabelCoverage::Only(labels) => {
             let mut labels = labels.clone();
-            if right == Right::Read && reader_scope == ReaderScope::PublicOnly {
+            if reader_scope == ReaderScope::PublicOnly {
                 labels.read.clear();
             }
             Admitted::Labelled(ports, ServingScope { labels, receipt_namespace, hold: None })

@@ -59,6 +59,8 @@ pgwire, Flight SQL (`ServerDriver::*(…, sessions: SessionHost, …)`, tickets 
 The C ABI uses the shared session ports for SQL classification, control execution, prepared updates, and document writes.
 It preserves the one-bound-row rule for queries and `SET`, accepts argument batches for DML, and uses the ABI transaction actions for begin, commit and rollback.
 `rtdb-tx` evaluates `HistoryWindow` (`not_before`, `before`) against assigned keeper-witnessed time (refusing `Outside(Early | Late)` terminally and returning retryable `NotYet` when `witnessed_lo < not_before`), checks generic `Guard::{Unchanged, Absent}` against `read`'s `QueryClaim` at the order point, and records keyed retry receipts under `(namespace, retry_key)`.
+Session derives a labelled native receipt namespace from the authenticated principal, exact birth and raw coverage for Transact and TxStatus.
+The effective reader scope determines the projected receipt position on fresh decisions, exact retries and status, so a PublicOnly writer's raw label grant cannot advance that position.
 SQL claim validation compares recorded write and erase versions with the claim's exact cut, including writes and erases at the same system time.
 It compares valid-time boundaries with the read and decision times.
 Every outcome is a typed per-family refusal or `Anomaly` carrying `rtdb-error-bin` and explicitly stating `NOT_APPLIED` or `MAY_HAVE_APPLIED`.

@@ -6685,6 +6685,10 @@ Rust regressions and the new static mutation control are written and remain unru
 
 - Written and unrun: `cargo test --locked -p rtdb-auth --lib decision_write_coverage_is_independent_of_protected_read_access`.
 - Recheck native guard and tracked SQL decision regressions with `cargo test --locked -p rtdb-host --test session_serving native_decisions_refuse_unreadable_versions_and_occ_conflicts` and `cargo test --locked -p rtdb-host --test flight a_labelled_principals_tx_status_finds_its_own_write`.
+
+### pc-d3 native labelled receipt projection
+
+- Updated and unrun: `cargo test --locked -p rtdb-host --test flight a_labelled_principals_tx_status_finds_its_own_write` for the public position on fresh writes, exact retry, guard-only Transact and TxStatus under the same authenticated namespace.
 ## PC-D14 recovery slot retirement
 
 - Written and unrun: `cargo test --locked -p rtdb-log --lib recovery_slots_retire_only_for_the_acknowledged_segment_and_database`.

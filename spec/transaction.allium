@@ -295,6 +295,8 @@ rule CommitTransaction {
 -- Exact credits pay parent debt before adding to free capacity.
 -- A credit leaving debt zero and more than one eighth of the maximum free reopens lending.
 -- An exact authenticated receipt replays at its original cut before fresh fence and authority checks.
+-- Native Transact and TxStatus use the same receipt namespace from the authenticated principal and raw target coverage for every verb.
+-- A labelled native writer with effective PublicOnly visibility never counts a protected-label batch in its projected receipt position, including on guard-only Transact, exact retry and TxStatus.
 -- A changed request under the same retained key conflicts.
 -- A fresh R84 namespace act uses the deciding predecessor's terminal revocations for the acting principal.
 -- A decision records its receipt anchor in the receipt row identity.
