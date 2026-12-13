@@ -3,17 +3,18 @@
 use std::{sync::Arc, time::Duration};
 
 use async_trait::async_trait;
+use logkeeper_contract::Lsn;
 use rtdb_log::sealed_frame::SealedFrame;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_core::erasure::EraseInflight;
-use rtdb_fold_persisted::{head::HeadState, history::DbHead, ledger::erase_ledger::{ErasureReader, MaskingMarks}};
+use rtdb_fold_persisted::{head::HeadState, history::DbHead, ledger::erase_ledger::{ErasureReader, MaskingMarks}, meta::HeadLimits, persisted::history::ForkFrom};
 use rtdb_tx::{request::RequestKind, transact::{GuardedWrite, Receipt}};
 use rtdb_unit_store::{cache::BufferPool, unit_store::UnitStore};
 use rtdb_value::{coord::Version, error::Result, timestamp::Timestamp};
 use tokio::sync::{Notify, mpsc};
 use uuid::Uuid;
 
-use crate::{due::DueReporter, erasure::ErasureView, flush::FlushRead, publication::StagingGround, writer::{Origin, SealJob}};
+use crate::{ComposedChild, due::DueReporter, erasure::ErasureView, flush::FlushRead, publication::StagingGround, writer::{Origin, SealJob}};
 
 /// The base seal operations used by an ordered runtime.
 #[async_trait]
@@ -47,11 +48,29 @@ pub trait WriteStream: ExactStream {
     fn staging_ground(&self) -> Result<StagingGround>;
 }
 
+/// The base effects of publishing and retaining an ordered stream's root.
+#[async_trait]
+pub trait LifecycleStream: WriteStream {
+    fn fold_limits(&self) -> HeadLimits;
+    fn domain(&self) -> &str;
+    async fn refresh_order_masks(&mut self) -> Result<()>;
+    fn publish_masked_read(&self);
+    async fn finish_owed_for_flush(&mut self) -> Result<()>;
+    fn masked_unrooted(&mut self, mark: &rtdb_fold_core::erasure::LedgerMark);
+    async fn cover_unrooted(&mut self) -> Result<()>;
+    async fn chain_of(&self, ancestors: Vec<Uuid>) -> Result<Vec<Uuid>>;
+    async fn publish_home_checkpoint(&mut self, home_epoch: u64) -> Result<()>;
+    async fn drop_checkpointed_segments(&mut self) -> Result<()>;
+}
+
 /// The state installed for the duration of a seated runtime's append authority.
 /// Its operations run between requests of the same stream owner.
 #[async_trait]
 pub trait SeatedOrder: Send + Sync {
     fn resume(&mut self) -> Arc<Notify>;
+    async fn flush(&mut self, stream: &mut dyn LifecycleStream) -> Result<Option<Lsn>>;
+    async fn enforce_flush(&mut self, stream: &mut dyn LifecycleStream) -> Result<()>;
+    async fn compose_fork(&mut self, stream: &mut dyn LifecycleStream, child: Uuid, from: ForkFrom) -> Result<ComposedChild>;
     async fn submit(&mut self, stream: &mut dyn WriteStream, seals: &mpsc::UnboundedSender<SealJob>, request: GuardedWrite, origin: Origin);
     async fn settle_erase(&mut self, stream: &mut dyn WriteStream, receipt: Receipt) -> Result<Receipt>;
     async fn publish_masks(&mut self, stream: &mut dyn WriteStream, through: Version) -> Result<()>;

@@ -163,20 +163,28 @@ impl ErasureWork<'_> {
     }
 
     async fn refresh_ledgers_reading(&mut self, ancestor_marks: rtdb_fold_persisted::ledger::erase_ledger::AncestorMarks) -> Result<()> {
+        self.refresh_stream_masks(ancestor_marks).await?;
+        // The shards' flushes mask their files under what was read here (SHARD-v1 §8).
+        if self.database.is_sharded() {
+            let reader = &self.database.erasure_reader;
+            self.database.plane().erasures(self.database, reader.current(), reader.read_mark());
+        }
+        self.database.publish_exact_mirror();
+        Ok(())
+    }
+
+    pub(super) async fn refresh_stream_masks(
+        &mut self, ancestor_marks: rtdb_fold_persisted::ledger::erase_ledger::AncestorMarks,
+    ) -> Result<()> {
         let ancestors = self.database.seat.health.prefix().map(|state| state.transactions.head().meta.ancestors().iter()
             .map(|ancestor| Uuid::from_bytes(ancestor.database_id)).collect()).unwrap_or_default();
         let chain = self.database.chain_of(ancestors).await?;
         let erasures = self.database.erasure_reader.refresh(
             &chain, self.database.options.erase_ledger_bytes, ancestor_marks,
         ).await?;
-        // The shards' flushes mask their files under what was read here (SHARD-v1 §8); nothing runs at N = 1.
-        if self.database.is_sharded() {
-            self.database.plane().erasures(self.database, Arc::clone(&erasures), self.database.erasure_reader.read_mark());
-        }
         if let Some(writer) = self.database.write_state.writer.as_mut() {
             writer.pipeline.set_lineage_erasures(erasures);
         }
-        self.database.publish_exact_mirror();
         Ok(())
     }
 

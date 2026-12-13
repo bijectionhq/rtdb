@@ -1182,7 +1182,7 @@ impl Writer {
                         continue;
                     }
                     () = async { flush_due.as_ref().expect("guarded by the branch condition").notified().await }, if flush_due.is_some() => {
-                        if let Err(error) = Box::pin(database.plane().enforce_flush(&mut database)).await {
+                        if let Err(error) = Box::pin(database.order_enforce_flush()).await {
                             tracing::warn!(code = %error.code.name, "A shard's flush its own bytes asked did not finish; the next batch asks it again");
                         }
                         status.publish(&database);
@@ -1252,7 +1252,7 @@ impl Writer {
                         continue;
                     }
                     Submission::Flush(reply) => {
-                        let result = Box::pin(database.plane().flush(&mut database)).await;
+                        let result = Box::pin(database.order_flush()).await;
                         status.publish(&database);
                         let _ = reply.send(result);
                         continue;

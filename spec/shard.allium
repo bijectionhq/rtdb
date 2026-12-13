@@ -2482,6 +2482,8 @@ entity PendingOwnerHistoryHold {
 -- A sized typed submission checks its retained identity before its epoch, grant and fresh routing.
 -- An Exact submission returns the original sealed frame after its receipt is durable, with the owner lanes free to group submissions.
 -- A write that settles scoped erasure acknowledges after the ordered masking mark and its staged-part discard.
+-- The seated Home orders root publication, flush pressure and live fork composition over its current owners.
+-- Home publishes its root object and retains or drops covered segments through the checked physical seat.
 -- An anchored receipt lookup through the selected writer uses the current anchor owner's fresh fold and refuses a changed owner.
 -- A Home anchor uses the shared base receipt lookup.
 -- Only Home orders the first Place, after Prepare and the registration scan.

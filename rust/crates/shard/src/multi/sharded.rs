@@ -1617,27 +1617,12 @@ pub trait ShardedCore: Send + Sync {
     /// ledgers first, as today's cut does, so no version an entry written before it erases reaches a shard's file, and
     /// runs what a root runs once home's root of roots is appended. Nothing is read while no shard is over `U`.
     async fn shard_enforce_flush(&mut self) -> Result<()>;
-    /// Trims home's own log below its newest root, as every shard's own log is trimmed below its root and as N = 1's
-    /// flush drops the segments its root covers (SHARD-v2 §2): home's log holds no other stream, so nothing holds the
-    /// drop back. A trim that fails drops nothing and fails nothing: the next flush round tries again.
-    async fn trim_home(&mut self);
     /// Writes the root object of home's newest `RootPublish` on the log's checkpoint at its root group's committed batch
     /// end, the `RootPublish`'s own position ([`FlushRead::put_root_object_at`]), unless a root object's checkpoint
     /// already covers it. Home's shard-path flush appends its root group whole, so the checkpoint is taken once the
     /// group is durable; a drop of home's log needs the checkpoint to cover what it drops (`newest_checkpoint`), and
     /// without it drops nothing.
     async fn publish_home_checkpoint(&mut self, epoch: rtdb_writer::AppendAuthority) -> Result<()>;
-    /// Re-reads the ledgers once the roots are written, as today's root does after its root object is written: where
-    /// an erase entry landed meanwhile that a shard's catalog must drop sketches for, every shard is flushed again,
-    /// dropping them, and home publishes a newer root of roots, up to today's attempts. Returns home's newest entry.
-    async fn cut_overtaken_roots(&mut self, root: ShardRoot) -> Result<ShardRoot>;
-    /// What today's publish runs once its root is appended, run once home's root of roots is: every erase newer than
-    /// what the shards' files were masked under is run for the new root, and the chain's punctures not yet in home's
-    /// log are appended on home's stream. Neither fails the flush: a failure is retried at the next root.
-    async fn shards_rooted(&mut self);
-    /// Today's `log_punctures` on home's stream: a masking `Punctured` for each erase of the lineage chain whose job's
-    /// keyring swap punctured and which home's log does not yet carry, appended through home's writer.
-    async fn shard_punctures(&mut self) -> Result<()>;
     /// Starts a first-split scan and returns a wait which the split caller drives outside the writer task.
     async fn split_scan_wait(
         &mut self, giver: ShardId, receiver: ShardId, places: &[PlaceRange],
@@ -2072,7 +2057,7 @@ impl ShardedCore for WriterCore {
     }
 
     async fn shard_flush(&mut self) -> Result<Option<logkeeper_contract::Lsn>> {
-        roots::shard_flush(self).await
+        self.order_flush().await
     }
 
     async fn resolve_family_before_flush(&mut self) -> Result<()> {
@@ -2082,27 +2067,11 @@ impl ShardedCore for WriterCore {
     }
 
     async fn shard_enforce_flush(&mut self) -> Result<()> {
-        roots::shard_enforce_flush(self).await
-    }
-
-    async fn trim_home(&mut self) {
-        roots::trim_home(self).await
+        self.order_enforce_flush().await
     }
 
     async fn publish_home_checkpoint(&mut self, epoch: rtdb_writer::AppendAuthority) -> Result<()> {
         roots::publish_home_checkpoint(self, epoch).await
-    }
-
-    async fn cut_overtaken_roots(&mut self, root: ShardRoot) -> Result<ShardRoot> {
-        roots::cut_overtaken_roots(self, root).await
-    }
-
-    async fn shards_rooted(&mut self) {
-        roots::shards_rooted(self).await
-    }
-
-    async fn shard_punctures(&mut self) -> Result<()> {
-        roots::shard_punctures(self).await
     }
 
     async fn split_scan_wait(
@@ -2186,12 +2155,7 @@ impl ShardedCore for WriterCore {
     }
 
     async fn shard_fork_birth(&mut self, child: uuid::Uuid, from: ForkFrom) -> Result<ComposedChild> {
-        let buffers = self.buffers();
-        let limits = self.catalogs().fold_meta_limits;
-        let composed = self.sharded_or_refuse()?.fork_birth(child, from, &buffers, limits).await?;
-        let epoch = self.authority()?;
-        self.publish_home_checkpoint(epoch).await?;
-        Ok(composed)
+        self.order_fork(child, from).await
     }
 
     async fn shard_fork_point(&mut self, from: ForkFrom) -> Result<ShardedPoint> {

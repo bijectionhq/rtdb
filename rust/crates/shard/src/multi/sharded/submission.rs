@@ -4,7 +4,7 @@ use crate::HeadPlacement as _;
 use super::*;
 use rtdb_log::no_writer;
 use rtdb_writer::{
-    runtime::{ExactStream, WriteStream, SeatedOrder},
+    runtime::{ExactStream, LifecycleStream, WriteStream, SeatedOrder},
     writer::{Origin, Reply as WriterReply, SealJob},
 };
 use tokio::sync::mpsc;
@@ -79,6 +79,22 @@ impl rtdb_writer::runtime::SeatedOrder for Sharded {
         self.flush_due()
     }
 
+    async fn flush(&mut self, stream: &mut dyn LifecycleStream) -> Result<Option<logkeeper_contract::Lsn>> {
+        self.flush_ordered(stream).await
+    }
+
+    async fn enforce_flush(&mut self, stream: &mut dyn LifecycleStream) -> Result<()> {
+        self.enforce_ordered_flush(stream).await
+    }
+
+    async fn compose_fork(
+        &mut self, stream: &mut dyn LifecycleStream, child: uuid::Uuid, from: ForkFrom,
+    ) -> Result<ComposedChild> {
+        let composed = self.fork_birth(child, from, &stream.buffers(), stream.fold_limits()).await?;
+        stream.publish_home_checkpoint(self.home().home_epoch().0).await?;
+        Ok(composed)
+    }
+
     async fn submit(
         &mut self, stream: &mut dyn WriteStream, seal_jobs: &mpsc::UnboundedSender<SealJob>, request: GuardedWrite, origin: Origin,
     ) {
@@ -100,8 +116,7 @@ impl rtdb_writer::runtime::SeatedOrder for Sharded {
             self.publish_masks(stream, receipt.basis.version()).await?;
         } else {
             stream.finish_owed_erase(receipt.basis.position()).await?;
-            let reader = stream.erasure_reader();
-            self.erasures(reader.current(), reader.read_mark());
+            self.install_mask_reading(stream.erasure_reader());
         }
         Ok(receipt)
     }

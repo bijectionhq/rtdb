@@ -5,14 +5,15 @@ use std::{sync::Arc, time::Duration};
 use async_trait::async_trait;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_core::erasure::EraseInflight;
-use rtdb_fold_persisted::{head::HeadState, history::DbHead, ledger::erase_ledger::{ErasureReader, MaskingMarks}};
+use rtdb_fold_persisted::{head::HeadState, history::DbHead, ledger::erase_ledger::{AncestorMarks, ErasureReader, MaskingMarks}, meta::HeadLimits, persisted::history::ForkFrom};
+use logkeeper_contract::Lsn;
 use rtdb_tx::{request::RequestKind, transact::{GuardedWrite, Receipt}};
 use rtdb_unit_store::{cache::BufferPool, unit_store::UnitStore};
 use rtdb_value::{coord::Version, error::Result, timestamp::Timestamp};
 use tokio::sync::{Notify, mpsc};
 use uuid::Uuid;
 
-use crate::{due::DueReporter, erasure::ErasureView, flush::FlushRead, publication::StagingGround, runtime::WriteStream, writer::{Origin, SealJob}};
+use crate::{AppendAuthority, ComposedChild, due::DueReporter, erasure::ErasureView, flush::FlushRead, publication::StagingGround, runtime::{LifecycleStream, WriteStream}, writer::{Origin, SealJob}};
 use super::{WriterCore, plane::PlaneState};
 
 pub(super) enum InstalledOrder {
@@ -47,6 +48,30 @@ impl WriterCore {
         }
         let InstalledOrder::Sized(order) = std::mem::replace(&mut self.plane_state, InstalledOrder::Ordering) else { unreachable!() };
         Some(Ordered { stream: self, order: Some(order) })
+    }
+
+    pub async fn order_flush(&mut self) -> Result<Option<Lsn>> {
+        let mut transfer = self.order().ok_or_else(rtdb_log::no_writer)?;
+        transfer.order.as_mut().expect("the ordering state was taken").flush(&mut *transfer.stream).await
+    }
+
+    pub async fn order_enforce_flush(&mut self) -> Result<()> {
+        let mut transfer = self.order().ok_or_else(rtdb_log::no_writer)?;
+        transfer.order.as_mut().expect("the ordering state was taken").enforce_flush(&mut *transfer.stream).await
+    }
+
+    pub async fn order_fork(&mut self, child: Uuid, from: ForkFrom) -> Result<ComposedChild> {
+        let mut transfer = self.order().ok_or_else(rtdb_log::no_writer)?;
+        transfer.order.as_mut().expect("the ordering state was taken").compose_fork(&mut *transfer.stream, child, from).await
+    }
+
+    /// The physical retention operations of the seat also serve Home after the appender handoff.
+    pub(super) fn retention_authority(&self) -> Result<AppendAuthority> {
+        self.require_locally_clear()?;
+        let epoch = self.seated_authority().ok_or_else(rtdb_log::no_writer)?;
+        let seat = self.segment_log().seat().ok_or_else(rtdb_log::no_writer)?;
+        if seat.stand().fence_seen() { return Err(rtdb_log::no_writer()); }
+        Ok(epoch)
     }
 
     pub async fn order_submit(&mut self, seals: &mpsc::UnboundedSender<SealJob>, request: GuardedWrite, origin: Origin) {
@@ -117,4 +142,57 @@ impl WriteStream for WriterCore {
     fn erase_inflight(&self) -> EraseInflight { self.options().erase_inflight }
     fn due_reporter(&self) -> Option<&dyn DueReporter> { self.options().due_reporter.as_deref() }
     fn staging_ground(&self) -> Result<StagingGround> { self.staging_ground() }
+}
+
+
+#[async_trait]
+impl LifecycleStream for WriterCore {
+    fn fold_limits(&self) -> HeadLimits { self.catalogs().fold_meta_limits }
+    fn domain(&self) -> &str { &self.options().domain }
+
+    async fn refresh_order_masks(&mut self) -> Result<()> {
+        self.erasure_work().refresh_stream_masks(AncestorMarks::Fresh).await
+    }
+
+    fn publish_masked_read(&self) { self.publish_exact_mirror(); }
+
+    async fn finish_owed_for_flush(&mut self) -> Result<()> { self.erasure_work().finish_owed_erasure().await }
+
+    fn masked_unrooted(&mut self, mark: &rtdb_fold_core::erasure::LedgerMark) { self.erasure_work().masked_under(mark); }
+
+    async fn cover_unrooted(&mut self) -> Result<()> { self.erasure_work().cover_unrooted().await }
+
+    async fn chain_of(&self, ancestors: Vec<Uuid>) -> Result<Vec<Uuid>> { self.chain_of(ancestors).await }
+
+    async fn publish_home_checkpoint(&mut self, home_epoch: u64) -> Result<()> {
+        use rtdb_fold_persisted::durable_roots::retained::RegisteredRetainedRoot;
+        use rtdb_unit_store::reclaim_ledger::CollectionRecords;
+
+        let epoch = self.retention_authority()?;
+        self.refresh().await?;
+        if self.retention_authority()?.epoch != epoch.epoch {
+            return Err(rtdb_log::no_writer());
+        }
+        let Some((_, newest)) = self.state().root_publishes.clone() else { return Ok(()) };
+        let through = Lsn(newest.root_publish.through.0);
+        let digest = newest.root_publish.root;
+        let store = Arc::clone(self.unit_store());
+        let database = self.options().database;
+        let registered = RegisteredRetainedRoot::require(store.as_ref(), database, through, digest).await?;
+        match registered.image(store.as_ref()).await {
+            Ok(_) => {}
+            Err(error) if error.is(&rtdb_value::error::Kind::NotFound(rtdb_value::error::NotFoundKind::MissingObject)) => {
+                let depth = self.state().transactions.head().meta.fork_depth();
+                self.flush_read().put_root_object_at(epoch, newest.root_publish, depth, newest.at).await?;
+                registered.image(store.as_ref()).await?;
+            }
+            Err(error) => return Err(error),
+        }
+        CollectionRecords::new(store.as_ref()).write_root_register(database, home_epoch, [(through.0, digest)], None).await
+    }
+
+    async fn drop_checkpointed_segments(&mut self) -> Result<()> {
+        let epoch = self.retention_authority()?;
+        self.flush_writer().drop_seated_segments(epoch).await
+    }
 }

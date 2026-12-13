@@ -9615,9 +9615,9 @@ class ShellTests(unittest.TestCase):
         shell = "shard-flush-erasure"
         written = "a shard's files are frozen masked under the erasures last handed, and their mark is merged into the unrooted mark by its earliest"
         rooted = "after home's root of roots the shards' unrooted mark is merged before cover_unrooted runs, and the punctures follow"
-        appended = "            core.sharded_or_refuse()?.append_home_sections(rtdb_history::Entry::new(vec![section])?).await?;\n"
-        recorded = ("            let publication = core.flush_read().publications()?.publication();\n"
-                    "            rtdb_fold_persisted::ledger::erase_ledger::record_logged_puncture(publication.store.as_ref(), &domain, issuer, erase, database).await?;\n")
+        appended = "                self.append_home_sections(rtdb_history::Entry::new(vec![section])?).await?;\n"
+        recorded = ("                let publication = core.flush_read().publications()?.publication();\n"
+                    "                rtdb_fold_persisted::ledger::erase_ledger::record_logged_puncture(publication.store.as_ref(), &domain, issuer, erase, database).await?;\n")
         for law, original, replacement in (
             (written, "let frozen = live.freeze(hi)?.masking_erased(&erased, &self.memory)?;", "let frozen = live.freeze(hi)?;"),
             (written, "|held| held.earliest(&mark)", "|_| mark.clone()"),
@@ -9625,15 +9625,15 @@ class ShellTests(unittest.TestCase):
             ("the erasures a ledger read hands are held whole with the mark they stand at, and take_unrooted takes the flush's mark",
              "= (erased, mark);", "= (erased, None);"),
             ("a ledger read hands its erasures and mark to the shards' flushes, and only where the database is sharded",
-             "self.database.plane().erasures(self.database, Arc::clone(&erasures), self.database.erasure_reader.read_mark());", "let _ = &erasures;"),
+             "self.database.plane().erasures(self.database, reader.current(), reader.read_mark());", "let _ = reader;"),
             ("masked_under merges a mark into the database's unrooted mark by its earliest",
              "Some(unrooted) => unrooted.earliest(mark),", "Some(_) => mark.clone(),"),
             ("a shard flush reads the ledgers afresh before it flushes, and runs what a root runs once the roots are cut",
-             "core.erasure_work().refresh_ledgers_now().await?;\n    core.resolve_family_before_flush().await?;\n    let mut root = core.sharded_or_refuse()?.flush_all().await?;",
-             "core.resolve_family_before_flush().await?;\n    let mut root = core.sharded_or_refuse()?.flush_all().await?;"),
+             "self.refresh_order_masks(core).await?;\n        core.finish_owed_for_flush().await?;\n        self.install_mask_reading(core.erasure_reader());\n        let mut root = self.flush_all().await?;",
+             "core.finish_owed_for_flush().await?;\n        self.install_mask_reading(core.erasure_reader());\n        let mut root = self.flush_all().await?;"),
             ("a shard flush reads the ledgers afresh before it flushes, and runs what a root runs once the roots are cut",
-             "core.resolve_family_before_flush().await?;\n    let mut root = core.sharded_or_refuse()?.flush_all().await?;",
-             "let mut root = core.sharded_or_refuse()?.flush_all().await?;"),
+             "core.finish_owed_for_flush().await?;\n        self.install_mask_reading(core.erasure_reader());\n        let mut root = self.flush_all().await?;",
+             "let mut root = self.flush_all().await?;"),
             ("a database of shards finishes its owed erase entry before a flush and waits on no member's resolution (SHARD-v2 R52, §5.1 K12)",
              "self.erasure_work().finish_owed_erasure().await",
              "Ok(())"),
@@ -9647,7 +9647,7 @@ class ShellTests(unittest.TestCase):
              "        self.rest().await?;\n        for shard in owed {", "        for shard in owed {"),
             ("a shard's rows are frozen over writers at rest, so no resolution lands between its freeze and its fold",
              "    pub async fn flush_all(&mut self) -> Result<ShardRoot> {\n        self.rest().await?;\n", "    pub async fn flush_all(&mut self) -> Result<ShardRoot> {\n"),
-            (rooted, "        core.erasure_work().masked_under(&mark);\n", "        let _ = mark;\n"),
+            (rooted, "            core.masked_unrooted(&mark);\n", "        let _ = mark;\n"),
             ("each puncture is appended on home's stream before it is recorded as logged", appended + recorded, recorded + appended),
             ("earliest is the issuer-wise min of two marks, None lowest",
              "self.newest(db).min(other.newest(db))", "self.newest(db).max(other.newest(db))"),
@@ -14088,7 +14088,7 @@ class ShellTests(unittest.TestCase):
             ("every shard trim, home's and a seated node's, keeps a segment holding an Xact its shard coordinates until every participant's copy is durable (SHARD-v2 §4 X9)",
              "open.is_none_or(|v| root.frontier <= v)", "open.is_none_or(|v| root.frontier <= Version(u64::MAX))"),
             ("home's own log is not trimmed while home coordinates a transaction a participant has not copied (SHARD-v2 §4 X9)",
-             "&& let Err(error) = sharded.check_home_xact_trim().await", "&& let Err(error) = Ok::<(), Anomaly>(())"),
+             "if let Err(error) = self.check_home_xact_trim().await", "if let Err(error) = Ok::<(), Anomaly>(())"),
             ("the one trim floor (a pin, the Stream, once per root) is shared by home's trim and a seated node's (SHARD-v2 R1)",
              "!pinned && root.frontier > since && root.through.0 > 0", "!pinned && root.through.0 > 0"),
             ("the one trim floor (a pin, the Stream, once per root) is shared by home's trim and a seated node's (SHARD-v2 R1)",
@@ -15695,10 +15695,10 @@ class ShellTests(unittest.TestCase):
              "        self.publish().await"),
             (looked, "            .filter(|(shard, writer)| **shard == ShardId::HOME || !writer.places().is_empty())\n            .any(", "            .any("),
             ("a flush reads the ledgers before it flushes and cuts its roots again once overtaken",
-             "    core.resolve_family_before_flush().await?;\n    if let Some(root) = core.sharded_or_refuse()?.enforce_flush()",
-             "    if let Some(root) = core.sharded_or_refuse()?.enforce_flush()"),
-            (again, "        core.erasure_work().refresh_ledgers_now().await?;\n        if !core.sharded_or_refuse()?.roots_overtaken() {",
-             "        if !core.sharded_or_refuse()?.roots_overtaken() {"),
+             "        core.finish_owed_for_flush().await?;\n        self.install_mask_reading(core.erasure_reader());\n        if let Some(root) = self.enforce_flush()",
+             "        if let Some(root) = self.enforce_flush()"),
+            (again, "            self.refresh_order_masks(core).await?;\n            if !self.roots_overtaken() {",
+             "            if !self.roots_overtaken() {"),
             ("today's drop attempts", "pub const DROP_ATTEMPTS: usize = 4;", "pub const DROP_ATTEMPTS: usize = 1;"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
@@ -30795,7 +30795,7 @@ class ShellTests(unittest.TestCase):
             ("The owner opener does not take over a checked lost database",
              "if lost.contains(&database) {", "if false {"),
             ("Home cannot trim the source declarations of the pending restore",
-             "sharded.home.loss_roster_is_open() || !sharded.home.declared_losses().is_empty()", "false"),
+             "self.home.loss_roster_is_open() || !self.home.declared_losses().is_empty()", "false"),
             ("Single-owner success requires the named owner's sealed successor",
              "if successor == requested_successor => self.into_restore()", "if successor != requested_successor => self.into_restore()"),
         ):

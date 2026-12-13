@@ -43,7 +43,7 @@
         "rust/crates/shard/src/multi/sharded/roots.rs"
       ],
       "require": {
-        "Home cannot trim the source declarations of the pending restore": "async fn trim_home\\(core: &mut WriterCore\\) \\{\\s*//[^\\n]*\\n\\s*if core\\.sharded\\(\\)\\.is_some_and\\(\\|sharded\\| \\{\\s*sharded\\.home\\.loss_roster_is_open\\(\\) \\|\\| !sharded\\.home\\.declared_losses\\(\\)\\.is_empty\\(\\)\\s*\\}\\) \\{\\s*return;"
+        "Home cannot trim the source declarations of the pending restore": "async fn trim_ordered_home\\(&mut self, core: &mut dyn LifecycleStream\\) \\{\\s*//[^\\n]*\\n\\s*if self\\.home\\.loss_roster_is_open\\(\\) \\|\\| !self\\.home\\.declared_losses\\(\\)\\.is_empty\\(\\) \\{\\s*return;"
       }
     }
   ]

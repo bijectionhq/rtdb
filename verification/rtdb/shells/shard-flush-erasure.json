@@ -14,7 +14,7 @@
         "rust/crates/writer/src/pipeline/erasure.rs"
       ],
       "require": {
-        "a ledger read hands its erasures and mark to the shards' flushes, and only where the database is sharded": "if\\s+self\\.database\\.is_sharded\\(\\)\\s*\\{\\s*self\\.database\\.plane\\(\\)\\.erasures\\(self\\.database,\\s*Arc::clone\\(&erasures\\),\\s*self\\.database\\.erasure_reader\\.read_mark\\(\\)\\);\\s*\\}",
+        "a ledger read hands its erasures and mark to the shards' flushes, and only where the database is sharded": "if\\s+self\\.database\\.is_sharded\\(\\)\\s*\\{\\s*let reader = &self\\.database\\.erasure_reader;\\s*self\\.database\\.plane\\(\\)\\.erasures\\(self\\.database,\\s*reader\\.current\\(\\),\\s*reader\\.read_mark\\(\\)\\);\\s*\\}",
         "masked_under merges a mark into the database's unrooted mark by its earliest": "pub\\s+fn\\s+masked_under\\(&mut\\s+self,\\s*mark:\\s*&rtdb_fold_core::erasure::LedgerMark\\)\\s*\\{\\s*self\\.database\\.flush_cut\\.unrooted\\s*=\\s*Some\\(match\\s+self\\.database\\.flush_cut\\.unrooted\\.take\\(\\)\\s*\\{\\s*Some\\(unrooted\\)\\s*=>\\s*unrooted\\.earliest\\(mark\\),\\s*None\\s*=>\\s*mark\\.clone\\(\\),\\s*\\}\\);\\s*\\}",
         "cover_unrooted takes the unrooted mark and runs every issuer whose newest entry needs masking past it": "let\\s+Some\\(mark\\)\\s*=\\s*self\\.database\\.flush_cut\\.unrooted\\.take\\(\\)\\s*else\\s*\\{\\s*return\\s+Ok\\(\\(\\)\\)\\s*\\};[\\s\\S]*?for\\s+issuer\\s+in\\s+chain\\s*\\{[\\s\\S]*?if\\s+rtdb_reclaim::needs_masking\\(newest,\\s*mark\\.newest\\(\\*issuer\\.as_bytes\\(\\)\\)\\)\\s*\\{[\\s\\S]*?run_erasures\\(&time,\\s*issuer\\)\\.await\\?;"
       }
@@ -25,10 +25,10 @@
         "rust/crates/shard/src/multi/sharded/roots.rs"
       ],
       "require": {
-        "a shard flush reads the ledgers afresh before it flushes, and runs what a root runs once the roots are cut": "core\\.sharded_or_refuse\\(\\)\\?;\\s*(?://[^\\n]*\\n\\s*)*core\\.erasure_work\\(\\)\\.refresh_ledgers_now\\(\\)\\.await\\?;\\s*core\\.resolve_family_before_flush\\(\\)\\.await\\?;\\s*let\\s+mut\\s+root\\s*=\\s*core\\.sharded_or_refuse\\(\\)\\?\\.flush_all\\(\\)\\.await\\?;\\s*root\\s*=\\s*cut_overtaken_roots\\(core,\\s*root\\)\\.await\\?;\\s*shards_rooted\\(core\\)\\.await;",
-        "after home's root of roots the shards' unrooted mark is merged before cover_unrooted runs, and the punctures follow": "async\\s+fn\\s+shards_rooted\\(core:\\s*&mut\\s+WriterCore\\)\\s*\\{\\s*if\\s+let\\s+Some\\(mark\\)\\s*=\\s*core\\.sharded\\(\\)\\.and_then\\(Sharded::take_unrooted\\)\\s*\\{\\s*core\\.erasure_work\\(\\)\\.masked_under\\(&mark\\);\\s*\\}\\s*if\\s+let\\s+Err\\(error\\)\\s*=\\s*core\\.erasure_work\\(\\)\\.cover_unrooted\\(\\)\\.await\\s*\\{[^}]*\\}\\s*if\\s+let\\s+Err\\(error\\)\\s*=\\s*shard_punctures\\(core\\)\\.await",
+        "a shard flush reads the ledgers afresh before it flushes, and runs what a root runs once the roots are cut": "self\\.refresh_order_masks\\(core\\)\\.await\\?;\\s*core\\.finish_owed_for_flush\\(\\)\\.await\\?;\\s*self\\.install_mask_reading\\(core\\.erasure_reader\\(\\)\\);\\s*let\\s+mut\\s+root\\s*=\\s*self\\.flush_all\\(\\)\\.await\\?;\\s*root\\s*=\\s*self\\.cut_ordered_roots\\(core,\\s*root\\)\\.await\\?;\\s*self\\.ordered_rooted\\(core\\)\\.await;",
+        "after home's root of roots the shards' unrooted mark is merged before cover_unrooted runs, and the punctures follow": "async\\s+fn\\s+ordered_rooted\\(&mut self, core: &mut dyn LifecycleStream\\)\\s*\\{\\s*if\\s+let\\s+Some\\(mark\\)\\s*=\\s*self\\.take_unrooted\\(\\)\\s*\\{\\s*core\\.masked_unrooted\\(&mark\\);\\s*\\}\\s*if\\s+let\\s+Err\\(error\\)\\s*=\\s*core\\.cover_unrooted\\(\\)\\.await\\s*\\{[^}]*\\}\\s*if\\s+let\\s+Err\\(error\\)\\s*=\\s*self\\.order_punctures\\(core\\)\\.await",
         "a park resolves its family erases while the shard runtime runs, before it merges the shards": "async fn merge_shards_for_park\\(&mut self\\) -> Result<\\(\\)> \\{[\\s\\S]*?let writer_epoch = [^\\n]*;\\s*(?://[^\\n]*\\n\\s*)?self\\.erasure_work\\(\\)\\.refresh_ledgers_now\\(\\)\\.await\\?;\\s*self\\.resolve_family_before_flush\\(\\)\\.await\\?;\\s*let staging = self\\.staging_ground\\(\\)\\.ok\\(\\);",
-        "each puncture is appended on home's stream before it is recorded as logged": "for\\s+erase\\s+in\\s+rtdb_fold_persisted::ledger::erase_ledger::unlogged_punctures\\([^;]*?\\.await\\?\\s*\\{\\s*let\\s+section\\s*=\\s*Framed::encode\\(&Punctured\\s*\\{[^}]*\\}\\)\\?\\.into_untyped\\(\\);\\s*core\\.sharded_or_refuse\\(\\)\\?\\.append_home_sections\\(rtdb_history::Entry::new\\(vec!\\[section\\]\\)\\?\\)\\.await\\?;\\s*let\\s+publication\\s*=[^;]*;\\s*rtdb_fold_persisted::ledger::erase_ledger::record_logged_puncture\\(",
+        "each puncture is appended on home's stream before it is recorded as logged": "for\\s+erase\\s+in\\s+rtdb_fold_persisted::ledger::erase_ledger::unlogged_punctures\\([^;]*?\\.await\\?\\s*\\{\\s*let\\s+section\\s*=\\s*Framed::encode\\(&Punctured\\s*\\{[^}]*\\}\\)\\?\\.into_untyped\\(\\);\\s*self\\.append_home_sections\\(rtdb_history::Entry::new\\(vec!\\[section\\]\\)\\?\\)\\.await\\?;\\s*let\\s+publication\\s*=[^;]*;\\s*rtdb_fold_persisted::ledger::erase_ledger::record_logged_puncture\\(",
         "a database of shards finishes its owed erase entry before a flush and waits on no member's resolution (SHARD-v2 R52, §5.1 K12)": "async\\s+fn\\s+resolve_family_before_flush\\(&mut\\s+self\\)\\s*->\\s*Result<\\(\\)>\\s*\\{(?:\\s*//[^\\n]*)*\\s*self\\.erasure_work\\(\\)\\.finish_owed_erasure\\(\\)\\.await\\s*\\}"
       }
     },
@@ -70,6 +70,14 @@
       ],
       "require": {
         "the shard plane hands the runtime's flushes the erasures and mark, and only where the runtime runs": "fn\\s+erasures\\(&self,\\s*core:\\s*&WriterCore,\\s*erased:\\s*Arc<LineageErasures>,\\s*mark:\\s*Option<LedgerMark>\\)\\s*\\{\\s*if\\s+let\\s+Some\\(sharded\\)\\s*=\\s*core\\.sharded\\(\\)\\s*\\{\\s*sharded\\.erasures\\(erased,\\s*mark\\);\\s*\\}\\s*\\}"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/shard/src/multi/sharded/roots.rs"
+      ],
+      "require": {
+        "the ordered flush hands its fresh mask to the owners before publishing it to readers": "core\\.refresh_order_masks\\(\\)\\.await\\?;\\s*self\\.install_mask_reading\\(core\\.erasure_reader\\(\\)\\);\\s*core\\.publish_masked_read\\(\\);"
       }
     }
   ]

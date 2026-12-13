@@ -36,7 +36,7 @@ mod hold;
 pub use hold::FamilyHold;
 
 mod order;
-pub use order::{ExactStream, SeatedOrder, WriteStream};
+pub use order::{ExactStream, LifecycleStream, SeatedOrder, WriteStream};
 
 mod codecs;
 pub use codecs::{ContinuingAppender, RuntimeCodecs};

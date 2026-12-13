@@ -29,7 +29,7 @@
         "rust/crates/shard/src/multi/sharded/roots.rs"
       ],
       "require": {
-        "Home's installed owner waits before dropping covered segments": "fn trim_home[\\s\\S]*?let retention = match &reader \\{\\s*Some\\(reader\\) => Some\\(reader\\.lock_trim\\(\\)\\.await\\),\\s*None => None,\\s*\\};\\s*if let Some\\(retention\\) = &retention\\s*&& retention\\.require_retention_ready\\(\\)\\.is_err\\(\\)\\s*\\{\\s*return;[\\s\\S]*?drop_covered_segments\\(epoch\\)"
+        "Home's installed owner waits before dropping covered segments": "fn trim_ordered_home[\\s\\S]*?let retention = match &reader \\{\\s*Some\\(reader\\) => Some\\(reader\\.lock_trim\\(\\)\\.await\\),\\s*None => None,\\s*\\};\\s*if let Some\\(retention\\) = &retention\\s*&& retention\\.require_retention_ready\\(\\)\\.is_err\\(\\)\\s*\\{\\s*return;[\\s\\S]*?core\\.drop_checkpointed_segments\\(\\)"
       }
     },
     {

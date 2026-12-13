@@ -743,6 +743,10 @@ impl FlushWriter<'_> {
     /// newest root's files (IDEAL §1).
     pub async fn drop_covered_segments(&mut self, writer_epoch: AppendAuthority) -> Result<()> {
         self.database.require_authority(writer_epoch)?;
+        self.drop_seated_segments(writer_epoch).await
+    }
+
+    pub(super) async fn drop_seated_segments(&mut self, writer_epoch: AppendAuthority) -> Result<()> {
         let seat = self.database.db_log.seat().ok_or_else(no_writer)?;
         let coverage = rtdb_fold_persisted::durable_roots::newest_checkpoint(self.database.store.as_ref(), self.database.options.database).await?;
         let roots: &dyn logkeeper_contract::RootFetch = self.database.options.parent_roots.as_ref();

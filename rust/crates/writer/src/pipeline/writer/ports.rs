@@ -682,9 +682,8 @@ impl AfterCutControl {
             }
             Self::ForkImage { child, from, expected, window, window_cap, selection, staging, reply } => {
                 let result = async {
-                    let plane = db.plane();
                     let composed = if db.is_sharded() {
-                        plane.compose_fork(db, child, from).await?
+                        db.order_fork(child, from).await?
                     } else {
                         if expected.is_some() {
                             return Err(no_writer());

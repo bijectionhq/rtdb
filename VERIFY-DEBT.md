@@ -6251,3 +6251,8 @@ Implementation only under owner items 31 and 33. The following commands and reca
 
 - S2 sized writes. Run `cargo test --locked -p rtdb-shard --lib concurrent_exact_submits_at_n_above_one_group_and_each_gets_its_own_seal`, the retained retry tests in `multi::tests::writer::adapter`, and the scoped erase and reaction custody regressions.
   Check the same ordered state is restored after a cancelled control and that an Exact receipt queued before parking opens its original seal.
+
+- S2 ordered flush and live fork composition. Run `cargo test --locked -p rtdb-shard --lib multi::tests::writer` and `cargo test --locked -p rtdb-host --features shard,hosted --test shard_lifecycle_guard fork`.
+  Exercise roots overtaken by an erase, a pending loss that holds Home's tail, and a fork after a remote owner flush.
+  s2 judgement. Home has relinquished the aligned appender when it publishes checkpoints and drops covered segments.
+  Those operations use the checked physical seat and the current Home epoch rather than reacquiring aligned append authority.

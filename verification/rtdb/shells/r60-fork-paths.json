@@ -1,7 +1,9 @@
 {
   "checks": [
     {
-      "paths": ["rust/crates/shard/src/multi/plane.rs"],
+      "paths": [
+        "rust/crates/shard/src/multi/plane.rs"
+      ],
       "require": {
         "a root places owners when it places a cell outside home or lists another owner's root (SHARD-v2 R60 P1 §8)": "placement\\.shards\\(\\)\\.any\\(\\|shard\\|\\s*shard\\s*!=\\s*ShardId::HOME\\s*&&\\s*!placement\\.ranges_of\\(shard\\)\\.is_empty\\(\\)\\)\\s*\\|\\|\\s*!head\\.catalog\\(\\)\\.shard_roots\\(\\)\\.is_empty\\(\\)"
       }
@@ -44,7 +46,7 @@
         "rust/crates/writer/src/pipeline/writer/ports.rs"
       ],
       "require": {
-        "a filtered fork of a database of shards composes first and selects over the composed head (SHARD-v2 R60 P1 §4)": "let composed = if db\\.is_sharded\\(\\) \\{\\s*plane\\.compose_fork\\(db, child, from\\)\\.await\\?[\\s\\S]*?match selection \\{\\s*Some\\(\\(filter, cut\\)\\) => \\{\\s*let birth_time = db\\.keeper_time\\(\\)\\.await\\?\\.upper\\(\\);\\s*db\\.forks\\(\\)\\.filtered_composed\\(child, composed,"
+        "a filtered fork of a database of shards composes first and selects over the composed head (SHARD-v2 R60 P1 §4)": "let composed = if db\\.is_sharded\\(\\) \\{\\s*db\\.order_fork\\(child, from\\)\\.await\\?[\\s\\S]*?match selection \\{\\s*Some\\(\\(filter, cut\\)\\) => \\{\\s*let birth_time = db\\.keeper_time\\(\\)\\.await\\?\\.upper\\(\\);\\s*db\\.forks\\(\\)\\.filtered_composed\\(child, composed,"
       }
     },
     {
