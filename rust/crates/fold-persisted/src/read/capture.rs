@@ -361,10 +361,6 @@ impl AdmittedCut {
         self.head.meta.census_register_at(self.cut.basis.position())
     }
 
-    pub fn shard_placement(&self) -> &ShardPlacement {
-        self.head.meta.shard_placement()
-    }
-
     pub fn tables(&self) -> BTreeSet<TableRef> {
         self.head.snapshot().tables()
     }

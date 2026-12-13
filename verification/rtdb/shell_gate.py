@@ -9372,6 +9372,8 @@ class ShellTests(unittest.TestCase):
              "    check_erasure_pending(head, cut, tables).await?;\n", ""),
             ("a statement that is not a query routes to every shard, a query to its scans' places, and no shard to home",
              "return Ok(every.clone())", "return Ok(BTreeSet::from([ShardId::HOME]))"),
+            ("the captured head routes read places through the shard runtime",
+             "rtdb_shard::Placement::new(self.shard_placement()).read_shards(places)", "BTreeSet::from([ShardId::HOME])"),
             ("an unbounded read touches home and every shard holding a range, a bounded read every owner of each place",
              "None => std::iter::once(ShardId::HOME)", "None => std::iter::empty()"),
             ("point access names each iid's place for a table placed by a column, Home for a table placed at home",
@@ -19997,7 +19999,9 @@ class ShellTests(unittest.TestCase):
             ("a write is anchored at its first place, at home when home owns it",
              "let shard = self.ranges.owner(place.anchor_cell()).shard;", "let shard = ShardId::HOME;"),
             ("the anchor chooses only the request's place and the claim is sealed from the evidence alone",
-             ".map_or(Place::Home, |route| route.anchor)", ".map_or(Place::Home, |_| Place::Home)"),
+             ".and_then(|parts| parts.write_anchor(self.places.as_ref()))", ".and_then(|_| None)"),
+            ("the captured write routes its first place through the shard runtime",
+             ".anchor_write(places).map(|route| route.anchor)", ".anchor_write(None).map(|route| route.anchor)"),
         ):
             self.check_rejected_replacements(shell, law, original, (replacement,))
 

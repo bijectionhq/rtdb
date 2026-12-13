@@ -1,6 +1,12 @@
 {
   "checks": [
     {
+      "paths": ["rust/crates/database/src/read_capture.rs"],
+      "require": {
+        "the captured head routes read places through the shard runtime": "rtdb_shard::Placement::new\\(self\\.shard_placement\\(\\)\\)\\.read_shards\\(places\\)"
+      }
+    },
+    {
       "paths": [
         "rust/crates/session/src/serving/multi.rs"
       ],
@@ -41,12 +47,12 @@
         "rust/crates/session/src/cut.rs"
       ],
       "require": {
-        "a statement that is not a query routes to every shard, a query to its scans' places, and no shard to home": "let\\s+Statement::Query\\(relation\\)\\s*=\\s*&prepared\\.statement\\s*else\\s*\\{\\s*return\\s+Ok\\(every\\.clone\\(\\)\\)\\s*\\};\\s*let\\s+relation\\s*=\\s*rtdb_plan::prepare\\(Arc::clone\\(relation\\),\\s*false\\)\\?;\\s*let\\s+keys\\s*=\\s*ScanKeys::of\\(&relation,\\s*&NoParameters,\\s*\\|name\\|\\s*Ok\\(Arc::new\\(head\\.row_iids\\(&name\\.table\\)\\)\\)\\)\\?;\\s*shards\\.extend\\(Placement::new\\(placement\\)\\.read_shards\\(keys\\.places\\(\\)\\.as_ref\\(\\)\\)\\);\\s*\\}[\\s\\S]*?Ok\\(if\\s+shards\\.is_empty\\(\\)\\s*\\{\\s*BTreeSet::from\\(\\[ShardId::HOME\\]\\)\\s*\\}\\s*else\\s*\\{\\s*shards\\s*\\}\\)"
+        "a statement that is not a query routes to every shard, a query to its scans' places, and no shard to home": "let\\s+Statement::Query\\(relation\\)\\s*=\\s*&prepared\\.statement\\s*else\\s*\\{\\s*return\\s+Ok\\(every\\.clone\\(\\)\\)\\s*\\};\\s*let\\s+relation\\s*=\\s*rtdb_plan::prepare\\(Arc::clone\\(relation\\),\\s*false\\)\\?;\\s*let\\s+keys\\s*=\\s*ScanKeys::of\\(&relation,\\s*&NoParameters,\\s*\\|name\\|\\s*Ok\\(Arc::new\\(head\\.row_iids\\(&name\\.table\\)\\)\\)\\)\\?;\\s*shards\\.extend\\(head\\.read_shards\\(keys\\.places\\(\\)\\.as_ref\\(\\)\\)\\);\\s*\\}[\\s\\S]*?Ok\\(if\\s+shards\\.is_empty\\(\\)\\s*\\{\\s*BTreeSet::from\\(\\[ShardId::HOME\\]\\)\\s*\\}\\s*else\\s*\\{\\s*shards\\s*\\}\\)"
       }
     },
     {
       "paths": [
-        "rust/crates/database/src/placement.rs"
+        "rust/crates/shard/src/placement/serving.rs"
       ],
       "require": {
         "an unbounded read touches home and every shard holding a range, a bounded read every owner of each place": "pub\\s+fn\\s+read_shards\\(&self,\\s*places:\\s*Option<&BTreeSet<Place>>\\)\\s*->\\s*BTreeSet<ShardId>\\s*\\{\\s*match\\s+places\\s*\\{\\s*None\\s*=>\\s*std::iter::once\\(ShardId::HOME\\)\\s*\\.chain\\(self\\.ranges\\.shards\\(\\)\\.filter\\(\\|shard\\|\\s*!self\\.ranges\\.ranges_of\\(\\*shard\\)\\.is_empty\\(\\)\\)\\)\\s*\\.collect\\(\\),\\s*Some\\(places\\)\\s*if\\s+places\\.is_empty\\(\\)\\s*=>\\s*BTreeSet::from\\(\\[ShardId::HOME\\]\\),\\s*(?://[^\\n]*\\n\\s*)?Some\\(places\\)\\s*=>\\s*places\\.iter\\(\\)\\.flat_map\\(\\|&place\\|\\s*self\\.ranges\\.owner_shards\\(place\\)\\)\\.collect\\(\\),\\s*\\}"

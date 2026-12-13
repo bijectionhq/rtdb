@@ -13,7 +13,6 @@ pub mod held_read;
 pub mod history;
 pub mod ordered_reads;
 mod place_census;
-pub mod placement;
 pub mod read_capture;
 pub mod read_files;
 pub mod read_progress;

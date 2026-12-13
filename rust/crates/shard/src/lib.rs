@@ -141,6 +141,7 @@ pub use multi::actor::lane::REROUTES;
 pub(crate) use owner::reply::Reply as ShardReply;
 pub use multi::sharded::{ForkPoint, OwnerLoss, PlacementPolicy, ProposedSplit, RestoredShards, Sharded, ShardedCore};
 pub use placement::parts::{part_custodian, part_owners};
+pub use placement::serving::{Placement, WriteRoute};
 pub use multi::topology::park::parks_as_one;
 pub use multi::topology::{
     FailedOver, GIVER_INCOMPLETE, Handoff, Merged, StreamTail, TOPOLOGY_INVALID, appended_split, give_back, merged_at, retire, split, split_seated,

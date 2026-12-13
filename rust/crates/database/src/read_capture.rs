@@ -10,7 +10,7 @@ use rtdb_fold_persisted::read::{AdmittedCut, CapturePins, DatabaseCapture, Read,
 use super::read_selector::{ReadPoint, ReadSelector};
 use rtdb_fold_persisted::{HeadState, persisted::basis_ahead};
 use super::read_files::DatabaseFiles;
-use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, logical::LogicalType, ordered::StructFields, id::TableRef, coord::{Cut as Basis, TimedCut as Cut, Version}};
+use rtdb_value::{error::{Anomaly, AnomalyCategory, Result}, logical::LogicalType, ordered::StructFields, id::{Place, TableRef}, coord::{Cut as Basis, TimedCut as Cut, Version}};
 
 /// A held head from which statements load their tables at the selected cut.
 #[derive(Clone, Debug)]
@@ -196,6 +196,11 @@ impl CapturedHead {
         })
     }
 
+    /// Owners that serve the requested places under this captured head.
+    pub fn read_shards(&self, places: Option<&BTreeSet<Place>>) -> BTreeSet<ShardId> {
+        rtdb_shard::Placement::new(self.shard_placement()).read_shards(places)
+    }
+
     /// The placement this head folded: which shard owns each place.
     pub fn shard_placement(&self) -> &ShardPlacement {
         self.0.meta.shard_placement()
@@ -300,11 +305,18 @@ pub struct DatabaseRead(Read, Option<Arc<ShardParts>>);
 pub struct ShardParts {
     /// The read's version, with the latest system time any part reads at.
     pub cut: Cut,
-    pub placement: ShardPlacement,
+    placement: ShardPlacement,
     pub reads: Vec<(ShardId, Read)>,
     /// Every owner's pin at the read's one cut, held while this read lives (SHARD-v2 ix-cut): a session write's read pins the
     /// owners it touches at its basis the way a statement's does. `None` for a read the cut could not be pinned for.
     pub pins: Option<CapturePins>,
+}
+
+impl ShardParts {
+    /// The coordinate from which the installed shard runtime routes a write over this captured read.
+    pub fn write_anchor(&self, places: Option<&BTreeSet<Place>>) -> Option<Place> {
+        rtdb_shard::Placement::new(&self.placement).anchor_write(places).map(|route| route.anchor)
+    }
 }
 
 impl From<Read> for DatabaseRead {

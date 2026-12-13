@@ -13,7 +13,6 @@ use std::sync::{Arc, Weak};
 
 use async_trait::async_trait;
 use rtdb_budget::memory::MemoryBudget;
-use rtdb_database::placement::Placement;
 use rtdb_database::read_capture::DatabaseRead;
 use rtdb_database::read_progress::InflightBasis;
 use rtdb_database::transaction::ResolvedEffects;
@@ -81,8 +80,8 @@ impl Across {
     /// The place the write's request is anchored at, by home's placement map in the write's read.
     fn anchor(&self) -> Place {
         self.view.shard_parts()
-            .and_then(|parts| Placement::new(&parts.placement).anchor_write(self.places.as_ref()))
-            .map_or(Place::Home, |route| route.anchor)
+            .and_then(|parts| parts.write_anchor(self.places.as_ref()))
+            .unwrap_or(Place::Home)
     }
 }
 

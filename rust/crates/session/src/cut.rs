@@ -7,7 +7,6 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_database::read_capture::CapturedHead;
 use rtdb_format::log_record::shard::ShardId;
 use rtdb_plan::{Catalog, QualifiedTable, Statement, TableBinding};
-use rtdb_database::placement::Placement;
 use rtdb_plan::access::{IdentityParameters, ScanKeys};
 use rtdb_value::error::Result;
 
@@ -17,7 +16,6 @@ use rtdb_value::error::Result;
 pub fn statement_shards(
     head: &CapturedHead, database: &str, sql: &str, every: &BTreeSet<ShardId>, memory: &Arc<MemoryBudget>,
 ) -> Result<BTreeSet<ShardId>> {
-    let placement = head.shard_placement();
     let catalog = Lookups { head, database };
     let mut shards = BTreeSet::new();
     for statement in rtdb_sql::parse_in(sql, memory)? {
@@ -25,7 +23,7 @@ pub fn statement_shards(
         let Statement::Query(relation) = &prepared.statement else { return Ok(every.clone()) };
         let relation = rtdb_plan::prepare(Arc::clone(relation), false)?;
         let keys = ScanKeys::of(&relation, &NoParameters, |name| Ok(Arc::new(head.row_iids(&name.table))))?;
-        shards.extend(Placement::new(placement).read_shards(keys.places().as_ref()));
+        shards.extend(head.read_shards(keys.places().as_ref()));
     }
     // A shard the placement names that no writer runs for here is kept, so the read is refused rather than short.
     Ok(if shards.is_empty() { BTreeSet::from([ShardId::HOME]) } else { shards })
