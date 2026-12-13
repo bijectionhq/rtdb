@@ -45,12 +45,16 @@ pub(in crate::transact) fn resolve_adapter(view: &View<'_>, input: AdapterResolv
     let AdapterResolve { request, principal, submit, stored, position, time, commit_ts, witnessed_lower, now, canonical_request, receipt_retention, typed_places, single_shard, binding_xact, counter_epoch, answer_replays, committed_fence_head, scoped_attempt } = input;
     let adapter = request.adapter.as_ref().ok_or_else(invalid_record)?;
     let fence_gate = super::super::FenceGate::for_predecessor(view.meta(), adapter.fence_gate);
-    if let Err(refusal) = fence_gate.require_incarnation(adapter.fences.expected_incarnation) {
-        return Ok(Decision::Answer(answer(&request.key, view.cut, Evidence::Unrecorded(refusal))));
-    }
-    if let Some(fence) = fence_gate.unready(view.meta(), &adapter.fences.claims) {
-        let refusal = Refusal::Fence(rtdb_typed::fence::FenceRefusal::FencesUnenrolled { fence });
-        return Ok(Decision::Answer(answer(&request.key, view.cut, Evidence::Unrecorded(refusal))));
+    // A retained escrow result belongs to its original cut. The judge still compares the complete request
+    // fingerprint and enforces receipt retention before returning it.
+    if stored.is_none() || submit.external_escrow().is_none() {
+        if let Err(refusal) = fence_gate.require_incarnation(adapter.fences.expected_incarnation) {
+            return Ok(Decision::Answer(answer(&request.key, view.cut, Evidence::Unrecorded(refusal))));
+        }
+        if let Some(fence) = fence_gate.unready(view.meta(), &adapter.fences.claims) {
+            let refusal = Refusal::Fence(rtdb_typed::fence::FenceRefusal::FencesUnenrolled { fence });
+            return Ok(Decision::Answer(answer(&request.key, view.cut, Evidence::Unrecorded(refusal))));
+        }
     }
     // A publication settles its staged parts: at its one owner by `publication_settlement`, or, across the owners of a database
     // of shards, by each owner's edit, which the shard runtime judges at that owner and installs in its share (SHARD-v2 R37).

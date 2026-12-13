@@ -338,6 +338,8 @@ rule CommitTransaction {
 -- The cleared group's exact available headroom subtracts redeemed reservations along with native spent amounts.
 -- A transition into Exact seals the parent's external leases along with its native leases.
 -- An external tenure operation can submit alone through the normal guarded receipt path.
+-- An authenticated external escrow retry with a retained receipt compares its original request before checking live fence incarnation and enrollment.
+-- An exact comparable receipt replays at its recorded cut while a different request under that key conflicts.
 -- A redemption followed by a reservation put can share one primary arm with a common point-absence guard and one independent FitsBound group.
 -- The reservation is a new non-temporal row that increases exactly the installation bound, and the alternative has no application mutations.
 -- A failed guard, fenced redemption, or installation fit denial writes neither the reservation nor the external debit.

@@ -24122,6 +24122,14 @@ class ShellTests(unittest.TestCase):
         ):
             self.check_rejected_replacements("tenure-fences", law, original, (mutant,))
 
+    def test_retained_escrow_precedes_fresh_fence_admission(self):
+        self.check_rejected_replacements(
+            "tenure-fences", "retained escrow alone reaches the exact receipt judge before fresh fence admission (P9)",
+            "if stored.is_none() || submit.external_escrow().is_none() {",
+            ("if true {", "if stored.is_none() {", "if submit.external_escrow().is_none() {",
+             "if stored.is_some() || submit.external_escrow().is_none() {"),
+        )
+
     def test_tenure_fences_refuse_a_different_issuer_and_keep_the_stamp_floor(self):
         for law, original, mutants in (
             ("a lineage-carrying mutation must name the observed issuer exactly (R84 D1)",

@@ -165,6 +165,24 @@ async fn fence_first_raise_enrolls_before_reading_lineage_and_later_raises_need_
     assert!(matches!(submit(&mut writer, epoch, confirm).await.adapter, Some(Evidence::Applied { .. })));
     let fence = FenceId { namespace: FenceNamespace::of_principal(PRINCIPAL), key };
     let claim = FenceClaim { fence, value: NonZeroU64::new(42).unwrap() };
+    let escrow = |units| {
+        use rtdb_typed::escrow::{AccountId, Action, Movement, Request};
+        adapter::Mutation::ExternalEscrow(Movement {
+            bound: adapter::BoundGroup { table: adapter_table(), index: "cap".into(), scope: Vec::new() },
+            request: Request { account: AccountId { issuer: PRINCIPAL, account: [7; 32] }, generation: 1,
+                action: Action::Issue { holder: PRINCIPAL, units } },
+        })
+    };
+    let stale_claim = FenceClaim { value: NonZeroU64::new(41).unwrap(), ..claim };
+    let premises = rtdb_tx::transact::FencePremises {
+        claims: vec![stale_claim], expected_incarnation: Some(writer.head().meta.fence_incarnation()),
+    };
+    let issue = |writer: &WriterCore, retry, units| GuardedWrite::adapter(
+        PRINCIPAL, submission(&cell, writer, retry, vec![], vec![escrow(units)]),
+    ).with_fence_premises(premises.clone()).unwrap();
+    let original_issue = issue(&writer, 6, 1);
+    let original = writer.apply_transaction(&original_issue).await.unwrap();
+    assert!(matches!(&original.adapter, Some(Evidence::Refused(Refusal::Fence(FenceRefusal::Fenced { .. })))));
     let read = submission(&cell, &writer, 4, vec![], vec![raise(43, None)]);
     let write = GuardedWrite::adapter(PRINCIPAL, read)
         .with_fence_premises(rtdb_tx::transact::FencePremises { claims: vec![claim], expected_incarnation: None }).unwrap();
@@ -176,6 +194,17 @@ async fn fence_first_raise_enrolls_before_reading_lineage_and_later_raises_need_
     assert!(writer.require_fence_drain_count(fence.namespace, read_count).is_err());
     let receipt = writer.apply_transaction(&write).await.unwrap();
     assert_eq!(receipt.adapter, Some(Evidence::Unrecorded(Refusal::Fence(FenceRefusal::FencesUnenrolled { fence }))));
+    let replay = writer.apply_transaction(&original_issue).await.unwrap();
+    assert!(replay.replayed);
+    assert_eq!(replay.basis, original.basis);
+    assert_eq!(replay.adapter, original.adapter);
+    let changed = issue(&writer, 6, 2);
+    let conflict = writer.apply_transaction(&changed).await.unwrap();
+    assert_eq!(conflict.adapter, Some(Evidence::Unrecorded(Refusal::KeyConflict)));
+    let fresh = issue(&writer, 7, 1);
+    let refused = writer.apply_transaction(&fresh).await.unwrap();
+    assert_eq!(refused.adapter, Some(Evidence::Unrecorded(Refusal::Fence(FenceRefusal::FencesUnenrolled { fence }))));
+    assert_eq!(writer.state().head, through);
     assert_eq!(*port.calls.lock().unwrap(), ["enroll", "read", "read"]);
 }
 

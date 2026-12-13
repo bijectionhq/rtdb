@@ -5574,3 +5574,8 @@ The revocation test module includes deterministic provider delays across both sc
 
 - `cargo test --locked -p rtdb-adapter-server --lib escrow_recovery_refuses_a_substituted_receipt_identity`
 - Exercise both Covering and Exact recovery with a restore during evidence assembly, including a placed coordinator receipt.
+
+## P9 retained escrow results before fresh fence admission
+
+- `cargo test --locked -p rtdb-writer --lib fence_first_raise_enrolls_before_reading_lineage_and_later_raises_need_no_cell_store`
+- Exercise retained, changed and fresh escrow requests across a placed writer enrollment drain and an in-place restore.
