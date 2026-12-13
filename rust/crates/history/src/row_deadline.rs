@@ -1,3 +1,5 @@
+pub mod armings;
+
 use std::{collections::{BTreeMap, btree_map::Entry}, convert::Infallible, ops::Range};
 
 use rtdb_value::{id::TableRef, timestamp::Timestamp};
@@ -140,7 +142,7 @@ impl Slots {
     }
 
     /// Arming facts from the ordered history, including a slot whose effective id was rekeyed.
-    pub fn folded_armings(&self) -> impl Iterator<Item = (&str, Armed)> {
+    fn folded_armings(&self) -> impl Iterator<Item = (&str, Armed)> {
         self.0.iter().map(|(role, indexed)| {
             (role.as_str(), Armed { event_id: indexed.arming_event_id(), ..indexed.slot().schedule() })
         })
@@ -391,7 +393,7 @@ pub fn restored_deadline_event_id(previous: Uuid, restore_at: u64, cap_position:
 /// - (d) A deadline that fired at or before the cap (`fired_at_micros <= cap`) keeps its `FiredPending`; no stale
 ///   `FiredPending` from above the cap survives.
 pub fn reconcile_restored_slots(
-    folded: BTreeMap<RowAddress, BTreeMap<String, Armed>>,
+    folded: armings::Armings,
     pre_restore: &BTreeMap<RowAddress, Slots>,
     cap: Timestamp,
     restore_at: u64,

@@ -43,7 +43,7 @@ use rtdb_value::object::PhysicalObjectName;
 use rtdb_format::cow_page::{PageDescriptor, PageDigest, RootRef, Row, digest};
 use rtdb_log::deadline::RowDeadlineRoots;
 use rtdb_typed::submit::reaction::ReactionDebtChange;
-use rtdb_history::row_deadline::{Armed, FiredKey, FiredRow, RowAddress, RowRange, Slots, reconcile_restored_slots, row_prefix, table_prefix};
+use rtdb_history::row_deadline::{Armed, FiredKey, FiredRow, RowAddress, RowRange, Slots, armings::{Armings, FoldedRowDeadline}, reconcile_restored_slots, row_prefix, table_prefix};
 use rtdb_store::register::{Db, Pool, RegisterStore, decode_envelope, encode_envelope};
 use rtdb_value::{error::{Anomaly, Result}, id::{EntityId, TableRef}, index_key::ordered_instant, ordered::StructFields, timestamp::Timestamp, value::Value};
 use serde::{Deserialize, Serialize};
@@ -147,17 +147,6 @@ pub fn row_deadlines_table() -> TableRef {
 pub const ROW_DEADLINE_COLUMNS: [&str; 2] = ["_id", "v"];
 pub const ROW_DEADLINE_VALUE_COLUMN: &str = "v";
 
-/// One entry of the folded row-deadline table.
-#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
-pub enum FoldedRowDeadline {
-    /// The slot `role` of `row` armed at the entry's system time; a cancel deletes it.
-    Armed { row: RowAddress, role: String, armed: Armed },
-    /// `row` was removed at the entry's system time: every slot armed before then is gone.
-    Cleared(RowAddress),
-    /// `table` was dropped at the entry's system time: every slot of its rows armed before then is gone.
-    TableCleared(TableRef),
-}
-
 /// The rows a decided write removes (NoDeadlineOutlivesItsRow): each row it deletes or whose visible version it erases,
 /// and each table it drops, every row of which it removes. Every row deadline on a removed row ends in the same
 /// decision: each index stages its removal before the write's own deadline edits.
@@ -227,48 +216,6 @@ pub fn folded_table_range(table: &TableRef) -> (Vec<u8>, Vec<u8>) {
     let mut end = start.clone();
     *end.last_mut().expect("a table prefix ends with its terminator") = 1;
     (start, end)
-}
-
-/// The commit that wrote a folded slot or its removal marker.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub struct SlotWrite {
-    pub(crate) time: Timestamp,
-    version: Option<rtdb_value::position::TxId>,
-}
-
-impl SlotWrite {
-    pub(crate) fn coordinate(self) -> (Timestamp, u64) {
-        (self.time, self.version.and_then(|version| u64::try_from(version.0).ok()).unwrap_or_default())
-    }
-}
-
-impl From<rtdb_value::time::EventHeader> for SlotWrite {
-    fn from(event: rtdb_value::time::EventHeader) -> Self {
-        Self { time: event.system_from, version: event.position.map(|position| position.transaction) }
-    }
-}
-
-/// An armed slot stays unless its row's or table's removal marker was committed later.
-/// Within one commit, removals take effect before its own arms.
-pub fn live_folded_slots(
-    entries: impl IntoIterator<Item = (SlotWrite, FoldedRowDeadline)>,
-) -> BTreeMap<RowAddress, BTreeMap<String, Armed>> {
-    let mut armed = Vec::new();
-    let mut rows: BTreeMap<RowAddress, SlotWrite> = BTreeMap::new();
-    let mut tables: BTreeMap<TableRef, SlotWrite> = BTreeMap::new();
-    for (at, entry) in entries {
-        match entry {
-            FoldedRowDeadline::Armed { row, role, armed: slot } => armed.push((at, row, role, slot)),
-            FoldedRowDeadline::Cleared(row) => { rows.entry(row).and_modify(|time| *time = (*time).max(at)).or_insert(at); }
-            FoldedRowDeadline::TableCleared(table) => { tables.entry(table).and_modify(|time| *time = (*time).max(at)).or_insert(at); }
-        }
-    }
-    let mut live: BTreeMap<RowAddress, BTreeMap<String, Armed>> = BTreeMap::new();
-    for (at, row, role, slot) in armed {
-        let removed = rows.get(&row).into_iter().chain(tables.get(&row.table)).any(|removed| *removed > at);
-        if !removed { live.entry(row).or_default().insert(role, slot); }
-    }
-    live
 }
 
 pub fn armed_timers(slots: &BTreeMap<RowAddress, Slots>) -> Vec<RowDeadlineTimer> {
@@ -610,7 +557,7 @@ impl<'a> RowDeadlineIndex<'a> {
 
     /// Rewinds the slots under their history cap. The arming events ended by an inherited mask stay ended.
     pub async fn stage_rewind(
-        &self, roots: RowDeadlineRoots, mut folded: BTreeMap<RowAddress, BTreeMap<String, Armed>>,
+        &self, roots: RowDeadlineRoots, mut folded: Armings,
         cut: rtdb_value::coord::TimedCut, marker: u64, witnessed_upper: Timestamp,
     ) -> Result<(RowDeadlineRoots, BTreeMap<RowAddress, Slots>)> {
         self.drop_masked_armings(roots, &mut folded).await?;
@@ -628,7 +575,7 @@ impl<'a> RowDeadlineIndex<'a> {
 
     /// Removes from `folded` every arming whose event an inherited lineage mask ended in `roots`: it stays ended across a rewind
     /// and a birth alike.
-    async fn drop_masked_armings(&self, roots: RowDeadlineRoots, folded: &mut BTreeMap<RowAddress, BTreeMap<String, Armed>>) -> Result<()> {
+    async fn drop_masked_armings(&self, roots: RowDeadlineRoots, folded: &mut Armings) -> Result<()> {
         let Some(root) = self.pages.root(roots.slots).await? else { return Ok(()) };
         for roles in folded.values_mut() {
             let mut ended = Vec::new();
@@ -645,7 +592,7 @@ impl<'a> RowDeadlineIndex<'a> {
     /// A fork child's ordinary deadline slots from one parent listing, rewound to exactly the birth's cut (SHARD-v2 R60 P1 §4):
     /// [`Self::stage_fork_row_deadlines_into`] over an empty child root, taking every row, as a birth from one root does.
     pub async fn stage_fork_row_deadlines(
-        &self, parent: &Self, roots: RowDeadlineRoots, folded: BTreeMap<RowAddress, BTreeMap<String, Armed>>,
+        &self, parent: &Self, roots: RowDeadlineRoots, folded: Armings,
         cut: rtdb_value::coord::TimedCut, marker: u64, witnessed_upper: Timestamp,
     ) -> Result<RowDeadlineRoots> {
         self.stage_fork_row_deadlines_into(RowDeadlineRoots::default(), parent, roots, folded, cut, marker, witnessed_upper, &RowSelector::All).await
@@ -660,7 +607,7 @@ impl<'a> RowDeadlineIndex<'a> {
     /// one share at `u`.
     #[allow(clippy::too_many_arguments)]
     pub async fn stage_fork_row_deadlines_into(
-        &self, acc: RowDeadlineRoots, parent: &Self, roots: RowDeadlineRoots, folded: BTreeMap<RowAddress, BTreeMap<String, Armed>>,
+        &self, acc: RowDeadlineRoots, parent: &Self, roots: RowDeadlineRoots, folded: Armings,
         cut: rtdb_value::coord::TimedCut, marker: u64, witnessed_upper: Timestamp, selector: &RowSelector<'_>,
     ) -> Result<RowDeadlineRoots> {
         let before = parent.moved_slots(roots, &|row| selector.selects(row)).await?;
@@ -672,7 +619,7 @@ impl<'a> RowDeadlineIndex<'a> {
     /// The ordinary slots a fork or a sharded restore derives from the folded rows at the cut and the custody index.
     #[allow(clippy::too_many_arguments)]
     pub async fn restored_row_slots(
-        &self, roots: RowDeadlineRoots, mut folded: BTreeMap<RowAddress, BTreeMap<String, Armed>>, before: &BTreeMap<RowAddress, Slots>,
+        &self, roots: RowDeadlineRoots, mut folded: Armings, before: &BTreeMap<RowAddress, Slots>,
         cut: rtdb_value::coord::TimedCut, marker: u64, witnessed_upper: Timestamp, selector: &RowSelector<'_>,
     ) -> Result<BTreeMap<RowAddress, Slots>> {
         folded.retain(|row, _| rtdb_typed::submit::reaction::ReactionAddress::parts(&row.row_key).is_none() && selector.selects(row));
@@ -1184,29 +1131,6 @@ mod tests {
         for key in [table_prefix(&longer), folded_slot_key(&row_in(&longer, b""), "expire")] {
             assert!(!within(&table, &key), "{key:?}");
         }
-    }
-
-    #[test]
-    fn a_folded_slot_is_cancelled_by_a_later_version_even_at_the_same_time() {
-        use rtdb_value::position::TxId;
-
-        let seats = TableRef::new("app", "seats");
-        let arm = |key: &[u8], event: u128| FoldedRowDeadline::Armed {
-            row: row_in(&seats, key), role: "expire".into(), armed: Armed { at_micros: 9, event_id: Uuid::from_u128(event) },
-        };
-        let cleared = |key: &[u8]| FoldedRowDeadline::Cleared(row_in(&seats, key));
-        let at = |version| SlotWrite { time: Timestamp(10), version: Some(TxId(version)) };
-        let live = live_folded_slots([
-            (at(1), arm(b"deleted", 1)), (at(2), cleared(b"deleted")),
-            (at(2), arm(b"recreated", 2)), (at(2), cleared(b"recreated")),
-            (at(1), arm(b"kept", 3)), (at(3), cleared(b"other")),
-        ]);
-        assert_eq!(live.keys().map(|row| row.row_key.as_slice()).collect::<Vec<_>>(), vec![b"kept".as_slice(), b"recreated"]);
-        let dropped = live_folded_slots([
-            (at(1), arm(b"a", 1)), (at(4), arm(b"b", 2)), (at(3), FoldedRowDeadline::TableCleared(seats.clone())),
-            (at(1), FoldedRowDeadline::Armed { row: row_in(&TableRef::new("app", "kept"), b"a"), role: "expire".into(), armed: Armed { at_micros: 9, event_id: Uuid::from_u128(3) } }),
-        ]);
-        assert_eq!(dropped.keys().cloned().collect::<Vec<_>>(), vec![row_in(&TableRef::new("app", "kept"), b"a"), row_in(&seats, b"b")]);
     }
 
     #[tokio::test]

@@ -13,10 +13,11 @@ pub(super) fn deadline_ranges(table: &TableRef, key: Option<&[u8]>) -> Vec<KeyRa
 }
 
 /// The row deadlines armed at the view's head on the row at `key` of `table`, or with no key on every row of `table`:
-/// the slots its folded entries leave live ([`rtdb_fold_persisted::row_deadlines::live_folded_slots`]), each read at the
+/// the slots its folded entries leave live ([`rtdb_history::row_deadline::armings::live_folded_slots`]), each read at the
 /// commit that wrote it. A fire changes no folded entry, so a fired, unclaimed deadline is among them.
 pub(super) fn held_deadlines(view: &View<'_>, table: &TableRef, key: Option<&[u8]>) -> Result<Vec<HeldDeadline>> {
-    use rtdb_fold_persisted::row_deadlines::{ROW_DEADLINE_VALUE_COLUMN, SlotWrite, decode_folded_row_deadline, live_folded_slots, row_deadlines_table};
+    use rtdb_fold_persisted::row_deadlines::{ROW_DEADLINE_VALUE_COLUMN, decode_folded_row_deadline, row_deadlines_table};
+    use rtdb_history::row_deadline::armings::{SlotWrite, live_folded_slots};
     let folded = row_deadlines_table();
     if !view.head.catalog().tables().any(|existing| *existing == folded) && !view.head.snapshot().contains_table(&folded) {
         return Ok(Vec::new());

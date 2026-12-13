@@ -14,7 +14,7 @@ use {
 use rtdb_store::register::{Db, Pool, RegisterStore};
 use crate::due::{DueReporter, DueTarget, RowDeadlineDue};
 use {
-    rtdb_typed::{judge::BatchOutcome, submit::{Mutation, RowDeadlineEdit, RowDeadlineEdited}},
+    rtdb_typed::{judge::BatchOutcome, submit::{DeadlinePreviewError, Mutation, RowDeadlineEdit, RowDeadlineEdited}},
     rtdb_tx::{adapter::SubmitFrame, transact::TransactionRecord},
 };
 use rtdb_typed::{changes::{KeySelector, WriterChangeCursor, lanes::{Lane, LaneCommit, LaneGuard}}, submit::reaction::{EnrollmentEdit, ReactionAddress, ReactionDecision, ReactionFiring, ReactionLaneLookup, ReactionRegistry}};
@@ -770,10 +770,10 @@ impl DeadlineEdits {
             };
             let role = &edit.address.role;
             let before = slots.get(role);
-            let slot_edit = edit.slot_edit(receipt).ok_or_else(invalid_frame)?;
-            let armed = slots.edit(role, slot_edit, || receipt.armed.expect("an arming edit has an arming receipt").event_id)
-                .map_err(|error| refused(receipt.mutation_ordinal, error))?;
-            if armed != receipt.armed { return Err(invalid_frame()); }
+            *slots = edit.preview_slots(std::mem::take(slots), receipt).map_err(|error| match error {
+                DeadlinePreviewError::ReceiptMismatch => invalid_frame(),
+                DeadlinePreviewError::Refused(cause) => refused(receipt.mutation_ordinal, cause),
+            })?;
             let target = self.target;
             let timer = |armed: Armed| RowDeadlineDue {
                 target,
@@ -786,7 +786,7 @@ impl DeadlineEdits {
             {
                 ended.push(timer(previous));
             }
-            if let Some(armed) = armed {
+            if let Some(armed) = receipt.armed {
                 timers.insert(timer_key, timer(armed));
             }
         }

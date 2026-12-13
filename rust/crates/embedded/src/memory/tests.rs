@@ -2646,6 +2646,45 @@ fn memory_fired_deadlines_keep_their_id_until_acknowledged_and_rekey_on_restore(
 }
 
 #[test]
+fn embedded_deadline_preview_clears_the_old_lifetime_before_arming_the_recreated_row() {
+    use bytes::Bytes;
+    use rtdb_history::row_deadline::{Edit, RowRange};
+    use rtdb_typed::submit::{Key, RowDeadlineAddress, RowDeadlineEdit};
+
+    let mut db = MemoryDatabase::create([1; 16], [9; 32]);
+    apply(&mut db, 1, vec![definition()]);
+    let table_ref = table().table_ref();
+    let address = RowDeadlineAddress {
+        key: Key { table: table_ref.clone(), bytes: Bytes::from(rtdb_value::place::row_key(b"one", &[1])) },
+        role: "due".into(),
+    };
+    let edit = |edit| Mutation::RowDeadline(RowDeadlineEdit { address: address.clone(), edit });
+    let Evidence::Applied { row_deadlines, .. } = apply(&mut db, 2, vec![
+        put(1, "old", b"unit/old"), edit(Edit::Set { at_micros: 10 }),
+    ]) else { panic!("the original row was armed") };
+    let old = row_deadlines[0].armed.unwrap();
+
+    let Evidence::Applied { row_deadlines, cancelled, .. } = apply(&mut db, 3, vec![
+        Mutation::Delete { table: table(), place: b"one".to_vec(), id: vec![1] },
+        edit(Edit::SetAtCommit { plus_micros: 20 }),
+        put(1, "new", b"unit/new"),
+    ]) else { panic!("the recreated row was armed") };
+    let successor = row_deadlines[0].armed.unwrap();
+    assert_eq!(cancelled.len(), 1);
+    assert_eq!(cancelled[0].armed, old);
+    assert_eq!(successor.at_micros, db.cut().system_time.0 + 20);
+    assert_ne!(successor.event_id, old.event_id);
+
+    let rows = RowRange { table: Some(&table_ref), start: &[], end: None };
+    db.fire_due_deadlines(Timestamp(old.at_micros)).unwrap();
+    assert!(db.fired_deadlines(rows, None, 0).unwrap().is_empty());
+    db.fire_due_deadlines(Timestamp(successor.at_micros)).unwrap();
+    let fired = db.fired_deadlines(rows, None, 0).unwrap();
+    assert_eq!(fired.len(), 1);
+    assert_eq!(fired[0].slot.armed, successor);
+}
+
+#[test]
 fn an_embedded_declared_reaction_key_comes_from_the_ordered_enrollment() {
     use rtdb_typed::{changes::{KeySelector, lanes::LaneCount}, submit::reaction::{AdmittedInterest, ReactionInterest, ReactionMutation}};
     use rtdb_value::error::IncorrectKind;

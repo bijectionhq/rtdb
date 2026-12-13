@@ -231,10 +231,10 @@
     },
     {
       "paths": [
-        "rust/crates/fold-persisted/src/row_deadlines.rs"
+        "rust/crates/history/src/row_deadline/armings.rs"
       ],
       "require": {
-        "folded deadlines distinguish the later commit at one time while keeping same-commit arms": "(?s)#\\[derive\\(Clone, Copy, PartialEq, Eq, PartialOrd, Ord\\)\\]\\s*pub struct SlotWrite \\{\\s*pub\\(crate\\) time: Timestamp,\\s*version: Option<rtdb_value::position::TxId>,\\s*\\}.*?version: event\\.position\\.map\\(\\|position\\| position\\.transaction\\).*?any\\(\\|removed\\| \\*removed > at\\)"
+        "folded deadlines distinguish the later commit at one time while keeping same-commit arms": "(?s)#\\[derive\\(Clone, Copy, PartialEq, Eq, PartialOrd, Ord\\)\\]\\s*pub struct SlotWrite \\{\\s*time: Timestamp,\\s*version: Option<TxId>,\\s*\\}.*?version: event\\.position\\.map\\(\\|position\\| position\\.transaction\\).*?any\\(\\|removed\\| \\*removed > at\\)"
       }
     },
     {

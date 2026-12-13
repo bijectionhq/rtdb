@@ -9,6 +9,11 @@ The final pass works through this list at one RTDB and Logkeeper SHA pair and de
 
 ## Standing items
 
+- pc-d9 §5.2 shared row deadline preview and cap fold.
+  Run `cargo test --locked -p rtdb-history --lib row_deadline::armings`, `cargo test --locked -p rtdb-typed --lib deadline_slot_preview_uses_the_selected_receipt_and_keeps_the_exact_event_guard`, and `cargo test --locked -p rtdb-embedded --lib embedded_deadline_preview_clears_the_old_lifetime_before_arming_the_recreated_row`.
+  Run `cargo test --locked -p rtdb-embedded --lib memory_fired_deadlines_keep_their_id_until_acknowledged_and_rekey_on_restore`, `cargo test --locked -p rtdb-writer --lib a_mixed_deadline_minimum_settles_one_slot_and_replays_its_receipt`, and `cargo test --locked -p rtdb-writer --lib in_place_restore_rewinds_row_deadlines_and_rekeys_fired_above_cap`.
+  Re-run the `version-time` deadline ordering mutation controls in `ShellTests.test_system_time_does_not_fall_with_versions_and_may_tie` and run `dev/lint-vocabulary.sh` in the final qualification pass.
+
 - pc-d11 rooted Stage journal retirement.
   Run `cargo test --locked -p rtdb-writer --lib staged_replacement_and_abandon_replay_at_their_exact_roots` and `cargo test --locked -p rtdb-writer --lib rooted_publication_assembles_parts_in_manifest_order_before_the_tail`.
   Run the `test_staged_publication_folds_a_bound_manifest_and_judges_all_parts` mutants in `python3 -B verification/rtdb/shell_gate.py --selftest`.

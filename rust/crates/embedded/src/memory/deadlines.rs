@@ -4,7 +4,7 @@ use std::{collections::{BTreeMap, BTreeSet}, ops::Deref, sync::Arc};
 
 use rtdb_format::event::{ChangeEventOrder, change_event_key, is_writer_change_key};
 use rtdb_history::fork_filter::ForkFilter;
-use rtdb_history::row_deadline::{DEFAULT_FIRED_PAGE_SIZE, FiredKey, FiredRow, MAX_FIRED_PAGE_SIZE, REACTION_PURPOSE, RowAddress, RowRange, Slot, Slots, reconcile_restored_slots};
+use rtdb_history::row_deadline::{DEFAULT_FIRED_PAGE_SIZE, FiredKey, FiredRow, MAX_FIRED_PAGE_SIZE, REACTION_PURPOSE, RowAddress, RowRange, Slot, Slots, armings::snapshot_armings, reconcile_restored_slots};
 use rtdb_value::{
     coord::Version,
     error::{Anomaly, IncorrectKind, Kind},
@@ -331,12 +331,10 @@ impl MemoryDatabase {
             entry
         });
         state.reactions = Arc::new(ReactionRegistry::from_enrollments(reopened)?);
-        let folded = state.deadlines.iter().filter(|(row, _)| ReactionAddress::parts(&row.row_key).is_none() && !state.deadline_row_erased(row, erased))
-            .map(|(row, slots)| {
-                let armings = slots.folded_armings().filter(|(_, armed)| !self.masked_armings.contains(&armed.event_id))
-                    .map(|(role, armed)| (role.to_owned(), armed)).collect();
-                (row.clone(), armings)
-            }).collect();
+        let rows = state.deadlines.iter().filter(|(row, _)| {
+            ReactionAddress::parts(&row.row_key).is_none() && !state.deadline_row_erased(row, erased)
+        });
+        let folded = snapshot_armings(rows, |armed| !self.masked_armings.contains(&armed.event_id));
         let mut restored = reconcile_restored_slots(
             folded, &self.state.deadlines, cap_time, marker, cap, self.retention.witnessed_time(),
         );

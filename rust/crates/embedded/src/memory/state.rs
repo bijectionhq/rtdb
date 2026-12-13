@@ -48,15 +48,10 @@ impl State {
                 let operations = request.selected_ops(*branch).expect("a judged branch was submitted");
                 for receipt in row_deadlines {
                     let mutation = receipt.mutation_ordinal as usize;
-                    let refused = |_| Refusal::RowDeadline { mutation };
                     let Some(Mutation::RowDeadline(edit)) = operations.get(mutation) else { return Err(Refusal::RowDeadline { mutation }); };
                     let key = RowAddress { table: edit.address.key.table.clone(), row_key: edit.address.key.bytes.to_vec() };
-                    let mut slots = self.deadlines.get(&key).cloned().unwrap_or_default();
-                    let slot_edit = edit.slot_edit(receipt).ok_or(Refusal::RowDeadline { mutation })?;
-                    let armed = slots.edit(&edit.address.role, slot_edit, || {
-                        receipt.armed.expect("an arming edit has an arming receipt").event_id
-                    }).map_err(refused)?;
-                    if armed != receipt.armed { return Err(Refusal::RowDeadline { mutation }); }
+                    let slots = self.deadlines.get(&key).cloned().unwrap_or_default();
+                    let slots = edit.preview_slots(slots, receipt).map_err(|_| Refusal::RowDeadline { mutation })?;
                     self.deadlines.replace(key, slots);
                 }
                 (writes.as_slice(), Evidence::Applied {

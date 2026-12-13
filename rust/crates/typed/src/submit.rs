@@ -11,6 +11,7 @@ use bytes::Bytes;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 
+use rtdb_history::row_deadline::{Refusal as SlotRefusal, Slots};
 use rtdb_index::{total::Overflow, witness::{DerivedFootprint, MembershipRange, WitnessEvidence}};
 use rtdb_value::{id::TableRef, timestamp::Timestamp, coord::{DatabaseId, Version, LogCut, LogId, SpeculativeGeneration, TimedCut}, error::Result as AnomalyResult, hash::Digest, labels::ReaderScope};
 
@@ -128,10 +129,23 @@ pub struct RowDeadlineEdit {
 }
 
 impl RowDeadlineEdit {
-    /// Applies a judged relative edit at the absolute instant carried by its receipt.
-    pub fn slot_edit(&self, receipt: &RowDeadlineEdited) -> Option<rtdb_history::row_deadline::Edit> {
-        self.edit.resolve_relative(|_| receipt.armed.map(|armed| armed.at_micros))
+    /// Previews a selected edit on the slots left after the batch's row removals.
+    /// Relative edits use the absolute time from the selected receipt.
+    pub fn preview_slots(&self, mut slots: Slots, receipt: &RowDeadlineEdited) -> Result<Slots, DeadlinePreviewError> {
+        let edit = self.edit.resolve_relative(|_| receipt.armed.map(|armed| armed.at_micros))
+            .ok_or(DeadlinePreviewError::ReceiptMismatch)?;
+        let armed = slots.edit(&self.address.role, edit, || {
+            receipt.armed.expect("an arming edit has an arming receipt").event_id
+        }).map_err(DeadlinePreviewError::Refused)?;
+        if armed != receipt.armed { return Err(DeadlinePreviewError::ReceiptMismatch); }
+        Ok(slots)
     }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DeadlinePreviewError {
+    ReceiptMismatch,
+    Refused(SlotRefusal),
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -1673,6 +1687,32 @@ impl Write {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn deadline_slot_preview_uses_the_selected_receipt_and_keeps_the_exact_event_guard() {
+        use rtdb_history::row_deadline::{Armed, Edit, Slot};
+        use uuid::Uuid;
+
+        let address = RowDeadlineAddress {
+            key: Key { table: TableRef::new("public", "notes"), bytes: Bytes::from_static(b"row") },
+            role: "due".into(),
+        };
+        let old_event = Uuid::from_u128(1);
+        let armed = Armed { at_micros: 42, event_id: Uuid::from_u128(2) };
+        let edit = RowDeadlineEdit {
+            address: address.clone(), edit: Edit::MoveAtCommit { event_id: old_event, plus_micros: 2 },
+        };
+        let receipt = RowDeadlineEdited { mutation_ordinal: 0, address, armed: Some(armed), minimum_arm: None };
+        let mut before = Slots::default();
+        before.edit("due", Edit::Set { at_micros: 5 }, || old_event).unwrap();
+        before.fire("due", old_event, 5).unwrap();
+
+        let after = edit.preview_slots(before.clone(), &receipt).unwrap();
+        assert_eq!(after.get("due"), Some(Slot::Armed(armed)));
+        assert_eq!(edit.preview_slots(after, &receipt), Err(DeadlinePreviewError::Refused(SlotRefusal::StaleEvent)));
+        let absolute = RowDeadlineEdit { edit: Edit::Move { event_id: old_event, at_micros: 41 }, ..edit };
+        assert_eq!(absolute.preview_slots(before, &receipt), Err(DeadlinePreviewError::ReceiptMismatch));
+    }
 
     fn erase() -> Mutation { Mutation::Erase(EraseUnits { units: [b"subject".to_vec()].into(), permit: [7; 32], hold: None }) }
 
